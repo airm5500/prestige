@@ -39,6 +39,8 @@ param(
     [switch]$SansMemoire,
     [switch]$CreerCompte,
     [string]$Compte = 'prestige_sauvegarde',
+    # base de Prestige : le compte y ecrit le journal de securite (t_securite_journal, cas 4, lot 4.C)
+    [string]$Base = 'laborex_v1_db',
     [string]$FichierOptions = 'C:\ProgramData\Prestige\sauvegarde.cnf',
     # fichier d'options de root (--defaults-extra-file) a la place de la saisie masquee
     [string]$OptionsRoot = '',
@@ -142,7 +144,12 @@ CREATE USER IF NOT EXISTS '$Compte'@'localhost' IDENTIFIED BY '$mdp';
 ALTER USER '$Compte'@'localhost' IDENTIFIED BY '$mdp';
 GRANT SELECT, SHOW VIEW, TRIGGER, EVENT, LOCK TABLES, RELOAD, REPLICATION CLIENT, BINLOG MONITOR ON *.* TO '$Compte'@'localhost';
 GRANT ALL PRIVILEGES ON ``prestige_valo_tmp``.* TO '$Compte'@'localhost';
+SET @journal := (SELECT IF(COUNT(*) > 0, CONCAT('GRANT INSERT ON ``$Base``.t_securite_journal TO ''$Compte''@''localhost'''), 'SELECT 1')
+  FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$Base' AND TABLE_NAME = 't_securite_journal');
+PREPARE journal FROM @journal; EXECUTE journal; DEALLOCATE PREPARE journal;
 "@
+    # t_securite_journal (lot 4.B) : les scripts 3, 4 et 6 y notent les archives non chiffrees et les essais de restauration ;
+    # le droit n'est pose que si la table existe (WAR deploye) : sinon relancer -CreerCompte apres le deploiement
     # les ordres passent par l'entree du client, jamais par un fichier : rien ne reste sur le disque si on interrompt
     if ($OptionsRoot) {
         $sql | & $Client "--defaults-extra-file=$OptionsRoot" "--port=$Port" --host=localhost

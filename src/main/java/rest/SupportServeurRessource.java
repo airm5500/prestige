@@ -388,6 +388,23 @@ public class SupportServeurRessource {
         return resultatSecurite(securite.alias(utilisateur().getStrLOGIN()));
     }
 
+    /**
+     * Cas 4, lot 4.C : verification de la copie de la cle des archives gardee par le pharmacien ; corps
+     * {motDePasseSession, cle}. La cle ne revient jamais (ni en reponse, ni au journal).
+     */
+    @POST
+    @Path("securite/verifier-cle-archives")
+    public Response securiteVerifierCleArchives(String corps) {
+        JSONObject in = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
+        Response r = controleSecurite(in, "CLE_ARCHIVES");
+        if (r != null) {
+            return r;
+        }
+        return Response
+                .ok(securite.verifierCleArchives(utilisateur().getStrLOGIN(), in.optString("cle", "")).toString())
+                .build();
+    }
+
     /** Purge des copies domain.xml.avant-prestige-* : corps {motDePasseSession}. */
     @POST
     @Path("securite/purger-copies")

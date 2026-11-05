@@ -67,12 +67,16 @@ public class SecuriteBaseService {
     public static final String CLE_DOSSIER_COPIES = "KEY_SECURITE_DOSSIER_COPIES";
     public static final String PREFIXE_COPIE = "domain.xml.avant-prestige-";
     public static final int RAPPEL_MOIS = 6;
+    /** Essai de restauration (cas 4, lot 4.C) : obligatoire chaque mois ; rappel au-dela de ce nombre de jours. */
+    public static final int RAPPEL_ESSAI_JOURS = 31;
     static final int REFUS_MAX = 5;
     static final long FREIN_MS = 5 * 60 * 1000L;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     @Resource(mappedName = PoolMariaDb.JNDI)
     private DataSource ds;
+    @javax.ejb.EJB
+    private rest.service.impl.sauvegarde.SauvegardeService sauvegardeService;
 
     private final SecureRandom alea = new SecureRandom();
     /** login -> {refus, instant du dernier refus} */
@@ -347,7 +351,113 @@ public class SecuriteBaseService {
         String domaine = domaineXml() == null ? "domain1"
                 : domaineXml().getParent().getParent().getFileName().toString();
         o.put("masterPasswordCommande", "asadmin change-master-password --savemasterpassword=true " + domaine);
+        /* cas 4, lot 4.C : archives chiffrees et essai de restauration */
+        o.put("archives", archives(j));
         return o;
+    }
+
+    /**
+     * Etat des archives de sauvegarde : cle des archives installee (empreinte publique, date), derniere sauvegarde
+     * integree (chiffree ou non), dernier essai de restauration (journal ESSAI_RESTAURATION) et rappel quand il a plus
+     * de {@link #RAPPEL_ESSAI_JOURS} jours ou n'a jamais ete fait. Jamais une valeur de cle.
+     */
+    JSONObject archives(JSONArray journal) {
+        JSONObject a = new JSONObject();
+        Path fc = CleArchives.fichier(parametre(CleArchives.CLE_FICHIER));
+        CleArchives.Etat e = CleArchives.etat(fc);
+        a.put("fichierCle", fc.toString()).put("clePresente", e.presente).put("empreinte", e.empreinte)
+                .put("cleInstalleeLe", e.installeeLe).put("chiffrees", e.presente);
+        JSONObject derniere = sauvegardeService == null ? null : sauvegardeService.derniere();
+        a.put("derniereSauvegarde", derniere == null ? JSONObject.NULL : derniere);
+        /* dernier essai : journal complet (pas seulement les 50 lignes de l'ecran) */
+        String dernierOk = null, dernier = null, dernierResultat = "", dernierPar = "", dernierDetail = "";
+        try (Connection c = ds.getConnection(); Statement s = c.createStatement()) {
+            try (ResultSet rs = s.executeQuery("SELECT DATE_FORMAT(MAX(dt_DATE), '%Y-%m-%d %H:%i')"
+                    + " FROM t_securite_journal WHERE str_ACTION = 'ESSAI_RESTAURATION' AND str_RESULTAT = 'OK'")) {
+                dernierOk = rs.next() ? StringUtils.trimToNull(rs.getString(1)) : null;
+            }
+            try (ResultSet rs = s.executeQuery("SELECT DATE_FORMAT(dt_DATE, '%Y-%m-%d %H:%i'), str_RESULTAT, str_LOGIN,"
+                    + " str_DETAIL FROM t_securite_journal WHERE str_ACTION = 'ESSAI_RESTAURATION' ORDER BY id DESC LIMIT 1")) {
+                if (rs.next()) {
+                    dernier = rs.getString(1);
+                    dernierResultat = StringUtils.defaultString(rs.getString(2));
+                    dernierPar = StringUtils.defaultString(rs.getString(3));
+                    dernierDetail = StringUtils.defaultString(rs.getString(4));
+                }
+            }
+        } catch (Exception x) {
+            LOG.log(Level.FINE, "essai de restauration", x);
+        }
+        boolean rappel = true;
+        String prochain = "";
+        if (dernierOk != null) {
+            try {
+                LocalDateTime d = LocalDateTime.parse(dernierOk, DATE);
+                prochain = d.plusDays(RAPPEL_ESSAI_JOURS).format(DATE).substring(0, 10);
+                rappel = d.plusDays(RAPPEL_ESSAI_JOURS).isBefore(LocalDateTime.now());
+            } catch (Exception x) {
+                LOG.log(Level.FINE, "date d'essai", x);
+            }
+        }
+        a.put("essai", new JSONObject().put("dernierOk", dernierOk == null ? JSONObject.NULL : dernierOk)
+                .put("dernier", dernier == null ? JSONObject.NULL : dernier).put("dernierResultat", dernierResultat)
+                .put("dernierPar", dernierPar).put("dernierDetail", dernierDetail).put("rappel", rappel)
+                .put("rappelJours", RAPPEL_ESSAI_JOURS).put("prochain", prochain));
+        return a;
+    }
+
+    /**
+     * Verification de la copie de la cle gardee par le pharmacien (Q4.3) : la cle saisie est comparee a celle du
+     * serveur (DPAPI), a temps constant ; la reponse ne dit que « conforme » ou non, et l'empreinte publique. Journal
+     * CLE_ARCHIVES OK ou REFUSE ; aucune valeur nulle part.
+     */
+    @Lock(LockType.READ)
+    public JSONObject verifierCleArchives(String login, String saisie) {
+        Path fc = CleArchives.fichier(parametre(CleArchives.CLE_FICHIER));
+        char[] serveur;
+        try {
+            serveur = CleArchives.lire(fc);
+        } catch (IllegalStateException e) {
+            journaliser(login, "CLE_ARCHIVES", "ECHEC", e.getMessage());
+            return new JSONObject().put("success", false).put("message", e.getMessage());
+        }
+        char[] s = StringUtils.defaultString(saisie).toCharArray();
+        boolean ok = s.length > 0 && CleArchives.identique(s, serveur);
+        java.util.Arrays.fill(serveur, '\0');
+        java.util.Arrays.fill(s, '\0');
+        String empreinte = CleArchives.etat(fc).empreinte;
+        if (ok) {
+            journaliser(login, "CLE_ARCHIVES", "OK",
+                    "copie de la clé vérifiée, conforme (empreinte " + empreinte + ")");
+            return new JSONObject().put("success", true).put("message",
+                    "Clé conforme : la copie saisie est bien la clé des archives de ce serveur (empreinte " + empreinte
+                            + ").");
+        }
+        journaliser(login, "CLE_ARCHIVES", "REFUSE",
+                "clé saisie différente de celle du serveur (empreinte " + empreinte + ")");
+        return new JSONObject().put("success", false).put("message",
+                "Clé différente de celle du serveur (empreinte attendue " + empreinte
+                        + ") : vérifiez la copie papier, tirets et majuscules compris.");
+    }
+
+    /**
+     * Rappel de l'essai de restauration quand les archives sont chiffrees : un incident serveur (compte, jamais
+     * duplique) si aucun essai reussi depuis {@link #RAPPEL_ESSAI_JOURS} jours. Appele par le planificateur.
+     */
+    @Lock(LockType.READ)
+    public void verifierEssaiRestauration(rest.service.SupportEventService supportEventService) {
+        if (!actif() || sauvegardeService == null || !sauvegardeService.archivesChiffrees()) {
+            return;
+        }
+        JSONObject essai = archives(new JSONArray()).getJSONObject("essai");
+        if (essai.getBoolean("rappel")) {
+            supportEventService.recordServerIncident("ESSAI_RESTAURATION_ANCIEN", "WARN",
+                    "Archives de sauvegarde chiffrées : aucun essai de restauration réussi depuis plus de "
+                            + RAPPEL_ESSAI_JOURS + " jours",
+                    "Dernier essai réussi : " + (essai.isNull("dernierOk") ? "aucun" : essai.getString("dernierOk"))
+                            + ". Lancer outils\\officine\\6-essai-restauration.ps1 (obligatoire chaque mois : sans la clé,"
+                            + " une archive est illisible). Voir Centre de support > Stabilité du serveur > Sécurité.");
+        }
     }
 
     /* ============================================================================================ rotation */

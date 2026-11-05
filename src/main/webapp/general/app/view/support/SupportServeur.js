@@ -800,7 +800,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
     ongletSauvegardes: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {fields: [{name: 'id', type: 'int'}, 'debut', 'fin', 'origine', 'statut', 'fichier',
-                {name: 'tailleMo', type: 'float'}, {name: 'dureeS', type: 'int'}, 'copie', 'message'], data: []});
+                {name: 'tailleMo', type: 'float'}, {name: 'dureeS', type: 'int'}, 'copie', 'message', 'chiffree'], data: []});
         var statuts = {REUSSIE: ['srv-ok', 'Réussie'], ECHEC: ['srv-critique', 'Échec'], EN_COURS: ['srv-encours', 'En cours'], INTERROMPUE: ['srv-critique', 'Interrompue']};
         return {
             title: 'Sauvegardes', itemId: 'ongletSauvegardes', iconCls: 'fa fa-database', layout: {type: 'vbox', align: 'stretch'}, autoScroll: true,
@@ -836,8 +836,8 @@ Ext.define('testextjs.view.support.SupportServeur', {
                         {text: 'Copie', dataIndex: 'copie', width: 70, renderer: function (v) {
                                 return v === 'OK' ? '<span class="srv-ok">Faite</span>' : v === 'ECHEC' ? '<span class="srv-critique">Échec</span>' : '';
                             }},
-                        {text: 'Fichier', dataIndex: 'fichier', width: 290, renderer: function (v) {
-                                return me.esc(v);
+                        {text: 'Fichier', dataIndex: 'fichier', width: 290, renderer: function (v, m, r) {
+                                return (r.get('chiffree') ? '<span class="srv-ok" title="archive chiffrée (clé des archives chez le pharmacien)">&#128274;</span> ' : '') + me.esc(v);
                             }},
                         {text: 'Message', dataIndex: 'message', flex: 1, renderer: function (v) {
                                 return me.esc(v);
@@ -990,9 +990,12 @@ Ext.define('testextjs.view.support.SupportServeur', {
                     dernier = l.fichier;
                 }
             });
-            var base = me.esc(r.base), f = me.esc(dernier || 'prestige_' + r.base + '_AAAAMMJJ_HHMM.sql.gz'), sql = f.replace(/\.gz$/, '');
+            var base = me.esc(r.base), chiffree = /\.aes$/.test(dernier), f = me.esc((dernier || 'prestige_' + r.base + '_AAAAMMJJ_HHMM.sql.gz').replace(/\.aes$/, '')), sql = f.replace(/\.gz$/, '');
             o.down('#sauvRestaurer').update('<div class="srv-lex"><div class="srv-lex-terme">Restaurer une sauvegarde</div>'
                     + '<div>1. Arrêter Prestige (Payara) sur le serveur : plus aucune vente pendant la restauration.</div>'
+                    + (chiffree ? '<div>1 bis. Archive chiffrée (' + f + '.aes) : la déchiffrer d\'abord avec la clé des archives gardée par le pharmacien, sur le serveur en administrateur :<br>'
+                            + '<code class="srv-jeton">powershell -File outils\\officine\\6-essai-restauration.ps1</code> (restaure et vérifie sur une instance d\'essai) ou, pour un fichier seul : '
+                            + '<code class="srv-jeton">. .\\chiffrement-archives.ps1; Dechiffrer-Fichier \'' + f + '.aes\' \'' + f + '\' (Lire-CleArchives)</code></div>' : '')
                     + '<div>2. Décompresser le fichier ' + f + ' (7-Zip : clic droit &gt; Extraire ici).</div>'
                     + '<div>3. Dans une invite de commandes, dossier <code>bin</code> de MariaDB, recréer la base puis la recharger :<br>'
                     + '<code class="srv-jeton">mariadb -u root -p -e "DROP DATABASE ' + base + '; CREATE DATABASE ' + base + ' CHARACTER SET utf8mb4"</code><br>'
@@ -1044,9 +1047,12 @@ Ext.define('testextjs.view.support.SupportServeur', {
     },
 
     ongletSecurite: function () {
-        var me = this;
+        var me = this, o = function () {
+            return me.down('#ongletSecurite');
+        };
         var journal = Ext.create('Ext.data.Store', {fields: ['date', 'login', 'action', 'resultat', 'detail'], data: []});
-        var actions = {ROTATION: 'Rotation du mot de passe de la base', ALIAS: 'Alias Payara posé sur le pool', PURGE_COPIES: 'Purge des copies de domain.xml'};
+        var actions = {ROTATION: 'Rotation du mot de passe de la base', ALIAS: 'Alias Payara posé sur le pool', PURGE_COPIES: 'Purge des copies de domain.xml',
+            ESSAI_RESTAURATION: 'Essai de restauration d\'une archive', CLE_ARCHIVES: 'Vérification de la clé des archives', ARCHIVE_NON_CHIFFREE: 'Archive faite sans chiffrement'};
         var resultats = {OK: ['ok', 'OK'], ECHEC: ['ko', 'Échec'], RETOUR_ARRIERE: ['warn', 'Retour arrière'], REFUSE: ['ko', 'Refusé']};
         var mdp = function (itemId, label, largeur) {
             return {xtype: 'textfield', itemId: itemId, inputType: 'password', fieldLabel: label, labelAlign: 'top', width: largeur || 230, margin: '0 10 0 0',
@@ -1058,6 +1064,8 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 {xtype: 'container', layout: {type: 'hbox', align: 'stretch'}, items: [
                         {xtype: 'component', itemId: 'secStockage', flex: 1, html: ''},
                         {xtype: 'component', itemId: 'secRotationEtat', flex: 1, html: ''}]},
+                /* cas 4, lot 4.C : archives de sauvegarde chiffrees, cle chez le pharmacien, essai de restauration mensuel */
+                {xtype: 'component', itemId: 'secArchives', html: ''},
                 /* actions : la re-saisie du mot de passe de session vaut pour chacune (Q4.1) ; confirmation dans le bouton */
                 {xtype: 'panel', cls: 'srv-sec-bloc', itemId: 'secActions', title: 'Actions', bodyPadding: '4 0 0 0', border: false,
                     items: [{xtype: 'container', layout: {type: 'hbox', align: 'bottom'}, items: [
@@ -1077,6 +1085,20 @@ Ext.define('testextjs.view.support.SupportServeur', {
                                 {xtype: 'button', itemId: 'btnSecPurger', text: 'Purger les copies de domain.xml', iconCls: 'fa fa-trash', margin: '0 8 0 0', handler: function (b) {
                                         me.confirmerDansBouton(b, 'Confirmer la suppression des copies', function () {
                                             me.actionSecurite('purger-copies', {}, 'Purge des copies…');
+                                        });
+                                    }}]},
+                        /* cas 4, lot 4.C : la copie papier de la cle des archives est comparee a celle du serveur ; rien n'est affiche */
+                        {xtype: 'container', itemId: 'secCleLigne', layout: {type: 'hbox', align: 'bottom'}, margin: '6 0 0 0', hidden: true, items: [
+                                mdp('secCleArchives', 'Clé des archives (copie papier, pour la vérifier)', 330),
+                                {xtype: 'button', itemId: 'btnSecVerifierCle', text: 'Vérifier la copie de la clé des archives', iconCls: 'fa fa-check-square-o', margin: '0 8 0 0', handler: function (b) {
+                                        var cle = o().down('#secCleArchives').getValue();
+                                        if (!cle) {
+                                            o().down('#secMessage').update('<span class="srv-critique">Saisissez la clé des archives depuis la copie papier.</span>');
+                                            return;
+                                        }
+                                        me.confirmerDansBouton(b, 'Confirmer : comparer la clé saisie à celle du serveur', function () {
+                                            me.actionSecurite('verifier-cle-archives', {cle: o().down('#secCleArchives').getValue()}, 'Vérification de la clé…');
+                                            o().down('#secCleArchives').setValue('');
                                         });
                                     }}]},
                         {xtype: 'component', itemId: 'secMessage', cls: 'srv-etat', html: ''},
@@ -1175,11 +1197,14 @@ Ext.define('testextjs.view.support.SupportServeur', {
         };
         var p = r.pool || {}, c = r.copies || {}, s = r.sauvegarde || {};
         var clair = (p.forme === 'CLAIR' ? 1 : 0) + (c.enClair || 0);
+        var rappelEssai = r.archives && r.archives.chiffrees && r.archives.essai && r.archives.essai.rappel
+                ? '<div class="srv-sec-alerte warn">Archives chiffrées : aucun essai de restauration réussi '
+                + (r.archives.essai.dernierOk ? 'depuis le ' + me.esc(r.archives.essai.dernierOk) : 'à ce jour') + ' (obligatoire chaque mois : sans la clé, une archive est illisible).</div>' : '';
         var alerte = clair > 0 ? '<div class="srv-sec-alerte">⚠ Le mot de passe de la base est lisible en clair à ' + clair + ' endroit(s) sur ce serveur'
                 + (r.rappel ? ' · Dernière rotation : ' + (r.derniereRotation ? me.esc(r.derniereRotation) + ' (plus de ' + r.rappelMois + ' mois : rotation recommandée)' : 'jamais') : '') + '.</div>'
                 : r.rappel ? '<div class="srv-sec-alerte warn">Aucune copie en clair · Dernière rotation : ' + (r.derniereRotation ? me.esc(r.derniereRotation) + ' (plus de ' + r.rappelMois + ' mois : rotation recommandée)' : 'jamais') + '.</div>'
                 : '<div class="srv-sec-alerte ok">✔ Aucune copie en clair du mot de passe de la base sur ce serveur · Dernière rotation : ' + me.esc(r.derniereRotation) + '.</div>';
-        o.down('#secAlerte').update(alerte);
+        o.down('#secAlerte').update(alerte + rappelEssai);
         o.down('#secStockage').update('<div class="srv-sec-bloc"><h4>Où est stocké le mot de passe de la base</h4>'
                 + ligne('Pool Payara <code>' + me.esc(p.nom) + '</code> (domain.xml)', p.forme === 'ALIAS' ? etat('ok', 'ALIAS PAYARA') : p.forme === 'CLAIR' ? etat('ko', 'EN CLAIR') : etat('', 'INCONNU'),
                         p.forme === 'ALIAS' ? 'alias ' + me.esc(p.alias) + ' · compte ' + me.esc(p.utilisateur) : p.forme === 'CLAIR' ? 'protection possible : alias Payara · compte ' + me.esc(p.utilisateur) : 'pool non décrit')
@@ -1196,6 +1221,22 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 + ligne('Politique (Q4.6)', etat('', 'À CHAQUE DÉPART + TOUS LES 6 MOIS'), '')
                 + ligne('Lancement d\'asadmin depuis Prestige', r.asadmin ? etat('ok', 'POSSIBLE') : etat('ko', 'IMPOSSIBLE'), r.asadmin ? 'rotation et alias depuis cet écran' : 'cet écran ne peut agir que sur le serveur Payara')
                 + '</div>');
+        /* cas 4, lot 4.C : archives chiffrees, cle, essai de restauration */
+        var a = r.archives || {}, es = a.essai || {}, ds = a.derniereSauvegarde;
+        var essaiTexte = es.dernierOk ? me.esc(es.dernierOk) + (es.dernierPar ? ' — par ' + me.esc(es.dernierPar) : '') : 'JAMAIS';
+        o.down('#secArchives').update('<div class="srv-sec-bloc"><h4>Archives de sauvegarde (copies emportées)</h4>'
+                + ligne('Archives chiffrées', a.chiffrees ? etat('ok', 'OUI') : etat('ko', 'NON'),
+                        a.clePresente ? 'clé installée le ' + me.esc(a.cleInstalleeLe) + ' · empreinte <code>' + me.esc(a.empreinte) + '</code> · ' + me.esc(a.fichierCle)
+                        : 'clé des archives absente : sur le serveur, <code>7-cle-archives.ps1 -Installer</code> (la clé se garde hors du serveur, Q4.3)')
+                + ligne('Dernière sauvegarde intégrée', ds ? (ds.chiffree ? etat('ok', 'CHIFFRÉE') : a.chiffrees ? etat('warn', 'EN CLAIR') : etat('', 'EN CLAIR')) : etat('', 'AUCUNE'),
+                        ds ? me.esc(ds.fin) + ' · ' + me.esc(ds.fichier) : '')
+                + ligne('Dernier essai de restauration réussi', es.dernierOk ? etat(es.rappel ? 'warn' : 'ok', essaiTexte) : etat(a.chiffrees ? 'ko' : 'warn', 'JAMAIS'),
+                        (es.dernier && es.dernierResultat !== 'OK' ? 'dernier essai ' + me.esc(es.dernier) + ' : <b>' + me.esc(es.dernierResultat) + '</b> · ' : '')
+                        + (es.prochain ? 'prochain au plus tard le ' + me.esc(es.prochain) : 'à faire dès maintenant') + ' · <code>6-essai-restauration.ps1</code>, obligatoire chaque mois'
+                        + (a.chiffrees ? ' : sans la clé, une archive est illisible' : ''))
+                + ligne('Où est la clé', etat('', 'HORS DU SERVEUR'), 'papier au coffre ou clé USB, chez le pharmacien ; le support à distance la lui demande pour restaurer')
+                + '</div>');
+        o.down('#secCleLigne').setVisible(!!a.clePresente);
         var bA = o.down('#btnSecAlias'), bP = o.down('#btnSecPurger');
         bA.setDisabled(p.forme !== 'CLAIR' || !r.asadmin);
         bP.setText(c.nombre ? 'Purger les ' + c.nombre + ' copie(s) de domain.xml' : 'Purger les copies de domain.xml');

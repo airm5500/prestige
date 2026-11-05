@@ -25,6 +25,24 @@ class ConservationTest {
     }
 
     @Test
+    void nomEtDateDUneSauvegardeChiffree() {
+        assertEquals("prestige_labo_20261101_2005.sql.gz.aes", Conservation.nom("labo", MAINTENANT, true));
+        assertEquals("prestige_labo_20261101_2005.sql.gz", Conservation.nom("labo", MAINTENANT, false));
+        assertEquals(MAINTENANT, Conservation.date("labo", "prestige_labo_20261101_2005.sql.gz.aes"));
+        assertNull(Conservation.date("labo", "prestige_labo_20261101_2005.sql.gz.aes.partiel"));
+        assertNull(Conservation.date("labo", "prestige_labo_20261101_2005.sql.gz.zip"));
+        assertEquals(true, Conservation.chiffree("prestige_labo_20261101_2005.sql.gz.aes"));
+        assertEquals(false, Conservation.chiffree("prestige_labo_20261101_2005.sql.gz"));
+        assertEquals(false, Conservation.chiffree(null));
+        /* la conservation traite ensemble archives claires et chiffrees de la meme base */
+        assertEquals(Arrays.asList("prestige_labo_20261001_1205.sql.gz.aes"),
+                Conservation.aRetirer(
+                        "labo", Arrays.asList("prestige_labo_20261101_1905.sql.gz.aes",
+                                "prestige_labo_20261029_1805.sql.gz", "prestige_labo_20261001_1205.sql.gz.aes"),
+                        MAINTENANT, 48, 30));
+    }
+
+    @Test
     void toutesLesHeuresRecentesPuisUneParJourPuisRien() {
         List<String> fichiers = Arrays.asList(n(1, 11, 19), n(1, 11, 3), n(31, 10, 23), n(31, 10, 22), // moins de 48 h
                                                                                                        // : gardees

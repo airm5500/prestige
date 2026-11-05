@@ -40,6 +40,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import rest.service.SupportEventService;
 import rest.service.impl.securite.FichierPrive;
+import rest.service.impl.securite.ArchiveChiffree;
+import rest.service.impl.securite.CleArchives;
 import rest.service.impl.securite.IdentifiantsBaseService;
 
 /**
@@ -108,6 +110,24 @@ public class SauvegardeService {
     /** KEY_SECURITE_BASE = 1 : compte dedie de sauvegarde dans le fichier chiffre, plus de lecture de domain.xml. */
     public boolean securiteActive() {
         return "1".equals(parametre(IdentifiantsBaseService.CLE_ACTIF));
+    }
+
+    /** Fichier de la cle des archives (cas 4, lot 4.C) : parametre, sinon C:\\ProgramData\\Prestige\\archives.cle. */
+    public Path fichierCleArchives() {
+        return CleArchives.fichier(parametre(CleArchives.CLE_FICHIER));
+    }
+
+    /**
+     * Les archives sont chiffrees quand la securite est active et que la cle des archives est installee. A 1 sans cle,
+     * la sauvegarde se fait en clair et le dit (message de la ligne, etat) ; a 0 rien ne change.
+     */
+    public boolean archivesChiffrees() {
+        return securiteActive() && Files.isRegularFile(fichierCleArchives());
+    }
+
+    /** La cle des archives du serveur ; IllegalStateException sans secret si elle n'est pas lisible. */
+    public char[] cleArchives() {
+        return CleArchives.lire(fichierCleArchives());
     }
 
     /**
@@ -207,9 +227,10 @@ public class SauvegardeService {
         long debut = System.currentTimeMillis();
         long id = -1;
         Path options = null, erreurs = null, partiel = null;
-        String fichier = null, copieEtat = "SANS", message;
+        String fichier = null, copieEtat = "SANS", message, avisChiffrement = "";
         long taille = 0;
         boolean reussie = false;
+        char[] cle = null;
         try {
             executerSql(
                     "UPDATE t_sauvegarde SET statut = 'INTERROMPUE', message = 'Arrêtée avec le serveur' WHERE statut = 'EN_COURS'");
@@ -231,7 +252,17 @@ public class SauvegardeService {
                 throw new IllegalStateException("Espace insuffisant dans " + dossier + " : " + (libre >> 20)
                         + " Mo libres, " + (besoin >> 20) + " Mo nécessaires.");
             }
-            fichier = Conservation.nom(pool.base, LocalDateTime.now());
+            /* cas 4, lot 4.C : archive chiffree quand la securite est active et que la cle est installee */
+            if (securiteActive()) {
+                Path fc = fichierCleArchives();
+                if (Files.isRegularFile(fc)) {
+                    cle = cleArchives();
+                } else {
+                    avisChiffrement = "Archive non chiffrée : clé des archives absente (" + fc
+                            + ", à installer par outils\\officine\\7-cle-archives.ps1 -Installer).";
+                }
+            }
+            fichier = Conservation.nom(pool.base, LocalDateTime.now(), cle != null);
             Path cible = dossier.resolve(fichier);
             partiel = dossier.resolve(fichier + ".partiel");
             options = fichierPrive("prestige-sauvegarde", ".cnf", securiteActive());
@@ -244,8 +275,11 @@ public class SauvegardeService {
             Process p = pb.start();
             byte[] fin = new byte[256];
             int finLongueur = 0;
-            try (InputStream in = p.getInputStream(); OutputStream out = new GZIPOutputStream(
-                    new BufferedOutputStream(Files.newOutputStream(partiel), 1 << 16), 1 << 16)) {
+            OutputStream brut = new BufferedOutputStream(Files.newOutputStream(partiel), 1 << 16);
+            if (cle != null) {
+                brut = ArchiveChiffree.chiffrer(brut, cle);
+            }
+            try (InputStream in = p.getInputStream(); OutputStream out = new GZIPOutputStream(brut, 1 << 16)) {
                 byte[] tampon = new byte[1 << 16];
                 int n;
                 while ((n = in.read(tampon)) > 0) {
@@ -284,12 +318,15 @@ public class SauvegardeService {
             }
             reussie = true;
             message = "ECHEC".equals(copieEtat) ? "Sauvegarde faite, mais la copie sur le second dossier a échoué."
-                    : "";
+                    : avisChiffrement;
         } catch (Exception e) {
             message = e instanceof IllegalStateException ? e.getMessage() : "Sauvegarde en échec : "
                     + e.getClass().getSimpleName() + " " + StringUtils.defaultString(e.getMessage());
             LOG.log(Level.WARNING, "Sauvegarde de la base : {0}", message);
         } finally {
+            if (cle != null) {
+                java.util.Arrays.fill(cle, '\0');
+            }
             supprimer(options);
             supprimer(erreurs);
             supprimer(partiel);
@@ -352,6 +389,7 @@ public class SauvegardeService {
                 l.put(new JSONObject().put("id", rs.getLong(1)).put("debut", texte(rs.getTimestamp(2)))
                         .put("fin", texte(rs.getTimestamp(3))).put("origine", rs.getString(4))
                         .put("statut", rs.getString(5)).put("fichier", StringUtils.defaultString(rs.getString(6)))
+                        .put("chiffree", Conservation.chiffree(rs.getString(6)))
                         .put("tailleMo", Math.round(rs.getLong(7) / 104857.6) / 10.0).put("dureeS", rs.getInt(8))
                         .put("copie", StringUtils.defaultString(rs.getString(9)))
                         .put("message", StringUtils.defaultString(rs.getString(10))));
@@ -362,7 +400,22 @@ public class SauvegardeService {
         if (base.isEmpty()) {
             base = StringUtils.defaultString(lireUn("SELECT DATABASE()"));
         }
-        return o.put("liste", l).put("base", base);
+        return o.put("liste", l).put("base", base).put("archivesChiffrees", archivesChiffrees());
+    }
+
+    /** Derniere sauvegarde reussie : {fichier, fin, chiffree} ; null si aucune. */
+    public JSONObject derniere() {
+        try (Connection c = dataSource.getConnection(); Statement st = c.createStatement();
+                ResultSet rs = st.executeQuery(
+                        "SELECT fichier, fin FROM t_sauvegarde WHERE statut = 'REUSSIE' ORDER BY id DESC LIMIT 1")) {
+            if (rs.next()) {
+                return new JSONObject().put("fichier", StringUtils.defaultString(rs.getString(1)))
+                        .put("fin", texte(rs.getTimestamp(2))).put("chiffree", Conservation.chiffree(rs.getString(1)));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "derniere sauvegarde", e);
+        }
+        return null;
     }
 
     /* ============================================================================================ outils */
@@ -392,7 +445,7 @@ public class SauvegardeService {
 
     private static void conserver(Path dossier, String base, int heures, int jours) {
         List<String> noms = new ArrayList<>();
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dossier, "prestige_*.sql.gz")) {
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dossier, "prestige_*.sql.gz*")) {
             for (Path f : ds) {
                 noms.add(f.getFileName().toString());
             }
@@ -407,7 +460,7 @@ public class SauvegardeService {
 
     /** Fichiers provisoires d'une sauvegarde interrompue (arret du serveur pendant l'ecriture). */
     private static void retirerPartiels(Path dossier) {
-        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dossier, "prestige_*.sql.gz.partiel")) {
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(dossier, "prestige_*.sql.gz*.partiel")) {
             for (Path f : ds) {
                 supprimer(f);
             }

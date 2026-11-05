@@ -24,12 +24,24 @@ public final class Conservation {
     }
 
     public static String nom(String base, LocalDateTime quand) {
-        return "prestige_" + base + "_" + HORODATAGE.format(quand) + ".sql.gz";
+        return nom(base, quand, false);
     }
 
-    /** Date d'une sauvegarde de cette base d'apres son nom ; null pour tout autre fichier. */
+    /** Nom d'une sauvegarde ; chiffree (cas 4, lot 4.C) : suffixe .aes apres .sql.gz. */
+    public static String nom(String base, LocalDateTime quand, boolean chiffree) {
+        return "prestige_" + base + "_" + HORODATAGE.format(quand) + ".sql.gz"
+                + (chiffree ? rest.service.impl.securite.ArchiveChiffree.EXTENSION : "");
+    }
+
+    /** Le nom est celui d'une sauvegarde chiffree. */
+    public static boolean chiffree(String fichier) {
+        return fichier != null && fichier.endsWith(".sql.gz" + rest.service.impl.securite.ArchiveChiffree.EXTENSION);
+    }
+
+    /** Date d'une sauvegarde de cette base d'apres son nom (claire ou chiffree) ; null pour tout autre fichier. */
     public static LocalDateTime date(String base, String fichier) {
-        Matcher m = Pattern.compile("prestige_" + Pattern.quote(base) + "_(\\d{8}_\\d{4})\\.sql\\.gz").matcher(fichier);
+        Matcher m = Pattern.compile("prestige_" + Pattern.quote(base) + "_(\\d{8}_\\d{4})\\.sql\\.gz(\\.aes)?")
+                .matcher(fichier);
         if (!m.matches()) {
             return null;
         }

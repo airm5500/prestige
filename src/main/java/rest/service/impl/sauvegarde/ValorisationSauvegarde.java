@@ -115,16 +115,33 @@ public class ValorisationSauvegarde {
                     BASE_TEMPORAIRE);
             pb.redirectError(erreurs.toFile());
             pb.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            /* cas 4, lot 4.C : archive chiffree, relue avec la cle des archives du serveur */
+            char[] cle = null;
+            if (Conservation.chiffree(fichier.getFileName().toString())) {
+                try {
+                    cle = sauvegardeService.cleArchives();
+                } catch (IllegalStateException e) {
+                    return echec("Sauvegarde chiffrée : " + e.getMessage());
+                }
+            }
             Process p = pb.start();
             int tables;
-            try (BufferedReader in = new BufferedReader(new InputStreamReader(
-                    new GZIPInputStream(Files.newInputStream(fichier), 1 << 16), StandardCharsets.ISO_8859_1), 1 << 20);
+            java.io.InputStream brut = Files.newInputStream(fichier);
+            if (cle != null) {
+                brut = rest.service.impl.securite.ArchiveChiffree.dechiffrer(brut, cle);
+                java.util.Arrays.fill(cle, '\0');
+            }
+            try (BufferedReader in = new BufferedReader(
+                    new InputStreamReader(new GZIPInputStream(brut, 1 << 16), StandardCharsets.ISO_8859_1), 1 << 20);
                     Writer out = new BufferedWriter(
                             new OutputStreamWriter(p.getOutputStream(), StandardCharsets.ISO_8859_1), 1 << 20)) {
                 tables = ExtraitSauvegarde.filtrer(in, out, TABLES);
             } catch (java.io.IOException e) {
                 p.waitFor();
-                return echec("Chargement interrompu : " + detail(erreurs, pool));
+                return echec("Chargement interrompu : "
+                        + (rest.service.impl.securite.ArchiveChiffree.ALTEREE.equals(e.getMessage())
+                                ? e.getMessage() + " " : "")
+                        + detail(erreurs, pool));
             }
             int code = p.waitFor();
             if (code != 0 || tables != TABLES.size()) {
@@ -306,7 +323,7 @@ public class ValorisationSauvegarde {
 
     /** Le fichier dans le dossier des sauvegardes, a defaut dans sa copie ; seul un nom de sauvegarde est accepte. */
     private Path trouver(String nom) {
-        if (!nom.matches("prestige_[A-Za-z0-9_$-]+_\\d{8}_\\d{4}\\.sql\\.gz")) {
+        if (!nom.matches("prestige_[A-Za-z0-9_$-]+_\\d{8}_\\d{4}\\.sql\\.gz(\\.aes)?")) {
             return null;
         }
         for (String d : new String[] { sauvegardeService.dossier(), sauvegardeService.copie() }) {

@@ -20,6 +20,10 @@ public class SauvegardeScheduler {
 
     @EJB
     private SauvegardeService sauvegardeService;
+    @EJB
+    private rest.service.impl.securite.SecuriteBaseService securiteBaseService;
+    @EJB
+    private rest.service.SupportEventService supportEventService;
 
     @Schedule(hour = "*", minute = "5", second = "0", persistent = false)
     public void sauvegarder() {
@@ -28,6 +32,8 @@ public class SauvegardeScheduler {
                 sauvegardeService.automatique();
             }
             sauvegardeService.verifierFraicheur(ManagementFactory.getRuntimeMXBean().getStartTime());
+            /* cas 4, lot 4.C : archives chiffrees sans essai de restauration recent */
+            securiteBaseService.verifierEssaiRestauration(supportEventService);
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Sauvegarde automatique", e);
         }
