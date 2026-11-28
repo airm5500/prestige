@@ -54,6 +54,8 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
                             xtype: 'button',
                             itemId: 'btnAddClientAssurance',
                             text: 'Enregistrer',
+                            /* journaux support J26-1 : actif seulement une fois la vente chargee */
+                            disabled: true,
                             handler: me.onSave
                         },
                         {
@@ -406,7 +408,13 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
                             fieldLabel: 'TP <span style="color:red;font-weight:bold;">' + _taux + '</span>',
                             flex: 1,
                             labelWidth: 50,
-                            fieldStyle: "color:blue;",
+                            /* retour du 25/11 (capture) : un nom long passait sur deux lignes et decalait « Ref.Bon » et
+                               « Taux » : une seule ligne, coupee par « … », le nom entier au survol */
+                            fieldStyle: "color:blue;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+                            renderer: function (v) {
+                                const t = Ext.String.htmlEncode(v || '');
+                                return '<span data-qtip="' + t + '">' + t + '</span>';
+                            },
                             value: record.tpFullName,
                             margin: '0 10 0 0'
                         },
@@ -624,6 +632,8 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
                                                         var result = Ext.JSON.decode(response.responseText, true);
                                                         if (result.success) {
                                                             form.destroy();
+                                                            /* retour du 25/11 : fiche enregistree a part ; « Enregistrer » proposera le ticket */
+                                                            me.ficheModifiee = true;
                                                             me.ayantDroit = result.data;
                                                             me.updateAyantDroitInfosContainer(me, result.data);
 
@@ -803,6 +813,8 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
                                                     var result = Ext.JSON.decode(response.responseText, true);
                                                     if (result.success) {
                                                         form.destroy();
+                                                        /* retour du 25/11 : fiche enregistree a part ; « Enregistrer » proposera le ticket */
+                                                        me.ficheModifiee = true;
                                                         var client = result.data;
                                                         me.client = client;
                                                         me.clientId = client.lgCLIENTID;
@@ -1319,7 +1331,13 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
     closeWindow: function () {
         let me = this;
         let wind = me.up('window');
+        /* retour du 25/11 : une fiche (client, ayant droit) enregistree dans la fenetre puis « Annuler » : l'ecran
+           appelant relit ses donnees (nom, matricule a jour) */
+        const rappel = wind.ficheModifiee ? wind.onSaved : null;
         wind.destroy();
+        if (Ext.isFunction(rappel)) {
+            rappel({success: true, refId: wind.getData() ? wind.getData().lgPREENREGISTREMENTID : null});
+        }
     },
     loadVenteById: function (id) {
         const me = this;
@@ -1329,8 +1347,11 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
             params: {"id": id},
             success: function (response, options) {
                 const result = Ext.JSON.decode(response.responseText, true);
-                if (result.success) {
+                if (result && result.success) {
                     me.data = result.data;
+                    /* journaux support J26-1 : la vente est la, « Enregistrer » peut servir (meme comportement
+                       qu'avant si la suite du remplissage echoue) */
+                    me.down('#btnAddClientAssurance').setDisabled(false);
                     me.typeVente = me.getData().lgTYPEVENTEID;
                     let form = me.down('form');
                     if (me.typeVente === '3') {
@@ -1362,10 +1383,24 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
                     form.down('#numAyantDroit').setValue(me.getAyantDroit().strNUMEROSECURITESOCIAL);
                     form.down('#prenomAyantDroit').setValue(me.getAyantDroit().strLASTNAME);
                     me.buildtierspayant();
+                } else {
+                    me.signalerChargementImpossible();
                 }
+            },
+            failure: function () {
+                me.signalerChargementImpossible();
             }
 
         });
+    },
+    /* journaux support J26-1 : la vente n'a pas pu etre lue ; « Enregistrer » reste inactif et le dit lui-meme */
+    signalerChargementImpossible: function () {
+        const btn = this.down('#btnAddClientAssurance');
+        if (btn) {
+            btn.setDisabled(true);
+            btn.setText('Vente non chargée');
+            btn.setTooltip('La vente n\'a pas pu être lue : fermez la fenêtre et rouvrez-la.');
+        }
     },
     buildTpData: function (me) {
         const tpContainerForm = me.down('form').down('#tpContainer').down('#tpContainerform');
@@ -1393,6 +1428,10 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
     },
     onSave: function (btn) {
         let wind = btn.up('window');
+        /* journaux support J26-1 (23/08, 18/11, 25/11) : clic avant l'arrivee de la vente */
+        if (!wind.getData()) {
+            return;
+        }
         const tierspayantArray = wind.buildTpData(wind);
       
         const nbPrincipaux = tierspayantArray.filter(tp => tp.principal === true).length;
@@ -1423,6 +1462,13 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
                     const result = Ext.JSON.decode(response.responseText, true);
                     /* plan du 19/11, point 7 : rien n'a change -> rien n'est enregistre ; on le dit et on revient a la
                        liste (comme la modification de vente) ; la liste n'a pas a etre relue (l'ecran appelant reste tel quel) */
+                    /* retour du 25/11 : la fiche du client ou de l'ayant droit a ete modifiee dans cette fenetre
+                       (enregistree a part) : la vente n'a pas change, mais le ticket est propose comme pour tout
+                       changement ; seul « rien n'a change » est signale sans ticket */
+                    if (result && result.codeError === 'SANS_CHANGEMENT' && wind.ficheModifiee) {
+                        wind.terminer({success: true, refId: data.venteId});
+                        return;
+                    }
                     if (result && result.codeError === 'SANS_CHANGEMENT') {
                         const sansRappel = !Ext.isFunction(wind.onSaved);
                         wind.destroy();
@@ -1437,27 +1483,7 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
                         return;
                     }
                     if (result.success) {
-                        Ext.MessageBox.show({
-                            title: 'Impression du ticket',
-                            msg: 'Voulez-vous imprimer le ticket ?',
-                            buttons: Ext.MessageBox.YESNO,
-                            fn: function (button) {
-                                if ('yes' == button) {
-                                    wind.onPrintTicket(result.refId);
-                                }
-                            },
-                            icon: Ext.MessageBox.QUESTION
-                        });
-                        // Plan du 14/11, point 3 : l'ecran appelant peut demander a rester ouvert (rappel onSaved) ;
-                        // sans rappel, retour aux ventes terminees comme avant.
-                        const rappel = wind.onSaved;
-                        wind.destroy();
-                        if (Ext.isFunction(rappel)) {
-                            rappel(result);
-                        } else {
-                            const xtype = "ventemanager";
-                            testextjs.app.getController('App').onRedirectTo(xtype, {});
-                        }
+                        wind.terminer(result);
                     } else {
                         Ext.MessageBox.show({
                             title: 'Message d\'erreur',
@@ -1477,6 +1503,32 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
             });
         }
      
+    },
+    /* fin d'un enregistrement qui change quelque chose (vente ou fiche) : impression du ticket proposee, puis retour a
+       l'ecran appelant */
+    terminer: function (result) {
+        const wind = this;
+        Ext.MessageBox.show({
+            title: 'Impression du ticket',
+            msg: 'Voulez-vous imprimer le ticket ?',
+            buttons: Ext.MessageBox.YESNO,
+            fn: function (button) {
+                if ('yes' == button) {
+                    wind.onPrintTicket(result.refId);
+                }
+            },
+            icon: Ext.MessageBox.QUESTION
+        });
+        // Plan du 14/11, point 3 : l'ecran appelant peut demander a rester ouvert (rappel onSaved) ;
+        // sans rappel, retour aux ventes terminees comme avant.
+        const rappel = wind.onSaved;
+        wind.destroy();
+        if (Ext.isFunction(rappel)) {
+            rappel(result);
+        } else {
+            const xtype = "ventemanager";
+            testextjs.app.getController('App').onRedirectTo(xtype, {});
+        }
     },
     onPrintTicket: function (id) {
         var url = '../api/v1/vente/ticket/vo/' + id;

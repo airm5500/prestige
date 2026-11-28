@@ -3525,8 +3525,14 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 
 /* Cas 1 du 03/11/2026 : ligne au comptant dans une vente assurance (KEY_LIGNE_COMPTANT_VO). Rien de ceci ne s'applique
    tant qu'aucune ligne n'est cochee et que la colonne « C » n'est pas creee. */
-.vp-vente .x-grid-row.vp-ligne-comptant .x-grid-cell { background-color: #FFF8C6 !important; }
-.vp-vente .x-grid-row.vp-ligne-comptant.x-grid-row-selected .x-grid-cell { background-color: #FFF0A0 !important; }
+/* Retour du 25/11 : la cellule (jaune) et son interieur (orange au survol, violet a la selection) n'avaient pas la meme
+   couleur : la ligne se lisait en blocs separes. Le jaune ne s'applique plus a une ligne survolee (orange uni du
+   survol, comme partout) et la ligne selectionnee garde son jaune fonce sur les deux couches. */
+.vp-vente .x-grid-row.vp-ligne-comptant:not(.x-grid-row-over):not(:hover) > .x-grid-cell { background-color: #FFF8C6 !important; }
+.vp-vente .x-grid-row.vp-ligne-comptant.x-grid-row-selected:not(.x-grid-row-over):not(:hover) > .x-grid-cell,
+.vp-vente .x-grid-row.vp-ligne-comptant.x-grid-row-selected:not(.x-grid-row-over):not(:hover) > .x-grid-cell > .x-grid-cell-inner,
+.vp-vente .x-grid-row.vp-ligne-comptant.vp-ligne-active:not(.x-grid-row-over):not(:hover) > .x-grid-cell,
+.vp-vente .x-grid-row.vp-ligne-comptant.vp-ligne-active:not(.x-grid-row-over):not(:hover) > .x-grid-cell > .x-grid-cell-inner { background-color: #FFF0A0 !important; }
 .vp-vente .vp-cpt-pastille { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 10px;
   font-weight: 700; letter-spacing: .04em; color: #7a4a00; background: #FFE08A; border: 1px solid #e0b040; vertical-align: 1px; }
 .vp-vente .x-grid-cell.vp-cpt-cellule { cursor: pointer; }
@@ -3682,10 +3688,10 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .vp-paye-mobile.vp-paye-mobile-ecart { background: #fff4e0; border-color: #d97f06; color: #6b3d00; }
 .vp-paye-mobile-cellule .x-grid-cell-inner { color: #17795f !important; font-weight: 700; }
 
-/* Plan du 21/11, point 4.1 : bandeau « nettoyer la suggestion ? » en haut de la suggestion ouverte (pas de fenetre) */
-.x-toolbar.sugg-bandeau-nettoyage { background: #fff4e0 !important; background-image: none !important; border: 1px solid #e0a03a !important;
-  border-radius: 4px; padding: 4px 8px !important; }
-.sugg-bandeau-nettoyage .sugg-bandeau-texte { color: #7a4a00 !important; font-weight: bold; font-size: 13px; white-space: normal; }
+/* Retour du 25/11 : la question « nettoyer la suggestion ? » (plan du 21/11, point 4.1) est posee dans une fenetre a
+   l'ouverture de la suggestion (le bandeau dans la grille bloquait son defilement et sa pagination) */
+.sugg-nettoyage-texte { color: #7a4a00; font-weight: bold; font-size: 13px; line-height: 19px; background: #fff4e0;
+  border: 1px solid #e0a03a; border-radius: 4px; padding: 8px 10px; }
 /* Plan du 21/11, point 7.2 : selecteur de periode unique « du → au » (testextjs.view.commun.ChampPeriode) */
 .champ-periode input { font-weight: 600; color: #1e3a5f; }
 .champ-periode-panneau { background: #fff; border: 1px solid #c9d6e3; border-radius: 8px; padding: 8px; }
@@ -3817,3 +3823,7 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .sp-analyse .x-btn.sp-tri.x-btn-pressed.x-btn-over,
 .sp-analyse .x-btn.sp-tri.x-btn-pressed.x-btn-focus { background: #1e3a5f !important; background-image: none !important; border-color: #1e3a5f !important; }
 .sp-analyse .x-btn.sp-tri.x-btn-pressed .x-btn-inner { color: #fff !important; }
+/* Retour du 25/11 (point 2) : onglet « Ventes en cours et interrompues » sans defilement de cote a 1280 px ;
+   utilisateur, poste, cause et bouton de reprise passent a la ligne */
+.vcs-ecran .vcs-retour .x-grid-cell-inner { white-space: normal; }
+.vcs-ecran .vcs-reprendre { white-space: normal; max-width: 100%; }

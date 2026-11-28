@@ -18,6 +18,7 @@
         <link rel="icon" type="image/x-icon" sizes="16x16 24x24 32x32 48x48" href="../resources/images/favicon.ico?v=3" /> 
         <!-- version standart //--> 
         <link rel="icon" type="image/png" sizes="256x256" href="../resources/images/favicon.png?v=3" />
+        <link rel="manifest" href="../manifest.json?v=3" />
         <%@page import="dal.dataManager"  %>
         <%@page import="java.util.*"  %>
         <%@page import="multilangue.Translate"  %>
@@ -111,6 +112,8 @@
         <script src="resources/js/alerte-whatsapp.js?v=<%= JetonDeploiement.JETON %>"></script>
         <!-- Rappel « date et heure du systeme fausses » (tous les utilisateurs, toutes les 5 minutes) -->
         <script src="resources/js/alerte-horloge.js?v=<%= JetonDeploiement.JETON %>"></script>
+        <!-- Ventes en saisie : signal de l'ecran, interruption, choix du Retour (cahier du 24/11, point 2) -->
+        <script src="resources/js/saisie-vente.js?v=<%= JetonDeploiement.JETON %>"></script>
         <!-- Generateur de code CIP interne : bouton « + » des fiches de creation d'article -->
         <script src="resources/js/code-cip.js?v=<%= JetonDeploiement.JETON %>"></script>
 

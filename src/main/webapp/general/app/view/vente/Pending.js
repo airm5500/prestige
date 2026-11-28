@@ -14,7 +14,7 @@
 Ext.define('testextjs.view.vente.Pending', {
     extend: 'Ext.panel.Panel',
     xtype: 'cloturerventemanager',
-    requires: ['testextjs.view.commun.PaginationNumerotee'],
+    requires: ['testextjs.view.commun.PaginationNumerotee', 'testextjs.view.vente.VentesEnCoursSaisie'],
     frame: true,
     title: 'Liste Des Ventes',
     iconCls: 'icon-grid',
@@ -128,11 +128,32 @@ Ext.define('testextjs.view.vente.Pending', {
                             cls: 'ordo-btn'
                         }]
                 }],
+            /* retours du 25/11 (1.4) : les ventes en cours de saisie et interrompues en onglet de ce menu ; le premier
+             * onglet reste la liste d'avant (premier tableau de l'ecran, lu par PendingCtr) */
             items: [{
+                    xtype: 'tabpanel',
+                    itemId: 'ongletsVentes',
+                    plain: true,
+                    margin: '0 10 10 10',
+                    listeners: {
+                        tabchange: function (tp, onglet) {
+                            /* retour du 25/11 (point 2) : la barre vaut pour les deux onglets ; type, recherche,
+                             * impressions et inventaire portent sur les ventes de l'onglet affiche (PendingCtr) */
+                            var attente = onglet.itemId === 'ongletAttente', quoi = attente ? 'en attente' : 'en cours et interrompues';
+                            me.down('#printParVente').setTooltip('Produits des ventes ' + quoi + ' regroupés par vente (ordre chronologique)');
+                            me.down('#printListe').setTooltip('Tous les produits des ventes ' + quoi + ' par ordre alphabétique avec le numéro de vente');
+                            me.down('#createInventaire').setTooltip('Créer un inventaire avec les produits des ventes ' + quoi + ' affichées');
+                        }
+                    },
+                    items: [{
+                            title: 'Ventes en attente',
+                            itemId: 'ongletAttente',
+                            layout: 'fit',
+                            items: [{
                     xtype: 'gridpanel',
                     store: vente,
                     cls: 'ordo-carte theme-grille',
-                    margin: '0 10 10 10',
+                    margin: '0',
                     viewConfig: {
                         forceFit: true,
                         columnLines: false,
@@ -257,6 +278,14 @@ Ext.define('testextjs.view.vente.Pending', {
                         displayMsg: 'Ventes {0} – {1} sur {2}',
                         emptyMsg: 'Aucune vente en attente'
                     }
+                }]
+                        }, {
+                            /* chargee a la premiere ouverture de l'onglet : rien de plus a l'ouverture du menu */
+                            xtype: 'ventesencourssaisie',
+                            itemId: 'ongletEnCours',
+                            title: 'Ventes en cours et interrompues',
+                            chargerALaDemande: true
+                        }]
                 }]
         });
         me.callParent(arguments);

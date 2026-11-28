@@ -664,6 +664,36 @@ Ext.define('testextjs.controller.VenteCtr', {
     ],
     init: function () {
         const me = this;
+        /* cahier du 24/11, point 2 : la vente ouverte sur cet ecran est signalee au serveur (saisie-vente.js) ; la
+         * prevente n'est pas une saisie de caisse et n'est pas suivie */
+        if (window.PrestigeSaisieVente) {
+            window.PrestigeSaisieVente.suivre('vente', function () {
+                const ecran = Ext.ComponentQuery.query('doventemanager')[0];
+                if (!ecran || ecran.isDestroyed || !ecran.isVisible(true) || me.getCategorie() === 'PREVENTE') {
+                    return null;
+                }
+                return me.current && me.current.lgPREENREGISTREMENTID ? me.current.lgPREENREGISTREMENTID : null;
+            }, function () {
+                const ecran = Ext.ComponentQuery.query('doventemanager')[0];
+                return !!ecran && !ecran.isDestroyed && ecran.isVisible(true) && me.getCategorie() !== 'PREVENTE';
+            }, function (id) {
+                /* « Reprendre la vente interrompue » depuis le bandeau : le serveur a deja admis la reprise */
+                me.loadExistantSale(id);
+            });
+            /* retour du 25/11, point 4 : vente ouverte prise au serveur (rappel par la fenetre ou par son numero) ->
+             * le nombre du bouton « Ventes en attente » est relu, egal a la base */
+            if (window.PrestigeSaisieVente.surPrise) {
+                window.PrestigeSaisieVente.surPrise('vente', function () {
+                    me.majNombreAttente();
+                });
+            }
+            /* retours du 25/11 (1.3) : quitter l'ecran (menu, en-tete) avec une vente en cours -> meme fenetre que Retour */
+            if (window.PrestigeSaisieVente.garder) {
+                window.PrestigeSaisieVente.garder('vente', ['doventemanager'], function (continuer) {
+                    return me.sortieEnCours(continuer);
+                });
+            }
+        }
         /*
          * Retours du 10/10 (14) : bouton « Fiche client » visible des qu'un client (standard, carnet, assurance) est sur la
          * vente. Le client est pose ou retire a de nombreux endroits : la propriete le signale elle-meme au bouton.
@@ -844,7 +874,11 @@ Ext.define('testextjs.controller.VenteCtr', {
                         click: this.onBtnClientAyantDroitClick
                     },
                     'doventemanager #typeVente': {
-                        select: this.onTypeVenteSelect
+                        select: this.onTypeVenteSelect,
+                        /* retour du 25/11, point 3 : vente rappelee (type pose sans selection) */
+                        change: function () {
+                            Ext.defer(this.majBoutonFicheClient, 1, this);
+                        }
                     },
                     /* cas 1 du 03/11 : la colonne « C » n'existe que si KEY_LIGNE_COMPTANT_VO = 1 (créée par le
                      * contrôleur) ; ces écouteurs ne jouent donc jamais sans le paramètre */
@@ -861,6 +895,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                         click: this.onNetBtnClick
                     },
                     'doventemanager #contenu [xtype=toolbar] #btnFicheClient': {
+                        click: this.onFicheClientClick,
+                        render: this.majBoutonFicheClient
+                    },
+                    'doventemanager #ficheClientAssure': {
                         click: this.onFicheClientClick,
                         render: this.majBoutonFicheClient
                     },
@@ -3843,8 +3881,17 @@ Ext.define('testextjs.controller.VenteCtr', {
     /** Retours du 10/10 (14) : le bouton suit le client de la vente. */
     majBoutonFicheClient: function () {
         const b = Ext.ComponentQuery.query('doventemanager #btnFicheClient')[0], c = this.client;
+        const carte = Ext.ComponentQuery.query('doventemanager #ficheClientAssure')[0];
+        const avecClient = !!(c && c.get && c.get('lgCLIENTID'));
+        /* retour du 25/11, point 3 : assurance (2) et carnet (3) -> bouton de la carte du client ; comptant -> barre */
+        const combo = Ext.ComponentQuery.query('doventemanager #typeVente')[0];
+        const type = combo && !combo.isDestroyed ? String(combo.getValue()) : '1';
+        const credit = type === '2' || type === '3';
         if (b && !b.isDestroyed) {
-            b.setVisible(!!(c && c.get && c.get('lgCLIENTID')));
+            b.setVisible(avecClient && !credit);
+        }
+        if (carte && !carte.isDestroyed) {
+            carte.setVisible(avecClient && credit);
         }
     },
 
@@ -4550,6 +4597,90 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
 
     goBack: function () {
+        const me = this, vente = me.current, btn = me.getVnobtnGoBack && me.getVnobtnGoBack();
+        /*
+         * cahier du 24/11, point 2, et retours du 25/11 (1.1) : Retour sur une vente en saisie -> fenetre a deux
+         * choix : mettre en attente et quitter, ou abandonner la vente (abandon trace, produits retires, l'ecran
+         * repart sur une nouvelle saisie). Modification d'une vente cloturee (copie) et prevente : comportement d'avant.
+         */
+        if (window.PrestigeSaisieVente && btn && vente && vente.lgPREENREGISTREMENTID
+                && me.getCategorie() !== 'COPY' && me.getCategorie() !== 'PREVENTE' && !(me.retourApres && me.retourApres.fenetreCmp)) {
+            window.PrestigeSaisieVente.choixRetour(btn, me.actionsSortie(function () {
+                me.quitterVente();
+            }));
+            return;
+        }
+        me.quitterVente();
+    },
+    /*
+     * Retours du 25/11 : gestes de la fenetre de sortie d'une vente (Retour, changement de menu, rappel d'une autre
+     * vente). apresAttente : suite une fois la vente mise en attente. L'abandon laisse toujours l'ecran sur une
+     * nouvelle saisie (apresAbandon, facultatif, sinon l'ecran de vente est recharge).
+     */
+    /*
+     * Retours du 25/11 (1.3) : vente en cours = au moins un produit, ou un client a credit (assurance, carnet) choisi.
+     * Rend null (on quitte comme avant) ou les gestes de la fenetre ; continuer = la navigation demandee.
+     */
+    sortieEnCours: function (continuer) {
+        const me = this, ecran = Ext.ComponentQuery.query('doventemanager')[0];
+        if (!ecran || ecran.isDestroyed || !ecran.isVisible(true) || me.getCategorie() === 'PREVENTE'
+                || me.getCategorie() === 'COPY' || (me.retourApres && me.retourApres.fenetreCmp)) {
+            return null;
+        }
+        const id = me.current && me.current.lgPREENREGISTREMENTID;
+        const grille = me.getVnogrid && me.getVnogrid();
+        const produits = !!id && !!grille && grille.getStore().getCount() > 0;
+        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+        const credit = !!me.client && (typeVente === '2' || typeVente === '3');
+        if (!produits && !credit) {
+            return null;
+        }
+        if (!id) {
+            /* client a credit choisi, aucun produit : rien a mettre en attente */
+            return {actions: {abandonner: function (ok) {
+                ok();
+                me.resetAll();
+                continuer();
+            }}};
+        }
+        return {actions: me.actionsSortie(function () {
+            me.libererRappelVente();
+            me.resetAll();
+            continuer();
+        }, continuer)};
+    },
+    actionsSortie: function (apresAttente, apresAbandon) {
+        const me = this, id = me.current && me.current.lgPREENREGISTREMENTID;
+        return {
+            attente: function (ok, ko) {
+                window.PrestigeSaisieVente.attente(id, function () {
+                    ok();
+                    me.rememberPreventeMode();
+                    me.saveModeReglementAttente();
+                    apresAttente();
+                }, ko);
+            },
+            abandonner: function (ok, ko) {
+                window.PrestigeSaisieVente.supprimer(id, function () {
+                    Ext.Ajax.request({
+                        method: 'POST',
+                        url: '../api/v1/ventestats/remove/' + encodeURIComponent(id),
+                        callback: function () {
+                            ok();
+                            me.libererRappelVente();
+                            me.resetAll();
+                            if (apresAbandon) {
+                                apresAbandon();
+                                return;
+                            }
+                            testextjs.app.getController('App').onRedirectTo('doventemanager', {isEdit: false, record: {}});
+                        }
+                    });
+                }, ko);
+            }
+        };
+    },
+    quitterVente: function () {
         const me = this;
         // Sortie d'ecran : la vente rappelee redevient disponible pour les autres caisses
         me.libererRappelVente();
@@ -4648,6 +4779,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                         // rappelee en bas de l'ecran, sous la liste des articles
                         'dateHeureCreation': record.dateHeureCreation
                     };
+                    /* retour du 25/11, point 4 : la vente rappelee n'est plus « en attente » : le nombre du bouton
+                     * est relu (sans elle) des qu'elle est ouverte */
+                    me.majNombreAttente();
                     me.netAmountToPay = null;
                     me.ayantDroit = ayantDroit;
                     // Vente en attente : pas encore de règlements en base, on
@@ -6886,6 +7020,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                             xtype: 'button',
                             text: 'Générer',
                             iconCls: 'ic7 ic7-generer', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
+                            cls: 'ordo-btn', /* retour du 25/11 : plus de bouton bleu ExtJS (nouveau style) */
                             itemId: 'genererBon' + record.order,
                             tooltip: 'Générer un numéro de bon',
                             margin: '0 10 0 0',
@@ -6921,6 +7056,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                                 xtype: 'button',
                                 text: 'Retirer',
                                 iconCls: 'ic7 ic7-retirer', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
+                                cls: 'ordo-btn', /* retour du 25/11 : plus de bouton bleu ExtJS (nouveau style) */
                                 margin: '0 10 0 0',
                                 handler: function (btn) {
                                     const cp = btn.up('fieldcontainer');
@@ -8573,11 +8709,26 @@ Ext.define('testextjs.controller.VenteCtr', {
         });
     },
     putToStandBy: function () {
+        const me = this, vente = me.current;
+        /* cahier du 24/11, point 2 : la mise en attente est decidee par le serveur (droit, etat) et journalisee */
+        if (window.PrestigeSaisieVente && vente && vente.lgPREENREGISTREMENTID && me.getCategorie() !== 'PREVENTE') {
+            window.PrestigeSaisieVente.attente(vente.lgPREENREGISTREMENTID, function () {
+                me.mettreEnAttenteApresServeur();
+            }, function (msg) {
+                window.PrestigeSaisieVente.bandeau(msg);
+            });
+            return;
+        }
+        me.mettreEnAttenteApresServeur();
+    },
+    mettreEnAttenteApresServeur: function () {
         const me = this;
         me.rememberPreventeMode();
         me.saveModeReglementAttente();
         me.libererRappelVente();
         me.resetAll();
+        /* retour du 25/11, point 4 : la vente remise en attente revient dans le nombre du bouton */
+        me.majNombreAttente();
         me.getVnoproduitCombo().focus(false, 100, function () {
         });
     },
@@ -9938,8 +10089,12 @@ Ext.define('testextjs.controller.VenteCtr', {
                 success: function (response) {
                     var result = Ext.decode(response.responseText, true);
                     if (result && result.data && result.data.lgPREENREGISTREMENTID) {
-                        me.viderRecherchePrevente();
-                        me.loadExistantSale(result.data.lgPREENREGISTREMENTID);
+                        /* retour du 25/11 : rappel verifie au serveur, comme dans la fenetre ; refus sur la ligne */
+                        me.rappelerEtCharger(result.data.lgPREENREGISTREMENTID, function (msg) {
+                            me.introuvable(msg);
+                        }, function () {
+                            me.viderRecherchePrevente();
+                        });
                     } else {
                         me.introuvable('Aucune vente en attente pour ce ticket');
                     }
@@ -9974,8 +10129,12 @@ Ext.define('testextjs.controller.VenteCtr', {
 
                 if (data.length === 1) {
                     // Si un seul résultat, charger directement
-                    me.viderRecherchePrevente();
-                    me.loadExistantSale(data[0].lgPREENREGISTREMENTID);
+                    /* retour du 25/11 : rappel verifie au serveur, comme dans la fenetre ; refus sur la ligne */
+                    me.rappelerEtCharger(data[0].lgPREENREGISTREMENTID, function (msg) {
+                        me.introuvable(msg);
+                    }, function () {
+                        me.viderRecherchePrevente();
+                    });
                 } else {
                     // Si plusieurs résultats, la fenêtre des ventes en attente s'ouvre sur ce filtre.
                     me.openPreventeSearchWindow(value);
@@ -10123,6 +10282,76 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
 
     /**
+     * Ouverture d'une vente en attente, depuis la fenetre « Ventes en attente » ou par son numero (zone « N° ticket /
+     * scan »). Retour du 25/11 : la recherche par numero ouvrait la vente sans le controle du serveur (droit de
+     * reprise ignore, rappel non trace, vente ouverte sur deux postes). Les deux chemins passent ici : rappel verifie
+     * au serveur (droit, vente en attente et non en cours de saisie ailleurs) ; la vente ouverte ici, s'il y en a
+     * une, est d'abord mise en attente, comme avant. refus(msg) : message du refus (bandeau par defaut) ;
+     * avant() : appele juste avant l'ouverture.
+     */
+    rappelerEtCharger: function (id, refus, avant) {
+        const me = this;
+        refus = refus || function (msg) {
+            window.PrestigeSaisieVente.bandeau(msg);
+        };
+        avant = avant || Ext.emptyFn;
+        /* ecran de prevente : la vente n'y est que consultee (ni encaissement ni cloture, pas de signal, pas une prise
+         * en caisse) ; un rappel la mettrait « en cours » sans poste qui la tienne, et la caisse ne pourrait plus la
+         * rappeler (test-prevente-scan-vue-0911) */
+        if (me.getCategorie() === 'PREVENTE') {
+            avant();
+            me.loadExistantSale(id);
+            return;
+        }
+        /* cahier du 24/11, point 2 : rappel verifie au serveur (droit, vente en attente et non en cours de
+         * saisie ailleurs) ; la vente ouverte ici, s'il y en a une, est d'abord mise en attente, comme avant */
+        if (!window.PrestigeSaisieVente) {
+            avant();
+            me.loadExistantSale(id);
+            return;
+        }
+        const ouvrir = function () {
+            window.PrestigeSaisieVente.rappeler(id, function () {
+                avant();
+                me.loadExistantSale(id);
+            }, refus);
+        };
+        const courante = me.current && me.current.lgPREENREGISTREMENTID;
+        const grille = me.getVnogrid && me.getVnogrid();
+        if (courante && courante !== id && me.getCategorie() !== 'PREVENTE' && grille
+                && grille.getStore().getCount() > 0 && window.PrestigeSaisieVente.choixRappel) {
+            /* retours du 25/11 (1.6) : la vente ouverte a des produits -> l'utilisateur choisit */
+            window.PrestigeSaisieVente.choixRappel({
+                attente: function (ok, ko) {
+                    window.PrestigeSaisieVente.attente(courante, function () {
+                        ok();
+                        ouvrir();
+                    }, ko);
+                },
+                abandonner: function (ok, ko) {
+                    window.PrestigeSaisieVente.supprimer(courante, function () {
+                        Ext.Ajax.request({
+                            method: 'POST',
+                            url: '../api/v1/ventestats/remove/' + encodeURIComponent(courante),
+                            callback: function () {
+                                ok();
+                                me.libererRappelVente();
+                                ouvrir();
+                            }
+                        });
+                    }, ko);
+                }
+            });
+            return;
+        }
+        if (courante && courante !== id && me.getCategorie() !== 'PREVENTE') {
+            window.PrestigeSaisieVente.attente(courante, ouvrir, refus);
+            return;
+        }
+        ouvrir();
+    },
+
+    /**
      * Ventes en attente (maquette validee le 30/09) : nouvelle fenetre du theme commun, liste en cartes et detail,
      * premiere prevente ouverte d'office, fleches et Entree. Le rappel passe par loadExistantSale, comme avant.
      * {@code filtre} : texte de recherche deja tape a la caisse.
@@ -10131,8 +10360,9 @@ Ext.define('testextjs.controller.VenteCtr', {
         const me = this;
         const fenetre = Ext.create('testextjs.view.vente.VentesAttenteFenetre', {
             filtreInitial: filtre || '',
+            /* retour du 25/11 : meme rappel que la recherche par numero (rappelerEtCharger) */
             surRappel: function (id) {
-                me.loadExistantSale(id);
+                me.rappelerEtCharger(id);
             }
         });
         fenetre.show();
