@@ -20,6 +20,7 @@ import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
+import util.vente.ControleChaine;
 import util.vente.EmpreinteJournal;
 import util.vente.EtatsSaisieVente;
 import util.vente.EtatsSaisieVente.Droit;
@@ -400,42 +401,116 @@ public class VenteSaisieService {
         }
     }
 
-    /** Contrôle de toute la chaîne : identifiant de la première ligne cassée, ou -1 ; et nombre de lignes lues. */
-    @Lock(LockType.READ)
-    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
-    public long[] verifier() {
-        List<EmpreinteJournal.Ligne> lignes = new ArrayList<>();
-        long apres = 0;
-        long rupture = -1;
-        String attendue = EmpreinteJournal.ORIGINE;
-        long n = 0;
-        while (true) {
-            lignes.clear();
+    /*
+     * Lenteur du 29/11 : l'ouverture du journal relisait toute la chaîne (environ 200 000 lignes par an) et bloquait
+     * pendant ce temps les gestes des caisses (verrou d'écriture du service). Elle ne vérifie plus que le point de
+     * contrôle, les lignes écrites depuis et celles de la période affichée (util.vente.ControleChaine) ; le contrôle
+     * complet relit tout, sur demande.
+     */
+    private static final String COLONNES_JOURNAL = "SELECT id, cree_le, vente_id, numero, depot, geste, etat_avant,"
+            + " etat_apres, admis, motif, cause, utilisateur_id, poste, nb_lignes, montant, empreinte_precedente,"
+            + " empreinte FROM vente_journal_saisie";
+
+    private final ControleChaine.Source source = new ControleChaine.Source() {
+        @Override
+        public EmpreinteJournal.Ligne precedente(long id) {
+            return premiere(em.createNativeQuery(COLONNES_JOURNAL + " WHERE id < ?1 ORDER BY id DESC LIMIT 1")
+                    .setParameter(1, id).getResultList());
+        }
+
+        @Override
+        public List<EmpreinteJournal.Ligne> suivantes(long apres, long jusqua, int max) {
             @SuppressWarnings("unchecked")
-            List<Object[]> l = em.createNativeQuery("SELECT id, cree_le, vente_id, numero, depot, geste, etat_avant,"
-                    + " etat_apres, admis, motif, cause, utilisateur_id, poste, nb_lignes, montant,"
-                    + " empreinte_precedente, empreinte FROM vente_journal_saisie WHERE id > ?1 ORDER BY id LIMIT 5000")
-                    .setParameter(1, apres).getResultList();
-            if (l.isEmpty()) {
-                break;
+            List<Object[]> l = em
+                    .createNativeQuery(COLONNES_JOURNAL + " WHERE id > ?1 AND id <= ?2 ORDER BY id LIMIT " + max)
+                    .setParameter(1, apres).setParameter(2, jusqua).getResultList();
+            List<EmpreinteJournal.Ligne> r = new ArrayList<>(l.size());
+            for (Object[] x : l) {
+                r.add(VenteSaisieService.ligne(x));
             }
-            for (Object[] r : l) {
-                EmpreinteJournal.Ligne x = ligne(r);
-                n++;
-                if (rupture < 0 && (!attendue.equals(x.empreintePrecedente)
-                        || !EmpreinteJournal.calculer(x).equals(x.empreinte))) {
-                    rupture = x.id;
-                }
-                attendue = x.empreinte;
-                apres = x.id;
+            return r;
+        }
+
+        @Override
+        public EmpreinteJournal.Ligne ligne(long id) {
+            return premiere(
+                    em.createNativeQuery(COLONNES_JOURNAL + " WHERE id = ?1").setParameter(1, id).getResultList());
+        }
+
+        @Override
+        public ControleChaine.Point lirePoint() {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT dernier_id, empreinte, lignes, complet_le"
+                            + " FROM vente_journal_controle WHERE cle = ?1")
+                    .setParameter(1, ControleChaine.CLE).getResultList();
+            if (l.isEmpty()) {
+                return null;
+            }
+            Object[] r = l.get(0);
+            return new ControleChaine.Point(((Number) r[0]).longValue(), s(r[1]), ((Number) r[2]).longValue(),
+                    heure(r[3]));
+        }
+
+        @Override
+        public void ecrirePoint(ControleChaine.Point p, boolean remplacer) {
+            Timestamp le = p.completLe == null ? null : Timestamp.valueOf(p.completLe.withNano(0));
+            if (remplacer) {
+                em.createNativeQuery("INSERT INTO vente_journal_controle (cle, dernier_id, empreinte, lignes,"
+                        + " complet_le, maj_le) VALUES (?1, ?2, ?3, ?4, ?5, NOW()) ON DUPLICATE KEY UPDATE"
+                        + " dernier_id = VALUES(dernier_id), empreinte = VALUES(empreinte), lignes = VALUES(lignes),"
+                        + " complet_le = VALUES(complet_le), maj_le = NOW()").setParameter(1, ControleChaine.CLE)
+                        .setParameter(2, p.dernierId).setParameter(3, p.empreinte).setParameter(4, p.lignes)
+                        .setParameter(5, le).executeUpdate();
+            } else {
+                /* n'avance que : jamais recréé ici (un contrôle complet qui a trouvé une rupture l'a effacé) */
+                em.createNativeQuery("UPDATE vente_journal_controle SET dernier_id = ?2, empreinte = ?3,"
+                        + " lignes = ?4, maj_le = NOW() WHERE cle = ?1 AND dernier_id < ?2")
+                        .setParameter(1, ControleChaine.CLE).setParameter(2, p.dernierId).setParameter(3, p.empreinte)
+                        .setParameter(4, p.lignes).executeUpdate();
             }
         }
-        return new long[] { rupture, n };
+
+        @Override
+        public void effacerPoint() {
+            em.createNativeQuery("DELETE FROM vente_journal_controle WHERE cle = ?1")
+                    .setParameter(1, ControleChaine.CLE).executeUpdate();
+        }
+    };
+
+    private static EmpreinteJournal.Ligne premiere(List<?> l) {
+        return l.isEmpty() ? null : ligne((Object[]) l.get(0));
+    }
+
+    private static LocalDateTime heure(Object o) {
+        return o instanceof Timestamp ? ((Timestamp) o).toLocalDateTime()
+                : o instanceof LocalDateTime ? (LocalDateTime) o : null;
+    }
+
+    /**
+     * Contrôle à l'ouverture du journal (et de son CSV, de son PDF) pour la période [du, au] : point de contrôle,
+     * lignes écrites depuis, lignes de la période. Une rupture relance le contrôle complet.
+     */
+    @Lock(LockType.READ)
+    public ControleChaine.Resultat verifier(java.time.LocalDate du, java.time.LocalDate au) {
+        Object[] plage = (Object[]) em
+                .createNativeQuery(
+                        "SELECT MIN(id), MAX(id) FROM vente_journal_saisie" + " WHERE cree_le >= ?1 AND cree_le < ?2")
+                .setParameter(1, java.sql.Date.valueOf(du)).setParameter(2, java.sql.Date.valueOf(au.plusDays(1)))
+                .getSingleResult();
+        long de = plage[0] == null ? 0 : ((Number) plage[0]).longValue();
+        long a = plage[1] == null ? 0 : ((Number) plage[1]).longValue();
+        return ControleChaine.ouverture(source, de, a, maintenant().withNano(0));
+    }
+
+    /** Contrôle complet de la chaîne (bouton « Contrôle complet ») : pose ou efface le point de contrôle. */
+    @Lock(LockType.READ)
+    public ControleChaine.Resultat verifierTout() {
+        return ControleChaine.complet(source, maintenant().withNano(0));
     }
 
     static EmpreinteJournal.Ligne ligne(Object[] r) {
-        LocalDateTime t = r[1] instanceof Timestamp ? ((Timestamp) r[1]).toLocalDateTime()
-                : r[1] instanceof LocalDateTime ? (LocalDateTime) r[1] : null;
+        LocalDateTime t = heure(r[1]);
         return new EmpreinteJournal.Ligne(((Number) r[0]).longValue(), t, s(r[2]), s(r[3]), vrai(r[4]), s(r[5]),
                 s(r[6]), s(r[7]), vrai(r[8]), s(r[9]), s(r[10]), s(r[11]), s(r[12]), entier(r[13]), entier(r[14]),
                 s(r[15]), s(r[16]));
