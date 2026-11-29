@@ -82,7 +82,10 @@ Ext.define('testextjs.view.Dashboard.FamilleArticleStats', {
                 {name: 'VALEUR ACHAT', type: 'number'},
                 {name: 'MARGE NET', type: 'number'},
                 {name: 'MARGE POURCENTAGE', type: 'float'},
-                {name: 'POURCENTAGE TOTAL', type: 'float'}
+                {name: 'POURCENTAGE TOTAL', type: 'float'},
+                /* plan du 29/11, point 2 : panier moyen par famille */
+                {name: 'NOMBRE VENTES', type: 'number'},
+                {name: 'PANIER MOYEN', type: 'number'}
 
             ],
             pageSize: 99999,
@@ -248,6 +251,31 @@ Ext.define('testextjs.view.Dashboard.FamilleArticleStats', {
                             fieldStyle: "color:blue;font-weight:800;",
                             itemId: 'margeRatio'
 
+                        },
+                        /* plan du 29/11, point 2 : un ticket qui porte plusieurs familles ne compte qu'une fois ici */
+                        {
+                            xtype: 'displayfield',
+                            flex: 0.6,
+                            fieldLabel: 'Ventes',
+                            labelWidth: 45,
+                            renderer: function (v) {
+                                return Ext.util.Format.number(v, '0,000.');
+                            },
+                            fieldStyle: "color:blue;font-weight:800;",
+                            itemId: 'nombreVentes',
+                            value: 0
+                        },
+                        {
+                            xtype: 'displayfield',
+                            flex: 0.8,
+                            fieldLabel: 'Panier moyen',
+                            labelWidth: 85,
+                            renderer: function (v) {
+                                return Ext.util.Format.number(v, '0,000.');
+                            },
+                            fieldStyle: "color:blue;font-weight:800;",
+                            itemId: 'panierMoyen',
+                            value: 0
                         }
                     ]
                 }
@@ -276,13 +304,13 @@ Ext.define('testextjs.view.Dashboard.FamilleArticleStats', {
                         {
                             header: 'Libellé',
                             dataIndex: 'libelle',
-                            flex: 1.4
+                            flex: 1.1 /* plan du 29/11, point 2 : place des deux colonnes du panier (titres entiers a 1280) */
 
                         },
                         {
                             text: 'Mont.Net TTC',
                             dataIndex: 'MONTANT NET TTC',
-                            flex: 1,
+                            flex: 0.85,
                             align: 'right',
                             renderer: function (v) {
                                 return Ext.util.Format.number(v, '0,000.');
@@ -293,7 +321,7 @@ Ext.define('testextjs.view.Dashboard.FamilleArticleStats', {
                         , {
                             text: 'Mont.Net HT',
                             dataIndex: 'MONTANT NET HT',
-                            flex: 1,
+                            flex: 0.85,
                             align: 'right',
                             renderer: function (v) {
                                 return Ext.util.Format.number(v, '0,000.');
@@ -309,7 +337,7 @@ Ext.define('testextjs.view.Dashboard.FamilleArticleStats', {
                             renderer: function (v) {
                                 return Ext.util.Format.number(v, '0,000.');
                             },
-                            flex: 1
+                            flex: 0.85
                         },
                         {
                             text: '%Période',
@@ -333,6 +361,26 @@ Ext.define('testextjs.view.Dashboard.FamilleArticleStats', {
                             align: 'right',
                             dataIndex: 'MARGE POURCENTAGE',
                             flex: 0.5
+                        },
+                        /* plan du 29/11, point 2 : nombre de ventes (tickets) de la famille et panier moyen
+                           (montant net TTC / nombre de ventes) */
+                        {
+                            text: 'Nb ventes',
+                            align: 'right',
+                            dataIndex: 'NOMBRE VENTES',
+                            flex: 0.5,
+                            renderer: function (v) {
+                                return Ext.util.Format.number(v, '0,000.');
+                            }
+                        },
+                        {
+                            text: 'Panier moyen',
+                            align: 'right',
+                            dataIndex: 'PANIER MOYEN',
+                            flex: 0.7,
+                            renderer: function (v) {
+                                return Ext.util.Format.number(v, '0,000.');
+                            }
                         }
 
 

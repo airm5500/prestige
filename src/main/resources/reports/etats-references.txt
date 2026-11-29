@@ -179,8 +179,8 @@ rp_rupture_stoc_ +
 rp_ruptures_pharmaml
 rp_stat_unites_vendues_labo
 rp_stat_vente_rayon
-rp_statfamilleart
-rp_statfamilleart_periode
+rp_statfamilleart_panier
+rp_statfamilleart_periode_panier
 rp_statfamilleart_periodeveto
 rp_statfamilleartveto
 rp_statistic_famille_article_ +

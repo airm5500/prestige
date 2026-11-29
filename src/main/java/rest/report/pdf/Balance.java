@@ -825,10 +825,14 @@ public class Balance {
         } catch (Exception e) {
         }
 
-        String scr_report_file = "rp_statfamilleart";
+        /*
+         * Plan du 29/11, point 2 : memes etats, plus le nombre de ventes et le panier moyen de chaque famille et du
+         * total. Modeles du war (src/main/resources/reports), sauf si le poste a les siens sous ces noms.
+         */
+        String scr_report_file = "rp_statfamilleart_panier";
         Period periode = Period.between(dtSt, dtEn);
         if (periode.getMonths() > 0) {
-            scr_report_file = "rp_statfamilleart_periode";
+            scr_report_file = "rp_statfamilleart_periode_panier";
         }
         Map<String, Object> parameters = reportUtil.officineData(tu);
         String P_PERIODE = "PERIODE DU " + dtSt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
@@ -852,6 +856,8 @@ public class Balance {
         parameters.put("montantMarge", summary.getMontantCumulMarge());
         parameters.put("pourcentageMarge", summary.getPourcentageCumulMage());
         parameters.put("pourcentageTH", summary.getPourcentageTH());
+        parameters.put("nombreVentes", summary.getNombreVentes());
+        parameters.put("panierMoyen", summary.getPanierMoyen());
         reportUtil.buildReport(parameters, scr_report_file, jdom.scr_report_file,
                 jdom.scr_report_pdf + "rp_statfamilleart_" + report_generate_file, datas);
         return "/data/reports/pdf/rp_statfamilleart_" + report_generate_file;
