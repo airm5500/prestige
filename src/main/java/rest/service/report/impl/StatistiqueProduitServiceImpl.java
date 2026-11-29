@@ -35,23 +35,45 @@ public class StatistiqueProduitServiceImpl implements StatistiqueProduitService 
     private static final Logger LOG = Logger.getLogger(StatistiqueProduitServiceImpl.class.getName());
     private static final String STATUT = "is_Closed";
 
-    private static final String YEAR_SQL_QUERY = " SELECT f.`lg_FAMILLE_ID` AS id, f.`int_CIP` codeCip,f.`str_NAME` as libelle, SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=1 THEN d.`int_QUANTITY` ELSE 0 END ) AS janvier\n"
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=2 THEN d.`int_QUANTITY` ELSE 0 END ) AS fevrier,"
-            + " SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=3 THEN d.`int_QUANTITY` ELSE 0 END ) AS mars "
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=4 THEN d.`int_QUANTITY` ELSE 0 END ) AS avril"
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=5 THEN d.`int_QUANTITY` ELSE 0 END ) AS mai, "
-            + " SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=6 THEN d.`int_QUANTITY` ELSE 0 END ) AS juin,"
-            + " SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=7 THEN d.`int_QUANTITY` ELSE 0 END ) AS juillet"
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=8 THEN d.`int_QUANTITY` ELSE 0 END ) AS aout"
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=9 THEN d.`int_QUANTITY` ELSE 0 END ) AS septembre"
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=10 THEN d.`int_QUANTITY` ELSE 0 END ) AS octobre"
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=11 THEN d.`int_QUANTITY` ELSE 0 END ) AS novembre"
-            + ", SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=12 THEN d.`int_QUANTITY` ELSE 0 END ) AS decembre "
-            + " FROM  t_preenregistrement p,t_preenregistrement_detail d,t_famille f,t_user u WHERE p.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` "
-            + " AND f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` AND p.`int_PRICE` >0 AND p.`b_IS_CANCEL`=0 AND p.`lg_TYPE_VENTE_ID` <> ?1 AND  u.`lg_USER_ID`=p.`lg_USER_ID` AND u.`lg_EMPLACEMENT_ID`=?2 "
+    /** Les douze mois de l'annee, une colonne par mois. */
+    private static final String MOIS_SQL = "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=1 THEN d.`int_QUANTITY` ELSE 0 END) AS janvier, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=2 THEN d.`int_QUANTITY` ELSE 0 END) AS fevrier, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=3 THEN d.`int_QUANTITY` ELSE 0 END) AS mars, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=4 THEN d.`int_QUANTITY` ELSE 0 END) AS avril, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=5 THEN d.`int_QUANTITY` ELSE 0 END) AS mai, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=6 THEN d.`int_QUANTITY` ELSE 0 END) AS juin, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=7 THEN d.`int_QUANTITY` ELSE 0 END) AS juillet, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=8 THEN d.`int_QUANTITY` ELSE 0 END) AS aout, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=9 THEN d.`int_QUANTITY` ELSE 0 END) AS septembre, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=10 THEN d.`int_QUANTITY` ELSE 0 END) AS octobre, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=11 THEN d.`int_QUANTITY` ELSE 0 END) AS novembre, "
+            + "SUM(CASE WHEN MONTH(p.`dt_UPDATED`)=12 THEN d.`int_QUANTITY` ELSE 0 END) AS decembre ";
+    private static final String CONDITIONS_ANNEE = " p.`int_PRICE` >0 AND p.`b_IS_CANCEL`=0 AND p.`lg_TYPE_VENTE_ID` <> ?1 AND u.`lg_EMPLACEMENT_ID`=?2 "
             // Bornes >= / < au lieu de YEAR(...)=? : la fonction sur la colonne empechait
             // l'utilisation de l'index sur dt_UPDATED (parcours complet de la table des ventes)
-            + "  AND p.`str_STATUT`=?3 AND p.`dt_UPDATED` >= ?4 AND p.`dt_UPDATED` < ?5 {likeStatement} {rayonStatement}  GROUP  BY  id ORDER BY libelle ";
+            + " AND p.`str_STATUT`=?3 AND p.`dt_UPDATED` >= ?4 AND p.`dt_UPDATED` < ?5 ";
+    /*
+     * J28-6 (journaux du 28/11, capitale : 8 s ; 10,4 s par page chez appaul) : chaque page relisait toutes les ventes
+     * de l'annee deux fois (le nombre de produits, puis la page) et MariaDB les lisait vendeur par vendeur, toutes
+     * annees confondues. Une seule lecture rend maintenant la page et le nombre de produits (COUNT(*) OVER (), compte
+     * apres le regroupement, avant la limite). Sans recherche, les ventes de l'annee sont prises d'abord, par leur date
+     * (STRAIGHT_JOIN : 3,1 s au lieu de 9,8 s chez appaul, rayon compris) ; avec une recherche par code ou par nom,
+     * partir des produits reste le plus court (0,45 s) : l'ordre des jointures est laisse a MariaDB. A libelle egal,
+     * ordre fixe par produit : une page ne reprend ni ne perd une ligne de la precedente. Memes colonnes, memes
+     * filtres.
+     */
+    private static final String YEAR_SQL_PAR_DATE = "SELECT STRAIGHT_JOIN f.`lg_FAMILLE_ID` AS id, f.`int_CIP` codeCip, f.`str_NAME` AS libelle, "
+            + MOIS_SQL
+            + ", COUNT(*) OVER () AS total FROM t_preenregistrement p JOIN t_user u ON u.`lg_USER_ID`=p.`lg_USER_ID`"
+            + " JOIN t_preenregistrement_detail d ON d.`lg_PREENREGISTREMENT_ID`=p.`lg_PREENREGISTREMENT_ID`"
+            + " JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` WHERE" + CONDITIONS_ANNEE
+            + " {rayonStatement} GROUP BY id ORDER BY libelle, id";
+    private static final String YEAR_SQL_PAR_PRODUIT = "SELECT f.`lg_FAMILLE_ID` AS id, f.`int_CIP` codeCip, f.`str_NAME` AS libelle, "
+            + MOIS_SQL
+            + ", COUNT(*) OVER () AS total FROM t_preenregistrement p, t_preenregistrement_detail d, t_famille f, t_user u"
+            + " WHERE p.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` AND f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID`"
+            + " AND u.`lg_USER_ID`=p.`lg_USER_ID` AND" + CONDITIONS_ANNEE
+            + " {likeStatement} {rayonStatement} GROUP BY id ORDER BY libelle, id";
 
     private static final String YEAR_COUNT_SQL_QUERY = "SELECT  count(DISTINCT f.`lg_FAMILLE_ID`) FROM  t_preenregistrement p,t_preenregistrement_detail d,t_famille f,t_user u WHERE p.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID` "
             + " AND f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` AND p.`int_PRICE` >0 AND p.`b_IS_CANCEL`=0 AND p.`lg_TYPE_VENTE_ID` <> ?1 AND  u.`lg_USER_ID`=p.`lg_USER_ID` AND u.`lg_EMPLACEMENT_ID`=?2  "
@@ -93,9 +115,30 @@ public class StatistiqueProduitServiceImpl implements StatistiqueProduitService 
         if (Objects.isNull(year)) {
             year = Year.now().getValue();
         }
-        long count = getCountVentes(year, search, userEmplacement, rayonId);
-        return FunctionUtils
-                .returnData(this.getVenteProduits(year, search, userEmplacement, rayonId, start, limit, false), count);
+        final int annee = year;
+        List<Tuple> page = getVentes(annee, search, userEmplacement, rayonId, start, limit, false);
+        long count = total(page, t -> (Number) t.get("total"), start,
+                () -> getCountVentes(annee, search, userEmplacement, rayonId));
+        return FunctionUtils.returnData(page.stream().map(this::build).collect(Collectors.toList()), count);
+    }
+
+    /**
+     * J28-6 : nombre de produits de l'etat, lu sur la page elle-meme (colonne {@code total}, la meme sur chaque ligne).
+     * Page vide : aucun produit si c'est la premiere ; au-dela de la derniere page (le nombre a baisse entre deux
+     * clics), seul cas ou le comptage a part est encore lu.
+     */
+    static <T> long total(List<T> page, java.util.function.Function<T, Number> totalDeLaLigne, int start,
+            java.util.function.LongSupplier compter) {
+        if (page != null && !page.isEmpty()) {
+            Number n = totalDeLaLigne.apply(page.get(0));
+            return n == null ? page.size() : n.longValue();
+        }
+        return start <= 0 ? 0 : compter.getAsLong();
+    }
+
+    /** « Tous » dans la liste des rayons (valeur ALL) : aucun filtre de rayon. */
+    static boolean filtreRayon(String rayonId) {
+        return StringUtils.isNotBlank(rayonId) && !"ALL".equalsIgnoreCase(rayonId.trim());
     }
 
     private String builQuery(String search, String rayonId, String sql) {
@@ -106,20 +149,21 @@ public class StatistiqueProduitServiceImpl implements StatistiqueProduitService 
         } else {
             sql = sql.replace("{likeStatement}", "");
         }
-        if (StringUtils.isNotBlank(rayonId)) {
+        if (filtreRayon(rayonId)) {
             sql = sql.replace("{rayonStatement}",
                     String.format(" AND f.`lg_ZONE_GEO_ID`=%s ", util.SqlTexte.identifiant(rayonId)));
         } else {
             sql = sql.replace("{rayonStatement}", "");
         }
-        LOG.log(Level.INFO, "sql--- getVenteProduits annuelle vente {0}", sql);
+        /* J28-6 : la requete n'est plus ecrite dans le journal a chaque page (deux lignes par clic) */
         return sql;
     }
 
     List<Tuple> getVentes(int year, String search, String userEmplacement, String rayonId, int start, int limit,
             boolean all) {
         try {
-            Query query = em.createNativeQuery(builQuery(search, rayonId, YEAR_SQL_QUERY), Tuple.class)
+            String sql = StringUtils.isNotEmpty(search) ? YEAR_SQL_PAR_PRODUIT : YEAR_SQL_PAR_DATE;
+            Query query = em.createNativeQuery(builQuery(search, rayonId, sql), Tuple.class)
                     .setParameter(1, DateConverter.DEPOT_EXTENSION).setParameter(2, userEmplacement)
                     .setParameter(3, STATUT).setParameter(4, java.sql.Timestamp.valueOf(year + "-01-01 00:00:00"))
                     .setParameter(5, java.sql.Timestamp.valueOf((year + 1) + "-01-01 00:00:00"));
