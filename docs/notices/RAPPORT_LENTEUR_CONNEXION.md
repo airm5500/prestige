@@ -861,8 +861,8 @@ Observations :
 - la balance « 3 ans » calcule une balance par tranche plus une par mois (≈ 36) ; l'onglet « Évolution par mode »
   rappelle la même API avec les mêmes paramètres, donc refait tout le calcul ;
 - le CA « 3 ans » est une seule requête qui parcourt environ 2 millions de lignes de détail (appaul) ;
-- appaul est 2 à 3 fois plus lent que capitale à volume comparable sur la balance : plus de lignes par vente et de
-  modes de règlement.
+- appaul est 2 à 3 fois plus lent que capitale sur la balance pour un volume comparable ; la cause n'est pas encore
+  analysée.
 
 Pistes (non faites, à décider) : réutiliser dans l'onglet « Évolution par mode » le résultat déjà calculé par
 « Analyse comparative » ; agrégats journaliers ou mensuels des ventes pour les périodes longues (balance et CA).
