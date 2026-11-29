@@ -6556,6 +6556,10 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
 
     closePrevente: function () {
         const me = this;
+        /* plan du 29/11, point 10 : prevente vide a l'ecran (F2 ou clic), rien a cloturer */
+        if (!me.getCurrent() || !me.getCurrent().lgPREENREGISTREMENTID) {
+            return;
+        }
         let venteId = me.getCurrent().lgPREENREGISTREMENTID;
         let url = '../api/v1/vente/terminerprevente/' + venteId;
         const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');

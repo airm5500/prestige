@@ -21,6 +21,15 @@ const path = require('path');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '--raw'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
+/* corps du PDF ; quelques essais si le fichier n'est pas encore servi (banc a plusieurs domaines : le PDF est ecrit dans le
+ * dossier de la configuration du poste, puis recopie dans celui du domaine d'essai) */
+const lirePdf = async (ctx, url) => {
+  for (let i = 0; ; i++) {
+    const corps = await (await ctx.request.get(url)).body();
+    if (corps.slice(0, 4).toString() === '%PDF' || i >= 20) { return corps; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+};
 const textePdf = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
 const MOI = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
 const P = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' ORDER BY lg_FAMILLE_ID LIMIT 27").split('\n');
@@ -117,9 +126,9 @@ for (let i = 1; i <= 23; i++) { LOTS.push(['M' + i, ['NULL', "''", "'  '"][i % 3
     const imprimer = async (nom) => {
       const [popup] = await Promise.all([ctx.waitForEvent('page', { timeout: 60000 }), V.cliquer(p, 'LotStockManager button[text=Imprimer]')]);
       await popup.waitForURL(/\.pdf/, { timeout: 60000 });
-      const corps = await ctx.request.get(popup.url());
+      const corps = await lirePdf(ctx, popup.url());
       const f = path.join(dossier, nom + '.pdf');
-      fs.writeFileSync(f, await corps.body());
+      fs.writeFileSync(f, corps);
       await popup.close();
       return textePdf(f);
     };
@@ -138,8 +147,17 @@ for (let i = 1; i <= 23; i++) { LOTS.push(['M' + i, ['NULL', "''", "'  '"][i % 3
     g = await lireGrille();
     ok(`Retour à Tous : total ${g.total} = ${nTous}`, g.total === nTous);
     t = await imprimer('tous');
-    ok('PDF (Tous) : tous les lots d\'essai présents, titre d\'origine', LOTS.every((x) => dansPdf(t, x[0])) && !/saisie manuelle/i.test(t),
-      LOTS.filter((x) => !dansPdf(t, x[0])).map((x) => x[0]).join(','));
+    /* « Tous » : l'edition d'avant, modele rp_ListLots du poste, inchange ; sa colonne Num.Lot (32 px) coupe les
+     * numeros (« E2EP15-M1 » y devient « E2EP15 ») : les lots d'essai y sont comptes, une ligne chacun */
+    const lignesTous = t.split(/\r?\n/).filter((y) => /\bE2EP15/.test(y) && /\d{2}\/\d{2}\/\d{4}/.test(y)).length;
+    if (process.env.E2E_JSP_AUTRE_BASE === '1') {
+      /* poste a deux bases (JSP sur une autre base que Payara) : l'edition d'avant passe par la connexion des JSP et ne
+       * voit pas les lots d'essai ; seule l'edition elle-meme est verifiee */
+      ok('PDF (Tous) : édition d\'avant (titre « Liste des Lots » sans filtre) ; lignes non comparables sur ce poste (JSP sur une autre base)',
+        /Liste des Lots/.test(t) && !/saisie manuelle|\(BL\)/i.test(t));
+    } else {
+      ok(`PDF (Tous) : ${lignesTous} lignes de lots d'essai (attendu ${LOTS.length}), titre d'origine`, lignesTous === LOTS.length && !/saisie manuelle/i.test(t));
+    }
 
     ok('Aucune fenêtre surgissante', await p.evaluate(() => !Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible())));
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));

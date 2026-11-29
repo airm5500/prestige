@@ -66,6 +66,10 @@ function nettoyer() {
     await cliquer(p, 'doventemanager #contenu #clientSearchTextField');
     await p.keyboard.type(P, { delay: 20 });
     await p.keyboard.press('Enter');
+    /* client unique : il est pris sur la vente ; la liste des ayants droit s'ouvre par le bouton de la carte de l'assure */
+    await p.waitForFunction(() => { const c = testextjs.app.getController('VenteCtr').getClient(); return !!c && /E2EP3AD/.test(c.get('lgCLIENTID') || ''); }, null, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    await cliquer(p, 'doventemanager #contenu #btnModifierAyant');
     await p.waitForFunction(() => Ext.ComponentQuery.query('ayantdroiGrid').some((w) => w.isVisible()), null, { timeout: 30000 });
     await p.waitForTimeout(800);
     await cliquer(p, 'ayantdroiGrid #addBtnAyantDroit');

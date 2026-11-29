@@ -170,7 +170,7 @@ WHERE
 				<text><![CDATA[Qté]]></text>
 			</staticText>
 			<staticText>
-				<reportElement mode="Transparent" x="110" y="125" width="127" height="30" backcolor="#CCCCCC" uuid="50763263-9cac-457a-a257-73f5f267f988"/>
+				<reportElement mode="Transparent" x="110" y="125" width="97" height="30" backcolor="#CCCCCC" uuid="50763263-9cac-457a-a257-73f5f267f988"/>
 				<box>
 					<topPen lineWidth="0.5" lineStyle="Solid"/>
 					<leftPen lineWidth="0.5" lineStyle="Solid"/>
@@ -183,7 +183,7 @@ WHERE
 				<text><![CDATA[Libellé]]></text>
 			</staticText>
 			<staticText>
-				<reportElement mode="Transparent" x="307" y="125" width="32" height="30" isRemoveLineWhenBlank="true" backcolor="#CCCCCC" uuid="e6fbe5c6-3c6b-4010-9808-5cdcfd1dcc2d"/>
+				<reportElement mode="Transparent" x="277" y="125" width="62" height="30" isRemoveLineWhenBlank="true" backcolor="#CCCCCC" uuid="e6fbe5c6-3c6b-4010-9808-5cdcfd1dcc2d"/>
 				<box>
 					<topPen lineWidth="0.5" lineStyle="Solid"/>
 					<leftPen lineWidth="0.5" lineStyle="Solid"/>
@@ -196,7 +196,7 @@ WHERE
 				<text><![CDATA[Num.Lot]]></text>
 			</staticText>
 			<staticText>
-				<reportElement mode="Transparent" x="237" y="125" width="30" height="30" backcolor="#CCCCCC" uuid="5931b4e4-e83c-4ec5-962a-31e69e537584"/>
+				<reportElement mode="Transparent" x="207" y="125" width="30" height="30" backcolor="#CCCCCC" uuid="5931b4e4-e83c-4ec5-962a-31e69e537584"/>
 				<box>
 					<topPen lineWidth="0.5" lineStyle="Solid"/>
 					<leftPen lineWidth="0.5" lineStyle="Solid"/>
@@ -222,7 +222,7 @@ WHERE
 				<text><![CDATA[Grossiste]]></text>
 			</staticText>
 			<staticText>
-				<reportElement mode="Transparent" x="267" y="125" width="40" height="30" backcolor="#CCCCCC" uuid="5b507daa-6cf8-4512-8ffb-a82dee15f2fd"/>
+				<reportElement mode="Transparent" x="237" y="125" width="40" height="30" backcolor="#CCCCCC" uuid="5b507daa-6cf8-4512-8ffb-a82dee15f2fd"/>
 				<box>
 					<topPen lineWidth="0.5" lineStyle="Solid"/>
 					<leftPen lineWidth="0.5" lineStyle="Solid"/>
@@ -305,7 +305,7 @@ WHERE
 				<textFieldExpression><![CDATA[( $F{ETIQUETTE}!=null ? $F{ETIQUETTE} : "" )]]></textFieldExpression>
 			</textField>
 			<textField pattern="">
-				<reportElement mode="Transparent" x="110" y="0" width="127" height="15" backcolor="#FFFFFF" uuid="5a74eebb-7a8b-49e0-bf22-7d79808c78c6"/>
+				<reportElement mode="Transparent" x="110" y="0" width="97" height="15" backcolor="#FFFFFF" uuid="5a74eebb-7a8b-49e0-bf22-7d79808c78c6"/>
 				<box>
 					<topPen lineWidth="0.5"/>
 					<leftPen lineWidth="0.5"/>
@@ -319,7 +319,7 @@ WHERE
 				<textFieldExpression><![CDATA[$F{str_NAME}]]></textFieldExpression>
 			</textField>
 			<textField pattern="" isBlankWhenNull="true">
-				<reportElement mode="Transparent" x="237" y="0" width="30" height="15" backcolor="#FFFFFF" uuid="1ba2aef4-0035-4ffd-84fd-dcbec70071ff"/>
+				<reportElement mode="Transparent" x="207" y="0" width="30" height="15" backcolor="#FFFFFF" uuid="1ba2aef4-0035-4ffd-84fd-dcbec70071ff"/>
 				<box>
 					<topPen lineWidth="0.5"/>
 					<leftPen lineWidth="0.5"/>
@@ -332,8 +332,8 @@ WHERE
 				</textElement>
 				<textFieldExpression><![CDATA[$F{str_REF_LIVRAISON}]]></textFieldExpression>
 			</textField>
-			<textField pattern="" isBlankWhenNull="true">
-				<reportElement mode="Transparent" x="307" y="0" width="32" height="15" backcolor="#FFFFFF" uuid="b79df6be-1a35-4b47-8f26-ded1f8ae222d"/>
+			<textField textAdjust="ScaleFont" pattern="" isBlankWhenNull="true">
+				<reportElement mode="Transparent" x="277" y="0" width="62" height="15" backcolor="#FFFFFF" uuid="b79df6be-1a35-4b47-8f26-ded1f8ae222d"/>
 				<box>
 					<topPen lineWidth="0.5"/>
 					<leftPen lineWidth="0.5"/>
@@ -347,7 +347,7 @@ WHERE
 				<textFieldExpression><![CDATA[$F{int_NUM_LOT}]]></textFieldExpression>
 			</textField>
 			<textField pattern="" isBlankWhenNull="true">
-				<reportElement mode="Transparent" x="267" y="0" width="40" height="15" backcolor="#FFFFFF" uuid="2c93c5b0-8be3-493c-a14d-05495989966f"/>
+				<reportElement mode="Transparent" x="237" y="0" width="40" height="15" backcolor="#FFFFFF" uuid="2c93c5b0-8be3-493c-a14d-05495989966f"/>
 				<box>
 					<topPen lineWidth="0.5"/>
 					<leftPen lineWidth="0.5"/>

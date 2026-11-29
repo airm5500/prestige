@@ -120,6 +120,8 @@ let invId = null;
       await p.waitForTimeout(1200);
     };
     const enregistrer = async () => {
+      /* apres un refus, le bouton dit « ✕ Code géo déjà utilisé » pendant 6 s, puis redevient « Enregistrer » */
+      await p.waitForFunction(() => window.winModifArticleOuverte.query('button').some((x) => x.text === 'Enregistrer'), null, { timeout: 15000 });
       const id = await p.evaluate(() => window.winModifArticleOuverte.query('button').filter((x) => x.text === 'Enregistrer')[0].getEl().dom.id);
       await p.click('#' + id);
     };
@@ -128,24 +130,36 @@ let invId = null;
       if (!e || !e.isVisible()) { return null; } const bx = e.getBox(); return { t: e.dom.textContent, dedans: bx.top >= w.top && bx.bottom <= w.bottom + 1 && bx.right <= w.right + 1 }; }, champ);
     const attendreErreur = (champ) => p.waitForFunction((c) => { const f = window.winModifArticleOuverte && window.winModifArticleOuverte.down('#' + c); return f && f.errorEl && f.errorEl.isVisible() && f.errorEl.dom.textContent; }, champ, { timeout: 20000 }).catch(() => null);
 
+    /* la fiche ouverte, visee par son titre : le composant « addfamille » (sans items, il ouvre sa propre fenetre,
+     * depuis 2020) fait echouer toute requete « window <descendant> » */
+    const FICHE = 'window[title^="Modification Article"]';
+    /* clic dans la zone de saisie (et non au milieu du champ, ou tombe le message d'erreur affiche dessous) */
+    const saisirFiche = async (champ, texte) => {
+      const id = await p.evaluate(([r]) => Ext.ComponentQuery.query(r)[0].inputEl.dom.id, [FICHE + ' #' + champ]);
+      await p.click('#' + id);
+      await p.waitForTimeout(250); /* le champ selectionne son texte juste apres la prise du focus */
+      await p.keyboard.press('Control+A');
+      await p.keyboard.type(texte, { delay: 20 });
+      await p.keyboard.press('Tab');
+    };
     const A = P[0], B = P[1];
     await ouvrir(A);
-    await V.saisir(p, 'window #str_CODE_GEO_ARTICLE', ' ' + GEO[1].toLowerCase() + ' ');
+    await saisirFiche('str_CODE_GEO_ARTICLE', ' ' + GEO[1].toLowerCase() + ' ');
     await enregistrer();
     await attendreErreur('str_CODE_GEO_ARTICLE');
     let e = await erreur('str_CODE_GEO_ARTICLE');
     ok(`Code géo rayon pris par ${B[1]} (casse et espaces différents) : refusé, message sous le champ`, e && e.t.indexOf('déjà utilisé par ' + B[1] + ' ' + B[2]) >= 0 && e.dedans, JSON.stringify(e));
     ok('Refus : la fenêtre reste ouverte, rien d\'enregistré, aucune fenêtre surgissante', await fenetreOuverte() && lire(A[0]) === `${GEO[0]}|${GEOR[0]}|${ORIGINE[0].split('|')[2]}` && lire(A[0], RESTE) === RESTE_AVANT[0]
       && await p.evaluate(() => !Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible())), lire(A[0]));
-    await V.saisir(p, 'window #str_CODE_GEO_ARTICLE', GEO[0]);
-    await V.saisir(p, 'window #str_CODE_GEO_ARTICLE_RESERVE', GEOR[2]);
+    await saisirFiche('str_CODE_GEO_ARTICLE', GEO[0]);
+    await saisirFiche('str_CODE_GEO_ARTICLE_RESERVE', GEOR[2]);
     await enregistrer();
     await attendreErreur('str_CODE_GEO_ARTICLE_RESERVE');
     e = await erreur('str_CODE_GEO_ARTICLE_RESERVE');
     ok(`Code géo réserve pris par ${P[2][1]} : refusé, message sous le champ`, e && e.t.indexOf('Code géo réserve « ' + GEOR[2] + ' » déjà utilisé par ' + P[2][1] + ' ' + P[2][2]) >= 0, JSON.stringify(e));
     ok('Refus réserve : rien d\'enregistré', await fenetreOuverte() && lire(A[0]).startsWith(`${GEO[0]}|${GEOR[0]}|`));
-    await V.saisir(p, 'window #str_CODE_GEO_ARTICLE', 'E2EP6-Z9');
-    await V.saisir(p, 'window #str_CODE_GEO_ARTICLE_RESERVE', 'E2EP6-RZ');
+    await saisirFiche('str_CODE_GEO_ARTICLE', 'E2EP6-Z9');
+    await saisirFiche('str_CODE_GEO_ARTICLE_RESERVE', 'E2EP6-RZ');
     await enregistrer();
     await p.waitForFunction(() => !window.winModifArticleOuverte || window.winModifArticleOuverte.isDestroyed || !window.winModifArticleOuverte.isVisible(), null, { timeout: 30000 }).catch(() => null);
     await p.waitForTimeout(2000);
@@ -153,7 +167,7 @@ let invId = null;
 
     /* doublon ancien inchange (P[3] et P[4] partagent E2EP6-DUP) : le colisage s'enregistre */
     await ouvrir(P[3]);
-    await V.saisir(p, 'window #int_COLISAGE', '7');
+    await saisirFiche('int_COLISAGE', '7');
     await enregistrer();
     await p.waitForFunction(() => !window.winModifArticleOuverte || window.winModifArticleOuverte.isDestroyed || !window.winModifArticleOuverte.isVisible(), null, { timeout: 30000 }).catch(() => null);
     await p.waitForTimeout(2000);

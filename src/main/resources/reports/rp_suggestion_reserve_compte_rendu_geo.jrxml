@@ -127,13 +127,13 @@ TRIM(f.str_CODE_GEO_ARTICLE_RESERVE) ASC, f.str_NAME ASC]]>
 				<text><![CDATA[CIP]]></text>
 			</staticText>
 			<staticText>
-				<reportElement mode="Opaque" x="70" y="171" width="160" height="18" backcolor="#CCCCCC" uuid="b4e2012b-c60b-4b32-a55c-ec4c05424e16"/>
+				<reportElement mode="Opaque" x="70" y="171" width="140" height="18" backcolor="#CCCCCC" uuid="b4e2012b-c60b-4b32-a55c-ec4c05424e16"/>
 				<box><pen lineWidth="0.5"/><topPen lineWidth="0.5"/><leftPen lineWidth="0.5"/><bottomPen lineWidth="0.5"/><rightPen lineWidth="0.5"/></box>
 				<textElement textAlignment="Center" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
 				<text><![CDATA[DESIGNATION]]></text>
 			</staticText>
 			<staticText>
-				<reportElement mode="Opaque" x="230" y="171" width="70" height="18" backcolor="#CCCCCC" uuid="c38199dc-0251-4c43-8641-aba71f84876d"/>
+				<reportElement mode="Opaque" x="210" y="171" width="90" height="18" backcolor="#CCCCCC" uuid="c38199dc-0251-4c43-8641-aba71f84876d"/>
 				<box><pen lineWidth="0.5"/><topPen lineWidth="0.5"/><leftPen lineWidth="0.5"/><bottomPen lineWidth="0.5"/><rightPen lineWidth="0.5"/></box>
 				<textElement textAlignment="Center" verticalAlignment="Middle"><font size="7" isBold="true"/></textElement>
 				<text><![CDATA[CODE GEO RESERVE]]></text>
@@ -179,13 +179,13 @@ TRIM(f.str_CODE_GEO_ARTICLE_RESERVE) ASC, f.str_NAME ASC]]>
 				<textFieldExpression><![CDATA[$F{int_CIP}]]></textFieldExpression>
 			</textField>
 			<textField textAdjust="ScaleFont" isBlankWhenNull="true">
-				<reportElement x="70" y="0" width="160" height="16" uuid="cc6820c8-cc18-42e1-aec4-de01f7080e3f"/>
+				<reportElement x="70" y="0" width="140" height="16" uuid="cc6820c8-cc18-42e1-aec4-de01f7080e3f"/>
 				<box><pen lineWidth="0.5"/><topPen lineWidth="0.5"/><leftPen lineWidth="0.5"/><bottomPen lineWidth="0.5"/><rightPen lineWidth="0.5"/></box>
 				<textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement>
 				<textFieldExpression><![CDATA[$F{str_NAME}]]></textFieldExpression>
 			</textField>
 			<textField textAdjust="ScaleFont" isBlankWhenNull="true">
-				<reportElement x="230" y="0" width="70" height="16" uuid="0a7eef6e-f880-40af-8fd3-e62705eb095a"/>
+				<reportElement x="210" y="0" width="90" height="16" uuid="0a7eef6e-f880-40af-8fd3-e62705eb095a"/>
 				<box><pen lineWidth="0.5"/><topPen lineWidth="0.5"/><leftPen lineWidth="0.5"/><bottomPen lineWidth="0.5"/><rightPen lineWidth="0.5"/></box>
 				<textElement textAlignment="Center" verticalAlignment="Middle"><font size="8"/></textElement>
 				<textFieldExpression><![CDATA[$F{str_CODE_GEO_RESERVE}]]></textFieldExpression>
