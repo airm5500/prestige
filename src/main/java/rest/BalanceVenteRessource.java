@@ -194,25 +194,51 @@ public class BalanceVenteRessource {
         // Retours des tests 3 : toutes les tranches et les series du graphique sont lancees EN MEME TEMPS
         // (chacune sur son propre fil et sa propre connexion), puis relues dans l'ordre. Les calculs sont
         // strictement ceux d'avant : seul l'enchainement change (1,65 min -> le temps du plus long).
-        java.util.List<java.util.concurrent.Future<JSONObject>> attentes = new java.util.ArrayList<>();
-        for (util.PeriodesCa.Tranche tranche : tranches) {
-            attentes.add(
-                    lancer(() -> balanceService.getBalanceVenteCaisseDataViewAsync(parametres(tranche, emplacement))));
-        }
         // Les barres du graphique : une balance par mois (trois ans) ou par jour (trois semaines), elles aussi en
         // parallele, plutot que des series par jour sur toute l'etendue (20 a 25 s chacune chez l'officine).
-        java.util.List<java.time.LocalDate[]> sousPeriodes = avecJours
-                ? rest.service.impl.AnalyseBalance.sousPeriodes(tranches, type == util.PeriodesCa.Type.TROIS_ANS)
-                : java.util.Collections.emptyList();
-        java.util.List<java.util.concurrent.Future<JSONObject>> attentesSous = new java.util.ArrayList<>();
+        // Demande du 29/11 : ces sous-periodes decoupent exactement chaque tranche. Leurs lignes brutes (sommes SQL)
+        // sont lues une fois, et chaque tranche est calculee sur la fusion de celles de ses sous-periodes, au lieu
+        // d'une requete sur l'annee entiere qui refaisait le meme travail (26 a 38 s chez appaul).
+        java.util.List<java.time.LocalDate[]> sousPeriodes = new java.util.ArrayList<>();
+        java.util.List<Integer> trancheDeSous = new java.util.ArrayList<>();
+        for (int rang = 0; avecJours && rang < tranches.size(); rang++) {
+            for (java.time.LocalDate[] sous : rest.service.impl.AnalyseBalance.sousPeriodes(
+                    java.util.Collections.singletonList(tranches.get(rang)), type == util.PeriodesCa.Type.TROIS_ANS)) {
+                sousPeriodes.add(sous);
+                trancheDeSous.add(rang);
+            }
+        }
+        java.util.List<java.util.concurrent.Future<rest.service.impl.SourceBalance>> attentesSous = new java.util.ArrayList<>();
         for (java.time.LocalDate[] sous : sousPeriodes) {
-            attentesSous.add(
-                    lancer(() -> balanceService.getBalanceVenteCaisseDataViewAsync(parametres(sous, emplacement))));
+            attentesSous.add(lancer(() -> balanceService.lireSourceAsync(parametres(sous, emplacement))));
+        }
+        java.util.List<java.util.concurrent.Future<JSONObject>> attentes = new java.util.ArrayList<>();
+        for (util.PeriodesCa.Tranche tranche : tranches) {
+            attentes.add(avecJours ? null : lancer(
+                    () -> balanceService.getBalanceVenteCaisseDataViewAsync(parametres(tranche, emplacement))));
+        }
+        java.util.List<rest.service.impl.SourceBalance> sources = new java.util.ArrayList<>();
+        for (int rang = 0; rang < sousPeriodes.size(); rang++) {
+            java.time.LocalDate[] sous = sousPeriodes.get(rang);
+            sources.add(
+                    obtenir(attentesSous.get(rang), () -> balanceService.lireSource(parametres(sous, emplacement))));
         }
         for (int rang = 0; rang < tranches.size(); rang++) {
             util.PeriodesCa.Tranche tranche = tranches.get(rang);
-            JSONObject balance = obtenir(attentes.get(rang),
-                    () -> balanceService.getBalanceVenteCaisseDataView(parametres(tranche, emplacement)));
+            JSONObject balance;
+            if (avecJours) {
+                java.util.List<rest.service.impl.SourceBalance> deLaTranche = new java.util.ArrayList<>();
+                for (int i = 0; i < sources.size(); i++) {
+                    if (trancheDeSous.get(i) == rang) {
+                        deLaTranche.add(sources.get(i));
+                    }
+                }
+                balance = balanceService.vueDepuisSource(parametres(tranche, emplacement),
+                        rest.service.impl.SourceBalance.fusionner(deLaTranche));
+            } else {
+                balance = obtenir(attentes.get(rang),
+                        () -> balanceService.getBalanceVenteCaisseDataView(parametres(tranche, emplacement)));
+            }
             // « metaData » est la cle sous laquelle FunctionUtils.returnData range le resume. Se
             // tromper de cle ne leve aucune erreur : toutes les colonnes seraient simplement a
             // zero, ce qui passerait pour une periode sans activite.
@@ -261,8 +287,7 @@ public class BalanceVenteRessource {
             jours = new JSONArray();
             for (int rang = 0; rang < sousPeriodes.size(); rang++) {
                 java.time.LocalDate[] sous = sousPeriodes.get(rang);
-                JSONObject balance = obtenir(attentesSous.get(rang),
-                        () -> balanceService.getBalanceVenteCaisseDataView(parametres(sous, emplacement)));
+                JSONObject balance = balanceService.vueDepuisSource(parametres(sous, emplacement), sources.get(rang));
                 jours.put(rest.service.impl.AnalyseBalance.jourDepuisBalance(sous[0], balance));
             }
         }

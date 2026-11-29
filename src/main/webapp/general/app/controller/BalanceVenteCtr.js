@@ -250,6 +250,19 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         if (!params || !onglet) {
             return;
         }
+        // Demande du 29/11 : les deux onglets d'analyse lisent la MEME reponse (meme adresse, memes criteres). Celle
+        // que l'autre onglet vient de calculer pour la meme periode est reprise telle quelle au lieu d'etre
+        // recalculee (30 s sur trois ans chez appaul). Redemander la meme periode dans le meme onglet recalcule,
+        // et une reponse de plus de cinq minutes n'est jamais reprise.
+        const ecran = me.getBalancesalecahs();
+        const cle = Ext.JSON.encode(params);
+        const calculees = ecran ? (ecran.analysesCalculees = ecran.analysesCalculees || {}) : {};
+        const deja = calculees[cle];
+        if (deja && deja.suffixe !== suffixe && Ext.Date.now() - deja.instant < 5 * 60 * 1000) {
+            ecran.analysesReprises = (ecran.analysesReprises || 0) + 1;
+            succes(Ext.JSON.decode(deja.texte, true) || {}, params);
+            return;
+        }
         onglet.setLoading('Recherche en cours...');
         Ext.Ajax.request({
             url: '../api/v1/balance/balancesalecash/analyse',
@@ -265,7 +278,11 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
                 if (onglet.isDestroyed) {
                     return;
                 }
-                succes(Ext.JSON.decode(reponse.responseText, true) || {}, params);
+                const objet = Ext.JSON.decode(reponse.responseText, true) || {};
+                if (objet.success) {
+                    calculees[cle] = {suffixe: suffixe, instant: Ext.Date.now(), texte: reponse.responseText};
+                }
+                succes(objet, params);
             },
             failure: function () {
                 if (!onglet.isDestroyed) {

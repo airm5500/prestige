@@ -151,20 +151,56 @@ public class BalanceServiceImpl implements BalanceService {
      * soit exactement celle des lignes au-dessus.
      */
     private GenericDTO construireBalances(BalanceParamsDTO balanceParams) {
+        return construireBalances(balanceParams, lireSource(balanceParams));
+    }
+
+    /**
+     * Les lignes brutes de la balance sur la periode, lues dans l'ordre d'avant : ventes, modes de reglement, montant a
+     * retirer (seulement s'il y a des ventes comptant), achats, autres mouvements de caisse.
+     */
+    @Override
+    public SourceBalance lireSource(BalanceParamsDTO balanceParams) {
+        List<Tuple> ventes = !balanceParams.isToPrint() ? fetchPreenregistrements(balanceParams, "", "", "", "")
+                : fetchPreenregistrements(balanceParams, "", "", "m.`typeMvtCaisseId` AS typeMvtCaisse,",
+                        ",typeMvtCaisse");
+        List<Tuple> reglements = fetchByModeReglements(balanceParams);
+        boolean comptant = ventes.stream().anyMatch(t -> {
+            Object type = t.get("typeVente");
+            return type instanceof Number && ((Number) type).intValue() == 0;
+        });
+        BigDecimal[] aRetirer = comptant ? montantARetirer(balanceParams) : null;
+        return new SourceBalance(ventes, reglements, aRetirer, montantBonsLivraison(balanceParams),
+                autresMouvements(balanceParams));
+    }
+
+    @javax.ejb.Asynchronous
+    @Override
+    public java.util.concurrent.Future<SourceBalance> lireSourceAsync(BalanceParamsDTO balanceParams) {
+        return new javax.ejb.AsyncResult<>(lireSource(balanceParams));
+    }
+
+    /**
+     * La balance (meme JSON que {@link #getBalanceVenteCaisseDataView}) calculee sur des lignes deja lues : celles de
+     * la periode, ou la fusion de celles des periodes disjointes qui la composent (demande du 29/11).
+     */
+    @Override
+    public JSONObject vueDepuisSource(BalanceParamsDTO balanceParams, SourceBalance source) {
+        return vue(balanceParams, donneesDepuisSource(balanceParams, source));
+    }
+
+    private GenericDTO construireBalances(BalanceParamsDTO balanceParams, SourceBalance source) {
         GenericDTO resultat = new GenericDTO();
         List<BalanceDTO> balances = new ArrayList<>();
         List<BalanceVenteItemDTO> dataVentes;
         if (!balanceParams.isToPrint()) {
-            dataVentes = fetchPreenregistrements(balanceParams, "", "", "", "").stream().map(this::buildFromTuple)
-                    .collect(Collectors.toList());
+            dataVentes = source.getVentes().stream().map(this::buildFromTuple).collect(Collectors.toList());
         } else {
-            dataVentes = fetchPreenregistrements(balanceParams, "", "", "m.`typeMvtCaisseId` AS typeMvtCaisse,",
-                    ",typeMvtCaisse").stream().map(this::buildPdfDataFromTuple).collect(Collectors.toList());
+            dataVentes = source.getVentes().stream().map(this::buildPdfDataFromTuple).collect(Collectors.toList());
         }
 
         Map<TypeTransaction, List<BalanceVenteItemDTO>> groupByTypeVente = dataVentes.stream()
                 .collect(Collectors.groupingBy(BalanceVenteItemDTO::getTypeTransaction));
-        List<VenteReglementReportDTO> reglements = fetchByModeReglements(balanceParams).stream()
+        List<VenteReglementReportDTO> reglements = source.getReglements().stream()
                 .map(this::buildVenteReglementReportDTO).collect(Collectors.toList());
         boolean checkUgVno = checkUg() && !balanceParams.isShowAllAmount();
         resultat.setModesReglement(montantsParMode(reglements, checkUgVno));
@@ -178,7 +214,7 @@ public class BalanceServiceImpl implements BalanceService {
 
             balanceVno.setTypeVente(Constant.VENTE_COMPTANT);
             balanceVno.setBalanceId(balanceVno.getTypeVente());
-            balanceVno.setMontantTTC((balanceVno.getMontantTTC() - this.montantToRemove(balanceParams)));
+            balanceVno.setMontantTTC((balanceVno.getMontantTTC() - montantARetirer(source.getARetirer())));
             balances.add(balanceVno);
         }
         if (groupByTypeVente.containsKey(TypeTransaction.VENTE_CREDIT)) {
@@ -235,9 +271,14 @@ public class BalanceServiceImpl implements BalanceService {
 
     @Override
     public GenericDTO getBalanceVenteCaisseData(BalanceParamsDTO balanceParams) {
-        GenericDTO construit = construireBalances(balanceParams);
-        long montantAchat = bonLivraisonsAmount(balanceParams);
-        List<BalanceVenteItemDTO> othersTypeMvts = othersTypeMvts(balanceParams);
+        return donneesDepuisSource(balanceParams, lireSource(balanceParams));
+    }
+
+    private GenericDTO donneesDepuisSource(BalanceParamsDTO balanceParams, SourceBalance source) {
+        GenericDTO construit = construireBalances(balanceParams, source);
+        long montantAchat = source.getAchats() == null ? 0 : source.getAchats().longValue();
+        List<BalanceVenteItemDTO> othersTypeMvts = source.getAutresMouvements().stream()
+                .map(this::buildFromTupleOtherMvt).collect(Collectors.toList());
         GenericDTO generic = buildBalance(construit.getBalances(), othersTypeMvts, montantAchat);
         generic.setModesReglement(construit.getModesReglement());
         generic.setMouvementsCaisse(othersTypeMvts);
@@ -246,7 +287,10 @@ public class BalanceServiceImpl implements BalanceService {
 
     @Override
     public JSONObject getBalanceVenteCaisseDataView(BalanceParamsDTO balanceParams) {
-        GenericDTO generic = this.getBalanceVenteCaisseData(balanceParams);
+        return vue(balanceParams, this.getBalanceVenteCaisseData(balanceParams));
+    }
+
+    private JSONObject vue(BalanceParamsDTO balanceParams, GenericDTO generic) {
         SummaryDTO summary = generic.getSummary();
         List<BalanceDTO> balances = generic.getBalances();
         JSONObject json = FunctionUtils.returnData(balances, balances.size(), summary);
@@ -663,7 +707,7 @@ public class BalanceServiceImpl implements BalanceService {
         return o;
     }
 
-    private List<BalanceVenteItemDTO> othersTypeMvts(BalanceParamsDTO balanceParams) {
+    private List<Tuple> autresMouvements(BalanceParamsDTO balanceParams) {
 
         LOG.log(Level.INFO, "sql--- balance othersTypeMvts {0}", OTHER_MVT_SQL_QUERY);
         try {
@@ -671,8 +715,7 @@ public class BalanceServiceImpl implements BalanceService {
                     .setParameter(1, java.sql.Date.valueOf(balanceParams.getDtStart()))
                     .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()))
                     .setParameter(3, balanceParams.getEmplacementId());
-            List<Tuple> list = query.getResultList();
-            return list.stream().map(this::buildFromTupleOtherMvt).collect(Collectors.toList());
+            return query.getResultList();
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
@@ -680,7 +723,8 @@ public class BalanceServiceImpl implements BalanceService {
         }
     }
 
-    private long bonLivraisonsAmount(BalanceParamsDTO balanceParams) {
+    /** Le montant des bons de livraison de la periode ; null s'il n'y en a aucun (ou si la lecture echoue). */
+    private BigDecimal montantBonsLivraison(BalanceParamsDTO balanceParams) {
 
         LOG.log(Level.INFO, "sql--- bonLivraison {0}", BONS_SQL_QUERY);
         try {
@@ -689,11 +733,11 @@ public class BalanceServiceImpl implements BalanceService {
                     .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()))
                     .setParameter(3, balanceParams.getEmplacementId());
             Tuple tuple = (Tuple) query.getSingleResult();
-            return Objects.nonNull(tuple) ? tuple.get("montant", BigDecimal.class).longValue() : 0;
+            return Objects.nonNull(tuple) ? tuple.get("montant", BigDecimal.class) : null;
 
         } catch (Exception e) {
 
-            return 0;
+            return null;
         }
     }
 
@@ -991,8 +1035,24 @@ public class BalanceServiceImpl implements BalanceService {
 
     @Override
     public long montantToRemove(BalanceParamsDTO balanceParams) {
-        if (isNormalUse() || balanceParams.isShowAllAmount()) {
+        return montantARetirer(montantARetirer(balanceParams));
+    }
+
+    /** Le montant a retirer des ventes comptant, a partir des deux sommes lues (0 si la regle ne s'applique pas). */
+    private static long montantARetirer(BigDecimal[] sommes) {
+        if (sommes == null || sommes[0] == null || sommes[1] == null) {
             return 0;
+        }
+        return sommes[0].longValue() - sommes[1].longValue();
+    }
+
+    /**
+     * Les deux sommes du montant a retirer (montant, part signalee) ; null quand la regle ne s'applique pas ou que la
+     * lecture echoue, ce qui vaut 0 comme auparavant.
+     */
+    private BigDecimal[] montantARetirer(BalanceParamsDTO balanceParams) {
+        if (isNormalUse() || balanceParams.isShowAllAmount()) {
+            return null;
         }
 
         try {
@@ -1004,12 +1064,12 @@ public class BalanceServiceImpl implements BalanceService {
                     .setParameter(1, java.sql.Date.valueOf(balanceParams.getDtStart()))
                     .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()));
             Tuple tuple = (Tuple) query.getSingleResult();
-            return tuple.get("montant", BigDecimal.class).longValue()
-                    - tuple.get("montantAcc", BigDecimal.class).longValue();
+            return new BigDecimal[] { tuple.get("montant", BigDecimal.class),
+                    tuple.get("montantAcc", BigDecimal.class) };
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return 0;
+            return null;
         }
     }
 

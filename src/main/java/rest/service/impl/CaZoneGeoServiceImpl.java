@@ -43,6 +43,9 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
 
+    @javax.annotation.Resource
+    private javax.ejb.SessionContext contexte;
+
     @Override
     public JSONObject chiffreAffaires(TUser utilisateur, CaZoneGeoService.Filtres filtres) {
         JSONObject json = new JSONObject();
@@ -106,16 +109,12 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
             }
             sql.append(" GROUP BY f.lg_ZONE_GEO_ID, z.str_LIBELLEE, f.lg_FAMILLEARTICLE_ID, fa.str_LIBELLE, tranche,")
                     .append(" f.gamme_id, g.libelle, f.laboratoire_id, lb.libelle");
-            Query requete = em.createNativeQuery(sql.toString())
-                    .setParameter(1, java.sql.Timestamp.valueOf(debut.atStartOfDay()))
-                    .setParameter(2, java.sql.Timestamp.valueOf(fin.plusDays(1).atStartOfDay()))
-                    .setParameter(3, emplacementId).setParameter(4, DateConverter.STATUT_IS_CLOSED)
-                    .setParameter(5, DateConverter.DEPOT_EXTENSION);
-            for (int i = 0; i < valeursFiltres.size(); i++) {
-                requete.setParameter(6 + i, valeursFiltres.get(i));
-            }
-            @SuppressWarnings("unchecked")
-            List<Object[]> lignesSql = requete.getResultList();
+            List<Object> parametres = new ArrayList<>();
+            parametres.add(emplacementId);
+            parametres.add(DateConverter.STATUT_IS_CLOSED);
+            parametres.add(DateConverter.DEPOT_EXTENSION);
+            parametres.addAll(valeursFiltres);
+            List<Object[]> lignesSql = lignesParMorceaux(sql.toString(), parametres, debut, fin);
 
             Map<String, Ligne> lignes = new LinkedHashMap<>();
             long totalTva = 0;
@@ -241,6 +240,145 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
                     .put("data", new JSONArray()).put("total", 0);
         }
         return json;
+    }
+
+    /**
+     * Demande du 29/11 (3 dernieres annees : 18 a 23 s chez appaul) : la periode est decoupee en morceaux disjoints de
+     * mois entiers, lus EN MEME TEMPS (chacun sur son fil et sa connexion), puis les lignes de meme regroupement (zone,
+     * famille, tranche, gamme, laboratoire) sont additionnees colonne par colonne. La requete n'est faite que de sommes
+     * et chaque vente n'a qu'une date : la reunion des morceaux donne exactement les sommes d'une requete unique, avant
+     * toute conversion. Une periode de moins de quatre mois reste lue d'un seul tenant.
+     */
+    List<Object[]> lignesParMorceaux(String sql, List<Object> parametres, LocalDate debut, LocalDate fin) {
+        List<LocalDate[]> morceaux = morceaux(debut, fin);
+        if (morceaux.size() == 1) {
+            return lignes(sql, parametres, debut, fin);
+        }
+        CaZoneGeoService moiMeme = null;
+        try {
+            moiMeme = contexte.getBusinessObject(CaZoneGeoService.class);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "lecture en parallele impossible, lecture d'un seul tenant", e);
+        }
+        List<java.util.concurrent.Future<List<Object[]>>> attentes = new ArrayList<>();
+        for (LocalDate[] m : morceaux) {
+            java.util.concurrent.Future<List<Object[]>> attente = null;
+            if (moiMeme != null) {
+                try {
+                    attente = moiMeme.lignesAsync(sql, parametres, m[0], m[1]);
+                } catch (RuntimeException e) {
+                    LOG.log(Level.WARNING, "lancement en parallele impossible, morceau lu ici", e);
+                }
+            }
+            attentes.add(attente);
+        }
+        List<List<Object[]>> resultats = new ArrayList<>();
+        for (int i = 0; i < morceaux.size(); i++) {
+            List<Object[]> r = null;
+            if (attentes.get(i) != null) {
+                try {
+                    r = attentes.get(i).get(30, java.util.concurrent.TimeUnit.MINUTES);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+                    LOG.log(Level.WARNING, "morceau en echec, relu ici", e);
+                }
+            }
+            resultats.add(r != null ? r : lignes(sql, parametres, morceaux.get(i)[0], morceaux.get(i)[1]));
+        }
+        return fusionner(resultats);
+    }
+
+    /** Les colonnes sommees de la requete du chiffre d'affaires (ca, qte, tva, achat, remise) ; les autres la cle. */
+    static final int PREMIERE_SOMME = 5;
+    static final int DERNIERE_SOMME = 9;
+
+    /** Les lignes de meme cle (toutes les colonnes hors sommes) additionnees, a la maniere d'un SUM en SQL. */
+    static List<Object[]> fusionner(List<List<Object[]>> resultats) {
+        Map<List<Object>, Object[]> parCle = new LinkedHashMap<>();
+        for (List<Object[]> lignes : resultats) {
+            for (Object[] r : lignes) {
+                List<Object> cle = new ArrayList<>();
+                for (int i = 0; i < r.length; i++) {
+                    if (i < PREMIERE_SOMME || i > DERNIERE_SOMME) {
+                        cle.add(r[i]);
+                    }
+                }
+                Object[] cumul = parCle.get(cle);
+                if (cumul == null) {
+                    parCle.put(cle, r.clone());
+                    continue;
+                }
+                for (int i = PREMIERE_SOMME; i <= DERNIERE_SOMME; i++) {
+                    cumul[i] = SourceBalance.sommeObjet(cumul[i], r[i]);
+                }
+            }
+        }
+        // Dans l'ordre que rend le GROUP BY d'une requete unique (cles croissantes, valeurs nulles d'abord, sans tenir
+        // compte de la casse) : le libelle repris sur une ligne regroupee (la zone d'une ligne « par famille », par
+        // exemple) est celui de la premiere ligne rencontree, il doit etre le meme qu'avant le decoupage.
+        List<Object[]> resultat = new ArrayList<>(parCle.values());
+        resultat.sort(CaZoneGeoServiceImpl::comparerCles);
+        return resultat;
+    }
+
+    private static int comparerCles(Object[] a, Object[] b) {
+        for (int i = 0; i < a.length; i++) {
+            if (i >= PREMIERE_SOMME && i <= DERNIERE_SOMME) {
+                continue;
+            }
+            if (a[i] == null || b[i] == null) {
+                if (a[i] != b[i]) {
+                    return a[i] == null ? -1 : 1;
+                }
+                continue;
+            }
+            int c = String.valueOf(a[i]).compareToIgnoreCase(String.valueOf(b[i]));
+            if (c != 0) {
+                return c;
+            }
+        }
+        return 0;
+    }
+
+    /** Des morceaux de mois entiers, six au plus ; un seul pour moins de quatre mois. */
+    static List<LocalDate[]> morceaux(LocalDate debut, LocalDate fin) {
+        List<LocalDate[]> morceaux = new ArrayList<>();
+        long mois = java.time.temporal.ChronoUnit.MONTHS.between(debut.withDayOfMonth(1), fin.withDayOfMonth(1)) + 1;
+        if (mois < 4) {
+            morceaux.add(new LocalDate[] { debut, fin });
+            return morceaux;
+        }
+        long taille = (mois + 5) / 6;
+        LocalDate d = debut;
+        while (!d.isAfter(fin)) {
+            LocalDate f = d.withDayOfMonth(1).plusMonths(taille).minusDays(1);
+            if (f.isAfter(fin)) {
+                f = fin;
+            }
+            morceaux.add(new LocalDate[] { d, f });
+            d = f.plusDays(1);
+        }
+        return morceaux;
+    }
+
+    @javax.ejb.Asynchronous
+    @Override
+    public java.util.concurrent.Future<List<Object[]>> lignesAsync(String sql, List<Object> parametres, LocalDate debut,
+            LocalDate fin) {
+        return new javax.ejb.AsyncResult<>(lignes(sql, parametres, debut, fin));
+    }
+
+    /** La requete du chiffre d'affaires sur [debut, fin] : parametres 3 et suivants dans l'ordre donne. */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> lignes(String sql, List<Object> parametres, LocalDate debut, LocalDate fin) {
+        Query requete = em.createNativeQuery(sql).setParameter(1, java.sql.Timestamp.valueOf(debut.atStartOfDay()))
+                .setParameter(2, java.sql.Timestamp.valueOf(fin.plusDays(1).atStartOfDay()));
+        for (int i = 0; i < parametres.size(); i++) {
+            requete.setParameter(3 + i, parametres.get(i));
+        }
+        return requete.getResultList();
     }
 
     /**
