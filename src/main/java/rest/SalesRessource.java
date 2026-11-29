@@ -102,9 +102,11 @@ public class SalesRessource {
 
     @POST
     @Path("ticket/vno/{id}")
-    public Response getTicketById(@PathParam("id") String id) throws JSONException {
-        JSONObject json = suiviImpressionTicket.mesurer("vente/ticket/vno (réimpression)", login(null),
-                () -> generateTicketService.lunchPrinterForTicket(id));
+    public Response getTicketById(@PathParam("id") String id, @javax.ws.rs.QueryParam("reedition") boolean reedition)
+            throws JSONException {
+        /* plan du 29/11, point 9 : reedition depuis « Ventes terminees » (vente liee : ticket combine seul) */
+        JSONObject json = suiviImpressionTicket.mesurer("vente/ticket/vno (réimpression)", login(null), () -> reedition
+                ? generateTicketService.reeditionVentesTerminees(id) : generateTicketService.lunchPrinterForTicket(id));
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -141,9 +143,12 @@ public class SalesRessource {
 
     @POST
     @Path("ticket/vo/{id}")
-    public Response getTicketVo(@PathParam("id") String id) throws JSONException {
+    public Response getTicketVo(@PathParam("id") String id, @javax.ws.rs.QueryParam("reedition") boolean reedition)
+            throws JSONException {
+        /* plan du 29/11, point 9 : reedition depuis « Ventes terminees » (vente liee : son ticket seul) */
         JSONObject json = suiviImpressionTicket.mesurer("vente/ticket/vo (réimpression)", login(null),
-                () -> generateTicketService.lunchPrinterForTicketVo(id));
+                () -> reedition ? generateTicketService.reeditionVentesTerminees(id)
+                        : generateTicketService.lunchPrinterForTicketVo(id));
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -198,6 +203,13 @@ public class SalesRessource {
     }
 
     /** Meme apercu pour une vente au comptant (audit 05 PR-01 : rapprochement des promotions). Lecture seule. */
+    /** Plan du 29/11, point 9 : la reedition de « Ventes terminees », construite sans impression. Lecture seule. */
+    @GET
+    @Path("ticket/reedition/{id}/apercu")
+    public Response apercuReedition(@PathParam("id") String id) throws JSONException {
+        return apercuTickets(() -> generateTicketService.apercuReeditionVentesTerminees(id));
+    }
+
     @GET
     @Path("ticket/vno/{id}/apercu")
     public Response apercuTicketVno(@PathParam("id") String id) throws JSONException {

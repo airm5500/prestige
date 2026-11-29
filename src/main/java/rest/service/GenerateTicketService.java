@@ -69,6 +69,15 @@ public interface GenerateTicketService {
     List<rest.service.ticket.TicketDocument> apercuTicketCombine(String voId);
 
     /**
+     * Plan du 29/11, point 9 : reedition depuis « Ventes terminees ». Vente assurance liee : son ticket seul ; vente
+     * comptant liee : le ticket client combine seul ; vente sans vente liee : reimpression habituelle.
+     */
+    JSONObject reeditionVentesTerminees(String id) throws JSONException;
+
+    /** Meme reedition, construite sans impression (tests de rapprochement). */
+    List<rest.service.ticket.TicketDocument> apercuReeditionVentesTerminees(String id) throws JSONException;
+
+    /**
      * Plan du 19/11, point 8 : ticket de la vente modifiee (vente d'origine, vente modifiee, differences, reglement),
      * imprime.
      */

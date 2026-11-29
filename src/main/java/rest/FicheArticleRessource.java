@@ -71,8 +71,16 @@ public class FicheArticleRessource {
             @QueryParam(value = "codeRayon") String codeRayon,
             @QueryParam(value = "codeGrossiste") String codeGrossiste, @QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "start") int start,
-            @QueryParam(value = "limit") int limit) throws JSONException {
-
+            @QueryParam(value = "limit") int limit, @QueryParam(value = "produitId") String produitId)
+            throws JSONException {
+        /*
+         * plan du 29/11, point 5 : le bouton des dates de peremption d'un produit liste TOUS ses lots qui ont encore
+         * une quantite, quelle que soit leur date (au-dela de 24 mois, ou deja passee) : la recherche par debut de CIP,
+         * bornee a 24 mois et a 200 lignes, en cachait une partie.
+         */
+        if (produitId != null && !produitId.trim().isEmpty()) {
+            return Response.ok().entity(ficheArticleService.lotsDuProduit(produitId.trim()).toString()).build();
+        }
         JSONObject jsono = ficheArticleService.produitPerimes(query, nbreMois, dtStart, dtEnd, codeFamile, codeRayon,
                 codeGrossiste, start, limit);
         return Response.ok().entity(jsono.toString()).build();
@@ -568,18 +576,81 @@ public class FicheArticleRessource {
     @POST
     @Path("add-lot")
     public Response addLot(AddLot addLot) {
-
+        /*
+         * plan du 29/11, point 5 : memes regles que la commande en cours (01/27, 0127, 010127...), date passee refusee
+         */
+        JSONObject refus = refusLot(addLot, java.time.LocalDate.now());
+        if (refus != null) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(refus.toString()).build();
+        }
         ficheArticleService.addLot(addLot);
-        return Response.accepted().build();
+        return Response.accepted().entity(
+                new JSONObject().put("success", true).put("datePeremption", addLot.getDatePeremption()).toString())
+                .build();
+    }
+
+    /**
+     * Plan du 29/11, point 5 : controle de la saisie d'un lot depuis la fiche article. La date est lue comme a la
+     * commande en cours (util.PeremptionSaisie), ou au format aaaa-mm-jj envoye par l'ecran ; une date passee,
+     * impossible ou illisible, ou un numero de lot vide, est refusee avec son motif et le champ en cause. La date
+     * acceptee est remise au format aaaa-mm-jj pour l'enregistrement. Null : saisie acceptee.
+     */
+    static JSONObject refusLot(AddLot a, java.time.LocalDate aujourdhui) {
+        if (a == null || a.getProduitId() == null || a.getProduitId().trim().isEmpty()) {
+            return new JSONObject().put("success", false).put("champ", "produit").put("message", "Produit manquant.");
+        }
+        if (a.getNumLot() == null || a.getNumLot().trim().isEmpty()) {
+            return new JSONObject().put("success", false).put("champ", "numLot").put("message", "Numéro de lot vide.");
+        }
+        String saisie = a.getDatePeremption() == null ? "" : a.getDatePeremption().trim();
+        java.time.LocalDate date = null;
+        String motif = null;
+        if (saisie.matches("\\d{4}-\\d{2}-\\d{2}")) {
+            try {
+                date = java.time.LocalDate.parse(saisie);
+            } catch (java.time.DateTimeException e) {
+                motif = "Date impossible : « " + saisie + " ».";
+            }
+            if (date != null && date.isBefore(aujourdhui)) {
+                motif = "Date passée : " + date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ".";
+                date = null;
+            }
+        } else {
+            util.PeremptionSaisie.Resultat lu = util.PeremptionSaisie.lire(saisie, aujourdhui);
+            date = lu.getDate();
+            motif = lu.getMotif();
+        }
+        if (date == null) {
+            return new JSONObject().put("success", false).put("champ", "datePeremption").put("message",
+                    motif == null ? "Date de péremption vide." : motif);
+        }
+        a.setNumLot(a.getNumLot().trim());
+        a.setDatePeremption(date.toString());
+        return null;
     }
 
     @POST
     @Path("produit/update-lite-info")
     public Response updateProduit(UpdateProduit updateProduit) {
+        /* plan du 29/11, point 6 : codes geo deja pris signales dans la reponse (et non enregistres) */
+        JSONObject controle = ficheArticleService.controlerCodesGeo(updateProduit.getId(),
+                updateProduit.getCodeGeoArticle(), updateProduit.getCodeGeoReserve());
         // retours du 23/11 : la modification est tracee au nom de l'utilisateur connecte
         ficheArticleService.updateProduitLiteInfo(updateProduit,
                 (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER));
-        return Response.accepted().build();
+        return Response.accepted().entity(controle.toString()).build();
+    }
+
+    /** Plan du 29/11, point 6 : controle des codes geo avant l'enregistrement de la fiche (id vide en creation). */
+    @GET
+    @Path("produit/codes-geo/controle")
+    public Response controlerCodesGeo(@QueryParam("id") String id, @QueryParam("codeGeo") String codeGeo,
+            @QueryParam("codeGeoReserve") String codeGeoReserve) {
+        if (servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER) == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok().entity(ficheArticleService.controlerCodesGeo(id, codeGeo, codeGeoReserve).toString())
+                .build();
     }
 
     // ----------------------- Privileges des boutons de la fiche article -----------------------

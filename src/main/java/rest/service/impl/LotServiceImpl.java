@@ -81,6 +81,32 @@ public class LotServiceImpl implements LotService {
     @Override
     // appEler dans la ressource
     public JSONObject getAllLots(String dtStart, String dtEnd, String searchValue, int start, int limit) {
+        return getAllLots(dtStart, dtEnd, searchValue, null, start, limit);
+    }
+
+    /** Plan du 29/11, point 15 : lots venus d'un bon de livraison. */
+    public static final String ORIGINE_BL = "BL";
+    /** Plan du 29/11, point 15 : lots saisis a la main depuis la fiche article (ni BL ni commande). */
+    public static final String ORIGINE_MANUEL = "MANUEL";
+
+    /**
+     * Plan du 29/11, point 15 : clause SQL du filtre par origine. Un lot saisi depuis la fiche article n'a ni reference
+     * de BL ni reference de commande ; un lot de BL porte la reference du BL. Origine vide ou inconnue : aucun filtre.
+     */
+    static String clauseOrigine(String origine) {
+        String o = origine == null ? "" : origine.trim().toUpperCase();
+        if (ORIGINE_BL.equals(o)) {
+            return "AND COALESCE(TRIM(l.str_REF_LIVRAISON), '') <> '' ";
+        }
+        if (ORIGINE_MANUEL.equals(o)) {
+            return "AND COALESCE(TRIM(l.str_REF_LIVRAISON), '') = '' AND COALESCE(TRIM(l.str_REF_ORDER), '') = '' ";
+        }
+        return "";
+    }
+
+    @Override
+    public JSONObject getAllLots(String dtStart, String dtEnd, String searchValue, String origine, int start,
+            int limit) {
         LocalDate startDate = (dtStart == null || dtStart.isEmpty()) ? LocalDate.now() : LocalDate.parse(dtStart);
         LocalDate endDate = (dtEnd == null || dtEnd.isEmpty()) ? LocalDate.now() : LocalDate.parse(dtEnd);
         java.sql.Date pStart = java.sql.Date.valueOf(startDate);
@@ -90,14 +116,16 @@ public class LotServiceImpl implements LotService {
         boolean hasSearch = !search.isEmpty();
         String searchLike = search + "%";
 
-        long total = countLotsForGrid(pStart, pEnd, hasSearch, searchLike);
-        org.json.JSONArray data = fetchLotsForGrid(pStart, pEnd, hasSearch, searchLike, start, limit);
+        String filtre = clauseOrigine(origine);
+        long total = countLotsForGrid(pStart, pEnd, hasSearch, searchLike, filtre);
+        org.json.JSONArray data = fetchLotsForGrid(pStart, pEnd, hasSearch, searchLike, filtre, start, limit);
         return new JSONObject().put("total", total).put("data", data);
     }
 
-    private long countLotsForGrid(java.sql.Date pStart, java.sql.Date pEnd, boolean hasSearch, String searchLike) {
+    private long countLotsForGrid(java.sql.Date pStart, java.sql.Date pEnd, boolean hasSearch, String searchLike,
+            String filtre) {
         try {
-            String sql = hasSearch ? GRID_COUNT + GRID_SEARCH_CLAUSE : GRID_COUNT;
+            String sql = (hasSearch ? GRID_COUNT + GRID_SEARCH_CLAUSE : GRID_COUNT) + filtre;
             Query query = em.createNativeQuery(sql).setParameter(1, pStart).setParameter(2, pEnd);
             if (hasSearch) {
                 query.setParameter(3, searchLike);
@@ -110,10 +138,11 @@ public class LotServiceImpl implements LotService {
     }
 
     private org.json.JSONArray fetchLotsForGrid(java.sql.Date pStart, java.sql.Date pEnd, boolean hasSearch,
-            String searchLike, int start, int limit) {
+            String searchLike, String filtre, int start, int limit) {
         org.json.JSONArray array = new org.json.JSONArray();
         try {
-            String sql = (hasSearch ? GRID_SELECT + GRID_SEARCH_CLAUSE : GRID_SELECT) + "ORDER BY l.dt_CREATED DESC";
+            String sql = (hasSearch ? GRID_SELECT + GRID_SEARCH_CLAUSE : GRID_SELECT) + filtre
+                    + "ORDER BY l.dt_CREATED DESC";
             Query query = em.createNativeQuery(sql).setParameter(1, pStart).setParameter(2, pEnd);
             if (hasSearch) {
                 query.setParameter(3, searchLike);

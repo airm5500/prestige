@@ -117,11 +117,13 @@
     String P_H_CLT_INFOS;
     String prefixe;
     if ("compte_rendu".equals(mode)) {
-        scr_report_file = "rp_suggestion_reserve_compte_rendu";
+        /* plan du 29/11, point 7 : colonne et tri par code geo reserve ; modele embarque dans le war */
+        scr_report_file = "rp_suggestion_reserve_compte_rendu_geo";
         P_H_CLT_INFOS = "COMPTE RENDU DE TRAITEMENT";
         prefixe = "suggestion_compte_rendu_";
     } else if (versReserve) {
-        scr_report_file = "rp_suggestion_reserve_reserve";
+        /* plan du 29/11, point 7 : une ligne par produit, jamais de retour a la ligne ; modele embarque dans le war */
+        scr_report_file = "rp_suggestion_reserve_reserve_ligne";
         P_H_CLT_INFOS = "SUGGESTION REAPPRO RESERVE";
         prefixe = "suggestion_reappro_reserve_";
     } else {
@@ -195,7 +197,8 @@
     parameters.put("P_INSTITUTION_ADRESSE", P_INSTITUTION_ADRESSE);
 
     // Generation depuis le POOL de l'application : le rapport lit la meme base que l'ecran.
-    ReserveReportBuilder.build(cheminModele, cheminPdf, parameters);
+    /* plan du 29/11, point 7 : dossier du poste d'abord, sinon modele du war */
+    ReserveReportBuilder.buildParNom(Ojdom.scr_report_file, scr_report_file, cheminPdf, parameters);
 
     ObllBase.setKey(new date());
     ObllBase.setOTranslate(OTranslate);

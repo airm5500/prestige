@@ -97,8 +97,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
         var jour = function (d) {
             return Ext.Date.format(d, 'Y-m-d');
         };
+        /* plan du 29/11, point 13 : l'onglet s'ouvre sur la date du jour, comme « Bons » et « Bordereaux » */
         var debutMois = new Date();
-        debutMois.setDate(1);
 
         me.dockedItems = [{
                 xtype: 'toolbar', dock: 'top', itemId: 'ptFiltres', items: [

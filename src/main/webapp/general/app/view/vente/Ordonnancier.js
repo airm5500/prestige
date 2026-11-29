@@ -169,6 +169,20 @@ Ext.define('testextjs.view.vente.Ordonnancier', {
                     xtype: 'gridpanel',
                     itemId: 'grilleRegistre',
                     store: vente,
+                    /* plan du 29/11, point 14 : le N° du registre se saisit dans la cellule ; Entree (ou Tab)
+                     * enregistre, Echap ou un clic ailleurs annule */
+                    plugins: [{ptype: 'cellediting', pluginId: 'saisieRegistre', clicksToEdit: 1}],
+                    dockedItems: [{
+                            xtype: 'toolbar',
+                            dock: 'top',
+                            itemId: 'barreRegistre',
+                            items: [{
+                                    xtype: 'tbtext',
+                                    itemId: 'etatRegistre',
+                                    text: 'N&deg; du registre : cliquez la cellule, le suivant est propos&eacute;, '
+                                            + 'Entr&eacute;e pour enregistrer.'
+                                }]
+                        }],
                     viewConfig: {
                         forceFit: true,
                         columnLines: true,
@@ -192,6 +206,23 @@ Ext.define('testextjs.view.vente.Ordonnancier', {
                                         this.fireEvent('voirDetail', view, rowIndex, colIndex, item, e, record, row);
                                     }
                                 }]
+                        },
+                        {
+                            sortable: false,
+                            menuDisabled: true,
+                            header: 'N&deg; registre',
+                            itemId: 'colonneRegistre',
+                            dataIndex: 'numeroRegistre',
+                            align: 'center',
+                            flex: 0.5,
+                            editor: {
+                                xtype: 'textfield',
+                                itemId: 'saisieNumeroRegistre',
+                                maskRe: /[0-9]/,
+                                maxLength: 8,
+                                enforceMaxLength: true,
+                                selectOnFocus: true
+                            }
                         },
                         {
                             sortable: false,

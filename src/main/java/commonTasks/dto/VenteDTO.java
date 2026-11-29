@@ -155,6 +155,8 @@ public class VenteDTO implements Serializable {
     private String medecinId;
     private String nom;
     private String numOrder;
+    /** Plan du 29/11, point 14 : numero du registre de l'ordonnancier, saisi ; null si aucun. */
+    private Integer numeroRegistre;
     private String commentaire;
     private boolean modificationClientTp;
     private List<VenteReglementReportDTO> reglements = new ArrayList<>();
@@ -229,6 +231,14 @@ public class VenteDTO implements Serializable {
 
     public void setNumOrder(String numOrder) {
         this.numOrder = numOrder;
+    }
+
+    public Integer getNumeroRegistre() {
+        return numeroRegistre;
+    }
+
+    public void setNumeroRegistre(Integer numeroRegistre) {
+        this.numeroRegistre = numeroRegistre;
     }
 
     public List<VenteDetailsDTO> getItems() {

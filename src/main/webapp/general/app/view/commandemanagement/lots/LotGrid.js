@@ -305,6 +305,8 @@ Ext.define('testextjs.view.commandemanagement.lots.LotGrid', {
                         myProxy.setExtraParam('dtStart', dt_start);
                         myProxy.setExtraParam('dtEnd', dt_end);
                         myProxy.setExtraParam('search_value', search_value);
+                        /* plan du 29/11, point 15 : le filtre d'origine suit le changement de page */
+                        myProxy.setExtraParam('origine', Ext.getCmp('origine_lot') ? (Ext.getCmp('origine_lot').getValue() || '') : '');
 
                     }
 

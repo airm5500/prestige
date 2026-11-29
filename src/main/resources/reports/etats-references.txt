@@ -29,11 +29,13 @@ inventaire_vendus_apres
 liste_produits_detailles
 liste_reglements
 ordonnancier
+ordonnancier_registre
 point_caisse_report
 rayon
 recapitulatif_organisme
 reserve
 rp_ListLots
+rp_ListLots_origine
 rp_achats_caution
 rp_achats_grossiste_mensuel
 rp_activte_operateur_chart
@@ -134,6 +136,7 @@ rp_liste_vente
 rp_liste_vente_withoutbon
 rp_logfile
 rp_lots_peremptions
+rp_lots_peremptions_produit
 rp_margeproduits
 rp_medecins
 rp_mvt_caisse
@@ -190,9 +193,9 @@ rp_statisticretrocession_ +
 rp_statisticventeavoirclient_ +
 rp_statisticventereglsociete_ +
 rp_suggestion
-rp_suggestion_reserve_compte_rendu
+rp_suggestion_reserve_compte_rendu_geo
 rp_suggestion_reserve_rayon
-rp_suggestion_reserve_reserve
+rp_suggestion_reserve_reserve_ligne
 rp_suivi_mvt_article
 rp_suivi_remise
 rp_suivit_mvt_article

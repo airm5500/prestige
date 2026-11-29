@@ -1480,10 +1480,15 @@ public class SalesStatsServiceImpl implements SalesStatsService {
             List<TPreenregistrement> list = q.getResultList();
             // Sans produits, on evite une requete de detail PAR VENTE : sur un mois de registre cela
             // fait des centaines d'aller-retour pour des lignes que la grille n'affiche meme pas.
-            return list.stream()
+            List<VenteDTO> ventes = list.stream()
                     .map(v -> new VenteDTO().buildOrdonnanciers(v, avecProduits
                             ? produitsOrdonnancier(v.getLgPREENREGISTREMENTID()) : Collections.emptyList()))
                     .collect(Collectors.toList());
+            // plan du 29/11, point 14 : numero du registre, une requete pour toute la periode
+            java.util.Map<String, Integer> numeros = RegistreOrdonnancier.numeros(getEntityManager(),
+                    ventes.stream().map(VenteDTO::getLgPREENREGISTREMENTID).collect(Collectors.toList()));
+            ventes.forEach(d -> d.setNumeroRegistre(numeros.get(d.getLgPREENREGISTREMENTID())));
+            return ventes;
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);

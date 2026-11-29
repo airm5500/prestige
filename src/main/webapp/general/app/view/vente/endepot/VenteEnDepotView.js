@@ -215,6 +215,18 @@ Ext.define('testextjs.view.vente.endepot.VenteEnDepotView', {
                 me.focusSearchField();
                 return false;
             }
+            // plan du 29/11, point 10 : F2 = clic sur « Clôturer la prévente », seulement quand le bouton est affiché et actif
+            if (e.keyCode === 113) {
+                var btnPrevente = me.down('#btnClosePrevente');
+                if (btnPrevente && btnPrevente.isVisible(true) && !btnPrevente.isDisabled()) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!(e.browserEvent && e.browserEvent.repeat) && !Ext.ComponentQuery.query('messagebox').some(function (m) { return m.isVisible(); })) {
+                        btnPrevente.fireEvent('click', btnPrevente, e);
+                    }
+                    return false;
+                }
+            }
             // F3
             if (e.keyCode === 114) {
                 e.preventDefault();

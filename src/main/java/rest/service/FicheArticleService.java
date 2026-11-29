@@ -172,10 +172,22 @@ public interface FicheArticleService {
 
     void addLot(AddLot addLot);
 
+    /**
+     * Plan du 29/11, point 5 : tous les lots du produit qui ont encore une quantite (numero et date renseignes), quelle
+     * que soit leur date, par date de peremption croissante. {total, data}.
+     */
+    JSONObject lotsDuProduit(String produitId);
+
     void updateProduitLiteInfo(UpdateProduit updateProduit);
 
     /** Retours du 23/11 : meme mise a jour, tracee dans le journal au nom de l'utilisateur (null : sans trace). */
     void updateProduitLiteInfo(UpdateProduit updateProduit, dal.TUser user);
+
+    /**
+     * Plan du 29/11, point 6 : un code geo rayon ou reserve n'appartient qu'a un produit. Rend {success, conflits:
+     * [{champ, code, msg}]} ; un code inchange (celui que le produit porte deja) n'est jamais refuse.
+     */
+    org.json.JSONObject controlerCodesGeo(String produitId, String codeGeo, String codeGeoReserve);
 
     /** Liste paginee des produits pour l'ecran MAJ SEUIL (filtres famille, emplacement, classe ABC + recherche). */
     JSONObject majSeuilList(String codeFamille, String zoneGeoId, String search, String classeAbcId, int start,

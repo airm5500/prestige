@@ -137,6 +137,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         return imprimeur;
     }
 
+    /**
+     * Plan du 29/11, point 9 : reedition depuis « Ventes terminees » d'une vente assurance liee a une vente comptant :
+     * son ticket seul, sans le ticket client combine.
+     */
+    private static final ThreadLocal<Boolean> SANS_COMBINE = new ThreadLocal<>();
+
     /** Documents captures par {@link #apercuTicketVo(String)} pendant l'appel en cours ; null en impression normale. */
     private static final ThreadLocal<List<rest.service.ticket.TicketDocument>> APERCU = new ThreadLocal<>();
     /**
@@ -173,6 +179,78 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public List<rest.service.ticket.TicketDocument> apercuTicketVno(String id) throws JSONException {
         return apercu(() -> lunchPrinterForTicket(id));
+    }
+
+    /** Vente de la meme operation, liee dans les deux sens (vente assurance et vente comptant), ou null. */
+    private TPreenregistrement venteLieeReciproque(TPreenregistrement v) {
+        if (v == null || StringUtils.isBlank(v.getLgVENTELIEEID())) {
+            return null;
+        }
+        TPreenregistrement l = getEntityManager().find(TPreenregistrement.class, v.getLgVENTELIEEID());
+        return l != null && v.getLgPREENREGISTREMENTID().equals(l.getLgVENTELIEEID()) ? l : null;
+    }
+
+    /**
+     * Plan du 29/11, point 9 : reedition depuis « Ventes terminees ». Vente assurance liee a une vente comptant : son
+     * ticket seul. Vente comptant liee : le ticket client combine de l'operation, seul. Vente sans vente liee : la
+     * reimpression habituelle, inchangee.
+     */
+    /** Plan du 29/11, point 9 : ce que sort la reedition de « Ventes terminees ». */
+    enum Reedition {
+        /** vente comptant seule : son ticket, comme avant */
+        TICKET_COMPTANT,
+        /** vente assurance seule : ses tickets, comme avant */
+        TICKET_ASSURANCE,
+        /** vente assurance liee : ses tickets, sans le ticket client combine */
+        TICKET_ASSURANCE_SANS_COMBINE,
+        /** vente comptant liee : le ticket client combine de l'operation, seul */
+        COMBINE_SEUL
+    }
+
+    static Reedition choixReedition(boolean comptant, boolean lieeReciproque) {
+        if (!lieeReciproque) {
+            return comptant ? Reedition.TICKET_COMPTANT : Reedition.TICKET_ASSURANCE;
+        }
+        return comptant ? Reedition.COMBINE_SEUL : Reedition.TICKET_ASSURANCE_SANS_COMBINE;
+    }
+
+    @Override
+    public JSONObject reeditionVentesTerminees(String id) throws JSONException {
+        TPreenregistrement v = getEntityManager().find(TPreenregistrement.class, id);
+        boolean comptant = v != null && v.getLgTYPEVENTEID() != null
+                && Constant.VENTE_COMPTANT_ID.equals(v.getLgTYPEVENTEID().getLgTYPEVENTEID());
+        TPreenregistrement liee = venteLieeReciproque(v);
+        Reedition choix = choixReedition(comptant, liee != null);
+        if (choix == Reedition.TICKET_COMPTANT) {
+            return lunchPrinterForTicket(id);
+        }
+        if (choix == Reedition.TICKET_ASSURANCE) {
+            return lunchPrinterForTicketVo(id);
+        }
+        if (choix == Reedition.COMBINE_SEUL) {
+            if (findByPkey(liee.getLgPREENREGISTREMENTID()) == null || findByPkey(id) == null) {
+                return refusVenteSansMouvement(v);
+            }
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
+            boolean sorti = imprimerTicketCombine(liee, printService, findImprimanteByName(printService),
+                    findOfficine(), liee.getLgUSERID().getLgEMPLACEMENTID());
+            return sorti ? new JSONObject().put("success", true) : new JSONObject().put("success", false).put("msg",
+                    "Le ticket combiné de cette vente n'a pas pu être imprimé.");
+        }
+        SANS_COMBINE.set(Boolean.TRUE);
+        try {
+            return lunchPrinterForTicketVo(id);
+        } finally {
+            SANS_COMBINE.remove();
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuReeditionVentesTerminees(String id) throws JSONException {
+        return apercu(() -> reeditionVentesTerminees(id));
     }
 
     /** Demande 63 : largeur du papier de l'appareil pendant {@link #documentsTicket} ; null sinon. */
@@ -622,20 +700,20 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      * apres les exemplaires tiers-payant (il remplace le recu caisse), et jamais bloquant pour eux. Rien sans vente
      * liee.
      */
-    private void imprimerTicketCombine(TPreenregistrement vo, PrintService printService, TImprimante imprimante,
+    private boolean imprimerTicketCombine(TPreenregistrement vo, PrintService printService, TImprimante imprimante,
             TOfficine officine, TEmplacement te) {
         try {
             if (vo == null || StringUtils.isBlank(vo.getLgVENTELIEEID())) {
-                return;
+                return false;
             }
             TPreenregistrement vno = getEntityManager().find(TPreenregistrement.class, vo.getLgVENTELIEEID());
             if (vno == null) {
-                return;
+                return false;
             }
             MvtTransaction mvtVo = findByPkey(vo.getLgPREENREGISTREMENTID());
             MvtTransaction mvtVno = findByPkey(vno.getLgPREENREGISTREMENTID());
             if (mvtVo == null || mvtVno == null) {
-                return;
+                return false;
             }
             boolean voirNumTicket = voirNumeroTicket();
             TicketCombine.Entree e = new TicketCombine.Entree();
@@ -702,8 +780,10 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.buildTicket(sortie.datas, generateDataSeller(vo), sortie.infoTiersPayants, sortie.subtotal,
                     Collections.emptyList(), buildLineBarecode(vo.getStrREFTICKET()));
             imp.printTicketVente(1);
+            return true;
         } catch (Exception ex) {
             LOG.log(Level.WARNING, "Ticket client combiné (vente liée)", ex);
+            return false;
         }
     }
 
@@ -1176,7 +1256,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                         recapVenteLiee(oTPreenregistrement, generateDataSummaryVo(oTPreenregistrement, mvtTransaction)),
                         generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 imp.printTicketVente(1);
-                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                if (!Boolean.TRUE.equals(SANS_COMBINE.get())) { /* plan du 29/11, point 9 */
+                    imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                }
             } else {
                 page = datas.size() / counter;
                 while (page != pageCurrent) {
@@ -1208,7 +1290,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                             generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 }
                 imp.printTicketVente(1);
-                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                if (!Boolean.TRUE.equals(SANS_COMBINE.get())) { /* plan du 29/11, point 9 */
+                    imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                }
             }
             json.put("success", true);
         } catch (PrinterException | RuntimeException e) {
