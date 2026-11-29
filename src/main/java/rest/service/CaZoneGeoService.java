@@ -46,6 +46,13 @@ public interface CaZoneGeoService {
      */
     org.json.JSONObject produitsDeLaLigne(dal.TUser utilisateur, Filtres filtres, String zoneId, String familleId);
 
+    /**
+     * Demande du 29/11 : un morceau de la periode du chiffre d'affaires, lu sur son propre fil (meme requete, bornes du
+     * morceau). Les morceaux sont ensuite additionnes ligne a ligne.
+     */
+    java.util.concurrent.Future<java.util.List<Object[]>> lignesAsync(String sql, java.util.List<Object> parametres,
+            java.time.LocalDate debut, java.time.LocalDate fin);
+
     /** Parametres de la recherche. */
     final class Filtres {
 

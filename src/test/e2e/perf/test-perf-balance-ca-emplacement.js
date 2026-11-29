@@ -12,7 +12,11 @@
  * ventes sur la periode, si un message d'erreur s'affiche ou si une erreur JavaScript survient.
  *
  * Variables : BASE, DB_TEST + E2E_BASE_LIBRE=1, MARIADB_OPTIONS (outils/poste.js), REPET (3), PLAFOND_S (15), SORTIE
- * (fichier JSON des mesures, facultatif), ECRANS (balance,ca : les ecrans a mesurer).
+ * (fichier JSON des mesures, facultatif), ECRANS (balance,ca : les ecrans a mesurer), REPONSES (dossier : chaque
+ * reponse de l'API y est enregistree par ecran et periode, pour comparer deux versions avec compare-reponses.js).
+ *
+ * Depuis le 29/11, l'onglet « Evolution par mode » reprend la reponse que l'onglet « Analyse comparative » vient de
+ * calculer pour la meme periode : aucune requete n'est alors envoyee, la mesure va du clic a la grille remplie.
  */
 const fs = require('fs');
 const { chromium } = require('playwright-core');
@@ -65,22 +69,33 @@ const mediane = (v) => { const s = v.slice().sort((a, b) => a - b); return s.len
       return m ? (m.down('displayfield') ? m.down('displayfield').getValue() : (m.msg && m.msg.getValue && m.msg.getValue()) || 'message') : ''; }).catch(() => '');
 
     /* une mesure : action (clic), reponse de l'API, ecran pret */
-    async function mesurer(ecran, quoi, motif, action, lignes) {
+    const reprises = () => p.evaluate(() => { const e = Ext.ComponentQuery.query('balancesalecahs')[0]; return e ? e.analysesReprises || 0 : 0; });
+    async function mesurer(ecran, quoi, motif, action, lignes, reprisePossible) {
+      const avant = reprisePossible ? await reprises() : 0;
       const t0 = Date.now();
       const rep = p.waitForResponse((r) => motif.test(r.url()) && r.request().method() === 'GET', { timeout: 600000 });
+      rep.catch(() => {});
       await action();
-      const r = await rep;
+      /* reponse de l'API, ou reprise de celle de l'autre onglet (aucune requete) */
+      const r = reprisePossible
+        ? await Promise.race([rep, p.waitForFunction((n) => (Ext.ComponentQuery.query('balancesalecahs')[0].analysesReprises || 0) > n, avant, { timeout: 600000, polling: 20 }).then(() => null)])
+        : await rep;
       const tRep = Date.now();
       let serveur = null;
-      try { const tm = r.request().timing(); if (tm.responseStart >= 0 && tm.requestStart >= 0) { serveur = Math.round(tm.responseStart - tm.requestStart); } } catch (e) { /* sans mesure */ }
+      if (r) { try { const tm = r.request().timing(); if (tm.responseStart >= 0 && tm.requestStart >= 0) { serveur = Math.round(tm.responseStart - tm.requestStart); } } catch (e) { /* sans mesure */ } }
+      if (r && process.env.REPONSES) {
+        fs.mkdirSync(process.env.REPONSES, { recursive: true });
+        fs.writeFileSync(require('path').join(process.env.REPONSES, (ecran + ' ' + quoi).replace(/[^\w]+/g, '_') + '.json'), await r.text());
+      }
       await sansMasque();
       const ms = Date.now() - t0;
       const n = await lignes();
       const msg = await messageErreur();
-      const m = { ecran, quoi, ms, reponseMs: tRep - t0, serveurMs: serveur, statut: r.status(), lignes: n, message: msg };
+      const statut = r ? r.status() : 200;
+      const m = { ecran, quoi, ms, reponseMs: tRep - t0, serveurMs: serveur, statut, lignes: n, message: msg, reprise: !r };
       mesures.push(m);
-      console.log('   ' + ecran + ' | ' + quoi + ' : ' + ms + ' ms (serveur ' + (serveur === null ? '?' : serveur) + ' ms), ' + n + ' lignes'
-        + (r.status() >= 400 ? ', HTTP ' + r.status() : '') + (msg ? ', message : ' + msg : ''));
+      console.log('   ' + ecran + ' | ' + quoi + ' : ' + ms + ' ms (' + (r ? 'serveur ' + (serveur === null ? '?' : serveur) + ' ms' : 'reprise de l\'autre onglet') + '), ' + n + ' lignes'
+        + (statut >= 400 ? ', HTTP ' + statut : '') + (msg ? ', message : ' + msg : ''));
       if (msg) { await p.evaluate(() => Ext.ComponentQuery.query('messagebox{isVisible()}').forEach((x) => x.close())).catch(() => {}); }
       return m;
     }
@@ -100,12 +115,12 @@ const mediane = (v) => { const s = v.slice().sort((a, b) => a - b); return s.len
       /* premier affichage de l'onglet : il se charge de lui-meme (3 dernieres semaines) */
       await mesurer('Balance', nom + ' : ouverture (3 semaines)', /\/balance\/balancesalecash\/analyse/, async () => {
         await p.locator('.x-tab:visible').filter({ hasText: titre }).first().click();
-      }, () => p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getCount(), grille));
+      }, () => p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getCount(), grille), true);
       for (let i = 0; i < REPET; i++) {
         for (const [id, libelle] of PERIODES) {
           const m = await mesurer('Balance', nom + ' : ' + libelle, /\/balance\/balancesalecash\/analyse/,
             () => choisirDansListe('balancesalecahs ' + liste, libelle),
-            () => p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getCount(), grille));
+            () => p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getCount(), grille), true);
           m.periode = id; m.passage = i + 1;
         }
       }

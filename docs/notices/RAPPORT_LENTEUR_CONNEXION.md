@@ -869,3 +869,50 @@ Pistes (non faites, à décider) : réutiliser dans l'onglet « Évolution par m
 
 Rejouer : `src/test/e2e/perf/test-perf-balance-ca-emplacement.js` (variables BASE, DB_TEST + E2E_BASE_LIBRE=1,
 REPET, PLAFOND_S, ECRANS=balance,ca, SORTIE pour le JSON des mesures).
+
+### Optimisation (29/11, suite)
+
+Causes mesurées sur la copie d'appaul :
+- balance « 3 ans » : la requête annuelle de la balance (9 à 22 s par année) refaisait le travail des 36 mois déjà
+  calculés pour le graphique, et sa table de travail par vente débordait de la mémoire (un mois : 0,4 s) ;
+- l'onglet « Évolution par mode » rappelait la même analyse avec les mêmes paramètres ;
+- CA « 3 ans » : une seule requête, lue sur un seul cœur.
+
+Corrections :
+- les lignes brutes de la balance (sommes SQL, avant conversion) sont lues mois par mois (jour par jour pour
+  « 3 semaines »), et chaque tranche est calculée sur la fusion de ses sous-périodes (`SourceBalance.fusionner`) :
+  conversions et règles de la balance appliquées une fois, sur les sommes fusionnées ;
+- l'onglet « Évolution par mode » reprend la réponse que l'autre onglet vient de calculer pour la même période
+  (moins de 5 minutes) ; redemander la même période dans le même onglet recalcule ;
+- le CA d'une période d'au moins 4 mois est lu en 6 morceaux de mois entiers, en parallèle, puis additionné ligne à
+  ligne dans l'ordre d'un GROUP BY (`CaZoneGeoServiceImpl.lignesParMorceaux`).
+
+Mesures (même méthode, 3 passages, min – max) :
+
+| Écran / calcul | appaul avant | appaul après | capitale avant | capitale après |
+|---|---|---|---|---|
+| Balance, analyse comparative, 6 mois | 5,3 – 7,4 s | 4,5 – 5,4 s | 1,7 – 2,0 s | 2,0 – 2,3 s |
+| Balance, analyse comparative, 3 ans | 26 – 34 s | **12,0 – 13,4 s** | 12,4 – 15,6 s | **4,5 – 5,1 s** |
+| Balance, évolution par mode, 3 ans | 31 – 38 s | **0,1 s** (reprise) | 13,6 – 15,6 s | **0,1 s** (reprise) |
+| CA par famille, 3 ans | 18,5 – 19,7 s | **5,2 – 6,4 s** | 11,0 – 11,5 s | **3,5 – 3,8 s** |
+| CA zone puis famille, 3 ans | 21,7 – 22,8 s | **4,9 – 6,3 s** | 11,5 – 15,2 s | **3,7 – 3,9 s** |
+| CA par zone, 3 ans | 18,0 – 20,5 s | **6,6 – 7,8 s** | 12,9 – 18,1 s | **3,6 – 3,7 s** |
+| CA, 6 mois | 2,6 – 5,3 s | 1,3 – 3,7 s | 3,4 – 5,1 s | 1,1 – 1,4 s |
+
+Test de performance : appaul 21/21, capitale 21/21 (plafond 15 s ; avant : 16/21 et 17/21).
+
+Vérifications :
+- avant / après (`perf/compare-reponses.js`) : réponses de l'API de l'ancienne version (637beb7da) et de la nouvelle
+  comparées valeur par valeur, balance et CA, 6 mois, 3 ans, période en cours : appaul 12 réponses, capitale 12,
+  0 écart (un premier passage a relevé l'étiquette de zone d'une ligne « par famille » prise sur une autre ligne :
+  corrigé par le tri des lignes fusionnées) ;
+- rapprochement à l'écran (`perf/test-rapprochement-analyse-balance.js`) : chaque année et chaque semaine de l'analyse,
+  et quatre mois du graphique, comparés champ par champ (14 indicateurs, chaque mode, mobile) à l'onglet « Balance »
+  recherché sur les mêmes dates ; nombre de ventes de chaque année contre la base ; onglet « Évolution par mode »
+  contre l'analyse. 22/22 sur l'ancienne version (appaul), 22/22 sur la nouvelle (appaul, capitale) ;
+- cohérence : `SourceBalanceFusionCoherenceTest` (5 000 cas : fusion de périodes disjointes = somme unique, valeurs
+  nulles, décimales) et `CaZoneGeoMorceauxCoherenceTest` (5 000 découpages sans trou ni recouvrement, 3 000 fusions) ;
+  chacun échoue si la fusion additionne des valeurs tronquées. Tests unitaires : 2 761, 0 échec.
+
+Déploiement : nouvelles méthodes d'EJB (`lireSourceAsync`, `lignesAsync`) : supprimer `generated/policy/prestige`
+entre le retrait et le déploiement (politique JACC figée).
