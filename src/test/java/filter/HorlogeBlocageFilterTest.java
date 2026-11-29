@@ -52,4 +52,40 @@ class HorlogeBlocageFilterTest {
         assertTrue(o.getString("msg").contains("heure du serveur"));
         assertEquals(423, HorlogeBlocageFilter.VERROUILLE);
     }
+
+    /**
+     * Demande 73 des applications (25/11) : le « msg » parle du bouton « Mettre à jour », qui n'existe que sur le web.
+     * Le refus porte aussi « msgAppli », pour les terminaux, tablettes et téléphones : sans action propre au web, sans
+     * cause, écart ni nom. Le reste du corps ne change pas.
+     */
+    @Test
+    void refusPorteUnMessagePourLesApplications() {
+        String[][] ecritures = { { "POST", "v1/vente/add/vno" }, { "PUT", "v1/reserve/mouvement" },
+                { "DELETE", "v1/vente/item/1" }, { "PATCH", "v1/pointage/arrivee" } };
+        for (String[] e : ecritures) {
+            JSONObject o = new JSONObject(HorlogeBlocageFilter.refus(true, e[0], e[1]));
+            String d = e[0] + " " + e[1];
+            assertEquals(4, o.length(), d + " : success, horlogeBloquee, msg, msgAppli et rien d'autre");
+            assertFalse(o.getBoolean("success"), d);
+            assertTrue(o.getBoolean("horlogeBloquee"), d);
+            assertEquals(
+                    "Opération refusée : l'heure du serveur est fausse. Faites « Mettre à jour » ou appelez "
+                            + "l'administrateur pour remettre l'heure dans Windows.",
+                    o.getString("msg"), d + " : msg inchangé");
+            String appli = o.getString("msgAppli");
+            assertEquals(
+                    "Opération refusée : l'heure du serveur Prestige est fausse. Demandez à l'administrateur de la "
+                            + "remettre à l'heure.",
+                    appli, d);
+            for (String web : new String[] { "Mettre à jour", "fenêtre", "menu", "Windows", "écart", "minute" }) {
+                assertFalse(appli.toLowerCase().contains(web.toLowerCase()), d + " : « " + web + " »");
+            }
+        }
+        /* lectures, connexion, déconnexion et horloge : toujours permises, aucun corps */
+        for (String[] e : new String[][] { { "GET", "v1/vente/add/vno" }, { "POST", "v1/user/auth" },
+                { "POST", "v1/user/auth-badge" }, { "POST", "v1/user/logout" }, { "POST", "v1/horloge/synchroniser" },
+                { "POST", "/v1/horloge/affichage" } }) {
+            assertNull(HorlogeBlocageFilter.refus(true, e[0], e[1]), e[0] + " " + e[1]);
+        }
+    }
 }

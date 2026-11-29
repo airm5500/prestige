@@ -1913,6 +1913,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         json.put("lg_FAMILLE_ID", f != null ? f.getLgFAMILLEID() : "");
         json.put("int_CIP", f != null ? texte(f.getIntCIP()) : "");
         json.put("str_NAME", f != null ? texte(f.getStrNAME()) : "");
+        /* demande 74 (29/11) : zone du rayon et emplacement de la reserve, comme GET v1/reserve/articles */
+        json.put("lg_ZONE_GEO_ID", f != null ? ReserveServiceImpl.zoneLibelle(f) : "");
+        json.put(ReserveServiceImpl.CODE_GEO_RESERVE,
+                f != null ? ReserveServiceImpl.codeGeoReserve(f.getStrCODEGEOARTICLERESERVE()) : "");
         json.put("int_QTE_PROPOSEE", nz(d.getIntQTEPROPOSEE()));
         json.put("int_QTE_RETENUE", d.getIntQTERETENUE() != null ? d.getIntQTERETENUE() : JSONObject.NULL);
         json.put("int_QTE_DEPLACEE", nz(d.getIntQTEDEPLACEE()));

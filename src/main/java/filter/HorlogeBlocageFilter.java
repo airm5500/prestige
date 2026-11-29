@@ -51,9 +51,17 @@ public class HorlogeBlocageFilter implements ContainerRequestFilter {
         if (!bloque || permis(methode, chemin)) {
             return null;
         }
+        /*
+         * demande 73 des applications (25/11) : « msg » parle du bouton « Mettre à jour », qui n'existe que sur le web
+         * ; « msgAppli » est le texte affiché par les terminaux, tablettes et téléphones (sans action propre au web,
+         * sans cause, écart ni nom). Un champ plutôt qu'une détection de l'application : le web n'est pas touché.
+         */
         return new JSONObject().put("success", false).put("horlogeBloquee", true)
-                .put("msg", "Opération refusée : l'heure du serveur est fausse. Faites « Mettre à jour » ou appelez "
-                        + "l'administrateur pour remettre l'heure dans Windows.")
+                .put("msg",
+                        "Opération refusée : l'heure du serveur est fausse. Faites « Mettre à jour » ou appelez "
+                                + "l'administrateur pour remettre l'heure dans Windows.")
+                .put("msgAppli", "Opération refusée : l'heure du serveur Prestige est fausse. Demandez à "
+                        + "l'administrateur de la remettre à l'heure.")
                 .toString();
     }
 
