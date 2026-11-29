@@ -370,7 +370,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
             items: [{
                     xtype: 'tabpanel',
                     itemId: 'ongletsBalance',
-                    items: [me.ongletBalance(store), me.ongletAnalyse(analyseStore), me.ongletModes(),
+                    items: [me.ongletBalance(store), me.ongletAnalyse(analyseStore), me.ongletModes(), me.ongletPanier(),
                         me.ongletAncienne(me.storeAncienne)]
                 }]
         });
@@ -793,6 +793,120 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                     border: false,
                     layout: 'fit',
                     html: '<div style="margin:20px;color:#666;">Lancez une recherche pour afficher le graphique.</div>'
+                }]
+        };
+    },
+
+    /* ------------------------------------------------------------------ onglet Suivi panier moyen */
+
+    /**
+     * Plan du 29/11, point 2 : l'onglet « Suivi panier moyen ». Sa propre recherche (periode, dates). En haut, le
+     * panier moyen periode par periode (memes chiffres que l'analyse comparative, avec son evolution) ; en bas, le
+     * panier moyen par famille sur toute l'etendue des periodes, et l'ensemble (celui de la balance). Lecture seule.
+     */
+    ongletPanier: function () {
+        var me = this;
+        var entier = function (v) {
+            return Ext.util.Format.number(v || 0, '0,000');
+        };
+        var ensemble = function (champ) {
+            return function () {
+                return '<b>' + entier((me.ensemblePanier || {})[champ]) + '</b>';
+            };
+        };
+        return {
+            title: 'Suivi panier moyen',
+            itemId: 'ongletPanierBalance',
+            xtype: 'panel',
+            layout: {type: 'vbox', align: 'stretch'},
+            border: false,
+            dockedItems: [me.barreRecherche('Panier', true)],
+            items: [{
+                    xtype: 'gridpanel',
+                    itemId: 'grillePanierPeriodes',
+                    title: 'Panier moyen par p&eacute;riode',
+                    flex: 1,
+                    minHeight: 150,
+                    border: false,
+                    store: Ext.create('Ext.data.Store', {
+                        fields: ['cle', 'libelle', 'debut', 'fin', {name: 'enCours', type: 'boolean'},
+                            {name: 'nbreVente', type: 'int'}, {name: 'montantTTC', type: 'int'},
+                            {name: 'panierMoyen', type: 'int'}, 'evolutions'],
+                        data: []
+                    }),
+                    features: [{ftype: 'summary', dock: 'bottom'}], // ligne ENSEMBLE toujours visible
+                    viewConfig: {
+                        columnLines: true,
+                        deferEmptyText: false,
+                        emptyText: '<div style="padding:12px">Choisissez une p&eacute;riode et lancez la recherche.</div>',
+                        getRowClass: function (ligne) {
+                            return ligne.get('enCours') ? 'periode-en-cours' : '';
+                        }
+                    },
+                    columns: [{
+                            header: 'P&eacute;riode', dataIndex: 'libelle', flex: 1, minWidth: 110,
+                            renderer: function (valeur, meta, ligne) {
+                                return ligne.get('enCours') ? valeur + ' <i style="color:#888">(en cours)</i>' : valeur;
+                            },
+                            summaryRenderer: function () {
+                                return '<b>ENSEMBLE</b>';
+                            }
+                        },
+                        Ext.apply(me.colonneEvolution('Ventes', 'nbreVente', 110), {flex: 0.6}),
+                        Ext.apply(me.colonneEvolution('Brut TTC', 'montantTTC', 130), {flex: 0.8}),
+                        Ext.apply(me.colonneEvolution('Panier moyen', 'panierMoyen', 130), {
+                            flex: 0.8,
+                            summaryType: 'average',
+                            summaryRenderer: function () {
+                                // celui de la balance de toute la periode (division entiere), comme la grille du bas
+                                return '<b>' + entier((me.ensemblePanier || {}).panierMoyen) + '</b>';
+                            }
+                        })]
+                }, {
+                    xtype: 'gridpanel',
+                    itemId: 'grillePanierFamilles',
+                    title: 'Panier moyen par famille',
+                    flex: 1,
+                    minHeight: 150,
+                    border: false,
+                    store: Ext.create('Ext.data.Store', {
+                        fields: ['id', 'code', 'libelle', {name: 'nbreVente', type: 'int'},
+                            {name: 'montantTTC', type: 'int'}, {name: 'panierMoyen', type: 'int'},
+                            {name: 'partVentes', type: 'float'}],
+                        data: []
+                    }),
+                    features: [{ftype: 'summary', dock: 'bottom'}], // ligne ENSEMBLE toujours visible
+                    viewConfig: {
+                        columnLines: true,
+                        deferEmptyText: false,
+                        emptyText: '<div style="padding:12px">Aucune vente sur la p&eacute;riode.</div>'
+                    },
+                    dockedItems: [{
+                            xtype: 'toolbar',
+                            dock: 'top',
+                            items: [{
+                                    xtype: 'tbtext',
+                                    itemId: 'panierFamillesResume',
+                                    text: 'Une vente qui porte plusieurs familles compte dans chacune ; l&rsquo;ensemble '
+                                            + 'compte chaque vente une fois (balance de la p&eacute;riode).'
+                                }]
+                        }],
+                    columns: [
+                        {header: 'Code', dataIndex: 'code', width: 80, summaryRenderer: function () {
+                                return '<b>ENSEMBLE</b>';
+                            }},
+                        {header: 'Famille', dataIndex: 'libelle', flex: 1, minWidth: 140},
+                        {header: 'Ventes', dataIndex: 'nbreVente', flex: 0.5, align: 'right', renderer: entier,
+                            summaryType: 'count', summaryRenderer: ensemble('nbreVente')},
+                        {header: 'Part des ventes', dataIndex: 'partVentes', flex: 0.6, align: 'right',
+                            renderer: function (v) {
+                                return Ext.util.Format.number(v || 0, '0.0') + ' %';
+                            }},
+                        {header: 'Brut TTC', dataIndex: 'montantTTC', flex: 0.7, align: 'right', renderer: entier,
+                            summaryType: 'count', summaryRenderer: ensemble('montantTTC')},
+                        {header: 'Panier moyen', dataIndex: 'panierMoyen', flex: 0.7, align: 'right', renderer: entier,
+                            summaryType: 'count', summaryRenderer: ensemble('panierMoyen')}
+                    ]
                 }]
         };
     },

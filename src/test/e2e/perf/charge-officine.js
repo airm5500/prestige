@@ -29,9 +29,26 @@
  * rechargee depuis l'original apres l'essai. Preparation : comptes e2e-c01 a e2e-c15, copies de e2e (memes roles) ;
  * chaque caisse est ouverte par l'ecran, quand la vente le propose (« Votre caisse est fermée... » : Oui, fond saisi).
  *
+ * RYTHME REEL D'UNE OFFICINE (lenteurs aleatoires en caisse, 08/11) : ROLES=caisse ne lance que des caisses ;
+ * VENTES_HEURE fixe le nombre de ventes par heure de toutes les caisses ensemble (pic mesure dans les copies : 175 a
+ * 185 ventes/h avec 5 a 8 caissiers pour une officine a 1 800 ventes/jour ; heure normale 60 a 90). Les clients
+ * arrivent au hasard (attente exponentielle entre deux ventes d'une caisse), donc en rafales comme au comptoir. Chaque
+ * geste qui depasse SEUIL_LENT ms est date et liste ; s'il depasse 1,5 s, les fils du serveur sont captures (jstack,
+ * SERVEUR_PID) chaque seconde tant qu'il dure. Les sauvegardes automatiques (t_sauvegarde) du palier sont relevees.
+ *
+ * REJEU D'UNE HEURE REELLE : REJOUER='2025-11-15 11:00' rejoue les ventes terminees de cette heure (REJEU_MINUTES,
+ * 60 par defaut), vente par vente, a leur instant (divise par ACCELERATION) : memes articles (tapes par leur CIP ; un
+ * article sans CIP a 7 chiffres unique ou sans stock est remplace par un article tire au hasard), meme quantite (scans
+ * repetes, 3 au plus), chaque caissier de l'epoque sur son poste (PALIERS = nombre de caissiers ; au-dela, modulo). Un
+ * client en retard est servi des que sa caisse se libere, comme une file au comptoir. Toutes les ventes sont rejouees
+ * au comptant. SAUVEGARDES_A='5,35' : un poste super administrateur (E2E_LOGIN_SUPPORT) clique « Sauvegarder
+ * maintenant » (Stabilite du serveur, onglet Sauvegardes) a ces minutes du rejeu.
+ *
  * Variables : BASE, DB_TEST + E2E_BASE_LIBRE=1, MARIADB_OPTIONS, PALIERS (1,2,4,8,15), DUREE_PALIER (300), LOURDS (0),
  * PERIODE_LOURDE (30),
- * PAUSE_CAISSE (8), GESTE_MAX (120), SERVEUR_PID (processus Java de Payara), JSTAT, SORTIE.
+ * PAUSE_CAISSE (8), GESTE_MAX (120), SERVEUR_PID (processus Java de Payara), JSTAT, SORTIE,
+ * ROLES (liste separee par des virgules, ou « caisse »), VENTES_HEURE, SEUIL_LENT (2000), JSTACK, REJOUER,
+ * REJEU_MINUTES (60), ACCELERATION (1), SAUVEGARDES_A.
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -50,14 +67,27 @@ const GESTE_MAX = Number(process.env.GESTE_MAX || 120) * 1000;
 const PID = process.env.SERVEUR_PID;
 const JSTAT = process.env.JSTAT || 'C:/Program Files/Eclipse Adoptium/jdk-17.0.20.101-hotspot/bin/jstat.exe';
 const SORTIE = process.env.SORTIE || path.join(ENV_E2E.TMP, 'charge-' + DB + '.json');
-const ROLES = ['caisse', 'caisse', 'recherche', 'caisse', 'commande', 'caisse', 'etats', 'caisse', 'facturation', 'caisse',
-  'recherche', 'caisse', 'commande', 'caisse', 'caisse'];
+const ROLES = process.env.ROLES === 'caisse' ? Array(Math.max(...PALIERS)).fill('caisse')
+  : process.env.ROLES ? process.env.ROLES.split(',')
+    : ['caisse', 'caisse', 'recherche', 'caisse', 'commande', 'caisse', 'etats', 'caisse', 'facturation', 'caisse',
+      'recherche', 'caisse', 'commande', 'caisse', 'caisse'];
+const VENTES_HEURE = Number(process.env.VENTES_HEURE || 0);
+const SEUIL_LENT = Number(process.env.SEUIL_LENT || 2000);
+const JSTACK = process.env.JSTACK || JSTAT.replace(/jstat(\.exe)?$/, 'jstack$1');
 /* postes d'etats lourds en plus (LOURDS) : suggestion depuis le recap sur PERIODE_LOURDE jours, en boucle ; ils
    demarrent une minute apres les autres postes et occupent chacun un fil du serveur pendant des minutes */
 const LOURDS = Number(process.env.LOURDS || 0);
 const PERIODE_LOURDE = Number(process.env.PERIODE_LOURDE || 30);
 for (let k = 0; k < LOURDS; k++) { ROLES[Math.max(...PALIERS) + k] = 'suggestion'; }
-const NB = Math.max(...PALIERS) + LOURDS;
+const SAUVEGARDES_A = (process.env.SAUVEGARDES_A || '').split(',').filter(Boolean).map(Number);
+if (SAUVEGARDES_A.length) { ROLES[Math.max(...PALIERS) + LOURDS] = 'sauvegarde'; }
+const NB = Math.max(...PALIERS) + LOURDS + (SAUVEGARDES_A.length ? 1 : 0);
+const REJOUER = process.env.REJOUER || '';
+const REJEU_MINUTES = Number(process.env.REJEU_MINUTES || 60);
+const ACCELERATION = Number(process.env.ACCELERATION || 1);
+/* le rejeu commence une minute apres le lancement du palier : connexions et ecrans de vente ouverts */
+const REJEU_ATTENTE_MS = 60000;
+let debutRejeu = 0;
 
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', DB, '-sN'], { input: s, encoding: 'utf8',
   maxBuffer: 64 * 1024 * 1024 }).replace(/\r/g, '').trim();
@@ -85,6 +115,21 @@ function preparerComptes() {
 const ARTICLES = q("SELECT CONCAT_WS('|', f.int_CIP, f.int_PRICE) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
   + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.int_PRICE BETWEEN 300 AND 3000 AND s.int_NUMBER_AVAILABLE > 30"
   + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1 ORDER BY RAND(7) LIMIT 300").split('\n').filter(Boolean).map((l) => l.split('|'));
+/* rejeu : ventes de l'heure choisie (decalage en secondes, rang du caissier, lignes « cip:quantite ») ; aucune donnee
+   nominative lue, seulement les articles, quantites, instants et le rang du caissier */
+const VENTES_REJOUEES = !REJOUER ? [] : q("SELECT TIMESTAMPDIFF(SECOND, '" + REJOUER + "', p.dt_CREATED), c.rang,"
+  + " GROUP_CONCAT(CONCAT(IF(f.int_CIP REGEXP '^[0-9]{7}$' AND IFNULL(s.int_NUMBER_AVAILABLE, 0) > d.int_QUANTITY + 5"
+  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1, f.int_CIP, ''), ':', d.int_QUANTITY) ORDER BY d.lg_PREENREGISTREMENT_DETAIL_ID SEPARATOR ' ')"
+  + " FROM t_preenregistrement p JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID"
+  + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
+  + " JOIN (SELECT lg_USER_CAISSIER_ID u, ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC, lg_USER_CAISSIER_ID) - 1 rang FROM t_preenregistrement"
+  + "   WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 0 AND dt_CREATED >= '" + REJOUER + "' AND dt_CREATED < '" + REJOUER + "' + INTERVAL " + REJEU_MINUTES + ' MINUTE'
+  + '   GROUP BY lg_USER_CAISSIER_ID) c ON c.u = p.lg_USER_CAISSIER_ID'
+  + " WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.dt_CREATED >= '" + REJOUER + "' AND p.dt_CREATED < '" + REJOUER + "' + INTERVAL " + REJEU_MINUTES + ' MINUTE'
+  + ' GROUP BY p.lg_PREENREGISTREMENT_ID ORDER BY p.dt_CREATED').split('\n').filter(Boolean).map((l) => {
+  const [s, rang, lignes] = l.split('\t');
+  return { s: Number(s), rang: Number(rang), lignes: lignes.split(' ').map((x) => { const [cip, qte] = x.split(':'); return { cip, qte: Number(qte) }; }) };
+});
 const MOTS = ['PARA', 'DOLI', 'AMOX', 'VITA', 'SIROP', 'CREME', 'GEL', 'COMP', 'IBU', 'SPASF'];
 const GROSSISTE = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY str_LIBELLE LIMIT 1");
 const hasard = (t) => t[Math.floor(Math.random() * t.length)];
@@ -119,6 +164,45 @@ async function relever(palier) {
 /* ---------- un poste ---------- */
 const gestes = [];
 const erreurs = [];
+/* PARCOURS D'UN SCAN DANS L'ECRAN (scan perdu du 11/11, une fois sur 439, sans requete d'ajout) : execute dans la page,
+   une seule fois ; observe sans rien changer. Chaque evenement : heure, quoi, texte et valeur du champ de recherche, liste
+   ouverte ou non, nombre de lignes de la liste, element qui a le curseur. Garde les 80 derniers. */
+function installerParcoursScan() {
+  if (window.__parcoursScanPose || !window.testextjs || !testextjs.app) { return; }
+  const c = testextjs.app.getController('VenteCtr');
+  const combo = c && c.getVnoproduitCombo && c.getVnoproduitCombo();
+  if (!combo) { return; }
+  window.__parcoursScanPose = true;
+  window.__parcoursScan = [];
+  const noter = (quoi) => {
+    let etat = {};
+    try {
+      const st = combo.getStore();
+      etat = { brut: String(combo.getRawValue()).slice(0, 40), valeur: String(combo.getValue()).slice(0, 40), ouverte: !!combo.isExpanded,
+        lignes: st ? st.getCount() : null, chargement: st ? !!st.isLoading() : null,
+        curseur: document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : null,
+        rechercheEnAttente: !!(combo.doQueryTask && combo.doQueryTask.id) };
+    } catch (e) { etat = { erreur: String(e.message).slice(0, 80) }; }
+    window.__parcoursScan.push(Object.assign({ t: Date.now(), quoi }, etat));
+    if (window.__parcoursScan.length > 80) { window.__parcoursScan.shift(); }
+  };
+  ['onProduitSpecialKey', 'checkDouchette', 'addProduitFromScan', 'addVenteVno', 'curseurDansRecherche'].forEach((m) => {
+    const f = c[m];
+    if (typeof f !== 'function') { return; }
+    c[m] = function () { noter(m + ' : debut'); try { return f.apply(this, arguments); } finally { noter(m + ' : fin'); } };
+  });
+  combo.on('specialkey', (cb, e) => { if (e.getKey() === e.ENTER) { noter('Entree (apres le controleur)'); } });
+  combo.on('expand', () => noter('liste ouverte'));
+  combo.on('collapse', () => noter('liste fermee'));
+  combo.on('select', () => noter('article choisi dans la liste'));
+  combo.on('beforequery', () => noter('recherche lancee'));
+  combo.getStore().on('load', () => noter('liste chargee'));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter') { noter('touche Entree (document)'); } }, true);
+}
+
+/* scans qui n'ajoutent pas l'article : l'ecran attend la quantite (seconde touche Entree de la caissiere) */
+const secondeEntree = [];
+let captureEnCours = false;
 async function poste(b, i, fin, palier) {
   const role = ROLES[i];
   const ctx = await b.newContext({ viewport: { width: 1600, height: 900 } });
@@ -127,8 +211,24 @@ async function poste(b, i, fin, palier) {
   const p = await ctx.newPage();
   let enVol = 0, derniere = Date.now();
   const suivi = (r) => ['xhr', 'fetch', 'document', 'script'].indexOf(r.resourceType()) >= 0;
-  p.on('request', (r) => { if (suivi(r)) { enVol++; derniere = Date.now(); } });
-  const finReq = (r) => { if (suivi(r)) { enVol = Math.max(0, enVol - 1); derniere = Date.now(); } };
+  /* duree de chaque requete (depart -> fin de reponse) et attente du serveur (envoi -> premier octet), pour dire si un
+     geste lent attendait le serveur ou le navigateur */
+  const departs = new Map();
+  const requetes = [];
+  /* chronologie de TOUTES les requetes parties, meme restees sans reponse (pour un geste en echec) */
+  const chrono = [];
+  const chronoDe = new Map();
+  p.on('request', (r) => { if (suivi(r)) { enVol++; derniere = Date.now(); departs.set(r, Date.now());
+    const c = { url: r.method() + ' ' + r.url().replace(/^.*\/prestige/, '').split('?')[0].slice(0, 90), depart: Date.now(), fin: null };
+    chrono.push(c); chronoDe.set(r, c); if (chrono.length > 600) { chrono.splice(0, 300); } } });
+  const finChrono = (r, etat) => { const c = chronoDe.get(r); if (c) { c.fin = Date.now(); c.etat = etat; chronoDe.delete(r); } };
+  p.on('requestfinished', (r) => { r.response().then((x) => finChrono(r, x ? x.status() : '?')).catch(() => finChrono(r, '?')); });
+  p.on('requestfailed', (r) => finChrono(r, 'echec ' + ((r.failure() || {}).errorText || '')));
+  const finReq = (r) => { if (suivi(r)) { enVol = Math.max(0, enVol - 1); derniere = Date.now();
+    const d = departs.get(r); departs.delete(r);
+    if (d) { let serveur = null; try { const tm = r.timing(); if (tm.responseStart >= 0 && tm.requestStart >= 0) { serveur = Math.round(tm.responseStart - tm.requestStart); } } catch (e) { /* sans mesure */ }
+      requetes.push({ url: r.method() + ' ' + r.url().replace(/^.*\/prestige/, '').split('?')[0].slice(0, 90), debut: d, ms: Date.now() - d, serveur });
+      if (requetes.length > 400) { requetes.splice(0, 200); } } } };
   p.on('requestfinished', finReq);
   p.on('requestfailed', (r) => { finReq(r); if (!/\/vente\/ticket\//.test(r.url()) && suivi(r)) {
     erreurs.push({ t: Date.now(), palier, poste: i, role, type: 'requete echouee', detail: r.method() + ' ' + r.url().replace(/^.*\/prestige/, '') + ' ' + (r.failure() || {}).errorText }); } });
@@ -157,14 +257,41 @@ async function poste(b, i, fin, palier) {
   async function geste(nom, action) {
     const t0 = Date.now();
     let ok = true, detail = '';
-    try { await action(); const tf = await repos(); await messageErreur(nom); gestes.push({ t: t0, palier, poste: i, role, nom, ms: Math.max(0, tf - t0), ok }); return; }
+    /* geste encore en cours apres 1,5 s : fils du serveur captures chaque seconde tant qu'il dure */
+    const piles = [];
+    let enCours = true;
+    const capturer = async () => {
+      while (enCours && PID && Date.now() - t0 < GESTE_MAX) {
+        /* une seule capture a la fois pour tous les postes, sinon les captures chargent elles-memes le serveur */
+        if (!captureEnCours) {
+          captureEnCours = true;
+          const f = path.join(path.dirname(SORTIE), 'piles-p' + palier + '-poste' + i + '-' + t0 + '-' + (Date.now() - t0) + '.txt');
+          await new Promise((r) => execFile(JSTACK, [PID], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+            (e, out) => { if (!e) { fs.writeFileSync(f, out); piles.push(path.basename(f)); } r(); }));
+          captureEnCours = false;
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    };
+    const minuteurPiles = setTimeout(() => { capturer().catch(() => {}); }, 1500);
+    const finir = () => { enCours = false; clearTimeout(minuteurPiles); };
+    /* les trois requetes les plus longues du geste */
+    const pires = () => requetes.filter((x) => x.debut >= t0).sort((a, c) => c.ms - a.ms).slice(0, 3);
+    try { await action(); const tf = await repos(); finir(); await messageErreur(nom); gestes.push({ t: t0, palier, poste: i, role, nom, ms: Math.max(0, tf - t0), ok, piles, requetes: pires() }); return; }
     catch (e) { ok = false; detail = String(e.message).split('\n')[0].slice(0, 200); }
-    gestes.push({ t: t0, palier, poste: i, role, nom, ms: Date.now() - t0, ok });
+    finir();
+    gestes.push({ t: t0, palier, poste: i, role, nom, ms: Date.now() - t0, ok, piles, requetes: pires() });
     /* ce que montrait l'ecran : boite de message visible et capture */
     const ecran = await vues.texteMessage(p).catch(() => '');
     const capture = path.join(path.dirname(SORTIE), 'echec-p' + palier + '-poste' + i + '-' + Date.now() + '.png');
     await p.screenshot({ path: capture }).catch(() => {});
-    erreurs.push({ t: Date.now(), palier, poste: i, role, type: 'geste en echec', detail: nom + ' : ' + detail + (ecran ? ' ; écran : ' + ecran.slice(0, 200) : ''), capture });
+    /* pour reproduire : requetes parties depuis 5 s avant le geste (avec celles restees sans reponse) et parcours du
+       scan dans l'ecran (touches traitees, chemin pris, etat du champ de recherche) */
+    const requetesDuGeste = chrono.filter((c) => c.depart >= t0 - 5000)
+      .map((c) => ({ url: c.url, depart: c.depart - t0, ms: c.fin ? c.fin - c.depart : null, etat: c.fin ? c.etat : 'SANS REPONSE' }));
+    const parcoursScan = await p.evaluate(() => window.__parcoursScan || []).catch(() => []);
+    erreurs.push({ t: Date.now(), palier, poste: i, role, type: 'geste en echec', detail: nom + ' : ' + detail + (ecran ? ' ; écran : ' + ecran.slice(0, 200) : ''), capture,
+      debutGeste: t0, requetesDuGeste, parcoursScan: parcoursScan.filter((x) => x.t >= t0 - 5000).map((x) => Object.assign({}, x, { t: x.t - t0 })) });
     await messageErreur(nom);
   }
   /* ecran par son xtype : libelles lus dans l'arbre du menu de l'utilisateur, puis clic dans le menu */
@@ -187,7 +314,7 @@ async function poste(b, i, fin, palier) {
   }
 
   try {
-    await geste('connexion', () => vues.connexion(p, login(i), 'e2etest'));
+    await geste('connexion', () => vues.connexion(p, role === 'sauvegarde' ? ENV_E2E.LOGIN_SUPPORT : login(i), 'e2etest'));
     const aujourdhui = jour(new Date());
     if (role === 'caisse') {
       /* caisse fermee : l'ecran le propose au moment de terminer la vente (« Votre caisse est fermée, voulez-vous
@@ -223,17 +350,39 @@ async function poste(b, i, fin, palier) {
       const CHAMP = 'doventemanager #contenu [xtype=fieldcontainer] #produit';
       await p.waitForFunction((r) => Ext.ComponentQuery.query(r).some((x) => x.isVisible(true)), CHAMP, { timeout: 60000 });
       await p.waitForTimeout(1500);
-      while (Date.now() < fin) {
-        const n = 1 + Math.floor(Math.random() * 3);
-        for (let k = 0; k < n && Date.now() < fin; k++) {
-          const [cip] = hasard(ARTICLES);
+      /* clients : tires au hasard, ou ceux de l'heure rejouee que servait ce poste */
+      const miennes = VENTES_REJOUEES.filter((v) => v.rang % palier === i);
+      let suivant = 0;
+      while (Date.now() < fin && (!REJOUER || suivant < miennes.length)) {
+        let cips;
+        if (REJOUER) {
+          const v = miennes[suivant++];
+          const arrivee = debutRejeu + v.s * 1000 / ACCELERATION;
+          if (arrivee > Date.now()) { await p.waitForTimeout(Math.min(arrivee - Date.now(), Math.max(0, fin - Date.now()))); }
+          if (Date.now() >= fin) { break; }
+          cips = [];
+          v.lignes.forEach((l) => { const c = l.cip || hasard(ARTICLES)[0]; for (let r = 0; r < Math.min(Math.max(1, l.qte), 3); r++) { cips.push(c); } });
+        } else {
+          cips = Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => hasard(ARTICLES)[0]);
+        }
+        for (let k = 0; k < cips.length && Date.now() < fin; k++) {
+          const cip = cips[k];
           await geste('caisse : article ajouté', async () => {
+            await p.evaluate(installerParcoursScan).catch(() => {});
             await vues.cliquer(p, CHAMP);
             await p.keyboard.press('Control+A');
             await p.keyboard.type(cip, { delay: 15 });
             const rep = p.waitForResponse((r) => /\/vente\/add\/(vno|item)/.test(r.url()), { timeout: GESTE_MAX });
             await p.keyboard.press('Enter');
-            const r = await rep;
+            /* la recherche de l'article etait deja revenue (deuxieme scan du meme article, ou serveur rapide) : l'ecran ne
+               l'ajoute pas, il place le curseur dans « QD » et attend Entree ; la caissiere appuie une seconde fois */
+            let r = await Promise.race([rep, p.waitForTimeout(2500).then(() => null)]);
+            if (!r) {
+              const dansQd = await p.evaluate(() => { const c = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #qtyField')[0];
+                return !!c && document.activeElement === c.inputEl.dom; }).catch(() => false);
+              if (dansQd) { secondeEntree.push({ t: Date.now(), palier, poste: i, cip }); await p.keyboard.press('Enter'); }
+              r = await rep;
+            }
             if (r.status() >= 400) { throw new Error('ajout refusé ' + r.status()); }
           });
           await p.waitForTimeout(600);
@@ -261,8 +410,29 @@ async function poste(b, i, fin, palier) {
             await vues.repondre(p, 'no');
           }
         });
-        await p.waitForTimeout(PAUSE_CAISSE);
+        /* rythme reel : attente exponentielle, moyenne = postes x 3 600 s / VENTES_HEURE, moins la duree d'une vente (~10 s) */
+        if (!REJOUER) await p.waitForTimeout(VENTES_HEURE ? Math.min(Math.max(0, fin - Date.now()),
+          Math.round(-Math.log(1 - Math.random()) * Math.max(1000, palier * 3600000 / VENTES_HEURE - 10000))) : PAUSE_CAISSE);
       }
+    } else if (role === 'sauvegarde') {
+      /* super administrateur : « Sauvegarder maintenant » aux minutes SAUVEGARDES_A du rejeu (ou du palier) */
+      await ouvrir('supportserveur');
+      await p.locator('.x-tab:visible').filter({ hasText: 'Sauvegardes' }).first().click({ timeout: 60000 });
+      await p.waitForFunction(() => { const b = Ext.ComponentQuery.query('supportserveur #btnSauvMaintenant')[0]; return b && b.isVisible(true); }, null, { timeout: 60000 });
+      for (const m of SAUVEGARDES_A) {
+        const a = debutRejeu + m * 60000 / ACCELERATION;
+        if (a > Date.now()) { await p.waitForTimeout(Math.min(a - Date.now(), Math.max(0, fin - Date.now()))); }
+        if (Date.now() >= fin) { break; }
+        await geste('sauvegarde : lancée', async () => {
+          const id = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #btnSauvMaintenant')[0].getId());
+          const rep = p.waitForResponse((r) => /\/sauvegardes\/maintenant/.test(r.url()), { timeout: GESTE_MAX });
+          await p.click('#' + id);
+          const r = await rep;
+          const corps = await r.json().catch(() => ({}));
+          if (r.status() >= 400 || corps.success === false) { throw new Error('sauvegarde refusée ' + r.status() + ' ' + String(corps.message || '').slice(0, 120)); }
+        });
+      }
+      while (Date.now() < fin) { await p.waitForTimeout(Math.min(5000, Math.max(0, fin - Date.now()))); }
     } else if (role === 'recherche') {
       await geste('fiche article : ouverture', () => ouvrir('famillemanager'));
       while (Date.now() < fin) {
@@ -371,7 +541,9 @@ async function poste(b, i, fin, palier) {
   const resultat = { base: DB, debut: new Date().toISOString(), paliers: [] };
   for (const n of PALIERS) {
     const debut = Date.now();
-    const fin = debut + DUREE;
+    const fin = debut + (REJOUER ? REJEU_ATTENTE_MS + REJEU_MINUTES * 60000 / ACCELERATION + 180000 : DUREE);
+    debutRejeu = debut + REJEU_ATTENTE_MS;
+    if (REJOUER) { console.log('rejeu de ' + REJOUER + ' : ' + VENTES_REJOUEES.length + ' ventes, ' + (new Set(VENTES_REJOUEES.map((v) => v.rang))).size + ' caissiers, acceleration ' + ACCELERATION); }
     const minuteur = setInterval(() => relever(n).catch(() => {}), 5000);
     await relever(n);
     /* postes lances a 3 s d'intervalle, comme une ouverture d'officine */
@@ -381,6 +553,7 @@ async function poste(b, i, fin, palier) {
       await new Promise((r) => setTimeout(r, 60000));
       for (let k = 0; k < LOURDS; k++) { postes.push(poste(b, Math.max(...PALIERS) + k, fin, n)); }
     }
+    if (SAUVEGARDES_A.length) { postes.push(poste(b, Math.max(...PALIERS) + LOURDS, fin, n)); }
     await Promise.all(postes);
     clearInterval(minuteur);
     await relever(n);
@@ -393,7 +566,8 @@ async function poste(b, i, fin, palier) {
     const synthese = { postes: n, dureeS: Math.round((Date.now() - debut) / 1000), ventes, ventesParHeure: Math.round(ventes * 3600000 / (Date.now() - debut)),
       erreurs: erreurs.filter((x) => x.palier === n).length,
       gestes: Object.keys(par).map((k) => ({ nom: k, n: par[k].length, echecs: par[k].filter((x) => !x.ok).length,
-        mediane: quantile(par[k].map((x) => x.ms), 0.5), p90: quantile(par[k].map((x) => x.ms), 0.9), max: Math.max(...par[k].map((x) => x.ms)) })),
+        mediane: quantile(par[k].map((x) => x.ms), 0.5), p90: quantile(par[k].map((x) => x.ms), 0.9), p99: quantile(par[k].map((x) => x.ms), 0.99),
+        max: Math.max(...par[k].map((x) => x.ms)), lents: par[k].filter((x) => x.ms > SEUIL_LENT).length })),
       serveur: { tasMaxMo: Math.max(...rel.map((x) => x.tasMo || 0)), vieuxMaxMo: Math.max(...rel.map((x) => x.vieuxMo || 0)),
         gcS: rel.length ? Math.round(((rel[rel.length - 1].gcS || 0) - (rel[0].gcS || 0)) * 10) / 10 : null,
         gcComplets: rel.length ? (rel[rel.length - 1].gcComplets || 0) - (rel[0].gcComplets || 0) : null,
@@ -406,9 +580,25 @@ async function poste(b, i, fin, palier) {
     console.log(`\n=== ${n} poste(s) : ${ventes} ventes (${synthese.ventesParHeure}/h), ${synthese.erreurs} erreur(s) ; tas Java max ${synthese.serveur.tasMaxMo} Mo,`
       + ` GC ${synthese.serveur.gcS} s (${synthese.serveur.gcComplets} complets), connexions max ${synthese.serveur.connexionsMax}, verrous ${synthese.serveur.attentesVerrou},`
       + ` interblocages ${synthese.serveur.interblocages} ; poste de test : CPU max ${synthese.poste.cpuMax} %, memoire libre min ${synthese.poste.memLibreMinGo} Go`);
-    synthese.gestes.forEach((x) => console.log(`   ${x.nom.padEnd(42)} n=${String(x.n).padStart(4)}  echecs ${x.echecs}  mediane ${x.mediane} ms  p90 ${x.p90} ms  max ${x.max} ms`));
+    synthese.gestes.forEach((x) => console.log(`   ${x.nom.padEnd(42)} n=${String(x.n).padStart(4)}  echecs ${x.echecs}  mediane ${x.mediane} ms  p90 ${x.p90} ms  p99 ${x.p99} ms  max ${x.max} ms  > ${SEUIL_LENT} ms : ${x.lents}`));
+    /* gestes lents dates, avec l'etat de MariaDB au releve le plus proche */
+    const heure = (t) => new Date(t).toTimeString().slice(0, 8);
+    g.filter((x) => x.ms > SEUIL_LENT).sort((a, c) => a.t - c.t).forEach((x) => {
+      const r = rel.reduce((m, y) => (!m || Math.abs(y.t - x.t) < Math.abs(m.t - x.t) ? y : m), null) || {};
+      console.log(`   lent ${heure(x.t)} poste ${x.poste} ${x.nom} ${x.ms} ms${x.ok ? '' : ' (echec)'} ; MariaDB en cours ${r.Threads_running}, longues ${r.requetesLongues}, CPU poste ${r.cpuPoste} %, libre ${r.memLibreGo} Go ; piles ${x.piles && x.piles.length ? x.piles[0] : '-'}`
+        + (x.requetes || []).map((y) => `\n        ${y.url} ${y.ms} ms (serveur ${y.serveur === null ? '?' : y.serveur} ms)`).join(''));
+    });
+    let sauvegardes = '';
+    try {
+      sauvegardes = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(TIME(debut), ' ', statut, ' ', IFNULL(duree_s, '?'), ' s') SEPARATOR ' | '), 'aucune')"
+        + ' FROM t_sauvegarde WHERE debut >= FROM_UNIXTIME(' + Math.floor(debut / 1000) + ')');
+    } catch (e) { sauvegardes = 'illisible'; }
+    synthese.sauvegardes = sauvegardes;
+    console.log('   sauvegardes pendant le palier : ' + sauvegardes);
+    synthese.secondeEntree = secondeEntree.filter((x) => x.palier === n).length;
+    console.log('   scans non ajoutés (seconde touche Entrée dans « QD ») : ' + synthese.secondeEntree);
     erreurs.filter((x) => x.palier === n).slice(0, 8).forEach((x) => console.log('   ! poste ' + x.poste + ' (' + x.role + ') ' + x.type + ' : ' + x.detail));
-    fs.writeFileSync(SORTIE, JSON.stringify(Object.assign({}, resultat, { gestes, erreurs, releves })));
+    fs.writeFileSync(SORTIE, JSON.stringify(Object.assign({}, resultat, { gestes, erreurs, releves, secondeEntree })));
   }
   await b.close();
   console.log('\nResultats : ' + SORTIE);

@@ -59,6 +59,20 @@ public interface BalanceService {
      */
     java.util.concurrent.Future<JSONObject> getBalanceVenteCaisseDataViewAsync(BalanceParamsDTO balanceParams);
 
+    /**
+     * Demande du 29/11 : les lignes brutes de la balance sur la periode (sommes SQL, avant conversion). Des periodes
+     * disjointes se fusionnent ({@link rest.service.impl.SourceBalance#fusionner}) en la source de leur reunion.
+     */
+    rest.service.impl.SourceBalance lireSource(BalanceParamsDTO balanceParams);
+
+    /** Plan du 29/11, point 2 : familles de la periode et ensemble, pour l'onglet « Suivi panier moyen ». */
+    JSONObject panierParFamille(BalanceParamsDTO balanceParams);
+
+    java.util.concurrent.Future<rest.service.impl.SourceBalance> lireSourceAsync(BalanceParamsDTO balanceParams);
+
+    /** La balance (meme JSON que getBalanceVenteCaisseDataView) calculee sur des lignes deja lues. */
+    JSONObject vueDepuisSource(BalanceParamsDTO balanceParams, rest.service.impl.SourceBalance source);
+
     java.util.concurrent.Future<Map<String, JSONObject>> serieCaParJourAsync(BalanceParamsDTO balanceParams);
 
     java.util.concurrent.Future<Map<String, JSONObject>> serieCreditEtAchatsParJourAsync(

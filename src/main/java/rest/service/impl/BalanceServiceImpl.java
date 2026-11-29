@@ -151,20 +151,93 @@ public class BalanceServiceImpl implements BalanceService {
      * soit exactement celle des lignes au-dessus.
      */
     private GenericDTO construireBalances(BalanceParamsDTO balanceParams) {
+        return construireBalances(balanceParams, lireSource(balanceParams));
+    }
+
+    /**
+     * Les lignes brutes de la balance sur la periode, lues dans l'ordre d'avant : ventes, modes de reglement, montant a
+     * retirer (seulement s'il y a des ventes comptant), achats, autres mouvements de caisse.
+     */
+    @Override
+    public SourceBalance lireSource(BalanceParamsDTO balanceParams) {
+        List<Tuple> ventes = !balanceParams.isToPrint() ? fetchPreenregistrements(balanceParams, "", "", "", "")
+                : fetchPreenregistrements(balanceParams, "", "", "m.`typeMvtCaisseId` AS typeMvtCaisse,",
+                        ",typeMvtCaisse");
+        List<Tuple> reglements = fetchByModeReglements(balanceParams);
+        boolean comptant = ventes.stream().anyMatch(t -> {
+            Object type = t.get("typeVente");
+            return type instanceof Number && ((Number) type).intValue() == 0;
+        });
+        BigDecimal[] aRetirer = comptant ? montantARetirer(balanceParams) : null;
+        return new SourceBalance(ventes, reglements, aRetirer, montantBonsLivraison(balanceParams),
+                autresMouvements(balanceParams));
+    }
+
+    /**
+     * Plan du 29/11, point 2 : les familles de la periode pour l'onglet « Suivi panier moyen ». Memes ventes que la
+     * balance (cloturees, hors depot, hors importees, ventes exclues retirees, perimetre du magasin) ; une vente compte
+     * dans une famille si elle porte au moins une de ses lignes, sauf annulee ou negative (comme le nombre de ventes de
+     * la balance) ; chiffre TTC = lignes comptabilisees. L'ensemble est repris de la balance de la meme periode.
+     */
+    @Override
+    public JSONObject panierParFamille(BalanceParamsDTO balanceParams) {
+        String sql = replacePlaceHolder(PANIER_FAMILLES_SQL, balanceParams);
+        @SuppressWarnings("unchecked")
+        List<Tuple> lignes = em.createNativeQuery(sql, Tuple.class).setParameter(1, Constant.DEPOT_EXTENSION)
+                .setParameter(2, balanceParams.getEmplacementId())
+                .setParameter(3, java.sql.Date.valueOf(balanceParams.getDtStart()))
+                .setParameter(4, java.sql.Date.valueOf(balanceParams.getDtEnd())).getResultList();
+        List<PanierFamilles.Famille> familles = new ArrayList<>();
+        for (Tuple t : lignes) {
+            familles.add(new PanierFamilles.Famille(t.get("famille", String.class), t.get("code", String.class),
+                    t.get("libelle", String.class), ((Number) t.get("ventes")).longValue(),
+                    ((Number) t.get("ttc")).longValue()));
+        }
+        JSONObject resume = getBalanceVenteCaisseDataView(balanceParams).optJSONObject("metaData");
+        return PanierFamilles.reponse(familles, resume == null ? 0L : resume.optLong("nbreVente", 0L),
+                resume == null ? 0L : resume.optLong("montantTTC", 0L));
+    }
+
+    private static final String PANIER_FAMILLES_SQL = "SELECT fa.lg_FAMILLEARTICLE_ID AS famille,"
+            + " MAX(fa.str_CODE_FAMILLE) AS code, MAX(fa.str_LIBELLE) AS libelle,"
+            + " COUNT(DISTINCT CASE WHEN p.`int_PRICE` >= 0 AND p.`b_IS_CANCEL` = 0 THEN p.`lg_PREENREGISTREMENT_ID` END) AS ventes,"
+            + " COALESCE(SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
+            + " FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.`lg_PREENREGISTREMENT_ID`"
+            + " JOIN t_preenregistrement_detail d ON d.`lg_PREENREGISTREMENT_ID` = p.`lg_PREENREGISTREMENT_ID`"
+            + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+            + " LEFT JOIN t_famillearticle fa ON fa.lg_FAMILLEARTICLE_ID = f.lg_FAMILLEARTICLE_ID"
+            + " WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'"
+            + " AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 {excludeStatement}"
+            + " GROUP BY fa.lg_FAMILLEARTICLE_ID";
+
+    @javax.ejb.Asynchronous
+    @Override
+    public java.util.concurrent.Future<SourceBalance> lireSourceAsync(BalanceParamsDTO balanceParams) {
+        return new javax.ejb.AsyncResult<>(lireSource(balanceParams));
+    }
+
+    /**
+     * La balance (meme JSON que {@link #getBalanceVenteCaisseDataView}) calculee sur des lignes deja lues : celles de
+     * la periode, ou la fusion de celles des periodes disjointes qui la composent (demande du 29/11).
+     */
+    @Override
+    public JSONObject vueDepuisSource(BalanceParamsDTO balanceParams, SourceBalance source) {
+        return vue(balanceParams, donneesDepuisSource(balanceParams, source));
+    }
+
+    private GenericDTO construireBalances(BalanceParamsDTO balanceParams, SourceBalance source) {
         GenericDTO resultat = new GenericDTO();
         List<BalanceDTO> balances = new ArrayList<>();
         List<BalanceVenteItemDTO> dataVentes;
         if (!balanceParams.isToPrint()) {
-            dataVentes = fetchPreenregistrements(balanceParams, "", "", "", "").stream().map(this::buildFromTuple)
-                    .collect(Collectors.toList());
+            dataVentes = source.getVentes().stream().map(this::buildFromTuple).collect(Collectors.toList());
         } else {
-            dataVentes = fetchPreenregistrements(balanceParams, "", "", "m.`typeMvtCaisseId` AS typeMvtCaisse,",
-                    ",typeMvtCaisse").stream().map(this::buildPdfDataFromTuple).collect(Collectors.toList());
+            dataVentes = source.getVentes().stream().map(this::buildPdfDataFromTuple).collect(Collectors.toList());
         }
 
         Map<TypeTransaction, List<BalanceVenteItemDTO>> groupByTypeVente = dataVentes.stream()
                 .collect(Collectors.groupingBy(BalanceVenteItemDTO::getTypeTransaction));
-        List<VenteReglementReportDTO> reglements = fetchByModeReglements(balanceParams).stream()
+        List<VenteReglementReportDTO> reglements = source.getReglements().stream()
                 .map(this::buildVenteReglementReportDTO).collect(Collectors.toList());
         boolean checkUgVno = checkUg() && !balanceParams.isShowAllAmount();
         resultat.setModesReglement(montantsParMode(reglements, checkUgVno));
@@ -178,7 +251,7 @@ public class BalanceServiceImpl implements BalanceService {
 
             balanceVno.setTypeVente(Constant.VENTE_COMPTANT);
             balanceVno.setBalanceId(balanceVno.getTypeVente());
-            balanceVno.setMontantTTC((balanceVno.getMontantTTC() - this.montantToRemove(balanceParams)));
+            balanceVno.setMontantTTC((balanceVno.getMontantTTC() - montantARetirer(source.getARetirer())));
             balances.add(balanceVno);
         }
         if (groupByTypeVente.containsKey(TypeTransaction.VENTE_CREDIT)) {
@@ -235,9 +308,14 @@ public class BalanceServiceImpl implements BalanceService {
 
     @Override
     public GenericDTO getBalanceVenteCaisseData(BalanceParamsDTO balanceParams) {
-        GenericDTO construit = construireBalances(balanceParams);
-        long montantAchat = bonLivraisonsAmount(balanceParams);
-        List<BalanceVenteItemDTO> othersTypeMvts = othersTypeMvts(balanceParams);
+        return donneesDepuisSource(balanceParams, lireSource(balanceParams));
+    }
+
+    private GenericDTO donneesDepuisSource(BalanceParamsDTO balanceParams, SourceBalance source) {
+        GenericDTO construit = construireBalances(balanceParams, source);
+        long montantAchat = source.getAchats() == null ? 0 : source.getAchats().longValue();
+        List<BalanceVenteItemDTO> othersTypeMvts = source.getAutresMouvements().stream()
+                .map(this::buildFromTupleOtherMvt).collect(Collectors.toList());
         GenericDTO generic = buildBalance(construit.getBalances(), othersTypeMvts, montantAchat);
         generic.setModesReglement(construit.getModesReglement());
         generic.setMouvementsCaisse(othersTypeMvts);
@@ -246,7 +324,10 @@ public class BalanceServiceImpl implements BalanceService {
 
     @Override
     public JSONObject getBalanceVenteCaisseDataView(BalanceParamsDTO balanceParams) {
-        GenericDTO generic = this.getBalanceVenteCaisseData(balanceParams);
+        return vue(balanceParams, this.getBalanceVenteCaisseData(balanceParams));
+    }
+
+    private JSONObject vue(BalanceParamsDTO balanceParams, GenericDTO generic) {
         SummaryDTO summary = generic.getSummary();
         List<BalanceDTO> balances = generic.getBalances();
         JSONObject json = FunctionUtils.returnData(balances, balances.size(), summary);
@@ -663,7 +744,7 @@ public class BalanceServiceImpl implements BalanceService {
         return o;
     }
 
-    private List<BalanceVenteItemDTO> othersTypeMvts(BalanceParamsDTO balanceParams) {
+    private List<Tuple> autresMouvements(BalanceParamsDTO balanceParams) {
 
         LOG.log(Level.INFO, "sql--- balance othersTypeMvts {0}", OTHER_MVT_SQL_QUERY);
         try {
@@ -671,8 +752,7 @@ public class BalanceServiceImpl implements BalanceService {
                     .setParameter(1, java.sql.Date.valueOf(balanceParams.getDtStart()))
                     .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()))
                     .setParameter(3, balanceParams.getEmplacementId());
-            List<Tuple> list = query.getResultList();
-            return list.stream().map(this::buildFromTupleOtherMvt).collect(Collectors.toList());
+            return query.getResultList();
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
@@ -680,7 +760,8 @@ public class BalanceServiceImpl implements BalanceService {
         }
     }
 
-    private long bonLivraisonsAmount(BalanceParamsDTO balanceParams) {
+    /** Le montant des bons de livraison de la periode ; null s'il n'y en a aucun (ou si la lecture echoue). */
+    private BigDecimal montantBonsLivraison(BalanceParamsDTO balanceParams) {
 
         LOG.log(Level.INFO, "sql--- bonLivraison {0}", BONS_SQL_QUERY);
         try {
@@ -689,11 +770,11 @@ public class BalanceServiceImpl implements BalanceService {
                     .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()))
                     .setParameter(3, balanceParams.getEmplacementId());
             Tuple tuple = (Tuple) query.getSingleResult();
-            return Objects.nonNull(tuple) ? tuple.get("montant", BigDecimal.class).longValue() : 0;
+            return Objects.nonNull(tuple) ? tuple.get("montant", BigDecimal.class) : null;
 
         } catch (Exception e) {
 
-            return 0;
+            return null;
         }
     }
 
@@ -991,8 +1072,24 @@ public class BalanceServiceImpl implements BalanceService {
 
     @Override
     public long montantToRemove(BalanceParamsDTO balanceParams) {
-        if (isNormalUse() || balanceParams.isShowAllAmount()) {
+        return montantARetirer(montantARetirer(balanceParams));
+    }
+
+    /** Le montant a retirer des ventes comptant, a partir des deux sommes lues (0 si la regle ne s'applique pas). */
+    private static long montantARetirer(BigDecimal[] sommes) {
+        if (sommes == null || sommes[0] == null || sommes[1] == null) {
             return 0;
+        }
+        return sommes[0].longValue() - sommes[1].longValue();
+    }
+
+    /**
+     * Les deux sommes du montant a retirer (montant, part signalee) ; null quand la regle ne s'applique pas ou que la
+     * lecture echoue, ce qui vaut 0 comme auparavant.
+     */
+    private BigDecimal[] montantARetirer(BalanceParamsDTO balanceParams) {
+        if (isNormalUse() || balanceParams.isShowAllAmount()) {
+            return null;
         }
 
         try {
@@ -1004,12 +1101,12 @@ public class BalanceServiceImpl implements BalanceService {
                     .setParameter(1, java.sql.Date.valueOf(balanceParams.getDtStart()))
                     .setParameter(2, java.sql.Date.valueOf(balanceParams.getDtEnd()));
             Tuple tuple = (Tuple) query.getSingleResult();
-            return tuple.get("montant", BigDecimal.class).longValue()
-                    - tuple.get("montantAcc", BigDecimal.class).longValue();
+            return new BigDecimal[] { tuple.get("montant", BigDecimal.class),
+                    tuple.get("montantAcc", BigDecimal.class) };
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return 0;
+            return null;
         }
     }
 

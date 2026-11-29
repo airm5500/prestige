@@ -664,6 +664,46 @@ Contrôles :
 - scan perdu : reproduit par test (avant 33/46), corrigé (après 51/51), non-régression clavier 6/6 ;
 - vente en dépôt : reproduit (35/52), corrigé (53/53), non-régression 51/51, 6/6, 13/13.
 
+## Plantages au relevé de nuit, à la sauvegarde et aux SMS : appaul (11/11)
+
+**Demande** : « Serveur arrêté » et « caisses figées » chez appaul, réglée en `KEY_VALORISATION_ECRITURE_JSON = 0`,
+`KEY_VALORISATION_SOURCE = TABLE`, `KEY_VALORISATION_JOURNALIERE = 1`, souvent aux heures des SMS ou des sauvegardes.
+
+**Méthode** : copie `appaul_perf` (20 Go, données du 27/10) passée aux réglages d'appaul, plus `KEY_SMS_CLOTURE_CAISSE
+= 1` et SMS récapitulatif à 0, 9, 13, 18, 19 et 20 h. Domaine Payara à part (version d'intégration 66cadaf0d, 5 fils
+HTTP), horloge de la JVM décalée (`-Duser.timezone`) pour amener 00:05 et 13:05/13:20 sans toucher au poste. Pendant
+chaque essai : rejeu de l'heure de pointe réelle d'appaul (`charge-officine.js`, 15/11/2025 11 h, 5 caissiers, vitesse
+réelle) et `perf/surveiller-serveur.js` (sonde HTTP toutes les 2 s, JVM vivante, tas, requêtes en cours dans la base,
+journal ; verdict ECHEC si la JVM disparaît, si le serveur ne répond pas 10 s, en cas d'OutOfMemoryError, d'arrêt ou
+d'erreur du relevé).
+
+| Essai | Ce qui coïncide | Ventes | Article ajouté (méd. / 90 %) | Pire sonde | Verdict |
+|---|---|---|---|---|---|
+| nuit, 3 Go | SMS récap 0 h ; à 00:05 relevé (95 s, 33 s à vide) + valorisation + sauvegarde (594 s, 1,66 Go) | 184 | 0,68 / 1,15 s ; pendant le relevé 1,10 / 1,70 s | 6 s (poste de test à 0,8 Go libre) | OK |
+| jour, 3 Go | sauvegarde de 13:05 (213 s), SMS de 13:20 | 184 | 0,49 / 0,71 s | < 2 s | OK |
+| SMS, 3 Go | 20 SMS réellement envoyés à un fournisseur qui accepte la connexion et ne répond jamais, sauvegarde de 17:05 | 119 | 0,48 / 0,70 s | < 2 s | OK |
+| nuit, 512 Mo | comme l'essai de nuit, mémoire Java d'un Payara neuf | 132 | 0,47 / 0,70 s | 2 s | OK (5 GC complets) |
+
+- **Le défaut n'est pas reproduit** : ni arrêt, ni gel, ni attente de verrou, ni erreur grave (hors SLF4J au
+  démarrage). Pas de correction sans reproduction.
+- Relevé de 00:05 sous charge : 95 s au lieu de 33 s, caisses ralenties d'environ 0,4 s pendant ce temps.
+- Sauvegarde : lecture de la base sans verrou (`--single-transaction`), 1 à 2 requêtes de lecture de 2 à 3 min.
+- SMS : chaque envoi reste bloqué 30 s (délai de lecture) en gardant une transaction, sur un seul fil asynchrone ; après
+  7 échecs le coupe-circuit suspend les envois. Aucun effet sur les caisses.
+- Un scan perdu dans l'écran (1 sur 439, nuit, pendant la sauvegarde) : aucune requête d'ajout envoyée, serveur au
+  repos à ce moment. Non reproduit ensuite (0 sur 717). L'essai relève désormais, pour un geste en échec, toutes les
+  requêtes parties (même sans réponse) et le parcours du scan dans l'écran.
+- La copie n'a pas l'historique de vie du serveur d'appaul (`t_serveur_vie` est postérieure au 27/10) : la mémoire Java
+  et la cause des arrêts chez eux restent inconnues.
+
+**Pour aller plus loin, il faut chez appaul** : le `server.log` d'une nuit de plantage, la table `t_serveur_vie`
+(démarrages, arrêts et leur cause, options de la JVM : aucune donnée de patient) et la mémoire Java configurée.
+
+**Rejouer** (domaine d'essai, copie aux réglages d'appaul) :
+`BASE=… SERVEUR_PID=… PAYARA_DOMAINE=… DB_TEST=appaul_perf MARIADB_OPTIONS=… DUREE_MIN=75 node perf/surveiller-serveur.js`
+en même temps que `ROLES=caisse PALIERS=5 REJOUER='2025-11-15 11:00' node perf/charge-officine.js` ; code de sortie 1 si
+le verdict est ECHEC.
+
 ## Lenteurs chez appaul (journal du 12/11)
 
 Rapport dédié : [RAPPORT_LENTEURS_APPAUL_2026-11-12.md](RAPPORT_LENTEURS_APPAUL_2026-11-12.md).
@@ -789,3 +829,90 @@ les totaux en une seule requête. Le badge de la cloche reste un simple compte.
 
 Test : `retours/test-perimes-lecture-2111.js` (13 cas contre l'ancienne requête : lots, ordre, nombre, totaux, badge,
 produits, CSV).
+
+## Balance comparative et CA par emplacement / famille : appaul et capitale (29/11)
+
+Demande du 29/11 : mesurer « Balance Vente/Caisse2 » (onglets « Analyse comparative » et « Évolution par mode de
+paiement ») sur « 6 derniers mois » et « 3 dernières années », et « CA emplacement / famille » (par zone, par famille,
+zone puis famille) sur les mêmes périodes.
+
+Méthode : version de l'intégration du 29/10 (637beb7da), domaine d'essai isolé (5 fils HTTP, -Xmx3g), instance MariaDB
+d'essai (buffer pool 2,1 Go), copies `appaul_perf` (27/10) et `capitale_perf` (copie du 29/11, envois coupés). Lecture
+seule. Chaque mesure va du clic sur la liste jusqu'à l'écran prêt (réponse, masque retiré, grille remplie) ; chaque
+calcul est refait 3 fois en alternant les périodes. Le temps est presque entièrement côté serveur (écart navigateur
+< 0,5 s).
+
+Volumes : appaul 108 685 ventes sur 6 mois, 693 356 sur 3 ans ; capitale 128 k sur 6 mois, 490 k sur 3 ans.
+
+| Écran / calcul | appaul 6 mois | appaul 3 ans | capitale 6 mois | capitale 3 ans |
+|---|---|---|---|---|
+| Balance, analyse comparative | 5,3 – 7,4 s | 26 – 34 s | 1,7 – 2,0 s | 12,4 – 15,6 s |
+| Balance, évolution par mode | 4,5 – 7,6 s | 31 – 38 s | 1,9 – 2,7 s | 13,6 – 15,6 s |
+| CA par famille | 2,8 – 5,3 s | 18,5 – 19,7 s | 3,4 – 3,8 s | 11,0 – 11,5 s |
+| CA zone puis famille | 3,4 – 4,9 s | 21,7 – 22,8 s | 3,5 – 4,2 s | 11,5 – 15,2 s |
+| CA par zone | 2,6 – 3,7 s | 18,0 – 20,5 s | 3,9 – 5,1 s | 12,9 – 18,1 s |
+
+Ouverture des onglets (3 dernières semaines) : 0,3 – 0,7 s. Aucun message d'erreur, aucune erreur JavaScript, grilles
+remplies partout (« Par famille » donne 2 lignes sur appaul : la base n'a que deux familles). Verdicts au plafond de
+15 s : appaul CA 10/13 (les trois « 3 ans » au-dessus), capitale 17/21 (les « 3 ans » au-dessus) ; balance « 3 ans »
+d'appaul au-dessus de 25 s à chaque passage.
+
+Observations :
+- la balance « 3 ans » calcule une balance par tranche plus une par mois (≈ 36) ; l'onglet « Évolution par mode »
+  rappelle la même API avec les mêmes paramètres, donc refait tout le calcul ;
+- le CA « 3 ans » est une seule requête qui parcourt environ 2 millions de lignes de détail (appaul) ;
+- appaul est 2 à 3 fois plus lent que capitale sur la balance pour un volume comparable ; la cause n'est pas encore
+  analysée.
+
+Pistes (non faites, à décider) : réutiliser dans l'onglet « Évolution par mode » le résultat déjà calculé par
+« Analyse comparative » ; agrégats journaliers ou mensuels des ventes pour les périodes longues (balance et CA).
+
+Rejouer : `src/test/e2e/perf/test-perf-balance-ca-emplacement.js` (variables BASE, DB_TEST + E2E_BASE_LIBRE=1,
+REPET, PLAFOND_S, ECRANS=balance,ca, SORTIE pour le JSON des mesures).
+
+### Optimisation (29/11, suite)
+
+Causes mesurées sur la copie d'appaul :
+- balance « 3 ans » : la requête annuelle de la balance (9 à 22 s par année) refaisait le travail des 36 mois déjà
+  calculés pour le graphique, et sa table de travail par vente débordait de la mémoire (un mois : 0,4 s) ;
+- l'onglet « Évolution par mode » rappelait la même analyse avec les mêmes paramètres ;
+- CA « 3 ans » : une seule requête, lue sur un seul cœur.
+
+Corrections :
+- les lignes brutes de la balance (sommes SQL, avant conversion) sont lues mois par mois (jour par jour pour
+  « 3 semaines »), et chaque tranche est calculée sur la fusion de ses sous-périodes (`SourceBalance.fusionner`) :
+  conversions et règles de la balance appliquées une fois, sur les sommes fusionnées ;
+- l'onglet « Évolution par mode » reprend la réponse que l'autre onglet vient de calculer pour la même période
+  (moins de 5 minutes) ; redemander la même période dans le même onglet recalcule ;
+- le CA d'une période d'au moins 4 mois est lu en 6 morceaux de mois entiers, en parallèle, puis additionné ligne à
+  ligne dans l'ordre d'un GROUP BY (`CaZoneGeoServiceImpl.lignesParMorceaux`).
+
+Mesures (même méthode, 3 passages, min – max) :
+
+| Écran / calcul | appaul avant | appaul après | capitale avant | capitale après |
+|---|---|---|---|---|
+| Balance, analyse comparative, 6 mois | 5,3 – 7,4 s | 4,5 – 5,4 s | 1,7 – 2,0 s | 2,0 – 2,3 s |
+| Balance, analyse comparative, 3 ans | 26 – 34 s | **12,0 – 13,4 s** | 12,4 – 15,6 s | **4,5 – 5,1 s** |
+| Balance, évolution par mode, 3 ans | 31 – 38 s | **0,1 s** (reprise) | 13,6 – 15,6 s | **0,1 s** (reprise) |
+| CA par famille, 3 ans | 18,5 – 19,7 s | **5,2 – 6,4 s** | 11,0 – 11,5 s | **3,5 – 3,8 s** |
+| CA zone puis famille, 3 ans | 21,7 – 22,8 s | **4,9 – 6,3 s** | 11,5 – 15,2 s | **3,7 – 3,9 s** |
+| CA par zone, 3 ans | 18,0 – 20,5 s | **6,6 – 7,8 s** | 12,9 – 18,1 s | **3,6 – 3,7 s** |
+| CA, 6 mois | 2,6 – 5,3 s | 1,3 – 3,7 s | 3,4 – 5,1 s | 1,1 – 1,4 s |
+
+Test de performance : appaul 21/21, capitale 21/21 (plafond 15 s ; avant : 16/21 et 17/21).
+
+Vérifications :
+- avant / après (`perf/compare-reponses.js`) : réponses de l'API de l'ancienne version (637beb7da) et de la nouvelle
+  comparées valeur par valeur, balance et CA, 6 mois, 3 ans, période en cours : appaul 12 réponses, capitale 12,
+  0 écart (un premier passage a relevé l'étiquette de zone d'une ligne « par famille » prise sur une autre ligne :
+  corrigé par le tri des lignes fusionnées) ;
+- rapprochement à l'écran (`perf/test-rapprochement-analyse-balance.js`) : chaque année et chaque semaine de l'analyse,
+  et quatre mois du graphique, comparés champ par champ (14 indicateurs, chaque mode, mobile) à l'onglet « Balance »
+  recherché sur les mêmes dates ; nombre de ventes de chaque année contre la base ; onglet « Évolution par mode »
+  contre l'analyse. 22/22 sur l'ancienne version (appaul), 22/22 sur la nouvelle (appaul, capitale) ;
+- cohérence : `SourceBalanceFusionCoherenceTest` (5 000 cas : fusion de périodes disjointes = somme unique, valeurs
+  nulles, décimales) et `CaZoneGeoMorceauxCoherenceTest` (5 000 découpages sans trou ni recouvrement, 3 000 fusions) ;
+  chacun échoue si la fusion additionne des valeurs tronquées. Tests unitaires : 2 761, 0 échec.
+
+Déploiement : nouvelles méthodes d'EJB (`lireSourceAsync`, `lignesAsync`) : supprimer `generated/policy/prestige`
+entre le retrait et le déploiement (politique JACC figée).

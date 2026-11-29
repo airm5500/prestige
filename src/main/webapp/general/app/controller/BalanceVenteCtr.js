@@ -69,7 +69,10 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
             'balancesalecahs #rechercherModes': {click: this.chargerModes},
             'balancesalecahs #typePeriodeModes': {select: this.chargerModes},
             'balancesalecahs #modesImprimer': {click: this.imprimerModes},
-            'balancesalecahs #modesExporter': {click: this.exporterModes}
+            'balancesalecahs #modesExporter': {click: this.exporterModes},
+            // onglet Suivi panier moyen (plan du 29/11, point 2)
+            'balancesalecahs #rechercherPanier': {click: this.chargerPanier},
+            'balancesalecahs #typePeriodePanier': {select: this.chargerPanier}
         });
     },
 
@@ -219,6 +222,8 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         } else if (nouvel && nouvel.itemId === 'ongletModesBalance' && this.getGrilleModesBalance()
                 && this.getGrilleModesBalance().getStore().getCount() === 0) {
             this.chargerModes();
+        } else if (nouvel && nouvel.itemId === 'ongletPanierBalance' && !ecran.panierCharge) {
+            this.chargerPanier();
         }
     },
 
@@ -250,6 +255,19 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         if (!params || !onglet) {
             return;
         }
+        // Demande du 29/11 : les deux onglets d'analyse lisent la MEME reponse (meme adresse, memes criteres). Celle
+        // que l'autre onglet vient de calculer pour la meme periode est reprise telle quelle au lieu d'etre
+        // recalculee (30 s sur trois ans chez appaul). Redemander la meme periode dans le meme onglet recalcule,
+        // et une reponse de plus de cinq minutes n'est jamais reprise.
+        const ecran = me.getBalancesalecahs();
+        const cle = Ext.JSON.encode(params);
+        const calculees = ecran ? (ecran.analysesCalculees = ecran.analysesCalculees || {}) : {};
+        const deja = calculees[cle];
+        if (deja && deja.suffixe !== suffixe && Ext.Date.now() - deja.instant < 5 * 60 * 1000) {
+            ecran.analysesReprises = (ecran.analysesReprises || 0) + 1;
+            succes(Ext.JSON.decode(deja.texte, true) || {}, params);
+            return;
+        }
         onglet.setLoading('Recherche en cours...');
         Ext.Ajax.request({
             url: '../api/v1/balance/balancesalecash/analyse',
@@ -265,13 +283,78 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
                 if (onglet.isDestroyed) {
                     return;
                 }
-                succes(Ext.JSON.decode(reponse.responseText, true) || {}, params);
+                const objet = Ext.JSON.decode(reponse.responseText, true) || {};
+                if (objet.success) {
+                    calculees[cle] = {suffixe: suffixe, instant: Ext.Date.now(), texte: reponse.responseText};
+                }
+                succes(objet, params);
             },
             failure: function () {
                 if (!onglet.isDestroyed) {
                     Ext.MessageBox.alert('Erreur', 'L\'analyse n\'a pas pu &ecirc;tre calcul&eacute;e.');
                 }
             }
+        });
+    },
+
+    /* ------------------------------------------------------------------ onglet Suivi panier moyen */
+
+    /**
+     * Plan du 29/11, point 2 : les periodes viennent de l'analyse (meme reponse que les deux autres onglets, reprise
+     * si elle vient d'etre calculee), puis les familles sur toute l'etendue de ces periodes. Lecture seule. Une
+     * recherche relancee avant la fin de la precedente l'emporte : la reponse tardive est ignoree.
+     */
+    chargerPanier: function () {
+        const me = this;
+        const ecran = me.getBalancesalecahs();
+        if (!ecran) {
+            return;
+        }
+        const onglet = ecran.down('#ongletPanierBalance');
+        const periodes = ecran.down('#grillePanierPeriodes');
+        const familles = ecran.down('#grillePanierFamilles');
+        const vue = periodes.up('balancesalecahs');
+        ecran.panierCharge = true;
+        const appel = (ecran.appelPanier || 0) + 1;
+        ecran.appelPanier = appel;
+        me.appelerAnalyse('Panier', onglet, function (objet) {
+            if (onglet.isDestroyed || ecran.appelPanier !== appel) {
+                return;
+            }
+            const lignes = objet.data || [];
+            vue.ensemblePanier = {};
+            periodes.getStore().loadData(lignes);
+            if (!lignes.length) {
+                vue.ensemblePanier = {};
+                familles.getStore().loadData([]);
+                return;
+            }
+            onglet.setLoading('Recherche en cours...');
+            Ext.Ajax.request({
+                url: '../api/v1/balance/balancesalecash/panier',
+                method: 'GET',
+                params: {dtStart: lignes[0].debut, dtEnd: lignes[lignes.length - 1].fin},
+                timeout: 600000,
+                callback: function () {
+                    if (!onglet.isDestroyed) {
+                        onglet.setLoading(false);
+                    }
+                },
+                success: function (reponse) {
+                    if (onglet.isDestroyed || ecran.appelPanier !== appel) {
+                        return;
+                    }
+                    const r = Ext.JSON.decode(reponse.responseText, true) || {};
+                    vue.ensemblePanier = r.ensemble || {};
+                    familles.getStore().loadData(r.data || []);
+                    periodes.getView().refresh();
+                },
+                failure: function () {
+                    if (!onglet.isDestroyed) {
+                        Ext.MessageBox.alert('Erreur', 'Le panier moyen par famille n&rsquo;a pas pu &ecirc;tre calcul&eacute;.');
+                    }
+                }
+            });
         });
     },
 
