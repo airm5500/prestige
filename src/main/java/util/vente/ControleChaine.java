@@ -75,6 +75,31 @@ public final class ControleChaine {
         void ecrirePoint(Point p, boolean remplacer);
 
         void effacerPoint();
+
+        /** Ancre laissée par le nettoyage de nuit (NettoyageJournal), ou null. */
+        default Ancre ancre() {
+            return null;
+        }
+    }
+
+    /**
+     * Ancre du nettoyage de nuit : la ligne {@code ligneId} n'a pas encore été rescellée ; son empreinte précédente
+     * légitime est {@code precedente} (celle de la ligne qui la précédait avant le nettoyage), et non l'empreinte de la
+     * ligne qui la précède maintenant. Une seule ancre à la fois.
+     */
+    public static final class Ancre {
+        public final long ligneId;
+        public final String precedente;
+
+        public Ancre(long ligneId, String precedente) {
+            this.ligneId = ligneId;
+            this.precedente = precedente;
+        }
+    }
+
+    /** Empreinte précédente attendue pour la ligne x, qui suit une ligne d'empreinte {@code derriere}. */
+    static String attendue(Ancre a, EmpreinteJournal.Ligne x, String derriere) {
+        return a != null && a.ligneId == x.id ? a.precedente : derriere;
     }
 
     /** Résultat d'un contrôle. */
@@ -117,6 +142,7 @@ public final class ControleChaine {
         g.dernierId = p == null ? 0 : p.id;
         g.derniereEmpreinte = attendue;
         long curseur = apres;
+        Ancre an = s.ancre();
         while (true) {
             List<EmpreinteJournal.Ligne> l = s.suivantes(curseur, jusqua, PAQUET);
             if (l.isEmpty()) {
@@ -124,7 +150,7 @@ public final class ControleChaine {
             }
             for (EmpreinteJournal.Ligne x : l) {
                 g.lues++;
-                if (g.rupture < 0 && (!attendue.equals(x.empreintePrecedente)
+                if (g.rupture < 0 && (!attendue(an, x, attendue).equals(x.empreintePrecedente)
                         || !EmpreinteJournal.calculer(x).equals(x.empreinte))) {
                     g.rupture = x.id;
                 }

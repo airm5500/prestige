@@ -728,6 +728,11 @@ public class SalesStatsServiceImpl implements SalesStatsService {
      * installation en exploitation, ne sont pas touchees : les traiter d'un bloc au premier passage aurait produit des
      * milliers de suppressions irreversibles en une transaction.
      *
+     * Demande du 29/11 : serveur eteint a 00:10 (officine fermee le week-end), seule la veille du rattrapage etait
+     * traitee ; les attentes des jours precedents restaient invisibles et sans trace. Sont traites desormais tous les
+     * jours depuis le dernier passage ({@link #debutAttentesExpirees}), au plus {@value #JOURS_RATTRAPAGE_MAX} jours ;
+     * jamais passe : la veille seule, comme avant.
+     *
      * Idempotent par construction : une vente traitee n'existe plus, un second passage ne la retrouve pas.
      *
      * @return nombre de ventes archivees puis supprimees
@@ -736,13 +741,16 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     public int supprimerVentesAttenteExpirees() {
         int traitees = 0;
         try {
+            java.time.LocalDate aujourdhui = java.time.LocalDate.now();
+            java.time.LocalDate debut = debutAttentesExpirees(dernierPassageAttentes(), aujourdhui);
             @SuppressWarnings("unchecked")
             List<String> ids = getEntityManager()
                     .createNativeQuery("SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p"
                             + " WHERE p.str_STATUT IN (?1)" + VENTE_ATTENTE_CONDITIONS
-                            // Seule difference avec l'ecran : la veille au lieu du jour courant.
-                            + " AND p.dt_UPDATED >= CURDATE() - INTERVAL 1 DAY AND p.dt_UPDATED < CURDATE()")
-                    .setParameter(1, STATUTS_VENTE_ATTENTE).getResultList();
+                            // Seule difference avec l'ecran : les jours passes non traites au lieu du jour courant.
+                            + " AND p.dt_UPDATED >= ?2 AND p.dt_UPDATED < ?3")
+                    .setParameter(1, STATUTS_VENTE_ATTENTE).setParameter(2, java.sql.Date.valueOf(debut))
+                    .setParameter(3, java.sql.Date.valueOf(aujourdhui)).getResultList();
             for (String venteId : ids) {
                 try {
                     TPreenregistrement tp = getEntityManager().find(TPreenregistrement.class, venteId);
@@ -766,6 +774,38 @@ public class SalesStatsServiceImpl implements SalesStatsService {
             LOG.log(Level.SEVERE, "supprimerVentesAttenteExpirees", e);
         }
         return traitees;
+    }
+
+    /** Plafond du rattrapage des ventes en attente (jours). */
+    static final int JOURS_RATTRAPAGE_MAX = 31;
+
+    /**
+     * Premier jour a traiter : celui du dernier passage (il a traite la veille de ce jour-la), au plus
+     * JOURS_RATTRAPAGE_MAX jours en arriere ; jamais passe : la veille.
+     */
+    static java.time.LocalDate debutAttentesExpirees(java.time.LocalDate dernierPassage,
+            java.time.LocalDate aujourdhui) {
+        java.time.LocalDate veille = aujourdhui.minusDays(1);
+        if (dernierPassage == null || !dernierPassage.isBefore(aujourdhui)) {
+            return dernierPassage == null ? veille : aujourdhui;
+        }
+        java.time.LocalDate plancher = aujourdhui.minusDays(JOURS_RATTRAPAGE_MAX);
+        java.time.LocalDate d = dernierPassage.isBefore(plancher) ? plancher : dernierPassage;
+        return d.isAfter(veille) ? veille : d;
+    }
+
+    private java.time.LocalDate dernierPassageAttentes() {
+        try {
+            List<?> l = getEntityManager()
+                    .createNativeQuery(
+                            "SELECT last_run_at FROM t_support_job_run WHERE code = 'VENTES_ATTENTE_EXPIREES'")
+                    .getResultList();
+            Object o = l.isEmpty() ? null : l.get(0);
+            return o instanceof java.sql.Timestamp ? ((java.sql.Timestamp) o).toLocalDateTime().toLocalDate() : null;
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "dernier passage des ventes en attente", e);
+            return null;
+        }
     }
 
     @Override

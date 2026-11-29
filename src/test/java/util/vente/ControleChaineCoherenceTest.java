@@ -35,7 +35,7 @@ class ControleChaineCoherenceTest {
     private static final LocalDateTime T0 = LocalDateTime.of(2026, 11, 29, 10, 0);
 
     /** Journal et point de contrôle en mémoire. */
-    static final class Memoire implements ControleChaine.Source {
+    static class Memoire implements ControleChaine.Source {
         final TreeMap<Long, EmpreinteJournal.Ligne> lignes = new TreeMap<>();
         ControleChaine.Point point;
         long lues;

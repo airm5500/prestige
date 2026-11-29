@@ -22,6 +22,7 @@ import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
 import util.vente.ControleChaine;
 import util.vente.EmpreinteJournal;
+import util.vente.NettoyageJournal;
 import util.vente.EtatsSaisieVente;
 import util.vente.EtatsSaisieVente.Droit;
 import util.vente.EtatsSaisieVente.Etat;
@@ -411,7 +412,17 @@ public class VenteSaisieService {
             + " etat_apres, admis, motif, cause, utilisateur_id, poste, nb_lignes, montant, empreinte_precedente,"
             + " empreinte FROM vente_journal_saisie";
 
-    private final ControleChaine.Source source = new ControleChaine.Source() {
+    private final Base source = new Base();
+
+    /** Le journal en base, pour le contrôle de la chaîne et pour le nettoyage de nuit. */
+    private final class Base implements NettoyageJournal.Source {
+        /**
+         * Lignes à retirer : pas avant cette heure (repère du dernier nettoyage), et toujours avant le jour courant.
+         */
+        LocalDateTime borne = LocalDateTime.of(2000, 1, 1, 0, 0);
+        LocalDateTime jour = LocalDateTime.of(2000, 1, 1, 0, 0);
+        final List<Long> aRetirer = new ArrayList<>();
+
         @Override
         public EmpreinteJournal.Ligne precedente(long id) {
             return premiere(em.createNativeQuery(COLONNES_JOURNAL + " WHERE id < ?1 ORDER BY id DESC LIMIT 1")
@@ -476,7 +487,148 @@ public class VenteSaisieService {
             em.createNativeQuery("DELETE FROM vente_journal_controle WHERE cle = ?1")
                     .setParameter(1, ControleChaine.CLE).executeUpdate();
         }
+
+        @Override
+        public ControleChaine.Ancre ancre() {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT dernier_id, empreinte FROM vente_journal_controle" + " WHERE cle = ?1")
+                    .setParameter(1, CLE_ANCRE).getResultList();
+            return l.isEmpty() ? null : new ControleChaine.Ancre(((Number) l.get(0)[0]).longValue(), s(l.get(0)[1]));
+        }
+
+        @Override
+        public void ecrireAncre(ControleChaine.Ancre a) {
+            em.createNativeQuery("INSERT INTO vente_journal_controle (cle, dernier_id, empreinte, lignes, complet_le,"
+                    + " maj_le) VALUES (?1, ?2, ?3, 0, NULL, NOW()) ON DUPLICATE KEY UPDATE"
+                    + " dernier_id = VALUES(dernier_id), empreinte = VALUES(empreinte), maj_le = NOW()")
+                    .setParameter(1, CLE_ANCRE).setParameter(2, a.ligneId).setParameter(3, a.precedente)
+                    .executeUpdate();
+        }
+
+        @Override
+        public void effacerAncre() {
+            em.createNativeQuery("DELETE FROM vente_journal_controle WHERE cle = ?1").setParameter(1, CLE_ANCRE)
+                    .executeUpdate();
+        }
+
+        @Override
+        public long premiereSupprimable(long depuis) {
+            Object o = em
+                    .createNativeQuery("SELECT MIN(j.id) FROM vente_journal_saisie j"
+                            + " JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = j.vente_id"
+                            + " AND p.str_STATUT = 'is_Closed'"
+                            + " WHERE j.id >= ?1 AND j.cree_le >= ?2 AND j.cree_le < ?3 AND j.admis = 1 AND j.geste IN "
+                            + ORDINAIRES
+                            + " AND NOT EXISTS (SELECT 1 FROM vente_journal_saisie k WHERE k.vente_id = j.vente_id"
+                            + " AND (k.admis = 0 OR k.geste NOT IN " + ORDINAIRES + " OR k.cree_le >= ?3))")
+                    .setParameter(1, depuis).setParameter(2, Timestamp.valueOf(borne))
+                    .setParameter(3, Timestamp.valueOf(jour)).getSingleResult();
+            return o == null ? -1 : ((Number) o).longValue();
+        }
+
+        @Override
+        public java.util.Set<Long> supprimables(List<EmpreinteJournal.Ligne> lignes) {
+            java.util.Set<String> ventes = new java.util.LinkedHashSet<>();
+            for (EmpreinteJournal.Ligne l : lignes) {
+                if (candidate(l)) {
+                    ventes.add(l.venteId);
+                }
+            }
+            java.util.Set<String> propres = new java.util.HashSet<>();
+            List<String> liste = new ArrayList<>(ventes);
+            for (int i = 0; i < liste.size(); i += 500) {
+                List<String> part = liste.subList(i, Math.min(liste.size(), i + 500));
+                StringBuilder in = new StringBuilder();
+                for (int k = 0; k < part.size(); k++) {
+                    in.append(k == 0 ? "?" : ",?").append(k + 2);
+                }
+                javax.persistence.Query q = em.createNativeQuery("SELECT j.vente_id FROM vente_journal_saisie j"
+                        + " JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = j.vente_id"
+                        + " AND p.str_STATUT = 'is_Closed' WHERE j.vente_id IN (" + in + ") GROUP BY j.vente_id"
+                        + " HAVING SUM(j.admis = 0 OR j.geste NOT IN " + ORDINAIRES + " OR j.cree_le >= ?1) = 0")
+                        .setParameter(1, Timestamp.valueOf(jour));
+                for (int k = 0; k < part.size(); k++) {
+                    q.setParameter(k + 2, part.get(k));
+                }
+                for (Object v : q.getResultList()) {
+                    propres.add(String.valueOf(v));
+                }
+            }
+            java.util.Set<Long> r = new java.util.HashSet<>();
+            for (EmpreinteJournal.Ligne l : lignes) {
+                if (candidate(l) && propres.contains(l.venteId)) {
+                    r.add(l.id);
+                }
+            }
+            return r;
+        }
+
+        private boolean candidate(EmpreinteJournal.Ligne l) {
+            return l.admis && NettoyageJournal.GESTES_ORDINAIRES.contains(l.geste) && l.creeLe != null
+                    && l.creeLe.isBefore(jour) && !l.creeLe.isBefore(borne.withNano(0));
+        }
+
+        @Override
+        public void supprimer(long id) {
+            aRetirer.add(id);
+            if (aRetirer.size() >= 500) {
+                retirer();
+            }
+        }
+
+        /** Retrait des lignes notées, par 500, avant toute autre écriture du paquet. */
+        void retirer() {
+            if (aRetirer.isEmpty()) {
+                return;
+            }
+            StringBuilder in = new StringBuilder();
+            for (Long id : aRetirer) {
+                in.append(in.length() == 0 ? "" : ",").append(id.longValue());
+            }
+            em.createNativeQuery("DELETE FROM vente_journal_saisie WHERE id IN (" + in + ")").executeUpdate();
+            aRetirer.clear();
+        }
+
+        @Override
+        public void resceller(EmpreinteJournal.Ligne l) {
+            retirer();
+            em.createNativeQuery(
+                    "UPDATE vente_journal_saisie SET empreinte_precedente = ?2, empreinte = ?3" + " WHERE id = ?1")
+                    .setParameter(1, l.id).setParameter(2, l.empreintePrecedente).setParameter(3, l.empreinte)
+                    .executeUpdate();
+        }
     };
+
+    private static final String CLE_ANCRE = "ANCRE";
+    private static final String CLE_NETTOYAGE = "NETTOYAGE";
+    private static final String ORDINAIRES = "('DEBUT_SAISIE', 'CLOTURER')";
+
+    /**
+     * Nettoyage de nuit, un paquet (demande du 29/11) : sous le verrou d'écriture du journal, comme journaliser() ; une
+     * vente saisie pendant le nettoyage attend la fin du paquet, puis s'écrit à la suite de la chaîne. Le passage
+     * terminé, le repère du nettoyage prend la date du jour : le passage suivant ne relit que depuis l'avant-veille.
+     */
+    public NettoyageJournal.Bilan nettoyerPaquet(int taille) {
+        source.jour = maintenant().toLocalDate().atStartOfDay();
+        @SuppressWarnings("unchecked")
+        List<Object> repere = em.createNativeQuery("SELECT complet_le FROM vente_journal_controle WHERE cle = ?1")
+                .setParameter(1, CLE_NETTOYAGE).getResultList();
+        LocalDateTime dernier = repere.isEmpty() ? null : heure(repere.get(0));
+        /* deux jours de marge : une vente commencée avant minuit et clôturée après */
+        source.borne = dernier == null ? LocalDateTime.of(2000, 1, 1, 0, 0) : dernier.minusDays(2);
+        source.aRetirer.clear();
+        NettoyageJournal.Bilan b = NettoyageJournal.paquet(source, 0, taille);
+        source.retirer();
+        if (b.fini) {
+            em.createNativeQuery("INSERT INTO vente_journal_controle (cle, dernier_id, empreinte, lignes, complet_le,"
+                    + " maj_le) VALUES (?1, 0, ?2, 0, ?3, NOW()) ON DUPLICATE KEY UPDATE"
+                    + " complet_le = VALUES(complet_le), maj_le = NOW()").setParameter(1, CLE_NETTOYAGE)
+                    .setParameter(2, EmpreinteJournal.ORIGINE).setParameter(3, Timestamp.valueOf(source.jour))
+                    .executeUpdate();
+        }
+        return b;
+    }
 
     private static EmpreinteJournal.Ligne premiere(List<?> l) {
         return l.isEmpty() ? null : ligne((Object[]) l.get(0));
