@@ -1,0 +1,11 @@
+-- =====================================================================
+-- Journal support du 28/11, capitale (J28-5) : 8 anomalies d'employes perdues. La table avait ete creee dans le jeu de
+-- caracteres par defaut de la base (utf8mb3 : 3 octets au plus par caractere). Le fil des dernieres actions contient
+-- le libelle des boutons cliques, dont « Creer bon de livraison » des commandes, precede d'un emoji de colis. L'emoji
+-- tient sur 4 octets : MariaDB refusait la ligne (« Incorrect string value: '\xF0\x9F\x93\xA6 C...' for column t_anomalie_employe.fil ») et
+-- l'anomalie n'etait pas gardee.
+--
+-- Toute la table passe en utf8mb4 : fil, message, code et ecran peuvent tous porter un emoji. Rejouable (convertir une
+-- table deja en utf8mb4 ne change rien) ; la table est petite (purge a 180 jours).
+-- =====================================================================
+ALTER TABLE t_anomalie_employe CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;

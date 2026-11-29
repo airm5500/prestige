@@ -2219,7 +2219,9 @@ window.PrestigePoste = {
     },
     /* plan du 09/11, point 7 : reglages du POSTE, gardes a la deconnexion (nom, bandeau « Nommez cet appareil » deja
        propose) ; tout le reste du stockage (donnees de la session) est vide comme avant */
-    GARDES: ['prestige.poste', 'prestige.poste.demande'],
+    /* J28-8 (journal support du 28/11) : les notes de deconnexion lente survivent a la deconnexion, envoyees a la
+       connexion suivante */
+    GARDES: ['prestige.poste', 'prestige.poste.demande', 'prestige.deconnexion.notes'],
     viderSession: function () {
         'use strict';
         var gardes = {};

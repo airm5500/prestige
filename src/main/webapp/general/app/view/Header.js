@@ -289,12 +289,33 @@ Ext.define('testextjs.view.Header', {
      * « success » ; un second clic envoyait une seconde deconnexion. Une seule deconnexion a la fois ; session deja
      * fermee (401, 403) = deconnexion faite ; sinon un message lisible, et l'on peut recommencer.
      */
+    /*
+     * Journal support du 28/11, capitale (J28-8) : sur les postes, la deconnexion restait parfois 30 s sans rien
+     * montrer, puis une fenetre « Le serveur ne répond pas ». Aucune trace : la demande n'arrivait pas au serveur
+     * (coupures du reseau local, J28-1). Desormais :
+     *  - le bouton rond montre l'attente (« Déconnexion… »), puis l'echec, sur lequel on clique pour recommencer ;
+     *  - une demande sans reponse en 15 s est refaite une fois, automatiquement ;
+     *  - une deconnexion lente (plus de 5 s) ou sans reponse est notee sur le poste, puis envoyee au journal support
+     *    (module DECONNEXION) des que la session le permet : tout de suite si elle n'a pas ete fermee, sinon a la
+     *    connexion suivante.
+     */
     Deconnexion: function () {
         if (window.PRESTIGE_DECONNEXION_EN_COURS) {
             return;
         }
         window.PRESTIGE_DECONNEXION_EN_COURS = true;
+        const debut = Date.now();
+        const essais = [];
+        const noter = function (resultat) {
+            const duree = Date.now() - debut;
+            if (resultat === 'faite' && duree <= PrestigeNoteDeconnexion.SEUIL_MS && essais.length < 2) {
+                return;
+            }
+            PrestigeNoteDeconnexion.garder({heure: Ext.Date.format(new Date(debut), 'd/m/Y H:i:s'), dureeMs: duree,
+                resultat: resultat, essais: essais.slice()});
+        };
         const terminer = function () {
+            noter('faite');
             /* plan du 09/11, point 7 : la deconnexion vide les donnees de la session, pas le nom du poste */
             if (window.PrestigePoste && window.PrestigePoste.viderSession) {
                 window.PrestigePoste.viderSession();
@@ -303,37 +324,155 @@ Ext.define('testextjs.view.Header', {
             }
             window.location.replace("../index.jsp?content=panelInfos.jsp&lng=fr&action=logout");
         };
+        /* echec : la session reste ouverte ; le message est porte par le bouton, un clic dessus recommence */
         const echec = function (texte) {
             window.PRESTIGE_DECONNEXION_EN_COURS = false;
-            Ext.MessageBox.alert('Déconnexion', texte);
+            noter('non faite');
+            PrestigeNoteDeconnexion.envoyer();
+            prestigeEtatDeconnexion('echec', texte);
         };
-        Ext.Ajax.request({
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            url: '../api/v1/user/logout',
-
-            success: function (response, options)
-            {
-                const result = Ext.JSON.decode(response.responseText, true);
-                if (result && result.success) {
-                    terminer();
-                    return;
+        const essayer = function (n) {
+            prestigeEtatDeconnexion(n === 1 ? 'attente' : 'nouvel-essai');
+            const t0 = Date.now();
+            Ext.Ajax.request({
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                url: '../api/v1/user/logout',
+                timeout: PrestigeNoteDeconnexion.DELAI_MS,
+                success: function (response) {
+                    essais.push({n: n, ms: Date.now() - t0, statut: response.status});
+                    const result = Ext.JSON.decode(response.responseText, true);
+                    if (result && result.success) {
+                        terminer();
+                        return;
+                    }
+                    echec('La déconnexion n\'a pas abouti. Cliquer pour réessayer.');
+                },
+                failure: function (response) {
+                    essais.push({n: n, ms: Date.now() - t0, statut: response.status, delaiDepasse: !!response.timedout});
+                    if (response.status === 401 || response.status === 403) {
+                        terminer();
+                        return;
+                    }
+                    if (!response.status && n === 1) {
+                        /* aucune reponse (delai depasse, liaison coupee) : une seconde demande, apres une courte pause */
+                        Ext.defer(function () {
+                            essayer(2);
+                        }, PrestigeNoteDeconnexion.PAUSE_MS);
+                        return;
+                    }
+                    echec(response.status
+                            ? 'La déconnexion n\'a pas abouti (erreur ' + response.status + ' du serveur). Cliquer pour réessayer.'
+                            : 'Le serveur ne répond pas : la déconnexion n\'a pas été faite. Cliquer pour réessayer.');
                 }
-                echec('La déconnexion n\'a pas abouti. Réessayez.');
-            },
-            failure: function (response)
-            {
-                if (response.status === 401 || response.status === 403) {
-                    terminer();
-                    return;
-                }
-                echec(response.status
-                        ? 'La déconnexion n\'a pas abouti (erreur ' + response.status + ' du serveur). Réessayez.'
-                        : 'Le serveur ne répond pas : la déconnexion n\'a pas été faite. Réessayez dans un instant.');
-            }
-        });
-
+            });
+        };
+        essayer(1);
     }
+});
+
+/*
+ * Journal support du 28/11 (J28-8) : deconnexions lentes ou sans reponse, notees sur le poste (cle gardee par
+ * PrestigePoste.viderSession) puis envoyees au journal support des qu'une session le permet. Ni nom ni texte saisi :
+ * heure, durees, statuts.
+ */
+var PrestigeNoteDeconnexion = {
+    CLE: 'prestige.deconnexion.notes',
+    DELAI_MS: 15000,
+    PAUSE_MS: 2000,
+    SEUIL_MS: 5000,
+    MAX: 10,
+    lire: function () {
+        try {
+            const l = JSON.parse(window.localStorage.getItem(this.CLE) || '[]');
+            return Array.isArray(l) ? l : [];
+        } catch (e) {
+            return [];
+        }
+    },
+    ecrire: function (l) {
+        try {
+            if (l.length) {
+                window.localStorage.setItem(this.CLE, JSON.stringify(l.slice(-this.MAX)));
+            } else {
+                window.localStorage.removeItem(this.CLE);
+            }
+        } catch (e) {
+            // stockage indisponible : la note est perdue, la deconnexion n'en depend pas
+        }
+    },
+    garder: function (note) {
+        const l = this.lire();
+        note.id = String(Date.now()) + '-' + Math.floor(Math.random() * 1e6);
+        l.push(note);
+        this.ecrire(l);
+    },
+    detail: function (note) {
+        return 'Heure : ' + note.heure + '\nDurée totale : ' + note.dureeMs + ' ms\nRésultat : déconnexion '
+                + note.resultat + '\nTentatives : ' + (note.essais || []).map(function (e) {
+            return e.n + ' : ' + e.ms + ' ms, ' + (e.statut ? 'HTTP ' + e.statut : (e.delaiDepasse ? 'sans réponse (délai dépassé)' : 'sans réponse (liaison coupée)'));
+        }).join(' ; ');
+    },
+    envoyer: function () {
+        const me = this;
+        me.lire().forEach(function (note) {
+            Ext.Ajax.request({
+                method: 'POST',
+                url: '/prestige/api/v1/support/events',
+                headers: {'Content-Type': 'application/json'},
+                params: Ext.JSON.encode({type: 'PERF', niveau: 'WARN', module: 'DECONNEXION',
+                    messageCourt: note.resultat === 'faite' ? 'Déconnexion lente (> 5 s)' : 'Déconnexion sans réponse du serveur',
+                    urlOuEcran: 'POST /prestige/api/v1/user/logout', stack: me.detail(note)}),
+                success: function (response) {
+                    const r = Ext.JSON.decode(response.responseText, true);
+                    if (r && r.success) {
+                        me.ecrire(me.lire().filter(function (x) {
+                            return x.id !== note.id;
+                        }));
+                    }
+                },
+                failure: Ext.emptyFn
+            });
+        });
+    }
+};
+
+/* etat de la deconnexion porte par le bouton rond : attente, nouvel essai, echec (cliquable), ou rien */
+function prestigeEtatDeconnexion(etat, texte) {
+    const bouton = document.querySelector('#hdr-logout-btn .hdr-logout');
+    let etiquette = document.getElementById('hdr-logout-etat');
+    if (!etiquette) {
+        etiquette = document.createElement('span');
+        etiquette.id = 'hdr-logout-etat';
+        etiquette.className = 'hdr-logout-etat';
+        document.body.appendChild(etiquette);
+    }
+    if (bouton) {
+        bouton.innerHTML = etat === 'attente' || etat === 'nouvel-essai'
+                ? '<i class="fa fa-spinner fa-spin"></i>' : '<i class="fa fa-power-off"></i>';
+        bouton.classList.toggle('hdr-logout-attente', etat === 'attente' || etat === 'nouvel-essai');
+        const r = bouton.getBoundingClientRect();
+        etiquette.style.top = Math.round(r.bottom + 6) + 'px';
+        etiquette.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+    }
+    etiquette.classList.toggle('echec', etat === 'echec');
+    etiquette.onclick = etat === 'echec' ? function () {
+        if (typeof Me_header !== 'undefined' && Me_header) {
+            Me_header.Deconnexion();
+        }
+    } : null;
+    etiquette.textContent = etat === 'attente' ? 'Déconnexion…'
+            : etat === 'nouvel-essai' ? 'Pas de réponse du serveur : nouvel essai…' : (texte || '');
+    etiquette.style.display = etat ? '' : 'none';
+}
+
+/* notes laissees par une deconnexion precedente : envoyees une fois la session ouverte */
+Ext.onReady(function () {
+    Ext.defer(function () {
+        if (PrestigeNoteDeconnexion.lire().length) {
+            PrestigeNoteDeconnexion.envoyer();
+        }
+    }, 3000);
 });
 
 // Animation lettre par lettre du header, avec mots non coupés.
@@ -404,6 +543,10 @@ function prestigeShowMetro() {
 
 // Deconnexion depuis le bouton rond du header (avec confirmation)
 function prestigeHeaderLogout() {
+    /* J28-8 : deconnexion deja en cours (attente affichee sur le bouton) : rien a demander de plus */
+    if (window.PRESTIGE_DECONNEXION_EN_COURS) {
+        return;
+    }
     /* retours du 07/10 : meme dessin que les autres boites (bandeau bleu, fond clair, bouton principal) au lieu
        de l'ancienne boite sombre avec deux icones superposees */
     Ext.Msg.show({

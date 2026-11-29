@@ -21,6 +21,7 @@ const C = require('../audits/commun');
 const V = require('../outils/vues');
 const ENV_E2E = require('../outils/poste');
 const { ok, q, exec, MARQUE } = C;
+const JD = require('../outils/journal-deconnexion');
 
 const ECRAN = 'facturesubrogatoireother';
 /* SECTIONS=18,61 : ne lancer que ces parties (27 et 25 vont ensemble) */
@@ -60,6 +61,8 @@ const ayantAffiche = (p) => p.evaluate((f) => { const w = Ext.ComponentQuery.que
     + ` VALUES ('${CMD}', '${CMD}', 1, '${G}', '${C.ADMIN}', 'is_Process', NOW(), NOW(), 0, 0, 0);`
     + ` INSERT INTO t_order_detail (lg_ORDERDETAIL_ID, lg_ORDER_ID, lg_FAMILLE_ID, lg_GROSSISTE_ID, int_NUMBER, int_PRICE, int_PAF_DETAIL, int_PRICE_DETAIL, prixAchat, prixUnitaire, str_STATUT, dt_CREATED, dt_UPDATED)`
     + ` VALUES ('${CMD}-0', '${CMD}', '${P1.id}', '${G}', 2, 0, 1000, 2000, 1000, 2000, 'is_Process', NOW(), NOW())`);
+  /* J28-8 : les deconnexions sans reponse du n° 61 sont envoyees au journal support ; remis en l'etat a la fin */
+  const releveDeconnexion = JD.releve(q);
   const sess = await C.connecter();
   const { p, api, erreurs } = sess;
   const VO = C.venteAssurance(api);
@@ -223,20 +226,22 @@ const ayantAffiche = (p) => p.evaluate((f) => { const w = Ext.ComponentQuery.que
       if (double) { await bouton.dblclick({ force: true }).catch(() => {}); } else { await bouton.click(); }
       await p.waitForTimeout(1500);
     };
+    /* J28-8 (28/11) : l'echec est porte par le bouton rond (plus de fenetre), apres une seconde demande automatique */
+    const echecSurBouton = async () => {
+      await p.locator('#hdr-logout-etat.echec').waitFor({ state: 'visible', timeout: 20000 });
+      return p.locator('#hdr-logout-etat').innerText();
+    };
     await deconnecter(false);
-    const msg = await V.texteMessage(p).catch(() => '');
-    ok('n° 61 : serveur injoignable : message lisible, aucune erreur, on reste connecté', /ne répond pas/.test(msg) && erreurs.length === e61 && /\/general\//.test(p.url()),
-      JSON.stringify({ msg, err: erreurs.slice(e61), url: p.url() }));
-    await V.repondre(p, 'ok').catch(() => {});
-    await p.waitForTimeout(500);
+    const msg = await echecSurBouton().catch(() => '');
+    const fenetre = await p.locator('.x-message-box').filter({ visible: true }).count();
+    ok('n° 61 : serveur injoignable : message lisible sur le bouton, sans fenêtre, aucune erreur, on reste connecté',
+      /ne répond pas/.test(msg) && fenetre === 0 && erreurs.length === e61 && /\/general\//.test(p.url()) && appels.length === 2,
+      JSON.stringify({ msg, fenetre, appels, err: erreurs.slice(e61), url: p.url() }));
     mode = 'lent'; appels.length = 0;
     await deconnecter(true);
     await p.click('.hdr-logout').catch(() => {});
-    await p.waitForTimeout(400);
-    ok('n° 61 : double clic sur « Se déconnecter » : une seule demande de déconnexion', appels.length === 1, appels.join(','));
-    await p.waitForTimeout(1200);
-    await V.repondre(p, 'ok').catch(() => {});
-    await p.keyboard.press('Escape').catch(() => {});
+    await echecSurBouton().catch(() => '');
+    ok('n° 61 : double clic sur « Se déconnecter » : une demande et sa seconde tentative, pas davantage', appels.length === 2, appels.join(','));
     ok('n° 61 : aucune erreur JavaScript', erreurs.length === e61, erreurs.slice(e61).join(' | '));
     mode = '401'; appels.length = 0;
     const pages = []; p.on('request', (r) => { if (r.isNavigationRequest()) { pages.push(r.url()); } });
@@ -252,6 +257,7 @@ const ayantAffiche = (p) => p.evaluate((f) => { const w = Ext.ComponentQuery.que
     await sess.b.close().catch(() => {});
     exec(`DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${CMD}'; DELETE FROM t_order WHERE lg_ORDER_ID = '${CMD}';`);
     C.nettoyer();
+    ok('Nettoyage : journal support des déconnexions remis en état',JD.remettre(q, exec, releveDeconnexion));
     ok('Nettoyage : commande d\'essai retirée', q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${CMD}'`) === '0');
     process.exit(C.bilan() ? 1 : 0);
   }

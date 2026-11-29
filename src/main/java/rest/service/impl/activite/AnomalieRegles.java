@@ -42,13 +42,20 @@ public final class AnomalieRegles {
                 .ecran(texte(d.getEcran(), 120)).fil(fil).build();
     }
 
-    /** Texte sans balises ni espaces superflus, borne ; null s'il est vide. */
+    /**
+     * Texte sans balises ni espaces superflus, borne ; null s'il est vide.
+     * <p>
+     * Journal support du 28/11, capitale (J28-5) : les caracteres hors du plan de base (emojis, 4 octets en UTF-8) sont
+     * retires. Les connexions a MariaDB parlent en utf8 sur 3 octets (jeu par defaut du serveur) : un seul emoji, par
+     * exemple celui du bouton « Creer bon de livraison » des commandes reste dans le fil, faisait refuser toute la
+     * ligne et l'anomalie etait perdue.
+     */
     static String texte(String s, int max) {
         if (s == null) {
             return null;
         }
-        String t = s.replaceAll("(?i)<br\\s*/?>", " ").replaceAll("<[^>]*>", "").replace("&nbsp;", " ")
-                .replaceAll("[\\p{Cntrl}&&[^\\n]]", " ").replaceAll("\\s+", " ").trim();
+        String t = s.replaceAll("[^\\u0000-\\uFFFF]", "").replaceAll("(?i)<br\\s*/?>", " ").replaceAll("<[^>]*>", "")
+                .replace("&nbsp;", " ").replaceAll("[\\p{Cntrl}&&[^\\n]]", " ").replaceAll("\\s+", " ").trim();
         return t.isEmpty() ? null : StringUtils.abbreviate(t, max);
     }
 }
