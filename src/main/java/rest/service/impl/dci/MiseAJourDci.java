@@ -35,7 +35,9 @@ import java.util.TreeSet;
  * </ul>
  * Une DCI creee porte le code du fichier et son nom sans accent (version du 06/10 du script). Ecarts voulus avec le
  * script : un code vide dans le fichier ne reconnait aucun produit (le script aurait pris les produits sans EAN) ; une
- * DCI supprimee reprise par son code ou son nom est reactivee (sinon le produit serait lie a une DCI invisible).
+ * DCI supprimee reprise par son code ou son nom est reactivee (sinon le produit serait lie a une DCI invisible) ; les
+ * espaces de bord d'un code du produit sont ignores (un EAN saisi avec une espace devant est reconnu, le script le
+ * manquait).
  */
 public final class MiseAJourDci {
 
@@ -119,14 +121,22 @@ public final class MiseAJourDci {
         /** DCI existante supprimee, a reactiver. */
         public final boolean aReactiver;
         public final int premiereLigne;
+        /** Vidage : identifiant de la DCI recreee (l'ancien si son code existait) ; null : celui tire du code. */
+        public final String idRecree;
 
         DciRetenue(String code, String nom, String origine, String id, boolean aReactiver, int premiereLigne) {
+            this(code, nom, origine, id, aReactiver, premiereLigne, null);
+        }
+
+        DciRetenue(String code, String nom, String origine, String id, boolean aReactiver, int premiereLigne,
+                String idRecree) {
             this.code = code;
             this.nom = nom;
             this.origine = origine;
             this.id = id;
             this.aReactiver = aReactiver;
             this.premiereLigne = premiereLigne;
+            this.idRecree = idRecree;
         }
 
         /** Nom d'une DCI creee : celui du fichier, sans accent (comme les noms deja en base), coupe a 40. */
@@ -137,7 +147,10 @@ public final class MiseAJourDci {
 
         /** Identifiant final (celui de la DCI creee pour une DCI « a creer »). */
         public String idFinal() {
-            return id != null ? id : ORIGINE_A_CREER.equals(origine) ? idDciCreee(code) : null;
+            if (id != null) {
+                return id;
+            }
+            return ORIGINE_A_CREER.equals(origine) ? (idRecree != null ? idRecree : idDciCreee(code)) : null;
         }
     }
 
@@ -198,11 +211,18 @@ public final class MiseAJourDci {
         public final Map<String, DciRetenue> dci;
         /** Produits reconnus, par nom puis identifiant. */
         public final List<Reconnu> produits;
+        /** Calcul fait pour un vidage (base sans DCI ni liens). */
+        public final boolean vidage;
 
         Plan(int lignes, Map<String, DciRetenue> dci, List<Reconnu> produits) {
+            this(lignes, dci, produits, false);
+        }
+
+        Plan(int lignes, Map<String, DciRetenue> dci, List<Reconnu> produits, boolean vidage) {
             this.lignes = lignes;
             this.dci = dci;
             this.produits = produits;
+            this.vidage = vidage;
         }
 
         public List<Reconnu> aModifier() {
@@ -410,6 +430,104 @@ public final class MiseAJourDci {
         }
         reconnus.sort(Comparator.comparing((Reconnu r) -> r.nom).thenComparing(r -> r.produit));
         return new Plan(fichier.size(), retenues, reconnus);
+    }
+
+    /* ------------------------------------------------------------ vidage */
+
+    /**
+     * Vidage (case « Vider les DCI existantes avant la mise a jour ») : toutes les DCI et tous les liens sont retires,
+     * puis seules les DCI des produits reconnus sont recreees, avec le code et le nom (sans accent) du fichier. Les
+     * produits sont reconnus comme sans vidage. Une DCI dont le code existait garde son identifiant (et son nom si le
+     * fichier n'en donne pas) ; un code inconnu sans nom n'est pas cree. Un produit ambigu ou non reconnu n'a plus de
+     * DCI.
+     */
+    public static Plan calculerApresVidage(List<Ligne> fichier, List<Produit> produits, List<Dci> dcis) {
+        Plan p = calculer(fichier, produits, Collections.emptyList(), Collections.emptyList());
+        Map<String, Dci> parCode = new HashMap<>();
+        Set<String> idsBase = new HashSet<>();
+        for (Dci d : dcis) {
+            idsBase.add(d.id);
+            if (!d.code.isEmpty()) {
+                parCode.put(code(d.code), d);
+            }
+        }
+        Set<String> pris = new HashSet<>();
+        for (String c : p.dci.keySet()) {
+            if (parCode.containsKey(c)) {
+                pris.add(parCode.get(c).id);
+            }
+        }
+        Map<String, DciRetenue> retenues = new LinkedHashMap<>();
+        for (DciRetenue d : p.dci.values()) {
+            Dci b = parCode.get(d.code);
+            String nom = d.nom.isEmpty() && b != null ? b.nom : d.nom;
+            String id = b != null ? b.id : idDciCreee(d.code);
+            // un identifiant tire du code qui serait deja celui d'une autre DCI de la base : on en tire un autre
+            for (int k = 2; b == null && (pris.contains(id) || idsBase.contains(id)); k++) {
+                id = idDciCreee(d.code + "|" + k);
+            }
+            pris.add(id);
+            retenues.put(d.code, new DciRetenue(d.code, nom, nom.isEmpty() ? ORIGINE_SANS_NOM : ORIGINE_A_CREER, null,
+                    false, d.premiereLigne, id));
+        }
+        List<Reconnu> reconnus = new ArrayList<>();
+        for (Reconnu r : p.produits) {
+            reconnus.add(new Reconnu(r.produit, r.nom, r.regle, r.codesDci,
+                    r.dci == null ? null : retenues.get(r.dci.code), Collections.emptyList()));
+        }
+        return new Plan(p.lignes, retenues, reconnus, true);
+    }
+
+    /** DCI apres un vidage : celles des produits mis a jour, actives. */
+    public static List<Dci> dciApresVidage(Plan p) {
+        List<Dci> l = new ArrayList<>();
+        for (DciRetenue d : p.aCreer()) {
+            l.add(new Dci(d.idFinal(), left(d.code, CODE_MAX), d.nomCree(), "enable", ""));
+        }
+        return l;
+    }
+
+    /**
+     * Liens apres un vidage : un par produit mis a jour. Le lien d'avant vers la meme DCI garde son identifiant
+     * (l'actif d'abord), sinon l'identifiant est tire du produit et de la DCI.
+     */
+    public static List<Lien> liensApresVidage(Plan p, List<Lien> avant) {
+        Map<String, Lien> parCouple = new HashMap<>();
+        for (Lien x : avant) {
+            Lien g = parCouple.get(x.produit + "|" + x.dci);
+            if (g == null || (x.actif() && !g.actif())) {
+                parCouple.put(x.produit + "|" + x.dci, x);
+            }
+        }
+        List<Lien> l = new ArrayList<>();
+        for (Reconnu r : p.aModifier()) {
+            String dci = r.dci.idFinal();
+            Lien g = parCouple.get(r.produit + "|" + dci);
+            l.add(new Lien(g != null ? g.id : idLienCree(r.produit, dci), r.produit, dci, "enable"));
+        }
+        return l;
+    }
+
+    /** Empreinte de toutes les DCI et de tous les liens (identifiant, code, nom, produit, statut). */
+    public static String etat(List<Dci> dcis, List<Lien> liens) {
+        List<String> l = new ArrayList<>();
+        for (Dci d : dcis) {
+            l.add("D/" + d.id + "/" + d.code + "/" + d.nom + "/" + d.statut);
+        }
+        for (Lien x : liens) {
+            l.add("L/" + x.id + "/" + x.produit + "/" + x.dci + "/" + x.statut);
+        }
+        Collections.sort(l);
+        return md5(String.join("\n", l));
+    }
+
+    /** Empreinte d'un vidage : le plan et toute la base (une DCI ou un lien change ailleurs suffit a refuser). */
+    public static String empreinteVidage(Plan p, List<Dci> dcis, List<Lien> liens) {
+        return md5("vidage\n" + p.empreinte() + "\n" + etat(dcis, liens));
+    }
+
+    static String left(String s, int n) {
+        return s.length() > n ? s.substring(0, n) : s;
     }
 
     /* ------------------------------------------------------------ colonnes du fichier */

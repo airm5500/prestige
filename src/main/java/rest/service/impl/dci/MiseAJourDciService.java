@@ -46,6 +46,7 @@ public class MiseAJourDciService {
         final List<Lien> liens = new ArrayList<>();
         final Map<String, String> cip = new HashMap<>();
         final Map<String, Dci> dciParId = new HashMap<>();
+        final Map<String, List<Lien>> liensParProduit = new HashMap<>();
     }
 
     private static String s(Object o) {
@@ -73,14 +74,25 @@ public class MiseAJourDciService {
                         "SELECT lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, lg_DCI_ID, str_STATUT FROM " + "t_famille_dci")
                 .getResultList()) {
             Object[] r = (Object[]) o;
-            b.liens.add(new Lien(s(r[0]), s(r[1]), s(r[2]), r[3] == null ? null : s(r[3])));
+            Lien x = new Lien(s(r[0]), s(r[1]), s(r[2]), r[3] == null ? null : s(r[3]));
+            b.liens.add(x);
+            b.liensParProduit.computeIfAbsent(x.produit, k -> new ArrayList<>()).add(x);
         }
         return b;
     }
 
     public Plan calculer(List<Ligne> lignes) {
-        Base b = lireBase();
-        return MiseAJourDci.calculer(lignes, b.produits, b.dcis, b.liens);
+        return calculer(lignes, false, lireBase());
+    }
+
+    static Plan calculer(List<Ligne> lignes, boolean vider, Base b) {
+        return vider ? MiseAJourDci.calculerApresVidage(lignes, b.produits, b.dcis)
+                : MiseAJourDci.calculer(lignes, b.produits, b.dcis, b.liens);
+    }
+
+    /** Empreinte verifiee a l'application : avec vidage, toute la base (DCI et liens) en fait partie. */
+    static String empreinte(Plan p, Base b) {
+        return p.vidage ? MiseAJourDci.empreinteVidage(p, b.dcis, b.liens) : p.empreinte();
     }
 
     static String regle(int r) {
@@ -98,9 +110,17 @@ public class MiseAJourDciService {
 
     /** Apercu : rien n'est modifie. */
     public JSONObject apercu(List<Ligne> lignes) {
+        return apercu(lignes, false);
+    }
+
+    /** Apercu, avec ou sans vidage des DCI existantes : rien n'est modifie. */
+    public JSONObject apercu(List<Ligne> lignes, boolean vider) {
         Base b = lireBase();
-        Plan p = MiseAJourDci.calculer(lignes, b.produits, b.dcis, b.liens);
-        return apercu(p, b);
+        return apercu(calculer(lignes, vider, b), b);
+    }
+
+    private static List<Lien> liensActuels(Reconnu r, Base b) {
+        return b.liensParProduit.getOrDefault(r.produit, new ArrayList<>());
     }
 
     static JSONObject apercu(Plan p, Base b) {
@@ -131,16 +151,17 @@ public class MiseAJourDciService {
             regles[r.regle][0]++;
             if (r.ambigu()) {
                 regles[r.regle][3]++;
-                ambigus.put(new JSONObject().put("cip", b.cip.getOrDefault(r.produit, "")).put("nom", r.nom)
-                        .put("regle", regle(r.regle)).put("dciPossibles", String.join(", ", r.codesDci))
-                        .put("dciActuelle", nomsDci(r.liens, b.dciParId)));
+                ambigus.put(new JSONObject().put("id", r.produit).put("cip", b.cip.getOrDefault(r.produit, ""))
+                        .put("nom", r.nom).put("regle", regle(r.regle))
+                        .put("dciPossibles", String.join(", ", r.codesDci))
+                        .put("dciActuelle", nomsDci(liensActuels(r, b), b.dciParId)));
             } else if (r.aModifier()) {
                 regles[r.regle][1]++;
                 if (produits.length() < APERCU_MAX) {
                     produits.put(new JSONObject().put("id", r.produit).put("cip", b.cip.getOrDefault(r.produit, ""))
                             .put("nom", r.nom).put("regle", regle(r.regle))
-                            .put("dciActuelle", nomsDci(r.liens, b.dciParId)).put("codeDci", r.dci.code)
-                            .put("nomDci", nomRetenu(r.dci, b)).put("origine", origine(r.dci)));
+                            .put("dciActuelle", nomsDci(liensActuels(r, b), b.dciParId)).put("codeDci", r.dci.code)
+                            .put("nomDci", nomRetenu(r.dci, b)).put("origine", origine(r.dci, p.vidage, b)));
                 }
             } else if (r.dejaAJour()) {
                 regles[r.regle][2]++;
@@ -158,8 +179,59 @@ public class MiseAJourDciService {
         for (DciRetenue d : p.aCreer()) {
             creees.put(new JSONObject().put("code", d.code).put("nom", d.nomCree()));
         }
-        o.put("dciACreer", creees).put("empreinte", p.empreinte());
+        o.put("dciACreer", creees).put("empreinte", empreinte(p, b)).put("vider", p.vidage);
+        if (p.vidage) {
+            o.put("vidage", vidage(p, b));
+        }
         return o;
+    }
+
+    /** Vidage : ce qui est retire, et les produits qui n'auront plus de DCI. */
+    static JSONObject vidage(Plan p, Base b) {
+        List<Dci> dciApres = MiseAJourDci.dciApresVidage(p);
+        List<Lien> liensApres = MiseAJourDci.liensApresVidage(p, b.liens);
+        Set<String> ids = new HashSet<>(), idsLiens = new HashSet<>();
+        int recreees = 0;
+        for (Dci d : dciApres) {
+            ids.add(d.id);
+            recreees += b.dciParId.containsKey(d.id) ? 1 : 0;
+        }
+        for (Lien x : liensApres) {
+            idsLiens.add(x.id);
+        }
+        int liensRetires = 0;
+        for (Lien x : b.liens) {
+            liensRetires += idsLiens.contains(x.id) ? 0 : 1;
+        }
+        Map<String, Reconnu> parProduit = new HashMap<>();
+        for (Reconnu r : p.produits) {
+            parProduit.put(r.produit, r);
+        }
+        Set<String> modifies = new HashSet<>();
+        for (Reconnu r : p.aModifier()) {
+            modifies.add(r.produit);
+        }
+        JSONArray sans = new JSONArray();
+        int nbSans = 0;
+        for (Produit pr : b.produits) {
+            List<Lien> ls = b.liensParProduit.get(pr.id);
+            if (ls == null || ls.isEmpty() || modifies.contains(pr.id)) {
+                continue;
+            }
+            nbSans++;
+            if (sans.length() < APERCU_MAX) {
+                Reconnu r = parProduit.get(pr.id);
+                String raison = r == null ? "Absent du fichier"
+                        : r.ambigu() ? "Ambigu : " + String.join(", ", r.codesDci) : "DCI du fichier sans nom";
+                sans.put(new JSONObject().put("id", pr.id).put("cip", b.cip.getOrDefault(pr.id, "")).put("nom", pr.nom)
+                        .put("dciActuelle", nomsDci(ls, b.dciParId)).put("raison", raison));
+            }
+        }
+        return new JSONObject().put("dciAvant", b.dcis.size()).put("liensAvant", b.liens.size())
+                .put("dciApres", dciApres.size()).put("dciRecreees", recreees)
+                .put("dciNouvelles", dciApres.size() - recreees).put("dciRetirees", b.dcis.size() - recreees)
+                .put("liensApres", liensApres.size()).put("liensRetires", liensRetires).put("produitsSansDci", nbSans)
+                .put("sansDci", sans);
     }
 
     private static String nomRetenu(DciRetenue d, Base b) {
@@ -167,7 +239,10 @@ public class MiseAJourDciService {
         return base != null ? base.nom : d.nomCree();
     }
 
-    private static String origine(DciRetenue d) {
+    private static String origine(DciRetenue d, boolean vidage, Base b) {
+        if (vidage) {
+            return b.dciParId.containsKey(d.idFinal()) ? "recréée (code existant)" : "créée";
+        }
         String o = MiseAJourDci.ORIGINE_CODE.equals(d.origine) ? "existante (code)"
                 : MiseAJourDci.ORIGINE_NOM.equals(d.origine) ? "existante (nom)" : "créée";
         return d.aReactiver ? o + ", réactivée" : o;
@@ -188,14 +263,23 @@ public class MiseAJourDciService {
      * @return {success, lot, produits, dciCreees, dciReactivees} ou {success:false, msg}
      */
     public JSONObject appliquer(List<Ligne> lignes, String empreinte, String fichier, String userId) {
-        Plan p = calculer(lignes);
-        if (!p.empreinte().equals(empreinte)) {
+        return appliquer(lignes, false, empreinte, fichier, userId);
+    }
+
+    /** Application, avec ou sans vidage des DCI existantes. */
+    public JSONObject appliquer(List<Ligne> lignes, boolean vider, String empreinte, String fichier, String userId) {
+        Base b = lireBase();
+        Plan p = calculer(lignes, vider, b);
+        if (!empreinte(p, b).equals(empreinte)) {
             return new JSONObject().put("success", false).put("msg",
                     "Les DCI ou les produits ont changé depuis l'analyse : relancez l'analyse avant de mettre à jour.");
         }
         List<Reconnu> m = p.aModifier();
         if (m.isEmpty()) {
             return new JSONObject().put("success", false).put("msg", "Aucun produit à mettre à jour.");
+        }
+        if (vider) {
+            return appliquerVidage(p, b, fichier, userId);
         }
         String lot = UUID.randomUUID().toString();
         List<DciRetenue> creees = p.aCreer(), reactivees = p.aReactiver();
@@ -302,6 +386,88 @@ public class MiseAJourDciService {
                 .put("dciCreees", creees.size()).put("dciReactivees", reactivees.size());
     }
 
+    /**
+     * Vidage : toutes les DCI et tous les liens sont sauvegardes dans le lot, retires, puis seules les DCI des produits
+     * reconnus sont recreees (un lien par produit). Une DCI ou un lien repris garde sa date de creation.
+     */
+    JSONObject appliquerVidage(Plan p, Base b, String fichier, String userId) {
+        List<Reconnu> m = p.aModifier();
+        List<Dci> dciApres = MiseAJourDci.dciApresVidage(p);
+        List<Lien> liensApres = MiseAJourDci.liensApresVidage(p, b.liens);
+        JSONObject v = vidage(p, b);
+        String lot = UUID.randomUUID().toString();
+        em.createNativeQuery("INSERT INTO t_dci_maj_lot (lg_LOT_ID, dt_CREATED, lg_USER_ID, str_FICHIER, int_LIGNES, "
+                + "int_PRODUITS, int_DCI_CREEES, int_DCI_REACTIVEES, int_VIDAGE, int_DCI_RETIREES, int_LIENS_RETIRES, "
+                + "str_EMPREINTE_APRES) VALUES (?1, NOW(), ?2, ?3, ?4, ?5, ?6, 0, 1, ?7, ?8, ?9)").setParameter(1, lot)
+                .setParameter(2, userId).setParameter(3, StringUtils.left(fichier, 255)).setParameter(4, p.lignes)
+                .setParameter(5, m.size()).setParameter(6, v.getInt("dciNouvelles"))
+                .setParameter(7, v.getInt("dciRetirees")).setParameter(8, v.getInt("liensRetires"))
+                .setParameter(9, MiseAJourDci.etat(dciApres, liensApres)).executeUpdate();
+        // 1. sauvegarde : produits mis a jour, toutes les DCI, tous les liens
+        for (List<Reconnu> q : paquets(m)) {
+            StringBuilder sql = new StringBuilder(
+                    "INSERT INTO t_dci_maj_produit (lg_LOT_ID, lg_FAMILLE_ID, lg_DCI_ID, int_REGLE) VALUES ");
+            List<Object> val = new ArrayList<>();
+            for (Reconnu r : q) {
+                sql.append(val.isEmpty() ? "" : ", ").append("(?").append(val.size() + 1).append(", ?")
+                        .append(val.size() + 2).append(", ?").append(val.size() + 3).append(", ?")
+                        .append(val.size() + 4).append(')');
+                val.add(lot);
+                val.add(r.produit);
+                val.add(r.dci.idFinal());
+                val.add(r.regle);
+            }
+            executer(sql.toString(), val);
+        }
+        em.createNativeQuery("INSERT INTO t_dci_maj_dci_avant (lg_LOT_ID, lg_DCI_ID, str_CODE, str_NAME, str_STATUT, "
+                + "dt_CREATED, dt_UPDATED) SELECT ?1, lg_DCI_ID, str_CODE, str_NAME, str_STATUT, dt_CREATED, dt_UPDATED "
+                + "FROM t_dci").setParameter(1, lot).executeUpdate();
+        em.createNativeQuery("INSERT INTO t_dci_maj_lien (lg_LOT_ID, lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, lg_DCI_ID, "
+                + "str_STATUT, dt_CREATED, dt_UPDATED) SELECT ?1, lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, lg_DCI_ID, "
+                + "str_STATUT, dt_CREATED, dt_UPDATED FROM t_famille_dci").setParameter(1, lot).executeUpdate();
+        // 2. vidage
+        em.createNativeQuery("DELETE FROM t_famille_dci").executeUpdate();
+        em.createNativeQuery("DELETE FROM t_dci").executeUpdate();
+        // 3. DCI recreees (date de creation d'avant pour un code existant) et liens
+        for (List<Dci> q : paquets(dciApres)) {
+            StringBuilder sql = new StringBuilder(
+                    "INSERT INTO t_dci (lg_DCI_ID, str_CODE, str_NAME, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ");
+            List<Object> val = new ArrayList<>();
+            for (Dci d : q) {
+                sql.append(val.isEmpty() ? "" : ", ").append("(?").append(val.size() + 1).append(", ?")
+                        .append(val.size() + 2).append(", ?").append(val.size() + 3).append(", 'enable', NOW(), NULL)");
+                val.add(d.id);
+                val.add(d.code);
+                val.add(d.nom);
+            }
+            executer(sql.toString(), val);
+        }
+        em.createNativeQuery("UPDATE t_dci d JOIN t_dci_maj_dci_avant a ON a.lg_LOT_ID = ?1 AND a.lg_DCI_ID = "
+                + "d.lg_DCI_ID SET d.dt_CREATED = a.dt_CREATED, d.dt_UPDATED = NOW()").setParameter(1, lot)
+                .executeUpdate();
+        for (List<Lien> q : paquets(liensApres)) {
+            StringBuilder sql = new StringBuilder("INSERT INTO t_famille_dci (lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, "
+                    + "lg_DCI_ID, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ");
+            List<Object> val = new ArrayList<>();
+            for (Lien x : q) {
+                sql.append(val.isEmpty() ? "" : ", ").append("(?").append(val.size() + 1).append(", ?")
+                        .append(val.size() + 2).append(", ?").append(val.size() + 3).append(", 'enable', NOW(), NULL)");
+                val.add(x.id);
+                val.add(x.produit);
+                val.add(x.dci);
+            }
+            executer(sql.toString(), val);
+        }
+        /* lien repris : sa date de creation d'avant (le declencheur d'insertion met la date du jour) */
+        em.createNativeQuery("UPDATE t_famille_dci fd JOIN t_dci_maj_lien s ON s.lg_LOT_ID = ?1 AND "
+                + "s.lg_FAMILLE_DCI_ID = fd.lg_FAMILLE_DCI_ID SET fd.dt_CREATED = s.dt_CREATED").setParameter(1, lot)
+                .executeUpdate();
+        return new JSONObject().put("success", true).put("lot", lot).put("vider", true).put("produits", m.size())
+                .put("dciCreees", v.getInt("dciNouvelles")).put("dciRecreees", v.getInt("dciRecreees"))
+                .put("dciReactivees", 0).put("dciRetirees", v.getInt("dciRetirees"))
+                .put("liensRetires", v.getInt("liensRetires")).put("produitsSansDci", v.getInt("produitsSansDci"));
+    }
+
     private void executer(String sql, List<Object> v) {
         Query q = em.createNativeQuery(sql);
         for (int i = 0; i < v.size(); i++) {
@@ -317,7 +483,8 @@ public class MiseAJourDciService {
         List<?> l = em.createNativeQuery("SELECT l.lg_LOT_ID, DATE_FORMAT(l.dt_CREATED, '%d/%m/%Y %H:%i'), "
                 + "TRIM(CONCAT(COALESCE(u.str_FIRST_NAME, ''), ' ', COALESCE(u.str_LAST_NAME, ''))), l.str_FICHIER, "
                 + "l.int_LIGNES, l.int_PRODUITS, l.int_DCI_CREEES, l.int_DCI_REACTIVEES, "
-                + "DATE_FORMAT(l.dt_ANNULE, '%d/%m/%Y %H:%i'), l.int_PRODUITS_RETABLIS FROM t_dci_maj_lot l "
+                + "DATE_FORMAT(l.dt_ANNULE, '%d/%m/%Y %H:%i'), l.int_PRODUITS_RETABLIS, l.int_VIDAGE, l.int_DCI_RETIREES, "
+                + "l.int_LIENS_RETIRES FROM t_dci_maj_lot l "
                 + "LEFT JOIN t_user u ON u.lg_USER_ID = l.lg_USER_ID ORDER BY l.dt_CREATED DESC, l.lg_LOT_ID LIMIT 50")
                 .getResultList();
         for (Object o : l) {
@@ -329,7 +496,9 @@ public class MiseAJourDciService {
                     .put("fichier", s(r[3])).put("lignes", ((Number) r[4]).intValue())
                     .put("produits", ((Number) r[5]).intValue()).put("dciCreees", ((Number) r[6]).intValue())
                     .put("dciReactivees", ((Number) r[7]).intValue()).put("annule", r[8] == null ? "" : s(r[8]))
-                    .put("produitsRetablis", r[9] == null ? JSONObject.NULL : ((Number) r[9]).intValue()));
+                    .put("produitsRetablis", r[9] == null ? JSONObject.NULL : ((Number) r[9]).intValue())
+                    .put("vider", ((Number) r[10]).intValue() == 1).put("dciRetirees", ((Number) r[11]).intValue())
+                    .put("liensRetires", ((Number) r[12]).intValue()));
         }
         for (int i = 0; i < a.length(); i++) {
             JSONObject x = a.getJSONObject(i);
@@ -343,12 +512,56 @@ public class MiseAJourDciService {
      * (il n'a plus exactement la DCI du lot) ; les DCI creees ou reactivees par le lot, plus liees a aucun produit,
      * sont retirees ou remises dans leur etat.
      */
+    /**
+     * Annulation d'un vidage : DCI et liens d'avant remis exactement (statut et dates de creation compris), si rien n'a
+     * change depuis le vidage ; sinon refus (les changements faits depuis seraient perdus).
+     */
+    JSONObject annulerVidage(String lot, String userId) {
+        Object apres = em.createNativeQuery("SELECT str_EMPREINTE_APRES FROM t_dci_maj_lot WHERE lg_LOT_ID = ?1")
+                .setParameter(1, lot).getSingleResult();
+        Base b = lireBase();
+        if (apres == null || !MiseAJourDci.etat(b.dcis, b.liens).equals(apres.toString())) {
+            return new JSONObject().put("success", false).put("msg", "Des DCI ou des liens ont été modifiés depuis "
+                    + "cette mise à jour : l'annulation les effacerait. Annulation refusée.");
+        }
+        int produits = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM t_dci_maj_produit WHERE lg_LOT_ID = ?1")
+                .setParameter(1, lot).getSingleResult()).intValue();
+        int dciAvant = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM t_dci_maj_dci_avant WHERE lg_LOT_ID = ?1")
+                .setParameter(1, lot).getSingleResult()).intValue();
+        int nouvelles = ((Number) em
+                .createNativeQuery("SELECT COUNT(*) FROM t_dci d WHERE NOT EXISTS (SELECT 1 FROM "
+                        + "t_dci_maj_dci_avant a WHERE a.lg_LOT_ID = ?1 AND a.lg_DCI_ID = d.lg_DCI_ID)")
+                .setParameter(1, lot).getSingleResult()).intValue();
+        em.createNativeQuery("DELETE FROM t_famille_dci").executeUpdate();
+        em.createNativeQuery("DELETE FROM t_dci").executeUpdate();
+        em.createNativeQuery("INSERT INTO t_dci (lg_DCI_ID, str_CODE, str_NAME, str_STATUT, dt_CREATED, dt_UPDATED) "
+                + "SELECT lg_DCI_ID, str_CODE, str_NAME, str_STATUT, dt_CREATED, dt_UPDATED FROM t_dci_maj_dci_avant "
+                + "WHERE lg_LOT_ID = ?1").setParameter(1, lot).executeUpdate();
+        em.createNativeQuery("INSERT INTO t_famille_dci (lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, lg_DCI_ID, str_STATUT, "
+                + "dt_CREATED, dt_UPDATED) SELECT lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, lg_DCI_ID, str_STATUT, dt_CREATED, "
+                + "dt_UPDATED FROM t_dci_maj_lien WHERE lg_LOT_ID = ?1").setParameter(1, lot).executeUpdate();
+        /* le declencheur d'insertion impose « enable » et la date du jour : statut et date de creation d'avant remis */
+        em.createNativeQuery("UPDATE t_famille_dci fd JOIN t_dci_maj_lien s ON s.lg_LOT_ID = ?1 AND "
+                + "s.lg_FAMILLE_DCI_ID = fd.lg_FAMILLE_DCI_ID SET fd.str_STATUT = s.str_STATUT, "
+                + "fd.dt_CREATED = s.dt_CREATED").setParameter(1, lot).executeUpdate();
+        em.createNativeQuery("UPDATE t_dci_maj_lot SET dt_ANNULE = NOW(), lg_USER_ANNULE = ?2, "
+                + "int_PRODUITS_RETABLIS = ?3 WHERE lg_LOT_ID = ?1").setParameter(1, lot).setParameter(2, userId)
+                .setParameter(3, produits).executeUpdate();
+        return new JSONObject().put("success", true).put("vider", true).put("produitsRetablis", produits)
+                .put("produitsLaisses", 0).put("dciRetirees", nouvelles).put("dciRemises", dciAvant);
+    }
+
     public JSONObject annuler(String lot, String userId) {
         List<?> der = em.createNativeQuery("SELECT lg_LOT_ID FROM t_dci_maj_lot WHERE dt_ANNULE IS NULL ORDER BY "
                 + "dt_CREATED DESC, lg_LOT_ID LIMIT 1").getResultList();
         if (der.isEmpty() || !der.get(0).toString().equals(lot)) {
             return new JSONObject().put("success", false).put("msg",
                     "Seule la dernière mise à jour non annulée peut être annulée.");
+        }
+        Number vidage = (Number) em.createNativeQuery("SELECT int_VIDAGE FROM t_dci_maj_lot WHERE lg_LOT_ID = ?1")
+                .setParameter(1, lot).getSingleResult();
+        if (vidage.intValue() == 1) {
+            return annulerVidage(lot, userId);
         }
         Map<String, String> touches = new LinkedHashMap<>();
         for (Object o : em
@@ -380,6 +593,14 @@ public class MiseAJourDciService {
                     + "dt_CREATED, dt_UPDATED) SELECT lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, lg_DCI_ID, str_STATUT, "
                     + "dt_CREATED, dt_UPDATED FROM t_dci_maj_lien WHERE lg_LOT_ID = ?1 AND lg_FAMILLE_ID IN ?2")
                     .setParameter(1, lot).setParameter(2, q).executeUpdate();
+            /*
+             * le declencheur d'insertion de t_famille_dci impose « enable » et la date du jour : statut et date de
+             * creation d'avant sont remis ; dt_UPDATED prend la date de l'annulation (declencheur de mise a jour)
+             */
+            em.createNativeQuery("UPDATE t_famille_dci fd JOIN t_dci_maj_lien s ON s.lg_LOT_ID = ?1 AND "
+                    + "s.lg_FAMILLE_DCI_ID = fd.lg_FAMILLE_DCI_ID SET fd.str_STATUT = s.str_STATUT, "
+                    + "fd.dt_CREATED = s.dt_CREATED WHERE fd.lg_FAMILLE_ID IN ?2").setParameter(1, lot)
+                    .setParameter(2, q).executeUpdate();
         }
         int dciRetirees = 0;
         for (Object o : em

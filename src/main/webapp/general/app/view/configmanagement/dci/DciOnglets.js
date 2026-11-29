@@ -75,7 +75,10 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
 
     grille: function (itemId, titre, colonnes, paginee) {
         var store = Ext.create('Ext.data.Store', {
-            fields: Ext.Array.map(colonnes, function (c) {
+            /* colonnes avec donnees seulement (la colonne d'action n'a pas de dataIndex : un champ indefini casse le modele) */
+            fields: Ext.Array.map(Ext.Array.filter(colonnes, function (c) {
+                return !!c.dataIndex;
+            }), function (c) {
                 return c.dataIndex;
             }).concat(['id', 'lot', 'annulable']),
             pageSize: paginee ? 100 : 0,
@@ -103,11 +106,16 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                                     }
                                 }}},
                         {xtype: 'tbtext', itemId: 'nomFichierDci', text: ''},
+                        {xtype: 'checkbox', itemId: 'viderDci', boxLabel: 'Vider les DCI existantes avant la mise à jour',
+                            checked: false, margin: '0 0 0 12', listeners: {change: function () {
+                                    me.reanalyser();
+                                }}},
                         '->',
                         {xtype: 'button', itemId: 'appliquerDci', text: 'Mettre à jour les produits', disabled: true,
                             tooltip: 'Applique la mise à jour analysée (confirmation dans ce bouton)', handler: function (b) {
                                 var n = me.analyse ? me.analyse.aModifier : 0;
-                                PrestigeConfirmation.bouton(b, 'Confirmer : mettre à jour ' + n + ' produit' + (n > 1 ? 's' : '') + ' ?', function () {
+                                PrestigeConfirmation.bouton(b, 'Confirmer : ' + (me.analyse && me.analyse.vider ? 'vider les DCI et ' : '')
+                                        + 'mettre à jour ' + n + ' produit' + (n > 1 ? 's' : '') + ' ?', function () {
                                     me.appliquer();
                                 });
                             }}
@@ -130,6 +138,11 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                             {header: 'Reconnu par', dataIndex: 'regle', width: 140},
                             {header: 'Codes DCI possibles', dataIndex: 'dciPossibles', flex: 1},
                             {header: 'DCI actuelle', dataIndex: 'dciActuelle', flex: 1.5}], true),
+                        Ext.apply(me.grille('sansDciDci', 'N\'auront plus de DCI', [
+                            {header: 'CIP', dataIndex: 'cip', width: 95},
+                            {header: 'Désignation', dataIndex: 'nom', flex: 2},
+                            {header: 'DCI actuelle', dataIndex: 'dciActuelle', flex: 1.5},
+                            {header: 'Raison', dataIndex: 'raison', flex: 1}], true), {tabConfig: {hidden: true}}),
                         me.grille('dciNouvellesDci', 'DCI créées ou reprises par nom', [
                             {header: 'Code du fichier', dataIndex: 'code', width: 110},
                             {header: 'Nom du fichier', dataIndex: 'nom', flex: 1},
@@ -141,6 +154,10 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                             {header: 'Lignes', dataIndex: 'lignes', width: 70, align: 'right'},
                             {header: 'Produits', dataIndex: 'produits', width: 75, align: 'right'},
                             {header: 'DCI créées', dataIndex: 'dciCreees', width: 80, align: 'right'},
+                            {header: 'Vidage', dataIndex: 'vider', width: 60, renderer: function (v) {
+                                    return v ? 'Oui' : '';
+                                }},
+                            {header: 'DCI retirées', dataIndex: 'dciRetirees', width: 85, align: 'right'},
                             {header: 'Annulée le', dataIndex: 'annule', width: 115},
                             {xtype: 'actioncolumn', itemId: 'annulerDci', width: 70, menuDisabled: true, sortable: false,
                                 items: [{icon: 'resources/images/icons/fam/delete.gif', tooltip: 'Annuler cette mise à jour',
@@ -180,6 +197,7 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
         }
         var donnees = new FormData();
         donnees.append('fichier', f, f.name);
+        donnees.append('vider', me.down('#viderDci').getValue() ? 'true' : 'false');
         me.analyse = null;
         me.down('#appliquerDci').disable();
         me.down('#nomFichierDci').setText(Ext.String.htmlEncode(f.name));
@@ -193,6 +211,7 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                 me.etat(o.msg || 'Fichier illisible.', true);
                 return;
             }
+            me.jeton = o.jeton;
             me.afficherAnalyse(o);
         };
         x.onerror = function () {
@@ -204,12 +223,43 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
         champ.reset();
     },
 
+    /* case « Vider les DCI existantes » : nouvel apercu du fichier deja lu, sans le renvoyer */
+    reanalyser: function () {
+        var me = this;
+        if (!me.jeton) {
+            return;
+        }
+        me.analyse = null;
+        me.down('#appliquerDci').disable();
+        me.maj.setLoading('Analyse du fichier...');
+        Ext.Ajax.request({
+            method: 'POST', url: me.URL + 'reanalyser', jsonData: {jeton: me.jeton, vider: me.down('#viderDci').getValue()},
+            timeout: 600000,
+            success: function (response) {
+                me.maj.setLoading(false);
+                var o = Ext.JSON.decode(response.responseText, true) || {};
+                if (!o.success) {
+                    me.jeton = null;
+                    me.vider();
+                    me.etat(o.msg || 'Analyse impossible.', true);
+                    return;
+                }
+                me.jeton = o.jeton;
+                me.afficherAnalyse(o);
+            },
+            failure: function () {
+                me.maj.setLoading(false);
+                me.etat('Le serveur ne répond pas.', true);
+            }
+        });
+    },
+
     vider: function () {
         var me = this;
         me.analyse = null;
         me.down('#appliquerDci').disable();
         me.down('#resumeDci').update('');
-        Ext.each(['produitsDci', 'ambigusDci', 'dciNouvellesDci'], function (g) {
+        Ext.each(['produitsDci', 'ambigusDci', 'sansDciDci', 'dciNouvellesDci'], function (g) {
             me.remplir(g, []);
         });
     },
@@ -227,9 +277,16 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                 + '<table class="dci-regles" style="margin-top:4px;border-collapse:collapse">'
                 + '<tr><th style="text-align:left;padding-right:14px">Reconnus par</th><th style="padding-right:14px">Produits</th>'
                 + '<th style="padding-right:14px">À mettre à jour</th><th style="padding-right:14px">Déjà à jour</th><th>Ambigus</th></tr>'
-                + lignesRegles.replace(/<td class="n">/g, '<td style="text-align:right;padding-right:14px">') + '</table></div>');
+                + lignesRegles.replace(/<td class="n">/g, '<td style="text-align:right;padding-right:14px">') + '</table>'
+                + (o.vider && o.vidage ? '<div class="dci-vidage" style="margin-top:4px;color:#C62828;font-weight:bold">Vidage : les '
+                        + o.vidage.dciAvant + ' DCI et les ' + o.vidage.liensAvant + ' liens actuels seront retirés ; '
+                        + o.vidage.dciApres + ' DCI recréées depuis le fichier (' + o.vidage.dciRecreees + ' avec leur ancien code, '
+                        + o.vidage.dciNouvelles + ' nouvelles), ' + o.vidage.dciRetirees + ' DCI et ' + o.vidage.liensRetires
+                        + ' liens disparaissent, ' + o.vidage.produitsSansDci + ' produit(s) n\'auront plus de DCI. '
+                        + 'Tout est sauvegardé : annulation possible dans l\'historique.</div>' : '') + '</div>');
         me.remplir('produitsDci', o.produits);
         me.remplir('ambigusDci', o.ambigus);
+        me.remplir('sansDciDci', o.vider && o.vidage ? o.vidage.sansDci : []);
         var nouvelles = Ext.Array.map(o.dciACreer || [], function (d) {
             return {code: d.code, nom: d.nom, traitement: 'Créée'};
         }).concat(Ext.Array.map(o.dciReprisesParNom || [], function (d) {
@@ -240,10 +297,14 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
         d.down('#produitsDci').setTitle('À mettre à jour (' + o.aModifier + ')');
         d.down('#ambigusDci').setTitle('Ambigus, non modifiés (' + (o.ambigus || []).length + ')');
         d.down('#dciNouvellesDci').setTitle('DCI créées ou reprises par nom (' + nouvelles.length + ')');
+        var sans = d.down('#sansDciDci');
+        sans.setTitle('N\'auront plus de DCI (' + (o.vider && o.vidage ? o.vidage.produitsSansDci : 0) + ')');
+        sans.tab.setVisible(!!o.vider);
         d.setActiveTab(d.down('#produitsDci'));
         var b = me.down('#appliquerDci');
         b.setDisabled(!o.aModifier);
-        me.etat(o.aModifier ? o.aModifier + ' produit' + (o.aModifier > 1 ? 's' : '') + ' à mettre à jour' + (o.aCreer ? ', '
+        me.etat(o.aModifier ? (o.vider ? 'Vidage puis ' : '') + o.aModifier + ' produit' + (o.aModifier > 1 ? 's' : '') + ' à mettre à jour' + (o.vider && o.vidage ? ', ' + o.vidage.dciApres + ' DCI recréées dont '
+                + o.vidage.dciNouvelles + ' nouvelle' + (o.vidage.dciNouvelles > 1 ? 's' : '') : o.aCreer ? ', '
                 + o.aCreer + ' DCI à créer' : '') + '. Rien n\'est encore modifié : cliquez « Mettre à jour les produits ».'
                 : 'Aucun produit à mettre à jour : tous les produits reconnus ont déjà leur DCI.', false);
     },
@@ -256,7 +317,7 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
         me.down('#appliquerDci').disable();
         me.maj.setLoading('Mise à jour des produits...');
         Ext.Ajax.request({
-            method: 'POST', url: me.URL + 'appliquer', jsonData: {jeton: a.jeton, empreinte: a.empreinte}, timeout: 600000,
+            method: 'POST', url: me.URL + 'appliquer', jsonData: {jeton: a.jeton, empreinte: a.empreinte, vider: !!a.vider}, timeout: 600000,
             success: function (response) {
                 me.maj.setLoading(false);
                 var o = Ext.JSON.decode(response.responseText, true) || {};
@@ -265,8 +326,10 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                     me.down('#appliquerDci').setDisabled(!me.analyse);
                     return;
                 }
+                me.jeton = null;
                 me.vider();
-                me.etat(o.produits + ' produit' + (o.produits > 1 ? 's' : '') + ' mis à jour' + (o.dciCreees ? ', ' + o.dciCreees
+                me.etat((o.vider ? 'DCI vidées (' + o.dciRetirees + ' retirées, ' + o.liensRetires + ' liens retirés), puis ' : '')
+                        + o.produits + ' produit' + (o.produits > 1 ? 's' : '') + ' mis à jour' + (o.dciCreees ? ', ' + o.dciCreees
                         + ' DCI créée' + (o.dciCreees > 1 ? 's' : '') : '') + '. Annulation possible dans l\'historique.', false);
                 me.chargerHistorique(true);
             },
@@ -305,6 +368,9 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                 var o = Ext.JSON.decode(response.responseText, true) || {};
                 if (!o.success) {
                     me.etat(o.msg || 'Annulation impossible.', true);
+                } else if (o.vider) {
+                    me.etat('Vidage annulé : les ' + o.dciRemises + ' DCI et les liens d\'avant sont remis ; '
+                            + o.produitsRetablis + ' produit(s) rétabli(s).', false);
                 } else {
                     me.etat('Mise à jour annulée : ' + o.produitsRetablis + ' produit' + (o.produitsRetablis > 1 ? 's' : '')
                             + ' rétabli' + (o.produitsRetablis > 1 ? 's' : '') + (o.produitsLaisses ? ', ' + o.produitsLaisses

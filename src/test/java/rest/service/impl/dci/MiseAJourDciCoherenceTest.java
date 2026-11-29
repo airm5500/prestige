@@ -332,6 +332,202 @@ class MiseAJourDciCoherenceTest {
         return sb.toString();
     }
 
+    /**
+     * Vidage (case « Vider les DCI existantes ») : toutes les DCI et tous les liens retires, puis seules les DCI des
+     * produits reconnus recreees depuis le fichier. Regles verifiees sur 5000 tirages :
+     * <ul>
+     * <li>produits reconnus comme sans vidage (meme regle, memes DCI possibles) ;</li>
+     * <li>DCI recreee : nom du fichier sans accent (celui de la base si le fichier n'en donne pas), ancien identifiant
+     * si le code existait, sinon celui tire du code, jamais celui d'une autre DCI ;</li>
+     * <li>apres : un lien actif par produit mis a jour, vers la DCI de son code ; aucun autre lien ; aucune DCI sans
+     * produit ; identifiants et codes uniques ; un lien d'avant vers la meme DCI garde son identifiant ;</li>
+     * <li>retires = avant - repris ; rejouer le vidage avec le meme fichier redonne le meme resultat, et une mise a
+     * jour sans vidage n'a plus rien a faire ;</li>
+     * <li>l'empreinte change des qu'une DCI ou un lien change, meme sans rapport avec le fichier.</li>
+     * </ul>
+     */
+    @Test
+    void vidageAuHasard() {
+        Random r = new Random(20261130L);
+        int modifies = 0, reprises = 0, nouvelles = 0, perdus = 0, nomBase = 0, liensRepris = 0, ambigus = 0;
+        for (int t = 0; t < 5000; t++) {
+            Cas c = tirer(r);
+            Plan p = MiseAJourDci.calculerApresVidage(c.fichier, c.produits, c.dcis);
+            assertTrue(p.vidage);
+            Map<String, Dci> baseParCode = new HashMap<>();
+            Set<String> idsBase = new HashSet<>();
+            for (Dci d : c.dcis) {
+                idsBase.add(d.id);
+                if (!d.code.isEmpty()) {
+                    baseParCode.put(d.code.toUpperCase(Locale.ROOT), d);
+                }
+            }
+            // reconnaissance : comme sans vidage
+            Map<String, Reconnu> parProduit = new HashMap<>();
+            for (Reconnu x : p.produits) {
+                parProduit.put(x.produit, x);
+                assertTrue(x.liens.isEmpty(), "vidage : aucun lien avant, cas " + t);
+            }
+            for (Produit pr : c.produits) {
+                int[] regle = { 0 };
+                Set<String> att = reference(c, pr, regle);
+                Reconnu x = parProduit.get(pr.id);
+                if (att.isEmpty()) {
+                    assertNull(x, "cas " + t);
+                    continue;
+                }
+                assertEquals(regle[0], x.regle, "cas " + t);
+                assertEquals(att, x.codesDci, "cas " + t);
+                ambigus += x.ambigu() ? 1 : 0;
+            }
+            // DCI recreees : nom et identifiant
+            Set<String> idsPris = new HashSet<>();
+            for (DciRetenue d : p.dci.values()) {
+                String nom = "";
+                for (Ligne l : c.fichier) {
+                    if (l.codeDci.equals(d.code) && l.nomDci.compareTo(nom) > 0) {
+                        nom = l.nomDci;
+                    }
+                }
+                Dci b = baseParCode.get(d.code);
+                if (nom.isEmpty() && b != null) {
+                    nom = b.nom;
+                    nomBase++;
+                }
+                assertEquals(nom, d.nom, "cas " + t + " code " + d.code);
+                assertEquals(nom.isEmpty() ? MiseAJourDci.ORIGINE_SANS_NOM : MiseAJourDci.ORIGINE_A_CREER, d.origine);
+                assertNull(d.id);
+                assertFalse(d.aReactiver);
+                if (d.idFinal() != null) {
+                    if (b != null) {
+                        assertEquals(b.id, d.idFinal(), "ancien identifiant, cas " + t);
+                    } else {
+                        assertFalse(idsBase.contains(d.idFinal()), "identifiant d'une autre DCI, cas " + t);
+                    }
+                    assertTrue(idsPris.add(d.idFinal()), "identifiant en double, cas " + t);
+                }
+            }
+            // apres : DCI et liens
+            List<Dci> dciApres = MiseAJourDci.dciApresVidage(p);
+            List<Lien> liensApres = MiseAJourDci.liensApresVidage(p, c.liens);
+            Map<String, Dci> apresParId = new HashMap<>();
+            Set<String> codes = new HashSet<>();
+            for (Dci d : dciApres) {
+                assertTrue(apresParId.put(d.id, d) == null, "DCI en double, cas " + t);
+                assertTrue(codes.add(MiseAJourDci.code(d.code)), "code en double, cas " + t);
+                assertTrue(d.active());
+                assertTrue(d.nom.length() <= MiseAJourDci.NOM_MAX);
+                assertEquals(Normalizer.normalize(d.nom, Normalizer.Form.NFD).replaceAll("\\p{M}", ""), d.nom,
+                        "nom sans accent, cas " + t);
+                reprises += idsBase.contains(d.id) ? 1 : 0;
+                nouvelles += idsBase.contains(d.id) ? 0 : 1;
+            }
+            Map<String, Lien> lienParProduit = new HashMap<>();
+            Set<String> idsLiens = new HashSet<>(), dciLiees = new HashSet<>();
+            for (Lien x : liensApres) {
+                assertTrue(lienParProduit.put(x.produit, x) == null, "un seul lien par produit, cas " + t);
+                assertTrue(idsLiens.add(x.id), "identifiant de lien en double, cas " + t);
+                assertTrue(apresParId.containsKey(x.dci), "lien vers une DCI absente, cas " + t);
+                assertTrue(x.actif());
+                dciLiees.add(x.dci);
+            }
+            assertEquals(apresParId.keySet(), dciLiees, "aucune DCI sans produit, cas " + t);
+            for (Produit pr : c.produits) {
+                Reconnu x = parProduit.get(pr.id);
+                boolean garde = x != null && !x.ambigu() && x.dci != null
+                        && !MiseAJourDci.ORIGINE_SANS_NOM.equals(x.dci.origine);
+                Lien l = lienParProduit.get(pr.id);
+                assertEquals(garde, l != null, "produit " + pr.id + " lie ssi reconnu sans ambiguite, cas " + t);
+                if (l == null) {
+                    boolean avait = false;
+                    for (Lien y : c.liens) {
+                        avait |= y.produit.equals(pr.id);
+                    }
+                    perdus += avait ? 1 : 0;
+                    continue;
+                }
+                modifies++;
+                assertEquals(x.dci.code, MiseAJourDci.code(apresParId.get(l.dci).code));
+                // identifiant du lien : celui d'avant vers la meme DCI (l'actif d'abord), sinon tire du couple
+                Lien avant = null;
+                for (Lien y : c.liens) {
+                    if (y.produit.equals(pr.id) && y.dci.equals(l.dci)
+                            && (avant == null || (y.actif() && !avant.actif()))) {
+                        avant = y;
+                    }
+                }
+                assertEquals(avant != null ? avant.id : MiseAJourDci.idLienCree(pr.id, l.dci), l.id, "cas " + t);
+                liensRepris += avant != null ? 1 : 0;
+            }
+            // retires = avant - repris
+            int dciReprises = 0, liensGardes = 0;
+            for (Dci d : c.dcis) {
+                dciReprises += apresParId.containsKey(d.id) ? 1 : 0;
+            }
+            for (Lien x : c.liens) {
+                liensGardes += idsLiens.contains(x.id) ? 1 : 0;
+            }
+            assertTrue(dciReprises <= dciApres.size() && liensGardes <= liensApres.size());
+            // rejouer le vidage : meme resultat ; puis mise a jour sans vidage : plus rien a faire
+            Plan p2 = MiseAJourDci.calculerApresVidage(c.fichier, c.produits, dciApres);
+            assertEquals(MiseAJourDci.etat(dciApres, liensApres),
+                    MiseAJourDci.etat(MiseAJourDci.dciApresVidage(p2), MiseAJourDci.liensApresVidage(p2, liensApres)),
+                    "vidage rejouable, cas " + t);
+            Plan p3 = MiseAJourDci.calculer(c.fichier, c.produits, dciApres, liensApres);
+            assertTrue(p3.aModifier().isEmpty() && p3.aCreer().isEmpty(), "point fixe, cas " + t);
+            // empreinte : sensible a toute la base, independante de l'ordre
+            String e = MiseAJourDci.empreinteVidage(p, c.dcis, c.liens);
+            List<Dci> inverse = new ArrayList<>(c.dcis);
+            java.util.Collections.reverse(inverse);
+            assertEquals(e, MiseAJourDci.empreinteVidage(p, inverse, c.liens));
+            List<Lien> plus = new ArrayList<>(c.liens);
+            plus.add(new Lien("Lailleurs", "Pailleurs", "Dailleurs", "enable"));
+            assertNotEquals(e, MiseAJourDci.empreinteVidage(p, c.dcis, plus));
+            if (!c.dcis.isEmpty()) {
+                List<Dci> renommee = new ArrayList<>(c.dcis);
+                Dci d = renommee.get(0);
+                renommee.set(0, new Dci(d.id, d.code, d.nom + "X", d.statut, d.creation));
+                assertNotEquals(e, MiseAJourDci.empreinteVidage(p, renommee, c.liens));
+            }
+            assertNotEquals(e, p.empreinte());
+        }
+        assertTrue(
+                modifies > 2000 && reprises > 300 && nouvelles > 300 && perdus > 300 && nomBase > 30
+                        && liensRepris > 100 && ambigus > 300,
+                modifies + " " + reprises + " " + nouvelles + " " + perdus + " " + nomBase + " " + liensRepris + " "
+                        + ambigus);
+    }
+
+    @Test
+    void vidageNePrendJamaisLIdentifiantDUneAutreDci() {
+        Cas c = new Cas();
+        c.produits.add(new Produit("P1", "X", "3400001"));
+        // la DCI D a l'identifiant que le code NEW donnerait, mais un autre code : elle disparait, NEW en prend un
+        // autre
+        c.dcis.add(new Dci(MiseAJourDci.idDciCreee("NEW"), "OLD", "ANCIENNE", "enable", "2026-01-01 00:00:00"));
+        c.dcis.add(new Dci("D2", "ab1", "Acéclofénac", "delete", "2026-01-01 00:00:00"));
+        c.produits.add(new Produit("P2", "Y", "3400002"));
+        c.liens.add(new Lien("L2", "P2", "D2", "disable"));
+        c.fichier.add(new Ligne(1, "3400001", "", "X", "NEW", "NOUVELLE"));
+        c.fichier.add(new Ligne(2, "3400002", "", "Y", "AB1", ""));
+        Plan p = MiseAJourDci.calculerApresVidage(c.fichier, c.produits, c.dcis);
+        List<Dci> apres = MiseAJourDci.dciApresVidage(p);
+        assertEquals(2, apres.size());
+        Dci nouvelle = apres.get(0).code.equals("NEW") ? apres.get(0) : apres.get(1);
+        Dci reprise = apres.get(0).code.equals("NEW") ? apres.get(1) : apres.get(0);
+        assertEquals(MiseAJourDci.idDciCreee("NEW|2"), nouvelle.id);
+        // code existant (en minuscules en base), sans nom dans le fichier : ancien identifiant, nom de la base sans
+        // accent, active ; le lien d'avant garde son identifiant et redevient actif
+        assertEquals("D2", reprise.id);
+        assertEquals("AB1", reprise.code);
+        assertEquals("Aceclofenac", reprise.nom);
+        assertEquals("enable", reprise.statut);
+        List<Lien> liens = MiseAJourDci.liensApresVidage(p, c.liens);
+        Lien l2 = liens.get(0).produit.equals("P2") ? liens.get(0) : liens.get(1);
+        assertEquals("L2", l2.id);
+        assertEquals("enable", l2.statut);
+    }
+
     @Test
     void identifiantsCommeLeScript() {
         // valeurs calculees par MariaDB : CONCAT('98', LPAD(CONV(LEFT(MD5(x), 14), 16, 10), 18, '0'))
