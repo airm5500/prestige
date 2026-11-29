@@ -789,3 +789,163 @@ les totaux en une seule requête. Le badge de la cloche reste un simple compte.
 
 Test : `retours/test-perimes-lecture-2111.js` (13 cas contre l'ancienne requête : lots, ordre, nombre, totaux, badge,
 produits, CSV).
+
+## Classification ABC, 20/80, feuille de match, produits annulés, suggestion (29/11)
+
+Branche `PRES-/lenteurs-abc-suggestion-2911`. Mesures sur **appaul** (domain4, port 11090, branché sur appaul) avec le
+WAR de référence (ancien code) puis avec celui de la branche. Les tests d'écran ont été lancés un par un. D'autres
+sessions chargent appaul en même temps : les temps varient de 30 % d'un passage à l'autre.
+
+### Principe repris
+
+Les deux écrans rapides servent de modèle :
+
+- **Articles vendus, récapitulatif** (`OrdreLectureVentes`). Les ventes de la période sont lues d'abord, par leur
+  date. La requête impose cet ordre avec `STRAIGHT_JOIN` et filtre la colonne brute (`dt_UPDATED >= du AND
+  dt_UPDATED < au + 1 jour`), pas `DATE(dt_UPDATED)`. Sans cela, MariaDB part des utilisateurs de l'emplacement et
+  relit toutes leurs ventes depuis l'origine.
+- **Garde** (`CalculGardeCache`). Le calcul est gardé 5 minutes : les pages suivantes, le PDF et les exports le
+  reprennent au lieu de le refaire. Pour les états, la même idée passe par `CacheEtats` : même session, mêmes
+  filtres, 5 minutes au plus.
+
+Une règle s'y ajoute, constatée ici. MariaDB fusionne une table dérivée (un `SELECT` dans le `FROM`) avec la requête
+qui l'entoure, et l'ordre imposé est alors perdu. Le regroupement se fait donc dans la requête plate elle-même. Sur
+appaul, on passe de 3 s à 0,2 s, avec les mêmes lignes.
+
+### Ce qui change
+
+| Écran | Changement |
+|---|---|
+| Classification ABC | Les procédures `analyse_abc_par_*` lisent les ventes par leur date (migration **V7.6.44**). Le résultat de l'écran est gardé (`CacheEtats` « classification-abc ») ; les pages 2 et suivantes, le PDF, les exports et la suggestion le reprennent. |
+| 20/80 | Les procédures `analyse_20_80_par_*` lisent les ventes par leur date et départagent les ex aequo par l'identifiant du produit (V7.6.44). Le résultat est gardé (« vingt-quatre-vingt ») ; le PDF, le CSV et la suggestion le reprennent. |
+| Feuille de match | Même procédure que l'ABC par quantité, même cache. Les achats de la période sont lus sur la colonne brute. À l'impression détaillée, la « vente hebdo » est lue en une seule fois, au lieu d'une lecture de 3 s par lot de 900 produits. Un index (produit, date) sur les lignes de BL (migration **V7.6.45**) sert à la dernière entrée et aux achats de la période. |
+| Produits vendus annulés | Les ventes de la période sont lues par leur date et le filtre caissier est passé en paramètre. Une seule lecture (« produits-vendus-annules ») donne le nombre, la page et l'édition ; les pages suivantes la reprennent. |
+| Suggestion (depuis l'ABC, la feuille de match ou le 20/80) | Les produits retenus et leurs couples produit-grossiste sont lus par lots de 500, au lieu d'une à trois requêtes par produit. L'ancienne recherche reste faite pour un produit qui a plusieurs couples actifs (2 sur capitale, 0 sur appaul), ou si la lecture groupée échoue. |
+
+Au-delà de **3 ans (1 095 jours)**, chaque procédure lance la même requête sans ordre imposé. Sur une période aussi
+longue, presque toutes les ventes sont lues de toute façon, et l'ordre que choisit MariaDB reste le plus rapide. Sur
+appaul, en partant des ventes plutôt qu'avec l'ordre choisi par MariaDB :
+
+| Période | 20/80 par CA | ABC par CA |
+|---|---|---|
+| 2 ans | 11,6 s → 11,7 s | 7,2 s → 5,7 s |
+| 3 ans | 13,0 s → 13,3 s | 8,6 s → 8,4 s |
+| 4 ans | 15,9 s → 20,2 s | 11,8 s → 12,7 s |
+| Tout l'historique (2016 → 2026) | 28,7 à 30,4 s → 32,7 à 38,6 s | 19,5 s → 19,1 s |
+
+Les deux branches de chaque procédure sont identiques au `STRAIGHT_JOIN` près ; un script l'a vérifié pour les six.
+
+### Défaut corrigé en passant
+
+**Produits annulés** : « Rechercher » rechargeait la page courante au lieu de la page 1. Après avoir feuilleté
+jusqu'à la page 4, une nouvelle période s'ouvrait donc à la page 4, ou sur une page vide si elle comptait moins de
+lignes. Le défaut est confirmé : le contrôle « Rechercher affiche la page 1 » échoue sur l'ancien code (page 4, puis
+page 7) et passe une fois la correction faite (`ProuduitsVenteAnnulesCtr.js`, `loadPage(1)`).
+
+**20/80, filtre famille** : la grille et la suggestion envoyaient `codeFamile`, alors que la ressource lit
+`codeFamillle`. Le filtre était donc perdu pour elles, mais appliqué au PDF (la servlet lit `codeFamile`) et au CSV.
+Avec la famille « MEDICAMENTS » sur un mois, la grille montrait 960 produits, alors que le PDF et le CSV en donnaient
+724. Le défaut est confirmé : le cas « mois, quantité, famille » du test du 20/80 échoue sur l'ancien code (grille
+960 lignes contre 724 en base, CSV et PDF différents de la grille) et passe après la correction
+(`VingthManagerCtr.js` : `buildParams` et `doBeforechange` envoient `codeFamillle`). La suggestion faite depuis la
+grille filtrée retient maintenant ces 724 produits.
+
+### Mesures avant / après (écran, du clic à l'affichage)
+
+| Écran (appaul) | Avant | Après |
+|---|---|---|
+| ABC, affichage (trimestre, mois, an, grossiste) | 3,6 à 5,2 s | 0,5 à 3,3 s |
+| ABC, page 2 | 3,7 à 5,0 s | 0,12 à 0,14 s |
+| ABC, PDF (5 265 lignes, 110 pages) | 8,0 à 10,4 s | 4,1 à 4,6 s |
+| ABC, CSV | 7,4 à 10,4 s | 3,9 à 4,9 s |
+| 20/80, affichage | 1,6 à 5,5 s | 0,6 à 4,0 s |
+| 20/80, PDF | 4,1 à 9,9 s | 0,27 à 0,73 s |
+| 20/80, CSV | 4,0 à 8,7 s | 0,25 à 0,38 s |
+| Feuille de match, affichage | 3,6 à 6,2 s | 0,55 à 3,7 s |
+| Feuille de match, page 2 | 3,6 à 5,9 s | 0,14 à 0,28 s |
+| Feuille de match, impression détaillée | 21 à 41 s | 4,7 à 12,0 s |
+| Feuille de match, impression simple | 4,7 à 6,4 s | 0,43 à 1,25 s |
+| Produits annulés, affichage | 5,5 à 5,8 s | 0,15 à 0,28 s |
+| Produits annulés, page suivante | 5,7 à 6,5 s | 0,06 à 0,08 s |
+| Produits annulés, édition (servlet) | 2,9 s | 0,05 s |
+| Suggestion (ABC, feuille de match, 20/80) | 5,6 à 5,8 s | 0,6 à 1,0 s |
+
+Un affichage qui dépasse 1 s est celui d'une année, ou du 20/80 sur un trimestre. Ce temps est celui du calcul de la
+procédure : il est fait une fois, puis repris. Le PDF de l'ABC garde 4 à 5 s pour la mise en page des 5 265 lignes.
+
+Procédures seules (appaul, ancien → nouveau) :
+
+| Période | ABC | 20/80 |
+|---|---|---|
+| Un mois | 2,9 à 3,2 s → 0,43 à 0,60 s | — (aucune ligne hors emplacement) |
+| Trimestre | 3,3 à 4,1 s → 0,74 à 1,9 s | 3,6 à 3,9 s → 1,1 à 1,6 s |
+| Un an | 4,9 à 6,0 s → 3,0 à 4,0 s | 7,3 à 8,2 s → 4,9 à 6,1 s |
+| Plus de 3 ans | même plan qu'avant | même plan qu'avant |
+
+Pour l'impression détaillée (5 265 produits), la « vente hebdo » passe de 19 966 ms à 194 ms. Avec l'index V7.6.45,
+la dernière entrée des 5 265 produits passe de 5,0 s à 2,4 s, et les entrées des 3 derniers mois de 1,2 s à 0,37 s.
+
+### Tests
+
+Les tests d'écran passent par les clics de l'écran : menu, Du / Au, Filtres, Rechercher, page suivante, boutons
+d'impression et d'export. Ils retirent leurs données. Chaque test échoue sur l'ancien code, puis passe sur le nouveau.
+
+| Test (`src/test/e2e/lenteurs-2911/`) | Rapprochement | Cohérence | Délai (plafond) | Ancien code | Nouveau |
+|---|---|---|---|---|---|
+| `test-abc-lenteur-2911.js` | pages 1 et 2, CSV complet et PDF = ancienne procédure, ligne par ligne (CIP, classe, quantité, CA, marge, part, cumul) | A + B + C = total, parts = 100 %, cumul final 100 %, classes dans l'ordre | affichage < 3 s (un an : 6 s), page 2 < 1 s, PDF < 10 s, CSV < 6 s | 30/34 | 34/34 |
+| `test-2080-lenteur-2911.js` | grille = ancienne procédure, ex aequo comparés par groupe ; CSV = grille ligne par ligne ; chaque CIP dans le PDF | tri par le critère, CA de la liste ≤ 80 % du CA de la période, stock total = stock + réserve | affichage < 4 s (un an : 12 s), PDF < 4 s, CSV < 3 s | 16/24, et 25/29 avec le cas famille | 29/29 |
+| `test-feuille-match-lenteur-2911.js` | pages 1 et 2 = ancienne procédure ; fréquence, quantité achetée et UG = base selon l'ancienne définition de la période ; chaque produit dans les deux impressions | quantités achetées décroissantes avec ce tri, UG et quantités ≥ 0 | affichage < 3 s (un an : 5 s), page 2 < 1,5 s, détaillée < 15 s, simple < 5 s | 27/31 | 31/31 |
+| `test-produits-annules-lenteur-2911.js` | pages 1 à 4 et total = ancienne requête ; chaque CIP dans le PDF (« SAUTÉ » faute de modèle, voir plus bas) | aucun doublon, ordre alphabétique, quantités > 0, page 1 après « Rechercher » | affichage < 1,5 s (un an : 3 s), page suivante < 0,5 s, PDF < 5 s | 13/19 | 27/27 |
+| `test-suggestion-lenteur-2911.js` (bilan avant / après) | lignes écrites = liste de l'ancienne procédure (produit, grossiste, quantité, prix d'achat) ; nombre annoncé = lignes écrites | montant = quantité × prix d'achat, quantité > 0 | < 3 s | 25/28 | 37/37 |
+| `test-procedures-lecture-par-date.js` (procédures du fichier V7.6.44, appaul et capitale) | ancienne = nouvelle : mêmes lignes, même ordre | parts, cumuls, classes, plafond de 80 % ; 10 cas tirés avec une graine fixe | ≤ 100 jours < 3 s, ≤ 400 jours < 8 s, au-delà ≤ ancien + 25 % | 3/5 (appaul et capitale) | 5/5 (appaul : 18 cas, 185 044 lignes ; capitale : 246 463 lignes) |
+| `test-vente-hebdo-feuille.js` | nouvelle lecture = ancienne lecture par lots, produit par produit | valeurs ≥ 0, somme ≤ total des 28 jours / 4 | < 1 s | 11/12 (`CODE=ancien`) | 12/12 |
+| `ProduitsAnnulesPaginationCoherenceTest` (unitaire) | — | milliers de listes et de tailles de page tirées au hasard (graine fixe) : les pages mises bout à bout redonnent la liste, sans doublon ni perte ; taille 0 = tout | — | nouvelle méthode | 1/1 (suite complète : 2 757 tests, 0 échec) |
+
+Bilan de la suggestion, en base : une suggestion « is_Process » par grossiste retenu, une ligne par produit retenu,
+autant de couples produit-grossiste créés que de produits retenus sans couple, aucune autre suggestion modifiée. Le
+test retire ensuite les suggestions, leurs lignes et les couples créés (13 suggestions retirées).
+
+Cas variés :
+
+- périodes : un jour, un mois, un trimestre, un an, 3 ans, 4 ans, tout l'historique, une période sans vente, et
+  10 périodes tirées avec une graine fixe (de 1 jour à 2 ans) ;
+- tris : chiffre d'affaires, quantité, marge, quantité achetée ;
+- filtres : grossiste, famille, rayon, plusieurs filtres combinés, un caissier ;
+- emplacement de l'utilisateur, toute la pharmacie ;
+- produits déconditionnés avec leur parent, produits désactivés, liste d'un seul produit ;
+- ex aequo à la limite des 80 % ;
+- suggestion vers un seul grossiste, vers 11 grossistes, et filtrée sur une famille (9 grossistes) ;
+- 20/80 filtré sur une famille (grille, PDF, CSV, suggestion).
+
+Où chaque donnée apparaît, et quel test la compare :
+
+| Donnée | Endroits | Test |
+|---|---|---|
+| Classement ABC | grille, PDF, CSV, procédure en base, suggestion | test-abc, test-suggestion, test-procedures |
+| Liste 20/80 | grille, PDF, CSV, procédure, suggestion | test-2080, test-suggestion, test-procedures |
+| Feuille de match | grille, impression détaillée, impression simple, base | test-feuille-match, test-vente-hebdo |
+| Produits annulés | grille, total, PDF, base | test-produits-annules, ProduitsAnnulesPaginationCoherenceTest |
+| Suggestion créée | message de fin, `t_suggestion_order` et ses lignes, `t_famille_grossiste` | test-suggestion |
+
+### Limites et suites
+
+- « Créer suggestion » demande encore confirmation par `Ext.MessageBox.confirm`.
+- `inventaire/produit-annules` garde sa propre requête, qui n'a pas été reprise.
+- Le modèle `article_inventaire.jrxml` manque dans `D:\CONF\LABOREX\REPORTS` et dans le dépôt. Sur ce poste,
+  l'édition des produits annulés ne produit pas de PDF, avant comme après. Le test mesure la servlet et marque le
+  contrôle du contenu « SAUTÉ ».
+- `scr_report_pdf` pointe vers le dossier de domain1 : sur domain4, l'onglet du PDF répond 404. Le test lit alors le
+  fichier sur le disque.
+- Les codes sont coupés dans les PDF, à 10 caractères (14 pour la feuille de match simple). Le test compare sur
+  cette largeur.
+- ABC : le filtre grossiste de la barre d'outils se trouve dans « Filtres ».
+- Au-delà de 3 ans, il n'y a aucun gain : toutes les ventes sont lues.
+- L'impression détaillée de la feuille de match prend encore 5 à 12 s, à cause de la mise en page Jasper et de la
+  dernière entrée.
+- Suggestion : appaul n'a aucun produit retenu sans couple produit-grossiste. La création d'un couple reprend
+  l'ancien code, mais ce cas n'est pas exercé sur cette base.
+- 20/80 « toute la pharmacie » (emplacement vide) : aucune ligne, avant comme après, mais 0,26 s au lieu de 0,03 s.
+- Les numéros V7.6.44 et V7.6.45 sont à vérifier contre les branches des autres sessions avant la fusion.
+- Appaul a reçu par Flyway une version de V7.6.44 antérieure au seuil des 3 ans. Les procédures y ont été
+  réinstallées depuis le fichier. La somme de contrôle Flyway diffère, sans conséquence (`validateOnMigrate`
+  désactivé).

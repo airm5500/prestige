@@ -145,7 +145,7 @@ Ext.define('testextjs.controller.VingthManagerCtr', {
             codeGrossiste: null,
             codeRayon: null,
             qtyOrCa: true,
-            codeFamile: null
+            codeFamillle: null
 
         };
         const codeRayon = me.getRayons().getValue();
@@ -153,7 +153,8 @@ Ext.define('testextjs.controller.VingthManagerCtr', {
         const comboVingt = me.getComboVingt().getValue();
         const codeFamile = me.getCodeFamile().getValue();
         myProxy.setExtraParam('codeRayon', codeRayon);
-        myProxy.setExtraParam('codeFamile', codeFamile);
+        /* nom lu par la ressource (codeFamillle) : avec codeFamile, le filtre famille etait perdu (29/11) */
+        myProxy.setExtraParam('codeFamillle', codeFamile);
         myProxy.setExtraParam('codeGrossiste', codeGrossiste);
         myProxy.setExtraParam('vingtType', comboVingt);
         myProxy.setExtraParam('dtEnd', me.getDtEnd().getSubmitValue());
@@ -195,7 +196,8 @@ Ext.define('testextjs.controller.VingthManagerCtr', {
         return    {
             dtStart: me.getDtStart().getSubmitValue(),
             dtEnd: me.getDtEnd().getSubmitValue(),
-            codeFamile: codeFamile,
+            /* grille et suggestion : nom lu par la ressource ; le PDF (servlet) lit codeFamile, voir buildExportUrl */
+            codeFamillle: codeFamile,
             codeRayon: codeRayon,
             codeGrossiste: codeGrossiste,
             vingtType: comboVingt,

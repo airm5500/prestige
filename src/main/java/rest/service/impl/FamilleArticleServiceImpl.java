@@ -27,6 +27,7 @@ import java.time.Period;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import rest.service.utils.CacheEtats;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -423,10 +424,29 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
         return utilisateur.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
     }
 
+    /**
+     * Exports, edition PDF, inventaire et suggestion : reprennent les lignes que l'ecran vient d'afficher (memes
+     * parametres, moins de 5 minutes), sinon les calculent. Lenteurs du 29/11, meme principe que le calcul des gardes.
+     */
     @Override
     public List<VenteDetailsDTO> geVingtQuatreVingt(String dtStart, String dtEnd, String codeFamile, String codeRayon,
             String codeGrossiste, int start, int limit, boolean all, VingtQuatreVingtType vingtQuatreVingtType,
             Integer topN, String stockFilter, Integer stockMin) {
+        return geVingtQuatreVingt(dtStart, dtEnd, codeFamile, codeRayon, codeGrossiste, vingtQuatreVingtType, topN,
+                stockFilter, stockMin, true);
+    }
+
+    /** Etat des reponses 20/80 gardees (CacheEtats, « session » = emplacement). */
+    static final String ETAT_VINGT_QUATRE_VINGT = "vingt-quatre-vingt";
+
+    /**
+     * {@code reprendre} = false : l'ecran calcule et garde la reponse de la procedure ; true : reprise de cette
+     * reponse. Seules les lignes brutes de la procedure sont gardees (liste non modifiable) : chaque appel refait ses
+     * objets, son stock reserve, son filtre de stock et son Top N.
+     */
+    private List<VenteDetailsDTO> geVingtQuatreVingt(String dtStart, String dtEnd, String codeFamile, String codeRayon,
+            String codeGrossiste, VingtQuatreVingtType vingtQuatreVingtType, Integer topN, String stockFilter,
+            Integer stockMin, boolean reprendre) {
         List<VenteDetailsDTO> list = new ArrayList<>();
         try {
             String procedureName;
@@ -454,15 +474,24 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
             if ("ALL".equals(codeGrossiste)) {
                 codeGrossiste = "";
             }
-            Query query = getEntityManager().createNativeQuery("CALL " + procedureName + "(?, ?, ?, ?, ?, ?)");
-            query.setParameter(1, dtStart);
-            query.setParameter(2, dtEnd);
-            query.setParameter(3, emplacementCourant());
-            query.setParameter(4, codeFamile);
-            query.setParameter(5, codeRayon);
-            query.setParameter(6, codeGrossiste);
-
-            List<Object[]> resultList = query.getResultList();
+            final String procedure = procedureName, famille = codeFamile, rayon = codeRayon, grossiste = codeGrossiste,
+                    emplacement = emplacementCourant();
+            java.util.function.Supplier<List<Object[]>> calcul = () -> {
+                Query query = getEntityManager().createNativeQuery("CALL " + procedure + "(?, ?, ?, ?, ?, ?)");
+                query.setParameter(1, dtStart);
+                query.setParameter(2, dtEnd);
+                query.setParameter(3, emplacement);
+                query.setParameter(4, famille);
+                query.setParameter(5, rayon);
+                query.setParameter(6, grossiste);
+                @SuppressWarnings("unchecked")
+                List<Object[]> lignes = query.getResultList();
+                return Collections.unmodifiableList(new ArrayList<>(lignes));
+            };
+            Object[] cle = { procedure, dtStart, dtEnd, famille, rayon, grossiste };
+            List<Object[]> resultList = reprendre
+                    ? CacheEtats.editionObjet("emplacement:" + emplacement, ETAT_VINGT_QUATRE_VINGT, calcul, cle)
+                    : CacheEtats.ecranObjet("emplacement:" + emplacement, ETAT_VINGT_QUATRE_VINGT, calcul, cle);
             for (Object[] row : resultList) {
                 VenteDetailsDTO dto = new VenteDetailsDTO();
                 dto.setIntCIP((String) row[0]);
@@ -506,8 +535,9 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
     public JSONObject geVingtQuatreVingt(String dtStart, String dtEnd, String codeFamile, String codeRayon,
             String codeGrossiste, int start, int limit, VingtQuatreVingtType vingtQuatreVingtType, Integer topN,
             String stockFilter, Integer stockMin) {
-        List<VenteDetailsDTO> data = geVingtQuatreVingt(dtStart, dtEnd, codeFamile, codeRayon, codeGrossiste, start,
-                limit, false, vingtQuatreVingtType, topN, stockFilter, stockMin);
+        // l'ecran calcule toujours (et garde la reponse pour ses exports, son edition et sa suggestion)
+        List<VenteDetailsDTO> data = geVingtQuatreVingt(dtStart, dtEnd, codeFamile, codeRayon, codeGrossiste,
+                vingtQuatreVingtType, topN, stockFilter, stockMin, false);
         int total = data.size();
 
         return new JSONObject().put("total", total).put("data", new JSONArray(data));

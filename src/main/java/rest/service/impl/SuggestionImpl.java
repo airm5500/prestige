@@ -466,27 +466,59 @@ public class SuggestionImpl implements SuggestionService {
             oTFamilleGrossiste = (TFamilleGrossiste) qry.getSingleResult();
 
         } catch (Exception e) {
-            oTFamilleGrossiste = new TFamilleGrossiste(UUID.randomUUID().toString());
-            oTFamilleGrossiste.setLgFAMILLEID(lgFAMILLEID);
-            oTFamilleGrossiste.setLgGROSSISTEID(lgGROSSISTEID);
-            oTFamilleGrossiste.setDtCREATED(new Date());
-            oTFamilleGrossiste.setDtUPDATED(oTFamilleGrossiste.getDtCREATED());
-            oTFamilleGrossiste.setIntNBRERUPTURE(0);
-            oTFamilleGrossiste.setBlRUPTURE(true);
-            oTFamilleGrossiste.setStrCODEARTICLE(lgFAMILLEID.getIntCIP());
-            oTFamilleGrossiste.setIntPAF(lgFAMILLEID.getIntPAF());
-            oTFamilleGrossiste.setStrSTATUT(STATUT_ENABLE);
-            oTFamilleGrossiste.setIntPRICE(lgFAMILLEID.getIntPRICE());
-            getEmg().persist(oTFamilleGrossiste);
-
+            oTFamilleGrossiste = creerFamilleGrossiste(lgFAMILLEID, lgGROSSISTEID);
         }
 
         return oTFamilleGrossiste;
     }
 
+    private TFamilleGrossiste creerFamilleGrossiste(TFamille lgFAMILLEID, TGrossiste lgGROSSISTEID) {
+        TFamilleGrossiste oTFamilleGrossiste = new TFamilleGrossiste(UUID.randomUUID().toString());
+        oTFamilleGrossiste.setLgFAMILLEID(lgFAMILLEID);
+        oTFamilleGrossiste.setLgGROSSISTEID(lgGROSSISTEID);
+        oTFamilleGrossiste.setDtCREATED(new Date());
+        oTFamilleGrossiste.setDtUPDATED(oTFamilleGrossiste.getDtCREATED());
+        oTFamilleGrossiste.setIntNBRERUPTURE(0);
+        oTFamilleGrossiste.setBlRUPTURE(true);
+        oTFamilleGrossiste.setStrCODEARTICLE(lgFAMILLEID.getIntCIP());
+        oTFamilleGrossiste.setIntPAF(lgFAMILLEID.getIntPAF());
+        oTFamilleGrossiste.setStrSTATUT(STATUT_ENABLE);
+        oTFamilleGrossiste.setIntPRICE(lgFAMILLEID.getIntPRICE());
+        getEmg().persist(oTFamilleGrossiste);
+        return oTFamilleGrossiste;
+    }
+
     private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
             TGrossiste grossiste, int intNumber) {
-        TFamilleGrossiste familleGrossiste = findOrCreateFamilleGrossiste(famille, grossiste);
+        return initTSuggestionOrderDetail(suggestionOrder, famille, grossiste, intNumber,
+                findOrCreateFamilleGrossiste(famille, grossiste));
+    }
+
+    /**
+     * Meme ligne, couple produit-grossiste deja lu avec ceux du grossiste (lenteurs du 29/11) : un seul couple actif ->
+     * lui ; aucun -> cree, comme findOrCreateFamilleGrossiste ; plusieurs (rare : 2 sur capitale) ou lecture groupee en
+     * echec -> requete d'avant, pour garder exactement le meme choix.
+     */
+    private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+            TGrossiste grossiste, int intNumber, Map<String, List<TFamilleGrossiste>> couples) {
+        TFamilleGrossiste familleGrossiste = null;
+        if (couples != null) {
+            List<TFamilleGrossiste> actifs = couples.getOrDefault(famille.getLgFAMILLEID(), Collections.emptyList())
+                    .stream().filter(c -> STATUT_ENABLE.equals(c.getStrSTATUT())).collect(Collectors.toList());
+            if (actifs.size() == 1) {
+                familleGrossiste = actifs.get(0);
+            } else if (actifs.isEmpty()) {
+                familleGrossiste = creerFamilleGrossiste(famille, grossiste);
+            }
+        }
+        if (familleGrossiste == null) {
+            familleGrossiste = findOrCreateFamilleGrossiste(famille, grossiste);
+        }
+        return initTSuggestionOrderDetail(suggestionOrder, famille, grossiste, intNumber, familleGrossiste);
+    }
+
+    private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+            TGrossiste grossiste, int intNumber, TFamilleGrossiste familleGrossiste) {
         TSuggestionOrderDetails orderDetails = new TSuggestionOrderDetails();
         orderDetails.setLgSUGGESTIONORDERDETAILSID(UUID.randomUUID().toString());
         orderDetails.setLgSUGGESTIONORDERID(suggestionOrder);
@@ -747,6 +779,11 @@ public class SuggestionImpl implements SuggestionService {
         Map<String, List<VenteDetailsDTO>> groupingByGrossisteId = datas.stream()
                 .filter(o -> StringUtils.isNotEmpty(o.getTypeVente()))
                 .collect(Collectors.groupingBy(VenteDetailsDTO::getTypeVente));
+        /*
+         * lenteurs du 29/11 : fiches et couples produit-grossiste lus par lots (500 par requete) au lieu de trois
+         * requetes par produit ; memes regles d'exclusion et meme couple retenu
+         */
+        prechargerProduits(datas.stream().map(VenteDetailsDTO::getLgFAMILLEID).collect(Collectors.toList()));
         groupingByGrossisteId.forEach((k, v) -> {
             TGrossiste oGrossiste = getEmg().find(TGrossiste.class, k);
             if (oGrossiste == null) {
@@ -754,11 +791,13 @@ public class SuggestionImpl implements SuggestionService {
                         o -> ajouterProduitIgnore(detailIgnores, ignores, o.getLgFAMILLEID(), "Grossiste introuvable"));
                 return;
             }
+            Map<String, List<TFamilleGrossiste>> couples = couplesDuGrossiste(oGrossiste,
+                    v.stream().map(VenteDetailsDTO::getLgFAMILLEID).collect(Collectors.toList()));
             Map<TFamille, Integer> eligibles = new LinkedHashMap<>();
             v.forEach(o -> {
                 try {
                     TFamille oFamille = getEmg().find(TFamille.class, o.getLgFAMILLEID());
-                    String motif = motifExclusionSuggestion(oFamille, oGrossiste);
+                    String motif = motifExclusionSuggestion(oFamille, oGrossiste, couples);
                     if (motif != null) {
                         ajouterProduitIgnore(detailIgnores, ignores, o.getLgFAMILLEID(), motif);
                         return;
@@ -777,7 +816,7 @@ public class SuggestionImpl implements SuggestionService {
             LongAdder lignes = new LongAdder();
             eligibles.forEach((oFamille, qte) -> {
                 try {
-                    initTSuggestionOrderDetail(suggestionOrder, oFamille, oGrossiste, qte);
+                    initTSuggestionOrderDetail(suggestionOrder, oFamille, oGrossiste, qte, couples);
                     count.increment();
                     lignes.increment();
                 } catch (Exception e) {
@@ -796,6 +835,56 @@ public class SuggestionImpl implements SuggestionService {
     private int quantiteASuggererReappro(TFamille oFamille) {
         Integer qteReappro = oFamille.getIntQTEREAPPROVISIONNEMENT();
         return (qteReappro != null && qteReappro > 0) ? qteReappro : 1;
+    }
+
+    private String motifExclusionSuggestion(TFamille famille, TGrossiste grossiste,
+            Map<String, List<TFamilleGrossiste>> couples) {
+        if (famille == null || !STATUT_ENABLE.equals(famille.getStrSTATUT()) || couples == null) {
+            return motifExclusionSuggestion(famille, grossiste);
+        }
+        List<TFamilleGrossiste> liste = couples.getOrDefault(famille.getLgFAMILLEID(), Collections.emptyList());
+        if (!liste.isEmpty() && liste.stream().noneMatch(c -> STATUT_ENABLE.equals(c.getStrSTATUT()))) {
+            return "Couple produit-grossiste désactivé";
+        }
+        return null;
+    }
+
+    private static final int LOT = 500;
+
+    /** Lecture groupee des fiches : les em.find qui suivent les trouvent sans requete. */
+    private void prechargerProduits(Collection<String> ids) {
+        List<String> liste = ids.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        try {
+            for (int i = 0; i < liste.size(); i += LOT) {
+                getEmg().createQuery("SELECT f FROM TFamille f WHERE f.lgFAMILLEID IN :ids", TFamille.class)
+                        .setParameter("ids", liste.subList(i, Math.min(i + LOT, liste.size()))).getResultList();
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, null, e);
+        }
+    }
+
+    /**
+     * Tous les couples (tout statut) des produits donnes pour ce grossiste, par produit. null si la lecture echoue :
+     * chaque produit est alors lu comme avant.
+     */
+    private Map<String, List<TFamilleGrossiste>> couplesDuGrossiste(TGrossiste grossiste, Collection<String> ids) {
+        List<String> liste = ids.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        Map<String, List<TFamilleGrossiste>> couples = new java.util.HashMap<>();
+        try {
+            for (int i = 0; i < liste.size(); i += LOT) {
+                getEmg().createQuery(
+                        "SELECT t FROM TFamilleGrossiste t WHERE t.lgGROSSISTEID.lgGROSSISTEID = :g AND t.lgFAMILLEID.lgFAMILLEID IN :ids",
+                        TFamilleGrossiste.class).setParameter("g", grossiste.getLgGROSSISTEID())
+                        .setParameter("ids", liste.subList(i, Math.min(i + LOT, liste.size()))).getResultList()
+                        .forEach(c -> couples
+                                .computeIfAbsent(c.getLgFAMILLEID().getLgFAMILLEID(), x -> new ArrayList<>()).add(c));
+            }
+            return couples;
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, null, e);
+            return null;
+        }
     }
 
     private String motifExclusionSuggestion(TFamille famille, TGrossiste grossiste) {

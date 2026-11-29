@@ -95,8 +95,9 @@ Ext.define('testextjs.controller.ProuduitsVenteAnnulesCtr', {
 
     doSearch: function () {
         const me = this;
-
-        me.getItemGrid().getStore().load({
+        // nouvelle recherche : page 1 (avant, la page courante etait gardee et une periode plus courte tombait sur une
+        // page vide) ; lenteurs du 29/11
+        me.getItemGrid().getStore().loadPage(1, {
             params: {
                 userId: me.getUserComboField().getValue(),
                 dtStart: me.getStartDateField().getSubmitValue(),
