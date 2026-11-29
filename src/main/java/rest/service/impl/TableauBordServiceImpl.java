@@ -49,6 +49,10 @@ public class TableauBordServiceImpl implements TableauBordService {
     @EJB
     private OrdonnanceRenouvellementService renouvellementService;
 
+    /* plan du 09/11, point 6 : le taux de rupture du menu Prevision, memes parametres, meme calcul */
+    @EJB
+    private rest.service.PrevisionCommandeService prevision;
+
     /* ------------------------------------------------------------------ outils */
 
     private static Timestamp ts(LocalDate d) {
@@ -162,6 +166,10 @@ public class TableauBordServiceImpl implements TableauBordService {
                     .put("bl", n(at(a, 3))).put("mode", achatsDateBl ? "bl" : "saisie"));
 
             o.put("ruptures", ruptures(joursRupture, emplacementId));
+            JSONObject tr = prevision.tauxRupture(emplacementId, 0);
+            o.getJSONObject("ruptures").put("taux", tr.getDouble("taux")).put("frequents", tr.getInt("frequents"))
+                    .put("frequentsAZero", tr.getInt("ruptures")).put("mois", tr.getInt("mois"))
+                    .put("moisVente", tr.getInt("moisVente")).put("quantiteMin", tr.getInt("quantiteMin"));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "tableau de bord : tuiles", e);
             o.put("erreur", true);
@@ -183,7 +191,20 @@ public class TableauBordServiceImpl implements TableauBordService {
             + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = x.famille AND s.lg_EMPLACEMENT_ID = ?1 AND s.int_NUMBER_AVAILABLE <= 0"
             + " JOIN t_famille f ON f.lg_FAMILLE_ID = x.famille AND f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0";
 
+    /*
+     * lenteurs d'appaul (12/11) : les tuiles et les alertes, demandees ensemble a l'ouverture et par « Actualiser »,
+     * faisaient chacune ce calcul (jusqu'a 2,4 s). Le second appel reprend le resultat du premier s'il a moins de 20 s,
+     * ou l'attend s'il est en cours.
+     */
+    private static final CalculPartage<String> RUPTURES_PARTAGEES = new CalculPartage<>(20_000L);
+
     private JSONObject ruptures(int jours, String emplacementId) {
+        /* copie a chaque appel : les tuiles ajoutent le taux de rupture a l'objet rendu */
+        return new JSONObject(RUPTURES_PARTAGEES.obtenir(jours + "|" + emplacementId + "|" + LocalDate.now(),
+                () -> calculerRuptures(jours, emplacementId).toString()));
+    }
+
+    private JSONObject calculerRuptures(int jours, String emplacementId) {
         Object[] r = ligne(
                 "SELECT COUNT(*), COALESCE(SUM(CASE WHEN r.derniere >= ?3 THEN 1 ELSE 0 END), 0) FROM (" + RUPTURES
                         + ") r",
@@ -408,9 +429,23 @@ public class TableauBordServiceImpl implements TableauBordService {
             + " FROM t_bon_livraison_detail bd JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = bd.lg_BON_LIVRAISON_ID"
             + " JOIN t_famille f ON f.lg_FAMILLE_ID = bd.lg_FAMILLE_ID LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = bd.lg_GROSSISTE_ID"
             + " WHERE b.str_STATUT = 'is_Closed' AND b.dt_UPDATED >= ?1 AND f.str_STATUT = 'enable'"
-            + " GROUP BY f.lg_FAMILLE_ID, f.str_NAME, f.int_CIP) x WHERE NOT EXISTS (SELECT 1 FROM t_preenregistrement_detail d"
-            + " JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE d.lg_FAMILLE_ID = x.famille"
-            + " AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND p.dt_UPDATED >= x.entree)";
+            + " GROUP BY f.lg_FAMILLE_ID, f.str_NAME, f.int_CIP) x"
+            /*
+             * lenteurs d'appaul (12/11) : la derniere vente est cherchee parmi les ventes de la periode seulement
+             * (index de date), et non plus dans tout l'historique de chaque article (NOT EXISTS par article : 3 ans de
+             * lignes relues, 2,7 a 6,4 s). Meme resultat : l'entree est toujours dans la periode, donc une vente
+             * posterieure a l'entree l'est aussi.
+             */
+            + " LEFT JOIN (SELECT d.lg_FAMILLE_ID famille, MAX(p.dt_UPDATED) derniere FROM t_preenregistrement p"
+            + "   STRAIGHT_JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID"
+            + "   WHERE p.dt_UPDATED >= ?1 AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0"
+            + "   GROUP BY d.lg_FAMILLE_ID) v ON v.famille = x.famille"
+            + " WHERE v.derniere IS NULL OR v.derniere < x.entree";
+
+    /**
+     * Sans materialisation laterale : MariaDB relirait les ventes article par article (meme reglage que la balance).
+     */
+    private static final String SANS_LATERAL = "SET STATEMENT optimizer_switch='split_materialized=off' FOR ";
 
     @Override
     public JSONObject alertes(int moisPeremption, int joursRupture, int joursRenouvellement, int joursSuggestion,
@@ -424,7 +459,7 @@ public class TableauBordServiceImpl implements TableauBordService {
         JSONObject o = alertesSansNonVendus(moisPeremption, joursRupture, joursRenouvellement, joursSuggestion,
                 emplacementId);
         try {
-            Object[] nv = ligne("SELECT COUNT(*) FROM (" + NON_VENDUS + ") n",
+            Object[] nv = ligne(SANS_LATERAL + "SELECT COUNT(*) FROM (" + NON_VENDUS + ") n",
                     ts(LocalDate.now().minusDays(Math.max(1, joursNonVendus))));
             o.put("nonVendus", new JSONObject().put("produits", n(at(nv, 0))).put("jours", joursNonVendus));
         } catch (Exception e) {
@@ -463,10 +498,12 @@ public class TableauBordServiceImpl implements TableauBordService {
                 renouv = 0;
             }
             o.put("renouvellements", new JSONObject().put("patients", renouv).put("jours", joursRenouvellement));
-            Object[] av = ligne(
-                    "SELECT COUNT(*) FROM t_preenregistrement p WHERE p.b_IS_AVOIR = 1 AND p.str_STATUT = 'is_Closed'"
-                            + " AND p.b_IS_CANCEL = 0 AND p.dt_CLOTURE_AVOIR IS NULL");
+            /* retours du 22/11 (lot 10) : date du plus ancien, debut de la periode de la fenetre des avoirs en cours */
+            Object[] av = ligne("SELECT COUNT(*), DATE_FORMAT(MIN(p.dt_UPDATED), '%Y-%m-%d') FROM t_preenregistrement p"
+                    + " WHERE p.b_IS_AVOIR = 1 AND p.str_STATUT = 'is_Closed'"
+                    + " AND p.b_IS_CANCEL = 0 AND p.dt_CLOTURE_AVOIR IS NULL");
             o.put("avoirs", n(at(av, 0)));
+            o.put("avoirsDepuis", at(av, 1) == null ? JSONObject.NULL : String.valueOf(at(av, 1)));
             /* Retours du 06/10 : articles en stock negatif a l'emplacement (actifs). */
             Object[] ng = ligne(
                     "SELECT COUNT(*) FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
@@ -485,6 +522,47 @@ public class TableauBordServiceImpl implements TableauBordService {
         return alerteListe(type, moisPeremption, joursRupture, 30, emplacementId, limite);
     }
 
+    /** Debut de la periode des articles crees : minuit, il y a « jours » jours (1 = aujourd'hui seulement). */
+    static Timestamp debutCrees(int jours) {
+        return Timestamp.valueOf(LocalDate.now().minusDays(Math.max(1, jours) - 1L).atStartOfDay());
+    }
+
+    @Override
+    public JSONObject produitsCrees(int jours, int limite) {
+        JSONObject o = new JSONObject().put("jours", Math.max(1, jours));
+        JSONArray a = new JSONArray();
+        try {
+            Timestamp debut = debutCrees(jours);
+            List<Object[]> n = lignes("SELECT COUNT(*), 0 FROM t_famille f WHERE f.dt_CREATED >= ?1", debut);
+            o.put("nombre", n.isEmpty() ? 0 : n(n.get(0)[0]));
+            List<Object[]> lus = lignes("SELECT f.int_CIP, f.str_NAME, f.dt_CREATED, f.int_PRICE, g.str_LIBELLE,"
+                    + " f.lg_FAMILLE_ID, f.str_STATUT"
+                    + " FROM t_famille f LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
+                    + " WHERE f.dt_CREATED >= ?1 ORDER BY f.dt_CREATED DESC, f.int_CIP LIMIT " + Math.max(1, limite),
+                    debut);
+            /* meme auteur que la fiche article : notification, sinon journal (retours du 23/11) */
+            List<CreateurArticle.Fiche> fiches = new ArrayList<>();
+            for (Object[] r : lus) {
+                fiches.add(new CreateurArticle.Fiche(t(r[5]), t(r[0]), t(r[1]), (Timestamp) r[2]));
+            }
+            java.util.Map<String, String> auteurs = CreateurArticle.auteurs(em, fiches);
+            for (Object[] r : lus) {
+                Timestamp c = (Timestamp) r[2];
+                a.put(new JSONObject().put("cip", t(r[0])).put("libelle", t(r[1]))
+                        .put("creeLe",
+                                c == null ? ""
+                                        : c.toLocalDateTime().format(
+                                                java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
+                        .put("prix", n(r[3])).put("grossiste", t(r[4]))
+                        .put("creePar", auteurs.getOrDefault(t(r[5]), "")).put("actif", "enable".equals(t(r[6]))));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Articles crees non lus", e);
+            o.put("erreur", true);
+        }
+        return o.put("data", a);
+    }
+
     @Override
     public JSONObject alerteListe(String type, int moisPeremption, int joursRupture, int joursNonVendus,
             String emplacementId, int limite) {
@@ -493,7 +571,7 @@ public class TableauBordServiceImpl implements TableauBordService {
         int max = limite <= 0 ? 500 : limite;
         try {
             if ("nonvendus".equals(type)) {
-                for (Object[] r : lignes(NON_VENDUS + " ORDER BY x.entree ASC LIMIT " + max,
+                for (Object[] r : lignes(SANS_LATERAL + NON_VENDUS + " ORDER BY x.entree ASC LIMIT " + max,
                         ts(LocalDate.now().minusDays(Math.max(1, joursNonVendus))))) {
                     Timestamp e = (Timestamp) r[3];
                     a.put(new JSONObject().put("libelle", t(r[1])).put("cip", t(r[2]))
@@ -510,6 +588,15 @@ public class TableauBordServiceImpl implements TableauBordService {
                                     dv != null && !dv.toLocalDateTime().toLocalDate()
                                             .isBefore(LocalDate.now().minusDays(Math.max(1, joursRupture))))
                             .put("grossiste", t(r[3])));
+                }
+            } else if ("tauxRupture".equals(type)) {
+                /* plan du 09/11, point 6 : les produits comptes par le taux de rupture (meme liste que la Prevision) */
+                JSONArray l = prevision.tauxRupture(emplacementId, max).getJSONArray("liste");
+                for (int i = 0; i < l.length(); i++) {
+                    JSONObject x = l.getJSONObject(i);
+                    a.put(new JSONObject().put("libelle", x.optString("nom")).put("cip", x.optString("cip"))
+                            .put("vendus", x.optLong("vendus")).put("moisVendus", x.optInt("moisVendus"))
+                            .put("rayon", x.optInt("rayon")));
                 }
             } else if ("peremptions".equals(type)) {
                 for (Object[] r : lignes(

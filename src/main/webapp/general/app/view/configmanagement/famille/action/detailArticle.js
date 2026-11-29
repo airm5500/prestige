@@ -295,7 +295,10 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
         parentview: '',
         mode: '',
         titre: '',
-        produitId: null
+        produitId: null,
+        /* retour du 12/11 (lenteurs appaul) : odatasource est deja la fiche complete (produits/{id}, meme calcul que
+           fiche?produitId=) ; la fenetre la reprend au lieu de refaire le calcul. */
+        ficheComplete: false
     },
     initComponent: function () {
         // Une seule fenetre de detail a la fois : un nouveau clic remplace la
@@ -306,7 +309,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
         winDetailArticleOuverte = null;
         // Nettoyage des IDs globaux partages avec d'autres vues (evite duplicate id)
         var sharedIds = [
-            'lg_ZONE_GEO_ID', 'lg_FAMILLEARTICLE_ID', 'lg_CODE_ACTE_ID', 'lg_CODE_GESTION_ID',
+            'detail_lg_ZONE_GEO_ID', 'lg_FAMILLEARTICLE_ID', 'lg_CODE_ACTE_ID', 'lg_CODE_GESTION_ID',
             'lg_TYPEETIQUETTE_ID', 'int_CIP', 'str_DESCRIPTION', 'int_EAN13',
             'int_PRICE', 'int_PAF', 'int_PAT', 'int_PRICE_TIPS', 'int_TAUX_MARQUE',
             'str_CODE_REMISE', 'str_CODE_TAUX_REMBOURSEMENT', 'int_T', 'str_CODE_TVA',
@@ -354,10 +357,11 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
 
         });
 
+        /* demande du 12/11 : chargees a l'ouverture ou a la demande, selon KEY_FICHE_VENTES_MOIS_A_LA_DEMANDE (voir plus bas) */
         var store_statVente = new Ext.data.Store({
             model: 'testextjs.model.modelStatVente',
             pageSize: itemsPerPage,
-            autoLoad: true,
+            autoLoad: false,
             sorters: [{
                     property: 'int_YEAR',
                     // Annee en cours en premier, puis les precedentes
@@ -460,14 +464,34 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                             // Bandeau d'identification de l'article. Retour du 31/10 : sur un petit ecran, le nom
                             // (hbox) etait reduit a presque rien et passait sous « Péremption proche » ; les zones
                             // vont maintenant a la ligne quand la place manque (flex CSS), le nom garde sa largeur.
+                            // Demande du 25/11 : toutes les donnees sur une ligne, deux au plus sur un petit ecran.
+                            // ExtJS range les donnees dans un conteneur interieur (x-autocontainer-innerCt, en
+                            // table-cell) : le flex du bandeau ne s'y appliquait pas, chaque donnee prenait sa ligne.
+                            // Le flex est pose sur ce conteneur (feuille de style ci-dessous) ; chaque donnee garde
+                            // sa largeur utile.
                             xtype: 'container',
                             itemId: 'bandeauArticle',
+                            cls: 'bandeau-article',
                             layout: 'auto',
                             padding: '6 12',
                             margin: '0 0 10 0',
-                            style: 'background:#f4f8fb;border:1px solid #dbe4ec;border-radius:6px;display:flex;flex-wrap:wrap;'
-                                    + 'align-items:center;column-gap:20px;row-gap:4px;',
+                            style: 'background:#f4f8fb;border:1px solid #dbe4ec;border-radius:6px;',
                             defaultType: 'displayfield',
+                            listeners: {
+                                beforerender: function () {
+                                    if (!document.getElementById('style-bandeau-article')) {
+                                        Ext.util.CSS.createStyleSheet(
+                                                // ExtJS 4.2 ne pose pas de classe sur ces deux enveloppes : on les vise par
+                                                // la fin de leur id (« -outerCt », « -innerCt »).
+                                                '.bandeau-article>[id$="-outerCt"]{display:block!important;width:100%!important;height:auto!important}'
+                                                + '.bandeau-article>[id$="-outerCt"]>[id$="-innerCt"]{display:flex!important;flex-wrap:wrap;align-items:center;'
+                                                + 'column-gap:22px;row-gap:4px;width:auto!important;height:auto!important;box-sizing:border-box}'
+                                                + '.bandeau-article [id$="-innerCt"]>.x-field{flex:0 0 auto;margin:0!important;width:auto!important}'
+                                                + '.bandeau-article .x-form-display-field{white-space:nowrap}',
+                                                'style-bandeau-article');
+                                    }
+                                }
+                            },
                             items: [
                                 {
                                     hideLabel: true,
@@ -480,8 +504,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                     hideLabel: true,
                                     name: 'str_DESCRIPTION',
                                     id: 'str_DESCRIPTION',
-                                    fieldStyle: 'color:#2b2b2b;font-weight:bold;font-size:17px',
-                                    style: 'flex:1 1 260px;min-width:220px'
+                                    fieldStyle: 'color:#2b2b2b;font-weight:bold;font-size:17px'
                                 },
                                 {
                                     // Date de peremption la plus proche (lot en stock, sinon date de la fiche) :
@@ -489,8 +512,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                     hideLabel: true,
                                     name: 'peremption_proche_detail',
                                     id: 'peremption_proche_detail',
-                                    hidden: true,
-                                    style: 'flex:0 1 auto;max-width:430px'
+                                    hidden: true
                                 },
                                 {
                                     fieldLabel: 'EAN 13',
@@ -498,8 +520,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                     labelStyle: 'color:#7a7a7a;font-size:13px',
                                     name: 'int_EAN13',
                                     id: 'int_EAN13',
-                                    fieldStyle: 'color:#555555;font-size:14px',
-                                    width: 230
+                                    fieldStyle: 'color:#555555;font-size:14px'
                                 },
                                 {
                                     // Code EAN fabricant : affiche seulement. Retour du 15/10 : il se saisit a la
@@ -508,8 +529,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                     labelWidth: 90,
                                     labelStyle: 'color:#7a7a7a;font-size:13px',
                                     id: 'eanFabricantDetail',
-                                    fieldStyle: 'color:#555555;font-size:14px',
-                                    width: 260
+                                    fieldStyle: 'color:#555555;font-size:14px'
                                 },
                                 {
                                     fieldLabel: 'Classe ABC',
@@ -518,7 +538,6 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                     name: 'classe_abc_detail',
                                     id: 'classe_abc_detail',
                                     fieldStyle: 'color:#1a3fc4;font-weight:bold;font-size:17px',
-                                    width: 170,
                                     value: 'Non classe'
                                 }
                             ]
@@ -559,7 +578,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                         {
                                             fieldLabel: 'Emplacement',
                                             name: 'lg_ZONE_GEO_ID',
-                                            id: 'lg_ZONE_GEO_ID'
+                                            id: 'detail_lg_ZONE_GEO_ID'
                                         },
                                         {
                                             fieldLabel: 'Famille',
@@ -592,6 +611,17 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                             name: 'int_T',
                                             id: 'int_T',
                                             fieldStyle: 'color:red;font-weight:bold;font-size:13.5px'
+                                        },
+                                        {
+                                            // Plan du 14/11, point 7 : visibles dans le detail (itemId, pas d'id global)
+                                            fieldLabel: 'Ordonnancier',
+                                            itemId: 'detail_ordonnancier',
+                                            value: ''
+                                        },
+                                        {
+                                            fieldLabel: 'Produit sensible',
+                                            itemId: 'detail_sensible',
+                                            value: ''
                                         },
                                         {
                                             fieldLabel: 'Quantite.Detail/Article',
@@ -707,6 +737,13 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                             name: 'dt_LAST_INVENTAIRE',
                                             id: 'dt_LAST_INVENTAIRE',
                                             fieldStyle: 'color:green;font-weight:bold;font-size:13.5px'
+                                        },
+                                        {
+                                            /* retour du 22/11 (lot 9) : date de creation de la fiche et son auteur */
+                                            fieldLabel: 'Créé le',
+                                            name: 'dt_CREATION_FICHE',
+                                            id: 'dt_CREATION_FICHE',
+                                            fieldStyle: 'color:#14303a;font-weight:bold;font-size:13px'
                                         }
                                     ]
                                 },
@@ -1211,6 +1248,20 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                             margin: '0 0 5 0',
                             store: store_statVente,
                             height: 200,
+                            /* KEY_FICHE_VENTES_MOIS_A_LA_DEMANDE = 1 : le bouton remplace le chargement a l'ouverture */
+                            tbar: {
+                                itemId: 'barreVentesMois',
+                                hidden: true,
+                                items: [{
+                                        xtype: 'button',
+                                        itemId: 'afficherVentesMois',
+                                        text: 'Afficher les ventes par mois',
+                                        handler: function (b) {
+                                            b.up('toolbar').hide();
+                                            store_statVente.load();
+                                        }
+                                    }]
+                            },
                             columns: [
                                 {
                                     header: 'Année',
@@ -1413,6 +1464,26 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
             }
         });
         winDetailArticleOuverte = win;
+        /*
+         * Lenteurs d'appaul (12/11) : les ventes par mois d'un article tres vendu prennent 4,9 s. Parametre
+         * KEY_FICHE_VENTES_MOIS_A_LA_DEMANDE : 1 = chargees au clic sur « Afficher les ventes par mois » ; 0, absent
+         * ou illisible = chargees a l'ouverture, comme avant.
+         */
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_FICHE_VENTES_MOIS_A_LA_DEMANDE',
+            callback: function (options, succes, response) {
+                if (win.isDestroyed) {
+                    return;
+                }
+                const r = succes ? (Ext.JSON.decode(response.responseText, true) || {}) : {};
+                const barre = Ext.getCmp('gridpanelStatVenteID') ? Ext.getCmp('gridpanelStatVenteID').down('#barreVentesMois') : null;
+                if (r.success === true && String(r.data).trim() === '1' && barre) {
+                    barre.show();
+                } else {
+                    store_statVente.load();
+                }
+            }
+        });
         // Les ventes mensuelles peuvent arriver AVANT que la fenetre soit rendue :
         // dans ce cas 'datachanged' est deja passe, on trace les courbes ici.
         win.on('afterrender', function () {
@@ -1425,7 +1496,18 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
             // Masque de chargement : la fiche s'affiche des l'ouverture et se
             // remplit a l'arrivee de la reponse, sans etat "vide" trompeur.
             win.setLoading('Chargement de la fiche...');
-            this.loadArticle(this.getProduitId());
+            const fiche = this.getOdatasource();
+            if (this.getFicheComplete() && fiche && fiche.lg_FAMILLE_ID === this.getProduitId()) {
+                const me = this;
+                Ext.defer(function () {
+                    if (winDetailArticleOuverte && !winDetailArticleOuverte.isDestroyed) {
+                        winDetailArticleOuverte.setLoading(false);
+                        me.updateCmp(fiche);
+                    }
+                }, 1);
+            } else {
+                this.loadArticle(this.getProduitId());
+            }
         }
 
     },
@@ -1467,8 +1549,28 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
             f.setValue(rec.codeEanFabriquant ? Ext.String.htmlEncode(rec.codeEanFabriquant) : 'aucun');
         }
     },
+    /** Plan du 14/11, point 7 : Ordonnancier et Produit sensible, en clair (Oui en rouge, Non). */
+    afficherOrdonnancier: function (rec) {
+        const fenetre = (typeof winDetailArticleOuverte !== 'undefined' && winDetailArticleOuverte && !winDetailArticleOuverte.isDestroyed)
+            ? winDetailArticleOuverte : null;
+        [['detail_ordonnancier', rec.scheduled], ['detail_sensible', rec.sensible]].forEach(function (c) {
+            const champs = fenetre ? fenetre.query('#' + c[0]) : Ext.ComponentQuery.query('#' + c[0]);
+            const f = champs[champs.length - 1];
+            if (f && !f.isDestroyed) {
+                f.setValue(c[1] === true ? '<span style="color:#c0392b;font-weight:bold">Oui</span>' : 'Non');
+            }
+        });
+    },
+    /*
+     * Journal de capitale du 15/11 (n° 18, « Ext.getCmp(...) is undefined ») : la fiche arrivait apres la fermeture de
+     * sa fenetre et remplissait des champs detruits ; si une autre fiche avait ete ouverte entre-temps, elle recevait
+     * les valeurs du premier article. La reponse n'est appliquee qu'a la fenetre qui l'a demandee, encore ouverte.
+     */
     loadArticle: function (produitId) {
-        const me = this;
+        const me = this, fenetre = winDetailArticleOuverte;
+        const encoreOuverte = function () {
+            return !!fenetre && !fenetre.isDestroyed && winDetailArticleOuverte === fenetre;
+        };
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/produit-search/fiche',
@@ -1478,9 +1580,10 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
             },
 
             success: function (response, options) {
-                if (winDetailArticleOuverte && !winDetailArticleOuverte.isDestroyed) {
-                    winDetailArticleOuverte.setLoading(false);
+                if (!encoreOuverte()) {
+                    return;
                 }
+                fenetre.setLoading(false);
                 const result = Ext.JSON.decode(response.responseText, true);
 
                 const produit = result && result.results ? result.results[0] : null;
@@ -1489,8 +1592,8 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                 }
             },
             failure: function () {
-                if (winDetailArticleOuverte && !winDetailArticleOuverte.isDestroyed) {
-                    winDetailArticleOuverte.setLoading(false);
+                if (encoreOuverte()) {
+                    fenetre.setLoading(false);
                 }
             }
 
@@ -1501,6 +1604,14 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
      * Date de derniere vente accompagnee d'une lecture immediate : « 01/08/2025 14:20 (non vendu depuis 32
      * jours) » en rouge, « vendu aujourd'hui » en vert, « jamais vendu » en rouge.
      */
+    /** « 12/03/2026 09:14 par Awa KONE » ; auteur inconnu (fiche ancienne ou importee) : la date seule. */
+    texteCreation: function (date, auteur) {
+        var d = Ext.String.htmlEncode(String(date || ''));
+        if (!d) {
+            return '<span style="color:#999;font-weight:normal">—</span>';
+        }
+        return auteur ? d + ' <span style="color:#6b8089;font-weight:normal">par</span> ' + Ext.String.htmlEncode(String(auteur)) : d;
+    },
     texteDerniereVente: function (valeur) {
         if (!valeur) {
             return '<span style="color:#c0392b;">Jamais vendu</span>';
@@ -1637,12 +1748,14 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
         Ext.getCmp('int_QTE_REAPPROVISIONNEMENT').setValue(rec.int_QTE_REAPPROVISIONNEMENT);
         Ext.getCmp('str_CODE_REMISE').setValue(rec.str_CODE_REMISE);
         Ext.getCmp('dt_LAST_INVENTAIRE').setValue(rec.dt_LAST_INVENTAIRE);
+        Ext.getCmp('dt_CREATION_FICHE').setValue(this.texteCreation(rec.dt_CREATED, rec.str_CREE_PAR));
         Ext.getCmp('dt_LAST_ENTREE').setValue(rec.dt_LAST_ENTREE);
         Ext.getCmp('dt_DATE_LIVRAISON').setValue(rec.dt_DATE_LIVRAISON);
         Ext.getCmp('dt_LAST_VENTE').setValue(this.texteDerniereVente(rec.dt_LAST_VENTE));
         this.afficherPeremptionProche(rec.dt_PEREMPTION_PROCHE, rec.lot_PEREMPTION_PROCHE, rec.qte_PEREMPTION_PROCHE);
         Ext.getCmp('str_CODE_TVA').setValue(rec.lg_CODE_TVA_ID);
         Ext.getCmp('int_T').setValue(rec.int_T);
+        this.afficherOrdonnancier(rec);
         Ext.getCmp('int_TAUX_MARQUE').setValue(tauxMarqueFiche(rec.int_PRICE, rec.int_PAF, rec.int_TAUX_MARQUE));
         Ext.getCmp('int_PAF').setValue(formatMillier(rec.int_PAF));
         Ext.getCmp('int_PAT').setValue(rec.int_PAT);
@@ -1653,7 +1766,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
         Ext.getCmp('int_Q1_SEUIL_REAPPRO').setValue(rec.int_Q1_SEUIL_REAPPRO);
         Ext.getCmp('int_Q2_QTE_REAPPRO').setValue(rec.int_Q2_QTE_REAPPRO);
         Ext.getCmp('lg_FAMILLEARTICLE_ID').setValue(rec.lg_FAMILLEARTICLE_ID);
-        Ext.getCmp('lg_ZONE_GEO_ID').setValue(rec.lg_ZONE_GEO_ID);
+        Ext.getCmp('detail_lg_ZONE_GEO_ID').setValue(rec.lg_ZONE_GEO_ID);
         Ext.getCmp('str_DESCRIPTION').setValue(rec.str_DESCRIPTION);
         Ext.getCmp('int_CIP').setValue(rec.int_CIP);
         Ext.getCmp('int_QTEDETAIL').setValue(rec.int_NUMBERDETAIL);

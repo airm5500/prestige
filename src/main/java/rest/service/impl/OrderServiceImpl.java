@@ -72,19 +72,6 @@ public class OrderServiceImpl implements OrderService {
         return em;
     }
 
-    private TFamilleStock getTProductItemStock(String produitId, String emp) {
-        try {
-            TypedQuery<TFamilleStock> q = getEmg().createQuery(
-                    "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID = ?1 AND t.lgFAMILLEID.strSTATUT='enable'  AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND t.strSTATUT ='enable' ",
-                    TFamilleStock.class).setParameter(1, produitId).setParameter(2, emp);
-            q.setMaxResults(1);
-            return q.getSingleResult();
-        } catch (Exception e) {
-            return null;
-        }
-
-    }
-
     private TFamilleStock getTProductItemStock(String produitId) {
         try {
             TypedQuery<TFamilleStock> q = getEmg().createQuery(
@@ -96,6 +83,24 @@ public class OrderServiceImpl implements OrderService {
             return null;
         }
 
+    }
+
+    /** Stock actif de l'emplacement de chaque produit actif des lignes, en requetes de 500 produits au plus. */
+    private Map<String, TFamilleStock> stocksDesProduits(List<TOrderDetail> lignes, String emp) {
+        List<String> produits = lignes.stream().map(d -> d.getLgFAMILLEID().getLgFAMILLEID()).distinct()
+                .collect(Collectors.toList());
+        Map<String, TFamilleStock> stocks = new java.util.HashMap<>();
+        for (int i = 0; i < produits.size(); i += 500) {
+            List<TFamilleStock> lus = getEmg().createQuery(
+                    "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID IN :produits AND t.lgFAMILLEID.strSTATUT='enable'  AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = :emp AND t.strSTATUT ='enable' ",
+                    TFamilleStock.class)
+                    .setParameter("produits", produits.subList(i, Math.min(i + 500, produits.size())))
+                    .setParameter("emp", emp).getResultList();
+            for (TFamilleStock t : lus) {
+                stocks.putIfAbsent(t.getLgFAMILLEID().getLgFAMILLEID(), t);
+            }
+        }
+        return stocks;
     }
 
     @Override
@@ -148,9 +153,17 @@ public class OrderServiceImpl implements OrderService {
         /* retours du 08/10 (11) : bon de livraison valorise PharmaML choisi -> quantites recues pre-remplies */
         String blvId = StringUtils.trimToNull(params.getRefTwo());
         Map<String, Integer> livrees = BlvPharmaMl.quantitesLivrees(getEmg(), blvId);
+        /*
+         * Journal de Pontmain (13/11, creerbl bloque 32 s) : lire le stock ligne par ligne faisait reverifier par
+         * Hibernate, a chaque lecture, tout ce que la boucle avait deja cree, d'ou un temps qui croit comme le carre du
+         * nombre de lignes. Les stocks de la commande sont lus une fois, avant la boucle, avec la meme regle (produit
+         * actif, stock actif de l'emplacement) ; la boucle ne cree ni ne modifie aucun stock, et les entites lues sont
+         * celles que la lecture ligne par ligne rendait.
+         */
+        Map<String, TFamilleStock> stocks = stocksDesProduits(listTOrderDetail, emp);
         for (TOrderDetail d : listTOrderDetail) {
             TFamille famille = d.getLgFAMILLEID();
-            TFamilleStock stock = getTProductItemStock(famille.getLgFAMILLEID(), emp);
+            TFamilleStock stock = stocks.get(famille.getLgFAMILLEID());
             if (stock != null) {
                 createBLDetail(oBonLivraison, grossiste, famille, d, famille.getLgZONEGEOID(),
                         stock.getIntNUMBERAVAILABLE(), livrees.get(famille.getLgFAMILLEID()));
@@ -186,6 +199,9 @@ public class OrderServiceImpl implements OrderService {
                 remarque = " (N° de séquence ignoré : 20 caractères au plus, chiffres et lettres)";
             }
         }
+        /* plan avoir du 08/11 (6) : la pre-saisie de ce BL (meme grossiste, meme numero) passe a « Traite » */
+        rest.service.presaisie.PresaisieBlService.marquerTraite(getEmg(), grossiste.getLgGROSSISTEID(), params.getRef(),
+                oBonLivraison.getLgBONLIVRAISONID(), params.getOperateur().getLgUSERID());
         return json.put("success", true).put("count", count).put("nb", count2).put("data", new JSONArray(erro))
                 .put("msg", "Opération effectuée avec success" + remarque);
     }
@@ -239,6 +255,17 @@ public class OrderServiceImpl implements OrderService {
         }
 
         getEmg().persist(oTBonLivraisonDetail);
+        /*
+         * Plan du 19/11, point 2 : les unites gratuites lues a l'import (lots de la commande) arrivent dans la colonne
+         * UG de la gestion des entrees, comme si elles avaient ete saisies dans le lot (addFreeQty) : UG = gratuites,
+         * recu = payees + gratuites. Un declencheur remet int_QTE_UG a 0 a l'insertion : la valeur est ecrite apres.
+         */
+        int gratuites = UgReception.gratuitesDesLots(lots);
+        if (gratuites > 0) {
+            getEmg().flush();
+            oTBonLivraisonDetail.setIntQTEUG(gratuites);
+            oTBonLivraisonDetail.setIntQTERECUE(qteRecu + gratuites);
+        }
         return oTBonLivraisonDetail;
 
     }
@@ -250,7 +277,8 @@ public class OrderServiceImpl implements OrderService {
         lot.setDtCREATED(new Date());
         lot.setLgUSERID(u);
         lot.setLgFAMILLEID(oFamille);
-        lot.setIntNUMBER(orderDetailLot.getQuantity());
+        /* plan du 19/11, point 2 : un lot compte payees + gratuites (meme regle que la saisie d'un lot, addFreeQty) */
+        lot.setIntNUMBER(UgReception.quantiteLot(orderDetailLot));
         lot.setDtSORTIEUSINE(lot.getDtCREATED());
         lot.setStrREFLIVRAISON(strRELIVRAISON);
         lot.setLgGROSSISTEID(grossiste);
@@ -773,6 +801,85 @@ public class OrderServiceImpl implements OrderService {
         order.setLgUSERID(u);
         return order;
 
+    }
+
+    /**
+     * Plan du 12/11 : « Modifier Article » du detail d'un BL (le JSP appele ne compilait plus depuis le 18/10). Comme
+     * l'ancien traitement : les quatre prix et la zone de la ligne, le montant du bon (part de la ligne au nouveau
+     * PAF), et tout de suite la fiche article (prix de vente, TIPS, PAF, PA tarif, taux de marque) et le prix chez le
+     * grossiste. Un bon deja entre en stock n'est plus modifiable. La modification est tracee ; un changement de prix
+     * de vente entre dans l'historique des prix.
+     */
+    @Override
+    public JSONObject modifierPrixLigneBl(String detailId, rest.service.dto.PrixLigneBlDTO dto, TUser user) {
+        JSONObject json = new JSONObject();
+        TBonLivraisonDetail detail = detailId == null ? null : getEmg().find(TBonLivraisonDetail.class, detailId);
+        if (detail == null) {
+            return json.put("success", false).put("msg", "Ligne du bon introuvable.");
+        }
+        TBonLivraison bon = detail.getLgBONLIVRAISONID();
+        if (Constant.STATUT_IS_CLOSED.equals(bon.getStrSTATUT())
+                || Constant.STATUT_IS_CLOSED.equals(detail.getStrSTATUT())) {
+            return json.put("success", false).put("msg", "Ce bon est déjà entré en stock : ses prix ne changent plus.");
+        }
+        String refus = PrixLigneBl.refus(dto.getPrixVente(), dto.getPrixTips(), dto.getPrixAchatFacture(),
+                dto.getPrixAchatTarif());
+        if (refus != null) {
+            return json.put("success", false).put("msg", refus);
+        }
+        int quantite = Objects.requireNonNullElse(detail.getIntQTECMDE(), 0);
+        int ancienPaf = Objects.requireNonNullElse(detail.getIntPAF(), 0);
+        bon.setIntMHT(PrixLigneBl.montantApres(Objects.requireNonNullElse(bon.getIntMHT(), 0), ancienPaf,
+                dto.getPrixAchatFacture(), quantite));
+        bon.setIntHTTC(PrixLigneBl.montantApres(Objects.requireNonNullElse(bon.getIntHTTC(), 0), ancienPaf,
+                dto.getPrixAchatFacture(), quantite));
+        bon.setDtUPDATED(new Date());
+        detail.setIntPRIXVENTE(dto.getPrixVente());
+        detail.setIntPRIXREFERENCE(dto.getPrixTips());
+        detail.setIntPAF(dto.getPrixAchatFacture());
+        detail.setIntPAREEL(dto.getPrixAchatTarif());
+        if (StringUtils.isNotBlank(dto.getZoneId())) {
+            TZoneGeographique zone = getEmg().find(TZoneGeographique.class, dto.getZoneId());
+            if (zone != null) {
+                detail.setLgZONEGEOID(zone);
+            }
+        }
+        detail.setDtUPDATED(bon.getDtUPDATED());
+
+        TFamille f = detail.getLgFAMILLEID();
+        int ancienPrix = Objects.requireNonNullElse(f.getIntPRICE(), 0);
+        int ancienPafFiche = Objects.requireNonNullElse(f.getIntPAF(), 0);
+        int ancienPat = Objects.requireNonNullElse(f.getIntPAT(), 0);
+        int ancienTips = f.getIntPRICETIPS() != null ? f.getIntPRICETIPS() : ancienPrix;
+        f.setIntPRICE(dto.getPrixVente());
+        f.setIntPRICETIPS(dto.getPrixTips());
+        f.setIntPAF(dto.getPrixAchatFacture());
+        f.setIntPAT(dto.getPrixAchatTarif());
+        Integer tauxMarque = TauxMarque.calculer(f.getIntPRICE(), f.getIntPAF());
+        if (tauxMarque != null) {
+            f.setIntTAUXMARQUE(tauxMarque);
+        }
+        f.setDtUPDATED(bon.getDtUPDATED());
+        TGrossiste grossiste = bon.getLgORDERID() == null ? null : bon.getLgORDERID().getLgGROSSISTEID();
+        TFamilleGrossiste fg = grossiste == null ? null
+                : findFamilleGrossiste(f.getLgFAMILLEID(), grossiste.getLgGROSSISTEID());
+        if (fg != null) {
+            fg.setIntPRICE(dto.getPrixVente());
+            fg.setIntPAF(dto.getPrixAchatFacture());
+        }
+        if (ancienPrix != dto.getPrixVente() || ancienPafFiche != dto.getPrixAchatFacture()
+                || ancienPat != dto.getPrixAchatTarif() || ancienTips != dto.getPrixTips()) {
+            String desc = "Modification de prix au bon de livraison " + bon.getStrREFLIVRAISON() + " du produit "
+                    + f.getIntCIP() + " " + f.getStrNAME() + " : prix de vente " + ancienPrix + " -> "
+                    + dto.getPrixVente() + ", prix TIPS " + ancienTips + " -> " + dto.getPrixTips() + ", PAF "
+                    + ancienPafFiche + " -> " + dto.getPrixAchatFacture() + ", PA tarif " + ancienPat + " -> "
+                    + dto.getPrixAchatTarif() + ".";
+            logService.updateItem(user, f.getIntCIP(), desc, TypeLog.MODIFICATION_INFO_PRODUIT_COMMANDE, f);
+        }
+        if (ancienPrix != dto.getPrixVente()) {
+            saveMouvementPrice(f, dto.getPrixVente(), ancienPrix, f.getIntCIP(), user);
+        }
+        return json.put("success", true).put("montantHT", bon.getIntMHT()).put("montantTTC", bon.getIntHTTC());
     }
 
     @Override
@@ -2138,7 +2245,7 @@ public class OrderServiceImpl implements OrderService {
             query.setParameter("lgFAMILLEID", idProduit);
             query.setParameter("strREFLIVRAISON", bonRef);
             query.setParameter("lgGROSSISTEID", grossisteId);
-            return query.getResultList();
+            return LotsBonLivraison.actifs(query.getResultList());
         } catch (Exception e) {
             return List.of();
         }
@@ -2289,7 +2396,8 @@ public class OrderServiceImpl implements OrderService {
     private boolean hasExistLot(String bonNum, String produitId) {
         try {
             Query q = this.em.createNativeQuery(
-                    "SELECT COUNT(o.lg_LOT_ID)>0 FROM t_lot o WHERE o.str_REF_LIVRAISON =?1 AND o.lg_FAMILLE_ID=?2 AND (o.int_NUM_LOT IS NOT NULL AND o.int_NUM_LOT <>'') ");
+                    "SELECT COUNT(o.lg_LOT_ID)>0 FROM t_lot o WHERE o.str_REF_LIVRAISON =?1 AND o.lg_FAMILLE_ID=?2 AND (o.int_NUM_LOT IS NOT NULL AND o.int_NUM_LOT <>'') "
+                            + " AND (o.str_STATUT IS NULL OR o.str_STATUT <> 'delete')");
             q.setParameter(1, bonNum);
             q.setParameter(2, produitId);
             return ((Integer) q.getSingleResult()) > 0;
@@ -2302,7 +2410,8 @@ public class OrderServiceImpl implements OrderService {
     private boolean isExistLot(String bonNum, String produitId) {
         try {
             Query q = this.em.createNativeQuery(
-                    "SELECT COUNT(o.lg_LOT_ID)>0 FROM t_lot o WHERE o.str_REF_LIVRAISON =?1 AND o.lg_FAMILLE_ID=?2");
+                    "SELECT COUNT(o.lg_LOT_ID)>0 FROM t_lot o WHERE o.str_REF_LIVRAISON =?1 AND o.lg_FAMILLE_ID=?2"
+                            + " AND (o.str_STATUT IS NULL OR o.str_STATUT <> 'delete')");
             q.setParameter(1, bonNum);
             q.setParameter(2, produitId);
             return ((Integer) q.getSingleResult()) > 0;
@@ -2365,7 +2474,7 @@ public class OrderServiceImpl implements OrderService {
     private List<TLot> getLotByIdProduitAndRefBon(DeleteLot deleteLot, String grossisteId) {
         TypedQuery<TLot> typedQuery = getEmg()
                 .createQuery("SELECT o FROM TLot o WHERE o.strREFLIVRAISON=?1 AND o.lgFAMILLEID.lgFAMILLEID=?2"
-                        + " AND o.lgGROSSISTEID.lgGROSSISTEID=?3", TLot.class);
+                        + " AND o.lgGROSSISTEID.lgGROSSISTEID=?3" + ACTIF, TLot.class);
         typedQuery.setParameter(1, deleteLot.getRefBon());
         typedQuery.setParameter(2, deleteLot.getIdProduit());
         typedQuery.setParameter(3, grossisteId);
@@ -2379,7 +2488,7 @@ public class OrderServiceImpl implements OrderService {
     private List<TLot> getLotByIdProduitAndNumLot(DeleteLot deleteLot, String grossisteId) {
         TypedQuery<TLot> typedQuery = getEmg().createQuery(
                 "SELECT o FROM TLot o WHERE o.intNUMLOT =?1 AND o.lgFAMILLEID.lgFAMILLEID=?2 AND o.strREFLIVRAISON=?3"
-                        + " AND o.lgGROSSISTEID.lgGROSSISTEID=?4",
+                        + " AND o.lgGROSSISTEID.lgGROSSISTEID=?4" + ACTIF,
                 TLot.class);
         typedQuery.setParameter(1, deleteLot.getNumLot());
         typedQuery.setParameter(2, deleteLot.getIdProduit());
@@ -2590,6 +2699,8 @@ public class OrderServiceImpl implements OrderService {
             criteria = cb.and(criteria, cb.equal(root.get(TLot_.strREFLIVRAISON), refBon));
             criteria = cb.and(criteria,
                     cb.equal(root.get(TLot_.lgGROSSISTEID).get(TGrossiste_.lgGROSSISTEID), grossisteId));
+            criteria = cb.and(criteria, cb.or(cb.isNull(root.get(TLot_.strSTATUT)),
+                    cb.notEqual(root.get(TLot_.strSTATUT), LotsBonLivraison.HORS_SERVICE)));
             /* quantites payantes : lot moins ses UG (audit 06, EN-05) */
             cq.select(cb.sumAsLong(cb.diff(cb.coalesce(root.get(TLot_.intNUMBER), 0),
                     cb.coalesce(root.get(TLot_.intNUMBERGRATUIT), 0))));
@@ -2603,12 +2714,16 @@ public class OrderServiceImpl implements OrderService {
         }
     }
 
+    /** Lots d'un BL annule exclus (voir LotsBonLivraison). */
+    private static final String ACTIF = " AND (o.strSTATUT IS NULL OR o.strSTATUT <> '" + LotsBonLivraison.HORS_SERVICE
+            + "')";
+
     /* audit 06, EN-02 : lot de CE BL (numero et grossiste) */
     private Optional<TLot> getLotByProduitIdAndBon(String produitId, TBonLivraison bon) {
         try {
             TypedQuery<TLot> q = em
                     .createQuery("SELECT o FROM TLot o WHERE o.lgFAMILLEID.lgFAMILLEID=?1 AND o.strREFLIVRAISON=?2"
-                            + " AND o.lgGROSSISTEID.lgGROSSISTEID=?3", TLot.class);
+                            + " AND o.lgGROSSISTEID.lgGROSSISTEID=?3" + ACTIF, TLot.class);
             q.setParameter(1, produitId);
             q.setParameter(2, bon.getStrREFLIVRAISON());
             q.setParameter(3, bon.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID());
@@ -2873,6 +2988,27 @@ public class OrderServiceImpl implements OrderService {
             }
 
             double moyenneAchat = (freq > 0) ? ((double) qteMois / freq) : 0d;
+            /*
+             * Plan du 08/11, point 11.6 : VMJ = la meme que la fenetre Prevision (prevu du mois / 30, table
+             * t_prevision_produit) ; couverture = (rayon + reserve) / VMJ, en jours, -1 si rien ne se vend.
+             */
+            int stockRayon = 0;
+            Double vmj = null;
+            try {
+                List<Object[]> pr = getEmg().createNativeQuery("SELECT"
+                        + " (SELECT COALESCE(SUM(s.int_NUMBER_AVAILABLE), 0) FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = ?1"
+                        + "   AND s.lg_EMPLACEMENT_ID = ?2),"
+                        + " (SELECT p.prevu_mois FROM t_prevision_produit p WHERE p.lg_FAMILLE_ID = ?1 AND p.lg_EMPLACEMENT_ID = ?2)")
+                        .setParameter(1, produitId).setParameter(2, empl != null ? empl : "").getResultList();
+                if (!pr.isEmpty()) {
+                    stockRayon = pr.get(0)[0] == null ? 0 : ((Number) pr.get(0)[0]).intValue();
+                    vmj = pr.get(0)[1] == null ? null : ((Number) pr.get(0)[1]).doubleValue() / 30.0;
+                }
+            } catch (Exception ex) {
+                LOG.log(Level.WARNING, "produitReapproInfos : VMJ", ex);
+            }
+            o.put("stockRayon", stockRayon).put("vmj", vmj == null ? JSONObject.NULL : vmjAffichee(vmj))
+                    .put("couvertureJours", couvertureReappro(stockRayon, stockReserve, vmj));
             o.put("derniereEntreeDate", derniereDate).put("derniereEntreeQte", derniereQte)
                     .put("frequenceAchatMois", freq).put("qteEntreeMois", qteMois).put("stockReserve", stockReserve)
                     .put("moyenneAchatMois", moyenneAchat).put("moyenneAchat3Mois", moyenneAchat3Mois);
@@ -2880,6 +3016,21 @@ public class OrderServiceImpl implements OrderService {
             LOG.log(Level.SEVERE, "produitReapproInfos", e);
         }
         return o;
+    }
+
+    /** Plan du 08/11, point 11.6 : VMJ a deux decimales, comme la fenetre Prevision (calcul.parJour). */
+    static double vmjAffichee(double vmj) {
+        return Math.round(vmj * 100) / 100.0;
+    }
+
+    /**
+     * Plan du 08/11, point 11.6 : couverture en jours = (rayon + reserve) / VMJ ; -1 sans vente, null sans prevision.
+     */
+    static Integer couvertureReappro(int rayon, int reserve, Double vmj) {
+        if (vmj == null) {
+            return null;
+        }
+        return rest.service.impl.prevision.Recommandation.couverture(Math.max(0, rayon) + Math.max(0, reserve), 0, vmj);
     }
 
     @Override

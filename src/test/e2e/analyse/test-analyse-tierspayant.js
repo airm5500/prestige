@@ -67,7 +67,7 @@ function nettoyerSuggestions(avant) {
   const err = []; p.on('pageerror', e => err.push(String(e.message)));
   let appelsTp = 0;
   p.on('request', r => { if (r.url().includes('analyse-tierspayant/tiers-payants')) appelsTp++; });
-  await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+  await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
   await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
   await p.waitForURL('**/general/**', { timeout: 30000 });
   await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 60000 });
@@ -85,6 +85,9 @@ function nettoyerSuggestions(avant) {
     e.down('#dtEnd').setValue(new Date());
     testextjs.app.getController('AnalyseTiersPayantCtr').onRechercher(e.down('#btnRechercher'));
   });
+  await p.waitForTimeout(6000);
+  // plan du 19/11, point 3 : les produits se chargent au clic (« Tous les produits » ou un tiers payant)
+  await p.locator('.x-btn').filter({ visible: true, hasText: 'Tous les produits' }).first().click();
   await p.waitForTimeout(6000);
 
   const grilles = await p.evaluate(() => {
@@ -163,16 +166,23 @@ function nettoyerSuggestions(avant) {
      JSON.stringify(suggestion.json));
 
   // La suggestion doit porter sur le RESULTAT FILTRE, pas sur l'ensemble des produits : en
-  // restreignant la recherche a un seul CIP, elle ne doit retenir que ce produit-la.
+  // restreignant la recherche a un CIP, elle retient exactement les produits que l'ecran affiche
+  // pour cette recherche. Ce n'est pas toujours un seul produit : la recherche trouve aussi le
+  // deconditionne (CIP 3532111 -> 3532111 et 3532111D, demande de preuve du 20/11).
   const unCip = q("SELECT f.int_CIP FROM t_famille f JOIN t_preenregistrement_detail d"
     + " ON d.lg_FAMILLE_ID=f.lg_FAMILLE_ID WHERE d.lg_PREENREGISTREMENT_ID='" + MARQUE + "-V' LIMIT 1");
-  const suggestionUnProduit = await appel('../api/v1/analyse-tierspayant/suggestion?dtStart=2020-01-01&dtEnd='
-      + new Date().toISOString().slice(0, 10) + '&tiersPayantId=&query=' + encodeURIComponent(unCip)
-      + '&tri=MARGE&groupeId=');
+  const parametresCip = '?dtStart=2020-01-01&dtEnd=' + new Date().toISOString().slice(0, 10)
+      + '&tiersPayantId=&query=' + encodeURIComponent(unCip) + '&tri=MARGE&groupeId=';
+  const resultatCip = await appel('../api/v1/analyse-tierspayant/produits' + parametresCip);
+  const produitsCip = (resultatCip.json && resultatCip.json.data) || [];
+  const suggestionUnProduit = await appel('../api/v1/analyse-tierspayant/suggestion' + parametresCip);
   ok('la suggestion ne retient que les produits du resultat filtre',
      suggestionUnProduit.json && suggestionUnProduit.json.success === true
-       && suggestionUnProduit.json.produitsDuResultat === 1,
-     'cip=' + unCip + ' -> ' + JSON.stringify(suggestionUnProduit.json));
+       && produitsCip.length >= 1 && suggestionUnProduit.json.produitsDuResultat === produitsCip.length
+       && suggestion.json && produitsCip.length < suggestion.json.produitsDuResultat
+       && produitsCip.some((x) => JSON.stringify(x).indexOf('"' + unCip + '"') >= 0),
+     'cip=' + unCip + ' -> ' + JSON.stringify(suggestionUnProduit.json) + ' ; ecran : ' + produitsCip.length
+       + ' produit(s) sur ' + (suggestion.json && suggestion.json.produitsDuResultat));
 
   const suggestionFiltree = await appel('../api/v1/analyse-tierspayant/suggestion?dtStart=2020-01-01&dtEnd='
       + new Date().toISOString().slice(0, 10)

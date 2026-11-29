@@ -120,6 +120,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
 
                     var grid = Ext.getCmp('gridpanelSuggestionID');
                     Me_Window.getSuggestionAmount(orderIdRef);
+                    Me_Window.majColonnesExtranet(grid, store);
                     
                     if (grid && store.getCount() === 0 && store.currentPage > 1) {
                         grid.down('pagingtoolbar').movePrevious();
@@ -168,6 +169,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             cls: 'screen-wrap',
             fieldDefaults: {labelAlign: 'left', labelWidth: 90, anchor: '100%', msgTarget: 'side'},
             layout: {type: 'vbox', align: 'stretch', padding: 10},
+            /* retour du 25/11 : sur un ecran bas (1280 x 720 en plein ecran, barre des taches : ~600 px utiles), la
+               liste garde ses 370 px minimum et sa pagination passait sous le bas de l'ecran, sans moyen d'y aller :
+               l'ecran defile alors verticalement */
+            overflowY: 'auto',
             // Pas de flex par defaut : il etait pose sur TOUS les enfants, y compris la barre
             // de boutons, et les quatre zones se partageaient la hauteur en parts egales. Sur
             // un ecran plein page, les deux cadres du haut devenaient d'immenses cadres vides
@@ -308,7 +313,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                             },
                             columns: [
                                 {text: 'CIP', flex: 0.7, sortable: true, dataIndex: 'str_FAMILLE_CIP', renderer: Me_Window.columnRenderer},
-                                {text: 'LIBELLE', flex: 2.5, sortable: true, dataIndex: 'str_FAMILLE_NAME', renderer: Me_Window.columnRenderer},
+                                /* plan du 06/11, point 12 : libelle plus large, la place vient de QTE, MOY et SEUIL */
+                                {text: 'LIBELLE', flex: 3.6, sortable: true, dataIndex: 'str_FAMILLE_NAME', renderer: Me_Window.libelleRenderer},
                                 /* Disponibilite PharmaML (plan d'octobre 1.2) : dernier resultat connu, info-bulle detaillee. */
                                 /* Retours du 06/10 : indicateur seul, sans entete, et verification de ce produit sur la ligne (⟳). */
                                 {text: '', itemId: 'colDispo', width: 40, sortable: false, menuDisabled: true, align: 'center', resizable: false,
@@ -318,6 +324,37 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         meta.style = Me_Window.manageColor(record);
                                         return testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.renduAvecVerif(
                                                 (Me_Window.etatDispo || {})[record.get('lg_FAMILLE_ID')], meta, Me_Window.dispoActive === false);
+                                    }},
+                                /* Demande du 09/11 : donnees de l'extranet du grossiste lie (onglet « Grossistes lies » des extranets).
+                                   Une valeur dans la cellule, toutes au survol. Stock : seulement si KEY_AFFICHER_STOCK_GROSSISTE = 1. */
+                                {text: 'UG', itemId: 'colUgGrossiste', width: 120, sortable: false, menuDisabled: true, hidden: true,
+                                    tooltip: 'Unités gratuites proposées par le grossiste (dernière lecture de son extranet)',
+                                    renderer: function (v, meta, record) {
+                                        meta.style = Me_Window.manageColor(record);
+                                        return Me_Window.celluleExtranet(meta, ((record.raw || {}).extranet || {}).ug, '#16a085');
+                                    }},
+                                {text: 'STOCK GROS.', itemId: 'colStockGrossiste', width: 105, sortable: false, menuDisabled: true, hidden: true,
+                                    tooltip: 'Disponibilité chez le grossiste (dernière lecture de son extranet)',
+                                    renderer: function (v, meta, record) {
+                                        meta.style = Me_Window.manageColor(record);
+                                        return Me_Window.celluleExtranet(meta, ((record.raw || {}).extranet || {}).stock, '#2c3e50');
+                                    }},
+                                {text: 'EN CDE GROS.', itemId: 'colEnCdeGrossiste', width: 95, sortable: false, menuDisabled: true, hidden: true,
+                                    align: 'center', tooltip: 'Produit déjà en commande chez le grossiste (commandes en attente de son extranet)',
+                                    renderer: function (v, meta, record) {
+                                        meta.style = Me_Window.manageColor(record);
+                                        var l = ((record.raw || {}).extranet || {}).enCommande || [];
+                                        if (!l.length) {
+                                            return '';
+                                        }
+                                        var q = 0;
+                                        Ext.each(l, function (c) {
+                                            q += parseInt(String(c.quantite).replace(/\s/g, ''), 10) || 0;
+                                        });
+                                        meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.Array.map(l, function (c) {
+                                            return Ext.String.htmlEncode(c.date + ' : ' + c.quantite + ' — ' + c.designation);
+                                        }).join('<br>')) + '"';
+                                        return '<b style="color:#d35400">Oui (' + q + ')</b>';
                                     }},
                                 /* Repere « ≡ DCI » : n'apparait qu'apres un clic sur « Équivalents DCI » (rien n'est calcule a l'ouverture). */
                                 {text: 'DCI', itemId: 'colEquivalentDci', width: 64, sortable: false, menuDisabled: true, hidden: true, align: 'center',
@@ -346,7 +383,14 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         return amountformat(value);
                                     }
                                 },
-                                {text: 'SEUIL', flex: 1, sortable: true, dataIndex: 'int_SEUIL', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/}},
+                                /* plan du 06/11, point 12 : RES = stock du magasin de reserve, en vert (meme valeur que « Stock Res ») */
+                                {text: 'RES', itemId: 'colStockReserve', width: 56, sortable: true, dataIndex: 'int_STOCK_RESERVE', align: 'right', tooltip: 'Stock réserve',
+                                    renderer: function (value, metadata, record) {
+                                        metadata.style = Me_Window.manageColor(record) + 'color: #2E7D32; font-weight: bold; font-size: 16px;';
+                                        metadata.tdCls = 'vp-res';
+                                        return amountformat(Number(value) || 0);
+                                    }},
+                                {text: 'SEUIL', width: 62, sortable: true, dataIndex: 'int_SEUIL', align: 'right', renderer: Me_Window.numberColumnRenderer, editor: {xtype: 'numberfield', minValue: 1, selectOnFocus: true, allowBlank: false, regex: /[0-9.]/}},
                                 /* Colisage (plan d'octobre 1.6) : rappel, informatif ; rien n'est arrondi. */
                                 {text: 'COLIS.', width: 58, sortable: false, menuDisabled: true, dataIndex: 'int_COLISAGE', align: 'right',
                                     renderer: function (v, meta, record) {
@@ -357,13 +401,13 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 {
     header: 'QTE',
     dataIndex: 'int_NUMBER',
+    width: 62,
     align: 'right',
     renderer: function (value, metadata, record) {
         var bgStyle = Me_Window.manageColor(record);
         metadata.style = bgStyle + 'color: green; font-weight: bold; font-size: 16px;';
         return amountformat(value);
                                     },
-                                    flex: 1,
                                     editor: {
                                         xtype: 'numberfield',
                                         minValue: 0,
@@ -400,7 +444,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                 {
                                     header: 'MOY',
                                     align: 'right',
-                                    flex: 1,
+                                    width: 56,
                                     renderer: function (value, metadata, record) {
                                         var v1 = Number(record.get('int_VALUE1')) || 0;
                                         var v2 = Number(record.get('int_VALUE2')) || 0;
@@ -415,10 +459,11 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                     }
                                 },
 
-                                {header: AppController.getMonthToDisplay(0, currentMonth), dataIndex: 'int_VALUE0', flex: 1, align: 'right', renderer: Me_Window.numberColumnRenderer},
-                                {header: AppController.getMonthToDisplay(1, currentMonth), dataIndex: 'int_VALUE1', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
-                                {header: AppController.getMonthToDisplay(2, currentMonth), dataIndex: 'int_VALUE2', align: 'right', format: '0,000.', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
-                                {header: AppController.getMonthToDisplay(3, currentMonth), dataIndex: 'int_VALUE3', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
+                                /* plan du 06/11, point 12 : mois en 3 lettres (Jun / Jul distincts), nom complet au survol */
+                                {header: Me_Window.moisCourt(0), tooltip: AppController.getMonthToDisplay(0, currentMonth), dataIndex: 'int_VALUE0', flex: 0.8, align: 'right', renderer: Me_Window.numberColumnRenderer},
+                                {header: Me_Window.moisCourt(1), tooltip: AppController.getMonthToDisplay(1, currentMonth), dataIndex: 'int_VALUE1', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
+                                {header: Me_Window.moisCourt(2), tooltip: AppController.getMonthToDisplay(2, currentMonth), dataIndex: 'int_VALUE2', align: 'right', format: '0,000.', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
+                                {header: Me_Window.moisCourt(3), tooltip: AppController.getMonthToDisplay(3, currentMonth), dataIndex: 'int_VALUE3', align: 'right', renderer: Me_Window.numberColumnRenderer, flex: 0.7},
                                 {xtype: 'actioncolumn', width: 30, sortable: false, menuDisabled: true, items: [{icon: 'resources/images/icons/fam/cog.png', tooltip: 'Qté détail', scope: this, handler: this.onQtyDetail, getClass: function (value, metadata, record) {
                                                 if (record.get('bool_DECONDITIONNE_EXIST') === 1) {
                                                     return '';
@@ -432,11 +477,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                             ],
                         tbar: [
                             {xtype: 'textfield', id: 'rechercherDetail', name: 'rechercherDetail', emptyText: 'Recherche', width: 190, listeners: {'render': function (cmp) {cmp.getEl().on('keypress', function (e) {if (e.getKey() === e.ENTER) {Me_Window.onRechClick();}});}}},
-                            {xtype: 'tbseparator'},
-                            testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.comboFiltre('filtreDispo', function (v) {
-                                testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.filtrer(
-                                        Ext.getCmp('gridpanelSuggestionID').getStore(), Me_Window.etatDispo || {}, v);
-                            }),
+                            /* plan du 21/11, point 4.2 : « Actualiser » et le filtre de disponibilite passent dans la barre
+                               de pagination ; la barre du haut laisse la place aux informations du produit */
                             {xtype: 'tbtext', id: 'suggInfoBar', flex: 1, text: "Sélectionnez un produit (colonne QTE) pour voir ses informations d'aide à la décision."}
                         ],
                         
@@ -446,6 +488,21 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                             store: store_details_sugg,
                             displayInfo: true,
                             plugins: new Ext.ux.ProgressBarPager(),
+                            /* plan du 21/11, point 4.2 : juste apres le bouton actualiser de la pagination */
+                            items: [
+                                {xtype: 'tbseparator'},
+                                /* plan du 08/11, point 11.4 : recharge la page en cours (recherche gardee), lignes ET couleurs */
+                                {xtype: 'button', text: 'Actualiser', id: 'btn_sugg_actualiser', iconCls: 'x-tbar-loading',
+                                    tooltip: 'Recharger les lignes et leurs couleurs (commande en cours, autre suggestion, BL non clôturé)',
+                                    handler: function () {
+                                        Me_Window.actualiser();
+                                    }},
+                                {xtype: 'tbseparator'},
+                                testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.comboFiltre('filtreDispo', function (v) {
+                                    testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.filtrer(
+                                            Ext.getCmp('gridpanelSuggestionID').getStore(), Me_Window.etatDispo || {}, v);
+                                })
+                            ],
                             listeners: {
                                 beforechange: function (page, currentPage) {
                                     Me_Window.focusContext = { row: 0 };
@@ -463,44 +520,53 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                      * avec « Commander par PharmaML », tienne sur un ecran de 1366 px */
                     xtype: 'toolbar', ui: 'footer', dock: 'bottom', border: '0', cls: 'sugg-barre-bas',
                     items: ['->',
-                        {text: 'Retour', id: 'btn_cancel',cls: 'btn-primary', iconCls: 'icon-clear-group', scope: this, hidden: false, handler: this.onbtncancel},
-                        {text: 'Imprimer', id: 'btn_print',cls: 'btn-primary', iconCls: 'icon-clear-group', scope: this, hidden: true, handler: this.onbtnprint},
-                        /* Export CSV de la suggestion en cours : meme fichier (CIP;QTE) que
-                         * l'export deja disponible depuis la liste des suggestions. Le
-                         * telechargement part du clic, pas d'un retour de requete : aucune
-                         * fenetre surgissante a debloquer. */
-                        {text: 'Exporter CSV', id: 'btn_export_csv', cls: 'btn-primary',
-                            iconCls: 'export_csv_icon', scope: this,
-                            tooltip: 'Exporter les lignes de cette suggestion au format CSV',
-                            handler: this.onbtnexportcsv},
-                        
-                        {text: 'Vérifier la disponibilité', id: 'btn_dispo_verifier', cls: 'btn-primary', scope: this,
+                        /* plan du 08/11, point 11.3 : boutons regroupes par usage (Retour | disponibilite | sorties |
+                         * produits | actions principales), sans icones (elles se chevauchaient) ; chaque bouton garde
+                         * son identifiant et reste a un clic */
+                        {text: 'Retour', id: 'btn_cancel',cls: 'btn-primary', scope: this, hidden: false, handler: this.onbtncancel},
+                        {xtype: 'tbseparator', cls: 'sugg-separateur'},
+                        {text: 'Vérifier la disponibilité', id: 'btn_dispo_verifier', cls: 'btn-primary sugg-groupe-dispo', scope: this,
                             tooltip: 'Interroger le grossiste par PharmaML (information seulement, aucune commande)',
-                            handler: function () {
+                            handler: function (b) {
+                                /* plan du 21/11, point 4.5 : bouton grise quand la disponibilite est coupee */
+                                if (b && b.dispoCoupee) {
+                                    return;
+                                }
                                 Me_Window.verifierDispo(false);
                             }},
-                        {text: 'Revérifier les indisponibles', id: 'btn_dispo_reverifier', cls: 'btn-primary', scope: this,
+                        {text: 'Revérifier les indisponibles', id: 'btn_dispo_reverifier', cls: 'btn-primary sugg-groupe-dispo', scope: this,
                             tooltip: 'Interroger un grossiste au choix pour les produits non disponibles',
                             handler: function () {
                                 Me_Window.verifierDispo(true);
                             }},
-                        {text: 'Imprimer la disponibilité', id: 'btn_dispo_imprimer', cls: 'btn-primary', scope: this,
+                        {text: 'Imprimer la disponibilité', id: 'btn_dispo_imprimer', cls: 'btn-primary sugg-groupe-dispo', scope: this,
                             handler: function () {
                                 testextjs.view.commandemanagement.disponibilite.DisponibilitePharmaMl.imprimer('SUGGESTION', orderIdRef,
                                         Me_Window.getOdatasource() && Me_Window.getOdatasource().str_REF);
                             }},
+                        {xtype: 'tbseparator', cls: 'sugg-separateur'},
+                        {text: 'Imprimer', id: 'btn_print',cls: 'btn-primary', scope: this, hidden: true, handler: this.onbtnprint},
+                        /* Export CSV de la suggestion en cours : meme fichier (CIP;QTE) que
+                         * l'export deja disponible depuis la liste des suggestions. Le
+                         * telechargement part du clic, pas d'un retour de requete : aucune
+                         * fenetre surgissante a debloquer. */
+                        {text: 'Exporter CSV', id: 'btn_export_csv', cls: 'btn-primary', scope: this,
+                            tooltip: 'Exporter les lignes de cette suggestion au format CSV',
+                            handler: this.onbtnexportcsv},
+                        {xtype: 'tbseparator', cls: 'sugg-separateur'},
                         {text: 'Équivalents DCI', id: 'btn_equivalents_dci', cls: 'btn-primary', scope: this,
                             tooltip: 'Produits de la suggestion déjà couverts par un équivalent (même DCI) en stock',
                             handler: this.onEquivalentsDci},
                         {text: 'Produits retirés', id: 'btn_produits_retires', cls: 'btn-primary', scope: this,
                             tooltip: 'Produits supprimés de cette suggestion : les ramener',
                             handler: this.onProduitsRetires},
+                        {xtype: 'tbseparator', cls: 'sugg-separateur'},
                         {
                             text: 'Nettoyer la suggestion',
                             id: 'btn_clean_sugg',
-                            iconCls: 'icon-delete', 
+                            cls: 'sugg-action-principale',
                             scope: this,
-                            tooltip: 'supprimer les produits dont le STOCK > SEUIL',
+                            tooltip: 'Retirer les produits au-dessus du seuil (rayon + réserve)',
                             handler: this.onCleanSuggestion,
                             style: {
                                 'background-image': 'none',
@@ -536,7 +602,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             Ext.getCmp('int_ACHAT').setValue(int_montant_achat + '  CFA');
             Ext.getCmp('int_DATE_BUTOIR_ARTICLE').setValue(this.getOdatasource().int_DATE_BUTOIR_ARTICLE);
             
-            OgridpanelSuggestionID.getStore().load({params: {orderId: orderIdRef, query: null}});
+            /* plan du 08/11, point 11.5 : nettoyage a l'ouverture si le parametre est a 1, puis la liste */
+            Me_Window.ouvrirPuisCharger(OgridpanelSuggestionID);
+            /* retour du 22/11 : previsions des produits de la suggestion calculees a l'ouverture */
+            testextjs.view.commandemanagement.analyse.FenetrePrevision.actualiser('SUGGESTION', orderIdRef);
         }
 
         Ext.getCmp('gridpanelSuggestionID').on('edit', function (editor, e) {
@@ -583,6 +652,11 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         });
     },
 
+    /** Plan du 06/11, point 12 : mois de l'historique en 3 lettres (indice 0 = mois courant). */
+    moisCourt: function (indice) {
+        var noms = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
+        return noms[((currentMonth - indice) % 12 + 12) % 12];
+    },
     focusCell: function(grid, rowIndex) {
         var store = grid.getStore();
         if (store.getCount() > 0 && rowIndex < store.getCount() && !grid.getPlugin('cellplugin').activeEditor) {
@@ -835,7 +909,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         }
     },
     
-  onCleanSuggestion: function() {
+  onCleanSuggestion: function(bouton) {
     var me = this; 
 
     if (!orderIdRef) {
@@ -843,44 +917,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         return;
     }
 
-    Ext.MessageBox.confirm('Confirmation',
-        'Voulez-vous supprimer les produits dont le stock est supérieur au seuil ?',
-        function(btn) {
-            if (btn === 'yes') {
-                testextjs.app.getController('App').ShowWaitingProcess();
-
-                Ext.Ajax.request({
-                    url: '../api/v1/suggestion/clean?suggestionId=' + orderIdRef,
-                    method: 'POST',
-                    scope: me,
-                    success: function(response) {
-                        testextjs.app.getController('App').StopWaitingProcess();
-                        var JsorResponse = Ext.JSON.decode(response.responseText, true);
-
-                        if (JsorResponse && JsorResponse.success) {
-                            
-                            //Ext.MessageBox.alert('Opération réussie', 'La suggestion a été nettoyée avec succès.');
-
-                            var grid = Ext.getCmp('gridpanelSuggestionID');
-                            grid.getStore().load({
-                                params: {
-                                    orderId: orderIdRef,
-                                    query: Ext.getCmp('rechercherDetail').getValue()
-                                }
-                            });
-                            
-                            this.getSuggestionAmount(orderIdRef);
-                        } else {
-                            Ext.MessageBox.alert('Erreur', (JsorResponse ? JsorResponse.message : "Réponse invalide du serveur."));
-                        }
-                    },
-                    failure: function(response) {
-                        testextjs.app.getController('App').StopWaitingProcess();
-                        this.getSuggestionAmount(orderIdRef);
-                        Ext.MessageBox.alert('Erreur Serveur', 'Impossible de contacter le serveur. ' + response.statusText);
-                    }
-                });
-            }
+    /* plan du 08/11, point 11.3 : confirmation dans le bouton (plus de fenetre) */
+    PrestigeConfirmation.bouton(bouton, 'Confirmer : nettoyer ?', function () {
+            /* meme requete que « Oui, nettoyer » de la fenetre posee a l'ouverture */
+            me.nettoyerMaintenant();
         });
 },
     
@@ -922,7 +962,33 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     // On s'assure que l'ID est bien dans les paramètres du proxy avant de recharger
                     store.getProxy().setExtraParam('orderId', orderIdRef);
 
-                    store.loadPage(1);
+                    // Plan du 08/11 (11.1) : la liste est triee par nom et paginee ; recharger la page 1 laissait le
+                    // produit ajoute sur une autre page, et une recherche en cours pouvait le masquer. On efface la
+                    // recherche, on ouvre la page qui le contient et on le selectionne.
+                    var familleAjoutee = data.familleId;
+                    var rang = JsorResponse && typeof JsorResponse.rang === 'number' ? JsorResponse.rang : -1;
+                    var recherche = Ext.getCmp('rechercherDetail');
+                    if (rang >= 0 && recherche && recherche.getValue()) {
+                        recherche.setValue('');
+                    }
+                    if (rang >= 0) {
+                        store.getProxy().setExtraParam('query', '');
+                    }
+                    var parPage = store.pageSize || 10;
+                    var page = rang >= 0 ? Math.floor(rang / parPage) + 1 : 1;
+                    // apres le chargement, la saisie de QTE s'ouvre sur la ligne du produit ajoute (et non plus sur la
+                    // premiere ligne de la page 1), avec ses infos d'aide a la decision
+                    Me_Window.focusContext = {row: rang >= 0 ? rang % parPage : 0};
+                    store.loadPage(page, {
+                        callback: function () {
+                            var grid = Ext.getCmp('gridpanelSuggestionID');
+                            var rec = grid ? store.findRecord('lg_FAMILLE_ID', familleAjoutee, 0, false, true, true) : null;
+                            var noeud = rec ? grid.getView().getNode(rec) : null;
+                            if (noeud) {
+                                Ext.fly(noeud).highlight('7FD47F', {duration: 1500});
+                            }
+                        }
+                    });
 
                     // La réinitialisation se fait après, pour une meilleure expérience
                     Ext.getCmp('str_NAME').setValue("");
@@ -1050,23 +1116,28 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 v3 = Number(record.get('int_VALUE3')) || 0;
         var moy3 = Math.round((v1 + v2 + v3) / 3);
         var venteHebdo = Math.round((moy3 / 4) * 100) / 100;
-        var nom = record.get('str_FAMILLE_NAME') || '';
         bar.setText('Chargement des infos . . .');
         Ext.Ajax.request({
             url: '../api/v1/commande/produit/reappro-infos/' + record.get('lg_FAMILLE_ID'),
             method: 'GET',
             success: function (resp) {
                 var d = Ext.JSON.decode(resp.responseText, true) || {};
-                var sr = Number(d.stockReserve) || 0;
-                var srColor = sr > 0 ? 'green' : 'red';
+                /* plan du 08/11, point 11.6 : VMJ (celle de la fenetre Prevision) et couverture (rayon + reserve) / VMJ,
+                   a la place du nom du produit et du stock reserve */
+                var vmj = (d.vmj === null || d.vmj === undefined) ? null : Number(d.vmj);
+                var couv = (d.couvertureJours === null || d.couvertureJours === undefined) ? null : Number(d.couvertureJours);
+                var texteVmj = vmj === null ? '-' : Ext.util.Format.number(vmj, '0.00').replace('.', ',');
+                var texteCouv = couv === null ? '-' : (couv < 0 ? 'aucune vente' : couv + ' j');
                 // Moyenne d'achat 3 mois = quantites RECUES (achats) des 3 derniers mois fermes / 3 (backend)
                 var moyAchat3 = Math.round((Number(d.moyenneAchat3Mois) || 0) * 100) / 100;
-                var html = '<b style="color:blue;">' + Ext.String.htmlEncode(nom) + '</b> &nbsp;|&nbsp; '
+                var html = abr('VMJ', 'Vente moyenne journalière (prévision du mois / 30, comme la fenêtre Prévision)')
+                        + ' : <span class="sugg-info-vmj" style="color:blue;font-weight:bold;">' + texteVmj + '</span> &nbsp;|&nbsp; '
+                        + abr('Couverture', 'Couverture du stock : (stock rayon + stock réserve) / VMJ, en jours')
+                        + ' : <span class="sugg-info-couverture" style="color:blue;font-weight:bold;">' + texteCouv + '</span> &nbsp;|&nbsp; '
                         + abr('Dern.Entrée', 'Date de la dernière mise en stock') + ' : <span style="color:red;font-weight:bold;">' + (d.derniereEntreeDate || '-') + '</span> '
                         + '(qté <span style="color:red;font-weight:bold;">' + (d.derniereEntreeQte || 0) + '</span>) &nbsp;|&nbsp; '
                         + abr('Fréq.achat (' + moisCourt + ')', 'Fréquence d\'achat (' + mois + ')') + ' : <span style="color:orange;font-weight:bold;">' + (d.frequenceAchatMois || 0) + '</span> &nbsp;|&nbsp; '
                         + abr('Qté entrée (' + moisCourt + ')', 'Quantité totale entrée (' + mois + ')') + ' : <span style="color:orange;font-weight:bold;">' + (d.qteEntreeMois || 0) + '</span> &nbsp;|&nbsp; '
-                        + abr('Stock Res', 'Stock réserve') + ' : <span style="color:' + srColor + ';font-weight:bold;">' + sr + '</span> &nbsp;|&nbsp; '
                         + abr('VMH (MOY/4)', 'Vente moyenne hebdomadaire (moyenne des 3 mois / 4)') + ' : <span style="color:red;font-weight:bold;">' + venteHebdo + '</span> &nbsp;|&nbsp; '
                         + abr('Moy d\'achat 3mois', 'Moyenne d\'achat sur 3 mois') + ' : <span style="color:red;font-weight:bold;">' + moyAchat3 + '</span>';
                 bar.setText(html, false);
@@ -1208,6 +1279,127 @@ onRemoveClick: function (grid, rowIndex) {
         });
     },
     
+    /** Plan du 08/11, point 11.4 : la page en cours, recherche gardee ; les couleurs viennent avec les lignes. */
+    actualiser: function () {
+        const s = Ext.getCmp('gridpanelSuggestionID').getStore(), px = s.getProxy();
+        Me_Window.focusContext = {row: 0};
+        px.setExtraParam('query', Ext.getCmp('rechercherDetail').getValue());
+        px.setExtraParam('orderId', orderIdRef);
+        s.loadPage(s.currentPage || 1);
+    },
+
+    /**
+     * Plan du 08/11, point 11.5 : KEY_NETTOYER_SUGGESTION_OUVERTURE a 1, l\'ouverture nettoie la suggestion (meme
+     * regle que le bouton), puis charge la liste ; un court message dit combien de produits sont sortis.
+     */
+    ouvrirPuisCharger: function (grid) {
+        const charger = function () {
+            grid.getStore().load({params: {orderId: orderIdRef, query: null}});
+        };
+        if (!orderIdRef) {
+            charger();
+            return;
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/suggestion/ouverture?suggestionId=' + encodeURIComponent(orderIdRef), method: 'POST',
+            callback: function (o, succes, rep) {
+                const r = succes ? Ext.decode(rep.responseText, true) : null;
+                if (r && !r.actif && r.aNettoyer > 0) {
+                    /* retour du 25/11 : le bandeau du 21/11 (point 4.1), pose dans la grille, bloquait son defilement et
+                       sa pagination ; la question est posee dans une fenetre, une fois la suggestion affichee (demande
+                       expresse, exception a « pas de fenetre surgissante ») */
+                    grid.getStore().load({params: {orderId: orderIdRef, query: null}, callback: function () {
+                            if (!grid.isDestroyed) {
+                                Me_Window.demanderNettoyage(r.aNettoyer);
+                            }
+                        }});
+                } else {
+                    charger();
+                }
+                if (r && r.actif && r.retires > 0 && window.PrestigeToast) {
+                    PrestigeToast.afficher(r.retires + (r.retires > 1 ? ' produits retirés' : ' produit retiré')
+                            + ' à l\'ouverture (voir « Produits retirés »).', {niveau: 'info', titre: 'Suggestion nettoyée'});
+                }
+            }
+        });
+    },
+
+    /**
+     * Retour du 25/11 (remplace le bandeau du plan du 21/11, point 4.1) : fenetre « Nettoyer la suggestion ? », affichee
+     * apres l'ouverture de la suggestion. « Oui, nettoyer » fait exactement ce que fait le bouton « Nettoyer la
+     * suggestion » (meme route, lignes journalisees dans « Produits retires ») ; « Non, garder » ferme sans rien toucher.
+     */
+    demanderNettoyage: function (n) {
+        Ext.ComponentQuery.query('window[itemId=fenetreNettoyageSugg]').forEach(function (w) {
+            w.close();
+        });
+        const fenetre = Ext.create('Ext.window.Window', {
+            itemId: 'fenetreNettoyageSugg', cls: 'sugg-fenetre-nettoyage', title: 'Nettoyer la suggestion ?',
+            modal: true, closable: true, resizable: false, width: 460, bodyPadding: 14,
+            items: [{xtype: 'component', itemId: 'texteNettoyageSugg', cls: 'sugg-nettoyage-texte',
+                    html: '⚠ ' + n + (n > 1 ? ' produits sont repassés' : ' produit est repassé')
+                            + ' au-dessus du seuil (rayon + réserve) depuis la création de la suggestion. Nettoyer la suggestion ?'}],
+            dockedItems: [{xtype: 'toolbar', dock: 'bottom', ui: 'footer', layout: {pack: 'end', type: 'hbox'}, items: [
+                        {xtype: 'button', itemId: 'btnNettoyerOui', text: 'Oui, nettoyer', cls: 'ordo-btn ordo-btn-primaire',
+                            tooltip: 'Retirer ' + (n > 1 ? 'ces ' + n + ' produits' : 'ce produit')
+                                    + ' de la suggestion. Ils restent visibles dans « Produits retirés ».',
+                            handler: function (b) {
+                                b.disable();
+                                Me_Window.nettoyerMaintenant(function () {
+                                    fenetre.close();
+                                }, function () {
+                                    b.enable();
+                                });
+                            }},
+                        {xtype: 'button', itemId: 'btnNettoyerNon', text: 'Non, garder', cls: 'ordo-btn',
+                            tooltip: 'Garder la suggestion telle quelle. « Nettoyer la suggestion » reste disponible en bas.',
+                            handler: function () {
+                                fenetre.close();
+                            }}
+                    ]}]
+        });
+        fenetre.show();
+    },
+
+    /** La requete de « Nettoyer la suggestion », puis la liste et les montants. */
+    nettoyerMaintenant: function (succes, echec) {
+        const me = this;
+        testextjs.app.getController('App').ShowWaitingProcess();
+        Ext.Ajax.request({
+            url: '../api/v1/suggestion/clean?suggestionId=' + orderIdRef,
+            method: 'POST',
+            success: function (response) {
+                testextjs.app.getController('App').StopWaitingProcess();
+                const rep = Ext.JSON.decode(response.responseText, true);
+                if (rep && rep.success) {
+                    if (window.PrestigeToast) {
+                        PrestigeToast.afficher('Suggestion nettoyée (produits retirés : voir « Produits retirés »).', {niveau: 'ok'});
+                    }
+                    Ext.getCmp('gridpanelSuggestionID').getStore().load({
+                        params: {orderId: orderIdRef, query: Ext.getCmp('rechercherDetail').getValue()}
+                    });
+                    me.getSuggestionAmount(orderIdRef);
+                    if (succes) {
+                        succes();
+                    }
+                } else {
+                    if (echec) {
+                        echec();
+                    }
+                    Ext.MessageBox.alert('Erreur', (rep ? rep.message : 'Réponse invalide du serveur.'));
+                }
+            },
+            failure: function (response) {
+                testextjs.app.getController('App').StopWaitingProcess();
+                me.getSuggestionAmount(orderIdRef);
+                if (echec) {
+                    echec();
+                }
+                Ext.MessageBox.alert('Erreur Serveur', 'Impossible de contacter le serveur. ' + response.statusText);
+            }
+        });
+    },
+
     onRechClick: function () {
         const val = Ext.getCmp('rechercherDetail');
         Me_Window.focusContext = { row: 0 };
@@ -1242,6 +1434,45 @@ onRemoveClick: function (grid, rowIndex) {
         });
     },
     
+    /**
+     * Demande du 09/11 : colonnes de l'extranet du grossiste, visibles seulement si le grossiste de la suggestion est
+     * lié à un extranet ; le stock, seulement si le paramètre « afficher stock grossiste » vaut 1 (le serveur ne
+     * l'envoie pas sinon).
+     */
+    majColonnesExtranet: function (grid, store) {
+        if (!grid) {
+            return;
+        }
+        var reader = store.getProxy().getReader(), brut = reader.jsonData || reader.rawData || {},
+                ext = brut.extranet || null, me = this;
+        me.extranetSuggestion = ext;
+        var col = function (id) {
+            return grid.down('#' + id);
+        };
+        Ext.suspendLayouts();
+        col('colUgGrossiste').setVisible(!!ext);
+        col('colEnCdeGrossiste').setVisible(!!ext);
+        col('colStockGrossiste').setVisible(!!(ext && ext.stockAffiche));
+        if (ext) {
+            col('colUgGrossiste').setText('UG ' + ext.libelle);
+            col('colStockGrossiste').setText('STOCK ' + ext.libelle.toUpperCase());
+        }
+        Ext.resumeLayouts(true);
+    },
+
+    /** Cellule d'une liste de valeurs : la première, « +N » s'il y en a d'autres, toutes au survol. */
+    celluleExtranet: function (meta, liste, couleur) {
+        var l = liste || [];
+        if (!l.length) {
+            return '';
+        }
+        meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.Array.map(l, function (x) {
+            return Ext.String.htmlEncode(x);
+        }).join('<br>')) + '"';
+        return '<span style="color:' + couleur + '">' + Ext.String.htmlEncode(l[0]) + '</span>'
+                + (l.length > 1 ? ' <span class="ug-plus" style="color:#7f8c8d;font-size:10px">+' + (l.length - 1) + '</span>' : '');
+    },
+
     manageColor: function (r) {
         const produitStates = r?.data?.produitState;
         if (!produitStates) return '';
@@ -1260,6 +1491,18 @@ onRemoveClick: function (grid, rowIndex) {
         return '';
     },
     
+    /** Plan du 21/11, point 4.5 : classe ABC de la fiche apres le nom, ex. « DOLIPRANE 500 (A) » ; rien sans classe. */
+    libelleRenderer: function (v, m, r, ligne, col, store, vue) {
+        var c = r.get('str_CLASSE_ABC');
+        /* retours du 22/11 (lot 10, point 2) : l'info-bulle du nom (trop long pour la colonne) porte aussi la classe */
+        if (m && v && c) {
+            m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode('LIBELLE : ' + v + ' (classe ' + c + ')')) + '"';
+        }
+        var t = Me_Window.columnRenderer(v, m, r, ligne, col, store, vue);
+        return c ? t + ' <span class="classe-abc" data-classe-abc="' + Ext.String.htmlEncode(c)
+                + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>' : t;
+    },
+
     columnRenderer: function (v, m, r, ligne, col, store, vue) {
         const st = Me_Window.manageColor(r);
         m.style = st;

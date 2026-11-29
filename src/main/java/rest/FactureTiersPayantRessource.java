@@ -78,6 +78,66 @@ public class FactureTiersPayantRessource {
      * Liste des factures : MEME logique que ws_data.jsp, sans le parametre CODEGROUPE (retire de l'API ; la methode
      * metier recoit une chaine vide, comme quand le champ n'etait pas renseigne).
      */
+    /**
+     * Plan du 14/11, point 4 : dernier envoi par email (identifiant de facture, date, statut, destinataires, motif) de
+     * chaque facture, lu dans t_facture_envoi.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object[]> derniersEnvois(javax.persistence.EntityManager em, List<String> ids) {
+        Map<String, Object[]> m = new java.util.HashMap<>();
+        if (ids == null || ids.isEmpty()) {
+            return m;
+        }
+        StringBuilder marques = new StringBuilder();
+        for (int i = 1; i <= ids.size(); i++) {
+            marques.append(i == 1 ? "" : ",").append('?').append(i);
+        }
+        javax.persistence.Query q = em.createNativeQuery("SELECT e.lg_FACTURE_ID, e.dt_CREATED, e.str_STATUT,"
+                + " e.str_DESTINATAIRE, e.str_ERREUR, e.str_MODE FROM t_facture_envoi e WHERE e.lg_FACTURE_ID IN ("
+                + marques + ") ORDER BY e.dt_CREATED, e.id");
+        for (int i = 0; i < ids.size(); i++) {
+            q.setParameter(i + 1, ids.get(i));
+        }
+        // dans l'ordre chronologique : le dernier ecrase les precedents
+        for (Object[] l : (List<Object[]>) q.getResultList()) {
+            m.put((String) l[0], l);
+        }
+        return m;
+    }
+
+    /**
+     * Plan du 21/11, point 9 : « Déjà facturé ? ». Bons retrouves par numero de bon, ticket, matricule ou nom du
+     * client, sur toutes les factures et sans limite de periode (regles dans rest.service.facture.DejaFacture).
+     */
+    @GET
+    @Path("deja-facture")
+    public Response dejaFacture(@DefaultValue("") @QueryParam("q") String recherche) {
+        TUser sessionUser = utilisateurSession();
+        if (sessionUser == null) {
+            return reponseDeconnecte();
+        }
+        String saisie = rest.service.facture.DejaFacture.saisie(recherche);
+        if (saisie == null) {
+            return Response.ok().entity(new JSONObject().put("success", false)
+                    .put("message", "Saisissez au moins 2 caractères : nom, matricule ou numéro de bon.").toString())
+                    .build();
+        }
+        dataManager odm = new dataManager();
+        try {
+            odm.initEntityManager();
+            return Response.ok().entity(rest.service.facture.DejaFacture
+                    .json(rest.service.facture.DejaFacture.chercher(odm.getEm(), saisie)).toString()).build();
+        } catch (Exception e) {
+            // la saisie n'est pas journalisee (nom ou matricule d'un client)
+            LOG.log(Level.SEVERE, "deja-facture", e);
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("message", "Recherche impossible.").toString())
+                    .build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
     @GET
     @Path("list")
     public Response list(@DefaultValue("") @QueryParam("search_value") String searchValue,
@@ -87,6 +147,7 @@ public class FactureTiersPayantRessource {
             @DefaultValue("") @QueryParam("dt_debut") String dtDebutParam,
             @DefaultValue("") @QueryParam("dt_fin") String dtFinParam,
             @DefaultValue("") @QueryParam("impayes") String impayesParam,
+            @DefaultValue("") @QueryParam("groupe") String groupeParam,
             @DefaultValue("0") @QueryParam("start") int start, @DefaultValue("20") @QueryParam("limit") int limit) {
         TUser sessionUser = utilisateurSession();
         if (sessionUser == null) {
@@ -111,9 +172,9 @@ public class FactureTiersPayantRessource {
             odm.initEntityManager();
             factureManagement ofm = new factureManagement(odm, sessionUser);
             List<TFacture> lstTFacture = ofm.getListFacture(searchValue, lgFACTUREID, lgTYPEFACTUREID, dtDebut, dtFin,
-                    lgCUSTOMERID, "", impayes, start, limit);
+                    lgCUSTOMERID, "", impayes, rest.service.facture.FiltreGroupe.lire(groupeParam), start, limit);
             int count = ofm.getListFacturesCount(searchValue, lgFACTUREID, lgTYPEFACTUREID, dtDebut, dtFin,
-                    lgCUSTOMERID, "", impayes);
+                    lgCUSTOMERID, "", impayes, rest.service.facture.FiltreGroupe.lire(groupeParam));
 
             List<TPrivilege> lstTPrivilege = (List<TPrivilege>) servletRequest.getSession()
                     .getAttribute(commonparameter.USER_LIST_PRIVILEGE);
@@ -128,6 +189,8 @@ public class FactureTiersPayantRessource {
                 idsFacture.add(of.getLgFACTUREID());
             }
             Map<String, Date[]> datesFne = ofm.getDatesFne(idsFacture);
+            // Plan du 14/11, point 4 : dernier envoi par email de chaque facture de la page, en une requete
+            Map<String, Object[]> derniersEnvois = derniersEnvois(odm.getEm(), idsFacture);
 
             JSONArray arrayObj = new JSONArray();
             for (TFacture of : lstTFacture) {
@@ -173,6 +236,21 @@ public class FactureTiersPayantRessource {
                 json.put("lg_TYPE_TIERS_PAYANT_ID", otp.getLgTYPETIERSPAYANTID().getStrLIBELLETYPETIERSPAYANT());
                 json.put("isALLOWED", isALLOWED);
                 json.put("ACTION_REGLER_FACTURE", actionReglerFacture);
+                json.put("modeEnvoi", otp == null ? rest.service.facture.EnvoiFacture.IMPRESSION
+                        : rest.service.facture.EnvoiFacture.modeEffectif(otp.getStrMODEENVOIFACTURE()));
+                json.put("mailTp", otp == null ? ""
+                        : String.join("; ", rest.service.facture.EnvoiFacture.adresses(otp.getStrMAIL())));
+                Object[] envoi = derniersEnvois.get(of.getLgFACTUREID());
+                json.put("envoiDate", envoi == null || envoi[1] == null ? ""
+                        : new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss").format((Date) envoi[1]));
+                json.put("envoiStatut", envoi == null ? "" : StringUtils.defaultString((String) envoi[2]));
+                json.put("envoiDestinataire", envoi == null ? "" : StringUtils.defaultString((String) envoi[3]));
+                json.put("envoiErreur", envoi == null ? "" : StringUtils.defaultString((String) envoi[4]));
+                // demande du 15/11 : canal du dernier envoi, et numero WhatsApp de la fiche (vide s'il n'est pas
+                // valide)
+                json.put("envoiMode", envoi == null ? "" : StringUtils.defaultString((String) envoi[5]));
+                json.put("mobileTp", otp == null ? "" : StringUtils
+                        .defaultString(rest.service.facture.EnvoiFacture.numeroWhatsApp(otp.getStrMOBILE())));
                 arrayObj.put(json);
             }
             String result = "{\"total\":\"" + count + " \",\"results\":" + arrayObj.toString() + "}";

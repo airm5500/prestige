@@ -166,19 +166,7 @@ public final class ConversionTicket {
 
     /** Telephone principal et autres numeros de l'identification officine, separes par « · ». */
     static String telephones(String principal, String autres) {
-        List<String> l = new ArrayList<>();
-        for (String t : Arrays.asList(principal, autres)) {
-            if (t == null) {
-                continue;
-            }
-            for (String n : t.split("[;/,|]")) {
-                String x = n.trim();
-                if (!x.isEmpty() && !l.contains(x)) {
-                    l.add(x);
-                }
-            }
-        }
-        return String.join(" · ", l);
+        return String.join(" · ", util.TelephonesOfficine.numeros(principal, autres));
     }
 
     /* ---------- ventes ---------- */
@@ -214,7 +202,9 @@ public final class ConversionTicket {
             if (s.articles.isEmpty()) {
                 if (p[0].trim().isEmpty()) {
                     // mention sous la ligne (promotion, credit) : pas un article
-                    corps.texte(p[2].trim(), Style.PETIT);
+                    if (r.promotion() || !p[2].trim().startsWith("PROMOTION")) {
+                        corps.texte(p[2].trim(), Style.PETIT);
+                    }
                     continue;
                 }
                 corps.article(p[2].trim(), p[0].trim() + " × " + montant(p[3]), "", montant(p[4]));
@@ -223,7 +213,7 @@ public final class ConversionTicket {
             }
         }
         corps.trait(false);
-        recap(articles, boites);
+        recap(articles, boites, total);
         sousTotaux(total);
         mentions();
         if (s.ticket == ModeleTicket.VENTE_CARNET) {
@@ -243,17 +233,31 @@ public final class ConversionTicket {
         corps.article(a.designation, a.quantite + " × " + nombre(a.prixUnitaire), r.lot() ? a.lot : "",
                 nombre(a.montant));
         for (String c : a.credits) {
+            if (!r.promotion() && c.startsWith("PROMOTION")) {
+                // plan du 08/11, point 16 : option « Afficher l'information promotion » sur non
+                continue;
+            }
             // retour du 03/11 : le montant du credit en gras
             corps.texte(c.replaceFirst("^(.* : )(\\d[\\d ]*)$",
                     "$1" + TicketDocument.GRAS_DEBUT + "$2" + TicketDocument.GRAS_FIN), Style.PETIT);
         }
     }
 
-    private void recap(int articles, int boites) {
+    private void recap(int articles, int boites, String total) {
         if (r.recapitulatif() && articles > 0) {
-            // retour du 05/11 : « 3 lignes · 3 boîtes »
-            doc.bloc(TicketDocument.RECAP).texte(articles + (articles > 1 ? " lignes" : " ligne") + " · " + boites
-                    + (boites > 1 ? " boîtes" : " boîte"), Style.PETIT);
+            // retour du 05/11 : « 3 lignes · 3 boîtes » ; retour du 06/11 : « 3 lignes · 3 articles »
+            String texte = articles + (articles > 1 ? " lignes" : " ligne") + " · " + boites
+                    + (boites > 1 ? " articles" : " article");
+            if (vide(total)) {
+                doc.bloc(TicketDocument.RECAP).texte(texte, Style.PETIT);
+            } else {
+                /*
+                 * retour du 25/11, point 5 : le montant total de la vente en face, a droite (il avait ete omis) ;
+                 * precise le meme jour (photo du ticket) : « TOTAL : 6 060 F CFA », en gras
+                 */
+                doc.bloc(TicketDocument.RECAP).paire(texte, TicketDocument.gras("TOTAL : " + montantF(total)),
+                        Style.PETIT);
+            }
         }
     }
 
@@ -298,11 +302,14 @@ public final class ConversionTicket {
                     continue;
                 }
                 Matcher taux = TAUX_ORGANISME.matcher(t[0]);
-                corps.paire(taux.matches() ? libelleOrganisme(taux) : t[0], montantF(t[1]), Style.NORMAL);
+                // retour du 26/11 : « *Crédit* » et « *Comptant* » en gras, libelle et montant
+                corps.paire(taux.matches() ? libelleOrganisme(taux) : TicketCombine.libelleImprime(t[0]),
+                        montantF(t[1]), TicketCombine.libelleEnGras(t[0]) ? Style.GRAS : Style.NORMAL);
             }
         }
         corps.trait(false);
-        recap(articles, boites);
+        /* photo du ticket du 25/11 : le combine porte deja « Total des deux ventes », non rappele sur cette ligne */
+        recap(articles, boites, null);
         String total = "";
         for (String l : s.datas) {
             String[] p = l.split(";", -1);
@@ -430,11 +437,15 @@ public final class ConversionTicket {
         boolean modeDit = false;
         boolean remise = false;
         boolean terme = false;
+        /* monnaie des ventes liees (08/11) : « Réglé » et « Vente liée » apres le mode de reglement, sans le masquer */
+        List<String[]> apresReglement = new ArrayList<>();
         for (String l : s.subtotal) {
             String[] p = l.split(";", -1);
             String libelle = p[0].replace(":", "").trim();
             String valeur = p.length > 1 ? p[1].trim() : "";
-            if (libelle.equals("*")) {
+            if (libelle.equals(MonnaieVenteLiee.REGLE) || libelle.equals(MonnaieVenteLiee.VENTE_LIEE)) {
+                apresReglement.add(new String[] { libelle, valeur });
+            } else if (libelle.equals("*")) {
                 remise = true;
                 if (r.remise()) {
                     totaux.paire("*", "− " + montantF(valeur), Style.NORMAL);
@@ -456,6 +467,13 @@ public final class ConversionTicket {
                 reglement.paire(estEspeces(mode) ? "Espèces versées" : "Montant versé", montantF(valeur), Style.NORMAL);
             } else if (libelle.startsWith("Monnaie")) {
                 reglement.paire("Monnaie rendue", montantF(valeur), Style.GRAS);
+            } else if (libelle.equals(ReglementTicket.ESPECES_VERSEES)) {
+                /* plan du 06/11 point 6 : acompte d'un differe, apres « Règlement : Différé » */
+                if (!mode.isEmpty() && !estEspeces(mode)) {
+                    reglement.paire("Règlement", mode, Style.NORMAL);
+                }
+                modeDit = true;
+                reglement.paire(ReglementTicket.ESPECES_VERSEES, montantF(valeur), Style.NORMAL);
             } else if (!libelle.isEmpty()) {
                 reglement.paire(libelle, montantF(valeur), Style.NORMAL);
                 modeDit = true;
@@ -463,6 +481,9 @@ public final class ConversionTicket {
         }
         if (!mode.isEmpty() && !modeDit) {
             reglement.paire("Règlement", mode, Style.NORMAL);
+        }
+        for (String[] a : apresReglement) {
+            reglement.paire(a[0], montantF(a[1]), Style.NORMAL);
         }
         /* total avant remise : seulement s'il apprend quelque chose, et jamais quand la remise est masquee */
         if (!vide(total) && ((remise && r.remise()) || (!remise && terme))) {
@@ -524,11 +545,11 @@ public final class ConversionTicket {
                 doc.bloc(TicketDocument.CLIENT).paire(lv[0], lv[1], Style.NORMAL);
             }
         }
-        String recap = s.articles.isEmpty() || !r.recapitulatif() ? "" : recap(s.articles);
+        String recap = s.articles.isEmpty() || !r.recapitulatif() ? "" : recapitulatif(s.articles);
         doc.bloc(TicketDocument.INTERVENANTS, "C").texte((vendeur.isEmpty() ? "" : "Vendeur : " + vendeur)
                 + (vendeur.isEmpty() || recap.isEmpty() ? "" : " · ") + recap, Style.PETIT);
         doc.bloc(TicketDocument.CORPS).trait(false);
-        String organisme = "";
+        List<String> organismes = new ArrayList<>();
         for (String l : s.datas) {
             String[] p = l.split(";", -1);
             String libelle = p[0].trim();
@@ -540,18 +561,31 @@ public final class ConversionTicket {
                     doc.bloc(TicketDocument.TOTAUX).paire("*", "− " + montantF(valeur), Style.NORMAL);
                 }
             } else if (libelle.startsWith("Assurance") || libelle.startsWith("Carnet")) {
-                organisme = (valeur + libelle.replaceFirst("^(Assurance|Carnet)", "")).replaceAll("(\\d)%", "$1 %")
-                        .trim();
+                organismes.add(
+                        (valeur + libelle.replaceFirst("^(Assurance|Carnet)", "")).replaceAll("(\\d)%", "$1 %").trim());
             } else if (libelle.startsWith("Part ")) {
-                doc.bloc(TicketDocument.CLIENT).paire(organisme.isEmpty() ? libelle : organisme, montantF(valeur),
-                        Style.NORMAL);
+                if (organismes.size() <= 1) {
+                    String organisme = organismes.isEmpty() ? "" : organismes.get(0);
+                    doc.bloc(TicketDocument.CLIENT).paire(organisme.isEmpty() ? libelle : organisme, montantF(valeur),
+                            Style.NORMAL);
+                } else {
+                    // demande 66 (20/11) : plusieurs organismes, chacun avec son taux imprime (80 % puis 20 %), puis
+                    // la part de tous les organismes, comme l'ancien ticket ; seul le dernier etait montre, avec la
+                    // part de tous
+                    for (String o : organismes) {
+                        doc.bloc(TicketDocument.CLIENT).paire(o, "", Style.NORMAL);
+                    }
+                    doc.bloc(TicketDocument.CLIENT).paire(libelle, montantF(valeur), Style.NORMAL);
+                }
             }
         }
     }
 
-    private static String recap(List<Article> l) {
-        int boites = l.stream().mapToInt(a -> Math.abs(a.quantite)).sum();
-        return l.size() + (l.size() > 1 ? " lignes" : " ligne") + " · " + boites + (boites > 1 ? " boîtes" : " boîte");
+    /** Retour du 06/11 : « 3 lignes · 5 articles » (somme des quantites, en valeur absolue), plus de « boîtes ». */
+    static String recapitulatif(List<Article> l) {
+        int articles = l.stream().mapToInt(a -> Math.abs(a.quantite)).sum();
+        return l.size() + (l.size() > 1 ? " lignes" : " ligne") + " · " + articles
+                + (articles > 1 ? " articles" : " article");
     }
 
     /* ---------- mouvement de caisse ---------- */
@@ -680,9 +714,14 @@ public final class ConversionTicket {
         String nombre = "";
         String verse = "";
         String reste = "";
+        String duVentes = "";
+        String resteVentes = "";
         for (String l : s.datas) {
             String[] p = l.split(";", -1);
-            if (p.length >= 3 && p[0].trim().matches("\\d+")) {
+            if (p.length >= 3 && VENTES.equals(p[0].trim())) {
+                duVentes = p[1].trim();
+                resteVentes = p[2].trim();
+            } else if (p.length >= 3 && p[0].trim().matches("\\d+")) {
                 nombre = p[0].trim();
                 verse = p[1].replace("F CFA", "").trim();
                 reste = p[2].replace("F CFA", "").trim();
@@ -711,7 +750,15 @@ public final class ConversionTicket {
         }
         String quoi = s.ticket == ModeleTicket.REGLEMENT_FACTURE ? "facture" : "dossier";
         int n = entier(nombre);
-        if (!vide(du)) {
+        boolean parVente = s.ticket == ModeleTicket.REGLEMENT_DIFFERE && !vide(duVentes);
+        if (parVente) {
+            /*
+             * plan du 10/11, point 1 (accord du 11/11) : le montant du et le reste portent sur les ventes reglees ; le
+             * solde du client (toutes ses dettes apres ce versement) est sur sa propre ligne
+             */
+            doc.bloc(TicketDocument.TOTAUX).paire("Montant dû (" + n + " vente" + (n > 1 ? "s" : "") + ")",
+                    montantF(duVentes), Style.NORMAL);
+        } else if (!vide(du)) {
             doc.bloc(TicketDocument.TOTAUX).paire(
                     "Montant dû" + (n > 0 ? " (" + n + " " + quoi + (n > 1 ? "s" : "") + ")" : ""), montantF(du),
                     Style.NORMAL);
@@ -719,9 +766,28 @@ public final class ConversionTicket {
         if (!vide(verse)) {
             net("RÉGLÉ", montant(verse) + " F CFA");
         }
-        if (!vide(reste)) {
+        if (parVente) {
+            reglement.paire(n > 1 ? "Reste sur ces ventes" : "Reste sur cette vente", montantF(resteVentes),
+                    Style.GRAS);
+            if (!vide(reste)) {
+                reglement.paire("Solde restant du client", montantF(reste), Style.GRAS);
+            }
+        } else if (!vide(reste)) {
             reglement.paire("Reste dû", montantF(reste), Style.GRAS);
         }
+    }
+
+    /** Ligne des ventes reglees par un recu de differe, lue par {@link #reglement()} : « VENTES;du;reste ». */
+    public static final String VENTES = "VENTES";
+
+    public static String ligneVentes(long[] du, long[] reste) {
+        long d = 0;
+        long r = 0;
+        for (int i = 0; i < du.length; i++) {
+            d += du[i];
+            r += reste[i];
+        }
+        return VENTES + ";" + d + ";" + r;
     }
 
     /* ---------- pied ---------- */
@@ -731,13 +797,17 @@ public final class ConversionTicket {
         if (s.operation != null) {
             date = new SimpleDateFormat(court ? "dd/MM/yy HH:mm" : "dd/MM/yyyy HH:mm").format(s.operation);
         }
+        // plan du 06/11 point 1 : la date reste a sa place, a cote du code-barres ; seule sa taille est a part (reglage
+        // « Taille de la date » du pied, lu par RenduTicket). Le bloc « Date du ticket » du 06/11 n'est plus rempli.
         if (s.ticket == ModeleTicket.PREVENTE) {
             doc.bloc(TicketDocument.PIED).pied(s.imageCode, "Présentez ce ticket à la caisse", date, true);
             return;
         }
         if (s.ticket == ModeleTicket.TICKET_Z) {
             doc.bloc(TicketDocument.PIED).trait(false);
-            doc.bloc(TicketDocument.PIED).texte("Édité le " + date, Style.PETIT);
+            if (!vide(date)) {
+                doc.bloc(TicketDocument.PIED).texte("Édité le " + date, Style.PETIT);
+            }
             return;
         }
         doc.bloc(TicketDocument.PIED).trait(false);
@@ -782,7 +852,8 @@ public final class ConversionTicket {
     /** Montant suivi de l'unite : « F CFA », ou « F » sur un rouleau de 58 mm. */
     private String montantF(String v) {
         String m = montant(v);
-        if (m.isEmpty() || !m.matches("-?[\\d ]+")) {
+        // plan du 19/11, point 8 : un ecart positif (« +1 500 ») garde son unite, comme un montant
+        if (m.isEmpty() || !m.matches("[-+]?[\\d ]+")) {
             return m;
         }
         return m + (court ? " F" : " F CFA");

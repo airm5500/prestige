@@ -24,7 +24,8 @@ Ext.define('testextjs.view.Header', {
                 xtype: 'component',
                 id: 'app-header-title',
                 html: '<a href="#" onclick="loadMainMenu();" class="hdr-brand" title="Retour au menu principal">'
-                        + '<span class="hdr-brand-ico"><i class="fa fa-plus"></i></span>'
+                        /* plan du 09/11, point 16 : icone Prestige 3 a la place de la croix */
+                        + '<span class="hdr-brand-ico hdr-brand-ico--image"><img src="../resources/images/icone-prestige/icone-prestige-64.png?v=3" alt=""></span>'
                         + '<span class="hdr-brand-txt hdr-animated-text--brand">PRESTIGE 3</span>'
                         + '</a>'
             }
@@ -135,8 +136,8 @@ Ext.define('testextjs.view.Header', {
                         text: mkOptionItem('fa-info-circle', 'A propos'),
                         cls: 'pft-item',
                         handler: function () {
-                            // testextjs.app.getController('App').onLoadNewComponent("aboutmanager", "A Propos","");
-                            testextjs.app.getController('App').onLoadNewComponent("aboutmanager", "A Propos", "");
+                            /* plan du 09/11, point 8 : volet a droite, l'ecran en cours reste ouvert derriere */
+                            testextjs.view.sm_user.about.AboutManager.ouvrir();
                         }
                     }]
             })
@@ -246,33 +247,31 @@ Ext.define('testextjs.view.Header', {
             if (typeof prestigeVentesRateesBadge === 'function') {
                 prestigeVentesRateesBadge();
             }
-            // Rafraichissement du badge : delai configurable via le parametre
-            // KEY_NOTIFICATION_REFRESH_SECONDS (t_parameters), defaut 60s,
-            // minimum 15s pour ne pas surcharger le serveur.
+            // Rafraichissement du badge de la cloche ET du panier des ventes ratees : un seul cycle, au delai du
+            // parametre KEY_NOTIFICATION_REFRESH_SECONDS (t_parameters), defaut 60 s, minimum 15 s.
+            // Retour du 18/11 : le parametre est relu a chaque cycle. Lu une seule fois a la connexion, un changement
+            // ne s'appliquait qu'apres rechargement de la page, et les postes restent connectes des jours.
             if (!window.PRESTIGE_NOTIF_TIMER) {
-                var demarrerTimer = function (secondes) {
-                    var delai = parseInt(secondes, 10);
-                    if (isNaN(delai) || delai < 15) {
-                        delai = 60;
-                    }
-                    window.PRESTIGE_NOTIF_TIMER = setInterval(function () {
-                        refreshNotificationBadge();
-                        if (typeof prestigeVentesRateesBadge === 'function') {
-                            prestigeVentesRateesBadge();
+                var cycleNotifications = function () {
+                    Ext.Ajax.request({
+                        method: 'GET',
+                        url: '../api/v1/app-params/value/KEY_NOTIFICATION_REFRESH_SECONDS',
+                        callback: function (opts, succes, response) {
+                            var r = succes ? Ext.JSON.decode(response.responseText, true) : null;
+                            var delai = prestigeDelaiNotifications(r && r.success ? r.data : null);
+                            window.PRESTIGE_NOTIF_DELAI = delai;
+                            window.PRESTIGE_NOTIF_TIMER = setTimeout(function () {
+                                refreshNotificationBadge();
+                                if (typeof prestigeVentesRateesBadge === 'function') {
+                                    prestigeVentesRateesBadge();
+                                }
+                                cycleNotifications();
+                            }, delai * 1000);
                         }
-                    }, delai * 1000);
+                    });
                 };
-                Ext.Ajax.request({
-                    method: 'GET',
-                    url: '../api/v1/app-params/value/KEY_NOTIFICATION_REFRESH_SECONDS',
-                    success: function (response) {
-                        var r = Ext.JSON.decode(response.responseText, true);
-                        demarrerTimer(r && r.data ? r.data : 60);
-                    },
-                    failure: function () {
-                        demarrerTimer(60);
-                    }
-                });
+                window.PRESTIGE_NOTIF_TIMER = true;
+                cycleNotifications();
             }
             // Animation lettre par lettre du branding et du nom officine.
             prestigeHeaderAnimateTexts();
@@ -284,8 +283,30 @@ Ext.define('testextjs.view.Header', {
             }
         }, this, {delay: 500, single: true});
     },
+    /*
+     * Journal de capitale du 15/11 (n° 61, Header.js:297 et :314) : une reponse vide (serveur coupe, requete
+     * interrompue, session deja fermee) faisait echouer le decodage (« invalid JSON String ») ou la lecture de
+     * « success » ; un second clic envoyait une seconde deconnexion. Une seule deconnexion a la fois ; session deja
+     * fermee (401, 403) = deconnexion faite ; sinon un message lisible, et l'on peut recommencer.
+     */
     Deconnexion: function () {
-//        var internal_url = '../webservices/usermanagement/ws_transaction.jsp?mode=deconnexion';
+        if (window.PRESTIGE_DECONNEXION_EN_COURS) {
+            return;
+        }
+        window.PRESTIGE_DECONNEXION_EN_COURS = true;
+        const terminer = function () {
+            /* plan du 09/11, point 7 : la deconnexion vide les donnees de la session, pas le nom du poste */
+            if (window.PrestigePoste && window.PrestigePoste.viderSession) {
+                window.PrestigePoste.viderSession();
+            } else {
+                localStorage.clear();
+            }
+            window.location.replace("../index.jsp?content=panelInfos.jsp&lng=fr&action=logout");
+        };
+        const echec = function (texte) {
+            window.PRESTIGE_DECONNEXION_EN_COURS = false;
+            Ext.MessageBox.alert('Déconnexion', texte);
+        };
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -293,22 +314,22 @@ Ext.define('testextjs.view.Header', {
 
             success: function (response, options)
             {
-                var result = Ext.JSON.decode(response.responseText, true);
-                if (!result.success) {
-                    Ext.MessageBox.alert('Error Message', result.errors);
+                const result = Ext.JSON.decode(response.responseText, true);
+                if (result && result.success) {
+                    terminer();
                     return;
                 }
-                localStorage.clear();
-                window.location.replace("../index.jsp?content=panelInfos.jsp&lng=fr&action=logout");
-
+                echec('La déconnexion n\'a pas abouti. Réessayez.');
             },
             failure: function (response)
             {
-
-                var object = Ext.JSON.decode(response.responseText, false);
-                console.log("Bug " + response.responseText);
-                Ext.MessageBox.alert('Error Message', response.responseText);
-
+                if (response.status === 401 || response.status === 403) {
+                    terminer();
+                    return;
+                }
+                echec(response.status
+                        ? 'La déconnexion n\'a pas abouti (erreur ' + response.status + ' du serveur). Réessayez.'
+                        : 'Le serveur ne répond pas : la déconnexion n\'a pas été faite. Réessayez dans un instant.');
             }
         });
 
@@ -444,6 +465,101 @@ function prestigeHeaderClock() {
 }
 
 // ===================================================================
+//  DROITS DE LA RESERVE (demande 60) : lus une fois par session (GET v1/reserve/droits).
+//  voirSuggestions() : true / false une fois la reponse recue ; null avant, ou si la route ne repond pas (on garde
+//  alors le comportement d'avant : onglet et cloche affiches, le serveur refusant de toute facon sans le droit).
+// ===================================================================
+var PrestigeDroitsReserve = window.PrestigeDroitsReserve = (function () {
+    var droits = null, attente = [], enCours = false;
+
+    function charger(suite) {
+        if (droits !== null) {
+            if (suite) {
+                suite(droits);
+            }
+            return;
+        }
+        if (suite) {
+            attente.push(suite);
+        }
+        if (enCours) {
+            return;
+        }
+        enCours = true;
+        Ext.Ajax.request({
+            url: '../api/v1/reserve/droits', method: 'GET',
+            callback: function (o, succes, r) {
+                var v = succes ? Ext.JSON.decode(r.responseText, true) : null;
+                droits = v && v.success ? v : {};
+                enCours = false;
+                var l = attente;
+                attente = [];
+                Ext.each(l, function (f) {
+                    try {
+                        f(droits);
+                    } catch (e) {
+                    }
+                });
+            }
+        });
+    }
+
+    function voirSuggestions() {
+        return droits === null || typeof droits.voirSuggestions !== 'boolean' ? null : droits.voirSuggestions;
+    }
+
+    /* plan du 21/11, point 13 : onglet LISTE RESERVE (droit P_RESERVE_LISTE). Meme convention : null tant que inconnu. */
+    function voirListe() {
+        return droits === null || typeof droits.voirListe !== 'boolean' ? null : droits.voirListe;
+    }
+
+    /**
+     * Apres la creation d'une suggestion : sans le droit de voir les suggestions, on ne l'ouvre pas, on dit qu'elle
+     * sera traitee par une personne habilitee. Rend true si le message a ete affiche (l'appelant s'arrete alors).
+     */
+    function demandeCreee(res) {
+        if (voirSuggestions() !== false) {
+            return false;
+        }
+        var ref = res && res.str_REF ? ' ' + Ext.String.htmlEncode(res.str_REF) : '';
+        Ext.MessageBox.alert('Demande créée', 'Demande' + ref + ' créée : elle sera traitée par une personne habilitée.');
+        return true;
+    }
+
+    return {charger: charger, voirSuggestions: voirSuggestions, voirListe: voirListe, demandeCreee: demandeCreee};
+})();
+
+// ===================================================================
+//  MOTIF PAR DEFAUT D'UNE SUGGESTION DE RESERVE (plan du 21/11, point 13) : comme les deux boutons « Suggestion
+//  sur ... » depuis le 20/11, le motif « journalier » du sens est propose d'office (« Reappro rayon journalier » vers
+//  le rayon, « Reappro reserve journalier » vers la reserve) dans les autres facons de creer une suggestion (fleches
+//  par ligne, reappro, « Voir les suggestions »). Il reste modifiable ; sans motif « journalier » actif pour ce sens,
+//  rien n'est pose et le motif reste a choisir. Un motif deja choisi n'est jamais remplace.
+// ===================================================================
+var PrestigeMotifReserve = window.PrestigeMotifReserve = {
+    /** Index du motif « journalier » du sens dans le magasin des motifs, -1 sans lui. */
+    indexJournalier: function (store, categorie) {
+        return store.findBy(function (r) {
+            var cat = r.get('categorie') || (r.raw || {}).categorie || categorie;
+            return /journalier/i.test(r.get('libelle') || '') && String(cat || '').toUpperCase() === String(categorie || '').toUpperCase();
+        });
+    },
+    /** A chaque chargement des motifs, pose le motif « journalier » dans le combo s'il est vide. */
+    proposer: function (store, combo, categorie) {
+        store.on('load', function () {
+            var c = combo();
+            if (!c || c.isDestroyed || c.getValue()) {
+                return;
+            }
+            var i = PrestigeMotifReserve.indexJournalier(store, categorie);
+            if (i >= 0) {
+                c.setValue(store.getAt(i).get('id'));
+            }
+        });
+    }
+};
+
+// ===================================================================
 //  CENTRE DE NOTIFICATIONS - architecture extensible par categories
 // ===================================================================
 //
@@ -511,7 +627,8 @@ var PrestigeNotif = (function () {
     function disponibles() {
         var ordre = (prefs && prefs.ordre) || [];
         var l = Ext.Array.filter(providers, function (p) {
-            return !p.optionnel || menuAccessible(p.menu);
+            /* autorise : droit propre a la categorie (demande 60 : suggestions de reserve) */
+            return (!p.optionnel || menuAccessible(p.menu)) && (!p.autorise || p.autorise());
         });
         return Ext.Array.sort(l.slice(), function (a, b) {
             var ia = ordre.indexOf(a.key), ib = ordre.indexOf(b.key);
@@ -542,9 +659,12 @@ var PrestigeNotif = (function () {
             callback: function (o, succes, r) {
                 var v = succes ? Ext.JSON.decode(r.responseText, true) : null;
                 prefs = v && v.success && v.valeur && typeof v.valeur === 'object' ? v.valeur : {};
-                if (suite) {
-                    suite();
-                }
+                /* demande 60 : les categories soumises a un droit attendent les droits de la reserve */
+                PrestigeDroitsReserve.charger(function () {
+                    if (suite) {
+                        suite();
+                    }
+                });
             }
         });
     }
@@ -703,6 +823,15 @@ var PrestigeNotif = (function () {
         getProviders: getProviders
     };
 })();
+
+/**
+ * Delai en secondes du cycle de la cloche et du panier des ventes ratees, depuis la valeur du parametre
+ * KEY_NOTIFICATION_REFRESH_SECONDS : entier d'au moins 15, sinon 60.
+ */
+function prestigeDelaiNotifications(valeur) {
+    var delai = parseInt(valeur, 10);
+    return isNaN(delai) || delai < 15 ? 60 : delai;
+}
 
 // Alias retro-compatible (appele depuis add.js / ReserveManager.js)
 function refreshNotificationBadge() {
@@ -990,6 +1119,10 @@ function prestigeNotifOuvrirMenu(xtype) {
 PrestigeNotif.register({
     key: 'reserve',
     label: 'Suggestions de reserve a traiter',
+    /* demande 60 : masquee sans le droit « Voir les suggestions de reserve » */
+    autorise: function () {
+        return PrestigeDroitsReserve.voirSuggestions() !== false;
+    },
     icon: 'fa-exchange',
     color: '#48c9b0',
     url: '../api/v1/suggestion-reserve/en-attente',

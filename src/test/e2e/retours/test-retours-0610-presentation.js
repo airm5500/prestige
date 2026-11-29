@@ -25,6 +25,8 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
     + " WHERE f.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE > 0 ORDER BY f.str_NAME LIMIT 1");
   const cip = q("SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '" + P + "'");
   const S = q("SELECT o.lg_SUGGESTION_ORDER_ID FROM t_suggestion_order o JOIN t_suggestion_order_details d ON d.lg_SUGGESTION_ORDER_ID = o.lg_SUGGESTION_ORDER_ID"
+    /* le bouton ⟳ n'existe que si la disponibilite est active pour le grossiste (int_PHARMAML_DISPO vide ou 1) */
+    + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID WHERE IFNULL(g.int_PHARMAML_DISPO, 1) <> 0"
     + " GROUP BY o.lg_SUGGESTION_ORDER_ID ORDER BY o.dt_CREATED DESC LIMIT 1");
   const etatSugg = () => q("SELECT CONCAT_WS('|', str_STATUT, IFNULL(dt_UPDATED, ''), (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '" + S + "')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + S + "'");
   const avantSugg = S ? etatSugg() : '';
@@ -38,7 +40,7 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
   const fermer = () => p.evaluate(() => { const l = []; Ext.WindowManager.each((w) => { l.push(w); }); l.forEach((w) => { try { if (!w.isDestroyed && w.isVisible()) w.close(); } catch (e) { /* deja fermee */ } }); });
   const attendreFenetre = (motif) => p.waitForFunction((m) => { let t = false; Ext.WindowManager.each((w) => { if (w.isVisible && w.isVisible() && new RegExp(m).test(w.title || '')) t = true; }); return t; }, motif, { timeout: 30000 });
   try {
-    await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 40000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });

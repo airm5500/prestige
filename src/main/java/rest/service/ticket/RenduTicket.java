@@ -59,6 +59,11 @@ public final class RenduTicket {
         public int hauteur;
         public final Map<String, int[]> zones = new LinkedHashMap<>();
         public final List<String> debordements = new ArrayList<>();
+        /** Plan du 06/11 point 1 : hauteur du code-barres et taille de la police de la date, dessines au pied. */
+        public int hauteurCodeBarres;
+        public int policeDate;
+        /** La date ne tenait pas a cote du code-barres : elle est passee dessous. */
+        public boolean dateSousCodeBarres;
     }
 
     public static double largeurImprimable(int papierMm) {
@@ -141,11 +146,17 @@ public final class RenduTicket {
     private double largeur;
     /** Bloc retreci : chaque texte tient sur une ligne, termine par « … ». */
     private boolean uneLigne;
+    /** Plan du 09/11, point 15 : nom long du tiers payant sur deux lignes (reglage du modele), sinon sur une ligne. */
+    private boolean tpDeuxLignes;
     private final int base;
     private final String police;
     private final Resultat res = new Resultat();
     private int y;
     private ReglagesTicket.Position position;
+    /** Plan du 06/11 point 1 : taille propre de la date du pied (reglage du bloc « Date du ticket »). */
+    private int tailleDate;
+    /** Demande 70 : decalage du second dessin des textes non gras (0 : un seul dessin). */
+    private double doublage;
 
     private RenduTicket(Graphics2D g, double largeur, int base, String police) {
         this.g = g;
@@ -163,13 +174,25 @@ public final class RenduTicket {
     /** Dessine le ticket a partir de la hauteur {@code depart} ; rend la hauteur atteinte et les zones des blocs. */
     public static Resultat dessiner(Graphics2D g, TicketDocument doc, ReglagesTicket r, int papierMm, int ajoutPolice,
             int depart) {
+        return dessiner(g, doc, r, papierMm, ajoutPolice, depart, 0);
+    }
+
+    /**
+     * Demande 70 : {@code doublage} &gt; 0 redessine chaque texte non gras decale de {@code doublage} vers la droite
+     * (un point d'imprimante, en unites du dessin). La mise en page ne change pas.
+     */
+    private static Resultat dessiner(Graphics2D g, TicketDocument doc, ReglagesTicket r, int papierMm, int ajoutPolice,
+            int depart, double doublage) {
         double marge = marge(r, papierMm);
         RenduTicket rendu = new RenduTicket(g, largeurImprimable(papierMm) - 2 * marge,
                 tailleBase(papierMm, ajoutPolice), choisirPolice(r.police(), POLICE_REPLI));
+        rendu.doublage = doublage;
         g.setColor(Color.BLACK);
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g.translate(marge, 0);
         rendu.y = depart;
+        ReglagesTicket.Position date = r.position(TicketDocument.DATE);
+        rendu.tailleDate = date != null ? date.taille : 0;
         for (String id : ordre(r)) {
             Bloc b = doc.existant(id);
             if (b == null || b.vide()) {
@@ -182,13 +205,16 @@ public final class RenduTicket {
             int pourcent = p != null && !TicketDocument.PIED.equals(id) ? p.largeur : 100;
             rendu.largeur = rendu.largeurTotale * pourcent / 100.0;
             rendu.uneLigne = pourcent < 100;
+            rendu.tpDeuxLignes = ReglagesTicket.TP_DEUX_LIGNES.equals(r.tiersPayant());
             double x0 = "C".equals(alignement) ? (rendu.largeurTotale - rendu.largeur) / 2
                     : "D".equals(alignement) ? rendu.largeurTotale - rendu.largeur : 0;
             rendu.position = p;
             g.translate(x0, 0);
             int y0 = rendu.y;
             for (Element e : b.elements) {
-                rendu.element(e, alignement, ecart);
+                // plan du 06/11 point 1 : un texte du pied est une date (« Édité le » du ticket Z) : taille de la date
+                boolean datePied = TicketDocument.PIED.equals(id) && e.genre == TicketDocument.Genre.TEXTE;
+                rendu.element(e, alignement, datePied ? rendu.tailleDate : ecart);
             }
             g.translate(-x0, 0);
             rendu.res.zones.put(id, new int[] { y0, rendu.y });
@@ -198,6 +224,80 @@ public final class RenduTicket {
         rendu.largeur = rendu.largeurTotale;
         rendu.res.hauteur = rendu.y;
         return rendu.res;
+    }
+
+    /**
+     * Demande 63 (applications mobiles) : nombre de points d'une ligne de l'imprimante, a la largeur imprimable du
+     * papier (58 mm : 48 mm, 80 mm : 72 mm). A 203 dpi : 384 et 576 points.
+     */
+    public static int pointsLargeur(int papierMm, int dpi) {
+        return (int) Math.ceil(largeurImprimable(papierMm) * dpi / 72.0 - 1e-6);
+    }
+
+    /**
+     * Demande 63 : le ticket dessine pour une imprimante thermique, a sa resolution ({@code dpi}) : largeur
+     * {@link #pointsLargeur(int, int)}, fond blanc, niveaux de gris, meme dessin que l'impression du poste.
+     */
+    public static BufferedImage imageImprimante(TicketDocument doc, ReglagesTicket r, int papierMm, int dpi) {
+        BufferedImage essai = new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB);
+        Graphics2D ge = essai.createGraphics();
+        Resultat mesure = dessiner(ge, doc, r, papierMm, 0, HAUT_IMAGE);
+        ge.dispose();
+        int l = pointsLargeur(papierMm, dpi);
+        double e = echelleImage(papierMm, dpi);
+        // dessin sur une hauteur de reserve : la hauteur mesuree ne compte pas toujours le dernier element (recu de
+        // facture en 58 mm, test de coherence) ; l'image est ensuite coupee sous le dernier point dessine
+        int reserve = (int) Math.ceil((mesure.hauteur + HAUT_IMAGE + 200) * e);
+        BufferedImage img = new BufferedImage(l, reserve, BufferedImage.TYPE_BYTE_GRAY);
+        Graphics2D gi = img.createGraphics();
+        gi.setColor(Color.WHITE);
+        gi.fillRect(0, 0, l, reserve);
+        dessinerImage(gi, doc, r, papierMm, dpi);
+        gi.dispose();
+        int bas = (int) Math.ceil((mesure.hauteur + HAUT_IMAGE) * e);
+        int[] ligne = new int[l];
+        for (int y = reserve - 1; y >= bas; y--) {
+            img.getRaster().getPixels(0, y, l, 1, ligne);
+            boolean vide = true;
+            for (int v : ligne) {
+                if (v < 250) {
+                    vide = false;
+                    break;
+                }
+            }
+            if (!vide) {
+                bas = Math.min(reserve, y + 1 + (int) Math.ceil(HAUT_IMAGE * e));
+                break;
+            }
+        }
+        return img.getSubimage(0, 0, l, bas);
+    }
+
+    static final int HAUT_IMAGE = 8;
+    /**
+     * Bord garde de chaque cote de l'image, en points : le cadre du net (trait de 1,6 point centre sur le bord) en
+     * depassait d'un demi-trait, coupe par une imprimante qui n'a pas un point de plus (test de coherence).
+     */
+    static final double BORD_IMAGE = 1;
+
+    static double echelleImage(int papierMm, int dpi) {
+        return pointsLargeur(papierMm, dpi) / (largeurImprimable(papierMm) + 2 * BORD_IMAGE);
+    }
+
+    /**
+     * Dessin de l'image : largeur imprimable plus les bords ramenee aux points de l'imprimante.
+     * <p>
+     * Demande 70 (SUNMI V3) : en 58 mm, les textes non gras (8 points, police etroite) n'avaient souvent qu'un point
+     * d'imprimante d'epaisseur apres passage en noir et blanc, et sortaient pales. Ils sont redessines decales d'un
+     * point d'imprimante vers la droite : traits d'au moins deux points, meme mise en page, meme largeur de texte a un
+     * point pres (le bord de l'image en garde plus). Le code-barres, le QR et les textes gras ne changent pas ; le 80
+     * mm, l'apercu du web et l'impression du poste non plus.
+     */
+    static void dessinerImage(Graphics2D g, TicketDocument doc, ReglagesTicket r, int papierMm, int dpi) {
+        double e = echelleImage(papierMm, dpi);
+        g.scale(e, e);
+        g.translate(BORD_IMAGE, 0);
+        dessiner(g, doc, r, papierMm, 0, HAUT_IMAGE, papierMm <= 58 ? 1 / e : 0);
     }
 
     /** Apercu en image (fond blanc), a l'echelle donnee ; {@code sortie} recoit le resultat du dessin. */
@@ -223,6 +323,14 @@ public final class RenduTicket {
             sortie[0] = res;
         }
         return img;
+    }
+
+    /** Texte, redessine decale de {@link #doublage} s'il n'est pas gras (demande 70). */
+    private void ecrire(String s, float x, float y) {
+        g.drawString(s, x, y);
+        if (doublage > 0 && !g.getFont().isBold()) {
+            g.drawString(s, (float) (x + doublage), y);
+        }
     }
 
     private Font police(Style s, int ecart) {
@@ -303,7 +411,27 @@ public final class RenduTicket {
         if (wd > l + 0.5) {
             res.debordements.add(sansMarques(droite));
         }
-        List<String> lignes = couper(gauche, Math.max(20, l - wd - 6));
+        double place = Math.max(20, l - wd - 6);
+        /* plan du 09/11, point 15 : nom long du tiers payant, taux et montant toujours visibles */
+        if (tpDeuxLignes && !uneLigne) {
+            String[] deux = organismeDeuxLignes(gauche, place);
+            if (deux != null) {
+                int haut = y;
+                for (int i = 0; i < 2; i++) {
+                    y += fm.getAscent();
+                    dessinerTexte(deux[i], decalage, y);
+                    y += fm.getDescent() + 1;
+                }
+                int milieu = haut + (y - haut) / 2 + (fm.getAscent() - fm.getDescent()) / 2;
+                dessinerTexte(deux[2], decalage + place - largeurTexte(deux[2]), milieu);
+                if (!droite.isEmpty()) {
+                    dessinerTexte(droite, decalage + l - wd, milieu);
+                }
+                return;
+            }
+        }
+        String une = organismeUneLigne(gauche, place);
+        List<String> lignes = une != null ? java.util.Collections.singletonList(une) : couper(gauche, place);
         for (int i = 0; i < lignes.size(); i++) {
             y += fm.getAscent();
             dessinerTexte(lignes.get(i), decalage, y);
@@ -347,7 +475,7 @@ public final class RenduTicket {
     /** Dessine un texte a partir de x, ses parties marquees en gras ; la police courante est rendue telle quelle. */
     private void dessinerTexte(String t, double x, int base) {
         if (t.indexOf(TicketDocument.GRAS_DEBUT) < 0) {
-            g.drawString(sansMarques(t), (float) x, base);
+            ecrire(sansMarques(t), (float) x, base);
             return;
         }
         Font normale = g.getFont();
@@ -359,7 +487,7 @@ public final class RenduTicket {
             if (ch == TicketDocument.GRAS_DEBUT || ch == TicketDocument.GRAS_FIN) {
                 if (morceau.length() > 0) {
                     g.setFont(enGras ? grasse : normale);
-                    g.drawString(morceau.toString(), (float) xx, base);
+                    ecrire(morceau.toString(), (float) xx, base);
                     xx += g.getFontMetrics().stringWidth(morceau.toString());
                     morceau.setLength(0);
                 }
@@ -385,7 +513,7 @@ public final class RenduTicket {
         Font gras = police(Style.GRAS, ecart);
         int wm = g.getFontMetrics(gras).stringWidth(e.d);
         y += fm.getAscent();
-        g.drawString(e.b, 0, y);
+        ecrire(e.b, 0, y);
         int wq = fm.stringWidth(e.b);
         boolean lotALaLigne = false;
         if (!e.c.isEmpty()) {
@@ -394,13 +522,13 @@ public final class RenduTicket {
             double libre = largeur - wq - wm - 12;
             if (wl <= libre) {
                 g.setFont(petit);
-                g.drawString(e.c, (float) (wq + 6 + (libre - wl) / 2), y);
+                ecrire(e.c, (float) (wq + 6 + (libre - wl) / 2), y);
             } else {
                 lotALaLigne = true;
             }
         }
         g.setFont(gras);
-        g.drawString(e.d, (float) (largeur - wm), y);
+        ecrire(e.d, (float) (largeur - wm), y);
         y += fm.getDescent() + 1;
         if (lotALaLigne) {
             g.setFont(police(Style.PETIT, ecart));
@@ -462,7 +590,7 @@ public final class RenduTicket {
             int x1 = (int) ((i + 1) * pas - 4);
             g.drawLine(x0, y, x1, y);
             String l = e.libelles.get(i);
-            g.drawString(l, (float) (x0 + (x1 - x0 - fm.stringWidth(l)) / 2.0), y + fm.getAscent() + 1);
+            ecrire(l, (float) (x0 + (x1 - x0 - fm.stringWidth(l)) / 2.0), y + fm.getAscent() + 1);
         }
         y += fm.getHeight() + 3;
     }
@@ -487,19 +615,38 @@ public final class RenduTicket {
         double libre = largeur - x;
         int yt = y;
         Font gras = police(Style.GRAS, ecart - 1);
-        Font petit = police(Style.PETIT, ecart);
-        String[] lignes = { e.b, e.c };
-        for (int i = 0; i < lignes.length; i++) {
-            Font f = i == 0 ? gras : petit;
-            g.setFont(f);
-            FontMetrics fm = g.getFontMetrics();
-            for (String l : couper(lignes[i], libre)) {
+        // plan du 06/11 point 1 : la date reste a cote du code-barres, mais avec sa propre taille
+        Font petit = police(Style.PETIT, tailleDate);
+        res.hauteurCodeBarres = hauteurImage;
+        res.policeDate = petit.getSize();
+        g.setFont(gras);
+        FontMetrics fm = g.getFontMetrics();
+        for (String l : couper(e.b, libre)) {
+            yt += fm.getAscent();
+            ecrire(l, (float) x, yt);
+            yt += fm.getDescent() + 1;
+        }
+        g.setFont(petit);
+        fm = g.getFontMetrics();
+        List<String> date = couper(e.c, libre);
+        // trop grande pour la place a droite (elle serait coupee en morceaux) : la date passe sous le code-barres
+        boolean dessous = date.size() > 1 && couper(e.c, largeur).size() < date.size();
+        res.dateSousCodeBarres = dessous;
+        if (!dessous) {
+            for (String l : date) {
                 yt += fm.getAscent();
-                g.drawString(l, (float) x, yt);
+                ecrire(l, (float) x, yt);
                 yt += fm.getDescent() + 1;
             }
         }
         y = Math.max(y + hauteurImage, yt) + 2;
+        if (dessous) {
+            for (String l : couper(e.c, largeur)) {
+                y += fm.getAscent();
+                ecrire(l, 0, y);
+                y += fm.getDescent() + 1;
+            }
+        }
     }
 
     private void table(Element e, int ecart) {
@@ -507,9 +654,9 @@ public final class RenduTicket {
         FontMetrics fm = g.getFontMetrics();
         double col = Math.min(62, largeur / 4.2);
         y += fm.getAscent();
-        g.drawString(couper(e.a, largeur - 2 * col - 4).get(0), 0, y);
-        g.drawString(e.b, (float) (largeur - col - fm.stringWidth(e.b) - 4), y);
-        g.drawString(e.c, (float) (largeur - fm.stringWidth(e.c)), y);
+        ecrire(couper(e.a, largeur - 2 * col - 4).get(0), 0, y);
+        ecrire(e.b, (float) (largeur - col - fm.stringWidth(e.b) - 4), y);
+        ecrire(e.c, (float) (largeur - fm.stringWidth(e.c)), y);
         y += fm.getDescent() + 1;
     }
 
@@ -597,6 +744,107 @@ public final class RenduTicket {
             g.fillRect(xx, y0, w, h);
             xx += w + 1 + (k * 5 % 2);
             k++;
+        }
+    }
+
+    /**
+     * Plan du 09/11, point 15 : libelle d'un tiers payant, « NOM [80%] », « NOM [80%] : » ou « NOM 80 % ». Groupe 1 :
+     * le nom ; groupe 2 : le taux et ce qui le suit.
+     */
+    private static final java.util.regex.Pattern ORGANISME = java.util.regex.Pattern
+            .compile("^(.*\\S)(\\s*\\[[^\\]]*%[^\\]]*\\]\\s*:?|\\s+\\d+(?:[.,]\\d+)?\\s*%\\s*:?)$");
+
+    /**
+     * Plan du 09/11, point 15 : un libelle de tiers payant trop large pour {@code l} tient sur UNE ligne : le nom est
+     * raccourci par « … », le taux reste entier. Null si le libelle tient, n'a pas de taux, ou si meme une lettre et le
+     * taux ne tiennent pas (la coupure ordinaire s'applique alors).
+     */
+    String organismeUneLigne(String gauche, double l) {
+        String t = gauche == null ? "" : gauche.trim().replaceAll("\\s+", " ");
+        if (t.isEmpty() || largeurTexte(t) <= l) {
+            return null;
+        }
+        java.util.regex.Matcher m = ORGANISME.matcher(t);
+        if (!m.matches()) {
+            return null;
+        }
+        String suffixe = m.group(2);
+        double reste = l - largeurTexte(suffixe);
+        if (reste <= 0) {
+            return null;
+        }
+        String nom = points(m.group(1), reste);
+        return "…".equals(nom) ? null : nom + suffixe;
+    }
+
+    /**
+     * Plan du 09/11, point 15, presentation « deux lignes » : {nom ligne 1, nom ligne 2, taux} ; le nom occupe deux
+     * lignes au plus a gauche (la seconde raccourcie par « … » s'il le faut), le taux est place a droite du nom, centre
+     * sur les deux lignes avec le montant. Null si le libelle tient sur une ligne, n'a pas de taux, ou si la place
+     * manque.
+     */
+    String[] organismeDeuxLignes(String gauche, double l) {
+        String t = gauche == null ? "" : gauche.trim().replaceAll("\\s+", " ");
+        if (t.isEmpty() || largeurTexte(t) <= l) {
+            return null;
+        }
+        java.util.regex.Matcher m = ORGANISME.matcher(t);
+        if (!m.matches()) {
+            return null;
+        }
+        String taux = m.group(2).trim();
+        double place = l - largeurTexte(taux) - 4;
+        if (place < 20) {
+            return null;
+        }
+        List<String> lignes = couper(m.group(1), place);
+        if (lignes.isEmpty()) {
+            return null;
+        }
+        if (lignes.size() < 2) {
+            return null;
+        }
+        String l1 = lignes.get(0);
+        String l2 = String.join(" ", lignes.subList(1, lignes.size()));
+        if (largeurTexte(l2) > place) {
+            l2 = points(l2, place);
+        }
+        return new String[] { l1, l2, taux };
+    }
+
+    /** {@link #organismeDeuxLignes} en police Dialog 9 (pour les tests). */
+    static String[] organismeDeuxPour(String t, double l) {
+        BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+        Graphics2D gi = img.createGraphics();
+        try {
+            gi.setFont(new Font("Dialog", Font.PLAIN, 9));
+            return new RenduTicket(gi, l, 9, "Dialog").organismeDeuxLignes(t, l);
+        } finally {
+            gi.dispose();
+        }
+    }
+
+    /** {@link #organismeUneLigne} en police Dialog 9 (pour les tests). */
+    static String organismePour(String t, double l) {
+        BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+        Graphics2D gi = img.createGraphics();
+        try {
+            gi.setFont(new Font("Dialog", Font.PLAIN, 9));
+            return new RenduTicket(gi, l, 9, "Dialog").organismeUneLigne(t, l);
+        } finally {
+            gi.dispose();
+        }
+    }
+
+    /** Largeur d'un texte (marques de gras comprises) en police Dialog 9 (pour les tests). */
+    static int largeurPour(String t) {
+        BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+        Graphics2D gi = img.createGraphics();
+        try {
+            gi.setFont(new Font("Dialog", Font.PLAIN, 9));
+            return new RenduTicket(gi, 100, 9, "Dialog").largeurTexte(t);
+        } finally {
+            gi.dispose();
         }
     }
 

@@ -41,7 +41,7 @@ Ext.define('testextjs.view.sm_user.reglement.ReglementManager', {
     xtype: 'reglementmanager',
     id: 'reglementmanagerID',
     title: 'Liste Des R&eacute;glements',
-    requires: [
+    requires: ['testextjs.view.commun.ChampPeriode', 
         'Ext.selection.CellModel',
         'Ext.grid.*',
         'Ext.window.Window',
@@ -353,6 +353,8 @@ Ext.define('testextjs.view.sm_user.reglement.ReglementManager', {
                 }, {
                     xtype: 'datefield',
                     id: 'datefin',
+                    /* plan du 21/11, point 7.2 (retour du 22/11) : selecteur de periode unique, menu FACTURATION */
+                    plugins: [{ptype: 'champperiode', souple: true, debut: 'datedebut', declencher: 'btnRechercherReglements'}],
                     name: 'datefin',
                     emptyText: 'Date fin',
                     maxValue: new Date(),
@@ -418,6 +420,7 @@ Ext.define('testextjs.view.sm_user.reglement.ReglementManager', {
                     })
                 }, {
                     text: 'rechercher',
+                    itemId: 'btnRechercherReglements',
                     tooltip: 'rechercher',
                     iconCls: 'searchicon',
                     scope: this,
@@ -619,6 +622,14 @@ Ext.define('testextjs.view.sm_user.reglement.ReglementManager', {
         Ext.Ajax.request({
             method: 'GET',
             url: '../api/v1/facturation/ticket-facture/' + rec.get('lg_DOSSIER_REGLEMENT_ID'),
+            /* Retour du 18/11 : une reimpression sans imprimante ne disait rien ; le message du serveur est affiche. */
+            success: function (response) {
+                const object = Ext.JSON.decode(response.responseText, true) || {};
+                if (!object.success) {
+                    Ext.MessageBox.alert('Ticket non imprimé', object.msg || object.errors
+                            || "Le ticket n'a pas pu être imprimé.");
+                }
+            },
             failure: function (response)
             {
                 const object = Ext.JSON.decode(response.responseText, false);

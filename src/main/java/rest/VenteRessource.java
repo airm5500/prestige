@@ -45,6 +45,10 @@ public class VenteRessource {
 
     @Inject
     private HttpServletRequest servletRequest;
+    /** Demande 62 (point 3b) : prevente deja payee par mobile money, terminee au comptoir avec ce paiement. */
+    @EJB
+    private rest.service.paiements.PaiementsMobileService paiementsMobile;
+
     @EJB
     SalesService salesService;
     @EJB
@@ -120,6 +124,10 @@ public class VenteRessource {
     @POST
     @Path("remise")
     public Response addRemise(SalesParams params) {
+        Response refusDroit = Droits.refus(servletRequest, Constant.LIBELLE_REMISE_VENTE, Constant.P_REMISE_VENTE);
+        if (refusDroit != null) {
+            return refusDroit;
+        }
         JSONObject json = new JSONObject();
         try {
             json = salesService.addRemise(params);
@@ -141,7 +149,15 @@ public class VenteRessource {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
         clotureVenteParams.setUserId(tu);
+        String refusPaiementMobile = paiementsMobile.refusClotureComptoir(clotureVenteParams);
+        if (refusPaiementMobile != null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", refusPaiementMobile)
+                    .put("codeError", 0).put("paiementMobile", true).toString()).build();
+        }
         JSONObject json = salesService.updateVenteClotureComptant(clotureVenteParams);
+        if (json.optBoolean("success", false)) {
+            paiementsMobile.marquerClotureComptoir(clotureVenteParams.getVenteId());
+        }
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -282,6 +298,11 @@ public class VenteRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
+        // demande 64 : vente terminee ou prevente payee par mobile money, refus avec le motif (avant : 500)
+        String motif = salesService.controleRetraitLigne(itemId);
+        if (motif != null) {
+            return Response.ok().entity(ResultFactory.getFailResult(motif)).build();
+        }
         TPreenregistrement tp = salesService.removePreenregistrementDetail(itemId);
         JSONObject json = salesService.shownetpayVno(tp);
         return Response.ok().entity(json.toString()).build();
@@ -297,7 +318,16 @@ public class VenteRessource {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
         params.setUserId(tu);
-        JSONObject json = salesService.updateTPreenregistrementDetail(params);
+        JSONObject json;
+        try {
+            json = salesService.updateTPreenregistrementDetail(params);
+        } catch (RuntimeException e) {
+            // journal d'appaul du 21/11 (N1) : ligne retiree pendant sa modification
+            if (LigneVenteRetiree.estConflit(e)) {
+                return Response.ok().entity(ResultFactory.getFailResult(LigneVenteRetiree.MESSAGE)).build();
+            }
+            throw e;
+        }
         return Response.ok().entity(json.toString()).build();
     }
 

@@ -29,7 +29,10 @@ public interface WhatsAppService {
      * Avis clients : envoie un texte a un numero qui n'est pas forcement un client de la base (reponse a un avis).
      * Resultat : success, simule, statut (ENVOYE, SIMULE, ECHEC), message. Le texte n'est jamais journalise.
      */
-    JSONObject envoyerTexte(String numero, String texte);
+    JSONObject envoyerTexte(String numero, String texte, String origine, String userId);
+
+    /** Plan du 09/11, point 13 : lien wa.me ouvert depuis Campagne client (le clic seul est garde). */
+    JSONObject lienOuvert(String clientId, String userId);
 
     /**
      * Envoie par WhatsApp une notification deja enregistree (un message par destinataire, consentement WhatsApp et
@@ -62,4 +65,21 @@ public interface WhatsAppService {
      * l'arret (STOP). Gardee dans le fil avec son statut et son auteur ; le texte n'est jamais journalise.
      */
     JSONObject repondreDiscussion(String numero, String texte, util.whatsapp.PieceJointe piece, String userId);
+
+    /**
+     * Plan avoir du 08/11, point 10 : reponse a un avis client par le meme envoi que les discussions (mode par defaut :
+     * WhatsApp Web quand c'est le compte actif, API sinon, simulee en mode test). Refusee si le client a demande
+     * l'arret (STOP). Gardee dans le fil du numero avec son statut et son auteur ; le texte n'est jamais journalise.
+     * Resultat : success, simule, statut (ENVOYE, SIMULE, ECHEC), message.
+     */
+    JSONObject repondreAvis(String numero, String texte, String userId);
+
+    /**
+     * Demande du 15/11 : envoi d'un document (facture d'un tiers payant en PDF) avec sa legende, par le mode par defaut
+     * (pieces jointes : WhatsApp Web seulement ; simule si le compte est en mode test). Garde dans le fil du numero et
+     * dans le journal des envois avec son origine ; le texte n'est jamais journalise. Resultat : success, simule,
+     * statut (ENVOYE, SIMULE, ECHEC), message.
+     */
+    JSONObject envoyerDocument(String numero, String legende, util.whatsapp.PieceJointe piece, String origine,
+            String userId);
 }

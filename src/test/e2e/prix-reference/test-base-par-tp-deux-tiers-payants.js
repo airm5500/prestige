@@ -13,25 +13,9 @@
  * Lancement seul : node src/test/e2e/prix-reference/test-base-par-tp-deux-tiers-payants.js
  */
 const C = require('./commun');
+const L = require('../ligne-comptant/commun');
 const { ok, q, exec, A } = C;
 const CLE = 'KEY_PRIX_REF_BASE_PAR_TP';
-
-async function ajouterB(p, TB) {
-  await p.locator('text=/Ajouter une Assurance compl/').filter({ visible: true }).first().click();
-  const COMBO = 'window[title="TIERS-PAYANTS ASSOCIES"] combobox[name=compteTp]';
-  await p.waitForFunction((c) => Ext.ComponentQuery.query(c).some((x) => x.isVisible(true)), COMBO, { timeout: 15000 });
-  await C.vues.cliquer(p, COMBO);
-  await p.keyboard.type(TB, { delay: 25 });
-  const item = p.locator('.x-boundlist-item').filter({ visible: true, hasText: TB }).first();
-  await item.waitFor({ timeout: 20000 });
-  await item.click();
-  const repAjout = p.waitForResponse((r) => /vente\/addtp\//.test(r.url()), { timeout: 30000 });
-  const repLignes = p.waitForResponse((r) => /vente\/deatails/.test(r.url()), { timeout: 30000 });
-  await p.locator('.x-window').filter({ visible: true, hasText: 'TIERS-PAYANTS ASSOCIES' }).getByText('Valider', { exact: true }).click();
-  await repAjout;
-  await repLignes;
-  await p.waitForTimeout(1500);
-}
 
 /* parts par compte tiers-payant, d'apres la reponse net/assurance du serveur */
 const parts = (serveur) => { const r = {}; (serveur.data.tierspayants || []).forEach((t) => { r[t.compteTp] = t.tpnet; }); return r; };
@@ -61,7 +45,7 @@ const texteRappel = (p) => p.evaluate(() => { const r = Ext.ComponentQuery.query
     await C.taperArticle(p, CIP);
     const vente1 = await C.venteCourante(p);
     C.noterVente(vente1);
-    await ajouterB(p, TB);
+    await C.ajouterTiersPayant(p, TB);
     const e1 = await C.entete(p);
     ok('Paramètre à 0 : vente assurance sur A et B, deux groupes de colonnes', !!vente1 && e1 && e1.groupes.join(',') === TA + ',' + TB, JSON.stringify(e1 && e1.groupes));
     const rappel1 = await texteRappel(p);
@@ -71,7 +55,9 @@ const texteRappel = (p) => p.evaluate(() => { const r = Ext.ComponentQuery.query
     ok('P.REF saisi sur A (' + refA + ') : PUT accepté', rA.http === 200 && rA.success === true, JSON.stringify(rA).slice(0, 200));
     const rB = await C.saisirEtEnregistrer(p, CIP, TB, 'valeur', refB);
     ok('P.REF saisi sur B (' + refB + ') : PUT accepté', rB.http === 200 && rB.success === true, JSON.stringify(rB).slice(0, 200));
-    ok('Deux références écrites, une par tiers-payant', C.references(P.id) === TA + '/MIX_TAUX_PRIX/' + refA + '/70/1 ; ' + TB + '/MIX_TAUX_PRIX/' + refB + '/20/1', C.references(P.id));
+    ok('Deux saisies gardées sur la vente, une par tiers-payant ; fiche intacte avant la clôture (point 5.1)',
+      C.saisiesGardees(P.id) === TA + '/MIX_TAUX_PRIX/' + refA + '/70/1 ; ' + TB + '/MIX_TAUX_PRIX/' + refB + '/20/1' && C.references(P.id) === 'aucune',
+      C.saisiesGardees(P.id) + ' | ' + C.references(P.id));
 
     const s1 = await C.netServeur(sess, vente1);
     const p1 = parts(s1);
@@ -84,6 +70,13 @@ const texteRappel = (p) => p.evaluate(() => { const r = Ext.ComponentQuery.query
     ok('Les deux cellules P.REF sont en violet (références de la fiche)', ligne1 && ligne1.refs[0].valeur === refA && ligne1.refs[1].valeur === refB
       && /vp-ref-fiche/.test(ligne1.cellules[0].classes) && /vp-ref-fiche/.test(ligne1.cellules[2].classes), JSON.stringify(ligne1 && ligne1.refs));
 
+    /* cloture de la vente 1 : les deux references partent sur la fiche (plan du 06/11, point 5.1) */
+    await C.saisirBon(p, 2, C.MARQUE + '-BON-B'); /* le net exige un numero de bon par organisme */
+    const clot1 = await L.terminerVente(p, false);
+    ok('Vente 1 close par l\'écran : les deux références sont sur la fiche, plus de saisie gardée', clot1.success === true
+      && C.references(P.id) === TA + '/MIX_TAUX_PRIX/' + refA + '/70/1 ; ' + TB + '/MIX_TAUX_PRIX/' + refB + '/20/1' && C.saisiesGardees(P.id) === 'aucune',
+      JSON.stringify(clot1).slice(0, 200) + ' ' + C.references(P.id) + ' | ' + C.saisiesGardees(P.id));
+
     /* ---- 2. parametre a 1 : base par tiers-payant ---- */
     exec("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = '" + CLE + "'");
     await C.nouvelleVente(p);
@@ -93,7 +86,7 @@ const texteRappel = (p) => p.evaluate(() => { const r = Ext.ComponentQuery.query
     await C.taperArticle(p, CIP);
     const vente2 = await C.venteCourante(p);
     C.noterVente(vente2);
-    await ajouterB(p, TB);
+    await C.ajouterTiersPayant(p, TB);
     const e2 = await C.entete(p);
     ok('Paramètre à 1 : nouvelle vente sur A et B, deux groupes de colonnes', !!vente2 && vente2 !== vente1 && e2 && e2.groupes.join(',') === TA + ',' + TB, JSON.stringify(e2 && e2.groupes));
     const rappel2 = await texteRappel(p);

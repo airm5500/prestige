@@ -807,13 +807,15 @@ Ext.define('testextjs.controller.DevisCtr', {
                         me.getVnoproduitCombo()
                                 .focus(false, 100);
                     } else {
-                        Ext.Msg.alert("Message", "L'opérateur a échouée");
+                        Ext.Msg.alert("Message", (result && result.msg) || "L'opérateur a échouée");
                     }
 
                 },
                 failure: function (response, options) {
                     progress.hide();
-                    Ext.Msg.alert("Message", 'server-side failure with status code' + response.status);
+                    // demande 63 : refus du droit « Remise sur une vente » (403) : le message du serveur
+                    const refus = Ext.JSON.decode(response.responseText, true);
+                    Ext.Msg.alert("Message", (refus && refus.msg) || 'server-side failure with status code' + response.status);
                 }
             });
         }
@@ -1426,10 +1428,16 @@ Ext.define('testextjs.controller.DevisCtr', {
             }
         });
     },
+    /** Journal d'appaul du 21/11 (N2) : apres une recherche du client en echec, la fenetre de choix n'est pas ouverte ;
+     * la detruire levait une erreur qui empechait le message « La recherche du client a échoué ». */
     onBtnCancelClient: function () {
-        var me = this;
-        me.getAssuranceClient().destroy();
-        me.getClientSearchTextField().setValue('');
+        var me = this, fenetre = me.getAssuranceClient(), champ = me.getClientSearchTextField();
+        if (fenetre) {
+            fenetre.destroy();
+        }
+        if (champ) {
+            champ.setValue('');
+        }
     },
     onGridRowSelect: function (g, record) {
         var me = this;

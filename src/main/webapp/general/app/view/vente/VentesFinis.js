@@ -3,7 +3,11 @@
 Ext.define('testextjs.view.vente.VentesFinis', {
     extend: 'Ext.panel.Panel',
     xtype: 'ventemanager',
-    requires: [
+    statics: {
+        // plan du 06/11, point 9 : « Generer une suggestion » cache pour tout le monde
+        SUGGESTION_MASQUEE: true
+    },
+    requires: ['testextjs.view.commun.ChampPeriode',
         'testextjs.view.garde.SelecteurGarde'
     ],
     frame: true,
@@ -126,6 +130,7 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             xtype: 'datefield',
                             fieldLabel: 'Au',
                             itemId: 'dtEnd',
+                            plugins: [{ptype: 'champperiode', debut: 'dtStart', declencher: 'rechercher', largeur: 205}], /* retour du 22/11 : un seul selecteur de periode, 205 px comme en facturation (cases Du / Au dans le calendrier) */
                             labelWidth: 15,
                             flex: 0.8,
                             submitFormat: 'Y-m-d',
@@ -285,6 +290,26 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                 {
                     xtype: 'gridpanel',
                     store: vente,
+                    listeners: {
+                        /* Plan du 08/11, point 4 : clic sur le repere d'une vente liee : detail de l'autre vente */
+                        cellclick: function (view, td, colIndex, rec, tr, rowIndex, e) {
+                            var cible = e.getTarget('[data-vente-liee]');
+                            if (!cible) {
+                                return;
+                            }
+                            e.stopEvent();
+                            Ext.Ajax.request({
+                                method: 'GET',
+                                url: '../api/v1/ventestats/find-one/' + encodeURIComponent(cible.getAttribute('data-vente-liee')),
+                                success: function (response) {
+                                    var result = Ext.JSON.decode(response.responseText, true);
+                                    if (result && result.data) {
+                                        Ext.create('testextjs.view.vente.DetailVente', {vente: result.data}).show();
+                                    }
+                                }
+                            });
+                        }
+                    },
                     viewConfig: {
                         forceFit: true,
                         columnLines: true,
@@ -298,7 +323,22 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             menuDisabled: true,
                             header: 'Reference',
                             dataIndex: 'strREF',
-                            flex: 0.8
+                            flex: 0.8,
+                            /* Plan du 08/11, point 4 : vente scindee (assurance + comptant) : repere « ⇄ » sur les deux
+                               ventes du couple ; info-bulle = l'autre vente ; clic = son detail */
+                            renderer: function (v, m, rec) {
+                                var ref = Ext.String.htmlEncode(v || ''), liee = rec.get('venteLiee');
+                                if (!liee) {
+                                    return ref;
+                                }
+                                var autre = Ext.String.htmlEncode(rec.get('venteLieeRef') || liee);
+                                /* retour du 25/11 : le numero de l'autre vente du couple est ecrit a cote du repere
+                                   (il n'etait que dans l'info-bulle) ; le clic sur l'un ou l'autre ouvre son detail */
+                                return ref + ' <span class="vente-liee" data-vente-liee="' + Ext.String.htmlEncode(liee) + '"'
+                                        + ' data-qtip="Vente scindée (assurance + comptant) : vente liée n° ' + autre + '.<br>Clic : voir son détail."'
+                                        + ' style="cursor:pointer;display:inline-block;padding:0 5px;border-radius:8px;background:#e3eefc;'
+                                        + 'color:#1f5fae;font-weight:bold;font-size:11px;line-height:15px">&#8644; ' + autre + '</span>';
+                            }
                         },
                         {
                             sortable: false,
@@ -321,8 +361,13 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             dataIndex: 'intPRICE',
                             align: 'right',
                             flex: 0.6,
-                            format: '0,000.'
-
+                            format: '0,000.',
+                            /* retour du 25/11 : vente scindee (assurance + comptant) : les montants des deux ventes du
+                               couple en bleu ; les autres ventes comme avant */
+                            renderer: function (v, m, rec) {
+                                var t = Ext.util.Format.number(v, '0,000.');
+                                return rec.get('venteLiee') ? '<span class="vf-montant-liee" style="color:#1f5fae">' + t + '</span>' : t;
+                            }
                         },
                         {
                             sortable: false,
@@ -381,7 +426,8 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                                 const info = 'Saisie : ' + (v || 'non connu')
                                         + (enc ? '<br>Encaissement : ' + enc : '');
                                 meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(info) + '"';
-                                return Ext.String.htmlEncode(v || '');
+                                /* retour du 25/11 : le nom du poste en gras */
+                                return v ? '<span class="vf-poste-nom" style="font-weight:bold">' + Ext.String.htmlEncode(v) + '</span>' : '';
                             }
                         },
                         {
@@ -465,6 +511,10 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                                     icon: 'resources/images/icons/fam/folder_go.png',
                                     tooltip: 'Generer une suggestion pour la vente',
                                     getClass: function (value, metadata, record) {
+                                        // plan du 06/11, point 9 : bouton cache pour tout le monde
+                                        if (testextjs.view.vente.VentesFinis.SUGGESTION_MASQUEE) {
+                                            return 'x-hide-display';
+                                        }
                                         if (record.get('intPRICE') <= 0) {
                                             return 'x-hide-display';
                                         } else {

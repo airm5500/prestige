@@ -381,17 +381,9 @@ public class SuggestionImpl implements SuggestionService {
 
     private boolean checkQteSeuilCondition(TFamilleStock oFamilleStock, TFamille famille) {
         Integer stock = stockACommander(oFamilleStock, famille);
-        switch (getOptionSuggestion()) {
-        case EQUALS:
-            return stock.compareTo(famille.getIntSEUILMIN()) == 0;
-        case LESS:
-            return stock.compareTo(famille.getIntSEUILMIN()) == -1;
-        case LESS_EQUALS:
-            return stock.compareTo(famille.getIntSEUILMIN()) < 1;
-
-        default:
-            return false;
-        }
+        // plan du 08/11 (11.2) : meme regle que « Nettoyer la suggestion » (RegleSeuilSuggestion)
+        return rest.service.suggestion.RegleSeuilSuggestion.declenche(stock, famille.getIntSEUILMIN(),
+                getOptionSuggestion().getValue());
     }
 
     /**
@@ -1288,6 +1280,25 @@ public class SuggestionImpl implements SuggestionService {
 
     }
 
+    @Override
+    public int rangDansSuggestion(String suggestionId, String familleId) {
+        try {
+            Object[] l = (Object[]) em
+                    .createNativeQuery("SELECT d.lg_SUGGESTION_ORDER_DETAILS_ID, f.str_NAME"
+                            + " FROM t_suggestion_order_details d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+                            + " WHERE d.lg_SUGGESTION_ORDER_ID = ?1 AND d.lg_FAMILLE_ID = ?2 LIMIT 1")
+                    .setParameter(1, suggestionId).setParameter(2, familleId).getSingleResult();
+            Object n = em.createNativeQuery("SELECT COUNT(*) FROM t_suggestion_order_details d"
+                    + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_SUGGESTION_ORDER_ID = ?1"
+                    + " AND (f.str_NAME < ?2 OR (f.str_NAME = ?2 AND d.lg_SUGGESTION_ORDER_DETAILS_ID < ?3))")
+                    .setParameter(1, suggestionId).setParameter(2, l[1]).setParameter(3, l[0]).getSingleResult();
+            return ((Number) n).intValue();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "rangDansSuggestion {0}", e.getMessage());
+            return -1;
+        }
+    }
+
     private TSuggestionOrderDetails isProductExist(String lgFamilleId, String suggId) {
         TSuggestionOrderDetails suggestionOrderDetails = null;
         try {
@@ -1633,7 +1644,8 @@ public class SuggestionImpl implements SuggestionService {
             Root<TSuggestionOrderDetails> root = cq.from(TSuggestionOrderDetails.class);
             Join<TSuggestionOrderDetails, TSuggestionOrder> join = root.join("lgSUGGESTIONORDERID", JoinType.INNER);
             Join<TSuggestionOrderDetails, TFamille> f = root.join("lgFAMILLEID", JoinType.INNER);
-            cq.select(root).orderBy(cb.asc(f.get(TFamille_.strNAME)));
+            // ordre stable (nom, puis ligne) : le rang d'un produit ajoute designe toujours la meme page (11.1)
+            cq.select(root).orderBy(cb.asc(f.get(TFamille_.strNAME)), cb.asc(root.get("lgSUGGESTIONORDERDETAILSID")));
             List<Predicate> predicates = fetchItemsPredicates(cb, f, join, searchValue, suggOrder);
 
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
@@ -1781,14 +1793,44 @@ public class SuggestionImpl implements SuggestionService {
                     "SELECT DISTINCT t FROM TFamilleGrossiste t WHERE t.lgFAMILLEID.lgFAMILLEID = ?1 AND t.lgGROSSISTEID.lgGROSSISTEID = ?2  AND t.strSTATUT = ?3 ")
                     .setParameter(1, lgFAMILLEID).setParameter(2, lgGROSSISTEID).setParameter(3, STATUT_ENABLE);
             qry.setMaxResults(1);
-            familleGrossiste = (TFamilleGrossiste) qry.getSingleResult();
-
+            // exploitation du 14/11, S1 : un produit sans fiche chez le grossiste est un cas normal (5 186 piles SEVERE
+            // dans la journee d'appaul) ; on lit la liste au lieu d'attendre une exception
+            List<?> r = qry.getResultList();
+            familleGrossiste = r.isEmpty() ? null : (TFamilleGrossiste) r.get(0);
         } catch (Exception e) {
-
-            LOG.log(Level.SEVERE, null, e);
+            LOG.log(Level.WARNING, "fiche du produit " + lgFAMILLEID + " chez le grossiste " + lgGROSSISTEID, e);
         }
 
         return familleGrossiste;
+    }
+
+    /**
+     * Plan du 06/11, point 12 : stock du magasin de reserve (type de stock 2) des produits de la page, pour
+     * l'emplacement du poste, en une seule requete. Meme source que « Stock Res » de la barre d'information
+     * (reappro-infos).
+     */
+    private Map<String, Integer> stocksReserve(List<TSuggestionOrderDetails> lignes, String empl) {
+        Map<String, Integer> resultat = new java.util.HashMap<>();
+        List<String> ids = lignes.stream().map(d -> d.getLgFAMILLEID().getLgFAMILLEID()).distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return resultat;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> rows = getEmg().createNativeQuery(
+                    "SELECT tsf.lg_FAMILLE_ID, tsf.int_NUMBER FROM t_type_stock_famille tsf WHERE tsf.lg_TYPE_STOCK_ID = '2'"
+                            + " AND tsf.lg_EMPLACEMENT_ID = ?1 AND tsf.lg_FAMILLE_ID IN ?2")
+                    .setParameter(1, empl != null ? empl : "").setParameter(2, ids).getResultList();
+            for (Object[] r : rows) {
+                if (r[0] != null && r[1] != null && !resultat.containsKey(r[0].toString())) {
+                    resultat.put(r[0].toString(), ((Number) r[1]).intValue());
+                }
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "stock reserve de la suggestion", e);
+        }
+        return resultat;
     }
 
     @Override
@@ -1802,20 +1844,23 @@ public class SuggestionImpl implements SuggestionService {
 
         long t0 = System.currentTimeMillis();
         int count = fetchItemsCount(searchValue, suggestionId);
-        LOG.info("SUGGESTION PERF - fetchItemsCount = " + (System.currentTimeMillis() - t0) + " ms, count=" + count);
+        LOG.fine(() -> "SUGGESTION PERF - fetchItemsCount = " + (System.currentTimeMillis() - t0) + " ms, count="
+                + count);
 
         if (count == 0) {
-            LOG.info("SUGGESTION PERF - total fetchItems = " + (System.currentTimeMillis() - globalStart) + " ms");
+            LOG.fine(
+                    () -> "SUGGESTION PERF - total fetchItems = " + (System.currentTimeMillis() - globalStart) + " ms");
             return data.put("total", count).put("data", Collections.emptyList());
         }
 
         long t1 = System.currentTimeMillis();
         List<TSuggestionOrderDetails> detailses = fetchSuggestionOrderDetails(searchValue, suggestionId, start, limit);
-        LOG.info("SUGGESTION PERF - fetchSuggestionOrderDetails = " + (System.currentTimeMillis() - t1) + " ms, size="
-                + detailses.size());
+        LOG.fine(() -> "SUGGESTION PERF - fetchSuggestionOrderDetails = " + (System.currentTimeMillis() - t1)
+                + " ms, size=" + detailses.size());
 
         if (detailses.isEmpty()) {
-            LOG.info("SUGGESTION PERF - total fetchItems = " + (System.currentTimeMillis() - globalStart) + " ms");
+            LOG.fine(
+                    () -> "SUGGESTION PERF - total fetchItems = " + (System.currentTimeMillis() - globalStart) + " ms");
             return data.put("total", count).put("data", Collections.emptyList());
         }
 
@@ -1834,8 +1879,11 @@ public class SuggestionImpl implements SuggestionService {
             LocalDate nMoinsTrois = moisUn.minusMonths(3);
 
             data.put("total", count);
+            Map<String, Integer> reserves = stocksReserve(detailses, empl);
 
             long boucleStart = System.currentTimeMillis();
+            /* demande du 09/11 : produits de la page, pour les donnees de l'extranet du grossiste */
+            List<rest.service.extranet.commun.InfosGrossiste.Produit> produitsExtranet = new ArrayList<>();
 
             for (TSuggestionOrderDetails order : detailses) {
                 long lineStart = System.currentTimeMillis();
@@ -1845,18 +1893,18 @@ public class SuggestionImpl implements SuggestionService {
 
                 long stockStart = System.currentTimeMillis();
                 TFamilleStock oTFamillestock = getTProductItemStock(famille.getLgFAMILLEID(), empl);
-                LOG.info("SUGGESTION PERF - stock produit " + famille.getLgFAMILLEID() + " = "
+                LOG.fine(() -> "SUGGESTION PERF - stock produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - stockStart) + " ms");
 
                 if (oTFamillestock == null) {
-                    LOG.info("SUGGESTION PERF - produit ignore sans stock : " + famille.getLgFAMILLEID());
+                    LOG.fine(() -> "SUGGESTION PERF - produit ignore sans stock : " + famille.getLgFAMILLEID());
                     continue;
                 }
 
                 long fgStart = System.currentTimeMillis();
                 TFamilleGrossiste familleGrossiste = findFamilleGrossiste(famille.getLgFAMILLEID(),
                         grossiste.getLgGROSSISTEID());
-                LOG.info("SUGGESTION PERF - familleGrossiste produit " + famille.getLgFAMILLEID() + " = "
+                LOG.fine(() -> "SUGGESTION PERF - familleGrossiste produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - fgStart) + " ms");
 
                 json.put("lg_SUGGESTION_ORDER_DETAILS_ID", order.getLgSUGGESTIONORDERDETAILSID());
@@ -1868,16 +1916,26 @@ public class SuggestionImpl implements SuggestionService {
                         familleGrossiste != null ? familleGrossiste.getStrCODEARTICLE() : famille.getIntCIP());
 
                 json.put("str_FAMILLE_NAME", famille.getStrDESCRIPTION());
+                // plan du 21/11, point 4.5 : classe ABC de la fiche, affichee apres le nom
+                json.put("str_CLASSE_ABC", rest.service.dto.ClasseAbc.lettre(famille.getLgCLASSEABCID()));
+                produitsExtranet.add(new rest.service.extranet.commun.InfosGrossiste.Produit(
+                        order.getLgSUGGESTIONORDERDETAILSID(), famille.getStrNAME(),
+                        java.util.Arrays.asList(famille.getIntCIP(), famille.getIntCIP2(), famille.getIntCIP3(),
+                                famille.getIntCIP4(), famille.getIntEAN13()),
+                        java.util.Arrays.asList(famille.getStrPSCODE(),
+                                familleGrossiste != null ? familleGrossiste.getStrCODEARTICLE() : null)));
 
                 json.put("int_DATE_BUTOIR_ARTICLE", famille.getLgCODEGESTIONID() != null
                         ? famille.getLgCODEGESTIONID().getIntDATEBUTOIRARTICLE() : 0);
 
                 json.put("int_STOCK", oTFamillestock.getIntNUMBERAVAILABLE());
+                // plan du 06/11, point 12 : colonne RES = « Stock Res » de la barre d'information (meme source)
+                json.put("int_STOCK_RESERVE", reserves.getOrDefault(famille.getLgFAMILLEID(), 0));
                 json.put("int_NUMBER", order.getIntNUMBER());
 
                 long etatStart = System.currentTimeMillis();
                 json.put("produitState", new JSONObject(productStateService.getEtatProduit(famille.getLgFAMILLEID())));
-                LOG.info("SUGGESTION PERF - etatProduit produit " + famille.getLgFAMILLEID() + " = "
+                LOG.fine(() -> "SUGGESTION PERF - etatProduit produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - etatStart) + " ms");
 
                 json.put("int_SEUIL", famille.getIntSEUILMIN());
@@ -1912,35 +1970,36 @@ public class SuggestionImpl implements SuggestionService {
                 long q0 = System.currentTimeMillis();
                 json.put("int_VALUE0",
                         getProduitQuantity(famille.getLgFAMILLEID(), moisUn.getMonthValue(), moisUn.getYear(), empl));
-                LOG.info("SUGGESTION PERF - qte mois courant produit " + famille.getLgFAMILLEID() + " = "
+                LOG.fine(() -> "SUGGESTION PERF - qte mois courant produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - q0) + " ms");
 
                 long q1 = System.currentTimeMillis();
                 json.put("int_VALUE1", getProduitQuantity(famille.getLgFAMILLEID(), nMoinsUn.getMonthValue(),
                         nMoinsUn.getYear(), empl));
-                LOG.info("SUGGESTION PERF - qte M-1 produit " + famille.getLgFAMILLEID() + " = "
+                LOG.fine(() -> "SUGGESTION PERF - qte M-1 produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - q1) + " ms");
 
                 long q2 = System.currentTimeMillis();
                 json.put("int_VALUE2", getProduitQuantity(famille.getLgFAMILLEID(), nMoinsDeux.getMonthValue(),
                         nMoinsDeux.getYear(), empl));
-                LOG.info("SUGGESTION PERF - qte M-2 produit " + famille.getLgFAMILLEID() + " = "
+                LOG.fine(() -> "SUGGESTION PERF - qte M-2 produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - q2) + " ms");
 
                 long q3 = System.currentTimeMillis();
                 json.put("int_VALUE3", getProduitQuantity(famille.getLgFAMILLEID(), nMoinsTrois.getMonthValue(),
                         nMoinsTrois.getYear(), empl));
-                LOG.info("SUGGESTION PERF - qte M-3 produit " + famille.getLgFAMILLEID() + " = "
+                LOG.fine(() -> "SUGGESTION PERF - qte M-3 produit " + famille.getLgFAMILLEID() + " = "
                         + (System.currentTimeMillis() - q3) + " ms");
 
                 arrayObj.put(json);
 
-                LOG.info("SUGGESTION PERF - ligne produit " + famille.getLgFAMILLEID() + " total = "
+                LOG.fine(() -> "SUGGESTION PERF - ligne produit " + famille.getLgFAMILLEID() + " total = "
                         + (System.currentTimeMillis() - lineStart) + " ms");
             }
 
-            LOG.info("SUGGESTION PERF - boucle totale = " + (System.currentTimeMillis() - boucleStart) + " ms");
+            LOG.fine(() -> "SUGGESTION PERF - boucle totale = " + (System.currentTimeMillis() - boucleStart) + " ms");
             ajouterColisage(arrayObj);
+            ajouterInfosExtranet(arrayObj, produitsExtranet, grossiste, data);
 
             data.put("data", arrayObj);
 
@@ -1948,9 +2007,43 @@ public class SuggestionImpl implements SuggestionService {
             LOG.log(Level.SEVERE, null, e);
         }
 
-        LOG.info("SUGGESTION PERF - total fetchItems = " + (System.currentTimeMillis() - globalStart) + " ms");
+        LOG.fine(() -> "SUGGESTION PERF - total fetchItems = " + (System.currentTimeMillis() - globalStart) + " ms");
 
         return data;
+    }
+
+    /**
+     * Demande du 09/11 : unites gratuites, stock (si KEY_AFFICHER_STOCK_GROSSISTE = 1) et commandes en cours lus dans
+     * les listes gardees de l'extranet lie au grossiste de la suggestion. Ne bloque jamais la suggestion : sans lien ou
+     * en cas d'erreur, les lignes restent telles quelles.
+     */
+    private void ajouterInfosExtranet(JSONArray lignes,
+            List<rest.service.extranet.commun.InfosGrossiste.Produit> produits, TGrossiste grossiste, JSONObject data) {
+        try {
+            rest.service.extranet.commun.SourceExtranet source = grossiste == null ? null
+                    : new rest.service.extranet.commun.LiaisonGrossistes(em).sourceDe(grossiste.getLgGROSSISTEID());
+            if (source == null) {
+                data.put("extranet", JSONObject.NULL);
+                return;
+            }
+            boolean stock = rest.service.extranet.commun.InfosGrossiste.stockAffiche(em);
+            Map<String, JSONObject> infos = rest.service.extranet.commun.InfosGrossiste.pourProduits(em, source,
+                    produits, stock);
+            for (int i = 0; i < lignes.length(); i++) {
+                JSONObject l = lignes.getJSONObject(i);
+                JSONObject o = infos.get(l.optString("lg_SUGGESTION_ORDER_DETAILS_ID"));
+                if (o != null) {
+                    l.put("extranet", o);
+                }
+            }
+            data.put("extranet",
+                    new JSONObject().put("source", source.name())
+                            .put("libelle", rest.service.extranet.commun.LiaisonGrossistes.libelle(source))
+                            .put("stockAffiche", stock));
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Suggestion : donnees de l'extranet illisibles ({0})", e.getClass().getSimpleName());
+            data.put("extranet", JSONObject.NULL);
+        }
     }
 
     @Override
@@ -2352,6 +2445,25 @@ public class SuggestionImpl implements SuggestionService {
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public void cleanSuggestion(String suggestionId, TUser tUser) {
+        nettoyer(suggestionId, tUser);
+    }
+
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public int nettoyerALOuverture(String suggestionId, TUser tUser) {
+        TParameters tp = em.find(TParameters.class, "KEY_NETTOYER_SUGGESTION_OUVERTURE");
+        if (tp == null || tp.getStrVALUE() == null || !"1".equals(tp.getStrVALUE().trim())) {
+            return -1;
+        }
+        return nettoyer(suggestionId, tUser);
+    }
+
+    @Override
+    public int compterANettoyer(String suggestionId, TUser tUser) {
+        return supprimerLigneSuggestion(suggestionId, tUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).size();
+    }
+
+    private int nettoyer(String suggestionId, TUser tUser) {
         // On récupère l'ID de l'emplacement de l'utilisateur
         String emplacementId = tUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
 
@@ -2367,9 +2479,10 @@ public class SuggestionImpl implements SuggestionService {
             journaliserRetrait(idsToDelete, MOTIF_SUPPRESSION_USER, tUser.getLgUSERID(), null);
             removeInBulk(idsToDelete);
             LOG.log(Level.INFO, "Nettoyage termine pour la suggestion {0}", suggestionId);
-        } else {
-            LOG.log(Level.INFO, "Aucune ligne a nettoyer pour la suggestion {0}", suggestionId);
+            return idsToDelete.size();
         }
+        LOG.log(Level.INFO, "Aucune ligne a nettoyer pour la suggestion {0}", suggestionId);
+        return 0;
     }
 
     /*
@@ -2377,15 +2490,34 @@ public class SuggestionImpl implements SuggestionService {
      */
     private List<String> supprimerLigneSuggestion(String suggestionId, String emplacementId) {
         try {
-            // Requête native MISE À JOUR avec la clause sur l'emplacement
-            Query q = em.createNativeQuery("SELECT sd.lg_SUGGESTION_ORDER_DETAILS_ID AS id "
-                    + "FROM t_suggestion_order_details sd " + "JOIN t_famille f ON f.lg_FAMILLE_ID = sd.lg_FAMILLE_ID "
-                    + "JOIN t_famille_stock stoc ON f.lg_FAMILLE_ID = stoc.lg_FAMILLE_ID "
-                    + "WHERE f.int_SEUIL_MIN < stoc.int_NUMBER_AVAILABLE " + "AND sd.lg_SUGGESTION_ORDER_ID = ?1 "
-                    + "AND stoc.lg_EMPLACEMENT_ID = ?2"); // <-- emplacement
+            // Plan du 08/11 (11.2) : le stock compare au seuil est le rayon, plus la reserve quand le produit y est
+            // gere, comme a l'entree du produit dans la suggestion (RegleSeuilSuggestion). Avant, seul le rayon
+            // comptait : un produit a 26 en rayon, seuil 50, mais 502 en reserve, restait dans la suggestion.
+            Query q = em.createNativeQuery("SELECT sd.lg_SUGGESTION_ORDER_DETAILS_ID, stoc.int_NUMBER_AVAILABLE,"
+                    + " COALESCE(f.bool_RESERVE, 0), f.int_SEUIL_MIN,"
+                    + " (SELECT COALESCE(SUM(t.int_NUMBER), 0) FROM t_type_stock_famille t"
+                    + " WHERE t.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND t.lg_EMPLACEMENT_ID = ?2"
+                    + " AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable')"
+                    + " FROM t_suggestion_order_details sd JOIN t_famille f ON f.lg_FAMILLE_ID = sd.lg_FAMILLE_ID"
+                    + " JOIN t_famille_stock stoc ON f.lg_FAMILLE_ID = stoc.lg_FAMILLE_ID"
+                    + " WHERE sd.lg_SUGGESTION_ORDER_ID = ?1 AND stoc.lg_EMPLACEMENT_ID = ?2"
+                    + " AND f.int_SEUIL_MIN IS NOT NULL");
             q.setParameter(1, suggestionId);
-            q.setParameter(2, emplacementId); // On passe le paramètre
-            return q.getResultList();
+            q.setParameter(2, emplacementId);
+            String option = getOptionSuggestion().getValue();
+            List<String> ids = new ArrayList<>();
+            for (Object o : q.getResultList()) {
+                Object[] l = (Object[]) o;
+                int rayon = l[1] == null ? 0 : ((Number) l[1]).intValue();
+                boolean gere = l[2] != null
+                        && (l[2] instanceof Boolean ? (Boolean) l[2] : ((Number) l[2]).intValue() != 0);
+                int seuil = ((Number) l[3]).intValue();
+                int reserve = l[4] == null ? 0 : ((Number) l[4]).intValue();
+                if (rest.service.suggestion.RegleSeuilSuggestion.aRetirer(rayon, reserve, gere, seuil, option)) {
+                    ids.add((String) l[0]);
+                }
+            }
+            return ids;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "Erreur dans supprimerLigneSuggestion: {0}", e.getLocalizedMessage());
             return Collections.emptyList();

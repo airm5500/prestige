@@ -4,7 +4,8 @@
  * Parcours : SERVICE CLIENT > Ventes > nouvelle vente au comptant ; trois articles scannes :
  *  - P en PRIX SPECIAL en cours : prix promotionnel sur la ligne, mention « PROMOTION » dans la grille ;
  *  - T dans une promotion a venir : prix public (une promotion qui n'a pas commence ne s'applique pas) ;
- *  - U en UNITES GRATUITES (1 offerte a partir de 2) : quantite 3 saisie dans la grille, 2 payees, « dont 1 offerte » ;
+ *  - U en UNITES GRATUITES (1 offerte a partir de 2) : quantite 3 saisie dans la grille, 2 payees,
+ *    « PROMOTION 2+1 OFFERT(S) » (plan du 06/11, point 3.2 ; avant : « dont 1 offerte ») ;
  *  - remise client choisie dans les listes : rien sur P ni U, la remise sur T ;
  *  - type de vente passe en assurance : P et U reviennent au prix public, total recharge a l'ecran.
  * Donnees : promotions d'essai, codes remise des trois produits, vente d'essai et stock, tout retire a la fin.
@@ -123,7 +124,7 @@ const ligne = (v, f) => q(`SELECT CONCAT_WS(' ', int_QUANTITY, int_PRICE_UNITAIR
     const lu = ligne(vente, U);
     ok('UNITES GRATUITES (1 offerte à partir de 2) : 3 boîtes, 2 payées', lu[0] === '3' && Number(lu[2]) === 2 * U.prix && lu[3] === '1' && lu[5] !== 'NULL', lu.join(' '));
     const texte = await grille();
-    ok('Grille : mention PROMOTION et « dont 1 offerte(s) »', /PROMOTION/.test(texte) && /dont 1 offerte/.test(texte), texte.slice(0, 300));
+    ok('Grille : mention « PROMOTION 2+1 OFFERT(S) » (point 3.2)', /PROMOTION 2\+1 OFFERT\(S\)/.test(texte), texte.slice(0, 300));
     const total = await p.evaluate(() => testextjs.app.getController('VenteCtr').getTotalField().getValue());
     const attendu = (P.prix - 100) + T.prix + 2 * U.prix;
     ok('Total de la vente affiché', Number(String(total).replace(/\D/g, '')) === attendu
@@ -153,6 +154,13 @@ const ligne = (v, f) => q(`SELECT CONCAT_WS(' ', int_QUANTITY, int_PRICE_UNITAIR
     const totalVo = await p.evaluate(() => testextjs.app.getController('VenteCtr').getTotalField().getValue());
     ok('Total rechargé à l\'écran après le passage en assurance', Number(String(totalVo).replace(/\D/g, '')) === attenduVo
       && !/PROMOTION/.test(await grille()), totalVo + ' / ' + attenduVo);
+    /* plan du 06/11, point 3.5 : la promotion retiree des lignes est journalisee (vente, utilisateur, mention d'avant) */
+    const ref = q(`SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${vente}'`);
+    const util = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
+    const journal = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('~', lg_CODE_PROMOTION_ID, int_CIP, str_REF_VENTE, lg_USER_ID, str_AVANT) ORDER BY lg_CODE_PROMOTION_ID SEPARATOR '#'), '')`
+      + ` FROM t_promotion_history WHERE str_ACTION = 'RETRAIT VENTE ASSURANCE' AND lg_CODE_PROMOTION_ID IN (${ids.join(',')})`);
+    ok('Journal : une ligne « retirée d’une vente passée en assurance » par ligne en promotion (P, U), avec la vente, l’utilisateur et la mention d’avant',
+      journal === [`${ids[0]}~${P.cip}~${ref}~${util}~PROMOTION`, `${ids[2]}~${U.cip}~${ref}~${util}~PROMOTION 2+1 OFFERT(S)`].join('#'), journal);
     const msg = await texteMessage(p);
     if (msg) { await repondre(p, 'ok').catch(() => {}); }
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));

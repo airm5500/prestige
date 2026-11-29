@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
+import rest.service.promotion.PromotionLigne;
 
 /**
  * Tickets d'exemple de l'apercu du menu « Modeles de ticket » : donnees fictives, ecrites exactement comme Prestige les
@@ -13,6 +14,30 @@ import java.util.List;
 public final class ExemplesTicket {
 
     private ExemplesTicket() {
+    }
+
+    /**
+     * Demande du 25/11 : l'apercu montre l'officine de la base (fiche officine, comme l'impression). Une valeur vide de
+     * la fiche garde la valeur d'exemple, pour que chaque bloc reste visible et deplacable.
+     */
+    public static ConversionTicket.Source avecOfficine(ConversionTicket.Source s, String nom, String pharmacien,
+            String adresse, String telephone, String autresTelephones, String enTete, String cc, String rc,
+            String commentaire1, String commentaire2) {
+        s.nomOfficine = ouExemple(nom, s.nomOfficine);
+        s.pharmacien = ouExemple(pharmacien, s.pharmacien);
+        s.adresse = ouExemple(adresse, s.adresse);
+        s.telephone = ouExemple(telephone, s.telephone);
+        s.autresTelephones = ouExemple(autresTelephones, s.autresTelephones);
+        s.enTete = ouExemple(enTete, s.enTete);
+        s.cc = ouExemple(cc, s.cc);
+        s.rc = ouExemple(rc, s.rc);
+        s.commentaire1 = ouExemple(commentaire1, s.commentaire1);
+        s.commentaire2 = ouExemple(commentaire2, s.commentaire2);
+        return s;
+    }
+
+    private static String ouExemple(String v, String exemple) {
+        return v == null || v.trim().isEmpty() ? exemple : v;
     }
 
     public static ConversionTicket.Source exemple(ModeleTicket t, int papierMm) {
@@ -67,6 +92,12 @@ public final class ExemplesTicket {
             s.infoSellers = Collections.singletonList("Opérateur:: A.KONE");
             s.datas = Arrays.asList("NBRE DOSSIER(S);VERSE;RESTANT",
                     facture ? "2;350 000F CFA;0F CFA" : "3;20 000F CFA;7 450F CFA", " ; ; ");
+            if (t == ModeleTicket.REGLEMENT_DIFFERE) {
+                /* le client doit encore 5 500 F sur une vente non reglee ici : son solde differe du reste des ventes */
+                s.datas = new ArrayList<>(
+                        Arrays.asList("NBRE DOSSIER(S);VERSE;RESTANT", "3;20 000F CFA;12 950F CFA", " ; ; "));
+                s.datas.add(ConversionTicket.ligneVentes(new long[] { 27450 }, new long[] { 7450 }));
+            }
             s.subtotal = Arrays.asList("Net à payer: ;     " + (facture ? "350.000" : "27.450") + "; F CFA;1",
                     "Règlement: ;     " + (facture ? "Chèque" : "Espèces") + "; ;0",
                     "Montant Versé: ;     " + (facture ? "350.000" : "20.000") + "; F CFA;0",
@@ -128,7 +159,9 @@ public final class ExemplesTicket {
                 new ConversionTicket.Article("DOLIPRANE 1000 MG CPR B/8", 2, 1205, 2410, "Lot B2417 · 08/2028"),
                 new ConversionTicket.Article("AMOXICILLINE BIOGARAN 1 G CPR B/14", 1, 2150, 2150,
                         "Lot 4A0931 · 03/2027"),
-                new ConversionTicket.Article("SÉRUM PHYSIOLOGIQUE UNIDOSES B/40", 1, 650, 650, ""));
+                // plan du 08/11, point 16 : une ligne en promotion, pour voir l'option dans l'apercu
+                new ConversionTicket.Article("SÉRUM PHYSIOLOGIQUE UNIDOSES B/40", 1, 650, 650, "",
+                        Collections.singletonList(PromotionLigne.mention(null, null, null, null, 0))));
     }
 
     private static void vente(ConversionTicket.Source s, ModeleTicket t) {
@@ -148,7 +181,8 @@ public final class ExemplesTicket {
                     "Montant Versé: ;     1.000; F CFA;0", "Monnaie: ;     10; F CFA;0");
             break;
         case VENTE_CARNET:
-            s.infoTiersPayants = Arrays.asList("Nom du Client:: N. ESSAI", "SOCIÉTÉ ESSAI SA   100% :: 4.950  CFA");
+            s.infoTiersPayants = Arrays.asList("Nom du Client:: N. ESSAI",
+                    "SOCIÉTÉ IVOIRIENNE D'ESSAI ET DE DISTRIBUTION SA   100% :: 4.950  CFA");
             s.subtotal = Arrays.asList("* ;(-) 260; F CFA;1", "Vente à terme: ;    4.950; F CFA;1",
                     "Net à payer: ;     0; F CFA;1");
             s.encoursCarnet = "48 200 F CFA";

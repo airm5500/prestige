@@ -52,6 +52,9 @@ import util.sms.SmsSendResult;
 public class SmsImpl implements SmsService {
 
     private static final Logger LOG = Logger.getLogger(SmsImpl.class.getName());
+    /* plan du 21/11, point 8.1 : trace des SMS au numero d'administration */
+    @EJB
+    private JournalMessagesService journalMessages;
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
     private final AppParameters sp = AppParameters.getInstance();
@@ -69,8 +72,9 @@ public class SmsImpl implements SmsService {
      * meme appel, repete, donnerait le meme refus. La consigne n'est ecrite qu'au moment de la coupure.
      */
     private void signalerRefus(SmsSendResult result, String fournisseur, String messageCourt, String detail) {
-        if (coupeCircuit.enregistrerRefus(result.getErrorCode())) {
-            reportSupport("ERROR", SmsCoupeCircuit.messageCourt(fournisseur, result.getErrorCode()),
+        if (coupeCircuit.enregistrerRefus(result.getErrorCode(), result.getErrorMessage())) {
+            reportSupport("ERROR",
+                    SmsCoupeCircuit.messageCourt(fournisseur, result.getErrorCode(), result.getErrorMessage()),
                     SmsCoupeCircuit.consigne(result.getErrorCode(), result.getErrorMessage(), SmsCoupeCircuit.SEUIL)
                             + "\n\nDernier envoi concerne : " + detail,
                     null);
@@ -82,10 +86,17 @@ public class SmsImpl implements SmsService {
     /** Vrai si les envois sont suspendus ; trace la raison sans repasser par le journal du support. */
     private boolean envoisSuspendus() {
         if (!coupeCircuit.suspendu()) {
+            // exploitation du 14/11, S5 : un seul bilan a la fin de la panne, au lieu d'une ligne par SMS
+            String bilan = coupeCircuit.panneEnCours() ? null : coupeCircuit.bilanIgnores();
+            if (bilan != null) {
+                LOG.info(bilan);
+            }
             return false;
         }
-        LOG.log(Level.WARNING, "Envoi SMS ignore : envois suspendus jusqu''a {0} (configuration refusee, code {1})",
-                new Object[] { coupeCircuit.reprisePrevue(), coupeCircuit.dernierCode() });
+        String ligne = coupeCircuit.noterEnvoiIgnore();
+        if (ligne != null) {
+            LOG.warning(ligne);
+        }
         return true;
     }
 
@@ -272,24 +283,28 @@ public class SmsImpl implements SmsService {
             int total = 0;
             for (NotificationClient toClient : toClients) {
                 TClient tc = toClient.getClient();
-                if (tc == null || StringUtils.isEmpty(tc.getStrADRESSE())) {
+                // Plan avoir du 08/11, point 4 : le numero du client (str_TELEPHONE, a defaut l'ancien champ adresse),
+                // lu comme dans les campagnes et les rappels.
+                util.TelephoneCi.Resultat telClient = util.TelephoneClient.controler(tc);
+                String brut = tc == null ? null : StringUtils.defaultIfBlank(tc.getStrTELEPHONE(), tc.getStrADRESSE());
+                if (tc == null || (!telClient.isValide() && StringUtils.isEmpty(brut))) {
                     continue;
                 }
                 // Rapport du 26/10, M4 : un numero qui n'est pas un mobile ivoirien partait tel quel et le fournisseur
                 // le refusait (« No valid addresses »). Il est refuse ici, sans appel ni evenement du support, et
                 // n'est pas compte : il ne bloque pas la notification des autres destinataires.
-                SmsSendResult refus = refusAvantEnvoi(tc.getStrADRESSE());
+                SmsSendResult refus = refusAvantEnvoi(tc);
                 if (refus != null) {
                     applyResultToClient(toClient, refus, provider.getCode());
                     LOG.log(Level.INFO, "sendSMS >>> notification={0}, client={1}, numero={2} ecarte : {3}",
-                            new Object[] { notification.getId(), toClient.getId(),
-                                    util.TelephoneCi.masquer(tc.getStrADRESSE()), refus.getErrorMessage() });
+                            new Object[] { notification.getId(), toClient.getId(), util.TelephoneCi.masquer(brut),
+                                    refus.getErrorMessage() });
                     continue;
                 }
                 total++;
                 // Derniere normalisation avant le fournisseur (point 2) : un numero saisi avec espaces, « + » ou
-                // indicatif est ramene au format local a 10 chiffres.
-                String numero = util.TelephoneCi.localOuSaisie(tc.getStrADRESSE());
+                // indicatif est ramene au format local a 10 chiffres ; un numero non reconnu part tel quel.
+                String numero = telClient.isValide() ? telClient.getLocal() : util.TelephoneCi.localOuSaisie(brut);
                 // customData = id du destinataire : corrélation exacte des accusés de réception.
                 SmsSendResult result = provider.send(numero, message, toClient.getId());
                 applyResultToClient(toClient, result, provider.getCode());
@@ -336,6 +351,17 @@ public class SmsImpl implements SmsService {
 
     /** Reporte le résultat du fournisseur sur le destinataire (statut, id de suivi, erreur). */
     /** Refus local d'un numero qui n'est pas un mobile ivoirien (aucun appel HTTP), ou null s'il peut partir. */
+    /**
+     * Controle avant envoi du numero d'un client, selon la regle de TelephoneClient : str_TELEPHONE d'abord, l'ancien
+     * champ adresse a defaut (plan du 21/11 : seul l'adresse etait lue, et un client dont le numero est dans «
+     * Téléphone » etait refuse).
+     */
+    static SmsSendResult refusAvantEnvoi(dal.TClient client) {
+        util.TelephoneCi.Resultat controle = util.TelephoneClient.controler(client);
+        return controle.isValide() ? null
+                : SmsSendResult.rejected(0, "NUMERO_INVALIDE", "Numéro non mobile ivoirien : " + controle.getMotif());
+    }
+
     static SmsSendResult refusAvantEnvoi(String adresse) {
         util.TelephoneCi.Resultat controle = util.TelephoneCi.controler(adresse);
         return controle.isValide() ? null
@@ -462,9 +488,9 @@ public class SmsImpl implements SmsService {
             NotificationClient target = findClientForDeliveryReceipt(resourceUrl, address);
             if (target == null) {
                 LOG.log(Level.WARNING, "DR sans destinataire correspondant (address={0}, resourceURL={1})",
-                        new Object[] { address, resourceUrl });
+                        new Object[] { util.TelephoneCi.masquer(address), resourceUrl });
                 reportSupport("WARN", "Accuse de reception Orange sans destinataire correspondant",
-                        "address=" + address + ", resourceURL=" + resourceUrl, null);
+                        "address=" + util.TelephoneCi.masquer(address) + ", resourceURL=" + resourceUrl, null);
                 return false;
             }
             target.setDeliveryStatus(normalized);
@@ -473,7 +499,7 @@ public class SmsImpl implements SmsService {
             }
             em.merge(target);
             LOG.log(Level.INFO, "DR applique : client={0}, address={1}, status={2}",
-                    new Object[] { target.getId(), address, normalized });
+                    new Object[] { target.getId(), util.TelephoneCi.masquer(address), normalized });
             return true;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "Echec traitement Delivery Receipt", e);
@@ -649,6 +675,11 @@ public class SmsImpl implements SmsService {
         if (a.startsWith("tel:")) {
             a = a.substring(4);
         }
+        /* retour du 22/11 : un numero etranger est range tel que TelephoneCi le garde (« +32470123456 ») */
+        util.TelephoneCi.Resultat r = util.TelephoneCi.controler(a.startsWith("+") || a.startsWith("00") ? a : "+" + a);
+        if (r.isValide() && r.getLocal().startsWith("+")) {
+            return r.getLocal();
+        }
         if (a.startsWith("+225")) {
             a = a.substring(4);
         } else if (a.startsWith("225")) {
@@ -659,32 +690,135 @@ public class SmsImpl implements SmsService {
 
     @Override
     public void sendSMS(String message) {
+        sendSMSStatut(message);
+    }
+
+    @Override
+    public void sendSMS(String message, String origine, String utilisateurId) {
+        sendSMSStatut(message, origine, utilisateurId);
+    }
+
+    @Override
+    public String sendSMSStatut(String message) {
+        return sendSMSStatut(message, JournalMessages.ADMINISTRATION, null);
+    }
+
+    /**
+     * Plan du 21/11, point 8.1 : chaque envoi au numero d'administration laisse une ligne dans le journal des messages
+     * (origine, numero, statut, motif, fournisseur ; jamais le texte), y compris un envoi qui n'a pas pu partir.
+     */
+    @Override
+    public String sendSMSStatut(String message, String origine, String utilisateurId) {
         if (StringUtils.isEmpty(sp.mobile)) {
-            return;
+            return tracer(origine, null, "NON_ENVOYE", "Non envoyé : aucun numéro d'administration", null, null,
+                    utilisateurId, "Non envoyé : aucun numéro d'administration");
         }
+        String numero = administration(sp.mobile);
+        String fournisseur = null;
         try {
             SmsProvider provider = smsProviderFactory.current();
             if (provider == null) {
                 LOG.log(Level.WARNING, "Envoi SMS ignore : aucun fournisseur SMS en vigueur pris en charge");
-                return;
+                return tracer(origine, numero, "NON_ENVOYE", "Non envoyé : aucun fournisseur SMS", null, null,
+                        utilisateurId, "Non envoyé : aucun fournisseur SMS");
             }
+            fournisseur = provider.getCode();
             if (envoisSuspendus()) {
-                return;
+                return tracer(origine, numero, "NON_ENVOYE", "Non envoyé : envois suspendus", fournisseur, null,
+                        utilisateurId, "Non envoyé : envois suspendus");
             }
-            SmsSendResult result = provider.send(sp.mobile, message, null);
-            LOG.log(Level.INFO, "sendSMS admin >>> numero={0}, fournisseur={1}, {2}",
-                    new Object[] { sp.mobile, provider.getCode(), result.toLog() });
+            SmsSendResult result = envoyerEnMorceaux(provider, sp.mobile, message, coupeCircuit);
             if (result.isAccepted()) {
-                coupeCircuit.enregistrerSucces();
-            } else {
-                signalerRefus(result, provider.getCode(),
-                        "Envoi SMS admin refuse par " + provider.getCode() + " (code " + result.getErrorCode() + ")",
-                        "Numero d'administration " + sp.mobile + ". Erreur : " + result.getErrorMessage());
+                return tracer(origine, numero, "ENVOYE", null, fournisseur, result.getMessageId(), utilisateurId,
+                        "Envoyé");
             }
+            signalerRefus(result, provider.getCode(),
+                    "Envoi SMS admin refuse par " + provider.getCode() + " (code " + result.getErrorCode() + ")",
+                    detailAdministration(sp.mobile, result.getErrorMessage()));
+            return tracer(origine, numero, "ECHEC",
+                    StringUtils.defaultIfBlank(result.getErrorMessage(), result.getErrorCode()), fournisseur, null,
+                    utilisateurId, "Échec");
         } catch (Exception ex) {
             LOG.log(Level.SEVERE, null, ex);
             reportSupport("ERROR", "Exception lors de l'envoi SMS admin : " + ex.getMessage(), null, ex);
+            return tracer(origine, numero, "ECHEC", "Erreur technique à l'envoi", fournisseur, null, utilisateurId,
+                    "Échec");
         }
+    }
 
+    /**
+     * Longueur maximale d'un envoi accepte par Orange (journal support du 26/11, J26-5 : « Message too long. Message
+     * length is 940 characters. Maximum allowed is 700 », code SVC0280, pour le recapitulatif du ticket Z).
+     */
+    static final int LONGUEUR_MAX_SMS = 700;
+
+    /**
+     * Envoie un texte au numero d'administration en autant de SMS qu'il faut, chacun de {@link #LONGUEUR_MAX_SMS}
+     * caracteres au plus, dans l'ordre. S'arrete au premier refus et le rend ; sinon rend le dernier accuse.
+     */
+    static SmsSendResult envoyerEnMorceaux(SmsProvider provider, String mobile, String message,
+            SmsCoupeCircuit coupeCircuit) {
+        SmsSendResult result = null;
+        for (String morceau : decouper(message, LONGUEUR_MAX_SMS)) {
+            result = provider.send(mobile, morceau, null);
+            LOG.log(Level.INFO, "sendSMS admin >>> numero={0}, fournisseur={1}, {2}",
+                    new Object[] { util.TelephoneCi.masquer(mobile), provider.getCode(), result.toLog() });
+            if (!result.isAccepted()) {
+                return result;
+            }
+            coupeCircuit.enregistrerSucces();
+        }
+        return result;
+    }
+
+    /**
+     * Decoupe un texte en morceaux de {@code max} caracteres au plus, dont la mise bout a bout redonne exactement le
+     * texte. Coupe de preference apres une ligne vide (fin de section : un caissier du ticket Z), sinon apres une fin
+     * de ligne ; une ligne plus longue que {@code max} est coupee net, jamais au milieu d'un caractere double. Un texte
+     * vide ou court donne un seul morceau.
+     */
+    static java.util.List<String> decouper(String texte, int max) {
+        java.util.List<String> morceaux = new java.util.ArrayList<>();
+        String reste = texte == null ? "" : texte;
+        while (reste.length() > max) {
+            String candidat = reste.substring(0, max);
+            int coupe = candidat.lastIndexOf("\n\n");
+            if (coupe >= 0 && coupe + 2 >= max / 2) {
+                coupe += 2;
+            } else {
+                coupe = candidat.lastIndexOf('\n') + 1;
+                if (coupe <= 0) {
+                    coupe = max > 1 && Character.isHighSurrogate(reste.charAt(max - 1)) ? max - 1 : max;
+                }
+            }
+            morceaux.add(reste.substring(0, coupe));
+            reste = reste.substring(coupe);
+        }
+        morceaux.add(reste);
+        return morceaux;
+    }
+
+    /** Numero d'administration sous la forme locale (tel quel s'il n'est pas reconnu). */
+    static String administration(String mobile) {
+        util.TelephoneCi.Resultat r = util.TelephoneCi.controler(mobile);
+        return r.isValide() ? r.getLocal() : StringUtils.trimToNull(mobile);
+    }
+
+    private String tracer(String origine, String numero, String statut, String motif, String fournisseur,
+            String messageId, String utilisateurId, String retour) {
+        try {
+            journalMessages.tracerAdministration(origine, numero, statut, motif, fournisseur, messageId, utilisateurId);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Trace du SMS d'administration non enregistree", e);
+        }
+        return retour;
+    }
+
+    /**
+     * Detail d'un refus d'envoi au numero d'administration, pour le Centre de Support : le numero est masque comme ceux
+     * des clients (le 13/11, il apparaissait en clair dans 14 evenements).
+     */
+    static String detailAdministration(String numero, String erreur) {
+        return "Numero d'administration " + util.TelephoneCi.masquer(numero) + ". Erreur : " + erreur;
     }
 }

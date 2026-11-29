@@ -849,7 +849,17 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                                 change: {
                                     buffer: 600,
                                     fn: function (field, newValue) {
+                                        /* plan du 09/11, point 1 : la pause de frappe peut finir apres la fermeture
+                                           de l'ecran ; on vise la grille du champ, et rien si elle est fermee */
+                                        var vue = field.isDestroyed ? null : field.up('famillemanager');
+                                        if (!vue || vue.isDestroyed) {
+                                            return;
+                                        }
+                                        Me_Workflow = vue;
                                         var texte = (newValue || '').trim();
+                                        if (Me_Workflow.derniereRecherche === Ext.encode(Me_Workflow.fmParamsRecherche())) {
+                                            return; // déjà cherché (touche Entrée pendant la pause)
+                                        }
                                         if (texte.length >= 3) {
                                             Me_Workflow.onRechClick(false);
                                         } else if (texte.length === 0 && Me_Workflow.rechercheDejaLancee) {
@@ -1195,6 +1205,10 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
         } else {
             reperes += ligne('Dern. entr\u00e9e', '<em>aucune entr\u00e9e en stock</em>');
         }
+        /* retour du 22/11 (lot 9) : creation de la fiche (date et auteur), comme dans le detail de l'article */
+        if (o.creeLe) {
+            reperes += ligne('Cr\u00e9\u00e9 le', esc(o.creeLe) + (o.creePar ? ' <em>par ' + esc(o.creePar) + '</em>' : ''));
+        }
 
         // Retour des tests du 12/09 : la classe et la TVA figurent toujours, meme absentes de la fiche.
         var puces = '<span class="vp-ap-puce">Classe ' + (o.classe ? esc(o.classe) : '<em>non classé</em>') + '</span>';
@@ -1300,7 +1314,10 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                     }
                 };
                 masquerSiRefuse('btn_add', 'P_BTN_CREER_ARTICLE');
-                masquerSiRefuse('btn_recalc_seuils', 'P_BTN_RECALCULER_SEUILS');
+                /* retour du 22/11 (lot 9) : Recalculer seuils et MAJ SEUIL = « Autorisation de mise a jour sur fiche
+                   article » ; Importation = « Autorisation d'importation fiche article » ; Creer = « Autorisation de
+                   creation article » */
+                masquerSiRefuse('btn_recalc_seuils', 'P_BTN_MAJ_SEUIL');
                 masquerSiRefuse('btn_maj_seuil', 'P_BTN_MAJ_SEUIL');
                 // MAJ SELECTIVE suit le meme privilege que MAJ SEUIL : meme nature d'operation,
                 // une modification groupee du fichier articles.
@@ -1540,7 +1557,12 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                                         ? 'Le recalcul a échoué. Veuillez consulter les logs du serveur.'
                                         : 'Recalcul des seuils terminé. Les seuils et quantités de réappro ont été mis à jour.',
                                 buttons: Ext.MessageBox.OK,
-                                icon: (r.success === false) ? Ext.MessageBox.ERROR : Ext.MessageBox.INFO
+                                icon: (r.success === false) ? Ext.MessageBox.ERROR : Ext.MessageBox.INFO,
+                                /* retour du 22/11 (lot 9) : « OK » recharge la liste (seuils et quantites a jour) et
+                                   l'apercu ouvert, sans changer de page ni de recherche */
+                                fn: function () {
+                                    Me_Workflow.rechargerApresRecalcul();
+                                }
                             });
                         },
                         failure: function (r) {
@@ -1555,6 +1577,18 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                         }
                     });
                 });
+    },
+
+    /** Apres le recalcul des seuils : la page courante (memes filtres) et l'apercu ouvert sont relus. */
+    rechargerApresRecalcul: function () {
+        var store = Me_Workflow.getStore();
+        if (store) {
+            store.reload();
+        }
+        var barre = Ext.getCmp('apercu_fiche_article');
+        if (barre && barre.isVisible() && barre.produitAffiche) {
+            Me_Workflow.majApercu(barre.produitAffiche);
+        }
     },
 
     onAddClick: function () {
@@ -1730,7 +1764,8 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
         Ext.Ajax.request({
             method: 'GET',
             headers: {'Content-Type': 'application/json'},
-            url: '../api/v1/produit-search/produits/' + rec.data.lg_FAMILLE_ID,
+            /* lenteurs d'appaul (12/11) : le formulaire n'affiche ni dates, ni lots, ni etat des commandes */
+            url: '../api/v1/produit-search/produits/' + rec.data.lg_FAMILLE_ID + '?vue=modification',
             callback: function () {
                 self.chargementModification = false;
                 if (!self.isDestroyed) {
@@ -1931,6 +1966,7 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
 
                 new testextjs.view.configmanagement.famille.action.detailArticle({
                     odatasource: produit,
+                    ficheComplete: true,
                     produitId: rec.get('lg_FAMILLE_ID'),
                     parentview: this,
                     mode: "update",
@@ -1968,7 +2004,8 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
             Ext.Ajax.request({
                 method: 'GET',
                 headers: {'Content-Type': 'application/json'},
-                url: '../api/v1/produit-search/produits/' + rec.data.lg_FAMILLE_ID,
+                /* meme formulaire que « Modifier » : fiche allegee (lenteurs d'appaul, 12/11) */
+                url: '../api/v1/produit-search/produits/' + rec.data.lg_FAMILLE_ID + '?vue=modification',
                 callback: fin,
                 success: function (response, options) {
                     const result = Ext.JSON.decode(response.responseText, true);
@@ -2071,23 +2108,53 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
         return c || FM_NULL_FIELD;
     },
 
+    /* plan du 09/11, point 1 (erreur « componentLayoutCounter » du journal) : un masque de chargement dont le
+       composant n'existe plus, reste abonne a la liste, fait echouer tout chargement ; on le detache avant */
+    fmMasquesOrphelins: function () {
+        const store = this.getStore();
+        const ev = store && store.events ? store.events.beforeload : null;
+        const abonnes = ev && ev.listeners ? ev.listeners.slice() : [];
+        Ext.each(abonnes, function (l) {
+            const m = l.scope;
+            if (m && m instanceof Ext.LoadMask && !(m.getOwner && m.getOwner())) {
+                try {
+                    m.bindStore(null);
+                } catch (e) {
+                    store.un('beforeload', l.fn, m);
+                }
+            }
+        });
+    },
+
+    fmParamsRecherche: function () {
+        return {
+            search_value: Me_Workflow.fmField('rechecher').getValue() || '',
+            str_TYPE_TRANSACTION: Me_Workflow.fmField('str_TYPE_TRANSACTION').getValue() || '',
+            lg_DCI_ID: Me_Workflow.fmField('lg_DCI_PRINCIPAL_ID').getValue() || '',
+            lg_ZONE_GEO_ID: Me_Workflow.fmField('lg_ZONE_GEO_ID').getValue() || '',
+            stock_operator: Me_Workflow.fmField('stock_operator').getValue() || '',
+            stock_value: Me_Workflow.fmField('stock_value').getValue() || '',
+            lg_CODE_TVA_ID: Me_Workflow.fmField('lg_CODE_TVA_ID_FILTRE').getValue() || ''
+        };
+    },
+
     onRechClick: function (selectionner) {
+        if (!Me_Workflow || Me_Workflow.isDestroyed) {
+            return;
+        }
+        Me_Workflow.fmMasquesOrphelins();
         const val = Me_Workflow.fmField('rechecher');
 
         // Une recherche a ete demandee au moins une fois : effacer le champ pourra
         // desormais recharger la liste complete (voir le listener change du champ).
         Me_Workflow.rechercheDejaLancee = true;
 
+        var params = Me_Workflow.fmParamsRecherche();
+        // lenteurs d'appaul (12/11) : critères de la dernière liste demandée ; la pause de frappe qui suit la touche
+        // Entrée ne recalcule pas la même liste une seconde fois (voir le listener change du champ)
+        Me_Workflow.derniereRecherche = Ext.encode(params);
         Me_Workflow.getStore().loadPage(1, {
-            params: {
-                search_value: val.getValue() || '',
-                str_TYPE_TRANSACTION: Me_Workflow.fmField('str_TYPE_TRANSACTION').getValue() || '',
-                lg_DCI_ID: Me_Workflow.fmField('lg_DCI_PRINCIPAL_ID').getValue() || '',
-                lg_ZONE_GEO_ID: Me_Workflow.fmField('lg_ZONE_GEO_ID').getValue() || '',
-                stock_operator: Me_Workflow.fmField('stock_operator').getValue() || '',
-                stock_value: Me_Workflow.fmField('stock_value').getValue() || '',
-                lg_CODE_TVA_ID: Me_Workflow.fmField('lg_CODE_TVA_ID_FILTRE').getValue() || ''
-            }
+            params: params
         });
 
         // selectionner === false : recherche partie pendant la frappe (pause) ; on rend le

@@ -29,6 +29,17 @@ public final class ConfigPayara {
     public int poolTentatives;
     /** URL de la base declaree dans le pool (sans le mot de passe, qui est une autre propriete). */
     public String poolUrl = "";
+    /**
+     * Hote de la base du pool : celui de l'url, sinon la propriete serverName (retour du 18/11 : les pools d'appaul
+     * n'ont que serverName ; sans lui, chaque poste se croyait l'hote de la base et lancait les taches du serveur).
+     */
+    public String poolHote = "";
+    /**
+     * Retour du 18/11 (R3) : proprietes du pilote posees par 1-configurer-payara.ps1 -PoolSeulement. Delais de
+     * connexion et de lecture en ms (0 : absents, le pilote attend sans fin), tcpKeepAlive.
+     */
+    public int poolDelaiConnexionMs, poolDelaiLectureMs;
+    public boolean poolMaintien;
     public String niveauSurveillancePool = "OFF", niveauSurveillanceFils = "OFF";
     public List<String> optionsJvm = new ArrayList<>();
     public boolean lu;
@@ -36,6 +47,51 @@ public final class ConfigPayara {
     private static String attribut(String balise, String nom) {
         Matcher m = Pattern.compile("\\s" + Pattern.quote(nom) + "=\"([^\"]*)\"").matcher(balise);
         return m.find() ? m.group(1) : null;
+    }
+
+    /** Valeur d'une propriete du pool (url, serverName, socketTimeout...), ou null si absente. */
+    private static String propriete(String corps, String nom) {
+        Matcher m = Pattern.compile("<property name=\"" + Pattern.quote(nom) + "\" value=\"([^\"]*)\"").matcher(corps);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** Commande qui regle le pool sur un poste (dossier outils/officine de Prestige, PowerShell en administrateur). */
+    public static final String COMMANDE_POOL = ".\\1-configurer-payara.ps1 -PoolSeulement -Redemarrer";
+
+    /**
+     * Retour du 18/11 (R3) : ce qui manque au pool pour survivre a une coupure du reseau ou de la base (verification
+     * avant emploi, delais de connexion et de lecture, tcpKeepAlive). Vide : pool regle. Regle unique de
+     * l'auto-diagnostic et de l'onglet Reglages de Stabilite du serveur.
+     */
+    public List<String> manquesPool() {
+        List<String> l = new ArrayList<>();
+        if (!poolValidation) {
+            l.add("verification avant emploi (une connexion coupee est distribuee quand meme)");
+        }
+        if (poolDelaiConnexionMs <= 0) {
+            l.add("delai de connexion (connectTimeout)");
+        }
+        if (poolDelaiLectureMs <= 0) {
+            l.add("delai de lecture (socketTimeout : sans lui, une coupure fige la caisse)");
+        } else if (poolDelaiLectureMs < DELAI_LECTURE_MIN_MS) {
+            l.add("delai de lecture trop court (" + poolDelaiLectureMs + " ms ; au moins " + DELAI_LECTURE_MIN_MS
+                    + " ms : les etats longs)");
+        }
+        if (!poolMaintien) {
+            l.add("tcpKeepAlive (garde vivantes les connexions au repos entre la caisse et le serveur)");
+        }
+        return l;
+    }
+
+    /** Delai de lecture minimal, celui de 1-configurer-payara.ps1 (les etats les plus longs). */
+    public static final int DELAI_LECTURE_MIN_MS = 60000;
+
+    /** Etat lisible des reglages du pool (sans mot de passe). */
+    public String etatPool() {
+        return "verification " + (poolValidation ? "activee" : "desactivee") + " ; delai de connexion "
+                + (poolDelaiConnexionMs > 0 ? poolDelaiConnexionMs + " ms" : "absent") + " ; delai de lecture "
+                + (poolDelaiLectureMs > 0 ? poolDelaiLectureMs + " ms" : "absent") + " ; tcpKeepAlive "
+                + (poolMaintien ? "oui" : "non");
     }
 
     private static int entier(String v, int defaut) {
@@ -69,6 +125,11 @@ public final class ConfigPayara {
                 String corps = finPool < 0 ? "" : xml.substring(p.start(), finPool);
                 Matcher u = Pattern.compile("<property name=\"(?:url|URL)\" value=\"([^\"]*)\"").matcher(corps);
                 c.poolUrl = u.find() ? u.group(1).replace("&amp;", "&") : "";
+                Matcher n = Pattern.compile("<property name=\"serverName\" value=\"([^\"]*)\"").matcher(corps);
+                c.poolHote = !c.poolUrl.isEmpty() ? hoteBase(c.poolUrl) : n.find() ? n.group(1).trim() : "";
+                c.poolDelaiConnexionMs = entier(propriete(corps, "connectTimeout"), 0);
+                c.poolDelaiLectureMs = entier(propriete(corps, "socketTimeout"), 0);
+                c.poolMaintien = "true".equalsIgnoreCase(propriete(corps, "tcpKeepAlive"));
             }
         }
         int debut = xml.indexOf("<config name=\"server-config\"");
@@ -125,6 +186,14 @@ public final class ConfigPayara {
 
     static boolean ipv4(String hote) {
         return hote != null && hote.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+    }
+
+    /** « file=D:/... » sans guillemets dans une option -Xlog : refusee par Java (retour du 22/11). */
+    static final java.util.regex.Pattern GC_SANS_GUILLEMETS = java.util.regex.Pattern.compile("file=[A-Za-z]:[/\\\\]");
+
+    /** « D:/payara5/logs » -> « /payara5/logs » : chemin du meme disque, sans le « : » qu'une option -Xlog refuse. */
+    static String sansLecteur(String chemin) {
+        return chemin == null ? "" : chemin.replace('\\', '/').replaceFirst("^[A-Za-z]:", "");
     }
 
     private static boolean option(List<String> options, String prefixe) {
@@ -211,6 +280,17 @@ public final class ConfigPayara {
                         + ".validation-classname=org.glassfish.api.jdbc.validation.MySQLConnectionValidation"
                         + "\nasadmin set resources.jdbc-connection-pool." + pool
                         + ".is-connection-validation-required=true");
+        boolean delaisOk = poolDelaiConnexionMs > 0 && poolDelaiLectureMs >= DELAI_LECTURE_MIN_MS && poolMaintien;
+        reglage(l, "pool-delais", "Délais et maintien des connexions",
+                "connexion " + (poolDelaiConnexionMs > 0 ? poolDelaiConnexionMs + " ms" : "absent") + ", lecture "
+                        + (poolDelaiLectureMs > 0 ? poolDelaiLectureMs + " ms" : "absent") + ", tcpKeepAlive "
+                        + (poolMaintien ? "oui" : "non"),
+                "connexion 5000 ms, lecture 600000 ms, tcpKeepAlive oui", delaisOk ? Niveau.OK : Niveau.A_AJUSTER,
+                "Une connexion au repos coupée par le réseau échoue en un temps borné au lieu de figer la caisse, et tcpKeepAlive garde vivantes les connexions au repos entre la caisse et le serveur. Sur un poste : "
+                        + COMMANDE_POOL + ".",
+                "asadmin set resources.jdbc-connection-pool." + pool + ".property.connectTimeout=5000"
+                        + "\nasadmin set resources.jdbc-connection-pool." + pool + ".property.socketTimeout=600000"
+                        + "\nasadmin set resources.jdbc-connection-pool." + pool + ".property.tcpKeepAlive=true");
         reglage(l, "pool-fuite", "Détection des connexions non rendues",
                 poolFuiteSecondes > 0 ? poolFuiteSecondes + " s" : "désactivée", "300 s",
                 poolFuiteSecondes > 0 ? Niveau.OK : Niveau.A_AJUSTER,
@@ -224,7 +304,7 @@ public final class ConfigPayara {
                         + "\nasadmin set resources.jdbc-connection-pool." + pool
                         + ".connection-creation-retry-attempts=6" + "\nasadmin set resources.jdbc-connection-pool."
                         + pool + ".connection-creation-retry-interval-in-seconds=10");
-        String hote = hoteBase(poolUrl);
+        String hote = poolHote.isEmpty() ? hoteBase(poolUrl) : poolHote;
         if (mariadbLocale) {
             boolean boucle = "127.0.0.1".equals(hote);
             reglage(l, "pool-adresse", "Adresse de la base dans le pool", hote.isEmpty() ? "?" : hote, "127.0.0.1",
@@ -282,11 +362,30 @@ public final class ConfigPayara {
                 option(options, "-XX:ErrorFile=") ? Niveau.OK : Niveau.A_AJUSTER,
                 "Le rapport hs_err est écrit là où le Centre de support le cherche.",
                 "asadmin create-jvm-options " + echapper("-XX:ErrorFile=" + dossierVidages + "/hs_err_pid%p.log"));
-        reglage(l, "gc-log", "Journal du ramasse-miettes", option(options, "-Xlog:gc") ? "activé" : "désactivé",
-                "activé", option(options, "-Xlog:gc") ? Niveau.OK : Niveau.A_AJUSTER,
-                "Montre si le serveur passait son temps à libérer de la mémoire avant de ralentir ou de tomber (5 fichiers de 20 Mo).",
-                "asadmin create-jvm-options "
-                        + echapper("-Xlog:gc*:file=" + dossierLogs + "/gc.log:time,uptime:filecount=5,filesize=20m"));
+        /*
+         * retour du 22/11 (caisses de 8 Go) : le « : » du lecteur (D:) coupe l'option -Xlog et Java refuse de demarrer
+         * (« Invalid -Xlog option »). Le chemin est donc donne sans lecteur (« /payara5/... ») : Payara tourne depuis
+         * le dossier de son domaine, sur le meme disque que ses journaux. Pas de guillemets : la liste des commandes
+         * admises (ApplicationPayara) et cmd les refusent. Une option deja posee sous l'ancienne forme est critique :
+         * Payara ne redemarrera pas tant qu'elle reste.
+         */
+        String gcBloquant = null;
+        for (String o : options) {
+            if (o.startsWith("-Xlog:gc") && GC_SANS_GUILLEMETS.matcher(o).find()) {
+                gcBloquant = o;
+            }
+        }
+        String gcConseille = "asadmin create-jvm-options " + echapper(
+                "-Xlog:gc*:file=" + sansLecteur(dossierLogs) + "/gc.log:time,uptime:filecount=5,filesize=20m");
+        reglage(l, "gc-log", "Journal du ramasse-miettes",
+                gcBloquant != null ? "option invalide (Java ne démarre pas)"
+                        : option(options, "-Xlog:gc") ? "activé" : "désactivé",
+                "activé",
+                gcBloquant != null ? Niveau.CRITIQUE : option(options, "-Xlog:gc") ? Niveau.OK : Niveau.A_AJUSTER,
+                gcBloquant != null
+                        ? "Le chemin du journal contient la lettre du disque (D:) : au prochain redémarrage, Java refusera de démarrer et Payara ne repartira pas. Retirer l'option et la reposer corrigée."
+                        : "Montre si le serveur passait son temps à libérer de la mémoire avant de ralentir ou de tomber (5 fichiers de 20 Mo).",
+                (gcBloquant != null ? "asadmin delete-jvm-options " + echapper(gcBloquant) + "\n" : "") + gcConseille);
         return l;
     }
 

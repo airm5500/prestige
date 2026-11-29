@@ -328,6 +328,9 @@ public class TFamille implements Serializable {
     private Integer cmuPrice;
     @Column(name = "code_ean_fabriquant")
     private String codeEanFabriquant;
+    /** Plan du 06/11, point 15 : reference Ubipharm (PSCODE), facultative, en majuscules. */
+    @Column(name = "str_PSCODE", length = 20)
+    private String strPSCODE;
 
     public int getVersion() {
         return version;
@@ -581,8 +584,14 @@ public class TFamille implements Serializable {
         return intSEUILMIN;
     }
 
+    /**
+     * Seuil de reapprovisionnement, valeur de reference (fiche article, suggestions, ruptures, tableau de bord).
+     * Retours du 23/11 : int_STOCK_REAPROVISONEMENT en est le miroir et suit chaque ecriture ; certaines ecritures
+     * (suggestion, calcul des seuils, entrepot) ne changeaient que cette colonne, et les deux divergeaient.
+     */
     public void setIntSEUILMIN(Integer intSEUILMIN) {
         this.intSEUILMIN = intSEUILMIN;
+        this.intSTOCKREAPROVISONEMENT = intSEUILMIN;
     }
 
     public Integer getIntSTOCKREAPROVISONEMENT() {
@@ -1019,6 +1028,14 @@ public class TFamille implements Serializable {
 
     public void setCodeEanFabriquant(String codeEanFabriquant) {
         this.codeEanFabriquant = codeEanFabriquant;
+    }
+
+    public String getStrPSCODE() {
+        return strPSCODE;
+    }
+
+    public void setStrPSCODE(String strPSCODE) {
+        this.strPSCODE = strPSCODE;
     }
 
     @XmlTransient

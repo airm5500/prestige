@@ -35,19 +35,86 @@ import util.Constant;
 @Consumes("application/json")
 public class SuggestionReserveRessource {
 
+    /** Droit « Voir et ouvrir les suggestions de reserve » (demande 60, migration V7.2.70). */
+    public static final String P_VOIR_SUGGESTIONS = "P_RESERVE_SUGGESTION";
+    public static final String LIBELLE_VOIR_SUGGESTIONS = "Voir les suggestions de réserve";
+
     @Inject
     private HttpServletRequest servletRequest;
     private @EJB SuggestionReserveService suggestionReserveService;
     private @EJB rest.service.ReserveService reserveService;
     private @EJB rest.service.mobile.MobileClientRefService mobileClientRefService;
+    private @EJB rest.report.ReportUtil reportUtil;
+
+    /* demande 61 : droit controle seulement s'il existe en base */
+    private @EJB rest.service.impl.PrivilegesEnBase privilegesEnBase;
 
     private TUser currentUser() {
         HttpSession hs = servletRequest.getSession();
         return (TUser) hs.getAttribute(Constant.AIRTIME_USER);
     }
 
+    /**
+     * Plan du 08/11, point 8 : la fenetre « Seuil de réserve atteint » imprimee en PDF (jrxml). Les lignes sont relues
+     * en base, comme a l'affichage : produits du bon dans les suggestions du bon, une ligne par produit. Sans droit «
+     * Réserve » : la liste reste imprimable pour la personne chargee de la reserve.
+     */
+    @GET
+    @Path("apres-entree/pdf")
+    public Response apresEntreePdf(@QueryParam("suggestions") String suggestions,
+            @QueryParam("produits") String produits) throws JSONException {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        List<String> s = liste(suggestions), p = liste(produits);
+        if (s.isEmpty() || p.isEmpty()) {
+            return Response
+                    .ok(new JSONObject().put("success", false).put("msg", "Aucun produit à imprimer.").toString())
+                    .build();
+        }
+        JSONArray lignes = suggestionReserveService.lignesOuvertesAuto(user, p, s);
+        java.util.Map<String, Object> params = reportUtil.officineData(user);
+        params.put("P_H_CLT_INFOS", "SEUIL DE RÉSERVE ATTEINT : PRODUITS À DÉPLACER");
+        params.put("P_PERIODE", rest.report.EditionSections.suggestionsReserve(lignes));
+        params.put("P_INDICATEURS", rest.report.EditionSections.indicateursReserve(lignes));
+        /* plan du 10/11, point 2 : edition dediee, colonnes et couleurs de la fenetre */
+        String url = reportUtil.buildReport(params, "rp_reserve_apres_entree",
+                rest.report.EditionSections.reserveApresEntreeLignes(lignes));
+        if (!reportUtil.editionEcrite(url)) {
+            return Response.ok(
+                    new JSONObject().put("success", false).put("msg", "L'édition n'a pas pu être générée.").toString())
+                    .build();
+        }
+        return Response
+                .ok(new JSONObject().put("success", true).put("url", url).put("lignes", lignes.length()).toString())
+                .build();
+    }
+
+    private static List<String> liste(String v) {
+        List<String> l = new ArrayList<>();
+        for (String x : (v == null ? "" : v).split(",")) {
+            if (!x.trim().isEmpty() && l.size() < 500) {
+                l.add(x.trim());
+            }
+        }
+        return l;
+    }
+
     private Response deconnecte() {
         return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+    }
+
+    /**
+     * Demande 60 : lire, ouvrir et traiter une suggestion de reserve exige P_RESERVE_SUGGESTION (web et mobile). La
+     * creation ({@code creer}, {@code creer-depuis-recherche}) et les {@code motifs} n'y sont pas soumis : un
+     * magasinier sans ce droit peut deposer une demande que d'autres traiteront (decision du pharmacien du 08/11).
+     *
+     * @return le refus 403 a renvoyer, ou null si la session porte le droit
+     */
+    private Response refusVoir() {
+        return privilegesEnBase.voitSuggestionsReserve(servletRequest) ? null
+                : Droits.interdit(LIBELLE_VOIR_SUGGESTIONS);
     }
 
     /** Motifs disponibles, eventuellement restreints a un sens de mouvement. */
@@ -73,6 +140,10 @@ public class SuggestionReserveRessource {
         if (user == null) {
             return deconnecte();
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         JSONObject json = suggestionReserveService.lister(user, statut, categorie, origine, motifId, search, dtStart,
                 dtEnd, userId, controle, tri, start, limit > 0 ? limit : 20);
         return Response.ok().entity(json.toString()).build();
@@ -85,6 +156,10 @@ public class SuggestionReserveRessource {
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         // Le panneau de la cloche attend {results:[...], total:n} : un tableau nu serait ignore.
         JSONArray liste = suggestionReserveService.suggestionsEnAttente(user, limit > 0 ? limit : 50);
@@ -99,6 +174,10 @@ public class SuggestionReserveRessource {
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         return Response.ok().entity(
                 new JSONObject().put("total", suggestionReserveService.compterSuggestionsEnAttente(user)).toString())
@@ -124,6 +203,10 @@ public class SuggestionReserveRessource {
         if (user == null) {
             return deconnecte();
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         List<String> listeIds = new ArrayList<>();
         if (ids != null && !ids.trim().isEmpty()) {
             for (String id : ids.split(",")) {
@@ -144,6 +227,10 @@ public class SuggestionReserveRessource {
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         return Response.ok().entity(suggestionReserveService.detail(user, id).toString()).build();
     }
@@ -245,6 +332,10 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -267,6 +358,10 @@ public class SuggestionReserveRessource {
         Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         TUser user = currentUser();
         if (user == null) {
@@ -292,11 +387,67 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
         }
         return Response.ok().entity(suggestionReserveService.supprimerLigne(user, detailId, motif).toString()).build();
+    }
+
+    /**
+     * Plan du 08/11, point 9a : suppression des suggestions cochees, avec un seul motif. Corps : {@code {ids:[...],
+     * motif}}. Chaque suggestion passe par la meme regle que la suppression unitaire (motif obligatoire, refus des
+     * suggestions traitees, annulees, deja supprimees ou ouvertes par un autre poste), dans sa propre transaction : une
+     * suggestion refusee n'empeche pas la suppression des autres. Reponse : nombre supprime et refus detailles.
+     */
+    @POST
+    @Path("supprimer-selection")
+    public Response supprimerSelection(String body) throws JSONException {
+        Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
+        if (refusDroit != null) {
+            return refusDroit;
+        }
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        JSONObject in = new JSONObject(body == null || body.trim().isEmpty() ? "{}" : body);
+        String motif = in.optString("motif", "").trim();
+        JSONArray ids = in.optJSONArray("ids");
+        JSONObject res = new JSONObject();
+        /*
+         * plan du 10/11, point 3 : sans motif, les suggestions manuelles sont supprimees et les automatiques refusees
+         * une a une (« motif obligatoire »), par la regle de supprimerSuggestion
+         */
+        if (ids == null || ids.length() == 0) {
+            return Response.ok()
+                    .entity(res.put("success", false).put("message", "Aucune suggestion cochée.").toString()).build();
+        }
+        int supprimees = 0;
+        int ouvertesAilleurs = 0;
+        JSONArray refus = new JSONArray();
+        java.util.Set<String> vus = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < ids.length(); i++) {
+            String id = ids.optString(i, "");
+            if (id.isEmpty() || !vus.add(id)) {
+                continue;
+            }
+            JSONObject r = suggestionReserveService.supprimerSuggestion(user, id, motif);
+            if (r.optBoolean("success", false)) {
+                supprimees++;
+                if (r.optBoolean("ouverte_ailleurs", false)) {
+                    ouvertesAilleurs++; // demande du 13/11 : supprimee bien qu'ouverte sur un autre poste
+                }
+            } else {
+                refus.put(new JSONObject().put("id", id).put("message", r.optString("message", "")));
+            }
+        }
+        return Response.ok().entity(res.put("success", supprimees > 0).put("supprimees", supprimees)
+                .put("ouvertesAilleurs", ouvertesAilleurs).put("refus", refus).toString()).build();
     }
 
     /** Supprime une suggestion. Refuse des qu'une ligne a deja ete traitee. */
@@ -306,6 +457,10 @@ public class SuggestionReserveRessource {
         Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         TUser user = currentUser();
         if (user == null) {
@@ -322,6 +477,10 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -337,6 +496,10 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -351,6 +514,10 @@ public class SuggestionReserveRessource {
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         return Response.ok().entity(suggestionReserveService.compteRendu(user, id).toString()).build();
     }
@@ -395,6 +562,10 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -410,6 +581,10 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -424,6 +599,10 @@ public class SuggestionReserveRessource {
         Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         TUser user = currentUser();
         if (user == null) {
@@ -442,6 +621,10 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -456,6 +639,10 @@ public class SuggestionReserveRessource {
         Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         TUser user = currentUser();
         if (user == null) {
@@ -474,6 +661,10 @@ public class SuggestionReserveRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
@@ -491,6 +682,10 @@ public class SuggestionReserveRessource {
         TUser user = currentUser();
         if (user == null) {
             return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
         }
         byte[] data = suggestionReserveService.exportCompteRenduExcel(user, id);
         return Response.ok(data).header("Content-Disposition", "attachment; filename=\"compte_rendu_suggestion.xls\"")

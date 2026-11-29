@@ -140,11 +140,41 @@ public class ErpRessource {
         return Response.ok().entity(erpService.caAll(dtStart, dtEnd)).build();
     }
 
+    /*
+     * Demande 67 (20/11) : start, limit, query et tiersPayant sont facultatifs. Sans eux, la reponse reste la liste
+     * d'aujourd'hui. Avec limit : { total, montant, clients, tiersPayants, data } (voir PageCaCredit).
+     */
     @GET
     @Path("ca-credit")
-    public Response caCredis(@QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd) {
-        return Response.ok().entity(erpService.rrpTiersPayant(dtStart, dtEnd)).build();
+    public Response caCredis(@QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "start") Integer start, @QueryParam(value = "limit") Integer limit,
+            @QueryParam(value = "query") String query, @QueryParam(value = "tiersPayant") String tiersPayant) {
+        if (limit == null) {
+            return Response.ok().entity(
+                    rest.service.impl.PageCaCredit.liste(erpService.rrpTiersPayant(dtStart, dtEnd), query, tiersPayant))
+                    .build();
+        }
+        /*
+         * Pages suivantes et recherches : la periode lue est gardee 60 s apres la derniere page servie, sinon chaque
+         * page de 50 relirait toute la periode. start=0 sans recherche (premiere page, ou tirer pour rafraichir) relit
+         * la base, sauf si une lecture de la meme periode est deja en cours : elle est alors partagee.
+         */
+        boolean premiere = (start == null || start <= 0) && org.apache.commons.lang3.StringUtils.isBlank(query)
+                && org.apache.commons.lang3.StringUtils.isBlank(tiersPayant);
+        rest.service.impl.PeriodesCaCredit.Lecture<commonTasks.dto.ErpTiersPayantDTO> lu = PERIODES_CA_CREDIT
+                .lire(dtStart + "|" + dtEnd, premiere, () -> erpService.rrpTiersPayant(dtStart, dtEnd));
+        java.util.Map<String, Object> page = rest.service.impl.PageCaCredit.page(lu.lignes, start, limit, query,
+                tiersPayant);
+        page.put("luLe", lu.luLe); // retour du 20/11 : repere de la lecture, change a chaque relecture
+        return Response.ok().entity(page).build();
     }
+
+    /*
+     * Retour du 20/11 : periode gardee 60 s apres la derniere page servie (duree glissante), repere luLe, lecture
+     * partagee entre deux demandes simultanees (voir PeriodesCaCredit).
+     */
+    private static final rest.service.impl.PeriodesCaCredit<commonTasks.dto.ErpTiersPayantDTO> PERIODES_CA_CREDIT = new rest.service.impl.PeriodesCaCredit<>(
+            System::currentTimeMillis);
 
     @GET
     @Path("reglements")
@@ -354,9 +384,22 @@ public class ErpRessource {
         org.json.JSONObject r = inventaireService.updateDetailQuantity(updateInventaire);
         int status = r.optInt("status", 200);
         if (status == 200) {
-            return Response.ok().build(); // reponse d'origine (vide) : les terminaux n'en attendent pas d'autre
+            return Response.ok().type("application/json").entity(confirmationSaisie(updateInventaire.getId(), r))
+                    .build();
         }
         return Response.status(status).type("application/json").entity(new org.json.JSONObject().put("success", 0)
                 .put("code", r.optString("code")).put("message", r.optString("message")).toString()).build();
+    }
+
+    /**
+     * Demande 72 (Prestige Inventaire 5.0.3) : corps de la reponse a une saisie enregistree. Avant : 200 sans corps,
+     * que le terminal ne distinguait pas d'un intermediaire (portail captif, relais) repondant 200 sans corps. Les
+     * anciens terminaux ne lisent que le code HTTP.
+     *
+     * @return {"success":1,"id":id de la ligne recu,"quantite":quantite enregistree}
+     */
+    static String confirmationSaisie(Long id, org.json.JSONObject enregistre) {
+        return new org.json.JSONObject().put("success", 1).put("id", id).put("quantite", enregistre.getInt("quantite"))
+                .toString();
     }
 }

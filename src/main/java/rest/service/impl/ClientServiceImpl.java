@@ -96,6 +96,13 @@ public class ClientServiceImpl implements ClientService {
     @javax.annotation.Resource
     private javax.ejb.SessionContext sessionContext;
 
+    /** Code interne d'un nouveau client, jamais déjà porté (21/11 : l'ancien, tiré de l'heure, se répétait). */
+    private String codeInterneLibre() {
+        return util.CodeInterneClient.libre(code -> !em
+                .createQuery("SELECT t.lgCLIENTID FROM TClient t WHERE t.strCODEINTERNE = :code", String.class)
+                .setParameter("code", code).setMaxResults(1).getResultList().isEmpty());
+    }
+
     public EntityManager getEmg() {
         return em;
 
@@ -107,7 +114,7 @@ public class ClientServiceImpl implements ClientService {
             TPreenregistrement tp = getEmg().find(TPreenregistrement.class, venteId);
             TClient tc = new TClient(UUID.randomUUID().toString());
             tc.setStrADRESSE(clientLambda.getStrADRESSE());
-            tc.setLgTYPECLIENTID(new TTypeClient(clientLambda.getLgTYPECLIENTID()));
+            tc.setLgTYPECLIENTID(new TTypeClient(typeClientRapide(clientLambda.getLgTYPECLIENTID())));
             tc.setStrFIRSTNAME(clientLambda.getStrFIRSTNAME());
             tc.setStrLASTNAME(clientLambda.getStrLASTNAME());
             tc.setStrSEXE(clientLambda.getStrSEXE());
@@ -116,7 +123,7 @@ public class ClientServiceImpl implements ClientService {
             tc.setDtCREATED(tc.getDtUPDATED());
             tc.setEmail(clientLambda.getEmail());
             tc.setBoolCONSENTSMS(clientLambda.consentSmsValeur());
-            tc.setStrCODEINTERNE(DateConverter.getShortId(6));
+            tc.setStrCODEINTERNE(codeInterneLibre());
             getEmg().persist(tc);
             createCompteClient(tc);
             tp.setClient(tc);
@@ -131,6 +138,14 @@ public class ClientServiceImpl implements ClientService {
             return new JSONObject().put("success", false).put("msg",
                     "La mise à jour des infos du client n'a pas abouti");
         }
+    }
+
+    /**
+     * Demande 62 : type du client rapide, client standard (6) quand il n'est pas donne ; sans type, la fiche etait
+     * creee sans type et la recherche des clients standard ne la trouvait plus.
+     */
+    static String typeClientRapide(String type) {
+        return type == null || type.trim().isEmpty() ? Constant.STANDART_CLIENT_ID : type.trim();
     }
 
     @Override
@@ -162,14 +177,14 @@ public class ClientServiceImpl implements ClientService {
         try {
             TClient tc = new TClient(UUID.randomUUID().toString());
             tc.setStrADRESSE(clientLambda.getStrADRESSE());
-            tc.setLgTYPECLIENTID(new TTypeClient(clientLambda.getLgTYPECLIENTID()));
+            tc.setLgTYPECLIENTID(new TTypeClient(typeClientRapide(clientLambda.getLgTYPECLIENTID())));
             tc.setStrFIRSTNAME(clientLambda.getStrFIRSTNAME());
             tc.setStrLASTNAME(clientLambda.getStrLASTNAME());
             tc.setStrSEXE(clientLambda.getStrSEXE());
             tc.setStrSTATUT(Constant.STATUT_ENABLE);
             tc.setDtUPDATED(new Date());
             tc.setDtCREATED(tc.getDtUPDATED());
-            tc.setStrCODEINTERNE(DateConverter.getShortId(6));
+            tc.setStrCODEINTERNE(codeInterneLibre());
             tc.setEmail(clientLambda.getEmail());
             tc.setBoolCONSENTSMS(clientLambda.consentSmsValeur());
             /* Date de naissance facultative (30/09) : retenue seulement si elle est possible. */
@@ -253,6 +268,13 @@ public class ClientServiceImpl implements ClientService {
                                 cb.like(root.get(TClient_.strCODEINTERNE), query)));
                 if (numero != null) {
                     ou.add(cb.like(sansSeparateurs(cb, root.get(TClient_.strTELEPHONE)), numero));
+                    /*
+                     * demande 62 : le client rapide (poste, telephone, borne) range son numero dans l'adresse ; il est
+                     * cherche la aussi. Les fiches ne sont pas reprises : sur la copie de travail, 168 des 196 numeros
+                     * concernes sont deja ceux d'un autre client standard, et l'unicite du telephone bloquerait alors
+                     * leur modification.
+                     */
+                    ou.add(cb.like(sansSeparateurs(cb, root.get(TClient_.strADRESSE)), numero));
                 }
                 predicates.add(cb.or(ou.toArray(Predicate[]::new)));
             }
@@ -325,9 +347,20 @@ public class ClientServiceImpl implements ClientService {
             Query q = emg.createQuery(cq);
             q.setMaxResults(100);
             List<TClient> resultat = q.getResultList();
-
-            return resultat.stream().map(cl -> new ClientDTO(cl, findTiersPayantByClientId(cl.getLgCLIENTID()),
-                    findAyantDroitByClientId(cl.getLgCLIENTID()))).collect(Collectors.toList());
+            /*
+             * demande du 13/11 (lenteur de la recherche a la vente assurance ou carnet) : tiers-payants et ayants droit
+             * lus en deux requetes pour tous les clients trouves, au lieu de deux requetes PAR client (jusqu'a 201
+             * requetes pour 100 clients, a chaque recherche). Memes regles que findTiersPayantByClientId et
+             * findAyantDroitByClientId : liens actifs vers un organisme actif, tries par priorite ; ayants droit
+             * actifs.
+             */
+            List<String> ids = resultat.stream().map(TClient::getLgCLIENTID).collect(Collectors.toList());
+            Map<String, List<TiersPayantParams>> tiersPayants = tiersPayantsDesClients(emg, ids);
+            Map<String, List<AyantDroitDTO>> ayantsDroit = ayantsDroitDesClients(emg, ids);
+            return resultat.stream()
+                    .map(cl -> new ClientDTO(cl, tiersPayants.getOrDefault(cl.getLgCLIENTID(), new ArrayList<>()),
+                            ayantsDroit.getOrDefault(cl.getLgCLIENTID(), new ArrayList<>())))
+                    .collect(Collectors.toList());
         } catch (RuntimeException e) {
             // etape 5 : une erreur de lecture n'est plus une liste vide (« aucun client ») ; l'ecran la signale
             LOG.log(Level.SEVERE, "recherche des clients assures", e);
@@ -335,6 +368,44 @@ public class ClientServiceImpl implements ClientService {
                     "La recherche des clients a échoué : réessayez ; si l'erreur revient," + " signalez-la au support.",
                     e);
         }
+    }
+
+    /** Tiers-payants actifs (organisme actif) des clients, par client, tries par priorite : une seule requete. */
+    private Map<String, List<TiersPayantParams>> tiersPayantsDesClients(EntityManager emg, List<String> ids) {
+        Map<String, List<TiersPayantParams>> parClient = new HashMap<>();
+        if (ids.isEmpty()) {
+            return parClient;
+        }
+        TypedQuery<TCompteClientTiersPayant> query = emg.createQuery(
+                "SELECT o FROM TCompteClientTiersPayant o JOIN FETCH o.lgTIERSPAYANTID t JOIN FETCH o.lgCOMPTECLIENTID c"
+                        + " WHERE c.lgCLIENTID.lgCLIENTID IN :ids AND o.strSTATUT = :statut AND t.strSTATUT = :statut",
+                TCompteClientTiersPayant.class);
+        query.setParameter("ids", ids);
+        query.setParameter("statut", Constant.STATUT_ENABLE);
+        for (TCompteClientTiersPayant o : query.getResultList()) {
+            parClient.computeIfAbsent(o.getLgCOMPTECLIENTID().getLgCLIENTID().getLgCLIENTID(), k -> new ArrayList<>())
+                    .add(new TiersPayantParams(o));
+        }
+        parClient.values().forEach(l -> l.sort(comparator));
+        return parClient;
+    }
+
+    /** Ayants droit actifs des clients, par client : une seule requete. */
+    private Map<String, List<AyantDroitDTO>> ayantsDroitDesClients(EntityManager emg, List<String> ids) {
+        Map<String, List<AyantDroitDTO>> parClient = new HashMap<>();
+        if (ids.isEmpty()) {
+            return parClient;
+        }
+        TypedQuery<TAyantDroit> query = emg.createQuery(
+                "SELECT o FROM TAyantDroit o WHERE o.lgCLIENTID.lgCLIENTID IN :ids AND o.strSTATUT = :statut",
+                TAyantDroit.class);
+        query.setParameter("ids", ids);
+        query.setParameter("statut", Constant.STATUT_ENABLE);
+        for (TAyantDroit o : query.getResultList()) {
+            parClient.computeIfAbsent(o.getLgCLIENTID().getLgCLIENTID(), k -> new ArrayList<>())
+                    .add(new AyantDroitDTO(o));
+        }
+        return parClient;
     }
 
     /** Erreur de lecture des clients ou de leurs tiers-payants, signalee a l'ecran au lieu d'une liste vide. */
@@ -413,6 +484,11 @@ public class ClientServiceImpl implements ClientService {
      */
     @Override
     public List<TiersPayantDTO> findTiersPayants(String query, String type, Boolean carnetDepot) {
+        return findTiersPayants(query, type, carnetDepot, null);
+    }
+
+    @Override
+    public List<TiersPayantDTO> findTiersPayants(String query, String type, Boolean carnetDepot, Integer groupeId) {
         try {
             EntityManager emg = this.getEmg();
             List<Predicate> predicates = new ArrayList<>();
@@ -432,6 +508,11 @@ public class ClientServiceImpl implements ClientService {
             } else if (Boolean.FALSE.equals(carnetDepot)) {
                 predicates.add(
                         cb.or(cb.isNull(root.get(TTiersPayant_.isDepot)), cb.isFalse(root.get(TTiersPayant_.isDepot))));
+            }
+            if (groupeId != null) {
+                /* retour du 22/11 : selecteur de groupe de la liste des factures */
+                predicates.add(
+                        cb.equal(root.get(TTiersPayant_.lgGROUPEID).get(TGroupeTierspayant_.lgGROUPEID), groupeId));
             }
 
             if (query != null && !query.trim().isEmpty()) {
@@ -666,6 +747,34 @@ public class ClientServiceImpl implements ClientService {
         }
     }
 
+    /** Un autre client (pas celui-ci) a un compte actif chez cet organisme avec ce matricule. */
+    private boolean matriculeUtiliseParUnAutreClient(String secu, TTiersPayant payant, String clientId) {
+        return !getEmg().createQuery(
+                "SELECT o.lgCOMPTECLIENTTIERSPAYANTID FROM TCompteClientTiersPayant o WHERE o.strNUMEROSECURITESOCIAL = ?1"
+                        + " AND o.lgTIERSPAYANTID.lgTIERSPAYANTID = ?2 AND o.strSTATUT = ?3"
+                        + " AND o.lgCOMPTECLIENTID.lgCLIENTID.lgCLIENTID <> ?4",
+                String.class).setParameter(1, StringUtils.normalizeSpace(secu))
+                .setParameter(2, payant.getLgTIERSPAYANTID()).setParameter(3, Constant.STATUT_ENABLE)
+                .setParameter(4, clientId).setMaxResults(1).getResultList().isEmpty();
+    }
+
+    /**
+     * Ayant droit principal du client : celui du client qui porte l'ancien matricule, sinon celui qui a l'identifiant
+     * du client ; jamais l'ayant droit d'un autre client.
+     */
+    private TAyantDroit ayantDroitPrincipal(TClient tc, String ancienMatricule) {
+        if (!StringUtils.isEmpty(ancienMatricule)) {
+            List<TAyantDroit> l = getEmg().createQuery(
+                    "SELECT a FROM TAyantDroit a WHERE a.lgCLIENTID.lgCLIENTID = ?1 AND a.strNUMEROSECURITESOCIAL = ?2",
+                    TAyantDroit.class).setParameter(1, tc.getLgCLIENTID()).setParameter(2, ancienMatricule)
+                    .setMaxResults(1).getResultList();
+            if (!l.isEmpty()) {
+                return l.get(0);
+            }
+        }
+        return getEmg().find(TAyantDroit.class, tc.getLgCLIENTID());
+    }
+
     private boolean doesNumeroSecuriteSocialExist(String secu, TTiersPayant payant) {
         try {
             TypedQuery<TCompteClientTiersPayant> query = this.getEmg().createQuery(
@@ -692,6 +801,10 @@ public class ClientServiceImpl implements ClientService {
         client.setDtUPDATED(new Date());
         client.setStrCODEPOSTAL(clientDTO.getStrCODEPOSTAL());
         client.setStrADRESSE(clientDTO.getStrADRESSE());
+        /* plan du 21/11, point 7 : telephone seulement s'il fait partie de l'envoi */
+        if (clientDTO.getStrTELEPHONE() != null) {
+            client.setStrTELEPHONE(StringUtils.trimToNull(clientDTO.getStrTELEPHONE()));
+        }
         client.setLgVILLEID(findVilleById(clientDTO.getLgVILLEID()));
         client.setRemise(findRemiseById(clientDTO.getRemiseId()));
         try {
@@ -714,9 +827,11 @@ public class ClientServiceImpl implements ClientService {
         client.setDtUPDATED(new Date());
         client.setStrCODEPOSTAL(clientDTO.getStrCODEPOSTAL());
         client.setStrADRESSE(clientDTO.getStrADRESSE());
+        /* plan du 21/11, point 7 */
+        client.setStrTELEPHONE(StringUtils.trimToNull(clientDTO.getStrTELEPHONE()));
         client.setLgTYPECLIENTID(findTypeClientById(clientDTO.getLgTYPECLIENTID()));
         client.setLgVILLEID(findVilleById(clientDTO.getLgVILLEID()));
-        client.setStrCODEINTERNE(DateConverter.getShortId(6));
+        client.setStrCODEINTERNE(codeInterneLibre());
         client.setRemise(findRemiseById(clientDTO.getRemiseId()));
 
         try {
@@ -1380,6 +1495,11 @@ public class ClientServiceImpl implements ClientService {
             if (tauxInvalide != null) {
                 return json.put("success", false).put("msg", tauxInvalide);
             }
+            // plan du 21/11, point 7 : telephone controle (numero ivoirien) et normalise avant l'enregistrement
+            String telephoneInvalide = controleTelephone(client);
+            if (telephoneInvalide != null) {
+                return json.put("success", false).put("msg", telephoneInvalide);
+            }
             // Espaces de fin retires cote serveur, avant tout controle : sans cela « KONAN »
             // et « KONAN » restaient deux clients distincts pour le controle d'unicite.
             normaliserIdentite(client);
@@ -1458,6 +1578,30 @@ public class ClientServiceImpl implements ClientService {
             return json;
 
         }
+    }
+
+    /**
+     * Plan du 21/11, point 7 : telephone du client assure (fenetre « Modifier infos client »). Absent de l'envoi : rien
+     * ne change ; vide : efface ; sinon numero ivoirien exige, enregistre au format local a dix chiffres (meme regle
+     * que le client standard, util.TelephoneCi). Rend le message a afficher, ou null si tout est correct.
+     */
+    static String controleTelephone(ClientDTO client) {
+        String saisie = client.getStrTELEPHONE();
+        if (saisie == null) {
+            /* champ absent de l'envoi (autres ecrans) : le telephone de la fiche n'est pas touche */
+            return null;
+        }
+        if (saisie.trim().isEmpty()) {
+            client.setStrTELEPHONE("");
+            return null;
+        }
+        util.TelephoneCi.Resultat t = util.TelephoneCi.controler(saisie);
+        if (!t.isValide()) {
+            /* le numero saisi n'est ni journalise ni repris dans le message */
+            return "Téléphone : numéro invalide. " + util.TelephoneCi.aide();
+        }
+        client.setStrTELEPHONE(t.getLocal());
+        return null;
     }
 
     /**
@@ -1809,10 +1953,18 @@ public class ClientServiceImpl implements ClientService {
         ClientDTO data;
         String oldNum = tc.getStrNUMEROSECURITESOCIAL();
         TCompteClientTiersPayant payant = findCompteClientTiersPayantByClientId(client.getLgCLIENTID());
-        TTiersPayant p = payant.getLgTIERSPAYANTID();
+        TTiersPayant p = payant == null ? null : payant.getLgTIERSPAYANTID();
+        /*
+         * Retour du 25/11 (« le matricule est deja utilise » en modifiant la fiche) : le controle comptait aussi les
+         * comptes du client lui-meme (sa propre carte, ses complementaires) et les comptes desactives. Seul un autre
+         * client, avec un compte actif chez le meme organisme, rend le matricule indisponible ; la casse et les espaces
+         * ne comptent pas.
+         */
         if (!StringUtils.isEmpty(client.getStrNUMEROSECURITESOCIAL())) {
-            if (!client.getStrNUMEROSECURITESOCIAL().equals(tc.getStrNUMEROSECURITESOCIAL())) {
-                if (doesNumeroSecuriteSocialExist(client.getStrNUMEROSECURITESOCIAL(), p)) {
+            if (!StringUtils.equalsIgnoreCase(StringUtils.normalizeSpace(client.getStrNUMEROSECURITESOCIAL()),
+                    StringUtils.normalizeSpace(tc.getStrNUMEROSECURITESOCIAL()))) {
+                if (p != null && matriculeUtiliseParUnAutreClient(client.getStrNUMEROSECURITESOCIAL(), p,
+                        tc.getLgCLIENTID())) {
                     json.put("success", false).put("msg", "Le numéro de sécurité :: [<span style=\"color: blue; \"> "
                             + client.getStrNUMEROSECURITESOCIAL() + " </span>] est déjà utilisé dans le système");
                     return json;
@@ -1828,16 +1980,25 @@ public class ClientServiceImpl implements ClientService {
             tc.setBoolCONSENTSMS(client.consentSmsValeur());
         }
         getEmg().merge(tc);
-        payant.setStrNUMEROSECURITESOCIAL(client.getStrNUMEROSECURITESOCIAL());
-        getEmg().merge(payant);
+        if (payant != null) {
+            payant.setStrNUMEROSECURITESOCIAL(client.getStrNUMEROSECURITESOCIAL());
+            getEmg().merge(payant);
+        }
 
         if (tc.getLgTYPECLIENTID().getLgTYPECLIENTID().equals(Constant.CLIENT_ASSURANCE)) {
-            TAyantDroit ayantDroit = findAyantDroitByNum(oldNum);
-            ayantDroit.setDtUPDATED(new Date());
-            ayantDroit.setStrFIRSTNAME(client.getStrFIRSTNAME().toUpperCase());
-            ayantDroit.setStrLASTNAME(client.getStrLASTNAME().toUpperCase());
-            ayantDroit.setStrNUMEROSECURITESOCIAL(client.getStrNUMEROSECURITESOCIAL());
-            getEmg().merge(ayantDroit);
+            /*
+             * Retour du 25/11 : l'ayant droit principal est cherche parmi ceux du client (avant : le premier ayant
+             * droit de toute la base portant l'ancien matricule, celui d'un autre client le cas echeant ; aucun ->
+             * erreur apres l'enregistrement du client).
+             */
+            TAyantDroit ayantDroit = ayantDroitPrincipal(tc, oldNum);
+            if (ayantDroit != null) {
+                ayantDroit.setDtUPDATED(new Date());
+                ayantDroit.setStrFIRSTNAME(client.getStrFIRSTNAME().toUpperCase());
+                ayantDroit.setStrLASTNAME(client.getStrLASTNAME().toUpperCase());
+                ayantDroit.setStrNUMEROSECURITESOCIAL(client.getStrNUMEROSECURITESOCIAL());
+                getEmg().merge(ayantDroit);
+            }
             data = new ClientDTO(findById(tc.getLgCLIENTID()), Collections.emptyList(),
                     findAyantDroitByClientId(tc.getLgCLIENTID()));
         } else {
@@ -1888,42 +2049,30 @@ public class ClientServiceImpl implements ClientService {
             String tiersPayantId, String groupeId, String typeTp, int start, int limit, boolean all) {
         List<VenteTiersPayantsDTO> data = new ArrayList<>();
         try {
-            CriteriaBuilder cb = this.getEmg().getCriteriaBuilder();
-            CriteriaQuery<Object[]> cq = cb.createQuery(Object[].class);
-            Root<TPreenregistrementCompteClientTiersPayent> root = cq
-                    .from(TPreenregistrementCompteClientTiersPayent.class);
-
-            cq.multiselect(
-                    root.get(TPreenregistrementCompteClientTiersPayent_.lgCOMPTECLIENTTIERSPAYANTID)
-                            .get(TCompteClientTiersPayant_.lgTIERSPAYANTID),
-                    cb.count(root), cb.sum(root.get(TPreenregistrementCompteClientTiersPayent_.intPRICE)),
-                    cb.sum(root.get(TPreenregistrementCompteClientTiersPayent_.intPRICERESTE)))
-                    .orderBy(cb.asc(root.get(TPreenregistrementCompteClientTiersPayent_.lgCOMPTECLIENTTIERSPAYANTID)
-                            .get(TCompteClientTiersPayant_.lgTIERSPAYANTID).get(TTiersPayant_.strFULLNAME)))
-                    .groupBy(root.get(TPreenregistrementCompteClientTiersPayent_.lgCOMPTECLIENTTIERSPAYANTID)
-                            .get(TCompteClientTiersPayant_.lgTIERSPAYANTID));
-
-            List<Predicate> predicates = predicateventesTiersPayants(cb, root, query, dtStart, dtEnd, tiersPayantId,
-                    groupeId, typeTp);
-            cq.where(cb.and(predicates.toArray(Predicate[]::new)));
-
-            TypedQuery<Object[]> q = this.getEmg().createQuery(cq);
-            if (!all) {
-                q.setFirstResult(start);
-                q.setMaxResults(limit);
+            /* retour du 15/11 : une requete SQL, periode en intervalle (voir VentesTiersPayantsRequete) */
+            VentesTiersPayantsRequete r = new VentesTiersPayantsRequete(query, dtStart, dtEnd, tiersPayantId, groupeId,
+                    typeTp, start, limit, all);
+            javax.persistence.Query q = this.getEmg().createNativeQuery(r.sql);
+            for (int i = 0; i < r.parametres.size(); i++) {
+                q.setParameter(i + 1, r.parametres.get(i));
             }
-
-            // Mapping manuel robuste
+            @SuppressWarnings("unchecked")
             List<Object[]> results = q.getResultList();
             for (Object[] row : results) {
-                TTiersPayant payant = (TTiersPayant) row[0];
-                Number count = (Number) row[1];
-                Number sumPrice = (Number) row[2];
-                Number sumReste = (Number) row[3];
-
-                data.add(new VenteTiersPayantsDTO(payant, count, sumPrice, sumReste));
+                VenteTiersPayantsDTO d = new VenteTiersPayantsDTO();
+                d.setTiersPayantId((String) row[0]);
+                d.setCodeTiersPayant((String) row[1]);
+                d.setLibelleTiersPayant((String) row[2]);
+                d.setGroupeId(row[3] == null ? null : ((Number) row[3]).intValue());
+                d.setLibelleGroupe((String) row[4]);
+                d.setGroupBy(row[4] == null ? "" : (String) row[4]);
+                d.setTypeTiersPayantId((String) row[5]);
+                d.setTypeTiersPayant((String) row[6]);
+                d.setNbreDossier(row[7] == null ? 0 : ((Number) row[7]).intValue());
+                d.setMontant(row[8] == null ? 0L : ((Number) row[8]).longValue());
+                d.setMontantRemise(row[9] == null ? 0L : ((Number) row[9]).longValue());
+                data.add(d);
             }
-
             return data;
 
         } catch (Exception e) {
@@ -1933,58 +2082,11 @@ public class ClientServiceImpl implements ClientService {
         return data;
     }
 
-    List<Predicate> predicateventesTiersPayants(CriteriaBuilder cb,
-            Root<TPreenregistrementCompteClientTiersPayent> root, String query, String dtStart, String dtEnd,
-            String tiersPayantId, String groupeId, String typeTp) {
-        List<Predicate> predicates = new ArrayList<>();
-        Predicate btw = cb.between(
-                cb.function("DATE", Date.class,
-                        root.get(TPreenregistrementCompteClientTiersPayent_.lgPREENREGISTREMENTID)
-                                .get(TPreenregistrement_.dtCREATED)),
-                java.sql.Date.valueOf(dtStart), java.sql.Date.valueOf(dtEnd));
-        predicates.add(btw);
-        predicates.add(cb.equal(root.get(TPreenregistrementCompteClientTiersPayent_.lgPREENREGISTREMENTID)
-                .get(TPreenregistrement_.strSTATUT), Constant.STATUT_IS_CLOSED));
-        predicates.add(
-                cb.equal(root.get(TPreenregistrementCompteClientTiersPayent_.strSTATUT), Constant.STATUT_IS_CLOSED));
-        predicates.add(cb.isFalse(root.get(TPreenregistrementCompteClientTiersPayent_.lgPREENREGISTREMENTID)
-                .get(TPreenregistrement_.bISCANCEL)));
-        predicates.add(cb.greaterThan(root.get(TPreenregistrementCompteClientTiersPayent_.lgPREENREGISTREMENTID)
-                .get(TPreenregistrement_.intPRICE), 0));
-        predicates.add(cb.greaterThan(root.get(TPreenregistrementCompteClientTiersPayent_.intPRICE), 0));
-        if (!StringUtils.isEmpty(query)) {
-            query = query.toUpperCase();
-            predicates.add(cb.or(
-                    cb.like(cb.upper(root.get(TPreenregistrementCompteClientTiersPayent_.lgCOMPTECLIENTTIERSPAYANTID)
-                            .get(TCompteClientTiersPayant_.lgTIERSPAYANTID).get(TTiersPayant_.strFULLNAME)),
-                            query + "%"),
-                    cb.like(cb.upper(root.get(TPreenregistrementCompteClientTiersPayent_.lgCOMPTECLIENTTIERSPAYANTID)
-                            .get(TCompteClientTiersPayant_.lgTIERSPAYANTID).get(TTiersPayant_.strNAME)), query + "%")));
-        }
-
-        if (!StringUtils.isEmpty(tiersPayantId) || !StringUtils.isEmpty(query) || !StringUtils.isEmpty(groupeId)) {
-            Join<TPreenregistrementCompteClientTiersPayent, TCompteClientTiersPayant> join = root
-                    .join(TPreenregistrementCompteClientTiersPayent_.lgCOMPTECLIENTTIERSPAYANTID, JoinType.INNER);
-            if (!StringUtils.isEmpty(tiersPayantId)) {
-                predicates.add(
-                        cb.equal(join.get(TCompteClientTiersPayant_.lgTIERSPAYANTID).get(TTiersPayant_.lgTIERSPAYANTID),
-                                tiersPayantId));
-            }
-
-            if (!StringUtils.isEmpty(groupeId)) {
-                predicates.add(cb.equal(join.get(TCompteClientTiersPayant_.lgTIERSPAYANTID)
-                        .get(TTiersPayant_.lgGROUPEID).get(TGroupeTierspayant_.lgGROUPEID), Integer.valueOf(groupeId)));
-
-            }
-
-        }
-        if (!StringUtils.isEmpty(typeTp) && !"ALL".equals(typeTp)) {
-            predicates.add(cb.equal(root.get(TPreenregistrementCompteClientTiersPayent_.lgCOMPTECLIENTTIERSPAYANTID)
-                    .get(TCompteClientTiersPayant_.lgTIERSPAYANTID).get(TTiersPayant_.lgTYPETIERSPAYANTID)
-                    .get(TTypeTiersPayant_.lgTYPETIERSPAYANTID), typeTp));
-        }
-        return predicates;
-
+    /** Periode du jour {@code debut} au jour {@code fin} inclus : [debut 0 h ; lendemain de fin 0 h[. */
+    static java.util.Date[] bornesJours(String debut, String fin) {
+        java.time.LocalDate d = java.time.LocalDate.parse(debut), f = java.time.LocalDate.parse(fin);
+        return new java.util.Date[] { java.sql.Timestamp.valueOf(d.atStartOfDay()),
+                java.sql.Timestamp.valueOf(f.plusDays(1).atStartOfDay()) };
     }
 
     public TCompteClientTiersPayant updateOrCreateClientCarnet(TClient client, TTiersPayant p, int taux)

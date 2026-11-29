@@ -72,7 +72,7 @@ function semerGarde() {
   const err = []; p.on('pageerror', e => err.push(String(e.message)));
   const popups = []; ctx.on('page', pg => popups.push(pg));
   const connexion = async () => {
-    await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 30000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 60000 });
@@ -109,12 +109,18 @@ function semerGarde() {
     const ids = await p.evaluate(() => {
       const vue = Ext.ComponentQuery.query('balancesalecahs')[0];
       return { du: vue.down('#dtStart').inputEl.id, au: vue.down('#dtEnd').inputEl.id, rechercher: vue.down('#rechercher').el.id,
+        /* plan du 21/11, point 7.2 : un seul selecteur de periode sur l'onglet Balance */
+        periode: vue.down('#dtEnd').champPeriode ? vue.down('#dtEnd').champPeriode.inputEl.id : null,
         ancienneVisible: vue.down('#ongletBalanceAncienne').tab.isVisible(), grilleAncienneVisible: vue.down('#balanceGrid').isVisible() };
     });
     ok('P : sur l onglet Balance, l ancienne grille n est plus affichee ; l onglet « Balance (ancienne) » est cache pour KGA3',
       !ids.ancienneVisible && !ids.grilleAncienneVisible, JSON.stringify(ids));
-    await p.fill('#' + ids.du, fr(MOIS_A)); await p.keyboard.press('Tab');
-    await p.fill('#' + ids.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    if (ids.periode) {
+      await p.fill('#' + ids.periode, fr(MOIS_A) + ' → ' + fr(FIN_B)); await p.keyboard.press('Tab');
+    } else {
+      await p.fill('#' + ids.du, fr(MOIS_A)); await p.keyboard.press('Tab');
+      await p.fill('#' + ids.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    }
     await p.click('#' + ids.rechercher);
     await p.waitForFunction(() => { const c = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0]; return c && c.el && /TOTAL/.test(c.el.dom.innerText); }, null, { timeout: 20000 });
     await p.waitForTimeout(800);

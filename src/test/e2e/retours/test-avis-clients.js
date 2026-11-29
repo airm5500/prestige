@@ -31,7 +31,9 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-avis-'));
 
 function nettoyer() {
   q("DELETE FROM t_avis_client WHERE dt_CREATED >= '" + DEBUT + "';"
-    + "DELETE FROM whatsapp_message WHERE created_at >= '" + DEBUT + "' AND notification_id IS NULL AND client_id IS NULL;");
+    + "DELETE FROM whatsapp_message WHERE created_at >= '" + DEBUT + "' AND notification_id IS NULL AND (client_id IS NULL OR telephone = '0708091011');"
+    /* plan avoir du 08/11, point 10 : la reponse WhatsApp entre aussi dans le fil du client */
+    + "DELETE FROM whatsapp_discussion WHERE created_at >= '" + DEBUT + "' AND numero = '0708091011' AND sens = 'S';");
   CLES.forEach((k) => q("UPDATE t_parameters SET str_VALUE = '" + origine[k].replace(/'/g, "''") + "' WHERE str_KEY = '" + k + "'"));
 }
 const decoder = (fichierPng) => execFileSync('python3', ['-I', '-c',
@@ -59,7 +61,11 @@ const texteXls = (f) => execFileSync('python3', ['-I', '-c', "import sys,xlrd;s=
   try {
     repondre.remettre(); reglages.remettre();
     nettoyer();
-    await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    /* plan avoir du 08/11 : la reponse WhatsApp doit rester simulee, meme sur un poste dont le compte envoie pour de vrai
+       (comptes gardes en base, sans que leurs jetons passent par le test, remis a la fin) */
+    q('DROP TABLE IF EXISTS zz_e2e_avis_compte; CREATE TABLE zz_e2e_avis_compte AS SELECT mode, mode_test FROM whatsapp_compte;'
+      + 'UPDATE whatsapp_compte SET mode_test = 1;');
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 60000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
@@ -120,6 +126,8 @@ const texteXls = (f) => execFileSync('python3', ['-I', '-c', "import sys,xlrd;s=
     const lu = decoder(path.join(TMP, 'affiche.png'));
     const txtAffiche = execFileSync('pdftotext', ['-enc', 'UTF-8', path.join(TMP, 'affiche.pdf'), '-'], { encoding: 'utf8' });
     ok('Affiche A4 : PDF, le QR imprimé redonne exactement le lien', aff.t === 'application/pdf' && lu === lien, lu);
+    /* plan du 21/11, point 10 : l'adresse du lien n'est plus imprimee sous le QR code */
+    ok('Affiche : aucune adresse web imprimée sous le QR code', !/https?:\/\//.test(txtAffiche) && txtAffiche.indexOf(lien.replace(/\?t=.*/, '')) < 0, txtAffiche.replace(/\s+/g, ' ').slice(-200));
     ok('Affiche : nom de la pharmacie et invitation', /Votre avis nous intéresse/.test(txtAffiche) && txtAffiche.indexOf(q('SELECT str_NOM_COMPLET FROM t_officine LIMIT 1').toUpperCase()) >= 0, txtAffiche.slice(0, 200));
     fs.copyFileSync(path.join(TMP, 'affiche.png'), process.env.CAPTURE_AFFICHE || path.join(TMP, 'affiche-copie.png'));
     const dispo = await p.evaluate(async () => (await fetch('../api/v1/avis-clients/affiche?format=A4')).headers.get('content-disposition'));
@@ -140,7 +148,7 @@ const texteXls = (f) => execFileSync('python3', ['-I', '-c', "import sys,xlrd;s=
     const pageRep = await fetch(PUBLIC + '/prestige/avis/?t=' + jeton);
     ok('Port public : page d\'avis servie avec CSP stricte, anti-iframe, nosniff', pageRep.status === 200 && /default-src 'none'/.test(pageRep.headers.get('content-security-policy'))
       && pageRep.headers.get('x-frame-options') === 'DENY' && pageRep.headers.get('x-content-type-options') === 'nosniff');
-    ok('Port habituel (8080) : Prestige inchangé', (await fetch('http://localhost:8080/prestige/security/index.jsp')).status === 200);
+    ok('Port habituel du serveur testé : Prestige inchangé', (await fetch((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp')).status === 200);
 
     /* ---------------------------------------------------------------- page publique sur telephone */
     const t = await tel.newPage(); t.on('pageerror', (e) => errTel.push(String(e.message)));
@@ -331,7 +339,7 @@ const texteXls = (f) => execFileSync('python3', ['-I', '-c', "import sys,xlrd;s=
     const session = async () => {
       const c = await b.newContext({ viewport: { width: 1500, height: 950 } });
       const x = await c.newPage(); x.on('pageerror', (e) => err.push('session : ' + e.message));
-      await x.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+      await x.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
       await x.fill('#str_login', ENV_E2E.LOGIN); await x.fill('#str_password', 'e2etest'); await x.click('#login');
       await x.waitForURL('**/general/**', { timeout: 60000 });
       await x.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
@@ -371,6 +379,9 @@ const texteXls = (f) => execFileSync('python3', ['-I', '-c', "import sys,xlrd;s=
   } finally {
     try { repondre.remettre(); reglages.remettre(); } catch (e) { console.log('droits : ' + e.message); }
     try { nettoyer(); } catch (e) { console.log('nettoyage : ' + e.message); }
+    try {
+      q('UPDATE whatsapp_compte c JOIN zz_e2e_avis_compte s ON s.mode = c.mode SET c.mode_test = s.mode_test; DROP TABLE zz_e2e_avis_compte;');
+    } catch (e) { console.log('comptes WhatsApp : ' + e.message); }
     ok('Nettoyage : avis d\'essai retirés, réglages remis', q("SELECT COUNT(*) FROM t_avis_client WHERE dt_CREATED >= '" + DEBUT + "'") === '0'
       && CLES.every((k) => q("SELECT IFNULL(str_VALUE, '') FROM t_parameters WHERE str_KEY = '" + k + "'") === origine[k]));
     await b.close();

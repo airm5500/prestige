@@ -73,6 +73,9 @@ public interface CaisseService {
 
     JSONObject createMvt(MvtCaisseDTO caisseDTO, TUser user) throws Exception;
 
+    /** Types de reglement actifs et leurs modes actifs, pour la fenetre « Mouvement de caisse » (plan du 12/11). */
+    JSONObject modesMvtCaisse();
+
     boolean checkCaisse(TUser user);
 
     JSONObject attribuerFondDeCaisse(String idUser, TUser operateur, Integer amount) throws JSONException;
@@ -109,6 +112,12 @@ public interface CaisseService {
     JSONObject venteUg(LocalDate dtStart, LocalDate dtEnd, String query);
 
     List<VenteDetailsDTO> venteUgDTO(LocalDate dtStart, LocalDate dtEnd, String query);
+
+    /**
+     * Plan du 06/11, point 13 : une page des ventes en unites gratuites (start, limit ; limit 0 = tout), total = nombre
+     * de lignes, totaux du bas sur toutes les lignes.
+     */
+    JSONObject venteUg(LocalDate dtStart, LocalDate dtEnd, String query, int start, int limit);
 
     JSONObject balancePara(LocalDate dtStart, LocalDate dtEnd, String emplacementId) throws JSONException;
 

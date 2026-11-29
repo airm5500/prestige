@@ -54,8 +54,14 @@ public class SalesRessource {
     @Inject
     @SalesPrimary
     SalesService salesService;
+    /** Demande 62 (point 3b) : prevente deja payee par mobile money, terminee au comptoir avec ce paiement. */
+    @EJB
+    private rest.service.paiements.PaiementsMobileService paiementsMobile;
+
     @EJB
     private rest.service.SearchProduitServcie searchProduitServcie;
+    @EJB
+    private rest.service.impl.VenteSaisieService venteSaisie;
     @EJB
     GenerateTicketService generateTicketService;
     @EJB
@@ -141,6 +147,162 @@ public class SalesRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    /**
+     * Plan du 19/11, point 8 : ticket de la vente modifiee (« Ventes terminées », bouton « ticket vente modifiée ») :
+     * vente d'origine, vente modifiee, differences et reglement sur un seul papier.
+     */
+    @POST
+    @Path("ticket/modifiee/{id}")
+    public Response ticketVenteModifiee(@PathParam("id") String id) throws JSONException {
+        JSONObject json = suiviImpressionTicket.mesurer("vente/ticket/modifiee", login(null),
+                () -> generateTicketService.imprimerTicketVenteModifiee(id));
+        return Response.ok().entity(json.toString()).build();
+    }
+
+    /** Plan du 19/11, point 8 : le meme ticket, bloc par bloc, sans impression (rapprochement). Lecture seule. */
+    @GET
+    @Path("ticket/modifiee/{id}/apercu")
+    public Response apercuTicketVenteModifiee(@PathParam("id") String id) throws JSONException {
+        return apercuTickets(() -> generateTicketService.apercuTicketVenteModifiee(id));
+    }
+
+    /**
+     * Apercu du 05/11 : contenu du ticket de reimpression de la vente, bloc par bloc, sans impression (tests de
+     * rapprochement ecran / ticket / base). Lecture seule.
+     */
+    @GET
+    @Path("ticket/vo/{id}/apercu")
+    public Response apercuTicketVo(@PathParam("id") String id) throws JSONException {
+        return apercuTickets(() -> generateTicketService.apercuTicketVo(id));
+    }
+
+    /**
+     * Cas 1 (tests de rapprochement du 05/11) : le ticket client combine de la vente assurance et de sa vente comptant
+     * liee, construit sans impression. Liste vide quand la vente n'a pas de vente liee.
+     */
+    @GET
+    @Path("ticket/vo/{id}/apercu-combine")
+    public Response apercuTicketCombine(@PathParam("id") String id) throws JSONException {
+        return apercuTickets(() -> generateTicketService.apercuTicketCombine(id));
+    }
+
+    /**
+     * Monnaie des ventes liees (08/11) : les tickets de la premiere impression, construits avec les parametres que
+     * l'ecran envoie a ticket/vo apres la cloture, sans impression. Lecture seule.
+     */
+    @POST
+    @Path("ticket/vo/apercu-cloture")
+    public Response apercuTicketVoCloture(ClotureVenteParams clotureVenteParams) throws JSONException {
+        clotureVenteParams.setUserId((TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER));
+        return apercuTickets(() -> generateTicketService.apercuTicketVoCloture(clotureVenteParams));
+    }
+
+    /** Meme apercu pour une vente au comptant (audit 05 PR-01 : rapprochement des promotions). Lecture seule. */
+    @GET
+    @Path("ticket/vno/{id}/apercu")
+    public Response apercuTicketVno(@PathParam("id") String id) throws JSONException {
+        return apercuTickets(() -> generateTicketService.apercuTicketVno(id));
+    }
+
+    /**
+     * Demande 63 (applications mobiles) : tickets de la vente ({@code vno}, {@code vo}) ou de la prevente
+     * ({@code prevente}, avec son QR code) dessines par le serveur, en PNG a la largeur de l'imprimante de l'appareil
+     * (58 mm : 384 points, 80 mm : 576 points a 203 dpi ; 57 -> 58, 100 -> 80), dans l'ordre d'impression. Meme
+     * construction que la reimpression du poste ; lecture seule, rien n'est envoye a l'imprimante.
+     */
+    @GET
+    @Path("ticket/{type}/{id}/image")
+    public Response imageTicket(@PathParam("type") String type, @PathParam("id") String id,
+            @QueryParam("largeur") Integer largeur, @QueryParam("dpi") Integer dpi) throws JSONException {
+        if (Droits.utilisateur(servletRequest) == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        /* plan du 19/11, point 8 : « modifiee », le ticket de la vente modifiee */
+        if (!"vno".equals(type) && !"vo".equals(type) && !"prevente".equals(type) && !"modifiee".equals(type)) {
+            return Response.status(Response.Status.BAD_REQUEST).type("application/json")
+                    .entity(new JSONObject().put("success", false)
+                            .put("msg", "Type de ticket inconnu : vno, vo, prevente ou modifiee.").toString())
+                    .build();
+        }
+        int mm = rest.service.ticket.ModeleTicketService.largeurValide(largeur == null ? 80 : largeur);
+        int resolution = dpi == null || dpi < 100 || dpi > 600 ? 203 : dpi;
+        JSONObject json = new JSONObject();
+        try {
+            org.json.JSONArray tickets = new org.json.JSONArray();
+            for (rest.service.ticket.TicketDocument d : generateTicketService.documentsTicket(type, id, mm)) {
+                java.awt.image.BufferedImage img = rest.service.ticket.RenduTicket.imageImprimante(d,
+                        generateTicketService.reglagesImage(d.ticket(), mm), mm, resolution);
+                java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+                javax.imageio.ImageIO.write(img, "png", png);
+                tickets.put(new JSONObject().put("modele", d.ticket().name())
+                        .put("png", java.util.Base64.getEncoder().encodeToString(png.toByteArray()))
+                        .put("largeurPoints", img.getWidth()).put("hauteurPoints", img.getHeight()));
+            }
+            if (tickets.length() == 0) {
+                json.put("success", false).put("msg", "Aucun ticket pour cette vente.");
+            } else {
+                json.put("success", true).put("largeur", mm).put("dpi", resolution).put("tickets", tickets);
+            }
+        } catch (Exception e) {
+            json.put("success", false).put("msg",
+                    "Ticket introuvable : " + (e.getMessage() == null ? "" : e.getMessage()));
+        }
+        return Response.ok().type("application/json").entity(json.toString()).build();
+    }
+
+    /**
+     * Demande 66 (20/11) : le texte des tickets que {@code ticket/{type}/{id}/image} dessine (memes documents, meme
+     * largeur), bloc par bloc comme les autres apercus. Sert au rapprochement image / ticket ; lecture seule.
+     */
+    @GET
+    @Path("ticket/{type}/{id}/image/texte")
+    public Response texteImageTicket(@PathParam("type") String type, @PathParam("id") String id,
+            @QueryParam("largeur") Integer largeur) throws JSONException {
+        if (Droits.utilisateur(servletRequest) == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        int mm = rest.service.ticket.ModeleTicketService.largeurValide(largeur == null ? 80 : largeur);
+        return apercuTickets(() -> generateTicketService.documentsTicket(type, id, mm));
+    }
+
+    interface Documents {
+        List<rest.service.ticket.TicketDocument> lire() throws JSONException;
+    }
+
+    static Response apercuTickets(Documents documents) throws JSONException {
+        JSONObject json = new JSONObject();
+        try {
+            org.json.JSONArray tickets = new org.json.JSONArray();
+            for (rest.service.ticket.TicketDocument d : documents.lire()) {
+                org.json.JSONArray blocs = new org.json.JSONArray();
+                for (rest.service.ticket.TicketDocument.Bloc b : d.blocsNonVides()) {
+                    org.json.JSONArray elements = new org.json.JSONArray();
+                    for (rest.service.ticket.TicketDocument.Element e : b.elements) {
+                        elements.put(new JSONObject().put("genre", e.genre.name()).put("a", sansGras(e.a))
+                                .put("b", sansGras(e.b)).put("c", sansGras(e.c)).put("d", sansGras(e.d))
+                                // retour du 26/11 : le style (gras de « *Crédit* », « *Comptant* ») se relit aussi
+                                .put("style", e.style.name()));
+                    }
+                    blocs.put(new JSONObject().put("id", b.id).put("elements", elements));
+                }
+                tickets.put(new JSONObject().put("modele", d.ticket().name()).put("blocs", blocs));
+            }
+            json.put("success", true).put("tickets", tickets);
+        } catch (RuntimeException e) {
+            json.put("success", false).put("msg", String.valueOf(e.getMessage()));
+        }
+        return Response.ok().entity(json.toString()).build();
+    }
+
+    private static String sansGras(String t) {
+        return t == null ? "" : t.replace(String.valueOf(rest.service.ticket.TicketDocument.GRAS_DEBUT), "")
+                .replace(String.valueOf(rest.service.ticket.TicketDocument.GRAS_FIN), "");
+    }
+
     @POST
     @Path("add/vno")
     public Response addVente(SalesParams params, @HeaderParam(X_CLIENT_REF) String clientRef) {
@@ -204,7 +366,10 @@ public class SalesRessource {
     @POST
     @Path("remise")
     public Response addRemise(SalesParams params) {
-
+        Response refusDroit = Droits.refus(servletRequest, Constant.LIBELLE_REMISE_VENTE, Constant.P_REMISE_VENTE);
+        if (refusDroit != null) {
+            return refusDroit;
+        }
         return Response.ok().entity(salesService.addRemise(params).toString()).build();
 
     }
@@ -237,8 +402,16 @@ public class SalesRessource {
             return refusDroit;
         }
 
+        String refusPaiementMobile = paiementsMobile.refusClotureComptoir(clotureVenteParams);
+        if (refusPaiementMobile != null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", refusPaiementMobile)
+                    .put("codeError", 0).put("paiementMobile", true).toString()).build();
+        }
         JSONObject json = cloturerEnMesurant("/api/v1/vente/cloturer/vno",
                 () -> salesService.updateVenteClotureComptant(clotureVenteParams));
+        if (json.optBoolean("success", false)) {
+            paiementsMobile.marquerClotureComptoir(clotureVenteParams.getVenteId());
+        }
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -248,6 +421,18 @@ public class SalesRessource {
     public Response rappelerVenteEnAttente(@PathParam("id") String id) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        /*
+         * cahier du 24/11 : droit de reprendre une vente en attente, vérifié ici ; une vente en cours de saisie sur un
+         * poste, ou interrompue, ne se rappelle jamais depuis la liste. Le geste est journalisé, admis ou refusé.
+         */
+        rest.service.impl.VenteSaisieService.Acteur acteur = VenteSaisieRessource.acteur(servletRequest);
+        if (acteur != null) {
+            rest.service.impl.VenteSaisieService.Reponse r = venteSaisie.reprendreAttente(id, acteur);
+            if (!r.admis) {
+                return Response.ok().entity(VenteSaisieRessource.json(r).put("verrouillee", "EN_COURS".equals(r.etat))
+                        .put("cloturee", "CLOTUREE".equals(r.etat)).toString()).build();
+            }
+        }
         return Response.ok().entity(salesService.rappelerVenteEnAttente(id, tu).toString()).build();
     }
 
@@ -545,8 +730,16 @@ public class SalesRessource {
     @POST
     @Path("update/item/vno")
     public Response updateItemVente(SalesParams params) {
-
-        JSONObject json = salesService.updateTPreenregistrementDetail(params);
+        JSONObject json;
+        try {
+            json = salesService.updateTPreenregistrementDetail(params);
+        } catch (RuntimeException e) {
+            // journal d'appaul du 21/11 (N1) : ligne retiree pendant sa modification
+            if (LigneVenteRetiree.estConflit(e)) {
+                return Response.ok().entity(ResultFactory.getFailResult(LigneVenteRetiree.MESSAGE)).build();
+            }
+            throw e;
+        }
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -943,6 +1136,26 @@ public class SalesRessource {
         return Response.ok().entity(salesService.closePreventeVente(tu, id).toString()).build();
     }
 
+    @EJB
+    private rest.service.impl.PriseCaisseService priseCaisseService;
+
+    /**
+     * Plan du 08/11, point 15.3 : prise en caisse d'une prevente, appelee par l'ecran de vente a l'ouverture d'une
+     * vente existante. N'enregistre que la premiere ouverture d'une prevente d'un autre vendeur ; ne touche pas la
+     * vente.
+     */
+    @POST
+    @Path("prise-en-caisse/{id}")
+    public Response priseEnCaisse(@PathParam("id") String id) throws JSONException {
+        HttpSession hs = servletRequest.getSession(false);
+        TUser tu = hs == null ? null : (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).toString()).build();
+        }
+        return Response.ok().entity(new JSONObject().put("success", true)
+                .put("enregistree", priseCaisseService.enregistrer(id, tu.getLgUSERID())).toString()).build();
+    }
+
     @PUT
     @Path("clone-devis/{id}")
     public Response clonerDevis(@PathParam("id") String id) throws JSONException {
@@ -952,6 +1165,9 @@ public class SalesRessource {
 
         return Response.ok().entity(salesService.clonerDevis(tu, id).toString()).build();
     }
+
+    @javax.ejb.EJB
+    private rest.service.impl.HorlogeVeille horlogeVeille;
 
     @POST
     @Path("update-created-date")
@@ -963,6 +1179,15 @@ public class SalesRessource {
                 Constant.P_BTN_UPDATE_VENTE_CLIENT_DATE);
         if (!hasPrivilege) {
             return Response.status(Response.Status.UNAUTHORIZED.ordinal(), "Vous avez pas l' autorisation").build();
+        }
+        /* cahier du 24/11 : date de vente dans le futur refusée au serveur (heure réelle suivie par le serveur) */
+        java.time.LocalDateTime saisi = util.horloge.DatesFutures.instant(param.getDate(), param.getHeure());
+        /* date illisible : le service la traite comme avant (aucun nouveau refus) */
+        String refus = saisi == null ? null
+                : util.horloge.DatesFutures.refusInstant(saisi, horlogeVeille.maintenantReel(), "vente");
+        if (refus != null) {
+            return Response.status(Response.Status.BAD_REQUEST).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", refus).toString()).build();
         }
         salesService.updateVenteDate(param);
         return Response.ok().build();

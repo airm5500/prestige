@@ -97,6 +97,7 @@ class TicketCreditRetoursTest {
         s.referencePied = "5849567953";
         List<String> pied = bloc(ConversionTicket.convertir(s, new ReglagesTicket(ModeleTicket.VENTE_ASSURANCE)),
                 TicketDocument.PIED);
+        // plan du 06/11 point 1 : la date reste a cote du code-barres
         assertTrue(pied.contains("PIED[ | 02/11/2026 17:42]"), pied.toString());
     }
 

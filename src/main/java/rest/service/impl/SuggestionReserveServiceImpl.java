@@ -166,7 +166,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return null;
         }
         TFamille famille = em.find(TFamille.class, familleId);
-        if (famille == null) {
+        if (famille == null || !Boolean.TRUE.equals(famille.getBoolRESERVE())) {
+            // plan du 08/11 (9d) : un article dont la case « reserve » de la fiche n'est pas cochee n'a pas de stock
+            // reserve ; sa ligne tomberait en echec au traitement.
             return null;
         }
 
@@ -575,9 +577,20 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
      *
      * @return {@code null} si l'operation peut se poursuivre, sinon le refus a retourner tel quel
      */
+    static final String CODE_SUPPRIMEE = "SUGGESTION_SUPPRIMEE";
+    static final String MESSAGE_SUPPRIMEE_AILLEURS = "Cette suggestion a ete supprimee : vos modifications ne sont pas"
+            + " enregistrees.";
+
     private JSONObject verifierVerrou(TUser user, TSuggestionReserve s) {
         if (s == null) {
             return echec("Suggestion introuvable.");
+        }
+        /*
+         * Demande du 13/11 : supprimee depuis un autre poste pendant qu'on la modifiait ici. Sans ce refus, la saisie
+         * continuait sur une suggestion supprimee et reprenait son verrou.
+         */
+        if (TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
+            return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
         }
         TUser occupant = s.getLgUSERVERROUID();
         boolean perime = s.getDtVERROU() == null
@@ -595,6 +608,11 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     }
 
     // ------------------------------------------------------------ SAISIE LIGNES
+
+    /** Article dont la case « reserve » de la fiche n'est pas cochee (plan du 08/11, 9d). */
+    static final String CODE_HORS_RESERVE = "PRODUIT_HORS_RESERVE";
+    static final String MESSAGE_HORS_RESERVE = "Article plus gere en reserve : la case « reserve » de sa fiche article"
+            + " n'est pas cochee.";
 
     @Override
     public JSONObject ajouterLigneSaisie(TUser user, String suggestionId, String produitId, int quantite) {
@@ -620,6 +638,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
         if (ligneExiste(s.getLgSUGGESTIONRESERVEID(), famille.getLgFAMILLEID())) {
             return echec("Ce produit est deja dans la suggestion : modifiez sa quantite.").put("code", "DEJA_PRESENT");
+        }
+        if (!Boolean.TRUE.equals(famille.getBoolRESERVE())) {
+            return echec(MESSAGE_HORS_RESERVE).put("code", "NON_GERE_EN_RESERVE");
         }
         JSONObject refus = verifierVerrou(user, s);
         if (refus != null) {
@@ -698,17 +719,34 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 .put("str_ETAT", TSuggestionReserveDetail.ETAT_SUPPRIMEE).put("message", "Ligne retiree.");
     }
 
+    /** Motif enregistre quand une suggestion manuelle est supprimee sans motif saisi (plan du 10/11, point 3). */
+    public static final String MOTIF_SUPPRESSION_MANUELLE = "Suggestion manuelle supprimée sans motif";
+
     @Override
     public JSONObject supprimerSuggestion(TUser user, String suggestionId, String motif) {
         // Motif obligatoire, controle aussi cote serveur : l'ecran le demande deja, mais une fois la
         // suggestion supprimee ce motif reste le SEUL element expliquant sa disparition. Le rendre
         // facultatif ici laisserait passer les suppressions non motivees venues d'un autre appelant.
-        if (!notBlank(motif)) {
-            return echec("Le motif de la suppression est obligatoire.");
-        }
-        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
+        /*
+         * Demande du 13/11 : une suggestion ouverte sur un autre poste se supprime quand meme. Le verrou de saisie
+         * protege les QUANTITES (deux personnes ne modifient pas les memes lignes), pas l'existence de la suggestion :
+         * un poste oublie ouvert la bloquait pour tous pendant 20 minutes. La ligne est lue en verrou d'ecriture, et
+         * c'est la PREMIERE lecture de la transaction : un traitement en cours sur l'autre poste (traiterLigneIsolee
+         * prend le meme verrou) attend la fin de la suppression puis la voit supprimee, ou bien la suppression attend
+         * la fin de la ligne traitee et la compte plus bas.
+         */
+        TSuggestionReserve s = suggestionId == null ? null
+                : em.find(TSuggestionReserve.class, suggestionId, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (s == null) {
             return echec("Suggestion introuvable.");
+        }
+        // Plan du 10/11, point 3 : une suggestion MANUELLE se supprime sans motif (celui qui l'a creee la retire) ; la
+        // trace dit alors qui et quand, avec un motif fixe. Les suggestions automatiques gardent le motif obligatoire.
+        if (!notBlank(motif)) {
+            if (!TSuggestionReserve.ORIGINE_MANUELLE.equals(s.getStrORIGINE())) {
+                return echec("Le motif de la suppression est obligatoire.");
+            }
+            motif = MOTIF_SUPPRESSION_MANUELLE;
         }
         if (TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
             return echec("Cette suggestion est deja supprimee.");
@@ -719,17 +757,26 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Cette suggestion a ete annulee : elle est conservee pour l'historique "
                     + "et ne peut plus etre supprimee.");
         }
-        JSONObject refusVerrou = verifierVerrou(user, s);
-        if (refusVerrou != null) {
-            return refusVerrou;
+        // Ouverte par quelqu'un d'autre (verrou recent) : supprimee quand meme, et le message le dit.
+        TUser occupant = s.getLgUSERVERROUID();
+        boolean ouverteAilleurs = occupant != null && s.getDtVERROU() != null
+                && (System.currentTimeMillis() - s.getDtVERROU().getTime()) <= VERROU_EXPIRATION_MS
+                && !occupant.getLgUSERID().equals(user.getLgUSERID());
+        // Un mouvement de stock deja execute ne doit jamais pouvoir etre masque par une suppression. Compte lu en base
+        // (et non sur les lignes gardees en memoire) : une ligne traitee a l'instant sur l'autre poste est vue.
+        Long traitees = em
+                .createQuery(
+                        "SELECT COUNT(d) FROM TSuggestionReserveDetail d"
+                                + " WHERE d.lgSUGGESTIONRESERVEID.lgSUGGESTIONRESERVEID = :id AND d.strETAT = :etat",
+                        Long.class)
+                .setParameter("id", suggestionId).setParameter("etat", TSuggestionReserveDetail.ETAT_TRAITEE)
+                .getSingleResult();
+        if (traitees != null && traitees > 0) {
+            return echec("Cette suggestion contient des lignes deja traitees : elle ne peut plus etre supprimee. "
+                    + "Utilisez l'annulation par mouvement inverse.");
         }
-        // Un mouvement de stock deja execute ne doit jamais pouvoir etre masque par une suppression.
-        for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
-            if (TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT())) {
-                return echec("Cette suggestion contient des lignes deja traitees : elle ne peut plus etre supprimee. "
-                        + "Utilisez l'annulation par mouvement inverse.");
-            }
-        }
+        s.setLgUSERVERROUID(null);
+        s.setDtVERROU(null);
         s.setStrSTATUT(TSuggestionReserve.STATUT_SUPPRIMEE);
         // Borne alignee sur la colonne str_COMMENTAIRE (500) : un motif plus long ferait echouer
         // l'enregistrement au lieu d'etre simplement raccourci.
@@ -738,8 +785,14 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         s.setDtCLOTURE(new Date());
         s.setDtUPDATED(s.getDtCLOTURE());
         em.merge(s);
-        LOG.log(Level.INFO, "suggestion supprimee={0} user={1}", new Object[] { suggestionId, user.getLgUSERID() });
-        return new JSONObject().put("success", true).put("message", "Suggestion supprimee.");
+        LOG.log(Level.INFO, "suggestion supprimee={0} user={1} ouverteAilleurs={2}",
+                new Object[] { suggestionId, user.getLgUSERID(), ouverteAilleurs });
+        JSONObject ok = new JSONObject().put("success", true).put("ouverte_ailleurs", ouverteAilleurs);
+        return ok.put("message",
+                ouverteAilleurs
+                        ? "Suggestion " + s.getStrREF() + " supprimée. Elle était ouverte par "
+                                + nomUtilisateur(occupant) + " : ses modifications ne seront plus enregistrées."
+                        : "Suggestion " + s.getStrREF() + " supprimée.");
     }
 
     // ---------------------------------------------------------------- TRAITEMENT
@@ -862,15 +915,33 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (d == null) {
             return echec("Ligne introuvable.");
         }
+        /*
+         * Demande du 13/11 : la suggestion peut etre supprimee depuis un autre poste pendant son traitement. Meme
+         * verrou d'ecriture que supprimerSuggestion : supprimee, plus aucun stock ne bouge pour elle.
+         */
+        TSuggestionReserve parent = d.getLgSUGGESTIONRESERVEID() == null ? null
+                : em.find(TSuggestionReserve.class, d.getLgSUGGESTIONRESERVEID().getLgSUGGESTIONRESERVEID(),
+                        javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (parent != null && TSuggestionReserve.STATUT_SUPPRIMEE.equals(parent.getStrSTATUT())) {
+            return echec(MESSAGE_SUPPRIMEE_AILLEURS).put("code", CODE_SUPPRIMEE);
+        }
         int qte = quantiteARetenir(d);
         String familleId = d.getLgFAMILLEID() != null ? d.getLgFAMILLEID().getLgFAMILLEID() : null;
         String categorie = d.getLgSUGGESTIONRESERVEID().getStrCATEGORIE();
 
-        // Le mouvement passe par le service de reserve : verrou sur le stock, controle du disponible et trace dans
-        // t_mouvement_reserve sont ceux deja en place. On utilise la variante qui REJOINT cette transaction : le
-        // mouvement et la mise a jour de la ligne ci-dessous sont ainsi valides ou annules ensemble, ce qui interdit
-        // qu'une ligne reste rejouable apres un stock deja deplace.
-        JSONObject r = reserveService.deplacer(user, familleId, qte, categorie);
+        // plan du 08/11 (9d) : article dont la case « reserve » a ete decochee apres la creation de la ligne. Sans
+        // ce controle, le mouvement echouait en CONFIG_STOCK_INCOMPLETE, sans dire pourquoi.
+        TFamille famille = d.getLgFAMILLEID();
+        JSONObject r;
+        if (famille != null && !Boolean.TRUE.equals(famille.getBoolRESERVE())) {
+            r = echec(MESSAGE_HORS_RESERVE).put("code", CODE_HORS_RESERVE).put("message", MESSAGE_HORS_RESERVE);
+        } else {
+            // Le mouvement passe par le service de reserve : verrou sur le stock, controle du disponible et trace dans
+            // t_mouvement_reserve sont ceux deja en place. On utilise la variante qui REJOINT cette transaction : le
+            // mouvement et la mise a jour de la ligne ci-dessous sont ainsi valides ou annules ensemble, ce qui
+            // interdit qu'une ligne reste rejouable apres un stock deja deplace.
+            r = reserveService.deplacer(user, familleId, qte, categorie);
+        }
 
         if (r.optBoolean("success", false)) {
             d.setStrETAT(TSuggestionReserveDetail.ETAT_TRAITEE);
@@ -891,7 +962,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     /** Recalcule le statut de l'en-tete apres un traitement, et renseigne les acteurs et les dates. */
     private void finaliserStatut(String suggestionId, TUser user) {
         TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
-        if (s == null) {
+        // supprimee depuis un autre poste pendant le traitement (demande du 13/11) : elle reste telle quelle
+        if (s == null || TSuggestionReserve.STATUT_SUPPRIMEE.equals(s.getStrSTATUT())) {
             return;
         }
         int restant = 0;
@@ -1675,20 +1747,22 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     @Override
     public org.json.JSONArray lignesOuvertesAuto(TUser user, java.util.Collection<String> familleIds,
             java.util.Collection<String> enTete) {
-        org.json.JSONArray a = lignesOuvertesAuto(user, familleIds);
+        // Plan du 08/11 (point 8) : seul le mouvement lie a l'entree s'affiche. Les suggestions des bons precedents
+        // restent ouvertes tant qu'on ne les traite pas ; les lire faisait revenir un produit du bon une fois par
+        // ancienne suggestion, meme quand cette entree ne declenchait rien pour lui. Une ligne par produit.
+        org.json.JSONArray retenues = new org.json.JSONArray();
         if (enTete == null || enTete.isEmpty()) {
-            return a;
+            return retenues;
         }
-        org.json.JSONArray tri = new org.json.JSONArray();
-        for (int passe = 0; passe < 2; passe++) {
-            for (int i = 0; i < a.length(); i++) {
-                org.json.JSONObject l = a.getJSONObject(i);
-                if (enTete.contains(l.optString("suggestionId")) == (passe == 0)) {
-                    tri.put(l);
-                }
+        org.json.JSONArray a = lignesOuvertesAuto(user, familleIds);
+        java.util.Set<String> vus = new java.util.HashSet<>();
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject l = a.getJSONObject(i);
+            if (enTete.contains(l.optString("suggestionId")) && vus.add(l.optString("produitId"))) {
+                retenues.put(l);
             }
         }
-        return tri;
+        return retenues;
     }
 
     @Override
@@ -1701,7 +1775,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         List<Object[]> r = em.createNativeQuery(
                 "SELECT s.lg_SUGGESTION_RESERVE_ID, s.str_REF, s.str_CATEGORIE, f.int_CIP, f.str_NAME,"
                         + " d.int_STOCK_RAYON, d.int_STOCK_RESERVE, d.int_SEUIL_DECLENCHEUR, d.int_QTE_PROPOSEE, f.lg_FAMILLE_ID,"
-                        + " s.str_COMMENTAIRE"
+                        + " s.str_COMMENTAIRE, f.int_SEUIL_RESERVE, f.int_SEUIL_MINI_RAYON"
                         + " FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
                         + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
                         + " WHERE s.str_ORIGINE = ?1 AND s.str_STATUT IN (?2, ?3) AND s.lg_EMPLACEMENT_ID = ?4"
@@ -1717,7 +1791,15 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                     .put("stockReserve", l[6] == null ? 0 : ((Number) l[6]).intValue())
                     .put("seuil", l[7] == null ? 0 : ((Number) l[7]).intValue())
                     .put("quantite", l[8] == null ? 0 : ((Number) l[8]).intValue()).put("produitId", l[9])
-                    .put("bon", numeroDuBon((String) l[10])));
+                    .put("bon", numeroDuBon((String) l[10]))
+                    /*
+                     * plan du 10/11, point 2 : seuils de la fiche, vides s'ils ne sont pas renseignes (un seuil maxi a
+                     * 0 n'est pas pris en compte par evaluer(), il est donc vide aussi)
+                     */
+                    .put("seuilMaxi",
+                            l[11] == null || ((Number) l[11]).intValue() <= 0 ? ""
+                                    : String.valueOf(((Number) l[11]).intValue()))
+                    .put("seuilMini", l[12] == null ? "" : String.valueOf(((Number) l[12]).intValue())));
         }
         return a;
     }
@@ -1867,9 +1949,40 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 : TSuggestionReserve.CATEGORIE_RAYON;
     }
 
-    private static String genererReference(String categorie) {
+    /**
+     * Plan du 10/11, point 3 : reference courte, le prefixe du sens suivi de 5 caracteres (« SR-RAY-7KQ2M »), au lieu
+     * de la date et l'heure (« SR-RAY-261110-142233 »), trop longue pour les ecrans. Les caracteres qui se confondent a
+     * la lecture (0/O, 1/I/L) sont exclus. Unique : une reference deja prise est tiree de nouveau. Les anciennes
+     * references ne changent pas.
+     */
+    private String genererReference(String categorie) {
         String prefixe = TSuggestionReserve.CATEGORIE_RESERVE.equals(categorie) ? "SR-RES-" : "SR-RAY-";
-        return prefixe + new SimpleDateFormat("yyMMdd-HHmmss").format(new Date());
+        String ref = referenceCourte(prefixe, ALEA_REFERENCE);
+        for (int i = 0; i < 50 && referenceExiste(ref); i++) {
+            ref = referenceCourte(prefixe, ALEA_REFERENCE);
+        }
+        return ref;
+    }
+
+    static final String CARACTERES_REFERENCE = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+    private static final java.security.SecureRandom ALEA_REFERENCE = new java.security.SecureRandom();
+
+    static String referenceCourte(String prefixe, java.util.Random alea) {
+        StringBuilder sb = new StringBuilder(prefixe);
+        for (int i = 0; i < 5; i++) {
+            sb.append(CARACTERES_REFERENCE.charAt(alea.nextInt(CARACTERES_REFERENCE.length())));
+        }
+        return sb.toString();
+    }
+
+    private boolean referenceExiste(String ref) {
+        try {
+            return em.createQuery("SELECT COUNT(s) FROM TSuggestionReserve s WHERE s.strREF = :ref", Long.class)
+                    .setParameter("ref", ref).getSingleResult() > 0;
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "referenceExiste", e);
+            return false;
+        }
     }
 
     private static Date debutDeJournee(String iso) {

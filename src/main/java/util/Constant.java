@@ -96,8 +96,26 @@ public final class Constant {
     public static final String[] PRIVILEGES_CLOTURE_VENTE = { "P_SM_CLOTURER_CAISSE", "P_SM_DEPOT_EXTENSION",
             P_BT_MODIFICATION_DE_VENTE };
     public static final String LIBELLE_CLOTURE_VENTE = "Terminer une vente (menu « Ventes »)";
+    /**
+     * Demande 62 (borne, 15/11) : cloturer une vente payee par mobile money, sans le droit « Terminer une vente » (qui
+     * ouvrirait la caisse et les autres clotures au compte de la borne, profil pre-vente).
+     */
+    public static final String P_BORNE_PAIEMENT_MOBILE = "P_BORNE_PAIEMENT_MOBILE";
+    /** Cloture automatique d'un paiement mobile money : « Terminer une vente » ou le droit propre de la borne. */
+    public static final String[] PRIVILEGES_CLOTURE_PAIEMENT_MOBILE = { "P_SM_CLOTURER_CAISSE", "P_SM_DEPOT_EXTENSION",
+            P_BT_MODIFICATION_DE_VENTE, P_BORNE_PAIEMENT_MOBILE };
+    public static final String LIBELLE_CLOTURE_PAIEMENT_MOBILE = "Terminer une vente (menu « Ventes ») ou Clôturer une"
+            + " vente payée par mobile money (borne)";
+    /**
+     * Demande 63 : remise sur une vente (POST v1/vente/remise), verifiee par le serveur. Donne a tous les roles
+     * existants a la migration (aucun compte ne perd la remise) ; le pharmacien le retire dans « Gestion des rôles ».
+     */
+    public static final String P_REMISE_VENTE = "P_REMISE_VENTE";
+    public static final String LIBELLE_REMISE_VENTE = "Remise sur une vente";
     /** Menu « Activité des équipes » (ANALYSE DE GESTION) : journal, recherches et analyses de productivite. */
     public static final String P_SM_ACTIVITE_EQUIPES = "P_SM_ACTIVITE_EQUIPES";
+    /** Plan du 08/11, point 15.6 : onglet Anomalies de l'activite des equipes. */
+    public static final String P_ACTIVITE_ANOMALIES = "P_ACTIVITE_ANOMALIES";
     public static final String P_SM_WHATSAPP_DISCUSSIONS = "P_SM_WHATSAPP_DISCUSSIONS";
     /** Retours du 25/10 (point 2) : onglets « Parametres » et « Analyse » de Fidelite clients. */
     public static final String P_FIDELITE_ONGLET_PARAMETRES = "P_FIDELITE_ONGLET_PARAMETRES";
@@ -106,6 +124,8 @@ public final class Constant {
     public static final String P_BL_MOBILE_SCANNER = "P_BL_MOBILE_SCANNER";
     public static final String LIBELLE_SCANNER_RECEPTION_BL = "Scanner la réception des BL";
     public static final String CODE_PRODUITS_NON_SAISIS = "PRODUITS_NON_SAISIS";
+    /** retour du 11/11 : entree en stock refusee, dates de peremption manquantes (liste dans « produits ») */
+    public static final String CODE_PEREMPTION_MANQUANTE = "PEREMPTION_MANQUANTE";
     /** refus d'une operation incompatible avec l'etat de l'objet (deja commande, deja cloture...) */
     public static final String CODE_ETAT = "ETAT";
     /** droit des commandes : envoi PharmaML d'une suggestion, releve des reponses des grossistes (decision 2) */

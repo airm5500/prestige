@@ -76,6 +76,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.add', {
                 extraParams: {categorie: categorieSuggestion}, reader: {type: 'json'}
             }
         });
+        /* plan du 21/11, point 13 : motif « journalier » du sens propose d'office */
+        PrestigeMotifReserve.proposer(storeMotifs, function () {
+            return win && !win.isDestroyed && win.down('#cboMotifLigne');
+        }, categorieSuggestion);
         storeMotifs.load();
 
         var form = new Ext.form.Panel({
@@ -281,6 +285,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.add', {
 
 // Bascule sur l'onglet SUGGESTIONS et ouvre la suggestion qui vient d'etre creee.
 function ouvrirSuggestionCreee(res) {
+    /* demande 60 : sans le droit de voir les suggestions, la demande n'est pas ouverte */
+    if (window.PrestigeDroitsReserve && PrestigeDroitsReserve.demandeCreee(res)) {
+        return;
+    }
     var manager = Ext.getCmp('reservemanagerID');
     var onglet = manager ? manager.down('#ongletSuggestions') : null;
     if (!manager || !onglet) {

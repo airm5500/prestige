@@ -19,6 +19,20 @@ public final class TicketCombine {
     public static final String TITRE_ASSURANCE = "VENTE ASSURANCE";
     public static final String TITRE_COMPTANT = "VENTE AU COMPTANT";
     public static final String TTC_DEUX_VENTES = "Total des deux ventes";
+    public static final String CREDIT = "Crédit";
+    public static final String COMPTANT = "Comptant";
+
+    /**
+     * Retour du 26/11 : « Crédit » et « Comptant », totaux des deux ventes, imprimes entre etoiles (« *Crédit* ») et en
+     * gras ; les autres libelles tels quels.
+     */
+    public static String libelleImprime(String libelle) {
+        return CREDIT.equals(libelle) || COMPTANT.equals(libelle) ? "*" + libelle + "*" : libelle;
+    }
+
+    public static boolean libelleEnGras(String libelle) {
+        return CREDIT.equals(libelle) || COMPTANT.equals(libelle);
+    }
 
     /** Ce que la cloture a enregistre pour les deux ventes. */
     public static final class Entree {
@@ -40,6 +54,9 @@ public final class TicketCombine {
         public List<String[]> reglements = Collections.emptyList();
         public int verse;
         public int monnaie;
+        /** Plan du 06/11 point 6 : vente differee, et acompte encaisse en especes (0 : rien). */
+        public boolean differe;
+        public int especesDiffere;
     }
 
     /** Ce que l'imprimeur recoit. */
@@ -57,6 +74,35 @@ public final class TicketCombine {
     private TicketCombine() {
     }
 
+    /**
+     * Demande 66 (20/11) : taux tels qu'imprimes pour des organismes « nom, taux, part », regle
+     * {@link CreditLigne#tauxAffiches} ; un taux illisible est imprime tel quel. Les tableaux recus ne sont pas
+     * modifies.
+     */
+    static List<String> tauxImprimes(List<String[]> tiersPayants) {
+        List<Integer> bruts = new ArrayList<>();
+        boolean lisibles = true;
+        for (String[] tp : tiersPayants) {
+            try {
+                bruts.add(Integer.valueOf(tp[1].trim()));
+            } catch (RuntimeException x) {
+                lisibles = false;
+                break;
+            }
+        }
+        List<String> res = new ArrayList<>();
+        if (!lisibles) {
+            for (String[] tp : tiersPayants) {
+                res.add(tp[1]);
+            }
+            return res;
+        }
+        for (Integer t : CreditLigne.tauxAffiches(bruts)) {
+            res.add(String.valueOf(t));
+        }
+        return res;
+    }
+
     public static Sortie construire(Entree e) {
         Sortie s = new Sortie();
         s.titre = "Ticket N° " + e.refVo + " | " + e.refVno;
@@ -65,8 +111,16 @@ public final class TicketCombine {
 
         /* section assurance */
         List<String[]> totauxVo = new ArrayList<>();
-        for (String[] tp : e.tiersPayants) {
-            totauxVo.add(new String[] { tp[0] + " " + tp[1] + " %", ConversionTicket.nombre(entier(tp[2])) });
+        // retour du 26/11 : « Crédit » = total des produits de la vente assurance, entre les produits et les
+        // organismes,
+        // comme « Comptant » termine la section comptant
+        totauxVo.add(new String[] { CREDIT, ConversionTicket.nombre(e.totalVo) });
+        // demande 66 (20/11) : taux imprimes bornes a 100 % au total, dans l'ordre recu (celui du bloc client du ticket
+        // de vente, organismes a part nulle deja retires) ; les parts ne changent pas
+        List<String> taux = tauxImprimes(e.tiersPayants);
+        for (int i = 0; i < e.tiersPayants.size(); i++) {
+            String[] tp = e.tiersPayants.get(i);
+            totauxVo.add(new String[] { tp[0] + " " + taux.get(i) + " %", ConversionTicket.nombre(entier(tp[2])) });
         }
         if (e.remiseVo > 0) {
             totauxVo.add(new String[] { "(-) Remise", ConversionTicket.nombre(e.remiseVo) });
@@ -80,7 +134,7 @@ public final class TicketCombine {
         if (e.remiseVno > 0) {
             totauxVno.add(new String[] { "(-) Remise", ConversionTicket.nombre(e.remiseVno) });
         }
-        totauxVno.add(new String[] { "Comptant", ConversionTicket.nombre(e.netVno) });
+        totauxVno.add(new String[] { COMPTANT, ConversionTicket.nombre(e.netVno) });
         s.sections.add(new Section(TITRE_COMPTANT + " — " + e.refVno, comptant, totauxVno));
 
         s.articles.addAll(e.articlesVo);
@@ -92,14 +146,14 @@ public final class TicketCombine {
             ligneArticle(s.datas, a);
         }
         for (String[] t : totauxVo) {
-            s.datas.add(" ; ;" + t[0] + ";;" + t[1]);
+            s.datas.add(" ; ;" + libelleImprime(t[0]) + ";;" + t[1]);
         }
         s.datas.add(" ; ;" + TITRE_COMPTANT + " " + e.refVno + ";;");
         for (Article a : comptant) {
             ligneArticle(s.datas, a);
         }
         for (String[] t : totauxVno) {
-            s.datas.add(" ; ;" + t[0] + ";;" + t[1]);
+            s.datas.add(" ; ;" + libelleImprime(t[0]) + ";;" + t[1]);
         }
         s.datas.add(";;;;------");
         s.datas.add(";;;;" + ConversionTicket.nombre(s.ttc));
@@ -118,6 +172,11 @@ public final class TicketCombine {
         }
         s.subtotal.add("Montant Versé: ;     " + ConversionTicket.nombre(e.verse) + "; F CFA;0");
         s.subtotal.add("Monnaie: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaie)) + "; F CFA;0");
+        if (e.differe) {
+            List<String> r = ReglementTicket.differe(s.subtotal, e.especesDiffere);
+            s.subtotal.clear();
+            s.subtotal.addAll(r);
+        }
         return s;
     }
 

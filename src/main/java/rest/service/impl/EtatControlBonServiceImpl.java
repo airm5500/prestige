@@ -52,8 +52,11 @@ import rest.service.dto.EtatControlAnnuelWrapperDTO;
 import rest.service.dto.EtatControlBon;
 import rest.service.dto.EtatControlBonEditDto;
 import rest.service.dto.GenericExcelDTO;
+import rest.service.dto.ResumeLignes;
 import rest.service.dto.builder.EtatControlBonBuilder;
 import util.Constant;
+import dal.enumeration.TypeLog;
+import rest.service.impl.achats.ModificationBl;
 import util.FunctionUtils;
 
 /**
@@ -102,6 +105,9 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     private static final String DATE_TYPE_ENTREE = "ENTREE";
     @EJB
     private ExcelGeneratorService excelGeneratorService;
+    /** Plan du 19/11, point 16 : « Regler les BL » passe par le cumul et l'historique des reglements fournisseurs. */
+    @EJB
+    private rest.service.ReglementFournisseurService reglementFournisseurService;
 
     /**
      * Journal du support du 03/11 : une date videe a l'ecran (ou absente) donnait une erreur. Elle vaut la date du
@@ -111,6 +117,20 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         return StringUtils.isBlank(date) ? LocalDate.now() : LocalDate.parse(date.trim());
     }
 
+    /** Bornes de la periode : du debut du premier jour (inclus) au debut du lendemain du dernier (exclu). */
+    static Date[] bornes(LocalDate debut, LocalDate fin) {
+        return new Date[] { java.sql.Timestamp.valueOf(debut.atStartOfDay()),
+                java.sql.Timestamp.valueOf(fin.plusDays(1).atStartOfDay()) };
+    }
+
+    /**
+     * Periode rappelee en tete de l'impression : les dates retenues par la liste (une date videe vaut la date du jour),
+     * et non les dates saisies, faute de quoi l'etat imprimait « Periode du au ».
+     */
+    public static String periode(String dtStart, String dtEnd) {
+        return "Période du " + jour(dtStart) + " au " + jour(dtEnd);
+    }
+
     private SingularAttribute<TBonLivraison, Date> dateAttribute(String dateType) {
         return DATE_TYPE_ENTREE.equalsIgnoreCase(dateType) ? TBonLivraison_.dtCREATED : TBonLivraison_.dtDATELIVRAISON;
     }
@@ -118,17 +138,22 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public List<EtatControlBon> list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
             int start, int limit, boolean all, String dateType) {
-        return lister(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, all, dateType, null);
+        return lister(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, all, dateType, null, true);
     }
 
+    /**
+     * @param avecLignes
+     *            false (demande du 14/11) : en-tetes seuls, sans les lignes ni les produits ; le statut du controle,
+     *            l'avoir, l'ecart et le nombre de lignes sont agreges en base (voir {@link #resumes}).
+     */
     private List<EtatControlBon> lister(boolean fullAuth, String search, String dtStart, String dtEnd,
-            String grossisteId, int start, int limit, boolean all, String dateType, String userId) {
+            String grossisteId, int start, int limit, boolean all, String dateType, String userId, boolean avecLignes) {
 
         SingularAttribute<TBonLivraison, Date> dateAttr = dateAttribute(dateType);
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<TBonLivraison> cq = cb.createQuery(TBonLivraison.class);
         Root<TBonLivraison> root = cq.from(TBonLivraison.class);
-        cq.select(root).distinct(true).orderBy(cb.desc(root.get(dateAttr)));
+        cq.select(root).distinct(true).orderBy(ordre(cb, root, dateAttr));
         List<Predicate> predicates = listPredicates(cb, root, jour(dtStart), jour(dtEnd), grossisteId, search, dateAttr,
                 userId);
         cq.where(cb.and(predicates.toArray(Predicate[]::new)));
@@ -138,13 +163,29 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
             q.setMaxResults(limit);
 
         }
-        return mettreEnForme(q.getResultList(), fullAuth);
+        return mettreEnForme(q.getResultList(), fullAuth, avecLignes);
     }
 
-    private List<EtatControlBon> mettreEnForme(List<TBonLivraison> trouves, boolean fullAuth) {
+    /**
+     * Demande du 14/11 : la date du BL n'a pas d'heure (minuit) ; triee sur elle seule, une page de 20 sur des BL du
+     * meme jour n'avait pas d'ordre garanti et un BL pouvait paraitre sur deux pages, ou sur aucune. Departage par la
+     * date d'entree, puis par l'identifiant.
+     */
+    private static List<javax.persistence.criteria.Order> ordre(CriteriaBuilder cb, Root<TBonLivraison> root,
+            SingularAttribute<TBonLivraison, Date> dateAttr) {
+        return java.util.Arrays.asList(cb.desc(root.get(dateAttr)), cb.desc(root.get(TBonLivraison_.dtCREATED)),
+                cb.desc(root.get(TBonLivraison_.lgBONLIVRAISONID)));
+    }
+
+    private List<EtatControlBon> mettreEnForme(List<TBonLivraison> trouves, boolean fullAuth, boolean avecLignes) {
         // Un bon dont la commande a disparu est ecarte plutot que de faire echouer tout l'ecran
         // (voir EtatControlBonBuilder.build).
-        List<EtatControlBon> bons = trouves.stream().map(EtatControlBonBuilder::build).filter(Objects::nonNull)
+        Map<String, ResumeLignes> resumes = avecLignes ? null
+                : resumes(trouves.stream().map(TBonLivraison::getLgBONLIVRAISONID).collect(Collectors.toList()));
+        List<EtatControlBon> bons = trouves.stream()
+                .map(b -> avecLignes ? EtatControlBonBuilder.build(b)
+                        : EtatControlBonBuilder.buildEntete(b, resumes.get(b.getLgBONLIVRAISONID())))
+                .filter(Objects::nonNull)
                 .peek(e1 -> e1.setReturnFullBl((!DELETE.equals(e1.getStrSTATUT()) && e1.getIntHTTC() > 0) && fullAuth))
                 .collect(Collectors.toList());
         /* retours du 10/10 (Q11) : qui a controle (application mobile), quand, combien d'ecarts */
@@ -158,6 +199,36 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                 b.setControleLe(c.optString("le"));
                 b.setControleEcarts(c.optInt("ecarts"));
             }
+        }
+        /*
+         * plan du 08/11, point 20 : le controleur de chaque ligne, pour la fenetre « Voir le detail du controle »
+         * (en-tetes seuls : lu avec les lignes, a l'ouverture du detail)
+         */
+        Map<String, org.json.JSONObject> parLigne = !avecLignes ? new java.util.HashMap<>()
+                : rest.service.impl.controle.ControleBl.parLigne(em,
+                        bons.stream().map(EtatControlBon::getLgBONLIVRAISONID).collect(Collectors.toList()));
+        for (EtatControlBon b : bons) {
+            if (b.getBonLivraisonDetails() == null) {
+                continue;
+            }
+            for (rest.service.dto.BonLivraisonDetail d : b.getBonLivraisonDetails()) {
+                org.json.JSONObject c = parLigne.get(d.getLgBONLIVRAISONDETAIL());
+                if (c != null) {
+                    d.setControlePar(c.optString("par"));
+                    d.setControleLe(c.optString("le"));
+                }
+            }
+        }
+        manquants(bons);
+        /* plan du 19/11, point 16 : reste a payer, meme regle que l'onglet « Reglements fournisseurs » */
+        LocalDate depart = rest.service.impl.achats.ReglementFournisseurServiceImpl.depart(em);
+        Map<String, TBonLivraison> parId = new java.util.HashMap<>();
+        trouves.forEach(t -> parId.put(t.getLgBONLIVRAISONID(), t));
+        for (EtatControlBon b : bons) {
+            TBonLivraison t = parId.get(b.getLgBONLIVRAISONID());
+            b.setResteAPayer(rest.service.impl.achats.ReglementFournisseurServiceImpl.restantAffiche(t, depart));
+            b.setAvantSuivi(t != null && t.getDtDATELIVRAISON() != null && b.getResteAPayer() != null
+                    && jourDe(t.getDtDATELIVRAISON()).isBefore(depart));
         }
         return bons;
     }
@@ -178,8 +249,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         CriteriaBuilder cb = em.getCriteriaBuilder();
         CriteriaQuery<Tuple> cq = cb.createTupleQuery();
         Root<TBonLivraison> root = cq.from(TBonLivraison.class);
-        cq.multiselect(root.get(TBonLivraison_.lgBONLIVRAISONID), root.get(dateAttr)).distinct(true)
-                .orderBy(cb.desc(root.get(dateAttr)));
+        cq.multiselect(root.get(TBonLivraison_.lgBONLIVRAISONID), root.get(dateAttr),
+                root.get(TBonLivraison_.dtCREATED)).distinct(true).orderBy(ordre(cb, root, dateAttr));
         List<Predicate> predicates = listPredicates(cb, root, jour(dtStart), jour(dtEnd), grossisteId, search, dateAttr,
                 userId);
         predicates.add(cb
@@ -189,31 +260,19 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         List<String> ids = em.createQuery(cq).getResultList().stream().map(t -> t.get(0, String.class))
                 .collect(Collectors.toList());
 
-        Map<String, List<rest.service.dto.BonLivraisonDetail>> lignes = new java.util.HashMap<>();
-        final int paquet = 500;
-        for (int i = 0; i < ids.size(); i += paquet) {
-            List<Object[]> rows = em
-                    .createQuery("SELECT d.lgBONLIVRAISONID.lgBONLIVRAISONID, d.checked,"
-                            + " d.checkedQuantity, d.intQTERECUE FROM TBonLivraisonDetail d"
-                            + " WHERE d.lgBONLIVRAISONID.lgBONLIVRAISONID IN :ids", Object[].class)
-                    .setParameter("ids", ids.subList(i, Math.min(i + paquet, ids.size()))).getResultList();
-            for (Object[] r : rows) {
-                lignes.computeIfAbsent((String) r[0], k -> new ArrayList<>())
-                        .add(rest.service.dto.BonLivraisonDetail.builder().checked((Boolean) r[1])
-                                .quantiteControle((Integer) r[2]).intQTERECUE((Integer) r[3]).build());
-            }
-        }
+        /* demande du 14/11 : statut et ecart agreges en base (memes regles, voir ResumeLignes) */
+        Map<String, ResumeLignes> resumes = resumes(ids);
         List<EtatControlBon> legers = new ArrayList<>(ids.size());
         for (String id : ids) {
-            List<rest.service.dto.BonLivraisonDetail> details = lignes.getOrDefault(id, new ArrayList<>());
-            legers.add(EtatControlBon.builder().lgBONLIVRAISONID(id).bonLivraisonDetails(details)
-                    .checked(EtatControlBonBuilder.statutControle(details)).build());
+            ResumeLignes r = resumes.getOrDefault(id, ResumeLignes.VIDE);
+            legers.add(
+                    EtatControlBon.builder().lgBONLIVRAISONID(id).checked(r.statut()).avecEcart(r.isEcart()).build());
         }
         return filtres.appliquer(legers).stream().map(EtatControlBon::getLgBONLIVRAISONID).collect(Collectors.toList());
     }
 
     /** Les bons demandes, mis en forme, dans l'ordre des identifiants. */
-    private List<EtatControlBon> charger(List<String> ids, boolean fullAuth) {
+    private List<EtatControlBon> charger(List<String> ids, boolean fullAuth, boolean avecLignes) {
         if (ids.isEmpty()) {
             return new ArrayList<>();
         }
@@ -222,7 +281,126 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                 .setParameter("ids", ids).getResultList().stream()
                 .collect(Collectors.toMap(TBonLivraison::getLgBONLIVRAISONID, b -> b));
         return mettreEnForme(ids.stream().map(parId::get).filter(Objects::nonNull).collect(Collectors.toList()),
-                fullAuth);
+                fullAuth, avecLignes);
+    }
+
+    /**
+     * Resume des lignes de chaque bon (statut du controle, avoir, ecart, nombre de lignes), en une requete par paquet
+     * de 500 bons. Memes regles que EtatControlBonBuilder et FiltresControleAchat : voir {@link ResumeLignes}. Un bon
+     * sans ligne n'a pas d'entree.
+     */
+    @SuppressWarnings("unchecked")
+    private Map<String, ResumeLignes> resumes(List<String> bonIds) {
+        Map<String, ResumeLignes> r = new java.util.HashMap<>();
+        for (int i = 0; i < bonIds.size(); i += 500) {
+            List<String> paquet = bonIds.subList(i, Math.min(bonIds.size(), i + 500));
+            List<Object[]> lignes = em.createNativeQuery(RESUME_LIGNES_SQL).setParameter(1, paquet).getResultList();
+            for (Object[] l : lignes) {
+                r.put(String.valueOf(l[0]), new ResumeLignes(entier(l[1]), entier(l[2]) > 0, entier(l[3]) > 0,
+                        entier(l[4]), entier(l[5]) > 0));
+            }
+        }
+        return r;
+    }
+
+    private static int entier(Object o) {
+        if (o instanceof Boolean) {
+            return ((Boolean) o) ? 1 : 0;
+        }
+        return o == null ? 0 : ((Number) o).intValue();
+    }
+
+    static final String RESUME_LIGNES_SQL = "SELECT d.lg_BON_LIVRAISON_ID, COUNT(*),"
+            + " MAX(CASE WHEN d.`checked` = 1 OR d.quantite_controle > 0 THEN 1 ELSE 0 END),"
+            + " MIN(CASE WHEN d.`checked` = 1 OR (d.quantite_controle IS NOT NULL AND d.int_QTE_RECUE IS NOT NULL"
+            + " AND d.quantite_controle >= d.int_QTE_RECUE) THEN 1 ELSE 0 END),"
+            + " SUM(CASE WHEN d.int_QTE_RETURN IS NOT NULL THEN d.int_QTE_RETURN * d.int_PAF ELSE 0 END),"
+            + " MAX(CASE WHEN d.quantite_controle > 0 AND d.int_QTE_RECUE IS NOT NULL"
+            + " AND d.quantite_controle <> d.int_QTE_RECUE THEN 1 ELSE 0 END)"
+            + " FROM t_bon_livraison_detail d WHERE d.lg_BON_LIVRAISON_ID IN (?1) GROUP BY d.lg_BON_LIVRAISON_ID";
+
+    /**
+     * Lignes d'un bon, chargees a la demande quand on ouvre son detail (demande du 14/11). Une seule requete : la
+     * ligne, son produit et son emplacement ; memes champs que les lignes que portait la liste complete, controleur de
+     * la ligne compris (plan du 08/11, point 20).
+     */
+    @Override
+    @SuppressWarnings("unchecked")
+    public JSONObject lignesDuBon(String bonId) {
+        org.json.JSONArray data = new org.json.JSONArray();
+        if (StringUtils.isBlank(bonId)) {
+            return new JSONObject().put("success", false).put("total", 0).put("data", data);
+        }
+        List<Object[]> lignes = em.createNativeQuery(LIGNES_DU_BON_SQL).setParameter(1, bonId.trim()).getResultList();
+        Map<String, org.json.JSONObject> controleurs = rest.service.impl.controle.ControleBl.parLigne(em,
+                java.util.Collections.singletonList(bonId.trim()));
+        for (Object[] l : lignes) {
+            JSONObject produit = new JSONObject().put("intCIP", texte(l[1])).put("strNAME", texte(l[2]))
+                    .put("strDESCRIPTION", texte(l[3])).put("intEAN13", texte(l[4]));
+            JSONObject ligne = new JSONObject().put("lgBONLIVRAISONDETAIL", l[0]).put("produit", produit)
+                    .put("intQTECMDE", nombre(l[5])).put("intQTERECUE", nombre(l[6])).put("intQTEUG", nombre(l[7]))
+                    .put("intQTERETURN", nombre(l[8])).put("intQTEMANQUANT", nombre(l[9])).put("intPAF", nombre(l[10]))
+                    .put("intPAREEL", nombre(l[11])).put("intPRIXVENTE", nombre(l[12]))
+                    .put("intPRIXREFERENCE", nombre(l[13])).put("intINITSTOCK", nombre(l[14]))
+                    .put("prixTarif", nombre(l[15])).put("prixUni", nombre(l[16]))
+                    .put("quantiteControle", nombre(l[17])).put("checked", entier(l[18]) > 0)
+                    .put("lgZONEGEONom", texte(l[19]));
+            if (l[8] != null && l[10] != null) {
+                ligne.put("montantAvoir", entier(l[8]) * entier(l[10]));
+            }
+            org.json.JSONObject c = controleurs.get(String.valueOf(l[0]));
+            if (c != null) {
+                ligne.put("controlePar", c.optString("par")).put("controleLe", c.optString("le"));
+            }
+            data.put(ligne);
+        }
+        return new JSONObject().put("success", true).put("total", data.length()).put("data", data);
+    }
+
+    static final String LIGNES_DU_BON_SQL = "SELECT d.lg_BON_LIVRAISON_DETAIL, f.int_CIP, f.str_NAME,"
+            + " f.str_DESCRIPTION, f.int_EAN13, d.int_QTE_CMDE, d.int_QTE_RECUE, d.int_QTE_UG, d.int_QTE_RETURN,"
+            + " d.int_QTE_MANQUANT, d.int_PAF, d.int_PA_REEL, d.int_PRIX_VENTE, d.int_PRIX_REFERENCE,"
+            + " d.int_INITSTOCK, d.prixTarif, d.prixUni, d.quantite_controle, d.`checked`, z.str_LIBELLEE"
+            + " FROM t_bon_livraison_detail d LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+            + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = d.lg_ZONE_GEO_ID"
+            + " WHERE d.lg_BON_LIVRAISON_ID = ?1 ORDER BY d.lg_BON_LIVRAISON_DETAIL";
+
+    private static Object nombre(Object o) {
+        return o == null ? JSONObject.NULL : ((Number) o).longValue();
+    }
+
+    private static Object texte(Object o) {
+        return o == null ? JSONObject.NULL : String.valueOf(o);
+    }
+
+    /**
+     * Demande 59 : manquants des BL entres au reçu (int_MANQUANT_RECEPTION renseigne), memes lignes que GET
+     * v1/reception/{blId}/ecarts (reçu &lt; commande).
+     */
+    @SuppressWarnings("unchecked")
+    private void manquants(List<EtatControlBon> bons) {
+        Map<String, EtatControlBon> parId = new java.util.HashMap<>();
+        bons.forEach(b -> parId.put(b.getLgBONLIVRAISONID(), b));
+        List<String> ids = new ArrayList<>(parId.keySet());
+        for (int i = 0; i < ids.size(); i += 500) {
+            List<String> paquet = ids.subList(i, Math.min(ids.size(), i + 500));
+            for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT d.lg_BON_LIVRAISON_ID,"
+                    + " SUM(COALESCE(d.int_QTE_MANQUANT, 0)), COUNT(*),"
+                    + " GROUP_CONCAT(CONCAT(f.str_NAME, ' : ', COALESCE(d.int_QTE_MANQUANT, 0))"
+                    + "   ORDER BY f.str_NAME, d.lg_BON_LIVRAISON_DETAIL SEPARATOR ' ; ')"
+                    + " FROM t_bon_livraison_detail d JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = d.lg_BON_LIVRAISON_ID"
+                    + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+                    + " WHERE d.lg_BON_LIVRAISON_ID IN (?1) AND b.int_MANQUANT_RECEPTION IS NOT NULL"
+                    + " AND COALESCE(d.int_QTE_RECUE, 0) < COALESCE(d.int_QTE_CMDE, 0)"
+                    + " GROUP BY d.lg_BON_LIVRAISON_ID").setParameter(1, paquet).getResultList()) {
+                EtatControlBon b = parId.get(String.valueOf(r[0]));
+                if (b != null) {
+                    b.setManquants(((Number) r[1]).intValue());
+                    b.setLignesManquantes(((Number) r[2]).intValue());
+                    b.setManquantsDetail(r[3] == null ? "" : String.valueOf(r[3]));
+                }
+            }
+        }
     }
 
     private long count(String search, String dtStart, String dtEnd, String grossisteId, String dateType,
@@ -251,8 +429,9 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         // On compare directement la colonne (TIMESTAMP) avec des bornes, sans l'envelopper dans DATE(...).
         // Cela rend le predicat "sargable" : MySQL peut utiliser l'index sur la colonne de date
         // au lieu de scanner toute la table (cause de la lenteur au chargement et en recherche).
-        Date startInclusive = java.sql.Timestamp.valueOf(dtStart.atStartOfDay());
-        Date endExclusive = java.sql.Timestamp.valueOf(dtEnd.plusDays(1).atStartOfDay());
+        Date[] periode = bornes(dtStart, dtEnd);
+        Date startInclusive = periode[0];
+        Date endExclusive = periode[1];
         // Jointure INTERNE sur la commande : un bon dont la commande a disparu de la base ne peut
         // pas etre mis en forme (le grossiste se lit sur la commande), et le chargement paresseux
         // levait alors une exception qui remontait jusqu'a la ressource - l'ecran ENTIER repartait
@@ -289,14 +468,14 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
             int limit, String dateType) {
-        return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, null);
+        return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, null, true);
     }
 
     private JSONObject listePaginee(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
-            int start, int limit, String dateType, String userId) {
+            int start, int limit, String dateType, String userId, boolean avecLignes) {
         long count = count(search, dtStart, dtEnd, grossisteId, dateType, userId);
-        return FunctionUtils.returnData(
-                lister(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, false, dateType, userId), count);
+        return FunctionUtils.returnData(lister(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, false,
+                dateType, userId, avecLignes), count);
     }
 
     /**
@@ -317,15 +496,23 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
             int limit, String dateType, String statutControle, String ecart, String userId) {
+        return list(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, statutControle, ecart,
+                userId, true);
+    }
+
+    @Override
+    public JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
+            int limit, String dateType, String statutControle, String ecart, String userId, boolean avecLignes) {
         rest.service.filtre.FiltresControleAchat filtres = new rest.service.filtre.FiltresControleAchat(statutControle,
                 ecart);
         if (filtres.inactif()) {
-            return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, userId);
+            return listePaginee(fullAuth, search, dtStart, dtEnd, grossisteId, start, limit, dateType, userId,
+                    avecLignes);
         }
         List<String> retenus = idsFiltres(filtres, search, dtStart, dtEnd, grossisteId, dateType, userId);
         int debut = Math.max(0, Math.min(start, retenus.size()));
         int fin = limit > 0 ? Math.min(debut + limit, retenus.size()) : retenus.size();
-        return FunctionUtils.returnData(charger(retenus.subList(debut, fin), fullAuth), retenus.size());
+        return FunctionUtils.returnData(charger(retenus.subList(debut, fin), fullAuth, avecLignes), retenus.size());
     }
 
     /**
@@ -347,8 +534,9 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public List<EtatControlBon> tous(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId,
             String dateType, String statutControle, String ecart) {
+        /* demande du 14/11 : l'impression n'imprime que l'en-tete des bons, statut et ecart compris */
         return new rest.service.filtre.FiltresControleAchat(statutControle, ecart)
-                .appliquer(list(fullAuth, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType));
+                .appliquer(lister(fullAuth, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null, false));
     }
 
     @Override
@@ -646,6 +834,12 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
 
     @Override
     public JSONObject reglerBons(List<String> bonIds, String statut, String dateReglement, Integer montantRegle) {
+        return reglerBons(bonIds, statut, dateReglement, montantRegle, null);
+    }
+
+    @Override
+    public JSONObject reglerBons(List<String> bonIds, String statut, String dateReglement, Integer montantRegle,
+            dal.TUser user) {
         JSONObject json = new JSONObject();
         if (bonIds == null || bonIds.isEmpty()) {
             return json.put("success", false).put("msg", "Veuillez sélectionner au moins un bon de livraison.");
@@ -663,6 +857,26 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
             return json.put("success", false).put("msg", "Veuillez indiquer le montant réglé.");
         }
         int marques = 0;
+        /*
+         * Plan du 19/11, point 16 : avec un utilisateur (ecran), le montant regle voulu passe par le cumul et
+         * l'historique des reglements fournisseurs ; une baisse sous les reglements de l'onglet est refusee pour tout
+         * le lot, avant toute ecriture.
+         */
+        if (user != null) {
+            List<String> refus = new ArrayList<>();
+            for (String id : bonIds) {
+                TBonLivraison bon = getById(id);
+                if (bon != null) {
+                    String r = reglementFournisseurService.refusAncienEcran(id, cible(bon, etat, montantRegle));
+                    if (r != null) {
+                        refus.add(r);
+                    }
+                }
+            }
+            if (!refus.isEmpty()) {
+                return json.put("success", false).put("msg", String.join(" ", refus));
+            }
+        }
         try {
             for (String id : bonIds) {
                 TBonLivraison bon = getById(id);
@@ -674,20 +888,41 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                  * saisir a la main, c'est accepter qu'il ne corresponde pas au bon.
                  */
                 int ttc = bon.getIntHTTC() != null ? bon.getIntHTTC() : 0;
-                bon.setSTATUS(etat);
-                bon.setDtREGLEMENTDATE(date);
-                if (NON_REGLE.equals(etat)) {
-                    bon.setIntMONTANTREGLE(0);
-                    bon.setIntMONTANTRESTANT(ttc);
-                } else if (REGLE_EN_PARTIE.equals(etat)) {
-                    int verse = Math.min(montantRegle, ttc);
-                    bon.setIntMONTANTREGLE(verse);
-                    bon.setIntMONTANTRESTANT(ttc - verse);
+                String statutAvant = bon.getSTATUS();
+                Integer regleAvant = bon.getIntMONTANTREGLE();
+                Integer resteAvant = bon.getIntMONTANTRESTANT();
+                Date dateAvant = bon.getDtREGLEMENTDATE();
+                if (user != null) {
+                    reglementFournisseurService.ajusterAncienEcran(user, id, cible(bon, etat, montantRegle),
+                            date == null ? null : jourDe(date));
                 } else {
-                    bon.setIntMONTANTREGLE(ttc);
-                    bon.setIntMONTANTRESTANT(0);
+                    bon.setSTATUS(etat);
+                    bon.setDtREGLEMENTDATE(date);
+                    if (NON_REGLE.equals(etat)) {
+                        bon.setIntMONTANTREGLE(0);
+                        bon.setIntMONTANTRESTANT(ttc);
+                    } else if (REGLE_EN_PARTIE.equals(etat)) {
+                        int verse = Math.min(montantRegle, ttc);
+                        bon.setIntMONTANTREGLE(verse);
+                        bon.setIntMONTANTRESTANT(ttc - verse);
+                    } else {
+                        bon.setIntMONTANTREGLE(ttc);
+                        bon.setIntMONTANTRESTANT(0);
+                    }
+                    em.merge(bon);
                 }
-                em.merge(bon);
+                /* plan du 19/11, point 12 : le reglement est trace au journal, avant / apres */
+                List<ModificationBl.Champ> champs = new ArrayList<>();
+                ModificationBl.ajouter(champs, ModificationBl.STATUT, ModificationBl.texte(statutAvant),
+                        ModificationBl.texte(bon.getSTATUS()));
+                ModificationBl.ajouter(champs, ModificationBl.MONTANT_REGLE,
+                        ModificationBl.montant(regleAvant == null ? 0 : regleAvant),
+                        ModificationBl.montant(bon.getIntMONTANTREGLE()));
+                ModificationBl.ajouter(champs, ModificationBl.RESTANT, ModificationBl.montant(resteAvant),
+                        ModificationBl.montant(bon.getIntMONTANTRESTANT()));
+                ModificationBl.ajouter(champs, ModificationBl.REGLE_LE, ModificationBl.date(jourDe(dateAvant)),
+                        ModificationBl.date(jourDe(bon.getDtREGLEMENTDATE())));
+                tracer(user, bon, TypeLog.REGLEMENT_BL, "Règlement du BL", champs);
                 marques++;
             }
         } catch (Exception e) {
@@ -700,15 +935,34 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         return json.put("success", true).put("count", marques).put("statut", etat);
     }
 
+    /** Montant regle voulu par « Regler les BL » : 0, la partie saisie (au plus le TTC), ou le TTC. */
+    private static int cible(TBonLivraison bon, String etat, Integer montantRegle) {
+        int ttc = bon.getIntHTTC() != null ? Math.max(0, bon.getIntHTTC()) : 0;
+        if (NON_REGLE.equals(etat)) {
+            return 0;
+        }
+        return REGLE_EN_PARTIE.equals(etat) ? Math.min(montantRegle == null ? 0 : montantRegle, ttc) : ttc;
+    }
+
     @Override
     public JSONObject updateBon(EtatControlBonEditDto bonEdit) {
+        return updateBon(bonEdit, null);
+    }
+
+    @Override
+    public JSONObject updateBon(EtatControlBonEditDto bonEdit, dal.TUser user) {
         JSONObject json = new JSONObject();
 
         TBonLivraison bonLivraison = getById(bonEdit.getBonId());
         TGrossiste grossiste = getByNameOrId(bonEdit.getGrossisteId());
         MvtTransaction mt = getByPkey(bonLivraison.getLgBONLIVRAISONID());
         TOrder order = bonLivraison.getLgORDERID();
-        order.setLgGROSSISTEID(grossiste);
+        /* plan du 19/11, point 12 : etat avant, pour le journal */
+        TGrossiste grossisteAvant = order.getLgGROSSISTEID();
+        ModificationBl.Etat avant = new ModificationBl.Etat(bonLivraison.getStrREFLIVRAISON(),
+                jourDe(bonLivraison.getDtDATELIVRAISON()), bonLivraison.getIntMHT(), bonLivraison.getIntTVA(),
+                grossisteAvant == null ? null : grossisteAvant.getStrLIBELLE());
+        Integer resteAvant = bonLivraison.getIntMONTANTRESTANT();
 
         long amount = getDetailsAmount(new ArrayList<>(bonLivraison.getTBonLivraisonDetailCollection()));
         if (bonEdit.getMontantHt() != amount) {
@@ -717,6 +971,7 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                             + amount);
             return json;
         }
+        order.setLgGROSSISTEID(grossiste);
         bonLivraison.setDtDATELIVRAISON(java.sql.Date.valueOf(bonEdit.getDateLivraison()));
         bonLivraison.setIntMHT(bonEdit.getMontantHt());
         bonLivraison.setIntTVA(bonEdit.getTva());
@@ -728,15 +983,108 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         mt.setMontant(bonLivraison.getIntHTTC());
         mt.setMontantNet(bonLivraison.getIntMHT());
         mt.setMontantTva(bonLivraison.getIntTVA());
-        mt.setMontantRestant(bonLivraison.getIntHTTC());
+        /*
+         * plan du 19/11, point 12 : le reste a payer etait remis au TTC, meme pour un BL deja regle. Le montant regle
+         * est garde ; reste a payer et statut en decoulent (BL et mouvement).
+         */
+        Object[] reglement = ModificationBl.reglement(bonLivraison.getIntHTTC(), bonLivraison.getIntMONTANTREGLE(),
+                bonLivraison.getSTATUS(), bonLivraison.getIntMONTANTRESTANT());
+        bonLivraison.setIntMONTANTRESTANT((Integer) reglement[0]);
+        bonLivraison.setSTATUS((String) reglement[1]);
+        int regle = bonLivraison.getIntMONTANTREGLE() == null ? 0 : bonLivraison.getIntMONTANTREGLE();
+        mt.setMontantRestant(regle > 0 && reglement[0] != null ? (Integer) reglement[0] : bonLivraison.getIntHTTC());
         mt.setMontantAcc(bonLivraison.getIntMHT());
         mt.setMvtDate(LocalDate.parse(bonEdit.getDateLivraison()));
         mt.setCreatedAt(mt.getMvtDate().atStartOfDay());
         em.merge(bonLivraison);
         em.merge(order);
         em.merge(mt);
+        ModificationBl.Etat apres = new ModificationBl.Etat(bonLivraison.getStrREFLIVRAISON(),
+                jourDe(bonLivraison.getDtDATELIVRAISON()), bonLivraison.getIntMHT(), bonLivraison.getIntTVA(),
+                grossiste == null ? null : grossiste.getStrLIBELLE());
+        List<ModificationBl.Champ> champs = ModificationBl.differences(avant, apres);
+        ModificationBl.ajouter(champs, ModificationBl.RESTANT, ModificationBl.montant(resteAvant),
+                ModificationBl.montant(bonLivraison.getIntMONTANTRESTANT()));
+        tracer(user, bonLivraison, TypeLog.MODIFICATION_BL, "Modification du BL", champs);
 
         return json.put("status", 1).put("message", "Le BL mis à jour avec succès");
+    }
+
+    private static LocalDate jourDe(Date d) {
+        if (d == null) {
+            return null;
+        }
+        return d instanceof java.sql.Date ? ((java.sql.Date) d).toLocalDate()
+                : d.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+    }
+
+    /**
+     * Plan du 19/11, point 12 : une ligne de journal par operation sur un BL, si quelque chose a change. Reference
+     * (str_TYPE_LOG) = identifiant du BL ; detail = un champ par ligne (relu par l'onglet « Modifications des BL »).
+     */
+    private void tracer(dal.TUser user, TBonLivraison bon, TypeLog type, String quoi,
+            List<ModificationBl.Champ> champs) {
+        if (user == null || champs.isEmpty()) {
+            return;
+        }
+        TOrder order = bon.getLgORDERID();
+        String grossiste = order != null && order.getLgGROSSISTEID() != null ? order.getLgGROSSISTEID().getStrLIBELLE()
+                : "";
+        StringBuilder libelles = new StringBuilder();
+        for (ModificationBl.Champ c : champs) {
+            libelles.append(libelles.length() == 0 ? "" : ", ").append(c.libelle.toLowerCase(java.util.Locale.FRENCH));
+        }
+        dal.TEventLog log = new dal.TEventLog(java.util.UUID.randomUUID().toString());
+        log.setLgUSERID(em.find(dal.TUser.class, user.getLgUSERID()));
+        log.setDtCREATED(new Date());
+        log.setDtUPDATED(log.getDtCREATED());
+        log.setStrCREATEDBY(user.getStrLOGIN());
+        log.setStrSTATUT(Constant.STATUT_ENABLE);
+        log.setStrTABLECONCERN("t_bon_livraison");
+        log.setTypeLog(type);
+        log.setStrDESCRIPTION(StringUtils.left(quoi + " n° " + bon.getStrREFLIVRAISON() + " (" + grossiste + ") par "
+                + user.getStrFIRSTNAME() + " " + user.getStrLASTNAME() + " : " + libelles, 255));
+        log.setStrTYPELOG(bon.getLgBONLIVRAISONID());
+        log.setStrDETAIL(ModificationBl.detail(champs));
+        em.persist(log);
+    }
+
+    @Override
+    public JSONObject modificationsBl(String search, String dtStart, String dtEnd) {
+        LocalDate debut = jour(dtStart);
+        LocalDate fin = jour(dtEnd);
+        String r = StringUtils.trimToEmpty(search);
+        @SuppressWarnings("unchecked")
+        List<Object[]> lignes = em.createNativeQuery("SELECT e.lg_EVENT_LOG_ID, e.dt_CREATED, e.typeLog, e.str_DETAIL,"
+                + " CONCAT(u.str_FIRST_NAME, ' ', u.str_LAST_NAME), b.lg_BON_LIVRAISON_ID, b.str_REF_LIVRAISON,"
+                + " g.str_LIBELLE, b.int_HTTC FROM t_event_log e JOIN t_bon_livraison b ON b.lg_BON_LIVRAISON_ID = e.str_TYPE_LOG"
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID LEFT JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
+                + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID"
+                + " WHERE e.typeLog IN (?1, ?2) AND e.dt_CREATED >= ?3 AND e.dt_CREATED < ?4"
+                + " AND (?5 = '' OR b.str_REF_LIVRAISON LIKE ?6 OR g.str_LIBELLE LIKE ?6 OR e.str_DETAIL LIKE ?6)"
+                + " ORDER BY e.dt_CREATED DESC, e.lg_EVENT_LOG_ID").setParameter(1, TypeLog.MODIFICATION_BL.ordinal())
+                .setParameter(2, TypeLog.REGLEMENT_BL.ordinal())
+                .setParameter(3, java.sql.Timestamp.valueOf(debut.atStartOfDay()))
+                .setParameter(4, java.sql.Timestamp.valueOf(fin.plusDays(1).atStartOfDay())).setParameter(5, r)
+                .setParameter(6, "%" + r + "%").getResultList();
+        org.json.JSONArray data = new org.json.JSONArray();
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+        int operations = 0;
+        for (Object[] l : lignes) {
+            operations++;
+            boolean modification = ((Number) l[2]).intValue() == TypeLog.MODIFICATION_BL.ordinal();
+            java.time.LocalDateTime quand = ((java.sql.Timestamp) l[1]).toLocalDateTime();
+            for (ModificationBl.Champ c : ModificationBl.lire((String) l[3])) {
+                data.put(new JSONObject().put("logId", l[0]).put("groupe", quand + "|" + l[0])
+                        .put("date", quand.format(f)).put("tri", quand.toString())
+                        .put("operation", modification ? "Modification" : "Règlement")
+                        .put("utilisateur", l[4] == null ? "" : l[4]).put("bonId", l[5])
+                        .put("numero", l[6] == null ? "" : l[6]).put("grossiste", l[7] == null ? "" : l[7])
+                        .put("champ", c.libelle).put("avant", c.avant).put("apres", c.apres));
+            }
+        }
+        return new JSONObject().put("success", true).put("total", data.length()).put("operations", operations)
+                .put("data", data);
     }
 
     private TBonLivraison getById(String bonId) {
@@ -783,7 +1131,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     private GenericExcelDTO buildExeclData(String search, String dtStart, String dtEnd, String grossisteId,
             String dateType) {
         GenericExcelDTO genericExcel = new GenericExcelDTO();
-        List<EtatControlBon> data = this.list(false, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType);
+        List<EtatControlBon> data = lister(false, search, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null,
+                false);
 
         genericExcel.addColumn("Grossiste", "No Commande", "Réf Bon", "Montant Ht", "Montant Tva", "Montant Ttc",
                 "Date livraison", "Date d'entrée", "Montant avoir", "Opérateur");
@@ -922,7 +1271,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
      */
     @Override
     public JSONObject tableauBord(boolean fullAuth, String dtStart, String dtEnd, String grossisteId, String dateType) {
-        List<EtatControlBon> bons = list(fullAuth, null, dtStart, dtEnd, grossisteId, 0, 0, true, dateType);
+        List<EtatControlBon> bons = lister(fullAuth, null, dtStart, dtEnd, grossisteId, 0, 0, true, dateType, null,
+                false);
         int seuil = delaiSaisie();
         Map<String, Integer> delais = new java.util.HashMap<>();
         List<String> ids = bons.stream().map(EtatControlBon::getLgBONLIVRAISONID).collect(Collectors.toList());

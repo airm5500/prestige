@@ -2335,6 +2335,169 @@ public class InventaireManager extends bllBase {
     // fin liste des lignes encore negatives
 
     /*
+     * Plan du 08/11, point 17 : lignes dont le prix d'achat (PAF de la fiche) depasse le prix de vente. Memes criteres
+     * que les autres filtres (inventaire, grossiste, emplacement, famille, recherche, utilisateur, lignes incluses) ;
+     * les prix sont lus sur la fiche produit au moment de l'affichage : un prix corrige fait sortir la ligne.
+     */
+    private static final String INVENTAIRE_PRIX_ACHAT_SUP_WHERE = INVENTAIRE_NEGATIF_WHERE.replace(
+            "AND t.intNUMBER < 0", "AND COALESCE(t.lgFAMILLEID.intPAF, 0) > COALESCE(t.lgFAMILLEID.intPRICE, 0)");
+
+    public List<TInventaireFamille> listInventairePrixAchatSup(String search_value, String lg_INVENTAIRE_ID,
+            String lg_FAMILLEARTICLE_ID, String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, int start, int limit,
+            String lg_USER_ID) {
+        List<TInventaireFamille> lignes = new ArrayList<>();
+        try {
+            String recherche = search_value == null || "".equals(search_value) ? "%%" : search_value;
+            String jpql = "SELECT t" + INVENTAIRE_PRIX_ACHAT_SUP_WHERE + " " + buildOrderByInventaire(lg_INVENTAIRE_ID);
+            lignes = this.getOdataManager().getEm().createQuery(jpql).setParameter(1, lg_INVENTAIRE_ID)
+                    .setParameter(2, lg_GROSSISTE_ID).setParameter(3, lg_ZONE_GEO_ID)
+                    .setParameter(4, lg_FAMILLEARTICLE_ID).setParameter(6, "%" + recherche + "%").setParameter(8, true)
+                    .setParameter(9, lg_USER_ID).setFirstResult(start).setMaxResults(limit)
+                    .setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS).getResultList();
+        } catch (Exception e) {
+            e.printStackTrace();
+            this.setMessage(commonparameter.PROCESS_FAILED);
+        }
+        return lignes;
+    }
+
+    public long getCountInventairePrixAchatSup(String search_value, String lg_INVENTAIRE_ID,
+            String lg_FAMILLEARTICLE_ID, String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, String lg_USER_ID) {
+        long count = 0L;
+        try {
+            String recherche = search_value == null || "".equals(search_value) ? "%%" : search_value;
+            Object object = this.getOdataManager().getEm()
+                    .createQuery("SELECT COUNT(t)" + INVENTAIRE_PRIX_ACHAT_SUP_WHERE).setParameter(1, lg_INVENTAIRE_ID)
+                    .setParameter(2, lg_GROSSISTE_ID).setParameter(3, lg_ZONE_GEO_ID)
+                    .setParameter(4, lg_FAMILLEARTICLE_ID).setParameter(6, "%" + recherche + "%").setParameter(8, true)
+                    .setParameter(9, lg_USER_ID)
+                    .setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS).getSingleResult();
+            count = Long.valueOf(object + "");
+        } catch (Exception e) {
+            e.printStackTrace();
+            this.setMessage(commonparameter.PROCESS_FAILED);
+        }
+        return count;
+    }
+    // fin liste des lignes au prix d'achat superieur au prix de vente
+
+    /*
+     * Plan du 09/11, point 12 : produits de l'inventaire vendus depuis sa creation. Une vente compte si elle est
+     * encaissee (is_Closed), non annulee, de montant positif (la contre-ecriture d'une annulation est negative), faite
+     * sur l'emplacement de l'inventaire, et encaissee a partir de la date de creation de l'inventaire. Memes criteres
+     * que les autres filtres (inventaire, grossiste, emplacement, famille, recherche, utilisateur, lignes incluses).
+     */
+    static final String VENTE_APRES_INVENTAIRE = "d.lgPREENREGISTREMENTID.strSTATUT = 'is_Closed'"
+            + " AND d.lgPREENREGISTREMENTID.bISCANCEL = FALSE AND d.lgPREENREGISTREMENTID.intPRICE > 0"
+            + " AND d.lgPREENREGISTREMENTID.dtUPDATED >= t.lgINVENTAIREID.dtCREATED"
+            + " AND d.lgPREENREGISTREMENTID.lgUSERID.lgEMPLACEMENTID.lgEMPLACEMENTID"
+            + " = t.lgINVENTAIREID.lgEMPLACEMENTID.lgEMPLACEMENTID";
+    private static final String INVENTAIRE_VENDUS_APRES_WHERE = INVENTAIRE_NEGATIF_WHERE.replace("AND t.intNUMBER < 0",
+            "AND EXISTS (SELECT 1 FROM TPreenregistrementDetail d WHERE d.lgFAMILLEID.lgFAMILLEID"
+                    + " = t.lgFAMILLEID.lgFAMILLEID AND " + VENTE_APRES_INVENTAIRE + ")");
+
+    /*
+     * Plan du 19/11, point 4 : la sous-requete ne depend plus de chaque ligne. Les produits vendus depuis la creation
+     * de l'inventaire, sur son emplacement, sont lus UNE fois (index sur la date de la vente) ; avant, un EXISTS
+     * correle relisait toutes les ventes de chaque produit de l'inventaire, pour le compte puis pour la liste (3 s pour
+     * un inventaire de 5 000 lignes sans aucune vente). Meme regle (VENTE_APRES_INVENTAIRE), memes lignes.
+     */
+    static final String PRODUITS_VENDUS_DEPUIS = "SELECT d.lgFAMILLEID.lgFAMILLEID FROM TPreenregistrementDetail d"
+            + " WHERE d.lgPREENREGISTREMENTID.strSTATUT = 'is_Closed'"
+            + " AND d.lgPREENREGISTREMENTID.bISCANCEL = FALSE AND d.lgPREENREGISTREMENTID.intPRICE > 0"
+            + " AND d.lgPREENREGISTREMENTID.dtUPDATED >= ?10"
+            + " AND d.lgPREENREGISTREMENTID.lgUSERID.lgEMPLACEMENTID.lgEMPLACEMENTID = ?11";
+    private static final String INVENTAIRE_VENDUS_DEPUIS_WHERE = INVENTAIRE_NEGATIF_WHERE.replace("AND t.intNUMBER < 0",
+            "AND t.lgFAMILLEID.lgFAMILLEID IN (" + PRODUITS_VENDUS_DEPUIS + ")");
+
+    /** Inventaire du filtre (date de creation, emplacement), ou null : on garde alors l'ancienne requete. */
+    private dal.TInventaire inventaireDuFiltre(String lg_INVENTAIRE_ID) {
+        try {
+            dal.TInventaire inv = lg_INVENTAIRE_ID == null ? null
+                    : this.getOdataManager().getEm().find(dal.TInventaire.class, lg_INVENTAIRE_ID);
+            return inv != null && inv.getDtCREATED() != null && inv.getLgEMPLACEMENTID() != null ? inv : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private javax.persistence.Query requeteVendusApres(String debut, String lg_INVENTAIRE_ID, String search_value,
+            String lg_FAMILLEARTICLE_ID, String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, String lg_USER_ID, String fin) {
+        String recherche = search_value == null || "".equals(search_value) ? "%%" : search_value;
+        dal.TInventaire inv = inventaireDuFiltre(lg_INVENTAIRE_ID);
+        javax.persistence.Query query = this.getOdataManager().getEm()
+                .createQuery(
+                        debut + (inv != null ? INVENTAIRE_VENDUS_DEPUIS_WHERE : INVENTAIRE_VENDUS_APRES_WHERE) + fin)
+                .setParameter(1, lg_INVENTAIRE_ID).setParameter(2, lg_GROSSISTE_ID).setParameter(3, lg_ZONE_GEO_ID)
+                .setParameter(4, lg_FAMILLEARTICLE_ID).setParameter(6, "%" + recherche + "%").setParameter(8, true)
+                .setParameter(9, lg_USER_ID).setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS);
+        if (inv != null) {
+            query.setParameter(10, inv.getDtCREATED()).setParameter(11, inv.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        }
+        return query;
+    }
+
+    public List<TInventaireFamille> listInventaireVendusApres(String search_value, String lg_INVENTAIRE_ID,
+            String lg_FAMILLEARTICLE_ID, String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, int start, int limit,
+            String lg_USER_ID) {
+        List<TInventaireFamille> lignes = new ArrayList<>();
+        try {
+            lignes = requeteVendusApres("SELECT t", lg_INVENTAIRE_ID, search_value, lg_FAMILLEARTICLE_ID,
+                    lg_ZONE_GEO_ID, lg_GROSSISTE_ID, lg_USER_ID, " " + buildOrderByInventaire(lg_INVENTAIRE_ID))
+                            .setFirstResult(start).setMaxResults(limit).getResultList();
+        } catch (Exception e) {
+            e.printStackTrace();
+            this.setMessage(commonparameter.PROCESS_FAILED);
+        }
+        return lignes;
+    }
+
+    public long getCountInventaireVendusApres(String search_value, String lg_INVENTAIRE_ID, String lg_FAMILLEARTICLE_ID,
+            String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, String lg_USER_ID) {
+        long count = 0L;
+        try {
+            Object object = requeteVendusApres("SELECT COUNT(t)", lg_INVENTAIRE_ID, search_value, lg_FAMILLEARTICLE_ID,
+                    lg_ZONE_GEO_ID, lg_GROSSISTE_ID, lg_USER_ID, "").getSingleResult();
+            count = Long.valueOf(object + "");
+        } catch (Exception e) {
+            e.printStackTrace();
+            this.setMessage(commonparameter.PROCESS_FAILED);
+        }
+        return count;
+    }
+
+    /**
+     * Quantite vendue depuis la creation de l'inventaire, par ligne d'inventaire (meme regle que le filtre). Une ligne
+     * sans vente n'est pas dans la table rendue.
+     */
+    public Map<Long, Long> quantitesVenduesApres(List<TInventaireFamille> lignes) {
+        Map<Long, Long> quantites = new HashMap<>();
+        if (lignes == null || lignes.isEmpty()) {
+            return quantites;
+        }
+        List<Long> ids = new ArrayList<>();
+        for (TInventaireFamille l : lignes) {
+            ids.add(l.getLgINVENTAIREFAMILLEID());
+        }
+        try {
+            List<Object[]> res = this.getOdataManager().getEm().createQuery(
+                    "SELECT t.lgINVENTAIREFAMILLEID, SUM(d.intQUANTITY) FROM TInventaireFamille t, TPreenregistrementDetail d"
+                            + " WHERE t.lgINVENTAIREFAMILLEID IN :ids AND d.lgFAMILLEID.lgFAMILLEID = t.lgFAMILLEID.lgFAMILLEID"
+                            + " AND " + VENTE_APRES_INVENTAIRE + " GROUP BY t.lgINVENTAIREFAMILLEID",
+                    Object[].class).setParameter("ids", ids)
+                    .setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS).getResultList();
+            for (Object[] r : res) {
+                quantites.put(((Number) r[0]).longValue(), r[1] == null ? 0L : ((Number) r[1]).longValue());
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            this.setMessage(commonparameter.PROCESS_FAILED);
+        }
+        return quantites;
+    }
+    // fin liste des lignes vendues apres la creation de l'inventaire
+
+    /*
      * 'Check EMPLACEMENT' : etat d'avancement du comptage par emplacement (zone geographique) pour un inventaire, sur
      * les seules lignes incluses (bool_INVENTAIRE = true). Regles : aucune ligne touchee -> Non fait ; toutes touchees
      * -> Termine ; sinon -> En cours. Un emplacement sans aucune ligne dans l'inventaire n'apparait pas (il ne peut pas

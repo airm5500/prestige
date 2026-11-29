@@ -45,7 +45,7 @@ function bl(n, grossiste, saisie, controle) {
   const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
   const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
   try {
-    await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 60000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
@@ -53,7 +53,7 @@ function bl(n, grossiste, saisie, controle) {
     await p.waitForFunction(() => Ext.ComponentQuery.query('controleachats').length > 0 && Ext.ComponentQuery.query('etatscontrolemanager')[0], null, { timeout: 30000 });
     const ouv = await p.evaluate(() => ({ onglets: Ext.ComponentQuery.query('controleachats #ongletsCa button').map((x) => x.getText()),
       liste: Ext.ComponentQuery.query('controleachats')[0].getLayout().getActiveItem().isXType('etatscontrolemanager') }));
-    ok('Le menu ouvre « Liste des BL | Tableau de bord | BL annulés », la liste d\'origine affichée', ouv.onglets.join('|') === 'Liste des BL|Tableau de bord|BL annulés' && ouv.liste === true, JSON.stringify(ouv));
+    ok('Le menu ouvre « Liste des BL | Tableau de bord | BL annulés | Modifications des BL | Règlements fournisseurs », la liste d\'origine affichée', ouv.onglets.join('|') === 'Liste des BL|Tableau de bord|BL annulés|Modifications des BL|Règlements fournisseurs' && ouv.liste === true, JSON.stringify(ouv));
 
     /* liste : filtre groupe */
     await p.evaluate(() => { Ext.getCmp('datedebut').setValue(new Date(2019, 0, 1)); Ext.getCmp('datefin').setValue(new Date(2019, 0, 31)); });

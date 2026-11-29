@@ -190,8 +190,13 @@ Ext.define('testextjs.controller.ListeAvoirCtr', {
     },
 
     printLit: function () {
-        var me = this,
-                statut = me.activeStatut(),
+        var me = this, tabs = me.getAvoirTabs(), actif = tabs && tabs.getActiveTab();
+        /* Plan du 08/11, point 7 : sur l'onglet Analyse, le bouton imprime l'analyse affichee (PDF jrxml) */
+        if (actif && actif.itemId === 'tabAnalyse') {
+            me.imprimerAnalyse();
+            return;
+        }
+        var statut = me.activeStatut(),
                 query = me.getQueryField().getValue(),
                 dtStart = me.getDtStart().getSubmitValue(),
                 dtEnd = me.getDtEnd().getSubmitValue(),
@@ -212,8 +217,39 @@ Ext.define('testextjs.controller.ListeAvoirCtr', {
         window.open(linkUrl);
     },
 
+    /* Plan du 08/11, point 7 : PDF de l'analyse, sur la periode de l'analyse affichee (celle de son dernier calcul) */
+    imprimerAnalyse: function () {
+        var ecran = this.getVenteavoirmanager(), p = ecran.periodeAnalyse || this.buildParams('EN_COURS'),
+                bouton = ecran.down('#printPdf');
+        bouton.setDisabled(true);
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/ventestats/avoirs/analyse/pdf', params: {dtStart: p.dtStart, dtEnd: p.dtEnd},
+            timeout: 120000,
+            success: function (r) {
+                bouton.setDisabled(false);
+                var o = Ext.decode(r.responseText, true) || {};
+                if (o.success && o.url) {
+                    window.open('..' + o.url, '_blank');
+                } else if (window.PrestigeToast) {
+                    PrestigeToast.afficher(o.msg || 'Le PDF n\'a pas pu être généré.', {niveau: 'erreur', titre: 'Impression'});
+                }
+            },
+            failure: function (r) {
+                bouton.setDisabled(false);
+                if (window.PrestigeToast) {
+                    PrestigeToast.afficher('Le serveur n\'a pas répondu (' + r.status + ').', {niveau: 'erreur', titre: 'Impression'});
+                }
+            }
+        });
+    },
+
     onEdite: function (rec) {
-        var data = {'record': rec.data, 'isEdit': true};
+        var data = {'record': rec.data, 'isEdit': true},
+                fenetre = this.getVenteavoirmanager() && this.getVenteavoirmanager().up('window');
+        /* retours du 22/11 (lot 10) : depuis la fenetre du tableau de bord, la fenetre se ferme avant le rappel */
+        if (fenetre) {
+            fenetre.close();
+        }
         var xtype = "doAvoir";
         testextjs.app.getController('App').onRedirectTo(xtype, data);
     },
@@ -354,9 +390,10 @@ Ext.define('testextjs.controller.ListeAvoirCtr', {
             return;
         }
         var active = tabs.getActiveTab();
-        /* impression, export et inventaire portent sur les listes, pas sur l'analyse */
+        /* export et inventaire portent sur les listes, pas sur l'analyse ; l'impression vaut pour les deux
+           (plan du 08/11, point 7 : sur l'onglet Analyse, elle imprime l'analyse) */
         var surAnalyse = active && active.itemId === 'tabAnalyse', ecran = this.getVenteavoirmanager();
-        Ext.each(['#printPdf', '#exporterExcel', '#creerInventaire'], function (s) {
+        Ext.each(['#exporterExcel', '#creerInventaire'], function (s) {
             var b = ecran && ecran.down(s);
             if (b) {
                 b.setDisabled(surAnalyse);

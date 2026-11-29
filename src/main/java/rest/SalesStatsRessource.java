@@ -65,8 +65,15 @@ import util.FunctionUtils;
 @Consumes("application/json")
 public class SalesStatsRessource {
 
+    @EJB
+    private rest.service.impl.VenteSaisieService venteSaisie;
+
     @Inject
     private HttpServletRequest servletRequest;
+
+    /** Demande 62 (point 3b) : prevente deja payee par mobile money, terminee au comptoir avec ce paiement. */
+    @EJB
+    private rest.service.paiements.PaiementsMobileService paiementsMobile;
 
     @EJB
     SalesStatsService salesService;
@@ -104,6 +111,7 @@ public class SalesStatsRessource {
         body.setAll(false);
         body.setTypeVenteId(typeVenteId);
         JSONObject jsono = salesService.getPreVentes(body);
+        signalerPaiementsMobile(jsono);
         return Response.ok().entity(jsono.toString()).build();
     }
 
@@ -111,12 +119,21 @@ public class SalesStatsRessource {
     @Path("annulations")
     public Response annulations(@QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit,
             @QueryParam(value = "query") String query, @QueryParam(value = "dtStart") String dtStart,
-            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "statut") String statut)
-            throws JSONException {
+            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "statut") String statut,
+            @QueryParam(value = "motif") String motif, @QueryParam(value = "tri") String tri) throws JSONException {
+        SalesStatsParams body = paramsAnnulations(start, limit, query, dtStart, dtEnd, false);
+        /* plan du 14/11, point 10 : filtre par motif, tri « motif » = motifs les plus utilises d'abord */
+        boolean triMotif = "motif".equals(tri);
+        JSONObject jsono = salesService.annulations(body, motif, triMotif);
+        return Response.ok().entity(jsono.toString()).build();
+    }
+
+    /** Criteres de la liste des ventes annulees : les memes pour l'ecran et pour ses exports. */
+    @SuppressWarnings("unchecked")
+    private SalesStatsParams paramsAnnulations(int start, int limit, String query, String dtStart, String dtEnd,
+            boolean toutes) {
         HttpSession hs = servletRequest.getSession();
-
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
-
         List<TPrivilege> hsAttribute = (List<TPrivilege>) hs.getAttribute(Constant.USER_LIST_PRIVILEGE);
         boolean asAuthority = CommonUtils.hasAuthorityByName(hsAttribute, Constant.SHOW_VENTE);
         boolean allActivitis = CommonUtils.hasAuthorityByName(hsAttribute, Constant.P_SHOW_ALL_ACTIVITY);
@@ -125,7 +142,7 @@ public class SalesStatsRessource {
         body.setStart(start);
         body.setQuery(query);
         body.setStatut(Constant.STATUT_IS_CLOSED);
-        body.setAll(false);
+        body.setAll(toutes);
         body.setShowAll(asAuthority);
         body.setShowAllActivities(allActivitis);
         body.setUserId(tu);
@@ -134,14 +151,56 @@ public class SalesStatsRessource {
             body.setDtStart(LocalDate.parse(dtStart));
         } catch (Exception e) {
         }
+        return body;
+    }
 
-        JSONObject jsono = salesService.annulations(body);
-        return Response.ok().entity(jsono.toString()).build();
+    /**
+     * Retour du 22/11 (lot 9) : export Excel (xlsx) ou CSV de la liste des ventes annulees, avec les criteres de
+     * l'ecran (periode, recherche, motif, tri) et TOUTES les pages, dans l'ordre de l'ecran.
+     */
+    @GET
+    @Path("annulations/export")
+    public Response exporterAnnulations(@QueryParam(value = "query") String query,
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "motif") String motif, @QueryParam(value = "tri") String tri,
+            @DefaultValue("xlsx") @QueryParam(value = "format") String format) throws IOException {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.status(401).type(MediaType.APPLICATION_JSON)
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        SalesStatsParams body = paramsAnnulations(0, 0, query, dtStart, dtEnd, true);
+        JSONObject o = salesService.annulations(body, motif, "motif".equals(tri));
+        JSONArray data = o.optJSONArray("data");
+        java.util.List<JSONObject> lignes = new java.util.ArrayList<>();
+        for (int i = 0; data != null && i < data.length(); i++) {
+            lignes.add(data.getJSONObject(i));
+        }
+        String periode = rest.report.excel.VentesAnnuleesExport.periode(body.getDtStart(), body.getDtEnd());
+        String nom = "ventes_annulees_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd_MM_yyyy_HH_mm"));
+        if ("csv".equalsIgnoreCase(format)) {
+            return Response.ok(rest.report.excel.VentesAnnuleesExport.csv(lignes), "text/csv; charset=UTF-8")
+                    .header("Content-Disposition", "attachment; filename=" + nom + ".csv").build();
+        }
+        return Response
+                .ok(rest.report.excel.VentesAnnuleesExport.xlsx(lignes, periode, StringUtils.trimToEmpty(query),
+                        StringUtils.trimToEmpty(motif)),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                .header("Content-Disposition", "attachment; filename=" + nom + ".xlsx").build();
     }
 
     @POST
     @Path("remove/{id}")
     public Response delete(@PathParam("id") String id) throws JSONException {
+        /* cahier du 24/11 : une vente en cours de saisie sur un poste ne se supprime pas ; l'abandon est journalisé */
+        rest.service.impl.VenteSaisieService.Acteur acteur = VenteSaisieRessource.acteur(servletRequest);
+        if (acteur != null) {
+            rest.service.impl.VenteSaisieService.Reponse r = venteSaisie.supprimerAttente(id, acteur);
+            if (!r.admis) {
+                return Response.ok().entity(VenteSaisieRessource.json(r).toString()).build();
+            }
+        }
 
         JSONObject json = salesService.delete(id);
         return Response.ok().entity(json.toString()).build();
@@ -269,6 +328,14 @@ public class SalesStatsRessource {
     @Path("update/{venteId}/{statut}")
     public Response update(@PathParam("venteId") String venteId, @PathParam("statut") String statut)
             throws JSONException {
+        /* cahier du 24/11 : même garde que la suppression quand la vente part à la corbeille */
+        rest.service.impl.VenteSaisieService.Acteur acteur = VenteSaisieRessource.acteur(servletRequest);
+        if (acteur != null && "is_Trash".equals(statut)) {
+            rest.service.impl.VenteSaisieService.Reponse r = venteSaisie.supprimerAttente(venteId, acteur);
+            if (!r.admis) {
+                return Response.ok().entity(VenteSaisieRessource.json(r).toString()).build();
+            }
+        }
         JSONObject json = salesService.trash(venteId, statut);
         return Response.ok().entity(json.toString()).build();
     }
@@ -344,7 +411,51 @@ public class SalesStatsRessource {
     public Response findOne(@PathParam("id") String id) throws JSONException {
 
         JSONObject json = salesService.reloadVenteById(id);
+        signalerPaiementsMobile(json);
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /**
+     * Demande 62 (point 3b) : une prevente deja payee par mobile money a la borne porte son paiement
+     * ({@code paiementMobile} : operateur, montant, numero) ; a la reprise, le mode de l'operateur est propose
+     * ({@code typeReglementAttente}). Sans paiement, la reponse ne change pas.
+     */
+    private void signalerPaiementsMobile(JSONObject json) {
+        try {
+            Object data = json == null ? null : json.opt("data");
+            List<JSONObject> ventes = new java.util.ArrayList<>();
+            if (data instanceof JSONObject) {
+                ventes.add((JSONObject) data);
+            } else if (data instanceof JSONArray) {
+                JSONArray a = (JSONArray) data;
+                for (int i = 0; i < a.length(); i++) {
+                    if (a.opt(i) instanceof JSONObject) {
+                        ventes.add(a.getJSONObject(i));
+                    }
+                }
+            }
+            List<String> ids = new java.util.ArrayList<>();
+            for (JSONObject v : ventes) {
+                String id = v.optString("lgPREENREGISTREMENTID", "");
+                if (!id.isEmpty()) {
+                    ids.add(id);
+                }
+            }
+            if (ids.isEmpty()) {
+                return;
+            }
+            java.util.Map<String, JSONObject> payes = paiementsMobile.aEncaisser(ids);
+            for (JSONObject v : ventes) {
+                JSONObject pm = payes.get(v.optString("lgPREENREGISTREMENTID", ""));
+                if (pm != null) {
+                    v.put("paiementMobile", pm);
+                    v.put("typeReglementAttente", pm.optString("typeReglement"));
+                }
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(SalesStatsRessource.class.getName()).log(java.util.logging.Level.WARNING,
+                    "Paiements mobile des préventes illisibles", e);
+        }
     }
 
     private SalesStatsParams buildParams(int start, int limit, String query, String dtStart, String dtEnd,
@@ -449,6 +560,47 @@ public class SalesStatsRessource {
                     .put("msg", "La date de début doit précéder la date de fin.").toString()).build();
         }
         return Response.ok(analyseAvoirs.analyser(debut, fin).toString()).build();
+    }
+
+    /**
+     * Plan du 08/11, point 7 : l'onglet « Analyse » des avoirs en PDF (rp_edition_sections.jrxml), memes chiffres que
+     * l'ecran (meme service, meme periode). Rend {success, url} ; url est relative au contexte.
+     */
+    @GET
+    @Path("avoirs/analyse/pdf")
+    public Response analyserAvoirsPdf(@QueryParam(value = "dtStart") String dtStart,
+            @QueryParam(value = "dtEnd") String dtEnd) throws JSONException {
+        javax.servlet.http.HttpSession hs = servletRequest.getSession(false);
+        TUser tu = hs == null ? null : (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        LocalDate debut, fin;
+        try {
+            fin = StringUtils.isBlank(dtEnd) ? LocalDate.now() : LocalDate.parse(dtEnd);
+            debut = StringUtils.isBlank(dtStart) ? fin.withDayOfMonth(1) : LocalDate.parse(dtStart);
+        } catch (java.time.format.DateTimeParseException e) {
+            return Response.ok(new JSONObject().put("success", false).put("msg", "Dates invalides.").toString())
+                    .build();
+        }
+        if (debut.isAfter(fin)) {
+            return Response.ok(new JSONObject().put("success", false)
+                    .put("msg", "La date de début doit précéder la date de fin.").toString()).build();
+        }
+        JSONObject analyse = analyseAvoirs.analyser(debut, fin);
+        java.util.Map<String, Object> params = reportUtil.officineData(tu);
+        params.put("P_H_CLT_INFOS", "ANALYSE DES AVOIRS");
+        params.put("P_PERIODE", "Du " + rest.report.EditionSections.date(debut.toString()) + " au "
+                + rest.report.EditionSections.date(fin.toString()));
+        params.put("P_INDICATEURS", rest.report.EditionSections.indicateursAvoirs(analyse));
+        String url = reportUtil.buildReport(params, "rp_edition_sections",
+                rest.report.EditionSections.analyseAvoirs(analyse), "rp_analyse_avoirs");
+        if (!reportUtil.editionEcrite(url)) {
+            return Response.ok(
+                    new JSONObject().put("success", false).put("msg", "L'édition n'a pas pu être générée.").toString())
+                    .build();
+        }
+        return Response.ok(new JSONObject().put("success", true).put("url", url).toString()).build();
     }
 
     /**

@@ -6,8 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Prestige</title>
 
-  <link rel="shortcut icon" href="../resources/images/favicon.ico"/>
-  <link rel="icon" type="image/png" href="../resources/images/favicon.png"/>
+  <link rel="icon" type="image/x-icon" sizes="16x16 24x24 32x32 48x48" href="../resources/images/favicon.ico?v=3"/>
+  <link rel="icon" type="image/png" sizes="256x256" href="../resources/images/favicon.png?v=3"/>
+  <link rel="manifest" href="../manifest.json?v=3"/>
 
 
   <!-- ton bundle css global -->
@@ -32,7 +33,7 @@
         <aside class="pl-hero" aria-labelledby="pl-title">
           <div class="pl-brand-row">
             <div class="pl-brand">
-              <span class="pl-brand__mark" aria-hidden="true">✚</span>
+              <span class="pl-brand__mark pl-brand__mark--icone" aria-hidden="true"><img src="../resources/images/icone-prestige/icone-prestige-64.png?v=3" alt=""></span>
               <span class="pl-brand__text pl-animated-text--brand">Prestige</span>
             </div>
             <!-- Espace produit : consultation LIBRE, sans compte. S'ouvre en fenetre MODALE
@@ -46,7 +47,7 @@
           </div>
 
           <div class="pl-pharmacy-stack">
-            <img class="pl-pharmacy-logo" src="../resources/images/logo_accueil.png" alt="" aria-hidden="true">
+            <img class="pl-pharmacy-logo" src="../resources/images/icone-prestige/icone-prestige-128.png?v=3" alt="" aria-hidden="true">
             <div class="pl-pharmacy-card" id="pl-title">
               <span class="pl-pharmacy-card__header">
                 <span class="pl-pharmacy-card__icon" aria-hidden="true">🏥</span>
@@ -79,6 +80,12 @@
               <span class="pl-input__icon" aria-hidden="true">🔒</span>
               <input id="str_password" name="str_password" type="password" autocomplete="current-password"
                      placeholder="Votre mot de passe"/>
+              <!-- Plan du 21/11, point 5 : afficher / masquer le mot de passe -->
+              <button type="button" id="pl-oeil-mdp" class="pl-oeil" tabindex="-1" aria-pressed="false"
+                      aria-label="Afficher le mot de passe" title="Afficher le mot de passe">
+                <svg class="pl-oeil__ouvert" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="pl-oeil__barre" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7c2 0 3.8.7 5.2 1.6M22 12s-3.6 7-10 7c-2 0-3.8-.7-5.2-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>
+              </button>
             </div>
 
             <button type="button" id="login" name="login" class="pl-btn">
@@ -92,6 +99,10 @@
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4M20 17v3"/></svg>
               <span>Se connecter avec mon badge</span>
             </button>
+
+            <!-- Rapport d'exploitation du 13/11, point 4 : prechauffage du serveur en cours -->
+            <p id="pl-demarrage" role="status" aria-live="polite" hidden
+               style="margin:10px 0 0;padding:8px 12px;border-radius:8px;background:#eef4fb;color:#1d3c63;font-size:13px;line-height:1.4;"></p>
 
             <p id="pl-message" class="pl-message" role="alert" aria-live="assertive" hidden
                style="margin:10px 0 0;padding:8px 12px;border-radius:8px;background:#fdecea;color:#8a1c12;font-size:13px;line-height:1.4;"></p>
@@ -113,6 +124,11 @@
               <div id="pl-bz-texte" class="pl-bz__texte" role="status" aria-live="polite">Passez le QR code de votre badge devant la douchette.<br>Aucun mot de passe à taper.</div>
               <div id="pl-bz-encore" class="pl-bz__encore" hidden>Présentez à nouveau un badge pour réessayer.</div>
               <input id="pl-badge-saisie" class="pl-bz__saisie" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lecture du badge">
+              <!-- Plan du 08/11, point 14 : code PIN apres le badge (si le parametre le demande) -->
+              <div id="pl-bz-pin" class="pl-bz__pin" hidden>
+                <label for="pl-badge-pin" class="pl-bz__pin-libelle">Code PIN (4 chiffres)</label>
+                <input id="pl-badge-pin" class="pl-bz__pin-champ" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-describedby="pl-bz-texte">
+              </div>
             </div>
             <a href="#" id="pl-badge-retour" class="pl-bm__retour">← Revenir à l'identifiant et au mot de passe</a>
           </div>
@@ -177,9 +193,50 @@
     @keyframes pl-bz-tourne{to{transform:rotate(360deg)}}
     .pl-bz[data-etat="refus"] .pl-bz__texte{text-align:left;background:#fdecea;color:#8a1c12;border-radius:10px;padding:10px 14px;margin-top:8px}
     .pl-bz__encore{margin-top:12px;color:#4f5d6b;font-size:12px}
+    .pl-bz__pin[hidden]{display:none}
+    .pl-bz__pin{margin-top:14px;display:flex;flex-direction:column;align-items:center;gap:6px}
+    .pl-bz__pin-libelle{font:600 13px Inter,Arial,sans-serif;color:#0f5c48}
+    .pl-bz__pin-champ{width:150px;text-align:center;letter-spacing:14px;font:700 26px Inter,Arial,sans-serif;padding:8px 6px 8px 20px;border:2px solid #17987e;border-radius:12px;outline:none;color:#0f2a36}
+    .pl-bz__pin-champ:focus{box-shadow:0 0 0 4px rgba(23,152,126,.18)}
+    .pl-bz[data-etat="pin"] .pl-bz__trait{display:none}
     .pl-bz__saisie{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
     .pl-bm__retour{display:inline-block;margin-top:14px;color:#2a3f8f;font:13px Inter,Arial,sans-serif}
+    /* plan du 21/11, point 5 : oeil du mot de passe */
+    .pl-input input#str_password{padding-right:56px}
+    .pl-oeil{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:36px;height:36px;display:flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:#5a6b7d;cursor:pointer;padding:0}
+    .pl-oeil:hover{background:#eef4fb;color:#1E5FA8}
+    .pl-oeil .pl-oeil__barre{display:none}
+    .pl-oeil[aria-pressed="true"] .pl-oeil__ouvert{display:none}
+    .pl-oeil[aria-pressed="true"] .pl-oeil__barre{display:block}
   </style>
+  <script>
+  /* Plan du 21/11, point 5 : un clic affiche le mot de passe, un second le masque ; il se remasque a chaque tentative
+     de connexion (bouton ou Entree). Le focus reste dans le champ. */
+  (function () {
+    function pret() {
+      var champ = document.getElementById('str_password'), oeil = document.getElementById('pl-oeil-mdp');
+      if (!champ || !oeil) { return; }
+      function poser(visible) {
+        champ.type = visible ? 'text' : 'password';
+        oeil.setAttribute('aria-pressed', visible ? 'true' : 'false');
+        var libelle = visible ? 'Masquer le mot de passe' : 'Afficher le mot de passe';
+        oeil.setAttribute('aria-label', libelle);
+        oeil.title = libelle;
+      }
+      oeil.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      oeil.addEventListener('click', function () {
+        var fin = champ.value.length;
+        poser(champ.type === 'password');
+        champ.focus();
+        try { champ.setSelectionRange(fin, fin); } catch (x) { /* type sans selection */ }
+      });
+      var bouton = document.getElementById('login');
+      if (bouton) { bouton.addEventListener('click', function () { setTimeout(function () { poser(false); }, 0); }); }
+      champ.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.keyCode === 13) { setTimeout(function () { poser(false); }, 0); } });
+    }
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', pret); } else { pret(); }
+  })();
+  </script>
   <script src="../general/resources/js/qrcode-generator-1.4.4.js"></script>
   <script>
   /* Demande du 16/10 : bouton « Pointage » de la page de connexion. Le serveur ne rend le code qu'aux postes de
@@ -243,6 +300,17 @@
     var encore = document.getElementById('pl-bz-encore'), login = document.getElementById('str_login');
     var h2 = document.getElementById('pl-titre-connexion'), sous = document.getElementById('pl-sous-titre-connexion');
     var enCours = false, attente = null;
+    /* plan du 08/11, point 14 : badge reconnu, code PIN attendu ; le contenu lu reste en memoire le temps du code */
+    var boitePin = document.getElementById('pl-bz-pin'), champPin = document.getElementById('pl-badge-pin'), badgeEnAttente = null;
+    function oublierBadge() { badgeEnAttente = null; boitePin.hidden = true; champPin.value = ''; }
+    function demanderPin(numero, message, faux) {
+      etat(faux ? 'refus' : 'pin', faux ? 'Code PIN incorrect' : 'Badge reconnu', noeud(faux ? [message || 'Code PIN incorrect.', '<br>', 'Tapez de nouveau votre code PIN.']
+        : [numero ? 'Badge ' : '', numero ? { b: numero } : '', numero ? ' : ' : '', 'tapez votre code PIN (4 chiffres).']));
+      encore.hidden = true;
+      boitePin.hidden = false;
+      champPin.value = '';
+      champPin.focus();
+    }
 
     function etat(e, t, html) {
       zone.setAttribute('data-etat', e);
@@ -274,6 +342,7 @@
       saisie.focus();
     }
     function fermer() {
+      oublierBadge();
       mode.hidden = true;
       form.hidden = false;
       h2.textContent = 'Connexion';
@@ -328,27 +397,47 @@
       var brut = saisie.value.trim(), contenu = remettre(brut);
       saisie.value = '';
       if (!contenu || enCours) { return; }
+      oublierBadge();
       if (!bienLu(contenu)) { lectureDeformee(contenu, brut); return; }
+      soumettre(contenu, null);
+    }
+    function soumettre(contenu, pin) {
       enCours = true;
-      var numero = numeroDe(contenu);
+      var numero = numeroDe(contenu), corps = { contenu: contenu };
+      if (pin) { corps.pin = pin; }
+      boitePin.hidden = true;
       etat('lu', 'Badge lu', noeud(['Connexion en cours…']));
       fetch('../api/v1/user/auth-badge', { method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ contenu: contenu }) })
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(corps) })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (d && d.success) {
+            badgeEnAttente = null;
             var nom = ((d.str_FIRST_NAME || '') + ' ' + (d.str_LAST_NAME || '')).trim() || d.str_LOGIN || '';
             etat('lu', 'Badge lu', noeud(['Connexion de ', { b: nom }, numero ? ' (badge ' + numero + ')…' : '…']));
             connexionAcceptee(d);
             return;
           }
           enCours = false;
-          etat('refus', 'Badge non reconnu', noeud([d && d.attente ? d.message
+          /* plan du 08/11, point 14 : code PIN demande, ou faux (sauf blocage : on revient au badge) */
+          if (d && (d.pinRequis || (d.pinFaux && !d.attente))) {
+            badgeEnAttente = contenu;
+            demanderPin(numero, d.message, !!d.pinFaux);
+            return;
+          }
+          oublierBadge();
+          if (d && d.pinADefinir) {
+            etat('refus', 'Code PIN non défini', noeud([d.message]));
+            saisie.focus();
+            return;
+          }
+          etat('refus', d && d.attente && pin ? 'Trop d\'essais' : 'Badge non reconnu', noeud([d && d.attente ? d.message
             : 'Ce badge ne permet pas de se connecter. S\'il a été réimprimé ou désactivé, utilisez le dernier badge remis ou votre mot de passe.']));
           saisie.focus();
         })
         .catch(function () {
           enCours = false;
+          oublierBadge();
           etat('refus', 'Connexion impossible', noeud(['Le serveur ne répond pas. Vérifiez le réseau et réessayez.']));
           saisie.focus();
         });
@@ -358,7 +447,26 @@
 
     document.getElementById('pl-badge').addEventListener('click', function () { ouvrir(''); });
     document.getElementById('pl-badge-retour').addEventListener('click', function (e) { e.preventDefault(); fermer(); });
-    zone.addEventListener('click', function () { saisie.focus(); });
+    zone.addEventListener('click', function (e) { if (!boitePin.hidden && boitePin.contains(e.target)) { return; } (boitePin.hidden ? saisie : champPin).focus(); });
+    var AZERTY = '&é"\'(-è_çà';
+    champPin.addEventListener('input', function () {
+      /* rangee du haut d'un clavier AZERTY sans Maj (& é " ' ( - è _ ç à) : lue comme les chiffres 1 a 0 */
+      champPin.value = champPin.value.split('').map(function (x) { var i = AZERTY.indexOf(x); return i < 0 ? x : '1234567890'.charAt(i); })
+        .join('').replace(/[^0-9]/g, '').slice(0, 4);
+      if (champPin.value.length === 4 && badgeEnAttente && !enCours) { var p = champPin.value; champPin.value = ''; soumettre(badgeEnAttente, p); }
+    });
+    champPin.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { fermer(); }
+      else if (e.key === 'Enter') { e.preventDefault(); }
+      /* un autre badge passe a la douchette pendant le code : la lecture reprend (le QR commence par une lettre) */
+      else if (e.key && e.key.length === 1 && /[A-Za-z]/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        oublierBadge();
+        attendre();
+        saisie.value = e.key;
+        saisie.focus();
+      }
+    });
     saisie.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); envoyer(); }
       else if (e.key === 'Escape') { fermer(); }
@@ -368,7 +476,7 @@
       if (complet(saisie.value)) { attente = setTimeout(envoyer, 300); }
     });
     saisie.addEventListener('blur', function () {
-      setTimeout(function () { if (!mode.hidden && document.activeElement === document.body) { saisie.focus(); } }, 0);
+      setTimeout(function () { if (!mode.hidden && boitePin.hidden && document.activeElement === document.body) { saisie.focus(); } }, 0);
     });
     /* badge lu dans « Identifiant » : repris par la lecture du badge, le champ est vide */
     login.addEventListener('input', function () {
@@ -562,6 +670,37 @@
 })();
 </script>
 
+  <!-- Cahier des charges du 24/11 : bandeau tant que l'heure du serveur est fausse ou qu'une regularisation a date
+       passee est en cours, donc aussi apres une deconnexion. API sans connexion v1/horloge/public : date du serveur et
+       etat seulement. Verifie toutes les 30 s ; disparait seul quand l'heure est juste. Aucune fenetre. -->
+  <div id="pl-horloge" role="alert" hidden
+       style="position:fixed;top:0;left:0;right:0;z-index:10000;padding:8px 14px;text-align:center;font:600 14px 'Segoe UI',Arial,sans-serif;color:#fff"></div>
+  <script>
+  (function () {
+    var b = document.getElementById('pl-horloge');
+    function lire() {
+      fetch('../api/v1/horloge/public', { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (h) {
+          if (!h || h.etat === 'OK') { b.hidden = true; b.removeAttribute('data-etat'); return; }
+          b.setAttribute('data-etat', h.etat);
+          if (h.etat === 'BLOQUE') {
+            b.style.background = '#c0392b';
+            b.textContent = 'La date ou l\'heure du serveur est fausse (' + h.serveur + ') : Prestige est bloqué. '
+              + 'Connectez-vous et faites « Mettre à jour », ou appelez l\'administrateur.';
+          } else {
+            b.style.background = '#b45309';
+            b.textContent = 'Régularisation à date passée en cours (date du serveur : ' + h.serveur + ').';
+          }
+          b.hidden = false;
+        })
+        .catch(function () { /* serveur injoignable : la page le dira a la connexion */ });
+    }
+    lire();
+    setInterval(lire, 30000);
+  })();
+  </script>
+
   <!-- Nom et version de l'application, et poste deja connecte : API v1/app/info (la page n'est plus une JSP, 13/10). -->
   <script>
   (function () {
@@ -582,8 +721,65 @@
         var marque = document.querySelector('.pl-brand__text');
         if (marque && window.prestigeAnimerMarque) { window.prestigeAnimerMarque(nom); }
         else if (marque) { marque.textContent = nom; }
+        if (i.pret === false && window.prestigeDemarrage) { window.prestigeDemarrage.suivre(); }
       })
       .catch(function () { /* la page reste utilisable avec « Prestige » */ });
+  })();
+  </script>
+
+  <!-- Rapport d'exploitation du 13/11, point 4 : apres le demarrage du serveur, les premieres connexions prenaient 6 a
+       16 s pendant son prechauffage. Tant qu'il dure, la page le dit ; une connexion demandee part des qu'il est fini
+       (au plus tard apres 2 minutes, pour ne jamais bloquer). Aucune fenetre. -->
+  <script>
+  (function () {
+    var zone = document.getElementById('pl-demarrage');
+    var bouton = document.querySelector('#login span');
+    var libelle = bouton ? bouton.textContent : '';
+    var LIMITE_MS = 120000;
+    var etat = window.prestigeDemarrage = { pret: true, attente: null, debut: 0 };
+    function afficher(texte) {
+      zone.textContent = texte || '';
+      zone.hidden = !texte;
+    }
+    function fini() {
+      etat.pret = true;
+      if (bouton) { bouton.textContent = libelle; }
+      var a = etat.attente;
+      etat.attente = null;
+      if (a) {
+        afficher('Serveur prêt : connexion…');
+        window.authenticate(a[0], a[1]);
+      } else {
+        afficher('Serveur prêt.');
+        setTimeout(function () { if (zone.textContent === 'Serveur prêt.') { afficher(''); } }, 4000);
+      }
+    }
+    function interroger() {
+      if (etat.pret) { return; }
+      if (Date.now() - etat.debut > LIMITE_MS) { fini(); return; }
+      fetch('../api/v1/app/info', { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (i) {
+          if (i && i.pret !== false) { fini(); return; }
+          setTimeout(interroger, 1000);
+        })
+        .catch(function () { setTimeout(interroger, 1000); });
+    }
+    etat.suivre = function () {
+      if (!etat.pret) { return; }
+      etat.pret = false;
+      etat.debut = Date.now();
+      if (bouton) { bouton.textContent = 'Démarrage en cours…'; }
+      afficher('Démarrage du serveur en cours : vous pouvez saisir vos identifiants, la connexion partira dès qu’il sera prêt.');
+      setTimeout(interroger, 1000);
+    };
+    /* appelee par authenticate (app/controler.js) : vrai si la connexion est mise en attente */
+    etat.retenir = function (login, motDePasse) {
+      if (etat.pret) { return false; }
+      etat.attente = [login, motDePasse];
+      afficher('Démarrage du serveur en cours : votre connexion partira dès qu’il sera prêt.');
+      return true;
+    };
   })();
   </script>
 </body>

@@ -74,7 +74,7 @@ function nettoyer() {
   const lus = async () => (await ev(E + '.down("#grilleApercu").getStore().getRange().filter(function(r){return r.get("lu");}).map(function(r){return r.get("resume");})'))
     .map((x) => x.replace(/(\d)[\u00a0\u202f .](?=\d{3}\b)/g, '$1 '));
   try {
-    await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 40000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
@@ -131,7 +131,7 @@ function nettoyer() {
     ok('Autre présentation : réglage inadapté signalé, reconnaissance proposée', await carte() === 'reconnaissance' && /ne lit plus ce relevé/.test(await info()), await info());
     ok('Listing : N° de facture, Séquence, Date, Montant reconnus', c2.NUMERO === 0 && c2.SEQUENCE === 1 && c2.DATE === 2 && c2.MONTANT === 3, JSON.stringify(c2));
     l = await lus();
-    ok('Listing : 4 lignes lues (N° 350112 / séquence 100 / 11 255)', l.length === 4 && /^BL 350112 \/ 100 · 14\/09\/2026 · 11 255$/.test(l[0].replace(/ | /g, ' ')), JSON.stringify(l));
+    ok('Listing : 4 lignes lues (N° 20-350112-00 / séquence 100 / 11 255)', l.length === 4 && /^BL 20-350112-00 \/ 100 · 14\/09\/2026 · 11 255$/.test(l[0].replace(/ | /g, ' ')), JSON.stringify(l));
     await ev(E + '.down("#annulerReconnaissance").btnEl.dom.click()');
     await p.waitForTimeout(500);
     ok('Annuler : retour à la liste, réglage du grossiste inchangé', await carte() === 'grilleReleve' && q("SELECT str_MODELE FROM t_releve_modele WHERE lg_GROSSISTE_ID = '" + G + "'") === m);

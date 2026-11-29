@@ -703,3 +703,129 @@ d'erreur du relevé).
 `BASE=… SERVEUR_PID=… PAYARA_DOMAINE=… DB_TEST=appaul_perf MARIADB_OPTIONS=… DUREE_MIN=75 node perf/surveiller-serveur.js`
 en même temps que `ROLES=caisse PALIERS=5 REJOUER='2025-11-15 11:00' node perf/charge-officine.js` ; code de sortie 1 si
 le verdict est ECHEC.
+
+## Lenteurs chez appaul (journal du 12/11)
+
+Rapport dédié : [RAPPORT_LENTEURS_APPAUL_2026-11-12.md](RAPPORT_LENTEURS_APPAUL_2026-11-12.md).
+
+- `ca-all` passe de 6,4 s à 0,02 s, et `ca-achats-ventes` de 4,8 s à 0,45 s : la date est filtrée sans `DATE()`, l'index sert à nouveau.
+- La fiche article n'est plus calculée deux fois à l'ouverture du détail, et la touche Entrée ne lance plus deux recherches.
+- Les sauvegardes se font sur le serveur seul, aux horaires choisis, avec un verrou dans la base. Avant, chaque poste lançait un dump à hh:05 et marquait « interrompues » les sauvegardes des autres.
+- Tableau de bord : alertes de 4,6 s à 0,1 s, tuiles de 2,6 s à 0,1 s (« non vendus » limité aux ventes de la période, ruptures calculées une fois). Cloche : compteur des avoirs de 0,4–2 s à 3 ms.
+- Balance d'un mois : 0,98 s juste après le tableau de bord, au lieu de 4,2 à 5 s. Il reste une condition : un mois de ventes occupe environ 3,7 Go de pages (UUID aléatoires), donc la mémoire tampon de MariaDB d'appaul doit faire au moins 4 à 5 Go (réglage du serveur, à décider).
+
+## État de contrôle des achats : liste des en-têtes, détail d'un bon à la demande (14/11)
+
+Mesure de l'utilisateur sur son poste : 709 ms d'attente pour un seul BL du jour (BL 95623, plus de 130 lignes).
+`GET etat-control-bon/list` renvoyait tout le bon : chaque ligne et son produit, pour chaque BL de la page. La grille
+n'en affiche que l'en-tête ; seules la fenêtre « Voir le détail du contrôle » et quatre valeurs de l'en-tête (statut du
+contrôle, avoir, écart, nombre de lignes) se servaient des lignes.
+
+Correction :
+
+- l'écran demande `list?lignes=0` : en-têtes seuls, les quatre valeurs étant agrégées en base (une requête par paquet
+  de 500 BL, mêmes règles que le calcul Java, `ResumeLignes`) ;
+- `GET etat-control-bon/{id}/lignes` : lignes d'un bon, en une requête, quand on ouvre son détail ;
+- l'impression, l'export Excel, le nombre et le tableau de bord passent eux aussi par les en-têtes seuls ;
+- sans le paramètre `lignes`, la réponse de `list` est inchangée (applications mobiles) ;
+- la liste est triée par date du BL, puis par date d'entrée et identifiant : la date du BL n'ayant pas d'heure, des BL
+  du même jour pouvaient paraître sur deux pages, ou sur aucune.
+
+Mesures sur domain3 (copie `laborex_audit`), test `achats/test-controle-bons-a-la-demande.js` :
+
+| Cas | Avant | Après |
+|---|---|---|
+| Jeu d'essai, page de 20 BL dont un de 150 lignes (écran) | 617 ms, 211 093 octets | 354 ms, 17 478 octets |
+| 21/12/2023, 15 BL dont un de 445 lignes (écran) | 2 416 ms, 1 868 410 octets | 338 ms, 12 792 octets |
+| 12 au 23/10/2026, page de 20 BL (écran) | 563 ms, 198 283 octets | 341 ms, 17 776 octets |
+| 12 au 23/10/2026, 253 BL et 1 952 lignes d'un coup (impression, export, tableau de bord) | 2 932 ms, 2 302 674 octets | 362 ms, 225 906 octets |
+| Détail à la demande, BL de 445 lignes | (dans la liste) | 267 ms, 208 065 octets |
+| Détail à la demande, BL de 150 lignes | (dans la liste) | 255 ms, 68 105 octets |
+| Détail à la demande, BL de 98 lignes | (dans la liste) | 181 ms, 47 425 octets |
+
+Les temps « écran » vont du clic sur Rechercher à la grille affichée ; ceux du détail, du clic sur l'icône aux lignes
+affichées.
+
+Rejoué le 16/11 sur l'intégration (`integration/recette-2026-10-29`, 1991fe41c, puis la même avec la correction) :
+21/12/2023 à l'écran, 2 197 ms et 1 868 410 octets avant, 324 ms et 13 317 octets après ; 12 au 23/10/2026 à
+l'écran, 541 ms et 203 760 octets avant, 324 ms et 18 476 octets après ; détail d'un BL de 445 lignes : 322 ms.
+
+## Plan du 21/11, lot 2 : prévision, analyse des tiers payants, recherche des périmés (21/11)
+
+Branche `plan/21112026`. Deux séries de mesures :
+
+- **copie d'appaul** (port 3306, base `appaul`) : requêtes SQL rejouées en lecture seule avec le client `mariadb` ;
+  ancienne et nouvelle forme rendent le même résultat (empreinte MD5 identique) ;
+- **domain4** sur la base de test `laborex_audit` : appels de l'écran mesurés par `perf/mesure-plan2111-lot2.js` (un
+  appel à froid, puis la médiane de 3 avant et de 5 après). Les réponses avant / après ont été comparées une à une :
+  mêmes lignes et mêmes totaux partout ; seul change l'ordre des ex aequo, désormais départagés par le nom.
+
+### 4.3 Prévision : « Dernière vente » d'un produit très vendu
+
+La fenêtre d'un produit lisait toutes ses ventes depuis l'origine pour n'en garder qu'une. Elle lit maintenant la
+dernière ligne de vente par l'index (produit, date) puis, au besoin, les ventes clôturées depuis cette date.
+
+| Copie d'appaul, produit le plus vendu (81 235 lignes) | Avant | Après |
+|---|---|---|
+| Dernière vente, à froid | 15,9 s | 2,3 ms |
+| Dernière vente, à chaud | 5,6 s | 2,3 ms |
+
+Sur `laborex_audit` (peu de ventes par produit), la fenêtre passe de 160-176 ms à 138-148 ms. Test :
+`achats/test-prevision-derniere-vente-2111.js` (25 produits variés et deux cas limites contre l'ancienne requête).
+
+### 14 Analyse des tiers payants
+
+La requête gardait ses tables, ses jointures et ses conditions, mais MariaDB partait des utilisateurs et relisait
+toutes les ventes depuis l'origine. L'ordre de lecture est maintenant imposé, au choix selon les volumes :
+
+- par la date de la vente ;
+- par les rattachements des tiers payants visés (identifiant, nom cherché, groupe) ;
+- par tous les rattachements, quand il y en a moins que de ventes sur la période (cas de `laborex_audit`).
+
+Le nom du tiers payant de l'état est lu sur sa fiche au lieu de recalculer l'analyse. L'onglet du PDF s'ouvre dans
+le clic : Firefox ne demande plus d'autorisation.
+
+| Copie d'appaul (requête SQL) | Avant | Après |
+|---|---|---|
+| Liste, un mois | 2 952 ms | 212 ms |
+| Liste, un an | 17,7 s à froid, 4,4 à 4,7 s à chaud | 2,3 s |
+| Parts des tiers payants, un an | 3 414 ms | 1 363 ms |
+| Détail d'un gros tiers payant, un mois | 3 073 ms | 134 ms |
+| Détail d'un gros tiers payant, un an | 3 670 ms | 603 ms |
+| Détail d'un petit tiers payant, un mois | 7 ms | 6 ms |
+
+| `laborex_audit`, appel de l'écran (médiane) | Avant | Après |
+|---|---|---|
+| Liste, un mois | 414 ms | 242 ms |
+| Liste, un an | 1 438 ms | 1 234 ms |
+| Recherche « MUGEF », un mois / un an | 306 / 589 ms | 173 / 274 ms |
+| Détail MUGEFCI, un mois / un an | 180 / 246 ms | 110 / 231 ms |
+| CSV, un an | 1 292 ms | 1 246 ms |
+| Excel, un mois (à froid) | 708 ms (2 908 ms) | 257 ms (261 ms) |
+| PDF, un mois (à froid) | 563 ms (3 287 ms) | 300 ms (284 ms) |
+| PDF du détail, un an | 1 848 ms | 377 ms |
+
+Une première version, lisant toujours par la date sans filtre, rendait la liste d'un an plus lente sur
+`laborex_audit` (1,4 s → 2,7 s) : le choix du chemin a été étendu à ce cas avant la livraison. Test :
+`analyse/test-analyse-tierspayant-lenteur-2111.js` (23 cas contre l'ancienne requête, écran, CSV, Excel, PDF).
+
+### 17 Recherche des périmés
+
+Sur la copie d'appaul, la plupart des lots n'ont pas de date de péremption : MariaDB partait des fiches de stock et
+relisait tous les lots de chaque produit, trois fois par appel (nombre, totaux, page). Les lots sont maintenant lus en
+premier (STRAIGHT_JOIN posé par l'inspecteur `OrdreLectureVentes`, requêtes des périmés seulement), et le nombre et
+les totaux en une seule requête. Le badge de la cloche reste un simple compte.
+
+| Copie d'appaul (requêtes SQL) | Avant | Après |
+|---|---|---|
+| Appel de l'écran : nombre + totaux + page | 806 + 773 + 872 ms | 23 + 20 ms |
+| Badge (6 mois) | 0,6 ms | 0,6 ms |
+
+| `laborex_audit`, appel de l'écran (médiane) | Avant | Après |
+|---|---|---|
+| Page 1 (à froid) | 57 ms (124 ms) | 14 ms (30 ms) |
+| Péremptions à 6 mois | 35 ms | 16 ms |
+| CSV | 24 ms | 11 ms |
+
+Test : `retours/test-perimes-lecture-2111.js` (13 cas contre l'ancienne requête : lots, ordre, nombre, totaux, badge,
+produits, CSV).

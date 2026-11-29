@@ -4,6 +4,7 @@
  *  - « Infos générales » : la colonne des etiquettes tient sur 3 lignes, comme les autres (libelles a gauche) ;
  *  - « Retour » et « ENTREE EN STOCK » au style des boutons de « Suivi dossier client » ;
  *  - apres l'entree : fenetre « Seuil de réserve atteint » avec « Imprimer » (impression sans onglet ni fenetre) ;
+ *    plan du 08/11, point 8 : le PDF de l'edition (jrxml) = la fenetre, ligne par ligne, cellule par cellule ;
  *  - « Ouvrir la suggestion » : la suggestion du bon (retour du 04/11, une suggestion par bon) ne contient que le
  *    produit du bon, sans bandeau de filtre ; l'autre produit reste dans la suggestion deja ouverte, intact ;
  *  - sans le droit « Gestion des réserves » : message clair, pas d'ouverture, « Imprimer » reste ;
@@ -14,6 +15,8 @@ const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const privilegeEssai = require('../support/privilege-essai');
+const { fichierEdition } = require('../support/editions');
+const fs = require('fs');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
@@ -80,7 +83,7 @@ function remettre() {
   const connexion = async (ctx) => {
     const p = await ctx.newPage();
     p.on('pageerror', (e) => err.push(e.message));
-    await p.goto('http://localhost:8080/prestige/security/index.html', { waitUntil: 'domcontentloaded' });
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.html', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 60000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app && Ext.ComponentQuery.query('navigation').length, null, { timeout: 90000 });
@@ -119,12 +122,45 @@ function remettre() {
     const f = await p.evaluate(() => { const w = Ext.ComponentQuery.query('reserveapresentree')[0];
       return { imprimer: !!w.down('#btnImprimer') && w.down('#btnImprimer').isVisible(), ouvrir: w.down('#btnOuvrirSuggestion').isVisible(), sansDroit: !!w.getEl().dom.querySelector('.rae-sans-droit') }; });
     ok('Fenêtre « Seuil de réserve atteint » : Imprimer et Ouvrir la suggestion', f.imprimer && f.ouvrir && !f.sansDroit, JSON.stringify(f));
+    /* plan du 10/11, point 2 : fenetre agrandie ; seuil mini rayon rouge gras, seuil maxi rayon bleu gras, quantite
+       proposee vert gras ; valeurs = fiche du produit (t_famille) et ligne de suggestion (t_suggestion_reserve_detail) */
+    const p2a = await p.evaluate(() => { const w = Ext.ComponentQuery.query('reserveapresentree')[0], g = w.down('#grilleReserve');
+      const n = g.getView().getNodes()[0];
+      const cell = (id) => { const c = g.down('#' + id), td = n.querySelector('.x-grid-cell-' + c.getItemId() + ' .x-grid-cell-inner'), b = td.querySelector('b');
+        return { texte: td.innerText.trim(), couleur: b ? getComputedStyle(b).color : '', gras: b ? Number(getComputedStyle(b).fontWeight) >= 600 : false }; };
+      return { suggestion: g.getStore().getAt(0).get('suggestionId'), largeur: w.getWidth(), hauteur: w.getHeight(), entetes: g.columns.filter((c) => !c.hidden).map((c) => c.text),
+        mini: cell('colSeuilMini'), maxi: cell('colSeuilMaxi'), qte: cell('colQuantite') }; });
+    const baseP = q(`SELECT CONCAT_WS('|', IFNULL(f.int_SEUIL_MINI_RAYON, ''), IFNULL(f.int_SEUIL_RESERVE, ''), d.int_QTE_PROPOSEE) FROM t_famille f`
+      + ` JOIN t_suggestion_reserve_detail d ON d.lg_FAMILLE_ID = f.lg_FAMILLE_ID JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID`
+      + ` WHERE f.lg_FAMILLE_ID = '${P}' AND s.lg_SUGGESTION_RESERVE_ID = '${p2a.suggestion}' LIMIT 1`).split('|');
+    ok('Point 2 : fenêtre agrandie (au moins 1 100 × 600 sur un écran de 1 600 × 950)', p2a.largeur >= 1100 && p2a.hauteur >= 600, p2a.largeur + ' × ' + p2a.hauteur);
+    ok('Point 2 : colonnes « Seuil mini rayon », « Seuil maxi rayon », « Quantité proposée » (plus de « Seuil » ni « À déplacer »)',
+      JSON.stringify(p2a.entetes) === JSON.stringify(['CIP', 'Produit', 'Sens', 'Rayon', 'Réserve', 'Seuil mini rayon', 'Seuil maxi rayon', 'Quantité proposée']), JSON.stringify(p2a.entetes));
+    ok('Point 2 : seuil mini rouge gras, seuil maxi bleu gras, quantité verte grasse',
+      p2a.mini.couleur === 'rgb(198, 40, 40)' && p2a.maxi.couleur === 'rgb(26, 95, 158)' && p2a.qte.couleur === 'rgb(46, 125, 50)' && p2a.mini.gras && p2a.maxi.gras && p2a.qte.gras, JSON.stringify(p2a));
+    ok('Point 2 : fenêtre = base (seuil mini et maxi de la fiche, quantité proposée de la suggestion du bon)',
+      baseP.length === 3 && p2a.mini.texte === baseP[0] && p2a.maxi.texte === baseP[1] && p2a.qte.texte === baseP[2] && baseP[0] === '1' && baseP[1] === String(STOCK),
+      JSON.stringify({ base: baseP, ecran: [p2a.mini.texte, p2a.maxi.texte, p2a.qte.texte] }));
     const avant = pages;
-    await p.evaluate(() => Ext.ComponentQuery.query('reserveapresentree #btnImprimer')[0].btnEl.dom.click());
+    const fenetre = await p.evaluate(() => Ext.ComponentQuery.query('reserveapresentree #grilleReserve')[0].getView().getNodes()
+      .map((n) => Array.from(n.querySelectorAll('td')).map((td) => td.innerText.trim())));
+    const [rep] = await Promise.all([p.waitForResponse((r) => /suggestion-reserve\/apres-entree\/pdf/.test(r.url()), { timeout: 60000 }),
+      p.evaluate(() => Ext.ComponentQuery.query('reserveapresentree #btnImprimer')[0].btnEl.dom.click())]);
+    const o = await rep.json().catch(() => ({}));
     await p.waitForTimeout(1500);
-    const imp = await p.evaluate(() => { const c = document.getElementById('rae-impression'); return c ? c.contentWindow.document.body.innerText : ''; });
+    const fpdf = o.url ? fichierEdition(o.url) : '';
+    const pdf = fpdf && fs.existsSync(fpdf) ? execFileSync('pdftotext', ['-raw', fpdf, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ') : '';
+    const cadre = await p.evaluate(() => { const c = document.getElementById('rae-impression'); return c ? c.getAttribute('src') : ''; });
     const nomP = q(`SELECT str_NAME FROM t_famille WHERE lg_FAMILLE_ID = '${P}'`);
-    ok('Imprimer : la liste (produit, à déplacer) part à l\'impression, sans onglet ni fenêtre', imp.includes(nomP) && /À déplacer/.test(imp) && pages === avant, imp.slice(0, 160));
+    ok('Imprimer : PDF de l\'édition (jrxml) envoyé à l\'impression par un cadre invisible, sans onglet ni fenêtre',
+      o.success === true && !!pdf && /rp_reserve_apres_entree/.test(o.url) && cadre === '..' + o.url && pages === avant, JSON.stringify({ o, cadre }));
+    /* rapprochement fenetre / PDF : chaque ligne de la fenetre, cellule par cellule, dans l'ordre */
+    /* seule difference admise : la fleche de l'ecran devient « » » dans le PDF (police WinAnsi sans fleche) */
+    const manquantes = fenetre.map((cellules) => cellules.map((c) => c.replace(/ → /g, ' » '))).filter((cellules) => { let k = 0; return !cellules.every((c) => { const x = pdf.indexOf(c, k); if (x < 0) { return false; } k = x + c.length; return true; }); });
+    ok(`PDF = fenêtre : ${fenetre.length} ligne(s), cellule par cellule (CIP, produit, sens, rayon, réserve, seuil mini, seuil maxi, quantité proposée), en-tête et titre`,
+      fenetre.length >= 1 && o.lignes === fenetre.length && manquantes.length === 0 && pdf.includes(nomP)
+      && /Seuil mini rayon/.test(pdf) && /Seuil maxi rayon/.test(pdf) && /Quantité proposée/.test(pdf) && !/À déplacer/.test(pdf)
+      && /SEUIL DE RÉSERVE ATTEINT/.test(pdf) && pdf.includes(fenetre.length + ' produit(s)'), JSON.stringify({ manquantes, debut: pdf.slice(0, 300) }));
 
     await p.evaluate(() => Ext.ComponentQuery.query('reserveapresentree #btnOuvrirSuggestion')[0].btnEl.dom.click());
     await p.waitForFunction(() => Ext.ComponentQuery.query('reservetraitementsuggestion').some((w) => w.win && w.win.isVisible() && !w.win.down('grid').getStore().isLoading()), null, { timeout: 30000 });

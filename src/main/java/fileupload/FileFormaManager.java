@@ -68,6 +68,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import toolkits.utils.jdom;
+import rest.service.correspondance.TraceImportGrossiste;
 import util.Constant;
 import util.DateConverter;
 import util.DateUtil;
@@ -362,7 +363,7 @@ public class FileFormaManager extends HttpServlet {
                     if (count > 0) {
                         int ligne = createOrderDetailViaCsv(order, cSVRecord.get(4), Integer.parseInt(cSVRecord.get(9)),
                                 Double.valueOf(cSVRecord.get(11)).intValue(), Integer.parseInt(cSVRecord.get(13)),
-                                Integer.parseInt(cSVRecord.get(10)), null, null);
+                                Integer.parseInt(cSVRecord.get(10)), null, null, cSVRecord.get(6));
                         i += ligne;
                         if (ligne == 0) {
                             OrderItem orderItem = new OrderItem().dateBl(cSVRecord.get(0))
@@ -437,9 +438,16 @@ public class FileFormaManager extends HttpServlet {
             case DPCI:
 
                 for (CSVRecord cSVRecord : parser) {
-                    int ligne = createOrderDetailViaCsv(order, cSVRecord.get(2), Integer.parseInt(cSVRecord.get(6)),
-                            Double.valueOf(cSVRecord.get(3)).intValue(), Double.valueOf(cSVRecord.get(4)).intValue(), 0,
-                            null, null);
+                    /*
+                     * Plan du 19/11, point 2 : une ligne dont le prix d'achat et le prix de vente valent 0 est une
+                     * ligne d'unites gratuites ; sa quantite va dans les UG, plus dans la quantite payee.
+                     */
+                    double paDpci = Double.parseDouble(cSVRecord.get(3));
+                    double pvDpci = Double.parseDouble(cSVRecord.get(4));
+                    int qteDpci = Integer.parseInt(cSVRecord.get(6));
+                    boolean ligneUg = CumulLigneImport.estLigneUgDpci(paDpci, pvDpci);
+                    int ligne = createOrderDetailViaCsv(order, cSVRecord.get(2), ligneUg ? 0 : qteDpci, (int) paDpci,
+                            (int) pvDpci, ligneUg ? qteDpci : 0, null, null, cSVRecord.get(1));
                     i += ligne;
                     if (ligne == 0) {
                         OrderItem orderItem = new OrderItem().refBl(cSVRecord.get(8)).cip(cSVRecord.get(2))
@@ -579,6 +587,40 @@ public class FileFormaManager extends HttpServlet {
 
     public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
             String numeroLot, String datePeremption) {
+        return createOrderDetailViaCsv(order, codeCip, qty, intPafDetail, pu, ug, numeroLot, datePeremption, null);
+    }
+
+    /**
+     * Correspondance grossistes (lot 2) : chaque ligne lue, reconnue ou non, garde son code et sa designation chez le
+     * grossiste (ligne_import_grossiste), dans la meme transaction que la ligne de commande.
+     */
+    /**
+     * Correspondance grossistes : la fiche VALIDEE par l'officine pour ce code chez le grossiste de la commande prime
+     * sur la recherche par code (CIP, EAN ou code article en debut de chaine). Null sans validation.
+     */
+    private TFamille familleValidee(TOrder order, String code) {
+        if (order.getLgGROSSISTEID() == null || code == null) {
+            return null;
+        }
+        try {
+            String id = TraceImportGrossiste.familleValidee(em, order.getLgGROSSISTEID().getLgGROSSISTEID(), code);
+            return id == null ? null : em.find(TFamille.class, id);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "import de commande : correspondances validees illisibles", e);
+            return null;
+        }
+    }
+
+    private void tracerLigne(TOrder order, String code, String designation, TFamille famille, TOrderDetail detail,
+            int qty, Integer prixAchat) {
+        TraceImportGrossiste.tracer(em, order.getLgORDERID(),
+                order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(), code,
+                designation, famille == null ? null : famille.getLgFAMILLEID(),
+                detail == null ? null : detail.getLgORDERDETAILID(), qty, prixAchat);
+    }
+
+    public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
+            String numeroLot, String datePeremption, String designation) {
         TOrderDetail oTOrderDetail;
         TFamille oTFamille = null;
         TFamilleGrossiste oTFamilleGrossiste = null;
@@ -591,41 +633,70 @@ public class FileFormaManager extends HttpServlet {
             } catch (Exception e) {
 
             }
+            TFamille validee = familleValidee(order, codeCip);
+            if (validee != null
+                    && (oTFamille == null || !validee.getLgFAMILLEID().equals(oTFamille.getLgFAMILLEID()))) {
+                oTFamille = validee;
+                oTFamilleGrossiste = null; // prix public : celui de la fiche validee
+            }
             if (oTFamille != null) {
                 oTOrderDetail = findFamilleInTOrderDetail(order.getLgORDERID(), oTFamille.getLgFAMILLEID());
                 if (oTOrderDetail == null) {
+                    /*
+                     * Plan du 19/11, point 2 (CumulLigneImport) : une ligne d'UG lue avant toute ligne payee garde le
+                     * prix d'achat de la fiche, jamais 0.
+                     */
+                    CumulLigneImport cumul = CumulLigneImport.premiere(qty, ug, intPafDetail, pu,
+                            oTFamilleGrossiste != null && oTFamilleGrossiste.getIntPAF() != null
+                                    ? oTFamilleGrossiste.getIntPAF()
+                                    : java.util.Objects.requireNonNullElse(oTFamille.getIntPAF(), 0),
+                            oTFamilleGrossiste != null ? oTFamilleGrossiste.getIntPRICE() : oTFamille.getIntPRICE());
                     oTOrderDetail = new TOrderDetail();
                     oTOrderDetail.setLgORDERDETAILID(RandomStringUtils.randomAlphanumeric(20));
                     oTOrderDetail.setLgORDERID(order);
                     oTOrderDetail.setLgFAMILLEID(oTFamille);
                     oTOrderDetail.setLgGROSSISTEID(order.getLgGROSSISTEID());
-                    oTOrderDetail.setIntNUMBER(qty);
-                    oTOrderDetail.setIntQTEREPGROSSISTE(qty);
+                    oTOrderDetail.setIntNUMBER(cumul.getQuantite());
+                    oTOrderDetail.setIntQTEREPGROSSISTE(cumul.getQuantite());
                     oTOrderDetail.setIntQTEMANQUANT(0);
-                    oTOrderDetail.setIntPRICE(qty * intPafDetail);
-                    oTOrderDetail.setIntPRICEDETAIL((pu == 0 ? oTFamilleGrossiste.getIntPRICE() : pu));
-                    oTOrderDetail.setIntPAFDETAIL(intPafDetail);
+                    oTOrderDetail.setIntPRICE(cumul.getMontant());
+                    oTOrderDetail.setIntPRICEDETAIL(cumul.getPrixVente());
+                    oTOrderDetail.setIntPAFDETAIL(cumul.getPrixAchat());
                     oTOrderDetail.setPrixAchat(oTOrderDetail.getIntPAFDETAIL());
                     oTOrderDetail.setStrSTATUT(Constant.STATUT_IS_PROGRESS);
                     oTOrderDetail.setDtCREATED(order.getDtCREATED());
-                    oTOrderDetail.setUg(ug);
+                    oTOrderDetail.setUg(cumul.getUg());
                     oTOrderDetail.setDtUPDATED(oTOrderDetail.getDtCREATED());
-                    addLot(oTOrderDetail, qty, numeroLot, datePeremption);
+                    addLot(oTOrderDetail, qty, ug, numeroLot, datePeremption);
                     em.persist(oTOrderDetail);
                 } else {
-                    oTOrderDetail.setUg(oTOrderDetail.getUg() + ug);
-                    oTOrderDetail.setIntNUMBER(oTOrderDetail.getIntNUMBER() + qty);
+                    /*
+                     * Plan du 19/11, point 2 : une ligne d'UG ne remet plus le montant a 0 (NEULORA, NEUTROCOLD) et ses
+                     * unites vont dans les UG ; les lignes payees s'additionnent.
+                     */
+                    CumulLigneImport cumul = CumulLigneImport
+                            .existant(oTOrderDetail.getIntNUMBER(), oTOrderDetail.getUg(),
+                                    java.util.Objects.requireNonNullElse(oTOrderDetail.getIntPAFDETAIL(), 0),
+                                    java.util.Objects.requireNonNullElse(oTOrderDetail.getIntPRICEDETAIL(), 0),
+                                    java.util.Objects.requireNonNullElse(oTOrderDetail.getIntPRICE(), 0))
+                            .ajouter(qty, ug, intPafDetail, pu);
+                    oTOrderDetail.setUg(cumul.getUg());
+                    oTOrderDetail.setIntNUMBER(cumul.getQuantite());
                     oTOrderDetail.setIntQTEMANQUANT(0);
-                    oTOrderDetail.setIntPRICE(oTOrderDetail.getIntNUMBER() * intPafDetail);
+                    oTOrderDetail.setIntPRICE(cumul.getMontant());
+                    oTOrderDetail.setIntPAFDETAIL(cumul.getPrixAchat());
+                    oTOrderDetail.setPrixAchat(cumul.getPrixAchat());
+                    oTOrderDetail.setIntPRICEDETAIL(cumul.getPrixVente());
                     oTOrderDetail.setIntQTEREPGROSSISTE(oTOrderDetail.getIntNUMBER());
-                    addLot(oTOrderDetail, qty, numeroLot, datePeremption);
+                    addLot(oTOrderDetail, qty, ug, numeroLot, datePeremption);
                     em.merge(oTOrderDetail);
 
                 }
+                tracerLigne(order, codeCip, designation, oTFamille, oTOrderDetail, qty > 0 ? qty : ug, intPafDetail);
                 return 1;
 
             } else {
-
+                tracerLigne(order, codeCip, designation, null, null, qty, intPafDetail);
                 return 0;
             }
         } catch (Exception e) {
@@ -635,8 +706,9 @@ public class FileFormaManager extends HttpServlet {
         }
     }
 
-    private void addLot(TOrderDetail orderDetail, int qty, String numeroLot, String datePeremption) {
-        orderDetail.getLots().add(new OrderDetailLot(numeroLot, datePeremption, qty));
+    /* retour du 11/11 : un produit repete dans le fichier ne cree pas un second lot identique (LotsImport) */
+    private void addLot(TOrderDetail orderDetail, int qty, int ug, String numeroLot, String datePeremption) {
+        LotsImport.ajouter(orderDetail.getLots(), numeroLot, datePeremption, qty, ug);
     }
 
     public TFamilleGrossiste getTFamilleGrossiste(String codeCip) {
@@ -775,6 +847,10 @@ public class FileFormaManager extends HttpServlet {
             if (oTFamille == null) {
                 oTFamille = findByCodeCipOrEan(codeCip.trim());
             }
+            TFamille validee = familleValidee(order, codeCip);
+            if (validee != null) {
+                oTFamille = validee;
+            }
             if (oTFamille != null) {
                 oTOrderDetail = findFamilleInTOrderDetail(order.getLgORDERID(), oTFamille.getLgFAMILLEID());
                 if (oTOrderDetail == null) {
@@ -806,10 +882,11 @@ public class FileFormaManager extends HttpServlet {
                     em.merge(oTOrderDetail);
 
                 }
+                tracerLigne(order, codeCip, null, oTFamille, oTOrderDetail, qty, prixAchat);
                 return 1;
 
             } else {
-
+                tracerLigne(order, codeCip, null, null, null, qty, prixAchat);
                 return 0;
             }
         } catch (NoResultException e) {
@@ -846,7 +923,7 @@ public class FileFormaManager extends HttpServlet {
     private int buildOrderDetailFromLaborexRecord(TOrder order, CSVRecord cSVRecord) {
         return createOrderDetailViaCsv(order, cSVRecord.get(3), Integer.parseInt(cSVRecord.get(7)),
                 Double.valueOf(cSVRecord.get(8)).intValue(), Double.valueOf(cSVRecord.get(9)).intValue(),
-                Integer.parseInt(cSVRecord.get(6)), null, null);
+                Integer.parseInt(cSVRecord.get(6)), null, null, cSVRecord.get(4));
     }
 
     private void buildOrderItemFromLaborexRecord(CSVRecord cSVRecord) {

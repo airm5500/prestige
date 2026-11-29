@@ -83,13 +83,16 @@ class CadrageTicketTest {
     void starRienAuDelaDeLaZoneDuPilote() {
         int[] e = encre(80, 0, DROITE_STAR);
         assertTrue(e[1] > 0, "rien n'est dessine");
-        assertTrue(e[0] >= 0, "debut " + e[0]);
+        // photos du 05/11 : a 0 pt puis a 5 pt, la Star coupait le bord gauche ; le ticket garde son depart (9 pt) et
+        // se reduit pour finir avant la limite du pilote
+        assertTrue(e[0] >= 9, "coupe a gauche : debut a " + e[0] + " pt (le depart reste a 9 pt)");
         assertTrue(e[1] <= DROITE_STAR, "coupe a droite : fin a " + e[1] + " pt pour une zone de " + DROITE_STAR);
     }
 
     @Test
     void starAvecDebutDImprimanteRienAuDelaNonPlus() {
         int[] e = encre(80, 15, DROITE_STAR);
+        assertTrue(e[0] >= 24, "debut a " + e[0] + " pt (9 + 15)");
         assertTrue(e[1] > 0 && e[1] <= DROITE_STAR, "fin a " + e[1] + " pt");
     }
 

@@ -24,10 +24,30 @@ Ext.define('testextjs.view.notification.WhatsAppComptes', {
             emptyText: aide ? 'non défini : ' + aide : 'non défini', aide: aide, itemId: name};
     },
 
+    /**
+     * Plan du 09/11, point 13 : indicateur de l'evolution d'un envoi. Quatre pastilles (prepare, envoye, distribue, lu),
+     * allumees jusqu'a l'etape atteinte ; un echec est en rouge ; un lien wa.me n'a que deux etapes (prepare, ouvert).
+     */
+    suivi: function (statut, etapes, etat) {
+        var lien = statut === 'OUVERT', echec = statut === 'ECHEC';
+        var noms = lien ? ['Préparé', 'Lien ouvert'] : ['Préparé', 'Envoyé', 'Distribué', 'Lu'];
+        var couleurs = ['#85929e', '#85c1e9', '#2471a3', '#1e8449'];
+        var h = '<span class="wa-suivi" data-statut="' + Ext.String.htmlEncode(statut || '') + '" data-etapes="' + (etapes || 0) + '">';
+        for (var i = 0; i < noms.length; i++) {
+            var allume = !echec && i < etapes;
+            var c = echec ? (i === 0 ? '#c0392b' : '#e5e8e8') : (allume ? (lien && i === 1 ? '#2471a3' : couleurs[i]) : '#e5e8e8');
+            h += '<span class="wa-etape' + (allume ? ' wa-etape-faite' : '') + '" title="' + noms[i] + '" style="display:inline-block;width:10px;height:10px;'
+                    + 'border-radius:5px;margin-right:3px;vertical-align:middle;background:' + c + '"></span>';
+        }
+        var tc = echec ? '#c0392b' : (statut === 'LU' ? '#1e8449' : (statut === 'DELIVRE' ? '#2471a3' : '#555'));
+        return h + ' <b class="wa-etat" style="color:' + tc + ';vertical-align:middle">' + Ext.String.htmlEncode(etat || '') + '</b></span>';
+    },
+
     initComponent: function () {
         var me = this;
         var journal = Ext.create('Ext.data.Store', {
-            fields: ['date', 'maj', 'mode', 'simule', 'statut', 'erreur', 'repliSms', 'telephone', 'client', 'essai'],
+            fields: ['date', 'maj', 'mode', 'simule', 'statut', 'erreur', 'repliSms', 'telephone', 'client', 'essai',
+                'origine', 'origineLibelle', 'utilisateur', 'etapes', 'etat'],
             proxy: {type: 'ajax', url: '../api/v1/whatsapp/journal', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
         });
         var section = function (titre, items) {
@@ -78,10 +98,17 @@ Ext.define('testextjs.view.notification.WhatsAppComptes', {
                                     me.secret('webJeton', 'Jeton partagé', 'JETON du fichier config.json du service'),
                                     {xtype: 'displayfield', fieldLabel: 'Avertissement',
                                         value: '<span style="color:#b9770e">Débit lent conseillé : un numéro qui envoie trop vite peut être bloqué par WhatsApp. Pour les tests et les faibles volumes.</span>'},
-                                    {xtype: 'button', text: 'Enregistrer le compte Web', itemId: 'btnEnregistrerWEB', cls: 'fen-btn-principal',
-                                        handler: function () {
-                                            me.enregistrer('WEB');
-                                        }}
+                                    {xtype: 'container', layout: 'hbox', items: [
+                                            {xtype: 'button', text: 'Enregistrer le compte Web', itemId: 'btnEnregistrerWEB', cls: 'fen-btn-principal',
+                                                handler: function () {
+                                                    me.enregistrer('WEB');
+                                                }},
+                                            /* plan avoir du 08/11, point 9 : fenetre de consultation (rien n'y est modifie) */
+                                            {xtype: 'button', text: 'Configuration détaillée', itemId: 'btnConfigurationWeb', margin: '0 0 0 8',
+                                                tooltip: 'Mode de démarrage, état, port, dossier, journaux et étapes de chaque mode',
+                                                handler: function () {
+                                                    me.configurationDetaillee();
+                                                }}]}
                                 ])]
                         }]
                 }, section('Mode par défaut et essai', [{
@@ -115,10 +142,18 @@ Ext.define('testextjs.view.notification.WhatsAppComptes', {
                                 return r.get('essai') ? '<i>essai</i>' : Ext.String.htmlEncode(v || '');
                             }},
                         {text: 'Téléphone', dataIndex: 'telephone', width: 110},
-                        {text: 'Mode', dataIndex: 'mode', width: 60},
-                        {text: 'Statut', dataIndex: 'statut', width: 90, renderer: function (v) {
-                                var c = {SIMULE: '#7f8c8d', ENVOYE: '#2980b9', DELIVRE: '#27ae60', LU: '#1e8449', ECHEC: '#c0392b'}[v] || '#555';
-                                return '<b style="color:' + c + '">' + ({SIMULE: 'simulé', ENVOYE: 'envoyé', DELIVRE: 'délivré', LU: 'lu', ECHEC: 'échec'}[v] || v) + '</b>';
+                        /* plan du 09/11, point 13 : origine de l'envoi et utilisateur qui l'a declenche */
+                        {text: 'Origine', dataIndex: 'origineLibelle', width: 95, renderer: function (v, m, r) {
+                                return '<span class="wa-origine" data-origine="' + Ext.String.htmlEncode(r.get('origine') || '') + '">'
+                                        + Ext.String.htmlEncode(v || '') + '</span>';
+                            }},
+                        {text: 'Utilisateur', dataIndex: 'utilisateur', width: 120, renderer: function (v) {
+                                return Ext.String.htmlEncode(v || '');
+                            }},
+                        {text: 'Mode', dataIndex: 'mode', width: 55},
+                        /* plan du 09/11, point 13 : suivi de l'envoi (prepare, envoye, distribue, lu ; echec) */
+                        {text: 'Suivi', dataIndex: 'statut', width: 190, renderer: function (v, m, r) {
+                                return me.suivi(r.get('statut'), r.get('etapes'), r.get('etat'));
                             }},
                         {text: 'Repli SMS', dataIndex: 'repliSms', width: 75, renderer: function (v) {
                                 return v ? 'oui' : '';
@@ -579,6 +614,53 @@ Ext.define('testextjs.view.notification.WhatsAppComptes', {
                         }}]});
         }
         zone.show();
+    },
+
+    /*
+     * Plan avoir du 08/11, point 9 : configuration detaillee du service WhatsApp Web, en consultation. Mode de demarrage
+     * (1 : service Windows prestige-whatsapp, 2 : lancement direct par demarrer.bat), etat, port, dossier, journaux et
+     * etapes de chaque mode. Le serveur ne renvoie aucun jeton.
+     */
+    configurationDetaillee: function () {
+        var me = this;
+        me.appel('GET', '../api/v1/whatsapp/web/configuration', null, function (c) {
+            var ligne = function (cle, libelle, valeur) {
+                return '<tr><th>' + libelle + '</th><td data-cle="' + cle + '">' + (valeur === null || valeur === undefined || valeur === '' ? '—' : me.esc(valeur)) + '</td></tr>';
+            };
+            var etapes = function (mode, titre, liste) {
+                var h = '<div class="wa-cfg-mode' + (c.mode === mode ? ' wa-cfg-actif' : '') + '" data-mode="' + mode + '"><b>' + mode + '. ' + titre
+                        + (c.mode === mode ? ' (mode utilisé)' : '') + '</b><ol>';
+                Ext.each(liste || [], function (e) {
+                    h += '<li>' + me.esc(e) + '</li>';
+                });
+                return h + '</ol></div>';
+            };
+            var s = c.serviceWindows || {};
+            var html = '<table class="wa-cfg">'
+                    + ligne('mode', 'Mode de démarrage', c.mode + ' : ' + c.modeLibelle)
+                    + ligne('etat', 'État du service', c.etatLibelle + (c.etatMessage ? ' — ' + c.etatMessage : ''))
+                    + ligne('adresse', 'Adresse', c.adresse)
+                    + ligne('port', 'Port', c.port)
+                    + ligne('dossier', 'Dossier du service', c.dossier)
+                    + ligne('demarrage', 'Démarrage par', c.demarrage)
+                    + ligne('journaux', 'Journaux', c.journaux)
+                    + ligne('serviceWindows', 'Service Windows', s.installe ? s.nom + ' installé' + (s.etat ? ' (' + s.etat + ')' : '') + (s.dossier ? ' — ' + s.dossier : '') : 'non installé')
+                    + '</table>'
+                    + etapes(1, 'Par service Windows (prestige-whatsapp, WinSW) : démarre avec Windows, sans fenêtre', c.etapesService)
+                    + etapes(2, 'Par lancement direct (demarrer.bat)', c.etapesDirect);
+            Ext.create('Ext.window.Window', {
+                title: 'Configuration détaillée du service WhatsApp Web', itemId: 'fenConfigurationWeb', modal: true,
+                width: Math.min(820, Ext.getBody().getViewSize().width - 20), maxHeight: Ext.getBody().getViewSize().height - 40,
+                autoScroll: true, bodyPadding: 12,
+                items: [{xtype: 'component', itemId: 'contenuConfigurationWeb', html: '<style>.wa-cfg{border-collapse:collapse;width:100%;margin-bottom:10px}'
+                                + '.wa-cfg th{text-align:left;width:180px;padding:4px 8px;background:#f4f6f7;vertical-align:top}.wa-cfg td{padding:4px 8px;word-break:break-all}'
+                                + '.wa-cfg-mode{border:1px solid #d5d8dc;border-radius:4px;padding:6px 10px;margin-top:8px}.wa-cfg-actif{border-color:#1e8449;background:#f4fbf6}'
+                                + '.wa-cfg-mode ol{margin:6px 0 0 18px;padding:0}</style>' + html}],
+                buttons: [{text: 'Fermer', itemId: 'btnFermerConfigurationWeb', handler: function (b) {
+                            b.up('window').close();
+                        }}]
+            }).show();
+        });
     },
 
     enregistrer: function (mode) {

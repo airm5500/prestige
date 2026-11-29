@@ -115,7 +115,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
             /* 'NEGATIF' : articles dont la quantite retenue par l'inventaire est encore negative.
              * Une ligne non comptee porte toujours le stock machine du depart : ces articles
              * resteront en stock negatif si l'inventaire est cloture en l'etat. */
-            data: [{str_TYPE: 'ALL', str_desc: 'Tous'}, {str_TYPE: 'MANQUANT', str_desc: 'Articles manquants'}, {str_TYPE: 'SURPLUS', str_desc: 'Articles surplus'}, {str_TYPE: 'MANQUANTSURPLUS', str_desc: 'Tous les ecarts'}, {str_TYPE: 'ALERTE', str_desc: 'Articles alertes'}, {str_TYPE: 'TOUCHE', str_desc: 'Articles inventoriés'}, {str_TYPE: 'NONTOUCHE', str_desc: 'Articles non inventoriés'}, {str_TYPE: 'NEGATIF', str_desc: 'Articles encore négatifs'}]
+            data: [{str_TYPE: 'ALL', str_desc: 'Tous'}, {str_TYPE: 'MANQUANT', str_desc: 'Articles manquants'}, {str_TYPE: 'SURPLUS', str_desc: 'Articles surplus'}, {str_TYPE: 'MANQUANTSURPLUS', str_desc: 'Tous les ecarts'}, {str_TYPE: 'ALERTE', str_desc: 'Articles alertes'}, {str_TYPE: 'TOUCHE', str_desc: 'Articles inventoriés'}, {str_TYPE: 'NONTOUCHE', str_desc: 'Articles non inventoriés'}, {str_TYPE: 'NEGATIF', str_desc: 'Articles encore négatifs'}, {str_TYPE: 'PAF_SUP_PV', str_desc: 'Prix achat > prix vente'}, {str_TYPE: 'VENDUS_APRES', str_desc: 'Vendus après la création de l\'inventaire'}]
         });
 
         var store_grossiste = new Ext.data.Store({
@@ -662,7 +662,24 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                         return v;
                                     },
 
-                                    sortable: true}
+                                    sortable: true},
+                                {
+                                    /* plan du 09/11, point 12 : quantite vendue depuis la creation de l'inventaire,
+                                       affichee seulement avec le filtre « Vendus après la création de l'inventaire » */
+                                    header: 'Vendus depuis',
+                                    itemId: 'colVendusDepuis',
+                                    tooltip: 'Quantité vendue (ventes encaissées, non annulées) depuis la création de l\'inventaire',
+                                    hidden: true,
+                                    hideable: false,
+                                    sortable: false,
+                                    flex: 1,
+                                    tdCls: 'inv-cell-big',
+                                    align: 'right',
+                                    renderer: function (v, m, r) {
+                                        var n = r.raw ? r.raw.int_VENDU_DEPUIS : null;
+                                        return (n === null || n === undefined) ? '' : n;
+                                    }
+                                }
                             ]),
                             tbar: [
                                 {
@@ -703,9 +720,13 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
 
                                             var OGridStore = Ext.getCmp('gridpanelInventaireID').getStore();
 
+                                            var colVendus = Ext.getCmp('gridpanelInventaireID').down('#colVendusDepuis');
+                                            if (colVendus) {
+                                                colVendus.setVisible(value === 'VENDUS_APRES');
+                                            }
                                             OGridStore.getProxy().url = url_services_data_inventaire_famille + "&str_TYPE=" + value + "&search_value=" + rechecher + "&lg_FAMILLEARTICLE_ID=" + lg_FAMILLEARTICLE_ID + "&lg_ZONE_GEO_ID=" + lg_ZONE_GEO_ID + "&lg_GROSSISTE_ID=" + lg_GROSSISTE_ID + "&lg_USER_ID=" + lg_USER_ID;
 
-                                            OGridStore.load();
+                                            /* plan du 19/11, point 4 : une seule requete (load() puis loadPage(1) en envoyaient deux) */
                                             OGridStore.loadPage(1);
 //                                           
                                         }
@@ -745,7 +766,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                             }
                                             var OGridStore = Ext.getCmp('gridpanelInventaireID').getStore();
                                             OGridStore.getProxy().url = url_services_data_inventaire_famille + "&str_TYPE=" + str_TYPE + "&search_value=" + rechecher + "&lg_FAMILLEARTICLE_ID=" + value + "&lg_ZONE_GEO_ID=" + lg_ZONE_GEO_ID + "&lg_GROSSISTE_ID=" + lg_GROSSISTE_ID + "&lg_USER_ID=" + lg_USER_ID;
-                                            OGridStore.load();
+                                            /* plan du 19/11, point 4 : une seule requete (load() puis loadPage(1) en envoyaient deux) */
                                             OGridStore.loadPage(1);
                                         }
                                     }
@@ -789,7 +810,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                             }
                                             var OGridStore = Ext.getCmp('gridpanelInventaireID').getStore();
                                             OGridStore.getProxy().url = url_services_data_inventaire_famille + "&str_TYPE=" + str_TYPE + "&search_value=" + rechecher + "&lg_FAMILLEARTICLE_ID=" + lg_FAMILLEARTICLE_ID + "&lg_ZONE_GEO_ID=" + value + "&lg_GROSSISTE_ID=" + lg_GROSSISTE_ID + "&lg_USER_ID=" + lg_USER_ID;
-                                            OGridStore.load();
+                                            /* plan du 19/11, point 4 : une seule requete (load() puis loadPage(1) en envoyaient deux) */
                                             OGridStore.loadPage(1);
                                         }
                                     }
@@ -828,7 +849,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                             }
                                             var OGridStore = Ext.getCmp('gridpanelInventaireID').getStore();
                                             OGridStore.getProxy().url = url_services_data_inventaire_famille + "&str_TYPE=" + str_TYPE + "&search_value=" + rechecher + "&lg_FAMILLEARTICLE_ID=" + lg_FAMILLEARTICLE_ID + "&lg_ZONE_GEO_ID=" + lg_ZONE_GEO_ID + "&lg_GROSSISTE_ID=" + value + "&lg_USER_ID=" + lg_USER_ID;
-                                            OGridStore.load();
+                                            /* plan du 19/11, point 4 : une seule requete (load() puis loadPage(1) en envoyaient deux) */
                                             OGridStore.loadPage(1);
                                         }
                                     }
@@ -868,7 +889,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                             }
                                             var OGridStore = Ext.getCmp('gridpanelInventaireID').getStore();
                                             OGridStore.getProxy().url = url_services_data_inventaire_famille + "&str_TYPE=" + str_TYPE + "&search_value=" + rechecher + "&lg_FAMILLEARTICLE_ID=" + lg_FAMILLEARTICLE_ID + "&lg_ZONE_GEO_ID=" + lg_ZONE_GEO_ID + "&lg_GROSSISTE_ID=" + lg_GROSSISTE_ID + "&lg_USER_ID=" + value;
-                                            OGridStore.load();
+                                            /* plan du 19/11, point 4 : une seule requete (load() puis loadPage(1) en envoyaient deux) */
                                             OGridStore.loadPage(1);
                                         }
                                     }
@@ -934,6 +955,26 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                         setValue: function (val) {
                                             this.toggle(val === true);
                                             return this;
+                                        }
+                                    }, {
+                                        /* plan du 21/11, point 12 : stock reserve sur la liste des ecarts, lu au
+                                         * moment de l'impression (edition servie par l'API REST) */
+                                        xtype: 'button',
+                                        id: 'chk_show_reserve_print',
+                                        enableToggle: true,
+                                        pressed: false,
+                                        icon: 'resources/images/icons/fam/cross.gif',
+                                        text: '<span style="color:#0000CC;font-weight:bold;">Afficher réserve : NON</span>',
+                                        tooltip: 'Ajoute la colonne « Stock réserve » à la liste des écarts : le stock en réserve '
+                                                + 'au moment de l\'impression.',
+                                        toggleHandler: function (btn, pressed) {
+                                            btn.setIcon(pressed ? 'resources/images/icons/fam/accept.png'
+                                                    : 'resources/images/icons/fam/cross.gif');
+                                            btn.setText('<span style="color:#0000CC;font-weight:bold;">Afficher réserve : '
+                                                    + (pressed ? 'OUI' : 'NON') + '</span>');
+                                        },
+                                        getValue: function () {
+                                            return this.pressed === true;
                                         }
                                     }, '-'],
                                 listeners: {
@@ -1159,9 +1200,11 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
 
 
 
-        if (my_view_title === "Modification de la fiche d'inventaire") {
+        /* plan avoir du 08/11, point 8 : la fiche s'ouvre sous le titre « Ouvrir l'inventaire » ; l'ancien libelle
+           reste reconnu (appels plus anciens, tests) et s'affiche desormais lui aussi « Ouvrir l'inventaire ». */
+        if (my_view_title === "Ouvrir l'inventaire" || my_view_title === "Modification de la fiche d'inventaire") {
 
-            this.title = my_view_title + " ::  " + this.getOdatasource().str_NAME;
+            this.title = "Ouvrir l'inventaire ::  " + this.getOdatasource().str_NAME;
             ref = this.getOdatasource().lg_INVENTAIRE_ID;
         }
 
@@ -1372,6 +1415,26 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         }
         var chkShowStock = Ext.getCmp('chk_show_stock_print');
         p.showStock = (chkShowStock && chkShowStock.getValue()) ? 'true' : 'false';
+        /* plan du 08/11, point 17 : le filtre « Prix achat > prix vente » s'imprime par le service REST, avec les
+           lignes memes de l'ecran (le modele de l'officine ne connait pas ce filtre) */
+        /* plan du 09/11, point 12 : « Vendus après la création de l'inventaire », meme service REST */
+        if (p.str_TYPE === 'PAF_SUP_PV' || p.str_TYPE === 'VENDUS_APRES') {
+            Ext.Ajax.request({url: '../api/v1/inventaire/filtre/pdf', method: 'GET', params: p, timeout: 240000,
+                success: function (r) {
+                    var o = Ext.decode(r.responseText, true) || {};
+                    if (o.success && o.url) {
+                        window.open('..' + o.url, '_blank');
+                    } else if (window.PrestigeToast) {
+                        PrestigeToast.afficher(o.msg || 'Le PDF n’a pas pu être généré.', {niveau: 'erreur', titre: 'Impression'});
+                    }
+                },
+                failure: function (r) {
+                    if (window.PrestigeToast) {
+                        PrestigeToast.afficher('Le serveur n’a pas répondu (' + r.status + ').', {niveau: 'erreur', titre: 'Impression'});
+                    }
+                }});
+            return;
+        }
         var linkUrl = '../webservices/stockmanagement/inventaire/ws_generate_pdf_filtre.jsp?'
                 + Ext.Object.toQueryString(p);
         window.open(linkUrl);
@@ -1456,7 +1519,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                         fn: function () {
                             // Recharger le store et fermer la fenêtre
                             var OGridStore = Ext.getCmp('gridpanelInventaireID').getStore();
-                            OGridStore.load();
+                            /* plan du 19/11, point 4 : une seule requete (load() puis loadPage(1) en envoyaient deux) */
                             OGridStore.loadPage(1);
                             fenetre.close();
 
@@ -1699,6 +1762,14 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         var chkShowStock = Ext.getCmp('chk_show_stock_print');
         var showStock = (chkShowStock && chkShowStock.getValue()) ? 'true' : 'false';
         var linkUrl = url_services_pdf_fiche_inventaire + '?lg_INVENTAIRE_ID=' + ref + "&str_NAME_FILE=" + str_NAME_FILE + '&P_ZONE_ID=' + P_ZONE_ID + '&P_FAMILLEARTICLE_ID=' + P_FAMILLEARTICLE_ID + '&P_GROSSISTE_ID=' + P_GROSSISTE_ID + "&str_FILTER=" + str_FILTER + "&lg_USER_ID=" + lg_USER_ID + "&showStock=" + showStock;
+        /* plan du 21/11, point 12 : « Afficher réserve : OUI » -> liste des ecarts par l'API REST, avec la colonne du
+         * stock reserve au moment de l'impression ; sans la reserve, l'edition reste celle d'avant */
+        var chkShowReserve = Ext.getCmp('chk_show_reserve_print');
+        if (str_NAME_FILE === "ecart" && chkShowReserve && chkShowReserve.getValue()) {
+            linkUrl = '../api/v1/inventaire/ecarts/pdf?' + Ext.Object.toQueryString({lg_INVENTAIRE_ID: ref,
+                P_ZONE_ID: P_ZONE_ID || '', P_FAMILLEARTICLE_ID: P_FAMILLEARTICLE_ID || '', P_GROSSISTE_ID: P_GROSSISTE_ID || '',
+                str_FILTER: str_FILTER || '', lg_USER_ID: lg_USER_ID || '', showStock: showStock, showReserve: 'true'});
+        }
         if (str_NAME_FILE === "alerte") {
 
             linkUrl = url_services_pdf_fiche_inventaire + '?lg_INVENTAIRE_ID=' + ref + "&str_NAME_FILE=" + str_NAME_FILE + "&P_ALERTE=" + KEY_MAX_VALUE_INVENTAIRE + '&P_ZONE_ID=' + P_ZONE_ID + '&P_FAMILLEARTICLE_ID=' + P_FAMILLEARTICLE_ID + '&P_GROSSISTE_ID=' + P_GROSSISTE_ID + "&lg_USER_ID=" + lg_USER_ID + "&showStock=" + showStock;

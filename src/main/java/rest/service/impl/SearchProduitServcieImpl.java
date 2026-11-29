@@ -116,6 +116,36 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
     }
 
     /**
+     * Retour du 22/11 (lot 9) : auteur de la creation d'un article, lu sur la notification « Ajout de nouveau produit »
+     * (type 21, entity_ref = l'article) ecrite a chaque creation, par la fiche comme par les commandes ; a defaut (les
+     * notifications ne sont pas gardees), la ligne du journal de la creation (voir {@link CreateurArticle}). Vide pour
+     * un article importe ou cree avant le journal.
+     */
+    public String createurArticle(String familleId) {
+        try {
+            /* retours du 23/11 : notification, sinon journal (les notifications ne sont pas gardees) */
+            @SuppressWarnings("unchecked")
+            List<Object[]> r = em.createNativeQuery(
+                    "SELECT f.int_CIP, f.str_NAME, f.dt_CREATED FROM t_famille f" + " WHERE f.lg_FAMILLE_ID = ?1")
+                    .setParameter(1, familleId).getResultList();
+            if (r.isEmpty()) {
+                return "";
+            }
+            Object[] l = r.get(0);
+            return StringUtils
+                    .trimToEmpty(
+                            CreateurArticle
+                                    .auteurs(em,
+                                            java.util.Collections.singletonList(new CreateurArticle.Fiche(familleId,
+                                                    (String) l[0], (String) l[1], (java.util.Date) l[2])))
+                                    .get(familleId));
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Auteur de la creation de l'article non lu", e);
+            return "";
+        }
+    }
+
+    /**
      * Apercu d'un article pour le bandeau de la fiche article : consommation mensuelle sur 13 mois (les douze
      * precedents plus le mois en cours, pour qu'un debut d'annee garde une annee complete de recul), lots dont la
      * peremption approche, et les reperes de gestion (derniere vente, derniere entree avec sa quantite et son
@@ -134,6 +164,10 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             }
             o.put("cip", t.getIntCIP() != null ? t.getIntCIP() : "");
             o.put("nom", t.getStrNAME() != null ? t.getStrNAME() : "");
+            /* retour du 22/11 (lot 9) : date de creation de la fiche et son auteur, comme dans le detail */
+            o.put("creeLe", t.getDtCREATED() == null ? ""
+                    : new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(t.getDtCREATED()));
+            o.put("creePar", createurArticle(produitId));
             o.put("classe", abcLettre(t.getLgCLASSEABCID()));
             o.put("tva", t.getLgCODETVAID() != null && t.getLgCODETVAID().getStrNAME() != null
                     ? t.getLgCODETVAID().getStrNAME() : "");
@@ -257,17 +291,7 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             // compris. C'est maintenant la date de MISE EN STOCK, et seulement pour un BL entre en stock : celle du
             // mouvement « entree en stock » de la ligne (jamais modifie ensuite), a defaut la date de cloture du BL.
             // La date du BL suit, en second.
-            Query qe = em.createNativeQuery("SELECT x.entree, x.dateBl, x.qte, x.grossiste FROM ("
-                    + "SELECT IFNULL((SELECT MAX(h.createdAt) FROM hmvtproduit h WHERE h.pkey = bld.lg_BON_LIVRAISON_DETAIL "
-                    + "AND h.typeMvt = '01'), bl.dt_UPDATED) AS entree, bl.dt_DATE_LIVRAISON AS dateBl, "
-                    + "bld.int_QTE_RECUE AS qte, g.str_LIBELLE AS grossiste " + "FROM t_bon_livraison_detail bld "
-                    + "INNER JOIN t_bon_livraison bl ON bl.lg_BON_LIVRAISON_ID = bld.lg_BON_LIVRAISON_ID "
-                    + "LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = bld.lg_GROSSISTE_ID "
-                    + "WHERE bld.lg_FAMILLE_ID = ?1 AND bl.str_STATUT = 'is_Closed') x "
-                    + "WHERE x.entree IS NOT NULL ORDER BY x.entree DESC");
-            qe.setParameter(1, produitId);
-            qe.setMaxResults(1);
-            List<Object[]> entrees = qe.getResultList();
+            List<Object[]> entrees = derniereEntree(produitId);
             if (!entrees.isEmpty()) {
                 Object[] e = entrees.get(0);
                 if (e[0] != null) {
@@ -415,13 +439,48 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
         }
     }
 
+    /*
+     * Plan du 19/11, point 6 b : les huit droits de la fiche en UNE lecture. La procedure
+     * proc_getprivilege_user_for_product recreait a chaque appel une table temporaire (DROP puis CREATE TEMPORARY
+     * TABLE, fichiers sur disque sous Windows), puis huit lectures et une insertion. Meme regle : un droit est accorde
+     * si l'utilisateur a au moins un role qui porte le privilege actif de ce nom. Meme forme de resultat : { "1", huit
+     * Boolean }, dans l'ordre de la procedure.
+     */
+    static final String[] DROITS_PRODUIT = { "P_BT_DELETE", "P_BT_UPDATE", "P_UPDATE_PAF", "P_UPDATE_PRIXVENTE",
+            "P_UPDATE_CODETABLEAU", "P_UPDATE_CODEREMISE", "P_UPDATE_CIP", "P_UPDATE_DESIGNATION" };
+    static final String DROITS_PRODUIT_SQL;
+    static {
+        StringBuilder sb = new StringBuilder("SELECT ");
+        for (int i = 0; i < DROITS_PRODUIT.length; i++) {
+            sb.append(i > 0 ? ", " : "").append("COALESCE(SUM(p.str_NAME = '").append(DROITS_PRODUIT[i])
+                    .append("'), 0)");
+        }
+        DROITS_PRODUIT_SQL = sb.append(" FROM t_role_user ru JOIN t_user u ON u.lg_USER_ID = ru.lg_USER_ID")
+                .append(" JOIN t_role r ON r.lg_ROLE_ID = ru.lg_ROLE_ID")
+                .append(" JOIN t_role_privelege rp ON rp.lg_ROLE_ID = r.lg_ROLE_ID")
+                .append(" JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID")
+                .append(" WHERE u.lg_USER_ID = ?1 AND p.str_STATUT = 'enable' AND p.str_NAME IN ('")
+                .append(String.join("', '", DROITS_PRODUIT)).append("')").toString();
+    }
+
     public Object[] getPrivilegeProductByUser(String userId) {
         try {
-            return (Object[]) em.createNativeQuery("call proc_getprivilege_user_for_product(?)").setParameter(1, userId)
+            Object[] compte = (Object[]) em.createNativeQuery(DROITS_PRODUIT_SQL).setParameter(1, userId)
                     .getSingleResult();
-
+            Object[] droits = new Object[DROITS_PRODUIT.length + 1];
+            droits[0] = "1";
+            for (int i = 0; i < DROITS_PRODUIT.length; i++) {
+                droits[i + 1] = compte[i] instanceof Number && ((Number) compte[i]).longValue() > 0;
+            }
+            return droits;
         } catch (Exception e) {
-            return null;
+            LOG.log(Level.FINE, "droits produit : repli sur la procedure", e);
+            try {
+                return (Object[]) em.createNativeQuery("call proc_getprivilege_user_for_product(?)")
+                        .setParameter(1, userId).getSingleResult();
+            } catch (Exception e2) {
+                return null;
+            }
         }
     }
 
@@ -562,7 +621,9 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
         if (StringUtils.isNotEmpty(search)) {
             sql.append("AND (t.int_CIP LIKE :search OR EXISTS (SELECT 1 FROM t_famille_grossiste fgc ")
                     .append("WHERE fgc.lg_FAMILLE_ID = t.lg_FAMILLE_ID AND fgc.str_CODE_ARTICLE LIKE :search) ")
-                    .append("OR t.int_EAN13 LIKE :search OR t.str_NAME LIKE :search OR t.code_ean_fabriquant LIKE :search ) ");
+                    .append("OR t.int_EAN13 LIKE :search OR t.str_NAME LIKE :search OR t.code_ean_fabriquant LIKE :search ")
+                    // plan du 06/11, point 15 : reference Ubipharm (PSCODE) de la fiche article
+                    .append("OR t.str_PSCODE LIKE :search ) ");
         }
         if (!checkDeconditionne) {
             sql.append("AND t.bool_DECONDITIONNE = 0 ");
@@ -699,6 +760,7 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
         json.put("lg_GROSSISTE_ID",
                 t.getLgGROSSISTEID() != null ? StringUtils.defaultString(t.getLgGROSSISTEID().getStrLIBELLE()) : "");
         json.put("codeEanFabriquant", t.getCodeEanFabriquant());
+        json.put("str_PSCODE", StringUtils.defaultString(t.getStrPSCODE()));
         return json;
     }
 
@@ -742,6 +804,7 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             json.put("sensible", t.isSensible());
             json.put("cmu_price", 0);
             json.put("codeEanFabriquant", t.getCodeEanFabriquant());
+            json.put("str_PSCODE", StringUtils.defaultString(t.getStrPSCODE()));
 
             json.put("str_NAME", t.getStrNAME());
             json.put("STATUS", t.getIntORERSTATUS());
@@ -841,7 +904,19 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
 
     private JSONObject buildProduitData(boolean canceledAction, Object[] tuple, Object[] objArray, TUser user,
             String empl, boolean checkExpirationdate) {
+        return buildProduitData(canceledAction, tuple, objArray, user, empl, checkExpirationdate, true);
+    }
+
+    /**
+     * @param complet
+     *            false pour le formulaire « Modifier » : ni dernier inventaire, derniere vente, peremption proche,
+     *            derniere entree, date de livraison, ni etat des commandes (lenteurs d'appaul, 12/11 : la moitie du
+     *            temps de la fiche, pour des champs que ce formulaire n'affiche pas)
+     */
+    private JSONObject buildProduitData(boolean canceledAction, Object[] tuple, Object[] objArray, TUser user,
+            String empl, boolean checkExpirationdate, boolean complet) {
         JSONObject json = new JSONObject();
+        Object[] datesGroupees = null;
         try {
             TFamille t = (TFamille) tuple[0];
             int stock = ((Number) tuple[1]).intValue();
@@ -872,6 +947,7 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             json.put("scheduled", t.isScheduled());
             json.put("sensible", t.isSensible());
             json.put("codeEanFabriquant", t.getCodeEanFabriquant());
+            json.put("str_PSCODE", StringUtils.defaultString(t.getStrPSCODE()));
 
             try {
                 if (gamme != null) {
@@ -1027,21 +1103,33 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             } else {
                 json.put("checkExpirationdate", false);
             }
-            try {
-
-                json.put("dt_LAST_INVENTAIRE", dateDerniereInventare(t.getLgFAMILLEID(), user));
-            } catch (Exception e) {
-                LOG.log(Level.SEVERE, null, e);
+            if (!complet) {
+                return json;
             }
+            /* retour du 22/11 (lot 9) : qui a cree l'article (notification « Ajout de nouveau produit ») */
+            json.put("str_CREE_PAR", createurArticle(t.getLgFAMILLEID()));
+            /* plan du 19/11, point 6 b : une lecture pour les quatre dates, repli sur les lectures separees */
+            datesGroupees = datesFiche(t.getLgFAMILLEID(), empl);
+            if (datesGroupees != null) {
+                json.put("dt_LAST_INVENTAIRE", datesGroupees[0]);
+                json.put("dt_LAST_VENTE", datesGroupees[1]);
+            } else {
+                try {
 
-            try {
+                    json.put("dt_LAST_INVENTAIRE", dateDerniereInventare(t.getLgFAMILLEID(), user));
+                } catch (Exception e) {
+                    LOG.log(Level.SEVERE, null, e);
+                }
 
-                String dateVente = dateDerniereVente(t.getLgFAMILLEID(), user);
+                try {
 
-                json.put("dt_LAST_VENTE", dateVente);
+                    String dateVente = dateDerniereVente(t.getLgFAMILLEID(), user);
 
-            } catch (Exception e) {
-                LOG.log(Level.SEVERE, null, e);
+                    json.put("dt_LAST_VENTE", dateVente);
+
+                } catch (Exception e) {
+                    LOG.log(Level.SEVERE, null, e);
+                }
             }
             // Vue details de la fiche article : date de peremption la plus proche (lot en stock, sinon fiche)
             // avec le numero du lot et sa quantite en stock
@@ -1050,24 +1138,34 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             json.put("lot_PEREMPTION_PROCHE", proche[1]);
             json.put("qte_PEREMPTION_PROCHE", proche[2]);
 
-            try {
+            if (datesGroupees != null) {
+                json.put("dt_LAST_ENTREE", datesGroupees[2]);
+            } else {
+                try {
 
-                String dateEntree = dateEntree(t.getLgFAMILLEID());
+                    String dateEntree = dateEntree(t.getLgFAMILLEID());
 
-                json.put("dt_LAST_ENTREE", dateEntree);
+                    json.put("dt_LAST_ENTREE", dateEntree);
 
-            } catch (Exception e) {
-                LOG.log(Level.SEVERE, null, e);
+                } catch (Exception e) {
+                    LOG.log(Level.SEVERE, null, e);
+                }
             }
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
         }
 
         TFamille t = (TFamille) tuple[0];
-        java.util.Date deliveryDate = findLatestDeliveryDate(t.getLgFAMILLEID());
+        if (datesGroupees != null) {
+            if (datesGroupees[3] != null) {
+                json.put("dt_DATE_LIVRAISON", datesGroupees[3]);
+            }
+        } else {
+            java.util.Date deliveryDate = findLatestDeliveryDate(t.getLgFAMILLEID());
 
-        if (deliveryDate != null) {
-            json.put("dt_DATE_LIVRAISON", DateConverter.convertDateToDD_MM_YYYY(deliveryDate));
+            if (deliveryDate != null) {
+                json.put("dt_DATE_LIVRAISON", DateConverter.convertDateToDD_MM_YYYY(deliveryDate));
+            }
         }
 
         json.put("produitState", new JSONObject(productStateService.getEtatProduit(t.getLgFAMILLEID())));
@@ -1138,19 +1236,74 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
     }
 
     /**
+     * Date du dernier mouvement d'entree en stock de l'article, pour une ligne d'un BL clos (?1 : l'article). Par
+     * l'index idx_hmvt_fam_type_created (V7.6.41.13) : une ligne lue.
+     */
+    static final String DERNIER_MOUVEMENT_ENTREE_SQL = "SELECT h.createdAt FROM hmvtproduit h"
+            + " WHERE h.lg_FAMILLE_ID = ?1 AND h.typeMvt = '01' AND h.createdAt IS NOT NULL AND EXISTS (SELECT 1"
+            + " FROM t_bon_livraison_detail d JOIN t_bon_livraison l ON l.lg_BON_LIVRAISON_ID = d.lg_BON_LIVRAISON_ID"
+            + " WHERE d.lg_BON_LIVRAISON_DETAIL = h.pkey AND d.lg_FAMILLE_ID = ?1 AND l.str_STATUT = 'is_Closed')"
+            + " ORDER BY h.createdAt DESC LIMIT 1";
+
+    /**
+     * Cloture la plus recente d'un BL clos dont la ligne de l'article n'a pas de mouvement d'entree, plus recente que
+     * y.a (le dernier mouvement d'entree) ; seules ces lignes peuvent l'emporter sur lui.
+     */
+    static final String ENTREE_SANS_MOUVEMENT_SQL = "SELECT MAX(bl.dt_UPDATED) FROM t_bon_livraison_detail bld"
+            + " JOIN t_bon_livraison bl ON bl.lg_BON_LIVRAISON_ID = bld.lg_BON_LIVRAISON_ID WHERE bld.lg_FAMILLE_ID = ?1"
+            + " AND bl.str_STATUT = 'is_Closed' AND bl.dt_UPDATED > COALESCE(y.a, '1000-01-01') AND NOT EXISTS (SELECT 1"
+            + " FROM hmvtproduit h2 WHERE h2.pkey = bld.lg_BON_LIVRAISON_DETAIL AND h2.typeMvt = '01'"
+            + " AND h2.createdAt IS NOT NULL)";
+
+    /**
+     * Ligne de la derniere entree en stock de l'apercu : { date d'entree, date du BL, quantite recue, grossiste }, ou
+     * liste vide. Meme regle que la fiche (entree = mouvement « entree en stock » de la ligne, a defaut cloture du BL),
+     * lue par l'index au lieu de relire chaque ligne de BL de l'article (lenteurs d'appaul, 12/11).
+     */
+    @SuppressWarnings("unchecked")
+    private List<Object[]> derniereEntree(String produitId) {
+        List<Object[]> a = em.createNativeQuery(
+                DERNIER_MOUVEMENT_ENTREE_SQL.replace("SELECT h.createdAt FROM", "SELECT h.createdAt, h.pkey FROM"))
+                .setParameter(1, produitId).getResultList();
+        Object[] mouvement = a.isEmpty() ? null : a.get(0);
+        String sansMouvement = ENTREE_SANS_MOUVEMENT_SQL
+                .replace("SELECT MAX(bl.dt_UPDATED) FROM", "SELECT bl.dt_UPDATED, bld.lg_BON_LIVRAISON_DETAIL FROM")
+                .replace(" AND bl.dt_UPDATED > COALESCE(y.a, '1000-01-01')",
+                        mouvement == null ? "" : " AND bl.dt_UPDATED > ?2")
+                + " AND bl.dt_UPDATED IS NOT NULL ORDER BY bl.dt_UPDATED DESC LIMIT 1";
+        Query qb = em.createNativeQuery(sansMouvement).setParameter(1, produitId);
+        if (mouvement != null) {
+            qb.setParameter(2, mouvement[0]);
+        }
+        List<Object[]> b = qb.getResultList();
+        Object[] retenue = b.isEmpty() ? mouvement : b.get(0);
+        if (retenue == null) {
+            return java.util.Collections.emptyList();
+        }
+        List<Object[]> ligne = em.createNativeQuery("SELECT bl.dt_DATE_LIVRAISON, bld.int_QTE_RECUE, g.str_LIBELLE"
+                + " FROM t_bon_livraison_detail bld JOIN t_bon_livraison bl ON bl.lg_BON_LIVRAISON_ID = bld.lg_BON_LIVRAISON_ID"
+                + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = bld.lg_GROSSISTE_ID WHERE bld.lg_BON_LIVRAISON_DETAIL = ?1")
+                .setParameter(1, retenue[1]).setMaxResults(1).getResultList();
+        Object[] d = ligne.isEmpty() ? new Object[3] : ligne.get(0);
+        return java.util.Collections.singletonList(new Object[] { retenue[0], d[0], d[1], d[2] });
+    }
+
+    /**
      * Date de mise en stock la plus recente (jj/mm/aaaa hh:mm), BL entres en stock seulement : date du mouvement «
      * entree en stock » de la ligne, a defaut date de cloture du BL. Meme regle que l'apercu (retours du 10/10).
      */
     private String dateEntree(String lgFAMILLEID) {
         try {
-            Query q = em.createNativeQuery("SELECT DATE_FORMAT(x.entree, '%d/%m/%Y %H:%i') FROM ("
-                    + "SELECT IFNULL((SELECT MAX(h.createdAt) FROM hmvtproduit h WHERE h.pkey = bld.lg_BON_LIVRAISON_DETAIL "
-                    + "AND h.typeMvt = '01'), bl.dt_UPDATED) AS entree FROM t_bon_livraison_detail bld "
-                    + "INNER JOIN t_bon_livraison bl ON bl.lg_BON_LIVRAISON_ID = bld.lg_BON_LIVRAISON_ID "
-                    + "WHERE bld.lg_FAMILLE_ID = ?1 AND bl.str_STATUT = 'is_Closed') x "
-                    + "WHERE x.entree IS NOT NULL ORDER BY x.entree DESC");
+            /*
+             * Lenteurs d'appaul (12/11) : la regle ne change pas, seule la lecture change. Avant, chaque ligne de BL de
+             * l'article et son mouvement etaient relus (177 a 470 lignes, 334 a 1 664 lectures disque a froid). Le
+             * maximum vient soit du dernier mouvement d'entree (index article, type, date : une ligne lue), soit d'une
+             * ligne sans mouvement, dont seule la cloture du BL compte, et qui n'importe que si elle est plus recente.
+             */
+            Query q = em.createNativeQuery("SELECT DATE_FORMAT(GREATEST(COALESCE(z.a, z.b), COALESCE(z.b, z.a)), "
+                    + "'%d/%m/%Y %H:%i') FROM (SELECT y.a, (" + ENTREE_SANS_MOUVEMENT_SQL + ") AS b FROM (" + "SELECT ("
+                    + DERNIER_MOUVEMENT_ENTREE_SQL + ") AS a) y) z");
             q.setParameter(1, lgFAMILLEID);
-            q.setMaxResults(1);
             List<?> r = q.getResultList();
             return r.isEmpty() || r.get(0) == null ? "" : r.get(0).toString();
         } catch (Exception e) {
@@ -1169,8 +1322,23 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
 
     /** [date jj/mm/aaaa ou "", numero de lot ou "", quantite en stock du lot ou ""]. */
     @Override
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.SUPPORTS)
     public Object[] peremptionProche(String produitId) {
-        TFamille t = produitId == null || produitId.trim().isEmpty() ? null : em.find(TFamille.class, produitId.trim());
+        /*
+         * rapport d'exploitation du 13/11, point 2 : information facultative de l'ecran de vente. Sans transaction
+         * (pure lecture), une connexion en echec n'entraine pas d'annulation, et l'echec rend une peremption vide au
+         * lieu d'une erreur technique (caisse 4 le 13/11 a 18:37 : « Communications link failure » apres 42 s).
+         */
+        if (produitId == null || produitId.trim().isEmpty()) {
+            return new Object[] { "", "", "" };
+        }
+        TFamille t;
+        try {
+            t = em.find(TFamille.class, produitId.trim());
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "peremptionProche : lecture du produit impossible", e);
+            return new Object[] { "", "", "" };
+        }
         return t == null ? new Object[] { "", "", "" } : peremptionProche(t);
     }
 
@@ -1204,6 +1372,56 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
      */
     private static final String VENTE_VALIDE = " JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID"
             + " WHERE u.lg_EMPLACEMENT_ID = ?2 AND p.b_IS_CANCEL = 0 AND p.str_STATUT = 'is_Closed' AND p.int_PRICE > 0";
+
+    /*
+     * Plan du 19/11, point 6 b : les deux lectures de dateDerniereVente en une instruction (meme regle : la vente de la
+     * ligne la plus recente, sinon une vente valide cloturee apres elle). ?1 article, ?2 emplacement.
+     */
+    static final String DERNIERE_VENTE_SQL = "SELECT DATE_FORMAT(COALESCE((SELECT MAX(p.dt_UPDATED)"
+            + " FROM t_preenregistrement p JOIN t_preenregistrement_detail d"
+            + " ON d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID AND d.lg_FAMILLE_ID = ?1" + VENTE_VALIDE
+            + " AND p.dt_UPDATED > v.a), v.a), '%d/%m/%Y %H:%i') FROM (SELECT (SELECT p.dt_UPDATED"
+            + " FROM t_preenregistrement_detail d"
+            + " JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID" + VENTE_VALIDE
+            + " AND d.lg_FAMILLE_ID = ?1 ORDER BY d.dt_CREATED DESC LIMIT 1) AS a) v";
+
+    /*
+     * Plan du 19/11, point 6 b : dates de la fiche « Detail » en UNE lecture (dernier inventaire clos de l'emplacement,
+     * derniere vente, derniere entree, derniere livraison) ; avant, cinq lectures separees. Chaque sous-requete reprend
+     * la regle de la methode qui la calculait seule (dateDerniereInventare, dateDerniereVente, dateEntree,
+     * findLatestDeliveryDate). Colonne 1 : 1 si un inventaire clos existe (sa date peut etre nulle).
+     */
+    static final String DATES_FICHE_SQL = "SELECT EXISTS (SELECT 1 FROM t_inventaire_famille f"
+            + " JOIN t_inventaire i ON i.lg_INVENTAIRE_ID = f.lg_INVENTAIRE_ID JOIN t_user ui ON ui.lg_USER_ID = i.lg_USER_ID"
+            + " WHERE ui.lg_EMPLACEMENT_ID = ?2 AND i.str_STATUT = 'is_Closed' AND f.lg_FAMILLE_ID = ?1),"
+            + " (SELECT DATE_FORMAT(i.dt_UPDATED, '%d/%m/%Y %H:%i') FROM t_inventaire_famille f"
+            + " JOIN t_inventaire i ON i.lg_INVENTAIRE_ID = f.lg_INVENTAIRE_ID JOIN t_user ui ON ui.lg_USER_ID = i.lg_USER_ID"
+            + " WHERE ui.lg_EMPLACEMENT_ID = ?2 AND i.str_STATUT = 'is_Closed' AND f.lg_FAMILLE_ID = ?1"
+            + " ORDER BY i.dt_UPDATED DESC LIMIT 1)," + " (" + DERNIERE_VENTE_SQL + "),"
+            + " (SELECT DATE_FORMAT(GREATEST(COALESCE(z.a, z.b), COALESCE(z.b, z.a)), '%d/%m/%Y %H:%i') FROM (SELECT y.a, ("
+            + ENTREE_SANS_MOUVEMENT_SQL + ") AS b FROM (SELECT (" + DERNIER_MOUVEMENT_ENTREE_SQL + ") AS a) y) z),"
+            + " (SELECT DATE_FORMAT(bl.dt_DATE_LIVRAISON, '%d/%m/%Y') FROM t_bon_livraison_detail bld"
+            + " INNER JOIN t_bon_livraison bl ON bld.lg_BON_LIVRAISON_ID = bl.lg_BON_LIVRAISON_ID"
+            + " WHERE bld.lg_FAMILLE_ID = ?1 AND bl.str_STATUT = 'is_Closed' ORDER BY bl.dt_DATE_LIVRAISON DESC LIMIT 1)";
+
+    /**
+     * { dt_LAST_INVENTAIRE, dt_LAST_VENTE, dt_LAST_ENTREE, dt_DATE_LIVRAISON } comme les quatre methodes separees
+     * (inventaire : "" sans inventaire clos ; vente et entree : "" ; livraison : null si aucune), ou null si la lecture
+     * groupee echoue (l'appelant revient alors aux methodes separees).
+     */
+    Object[] datesFiche(String produitId, String empl) {
+        try {
+            Object[] r = (Object[]) em.createNativeQuery(DATES_FICHE_SQL).setParameter(1, produitId)
+                    .setParameter(2, empl).getSingleResult();
+            boolean inventaire = r[0] instanceof Number ? ((Number) r[0]).intValue() != 0 : Boolean.TRUE.equals(r[0]);
+            return new Object[] { inventaire ? (r[1] == null ? null : r[1].toString()) : "",
+                    r[2] == null ? "" : r[2].toString(), r[3] == null ? "" : r[3].toString(),
+                    r[4] == null ? null : r[4].toString() };
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "datesFiche : repli sur les lectures separees", e);
+            return null;
+        }
+    }
 
     public String dateDerniereVente(String lgFAMILLEID, TUser user) {
         try {
@@ -1288,6 +1506,15 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
 
     @Override
     public JSONObject fetchOne(List<TPrivilege> usersPrivileges, TUser user, String produitId) {
+        return fetchOne(usersPrivileges, user, produitId, true);
+    }
+
+    @Override
+    public JSONObject fetchOneModification(List<TPrivilege> usersPrivileges, TUser user, String produitId) {
+        return fetchOne(usersPrivileges, user, produitId, false);
+    }
+
+    private JSONObject fetchOne(List<TPrivilege> usersPrivileges, TUser user, String produitId, boolean complet) {
         boolean checkExpirationdate = checkDatePeremption();
         JSONObject data = new JSONObject();
         Object[] objs = getPrivilegeProductByUser(user.getLgUSERID());
@@ -1307,6 +1534,6 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
                 famille.getLgFABRIQUANTID(), famille.getLgINDICATEURREAPPROVISIONNEMENTID(), famille.getLgREMISEID(),
                 famille.getLgCODETVAID() };
 
-        return data.put("data", buildProduitData(canceledBtn, tuple, objs, user, empl, checkExpirationdate));
+        return data.put("data", buildProduitData(canceledBtn, tuple, objs, user, empl, checkExpirationdate, complet));
     }
 }

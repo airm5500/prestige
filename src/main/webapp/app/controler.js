@@ -57,6 +57,10 @@ function connexionAcceptee(data) {
 
 function authenticate(str_LOGIN, Str_PASSWORD) {
     messageConnexion('');
+    /* rapport d'exploitation du 13/11, point 4 : serveur en prechauffage, la connexion part des qu'il est pret */
+    if (window.prestigeDemarrage && window.prestigeDemarrage.retenir(str_LOGIN, Str_PASSWORD)) {
+        return;
+    }
     //  alert(str_LOGIN);
         $("#loader").show();
     jQuery.ajax(
@@ -69,6 +73,20 @@ function authenticate(str_LOGIN, Str_PASSWORD) {
                 headers: {
                     'Accept': 'application/json',
                     'Content-Type': 'application/json'
+                },
+                /* plan du 09/11, point 7 : le nom du poste (garde sur ce poste) part avec la connexion, pour le
+                   journal et la liste des postes connus ; sinon le serveur prend le nom reseau. beforeSend : jQuery
+                   1.4 de cette page ignore l'option « headers ». */
+                beforeSend: function (xhr) {
+                    var nom = '';
+                    try {
+                        nom = window.localStorage.getItem('prestige.poste') || '';
+                    } catch (e) {
+                        nom = '';
+                    }
+                    if (nom) {
+                        xhr.setRequestHeader('X-Poste', encodeURIComponent(nom));
+                    }
                 }, success: function (data) {
                     console.log(data.success);
                     if (data.success) {

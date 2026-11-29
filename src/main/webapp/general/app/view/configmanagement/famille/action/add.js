@@ -24,6 +24,8 @@ var url_services_data_dci_famille = '../webservices/configmanagement/dci/ws_data
 var url_services_transaction_dci_famille = '../webservices/configmanagement/dci/ws_transaction_dci_famille.jsp?mode=';
 
 var Oview, Omode, Me, ref, type, bool_DECONDITIONNE;
+/* plan du 09/11, point 1 : largeur unique des libelles de la fiche article */
+var FA_LIBELLE = 130;
 var gammeStore, laboratoireStore;
 
 /* Valeurs par defaut de la fiche article a la creation (point 18). Ce sont des LIBELLES, pas
@@ -191,7 +193,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
         var int_RESERVE = new Ext.form.field.Display({
             xtype: 'displayfield',
             hidden: true,
-            fieldLabel: 'Quantite reserve: ',
+            fieldLabel: 'Quantité en réserve',
             name: 'int_STOCK_RESERVE',
             itemId: 'int_RESERVE',
             fieldStyle: 'color:blue;',
@@ -257,9 +259,12 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                     xtype: 'container',
                     layout: { type: 'hbox', align: 'stretch' },
                     defaults: {
+                        /* plan du 09/11, point 1 : une seule largeur de libelle (FA_LIBELLE) ; les champs restent dans
+                           leur bloc (anchor -20 : le corps du bloc a 10 px de marge de chaque cote) et ne s'etirent
+                           pas au-dela de 380 px ; 8 px sous chaque liste deroulante */
                         xtype: 'fieldset', flex: 1, layout: 'anchor', margin: '0 6 0 0', padding: '4 8 6 8',
                         defaultType: 'textfield',
-                        defaults: { anchor: '100%', labelAlign: 'right', labelWidth: 118, msgTarget: 'side' }
+                        defaults: { anchor: '-20', maxWidth: 380, labelAlign: 'right', labelWidth: FA_LIBELLE, msgTarget: 'side' }
                     },
                     items: [
                         {
@@ -268,18 +273,20 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                             items: [ {
                             // Bouton « + » : generateur de CIP interne, en creation seulement
                             xtype: 'container', layout: 'hbox', margin: '0 0 5 0',
-                            items: [ { flex: 1, fieldLabel: 'Cip', xtype: 'textfield', labelAlign: 'right', labelWidth: 118, maskRe: /[0-9.]/, autoCreate: { tag: 'input', maxlength: '7' }, emptyText: 'CIP', name: 'int_CIP', itemId: 'int_CIP', allowBlank: false }, { xtype: 'button', itemId: 'btnGenererCip', text: '+', width: 28, margin: '0 0 0 4',
+                            items: [ { flex: 1, fieldLabel: 'Cip', xtype: 'textfield', labelAlign: 'right', labelWidth: FA_LIBELLE, maskRe: /[0-9.]/, autoCreate: { tag: 'input', maxlength: '7' }, emptyText: 'CIP', name: 'int_CIP', itemId: 'int_CIP', allowBlank: false }, { xtype: 'button', itemId: 'btnGenererCip', text: '+', width: 28, margin: '0 0 0 4',
                                   tooltip: 'Générer un code CIP interne inexistant dans le système',
                                   handler: function (btn) { window.PrestigeCodeCip.generer(btn, btn.up('container').down('#int_CIP'), btn.up('form').down('#str_DESCRIPTION')); } } ]
                         },
                         { fieldLabel: 'Designation', emptyText: 'DESIGNATION', name: 'str_DESCRIPTION', itemId: 'str_DESCRIPTION', allowBlank: false },
-                        { xtype: 'combobox', fieldLabel: 'Famille', name: 'lg_FAMILLEARTICLE_ID', itemId: 'lg_FAMILLEARTICLE_ID', store: store_famillearticle_famille, valueField: 'lg_FAMILLEARTICLE_ID', displayField: 'str_LIBELLE', pageSize: 20, minChars: 2, queryMode: 'remote', allowBlank: false, emptyText: 'Choisir une famille...' },
-                        { xtype: 'combobox', fieldLabel: 'Emplacement', name: 'lg_ZONE_GEO_ID', itemId: 'lg_ZONE_GEO_ID', store: store_zonegeo_famille, valueField: 'lg_ZONE_GEO_ID', displayField: 'str_LIBELLEE', pageSize: 20, minChars: 2, allowBlank: false, forceSelection: true, queryMode: 'remote', emptyText: 'Choisir un emplacement...' },
-                        { xtype: 'combobox', fieldLabel: 'Fabriquant', name: 'lg_FABRIQUANT_ID', itemId: 'lg_FABRIQUANT_ID', store: store_fabriquant, valueField: 'lg_FABRIQUANT_ID', displayField: 'str_NAME', pageSize: 20, typeAhead: true, hidden: true, queryMode: 'remote', emptyText: 'Choisir un frabriquant...' },
-                        { xtype: 'combobox', fieldLabel: 'Grossiste', name: 'lg_GROSSISTE_ID', itemId: 'lg_GROSSISTE_ID', store: store_grossiste_famille, valueField: 'lg_GROSSISTE_ID', pageSize: 20, displayField: 'str_LIBELLE', minChars: 2, allowBlank: false, queryMode: 'remote', emptyText: 'Choisir un grossiste...' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Famille', name: 'lg_FAMILLEARTICLE_ID', itemId: 'lg_FAMILLEARTICLE_ID', store: store_famillearticle_famille, valueField: 'lg_FAMILLEARTICLE_ID', displayField: 'str_LIBELLE', pageSize: 20, minChars: 2, queryMode: 'remote', allowBlank: false, emptyText: 'Choisir une famille...' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Emplacement', name: 'lg_ZONE_GEO_ID', itemId: 'lg_ZONE_GEO_ID', store: store_zonegeo_famille, valueField: 'lg_ZONE_GEO_ID', displayField: 'str_LIBELLEE', pageSize: 20, minChars: 2, allowBlank: false, forceSelection: true, queryMode: 'remote', emptyText: 'Choisir un emplacement...' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Fabriquant', name: 'lg_FABRIQUANT_ID', itemId: 'lg_FABRIQUANT_ID', store: store_fabriquant, valueField: 'lg_FABRIQUANT_ID', displayField: 'str_NAME', pageSize: 20, typeAhead: true, hidden: true, queryMode: 'remote', emptyText: 'Choisir un frabriquant...' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Grossiste', name: 'lg_GROSSISTE_ID', itemId: 'lg_GROSSISTE_ID', store: store_grossiste_famille, valueField: 'lg_GROSSISTE_ID', pageSize: 20, displayField: 'str_LIBELLE', minChars: 2, allowBlank: false, queryMode: 'remote', emptyText: 'Choisir un grossiste...' },
                         { fieldLabel: 'Code EAN 13', xtype: 'textfield', maskRe: /[0-9.]/, emptyText: 'Code EAN 13', name: 'int_EAN13', itemId: 'int_EAN13' },
                         { fieldLabel: 'Code EAN fabricant', xtype: 'textfield', maxLength: 40, enforceMaxLength: true, emptyText: 'Code EAN fabricant', name: 'code_EAN_FABRIQUANT', itemId: 'code_EAN_FABRIQUANT' },
-                        { xtype: 'combobox', fieldLabel: 'Code TVA', name: 'lg_CODE_TVA_ID', itemId: 'lg_CODE_TVA_ID', store: store_codetva, valueField: 'lg_CODE_TVA_ID', displayField: 'str_NAME', typeAhead: true, allowBlank: false, queryMode: 'remote', emptyText: 'Choisir un code TVA...' },
+                        // plan du 06/11, point 15 : reference Ubipharm, facultative, en majuscules
+                        { fieldLabel: 'PSCODE', xtype: 'textfield', maxLength: 20, enforceMaxLength: true, maskRe: /[A-Za-z0-9-]/, fieldStyle: 'text-transform:uppercase;', emptyText: 'ex. FORT256', name: 'str_PSCODE', itemId: 'str_PSCODE' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Code TVA', name: 'lg_CODE_TVA_ID', itemId: 'lg_CODE_TVA_ID', store: store_codetva, valueField: 'lg_CODE_TVA_ID', displayField: 'str_NAME', typeAhead: true, allowBlank: false, queryMode: 'remote', emptyText: 'Choisir un code TVA...' },
                         { xtype: 'displayfield', fieldLabel: 'Stock', hidden: true, name: 'int_NUMBER_AVAILABLE', itemId: 'int_NUMBER_AVAILABLE', fieldStyle: 'color:blue;font-weight:bold;', value: 0 } ]
                         },
                         {
@@ -301,7 +308,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                     }
                                 },
                         {
-                                    fieldLabel: 'Quantité dans *UN CH*',
+                                    fieldLabel: 'Contenance CH',
                                     hidden: true,
                                     xtype: 'numberfield',
                                     minValue: 1,
@@ -340,39 +347,30 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                 },
                         { xtype: 'numberfield', fieldLabel: 'Prix CMU', maskRe: /[0-9.]/, emptyText: 'PRIX CMU', name: 'cmu_price', itemId: 'cmu_price',},
                         { fieldLabel: 'Taux.Marque', xtype: 'textfield', maskRe: /[0-9.]/, value: 0, emptyText: 'TAUX MARQUE', name: 'int_TAUX_MARQUE', itemId: 'int_TAUX_MARQUE' },
-                        { xtype: 'combobox', fieldLabel: 'Code.Remise', name: 'str_CODE_REMISE', itemId: 'str_CODE_REMISE', store: ['0', '1', '2', '3', '4'], valueField: 'str_CODE_REMISE', displayField: 'str_CODE_REMISE', value: 0, typeAhead: true, queryMode: 'local', emptyText: 'Choisir une Remise...' },
-                        { fieldLabel: 'Code.Tableau', emptyText: 'Code Tableau', name: 'int_T', itemId: 'int_T' } ]
-                        },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Code.Remise', name: 'str_CODE_REMISE', itemId: 'str_CODE_REMISE', store: ['0', '1', '2', '3', '4'], valueField: 'str_CODE_REMISE', displayField: 'str_CODE_REMISE', value: 0, typeAhead: true, queryMode: 'local', emptyText: 'Choisir une Remise...' },
+                        { fieldLabel: 'Code.Tableau', emptyText: 'Code Tableau', name: 'int_T', itemId: 'int_T' },
                         {
-                            title: '<span style="color:#6a3fa0;font-weight:bold;letter-spacing:.5px;">GESTION</span>',
-                            style: { background: '#f3eefa', borderColor: '#dccdee' },
-                            margin: 0,
-                            items: [ { fieldLabel: 'Code Geo article', xtype: 'textfield', emptyText: 'Ex: A12-B03-C04', name: 'str_CODE_GEO_ARTICLE', itemId: 'str_CODE_GEO_ARTICLE' },
-                        /* Plan d'octobre (6) : localisation dans la reserve et colisage (informatif) */
-                        { fieldLabel: 'Code Geo réserve', xtype: 'textfield', emptyText: 'Ex: R02-E04', maxLength: 50, name: 'str_CODE_GEO_ARTICLE_RESERVE', itemId: 'str_CODE_GEO_ARTICLE_RESERVE' },
-                        { fieldLabel: 'Colisage', xtype: 'numberfield', minValue: 0, allowDecimals: false, emptyText: 'Unités par colis', name: 'int_COLISAGE', itemId: 'int_COLISAGE' },
-                        /* retours du 13/10 (point 2) : le type d'etiquette se choisit dans la fiche (il etait cache) */
-                        { xtype: 'combobox', fieldLabel: 'Type d\'étiquette', name: 'lg_TYPEETIQUETTE_ID', itemId: 'lg_TYPEETIQUETTE_ID', store: store_etiquette, valueField: 'lg_TYPEETIQUETTE_ID', displayField: 'str_DESCRIPTION', queryMode: 'local', editable: false, forceSelection: true, emptyText: 'Choisir un type d\'étiquette...' },
-                        { xtype: 'displayfield', itemId: 'typeEtiquetteMessage', hidden: true, hideLabel: true, fieldStyle: 'color:#c0392b;font-weight:bold' },
-                        { xtype: 'displayfield', fieldLabel: 'Classe ABC', name: 'classe_abc_display', itemId: 'classe_abc_display', value: 'Non classe', fieldStyle: 'color:blue;font-weight:bold;' },
-                        {
-                            // Calcul seuil, Suggerer, Article remisable, Semois Q1 et Q2 sur la meme ligne
-                            xtype: 'container', layout: 'hbox', margin: '0 0 5 0', defaultType: 'checkbox',
-                            items: [ { width: 100, boxLabel: 'Calcul seuil', tooltip: 'Calcul seuil / qté réappro', name: 'bool_CALCUL_SEUIL', itemId: 'bool_CALCUL_SEUIL', checked: true,}, { width: 78, boxLabel: 'Suggérer', name: 'bool_SUGGERABLE', itemId: 'bool_SUGGERABLE', checked: true,}, { width: 86, boxLabel: 'Remisable', tooltip: 'Article remisable', name: 'bool_REMISE', itemId: 'bool_REMISE', checked: true,}, { xtype: 'numberfield', fieldLabel: 'Q1', labelWidth: 18, labelAlign: 'right', width: 66, margin: '0 0 0 4', hideTrigger: true, tooltip: 'Semois Q1 (seuil réappro)',  minValue: 0, allowDecimals: false, name: 'int_Q1_SEUIL_REAPPRO', itemId: 'int_Q1_SEUIL_REAPPRO' }, { xtype: 'numberfield', fieldLabel: 'Q2', labelWidth: 18, labelAlign: 'right', width: 66, margin: '0 0 0 4', hideTrigger: true, tooltip: 'Semois Q2 (qté réappro)',  minValue: 0, allowDecimals: false, name: 'int_Q2_QTE_REAPPRO', itemId: 'int_Q2_QTE_REAPPRO' } ]
+                            // Plan du 14/11, point 7 : ordonnancier et produit sensible, modifiables ici sous le droit
+                            // du menu Ordonnancier (cases grisees sans ce droit). Hors du formulaire envoye : chaque case
+                            // changee part apres l'enregistrement vers v1/fichearticle/ordonnancier/{id}.
+                            // Plan du 19/11, point 6 a : une seule zone « Ordonnancier », les deux cases l'une sous
+                            // l'autre. Sur une ligne, dans le bloc borne a 380 px, « Produit sensible » sortait du bloc.
+                            xtype: 'fieldcontainer', fieldLabel: 'Ordonnancier', itemId: 'ordo_container',
+                            layout: { type: 'vbox', align: 'stretch' },
+                            items: [
+                                { xtype: 'checkbox', itemId: 'cb_ordonnancier', boxLabel: "Inscrit à l'ordonnancier", submitValue: false, disabled: true, valeurOrigine: false, margin: 0 },
+                                { xtype: 'checkbox', itemId: 'cb_sensible', boxLabel: 'Produit sensible', submitValue: false, disabled: true, valeurOrigine: false, margin: 0 }
+                            ]
                         },
-                        { fieldLabel: 'Seuil.Reappro', maskRe: /[0-9.]/, xtype: 'numberfield', emptyText: 'Seuil.Reappro', name: 'int_STOCK_REAPROVISONEMENT', itemId: 'int_STOCK_REAPROVISONEMENT' },
-                        { fieldLabel: 'Qte.Reappro', xtype: 'numberfield', maskRe: /[0-9.]/, emptyText: 'Qte.Reappro', name: 'int_QTE_REAPPROVISIONNEMENT', itemId: 'int_QTE_REAPPROVISIONNEMENT' },
-                        { xtype: 'combobox', fieldLabel: 'Code.Gestion', name: 'lg_CODE_GESTION_ID', itemId: 'lg_CODE_GESTION_ID', store: store_codegestion_famille, pageSize: 20, valueField: 'lg_CODE_GESTION_ID', displayField: 'str_CODE_BAREME', typeAhead: true, queryMode: 'remote', emptyText: 'Choisir un code gestion...' },
-                        { xtype: 'combobox', fieldLabel: 'Gamme', name: 'gammeId', itemId: 'gammeId', store: gammeStore, forceselection: true, pageSize: 999, valueField: 'id', displayField: 'libelle', minChars: 2, triggerAction: 'all', queryMode: 'remote', enableKeyEvents: true, emptyText: 'Choisir une gamme..' },
-                        { xtype: 'combobox', fieldLabel: 'Laboratoire', name: 'laboratoireId', itemId: 'laboratoireId', store: laboratoireStore, forceselection: true, pageSize: 999, valueField: 'id', displayField: 'libelle', minChars: 2, triggerAction: 'all', queryMode: 'remote', enableKeyEvents: true, emptyText: 'Choisir un laboratoire..' },
                         {
                             // Reserve : la case, puis seuil reserve, seuil mini rayon et quantite reservee (affiches si cochee)
-                            xtype: 'fieldset', itemId: 'info_reserve', layout: 'anchor', defaults: { anchor: '100%', labelAlign: 'right', labelWidth: 118 },
+                            xtype: 'fieldset', itemId: 'info_reserve', layout: 'anchor', defaults: { anchor: '-14', maxWidth: 366, labelAlign: 'right', labelWidth: FA_LIBELLE - 6 },
                             padding: '4 6 2 6', margin: '2 0 0 0', style: { borderColor: '#d5dce6' },
                             items: [
-                                { labelWidth: 236, allowBlank: false,
+                                { allowBlank: false,
                                     xtype: 'checkbox',
-                                    fieldLabel: 'Cet article aura t-il un stock reserve?',
+                                    fieldLabel: 'Stock en réserve',
+                                    boxLabel: 'oui, cet article a un stock en réserve',
                                     name: 'bool_RESERVE',
                                     itemId: 'bool_RESERVE',
                                     listeners: {
@@ -436,6 +434,31 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                 int_RESERVE
                             ]
                         } ]
+                        },
+                        {
+                            title: '<span style="color:#6a3fa0;font-weight:bold;letter-spacing:.5px;">GESTION</span>',
+                            style: { background: '#f3eefa', borderColor: '#dccdee' },
+                            margin: 0,
+                            items: [ { fieldLabel: 'Code Geo article', xtype: 'textfield', emptyText: 'Ex: A12-B03-C04', name: 'str_CODE_GEO_ARTICLE', itemId: 'str_CODE_GEO_ARTICLE' },
+                        /* Plan d'octobre (6) : localisation dans la reserve et colisage (informatif) */
+                        { fieldLabel: 'Code Geo réserve', xtype: 'textfield', emptyText: 'Ex: R02-E04', maxLength: 50, name: 'str_CODE_GEO_ARTICLE_RESERVE', itemId: 'str_CODE_GEO_ARTICLE_RESERVE' },
+                        { fieldLabel: 'Colisage', xtype: 'numberfield', minValue: 0, allowDecimals: false, emptyText: 'Unités par colis', name: 'int_COLISAGE', itemId: 'int_COLISAGE' },
+                        /* retours du 13/10 (point 2) : le type d'etiquette se choisit dans la fiche (il etait cache) */
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Type d\'étiquette', name: 'lg_TYPEETIQUETTE_ID', itemId: 'lg_TYPEETIQUETTE_ID', store: store_etiquette, valueField: 'lg_TYPEETIQUETTE_ID', displayField: 'str_DESCRIPTION', queryMode: 'local', editable: false, forceSelection: true, emptyText: 'Choisir un type d\'étiquette...' },
+                        { xtype: 'displayfield', itemId: 'typeEtiquetteMessage', hidden: true, hideLabel: true, fieldStyle: 'color:#c0392b;font-weight:bold' },
+                        { xtype: 'displayfield', fieldLabel: 'Classe ABC', name: 'classe_abc_display', itemId: 'classe_abc_display', value: 'Non classe', fieldStyle: 'color:blue;font-weight:bold;' },
+                        {
+                            // Calcul seuil, Suggerer, Article remisable sur la meme ligne (Semois Q1 et Q2 en dessous)
+                            xtype: 'container', layout: 'hbox', margin: '0 0 5 0', defaultType: 'checkbox',
+                            items: [ { width: 100, boxLabel: 'Calcul seuil', tooltip: 'Calcul seuil / qté réappro', name: 'bool_CALCUL_SEUIL', itemId: 'bool_CALCUL_SEUIL', checked: true,}, { width: 78, boxLabel: 'Suggérer', name: 'bool_SUGGERABLE', itemId: 'bool_SUGGERABLE', checked: true,}, { width: 86, boxLabel: 'Remisable', tooltip: 'Article remisable', name: 'bool_REMISE', itemId: 'bool_REMISE', checked: true,} ]
+                        },
+                        { xtype: 'numberfield', fieldLabel: 'Semois Q1', anchor: null, width: FA_LIBELLE + 5 + 90, hideTrigger: true, tooltip: 'Semois Q1 (seuil réappro)', minValue: 0, allowDecimals: false, name: 'int_Q1_SEUIL_REAPPRO', itemId: 'int_Q1_SEUIL_REAPPRO' },
+                        { xtype: 'numberfield', fieldLabel: 'Semois Q2', anchor: null, width: FA_LIBELLE + 5 + 90, hideTrigger: true, tooltip: 'Semois Q2 (qté réappro)', minValue: 0, allowDecimals: false, name: 'int_Q2_QTE_REAPPRO', itemId: 'int_Q2_QTE_REAPPRO' },
+                        { fieldLabel: 'Seuil.Reappro', maskRe: /[0-9.]/, xtype: 'numberfield', emptyText: 'Seuil.Reappro', name: 'int_STOCK_REAPROVISONEMENT', itemId: 'int_STOCK_REAPROVISONEMENT' },
+                        { fieldLabel: 'Qte.Reappro', xtype: 'numberfield', maskRe: /[0-9.]/, emptyText: 'Qte.Reappro', name: 'int_QTE_REAPPROVISIONNEMENT', itemId: 'int_QTE_REAPPROVISIONNEMENT' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Code.Gestion', name: 'lg_CODE_GESTION_ID', itemId: 'lg_CODE_GESTION_ID', store: store_codegestion_famille, pageSize: 20, valueField: 'lg_CODE_GESTION_ID', displayField: 'str_CODE_BAREME', typeAhead: true, queryMode: 'remote', emptyText: 'Choisir un code gestion...' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Gamme', name: 'gammeId', itemId: 'gammeId', store: gammeStore, forceselection: true, pageSize: 999, valueField: 'id', displayField: 'libelle', minChars: 2, triggerAction: 'all', queryMode: 'remote', enableKeyEvents: true, emptyText: 'Choisir une gamme..' },
+                        { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Laboratoire', name: 'laboratoireId', itemId: 'laboratoireId', store: laboratoireStore, forceselection: true, pageSize: 999, valueField: 'id', displayField: 'libelle', minChars: 2, triggerAction: 'all', queryMode: 'remote', enableKeyEvents: true, emptyText: 'Choisir un laboratoire..' } ]
                         },
                         {
                             /* Plan d'octobre (6) : 4e colonne, image du produit (Ajouter / Modifier / Retirer). */
@@ -516,6 +539,21 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
         // (var win), la vue elle-meme n'est jamais rendue et this.down('form') plante
         // ("items is undefined") dans les handlers.
         this._form = form;
+
+        // Plan du 14/11, point 7 : les cases Ordonnancier et Sensible ne s'ouvrent qu'avec le droit du menu Ordonnancier.
+        Ext.Ajax.request({
+            url: '../api/v1/fichearticle/ordonnancier/droit',
+            method: 'GET',
+            success: function (response) {
+                var o = Ext.JSON.decode(response.responseText, true), droit = !!(o && o.droit === true);
+                ['cb_ordonnancier', 'cb_sensible'].forEach(function (qid) {
+                    var c = g(qid);
+                    if (c && !c.isDestroyed) { c.setDisabled(!droit); }
+                });
+                var ct = g('ordo_container');
+                if (!droit && ct && !ct.isDestroyed) { ct.setFieldLabel('Ordonnancier (droit requis)'); }
+            }
+        });
 
         // Masquer bouton assoc si update + déjà déconditionné (optionnel)
         if (Omode === 'update' && bool_DECONDITIONNE == '1') {
@@ -599,6 +637,11 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             }
             g('lg_FABRIQUANT_ID').setValue(ds.lg_FABRIQUANT_ID); g('lg_FABRIQUANT_ID').show();
             g('int_T').setValue(ds.int_T);
+            if (Omode === 'update') {
+                var cbOrdo = g('cb_ordonnancier'), cbSens = g('cb_sensible');
+                if (cbOrdo) { cbOrdo.valeurOrigine = ds.scheduled === true; cbOrdo.setValue(cbOrdo.valeurOrigine); }
+                if (cbSens) { cbSens.valeurOrigine = ds.sensible === true; cbSens.setValue(cbSens.valeurOrigine); }
+            }
             g('str_CODE_TAUX_REMBOURSEMENT').setValue(ds.str_CODE_TAUX_REMBOURSEMENT);
             g('lg_CODE_ACTE_ID').setValue(ds.lg_CODE_ACTE_ID);
             g('int_TAUX_MARQUE').setValue(ds.int_TAUX_MARQUE);
@@ -641,6 +684,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             g('lg_CODE_TVA_ID').setValue(ds.lg_CODE_TVA_ID);
             g('int_EAN13').setValue(ds.int_EAN13);
             g('code_EAN_FABRIQUANT').setValue(ds.codeEanFabriquant || '');
+            if (g('str_PSCODE')) { g('str_PSCODE').setValue(ds.str_PSCODE || ''); }
             g('bool_RESERVE').setValue(ds.bool_RESERVE);
             if (g('bool_CALCUL_SEUIL')) { g('bool_CALCUL_SEUIL').setValue(ds.bool_CALCUL_SEUIL === undefined ? true : ds.bool_CALCUL_SEUIL); }
             if (g('bool_SUGGERABLE')) { g('bool_SUGGERABLE').setValue(ds.bool_SUGGERABLE === undefined ? true : ds.bool_SUGGERABLE); }
@@ -690,6 +734,150 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             this.setQtyDetailState('off');        // caché (y compris si on modifie l’article détail)
         }
 
+        // Retours du 23/11 (proposition 3) : a la creation, une fiche desactivee ou supprimee qui a deja le CIP ou
+        // l'EAN saisi est signalee au-dessus du formulaire, avec un bouton « Réactiver » (confirmation dans le bouton).
+        if (Omode === 'create') {
+            form.insert(0, { xtype: 'container', itemId: 'banniereFichesInactives', hidden: true, margin: '0 0 8 0',
+                padding: '6 10', style: { background: '#fff4e5', border: '1px solid #f0b35b', borderRadius: '3px' } });
+            var derniereVerif = '';
+            var verifierInactives = function () {
+                var cip = g('int_CIP') ? Ext.String.trim(String(g('int_CIP').getValue() || '')) : '';
+                var ean = g('int_EAN13') ? Ext.String.trim(String(g('int_EAN13').getValue() || '')) : '';
+                var cle = cip + '|' + ean;
+                if (cle === derniereVerif) {
+                    return;
+                }
+                derniereVerif = cle;
+                var bandeau = g('banniereFichesInactives');
+                if (cip.length < 6 && ean.length < 8) {
+                    if (bandeau) { bandeau.removeAll(); bandeau.hide(); }
+                    return;
+                }
+                Ext.Ajax.request({
+                    url: '../api/v1/fichearticle/fiches-inactives', method: 'GET', params: { cip: cip, ean: ean },
+                    success: function (r) {
+                        var o = Ext.JSON.decode(r.responseText, true) || {}, bd = g('banniereFichesInactives');
+                        if (!bd || bd.isDestroyed || derniereVerif !== cle) {
+                            return;
+                        }
+                        bd.removeAll();
+                        var l = o.data || [];
+                        if (!l.length) {
+                            bd.hide();
+                            return;
+                        }
+                        var h = Ext.String.htmlEncode;
+                        Ext.each(l, function (f) {
+                            bd.add({ xtype: 'container', layout: { type: 'hbox', align: 'middle' }, margin: '2 0', items: [
+                                { xtype: 'component', flex: 1, cls: 'fiche-inactive-texte',
+                                  html: '<span style="color:#9a5a00;font-weight:bold">Une fiche ' + h(f.statut) + ' a déjà ce ' + h(f.par) + ' :</span> '
+                                      + h(f.cip) + ' ' + h(f.nom) + (f.trace ? ' <span style="color:#666">(' + h(f.statut) + ' le ' + h(f.trace) + ')</span>' : '')
+                                      + '<br><span style="color:#555">Son historique (ventes, prix, lots) reste sur cette fiche : réactivez-la plutôt que d\'en créer une nouvelle.</span>' },
+                                { xtype: 'button', itemId: 'btnReactiver', text: 'Réactiver cette fiche', margin: '0 0 0 10', ficheId: f.id, cip: f.cip,
+                                  handler: function (btn) {
+                                      if (!btn.aConfirmer) {
+                                          btn.aConfirmer = true;
+                                          btn.setText('Confirmer la réactivation');
+                                          btn.addCls('fiche-inactive-confirmer');
+                                          btn.minuteur = Ext.defer(function () {
+                                              if (!btn.isDestroyed) { btn.aConfirmer = false; btn.setText('Réactiver cette fiche'); btn.removeCls('fiche-inactive-confirmer'); }
+                                          }, 6000);
+                                          return;
+                                      }
+                                      clearTimeout(btn.minuteur);
+                                      btn.disable();
+                                      btn.setText('Réactivation...');
+                                      var echec = function () { if (!btn.isDestroyed) { btn.enable(); btn.aConfirmer = false; btn.setText('Échec : réessayer'); } };
+                                      Ext.Ajax.request({
+                                          url: '../api/v1/produit/enable-desactives/' + encodeURIComponent(btn.ficheId), method: 'POST',
+                                          success: function (rr) {
+                                              var res = Ext.JSON.decode(rr.responseText, true) || {};
+                                              if (!res.success) {
+                                                  echec();
+                                                  return;
+                                              }
+                                              var w = btn.up('window'), rech = Ext.getCmp('rechecher');
+                                              if (w) { w.close(); }
+                                              if (rech && typeof Me_Workflow !== 'undefined' && Me_Workflow && !Me_Workflow.isDestroyed) {
+                                                  rech.setValue(btn.cip);
+                                                  Me_Workflow.onRechClick();
+                                              }
+                                          },
+                                          failure: echec
+                                      });
+                                  } }
+                            ] });
+                        });
+                        bd.show();
+                    }
+                });
+            };
+            Ext.each(['int_CIP', 'int_EAN13'], function (id) {
+                var c = g(id);
+                if (c) {
+                    c.on('change', verifierInactives, null, { buffer: 600 });
+                    c.on('blur', verifierInactives);
+                }
+            });
+        }
+
+        // Retours du 23/11 (proposition 2) : en modification, onglet « Historique » (journal de la fiche, lecture seule)
+        var contenu = form;
+        if (Omode === 'update' && ref) {
+            var idHisto = ref, hh = Ext.String.htmlEncode;
+            var histo = Ext.create('Ext.grid.Panel', {
+                title: 'Historique', itemId: 'historiqueFiche', cls: 'historique-fiche',
+                store: Ext.create('Ext.data.Store', { fields: ['le', 'action', 'auteur', 'quoi', 'champs', 'fiche'], data: [] }),
+                emptyText: 'Aucune trace pour cette fiche.', viewConfig: { deferEmptyText: true, enableTextSelection: true },
+                columns: [
+                    { text: 'Date', dataIndex: 'le', width: 120, tdCls: 'histo-le', renderer: function (v, m) { m.style = 'white-space:nowrap'; return hh(v); } },
+                    { text: 'Action', dataIndex: 'action', width: 170, renderer: function (v) { return '<b>' + hh(v) + '</b>'; } },
+                    { text: 'Par', dataIndex: 'auteur', width: 190, tdCls: 'histo-par', renderer: function (v, m) {
+                        m.tdAttr = 'data-qtip="' + hh(hh(v || '')) + '"';
+                        return v ? hh(v) : '<span style="color:#999">inconnu</span>';
+                    } },
+                    { text: 'Détail', dataIndex: 'quoi', flex: 1, tdCls: 'histo-detail', renderer: function (v, m, rec) {
+                        m.style = 'white-space:normal';
+                        var c = rec.get('champs') || [];
+                        if (!c.length) {
+                            return hh(v);
+                        }
+                        return Ext.Array.map(c, function (x) {
+                            return '<div class="histo-champ"><b>' + hh(x.champ) + '</b> : ' + hh(x.avant) + ' <span style="color:#1f5fa8">→</span> ' + hh(x.apres) + '</div>';
+                        }).join('');
+                    } },
+                    { text: 'Fiche', dataIndex: 'fiche', width: 200, tdCls: 'histo-fiche', renderer: function (v, m) {
+                        m.style = 'white-space:normal';
+                        return v === 'cette fiche' ? '<span style="color:#666">' + hh(v) + '</span>' : '<span style="color:#b35c00;font-weight:bold">' + hh(v) + '</span>';
+                    } }
+                ],
+                listeners: {
+                    activate: function (p) {
+                        if (p.charge) {
+                            return;
+                        }
+                        p.charge = true;
+                        p.setLoading('Lecture du journal...');
+                        Ext.Ajax.request({
+                            url: '../api/v1/fichearticle/historique/' + encodeURIComponent(idHisto), method: 'GET',
+                            callback: function (o, ok, r) {
+                                if (p.isDestroyed) { return; }
+                                p.setLoading(false);
+                                var res = ok ? (Ext.JSON.decode(r.responseText, true) || {}) : {};
+                                p.getStore().loadData(res.data || []);
+                                if (res.success && res.complet === false) {
+                                    p.setTitle('Historique (' + (res.data || []).length + ' dernières lignes)');
+                                }
+                                if (!res.success) { p.charge = false; }
+                            }
+                        });
+                    }
+                }
+            });
+            form.title = 'Fiche';
+            contenu = Ext.create('Ext.tab.Panel', { itemId: 'ongletsFiche', plain: true, activeTab: 0, items: [form, histo] });
+        }
+
         // WINDOW
         // Une seule fenetre a la fois : un nouveau clic remplace la precedente.
         if (winModifArticleOuverte && !winModifArticleOuverte.isDestroyed) {
@@ -718,7 +906,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             modal: true,
             maximizable: true,
             closeAction: 'destroy',
-            items: form,
+            items: contenu,
             buttons: [
                 { text: 'Enregistrer', handler: this.onbtnsave, scope: this },
                 { text: 'Retour', handler: function () { win.close(); } }
@@ -900,6 +1088,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                 int_CIP: g('int_CIP').getValue(),
                 int_EAN13: g('int_EAN13').getValue(),
                 code_EAN_FABRIQUANT: Ext.String.trim(g('code_EAN_FABRIQUANT').getValue() || ''),
+                str_PSCODE: g('str_PSCODE') ? Ext.String.trim(g('str_PSCODE').getValue() || '').toUpperCase() : undefined,
                 lg_CODE_TVA_ID: g('lg_CODE_TVA_ID').getValue(),
                 int_SEUIL_RESERVE: (function(){ var s=form.down('#int_SEUIL_RESERVE'); return s ? s.getValue() : 0; })(),
                 int_SEUIL_MINI_RAYON: form.down('#int_SEUIL_MINI_RAYON') ? form.down('#int_SEUIL_MINI_RAYON').getValue() : null,
@@ -953,6 +1142,39 @@ Ext.Ajax.request({
                             Ext.MessageBox.show({ title: 'Message d\'erreur', width: 320, msg: object.errors, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING });
                         }, 10);
                     } else {
+                        // Plan du 14/11, point 7 : une ecriture par case reellement changee (chacune laisse sa trace
+                        // dans le journal). Les ecritures sur la fiche partent l'une apres l'autre : envoyees ensemble,
+                        // elles se percutaient sur la version de la ligne produit (OptimisticLockException, rien d'ecrit).
+                        var envoisOrdo = [];
+                        try {
+                            var idOrdo = (Omode === 'update') ? ref : (object && object.ref);
+                            [['cb_ordonnancier', 'ordonnancier', "inscrit à l'ordonnancier"], ['cb_sensible', 'sensible', 'produit sensible']].forEach(function (c) {
+                                var cb = g(c[0]);
+                                if (idOrdo && cb && !cb.isDisabled() && !!cb.getValue() !== !!cb.valeurOrigine) {
+                                    envoisOrdo.push({ id: idOrdo, champ: c[1], libelle: c[2], valeur: !!cb.getValue() });
+                                }
+                            });
+                        } catch (e) { /* noop */ }
+                        var envoyerOrdo = function () {
+                            var c = envoisOrdo.shift();
+                            if (!c) { return; }
+                            Ext.Ajax.request({
+                                url: '../api/v1/fichearticle/ordonnancier/' + encodeURIComponent(c.id),
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                params: Ext.JSON.encode({ champ: c.champ, valeur: c.valeur }),
+                                callback: function (opt, reussi, response) {
+                                    var o = reussi ? Ext.JSON.decode(response.responseText, true) : null;
+                                    if (o && o.success === true) {
+                                        envoyerOrdo();
+                                    } else {
+                                        Ext.MessageBox.show({ title: 'Ordonnancier', width: 360, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING,
+                                            msg: 'La case « ' + c.libelle + ' » n\'a pas été enregistrée' + (o && o.msg ? ' : ' + Ext.String.htmlEncode(o.msg) : '.') });
+                                    }
+                                }
+                            });
+                        };
+                        var ordoApresCodeGeo = false;
                         // Socle ABC (Lot 0) : persistance du Code Geo article via endpoint REST dedie.
                         // N'impacte pas le flux create/update existant (familleManagement reste intact).
                         try {
@@ -966,10 +1188,12 @@ Ext.Ajax.request({
                                     params: Ext.JSON.encode({ id: produitId, codeGeoArticle: codeGeoFld.getValue() || '',
                                         codeGeoReserve: g('str_CODE_GEO_ARTICLE_RESERVE') ? (g('str_CODE_GEO_ARTICLE_RESERVE').getValue() || '') : null,
                                         colisage: g('int_COLISAGE') ? (g('int_COLISAGE').getValue() || 0) : null }),
-                                    callback: function () { /* ignore */ }
+                                    callback: function () { envoyerOrdo(); }
                                 });
+                                ordoApresCodeGeo = true;
                             }
                         } catch (e) { /* noop */ }
+                        if (!ordoApresCodeGeo) { envoyerOrdo(); }
                         win.close();
                         // Pas de popup de confirmation au succes : on garde le flux d'origine, fluide.
                         // (Supprime aussi la course hide()/show() du MessageBox singleton qui pouvait

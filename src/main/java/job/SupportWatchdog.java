@@ -142,6 +142,20 @@ public class SupportWatchdog {
         }
     }
 
+    /** Purges du releve de sante : celle du poste a chaque heure, la generale a 3 h ; un echec attend la suivante. */
+    private void purger(LocalDateTime t) {
+        try {
+            if (rest.service.impl.serveur.ServeurVieService.purgeDuPoste(t)) {
+                vie.purgerMesures(hote);
+            }
+            if (rest.service.impl.serveur.ServeurVieService.purgeGenerale(t)) {
+                vie.purgerMesuresAnciennes();
+            }
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "watchdog purge des releves", e);
+        }
+    }
+
     @Schedule(hour = "*", minute = "*/2", persistent = false)
     public void battement() {
         if (!posteReleve) {
@@ -164,13 +178,17 @@ public class SupportWatchdog {
             m.requetes = enCours.size();
             Long connexions = vie.statutMariadb("Threads_connected");
             m.bddConnexions = connexions == null ? null : connexions.intValue();
-            vie.mesurer(hote, m);
+            // exploitation du 14/11, S2 : un interblocage est refait une fois ; la purge n'a plus lieu a chaque releve
+            if (!vie.mesurer(hote, m) && !vie.mesurer(hote, m)) {
+                LOG.info("Releve de sante perdu : interblocage MariaDB repete");
+            }
             if (vieId >= 0) {
                 vie.signe(vieId);
             }
         } catch (Exception e) {
             LOG.log(Level.FINE, "watchdog releve", e);
         }
+        purger(LocalDateTime.now());
     }
 
     /**
@@ -359,6 +377,10 @@ public class SupportWatchdog {
         x.redemarrage = demarrageJvm();
         x.memoirePct = dernier.pourcentageMemoire();
         x.disqueLibreMo = dernier.disqueLibreMo;
+        // journal d'appaul du 21/11 (N6) : version du dernier battement et version qui redemarre
+        x.versionAvant = dernier.version;
+        x.versionApres = util.VersionBuild.libelle();
+        x.temoinSansVersion = temoinSansVersion;
         x.extraitLog = journalSessionTombee(dernier.horodatage, x.redemarrage);
         dernierExtrait = x.extraitLog;
         List<Path> dossiers = new ArrayList<>();
@@ -428,7 +450,7 @@ public class SupportWatchdog {
             LOG.log(Level.FINE, "releve requetes", e);
         }
         return new BoiteNoire.Instantane(now, memUtiliseeMo, memMaxMo, disqueLibreMo(), requetes, plusLongue,
-                plusLongueMs);
+                plusLongueMs, util.VersionBuild.libelle());
     }
 
     private long disqueLibreMo() {
@@ -445,11 +467,16 @@ public class SupportWatchdog {
         }
     }
 
+    /** journal support du 26/11 (J26-6) : le dernier temoin relu etait lisible mais sans version (ancien WAR). */
+    private volatile boolean temoinSansVersion;
+
     private BoiteNoire.Instantane lireBattement(LocalDateTime fallback) {
         try {
             String contenu = new String(Files.readAllBytes(heartbeatFile), StandardCharsets.UTF_8);
+            temoinSansVersion = BoiteNoire.ecritSansVersion(contenu);
             return BoiteNoire.lire(contenu, dateDeModification(fallback));
         } catch (Exception e) {
+            temoinSansVersion = false;
             return BoiteNoire.Instantane.horodateSeul(dateDeModification(fallback));
         }
     }

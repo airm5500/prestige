@@ -51,6 +51,9 @@ public interface EtatControlBonService {
 
     JSONObject updateBon(EtatControlBonEditDto bonEdit);
 
+    /** Plan du 19/11, point 12 : modification tracee au journal (un champ par information changee, avant / apres). */
+    JSONObject updateBon(EtatControlBonEditDto bonEdit, dal.TUser user);
+
     /**
      * Identifiants des produits portes par les bons de livraison donnes, sans doublon.
      *
@@ -87,6 +90,16 @@ public interface EtatControlBonService {
      */
     JSONObject reglerBons(List<String> bonIds, String statut, String dateReglement, Integer montantRegle);
 
+    /** Plan du 19/11, point 12 : reglement trace au journal. */
+    JSONObject reglerBons(List<String> bonIds, String statut, String dateReglement, Integer montantRegle,
+            dal.TUser user);
+
+    /**
+     * Plan du 19/11, point 12 : onglet « Modifications des BL » : modifications et reglements de BL de la periode (date
+     * de l'operation), une ligne par champ change, relus du journal.
+     */
+    JSONObject modificationsBl(String search, String dtStart, String dtEnd);
+
     byte[] generate(String search, String dtStart, String dtEnd, String grossisteId, String dateType)
             throws IOException;
 
@@ -106,4 +119,14 @@ public interface EtatControlBonService {
 
     /** Tableau de bord du controle des achats (Q7). */
     JSONObject tableauBord(boolean fullAuth, String dtStart, String dtEnd, String grossisteId, String dateType);
+
+    /**
+     * Demande du 14/11 : avecLignes=false ne renvoie que les en-tetes des bons (statut, avoir, ecart et nombre de
+     * lignes calcules en base) ; les lignes se lisent par {@link #lignesDuBon}.
+     */
+    JSONObject list(boolean fullAuth, String search, String dtStart, String dtEnd, String grossisteId, int start,
+            int limit, String dateType, String statutControle, String ecart, String userId, boolean avecLignes);
+
+    /** Lignes d'un bon, a la demande : {success, total, data:[ligne avec son produit]}. */
+    JSONObject lignesDuBon(String bonId);
 }

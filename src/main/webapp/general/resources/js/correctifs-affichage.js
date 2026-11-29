@@ -368,6 +368,52 @@ window.PrestigeAffichage.disposerConteneur = function (conteneur, ecran) {
     }
 };
 
+/**
+ * Plan du 08/11, point 2 : fenetre a la hauteur de son contenu, sans barre de defilement.
+ *
+ * Une fenetre a hauteur fixe (460 px pour « Modifier grossiste », 600 px pour sa fiche) coupait le bas de son contenu
+ * et le faisait defiler alors que l'ecran avait la place. Apres le premier affichage, la fenetre grandit de ce qui
+ * depasse de son panneau, dans la limite de l'ecran (marge de 20 px), puis se recentre. Si l'ecran est vraiment trop
+ * petit, le panneau garde son defilement : rien n'est jamais coupe.
+ *
+ * @param {Ext.window.Window} fenetre fenetre en disposition « fit »
+ * @param {Ext.panel.Panel} panneau son contenu (formulaire)
+ */
+window.PrestigeAffichage.ajusterFenetreAuContenu = function (fenetre, panneau) {
+    'use strict';
+
+    function ajuster() {
+        try {
+            if (!fenetre || fenetre.isDestroyed || !panneau || panneau.isDestroyed || !panneau.body) {
+                return;
+            }
+            var corps = panneau.body.dom,
+                    manque = corps.scrollHeight - corps.clientHeight,
+                    place = Ext.Element.getViewportHeight() - 20,
+                    hauteur;
+            if (manque <= 0) {
+                return;
+            }
+            hauteur = Math.min(fenetre.getHeight() + manque + 2, place);
+            if (hauteur > fenetre.getHeight()) {
+                fenetre.setHeight(hauteur);
+                fenetre.center();
+            }
+        } catch (e) {
+            if (window.console && console.error) {
+                console.error('[Prestige] ajustement de la fenetre a son contenu impossible', e);
+            }
+        }
+    }
+
+    // autoShow : la fenetre est souvent deja affichee (et mise en page) quand on arrive ici
+    if (fenetre.rendered) {
+        Ext.defer(ajuster, 50);
+    } else {
+        fenetre.on('afterlayout', ajuster, null, {single: true, delay: 50});
+    }
+};
+
 window.PrestigeAffichage.collerAuConteneur = function (panneau, options) {
     'use strict';
 
@@ -397,10 +443,11 @@ window.PrestigeAffichage.collerAuConteneur = function (panneau, options) {
     }
 
     function ajuster() {
-        var cible, actuelle, element;
+        var cible, actuelle, element, bornesAvant;
         if (!panneau.rendered || panneau.isDestroyed) {
             return false;
         }
+        bornesAvant = panneau.minHeight + '|' + panneau.maxHeight;
         // une hauteur maximale declaree par l'ecran (maxHeight: 800 par exemple) l'emporterait
         // sur la taille demandee et laisserait reapparaitre une bande de fond en bas
         if (panneau.maxHeight) {
@@ -420,6 +467,12 @@ window.PrestigeAffichage.collerAuConteneur = function (panneau, options) {
         panneau.minHeight = Math.min(panneau.minHeight || hauteurMini, hauteurMini);
         // panneau central en disposition « fit » (disposerConteneur) : la taille vient de la mise en page d'ExtJS
         if (panneau.ownerCt && panneau.ownerCt.getLayout && panneau.ownerCt.getLayout().type === 'fit') {
+            // Plan du 08/11, point 3 : ouvert par le menu, un ecran a hauteur fixe (minHeight et maxHeight a 570)
+            // gardait 570 px tant qu'aucune autre mise en page n'avait lieu (« il faut cliquer sur Prestige
+            // navigation »). Les bornes viennent de changer : la mise en page du panneau central est relancee.
+            if (bornesAvant !== panneau.minHeight + '|' + panneau.maxHeight) {
+                panneau.ownerCt.updateLayout();
+            }
             return false;
         }
         cible = placeDisponible();
@@ -827,12 +880,30 @@ window.PrestigeAffichage.MENUS_MASQUES = [
     'devisemanager'                     // Gestion des devises
 ];
 
+/**
+ * Menus remplaces par un nouveau menu (par leur ecran) : les anciens ne sont masques que si l'utilisateur a le nouveau,
+ * pour que personne ne perde un acces (droit pas encore donne, migration pas encore passee).
+ * Plan du 14/11, point 5 : « Ouverture / clôture de caisse » remplace « Ouverture de Caisse » et « Cloture de Caisse ».
+ */
+window.PrestigeAffichage.MENUS_REMPLACES = {
+    'caisseouverturecloture': ['ouverturecaissemanger', 'caissemanger']
+};
+
 /** Retire de l'arbre du menu charge les entrees masquees (et un module qui n'aurait plus aucune entree). */
 window.PrestigeAffichage.masquerMenus = function (racine) {
-    var masques = window.PrestigeAffichage.MENUS_MASQUES, aRetirer = [];
+    var masques = window.PrestigeAffichage.MENUS_MASQUES.slice(), aRetirer = [], presents = {},
+        remplaces = window.PrestigeAffichage.MENUS_REMPLACES || {};
     if (!racine || !racine.cascadeBy) {
         return 0;
     }
+    racine.cascadeBy(function (n) {
+        presents[n.get('id')] = true;
+    });
+    Ext.Object.each(remplaces, function (nouveau, anciens) {
+        if (presents[nouveau]) {
+            masques = masques.concat(anciens);
+        }
+    });
     racine.cascadeBy(function (n) {
         if (n !== racine && masques.indexOf(n.get('id')) >= 0) {
             aRetirer.push(n);
@@ -856,16 +927,28 @@ window.PrestigeAffichage.masquerMenus = function (racine) {
  * d'oeil lesquels sont concernes. App.onLoadNewComponent la consulte a l'ouverture d'un menu.
  */
 window.PrestigeAffichage.ECRANS_COLLES = [
+    // retour du 22/11 (lot 9) : menus « Liste des Reglements » (FACTURATION) et « Vente dépôt »
+    'reglementmanager', 'ventedepot',
     // menu « Activité des équipes » (ANALYSE DE GESTION, demande du 13/10)
     'activiteequipes',
+    // menu « BFR » (ANALYSE DE GESTION, plan du 19/11)
+    'bfr',
+    // menu « Journal des messages » (CAMPAGNES SMS / WHATSAPP, plan du 21/11, point 8.1)
+    'journalmessages',
     // menu « Péremptions courtes » (GESTION DES COMMANDES, demande mobile 36 D12)
     'peremptionscourtes',
+    // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)
+    'extranetsgrossistes',
     // menu « Modèles de ticket » (PARAMETRAGES, demande du 02/11)
     'modelesticket',
+    // menu « Correspondance grossistes » (GESTION DES COMMANDES, étude du 08/11, lot 3)
+    'correspondancesgrossistes',
+    // menu « Pré-saisie des BL » (GESTION DES COMMANDES, plan avoir du 08/11, point 6)
+    'presaisiebl',
     // retours du 05/10 (lot A)
     'facturesubrogatoire', 'modelfacture', 'modelfacturedynamique', 'factureenattenteedition',
     // lot B
-    'promotionhistorymanager', 'promotionmanager', 'balanceagee_detail', 'balanceagee', 'remisemanager', 'groupetierspayant',
+    'promotionhistorymanager', 'promotionmanager', 'promotionsonglets', 'venteugs', 'balanceagee_detail', 'balanceagee', 'remisemanager', 'groupetierspayant',
     // lot C
     'reservemanager',
     // lot D
@@ -873,6 +956,12 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'myaccountmanager',
     // facturation
     'facturemanager', 'facturesubrogatoireother', 'groupeInvoices', 'factureprovisoire',
+    // plan du 14/11 (point 5) : menu « Ouverture / clôture de caisse » (SERVICE CLIENT)
+    'caisseouverturecloture',
+    // plan du 14/11 (point 2) : menu « En-tête des factures » (FACTURATION)
+    'entetefacture',
+    // plan du 14/11 (point 3) : conteneur de la liste des bons par organisme (bons + bordereaux / suivi)
+    'bonsorganismeonglets',
     'recapOrganisme',
     // parametrage et administration
     'parametermanager', 'kobysky', 'zonegeographiquemanager', 'usermanager',
@@ -910,6 +999,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     // ventes
     'ventemanager', 'venteannuler', 'venteavoirmanager', 'venteproduitannules',
     'suppressionsvente', 'delayed', 'tpventes', 'ordonnancier', 'suiviremise',
+    // cahier du 24/11, point 2 : « Ventes en cours de saisie et saisies interrompues », « Journal des ventes en saisie »
+    'ventesencourssaisie', 'journalsaisievente',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
     'historiqueordonnancier',
     // retours des tests du 12/09 : ruptures PharmaML, cautions tiers payant
@@ -958,27 +1049,41 @@ window.PrestigeAffichage.ECRANS_COLLES = [
  * ceux qui ont deja leur propre dessin (liste ci-dessous). ECRANS_STYLE_VENTE reste la liste historique.
  */
 window.PrestigeAffichage.THEME_PARTOUT = true;
-window.PrestigeAffichage.ECRANS_DESSIN_PROPRE = ['doventemanager', 'ventemanager_new', 'doventeendepot', 'ventedepot',
-    'tableaubord', 'dashboard', 'mainmenumanager', 'ordonnanceclient', 'menuvente'];
+/* retour du 22/11 (lot 9) : 'ventedepot' (liste des ventes depot, menu « Vente dépôt ») sort de cette liste et prend le
+   theme (ECRANS_COLLES et ECRANS_STYLE_VENTE) ; l'ecran de saisie d'une vente depot (doventeendepot) garde son dessin */
+window.PrestigeAffichage.ECRANS_DESSIN_PROPRE = ['doventemanager', 'ventemanager_new', 'doventeendepot',
+    'tableaubord', 'dashboard', 'mainmenumanager', 'ordonnanceclient', 'menuvente',
+    // decision du 19/11 : « Nouvelle proforma » au dessin de l'ecran de vente (vp-shell / vp-vente, DoDevis.js)
+    'doDevis'];
 
 window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     // retours du 07/10
     'produitsxx', 'produitsonglets',
+    // retour du 22/11 (lot 9) : menus « Liste des Reglements » et « Vente dépôt »
+    'reglementmanager', 'ventedepot',
     // lot 1
     'preenregistrementmanager', 'devismanager',
     // lot 2 : ventes, ventes annulees, suppressions de vente, ordonnancier
     'ventemanager', 'venteannuler', 'suppressionsvente', 'ordonnancier',
+    // cahier du 24/11, point 2 : ventes en saisie (suivi des postes, journal de preuve)
+    'ventesencourssaisie', 'journalsaisievente',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse
     'pososmanager', 'articlevendurecapitulatif', 'gestcaissemanager', 'mvtcaissemanager',
     // lot 4 : facture subrogatoire, ventes ratees, mouchard des prix de vente
     'facturesubrogatoireother', 'ventesrateesmanager', 'mouvementprixvente', 'produitscodegeo', 'rappelshabitude', 'whatsappcomptes', 'rhmanager', 'analysecommande',
+    // plan du 14/11 (point 3) : conteneur de la liste des bons par organisme
+    'bonsorganismeonglets',
+    // plan du 14/11 (point 5) : menu « Ouverture / clôture de caisse »
+    'caisseouverturecloture',
+    // plan du 14/11 (point 2) : menu « En-tête des factures »
+    'entetefacture',
     // retours du 05/10, lot A : facturation et caisse
     'facturemanager', 'listecaissemanager', 'visualisercaissemanager', 'caisserecetterecap', 'facturesubrogatoire', 'delayed',
     'factureprovisoire', 'groupeInvoices', 'recapOrganisme', 'modelfacture', 'modelfacturedynamique', 'factureenattenteedition',
     // lot B : clients, tiers payants, promotions, remises
-    'promotionhistorymanager', 'promotionmanager', 'logfile', 'ventesmodifieesmanager', 'tierspayantmanager', 'clientmanager',
+    'promotionhistorymanager', 'promotionmanager', 'promotionsonglets', 'venteugs', 'logfile', 'ventesmodifieesmanager', 'tierspayantmanager', 'clientmanager',
     'groupetierspayant', 'reglementdepot', 'balanceagee', 'balanceagee_detail', 'remisemanager', 'suiviremise', 'litige',
     // lot C : achats et stock
     'etatscontrolemanager', 'bonlivraisonmanager', 'i_order_manager', 'retourfrsmanager', 'detailsmanager', 'ajustementmanager',
@@ -986,10 +1091,20 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'saisieperime', 'saisieperimeonglets', 'margeonglets', 'gestionsurstock', 'i_sugg_manager',
     // menu « Activité des équipes »
     'activiteequipes',
+    // menu « BFR » (plan du 19/11)
+    'bfr',
+    // menu « Journal des messages » (plan du 21/11, point 8.1)
+    'journalmessages',
+    // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)
+    'extranetsgrossistes',
     // menu « Péremptions courtes »
     'peremptionscourtes',
     // menu « Modèles de ticket »
     'modelesticket',
+    // menu « Correspondance grossistes »
+    'correspondancesgrossistes',
+    // menu « Pré-saisie des BL »
+    'presaisiebl',
     // lot D : statistiques, parametres, administration
     'info_officine', 'parametermanager', 'grossistemanager', 'smsfournisseur', 'dcimanager', 'cazonegeomanager', 'analyseFrequentationOffManager', 'gardemanager',
     'tvastat', 'margeproducts', 'abcmanager', 'feuilledematch', 'recap', 'usermanager', 'rolemanager', 'myaccountmanager',
@@ -1015,6 +1130,11 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
 window.PrestigeAffichage.ECRANS_FENETRES_THEME = [
     'famillemanager', 'articlevendurecapitulatif', 'i_sugg_manager', 'suggerercdemanager'
 ];
+/**
+ * Retour du 22/11 (lot 9) : ecrans dont la pagination numerotee garde le champ « Page [ ] sur N » pour aller
+ * directement a une page (saisie d'inventaire, des centaines de pages).
+ */
+window.PrestigeAffichage.ECRANS_SAISIE_PAGE = ['editinventaireManager'];
 /** Ecrans dont les cadres (fieldsets) prennent le dessin des sections du theme (retours du 06/10). */
 window.PrestigeAffichage.ECRANS_SECTIONS = ['suggerercdemanager'];
 /** Libelles des boutons de pied qui valident (bouton principal). */
@@ -1075,7 +1195,16 @@ window.PrestigeAffichage.ECRANS_FOND_VENTE = ['ordonnanceclient'];
  * (cog_edit = « Reinitialiser le mot de passe » chez les utilisateurs, retour du 05/10 : deux crayons identiques).
  */
 window.PrestigeAffichage.ICONES_TRAIT_INFOBULLE = [
-    [/mot de passe|password/i, 'act-motdepasse']
+    [/mot de passe|password/i, 'act-motdepasse'],
+    // plan du 06/11, point 9 (Ventes terminees) : meme imprimante pour le ticket et la facture, meme crayon pour la
+    // vente et le client ; la facture et le client ont leur propre dessin
+    [/^re-?imprimer la facture$/i, 'act-facture'],
+    [/^modifier info client$/i, 'act-client'],
+    // plan avoir du 08/11, point 8 (Gestion des inventaires) : les trois icones donnaient l'oeil (application_view_list
+    // et paste_plain) ; choisies par l'infobulle, elles ne changent pas les autres ecrans qui utilisent ces images
+    [/^effectuer une analyse simple$/i, 'act-analyse'],
+    [/^ouvrir l'inventaire$/i, 'act-ouvrir'],
+    [/^valorisation d'inventaire$/i, 'act-valorisation']
 ];
 
 window.PrestigeAffichage.ICONES_TRAIT = [
@@ -1131,8 +1260,13 @@ window.PrestigeAffichage.habillerStyleVente = function (ecran) {
     Ext.each(ecran.query('toolbar'), function (barre) {
         if (barre.isXType('pagingtoolbar')) {
             barre.addCls('theme-pagination');
-            // Chargee a la demande (Ext.Loader) si aucun ecran ne l'a encore demandee.
-            Ext.create('testextjs.view.commun.PaginationNumerotee').init(barre);
+            // Chargee a la demande (Ext.Loader) si aucun ecran ne l'a encore demandee. Ecrans ou l'on tape le numero
+            // de page (retour du 22/11, lot 9) : le champ « Page [ ] sur N » reste a cote des numeros.
+            Ext.create('testextjs.view.commun.PaginationNumerotee', {
+                saisiePage: Ext.Array.some(window.PrestigeAffichage.ECRANS_SAISIE_PAGE || [], function (xtype) {
+                    return ecran.isXType(xtype) || !!barre.up(xtype);
+                })
+            }).init(barre);
             return;
         }
         if (barre.dock !== 'top') {
@@ -1377,6 +1511,262 @@ Ext.onReady(function () {
             /* jamais bloquant */
         }
     }
+
+    rendreBarresLisibles();
+
+    /*
+     * Demande du 13/11 (captures « Ventes terminées », « Paramétrage général », « Campagnes » ; defaut ancien) : dans
+     * les barres d'outils, dates, heures et listes etaient coupees (« 13/11/2C », « 00:( », « Selectic ») des que la
+     * barre manquait de place, et le dernier element sortait parfois a droite. Regle generale, pour tous les ecrans et
+     * toutes les tailles d'ecran ; aucune largeur propre a un ecran :
+     *   1. un champ d'une barre ne descend jamais sous la largeur de son contenu : date ou heure entiere au format du
+     *      champ, texte d'invite d'une liste ou d'une recherche (borne). Plancher (minWidth) si le champ est souple,
+     *      largeur relevee s'il est fixe. Le plancher est ensuite verifie sur le champ affiche (police et marges
+     *      reelles du theme) et releve si la valeur ne tient toujours pas ;
+     *   2. si la barre deborde malgre tout, les champs de largeur fixe plus larges que leur contenu cedent ce qui
+     *      manque, jusqu'a leur plancher ; ils reprennent leur largeur des que la place revient ;
+     *   3. s'il manque encore de la place (tres petit ecran), la barre defile au lieu de couper : rien n'est cache.
+     */
+    function rendreBarresLisibles() {
+        var proto = Ext.form.field.Base.prototype;
+        if (proto.barresLisibles) {
+            return;
+        }
+        proto.barresLisibles = true;
+        proto.onAdded = Ext.Function.createSequence(proto.onAdded, function (conteneur) {
+            try {
+                if (conteneur && conteneur.isXType && conteneur.isXType('toolbar') && !conteneur.isXType('pagingtoolbar')) {
+                    poserPlancher(this);
+                    veillerBarre(conteneur);
+                }
+            } catch (e) {
+                /* jamais bloquant */
+            }
+        });
+    }
+
+    var police = null;
+    function largeurTexte(texte) {
+        if (!police) {
+            var essai = Ext.getBody().createChild({cls: 'x-toolbar mv-barre', style: 'position:absolute;left:-10000px;top:0;visibility:hidden',
+                cn: [{tag: 'input', cls: 'x-form-field x-form-text'}]});
+            var cs = window.getComputedStyle(essai.dom.firstChild);
+            police = document.createElement('canvas').getContext('2d');
+            police.font = cs.font || ((cs.fontSize || '13px') + ' ' + (cs.fontFamily || 'sans-serif'));
+            police.marge = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0)
+                    + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+            essai.remove();
+        }
+        return Math.ceil(police.measureText(String(texte || '')).width);
+    }
+
+    /** Largeur sous laquelle le champ ne se lit plus en entier (0 : champ non concerne). */
+    function largeurLisible(champ) {
+        var contenu, exemple = new Date(2026, 11, 28, 23, 58, 58);
+        if (champ.isXType('timefield')) {
+            contenu = largeurTexte(Ext.Date.format(exemple, champ.format || 'H:i'));
+        } else if (champ.isXType('datefield')) {
+            contenu = largeurTexte(Ext.Date.format(exemple, champ.format || 'd/m/Y'));
+        } else if (champ.isXType('combobox')) {
+            contenu = Ext.Number.constrain(largeurTexte(champ.emptyText), 70, 170);
+        } else if (champ.isXType('textfield') && !champ.isXType('numberfield') && !champ.isXType('trigger')) {
+            contenu = Ext.Number.constrain(largeurTexte(champ.emptyText), 60, 140);
+        } else {
+            return 0;
+        }
+        var declencheurs = champ.isXType('trigger') && !champ.hideTrigger ? (champ.trigger2Cls ? 2 : 1) : 0;
+        var libelle = champ.fieldLabel && !champ.hideLabel && champ.labelAlign !== 'top'
+                ? (champ.labelWidth || 100) + (champ.labelPad === undefined ? 5 : champ.labelPad) : 0;
+        return Math.ceil(contenu + police.marge + 6 + declencheurs * 22 + libelle);
+    }
+
+    function poserPlancher(champ, plancher) {
+        plancher = Math.max(plancher || 0, largeurLisible(champ));
+        if (!plancher) {
+            return;
+        }
+        champ.plancherLisible = plancher;
+        if (typeof champ.width === 'number') {
+            champ.largeurPrevue = Math.max(champ.largeurPrevue || champ.width, plancher);
+            if (champ.width < plancher) {
+                champ.width = plancher;
+            }
+        } else {
+            champ.minWidth = Math.max(champ.minWidth || 0, plancher);
+        }
+        if (champ.maxWidth && champ.maxWidth < plancher) {
+            champ.maxWidth = plancher;
+        }
+    }
+
+    var barresVeillees = [];
+    Ext.EventManager.onWindowResize(function () {
+        Ext.each(barresVeillees, function (x) {
+            if (!x.barre.isDestroyed && x.barre.rendered && x.barre.isVisible(true)) {
+                x.tache.delay(120);
+            }
+        });
+    });
+
+    function veillerBarre(barre) {
+        if (barre.veilleLisible) {
+            return;
+        }
+        barre.veilleLisible = true;
+        /*
+         * 14/11 (« Gestion depots extensions » a 1024 px) : mesuree PENDANT la mise en page, une barre de grille
+         * pouvait encore avoir ses anciennes positions ; rien n'etait ajuste. Le controle passe maintenant juste APRES
+         * la mise en page (une fois par serie de mises en page rapprochees), et en relance une si une largeur change.
+         */
+        var tache = new Ext.util.DelayedTask(function () {
+            if (barre.isDestroyed) {
+                return;
+            }
+            try {
+                var maintenant = Date.now();
+                if (!barre.serieLisible || maintenant - barre.serieLisible.debut > 1000) {
+                    barre.serieLisible = {debut: maintenant, n: 0};
+                }
+                /*
+                 * garde-fou : au plus 8 ajustements par seconde (une barre qui hesiterait ne boucle pas). Les etapes
+                 * (ceder, puis faire defiler) s'enchainent dans le meme passage : une barre que la page elargit ou
+                 * retrecit sans mise en page ExtJS ne rappellerait pas la tache entre deux etapes.
+                 */
+                while (barre.serieLisible.n < 8 && ajusterBarre(barre)) {
+                    barre.serieLisible.n++;
+                    barre.updateLayout();
+                }
+            } catch (e) {
+                /* jamais bloquant */
+            }
+        });
+        barre.on('afterlayout', function () {
+            tache.delay(30);
+        });
+        /*
+         * une barre dont la largeur suit la page sans nouvelle mise en page ExtJS (« Gestion depots extensions ») n'emet
+         * pas 'afterlayout' quand la fenetre change de taille : elle est aussi controlee a chaque redimensionnement
+         */
+        barresVeillees.push({barre: barre, tache: tache});
+        barre.on('destroy', function () {
+            tache.cancel();
+            barresVeillees = Ext.Array.filter(barresVeillees, function (x) {
+                return x.barre !== barre;
+            });
+        });
+    }
+
+    /** @return {Boolean} vrai si une largeur a change (nouvelle mise en page a faire) */
+    function ajusterBarre(barre) {
+        var cadre = barre.layout && barre.layout.innerCt;
+        if (barre.isDestroyed || !barre.rendered || !cadre || !barre.isVisible() || !cadre.dom.clientWidth) {
+            return false;
+        }
+        var champs = Ext.Array.filter(barre.items.items, function (x) {
+            return x.plancherLisible && x.rendered && x.isVisible();
+        });
+        var change = false;
+        /* 1. plancher verifie sur le champ affiche : la valeur (date, heure) doit tenir en entier */
+        Ext.each(champs, function (champ) {
+            var saisie = champ.inputEl && champ.inputEl.dom;
+            if (saisie && saisie.value && (champ.isXType('datefield') || champ.isXType('timefield'))
+                    && saisie.scrollWidth > saisie.clientWidth + 1 && (champ.relevesLisibles || 0) < 2) {
+                champ.relevesLisibles = (champ.relevesLisibles || 0) + 1;
+                poserPlancher(champ, champ.plancherLisible + saisie.scrollWidth - saisie.clientWidth + 2);
+                change = true;
+            }
+        });
+        if (change) {
+            return true;
+        }
+        /* 2. debord : les champs fixes cedent jusqu'a leur plancher ; place revenue : ils reprennent leur largeur */
+        var droite = cadre.dom.getBoundingClientRect().right, fin = droite;
+        Ext.each(barre.items.items, function (x) {
+            if (x.rendered && x.isVisible() && x.el) {
+                fin = Math.max(fin, x.el.dom.getBoundingClientRect().right);
+            }
+        });
+        var debord = Math.ceil(fin - droite), libre = debord <= 1 ? Math.floor(placeLibre(barre)) : 0;
+        Ext.each(champs, function (champ) {
+            if (!champ.largeurPrevue || typeof champ.width !== 'number') {
+                return;
+            }
+            if (debord > 1 && champ.width > champ.plancherLisible) {
+                var cede = Math.min(champ.width - champ.plancherLisible, debord);
+                champ.width -= cede;
+                debord -= cede;
+                change = true;
+            } else if (libre > 1 && champ.width < champ.largeurPrevue) {
+                var repris = Math.min(champ.largeurPrevue - champ.width, libre);
+                champ.width += repris;
+                libre -= repris;
+                change = true;
+            }
+        });
+        /*
+         * 2 bis (16/11, « Factures » a 1366 px) : ExtJS repartit la place des champs extensibles (flex) avec des
+         * largeurs de boutons arrondies, alors que les boutons mesurent quelques fractions de pixel de plus : la barre
+         * debordait de 1 a 2 px et coupait son dernier bouton. Un champ extensible plus large que son plancher cede
+         * ce debord (largeur maximale posee ici) ; quand la place revient, cette largeur maximale remonte d'autant,
+         * seulement si c'est elle qui retient le champ.
+         */
+        Ext.each(champs, function (champ) {
+            if (!champ.flex || champ.largeurPrevue || !champ.el) {
+                return;
+            }
+            var actuelle = champ.el.getWidth();
+            if (debord > 1 && actuelle - debord >= champ.plancherLisible) {
+                champ.maxWidth = actuelle - debord;
+                champ.maxLisiblePose = true;
+                debord = 0;
+                change = true;
+            } else if (libre > 1 && champ.maxLisiblePose && actuelle >= champ.maxWidth - 1) {
+                champ.maxWidth += libre;
+                libre = 0;
+                change = true;
+            }
+        });
+        if (change) {
+            return true;
+        }
+        /* 3. toujours trop large : la barre defile, aucun element n'est coupe */
+        var defile = debord > 1 ? 'auto' : '';
+        if (cadre.dom.style.overflowX !== defile) {
+            /* « important » : une regle du theme force overflow:visible !important sur certaines barres (14/11, depots) */
+            if (defile) {
+                cadre.dom.style.setProperty('overflow-x', defile, 'important');
+            } else {
+                cadre.dom.style.removeProperty('overflow-x');
+            }
+        }
+        return false;
+    }
+
+    /** Place reellement libre dans la barre : celle d'un remplissage (->) s'il y en a un, sinon a droite du dernier element. */
+    function placeLibre(barre) {
+        var cadre = barre.layout.innerCt.dom.getBoundingClientRect(), bord = cadre.left, remplissage = 0, avecRemplissage = false;
+        Ext.each(barre.items.items, function (x) {
+            if (!x.rendered || !x.isVisible() || !x.el) {
+                return;
+            }
+            if (x.isXType('tbfill')) {
+                avecRemplissage = true;
+                remplissage += x.el.getWidth();
+            } else {
+                bord = Math.max(bord, x.el.dom.getBoundingClientRect().right);
+            }
+        });
+        return avecRemplissage ? remplissage : cadre.right - bord;
+    }
+
+    /* pour les tests : relance l'ajustement d'une barre et rend vrai si une largeur a change */
+    window.PrestigeAffichage.ajusterBarre = function (barre) {
+        return ajusterBarre(barre);
+    };
+
+    window.PrestigeAffichage.largeurLisible = function (champ) {
+        return largeurLisible(champ);
+    };
 
     // ---------------------------------------------------------------------------------
     // 6) un ecouteur de redimensionnement fautif ne doit plus empecher le viewport de
@@ -1826,6 +2216,27 @@ window.PrestigePoste = {
             // stockage indisponible (navigation privee) : le nom reseau sera utilise
         }
         return v;
+    },
+    /* plan du 09/11, point 7 : reglages du POSTE, gardes a la deconnexion (nom, bandeau « Nommez cet appareil » deja
+       propose) ; tout le reste du stockage (donnees de la session) est vide comme avant */
+    GARDES: ['prestige.poste', 'prestige.poste.demande'],
+    viderSession: function () {
+        'use strict';
+        var gardes = {};
+        try {
+            this.GARDES.forEach(function (k) {
+                var v = window.localStorage.getItem(k);
+                if (v !== null) {
+                    gardes[k] = v;
+                }
+            });
+            window.localStorage.clear();
+            Object.keys(gardes).forEach(function (k) {
+                window.localStorage.setItem(k, gardes[k]);
+            });
+        } catch (e) {
+            // stockage indisponible : rien a vider
+        }
     }
 };
 Ext.onReady(function () {
@@ -2061,9 +2472,10 @@ window.PrestigeChargement = (function () {
         var cd = reponse.headers.get('content-disposition') || '', m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
         return m ? decodeURIComponent(m[1]) : defaut;
     }
-    function telecharger(bouton, url, texte, defaut) {
+    /* plan du 19/11, point 9 : options de fetch facultatives (envoi POST d'un corps JSON, par exemple) */
+    function telecharger(bouton, url, texte, defaut, options) {
         var fin = occuper(bouton, texte || 'Préparation du fichier');
-        return fetch(url, {credentials: 'same-origin'}).then(function (r) {
+        return fetch(url, Ext.apply({credentials: 'same-origin'}, options || {})).then(function (r) {
             if (!r.ok) {
                 throw new Error('code ' + r.status);
             }
@@ -2342,6 +2754,40 @@ window.PrestigeScan = (function () {
  */
 window.PrestigeConfirmation = (function () {
     var DELAI = 5000, GARDE = 400;
+    /* plan du 09/11, point 18 : une seule couleur pour tout bouton arme (rouge, texte blanc), quel que soit l'ecran */
+    (function () {
+        if (document.getElementById('prestige-confirmer-style')) {
+            return;
+        }
+        var st = document.createElement('style');
+        st.id = 'prestige-confirmer-style';
+        st.textContent = '.x-btn.prestige-confirmer-bouton,.x-btn.prestige-confirmer-bouton.x-btn-over,'
+                + '.x-btn.prestige-confirmer-bouton.x-btn-focus,.x-btn.prestige-confirmer-bouton.x-btn-pressed'
+                + '{background:#c0392b !important;background-image:none !important;border-color:#922b21 !important}'
+                + '.x-btn.prestige-confirmer-bouton .x-btn-inner{color:#fff !important}';
+        (document.head || document.documentElement).appendChild(st);
+    })();
+    /* meme rendu que PrestigeConfirmation.bouton : le style pose sur le bouton l'emporte sur les regles du theme */
+    function armer(btn) {
+        if (!btn || btn.isDestroyed || !btn.addCls) {
+            return;
+        }
+        btn.addCls('prestige-confirmer-bouton');
+        if (btn.getEl()) {
+            btn.getEl().setStyle({background: '#c0392b', borderColor: '#c0392b'});
+            btn.getEl().select('.x-btn-inner').setStyle('color', '#fff');
+        }
+    }
+    function desarmer(btn) {
+        if (!btn || btn.isDestroyed || !btn.removeCls || !btn.hasCls('prestige-confirmer-bouton')) {
+            return;
+        }
+        btn.removeCls('prestige-confirmer-bouton');
+        if (btn.getEl()) {
+            btn.getEl().setStyle({background: '', borderColor: ''});
+            btn.getEl().select('.x-btn-inner').setStyle('color', '');
+        }
+    }
     function icone(img, texte, action) {
         if (!img || !img.parentNode || img.prestigeConfirmation) {
             return;
@@ -2421,7 +2867,60 @@ window.PrestigeConfirmation = (function () {
             }
         });
     }
-    return {icone: icone, ligne: ligne};
+    /*
+     * Plan du 08/11 : la meme confirmation dans un bouton de barre (Ext.button.Button). Premier clic : le bouton
+     * affiche « texte » en rouge ; second clic (apres 400 ms) : l'action. Sans second clic, il revient au bout de 5 s.
+     *   handler: function (b) { PrestigeConfirmation.bouton(b, 'Confirmer : supprimer 3 ?', function () { ... }); }
+     */
+    function bouton(btn, texte, action) {
+        if (!btn || btn.isDestroyed) {
+            return;
+        }
+        var etat = btn.prestigeConfirmation;
+        if (etat) {
+            if (Date.now() - etat.ouvert < GARDE) {
+                return;
+            }
+            clearTimeout(etat.minuterie);
+            rendreBouton(btn);
+            action();
+            return;
+        }
+        btn.prestigeConfirmation = {ouvert: Date.now(), texte: btn.getText(), infobulle: btn.tooltip, minuterie: setTimeout(function () {
+                rendreBouton(btn);
+            }, DELAI)};
+        /* plan du 08/11, point 11.3 : l'infobulle du bouton s'affichait sous la souris, par-dessus le bouton, et
+           prenait le second clic ; elle est retiree le temps de la confirmation */
+        if (btn.tooltip && btn.setTooltip) {
+            btn.setTooltip('');
+        }
+        if (Ext.tip && Ext.tip.QuickTipManager && Ext.tip.QuickTipManager.getQuickTip()) {
+            Ext.tip.QuickTipManager.getQuickTip().hide();
+        }
+        btn.setText(texte || 'Confirmer ?');
+        btn.addCls('prestige-confirmer-bouton');
+        if (btn.getEl()) {
+            btn.getEl().setStyle({background: '#c0392b', borderColor: '#c0392b'});
+            btn.getEl().select('.x-btn-inner').setStyle('color', '#fff');
+        }
+    }
+    function rendreBouton(btn) {
+        var etat = btn.prestigeConfirmation;
+        if (!etat || btn.isDestroyed) {
+            return;
+        }
+        btn.prestigeConfirmation = null;
+        if (etat.infobulle && btn.setTooltip) {
+            btn.setTooltip(etat.infobulle);
+        }
+        btn.removeCls('prestige-confirmer-bouton');
+        if (btn.getEl()) {
+            btn.getEl().setStyle({background: '', borderColor: ''});
+            btn.getEl().select('.x-btn-inner').setStyle('color', '');
+        }
+        btn.setText(etat.texte);
+    }
+    return {icone: icone, ligne: ligne, bouton: bouton, armer: armer, desarmer: desarmer};
 })();
 
 /*
@@ -2570,4 +3069,611 @@ window.PrestigeToast = (function () {
         return el;
     }
     return {afficher: afficher};
+})();
+
+/*
+ * Rapport d'exploitation du 13/11, point 1 : TICKET D'UN MOUVEMENT DE CAISSE. Le serveur n'attend plus le spouleur au-dela
+ * de 20 s et dit pourquoi le ticket n'est pas sorti (hors ligne, file bloquee). Le mouvement, lui, est enregistre :
+ * l'avis le dit et renvoie au bouton « Reimprimer » de la liste des mouvements. Serveur sans imprimante a tickets
+ * (serveur isole de l'officine, imprimante par defaut virtuelle) : c'est normal, aucun avis (sansImprimante). Un seul
+ * appel pour les quatre ecrans qui impriment ce ticket (creation, ouverture de caisse, caution, reimpression).
+ */
+window.PrestigeTicketMvtCaisse = (function () {
+    function avis(texte) {
+        var msg = texte + ' Le mouvement est bien enregistré : réimprimez le ticket depuis « Mouvements de caisse »'
+                + ' (bouton Réimprimer de la ligne).';
+        if (window.PrestigeToast) {
+            PrestigeToast.afficher(msg, {niveau: 'erreur', titre: 'Ticket non imprimé', duree: 15000});
+        } else {
+            Ext.Msg.alert('Ticket non imprimé', Ext.String.htmlEncode(msg));
+        }
+    }
+    /* apres(reponduParLeServeur) : la suite de l'ecran appelant, comme avant */
+    function imprimer(mvtCaisseId, apres) {
+        Ext.Ajax.request({
+            method: 'GET',
+            timeout: 60000,
+            url: '../api/v1/caisse/ticke-mvt-caisse?mvtCaisseId=' + encodeURIComponent(mvtCaisseId),
+            success: function (reponse) {
+                var r = Ext.JSON.decode(reponse.responseText, true);
+                /* serveur sans imprimante a tickets (serveur isole) : c'est normal, rien a signaler (14/11) */
+                if (r && r.success === false && !r.sansImprimante) {
+                    avis(r.msg || 'Le ticket n\'a pas pu être imprimé.');
+                }
+                if (apres) {
+                    apres(true); // le serveur a repondu (ticket sorti ou non : l'avis l'a dit)
+                }
+            },
+            failure: function (reponse) {
+                avis('Le serveur n\'a pas répondu (' + reponse.status + (reponse.statusText ? ' ' + reponse.statusText : '') + ').');
+                if (apres) {
+                    apres(false);
+                }
+            }
+        });
+    }
+    return {imprimer: imprimer};
+})();
+
+/*
+ * Plan du 08/11, point 18 : motif obligatoire d'une annulation ou d'une modification de vente. Un menu ancre sur l'icone
+ * (pas de fenetre) liste les motifs ; « Autre » demande un texte. Avec « confirmer », le premier clic sur un motif
+ * l'affiche en rouge (« Confirmer … (motif) ? »), le second (apres 400 ms) valide ; sans « confirmer », un clic suffit.
+ *   PrestigeMotifVente.choisir(element, {titre: 'Motif de l\'annulation', confirmer: 'Confirmer l\'annulation'},
+ *       function (motif) { motif.motifId, motif.commentaire, motif.libelle });
+ */
+window.PrestigeMotifVente = (function () {
+    var GARDE = 400, cache = null;
+    function charger(fin) {
+        if (cache) {
+            fin(cache);
+            return;
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/vente-motifs/motifs', method: 'GET',
+            success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {};
+                if (o.success && o.data && o.data.length) {
+                    cache = o.data;
+                    fin(cache);
+                } else if (window.PrestigeToast) {
+                    PrestigeToast.afficher(o.msg || 'Motifs indisponibles.', {niveau: 'erreur'});
+                }
+            },
+            failure: function () {
+                if (window.PrestigeToast) {
+                    PrestigeToast.afficher('Motifs indisponibles : réessayer.', {niveau: 'erreur'});
+                }
+            }
+        });
+    }
+    function choisir(cible, options, fin) {
+        options = options || {};
+        charger(function (motifs) {
+            var menu, arme = null, items = [{xtype: 'component', cls: 'prestige-motif-titre',
+                    html: Ext.String.htmlEncode(options.titre || 'Motif'),
+                    style: 'padding:6px 10px;font-weight:bold;color:#1a3d6d;border-bottom:1px solid #d0d7e2'}];
+            Ext.Array.each(motifs, function (m) {
+                if (m.texteLibre) {
+                    items.push({xtype: 'textfield', itemId: 'texte-' + m.id, cls: 'prestige-motif-texte', width: 260,
+                        margin: '4 8 0 8', maxLength: 255, enforceMaxLength: true, emptyText: 'Préciser le motif (' + m.libelle + ')'});
+                }
+                items.push({text: m.libelle, itemId: 'motif-' + m.id, cls: 'prestige-motif-item', hideOnClick: false,
+                    motif: m, handler: function (item) {
+                        var champ = m.texteLibre ? menu.down('#texte-' + m.id) : null,
+                                texte = champ ? Ext.String.trim(champ.getValue() || '') : '';
+                        if (m.texteLibre && !texte) {
+                            item.setText('Précisez le motif ci-dessus');
+                            item.getEl().setStyle('color', '#c0392b');
+                            champ.focus();
+                            return;
+                        }
+                        var motif = {motifId: m.id, commentaire: texte, libelle: m.libelle};
+                        if (!options.confirmer) {
+                            menu.hide();
+                            fin(motif);
+                            return;
+                        }
+                        if (arme && arme.item === item) {
+                            if (Date.now() - arme.ouvert < GARDE) {
+                                return;
+                            }
+                            menu.hide();
+                            fin(motif);
+                            return;
+                        }
+                        if (arme) {
+                            arme.item.setText(arme.item.motif.libelle);
+                            arme.item.getEl().setStyle({color: '', background: ''});
+                            arme.item.getEl().select('.x-menu-item-text').setStyle('color', '');
+                        }
+                        arme = {item: item, ouvert: Date.now()};
+                        item.setText(options.confirmer + ' (' + m.libelle + ') ?');
+                        item.getEl().setStyle({background: '#c0392b'});
+                        item.getEl().select('.x-menu-item-text').setStyle('color', '#fff');
+                    }});
+            });
+            menu = Ext.create('Ext.menu.Menu', {cls: 'prestige-motif-vente', plain: true, minWidth: 280, items: items,
+                listeners: {hide: function () {
+                        Ext.defer(function () {
+                            menu.destroy();
+                        }, 50);
+                    }}});
+            if (cible && cible.nodeType) {
+                menu.showBy(Ext.get(cible), 'tr-br?');
+            } else {
+                menu.showAt(Ext.EventObject.getXY ? Ext.EventObject.getXY() : [200, 200]);
+            }
+        });
+    }
+    return {choisir: choisir};
+})();
+
+/*
+ * Transmission du 07/11 (point 3) : RETOURS FOURNISSEURS EN ATTENTE, SIGNAL AU VALIDEUR. Seuls les profils qui ont
+ * P_VALIDER_RETOUR_FRS le voient. Aux autres, la route repond {autorise:false} (et non plus 403, qui devenait un
+ * evenement FRONTEND a chaque connexion : 53 le 13/11) : rien n'est affiche et le compteur n'est plus interroge.
+ *  - pastille avec le nombre sur l'entree de menu « Retours fournisseurs » (noeud 'retourfrsmanager') ;
+ *  - a la connexion, un avis discret et non bloquant (choix 3 du 08/11) ; un clic ouvre la liste filtree sur « En
+ *    attente de validation » ;
+ *  - le nombre se met a jour apres chaque validation, refus, mise ou remise en attente, abandon, et toutes les 5 min.
+ */
+window.PrestigeRetoursAttente = (function () {
+    var NOEUD = 'retourfrsmanager', URL = '../api/v1/retourfournisseur/en-attente/nombre';
+    var nombre = null, avisMontre = false, essais = 0, minuterie = null, nonAutorise = false;
+    /* arbre du menu (navigation) qui contient l'entree des retours */
+    function noeuds() {
+        var l = [];
+        Ext.each(Ext.ComponentQuery.query('treepanel'), function (t) {
+            var st = t.getStore && t.getStore(), n = st && st.getNodeById && st.getNodeById(NOEUD);
+            if (n) {
+                l.push({arbre: t, noeud: n});
+            }
+        });
+        return l;
+    }
+    /*
+     * La pastille est ajoutee au DOM, jamais au texte du noeud : ce texte est echappe par le menu flottant et sert de
+     * titre a l'onglet ouvert. Elle se pose a cote du libelle (pas dedans) : le libelle reste lisible tel quel.
+     */
+    function decorer(el) {
+        if (!el) {
+            return;
+        }
+        var b = null;
+        Ext.each(el.children, function (c) {
+            if (c.classList && c.classList.contains('pastille-retours')) {
+                b = c;
+            }
+        });
+        if (!(nombre > 0)) {
+            if (b) {
+                el.removeChild(b);
+            }
+            return;
+        }
+        if (!b) {
+            b = document.createElement('span');
+            b.className = 'pastille-retours';
+            b.title = 'Retours fournisseurs en attente de validation';
+            b.style.cssText = 'display:inline-block;min-width:18px;margin-left:6px;padding:0 5px;border-radius:9px;background:#c0392b;'
+                    + 'color:#fff;font-size:11px;line-height:16px;text-align:center;font-weight:bold;vertical-align:middle';
+            el.appendChild(b);
+        }
+        b.textContent = String(nombre);
+    }
+    function poser() {
+        Ext.each(noeuds(), function (x) {
+            var vue = x.arbre.getView(), parent = x.noeud.parentNode;
+            if (!x.arbre.pastilleRetoursArmee) {
+                /* la ligne est redessinee au rechargement du menu : la pastille est reposee */
+                x.arbre.pastilleRetoursArmee = true;
+                vue.on('refresh', function () {
+                    setTimeout(poser, 0);
+                });
+                vue.on('itemupdate', function () {
+                    setTimeout(poser, 0);
+                });
+            }
+            var ligne = parent && !parent.isRoot() && vue.getNode(parent);
+            decorer(ligne && ligne.querySelector('td'));
+            var libelle = Ext.String.htmlEncode(x.noeud.get('text') || '') + '</span>';
+            Ext.each(Ext.ComponentQuery.query('menu'), function (m) {
+                if (!m.hasCls || !m.hasCls('prestige-flyout-menu') || !m.rendered) {
+                    return;
+                }
+                m.items.each(function (i) {
+                    if (i.text && i.text.indexOf(libelle) >= 0 && i.rendered) {
+                        decorer(i.getEl().dom.querySelector('.x-menu-item-text'));
+                    }
+                });
+            });
+        });
+    }
+    function ouvrirListe() {
+        var app = window.testextjs && testextjs.app;
+        if (!app) {
+            return;
+        }
+        /* liste deja ouverte : l'ecran est recree ; le filtre va a la nouvelle liste, pas a l'ancienne */
+        var avant = Ext.getCmp('retourFrsEtat');
+        app.getController('App').onRedirectTo(NOEUD, {});
+        filtrerEnAttente(avant);
+    }
+    /* la liste ouverte (par l'avis, ou par un clic sur la pastille du menu) est filtree sur « En attente » */
+    function filtrerEnAttente(avant) {
+        var tours = 0, filtre = null, filtrer = function () {
+            var c = Ext.getCmp('retourFrsEtat'),
+                    g = Ext.ComponentQuery.query('retourfrsmanager').filter(function (x) {
+                        return !x.isDestroyed;
+                    }).pop();
+            /* nouvelle liste (ou la meme, si l'ecran n'a pas ete recree, apres une seconde) ; une liste recreee apres
+               le filtre (deux ouvertures de suite) est filtree a son tour ; un choix de l'utilisateur sur la meme
+               liste n'est jamais remplace */
+            if (c && g && !c.isDestroyed && c !== filtre && (c !== avant || tours > 4)) {
+                filtre = c;
+                var appliquer = function () {
+                    if (!c.isDestroyed && !g.isDestroyed) {
+                        c.setValue('ATTENTE');
+                        g.onRechClick();
+                    }
+                };
+                /* apres son premier chargement, qui sinon remplacerait la liste filtree */
+                if (g.getStore().isLoading()) {
+                    g.getStore().on('load', appliquer, null, {single: true});
+                } else {
+                    appliquer();
+                }
+            }
+            /* on continue de regarder quelques secondes : la liste peut etre recreee une seconde fois */
+            if (tours++ < 40 && (!filtre || tours < 24)) {
+                setTimeout(filtrer, 250);
+            }
+        };
+        /* le chargement automatique de la nouvelle liste (sans filtre) part juste apres sa creation : on le laisse
+           commencer, puis on filtre apres lui */
+        setTimeout(filtrer, 300);
+    }
+    function avis() {
+        if (avisMontre || !(nombre > 0) || !window.PrestigeToast) {
+            return;
+        }
+        avisMontre = true;
+        var el = PrestigeToast.afficher(nombre + ' retour' + (nombre > 1 ? 's' : '') + ' fournisseur' + (nombre > 1 ? 's' : '')
+                + ' en attente de validation. Cliquer pour ouvrir la liste.', {titre: 'Retours fournisseurs', niveau: 'info', duree: 10000});
+        if (el) {
+            el.className += ' avis-retours-attente';
+            el.addEventListener('mousedown', ouvrirListe);
+        }
+    }
+    function actualiser() {
+        if (nonAutorise) {
+            return;
+        }
+        Ext.Ajax.request({
+            url: URL, method: 'GET',
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                if (o.success && o.autorise === false) {
+                    /* pas valideur : aucun signal, et plus d'interrogation jusqu'a la prochaine connexion */
+                    nonAutorise = true;
+                    nombre = null;
+                    if (minuterie) {
+                        clearInterval(minuterie);
+                        minuterie = null;
+                    }
+                    return;
+                }
+                if (o.success) {
+                    nombre = o.nombre || 0;
+                    poser();
+                    avis();
+                }
+            },
+            failure: function () {
+                nombre = null; // 403 (pas valideur) ou serveur sans la route : aucun signal
+            }
+        });
+    }
+    function demarrer() {
+        if (!window.Ext || !Ext.Ajax || !Ext.ComponentQuery) {
+            setTimeout(demarrer, 1000);
+            return;
+        }
+        if (!noeuds().length && essais++ < 60) {
+            setTimeout(demarrer, 2000); // menu pas encore charge
+            return;
+        }
+        actualiser();
+        minuterie = setInterval(actualiser, 5 * 60 * 1000);
+        /* menu flottant d'un menu parent : la pastille est posee sur l'entree des retours a chaque ouverture */
+        if (Ext.util.Observable.observe && Ext.menu && Ext.menu.Menu) {
+            Ext.util.Observable.observe(Ext.menu.Menu, {
+                show: function (m) {
+                    if (m.hasCls && m.hasCls('prestige-flyout-menu') && nombre > 0) {
+                        setTimeout(poser, 0);
+                    }
+                }
+            });
+        }
+        Ext.Ajax.on('requestcomplete', function (c, resp, opts) {
+            var u = String((opts && opts.url) || '');
+            if (/validerretourfour|retourfournisseur\/(refuser|remettre-en-attente|mettre-en-attente|abandonner)|reception\/[^/]+\/retour-manquants/.test(u)) {
+                setTimeout(actualiser, 300);
+            }
+        });
+    }
+    /* la pastille peut etre reposee (texte du menu redessine) entre l'affichage et l'appui : l'appui arrive alors sur
+       le texte du menu ; on la reconnait aussi a la position du pointeur */
+    function surPastille(e) {
+        if (e.target && e.target.closest && e.target.closest('.pastille-retours')) {
+            return true;
+        }
+        return [].some.call(document.querySelectorAll('.pastille-retours'), function (b) {
+            var r = b.getBoundingClientRect();
+            return r.width > 0 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+        });
+    }
+    if (/\/general\//.test(location.pathname)) {
+        setTimeout(demarrer, 1500);
+        /* a l'appui : le menu flottant se ferme avant le relachement, le clic n'arrive alors pas toujours ici */
+        document.addEventListener('mousedown', function (e) {
+            if (surPastille(e)) {
+                /* le clic sur l'entree ouvre la liste ; on filtre ensuite la nouvelle liste, pas celle d'avant le clic */
+                var avant = Ext.getCmp('retourFrsEtat');
+                setTimeout(function () {
+                    filtrerEnAttente(avant);
+                }, 300);
+            }
+        }, true);
+    }
+    return {actualiser: actualiser, ouvrirListe: ouvrirListe, nombre: function () {
+            return nombre;
+        }};
+})();
+
+/**
+ * Roue d'attente sur tout bouton dont le clic part vers le serveur (demande du 19/11 : « au clic, une roue qui tourne,
+ * pour qu'on ne puisse pas cliquer plusieurs fois »).
+ *
+ * <p>
+ * Un clic de bouton (Ext.button.Button) qui lance, dans son traitement, un appel au serveur (Ext.Ajax, chargement d'un
+ * magasin, fetch) met le bouton en attente : les clics suivants sont ignores tant que la reponse n'est pas revenue, et
+ * une roue apparait dans le bouton apres 150 ms (pas de clignotement pour une reponse immediate). Le bouton redevient
+ * normal a la reponse, en erreur comme en succes, et au plus tard apres deux minutes (jamais bloque).
+ * </p>
+ *
+ * <p>
+ * Rien ne change pour un bouton qui n'appelle pas le serveur (ouvrir une fenetre, premier clic d'une confirmation dans
+ * le bouton), pour un bouton a menu ou a bascule, ni pour un bouton qui montre deja sa propre roue
+ * (PrestigeChargement). Un bouton peut s'exclure par « roueAuto: false ». Verifie par
+ * src/test/e2e/ergonomie/test-roue-boutons-1911.js.
+ * </p>
+ */
+window.PrestigeRoueBoutons = (function () {
+    'use strict';
+    var DELAI_ROUE = 150, PLAFOND = 120000, actif = null;
+
+    function style() {
+        if (document.getElementById('pr-roue-auto-style')) {
+            return;
+        }
+        var s = document.createElement('style');
+        s.id = 'pr-roue-auto-style';
+        s.textContent = '@keyframes prRoueAuto{to{transform:rotate(360deg)}}'
+                + '.pr-roue-auto{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-2px;'
+                + 'border:2px solid currentColor;border-top-color:transparent;border-radius:50%;opacity:.85;'
+                + 'animation:prRoueAuto .8s linear infinite}'
+                + '.pr-attente,.pr-attente *{cursor:progress !important}';
+        document.head.appendChild(s);
+    }
+
+    function exclu(b) {
+        return !b || b.isDestroyed || b.roueAuto === false || !!b.menu || !!b.enableToggle
+                || (b.hasCls && b.hasCls('pr-occupe'));
+    }
+
+    function interieur(b) {
+        var el = b.btnInnerEl || (b.el ? b.el.down('.x-btn-inner') : null);
+        return el && el.dom ? el.dom : null;
+    }
+
+    function retirerRoue(b) {
+        var el = interieur(b), r = el ? el.querySelector('.pr-roue-auto') : null;
+        if (r) {
+            r.parentNode.removeChild(r);
+        }
+    }
+
+    function liberer(b, tout) {
+        var e = b && b.prRoueAuto;
+        if (!e) {
+            return;
+        }
+        e.n = tout ? 0 : e.n - 1;
+        if (e.n > 0) {
+            return;
+        }
+        clearTimeout(e.minuteur);
+        clearTimeout(e.plafond);
+        b.prRoueAuto = null;
+        if (b.isDestroyed) {
+            return;
+        }
+        b.removeCls('pr-attente');
+        retirerRoue(b);
+    }
+
+    function occuper(b) {
+        if (b.prRoueAuto) {
+            b.prRoueAuto.n++;
+            return;
+        }
+        style();
+        var e = b.prRoueAuto = {n: 1};
+        b.addCls('pr-attente');
+        e.minuteur = setTimeout(function () {
+            var el = b.prRoueAuto === e && !b.isDestroyed ? interieur(b) : null;
+            if (el && !el.querySelector('.pr-roue, .pr-roue-auto')) {
+                var r = document.createElement('span');
+                r.className = 'pr-roue-auto';
+                el.insertBefore(r, el.firstChild);
+            }
+        }, DELAI_ROUE);
+        e.plafond = setTimeout(function () {
+            liberer(b, true);
+        }, PLAFOND);
+    }
+
+    /* un appel au serveur parti pendant le traitement d'un clic : le bouton l'attend */
+    function suivre() {
+        var b = actif;
+        if (exclu(b)) {
+            return null;
+        }
+        occuper(b);
+        return b;
+    }
+
+    function brancher() {
+        if (!window.Ext || !Ext.button || !Ext.button.Button || !Ext.Ajax) {
+            return false;
+        }
+        var proto = Ext.button.Button.prototype;
+        if (proto.prRoueAutoBranche) {
+            return true;
+        }
+        proto.prRoueAutoBranche = true;
+        var fireHandler = proto.fireHandler, onClick = proto.onClick;
+        proto.fireHandler = function () {
+            var avant = actif;
+            actif = this;
+            try {
+                return fireHandler.apply(this, arguments);
+            } finally {
+                actif = avant;
+            }
+        };
+        proto.onClick = function (e) {
+            if (this.prRoueAuto) {
+                /* reponse attendue : le clic est ignore */
+                if (e && e.preventDefault) {
+                    e.preventDefault();
+                }
+                return;
+            }
+            return onClick.apply(this, arguments);
+        };
+        /* les appels lances dans la reponse d'un appel suivi (verification de caisse, puis cloture...) sont suivis
+           aussi : le bouton attend toute la chaine */
+        var dans = function (b, f) {
+            return function () {
+                var avant = actif;
+                actif = b;
+                try {
+                    return f.apply(this, arguments);
+                } finally {
+                    actif = avant;
+                }
+            };
+        };
+        Ext.Ajax.on('beforerequest', function (conn, options) {
+            var b = suivre();
+            if (b && options) {
+                options.prRoueBouton = b;
+                ['success', 'failure', 'callback'].forEach(function (cle) {
+                    if (typeof options[cle] === 'function') {
+                        options[cle] = dans(b, options[cle]);
+                    }
+                });
+            }
+        });
+        /* liberation au tour suivant : la reponse a pu relancer un appel, le bouton reste alors en attente sans
+           clignoter */
+        var fin = function (conn, reponse, options) {
+            if (options && options.prRoueBouton) {
+                var b = options.prRoueBouton;
+                options.prRoueBouton = null;
+                setTimeout(function () {
+                    liberer(b);
+                }, 0);
+            }
+        };
+        Ext.Ajax.on('requestcomplete', fin);
+        Ext.Ajax.on('requestexception', fin);
+        if (window.fetch && !window.fetch.prRoueAuto) {
+            var fetchOrigine = window.fetch;
+            var enveloppe = function () {
+                var b = suivre(), p = fetchOrigine.apply(window, arguments);
+                if (b) {
+                    p.then(function () {
+                        setTimeout(function () {
+                            liberer(b);
+                        }, 0);
+                    }, function () {
+                        liberer(b);
+                    });
+                }
+                return p;
+            };
+            enveloppe.prRoueAuto = true;
+            window.fetch = enveloppe;
+        }
+        return true;
+    }
+
+    if (!brancher() && window.Ext && Ext.onReady) {
+        Ext.onReady(brancher);
+    }
+    return {brancher: brancher, liberer: liberer, enAttente: function (b) {
+            return !!(b && b.prRoueAuto);
+        }};
+})();
+
+/*
+ * =====================================================================================
+ * Plan du 21/11, point 8.2 : LISTES DEROULANTES A LA LARGEUR DE LEUR CONTENU (toute l'application).
+ *
+ * Symptome : dans les campagnes, « Achat dans les 12 derniers mois » s'affichait sur deux lignes ; ailleurs, un
+ * libelle long etait coupe. Cause commune : la liste prend exactement la largeur du champ (matchFieldWidth d'ExtJS),
+ * quelle que soit la longueur de ses elements.
+ * Regle : la liste garde au moins la largeur du champ et s'elargit jusqu'a son plus long element, sans depasser la
+ * fenetre ; chaque element tient sur une ligne. Un ecran peut garder l'ancienne largeur avec largeurListeFixe: true.
+ */
+(function () {
+    'use strict';
+
+    var Combo = window.Ext && Ext.form && Ext.form.field && Ext.form.field.ComboBox;
+    if (!Combo || Combo.prototype.prLargeurContenu) {
+        return;
+    }
+    if (!document.getElementById('pr-liste-une-ligne')) {
+        Ext.util.CSS.createStyleSheet('.x-boundlist-item{white-space:nowrap}', 'pr-liste-une-ligne');
+    }
+    /* methode d'origine gardee a part (callParent depuis Ext.override echoue ici : methode heritee de Picker) */
+    var alignerOrigine = Combo.prototype.alignPicker;
+    Ext.override(Combo, {
+        prLargeurContenu: true,
+        alignPicker: function () {
+            alignerOrigine.apply(this, arguments);
+            var me = this, picker = me.picker;
+            if (!me.isExpanded || !picker || !picker.rendered || !me.matchFieldWidth || me.largeurListeFixe) {
+                return;
+            }
+            var el = picker.getEl(), items = el.query('.x-boundlist-item'), besoin = 0, i;
+            for (i = 0; i < items.length && i < 500; i++) {
+                besoin = Math.max(besoin, items[i].scrollWidth);
+            }
+            if (!besoin) {
+                return;
+            }
+            var corps = picker.listEl ? picker.listEl.dom : el.dom;
+            /* bordures et barre de defilement, plus une marge pour la mesure arrondie du texte */
+            var voulu = Math.min(besoin + (picker.getWidth() - corps.clientWidth) + 12, Ext.Element.getViewWidth() - 16);
+            if (voulu > picker.getWidth()) {
+                picker.setWidth(voulu);
+                me.doAlign();
+            }
+        }
+    });
 })();

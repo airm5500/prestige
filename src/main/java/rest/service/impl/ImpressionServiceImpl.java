@@ -76,6 +76,8 @@ public class ImpressionServiceImpl implements Printable {
     private String referencePied = "";
     private String encoursCarnet = "";
     private List<String[]> piecesReglees = new ArrayList<>();
+    /** Plan du 10/11, point 1 : ventes reglees d'un recu de differe (« VENTES;du;reste »), nouveau modele seulement. */
+    private String ventesReglees;
     /** Cas 1 du 03/11/2026 : les deux ventes du ticket client combine (VENTE_MIXTE). */
     private List<ConversionTicket.Section> sectionsTicket = new ArrayList<>();
 
@@ -84,6 +86,14 @@ public class ImpressionServiceImpl implements Printable {
     }
 
     private TicketDocument documentEnCours;
+    /**
+     * Apercu du 05/11 (tests de rapprochement) : le document du nouveau modele est remis ici au lieu de partir a
+     * l'imprimante. Null en impression normale.
+     */
+    private java.util.function.Consumer<TicketDocument> apercu;
+
+    /** Issue du dernier envoi au spouleur (null tant que rien n'a ete envoye) : voir {@link EnvoiSpouleur}. */
+    private EnvoiSpouleur.Resultat derniereIssue;
     private int hauteurEnCours;
     private boolean showCodeBar;
     private TImprimante oTImprimante;
@@ -371,6 +381,10 @@ public class ImpressionServiceImpl implements Printable {
         this.intBegin = intBegin;
     }
 
+    public EnvoiSpouleur.Resultat getDerniereIssue() {
+        return derniereIssue;
+    }
+
     public PrintService getService() {
         return service;
     }
@@ -379,7 +393,18 @@ public class ImpressionServiceImpl implements Printable {
         this.service = service;
     }
 
+    public void setApercu(java.util.function.Consumer<TicketDocument> apercu) {
+        this.apercu = apercu;
+    }
+
     public void printTicketVente(int copies) throws PrinterException {
+        if (apercu != null) {
+            // apercu : le meme document que l'impression, rien n'est envoye a l'imprimante
+            if (nouveauModele()) {
+                apercu.accept(documentNouveau());
+            }
+            return;
+        }
         long t0 = System.nanoTime();
         PrinterJob printerjob;
         try {
@@ -421,10 +446,33 @@ public class ImpressionServiceImpl implements Printable {
             }
             printerjob.setPrintable(this, pageFormat);
             long t1 = System.nanoTime();
+            /*
+             * rapport d'exploitation du 13/11, point 1 : delai maximal. Un pilote qui ne rend pas la main (imprimante
+             * virtuelle, hors ligne, file bloquee) figeait le fil HTTP et sa connexion pendant des heures.
+             */
+            final PrinterJob travail = printerjob;
+            final PrintRequestAttributeSet attributs = printRequestAttributeSet;
+            final PrinterException[] erreur = new PrinterException[1];
             try {
-                printerjob.print(printRequestAttributeSet);
+                derniereIssue = EnvoiSpouleur.instance().envoyer(service == null ? null : service.getName(), () -> {
+                    try {
+                        travail.print(attributs);
+                    } catch (PrinterException e) {
+                        erreur[0] = e;
+                        throw e;
+                    }
+                    return null;
+                }, EnvoiSpouleur.DELAI_MS);
             } finally {
                 MesureImpression.etape(MesureImpression.ENVOI_SPOULEUR, t1);
+            }
+            if (erreur[0] != null) {
+                throw erreur[0]; // comme avant : l'appelant journalise l'echec du pilote
+            }
+            if (!derniereIssue.isEnvoye()) {
+                /* un serveur isole n'a qu'une imprimante virtuelle : c'est normal, rien a signaler */
+                LOG.log(derniereIssue.getIssue() == EnvoiSpouleur.Issue.IMPRIMANTE_VIRTUELLE ? Level.FINE
+                        : Level.WARNING, "Ticket non imprime : {0}", derniereIssue);
             }
         }
 
@@ -515,7 +563,8 @@ public class ImpressionServiceImpl implements Printable {
         documentEnCours = null;
         this.codeBar = codeBar;
         this.infoSellers = infoSellers;
-        this.datas = datas;
+        // plan du 08/11, point 16 : option « Afficher l'information promotion » sur non, ancien modele compris
+        this.datas = reglagesTicket != null && !reglagesTicket.promotion() ? sansMentionPromotion(datas) : datas;
         this.infoTiersPayants = infoTiersPayants;
         this.subtotal = subtotal;
         this.commentaires = commentaires;
@@ -525,6 +574,25 @@ public class ImpressionServiceImpl implements Printable {
      * Ligne d'article de l'ancien ticket : une quantite en tete. Les mentions sous la ligne (promotion, credit par
      * tiers-payant, ligne comptant) n'en sont pas : elles ne consomment pas d'article a la mise en page.
      */
+    static List<String> sansMentionPromotion(List<String> datas) {
+        if (datas == null) {
+            return null;
+        }
+        List<String> l = new ArrayList<>(datas.size());
+        for (String d : datas) {
+            if (!estMentionPromotion(d)) {
+                l.add(d);
+            }
+        }
+        return l;
+    }
+
+    /** Mention « PROMOTION … » sous une ligne de l'ancien ticket (« ; ;PROMOTION 5+1 OFFERT(S);; »). */
+    static boolean estMentionPromotion(String l) {
+        String[] p = l == null ? new String[0] : l.split(";", -1);
+        return p.length >= 5 && p[0].trim().isEmpty() && p[2].trim().startsWith("PROMOTION");
+    }
+
     static boolean estLigneArticle(String l) {
         String[] p = l == null ? new String[0] : l.split(";", -1);
         return p.length >= 5 && !p[0].trim().isEmpty();
@@ -549,6 +617,10 @@ public class ImpressionServiceImpl implements Printable {
 
     public void setEncoursCarnet(String encoursCarnet) {
         this.encoursCarnet = encoursCarnet == null ? "" : encoursCarnet;
+    }
+
+    public void setVentesReglees(String ventesReglees) {
+        this.ventesReglees = ventesReglees;
     }
 
     public void setPiecesReglees(List<String[]> pieces) {
@@ -586,6 +658,10 @@ public class ImpressionServiceImpl implements Printable {
         s.imageCode = this.isShowCodeBar() ? nonNul(this.getCodeBar()) : "";
         s.referencePied = referencePied;
         s.datas = this.datas == null ? new ArrayList<>() : this.datas;
+        if (ventesReglees != null) {
+            s.datas = new ArrayList<>(s.datas);
+            s.datas.add(ventesReglees);
+        }
         s.infoSellers = this.infoSellers == null ? new ArrayList<>() : this.infoSellers;
         s.infoTiersPayants = this.infoTiersPayants == null ? new ArrayList<>() : this.infoTiersPayants;
         s.subtotal = this.subtotal == null ? new ArrayList<>() : this.subtotal;
@@ -624,18 +700,17 @@ public class ImpressionServiceImpl implements Printable {
      * Place la page {@code pageIndex} du nouveau ticket ; faux s'il n'y a plus de page. Le papier de Java est fictif
      * (Letter, 612 points) : le ticket part du debut de la zone (9 points + debut de l'imprimante). Retour du 05/11 :
      * la limite droite reelle vient du pilote ({@code droite}, PrinterJob.validatePage ; 0 si inconnue) ; un ticket qui
-     * la depasserait est ramene a gauche juste assez, et reduit seulement s'il ne tient toujours pas. Rien n'est coupe.
+     * la depasserait garde son depart (a gauche, l'imprimante coupe avant 9 points) et se reduit pour finir avant elle.
      */
     static boolean placer(Graphics2D g2d, PageFormat pageFormat, int pageIndex, int papierMm, int hauteur,
             double droite) {
         double largeur = RenduTicket.largeurImprimable(papierMm);
+        // essais du 05/11 : a 0 puis a 5 points, la Star coupait le bord gauche ; le depart reste a 9 points
         double x = pageFormat.getImageableX();
         double echelle = 1;
-        if (droite > 0 && x + largeur > droite) {
-            x = Math.max(0, droite - largeur);
-            if (x + largeur > droite) {
-                echelle = (droite - x) / largeur;
-            }
+        if (droite > x && x + largeur > droite) {
+            // photo du 05/11 : ramene a gauche, le ticket etait coupe a gauche ; il garde son depart et se reduit
+            echelle = (droite - x) / largeur;
         }
         double page = pageFormat.getImageableHeight() / echelle;
         if (page <= 0 || pageIndex * page > hauteur) {

@@ -10,6 +10,7 @@ const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', s], { encoding: 'utf8' });
 
+const DEBUT = q('SELECT NOW()');
 const NOUVEAUX = ['tpventes', 'balancesalecahs', 'recap', 'ordonnancier'];
 let PRODUITS = [], AVANT = {};
 
@@ -29,6 +30,10 @@ function restaurer() {
     exec("UPDATE t_famille SET is_scheduled=" + AVANT[id].sched + ", bool_REMISE=" + AVANT[id].remise
       + " WHERE lg_FAMILLE_ID='" + id + "'");
   });
+  /* retours du 23/11 : traces par produit des mises a jour en lot (« Modification en lot ... ») */
+  if (PRODUITS.length) {
+    exec("DELETE FROM t_event_log WHERE str_TYPE_LOG IN ('" + PRODUITS.join("','") + "') AND str_DESCRIPTION LIKE 'Modification en lot%' AND dt_CREATED >= '" + DEBUT + "'");
+  }
 }
 
 (async () => {
@@ -36,7 +41,7 @@ function restaurer() {
   const b = await ENV_E2E.lancer(chromium);
   const p = await b.newPage({ viewport: { width: 1700, height: 950 } });
   const err = []; p.on('pageerror', e => err.push(String(e.message)));
-  await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+  await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
   await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
   await p.waitForURL('**/general/**', { timeout: 30000 });
   await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 60000 });

@@ -159,6 +159,8 @@ public class SalesServiceImpl implements SalesService {
     @EJB
     private LogService logService;
     @EJB
+    private rest.service.MotifVenteService motifVenteService;
+    @EJB
     private MvtProduitService mvtProduitService;
     @EJB
     private MouvementProduitService mouvementProduitService;
@@ -924,6 +926,8 @@ public class SalesServiceImpl implements SalesService {
             donneesMap.put(NotificationUtils.MONTANT.getId(), NumberUtils.formatIntToString(tp.getIntPRICE()));
             createNotification(desc, TypeNotification.MODIFICATION_VENTE, ooTUser, donneesMap,
                     tp.getLgPREENREGISTREMENTID());
+            // plan du 06/11, point 5.1 : le prix pose par cette vente reste sur la fiche, l'annulation est notee
+            prixReferenceService.noterAnnulationVente(tp.getLgPREENREGISTREMENTID());
 
             json.put("success", true);
             json.put("msg", "L'opération effectuée avec success");
@@ -987,7 +991,7 @@ public class SalesServiceImpl implements SalesService {
         newItem.setIntPRICEOTHER(tp.getIntPRICEOTHER());
         newItem.setIntPRICEDETAILOTHER(tp.getIntPRICEDETAILOTHER());
         newItem.setIntFREEPACKNUMBER(tp.getIntFREEPACKNUMBER());
-        newItem.setPromotionProduitId(tp.getPromotionProduitId());
+        newItem.copierPromotion(tp);
         newItem.setIntPRICEREMISE((-1) * tp.getIntPRICEREMISE());
         newItem.setIntAVOIR((-1) * tp.getIntAVOIR());
         newItem.setIntAVOIRSERVED((-1) * tp.getIntQUANTITYSERVED());
@@ -1666,10 +1670,16 @@ public class SalesServiceImpl implements SalesService {
             if (refuserQuantiteNonPositive(json, salesParams.getQte())) {
                 return json;
             }
-            if (!forcerStock(salesParams.getQte(), salesParams.getProduitId(), emplacementDeSaisie(salesParams))) {
+            // par palier : les offertes s'ajoutent a la quantite saisie, le stock est controle sur le tout
+            TFamille produitSaisi = StringUtils.isBlank(salesParams.getProduitId()) ? null
+                    : emg.find(TFamille.class, salesParams.getProduitId());
+            int qteTotale = quantiteAvecOffertes(
+                    produitSaisi != null && !salesParams.isDepot() ? promotionEnCours(produitSaisi) : null,
+                    salesParams.getQte());
+            if (!forcerStock(qteTotale, salesParams.getProduitId(), emplacementDeSaisie(salesParams))) {
                 return json.put("success", false).put("msg", "Impossible de forcer le stock « voir le gestionnaire »");
             }
-            if (refuserQuantiteDetailInvendable(json, salesParams.getProduitId(), salesParams.getQte(),
+            if (refuserQuantiteDetailInvendable(json, salesParams.getProduitId(), qteTotale,
                     emplacementDeSaisie(salesParams))) {
                 return json;
             }
@@ -1756,40 +1766,118 @@ public class SalesServiceImpl implements SalesService {
         if (promotion == null) {
             return false;
         }
+        Integer prixAvant = d.getIntPRICEUNITAIR();
         if (PROMO_UNITES_GRATUITES.equals(promotion.getLgCODEPROMOTIONID().getStrTYPE())) {
             d.setPromotionProduitId(promotion.getLgPROMOTIONPRODUCTID());
+            noterPromotion(d, promotion, prixAvant);
             return true;
         }
-        int prix = promotion.getDbPRICE() != null ? (int) Math.round(promotion.getDbPRICE()) : 0;
-        if (prix > 0 && d.getIntPRICEUNITAIR() != null && prix < d.getIntPRICEUNITAIR()) {
+        Integer prix = rest.service.promotion.PromotionLigne.prixUnitaire(promotion.getLgCODEPROMOTIONID().getStrTYPE(),
+                promotion.getIntDISCOUNT(), promotion.getDbPRICE(), d.getIntPRICEUNITAIR());
+        if (prix != null) {
             d.setIntPRICEUNITAIR(prix);
             d.setPromotionProduitId(promotion.getLgPROMOTIONPRODUCTID());
+            noterPromotion(d, promotion, prixAvant);
             return true;
         }
         return false;
     }
 
-    private int unitesGratuites(TPreenregistrementDetail d) {
-        if (d.getPromotionProduitId() == null) {
-            return 0;
+    /**
+     * Points 3.2 et 3.5 du plan du 06/11 : la ligne garde la promotion telle qu'elle est au moment de la vente (type,
+     * option, seuil, unites gratuites, prix d'avant), pour le ticket, la reimpression et les ecrans.
+     */
+    private void noterPromotion(TPreenregistrementDetail d, TPromotionProduct promotion, Integer prixAvant) {
+        String type = promotion.getLgCODEPROMOTIONID().getStrTYPE();
+        d.setPromoType(type);
+        if (prixAvant != null) {
+            d.setPromoPrixAvant(prixAvant);
         }
-        TPromotionProduct promotion = getEm().find(TPromotionProduct.class, d.getPromotionProduitId());
-        if (promotion == null || !PROMO_UNITES_GRATUITES.equals(promotion.getLgCODEPROMOTIONID().getStrTYPE())) {
-            return 0;
+        if (PROMO_UNITES_GRATUITES.equals(type)) {
+            d.setPromoMode(rest.service.promotion.PromotionLigne.palier(promotion.getStrMODEUG())
+                    ? rest.service.promotion.PromotionLigne.MODE_PALIER
+                    : rest.service.promotion.PromotionLigne.MODE_A_PARTIR);
+            d.setPromoSeuil(promotion.getIntACTIVEAT());
+            d.setPromoGratuites(promotion.getIntPACKNUMBER());
+        } else {
+            d.setPromoMode(null);
+            d.setPromoSeuil(null);
+            d.setPromoGratuites(null);
         }
-        int seuil = promotion.getIntACTIVEAT() != null ? promotion.getIntACTIVEAT() : 0;
-        int offertes = promotion.getIntPACKNUMBER() != null ? promotion.getIntPACKNUMBER() : 0;
-        if (seuil <= 0 || offertes <= 0) {
-            return 0;
-        }
-        return (d.getIntQUANTITY() / (seuil + offertes)) * offertes;
     }
 
-    /** Montant de la ligne : unites payees (quantite moins unites gratuites) au prix unitaire. */
+    /** Promotion en unites gratuites appliquee a la ligne, ou null. */
+    private TPromotionProduct promotionUgDeLigne(TPreenregistrementDetail d) {
+        if (d.getPromotionProduitId() == null) {
+            return null;
+        }
+        TPromotionProduct promotion = getEm().find(TPromotionProduct.class, d.getPromotionProduitId());
+        return promotion != null && PROMO_UNITES_GRATUITES.equals(promotion.getLgCODEPROMOTIONID().getStrTYPE())
+                ? promotion : null;
+    }
+
+    private static boolean promotionPalier(TPromotionProduct ug) {
+        return ug != null && rest.service.promotion.PromotionLigne.palier(ug.getStrMODEUG());
+    }
+
+    /** Ligne en promotion « par palier de » : sa quantite compte les boites payees PLUS les offertes. */
+    private static boolean lignePalier(TPreenregistrementDetail d) {
+        return d.getPromotionProduitId() != null && rest.service.promotion.PromotionLigne.palier(d.getPromoMode());
+    }
+
+    /**
+     * Quantite de la ligne pour {@code payees} boites payees : par palier, les offertes s'ajoutent (controle du stock
+     * sur le tout, avant toute modification de la ligne).
+     */
+    private static int quantiteAvecOffertes(TPromotionProduct ug, int payees) {
+        if (!promotionPalier(ug)) {
+            return payees;
+        }
+        return payees + rest.service.promotion.PromotionLigne.offertesParPalier(payees, ug.getIntACTIVEAT(),
+                ug.getIntPACKNUMBER());
+    }
+
+    /**
+     * Par palier : la quantite servie saisie compte les boites payees ; les offertes sont servies avec elles.
+     * {@code offertesDejaServies} : offertes deja comptees dans la quantite servie de la ligne.
+     */
+    private static void servirOffertes(TPreenregistrementDetail d, int offertesDejaServies) {
+        if (!lignePalier(d)) {
+            return;
+        }
+        int offertes = d.getIntFREEPACKNUMBER() != null ? d.getIntFREEPACKNUMBER() : 0;
+        int servie = (d.getIntQUANTITYSERVED() != null ? d.getIntQUANTITYSERVED() : 0) + offertes - offertesDejaServies;
+        d.setIntQUANTITYSERVED(Math.max(0, Math.min(d.getIntQUANTITY(), servie)));
+    }
+
+    /**
+     * Montant de la ligne : unites payees (quantite moins unites gratuites) au prix unitaire.
+     * <ul>
+     * <li>« a partir de s » : les offertes sont prises dans la quantite de la ligne, une seule fois ;</li>
+     * <li>« par palier de s » (demande du 07/11) : boites payees = quantite - offertes deja comptees ; les offertes de
+     * chaque palier s'y ajoutent, et la quantite de la ligne devient payees + offertes. Rejouer le calcul ne change
+     * rien. Pour une saisie, l'appelant remet d'abord les offertes a 0 : la quantite saisie est celle des payees.</li>
+     * </ul>
+     */
     private int montantLigne(TPreenregistrementDetail d) {
-        int gratuites = unitesGratuites(d);
+        TPromotionProduct ug = promotionUgDeLigne(d);
+        int gratuites;
+        if (ug != null) {
+            // la ligne suit la promotion du jour pendant la saisie de la vente
+            noterPromotion(d, ug, null);
+        }
+        if (promotionPalier(ug)) {
+            int dejaComptees = d.getIntFREEPACKNUMBER() != null ? d.getIntFREEPACKNUMBER() : 0;
+            int payees = Math.max(0, d.getIntQUANTITY() - dejaComptees);
+            gratuites = rest.service.promotion.PromotionLigne.offertesParPalier(payees, ug.getIntACTIVEAT(),
+                    ug.getIntPACKNUMBER());
+            d.setIntQUANTITY(payees + gratuites);
+        } else {
+            gratuites = ug == null ? 0 : rest.service.promotion.PromotionLigne.unitesOffertes(d.getIntQUANTITY(),
+                    ug.getIntACTIVEAT(), ug.getIntPACKNUMBER());
+        }
         d.setIntFREEPACKNUMBER(gratuites);
-        return d.getIntPRICEUNITAIR() * (d.getIntQUANTITY() - gratuites);
+        return rest.service.promotion.PromotionLigne.montant(d.getIntPRICEUNITAIR(), d.getIntQUANTITY(), gratuites);
     }
 
     /**
@@ -1799,12 +1887,26 @@ public class SalesServiceImpl implements SalesService {
     private void retarifierLigne(TPreenregistrement tp, TPreenregistrementDetail d, boolean promotion) {
         int ancienPrix = d.getIntPRICE();
         int ancienneTva = d.getMontantTva();
-        d.setPromotionProduitId(null);
+        int offertes = d.getIntFREEPACKNUMBER() != null ? d.getIntFREEPACKNUMBER() : 0;
+        boolean palierAvant = lignePalier(d);
+        if (palierAvant && offertes > 0) {
+            // par palier : les offertes ajoutees a la ligne sont retirees, il ne reste que les boites payees
+            d.setIntQUANTITY(d.getIntQUANTITY() - offertes);
+            d.setIntQUANTITYSERVED(
+                    Math.max(0, (d.getIntQUANTITYSERVED() != null ? d.getIntQUANTITYSERVED() : 0) - offertes));
+        }
+        d.setIntFREEPACKNUMBER(0);
+        d.effacerPromotion();
         d.setIntPRICEUNITAIR(d.getLgFAMILLEID().getIntPRICE());
         if (promotion) {
             promouvoirLigne(d);
         }
         d.setIntPRICE(montantLigne(d));
+        servirOffertes(d, 0);
+        if ((palierAvant || lignePalier(d)) && d.getIntQUANTITYSERVED() != null) {
+            d.setIntAVOIR(Math.max(0, d.getIntQUANTITY() - d.getIntQUANTITYSERVED()));
+            d.setBISAVOIR(d.getIntAVOIR() > 0);
+        }
         d.setMontantTva(calculeTva(d.getLgFAMILLEID().getLgCODETVAID(), d.getIntPRICE()));
         d.setIntPRICEREMISE(0);
         d.setDtUPDATED(new Date());
@@ -1821,6 +1923,15 @@ public class SalesServiceImpl implements SalesService {
         int n = 0;
         for (TPreenregistrementDetail d : getItems(tp)) {
             if (d.getPromotionProduitId() != null) {
+                /* plan du 06/11, point 3.5 : la promotion retiree de la ligne est journalisee, avec la vente */
+                TPromotionProduct pp = getEm().find(TPromotionProduct.class, d.getPromotionProduitId());
+                if (pp != null && pp.getLgCODEPROMOTIONID() != null) {
+                    getEm().persist(rest.service.promotion.JournalPromotion.ligne(
+                            rest.service.promotion.JournalPromotion.RETRAIT_VENTE_ASSURANCE, pp.getLgCODEPROMOTIONID(),
+                            d.getLgFAMILLEID(), pp, d.mentionPromotion(), tp.getStrREF(),
+                            sessionHelperService.getCurrentUser() != null
+                                    ? sessionHelperService.getCurrentUser().getLgUSERID() : null));
+                }
                 retarifierLigne(tp, d, false);
                 n++;
             }
@@ -1860,6 +1971,7 @@ public class SalesServiceImpl implements SalesService {
         tpd.setValeurTva(tva.getIntVALUE());
         tpd.setIntUG(qteUg);
         tpd.setIntQUANTITYSERVED(qteServie);
+        servirOffertes(tpd, 0);
         tpd.setIntPRICEOTHER(0);
         tpd.setIntPRICEDETAILOTHER(0);
         tpd.setIntPRICEREMISE(0);
@@ -1915,6 +2027,10 @@ public class SalesServiceImpl implements SalesService {
         JSONObject json = new JSONObject();
         EntityManager emg = this.getEm();
         try {
+            String payee = controlePreventePayee(params.getVenteId());
+            if (payee != null) {
+                return json.put("success", false).put("msg", payee);
+            }
             if (refuserQuantiteNonPositive(json, params.getQte())) {
                 return json;
             }
@@ -1927,7 +2043,13 @@ public class SalesServiceImpl implements SalesService {
             if (detailOp.isPresent()) {
                 tpd = detailOp.get();
 
-                int qty = tpd.getIntQUANTITY() + params.getQte();
+                int offertesAvant = tpd.getIntFREEPACKNUMBER() != null ? tpd.getIntFREEPACKNUMBER() : 0;
+                // par palier : boites payees de la ligne + boites ajoutees, offertes en plus (stock controle sur le
+                // tout)
+                int qty = lignePalier(tpd)
+                        ? quantiteAvecOffertes(promotionUgDeLigne(tpd),
+                                tpd.getIntQUANTITY() - offertesAvant + params.getQte())
+                        : tpd.getIntQUANTITY() + params.getQte();
                 if (!forcerStock(qty, params.getProduitId(), ContexteVenteDepot.emplacementDeVente(tp))) {
                     return json.put("success", false).put("msg",
                             "Impossible de forcer le stock « voir le gestionnaire »");
@@ -1938,10 +2060,11 @@ public class SalesServiceImpl implements SalesService {
                 }
                 int oldPrice = tpd.getIntPRICE();
                 int montantTva = tpd.getMontantTva();
-                tpd.setIntQUANTITY(qty);
+                tpd.setIntQUANTITY(tpd.getIntQUANTITY() + params.getQte());
                 tpd.setIntPRICE(montantLigne(tpd));
                 tpd.setMontantTva(calculeTva(tva, tpd.getIntPRICE()));
                 tpd.setIntQUANTITYSERVED(tpd.getIntQUANTITYSERVED() + params.getQteServie());
+                servirOffertes(tpd, offertesAvant);
                 tpd.setIntAVOIRSERVED(tpd.getIntQUANTITYSERVED());
                 tpd.setIntAVOIR(tpd.getIntQUANTITY() - tpd.getIntQUANTITYSERVED());
                 tpd.setDtUPDATED(new Date());
@@ -1958,11 +2081,13 @@ public class SalesServiceImpl implements SalesService {
                 afficheurProduit(tpd.getLgFAMILLEID().getStrNAME(), tpd.getIntQUANTITY(), tpd.getIntPRICEUNITAIR(),
                         tpd.getIntPRICE());
             } else {
-                if (!forcerStock(params.getQte(), params.getProduitId(), ContexteVenteDepot.emplacementDeVente(tp))) {
+                int qteTotale = quantiteAvecOffertes(venteAvecPromotion(tp) ? promotionEnCours(famille) : null,
+                        params.getQte());
+                if (!forcerStock(qteTotale, params.getProduitId(), ContexteVenteDepot.emplacementDeVente(tp))) {
                     return json.put("success", false).put("msg",
                             "Impossible de forcer le stock « voir le gestionnaire »");
                 }
-                if (refuserQuantiteDetailInvendable(json, params.getProduitId(), params.getQte(),
+                if (refuserQuantiteDetailInvendable(json, params.getProduitId(), qteTotale,
                         ContexteVenteDepot.emplacementDeVente(tp))) {
                     return json;
                 }
@@ -2015,7 +2140,7 @@ public class SalesServiceImpl implements SalesService {
              * l'encaissement (ecran reste ouvert sur un poste pendant qu'un autre encaissait) ; la vente changeait de
              * montant sans que le stock ni la caisse suivent. Meme controle qu'a l'ajout et au retrait d'une ligne.
              */
-            String motifEtat = controleVenteModifiable(detail.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID());
+            String motifEtat = controleModificationPanier(detail.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID());
             if (motifEtat != null) {
                 return json.put("success", false).put("msg", motifEtat);
             }
@@ -2025,10 +2150,14 @@ public class SalesServiceImpl implements SalesService {
 
             TFamille famille = detail.getLgFAMILLEID();
             TPreenregistrement tp = detail.getLgPREENREGISTREMENTID();
-            if (!forcerStock(params.getQte(), famille.getLgFAMILLEID(), ContexteVenteDepot.emplacementDeVente(tp))) {
+            // par palier : la quantite saisie est celle des boites payees ; les offertes s'y ajoutent (prix change a
+            // la main : plus de promotion)
+            boolean prixChange = detail.getIntPRICEUNITAIR().compareTo(params.getItemPu()) != 0;
+            int qteTotale = quantiteAvecOffertes(prixChange ? null : promotionUgDeLigne(detail), params.getQte());
+            if (!forcerStock(qteTotale, famille.getLgFAMILLEID(), ContexteVenteDepot.emplacementDeVente(tp))) {
                 return json.put("success", false).put("msg", "Impossible de forcer le stock « voir le gestionnaire »");
             }
-            if (refuserQuantiteDetailInvendable(json, famille.getLgFAMILLEID(), params.getQte(),
+            if (refuserQuantiteDetailInvendable(json, famille.getLgFAMILLEID(), qteTotale,
                     ContexteVenteDepot.emplacementDeVente(tp))) {
                 return json;
             }
@@ -2048,8 +2177,10 @@ public class SalesServiceImpl implements SalesService {
                 // send sms
                 detail.setIntPRICEUNITAIR(params.getItemPu());
                 // audit 05 PR-01 : prix saisi a la main, la promotion ne s'applique plus a la ligne
-                detail.setPromotionProduitId(null);
+                detail.effacerPromotion();
             }
+            // quantite saisie = boites payees (par palier, montantLigne ajoute les offertes)
+            detail.setIntFREEPACKNUMBER(0);
             detail.setIntQUANTITY(params.getQte());
             detail.setIntPRICE(montantLigne(detail));
             detail.setMontantTva(calculeTva(famille.getLgCODETVAID(), detail.getIntPRICE()));
@@ -2059,6 +2190,7 @@ public class SalesServiceImpl implements SalesService {
             if (params.getQteServie() != intQUANTITYSERVEDOLD) {
                 detail.setIntAVOIRSERVED(intAVOIRSERVED < 0 ? intQUANTITYSERVEDOLD : intAVOIRSERVED);
             }
+            servirOffertes(detail, 0);
 
             detail.setIntAVOIR(detail.getIntQUANTITY() - detail.getIntQUANTITYSERVED());
             detail.setBISAVOIR(detail.getIntAVOIR() > 0);
@@ -2114,8 +2246,12 @@ public class SalesServiceImpl implements SalesService {
                         "Ce produit n'est plus dans la vente : actualisez l'écran avant de continuer.");
             }
             TPreenregistrement tp = detail.getLgPREENREGISTREMENTID();
+            // demande du 15/11 : jamais toute la vente au comptant (vente d'une ligne, derniere ligne a l'assurance)
+            List<TPreenregistrementDetail> lignesVente = emg.createQuery(
+                    "SELECT d FROM TPreenregistrementDetail d WHERE d.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = :v",
+                    TPreenregistrementDetail.class).setParameter("v", tp.getLgPREENREGISTREMENTID()).getResultList();
             String refus = rest.service.vente.LigneComptant.refusCochage(true, tp, detail, comptant,
-                    controleVenteModifiable(tp.getLgPREENREGISTREMENTID()));
+                    controleModificationPanier(tp.getLgPREENREGISTREMENTID()), lignesVente);
             if (refus != null) {
                 return json.put("success", false).put("msg", refus);
             }
@@ -2165,7 +2301,7 @@ public class SalesServiceImpl implements SalesService {
             return "Ce produit n'est plus rattaché à une vente : actualisez l'écran avant de continuer.";
         }
         if (venteEnCours(tp)) {
-            return null;
+            return controlePreventePayee(tp.getLgPREENREGISTREMENTID());
         }
         return messageVenteNonModifiable(tp.getStrREF(), tp.getDtUPDATED(), tp.getStrSTATUT());
     }
@@ -2217,6 +2353,90 @@ public class SalesServiceImpl implements SalesService {
     }
 
     /**
+     * Demande 64 (regle du pharmacien, 19/11) : payer a la borne par mobile money termine la vente. Tant qu'un paiement
+     * mobile money est recu (ou en cours) sur une vente pas encore cloturee, son panier ne bouge plus : ni ajout, ni
+     * retrait, ni quantite, ni remise, ni tiers payant, ni type de vente. Sinon le net passerait sous le montant paye,
+     * sans avoir ni remboursement possible. La vente se termine au comptoir avec ce paiement, au meme montant.
+     */
+    @Override
+    public String controleModificationPanier(String venteId) {
+        String motif = controleVenteModifiable(venteId);
+        return motif != null ? motif : controlePreventePayee(venteId);
+    }
+
+    /**
+     * Demande 64, point 1 : avant d'encaisser a la borne, la vente doit pouvoir etre cloturee par ce compte, avec les
+     * memes controles que {@link #updateVenteClotureComptant} (caisse ouverte, lignes, stock, ordonnancier, montant,
+     * avoir). Lecture seule : aucun verrou, rien d'ecrit. Motif du refus, ou null.
+     */
+    @Override
+    public String controleClotureComptantPossible(TUser user, String venteId) {
+        if (user == null || !checkResumeCaisse(user).isPresent()) {
+            return "la caisse de la borne est fermée.";
+        }
+        TPreenregistrement tp = StringUtils.isBlank(venteId) ? null : getEm().find(TPreenregistrement.class, venteId);
+        if (tp == null || !venteEnCours(tp)) {
+            return "la vente n'est plus en cours.";
+        }
+        List<TPreenregistrementDetail> items = getItems(tp);
+        if (CollectionUtils.isEmpty(items)) {
+            return "la vente n'a aucun produit.";
+        }
+        TEmplacement emplacement = ContexteVenteDepot.emplacementDeVente(tp);
+        Optional<String> invendable = produitDetailInvendable(items, emplacement);
+        if (invendable.isPresent()) {
+            return "stock insuffisant pour " + invendable.get() + ".";
+        }
+        Map<TFamille, Integer> parProduit = new java.util.LinkedHashMap<>();
+        items.forEach(it -> parProduit.merge(it.getLgFAMILLEID(), valeur(it.getIntQUANTITY()), Integer::sum));
+        for (Map.Entry<TFamille, Integer> e : parProduit.entrySet()) {
+            if (e.getValue() > 0 && !forcerStock(e.getValue(), e.getKey().getLgFAMILLEID(), emplacement)) {
+                return "stock insuffisant pour " + e.getKey().getStrNAME() + ".";
+            }
+        }
+        if (gererOrdoncier() && checkOrdonnancier(items)) {
+            if (tp.getMedecin() == null) {
+                return "la vente contient un produit de l'ordonnancier : le médecin est à saisir au comptoir.";
+            }
+            if (tp.getClient() == null) {
+                return "la vente contient un produit de l'ordonnancier : le client est à saisir au comptoir.";
+            }
+        }
+        if (diffAmount(tp.getIntPRICE(), items)) {
+            return "le montant de la vente est à recalculer au comptoir.";
+        }
+        if (checkAvoir(items) && tp.getClient() == null) {
+            return "la vente comporte un avoir : le client est à saisir au comptoir.";
+        }
+        return null;
+    }
+
+    /** Motif de refus si la vente porte un paiement mobile money paye (ou en cours) non cloture, null sinon. */
+    String controlePreventePayee(String venteId) {
+        if (StringUtils.isBlank(venteId)) {
+            return null;
+        }
+        List<?> l;
+        try {
+            l = this.getEm()
+                    .createNativeQuery("SELECT operateur, montant, statut FROM paiement_mobile"
+                            + " WHERE vente_id = ?1 AND cloture = 0 AND (statut = 'paye'"
+                            + " OR (statut = 'en_attente' AND (expire_at IS NULL OR expire_at > NOW())))"
+                            + " ORDER BY statut = 'paye' DESC LIMIT 1")
+                    .setParameter(1, venteId).getResultList();
+        } catch (RuntimeException e) {
+            // base sans la table des paiements mobile money : aucun paiement, rien a verrouiller
+            return null;
+        }
+        if (l.isEmpty()) {
+            return null;
+        }
+        Object[] r = (Object[]) l.get(0);
+        return util.paiements.ClotureComptoir.refusModificationPanier(util.paiements.Operateur.de(String.valueOf(r[0])),
+                ((Number) r[1]).intValue(), "paye".equals(String.valueOf(r[2])));
+    }
+
+    /**
      * Motif de refus du calcul du net a payer d'une vente tiers payant, null quand le calcul peut se faire.
      *
      * Constate en officine : le client venait d'etre detache de la vente et l'ecran redemandait le net assurance ; le
@@ -2247,7 +2467,7 @@ public class SalesServiceImpl implements SalesService {
         if (params == null) {
             return "Aucune donnée n'a été reçue pour cet ajout : actualisez l'écran de vente.";
         }
-        String motif = controleVenteModifiable(params.getVenteId());
+        String motif = controleModificationPanier(params.getVenteId());
         if (motif != null) {
             return motif;
         }
@@ -2486,6 +2706,10 @@ public class SalesServiceImpl implements SalesService {
         JSONObject json = new JSONObject();
         EntityManager emg = this.getEm();
         try {
+            String payee = controlePreventePayee(salesParams.getVenteId());
+            if (payee != null) {
+                return json.put("success", false).put("msg", payee);
+            }
             TPreenregistrement tp = emg.find(TPreenregistrement.class, salesParams.getVenteId());
 
             if (salesParams.getTypeVenteId().equals(Parameter.VENTE_COMPTANT)
@@ -3154,6 +3378,9 @@ public class SalesServiceImpl implements SalesService {
                 TPreenregistrement venteAsupprimer = getEm().find(TPreenregistrement.class, tp.getLgPARENTID());
                 annulerVenteAnterieur(tp.getLgUSERID(), venteAsupprimer);
                 venteModifieeService.enregistrerModificationProduits(tp.getLgUSERID(), venteAsupprimer, tp);
+                /* plan du 08/11, point 18 : le motif de la modification est valide avec la nouvelle vente */
+                motifVenteService.validerModification(venteAsupprimer.getLgPREENREGISTREMENTID(),
+                        tp.getLgPREENREGISTREMENTID());
             }
             /*
              * Cas 1 du 03/11/2026 : lignes cochees « C » -> vente comptant liee. Un seul point d'entree, emprunte
@@ -3229,6 +3456,8 @@ public class SalesServiceImpl implements SalesService {
             carnetAsDepotService.create(tp, mvtTransaction, payantExcluOuDepot.get());
 
             mvtProduitService.updateVenteStock(tp, lstTPreenregistrementDetail);
+            // plan du 06/11, point 5.1 : les prix de reference saisis a la caisse vont sur la fiche a la cloture
+            prixReferenceService.validerSaisiesVente(tp.getLgPREENREGISTREMENTID());
             tp.setCompletionDate(new Date());
             emg.merge(tp);
             daterModificationALaVenteDOrigine(tp);
@@ -3641,6 +3870,9 @@ public class SalesServiceImpl implements SalesService {
                 annulerVenteAnterieur(tp.getLgUSERID(), venteAsupprimer);
                 // Point 6 : mouchard des ventes modifiées, écart produit par produit
                 venteModifieeService.enregistrerModificationProduits(tp.getLgUSERID(), venteAsupprimer, tp);
+                /* plan du 08/11, point 18 : le motif de la modification est valide avec la nouvelle vente */
+                motifVenteService.validerModification(venteAsupprimer.getLgPREENREGISTREMENTID(),
+                        tp.getLgPREENREGISTREMENTID());
             }
             updateDiffere(clotureVenteParams, tp, compteClient);
             TReglement tReglement = createTReglement(clotureVenteParams.getUserId(), modeReglement, "",
@@ -4086,7 +4318,7 @@ public class SalesServiceImpl implements SalesService {
         EntityManager emg = this.getEm();
         try {
             /* audit CR-09 et CR-10 (reproduits le 25/10) : taux hors 0-100 accepte, vente terminee modifiable */
-            String motif = controleVenteModifiable(venteId);
+            String motif = controleModificationPanier(venteId);
             if (motif != null) {
                 return json.put("success", false).put("msg", motif);
             }
@@ -4133,7 +4365,7 @@ public class SalesServiceImpl implements SalesService {
              * audit CR-10 (reproduit le 25/10) : retirer le tiers payant d'une vente encaissee la sortait de la
              * facturation
              */
-            String motif = controleVenteModifiable(venteId);
+            String motif = controleModificationPanier(venteId);
             if (motif != null) {
                 return json.put("success", false).put("msg", motif);
             }
@@ -4159,7 +4391,7 @@ public class SalesServiceImpl implements SalesService {
         JSONObject json = new JSONObject();
         EntityManager emg = this.getEm();
         try {
-            String motif = controleVenteModifiable(params.getVenteId());
+            String motif = controleModificationPanier(params.getVenteId());
             if (motif != null) {
                 return json.put("success", false).put("msg", motif);
             }
@@ -4271,7 +4503,27 @@ public class SalesServiceImpl implements SalesService {
 
     @Override
     public JSONObject addRemise(SalesParams params) {
-        return remiseService.addRemise(params);
+        // Demande 63, point 5 : une vente terminee ou une remise inconnue sont refusees avec un message clair (avant :
+        // succes, et la remise devenait nulle) ; « 0 » ou vide = sans remise, comme le calcul du net
+        String motif = params == null ? "Aucune donnée n'a été reçue : actualisez l'écran de vente."
+                : controleModificationPanier(params.getVenteId());
+        if (motif == null && StringUtils.isNotEmpty(params.getRemiseId()) && !"0".equals(params.getRemiseId())
+                && getEm().find(TRemise.class, params.getRemiseId()) == null) {
+            motif = "Cette remise n'existe pas (ou plus) : choisissez une remise de la liste.";
+        }
+        if (motif != null) {
+            return new JSONObject().put("success", false).put("msg", motif);
+        }
+        JSONObject json = remiseService.addRemise(params);
+        TPreenregistrement p = getEm().find(TPreenregistrement.class, params.getVenteId());
+        if (json.optBoolean("success") && p != null && !"VO".equals(p.getStrTYPEVENTE())) {
+            // vente au comptant : le net recalcule (meme reponse que net/vno), sans second appel
+            JSONObject net = shownetpayVno(p);
+            if (net.optBoolean("success") && net.has("data")) {
+                json.put("data", net.get("data"));
+            }
+        }
+        return json;
     }
 
     @Override
@@ -4981,8 +5233,12 @@ public class SalesServiceImpl implements SalesService {
             Join<TFamille, TFamilleStock> fa = root.join("tFamilleStockCollection", JoinType.INNER);
             Predicate predicate = cb.conjunction();
             query = query + "%";
-            predicate = cb.and(predicate, cb.or(cb.like(root.get(TFamille_.intCIP), query),
-                    cb.like(st.get("strCODEARTICLE"), query), cb.like(root.get(TFamille_.intEAN13), query)));
+            predicate = cb.and(predicate,
+                    cb.or(cb.like(root.get(TFamille_.intCIP), query), cb.like(st.get("strCODEARTICLE"), query),
+                            cb.like(root.get(TFamille_.intEAN13), query),
+                            // plan du 06/11, point 15 : le PSCODE (reference Ubipharm, enregistre en majuscules) tape
+                            // au champ produit
+                            cb.like(root.<String> get("strPSCODE"), query.toUpperCase(java.util.Locale.ROOT))));
             predicate = cb.and(predicate, cb.equal(root.get(TFamille_.strSTATUT), "enable"));
             predicate = cb.and(predicate, cb.equal(fa.get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), emplacementId));
             cq.select(cb.construct(SearchDTO.class, root.get(TFamille_.lgFAMILLEID), root.get(TFamille_.intCIP),
@@ -5046,8 +5302,20 @@ public class SalesServiceImpl implements SalesService {
 
             TTypeVente oldType = p.getLgTYPEVENTEID();
             if ((p.getStrTYPEVENTE().equals(VENTE_ASSURANCE)) && (params.getTypeVenteId().equals(VENTE_COMPTANT_ID))) {
-                return new JSONObject().put("success", false)
-                        .put("msg", "Imposible de modifier une vente assurance en vente au comptant")
+                /*
+                 * image du 14/11 : vente encore sans client (produit au comptant, « Assurance », retour aussitot) :
+                 * rien a retirer, la bascule est immediate, sans question
+                 */
+                if (params.isViderAssurance()
+                        || (p.getClient() == null && getTPreenregistrementCompteClientTiersPayent(venteId).isEmpty())) {
+                    return passerAuComptant(venteId);
+                }
+                /*
+                 * demande du 14/11 : le passage au comptant n'est plus refuse ; il se confirme dans le bouton (l'ecran
+                 * renvoie viderAssurance), parce qu'il retire le client et ses tiers-payants de la vente
+                 */
+                return new JSONObject().put("success", false).put("code", "CONFIRMATION_REQUISE")
+                        .put("msg", "Passer au comptant retire le client et ses tiers-payants de la vente : confirmez.")
                         .put("typeVenteId", oldType.getLgTYPEVENTEID());
             }
             if (oldType.getLgTYPEVENTEID().equals(params.getTypeVenteId())) {
@@ -5067,6 +5335,40 @@ public class SalesServiceImpl implements SalesService {
             return new JSONObject().put("success", false).put("msg", "Imposible de modifier la vente ")
                     .put("typeVenteId", VENTE_COMPTANT_ID);
         }
+    }
+
+    /**
+     * Demande du 14/11 (« basculer sans residu de donnees credit ») : une vente assurance ou carnet passe au comptant.
+     * Retire, en une fois et sous le verrou de la vente : les lignes de tiers-payant (parts, bons), le client, l'ayant
+     * droit et les noms recopies sur la vente, les prix de reference saisis a la caisse pour cette vente et le
+     * tiers-payant « premier » marque sur ses lignes. Les produits, quantites et prix restent.
+     */
+    private JSONObject passerAuComptant(String venteId) throws JSONException {
+        TPreenregistrement op = getEm().find(TPreenregistrement.class, venteId,
+                javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        if (op == null) {
+            return new JSONObject().put("success", false)
+                    .put("msg", "Cette vente n'existe plus : actualisez l'écran de vente.")
+                    .put("typeVenteId", VENTE_COMPTANT_ID);
+        }
+        getTPreenregistrementCompteClientTiersPayent(venteId).forEach(c -> getEm().remove(c));
+        getEm().createQuery("DELETE FROM PrixReferenceSaisie s WHERE s.venteId = :v").setParameter("v", venteId)
+                .executeUpdate();
+        getEm().createQuery(
+                "UPDATE TPreenregistrementDetail d SET d.tpPremierId = NULL WHERE d.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = :v")
+                .setParameter("v", venteId).executeUpdate();
+        op.setClient(null);
+        op.setAyantDroit(null);
+        op.setStrFIRSTNAMECUSTOMER(null);
+        op.setStrLASTNAMECUSTOMER(null);
+        op.setStrPHONECUSTOME(null);
+        op.setStrNUMEROSECURITESOCIAL(null);
+        op.setStrREFBON(null);
+        op.setLgTYPEVENTEID(getEm().find(TTypeVente.class, VENTE_COMPTANT_ID));
+        op.setStrTYPEVENTE(VENTE_COMPTANT);
+        getEm().merge(op);
+        return new JSONObject().put("success", true).put("typeVenteId", VENTE_COMPTANT_ID).put("assuranceVidee", true)
+                .put("intPRICE", op.getIntPRICE());
     }
 
     @Override
@@ -5268,7 +5570,7 @@ public class SalesServiceImpl implements SalesService {
         newTd.setIntPRICEOTHER(tp.getIntPRICEOTHER());
         newTd.setIntPRICEDETAILOTHER(tp.getIntPRICEDETAILOTHER());
         newTd.setIntFREEPACKNUMBER(tp.getIntFREEPACKNUMBER());
-        newTd.setPromotionProduitId(tp.getPromotionProduitId());
+        newTd.copierPromotion(tp);
         newTd.setIntPRICEREMISE(tp.getIntPRICEREMISE());
         newTd.setIntAVOIR(tp.getIntAVOIR());
         newTd.setIntAVOIRSERVED(tp.getIntQUANTITYSERVED());
@@ -5306,6 +5608,8 @@ public class SalesServiceImpl implements SalesService {
                 getEm().merge(original);
             }
             getEm().remove(tp);
+            /* plan du 08/11, point 18 : modification abandonnee, son motif ne compte pas */
+            motifVenteService.abandonnerModification(tp.getLgPARENTID());
             return json.put("success", true).put("msg", "Copie de modification supprimée");
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "supprimerCopieVente " + venteId, e);
@@ -5510,6 +5814,11 @@ public class SalesServiceImpl implements SalesService {
     @Override
     public JSONObject updateClientOrTierpayant(SalesParams salesParams) throws JSONException {
         try {
+            /* plan du 19/11, point 7 : rien de change -> rien n'est ecrit (ni copie, ni annulation, ni notification) */
+            if (infosClientSansChangement(salesParams)) {
+                return refusSansChangement(new JSONObject()).put("msg",
+                        "Aucun changement détecté : la vente n'a pas été modifiée.");
+            }
             if (!checkResumeCaisse(salesParams.getUserId()).isPresent()) {
                 return new JSONObject().put("success", false).put("msg",
                         "Désolé votre caisse est fermée. Veuillez l'ouvrir avant de proceder à l'annulation");
@@ -5563,6 +5872,39 @@ public class SalesServiceImpl implements SalesService {
             // échoué ». La transaction est donc annulee : la vente reste telle qu'elle etait.
             sessionContext.setRollbackOnly();
             return new JSONObject().put("success", false).put("msg", "l'opération a échoué");
+        }
+    }
+
+    /**
+     * Plan du 19/11, point 7 : la demande de « Modifier infos client » reprend-elle exactement la vente (client, ayant
+     * droit, lignes de tiers payant) ? En cas d'erreur de lecture : non (la modification suit son cours habituel).
+     */
+    boolean infosClientSansChangement(SalesParams salesParams) {
+        try {
+            TPreenregistrement vente = getEm().find(TPreenregistrement.class, salesParams.getVenteId());
+            if (vente == null) {
+                return false;
+            }
+            List<InfosClientSansChangement.Ligne> avant = getTPreenregistrementCompteClientTiersPayent(
+                    vente.getLgPREENREGISTREMENTID()).stream().map(l -> {
+                        TCompteClientTiersPayant c = l.getLgCOMPTECLIENTTIERSPAYANTID();
+                        return new InfosClientSansChangement.Ligne(l.getLgPREENREGISTREMENTCOMPTECLIENTPAYENTID(),
+                                c == null ? null : c.getLgCOMPTECLIENTTIERSPAYANTID(), l.getStrREFBON(),
+                                valeur(l.getIntPERCENT()),
+                                c != null && c.getIntPRIORITY() != null && c.getIntPRIORITY() == 1);
+                    }).collect(Collectors.toList());
+            List<InfosClientSansChangement.Ligne> demande = salesParams.getTierspayants() == null ? null
+                    : salesParams
+                            .getTierspayants().stream().map(t -> new InfosClientSansChangement.Ligne(t.getItemId(),
+                                    t.getCompteTp(), t.getNumBon(), t.getTaux(), t.isPrincipal()))
+                            .collect(Collectors.toList());
+            return InfosClientSansChangement.sansChangement(
+                    vente.getClient() == null ? null : vente.getClient().getLgCLIENTID(),
+                    vente.getAyantDroit() == null ? null : vente.getAyantDroit().getLgAYANTSDROITSID(), avant,
+                    salesParams.getClientId(), salesParams.getAyantDroitId(), demande);
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "infosClientSansChangement", e);
+            return false;
         }
     }
 
@@ -6717,8 +7059,7 @@ public class SalesServiceImpl implements SalesService {
             int totalTp;
 
             MontantAPaye montantAPaye;
-            TRemise remise = pr.getRemise();
-            remise = remise != null ? remise : client.getRemise();
+            TRemise remise = SalesNetComputingServiceImpl.remiseAppliquee(pr, client);
             if (remise != null) {
                 montantAPaye = getRemiseVno(pr, remise, list);
 

@@ -94,6 +94,7 @@ import util.NumberUtils;
 import rest.service.ticket.ConversionTicket;
 import rest.service.ticket.CreditLigne;
 import rest.service.ticket.ModeleTicket;
+import rest.service.ticket.ReglementTicket;
 import rest.service.ticket.TicketCombine;
 import rest.service.ticket.ModeleTicketService;
 
@@ -129,7 +130,242 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     private ImpressionServiceImpl nouvelImprimeur() {
         ImpressionServiceImpl imprimeur = new ImpressionServiceImpl();
         imprimeur.setTaillleNomOfficine(tailleNomOfficine());
+        List<rest.service.ticket.TicketDocument> apercu = APERCU.get();
+        if (apercu != null) {
+            imprimeur.setApercu(apercu::add);
+        }
         return imprimeur;
+    }
+
+    /** Documents captures par {@link #apercuTicketVo(String)} pendant l'appel en cours ; null en impression normale. */
+    private static final ThreadLocal<List<rest.service.ticket.TicketDocument>> APERCU = new ThreadLocal<>();
+    /**
+     * Pointage des bons (15/11) : detail prix de reference / taux / part sous chaque ligne, quel que soit le parametre.
+     */
+    private static final ThreadLocal<Boolean> DETAIL_LIGNES = new ThreadLocal<>();
+
+    /**
+     * Apercu du 05/11 (tests de rapprochement ecran / ticket / base) : le ticket de reimpression de la vente, construit
+     * par le meme chemin que {@link #lunchPrinterForTicketVo(String)}, sans rien envoyer a l'imprimante. Vide si le
+     * ticket est encore l'ancien modele.
+     */
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketVo(String id) throws JSONException {
+        return apercu(() -> lunchPrinterForTicketVo(id));
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketVoDetaille(String id) throws JSONException {
+        DETAIL_LIGNES.set(Boolean.TRUE);
+        try {
+            return apercuTicketVo(id);
+        } finally {
+            DETAIL_LIGNES.remove();
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketVoCloture(ClotureVenteParams clotureVenteParams)
+            throws JSONException {
+        return apercu(() -> lunchPrinterForTicketVo(clotureVenteParams));
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketVno(String id) throws JSONException {
+        return apercu(() -> lunchPrinterForTicket(id));
+    }
+
+    /** Demande 63 : largeur du papier de l'appareil pendant {@link #documentsTicket} ; null sinon. */
+    private static final ThreadLocal<Integer> PAPIER_IMAGE = new ThreadLocal<>();
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> documentsTicket(String type, String id, int papierMm)
+            throws JSONException {
+        Reimpression r;
+        if ("vno".equals(type)) {
+            r = () -> lunchPrinterForTicket(id);
+        } else if ("vo".equals(type)) {
+            r = () -> lunchPrinterForTicketVo(id);
+        } else if ("prevente".equals(type)) {
+            r = () -> imprimerTicketPrevente(id);
+        } else if ("modifiee".equals(type)) {
+            r = () -> imprimerTicketVenteModifiee(id);
+        } else {
+            return new ArrayList<>();
+        }
+        PAPIER_IMAGE.set(rest.service.ticket.ModeleTicketService.largeurValide(papierMm));
+        try {
+            return apercu(r);
+        } finally {
+            PAPIER_IMAGE.remove();
+        }
+    }
+
+    @Override
+    public rest.service.ticket.ReglagesTicket reglagesImage(ModeleTicket modele, int papierMm) {
+        rest.service.ticket.ReglagesTicket r = modeleTicketService.reglages(modele, papierMm);
+        if (!r.nouveau()) {
+            // l'image n'existe qu'au nouveau modele : une officine restee a l'ancien garde ses autres reglages
+            r = rest.service.ticket.ReglagesTicket.depuis(modele,
+                    r.json().put("modele", rest.service.ticket.ReglagesTicket.NOUVEAU));
+        }
+        return r;
+    }
+
+    /** Plan du 10/11, point 1 : recu de reglement d'un differe, construit sans impression (rapprochement). */
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketReglementDiffere(String idDossier)
+            throws JSONException {
+        return apercu(() -> ticketReglementDiffere(idDossier));
+    }
+
+    private interface Reimpression {
+        JSONObject lancer() throws JSONException;
+    }
+
+    private List<rest.service.ticket.TicketDocument> apercu(Reimpression reimpression) throws JSONException {
+        List<rest.service.ticket.TicketDocument> docs = new ArrayList<>();
+        APERCU.set(docs);
+        try {
+            JSONObject r = reimpression.lancer();
+            if (docs.isEmpty() && r != null && r.has("msg")) {
+                throw new IllegalStateException(r.optString("msg"));
+            }
+            return docs;
+        } finally {
+            APERCU.remove();
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketVenteModifiee(String id) throws JSONException {
+        return apercu(() -> imprimerTicketVenteModifiee(id));
+    }
+
+    /**
+     * Plan du 19/11, point 8 : ticket de la vente modifiee. La vente est une copie (copy) dont la vente d'origine est
+     * lgPARENTID ; les deux ventes, leurs organismes, ce que le client avait paye (mouvement de la vente d'origine) et
+     * le reglement de la validation (mouvement de la vente modifiee) sont lus tels qu'enregistres. Imprime avec le
+     * dessin du recu combine (deux ventes sur un papier).
+     */
+    @Override
+    public JSONObject imprimerTicketVenteModifiee(String id) throws JSONException {
+        JSONObject json = new JSONObject();
+        try {
+            TPreenregistrement modifiee = id == null ? null : getEntityManager().find(TPreenregistrement.class, id);
+            TPreenregistrement origine = modifiee == null || !Boolean.TRUE.equals(modifiee.getCopy())
+                    || StringUtils.isBlank(modifiee.getLgPARENTID()) ? null
+                            : getEntityManager().find(TPreenregistrement.class, modifiee.getLgPARENTID());
+            if (origine == null) {
+                return json.put("success", false).put("msg", "Cette vente n'est pas une vente modifiée.");
+            }
+            MvtTransaction mvtModifiee = findByPkey(modifiee.getLgPREENREGISTREMENTID());
+            MvtTransaction mvtOrigine = findByPkey(origine.getLgPREENREGISTREMENTID());
+            if (mvtModifiee == null) {
+                return refusVenteSansMouvement(modifiee);
+            }
+            boolean voirNumTicket = voirNumeroTicket();
+            rest.service.ticket.TicketVenteModifiee.Entree e = new rest.service.ticket.TicketVenteModifiee.Entree();
+            e.origine = venteDuTicketModifie(origine, voirNumTicket);
+            e.modifiee = venteDuTicketModifie(modifiee, voirNumTicket);
+            e.payeOrigine = mvtOrigine == null || mvtOrigine.getMontantPaye() == null ? 0
+                    : Math.abs(mvtOrigine.getMontantPaye());
+            TClient c = modifiee.getClient();
+            TAyantDroit ad = modifiee.getAyantDroit();
+            e.assure = ad != null ? ad.getStrFIRSTNAME() + " " + ad.getStrLASTNAME()
+                    : (c != null ? c.getStrFIRSTNAME() + " " + c.getStrLASTNAME() : "");
+            e.modeReglement = mvtModifiee.getReglement() != null ? mvtModifiee.getReglement().getStrNAME() : "";
+            e.verse = Math.abs(mvtModifiee.getMontantVerse() == null ? 0 : mvtModifiee.getMontantVerse());
+            e.monnaie = Math.max(0,
+                    e.verse - Math.abs(mvtModifiee.getMontantPaye() == null ? 0 : mvtModifiee.getMontantPaye()));
+            TicketCombine.Sortie sortie = rest.service.ticket.TicketVenteModifiee.construire(e);
+
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
+            ImpressionServiceImpl imp = nouvelImprimeur();
+            imp.setOTImprimante(findImprimanteByName(printService));
+            imp.setOfficine(findOfficine());
+            imp.setService(printService);
+            imp.setTypeTicket(Constant.ACTION_VENTE);
+            brancherModele(imp, ModeleTicket.VENTE_MIXTE, printService);
+            imp.setReferencePied(modifiee.getStrREFTICKET());
+            imp.setArticlesTicket(sortie.articles);
+            imp.setSectionsTicket(sortie.sections);
+            imp.setShowCodeBar(true);
+            imp.setEmplacement(modifiee.getLgUSERID().getLgEMPLACEMENTID());
+            imp.setOperation(modifiee.getDtUPDATED());
+            imp.setIntBegin(0);
+            imp.setTitle(sortie.titre);
+            imp.buildTicket(sortie.datas, generateDataSeller(modifiee), sortie.infoTiersPayants, sortie.subtotal,
+                    Collections.emptyList(), buildLineBarecode(modifiee.getStrREFTICKET()));
+            imp.printTicketVente(1);
+            json.put("success", true);
+        } catch (PrinterException | RuntimeException ex) {
+            journaliserEchec(null, ex);
+            json.put("success", false).put("msg", messageEchecImpression(ex)).put("sansImprimante",
+                    printServiceInconnu(ex));
+        }
+        return json;
+    }
+
+    /** Une vente du ticket de vente modifiee : lignes, organismes (part nulle masquee), total, remise, part client. */
+    private rest.service.ticket.TicketVenteModifiee.Vente venteDuTicketModifie(TPreenregistrement v,
+            boolean voirNumTicket) {
+        rest.service.ticket.TicketVenteModifiee.Vente r = new rest.service.ticket.TicketVenteModifiee.Vente();
+        r.ref = voirNumTicket ? v.getStrREF() : v.getStrREFTICKET();
+        r.date = v.getDtUPDATED() == null ? ""
+                : new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(v.getDtUPDATED());
+        r.articles = articlesTicketPositifs(v);
+        List<String[]> tps = new ArrayList<>();
+        List<TPreenregistrementCompteClientTiersPayent> organismes = listeVenteTiersPayantsByIdVente(
+                v.getLgPREENREGISTREMENTID());
+        for (TPreenregistrementCompteClientTiersPayent t : organismes) {
+            if (CreditLigne.masquerPartNulle(t.getIntPRICE() == null ? 0 : t.getIntPRICE(), organismes.size())) {
+                continue;
+            }
+            tps.add(new String[] { t.getLgCOMPTECLIENTTIERSPAYANTID().getLgTIERSPAYANTID().getStrNAME(),
+                    String.valueOf(t.getIntPERCENT() == null ? 0 : t.getIntPERCENT()),
+                    String.valueOf(Math.abs(t.getIntPRICE() == null ? 0 : t.getIntPRICE())) });
+        }
+        r.tiersPayants = tps;
+        r.total = Math.abs(v.getIntPRICE() == null ? 0 : v.getIntPRICE());
+        r.remise = Math.abs(v.getIntPRICEREMISE() == null ? 0 : v.getIntPRICEREMISE());
+        int partClient = "VO".equals(v.getStrTYPEVENTE())
+                ? Math.abs(v.getIntCUSTPART() == null ? 0 : v.getIntCUSTPART()) : r.total - r.remise;
+        r.partClient = DateConverter.arrondiModuloOfNumber(Math.max(0, partClient), 5);
+        return r;
+    }
+
+    /**
+     * Lignes d'une vente pour le ticket de vente modifiee : quantites et montants tels que vendus (jamais inverses).
+     */
+    private List<ConversionTicket.Article> articlesTicketPositifs(TPreenregistrement v) {
+        List<ConversionTicket.Article> res = new ArrayList<>();
+        for (ConversionTicket.Article a : articlesTicket(v)) {
+            res.add(new ConversionTicket.Article(a.designation, Math.abs(a.quantite), a.prixUnitaire,
+                    Math.abs(a.montant), a.lot, a.credits));
+        }
+        return res;
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketCombine(String voId) {
+        List<rest.service.ticket.TicketDocument> docs = new ArrayList<>();
+        APERCU.set(docs);
+        try {
+            TPreenregistrement vo = getEntityManager().find(TPreenregistrement.class, voId);
+            if (vo == null) {
+                throw new IllegalStateException("Vente introuvable");
+            }
+            PrintService printService = findPrintService();
+            imprimerTicketCombine(vo, printService, findImprimanteByName(printService), findOfficine(),
+                    vo.getLgUSERID().getLgEMPLACEMENTID());
+            return docs;
+        } finally {
+            APERCU.remove();
+        }
     }
 
     /**
@@ -138,6 +374,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      */
     private void brancherModele(ImpressionServiceImpl imp, ModeleTicket ticket, PrintService printService) {
         try {
+            Integer image = PAPIER_IMAGE.get();
+            if (image != null) {
+                // demande 63 : le ticket a la largeur de l'appareil, pas a celle de l'imprimante du serveur
+                imp.modeleNouveau(ticket, image, reglagesImage(ticket, image));
+                return;
+            }
             int mm = modeleTicketService.largeurImprimante(printService != null ? printService.getName() : null);
             imp.modeleNouveau(ticket, mm, modeleTicketService.reglages(ticket, mm));
         } catch (Exception e) {
@@ -181,10 +423,17 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             int q = d.getIntQUANTITY() == null ? 0 : d.getIntQUANTITY();
             List<String> lots = TPreenregistrementDetail.lotsASortir(d.getStrLOTSSCANNES(), Math.abs(q));
             String lot = lots.isEmpty() ? "" : (lots.size() > 1 ? "Lots " : "Lot ") + String.join(", ", lots);
+            List<String> mentions = new ArrayList<>();
+            // audit 05 PR-01 : le nouveau modele ne lit pas les lignes de l'ancien ticket ; la mention PROMOTION (et
+            // les unites offertes) y etait perdue
+            if (signe > 0 && d.getPromotionProduitId() != null) {
+                // plan du 06/11, point 3.2 : « PROMOTION 5+1 OFFERT(S) », d'apres la promotion gardee sur la ligne
+                mentions.add(d.mentionPromotion());
+            }
+            mentions.addAll(credits.getOrDefault(d.getLgPREENREGISTREMENTDETAILID(), Collections.emptyList()));
             res.add(new ConversionTicket.Article(d.getLgFAMILLEID().getStrDESCRIPTION().toUpperCase(), signe * q,
                     d.getIntPRICEUNITAIR() == null ? 0 : d.getIntPRICEUNITAIR(),
-                    signe * (d.getIntPRICE() == null ? 0 : d.getIntPRICE()), lot,
-                    credits.getOrDefault(d.getLgPREENREGISTREMENTDETAILID(), Collections.emptyList())));
+                    signe * (d.getIntPRICE() == null ? 0 : d.getIntPRICE()), lot, mentions));
         }
         return res;
     }
@@ -197,7 +446,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     private Map<String, List<String>> creditsParLigne(TPreenregistrement op, List<TPreenregistrementDetail> lignes) {
         try {
             if (op == null || lignes == null || lignes.isEmpty() || modeleVente(op) != ModeleTicket.VENTE_ASSURANCE
-                    || !rest.service.vente.LigneComptant.actif(getEntityManager())) {
+                    || !(Boolean.TRUE.equals(DETAIL_LIGNES.get())
+                            || rest.service.vente.LigneComptant.actif(getEntityManager()))) {
                 return Collections.emptyMap();
             }
             List<TPreenregistrementCompteClientTiersPayent> tps = listeVenteTiersPayantsByIdVente(
@@ -208,32 +458,135 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             List<Integer> bases = new ArrayList<>();
             for (TPreenregistrementDetail d : lignes) {
                 Integer base = d.getCalculationBasePrice();
-                bases.add(base != null && base > 0 ? base : (d.getIntPRICE() == null ? 0 : d.getIntPRICE()));
+                // le prix de reference est unitaire : la base de la ligne le multiplie par la quantite
+                int q = d.getIntQUANTITY() == null ? 0 : Math.abs(d.getIntQUANTITY());
+                bases.add(base != null && base > 0 ? base * q : (d.getIntPRICE() == null ? 0 : d.getIntPRICE()));
             }
             Map<String, List<String>> res = new HashMap<>();
-            // retour du 05/11 : avec un prix de reference, la ligne montre la reference (« P.REF 6 000 »)
-            for (TPreenregistrementDetail d : lignes) {
-                String pref = CreditLigne.prixReference(d.getCalculationBasePrice(), d.getIntPRICEUNITAIR());
-                if (!pref.isEmpty()) {
-                    res.computeIfAbsent(d.getLgPREENREGISTREMENTDETAILID(), k -> new ArrayList<>()).add(pref);
-                }
-            }
             boolean nommer = tps.size() > 1;
             List<Integer> tauxReels = new ArrayList<>();
             for (TPreenregistrementCompteClientTiersPayent tp : tps) {
                 tauxReels.add(tp.getIntPERCENT() == null ? 0 : tp.getIntPERCENT());
             }
-            // retour du 05/11 : le total des taux affiches ne depasse jamais 100 %
-            List<Integer> affiches = CreditLigne.tauxAffiches(tauxReels);
+            // ticket du 05/11 : le taux modifie sur une ligne (taux_produit) remplace celui de l'organisme ;
+            // lot Q2.5 : la base propre de l'organisme sur la ligne (taux_produit.base_ligne x quantite) remplace
+            // la base de la ligne
+            Map<String, dal.Rate> tauxLignes = tauxDesLignes(lignes);
+            List<List<Integer>> tauxParTp = new ArrayList<>();
+            List<List<Integer>> basesParTp = new ArrayList<>();
+            List<List<Integer>> basesUnitairesParTp = new ArrayList<>();
+            // plan du 06/11, point 5.2 : taux saisis sur la ligne (null si aucun), par organisme
+            List<List<Integer>> tauxSaisisParTp = new ArrayList<>();
+            for (int t = 0; t < tps.size(); t++) {
+                String compte = tps.get(t).getLgCOMPTECLIENTTIERSPAYANTID() == null ? ""
+                        : tps.get(t).getLgCOMPTECLIENTTIERSPAYANTID().getLgCOMPTECLIENTTIERSPAYANTID();
+                List<Integer> col = new ArrayList<>();
+                List<Integer> basesCol = new ArrayList<>();
+                List<Integer> unitaires = new ArrayList<>();
+                List<Integer> saisis = new ArrayList<>();
+                for (int i = 0; i < lignes.size(); i++) {
+                    TPreenregistrementDetail d = lignes.get(i);
+                    dal.Rate r = tauxLignes.get(d.getLgPREENREGISTREMENTDETAILID() + "|" + compte);
+                    col.add(r == null ? tauxReels.get(t) : Math.round(r.getTaux() * 100));
+                    saisis.add(r == null ? null : Math.round(r.getTaux() * 100));
+                    int q = d.getIntQUANTITY() == null ? 0 : Math.abs(d.getIntQUANTITY());
+                    boolean propre = r != null && r.getBaseLigne() != null && r.getBaseLigne() > 0;
+                    basesCol.add(propre ? r.getBaseLigne() * q : bases.get(i));
+                    unitaires.add(propre ? r.getBaseLigne() : null);
+                }
+                tauxParTp.add(col);
+                basesParTp.add(basesCol);
+                basesUnitairesParTp.add(unitaires);
+                tauxSaisisParTp.add(saisis);
+            }
+            // retour du 05/11 : avec un prix de reference, la ligne montre la reference (« P.REF 6 000 ») ; lot Q2.5 :
+            // si les organismes n'ont pas la meme base sur la ligne, chacun imprime la sienne sur sa ligne de credit
+            List<Boolean> prefParOrganisme = new ArrayList<>();
+            List<Integer> prefDeLaLigne = new ArrayList<>();
+            List<Boolean> afficher = new ArrayList<>();
+            for (int i = 0; i < lignes.size(); i++) {
+                TPreenregistrementDetail d = lignes.get(i);
+                List<Integer> unitaires = new ArrayList<>();
+                for (List<Integer> u : basesUnitairesParTp) {
+                    unitaires.add(u.get(i));
+                }
+                List<Integer> saisis = new ArrayList<>();
+                for (List<Integer> sx : tauxSaisisParTp) {
+                    saisis.add(sx.get(i));
+                }
+                // plan du 06/11, point 5.2 : rien sous le produit quand la ligne suit le taux de l'assurance
+                afficher.add(CreditLigne.afficherLigne(d.getCalculationBasePrice(), d.getIntPRICEUNITAIR(), saisis,
+                        tauxReels, unitaires));
+                boolean parOrganisme = nommer && CreditLigne.basesDifferentes(unitaires);
+                prefParOrganisme.add(parOrganisme);
+                // retour du 06/11 : plus de ligne « P.REF » a part, le prix de reference va sur la ligne de credit
+                // (« P[2 235] * T[70%] : 1 565 »)
+                prefDeLaLigne.add(parOrganisme
+                        || CreditLigne.prixReference(d.getCalculationBasePrice(), d.getIntPRICEUNITAIR()).isEmpty()
+                                ? null : d.getCalculationBasePrice());
+            }
+            // retour du 11/11 (ticket 2226656188) : des qu'une ligne imprime son detail, toutes les lignes prises en
+            // charge impriment le leur (le taux d'une ligne qui suit l'assurance n'etait ecrit nulle part)
+            List<Boolean> auComptant = new ArrayList<>();
+            for (TPreenregistrementDetail d : lignes) {
+                auComptant.add(d.isComptant());
+            }
+            afficher = CreditLigne.afficherLignes(afficher, auComptant);
+            // retour du 05/11 : le total des taux affiches ne depasse jamais 100 %, ligne par ligne ; retour du
+            // 10/11 : dans l'ordre de passage de la ligne (l'organisme qui passe en premier garde son taux)
+            List<List<Integer>> affichesParLigne = new ArrayList<>();
+            for (int i = 0; i < lignes.size(); i++) {
+                List<Integer> ordre = rest.service.vente.PriseEnChargeTotale.ordreDePassage(tps,
+                        lignes.get(i).getTpPremierId());
+                List<Integer> taux = new ArrayList<>();
+                for (Integer t : ordre) {
+                    taux.add(tauxParTp.get(t).get(i));
+                }
+                List<Integer> dansLOrdre = CreditLigne.tauxAffiches(taux);
+                List<Integer> parOrganisme = new ArrayList<>(taux);
+                for (int k = 0; k < ordre.size(); k++) {
+                    parOrganisme.set(ordre.get(k), dansLOrdre.get(k));
+                }
+                affichesParLigne.add(parOrganisme);
+            }
+            // retours du 10/11 : part de chaque organisme sur chaque ligne bornee a ce qui reste de la ligne, dans
+            // l'ordre de passage (celui du moteur), et organisme a part nulle non imprime sous la ligne
+            List<Integer> totaux = new ArrayList<>();
+            for (TPreenregistrementCompteClientTiersPayent tp : tps) {
+                totaux.add(tp.getIntPRICE() == null ? 0 : tp.getIntPRICE());
+            }
+            List<Integer> plafondsLigne = new ArrayList<>();
+            List<List<Integer>> ordresParLigne = new ArrayList<>();
+            for (int i = 0; i < lignes.size(); i++) {
+                TPreenregistrementDetail d = lignes.get(i);
+                boolean basePropre = false;
+                for (List<Integer> u : basesUnitairesParTp) {
+                    basePropre = basePropre || u.get(i) != null;
+                }
+                // base propre a un organisme (lot Q2.5, ligne marquee) : la borne est le prix de la ligne ; sinon
+                // c'est la base de la ligne (regle du minimum)
+                plafondsLigne.add(basePropre ? Math.abs(d.getIntPRICE() == null ? 0 : d.getIntPRICE()) : bases.get(i));
+                ordresParLigne.add(rest.service.vente.PriseEnChargeTotale.ordreDePassage(tps, d.getTpPremierId()));
+            }
+            List<List<Integer>> partsParTp = CreditLigne.partsBornees(basesParTp, tauxParTp, plafondsLigne,
+                    ordresParLigne, totaux);
             for (int t = 0; t < tps.size(); t++) {
                 TPreenregistrementCompteClientTiersPayent tp = tps.get(t);
-                int taux = tauxReels.get(t);
-                int total = tp.getIntPRICE() == null ? 0 : tp.getIntPRICE();
-                List<Integer> parts = CreditLigne.parts(bases, taux, total);
+                List<Integer> parts = partsParTp.get(t);
                 String nom = nommer ? tp.getLgCOMPTECLIENTTIERSPAYANTID().getLgTIERSPAYANTID().getStrNAME() : null;
                 for (int i = 0; i < lignes.size() && i < parts.size(); i++) {
+                    if (!afficher.get(i) || CreditLigne.masquerPartNulle(parts.get(i), tps.size())) {
+                        continue;
+                    }
+                    Integer prefOrganisme = prefDeLaLigne.get(i);
+                    if (prefParOrganisme.get(i)) {
+                        Integer u = basesUnitairesParTp.get(t).get(i);
+                        Integer pv = lignes.get(i).getIntPRICEUNITAIR();
+                        // sur le prix de vente : pas de P.REF, comme une ligne sans reference
+                        prefOrganisme = u != null && (pv == null || u.intValue() != pv.intValue()) ? u : null;
+                    }
                     res.computeIfAbsent(lignes.get(i).getLgPREENREGISTREMENTDETAILID(), k -> new ArrayList<>())
-                            .add(CreditLigne.libelle(nom, affiches.get(t), parts.get(i)));
+                            .add(CreditLigne.libelle(nom, prefOrganisme, affichesParLigne.get(i).get(t), parts.get(i)));
                 }
             }
             return res;
@@ -241,6 +594,26 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             LOG.log(Level.WARNING, "Crédit par ligne du ticket assurance", e);
             return Collections.emptyMap();
         }
+    }
+
+    /**
+     * Taux modifies sur les lignes (table taux_produit, en fraction : 0.7) et base propre de l'organisme sur la ligne
+     * (lot Q2.5), par « ligne|compte tiers-payant ». Vide si aucun.
+     */
+    private Map<String, dal.Rate> tauxDesLignes(List<TPreenregistrementDetail> lignes) {
+        Map<String, dal.Rate> res = new HashMap<>();
+        List<String> ids = new ArrayList<>();
+        lignes.forEach(d -> ids.add(d.getLgPREENREGISTREMENTDETAILID()));
+        if (ids.isEmpty()) {
+            return res;
+        }
+        List<dal.Rate> rates = getEntityManager()
+                .createQuery("SELECT r FROM Rate r WHERE r.saleIemId IN :ids", dal.Rate.class).setParameter("ids", ids)
+                .getResultList();
+        for (dal.Rate r : rates) {
+            res.put(r.getSaleIemId() + "|" + r.getCompteTiersPayantId(), r);
+        }
+        return res;
     }
 
     /**
@@ -271,8 +644,13 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             e.articlesVo = articlesTicket(vo);
             e.articlesVno = articlesTicket(vno);
             List<String[]> tps = new ArrayList<>();
-            for (TPreenregistrementCompteClientTiersPayent t : listeVenteTiersPayantsByIdVente(
-                    vo.getLgPREENREGISTREMENTID())) {
+            List<TPreenregistrementCompteClientTiersPayent> organismesVo = listeVenteTiersPayantsByIdVente(
+                    vo.getLgPREENREGISTREMENTID());
+            for (TPreenregistrementCompteClientTiersPayent t : organismesVo) {
+                // retour du 10/11 : organisme a part nulle non imprime (plusieurs organismes)
+                if (CreditLigne.masquerPartNulle(t.getIntPRICE() == null ? 0 : t.getIntPRICE(), organismesVo.size())) {
+                    continue;
+                }
                 tps.add(new String[] { t.getLgCOMPTECLIENTTIERSPAYANTID().getLgTIERSPAYANTID().getStrNAME(),
                         String.valueOf(t.getIntPERCENT() == null ? 0 : t.getIntPERCENT()),
                         String.valueOf(t.getIntPRICE() == null ? 0 : t.getIntPRICE()) });
@@ -302,7 +680,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             e.reglements = reglements;
             e.verse = Math.abs(mvtVo.getMontantVerse() == null ? 0 : mvtVo.getMontantVerse())
                     + Math.abs(mvtVno.getMontantVerse() == null ? 0 : mvtVno.getMontantVerse());
-            e.monnaie = Math.max(0, e.verse - (e.partClientVo + e.netVno));
+            e.monnaie = rest.service.ticket.MonnaieVenteLiee.monnaie(e.verse, e.partClientVo, e.netVno);
+            e.differe = estDiffere(vo, null);
+            e.especesDiffere = especesDiffere(mvtVo) + especesDiffere(mvtVno);
             TicketCombine.Sortie sortie = TicketCombine.construire(e);
 
             ImpressionServiceImpl imp = nouvelImprimeur();
@@ -327,6 +707,39 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
     }
 
+    /**
+     * Monnaie des ventes liees (08/11) : le recapitulatif d'une vente qui a une vente liee perd le verse et la monnaie
+     * (portes par le seul ticket client combine), gagne « Réglé » et le renvoi a l'autre vente. Inchange sans vente
+     * liee.
+     */
+    private List<String> recapVenteLiee(TPreenregistrement op, List<String> recap) {
+        if (op == null || StringUtils.isBlank(op.getLgVENTELIEEID())) {
+            return recap;
+        }
+        TPreenregistrement liee = getEntityManager().find(TPreenregistrement.class, op.getLgVENTELIEEID());
+        if (liee == null) {
+            return recap;
+        }
+        return rest.service.ticket.MonnaieVenteLiee.sansMonnaie(recap,
+                voirNumeroTicket() ? liee.getStrREF() : liee.getStrREFTICKET());
+    }
+
+    /**
+     * Decision du 08/11 : la reimpression d'une vente comptant liee ressort aussi le ticket client combine de son
+     * operation (construit depuis la vente assurance). Rien pour une vente comptant seule.
+     */
+    private void imprimerCombineDeLaVenteComptant(TPreenregistrement vno, PrintService printService,
+            TImprimante imprimante, TOfficine officine, TEmplacement te) {
+        if (vno == null || StringUtils.isBlank(vno.getLgVENTELIEEID())) {
+            return;
+        }
+        TPreenregistrement vo = getEntityManager().find(TPreenregistrement.class, vno.getLgVENTELIEEID());
+        if (vo != null && vno.getLgPREENREGISTREMENTID().equals(vo.getLgVENTELIEEID())
+                && !Constant.VENTE_COMPTANT_ID.equals(vo.getLgTYPEVENTEID().getLgTYPEVENTEID())) {
+            imprimerTicketCombine(vo, printService, imprimante, officine, te);
+        }
+    }
+
     /** Encours du compte carnet de la vente (consommation du compte), pour l'option « Encours du carnet ». */
     private String encoursCarnet(TPreenregistrement op) {
         if (modeleVente(op) != ModeleTicket.VENTE_CARNET) {
@@ -342,12 +755,21 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         return "";
     }
 
-    /** Pieces reglees par un dossier de reglement : reference et montant ; rien au-dela de 10 lignes. */
+    /**
+     * Pieces reglees par un dossier de reglement : reference et montant ; rien au-dela de 10 lignes. Plan du 10/11,
+     * point 1 : la reference d'un differe est l'identifiant interne de la dette (inconnu de l'utilisateur) ; le recu
+     * imprime a sa place le numero de la vente (le meme que les autres tickets, selon KEY_SHOW_NUMERO_TICKET) et sa
+     * date.
+     */
     private List<String[]> piecesReglees(List<TDossierReglementDetail> details, String prefixe) {
         List<String[]> res = new ArrayList<>();
         try {
+            boolean voirNumTicket = voirNumeroTicket();
             for (TDossierReglementDetail d : details) {
-                res.add(new String[] { prefixe + (d.getStrREF() != null ? d.getStrREF() : ""),
+                TPreenregistrement vente = venteDeLaDette(d.getStrREF());
+                String numero = vente == null ? null : voirNumTicket ? vente.getStrREF() : vente.getStrREFTICKET();
+                res.add(new String[] {
+                        libellePiece(prefixe, d.getStrREF(), numero, vente == null ? null : vente.getDtCREATED()),
                         String.valueOf(d.getDblAMOUNT() == null ? 0 : d.getDblAMOUNT().longValue()) });
             }
         } catch (Exception e) {
@@ -355,6 +777,66 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             return new ArrayList<>();
         }
         return res.size() > 10 ? new ArrayList<>() : res;
+    }
+
+    /**
+     * Plan du 10/11, point 1 (accord du 11/11) : « VENTES;du;reste » des seules ventes reglees par ce dossier, a la
+     * date du dossier. reste = reste actuel de la dette + versements posterieurs sur cette dette (une reimpression
+     * apres un autre reglement redonne les montants du jour du recu) ; du = reste + part reglee. Null si une dette est
+     * introuvable (le recu garde alors l'ancienne presentation).
+     */
+    private String ligneVentesReglees(TDossierReglement dossier, List<TDossierReglementDetail> details) {
+        long[] du = new long[details.size()];
+        long[] reste = new long[details.size()];
+        for (int i = 0; i < details.size(); i++) {
+            TDossierReglementDetail d = details.get(i);
+            TPreenregistrementCompteClient dette = d.getStrREF() == null ? null
+                    : getEntityManager().find(TPreenregistrementCompteClient.class, d.getStrREF());
+            if (dette == null) {
+                return null;
+            }
+            reste[i] = (dette.getIntPRICERESTE() == null ? 0 : dette.getIntPRICERESTE())
+                    + versementsPosterieurs(d.getStrREF(), dossier);
+            du[i] = reste[i] + (d.getDblAMOUNT() == null ? 0 : d.getDblAMOUNT().longValue());
+        }
+        return ConversionTicket.ligneVentes(du, reste);
+    }
+
+    /** Somme versee sur une dette par les dossiers de reglement crees apres celui-ci. */
+    private long versementsPosterieurs(String dette, TDossierReglement dossier) {
+        if (dossier == null || dossier.getDtCREATED() == null) {
+            return 0;
+        }
+        Double s = getEntityManager()
+                .createQuery("SELECT SUM(d.dblAMOUNT) FROM TDossierReglementDetail d WHERE d.strREF = :dette"
+                        + " AND d.lgDOSSIERREGLEMENTID.dtCREATED > :date AND d.lgDOSSIERREGLEMENTID <> :dossier",
+                        Double.class)
+                .setParameter("dette", dette).setParameter("date", dossier.getDtCREATED())
+                .setParameter("dossier", dossier).getSingleResult();
+        return s == null ? 0 : Math.round(s);
+    }
+
+    /** Vente d'une dette de differe (t_preenregistrement_compte_client) ; null si la reference n'en est pas une. */
+    private TPreenregistrement venteDeLaDette(String ref) {
+        if (ref == null || ref.isEmpty()) {
+            return null;
+        }
+        TPreenregistrementCompteClient dette = getEntityManager().find(TPreenregistrementCompteClient.class, ref);
+        return dette != null ? dette.getLgPREENREGISTREMENTID()
+                : getEntityManager().find(TPreenregistrement.class, ref);
+    }
+
+    /**
+     * Plan du 10/11, point 1 : « Vente N° 1234 du 08/11/2026 ». Sans vente retrouvee, la reference d'origine (jamais
+     * une ligne vide) ; sans date, le numero seul.
+     */
+    static String libellePiece(String prefixe, String refBrute, String numero, Date date) {
+        String p = prefixe == null ? "" : prefixe;
+        if (numero == null || numero.trim().isEmpty()) {
+            return p + (refBrute == null ? "" : refBrute);
+        }
+        return p + "N° " + numero.trim()
+                + (date == null ? "" : " du " + new java.text.SimpleDateFormat("dd/MM/yyyy").format(date));
     }
 
     private int tailleNomOfficine() {
@@ -377,6 +859,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     private SessionHelperService sessionHelperService;
     @EJB
     private SmsService smsService;
+    /* plan du 09/11, point 13 : envoi du ticket Z trace dans le journal des evenements */
+    @EJB
+    private rest.service.LogService logService;
+    @EJB
+    private rest.service.WhatsAppService whatsAppService;
 
     private File buildBarecode(String data) {
         try {
@@ -464,6 +951,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TEmplacement te = oTPreenregistrement.getLgUSERID().getLgEMPLACEMENTID();
             boolean voirNumTicket = voirNumeroTicket();
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
             TImprimante imprimante = findImprimanteByName(printService);
             TOfficine officine = findOfficine();
             if (voirNumTicket) {
@@ -490,10 +980,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
             if (datas.size() <= counter) {
                 imp.buildTicket(datas, infoSellers, infoClientAvoir,
-                        generateDataSummaryVno(oTPreenregistrement, mvtTransaction),
+                        recapVenteLiee(oTPreenregistrement,
+                                generateDataSummaryVno(oTPreenregistrement, mvtTransaction)),
                         generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
 
                 printCashierReceipt(oTPreenregistrement, imp, isReedit);
+                imprimerCombineDeLaVenteComptant(oTPreenregistrement, printService, imprimante, officine, te);
             } else {
                 page = datas.size() / counter;
                 while (page != pageCurrent) {
@@ -520,16 +1012,19 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                         lstDataFinal.add(datas.get(i));
                     }
                     imp.buildTicket(lstDataFinal, infoSellers, infoClientAvoir,
-                            generateDataSummaryVno(oTPreenregistrement, mvtTransaction),
+                            recapVenteLiee(oTPreenregistrement,
+                                    generateDataSummaryVno(oTPreenregistrement, mvtTransaction)),
                             generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 }
                 printCashierReceipt(oTPreenregistrement, imp, isReedit);
-
+                imprimerCombineDeLaVenteComptant(oTPreenregistrement, printService, imprimante, officine, te);
             }
             json.put("success", true);
-        } catch (PrinterException | JSONException e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+        } catch (PrinterException | RuntimeException e) {
+            // CAISSE11 (16/11) : « Imprimante inconnue » (RuntimeException) remontait en erreur 500 a la reimpression
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
     }
@@ -589,6 +1084,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             // Une seule interrogation du spouleur d'impression : chaque recherche de l'imprimante par defaut
             // coute une a deux secondes sous Windows, et ce chemin la faisait trois fois.
             PrintService imprimante = findPrintService();
+            if (sansImprimante(imprimante)) {
+                return imprimanteAbsente();
+            }
             ImpressionServiceImpl imp = nouvelImprimeur();
             imp.setOTImprimante(findImprimanteByName(imprimante));
             imp.setOfficine(findOfficine());
@@ -609,8 +1107,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             LOG.log(Level.SEVERE, "ticket prevente", e);
             json.put("success", false).put("msg", "Impression n'a pas aboutie : " + e.getMessage());
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "ticket prevente", e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+            journaliserEchec("ticket prevente", e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
     }
@@ -631,8 +1130,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         try {
             TPreenregistrement oTPreenregistrement = getEntityManager().find(TPreenregistrement.class, id);
             /*
-             * retour du 05/11 : la reimpression (Ventes terminees) sort seulement le ticket de cette vente, en un
-             * exemplaire ; ni le ticket client combine de la vente comptant liee, ni les copies du paiement mobile
+             * retour du 05/11 : la reimpression (Ventes terminees) sort le ticket de cette vente en un exemplaire, sans
+             * les copies du paiement mobile. Decision du 08/11 (monnaie des ventes liees) : une vente liee ressort
+             * aussi le ticket client combine, le seul qui porte le verse et la monnaie de l'operation.
              */
             String oldId = id;
             MvtTransaction mvtTransaction = findByPkey(oldId);
@@ -643,6 +1143,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TEmplacement te = oTPreenregistrement.getLgUSERID().getLgEMPLACEMENTID();
             boolean voirNumTicket = voirNumeroTicket();
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
             TImprimante imprimante = findImprimanteByName(printService);
             TOfficine officine = findOfficine();
             if (voirNumTicket) {
@@ -670,9 +1173,10 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             if (datas.size() <= counter) {
                 imp.buildTicket(datas, infoSellers, infotiersPayants,
-                        generateDataSummaryVo(oTPreenregistrement, mvtTransaction),
+                        recapVenteLiee(oTPreenregistrement, generateDataSummaryVo(oTPreenregistrement, mvtTransaction)),
                         generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 imp.printTicketVente(1);
+                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
             } else {
                 page = datas.size() / counter;
                 while (page != pageCurrent) {
@@ -699,16 +1203,19 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                         lstDataFinal.add(datas.get(i));
                     }
                     imp.buildTicket(lstDataFinal, infoSellers, infotiersPayants,
-                            generateDataSummaryVo(oTPreenregistrement, mvtTransaction),
+                            recapVenteLiee(oTPreenregistrement,
+                                    generateDataSummaryVo(oTPreenregistrement, mvtTransaction)),
                             generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 }
                 imp.printTicketVente(1);
-
+                imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
             }
             json.put("success", true);
-        } catch (PrinterException | JSONException e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+        } catch (PrinterException | RuntimeException e) {
+            // CAISSE11 (16/11) : « Imprimante inconnue » (RuntimeException) remontait en erreur 500 a la reimpression
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
 
@@ -724,9 +1231,28 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public List<TPreenregistrementCompteClientTiersPayent> listeVenteTiersPayantsByIdVente(String id) {
 
-        return getEntityManager().createQuery(
+        return parPriorite(getEntityManager().createQuery(
                 "SELECT t FROM TPreenregistrementCompteClientTiersPayent t WHERE t.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1   ORDER BY t.intPERCENT DESC ")
-                .setParameter(1, id).getResultList();
+                .setParameter(1, id).getResultList());
+    }
+
+    /**
+     * Photo du 05/11 : les organismes dans l'ordre de leur priorite (le principal d'abord, puis le complementaire), le
+     * taux le plus fort d'abord a priorite egale ; un organisme sans priorite passe apres les autres. Sans cet ordre,
+     * deux taux egaux (70 % et 70 % du reste) sortaient au hasard et le plafond a 100 % des taux affiches donnait 30 %
+     * au principal.
+     */
+    public static List<TPreenregistrementCompteClientTiersPayent> parPriorite(
+            List<TPreenregistrementCompteClientTiersPayent> parts) {
+        if (parts == null) {
+            return new ArrayList<>();
+        }
+        List<TPreenregistrementCompteClientTiersPayent> res = new ArrayList<>(parts);
+        res.sort(java.util.Comparator.comparingInt((TPreenregistrementCompteClientTiersPayent p) -> {
+            TCompteClientTiersPayant c = p.getLgCOMPTECLIENTTIERSPAYANTID();
+            return c == null || c.getIntPRIORITY() == null ? Integer.MAX_VALUE : c.getIntPRIORITY();
+        }).thenComparingInt(p -> -(p.getIntPERCENT() == null ? 0 : p.getIntPERCENT())));
+        return res;
     }
 
     @Override
@@ -778,8 +1304,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                             + DateConverter.amountFormat(opr.getIntPRICE()));
             // audit 05 PR-01 : ligne en promotion (sans remise client), unites gratuites comprises dans la quantite
             if (opr.getPromotionProduitId() != null) {
-                int offertes = opr.getIntFREEPACKNUMBER() != null ? opr.getIntFREEPACKNUMBER() : 0;
-                datas.add(" ; ;PROMOTION" + (offertes > 0 ? " DONT " + offertes + " OFFERTE(S)" : "") + ";;");
+                datas.add(" ; ;" + opr.mentionPromotion() + ";;");
             }
             // cas 1 du 03/11 (Q1.9) : credit par tiers-payant sous la ligne, parametre actif seulement
             for (String c : credits.getOrDefault(opr.getLgPREENREGISTREMENTDETAILID(), Collections.emptyList())) {
@@ -866,10 +1391,26 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             partClt = DateConverter.arrondiModuloOfNumber(partClt, 5);
         }
         datas.add("Part du Client:: " + DateConverter.amountFormat(partClt) + "  CFA");
+        // demande 66 (20/11) : taux imprimes bornes a 100 % au total sur les organismes imprimes (part nulle retiree),
+        // dans le meme ordre ; ConversionTicket.clients applique la meme regle (sans effet sur des taux deja bornes),
+        // l'ancien ticket (repli) imprime donc les memes taux que le nouveau
+        List<Integer> tauxImprimes = new ArrayList<>();
+        for (TPreenregistrementCompteClientTiersPayent t : lstT) {
+            if (!CreditLigne.masquerPartNulle(t.getIntPRICE() == null ? 0 : t.getIntPRICE(), lstT.size())) {
+                tauxImprimes.add(t.getIntPERCENT());
+            }
+        }
+        java.util.Iterator<Integer> tauxBornes = CreditLigne.tauxAffiches(tauxImprimes).iterator();
         for (int i = 0; i < lstT.size(); i++) {
+            // retour du 10/11 : un organisme qui ne prend rien sur la vente n'est pas imprime (plusieurs organismes)
+            if (CreditLigne.masquerPartNulle(lstT.get(i).getIntPRICE() == null ? 0 : lstT.get(i).getIntPRICE(),
+                    lstT.size())) {
+                continue;
+            }
+            Integer tauxImprime = tauxBornes.next();
             if (Objects.isNull(p.getHasPriceOption()) || !p.getHasPriceOption()) {
                 datas.add(lstT.get(i).getLgCOMPTECLIENTTIERSPAYANTID().getLgTIERSPAYANTID().getStrNAME() + "   "
-                        + lstT.get(i).getIntPERCENT() + "%" + " :: "
+                        + (lstT.get(i).getIntPERCENT() == null ? null : tauxImprime) + "%" + " :: "
                         + DateConverter.amountFormat(lstT.get(i).getIntPRICE()) + "  CFA");
             } else {
                 datas.add(lstT.get(i).getLgCOMPTECLIENTTIERSPAYANTID().getLgTIERSPAYANTID().getStrNAME() + " :: "
@@ -990,7 +1531,21 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     + "; F CFA;0");
 
         }
-        return datas;
+        return estDiffere(p, null) ? ReglementTicket.differe(datas, especesDiffere(mvtTransaction)) : datas;
+    }
+
+    /**
+     * Plan du 06/11, point 6 : vente differee (statut de la vente, ou mode « Différé » choisi a la cloture). Le differe
+     * est range avec les especes dans les mouvements : sans ce test, le ticket imprimait « Espèces versées : 0 » et «
+     * Monnaie rendue : 0 ».
+     */
+    static boolean estDiffere(TPreenregistrement p, String typeRegleId) {
+        return Constant.DIFFERE.equalsIgnoreCase(p.getStrSTATUTVENTE()) || Constant.REGL_DIFF.equals(typeRegleId);
+    }
+
+    /** Acompte encaisse sur un differe : le montant paye du mouvement de caisse (0 si rien). */
+    private static int especesDiffere(MvtTransaction mvt) {
+        return mvt == null || mvt.getMontantPaye() == null ? 0 : Math.abs(mvt.getMontantPaye());
     }
 
     /** Reglement en plusieurs parts dont aucune en especes (fractionnement mobile + mobile). */
@@ -1102,6 +1657,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TEmplacement te = oTPreenregistrement.getLgUSERID().getLgEMPLACEMENTID();
             boolean voirNumTicket = voirNumeroTicket();
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
             TImprimante imprimante = findImprimanteByName(printService);
             TOfficine officine = findOfficine();
             if (voirNumTicket) {
@@ -1122,7 +1680,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setEmplacement(te);
             imp.setOperation(oTPreenregistrement.getDtUPDATED());
             imp.setIntBegin(0);
-            List<String> generateDataSummaryVno = generateDataSummaryVno(oTPreenregistrement, mvtTransaction);
+            List<String> generateDataSummaryVno = recapVenteLiee(oTPreenregistrement,
+                    generateDataSummaryVno(oTPreenregistrement, mvtTransaction));
             List<String> generateCommentaire = generateCommentaire(oTPreenregistrement, mvtTransaction);
             if (oTPreenregistrement.getStrSTATUTVENTE().equalsIgnoreCase(Constant.DIFFERE)
                     || oTPreenregistrement.getBISAVOIR() || clientComptantAImprimer(oTPreenregistrement)) {
@@ -1168,8 +1727,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             afficheurWellComeMessage();
 
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
     }
@@ -1273,6 +1833,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TEmplacement te = oTPreenregistrement.getLgUSERID().getLgEMPLACEMENTID();
             boolean voirNumTicket = voirNumeroTicket();
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
             TImprimante imprimante = findImprimanteByName(printService);
             TOfficine officine = findOfficine();
             if (voirNumTicket) {
@@ -1297,7 +1860,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             infotiersPayants = this.generateDataTiersPayant(oTPreenregistrement, listeVenteTiersPayants);
             title = title + " | Bon N°:: " + oTPreenregistrement.getStrREFBON();
             imp.setTitle("Ticket N° " + title);
-            List<String> generateDataSummarys = generateDataSummaryVo(oTPreenregistrement, clotureVenteParams);
+            List<String> generateDataSummarys = recapVenteLiee(oTPreenregistrement,
+                    generateDataSummaryVo(oTPreenregistrement, clotureVenteParams));
             List<String> commentaires = generateCommentaire(oTPreenregistrement, mvtTransaction);
             if (datas.size() <= counter) {
                 imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummarys, commentaires, fileBarecode);
@@ -1339,8 +1903,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             json.put("success", true);
             afficheurWellComeMessage();
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
 
@@ -1405,6 +1970,13 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 datas.add("Monnaie: ;     " + DateConverter.amountFormat((change >= 0 ? change : 0)) + "; F CFA;0");
 
             }
+        }
+        if (estDiffere(oPreenregistrement, clotureVenteParams.getTypeRegleId())) {
+            int du = Math.max(0, DateConverter.arrondiModuloOfNumber(
+                    Math.max(0, oPreenregistrement.getIntCUSTPART() == null ? 0 : oPreenregistrement.getIntCUSTPART()),
+                    5));
+            Integer recu = clotureVenteParams.getMontantRecu();
+            return ReglementTicket.differe(datas, Math.max(0, Math.min(recu == null ? 0 : recu, du)));
         }
         return datas;
     }
@@ -1476,6 +2048,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             }
         }
+        if (estDiffere(oPreenregistrement, null)) {
+            return ReglementTicket.differe(datas, especesDiffere(clotureVenteParams));
+        }
         return datas;
     }
 
@@ -1506,6 +2081,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             String num = DateConverter.getShortId(10);
             String fileBarecode = buildLineBarecode(num);
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.REGLEMENT);
+            }
             TImprimante imprimante = findImprimanteByName();
             TOfficine officine = findOfficine();
             List<String> datas = generateData(lstTDossierReglementDetail, dossierReglement);
@@ -1519,6 +2097,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             brancherModele(imp, ModeleTicket.REGLEMENT_DIFFERE, printService);
             imp.setReferencePied(num);
             imp.setPiecesReglees(piecesReglees(lstTDossierReglementDetail, "Vente "));
+            imp.setVentesReglees(ligneVentesReglees(dossierReglement, lstTDossierReglementDetail));
             imp.setShowCodeBar(true);
             imp.setOperation(dossierReglement.getDtCREATED());
             imp.setIntBegin(0);
@@ -1531,8 +2110,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
             json.put("success", true);
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
     }
@@ -1642,7 +2222,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             if (datas.size() <= counter) {
                 imp.buildTicket(datas, infoSellers, infotiersPayants,
-                        generateDataSummaryVo(oTPreenregistrement, mvtTransaction),
+                        recapVenteLiee(oTPreenregistrement, generateDataSummaryVo(oTPreenregistrement, mvtTransaction)),
                         generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 imp.printTicketVente(1);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
@@ -1672,7 +2252,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                         lstDataFinal.add(datas.get(i));
                     }
                     imp.buildTicket(lstDataFinal, infoSellers, infotiersPayants,
-                            generateDataSummaryVno(oTPreenregistrement, mvtTransaction),
+                            recapVenteLiee(oTPreenregistrement,
+                                    generateDataSummaryVno(oTPreenregistrement, mvtTransaction)),
                             generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 }
                 imp.printTicketVente(1);
@@ -1724,6 +2305,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TEmplacement te = oTPreenregistrement.getLgUSERID().getLgEMPLACEMENTID();
             boolean voirNumTicket = voirNumeroTicket();
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
             TImprimante imprimante = findImprimanteByName(printService);
             TOfficine officine = findOfficine();
             if (voirNumTicket) {
@@ -1798,8 +2382,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
             json.put("success", true);
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
     }
@@ -1854,6 +2439,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TEmplacement te = oTPreenregistrement.getLgUSERID().getLgEMPLACEMENTID();
             boolean voirNumTicket = voirNumeroTicket();
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente();
+            }
             TImprimante imprimante = findImprimanteByName(printService);
             TOfficine officine = findOfficine();
             if (voirNumTicket) {
@@ -1915,8 +2503,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             json.put("success", true);
             afficheurWellComeMessage();
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
 
@@ -1977,12 +2566,104 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     public PrintService findPrintService() {
         long t0 = System.nanoTime();
         try {
-            PrintService trouvee = PrintServiceLookup.lookupDefaultPrintService();
+            PrintService parDefaut = imprimanteParDefaut();
+            PrintService trouvee = parDefaut != null ? parDefaut : rest.service.ticket.ChoixImprimante.choisir(null,
+                    imprimantesInstallees(), imprimantesDeclarees());
+            if (parDefaut == null && trouvee != null) {
+                signalerSecours(trouvee.getName());
+            }
+            // support du 18/11 (R1) : sinon, la seule imprimante reelle installee
+            if (trouvee == null) {
+                trouvee = imprimanteDeRepli();
+            }
             MesureImpression.imprimante(trouvee != null ? trouvee.getName() : "aucune imprimante par défaut");
             return trouvee;
         } finally {
             MesureImpression.etape(MesureImpression.RECHERCHE_IMPRIMANTE, t0);
         }
+    }
+
+    /** Imprimante par defaut du serveur (aucune sous le compte systeme d'un service Windows). */
+    protected PrintService imprimanteParDefaut() {
+        return PrintServiceLookup.lookupDefaultPrintService();
+    }
+
+    protected PrintService[] imprimantesInstallees() {
+        return PrintServiceLookup.lookupPrintServices(null, null);
+    }
+
+    protected List<String> imprimantesDeclarees() {
+        return rest.service.ticket.ChoixImprimante.declarees(getEntityManager());
+    }
+
+    private static final java.util.Set<String> SECOURS_SIGNALES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * CAISSE11 (16/11) : une fois par imprimante, le journal dit que l'imprimante declaree remplace celle par defaut.
+     */
+    private static void signalerSecours(String nom) {
+        if (SECOURS_SIGNALES.add(String.valueOf(nom))) {
+            LOG.log(Level.INFO,
+                    "Aucune imprimante par défaut sur le serveur : tickets imprimés sur l''imprimante déclarée {0}",
+                    nom);
+        }
+    }
+
+    /**
+     * Retour support du 18/11 (CAISSE11) : Payara en service Windows, sous un compte sans imprimante par defaut. Seule
+     * imprimante reelle installee : elle est prise ; sinon aucune (voir {@link ChoixImprimante}).
+     */
+    private PrintService imprimanteDeRepli() {
+        try {
+            PrintService[] services = imprimantesInstallees();
+            List<String> noms = new ArrayList<>();
+            for (PrintService s : services) {
+                noms.add(s.getName());
+            }
+            String choisie = ChoixImprimante.choisir(null, noms);
+            for (PrintService s : services) {
+                if (s.getName().equals(choisie)) {
+                    LOG.log(Level.INFO,
+                            "Aucune imprimante par defaut pour le compte de Payara : seule imprimante installee prise ({0})",
+                            choisie);
+                    return s;
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.log(Level.FINE, "Liste des imprimantes illisible", e);
+        }
+        return null;
+    }
+
+    /**
+     * Demande 65 (19/11) : le refus « Ticket non imprimé » ne vaut que pour une impression réelle sur l'imprimante du
+     * serveur. L'aperçu (rapprochements) et l'image du ticket (mobile, borne) n'envoient rien à cette imprimante : ils
+     * sont construits même sur un serveur qui n'en a aucune.
+     */
+    static boolean sansImprimante(PrintService printService) {
+        return printService == null && APERCU.get() == null && PAPIER_IMAGE.get() == null;
+    }
+
+    /** Sans imprimante : la vente reste enregistree et l'ecran dit pourquoi, au lieu d'une erreur 500. */
+    JSONObject imprimanteAbsente() {
+        return imprimanteAbsente(ChoixImprimante.VENTE);
+    }
+
+    /** Réponse sans imprimante ; acquis : ce qui reste enregistré malgré le ticket non imprimé. */
+    JSONObject imprimanteAbsente(String acquis) {
+        int reelles = 0;
+        try {
+            for (PrintService s : PrintServiceLookup.lookupPrintServices(null, null)) {
+                if (!ChoixImprimante.virtuelle(s.getName())) {
+                    reelles++;
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.log(Level.FINE, "Liste des imprimantes illisible", e);
+        }
+        String msg = ChoixImprimante.message(job.PosteLocal.nomMachine(), reelles, acquis);
+        LOG.log(Level.WARNING, "{0} (compte du service : {1})", new Object[] { msg, System.getProperty("user.name") });
+        return new JSONObject().put("success", false).put("imprimanteAbsente", true).put("msg", msg);
     }
 
     public TImprimante findImprimanteByName() {
@@ -2018,6 +2699,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             String num = DateConverter.getShortId(10);
             String fileBarecode = buildLineBarecode(num);
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.REGLEMENT);
+            }
             TImprimante imprimante = findImprimanteByName();
             TOfficine officine = findOfficine();
             List<String> datas = generateData(lstTDossierReglementDetail, dossierReglement);
@@ -2042,8 +2726,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
             json.put("success", true);
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            json.put("success", false).put("msg", "Impression n'a pas aboutie");
+            journaliserEchec(null, e);
+            json.put("success", false).put("msg", messageEchecImpression(e)).put("sansImprimante",
+                    printServiceInconnu(e));
         }
         return json;
     }
@@ -2090,6 +2775,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             ImpressionServiceImpl serviceImpression = new ImpressionServiceImpl();
             TEmplacement emplacement = params.getOperateur().getLgEMPLACEMENTID();
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.TICKET_Z);
+            }
             TImprimante imprimante = findImprimanteByName();
             TOfficine officine = findOfficine();
             serviceImpression.setEmplacement(emplacement);
@@ -2108,9 +2796,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             printTicketZ(serviceImpression, body, footer);
 
             return json.put("success", true).put("msg", "Opération effectuée ");
-        } catch (PrinterException | JSONException e) {
-            LOG.log(Level.SEVERE, null, e);
-            return json.put("success", false).put("msg", "Erreur du serveur");
+        } catch (PrinterException | RuntimeException e) {
+            journaliserEchec(null, e);
+            return json.put("success", false)
+                    .put("msg", printServiceInconnu(e) ? MSG_SANS_IMPRIMANTE : "Erreur du serveur")
+                    .put("sansImprimante", printServiceInconnu(e));
 
         }
     }
@@ -3156,11 +3846,42 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     buildComment(mvtCaisse.getCommentaire()), fileBarecode);
             for (int i = 0; i < numbretiket; i++) {
                 imp.printTicketVente(1);
+                EnvoiSpouleur.Resultat issue = imp.getDerniereIssue();
+                if (issue != null && !issue.isEnvoye()) {
+                    /* rapport d'exploitation du 13/11, point 1 : l'ecran le dit, au lieu d'attendre des heures */
+                    throw new TicketNonImprimeException(issue.getMessage(),
+                            issue.getIssue() == EnvoiSpouleur.Issue.IMPRIMANTE_VIRTUELLE);
+                }
             }
 
+        } catch (TicketNonImprimeException e) {
+            throw e;
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
+            LOG.log(printServiceInconnu(e) ? Level.FINE : Level.SEVERE, null, e);
+            if (printServiceInconnu(e)) {
+                throw new TicketNonImprimeException("Aucune imprimante sur le serveur : le ticket n'est pas imprimé.",
+                        true);
+            }
+            throw new TicketNonImprimeException("Le ticket n'a pas pu être imprimé : " + e.getMessage());
         }
+    }
+
+    static boolean printServiceInconnu(Exception e) {
+        return e instanceof IllegalStateException && "Imprimante inconnue".equals(e.getMessage());
+    }
+
+    /** CAISSE11 (16/11) : message de l'ecran quand un ticket n'est pas imprime. */
+    static final String MSG_SANS_IMPRIMANTE = "Ticket non imprimé : le serveur ne trouve aucune imprimante (ni imprimante"
+            + " par défaut, ni imprimante déclarée dans Prestige installée sur ce poste). La vente est enregistrée.";
+    static final String MSG_ECHEC_IMPRESSION = "Impression n'a pas aboutie";
+
+    static String messageEchecImpression(Exception e) {
+        return printServiceInconnu(e) ? MSG_SANS_IMPRIMANTE : MSG_ECHEC_IMPRESSION;
+    }
+
+    /** Un serveur sans imprimante est un cas connu (serveur isole) : pas d'erreur grave au journal ni au support. */
+    private static void journaliserEchec(String contexte, Exception e) {
+        LOG.log(printServiceInconnu(e) ? Level.FINE : Level.SEVERE, contexte, e);
     }
 
     private List<String> generateData(rest.service.dto.MvtCaisseDTO mvtCaisse) {
@@ -3611,6 +4332,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TEmplacement emplacement = mvtTransaction.getMagasin();
 
             PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.REGLEMENT);
+            }
             TImprimante imprimante = findImprimanteByName();
             TOfficine officine = findOfficine();
             List<String> datas = generateData(lstTDossierReglementDetail, dossierReglement);
@@ -3656,11 +4380,76 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
     }
 
+    /** Plan du 21/11, point 8.1 : etat d'un envoi du ticket Z sur une periode sans mouvement. */
+    static final String SANS_MOUVEMENT = "Non envoyé : aucun mouvement sur la période";
+
     // @Asynchronous
     @Override
-    public void sendToSms(Params params) throws JSONException {
-        params.setOperateur(this.sessionHelperService.getCurrentUser());
-        TicketRecapWrapper recapWrapper = buildTicketZ(params);
+    public String sendToSms(Params params) throws JSONException {
+        TUser u = this.sessionHelperService.getCurrentUser();
+        params.setOperateur(u);
+        TicketRecapWrapper recap = buildTicketZ(params);
+        /*
+         * plan du 21/11, point 8.1 : periode sans mouvement -> rien a envoyer (avant : NullPointerException, « erreur
+         * interne » et « Échec : réessayer » dans le bouton)
+         */
+        if (recap == null) {
+            return SANS_MOUVEMENT;
+        }
+        String statut = this.smsService.sendSMSStatut(texteTicketZ(recap),
+                rest.service.impl.whatsapp.OrigineEnvoi.TICKET_Z, u == null ? null : u.getLgUSERID());
+        /* plan du 09/11, point 13 : envoi trace dans le journal des evenements (jamais le texte) */
+        tracerTicketZ(u, "SMS", statut);
+        return statut;
+    }
+
+    /**
+     * Plan du 09/11, point 13 : texte de la trace (canal et etat, jamais le texte du ticket), 255 caracteres au plus.
+     */
+    static String traceTicketZ(String canal, String etat) {
+        String t = "Ticket Z envoyé au pharmacien (" + canal + ") : " + StringUtils.defaultIfBlank(etat, "Échec");
+        return t.length() > 255 ? t.substring(0, 255) : t;
+    }
+
+    /** Plan du 09/11, point 13 : « Ticket Z envoye au pharmacien (canal) : etat », avec l'utilisateur. */
+    private void tracerTicketZ(TUser u, String canal, String etat) {
+        try {
+            String desc = traceTicketZ(canal, etat);
+            logService.journaliserSansRisque(u, "TICKET_Z", desc, dal.enumeration.TypeLog.ENVOI_MESSAGE,
+                    "whatsapp_message", desc);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "journal de l'envoi du ticket Z", e);
+        }
+    }
+
+    /**
+     * Plan du 08/11, point 19 : le ticket Z par WhatsApp, au numero d'administration du SMS, texte seul (le meme que le
+     * SMS). Le texte n'est jamais journalise ; le jeton reste dans le service WhatsApp.
+     */
+    @Override
+    public JSONObject sendToWhatsApp(Params params) {
+        String numero = util.AppParameters.getInstance().mobile;
+        if (StringUtils.isBlank(numero)) {
+            tracerTicketZ(this.sessionHelperService.getCurrentUser(), "WhatsApp",
+                    "Non envoyé : aucun numéro d'administration");
+            return new JSONObject().put("success", false).put("statut", "ECHEC").put("message",
+                    "Aucun numéro d'administration (celui du SMS) n'est réglé.");
+        }
+        TUser u = this.sessionHelperService.getCurrentUser();
+        params.setOperateur(u);
+        TicketRecapWrapper recap = buildTicketZ(params);
+        /* plan du 21/11, point 8.1 : periode sans mouvement -> rien a envoyer (avant : NullPointerException) */
+        if (recap == null) {
+            return new JSONObject().put("success", false).put("statut", "ECHEC").put("message", SANS_MOUVEMENT);
+        }
+        JSONObject r = whatsAppService.envoyerTexte(numero, texteTicketZ(recap),
+                rest.service.impl.whatsapp.OrigineEnvoi.TICKET_Z, u == null ? null : u.getLgUSERID());
+        tracerTicketZ(u, "WhatsApp", rest.service.impl.whatsapp.OrigineEnvoi.etat(r.optString("statut", "ECHEC")));
+        return r;
+    }
+
+    /** Texte du ticket Z envoye au numero d'administration (SMS et WhatsApp) : par caissier, puis total general. */
+    static String texteTicketZ(TicketRecapWrapper recapWrapper) {
         StringBuilder sb = new StringBuilder();
         recapWrapper.getDatas().forEach(ticketRecap -> {
             sb.append("RECAPITULATIF DE ").append(ticketRecap.getUser()).append("\n\n");
@@ -3680,7 +4469,6 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             sb.append(modePaymentAmount.getModeLibelle()).append(": ").append(modePaymentAmount.getMontant())
                     .append("\n");
         });
-        this.smsService.sendSMS(sb.toString());
-
+        return sb.toString();
     }
 }

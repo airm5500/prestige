@@ -37,6 +37,8 @@ function retirer() {
   const ids = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_RETOUR_FRS_ID, "'")), "''") FROM t_retour_fournisseur WHERE str_COMMENTAIRE = '${NOTE}'`);
   const det = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_RETOUR_FRS_DETAIL, "'")), "''") FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${ids})`);
   exec(`DELETE FROM HMvtProduit WHERE pkey IN (${det});`
+    /* transmission du 07/11 : historique des etats du retour (mise en attente, validation) */
+    + (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_retour_fournisseur_historique'") === '1' ? `DELETE FROM t_retour_fournisseur_historique WHERE lg_RETOUR_FRS_ID IN (${ids});` : '')
     + `DELETE FROM notification WHERE entity_ref IN (${ids});`
     + `DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID IN (${ids});`
     + `DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID IN (${ids});`);
@@ -52,7 +54,7 @@ function retirer() {
     const p = await (await b.newContext({ viewport: { width: 1600, height: 950 } })).newPage();
     p.on('pageerror', (e) => err.push(e.message));
     p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
-    await p.goto('http://localhost:8080/prestige/security/index.html', { waitUntil: 'domcontentloaded' });
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.html', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 60000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
@@ -62,6 +64,9 @@ function retirer() {
   const boite = (p) => p.evaluate(() => Ext.ComponentQuery.query('messagebox').some((m) => m.isVisible()));
   /* liste des retours, puis ouverture du retour d'essai par l'icone de la ligne */
   const ouvrirDepuisListe = async (p) => {
+    /* l'ecran revient de lui-meme a la liste 1,2 s apres l'enregistrement : on l'attend, sinon ce retour remplace la
+       liste ouverte ici pendant qu'on la lit */
+    await p.waitForFunction(() => { const b = Ext.getCmp('btn_save'); return !b || b.isDestroyed || !b.isVisible(true); }, null, { timeout: 8000 }).catch(() => {});
     await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('retourfrsmanager', {}));
     await p.waitForFunction((id) => { const g = Ext.ComponentQuery.query('retourfrsmanager')[0]; return g && !g.getStore().isLoading() && g.getStore().findExact('lg_RETOUR_FRS_ID', id) >= 0; }, retourId, { timeout: 30000 });
     await p.waitForTimeout(800);

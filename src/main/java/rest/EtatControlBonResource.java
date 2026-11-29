@@ -60,6 +60,17 @@ public class EtatControlBonResource {
                 .build();
     }
 
+    /** Plan du 19/11, point 12 : onglet « Modifications des BL ». */
+    @GET
+    @Path("modifications")
+    public Response modifications(@QueryParam(value = "search") String search,
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd) {
+        if (servletRequest.getSession().getAttribute(util.Constant.AIRTIME_USER) == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(util.Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok().entity(etatControlBonService.modificationsBl(search, dtStart, dtEnd).toString()).build();
+    }
+
     @GET
     @Path("list")
     public Response list(@QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit,
@@ -68,14 +79,30 @@ public class EtatControlBonResource {
             @QueryParam(value = "dateType") String dateType,
             @DefaultValue("") @QueryParam(value = "statutControle") String statutControle,
             @DefaultValue("") @QueryParam(value = "ecart") String ecart,
-            @QueryParam(value = "groupeId") String groupeId, @QueryParam(value = "userId") String userId) {
+            @QueryParam(value = "groupeId") String groupeId, @QueryParam(value = "userId") String userId,
+            @DefaultValue("1") @QueryParam(value = "lignes") String lignes) {
         grossisteId = cible(grossisteId, groupeId);
         boolean returnFullBLLAuthority = Utils.hasAuthorityByName(Utils.getconnectedUserPrivileges(servletRequest),
                 Parameter.ACTION_RETURN_FULL_BL);
-
+        /*
+         * Demande du 14/11 : lignes=0 (l'ecran) ne renvoie que les en-tetes des bons ; le detail d'un bon se lit par
+         * {id}/lignes, a la demande. Sans le parametre, la reponse reste celle d'avant (applications mobiles).
+         */
+        boolean avecLignes = !"0".equals(lignes.trim()) && !"false".equalsIgnoreCase(lignes.trim());
         return Response.ok().entity(etatControlBonService.list(returnFullBLLAuthority, search, dtStart, dtEnd,
-                grossisteId, start, limit, dateType, statutControle, ecart, userId).toString()).build();
+                grossisteId, start, limit, dateType, statutControle, ecart, userId, avecLignes).toString()).build();
 
+    }
+
+    /** Demande du 14/11 : lignes d'un bon de livraison, chargees quand on ouvre son detail. */
+    @GET
+    @Path("{id}/lignes")
+    public Response lignesDuBon(@javax.ws.rs.PathParam("id") String id) {
+        if (servletRequest.getSession().getAttribute(util.Constant.AIRTIME_USER) == null) {
+            return Response.ok().entity(new org.json.JSONObject().put("success", false)
+                    .put("msg", util.Constant.DECONNECTED_MESSAGE).toString()).build();
+        }
+        return Response.ok().entity(etatControlBonService.lignesDuBon(id).toString()).build();
     }
 
     /**
@@ -131,7 +158,8 @@ public class EtatControlBonResource {
 
             java.util.Map<String, Object> parametres = reportUtil.officineData(user);
             parametres.put("P_H_CLT_INFOS", "ÉTAT DE CONTRÔLE DES ACHATS");
-            StringBuilder periode = new StringBuilder("Période du " + dtStart + " au " + dtEnd);
+            StringBuilder periode = new StringBuilder(
+                    rest.service.impl.EtatControlBonServiceImpl.periode(dtStart, dtEnd));
             for (String critere : filtres.libelles()) {
                 periode.append("   |   ").append(critere);
             }
@@ -189,7 +217,12 @@ public class EtatControlBonResource {
     @POST
     @Path("edit")
     public Response editBon(EtatControlBonEditDto bonEditDto) {
-        return Response.ok().entity(etatControlBonService.updateBon(bonEditDto).toString()).build();
+        dal.TUser user = (dal.TUser) servletRequest.getSession().getAttribute(util.Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(util.Constant.DECONNECTED_MESSAGE)).build();
+        }
+        /* plan du 19/11, point 12 : la modification est tracee au journal */
+        return Response.ok().entity(etatControlBonService.updateBon(bonEditDto, user).toString()).build();
 
     }
 
@@ -267,7 +300,8 @@ public class EtatControlBonResource {
     @Path("reglement")
     public Response reglerBons(String body) throws org.json.JSONException {
         javax.servlet.http.HttpSession hs = servletRequest.getSession();
-        if (hs.getAttribute(util.Constant.AIRTIME_USER) == null) {
+        dal.TUser user = (dal.TUser) hs.getAttribute(util.Constant.AIRTIME_USER);
+        if (user == null) {
             return Response.ok().entity(ResultFactory.getFailResult(util.Constant.DECONNECTED_MESSAGE)).build();
         }
         org.json.JSONObject entree = new org.json.JSONObject(body == null ? "{}" : body);
@@ -280,8 +314,10 @@ public class EtatControlBonResource {
             }
         }
         Integer montant = entree.has("montantRegle") ? entree.optInt("montantRegle") : null;
-        return Response.ok().entity(etatControlBonService
-                .reglerBons(bons, entree.optString("statut", ""), entree.optString("date", ""), montant).toString())
+        return Response.ok()
+                .entity(etatControlBonService
+                        .reglerBons(bons, entree.optString("statut", ""), entree.optString("date", ""), montant, user)
+                        .toString())
                 .build();
     }
 

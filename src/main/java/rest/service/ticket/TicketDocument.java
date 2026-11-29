@@ -30,12 +30,14 @@ public final class TicketDocument {
     public static final String MENTIONS = "MENTIONS";
     public static final String COMMENTAIRE = "COMMENTAIRE";
     public static final String SIGNATURES = "SIGNATURES";
+    /** Retour du 06/11 : la date du ticket, a part du code-barres (taille et alignement propres). */
+    public static final String DATE = "DATE";
     public static final String PIED = "PIED";
 
     /** Ordre du modele ; le pied reste dernier. */
     public static final List<String> ORDRE = Collections
             .unmodifiableList(Arrays.asList(ENTETE, PHARMACIEN, COORDONNEES, MESSAGE, TITRE, INTERVENANTS, CLIENT,
-                    CORPS, RECAP, TOTAUX, NET, REGLEMENT, MENTIONS, COMMENTAIRE, SIGNATURES, PIED));
+                    CORPS, RECAP, TOTAUX, NET, REGLEMENT, MENTIONS, COMMENTAIRE, SIGNATURES, DATE, PIED));
     public static final List<String> FIXES = Collections.unmodifiableList(Arrays.asList(PIED));
 
     private static final Map<String, String> LIBELLES = new LinkedHashMap<>();
@@ -49,13 +51,14 @@ public final class TicketDocument {
         LIBELLES.put(INTERVENANTS, "Caisse et vendeur");
         LIBELLES.put(CLIENT, "Client / organisme");
         LIBELLES.put(CORPS, "Articles / détail");
-        LIBELLES.put(RECAP, "Articles · boîtes");
+        LIBELLES.put(RECAP, "Lignes · articles");
         LIBELLES.put(TOTAUX, "Total et remise");
         LIBELLES.put(NET, "Net à payer");
         LIBELLES.put(REGLEMENT, "Règlement");
         LIBELLES.put(MENTIONS, "Mentions (acompte, reste…)");
         LIBELLES.put(COMMENTAIRE, "Commentaire du bas");
         LIBELLES.put(SIGNATURES, "Signatures");
+        LIBELLES.put(DATE, "Date du ticket");
         LIBELLES.put(PIED, "Code-barres");
     }
 

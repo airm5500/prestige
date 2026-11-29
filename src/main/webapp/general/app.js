@@ -13,6 +13,22 @@ if (Ext.repoDevMode) {
             Ext.themeName + '/resources/testextjs-all.css"/>');
 }
 
+/*
+ * Journal de leana (18/11, 09:13) : « valheight is not defined » a l'ouverture du menu principal et de la reserve.
+ * valheight et valwidth (hauteur et largeur des ecrans) sont definis par Navigation.js ; un ecran charge avant lui
+ * echouait. Meme calcul ici, avant tout ecran ; Navigation.js le refait a l'identique. De meme pour xtypeload
+ * (ecran d'accueil de l'utilisateur), lu par ContentPanel.js a la definition de sa classe.
+ */
+if (typeof window.valheight === 'undefined') {
+    window.valheight = screen.height >= 900 ? 595 : (screen.height >= 768 ? 580 : screen.height);
+}
+if (typeof window.valwidth === 'undefined') {
+    window.valwidth = screen.width >= 1600 ? 1300 : (screen.width >= 1366 ? 1050 : screen.width);
+}
+if (typeof window.xtypeload === 'undefined') {
+    window.xtypeload = localStorage.getItem('xtypeuser');
+}
+
 Ext.Loader.setConfig({
     enabled: true,
     disableCaching: false,
@@ -107,6 +123,7 @@ Ext.application({
         'testextjs.view.configmanagement.groupefamille.action.add',
         'testextjs.view.Promotions.PromotionManager',
         'testextjs.view.Promotions.PromotionHistoryManager',
+        'testextjs.view.Promotions.PromotionsOnglets',
         'Ext.util.History',
         'testextjs.view.Header',
         'testextjs.view.Navigation',
@@ -247,6 +264,7 @@ Ext.application({
         'testextjs.model.Ouverturecaisse',
         'testextjs.model.Caisse',
         'testextjs.view.sm_user.caisse.CaisseManager',
+        'testextjs.view.sm_user.caisse.CaisseOuvertureCloture',
         // 'testextjs.model.Caisse',
         'testextjs.model.ResumeCaisse',
         'testextjs.model.Familleorder',
@@ -772,16 +790,25 @@ Ext.application({
         'testextjs.view.produits.mvtproduit.*',
         'testextjs.view.facturation.ModelFacture',
         'testextjs.view.facturation.ModelFactureDynamique',
+        'testextjs.view.facturation.EnteteFacture',
         'testextjs.view.facturation.FactureProvisoire',
         'testextjs.view.caisseManager.Importation',
         'testextjs.view.caisseManager.GestionCaisseOnglets',
         'testextjs.view.activiteequipes.ActiviteEquipes',
+        'testextjs.view.analyse.Bfr',
+        'testextjs.view.notification.JournalMessages',
+        'testextjs.view.vente.VentesEnCoursSaisie',
+        'testextjs.view.vente.JournalSaisieVente',
         'testextjs.view.receptionmobile.PeremptionsCourtes',
         'testextjs.view.vente.HistoriqueOrdonnancier',
+        'testextjs.view.commandemanagement.extranet.ExtranetsGrossistes',
         'testextjs.view.configmanagement.modeleticket.ModelesTicket',
+        'testextjs.view.commandemanagement.correspondance.CorrespondancesGrossistes',
+        'testextjs.view.commandemanagement.presaisie.PresaisieBl',
         'testextjs.view.actions.action',
         'testextjs.view.configmanagement.famille.Products',
         'testextjs.view.configmanagement.famille.ProduitsOnglets',
+        'testextjs.view.sm_user.journalvente.BonsOrganismeOnglets',
         'testextjs.view.depot.Export',
         'testextjs.view.depot.Import',
         'testextjs.view.depot.Export',
@@ -1180,6 +1207,135 @@ window.PrestigeCouleursLignes = (function () {
     charger();
     return {appliquer: appliquer, recharger: charger};
 })();
+
+// ---------------------------------------------------------------------
+// Retour du 10/11 : « Cannot read properties of undefined (reading
+// 'componentLayoutCounter') », Entree et page suivante sans effet.
+//
+// Dans Ext 4.2.1, setLoading() detruit this.loadMask. Sur une vue de
+// grille, this.loadMask est le masque qui suit les chargements de la
+// liste : il etait detruit SANS etre desabonne de la liste, et au
+// chargement suivant ce masque mort repondait sans composant, ce qui
+// arretait le chargement avant la requete. Le verrou d'ouverture
+// (PrestigeChargement.verrou) pose setLoading sur la vue depuis les
+// icones de ligne : detail article, ventes terminees, preventes...
+//
+// 1. Sur une vue dont le masque suit la liste, setLoading pose un masque
+//    ponctuel a part et laisse celui de la liste en place.
+// 2. Un masque detruit ou sans composant se desabonne de sa liste au lieu
+//    de planter (filet pour tout autre chemin).
+// ---------------------------------------------------------------------
+Ext.define('Prestige.override.VueMasquePonctuel', {
+    override: 'Ext.view.AbstractView',
+
+    setLoading: function (load, targetEl) {
+        var me = this,
+            masque = me.loadMask,
+            config;
+        if (!(masque && masque.isComponent && !masque.isDestroyed && masque.store)) {
+            return me.callParent(arguments);
+        }
+        Ext.destroy(me.masquePonctuel);
+        me.masquePonctuel = null;
+        if (me.rendered && load !== false && !me.collapsed) {
+            config = {target: me};
+            if (Ext.isObject(load)) {
+                Ext.apply(config, load);
+            } else if (Ext.isString(load)) {
+                config.msg = load;
+            }
+            if (targetEl) {
+                config.useTargetEl = true;
+            }
+            me.masquePonctuel = new Ext.LoadMask(config);
+            me.masquePonctuel.show();
+        }
+        return me.masquePonctuel;
+    },
+
+    onDestroy: function () {
+        Ext.destroy(this.masquePonctuel);
+        this.masquePonctuel = null;
+        this.callParent(arguments);
+    }
+});
+
+Ext.define('Prestige.override.MasqueSansComposant', {
+    override: 'Ext.LoadMask',
+
+    /* desabonne de la liste sans passer par bindStore(null), qui detruirait une liste en autoDestroy */
+    lacherListe: function () {
+        var me = this;
+        if (me.store) {
+            me.unbindStoreListeners(me.store);
+            me.store = null;
+        }
+    },
+
+    estMort: function () {
+        var proprietaire = this.getOwner();
+        return this.isDestroyed || !proprietaire || proprietaire.isDestroyed;
+    },
+
+    onBeforeLoad: function () {
+        if (this.estMort()) {
+            this.lacherListe();
+            return;
+        }
+        return this.callParent(arguments);
+    },
+
+    onLoad: function () {
+        if (this.estMort()) {
+            this.loading = false;
+            this.lacherListe();
+            return;
+        }
+        return this.callParent(arguments);
+    },
+
+    onDestroy: function () {
+        this.lacherListe();
+        this.callParent(arguments);
+    }
+});
+
+// ---------------------------------------------------------------------
+// Retour support du 18/11 (R5) : « Cannot read properties of null (reading
+// 'loadPage') » a la vente (CAISSE11, 13/11 x2 et 16/11), juste apres un scan.
+// Dans Ext 4.2.1, chaque frappe dans un combo reprogramme sa recherche
+// (doQueryTask, queryDelay plus tard) ; la tache n'est annulee qu'a la sortie
+// du champ, pas a la destruction du combo. Ecran detruit avant la demi-seconde
+// (reproduit : trois lettres dans la recherche d'article puis RETOUR) : la
+// recherche part sur un combo detruit, dont la liste vaut null.
+// Test : retours/test-combo-recherche-apres-retour.js.
+// La recherche differee est annulee a la destruction, et ne part jamais sur
+// un combo detruit ou sans liste.
+// ---------------------------------------------------------------------
+Ext.define('Prestige.override.ComboRechercheDifferee', {
+    override: 'Ext.form.field.ComboBox',
+
+    doRawQuery: function () {
+        if (this.isDestroyed || !this.store) {
+            return;
+        }
+        return this.callParent(arguments);
+    },
+
+    loadPage: function () {
+        if (this.isDestroyed || !this.store) {
+            return;
+        }
+        return this.callParent(arguments);
+    },
+
+    onDestroy: function () {
+        if (this.doQueryTask) {
+            this.doQueryTask.cancel();
+        }
+        this.callParent(arguments);
+    }
+});
 
 // ---------------------------------------------------------------------
 // Ligne active : au clic, c'est la LIGNE entiere qui est marquee (violet),
@@ -1621,6 +1777,32 @@ Ext.define('Prestige.override.GrilleLigneActive', {
                     });
         });
 
+        /*
+         * Retour support du 18/11 (R6) : 24 refus « HTTP 400 » sur produit-search/fiche, sans aucun detail. Les refus
+         * de Prestige ont tous un message : une reponse VIDE vient de Payara, avant l'application (requete trop longue
+         * ou mal formee). On garde alors la forme de la requete : methode, longueur de l'adresse, nom et longueur de
+         * chaque parametre. Jamais les valeurs (elles peuvent contenir une saisie nominative).
+         */
+        function prestigeRequeteSansReponse(options, url) {
+            var methode = String((options && options.method) || 'GET').toUpperCase(), p = options && options.params,
+                    lignes = [], adresse = url;
+            if (p && typeof p === 'object') {
+                Ext.Object.each(p, function (nom, valeur) {
+                    lignes.push(nom + ' (' + String(valeur === null || valeur === undefined ? '' : valeur).length + ' car.)');
+                });
+                if (methode === 'GET') {
+                    adresse = url + (url.indexOf('?') < 0 ? '?' : '&') + Ext.Object.toQueryString(p);
+                }
+            } else if (typeof p === 'string') {
+                lignes.push('corps de ' + p.length + ' car.');
+            }
+            return 'Réponse vide : refus de Payara avant l\'application (requête trop longue ou mal formée).\n'
+                    + 'Méthode : ' + methode + ' ; adresse complète : ' + adresse.length + ' car.'
+                    + (adresse.length > 7000 ? ' (au-delà de la limite de 8 Ko des en-têtes de Payara)' : '') + '\n'
+                    + 'Paramètres : ' + (lignes.length ? lignes.join(', ') : 'aucun');
+        }
+        window.prestigeRequeteSansReponse = prestigeRequeteSansReponse;
+
         Ext.Ajax.on('requestexception', function (conn, response, options) {
             try {
                 var url = (options && options.url) ? String(options.url) : '';
@@ -1648,7 +1830,8 @@ Ext.define('Prestige.override.GrilleLigneActive', {
                             + (response && response.statusText ? response.statusText : '')).substring(0, 500),
                     urlOuEcran: url.substring(0, 255),
                     stack: (response && response.responseText)
-                            ? String(response.responseText).substring(0, 4000) : null
+                            ? String(response.responseText).substring(0, 4000)
+                            : (status >= 400 && status < 500 ? prestigeRequeteSansReponse(options, url) : null)
                 });
             } catch (ignore) {
                 // capture silencieuse

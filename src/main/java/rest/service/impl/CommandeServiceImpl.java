@@ -42,6 +42,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -51,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.logging.Level;
@@ -130,12 +132,20 @@ public class CommandeServiceImpl implements CommandeService {
     private OrderService orderService;
     @EJB
     private rest.service.SuggestionReserveService suggestionReserveService;
+    @EJB
+    private rest.service.VentesRateesService ventesRateesService;
+
+    @EJB
+    private rest.service.correspondance.CorrespondanceGrossisteService correspondanceGrossisteService;
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
     @EJB
     private NotificationService notificationService;
     @EJB
     private SmsService smsService;
+    /* plan du 21/11, point 11 : message d'avoir par WhatsApp (KEY_SMS_AVOIR_CANAL) */
+    @EJB
+    private rest.service.WhatsAppService whatsAppService;
     @EJB
     private SessionHelperService sessionHelperService;
     @EJB
@@ -156,7 +166,9 @@ public class CommandeServiceImpl implements CommandeService {
             cq.multiselect(cb.sum(root.get("intNUMBER")), cb.sum(root.get("intNUMBERGRATUIT")),
                     root.get("lgFAMILLEID").get("lgFAMILLEID")).groupBy(root.get("lgFAMILLEID").get("lgFAMILLEID"));
             cq.where(cb.and(cb.equal(root.get("strREFLIVRAISON"), refBon),
-                    cb.equal(root.get("lgFAMILLEID").get("lgFAMILLEID"), idArticle)));
+                    cb.equal(root.get("lgFAMILLEID").get("lgFAMILLEID"), idArticle),
+                    cb.or(cb.isNull(root.get("strSTATUT")),
+                            cb.notEqual(root.get("strSTATUT"), LotsBonLivraison.HORS_SERVICE))));
             Query q = this.getEm().createQuery(cq);
             return q.getResultList();
         } catch (Exception e) {
@@ -183,7 +195,7 @@ public class CommandeServiceImpl implements CommandeService {
         for (TBonLivraisonDetail bn : lignes) {
             TFamille f = bn.getLgFAMILLEID();
             List<TLot> lots = getLot(f.getLgFAMILLEID(), bonLivraison);
-            int saisi = lots.stream().mapToInt(l -> Objects.requireNonNullElse(l.getIntNUMBER(), 0)).sum();
+            int saisi = LotsBonLivraison.saisi(lots);
             if ((!lots.isEmpty() && saisi < bn.getIntQTECMDE()) || (avecEcart && lots.isEmpty())) {
                 out.add(f.getIntCIP() + " " + f.getStrNAME() + " (" + saisi + "/" + bn.getIntQTECMDE() + ")");
             }
@@ -193,7 +205,52 @@ public class CommandeServiceImpl implements CommandeService {
 
     @Override
     public JSONObject cloturerBonLivraison(String id, boolean avecEcart) throws JSONException {
+        return cloturerBonLivraison(id, avecEcart, false);
+    }
+
+    /** Demande 59 : lots d'une ligne sous la forme {intNUMBER, intNUMBERGRATUIT} (regle ReceptionEcart). */
+    private static List<int[]> quantitesDesLots(List<TLot> lots) {
+        return lots.stream().map(l -> new int[] { Objects.requireNonNullElse(l.getIntNUMBER(), 0),
+                Objects.requireNonNullElse(l.getIntNUMBERGRATUIT(), 0) }).collect(Collectors.toList());
+    }
+
+    /**
+     * Demande 59 (plan du 08/11) : avec {@code modeRecu}, la cloture entre en stock SEULEMENT ce qui a ete reçu (somme
+     * des lots, UG comprises, plafond actuel) ; une ligne sans lot n'entre rien ({@code int_QTE_RECUE} = 0,
+     * {@code int_QTE_MANQUANT} = commande) ; la peremption n'est controlee que sur les lots saisis ; un BL sans aucun
+     * lot est refuse. La reponse porte {@code ecarts} et {@code totalManquant}. Sans {@code modeRecu}, comportement
+     * strictement inchange (avec ou sans ecart).
+     */
+    @Override
+    public JSONObject cloturerBonLivraison(String id, boolean avecEcart, boolean modeRecu) throws JSONException {
+        return cloturerBonLivraison(id, avecEcart, modeRecu, false);
+    }
+
+    /**
+     * Retours du 22/11 (lot 10, point 3) : avec {@code differerAvoirs} (ecran d'entree en stock, qui affiche ensuite la
+     * fenetre des produits en avoir), les messages d'avoir sont prepares mais pas envoyes : ils partent depuis la
+     * fenetre (choix SMS / WhatsApp) ou a sa fermeture (canal par defaut), voir AvoirsEnvoiService. Sans ce drapeau,
+     * envoi strictement inchange.
+     */
+    @Override
+    public JSONObject cloturerBonLivraison(String id, boolean avecEcart, boolean modeRecu, boolean differerAvoirs)
+            throws JSONException {
+        try {
+            return cloturerBonLivraisonSuivi(id, avecEcart, modeRecu, differerAvoirs);
+        } finally {
+            stocksDuBon = null; // instance sans etat entre deux appels
+        }
+    }
+
+    private JSONObject cloturerBonLivraisonSuivi(String id, boolean avecEcart, boolean modeRecu, boolean differerAvoirs)
+            throws JSONException {
         JSONObject json = new JSONObject();
+        JSONArray ecarts = new JSONArray();
+        int totalManquant = 0;
+        /* 14/11 : duree de chaque etape, journalisee en une ligne par bon (numero du bon et durees seulement) */
+        final long t0 = System.nanoTime();
+        long tDebut = t0, tFinBoucle = t0, tCommit = t0, tApresCommit = t0;
+        long dureeStock = 0, dureeLots = 0;
 
         try {
             TParameters tp = findParameter(Constant.KEY_ACTIVATE_PEREMPTION_DATE);
@@ -205,7 +262,6 @@ public class CommandeServiceImpl implements CommandeService {
             }
 
             TBonLivraison bonLivraison = this.getEm().find(TBonLivraison.class, id);
-            List<TPreenregistrementDetail> avoirs = getAvoirs();
             Set<TPreenregistrementDetail> avoirs0 = new HashSet<>();
             TOfficine officine = getEm().find(TOfficine.class, Constant.OFFICINE);
 
@@ -221,26 +277,97 @@ public class CommandeServiceImpl implements CommandeService {
                         "Impossible de trouver ce bon. Verifier s'il ce bon n'est pas deja cloturé");
             }
             List<TBonLivraisonDetail> lstTBonLivraisonDetail = bonLivraisonDetail(id);
-            List<String> nonSaisis = produitsNonSaisis(bonLivraison, lstTBonLivraisonDetail, avecEcart);
+            /*
+             * Chantier de performance du 13/11 : les lots du bon sont lus en UNE requete (avant : une requete par
+             * ligne, trois fois par ligne), puis regroupes par produit. Memes conditions que getLot (numero du BL,
+             * grossiste, lots actifs).
+             */
+            Map<String, List<TLot>> lotsLus = lotsDuBon(bonLivraison);
+            if (modeRecu) {
+                /* demande 59, choix par defaut : un BL dont aucune ligne n'a de lot n'est pas entre */
+                List<Integer> nbLots = lstTBonLivraisonDetail.stream()
+                        .map(bn -> lotsLus.getOrDefault(bn.getLgFAMILLEID().getLgFAMILLEID(), List.of()).size())
+                        .collect(Collectors.toList());
+                if (ReceptionEcart.aucunProduitRecu(nbLots)) {
+                    return json.put("success", false).put("code", "AUCUN_RECU").put("msg",
+                            "Aucun produit reçu : rien n'est entré en stock. Saisissez au moins un lot, ou laissez le BL ouvert.");
+                }
+            }
+            List<String> nonSaisis = modeRecu ? List.of()
+                    : produitsNonSaisis(bonLivraison, lstTBonLivraisonDetail, avecEcart);
             if (!nonSaisis.isEmpty()) {
                 return json.put("success", false).put("code", Constant.CODE_PRODUITS_NON_SAISIS)
                         .put("produits", new JSONArray(nonSaisis))
                         .put("msg", "Produits non saisis : " + String.join(", ", nonSaisis));
             }
+            /*
+             * retour du 11/11 (BL R20285250) : le refus nomme les produits dont un lot n'a pas de date ; il est fait
+             * avant la transaction, sur tout le BL. Le controle dans la boucle reste en garde.
+             */
+            if (peremptionDateIsEnabled) {
+                List<ReceptionEcart.LignePeremption> lp = new ArrayList<>();
+                for (TBonLivraisonDetail bn : lstTBonLivraisonDetail) {
+                    TFamille f = bn.getLgFAMILLEID();
+                    List<TLot> lots = lotsLus.getOrDefault(f.getLgFAMILLEID(), List.of());
+                    lp.add(new ReceptionEcart.LignePeremption(f.getLgFAMILLEID(), f.getIntCIP(), f.getStrNAME(),
+                            Boolean.TRUE.equals(f.getBoolCHECKEXPIRATIONDATE()), lots.size(),
+                            (int) lots.stream().filter(l -> Objects.isNull(l.getDtPEREMPTION())).count()));
+                }
+                List<String> sansDate = ReceptionEcart.sansPeremption(lp, modeRecu);
+                if (!sansDate.isEmpty()) {
+                    return json.put("success", false).put("code", Constant.CODE_PEREMPTION_MANQUANTE)
+                            .put("produits", new JSONArray(sansDate))
+                            .put("msg", ReceptionEcart.messagePeremption(sansDate));
+                }
+            }
+            /*
+             * plan du 12/11 (appaul : 7,5 s par entree, quel que soit le bon) : seuls les avoirs des produits du bon
+             * sont lus, et non plus tous les avoirs non servis de la base, lus sans index puis filtres par produit.
+             */
+            List<TPreenregistrementDetail> avoirs = getAvoirs(lstTBonLivraisonDetail.stream()
+                    .map(bn -> bn.getLgFAMILLEID().getLgFAMILLEID()).collect(Collectors.toCollection(TreeSet::new)));
             userTransaction.begin();
+            tDebut = System.nanoTime();
+            /*
+             * Chantier de performance du 13/11 : ce qui etait relu a chaque ligne est lu une fois, dans la transaction
+             * : lots du bon (un lot cree pour une ligne sans lot y est ajoute : une ligne suivante du MEME produit le
+             * trouve, comme avant), produits « facturé non livré », prix grossiste. Chaque requete dans la boucle
+             * forcait en plus l'ecriture de tout ce qui etait en attente.
+             */
+            Map<String, List<TLot>> lotsDuBon = lotsDuBon(bonLivraison);
+            Set<String> factureNonLivre = produitsFactureNonLivre(bonLivraison);
+            Map<String, TFamilleGrossiste> prixGrossiste = famillesGrossiste(lstTBonLivraisonDetail,
+                    grossiste.getLgGROSSISTEID());
+            /*
+             * 14/11 (test de bilan, produit present sur deux lignes du bon) : les lignes sont lues AVANT la
+             * transaction, leurs fiches produit sont donc detachees. La 2e ligne d'un meme produit renvoyait la fiche
+             * avec une version perimee : OptimisticLockException, l'entree echouait (« erreur interne »). Les fiches et
+             * leur stock au rayon de l'utilisateur sont lus ici, dans la transaction, en une requete chacun : chaque
+             * ligne travaille sur l'objet suivi, le meme pour un produit repete. Cela evite aussi une requete de stock
+             * par ligne, qui forcait l'ecriture de tout ce qui etait en attente (75 ms par ligne mesurees).
+             */
+            Set<String> idsProduits = lstTBonLivraisonDetail.stream().map(bn -> bn.getLgFAMILLEID().getLgFAMILLEID())
+                    .collect(Collectors.toCollection(TreeSet::new));
+            Map<String, TFamille> fiches = fichesSuivies(idsProduits);
+            stocksDuBon = stocksAuRayon(idsProduits, user.getLgEMPLACEMENTID());
+            Boolean depuisBlvDuBon = null;
             JSONArray ugArray = new JSONArray();
             // Produits dont le stock rayon augmente : ils seront evalues APRES le commit, pour voir
             // s'ils passent au-dessus du seuil reserve et appellent un rangement en reserve.
             Set<String> famillesEntreesEnStock = new java.util.LinkedHashSet<>();
+            /* plan du 08/11, point 13 : produits reellement entres (quantite > 0), pour les ventes ratees */
+            Set<String> produitsRecus = new java.util.LinkedHashSet<>();
             for (TBonLivraisonDetail bn : lstTBonLivraisonDetail) {
-                TFamille oFamille = bn.getLgFAMILLEID();
-                famillesEntreesEnStock.add(oFamille.getLgFAMILLEID());
-                List<TLot> lots = getLot(oFamille.getLgFAMILLEID(), bonLivraison);
+                TFamille suivie = fiches.get(bn.getLgFAMILLEID().getLgFAMILLEID());
+                final TFamille oFamille = suivie != null ? suivie : this.getEm().merge(bn.getLgFAMILLEID());
+                List<TLot> lots = new ArrayList<>(lotsDuBon.getOrDefault(oFamille.getLgFAMILLEID(), List.of()));
+                if (!modeRecu || !lots.isEmpty()) {
+                    famillesEntreesEnStock.add(oFamille.getLgFAMILLEID());
+                }
                 if (peremptionDateIsEnabled && oFamille.getBoolCHECKEXPIRATIONDATE()
-                        && (lots.isEmpty() || lots.stream().anyMatch(l -> Objects.isNull(l.getDtPEREMPTION())))) {
-                    if (userTransaction.getStatus() == Status.STATUS_ACTIVE) {
-                        userTransaction.rollback();
-                    }
+                        && ReceptionEcart.peremptionManquante(modeRecu, lots.size(),
+                                (int) lots.stream().filter(l -> Objects.isNull(l.getDtPEREMPTION())).count())) {
+                    annulerTransactionOuverte("dates de peremption manquantes");
                     return json.put("success", false).put("msg",
                             "Certaines dates de péremptions ne sont pas renseignées");
                 }
@@ -253,19 +380,55 @@ public class CommandeServiceImpl implements CommandeService {
                 /* demande du 28/10 (point 22) : quantite reellement entree et stock qui en resulte */
                 int quantiteEntree;
                 int stockApres;
+                ReceptionEcart.Ligne r = null;
+                if (modeRecu) {
+                    /*
+                     * demande 59 : seulement le reçu ; les quantites de la ligne sont ecrites telles qu'entrees. Le
+                     * plafond (commande + UG prevues) est lu AVANT de reecrire int_QTE_UG.
+                     */
+                    r = ReceptionEcart.calculer(Objects.requireNonNullElse(bn.getIntQTECMDE(), 0),
+                            Objects.requireNonNullElse(bn.getIntQTEUG(), 0), quantitesDesLots(lots));
+                    bn.setIntQTERECUE(r.recu);
+                    bn.setIntQTEMANQUANT(r.manquant);
+                    bn.setIntQTEUG(r.ug);
+                    if (r.enEcart()) {
+                        totalManquant += r.manquant;
+                        ecarts.put(new JSONObject().put("detailId", bn.getLgBONLIVRAISONDETAIL())
+                                .put("cip", oFamille.getIntCIP()).put("nom", oFamille.getStrNAME())
+                                .put("commande", r.commande).put("recu", r.recu).put("ug", r.ug)
+                                .put("manquant", r.manquant));
+                    }
+                    if (lots.isEmpty()) {
+                        /* rien n'est entre : ni lot, ni stock, ni prix ; la ligne est seulement close */
+                        bn.setStrSTATUT(Constant.STATUT_IS_CLOSED);
+                        bn.setDtUPDATED(new Date());
+                        this.getEm().merge(bn);
+                        continue;
+                    }
+                }
                 if (lots.isEmpty()) {
                     /*
                      * Audit 06, EN-03 : BL cree depuis un BLV PharmaML, la quantite recue est celle que le grossiste
                      * dit avoir livree ; elle entre, et le reliquat reste. Sans BLV, la quantite commandee (inchange).
                      */
-                    boolean depuisBlv = blvDuBon(bonLivraison);
+                    if (depuisBlvDuBon == null) {
+                        depuisBlvDuBon = blvDuBon(bonLivraison); // une fois par bon (avant : a chaque ligne sans lot)
+                    }
+                    boolean depuisBlv = depuisBlvDuBon;
                     int entree = depuisBlv ? Objects.requireNonNullElse(bn.getIntQTERECUE(), 0)
                             : Objects.requireNonNullElse(bn.getIntQTECMDE(), 0);
-                    createTLot(bn, user, oFamille, entree, bonLivraison.getStrREFLIVRAISON(), grossiste,
+                    long tl = System.nanoTime();
+                    TLot cree = createTLot(bn, user, oFamille, entree, bonLivraison.getStrREFLIVRAISON(), grossiste,
                             order.getStrREFORDER(), 0);
+                    dureeLots += System.nanoTime() - tl;
+                    if (cree != null) {
+                        lotsDuBon.computeIfAbsent(oFamille.getLgFAMILLEID(), k -> new ArrayList<>()).add(cree);
+                    }
                     quantiteEntree = entree;
+                    long ts = System.nanoTime();
                     stockApres = addToStock(bn.getIntPRIXVENTE(), bn.getIntPAF(), bn.getLgBONLIVRAISONDETAIL(), user,
                             entree, 0, oFamille);
+                    dureeStock += System.nanoTime() - ts;
                     if (!depuisBlv) {
                         bn.setIntQTERECUE(bn.getIntQTECMDE());
                         bn.setIntQTEMANQUANT(0);
@@ -282,21 +445,25 @@ public class CommandeServiceImpl implements CommandeService {
                         em.merge(item);
                     }
 
-                    if (cmde < bn.getIntQTECMDE()) {
+                    Integer entree = LotsBonLivraison.quantiteEntree(lots, bn.getIntQTECMDE(), bn.getIntQTEUG());
+                    if (!modeRecu && entree == null) {
                         LOG.log(Level.INFO,
                                 String.format("La reception de certains produits n'a pas ete faite %s %d %d  ",
                                         oFamille.getIntCIP(), cmde, bn.getIntQTECMDE()));
-                        if (userTransaction.getStatus() == Status.STATUS_ACTIVE) {
-                            userTransaction.rollback();
-                        }
+                        annulerTransactionOuverte("reception incomplete " + oFamille.getIntCIP());
                         return json.put("success", false).put("msg",
                                 "La reception de certains produits n'a pas ete faite. Veuillez verifier vos saisie");
                     }
-                    cmde = (cmde > (bn.getIntQTECMDE() + bn.getIntQTEUG()) ? (bn.getIntQTECMDE() + bn.getIntQTEUG())
-                            : cmde);
+                    if (r != null) {
+                        cmde = r.aEntrer; // demande 59 : meme plafond, lu avant la reecriture des UG
+                    } else {
+                        cmde = entree;
+                    }
                     quantiteEntree = cmde;
+                    long ts = System.nanoTime();
                     stockApres = addToStock(bn.getIntPRIXVENTE(), bn.getIntPAF(), bn.getLgBONLIVRAISONDETAIL(), user,
                             cmde, qu, oFamille);
+                    dureeStock += System.nanoTime() - ts;
 
                     if (qu > 0) {
 
@@ -313,24 +480,6 @@ public class CommandeServiceImpl implements CommandeService {
                     }
 
                 }
-                if (!ugArray.isEmpty()) {
-
-                    Map<String, Object> donnee = new HashMap<>();
-                    donnee.put(NotificationUtils.ITEMS.getId(), ugArray);
-                    donnee.put(NotificationUtils.NUM_BL.getId(), bonLivraison.getStrREFLIVRAISON());
-                    donnee.put(NotificationUtils.TYPE_NAME.getId(), TypeLog.QUANTITE_UG.getValue());
-                    donnee.put(NotificationUtils.USER.getId(), user.getStrFIRSTNAME() + " " + user.getStrLASTNAME());
-                    donnee.put(NotificationUtils.MVT_DATE.getId(), DateCommonUtils.formatCurrentDate());
-                    donnee.put(NotificationUtils.MONTANT_TVA.getId(),
-                            NumberUtils.formatIntToString(bonLivraison.getIntTVA()));
-                    donnee.put(NotificationUtils.MONTANT_TTC.getId(),
-                            NumberUtils.formatIntToString(bonLivraison.getIntHTTC()));
-                    donnee.put(NotificationUtils.DATE_BON.getId(),
-                            DateCommonUtils.formatDate(bonLivraison.getDtDATELIVRAISON()));
-                    createNotification("", TypeNotification.QUANTITE_UG, user, donnee,
-                            bonLivraison.getLgBONLIVRAISONID(), null);
-
-                }
 
                 bn.setStrSTATUT(Constant.STATUT_IS_CLOSED);
                 bn.setDtUPDATED(new Date());
@@ -339,8 +488,7 @@ public class CommandeServiceImpl implements CommandeService {
                 oFamille.setDtUPDATED(new Date());
                 oFamille.setIntPAF(bn.getIntPAF());
                 oFamille.setIntPAT(oFamille.getIntPAF());
-                TFamilleGrossiste familleGrossiste = this.findFamilleGrossiste(oFamille.getLgFAMILLEID(),
-                        grossiste.getLgGROSSISTEID());
+                TFamilleGrossiste familleGrossiste = prixGrossiste.get(oFamille.getLgFAMILLEID());
                 if (familleGrossiste != null) {
                     familleGrossiste.setIntPAF(bn.getIntPAF());
                 }
@@ -368,11 +516,36 @@ public class CommandeServiceImpl implements CommandeService {
                  * arrive : rien n'est annonce pour un produit facture non livre (aucune quantite entree, ou retour «
                  * facturé non livré » sur ce bon) ni pour un produit dont le stock reste a zero.
                  */
+                if (quantiteEntree > 0) {
+                    produitsRecus.add(oFamille.getLgFAMILLEID());
+                }
                 if (AvoirNotifiable.produitDisponible(quantiteEntree, stockApres,
-                        retourFactureNonLivre(bonLivraison, oFamille))) {
+                        factureNonLivre.contains(oFamille.getLgFAMILLEID()))) {
                     avoirs.stream().filter(e -> e.getLgFAMILLEID().equals(oFamille)).forEach(s -> avoirs0.add(s));
                 }
 
+            }
+            /*
+             * Chantier de performance du 13/11 : UNE notification « Entrée quantité UG » par bon, avec tous les
+             * produits en UG. Avant, ce bloc etait dans la boucle : chaque ligne suivant la premiere ligne avec UG
+             * creait une notification de plus, avec la liste cumulee.
+             */
+            tFinBoucle = System.nanoTime();
+            if (!ugArray.isEmpty()) {
+                Map<String, Object> donnee = new HashMap<>();
+                donnee.put(NotificationUtils.ITEMS.getId(), ugArray);
+                donnee.put(NotificationUtils.NUM_BL.getId(), bonLivraison.getStrREFLIVRAISON());
+                donnee.put(NotificationUtils.TYPE_NAME.getId(), TypeLog.QUANTITE_UG.getValue());
+                donnee.put(NotificationUtils.USER.getId(), user.getStrFIRSTNAME() + " " + user.getStrLASTNAME());
+                donnee.put(NotificationUtils.MVT_DATE.getId(), DateCommonUtils.formatCurrentDate());
+                donnee.put(NotificationUtils.MONTANT_TVA.getId(),
+                        NumberUtils.formatIntToString(bonLivraison.getIntTVA()));
+                donnee.put(NotificationUtils.MONTANT_TTC.getId(),
+                        NumberUtils.formatIntToString(bonLivraison.getIntHTTC()));
+                donnee.put(NotificationUtils.DATE_BON.getId(),
+                        DateCommonUtils.formatDate(bonLivraison.getDtDATELIVRAISON()));
+                createNotification("", TypeNotification.QUANTITE_UG, user, donnee, bonLivraison.getLgBONLIVRAISONID(),
+                        null);
             }
 
             closureOrder(order);
@@ -384,6 +557,25 @@ public class CommandeServiceImpl implements CommandeService {
             String comm = "ENTREE EN STOCK DU BL " + bonLivraison.getStrREFLIVRAISON() + " PAR "
                     + user.getStrFIRSTNAME() + " " + user.getStrLASTNAME();
             logService.updateItem(user, bonLivraison.getStrREFLIVRAISON(), comm, TypeLog.ENTREE_EN_STOCK, bonLivraison);
+            if (modeRecu) {
+                /*
+                 * demande 59 : le BL est marque « entre au reçu » avec son total manquant (lu par la route des ecarts,
+                 * l'etat de controle des achats et le retour des manquants)
+                 */
+                this.getEm().flush();
+                this.getEm()
+                        .createNativeQuery("UPDATE t_bon_livraison SET int_MANQUANT_RECEPTION = ?1"
+                                + " WHERE lg_BON_LIVRAISON_ID = ?2")
+                        .setParameter(1, totalManquant).setParameter(2, bonLivraison.getLgBONLIVRAISONID())
+                        .executeUpdate();
+                if (ecarts.length() > 0) {
+                    logService.updateItem(user, bonLivraison.getStrREFLIVRAISON(),
+                            "BL " + bonLivraison.getStrREFLIVRAISON() + " entré avec écart : " + ecarts.length()
+                                    + " ligne(s), " + totalManquant + " boîte(s) manquante(s), par "
+                                    + user.getStrFIRSTNAME() + " " + user.getStrLASTNAME(),
+                            TypeLog.ENTREE_EN_STOCK, bonLivraison);
+                }
+            }
 
             Map<String, Object> donnee = new HashMap<>();
             donnee.put(NotificationUtils.NUM_BL.getId(), bonLivraison.getStrREFLIVRAISON());
@@ -402,6 +594,7 @@ public class CommandeServiceImpl implements CommandeService {
                     .collect(Collectors.groupingBy(e -> e.getLgPREENREGISTREMENTID().getClient()));
             List<String> avoirNotificationIds = new ArrayList<>();
             boolean immediateAvoirSms = isImmediateAvoirSmsEnabled();
+            String canalAvoir = AvoirMessage.canal(em);
             map.forEach((k, v) -> {
                 if (k != null) {
                     StringBuilder sb = new StringBuilder();
@@ -429,11 +622,25 @@ public class CommandeServiceImpl implements CommandeService {
                             user, donneesMap, bonLivraison.getLgBONLIVRAISONID(), k);
                     if (avoirNotification != null) {
                         avoirNotificationIds.add(avoirNotification.getId());
+                        /* plan du 21/11, point 11 : ventes du message, pour son etat dans la liste des avoirs */
+                        AvoirMessage.lier(em, avoirNotification.getId(), mapp.keySet().stream()
+                                .map(TPreenregistrement::getLgPREENREGISTREMENTID).collect(Collectors.toList()));
                     }
                 }
 
             });
+            tCommit = System.nanoTime();
             userTransaction.commit();
+            tApresCommit = System.nanoTime();
+
+            // Correspondances grossistes (lot 2) : les codes lus a l'import de la commande sont confirmes ou
+            // contredits par ce BL, APRES le commit et dans leur propre transaction. Rien n'est propage : un
+            // incident ici ne remet pas en cause l'entree en stock ; la reception peut etre rejouee (API).
+            try {
+                correspondanceGrossisteService.appliquerReceptionBl(id);
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "Correspondances grossistes non mises a jour apres cloture du BL " + id, e);
+            }
 
             // Suggestions de reserve : evaluation APRES le commit, sinon le stock lu serait celui
             // d'avant l'entree. Rien n'est propage : un incident de suggestion ne doit pas remettre
@@ -448,16 +655,46 @@ public class CommandeServiceImpl implements CommandeService {
             }
             /* retours du 13/10 (point 6) : produits du bon dont le seuil de reserve est atteint, montres a l'ecran */
             try {
-                json.put("reserve",
-                        suggestionReserveService.lignesOuvertesAuto(user, famillesEntreesEnStock, suggestionsDuBon));
+                /*
+                 * demande 60 (droit « Voir les suggestions de réserve ») : un profil sans ce droit ne voit pas les
+                 * lignes des suggestions ; la suggestion est creee quand meme. Droit absent de la base : comme avant.
+                 */
+                json.put("reserve", voitSuggestionsReserve(user)
+                        ? suggestionReserveService.lignesOuvertesAuto(user, famillesEntreesEnStock, suggestionsDuBon)
+                        : new JSONArray());
             } catch (Exception e) {
                 LOG.log(Level.WARNING, "Suggestions de reserve non lues apres cloture du BL " + id, e);
+            }
+            /*
+             * plan du 08/11, point 13 : ventes ratees des produits entres -> « Commandé » (apres le commit : un
+             * incident ne remet pas en cause l'entree en stock)
+             */
+            try {
+                json.put("ventesRateesCommandees", ventesRateesService.marquerCommandeesParEntree(produitsRecus,
+                        bonLivraison.getStrREFLIVRAISON(), user, bonLivraison.getDtUPDATED()));
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "Ventes ratees non marquees apres cloture du BL " + id, e);
             }
 
             // Envoi immédiat des SMS d'avoir (après commit pour que la notification
             // soit persistée). Asynchrone : n'impacte pas la réponse de l'entrée en
             // stock. Le job planifié reste le filet de rattrapage en cas d'échec.
-            if (immediateAvoirSms) {
+            /*
+             * plan du 21/11, point 11 : WHATSAPP ou SMS_WHATSAPP -> WhatsApp tout de suite (repli SMS pour
+             * SMS_WHATSAPP) ; SMS -> comme avant.
+             */
+            if (differerAvoirs) {
+                json.put("avoirsDifferes", avoirNotificationIds.size());
+            } else if (!AvoirMessage.SMS.equals(canalAvoir)) {
+                boolean repli = AvoirMessage.SMS_WHATSAPP.equals(canalAvoir);
+                for (String avoirNotificationId : avoirNotificationIds) {
+                    try {
+                        whatsAppService.envoyerNotificationAsync(avoirNotificationId, repli);
+                    } catch (Exception e) {
+                        LOG.log(Level.SEVERE, "Echec declenchement envoi WhatsApp avoir " + avoirNotificationId, e);
+                    }
+                }
+            } else if (immediateAvoirSms) {
                 for (String avoirNotificationId : avoirNotificationIds) {
                     try {
                         smsService.sendSMSByNotificationIdAsync(avoirNotificationId);
@@ -466,6 +703,14 @@ public class CommandeServiceImpl implements CommandeService {
                     }
                 }
             }
+            long tFin = System.nanoTime();
+            LOG.log(Level.INFO, String.format(
+                    "Entree en stock du BL %s : %d lignes en %d ms (controles %d, boucle %d dont stock %d et lots %d,"
+                            + " fin de transaction %d, commit %d, apres commit %d)",
+                    bonLivraison.getStrREFLIVRAISON(), lstTBonLivraisonDetail.size(), (tFin - t0) / 1_000_000,
+                    (tDebut - t0) / 1_000_000, (tFinBoucle - tDebut) / 1_000_000, dureeStock / 1_000_000,
+                    dureeLots / 1_000_000, (tCommit - tFinBoucle) / 1_000_000, (tApresCommit - tCommit) / 1_000_000,
+                    (tFin - tApresCommit) / 1_000_000));
 
         } catch (IllegalStateException | NumberFormatException | SecurityException | HeuristicMixedException
                 | HeuristicRollbackException | NotSupportedException | RollbackException | SystemException
@@ -482,15 +727,58 @@ public class CommandeServiceImpl implements CommandeService {
             } catch (SystemException ex) {
                 LOG.log(Level.SEVERE, null, ex);
             }
+        } catch (RuntimeException e) {
+            /*
+             * 14/11 (test de bilan de l'entree en stock) : une erreur imprevue sortait de la methode avec la
+             * transaction ouverte ; le serveur repondait « erreur interne ». Tout est annule et l'ecran recoit un refus
+             * clair.
+             */
+            LOG.log(Level.SEVERE, "Entree en stock du BL " + id + " annulee", e);
+            annulerTransactionOuverte("erreur imprevue");
+            return json.put("success", false).put("msg",
+                    "Echec de validation de l'entrée en stock : rien n'a été enregistré, réessayez.");
+        }
+        if (modeRecu) {
+            return json.put("success", true).put("mode", "RECU").put("ecarts", ecarts)
+                    .put("totalManquant", totalManquant).put("msg",
+                            ecarts.length() == 0 ? "BL entré en stock : tout a été reçu"
+                                    : "BL entré en stock avec écart : " + ecarts.length() + " ligne(s), "
+                                            + totalManquant + " boîte(s) manquante(s)");
         }
         return json.put("success", true).put("msg", "Opération effectuée avec success");
     }
 
-    List<TPreenregistrementDetail> getAvoirs() {
+    /**
+     * 14/11 : annule la transaction de l'entree en stock si elle est encore ouverte, active OU marquee pour annulation
+     * (avant : seulement active ; marquee, la methode rendait sa reponse transaction ouverte et le serveur repondait «
+     * erreur interne »). Une transaction marquee est tracee : un appel precedent a echoue sans le dire.
+     */
+    private void annulerTransactionOuverte(String motif) {
         try {
-            TypedQuery<TPreenregistrementDetail> q = getEm().createNamedQuery("TPreenregistrementDetail.findAvoir",
-                    TPreenregistrementDetail.class);
-            return q.getResultList();
+            int statut = userTransaction.getStatus();
+            if (statut == Status.STATUS_MARKED_ROLLBACK) {
+                LOG.log(Level.WARNING, "Entree en stock : transaction deja marquee pour annulation ({0})", motif);
+            }
+            if (statut == Status.STATUS_ACTIVE || statut == Status.STATUS_MARKED_ROLLBACK) {
+                userTransaction.rollback();
+            }
+        } catch (SystemException | IllegalStateException | SecurityException e) {
+            LOG.log(Level.SEVERE, "annulation de l'entree en stock", e);
+        }
+    }
+
+    /** Avoirs non servis des produits donnes (lus par paquets de 500 produits). */
+    List<TPreenregistrementDetail> getAvoirs(Collection<String> produits) {
+        try {
+            List<String> ids = new ArrayList<>(produits);
+            List<TPreenregistrementDetail> avoirs = new ArrayList<>();
+            for (int i = 0; i < ids.size(); i += 500) {
+                avoirs.addAll(getEm()
+                        .createNamedQuery("TPreenregistrementDetail.findAvoirDesProduits",
+                                TPreenregistrementDetail.class)
+                        .setParameter("produits", ids.subList(i, Math.min(ids.size(), i + 500))).getResultList());
+            }
+            return avoirs;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return Collections.emptyList();
@@ -531,6 +819,71 @@ public class CommandeServiceImpl implements CommandeService {
         }
     }
 
+    /**
+     * Lots actifs du bon (son numero ET son grossiste), par produit, en une requete : memes conditions que
+     * {@link #getLot}. Chantier de performance du 13/11.
+     */
+    private Map<String, List<TLot>> lotsDuBon(TBonLivraison bon) {
+        Map<String, List<TLot>> parProduit = new HashMap<>();
+        try {
+            List<TLot> lots = em
+                    .createQuery("SELECT t FROM TLot t WHERE t.strREFLIVRAISON = :ref"
+                            + " AND t.lgGROSSISTEID.lgGROSSISTEID = :grossiste", TLot.class)
+                    .setParameter("ref", bon.getStrREFLIVRAISON())
+                    .setParameter("grossiste", bon.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID())
+                    .getResultList();
+            for (TLot l : LotsBonLivraison.actifs(lots)) {
+                if (l.getLgFAMILLEID() != null) {
+                    parProduit.computeIfAbsent(l.getLgFAMILLEID().getLgFAMILLEID(), k -> new ArrayList<>()).add(l);
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "lotsDuBon", e);
+        }
+        return parProduit;
+    }
+
+    /** Produits du bon rendus au motif « facturé non livré » (code FNL), en une requete (chantier du 13/11). */
+    private Set<String> produitsFactureNonLivre(TBonLivraison bon) {
+        try {
+            return new HashSet<>(getEm().createQuery(
+                    "SELECT DISTINCT d.lgFAMILLEID.lgFAMILLEID FROM TRetourFournisseurDetail d"
+                            + " WHERE d.lgRETOURFRSID.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1 AND d.lgMOTIFRETOUR.strCODE = 'FNL'",
+                    String.class).setParameter(1, bon.getLgBONLIVRAISONID()).getResultList());
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "produitsFactureNonLivre", e);
+            return Set.of();
+        }
+    }
+
+    /**
+     * Prix grossiste actif de chaque produit du bon chez ce grossiste, en une requete : memes conditions que
+     * {@link #findFamilleGrossiste} (grossiste par identifiant ou par libelle ; le premier trouve par produit).
+     */
+    private Map<String, TFamilleGrossiste> famillesGrossiste(List<TBonLivraisonDetail> lignes, String grossisteId) {
+        Map<String, TFamilleGrossiste> parProduit = new HashMap<>();
+        Set<String> produits = lignes.stream().map(l -> l.getLgFAMILLEID().getLgFAMILLEID())
+                .collect(Collectors.toCollection(TreeSet::new));
+        if (produits.isEmpty()) {
+            return parProduit;
+        }
+        try {
+            List<TFamilleGrossiste> lus = getEm()
+                    .createQuery("SELECT t FROM TFamilleGrossiste t"
+                            + " WHERE t.lgFAMILLEID.lgFAMILLEID IN :produits AND (t.lgGROSSISTEID.lgGROSSISTEID = :g"
+                            + " OR t.lgGROSSISTEID.strDESCRIPTION = :g) AND t.strSTATUT = :statut",
+                            TFamilleGrossiste.class)
+                    .setParameter("produits", new ArrayList<>(produits)).setParameter("g", grossisteId)
+                    .setParameter("statut", Constant.STATUT_ENABLE).getResultList();
+            for (TFamilleGrossiste fg : lus) {
+                parProduit.putIfAbsent(fg.getLgFAMILLEID().getLgFAMILLEID(), fg);
+            }
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "famillesGrossiste", e);
+        }
+        return parProduit;
+    }
+
     /** Retour fournisseur au motif « facturé non livré » (code FNL) pour ce produit sur ce bon (point 22 du 28/10). */
     private boolean retourFactureNonLivre(TBonLivraison bon, TFamille produit) {
         try {
@@ -550,8 +903,49 @@ public class CommandeServiceImpl implements CommandeService {
     }
 
     /** Ajoute au stock ; rend le stock du produit apres l'entree (point 22 du 28/10). */
+    /** Stocks au rayon des produits du bon en cours d'entree, lus dans sa transaction (null hors entree). */
+    private Map<String, TFamilleStock> stocksDuBon;
+
+    /** Fiches des produits, suivies par la transaction en cours, en une requete. */
+    private Map<String, TFamille> fichesSuivies(Set<String> ids) {
+        Map<String, TFamille> out = new HashMap<>();
+        if (ids.isEmpty()) {
+            return out;
+        }
+        this.getEm().createQuery("SELECT f FROM TFamille f WHERE f.lgFAMILLEID IN :ids", TFamille.class)
+                .setParameter("ids", ids).getResultList().forEach(f -> out.put(f.getLgFAMILLEID(), f));
+        return out;
+    }
+
+    /**
+     * Stock actif de chaque produit a l'emplacement donne, en une requete : meme choix que
+     * MvtProduitServiceImpl.findStock (le plus recent).
+     */
+    private Map<String, TFamilleStock> stocksAuRayon(Set<String> ids, TEmplacement emplacement) {
+        Map<String, TFamilleStock> out = new HashMap<>();
+        if (ids.isEmpty() || emplacement == null) {
+            return out;
+        }
+        this.getEm().createQuery("SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID IN :ids"
+                + " AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = :e AND t.strSTATUT = 'enable' ORDER BY t.dtCREATED DESC",
+                TFamilleStock.class).setParameter("ids", ids).setParameter("e", emplacement.getLgEMPLACEMENTID())
+                .getResultList().forEach(t -> out.putIfAbsent(t.getLgFAMILLEID().getLgFAMILLEID(), t));
+        return out;
+    }
+
     private int addToStock(Integer prixU, Integer prixA, String key, TUser u, int qty, int ug, TFamille oFamille) {
-        int initStock = mvtProduitService.updateStockReturnInitStock(oFamille, u.getLgEMPLACEMENTID(), qty, ug);
+        TFamilleStock stock = stocksDuBon != null ? stocksDuBon.get(oFamille.getLgFAMILLEID()) : null;
+        int initStock;
+        if (stock != null) {
+            /* meme mise a jour que MvtProduitServiceImpl.updateStockReturnInitStock, sur le stock deja lu */
+            initStock = stock.getIntNUMBERAVAILABLE();
+            stock.setIntNUMBERAVAILABLE(stock.getIntNUMBERAVAILABLE() + qty);
+            stock.setIntNUMBER(stock.getIntNUMBERAVAILABLE());
+            stock.setIntUG(stock.getIntUG() != null ? stock.getIntUG() + ug : ug);
+            stock.setDtUPDATED(new Date());
+        } else {
+            initStock = mvtProduitService.updateStockReturnInitStock(oFamille, u.getLgEMPLACEMENTID(), qty, ug);
+        }
         int finalQty = initStock + qty;
         /* audit 06, EN-06 : ancien stock a l'ancien PMP, UG a cout nul, pas de PMP negatif */
         Double ancienPmp = oFamille.getDblPRIXMOYENPONDERE();
@@ -730,6 +1124,20 @@ public class CommandeServiceImpl implements CommandeService {
     public boolean hasEntreeStockPrivilege() {
         TUser user = sessionHelperService.getCurrentUser();
         return user != null && hasPrivilege(user, P_ENTREE_EN_STOCK);
+    }
+
+    /** Droit « Voir les suggestions de réserve » (demande 60, migration V7.2.70 d'une autre branche). */
+    static final String P_RESERVE_SUGGESTION = "P_RESERVE_SUGGESTION";
+
+    /**
+     * Demande 60 : les lignes de suggestion de reserve ne sont montrees qu'a un profil qui porte P_RESERVE_SUGGESTION.
+     * Tant que ce droit n'existe pas (actif) en base, rien ne change : tout le monde les voit, comme avant.
+     */
+    private boolean voitSuggestionsReserve(TUser user) {
+        Object existe = this.getEm()
+                .createNativeQuery("SELECT COUNT(*) FROM t_privilege WHERE str_NAME = ?1 AND str_STATUT = 'enable'")
+                .setParameter(1, P_RESERVE_SUGGESTION).getSingleResult();
+        return Integer.parseInt(existe + "") == 0 || hasPrivilege(user, P_RESERVE_SUGGESTION);
     }
 
     private boolean hasPrivilege(TUser user, String privilegeName) {
@@ -1327,7 +1735,7 @@ public class CommandeServiceImpl implements CommandeService {
             query.setParameter("lgFAMILLEID", idProduit);
             query.setParameter("strREFLIVRAISON", bon.getStrREFLIVRAISON());
             query.setParameter("lgGROSSISTEID", bon.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID());
-            return query.getResultList();
+            return LotsBonLivraison.actifs(query.getResultList());
         } catch (Exception e) {
             return List.of();
         }
@@ -1421,12 +1829,19 @@ public class CommandeServiceImpl implements CommandeService {
         }
     }
 
+    /** Motif LIKE « contient » : jokers du texte neutralises, puis % de part et d'autre. */
+    public static String motifContient(String texte) {
+        return "%" + texte.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+    }
+
     @Override
     public JSONObject produitsReconciliation(String query, boolean desactives, String emplacementId) {
         JSONArray data = new JSONArray();
         String q = query == null ? "" : query.trim();
         if (q.length() >= 3) {
-            String like = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            /* plan du 09/11, point 2 : recherche « contient » ; les noms qui commencent par le texte restent en tete */
+            String like = motifContient(q);
+            String debut = like.substring(1);
             @SuppressWarnings("unchecked")
             List<Object[]> lignes = getEm()
                     .createNativeQuery("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, f.int_PRICE,"
@@ -1435,10 +1850,10 @@ public class CommandeServiceImpl implements CommandeService {
                             + " WHERE f.str_STATUT IN ('enable', ?2) AND (f.int_CIP LIKE ?3 OR f.str_NAME LIKE ?3"
                             + " OR f.int_EAN13 LIKE ?3 OR f.code_ean_fabriquant LIKE ?3 OR EXISTS (SELECT 1 FROM"
                             + " t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND g.str_CODE_ARTICLE LIKE ?3))"
-                            + " ORDER BY f.str_STATUT = 'disable', f.str_NAME LIMIT 50")
+                            + " ORDER BY f.str_STATUT = 'disable', f.str_NAME NOT LIKE ?4, f.str_NAME LIMIT 50")
                     .setParameter(1, emplacementId)
                     .setParameter(2, desactives ? Constant.STATUT_DISABLE : Constant.STATUT_ENABLE)
-                    .setParameter(3, like).getResultList();
+                    .setParameter(3, like).setParameter(4, debut).getResultList();
             for (Object[] l : lignes) {
                 data.put(new JSONObject().put("lgFAMILLEID", l[0]).put("intCIP", l[1]).put("strNAME", l[2])
                         .put("intPRICE", l[3]).put("intNUMBERAVAILABLE", l[4])

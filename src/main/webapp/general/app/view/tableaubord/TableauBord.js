@@ -35,14 +35,20 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         CARTES: [
             {id: 'evolution', titre: 'Évolution du chiffre d\'affaires (Net TTC)', ico: 'fa-chart-area', t: 't-bleu', l: 'l8'},
             {id: 'valorisation', titre: 'Valorisation du stock', ico: 'fa-cubes', t: 't-cyan', l: 'l4'},
+            /* Plan du 21/11 : carte BFR retiree (six lectures lourdes a chaque ouverture) ; le menu « BFR » reste. */
             {id: 'encaissements', titre: 'Encaissements du jour', ico: 'fa-money-bill-wave', t: 't-vert', l: 'l4'},
             {id: 'mouvements', titre: 'Mouvements de caisse du jour', ico: 'fa-right-left', t: 't-violet', l: 'l4'},
             {id: 'alertes', titre: 'Alertes', ico: 'fa-bell', t: 't-ambre', l: 'l4'},
+            /* Plan avoir du 08/11, point 1 : reperes du jour de l'activite des equipes ; reservee au droit du menu
+               (droit : xtype du menu, la carte n'est pas construite s'il manque au menu de l'utilisateur) */
+            {id: 'activite', titre: 'Activité des équipes (jour)', ico: 'fa-user-clock', t: 't-violet', l: 'l12', droit: 'activiteequipes'},
             /* Retours du 06/10 : frequentation par tranche de 2 h, semaine precedente et semaine en cours. */
             {id: 'frequentation', titre: 'Fréquentation par tranche horaire', ico: 'fa-clock', t: 't-cyan', l: 'l12'},
             /* Retour du 24/10 : carte d'affluence jour x heure, semaine au choix */
             {id: 'affluence', titre: 'Carte d\'affluence (jour × heure)', ico: 'fa-fire', t: 't-cyan', l: 'l12'},
             {id: 'topmois', titre: 'Top 5 des ventes du mois', ico: 'fa-trophy', t: 't-bleu', l: 'l6'},
+            /* Plan du 19/11, point 13 : produits qui apportent le plus de marge (memes chiffres que Marges > Analyse) */
+            {id: 'topmarges', titre: 'Top 10 des marges du mois', ico: 'fa-coins', t: 't-vert', l: 'l6'},
             {id: 'grossistes', titre: 'Achats par grossiste (mois)', ico: 'fa-truck-fast', t: 't-violet', l: 'l6'},
             {id: 'topca', titre: 'Top 5 du chiffre d\'affaires (jour)', ico: 'fa-chart-column', t: 't-vert', l: 'l4'},
             {id: 'topqte', titre: 'Top 5 des quantités vendues (jour)', ico: 'fa-arrow-down-wide-short', t: 't-cyan', l: 'l4'},
@@ -131,10 +137,15 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         return trouve;
     },
 
-    ouvrirMenu: function (xtype) {
+    /** Ouvre un menu de l'utilisateur ; « donnees » (facultatif) est passe a l'ecran ouvert (filtre deja pose). */
+    ouvrirMenu: function (xtype, donnees) {
         var titre = this.menu(xtype);
         if (!titre) {
             Ext.MessageBox.alert('Tableau de bord', 'Ce menu n\'est pas dans vos accès.');
+            return;
+        }
+        if (donnees) {
+            testextjs.app.getController('App').onLoadNewComponentWithDataSource(xtype, titre, '', donnees);
             return;
         }
         testextjs.app.getController('App').onLoadNewComponent(xtype, titre, '');
@@ -167,7 +178,8 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     },
 
     alertesPrefs: function () {
-        return Ext.apply({per: 6, rup: 7, ren: 7, sug: 2, nv: 30}, this.prefs.alertes || {});
+        /* retour du 22/11 (lot 9) : cr = periode des articles crees (jours) */
+        return Ext.apply({per: 6, rup: 7, ren: 7, sug: 2, nv: 30, cr: 30}, this.prefs.alertes || {});
     },
 
     /* ------------------------------------------------------------------ construction */
@@ -188,21 +200,44 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         /* Priorite au menu de navigation (comme l'ancien tableau de bord) : on attend son chargement, 5 s au plus. */
         var nav = Ext.ComponentQuery.query('navigation')[0];
         var store = nav && nav.getStore ? nav.getStore() : null;
-        var lance = false;
+        var lance = false, construit = false;
         var lancer = function () {
             if (lance || me.isDestroyed) {
                 return;
             }
             lance = true;
             me.chargerPreferences(function () {
+                construit = true;
                 me.construire();
             });
         };
         if (store && !store._menuCharge) {
-            store.on('load', function () {
-                Ext.defer(lancer, 100);
-            }, null, {single: true});
-            Ext.defer(lancer, 5000);
+            /* Retour du 12/11 : menu lent (premiere connexion apres un deploiement, serveur charge) ou premiere lecture
+               en echec. Le tableau se construit au bout de 5 s sans attendre davantage, mais les cartes reservees a un
+               droit du menu (« Activite des equipes ») y manquaient pour toute la session : a l'arrivee du menu, le
+               tableau deja construit sans lui l'est une seconde fois. Une lecture en echec (menu non charge) attend la
+               tentative suivante au lieu de lancer le tableau sans menu. */
+            var sansMenu = false;
+            var surMenu = function () {
+                if (!store._menuCharge || me.isDestroyed) {
+                    return;
+                }
+                store.un('load', surMenu);
+                Ext.defer(function () {
+                    if (!lance) {
+                        lancer();
+                    } else if (sansMenu && construit && !me.isDestroyed) {
+                        me.construire();
+                    }
+                }, 100);
+            };
+            store.on('load', surMenu);
+            Ext.defer(function () {
+                if (!lance) {
+                    sansMenu = true;
+                    lancer();
+                }
+            }, 5000);
         } else {
             Ext.defer(lancer, 50);
         }
@@ -261,7 +296,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             var d = Ext.Array.findBy(S.CARTES, function (x) {
                 return x.id === id;
             });
-            if (me.retire(id)) {
+            if (me.retire(id) || (d.droit && !me.menu(d.droit))) {
                 return;
             }
             var el = document.createElement('div');
@@ -421,7 +456,12 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         /* meme libelle que la ligne « Rupture » de la carte Alertes (retours du 07/10) */
         poser('ruptures', '<div class="tb-v tb-clic" data-liste="ruptures" title="Produits à stock zéro, vendus ces 90 derniers jours">' + f(o.ruptures.produits)
                 + '</div><div class="tb-d"><span class="tb-baisse">produits à zéro, dont <b>' + f(o.ruptures.vendusRecemment)
-                + '</b> vendus ces <b>' + o.ruptures.jours + '</b> derniers jours</span></div>');
+                + '</b> vendus ces <b>' + o.ruptures.jours + '</b> derniers jours</span></div>'
+                /* plan du 09/11, point 6 : le taux de rupture du menu Prevision (memes parametres, meme chiffre) */
+                + (o.ruptures.taux === undefined ? '' : '<div class="tb-d tb-clic" data-liste="tauxRupture" data-taux="' + o.ruptures.taux + '" title="Produits vendus au moins '
+                        + o.ruptures.moisVente + ' mois sur les ' + o.ruptures.mois + ' derniers et au moins ' + o.ruptures.quantiteMin
+                        + ' unités : part de ceux dont le stock actuel est nul (réglage du menu Prévision). Clic : la liste.">Taux de rupture : <b>'
+                        + o.ruptures.taux.toLocaleString('fr-FR') + ' %</b> (' + f(o.ruptures.frequentsAZero) + ' sur ' + f(o.ruptures.frequents) + ' produits fréquents)</div>'));
         me.animerNombres(me.q('[data-tb="tuiles"]'));
     },
 
@@ -493,6 +533,11 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     me.dessinerValorisation(o);
                 });
             },
+            bfr: function () {
+                lire('../api/v1/tableau-bord/bfr', {frais: fr}, function (o) {
+                    me.dessinerBfr(o);
+                });
+            },
             encaissements: function () {
                 lire('../api/v1/tableau-bord/encaissements', {date: j, frais: fr}, function (o) {
                     me.dessinerEncaissements(o);
@@ -510,7 +555,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 });
             },
             frequentation: function () {
-                lire('../api/v1/tableau-bord/frequentation', {date: j, frais: fr}, function (o) {
+                lire('../api/v1/tableau-bord/frequentation', {date: me.dateFreq || j, frais: fr}, function (o) {
                     me.donneesFreq = o;
                     me.dessinerFrequentation();
                 });
@@ -525,6 +570,12 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 lire('../api/v1/tableau-bord/top-mois', {date: j, limite: 5, frais: fr}, function (o) {
                     me.donneesTopMois = o;
                     me.dessinerTopMois();
+                });
+            },
+            topmarges: function () {
+                lire('../api/v1/tableau-bord/top-marges', {date: j, limite: 10, frais: fr}, function (o) {
+                    me.donneesTopMarges = o;
+                    me.dessinerTopMarges();
                 });
             },
             grossistes: function () {
@@ -551,6 +602,18 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     me.dessinerBarres('emplacements', o, '#f59e0b', 'emplacements', '<span class="tb-seg" data-seg="empl">'
                             + '<button data-v="emplacement" class="' + (axe === 'emplacement' ? 'on' : '') + '">Emplacement</button>'
                             + '<button data-v="famille" class="' + (axe === 'famille' ? 'on' : '') + '">Famille</button></span> ');
+                });
+            },
+            activite: function () {
+                /* meme route et memes chiffres que le menu Activite des equipes (onglet Analyses, bandeau Reperes) */
+                lire('../api/v1/activite-equipes/analyses', {debut: j, fin: j}, function (o) {
+                    me.dessinerActivite(o);
+                    /* plan du 09/11, point 6 : CA conseille du jour, meme route que le menu (indicateur Conseil) */
+                    if (o && o.success && o.data) {
+                        lire('../api/v1/activite-equipes/indicateurs', {debut: j, fin: j}, function (i) {
+                            me.dessinerConseil(i);
+                        });
+                    }
                 });
             },
             tiers: function () {
@@ -756,6 +819,30 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 + ' · à comparer : <b>' + me.fmt(o.dormants.vendus) + '</b> produits entrés et vendus</div></div>';
     },
 
+    /* --- BFR (plan du 19/11) : synthese ; le detail est dans le menu « BFR » */
+
+    dessinerBfr: function (o) {
+        var me = this, c = me.corps('bfr');
+        if (!c) {
+            return;
+        }
+        if (!o || !o.success) {
+            me.erreur('bfr');
+            return;
+        }
+        var l = function (libelle, v, cle, signe) {
+            return '<tr><td>' + libelle + '</td><td class="tb-n" data-bfr="' + cle + '">' + (signe || '') + me.fmt(v) + '</td></tr>';
+        };
+        var jours = o.joursCalculable ? Number(o.jours).toLocaleString('fr-FR', {minimumFractionDigits: 1, maximumFractionDigits: 1}) + ' j'
+                : 'non calculable (CA HT nul)';
+        c.innerHTML = '<div style="display:flex;gap:16px;align-items:baseline"><div class="tb-v" style="font-size:22px" data-bfr="bfr">' + me.fmt(o.bfr) + '</div>'
+                + '<div class="tb-d">FCFA, soit <b data-bfr="jours">' + jours + '</b> de CA HT</div></div>'
+                + '<table style="margin-top:6px">' + l('Stock valorisé (achat)', o.stock.total, 'stock', '+ ')
+                + l('Créances clients', o.creances.total, 'creances', '+ ') + l('Dettes fournisseurs', o.dettes.total, 'dettes', '− ') + '</table>'
+                + '<div class="tb-note" style="margin-top:6px" data-bfr="mention">' + me.esc(o.mention) + ' ; dettes fiscales et sociales : '
+                + me.esc(o.dettes.nonSuivi) + '.</div><div class="tb-d">' + me.lien('bfr', 'Voir le détail →') + '</div>';
+    },
+
     /* --- encaissements */
 
     dessinerEncaissements: function (o) {
@@ -885,22 +972,28 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 + '<label>Renouvellements sous <input type="number" min="0" max="60" value="' + a.ren + '" data-p="ren"> jours</label>'
                 + '<label>Suggestions de commande clôturées depuis <input type="number" min="0" max="60" value="' + a.sug + '" data-p="sug"> jours</label>'
                 + '<label>Articles entrés non vendus depuis <input type="number" min="1" max="365" value="' + a.nv + '" data-p="nv"> jours</label>'
+                + '<label>Articles créés ces <input type="number" min="1" max="365" value="' + a.cr + '" data-p="cr"> derniers jours</label>'
                 + '<div class="tb-note">Enregistré pour votre compte. La période des ruptures vaut aussi pour la tuile « Ruptures ».</div></div>'
                 + '<table>' + ligne('data-liste="ruptures"', 'Rupture', 'p-r', '<b>' + me.fmt(o.ruptures.produits) + '</b> produits à zéro, dont <b>' + me.fmt(o.ruptures.vendusRecemment)
                         + '</b> vendus ces <b>' + a.rup + '</b> derniers jours')
                 + ligne('data-liste="peremptions"', 'Péremption', 'p-a', '<b>' + me.fmt(o.peremptions.lots) + '</b> lots périment sous <b>' + a.per + '</b> mois ('
                         + (Math.round(o.peremptions.valeurAchat / 1e5) / 10).toLocaleString('fr-FR') + ' M)')
-                + ligne(menuOu('reservemanager'), 'Sugg. réserve', 'p-b', '<b>' + me.fmt(o.suggestionsReserve) + '</b> suggestions de réserve à traiter')
-                + ligne('data-liste="rayon"', 'Sugg. rayon', 'p-b', '<b>' + me.fmt(o.suggestionsRayon) + '</b> suggestions de rayon à traiter')
+                /* demande 60 : compteurs absents de la reponse sans le droit « Voir les suggestions de reserve » */
+                + (o.suggestionsReserve === undefined ? '' : ligne(menuOu('reservemanager'), 'Sugg. réserve', 'p-b', '<b>' + me.fmt(o.suggestionsReserve) + '</b> suggestions de réserve à traiter'))
+                + (o.suggestionsRayon === undefined ? '' : ligne('data-liste="rayon"', 'Sugg. rayon', 'p-b', '<b>' + me.fmt(o.suggestionsRayon) + '</b> suggestions de rayon à traiter'))
                 + ligne(menuOu('i_sugg_manager'), 'Sugg. commande', 'p-v', '<b>' + me.fmt(o.suggestionsCommande.cloturees) + '</b> suggestions de commande clôturées depuis <b>'
                         + a.sug + '</b> j, non commandées')
                 + ligne(menuOu('ordonnanceclient'), 'Renouvellement', 'p-g', '<b>' + me.fmt(o.renouvellements.patients) + '</b> ordonnances à renouveler sous <b>' + a.ren + '</b> j')
-                + ligne(menuOu('venteavoirmanager'), 'Avoirs', 'p-a', '<b>' + me.fmt(o.avoirs) + '</b> ventes en avoir en cours')
+                /* retours du 22/11 (lot 10) : les avoirs en cours s'ouvrent dans une fenetre, au-dessus du tableau de bord */
+                + ligne(me.menu('venteavoirmanager') ? 'data-avoirs="' + me.esc(o.avoirsDepuis || '') + '"' : '', 'Avoirs', 'p-a', '<b>' + me.fmt(o.avoirs) + '</b> ventes en avoir en cours')
                 + ligne('data-liste="negatifs"', 'Stock négatif', 'p-r', '<b>' + me.fmt(o.negatifs) + '</b> articles en stock négatif')
                 /* retours du 06/10 (4) : articles commandes (entres en stock) et jamais vendus depuis */
                 + ligne('data-liste="nonvendus"', 'Entrés non vendus', 'p-a', '<b>' + me.fmt((o.nonVendus || {}).produits || 0) + '</b> articles entrés depuis <b>'
-                        + a.nv + '</b> j et pas vendus depuis') + '</table>'
-                + '<div class="tb-note" style="margin-top:6px">Ruptures, péremptions, rayon, stock négatif, entrés non vendus : clic → liste des produits. Autres lignes : ouvre le menu.</div>';
+                        + a.nv + '</b> j et pas vendus depuis')
+                /* retour du 22/11 (lot 9) : articles crees sur la periode, liste et impression au clic */
+                + (o.crees === undefined ? '' : ligne('data-liste="crees"', 'Articles créés', 'p-v', '<b>' + me.fmt(o.crees.produits || 0) + '</b> articles créés ces <b>'
+                        + (o.crees.jours || a.cr) + '</b> derniers jours')) + '</table>'
+                + '<div class="tb-note" style="margin-top:6px">Ruptures, péremptions, rayon, stock négatif, entrés non vendus, articles créés : clic → liste des produits. Autres lignes : ouvre le menu.</div>';
     },
 
     /* --- carte d'affluence (retour du 24/10) : ventes par jour et par heure, semaine choisie avec ◀ ▶ */
@@ -974,6 +1067,29 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         c.innerHTML = html;
     },
 
+    /* --- frequentation : date au choix (plan du 21/11) : ◀ Veille, calendrier, Aujourd'hui. La semaine affichee va du
+       lundi au jour choisi ; la semaine precedente suit. Jamais apres aujourd'hui. */
+
+    dateFreqCourante: function () {
+        return this.dateFreq || this.jour();
+    },
+
+    outilsDateFreq: function () {
+        var me = this, d = me.dateFreqCourante(), auj = me.jour();
+        return '<span class="tb-freq-date" data-freqdate="1"><span class="tb-seg"><button data-fd="veille" title="Jour précédent">◀ Veille</button></span> '
+                + '<input type="date" class="tb-select" data-freqjour="1" title="Date de la fréquentation" value="' + d + '" max="' + auj + '"> '
+                + (d === auj ? '<span class="tb-note">aujourd\'hui</span>' : '<span class="tb-lien" data-fd="aujourdhui">Aujourd\'hui</span>') + '</span>';
+    },
+
+    choisirDateFreq: function (valeur) {
+        var me = this, auj = me.jour();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur || '') || !Ext.Date.parse(valeur, 'Y-m-d')) {
+            return;
+        }
+        me.dateFreq = valeur >= auj ? null : valeur;
+        me.chargerCarte('frequentation');
+    },
+
     /* --- frequentation (retours du 06/10) : ventes par tranche de 2 h, semaine precedente / semaine en cours */
 
     dessinerFrequentation: function () {
@@ -992,7 +1108,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             out.innerHTML = '<select class="tb-select" data-tranche="1" title="Tranche horaire">' + [1, 2, 3, 4, 5, 6].map(function (n) {
                 return '<option value="' + n + '"' + (n === pas ? ' selected' : '') + '>Tranche de ' + n + ' h</option>';
             }).join('') + '</select> <span class="tb-seg" data-seg="freq"><button data-v="moyenne" class="' + (moy ? 'on' : '') + '">Moyenne par jour</button>'
-                    + '<button data-v="total" class="' + (moy ? '' : 'on') + '">Total de la semaine</button></span>';
+                    + '<button data-v="total" class="' + (moy ? '' : 'on') + '">Total de la semaine</button></span> ' + me.outilsDateFreq();
         }
         /* Ventes par heure (24 cases) regroupees par tranche de « pas » heures ; repli sur les tranches de 2 h. */
         var regrouper = function (sem) {
@@ -1026,14 +1142,14 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         var etiquette = function (i) {
             return (i * pas) + 'h-' + Math.min(24, i * pas + pas) + 'h';
         };
-        /* Tranches affichees : celles qui ont eu au moins une vente sur l'une des deux semaines. */
-        var tranches = [];
+        /* Plan du 21/11, point 2 : toute la journee est representee, de 0 h a 24 h, tranches sans vente comprises (avant :
+           seules les tranches avec au moins une vente etaient dessinees, 0-6 h et 22-24 h disparaissaient). */
+        var tranches = [], venteSurDeuxSemaines = false;
         for (var i = 0; i < p.ventes.length; i++) {
-            if ((p.ventes[i] || 0) + (s.ventes[i] || 0) > 0) {
-                tranches.push(i);
-            }
+            tranches.push(i);
+            venteSurDeuxSemaines = venteSurDeuxSemaines || (p.ventes[i] || 0) + (s.ventes[i] || 0) > 0;
         }
-        if (!tranches.length) {
+        if (!venteSurDeuxSemaines) {
             c.innerHTML = '<div class="tb-attente">Aucune vente sur les deux semaines.</div>';
             return;
         }
@@ -1062,7 +1178,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             var ev = v0 > 0 ? Math.round((v1 / v0 - 1) * 100) : null;
             svg += '<rect x="' + (x0 - lb - 1) + '" y="' + Y(v0) + '" width="' + lb + '" height="' + (h - pb - Y(v0)) + '" rx="3" fill="#9fb3c8"><title>Semaine précédente, '
                     + etiquette(i) + ' : ' + nb(v0) + partCa(p, i) + '</title></rect>';
-            svg += '<rect x="' + (x0 + 1) + '" y="' + Y(v1) + '" width="' + lb + '" height="' + (h - pb - Y(v1)) + '" rx="3" fill="#0891b2"><title>Semaine en cours, '
+            svg += '<rect x="' + (x0 + 1) + '" y="' + Y(v1) + '" width="' + lb + '" height="' + (h - pb - Y(v1)) + '" rx="3" fill="#0891b2"><title>' + (me.dateFreq ? 'Semaine du jour choisi, ' : 'Semaine en cours, ')
                     + etiquette(i) + ' : ' + nb(v1) + partCa(s, i) + '</title></rect>';
             svg += '<text x="' + (x0 - lb / 2 - 1) + '" y="' + (Y(v0) - 4) + '" font-size="10" fill="#5b6b7c" text-anchor="middle">' + nb(v0) + '</text>';
             svg += '<text x="' + (x0 + lb / 2 + 1) + '" y="' + (Y(v1) - 4) + '" font-size="10" font-weight="700" fill="#0e5f73" text-anchor="middle">' + nb(v1) + '</text>';
@@ -1078,7 +1194,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         };
         var totP = Ext.Array.sum(p.ventes), totS = Ext.Array.sum(s.ventes);
         c.innerHTML = svg + '<div class="tb-legende"><span><i style="background:#9fb3c8"></i>Semaine précédente (' + d(p.debut) + ' → ' + d(p.fin) + ') : <b>'
-                + me.fmt(totP) + '</b> ventes sur ' + p.jours + ' j</span><span><i style="background:#0891b2"></i>Semaine en cours (' + d(s.debut) + ' → ' + d(s.fin)
+                + me.fmt(totP) + '</b> ventes sur ' + p.jours + ' j</span><span><i style="background:#0891b2"></i>' + (me.dateFreq ? 'Semaine du jour choisi' : 'Semaine en cours') + ' (' + d(s.debut) + ' → ' + d(s.fin)
                 + ') : <b>' + me.fmt(totS) + '</b> ventes sur ' + s.jours + ' j</span><span>' + (moy ? 'Moyenne par jour de vente ; % : évolution de la semaine en cours'
                 : 'Total de chaque semaine (la semaine en cours n\'est pas terminée)') + '</span></div>';
     },
@@ -1115,6 +1231,45 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                             + '<td><div class="tb-barre"><i style="width:' + (p[cle] * 100 / max) + '%;background:#1d4ed8"></i></div></td><td class="tb-n">' + me.fmt(p[autre]) + '</td>'
                             + '<td class="tb-n">' + me.fmt(p.marge) + '</td><td class="tb-n">' + String(p.taux).replace('.', ',') + ' %</td></tr>';
                 }).join('') + '</table><div class="tb-note" style="margin-top:6px">Marge = prix de vente HT − prix d\'achat × quantité, sur les ventes du mois.</div>';
+    },
+
+    /* --- plan du 19/11, point 13 : top 10 des marges du mois, « Voir plus » */
+
+    /** Lignes d'un tableau de produits par marge : #, produit, marge (barre), taux de marque, CA HT, quantite. */
+    lignesMarges: function (l, debut) {
+        var me = this, max = Ext.Array.max(Ext.Array.map(l, function (p) {
+            return Math.max(0, p.marge);
+        })) || 1;
+        return '<table class="tb-fixe tb-marges"><tr><th style="width:5%">#</th><th style="width:37%">Produit</th><th class="tb-n" style="width:13%">Marge</th>'
+                + '<th style="width:12%"></th><th class="tb-n" style="width:11%">Taux</th><th class="tb-n" style="width:13%">CA HT</th><th class="tb-n" style="width:9%">Qté</th></tr>'
+                + l.map(function (p, i) {
+                    return '<tr><td>' + ((debut || 0) + i + 1) + '</td><td class="tb-nom1" title="' + me.esc(p.libelle + (p.cip ? ' · ' + p.cip : '')) + '">' + me.esc(p.libelle)
+                            + '</td><td class="tb-n"><b>' + me.fmt(p.marge) + '</b></td><td><div class="tb-barre"><i style="width:' + (Math.max(0, p.marge) * 100 / max)
+                            + '%;background:#16a34a"></i></div></td><td class="tb-n">' + String(p.tauxMarque).replace('.', ',') + ' %</td><td class="tb-n">' + me.fmt(p.ht)
+                            + '</td><td class="tb-n">' + me.fmt(p.quantite) + '</td></tr>';
+                }).join('') + '</table>';
+    },
+
+    dessinerTopMarges: function () {
+        var me = this, o = me.donneesTopMarges, c = me.corps('topmarges');
+        if (!c) {
+            return;
+        }
+        if (!o || !o.success) {
+            me.erreur('topmarges');
+            return;
+        }
+        var out = me.outils('topmarges'), l = o.data || [];
+        if (out) {
+            out.innerHTML = '<span class="tb-lien" data-plus="topmarges">Voir plus →</span>';
+        }
+        if (!l.length) {
+            c.innerHTML = '<div class="tb-attente">Aucune vente ce mois-ci.</div>';
+            return;
+        }
+        c.innerHTML = me.lignesMarges(l.slice(0, 10)) + '<div class="tb-note" style="margin-top:6px">Marge = CA HT (remises et TVA déduites) − prix d\'achat '
+                + 'des produits vendus, du ' + String(o.debut || '').split('-').reverse().join('/') + ' au ' + String(o.fin || '').split('-').reverse().join('/')
+                + ' ; mêmes chiffres que Marges › Analyse.</div>';
     },
 
     /* --- TVA : la route de l'ecran « Statistique par TVA » (memes chiffres) */
@@ -1156,14 +1311,111 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         });
     },
 
+    /* ------------------------------------------------------------------ activite des equipes (plan avoir du 08/11, point 1) */
+
+    dessinerActivite: function (o) {
+        var me = this, c = me.corps('activite'), AE = testextjs.view.activiteequipes.ActiviteEquipes;
+        if (!c) {
+            return;
+        }
+        if (!o || !o.success || !o.data) {
+            me.erreur('activite');
+            return;
+        }
+        AE.styles();
+        var out = me.outils('activite');
+        if (out) {
+            out.innerHTML = '<span class="tb-lien" data-activite="1">Détail →</span>';
+        }
+        /* quatre reperes et une ligne d'alerte : pas de grand vide sous la carte (hauteur minimale commune de 300 px) */
+        c.style.minHeight = '0';
+        c.innerHTML = '<div class="tb-clic tb-activite" data-activite="1" title="Ouvrir le détail : mêmes cartes que le menu Activité des équipes">'
+                + AE.htmlResume(o.data.resume) + me.htmlActivitePlus(o.data) + '</div>';
+    },
+
+    /**
+     * Plan du 09/11, point 6 : tuiles de plus sur la carte Activite (raccourci avant le clic sur le detail), memes
+     * chiffres que le menu : preventes perdues (annulees + abandonnees), ventes annulees, BL entres et part saisie a
+     * J+2 ou plus, CA conseille (rempli a l'arrivee de l'indicateur Conseil). Meme style que les reperes, sans cadre
+     * de couleur.
+     */
+    htmlActivitePlus: function (d) {
+        var me = this, N = function (v) {
+            return me.fmt(Math.round(Number(v) || 0));
+        };
+        var ind = {};
+        Ext.each(d.indicateurs || [], function (i) {
+            ind[i.code] = i;
+        });
+        var perdues = 0, total = 0;
+        Ext.each(d.preventes || [], function (p) {
+            perdues += (Number(p.annulees) || 0) + (Number(p.abandonnees) || 0);
+            total += Number(p.total) || 0;
+        });
+        var v = function (c) {
+            return ind[c] ? Number(ind[c].valeur) || 0 : 0;
+        };
+        /* sans cadre colore (proposition du 09/11) : bordure fine grise, quelle que soit la valeur */
+        var tuile = function (code, libelle, valeur, detail, nombre) {
+            return '<div class="ae-rep" data-rep="' + code + '" data-v="' + nombre + '"><div class="l">' + me.esc(libelle)
+                    + '</div><div class="v">' + valeur + '</div><div class="d">' + detail + '</div></div>';
+        };
+        return '<div class="ae-reps tb-activite-plus">'
+                + tuile('PREVENTES_PERDUES', 'Préventes perdues', N(perdues), 'sur ' + N(total) + ' préventes'
+                        + (total ? ' (' + (Math.round(perdues * 1000 / total) / 10).toLocaleString('fr-FR') + ' %)' : ''), perdues)
+                + tuile('ANNULATIONS', 'Ventes annulées', N(v('ANNULATIONS')), 'annulées dans la journée', v('ANNULATIONS'))
+                + tuile('BL', 'BL entrés', N(v('BL')), v('BL') ? (v('BL_RETARD').toLocaleString('fr-FR') + ' % saisis à J+2 ou plus') : 'aucun BL clôturé', v('BL'))
+                + tuile('CONSEIL', 'CA conseillé', '…', 'ventes avec un conseil', '')
+                + '</div>';
+    },
+
+    /** Plan du 09/11, point 6 : tuile « CA conseille » de la carte Activite (indicateur Conseil du menu). */
+    dessinerConseil: function (o) {
+        var me = this, c = me.corps('activite'), t = c && c.querySelector('[data-rep="CONSEIL"]');
+        if (!t) {
+            return;
+        }
+        var x = o && o.success && o.data && o.data.CONSEIL ? o.data.CONSEIL.total || {} : null;
+        t.setAttribute('data-v', x ? Number(x.caConseille) || 0 : '');
+        t.querySelector('.v').innerHTML = x ? me.fmt(Number(x.caConseille) || 0) : '—';
+        t.querySelector('.d').innerHTML = x ? me.fmt(Number(x.conseils) || 0) + ' conseil' + ((Number(x.conseils) || 0) > 1 ? 's' : '') + ', '
+                + me.fmt(Number(x.ventesConseillees) || 0) + ' vente' + ((Number(x.ventesConseillees) || 0) > 1 ? 's' : '') : 'indisponible';
+    },
+
+    /** Fenetre de consultation : le composant du menu, onglet Analyses seul, periode du jour (Hier, 3 jours, 1 semaine). */
+    ouvrirActivite: function () {
+        var me = this, vue = Ext.getBody().getViewSize(), pied = [];
+        if (me.menu('activiteequipes')) {
+            pied.push({text: 'Ouvrir le menu Activité des équipes', itemId: 'tbActiviteMenu', cls: 'fen-btn-principal', handler: function (b) {
+                    b.up('window').close();
+                    me.ouvrirMenu('activiteequipes');
+                }});
+        }
+        pied.push({text: 'Fermer', itemId: 'tbActiviteFermer', cls: 'fen-btn', handler: function (b) {
+                b.up('window').close();
+            }});
+        Ext.create('Ext.window.Window', {
+            title: 'Activité des équipes', itemId: 'tbActiviteFenetre', modal: true, layout: 'fit', cls: 'tb-fenetre fen-theme',
+            width: Math.min(1400, vue.width - 40), height: vue.height - 60,
+            items: [{xtype: 'activiteequipes', modeFenetre: true, dateReference: Ext.Date.parse(me.jour(), 'Y-m-d')}], buttons: pied
+        }).show();
+    },
+
     /* ------------------------------------------------------------------ fenetres de consultation */
 
-    fenetre: function (titre, html, menu) {
+    fenetre: function (titre, html, menu, imprimer) {
         var me = this;
         var pied = menu && me.menu(menu.xtype) ? [{text: menu.texte, cls: 'fen-btn-principal', handler: function (b) {
                     b.up('window').close();
-                    me.ouvrirMenu(menu.xtype);
+                    me.ouvrirMenu(menu.xtype, menu.donnees);
                 }}] : [];
+        /* plan du 21/11 : impression de la liste (PDF ouvert dans un onglet, dans le clic) */
+        if (imprimer) {
+            pied.push({text: 'Imprimer', itemId: 'tbImprimerListe', cls: 'fen-btn', icon: 'resources/images/icons/fam/printer.png',
+                tooltip: 'Imprimer la liste complète (PDF)', handler: function () {
+                    window.open(imprimer, '_blank');
+                }});
+        }
         pied.push({text: 'Fermer', cls: 'fen-btn', handler: function (b) {
                 b.up('window').close();
             }});
@@ -1175,6 +1427,16 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
 
     voirPlus: function (cle) {
         var me = this, j = me.jour();
+        if (cle === 'topmarges') {
+            me.lire('../api/v1/tableau-bord/top-marges', {date: j, limite: 0}, function (o) {
+                var l = o && o.success ? o.data || [] : [];
+                me.fenetre('Produits qui apportent le plus de marge (mois)', l.length ? me.lignesMarges(l)
+                        + '<div class="tb-note" style="margin-top:8px">' + l.length + ' produit(s) sur ' + me.fmt(o.nombreProduits) + ' vendu(s), du '
+                        + String(o.debut).split('-').reverse().join('/') + ' au ' + String(o.fin).split('-').reverse().join('/') + '.</div>'
+                        : '<div class="tb-attente">Aucune donnée.</div>', {xtype: 'margeproducts', texte: 'Ouvrir les marges'});
+            });
+            return;
+        }
         var def = {
             grossistes: ['Achats par grossiste (mois)', '../api/v1/tableau-bord/grossistes'],
             emplacements: [me.prefs.empl === 'famille' ? 'CA par famille (mois)' : 'CA par emplacement (mois)', '../api/v1/tableau-bord/emplacements'],
@@ -1199,8 +1461,47 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         });
     },
 
+    /** Retour du 22/11 (lot 9) : articles crees sur la periode (fenetre, impression de la liste complete). */
+    listeCrees: function () {
+        var me = this, a = me.alertesPrefs();
+        me.lire('../api/v1/tableau-bord/alertes/crees', {cr: a.cr, limite: 500}, function (o) {
+            var l = o && o.success ? o.data || [] : [];
+            /* retours du 23/11 : date et heure sur une seule ligne, nom de l'auteur entier en infobulle */
+            var t = '<tr><th style="width:31%">Produit</th><th style="width:13%">CIP</th><th style="width:17%;white-space:nowrap">Créé le</th><th>Créé par</th><th>Grossiste</th><th class="tb-n" style="width:9%">Prix</th></tr>'
+                    + l.map(function (x) {
+                        return '<tr><td class="tb-nom1" title="' + me.esc(x.libelle) + '">' + me.esc(x.libelle) + '</td><td class="tb-nom1" title="' + me.esc(x.cip) + '">' + me.esc(x.cip) + '</td><td class="tb-cree-le" style="white-space:nowrap">'
+                                + me.esc(x.creeLe) + '</td><td class="tb-nom1"' + (x.creePar ? ' title="' + me.esc(x.creePar) + '">' + me.esc(x.creePar) : '><span class="tb-note">—</span>')
+                                + '</td><td class="tb-nom1" title="' + me.esc(x.grossiste) + '">' + me.esc(x.grossiste) + '</td><td class="tb-n">' + me.fmt(x.prix) + '</td></tr>';
+                    }).join('');
+            var total = o && o.success ? o.nombre || 0 : 0;
+            me.fenetre('Articles créés ces ' + a.cr + ' derniers jours (' + total + ')', '<table class="tb-fixe">' + t + '</table>'
+                    + (total > l.length ? '<div class="tb-note" style="margin-top:8px">Les ' + l.length + ' plus récents ; l\'impression donne la liste complète.</div>' : '')
+                    + (l.length ? '' : '<div class="tb-attente">Aucun produit.</div>'),
+                    {xtype: 'famillemanager', texte: 'Ouvrir la fiche article'}, '../api/v1/tableau-bord/alertes/crees/pdf?cr=' + encodeURIComponent(a.cr));
+        });
+    },
+
+    /*
+     * Retours du 22/11 (lot 10) : la liste des avoirs (venteavoirmanager) dans une fenetre modale, sur l'onglet des
+     * avoirs en cours, depuis le plus ancien d'entre eux (depuis : AAAA-MM-JJ) jusqu'a aujourd'hui : elle montre les
+     * ventes que l'alerte compte. « Rappeler avoir » ferme la fenetre et ouvre la vente.
+     */
+    ouvrirAvoirs: function (depuis) {
+        var debut = depuis ? Ext.Date.parse(depuis, 'Y-m-d') : null;
+        Ext.create('Ext.window.Window', {
+            title: 'Liste des avoirs en cours', itemId: 'tbAvoirsFenetre', modal: true, layout: 'fit', cls: 'tb-fenetre fen-theme',
+            width: Math.min(Ext.Element.getViewportWidth() - 40, 1300), height: Math.min(Ext.Element.getViewportHeight() - 40, 640),
+            maximizable: true, constrain: true,
+            items: [{xtype: 'venteavoirmanager', debutPeriode: debut, title: null, header: false, frame: false, width: null, minHeight: null}]
+        }).show();
+    },
+
     listeAlerte: function (type) {
         var me = this, a = me.alertesPrefs();
+        if (type === 'crees') {
+            me.listeCrees();
+            return;
+        }
         me.lire('../api/v1/tableau-bord/alertes/liste', {type: type, per: a.per, rup: a.rup, nv: a.nv, limite: 500}, function (o) {
             var l = o && o.success ? o.data : [], t;
             var date = function (d) {
@@ -1215,6 +1516,15 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                         }).join('');
                 me.fenetre('Produits en rupture (' + l.length + ')', '<table class="tb-fixe">' + t + '</table><div class="tb-note" style="margin-top:8px">Stock à zéro, vendus sur les 90 derniers jours.</div>',
                         {xtype: 'i_sugg_manager', texte: 'Ouvrir les suggestions de commande'});
+            } else if (type === 'tauxRupture') {
+                t = '<tr><th style="width:50%">Produit</th><th>CIP</th><th class="tb-n">Vendus</th><th class="tb-n">Mois vendus</th><th class="tb-n">Stock rayon</th></tr>'
+                        + l.map(function (x) {
+                            return '<tr><td class="tb-nom1" title="' + me.esc(x.libelle) + '">' + me.esc(x.libelle) + '</td><td>' + me.esc(x.cip) + '</td><td class="tb-n">'
+                                    + me.fmt(x.vendus) + '</td><td class="tb-n">' + me.fmt(x.moisVendus) + '</td><td class="tb-n">' + me.fmt(x.rayon) + '</td></tr>';
+                        }).join('');
+                me.fenetre('Produits fréquents à stock nul (' + l.length + ')', '<table class="tb-fixe">' + t + '</table><div class="tb-note" style="margin-top:8px">'
+                        + 'Ceux que compte le taux de rupture, du plus vendu au moins vendu ; même liste que « En rupture (vendus fréquemment) » du menu Prévision.</div>',
+                        {xtype: 'i_sugg_manager', texte: 'Ouvrir les suggestions de commande'});
             } else if (type === 'nonvendus') {
                 t = '<tr><th style="width:44%">Produit</th><th>CIP</th><th>Entré le</th><th class="tb-n">Qté entrée</th><th>Grossiste</th></tr>' + l.map(function (x) {
                     return '<tr><td class="tb-nom1" title="' + me.esc(x.libelle) + '">' + me.esc(x.libelle) + '</td><td>' + me.esc(x.cip) + '</td><td>' + date(x.entree)
@@ -1228,7 +1538,8 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     return '<tr><td class="tb-nom1" title="' + me.esc(x.libelle) + '">' + me.esc(x.libelle) + '</td><td>' + me.esc(x.cip) + '</td><td class="tb-n tb-baisse">'
                             + me.fmt(x.quantite) + '</td><td class="tb-nom1">' + me.esc(x.emplacement) + '</td></tr>';
                 }).join('');
-                me.fenetre('Articles en stock négatif (' + l.length + ')', '<table class="tb-fixe">' + t + '</table>', {xtype: 'etatstock', texte: 'Ouvrir l\'état du stock'});
+                me.fenetre('Articles en stock négatif (' + l.length + ')', '<table class="tb-fixe">' + t + '</table>', {xtype: 'etatstock', texte: 'Ouvrir l\'état du stock', donnees: {stock: 'negatif'}}, /* plan du 21/11, point 2 : negatifs deja filtres */
+                        '../api/v1/tableau-bord/alertes/negatifs/pdf');
             } else if (type === 'peremptions') {
                 t = '<tr><th style="width:46%">Produit</th><th>CIP</th><th>Lot</th><th>Péremption</th><th class="tb-n">Qté</th></tr>' + l.map(function (x) {
                     return '<tr><td class="tb-nom1" title="' + me.esc(x.libelle) + '">' + me.esc(x.libelle) + '</td><td>' + me.esc(x.cip) + '</td><td>' + me.esc(x.lot) + '</td><td>'
@@ -1342,6 +1653,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         var me = this, racine = me.body.dom;
         racine.addEventListener('change', function (e) {
             var t = e.target;
+            if (t.hasAttribute('data-freqjour')) {
+                me.choisirDateFreq(t.value);
+                return;
+            }
             if (t.hasAttribute('data-tranche')) {
                 /* Retours du 06/10 (2) : tranche de 1 a 6 h, la vue est regroupee sans relire la base */
                 me.prefs.tranche = parseInt(t.value, 10) || 2;
@@ -1422,6 +1737,14 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             if (me.edition) {
                 return;
             }
+            if ((x = cible('[data-fd]'))) {
+                if (x.getAttribute('data-fd') === 'aujourdhui') {
+                    me.choisirDateFreq(me.jour());
+                } else {
+                    me.choisirDateFreq(Ext.Date.format(Ext.Date.add(Ext.Date.parse(me.dateFreqCourante(), 'Y-m-d'), Ext.Date.DAY, -1), 'Y-m-d'));
+                }
+                return;
+            }
             if ((x = cible('[data-aff]'))) {
                 var aff = x.getAttribute('data-aff');
                 if (!x.disabled && aff !== 'libelle') {
@@ -1463,6 +1786,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 me.dessinerEncaissements(me.donneesEnc);
                 return;
             }
+            if (cible('[data-activite]')) {
+                me.ouvrirActivite();
+                return;
+            }
             if ((x = cible('[data-plus]'))) {
                 me.voirPlus(x.getAttribute('data-plus'));
                 return;
@@ -1473,6 +1800,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             }
             if ((x = cible('[data-liste]'))) {
                 me.listeAlerte(x.getAttribute('data-liste'));
+                return;
+            }
+            if ((x = cible('[data-avoirs]'))) {
+                me.ouvrirAvoirs(x.getAttribute('data-avoirs'));
                 return;
             }
             if ((x = cible('[data-menu]'))) {

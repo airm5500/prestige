@@ -53,6 +53,52 @@ public interface GenerateTicketService {
 
     List<String> generateDataSeller(TPreenregistrement p);
 
+    /** Ticket de reimpression de la vente, construit sans l'imprimer (tests de rapprochement du 05/11). */
+    List<rest.service.ticket.TicketDocument> apercuTicketVo(String id) throws JSONException;
+
+    /**
+     * Pointage des bons (15/11) : le meme ticket, avec le detail de chaque ligne (prix de reference, taux, part) meme
+     * quand KEY_LIGNE_COMPTANT_VO vaut 0. Lecture seule, rien n'est imprime.
+     */
+    List<rest.service.ticket.TicketDocument> apercuTicketVoDetaille(String id) throws JSONException;
+
+    /**
+     * Ticket client combine (vente assurance + vente comptant liee) construit sans l'imprimer, par le meme chemin que
+     * la cloture (tests de rapprochement du cas 1). Vide sans vente liee.
+     */
+    List<rest.service.ticket.TicketDocument> apercuTicketCombine(String voId);
+
+    /**
+     * Plan du 19/11, point 8 : ticket de la vente modifiee (vente d'origine, vente modifiee, differences, reglement),
+     * imprime.
+     */
+    JSONObject imprimerTicketVenteModifiee(String id) throws JSONException;
+
+    /** Plan du 19/11, point 8 : le meme ticket, construit sans impression (apercu, rapprochement). */
+    List<rest.service.ticket.TicketDocument> apercuTicketVenteModifiee(String id) throws JSONException;
+
+    /**
+     * Tickets de la premiere impression d'une vente assurance (appel de l'ecran apres la cloture, avec ses parametres),
+     * construits sans les imprimer : test de la monnaie des ventes liees du 08/11.
+     */
+    List<rest.service.ticket.TicketDocument> apercuTicketVoCloture(ClotureVenteParams clotureVenteParams)
+            throws JSONException;
+
+    /** Idem pour une vente au comptant (tests de rapprochement des promotions, audit 05 PR-01). */
+    List<rest.service.ticket.TicketDocument> apercuTicketVno(String id) throws JSONException;
+
+    /**
+     * Demande 63 : tickets d'une vente ({@code vno}, {@code vo}) ou d'une prevente ({@code prevente}), dans l'ordre
+     * d'impression, construits comme la reimpression du poste, au modele et aux reglages de la largeur {@code papierMm}
+     * (58 ou 80), sans rien envoyer a l'imprimante. Liste vide pour un type inconnu.
+     */
+    List<rest.service.ticket.TicketDocument> documentsTicket(String type, String id, int papierMm) throws JSONException;
+
+    /** Reglages appliques par {@link #documentsTicket} a ce modele et cette largeur (toujours le nouveau modele). */
+    rest.service.ticket.ReglagesTicket reglagesImage(rest.service.ticket.ModeleTicket modele, int papierMm);
+
+    List<rest.service.ticket.TicketDocument> apercuTicketReglementDiffere(String idDossier) throws JSONException;
+
     List<String> generateDataVenteSupprime(TPreenregistrement p);
 
     List<String> generateDataTiersPayant(TPreenregistrement p);
@@ -73,6 +119,12 @@ public interface GenerateTicketService {
 
     JSONObject printReglementFacture(String lgDossierReglementId, TUser user);
 
-    void sendToSms(Params params) throws JSONException;
+    /** Plan du 21/11, point 8.1 : renvoie l'etat de l'envoi (« Envoyé », « Échec », « Non envoyé : motif »). */
+    String sendToSms(Params params) throws JSONException;
+
+    /**
+     * Plan du 08/11, point 19 : ticket Z par WhatsApp (numero du SMS, texte seul) ; success, simule, statut, message.
+     */
+    JSONObject sendToWhatsApp(Params params);
 
 }

@@ -128,10 +128,25 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
         me.getSalesItem().destroy();
     },
     onUpdateClientOrTp: function (view, rowIndex, colIndex, item, e, rec, row) {
+        const me = this;
         if (rec.get('intPRICE') > 0 && !rec.get('cancel') && rec.get('modificationClientTp')) {
-            Ext.create('testextjs.view.vente.user.UpdateVenteClientTpForm', {venteId: rec.get('lgPREENREGISTREMENTID')}).show();
+            /* plan du 19/11, point 7 : apres l'enregistrement, retour a la recherche telle qu'elle etait (periode,
+               criteres, page) : la liste est relue sur place, sans naviguer (avant : la vue etait rouverte a zero) */
+            Ext.create('testextjs.view.vente.user.UpdateVenteClientTpForm', {venteId: rec.get('lgPREENREGISTREMENTID'),
+                onSaved: function () {
+                    me.rechargerRecherche();
+                }}).show();
         }
 
+    },
+    /* plan du 19/11, point 7 : relit la liste avec les criteres affiches, sur la meme page */
+    rechargerRecherche: function () {
+        const me = this, grille = me.getVentemanagerGrid();
+        if (!grille || grille.isDestroyed || grille.destroyed) {
+            return;
+        }
+        const store = grille.getStore();
+        store.loadPage(store.currentPage || 1, {params: me.criteres()});
     },
     onUpdateVenteDate: function (view, rowIndex, colIndex, item, e, rec, row) {
         if (rec.get('intPRICE') > 0 && !rec.get('cancel') && rec.get('modificationVenteDate') && rec.get('strTYPEVENTE') === "VO") {
@@ -158,36 +173,128 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
     },
     onEdite: function (view, rowIndex, colIndex, item, e, rec, row) {
         if (rec.get('intPRICE') > 0 && !rec.get('cancel') && rec.get('modification')) {
-            /* demande du 28/10 (point 7) : la liste est rouverte avec ces criteres si la modification est refusee */
-            this.filtresRetour = this.etatFiltres();
-            const data = {'isEdit': true, 'record': rec.data, 'isDevis': false, 'categorie': 'COPY'};
+            this.ouvrirModification(rec, e && e.getTarget ? e.getTarget() : null);
+        }
+    },
+    /* plan du 08/11, point 18 : la vente est d'abord verifiee (facturee : message, pas de motif demande) ; le motif est
+       ensuite choisi dans un menu ancre sur l'icone, garde (en cours), puis l'ecran de vente s'ouvre */
+    ouvrirModification: function (rec, cible) {
+        /* demande du 28/10 (point 7) : la liste est rouverte avec ces criteres si la modification est refusee */
+        this.filtresRetour = this.etatFiltres();
+        /* plan du 19/11, point 7 : apres la vente modifiee (cloturee), retour a « Ventes terminées » avec ces criteres
+           (avant : l'ecran de vente restait ouvert, vide) */
+        this.modifierVente(rec.get('lgPREENREGISTREMENTID'), cible, {record: rec.data,
+            retour: {xtype: 'ventemanager', data: {retourModification: true}}});
+    },
+    /* Demande du 15/11 : la meme modification, lancee aussi depuis le pointage des bons (pas une nouvelle
+       fonctionnalite). options : record (donnees de la vente), retour {xtype, data} (ecran rouvert apres la
+       modification ou son abandon), refus (fonction qui affiche le refus a la place de la boite de message). */
+    modifierVente: function (venteId, cible, options) {
+        const me = this, opt = options || {};
+        {
+            const data = {'isEdit': true, 'record': opt.record || {lgPREENREGISTREMENTID: venteId}, 'isDevis': false, 'categorie': 'COPY'};
+            if (opt.retour) {
+                data.retour = opt.retour;
+            }
             const xtype = "doventemanager";
+            const rec = {get: function (k) {
+                    return k === 'lgPREENREGISTREMENTID' ? venteId : data.record[k];
+                }};
             /* demande du 29/10 (point 5) : vente facturee (ou differe regle) : le motif s'affiche, l'ecran de vente ne
                s'ouvre pas */
             Ext.Ajax.request({
                 method: 'GET',
-                url: '../api/v1/vente/modifiable/' + rec.get('lgPREENREGISTREMENTID'),
+                url: '../api/v1/vente/modifiable/' + venteId,
                 success: function (response) {
                     const r = Ext.JSON.decode(response.responseText, true) || {};
                     if (r.success === false) {
+                        if (opt.refus) {
+                            opt.refus(r.msg || 'La vente ne peut pas être modifiée.');
+                            return;
+                        }
                         Ext.MessageBox.show({title: 'Modification impossible', width: 460, msg: Ext.String.htmlEncode(r.msg || ''),
                             buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING});
                         return;
                     }
-                    testextjs.app.getController('App').onRedirectTo(xtype, data);
+                    PrestigeMotifVente.choisir(cible, {titre: 'Motif de la modification'}, function (motif) {
+                        me.enregistrerMotifPuisOuvrir(rec, motif, xtype, data);
+                    });
                 },
                 failure: function () {
-                    testextjs.app.getController('App').onRedirectTo(xtype, data);
+                    /* verification indisponible : comportement d'avant (ouverture), le motif reste demande */
+                    PrestigeMotifVente.choisir(cible, {titre: 'Motif de la modification'}, function (motif) {
+                        me.enregistrerMotifPuisOuvrir(rec, motif, xtype, data);
+                    });
                 }
             });
         }
 
     },
+    /* Demande du 15/11 : l'ecran de vente (le meme, memes controles) dans une fenetre modale au-dessus de l'ecran qui
+       l'a lance (pointage des bons), qui reste charge derriere. La croix vaut « Retour » (copie supprimee) ; la cloture,
+       l'abandon ou le refus ferment la fenetre (VenteCtr.versListeApresModification) ; retour.apres est appele a la
+       fermeture. */
+    ouvrirEnFenetre: function (xtype, data) {
+        const Cls = Ext.ClassManager.get(Ext.ClassManager.getNameByAlias('widget.' + xtype));
+        const vue = new Cls({data: data});
+        if (window.PrestigeAffichage) {
+            window.PrestigeAffichage.appliquerSiConcerne(vue);
+        }
+        const taille = Ext.getBody().getViewSize();
+        const fenetre = Ext.create('Ext.window.Window', {
+            title: 'Modification de la vente' + (data.record && data.record.strREF ? ' ' + Ext.String.htmlEncode(data.record.strREF) : ''),
+            cls: 'prestige-fenetre-vente', modal: true, layout: 'fit', closable: true, resizable: false, draggable: false,
+            width: Math.max(900, taille.width - 30), height: Math.max(560, taille.height - 30),
+            onEsc: Ext.emptyFn, items: [vue]
+        });
+        data.retour.fenetreCmp = fenetre;
+        fenetre.on('beforeclose', function () {
+            if (fenetre.fermeParCode) {
+                return true;
+            }
+            /* croix : meme sortie que le bouton Retour de l'ecran de vente (la copie en attente est supprimee) */
+            testextjs.app.getController('VenteCtr').goBack();
+            return false;
+        });
+        fenetre.on('close', function () {
+            if (typeof data.retour.apres === 'function') {
+                data.retour.apres();
+            }
+        });
+        fenetre.show();
+        return fenetre;
+    },
+    enregistrerMotifPuisOuvrir: function (rec, motif, xtype, data) {
+        const me = this;
+        Ext.Ajax.request({
+            method: 'POST', url: '../api/v1/vente-motifs/modification/' + rec.get('lgPREENREGISTREMENTID'),
+            jsonData: {motifId: motif.motifId, commentaire: motif.commentaire},
+            success: function (rm) {
+                const m = Ext.JSON.decode(rm.responseText, true) || {};
+                if (m.success === false) {
+                    if (window.PrestigeToast) {
+                        PrestigeToast.afficher(m.msg || 'Motif refusé.', {niveau: 'erreur', titre: 'Modification de la vente'});
+                    }
+                    return;
+                }
+                if (data.retour && data.retour.fenetre) {
+                    me.ouvrirEnFenetre(xtype, data);
+                    return;
+                }
+                testextjs.app.getController('App').onRedirectTo(xtype, data);
+            },
+            failure: function () {
+                if (window.PrestigeToast) {
+                    PrestigeToast.afficher('Motif non enregistré : réessayer.', {niveau: 'erreur', titre: 'Modification de la vente'});
+                }
+            }
+        });
+    },
     testSuppression: function (view, rowIndex, colIndex, item, e, record, row) {
         const me = this;
         if (record.get('intPRICE') > 0) {
             if (record.get('beCancel') && !record.get('cancel')) {
-                me.onRemoveClick(record);
+                me.onRemoveClick(record, e && e.getTarget ? e.getTarget() : null);
             }
         }
     },
@@ -281,9 +388,25 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
         }
 
     },
+    /* plan du 19/11, point 8 : « ticket vente modifiée » sort le ticket de la modification (vente d'origine, vente
+       modifiee, differences, reglement) ; avant, le meme ticket que « Réimprimer le ticket » */
     printTicketR: function (view, rowIndex, colIndex, item, e, rec, row) {
-        const me = this;
-        me.onPrintTicket(rec.get('lgPREENREGISTREMENTID'), rec.get('lgTYPEVENTEID'), false);
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        Ext.Ajax.request({
+            method: 'POST',
+            url: '../api/v1/vente/ticket/modifiee/' + rec.get('lgPREENREGISTREMENTID'),
+            success: function (response) {
+                progress.hide();
+                const result = Ext.JSON.decode(response.responseText, true);
+                if (result && result.success === false && result.msg) {
+                    Ext.MessageBox.show({title: 'Ticket de la vente modifiée', width: 560, msg: Ext.String.htmlEncode(result.msg),
+                        buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.ERROR});
+                }
+            },
+            failure: function () {
+                progress.hide();
+            }
+        });
     },
     printTicket: function (view, rowIndex, colIndex, item, e, rec, row) {
         const me = this;
@@ -335,17 +458,19 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
 
         });
     },
-    onRemoveClick: function (rec) {
+    /* plan du 08/11, point 18 : motif obligatoire, choisi dans un menu ancre sur l'icone ; la confirmation se fait
+       dans le motif choisi (second clic), plus de fenetre « Voulez-Vous Annuler La Vente » */
+    onRemoveClick: function (rec, cible) {
         const me = this;
-        Ext.MessageBox.confirm('Message',
-                'Voulez-Vous Annuler La Vente',
-                function (btn) {
-                    if (btn === 'yes') {
+        PrestigeMotifVente.choisir(cible, {titre: 'Motif de l\'annulation', confirmer: 'Confirmer l\'annulation'},
+                function (motif) {
+                    {
                         let progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
                         Ext.Ajax.request({
                             timeout: 240000,
-                            method: 'GET',
-                            url: '../api/v1/vente/annulation/' + rec.get('lgPREENREGISTREMENTID'),
+                            method: 'POST',
+                            url: '../api/v1/vente-motifs/annulation/' + rec.get('lgPREENREGISTREMENTID'),
+                            jsonData: {motifId: motif.motifId, commentaire: motif.commentaire},
                             success: function (response)
                             {
                                 progress.hide();

@@ -64,7 +64,7 @@ function texteDuPdf(octets) {
     const vides = historiques.every((h) => h.endsWith('=0'));
     console.log('INFO  Tables d historique de mouvements ' + (vides ? 'vides (banc)' : 'remplies : constat du banc sans objet') + '  [' + historiques.join(' ') + ']');
 
-    await p.goto('http://localhost:8080/prestige/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
     await p.waitForURL('**/general/**', { timeout: 40000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
@@ -78,7 +78,7 @@ function texteDuPdf(octets) {
       Ext.ComponentQuery.query('pilotage #onglets')[0].items.items.map((o) => o.title));
     /* Le test porte sur les onglets de SA vague et sur leur place, pas sur un nombre total qui grandit. */
     ok('Les deux onglets de cette vague sont là, à leur place',
-      onglets[5] === 'Stock' && onglets[6] === 'Qualité–Exploitation' && onglets[0] === 'Synthèse',
+      onglets[5] === 'Stock' && onglets[6] === 'Exploitation' && onglets[0] === 'Synthèse',
       JSON.stringify(onglets));
 
     const changerOnglet = async (titre) => {
@@ -227,7 +227,7 @@ function texteDuPdf(octets) {
     }
 
     /* --------------------------------------------------------------- QUALITE */
-    await changerOnglet('Qualité–Exploitation');
+    await changerOnglet('Exploitation');
     const qualite = await p.evaluate(() => {
       const e = Ext.ComponentQuery.query('pilotage')[0];
       const tuiles = [];

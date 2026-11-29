@@ -111,6 +111,71 @@ public class CaisseRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    /**
+     * Plan du 19/11, point 15 : export CSV ou Excel de « Liste de caisse » et de « Visualiser la caisse ». Memes
+     * criteres et memes donnees que l'ecran (meme service), mais toute la periode et non la seule page affichee : les
+     * mouvements, puis les totaux par mode de reglement de la barre du bas.
+     */
+    @GET
+    @Path("listecaisse/export")
+    public Response exporterListeCaisse(@QueryParam("format") String format, @QueryParam("ecran") String ecran,
+            @QueryParam(value = "user") String lgUserId, @QueryParam(value = "reglement") String lgTypeReglementId,
+            @QueryParam(value = "startDate") String dtDateDebut, @QueryParam(value = "endDate") String dtDateFin,
+            @QueryParam(value = "startH") String hdebut, @QueryParam(value = "endH") String hfin,
+            @QueryParam("reglementLibelle") String reglementLibelle,
+            @QueryParam("utilisateurLibelle") String utilisateurLibelle) throws java.io.IOException {
+        TUser tu = getUser();
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        CaisseParamsDTO caisseParams = new CaisseParamsDTO();
+        caisseParams.setAll(true);
+        LocalDate debut = StringUtils.isEmpty(dtDateDebut) ? LocalDate.now() : LocalDate.parse(dtDateDebut);
+        LocalDate fin = StringUtils.isEmpty(dtDateFin) ? LocalDate.now() : LocalDate.parse(dtDateFin);
+        caisseParams.setStartDate(debut);
+        caisseParams.setEnd(fin);
+        if (!StringUtils.isEmpty(hdebut)) {
+            caisseParams.setStartHour(LocalTime.parse(hdebut));
+        }
+        if (!StringUtils.isEmpty(hfin)) {
+            caisseParams.setStartEnd(LocalTime.parse(hfin));
+        }
+        if (!StringUtils.isEmpty(lgTypeReglementId)) {
+            caisseParams.setTypeReglementId(lgTypeReglementId);
+        }
+        if (!StringUtils.isEmpty(lgUserId)) {
+            caisseParams.setUtilisateurId(lgUserId);
+        }
+        caisseParams.setEmplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        List<rest.service.v2.dto.VisualisationCaisseDTO> mouvements = listCaisseService.fetchAllExport(caisseParams);
+        /* comme l'ecran : sans mouvement, pas de totaux */
+        List<commonTasks.dto.SumCaisseDTO> totaux = mouvements.isEmpty() ? java.util.Collections.emptyList()
+                : listCaisseService.fetchSummary(caisseParams);
+        List<rest.report.excel.ListeCaisseExport.Ligne> lignes = rest.report.excel.ListeCaisseExport.lignes(mouvements,
+                totaux);
+        boolean visualisation = "visualisation".equalsIgnoreCase(ecran);
+        String nom = (visualisation ? "visualisation_caisse_" : "liste_caisse_") + debut + "_" + fin;
+        if ("csv".equalsIgnoreCase(format)) {
+            return Response.ok(rest.report.excel.ListeCaisseExport.csv(lignes), "text/csv; charset=UTF-8")
+                    .header("Content-Disposition", "attachment; filename=\"" + nom + ".csv\"").build();
+        }
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        List<String> criteres = new java.util.ArrayList<>();
+        criteres.add("Période : du " + debut.format(f) + (StringUtils.isEmpty(hdebut) ? "" : " " + hdebut) + " au "
+                + fin.format(f) + (StringUtils.isEmpty(hfin) ? "" : " " + hfin));
+        if (!StringUtils.isEmpty(lgTypeReglementId)) {
+            criteres.add("Type de règlement : "
+                    + (StringUtils.isEmpty(reglementLibelle) ? lgTypeReglementId : reglementLibelle));
+        }
+        if (!StringUtils.isEmpty(lgUserId)) {
+            criteres.add("Utilisateur : " + (StringUtils.isEmpty(utilisateurLibelle) ? lgUserId : utilisateurLibelle));
+        }
+        byte[] data = rest.report.excel.ListeCaisseExport.excel(lignes,
+                visualisation ? "Visualisation de la caisse" : "Liste de caisse", criteres);
+        return Response.ok(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                .header("Content-Disposition", "attachment; filename=\"" + nom + ".xlsx\"").build();
+    }
+
     @GET
     @Path("balancesalecash")
     public Response balanceCaisse(@QueryParam(value = "dtStart") String dtStart,
@@ -254,6 +319,17 @@ public class CaisseRessource {
         return Response.ok().entity(json.toString()).build();
     }
 
+    /** Plan du 12/11 : types de reglement actifs et leurs modes, pour la fenetre « Mouvement de caisse ». */
+    @GET
+    @Path("mvt-caisse/modes")
+    public Response modesMvtCaisse() {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok().entity(caisseService.modesMvtCaisse().toString()).build();
+    }
+
     @POST
     @Path("addmvtCaisse")
     public Response addMvtCaisse(MvtCaisseDTO caisseDTO) throws Exception {
@@ -278,6 +354,27 @@ public class CaisseRessource {
         }
         JSONObject json = caisseService.attribuerFondDeCaisse(id, tu, p.getValue());
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /**
+     * Plan du 14/11, point 5 : l'ecran unique « Ouverture / clôture de caisse » garde a chaque cote le droit de son
+     * ancien menu (P_SM_OUVERTURECAISSE pour l'ouverture, P_SM_CAISSE pour la cloture).
+     */
+    @GET
+    @Path("droits-ecran")
+    public Response droitsEcranCaisse() throws JSONException {
+        HttpSession hs = servletRequest.getSession();
+        TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        @SuppressWarnings("unchecked")
+        List<TPrivilege> privileges = (List<TPrivilege>) hs.getAttribute(Constant.USER_LIST_PRIVILEGE);
+        boolean ouverture = privileges != null && DateConverter.hasAuthorityByName(privileges, "P_SM_OUVERTURECAISSE");
+        boolean cloture = privileges != null && DateConverter.hasAuthorityByName(privileges, "P_SM_CAISSE");
+        return Response.ok().entity(
+                new JSONObject().put("success", true).put("ouverture", ouverture).put("cloture", cloture).toString())
+                .build();
     }
 
     @POST
@@ -435,7 +532,9 @@ public class CaisseRessource {
 
     @GET
     @Path("ca/ug")
-    public Response ugs(@QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd) {
+    public Response ugs(@QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "query") String query, @DefaultValue("0") @QueryParam(value = "start") int start,
+            @DefaultValue("0") @QueryParam(value = "limit") int limit) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -447,8 +546,60 @@ public class CaisseRessource {
             dtEn = LocalDate.parse(dtEnd);
         } catch (Exception e) {
         }
-        JSONObject json = caisseService.venteUg(dtSt, dtEn, null);
+        // plan du 06/11, point 13 : recherche (CIP, nom, reference) et vraie pagination
+        JSONObject json = caisseService.venteUg(dtSt, dtEn, StringUtils.trimToNull(query), start, limit);
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /** Plan du 06/11, point 13 : impression des ventes en unites gratuites, avec le vendeur, comme l'ecran. */
+    @GET
+    @Path("ca/ug/pdf")
+    @Produces("application/pdf")
+    public Response ugsPdf(@QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "query") String query) {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        LocalDate dtSt = LocalDate.now(), dtEn = dtSt;
+        try {
+            dtSt = LocalDate.parse(dtStart);
+            dtEn = LocalDate.parse(dtEnd);
+        } catch (Exception e) {
+            // periode du jour
+        }
+        java.time.format.DateTimeFormatter fr = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        List<commonTasks.dto.VenteDetailsDTO> lignes = caisseService.venteUgDTO(dtSt, dtEn,
+                StringUtils.trimToNull(query));
+        java.util.List<String[]> l = new java.util.ArrayList<>();
+        long montant = 0, ug = 0;
+        for (commonTasks.dto.VenteDetailsDTO d : lignes) {
+            l.add(new String[] { d.getDateHeure(), d.getStrREF(), StringUtils.defaultString(d.getVendeur()),
+                    d.getIntCIP(), d.getStrNAME(), milliers(d.getIntQUANTITY()), milliers(d.getUniteGratuite()),
+                    milliers(d.getStockUg()), milliers(d.getMontantUg()) });
+            montant += d.getMontantUg();
+            ug += d.getUniteGratuite();
+        }
+        l.add(new String[] { "TOTAL", lignes.size() + " ligne(s)", "", "", "", "", milliers(ug), "",
+                milliers(montant) });
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        e.officine = caisseService.findOfficine() != null ? caisseService.findOfficine().getStrNOMCOMPLET() : "";
+        e.titre = "VENTES UNITÉS GRATUITES";
+        e.sousTitre = "Du " + dtSt.format(fr) + " au " + dtEn.format(fr)
+                + (StringUtils.isBlank(query) ? "" : " ; recherche : " + query.trim());
+        e.imprimePar = (StringUtils.defaultString(tu.getStrFIRSTNAME()) + " "
+                + StringUtils.defaultString(tu.getStrLASTNAME())).trim();
+        e.entetes = new String[] { "Date", "Référence vente", "Vendeur", "CIP", "Libellé", "Qté vente", "Qté UG",
+                "Qté UG restante", "Montant UG" };
+        e.largeurs = new float[] { 11, 10, 12, 8, 25, 7, 7, 8, 9 };
+        e.droite = new boolean[] { false, false, false, false, false, true, true, true, true };
+        return Response.ok(rest.report.pdf.TableauPdf.generer(e, l), "application/pdf")
+                .header("Content-Disposition", "inline; filename=ventes_unites_gratuites.pdf").build();
+    }
+
+    private static String milliers(long v) {
+        String s = String.valueOf(Math.abs(v)).replaceAll("\\B(?=(\\d{3})+(?!\\d))", " ");
+        return (v < 0 ? "-" : "") + s;
     }
 
     @GET
@@ -531,8 +682,14 @@ public class CaisseRessource {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
 
-        generateTicketService.printMvtCaisse(mvtCaisseId, tu);
-        return Response.ok().build();
+        try {
+            generateTicketService.printMvtCaisse(mvtCaisseId, tu);
+        } catch (rest.service.impl.TicketNonImprimeException e) {
+            /* rapport d'exploitation du 13/11, point 1 : le mouvement est enregistre, seul le ticket manque */
+            return Response.ok().entity(new JSONObject().put("success", false).put("imprime", false)
+                    .put("msg", e.getMessage()).put("sansImprimante", e.isSansImprimante()).toString()).build();
+        }
+        return Response.ok().entity(new JSONObject().put("success", true).put("imprime", true).toString()).build();
     }
 
     @POST
@@ -551,7 +708,18 @@ public class CaisseRessource {
     @POST
     @Path("send-sms")
     public Response sendSms(Params params) throws JSONException {
-        generateTicketService.sendToSms(params);
-        return Response.ok().entity("Envoie en cours").build();
+        /*
+         * plan du 21/11, point 8.1 : l'etat reel de l'envoi, affiche dans le bouton (avant : toujours « SMS envoyé »)
+         */
+        String statut = generateTicketService.sendToSms(params);
+        return Response.ok().entity(new JSONObject().put("success", "Envoyé".equals(statut))
+                .put("statut", statut == null ? "Échec" : statut).toString()).build();
+    }
+
+    /** Plan du 08/11, point 19 : ticket Z par WhatsApp, au numero du SMS, texte seul. */
+    @POST
+    @Path("send-whatsapp")
+    public Response sendWhatsApp(Params params) throws JSONException {
+        return Response.ok().entity(generateTicketService.sendToWhatsApp(params).toString()).build();
     }
 }

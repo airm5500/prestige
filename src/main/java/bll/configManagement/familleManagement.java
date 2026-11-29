@@ -432,7 +432,7 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
             OTFamille.setIntPRICE(int_PRICE);
             OTFamille.setIntCIP(int_CIP);
             OTFamille.setIntEAN13(int_EAN13);
-            OTFamille.setIntSTOCKREAPROVISONEMENT(int_STOCK_REAPROVISONEMENT);
+            OTFamille.setIntSEUILMIN(int_STOCK_REAPROVISONEMENT); // retours du 23/11 : reference et miroir
             OTFamille.setIntPAF(int_PAF);
             OTFamille.setIntPAT(int_PAT);
             OTFamille.setIntS(int_S);
@@ -2633,11 +2633,10 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                                     ? OTFamille.getLgCODEGESTIONID().getLgCODEGESTIONID() : ""),
                             tabString[10].trim(), OTFamille.getStrCODETAUXREMBOURSEMENT(), tabString[15].trim(),
                             OTFamille.getIntNUMBERDETAIL(), 0, tabString[9].trim(), "", tabString[17].trim(),
-                            OTFamille.getBoolRESERVE(), OTFamille.getIntSEUILRESERVE(),
-                            OTFamille.getIntSTOCKREAPROVISONEMENT(), OTFamille.getIntQTEREAPPROVISIONNEMENT(), "", "",
-                            "", null, null, OTFamille.getBoolCALCULSEUIL(), OTFamille.getBoolSUGGERABLE(),
-                            OTFamille.getBoolREMISE(), OTFamille.getIntQ1SEUILREAPPRO(),
-                            OTFamille.getIntQ2QTEREAPPRO())) {
+                            OTFamille.getBoolRESERVE(), OTFamille.getIntSEUILRESERVE(), OTFamille.getIntSEUILMIN(),
+                            OTFamille.getIntQTEREAPPROVISIONNEMENT(), "", "", "", null, null,
+                            OTFamille.getBoolCALCULSEUIL(), OTFamille.getBoolSUGGERABLE(), OTFamille.getBoolREMISE(),
+                            OTFamille.getIntQ1SEUILREAPPRO(), OTFamille.getIntQ2QTEREAPPRO())) {
                         count++;
                         if (updateStock) {
                             OTFamilleStock = OtellerManagement.getTProductItemStock(OTFamille.getLgFAMILLEID());
@@ -2667,7 +2666,7 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                                     tabString[13].trim(), tabString[14].trim(), tabString[8].trim(), "",
                                     tabString[10].trim(), "", tabString[15].trim(), 0, 1, "", "", bool_DECONDITIONNE,
                                     tabString[9].trim(), "", tabString[17].trim(), false, 0,
-                                    OTFamilleInit.getLgFAMILLEID(), OTFamilleInit.getIntSTOCKREAPROVISONEMENT(),
+                                    OTFamilleInit.getLgFAMILLEID(), OTFamilleInit.getIntSEUILMIN(),
                                     OTFamilleInit.getIntQTEREAPPROVISIONNEMENT(), 0, "");
                             if (OTFamille != null) {
                                 OTFamilleInit.setIntNUMBERDETAIL(OTFamilleInit.getIntNUMBERDETAIL() == 0 ? 1
@@ -2740,11 +2739,10 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                                     ? OTFamille.getLgTYPEETIQUETTEID().getLgTYPEETIQUETTEID()
                                     : Parameter.DEFAUL_TYPEETIQUETTE),
                             "", (OTFamille.getLgCODETVAID() != null ? OTFamille.getLgCODETVAID().getLgCODETVAID() : ""),
-                            OTFamille.getBoolRESERVE(), OTFamille.getIntSEUILRESERVE(),
-                            OTFamille.getIntSTOCKREAPROVISONEMENT(), OTFamille.getIntQTEREAPPROVISIONNEMENT(), "", "",
-                            "", null, null, OTFamille.getBoolCALCULSEUIL(), OTFamille.getBoolSUGGERABLE(),
-                            OTFamille.getBoolREMISE(), OTFamille.getIntQ1SEUILREAPPRO(),
-                            OTFamille.getIntQ2QTEREAPPRO())) {
+                            OTFamille.getBoolRESERVE(), OTFamille.getIntSEUILRESERVE(), OTFamille.getIntSEUILMIN(),
+                            OTFamille.getIntQTEREAPPROVISIONNEMENT(), "", "", "", null, null,
+                            OTFamille.getBoolCALCULSEUIL(), OTFamille.getBoolSUGGERABLE(), OTFamille.getBoolREMISE(),
+                            OTFamille.getIntQ1SEUILREAPPRO(), OTFamille.getIntQ2QTEREAPPRO())) {
 
                         OTFamilleStock = OtellerManagement.getTProductItemStock(OTFamille.getLgFAMILLEID());
                         OTTypeStockFamille = OStockManager.getTTypeStockFamilleByTypestock("1",
@@ -3868,6 +3866,20 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
         return isUpdated;
     }
 
+    /** Stock rayon de l'emplacement de l'utilisateur, relu en base apres le transfert du decochage (plan du 08/11). */
+    private int rayonApresDecochage(String familleId) {
+        try {
+            Object v = this.getOdataManager().getEm()
+                    .createNativeQuery("SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = ?1"
+                            + " AND lg_EMPLACEMENT_ID = ?2 LIMIT 1")
+                    .setParameter(1, familleId)
+                    .setParameter(2, this.getOTUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getSingleResult();
+            return v == null ? 0 : ((Number) v).intValue();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     public boolean update(String lg_FAMILLE_ID, String str_NAME, String int_CIP2, String int_CIP3, String int_CIP4,
             String str_DESCRIPTION, int int_PRICE, int int_PRICE_TIPS, int int_TAUX_MARQUE, int int_PAF, int int_PAT,
             int int_S, String int_T, String int_CIP, String int_EAN13, String lg_GROSSISTE_ID,
@@ -3910,6 +3922,8 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                 this.buildErrorTraceMessage("Impossible de mettre à jour cet article. Référence invalide");
                 return false;
             }
+            // retours du 23/11 : photo de la fiche avant modification, pour la trace du journal
+            java.util.Map<String, String> photoAvant = rest.service.impl.journal.ModificationFiche.photo(OTFamille);
 
             if (OTGrossiste != null) {
                 OTFamille.setLgGROSSISTEID(OTGrossiste);
@@ -3992,8 +4006,13 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
             if (!"".equals(dt_Peremtion)) {
                 OTFamille.setDtPEREMPTION(java.sql.Date.valueOf(dt_Peremtion));
             }
+            // retours du 23/11 : un « Tableau » vide en base (NULL) bloquait toute modification de la fiche
+            if (int_T == null) {
+                int_T = "";
+            }
+            String tableauAvant = OTFamille.getIntT() == null ? "" : OTFamille.getIntT();
             if (!int_T.equalsIgnoreCase("")) {
-                if (OTFamille.getIntT().equalsIgnoreCase("")) {
+                if (tableauAvant.equalsIgnoreCase("")) {
                     if (OTFamille.getBoolDECONDITIONNE() == 0) {
                         OTFamille.setIntPRICE(int_PRICE + int_TAUX);
                     }
@@ -4004,7 +4023,7 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                 }
 
             } else {
-                if (!OTFamille.getIntT().equalsIgnoreCase("") && OTFamille.getBoolDECONDITIONNE() == 0) {
+                if (!tableauAvant.equalsIgnoreCase("") && OTFamille.getBoolDECONDITIONNE() == 0) {
                     OTFamille.setIntPRICE(int_PRICE - int_TAUX);
                 } else {
                     OTFamille.setIntPRICE(int_PRICE);
@@ -4027,11 +4046,17 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                 if (OTFamille.getBoolRESERVE()) {
                     TTypeStockFamille OTTypeStockFamille = new StockManager(this.getOdataManager(), this.getOTUser())
                             .getTTypeStockFamilleByTypestock(lg_TYPE_STOCK_RESERVE_ID, OTFamille.getLgFAMILLEID());
-                    if (new StockManager(this.getOdataManager(), this.getOTUser()).doReassort(
-                            OTTypeStockFamille.getIntNUMBER(), OTFamille.getLgFAMILLEID(), commonparameter.REASSORT)) {
+                    int qteReserve = OTTypeStockFamille.getIntNUMBER() != null ? OTTypeStockFamille.getIntNUMBER() : 0;
+                    boolean transfere = new StockManager(this.getOdataManager(), this.getOTUser())
+                            .doReassort(qteReserve, OTFamille.getLgFAMILLEID(), commonparameter.REASSORT);
+                    if (transfere) {
                         this.delete(OTTypeStockFamille);
                         OTFamille.setIntSEUILRESERVE(0);
                     }
+                    // plan du 08/11 (9d) : trace du transfert et retrait des lignes de suggestion encore ouvertes
+                    DecochageReserve.appliquer(this.getOdataManager(), this.getOTUser(), OTFamille.getLgFAMILLEID(),
+                            transfere ? qteReserve : 0,
+                            transfere ? rayonApresDecochage(OTFamille.getLgFAMILLEID()) : 0);
                 }
             } else {
                 if (!OTFamille.getBoolRESERVE()) {
@@ -4082,6 +4107,12 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
             // this.buildSuccesTraceMessage("ARTICLE MODIFIE AVEC SUCCES");
             this.buildSuccesTraceMessage(this.getOTranslate().getValue("SUCCES"));
             result = true;
+            if (differerJournalFiche) {
+                // l'appelant enregistre encore des champs (EAN fabricant, PSCODE) : une seule ligne, ecrite par lui
+                photoAvantFiche = photoAvant;
+            } else {
+                journaliserModificationFiche(OTFamille, photoAvant);
+            }
             /*
              * if (int_PRICE_OLD != int_PRICE_NEW) { this.sendSMS(OTFamille, int_PRICE_OLD, int_PRICE_NEW); }
              */
@@ -4115,6 +4146,58 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
         }
         return result;
 
+    }
+
+    /**
+     * Retours du 23/11 : une ligne de journal par enregistrement de la fiche qui change au moins un champ (qui, quand,
+     * champ, avant, apres). La ligne porte l'identifiant de la fiche ; une erreur d'ecriture ne bloque pas la
+     * modification deja enregistree.
+     */
+    private boolean differerJournalFiche;
+    private java.util.Map<String, String> photoAvantFiche;
+
+    /** Retours du 23/11 : la trace de {@link #update} est ecrite par l'appelant ({@link #journaliserFicheDifferee}). */
+    public void setDifferJournalFiche(boolean differer) {
+        this.differerJournalFiche = differer;
+    }
+
+    /** Ecrit la trace differee de la derniere modification reussie, apres les champs enregistres par l'appelant. */
+    public void journaliserFicheDifferee(String lgFamilleId) {
+        java.util.Map<String, String> avant = photoAvantFiche;
+        photoAvantFiche = null;
+        if (avant == null) {
+            return;
+        }
+        TFamille famille = this.getOdataManager().getEm().find(TFamille.class, lgFamilleId);
+        if (famille != null) {
+            journaliserModificationFiche(famille, avant);
+        }
+    }
+
+    private void journaliserModificationFiche(TFamille famille, java.util.Map<String, String> photoAvant) {
+        try {
+            java.util.List<rest.service.impl.achats.ModificationBl.Champ> champs = rest.service.impl.journal.ModificationFiche
+                    .ecarts(photoAvant, rest.service.impl.journal.ModificationFiche.photo(famille));
+            if (champs.isEmpty() || this.getOTUser() == null) {
+                return;
+            }
+            TEventLog eventLog = new TEventLog(UUID.randomUUID().toString());
+            eventLog.setLgUSERID(this.getOTUser());
+            eventLog.setDtCREATED(new Date());
+            eventLog.setDtUPDATED(eventLog.getDtCREATED());
+            eventLog.setStrCREATEDBY(this.getOTUser().getStrLOGIN());
+            eventLog.setStrSTATUT(Constant.STATUT_ENABLE);
+            eventLog.setStrTABLECONCERN(TFamille.class.getName());
+            eventLog.setTypeLog(TypeLog.MODIFICATION_FICHE_PRODUIT);
+            eventLog.setStrDESCRIPTION(
+                    rest.service.impl.journal.ModificationFiche.description(famille.getIntCIP(), famille.getStrNAME(),
+                            this.getOTUser().getStrFIRSTNAME() + " " + this.getOTUser().getStrLASTNAME(), champs));
+            eventLog.setStrTYPELOG(famille.getLgFAMILLEID());
+            eventLog.setStrDETAIL(rest.service.impl.achats.ModificationBl.detail(champs));
+            this.persiste(eventLog);
+        } catch (Exception e) {
+            new logger().OCategory.error("Trace de la modification de fiche non ecrite", e);
+        }
     }
 
     private TFamilleGrossiste getFamilleGrossisteByCIP(String CIP, TGrossiste OGrossiste) {
@@ -6689,6 +6772,8 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
             eventLog.setStrSTATUT(Constant.STATUT_ENABLE);
             eventLog.setStrTABLECONCERN(OTFamille.getClass().getName());
             eventLog.setTypeLog(TypeLog.AJOUT_DE_NOUVEAU_PRODUIT);
+            // retours du 23/11 : identifiant de la fiche, pour l'onglet « Historique » (le CIP peut changer)
+            eventLog.setStrTYPELOG(OTFamille.getLgFAMILLEID());
             eventLog.setStrDESCRIPTION("Création du produit " + " cip [" + OTFamille.getIntCIP() + " "
                     + OTFamille.getStrNAME() + " par " + notification.getUser().getStrFIRSTNAME().concat(" ")
                             .concat(notification.getUser().getStrLASTNAME())

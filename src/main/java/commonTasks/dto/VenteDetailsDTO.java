@@ -50,6 +50,10 @@ public class VenteDetailsDTO implements Serializable {
     }
 
     private Integer unitesOffertes = 0;
+    /** Point 3.2 : « PROMOTION 5+1 OFFERT(S) », meme texte que le ticket ; null hors promotion. */
+    private String mentionPromotion;
+    /** Option « par palier de » : la quantite saisie est celle des boites payees, les offertes s'y ajoutent. */
+    private boolean promotionPalier;
     private String intCIP;
     private String intEAN13;
     private String strSTATUT;
@@ -265,6 +269,23 @@ public class VenteDetailsDTO implements Serializable {
 
     public VenteDetailsDTO operateur(TUser operateur) {
         this.operateur = operateur.getStrFIRSTNAME() + " " + operateur.getStrLASTNAME();
+        return this;
+    }
+
+    /* plan du 06/11, point 13 : vendeur de la vente (ecran « Ventes unites gratuites ») */
+    private String vendeur;
+
+    public String getVendeur() {
+        return vendeur;
+    }
+
+    public void setVendeur(String vendeur) {
+        this.vendeur = vendeur;
+    }
+
+    public VenteDetailsDTO vendeur(TUser u) {
+        this.vendeur = u == null ? "" : ((u.getStrFIRSTNAME() == null ? "" : u.getStrFIRSTNAME()) + " "
+                + (u.getStrLASTNAME() == null ? "" : u.getStrLASTNAME())).trim();
         return this;
     }
 
@@ -487,6 +508,8 @@ public class VenteDetailsDTO implements Serializable {
         this.calculationBasePrice = d.getCalculationBasePrice();
         this.promotion = d.getPromotionProduitId() != null;
         this.unitesOffertes = this.promotion && d.getIntFREEPACKNUMBER() != null ? d.getIntFREEPACKNUMBER() : 0;
+        this.mentionPromotion = d.mentionPromotion();
+        this.promotionPalier = this.promotion && rest.service.promotion.PromotionLigne.palier(d.getPromoMode());
         this.comptant = d.isComptant();
     }
 
@@ -496,6 +519,14 @@ public class VenteDetailsDTO implements Serializable {
 
     public Integer getUnitesOffertes() {
         return unitesOffertes;
+    }
+
+    public String getMentionPromotion() {
+        return mentionPromotion;
+    }
+
+    public boolean isPromotionPalier() {
+        return promotionPalier;
     }
 
     public VenteDetailsDTO(TPreenregistrementDetail d, boolean b) {
@@ -943,6 +974,9 @@ public class VenteDetailsDTO implements Serializable {
         this.intPRICE = warehouse.getIntNUMBER() * famille.getIntPRICE();
         this.dateHeure = dateFormatHeure.format(warehouse.getDtCREATED());
         this.intPRICEUNITAIR = famille.getIntPRICE();
+        /* retour du 15/11 : prix d'achat et valeur d'achat de la ligne (edition valorisee des perimes) */
+        this.prixAchat = famille.getIntPAF() == null ? 0 : famille.getIntPAF();
+        this.montantAchat = (long) warehouse.getIntNUMBER() * this.prixAchat;
         this.ticketNum = warehouse.getIntNUMLOT();
         TGrossiste g = famille.getLgGROSSISTEID();
         if (g != null) {
@@ -964,7 +998,10 @@ public class VenteDetailsDTO implements Serializable {
                 this.lgPREENREGISTREMENTID = this.libelleGrossiste;
             }
         }
-        this.prixAchat = famille.getIntPAF();
+        /*
+         * retour du 15/11 : prixAchat est pose plus haut, sans erreur si le prix d'achat est vide (avant : erreur ici,
+         * et la liste des perimes revenait vide entiere)
+         */
     }
 
     public String getCodeTableau() {

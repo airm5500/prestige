@@ -146,6 +146,11 @@ public class SalesStatsServiceImpl implements SalesStatsService {
 
     private static final String PREVENTE_SQL = "SELECT p.lg_PREENREGISTREMENT_ID AS id, p.str_REF AS ref,p.int_PRICE AS montant,DATE_FORMAT(p.dt_UPDATED, '%d/%m/%Y') AS dateVente,DATE_FORMAT(p.dt_UPDATED, '%H:%i:%s') AS heureVente, p.str_TYPE_VENTE AS typeVente,CONCAT(vendeur.str_FIRST_NAME,' ',vendeur.str_LAST_NAME) AS userVendeur,p.int_PRICE_REMISE AS  discount,p.remise AS remiseId,p.str_REF_TICKET AS transactionNumber,p.lg_TYPE_VENTE_ID AS typeVenteId,p.str_STATUT AS statut FROM  t_preenregistrement p JOIN t_user vendeur ON vendeur.lg_USER_ID=p.lg_USER_VENDEUR_ID {user_join} WHERE p.str_STATUT IN(?1)"
             + VENTE_ATTENTE_CONDITIONS
+            /*
+             * cahier du 24/11 : une vente en cours de saisie sur un poste, ou interrompue, n'est pas « en attente » ;
+             * une vente sans état (d'avant la mise à jour, ou d'un autre chemin) reste visible comme avant
+             */
+            + " AND (p.etat_saisie IS NULL OR p.etat_saisie = 'EN_ATTENTE')"
             + " AND p.dt_UPDATED >= CURDATE() AND p.dt_UPDATED < CURDATE() + INTERVAL 1 DAY ";
     private static final String VENTE_SQL = "SELECT {distinct} p.lg_PREENREGISTREMENT_ID as lgPREENREGISTREMENTID,p.str_REF as strREF,p.str_REF_TICKET as strREFTICKET,p.int_PRICE as intPRICE,p.int_CUST_PART as intCUSTPART,p.int_PRICE_REMISE as intPRICEREMISE,p.str_STATUT as strSTATUT,p.dt_CREATED as dtCREATED, p.dt_UPDATED as dtUPDATED,p.str_TYPE_VENTE as strTYPEVENTE,p.b_IS_AVOIR as avoir,p.b_IS_CANCEL as cancel,p.b_WITHOUT_BON as sansbon, p.lg_TYPE_VENTE_ID as lgTYPEVENTEID,p.copy as copy,"
             /*
@@ -211,6 +216,8 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     private SessionHelperService sessionHelperService;
     @EJB
     private rest.service.VenteSuppressionService venteSuppressionService;
+    @EJB
+    private VenteSaisieService venteSaisie;
     @EJB
     private CsvExportService csvExportService;
 
@@ -287,21 +294,12 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     public long montantVenteAnnulees(SalesStatsParams params) {
         try {
             CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
-            CriteriaQuery<Long> cm = cb.createQuery(Long.class);
-            Root<MvtTransaction> mv = cm.from(MvtTransaction.class);
-            cm.select(cb.sumAsLong(mv.get(MvtTransaction_.montantPaye)));
-            Subquery<String> cq = cm.subquery(String.class);
+            CriteriaQuery<String> cq = cb.createQuery(String.class);
             Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
             Join<TPreenregistrementDetail, TPreenregistrement> st = root.join("lgPREENREGISTREMENTID", JoinType.INNER);
-            cq.select(st.get(TPreenregistrement_.lgPREENREGISTREMENTID));
-            List<Predicate> predicates = predicatesVentesAnnulees(params, cb, root, st);
-            cq.where(cb.and(predicates.toArray(Predicate[]::new)));
-            cm.where(cb.and(cb.greaterThan(mv.get(MvtTransaction_.montantPaye), 0), cb
-                    .equal(mv.get(MvtTransaction_.reglement).get(TTypeReglement_.lgTYPEREGLEMENTID), Constant.MODE_ESP),
-                    cb.in(mv.get(MvtTransaction_.pkey)).value(cq)));
-            Query q = getEntityManager().createQuery(cm);
-            Long sumAnnulation = (Long) q.getSingleResult();
-            return (sumAnnulation != null ? sumAnnulation : 0);
+            cq.select(st.get(TPreenregistrement_.lgPREENREGISTREMENTID)).distinct(true);
+            cq.where(cb.and(predicatesVentesAnnulees(params, cb, root, st).toArray(Predicate[]::new)));
+            return montantAnnuleesEspeces(params, new HashSet<>(getEntityManager().createQuery(cq).getResultList()));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return 0;
@@ -343,6 +341,112 @@ public class SalesStatsServiceImpl implements SalesStatsService {
             LOG.log(Level.SEVERE, null, e);
         }
         return json;
+    }
+
+    /** Libelle du motif d'annulation de chaque vente (ventes sans motif absentes). */
+    Map<String, String> motifsAnnulation(Collection<String> ventes) {
+        Map<String, String> m = new HashMap<>();
+        List<String> l = new ArrayList<>(ventes);
+        for (int i = 0; i < l.size(); i += 500) {
+            @SuppressWarnings("unchecked")
+            List<Object[]> r = getEntityManager().createNativeQuery("SELECT vente_id, motif_libelle FROM vente_motif"
+                    + " WHERE type_operation = 'ANNULATION' AND statut = 'VALIDEE' AND vente_id IN ?1 ORDER BY created_at")
+                    .setParameter(1, l.subList(i, Math.min(l.size(), i + 500))).getResultList();
+            r.forEach(x -> m.put((String) x[0], (String) x[1]));
+        }
+        return m;
+    }
+
+    /**
+     * Plan du 14/11, point 10 : ventes gardees (motif donne : seulement celles de ce motif) et ordre (tri : le motif le
+     * plus utilise d'abord, a egalite par libelle, sans motif en dernier ; l'ordre d'origine est garde a l'interieur
+     * d'un motif). Aucune vente perdue ni doublee.
+     */
+    static List<String> ordonnerParMotif(List<String> ventes, Map<String, String> motifs, String motif, boolean tri) {
+        List<String> l = ventes.stream().distinct()
+                .filter(v -> StringUtils.isBlank(motif) || motif.equals(motifs.get(v))).collect(Collectors.toList());
+        if (!tri) {
+            return l;
+        }
+        Map<String, Long> usage = l.stream().filter(motifs::containsKey)
+                .collect(Collectors.groupingBy(motifs::get, Collectors.counting()));
+        Comparator<String> c = Comparator.comparing((String v) -> motifs.containsKey(v) ? 0 : 1)
+                .thenComparing(v -> -usage.getOrDefault(motifs.get(v), 0L))
+                .thenComparing(v -> StringUtils.defaultString(motifs.get(v)));
+        List<String> r = new ArrayList<>(l);
+        r.sort(c);
+        return r;
+    }
+
+    @Override
+    public JSONObject annulations(SalesStatsParams params, String motif, boolean triMotif) throws JSONException {
+        if (StringUtils.isBlank(motif) && !triMotif) {
+            JSONObject json = annulations(params);
+            JSONArray data = json.optJSONArray("data");
+            if (data != null && data.length() > 0) {
+                List<String> ids = new ArrayList<>();
+                for (int i = 0; i < data.length(); i++) {
+                    ids.add(data.getJSONObject(i).optString("lgPREENREGISTREMENTID"));
+                }
+                Map<String, String> m = motifsAnnulation(ids);
+                for (int i = 0; i < data.length(); i++) {
+                    JSONObject v = data.getJSONObject(i);
+                    v.put("motif", StringUtils.defaultString(m.get(v.optString("lgPREENREGISTREMENTID"))));
+                }
+            }
+            return json;
+        }
+        JSONObject json = new JSONObject();
+        try {
+            CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
+            CriteriaQuery<TPreenregistrement> cq = cb.createQuery(TPreenregistrement.class);
+            Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
+            Join<TPreenregistrementDetail, TPreenregistrement> st = root.join("lgPREENREGISTREMENTID", JoinType.INNER);
+            cq.select(root.get(TPreenregistrementDetail_.lgPREENREGISTREMENTID)).distinct(true)
+                    .orderBy(cb.asc(st.get(TPreenregistrement_.dtUPDATED)));
+            cq.where(cb.and(predicatesVentesAnnulees(params, cb, root, st).toArray(Predicate[]::new)));
+            @SuppressWarnings("unchecked")
+            List<TPreenregistrement> toutes = getEntityManager().createQuery(cq).getResultList();
+            List<String> ids = toutes.stream().map(TPreenregistrement::getLgPREENREGISTREMENTID)
+                    .collect(Collectors.toList());
+            Map<String, String> m = motifsAnnulation(ids);
+            List<String> gardees = ordonnerParMotif(ids, m, StringUtils.trimToNull(motif), triMotif);
+            int debut = Math.min(Math.max(0, params.getStart()), gardees.size());
+            int fin = params.isAll() || params.getLimit() <= 0 ? gardees.size()
+                    : Math.min(gardees.size(), debut + params.getLimit());
+            JSONArray data = new JSONArray();
+            for (String id : gardees.subList(debut, fin)) {
+                JSONObject v = new JSONObject(new VenteDTO(findById(id), findByParent(id)));
+                data.put(v.put("motif", StringUtils.defaultString(m.get(id))));
+            }
+            json.put("total", gardees.size()).put("data", data).put("metaData", StringUtils.isBlank(motif)
+                    ? montantVenteAnnulees(params) : montantAnnuleesEspeces(params, new HashSet<>(gardees)));
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, null, e);
+        }
+        return json;
+    }
+
+    /**
+     * Montant en especes rendu pour les ventes annulees donnees : la part ESPECES de chaque vente (defaut 3 du 19/11 :
+     * une vente especes + mobile money etait comptee tout entiere en especes, une vente mobile + complement especes pas
+     * du tout). Meme regle que PartsParMode, en SQL, par paquets de 500 ventes.
+     */
+    private long montantAnnuleesEspeces(SalesStatsParams params, Set<String> ventes) {
+        if (ventes.isEmpty()) {
+            return 0;
+        }
+        List<String> ids = new ArrayList<>(ventes);
+        long total = 0;
+        for (int debut = 0; debut < ids.size(); debut += 500) {
+            Object s = getEntityManager()
+                    .createNativeQuery("SELECT COALESCE(SUM("
+                            + rest.service.vente.PartsParMode.sqlPart("m", "montantPaye", Constant.MODE_ESP)
+                            + "), 0) FROM mvttransaction m WHERE m.montantPaye > 0 AND m.pkey IN (?1)")
+                    .setParameter(1, ids.subList(debut, Math.min(debut + 500, ids.size()))).getSingleResult();
+            total += s == null ? 0 : ((Number) s).longValue();
+        }
+        return total;
     }
 
     private MvtTransaction findByVente(String id) {
@@ -646,6 +750,8 @@ public class SalesStatsServiceImpl implements SalesStatsService {
                         continue;
                     }
                     venteSuppressionService.logVenteSuppressionSysteme(tp);
+                    /* cahier du 24/11 : l'abandon au changement de jour est inscrit au journal de preuve */
+                    venteSaisie.expirer(venteId);
                     supprimerVenteEtDependances(tp, venteId);
                     traitees++;
                 } catch (Exception e) {
@@ -1580,6 +1686,23 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
     }
 
+    /**
+     * Vrai si tous les utilisateurs sont rattaches a cet emplacement (cas d'une officine sans depot) : le filtre par
+     * l'emplacement du vendeur ne retire alors aucune vente.
+     */
+    boolean seulEmplacement(String lgEmplacementId) {
+        try {
+            Number autres = (Number) getEntityManager()
+                    .createNativeQuery(
+                            "SELECT COUNT(*) FROM t_user WHERE lg_EMPLACEMENT_ID IS NULL OR lg_EMPLACEMENT_ID <> ?1")
+                    .setParameter(1, lgEmplacementId).getSingleResult();
+            return autres.longValue() == 0;
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "seulEmplacement", e);
+            return false;
+        }
+    }
+
     List<Predicate> articlesVendusSpecialisation(CriteriaBuilder cb, Root<TPreenregistrementDetail> root,
             Join<TPreenregistrementDetail, TPreenregistrement> jp, Join<TPreenregistrementDetail, TFamille> jf,
             Join<TFamille, TFamilleStock> st, SalesStatsParams param) {
@@ -1593,7 +1716,15 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
         String lgEmplacementId = currentUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         List<Predicate> predicates = new ArrayList<>();
-        predicates.add(cb.equal(jp.get("lgUSERID").get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), lgEmplacementId));
+        if (seulEmplacement(lgEmplacementId)) {
+            // Rapport d'exploitation du 13/11, point 5 (suggestion 27 s) : quand tous les utilisateurs sont sur cet
+            // emplacement, le filtre par l'emplacement du vendeur ne retire aucune vente, mais sa jointure sur
+            // t_user faisait partir MariaDB des vendeurs (toutes leurs ventes, toutes dates) au lieu de l'index de
+            // date : 4,2 s contre 1,0 s sur 3,5 mois chez appaul, memes lignes. Une vente sans vendeur reste exclue.
+            predicates.add(cb.isNotNull(jp.get(TPreenregistrement_.lgUSERID)));
+        } else {
+            predicates.add(cb.equal(jp.get("lgUSERID").get("lgEMPLACEMENTID").get("lgEMPLACEMENTID"), lgEmplacementId));
+        }
         predicates.add(cb.equal(jp.get(TPreenregistrement_.bISCANCEL), Boolean.FALSE));
         predicates.add(cb.equal(jp.get(TPreenregistrement_.strSTATUT), "is_Closed"));
         predicates.add(cb.greaterThan(jp.get(TPreenregistrement_.intPRICE), 0));
@@ -2825,7 +2956,17 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     public rest.service.dto.VenteDTO getOne(String id) {
         TPreenregistrement tp = this.getEntityManager().find(TPreenregistrement.class, id);
         MvtTransaction mt = findByVente(id);
-        return VenteDTOBuilder.buildVenteDTO(tp, mt);
+        rest.service.dto.VenteDTO dto = VenteDTOBuilder.buildVenteDTO(tp, mt);
+        // cas 1 du 03/11 : la vente liee (assurance <-> comptant) est lue par le detail de vente ; defaut confirme le
+        // 05/11 par le test de rapprochement : la colonne lg_VENTE_LIEE_ID etait ecrite et jamais relue ici
+        if (tp != null && StringUtils.isNotBlank(tp.getLgVENTELIEEID())) {
+            dto.setVenteLiee(tp.getLgVENTELIEEID());
+            TPreenregistrement liee = this.getEntityManager().find(TPreenregistrement.class, tp.getLgVENTELIEEID());
+            if (liee != null) {
+                dto.setVenteLieeRef(liee.getStrREF());
+            }
+        }
+        return dto;
 
     }
 
@@ -3146,14 +3287,68 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         }
         List<VenteDTO> ventes = tuples.stream().map(tuple -> tupleToVenteDTO(tuple, canexport, params))
                 .collect(Collectors.toList());
+        marquerVentesLiees(ventes);
         if (params.isOnlyAvoir()) {
             // Les produits en avoir sont ramenes pour toute la page en une fois : voir avoirItems.
             Map<String, List<VenteDetailsDTO>> parVente = avoirItems(
                     ventes.stream().map(VenteDTO::getLgPREENREGISTREMENTID).collect(Collectors.toList()));
             ventes.forEach(vente -> vente
                     .setItems(parVente.getOrDefault(vente.getLgPREENREGISTREMENTID(), Collections.emptyList())));
+            /* plan du 21/11, point 11 : etat du message d'avoir de chaque vente, pour toute la page en une fois */
+            Map<String, AvoirMessage.Etat> messages = AvoirMessage.etats(getEntityManager(),
+                    ventes.stream().map(VenteDTO::getLgPREENREGISTREMENTID).collect(Collectors.toList()));
+            java.text.SimpleDateFormat jour = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm");
+            ventes.forEach(vente -> {
+                AvoirMessage.Etat m = messages.get(vente.getLgPREENREGISTREMENTID());
+                if (m != null) {
+                    vente.setMessageEtat(m.etat);
+                    vente.setMessageCanal(m.canal);
+                    vente.setMessageDate(m.date == null ? null : jour.format(m.date));
+                    vente.setMessageMotif(m.motif);
+                }
+            });
         }
         return ventes;
+    }
+
+    /**
+     * Plan du 08/11, point 4 : vente scindee (assurance + comptant, cas 1 du 03/11). Chaque vente du couple porte
+     * l'identifiant et la reference de l'autre (lg_VENTE_LIEE_ID, pose sur les deux ventes) : la liste affiche un
+     * repere sur les deux. Une seule requete pour toute la page ; aucune erreur de lecture ne vide la liste.
+     */
+    void marquerVentesLiees(List<VenteDTO> ventes) {
+        List<String> ids = ventes.stream().map(VenteDTO::getLgPREENREGISTREMENTID).filter(Objects::nonNull)
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return;
+        }
+        try {
+            StringBuilder marques = new StringBuilder();
+            for (int i = 0; i < ids.size(); i++) {
+                marques.append(i == 0 ? "?" : ", ?").append(i + 1);
+            }
+            Query q = getEntityManager().createNativeQuery(
+                    "SELECT p.lg_PREENREGISTREMENT_ID AS vente, l.lg_PREENREGISTREMENT_ID AS liee, l.str_REF AS ref_liee"
+                            + " FROM t_preenregistrement p JOIN t_preenregistrement l ON l.lg_PREENREGISTREMENT_ID = p.lg_VENTE_LIEE_ID"
+                            + " WHERE p.lg_PREENREGISTREMENT_ID IN (" + marques + ")");
+            for (int i = 0; i < ids.size(); i++) {
+                q.setParameter(i + 1, ids.get(i));
+            }
+            Map<String, Object[]> liees = new HashMap<>();
+            for (Object o : q.getResultList()) {
+                Object[] r = (Object[]) o;
+                liees.put(String.valueOf(r[0]), r);
+            }
+            ventes.forEach(v -> {
+                Object[] r = liees.get(v.getLgPREENREGISTREMENTID());
+                if (r != null) {
+                    v.setVenteLiee(String.valueOf(r[1]));
+                    v.setVenteLieeRef(r[2] != null ? String.valueOf(r[2]) : null);
+                }
+            });
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "ventes liees de la liste des ventes terminees", e);
+        }
     }
 
     /**
@@ -3308,6 +3503,13 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         } else {
             sql = sql.replace("{produit_join}", "");
             sql = sql.replace("{distinct}", "");
+            /*
+             * Retours du 22/11 (lot 10, liste des avoirs en cours : 1,39 s pour 9 ventes) : MariaDB partait des
+             * caissiers et relisait les ventes de chacun par l'index du caissier (1,4 s pour le comptage des avoirs,
+             * 3,5 s pour une page de trois mois de ventes, copie appaul). Les ventes d'abord, par leur index de date ou
+             * d'avoir, puis le caissier par sa cle : moins d'une milliseconde, memes ventes (jointure interne).
+             */
+            sql = sql.replace("INNER JOIN t_user caissier", "STRAIGHT_JOIN t_user caissier");
         }
 
         // Onglet "Avoir cloture" : on filtre la periode sur la date de cloture
@@ -3363,8 +3565,11 @@ public class SalesStatsServiceImpl implements SalesStatsService {
                 // Avoirs historises et desormais fermes
                 finalSql.append(" AND p.b_HAS_AVOIR=TRUE AND p.b_IS_AVOIR=FALSE ");
             } else {
-                // Avoirs encore ouverts
-                finalSql.append(" AND p.b_IS_AVOIR=TRUE ");
+                /*
+                 * Avoirs encore ouverts. Retours du 22/11 (lot 10) : sans les ventes annulees, comme l'alerte du
+                 * tableau de bord et l'analyse des avoirs (une vente annulee n'a plus de produit du au client).
+                 */
+                finalSql.append(" AND p.b_IS_AVOIR=TRUE AND p.b_IS_CANCEL=FALSE ");
             }
         }
         if (StringUtils.isNotEmpty(params.getCaissierId())) {

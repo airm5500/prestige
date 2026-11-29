@@ -275,9 +275,16 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             return r.get('desactive') ? '<span style="color:#c62828;font-weight:bold;">' + nom + ' (désactivé)</span>' : nom;
         };
 
+        /* plan du 09/11, point 2 : prix d'achat et prix de vente de la ligne du BL, apres le nom du produit */
+        var prix = function (v) {
+            var n = Number(v);
+            return isFinite(n) ? String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : '-';
+        };
         var dialog = Ext.create('Ext.window.Window', {
-            title: 'Associer — Code BL : ' + record.get('cip') + '  |  ' + record.get('libelle'),
-            width: 600,
+            title: 'Associer — Code BL : ' + Ext.String.htmlEncode(record.get('cip') || '') + '  |  '
+                    + Ext.String.htmlEncode(record.get('libelle') || '') + '  |  Prix d\'achat : ' + prix(record.get('prixAchat'))
+                    + '  |  Prix de vente : ' + prix(record.get('prixUn')),
+            width: 760,
             height: 350,
             modal: true,
             layout: 'border',
@@ -295,7 +302,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                             fieldLabel: 'Rechercher',
                             labelWidth: 80,
                             width: 380,
-                            emptyText: 'Nom ou code CIP (min. 3 caractères)...',
+                            emptyText: 'Nom ou code, contient (min. 3 caractères)...',
                             enableKeyEvents: true,
                             listeners: {
                                 keyup: function () {
@@ -331,6 +338,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     ],
                     listeners: {
                         itemdblclick: function (grid, selectedRecord) {
+                            /* le produit double-cliqué est celui que le bouton « Associer » confirmera */
+                            dialog.down('#resultGrid').getSelectionModel().select(selectedRecord);
                             me.associerSiActif(record, rowIndex, selectedRecord, dialog);
                         }
                     }
@@ -339,6 +348,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             buttons: [
                 {
                     text: 'Associer le produit sélectionné',
+                    itemId: 'btnAssocier',
                     handler: function () {
                         var resultGrid = dialog.down('#resultGrid');
                         var sel = resultGrid.getSelectionModel().getSelection();
@@ -376,11 +386,16 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             me.confirmerAssociation(blRecord, rowIndex, produitRecord, dialog);
             return;
         }
-        Ext.MessageBox.confirm('Produit désactivé',
-            'Le produit <b>' + Ext.String.htmlEncode(produitRecord.get('strNAME')) + '</b> est désactivé.<br><br>'
-            + 'Voulez-vous l\'activer pour l\'associer à cette ligne ?',
-            function (btn) {
-                if (btn !== 'yes') {
+        /* plan du 09/11, point 2 : plus de fenetre ; la confirmation se fait dans le bouton « Associer » (rouge),
+           le second clic active le produit puis poursuit l'association. Le produit retenu est celui selectionne au
+           moment du second clic (a defaut, celui du premier clic). */
+        PrestigeConfirmation.bouton(dialog.down('#btnAssocier'), 'Confirmer : activer et associer ?', function () {
+                var sel = dialog.down('#resultGrid').getSelectionModel().getSelection();
+                if (sel.length) {
+                    produitRecord = sel[0];
+                }
+                if (!produitRecord.get('desactive')) {
+                    me.confirmerAssociation(blRecord, rowIndex, produitRecord, dialog);
                     return;
                 }
                 Ext.Ajax.request({
@@ -421,36 +436,52 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             // Code EAN (13 car.) ou longueur inconnue — proposer le choix via
             // une fenêtre dédiée (Ext.Msg avec libellés longs masque les boutons).
             var msgType = len === 13 ? 'EAN13 (' + len + ' car.)' : 'longueur inhabituelle (' + len + ' car.)';
+            /* plan du 12/11 : premier choix, « Utiliser le code du produit retrouvé » : le produit garde son CIP et
+               son EAN13, le code du BL devient son code article chez ce grossiste (le prochain BL le reconnait).
+               Les choix sont empiles, pleine largeur : les libelles longs restent lisibles sur un petit ecran. */
+            var cipProduit = produitRecord.get('intCIP') || '';
+            var choisir = function (champ) {
+                choix.destroy();
+                me.appliquerAssociation(blRecord, rowIndex, produitRecord, dialog, champ);
+            };
             var choix = Ext.create('Ext.window.Window', {
                 title: 'Type de code détecté',
                 modal: true,
-                width: 520,
+                width: 560,
                 bodyPadding: 15,
-                layout: 'fit',
+                layout: {type: 'vbox', align: 'stretch'},
+                defaults: {margin: '0 0 8 0'},
                 items: [
                     {
                         xtype: 'component',
+                        margin: '0 0 12 0',
                         html: '<div style="font-size:13px;line-height:1.5;">'
-                            + 'Le code importé <b>' + codeImporte + '</b> est de type <b>' + msgType + '</b>.<br><br>'
-                            + 'Que souhaitez-vous faire pour le produit <b>' + nomProduit + '</b> ?'
+                            + 'Le code importé <b>' + Ext.String.htmlEncode(codeImporte) + '</b> est de type <b>' + msgType + '</b>.<br><br>'
+                            + 'Que souhaitez-vous faire pour le produit <b>' + Ext.String.htmlEncode(nomProduit) + '</b> ?'
                             + '</div>'
+                    },
+                    {
+                        xtype: 'button',
+                        itemId: 'codeProduit',
+                        scale: 'medium',
+                        text: 'Utiliser le code du produit retrouvé' + (cipProduit ? ' (CIP ' + Ext.String.htmlEncode(cipProduit) + ')' : ''),
+                        tooltip: 'Le produit garde son code ; le code du BL est retenu pour ce grossiste.',
+                        handler: function () { choisir('PRODUIT'); }
+                    },
+                    {
+                        xtype: 'button',
+                        scale: 'medium',
+                        text: 'Stocker comme EAN13 (CIP inchangé)',
+                        handler: function () { choisir('EAN'); }
+                    },
+                    {
+                        xtype: 'button',
+                        scale: 'medium',
+                        text: 'Remplacer le code CIP',
+                        handler: function () { choisir('CIP'); }
                     }
                 ],
                 buttons: [
-                    {
-                        text: 'Stocker comme EAN13 (CIP inchangé)',
-                        handler: function () {
-                            choix.destroy();
-                            me.appliquerAssociation(blRecord, rowIndex, produitRecord, dialog, 'EAN');
-                        }
-                    },
-                    {
-                        text: 'Remplacer le code CIP',
-                        handler: function () {
-                            choix.destroy();
-                            me.appliquerAssociation(blRecord, rowIndex, produitRecord, dialog, 'CIP');
-                        }
-                    },
                     {
                         text: 'Annuler',
                         handler: function () { choix.destroy(); }

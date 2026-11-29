@@ -239,12 +239,31 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
         return montantAPaye;
     }
 
+    /**
+     * Remise choisi sur la vente « sans remise » (vente/remise avec remiseId « 0 ») : marque gardee dans lg_REMISE_ID.
+     */
+    public static final String SANS_REMISE = "0";
+
+    /**
+     * Remise d'une vente assurance / carnet : celle choisie sur la vente ; a defaut, celle de la fiche du client, sauf
+     * si le vendeur a choisi « sans remise » pour cette vente (demande 63, point 3, regle validee le 19/11 : le vendeur
+     * peut retirer la remise de la fiche, pour cette vente seulement).
+     */
+    public static TRemise remiseAppliquee(TPreenregistrement op, dal.TClient client) {
+        if (op.getRemise() != null) {
+            return op.getRemise();
+        }
+        if (SANS_REMISE.equals(op.getLgREMISEID()) || client == null) {
+            return null;
+        }
+        return client.getRemise();
+    }
+
     private MontantAPaye calcule(SalesParams params) {
         TPreenregistrement op = em.find(TPreenregistrement.class, params.getVenteId());
         boolean isCarnet = Constant.VENTE_AVEC_CARNET.equals(op.getLgTYPEVENTEID().getLgTYPEVENTEID());
 
-        TRemise remise = op.getRemise();
-        remise = remise != null ? remise : op.getClient().getRemise();
+        TRemise remise = remiseAppliquee(op, op.getClient());
         Collection<TPreenregistrementDetail> tPreenregistrementDetailCollection = op
                 .getTPreenregistrementDetailCollection();
         if (CollectionUtils.isEmpty(tPreenregistrementDetailCollection)) {
@@ -298,17 +317,15 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
             TPreenregistrementCompteClientTiersPayent venteTiersPayantItem = maps
                     .get(lineResult.getClientTiersPayantId()).get(0);
 
-            if (output.isHasPriceOption()) {
-                TCompteClientTiersPayant tcctp = venteTiersPayantItem.getLgCOMPTECLIENTTIERSPAYANTID();
-                venteTiersPayantItem.setIntPERCENT(tcctp.getIntPOURCENTAGE());
-            } else {
-                // Taux UTILISE par le calcul, jamais le taux effectif (part ecretee / total) :
-                // ecrire ce dernier degradait le taux a chaque recalcul (100 -> 92 -> 85...),
-                // faisait deriver les montants a chaque modification de produit et figeait la
-                // part meme apres relevement d'un plafond. Le ticket retrouve aussi le taux
-                // contractuel (100 % en carnet).
-                venteTiersPayantItem.setIntPERCENT(lineResult.getTauxApplique());
-            }
+            // Taux UTILISE par le calcul, jamais le taux effectif (part ecretee / total) :
+            // ecrire ce dernier degradait le taux a chaque recalcul (100 -> 92 -> 85...),
+            // faisait deriver les montants a chaque modification de produit et figeait la
+            // part meme apres relevement d'un plafond. Le ticket retrouve aussi le taux
+            // contractuel (100 % en carnet).
+            // Regle du 05/11 : le taux saisi fait foi, meme quand une reference existe dans la
+            // vente ; reecrire ici le taux de la fiche du compte faisait changer la part de
+            // l'organisme entre le premier calcul du net et le suivant.
+            venteTiersPayantItem.setIntPERCENT(lineResult.getTauxApplique());
             venteTiersPayantItem.setIntPRICE(lineResult.getMontant().intValue());
             venteTiersPayantItem.setStrREFBON(lineResult.getNumBon());
 
@@ -328,6 +345,9 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
                     .ifPresent(itemShare -> {
                         saleLine.setCalculationBasePrice(itemShare.getCalculationBasePrice());
                         em.merge(saleLine);
+                        // ticket du 05/11 : un seul taux par ligne et par organisme, celui du dernier calcul
+                        em.createQuery("DELETE FROM Rate r WHERE r.saleIemId = :id")
+                                .setParameter("id", saleLine.getLgPREENREGISTREMENTDETAILID()).executeUpdate();
                         itemShare.getRates().forEach(em::persist);
                     });
         }
@@ -351,39 +371,42 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
 
     private List<SaleItemInput> buildSaleItemInputs(List<TPreenregistrementDetail> items, CalculationInput input,
             Set<String> tiersPayantIds, List<TiersPayantInput> tiersPayantInputs) {
+        // retour du 10/11 : la marque « prise en charge totale » d'une ligne n'est lue que si le parametre vaut 1
+        boolean priseEnChargeTotale = rest.service.vente.PriseEnChargeTotale.actif(em);
 
         return items.stream().map(sl -> {
             SaleItemInput si = new SaleItemInput();
             TFamille produit = sl.getLgFAMILLEID();
             si.setSalesLineId(sl.getLgPREENREGISTREMENTDETAILID());
+            si.setPremierCompteTiersPayantId(priseEnChargeTotale ? sl.getTpPremierId() : null);
             si.setTotalSalesAmount(BigDecimal.valueOf(sl.getIntPRICE()));
             si.setQuantity(sl.getIntQUANTITY());
             si.setDiscountAmount(BigDecimal.valueOf(Objects.requireNonNullElse(sl.getIntPRICEREMISE(), 0)));
             si.setRegularUnitPrice(BigDecimal.valueOf(sl.getIntPRICEUNITAIR()));
             input.setTotalSalesAmount(Objects.requireNonNullElse(input.getTotalSalesAmount(), BigDecimal.ZERO)
                     .add(si.getTotalSalesAmount()));
-            this.prixReferenceService.getActifByProduitIdAndTiersPayantIds(produit.getLgFAMILLEID(), tiersPayantIds)
-                    .forEach(prixRef -> {
+            // plan du 06/11, point 5.1 : la saisie de la caisse sur cette vente passe avant la fiche article
+            this.prixReferenceService.referencesDeLaLigneDeVente(sl, tiersPayantIds).forEach(prixRef -> {
 
-                        TTiersPayant pt = prixRef.getTiersPayant();
-                        tiersPayantInputs.forEach(cl -> {
-                            if (cl.getTiersPayantId().equals(pt.getLgTIERSPAYANTID())) {
-                                TiersPayantPrixInput pi = new TiersPayantPrixInput();
-                                pi.setCompteTiersPayantId(cl.getClientTiersPayantId());
-                                pi.setPrice(prixRef.getValeur());
-                                if (Objects.isNull(prixRef.getValeurTaux())) {
-                                    pi.setRate(100.0f);
-                                } else {
-                                    pi.setRate(prixRef.getValeurTaux());
-                                }
+                TTiersPayant pt = prixRef.getTiersPayant();
+                tiersPayantInputs.forEach(cl -> {
+                    if (cl.getTiersPayantId().equals(pt.getLgTIERSPAYANTID())) {
+                        TiersPayantPrixInput pi = new TiersPayantPrixInput();
+                        pi.setCompteTiersPayantId(cl.getClientTiersPayantId());
+                        pi.setPrice(prixRef.getValeur());
+                        if (Objects.isNull(prixRef.getValeurTaux())) {
+                            pi.setRate(100.0f);
+                        } else {
+                            pi.setRate(prixRef.getValeurTaux());
+                        }
 
-                                pi.setOptionPrixType(prixRef.getType());
-                                si.getPrixAssurances().add(pi);
-                            }
+                        pi.setOptionPrixType(prixRef.getType());
+                        si.getPrixAssurances().add(pi);
+                    }
 
-                        });
+                });
 
-                    });
+            });
 
             return si;
         }).collect(Collectors.toList());
@@ -526,14 +549,10 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
         for (TiersPayantLineOutput lineResult : output.getTiersPayantLines()) {
             TPreenregistrementCompteClientTiersPayent saleLine = maps.get(lineResult.getClientTiersPayantId()).get(0);
 
-            if (output.isHasPriceOption()) {
-                TCompteClientTiersPayant tcctp = saleLine.getLgCOMPTECLIENTTIERSPAYANTID();
-                saleLine.setIntPERCENT(tcctp.getIntPOURCENTAGE());
-            } else {
-                // Meme regle que sur l'autre chemin de calcul : le taux memorise est celui
-                // utilise par le calcul, pas le taux effectif apres ecretage.
-                saleLine.setIntPERCENT(lineResult.getTauxApplique());
-            }
+            // Meme regle que sur l'autre chemin de calcul : le taux memorise est celui utilise
+            // par le calcul (taux saisi, sinon taux de la fiche), pas le taux effectif apres
+            // ecretage, et jamais le taux de la fiche reecrit parce qu'une reference existe.
+            saleLine.setIntPERCENT(lineResult.getTauxApplique());
             saleLine.setIntPRICE(lineResult.getMontant().intValue());
             saleLine.setStrREFBON(lineResult.getNumBon());
 
@@ -553,6 +572,9 @@ public class SalesNetComputingServiceImpl implements SalesNetComputingService {
                     .ifPresent(itemShare -> {
                         saleLine.setCalculationBasePrice(itemShare.getCalculationBasePrice());
                         em.merge(saleLine);
+                        // ticket du 05/11 : un seul taux par ligne et par organisme, celui du dernier calcul
+                        em.createQuery("DELETE FROM Rate r WHERE r.saleIemId = :id")
+                                .setParameter("id", saleLine.getLgPREENREGISTREMENTDETAILID()).executeUpdate();
                         itemShare.getRates().forEach(em::persist);
                     });
         }

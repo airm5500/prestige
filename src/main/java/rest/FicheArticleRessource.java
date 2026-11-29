@@ -58,6 +58,8 @@ public class FicheArticleRessource {
     private SuggestionService suggestionService;
     @EJB
     private rest.service.impl.StockReserveEditionService stockReserveEditionService;
+    @EJB
+    private rest.service.impl.TracesFicheService tracesFicheService;
 
     private static final java.util.logging.Logger LOG = java.util.logging.Logger
             .getLogger(FicheArticleRessource.class.getName());
@@ -286,6 +288,43 @@ public class FicheArticleRessource {
             return null;
         }
         return tu;
+    }
+
+    /** Retours du 23/11 : onglet « Historique » de la fiche article (lecture seule, utilisateur connecte). */
+    @GET
+    @Path("historique/{id}")
+    public Response historiqueFiche(@PathParam("id") String id) throws JSONException {
+        if (servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER) == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE)
+                    .put("data", new JSONArray()).toString()).build();
+        }
+        return Response.ok().entity(tracesFicheService.historique(id).toString()).build();
+    }
+
+    /**
+     * Retours du 23/11 : a la creation d'un article, fiches desactivees ou supprimees qui ont deja le CIP ou l'EAN
+     * saisi (lecture seule, utilisateur connecte).
+     */
+    @GET
+    @Path("fiches-inactives")
+    public Response fichesInactives(@QueryParam("cip") String cip, @QueryParam("ean") String ean) throws JSONException {
+        if (servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER) == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE)
+                    .put("data", new JSONArray()).toString()).build();
+        }
+        return Response.ok().entity(tracesFicheService.fichesInactives(cip, ean).toString()).build();
+    }
+
+    /**
+     * Plan du 14/11, point 7 : la fiche produit coche « Ordonnancier » et « Sensible » sous le meme droit que le menu
+     * Ordonnancier ; l'ecran grise les deux cases sans ce droit.
+     */
+    @GET
+    @Path("ordonnancier/droit")
+    public Response droitOrdonnancier() throws JSONException {
+        JSONObject refus = new JSONObject();
+        TUser tu = utilisateurOrdonnancier(refus);
+        return Response.ok().entity(new JSONObject().put("success", true).put("droit", tu != null).toString()).build();
     }
 
     @GET
@@ -537,7 +576,9 @@ public class FicheArticleRessource {
     @POST
     @Path("produit/update-lite-info")
     public Response updateProduit(UpdateProduit updateProduit) {
-        ficheArticleService.updateProduitLiteInfo(updateProduit);
+        // retours du 23/11 : la modification est tracee au nom de l'utilisateur connecte
+        ficheArticleService.updateProduitLiteInfo(updateProduit,
+                (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER));
         return Response.accepted().build();
     }
 
@@ -677,7 +718,7 @@ public class FicheArticleRessource {
             @FormParam("bool_SUGGERABLE") String boolSuggerable, @FormParam("bool_REMISE") String boolRemise,
             @FormParam("int_Q1_SEUIL_REAPPRO") String q1SeuilReappro,
             @FormParam("int_Q2_QTE_REAPPRO") String q2QteReappro,
-            @FormParam("code_EAN_FABRIQUANT") String codeEanFabriquant) {
+            @FormParam("code_EAN_FABRIQUANT") String codeEanFabriquant, @FormParam("str_PSCODE") String psCode) {
         HttpSession hs = servletRequest.getSession();
         TUser sessionUser = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
         if (sessionUser == null) {
@@ -698,6 +739,9 @@ public class FicheArticleRessource {
                 util.ControleSaisie.longueur("Le code CIP", intCip, 20),
                 util.ControleSaisie.longueur("Le code EAN", intEan13, 50),
                 util.ControleSaisie.longueur("Le code EAN fabricant", codeEanFabriquant, 40),
+                util.ControleSaisie.longueur("Le PSCODE", psCode == null ? null : psCode.trim(), 20),
+                psCode != null && !psCode.trim().matches("[A-Za-z0-9-]*")
+                        ? "Le PSCODE ne contient que des lettres, des chiffres et des tirets." : null,
                 util.ControleSaisie.montant("Le prix de vente", intPrice),
                 util.ControleSaisie.montant("Le prix d'achat", intPaf),
                 util.ControleSaisie.montant("Le prix d'achat tarif", intPat),
@@ -747,10 +791,12 @@ public class FicheArticleRessource {
                 }
                 if (famille != null) {
                     enregistrerEanFabricant(odm, ofm.getMessage(), ref, codeEanFabriquant);
+                    enregistrerPsCode(odm, ofm.getMessage(), ref, psCode);
                 }
                 return reponseEnregistrement(ofm.getMessage(), ref, ofm.getDetailmessage());
             }
             if ("update".equals(mode)) {
+                ofm.setDifferJournalFiche(true); // retours du 23/11 : une trace pour tout l'enregistrement
                 ofm.update(familleId, description, "", "", "", description, entier(intPrice, 0),
                         entier(intPriceTips, 0), entier(tauxMarque, 0), entier(intPaf, 0), entier(intPat, 0),
                         entier(intS, 0), texte(intT, ""), texte(intCip, ""), texte(intEan13, ""),
@@ -764,6 +810,8 @@ public class FicheArticleRessource {
                         booleenOuNull(boolCalculSeuil), booleenOuNull(boolSuggerable), booleenOuNull(boolRemise),
                         entierOuNull(q1SeuilReappro), entierOuNull(q2QteReappro));
                 enregistrerEanFabricant(odm, ofm.getMessage(), familleId, codeEanFabriquant);
+                enregistrerPsCode(odm, ofm.getMessage(), familleId, psCode);
+                ofm.journaliserFicheDifferee(familleId);
                 return reponseEnregistrement(ofm.getMessage(), familleId, ofm.getDetailmessage());
             }
             return reponseEnregistrement(commonparameter.PROCESS_FAILED, familleId, "PAS D'ACTION");
@@ -834,6 +882,35 @@ public class FicheArticleRessource {
         odm.getEm().getEntityManagerFactory().getCache().evict(dal.TFamille.class, familleId);
     }
 
+    /**
+     * Plan du 06/11, point 15 : PSCODE (reference Ubipharm) de la fiche article. Absent de la requete, il reste tel
+     * quel (anciens appels) ; vide, il est efface ; sinon il est enregistre en majuscules, sans les espaces autour.
+     * Ecrit seulement si l'article a bien ete enregistre.
+     */
+    static String normaliserPsCode(String psCode) {
+        if (psCode == null) {
+            return null;
+        }
+        String code = psCode.trim().toUpperCase(java.util.Locale.ROOT);
+        return code.isEmpty() ? "" : code;
+    }
+
+    private static void enregistrerPsCode(dal.dataManager odm, String resultat, String familleId, String psCode) {
+        String code = normaliserPsCode(psCode);
+        if (code == null || !commonparameter.PROCESS_SUCCESS.equals(resultat) || familleId == null
+                || familleId.isEmpty()) {
+            return;
+        }
+        dal.TFamille famille = odm.getEm().find(dal.TFamille.class, familleId);
+        if (famille == null) {
+            return;
+        }
+        odm.beginTransaction();
+        famille.setStrPSCODE(code.isEmpty() ? null : code);
+        odm.closeTransaction();
+        odm.getEm().getEntityManagerFactory().getCache().evict(dal.TFamille.class, familleId);
+    }
+
     private static Response reponseEnregistrement(String success, String ref, String errors) {
         return Response.ok()
                 .entity(new JSONObject().put("success", success).put("errors_code", success)
@@ -877,9 +954,8 @@ public class FicheArticleRessource {
         Integer q2 = (in.has("q2") && !in.isNull("q2")) ? in.getInt("q2") : null;
         List<String> ids = jsonArrToList(in.optJSONArray("ids"));
         List<String> unchecked = jsonArrToList(in.optJSONArray("uncheckedIds"));
-        return Response.ok().entity(ficheArticleService
-                .majSeuilApply(mode, codeFamille, zoneGeoId, search, classeAbcId, ids, unchecked, q1, q2).toString())
-                .build();
+        return Response.ok().entity(ficheArticleService.majSeuilApply(mode, codeFamille, zoneGeoId, search, classeAbcId,
+                ids, unchecked, q1, q2, (TUser) hs.getAttribute(commonparameter.AIRTIME_USER)).toString()).build();
     }
 
     // ----------------------- MAJ SELECTIVE (une donnee, plusieurs produits) -----------------------
@@ -916,14 +992,12 @@ public class FicheArticleRessource {
                     .build();
         }
         JSONObject in = new JSONObject(body);
-        return Response.ok()
-                .entity(ficheArticleService.majSelectiveApply(in.optString("mode", "SELECTED"),
-                        in.optString("zoneGeoId", ""), in.optString("codeFamille", ""), in.optString("codeTableau", ""),
-                        in.optString("codeTvaId", ""), in.optString("codeRemise", ""),
-                        in.optString("laboratoireId", ""), in.optString("gammeId", ""), in.optString("search", ""),
-                        jsonArrToList(in.optJSONArray("ids")), jsonArrToList(in.optJSONArray("uncheckedIds")),
-                        in.optString("champ", ""), in.optString("valeur", "")).toString())
-                .build();
+        return Response.ok().entity(ficheArticleService.majSelectiveApply(in.optString("mode", "SELECTED"),
+                in.optString("zoneGeoId", ""), in.optString("codeFamille", ""), in.optString("codeTableau", ""),
+                in.optString("codeTvaId", ""), in.optString("codeRemise", ""), in.optString("laboratoireId", ""),
+                in.optString("gammeId", ""), in.optString("search", ""), jsonArrToList(in.optJSONArray("ids")),
+                jsonArrToList(in.optJSONArray("uncheckedIds")), in.optString("champ", ""), in.optString("valeur", ""),
+                (TUser) hs.getAttribute(commonparameter.AIRTIME_USER)).toString()).build();
     }
 
     private static List<String> jsonArrToList(org.json.JSONArray a) {

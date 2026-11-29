@@ -720,6 +720,17 @@ public class InventaireRessource {
                 total = manager.getCountInventaireTouche(search, inv, famille, zone, grossiste, false, utilisateur);
                 lignes = manager.listInventaireTouche(search, inv, famille, zone, grossiste, false, start, limit,
                         utilisateur);
+            } else if ("PAF_SUP_PV".equalsIgnoreCase(type)) {
+                /* plan du 08/11, point 17 : prix d'achat superieur au prix de vente */
+                total = manager.getCountInventairePrixAchatSup(search, inv, famille, zone, grossiste, utilisateur);
+                lignes = manager.listInventairePrixAchatSup(search, inv, famille, zone, grossiste, start, limit,
+                        utilisateur);
+            } else if (VENDUS_APRES.equalsIgnoreCase(type)) {
+                /* plan du 09/11, point 12 : vendus depuis la creation de l'inventaire */
+                total = manager.getCountInventaireVendusApres(search, inv, famille, zone, grossiste, utilisateur);
+                /* plan du 19/11, point 4 : aucune vente depuis la creation -> la liste n'est pas relue */
+                lignes = total == 0 ? new java.util.ArrayList<>() : manager.listInventaireVendusApres(search, inv,
+                        famille, zone, grossiste, start, limit, utilisateur);
             } else if ("NEGATIF".equalsIgnoreCase(type)) {
                 total = manager.getCountInventaireNegatif(search, inv, famille, zone, grossiste, utilisateur);
                 lignes = manager.listInventaireNegatif(search, inv, famille, zone, grossiste, start, limit,
@@ -733,8 +744,14 @@ public class InventaireRessource {
             long tRequetes = System.currentTimeMillis();
 
             JSONArray resultats = new JSONArray();
+            java.util.Map<Long, Long> vendus = VENDUS_APRES.equalsIgnoreCase(type)
+                    ? manager.quantitesVenduesApres(lignes) : null;
             for (dal.TInventaireFamille ligne : lignes) {
-                resultats.put(ligneDetailInventaire(ligne, colonneStockVisible));
+                JSONObject json = ligneDetailInventaire(ligne, colonneStockVisible);
+                if (vendus != null) {
+                    json.put("int_VENDU_DEPUIS", vendus.getOrDefault(ligne.getLgINVENTAIREFAMILLEID(), 0L));
+                }
+                resultats.put(json);
             }
             long tFin = System.currentTimeMillis();
             LOG.log(Level.INFO,
@@ -752,6 +769,9 @@ public class InventaireRessource {
             odm.closeEntityManager();
         }
     }
+
+    /** Filtre « Vendus après la création de l'inventaire » (plan du 09/11, point 12). */
+    static final String VENDUS_APRES = "VENDUS_APRES";
 
     private String defautJoker(String valeur) {
         return StringUtils.isBlank(valeur) ? "%%" : valeur;
@@ -807,6 +827,240 @@ public class InventaireRessource {
         json.put("is_AUTHORIZE_STOCK", colonneStockVisible);
         json.put("int_NUMBER_AVAILABLE", ligne.getIntNUMBER());
         return json;
+    }
+
+    @EJB
+    private rest.report.ReportUtil reportUtil;
+
+    /**
+     * Plan du 08/11, point 17 : « Imprimer filtre courant » pour le filtre « Prix achat &gt; prix vente ». Le modele
+     * filtre de l'officine (rp_fiche_inventaire_filtre, dans le repertoire des rapports) ne connait pas ce filtre dans
+     * sa requete : il est donc rempli ici avec les lignes memes de l'ecran (meme requete, meme ordre), sans toucher au
+     * modele. Colonne stock machine : seulement avec le privilege ET la case « Afficher stock ». Rend {success, url}.
+     */
+    @GET
+    @Path("filtre/pdf")
+    public Response imprimerFiltre(@DefaultValue("") @QueryParam("lg_INVENTAIRE_ID") String inventaireId,
+            @DefaultValue("") @QueryParam("search_value") String recherche,
+            @DefaultValue("") @QueryParam("str_TYPE") String type,
+            @DefaultValue("") @QueryParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
+            @DefaultValue("") @QueryParam("lg_ZONE_GEO_ID") String zoneGeoId,
+            @DefaultValue("") @QueryParam("lg_GROSSISTE_ID") String grossisteId,
+            @DefaultValue("") @QueryParam("lg_USER_ID") String userId,
+            @DefaultValue("false") @QueryParam("showStock") boolean afficherStock) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        if (VENDUS_APRES.equalsIgnoreCase(type) && StringUtils.isNotBlank(inventaireId)) {
+            return imprimerVendusApres(user, inventaireId, recherche, familleArticleId, zoneGeoId, grossisteId, userId,
+                    afficherStock);
+        }
+        if (!"PAF_SUP_PV".equalsIgnoreCase(type) || StringUtils.isBlank(inventaireId)) {
+            return Response
+                    .ok(new JSONObject().put("success", false)
+                            .put("msg", "Impression disponible pour le filtre « Prix achat > prix vente ».").toString())
+                    .build();
+        }
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            InventaireManager manager = new InventaireManager(odm);
+            boolean stock = afficherStock
+                    && new privilege(odm, user).isColonneStockMachineIsAuthorize(commonparameter.P_SHOW_INVENTAIRE);
+            java.util.List<dal.TInventaireFamille> lignes = manager.listInventairePrixAchatSup(
+                    StringUtils.defaultString(recherche), inventaireId, defautJoker(familleArticleId),
+                    defautJoker(zoneGeoId), defautJoker(grossisteId), 0, Integer.MAX_VALUE, defautJoker(userId));
+            java.util.List<java.util.Map<String, Object>> donnees = new java.util.ArrayList<>();
+            for (dal.TInventaireFamille l : lignes) {
+                dal.TFamille f = l.getLgFAMILLEID();
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                int init = l.getIntNUMBERINIT() == null ? 0 : l.getIntNUMBERINIT();
+                int compte = l.getIntNUMBER() == null ? 0 : l.getIntNUMBER();
+                m.put("inventaire_name", l.getLgINVENTAIREID().getStrNAME());
+                m.put("cip", f.getIntCIP());
+                m.put("designation", f.getStrDESCRIPTION());
+                m.put("emplacement", f.getLgZONEGEOID() == null ? "" : f.getLgZONEGEOID().getStrLIBELLEE());
+                m.put("stock_machine", init);
+                m.put("stock_rayon", compte);
+                m.put("ecart", compte - init);
+                m.put("paf", f.getIntPAF() == null ? 0 : f.getIntPAF());
+                m.put("prix_vente", f.getIntPRICE() == null ? 0 : f.getIntPRICE());
+                m.put("touche", l.getDtUPDATED() != null ? "Oui" : "Non");
+                donnees.add(m);
+            }
+            java.util.Map<String, Object> parametres = reportUtil.officineData(user);
+            parametres.put("P_REFERENCE", inventaireId);
+            parametres.put("P_FILTRE", "PAF_SUP_PV");
+            parametres.put("P_FILTRE_LIBELLE",
+                    "Prix achat > prix vente (" + lignes.size() + " article" + (lignes.size() > 1 ? "s" : "") + ")");
+            parametres.put("P_H_CLT_INFOS", "LISTE D'INVENTAIRE");
+            String url = reportUtil.buildReport(parametres,
+                    stock ? "rp_fiche_inventaire_filtre" : "rp_fiche_inventaire_filtre_agent", donnees,
+                    "fiche_inventaire_filtre_prix");
+            if (!reportUtil.editionEcrite(url)) {
+                return Response.ok(new JSONObject().put("success", false)
+                        .put("msg", "L'édition n'a pas pu être générée.").toString()).build();
+            }
+            return Response
+                    .ok(new JSONObject().put("success", true).put("url", url).put("lignes", lignes.size()).toString())
+                    .build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /**
+     * Plan du 09/11, point 12 : impression du filtre « Vendus après la création de l'inventaire », avec les lignes
+     * memes de l'ecran (meme requete, meme ordre) et la quantite vendue depuis la creation. Modele embarque
+     * inventaire_vendus_apres (colonnes stock theorique et ecart seulement avec le privilege ET la case « Afficher
+     * stock »). Rend {success, url, lignes}.
+     */
+    private Response imprimerVendusApres(TUser user, String inventaireId, String recherche, String familleArticleId,
+            String zoneGeoId, String grossisteId, String userId, boolean afficherStock) {
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            InventaireManager manager = new InventaireManager(odm);
+            boolean stock = afficherStock
+                    && new privilege(odm, user).isColonneStockMachineIsAuthorize(commonparameter.P_SHOW_INVENTAIRE);
+            java.util.List<dal.TInventaireFamille> lignes = manager.listInventaireVendusApres(
+                    StringUtils.defaultString(recherche), inventaireId, defautJoker(familleArticleId),
+                    defautJoker(zoneGeoId), defautJoker(grossisteId), 0, Integer.MAX_VALUE, defautJoker(userId));
+            java.util.Map<Long, Long> vendus = manager.quantitesVenduesApres(lignes);
+            java.util.List<java.util.Map<String, Object>> donnees = new java.util.ArrayList<>();
+            String nom = "";
+            String creation = "";
+            for (dal.TInventaireFamille l : lignes) {
+                dal.TFamille f = l.getLgFAMILLEID();
+                java.util.Map<String, Object> m = new java.util.HashMap<>();
+                int init = l.getIntNUMBERINIT() == null ? 0 : l.getIntNUMBERINIT();
+                int compte = l.getIntNUMBER() == null ? 0 : l.getIntNUMBER();
+                nom = l.getLgINVENTAIREID().getStrNAME();
+                if (l.getLgINVENTAIREID().getDtCREATED() != null) {
+                    creation = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm")
+                            .format(l.getLgINVENTAIREID().getDtCREATED());
+                }
+                m.put("cip", f.getIntCIP());
+                m.put("designation", f.getStrDESCRIPTION());
+                m.put("emplacement", f.getLgZONEGEOID() == null ? "" : f.getLgZONEGEOID().getStrLIBELLEE());
+                m.put("stockTheorique", init);
+                m.put("compte", compte);
+                m.put("ecart", compte - init);
+                m.put("vendus", vendus.getOrDefault(l.getLgINVENTAIREFAMILLEID(), 0L).intValue());
+                donnees.add(m);
+            }
+            java.util.Map<String, Object> parametres = reportUtil.officineData(user);
+            parametres.put("P_FILTRE_LIBELLE", "Vendus après la création de l'inventaire (" + lignes.size() + " article"
+                    + (lignes.size() > 1 ? "s" : "") + ")");
+            parametres.put("P_INVENTAIRE", nom + (creation.isEmpty() ? "" : " — créé le " + creation));
+            parametres.put("P_STOCK", stock);
+            parametres.put("P_H_CLT_INFOS", "LISTE D'INVENTAIRE");
+            String url = reportUtil.buildReport(parametres, "inventaire_vendus_apres", donnees,
+                    "fiche_inventaire_vendus_apres");
+            if (!reportUtil.editionEcrite(url)) {
+                return Response.ok(new JSONObject().put("success", false)
+                        .put("msg", "L'édition n'a pas pu être générée.").toString()).build();
+            }
+            return Response
+                    .ok(new JSONObject().put("success", true).put("url", url).put("lignes", lignes.size()).toString())
+                    .build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /**
+     * Plan du 21/11, point 12 : liste des ecarts avec le stock reserve lu au moment de l'impression (reponse du 22/11).
+     * Memes lignes et memes totaux que l'ancienne edition (ws_generate_pdf.jsp, str_NAME_FILE=ecart) : produits
+     * inventories dont le compte differe du stock machine ; regroupement selon le type de l'inventaire (emplacement,
+     * famille, grossiste), « manquant » et « surplus » par famille ; filtres de l'ecran (emplacement, famille,
+     * grossiste, utilisateur). Le stock machine n'apparait qu'avec la case « Afficher stock » ET le droit de le voir.
+     * Produits sans emplacement, famille ou grossiste compris (l'ancienne edition les omettait). PDF rendu directement.
+     */
+    @GET
+    @Path("ecarts/pdf")
+    @Produces("application/pdf")
+    public Response imprimerEcarts(@DefaultValue("") @QueryParam("lg_INVENTAIRE_ID") String inventaireId,
+            @DefaultValue("") @QueryParam("P_ZONE_ID") String zoneId,
+            @DefaultValue("") @QueryParam("P_FAMILLEARTICLE_ID") String familleArticleId,
+            @DefaultValue("") @QueryParam("P_GROSSISTE_ID") String grossisteId,
+            @DefaultValue("") @QueryParam("str_FILTER") String filtre,
+            @DefaultValue("") @QueryParam("lg_USER_ID") String userId,
+            @DefaultValue("false") @QueryParam("showStock") boolean afficherStock,
+            @DefaultValue("false") @QueryParam("showReserve") boolean afficherReserve) {
+        TUser user = currentUser();
+        if (user == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            TInventaire inv = StringUtils.isBlank(inventaireId) ? null
+                    : odm.getEm().find(TInventaire.class, inventaireId);
+            if (inv == null) {
+                return Response.status(Response.Status.NOT_FOUND).type("application/json")
+                        .entity(new JSONObject().put("success", false).put("msg", "Inventaire introuvable.").toString())
+                        .build();
+            }
+            boolean stock = afficherStock
+                    && new privilege(odm, user).isColonneStockMachineIsAuthorize(commonparameter.P_SHOW_INVENTAIRE);
+            String type = StringUtils.defaultString(inv.getStrTYPE()).toLowerCase();
+            boolean parFamille = "famille".equals(type) || "manquant".equalsIgnoreCase(filtre)
+                    || "surplus".equalsIgnoreCase(filtre);
+            String groupe = parFamille ? "COALESCE(fa.str_LIBELLE, 'Sans famille')" : "grossiste".equals(type)
+                    ? "COALESCE(g.str_LIBELLE, 'Sans grossiste')" : "COALESCE(z.str_LIBELLEE, 'Sans emplacement')";
+            String ordre = parFamille ? "fa.str_CODE_FAMILLE, fa.str_LIBELLE"
+                    : "grossiste".equals(type) ? "g.str_LIBELLE" : "z.str_LIBELLEE";
+            String emplacement = user.getLgEMPLACEMENTID() == null ? "1"
+                    : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+            java.util.List<?> res = odm.getEm().createNativeQuery("SELECT " + groupe + ", f.int_CIP, f.str_DESCRIPTION,"
+                    + " COALESCE(f.int_PRICE, 0), COALESCE(f.int_PAF, 0), COALESCE(t.int_NUMBER_INIT, 0),"
+                    + " COALESCE(t.int_NUMBER, 0), (SELECT COALESCE(SUM(r.int_NUMBER), 0) FROM t_type_stock_famille r"
+                    + " WHERE r.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND r.lg_EMPLACEMENT_ID = ?2 AND r.lg_TYPE_STOCK_ID = '2'"
+                    + " AND r.str_STATUT = 'enable')"
+                    + " FROM t_inventaire_famille t JOIN t_famille f ON f.lg_FAMILLE_ID = t.lg_FAMILLE_ID"
+                    + " LEFT JOIN t_famillearticle fa ON fa.lg_FAMILLEARTICLE_ID = f.lg_FAMILLEARTICLE_ID"
+                    + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
+                    + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
+                    + " WHERE t.lg_INVENTAIRE_ID = ?1 AND t.bool_INVENTAIRE = true"
+                    + " AND COALESCE(t.int_NUMBER, 0) <> COALESCE(t.int_NUMBER_INIT, 0)"
+                    + " AND (?3 = '' OR f.lg_ZONE_GEO_ID = ?3) AND (?4 = '' OR f.lg_FAMILLEARTICLE_ID = ?4)"
+                    + " AND (?5 = '' OR f.lg_GROSSISTE_ID = ?5) AND (?6 = '' OR t.str_UPDATED_ID = ?6)" + " ORDER BY "
+                    + ordre + ", f.str_DESCRIPTION").setParameter(1, inventaireId).setParameter(2, emplacement)
+                    .setParameter(3, StringUtils.defaultString(zoneId).trim())
+                    .setParameter(4, StringUtils.defaultString(familleArticleId).trim())
+                    .setParameter(5, StringUtils.defaultString(grossisteId).trim())
+                    .setParameter(6, StringUtils.defaultString(userId).trim()).getResultList();
+            java.util.List<rest.service.impl.EcartsInventaire.Ligne> lignes = new java.util.ArrayList<>();
+            for (Object o : res) {
+                Object[] l = (Object[]) o;
+                lignes.add(
+                        new rest.service.impl.EcartsInventaire.Ligne((String) l[0], l[1] == null ? "" : l[1].toString(),
+                                (String) l[2], ((Number) l[3]).longValue(), ((Number) l[4]).longValue(),
+                                ((Number) l[5]).intValue(), ((Number) l[6]).intValue(), ((Number) l[7]).intValue()));
+            }
+            rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+            Object officine = reportUtil.officineData(user).get("P_H_INSTITUTION");
+            e.officine = officine == null ? "" : officine.toString();
+            e.titre = "LISTE DES ÉCARTS D'INVENTAIRE";
+            e.sousTitre = rest.service.impl.EcartsInventaire.sousTitre(inv.getStrNAME(), filtre, stock, afficherReserve,
+                    new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date()));
+            e.imprimePar = (StringUtils.defaultString(user.getStrFIRSTNAME()) + " "
+                    + StringUtils.defaultString(user.getStrLASTNAME())).trim();
+            byte[] pdf = rest.report.pdf.TableauPdf.genererSections(e,
+                    rest.service.impl.EcartsInventaire.sections(lignes, filtre, stock, afficherReserve));
+            String nom = java.text.Normalizer
+                    .normalize(StringUtils.defaultString(inv.getStrNAME()), java.text.Normalizer.Form.NFD)
+                    .replaceAll("\\p{M}", "").replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
+            return Response.ok(pdf, "application/pdf").header("Content-Disposition",
+                    "inline; filename=ecarts_" + (nom.length() > 60 ? nom.substring(0, 60) : nom) + "_"
+                            + new java.text.SimpleDateFormat("ddMMyyyy_HHmmss").format(new java.util.Date()) + ".pdf")
+                    .build();
+        } finally {
+            odm.closeEntityManager();
+        }
     }
 
     private TUser currentUser() {

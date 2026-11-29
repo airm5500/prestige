@@ -15,7 +15,7 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
     extend: 'Ext.grid.Panel',
     xtype: 'articlevendurecapitulatif',
     id: 'articlevendurecapitulatifID',
-    requires: [
+    requires: ['testextjs.view.commun.ChampPeriode',
         'Ext.selection.CellModel',
         'testextjs.view.configmanagement.famille.action.detailArticleVendus',
         'Ext.grid.*',
@@ -381,6 +381,7 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             fieldLabel: 'Au',
                             name: 'dt_fin',
                             id: 'dt_fin',
+                            plugins: [{ptype: 'champperiode', debut: 'dt_debut', declencher: 'btnRechercherArticlesRecap', largeur: 205}], /* retour du 22/11 : un seul selecteur de periode, 205 px comme en facturation (cases Du / Au dans le calendrier) */
                             labelWidth: 15,
                             flex: 1,
                             value: new Date(),
@@ -438,6 +439,7 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
 
                         {
                             text: 'rechercher',
+                            itemId: 'btnRechercherArticlesRecap',
                             tooltip: 'rechercher',
                             scope: this,
                             iconCls: 'searchicon',
@@ -881,7 +883,7 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
     buildLinkUrl: function () {
         let linkUrl = '?mode=ARTICLE_VENDUS_RECAP&dtStart=' + Ext.getCmp('dt_debut').getSubmitValue();
         linkUrl += "&dtEnd=" + Ext.getCmp('dt_fin').getSubmitValue() + "&hStart=" + (Ext.getCmp('h_debut').getSubmitValue() != null ? Ext.getCmp('h_debut').getSubmitValue() : "");
-        linkUrl += "&hEnd=" + (Ext.getCmp('h_fin').getSubmitValue() != null ? Ext.getCmp('h_fin').getSubmitValue() : "") + "&query=" + Ext.getCmp('rechecher').getValue();
+        linkUrl += "&hEnd=" + (Ext.getCmp('h_fin').getSubmitValue() != null ? Ext.getCmp('h_fin').getSubmitValue() : "") + "&query=" + encodeURIComponent(Ext.getCmp('rechecher').getValue() || '');
         linkUrl += "&typeTransaction=" + (Ext.getCmp('str_TYPE_TRANSACTION').getValue() != null ? Ext.getCmp('str_TYPE_TRANSACTION').getValue() : "ALL");
         linkUrl += "&nbre=" + (Ext.getCmp('int_NUMBER').getValue() != null ? Ext.getCmp('int_NUMBER').getValue() : 0) + '&prixachatFiltre=' + Ext.getCmp('prixachatFiltre').getValue();
         linkUrl += "&stock=" + (Ext.getCmp('stock').getValue() != null ? Ext.getCmp('stock').getValue() : "") + '&stockFiltre=' + (Ext.getCmp('stockFiltre').getValue() != null ? Ext.getCmp('stockFiltre').getValue() : "");
@@ -912,7 +914,7 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
 
         let linkUrl = '../SockServlet?mode=ARTICLE_VENDUS_RECAP&dtStart=' + Ext.getCmp('dt_debut').getSubmitValue();
         linkUrl += "&dtEnd=" + Ext.getCmp('dt_fin').getSubmitValue() + "&hStart=" + (Ext.getCmp('h_debut').getSubmitValue() != null ? Ext.getCmp('h_debut').getSubmitValue() : "");
-        linkUrl += "&hEnd=" + (Ext.getCmp('h_fin').getSubmitValue() != null ? Ext.getCmp('h_fin').getSubmitValue() : "") + "&query=" + Ext.getCmp('rechecher').getValue();
+        linkUrl += "&hEnd=" + (Ext.getCmp('h_fin').getSubmitValue() != null ? Ext.getCmp('h_fin').getSubmitValue() : "") + "&query=" + encodeURIComponent(Ext.getCmp('rechecher').getValue() || '');
         linkUrl += "&typeTransaction=" + (Ext.getCmp('str_TYPE_TRANSACTION').getValue() != null ? Ext.getCmp('str_TYPE_TRANSACTION').getValue() : "ALL");
         linkUrl += "&nbre=" + (Ext.getCmp('int_NUMBER').getValue() != null ? Ext.getCmp('int_NUMBER').getValue() : 0) + '&prixachatFiltre=' + Ext.getCmp('prixachatFiltre').getValue();
         linkUrl += "&stock=" + (Ext.getCmp('stock').getValue() != null ? Ext.getCmp('stock').getValue() : "") + '&stockFiltre=' + (Ext.getCmp('stockFiltre').getValue() != null ? Ext.getCmp('stockFiltre').getValue() : "");

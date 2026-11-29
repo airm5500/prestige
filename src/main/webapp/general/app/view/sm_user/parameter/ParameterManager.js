@@ -21,6 +21,46 @@ function ecranDuComposant(composant) {
     return composant && composant.up ? composant.up('parametermanager') : null;
 }
 
+/*
+ * Retour du 10/11/2026 : explication d'un parametre, a partir de son JSON {regle, titre, entetes, cas, rappels}.
+ * Tout le texte est encode : aucune balise venue de la base n'est interpretee.
+ */
+function Me_parametres_rendreExplication(json) {
+    var x = Ext.JSON.decode(json, true);
+    if (!x) {
+        return '';
+    }
+    var h = Ext.String.htmlEncode, s = '<div class="param-explication">';
+    if (x.regle) {
+        s += '<p>' + h(String(x.regle)) + '</p>';
+    }
+    if (Ext.isArray(x.cas) && x.cas.length) {
+        if (x.titre) {
+            s += '<div class="param-explication-titre">' + h(String(x.titre)) + '</div>';
+        }
+        s += '<table>';
+        if (Ext.isArray(x.entetes) && x.entetes.length) {
+            s += '<tr>' + Ext.Array.map(x.entetes, function (c) {
+                return '<th>' + h(String(c)) + '</th>';
+            }).join('') + '</tr>';
+        }
+        Ext.Array.each(x.cas, function (ligne) {
+            if (Ext.isArray(ligne)) {
+                s += '<tr>' + Ext.Array.map(ligne, function (c) {
+                    return '<td>' + h(String(c)) + '</td>';
+                }).join('') + '</tr>';
+            }
+        });
+        s += '</table>';
+    }
+    if (Ext.isArray(x.rappels) && x.rappels.length) {
+        s += '<ul>' + Ext.Array.map(x.rappels, function (r) {
+            return '<li>' + h(String(r)) + '</li>';
+        }).join('') + '</ul>';
+    }
+    return s + '</div>';
+}
+
 function relancerRecherche(composant) {
     var ecran = ecranDuComposant(composant);
     if (ecran) {
@@ -81,6 +121,18 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
             plugins: [this.cellEditing],
             store: store,
             id: 'GridparametreID',
+            // retour du 10/11 : explication depliable sous la ligne (bouton « i »), repliee par defaut, sans fenetre
+            features: [{
+                    ftype: 'rowbody',
+                    getAdditionalData: function (data, idx, record) {
+                        var ouverte = !!(record && record.explicationOuverte && record.get('explication'));
+                        return {
+                            rowBody: ouverte ? Me_parametres_rendreExplication(record.get('explication')) : '',
+                            rowBodyCls: ouverte ? 'param-explication-ouverte' : 'param-explication-fermee',
+                            rowBodyColspan: this.view.headerCt.getColumnCount()
+                        };
+                    }
+                }],
             columns: [{
                     xtype: 'rownumberer',
                     text: 'Num.Ligne',
@@ -122,6 +174,25 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
                     dataIndex: 'str_SECTION_KEY',
                     hidden: true,
                     flex: 1
+                },
+                {
+                    // retour du 10/11 : bouton « i », seulement si le parametre a une explication ; un clic deplie
+                    // l'explication sous la ligne, un second la replie
+                    header: '',
+                    itemId: 'paramInfoColumn',
+                    dataIndex: 'explication',
+                    width: 34,
+                    sortable: false,
+                    menuDisabled: true,
+                    align: 'center',
+                    renderer: function (value, meta, rec) {
+                        if (!value) {
+                            return '';
+                        }
+                        meta.tdAttr = 'data-qtip="' + (rec.explicationOuverte ? 'Replier l\'explication' : 'Voir l\'explication et des exemples') + '"';
+                        meta.tdStyle = 'cursor:pointer;';
+                        return '<span class="param-info' + (rec.explicationOuverte ? ' param-info-ouvert' : '') + '">i</span>';
+                    }
                 },
                 {
                     // Interrupteur pour les parametres booleens (valeur 0 ou 1) : un clic bascule la
@@ -278,19 +349,31 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
                     singleSelect: true, trackOver: true, overItemCls: 'param-rubrique-survol', selectedItemCls: 'param-rubrique-choisie',
                     itemSelector: 'div.param-rubrique',
                     store: new Ext.data.Store({
-                        fields: ['code', 'libelle', 'couleur', {name: 'nombre', type: 'int'}], autoLoad: true,
-                        proxy: {type: 'ajax', url: '../api/v1/app-params/rubriques', reader: {type: 'json', root: 'results', totalProperty: 'total'}}
+                        fields: ['code', 'libelle', 'couleur', {name: 'nombre', type: 'int'}, {name: 'sansNombre', type: 'boolean'}], autoLoad: true,
+                        proxy: {type: 'ajax', url: '../api/v1/app-params/rubriques', reader: {type: 'json', root: 'results', totalProperty: 'total'}},
+                        listeners: {
+                            /* plan du 09/11, point 7 : rubrique « Poste » (reglage de CE poste, garde dans le navigateur, et
+                               postes connus de l'officine) ; elle ne regroupe aucun parametre de la base */
+                            load: function (st) {
+                                if (st.findExact('code', 'POSTE') < 0) {
+                                    st.add({code: 'POSTE', libelle: 'Poste (ce poste et postes connus)', couleur: '#34495e', nombre: 0, sansNombre: true});
+                                }
+                            }
+                        }
                     }),
                     tpl: new Ext.XTemplate('<div class="param-rubriques-titre">Rubriques</div><tpl for=".">'
                             + '<div class="param-rubrique" data-code="{code}" style="border-left-color:{couleur}">'
-                            + '<span class="param-rubrique-libelle">{libelle}</span><span class="param-rubrique-nombre" style="background:{couleur}">{nombre}</span></div></tpl>'),
+                            + '<span class="param-rubrique-libelle">{libelle}</span><tpl if="!sansNombre"><span class="param-rubrique-nombre" style="background:{couleur}">{nombre}</span></tpl></div></tpl>'),
                     listeners: {
                         /* premier argument : le modele de selection, pas la vue ; « this » est la vue */
                         selectionchange: function (modele, choix) {
                             var ecran = ecranDuComposant(this);
                             if (ecran) {
                                 ecran.rubrique = choix && choix[0] ? choix[0].get('code') : '';
-                                ecran.onRechClick();
+                                ecran.afficherPoste(ecran.rubrique === 'POSTE');
+                                if (ecran.rubrique !== 'POSTE') {
+                                    ecran.onRechClick();
+                                }
                             }
                         },
                         viewready: function (vue) {
@@ -301,6 +384,83 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
                             }, null, {single: true});
                         }
                     }
+                }, {
+                    /* plan du 09/11, point 7 : nom de CE poste (garde dans le navigateur, meme apres la deconnexion, et
+                       envoye a chaque connexion) et postes connus de l'officine (journal des connexions) */
+                    xtype: 'panel', dock: 'top', weight: 10, itemId: 'rubriquePoste', hidden: true, border: false, bodyPadding: 10,
+                    layout: {type: 'vbox', align: 'stretch'},
+                    items: [{
+                            xtype: 'component', cls: 'param-poste-aide',
+                            html: '<b>Nom de ce poste</b> : gardé sur ce poste, même après la déconnexion, et envoyé à chaque connexion. '
+                                    + 'Il figure dans le fichier journal, dans « Ventes terminées » et dans la liste ci-dessous. '
+                                    + 'Sans nom, le serveur prend le nom réseau du poste.'
+                        }, {
+                            xtype: 'container', layout: 'hbox', margin: '8 0 6 0',
+                            items: [{
+                                    xtype: 'textfield', itemId: 'nomPosteParam', fieldLabel: 'Ce poste', labelWidth: 60, width: 330, maxLength: 60,
+                                    enforceMaxLength: true, emptyText: 'Ex. : Caisse 1'
+                                }, {
+                                    xtype: 'button', itemId: 'btnPosteEnregistrer', text: 'Enregistrer', margin: '0 0 0 8',
+                                    tooltip: 'Garder ce nom sur ce poste (confirmation dans le bouton)',
+                                    handler: function (b) {
+                                        var ecran = ecranDuComposant(b), v = Ext.String.trim(ecran.down('#nomPosteParam').getValue() || '');
+                                        if (!v) {
+                                            ecran.etatPoste('Saisissez un nom (lettres, chiffres, espace, point, tiret).', true);
+                                            return;
+                                        }
+                                        PrestigeConfirmation.bouton(b, 'Confirmer : enregistrer ?', function () {
+                                            /* valeur du champ au moment de la confirmation */
+                                            var nom = window.PrestigePoste.ecrire(Ext.String.trim(ecran.down('#nomPosteParam').getValue() || ''));
+                                            ecran.down('#nomPosteParam').setValue(window.PrestigePoste.lire());
+                                            ecran.etatPoste(nom ? 'Enregistré : « ' + nom + ' ». Il partira avec la prochaine connexion.'
+                                                    : 'Nom refusé : lettres, chiffres, espace, point, tiret.', !nom);
+                                            ecran.chargerPostes();
+                                        });
+                                    }
+                                }, {
+                                    xtype: 'button', itemId: 'btnPosteEffacer', text: 'Effacer', margin: '0 0 0 6',
+                                    tooltip: 'Retirer le nom de ce poste : le nom réseau sera utilisé (confirmation dans le bouton)',
+                                    handler: function (b) {
+                                        var ecran = ecranDuComposant(b);
+                                        PrestigeConfirmation.bouton(b, 'Confirmer : effacer ?', function () {
+                                            window.PrestigePoste.ecrire('');
+                                            ecran.down('#nomPosteParam').setValue('');
+                                            ecran.etatPoste('Nom effacé : le nom réseau sera utilisé à la prochaine connexion.', false);
+                                            ecran.chargerPostes();
+                                        });
+                                    }
+                                }, {
+                                    xtype: 'component', itemId: 'etatPoste', margin: '4 0 0 12', html: ''
+                                }]
+                        }, {
+                            xtype: 'component', margin: '6 0 4 0',
+                            html: '<b>Postes connus</b> : connexions des 365 derniers jours, la plus récente en tête.'
+                        }, {
+                            xtype: 'grid', itemId: 'postesConnus', flex: 1, border: true, columnLines: true,
+                            store: new Ext.data.Store({
+                                fields: ['poste', 'derniere', 'utilisateur', 'ip', {name: 'connexions', type: 'int'}],
+                                proxy: {type: 'ajax', url: '../api/v1/postes/connus', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
+                            }),
+                            viewConfig: {emptyText: 'Aucune connexion enregistrée.', deferEmptyText: false},
+                            columns: [{
+                                    header: 'Poste', dataIndex: 'poste', flex: 1,
+                                    renderer: function (v) {
+                                        var ici = window.PrestigePoste ? window.PrestigePoste.lire() : '';
+                                        return Ext.String.htmlEncode(v) + (ici && String(v).toLowerCase() === ici.toLowerCase() ? ' <b>(ce poste)</b>' : '');
+                                    }
+                                }, {
+                                    header: 'Dernière connexion', dataIndex: 'derniere', width: 170,
+                                    renderer: function (v) {
+                                        return v ? v.substring(8, 10) + '/' + v.substring(5, 7) + '/' + v.substring(0, 4) + ' ' + v.substring(11, 16) : '';
+                                    }
+                                }, {
+                                    header: 'Utilisateur', dataIndex: 'utilisateur', flex: 1, renderer: Ext.String.htmlEncode
+                                }, {
+                                    header: 'Adresse', dataIndex: 'ip', width: 130, renderer: Ext.String.htmlEncode
+                                }, {
+                                    header: 'Connexions', dataIndex: 'connexions', width: 95, align: 'right'
+                                }]
+                        }]
                 }]
         });
         if (!Ext.get('param-rubriques-style')) {
@@ -311,7 +471,18 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
                     + '.param-rubrique-survol{background:#eef4fb}'
                     + '.param-rubrique-choisie{background:#1e3a5f;color:#fff;border-color:#1e3a5f}'
                     + '.param-rubrique-nombre{color:#fff;border-radius:10px;padding:0 7px;font-size:11px;font-weight:bold;margin-left:6px}'
-                    + '.param-pastille{display:inline-block;padding:1px 8px;border-radius:9px;color:#fff;font-size:11px;white-space:nowrap}', 'param-rubriques-style');
+                    + '.param-pastille{display:inline-block;padding:1px 8px;border-radius:9px;color:#fff;font-size:11px;white-space:nowrap}'
+                    + '.param-info{display:inline-block;width:18px;height:18px;line-height:18px;border-radius:50%;background:#2e86c1;color:#fff;font-weight:bold;font-style:italic;font-family:Georgia,serif;font-size:12px;text-align:center}'
+                    + '.param-info-ouvert{background:#1e3a5f}'
+                    + '.x-grid-rowbody-tr.param-explication-fermee{display:none}'
+                    + '.param-explication{margin:2px 8px 8px 50px;padding:8px 12px;background:#f4f8fc;border-left:4px solid #2e86c1;border-radius:4px;font-size:12px;color:#22313f;white-space:normal;line-height:1.45}'
+                    + '.param-explication p{margin:0 0 6px}'
+                    + '.param-explication-titre{font-weight:bold;margin:6px 0 4px}'
+                    + '.param-explication table{border-collapse:collapse;margin:0 0 6px;max-width:100%}'
+                    + '.param-explication th,.param-explication td{border:1px solid #cfdbe6;padding:3px 8px;text-align:right}'
+                    + '.param-explication th:first-child,.param-explication td:first-child{text-align:left}'
+                    + '.param-explication th{background:#e3edf6}'
+                    + '.param-explication ul{margin:0;padding-left:18px}', 'param-rubriques-style');
         }
 
         this.callParent();
@@ -323,6 +494,61 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
         })
 
 
+    },
+    /** Plan du 09/11, point 7 : rubrique « Poste » a la place de la liste des parametres. */
+    afficherPoste: function (oui) {
+        var me = this, panneau = me.down('#rubriquePoste'), haut = me.getDockedItems('toolbar[dock="top"]')[0],
+                bas = me.getDockedItems('pagingtoolbar')[0], vue = me.getView(), entetes = me.headerCt;
+        if (!panneau || panneau.isVisible() === oui) {
+            return;
+        }
+        if (oui) {
+            var h = (vue.getHeight() || 400) + (haut ? haut.getHeight() : 0) + (bas ? bas.getHeight() : 0) + (entetes ? entetes.getHeight() : 0);
+            Ext.each([haut, bas, entetes, vue], function (c) {
+                if (c) {
+                    c.hide();
+                }
+            });
+            panneau.setHeight(Math.max(320, h));
+            panneau.show();
+            /* un bouton reste arme si l'on a quitte la rubrique avant de confirmer : il revient a son etat */
+            Ext.each(['#btnPosteEnregistrer', '#btnPosteEffacer'], function (s) {
+                var b = me.down(s), e = b && b.prestigeConfirmation;
+                if (e) {
+                    clearTimeout(e.minuterie);
+                    b.prestigeConfirmation = null;
+                    b.setText(e.texte);
+                    if (e.infobulle && b.setTooltip) {
+                        b.setTooltip(e.infobulle);
+                    }
+                    PrestigeConfirmation.desarmer(b);
+                }
+            });
+            me.down('#nomPosteParam').setValue(window.PrestigePoste ? window.PrestigePoste.lire() : '');
+            me.etatPoste('', false);
+            me.chargerPostes();
+        } else {
+            panneau.hide();
+            Ext.each([haut, bas, entetes, vue], function (c) {
+                if (c) {
+                    c.show();
+                }
+            });
+        }
+    },
+    chargerPostes: function () {
+        var panneau = this.down('#rubriquePoste');
+        this.down('#postesConnus').getStore().load({
+            callback: function () {
+                panneau.__charge = true;
+            }
+        });
+    },
+    etatPoste: function (texte, alerte) {
+        var c = this.down('#etatPoste');
+        if (c) {
+            c.update(texte ? '<span style="color:' + (alerte ? '#c0392b' : '#1e8449') + '">' + Ext.String.htmlEncode(texte) + '</span>' : '');
+        }
     },
     loadStore: function () {
         this.getStore().load({
@@ -340,6 +566,29 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
     },
     onCellClick: function (view, td, cellIndex, rec, tr, rowIndex, e) {
         var column = view.getHeaderAtIndex(cellIndex);
+        // retour du 10/11 : le bouton « i » deplie ou replie l'explication du parametre
+        if (column && column.itemId === 'paramInfoColumn') {
+            if (rec.get('explication')) {
+                rec.explicationOuverte = !rec.explicationOuverte;
+                // la ligne d'explication (rowbody) suit la ligne du parametre : elle est mise a jour sur place, le
+                // rafraichissement d'une ligne ne la redessine pas ; un rechargement repasse par getAdditionalData
+                var ligne = view.getNode(rec), corps = ligne ? ligne.nextElementSibling : null;
+                if (corps && /x-grid-rowbody-tr/.test(corps.className)) {
+                    var zone = corps.querySelector('.x-grid-rowbody');
+                    if (zone) {
+                        zone.innerHTML = rec.explicationOuverte ? Me_parametres_rendreExplication(rec.get('explication')) : '';
+                    }
+                    Ext.fly(corps).removeCls(['param-explication-ouverte', 'param-explication-fermee']);
+                    Ext.fly(corps).addCls(rec.explicationOuverte ? 'param-explication-ouverte' : 'param-explication-fermee');
+                }
+                var bouton = td ? td.querySelector('.param-info') : null;
+                if (bouton) {
+                    Ext.fly(bouton)[rec.explicationOuverte ? 'addCls' : 'removeCls']('param-info-ouvert');
+                }
+                this.updateLayout();
+            }
+            return;
+        }
         if (!column || column.itemId !== 'paramSwitchColumn') {
             return;
         }

@@ -43,7 +43,8 @@ function amountformat(val) {
  * retour ferme la fenetre (la liste se recharge a sa fermeture) ; ouvert autrement (sans fenetre), retour historique.
  */
 function retourListeFactures(titre) {
-    var vue = Ext.getCmp('addeditfactureID'), fenetre = vue ? vue.up('window') : null;
+    var vue = Ext.getCmp('addeditfactureID') || Ext.ComponentQuery.query('addeditfacture')[0],
+            fenetre = vue ? vue.up('window') : Ext.ComponentQuery.query('window[itemId=fenetreCreerFacture]')[0];
     if (fenetre) {
         fenetre.close();
         return;
@@ -287,7 +288,9 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
             /* retour du 31/10 : les deux premieres sections gardent leur hauteur naturelle ; « Gestion des bons »
                prend le reste. Le flex: 1 commun donnait un tiers a chacune : grands vides en haut, et la grille
                coupee avec son bouton « Générer facture » hors de vue. */
-            id: 'panelID',
+            /* plan du 14/11, point 1 : plus d'id 'panelID' ici. Il remplacait l'id declare « addeditfactureID » :
+               retourListeFactures ne retrouvait plus la fenetre, et « Non » a l'impression comme RETOUR la laissaient
+               ouverte en rechargeant la liste derriere elle. */
             items: [
 
                 {
@@ -601,6 +604,9 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                             id: 'btn_add',
                                             margins: '0 0 0 15',
                                             xtype: 'button',
+                                            /* plan du 19/11, point 10 : boutons au nouveau style (modele : entree en stock d'un BL) */
+                                            cls: 'ordo-btn',
+                                            iconCls: 'searchicon',
                                             handler: this.onbtnadd
 
                                         }, {
@@ -674,6 +680,7 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                 }, {
                                     text: 'Rechercher',
                                     iconCls: 'searchicon',
+                                    cls: 'ordo-btn',
                                     handler: function () {
                                         store_detail_tiers_payant.loadPage(1);
                                     }
@@ -726,24 +733,12 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                         ui: 'footer',
                                         dock: 'bottom',
                                         border: '0',
+                                        /* plan du 19/11, point 10 : « Retour » sobre puis le geste principal en vert */
                                         items: ['->',
-                                            {
-                                                text: 'G&eacute;n&eacute;rer facture',
-                                                id: 'btn_create_facture',
-                                                iconCls: 'icon-clear-group',
-                                                scope: this,
-                                                hidden: false,
-                                                //disabled: true,
-                                                handler: this.CreateFacture
-                                            }, {
-                                                text: 'RETOUR',
-                                                id: 'btn_cancel',
-                                                iconCls: 'icon-clear-group',
-                                                scope: this,
-                                                hidden: false,
-                                                //disabled: true,
-                                                handler: this.onbtncancel
-                                            }
+                                            {text: 'Retour', id: 'btn_cancel', cls: 'ordo-btn', scale: 'medium', iconCls: 'icon-clear-group',
+                                                margin: '0 8 0 0', scope: this, handler: this.onbtncancel},
+                                            {text: 'Générer facture', id: 'btn_create_facture', cls: 'ordo-btn-primaire', scale: 'medium',
+                                                iconCls: 'icon-clear-group', scope: this, handler: this.CreateFacture}
                                         ]
                                     }
 
@@ -759,26 +754,12 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                         ui: 'footer',
                                         dock: 'bottom',
                                         border: '0',
+                                        /* plan du 19/11, point 10 : « Retour » sobre puis le geste principal en vert */
                                         items: ['->',
-
-                                            {
-                                                text: 'G&eacute;n&eacute;rer facture',
-                                                xtype: 'button',
-
-                                                /* iconCls: 'invoice',*/iconCls: 'icon-clear-group',
-                                                tooltip: 'Générer',
-
-                                                scope: this,
-                                                handler: this.onGenerateInvoice
-                                            }, {
-                                                text: 'RETOUR',
-
-                                                iconCls: 'icon-clear-group',
-                                                scope: this,
-                                                hidden: false,
-
-                                                handler: this.onbtncancel
-                                            }
+                                            {text: 'Retour', xtype: 'button', cls: 'ordo-btn', scale: 'medium', iconCls: 'icon-clear-group',
+                                                margin: '0 8 0 0', scope: this, handler: this.onbtncancel},
+                                            {text: 'Générer facture', xtype: 'button', cls: 'ordo-btn-primaire', scale: 'medium',
+                                                iconCls: 'icon-clear-group', tooltip: 'Générer', scope: this, handler: this.onGenerateInvoice}
                                         ]
                                     }
                             ,
@@ -924,26 +905,12 @@ Ext.define('testextjs.view.sm_user.editfacture.action.add', {
                                         ui: 'footer',
                                         dock: 'bottom',
                                         border: '0',
+                                        /* plan du 19/11, point 10 : « Retour » sobre puis le geste principal en vert */
                                         items: ['->',
-
-                                            {
-                                                text: 'G&eacute;n&eacute;rer facture',
-                                                xtype: 'button',
-
-                                                /* iconCls: 'invoice',*/iconCls: 'icon-clear-group',
-                                                tooltip: 'Générer',
-
-                                                scope: this,
-                                                handler: this.onGenerateSelectedBonsInvoice
-                                            }, {
-                                                text: 'RETOUR',
-
-                                                iconCls: 'icon-clear-group',
-                                                scope: this,
-                                                hidden: false,
-                                                //disabled: true,
-                                                handler: this.onbtncancel
-                                            }
+                                            {text: 'Retour', xtype: 'button', cls: 'ordo-btn', scale: 'medium', iconCls: 'icon-clear-group',
+                                                margin: '0 8 0 0', scope: this, handler: this.onbtncancel},
+                                            {text: 'Générer facture', xtype: 'button', cls: 'ordo-btn-primaire', scale: 'medium',
+                                                iconCls: 'icon-clear-group', tooltip: 'Générer', scope: this, handler: this.onGenerateSelectedBonsInvoice}
                                         ]
                                     }
                             ,

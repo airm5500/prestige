@@ -26,6 +26,7 @@ Ext.define('testextjs.view.vente.VenteView', {
             itemId: 'btnPointMobileMoney',
             text: 'POINT MOBILE MONEY',
             cls: 'btn-primarya',
+            iconCls: 'ic7 ic7-mobile', /* plan du 21/11, point 7.1 */
             tooltip: 'Point du jour des encaissements mobile money + carte bancaire de la caissi&egrave;re connect&eacute;e',
             hidden: true,
             margin: '0 5 0 0',
@@ -50,8 +51,19 @@ Ext.define('testextjs.view.vente.VenteView', {
             /* contenu présélectionné quand on revient dans le champ
              * (clic ou F3) : la nouvelle saisie écrase l'ancienne */
             selectOnFocus: true,
+            /* retour du 25/11 : sous Chrome, ExtJS applique selectOnFocus en differe ; une saisie rapide juste apres
+             * l'entree dans le champ (douchette, page occupee) voyait son premier caractere selectionne puis ecrase.
+             * La selection differee n'a lieu que si rien n'a ete saisi depuis l'entree dans le champ. */
+            focusInput: function () {
+                if (this.valeurAuFocus === undefined || this.getValue() === this.valeurAuFocus) {
+                    Ext.form.field.Text.prototype.focusInput.apply(this, arguments);
+                }
+            },
             listeners: {
                 afterrender: function (f) {
+                    f.inputEl.on('focus', function () {
+                        f.valeurAuFocus = f.getValue();
+                    });
                     f.inputEl.on('mouseup', function () {
                         // différé : le mouseup natif replace le curseur et
                         // annulerait une sélection immédiate. Retour du 25/10 : seulement
@@ -83,7 +95,8 @@ Ext.define('testextjs.view.vente.VenteView', {
          scope: this,
          itemId: 'preventeSearchBtn',
          cls: 'btn-primarya vp-attente-bouton',
-         iconCls: 'searchicon'
+         /* plan du 21/11, point 7.1 : icone dessinee (horloge) */
+         iconCls: 'ic7 ic7-ventes-attente'
         }
     ]
     },
@@ -335,7 +348,13 @@ Ext.define('testextjs.view.vente.VenteView', {
                             displayField: 'strNAME',
                             typeAhead: false,
                             queryMode: 'remote',
-                            plugins: [{ptype: 'segments', pastille: true, libelles: {'1': 'Au comptant', '2': 'Assurance', '3': 'Carnet'}}],
+                            plugins: [{ptype: 'segments', pastille: true, libelles: {'1': 'Au comptant', '2': 'Assurance', '3': 'Carnet'},
+                                    /* demande du 14/11 : passer au comptant une vente assurance ou carnet se confirme
+                                       dans le bouton (le client et ses tiers-payants sont retires) */
+                                    confirmer: function (valeur, courant) {
+                                        var c = testextjs.app.getController('VenteCtr');
+                                        return c && c.confirmationTypeVente ? c.confirmationTypeVente(valeur, courant) : null;
+                                    }}],
                             emptyText: 'Choisir un type de vente...'
                         },
                         {xtype: 'component', cls: 'seg-lib', html: 'Nature', margin: '0 10 0 16'},

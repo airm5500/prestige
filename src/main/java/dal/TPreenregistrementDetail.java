@@ -29,6 +29,8 @@ import javax.xml.bind.annotation.XmlRootElement;
 @XmlRootElement
 @NamedQueries({
         @NamedQuery(name = "TPreenregistrementDetail.findAvoir", query = "SELECT t FROM TPreenregistrementDetail t WHERE t.bISAVOIR=TRUE AND t.strSTATUT='is_Closed' AND t.intQUANTITY <> t.intQUANTITYSERVED AND t.intQUANTITY >0"),
+        /* plan du 12/11 : les memes avoirs, limites aux produits donnes (entree en stock d'un BL) */
+        @NamedQuery(name = "TPreenregistrementDetail.findAvoirDesProduits", query = "SELECT t FROM TPreenregistrementDetail t JOIN FETCH t.lgPREENREGISTREMENTID WHERE t.lgFAMILLEID.lgFAMILLEID IN :produits AND t.bISAVOIR=TRUE AND t.strSTATUT='is_Closed' AND t.intQUANTITY <> t.intQUANTITYSERVED AND t.intQUANTITY >0"),
         @NamedQuery(name = "TPreenregistrementDetail.findAll", query = "SELECT t FROM TPreenregistrementDetail t"),
         @NamedQuery(name = "TPreenregistrementDetail.findByVenteId", query = "SELECT t FROM TPreenregistrementDetail t WHERE t.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID  = :lgPREENREGISTREMENTID"), })
 public class TPreenregistrementDetail implements Serializable {
@@ -104,6 +106,20 @@ public class TPreenregistrementDetail implements Serializable {
     @Column(name = "promotion_produit_id")
     private Integer promotionProduitId;
     /**
+     * Points 3.2 et 3.5 du plan du 06/11 : la promotion telle qu'elle etait le jour de la vente (type, option a partir
+     * de / par palier, seuil, unites gratuites, prix d'avant) ; null pour une ligne sans promotion ou vendue avant.
+     */
+    @Column(name = "promo_type", length = 40)
+    private String promoType;
+    @Column(name = "promo_mode", length = 10)
+    private String promoMode;
+    @Column(name = "promo_seuil")
+    private Integer promoSeuil;
+    @Column(name = "promo_gratuites")
+    private Integer promoGratuites;
+    @Column(name = "promo_prix_avant")
+    private Integer promoPrixAvant;
+    /**
      * Cas 1 du 03/11/2026 : ligne cochee « C » (au comptant) dans une vente assurance. Hors du calcul tiers-payant ; a
      * la cloture, elle part dans la vente comptant liee. Toujours 0 sans le parametre KEY_LIGNE_COMPTANT_VO.
      */
@@ -112,6 +128,22 @@ public class TPreenregistrementDetail implements Serializable {
 
     public boolean isComptant() {
         return Boolean.TRUE.equals(comptant);
+    }
+
+    /**
+     * Retour du 10/11/2026 : compte client tiers-payant qui passe en premier sur cette ligne et prend 100 % de sa
+     * propre base (prise en charge totale, confirmee a la caisse, pour cette vente seulement). Null : ordre habituel.
+     * Lu par le calcul seulement si KEY_PRISE_EN_CHARGE_TOTALE vaut 1.
+     */
+    @Column(name = "tp_premier_id", length = 40)
+    private String tpPremierId;
+
+    public String getTpPremierId() {
+        return tpPremierId;
+    }
+
+    public void setTpPremierId(String tpPremierId) {
+        this.tpPremierId = tpPremierId == null || tpPremierId.trim().isEmpty() ? null : tpPremierId;
     }
 
     public void setComptant(Boolean comptant) {
@@ -127,6 +159,75 @@ public class TPreenregistrementDetail implements Serializable {
 
     public void setPromotionProduitId(Integer promotionProduitId) {
         this.promotionProduitId = promotionProduitId;
+    }
+
+    public String getPromoType() {
+        return promoType;
+    }
+
+    public void setPromoType(String promoType) {
+        this.promoType = promoType;
+    }
+
+    public String getPromoMode() {
+        return promoMode;
+    }
+
+    public void setPromoMode(String promoMode) {
+        this.promoMode = promoMode;
+    }
+
+    public Integer getPromoSeuil() {
+        return promoSeuil;
+    }
+
+    public void setPromoSeuil(Integer promoSeuil) {
+        this.promoSeuil = promoSeuil;
+    }
+
+    public Integer getPromoGratuites() {
+        return promoGratuites;
+    }
+
+    public void setPromoGratuites(Integer promoGratuites) {
+        this.promoGratuites = promoGratuites;
+    }
+
+    public Integer getPromoPrixAvant() {
+        return promoPrixAvant;
+    }
+
+    public void setPromoPrixAvant(Integer promoPrixAvant) {
+        this.promoPrixAvant = promoPrixAvant;
+    }
+
+    /** Copie la promotion gardee sur la ligne (copie d'une ligne, annulation). */
+    public void copierPromotion(TPreenregistrementDetail p) {
+        this.promotionProduitId = p.getPromotionProduitId();
+        this.promoType = p.getPromoType();
+        this.promoMode = p.getPromoMode();
+        this.promoSeuil = p.getPromoSeuil();
+        this.promoGratuites = p.getPromoGratuites();
+        this.promoPrixAvant = p.getPromoPrixAvant();
+    }
+
+    /** Ligne qui n'est plus en promotion (prix saisi a la main, vente passee en assurance). */
+    public void effacerPromotion() {
+        this.promotionProduitId = null;
+        this.promoType = null;
+        this.promoMode = null;
+        this.promoSeuil = null;
+        this.promoGratuites = null;
+        this.promoPrixAvant = null;
+    }
+
+    /** Mention de la ligne : « PROMOTION x+n OFFERT(S) », « PROMOTION », ou null hors promotion. */
+    public String mentionPromotion() {
+        if (promotionProduitId == null) {
+            return null;
+        }
+        return rest.service.promotion.PromotionLigne.mention(promoType, promoMode, promoSeuil, promoGratuites,
+                intFREEPACKNUMBER != null ? intFREEPACKNUMBER : 0);
     }
 
     public Integer getPrixAchat() {
@@ -398,6 +499,11 @@ public class TPreenregistrementDetail implements Serializable {
         this.intPRICEREMISE = p.getIntPRICEREMISE();
         this.bISAVOIR = p.getBISAVOIR();
         this.intFREEPACKNUMBER = p.getIntFREEPACKNUMBER();
+        this.promoType = p.getPromoType();
+        this.promoMode = p.getPromoMode();
+        this.promoSeuil = p.getPromoSeuil();
+        this.promoGratuites = p.getPromoGratuites();
+        this.promoPrixAvant = p.getPromoPrixAvant();
         this.intPRICEOTHER = p.getIntPRICEOTHER();
         this.intPRICEDETAILOTHER = p.getIntPRICEDETAILOTHER();
         this.lgFAMILLEID = p.getLgFAMILLEID();
@@ -409,6 +515,7 @@ public class TPreenregistrementDetail implements Serializable {
         this.prixAchat = p.getPrixAchat();
         this.montantTvaUg = p.getMontantTvaUg();
         this.comptant = p.isComptant();
+        this.tpPremierId = p.getTpPremierId();
 
     }
 

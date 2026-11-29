@@ -56,7 +56,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
     xtype: 'etatscontrolemanager',
     id: 'etatscontrolemanagerID',
     frame: true,
-    requires: ['testextjs.view.commandemanagement.cmde_passees.action.edit', 'testextjs.view.commandemanagement.AvoirsBonFenetre'],
+    requires: ['testextjs.view.commandemanagement.cmde_passees.action.edit', 'testextjs.view.commandemanagement.AvoirsBonFenetre',
+        'testextjs.view.commun.ChampPeriode'],
 
     title: 'Etat de controle des achats',
 //    btnUpdate: false,
@@ -173,6 +174,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     name: 'intMONTANTREGLE',
                     type: 'number'
                 },
+                /* plan du 19/11, point 16 : reste a payer (meme regle que l'onglet « Règlements fournisseurs ») */
+                {name: 'resteAPayer', type: 'auto'}, {name: 'avantSuivi', type: 'boolean'},
                 {
                     name: 'intHTTC',
                     type: 'number'
@@ -206,6 +209,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     type: 'string'
                 },
                 'controleResume', {name: 'controleEcarts', type: 'int'},
+                /* demande 59 : manquants d'un BL entre au reçu */
+                {name: 'manquants', type: 'int'}, {name: 'lignesManquantes', type: 'int'}, 'manquantsDetail',
                 {
                     name: 'bonLivraisonDetails',
                     type: 'auto'
@@ -218,6 +223,8 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
             proxy: {
                 type: 'ajax',
                 url: '../api/v1/etat-control-bon/list',
+                /* demande du 14/11 : en-tetes des bons seuls ; les lignes se chargent a l'ouverture du detail */
+                extraParams: {lignes: 0},
                 reader: {
                     type: 'json',
                     root: 'data',
@@ -272,6 +279,23 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     align: 'right',
                     flex: 1
                 },
+                {
+                    header: 'Reste à payer',
+                    dataIndex: 'resteAPayer',
+                    itemId: 'colResteAPayer',
+                    align: 'right',
+                    flex: 1,
+                    renderer: function (v, meta, r) {
+                        if (v === null || v === undefined || v === '') {
+                            return '';
+                        }
+                        if (r.get('avantSuivi')) {
+                            meta.tdAttr = 'data-qtip="BL antérieur au début du suivi des règlements : considéré comme réglé"';
+                            return '<span style="color:#888">' + montantFormat(v) + '</span>';
+                        }
+                        return montantFormat(v);
+                    }
+                },
 
                 {
                     header: 'DATE LIVR',
@@ -317,6 +341,23 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                         }
                         m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(v)) + '"';
                         return '<span style="color:' + (r.get('controleEcarts') > 0 ? '#b42318' : '#17795f') + '">' + Ext.String.htmlEncode(v) + '</span>';
+                    }
+                },
+                /* demande 59 : BL entre au reçu, boites manquantes (detail des produits dans l'infobulle) */
+                {
+                    header: 'Manquants',
+                    dataIndex: 'manquants',
+                    width: 110,
+                    align: 'center',
+                    sortable: false,
+                    renderer: function (v, m, r) {
+                        if (!v) {
+                            return '<span style="color:#9aa8b6">—</span>';
+                        }
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(r.get('manquantsDetail') || '')) + '"';
+                        var n = r.get('lignesManquantes');
+                        return '<span class="bl-manquants" style="color:#b42318;font-weight:600">' + v + ' boîte' + (v > 1 ? 's' : '')
+                            + ' · ' + n + ' ligne' + (n > 1 ? 's' : '') + '</span>';
                     }
                 },
                 {
@@ -475,7 +516,9 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
             selModel: {
                 selType: 'cellmodel'
             },
-            tbar: [
+            /* plan du 21/11, points 1.3 et 3 : filtres sur la 1re ligne, actions sur la 2e (comme l'etat du stock) :
+               sur une seule ligne, la barre defilait sur les petits ecrans */
+            dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'filtresControleAchats', items: [
                 {
                     xtype: 'combobox',
                     id: 'dateType',
@@ -578,7 +621,9 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                         'change': function (me) {
                             Ext.getCmp('datedebut').setMaxValue(me.getValue());
                         }
-                    }
+                    },
+                    /* plan du 21/11, point 7.2 : un seul selecteur de periode */
+                    plugins: [{ptype: 'champperiode', debut: 'datedebut', declencher: 'btnRechercherControle', largeur: 205}]
                 }, '-',
                 {
                     xtype: 'textfield',
@@ -598,11 +643,13 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 /* retours du 10/10 : « Rechercher » juste apres le champ de recherche */
                 {
                     text: 'Rechercher',
+                    itemId: 'btnRechercherControle',
                     tooltip: 'Rechercher',
                     iconCls: 'searchicon',
                     scope: this,
                     handler: this.onRechClick
-                },
+                }]}, {xtype: 'toolbar', dock: 'top', itemId: 'actionsControleAchats', items: [
+                /* plan du 21/11 (point 1.3) : statut et écarts en tête de la seconde ligne, la première ligne tient à 1280 */
                 /* Point 17 : filtre sur le statut du controle et sur la presence d'ecarts. Ni
                  * l'un ni l'autre n'est stocke en base - le statut est calcule a partir des
                  * lignes du bon, l'ecart se lit en comparant le comptage a la quantite recue -,
@@ -698,11 +745,10 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     hidden: true,
                     scope: this,
                     handler: this.onReglerSelectionBL
-                }
-            ],
+                }]},
             /* retours du 13/10 : question et resultat de l'inventaire dans la page, en entier (plus de fenetre
                qui tronquait le message) */
-            dockedItems: [{
+                {
                     xtype: 'container', dock: 'top', itemId: 'bandeInventaire', hidden: true, padding: '8 10',
                     style: 'background:#eef4fb;border-bottom:1px solid #c9d8ea',
                     layout: {type: 'hbox', align: 'middle'},
@@ -762,11 +808,44 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 + 'color:' + s.color + ';background:' + s.bg + ';font-weight:bold;">'
                 + s.libelle + '</span>';
     },
+    /*
+     * Demande du 14/11 : la liste ne porte plus les lignes des bons. La fenetre s'ouvre aussitot et
+     * charge les lignes du seul bon choisi (../api/v1/etat-control-bon/{id}/lignes).
+     */
     onDetailControleClick: function (grid, rowIndex) {
         var rec = grid.getStore().getAt(rowIndex);
-        var details = rec.get('bonLivraisonDetails') || [];
-
-        var rows = Ext.Array.map(details, function (d) {
+        var fenetre = MeControleAchats.fenetreDetailControle(rec);
+        fenetre.setLoading('Chargement des lignes du bon...');
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/etat-control-bon/' + encodeURIComponent(rec.get('lgBONLIVRAISONID')) + '/lignes',
+            success: function (response) {
+                var o = Ext.JSON.decode(response.responseText, true) || {};
+                if (fenetre.isDestroyed) {
+                    return;
+                }
+                fenetre.setLoading(false);
+                if (!o.success) {
+                    fenetre.down('grid').getView().emptyText = '<div style="padding:10px;color:#b42318">'
+                            + Ext.String.htmlEncode(o.msg || 'Les lignes du bon n’ont pas pu être lues.') + '</div>';
+                    fenetre.down('grid').getView().refresh();
+                    return;
+                }
+                fenetre.down('grid').getStore().loadData(MeControleAchats.lignesDetailControle(o.data || []));
+            },
+            failure: function (response) {
+                if (fenetre.isDestroyed) {
+                    return;
+                }
+                fenetre.setLoading(false);
+                fenetre.down('grid').getView().emptyText = '<div style="padding:10px;color:#b42318">'
+                        + 'Erreur lors de la lecture des lignes du bon (code ' + response.status + ').</div>';
+                fenetre.down('grid').getView().refresh();
+            }
+        });
+    },
+    lignesDetailControle: function (details) {
+        return Ext.Array.map(details, function (d) {
             var produit = d.produit || {};
             var comptage = d.quantiteControle || 0;
             var stock = d.intINITSTOCK || 0;
@@ -778,10 +857,14 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 stock: stock,
                 comptage: comptage,
                 ecart: comptage - stock,
-                checked: d.checked === true
+                checked: d.checked === true,
+                /* plan du 08/11, point 20 : qui a controle la ligne, et quand */
+                controlePar: d.controlePar || '',
+                controleLe: d.controleLe || ''
             };
         });
-
+    },
+    fenetreDetailControle: function (rec) {
         var detailStore = Ext.create('Ext.data.Store', {
             fields: [
                 {name: 'cip', type: 'string'},
@@ -791,17 +874,20 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                 {name: 'stock', type: 'number'},
                 {name: 'comptage', type: 'number'},
                 {name: 'ecart', type: 'number'},
-                {name: 'checked', type: 'boolean'}
+                {name: 'checked', type: 'boolean'},
+                {name: 'controlePar', type: 'string'},
+                {name: 'controleLe', type: 'string'}
             ],
-            data: rows
+            data: []
         });
 
         var fournisseur = rec.get('fournisseur') || {};
         var grossisteName = fournisseur.fournisseurLibelle || rec.get('fournisseurLibelle') || '';
 
-        Ext.create('Ext.window.Window', {
+        return Ext.create('Ext.window.Window', {
             autoShow: true,
             modal: true,
+            itemId: 'fenetreDetailControle',
             width: '90%',
             height: 480,
             maximizable: true,
@@ -840,7 +926,13 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                                 return '<span title="' + tip + '" style="display:inline-block;width:12px;height:12px;'
                                         + 'border-radius:50%;background:' + color + ';"></span>';
                             }
-                        }
+                        },
+                        /* plan du 08/11, point 20 : la personne qui a controle la ligne (application mobile) et quand */
+                        {header: 'Contr&ocirc;l&eacute; par', dataIndex: 'controlePar', itemId: 'colControlePar', flex: 1.2,
+                            renderer: function (v) {
+                                return v ? Ext.String.htmlEncode(v) : '<span style="color:#9e9e9e">&mdash;</span>';
+                            }},
+                        {header: 'Le', dataIndex: 'controleLe', itemId: 'colControleLe', width: 115}
                     ]
                 }]
         });
@@ -930,7 +1022,16 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
             Ext.MessageBox.alert('Erreur au niveau date', 'La date de d&eacute;but doit &ecirc;tre inf&eacute;rieur &agrave; la date fin');
             return;
         }
-        this.getStore().load({params: criteresControleAchat()});
+        /*
+         * 16/11 : les criteres passaient en parametres du seul chargement de la recherche ; tout rechargement qui ne
+         * passait pas par la barre de pagination (store.loadPage, reload) repartait sans le groupe, le statut ni les
+         * dates. Ils sont maintenant poses sur le proxy et suivent chaque chargement (lignes=0 garde).
+         */
+        var proxy = this.getStore().getProxy();
+        Ext.Object.each(criteresControleAchat(), function (k, v) {
+            proxy.setExtraParam(k, v);
+        });
+        this.getStore().load();
     },
 
     onGestionQuinzaine: function () {

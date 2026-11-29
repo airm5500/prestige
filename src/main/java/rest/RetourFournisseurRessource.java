@@ -72,9 +72,98 @@ public class RetourFournisseurRessource {
         if (utilisateur() == null) {
             return Response.ok().entity(ResultFactory.getFailResult(util.Constant.DECONNECTED_MESSAGE)).build();
         }
-        return Response.ok()
-                .entity(new org.json.JSONObject().put("success", true).put("peutValider", peutValider()).toString())
-                .build();
+        boolean valideur = peutValider();
+        org.json.JSONObject r = new org.json.JSONObject().put("success", true).put("peutValider", valideur);
+        /* transmission du 07/11 : rappel discret a la connexion (compteur du valideur, retours refuses a corriger) */
+        r.put("enAttente", valideur ? retourAttente.nombreEnAttente() : 0);
+        r.put("refusesACorriger", retourAttente.nombreRefusesDe(utilisateur().getLgUSERID()));
+        return Response.ok().entity(r.toString()).build();
+    }
+
+    @EJB
+    private rest.service.impl.RetourAttenteService retourAttente;
+
+    private static Response repondre(org.json.JSONObject r) {
+        int status = r.optInt("status", 200);
+        r.remove("status");
+        return Response.status(status).type("application/json").entity(r.toString()).build();
+    }
+
+    /**
+     * Transmission du 07/11 : refus d'un retour en attente (droit de validation, motif obligatoire), sans sortie de
+     * stock. Corps : {motif}.
+     */
+    @POST
+    @Path("refuser/{id}")
+    public Response refuser(@PathParam("id") String id, String corps) {
+        Response refus = Droits.refus(servletRequest, "Valider un retour fournisseur", "P_VALIDER_RETOUR_FRS");
+        if (refus != null) {
+            return refus;
+        }
+        String motif;
+        try {
+            motif = corps == null || corps.isBlank() ? null : new org.json.JSONObject(corps).optString("motif", null);
+        } catch (org.json.JSONException e) {
+            motif = null;
+        }
+        return repondre(retourAttente.refuser(id, motif, utilisateur()));
+    }
+
+    /** Transmission du 07/11 : retour refuse, corrige, remis en attente (auteur ou valideur). */
+    @POST
+    @Path("remettre-en-attente/{id}")
+    public Response remettreEnAttente(@PathParam("id") String id) {
+        Response refus = Droits.refus(servletRequest, "Retours fournisseur", "P_SM_RETOUR_FRS", "P_VALIDER_RETOUR_FRS");
+        if (refus != null) {
+            return refus;
+        }
+        return repondre(retourAttente.remettreEnAttente(id, utilisateur(), peutValider()));
+    }
+
+    /** Choix 2 du 08/11 : un retour refuse est clos sans suite (« Abandonner »), sans sortie de stock. */
+    @POST
+    @Path("abandonner/{id}")
+    public Response abandonner(@PathParam("id") String id) {
+        Response refus = Droits.refus(servletRequest, "Retours fournisseur", "P_SM_RETOUR_FRS", "P_VALIDER_RETOUR_FRS");
+        if (refus != null) {
+            return refus;
+        }
+        return repondre(retourAttente.abandonner(id, utilisateur(), peutValider()));
+    }
+
+    /**
+     * Transmission du 07/11 : nombre de retours en attente (compteur et pastille), pour le valideur seulement.
+     * <p>
+     * Rapport d'exploitation du 13/11, point 8 : sans le droit, la reponse est {@code {"autorise":false}} et non un
+     * refus 403. Le compteur est interroge par tous les postes a la connexion : chaque 403 devenait un evenement
+     * FRONTEND (53 le 13/11) alors que rien n'etait anormal. Le nombre n'est pas donne a qui n'a pas le droit.
+     * </p>
+     */
+    @GET
+    @Path("en-attente/nombre")
+    public Response nombreEnAttente() {
+        if (utilisateur() == null) {
+            return ReceptionMobileRessource.sansSession();
+        }
+        if (!Droits.a(servletRequest, "P_VALIDER_RETOUR_FRS")) {
+            return Response.ok().entity(
+                    new org.json.JSONObject().put("success", true).put("autorise", false).put("nombre", 0).toString())
+                    .build();
+        }
+        return Response.ok().entity(new org.json.JSONObject().put("success", true).put("autorise", true)
+                .put("nombre", retourAttente.nombreEnAttente()).toString()).build();
+    }
+
+    /**
+     * Transmission du 07/11 : historique d'un retour (mise en attente, refus, remise en attente, abandon, validation).
+     */
+    @GET
+    @Path("{id}/historique")
+    public Response historique(@PathParam("id") String id) {
+        if (utilisateur() == null) {
+            return ReceptionMobileRessource.sansSession();
+        }
+        return repondre(retourAttente.historique(id));
     }
 
     /* retours du 13/10 (point 1) : sans le droit de validation, le retour est mis en attente ; rien ne sort du stock */
@@ -149,11 +238,20 @@ public class RetourFournisseurRessource {
     public Response exportExcel(@QueryParam(value = "dtStart") String dtStart,
             @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "fourId") String fourId,
             @QueryParam(value = "query") String query, @QueryParam(value = "filtre") String filtre,
-            @QueryParam(value = "userId") String userId) throws Exception {
+            @QueryParam(value = "userId") String userId, @QueryParam(value = "etat") String etat) throws Exception {
+        /*
+         * partie 2 de la demande 59 : avec le parametre etat (l'ecran l'envoie toujours, TOUS par defaut), l'export
+         * suit le filtre d'etat de la liste et porte l'etat, le motif du refus, l'auteur et la date de l'etat ; sans
+         * lui, l'export reste celui des retours valides de la periode.
+         */
         List<RetourDetailsDTO> details = mvtProduitService.loadretoursFournisseur(defaultDate(dtStart),
-                defaultDate(dtEnd), fourId, query, filtre, userId);
+                defaultDate(dtEnd), fourId, query, filtre, userId, etat);
+        java.util.Map<String, org.json.JSONObject> infos = retourAttente
+                .infos(details.stream().map(RetourDetailsDTO::getLgRETOURFRSID).filter(java.util.Objects::nonNull)
+                        .collect(java.util.stream.Collectors.toSet()));
         String[] headers = new String[] { "N° BL", "Date retour", "Heure", "Fournisseur", "Code produit", "Libelle",
-                "Quantite retournee", "Utilisateur" };
+                "Quantite retournee", "Utilisateur", "Etat", "Motif du refus", "Auteur de l'etat", "Date de l'etat",
+                "Reference du retour" };
         String title = "Produits des retours fournisseur du " + defaultDate(dtStart) + " au " + defaultDate(dtEnd);
         byte[] data = reportExcelExportService.createExcelReport(title, headers, details, (row, dto) -> {
             row.createCell(0).setCellValue(dto.getReferenceBl() == null ? "" : dto.getReferenceBl());
@@ -164,6 +262,12 @@ public class RetourFournisseurRessource {
             row.createCell(5).setCellValue(dto.getStrNAME() == null ? "" : dto.getStrNAME());
             row.createCell(6).setCellValue(dto.getIntNUMBERRETURN() == null ? 0 : dto.getIntNUMBERRETURN());
             row.createCell(7).setCellValue(dto.getOperateur() == null ? "" : dto.getOperateur());
+            org.json.JSONObject x = infos.getOrDefault(dto.getLgRETOURFRSID(), new org.json.JSONObject());
+            row.createCell(8).setCellValue(x.optString("etat"));
+            row.createCell(9).setCellValue(x.optString("motifRefus"));
+            row.createCell(10).setCellValue(x.optString("auteur"));
+            row.createCell(11).setCellValue(x.optString("dateEtat"));
+            row.createCell(12).setCellValue(dto.getStrREFRETOURFRS() == null ? "" : dto.getStrREFRETOURFRS());
         });
         return Response.ok(data)
                 .header("Content-Disposition", "attachment; filename=\"retours_fournisseur_produits.xls\"").build();
@@ -217,6 +321,57 @@ public class RetourFournisseurRessource {
                 "Retours fournisseurs du " + debut + " au " + fin);
         return Response.ok(data).header("Content-Disposition",
                 "attachment; filename=\"tableau_retours_fournisseur_" + debut + "_" + fin + ".xlsx\"").build();
+    }
+
+    @EJB
+    private rest.report.ReportUtil reportUtil;
+
+    /**
+     * Plan du 08/11, point 7 : le tableau de bord affiche, en PDF (rp_edition_sections.jrxml) au lieu de l'impression
+     * du navigateur. Memes filtres et meme service que l'ecran ; « filtres » est le libelle des filtres tel que l'ecran
+     * l'affiche (grossiste, utilisateur), repris en tete. Rend {success, url}.
+     */
+    @GET
+    @Path("tableau-bord/pdf")
+    public Response tableauBordPdf(@QueryParam(value = "dtStart") String dtStart,
+            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "fourId") String fourId,
+            @QueryParam(value = "limite") Integer limite, @QueryParam(value = "userId") String userId,
+            @QueryParam(value = "filtres") String filtres) {
+        TUser user = utilisateur();
+        if (user == null) {
+            return Response.ok().entity(new org.json.JSONObject().put("success", false)
+                    .put("msg", util.Constant.DECONNECTED_MESSAGE).toString()).build();
+        }
+        String debut = defaultDate(dtStart), fin = defaultDate(dtEnd);
+        try {
+            java.time.LocalDate.parse(debut);
+            java.time.LocalDate.parse(fin);
+        } catch (java.time.format.DateTimeParseException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(new org.json.JSONObject().put("success", false)
+                    .put("msg", "Date invalide (attendu AAAA-MM-JJ)").toString()).build();
+        }
+        if (debut.compareTo(fin) > 0) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(new org.json.JSONObject().put("success", false)
+                    .put("msg", "La date de début doit précéder la date de fin").toString()).build();
+        }
+        int n = limite == null || limite <= 0 ? 20 : Math.min(limite, 200);
+        org.json.JSONObject t = retourFournisseurService.tableauBord(debut, fin, fourId, n, userId);
+        java.util.Map<String, Object> params = reportUtil.officineData(user);
+        params.put("P_H_CLT_INFOS", "TABLEAU DE BORD DES RETOURS FOURNISSEURS");
+        String complement = filtres == null ? "" : filtres.trim();
+        if (complement.length() > 300) {
+            complement = complement.substring(0, 300);
+        }
+        params.put("P_PERIODE", "Du " + rest.report.EditionSections.date(debut) + " au "
+                + rest.report.EditionSections.date(fin) + (complement.isEmpty() ? "" : " · " + complement));
+        params.put("P_INDICATEURS", rest.report.EditionSections.indicateursRetours(t));
+        String url = reportUtil.buildReport(params, "rp_edition_sections",
+                rest.report.EditionSections.tableauRetours(t), "rp_tableau_bord_retours_fournisseur");
+        if (!reportUtil.editionEcrite(url)) {
+            return Response.ok(new org.json.JSONObject().put("success", false)
+                    .put("msg", "L'édition n'a pas pu être générée.").toString()).build();
+        }
+        return Response.ok(new org.json.JSONObject().put("success", true).put("url", url).toString()).build();
     }
 
     @GET
@@ -282,6 +437,10 @@ public class RetourFournisseurRessource {
             return refusDroit;
         }
 
+        org.json.JSONObject etatLignes = retourAttente.controlerLignes(params.getLgRETOURFRSID(), null);
+        if (etatLignes != null) {
+            return repondre(etatLignes);
+        }
         /* D17 : la meme cle d'evenement (X-Client-Ref ou clientEventId) n'ajoute la ligne qu'une fois */
         String cle = org.apache.commons.lang3.StringUtils.defaultIfBlank(clientRef, params.getClientEventId());
         if (MobileClientRefService.normaliser(cle) == null) {
@@ -335,6 +494,10 @@ public class RetourFournisseurRessource {
             return refusDroit;
         }
 
+        org.json.JSONObject etatLignes = retourAttente.controlerLignes(null, params.getLgRETOURFRSDETAIL());
+        if (etatLignes != null) {
+            return repondre(etatLignes);
+        }
         RetourDetailsDTO data;
         try {
             data = retourFournisseurService.updateItem(params);
@@ -359,6 +522,10 @@ public class RetourFournisseurRessource {
             return refusDroit;
         }
 
+        org.json.JSONObject etatLignes = retourAttente.controlerLignes(null, id);
+        if (etatLignes != null) {
+            return repondre(etatLignes);
+        }
         retourFournisseurService.removeItem(id);
         return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
 

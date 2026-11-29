@@ -789,11 +789,27 @@ public class CaisseServiceImpl implements CaisseService {
         }
         TTypeMvtCaisse typeMvtCaisse = caisseDTO.getIdTypeMvt() == null ? null
                 : emg.find(TTypeMvtCaisse.class, caisseDTO.getIdTypeMvt());
-        TModeReglement modeReglement = findModeByIdOrName(caisseDTO.getIdModeRegle());
-        TTypeReglement tTypeReglement = findTypeRegByIdOrName(caisseDTO.getIdTypeRegl());
+        /*
+         * Plan du 12/11 : mode et type retrouves exactement (et non plus par « LIKE '1%' », qui pouvait donner WAVE
+         * pour les especes) ; la transaction de caisse porte toujours le type du mode, et un type contraire est refuse.
+         */
+        TModeReglement modeReglement = ModesMvtCaisse.retrouver(caisseDTO.getIdModeRegle(),
+                emg.createQuery("SELECT o FROM TModeReglement o", TModeReglement.class).getResultList(),
+                TModeReglement::getLgMODEREGLEMENTID, TModeReglement::getStrNAME, TModeReglement::getStrDESCRIPTION);
         if (modeReglement == null) {
             return json.put("success", false).put("msg", "Echec d'encaissement. Mode de règlement inexistant.");
         }
+        TTypeReglement tTypeReglement = ModesMvtCaisse.retrouver(caisseDTO.getIdTypeRegl(),
+                emg.createQuery("SELECT o FROM TTypeReglement o", TTypeReglement.class).getResultList(),
+                TTypeReglement::getLgTYPEREGLEMENTID, TTypeReglement::getStrNAME, TTypeReglement::getStrDESCRIPTION);
+        String incoherence = ModesMvtCaisse.incoherence(caisseDTO.getIdTypeRegl(),
+                tTypeReglement == null ? null : tTypeReglement.getLgTYPEREGLEMENTID(),
+                modeReglement.getLgTYPEREGLEMENTID() == null ? null
+                        : modeReglement.getLgTYPEREGLEMENTID().getLgTYPEREGLEMENTID());
+        if (incoherence != null) {
+            return json.put("success", false).put("msg", incoherence);
+        }
+        tTypeReglement = modeReglement.getLgTYPEREGLEMENTID();
         /*
          * Audit VC-16 (reproduit le 25/10) : un mouvement date de demain etait accepte. Une date future est refusee ;
          * la transaction de caisse porte la date saisie du mouvement (decision du 26/10 : date de l'operation reelle).
@@ -865,38 +881,34 @@ public class CaisseServiceImpl implements CaisseService {
 
     }
 
-    private TModeReglement findModeByIdOrName(String id) {
-        try {
-            TypedQuery<TModeReglement> tq = em.createQuery(
-                    "SELECT o FROM TModeReglement o WHERE o.lgMODEREGLEMENTID LIKE ?1 OR o.strNAME LIKE ?1 OR o.strDESCRIPTION LIKE ?1",
-                    TModeReglement.class);
-            tq.setParameter(1, id + "%");
-            tq.setMaxResults(1);
-            return tq.getSingleResult();
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return null;
-        }
+    /**
+     * Plan du 12/11 : types de reglement actifs et leurs modes actifs, pour la fenetre « Mouvement de caisse » (especes
+     * d'abord). Un type sans mode actif n'est pas propose : il ne pourrait pas etre enregistre.
+     */
+    @Override
+    public JSONObject modesMvtCaisse() {
+        List<TModeReglement> modes = getEntityManager().createQuery(
+                "SELECT o FROM TModeReglement o WHERE o.strSTATUT = ?1 AND o.lgTYPEREGLEMENTID.strSTATUT = ?1",
+                TModeReglement.class).setParameter(1, Constant.STATUT_ENABLE).getResultList();
+        Map<String, JSONObject> types = new java.util.TreeMap<>(ModesMvtCaisse::comparerIdentifiants);
+        modes.stream().sorted(
+                (a, b) -> ModesMvtCaisse.comparerIdentifiants(a.getLgMODEREGLEMENTID(), b.getLgMODEREGLEMENTID()))
+                .forEach(m -> {
+                    TTypeReglement t = m.getLgTYPEREGLEMENTID();
+                    JSONObject type = types.computeIfAbsent(t.getLgTYPEREGLEMENTID(),
+                            k -> new JSONObject().put("lg_TYPE_REGLEMENT_ID", k).put("str_NAME", t.getStrNAME())
+                                    .put("modes", new JSONArray()));
+                    type.getJSONArray("modes").put(new JSONObject()
+                            .put("lg_MODE_REGLEMENT_ID", m.getLgMODEREGLEMENTID()).put("str_NAME", m.getStrNAME()));
+                });
+        JSONArray data = new JSONArray(types.values());
+        return new JSONObject().put("success", true).put("total", data.length()).put("data", data);
     }
 
     private TModeReglement findModeById(String id) {
         try {
             return getEntityManager().find(TModeReglement.class, id);
 
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return null;
-        }
-    }
-
-    private TTypeReglement findTypeRegByIdOrName(String id) {
-        try {
-            TypedQuery<TTypeReglement> tq = em.createQuery(
-                    "SELECT o FROM TTypeReglement o WHERE o.lgTYPEREGLEMENTID LIKE ?1 OR o.strNAME LIKE ?1 OR o.strDESCRIPTION LIKE ?1",
-                    TTypeReglement.class);
-            tq.setParameter(1, id + "%");
-            tq.setMaxResults(1);
-            return tq.getSingleResult();
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return null;
@@ -1844,28 +1856,46 @@ public class CaisseServiceImpl implements CaisseService {
 
     @Override
     public JSONObject venteUg(LocalDate dtStart, LocalDate dtEnd, String query) {
-        int montant = 0, nbreVente = 0;
-        List<VenteDetailsDTO> datas = venteUgDTO(dtStart, dtEnd, query);
+        return venteUg(dtStart, dtEnd, query, 0, 0);
+    }
 
+    /**
+     * Plan du 06/11, point 13 : la pagination etait trompeuse (toutes les lignes, total = true) ; la page est
+     * maintenant decoupee ici, le total est le nombre de lignes et les totaux du bas portent sur toute la periode. Le
+     * stock UG restant n'est lu que pour les lignes de la page (lent sur une longue periode).
+     */
+    @Override
+    public JSONObject venteUg(LocalDate dtStart, LocalDate dtEnd, String query, int start, int limit) {
+        int montant = 0, nbreVente = 0;
+        List<VenteDetailsDTO> datas = lignesUg(dtStart, dtEnd, query, false);
         for (VenteDetailsDTO e : datas) {
             montant += e.getMontantUg();
             nbreVente += e.getUniteGratuite();
-
         }
-        return new JSONObject().put("total", true).put("data", new JSONArray(datas)).put("metaData",
+        int debut = Math.min(Math.max(0, start), datas.size());
+        int fin = limit > 0 ? Math.min(datas.size(), debut + limit) : datas.size();
+        List<VenteDetailsDTO> page = new ArrayList<>(datas.subList(debut, fin));
+        page.forEach(e -> e.stockUg(stockUg(e.getLgFAMILLEID(), DateConverter.OFFICINE)));
+        return new JSONObject().put("total", datas.size()).put("data", new JSONArray(page)).put("metaData",
                 new JSONObject().put("montantAchat", montant).put("nbreVente", nbreVente));
-
     }
 
     @Override
     public List<VenteDetailsDTO> venteUgDTO(LocalDate dtStart, LocalDate dtEnd, String query) {
+        return lignesUg(dtStart, dtEnd, query, true);
+    }
+
+    private List<VenteDetailsDTO> lignesUg(LocalDate dtStart, LocalDate dtEnd, String query, boolean avecStock) {
         try {
             List<Predicate> predicates = new ArrayList<>();
             CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
             CriteriaQuery<TPreenregistrementDetail> cq = cb.createQuery(TPreenregistrementDetail.class);
             Root<TPreenregistrementDetail> root = cq.from(TPreenregistrementDetail.class);
             Join<TPreenregistrementDetail, TPreenregistrement> st = root.join("lgPREENREGISTREMENTID", JoinType.INNER);
-            cq.select(root).orderBy(cb.asc(st.get(TPreenregistrement_.dtUPDATED)));
+            // point 13 : ordre stable d'une page a l'autre (meme heure de vente : reference, puis ligne)
+            cq.select(root).orderBy(cb.asc(st.get(TPreenregistrement_.dtUPDATED)),
+                    cb.asc(st.get(TPreenregistrement_.strREF)),
+                    cb.asc(root.get(TPreenregistrementDetail_.lgPREENREGISTREMENTDETAILID)));
             Predicate btw = cb.between(cb.function("DATE", Date.class, st.get(TPreenregistrement_.dtUPDATED)),
                     java.sql.Date.valueOf(dtStart), java.sql.Date.valueOf(dtEnd));
             predicates.add(btw);
@@ -1885,10 +1915,10 @@ public class CaisseServiceImpl implements CaisseService {
             }
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             TypedQuery<TPreenregistrementDetail> q = getEntityManager().createQuery(cq);
-            return q.getResultList().stream()
-                    .map(e -> new VenteDetailsDTO(e)
-                            .stockUg(stockUg(e.getLgFAMILLEID().getLgFAMILLEID(), DateConverter.OFFICINE)))
-                    .collect(Collectors.toList());
+            return q.getResultList().stream().map(e -> {
+                VenteDetailsDTO d = new VenteDetailsDTO(e).vendeur(e.getLgPREENREGISTREMENTID().getLgUSERVENDEURID());
+                return avecStock ? d.stockUg(stockUg(e.getLgFAMILLEID().getLgFAMILLEID(), DateConverter.OFFICINE)) : d;
+            }).collect(Collectors.toList());
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);

@@ -29,6 +29,9 @@ var PRESTIGE_ICON_MAP = [
     { keys: ['fichier'],                                    icon: 'fa-folder-open',                 bg: '#fef3c7', fg: '#b45309' },
     { keys: ['rétrocession', 'retrocession'],               icon: 'fa-right-left',                  bg: '#ecfdf5', fg: '#059669' },
     { keys: ['analyse de gestion', 'analyse'],              icon: 'fa-chart-line',                  bg: '#fef9c3', fg: '#ca8a04' },
+    /* plan du 09/11, point 19 : « CAMPAGNES SMS / WHATSAPP » prenait la cloche des notifications (« sms ») ; la cle la
+       plus longue est essayee en premier */
+    { keys: ['campagnes sms', 'campagne'],                  icon: 'fa-bullhorn',                    bg: '#f5f3ff', fg: '#7c3aed' },
     { keys: ['notification', 'sms', 'alerte'],              icon: 'fa-bell',                        bg: '#fff1f2', fg: '#e11d48' },
     { keys: ['gestion des utilisateurs', 'utilisateur'],    icon: 'fa-users-gear',                  bg: '#f1f5f9', fg: '#475569' },
     { keys: ['configuration', 'config', 'param'],           icon: 'fa-sliders',                     bg: '#f8fafc', fg: '#64748b' },
@@ -72,6 +75,22 @@ Ext.define('testextjs.view.Navigation', {
     /* Réarmer la fermeture native du panel flottant */
     _releasePanel: function (delay) {
         if (this.slideOutTask) { this.slideOutTask.delay(delay || 500); }
+    },
+
+    /*
+     * Non-regression du lot 9 (22/11) : un ecran vient d'etre choisi dans le sous-menu - le volet ouvert par-dessus
+     * l'ecran se referme tout de suite. Avant, sa fermeture dependait de la sortie de la souris ; depuis le tri
+     * alphabetique (longs volets qui defilent), il restait parfois ouvert sur le haut gauche de l'ecran choisi et
+     * prenait les clics destines a ses champs.
+     */
+    _fermerVolet: function () {
+        var me = this;
+        if (!me.el || me.isDestroyed || !me.el.hasCls(Ext.baseCSSPrefix + 'border-region-slide-in')
+                || typeof me.slideOutFloatedPanel !== 'function') {
+            return;
+        }
+        if (me.slideOutTask) { me.slideOutTask.cancel(); }
+        me.slideOutFloatedPanel();
     },
 
     initComponent: function () {
@@ -200,6 +219,27 @@ Ext.define('testextjs.view.Navigation', {
             /* Empêcher le dépliage vertical des nœuds par double-clic */
             beforeitemexpand: function () { return false; },
             collapse: function () {},
+            /*
+             * Video du 25/11 (poste sur videoprojecteur, 1280 x 720) : bande vide a droite de l'ecran « Ventes » ouvert
+             * depuis l'ecran de vente. A l'ouverture du volet par-dessus l'ecran, ExtJS le tient un instant pour deplie :
+             * une mise en page lancee a ce moment (l'ecran de vente en relance une quand le clic sur le volet lui retire
+             * le curseur) reserve sa largeur et retrecit la zone de travail d'autant (1280 - 260 - 5 = 1015), alors que
+             * son cadre garde toute la largeur. Au repli, ExtJS ne refait pas la mise en page : l'ecran suivant etait
+             * pose sur 1015 px. Le volet replie, si la mise en page de la zone ne correspond plus a son cadre, celle de
+             * la fenetre est refaite (rien sinon).
+             */
+            unfloat: function () {
+                Ext.defer(function () {
+                    var fenetre = me.ownerCt, centre = Ext.getCmp('content-panel');
+                    if (!fenetre || fenetre.isDestroyed || me.floatedFromCollapse || !centre || centre.isDestroyed
+                            || !centre.lastBox || !centre.getEl()) {
+                        return;
+                    }
+                    if (Math.abs(centre.getEl().getWidth() - centre.lastBox.width) > 1) {
+                        fenetre.updateLayout();
+                    }
+                }, 1);
+            }
         };
     },
 
@@ -224,7 +264,15 @@ Ext.define('testextjs.view.Navigation', {
         });
         items.push({ xtype: 'menuseparator' });
 
-        Ext.Array.each(children, function (child) {
+        /* retour du 22/11 (lot 9) : sous-menus par ordre alphabetique (accents, casse et espaces en double ignores :
+           « Rapport  de Gestion » se range comme il s'affiche, apres « Rapport activite ») */
+        var cle = function (n) {
+            return String(n.data.text || '').replace(/\s+/g, ' ').trim();
+        };
+        var tries = Ext.Array.sort(Ext.Array.clone(children), function (a, b) {
+            return cle(a).localeCompare(cle(b), 'fr', {sensitivity: 'base', numeric: true});
+        });
+        Ext.Array.each(tries, function (child) {
             var childId   = child.data.id;
             var childText = child.data.text;
             var childAide = child.raw && child.raw.aide;
@@ -240,6 +288,7 @@ Ext.define('testextjs.view.Navigation', {
                 tooltip:     childAide ? Ext.String.htmlEncode(childAide) : undefined,
                 handler: function () {
                     if (me._flyoutMenu) { me._flyoutMenu.hide(); }
+                    me._fermerVolet();
                     if (typeof childId !== 'undefined') {
                         testextjs.app.getController('App').onLoadNewComponent(childId, childText, '');
                     }

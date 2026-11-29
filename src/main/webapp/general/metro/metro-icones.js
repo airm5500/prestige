@@ -33,11 +33,14 @@ window.PrestigeMetroIcones = {
     "ordonnanceclient": "folder-heart", // Suivi dossier client
     "ordonnancier": "notebook-pen", // Ordonnancier
     "historiqueordonnancier": "history", // Historique ordonnancier (retour du 05/11)
+    "extranetsgrossistes": "network", // Extranets grossistes (plan du 07/11)
     "fideliteclients": "award", // Points fidélité
     "ventemanagerbis": "file-warning", // Ventes sans n° de bon
     "vendeurcaissiermanager": "contact-round", // Vendeurs et caissiers
     "corbeillevente": "trash-2", // Corbeille des ventes
     "suppressionsvente": "log-out", // Retraits et abandons
+    "ventesencourssaisie": "hourglass", // Ventes en cours de saisie (cahier du 24/11)
+    "journalsaisievente": "shield-check", // Journal des ventes en saisie (cahier du 24/11)
     "ticketzmanager": "ticket", // Ticket Z
     "facturesubrogatoireother": "building-2", // Bons par organisme
     "mvtcaissemanager": "arrow-left-right", // Mouvements de Caisse
@@ -102,7 +105,9 @@ window.PrestigeMetroIcones = {
     "familleorder": "send", // Proposition Commande
     "commandemanager": "circle-check-big", // Validation Commande
     "peremptionscourtes": "timer", // Péremptions courtes
+    "correspondancesgrossistes": "git-compare", // Correspondance grossistes
     "modelesticket": "receipt", // Modèles de ticket
+    "presaisiebl": "clipboard-pen", // Pré-saisie des BL
     "traitementcommandemanager": "cog", // Traitement Commande
     "warehouseorder": "repeat", // Transaction Commande
     "bonlivraisonmanager": "package-check", // Gestion des entrées

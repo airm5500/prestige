@@ -51,13 +51,23 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveGrid', {
         });
 
         // ---- Colonnes communes (identiques a la vue d'origine)
+        /*
+         * Plan du 21/11, point 13 : plus de defilement horizontal en 1366 px (la grille faisait jusqu'a 1 414 px sur
+         * REASSORT) : colonnes souples, en-tetes plus courts ; le libelle complet de chaque en-tete est en info-bulle.
+         */
         var columns = [
             {header: 'lg_FAMILLE_ID', dataIndex: 'lg_FAMILLE_ID', hidden: true, flex: 1},
-            {header: 'CIP', dataIndex: 'int_CIP', flex: 1, minWidth: 80},
-            {header: 'Designation', dataIndex: 'str_NAME', flex: 3, minWidth: 220},
-            {header: 'Emplacement', dataIndex: 'lg_ZONE_GEO_ID', flex: 1, minWidth: 200},
+            {header: 'CIP', dataIndex: 'int_CIP', flex: 1, minWidth: 70},
+            {header: 'Désignation', dataIndex: 'str_NAME', flex: 3, minWidth: 200},
+            {header: 'Emplacement', dataIndex: 'lg_ZONE_GEO_ID', flex: 1, minWidth: 110,
+                renderer: function (v, m) {
+                    if (v) {
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(tip(Ext.String.htmlEncode(v))) + '"';
+                    }
+                    return Ext.String.htmlEncode(v || '');
+                }},
             {
-                header: 'Stock Rayon', dataIndex: 'int_STOCK_RAYON', align: 'center', flex: 1, minWidth: 100,
+                header: 'Stock rayon', dataIndex: 'int_STOCK_RAYON', align: 'center', flex: 1, minWidth: 80,
                 renderer: function (v, m, r) {
                     var seuil = r.get('int_SEUIL_RESERVE');
                     if (seuil > 0 && v < seuil) {
@@ -66,17 +76,20 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveGrid', {
                     return v;
                 }
             },
-            {header: 'Stock Reserve', dataIndex: 'int_STOCK_RESERVE', align: 'center', flex: 1, minWidth: 110},
-            {header: 'Seuil Reserve (maxi rayon)', dataIndex: 'int_SEUIL_RESERVE', align: 'center', flex: 1.4, minWidth: 210},
+            {header: 'Stock réserve', dataIndex: 'int_STOCK_RESERVE', align: 'center', flex: 1, minWidth: 85},
+            {header: 'Seuil réserve', dataIndex: 'int_SEUIL_RESERVE', align: 'center', flex: 1, minWidth: 90,
+                tooltip: 'Seuil réserve : stock maximum du rayon ; au-delà, le surplus part en réserve'},
             {
-                header: 'Seuil Mini Rayon', dataIndex: 'int_SEUIL_MINI_RAYON', align: 'center', flex: 1, minWidth: 130,
+                header: 'Mini rayon', dataIndex: 'int_SEUIL_MINI_RAYON', align: 'center', flex: 1, minWidth: 80,
+                tooltip: 'Seuil mini du rayon : en dessous, la réserve renvoie du stock au rayon',
                 hidden: mode !== 'REASSORT',
                 renderer: function (v) {
                     return (v === null || v === undefined || v === '') ? '-' : v;
                 }
             },
             {
-                header: 'Quantité Suggérée', dataIndex: 'int_QTE_SUGGEREE', align: 'center', flex: 1, minWidth: 150,
+                header: 'Qté suggérée', dataIndex: 'int_QTE_SUGGEREE', align: 'center', flex: 1, minWidth: 95,
+                tooltip: 'Quantité suggérée pour le mouvement',
                 renderer: function (v, m, r) {
                     // Onglet REASSORT : hover pedagogique, y compris quand la cellule est vide
                     if (mode === 'REASSORT') {
@@ -493,15 +506,33 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveGrid', {
         var choixSens = (me.typeParam === 'ALL');
         var categorie = (me.typeParam === 'REAPPRO') ? 'RESERVE' : 'RAYON';
         var storeMotifs = new Ext.data.Store({
-            fields: ['id', 'libelle'],
+            fields: ['id', 'libelle', 'categorie'],
             proxy: {
                 type: 'ajax', url: '../api/v1/suggestion-reserve/motifs',
                 extraParams: {categorie: categorie}, reader: {type: 'json'}
             }
         });
-        storeMotifs.load();
+        var win = null;
+        /*
+         * 20/11 : le motif « journalier » du sens choisi est propose d'office (« Reappro rayon journalier » vers le
+         * rayon, « Reappro reserve journalier » vers la reserve) : on cree sans toucher a la liste. Il reste
+         * modifiable. Sans motif « journalier » actif pour ce sens, rien n'est pose : le motif reste a choisir.
+         */
+        storeMotifs.on('load', function () {
+            var cboMotif = win && win.down('#cboMotifRech');
+            if (!cboMotif || cboMotif.getValue()) {
+                return;
+            }
+            var idx = storeMotifs.findBy(function (r) {
+                return /journalier/i.test(r.get('libelle') || '')
+                        && String(r.get('categorie') || '').toUpperCase() === categorie;
+            });
+            if (idx >= 0) {
+                cboMotif.setValue(storeMotifs.getAt(idx).get('id'));
+            }
+        });
 
-        var win = Ext.create('Ext.window.Window', {
+        win = Ext.create('Ext.window.Window', {
             title: titre,
             width: 520, modal: true, bodyPadding: 10, layout: 'anchor',
             defaults: {anchor: '100%', labelWidth: 90},
@@ -565,11 +596,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveGrid', {
             ]
         });
         win.show();
+        // Charge une fois la fenetre creee : le motif par defaut se pose des la reponse.
+        storeMotifs.load();
         return win;
     },
 
     // Bascule sur l'onglet SUGGESTIONS apres une creation reussie.
     allerAuxSuggestions: function (res) {
+        /* demande 60 : sans le droit de voir les suggestions, la demande n'est pas ouverte */
+        if (window.PrestigeDroitsReserve && PrestigeDroitsReserve.demandeCreee(res)) {
+            return;
+        }
         var manager = Ext.getCmp('reservemanagerID');
         var onglet = manager ? manager.down('#ongletSuggestions') : null;
         if (manager && onglet) {

@@ -71,5 +71,24 @@ public class EtatControlBon {
     private String controlePar;
     private String controleLe;
     private int controleEcarts;
+    /**
+     * Demande 59 : BL entre au reçu ({@code validerbl?mode=RECU}) — boites manquantes, lignes en ecart et detail
+     * (« produit : n »). Zero / vide pour un BL entre en entier.
+     */
+    private int manquants;
+    private int lignesManquantes;
+    private String manquantsDetail;
+    /**
+     * Demande du 14/11 : la liste ne porte plus les lignes du bon. Ce qu'on en tirait (ecart, nombre de lignes) est
+     * calcule en base et porte ici ; les lignes se chargent a la demande.
+     */
+    private boolean avecEcart;
+    private int nombreLignes;
+    /**
+     * Plan du 19/11, point 16 : reste a payer, comme l'onglet « Reglements fournisseurs » (TTC − regle ; 0 pour un BL
+     * date d'avant le debut du suivi, considere comme regle) ; null pour un BL annule.
+     */
+    private Integer resteAPayer;
+    private boolean avantSuivi;
 
 }

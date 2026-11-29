@@ -77,7 +77,8 @@ Ext.define('testextjs.view.vente.VenteVNO', {
         });
         let produit = new Ext.data.Store({
             model: 'testextjs.model.caisse.Produit',
-            pageSize: 10,
+            /* plan du 14/11, point 9 : 15 produits par recherche */
+            pageSize: 15,
             autoLoad: false,
             proxy: {
                 type: 'ajax',
@@ -255,7 +256,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                             // l'extreme droite de la carte). L'infobulle dit ce que fait
                                             // le bouton, et vp-btn-plat retire le cadre bleu du theme.
                                             itemId: 'btnModifierInfo',
-                                            icon: 'resources/images/icons/fam/user_edit.png',
+                                            iconCls: 'ic7 ic7-client', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
                                             tooltip: 'Cliquez ici pour modifier',
                                             cls: 'vp-btn-plat',
                                             margin: '0 0 0 6',
@@ -266,7 +267,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                             /* Suivi de consommation de l'assure (retour du 30/09), comme pour le
                                              * client standard : fenetre en lecture seule. */
                                             itemId: 'suiviConsoAssure',
-                                            icon: 'resources/images/icons/fam/chart_bar.png',
+                                            iconCls: 'ic7 ic7-suivi', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
                                             tooltip: 'Suivi de consommation de ce client',
                                             cls: 'vp-btn-plat',
                                             margin: '0 0 0 2',
@@ -275,6 +276,19 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                             handler: function (bouton) {
                                                 testextjs.view.vente.SuiviConsoFenetre.ouvrirDepuis(bouton);
                                             }
+                                        },
+                                        {
+                                            /* retour du 25/11, point 3 : en assurance et carnet, la fiche client est
+                                             * au niveau du client, a cote du suivi de consommation (et non plus dans
+                                             * la barre du reglement) */
+                                            itemId: 'ficheClientAssure',
+                                            iconCls: 'ic7 ic7-fiche',
+                                            tooltip: 'Fiche du client : allergies, terrains, mesures, consommation',
+                                            cls: 'vp-btn-plat',
+                                            margin: '0 0 0 2',
+                                            width: 34, height: 34,
+                                            hidden: true,
+                                            xtype: 'button'
                                         },
                                         {
                                             // Ressort : occupe le reste de la carte.
@@ -338,7 +352,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
 
                                                 {
                                                     itemId: 'btnModifierAyant',
-                                                    icon: 'resources/images/icons/fam/user_add.png',
+                                                    iconCls: 'ic7 ic7-ayant', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
                                                     tooltip: 'Cliquez ici pour choisir un autre ayant droit',
                                                     // Meme presentation que le bouton de la carte client : icone sans cadre.
                                                     cls: 'vp-btn-plat',
@@ -428,7 +442,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     margin: '3 10 3 0',
                                                     itemId: 'produit',
                                                     store: produit,
-                                                    pageSize: 10,
+                                                    pageSize: 15,
                                                     valueField: 'lgFAMILLEID',
                                                     displayField: 'strNAME',
                                                     flex: 2,
@@ -440,12 +454,21 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     minChars: 3,
                                                     queryCaching: false,
                                                     emptyText: 'Choisir un article par Nom ou Cip...',
+                                                    /* plan du 14/11, point 9 : liste plus large que la saisie si les noms le demandent
+                                                     * (nom entier, sur une ligne), 15 produits sans barre de defilement */
+                                                    matchFieldWidth: false,
                                                     listConfig: {
                                                         loadingText: 'Recherche...',
                                                         emptyText: 'Pas de données trouvées.',
+                                                        cls: 'vente-recherche-produit',
+                                                        minWidth: 560,
+                                                        maxWidth: 1100,
+                                                        maxHeight: 560,
                                                         getInnerTpl: function () {
-                                                            /* couleur du texte selon le stock : <0 rouge, =0 violet, >0 vert */
-                                                            return '<tpl for="."><tpl if="intNUMBERAVAILABLE < 0"><span style="color:#D32F2F;font-weight:bold;"><span style="width:100px;display:inline-block;">{intCIP}</span>{strNAME} <span style="float: right;"> ( {intPRICE} )</span></span><tpl elseif="intNUMBERAVAILABLE == 0"><span style="color:#8E24AA;font-weight:bold;"><span style="width:100px;display:inline-block;">{intCIP}</span>{strNAME} <span style="float: right;"> ( {intPRICE} )</span></span><tpl else><span style="color:#2E7D32;font-weight:bold;"><span style="width:100px;display:inline-block;">{intCIP}</span>{strNAME} <span style="float: right; "> ( {intPRICE} )</span></span></tpl></tpl>';
+                                                            /* couleur du texte selon le stock : <0 rouge, =0 violet, >0 vert ;
+                                                             * plan du 14/11, point 9 : colonne CIP d'au moins 110 px, sans retour a la ligne,
+                                                             * suivie d'un ecart : un CIP de 13 chiffres ne chevauche plus le nom */
+                                                            return '<tpl for="."><tpl if="intNUMBERAVAILABLE < 0"><span class="vrp-ligne" style="color:#D32F2F;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span><tpl elseif="intNUMBERAVAILABLE == 0"><span class="vrp-ligne" style="color:#8E24AA;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span><tpl else><span class="vrp-ligne" style="color:#2E7D32;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span></tpl></tpl>';
 
                                                         }
                                                     }
@@ -456,7 +479,8 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     value: 1,
                                                     itemId: 'qtyField',
                                                     fieldLabel: 'QD:',
-                                                    flex: 1,
+                                                    /* plan du 14/11, point 9 : largeur fixe (elle prenait un tiers de la ligne) */
+                                                    width: 110,
                                                     height: 30,
                                                     margin: '3 0 3 0',
                                                     labelWidth: 30,
@@ -586,7 +610,9 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     sortable: true
                                                 }, {
                                                     text: 'C.CIP',
-                                                    flex: 1,
+                                                    // plan du 06/11, point 4 : affichage reduit a 13 caracteres (140 px : 13 chiffres en gras 14 px, plus le
+                                                    // retrait de 8 px de chaque cote de la cellule), la place va a DESIGNATION
+                                                    width: 140,
                                                     sortable: true,
                                                     dataIndex: 'intCIP'
                                                 }, {
@@ -601,9 +627,10 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                         // rouge = soumis a ordonnance avec code tableau, les deux si les deux
                                                         var t = testextjs.view.vente.VenteVNO.trianglesOrdonnancier(r) + Ext.String.htmlEncode(v);
                                                         if (r.get('promotion')) {
-                                                            t += ' <span style="color:#c0392b;font-weight:bold">PROMOTION'
-                                                                    + (r.get('unitesOffertes') > 0 ? ' : dont '
-                                                                            + r.get('unitesOffertes') + ' offerte(s)' : '')
+                                                            // plan du 06/11, point 3.1 : en vert, comme le « Oui » de la liste des promotions (vente-theme.css)
+                                                            // point 3.2 : meme texte que le ticket (« PROMOTION 5+1 OFFERT(S) »)
+                                                            t += ' <span class="vp-promo-texte">'
+                                                                    + Ext.String.htmlEncode(r.get('mentionPromotion') || 'PROMOTION')
                                                                     + '</span>';
                                                         }
                                                         // cas 1 du 03/11 : pastille de la ligne cochée « C »
@@ -947,7 +974,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     xtype: 'button',
                                                     itemId: 'suiviConsoClient',
                                                     text: 'Suivi conso',
-                                                    icon: 'resources/images/icons/fam/chart_bar.png',
+                                                    iconCls: 'ic7 ic7-suivi', /* plan du 21/11, point 7.1 */
                                                     cls: 'vc-ouvrir',
                                                     height: 30,
                                                     tooltip: 'Suivi de consommation de ce client',
@@ -963,7 +990,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     xtype: 'button',
                                                     itemId: 'modifierClientStandard',
                                                     text: 'Modifier',
-                                                    icon: 'resources/images/icons/fam/user_edit.png',
+                                                    iconCls: 'ic7 ic7-client', /* plan du 21/11, point 7.1 */
                                                     cls: 'vc-ouvrir',
                                                     margin: '0 0 0 6',
                                                     height: 30,
@@ -1357,7 +1384,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                 {
                                                     text: 'TERMINER LA VENTE',
                                                     itemId: 'btnCloture',
-                                                    iconCls: 'valider-vente',
+                                                    iconCls: 'ic7 ic7-terminer', /* plan du 21/11, point 7.1 */
                                                     scope: this,
                                                     height: 42,
                                                     cls: 'btn-primary'
@@ -1373,7 +1400,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                 }, {
                                                     text: 'METTRE EN ATTENTE',
                                                     itemId: 'btnStandBy',
-                                                    iconCls: 'attente',
+                                                    iconCls: 'ic7 ic7-attente', /* plan du 21/11, point 7.1 */
                                                     scope: this,
                                                     height: 38,
                                                     cls: 'btn-primarya'
@@ -1383,7 +1410,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     text: 'FICHE CLIENT',
                                                     itemId: 'btnFicheClient',
                                                     hidden: true,
-                                                    iconCls: 'cartclient',
+                                                    iconCls: 'ic7 ic7-fiche', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
                                                     height: 38,
                                                     cls: 'btn-primarya',
                                                     tooltip: 'Fiche du client de la vente : allergies, terrains, mesures, consommation'
@@ -1391,7 +1418,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                 {
                                                     text: 'AFFICHER NET A PAYER',
                                                     itemId: 'netBtn',
-                                                    iconCls: 'afficheur_caisse',
+                                                    iconCls: 'ic7 ic7-afficheur', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
                                                     scope: this,
                                                     height: 38,
                                                     cls: 'btn-primarya'
@@ -1400,7 +1427,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                 {
                                                     text: 'RETOUR',
                                                     itemId: 'btnGoBack',
-                                                    iconCls: 'retour',
+                                                    iconCls: 'ic7 ic7-retour', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
                                                     scope: this,
                                                     height: 38,
                                                     cls: 'btn-secondary'
@@ -1466,9 +1493,9 @@ Ext.define('testextjs.view.vente.VenteVNO', {
             return c.dataIndex === 'intPRICE';
         });
         let position = montant ? entete.items.indexOf(montant) : entete.items.getCount() - 1;
-        // C.CIP a 100 px (le code reste lisible en entier), DESIGNATION garde une largeur minimale ; tout est remis en
+        // C.CIP a 140 px (13 caracteres : le code reste lisible en entier), DESIGNATION garde une largeur minimale ; tout est remis en
         // place au retrait des groupes. QD et QS ont leur largeur fixe (48 px) dans tous les cas depuis le 05/11.
-        me.fixerLargeurReferenceTp(entete, 'intCIP', 100);
+        me.fixerLargeurReferenceTp(entete, 'intCIP', 140);
         const designation = entete.items.findBy(function (c) {
             return c.dataIndex === 'strNAME';
         });
@@ -1627,7 +1654,9 @@ Ext.define('testextjs.view.vente.VenteVNO', {
             return '';
         }
         if (meta) {
-            meta.tdCls = (meta.tdCls ? meta.tdCls + ' ' : '') + (ref.defaut ? 'vp-ref-defaut' : 'vp-ref-fiche');
+            // retour du 10/11 : l'assurance qui passe en premier sur la ligne (100 %) a son propre style
+            meta.tdCls = (meta.tdCls ? meta.tdCls + ' ' : '')
+                    + (ref.premier && champ === 'taux' ? 'vp-ref-premier' : (ref.defaut ? 'vp-ref-defaut' : 'vp-ref-fiche'));
         }
         if (champ === 'taux') {
             return Ext.util.Format.number(ref.taux, '0');
@@ -1669,7 +1698,10 @@ Ext.define('testextjs.view.vente.VenteVNO', {
         }
     },
 
-    /** Message sous la grille (refus en rouge, enregistrement en vert) ; null le retire. Cree a la demande. */
+    /**
+     * Message sous la grille (refus en rouge, enregistrement en vert) ; null le retire. Cree a la demande.
+     * erreur === 'question' : question en attente d'une reponse au clavier (retour du 10/11).
+     */
     afficherMessageReferenceTp: function (texte, erreur) {
         const me = this, conteneur = me.down('#gridContainer'), grille = me.down('#venteGrid');
         let message = me.down('#messageReferenceTp');
@@ -1687,9 +1719,14 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                 xtype: 'component', itemId: 'messageReferenceTp', cls: 'vp-ref-message', margin: '0 0 5 0'
             });
         }
-        message.removeCls(['vp-ref-message-ko', 'vp-ref-message-ok']);
-        message.addCls(erreur ? 'vp-ref-message-ko' : 'vp-ref-message-ok');
-        message.update((erreur ? '✖ ' : '✔ ') + Ext.String.htmlEncode(texte));
+        message.removeCls(['vp-ref-message-ko', 'vp-ref-message-ok', 'vp-ref-message-question']);
+        if (erreur === 'question') {
+            message.addCls('vp-ref-message-question');
+            message.update('? ' + Ext.String.htmlEncode(texte));
+        } else {
+            message.addCls(erreur ? 'vp-ref-message-ko' : 'vp-ref-message-ok');
+            message.update((erreur ? '✖ ' : '✔ ') + Ext.String.htmlEncode(texte));
+        }
         message.show();
     },
 
@@ -1707,7 +1744,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
             }
             return;
         }
-        const texte = 'Gris italique = valeur par défaut, non enregistrée · Violet = référence de la fiche article · '
+        const texte = 'Gris italique = valeur par défaut, non enregistrée · Violet = référence de la fiche article, ou saisie sur cette vente (écrite sur la fiche à la validation) · '
                 + 'Entrée valide, Échap annule'
                 + (regleMinimum === false ? ''
                         : ' · Avec plusieurs tiers-payants, le calcul retient le plus petit des prix de référence de la vente.');
