@@ -304,6 +304,29 @@ public class BalanceVenteRessource {
     }
 
     /**
+     * Plan du 29/11, point 2 : onglet « Suivi panier moyen », partie par famille. Les familles de la periode (ventes
+     * qui les portent, chiffre TTC, panier moyen, part des ventes) et l'ensemble repris de la balance. Lecture seule.
+     */
+    @GET
+    @Path("/balancesalecash/panier")
+    public Response panierParFamille(@QueryParam(value = "dtStart") String dtStart,
+            @QueryParam(value = "dtEnd") String dtEnd) {
+        HttpSession hs = servletRequest.getSession();
+        TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        java.time.LocalDate debut = dateOuNull(dtStart);
+        java.time.LocalDate fin = dateOuNull(dtEnd);
+        if (debut == null || fin == null || fin.isBefore(debut)) {
+            return Response.ok().entity(ResultFactory.getFailResult("Période invalide")).build();
+        }
+        String emplacement = tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        return Response.ok().entity(balanceService.panierParFamille(BalanceParamsDTO.builder().dtStart(debut.toString())
+                .dtEnd(fin.toString()).emplacementId(emplacement).build()).toString()).build();
+    }
+
+    /**
      * L'ordre des colonnes de l'evolution par mode : especes, carte, cheque, virement, puis les autres modes
      * classiques, puis les operateurs mobiles par ordre alphabetique. Le meme ordre sert a l'ecran, au classeur et au
      * PDF.

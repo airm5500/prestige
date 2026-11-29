@@ -69,7 +69,10 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
             'balancesalecahs #rechercherModes': {click: this.chargerModes},
             'balancesalecahs #typePeriodeModes': {select: this.chargerModes},
             'balancesalecahs #modesImprimer': {click: this.imprimerModes},
-            'balancesalecahs #modesExporter': {click: this.exporterModes}
+            'balancesalecahs #modesExporter': {click: this.exporterModes},
+            // onglet Suivi panier moyen (plan du 29/11, point 2)
+            'balancesalecahs #rechercherPanier': {click: this.chargerPanier},
+            'balancesalecahs #typePeriodePanier': {select: this.chargerPanier}
         });
     },
 
@@ -219,6 +222,8 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         } else if (nouvel && nouvel.itemId === 'ongletModesBalance' && this.getGrilleModesBalance()
                 && this.getGrilleModesBalance().getStore().getCount() === 0) {
             this.chargerModes();
+        } else if (nouvel && nouvel.itemId === 'ongletPanierBalance' && !ecran.panierCharge) {
+            this.chargerPanier();
         }
     },
 
@@ -289,6 +294,67 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
                     Ext.MessageBox.alert('Erreur', 'L\'analyse n\'a pas pu &ecirc;tre calcul&eacute;e.');
                 }
             }
+        });
+    },
+
+    /* ------------------------------------------------------------------ onglet Suivi panier moyen */
+
+    /**
+     * Plan du 29/11, point 2 : les periodes viennent de l'analyse (meme reponse que les deux autres onglets, reprise
+     * si elle vient d'etre calculee), puis les familles sur toute l'etendue de ces periodes. Lecture seule. Une
+     * recherche relancee avant la fin de la precedente l'emporte : la reponse tardive est ignoree.
+     */
+    chargerPanier: function () {
+        const me = this;
+        const ecran = me.getBalancesalecahs();
+        if (!ecran) {
+            return;
+        }
+        const onglet = ecran.down('#ongletPanierBalance');
+        const periodes = ecran.down('#grillePanierPeriodes');
+        const familles = ecran.down('#grillePanierFamilles');
+        const vue = periodes.up('balancesalecahs');
+        ecran.panierCharge = true;
+        const appel = (ecran.appelPanier || 0) + 1;
+        ecran.appelPanier = appel;
+        me.appelerAnalyse('Panier', onglet, function (objet) {
+            if (onglet.isDestroyed || ecran.appelPanier !== appel) {
+                return;
+            }
+            const lignes = objet.data || [];
+            vue.ensemblePanier = {};
+            periodes.getStore().loadData(lignes);
+            if (!lignes.length) {
+                vue.ensemblePanier = {};
+                familles.getStore().loadData([]);
+                return;
+            }
+            onglet.setLoading('Recherche en cours...');
+            Ext.Ajax.request({
+                url: '../api/v1/balance/balancesalecash/panier',
+                method: 'GET',
+                params: {dtStart: lignes[0].debut, dtEnd: lignes[lignes.length - 1].fin},
+                timeout: 600000,
+                callback: function () {
+                    if (!onglet.isDestroyed) {
+                        onglet.setLoading(false);
+                    }
+                },
+                success: function (reponse) {
+                    if (onglet.isDestroyed || ecran.appelPanier !== appel) {
+                        return;
+                    }
+                    const r = Ext.JSON.decode(reponse.responseText, true) || {};
+                    vue.ensemblePanier = r.ensemble || {};
+                    familles.getStore().loadData(r.data || []);
+                    periodes.getView().refresh();
+                },
+                failure: function () {
+                    if (!onglet.isDestroyed) {
+                        Ext.MessageBox.alert('Erreur', 'Le panier moyen par famille n&rsquo;a pas pu &ecirc;tre calcul&eacute;.');
+                    }
+                }
+            });
         });
     },
 

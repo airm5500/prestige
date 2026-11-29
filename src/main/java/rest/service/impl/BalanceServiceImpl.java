@@ -173,6 +173,43 @@ public class BalanceServiceImpl implements BalanceService {
                 autresMouvements(balanceParams));
     }
 
+    /**
+     * Plan du 29/11, point 2 : les familles de la periode pour l'onglet « Suivi panier moyen ». Memes ventes que la
+     * balance (cloturees, hors depot, hors importees, ventes exclues retirees, perimetre du magasin) ; une vente compte
+     * dans une famille si elle porte au moins une de ses lignes, sauf annulee ou negative (comme le nombre de ventes de
+     * la balance) ; chiffre TTC = lignes comptabilisees. L'ensemble est repris de la balance de la meme periode.
+     */
+    @Override
+    public JSONObject panierParFamille(BalanceParamsDTO balanceParams) {
+        String sql = replacePlaceHolder(PANIER_FAMILLES_SQL, balanceParams);
+        @SuppressWarnings("unchecked")
+        List<Tuple> lignes = em.createNativeQuery(sql, Tuple.class).setParameter(1, Constant.DEPOT_EXTENSION)
+                .setParameter(2, balanceParams.getEmplacementId())
+                .setParameter(3, java.sql.Date.valueOf(balanceParams.getDtStart()))
+                .setParameter(4, java.sql.Date.valueOf(balanceParams.getDtEnd())).getResultList();
+        List<PanierFamilles.Famille> familles = new ArrayList<>();
+        for (Tuple t : lignes) {
+            familles.add(new PanierFamilles.Famille(t.get("famille", String.class), t.get("code", String.class),
+                    t.get("libelle", String.class), ((Number) t.get("ventes")).longValue(),
+                    ((Number) t.get("ttc")).longValue()));
+        }
+        JSONObject resume = getBalanceVenteCaisseDataView(balanceParams).optJSONObject("metaData");
+        return PanierFamilles.reponse(familles, resume == null ? 0L : resume.optLong("nbreVente", 0L),
+                resume == null ? 0L : resume.optLong("montantTTC", 0L));
+    }
+
+    private static final String PANIER_FAMILLES_SQL = "SELECT fa.lg_FAMILLEARTICLE_ID AS famille,"
+            + " MAX(fa.str_CODE_FAMILLE) AS code, MAX(fa.str_LIBELLE) AS libelle,"
+            + " COUNT(DISTINCT CASE WHEN p.`int_PRICE` >= 0 AND p.`b_IS_CANCEL` = 0 THEN p.`lg_PREENREGISTREMENT_ID` END) AS ventes,"
+            + " COALESCE(SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
+            + " FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.`lg_PREENREGISTREMENT_ID`"
+            + " JOIN t_preenregistrement_detail d ON d.`lg_PREENREGISTREMENT_ID` = p.`lg_PREENREGISTREMENT_ID`"
+            + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+            + " LEFT JOIN t_famillearticle fa ON fa.lg_FAMILLEARTICLE_ID = f.lg_FAMILLEARTICLE_ID"
+            + " WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'"
+            + " AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 {excludeStatement}"
+            + " GROUP BY fa.lg_FAMILLEARTICLE_ID";
+
     @javax.ejb.Asynchronous
     @Override
     public java.util.concurrent.Future<SourceBalance> lireSourceAsync(BalanceParamsDTO balanceParams) {
