@@ -5940,6 +5940,7 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                                         {
                                             xtype: 'combobox',
                                             fieldLabel: 'Ville',
+                                            hidden: true, /* plan du 29/11, point 3 : zone ville sans importance, masquee */
                                             flex: 1,
                                             height: 30,
                                             minChars: 2,

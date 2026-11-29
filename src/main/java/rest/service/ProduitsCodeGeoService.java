@@ -15,6 +15,8 @@ public interface ProduitsCodeGeoService {
         /** "" = tous, RAYON = sans code geo rayon, RESERVE = sans code geo reserve. */
         public String sansCode = "";
         public boolean enStock;
+        /** Plan du 29/11, point 6 : GEO (defaut), EMPLACEMENT ou NOM. */
+        public String tri = "";
     }
 
     long compter(Filtre f);

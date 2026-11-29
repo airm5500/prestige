@@ -13,6 +13,7 @@ import javax.inject.Inject;
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.DefaultValue;
 import javax.ws.rs.GET;
+import javax.ws.rs.POST;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
@@ -43,11 +44,18 @@ public class ProduitsCodeGeoRessource {
     @EJB
     private ReportUtil reportUtil;
 
+    @EJB
+    private rest.service.ReserveService reserveService;
+
     private TUser utilisateur() {
         return (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER);
     }
 
-    private static ProduitsCodeGeoService.Filtre filtre(TUser u, String zoneId, String codeGeo, String codeGeoReserve,
+    /** Plan du 29/11, point 6 : ordre choisi a l'ecran (code geo par defaut), lu par la liste, l'Excel et le PDF. */
+    @QueryParam("tri")
+    private String tri;
+
+    private ProduitsCodeGeoService.Filtre filtre(TUser u, String zoneId, String codeGeo, String codeGeoReserve,
             String sansCode, String query, boolean enStock) {
         ProduitsCodeGeoService.Filtre f = new ProduitsCodeGeoService.Filtre();
         f.emplacementId = u.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
@@ -57,10 +65,11 @@ public class ProduitsCodeGeoRessource {
         f.sansCode = StringUtils.defaultString(sansCode);
         f.recherche = query;
         f.enStock = enStock;
+        f.tri = StringUtils.defaultString(tri);
         return f;
     }
 
-    private static String libelleFiltre(ProduitsCodeGeoService.Filtre f) {
+    static String libelleFiltre(ProduitsCodeGeoService.Filtre f) {
         StringBuilder b = new StringBuilder();
         if (StringUtils.isNotBlank(f.codeGeo)) {
             b.append("code géo rayon ").append(f.codeGeo).append("… ");
@@ -79,7 +88,47 @@ public class ProduitsCodeGeoRessource {
         if (StringUtils.isNotBlank(f.recherche)) {
             b.append("« ").append(f.recherche).append(" » ");
         }
-        return b.length() == 0 ? "Tous les produits" : b.toString().trim();
+        String quoi = b.length() == 0 ? "Tous les produits" : b.toString().trim();
+        if ("EMPLACEMENT".equalsIgnoreCase(StringUtils.trimToEmpty(f.tri))) {
+            return quoi + ", triés par emplacement";
+        }
+        if ("NOM".equalsIgnoreCase(StringUtils.trimToEmpty(f.tri))) {
+            return quoi + ", triés par nom";
+        }
+        return quoi;
+    }
+
+    /**
+     * Plan du 29/11, point 6 : inventaire des produits du resultat (tous ceux du filtre, pas seulement la page
+     * affichee), nomme d'apres le filtre.
+     */
+    @POST
+    @Path("inventaire")
+    public Response inventaire(@QueryParam("zoneId") String zoneId, @QueryParam("codeGeo") String codeGeo,
+            @QueryParam("codeGeoReserve") String codeGeoReserve, @QueryParam("sansCode") String sansCode,
+            @QueryParam("query") String query, @DefaultValue("false") @QueryParam("enStock") boolean enStock) {
+        TUser u = utilisateur();
+        if (u == null) {
+            return Response
+                    .ok(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        ProduitsCodeGeoService.Filtre f = filtre(u, zoneId, codeGeo, codeGeoReserve, sansCode, query, enStock);
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        for (ProduitCodeGeoDTO d : service.lister(f, 0, 0)) {
+            if (StringUtils.isNotBlank(d.getId())) {
+                ids.add(d.getId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return Response.ok(new JSONObject().put("success", false).put("count", 0)
+                    .put("msg", "Aucun produit dans le résultat.").toString()).build();
+        }
+        /* t_inventaire.str_DESCRIPTION : 200 caracteres au plus, une longue recherche ne doit pas faire echouer */
+        return Response.ok(reserveService
+                .createInventaireFromSelection(u, ids,
+                        StringUtils.left("Inventaire issu des produits par code géo : " + libelleFiltre(f), 200))
+                .toString()).build();
     }
 
     @GET

@@ -160,6 +160,7 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
     xtype: 'famillemanager',
     id: 'famillemanagerID',
     requires: [
+        'testextjs.view.commun.PeremptionSaisie', /* plan du 29/11, point 5 */
         'Ext.selection.CellModel',
         'Ext.grid.*',
         'Ext.window.Window',
@@ -2531,7 +2532,8 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
             window.open('../webservices/sm_user/famille/ws_lots_peremptions_pdf.jsp'
                     + '?cip=' + encodeURIComponent(String(cip))
                     + '&designation=' + encodeURIComponent(designation)
-                    + '&nbreMois=24');
+                    + '&nbreMois=24'
+                    + '&produitId=' + encodeURIComponent(rec.get('lg_FAMILLE_ID') || '')); /* plan du 29/11, point 5 */
         };
 
         // Chargement (et rechargement) des lots / peremptions du produit.
@@ -2543,6 +2545,7 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                 params: {
                     nbreMois: 24,
                     query: cip,
+                    produitId: rec.get('lg_FAMILLE_ID'), /* plan du 29/11, point 5 : tous les lots du produit */
                     page: 1,
                     start: 0,
                     limit: 200
@@ -2863,7 +2866,8 @@ addPeremptiondate: function (grid, rowIndex) {
         layout: {
             type: 'anchor'
         },
-        height: 270,
+        height: 330, /* plan du 29/11, point 5 : apercu de la date et motif de refus sous les champs */
+        cls: 'lc-fenetre',
         // Ajouter listener pour le bouton X
         listeners: {
             close: function() {
@@ -2917,6 +2921,7 @@ addPeremptiondate: function (grid, rowIndex) {
                         id: 'numLot',
                         autofocus: true,
                         allowBlank: false,
+                        msgTarget: 'under',
                         // Navigation avec Entrée vers datePeremption
                         listeners: {
                             afterrender: function(field) {
@@ -2930,15 +2935,36 @@ addPeremptiondate: function (grid, rowIndex) {
                         }
                     },
                     {
-                        xtype: 'datefield',
+                        /* plan du 29/11, point 5 : meme saisie que la commande en cours. 01/27 ou 0127 = fin du mois,
+                           010127 = 01/01/2027, 01/01/2027 ; date passee, impossible ou illisible refusee (motif sous le
+                           champ) ; la date comprise s'affiche dessous. */
+                        xtype: 'textfield',
                         fieldLabel: 'Date de péremption',
                         name: 'datePeremption',
                         id: 'dt_peremption',
                         allowBlank: false,
-                        submitFormat: 'Y-m-d',
-                        format: 'd/m/Y',
-                        // Navigation avec Entrée vers quantity
+                        maxLength: 12,
+                        enforceMaxLength: true,
+                        msgTarget: 'under',
+                        emptyText: '01/27, 0127, 010127, 01/01/2027',
+                        validateOnChange: false,
+                        validateOnBlur: false,
                         listeners: {
+                            change: function (field) {
+                                const t = Ext.String.trim(field.getValue() || ''), aide = Ext.getCmp('apercuPeremption');
+                                field.clearInvalid();
+                                if (!aide) {
+                                    return;
+                                }
+                                if (!t) {
+                                    aide.update('<span class="lc-gris">Exemples : 01/27 ou 0127 → fin du mois · 010127 → 01/01/2027</span>');
+                                    return;
+                                }
+                                const r = testextjs.view.commun.PeremptionSaisie.lire(t);
+                                aide.update(r.date ? '<span class="lc-ok">→ ' + r.texte + '</span>'
+                                        : '<span class="lc-ko">' + Ext.String.htmlEncode(r.motif) + '</span>');
+                            },
+                            // Navigation avec Entrée vers quantity
                             afterrender: function(field) {
                                 field.getEl().on('keydown', function(e) {
                                     if (e.getKey() === e.ENTER) {
@@ -2948,6 +2974,12 @@ addPeremptiondate: function (grid, rowIndex) {
                                 });
                             }
                         }
+                    },
+                    {
+                        xtype: 'component',
+                        id: 'apercuPeremption',
+                        cls: 'lc-apercu',
+                        html: '<span class="lc-gris">Exemples : 01/27 ou 0127 → fin du mois · 010127 → 01/01/2027</span>'
                     },
                     {
                         xtype: 'numberfield',
@@ -2997,13 +3029,21 @@ addPeremptiondate: function (grid, rowIndex) {
                         const form = Ext.getCmp('peremptionform');
                         const formValues = form.getValues();
                         if (form && form.isValid()) {
+                            /* plan du 29/11, point 5 : date lue comme a la commande en cours ; refus sous le champ */
+                            const champDate = Ext.getCmp('dt_peremption');
+                            const lu = testextjs.view.commun.PeremptionSaisie.lire(formValues.datePeremption);
+                            if (!lu.date) {
+                                champDate.markInvalid(lu.motif);
+                                champDate.focus(true);
+                                return;
+                            }
                             const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
                             const value = Number(formValues.quantity);
                             const qty = Number.isNaN(value) ? 1 : value;
                             const datas = {
                                 "produitId": formValues.produitId,
                                 "numLot": formValues.numLot,
-                                "datePeremption": formValues.datePeremption,
+                                "datePeremption": Ext.Date.format(lu.date, 'Y-m-d'),
                                 "quantity": qty > 0 ? qty : 1
                             };
 
@@ -3020,6 +3060,14 @@ addPeremptiondate: function (grid, rowIndex) {
                                 },
                                 failure: function (response) {
                                     progress.hide();
+                                    /* plan du 29/11, point 5 : refus du serveur affiche sous le champ en cause */
+                                    const refus = Ext.JSON.decode(response.responseText, true);
+                                    if (refus && refus.message && (refus.champ === 'numLot' || refus.champ === 'datePeremption')) {
+                                        const champ = Ext.getCmp(refus.champ === 'numLot' ? 'numLot' : 'dt_peremption');
+                                        champ.markInvalid(refus.message);
+                                        champ.focus(true);
+                                        return;
+                                    }
                                     Ext.MessageBox.alert('Error Message', response.responseText);
                                     // Donner le focus au champ recherche même en cas d'erreur
                                     Me_Workflow.fmField('rechecher').focus(true, 100);

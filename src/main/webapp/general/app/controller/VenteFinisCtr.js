@@ -430,6 +430,9 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
          * repondait 404 et le ticket ne sortait pas. Elle passe par la route d'impression de son type. */
         if (lgTYPEVENTEID === '5') {
             url = '../api/v1/vente/ticket/depot/' + id;
+        } else {
+            /* plan du 29/11, point 9 : vente assurance liee = son ticket seul ; vente comptant liee = ticket combine */
+            url += '?reedition=true';
         }
         let progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
         Ext.Ajax.request({

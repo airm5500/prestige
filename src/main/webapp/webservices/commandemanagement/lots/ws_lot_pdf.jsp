@@ -144,7 +144,17 @@
         }
         parameters.put("P_SEARCH", search_value + "%");
 
-        OreportManager.BuildReport(parameters, Ojconnexion);
+        /* plan du 29/11, point 15 : filtre par origine du lot (BL ou saisie manuelle de la fiche article).
+           Sans filtre, l'edition reste exactement celle d'avant (modele rp_ListLots du poste). */
+        String origine = request.getParameter("origine") == null ? "" : request.getParameter("origine").trim().toUpperCase();
+        if ("BL".equals(origine) || "MANUEL".equals(origine)) {
+            parameters.put("P_ORIGINE", origine);
+            parameters.put("P_H_CLT_INFOS", "Liste des Lots (" + ("BL".equals(origine) ? "BL" : "saisie manuelle fiche article") + ")\n" + P_PERIODE);
+            rest.report.ReserveReportBuilder.buildParNom(Ojdom.scr_report_file, "rp_ListLots_origine",
+                    Ojdom.scr_report_pdf + "rp_ListLots_" + report_generate_file, parameters);
+        } else {
+            OreportManager.BuildReport(parameters, Ojconnexion);
+        }
 
         Ojconnexion.CloseConnexion();
 

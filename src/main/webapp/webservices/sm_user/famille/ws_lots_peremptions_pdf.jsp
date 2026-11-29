@@ -81,7 +81,16 @@
 
     new logger().OCategory.info("rp_lots_peremptions cip:" + cip + " emplacement:" + OTUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
 
-    OreportManager.BuildReport(parameters, Ojconnexion);
+    /* plan du 29/11, point 5 : depuis le bouton d'un produit, memes lots que la fenetre (tous ses lots restants, sans
+       fenetre de dates) ; sans produit, l'edition d'avant */
+    String produitId = request.getParameter("produitId") == null ? "" : request.getParameter("produitId").trim();
+    if (!produitId.isEmpty()) {
+        parameters.put("P_PRODUIT_ID", produitId);
+        rest.report.ReserveReportBuilder.buildParNom(Ojdom.scr_report_file, "rp_lots_peremptions_produit",
+                Ojdom.scr_report_pdf + report_generate_file, parameters);
+    } else {
+        OreportManager.BuildReport(parameters, Ojconnexion);
+    }
 
     Ojconnexion.CloseConnexion();
 

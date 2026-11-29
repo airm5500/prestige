@@ -26,6 +26,23 @@ public class ProduitsCodeGeoServiceImpl implements ProduitsCodeGeoService {
             + " LEFT JOIN t_type_stock_famille r ON r.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND r.lg_TYPE_STOCK_ID = '2'"
             + "   AND r.lg_EMPLACEMENT_ID = :emp";
 
+    /**
+     * Plan du 29/11, point 6 : ordre de la liste choisi a l'ecran. Code geo (defaut, l'ordre d'avant), emplacement ou
+     * nom ; les valeurs vides vont a la fin ; l'identifiant departage les ex aequo, pour une pagination stable.
+     */
+    static String ordre(String tri) {
+        String t = tri == null ? "" : tri.trim().toUpperCase();
+        if ("NOM".equals(t)) {
+            return " ORDER BY f.str_NAME, f.lg_FAMILLE_ID";
+        }
+        if ("EMPLACEMENT".equals(t)) {
+            return " ORDER BY COALESCE(NULLIF(z.str_LIBELLEE, ''), 'ZZZZZZ'),"
+                    + " COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE, ''), 'ZZZZZZ'), f.str_NAME, f.lg_FAMILLE_ID";
+        }
+        return " ORDER BY COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE, ''), 'ZZZZZZ'), z.str_LIBELLEE, f.str_NAME,"
+                + " f.lg_FAMILLE_ID";
+    }
+
     private String where(Filtre f) {
         StringBuilder w = new StringBuilder(" WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0");
         if (StringUtils.isNotBlank(f.zoneId) && !"ALL".equals(f.zoneId)) {
@@ -80,9 +97,7 @@ public class ProduitsCodeGeoServiceImpl implements ProduitsCodeGeoService {
         Query q = em.createNativeQuery("SELECT f.lg_FAMILLE_ID AS id, f.int_CIP AS cip, f.str_NAME AS libelle,"
                 + " z.str_LIBELLEE AS emplacement, f.str_CODE_GEO_ARTICLE AS geo, f.str_CODE_GEO_ARTICLE_RESERVE AS geor,"
                 + " s.int_NUMBER_AVAILABLE AS stock, r.int_NUMBER AS reserve, f.int_COLISAGE AS colisage" + FROM
-                + where(f)
-                + " ORDER BY COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE, ''), 'ZZZZZZ'), z.str_LIBELLEE, f.str_NAME",
-                Tuple.class);
+                + where(f) + ordre(f.tri), Tuple.class);
         lier(q, f);
         if (limit > 0) {
             q.setFirstResult(Math.max(0, start)).setMaxResults(limit);

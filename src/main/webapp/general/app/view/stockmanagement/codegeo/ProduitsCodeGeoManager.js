@@ -26,6 +26,10 @@ Ext.define('testextjs.view.stockmanagement.codegeo.ProduitsCodeGeoManager', {
         store.on('beforeload', function (st) {
             Ext.apply(st.getProxy().extraParams, me.filtres());
         });
+        /* plan du 29/11, point 6 : un bouton d'inventaire arme ne vaut que pour le resultat sur lequel il a ete arme */
+        store.on('load', function () {
+            me.desarmerInventaire();
+        });
         var rayons = Ext.create('Ext.data.Store', {
             fields: ['id', 'libelle'], pageSize: 9999, autoLoad: true,
             proxy: {type: 'ajax', url: '../api/v1/common/rayons', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
@@ -83,6 +87,22 @@ Ext.define('testextjs.view.stockmanagement.codegeo.ProduitsCodeGeoManager', {
                                 window.open('../api/v1/produits-code-geo/pdf?' + Ext.Object.toQueryString(me.filtres()));
                             }}
                     ]
+                }, {
+                    /* plan du 29/11, point 6 : ordre de la liste, et inventaire des produits du resultat */
+                    xtype: 'toolbar', dock: 'top', itemId: 'barreTri', items: [
+                        {xtype: 'combobox', itemId: 'tri', fieldLabel: 'Trier par', labelWidth: 60, width: 220, editable: false,
+                            queryMode: 'local', displayField: 'l', valueField: 'v', value: 'GEO',
+                            store: Ext.create('Ext.data.Store', {fields: ['v', 'l'], data: [{v: 'GEO', l: 'Code géo'},
+                                    {v: 'EMPLACEMENT', l: 'Emplacement'}, {v: 'NOM', l: 'Nom du produit'}]}),
+                            listeners: {select: function () {
+                                    me.rechercher();
+                                }}},
+                        '->',
+                        {text: 'Créer un inventaire', itemId: 'btnInventaire', icon: 'resources/images/icons/fam/add.png', minWidth: 150,
+                            tooltip: 'Créer un inventaire avec tous les produits du résultat (filtres compris)', handler: function (b) {
+                                me.creerInventaire(b);
+                            }}
+                    ]
                 }],
             bbar: {xtype: 'pagingtoolbar', store: store, displayInfo: true}
         });
@@ -98,7 +118,67 @@ Ext.define('testextjs.view.stockmanagement.codegeo.ProduitsCodeGeoManager', {
             return c ? c.getValue() : null;
         };
         return {zoneId: v('zone') || '', codeGeo: v('codeGeo') || '', codeGeoReserve: v('codeGeoReserve') || '',
-            sansCode: v('sansCode') || '', enStock: !!v('enStock'), query: v('query') || ''};
+            sansCode: v('sansCode') || '', enStock: !!v('enStock'), query: v('query') || '', tri: v('tri') || 'GEO'};
+    },
+
+    /**
+     * Plan du 29/11, point 6 : inventaire de TOUS les produits du resultat (pas seulement la page). Confirmation dans
+     * le bouton : 1er clic = « Confirmer : inventaire de N produit(s) », 2e clic dans les 5 s = creation.
+     */
+    creerInventaire: function (b) {
+        var me = this, total = me.getStore().getTotalCount();
+        var dire = function (texte) {
+            me.desarmerInventaire();
+            b.setText(texte);
+            me.minuteurInventaire = setTimeout(function () {
+                me.desarmerInventaire();
+            }, 4000);
+        };
+        if (!b.inventaireArme) {
+            if (!total) {
+                dire('Aucun produit dans le résultat');
+                return;
+            }
+            me.desarmerInventaire();
+            b.inventaireArme = true;
+            b.addCls('psv-arme');
+            b.setText('Confirmer : inventaire de ' + total + ' produit(s)');
+            me.minuteurInventaire = setTimeout(function () {
+                me.desarmerInventaire();
+            }, 5000);
+            return;
+        }
+        clearTimeout(me.minuteurInventaire);
+        b.inventaireArme = false;
+        b.removeCls('psv-arme');
+        b.disable();
+        b.setText('Création…');
+        Ext.Ajax.request({
+            url: '../api/v1/produits-code-geo/inventaire?' + Ext.Object.toQueryString(me.filtres()),
+            method: 'POST',
+            timeout: 600000,
+            success: function (response) {
+                b.enable();
+                var r = Ext.JSON.decode(response.responseText, true);
+                dire(r && r.success ? 'Inventaire créé : ' + (r.count || 0) + ' produit(s)'
+                        : ((r && (r.msg || r.message)) || 'Création de l\'inventaire refusée'));
+            },
+            failure: function () {
+                b.enable();
+                dire('Échec : aucun inventaire créé');
+            }
+        });
+    },
+
+    desarmerInventaire: function () {
+        var b = this.down('#btnInventaire');
+        clearTimeout(this.minuteurInventaire);
+        if (!b || b.isDestroyed) {
+            return;
+        }
+        b.inventaireArme = false;
+        b.removeCls('psv-arme');
+        b.setText('Créer un inventaire');
     },
 
     rechercher: function () {

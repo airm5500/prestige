@@ -16,6 +16,9 @@ public interface LotService {
 
     JSONObject getAllLots(String dtStart, String dtEnd, String searchValue, int start, int limit);
 
+    /** plan du 29/11, point 15 : meme liste, filtree par origine du lot (BL, MANUEL ; vide = tous) */
+    JSONObject getAllLots(String dtStart, String dtEnd, String searchValue, String origine, int start, int limit);
+
     JSONObject getAllLots();
 
     List<LotDTO> getAllLots(String dtStart, String dtEnd, int limit, int start, boolean all);

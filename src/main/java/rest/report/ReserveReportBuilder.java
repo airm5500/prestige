@@ -61,6 +61,48 @@ public final class ReserveReportBuilder {
     }
 
     /**
+     * Plan du 29/11, point 7 : meme generation, mais le modele est cherche par son nom, d'abord dans le dossier des
+     * modeles du poste (il prime, comme pour les autres editions), sinon dans le war (src/main/resources/reports). Les
+     * modeles corriges arrivent ainsi avec le war, sans copie a la main dans le dossier du poste.
+     *
+     * @param repertoire
+     *            dossier des modeles du poste (peut etre nul)
+     * @param nom
+     *            nom du modele, sans l'extension
+     * @param pdfPath
+     *            chemin complet du PDF a produire
+     */
+    public static void buildParNom(String repertoire, String nom, String pdfPath, Map<String, Object> parameters)
+            throws Exception {
+        java.io.InputStream flux = ouvrirModele(repertoire, nom);
+        if (flux == null) {
+            throw new IllegalStateException("Modele d'impression introuvable : " + nom);
+        }
+        JasperDesign design;
+        try (java.io.InputStream in = flux) {
+            design = JRXmlLoader.load(in);
+        }
+        JasperReport report = JasperCompileManager.compileReport(design);
+        DataSource ds = (DataSource) new InitialContext().lookup(JNDI_DATASOURCE);
+        try (Connection cx = ds.getConnection()) {
+            JasperPrint print = JasperFillManager.fillReport(report, rest.report.FormatsEditions.avec(parameters), cx);
+            JasperExportManager.exportReportToPdfFile(print, pdfPath);
+        }
+        LOG.log(Level.INFO, "PDF reserve genere : {0} (modele {1})", new Object[] { pdfPath, nom });
+    }
+
+    /** Flux du modele : fichier du dossier du poste s'il existe, sinon ressource du war ; nul si aucun des deux. */
+    static java.io.InputStream ouvrirModele(String repertoire, String nom) throws java.io.IOException {
+        if (repertoire != null) {
+            File fichier = new File(repertoire + nom + ".jrxml");
+            if (fichier.isFile()) {
+                return new java.io.FileInputStream(fichier);
+            }
+        }
+        return ReserveReportBuilder.class.getResourceAsStream("/reports/" + nom + ".jrxml");
+    }
+
+    /**
      * Compile le modele lu sur un flux, l'alimente depuis un datasource memoire (donnees non persistees, ex. rapport
      * d'importation du panier) et rend le PDF en memoire. Aucune connexion base : le rapport n'interroge rien.
      *

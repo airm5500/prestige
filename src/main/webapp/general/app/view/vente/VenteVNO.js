@@ -1391,6 +1391,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                 }, {
                                                     text: 'CLOTURER LA PRE-VENTE',
                                                     itemId: 'btnClosePrevente',
+                                                    tooltip: 'Raccourci : F2', /* plan du 29/11, point 10 */
                                                     //cls: 'btn-prevente',
                                                     hidden: true,
                                                     height: 42,

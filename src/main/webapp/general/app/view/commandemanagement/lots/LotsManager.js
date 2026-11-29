@@ -43,11 +43,48 @@ Ext.define('testextjs.view.commandemanagement.lots.LotsManager', {
                                     params: {
                                         dtStart: dt_start_vente,
                                         dtEnd: dt_end_vente,
-                                        search_value: field.getValue()
+                                        search_value: field.getValue(),
+                                        origine: Ext.getCmp('origine_lot').getValue() || '' /* plan du 29/11, point 15 */
                                     }
                                 });
                             }
 
+                        }
+                    }
+                }, {
+                    xtype: 'tbseparator'
+                },
+                {
+                    /* plan du 29/11, point 15 : origine du lot (bon de livraison ou saisie manuelle de la fiche article) */
+                    xtype: 'combobox',
+                    id: 'origine_lot',
+                    fieldLabel: 'Origine',
+                    labelWidth: 45,
+                    width: 230,
+                    editable: false,
+                    queryMode: 'local',
+                    displayField: 'libelle',
+                    valueField: 'code',
+                    value: '',
+                    store: Ext.create('Ext.data.Store', {
+                        fields: ['code', 'libelle'],
+                        data: [
+                            {code: '', libelle: 'Tous'},
+                            {code: 'BL', libelle: 'BL'},
+                            {code: 'MANUEL', libelle: 'Saisie manuelle fiche article'}
+                        ]
+                    }),
+                    listeners: {
+                        select: function (combo) {
+                            var grid = Ext.getCmp('LotGrid');
+                            grid.getStore().loadPage(1, {
+                                params: {
+                                    dtStart: Ext.getCmp('dt_start_lot').getSubmitValue(),
+                                    dtEnd: Ext.getCmp('dt_end_lot').getSubmitValue(),
+                                    search_value: Ext.getCmp('rechlot').getValue(),
+                                    origine: combo.getValue() || ''
+                                }
+                            });
                         }
                     }
                 }, {
@@ -111,7 +148,8 @@ Ext.define('testextjs.view.commandemanagement.lots.LotsManager', {
                                 params: {
                                     dtStart: dt_start_vente,
                                     dtEnd: dt_end_vente,
-                                    search_value: search_value
+                                    search_value: search_value,
+                                    origine: Ext.getCmp('origine_lot').getValue() || '' /* plan du 29/11, point 15 */
                                 }
                             });
                         }
@@ -134,7 +172,8 @@ Ext.define('testextjs.view.commandemanagement.lots.LotsManager', {
                             var dt_start_vente = Ext.getCmp('dt_start_lot').getSubmitValue();
                             var dt_end_vente = Ext.getCmp('dt_end_lot').getSubmitValue();
                             var search_value = Ext.getCmp('rechlot').getValue();
-                            var linkUrl = "../webservices/commandemanagement/lots/ws_lot_pdf.jsp" + "?dt_start_vente=" + dt_start_vente + "&dt_end_vente=" + dt_end_vente + "&search_value=" + search_value;
+                            var linkUrl = "../webservices/commandemanagement/lots/ws_lot_pdf.jsp" + "?dt_start_vente=" + dt_start_vente + "&dt_end_vente=" + dt_end_vente + "&search_value=" + encodeURIComponent(search_value || '')
+                                    + "&origine=" + encodeURIComponent(Ext.getCmp('origine_lot').getValue() || ''); /* plan du 29/11, point 15 */
                             window.open(linkUrl);
 
                         }

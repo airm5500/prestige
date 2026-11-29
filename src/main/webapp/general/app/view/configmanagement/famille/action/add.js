@@ -439,9 +439,9 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                             title: '<span style="color:#6a3fa0;font-weight:bold;letter-spacing:.5px;">GESTION</span>',
                             style: { background: '#f3eefa', borderColor: '#dccdee' },
                             margin: 0,
-                            items: [ { fieldLabel: 'Code Geo article', xtype: 'textfield', emptyText: 'Ex: A12-B03-C04', name: 'str_CODE_GEO_ARTICLE', itemId: 'str_CODE_GEO_ARTICLE' },
+                            items: [ { fieldLabel: 'Code Geo article', xtype: 'textfield', emptyText: 'Ex: A12-B03-C04', name: 'str_CODE_GEO_ARTICLE', itemId: 'str_CODE_GEO_ARTICLE', msgTarget: 'under' /* plan du 29/11, point 6 */ },
                         /* Plan d'octobre (6) : localisation dans la reserve et colisage (informatif) */
-                        { fieldLabel: 'Code Geo réserve', xtype: 'textfield', emptyText: 'Ex: R02-E04', maxLength: 50, name: 'str_CODE_GEO_ARTICLE_RESERVE', itemId: 'str_CODE_GEO_ARTICLE_RESERVE' },
+                        { fieldLabel: 'Code Geo réserve', xtype: 'textfield', emptyText: 'Ex: R02-E04', maxLength: 50, name: 'str_CODE_GEO_ARTICLE_RESERVE', itemId: 'str_CODE_GEO_ARTICLE_RESERVE', msgTarget: 'under' /* plan du 29/11, point 6 */ },
                         { fieldLabel: 'Colisage', xtype: 'numberfield', minValue: 0, allowDecimals: false, emptyText: 'Unités par colis', name: 'int_COLISAGE', itemId: 'int_COLISAGE' },
                         /* retours du 13/10 (point 2) : le type d'etiquette se choisit dans la fiche (il etait cache) */
                         { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Type d\'étiquette', name: 'lg_TYPEETIQUETTE_ID', itemId: 'lg_TYPEETIQUETTE_ID', store: store_etiquette, valueField: 'lg_TYPEETIQUETTE_ID', displayField: 'str_DESCRIPTION', queryMode: 'local', editable: false, forceSelection: true, emptyText: 'Choisir un type d\'étiquette...' },
@@ -964,6 +964,41 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                 },
                 failure: function (response) {
                     fin('Le serveur n\'a pas répondu (' + response.status + ')', false);
+                }
+            });
+            return;
+        }
+
+        /* plan du 29/11, point 6 : un code geo rayon ou reserve n'appartient qu'a un produit. Les codes saisis sont
+           controles avant tout enregistrement ; un code deja pris est signale sous son champ (« déjà utilisé par
+           CIP désignation ») et rien n'est enregistre. Un code que le produit porte deja n'est jamais refuse.
+           Creation d'un detail (deconditionnement) : il reprend les codes de son parent, sans controle. */
+        var fGeo = g('str_CODE_GEO_ARTICLE'), fGeoR = g('str_CODE_GEO_ARTICLE_RESERVE');
+        var geoSaisi = fGeo ? Ext.String.trim(fGeo.getValue() || '') : '';
+        var geoRSaisi = fGeoR ? Ext.String.trim(fGeoR.getValue() || '') : '';
+        var signatureGeo = geoSaisi + '|' + geoRSaisi;
+        if (Omode !== 'decondition' && (geoSaisi || geoRSaisi) && me.codesGeoControles !== signatureGeo) {
+            var finGeo = PrestigeChargement.occuper(button, 'Contrôle des codes géo');
+            Ext.Ajax.request({
+                method: 'GET', url: '../api/v1/fichearticle/produit/codes-geo/controle',
+                params: { id: Omode === 'update' ? ref : '', codeGeo: geoSaisi, codeGeoReserve: geoRSaisi },
+                success: function (response) {
+                    var r = Ext.JSON.decode(response.responseText, true) || {};
+                    if (r.success !== true) {
+                        (r.conflits || []).forEach(function (c) {
+                            var champ = g(c.champ);
+                            if (champ) { champ.markInvalid(c.msg); }
+                        });
+                        finGeo(r.conflits && r.conflits.length ? 'Code géo déjà utilisé' : (r.msg || 'Contrôle impossible'), false);
+                        return;
+                    }
+                    [fGeo, fGeoR].forEach(function (champ) { if (champ) { champ.clearInvalid(); } });
+                    me.codesGeoControles = signatureGeo;
+                    finGeo();
+                    me.onbtnsave(button);
+                },
+                failure: function (response) {
+                    finGeo('Le serveur n\'a pas répondu (' + response.status + ')', false);
                 }
             });
             return;

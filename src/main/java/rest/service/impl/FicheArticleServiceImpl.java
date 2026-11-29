@@ -1702,6 +1702,39 @@ public class FicheArticleServiceImpl implements FicheArticleService {
     }
 
     @Override
+    public JSONObject lotsDuProduit(String produitId) {
+        CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();
+        CriteriaQuery<commonTasks.dto.LotDTO> cq = cb.createQuery(commonTasks.dto.LotDTO.class);
+        Root<TLot> root = cq.from(TLot.class);
+        Join<TLot, TFamille> joinLot = root.join(TLot_.lgFAMILLEID);
+        Join<TFamille, TFamillearticle> joinFa = joinLot.join(TFamille_.lgFAMILLEARTICLEID,
+                javax.persistence.criteria.JoinType.LEFT);
+        Join<TFamille, TGrossiste> joinFaG = joinLot.join(TFamille_.lgGROSSISTEID,
+                javax.persistence.criteria.JoinType.LEFT);
+        Join<TFamille, TZoneGeographique> joinFaz = joinLot.join(TFamille_.lgZONEGEOID,
+                javax.persistence.criteria.JoinType.LEFT);
+        cq.select(cb.construct(commonTasks.dto.LotDTO.class, root.get(TLot_.lgLOTID), joinLot.get(TFamille_.intCIP),
+                cb.coalesce(joinFa.get(TFamillearticle_.strLIBELLE), "(sans famille)"),
+                cb.coalesce(joinFaz.get(TZoneGeographique_.strLIBELLEE), "(sans rayon)"),
+                joinLot.get(TFamille_.strNAME), root.get(TLot_.intNUMLOT), root.get(TLot_.dtPEREMPTION),
+                cb.coalesce(joinFaG.get(TGrossiste_.strLIBELLE), "(sans grossiste)"), root.get(TLot_.intNUMBER),
+                cb.prod(root.get(TLot_.intNUMBER), joinLot.get(TFamille_.intPAF)),
+                cb.prod(root.get(TLot_.intNUMBER), joinLot.get(TFamille_.intPRICE)), root.get(TLot_.currentStock)))
+                .where(cb.equal(joinLot.get(TFamille_.lgFAMILLEID), produitId),
+                        cb.isNotNull(root.get(TLot_.dtPEREMPTION)), cb.isNotNull(root.get(TLot_.intNUMLOT)),
+                        cb.greaterThan(root.get(TLot_.currentStock), 0))
+                .orderBy(cb.asc(root.get(TLot_.dtPEREMPTION)), cb.asc(root.get(TLot_.dtCREATED)));
+        List<commonTasks.dto.LotDTO> data;
+        OrdreLectureVentes.activerLots();
+        try {
+            data = getEntityManager().createQuery(cq).getResultList();
+        } finally {
+            OrdreLectureVentes.desactiverLots();
+        }
+        return new JSONObject().put("total", data.size()).put("data", new JSONArray(data));
+    }
+
+    @Override
     public void updateProduitLiteInfo(UpdateProduit updateProduit) {
         updateProduitLiteInfo(updateProduit, null);
     }
@@ -1720,11 +1753,17 @@ public class FicheArticleServiceImpl implements FicheArticleService {
         }
         // Code Geo article (localisation fine - socle ABC Lot 0).
         // != null : une chaine vide permet d'effacer la valeur existante.
-        if (updateProduit.getCodeGeoArticle() != null) {
+        /*
+         * plan du 29/11, point 6 : un code deja porte par un autre produit n'est pas enregistre (controle de l'ecran
+         * contourne ou deux postes en meme temps)
+         */
+        if (updateProduit.getCodeGeoArticle() != null && conflitCodeGeo(famille.getLgFAMILLEID(), COLONNE_GEO_RAYON,
+                updateProduit.getCodeGeoArticle()) == null) {
             famille.setStrCODEGEOARTICLE(updateProduit.getCodeGeoArticle().trim());
         }
         /* Plan d'octobre (6) : code geo de la reserve et colisage, memes regles (null = inchange). */
-        if (updateProduit.getCodeGeoReserve() != null) {
+        if (updateProduit.getCodeGeoReserve() != null && conflitCodeGeo(famille.getLgFAMILLEID(), COLONNE_GEO_RESERVE,
+                updateProduit.getCodeGeoReserve()) == null) {
             String r = updateProduit.getCodeGeoReserve().trim();
             famille.setStrCODEGEOARTICLERESERVE(r.isEmpty() ? null : StringUtils.left(r, 50));
         }
@@ -1741,6 +1780,79 @@ public class FicheArticleServiceImpl implements FicheArticleService {
                     TypeLog.MODIFICATION_FICHE_PRODUIT, famille,
                     rest.service.impl.achats.ModificationBl.detail(champs));
         }
+    }
+
+    /** Plan du 29/11, point 6 : colonnes controlees (liste fermee : jamais de nom de colonne venu de l'ecran). */
+    static final String COLONNE_GEO_RAYON = "str_CODE_GEO_ARTICLE";
+    static final String COLONNE_GEO_RESERVE = "str_CODE_GEO_ARTICLE_RESERVE";
+
+    /** Plan du 29/11, point 6 : « Code géo rayon « A12 » déjà utilisé par 1234567 DOLIPRANE 1000 ». */
+    static String messageConflit(String colonne, String code, java.util.List<Object[]> autres) {
+        if (autres == null || autres.isEmpty()) {
+            return null;
+        }
+        StringBuilder par = new StringBuilder();
+        for (Object[] a : autres) {
+            if (par.length() > 0) {
+                par.append(", ");
+            }
+            par.append(StringUtils.trimToEmpty(a[0] == null ? "" : String.valueOf(a[0]))).append(' ')
+                    .append(StringUtils.trimToEmpty(a[1] == null ? "" : String.valueOf(a[1])));
+        }
+        return (COLONNE_GEO_RESERVE.equals(colonne) ? "Code géo réserve" : "Code géo rayon") + " « " + code.trim()
+                + " » déjà utilisé par " + par.toString().trim();
+    }
+
+    /**
+     * Plan du 29/11, point 6 : message si le code est deja porte par un autre produit actif ; null sinon. Comparaison
+     * sans tenir compte de la casse ni des espaces autour. Code vide ou identique a celui du produit : jamais refuse
+     * (les doublons anciens ne bloquent pas l'enregistrement des autres champs). Un produit deconditionne (detail) est
+     * range avec son produit parent : il en reprend les codes, et n'entre pas dans le controle (comme dans la liste des
+     * produits par code geo).
+     */
+    String conflitCodeGeo(String produitId, String colonne, String code) {
+        if (!COLONNE_GEO_RAYON.equals(colonne) && !COLONNE_GEO_RESERVE.equals(colonne)) {
+            throw new IllegalArgumentException(colonne);
+        }
+        String c = StringUtils.trimToEmpty(code);
+        if (c.isEmpty()) {
+            return null;
+        }
+        if (StringUtils.isNotBlank(produitId)) {
+            TFamille actuel = em.find(TFamille.class, produitId);
+            String porte = actuel == null ? null : (COLONNE_GEO_RAYON.equals(colonne) ? actuel.getStrCODEGEOARTICLE()
+                    : actuel.getStrCODEGEOARTICLERESERVE());
+            if (porte != null && porte.trim().equalsIgnoreCase(c)) {
+                return null;
+            }
+            if (actuel != null && actuel.getBoolDECONDITIONNE() != null && actuel.getBoolDECONDITIONNE() == 1) {
+                return null;
+            }
+        }
+        @SuppressWarnings("unchecked")
+        java.util.List<Object[]> autres = em
+                .createNativeQuery("SELECT f.int_CIP, f.str_NAME FROM t_famille f WHERE f.str_STATUT = 'enable'"
+                        + " AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND UPPER(TRIM(f." + colonne
+                        + ")) = UPPER(?1) AND f.lg_FAMILLE_ID <> ?2" + " ORDER BY f.str_NAME LIMIT 3")
+                .setParameter(1, c).setParameter(2, StringUtils.defaultString(produitId)).getResultList();
+        return messageConflit(colonne, c, autres);
+    }
+
+    @Override
+    public JSONObject controlerCodesGeo(String produitId, String codeGeo, String codeGeoReserve) {
+        JSONArray conflits = new JSONArray();
+        String rayon = codeGeo == null ? null : conflitCodeGeo(produitId, COLONNE_GEO_RAYON, codeGeo);
+        if (rayon != null) {
+            conflits.put(new JSONObject().put("champ", "str_CODE_GEO_ARTICLE").put("code", codeGeo.trim()).put("msg",
+                    rayon));
+        }
+        String reserve = codeGeoReserve == null ? null : conflitCodeGeo(produitId, COLONNE_GEO_RESERVE, codeGeoReserve);
+        if (reserve != null) {
+            conflits.put(new JSONObject().put("champ", "str_CODE_GEO_ARTICLE_RESERVE")
+                    .put("code", codeGeoReserve.trim()).put("msg", reserve));
+        }
+        return new JSONObject().put("success", conflits.length() == 0).put("conflits", conflits).put("msg",
+                conflits.length() == 0 ? "" : conflits.getJSONObject(0).getString("msg"));
     }
 
     // ----------------------- MAJ SEUIL groupee (Q1/Q2 par produit) -----------------------
