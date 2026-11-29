@@ -129,13 +129,42 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
     @Override
     public List<AbcProduitDTO> classify(String dtStart, String dtEnd, String type, String codeFamille, String codeRayon,
             String codeGrossiste) {
+        return classify(dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste, false);
+    }
+
+    /**
+     * Lenteurs du 29/11 : meme principe que le calcul des gardes (pages suivantes du rapport) et que le cache des
+     * editions. Le calcul de la procedure est garde 5 minutes pour l'emplacement et les parametres de la procedure
+     * (dates, critere, rayons, familles, grossistes). {@code reprendre} = false : l'ecran (premiere page, recalcul,
+     * application) calcule toujours, et garde le resultat ; true : pages suivantes, impressions, exports, feuille de
+     * match, inventaire et suggestion reprennent ce que l'ecran vient d'afficher, ou calculent s'il n'y a rien de
+     * frais. Les lignes gardees sont celles de la procedure, jamais les objets rendus : chaque lecture en refait des
+     * neufs (les exports les completent sans toucher a ce qui est garde).
+     */
+    private List<AbcProduitDTO> classify(String dtStart, String dtEnd, String type, String codeFamille,
+            String codeRayon, String codeGrossiste, boolean reprendre) {
         String emplacement;
         try {
             emplacement = sessionHelperService.getCurrentUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         } catch (Exception e) {
             emplacement = "";
         }
-        return classifyForEmplacement(emplacement, dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste);
+        return classifyForEmplacement(emplacement, dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste,
+                reprendre);
+    }
+
+    /** Etat des classifications gardees (CacheEtats, « session » = emplacement). */
+    static final String ETAT_CLASSIFICATION = "classification-abc";
+
+    /** Reponse brute de la procedure et stock reserve lus ensemble : ce qui est garde. */
+    static final class ReponseAbc {
+        final List<Object[]> lignes;
+        final Map<String, Integer> reserves;
+
+        ReponseAbc(List<Object[]> lignes, Map<String, Integer> reserves) {
+            this.lignes = Collections.unmodifiableList(lignes);
+            this.reserves = Collections.unmodifiableMap(reserves);
+        }
     }
 
     /**
@@ -144,60 +173,85 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
      */
     private List<AbcProduitDTO> classifyForEmplacement(String emplacement, String dtStart, String dtEnd, String type,
             String codeFamille, String codeRayon, String codeGrossiste) {
-        List<AbcProduitDTO> list = new ArrayList<>();
-        try {
-            Query query = em.createNativeQuery("CALL " + procedureName(type) + "(?, ?, ?, ?, ?, ?)");
-            query.setParameter(1, dtStart);
-            query.setParameter(2, dtEnd);
-            query.setParameter(3, emplacement == null ? "" : emplacement);
-            query.setParameter(4, norm(codeFamille));
-            query.setParameter(5, norm(codeRayon));
-            query.setParameter(6, norm(codeGrossiste));
+        return classifyForEmplacement(emplacement, dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste, false);
+    }
 
-            @SuppressWarnings("unchecked")
-            List<Object[]> rows = query.getResultList();
-            for (Object[] r : rows) {
-                AbcProduitDTO dto = new AbcProduitDTO();
-                dto.setCip(asStr(r[0]));
-                dto.setEan(asStr(r[1]));
-                dto.setLibelle(asStr(r[2]));
-                dto.setClasse(asStr(r[3]));
-                dto.setFamille(asStr(r[4]));
-                dto.setRayon(asStr(r[5]));
-                dto.setCodeGeoArticle(asStr(r[6]));
-                dto.setStockDisponible(asInt(r[7]));
-                dto.setSeuilMini(asInt(r[8]));
-                dto.setQuantiteReappro(asInt(r[9]));
-                dto.setQuantiteVendue(asLong(r[10]));
-                dto.setChiffreAffaires(asLong(r[11]));
-                dto.setMarge(asLong(r[12]));
-                dto.setPartPourcentage(asDouble(r[13]));
-                dto.setCumulPourcentage(asDouble(r[14]));
-                dto.setProduitId(asStr(r[15]));
-                dto.setGrossisteId(asStr(r[16]));
-                dto.setQ1(asInteger(r[17]));
-                dto.setQ2(asInteger(r[18]));
-                dto.setQ3(asInteger(r[19]));
-                dto.setUniteCalcul(asStr(r[20]));
-                list.add(dto);
-            }
-        } catch (Exception e) {
+    private List<AbcProduitDTO> classifyForEmplacement(String emplacement, String dtStart, String dtEnd, String type,
+            String codeFamille, String codeRayon, String codeGrossiste, boolean reprendre) {
+        final String empl = emplacement == null ? "" : emplacement;
+        final String procedure = procedureName(type);
+        java.util.function.Supplier<ReponseAbc> calcul = () -> lireProcedure(procedure, empl, dtStart, dtEnd,
+                codeFamille, codeRayon, codeGrossiste);
+        ReponseAbc reponse;
+        try {
+            Object[] cle = { procedure, dtStart, dtEnd, norm(codeFamille), norm(codeRayon), norm(codeGrossiste) };
+            reponse = reprendre
+                    ? rest.service.utils.CacheEtats.editionObjet("emplacement:" + empl, ETAT_CLASSIFICATION, calcul,
+                            cle)
+                    : rest.service.utils.CacheEtats.ecranObjet("emplacement:" + empl, ETAT_CLASSIFICATION, calcul, cle);
+        } catch (RuntimeException e) {
             LOG.log(Level.SEVERE, "Erreur classification ABC", e);
             return Collections.emptyList();
         }
-        enrichStockReserve(list, emplacement);
+        List<AbcProduitDTO> list = new ArrayList<>();
+        for (Object[] r : reponse.lignes) {
+            AbcProduitDTO dto = versDto(r);
+            Integer res = reponse.reserves.get(dto.getProduitId());
+            if (res != null) {
+                dto.setStockReserve(res);
+            }
+            list.add(dto);
+        }
         return list;
     }
 
+    /** Appel de la procedure, puis stock reserve ; une erreur remonte (rien n'est garde). */
+    private ReponseAbc lireProcedure(String procedure, String emplacement, String dtStart, String dtEnd,
+            String codeFamille, String codeRayon, String codeGrossiste) {
+        Query query = em.createNativeQuery("CALL " + procedure + "(?, ?, ?, ?, ?, ?)");
+        query.setParameter(1, dtStart);
+        query.setParameter(2, dtEnd);
+        query.setParameter(3, emplacement);
+        query.setParameter(4, norm(codeFamille));
+        query.setParameter(5, norm(codeRayon));
+        query.setParameter(6, norm(codeGrossiste));
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = new ArrayList<>(query.getResultList());
+        return new ReponseAbc(rows, rows.isEmpty() ? Collections.emptyMap() : stockReserve(emplacement));
+    }
+
+    private static AbcProduitDTO versDto(Object[] r) {
+        AbcProduitDTO dto = new AbcProduitDTO();
+        dto.setCip(asStr(r[0]));
+        dto.setEan(asStr(r[1]));
+        dto.setLibelle(asStr(r[2]));
+        dto.setClasse(asStr(r[3]));
+        dto.setFamille(asStr(r[4]));
+        dto.setRayon(asStr(r[5]));
+        dto.setCodeGeoArticle(asStr(r[6]));
+        dto.setStockDisponible(asInt(r[7]));
+        dto.setSeuilMini(asInt(r[8]));
+        dto.setQuantiteReappro(asInt(r[9]));
+        dto.setQuantiteVendue(asLong(r[10]));
+        dto.setChiffreAffaires(asLong(r[11]));
+        dto.setMarge(asLong(r[12]));
+        dto.setPartPourcentage(asDouble(r[13]));
+        dto.setCumulPourcentage(asDouble(r[14]));
+        dto.setProduitId(asStr(r[15]));
+        dto.setGrossisteId(asStr(r[16]));
+        dto.setQ1(asInteger(r[17]));
+        dto.setQ2(asInteger(r[18]));
+        dto.setQ3(asInteger(r[19]));
+        dto.setUniteCalcul(asStr(r[20]));
+        return dto;
+    }
+
     /**
-     * Complete chaque ligne avec son stock reserve (une seule requete). Fait ici, dans classifyForEmplacement, pour que
-     * tous les consommateurs (grille, PDF, exports, feuille de match, suggestion, inventaire) voient le meme stock
-     * total sans toucher aux procedures stockees.
+     * Stock reserve par produit (une seule requete), lu avec la classification pour que tous les consommateurs (grille,
+     * PDF, exports, feuille de match, suggestion, inventaire) voient le meme stock total sans toucher aux procedures
+     * stockees. En cas d'erreur : aucune reserve, comme avant.
      */
-    private void enrichStockReserve(List<AbcProduitDTO> list, String emplacement) {
-        if (list == null || list.isEmpty()) {
-            return;
-        }
+    private Map<String, Integer> stockReserve(String emplacement) {
         try {
             String sql = "SELECT t.lg_FAMILLE_ID, COALESCE(SUM(t.int_NUMBER),0) FROM t_type_stock_famille t"
                     + " WHERE t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable'";
@@ -216,17 +270,10 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
             for (Object[] r : rows) {
                 reserves.put(asStr(r[0]), asInt(r[1]));
             }
-            if (reserves.isEmpty()) {
-                return;
-            }
-            for (AbcProduitDTO d : list) {
-                Integer res = reserves.get(d.getProduitId());
-                if (res != null) {
-                    d.setStockReserve(res);
-                }
-            }
+            return reserves;
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Enrichissement stock reserve ABC impossible", e);
+            return Collections.emptyMap();
         }
     }
 
@@ -336,7 +383,8 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
             String codeRayon, String codeGrossiste, String stockFilter, Integer stockMin, Integer stockMax, int start,
             int limit, String sort, String dir, Integer topN) {
 
-        List<AbcProduitDTO> all = classify(dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste);
+        // pages suivantes (start > 0) : la classification que la premiere page vient de calculer
+        List<AbcProduitDTO> all = classify(dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste, start > 0);
 
         // Filtres recherche + stock (le resume s'appuie sur cet ensemble, toutes classes)
         List<AbcProduitDTO> filtered = all.stream().filter(d -> matchSearch(d, search))
@@ -509,9 +557,20 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
     private List<AbcProduitDTO> filteredList(String dtStart, String dtEnd, String type, String classe, String search,
             String codeFamille, String codeRayon, String codeGrossiste, String stockFilter, Integer stockMin,
             Integer stockMax, Integer topN) {
-        List<AbcProduitDTO> rows = classify(dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste).stream()
-                .filter(d -> matchSearch(d, search)).filter(d -> matchStock(d, stockFilter, stockMin, stockMax))
-                .collect(Collectors.toList());
+        return filteredList(dtStart, dtEnd, type, classe, search, codeFamille, codeRayon, codeGrossiste, stockFilter,
+                stockMin, stockMax, topN, true);
+    }
+
+    /**
+     * {@code reprendre} : impressions, exports, inventaire, suggestion et pages suivantes reprennent la classification
+     * que l'ecran vient d'afficher (moins de 5 minutes, memes parametres), sinon la calculent.
+     */
+    private List<AbcProduitDTO> filteredList(String dtStart, String dtEnd, String type, String classe, String search,
+            String codeFamille, String codeRayon, String codeGrossiste, String stockFilter, Integer stockMin,
+            Integer stockMax, Integer topN, boolean reprendre) {
+        List<AbcProduitDTO> rows = classify(dtStart, dtEnd, type, codeFamille, codeRayon, codeGrossiste, reprendre)
+                .stream().filter(d -> matchSearch(d, search))
+                .filter(d -> matchStock(d, stockFilter, stockMin, stockMax)).collect(Collectors.toList());
         if (StringUtils.isNotBlank(classe) && !"ALL".equalsIgnoreCase(classe)) {
             if ("NONE".equalsIgnoreCase(classe)) {
                 return new ArrayList<>();
@@ -1260,14 +1319,15 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
         String debut = StringUtils.isBlank(dtStart) ? "1970-01-01" : dtStart.trim();
         String fin = StringUtils.isBlank(dtEnd) ? "2999-12-31" : dtEnd.trim();
         for (List<String> chunk : fmChunks(ids)) {
-            List<Object[]> rows = em
-                    .createNativeQuery("SELECT bld.lg_FAMILLE_ID, COUNT(bld.lg_BON_LIVRAISON_DETAIL),"
-                            + " SUM(COALESCE(bld.int_QTE_RECUE,0)), SUM(COALESCE(bld.int_QTE_UG,0))"
-                            + " FROM t_bon_livraison_detail bld"
-                            + " INNER JOIN t_bon_livraison bl ON bl.lg_BON_LIVRAISON_ID = bld.lg_BON_LIVRAISON_ID"
-                            + " WHERE bl.str_STATUT = 'is_Closed' AND DATE(bld.dt_UPDATED) BETWEEN :debut AND :fin"
-                            + " AND bld.lg_FAMILLE_ID IN (:ids) GROUP BY bld.lg_FAMILLE_ID")
-                    .setParameter("ids", chunk).setParameter("debut", debut).setParameter("fin", fin).getResultList();
+            List<Object[]> rows = em.createNativeQuery("SELECT bld.lg_FAMILLE_ID, COUNT(bld.lg_BON_LIVRAISON_DETAIL),"
+                    + " SUM(COALESCE(bld.int_QTE_RECUE,0)), SUM(COALESCE(bld.int_QTE_UG,0))"
+                    + " FROM t_bon_livraison_detail bld"
+                    + " INNER JOIN t_bon_livraison bl ON bl.lg_BON_LIVRAISON_ID = bld.lg_BON_LIVRAISON_ID"
+                    /* 29/11 : DATE(colonne) BETWEEN ecrit en intervalle sur la colonne (meme periode) */
+                    + " WHERE bl.str_STATUT = 'is_Closed' AND bld.dt_UPDATED >= :debut"
+                    + " AND bld.dt_UPDATED < DATE_ADD(:fin, INTERVAL 1 DAY)"
+                    + " AND bld.lg_FAMILLE_ID IN (:ids) GROUP BY bld.lg_FAMILLE_ID").setParameter("ids", chunk)
+                    .setParameter("debut", debut).setParameter("fin", fin).getResultList();
             for (Object[] r : rows) {
                 map.put(asStr(r[0]), new long[] { Math.round(asDouble(r[1])), Math.round(asDouble(r[2])),
                         Math.round(asDouble(r[3])) });
@@ -1345,25 +1405,35 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
      * -> parent) des 28 derniers jours divisees par 4.
      */
     private Map<String, Double> fmVenteHebdo(List<String> ids, String emplacement) {
+        /*
+         * Lenteurs du 29/11 (impression detaillee : 3 s par lot de 900 produits, 30 s pour 5 000) : les ventes des 28
+         * jours sont lues une seule fois, d'abord par leur date (meme principe que les articles vendus recap), puis
+         * regroupees par produit effectif ; seuls les produits demandes sont gardes. Meme somme : toute vente rattachee
+         * a un produit X porte sur X ou sur un de ses deconditionnes, que l'ancien filtre par lot retenait aussi.
+         */
+        java.util.Set<String> demandes = new java.util.HashSet<>(ids);
         Map<String, Double> map = new HashMap<>();
-        for (List<String> chunk : fmChunks(ids)) {
-            List<Object[]> rows = em.createNativeQuery("SELECT t.eff_id, SUM(t.qty_equiv) FROM ("
-                    + "SELECT CASE WHEN f.bool_DECONDITIONNE=1 AND f.lg_FAMILLE_PARENT_ID IS NOT NULL AND f.lg_FAMILLE_PARENT_ID<>'' "
-                    + "THEN f.lg_FAMILLE_PARENT_ID ELSE f.lg_FAMILLE_ID END AS eff_id, "
-                    + "CASE WHEN f.bool_DECONDITIONNE=1 AND f.lg_FAMILLE_PARENT_ID IS NOT NULL AND f.lg_FAMILLE_PARENT_ID<>'' "
-                    + "THEN pd.int_QUANTITY/COALESCE(NULLIF(parent.int_NUMBERDETAIL,0),1) ELSE pd.int_QUANTITY END AS qty_equiv "
-                    + "FROM t_preenregistrement p JOIN t_user u ON p.lg_USER_ID=u.lg_USER_ID "
-                    + "JOIN t_preenregistrement_detail pd ON pd.lg_PREENREGISTREMENT_ID=p.lg_PREENREGISTREMENT_ID "
-                    + "JOIN t_famille f ON pd.lg_FAMILLE_ID=f.lg_FAMILLE_ID "
-                    + "LEFT JOIN t_famille parent ON parent.lg_FAMILLE_ID=f.lg_FAMILLE_PARENT_ID "
-                    + "WHERE p.str_STATUT='is_Closed' AND p.b_IS_CANCEL=0 AND p.int_PRICE>0 AND p.lg_TYPE_VENTE_ID<>'5' "
-                    + "AND u.lg_EMPLACEMENT_ID=:empl AND p.dt_UPDATED >= DATE_SUB(CURDATE(), INTERVAL 28 DAY) "
-                    + "AND pd.lg_FAMILLE_ID IN (SELECT cf.lg_FAMILLE_ID FROM t_famille cf "
-                    + "WHERE cf.lg_FAMILLE_ID IN (:ids) OR cf.lg_FAMILLE_PARENT_ID IN (:ids))"
-                    + ") t GROUP BY t.eff_id").setParameter("empl", emplacement).setParameter("ids", chunk)
-                    .getResultList();
-            for (Object[] r : rows) {
-                map.put(asStr(r[0]), asDouble(r[1]) / 4.0);
+        if (demandes.isEmpty()) {
+            return map;
+        }
+        // regroupement dans la requete meme : une table derivee est fusionnee par MariaDB, qui perd alors l'ordre
+        // force (3 s au lieu de 0,2 s sur appaul, memes lignes)
+        List<Object[]> lues = em.createNativeQuery("SELECT STRAIGHT_JOIN "
+                + "CASE WHEN f.bool_DECONDITIONNE=1 AND f.lg_FAMILLE_PARENT_ID IS NOT NULL AND f.lg_FAMILLE_PARENT_ID<>'' "
+                + "THEN f.lg_FAMILLE_PARENT_ID ELSE f.lg_FAMILLE_ID END AS eff_id, "
+                + "SUM(CASE WHEN f.bool_DECONDITIONNE=1 AND f.lg_FAMILLE_PARENT_ID IS NOT NULL AND f.lg_FAMILLE_PARENT_ID<>'' "
+                + "THEN pd.int_QUANTITY/COALESCE(NULLIF(parent.int_NUMBERDETAIL,0),1) ELSE pd.int_QUANTITY END) "
+                + "FROM t_preenregistrement p JOIN t_user u ON p.lg_USER_ID=u.lg_USER_ID "
+                + "JOIN t_preenregistrement_detail pd ON pd.lg_PREENREGISTREMENT_ID=p.lg_PREENREGISTREMENT_ID "
+                + "JOIN t_famille f ON pd.lg_FAMILLE_ID=f.lg_FAMILLE_ID "
+                + "LEFT JOIN t_famille parent ON parent.lg_FAMILLE_ID=f.lg_FAMILLE_PARENT_ID "
+                + "WHERE p.str_STATUT='is_Closed' AND p.b_IS_CANCEL=0 AND p.int_PRICE>0 AND p.lg_TYPE_VENTE_ID<>'5' "
+                + "AND u.lg_EMPLACEMENT_ID=:empl AND p.dt_UPDATED >= DATE_SUB(CURDATE(), INTERVAL 28 DAY) "
+                + "GROUP BY eff_id").setParameter("empl", emplacement).getResultList();
+        for (Object[] r : lues) {
+            String id = asStr(r[0]);
+            if (demandes.contains(id)) {
+                map.put(id, asDouble(r[1]) / 4.0);
             }
         }
         return map;
@@ -1471,8 +1541,9 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
             String codeFamille, String codeRayon, String codeGrossiste, String stockFilter, Integer stockMin,
             Integer stockMax, int start, int limit, Integer topN, Integer objectifAchat, String objectifFilter,
             String tri) {
+        // premiere page : calculee ; pages suivantes : celle de la premiere page (comme la grille ABC)
         List<AbcProduitDTO> rows = filteredList(dtStart, dtEnd, type, classe, search, codeFamille, codeRayon,
-                codeGrossiste, stockFilter, stockMin, stockMax, topN);
+                codeGrossiste, stockFilter, stockMin, stockMax, topN, start > 0);
         int objectif = (objectifAchat != null && objectifAchat > 0) ? objectifAchat : 3;
         boolean avecFiltreObjectif = StringUtils.isNotBlank(objectifFilter) && !"ALL".equalsIgnoreCase(objectifFilter);
 

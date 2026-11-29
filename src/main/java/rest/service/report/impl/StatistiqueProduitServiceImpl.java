@@ -18,6 +18,7 @@ import javax.persistence.Tuple;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.utils.CacheEtats;
 import rest.service.dto.ArticleVenduDTO;
 import rest.service.dto.StatistiqueProduitAnnuelleDTO;
 import rest.service.report.StatistiqueProduitService;
@@ -59,8 +60,17 @@ public class StatistiqueProduitServiceImpl implements StatistiqueProduitService 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
 
-    private static final String ARTICLES_ANNULES_QUERY = "SELECT u.`str_FIRST_NAME` as userFirstName,u.`str_LAST_NAME` AS userLastName, COUNT(f.`lg_FAMILLE_ID`) AS numberOfTime , f.`lg_FAMILLE_ID` AS produitId,SUM(d.`int_QUANTITY`) AS quantity, f.`int_CIP` AS cip,f.`str_NAME` AS produitName,f.`int_PAF` AS prixAchat,f.`int_PRICE` AS prixUni FROM t_preenregistrement_detail d JOIN t_preenregistrement p ON d.`lg_PREENREGISTREMENT_ID`=p.`lg_PREENREGISTREMENT_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_user u ON u.`lg_USER_ID`=p.`lg_USER_ID` WHERE p.`str_STATUT`='is_Closed' AND p.`b_IS_CANCEL`=1 AND DATE(p.`dt_CREATED`) BETWEEN ?1 AND ?2 AND f.`str_STATUT`='enable' {userClose} GROUP BY  f.`lg_FAMILLE_ID`,u.lg_USER_ID ORDER BY f.`str_NAME`";
-    private static final String ARTICLES_ANNULES_COUNT_QUERY = "SELECT COUNT( distinct f.`lg_FAMILLE_ID`) AS product_Count   FROM t_preenregistrement_detail d JOIN t_preenregistrement p ON d.`lg_PREENREGISTREMENT_ID`=p.`lg_PREENREGISTREMENT_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_user u ON u.`lg_USER_ID`=p.`lg_USER_ID` WHERE p.`str_STATUT`='is_Closed' AND p.`b_IS_CANCEL`=1 AND DATE(p.`dt_CREATED`) BETWEEN ?1 AND ?2 AND f.`str_STATUT`='enable' {userClose} GROUP BY  f.`lg_FAMILLE_ID`,u.lg_USER_ID";
+    /*
+     * Lenteurs du 29/11 (produits vendus annules) : la periode etait ecrite DATE(p.dt_CREATED) BETWEEN, et MariaDB
+     * partait des lignes de vente (4 millions chez appaul), puis l'ecran refaisait toute la requete une seconde fois
+     * pour compter. Les ventes de la periode sont maintenant lues d'abord, par leur date (intervalle sur la colonne,
+     * meme periode ; STRAIGHT_JOIN), et une seule lecture sert au nombre, a la page et a l'edition. Memes colonnes,
+     * memes regroupements ; a nom de produit egal, l'ordre est fixe (produit puis caissier) pour qu'une page ne
+     * reprenne ni ne perde une ligne de la precedente.
+     */
+    private static final String ARTICLES_ANNULES_QUERY = "SELECT STRAIGHT_JOIN u.`str_FIRST_NAME` as userFirstName,u.`str_LAST_NAME` AS userLastName, COUNT(f.`lg_FAMILLE_ID`) AS numberOfTime , f.`lg_FAMILLE_ID` AS produitId,SUM(d.`int_QUANTITY`) AS quantity, f.`int_CIP` AS cip,f.`str_NAME` AS produitName,f.`int_PAF` AS prixAchat,f.`int_PRICE` AS prixUni FROM t_preenregistrement p JOIN t_preenregistrement_detail d ON d.`lg_PREENREGISTREMENT_ID`=p.`lg_PREENREGISTREMENT_ID` JOIN t_famille f ON f.`lg_FAMILLE_ID`=d.`lg_FAMILLE_ID` JOIN t_user u ON u.`lg_USER_ID`=p.`lg_USER_ID` WHERE p.`str_STATUT`='is_Closed' AND p.`b_IS_CANCEL`=1 AND p.`dt_CREATED` >= ?1 AND p.`dt_CREATED` < ?2 AND f.`str_STATUT`='enable' {userClose} GROUP BY  f.`lg_FAMILLE_ID`,u.lg_USER_ID ORDER BY f.`str_NAME`, f.`lg_FAMILLE_ID`, u.`lg_USER_ID`";
+    /** Lignes gardees pour les pages suivantes et l'edition (CacheEtats). */
+    static final String ETAT_PRODUITS_ANNULES = "produits-vendus-annules";
 
     @Override
     public JSONObject getIntervalAnnees() {
@@ -167,46 +177,53 @@ public class StatistiqueProduitServiceImpl implements StatistiqueProduitService 
     @Override
     public List<ArticleVenduDTO> fetchListProduitAnnule(String dtStart, String dtEnd, String userId, int start,
             int limit, boolean all) {
-        return getListProduitAnnule(dtStart, dtEnd, userId, start, limit, all).stream()
-                .map(this::buildArticleVenduFromTuple).collect(Collectors.toList());
+        /* edition (all) : les lignes que l'ecran vient d'afficher */
+        List<Tuple> lignes = lignesProduitsAnnules(dtStart, dtEnd, userId, all);
+        return page(lignes, start, limit, all).stream().map(this::buildArticleVenduFromTuple)
+                .collect(Collectors.toList());
     }
 
+    static <T> List<T> page(List<T> lignes, int start, int limit, boolean all) {
+        if (all) {
+            return lignes;
+        }
+        int debut = Math.max(0, Math.min(start, lignes.size()));
+        int fin = limit > 0 ? Math.min(lignes.size(), debut + limit) : lignes.size();
+        return lignes.subList(debut, fin);
+    }
+
+    /** Filtre du caissier : l'identifiant est passe en parametre (et non plus colle dans la requete). */
     private String buildQuery(String userId, String slq) {
         if (StringUtils.isNotEmpty(userId)) {
-            return slq.replace("{userClose}", String.format(" AND p.`lg_USER_ID`=%s ", userId));
+            return slq.replace("{userClose}", " AND p.`lg_USER_ID`=?3 ");
         }
         return slq.replace("{userClose}", "");
     }
 
-    private List<Tuple> getListProduitAnnule(String dtStart, String dtEnd, String userId, int start, int limit,
-            boolean all) {
+    /**
+     * Toutes les lignes de la periode. {@code reprendre} : celles que l'ecran vient de lire (memes criteres, moins de 5
+     * minutes) ; sinon la requete, gardee pour les pages suivantes et l'edition. En cas d'erreur : liste vide, rien de
+     * garde.
+     */
+    private List<Tuple> lignesProduitsAnnules(String dtStart, String dtEnd, String userId, boolean reprendre) {
         try {
-            Query q = em.createNativeQuery(buildQuery(userId, ARTICLES_ANNULES_QUERY), Tuple.class);
-            q.setParameter(1, java.sql.Date.valueOf(dtStart));
-            q.setParameter(2, java.sql.Date.valueOf(dtEnd));
-            if (!all) {
-                q.setFirstResult(start);
-                q.setMaxResults(limit);
-            }
-
-            return q.getResultList();
-
+            java.util.function.Supplier<List<Tuple>> calcul = () -> {
+                Query q = em.createNativeQuery(buildQuery(userId, ARTICLES_ANNULES_QUERY), Tuple.class);
+                q.setParameter(1, java.sql.Date.valueOf(dtStart));
+                q.setParameter(2, java.sql.Date.valueOf(java.time.LocalDate.parse(dtEnd).plusDays(1)));
+                if (StringUtils.isNotEmpty(userId)) {
+                    q.setParameter(3, userId);
+                }
+                @SuppressWarnings("unchecked")
+                List<Tuple> r = q.getResultList();
+                return Collections.unmodifiableList(new ArrayList<>(r));
+            };
+            Object[] cle = { dtStart, dtEnd, StringUtils.defaultString(userId) };
+            return reprendre ? CacheEtats.editionObjet("tous", ETAT_PRODUITS_ANNULES, calcul, cle)
+                    : CacheEtats.ecranObjet("tous", ETAT_PRODUITS_ANNULES, calcul, cle);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return new ArrayList<>();
-        }
-    }
-
-    private int getListProduitAnnuleCount(String dtStart, String dtEnd, String userId) {
-        try {
-            Query q = em.createNativeQuery(buildQuery(userId, ARTICLES_ANNULES_COUNT_QUERY));
-            q.setParameter(1, java.sql.Date.valueOf(dtStart));
-            q.setParameter(2, java.sql.Date.valueOf(dtEnd));
-            return q.getResultList().size();
-
-        } catch (Exception e) {
-            LOG.log(Level.SEVERE, null, e);
-            return 0;
         }
     }
 
@@ -227,11 +244,9 @@ public class StatistiqueProduitServiceImpl implements StatistiqueProduitService 
 
     @Override
     public JSONObject fetchListProduitAnnule(String dtStart, String dtEnd, String userId, int start, int limit) {
-        int count = getListProduitAnnuleCount(dtStart, dtEnd, userId);
-        if (count == 0) {
-            FunctionUtils.returnData(Collections.emptyList(), count);
-        }
-        return FunctionUtils.returnData(this.fetchListProduitAnnule(dtStart, dtEnd, userId, start, limit, false),
-                count);
+        /* premiere page : lecture (gardee) ; pages suivantes : les lignes de la premiere page */
+        List<Tuple> lignes = lignesProduitsAnnules(dtStart, dtEnd, userId, start > 0);
+        return FunctionUtils.returnData(page(lignes, start, limit, false).stream().map(this::buildArticleVenduFromTuple)
+                .collect(Collectors.toList()), lignes.size());
     }
 }
