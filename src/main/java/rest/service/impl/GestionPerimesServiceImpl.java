@@ -162,6 +162,9 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
 
             TFamilleStock oFamilleStock = getTProductItemStock(oWarehouse.getLgFAMILLEID().getLgFAMILLEID(),
                     lgEMPLACEMENTID);
+            if (oFamilleStock == null) {
+                return sansStock();
+            }
             /* audit 06 PE-01 : toutes les lignes du produit (tous lots), pas seulement celle de ce lot */
             if (oFamilleStock.getIntNUMBERAVAILABLE() < (intNUMBER + total(lignes))) {
                 json.put("success", false);
@@ -182,6 +185,7 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "getTProductItemStock {0}", e);
+            return nonEnregistree();
         }
         return json;
 
@@ -196,6 +200,9 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
         try {
             TFamille oProductItem = getEntityManager().find(TFamille.class, lgID);
             TFamilleStock oTFamilleStock = getTProductItemStock(lgID, emplacement);
+            if (oTFamilleStock == null) {
+                return sansStock();
+            }
             if (oTFamilleStock.getIntNUMBERAVAILABLE() < (intNUMBER + totalCount)) {
                 json.put("success", false);
                 json.put("message",
@@ -223,6 +230,7 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "getTProductItemStock {0}", e);
+            return nonEnregistree();
         }
         return json;
 
@@ -234,6 +242,9 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
         try {
             TFamille oTProductItem = getEntityManager().find(TFamille.class, lgFAMILLEID);
             TFamilleStock uTFamilleStock = getTProductItemStock(lgFAMILLEID, empl);
+            if (uTFamilleStock == null) {
+                return sansStock();
+            }
             if (uTFamilleStock.getIntNUMBERAVAILABLE() < intNUMBER) {
                 json.put("success", false);
                 json.put("message",
@@ -258,9 +269,23 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
             }
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "getTProductItemStock {0}", e);
-            json.put("success", false);
+            return nonEnregistree();
         }
         return json;
+    }
+
+    /*
+     * journal appaul du 29/11 (A29-2) : un refus porte toujours un message (l'ecran l'affiche et en lit la quantite en
+     * stock) ; avant, une erreur renvoyait « {} » ou « {success:false} » et l'ecran plantait sur une boite vide
+     */
+    private static JSONObject sansStock() {
+        return new JSONObject().put("success", false).put("message",
+                "Ce produit n'a pas de stock dans votre emplacement : la ligne n'est pas enregistrée.");
+    }
+
+    private static JSONObject nonEnregistree() {
+        return new JSONObject().put("success", false).put("message",
+                "La ligne n'a pas été enregistrée (erreur du serveur). Vérifiez la date de péremption et recommencez.");
     }
 
     private TWarehouse getTWarehouse(String id, String lot) {
@@ -288,6 +313,9 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
             TWarehouse nWarehouse = getEntityManager().find(TWarehouse.class, params.getRef());
             TFamilleStock oTFamilleStock = getTProductItemStock(nWarehouse.getLgFAMILLEID().getLgFAMILLEID(),
                     user.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+            if (oTFamilleStock == null) {
+                return sansStock();
+            }
             /* audit 06 PE-01 : les autres lignes du produit comptent aussi */
             int autres = total(checkIsExist(nWarehouse.getLgFAMILLEID().getLgFAMILLEID(),
                     user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).stream()
@@ -313,6 +341,7 @@ public class GestionPerimesServiceImpl implements GestionPerimesService {
             }
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "updateStock {0}", e);
+            return nonEnregistree();
         }
         return json;
     }

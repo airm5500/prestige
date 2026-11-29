@@ -1442,7 +1442,10 @@ Ext.define('testextjs.controller.VenteCtr', {
         let me = this;
         if (me.getShowStock()) {
             let vnostockField = me.getVnostockField();
-            vnostockField.setValue(stock);
+            /* journal appaul du 29/11 (A29-1) : ecran de vente ferme, le champ n'existe plus */
+            if (vnostockField) {
+                vnostockField.setValue(stock);
+            }
         }
 
     },
@@ -1542,6 +1545,11 @@ Ext.define('testextjs.controller.VenteCtr', {
             headers: {'Content-Type': 'application/json'},
             url: '../api/v1/vente/findone/' + encodeURIComponent(code || field.getValue()),
             success: function (response, options) {
+                /* journal appaul du 29/11 (A29-1) : la vendeuse a quitte la vente avant la reponse ; elle concerne un
+                   ecran ferme et n'est pas appliquee (ni champs, ni ajout) */
+                if (!field || field.isDestroyed || !me.getVnoemplacementField()) {
+                    return;
+                }
                 const result = Ext.JSON.decode(response.responseText, true);
                 /* rapport du 26/10 (J6) : une reponse 200 qui n est pas du JSON donne null ; on reste sur le champ */
                 if (result && result.success) {
@@ -9495,6 +9503,10 @@ Ext.define('testextjs.controller.VenteCtr', {
         Ext.Ajax.request({
             method: 'GET', url: '../api/v1/vente/gs1', params: {code: brut},
             success: function (response) {
+                /* journal appaul du 29/11 (A29-1) : ecran ferme avant la reponse */
+                if (!combo || combo.isDestroyed) {
+                    return;
+                }
                 const r = Ext.JSON.decode(response.responseText, true) || {};
                 const champ = me.getPeremptionProcheField();
                 const enc = Ext.String.htmlEncode;

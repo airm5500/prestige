@@ -341,6 +341,8 @@ Ext.define('testextjs.view.Report.saisieperimes.action.add', {
                                                 e.record.commit();
                                             } else {
                                                 // Logique de focus conditionnel sur erreur serveur
+                                                /* journal appaul du 29/11 (A29-2) : un refus sans message ne plante plus */
+                                                obj.message = obj.message || 'La ligne n’a pas été enregistrée.';
                                                 Ext.MessageBox.show({
                                                     title: 'Infos',
                                                     width: 320,
@@ -625,6 +627,8 @@ Ext.define('testextjs.view.Report.saisieperimes.action.add', {
 
                 } else {
                     // Logique de focus conditionnel sur erreur serveur
+                    /* journal appaul du 29/11 (A29-2) : un refus sans message ne plante plus (boite vide, puis erreur) */
+                    object.message = object.message || 'La ligne n’a pas été enregistrée.';
                     Ext.MessageBox.show({
                         title: 'Infos', 
                         width: 320, 
