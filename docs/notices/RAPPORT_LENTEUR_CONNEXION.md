@@ -829,3 +829,43 @@ les totaux en une seule requête. Le badge de la cloche reste un simple compte.
 
 Test : `retours/test-perimes-lecture-2111.js` (13 cas contre l'ancienne requête : lots, ordre, nombre, totaux, badge,
 produits, CSV).
+
+## Balance comparative et CA par emplacement / famille : appaul et capitale (29/11)
+
+Demande du 29/11 : mesurer « Balance Vente/Caisse2 » (onglets « Analyse comparative » et « Évolution par mode de
+paiement ») sur « 6 derniers mois » et « 3 dernières années », et « CA emplacement / famille » (par zone, par famille,
+zone puis famille) sur les mêmes périodes.
+
+Méthode : version de l'intégration du 29/10 (637beb7da), domaine d'essai isolé (5 fils HTTP, -Xmx3g), instance MariaDB
+d'essai (buffer pool 2,1 Go), copies `appaul_perf` (27/10) et `capitale_perf` (copie du 29/11, envois coupés). Lecture
+seule. Chaque mesure va du clic sur la liste jusqu'à l'écran prêt (réponse, masque retiré, grille remplie) ; chaque
+calcul est refait 3 fois en alternant les périodes. Le temps est presque entièrement côté serveur (écart navigateur
+< 0,5 s).
+
+Volumes : appaul 108 685 ventes sur 6 mois, 693 356 sur 3 ans ; capitale 128 k sur 6 mois, 490 k sur 3 ans.
+
+| Écran / calcul | appaul 6 mois | appaul 3 ans | capitale 6 mois | capitale 3 ans |
+|---|---|---|---|---|
+| Balance, analyse comparative | 5,3 – 7,4 s | 26 – 34 s | 1,7 – 2,0 s | 12,4 – 15,6 s |
+| Balance, évolution par mode | 4,5 – 7,6 s | 31 – 38 s | 1,9 – 2,7 s | 13,6 – 15,6 s |
+| CA par famille | 2,8 – 5,3 s | 18,5 – 19,7 s | 3,4 – 3,8 s | 11,0 – 11,5 s |
+| CA zone puis famille | 3,4 – 4,9 s | 21,7 – 22,8 s | 3,5 – 4,2 s | 11,5 – 15,2 s |
+| CA par zone | 2,6 – 3,7 s | 18,0 – 20,5 s | 3,9 – 5,1 s | 12,9 – 18,1 s |
+
+Ouverture des onglets (3 dernières semaines) : 0,3 – 0,7 s. Aucun message d'erreur, aucune erreur JavaScript, grilles
+remplies partout (« Par famille » donne 2 lignes sur appaul : la base n'a que deux familles). Verdicts au plafond de
+15 s : appaul CA 10/13 (les trois « 3 ans » au-dessus), capitale 17/21 (les « 3 ans » au-dessus) ; balance « 3 ans »
+d'appaul au-dessus de 25 s à chaque passage.
+
+Observations :
+- la balance « 3 ans » calcule une balance par tranche plus une par mois (≈ 36) ; l'onglet « Évolution par mode »
+  rappelle la même API avec les mêmes paramètres, donc refait tout le calcul ;
+- le CA « 3 ans » est une seule requête qui parcourt environ 2 millions de lignes de détail (appaul) ;
+- appaul est 2 à 3 fois plus lent que capitale à volume comparable sur la balance : plus de lignes par vente et de
+  modes de règlement.
+
+Pistes (non faites, à décider) : réutiliser dans l'onglet « Évolution par mode » le résultat déjà calculé par
+« Analyse comparative » ; agrégats journaliers ou mensuels des ventes pour les périodes longues (balance et CA).
+
+Rejouer : `src/test/e2e/perf/test-perf-balance-ca-emplacement.js` (variables BASE, DB_TEST + E2E_BASE_LIBRE=1,
+REPET, PLAFOND_S, ECRANS=balance,ca, SORTIE pour le JSON des mesures).
