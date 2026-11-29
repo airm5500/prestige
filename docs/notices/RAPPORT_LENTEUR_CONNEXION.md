@@ -916,3 +916,59 @@ Vérifications :
 
 Déploiement : nouvelles méthodes d'EJB (`lireSourceAsync`, `lignesAsync`) : supprimer `generated/policy/prestige`
 entre le retrait et le déploiement (politique JACC figée).
+
+## Journal des ventes en saisie : ouverture, et nettoyage au changement de jour (29/11)
+
+**Cause.** `GET v1/vente-saisie/journal` relisait tout `vente_journal_saisie` et recalculait chaque empreinte, à chaque
+ouverture, chaque recherche, chaque CSV et chaque PDF : environ 200 000 lignes par an. Pendant ce temps, le verrou du
+service faisait attendre les gestes des caisses (mise en attente, Retour…).
+
+**Correction 1 : point de contrôle** (`util.vente.ControleChaine`, table `vente_journal_controle`, migration V7.6.49).
+- L'ouverture ne vérifie plus que trois choses : la ligne du point de contrôle, les lignes écrites depuis, et celles de
+  la période affichée.
+- Le bouton « Contrôle complet » relit tout. Sa confirmation se fait dans le bouton.
+- Une rupture relance le contrôle complet. La ligne désignée est donc la même qu'avant, et le point est effacé.
+- L'en-tête, le CSV et le PDF donnent la date du dernier contrôle complet.
+- Limite : une ligne ancienne, hors période, retouchée sans toucher à la chaîne n'est vue que par le contrôle complet.
+
+Mesures du banc appaul (604 000 lignes, 3 ans), serveur au repos, vrai clic sur le menu :
+
+| Geste | Avant | Après |
+|---|---|---|
+| Ouverture de l'écran (menu → en-tête rempli) | 8,8 à 10,6 s | 1,6 s |
+| « Rechercher » (même période) | 8,4 s | 0,08 s |
+| Ouverture après 1 300 gestes ajoutés dans la journée | 10,6 s | 1,6 s |
+| Contrôle complet (bouton) | (inexistant) | 7,7 s |
+| PDF du journal | 9 s et plus (contrôle complet) | 0,35 s |
+
+**Correction 2 : nettoyage au changement de jour** (`util.vente.NettoyageJournal`, `job.JournalSaisieNettoyage`).
+- Ce qui est retiré : les lignes des ventes clôturées sans incident (seulement `DEBUT_SAISIE`), des jours passés.
+- Ce qui est gardé : tout le reste, en particulier :
+  - les mises en attente, Retours, reprises, interruptions, abandons et expirations ;
+  - les refus ;
+  - le jour courant.
+- Les lignes gardées sont rescellées par paquets de 2 000 :
+  - chaque paquet est vérifié avant toute écriture, et une retouche arrête tout et est signalée au Centre de support ;
+  - une ancre rend la chaîne vérifiable entre deux paquets.
+- Le nettoyage est lancé à 00:10 ou au rattrapage du démarrage, et couvre tous les jours non traités.
+- Ventes en attente : tous les jours depuis le dernier passage (31 au plus), au lieu de la seule veille.
+
+Tests :
+- Délai et rapprochement : `vente/test-journal-saisie-lenteur-2911.js`, 18/18. Il comporte 5 ruptures provoquées, toutes
+  désignées, et compare écran, CSV, PDF et base.
+- Cohérence, à graine fixe :
+  - `ControleChaineCoherenceTest` (9 000 journaux) ;
+  - `NettoyageJournalCoherenceTest` (4 000 journaux, paquets de 1 à 200 lignes, gestes écrits entre deux paquets) ;
+  - `AttentesExpireesJoursTest` (20 000 cas).
+- Ces tests échouent sur des versions volontairement fautives :
+  - période non relue ;
+  - rupture sans contrôle complet ;
+  - paquet sans vérification, où la retouche est blanchie ;
+  - nettoyage sans ancre.
+- Bout en bout du nettoyage : `vente/test-journal-saisie-nettoyage-2911.js`. Il simule un serveur éteint 3 jours puis
+  redémarré, une vente pendant le nettoyage, le second passage et une retouche qui bloque. **Pas encore passé** : appaul
+  est en restauration.
+- **À faire** :
+  - non-régression `vente/test-journal-saisie-2511.js` et `vente/test-ventes-saisie-2411.js` : appaul n'a pas les droits
+    des ventes en saisie, ces tests ne tournent que sur laborex_v1_db, après accord ;
+  - volume retiré sur le banc : sur ce banc, 219 500 lignes sur 364 895 sont à retirer selon la règle ; mesure à faire.
