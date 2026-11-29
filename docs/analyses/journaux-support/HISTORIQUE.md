@@ -29,6 +29,7 @@ compare alors les échantillons d'un journal à l'autre.
 | `journal_support_20261126_capitale.xls` | capitale | 24/11 23:57 → 26/11 01:05 | 2026-11-24 02:30 | [2026-11-26_capitale.md](2026-11-26_capitale.md) |
 | `journal_support_20261128.xls` + `capitale.rar` (journaux des postes) | capitale | 27/11 → 28/11 | — | [2026-11-28_capitale.md](2026-11-28_capitale.md) |
 | `cp.rar` (relevé réseau de 5 postes, `TEST_RESEAU.md`) | capitale | 29/11 14:48 → 23:10, sans activité | — | [2026-11-29_capitale-reseau.md](2026-11-29_capitale-reseau.md) |
+| `journal_support_20261129.xls` + `prestigeServeur29112026.rar` | appaul | 21/11 23:39 → 29/11 21:30 | 2026-11-21 06:14 (4afc885b4 ; paquet 2f609bc4a non posé) | [2026-11-29_appaul.md](2026-11-29_appaul.md) |
 
 ## Signatures suivies
 
@@ -56,6 +57,11 @@ compare alors les échantillons d'un journal à l'autre.
 | Requêtes lentes secondaires (peremption-proche, vingtQuatreVingt limit=99999, vente annuelle) | J28-6 | 28/11 | **Confirmé** pour la vente annuelle (`test-vente-annuelle-j28-6.js` : 10,4 à 11,6 s par page et 4 défauts d'affichage sur l'ancien code) ; péremption et 20/80 non reproduits | une lecture pour la page et le total, ventes par la date ; `qtygrid.js` (décembre, code au détail, rayon « Tous », page 1) ; `VenteAnnuelleTotalCoherenceTest` |
 | Bruit des journaux (indices eclipselink ignorés, System.out) | J28-7 | 28/11 | **Confirmé** (`test-journal-sans-bruit.js` : 18 indications et 12 dates sur l'ancien code) | indications retirées ; `util.JourHeure` remplace `date.getDate(jour, heure)` ; `JournalSansBruitTest`, `JourHeureCoherenceTest` |
 | Déconnexion sans réponse en 30 s (« Le serveur ne répond pas ») sur les postes clients | J28-8 | signalé le 29/11 ; aucune trace dans les journaux du 28/11 | Suspecté (aucune trace ; désormais mesurée) | `Header.js` : seconde demande après 15 s, état dans le bouton, note au journal support (module DECONNEXION) ; `test-deconnexion-lente.js` |
+| `VenteCtr.updateStockField` : réponse de `vente/findone` après la sortie de l'écran de vente | A29-1 | appaul 29/11 (×3, CAISSE44) | **Confirmé** (fil d'Ariane) | proposé : la fonction de succès de `checkDouchette` ne fait rien si la vue est détruite |
+| Saisie de périmés : erreur du serveur sans `message`, `object.message.match` plante | A29-2 | appaul 29/11 (×1) | **Confirmé** (lecture du code : les `catch` de `GestionPerimesServiceImpl` renvoient sans message) | proposé : message toujours renvoyé, écran tolérant |
+| 405 sur `POST client/ayant-droits/` avec un identifiant vide, après la création d'un client en vente | A29-3 | appaul 29/11 (×1) | Suspecté | à reproduire |
+| Interblocage sur `SuggestionRessource.delete` | A29-4 | appaul 29/11 (×1) | Confirmé (trace), isolé | à surveiller |
+| `ext-all` `removeCls` sur un composant détruit (mouseup) | A29-5 | appaul 29/11 (×1) | Suspecté | à surveiller |
 
 ## Sujets à surveiller en priorité
 
