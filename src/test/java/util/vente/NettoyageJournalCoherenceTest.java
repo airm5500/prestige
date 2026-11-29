@@ -170,6 +170,7 @@ class NettoyageJournalCoherenceTest {
             }
             /* entre deux paquets : la chaîne se vérifie, et une vente du jour peut s'écrire */
             Memoire copie = copie(m);
+            assertEquals(-1, controle(copie, 1 + n % 37), "contrôle par morceaux entre deux paquets (ancre)");
             assertTrue(ControleChaine.complet(copie, AUJOURDHUI.atTime(1, 0)).intact(), "chaîne entre deux paquets");
             if (r != null && r.nextInt(4) == 0) {
                 m.geste("J" + n, "DEBUT_SAISIE", true, AUJOURDHUI.atTime(9, 0));
@@ -177,6 +178,12 @@ class NettoyageJournalCoherenceTest {
             }
         }
         throw new AssertionError("le nettoyage ne finit pas");
+    }
+
+    /** Contrôle d'avant passage, morceau par morceau, comme job.JournalSaisieNettoyage. */
+    private static long controle(Memoire m, int morceau) {
+        return NettoyageJournal.rupture((apres, attendue, max) -> ControleChaine.morceau(m, apres, attendue, max),
+                morceau);
     }
 
     private static Memoire copie(Memoire m) {
@@ -198,6 +205,8 @@ class NettoyageJournalCoherenceTest {
             if (r.nextBoolean() && !m.lignes.isEmpty()) {
                 ControleChaine.complet(m, AUJOURDHUI.atTime(0, 5));
             }
+            assertEquals(-1, controle(m, 1 + r.nextInt(50)),
+                    "cas " + cas + " : journal intact au contrôle par morceaux");
             TreeMap<Long, String> attendu = attendues(m);
             List<EmpreinteJournal.Ligne> ajoutees = new ArrayList<>();
             int taille = 1 + r.nextInt(r.nextBoolean() ? 5 : 200);
@@ -236,7 +245,7 @@ class NettoyageJournalCoherenceTest {
     @Test
     void retoucheAvantNettoyage_jamaisBlanchie() {
         Random r = new Random(29112026L);
-        int bloques = 0;
+        int bloques = 0, nonArretes = 0;
         for (int cas = 0; cas < 2000; cas++) {
             Memoire m = journal(r, 5 + r.nextInt(50), 1 + r.nextInt(4));
             if (m.lignes.size() < 2) {
@@ -248,6 +257,18 @@ class NettoyageJournalCoherenceTest {
                     new EmpreinteJournal.Ligne(o.id, o.creeLe, o.venteId, o.numero, o.depot, o.geste, o.etatAvant,
                             o.etatApres, o.admis, o.motif, o.cause, o.utilisateurId, o.poste, o.nbLignes, o.montant + 1,
                             o.empreintePrecedente, o.empreinte));
+            /*
+             * le passage (job.JournalSaisieNettoyage) contrôle d'abord toute la chaîne : rien n'est écrit, la retouche
+             * est désignée, où qu'elle soit (avant la première ligne à retirer comprise)
+             */
+            assertEquals(k, controle(copie(m), 1 + r.nextInt(40)), "cas " + cas + " : contrôle d'avant passage");
+            Memoire paquetsSeuls = copie(m);
+            if (NettoyageJournal.paquet(paquetsSeuls, 0, 1_000_000).retirees > 0) {
+                /*
+                 * paquets sans contrôle préalable : la retouche n'arrête pas le retrait (défaut du 29/11, e2e étape 6)
+                 */
+                nonArretes++;
+            }
             for (int n = 0; n < 100_000; n++) {
                 int ecritures = m.ecritures;
                 NettoyageJournal.Bilan b = NettoyageJournal.paquet(m, 0, 1 + r.nextInt(30));
@@ -265,5 +286,6 @@ class NettoyageJournalCoherenceTest {
             assertEquals(k, c.rupture, "cas " + cas + " : la retouche reste visible après le passage");
         }
         assertTrue(bloques > 300, "jeu d'essai varié : " + bloques);
+        assertTrue(nonArretes > 30, "retouches placées avant la première ligne à retirer : " + nonArretes);
     }
 }

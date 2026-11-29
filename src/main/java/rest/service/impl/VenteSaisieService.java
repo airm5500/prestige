@@ -661,6 +661,12 @@ public class VenteSaisieService {
         return ControleChaine.complet(source, maintenant().withNano(0));
     }
 
+    /** Un morceau du contrôle fait avant le nettoyage (NettoyageJournal.rupture) : verrou de lecture court. */
+    @Lock(LockType.READ)
+    public ControleChaine.Morceau verifierMorceau(long apres, String attendue, int max) {
+        return ControleChaine.morceau(source, apres, attendue, max);
+    }
+
     static EmpreinteJournal.Ligne ligne(Object[] r) {
         LocalDateTime t = heure(r[1]);
         return new EmpreinteJournal.Ligne(((Number) r[0]).longValue(), t, s(r[2]), s(r[3]), vrai(r[4]), s(r[5]),

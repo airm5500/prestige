@@ -12,6 +12,7 @@ import javax.ejb.EJB;
 import javax.ejb.Singleton;
 import rest.service.SupportEventService;
 import rest.service.impl.VenteSaisieService;
+import util.vente.ControleChaine;
 import util.vente.NettoyageJournal;
 
 /**
@@ -40,6 +41,9 @@ public class JournalSaisieNettoyage {
     static final int TAILLE = 2000;
     static final int PLAFOND = 1000;
     static final long PAUSE_MS = 50;
+    /** Contrôle avant le passage : morceaux de lignes, chacun sous le verrou de lecture, et courte pause. */
+    static final int MORCEAU = 5000;
+    static final long PAUSE_CONTROLE_MS = 10;
 
     private final AtomicBoolean enCours = new AtomicBoolean();
 
@@ -58,18 +62,23 @@ public class JournalSaisieNettoyage {
         long retirees = 0, rescellees = 0;
         int paquets = 0;
         try {
+            /* chaîne rompue : rien n'est retiré (aucune retouche n'est rescellée ni noyée dans le nettoyage) */
+            long rompue = NettoyageJournal.rupture((apres, attendue, max) -> {
+                ControleChaine.Morceau m = venteSaisie.verifierMorceau(apres, attendue, max);
+                pause();
+                return m;
+            }, MORCEAU);
+            if (rompue >= 0) {
+                signalerRupture(rompue);
+                return;
+            }
             while (paquets < PLAFOND) {
                 NettoyageJournal.Bilan b = venteSaisie.nettoyerPaquet(TAILLE);
                 paquets++;
                 retirees += b.retirees;
                 rescellees += b.rescellees;
                 if (b.rupture >= 0) {
-                    supportEventService.recordServerIncident("JOURNAL_SAISIE_ROMPU-" + LocalDate.now(), "ERROR",
-                            "Journal des ventes en saisie : chaîne d'empreintes rompue à la ligne n° " + b.rupture
-                                    + " ; nettoyage de nuit arrêté, rien n'a été retiré à partir de cette ligne.",
-                            "ligne " + b.rupture);
-                    LOG.log(Level.SEVERE,
-                            "Journal des ventes en saisie : chaine rompue a la ligne {0}, nettoyage arrete", b.rupture);
+                    signalerRupture(b.rupture);
                     return;
                 }
                 if (b.fini) {
@@ -88,6 +97,23 @@ public class JournalSaisieNettoyage {
             LOG.log(Level.SEVERE, "nettoyage du journal des ventes en saisie", e);
         } finally {
             enCours.set(false);
+        }
+    }
+
+    private void signalerRupture(long ligne) {
+        supportEventService.recordServerIncident("JOURNAL_SAISIE_ROMPU-" + LocalDate.now(), "ERROR",
+                "Journal des ventes en saisie : chaîne d'empreintes rompue à la ligne n° " + ligne
+                        + " ; nettoyage de nuit arrêté, rien n'a été retiré.",
+                "ligne " + ligne);
+        LOG.log(Level.SEVERE, "Journal des ventes en saisie : chaine rompue a la ligne {0}, nettoyage arrete", ligne);
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(PAUSE_CONTROLE_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("nettoyage interrompu", e);
         }
     }
 }

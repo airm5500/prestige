@@ -166,6 +166,47 @@ public final class ControleChaine {
         return g;
     }
 
+    /** Résultat d'un morceau de contrôle ({@link #morceau}). */
+    public static final class Morceau {
+        /** Première ligne rompue du morceau, ou -1. */
+        public final long rupture;
+        public final long dernierId;
+        public final String derniereEmpreinte;
+        public final int lues;
+        /** Fin du journal atteinte. */
+        public final boolean fini;
+
+        Morceau(long rupture, long dernierId, String derniereEmpreinte, int lues, boolean fini) {
+            this.rupture = rupture;
+            this.dernierId = dernierId;
+            this.derniereEmpreinte = derniereEmpreinte;
+            this.lues = lues;
+            this.fini = fini;
+        }
+    }
+
+    /**
+     * Au plus {@code max} lignes après {@code apres}, chacune chaînée à la précédente ; la première à {@code attendue}
+     * (empreinte de la ligne {@code apres} ; {@code null} : origine du journal). Le contrôle complet se fait morceau
+     * après morceau, de 0 jusqu'à {@link Morceau#fini} : chaque morceau est court, les écritures du journal passent
+     * entre deux morceaux.
+     */
+    public static Morceau morceau(Source s, long apres, String attendue, int max) {
+        String e = attendue == null ? EmpreinteJournal.ORIGINE : attendue;
+        List<EmpreinteJournal.Ligne> l = s.suivantes(apres, Long.MAX_VALUE, max);
+        Ancre an = s.ancre();
+        long dernier = apres;
+        for (EmpreinteJournal.Ligne x : l) {
+            if (!attendue(an, x, e).equals(x.empreintePrecedente)
+                    || !EmpreinteJournal.calculer(x).equals(x.empreinte)) {
+                return new Morceau(x.id, dernier, e, l.size(), true);
+            }
+            e = x.empreinte;
+            dernier = x.id;
+        }
+        return new Morceau(-1, dernier, e, l.size(), l.size() < max);
+    }
+
     /** Contrôle de tout le journal ; pose ou efface le point de contrôle. */
     public static Resultat complet(Source s, LocalDateTime maintenant) {
         Segment g = segment(s, 0, Long.MAX_VALUE);

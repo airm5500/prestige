@@ -70,6 +70,32 @@ public final class NettoyageJournal {
         }
     }
 
+    /** Lecture d'un morceau de contrôle, chacun sous le verrou du journal (en base : VenteSaisieService). */
+    public interface Lecteur {
+        ControleChaine.Morceau lire(long apres, String attendue, int max);
+    }
+
+    /**
+     * Contrôle de toute la chaîne avant un passage, morceau par morceau : rend la première ligne rompue, ou -1. Un
+     * paquet ne vérifie que les lignes qu'il lit ; une ligne retouchée avant la première ligne à retirer n'arrêterait
+     * pas le passage sans ce contrôle (le passage ne doit rien retirer d'une chaîne rompue).
+     */
+    public static long rupture(Lecteur l, int max) {
+        long apres = 0;
+        String attendue = null;
+        while (true) {
+            ControleChaine.Morceau m = l.lire(apres, attendue, max);
+            if (m.rupture >= 0) {
+                return m.rupture;
+            }
+            if (m.fini) {
+                return -1;
+            }
+            apres = m.dernierId;
+            attendue = m.derniereEmpreinte;
+        }
+    }
+
     /**
      * Un paquet d'au plus {@code taille} lignes, à partir de la première ligne à retirer (ou de l'ancre, si elle est
      * avant) d'identifiant &gt;= {@code depuis}.
