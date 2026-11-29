@@ -46,6 +46,15 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
     @javax.annotation.Resource
     private javax.ejb.SessionContext contexte;
 
+    @javax.ejb.EJB
+    private VersionsMoisService versionsMois;
+
+    /**
+     * Plan du 29/11, point 1 (« comme le menu pilotage ») : les lignes des morceaux de mois deja passes, reprises tant
+     * qu'aucune de leurs ventes, ni aucun libelle ou rangement de produit, n'a change (migration V7.6.48).
+     */
+    static final MoisClos.Cache<List<Object[]>> MORCEAUX_GARDES = new MoisClos.Cache<>(5000);
+
     @Override
     public JSONObject chiffreAffaires(TUser utilisateur, CaZoneGeoService.Filtres filtres) {
         JSONObject json = new JSONObject();
@@ -250,9 +259,32 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
      * toute conversion. Une periode de moins de quatre mois reste lue d'un seul tenant.
      */
     List<Object[]> lignesParMorceaux(String sql, List<Object> parametres, LocalDate debut, LocalDate fin) {
-        List<LocalDate[]> morceaux = morceaux(debut, fin);
+        // Plan du 29/11, point 1 : la periode est coupee a la limite des mois repris ; chaque morceau d'avant la limite
+        // dont aucun mois n'a change est repris tel quel, les autres sont lus. Empreinte prise AVANT la lecture.
+        Map<String, Long> versions = versionsDesMois();
+        LocalDate aujourdhui = LocalDate.now();
+        List<LocalDate[]> morceaux = versions == null ? morceaux(debut, fin)
+                : morceaux(debut, fin, MoisClos.limite(aujourdhui));
+        String[] cles = new String[morceaux.size()];
+        String[] empreintes = new String[morceaux.size()];
+        List<List<Object[]>> repris = new ArrayList<>();
+        for (int i = 0; i < morceaux.size(); i++) {
+            LocalDate[] m = morceaux.get(i);
+            List<Object[]> r = null;
+            if (versions != null && MoisClos.clos(m[1], aujourdhui)) {
+                cles[i] = "ca|" + sql + "|" + parametres + "|" + m[0] + "|" + m[1];
+                empreintes[i] = MoisClos.empreinte(versions, m[0], m[1]);
+                r = copie(MORCEAUX_GARDES.lire(cles[i], empreintes[i]));
+            }
+            repris.add(r);
+        }
         if (morceaux.size() == 1) {
-            return lignes(sql, parametres, debut, fin);
+            if (repris.get(0) != null) {
+                return repris.get(0);
+            }
+            List<Object[]> r = lignes(sql, parametres, debut, fin);
+            garder(cles[0], empreintes[0], r);
+            return r;
         }
         CaZoneGeoService moiMeme = null;
         try {
@@ -261,9 +293,10 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
             LOG.log(Level.WARNING, "lecture en parallele impossible, lecture d'un seul tenant", e);
         }
         List<java.util.concurrent.Future<List<Object[]>>> attentes = new ArrayList<>();
-        for (LocalDate[] m : morceaux) {
+        for (int i = 0; i < morceaux.size(); i++) {
+            LocalDate[] m = morceaux.get(i);
             java.util.concurrent.Future<List<Object[]>> attente = null;
-            if (moiMeme != null) {
+            if (moiMeme != null && repris.get(i) == null) {
                 try {
                     attente = moiMeme.lignesAsync(sql, parametres, m[0], m[1]);
                 } catch (RuntimeException e) {
@@ -274,6 +307,10 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
         }
         List<List<Object[]>> resultats = new ArrayList<>();
         for (int i = 0; i < morceaux.size(); i++) {
+            if (repris.get(i) != null) {
+                resultats.add(repris.get(i));
+                continue;
+            }
             List<Object[]> r = null;
             if (attentes.get(i) != null) {
                 try {
@@ -285,9 +322,52 @@ public class CaZoneGeoServiceImpl implements CaZoneGeoService {
                     LOG.log(Level.WARNING, "morceau en echec, relu ici", e);
                 }
             }
-            resultats.add(r != null ? r : lignes(sql, parametres, morceaux.get(i)[0], morceaux.get(i)[1]));
+            List<Object[]> lu = r != null ? r : lignes(sql, parametres, morceaux.get(i)[0], morceaux.get(i)[1]);
+            garder(cles[i], empreintes[i], lu);
+            resultats.add(lu);
         }
         return fusionner(resultats);
+    }
+
+    /** Versions des mois passes ; null (rien n'est repris, decoupage d'avant) si le journal est illisible. */
+    private Map<String, Long> versionsDesMois() {
+        try {
+            return versionsMois == null ? null : versionsMois.versions();
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "versions des mois illisibles, rien n'est repris", e);
+            return null;
+        }
+    }
+
+    private static void garder(String cle, String empreinte, List<Object[]> lignes) {
+        if (cle != null && lignes != null) {
+            MORCEAUX_GARDES.garder(cle, empreinte, copie(lignes));
+        }
+    }
+
+    /** Copie ligne a ligne : un resultat garde n'est jamais modifie par celui qui le lit. */
+    static List<Object[]> copie(List<Object[]> lignes) {
+        if (lignes == null) {
+            return null;
+        }
+        List<Object[]> c = new ArrayList<>(lignes.size());
+        for (Object[] r : lignes) {
+            c.add(r.clone());
+        }
+        return c;
+    }
+
+    /**
+     * Plan du 29/11, point 1 : les morceaux d'avant la limite des mois repris (decoupes comme avant), puis la fin de la
+     * periode d'un seul tenant. Morceaux disjoints et jointifs, de debut a fin.
+     */
+    static List<LocalDate[]> morceaux(LocalDate debut, LocalDate fin, LocalDate limite) {
+        if (limite == null || !debut.isBefore(limite) || fin.isBefore(limite)) {
+            return morceaux(debut, fin);
+        }
+        List<LocalDate[]> m = new ArrayList<>(morceaux(debut, limite.minusDays(1)));
+        m.add(new LocalDate[] { limite, fin });
+        return m;
     }
 
     /** Les colonnes sommees de la requete du chiffre d'affaires (ca, qte, tva, achat, remise) ; les autres la cle. */

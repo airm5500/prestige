@@ -160,6 +160,49 @@ public class BalanceServiceImpl implements BalanceService {
      */
     @Override
     public SourceBalance lireSource(BalanceParamsDTO balanceParams) {
+        boolean[] echec = { false };
+        boolean[] avant = ECHEC_LECTURE.get();
+        ECHEC_LECTURE.set(echec);
+        try {
+            SourceBalance s = lireSourceSansControle(balanceParams);
+            return echec[0] ? new SourceBalance(s.getVentes(), s.getReglements(), s.getARetirer(), s.getAchats(),
+                    s.getAutresMouvements(), false) : s;
+        } finally {
+            if (avant == null) {
+                ECHEC_LECTURE.remove();
+            } else {
+                ECHEC_LECTURE.set(avant);
+            }
+        }
+    }
+
+    /**
+     * Plan du 29/11, point 1 : les lectures de la source rendent une liste vide (ou null) quand elles echouent, comme
+     * avant ; l'echec est note ici pour que la source ne soit jamais gardee et reprise comme un mois sans activite.
+     */
+    private static final ThreadLocal<boolean[]> ECHEC_LECTURE = new ThreadLocal<>();
+
+    private static void signalerEchec() {
+        boolean[] e = ECHEC_LECTURE.get();
+        if (e != null) {
+            e[0] = true;
+        }
+    }
+
+    /**
+     * Plan du 29/11, point 1 : ce qui, en plus des dates et de l'emplacement, change la source d'une periode (la prise
+     * en compte des montants signales) ; null pour un depot d'extension, dont le perimetre depend de ses mouvements :
+     * ses mois ne sont jamais repris.
+     */
+    @Override
+    public String reglageSource(String emplacementId) {
+        if (estDepotExtension(emplacementId)) {
+            return null;
+        }
+        return isNormalUse() ? "normal" : "signale";
+    }
+
+    private SourceBalance lireSourceSansControle(BalanceParamsDTO balanceParams) {
         List<Tuple> ventes = !balanceParams.isToPrint() ? fetchPreenregistrements(balanceParams, "", "", "", "")
                 : fetchPreenregistrements(balanceParams, "", "", "m.`typeMvtCaisseId` AS typeMvtCaisse,",
                         ",typeMvtCaisse");
@@ -661,6 +704,7 @@ public class BalanceServiceImpl implements BalanceService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            signalerEchec();
             return new ArrayList<>();
         }
     }
@@ -756,6 +800,7 @@ public class BalanceServiceImpl implements BalanceService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            signalerEchec();
             return new ArrayList<>();
         }
     }
@@ -773,7 +818,7 @@ public class BalanceServiceImpl implements BalanceService {
             return Objects.nonNull(tuple) ? tuple.get("montant", BigDecimal.class) : null;
 
         } catch (Exception e) {
-
+            signalerEchec();
             return null;
         }
     }
@@ -1106,6 +1151,7 @@ public class BalanceServiceImpl implements BalanceService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            signalerEchec();
             return null;
         }
     }
@@ -1658,6 +1704,7 @@ public class BalanceServiceImpl implements BalanceService {
 
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
+            signalerEchec();
             return new ArrayList<>();
         }
     }
