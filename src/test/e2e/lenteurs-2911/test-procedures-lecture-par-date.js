@@ -13,7 +13,8 @@
  * l'utilisateur ou toute la pharmacie, sans filtre ou avec rayon, famille, grossiste (un ou plusieurs coches), periode
  * sans vente. Regles verifiees sur chaque reponse ABC : part = montant / total (2 decimales), cumul croissant qui finit a
  * 100 %, classes dans l'ordre A puis B puis C, jamais de montant negatif en quantite ; sur chaque reponse 20/80 : la
- * liste est triee par le critere et ne depasse pas 80 % du total de l'ABC sur le meme critere.
+ * liste est triee par le critere, ne depasse pas 80 % du CA de la periode selon la definition du 20/80, et retient le
+ * meme CA que l'ancienne procedure.
  *
  * Delai : chaque appel nouveau est chronometre ; plafond 3 s pour un trimestre, 8 s pour un an ; au-dela (tout
  *   l'historique, toutes les ventes lues de toute facon) pas plus de 25 % au-dessus de l'ancien
@@ -69,6 +70,17 @@ function appeler(proc, c) {
   const t0 = Date.now();
   const sortie = mariadb(['-sN', '--raw', '-e', `CALL ${proc}('${c.du}','${c.au}','${c.empl}','${c.famille}','${c.rayon}','${c.grossiste}')`]);
   return { lignes: sortie.split('\n').filter((l) => l !== ''), ms: Date.now() - t0 };
+}
+
+/* CA de la periode selon la definition du 20/80 (V6.0.4, V7.6.44) : fiche active, filtres sur le produit vendu,
+   emplacement du caissier */
+function total20x80(c) {
+  const filtre = (col, v) => (v ? ` AND f.${col} = '${v}'` : '');
+  return Number(q('SELECT COALESCE(SUM(pd.int_PRICE), 0) FROM t_preenregistrement p STRAIGHT_JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID'
+    + ' JOIN t_preenregistrement_detail pd ON pd.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID JOIN t_famille f ON f.lg_FAMILLE_ID = pd.lg_FAMILLE_ID'
+    + ` WHERE p.dt_UPDATED >= '${c.du}' AND p.dt_UPDATED < DATE_ADD('${c.au}', INTERVAL 1 DAY) AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0`
+    + ` AND p.int_PRICE > 0 AND p.lg_TYPE_VENTE_ID <> '5' AND u.lg_EMPLACEMENT_ID = '${c.empl}' AND f.str_STATUT = 'enable'`
+    + filtre('lg_FAMILLEARTICLE_ID', c.famille) + filtre('lg_ZONE_GEO_ID', c.rayon) + filtre('lg_GROSSISTE_ID', c.grossiste)));
 }
 
 /* 20/80 : meme suite de montants ; memes produits dans chaque groupe d'ex aequo, sauf le dernier (limite des 80 %) */
@@ -182,7 +194,13 @@ function decaler(iso, j) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(
           }
           if (p === '20_80_par_ca' && abcCa.total !== undefined && c.empl) {
             const somme = cols.reduce((s, r) => s + Number(r[2]), 0);
-            if (somme > abcCa.total * 0.8 + 1e-6) { regles.push(`${c.nom} 20/80 CA ${somme} > 80 % de ${abcCa.total}`); }
+            /* plafond : 80 % du CA de la periode selon le 20/80 lui-meme. Le total de l'ABC ne convient pas : l'ABC filtre
+               sur le produit effectif (parent d'un deconditionne), le 20/80 sur le produit vendu ; avec un filtre famille
+               ou rayon, les deux totaux different (29/11 : 80,08 % et 80,01 % du total de l'ABC, avant comme apres) */
+            const total2080 = total20x80(c);
+            const sommeAncien = ancien.lignes.reduce((s, l) => s + Number(l.split('\t')[2]), 0);
+            if (somme > total2080 * 0.8 + 1e-6) { regles.push(`${c.nom} 20/80 CA ${somme} > 80 % de ${total2080}`); }
+            if (Math.abs(somme - sommeAncien) > 1e-6) { regles.push(`${c.nom} 20/80 CA retenu ${somme}, ancien ${sommeAncien}`); }
             if (cols.length > abcCa.produits) { regles.push(`${c.nom} 20/80 plus de produits (${cols.length}) que l'ABC (${abcCa.produits})`); }
           }
         }
