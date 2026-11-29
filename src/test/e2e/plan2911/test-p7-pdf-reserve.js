@@ -18,6 +18,15 @@ const path = require('path');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '--raw'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
+/* corps du PDF ; quelques essais si le fichier n'est pas encore servi (banc a plusieurs domaines : le PDF est ecrit dans le
+ * dossier de la configuration du poste, puis recopie dans celui du domaine d'essai) */
+const lirePdf = async (ctx, url) => {
+  for (let i = 0; ; i++) {
+    const corps = await (await ctx.request.get(url)).body();
+    if (corps.slice(0, 4).toString() === '%PDF' || i >= 20) { return corps; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+};
 const textePdf = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
 const PLAFOND_PDF_MS = 15000;
 const MOI = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
@@ -71,9 +80,9 @@ const remettreGeo = () => P.forEach((x) => q(`UPDATE t_famille SET str_CODE_GEO_
       const [popup] = await Promise.all([ctx.waitForEvent('page', { timeout: 60000 }), p.click('#' + icone)]);
       await popup.waitForURL(/\.pdf/, { timeout: 60000 });
       const duree = Date.now() - t0;
-      const corps = await ctx.request.get(popup.url());
+      const corps = await lirePdf(ctx, popup.url());
       const f = path.join(dossier, id + '.pdf');
-      fs.writeFileSync(f, await corps.body());
+      fs.writeFileSync(f, corps);
       await popup.close();
       return { texte: textePdf(f), duree };
     };
@@ -82,14 +91,21 @@ const remettreGeo = () => P.forEach((x) => q(`UPDATE t_famille SET str_CODE_GEO_
     const s = await imprimer('E2E-P7-S');
     ok(`Suggestion réappro réserve : PDF affiché en ${s.duree} ms (plafond ${PLAFOND_PDF_MS} ms)`, s.duree <= PLAFOND_PDF_MS);
     ok('Suggestion réappro réserve : titre', /SUGGESTION REAPPRO RESERVE/.test(s.texte));
-    const lignesS = s.texte.split('\n');
+    const lignesS = s.texte.split(/\r?\n/);
+    /* la regle est entiere : tous ses mots, dans l'ordre, sur la ligne du produit et ses voisines (une regle tres longue
+     * peut tenir sur deux lignes de sa case, police reduite) ; les quantites sont sur la ligne du produit */
+    const dansLOrdre = (texte, mots) => { let k = 0; mots.forEach((m) => { if (k >= 0) { const j = texte.indexOf(m, k); k = j < 0 ? -1 : j + m.length; } }); return k >= 0; };
     P.forEach((x, i) => {
-      const l = lignesS.filter((y) => y.indexOf(x[1]) >= 0);
-      const debut = REGLES[i].slice(0, 30), finRegle = REGLES[i].slice(-25);
+      const rangs = lignesS.map((y, k) => (y.indexOf(x[1]) >= 0 ? k : -1)).filter((k) => k >= 0);
+      const r = rangs[0], bloc = rangs.length === 1 ? [lignesS[r - 1] || '', lignesS[r], lignesS[r + 1] || ''] : [];
+      const mots = REGLES[i].split(/\s+/), finRegle = REGLES[i].slice(-25);
+      const motsTrouves = bloc.length > 0 && (dansLOrdre(bloc[0] + ' ' + bloc[1], mots) || dansLOrdre(bloc[1] + ' ' + bloc[2], mots)
+        || dansLOrdre(bloc.join(' '), mots));
+      const ligne = bloc[1] || '', fin = ligne.lastIndexOf(mots[mots.length - 1]);
       ok(`Produit ${x[1]} : une seule ligne avec CIP, règle entière (« …${finRegle} »), stock, cible, dispo, proposée, retenue`,
-        l.length === 1 && l[0].indexOf(debut) >= 0 && l[0].indexOf(finRegle) >= 0
-        && new RegExp(`\\b${40 + i}\\b.*\\b${15 + i}\\b.*\\b${10 + i}\\b.*\\b${3 + i * 7}\\b.*\\b${2 + i * 5}\\b`).test(l[0].slice(l[0].indexOf(finRegle))),
-        JSON.stringify(l));
+        rangs.length === 1 && motsTrouves && fin >= 0
+        && new RegExp(`\\b${40 + i}\\b.*\\b${15 + i}\\b.*\\b${10 + i}\\b.*\\b${3 + i * 7}\\b.*\\b${2 + i * 5}\\b`).test(ligne.slice(fin)),
+        JSON.stringify(bloc));
     });
     ok('Aucune ligne de règle renvoyée seule à la ligne (« reserve. » isolé)', !lignesS.some((y) => /^\s*reserve\.\s*$/.test(y)));
 

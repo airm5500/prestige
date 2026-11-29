@@ -18,11 +18,21 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { ok, q, exec, MARQUE } = C;
+/* corps du PDF ; quelques essais si le fichier n'est pas encore servi (banc a plusieurs domaines : le PDF est ecrit dans le
+ * dossier de la configuration du poste, puis recopie dans celui du domaine d'essai) */
+const lirePdf = async (ctx, url) => {
+  for (let i = 0; ; i++) {
+    const corps = await (await ctx.request.get(url)).body();
+    if (corps.slice(0, 4).toString() === '%PDF' || i >= 20) { return corps; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+};
 const textePdf = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
 
 (async () => {
   const P = C.produit(11, 40, "AND NOT EXISTS (SELECT 1 FROM t_lot l WHERE l.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AND f.int_CIP REGEXP '^[0-9]{7}$'");
-  C.etat.restaurations.push("DELETE FROM t_lot WHERE lg_FAMILLE_ID = '" + P.id + "' AND int_NUM_LOT LIKE '" + MARQUE + "-P5-%'");
+  /* lots d'essai du produit, y compris un numero tape incomplet */
+  C.etat.restaurations.push("DELETE FROM t_lot WHERE lg_FAMILLE_ID = '" + P.id + "' AND int_NUM_LOT LIKE '%-P5-%' AND dt_CREATED >= CURDATE()");
   const cip = q("SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '" + P.id + "'");
   const stockAvant = q("SELECT CONCAT(int_NUMBER_AVAILABLE, '|', int_NUMBER) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + P.id + "' AND lg_EMPLACEMENT_ID = '1'");
   const lotsAvant = Number(q("SELECT COUNT(*) FROM t_lot WHERE lg_FAMILLE_ID = '" + P.id + "'"));
@@ -48,9 +58,12 @@ const textePdf = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f
   const apercu = () => p.evaluate(() => Ext.getCmp('apercuPeremption').getEl().dom.textContent.trim());
   const erreurDate = () => p.evaluate(() => { const f = Ext.getCmp('dt_peremption'); const w = f.up('window').el.getBox();
     if (!f.errorEl || !f.errorEl.isVisible()) { return null; } const e = f.errorEl.getBox(); return { t: f.errorEl.dom.textContent, dedans: e.bottom <= w.bottom + 1 && e.right <= w.right + 1 }; });
-  const taper = async (id, texte) => { await p.click('#' + await p.evaluate((x) => Ext.getCmp(x).inputEl.dom.id, id)); await p.keyboard.press('Control+A'); await p.keyboard.type(texte, { delay: 15 }); };
+  const taper = async (id, texte) => { await p.click('#' + await p.evaluate((x) => Ext.getCmp(x).inputEl.dom.id, id));
+    await p.waitForTimeout(250); /* le champ selectionne son texte juste apres la prise du focus */
+    await p.keyboard.press('Control+A'); await p.keyboard.type(texte, { delay: 15 });
+    await p.waitForTimeout(300); /* l'apercu suit la valeur du champ, mise a jour 50 ms apres la derniere touche */ };
   const valider = () => cliquer(p, 'window button[text=Valider]');
-  const lotsProduit = () => q("SELECT CONCAT(int_NUM_LOT, '|', DATE_FORMAT(dt_PEREMPTION, '%d/%m/%Y'), '|', int_NUMBER, '|', current_stock) FROM t_lot WHERE lg_FAMILLE_ID = '" + P.id + "' AND int_NUM_LOT LIKE '" + MARQUE + "-P5-%' ORDER BY dt_PEREMPTION").split('\n').filter(Boolean);
+  const lotsProduit = () => q("SELECT CONCAT(int_NUM_LOT, '|', DATE_FORMAT(dt_PEREMPTION, '%d/%m/%Y'), '|', int_NUMBER, '|', current_stock) FROM t_lot WHERE lg_FAMILLE_ID = '" + P.id + "' AND int_NUM_LOT LIKE '" + MARQUE + "-P5-%' ORDER BY dt_PEREMPTION").split(/\r?\n/).filter(Boolean);
   try {
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
     await ouvrirMenu(p, 'GESTION DU STOCK', 'Fiche Article');
@@ -115,7 +128,7 @@ const textePdf = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f
     const [popup] = await Promise.all([ctx.waitForEvent('page', { timeout: 60000 }), fen.locator('.x-btn').filter({ hasText: 'Imprimer' }).first().click()]);
     await popup.waitForURL(/\.pdf/, { timeout: 60000 });
     const f = path.join(dossier, 'lots.pdf');
-    fs.writeFileSync(f, await (await ctx.request.get(popup.url())).body());
+    fs.writeFileSync(f, await lirePdf(ctx, popup.url()));
     await popup.close();
     const t = textePdf(f);
     const dansPdf = attendus.map((x) => x.split('|')).filter((x) => t.split('\n').some((y) => y.indexOf(x[0]) >= 0 && y.indexOf(x[1]) >= 0));

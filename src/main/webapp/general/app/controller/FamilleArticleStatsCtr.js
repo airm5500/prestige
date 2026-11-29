@@ -58,6 +58,14 @@ extend: 'Ext.app.Controller',
             selector: 'statfamilleartcl #margeRatio'
         },
         {
+            ref: 'nombreVentes',
+            selector: 'statfamilleartcl #nombreVentes'
+        },
+        {
+            ref: 'panierMoyen',
+            selector: 'statfamilleartcl #panierMoyen'
+        },
+        {
             ref: 'query',
             selector: 'statfamilleartcl #query'
         }
@@ -166,6 +174,9 @@ extend: 'Ext.app.Controller',
         me.getMontantTtc().setValue(rec.montantCumulTTC);
         me.getMarge().setValue(rec.montantCumulMarge);
         me.getMargeRatio().setValue(rec.pourcentageCumulMage);
+        /* plan du 29/11, point 2 */
+        me.getNombreVentes().setValue(rec['NOMBRE VENTES'] || 0);
+        me.getPanierMoyen().setValue(rec['PANIER MOYEN'] || 0);
         
         }
 });

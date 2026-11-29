@@ -28,6 +28,38 @@ public class FamilleArticleStatDTO implements Serializable {
     private long totalRemiseVetoVO = 0, totalRemiseVetoVNO = 0, montantCumulRemise = 0;
     private long totalCaVO = 0, totalCaVNO = 0;
     private long totalCaVetoVO = 0, totalCaVetoVNO = 0, totalRemiseVeto = 0, totalCaVeto = 0;
+    /* plan du 29/11, point 2 : nombre de ventes (tickets) et panier moyen (montant net TTC / nombre de ventes) */
+    private long nombreVentes = 0, panierMoyen = 0;
+
+    /**
+     * Panier moyen : montant net TTC divise par le nombre de ventes, arrondi a l'unite la plus proche (demi vers le
+     * haut) ; 0 s'il n'y a aucune vente.
+     */
+    public static long panierMoyen(long montantNetTTC, long nombreVentes) {
+        if (nombreVentes <= 0) {
+            return 0;
+        }
+        return BigDecimal.valueOf(montantNetTTC).divide(BigDecimal.valueOf(nombreVentes), 0, RoundingMode.HALF_UP)
+                .longValue();
+    }
+
+    @JSONPropertyName("NOMBRE VENTES")
+    public long getNombreVentes() {
+        return nombreVentes;
+    }
+
+    public void setNombreVentes(long nombreVentes) {
+        this.nombreVentes = nombreVentes;
+    }
+
+    @JSONPropertyName("PANIER MOYEN")
+    public long getPanierMoyen() {
+        return panierMoyen;
+    }
+
+    public void setPanierMoyen(long panierMoyen) {
+        this.panierMoyen = panierMoyen;
+    }
 
     public FamilleArticleStatDTO() {
     }

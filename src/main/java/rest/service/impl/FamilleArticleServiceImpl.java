@@ -153,6 +153,10 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
             summary.setMontantCumulMarge(montantMarge.longValue());
             summary.setMontantCumulTTC(montantTTC.longValue());
             summary.setPourcentageTH(montanttotalHt == 0 ? 0 : 100);
+            summary.setNombreVentes(nombreVentes(LocalDate.parse(dtStart), LocalDate.parse(dtEnd), query, codeFamile, u,
+                    codeRayon, codeGrossiste));
+            summary.setPanierMoyen(
+                    FamilleArticleStatDTO.panierMoyen(summary.getMontantCumulTTC(), summary.getNombreVentes()));
             Double ux = pourcent(summary.getMontantCumulMarge(), summary.getMontantCumulHT());
             summary.setPourcentageCumulMage(ux.longValue());
         } catch (Exception e) {
@@ -232,7 +236,10 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
     private List<FamilleArticleStatDTO> findPreenregistrementDetails(LocalDate dtStart, LocalDate dtEnd, String query,
             String codeFamillle, TUser u, String codeRayon, String codeGrossiste) {
         try {
-            StringBuilder sql = new StringBuilder(SQL_SOMMES_FAMILLE);
+            /* plan du 29/11, point 2 : nombre de ventes (tickets) de chaque famille, pour son panier moyen */
+            int from = SQL_SOMMES_FAMILLE.indexOf(SQL_FROM_VENTES);
+            StringBuilder sql = new StringBuilder(SQL_SOMMES_FAMILLE.substring(0, from)).append(SQL_NOMBRE_VENTES)
+                    .append(SQL_SOMMES_FAMILLE.substring(from));
             List<Object> params = filtresFamille(sql, query, codeFamillle, codeRayon, codeGrossiste);
             sql.append(" GROUP BY fa.lg_FAMILLEARTICLE_ID");
             Query q = sommes(sql.toString(), dtStart.atStartOfDay(), dtEnd.plusDays(1).atStartOfDay(), u);
@@ -242,13 +249,41 @@ public class FamilleArticleServiceImpl implements FamilleArticleService {
             List<FamilleArticleStatDTO> out = new ArrayList<>();
             for (Object o : q.getResultList()) {
                 Object[] l = (Object[]) o;
-                out.add(new FamilleArticleStatDTO((String) l[0], (String) l[1], nombre(l[2]), nombre(l[3]),
-                        nombre(l[4]), nombre(l[5]), (String) l[6]));
+                FamilleArticleStatDTO x = new FamilleArticleStatDTO((String) l[0], (String) l[1], nombre(l[2]),
+                        nombre(l[3]), nombre(l[4]), nombre(l[5]), (String) l[6]);
+                x.setNombreVentes(nombre(l[7]));
+                x.setPanierMoyen(FamilleArticleStatDTO.panierMoyen(x.getMontantTTC(), x.getNombreVentes()));
+                out.add(x);
             }
             return out;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return Collections.emptyList();
+        }
+    }
+
+    private static final String SQL_FROM_VENTES = " FROM t_preenregistrement p";
+    private static final String SQL_NOMBRE_VENTES = ", COUNT(DISTINCT p.lg_PREENREGISTREMENT_ID) AS ventes";
+
+    /**
+     * Plan du 29/11, point 2 : nombre de ventes (tickets) de la periode, toutes familles retenues confondues. Un ticket
+     * qui porte plusieurs familles compte une fois dans chacune, mais une seule fois ici : le total n'est pas la somme
+     * des familles. Memes ventes, memes lignes et memes filtres que les sommes par famille.
+     */
+    private long nombreVentes(LocalDate dtStart, LocalDate dtEnd, String query, String codeFamillle, TUser u,
+            String codeRayon, String codeGrossiste) {
+        try {
+            StringBuilder sql = new StringBuilder("SELECT STRAIGHT_JOIN COUNT(DISTINCT p.lg_PREENREGISTREMENT_ID)")
+                    .append(SQL_SOMMES_FAMILLE.substring(SQL_SOMMES_FAMILLE.indexOf(SQL_FROM_VENTES)));
+            List<Object> params = filtresFamille(sql, query, codeFamillle, codeRayon, codeGrossiste);
+            Query q = sommes(sql.toString(), dtStart.atStartOfDay(), dtEnd.plusDays(1).atStartOfDay(), u);
+            for (int i = 0; i < params.size(); i++) {
+                q.setParameter(6 + i, params.get(i));
+            }
+            return nombre(q.getSingleResult());
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, null, e);
+            return 0;
         }
     }
 

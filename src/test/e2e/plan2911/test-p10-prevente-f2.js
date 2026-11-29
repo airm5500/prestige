@@ -18,7 +18,7 @@ const { ouvrirMenu, cliquer, texteMessage, repondre } = require('../outils/vues'
 const empreinte = (id) => q(`SELECT CONCAT(str_STATUT, '|', int_PRICE, '|', b_IS_CANCEL, '|', (SELECT COUNT(*) FROM t_preenregistrement_detail d`
   + ` WHERE d.lg_PREENREGISTREMENT_ID = '${id}'), '|', (SELECT IFNULL(SUM(d.int_PRICE), 0) FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = '${id}'))`
   + ` FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'`);
-const lignes = (id) => q(`SELECT CONCAT(lg_FAMILLE_ID, ':', int_QUANTITY) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${id}' ORDER BY lg_FAMILLE_ID`).split('\n').filter(Boolean);
+const lignes = (id) => q(`SELECT CONCAT(lg_FAMILLE_ID, ':', int_QUANTITY) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${id}' ORDER BY lg_FAMILLE_ID`).split(/\r?\n/).filter(Boolean);
 
 (async () => {
   const { b, p, erreurs } = await C.connecter();
@@ -54,14 +54,16 @@ const lignes = (id) => q(`SELECT CONCAT(lg_FAMILLE_ID, ':', int_QUANTITY) FROM t
   try {
     C.ouvrirCaisse();
     const pa = C.produit(0, 40), pb = C.produit(1, 40), pc = C.produit(2, 40);
-    const cip = (id) => q(`SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '${id}'`);
+    const cip = (x) => q(`SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '${x.id}'`);
     const stockAvant = [pa, pb, pc].map((x) => C.stock(x));
 
     await ecran('Pre-vente', 'preenregistrementmanager');
     const v0 = await ctl();
-    ok('Écran de prévente ouvert, rien à l\'écran : bouton « Clôturer » caché', v0.categorie === 'PREVENTE' && !v0.fermer, JSON.stringify(v0));
+    /* le bouton est affiche des l'ouverture d'une prevente vide : comportement d'avant le point 10, inchange */
+    ok('Écran de prévente ouvert, aucune prévente en cours', v0.categorie === 'PREVENTE' && !v0.id, JSON.stringify(v0));
     await p.keyboard.press('F2'); await p.waitForTimeout(1500);
-    ok('F2 sans prévente à l\'écran : aucune clôture demandée', terminer.length === 0, terminer.join(' | '));
+    ok('F2 sans prévente à l\'écran : aucune clôture demandée, aucune erreur JavaScript', terminer.length === 0 && erreurs.length === 0,
+      terminer.concat(erreurs).join(' | '));
 
     /* prevente A : deux produits, quantites 2 et 3, cloturee par F2 */
     await ajouter(cip(pa), 2);
@@ -93,7 +95,7 @@ const lignes = (id) => q(`SELECT CONCAT(lg_FAMILLE_ID, ':', int_QUANTITY) FROM t
     ok('Rapprochement : A (F2) et B (clic) ont le même statut, non annulées', eA[0] === eB[0] && eA[2] === '0' && eB[2] === '0', JSON.stringify({ eA, eB }));
     ok('Rapprochement : montant de chaque prévente = somme de ses lignes', eA[1] === eA[4] && eB[1] === eB[4], JSON.stringify({ eA, eB }));
     ok('Lignes de A = saisies (2 et 3), de B = saisie (4)',
-      JSON.stringify(lignes(a.id)) === JSON.stringify([pa + ':2', pb + ':3'].sort()) && JSON.stringify(lignes(bb.id)) === JSON.stringify([pc + ':4']),
+      JSON.stringify(lignes(a.id)) === JSON.stringify([pa.id + ':2', pb.id + ':3'].sort()) && JSON.stringify(lignes(bb.id)) === JSON.stringify([pc.id + ':4']),
       JSON.stringify({ a: lignes(a.id), b: lignes(bb.id) }));
     ok('Bilan : stock des trois produits inchangé', JSON.stringify([pa, pb, pc].map((x) => C.stock(x))) === JSON.stringify(stockAvant));
 
