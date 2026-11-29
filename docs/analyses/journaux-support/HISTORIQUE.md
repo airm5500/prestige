@@ -50,7 +50,7 @@ compare alors les échantillons d'un journal à l'autre.
 | Pertes du réseau local postes ↔ serveur (CAISSE4 13:31, 15:30, 15:50 ; tous les postes 14:38, 17:45) : lenteur « fiche article » | J28-1 | 28/11 (27/11, 200 coupures) ; 13/11 (CAISSE4) ; coupures quotidiennes depuis le 15/11 | Confirmé (journal MariaDB du serveur, journaux des postes) | exploitation : réseau ; `skip-name-resolve` ; réglage du pool |
 | Coupures de courant CAISSE4, 5, 6 | J28-2 | 28/11 (27/11 12:46) | Confirmé (journaux) | exploitation |
 | `ventestats/{id}` : refresh d'une vente absente (500) | J28-3 | 28/11 (×12) | **Confirmé** (`VenteAbsenteTest`, 3 échecs sur l'ancien code) | branche `PRES-/journaux-support-j26-1` ; `VenteAbsenteTest`, `test-vente-absente.js` (e2e à lancer) |
-| `vente-saisie/{id}/signal` : interblocage remonté en erreur | J28-4 | 28/11 (×1) | Suspecté | proposé |
+| `vente-saisie/{id}/signal` : interblocage remonté en erreur (bandeau « erreur interne » sur la vente) | J28-4 | 28/11 (×1) | **Confirmé** (`test-signal-interblocage.js`, 9 échecs sur l'ancien code) | `BattementSaisie` : rejoué une fois, puis battement sauté sans erreur ; `BattementSaisieCoherenceTest` |
 | `t_anomalie_employe.fil` refuse les émojis (anomalie perdue) | J28-5 | 28/11 (×8) | **Confirmé** (erreur reproduite ; `AnomalieEmojiCoherenceTest`, 2 échecs sur l'ancien code) | `AnomalieRegles` retire les caractères de 4 octets (connexions en utf8 3 octets) ; `V7.6.42` ; `test-anomalie-emoji.js` |
 | Requêtes lentes secondaires (peremption-proche, vingtQuatreVingt limit=99999) | J28-6 | 28/11 | Suspecté | — |
 | Bruit des journaux (indices eclipselink ignorés, System.out) | J28-7 | 28/11 | Confirmé (journaux) | proposé |
