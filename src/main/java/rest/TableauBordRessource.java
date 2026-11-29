@@ -163,16 +163,31 @@ public class TableauBordRessource {
     public Response alertes(@DefaultValue("6") @QueryParam("per") int per,
             @DefaultValue("7") @QueryParam("rup") int rup, @DefaultValue("7") @QueryParam("ren") int ren,
             @DefaultValue("2") @QueryParam("sug") int sug, @DefaultValue("30") @QueryParam("nv") int nv,
-            @DefaultValue("30") @QueryParam("cr") int cr, @DefaultValue("0") @QueryParam("frais") int frais) {
+            @DefaultValue("30") @QueryParam("cr") int cr, @DefaultValue("7") @QueryParam("ev") int ev,
+            @DefaultValue("3") @QueryParam("imp") int imp, @DefaultValue("") @QueryParam("off") String off,
+            @DefaultValue("0") @QueryParam("frais") int frais) {
         TUser u = utilisateur();
         if (u == null) {
             return deconnecte();
         }
-        Response r = cache("alertes|" + per + "|" + rup + "|" + ren + "|" + sug + "|" + nv + "|" + emplacement(u),
-                COURT, frais == 1, () -> service.alertes(per, rup, ren, sug, nv, emplacement(u)));
+        /* plan du 29/11, point 4 : une alerte decochee n'est pas lue (la cle du cache porte la liste) */
+        java.util.Set<String> d = rest.service.impl.AlertesEvenements.decochees(off);
+        String cleOff = String.join(",", new java.util.TreeSet<>(d));
+        Response r = cache(
+                "alertes|" + per + "|" + rup + "|" + ren + "|" + sug + "|" + nv + "|" + emplacement(u) + "|" + cleOff,
+                COURT, frais == 1, () -> service.alertes(per, rup, ren, sug, nv, emplacement(u), d));
         JSONObject o = new JSONObject((String) r.getEntity());
-        /* retour du 22/11 (lot 9) : nombre d'articles crees sur la periode choisie (cache court, comme les alertes) */
         if (o.optBoolean("success", false)) {
+            JSONObject x = new JSONObject((String) cache("alertes-evenements|" + ev + "|" + imp + "|" + cleOff, COURT,
+                    frais == 1, () -> evenements.compteurs(ev, imp, d)).getEntity());
+            for (String k : rest.service.impl.AlertesEvenementsService.TYPES) {
+                if (x.has(k)) {
+                    o.put(k, x.get(k));
+                }
+            }
+        }
+        /* retour du 22/11 (lot 9) : nombre d'articles crees sur la periode choisie (cache court, comme les alertes) */
+        if (o.optBoolean("success", false) && !d.contains("crees")) {
             JSONObject c = new JSONObject(
                     (String) cache("alertes-crees|" + cr, COURT, frais == 1, () -> service.produitsCrees(cr, 1))
                             .getEntity());
@@ -246,6 +261,139 @@ public class TableauBordRessource {
                 .header("Content-Disposition", "inline; filename=articles_crees_"
                         + LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd_MM_yyyy")) + ".pdf")
                 .build();
+    }
+
+    @javax.ejb.EJB
+    private rest.service.impl.AlertesEvenementsService evenements;
+
+    /** Lignes lues au plus par la fenetre d'une nouvelle alerte (le PDF lit tout). */
+    static final int EVENEMENTS_FENETRE_MAX = 2000;
+
+    /**
+     * Plan du 29/11, point 4 : liste groupee d'une nouvelle alerte (retours par BL, ventes annulees par vente,
+     * ajustements, modifications de prix, impayes par organisme), memes conditions que le compteur de la carte.
+     */
+    @GET
+    @Path("alertes/evenements")
+    public Response evenementsListe(@QueryParam("type") String type, @DefaultValue("7") @QueryParam("ev") int ev,
+            @DefaultValue("3") @QueryParam("imp") int imp) {
+        if (utilisateur() == null) {
+            return deconnecte();
+        }
+        if (!rest.service.impl.AlertesEvenementsService.TYPES.contains(StringUtils.defaultString(type))) {
+            return Response.ok(new JSONObject().put("success", false).put("msg", "Alerte inconnue.").toString())
+                    .build();
+        }
+        JSONObject o = evenements.liste(type, ev, imp, EVENEMENTS_FENETRE_MAX);
+        return Response.ok(o.put("success", !o.optBoolean("erreur", false)).toString()).build();
+    }
+
+    /** Plan du 29/11, point 4 : PDF de la liste groupee, un tableau par groupe, toutes les lignes, totaux. */
+    @GET
+    @Path("alertes/evenements/pdf")
+    @Produces("application/pdf")
+    public Response evenementsPdf(@QueryParam("type") String type, @DefaultValue("7") @QueryParam("ev") int ev,
+            @DefaultValue("3") @QueryParam("imp") int imp) {
+        TUser u = utilisateur();
+        if (u == null) {
+            return deconnecte();
+        }
+        JSONObject o = rest.service.impl.AlertesEvenementsService.TYPES.contains(StringUtils.defaultString(type))
+                ? evenements.liste(type, ev, imp, 0) : new JSONObject().put("erreur", true);
+        if (o.optBoolean("erreur", false)) {
+            return Response.status(500).type(MediaType.APPLICATION_JSON)
+                    .entity(new JSONObject().put("success", false).put("msg", "Liste indisponible.").toString())
+                    .build();
+        }
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        dal.TOfficine off = caisseService.findOfficine();
+        e.officine = off != null ? StringUtils.defaultString(off.getStrNOMCOMPLET()) : "";
+        e.titre = o.getString("titre").toUpperCase(java.util.Locale.FRANCE);
+        e.sousTitre = sousTitreEvenements(o);
+        e.imprimePar = (StringUtils.defaultString(u.getStrFIRSTNAME()) + " "
+                + StringUtils.defaultString(u.getStrLASTNAME())).trim();
+        return Response.ok(rest.report.pdf.TableauPdf.genererSections(e, sectionsEvenements(o)), "application/pdf")
+                .header("Content-Disposition", "inline; filename=alerte_" + type + "_"
+                        + LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd_MM_yyyy")) + ".pdf")
+                .build();
+    }
+
+    /** Sous-titre du PDF : periode (ou seuil des impayes), nombre de groupes et de lignes. */
+    static String sousTitreEvenements(JSONObject o) {
+        String type = o.optString("type");
+        int groupes = o.optInt("nombreGroupes");
+        long lignes = o.optLong("nombreLignes");
+        if ("impayes".equals(type)) {
+            JSONObject i = o.optJSONObject("impayes");
+            String s = "Organismes ayant au moins " + o.optInt("seuil") + " facture(s) impayée(s) ; " + groupes
+                    + " organisme(s), " + (i == null ? 0 : i.optLong("factures")) + " facture(s) impayée(s), reste "
+                    + milliers(o.optLong("montant"));
+            JSONObject p = i == null ? null : i.optJSONObject("partielles");
+            return p == null ? s : s + " ; réglées en partie (tous organismes) : " + p.optLong("factures")
+                    + " facture(s), réglé " + milliers(p.optLong("regle")) + ", reste " + milliers(p.optLong("reste"));
+        }
+        int jours = o.optInt("jours", 7);
+        String unite = "retours".equals(type) ? " BL"
+                : "annulees".equals(type) ? " vente(s)" : "ajustements".equals(type) ? " ajustement(s)" : " groupe(s)";
+        return (jours == 1 ? "Aujourd'hui" : "Les " + jours + " derniers jours") + " (depuis le "
+                + LocalDate.now().minusDays(jours - 1L)
+                        .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                + ") ; " + groupes + unite + ", " + lignes + " ligne(s)";
+    }
+
+    /** Une section par groupe : ses lignes, puis une ligne de total (lignes, quantite, montant selon l'alerte). */
+    static java.util.List<rest.report.pdf.TableauPdf.Section> sectionsEvenements(JSONObject o) {
+        org.json.JSONArray col = o.getJSONArray("colonnes");
+        org.json.JSONArray dr = o.getJSONArray("droite");
+        String[] entetes = new String[col.length()];
+        boolean[] droite = new boolean[col.length()];
+        float[] largeurs = new float[col.length()];
+        for (int i = 0; i < entetes.length; i++) {
+            entetes[i] = col.getString(i);
+            droite[i] = dr.getBoolean(i);
+            largeurs[i] = i == 1 ? 34 : droite[i] ? 9 : 13;
+        }
+        String type = o.optString("type");
+        int n = entetes.length;
+        java.util.List<rest.report.pdf.TableauPdf.Section> sections = new java.util.ArrayList<>();
+        org.json.JSONArray g = o.getJSONArray("groupes");
+        for (int k = 0; k < g.length(); k++) {
+            JSONObject x = g.getJSONObject(k);
+            rest.report.pdf.TableauPdf.Section s = new rest.report.pdf.TableauPdf.Section();
+            s.titre = x.getString("titre");
+            s.entetes = entetes;
+            s.droite = droite;
+            s.largeurs = largeurs;
+            s.lignes = new java.util.ArrayList<>();
+            org.json.JSONArray l = x.getJSONArray("lignes");
+            for (int j = 0; j < l.length(); j++) {
+                org.json.JSONArray c = l.getJSONObject(j).getJSONArray("cellules");
+                String[] r = new String[n];
+                for (int i = 0; i < n; i++) {
+                    Object v = c.opt(i);
+                    r[i] = v instanceof Number ? milliers(((Number) v).longValue()) : v == null ? "" : v.toString();
+                }
+                s.lignes.add(r);
+            }
+            String[] t = new String[n];
+            java.util.Arrays.fill(t, "");
+            t[0] = "TOTAL";
+            t[1] = l.length() + " ligne(s)";
+            if ("retours".equals(type)) {
+                t[4] = milliers(x.optLong("quantite"));
+                t[6] = milliers(x.optLong("montant"));
+            } else if ("annulees".equals(type)) {
+                t[2] = milliers(x.optLong("quantite"));
+                t[3] = milliers(x.optLong("montant"));
+            } else if ("ajustements".equals(type)) {
+                t[3] = milliers(x.optLong("quantite"));
+            } else {
+                t[n - 1] = milliers(x.optLong("montant"));
+            }
+            s.lignes.add(t);
+            sections.add(s);
+        }
+        return sections;
     }
 
     @GET

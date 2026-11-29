@@ -2940,6 +2940,11 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .tb-reglage { display: none; background: #f6f9fd; border: 1px solid #dbe6f2; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; }
 .tb-reglage.ouvert { display: block; } .tb-reglage input { width: 50px; padding: 2px 4px; border: 1px solid #c3cfdb; border-radius: 4px; }
 .tb-reglage label { display: inline-flex; gap: 4px; align-items: center; margin: 2px 12px 2px 0; }
+/* plan du 29/11, point 4 : alertes cochees / decochees, detail groupe des nouvelles alertes */
+.tb-reglage input[type=checkbox] { width: auto; margin: 0; }
+.tb-reglage-titre { font-weight: 600; margin: 6px 0 2px; color: #33475b; }
+.tb-coches { display: flex; flex-wrap: wrap; } .tb-coches .tb-coche { margin: 2px 12px 2px 0; }
+.tb-groupe { margin-bottom: 10px; } .tb-groupe-titre { font-weight: 600; color: #1f3b57; margin: 4px 0 3px; }
 .tb-empile { display: flex; height: 16px; border-radius: 5px; overflow: hidden; margin: 6px 0; } .tb-empile i { display: block; height: 100%; }
 .tb-encart { margin-top: 10px; padding: 8px 10px; border: 0; border-radius: 10px; background: #fdeceb; color: #7a1f14; }
 .tb-attente { padding: 26px 10px; text-align: center; color: #8a99a8; }

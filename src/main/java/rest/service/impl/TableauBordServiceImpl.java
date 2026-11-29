@@ -456,8 +456,18 @@ public class TableauBordServiceImpl implements TableauBordService {
     @Override
     public JSONObject alertes(int moisPeremption, int joursRupture, int joursRenouvellement, int joursSuggestion,
             int joursNonVendus, String emplacementId) {
+        return alertes(moisPeremption, joursRupture, joursRenouvellement, joursSuggestion, joursNonVendus,
+                emplacementId, java.util.Collections.emptySet());
+    }
+
+    @Override
+    public JSONObject alertes(int moisPeremption, int joursRupture, int joursRenouvellement, int joursSuggestion,
+            int joursNonVendus, String emplacementId, java.util.Set<String> off) {
         JSONObject o = alertesSansNonVendus(moisPeremption, joursRupture, joursRenouvellement, joursSuggestion,
-                emplacementId);
+                emplacementId, off);
+        if (off.contains("nonvendus")) {
+            return o;
+        }
         try {
             Object[] nv = ligne(SANS_LATERAL + "SELECT COUNT(*) FROM (" + NON_VENDUS + ") n",
                     ts(LocalDate.now().minusDays(Math.max(1, joursNonVendus))));
@@ -470,46 +480,65 @@ public class TableauBordServiceImpl implements TableauBordService {
     }
 
     private JSONObject alertesSansNonVendus(int moisPeremption, int joursRupture, int joursRenouvellement,
-            int joursSuggestion, String emplacementId) {
+            int joursSuggestion, String emplacementId, java.util.Set<String> off) {
         JSONObject o = new JSONObject();
         try {
-            o.put("ruptures", ruptures(joursRupture, emplacementId));
-            /* Meme lecture que la cloche et le pilotage (peremptionsProches), periode reglable. */
-            Object[] p = ligne(
-                    "SELECT COUNT(DISTINCT l.lg_FAMILLE_ID), COUNT(*), COALESCE(SUM(IFNULL(l.current_stock, l.int_NUMBER) * f.int_PAF), 0)"
-                            + PEREMPTIONS_FROM,
-                    Math.max(1, moisPeremption));
-            o.put("peremptions", new JSONObject().put("produits", n(at(p, 0))).put("lots", n(at(p, 1)))
-                    .put("valeurAchat", n(at(p, 2))).put("mois", moisPeremption));
-            Object[] s = ligne("SELECT COALESCE(SUM(CASE WHEN str_CATEGORIE = 'RESERVE' THEN 1 ELSE 0 END), 0),"
-                    + " COALESCE(SUM(CASE WHEN str_CATEGORIE = 'RAYON' THEN 1 ELSE 0 END), 0) FROM t_suggestion_reserve"
-                    + " WHERE str_STATUT IN ('A_TRAITER', 'EN_COURS') AND lg_EMPLACEMENT_ID = ?1", emplacementId);
-            o.put("suggestionsReserve", n(at(s, 0))).put("suggestionsRayon", n(at(s, 1)));
-            Object[] c = ligne(
-                    "SELECT COUNT(*) FROM t_suggestion_order WHERE str_STATUT = 'cloturee' AND dt_CLOTURE IS NOT NULL"
-                            + " AND dt_CLOTURE <= ?1",
-                    ts(LocalDateTime.now().minusDays(Math.max(0, joursSuggestion))));
-            o.put("suggestionsCommande", new JSONObject().put("cloturees", n(at(c, 0))).put("jours", joursSuggestion));
-            int renouv;
-            try {
-                renouv = renouvellementService.aRenouvelerSous(joursRenouvellement);
-            } catch (Exception e) {
-                LOG.log(Level.WARNING, "tableau de bord : renouvellements", e);
-                renouv = 0;
+            if (!off.contains("ruptures")) {
+                o.put("ruptures", ruptures(joursRupture, emplacementId));
             }
-            o.put("renouvellements", new JSONObject().put("patients", renouv).put("jours", joursRenouvellement));
-            /* retours du 22/11 (lot 10) : date du plus ancien, debut de la periode de la fenetre des avoirs en cours */
-            Object[] av = ligne("SELECT COUNT(*), DATE_FORMAT(MIN(p.dt_UPDATED), '%Y-%m-%d') FROM t_preenregistrement p"
-                    + " WHERE p.b_IS_AVOIR = 1 AND p.str_STATUT = 'is_Closed'"
-                    + " AND p.b_IS_CANCEL = 0 AND p.dt_CLOTURE_AVOIR IS NULL");
-            o.put("avoirs", n(at(av, 0)));
-            o.put("avoirsDepuis", at(av, 1) == null ? JSONObject.NULL : String.valueOf(at(av, 1)));
-            /* Retours du 06/10 : articles en stock negatif a l'emplacement (actifs). */
-            Object[] ng = ligne(
-                    "SELECT COUNT(*) FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
-                            + " WHERE s.lg_EMPLACEMENT_ID = ?1 AND s.int_NUMBER_AVAILABLE < 0 AND f.str_STATUT = 'enable'",
-                    emplacementId);
-            o.put("negatifs", n(at(ng, 0)));
+            if (!off.contains("peremptions")) {
+                /* Meme lecture que la cloche et le pilotage (peremptionsProches), periode reglable. */
+                Object[] p = ligne(
+                        "SELECT COUNT(DISTINCT l.lg_FAMILLE_ID), COUNT(*), COALESCE(SUM(IFNULL(l.current_stock, l.int_NUMBER) * f.int_PAF), 0)"
+                                + PEREMPTIONS_FROM,
+                        Math.max(1, moisPeremption));
+                o.put("peremptions", new JSONObject().put("produits", n(at(p, 0))).put("lots", n(at(p, 1)))
+                        .put("valeurAchat", n(at(p, 2))).put("mois", moisPeremption));
+            }
+            if (!off.contains("reserve") || !off.contains("rayon")) {
+                Object[] s = ligne("SELECT COALESCE(SUM(CASE WHEN str_CATEGORIE = 'RESERVE' THEN 1 ELSE 0 END), 0),"
+                        + " COALESCE(SUM(CASE WHEN str_CATEGORIE = 'RAYON' THEN 1 ELSE 0 END), 0) FROM t_suggestion_reserve"
+                        + " WHERE str_STATUT IN ('A_TRAITER', 'EN_COURS') AND lg_EMPLACEMENT_ID = ?1", emplacementId);
+                o.put("suggestionsReserve", n(at(s, 0))).put("suggestionsRayon", n(at(s, 1)));
+            }
+            if (!off.contains("commande")) {
+                Object[] c = ligne(
+                        "SELECT COUNT(*) FROM t_suggestion_order WHERE str_STATUT = 'cloturee' AND dt_CLOTURE IS NOT NULL"
+                                + " AND dt_CLOTURE <= ?1",
+                        ts(LocalDateTime.now().minusDays(Math.max(0, joursSuggestion))));
+                o.put("suggestionsCommande",
+                        new JSONObject().put("cloturees", n(at(c, 0))).put("jours", joursSuggestion));
+            }
+            if (!off.contains("renouvellements")) {
+                int renouv;
+                try {
+                    renouv = renouvellementService.aRenouvelerSous(joursRenouvellement);
+                } catch (Exception e) {
+                    LOG.log(Level.WARNING, "tableau de bord : renouvellements", e);
+                    renouv = 0;
+                }
+                o.put("renouvellements", new JSONObject().put("patients", renouv).put("jours", joursRenouvellement));
+            }
+            if (!off.contains("avoirs")) {
+                /*
+                 * retours du 22/11 (lot 10) : date du plus ancien, debut de la periode de la fenetre des avoirs en
+                 * cours
+                 */
+                Object[] av = ligne(
+                        "SELECT COUNT(*), DATE_FORMAT(MIN(p.dt_UPDATED), '%Y-%m-%d') FROM t_preenregistrement p"
+                                + " WHERE p.b_IS_AVOIR = 1 AND p.str_STATUT = 'is_Closed'"
+                                + " AND p.b_IS_CANCEL = 0 AND p.dt_CLOTURE_AVOIR IS NULL");
+                o.put("avoirs", n(at(av, 0)));
+                o.put("avoirsDepuis", at(av, 1) == null ? JSONObject.NULL : String.valueOf(at(av, 1)));
+            }
+            if (!off.contains("negatifs")) {
+                /* Retours du 06/10 : articles en stock negatif a l'emplacement (actifs). */
+                Object[] ng = ligne(
+                        "SELECT COUNT(*) FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
+                                + " WHERE s.lg_EMPLACEMENT_ID = ?1 AND s.int_NUMBER_AVAILABLE < 0 AND f.str_STATUT = 'enable'",
+                        emplacementId);
+                o.put("negatifs", n(at(ng, 0)));
+            }
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "tableau de bord : alertes", e);
             o.put("erreur", true);

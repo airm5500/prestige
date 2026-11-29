@@ -179,7 +179,9 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
 
     alertesPrefs: function () {
         /* retour du 22/11 (lot 9) : cr = periode des articles crees (jours) */
-        return Ext.apply({per: 6, rup: 7, ren: 7, sug: 2, nv: 30, cr: 30}, this.prefs.alertes || {});
+        /* plan du 29/11, point 4 : ev = periode des retours, annulations, ajustements et prix (jours), imp = seuil des
+         * impayes, off = alertes decochees (cles separees par des virgules) */
+        return Ext.apply({per: 6, rup: 7, ren: 7, sug: 2, nv: 30, cr: 30, ev: 7, imp: 3, off: ''}, this.prefs.alertes || {});
     },
 
     /* ------------------------------------------------------------------ construction */
@@ -966,6 +968,20 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         var menuOu = function (x) {
             return me.menu(x) ? 'data-menu="' + x + '"' : '';
         };
+        /* plan du 29/11, point 4 : une alerte decochee n'est ni lue par le serveur ni affichee */
+        var off = me.alertesDecochees(), vu = function (k) {
+            return off.indexOf(k) < 0;
+        };
+        var si = function (k, champ, html) {
+            return vu(k) && o[champ] !== undefined ? html() : '';
+        };
+        var ev = a.ev, j = function (n) {
+            return n === 1 ? 'aujourd\'hui' : 'ces <b>' + n + '</b> derniers jours';
+        };
+        var coches = me.ALERTES.map(function (x) {
+            return '<label class="tb-coche"><input type="checkbox" data-off="' + x[0] + '"' + (vu(x[0]) ? ' checked' : '') + '> ' + x[1] + '</label>';
+        }).join('');
+        var imp = o.impayes || {}, ip = imp.partielles || {};
         c.innerHTML = '<div class="tb-reglage' + (me.reglageOuvert ? ' ouvert' : '') + '">'
                 + '<label>Péremption sous <input type="number" min="1" max="24" value="' + a.per + '" data-p="per"> mois</label>'
                 + '<label>Ruptures vendues depuis <input type="number" min="1" max="90" value="' + a.rup + '" data-p="rup"> jours</label>'
@@ -973,27 +989,111 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 + '<label>Suggestions de commande clôturées depuis <input type="number" min="0" max="60" value="' + a.sug + '" data-p="sug"> jours</label>'
                 + '<label>Articles entrés non vendus depuis <input type="number" min="1" max="365" value="' + a.nv + '" data-p="nv"> jours</label>'
                 + '<label>Articles créés ces <input type="number" min="1" max="365" value="' + a.cr + '" data-p="cr"> derniers jours</label>'
+                + '<label>Retours, ventes annulées, ajustements, prix : ces <input type="number" min="1" max="365" value="' + a.ev + '" data-p="ev"> derniers jours</label>'
+                + '<label>Impayés : au moins <input type="number" min="1" max="99" value="' + a.imp + '" data-p="imp"> factures impayées</label>'
+                + '<div class="tb-reglage-titre">Alertes affichées (décochée : rien n\'est lu)</div><div class="tb-coches">' + coches + '</div>'
                 + '<div class="tb-note">Enregistré pour votre compte. La période des ruptures vaut aussi pour la tuile « Ruptures ».</div></div>'
-                + '<table>' + ligne('data-liste="ruptures"', 'Rupture', 'p-r', '<b>' + me.fmt(o.ruptures.produits) + '</b> produits à zéro, dont <b>' + me.fmt(o.ruptures.vendusRecemment)
-                        + '</b> vendus ces <b>' + a.rup + '</b> derniers jours')
-                + ligne('data-liste="peremptions"', 'Péremption', 'p-a', '<b>' + me.fmt(o.peremptions.lots) + '</b> lots périment sous <b>' + a.per + '</b> mois ('
-                        + (Math.round(o.peremptions.valeurAchat / 1e5) / 10).toLocaleString('fr-FR') + ' M)')
+                + '<table>' + si('ruptures', 'ruptures', function () {
+                    return ligne('data-liste="ruptures"', 'Rupture', 'p-r', '<b>' + me.fmt(o.ruptures.produits) + '</b> produits à zéro, dont <b>' + me.fmt(o.ruptures.vendusRecemment)
+                            + '</b> vendus ces <b>' + a.rup + '</b> derniers jours');
+                })
+                + si('peremptions', 'peremptions', function () {
+                    return ligne('data-liste="peremptions"', 'Péremption', 'p-a', '<b>' + me.fmt(o.peremptions.lots) + '</b> lots périment sous <b>' + a.per + '</b> mois ('
+                            + (Math.round(o.peremptions.valeurAchat / 1e5) / 10).toLocaleString('fr-FR') + ' M)');
+                })
                 /* demande 60 : compteurs absents de la reponse sans le droit « Voir les suggestions de reserve » */
-                + (o.suggestionsReserve === undefined ? '' : ligne(menuOu('reservemanager'), 'Sugg. réserve', 'p-b', '<b>' + me.fmt(o.suggestionsReserve) + '</b> suggestions de réserve à traiter'))
-                + (o.suggestionsRayon === undefined ? '' : ligne('data-liste="rayon"', 'Sugg. rayon', 'p-b', '<b>' + me.fmt(o.suggestionsRayon) + '</b> suggestions de rayon à traiter'))
-                + ligne(menuOu('i_sugg_manager'), 'Sugg. commande', 'p-v', '<b>' + me.fmt(o.suggestionsCommande.cloturees) + '</b> suggestions de commande clôturées depuis <b>'
-                        + a.sug + '</b> j, non commandées')
-                + ligne(menuOu('ordonnanceclient'), 'Renouvellement', 'p-g', '<b>' + me.fmt(o.renouvellements.patients) + '</b> ordonnances à renouveler sous <b>' + a.ren + '</b> j')
+                + si('reserve', 'suggestionsReserve', function () {
+                    return ligne(menuOu('reservemanager'), 'Sugg. réserve', 'p-b', '<b>' + me.fmt(o.suggestionsReserve) + '</b> suggestions de réserve à traiter');
+                })
+                + si('rayon', 'suggestionsRayon', function () {
+                    return ligne('data-liste="rayon"', 'Sugg. rayon', 'p-b', '<b>' + me.fmt(o.suggestionsRayon) + '</b> suggestions de rayon à traiter');
+                })
+                + si('commande', 'suggestionsCommande', function () {
+                    return ligne(menuOu('i_sugg_manager'), 'Sugg. commande', 'p-v', '<b>' + me.fmt(o.suggestionsCommande.cloturees) + '</b> suggestions de commande clôturées depuis <b>'
+                            + a.sug + '</b> j, non commandées');
+                })
+                + si('renouvellements', 'renouvellements', function () {
+                    return ligne(menuOu('ordonnanceclient'), 'Renouvellement', 'p-g', '<b>' + me.fmt(o.renouvellements.patients) + '</b> ordonnances à renouveler sous <b>' + a.ren + '</b> j');
+                })
                 /* retours du 22/11 (lot 10) : les avoirs en cours s'ouvrent dans une fenetre, au-dessus du tableau de bord */
-                + ligne(me.menu('venteavoirmanager') ? 'data-avoirs="' + me.esc(o.avoirsDepuis || '') + '"' : '', 'Avoirs', 'p-a', '<b>' + me.fmt(o.avoirs) + '</b> ventes en avoir en cours')
-                + ligne('data-liste="negatifs"', 'Stock négatif', 'p-r', '<b>' + me.fmt(o.negatifs) + '</b> articles en stock négatif')
+                + si('avoirs', 'avoirs', function () {
+                    return ligne(me.menu('venteavoirmanager') ? 'data-avoirs="' + me.esc(o.avoirsDepuis || '') + '"' : '', 'Avoirs', 'p-a', '<b>' + me.fmt(o.avoirs) + '</b> ventes en avoir en cours');
+                })
+                + si('negatifs', 'negatifs', function () {
+                    return ligne('data-liste="negatifs"', 'Stock négatif', 'p-r', '<b>' + me.fmt(o.negatifs) + '</b> articles en stock négatif');
+                })
                 /* retours du 06/10 (4) : articles commandes (entres en stock) et jamais vendus depuis */
-                + ligne('data-liste="nonvendus"', 'Entrés non vendus', 'p-a', '<b>' + me.fmt((o.nonVendus || {}).produits || 0) + '</b> articles entrés depuis <b>'
-                        + a.nv + '</b> j et pas vendus depuis')
+                + si('nonvendus', 'nonVendus', function () {
+                    return ligne('data-liste="nonvendus"', 'Entrés non vendus', 'p-a', '<b>' + me.fmt((o.nonVendus || {}).produits || 0) + '</b> articles entrés depuis <b>'
+                            + a.nv + '</b> j et pas vendus depuis');
+                })
                 /* retour du 22/11 (lot 9) : articles crees sur la periode, liste et impression au clic */
-                + (o.crees === undefined ? '' : ligne('data-liste="crees"', 'Articles créés', 'p-v', '<b>' + me.fmt(o.crees.produits || 0) + '</b> articles créés ces <b>'
-                        + (o.crees.jours || a.cr) + '</b> derniers jours')) + '</table>'
-                + '<div class="tb-note" style="margin-top:6px">Ruptures, péremptions, rayon, stock négatif, entrés non vendus, articles créés : clic → liste des produits. Autres lignes : ouvre le menu.</div>';
+                + si('crees', 'crees', function () {
+                    return ligne('data-liste="crees"', 'Articles créés', 'p-v', '<b>' + me.fmt(o.crees.produits || 0) + '</b> articles créés ces <b>'
+                            + (o.crees.jours || a.cr) + '</b> derniers jours');
+                })
+                /* plan du 29/11, point 4 : clic → detail groupe, consultable et imprimable */
+                + si('retours', 'retours', function () {
+                    return ligne('data-evt="retours"', 'Retours fourn.', 'p-a', '<b>' + me.fmt(o.retours.nombre) + '</b> retours fournisseurs sur <b>' + me.fmt(o.retours.bl)
+                            + '</b> BL ' + j(ev) + ' (' + me.fmt(o.retours.quantite) + ' unités)');
+                })
+                + si('annulees', 'annulees', function () {
+                    return ligne('data-evt="annulees"', 'Ventes annulées', 'p-r', '<b>' + me.fmt(o.annulees.nombre) + '</b> ventes annulées ' + j(ev) + ' (' + me.fmt(o.annulees.montant) + ')');
+                })
+                + si('ajustements', 'ajustements', function () {
+                    return ligne('data-evt="ajustements"', 'Ajustements', 'p-b', '<b>' + me.fmt(o.ajustements.nombre) + '</b> ajustements ' + j(ev) + ' (' + me.fmt(o.ajustements.lignes) + ' lignes)');
+                })
+                + si('prix', 'prix', function () {
+                    return ligne('data-evt="prix"', 'Prix modifiés', 'p-v', '<b>' + me.fmt(o.prix.nombre) + '</b> modifications de prix ' + j(ev) + ' (' + me.fmt(o.prix.produits) + ' produits)');
+                })
+                + si('impayes', 'impayes', function () {
+                    return ligne('data-evt="impayes"', 'Impayés', 'p-r', '<b>' + me.fmt(imp.organismes) + '</b> organismes avec au moins <b>' + (imp.seuil || a.imp) + '</b> factures impayées (<b>'
+                            + me.fmt(imp.factures) + '</b> factures, reste ' + me.fmt(imp.montant) + ')' + (ip.factures ? ' ; <b>' + me.fmt(ip.factures) + '</b> réglées en partie : réglé '
+                            + me.fmt(ip.regle) + ', reste ' + me.fmt(ip.reste) : ''));
+                }) + '</table>'
+                + (off.length ? '<div class="tb-note" style="margin-top:6px">' + off.length + ' alerte(s) masquée(s) : <span class="tb-lien" data-periodes>Réglages</span>.</div>' : '')
+                + '<div class="tb-note" style="margin-top:6px">Ruptures, péremptions, rayon, stock négatif, entrés non vendus, articles créés, retours, ventes annulées, ajustements, prix, impayés : clic → liste. Autres lignes : ouvre le menu.</div>';
+    },
+
+    /** Plan du 29/11, point 4 : les alertes que l'on peut cocher ou decocher (cle, libelle), ordre de la carte. */
+    ALERTES: [['ruptures', 'Ruptures'], ['peremptions', 'Péremptions'], ['reserve', 'Sugg. réserve'], ['rayon', 'Sugg. rayon'], ['commande', 'Sugg. commande'],
+        ['renouvellements', 'Renouvellements'], ['avoirs', 'Avoirs'], ['negatifs', 'Stock négatif'], ['nonvendus', 'Entrés non vendus'], ['crees', 'Articles créés'],
+        ['retours', 'Retours fournisseurs'], ['annulees', 'Ventes annulées'], ['ajustements', 'Ajustements'], ['prix', 'Modifications de prix'], ['impayes', 'Factures impayées']],
+
+    alertesDecochees: function () {
+        var s = this.alertesPrefs().off || '';
+        return s ? s.split(',') : [];
+    },
+
+    /** Plan du 29/11, point 4 : detail groupe d'une nouvelle alerte (fenetre, impression de la liste complete). */
+    listeEvenements: function (type) {
+        var me = this, a = me.alertesPrefs(), p = {type: type, ev: a.ev, imp: a.imp};
+        me.lire('../api/v1/tableau-bord/alertes/evenements', p, function (o) {
+            if (!o || !o.success) {
+                me.fenetre('Alerte', '<div class="tb-attente">Liste indisponible.</div>');
+                return;
+            }
+            var col = o.colonnes || [], dr = o.droite || [];
+            var entete = '<tr>' + col.map(function (x, i) {
+                return '<th' + (dr[i] ? ' class="tb-n"' : '') + (i === 1 ? ' style="width:30%"' : '') + '>' + me.esc(x) + '</th>';
+            }).join('') + '</tr>';
+            var cellule = function (v, i) {
+                return '<td class="' + (dr[i] ? 'tb-n' : 'tb-nom1') + '"' + (dr[i] ? '' : ' title="' + me.esc(v) + '"') + '>' + (typeof v === 'number' ? me.fmt(v) : me.esc(v)) + '</td>';
+            };
+            var html = (o.groupes || []).map(function (g) {
+                return '<div class="tb-groupe" data-groupe="' + me.esc(g.cle) + '"><div class="tb-groupe-titre">' + me.esc(g.titre) + ' <span class="tb-note">(' + g.nombreLignes + ' ligne'
+                        + (g.nombreLignes > 1 ? 's' : '') + ')</span></div><table class="tb-fixe">' + entete + g.lignes.map(function (l) {
+                    return '<tr>' + l.cellules.map(cellule).join('') + '</tr>';
+                }).join('') + '</table></div>';
+            }).join('');
+            var compte = type === 'impayes' ? o.nombreGroupes + ' organisme(s)' : o.nombreGroupes + (type === 'retours' ? ' BL' : type === 'annulees' ? ' vente(s)' : type === 'ajustements' ? ' ajustement(s)' : ' groupe(s)')
+                    + ', ' + o.nombreLignes + ' ligne(s)';
+            var periode = type === 'impayes' ? 'au moins ' + o.seuil + ' factures impayées' : (o.jours === 1 ? 'aujourd\'hui' : 'ces ' + o.jours + ' derniers jours');
+            var tronque = type !== 'impayes' && o.nombreLignes >= 2000;
+            me.fenetre(o.titre + ' — ' + periode + ' (' + compte + ')', (html || '<div class="tb-attente">Aucune ligne.</div>')
+                    + (tronque ? '<div class="tb-note" style="margin-top:8px">Les 2 000 premières lignes ; l\'impression donne la liste complète.</div>' : ''),
+                    null, '../api/v1/tableau-bord/alertes/evenements/pdf?' + Ext.Object.toQueryString(p), 980);
+        });
     },
 
     /* --- carte d'affluence (retour du 24/10) : ventes par jour et par heure, semaine choisie avec ◀ ▶ */
@@ -1403,7 +1503,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
 
     /* ------------------------------------------------------------------ fenetres de consultation */
 
-    fenetre: function (titre, html, menu, imprimer) {
+    fenetre: function (titre, html, menu, imprimer, largeur) {
         var me = this;
         var pied = menu && me.menu(menu.xtype) ? [{text: menu.texte, cls: 'fen-btn-principal', handler: function (b) {
                     b.up('window').close();
@@ -1420,7 +1520,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 b.up('window').close();
             }});
         Ext.create('Ext.window.Window', {
-            title: titre, modal: true, width: Math.min(760, Ext.getBody().getViewSize().width - 40), maxHeight: Ext.getBody().getViewSize().height - 80,
+            title: titre, modal: true, width: Math.min(largeur || 760, Ext.getBody().getViewSize().width - 40), maxHeight: Ext.getBody().getViewSize().height - 80,
             autoScroll: true, bodyPadding: 12, cls: 'tb-fenetre fen-theme', html: '<div class="tb tb-dans-fenetre">' + html + '</div>', buttons: pied
         }).show();
     },
@@ -1666,6 +1766,19 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 me.prefs.cmp = t.checked;
                 me.enregistrerPreferences();
                 me.tracerCourbe();
+            } else if (t.hasAttribute('data-off')) {
+                /* plan du 29/11, point 4 : alerte cochee / decochee, la carte est relue sans elle */
+                var ao = me.alertesPrefs(), k = t.getAttribute('data-off'), l = me.alertesDecochees().filter(function (x) {
+                    return x !== k;
+                });
+                if (!t.checked) {
+                    l.push(k);
+                }
+                ao.off = l.join(',');
+                me.prefs.alertes = ao;
+                me.enregistrerPreferences();
+                me.reglageOuvert = true;
+                me.chargerCarte('alertes');
             } else if (t.hasAttribute('data-p')) {
                 var a = me.alertesPrefs(), v = parseInt(t.value, 10);
                 if (isNaN(v) || v < 0) {
@@ -1796,6 +1909,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             }
             if ((x = cible('[data-recharger]'))) {
                 me.chargerCarte(x.getAttribute('data-recharger'), true);
+                return;
+            }
+            if ((x = cible('[data-evt]'))) {
+                me.listeEvenements(x.getAttribute('data-evt'));
                 return;
             }
             if ((x = cible('[data-liste]'))) {

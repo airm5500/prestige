@@ -48,6 +48,13 @@ public interface TableauBordService {
     JSONObject alertes(int moisPeremption, int joursRupture, int joursRenouvellement, int joursSuggestion,
             int joursNonVendus, String emplacementId);
 
+    /**
+     * Plan du 29/11, point 4 : les alertes decochees ne sont pas lues (cles de AlertesEvenements.CLES) ; leur champ est
+     * absent de la reponse. Ensemble vide : memes lectures que la methode precedente.
+     */
+    JSONObject alertes(int moisPeremption, int joursRupture, int joursRenouvellement, int joursSuggestion,
+            int joursNonVendus, String emplacementId, java.util.Set<String> decochees);
+
     JSONObject alerteListe(String type, int moisPeremption, int joursRupture, int joursNonVendus, String emplacementId,
             int limite);
 
