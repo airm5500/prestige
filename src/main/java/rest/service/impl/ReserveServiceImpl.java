@@ -266,8 +266,9 @@ public class ReserveServiceImpl implements ReserveService {
                 + "COALESCE(MAX(fs.int_NUMBER_AVAILABLE), 0) AS stock_rayon, "
                 + "COALESCE(MAX(tsf.int_NUMBER), 0) AS stock_reserve, "
                 + "COALESCE(f.int_SEUIL_RESERVE, 0) AS seuil_reserve, " + "f.int_SEUIL_MINI_RAYON AS seuil_mini, "
-                + "COALESCE(f.int_PAF, 0) AS paf, " + "COALESCE(f.int_PRICE, 0) AS prix "
-                + "FROM t_type_stock_famille tsf " + "JOIN t_famille f ON f.lg_FAMILLE_ID = tsf.lg_FAMILLE_ID "
+                + "COALESCE(f.int_PAF, 0) AS paf, " + "COALESCE(f.int_PRICE, 0) AS prix, "
+                + "f.str_CODE_GEO_ARTICLE_RESERVE AS code_geo_reserve " + "FROM t_type_stock_famille tsf "
+                + "JOIN t_famille f ON f.lg_FAMILLE_ID = tsf.lg_FAMILLE_ID "
                 + "LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID "
                 + "LEFT JOIN t_famille_stock fs ON fs.lg_FAMILLE_ID = tsf.lg_FAMILLE_ID "
                 + "  AND fs.lg_EMPLACEMENT_ID = tsf.lg_EMPLACEMENT_ID AND fs.str_STATUT = 'enable' "
@@ -276,7 +277,7 @@ public class ReserveServiceImpl implements ReserveService {
                 + "AND f.int_SEUIL_MINI_RAYON IS NOT NULL "
                 + "AND (f.str_NAME LIKE ?2 OR f.str_DESCRIPTION LIKE ?2 OR f.int_CIP LIKE ?2) "
                 + "GROUP BY f.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, f.str_DESCRIPTION, z.str_LIBELLEE, "
-                + "f.int_SEUIL_RESERVE, f.int_SEUIL_MINI_RAYON, f.int_PAF, f.int_PRICE "
+                + "f.int_SEUIL_RESERVE, f.int_SEUIL_MINI_RAYON, f.int_PAF, f.int_PRICE, f.str_CODE_GEO_ARTICLE_RESERVE "
                 + "HAVING stock_rayon <= seuil_mini AND stock_reserve > 0 "
                 + "AND LEAST(stock_reserve, GREATEST(0, seuil_reserve - stock_rayon)) > 0 "
                 + "ORDER BY f.str_DESCRIPTION ASC");
@@ -297,6 +298,7 @@ public class ReserveServiceImpl implements ReserveService {
             json.put("str_NAME", row[2] != null ? String.valueOf(row[2]) : "");
             json.put("str_DESCRIPTION", row[3] != null ? String.valueOf(row[3]) : "");
             json.put("lg_ZONE_GEO_ID", row[4] != null ? String.valueOf(row[4]) : "");
+            json.put(CODE_GEO_RESERVE, codeGeoReserve(row[11] != null ? String.valueOf(row[11]) : null));
             json.put("int_STOCK_RAYON", stockRayon);
             json.put("int_STOCK_RESERVE", stockReserve);
             json.put("int_SEUIL_RESERVE", seuilReserve);
@@ -1456,6 +1458,7 @@ public class ReserveServiceImpl implements ReserveService {
         json.put("str_NAME", f.getStrNAME());
         json.put("str_DESCRIPTION", f.getStrDESCRIPTION());
         json.put("lg_ZONE_GEO_ID", zoneLibelle(f));
+        json.put(CODE_GEO_RESERVE, codeGeoReserve(f.getStrCODEGEOARTICLERESERVE()));
         json.put("int_STOCK_RAYON", stockRayon);
         json.put("int_STOCK_RESERVE", stockReserve);
         json.put("int_SEUIL_RESERVE", nz(f.getIntSEUILRESERVE()));
@@ -1609,7 +1612,18 @@ public class ReserveServiceImpl implements ReserveService {
         }
     }
 
-    private String zoneLibelle(TFamille f) {
+    /**
+     * Demande 74 des applications (29/11) : emplacement du produit dans la RESERVE (fiche article,
+     * {@code t_famille.str_CODE_GEO_ARTICLE_RESERVE}, V6.9.78), a cote de la zone du rayon ({@code lg_ZONE_GEO_ID}),
+     * pour afficher les deux bouts du mouvement (« Reserve : R-03 -> Rayon : A12 »). Vide si la fiche ne le porte pas.
+     */
+    public static final String CODE_GEO_RESERVE = "str_CODE_GEO_ARTICLE_RESERVE";
+
+    static String codeGeoReserve(String valeur) {
+        return valeur == null ? "" : valeur.trim();
+    }
+
+    static String zoneLibelle(TFamille f) {
         try {
             return f.getLgZONEGEOID() != null ? f.getLgZONEGEOID().getStrLIBELLEE() : "";
         } catch (Exception e) {

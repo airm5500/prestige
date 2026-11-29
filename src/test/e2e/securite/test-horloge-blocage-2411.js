@@ -97,6 +97,12 @@ async function cas(b, p, nom, reglages, attendu) {
   /* verrou du serveur */
   let w = await ecrire(p);
   ok(nom + ' : écriture refusée par le serveur (423)', w.statut === 423 && /heure du serveur/.test(w.corps), w.statut + ' ' + w.corps.slice(0, 120));
+  /* demande 73 (25/11) : message pour les applications, sans action propre au web ; msg du web inchangé */
+  let c423 = {}; try { c423 = JSON.parse(w.corps); } catch (e) { /* corps illisible */ }
+  ok(nom + ' : 423 : msgAppli pour les applications, sans « Mettre à jour » ; msg du web inchangé',
+    c423.msgAppli === 'Opération refusée : l\'heure du serveur Prestige est fausse. Demandez à l\'administrateur de la remettre à l\'heure.'
+    && c423.msg === 'Opération refusée : l\'heure du serveur est fausse. Faites « Mettre à jour » ou appelez l\'administrateur pour remettre l\'heure dans Windows.'
+    && Object.keys(c423).sort().join(',') === 'horlogeBloquee,msg,msgAppli,success', w.corps.slice(0, 400));
   await p.evaluate(() => { const x = document.getElementById('phb-voile'); x.parentNode.removeChild(x); });
   w = await ecrire(p);
   ok(nom + ' : fenêtre retirée du navigateur, écriture toujours refusée', w.statut === 423, String(w.statut));
