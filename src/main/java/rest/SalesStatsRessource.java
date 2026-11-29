@@ -907,8 +907,8 @@ public class SalesStatsRessource {
     // =============================================================================================
 
     /** En-tetes du registre, partages par l'edition PDF et l'export Excel. */
-    private static final String[] ENTETES_ORDONNANCIER = { "Date", "Heure", "Référence", "Client", "Médecin",
-            "N° ordre", "CIP", "Produit", "Tableau", "Motif", "Qté", "Montant", "Vendeur" };
+    private static final String[] ENTETES_ORDONNANCIER = { "N° registre", "Date", "Heure", "Référence", "Client",
+            "Médecin", "N° ordre", "CIP", "Produit", "Tableau", "Motif", "Qté", "Montant", "Vendeur" };
 
     /**
      * Le registre mis a plat : une ligne par produit delivre, et non par vente.
@@ -940,6 +940,7 @@ public class SalesStatsRessource {
                 ligne.setQuantite(detail.getIntQUANTITY() != null ? detail.getIntQUANTITY() : 0);
                 ligne.setMontant(detail.getIntPRICE() != null ? detail.getIntPRICE() : 0);
                 ligne.setVendeur(StringUtils.defaultString(vente.getUserVendeurName()));
+                ligne.setNumeroRegistre(vente.getNumeroRegistre() != null ? vente.getNumeroRegistre().toString() : "");
                 lignes.add(ligne);
             }
         }
@@ -1186,6 +1187,55 @@ public class SalesStatsRessource {
                 .header("content-disposition", "attachment; filename = " + nomFichier).build();
     }
 
+    @EJB
+    private rest.service.impl.RegistreOrdonnancier registreOrdonnancier;
+
+    /** Plan du 29/11, point 14 : numero propose pour la prochaine vente du registre (plus grand + 1). */
+    @GET
+    @Path("ventesordonnanciers/registre/suivant")
+    public Response numeroRegistreSuivant() {
+        if (servletRequest.getSession().getAttribute(Constant.AIRTIME_USER) == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        return Response.ok().entity(
+                new JSONObject().put("success", true).put("suivant", registreOrdonnancier.numeroSuivant()).toString())
+                .build();
+    }
+
+    /**
+     * Plan du 29/11, point 14 : saisit (ou retire, numero vide) le numero du registre d'une vente. Refus (numero deja
+     * pris, saisie invalide, vente hors registre) : 400 avec le motif, rien n'est enregistre.
+     */
+    @PUT
+    @Path("ventesordonnanciers/{venteId}/registre")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response saisirNumeroRegistre(@PathParam("venteId") String venteId, String corps) {
+        TUser user = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        String saisie;
+        try {
+            Object n = new JSONObject(StringUtils.defaultIfBlank(corps, "{}")).opt("numero");
+            saisie = n == null || JSONObject.NULL.equals(n) ? "" : n.toString();
+        } catch (Exception e) {
+            saisie = "?";
+        }
+        JSONObject r;
+        try {
+            r = registreOrdonnancier.enregistrer(venteId, saisie, user.getLgUSERID());
+        } catch (javax.ejb.EJBException e) {
+            // saisie simultanee du meme numero sur deux postes : la cle unique a refuse la seconde
+            r = new JSONObject().put("success", false).put("msg",
+                    "Ce numéro vient d'être pris sur un autre poste : saisissez-en un autre.");
+        }
+        return Response.status(r.optBoolean("success") ? 200 : 400).entity(r.toString()).build();
+    }
+
     @GET
     @Path("ventesordonnanciers/pdf")
     public Response imprimerOrdonnancier(@QueryParam(value = "dtStart") String dtStart,
@@ -1202,7 +1252,8 @@ public class SalesStatsRessource {
         java.util.Map<String, Object> parametres = reportUtil.officineData(user);
         parametres.put("P_H_CLT_INFOS", "ORDONNANCIER");
         parametres.put("P_PERIODE", sousTitreOrdonnancier(dtStart, dtEnd, query, lignes.size(), nbVentes));
-        String url = reportUtil.buildReport(parametres, "ordonnancier", lignes);
+        // plan du 29/11, point 14 : modele avec la colonne « N° registre » (l'ancien ordonnancier.jrxml du poste reste)
+        String url = reportUtil.buildReport(parametres, "ordonnancier_registre", lignes, "ordonnancier");
         // buildReport rend l'URL attendue meme quand l'edition a echoue : il journalise l'erreur et
         // continue. Annoncer un succes sur cette seule foi enverrait l'utilisateur ouvrir un fichier
         // qui n'existe pas. On verifie donc que le PDF a bien ete ecrit.
@@ -1226,6 +1277,7 @@ public class SalesStatsRessource {
                 + StringUtils.defaultString(dtEnd);
         byte[] data = excelExportService.createExcelReport(titre, ENTETES_ORDONNANCIER, lignes, (row, ligne) -> {
             int col = 0;
+            row.createCell(col++).setCellValue(ligne.getNumeroRegistre());
             row.createCell(col++).setCellValue(ligne.getDate());
             row.createCell(col++).setCellValue(ligne.getHeure());
             row.createCell(col++).setCellValue(ligne.getReference());

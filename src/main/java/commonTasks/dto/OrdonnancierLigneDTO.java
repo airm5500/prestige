@@ -29,6 +29,16 @@ public class OrdonnancierLigneDTO implements Serializable {
     private Integer quantite = 0;
     private Integer montant = 0;
     private String vendeur = "";
+    /** Plan du 29/11, point 14 : numero du registre de la vente, vide si non saisi. */
+    private String numeroRegistre = "";
+
+    public String getNumeroRegistre() {
+        return numeroRegistre;
+    }
+
+    public void setNumeroRegistre(String numeroRegistre) {
+        this.numeroRegistre = numeroRegistre;
+    }
 
     public String getDate() {
         return date;

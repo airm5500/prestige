@@ -229,6 +229,12 @@ Ext.define('testextjs.model.caisse.Vente', {
             type: 'string'
         },
         {
+            /* plan du 29/11, point 14 : numero du registre de l'ordonnancier (null si non saisi) */
+            name: 'numeroRegistre',
+            type: 'int',
+            useNull: true
+        },
+        {
             name: 'medecinId',
             type: 'string'
         },

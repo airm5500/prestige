@@ -71,6 +71,39 @@ public class OrdonnancierJrxmlTest {
         }
     }
 
+    /**
+     * Plan du 29/11, point 14 : le modele avec la colonne « N° reg. » se compile et porte le numero de chaque vente.
+     */
+    @Test
+    public void modeleRegistreSeCompileEtPorteLeNumero() throws Exception {
+        try (InputStream in = getClass().getResourceAsStream("/reports/ordonnancier_registre.jrxml")) {
+            assertNotNull(in, "modele absent des ressources");
+            JasperReport rapport = JasperCompileManager.compileReport(in);
+            Map<String, Object> parametres = new HashMap<>();
+            parametres.put("P_H_INSTITUTION", "PHARMACIE TEST");
+            parametres.put("P_PRINTED_BY", "E2E");
+            parametres.put("P_PERIODE", "Du 2026-11-29 au 2026-11-29");
+            List<OrdonnancierLigneDTO> lignes = new ArrayList<>();
+            OrdonnancierLigneDTO a = ligne("PRODUIT REG A", "A", "Ordonnancier");
+            a.setNumeroRegistre("4817");
+            OrdonnancierLigneDTO b = ligne("PRODUIT REG B", "", "Sensible");
+            b.setNumeroRegistre("");
+            lignes.add(a);
+            lignes.add(b);
+            JasperPrint impression = JasperFillManager.fillReport(rapport, parametres,
+                    new JRBeanCollectionDataSource(lignes));
+            assertEquals(1, impression.getPages().size());
+            StringBuilder sb = new StringBuilder();
+            impression.getPages().get(0).getElements().forEach(e -> ajouter(e, sb));
+            String texte = sb.toString();
+            assertTrue(texte.contains("N° reg."), "en-tete attendu : " + texte);
+            assertTrue(texte.contains("4817"), "numero du registre attendu : " + texte);
+            assertTrue(texte.contains("Motif") && texte.contains("Tabl.") && texte.contains("N° ordre"),
+                    "les colonnes d'avant restent : " + texte);
+            assertTrue(texte.contains("PRODUIT REG A") && texte.contains("PRODUIT REG B"), texte);
+        }
+    }
+
     private static void ajouter(net.sf.jasperreports.engine.JRPrintElement e, StringBuilder sb) {
         if (e instanceof net.sf.jasperreports.engine.JRPrintText) {
             sb.append(((net.sf.jasperreports.engine.JRPrintText) e).getFullText()).append('\n');

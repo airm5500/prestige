@@ -57,10 +57,21 @@ Ext.define('testextjs.controller.OrdonnancierCtrl', {
                 select: this.doSearch
             },
             'ordonnancier #grilleRegistre': {
-                viewready: this.doInitStore
+                viewready: this.doInitStore,
+                /* plan du 29/11, point 14 : N° du registre saisi dans la cellule */
+                beforeedit: this.avantSaisieRegistre,
+                edit: this.saisieRegistre,
+                canceledit: this.annulationSaisieRegistre
             },
             'ordonnancier #grilleRegistre actioncolumn': {
                 voirDetail: this.doVoirDetail
+            },
+            'ordonnancier #saisieNumeroRegistre': {
+                specialkey: function (champ, e) {
+                    if (e.getKey() === e.ENTER || e.getKey() === e.TAB) {
+                        this.registreValide = true;
+                    }
+                }
             },
             'ordonnancier #ongletsOrdonnancier': {
                 tabchange: this.surChangementOnglet
@@ -544,8 +555,104 @@ Ext.define('testextjs.controller.OrdonnancierCtrl', {
     },
     doInitStore: function () {
         var me = this;
+        me.getOrdonnancierGrid().getStore().on('load', me.chargerRegistreSuivant, me);
         me.doSearch();
-       
+
+    },
+
+    /* plan du 29/11, point 14 : numero propose = plus grand du registre + 1 */
+    chargerRegistreSuivant: function () {
+        var me = this;
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/ventestats/ventesordonnanciers/registre/suivant',
+            success: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true);
+                if (r && r.success) {
+                    me.registreSuivant = r.suivant;
+                }
+            }
+        });
+    },
+
+    etatRegistre: function (texte, erreur) {
+        var t = this.getOrdonnancier() && this.getOrdonnancier().down('#etatRegistre');
+        if (t) {
+            t.setText('<span style="color:' + (erreur ? '#C62828;font-weight:bold' : '#2E7D32') + '">'
+                    + Ext.String.htmlEncode(texte) + '</span>');
+        }
+    },
+
+    avantSaisieRegistre: function (editeur, ctx) {
+        var me = this;
+        if (ctx.field !== 'numeroRegistre') {
+            return false;
+        }
+        me.registreValide = false;
+        if (me.registreRepris !== undefined) {
+            /* refus du serveur : la saisie revient telle quelle, motif sous la cellule */
+            ctx.value = me.registreRepris;
+        } else if (ctx.value === null || ctx.value === undefined || ctx.value === '') {
+            if (me.registreSuivant) {
+                ctx.value = String(me.registreSuivant);
+            }
+        } else {
+            ctx.value = String(ctx.value);
+        }
+        return true;
+    },
+
+    annulationSaisieRegistre: function () {
+        this.registreValide = false;
+        delete this.registreRepris;
+    },
+
+    saisieRegistre: function (editeur, ctx) {
+        var me = this, rec = ctx.record;
+        var saisie = Ext.String.trim(ctx.value === null || ctx.value === undefined ? '' : String(ctx.value));
+        var avant = ctx.originalValue === null || ctx.originalValue === undefined ? '' : String(ctx.originalValue);
+        var valide = me.registreValide;
+        me.registreValide = false;
+        delete me.registreRepris;
+        /* la cellule reprend sa valeur ; elle ne change qu'apres l'accord du serveur */
+        rec.reject();
+        if (!valide || saisie === avant) {
+            /* clic ailleurs, ou rien de change : rien n'est enregistre */
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'PUT',
+            url: '../api/v1/ventestats/ventesordonnanciers/' + encodeURIComponent(rec.get('lgPREENREGISTREMENTID'))
+                    + '/registre',
+            jsonData: {numero: saisie},
+            success: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!r.success) {
+                    me.etatRegistre(r.msg || 'Enregistrement impossible.', true);
+                    return;
+                }
+                rec.set('numeroRegistre', r.numero === null || r.numero === undefined ? null : r.numero);
+                rec.commit();
+                me.registreSuivant = r.suivant;
+                me.etatRegistre(r.numero ? 'N° ' + r.numero + ' enregistré pour la vente ' + rec.get('strREF')
+                        + '. Suivant proposé : ' + r.suivant + '.' : 'N° du registre retiré de la vente '
+                        + rec.get('strREF') + '.', false);
+            },
+            failure: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true) || {};
+                var motif = r.msg || 'Enregistrement impossible.';
+                me.etatRegistre(motif, true);
+                /* la cellule se rouvre avec la saisie refusee et son motif */
+                var grille = me.getOrdonnancierGrid();
+                me.registreRepris = saisie;
+                grille.getPlugin('saisieRegistre').startEdit(rec, grille.down('#colonneRegistre'));
+                delete me.registreRepris;
+                var champ = grille.down('#saisieNumeroRegistre');
+                if (champ) {
+                    champ.markInvalid(motif);
+                }
+            }
+        });
     },
     
     doSearch: function () {
