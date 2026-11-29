@@ -492,6 +492,7 @@ Ext.application({
         'testextjs.view.configmanagement.tableau.action.add',
         //DCI      
         'testextjs.view.configmanagement.dci.DciManager',
+        'testextjs.view.configmanagement.dci.DciOnglets',
         'testextjs.model.Dci',
         'testextjs.view.configmanagement.dci.action.add',
 
