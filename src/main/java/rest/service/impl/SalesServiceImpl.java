@@ -6341,7 +6341,8 @@ public class SalesServiceImpl implements SalesService {
         query.setParameter("emplacement", emplacement.getLgEMPLACEMENTID());
         query.setParameter("devis", devis);
         query.setLockMode(LockModeType.PESSIMISTIC_WRITE);
-        query.setHint("eclipselink.refresh", "true");
+        // J28-7 : l'indication EclipseLink « refresh » etait ignoree par Hibernate (journalisee a chaque vente) ;
+        // le verrou PESSIMISTIC_WRITE ci-dessus reste la garde du compteur.
         List<Reference> l = query.getResultList();
         return l.isEmpty() ? Optional.empty() : Optional.of(l.get(0));
     }

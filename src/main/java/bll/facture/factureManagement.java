@@ -824,9 +824,9 @@ public class factureManagement extends bll.bllBase {
                     .setParameter(1, commonparameter.statut_is_Closed).setParameter(2, dt_debut).setParameter(3, dt_fin)
                     .setParameter(4, lg_tiers_payant_id).setParameter(5, commonparameter.UNPAID)
                     .setParameter(6, lg_CLIENT_ID).setParameter(7, lg_TYPE_TIERS_PAYANT_ID)
-                    // Donnees relues depuis la base en UNE fois : remplace le refresh applique
-                    // bon par bon (un aller-retour SQL par bon), pour la meme fraicheur.
-                    .setHint("eclipselink.refresh", true).getResultList();
+                    // J28-7 : l'indication EclipseLink « refresh » posee ici etait ignoree par Hibernate (et
+                    // journalisee a chaque appel) ; retiree, rien ne change a la lecture.
+                    .getResultList();
 
         } catch (Exception e) {
             e.printStackTrace();

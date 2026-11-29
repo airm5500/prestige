@@ -102,7 +102,7 @@
         dtDEBUT = date.stringToDate(dt_DEBUT, date.formatterMysqlShort);
         Odate = date.DateToString(dtDEBUT, date.formatterMysqlShort2); 
     }
-      dtDEBUT = date.getDate(Odate, "00:00");
+      dtDEBUT = util.JourHeure.date(Odate, "00:00");
     if (dt_FIN.equalsIgnoreCase("") || dt_FIN == null) {
         dtFin = new Date();
         Odate = date.DateToString(dtFin, date.formatterMysqlShort2);
@@ -110,7 +110,7 @@
         dtFin = date.stringToDate(dt_FIN, date.formatterMysqlShort);
         Odate = date.DateToString(dtFin, date.formatterMysqlShort2);
     }
-    dtFin = date.getDate(Odate, "23:59");
+    dtFin = util.JourHeure.date(Odate, "23:59");
     
     new logger().OCategory.info("search_value  = " + search_value + "   dt_FIN  " + dt_FIN + "  dt_DEBUT  " + dt_DEBUT + " lg_COMPTE_CLIENT_ID " + lg_COMPTE_CLIENT_ID + "dtDEBUT:" + dtDEBUT+ " dtFin:" + dtFin);
     

@@ -4418,7 +4418,7 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                 OdateFin = date.DateToString(dt_Date_Fin, date.formatterMysqlShort2);
             }
 
-            dt_Date_Fin = date.getDate(OdateFin, "23:59");
+            dt_Date_Fin = util.JourHeure.date(OdateFin, "23:59");
             OdateFin = date.DateToString(dt_Date_Fin, date.formatterMysql);
 
             if (str_Date_Debut.equalsIgnoreCase("") || str_Date_Debut == null) {
@@ -4427,7 +4427,7 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                 dt_Date_Debut = date.stringToDate(str_Date_Debut, date.formatterMysqlShort);
                 OdateDebut = date.DateToString(dt_Date_Debut, date.formatterMysqlShort2);
             }
-            dt_Date_Debut = date.getDate(OdateDebut, "00:00");
+            dt_Date_Debut = util.JourHeure.date(OdateDebut, "00:00");
             OdateDebut = date.DateToString(dt_Date_Debut, date.formatterMysql);
             new logger().OCategory.info("apres-----str_Date_Debut:" + str_Date_Debut + "|str_Date_Fin:" + str_Date_Fin
                     + "|h_debut:" + h_debut + "|h_fin:" + h_fin + "|search_value:" + search_value

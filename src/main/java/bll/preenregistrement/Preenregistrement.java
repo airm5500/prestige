@@ -6038,12 +6038,12 @@ public class Preenregistrement extends bll.bllBase {
             OdateDebut = str_Date_Debut.equalsIgnoreCase("") ? date.DateToString(dt_BEGIN, date.formatterMysqlShort2)
                     : date.DateToString(date.stringToDate(str_Date_Debut, date.formatterMysqlShort),
                             date.formatterMysqlShort2);
-            dt_BEGIN = date.getDate(OdateDebut, "00:00");
+            dt_BEGIN = util.JourHeure.date(OdateDebut, "00:00");
             new logger().OCategory.info("dt_BEGIN *** " + dt_BEGIN + " OdateDebut *** " + OdateDebut);
 
             OdateFin = str_Date_Fin.equalsIgnoreCase("") ? date.DateToString(dt_END, date.formatterMysqlShort2) : date
                     .DateToString(date.stringToDate(str_Date_Fin, date.formatterMysqlShort), date.formatterMysqlShort2);
-            dt_END = date.getDate(OdateFin, "23:59");
+            dt_END = util.JourHeure.date(OdateFin, "23:59");
             new logger().OCategory.info("dt_END *** " + dt_END + " OdateFin *** " + OdateFin);
 
             listTPreenregistrementCompteClients = this.getOdataManager().getEm().createQuery(
@@ -7302,8 +7302,8 @@ public class Preenregistrement extends bll.bllBase {
     public boolean RestaureAllPrevente(String lg_PREENREGISTREMENT_ID, String str_STATUT, String str_TYPE_VENTE) {
         Date ODate = new Date();
         String OdateFin = date.DateToString(ODate, date.formatterMysqlShort2);
-        Date dt_Date_Debut = date.getDate(OdateFin, "00:00");
-        Date dt_Date_Fin = date.getDate(OdateFin, "23:59");
+        Date dt_Date_Debut = util.JourHeure.date(OdateFin, "00:00");
+        Date dt_Date_Fin = util.JourHeure.date(OdateFin, "23:59");
         List<TPreenregistrement> lstTPreenregistrement = new ArrayList<TPreenregistrement>();
         List<TPreenregistrementDetail> lstTPreenregistrementDetail = new ArrayList<TPreenregistrementDetail>();
         Date now = new Date();

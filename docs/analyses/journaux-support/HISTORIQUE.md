@@ -53,7 +53,7 @@ compare alors les échantillons d'un journal à l'autre.
 | `vente-saisie/{id}/signal` : interblocage remonté en erreur (bandeau « erreur interne » sur la vente) | J28-4 | 28/11 (×1) | **Confirmé** (`test-signal-interblocage.js`, 9 échecs sur l'ancien code) | `BattementSaisie` : rejoué une fois, puis battement sauté sans erreur ; `BattementSaisieCoherenceTest` |
 | `t_anomalie_employe.fil` refuse les émojis (anomalie perdue) | J28-5 | 28/11 (×8) | **Confirmé** (erreur reproduite ; `AnomalieEmojiCoherenceTest`, 2 échecs sur l'ancien code) | `AnomalieRegles` retire les caractères de 4 octets (connexions en utf8 3 octets) ; `V7.6.42` ; `test-anomalie-emoji.js` |
 | Requêtes lentes secondaires (peremption-proche, vingtQuatreVingt limit=99999) | J28-6 | 28/11 | Suspecté | — |
-| Bruit des journaux (indices eclipselink ignorés, System.out) | J28-7 | 28/11 | Confirmé (journaux) | proposé |
+| Bruit des journaux (indices eclipselink ignorés, System.out) | J28-7 | 28/11 | **Confirmé** (`test-journal-sans-bruit.js` : 18 indications et 12 dates sur l'ancien code) | indications retirées ; `util.JourHeure` remplace `date.getDate(jour, heure)` ; `JournalSansBruitTest`, `JourHeureCoherenceTest` |
 | Déconnexion sans réponse en 30 s (« Le serveur ne répond pas ») sur les postes clients | J28-8 | signalé le 29/11 ; aucune trace dans les journaux du 28/11 | Suspecté (aucune trace ; désormais mesurée) | `Header.js` : seconde demande après 15 s, état dans le bouton, note au journal support (module DECONNEXION) ; `test-deconnexion-lente.js` |
 
 ## Sujets à surveiller en priorité
