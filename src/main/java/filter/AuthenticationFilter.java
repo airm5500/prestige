@@ -73,6 +73,9 @@ public class AuthenticationFilter implements ContainerRequestFilter, ContainerRe
             // QR de pointage mobile sur la page de connexion (demande du 16/10) : postes de l'officine seulement
             // (adresse locale verifiee par le service), code et delai seulement - voir rest.PointageAffichageRessource
             "v1/pointage-affichage",
+            // Plan du 29/11, point 11 : pointage par badge depuis le meme bouton (postes de l'officine seulement,
+            // badge actif et secret du QR verifies, essais limites) - voir rest.PointageAffichageRessource
+            "v1/pointage-affichage/badge",
             // Demande mobile 56 : nom de l'appareil retrouve par son empreinte avant la connexion (premier lancement
             // apres une reinstallation). Lecture seule, debit limite, empreinte de 64 caracteres hexadecimaux ;
             // l'enregistrement (PUT) exige la session - voir rest.AppareilRessource.

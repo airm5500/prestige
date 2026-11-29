@@ -6,7 +6,9 @@
  *  - clic : fenetre « Pointage mobile », QR lisible = PRESTIGE-POINTAGE:<code>, meme code que l'onglet RH (connecte) ;
  *    compte a rebours affiche ; fermeture par la croix ;
  *  - la route publique ne rend que le code et son delai (ni GPS, ni coordonnees, ni reglages) ;
- *  - pointage mobile desactive (KEY_RH_MOBILE_POINTAGE = 0) : bouton masque, route sans code ;
+ *  - pointage mobile desactive (KEY_RH_MOBILE_POINTAGE = 0) : route sans code, fenetre sans QR ; plan du 29/11,
+ *    point 11 : le bouton reste pour le pointage par badge, et n'est masque que si celui-ci est aussi coupe
+ *    (KEY_RH_POINTAGE_BADGE = 0) ;
  *  - la connexion par mot de passe fonctionne toujours.
  * Prerequis : jsqr et pngjs (NODE_PATH). Parametre remis a sa valeur.
  */
@@ -25,6 +27,13 @@ const poser = (v) => {
     q("INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED) SELECT 'KEY_RH_MOBILE_POINTAGE', '" + v + "', 'E2E', 'NUMBER', 'enable', NOW() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM t_parameters WHERE str_KEY = 'KEY_RH_MOBILE_POINTAGE')");
   }
   q("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = 'KEY_RH_MOBILE_POINTAGE'");
+};
+
+/* plan du 29/11, point 11 : pointage par badge, parametre remis a sa valeur */
+const BADGE_AVANT = q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_RH_POINTAGE_BADGE'), 'ABSENT')");
+const poserBadge = (v) => {
+  q("INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED) SELECT 'KEY_RH_POINTAGE_BADGE', '" + v + "', 'E2E', 'NUMBER', 'enable', NOW() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM t_parameters WHERE str_KEY = 'KEY_RH_POINTAGE_BADGE')");
+  q("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = 'KEY_RH_POINTAGE_BADGE'");
 };
 
 (async () => {
@@ -75,13 +84,26 @@ const poser = (v) => {
     await p.waitForTimeout(800);
     const off = await p.evaluate(async () => { const bt = document.getElementById('pl-pointage'); const r = await (await fetch('../api/v1/pointage-affichage')).json();
       return { vis: !!bt && bt.getBoundingClientRect().width > 0 && getComputedStyle(bt).display !== 'none', actif: r.actif, contenu: r.contenu || null }; });
-    ok('Pointage mobile désactivé : bouton masqué, aucun code rendu', !off.vis && off.actif === false && !off.contenu, JSON.stringify(off));
+    ok('Pointage mobile désactivé : aucun code rendu ; le bouton reste pour le pointage par badge', off.vis && off.actif === false && !off.contenu, JSON.stringify(off));
+    await p.click('#pl-pointage');
+    await p.waitForTimeout(500);
+    const seul = await p.evaluate(() => ({ titre: document.getElementById('pl-pf-titre').textContent, qr: !document.getElementById('pl-pf-mobile').hidden,
+      badge: !document.getElementById('pl-pf-badge').hidden }));
+    ok('Pointage mobile désactivé : fenêtre « Pointage par badge », sans QR', seul.titre === 'Pointage par badge' && !seul.qr && seul.badge, JSON.stringify(seul));
+    poserBadge('0');
+    await p.reload({ waitUntil: 'networkidle' });
+    await p.waitForTimeout(800);
+    const rien = await p.evaluate(async () => { const bt = document.getElementById('pl-pointage'); const r = await (await fetch('../api/v1/pointage-affichage')).json();
+      return { vis: !!bt && bt.getBoundingClientRect().width > 0 && getComputedStyle(bt).display !== 'none', actif: r.actif, badge: r.badge }; });
+    ok('Pointage mobile et pointage par badge désactivés : bouton masqué', !rien.vis && rien.actif === false && rien.badge === false, JSON.stringify(rien));
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
   } finally {
     await b.close();
     if (AVANT === 'ABSENT') { q("DELETE FROM t_parameters WHERE str_KEY = 'KEY_RH_MOBILE_POINTAGE'"); } else { poser(AVANT); }
+    if (BADGE_AVANT === 'ABSENT') { q("DELETE FROM t_parameters WHERE str_KEY = 'KEY_RH_POINTAGE_BADGE'"); } else { poserBadge(BADGE_AVANT); }
+    ok('Paramètre du pointage par badge remis', q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_RH_POINTAGE_BADGE'), 'ABSENT')") === BADGE_AVANT);
     ok('Paramètre remis', q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_RH_MOBILE_POINTAGE'), 'ABSENT')") === AVANT);
   }
   const ko = res.filter((x) => !x.c).length;

@@ -136,7 +136,7 @@
       </div>
     </section>
     <!-- Demande du 16/10 : QR de pointage mobile (postes de l'officine), bouton a cheval sur le haut du cadre -->
-    <button type="button" id="pl-pointage" class="pl-pointage" hidden aria-haspopup="dialog" title="Afficher le QR code de pointage mobile">
+    <button type="button" id="pl-pointage" class="pl-pointage" hidden aria-haspopup="dialog" title="Pointer : avec son badge ou avec le QR code du téléphone">
       <span class="pl-pointage__rond" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="M12 2v3"/></svg></span>
       <span class="pl-pointage__libelle">Pointage</span>
     </button>
@@ -148,10 +148,25 @@
       <button type="button" id="pl-pointage-fermer" class="pl-pf__fermer" aria-label="Fermer">×</button>
       <div class="pl-pf__icone" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="M12 2v3"/></svg></div>
       <h2 id="pl-pf-titre">Pointage mobile</h2>
+      <div class="pl-pf__colonnes">
+      <!-- Plan du 29/11, point 11 : pointer avec son badge (lecteur de codes-barres branche au poste) -->
+      <section id="pl-pf-badge" class="pl-pf__col" hidden aria-labelledby="pl-pfb-titre">
+        <div id="pl-pfb-zone" class="pl-pfb" data-etat="attente">
+          <div class="pl-pfb__icone" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><path d="M4 6v12M7 6v12M10 6v12M14 6v12M17 6v12M20 6v12"/></svg></div>
+          <strong id="pl-pfb-titre" class="pl-pfb__titre">Pointer avec mon badge</strong>
+          <div id="pl-pfb-texte" class="pl-pfb__texte" role="status" aria-live="polite">Passez votre badge (code-barres ou QR code) devant le lecteur.</div>
+          <input id="pl-pfb-saisie" class="pl-bz__saisie" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Lecture du badge pour pointer">
+        </div>
+        <ol id="pl-pfb-liste" class="pl-pfb__liste" aria-label="Pointages faits sur ce poste"></ol>
+      </section>
+      <section id="pl-pf-mobile" class="pl-pf__col" hidden>
+      <h3 class="pl-pf__sous">Pointage mobile</h3>
       <p class="pl-pf__aide">Scannez ce code avec l'application Prestige sur votre téléphone pour pointer votre arrivée ou votre départ.</p>
       <div id="pl-pf-qr" class="pl-pf__qr"></div>
       <div class="pl-pf__reste"><span class="pl-pf__barre"><span id="pl-pf-barre"></span></span>Nouveau code dans <b id="pl-pf-reste">0:00</b></div>
       <p class="pl-pf__note">Le code change chaque minute. Affiché uniquement sur les postes de l'officine.</p>
+      </section>
+      </div>
     </div>
   </div>
   <style>
@@ -175,6 +190,26 @@
     .pl-pf__barre{width:110px;height:6px;border-radius:3px;background:#e3e8ee;overflow:hidden;display:inline-block}
     .pl-pf__barre span{display:block;height:100%;background:#17987e;transition:width 1s linear}
     .pl-pf__note{margin:12px 0 0;color:#7a8794;font-size:11px}
+    /* plan du 29/11, point 11 : badge et QR cote a cote (la fenetre tient en 1280x600) */
+    .pl-pf__boite--double{width:min(780px,100%)}
+    .pl-pf__colonnes{display:flex;gap:22px;align-items:flex-start}
+    .pl-pf__col{flex:1 1 0;min-width:0}
+    .pl-pf__col[hidden]{display:none}
+    .pl-pf__sous{display:none;margin:0 0 6px;font-size:15px;color:#1e3a5f}
+    .pl-pf__boite--double .pl-pf__sous{display:block}
+    .pl-pfb{position:relative;border:2px dashed #17987e;border-radius:16px;padding:16px 14px;cursor:text;background:#f7fcfa}
+    .pl-pfb__icone{width:44px;height:44px;margin:0 auto 6px;border-radius:50%;background:linear-gradient(135deg,#17987e,#2a3f8f);display:flex;align-items:center;justify-content:center}
+    .pl-pfb__titre{display:block;font-size:15px;color:#1e3a5f;margin-bottom:6px}
+    .pl-pfb__texte{font-size:13px;color:#4f5d6b;line-height:1.45;border-radius:10px;padding:8px 10px}
+    .pl-pfb[data-etat="ok"]{border-style:solid;border-color:#17987e}
+    .pl-pfb[data-etat="ok"] .pl-pfb__texte{background:#e8f6f1;color:#0f5c48;font-weight:600}
+    .pl-pfb[data-etat="refus"]{border-color:#c0392b}
+    .pl-pfb[data-etat="refus"] .pl-pfb__icone{background:linear-gradient(135deg,#c0392b,#8a1c12)}
+    .pl-pfb[data-etat="refus"] .pl-pfb__texte{background:#fdecea;color:#8a1c12}
+    .pl-pfb[data-etat="lu"] .pl-pfb__texte{background:#eef3f8}
+    .pl-pfb__liste{list-style:none;margin:10px 0 0;padding:0;text-align:left;font-size:12px;color:#33475b;max-height:150px;overflow:auto}
+    .pl-pfb__liste li{padding:4px 8px;border-bottom:1px solid #eef1f4;display:flex;gap:8px}
+    .pl-pfb__liste b{min-width:44px}
     .pl-ou{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:#7a8794;font:12px Inter,Arial,sans-serif}
     .pl-ou::before,.pl-ou::after{content:"";flex:1;height:1px;background:#d5dde5}
     .pl-btn-badge{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:13px 16px;border-radius:999px;border:2px solid #17987e;background:#fff;color:#0f5c48;font:600 15px Inter,Arial,sans-serif;cursor:pointer;transition:background .15s,box-shadow .15s}
@@ -249,8 +284,16 @@
       return fetch('../api/v1/pointage-affichage', { cache: 'no-store', credentials: 'same-origin' })
         .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
     }
+    /* plan du 29/11, point 11 : le bouton sert aussi au pointage par badge (d.badge) ; le QR seulement si d.actif */
+    function permis(d) { return !!(d && (d.badge || (d.actif && d.contenu && window.qrcode))); }
     function afficher(d) {
-      if (!d || !d.actif || !d.contenu || !window.qrcode) { fermer(); bouton.hidden = true; return; }
+      if (!permis(d)) { fermer(); bouton.hidden = true; return; }
+      var qr = !!(d.actif && d.contenu && window.qrcode);
+      document.getElementById('pl-pf-mobile').hidden = !qr;
+      document.getElementById('pl-pf-badge').hidden = !d.badge;
+      fenetre.querySelector('.pl-pf__boite').classList.toggle('pl-pf__boite--double', qr && !!d.badge);
+      document.getElementById('pl-pf-titre').textContent = qr && d.badge ? 'Pointage' : qr ? 'Pointage mobile' : 'Pointage par badge';
+      if (!qr) { return; }
       var q = window.qrcode(0, 'M');
       q.addData(d.contenu);
       q.make();
@@ -266,9 +309,11 @@
     function ouvrir() {
       lire().then(function (d) {
         afficher(d);
-        if (!d || !d.actif) { return; }
+        if (!permis(d)) { return; }
         fenetre.hidden = false;
         clearInterval(minuteur);
+        if (d.badge && window.pointageBadge) { window.pointageBadge.ouvrir(); }
+        if (!(d.actif && d.contenu)) { return; }
         minuteur = setInterval(function () {
           reste -= 1;
           if (reste <= 0) { lire().then(afficher); } else { compter(); }
@@ -279,12 +324,99 @@
       fenetre.hidden = true;
       clearInterval(minuteur);
       minuteur = null;
+      if (window.pointageBadge) { window.pointageBadge.fermer(); }
     }
     bouton.addEventListener('click', ouvrir);
     document.getElementById('pl-pointage-fermer').addEventListener('click', fermer);
     fenetre.addEventListener('click', function (e) { if (e.target === fenetre) { fermer(); } });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !fenetre.hidden) { fermer(); } });
-    lire().then(function (d) { bouton.hidden = !(d && d.actif); });
+    lire().then(function (d) { bouton.hidden = !permis(d); });
+  })();
+  </script>
+
+  <script>
+  /* Plan du 29/11, point 11 : pointer avec son badge depuis le bouton « Pointage » (lecteur de codes-barres branche au
+     poste). La douchette tape le code puis Entree dans un champ de lecture invisible : rien de ce qui est lu n'est
+     affiche (un QR de badge porte son secret). Memes regles que le pointage par telephone (le serveur decide du sens).
+     Aucune fenetre de plus : tout se passe dans le cadre du badge. */
+  (function () {
+    var zone = document.getElementById('pl-pfb-zone'), saisie = document.getElementById('pl-pfb-saisie');
+    var titre = document.getElementById('pl-pfb-titre'), texte = document.getElementById('pl-pfb-texte');
+    var liste = document.getElementById('pl-pfb-liste'), section = document.getElementById('pl-pf-badge');
+    var enCours = false, attente = null, retour = null, ouvert = false;
+    function etat(e, t, m) {
+      zone.setAttribute('data-etat', e);
+      titre.textContent = t;
+      texte.textContent = m;
+    }
+    function attendre() {
+      etat('attente', 'Pointer avec mon badge', 'Passez votre badge (code-barres ou QR code) devant le lecteur.');
+    }
+    function ouvrir() {
+      ouvert = true;
+      clearTimeout(retour);
+      if (!enCours) { attendre(); }
+      saisie.value = '';
+      setTimeout(function () { saisie.focus(); }, 0);
+    }
+    function fermer() {
+      ouvert = false;
+      clearTimeout(attente);
+      clearTimeout(retour);
+      saisie.value = '';
+    }
+    function noter(d) {
+      var li = document.createElement('li'), h = document.createElement('b'), s = document.createElement('span'), n = document.createElement('span');
+      h.textContent = d.heure || '';
+      s.textContent = d.sens === 'SORTIE' ? 'Sortie' : 'Entrée';
+      n.textContent = d.nom || '';
+      li.appendChild(h);
+      li.appendChild(s);
+      li.appendChild(n);
+      liste.insertBefore(li, liste.firstChild);
+      while (liste.children.length > 8) { liste.removeChild(liste.lastChild); }
+    }
+    function envoyer() {
+      clearTimeout(attente);
+      var contenu = saisie.value.trim();
+      saisie.value = '';
+      if (!contenu || enCours) { return; }
+      enCours = true;
+      clearTimeout(retour);
+      etat('lu', 'Badge lu', 'Pointage en cours…');
+      fetch('../api/v1/pointage-affichage/badge', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ contenu: contenu }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          enCours = false;
+          if (d && d.success) {
+            etat('ok', d.sens === 'SORTIE' ? 'Sortie enregistrée' : 'Entrée enregistrée', d.message || '');
+            noter(d);
+          } else {
+            etat('refus', d && d.doublon ? 'Déjà pointé' : d && d.attente ? 'Trop d’essais' : 'Pointage refusé', (d && (d.msg || d.message)) || 'Badge non reconnu.');
+          }
+          retour = setTimeout(function () { if (ouvert && !enCours) { attendre(); } }, 6000);
+          saisie.focus();
+        })
+        .catch(function () {
+          enCours = false;
+          etat('refus', 'Pointage impossible', 'Le serveur ne répond pas. Vérifiez le réseau et réessayez.');
+          saisie.focus();
+        });
+    }
+    saisie.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); envoyer(); }
+    });
+    /* douchette reglee sans Entree : envoi apres un court silence */
+    saisie.addEventListener('input', function () {
+      clearTimeout(attente);
+      if (saisie.value.trim().length >= 3) { attente = setTimeout(envoyer, 600); }
+    });
+    zone.addEventListener('click', function () { saisie.focus(); });
+    saisie.addEventListener('blur', function () {
+      setTimeout(function () { if (ouvert && !section.hidden && document.activeElement === document.body) { saisie.focus(); } }, 0);
+    });
+    window.pointageBadge = { ouvrir: ouvrir, fermer: fermer };
   })();
   </script>
 

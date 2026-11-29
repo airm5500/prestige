@@ -21,4 +21,6 @@ public class CodePointageAffichageDTO {
     private Integer resteSec;
     private Integer periodeSec;
     private String msg;
+    /** plan du 29/11, point 11 : pointage par badge (lecteur de codes-barres) permis sur ce poste */
+    private boolean badge;
 }
