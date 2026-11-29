@@ -39,6 +39,15 @@ public class BalanceVenteRessource {
     @EJB
     private BalanceService balanceService;
     @EJB
+    private rest.service.impl.VersionsMoisService versionsMois;
+
+    /**
+     * Plan du 29/11, point 1 (« comme le menu pilotage ») : les sources des mois deja passes, reprises tant qu'aucune
+     * de leurs ventes n'a change (journal des mois modifies, migration V7.6.48). Partage par tout le serveur.
+     */
+    static final rest.service.impl.MoisClos.Cache<rest.service.impl.SourceBalance> SOURCES_GARDEES = new rest.service.impl.MoisClos.Cache<>(
+            20000);
+    @EJB
     private rest.service.utils.ReportExcelExportService reportExcelExportService;
     @EJB
     private rest.report.ReportUtil reportUtil;
@@ -208,9 +217,30 @@ public class BalanceVenteRessource {
                 trancheDeSous.add(rang);
             }
         }
+        // Plan du 29/11, point 1 : un mois deja passe dont aucune vente n'a change depuis son calcul est repris tel
+        // quel ; seuls les autres sont lus. L'empreinte est prise AVANT la lecture : une vente modifiee pendant le
+        // calcul fait relire le mois a l'appel suivant.
+        java.util.Map<String, Long> versions = sousPeriodes.isEmpty() ? null : versionsDesMois();
+        String reglage = versions == null ? null : reglageSource(emplacement);
+        java.time.LocalDate aujourdhui = java.time.LocalDate.now();
+        String[] cles = new String[sousPeriodes.size()];
+        String[] empreintes = new String[sousPeriodes.size()];
+        rest.service.impl.SourceBalance[] reprises = new rest.service.impl.SourceBalance[sousPeriodes.size()];
+        int nbReprises = 0;
+        for (int rang = 0; reglage != null && rang < sousPeriodes.size(); rang++) {
+            java.time.LocalDate[] sous = sousPeriodes.get(rang);
+            if (rest.service.impl.MoisClos.clos(sous[1], aujourdhui)) {
+                cles[rang] = "balance|" + emplacement + "|" + reglage + "|" + sous[0] + "|" + sous[1];
+                empreintes[rang] = rest.service.impl.MoisClos.empreinte(versions, sous[0], sous[1]);
+                reprises[rang] = SOURCES_GARDEES.lire(cles[rang], empreintes[rang]);
+                nbReprises += reprises[rang] == null ? 0 : 1;
+            }
+        }
         java.util.List<java.util.concurrent.Future<rest.service.impl.SourceBalance>> attentesSous = new java.util.ArrayList<>();
-        for (java.time.LocalDate[] sous : sousPeriodes) {
-            attentesSous.add(lancer(() -> balanceService.lireSourceAsync(parametres(sous, emplacement))));
+        for (int rang = 0; rang < sousPeriodes.size(); rang++) {
+            java.time.LocalDate[] sous = sousPeriodes.get(rang);
+            attentesSous.add(reprises[rang] != null ? null
+                    : lancer(() -> balanceService.lireSourceAsync(parametres(sous, emplacement))));
         }
         java.util.List<java.util.concurrent.Future<JSONObject>> attentes = new java.util.ArrayList<>();
         for (util.PeriodesCa.Tranche tranche : tranches) {
@@ -220,8 +250,21 @@ public class BalanceVenteRessource {
         java.util.List<rest.service.impl.SourceBalance> sources = new java.util.ArrayList<>();
         for (int rang = 0; rang < sousPeriodes.size(); rang++) {
             java.time.LocalDate[] sous = sousPeriodes.get(rang);
-            sources.add(
-                    obtenir(attentesSous.get(rang), () -> balanceService.lireSource(parametres(sous, emplacement))));
+            if (reprises[rang] != null) {
+                sources.add(reprises[rang]);
+                continue;
+            }
+            rest.service.impl.SourceBalance lue = obtenir(attentesSous.get(rang),
+                    () -> balanceService.lireSource(parametres(sous, emplacement)));
+            sources.add(lue);
+            if (cles[rang] != null && lue != null && lue.isComplete()) {
+                SOURCES_GARDEES.garder(cles[rang], empreintes[rang], lue);
+            }
+        }
+        if (!sousPeriodes.isEmpty()) {
+            java.util.logging.Logger.getLogger(BalanceVenteRessource.class.getName()).log(java.util.logging.Level.INFO,
+                    "analyse de la balance : {0} sous-periodes, {1} reprises",
+                    new Object[] { sousPeriodes.size(), nbReprises });
         }
         for (int rang = 0; rang < tranches.size(); rang++) {
             util.PeriodesCa.Tranche tranche = tranches.get(rang);
@@ -348,7 +391,29 @@ public class BalanceVenteRessource {
                 .emplacementId(emplacement).build();
     }
 
+    /** Les versions des mois passes ; null (rien n'est repris) si le journal est illisible. */
+    private java.util.Map<String, Long> versionsDesMois() {
+        try {
+            return versionsMois.versions();
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(BalanceVenteRessource.class.getName())
+                    .log(java.util.logging.Level.WARNING, "versions des mois illisibles, rien n'est repris", e);
+            return null;
+        }
+    }
+
+    private String reglageSource(String emplacement) {
+        try {
+            return balanceService.reglageSource(emplacement);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(BalanceVenteRessource.class.getName())
+                    .log(java.util.logging.Level.WARNING, "reglage de la balance illisible, rien n'est repris", e);
+            return null;
+        }
+    }
+
     private static BalanceParamsDTO parametres(java.time.LocalDate[] sous, String emplacement) {
+
         return BalanceParamsDTO.builder().dtStart(sous[0].toString()).dtEnd(sous[1].toString())
                 .emplacementId(emplacement).build();
     }

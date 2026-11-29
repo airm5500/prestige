@@ -52,14 +52,29 @@ public final class SourceBalance {
     private final BigDecimal[] aRetirer;
     private final BigDecimal achats;
     private final List<Tuple> autresMouvements;
+    /**
+     * Plan du 29/11, point 1 : faux si une des lectures a echoue (elle rend alors une liste vide ou null, comme avant).
+     * Une source incomplete n'est jamais gardee pour etre reprise.
+     */
+    private final boolean complete;
 
     public SourceBalance(List<Tuple> ventes, List<Tuple> reglements, BigDecimal[] aRetirer, BigDecimal achats,
             List<Tuple> autresMouvements) {
+        this(ventes, reglements, aRetirer, achats, autresMouvements, true);
+    }
+
+    public SourceBalance(List<Tuple> ventes, List<Tuple> reglements, BigDecimal[] aRetirer, BigDecimal achats,
+            List<Tuple> autresMouvements, boolean complete) {
+        this.complete = complete;
         this.ventes = ventes == null ? Collections.emptyList() : ventes;
         this.reglements = reglements == null ? Collections.emptyList() : reglements;
         this.aRetirer = aRetirer;
         this.achats = achats;
         this.autresMouvements = autresMouvements == null ? Collections.emptyList() : autresMouvements;
+    }
+
+    public boolean isComplete() {
+        return complete;
     }
 
     public List<Tuple> getVentes() {
@@ -92,10 +107,12 @@ public final class SourceBalance {
         List<List<Tuple>> autres = new ArrayList<>();
         BigDecimal[] aRetirer = null;
         BigDecimal achats = null;
+        boolean complete = true;
         for (SourceBalance s : sources) {
             if (s == null) {
                 continue;
             }
+            complete &= s.complete;
             ventes.add(s.ventes);
             reglements.add(s.reglements);
             autres.add(s.autresMouvements);
@@ -108,7 +125,7 @@ public final class SourceBalance {
         }
         return new SourceBalance(fusionnerLignes(ventes, CLES_VENTES, COLONNES_VENTES),
                 fusionnerLignes(reglements, CLES_REGLEMENTS, COLONNES_REGLEMENTS), aRetirer, achats,
-                fusionnerLignes(autres, CLES_AUTRES, COLONNES_AUTRES));
+                fusionnerLignes(autres, CLES_AUTRES, COLONNES_AUTRES), complete);
     }
 
     /** Les lignes de meme cle additionnees ; l'ordre est celui de la cle, comme le rendrait un GROUP BY. */

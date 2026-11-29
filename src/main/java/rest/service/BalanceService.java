@@ -65,6 +65,12 @@ public interface BalanceService {
      */
     rest.service.impl.SourceBalance lireSource(BalanceParamsDTO balanceParams);
 
+    /**
+     * Plan du 29/11, point 1 : le reglage qui, avec les dates et l'emplacement, determine la source d'une periode ;
+     * null si les mois de cet emplacement ne sont jamais repris (depot d'extension).
+     */
+    String reglageSource(String emplacementId);
+
     /** Plan du 29/11, point 2 : familles de la periode et ensemble, pour l'onglet « Suivi panier moyen ». */
     JSONObject panierParFamille(BalanceParamsDTO balanceParams);
 
