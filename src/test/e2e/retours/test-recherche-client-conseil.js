@@ -26,7 +26,7 @@ let produit = null, stockOrigine = null, caisseCreee = false;
 const ventesDuTest = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement"
   + " WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
 function nettoyer() {
-  exec(`DELETE FROM t_compte_client WHERE lg_CLIENT_ID IN ('${CS}', '${CA}'); DELETE FROM t_client WHERE lg_CLIENT_ID IN ('${CS}', '${CA}');`);
+  exec(`DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '${CA}-tp'; DELETE FROM t_compte_client WHERE lg_CLIENT_ID IN ('${CS}', '${CA}'); DELETE FROM t_client WHERE lg_CLIENT_ID IN ('${CS}', '${CA}');`);
   const v = ventesDuTest();
   exec("CREATE TEMPORARY TABLE e2e_rc_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
     + "CREATE TEMPORARY TABLE e2e_rc_r AS SELECT lg_REGLEMENT_ID id FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ") AND lg_REGLEMENT_ID IS NOT NULL;"
@@ -57,6 +57,11 @@ function nettoyer() {
     + ` ('${CA}', 'ZZRCHYAPO', 'Marius', '05-44-33-22-11', NULL, 'enable', NOW(), '1');`
     + `UPDATE t_client SET str_NUMERO_SECURITE_SOCIAL = 'E2ENSS77' WHERE lg_CLIENT_ID = '${CA}';`
     + `INSERT INTO t_compte_client (lg_COMPTE_CLIENT_ID, lg_CLIENT_ID, str_STATUT, dt_CREATED) VALUES ('${CS}-c', '${CS}', 'enable', NOW()), ('${CA}-c', '${CA}', 'enable', NOW());`);
+  /* plan « clients assures » (02/11), etape 5 : un assure n'est propose qu'avec un tiers-payant actif chez un organisme
+     actif ; sans lui, il n'est pas trouve (controle plus bas), puis le lien est pose pour les recherches */
+  const TP = q("SELECT lg_TIERS_PAYANT_ID FROM t_tiers_payant WHERE str_STATUT = 'enable' ORDER BY lg_TIERS_PAYANT_ID LIMIT 1");
+  const lierTiersPayant = () => exec(`INSERT INTO t_compte_client_tiers_payant (lg_COMPTE_CLIENT_TIERS_PAYANT_ID, lg_COMPTE_CLIENT_ID, lg_TIERS_PAYANT_ID, dt_CREATED, dt_UPDATED, str_STATUT, int_POURCENTAGE, int_PRIORITY)`
+    + ` VALUES ('${CA}-tp', '${CA}-c', '${TP}', NOW(), NOW(), 'enable', 80, 1)`);
   const a = q("SELECT CONCAT(f.lg_FAMILLE_ID, ':', f.int_PRICE) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
     + " WHERE f.str_STATUT = 'enable' AND f.int_PRICE BETWEEN 200 AND 5000 AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND COALESCE(f.lg_FAMILLE_PARENT_ID, '') = ''"
     + " AND f.bool_ACCOUNT = 1 AND s.int_NUMBER_AVAILABLE >= 0 ORDER BY f.str_NAME LIMIT 1").split(':');
@@ -94,6 +99,8 @@ function nettoyer() {
     ok('Téléphone saisi avec d\'autres séparateurs : trouvé', ids(await lambda('07.08.09')).includes(CS));
     ok('Code interne : trouvé', ids(await lambda('E2ERCH42')).includes(CS));
     const tous = (query, mode) => api('GET', '../api/v1/client/all?typeClientId=1&query=' + encodeURIComponent(query) + (mode ? '&mode=' + mode : ''));
+    ok('Assuré sans tiers-payant actif : pas proposé (règle du 02/11)', !ids(await tous('E2ENSS77')).includes(CA));
+    lierTiersPayant();
     ok('Assuré : par matricule et par prénoms', ids(await tous('E2ENSS77')).includes(CA) && ids(await tous('Marius')).includes(CA));
     /* « RCHYAPO » (milieu du nom ZZRCHYAPO) plutot que « APO » : sur la copie de l'officine, des centaines d'assures
        contiennent « APO » et la page de resultats ne montre pas forcement celui de l'essai */
