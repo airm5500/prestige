@@ -427,6 +427,13 @@ public class ServeurVieService {
         em.createNativeQuery("DELETE FROM t_serveur_poste WHERE releve_at < NOW() - INTERVAL 180 DAY").executeUpdate();
     }
 
+    /** Retour du 30/11 : retire la ligne d'un poste renomme ou retire ; nombre de lignes retirees. */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public int retirerPoste(String hote, String domaine) {
+        return em.createNativeQuery("DELETE FROM t_serveur_poste WHERE hote = ?1 AND domaine = ?2")
+                .setParameter(1, hote).setParameter(2, domaine).executeUpdate();
+    }
+
     /** Postes releves, le serveur d'abord, puis par nom de machine et domaine. */
     @SuppressWarnings("unchecked")
     public List<PostesReglages.Poste> postes() {

@@ -17,6 +17,7 @@ import javax.inject.Inject;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.ws.rs.Consumes;
+import javax.ws.rs.DELETE;
 import javax.ws.rs.GET;
 import javax.ws.rs.POST;
 import javax.ws.rs.Path;
@@ -271,9 +272,10 @@ public class SupportServeurRessource {
         }
         try {
             List<PostesReglages.Poste> postes = vie.postes();
+            java.time.LocalDateTime maintenant = java.time.LocalDateTime.now();
             JSONArray a = new JSONArray();
             for (PostesReglages.Poste p : postes) {
-                a.put(p.json().put("courant",
+                a.put(p.json(maintenant).put("superAdmin", superAdmin()).put("courant",
                         p.hote.equals(watchdog.getHote()) && p.domaine.equals(ApplicationPayara.domaine(
                                 StringUtils.defaultString(System.getProperty("com.sun.aas.instanceRoot"), "domain1"),
                                 "").nom)));
@@ -290,11 +292,38 @@ public class SupportServeurRessource {
                     /* un seul serveur par reseau (retour du 03/11) : ce Payara lance-t-il les taches planifiees ? */
                     .put("tachesIci", appConfig == null || appConfig.isServerMode())
                     .put("declareServeur", appConfig == null || appConfig.estDeclareServeur())
-                    .put("alertes", new JSONArray(
-                            PostesReglages.alertes(postes, declares, max, java.time.LocalDateTime.now()))));
+                    .put("alertes", new JSONArray(PostesReglages.alertes(postes, declares, max, maintenant))));
         } catch (Exception e) {
             LOG.log(Level.WARNING, "reglages des postes", e);
             return echec("Lecture des postes impossible : " + e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Retour du 30/11 : retire de la liste un poste renomme ou retire (sa ligne reste sinon sous l'ancien nom). Super
+     * administrateur ; jamais le poste qui affiche l'ecran (il se releverait aussitot). Un poste encore en marche
+     * reapparait a son prochain releve (dans l'heure).
+     */
+    @DELETE
+    @Path("machines")
+    public Response retirerMachine(@QueryParam("hote") String hote, @QueryParam("domaine") String domaine) {
+        Response r = controleApplication();
+        if (r != null) {
+            return r;
+        }
+        if (StringUtils.isBlank(hote) || StringUtils.isBlank(domaine)) {
+            return echec("Poste non précisé.");
+        }
+        if (hote.equals(watchdog.getHote())) {
+            return echec("C'est le poste qui affiche l'écran : il ne peut pas être retiré.");
+        }
+        try {
+            int n = vie.retirerPoste(hote, domaine);
+            LOG.log(Level.INFO, "Poste retire de la liste des postes : {0} ({1})", new Object[] { hote, domaine });
+            return ok(new JSONObject().put("retires", n));
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "retrait d'un poste", e);
+            return echec("Retrait impossible : " + e.getClass().getSimpleName());
         }
     }
 

@@ -61,7 +61,11 @@ public class SupportWatchdog {
     private config.AppConfig appConfig;
 
     /** Reglages de ce poste deja releves depuis le demarrage (liste des postes, demande du 02/11). */
-    private volatile boolean posteReleve;
+    /**
+     * Heure du dernier releve des reglages de ce poste (retour du 30/11 : toutes les heures, plus seulement au
+     * demarrage).
+     */
+    private volatile long posteReleveMs;
 
     /**
      * Stabilite du serveur (lot 4) : session en cours dans t_serveur_vie (-1 si non enregistree) et nom de la machine.
@@ -158,7 +162,7 @@ public class SupportWatchdog {
 
     @Schedule(hour = "*", minute = "*/2", persistent = false)
     public void battement() {
-        if (!posteReleve) {
+        if (rest.service.impl.serveur.PostesReglages.aRelever(posteReleveMs, System.currentTimeMillis())) {
             releverPoste();
         }
         if (!enabled || heartbeatFile == null) {
@@ -197,7 +201,7 @@ public class SupportWatchdog {
      * est seulement journalise.
      */
     private void releverPoste() {
-        posteReleve = true;
+        posteReleveMs = System.currentTimeMillis();
         try {
             int postes;
             try {

@@ -92,6 +92,10 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 + '.srv-lex>div{margin-top:3px}.srv-lex-terme{font-weight:bold;font-size:14px;color:#1b2631}'
                 + '.srv-lex-ici{background:#f4f6f8;border-radius:4px;padding:1px 6px;margin-left:6px}'
                 + '.srv-confirmer,.srv-confirmer .x-btn-inner{background:#c0392b !important;color:#fff !important}'
+                /* retours du 30/11 : bouton dans une ligne de grille (confirmation dans le bouton), poste ancien grise */
+                + '.srv-ligne-btn{display:inline-block;padding:1px 8px;border:1px solid #1f6fb2;border-radius:4px;color:#1f6fb2;background:#fff;cursor:pointer;white-space:nowrap}'
+                + '.srv-ligne-btn:hover{background:#eaf2f8}.srv-ligne-btn.srv-confirmer{border-color:#c0392b}'
+                + '.srv-ancien .x-grid-cell-inner{color:#999 !important}'
                 + '.srv-compte-rendu{margin:4px 0 4px 18px;padding:0}.srv-compte-rendu li{margin:2px 0}'
                 + '.srv-jeton{font-family:Consolas,monospace;background:#f4f6f8;padding:2px 6px;border-radius:4px;user-select:all}', 'srv-styles');
     },
@@ -363,8 +367,16 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 {xtype: 'component', itemId: 'alertesPostes', html: '', padding: '4 8'},
                 {xtype: 'gridpanel', itemId: 'postesPayara', flex: 3, columnLines: true,
                     store: Ext.create('Ext.data.Store', {fields: ['hote', 'domaine', 'serveur', 'mariadbLocale', 'releve', 'ramMo', 'heapMo', 'processeurs',
-                            'pool', 'filsHttp', 'aAjuster', 'critiques', 'reglages', 'courant'], data: []}),
-                    listeners: {select: function (g, rec) {
+                            'pool', 'filsHttp', 'aAjuster', 'critiques', 'reglages', 'courant', 'ancien', 'superAdmin', 'arme'], data: []}),
+                    /* retour du 30/11 : un poste renomme garde sa ligne sous l'ancien nom ; sans releve depuis 2 jours, il est grise */
+                    viewConfig: {getRowClass: function (rec) {
+                            return rec.get('ancien') ? 'srv-ancien' : '';
+                        }},
+                    listeners: {cellclick: function (v, td, col, rec, tr, ligne, e) {
+                            if (e.getTarget('.srv-ligne-btn')) {
+                                me.retirerPoste(rec);
+                            }
+                        }, select: function (g, rec) {
                             var d = me.down('#reglagesPoste');
                             d.setTitle('Réglages de Payara de « ' + me.esc(rec.get('hote')) + ' » (' + me.esc(rec.get('domaine')) + ')');
                             d.getStore().loadData(rec.get('reglages') || []);
@@ -394,10 +406,21 @@ Ext.define('testextjs.view.support.SupportServeur', {
                             }},
                         {text: 'État', dataIndex: 'aAjuster', flex: 1, minWidth: 170, renderer: function (v, m, rec) {
                                 var c = rec.get('critiques');
+                                if (rec.get('ancien')) {
+                                    return 'Plus de relevé (renommé, éteint ou retiré ?)';
+                                }
                                 if (c) {
                                     return '<span class="srv-critique">' + c + ' critique(s)</span>' + (v > c ? ' · ' + (v - c) + ' à ajuster' : '');
                                 }
                                 return v ? '<span class="srv-ajuster">' + v + ' à ajuster</span>' : '<span class="srv-ok">Correct</span>';
+                            }},
+                        /* retour du 30/11 : retirer de la liste un poste renomme ou retire (super administrateur) */
+                        {text: '', dataIndex: 'arme', width: 150, sortable: false, menuDisabled: true, renderer: function (v, m, rec) {
+                                if (!rec.get('superAdmin') || rec.get('courant')) {
+                                    return '';
+                                }
+                                return v ? '<span class="srv-ligne-btn srv-confirmer">Confirmer : retirer</span>'
+                                        : '<span class="srv-ligne-btn" data-qtip="Enlève ce poste de la liste (poste renommé ou retiré). Un poste en marche y revient dans l\'heure.">Retirer</span>';
                             }}
                     ]},
                 {xtype: 'gridpanel', itemId: 'reglagesPoste', flex: 2, margin: '6 0 0 0', title: 'Choisissez un poste pour voir ses réglages.', columnLines: true,
@@ -443,27 +466,83 @@ Ext.define('testextjs.view.support.SupportServeur', {
         });
     },
 
+    /* retour du 30/11 : 1er clic arme le bouton de la ligne (« Confirmer : retirer », 6 s), 2e clic retire */
+    retirerPoste: function (rec) {
+        var me = this;
+        if (!rec.get('arme')) {
+            rec.set('arme', true);
+            rec.commit();
+            setTimeout(function () {
+                if (!me.isDestroyed && rec.store) {
+                    rec.set('arme', false);
+                    rec.commit();
+                }
+            }, 6000);
+            return;
+        }
+        rec.set('arme', false);
+        rec.commit();
+        var o = me.down('#ongletPostes');
+        o.setLoading('Retrait du poste...');
+        /* parametres dans l'adresse : Ext.Ajax mettrait ceux d'un DELETE dans le corps */
+        Ext.Ajax.request({url: me.URL + 'machines?' + Ext.Object.toQueryString({hote: rec.get('hote'), domaine: rec.get('domaine')}), method: 'DELETE',
+            success: function (r) {
+                o.setLoading(false);
+                var x = Ext.decode(r.responseText, true) || {};
+                if (!x.success) {
+                    o.down('#alertesPostes').update('<span class="srv-critique">' + me.esc(x.message || 'Retrait impossible.') + '</span>');
+                    return;
+                }
+                me.chargerPostes();
+            },
+            failure: function () {
+                o.setLoading(false);
+                o.down('#alertesPostes').update('<span class="srv-critique">Le serveur ne répond pas.</span>');
+            }});
+    },
+
     /* ============================================================================================ reglages */
 
     ongletReglages: function () {
         var me = this;
         var copier = function (id) {
-            return {xtype: 'button', text: 'Copier', iconCls: 'fa fa-copy', handler: function () {
+            /* retour du 30/11 : la confirmation se lit dans le bouton lui-meme (« Copié ✓ »), plus seulement en bas de l'ecran */
+            return {xtype: 'button', text: 'Copier', iconCls: 'fa fa-copy', handler: function (b) {
                     var t = me.down('#' + id).getValue();
-                    var fait = function () {
-                        me.down('#etatReglages').update('<span class="srv-ok">Copié.</span>');
+                    var signaler = function (texte) {
+                        b.setText(texte);
+                        clearTimeout(b.minuteurCopie);
+                        b.minuteurCopie = setTimeout(function () {
+                            if (!b.isDestroyed) {
+                                b.setText('Copier');
+                            }
+                        }, 2500);
                     };
-                    if (navigator.clipboard && navigator.clipboard.writeText) {
-                        navigator.clipboard.writeText(t).then(fait, function () {
-                            me.down('#' + id).selectText();
+                    /* l'officine ouvre l'ecran en http sur le nom du serveur : le presse-papiers moderne n'y existe pas ;
+                       la copie classique (texte selectionne) y marche, et dit tout de suite si elle a reussi */
+                    var copie = false;
+                    me.down('#' + id).selectText();
+                    try {
+                        copie = document.execCommand('copy');
+                    } catch (e) {
+                        copie = false;
+                    }
+                    if (copie) {
+                        signaler('Copié ✓');
+                    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(t).then(function () {
+                            signaler('Copié ✓');
+                        }, function () {
+                            signaler('Sélectionné : Ctrl+C');
                         });
                     } else {
-                        me.down('#' + id).selectText();
+                        signaler('Sélectionné : Ctrl+C');
                     }
                 }};
         };
         return {
-            title: 'Réglages conseillés', itemId: 'ongletReglages', iconCls: 'fa fa-sliders', layout: {type: 'vbox', align: 'stretch'},
+            /* retour du 30/11 : sur un petit ecran, les blocs gardent une hauteur lisible et l'onglet defile */
+            title: 'Réglages conseillés', itemId: 'ongletReglages', iconCls: 'fa fa-sliders', layout: {type: 'vbox', align: 'stretch'}, autoScroll: true,
             tbar: [{xtype: 'numberfield', itemId: 'postes', fieldLabel: 'Postes (caisses, terminaux, téléphones)', labelWidth: 250, width: 330,
                     minValue: 1, maxValue: 200, allowDecimals: false},
                 {text: 'Recalculer', iconCls: 'fa fa-refresh', handler: function () {
@@ -477,8 +556,13 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 {xtype: 'tbtext', itemId: 'etatJetonVeille', text: ''},
                 '->', {xtype: 'tbtext', itemId: 'machineReglages', text: ''}],
             items: [
-                {xtype: 'gridpanel', itemId: 'reglages', flex: 3, columnLines: true,
-                    store: Ext.create('Ext.data.Store', {fields: ['domaine', 'cle', 'libelle', 'actuel', 'conseille', 'niveau', 'explication', 'ligne'], data: [],
+                {xtype: 'gridpanel', itemId: 'reglages', flex: 3, minHeight: 220, columnLines: true,
+                    listeners: {cellclick: function (v, td, col, rec, tr, ligne, e) {
+                            if (e.getTarget('.srv-ligne-btn')) {
+                                me.appliquerLigne(rec);
+                            }
+                        }},
+                    store: Ext.create('Ext.data.Store', {fields: ['domaine', 'cle', 'libelle', 'actuel', 'conseille', 'niveau', 'explication', 'ligne', 'arme'], data: [],
                         sorters: [{sorterFn: function (a, b) {
                                     var o = {CRITIQUE: 0, A_AJUSTER: 1, OK: 2};
                                     return o[a.get('niveau')] - o[b.get('niveau')];
@@ -497,12 +581,23 @@ Ext.define('testextjs.view.support.SupportServeur', {
                                 var n = me.NIVEAUX[v] || ['', v];
                                 return '<span class="' + n[0] + '">' + n[1] + '</span>';
                             }},
+                        /* retour du 30/11 : appliquer une seule ligne ; confirmation dans le bouton de la ligne */
+                        {text: 'Appliquer', itemId: 'colAppliquer', dataIndex: 'arme', width: 150, sortable: false, menuDisabled: true, renderer: function (v, m, rec) {
+                                var mode = me.modeLigne(rec);
+                                if (!mode) {
+                                    return '';
+                                }
+                                return v ? '<span class="srv-ligne-btn srv-confirmer">' + (mode === 'PAYARA' ? 'Confirmer : Payara redémarre' : 'Confirmer') + '</span>'
+                                        : '<span class="srv-ligne-btn" data-qtip="' + (mode === 'PAYARA' ? 'Applique ce réglage puis redémarre Payara (environ une minute).'
+                                                : 'Applique ce réglage à chaud (sans redémarrer MariaDB) ; s\'il ne le permet pas, il est écrit dans my.ini.') + '">'
+                                        + (mode === 'PAYARA' ? 'Appliquer (redémarre)' : 'Appliquer') + '</span>';
+                            }},
                         {text: 'Pourquoi', dataIndex: 'explication', flex: 1, minWidth: 260, renderer: function (v, m) {
                                 m.style = 'white-space:normal';
                                 return me.esc(v);
                             }}
                     ]},
-                {xtype: 'container', flex: 2, layout: {type: 'hbox', align: 'stretch'}, padding: '8 0 0 0', items: [
+                {xtype: 'container', flex: 2, minHeight: 260, layout: {type: 'hbox', align: 'stretch'}, padding: '8 0 0 0', items: [
                         {xtype: 'panel', flex: 1, title: 'MariaDB : bloc à reporter dans my.ini (puis redémarrer MariaDB)', layout: 'fit', tools: [copier('myIni')],
                             tbar: [{itemId: 'appliquerMariadb', text: 'Appliquer à chaud', iconCls: 'fa fa-bolt', hidden: true,
                                     tooltip: 'Change tout de suite, sans redémarrer MariaDB, les réglages à ajuster qui le permettent.',
@@ -545,6 +640,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 return;
             }
             o.down('#postes').setValue(r.postes);
+            me.lecture = r;
             o.down('#machineReglages').setText('Machine : ' + me.esc(r.ram) + ' de mémoire, ' + r.processeurs + ' processeur(s) · MariaDB ' + me.esc(r.mariadb));
             o.down('#reglages').getStore().loadData(r.data || []);
             me.reglages = {};
@@ -620,6 +716,47 @@ Ext.define('testextjs.view.support.SupportServeur', {
         tp.update(html);
     },
 
+    /* retour du 30/11 : la ligne peut-elle etre appliquee seule ? 'MARIADB' (a chaud), 'PAYARA' (asadmin puis redemarrage), sinon null */
+    modeLigne: function (rec) {
+        var r = this.lecture || {};
+        if (!r.superAdmin || rec.get('niveau') === 'OK') {
+            return null;
+        }
+        if (rec.get('domaine') === 'MARIADB' && r.mariadbLocale && r.droitsMariadb && r.droitsMariadb.ok) {
+            return 'MARIADB';
+        }
+        var py = r.payara;
+        if (rec.get('domaine') === 'PAYARA' && py && py.lancement && !(py.enCours && !py.enCours.perime) && /^asadmin /.test(rec.get('ligne') || '')) {
+            return 'PAYARA';
+        }
+        return null;
+    },
+
+    appliquerLigne: function (rec) {
+        var me = this, mode = me.modeLigne(rec);
+        if (!mode) {
+            return;
+        }
+        if (!rec.get('arme')) {
+            rec.set('arme', true);
+            rec.commit();
+            setTimeout(function () {
+                if (!me.isDestroyed && rec.store) {
+                    rec.set('arme', false);
+                    rec.commit();
+                }
+            }, 6000);
+            return;
+        }
+        rec.set('arme', false);
+        rec.commit();
+        if (mode === 'PAYARA') {
+            me.lancerPayara([rec.get('cle')], me.down('#appliquerPayara'));
+        } else {
+            me.lancerMariadb([rec.get('cle')]);
+        }
+    },
+
     payaraAFaire: function () {
         return Ext.Array.filter(Ext.Object.getValues(this.reglages || {}), function (x) {
             return x.domaine === 'PAYARA' && x.niveau !== 'OK' && /^asadmin /.test(x.ligne || '');
@@ -636,9 +773,16 @@ Ext.define('testextjs.view.support.SupportServeur', {
             return;
         }
         me.confirmerDansBouton(b, 'Confirmer : ' + l.length + ' réglage(s), Payara redémarre', function () {
+            me.lancerPayara(Ext.Array.pluck(l, 'cle'), b);
+        });
+    },
+
+    lancerPayara: function (cles, b) {
+        var me = this;
+        (function () {
             var o = me.down('#ongletReglages');
             o.setLoading('Vérification d\'asadmin puis lancement...');
-            me.appel('POST', 'reglages/payara', {cles: Ext.Array.pluck(l, 'cle')}, function (r) {
+            me.appel('POST', 'reglages/payara', {cles: cles}, function (r) {
                 o.setLoading(false);
                 var e = me.down('#etatReglages');
                 if (!r.success) {
@@ -653,7 +797,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 e.update('<span class="srv-ajuster">' + me.esc(r.message) + '</span>');
                 me.attendreRedemarrage(0, false);
             });
-        });
+        })();
     },
 
     /* suit le redemarrage : le serveur cesse de repondre puis repond de nouveau (la session est alors perdue) */
@@ -747,17 +891,21 @@ Ext.define('testextjs.view.support.SupportServeur', {
             return;
         }
         me.confirmerDansBouton(b, 'Confirmer : ' + l.length + ' réglage(s)' + (avecTampon ? ' (tampon InnoDB : plusieurs minutes)' : ''), function () {
-            var o = me.down('#ongletReglages');
-            o.setLoading('Application des réglages de MariaDB...');
-            me.appel('POST', 'reglages/mariadb', {cles: Ext.Array.pluck(l, 'cle')}, function (r) {
-                o.setLoading(false);
-                if (!r.success) {
-                    me.down('#etatReglages').update('<span class="srv-critique">' + me.esc(r.message) + '</span>');
-                    return;
-                }
-                me.chargerReglages(function () {
-                    me.down('#etatReglages').update(me.compteRendu('MariaDB, à chaud', r.data, r.redimensionnement));
-                });
+            me.lancerMariadb(Ext.Array.pluck(l, 'cle'));
+        });
+    },
+
+    lancerMariadb: function (cles) {
+        var me = this, o = me.down('#ongletReglages');
+        o.setLoading('Application des réglages de MariaDB...');
+        me.appel('POST', 'reglages/mariadb', {cles: cles}, function (r) {
+            o.setLoading(false);
+            if (!r.success) {
+                me.down('#etatReglages').update('<span class="srv-critique">' + me.esc(r.message) + '</span>');
+                return;
+            }
+            me.chargerReglages(function () {
+                me.down('#etatReglages').update(me.compteRendu('MariaDB, à chaud', r.data, r.redimensionnement));
             });
         });
     },

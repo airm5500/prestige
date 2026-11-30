@@ -153,4 +153,52 @@ class PostesReglagesTest {
         assertTrue(a.stream().anyMatch(x -> x.contains("Pas de relevé de « CAISSE-2 »") && x.contains("02/10/2026")),
                 a.toString());
     }
+
+    /**
+     * Retour du 30/11 : un poste renomme garde sa ligne sous l'ancien nom (« PARA », dernier releve le 25/11). Sans
+     * releve depuis 2 jours, il est « ancien » : signale une fois, et plus compte dans les autres alertes (serveur en
+     * double, pools, nombre de machines).
+     */
+    @Test
+    void posteRenommeNeComptePlusDansLesAlertes() {
+        PostesReglages.Poste para = poste("PARA", true, 32);
+        para.mariadbLocale = false;
+        para.releve = MAINTENANT.minusDays(5);
+        PostesReglages.Poste c31 = poste("CAISSE31", false, 100);
+        c31.releve = MAINTENANT.minusDays(3);
+        List<PostesReglages.Poste> l = Arrays.asList(poste("SERVEURHP", true, 50), para, c31,
+                poste("CAISSE2", false, 32));
+        List<String> a = PostesReglages.alertes(l, 2, 151, MAINTENANT);
+        assertTrue(a.stream().noneMatch(x -> x.contains("configuré en serveur")), a.toString());
+        assertTrue(a.stream().noneMatch(x -> x.contains("connexions")), "pools des anciens postes non comptes : " + a);
+        assertTrue(a.stream().noneMatch(x -> x.contains("machines relevées")), a.toString());
+        assertTrue(a.stream().anyMatch(x -> x.startsWith("Pas de relevé de « PARA » (domain1) depuis le 28/10/2026")),
+                a.toString());
+        assertTrue(a.stream().anyMatch(x -> x.contains("« CAISSE31 »")), a.toString());
+        assertEquals(2, a.size(), a.toString());
+        assertTrue(PostesReglages.ancien(para, MAINTENANT));
+        assertTrue(!PostesReglages.ancien(poste("CAISSE2", false, 32), MAINTENANT));
+        assertTrue(para.json(MAINTENANT).getBoolean("ancien"));
+    }
+
+    /**
+     * Un poste encore actif hier (moins de 2 jours) reste compte : une caisse eteinte une nuit n'est pas « ancienne ».
+     */
+    @Test
+    void posteEteintUneNuitResteCompte() {
+        PostesReglages.Poste c = poste("CAISSE-2", true, 50);
+        c.mariadbLocale = false;
+        c.releve = MAINTENANT.minusHours(40);
+        List<String> a = PostesReglages.alertes(Arrays.asList(poste("SERVEUR", true, 50), c), 2, 500, MAINTENANT);
+        assertTrue(a.stream().anyMatch(x -> x.startsWith("« CAISSE-2 » est configuré en serveur")), a.toString());
+        assertEquals(1, a.size(), a.toString());
+    }
+
+    /** Releve periodique : le poste se releve de nouveau au bout d'une heure, pas a chaque battement. */
+    @Test
+    void releveToutesLesHeures() {
+        assertTrue(PostesReglages.aRelever(0L, 1_000L));
+        assertTrue(!PostesReglages.aRelever(1_000L, 1_000L + 59 * 60_000L));
+        assertTrue(PostesReglages.aRelever(1_000L, 1_000L + 60 * 60_000L));
+    }
 }
