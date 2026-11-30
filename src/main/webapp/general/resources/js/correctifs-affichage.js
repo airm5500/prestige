@@ -2632,54 +2632,26 @@ window.PrestigeApercuEtiquette = (function () {
 })();
 
 /**
- * Recherche des clients « Commence par » (par defaut, comme avant) ou « Contient » (retours du 13/10, point 11).
- * Un seul reglage, memorise sur le poste, applique a toutes les recherches de clients (vente, fenetres de choix du
- * client, gestion des clients) ; un selecteur le montre a cote des champs de recherche.
+ * Recherche des clients : toujours « contient » (retour du 30/11). Le choix « Commence par / Contient » (retours du
+ * 13/10, point 11) est retire : il poussait « Nouveau client » hors de la fenetre client de la vente. « Contient » trouve
+ * aussi ce qui commence par la saisie. L'ancien reglage memorise sur le poste est ignore. Toutes les demandes de clients
+ * (vente, fenetres de choix du client, gestion des clients) partent avec mode=contient.
  *
- *   PrestigeRechercheClient.selecteur({margin: '0 0 0 8'})   // config ExtJS du selecteur
+ *   PrestigeRechercheClient.mode()        // 'contient'
+ *   PrestigeRechercheClient.selecteur()   // garde pour les anciens appels : n'affiche rien
  */
 window.PrestigeRechercheClient = (function () {
-    var CLE = 'prestige.rechercheClient.mode', memoire = 'commence';
     var URLS = /\/api\/v1\/client\/(lambda|all|bytype\/|gestion)/;
     function mode() {
-        try {
-            var v = window.localStorage.getItem(CLE);
-            return v === 'contient' ? 'contient' : 'commence';
-        } catch (e) {
-            return memoire;
-        }
+        return 'contient';
     }
-    function choisir(m) {
-        memoire = m === 'contient' ? 'contient' : 'commence';
-        try {
-            window.localStorage.setItem(CLE, memoire);
-        } catch (e) {
-            /* sans stockage : le reglage vaut pour la page */
-        }
-        Ext.each(Ext.ComponentQuery.query('container[prRechercheClient]'), function (c) {
-            c.items.each(function (b) {
-                b.toggle(b.modeRecherche === memoire, true);
-            });
-        });
+    function choisir() {
+        /* plus de choix : la recherche est toujours « contient » */
     }
-    function selecteur(cfg) {
-        var groupe = 'pr-recherche-client-' + Ext.id();
-        var bouton = function (m, texte, aide) {
-            return {xtype: 'button', text: texte, modeRecherche: m, toggleGroup: groupe, allowDepress: false, pressed: mode() === m,
-                cls: 'pr-mode-recherche', tooltip: aide, handler: function () {
-                    choisir(m);
-                }};
-        };
-        return Ext.apply({xtype: 'container', prRechercheClient: true, itemId: 'modeRechercheClient', layout: {type: 'hbox', align: 'middle'},
-            items: [bouton('commence', 'Commence par', 'Nom, prénom ou numéro qui commence par la saisie'),
-                bouton('contient', 'Contient', 'Nom, prénom ou numéro qui contient la saisie')]}, cfg || {});
+    function selecteur() {
+        return {xtype: 'tbspacer', width: 0};
     }
     Ext.onReady(function () {
-        /* le choix actif se voit : fond fonce, texte blanc (comme les boutons segmentes de la vente) */
-        if (!Ext.get('pr-mode-recherche-style')) {
-            Ext.util.CSS.createStyleSheet('.x-btn.pr-mode-recherche.x-btn-pressed{background:#1e3a5f !important;border-color:#1e3a5f !important;background-image:none !important}'
-                    + '.x-btn.pr-mode-recherche.x-btn-pressed .x-btn-inner{color:#fff !important}', 'pr-mode-recherche-style');
-        }
         Ext.Ajax.on('beforerequest', function (conn, options) {
             if (!options || !URLS.test(options.url || '') || /[?&]mode=/.test(options.url || '')) {
                 return;
@@ -2688,9 +2660,7 @@ window.PrestigeRechercheClient = (function () {
                 return;
             }
             options.params = Ext.apply({}, options.params);
-            if (!options.params.mode) {
-                options.params.mode = mode();
-            }
+            options.params.mode = mode();
         });
     });
     return {mode: mode, choisir: choisir, selecteur: selecteur};

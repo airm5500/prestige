@@ -3503,8 +3503,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                             height: 45,
                             enableKeyEvents: true
                         },
-                        /* retours du 13/10 (point 11) : recherche « commence par » ou « contient » */
-                        window.PrestigeRechercheClient ? PrestigeRechercheClient.selecteur({margin: '0 6'}) : {xtype: 'tbspacer'},
+                        /* retour du 30/11 : recherche toujours « contient » (correctifs-affichage.js), plus de choix */
                         '-', {
                             text: 'rechercher',
                             tooltip: 'rechercher',
@@ -4051,9 +4050,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         return c && c.getValue() ? c.getValue() : null;
     },
     queryClientLambda: function () {
-        const me = this, query = me.getQueryClientLambda().getValue();
-        if (query && query.trim() !== "") {
-            me.getLambdaClientGrid().getStore().load({
+        /* retour du 30/11 : la recherche differee (frappe) peut partir apres la fermeture de la fenetre client
+           (« Annuler » juste apres la saisie) : champ ou grille absents, on ne fait rien */
+        const me = this, champ = me.getQueryClientLambda(), grille = me.getLambdaClientGrid();
+        const query = champ && !champ.isDestroyed ? champ.getValue() : null;
+        if (grille && !grille.isDestroyed && query && query.trim() !== "") {
+            grille.getStore().load({
                 params: {
                     query: query
                 }

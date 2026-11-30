@@ -485,8 +485,8 @@ Ext.define('testextjs.view.configmanagement.client.ClientManager', {
                     }
 
                 },
-                /* retours du 13/10 (point 11) : recherche « commence par » ou « contient » */
-                window.PrestigeRechercheClient ? PrestigeRechercheClient.selecteur({margin: '0 0 0 6'}) : {xtype: 'tbspacer'}, '-', {
+                /* retour du 30/11 : recherche toujours « contient » (correctifs-affichage.js), plus de choix */
+                '-', {
                     text: 'rechercher',
                     tooltip: 'rechercher',
                     iconCls: 'searchicon',

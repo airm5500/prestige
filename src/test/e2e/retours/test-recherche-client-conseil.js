@@ -3,8 +3,8 @@
  *     - client standard (vente) : par nom, telephone saisi avec ou sans separateurs, code interne ; « OUASSI » ne trouve
  *       qu'en « Contient » ;
  *     - client assure (vente VO) : par prenoms, matricule, « Contient » ;
- *     - gestion des clients : selecteur « Commence par / Contient » a cote de la recherche, memorise ; la recherche le
- *       suit ; sans mode, comportement d'avant.
+ *     - gestion des clients : depuis le 30/11, plus de selecteur, recherche toujours par « contient » (l'ancien reglage
+ *       memorise du poste est ignore) ; l'API sans mode garde le comportement d'avant.
  *  B. « Conseil » a la vente (facultatif) : liste a cote du Vendeur, vide par defaut ; la cloture enregistre le conseil
  *     choisi (inconnu : ignore ; absent : rien) ; statistiques d'activite par operateur : ventes conseillees.
  * Clients et ventes d'essai retires, stock remis.
@@ -100,34 +100,30 @@ function nettoyer() {
     ok('Assuré : « RCHYAPO » seulement en « Contient »', !ids(await tous('RCHYAPO')).includes(CA) && ids(await tous('RCHYAPO', 'contient')).includes(CA));
     ok('Assuré : téléphone sans séparateurs', ids(await tous('0544332211')).includes(CA));
 
-    /* gestion des clients : selecteur, memorise, la recherche le suit */
+    /* gestion des clients (retour du 30/11) : plus de choix « Commence par / Contient », recherche toujours par
+       « contient », meme si l'ancien reglage du poste est encore memorise */
+    await p.evaluate(() => localStorage.setItem('prestige.rechercheClient.mode', 'commence'));
     await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('clientmanager', {}));
     await p.waitForFunction(() => Ext.ComponentQuery.query('clientgestion').length > 0, null, { timeout: 30000 });
     await p.waitForTimeout(2500);
-    const selecteur = await p.evaluate(() => { const c = Ext.ComponentQuery.query('clientgestion #modeRechercheClient')[0];
-      return c ? c.items.getRange().map((x) => x.text + (x.pressed ? '*' : '')) : null; });
-    ok('Gestion des clients : « Commence par / Contient » à côté de la recherche, « Commence par » par défaut', JSON.stringify(selecteur) === '["Commence par*","Contient"]', JSON.stringify(selecteur));
-    /* ergonomie : le choix actif se voit, et la barre tient sur 1366 px (recherche sur une ligne, actions sur l'autre) */
+    const selecteur = await p.evaluate(() => !!Ext.ComponentQuery.query('clientgestion #modeRechercheClient')[0]);
+    ok('Gestion des clients : plus de choix « Commence par / Contient » à côté de la recherche', !selecteur, selecteur);
+    /* ergonomie : la barre tient sur 1366 px (recherche sur une ligne, actions sur l'autre) */
     const tailleAvant = p.viewportSize();
     await p.setViewportSize({ width: 1366, height: 768 }); await p.waitForTimeout(800);
     const barre = await p.evaluate(() => { const g = Ext.ComponentQuery.query('clientgestion')[0];
-      const actif = g.down('#modeRechercheClient').items.getAt(0).getEl().dom, autre = g.down('#modeRechercheClient').items.getAt(1).getEl().dom;
-      return { fondActif: getComputedStyle(actif).backgroundColor, fondAutre: getComputedStyle(autre).backgroundColor,
-        deborde: g.query('toolbar').filter((t) => t.isVisible(true)).some((t) => [...t.getEl().dom.querySelectorAll('.x-btn, .x-form-text')]
+      return { deborde: g.query('toolbar').filter((t) => t.isVisible(true)).some((t) => [...t.getEl().dom.querySelectorAll('.x-btn, .x-form-text')]
           .filter((x) => x.offsetParent !== null).some((x) => x.getBoundingClientRect().right > t.getEl().getRight() + 1)) }; });
-    ok('Choix actif bien visible (fond foncé), barres sans débordement sur 1366 px', barre.fondActif === 'rgb(30, 58, 95)' && barre.fondAutre !== barre.fondActif && !barre.deborde, JSON.stringify(barre));
+    ok('Barres sans débordement sur 1366 px', !barre.deborde, JSON.stringify(barre));
     await p.setViewportSize(tailleAvant); await p.waitForTimeout(800);
     const chercher = (texte) => p.evaluate((t) => new Promise((ok) => { const e = Ext.ComponentQuery.query('clientgestion')[0];
       Ext.getCmp('rechecher').setValue(t); e.getStore().on('load', (s) => ok(s.collect('lg_CLIENT_ID')), null, { single: true }); e.onRechClick(); }), texte);
-    ok('Gestion, « Commence par » : « RCHKOUASS » ne trouve pas', !(await chercher('RCHKOUASS')).includes(CS));
-    await p.evaluate(() => Ext.ComponentQuery.query('clientgestion #modeRechercheClient button')[1].btnEl.dom.click());
-    const memo = await p.evaluate(() => localStorage.getItem('prestige.rechercheClient.mode'));
-    ok('« Contient » choisi : mémorisé sur le poste', memo === 'contient', memo);
-    ok('Gestion, « Contient » : « RCHKOUASS » trouve le client', (await chercher('RCHKOUASS')).includes(CS));
+    ok('Gestion : « RCHKOUASS » (milieu du nom) trouve le client, ancien réglage « Commence par » ignoré', (await chercher('RCHKOUASS')).includes(CS));
+    ok('Gestion : un début de nom le trouve aussi', (await chercher('ZZRCHKOU')).includes(CS));
     ok('Gestion : le téléphone sans séparateurs trouve le client', (await chercher('0708091011')).includes(CS));
+    await p.evaluate(() => localStorage.removeItem('prestige.rechercheClient.mode'));
     const typeEtTel = await api('GET', '../api/v1/client/gestion?search_value=0708091011&lg_TYPE_CLIENT_ID=6&limit=50');
     ok('Gestion : téléphone et filtre de type ensemble', (typeEtTel.results || typeEtTel.data || []).some((x) => (x.lg_CLIENT_ID || x.lgCLIENTID) === CS), JSON.stringify(typeEtTel).slice(0, 150));
-    await p.evaluate(() => Ext.ComponentQuery.query('clientgestion #modeRechercheClient button')[0].btnEl.dom.click());
 
     /* ---------- B. conseil ---------- */
     await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('doventemanager', {}));
