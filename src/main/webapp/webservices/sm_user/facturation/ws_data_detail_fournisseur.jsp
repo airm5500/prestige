@@ -98,7 +98,7 @@
         new logger().OCategory.info("dt_fin " + dt_fin);
     }
 
-     dt_fin = date.getDate(request.getParameter("dt_fin"), "23:59");
+     dt_fin = util.JourHeure.date(request.getParameter("dt_fin"), "23:59");
      dt_debut = new date().stringToDate(request.getParameter("dt_debut"), new date().formatterMysqlShort);
 
     TUser OTUser = (TUser) session.getAttribute(commonparameter.AIRTIME_USER);

@@ -1442,7 +1442,10 @@ Ext.define('testextjs.controller.VenteCtr', {
         let me = this;
         if (me.getShowStock()) {
             let vnostockField = me.getVnostockField();
-            vnostockField.setValue(stock);
+            /* journal appaul du 29/11 (A29-1) : ecran de vente ferme, le champ n'existe plus */
+            if (vnostockField) {
+                vnostockField.setValue(stock);
+            }
         }
 
     },
@@ -1542,6 +1545,11 @@ Ext.define('testextjs.controller.VenteCtr', {
             headers: {'Content-Type': 'application/json'},
             url: '../api/v1/vente/findone/' + encodeURIComponent(code || field.getValue()),
             success: function (response, options) {
+                /* journal appaul du 29/11 (A29-1) : la vendeuse a quitte la vente avant la reponse ; elle concerne un
+                   ecran ferme et n'est pas appliquee (ni champs, ni ajout) */
+                if (!field || field.isDestroyed || !me.getVnoemplacementField()) {
+                    return;
+                }
                 const result = Ext.JSON.decode(response.responseText, true);
                 /* rapport du 26/10 (J6) : une reponse 200 qui n est pas du JSON donne null ; on reste sur le champ */
                 if (result && result.success) {
@@ -5988,7 +5996,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                     "ayantDroitId": _newTp}),
                 success: function (response, options) {
                     const result = Ext.JSON.decode(response.responseText, true);
-                    me.updateClientAssurance(result.data);
+                    /* journal appaul du 29/11 (A29-3) : un refus ne remplace plus le client par un client vide (l'ayant
+                       droit cree ensuite partait sans identifiant : 405) ; le client enregistre reste, la vendeuse est avertie */
+                    if (result && result.success && result.data) {
+                        me.updateClientAssurance(result.data);
+                    } else if (window.PrestigeToast) {
+                        PrestigeToast.afficher((result && result.msg) || 'L’assurance de la vente n’a pas pu être mise à jour : vérifiez-la avant de terminer la vente.',
+                                {niveau: 'erreur', titre: 'Assurance de la vente'});
+                    }
                 }
             });
         }
@@ -6387,12 +6402,22 @@ Ext.define('testextjs.controller.VenteCtr', {
                                     text: 'Enregistrer',
                                     handler: function (btn) {
                                         const _this = btn.up('window'), _form = _this.down('form');
+                                        /* A29-3 : jamais d'envoi sans identifiant de client (POST ayant-droits/ : 405) */
+                                        if (!client.get('lgCLIENTID')) {
+                                            const texte = 'Le client de la vente n’est plus reconnu : rechoisissez-le, puis recommencez.';
+                                            if (window.PrestigeToast) {
+                                                PrestigeToast.afficher(texte, {niveau: 'erreur', titre: 'Ayant droit'});
+                                            } else {
+                                                Ext.Msg.alert('Ayant droit', texte);
+                                            }
+                                            return;
+                                        }
                                         if (_form.isValid()) {
                                             const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
                                             Ext.Ajax.request({
                                                 method: 'POST',
                                                 headers: {'Content-Type': 'application/json'},
-                                                url: '../api/v1/client/ayant-droits/' + client.get('lgCLIENTID'),
+                                                url: '../api/v1/client/ayant-droits/' + encodeURIComponent(client.get('lgCLIENTID')),
                                                 params: Ext.JSON.encode(_form.getValues()),
                                                 success: function (response, options) {
                                                     progress.hide();
@@ -9500,6 +9525,10 @@ Ext.define('testextjs.controller.VenteCtr', {
         Ext.Ajax.request({
             method: 'GET', url: '../api/v1/vente/gs1', params: {code: brut},
             success: function (response) {
+                /* journal appaul du 29/11 (A29-1) : ecran ferme avant la reponse */
+                if (!combo || combo.isDestroyed) {
+                    return;
+                }
                 const r = Ext.JSON.decode(response.responseText, true) || {};
                 const champ = me.getPeremptionProcheField();
                 const enc = Ext.String.htmlEncode;

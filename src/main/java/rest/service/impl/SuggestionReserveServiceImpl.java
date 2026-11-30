@@ -497,9 +497,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         TypedQuery<TSuggestionReserveDetail> q = em.createNamedQuery("TSuggestionReserveDetail.findBySuggestion",
                 TSuggestionReserveDetail.class);
         q.setParameter("suggestionId", suggestionId);
-        // retour du 03/11 : les produits des lignes lus par paquets (IN) plutot qu'un par un
-        q.setHint("eclipselink.batch.type", "IN");
-        q.setHint("eclipselink.batch", "d.lgFAMILLEID");
+        // J28-7 : les indications EclipseLink de lecture par paquets (retour du 03/11) etaient ignorees par
+        // Hibernate, et journalisees a chaque ouverture ; retirees, la lecture est la meme.
         return q.getResultList();
     }
 

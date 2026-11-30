@@ -97,7 +97,8 @@ public class VenteSaisieRessource {
     @POST
     @Path("{id}/signal")
     public Response signal(@PathParam("id") String id) {
-        return geste(id, service::signal);
+        /* J28-4 (28/11) : un interblocage de la base est rejoué une fois, puis le battement est sauté sans erreur */
+        return geste(id, (v, a) -> rest.service.impl.BattementSaisie.avecReprise(() -> service.signal(v, a)));
     }
 
     @POST

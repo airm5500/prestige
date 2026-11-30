@@ -103,7 +103,7 @@
     }
 
     if (request.getParameter("dt_fin") != null) {
-        dt_fin = date.getDate(request.getParameter("dt_fin"), "23:59");
+        dt_fin = util.JourHeure.date(request.getParameter("dt_fin"), "23:59");
     } else {
         dt_fin = key.GetNewDate(0);
 

@@ -73,7 +73,7 @@
         OdateFin = date.DateToString(dt_Date_Fin, date.formatterMysqlShort2);
     }
 
-    dt_Date_Fin = date.getDate(OdateFin, "23:59");
+    dt_Date_Fin = util.JourHeure.date(OdateFin, "23:59");
     //dt_Date_Fin = date.GetNewDate(1);
     // OdateFin = date.DateToString(dt_Date_Fin, date.formatterMysql);
     new logger().OCategory.info("dt_Date_Fin *** " + dt_Date_Fin + " OdateFin *** " + OdateFin);
@@ -85,7 +85,7 @@
         OdateDebut = date.DateToString(dt_Date_Debut, date.formatterMysqlShort2);
 
     }
-    dt_Date_Debut = date.getDate(OdateDebut, "00:00");
+    dt_Date_Debut = util.JourHeure.date(OdateDebut, "00:00");
     new logger().OCategory.info("dt_Date_Debut *** " + dt_Date_Debut + " OdateDebut *** " + OdateDebut);
 
     jdom Ojdom = new jdom();

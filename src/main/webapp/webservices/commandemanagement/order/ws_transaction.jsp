@@ -151,7 +151,7 @@
     // dt_DATE_LIVRAISON
     if (request.getParameter("dt_DATE_LIVRAISON") != null) {
         new logger().oCategory.info("dt_DATE_LIVRAISON ---- : " + request.getParameter("dt_DATE_LIVRAISON"));
-        dt_DATE_LIVRAISON = date.getDate(request.getParameter("dt_DATE_LIVRAISON"), "08:00");
+        dt_DATE_LIVRAISON = util.JourHeure.date(request.getParameter("dt_DATE_LIVRAISON"), "08:00");
         new logger().oCategory.info("dt_DATE_LIVRAISON : " + dt_DATE_LIVRAISON);
     }
 

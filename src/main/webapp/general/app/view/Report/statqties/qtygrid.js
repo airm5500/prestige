@@ -23,13 +23,10 @@ Ext.define('testextjs.view.Report.statqties.qtygrid', {
                             type: 'string'
 
                         },
+                        /* J28-6 : codeCip etait declare une seconde fois en nombre : le code d'un produit au detail
+                           (8087940D) s'affichait 8087940, celui de la boite */
                         {name: 'codeCip',
                             type: 'string'
-
-                        }
-                        ,
-                        {name: 'codeCip',
-                            type: 'number'
 
                         }
                         ,
@@ -88,8 +85,10 @@ Ext.define('testextjs.view.Report.statqties.qtygrid', {
 
                         }
                         ,
-                        {name: 'octobre',
-                            type: 'decembre'
+                        /* J28-6 : le champ de decembre n'etait pas declare (octobre l'etait deux fois) : la colonne
+                           DECEMBRE affichait NaN */
+                        {name: 'decembre',
+                            type: 'number'
 
                         }
 
@@ -571,7 +570,9 @@ Ext.define('testextjs.view.Report.statqties.qtygrid', {
         const search_value = Ext.getCmp('rechQty').getValue();
         let rayonId = Ext.getCmp('rayonsZone').getValue();
 
-        grid.getStore().load({
+        /* J28-6 : une nouvelle recherche (annee, rayon, texte) repart de la page 1 ; avant, elle gardait la page en
+           cours et affichait par exemple la page 2 du nouveau rayon */
+        grid.getStore().loadPage(1, {
             params: {
                 rayonId: rayonId,
                 year: year,

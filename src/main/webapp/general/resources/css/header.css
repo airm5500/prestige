@@ -880,3 +880,31 @@
 .avoir-onglets > .x-tab-bar .x-tab.avoir-tab-cloture.x-tab-active { background: #27ae60 !important; border-color: #14622f !important; }
 .avoir-onglets > .x-tab-bar .x-tab.avoir-tab-analyse.x-tab-active { background: #2f5e9e !important; border-color: #1e3a5f !important; }
 .avoir-onglets > .x-tab-bar .x-tab .x-tab-inner { background: transparent !important; }
+
+/* J28-8 (journal support du 28/11) : etat de la deconnexion porte par le bouton rond */
+#app-header .hdr-logout.hdr-logout-attente {
+    cursor: progress;
+    opacity: .85;
+}
+.hdr-logout-etat {
+    position: fixed;
+    z-index: 30000;
+    max-width: 360px;
+    padding: 6px 10px;
+    border: 1px solid #b7c7e0;
+    border-radius: 6px;
+    background: #f4f8fd;
+    color: #1f3b63;
+    font-size: 12px;
+    line-height: 1.35;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .15);
+}
+.hdr-logout-etat.echec {
+    border-color: #e3a2a2;
+    background: #fdecea;
+    color: #9b1c1c;
+    cursor: pointer;
+}
+.hdr-logout-etat.echec:hover {
+    text-decoration: underline;
+}

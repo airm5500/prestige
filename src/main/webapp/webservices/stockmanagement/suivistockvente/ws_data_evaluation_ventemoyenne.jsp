@@ -85,14 +85,14 @@
         dtDEBUT = date.stringToDate(dt_DEBUT, date.formatterMysqlShort);
         //OdateDebut = date.DateToString(dt_Date_Debut, date.formatterMysqlShort2);
     }
-    dtDEBUT = date.getDate(OdateDebut, "00:00");
+    dtDEBUT = util.JourHeure.date(OdateDebut, "00:00");
     if (dt_FIN.equalsIgnoreCase("") || dt_FIN == null) {
         dtFin = new Date();
     } else {
         dtFin = date.stringToDate(dt_FIN, date.formatterMysqlShort);
         String Odate = date.DateToString(dtFin, date.formatterMysqlShort2);
 
-        dtFin = date.getDate(Odate, "23:59");
+        dtFin = util.JourHeure.date(Odate, "23:59");
         //String dateJour = date.DateToString(date.getDate(dt_FIN, "00:00"), date.formatterMysqlShort); 
     }
     // Date dtDEBUT = date.stringToDate(dt_DEBUT, date.formatterMysqlShort);

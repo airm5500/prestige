@@ -5672,19 +5672,24 @@ public class SalesServiceImpl implements SalesService {
         getEm().persist(oTPreenregistrementCompteClient);
     }
 
-    private TCompteClientTiersPayant findByClientAndTiersPayant(String clientId, String tierspayentId) {
+    /** A29-3 : ligne de la vente portee par cette assurance, quel que soit le lien (actif ou ancien) qui la porte */
+    private TPreenregistrementCompteClientTiersPayent ligneVenteParAssurance(String venteId, String tiersPayantId) {
+        List<TPreenregistrementCompteClientTiersPayent> l = getEm().createQuery(
+                "SELECT t FROM TPreenregistrementCompteClientTiersPayent t WHERE t.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1"
+                        + " AND t.lgCOMPTECLIENTTIERSPAYANTID.lgTIERSPAYANTID.lgTIERSPAYANTID = ?2",
+                TPreenregistrementCompteClientTiersPayent.class).setParameter(1, venteId).setParameter(2, tiersPayantId)
+                .setMaxResults(1).getResultList();
+        return l.isEmpty() ? null : l.get(0);
+    }
 
-        try {
-            TypedQuery<TCompteClientTiersPayant> q = getEm().createQuery(
-                    "SELECT o FROM TCompteClientTiersPayant o WHERE o.lgCOMPTECLIENTID.lgCLIENTID.lgCLIENTID=?1 AND o.lgTIERSPAYANTID.lgTIERSPAYANTID=?2",
-                    TCompteClientTiersPayant.class);
-            q.setParameter(1, clientId);
-            q.setParameter(2, tierspayentId);
-            q.setMaxResults(1);
-            return q.getSingleResult();
-        } catch (Exception e) {
-            return null;
-        }
+    /** A29-3 : lien actif du client vers cette assurance (le plus recent s'il y en a plusieurs) */
+    private TCompteClientTiersPayant lienActifClient(String clientId, String tiersPayantId) {
+        List<TCompteClientTiersPayant> l = getEm().createQuery(
+                "SELECT o FROM TCompteClientTiersPayant o WHERE o.lgCOMPTECLIENTID.lgCLIENTID.lgCLIENTID = ?1"
+                        + " AND o.lgTIERSPAYANTID.lgTIERSPAYANTID = ?2 AND o.strSTATUT = ?3 ORDER BY o.dtCREATED DESC",
+                TCompteClientTiersPayant.class).setParameter(1, clientId).setParameter(2, tiersPayantId)
+                .setParameter(3, Constant.STATUT_ENABLE).setMaxResults(1).getResultList();
+        return l.isEmpty() ? null : l.get(0);
     }
 
     @Override
@@ -5692,31 +5697,30 @@ public class SalesServiceImpl implements SalesService {
             throws JSONException {
         try {
             TPreenregistrement tp = getEm().find(TPreenregistrement.class, venteId);
-            TCompteClientTiersPayant olClientTiersPayant = findByClientAndTiersPayant(tp.getClient().getLgCLIENTID(),
-                    params.getTypeVenteId());
-            TPreenregistrementCompteClientTiersPayent clientTiersPayent = getPreenregistrementCompteClientTiersPayent(
-                    venteId, olClientTiersPayant.getLgCOMPTECLIENTTIERSPAYANTID());
-            /**
-             * s'il y a modification de tu tiers-payant on rentre dans premiere condition
+            String clientId = tp.getClient().getLgCLIENTID();
+            /*
+             * journal appaul du 29/11 (A29-3) : un client garde souvent un ancien lien desactive vers la meme assurance
+             * (retiree puis remise ; 335 couples sur appaul) ; le premier lien trouve pouvait etre celui-la, la ligne
+             * de la vente n'etait pas trouvee et la reponse « {success:false} » vidait le client a l'ecran (ayant droit
+             * ensuite envoye sans identifiant : 405). La ligne de la vente est cherchee par l'assurance, et le nouveau
+             * lien est le lien actif du client.
              */
-            if (!params.getTypeVenteId().equals(params.getAyantDroitId())) {
-
-                TCompteClientTiersPayant newClientTiersPayant = findByClientAndTiersPayant(
-                        tp.getClient().getLgCLIENTID(), params.getAyantDroitId());
-                if (clientTiersPayent != null) {
-                    clientTiersPayent.setLgCOMPTECLIENTTIERSPAYANTID(newClientTiersPayant);
-                    clientTiersPayent.setIntPERCENT(newClientTiersPayant.getIntPOURCENTAGE());
-
-                }
+            TPreenregistrementCompteClientTiersPayent clientTiersPayent = ligneVenteParAssurance(venteId,
+                    params.getTypeVenteId());
+            TCompteClientTiersPayant lienActif = lienActifClient(clientId, params.getAyantDroitId());
+            if (clientTiersPayent != null && lienActif != null) {
+                clientTiersPayent.setLgCOMPTECLIENTTIERSPAYANTID(lienActif);
+                clientTiersPayent.setIntPERCENT(lienActif.getIntPOURCENTAGE());
+                getEm().merge(clientTiersPayent);
             } else {
-                clientTiersPayent.setIntPERCENT(olClientTiersPayant.getIntPOURCENTAGE());
+                LOG.log(Level.WARNING, "vente/tp {0} : ligne de la vente {1}, lien actif {2}", new Object[] { venteId,
+                        clientTiersPayent != null ? "trouvee" : "absente", lienActif != null ? "trouve" : "absent" });
             }
-            getEm().merge(clientTiersPayent);
-
             return salesStatsService.chargerClientLorsModificationVnete(venteId);
         } catch (Exception e) {
-
-            return new JSONObject().put("success", false);
+            LOG.log(Level.SEVERE, "vente/tp " + venteId, e);
+            return new JSONObject().put("success", false).put("msg",
+                    "L'assurance de la vente n'a pas pu être mise à jour : vérifiez-la avant de terminer la vente.");
         }
     }
 
@@ -6341,7 +6345,8 @@ public class SalesServiceImpl implements SalesService {
         query.setParameter("emplacement", emplacement.getLgEMPLACEMENTID());
         query.setParameter("devis", devis);
         query.setLockMode(LockModeType.PESSIMISTIC_WRITE);
-        query.setHint("eclipselink.refresh", "true");
+        // J28-7 : l'indication EclipseLink « refresh » etait ignoree par Hibernate (journalisee a chaque vente) ;
+        // le verrou PESSIMISTIC_WRITE ci-dessus reste la garde du compteur.
         List<Reference> l = query.getResultList();
         return l.isEmpty() ? Optional.empty() : Optional.of(l.get(0));
     }

@@ -138,9 +138,9 @@
         dtFin = date.stringToDate(dt_FIN, date.formatterMysqlShort);
     }
     OdateFin = date.DateToString(dtFin, date.formatterMysqlShort2);
-    dtFin = date.getDate(OdateFin, "23:59");
+    dtFin = util.JourHeure.date(OdateFin, "23:59");
     OdateDebut = date.DateToString(dtDEBUT, date.formatterMysqlShort2);
-    dtDEBUT = date.getDate(OdateDebut, "00:00");
+    dtDEBUT = util.JourHeure.date(OdateDebut, "00:00");
     new logger().OCategory.info("search_value  = " + search_value + "   dt_FIN  " + dt_FIN + "  dt_DEBUT  " + dt_DEBUT + " lg_FAMILLE_ID " + lg_FAMILLE_ID + " dtFin:" + dtFin + " dtDebut:"+dtDEBUT);
 
     OdataManager.initEntityManager();

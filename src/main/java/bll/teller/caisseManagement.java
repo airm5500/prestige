@@ -1394,8 +1394,8 @@ public class caisseManagement extends bll.bllBase {
             } else {
                 lg_EMPLACEMENT_ID = this.getOTUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
             }
-            Date dt_Date_Debut = date.getDate(date.DateToString(new Date(), date.formatterMysqlShort2), "00:00");
-            Date dt_Date_Fin = date.getDate(date.DateToString(new Date(), date.formatterMysqlShort2), "23:59");
+            Date dt_Date_Debut = util.JourHeure.date(date.DateToString(new Date(), date.formatterMysqlShort2), "00:00");
+            Date dt_Date_Fin = util.JourHeure.date(date.DateToString(new Date(), date.formatterMysqlShort2), "23:59");
             List<TResumeCaisse> lstTResumeCaisse = this.getOdataManager().getEm().createQuery(
                     "SELECT t FROM TResumeCaisse t WHERE t.lgUSERID.lgUSERID LIKE ?1 AND (t.dtUPDATED >= ?3 AND t.dtUPDATED <= ?4) AND t.lgUSERID.lgEMPLACEMENTID.lgEMPLACEMENTID LIKE ?5 ORDER BY t.dtCREATED DESC")
                     .setParameter(1, lg_USER_ID).setParameter(3, dt_Date_Debut).setParameter(4, dt_Date_Fin)
@@ -1439,8 +1439,8 @@ public class caisseManagement extends bll.bllBase {
             } else {
                 lg_EMPLACEMENT_ID = this.getOTUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
             }
-            dt_Date_Debut = date.getDate(date.DateToString(dt_Date_Debut, date.formatterMysqlShort2), "00:00");
-            dt_Date_Fin = date.getDate(date.DateToString(dt_Date_Fin, date.formatterMysqlShort2), "23:59");
+            dt_Date_Debut = util.JourHeure.date(date.DateToString(dt_Date_Debut, date.formatterMysqlShort2), "00:00");
+            dt_Date_Fin = util.JourHeure.date(date.DateToString(dt_Date_Fin, date.formatterMysqlShort2), "23:59");
             lstTResumeCaisse = this.getOdataManager().getEm().createQuery(
                     "SELECT t FROM TResumeCaisse t WHERE t.lgUSERID.lgUSERID LIKE ?1 AND (t.dtUPDATED >= ?3 AND t.dtUPDATED <= ?4) AND t.lgUSERID.lgEMPLACEMENTID.lgEMPLACEMENTID LIKE ?5 ORDER BY t.dtCREATED DESC")
                     .setParameter(1, lg_USER_ID).setParameter(3, dt_Date_Debut).setParameter(4, dt_Date_Fin)

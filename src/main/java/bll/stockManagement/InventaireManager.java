@@ -1730,19 +1730,13 @@ public class InventaireManager extends bllBase {
      *
      * <p>
      * Le lot ne change RIEN au resultat : ce sont les memes entites, ramenees en une requete par association au lieu
-     * d'une par ligne. Les indications sont posees dans un try : une version d'EclipseLink qui ne les comprendrait pas
-     * doit laisser la requete s'executer normalement, simplement sans le regroupement.
+     * d'une par ligne.
+     *
+     * <p>
+     * J28-7 : le fournisseur JPA est Hibernate, qui ignorait les indications « eclipselink.batch » et le journalisait a
+     * chaque page. Elles sont retirees ; la requete est rendue telle quelle, comme Hibernate l'executait deja.
      */
     private javax.persistence.Query lecturesEnLot(javax.persistence.Query q) {
-        try {
-            q.setHint("eclipselink.batch.type", "IN");
-            for (String association : new String[] { "t.lgFAMILLEID", "t.lgFAMILLEID.lgZONEGEOID",
-                    "t.lgFAMILLEID.lgFAMILLEARTICLEID", "t.lgFAMILLEID.lgGROSSISTEID", "t.lgINVENTAIREID" }) {
-                q.setHint("eclipselink.batch", association);
-            }
-        } catch (Exception e) {
-            new logger().OCategory.info("lecturesEnLot ignore : " + e.getMessage());
-        }
         return q;
     }
 

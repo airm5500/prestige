@@ -250,9 +250,29 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     }
 
     private TPreenregistrement findById(String id) {
-        TPreenregistrement tp = getEntityManager().find(TPreenregistrement.class, id);
-        getEntityManager().refresh(tp);
-        return tp;
+        return lireAJour(getEntityManager(), TPreenregistrement.class, id);
+    }
+
+    /**
+     * Journal support du 28/11, capitale (J28-3) : `refresh` d'une vente absente levait « Attempt to generate refresh
+     * event with null object » (erreur 500 sur `ventestats/{id}`, 12 fois depuis le mobile). Vente absente ou
+     * identifiant vide : null, sans refresh.
+     */
+    static <T> T lireAJour(EntityManager em, Class<T> type, String id) {
+        if (StringUtils.isBlank(id)) {
+            return null;
+        }
+        T t = em.find(type, id);
+        if (t != null) {
+            em.refresh(t);
+        }
+        return t;
+    }
+
+    /** Reponse d'une vente absente (supprimee, ou identifiant errone) : lisible, sans erreur technique. */
+    static JSONObject venteIntrouvable() throws JSONException {
+        return new JSONObject().put("success", false).put("msg",
+                "Vente introuvable : elle a peut-être été supprimée. Actualisez la liste.");
     }
 
     List<Predicate> predicatesVentesAnnulees(SalesStatsParams params, CriteriaBuilder cb,
@@ -833,6 +853,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     public JSONObject findVenteById(String venteId) throws JSONException {
         JSONObject json = new JSONObject();
         TPreenregistrement p = findById(venteId);
+        if (p == null) {
+            return venteIntrouvable();
+        }
         json.put("success", true).put("data",
                 new JSONObject(new VenteDTO(p, new MagasinDTO(findEmplacementById(p.getPkBrand())))));
         return json;
@@ -868,6 +891,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     public JSONObject chargerClientLorsModificationVnete(String venteId) throws JSONException {
         JSONObject json = new JSONObject();
         TPreenregistrement p = findById(venteId);
+        if (p == null) {
+            return venteIntrouvable();
+        }
         List<TiersPayantParams> venteTps = findClientTiersPayents(p.getLgPREENREGISTREMENTID()).stream()
                 .map(TiersPayantParams::new).collect(Collectors.toList());
         TClient cl = p.getClient();
@@ -897,6 +923,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     public JSONObject reloadVenteById(String venteId) throws JSONException {
         JSONObject json = new JSONObject();
         TPreenregistrement p = findById(venteId);
+        if (p == null) {
+            return venteIntrouvable();
+        }
         ClientDTO o = null;
         TClient cl = p.getClient();
 
@@ -915,9 +944,9 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         if (CollectionUtils.isNotEmpty(p.getVenteReglements())) {
             data.setReglements(this.venteReglementService.buildFromEntities(p.getVenteReglements()));
         } else {
-            if (StringUtils.isNotEmpty(p.getLgPARENTID())) {
-                data.setReglements(
-                        this.venteReglementService.buildFromEntities(findById(p.getLgPARENTID()).getVenteReglements()));
+            TPreenregistrement parent = StringUtils.isNotEmpty(p.getLgPARENTID()) ? findById(p.getLgPARENTID()) : null;
+            if (parent != null) {
+                data.setReglements(this.venteReglementService.buildFromEntities(parent.getVenteReglements()));
             }
 
         }
