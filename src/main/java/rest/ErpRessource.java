@@ -307,14 +307,32 @@ public class ErpRessource {
         return Response.ok().entity(etat.toString()).build();
     }
 
+    /** Demande 75 B : droits de voir le stock theorique et la quantite deja comptee des lignes d'inventaire. */
+    public static final String P_INVENTAIRE_VOIR_STOCK_THEORIQUE = "P_INVENTAIRE_VOIR_STOCK_THEORIQUE";
+    public static final String P_INVENTAIRE_VOIR_DEJA_COMPTE = "P_INVENTAIRE_VOIR_DEJA_COMPTE";
+
+    /**
+     * Demande 75 B : sans le droit, les lignes lues par Prestige Inventaire n'ont pas de stock theorique
+     * (quantiteInitiale) ni de quantite deja comptee (quantiteSaisie) ; avec lui, rien ne change.
+     */
+    private java.util.List<rest.service.inventaire.dto.DetailInventaireDTO> masquer(
+            java.util.List<rest.service.inventaire.dto.DetailInventaireDTO> lignes) {
+        boolean stock = !Droits.a(servletRequest, P_INVENTAIRE_VOIR_STOCK_THEORIQUE);
+        boolean compte = !Droits.a(servletRequest, P_INVENTAIRE_VOIR_DEJA_COMPTE);
+        if ((stock || compte) && lignes != null) {
+            lignes.forEach(l -> l.masquer(stock, compte));
+        }
+        return lignes;
+    }
+
     @GET
     @Path("ws/inventaires/details")
     public Response fetchDetails(@QueryParam(value = "idInventaire") String idInventaire,
             @QueryParam(value = "idRayon") String idRayon, @QueryParam(value = "query") @DefaultValue("") String query,
             @QueryParam(value = "page") Integer page, @QueryParam(value = "maxResult") Integer maxResult) {
 
-        return Response.ok().entity(inventaireService.fetchDetails(idInventaire, idRayon, query, page, maxResult))
-                .build();
+        return Response.ok()
+                .entity(masquer(inventaireService.fetchDetails(idInventaire, idRayon, query, page, maxResult))).build();
     }
 
     @GET
@@ -324,7 +342,8 @@ public class ErpRessource {
             @QueryParam(value = "page") Integer page, @QueryParam(value = "maxResult") Integer maxResult) {
 
         return Response.ok()
-                .entity(inventaireService.fetchDetailsUntouchedRayon(idInventaire, idRayon, query, page, maxResult))
+                .entity(masquer(
+                        inventaireService.fetchDetailsUntouchedRayon(idInventaire, idRayon, query, page, maxResult)))
                 .build();
     }
 
@@ -335,7 +354,8 @@ public class ErpRessource {
             @QueryParam(value = "page") Integer page, @QueryParam(value = "maxResult") Integer maxResult) {
 
         return Response.ok()
-                .entity(inventaireService.fetchDetailsTouchedRayon(idInventaire, idRayon, query, page, maxResult))
+                .entity(masquer(
+                        inventaireService.fetchDetailsTouchedRayon(idInventaire, idRayon, query, page, maxResult)))
                 .build();
     }
 
@@ -345,7 +365,8 @@ public class ErpRessource {
             @QueryParam(value = "query") @DefaultValue("") String query, @QueryParam(value = "page") Integer page,
             @QueryParam(value = "maxResult") Integer maxResult) {
 
-        return Response.ok().entity(inventaireService.fetchDetailsAll(idInventaire, query, page, maxResult)).build();
+        return Response.ok().entity(masquer(inventaireService.fetchDetailsAll(idInventaire, query, page, maxResult)))
+                .build();
     }
 
     @GET
@@ -354,7 +375,8 @@ public class ErpRessource {
             @QueryParam(value = "query") @DefaultValue("") String query, @QueryParam(value = "page") Integer page,
             @QueryParam(value = "maxResult") Integer maxResult) {
 
-        return Response.ok().entity(inventaireService.fetchDetailsAllUntouched(idInventaire, query, page, maxResult))
+        return Response.ok()
+                .entity(masquer(inventaireService.fetchDetailsAllUntouched(idInventaire, query, page, maxResult)))
                 .build();
     }
 
@@ -364,7 +386,8 @@ public class ErpRessource {
             @QueryParam(value = "query") @DefaultValue("") String query, @QueryParam(value = "page") Integer page,
             @QueryParam(value = "maxResult") Integer maxResult) {
 
-        return Response.ok().entity(inventaireService.fetchDetailsAllTouched(idInventaire, query, page, maxResult))
+        return Response.ok()
+                .entity(masquer(inventaireService.fetchDetailsAllTouched(idInventaire, query, page, maxResult)))
                 .build();
     }
 
@@ -374,8 +397,8 @@ public class ErpRessource {
             @QueryParam(value = "query") @DefaultValue("") String query, @QueryParam(value = "page") Integer page,
             @QueryParam(value = "maxResult") Integer maxResult) {
 
-        return Response.ok().entity(inventaireService.fetchDetailsAllEcarts(idInventaire, query, page, maxResult))
-                .build();
+        return Response.ok()
+                .entity(masquer(inventaireService.fetchDetailsAllEcarts(idInventaire, query, page, maxResult))).build();
     }
 
     @PUT

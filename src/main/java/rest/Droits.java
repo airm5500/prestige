@@ -66,6 +66,24 @@ public final class Droits {
         return interdit(libelle);
     }
 
+    /**
+     * Demande 75 : meme regle que refus (401 avant 403), avec le message exact attendu par l'application, affiche tel
+     * quel.
+     */
+    public static Response refusMessage(HttpServletRequest requete, String message, String... privileges) {
+        if (utilisateur(requete) == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Veuillez vous connecter").toString())
+                    .build();
+        }
+        if (a(requete, privileges)) {
+            return null;
+        }
+        return Response.status(Response.Status.FORBIDDEN).type("application/json")
+                .entity(new JSONObject().put("success", false).put("interdit", true).put("msg", message).toString())
+                .build();
+    }
+
     public static Response interdit(String libelle) {
         return Response.status(Response.Status.FORBIDDEN).type("application/json").entity(new JSONObject()
                 .put("success", false).put("interdit", true).put("msg", "Droit manquant : " + libelle).toString())

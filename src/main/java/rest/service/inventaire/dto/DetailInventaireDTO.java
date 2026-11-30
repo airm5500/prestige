@@ -93,12 +93,27 @@ public class DetailInventaireDTO {
         return produitPrixUni;
     }
 
-    public int getQuantiteInitiale() {
-        return quantiteInitiale;
+    /** Stock theorique ; null (absent de la reponse) sans le droit de le voir (demande 75 B). */
+    public Integer getQuantiteInitiale() {
+        return stockMasque ? null : quantiteInitiale;
     }
 
-    public int getQuantiteSaisie() {
-        return quantiteSaisie;
+    /** Quantite deja comptee ; null (absente de la reponse) sans le droit de la voir (demande 75 B). */
+    public Integer getQuantiteSaisie() {
+        return compteMasque ? null : quantiteSaisie;
+    }
+
+    /*
+     * demande 75 B : masquage decide par le serveur selon les droits de la session (P_INVENTAIRE_VOIR_STOCK_THEORIQUE,
+     * P_INVENTAIRE_VOIR_DEJA_COMPTE) ; une valeur nulle n'est pas ecrite dans le JSON
+     */
+    private boolean stockMasque;
+    private boolean compteMasque;
+
+    public DetailInventaireDTO masquer(boolean stockTheorique, boolean dejaCompte) {
+        this.stockMasque = stockTheorique;
+        this.compteMasque = dejaCompte;
+        return this;
     }
 
     public Date getdtUpdated() {
