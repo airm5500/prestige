@@ -54,6 +54,8 @@ public class VenteAttenteExpiration {
     private AppConfig appConfig;
     @EJB
     private SupportEventService supportEventService;
+    @EJB
+    private JournalSaisieNettoyage journalSaisieNettoyage;
 
     /**
      * 00:10 et non 00:00 : les traitements de changement de journee sont deja nombreux a minuit pile, et rien ici
@@ -71,6 +73,15 @@ public class VenteAttenteExpiration {
         } catch (Exception e) {
             // Un echec ici ne doit pas empecher les autres traitements de la nuit.
             LOG.log(Level.SEVERE, "traitement des ventes en attente de la veille", e);
+        }
+        /*
+         * demande du 29/11 : nettoyage du journal des ventes en saisie, APRES l'expiration (les ventes expirees y ont
+         * leur geste EXPIRER et sont gardees) ; tache de fond, par paquets
+         */
+        try {
+            journalSaisieNettoyage.lancer();
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "nettoyage du journal des ventes en saisie", e);
         }
     }
 }

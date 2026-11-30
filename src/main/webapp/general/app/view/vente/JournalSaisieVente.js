@@ -36,19 +36,15 @@ Ext.define('testextjs.view.vente.JournalSaisieVente', {
                     s.getProxy().extraParams = me.filtres();
                 },
                 load: function (s, recs, ok) {
-                    var o = s.getProxy().getReader().rawData || {}, c = me.down('#jsvChaine');
-                    if (!c) {
+                    var o = s.getProxy().getReader().rawData || {};
+                    if (!ok) {
+                        var c = me.down('#jsvChaine');
+                        if (c) {
+                            c.update('<span style="color:#b91c1c">Journal indisponible (droit ou connexion).</span>');
+                        }
                         return;
                     }
-                    if (!ok) {
-                        c.update('<span style="color:#b91c1c">Journal indisponible (droit ou connexion).</span>');
-                    } else if (o.intact) {
-                        c.update('<span class="jsv-intact" style="color:#15803d;font-weight:600">Chaîne d\'empreintes intacte</span> ('
-                                + o.lignesControlees + ' lignes contrôlées)');
-                    } else {
-                        c.update('<span class="jsv-rompue" style="color:#b91c1c;font-weight:700">CHAÎNE ROMPUE à la ligne n° '
-                                + e(o.rupture) + ' : une ligne a été modifiée ou retirée en base.</span>');
-                    }
+                    me.afficherChaine(o);
                 }
             },
             autoLoad: true
@@ -74,6 +70,12 @@ Ext.define('testextjs.view.vente.JournalSaisieVente', {
                             }},
                         {xtype: 'component', itemId: 'jsvChaine', margin: '0 0 0 12', html: ''},
                         '->',
+                        /* lenteur du 29/11 : l'ouverture ne relit que la periode et les lignes ecrites depuis le dernier
+                           controle ; ce bouton relit tout le journal (confirmation dans le bouton) */
+                        {xtype: 'button', itemId: 'jsvControle', text: 'Contrôle complet', cls: 'ordo-btn',
+                            tooltip: 'Relit toute la chaîne d\'empreintes depuis la première ligne', handler: function (b) {
+                                me.controleComplet(b);
+                            }},
                         {xtype: 'button', itemId: 'jsvImprimer', text: 'Imprimer', iconCls: 'printable', cls: 'ordo-btn', handler: function () {
                                 window.open('../api/v1/vente-saisie/journal/pdf?' + Ext.Object.toQueryString(me.filtres()));
                             }},
@@ -171,6 +173,62 @@ Ext.define('testextjs.view.vente.JournalSaisieVente', {
                         c.getStore().loadData([{valeur: '', libelle: 'Tous'}].concat(x[1] || []));
                     }
                 });
+            }
+        });
+    },
+
+    /** En-tete de la chaine : memes mots que le CSV et le PDF (VenteSaisieRessource.chaineTexte). */
+    afficherChaine: function (o) {
+        var c = this.down('#jsvChaine'), e = Ext.String.htmlEncode;
+        if (!c) {
+            return;
+        }
+        if (o.intact) {
+            c.update('<span class="jsv-intact" style="color:#15803d;font-weight:600">Chaîne d\'empreintes intacte</span> ('
+                    + e(String(o.lignesControlees)) + ' lignes contrôlées'
+                    + (o.complet ? ', contrôle complet)' : o.controleCompletLe ? ' ; contrôle complet du ' + e(o.controleCompletLe) + ')' : ')'));
+        } else {
+            c.update('<span class="jsv-rompue" style="color:#b91c1c;font-weight:700">CHAÎNE ROMPUE à la ligne n° '
+                    + e(String(o.rupture)) + ' : une ligne a été modifiée ou retirée en base.</span>');
+        }
+    },
+
+    /*
+     * « Contrôle complet » (lenteur du 29/11) : 1er clic, le bouton demande confirmation (5 s) ; 2e clic, toute la
+     * chaine est relue et l'en-tete donne le resultat. Aucune fenetre.
+     */
+    controleComplet: function (b) {
+        var me = this, msg = me.down('#jsvMessage'), desarmer = function () {
+            clearTimeout(me.minuteurControle);
+            b.jsvArme = false;
+            b.removeCls('psv-arme');
+            b.setText('Contrôle complet');
+            b.enable();
+        };
+        if (!b.jsvArme) {
+            b.jsvArme = true;
+            b.addCls('psv-arme');
+            b.setText('Confirmer : relire tout le journal');
+            me.minuteurControle = setTimeout(desarmer, 5000);
+            return;
+        }
+        clearTimeout(me.minuteurControle);
+        b.disable();
+        b.setText('Contrôle en cours…');
+        Ext.Ajax.request({
+            method: 'POST', url: '../api/v1/vente-saisie/journal/controle-complet', timeout: 600000,
+            success: function (r) {
+                var d = Ext.JSON.decode(r.responseText, true) || {};
+                desarmer();
+                if (d.success) {
+                    me.afficherChaine(d);
+                } else {
+                    msg.update('<span style="color:#b91c1c;font-weight:600">' + Ext.String.htmlEncode(d.msg || 'Contrôle refusé.') + '</span>');
+                }
+            },
+            failure: function () {
+                desarmer();
+                msg.update('<span style="color:#b91c1c;font-weight:600">Le contrôle complet a échoué : réessayez.</span>');
             }
         });
     },

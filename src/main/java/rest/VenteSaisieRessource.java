@@ -410,9 +410,43 @@ public class VenteSaisieRessource {
                     .put("lignes", r[12] == null ? JSONObject.NULL : r[12])
                     .put("montant", r[13] == null ? JSONObject.NULL : r[13]).put("empreinte", s(r[14])));
         }
-        long[] v = service.verifier();
-        return Response.ok(new JSONObject().put("success", true).put("data", data).put("total", data.length())
-                .put("intact", v[0] < 0).put("rupture", v[0]).put("lignesControlees", v[1]).toString()).build();
+        FiltreJournal f = filtre(du, au, geste, poste, utilisateur, motif);
+        return Response.ok(chaine(new JSONObject().put("success", true).put("data", data).put("total", data.length()),
+                service.verifier(f.du, f.au)).toString()).build();
+    }
+
+    /**
+     * Lenteur du 29/11 : bouton « Contrôle complet » (confirmation dans le bouton) ; relit toute la chaîne et pose le
+     * point de contrôle des ouvertures suivantes, ou l'efface si la chaîne est rompue.
+     */
+    @POST
+    @Path("journal/controle-complet")
+    public Response journalControleComplet() {
+        Response refus = Droits.refus(servletRequest, "Journal des ventes en saisie", P_JOURNAL);
+        if (refus != null) {
+            return refus;
+        }
+        return Response.ok(chaine(new JSONObject().put("success", true), service.verifierTout()).toString()).build();
+    }
+
+    private static final java.time.format.DateTimeFormatter JJ_MM_HEURE = java.time.format.DateTimeFormatter
+            .ofPattern("dd/MM/yyyy HH:mm");
+
+    /** État de la chaîne pour l'écran : intacte ou rupture, lignes contrôlées, date du dernier contrôle complet. */
+    static JSONObject chaine(JSONObject o, util.vente.ControleChaine.Resultat r) {
+        return o.put("intact", r.intact()).put("rupture", r.rupture).put("lignesControlees", r.controlees)
+                .put("complet", r.complet)
+                .put("controleCompletLe", r.completLe == null ? JSONObject.NULL : r.completLe.format(JJ_MM_HEURE));
+    }
+
+    /** Même état en une phrase, pour le CSV et le PDF (mêmes mots que l'en-tête de l'écran). */
+    static String chaineTexte(util.vente.ControleChaine.Resultat r, String rompue) {
+        if (!r.intact()) {
+            return rompue + r.rupture;
+        }
+        return "Chaîne d'empreintes intacte (" + r.controlees + " lignes contrôlées" + (r.complet
+                ? ", contrôle complet)"
+                : r.completLe == null ? ")" : " ; contrôle complet du " + r.completLe.format(JJ_MM_HEURE) + ")");
     }
 
     private static boolean vrai(Object o) {
@@ -450,9 +484,9 @@ public class VenteSaisieRessource {
                     .append(';').append(csv(r[11])).append(';').append(csv(r[12])).append(';').append(csv(r[13]))
                     .append(';').append(csv(r[14])).append("\r\n");
         }
-        long[] v = service.verifier();
-        b.append("\r\n").append(csv(v[0] < 0 ? "Chaîne d'empreintes intacte (" + v[1] + " lignes contrôlées)"
-                : "CHAÎNE ROMPUE à la ligne " + v[0])).append("\r\n");
+        FiltreJournal fc = filtre(du, au, geste, poste, utilisateur, motif);
+        b.append("\r\n").append(csv(chaineTexte(service.verifier(fc.du, fc.au), "CHAÎNE ROMPUE à la ligne ")))
+                .append("\r\n");
         return Response.ok(b.toString().getBytes(StandardCharsets.UTF_8), "text/csv; charset=UTF-8")
                 .header("Content-Disposition", "attachment; filename=journal_ventes_en_saisie.csv").build();
     }
@@ -483,7 +517,7 @@ public class VenteSaisieRessource {
                     vrai(r[7]) ? "Fait" : "Refusé", etat, s(r[8]).isEmpty() ? s(r[9]) : s(r[8]),
                     qui.isEmpty() ? "Serveur" : qui, s(r[11]), s(r[12]), r[13] == null ? "" : milliers(r[13]) });
         }
-        long[] v = service.verifier();
+        util.vente.ControleChaine.Resultat v = service.verifier(f.du, f.au);
         TUser tu = Droits.utilisateur(servletRequest);
         rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
         @SuppressWarnings("unchecked")
@@ -491,8 +525,7 @@ public class VenteSaisieRessource {
         e.officine = off.isEmpty() ? "" : s(off.get(0));
         e.titre = "JOURNAL DES VENTES EN SAISIE";
         e.sousTitre = f.libelle(this::nomUtilisateur) + " ; " + lignes.size() + " geste(s) ; "
-                + (v[0] < 0 ? "chaîne d'empreintes intacte (" + v[1] + " lignes contrôlées)"
-                        : "CHAÎNE ROMPUE à la ligne n° " + v[0]);
+                + chaineTexte(v, "CHAÎNE ROMPUE à la ligne n° ");
         e.imprimePar = tu == null ? "" : (s(tu.getStrFIRSTNAME()) + " " + s(tu.getStrLASTNAME())).trim();
         e.entetes = new String[] { "N°", "Date et heure", "Vente", "Geste", "Résultat", "État", "Motif / cause",
                 "Utilisateur", "Poste", "Lignes", "Montant" };
