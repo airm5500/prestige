@@ -582,7 +582,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                                 return '<span class="' + n[0] + '">' + n[1] + '</span>';
                             }},
                         /* retour du 30/11 : appliquer une seule ligne ; confirmation dans le bouton de la ligne */
-                        {text: 'Appliquer', itemId: 'colAppliquer', dataIndex: 'arme', width: 150, sortable: false, menuDisabled: true, renderer: function (v, m, rec) {
+                        {text: 'Appliquer', itemId: 'colAppliquer', dataIndex: 'arme', width: 175, sortable: false, menuDisabled: true, renderer: function (v, m, rec) {
                                 var mode = me.modeLigne(rec);
                                 if (!mode) {
                                     return '';
