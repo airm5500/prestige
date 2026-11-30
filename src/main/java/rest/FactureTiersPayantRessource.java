@@ -171,10 +171,12 @@ public class FactureTiersPayantRessource {
 
             odm.initEntityManager();
             factureManagement ofm = new factureManagement(odm, sessionUser);
+            /* retour du 30/11 : un numero de facture exact est cherche sans la periode */
+            String code = ofm.estNumeroFacture(searchValue) ? searchValue.trim() : "";
             List<TFacture> lstTFacture = ofm.getListFacture(searchValue, lgFACTUREID, lgTYPEFACTUREID, dtDebut, dtFin,
-                    lgCUSTOMERID, "", impayes, rest.service.facture.FiltreGroupe.lire(groupeParam), start, limit);
+                    lgCUSTOMERID, code, impayes, rest.service.facture.FiltreGroupe.lire(groupeParam), start, limit);
             int count = ofm.getListFacturesCount(searchValue, lgFACTUREID, lgTYPEFACTUREID, dtDebut, dtFin,
-                    lgCUSTOMERID, "", impayes, rest.service.facture.FiltreGroupe.lire(groupeParam));
+                    lgCUSTOMERID, code, impayes, rest.service.facture.FiltreGroupe.lire(groupeParam));
 
             List<TPrivilege> lstTPrivilege = (List<TPrivilege>) servletRequest.getSession()
                     .getAttribute(commonparameter.USER_LIST_PRIVILEGE);

@@ -70,7 +70,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
         me.store = new Ext.data.Store({
             fields: ['id', 'bon', 'vente', 'refVente', 'dateVente', 'dateOrdonnance', 'assure', 'matricule', 'ayantDroit',
                 {name: 'taux', useNull: true}, {name: 'part', type: 'int'}, 'controles', 'alertesBon', 'alerte', 'resumeAlerte',
-                'etat', 'resultat', 'blocAnomalie', 'motif', 'modifieDepuis', 'pointeLe', 'pointePar', 'organismeId', 'organisme'],
+                'etat', 'resultat', 'blocAnomalie', 'motif', 'modifieDepuis', 'pointeLe', 'pointePar', 'organismeId', 'organisme',
+                'facture', 'factureId'],
             autoLoad: false,
             proxy: {type: 'ajax', url: api + 'liste', reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {
@@ -217,6 +218,15 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
             itemId: 'ptGrille', store: me.store, columnLines: true, features: [me.groupement],
             columns: [
                 {text: 'N° bon', dataIndex: 'bon', width: 110},
+                /* retour du 30/11 : facture qui porte deja le bon, en bleu ; un clic propose de l'ouvrir */
+                {text: 'Facture', dataIndex: 'facture', itemId: 'ptColFacture', width: 80, renderer: function (v) {
+                        if (!v) {
+                            return '';
+                        }
+                        var t = Ext.String.htmlEncode(v);
+                        return '<a class="pt-facture" data-qtip="Ouvrir la facture ' + t + '" style="color:#1565c0;'
+                                + 'text-decoration:underline;cursor:pointer;font-weight:bold">' + t + '</a>';
+                    }},
                 {text: 'Date vente', dataIndex: 'dateVente', width: 120, renderer: function (v) {
                         return v ? Ext.Date.format(new Date(v), 'd/m/Y H:i') : '';
                     }},
@@ -244,7 +254,11 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 {text: 'Pointage', dataIndex: 'etat', width: 130, renderer: rendEtat}
             ],
             listeners: {
-                itemclick: function (v, rec) {
+                itemclick: function (v, rec, item, index, e) {
+                    if (e && e.getTarget('.pt-facture') && rec.get('facture')) {
+                        me.ouvrirFacture(rec);
+                        return;
+                    }
                     /* plan du 19/11, point 11 : en groupe, le pointage reste par organisme : on passe sur le sien */
                     if (me.enGroupe) {
                         me.basculerOrganisme(rec);
@@ -347,6 +361,32 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
             refus: function (msg) {
                 me.message(Ext.String.htmlEncode(msg), false);
             }
+        });
+    },
+
+    /* Retour du 30/11 : ouvrir la facture du bon dans le menu des factures (memes droits que le menu), recherchee et
+       affichee ; la question est demandee par l'utilisateur (simple navigation, rien n'est modifie). */
+    ouvrirFacture: function (rec) {
+        var code = rec.get('facture'), titre = null;
+        Ext.Msg.confirm('Facture ' + Ext.String.htmlEncode(code), 'Voulez-vous ouvrir la facture ' + Ext.String.htmlEncode(code) + ' ?', function (r) {
+            if (r !== 'yes') {
+                return;
+            }
+            var nav = Ext.ComponentQuery.query('navigation')[0], st = nav && nav.getStore ? nav.getStore() : null;
+            if (st && st.getRootNode) {
+                st.getRootNode().cascadeBy(function (n) {
+                    if (n.get('id') === 'facturemanager') {
+                        titre = n.get('text');
+                        return false;
+                    }
+                });
+            }
+            if (!titre) {
+                Ext.MessageBox.alert('Facture ' + Ext.String.htmlEncode(code), "Le menu des factures n'est pas dans vos accès.");
+                return;
+            }
+            testextjs.app.getController('App').onLoadNewComponentWithDataSource('facturemanager', titre, '',
+                    {codeFacture: code, factureId: rec.get('factureId')});
         });
     },
 

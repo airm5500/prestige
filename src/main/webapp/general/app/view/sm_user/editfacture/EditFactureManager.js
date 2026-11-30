@@ -224,6 +224,16 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
     },
     listeners: {
         render: function (grid) {
+            /* retour du 30/11 : ouvert depuis le pointage des bons, la facture du bon est recherchee par son numero
+               (sans la periode ni les autres filtres) puis selectionnee */
+            var d = this.odatasource;
+            if (d && d.codeFacture) {
+                this.cible = d.codeFacture;
+                Ext.getCmp('rechecherFacture').setValue(d.codeFacture);
+                Ext.getCmp('lg_TIERS_PAYANT_ID').clearValue();
+                Ext.getCmp('filtreImpayes').setValue('');
+                Ext.getCmp('groupeFacture').clearValue();
+            }
             this.onRechClick();
         },
         cellclick: function (view, td, ci, rec, tr, ri, e) {
@@ -328,6 +338,12 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
 
         Me = this;
         var _this = this;
+        /* retour du 30/11 : ouvert depuis le pointage des bons, les champs sont crees avec le numero de la facture et
+           sans filtre de tiers payant (lus dans sessionStorage a la creation) */
+        if (this.odatasource && this.odatasource.codeFacture) {
+            sessionStorage.setItem('searchQuery', this.odatasource.codeFacture);
+            sessionStorage.removeItem('customer');
+        }
 
         this.marquerInfobullesDeLaListe();
 
@@ -1709,6 +1725,7 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
             filtreImpayes = '';
         }
 
+        var me = this;
         this.getStore().load({
             params: {
                 search_value: val,
@@ -1717,6 +1734,21 @@ Ext.define('testextjs.view.sm_user.editfacture.EditFactureManager', {
                 dt_debut: Ext.getCmp('datedebut').getSubmitValue(),
                 'impayes': filtreImpayes,
                 groupe: groupeFactureChoisi()
+            },
+            callback: function () {
+                if (!me.cible || me.isDestroyed) {
+                    return;
+                }
+                var cible = me.cible, i = me.getStore().findExact('str_CODE_FACTURE', cible);
+                me.cible = null;
+                if (i >= 0) {
+                    /* mise en evidence sans cocher la ligne (la coche sert aux actions groupees) */
+                    if (!Ext.get('fm-cible-style')) {
+                        Ext.util.CSS.createStyleSheet('.fm-cible td.x-grid-cell{background:#e3f0fd !important;font-weight:bold}', 'fm-cible-style');
+                    }
+                    me.getView().addRowCls(i, 'fm-cible');
+                    me.getView().focusRow(i);
+                }
             }});
         sessionStorage.setItem('impayes', filtreImpayes);
         sessionStorage.setItem('customer', lg_customer_id);

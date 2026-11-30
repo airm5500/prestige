@@ -1929,6 +1929,20 @@ public class factureManagement extends bll.bllBase {
         return oFacture;
     }
 
+    /**
+     * Retour du 30/11 : la saisie est-elle le numero exact d'une facture (hors modele) ? La recherche par numero de
+     * facture ne depend alors plus de la periode, comme avant le passage a l'API (ancien champ « Rech Code facture »).
+     */
+    public boolean estNumeroFacture(String saisie) {
+        if (StringUtils.isBlank(saisie)) {
+            return false;
+        }
+        Long n = (Long) this.getOdataManager().getEm().createQuery(
+                "SELECT COUNT(t) FROM TFacture t WHERE t.strCODEFACTURE = ?1 AND ( t.template <> TRUE OR t.template IS NULL)")
+                .setParameter(1, saisie.trim()).getSingleResult();
+        return n != null && n > 0;
+    }
+
     // liste des factures
     public List<TFacture> getListFacture(String searchValue, String idFacture, String typeFactureId, Date dtDebut,
             Date dtFin, String strCUSTOMER, String code, String impayes, int start, int limit) {
@@ -1955,10 +1969,14 @@ public class factureManagement extends bll.bllBase {
             }
 
             if (StringUtils.isNotEmpty(code)) {
-                return this.getOdataManager().getEm().createQuery(String.format(
-                        "SELECT t FROM TFacture t WHERE t.strCODEFACTURE LIKE ?1 AND ( t.template <> TRUE OR t.template IS NULL) %s",
+                javax.persistence.Query qCode = this.getOdataManager().getEm().createQuery(String.format(
+                        "SELECT t FROM TFacture t WHERE t.strCODEFACTURE LIKE ?1 AND ( t.template <> TRUE OR t.template IS NULL) %s ORDER BY t.dtCREATED DESC, t.strCODEFACTURE DESC",
                         impayerClause)).setParameter(1, code + "%")
-                        .setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS).getResultList();
+                        .setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS);
+                if (groupe != null) {
+                    qCode.setParameter(9, groupe); // retour du 30/11 : le filtre de groupe garde son parametre
+                }
+                return qCode.getResultList();
             }
 
             TypedQuery<TFacture> q;
@@ -2034,9 +2052,13 @@ public class factureManagement extends bll.bllBase {
                 searchValue = "%%";
             }
             if (!"".equals(code)) {
-                count = (Long) this.getOdataManager().getEm().createQuery(String.format(
+                javax.persistence.Query qCode = this.getOdataManager().getEm().createQuery(String.format(
                         "SELECT COUNT(t) FROM TFacture t WHERE t.strCODEFACTURE LIKE ?1 AND ( t.template <> TRUE OR t.template IS NULL) %s",
-                        impayerClause)).setParameter(1, code + "%").getSingleResult();
+                        impayerClause)).setParameter(1, code + "%");
+                if (groupe != null) {
+                    qCode.setParameter(9, groupe);
+                }
+                count = (Long) qCode.getSingleResult();
             } else if ("%%".equals(searchValue)) {
                 javax.persistence.Query qc = this.getOdataManager().getEm().createQuery(String.format(
                         "SELECT COUNT(t) FROM TFacture t WHERE t.lgFACTUREID LIKE ?1 AND (t.dtCREATED >= ?6 AND t.dtCREATED <= ?7) AND t.strCUSTOMER LIKE ?8 AND ( t.template <> TRUE OR t.template IS NULL) %s",

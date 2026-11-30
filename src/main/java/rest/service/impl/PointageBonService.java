@@ -73,7 +73,16 @@ public class PointageBonService {
             + " tp.int_DELAI_SAISIE_BON AS delaiTp, grp.int_DELAI_SAISIE_BON AS delaiGroupe,"
             + " pb.str_RESULTAT AS resultat, pb.int_BLOC AS bloc, pb.str_MOTIF AS motif, pb.int_PRICE_POINTE AS prixPointe,"
             + " pb.dt_BON_UPDATED AS majPointee, cp.dt_UPDATED AS majBon, pb.dt_UPDATED AS dtPointage,"
-            + " CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME) AS pointePar"
+            + " CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME) AS pointePar,"
+            /*
+             * retour du 30/11 : facture qui porte le bon (meme regle que « Deja facture ? » : ni modele, ni avoir, ni
+             * supprimee ; la plus recente), « id|code » ; index idx_facture_detail_ref
+             */
+            + " (SELECT CONCAT(f.lg_FACTURE_ID, '|', f.str_CODE_FACTURE) FROM t_facture_detail fd"
+            + "   JOIN t_facture f ON f.lg_FACTURE_ID = fd.lg_FACTURE_ID"
+            + "   WHERE fd.str_REF = cp.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID AND COALESCE(f.template, 0) = 0"
+            + "   AND LOWER(COALESCE(f.str_STATUT, '')) NOT IN ('avoir', 'delete')"
+            + "   ORDER BY f.dt_DATE_FACTURE DESC, f.dt_CREATED DESC LIMIT 1) AS facture"
             + " FROM t_preenregistrement_compte_client_tiers_payent cp"
             + " JOIN t_compte_client_tiers_payant cl ON cl.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = cp.lg_COMPTE_CLIENT_TIERS_PAYANT_ID"
             + " JOIN t_tiers_payant tp ON tp.lg_TIERS_PAYANT_ID = cl.lg_TIERS_PAYANT_ID"
@@ -108,7 +117,8 @@ public class PointageBonService {
             TAUX_CONTRAT = 7, PART = 8, MONTANT_VENTE = 9, MATRICULE = 10, CLIENT = 11, ASSURE = 12, AYANT_DROIT = 13,
             NOM_AYANT_DROIT = 14, CLIENT_AYANT_DROIT = 15, SOMME_PARTS = 16, BASE = 17, LIGNES = 18, PRIX_DIFF = 19,
             AUTRES_MATRICULE = 20, DOUBLONS = 21, DELAI_TP = 22, DELAI_GROUPE = 23, RESULTAT = 24, BLOC = 25,
-            MOTIF = 26, PRIX_POINTE = 27, MAJ_POINTEE = 28, MAJ_BON = 29, DT_POINTAGE = 30, POINTE_PAR = 31;
+            MOTIF = 26, PRIX_POINTE = 27, MAJ_POINTEE = 28, MAJ_BON = 29, DT_POINTAGE = 30, POINTE_PAR = 31,
+            FACTURE = 32;
 
     /** Un bon et ses controles. */
     public static final class Bon {
@@ -236,6 +246,10 @@ public class PointageBonService {
                 .put("modifieDepuis", resultat != null && "A_POINTER".equals(b.etat))
                 .put("pointeLe", r[DT_POINTAGE] == null ? JSONObject.NULL : dt(r[DT_POINTAGE]).toString())
                 .put("pointePar", txt(r[POINTE_PAR])).put("delai", delai == null ? JSONObject.NULL : delai);
+        String facture = txt(r[FACTURE]);
+        int barre = facture.indexOf('|');
+        b.json.put("factureId", barre > 0 ? facture.substring(0, barre) : JSONObject.NULL).put("facture",
+                barre > 0 ? facture.substring(barre + 1) : JSONObject.NULL);
         return b;
     }
 
