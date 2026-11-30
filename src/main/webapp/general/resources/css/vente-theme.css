@@ -1309,6 +1309,28 @@ body.x-body,
 }
 
 /*
+   Demande du 29/11 : l'analyse comparative de la balance occupe toute la largeur ; ses chiffres
+   et leurs taux d'evolution sont ecrits plus grand pour etre lus sans effort.
+*/
+.grille-analyse-large .x-grid-cell-inner,
+.grille-analyse-large .x-grid-row-summary .x-grid-cell-inner {
+    font-size: 14px;
+    line-height: 18px;
+}
+.grille-analyse-large .x-column-header-inner {
+    font-size: 12px;
+}
+/* le libelle d'une periode (« S49 (30/11-30/11) (en cours) ») passe a la ligne plutot que d'etre coupe */
+.grille-analyse-large .cellule-periode .x-grid-cell-inner {
+    white-space: normal;
+}
+.grille-analyse-large .evolution {
+    font-size: 12px !important;
+    line-height: 14px;
+}
+
+
+/*
    Classification ABC : la classe A porte l'essentiel du chiffre, la C la queue de liste.
    La couleur ne fait que doubler la colonne « Classe », qui reste lisible sans elle.
 */

@@ -3,6 +3,7 @@
 Ext.define('testextjs.view.Report.vingtquatrevingt.VingthManager', {
     extend: 'Ext.panel.Panel',
     xtype: 'vingtquatrevingt',
+    requires: ['testextjs.view.commun.ChampPeriode'],
     title: 'Edition des 20/80',
     frame: true,
     width: '98%',
@@ -186,7 +187,9 @@ Ext.define('testextjs.view.Report.vingtquatrevingt.VingthManager', {
                             value: new Date(),
                             margin: '0 9 0 0',
                             submitFormat: 'Y-m-d',
-                            format: 'd/m/Y'
+                            format: 'd/m/Y',
+                            /* demande du 29/11 : le selecteur de periode unique (ChampPeriode) */
+                            plugins: [{ptype: 'champperiode', debut: 'dtStart', declencher: 'rechercher', libelle: 'Période', souple: true}]
                         },
                         {
                             xtype: 'combobox',

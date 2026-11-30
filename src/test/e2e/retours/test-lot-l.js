@@ -112,7 +112,7 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-l';
     });
     ok('ecran : le document de ventilation et l onglet « Evolution par mode de paiement » sont presents',
       // lot P : un quatrieme onglet cache, « Balance (ancienne) », sous privilege
-      ids.ventilation && ids.ongletModes && ids.onglets.length === 4, ids.onglets.join(' | '));
+      ids.ventilation && ids.ongletModes && ids.onglets.length === 5 && ids.onglets.indexOf('Suivi panier moyen') >= 0 /* plan du 29/11, point 2 */, ids.onglets.join(' | '));
     // parcours reel : saisie des dates puis clic sur Rechercher
     if (ids.periode) {
       await p.fill('#' + ids.periode, fr(MOIS_A) + ' → ' + fr(FIN_B)); await p.keyboard.press('Tab');
@@ -152,10 +152,17 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-l';
     const idsM = await p.evaluate(() => {
       const vue = Ext.ComponentQuery.query('balancesalecahs')[0];
       vue.down('#typePeriodeModes').setValue('LIBRE');
-      return { du: vue.down('#dtStartModes').inputEl.id, au: vue.down('#dtEndModes').inputEl.id, rechercher: vue.down('#rechercherModes').el.id };
+      return { du: vue.down('#dtStartModes').inputEl.id, au: vue.down('#dtEndModes').inputEl.id,
+        /* demande du 29/11 : le champ periode unique de l'onglet (visible en « Période libre ») */
+        periode: vue.down('#dtEndModes').champPeriode ? vue.down('#dtEndModes').champPeriode.inputEl.id : null, rechercher: vue.down('#rechercherModes').el.id };
     });
-    await p.fill('#' + idsM.du, fr(MOIS_A)); await p.keyboard.press('Tab');
-    await p.fill('#' + idsM.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    if (idsM.periode) {
+      await p.waitForTimeout(300);
+      await p.fill('#' + idsM.periode, fr(MOIS_A) + ' → ' + fr(FIN_B)); await p.keyboard.press('Tab');
+    } else {
+      await p.fill('#' + idsM.du, fr(MOIS_A)); await p.keyboard.press('Tab');
+      await p.fill('#' + idsM.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    }
     await p.click('#' + idsM.rechercher);
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #grilleModes')[0].getStore().getCount() > 0, null, { timeout: 30000 });
     await p.waitForTimeout(800);

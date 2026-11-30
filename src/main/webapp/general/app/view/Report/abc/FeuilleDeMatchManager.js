@@ -15,7 +15,7 @@ Ext.define('testextjs.view.Report.abc.FeuilleDeMatchManager', {
     minHeight: 570,
     cls: 'custompanel',
     layout: 'fit',
-    requires: ['testextjs.model.AbcProduit'],
+    requires: ['testextjs.model.AbcProduit', 'testextjs.view.commun.ChampPeriode'],
 
     initComponent: function () {
         const me = this;
@@ -134,7 +134,8 @@ Ext.define('testextjs.view.Report.abc.FeuilleDeMatchManager', {
                     dock: 'top',
                     items: [
                         {xtype: 'datefield', fieldLabel: 'Du', itemId: 'dtStart', margin: '0 10 0 0', submitFormat: 'Y-m-d', flex: 1, labelWidth: 20, maxValue: new Date(), value: new Date(), format: 'd/m/Y'},
-                        {xtype: 'datefield', fieldLabel: 'Au', itemId: 'dtEnd', labelWidth: 20, flex: 1, maxValue: new Date(), value: new Date(), margin: '0 9 0 0', submitFormat: 'Y-m-d', format: 'd/m/Y'},
+                        {xtype: 'datefield', fieldLabel: 'Au', itemId: 'dtEnd', labelWidth: 20, flex: 1, maxValue: new Date(), value: new Date(), margin: '0 9 0 0', submitFormat: 'Y-m-d', format: 'd/m/Y',
+                            /* demande du 29/11 : le selecteur de periode unique (ChampPeriode) */ plugins: [{ptype: 'champperiode', debut: 'dtStart', declencher: 'rechercher', libelle: 'Période', souple: true}]},
                         {xtype: 'combobox', flex: 1, margin: '0 5 0 0', labelWidth: 5, itemId: 'rayons', store: rayons, pageSize: 999, valueField: 'id', displayField: 'libelle', typeAhead: true, queryMode: 'remote', minChars: 2, emptyText: 'Emplacement / rayon'},
                         {xtype: 'combobox', flex: 1, margin: '0 5 0 0', labelWidth: 5, itemId: 'grossiste', store: grossiste, pageSize: 999, valueField: 'id', displayField: 'libelle', typeAhead: true, queryMode: 'remote', minChars: 2, emptyText: 'Grossiste'},
                         {xtype: 'combobox', flex: 1, margin: '0 5 0 0', labelWidth: 5, itemId: 'codeFamile', store: familles, pageSize: 999, valueField: 'id', displayField: 'libelle', typeAhead: true, queryMode: 'remote', minChars: 2, emptyText: 'Famille'},

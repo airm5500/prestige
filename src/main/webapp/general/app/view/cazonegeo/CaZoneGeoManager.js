@@ -12,7 +12,7 @@
 Ext.define('testextjs.view.cazonegeo.CaZoneGeoManager', {
     extend: 'Ext.tab.Panel',
     xtype: 'cazonegeomanager',
-    requires: ['testextjs.view.commun.FiltresMulti'],
+    requires: ['testextjs.view.commun.FiltresMulti', 'testextjs.view.commun.ChampPeriode'],
     frame: true,
     width: '97%',
     height: 620,
@@ -106,7 +106,10 @@ Ext.define('testextjs.view.cazonegeo.CaZoneGeoManager', {
                             format: 'd/m/Y',
                             submitFormat: 'Y-m-d',
                             maxValue: new Date(),
-                            value: new Date()
+                            value: new Date(),
+                            /* demande du 29/11 : le selecteur de periode unique (ChampPeriode), montre seulement pour une
+                               periode libre comme l'etaient les deux champs (CaZoneGeoCtr) */
+                            plugins: [{ptype: 'champperiode', debut: 'dtStart', declencher: 'btnRechercher', libelle: 'Du / Au'}]
                         }, {
                             xtype: 'combobox',
                             itemId: 'zone',

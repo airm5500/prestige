@@ -175,6 +175,11 @@ Ext.define('testextjs.view.commun.ChampPeriode', {
                 me.ouvrir();
             }
         });
+        /* champs d'origine masques a la pose (ecran qui ne les montre que pour une periode libre) : le champ unique
+           aussi, l'ecran le montre a leur place */
+        if (fin.hidden) {
+            me.champ.hide();
+        }
         debut.hide();
         fin.hide();
         /* le separateur « - » d'une barre entre les deux champs n'a plus lieu d'etre */

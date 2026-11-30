@@ -92,6 +92,9 @@ public class ProduitsCodeGeoRessource {
         if ("EMPLACEMENT".equalsIgnoreCase(StringUtils.trimToEmpty(f.tri))) {
             return quoi + ", triés par emplacement";
         }
+        if ("GEO_RESERVE".equalsIgnoreCase(StringUtils.trimToEmpty(f.tri))) {
+            return quoi + ", triés par code géo réserve";
+        }
         if ("NOM".equalsIgnoreCase(StringUtils.trimToEmpty(f.tri))) {
             return quoi + ", triés par nom";
         }

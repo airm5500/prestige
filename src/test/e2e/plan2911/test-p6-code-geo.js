@@ -1,7 +1,8 @@
 /* PLAN DU 29/11, POINT 6 : liste des produits par code géo et codes géo uniques, par les vrais écrans.
- *  A. « Produits par code géo » : liste « Trier par » (code géo / emplacement / nom) ; ordre affiché = ordre de la
- *     base pour les trois tris, sur 6 produits d'essai aux codes, emplacements et noms variés (codes saisis dans le
- *     désordre) ; le tri par défaut reste le code géo.
+ *  A. « Produits par code géo » : liste « Tri » (code géo rayon / code géo réserve / emplacement / nom, demande du
+ *     29/11 : les deux codes géo) ; ordre affiché = ordre de la base pour les quatre tris, sur 6 produits d'essai aux
+ *     codes, emplacements et noms variés (codes saisis dans le désordre, deux codes réserve identiques) ; le tri par
+ *     défaut reste le code géo rayon. Tri et « Créer un inventaire » sur la ligne des filtres (une seule barre).
  *  B. « Créer un inventaire » : 1er clic = « Confirmer : inventaire de 6 produit(s) » dans le bouton, 2e clic =
  *     création ; bilan : UN inventaire, exactement les 6 produits du résultat (pas seulement la page), aucun stock
  *     touché ; un rechargement de la liste désarme le bouton.
@@ -41,6 +42,7 @@ const remettre = () => P.forEach((x, i) => { const o = ORIGINE[i].split('|');
 const ORDRES = {
   GEO: "COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE, ''), 'ZZZZZZ'), z.str_LIBELLEE, f.str_NAME, f.lg_FAMILLE_ID",
   EMPLACEMENT: "COALESCE(NULLIF(z.str_LIBELLEE, ''), 'ZZZZZZ'), COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE, ''), 'ZZZZZZ'), f.str_NAME, f.lg_FAMILLE_ID",
+  GEO_RESERVE: "COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE_RESERVE, ''), 'ZZZZZZ'), COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE, ''), 'ZZZZZZ'), f.str_NAME, f.lg_FAMILLE_ID",
   NOM: 'f.str_NAME, f.lg_FAMILLE_ID' };
 const ordreBase = (t) => q(`SELECT f.lg_FAMILLE_ID FROM t_famille f LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID
   WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND f.str_CODE_GEO_ARTICLE LIKE 'E2EP6-%' ORDER BY ${ORDRES[t]}`).split('\n');
@@ -67,31 +69,49 @@ let invId = null;
     const attendre = () => p.waitForFunction(() => !Ext.ComponentQuery.query('produitscodegeo')[0].getStore().isLoading(), null, { timeout: 30000 });
 
     /* ergonomie */
-    const barre = await p.evaluate(() => { const g = Ext.ComponentQuery.query('produitscodegeo')[0], t = g.down('#barreTri'), tri = g.down('#tri'), inv = g.down('#btnInventaire');
-      const bt = t.el.getBox(), bg = g.el.getBox(); return { dedans: tri.el.getBox().right <= bt.right && inv.el.getBox().right <= bt.right + 1 && bt.right <= bg.right + 1,
-        visibles: tri.isVisible(true) && inv.isVisible(true), defaut: tri.getRawValue(), texte: inv.getText() }; });
-    ok('Ergonomie 1280×600 : « Trier par » et « Créer un inventaire » visibles dans l\'écran ; tri par défaut « Code géo »', barre.dedans && barre.visibles && barre.defaut === 'Code géo' && barre.texte === 'Créer un inventaire', JSON.stringify(barre));
+    /* demande du 29/11 : une seule barre ; tri et inventaire sur la ligne des filtres, visibles (pas dans le menu « >> ») */
+    const barre = await p.evaluate(() => { const g = Ext.ComponentQuery.query('produitscodegeo')[0], t = g.down('#barreFiltres'), tri = g.down('#tri'), inv = g.down('#btnInventaire'), r = g.down('#btnRechercher');
+      const bt = t.el.getBox(), bg = g.el.getBox(), barres = g.getDockedItems('toolbar[dock="top"]').length;
+      return { ancienne: !!g.down('#barreTri'), barres, memeBarre: tri.ownerCt === t && inv.ownerCt === t && r.ownerCt === t,
+        dedans: [tri, inv, r].every((x) => x.el.getBox().right <= bt.right + 1 && x.el.getBox().left >= bt.left - 1) && bt.right <= bg.right + 1,
+        uneLigne: Math.abs(tri.el.getBox().top - r.el.getBox().top) < 12 && Math.abs(inv.el.getBox().top - r.el.getBox().top) < 12,
+        visibles: tri.isVisible(true) && inv.isVisible(true) && r.isVisible(true) && g.down('#btnExcel').isVisible(true) && g.down('#btnImprimer').isVisible(true),
+        defaut: tri.getRawValue(), choix: tri.getStore().getRange().map((x) => x.get('l')), texte: inv.getText() }; });
+    ok('Ergonomie 1280×600 : une seule barre ; « Tri » et « Créer un inventaire » sur la ligne des filtres, visibles ; tri par défaut « Code géo rayon »',
+      !barre.ancienne && barre.barres === 1 && barre.memeBarre && barre.dedans && barre.uneLigne && barre.visibles && barre.defaut === 'Code géo rayon' && barre.texte === 'Créer un inventaire', JSON.stringify(barre));
+    ok('Tri : les deux codes géo proposés (rayon et réserve), puis emplacement et nom',
+      JSON.stringify(barre.choix) === JSON.stringify(['Code géo rayon', 'Code géo réserve', 'Emplacement', 'Nom du produit']), JSON.stringify(barre.choix));
 
     /* A. tris */
     await V.saisir(p, ecran + ' #codeGeo', 'E2EP6-');
     await V.cliquer(p, ecran + ' #btnRechercher');
     await attendre();
     const ordreEcran = () => p.evaluate(() => Ext.ComponentQuery.query('produitscodegeo')[0].getStore().getRange().map((r) => r.get('id')));
-    for (const [t, libelle, choisir] of [['GEO', 'Code géo (défaut)', false], ['EMPLACEMENT', 'Emplacement', true], ['NOM', 'Nom du produit', true], ['GEO', 'Code géo', true]]) {
+    for (const [t, libelle, choisir] of [['GEO', 'Code géo rayon (défaut)', false], ['GEO_RESERVE', 'Code géo réserve', true], ['EMPLACEMENT', 'Emplacement', true], ['NOM', 'Nom du produit', true], ['GEO', 'Code géo rayon', true]]) {
       if (choisir) {
-        await V.choisir(p, ecran + ' #tri', libelle);
+        await V.choisir(p, ecran + ' #tri', libelle.replace(' (défaut)', ''));
         await attendre();
       }
       const e = await ordreEcran(), attendu = ordreBase(t);
       ok(`Tri « ${libelle} » : ordre affiché = ordre de la base (${e.length} produits)`, e.length === 6 && JSON.stringify(e) === JSON.stringify(attendu), JSON.stringify({ e, attendu }));
     }
+    await V.choisir(p, ecran + ' #tri', 'Code géo réserve');
+    await attendre();
+    const parReserve = await p.evaluate(() => Ext.ComponentQuery.query('produitscodegeo')[0].getStore().getRange().map((r) => r.get('codeGeoReserve') + '|' + r.get('codeGeo')));
+    const reserveAttendu = GEOR.map((r, i) => r + '|' + GEO[i]).sort();
+    ok('Tri par code géo réserve : codes réserve croissants, ex aequo départagés par le code géo rayon', JSON.stringify(parReserve) === JSON.stringify(reserveAttendu), JSON.stringify(parReserve));
+    await V.choisir(p, ecran + ' #tri', 'Code géo rayon');
+    await attendre();
     const parGeo = await p.evaluate(() => Ext.ComponentQuery.query('produitscodegeo')[0].getStore().getRange().map((r) => r.get('codeGeo')));
     ok('Tri par code géo : codes croissants (saisis dans le désordre)', JSON.stringify(parGeo) === JSON.stringify([...GEO].sort()), JSON.stringify(parGeo));
 
     /* B. inventaire : confirmation dans le bouton, puis bilan */
     await V.cliquer(p, ecran + ' #btnInventaire');
     let texte = await p.evaluate(() => Ext.ComponentQuery.query('produitscodegeo')[0].down('#btnInventaire').getText());
-    ok('1er clic : « Confirmer : inventaire de 6 produit(s) », rien de créé', texte === 'Confirmer : inventaire de 6 produit(s)' && q('SELECT COUNT(*) FROM t_inventaire') === invAvant, texte);
+    ok('1er clic : « Confirmer : 6 produit(s) », rien de créé', texte === 'Confirmer : 6 produit(s)' && q('SELECT COUNT(*) FROM t_inventaire') === invAvant, texte);
+    const arme = await p.evaluate(() => { const g = Ext.ComponentQuery.query('produitscodegeo')[0], b = g.down('#btnInventaire'), t = g.down('#barreFiltres').el.getBox(), x = b.el.getBox();
+      return { visible: b.isVisible(true), dedans: x.right <= t.right + 1 && x.left >= t.left - 1, excel: g.down('#btnExcel').isVisible(true), imprimer: g.down('#btnImprimer').isVisible(true) }; });
+    ok('Bouton armé : toujours dans la barre, Excel et Imprimer aussi (rien dans le menu « >> »)', arme.visible && arme.dedans && arme.excel && arme.imprimer, JSON.stringify(arme));
     await V.cliquer(p, ecran + ' #btnRechercher');
     await attendre();
     texte = await p.evaluate(() => Ext.ComponentQuery.query('produitscodegeo')[0].down('#btnInventaire').getText());

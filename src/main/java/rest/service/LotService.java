@@ -21,6 +21,12 @@ public interface LotService {
 
     JSONObject getAllLots();
 
+    /**
+     * Demande du 29/11 (liste des lots) : toutes les lignes du resultat de la grille (memes filtres, meme ordre, sans
+     * pagination), pour l'export CSV / Excel et l'inventaire des produits du resultat.
+     */
+    org.json.JSONArray lotsDuResultat(String dtStart, String dtEnd, String searchValue, String origine);
+
     List<LotDTO> getAllLots(String dtStart, String dtEnd, int limit, int start, boolean all);
 
     void pickLot(String produitId, int quantitVendue);

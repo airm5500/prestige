@@ -136,12 +136,19 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-n';
     const idsA = await p.evaluate(() => {
       const vue = Ext.ComponentQuery.query('balancesalecahs')[0];
       vue.down('#typePeriode').setValue('LIBRE');
-      return { du: vue.down('#dtStartAnalyse').inputEl.id, au: vue.down('#dtEndAnalyse').inputEl.id, rechercher: vue.down('#rechercherAnalyse').el.id,
+      return { du: vue.down('#dtStartAnalyse').inputEl.id, au: vue.down('#dtEndAnalyse').inputEl.id,
+        /* demande du 29/11 : le champ periode unique de l'onglet (visible en « Période libre ») */
+        periode: vue.down('#dtEndAnalyse').champPeriode ? vue.down('#dtEndAnalyse').champPeriode.inputEl.id : null, rechercher: vue.down('#rechercherAnalyse').el.id,
         recapBas: ['recapBas1', 'recapBas2', 'recapBas3'].map(id => vue.down('#' + id).isVisible()) };
     });
     ok('sur l onglet Analyse, les barres du bas (ancien recap) sont masquees', idsA.recapBas.every(x => !x), JSON.stringify(idsA.recapBas));
-    await p.fill('#' + idsA.du, fr(MOIS_A)); await p.keyboard.press('Tab');
-    await p.fill('#' + idsA.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    if (idsA.periode) {
+      await p.waitForTimeout(300);
+      await p.fill('#' + idsA.periode, fr(MOIS_A) + ' → ' + fr(FIN_B)); await p.keyboard.press('Tab');
+    } else {
+      await p.fill('#' + idsA.du, fr(MOIS_A)); await p.keyboard.press('Tab');
+      await p.fill('#' + idsA.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    }
     await p.click('#' + idsA.rechercher);
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #grilleAnalyse')[0].getStore().getCount() > 2, null, { timeout: 30000 });
     await p.waitForTimeout(1500);
@@ -192,11 +199,18 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-n';
     const idsM = await p.evaluate(() => {
       const vue = Ext.ComponentQuery.query('balancesalecahs')[0];
       vue.down('#typePeriodeModes').setValue('LIBRE');
-      return { du: vue.down('#dtStartModes').inputEl.id, au: vue.down('#dtEndModes').inputEl.id, rechercher: vue.down('#rechercherModes').el.id,
+      return { du: vue.down('#dtStartModes').inputEl.id, au: vue.down('#dtEndModes').inputEl.id,
+        /* demande du 29/11 : le champ periode unique de l'onglet (visible en « Période libre ») */
+        periode: vue.down('#dtEndModes').champPeriode ? vue.down('#dtEndModes').champPeriode.inputEl.id : null, rechercher: vue.down('#rechercherModes').el.id,
         recapBas: ['recapBas1', 'recapBas2', 'recapBas3'].map(id => vue.down('#' + id).isVisible()) };
     });
-    await p.fill('#' + idsM.du, fr(MOIS_A)); await p.keyboard.press('Tab');
-    await p.fill('#' + idsM.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    if (idsM.periode) {
+      await p.waitForTimeout(300);
+      await p.fill('#' + idsM.periode, fr(MOIS_A) + ' → ' + fr(FIN_B)); await p.keyboard.press('Tab');
+    } else {
+      await p.fill('#' + idsM.du, fr(MOIS_A)); await p.keyboard.press('Tab');
+      await p.fill('#' + idsM.au, fr(FIN_B)); await p.keyboard.press('Tab');
+    }
     await p.click('#' + idsM.rechercher);
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #grilleModes')[0].getStore().getCount() > 2, null, { timeout: 30000 });
     await p.waitForTimeout(1000);

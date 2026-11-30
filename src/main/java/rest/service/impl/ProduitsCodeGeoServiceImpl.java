@@ -27,13 +27,18 @@ public class ProduitsCodeGeoServiceImpl implements ProduitsCodeGeoService {
             + "   AND r.lg_EMPLACEMENT_ID = :emp";
 
     /**
-     * Plan du 29/11, point 6 : ordre de la liste choisi a l'ecran. Code geo (defaut, l'ordre d'avant), emplacement ou
-     * nom ; les valeurs vides vont a la fin ; l'identifiant departage les ex aequo, pour une pagination stable.
+     * Plan du 29/11, point 6 : ordre de la liste choisi a l'ecran. Code geo rayon (defaut, l'ordre d'avant), code geo
+     * reserve (demande du 29/11 : il y a deux codes geo), emplacement ou nom ; les valeurs vides vont a la fin ;
+     * l'identifiant departage les ex aequo, pour une pagination stable.
      */
     static String ordre(String tri) {
         String t = tri == null ? "" : tri.trim().toUpperCase();
         if ("NOM".equals(t)) {
             return " ORDER BY f.str_NAME, f.lg_FAMILLE_ID";
+        }
+        if ("GEO_RESERVE".equals(t)) {
+            return " ORDER BY COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE_RESERVE, ''), 'ZZZZZZ'),"
+                    + " COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE, ''), 'ZZZZZZ'), f.str_NAME, f.lg_FAMILLE_ID";
         }
         if ("EMPLACEMENT".equals(t)) {
             return " ORDER BY COALESCE(NULLIF(z.str_LIBELLEE, ''), 'ZZZZZZ'),"

@@ -1,5 +1,6 @@
 /* PLAN DU 21/11, POINT 7.2 (reponse du 22/11) : un seul selecteur de periode « du → au » sur trois ecrans : Balance
- * vente caisse 2 (onglet Balance), État de contrôle des achats, Liste des bons par organisme.
+ * vente caisse 2 (onglet Balance), État de contrôle des achats, Liste des bons par organisme ; demande du 29/11 :
+ * Classification ABC, Feuille de match, 20/80.
  *
  * Par l'ecran, pour chacun (menu, puis le champ « 01/11/2026 → 21/11/2026 ») :
  *  - un seul champ visible, les deux champs « Du » et « Au » masques, periode du jour a l'ouverture ;
@@ -28,7 +29,11 @@ const moisPrec = [new Date(AUJ.getFullYear(), AUJ.getMonth() - 1, 1, 12), new Da
 const ECRANS = [
   { nom: 'Balance vente caisse 2', xtype: 'balancesalecahs', fin: 'balancesalecahs #dtEnd', debut: 'balancesalecahs #dtStart', requete: /api\/v1\/balance\/balancesalecash\?/ },
   { nom: 'État de contrôle des achats', xtype: 'etatscontrolemanager', fin: '#datefin', debut: '#datedebut', requete: /api\/v1\/etat-control-bon\/list/ },
-  { nom: 'Liste des bons par organisme', xtype: 'facturesubrogatoireother', fin: 'facturesubrogatoireother #dtEnd', debut: 'facturesubrogatoireother #dtStart', requete: /api\/v1\/facture-subro\/list/ }
+  { nom: 'Liste des bons par organisme', xtype: 'facturesubrogatoireother', fin: 'facturesubrogatoireother #dtEnd', debut: 'facturesubrogatoireother #dtStart', requete: /api\/v1\/facture-subro\/list/ },
+  /* demande du 29/11 : meme selecteur sur la classification ABC, la feuille de match et le 20/80 */
+  { nom: 'Classification ABC', xtype: 'abcmanager', fin: 'abcmanager #dtEnd', debut: 'abcmanager #dtStart', requete: /api\/v1\/articles\/abc\?/ },
+  { nom: 'Feuille de match', xtype: 'feuilledematch', fin: 'feuilledematch #dtEnd', debut: 'feuilledematch #dtStart', requete: /api\/v1\/articles\/abc\/feuille-match\?/ },
+  { nom: '20/80', xtype: 'vingtquatrevingt', fin: 'vingtquatrevingt #dtEnd', debut: 'vingtquatrevingt #dtStart', requete: /api\/v1\/statfamillearticle\/vingtQuatreVingt\?/ }
 ];
 
 (async () => {

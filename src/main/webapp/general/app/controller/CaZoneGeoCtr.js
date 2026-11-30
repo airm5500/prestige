@@ -168,8 +168,14 @@ Ext.define('testextjs.controller.CaZoneGeoCtr', {
 
     onTypePeriode: function (combo) {
         const libre = combo.getValue() === 'LIBRE';
-        this.getDtStart().setVisible(libre);
-        this.getDtEnd().setVisible(libre);
+        /* demande du 29/11 : le selecteur de periode unique remplace les deux champs (masques), quand il est pose */
+        const champ = this.getDtEnd().champPeriode;
+        if (champ) {
+            champ.setVisible(libre);
+        } else {
+            this.getDtStart().setVisible(libre);
+            this.getDtEnd().setVisible(libre);
+        }
         this.rechercher();
     },
 

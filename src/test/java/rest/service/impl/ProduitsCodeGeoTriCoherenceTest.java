@@ -38,6 +38,18 @@ class ProduitsCodeGeoTriCoherenceTest {
                 e.indexOf("str_LIBELLEE") < e.indexOf("str_CODE_GEO_ARTICLE")
                         && e.indexOf("str_CODE_GEO_ARTICLE") < e.indexOf("f.str_NAME"),
                 "emplacement, puis code geo, puis nom");
+        /* demande du 29/11 : deux codes geo ; tri par code geo reserve, puis rayon, puis nom, puis identifiant */
+        for (String reserve : new String[] { "GEO_RESERVE", "geo_reserve", " Geo_Reserve " }) {
+            String g = ProduitsCodeGeoServiceImpl.ordre(reserve);
+            assertTrue(g.startsWith(" ORDER BY COALESCE(NULLIF(f.str_CODE_GEO_ARTICLE_RESERVE, ''), 'ZZZZZZ')"), g);
+            int rayon = g.indexOf("NULLIF(f.str_CODE_GEO_ARTICLE, '')");
+            assertTrue(
+                    rayon > 0 && rayon < g.indexOf("f.str_NAME")
+                            && g.indexOf("f.str_NAME") < g.indexOf("f.lg_FAMILLE_ID"),
+                    "reserve, puis rayon, puis nom, puis identifiant : " + g);
+        }
+        assertTrue(!ProduitsCodeGeoServiceImpl.ordre("GEO").contains("RESERVE"),
+                "le tri par defaut reste le code geo rayon");
     }
 
     @Test

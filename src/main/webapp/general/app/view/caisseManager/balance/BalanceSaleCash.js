@@ -410,17 +410,29 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 queryMode: 'local',
                 editable: false,
                 // Retours des tests 4 : les 3 dernieres semaines a l'ouverture, pas les 3 derniers mois.
-                value: 'TROIS_SEMAINES'
+                value: 'TROIS_SEMAINES',
+                listeners: {
+                    /* demande du 29/11 : le serveur ne lit les dates qu'en « Période libre » ; le champ des dates
+                       n'apparait donc qu'avec elle, comme dans « CA par emplacement et famille » */
+                    change: function (combo, valeur) {
+                        var fin = combo.up('toolbar').down('#dtEnd' + suffixe);
+                        if (fin && fin.champPeriode) {
+                            fin.champPeriode.setVisible(valeur === 'LIBRE');
+                        }
+                    }
+                }
             });
         }
         items.push({
-            xtype: 'datefield', fieldLabel: 'Du', itemId: 'dtStart' + suffixe, labelWidth: 20, flex: 1,
+            xtype: 'datefield', fieldLabel: 'Du', itemId: 'dtStart' + suffixe, labelWidth: 20, flex: 1, hidden: avecPeriode,
             submitFormat: 'Y-m-d', maxValue: new Date(), format: 'd/m/Y', value: new Date()
-        }, '-', {
-            xtype: 'datefield', fieldLabel: 'Au', itemId: 'dtEnd' + suffixe, labelWidth: 20, flex: 1,
+        }, {
+            xtype: 'datefield', fieldLabel: 'Au', itemId: 'dtEnd' + suffixe, labelWidth: 20, flex: 1, hidden: avecPeriode,
             submitFormat: 'Y-m-d', maxValue: new Date(), format: 'd/m/Y', value: new Date(),
-            /* plan du 21/11, point 7.2 : un seul selecteur de periode sur l'onglet Balance */
-            plugins: suffixe === '' ? [{ptype: 'champperiode', debut: 'dtStart', declencher: 'rechercher', libelle: 'Période'}] : []
+            /* plan du 21/11, point 7.2 : un seul selecteur de periode ; demande du 29/11 : sur tous les onglets (les
+               onglets d'analyse ont deja un choix « Période » : le champ des dates s'y appelle « Du / Au ») */
+            plugins: [{ptype: 'champperiode', debut: 'dtStart' + suffixe, declencher: 'rechercher' + suffixe,
+                    libelle: avecPeriode ? 'Du / Au' : 'Période'}]
         }, {
             text: 'rechercher', tooltip: 'rechercher', itemId: 'rechercher' + suffixe, iconCls: 'searchicon'
         });
@@ -675,7 +687,23 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
         };
     },
 
+    /**
+     * Demande du 29/11 : les colonnes chiffrees de l'analyse comparative se partagent toute la largeur (flex), sans
+     * descendre sous leur largeur d'origine ; la premiere (Periode) garde la sienne.
+     */
+    colonnesLarges: function (colonnes) {
+        return Ext.Array.map(colonnes, function (c, i) {
+            if (i === 0 || !c.width) {
+                return c;
+            }
+            var large = Ext.apply({}, c, {flex: 1, minWidth: c.width});
+            delete large.width;
+            return large;
+        });
+    },
+
     /** « 12 345 » puis, en petit et en couleur, « +8,5 % » ; sans evolution (premiere periode), la valeur seule. */
+
     montantAvecEvolution: function (valeur, evolution) {
         var texte = Ext.util.Format.number(valeur || 0, '0,000');
         if (evolution === null || evolution === undefined) {
@@ -728,6 +756,8 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
             items: [{
                     xtype: 'gridpanel',
                     itemId: 'grilleAnalyse',
+                    // Demande du 29/11 : des chiffres lisibles, sur toute la largeur de l'ecran (vente-theme.css).
+                    cls: 'grille-analyse-large',
                     flex: 1,
                     border: false,
                     store: analyseStore,
@@ -750,9 +780,9 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                                             + 'rappel&eacute;e &agrave; part et n\'est pas comparable telle quelle.'
                                 }]
                         }],
-                    columns: [
+                    columns: me.colonnesLarges([
                         {
-                            header: 'P&eacute;riode', dataIndex: 'libelle', flex: 1, minWidth: 110,
+                            header: 'P&eacute;riode', dataIndex: 'libelle', width: 150, tdCls: 'cellule-periode',
                             renderer: function (valeur, meta, ligne) {
                                 return ligne.get('enCours') ? valeur + ' <i style="color:#888">(en cours)</i>' : valeur;
                             },
@@ -785,7 +815,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                         me.colonneEvolution('Mobile', 'montantMobilePayment', 95),
                         me.colonneEvolution('Tiers payant', 'montantTp', 100),
                         me.colonneEvolution('Diff&eacute;r&eacute;', 'montantDiff', 95)
-                    ]
+                    ])
                 }, {
                     xtype: 'panel',
                     itemId: 'graphiqueAnalyse',

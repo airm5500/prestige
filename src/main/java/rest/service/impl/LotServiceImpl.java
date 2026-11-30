@@ -64,7 +64,8 @@ public class LotServiceImpl implements LotService {
             + "f.str_NAME AS c_libelle, l.int_NUM_LOT AS c_numlot, l.str_REF_LIVRAISON AS c_refbl, "
             + "l.str_REF_ORDER AS c_refcmde, l.int_NUMBER AS c_number, l.int_NUMBER_GRATUIT AS c_numbergt, "
             + "g.str_LIBELLE AS c_grossiste, l.dt_CREATED AS c_datesortie, l.dt_PEREMPTION AS c_dateperemption, "
-            + "te.str_NAME AS c_etiquette " + "FROM t_lot l " + "JOIN t_famille f ON l.lg_FAMILLE_ID = f.lg_FAMILLE_ID "
+            + "te.str_NAME AS c_etiquette, f.lg_FAMILLE_ID AS c_famille_id " + "FROM t_lot l "
+            + "JOIN t_famille f ON l.lg_FAMILLE_ID = f.lg_FAMILLE_ID "
             + "LEFT JOIN t_grossiste g ON l.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID "
             + "LEFT JOIN t_typeetiquette te ON l.lg_TYPEETIQUETTE_ID = te.lg_TYPEETIQUETTE_ID "
             + "WHERE l.dt_CREATED >= ?1 AND l.dt_CREATED < ?2 ";
@@ -122,6 +123,19 @@ public class LotServiceImpl implements LotService {
         return new JSONObject().put("total", total).put("data", data);
     }
 
+    /**
+     * Demande du 29/11 (liste des lots) : TOUTES les lignes du resultat affiche, memes filtres et meme ordre que la
+     * grille, sans pagination. Lues par l'export CSV / Excel et par la creation d'inventaire.
+     */
+    @Override
+    public JSONArray lotsDuResultat(String dtStart, String dtEnd, String searchValue, String origine) {
+        LocalDate startDate = (dtStart == null || dtStart.isEmpty()) ? LocalDate.now() : LocalDate.parse(dtStart);
+        LocalDate endDate = (dtEnd == null || dtEnd.isEmpty()) ? LocalDate.now() : LocalDate.parse(dtEnd);
+        String search = (searchValue == null) ? "" : searchValue.trim();
+        return fetchLotsForGrid(java.sql.Date.valueOf(startDate), java.sql.Date.valueOf(endDate.plusDays(1)),
+                !search.isEmpty(), search + "%", clauseOrigine(origine), 0, 0);
+    }
+
     private long countLotsForGrid(java.sql.Date pStart, java.sql.Date pEnd, boolean hasSearch, String searchLike,
             String filtre) {
         try {
@@ -169,6 +183,8 @@ public class LotServiceImpl implements LotService {
                 json.put("DATESORTIE", formatDate(r[9]));
                 json.put("DATEPEREMPTION", formatDate(r[10]));
                 json.put("ETIQUETTE", toStr(r[11]));
+                /* demande du 29/11 : le produit du lot, pour l'inventaire des produits du resultat */
+                json.put("lg_FAMILLE_ID", toStr(r[12]));
                 array.put(json);
             }
         } catch (Exception e) {
