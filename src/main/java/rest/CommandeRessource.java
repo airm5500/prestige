@@ -562,9 +562,20 @@ public class CommandeRessource {
         return Response.ok(this.orderService.addFreeQty(addLot).toString()).build();
     }
 
+    static final String P_BL_MODIFIER_CONTROLE_LIVRAISON = "P_BL_MODIFIER_CONTROLE_LIVRAISON";
+    static final String P_BL_MODIFIER_POINTAGE = "P_BL_MODIFIER_POINTAGE";
+    static final String MSG_MODIFIER_CONTROLE_LIVRAISON = "Vous n'avez pas le droit de modifier le contrôle livraison.";
+    static final String MSG_MODIFIER_POINTAGE = "Vous n'avez pas le droit de modifier le pointage BL.";
+
     @POST
     @Path("item/checked-quantities")
     public Response addCheckedQuantity(AddCheckedQuantity addCheckedQuantity) {
+        /* demande 75 : droit au profil (donne par la migration 7.6.50 a tous les roles des menus des BL) */
+        Response refus = Droits.refusMessage(servletRequest, MSG_MODIFIER_CONTROLE_LIVRAISON,
+                P_BL_MODIFIER_CONTROLE_LIVRAISON);
+        if (refus != null) {
+            return refus;
+        }
         this.orderService.addCheckedQuantity(addCheckedQuantity);
         return Response.accepted().build();
     }
@@ -572,6 +583,11 @@ public class CommandeRessource {
     @POST
     @Path("bon/items/checked-quantities")
     public Response addBonItemCheckedQuantity(AddCheckedQuantity addCheckedQuantity) {
+        /* demande 75 : droit au profil (donne par la migration 7.6.50 a tous les roles des menus des BL) */
+        Response refus = Droits.refusMessage(servletRequest, MSG_MODIFIER_POINTAGE, P_BL_MODIFIER_POINTAGE);
+        if (refus != null) {
+            return refus;
+        }
         TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
         this.orderService.addBonItemCheckedQuantity(addCheckedQuantity, tu == null ? null : tu.getLgUSERID());
         return Response.accepted().build();

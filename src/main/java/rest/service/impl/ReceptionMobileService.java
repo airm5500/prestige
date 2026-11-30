@@ -45,7 +45,28 @@ public class ReceptionMobileService {
                         "1".equals(parametre("KEY_RECEPTION_MOTIF_PEREMPTION_COURTE", "1")))
                 .put("scansRepetesActifs", "1".equals(parametre("KEY_RECEPTION_SCANS_REPETES", "1")))
                 /* demande 59 : validerbl?mode=RECU et POST v1/reception/{blId}/retour-manquants */
-                .put("clotureRecu", true).put("retourManquants", true);
+                .put("clotureRecu", true).put("retourManquants", true)
+                /*
+                 * demande 75 : comparaison du stock du controle BL definie pour toute l'officine, droits de modifier le
+                 * controle livraison et le pointage BL au profil ; la capacite dit au mobile que le serveur les gere
+                 */
+                .put("comparaisonStockBl", comparaisonStockBl(parametre(KEY_BL_COMPARAISON_STOCK, "0")))
+                .put("controleBlCentralise", true);
+    }
+
+    /** Demande 75 : 0 = stock theorique (defaut), 1 = stock machine. */
+    public static final String KEY_BL_COMPARAISON_STOCK = "KEY_BL_COMPARAISON_STOCK";
+    /** Demande 75 B : produit deja compte, 0 = remplacer (defaut), 1 = cumuler. */
+    public static final String KEY_INVENTAIRE_CUMUL_QUANTITE = "KEY_INVENTAIRE_CUMUL_QUANTITE";
+
+    /** Demande 75 : toute valeur autre que 1 vaut THEORIQUE (absente, vide, 0, 2, texte). */
+    public static String comparaisonStockBl(String valeur) {
+        return "1".equals(StringUtils.trimToEmpty(valeur)) ? "MACHINE" : "THEORIQUE";
+    }
+
+    /** Demande 75 B : cumul de quantite de l'inventaire (parametre de l'officine), vrai seulement pour 1. */
+    public boolean cumulQuantiteInventaire() {
+        return "1".equals(parametre(KEY_INVENTAIRE_CUMUL_QUANTITE, "0"));
     }
 
     /* ------------------------------------------------------------------ D11 */

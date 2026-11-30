@@ -48,6 +48,22 @@ public class AccountResource {
     @EJB
     private UserService userService;
     @EJB
+    private rest.service.impl.ReceptionMobileService receptionMobile;
+
+    /**
+     * Objet « droits » de la connexion. Demandes des applications mobiles (10) : creerInventaire ; demande 75 B :
+     * voirStockTheorique et voirDejaCompte (droits du profil), cumulQuantite (parametre de l'officine).
+     */
+    static JSONObject droitsInventaire(List<TPrivilege> privileges, boolean cumulQuantite) {
+        return new JSONObject().put("creerInventaire", CommonUtils.hasAuthorityByName(privileges, "P_CREER_INVENTAIRE"))
+                .put("voirStockTheorique",
+                        CommonUtils.hasAuthorityByName(privileges, ErpRessource.P_INVENTAIRE_VOIR_STOCK_THEORIQUE))
+                .put("voirDejaCompte",
+                        CommonUtils.hasAuthorityByName(privileges, ErpRessource.P_INVENTAIRE_VOIR_DEJA_COMPTE))
+                .put("cumulQuantite", cumulQuantite);
+    }
+
+    @EJB
     private rest.service.impl.RhBadgeService rhBadgeService;
     @Inject
     HttpServletRequest request;
@@ -265,8 +281,7 @@ public class AccountResource {
         JSONObject role = roleDe(tu);
         hs.setAttribute("PRESTIGE_ROLE", role.toString());
         json.put("role", role);
-        json.put("droits", new JSONObject().put("creerInventaire",
-                CommonUtils.hasAuthorityByName(lstTPrivilege, "P_CREER_INVENTAIRE")));
+        json.put("droits", droitsInventaire(lstTPrivilege, receptionMobile.cumulQuantiteInventaire()));
         json.put("success", true);
         json.put("privileges", new JSONArray(
                 List.of(new Privilege("canUpdatePrice", asAuthority), new Privilege("showStock", afficherStockVente))));
