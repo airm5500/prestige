@@ -41,6 +41,7 @@ Ext.define('testextjs.view.vente.ReglementGrid', {
                 // on retire le mode principal déjà sélectionné. En fractionnement
                 // mobile, la liste est en plus restreinte aux modes mobiles.
                 load: function (store) {
+                    Ext.defer(me.ajusterHauteur, 30, me);
                     // onlyModeIds accepte un tableau ou une fonction qui le rend : la forme
                     // fonction permet de lire la liste APRES la reponse du serveur, et non celle
                     // qui existait au moment de creer la fenetre.
@@ -135,6 +136,22 @@ Ext.define('testextjs.view.vente.ReglementGrid', {
 
         });
         me.callParent(arguments);
+        me.on('show', function () {
+            Ext.defer(me.ajusterHauteur, 30, me);
+        });
+    },
+    /* retour du 30/11 : la fenetre prend la hauteur de ses lignes (dans la limite de l'ecran) ; a 350 px fixes, la liste
+       des modes defilait des le septieme mode */
+    ajusterHauteur: function () {
+        const me = this, g = me.down('gridpanel');
+        if (me.destroyed || me.isDestroyed || !me.rendered || !me.isVisible() || !g || !g.getView().getEl()) {
+            return;
+        }
+        const el = g.getView().getEl().dom, manque = el.scrollHeight - el.clientHeight;
+        if (manque > 0) {
+            me.setHeight(Math.min(me.getHeight() + manque + 2, Ext.Element.getViewportHeight() - 20));
+            me.center();
+        }
     }
 });
 

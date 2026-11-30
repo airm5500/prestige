@@ -3251,7 +3251,10 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                             xtype: 'textfield',
                             itemId: 'queryClientLambda',
                             emptyText: 'Rechercher un client (2 caractères)',
-                            width: '70%',
+                            /* retour du 30/11 (report de l'ecran de vente) : le champ prend la place qui reste, rien
+                               ne sort de la fenetre */
+                            flex: 1,
+                            minWidth: 180,
                             height: 45,
                             enableKeyEvents: true
                         }, '-', {
@@ -3363,15 +3366,24 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                         }
                     };
                 });
-                win.insert(0, {
+                /* retour du 30/11 (report de l'ecran de vente) : tuiles a la ligne, fenetre agrandie du volet */
+                const volet = win.insert(0, {
                     xtype: 'panel',
                     bodyPadding: '8 8 2 8',
                     border: false,
                     title: '<span style="font-size:12px;">SÉLECTION RAPIDE MOBILE MONEY</span>',
-                    layout: {type: 'hbox', align: 'stretch'},
+                    layout: 'column',
                     style: 'border-bottom:1px solid #d5dee8;',
                     items: boutons
                 });
+                Ext.defer(function () {
+                    if (win.destroyed || win.isDestroyed || !volet.rendered) {
+                        return;
+                    }
+                    const max = Ext.Element.getViewportHeight() - 20;
+                    win.setHeight(Math.min(win.getHeight() + volet.getHeight(), max));
+                    win.center();
+                }, 30);
             }
         });
     },

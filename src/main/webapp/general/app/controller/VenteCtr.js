@@ -3496,7 +3496,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                             xtype: 'textfield',
                             itemId: 'queryClientLambda',
                             emptyText: 'Rechercher un client (2 caractères)',
-                            width: '55%',
+                            /* retour du 30/11 : le champ prend la place qui reste ; a 55 % de la largeur, il poussait
+                               « Nouveau client » hors de la fenetre (barre a defilement) */
+                            flex: 1,
+                            minWidth: 180,
                             height: 45,
                             enableKeyEvents: true
                         },
@@ -3611,15 +3614,26 @@ Ext.define('testextjs.controller.VenteCtr', {
                         }
                     };
                 });
-                win.insert(0, {
+                /* retour du 30/11 : pas de defilement ; les tuiles passent a la ligne s'il y en a trop pour la largeur,
+                   et la fenetre grandit de la hauteur du volet (dans la limite de l'ecran) au lieu de reduire la liste
+                   des clients */
+                const volet = win.insert(0, {
                     xtype: 'panel',
                     bodyPadding: '8 8 2 8',
                     border: false,
                     title: '<span style="font-size:12px;">SÉLECTION RAPIDE MOBILE MONEY</span>',
-                    layout: {type: 'hbox', align: 'stretch'},
+                    layout: 'column',
                     style: 'border-bottom:1px solid #d5dee8;',
                     items: boutons
                 });
+                Ext.defer(function () {
+                    if (win.destroyed || win.isDestroyed || !volet.rendered) {
+                        return;
+                    }
+                    const max = Ext.Element.getViewportHeight() - 20;
+                    win.setHeight(Math.min(win.getHeight() + volet.getHeight(), max));
+                    win.center();
+                }, 30);
             }
         });
     },
