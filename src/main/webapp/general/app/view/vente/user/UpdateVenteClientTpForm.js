@@ -1508,43 +1508,62 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
        l'ecran appelant */
     terminer: function (result) {
         const wind = this;
+        // Plan du 14/11, point 3 : l'ecran appelant peut demander a rester ouvert (rappel onSaved) ;
+        // sans rappel, retour aux ventes terminees comme avant.
+        const rappel = wind.onSaved;
+        const imprimer = wind.onPrintTicket;
+        wind.destroy();
+        // Retour du 30/11 : l'ecran appelant ne reprend la main qu'apres la reponse. Avant, le pointage des bons
+        // rouvrait sa fiche pendant la question et prenait le clavier : Entree pointait le bon au lieu d'imprimer.
+        const retour = function () {
+            if (Ext.isFunction(rappel)) {
+                rappel(result);
+            } else {
+                testextjs.app.getController('App').onRedirectTo("ventemanager", {});
+            }
+        };
         Ext.MessageBox.show({
             title: 'Impression du ticket',
             msg: 'Voulez-vous imprimer le ticket ?',
             buttons: Ext.MessageBox.YESNO,
             fn: function (button) {
                 if ('yes' == button) {
-                    wind.onPrintTicket(result.refId);
+                    imprimer(result.refId, retour);
+                } else {
+                    retour();
                 }
             },
             icon: Ext.MessageBox.QUESTION
         });
-        // Plan du 14/11, point 3 : l'ecran appelant peut demander a rester ouvert (rappel onSaved) ;
-        // sans rappel, retour aux ventes terminees comme avant.
-        const rappel = wind.onSaved;
-        wind.destroy();
-        if (Ext.isFunction(rappel)) {
-            rappel(result);
-        } else {
-            const xtype = "ventemanager";
-            testextjs.app.getController('App').onRedirectTo(xtype, {});
-        }
     },
-    onPrintTicket: function (id) {
+    /* apres : appele une fois le ticket traite ; un refus du serveur (imprimante absente…) est affiche d'abord */
+    onPrintTicket: function (id, apres) {
         var url = '../api/v1/vente/ticket/vo/' + id;
         var progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        var suite = function (msg) {
+            progress.hide();
+            if (msg) {
+                Ext.MessageBox.show({title: 'Impression du ticket', msg: msg, buttons: Ext.MessageBox.OK,
+                    icon: Ext.MessageBox.WARNING, fn: function () {
+                        if (Ext.isFunction(apres)) {
+                            apres();
+                        }
+                    }});
+            } else if (Ext.isFunction(apres)) {
+                apres();
+            }
+        };
         Ext.Ajax.request({
             headers: {'Content-Type': 'application/json'},
             method: 'POST',
             url: url,
-            success: function (response, options) {
-                progress.hide();
+            success: function (response) {
                 var result = Ext.JSON.decode(response.responseText, true);
+                suite(result && result.success === false ? (result.msg || "Le ticket n'a pas pu être imprimé.") : null);
             },
-            failure: function (response, options) {
-                progress.hide();
+            failure: function (response) {
+                suite("Le ticket n'a pas pu être imprimé (erreur " + response.status + ').');
             }
-
         });
     },
     buildNewTierspayantForm: function (me, field, quandCree) {

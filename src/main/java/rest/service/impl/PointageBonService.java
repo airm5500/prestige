@@ -93,7 +93,11 @@ public class PointageBonService {
             + " LEFT JOIN (SELECT c3.str_REF_BON AS ref, COUNT(*) AS n FROM t_preenregistrement_compte_client_tiers_payent c3"
             + "   JOIN t_compte_client_tiers_payant cl3 ON cl3.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = c3.lg_COMPTE_CLIENT_TIERS_PAYANT_ID"
             + "   JOIN t_preenregistrement p3 ON p3.lg_PREENREGISTREMENT_ID = c3.lg_PREENREGISTREMENT_ID"
-            + "   WHERE cl3.lg_TIERS_PAYANT_ID = ?5 AND p3.b_IS_CANCEL = 0 AND p3.str_STATUT = 'is_Closed'"
+            /*
+             * retour du 30/11 : la copie negative d'une vente modifiee (vente d'annulation, montant < 0, non annulee)
+             * garde le n° de bon ; ce n'est pas un bon (la liste l'ecarte deja) et elle ne compte plus comme doublon
+             */
+            + "   WHERE cl3.lg_TIERS_PAYANT_ID = ?5 AND p3.b_IS_CANCEL = 0 AND p3.str_STATUT = 'is_Closed' AND p3.int_PRICE > 0"
             + "   GROUP BY c3.str_REF_BON) dbl ON dbl.ref = cp.str_REF_BON"
             + " WHERE tp.lg_TIERS_PAYANT_ID = ?5 AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED <= ?2 AND p.str_STATUT = 'is_Closed'"
             + " AND p.lg_TYPE_VENTE_ID <> ?3 AND p.imported = 0 AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0";
