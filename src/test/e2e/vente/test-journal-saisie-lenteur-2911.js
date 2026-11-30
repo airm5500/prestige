@@ -54,7 +54,12 @@ const E0 = J0 ? q('SELECT empreinte FROM vente_journal_saisie WHERE id = ' + J0)
 const POINT0 = TABLE_POINT ? q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', cle, dernier_id, empreinte, lignes, IFNULL(complet_le, '-'))), '') FROM vente_journal_controle") : '';
 const point = () => (TABLE_POINT ? q("SELECT IFNULL(MAX(CONCAT_WS('|', dernier_id, empreinte, lignes, IFNULL(DATE_FORMAT(complet_le, '%d/%m/%Y %H:%i'), '-'))), '') FROM vente_journal_controle WHERE cle = 'CHAINE'") : '');
 
-function retirerBanc() {
+/* lignes deja presentes : mises de cote le temps du test, remises a l'identique a la fin (un banc antidate ecrit
+   derriere des lignes du jour ferait une periode « du jour » couvrant tout le journal, ce qui n'arrive pas en vrai :
+   les identifiants suivent le temps). Une sauvegarde laissee par un lancement interrompu est gardee. */
+q('CREATE TABLE IF NOT EXISTS vjs_sauve2911l AS SELECT * FROM vente_journal_saisie WHERE id <= ' + J0);
+
+function retirerBanc(fin) {
   /* journal vide avant le test : TRUNCATE (rend la place disque, aucune annulation a garder) ; sinon par paquets
      valides un a un, pour que le journal d'annulation d'InnoDB ne grossisse pas d'un coup */
   if (J0 === 0) {
@@ -63,6 +68,7 @@ function retirerBanc() {
     while (Number(q('SELECT COUNT(*) FROM (SELECT id FROM vente_journal_saisie WHERE id > ' + J0 + ' LIMIT 1) x')) > 0) {
       q('DELETE FROM vente_journal_saisie WHERE id > ' + J0 + ' ORDER BY id DESC LIMIT 20000');
     }
+    q('DELETE FROM vente_journal_saisie WHERE id <= ' + J0 + (fin ? '; INSERT INTO vente_journal_saisie SELECT * FROM vjs_sauve2911l' : ''));
     q('ALTER TABLE vente_journal_saisie AUTO_INCREMENT = ' + (J0 + 1));
   }
   if (TABLE_POINT) {
@@ -266,7 +272,8 @@ const dateComplet = (t) => ((t.match(/contrôle complet (?:du|le) (\d\d\/\d\d\/\
   } finally {
     if (s) { await Promise.race([s.b.close().catch(() => {}), new Promise((r) => setTimeout(r, 15000))]); }
     q('DROP TABLE IF EXISTS vjs_essai2911');
-    retirerBanc();
+    retirerBanc(true);
+    q('DROP TABLE IF EXISTS vjs_sauve2911l');
     fs.rmSync(dossier, { recursive: true, force: true });
     ok('7. Bilan : journal et point de contrôle comme avant le test', q('SELECT COUNT(*) FROM vente_journal_saisie') === N0
       && q('SELECT IFNULL(MAX(id), 0) FROM vente_journal_saisie') === String(J0) && (J0 === 0 || q('SELECT empreinte FROM vente_journal_saisie WHERE id = ' + J0) === E0)

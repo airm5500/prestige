@@ -947,8 +947,11 @@ Mesures du banc appaul (604 000 lignes, 3 ans), serveur au repos, vrai clic sur 
   - les mises en attente, Retours, reprises, interruptions, abandons et expirations ;
   - les refus ;
   - le jour courant.
+- Avant tout retrait, le passage contrôle toute la chaîne, par morceaux de 5 000 lignes sous le verrou de lecture : une
+  retouche, où qu'elle soit, arrête le passage (rien n'est retiré) et est signalée au Centre de support. Ajouté le 30/11
+  après l'essai de bout en bout : une retouche placée avant la première ligne à retirer n'arrêtait pas le passage.
 - Les lignes gardées sont rescellées par paquets de 2 000 :
-  - chaque paquet est vérifié avant toute écriture, et une retouche arrête tout et est signalée au Centre de support ;
+  - chaque paquet est vérifié avant toute écriture ;
   - une ancre rend la chaîne vérifiable entre deux paquets.
 - Le nettoyage est lancé à 00:10 ou au rattrapage du démarrage, et couvre tous les jours non traités.
 - Ventes en attente : tous les jours depuis le dernier passage (31 au plus), au lieu de la seule veille.
@@ -965,10 +968,25 @@ Tests :
   - rupture sans contrôle complet ;
   - paquet sans vérification, où la retouche est blanchie ;
   - nettoyage sans ancre.
-- Bout en bout du nettoyage : `vente/test-journal-saisie-nettoyage-2911.js`. Il simule un serveur éteint 3 jours puis
-  redémarré, une vente pendant le nettoyage, le second passage et une retouche qui bloque. **Pas encore passé** : appaul
-  est en restauration.
-- **À faire** :
-  - non-régression `vente/test-journal-saisie-2511.js` et `vente/test-ventes-saisie-2411.js` : appaul n'a pas les droits
-    des ventes en saisie, ces tests ne tournent que sur laborex_v1_db, après accord ;
-  - volume retiré sur le banc : sur ce banc, 219 500 lignes sur 364 895 sont à retirer selon la règle ; mesure à faire.
+- Bout en bout du nettoyage : `vente/test-journal-saisie-nettoyage-2911.js`, **18/18 sur appaul (30/11)**. Il simule un
+  serveur éteint 3 jours puis redémarré, une vente pendant le nettoyage, le second passage et une retouche qui bloque.
+  - Ancien code (integration 95cda6434) : échoue, aucune ligne retirée en 9 min, vente en attente de J-3 restée.
+  - Premier passage du nouveau code : 16/18, la retouche placée avant les lignes à retirer n'arrêtait pas le passage
+    (32 lignes retirées, aucun incident) ; corrigé, voir plus haut.
+- Délai rejoué sur le WAR final (30/11, appaul) : 18/18, première ouverture sans point 10,8 s, contrôle complet 9,6 s,
+  réouverture 1,6 s, « Rechercher » 0,06 s, PDF 0,55 s.
+
+Mesures du nettoyage sur appaul (banc de 3 ans, 250 ventes par jour, serveur éteint 3 jours) :
+
+| Mesure | Avant (ancien code) | Après |
+|---|---|---|
+| Lignes du journal | 364 863, rien retiré | 145 368 (219 495 retirées, 60 %) |
+| Démarrage (redéploiement) | 38,9 s | 39,5 s |
+| Première vente après le démarrage | 5,7 s | 5,6 s |
+| Vente saisie pendant le nettoyage | — | 5,4 s ; début de saisie journalisé en 26 ms |
+| Durée du nettoyage (tâche de fond) | — | 2 min 21 s |
+| Ouverture de l'écran ensuite | — | 1,65 s (10 lignes contrôlées) |
+| Vente en attente de J-3 | restée en base | expirée, tracée, retirée |
+
+- **À faire** : non-régression `vente/test-journal-saisie-2511.js` et `vente/test-ventes-saisie-2411.js` : appaul n'a pas
+  les droits des ventes en saisie, ces tests ne tournent que sur laborex_v1_db, après accord.

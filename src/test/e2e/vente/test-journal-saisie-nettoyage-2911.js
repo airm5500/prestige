@@ -57,13 +57,20 @@ const EVT = "created_at >= '" + DEBUT + "'";
 const CONTENU = "CONCAT_WS('|', id, cree_le, vente_id, IFNULL(numero, '-'), depot, geste, IFNULL(etat_avant, '-'), IFNULL(etat_apres, '-'), admis, IFNULL(motif, '-'), IFNULL(cause, '-'), IFNULL(utilisateur_id, '-'), IFNULL(poste, '-'), IFNULL(nb_lignes, '-'), IFNULL(montant, '-'))";
 const somme = (w, avecChaine) => q('SELECT CONCAT(COUNT(*), \'/\', IFNULL(BIT_XOR(CRC32(' + (avecChaine ? "CONCAT(" + CONTENU + ", empreinte_precedente, empreinte)" : CONTENU)
   + ')), 0)) FROM vente_journal_saisie WHERE ' + w);
+/* lignes deja presentes : mises de cote le temps du test, remises a l'identique a la fin (le banc antidate ecrit
+   derriere des lignes du jour ferait une periode « du jour » couvrant tout le journal, ce qui n'arrive pas en vrai :
+   les identifiants suivent le temps). Une sauvegarde laissee par un lancement interrompu est gardee : c'est elle
+   qui a l'etat d'origine. */
+q('CREATE TABLE IF NOT EXISTS vjs_sauve2911n AS SELECT * FROM vente_journal_saisie WHERE id <= ' + J0);
+const E0 = somme('1 = 1', true);
 /* vente sans incident : cloturee en base, tous ses gestes admis, ordinaires, d'un jour passe */
 const PROPRE = "j.vente_id IN (SELECT x.vente_id FROM vente_journal_saisie x JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = x.vente_id AND p.str_STATUT = 'is_Closed'"
   + " GROUP BY x.vente_id HAVING SUM(x.admis = 0 OR x.geste NOT IN ('DEBUT_SAISIE', 'CLOTURER') OR x.cree_le >= CURDATE()) = 0)";
 
-function remettre() {
+function remettre(fin) {
   q('DROP TABLE IF EXISTS vjs_essai2911n');
   if (J0 === 0) { q('TRUNCATE TABLE vente_journal_saisie'); } else {
+    q('DELETE FROM vente_journal_saisie WHERE id <= ' + J0 + (fin ? '; INSERT INTO vente_journal_saisie SELECT * FROM vjs_sauve2911n' : ''));
     while (Number(q('SELECT COUNT(*) FROM (SELECT id FROM vente_journal_saisie WHERE id > ' + J0 + ' LIMIT 1) x')) > 0) {
       q('DELETE FROM vente_journal_saisie WHERE id > ' + J0 + ' ORDER BY id DESC LIMIT 20000');
     }
@@ -117,11 +124,16 @@ async function vente(s, produit) {
   await C.taperArticle(s.p, C.cip(produit));
   const ms = Date.now() - t0;
   const v = await C.venteCourante(s.p);
+  /* debut de saisie : ecrit au premier signal de l'ecran (2 s au plus apres l'ouverture de la vente) ; un vendeur
+     met plus de 2 s a saisir sa vente : on l'attend avant le Retour, sous plafond (le signal passe pendant le nettoyage) */
+  const t1 = Date.now();
+  await attendre(() => q(`SELECT COUNT(*) FROM vente_journal_saisie WHERE vente_id = '${v}' AND geste = 'DEBUT_SAISIE'`) !== '0', PLAFOND_VENTE_MS, 250);
+  const signalMs = Date.now() - t1;
   await vues.cliquer(s.p, 'doventemanager #contenu [xtype=toolbar] #btnGoBack');
   await s.p.waitForSelector('#psv-fenetre', { timeout: 8000 });
   await s.p.click('#psv-choix-abandonner');
   await s.p.waitForTimeout(1500);
-  return { ms, v };
+  return { ms, v, signalMs };
 }
 
 (async () => {
@@ -187,12 +199,12 @@ async function vente(s, produit) {
     }
     const debutNettoyage = Date.now();
     const v2 = await vente(s, P1);
-    mesures.venteNettoyage = v2.ms;
+    mesures.venteNettoyage = v2.ms; mesures.signalNettoyage = v2.signalMs;
     const pendant = !nettoyageFait(redemarre);
     const lignesV2 = q(`SELECT IFNULL(GROUP_CONCAT(geste ORDER BY id), '') FROM vente_journal_saisie WHERE vente_id = '${v2.v}'`);
     ok('2. Vente saisie pendant le nettoyage : sous ' + PLAFOND_VENTE_MS + ' ms, journalisée (début de saisie, Retour)',
-      enCours && pendant && v2.ms < PLAFOND_VENTE_MS && /DEBUT_SAISIE/.test(lignesV2) && /RETOUR_SUPPRIMER/.test(lignesV2),
-      v2.ms + ' ms ; nettoyage en cours : ' + pendant + ' ; ' + lignesV2);
+      enCours && pendant && v2.ms < PLAFOND_VENTE_MS && v2.signalMs < PLAFOND_VENTE_MS && /DEBUT_SAISIE/.test(lignesV2) && /RETOUR_SUPPRIMER/.test(lignesV2),
+      v2.ms + ' ms (début de saisie journalisé en ' + v2.signalMs + ' ms) ; nettoyage en cours : ' + pendant + ' ; ' + lignesV2);
     await attendre(() => nettoyageFait(redemarre), 30 * 60000, 3000);
     mesures.nettoyage = Date.now() - debutNettoyage;
     const apresN = Number(q('SELECT COUNT(*) FROM vente_journal_saisie'));
@@ -266,11 +278,12 @@ async function vente(s, produit) {
     ok('Parcours sans exception', false, e.stack);
   } finally {
     if (s) { await Promise.race([s.b.close().catch(() => {}), new Promise((r) => setTimeout(r, 15000))]); }
-    remettre();
+    remettre(true);
+    q('DROP TABLE IF EXISTS vjs_sauve2911n');
     A.nettoyer();
     fs.rmSync(dossier, { recursive: true, force: true });
     ok('7. Bilan : journal, point de contrôle, passages des tâches, événements et vente en attente comme avant le test',
-      q('SELECT COUNT(*) FROM vente_journal_saisie') === N0
+      q('SELECT COUNT(*) FROM vente_journal_saisie') === N0 && somme('1 = 1', true) === E0
       && q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', cle, dernier_id, empreinte, lignes, IFNULL(complet_le, '-')) ORDER BY cle), '') FROM vente_journal_controle") === CONTROLE0
       && q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', code, last_run_at, IFNULL(hostname, '-')) ORDER BY code), '') FROM t_support_job_run WHERE code IN ('VENTES_ATTENTE_EXPIREES', 'NETTOYAGE_JOURNAL_SAISIE')") === RUNS0
       && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${ATTENTE}'`) === '0'
