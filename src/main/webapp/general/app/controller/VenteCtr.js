@@ -5996,7 +5996,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                     "ayantDroitId": _newTp}),
                 success: function (response, options) {
                     const result = Ext.JSON.decode(response.responseText, true);
-                    me.updateClientAssurance(result.data);
+                    /* journal appaul du 29/11 (A29-3) : un refus ne remplace plus le client par un client vide (l'ayant
+                       droit cree ensuite partait sans identifiant : 405) ; le client enregistre reste, la vendeuse est avertie */
+                    if (result && result.success && result.data) {
+                        me.updateClientAssurance(result.data);
+                    } else if (window.PrestigeToast) {
+                        PrestigeToast.afficher((result && result.msg) || 'L’assurance de la vente n’a pas pu être mise à jour : vérifiez-la avant de terminer la vente.',
+                                {niveau: 'erreur', titre: 'Assurance de la vente'});
+                    }
                 }
             });
         }
@@ -6395,12 +6402,22 @@ Ext.define('testextjs.controller.VenteCtr', {
                                     text: 'Enregistrer',
                                     handler: function (btn) {
                                         const _this = btn.up('window'), _form = _this.down('form');
+                                        /* A29-3 : jamais d'envoi sans identifiant de client (POST ayant-droits/ : 405) */
+                                        if (!client.get('lgCLIENTID')) {
+                                            const texte = 'Le client de la vente n’est plus reconnu : rechoisissez-le, puis recommencez.';
+                                            if (window.PrestigeToast) {
+                                                PrestigeToast.afficher(texte, {niveau: 'erreur', titre: 'Ayant droit'});
+                                            } else {
+                                                Ext.Msg.alert('Ayant droit', texte);
+                                            }
+                                            return;
+                                        }
                                         if (_form.isValid()) {
                                             const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
                                             Ext.Ajax.request({
                                                 method: 'POST',
                                                 headers: {'Content-Type': 'application/json'},
-                                                url: '../api/v1/client/ayant-droits/' + client.get('lgCLIENTID'),
+                                                url: '../api/v1/client/ayant-droits/' + encodeURIComponent(client.get('lgCLIENTID')),
                                                 params: Ext.JSON.encode(_form.getValues()),
                                                 success: function (response, options) {
                                                     progress.hide();
