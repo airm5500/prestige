@@ -1,0 +1,133 @@
+From 388fba871b0c1c10216df4e96ebe7ec7cb4fd769 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 23:09:24 +0000
+Subject: [PATCH] =?UTF-8?q?Relev=C3=A9=20r=C3=A9seau=20:=20le=20port=20330?=
+ =?UTF-8?q?6=20n'est=20plus=20test=C3=A9=20(MariaDB=20bloquait=20les=20pos?=
+ =?UTF-8?q?tes,=20J30-1)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Le relevé ouvrait le port 3306 chaque seconde sans s'identifier. MariaDB compte chaque fois une
+erreur de connexion et bloque le poste au-delà de max_connect_errors (« Host … is blocked because of
+many connection errors ») : Payara ne peut plus ouvrir de connexion et les écrans gèlent environ une
+minute (capitale, 29 et 30/11). Le relevé teste désormais le port 8080 du serveur (Payara), ou le
+ping seul avec -Port 0. Le port 3306 est refusé. La notice explique comment débloquer un poste
+(FLUSH HOSTS) et ajoute Aborted_connects et max_connect_errors aux compteurs à relever.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Uw3KGmBMwys9G4HGN9rsq5
+---
+ outils/officine/TEST_RESEAU.md | 61 +++++++++++++++++++++++++---------
+ 1 file changed, 46 insertions(+), 15 deletions(-)
+
+diff --git a/outils/officine/TEST_RESEAU.md b/outils/officine/TEST_RESEAU.md
+index bb70a6d9d..5108c93d9 100644
+--- a/outils/officine/TEST_RESEAU.md
++++ b/outils/officine/TEST_RESEAU.md
+@@ -36,29 +36,53 @@ Chaque seconde, le script écrit une ligne dans `C:\temp\reseau-NOMDUPOSTE.csv`
+ 
+ - l'heure ;
+ - le temps de réponse du serveur (ping) ;
+-- l'ouverture du port 3306 de MariaDB. Ce test compte autant que le ping : un ping peut passer alors que la connexion de
+-  Prestige échoue.
++- l'ouverture d'une connexion TCP sur le port **8080** du serveur (Payara). Ce test compte autant que le ping : un ping
++  peut passer alors qu'une connexion TCP échoue.
++
++> **Ne jamais tester le port 3306 (MariaDB) avec ce relevé.** Une connexion ouverte puis refermée sans s'identifier
++> compte comme une erreur de connexion pour MariaDB. Au-delà de `max_connect_errors` (100 par défaut, soit moins de
++> 2 minutes à une connexion par seconde), MariaDB **bloque le poste** : « Host '192.168.1.x' is blocked because of many
++> connection errors ». Payara ne peut plus ouvrir de connexion et les écrans gèlent environ une minute. C'est ce qui
++> s'est passé les 29 et 30/11 à la capitale (journal support J30-1). Le script refuse donc le port 3306.
++>
++> Si un poste a déjà été bloqué : arrêter le relevé, puis sur le serveur de base, dans HeidiSQL, lancer
++> `FLUSH HOSTS;`. Le blocage ne se lève pas tout seul, même relevé arrêté.
++>
++> L'état de MariaDB est suivi par Prestige lui-même (Centre de support : alertes POOL_ATTENTE, blocages) et par les
++> compteurs de l'étape 3.
+ 
+ ### Mise en place
+ 
+-1. Copiez le bloc ci-dessous dans un fichier `C:\temp\surveiller-reseau.ps1`.
++1. Copiez le bloc ci-dessous dans un fichier `C:\temp\surveiller-reseau.ps1`. Il remplace l'ancienne version, qui
++   testait le port 3306 : supprimez-la de tous les postes.
+ 2. Remplacez `192.168.1.10` par l'adresse IP du serveur.
+-3. Sur le serveur lui-même, mettez à la place l'adresse du switch ou de la box : si le serveur perd lui aussi le
+-   contact, le problème est en amont des postes.
++3. Sur le serveur lui-même, mettez à la place l'adresse du switch ou de la box, avec `-Port 0` (ping seul) : si le
++   serveur perd lui aussi le contact, le problème est en amont des postes.
++4. Avant le premier relevé, depuis un poste, vérifiez que le port 8080 du serveur répond :
++   `Test-NetConnection 192.168.1.10 -Port 8080`. Si `TcpTestSucceeded` vaut `False` alors que Prestige fonctionne,
++   le pare-feu du serveur filtre ce port : lancez le relevé avec `-Port 0` (ping seul).
+ 
+ ```powershell
+-param([string]$Serveur = "192.168.1.10", [int]$Port = 3306)
++param([string]$Serveur = "192.168.1.10", [int]$Port = 8080)
++# Port 8080 (Payara) par defaut, 0 = ping seul. Jamais 3306 : MariaDB bloquerait le poste (voir ci-dessus).
++if ($Port -eq 3306) {
++    throw "Port 3306 refuse : MariaDB bloquerait ce poste (max_connect_errors). Utiliser -Port 8080 ou -Port 0."
++}
+ $journal = "C:\temp\reseau-$env:COMPUTERNAME.csv"
+ New-Item -ItemType Directory -Force C:\temp | Out-Null
+-if (-not (Test-Path $journal)) { "heure;ping_ms;port$Port" | Out-File $journal -Encoding utf8 }
++if (-not (Test-Path $journal)) { "heure;ping_ms;tcp" | Out-File $journal -Encoding utf8 }
+ while ($true) {
+     $h = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+     $p = Test-Connection $Serveur -Count 1 -ErrorAction SilentlyContinue
+     $ms = if ($p) { $p.ResponseTime } else { "PERDU" }
+-    $t = New-Object Net.Sockets.TcpClient
+-    try { $ok = $t.ConnectAsync($Serveur, $Port).Wait(2000) } catch { $ok = $false }
+-    $t.Close()
+-    "$h;$ms;$(if ($ok) { 'ok' } else { 'ECHEC' })" | Out-File $journal -Append -Encoding utf8
++    $etat = "-"
++    if ($Port -gt 0) {
++        $t = New-Object Net.Sockets.TcpClient
++        try { $ok = $t.ConnectAsync($Serveur, $Port).Wait(2000) } catch { $ok = $false }
++        $t.Close()
++        $etat = if ($ok) { "ok" } else { "ECHEC" }
++    }
++    "$h;$ms;$etat" | Out-File $journal -Append -Encoding utf8
+     Start-Sleep -Seconds 1
+ }
+ ```
+@@ -80,7 +104,7 @@ Cette commande donne le nombre de pertes et d'échecs d'un fichier, et le pire t
+ par le nom du poste.
+ 
+ ```powershell
+-$l = Import-Csv C:\temp\reseau-CAISSE4.csv -Delimiter ';'; "pertes ping : $(($l | ? ping_ms -eq 'PERDU').Count) ; echecs 3306 : $(($l | ? port3306 -eq 'ECHEC').Count) ; pire temps : $(($l | ? ping_ms -ne 'PERDU' | % { [int]$_.ping_ms } | Measure-Object -Maximum).Maximum) ms"
++$l = Import-Csv C:\temp\reseau-CAISSE4.csv -Delimiter ';'; "pertes ping : $(($l | ? ping_ms -eq 'PERDU').Count) ; echecs TCP : $(($l | ? tcp -eq 'ECHEC').Count) ; pire temps : $(($l | ? ping_ms -ne 'PERDU' | % { [int]$_.ping_ms } | Measure-Object -Maximum).Maximum) ms"
+ ```
+ 
+ ### Lecture des résultats
+@@ -91,7 +115,8 @@ Un réseau local sain répond en **moins de 1 ms, sans aucune perte**.
+ |---|---|
+ | `PERDU` à la même seconde sur tous les postes | le switch, le serveur ou leur alimentation (étape 3) |
+ | `PERDU` sur un seul poste | son câble, son port ou sa carte réseau (étapes 2 et 4) |
+-| ping correct mais port en `ECHEC` | MariaDB ou le pare-feu du serveur |
++| ping correct mais TCP en `ECHEC` | Payara du serveur arrêté, ou pare-feu du serveur (à vérifier avec `Test-NetConnection`) |
++| relevé correct mais Prestige lent ou en erreur | MariaDB ou Payara, pas le réseau : voir le journal support du même jour et l'étape 3 |
+ | temps de réponse au-dessus de 10 ms | réseau saturé, boucle, Wi-Fi ou câble abîmé |
+ 
+ Comparez les heures des coupures avec celles du `journal_support` du même jour.
+@@ -182,10 +207,16 @@ Aucune caisse ne doit être en Wi-Fi : une caisse doit être câblée.
+ ### MariaDB, sur le serveur
+ 
+ Lisez les compteurs de connexions interrompues. Ce sont des chiffres, sans donnée sensible. Relevez-les le matin et le
+-soir : si `Aborted_clients` monte beaucoup, des postes perdent leur connexion en cours de route.
++soir :
++
++- si `Aborted_clients` monte beaucoup, des postes perdent leur connexion en cours de route ;
++- si `Aborted_connects` monte beaucoup, des connexions échouent à l'ouverture. Au-delà de `max_connect_errors`
++  erreurs, MariaDB bloque le poste : vérifier que plus aucun outil ne teste le port 3306.
++
++Adaptez le numéro de version de MariaDB dans le chemin.
+ 
+ ```powershell
+-& "D:\Program Files\MariaDB 10.6\bin\mariadb.exe" -u root -p -e "SHOW GLOBAL STATUS WHERE Variable_name IN ('Aborted_clients','Aborted_connects','Uptime')"
++& "D:\Program Files\MariaDB 10.8\bin\mariadb.exe" -u root -p -e "SHOW GLOBAL STATUS WHERE Variable_name IN ('Aborted_clients','Aborted_connects','Connection_errors_max_connections','Uptime'); SHOW GLOBAL VARIABLES LIKE 'max_connect_errors'"
+ ```
+ 
+ ## 4. Débit entre un poste et le serveur
+-- 
+2.43.0
+
