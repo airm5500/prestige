@@ -195,6 +195,19 @@ public class VenteSaisieService {
         case INTERROMPUE:
             ecrireEtat(v.id, Etat.INTERROMPUE, v.poste, v.session, null, cause);
             break;
+        case EN_ATTENTE:
+            if (g == Geste.RETOUR_EN_ATTENTE) {
+                /*
+                 * retour du 01/12 : poste et session gardés, pour que le poste qui la tenait la retrouve à son retour
+                 * de signal ; verrou de rappel levé, pour qu'un autre poste la rappelle tout de suite
+                 */
+                ecrireEtat(v.id, Etat.EN_ATTENTE, v.poste, v.session, null, cause);
+                em.createNativeQuery("UPDATE t_preenregistrement SET str_RAPPEL_PAR = NULL, dt_RAPPEL_LE = NULL"
+                        + " WHERE lg_PREENREGISTREMENT_ID = ?1").setParameter(1, v.id).executeUpdate();
+                break;
+            }
+            ecrireEtat(v.id, d.etat, null, null, null, null);
+            break;
         default:
             ecrireEtat(v.id, d.etat, null, null, null, null);
         }
@@ -237,7 +250,8 @@ public class VenteSaisieService {
                     .setParameter(1, v.id).setParameter(2, Timestamp.valueOf(maintenant())).executeUpdate();
             return new Reponse(true, v.etat, null, false);
         }
-        if (v.etat == Etat.INTERROMPUE && tenue(v, a)) {
+        if ((v.etat == Etat.INTERROMPUE || v.etat == Etat.EN_ATTENTE) && tenue(v, a)) {
+            /* EN_ATTENTE tenue par cette session : retournée en attente par une coupure (retour du 01/12) */
             return appliquer(v, Geste.SIGNAL_RETROUVE, a, true, null);
         }
         return new Reponse(false, v.etat,
@@ -360,7 +374,29 @@ public class VenteSaisieService {
         if (v.etat != Etat.EN_COURS || !tenue(v, a)) {
             return new Reponse(false, v.etat, null, v.etat == null);
         }
-        return appliquer(v, Geste.INTERROMPRE, a, true, cause);
+        return couper(v, a, cause);
+    }
+
+    /**
+     * Retour du 01/12 : la vente a été reprise de la file (prévente scannée, vente en attente rappelée) ; un rappel
+     * admis est au journal de la vente. Lu avant chaque coupure.
+     */
+    private boolean repriseDeLaFile(String venteId) {
+        Object n = em
+                .createNativeQuery("SELECT COUNT(*) FROM vente_journal_saisie WHERE vente_id = ?1 AND admis = 1"
+                        + " AND geste = ?2")
+                .setParameter(1, venteId).setParameter(2, Geste.REPRENDRE_ATTENTE.name()).getSingleResult();
+        return n instanceof Number && ((Number) n).longValue() > 0;
+    }
+
+    /**
+     * Saisie coupée (écran quitté, poste éteint, réseau coupé) : une vente reprise de la file retourne en attente, elle
+     * n'est jamais abandonnée et se rappelle par son numéro d'un autre poste ; les autres sont interrompues, comme
+     * avant.
+     */
+    private Reponse couper(Vente v, Acteur a, String cause) {
+        Geste g = repriseDeLaFile(v.id) ? Geste.RETOUR_EN_ATTENTE : Geste.INTERROMPRE;
+        return appliquer(v, g, a, true, cause);
     }
 
     /** Ventes de la veille abandonnées par le traitement de nuit : tracées avant leur retrait. */
@@ -394,7 +430,7 @@ public class VenteSaisieService {
             for (Object id : ids) {
                 Vente v = lire(String.valueOf(id));
                 if (v != null && v.etat == Etat.EN_COURS) {
-                    appliquer(v, Geste.INTERROMPRE, Acteur.systeme(), true, "SIGNAL_PERDU");
+                    couper(v, Acteur.systeme(), "SIGNAL_PERDU");
                 }
             }
         } catch (RuntimeException e) {

@@ -8853,7 +8853,7 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                         data = result.data || [];
 
                 if (!data.length) {
-                    me.introuvable('Aucune vente en attente avec ce numéro');
+                    me.introuvableNumero(value);
                     return;
                 }
 
@@ -8894,6 +8894,24 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
         }
         field.setValue(valeur);
         this.searchAndLoadPrevente(valeur);
+    },
+
+    introuvableNumero: function (valeur) {
+        /* retour du 01/12 : numero hors de la file d'attente -> son etat (en cours sur un poste, interrompue, validee)
+         * sur la meme ligne, a la place de « Aucune vente en attente » */
+        var me = this, defaut = 'Aucune vente en attente avec ce numéro';
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/vente-saisie/reference',
+            params: {ref: valeur},
+            success: function (r) {
+                var d = Ext.decode(r.responseText, true) || {};
+                me.introuvable(d.msg || defaut);
+            },
+            failure: function () {
+                me.introuvable(defaut);
+            }
+        });
     },
 
     /* demande du 28/10 (point 3) : vente introuvable -> message sur la meme ligne (pas de fenetre), saisie
