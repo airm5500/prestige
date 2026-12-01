@@ -1346,6 +1346,11 @@ Ext.define('testextjs.view.vente.user.UpdateVenteClientTpForm', {
             url: '../api/v1/vente/find/infosclienttpforupdating',
             params: {"id": id},
             success: function (response, options) {
+                /* J30-8 (capitale, 30/11) : fenetre fermee (« Annuler ») avant l'arrivee de la vente sur une liaison
+                   lente ; ses champs n'existent plus, il n'y a rien a remplir */
+                if (me.isDestroyed || !me.down('#btnAddClientAssurance')) {
+                    return;
+                }
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result && result.success) {
                     me.data = result.data;
