@@ -12,6 +12,7 @@ import dal.TUser;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.persistence.EntityManager;
@@ -273,7 +274,60 @@ public class LignesCommandeImport {
         LotsImport.ajouter(orderDetail.getLots(), numeroLot, datePeremption, qty, ug);
     }
 
+    /**
+     * Lien grossiste retenu pour ce code, avec exactement les conditions de l'ancienne recherche (CIP, EAN ou code
+     * article commencant par le code ; lien grossiste et fiche actifs ; fiche non deconditionnee), mais en trois
+     * recherches qui suivent chacune un index : la requete en OR sur deux tables n'en suivait aucun et parcourait les
+     * liens grossiste actifs (jusqu'a 75 ms par code, connu ou non ; demande du 01/12).
+     * <p>
+     * Parmi plusieurs liens (un produit est souvent rattache a plusieurs grossistes), on retient comme avant le premier
+     * dans l'ordre de l'index des liens actifs, c'est-a-dire le plus petit lg_FAMILLE_GROSSISTE_ID.
+     */
+    static final String CHOIX_LIEN = "SELECT x.id FROM ("
+            + "SELECT fg.lg_FAMILLE_GROSSISTE_ID id FROM t_famille f JOIN t_famille_grossiste fg"
+            + " ON fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.int_CIP LIKE ?1 AND f.bool_DECONDITIONNE = 0"
+            + " AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable'"
+            + " UNION SELECT fg.lg_FAMILLE_GROSSISTE_ID FROM t_famille f JOIN t_famille_grossiste fg"
+            + " ON fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.int_EAN13 LIKE ?2 AND f.bool_DECONDITIONNE = 0"
+            + " AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable'"
+            + " UNION SELECT fg.lg_FAMILLE_GROSSISTE_ID FROM t_famille_grossiste fg JOIN t_famille f"
+            + " ON f.lg_FAMILLE_ID = fg.lg_FAMILLE_ID WHERE fg.str_CODE_ARTICLE LIKE ?3 AND f.bool_DECONDITIONNE = 0"
+            + " AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable') x ORDER BY x.id LIMIT 1";
+
+    /** Identifiant du lien retenu, ou null ; une erreur de base remonte. */
+    private String choixLien(String codeCip) {
+        String motif = codeCip + "%";
+        @SuppressWarnings("unchecked")
+        List<Object> ids = em.createNativeQuery(CHOIX_LIEN).setParameter(1, motif).setParameter(2, motif)
+                .setParameter(3, motif).getResultList();
+        return ids.isEmpty() ? null : (String) ids.get(0);
+    }
+
     public TFamilleGrossiste getTFamilleGrossiste(String codeCip) {
+        if (codeCip != null) {
+            try {
+                String id = choixLien(codeCip);
+                return id == null ? null : em.find(TFamilleGrossiste.class, id);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "import de commande : recherche indexee du code impossible, recherche complete",
+                        e);
+            }
+        }
+        return getTFamilleGrossisteComplet(codeCip);
+    }
+
+    /** Vrai si {@link #getTFamilleGrossiste} trouverait un lien, sans charger le lien ni ses relations. */
+    private boolean lienExiste(String codeCip) {
+        try {
+            return choixLien(codeCip) != null;
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "import de commande : recherche indexee du code impossible, recherche complete", e);
+            return getTFamilleGrossisteComplet(codeCip) != null;
+        }
+    }
+
+    /** Ancienne recherche (en OR, sans index), gardee en secours si la recherche indexee echoue. */
+    private TFamilleGrossiste getTFamilleGrossisteComplet(String codeCip) {
 
         TFamilleGrossiste familleGrossiste = null;
         try {
@@ -384,7 +438,7 @@ public class LignesCommandeImport {
         if (code == null) {
             return false;
         }
-        if (getTFamilleGrossiste(code.trim()) != null) {
+        if (lienExiste(code.trim())) {
             return true;
         }
         try {
