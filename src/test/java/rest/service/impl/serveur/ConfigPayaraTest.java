@@ -51,7 +51,8 @@ class ConfigPayaraTest {
         assertEquals("100", r(l, "http-thread-pool").conseille, "serveur");
         assertTrue(r(l, "http-thread-pool").ligne.endsWith("max-thread-pool-size=100"));
         assertEquals(Niveau.A_AJUSTER, r(l, "pool-validation").niveau);
-        assertEquals(Niveau.A_AJUSTER, r(l, "pool-reprise").niveau);
+        // J30-2 : le defaut de Payara (aucun essai, pool conserve) est desormais le reglage conseille
+        assertEquals(Niveau.OK, r(l, "pool-reprise").niveau);
         assertEquals("PC-OFFICINE", r(l, "pool-adresse").actuel);
         assertEquals(Niveau.A_AJUSTER, r(l, "pool-adresse").niveau);
         assertTrue(

@@ -34,7 +34,7 @@ public final class ApplicationPayara {
         SET.add(Pattern.compile("resources\\.jdbc-connection-pool\\.[A-Za-z0-9_\\-]+\\.(?:"
                 + "is-connection-validation-required=true|connection-validation-method=custom-validation"
                 + "|validation-classname=org\\.glassfish\\.api\\.jdbc\\.validation\\.MySQLConnectionValidation"
-                + "|connection-leak-timeout-in-seconds=\\d{1,5}|fail-all-connections=true"
+                + "|connection-leak-timeout-in-seconds=\\d{1,5}|fail-all-connections=(?:true|false)"
                 + "|connection-creation-retry-attempts=\\d{1,3}|connection-creation-retry-interval-in-seconds=\\d{1,4}"
                 + "|max-pool-size=\\d{1,4})"));
         SET.add(Pattern.compile("resources\\.jdbc-connection-pool\\.[A-Za-z0-9_\\-]+\\.property\\.url="

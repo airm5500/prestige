@@ -77,6 +77,18 @@ const HOTE_ESSAI = 'E2E-SERVEUR';
     const filsDomaine = (fs.readFileSync(DOMAIN, 'utf8').match(/<config name="server-config"[\s\S]*?<thread-pool name="http-thread-pool"([^>]*)>/) || [])[1] || '';
     const filsAttendus = (filsDomaine.match(/max-thread-pool-size="(\d+)"/) || [])[1] || '5';
     ok('Fils HTTP lus dans domain.xml (' + filsAttendus + ')', r.o['http-thread-pool'] && r.o['http-thread-pool'].split('|')[0] === filsAttendus, r.o['http-thread-pool']);
+    /* J30-2 : reprise du pool, ecran = domain.xml ; correct seulement sans essai et sans fail-all (defaut de Payara) */
+    const poolDomaine = (fs.readFileSync(DOMAIN, 'utf8').match(/<jdbc-connection-pool[^>]*name="laborex_pool"[^>]*>/) || [''])[0];
+    const essais = Number((poolDomaine.match(/connection-creation-retry-attempts="(\d+)"/) || [])[1] || 0);
+    const intervalle = Number((poolDomaine.match(/connection-creation-retry-interval-in-seconds="(\d+)"/) || [])[1] || 10);
+    const toutJeter = /fail-all-connections="true"/.test(poolDomaine);
+    const [repActuel, repConseil, repNiveau] = (r.o['pool-reprise'] || '||').split('|');
+    const repAttendu = (essais > 0 ? essais + ' essai' + (essais > 1 ? 's' : '') + ' toutes les ' + intervalle + ' s (jusqu\'à ' + (essais * intervalle) + ' s de gel par requête)' : 'aucun essai')
+      + (toutJeter ? ', tout le pool jeté sur une connexion morte' : '');
+    ok('J30-2 : reprise du pool, écran = domain.xml (' + essais + ' essais, fail-all ' + toutJeter + '), conseil = défaut de Payara',
+      repActuel === repAttendu && /aucun essai/.test(repConseil) && repNiveau === (essais === 0 && !toutJeter ? 'OK' : 'A_AJUSTER')
+      && (repNiveau === 'OK' || /fail-all-connections=false/.test(r.asadmin)) && !/fail-all-connections=true/.test(r.asadmin),
+      r.o['pool-reprise'] + ' / attendu ' + repAttendu);
     ok('Tampon InnoDB en place = valeur de MariaDB', r.o.innodb_buffer_pool_size && r.o.innodb_buffer_pool_size.split('|')[0] !== '?', r.o.innodb_buffer_pool_size);
     ok('Bloc my.ini et commandes asadmin, sans mot de passe', /^\[mysqld\]\ninnodb_buffer_pool_size=/.test(r.myIni)
       /* commande des fils HTTP seulement s'ils sont a ajuster (deja bons : rien a lancer) */
@@ -101,6 +113,8 @@ const HOTE_ESSAI = 'E2E-SERVEUR';
     await p.evaluate(() => { Ext.ComponentQuery.query('supportserveur #filtreLexique')[0].setValue('coupure'); });
     await p.waitForTimeout(800);
     const filtre = await p.evaluate(() => Array.from(Ext.ComponentQuery.query('supportserveur #lexique')[0].getEl().dom.querySelectorAll('.srv-lex-terme')).map((x) => x.textContent));
+    ok('Lexique J30-2 : reprise du pool sans essai (défaut de Payara), plus de conseil « 6 essais espacés de 10 s »',
+      /connection-creation-retry-attempts=0/.test(lex.texte) && !/6 essais espacés de 10 s/.test(lex.texte), '');
     ok('Lexique : recherche « coupure »', filtre.length >= 3 && filtre.length < lex.n && filtre.some((x) => /Onduleur/.test(x)), filtre.join(' | ').slice(0, 200));
 
     /* Maintenance : connexions a la base par poste */
