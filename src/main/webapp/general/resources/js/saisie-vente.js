@@ -112,8 +112,10 @@
             url: API + 'en-cours',
             success: function (r) {
                 /* seulement les saisies de CET écran (vente de l'officine ou vente en dépôt, et le même dépôt) */
+                /* retour du 01/12 : une saisie sans produit n'est pas proposée (rien à reprendre) */
                 var d = decoder(r), miennes = (d.data || []).filter(function (x) {
-                    return x.etat === 'INTERROMPUE' && x.auteur && x.reprenable && (x.ecran || 'vente') === e.nom
+                    return x.etat === 'INTERROMPUE' && x.auteur && x.reprenable && x.lignes !== 0
+                            && (x.ecran || 'vente') === e.nom
                             && (!e.accepte || e.accepte(x));
                 });
                 if (!miennes.length || e.courant || !e.ouvrir) {
@@ -585,6 +587,22 @@
             poster(encodeURIComponent(id) + '/retour-supprimer', ok, function (d) {
                 delete regles[id];
                 ko(d.msg || 'Suppression refusée.');
+            });
+        },
+        /**
+         * Retour du 01/12 : écran vide quitté (produit ajouté puis supprimé) -> la vente sans produit est abandonnée
+         * sans question, puis retirée ; refusée par le serveur si elle a encore un produit (elle suit alors le chemin
+         * d'avant : interruption déclarée en quittant).
+         */
+        retirerVide: function (id) {
+            if (!id) {
+                return;
+            }
+            regles[id] = true;
+            poster(encodeURIComponent(id) + '/retirer-vide', function () {
+                Ext.Ajax.request({method: 'POST', url: '../api/v1/ventestats/remove/' + encodeURIComponent(id)});
+            }, function () {
+                delete regles[id];
             });
         },
         /** Rappel d'une vente en attente : droit et état vérifiés au serveur avant d'ouvrir la vente. */

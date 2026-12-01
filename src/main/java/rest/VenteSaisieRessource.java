@@ -113,6 +113,13 @@ public class VenteSaisieRessource {
         return geste(id, service::retourSupprimer);
     }
 
+    /** Retour du 01/12 : écran vide quitté, la vente sans produit est abandonnée sans question. */
+    @POST
+    @Path("{id}/retirer-vide")
+    public Response retirerVide(@PathParam("id") String id) {
+        return geste(id, service::retirerVide);
+    }
+
     @POST
     @Path("{id}/reprendre")
     public Response reprendre(@PathParam("id") String id) {
