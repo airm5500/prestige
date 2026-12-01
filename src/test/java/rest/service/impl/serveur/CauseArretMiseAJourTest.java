@@ -32,7 +32,9 @@ class CauseArretMiseAJourTest {
 
     /** Causes qu'un changement de version remplace : aucune ne prouve une panne quand un operateur a mis a jour. */
     private static final Set<Code> REMPLACABLES = EnumSet.of(Code.ARRET_SERVICE, Code.MEMOIRE_PROBABLE,
-            Code.BASE_SATUREE, Code.MARIADB_ARRETEE, Code.ARRET_FORCE);
+            Code.BASE_SATUREE, Code.MARIADB_ARRETEE, Code.ARRET_FORCE,
+            /* J30-3 : echecs de connexion distingues de la saturation, remplacables comme elle */
+            Code.POOL_SANS_MOT_DE_PASSE, Code.BASE_BLOQUEE, Code.BASE_INJOIGNABLE);
 
     private static Indices appaul() {
         Indices x = new Indices();

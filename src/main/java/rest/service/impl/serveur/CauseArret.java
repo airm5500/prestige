@@ -41,6 +41,13 @@ public final class CauseArret {
         MEMOIRE_PROBABLE("Mémoire presque saturée avant l'arrêt", "ERROR"),
         BASE_SATUREE("Connexions à la base saturées", "ERROR"), MARIADB_ARRETEE("MariaDB s'est aussi arrêtée", "ERROR"),
         /*
+         * journaux de la capitale du 30/11 (J30-3) : trois echecs de connexion que BASE_SATUREE confondait avec une
+         * saturation (et pour lesquels « agrandir le pool » ne sert a rien)
+         */
+        POOL_SANS_MOT_DE_PASSE("Pool de connexions modifié pendant que le serveur tournait", "WARN"),
+        BASE_BLOQUEE("Poste bloqué par MariaDB (trop d'erreurs de connexion)", "ERROR"),
+        BASE_INJOIGNABLE("Base de données injoignable", "ERROR"),
+        /*
          * journal d'appaul du 21/11 (N6) : le serveur a ete arrete puis relance sur une autre version de Prestige ;
          * c'est une mise a jour, pas une panne : historique du serveur, sans incident au Centre de support
          */
@@ -205,6 +212,26 @@ public final class CauseArret {
         return avant.isEmpty() ? x.temoinSansVersion : !avant.equals(apres);
     }
 
+    /**
+     * Vraie saturation des connexions (J30-3) : MariaDB refuse une connexion de plus, ou le pool de Payara est plein («
+     * In-use connections equal max-pool-size »), ou un pool Hikari n'a plus de place. « Unable to acquire JDBC
+     * Connection » seul ne dit pas pourquoi la connexion manque : ce n'est pas une saturation.
+     */
+    static boolean saturation(String log) {
+        return log.contains("Too many connections") || log.contains("In-use connections equal max-pool-size")
+                || log.contains("Connection is not available");
+    }
+
+    /** Payara a perdu le mot de passe du pool : un reglage du pool a ete change a chaud (J30-3). */
+    static boolean poolSansMotDePasse(String log) {
+        return log.contains("No password credential found");
+    }
+
+    /** MariaDB refuse ce poste apres trop d'erreurs de connexion (max_connect_errors, J30-3). */
+    static boolean posteBloque(String log) {
+        return log.contains("is blocked because of many connection errors");
+    }
+
     /** Cause probable d'un arret brutal. */
     public static Diagnostic diagnostiquer(Indices x) {
         Diagnostic r = new Diagnostic();
@@ -212,6 +239,8 @@ public final class CauseArret {
         LocalDateTime avant = x.dernierSigne == null ? null : x.dernierSigne.minusMinutes(5);
         boolean kernelPower = false, arretInattendu = false, redemarrageDemande = false, miseAJour = false,
                 arretPropre = false, serviceServeur = false, serviceBase = false;
+        /* derniere demande d'arret de Windows (1074) ou fin du journal (6006) */
+        LocalDateTime arretWindows = null;
         for (EvenementWindows e : x.windows) {
             if (!dans(e.quand, avant, x.redemarrage)) {
                 continue;
@@ -226,11 +255,22 @@ public final class CauseArret {
             redemarrageDemande |= e.id == 1074;
             miseAJour |= e.id == 1074 && miseAJourWindows(e.donnees);
             arretPropre |= e.id == 6006;
+            if ((e.id == 1074 || e.id == 6006) && (arretWindows == null || e.quand.isAfter(arretWindows))) {
+                arretWindows = e.quand;
+            }
             serviceServeur |= (e.id == 7031 || e.id == 7034) && serviceDuServeur(e.donnees);
             serviceBase |= (e.id == 7031 || e.id == 7034) && serviceMariadb(e.donnees);
         }
         boolean machineRedemarree = r.demarrageWindows != null && x.dernierSigne != null
                 && r.demarrageWindows.isAfter(x.dernierSigne.minusMinutes(3));
+        /*
+         * journaux de la capitale du 30/11 (J30-3, CAISSE2) : Windows eteint depuis le menu Demarrer (1074) juste apres
+         * le dernier battement, mais aucun evenement de demarrage : le demarrage rapide de Windows reprend la session
+         * du noyau sans ecrire 6005 ni 12. La machine s'est bien eteinte ; sans coupure (41, 6008), c'est un arret
+         * normal, pas un arret force.
+         */
+        boolean eteinteSansDemarrageNote = !machineRedemarree && !kernelPower && !arretInattendu && arretWindows != null
+                && x.dernierSigne != null && arretWindows.isAfter(x.dernierSigne.minusMinutes(3));
         if (x.rapportJvm) {
             fixer(r, Code.PLANTAGE_JVM, "Java s'est arrêté sur une erreur interne (rapport hs_err_pid joint).",
                     "Transmettre le rapport au support ; vérifier la mémoire de la machine et la version de Java.");
@@ -255,6 +295,14 @@ public final class CauseArret {
                     "Windows s'est arrêté normalement (événement " + (redemarrageDemande ? "1074" : "6006")
                             + ") : la machine a été éteinte ou redémarrée, le serveur s'est arrêté avec elle.",
                     "Aucune action : arrêt normal de la machine (extinction du poste en fin de journée, par exemple).");
+        } else if (eteinteSansDemarrageNote) {
+            fixer(r, miseAJour ? Code.REDEMARRAGE_WINDOWS : Code.EXTINCTION_MACHINE,
+                    "Windows s'est arrêté normalement (événement " + (redemarrageDemande ? "1074" : "6006")
+                            + (miseAJour ? ", mises à jour" : "")
+                            + ") juste après le dernier signe du serveur ; le démarrage rapide de Windows n'a pas noté"
+                            + " le redémarrage. Le serveur s'est arrêté avec la machine.",
+                    miseAJour ? "Programmer les mises à jour de Windows en dehors des heures d'ouverture."
+                            : "Aucune action : arrêt normal de la machine (extinction du poste, par exemple).");
         } else if (machineRedemarree) {
             fixer(r, Code.REDEMARRAGE_MACHINE, "La machine a redémarré pendant que le serveur tournait.",
                     "Arrêter le serveur avant d'éteindre la machine ; vérifier l'alimentation.");
@@ -277,13 +325,30 @@ public final class CauseArret {
             fixer(r, Code.MEMOIRE_PROBABLE,
                     "La mémoire du serveur Java était à " + x.memoirePct + " % au dernier relevé.",
                     "Augmenter la mémoire du serveur Java (réglages conseillés).");
-        } else if (log.contains("Connection is not available") || log.contains("Unable to acquire JDBC Connection")
-                || log.contains("Too many connections")) {
+        } else if (poolSansMotDePasse(log)) {
+            fixer(r, Code.POOL_SANS_MOT_DE_PASSE,
+                    "Le pool de connexions a été modifié pendant que le serveur tournait : Payara a perdu son mot de passe"
+                            + " (« No password credential found ») et aucune connexion à la base n'a pu être ouverte.",
+                    "Redémarrer le serveur d'application après toute modification du pool (le script de réglages le fait) ;"
+                            + " ce n'est pas un manque de connexions.");
+        } else if (posteBloque(log)) {
+            fixer(r, Code.BASE_BLOQUEE,
+                    "MariaDB a bloqué ce poste après trop d'erreurs de connexion (« is blocked because of many"
+                            + " connection errors »).",
+                    "Sur le serveur de la base : FLUSH HOSTS (ou mariadb-admin flush-hosts) pour débloquer, puis relever"
+                            + " max_connect_errors.");
+        } else if (saturation(log)) {
             fixer(r, Code.BASE_SATUREE, "Plus aucune connexion à la base n'était disponible.",
                     "Agrandir le pool de connexions et max_connections (réglages conseillés).");
         } else if (x.mariadbRedemarree || serviceBase) {
             fixer(r, Code.MARIADB_ARRETEE, "MariaDB a redémarré pendant la même période.",
                     "Lire le journal d'erreurs de MariaDB (fichier .err du dossier data).");
+        } else if (log.contains("Unable to acquire JDBC Connection")) {
+            fixer(r, Code.BASE_INJOIGNABLE,
+                    "Le serveur n'arrivait plus à ouvrir de connexion à la base (« Unable to acquire JDBC Connection »),"
+                            + " sans signe de saturation.",
+                    "Vérifier que MariaDB tourne et que la machine de la base est joignable depuis ce poste (réseau,"
+                            + " pare-feu, adresse du pool).");
         } else {
             fixer(r, Code.ARRET_FORCE, "Le serveur s'est arrêté sans erreur visible et la machine n'a pas redémarré.",
                     "Fermeture de la fenêtre du serveur, gestionnaire des tâches ou arrêt du service trop long : arrêter le serveur par sa commande.");

@@ -91,13 +91,27 @@ public class SupportPoolMonitor {
 
     private int depassementsAttente = 0;
     private int filsSatures = 0;
+    /*
+     * J30-3 : les parametres et le Centre de support passent par le pool. Quand c'est lui qui est en panne, on garde le
+     * dernier etat lu de la surveillance et on met les alertes en attente jusqu'a ce qu'il serve a nouveau.
+     */
+    private volatile Boolean surveillanceActive;
+    private final Map<String, Integer> derniersParametres = new java.util.concurrent.ConcurrentHashMap<>();
+    private final List<Object[]> enAttente = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @Schedule(hour = "*", minute = "*/5", persistent = false)
     public void verifier() {
         try {
-            if (!"1".equals(StringUtils.trimToEmpty(supportEventService.getParameter("SUPPORT_DB_MONITOR_ENABLED")))) {
+            try {
+                surveillanceActive = "1".equals(
+                        StringUtils.trimToEmpty(supportEventService.getParameter("SUPPORT_DB_MONITOR_ENABLED")));
+            } catch (Exception e) {
+                LOG.log(Level.FINE, "parametre SUPPORT_DB_MONITOR_ENABLED illisible : dernier etat lu", e);
+            }
+            if (!Boolean.TRUE.equals(surveillanceActive)) {
                 return;
             }
+            publierEnAttente();
             verifierAttente();
             verifierFilsHttp();
             verifierDormantes();
@@ -107,15 +121,17 @@ public class SupportPoolMonitor {
     }
 
     private void verifierAttente() {
-        long attente = tempsObtentionMs();
+        Obtention o = mesurerObtention();
+        long attente = o.ms;
         int seuil = intParam("SUPPORT_POOL_WAIT_MS", 2000);
         if (attente < 0) {
             return;
         }
-        if (attente >= seuil) {
+        /* J30-3 : un echec compte, meme rapide (aucun essai de reprise depuis J30-2) */
+        if (o.erreur != null || attente >= seuil) {
             depassementsAttente++;
             if (depassementsAttente >= PALIERS_ATTENTE) {
-                publier(evaluerAttente(attente, seuil, statistiquesPool()), poste());
+                publier(evaluerAttente(attente, seuil, o.erreur, statistiquesPool()), poste());
                 depassementsAttente = 0;
             }
         } else {
@@ -231,16 +247,49 @@ public class SupportPoolMonitor {
      * plus grave passerait pour une mesure manquante.
      */
     long tempsObtentionMs() {
+        return mesurerObtention().ms;
+    }
+
+    /** Duree d'obtention d'une connexion et, en cas d'echec, sa cause (J30-3). */
+    static final class Obtention {
+        final long ms;
+        /** null si la connexion a ete obtenue. */
+        final String erreur;
+
+        Obtention(long ms, String erreur) {
+            this.ms = ms;
+            this.erreur = erreur;
+        }
+    }
+
+    /**
+     * Journaux de la capitale du 30/11 (J30-3) : un echec etait rendu comme une simple duree, puis presente comme une
+     * attente due a un pool plein. On garde la duree ET la cause de l'echec, pour dire ce qui manque vraiment.
+     */
+    Obtention mesurerObtention() {
         if (dataSource == null) {
-            return -1L;
+            return new Obtention(-1L, null);
         }
         long depart = System.nanoTime();
         try (Connection cx = dataSource.getConnection()) {
-            return (System.nanoTime() - depart) / 1_000_000L;
+            return new Obtention((System.nanoTime() - depart) / 1_000_000L, null);
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Obtention d'une connexion impossible", e);
-            return (System.nanoTime() - depart) / 1_000_000L;
+            return new Obtention((System.nanoTime() - depart) / 1_000_000L, causes(e));
         }
+    }
+
+    /** Messages de la chaine des causes d'une exception (classe et message), sur une ligne, borne. */
+    static String causes(Throwable e) {
+        StringBuilder sb = new StringBuilder();
+        java.util.Set<Throwable> vues = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable t = e; t != null && vues.add(t); t = t.getCause()) {
+            if (sb.length() > 0) {
+                sb.append(" <- ");
+            }
+            sb.append(t.getClass().getName()).append(": ").append(String.valueOf(t.getMessage()));
+        }
+        return StringUtils.abbreviate(sb.toString().replaceAll("\\s+", " "), 1500);
     }
 
     /**
@@ -364,7 +413,11 @@ public class SupportPoolMonitor {
         Map<String, Object> mesures = new LinkedHashMap<>();
         int ageMinutes = intParam("SUPPORT_POOL_SLEEP_MIN", 60);
         mesures.put("poste", poste());
-        mesures.put("tempsObtentionMs", tempsObtentionMs());
+        Obtention o = mesurerObtention();
+        mesures.put("tempsObtentionMs", o.ms);
+        if (o.erreur != null) {
+            mesures.put("echecObtention", o.erreur);
+        }
         mesures.put("seuilAttenteMs", intParam("SUPPORT_POOL_WAIT_MS", 2000));
         mesures.put("dormantesAgeMinutes", ageMinutes);
         mesures.put("dormantes", compterDormantes(ageMinutes));
@@ -391,17 +444,37 @@ public class SupportPoolMonitor {
         if (alerte == null) {
             return;
         }
-        supportEventService.recordServerIncident(alerte.code + "-" + poste + "-" + LocalDate.now(), alerte.niveau,
-                alerte.message + " (" + poste + ")", "Poste : " + poste + "\n\n" + alerte.detail);
         LOG.log(Level.WARNING, "Alerte pool de connexions sur {0} : {1}", new Object[] { poste, alerte.message });
+        enAttente.add(new Object[] { alerte, poste, LocalDate.now(), java.time.LocalDateTime.now().withNano(0) });
+        publierEnAttente();
+    }
+
+    /** Publie les alertes en attente, si le pool sert (le Centre de support ecrit par lui). */
+    void publierEnAttente() {
+        if (enAttente.isEmpty() || mesurerObtention().erreur != null) {
+            return;
+        }
+        for (Object[] i : enAttente) {
+            Alerte a = (Alerte) i[0];
+            String poste = (String) i[1];
+            supportEventService.recordServerIncident(a.code + "-" + poste + "-" + i[2], a.niveau,
+                    a.message + " (" + poste + ")", "Poste : " + poste + "\nConstate le : "
+                            + String.valueOf(i[3]).replace('T', ' ') + "\n\n" + a.detail);
+            enAttente.remove(i);
+        }
     }
 
     private int intParam(String cle, int defaut) {
         try {
             String valeur = StringUtils.trimToEmpty(supportEventService.getParameter(cle));
-            return StringUtils.isNotBlank(valeur) ? Integer.parseInt(valeur) : defaut;
+            int v = StringUtils.isNotBlank(valeur) ? Integer.parseInt(valeur) : defaut;
+            derniersParametres.put(cle, v);
+            return v;
         } catch (NumberFormatException e) {
             return defaut;
+        } catch (Exception e) {
+            /* J30-3 : base injoignable par le pool : derniere valeur lue, sinon la valeur par defaut */
+            return derniersParametres.getOrDefault(cle, defaut);
         }
     }
 
@@ -430,8 +503,44 @@ public class SupportPoolMonitor {
      * caisses ralentissent en meme temps, et c'est ce que voit l'utilisateur comme un « Veuillez patienter » sans fin.
      */
     static Alerte evaluerAttente(long attenteMs, int seuilMs, Map<String, Object> stats) {
-        if (attenteMs < 0 || attenteMs < seuilMs) {
+        return evaluerAttente(attenteMs, seuilMs, null, stats);
+    }
+
+    /**
+     * J30-3 (journaux de la capitale du 30/11) : POOL_ATTENTE conseillait d'agrandir le pool apres 50 s, alors que le
+     * meme releve montrait 1 connexion utilisee, 3 libres et une file vide. Desormais :
+     * <ul>
+     * <li>un ECHEC d'obtention alerte toujours, meme rapide, avec sa cause (mot de passe perdu par le pool, poste
+     * bloque par MariaDB, acces refuse, base injoignable) ; seul « max-pool-size » reste un pool plein ;</li>
+     * <li>une attente sans echec, avec des places libres et une file vide, est une connexion lente a ouvrir (reseau,
+     * base), pas un pool plein ;</li>
+     * <li>sinon (pool plein ou compteurs absents), l'alerte d'avant.</li>
+     * </ul>
+     */
+    static Alerte evaluerAttente(long attenteMs, int seuilMs, String erreur, Map<String, Object> stats) {
+        if (attenteMs < 0) {
             return null;
+        }
+        if (erreur != null && !erreur.contains("max-pool-size")) {
+            return evaluerEchec(attenteMs, erreur, stats);
+        }
+        if (erreur == null && attenteMs < seuilMs) {
+            return null;
+        }
+        if (erreur == null && placesLibres(stats)) {
+            StringBuilder d = new StringBuilder();
+            d.append("Obtenir une connexion a la base a demande ").append(attenteMs).append(" ms (seuil ")
+                    .append(seuilMs).append(" ms).\n\n")
+                    .append("Le pool avait pourtant des connexions libres et personne en file d'attente : ce n'est pas")
+                    .append(" un manque de connexions. C'est l'ouverture ou la verification d'une connexion qui a ete")
+                    .append(" lente : reseau entre ce poste et la base, base surchargee ou machine de la base qui ne")
+                    .append(" repond plus. Agrandir le pool n'y changerait rien.\n\n")
+                    .append("A verifier : la liaison reseau vers la machine de la base, la charge de MariaDB, et le")
+                    .append(" test reseau du Centre de support.\n\n");
+            compteurs(d, stats);
+            return new Alerte("BASE_CONNEXION_LENTE",
+                    attenteMs >= seuilMs * 5L ? dal.ApplicationEvent.NIVEAU_ERROR : dal.ApplicationEvent.NIVEAU_WARN,
+                    "Ouvrir une connexion a la base est lent, le pool n'est pas plein", d.toString());
         }
         String niveau = attenteMs >= seuilMs * 5L ? dal.ApplicationEvent.NIVEAU_ERROR
                 : dal.ApplicationEvent.NIVEAU_WARN;
@@ -449,8 +558,75 @@ public class SupportPoolMonitor {
         for (Map.Entry<String, Object> e : stats.entrySet()) {
             detail.append("  ").append(e.getKey()).append(" = ").append(String.valueOf(e.getValue())).append('\n');
         }
+        if (erreur != null) {
+            detail.append("\nErreur : ").append(erreur).append('\n');
+        }
         return new Alerte("POOL_ATTENTE", niveau, "Le pool de connexions fait attendre les requetes",
                 detail.toString());
+    }
+
+    /** Places libres et file vide d'apres les compteurs JMX ; faux si les compteurs manquent. */
+    static boolean placesLibres(Map<String, Object> stats) {
+        long libres = nombre(stats.get("numconnfree"));
+        Object file = stats.get("waitqueuelength");
+        return libres > 0 && (file == null || nombre(file) == 0);
+    }
+
+    private static long nombre(Object v) {
+        try {
+            return v == null ? -1 : Long.parseLong(String.valueOf(v).trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static void compteurs(StringBuilder d, Map<String, Object> stats) {
+        d.append("Compteurs du pool au moment du releve :\n");
+        for (Map.Entry<String, Object> e : stats.entrySet()) {
+            d.append("  ").append(e.getKey()).append(" = ").append(String.valueOf(e.getValue())).append('\n');
+        }
+    }
+
+    /** Echec d'obtention d'une connexion, classe par cause (J30-3). */
+    static Alerte evaluerEchec(long ms, String erreur, Map<String, Object> stats) {
+        String code, message, conduite;
+        if (erreur.contains("No password credential found")) {
+            code = "POOL_SANS_MOT_DE_PASSE";
+            message = "Le pool de connexions a perdu son mot de passe";
+            conduite = "Un reglage du pool a ete modifie pendant que le serveur tournait : Payara ne retrouve plus le"
+                    + " mot de passe et n'ouvre plus aucune connexion. Redémarrer le serveur d'application de ce poste"
+                    + " (le script de reglages le fait). Ce n'est pas un manque de connexions.";
+        } else if (erreur.contains("is blocked because of many connection errors")) {
+            code = "BASE_BLOQUEE";
+            message = "MariaDB refuse ce poste (trop d'erreurs de connexion)";
+            conduite = "MariaDB a bloque l'adresse de ce poste apres trop de connexions interrompues. Sur le serveur de"
+                    + " la base : FLUSH HOSTS (ou mariadb-admin flush-hosts) pour debloquer, puis relever"
+                    + " max_connect_errors pour que cela ne se reproduise pas.";
+        } else if (erreur.contains("Access denied")) {
+            code = "BASE_ACCES_REFUSE";
+            message = "MariaDB refuse le compte du pool de connexions";
+            conduite = "Le compte ou le mot de passe du pool ne sont plus acceptes par MariaDB (compte modifie,"
+                    + " droits retires pour l'adresse de ce poste). Verifier le compte de la base et ses droits depuis"
+                    + " l'adresse de ce poste.";
+        } else if (erreur.contains("Connection refused") || erreur.contains("Socket fail to connect")
+                || erreur.contains("Communications link failure") || erreur.contains("timed out")
+                || erreur.contains("UnknownHost") || erreur.contains("Could not connect")
+                || erreur.contains("No route to host")) {
+            code = "BASE_INJOIGNABLE";
+            message = "La base de donnees est injoignable depuis ce poste";
+            conduite = "Le poste n'arrive pas a joindre MariaDB : verifier que MariaDB tourne sur la machine de la"
+                    + " base, que cette machine est allumee et joignable (reseau, pare-feu, port 3306) et que l'adresse"
+                    + " du pool est la bonne.";
+        } else {
+            code = "POOL_ECHEC";
+            message = "Impossible d'obtenir une connexion a la base";
+            conduite = "Le pool n'a pas pu fournir de connexion. L'erreur ci-dessous donne la cause.";
+        }
+        StringBuilder d = new StringBuilder();
+        d.append("Obtenir une connexion a la base a echoue apres ").append(ms).append(" ms.\n\n").append(conduite)
+                .append("\n\nErreur : ").append(erreur).append("\n\n");
+        compteurs(d, stats);
+        return new Alerte(code, dal.ApplicationEvent.NIVEAU_ERROR, message, d.toString());
     }
 
     /**

@@ -332,6 +332,9 @@ public class SupportWatchdog {
      * battement, limites a la periode [dernier battement - 10 min, redemarrage de la JVM[ (le redemarrage ecrit lui
      * aussi beaucoup).
      */
+    /** Lecture maximale par fichier du journal (au-dela du seuil de renouvellement de server.log, 2 Mo par defaut). */
+    static final int JOURNAL_LU_MAX = 8 * 1024 * 1024;
+
     private String journalSessionTombee(LocalDateTime dernierSigne, LocalDateTime redemarrage) {
         Path dossier = dossierLogs();
         if (dossier == null) {
@@ -344,7 +347,12 @@ public class SupportWatchdog {
                     .filter(p -> p.toFile().lastModified() >= depuis)
                     .sorted(java.util.Comparator.comparingLong(p -> p.toFile().lastModified())).forEach(p -> {
                         try {
-                            tout.append(readTail(p, 1024 * 1024)).append('\n');
+                            /*
+                             * J30-3 : le fichier entier (Payara renouvelle server.log a 2 Mo). Avec la fin seule (1
+                             * Mo), les messages du redemarrage poussaient hors de la lecture les erreurs de la session
+                             * tombee, et l'arret passait pour « sans erreur visible ».
+                             */
+                            tout.append(readTail(p, JOURNAL_LU_MAX)).append('\n');
                         } catch (IOException e) {
                             LOG.log(Level.FINE, "lecture journal", e);
                         }
@@ -607,7 +615,7 @@ public class SupportWatchdog {
         return sb.toString();
     }
 
-    private String detecterSigne(String tail) {
+    static String detecterSigne(String tail) {
         String t = tail == null ? "" : tail;
         if (t.contains("OutOfMemoryError")) {
             return "OutOfMemoryError (memoire JVM insuffisante)";
@@ -621,8 +629,19 @@ public class SupportWatchdog {
         if (t.contains("No space left on device")) {
             return "Disque plein (No space left on device)";
         }
-        if (t.contains("Connection is not available") || t.contains("Unable to acquire JDBC Connection")) {
+        /* J30-3 : causes d'echec de connexion qui ne sont pas une saturation, a reconnaitre avant elle */
+        if (t.contains("No password credential found")) {
+            return "Pool de connexions sans mot de passe (reglage du pool modifie a chaud : redemarrer le serveur)";
+        }
+        if (t.contains("is blocked because of many connection errors")) {
+            return "Poste bloque par MariaDB (FLUSH HOSTS, relever max_connect_errors)";
+        }
+        if (t.contains("Connection is not available") || t.contains("In-use connections equal max-pool-size")
+                || t.contains("Too many connections")) {
             return "Pool de connexions JDBC sature (possible)";
+        }
+        if (t.contains("Unable to acquire JDBC Connection")) {
+            return "Connexion a la base impossible (base injoignable ou refusee)";
         }
         return null;
     }

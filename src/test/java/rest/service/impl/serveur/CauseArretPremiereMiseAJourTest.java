@@ -33,7 +33,9 @@ class CauseArretPremiereMiseAJourTest {
     private static final String V24 = "2026-11-24 02:30 UTC";
 
     private static final Set<Code> REMPLACABLES = EnumSet.of(Code.ARRET_SERVICE, Code.MEMOIRE_PROBABLE,
-            Code.BASE_SATUREE, Code.MARIADB_ARRETEE, Code.ARRET_FORCE);
+            Code.BASE_SATUREE, Code.MARIADB_ARRETEE, Code.ARRET_FORCE,
+            /* J30-3 : echecs de connexion distingues de la saturation, remplacables comme elle */
+            Code.POOL_SANS_MOT_DE_PASSE, Code.BASE_BLOQUEE, Code.BASE_INJOIGNABLE);
 
     /**
      * Temoins laisses par les versions anterieures au 22/11 : ancien format (une date) et « cle=valeur » sans version.
