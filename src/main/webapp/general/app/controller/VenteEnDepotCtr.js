@@ -110,7 +110,8 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
             callback: function (opts, succes, response) {
                 let json = {};
                 try {
-                    json = Ext.decode(response.responseText);
+                    /* delai depasse ou liaison coupee : pas de texte, Ext.decode rend undefined (J30-4) */
+                    json = Ext.decode(response.responseText, true) || {};
                 } catch (e) {
                 }
                 if (json.success && Ext.isArray(json.data) && json.data.length) {
@@ -140,7 +141,8 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
             callback: function (opts, succes, response) {
                 let json = {};
                 try {
-                    json = Ext.decode(response.responseText);
+                    /* delai depasse ou liaison coupee : pas de texte, Ext.decode rend undefined (J30-4) */
+                    json = Ext.decode(response.responseText, true) || {};
                 } catch (e) {
                 }
                 /* La réponse REMPLACE la liste, elle ne s'y ajoute pas : c'est la configuration
