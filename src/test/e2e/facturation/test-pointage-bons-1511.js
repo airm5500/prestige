@@ -148,9 +148,18 @@ const pointages = (tp) => q("SELECT CONCAT_WS('|', b.str_REF_BON, pb.str_RESULTA
     ok('PT-1 : montant attendu = base × 80 % = part enregistrée', new RegExp('80 % = ' + p1.part + ' = part enregistrée ' + p1.part).test(texteBloc(p1, 5)), texteBloc(p1, 5));
     ok('Sans délai réglé (défaut) : PT-2 (9 j) sans alerte de délai', niveau(p2, 6) === 'OK' && /aucun maximum/.test(texteBloc(p2, 6)), texteBloc(p2, 6));
     const p3 = parBon('PT-3');
-    ok('PT-3 : taux 60 % ≠ contrat 70 % en alerte ; les deux bons PT-3 en alerte de doublon', p3.length === 2 && p3.some((l) => niveau(l, 3) === 'ALERTE' && /60 % ≠ contrat \(70 %\)/.test(texteBloc(l, 3)))
+    /* retour du 01/12 : taux different du contrat = a comparer au papier (orange), plus une alerte */
+    ok('PT-3 : taux 60 % saisi, contrat 70 % : à comparer au papier ; les deux bons PT-3 en alerte de doublon', p3.length === 2
+      && p3.some((l) => niveau(l, 3) === 'INFO' && /60 % saisi à la vente, contrat 70 % : à comparer au papier/.test(texteBloc(l, 3)))
       && p3.every((l) => l.alerte === 'ALERTE' && l.alertesBon.some((a) => /déjà utilisé sur 1 autre/.test(a))), JSON.stringify(p3.map((l) => [l.alertesBon, texteBloc(l, 3)])));
-    ok('PT-4 : matricule déjà pris par un autre client de l\'organisme', niveau(p4, 1) === 'ALERTE' && /déjà pris par 1 autre/.test(texteBloc(p4, 1)), texteBloc(p4, 1));
+    ok('PT-4 : matricule sur une autre fiche client de l\'organisme : alerte « doublon probable »', niveau(p4, 1) === 'ALERTE'
+      && /sur 1 autre\(s\) fiche\(s\) client de cet organisme : doublon probable/.test(texteBloc(p4, 1)), texteBloc(p4, 1));
+    /* retour du 01/12 : colonne Contrôle tronquée : le texte entier s'affiche au survol (infobulle) */
+    const cellule = p.locator('td[data-qtip*="doublon probable"]').first();
+    await cellule.hover();
+    await p.waitForTimeout(1200);
+    const bulle = await p.evaluate(() => Array.from(document.querySelectorAll('.x-tip')).filter((t) => t.offsetWidth > 0).map((t) => t.innerText.trim()).join(' | '));
+    ok('Colonne Contrôle (tronquée) : au survol, l\'infobulle montre le texte entier de l\'alerte matricule', /Matricule .* sur 1 autre\(s\) fiche\(s\) client de cet organisme : doublon probable/.test(bulle), bulle);
     let c = await compteurs();
     ok('Compteurs = base : 5 en base, 0 pointé, 3 alertes (PT-3 ×2, PT-4), montant = somme des parts', c.enBase === 5 && c.pointes === 0 && c.alertes === 3 && c.montant === parts.reduce((a, b) => a + b, 0),
       JSON.stringify(c));
