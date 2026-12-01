@@ -200,13 +200,15 @@ public class MobileServiceImpl implements MobileService {
             sens = "ENTREE".equals(dernier) ? "SORTIE" : "ENTREE";
         }
         String nomTerminal = premier("SELECT COALESCE(nom, appareil) FROM t_mobile_terminal WHERE id = ?1", terminal);
-        executer("INSERT INTO t_pointage (id, employe_id, horodatage, sens, source, terminal, saisi_par, latitude,"
-                + " longitude, precision_m, created_at) VALUES (?1, ?2, ?3, ?4, 'MOBILE', ?5, ?6, ?7, ?8, ?9, NOW())",
+        executer(
+                "INSERT INTO t_pointage (id, employe_id, horodatage, sens, source, terminal, saisi_par, latitude,"
+                        + " longitude, precision_m, motif, created_at)"
+                        + " VALUES (?1, ?2, ?3, ?4, 'MOBILE', ?5, ?6, ?7, ?8, ?9, ?10, NOW())",
                 UUID.randomUUID().toString(), employe[0], Timestamp.valueOf(t), sens, StringUtils.left(nomTerminal, 60),
                 u.getLgUSERID(),
                 positionOk ? BigDecimal.valueOf(lat).setScale(7, java.math.RoundingMode.HALF_UP) : null,
                 positionOk ? BigDecimal.valueOf(lon).setScale(7, java.math.RoundingMode.HALF_UP) : null,
-                positionOk && precision != null ? (int) Math.min(100000, Math.round(precision)) : null);
+                positionOk && precision != null ? (int) Math.min(100000, Math.round(precision)) : null, motifMobile(s));
         String hm = String.format("%02d:%02d", t.getHour(), t.getMinute());
         return ok().put("sens", sens).put("heure", hm).put("message",
                 ("ENTREE".equals(sens) ? "Entrée" : "Sortie") + " enregistrée à " + hm + ".");
@@ -219,15 +221,50 @@ public class MobileServiceImpl implements MobileService {
         JSONArray a = new JSONArray();
         if (employe != null) {
             for (Object[] l : (List<Object[]>) em
-                    .createNativeQuery("SELECT DATE_FORMAT(horodatage, '%H:%i'), sens,"
-                            + " source FROM t_pointage WHERE employe_id = ?1 AND horodatage >= ?2 ORDER BY horodatage")
+                    .createNativeQuery("SELECT horodatage, sens, source, motif FROM t_pointage"
+                            + " WHERE employe_id = ?1 AND horodatage >= ?2 ORDER BY horodatage")
                     .setParameter(1, employe[0]).setParameter(2, Timestamp.valueOf(LocalDateTime.now().minusHours(16)))
                     .getResultList()) {
-                a.put(new JSONObject().put("heure", l[0]).put("sens", l[1]).put("source", l[2]));
+                a.put(pointage(((Timestamp) l[0]).toLocalDateTime(), l[1], l[2], l[3]));
             }
         }
         return ok().put("data", a);
     }
+
+    /**
+     * Demande 78 (Prestige Pointage) : motif facultatif d'un pointage du téléphone (« Sortie momentanée »), espaces de
+     * bord retirés, 60 caractères au plus ; vide = aucun motif. Le sens et le calcul des heures n'en dépendent pas.
+     */
+    static String motifMobile(JSONObject s) {
+        Object m = s == null ? null : s.opt("motif");
+        if (!(m instanceof String)) {
+            return null;
+        }
+        String t = StringUtils.left(((String) m).trim(), 60);
+        return t == null || t.isEmpty() ? null : t.trim();
+    }
+
+    /** Demande 78 : le motif est rendu quand il est rempli ; sans motif, le pointage est celui de la demande 76. */
+    static JSONObject pointage(LocalDateTime horodatage, Object sens, Object source, Object motif) {
+        JSONObject o = pointage(horodatage, sens, source);
+        if (motif instanceof String && !((String) motif).trim().isEmpty()) {
+            o.put("motif", motif);
+        }
+        return o;
+    }
+
+    /**
+     * Un pointage de « mes pointages » (v1/rh/moi/pointages et v1/mobile/pointages). Demande 76 (Prestige Pointage) : «
+     * date » (yyyy-MM-dd), le jour de l'horodatage, pour qu'une sortie de 07:55 ne se confonde pas avec une entrée de
+     * 23:30 la veille ; les autres clés sont inchangées.
+     */
+    static JSONObject pointage(LocalDateTime horodatage, Object sens, Object source) {
+        return new JSONObject().put("heure", horodatage.format(HEURE_POINTAGE)).put("sens", sens).put("source", source)
+                .put("date", horodatage.toLocalDate().toString());
+    }
+
+    private static final java.time.format.DateTimeFormatter HEURE_POINTAGE = java.time.format.DateTimeFormatter
+            .ofPattern("HH:mm");
 
     /* ---------------------------------------------------------------- photos */
 
