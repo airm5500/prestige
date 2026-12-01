@@ -54,8 +54,9 @@ public class AvisPublicRessource {
         if (!service.actif()) {
             return json(200, echec("La pharmacie ne reçoit pas d'avis pour le moment. Merci de votre visite."));
         }
-        String[] p = service.pharmacie();
-        return json(200, new JSONObject().put("success", true).put("pharmacie", p[0]).put("adresse", p[1]));
+        /* meme nom et meme adresse que l'affiche (reglages du 01/12) */
+        rest.report.pdf.AvisPdf.Textes t = service.textesAffiche();
+        return json(200, new JSONObject().put("success", true).put("pharmacie", t.nom).put("adresse", t.adresse));
     }
 
     @POST

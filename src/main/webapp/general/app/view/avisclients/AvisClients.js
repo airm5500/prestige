@@ -829,8 +829,15 @@ Ext.define('testextjs.view.avisclients.AvisClients', {
                     {xtype: 'textfield', itemId: 'rgAdresse', fieldLabel: 'Adresse IP publique', emptyText: 'ex. : 41.207.10.20 (vide = non publiée)', maxLength: 100},
                     {xtype: 'numberfield', itemId: 'rgPort', fieldLabel: 'Port public', minValue: 1, maxValue: 65535, allowDecimals: false},
                     {xtype: 'numberfield', itemId: 'rgMax', fieldLabel: 'Avis par heure et par appareil', minValue: 1, maxValue: 50, allowDecimals: false},
-                    {xtype: 'textfield', itemId: 'rgAdresseAffichee', fieldLabel: 'Adresse affichée', maxLength: 120},
+                    {xtype: 'component', html: '<div class="rg-aide" style="margin-top:6px"><b>Textes de l\'affiche</b> (vide = texte grisé ; '
+                                + 'un clic dans un champ vide y recopie ce texte pour le compléter)</div>'},
+                    me.champAffiche('rgNomAffiche', 'Nom affiché', 120),
+                    me.champAffiche('rgAdresseAffichee', 'Adresse affichée', 200),
                     {xtype: 'component', itemId: 'rgAdresseDefaut', html: '', margin: '-4 0 8 180'},
+                    me.champAffiche('rgTitre', 'Titre', 80),
+                    me.champAffiche('rgConsigne', 'Consigne', 160),
+                    me.champAffiche('rgPoints', 'Sous le QR code', 160),
+                    me.champAffiche('rgMerci', 'Remerciement', 160),
                     {xtype: 'checkbox', itemId: 'rgActif', fieldLabel: 'Réception des avis', boxLabel: 'active'},
                     {xtype: 'container', layout: 'hbox', margin: '6 0 10 0', items: [
                             {xtype: 'button', itemId: 'rgEnregistrer', text: 'Enregistrer les réglages', handler: function () { me.enregistrerReglages(); }},
@@ -856,6 +863,25 @@ Ext.define('testextjs.view.avisclients.AvisClients', {
         };
     },
 
+    /**
+     * Texte de l'affiche (demande du 01/12) : vide = texte par defaut, montre grise ; au clic dans un champ vide, ce
+     * texte y est recopie, curseur a la fin, pour n'avoir qu'a le completer.
+     */
+    champAffiche: function (itemId, libelle, max) {
+        return {xtype: 'textfield', itemId: itemId, fieldLabel: libelle, maxLength: max, enforceMaxLength: true,
+            listeners: {
+                focus: function (c) {
+                    if (!c.getValue() && c.emptyText) {
+                        c.setValue(c.emptyText);
+                        var el = c.inputEl && c.inputEl.dom;
+                        if (el && el.setSelectionRange) {
+                            el.setSelectionRange(el.value.length, el.value.length);
+                        }
+                    }
+                }
+            }};
+    },
+
     chargerReglages: function () {
         var me = this;
         me.appel('GET', '../api/v1/avis-clients/reglages', null, function (r) {
@@ -868,10 +894,15 @@ Ext.define('testextjs.view.avisclients.AvisClients', {
         me.down('#rgAdresse').setValue(d.adresse);
         me.down('#rgPort').setValue(d.port);
         me.down('#rgMax').setValue(d.maxHeure);
-        me.down('#rgAdresseAffichee').setValue(d.adresseAffichee);
-        me.down('#rgAdresseAffichee').emptyText = d.adresseAffichee ? '' : (d.adressePharmacie || '');
-        me.down('#rgAdresseAffichee').applyEmptyText();
-        me.down('#rgAdresseDefaut').update('<div class="an-aide">Vide : « ' + me.esc(d.adressePharmacie) + ' » (fiche officine)</div>');
+        var t = d.textes || {}, def = d.defauts || {};
+        Ext.each([['#rgNomAffiche', t.nom, def.nom], ['#rgAdresseAffichee', d.adresseAffichee, def.adresse], ['#rgTitre', t.titre, def.titre],
+            ['#rgConsigne', t.consigne, def.consigne], ['#rgPoints', t.points, def.points], ['#rgMerci', t.merci, def.merci]], function (x) {
+            var c = me.down(x[0]);
+            c.emptyText = x[2] || '';
+            c.setValue(x[1] || '');
+            c.applyEmptyText();
+        });
+        me.down('#rgAdresseDefaut').update('<div class="an-aide">Vide : « ' + me.esc(def.adresse) + ' » (fiche officine)</div>');
         me.down('#rgActif').setValue(d.actif);
         me.down('#rgLien').update(d.lien ? '<div class="an-aide" style="margin-bottom:3px">Lien du QR code (secret : ne le diffusez que par l\'affiche)</div><div class="rg-lien">' + me.esc(d.lien) + '</div>'
                 : '<div class="an-aide">Page d\'avis non publiée : saisissez l\'adresse IP publique.</div>');
@@ -889,7 +920,9 @@ Ext.define('testextjs.view.avisclients.AvisClients', {
         me.appel('POST', '../api/v1/avis-clients/reglages', {
             adresse: Ext.String.trim(me.down('#rgAdresse').getValue() || ''), port: me.down('#rgPort').getValue(),
             maxHeure: me.down('#rgMax').getValue(), adresseAffichee: me.down('#rgAdresseAffichee').getValue(),
-            actif: me.down('#rgActif').getValue()
+            actif: me.down('#rgActif').getValue(),
+            textes: {nom: me.down('#rgNomAffiche').getValue(), titre: me.down('#rgTitre').getValue(), consigne: me.down('#rgConsigne').getValue(),
+                points: me.down('#rgPoints').getValue(), merci: me.down('#rgMerci').getValue()}
         }, function (r) {
             me.remplirReglages(r.data);
             me.down('#rgEtat').setText('<span style="color:#1e8449">Réglages enregistrés ✓</span>');

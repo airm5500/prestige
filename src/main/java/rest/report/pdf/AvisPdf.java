@@ -51,29 +51,74 @@ public final class AvisPdf {
         return i;
     }
 
-    /** Affiche A4 ou A5 a poser dans la pharmacie. */
+    /** Textes d'origine de l'affiche (demande du 01/12 : modifiables dans les reglages ; vide = texte d'origine). */
+    public static final String TITRE = "Votre avis nous intéresse",
+            CONSIGNE = "Scannez ce code avec l'appareil photo de votre téléphone",
+            POINTS = "1 minute  ·  anonyme si vous le souhaitez  ·  lu par la direction",
+            MERCI = "Merci de nous aider à mieux vous servir.";
+
+    /** Textes d'une affiche ; un texte vide ou nul prend le texte d'origine. */
+    public static final class Textes {
+        public final String nom, adresse, titre, consigne, points, merci;
+
+        public Textes(String nom, String adresse, String titre, String consigne, String points, String merci) {
+            this.nom = nom == null ? "" : nom.trim();
+            this.adresse = adresse == null ? "" : adresse.trim();
+            this.titre = ouDefaut(titre, TITRE);
+            this.consigne = ouDefaut(consigne, CONSIGNE);
+            this.points = ouDefaut(points, POINTS);
+            this.merci = ouDefaut(merci, MERCI);
+        }
+
+        private static String ouDefaut(String t, String d) {
+            return t == null || t.trim().isEmpty() ? d : t.trim();
+        }
+    }
+
+    /** Affiche A4 ou A5 a poser dans la pharmacie, textes d'origine. */
     public static byte[] affiche(String pharmacie, String adresse, String lien, boolean a5) throws DocumentException {
+        return affiche(new Textes(pharmacie, adresse, null, null, null, null), lien, a5);
+    }
+
+    /**
+     * Taille de police pour tenir sur une ligne de {@code largeur} : la taille voulue, reduite jusqu'a {@code min} ;
+     * au-dela, le texte passe a la ligne (toujours sur une seule page : longueurs bornees par les reglages).
+     */
+    static float taille(String texte, int style, float voulue, float min, float largeur) {
+        float l = police(voulue, style, BaseColor.BLACK).getCalculatedBaseFont(false).getWidthPoint(texte, voulue);
+        return l <= largeur ? voulue : Math.max(min, voulue * largeur / l);
+    }
+
+    /** Affiche A4 ou A5 a poser dans la pharmacie (textes des reglages). */
+    public static byte[] affiche(Textes t, String lien, boolean a5) throws DocumentException {
         Rectangle page = a5 ? PageSize.A5 : PageSize.A4;
         float k = a5 ? 0.7071f : 1f;
+        float largeur = page.getWidth() - 80 * k;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Document d = new Document(page, 40 * k, 40 * k, 0, 30 * k);
         PdfWriter w = PdfWriter.getInstance(d, out);
         d.open();
-        PdfContentByte cb = w.getDirectContentUnder();
-        cb.setColorFill(VERT);
-        cb.rectangle(0, page.getHeight() - 118 * k, page.getWidth(), 118 * k);
-        cb.fill();
-        Paragraph nom = new Paragraph(pharmacie.toUpperCase(java.util.Locale.FRANCE),
-                police(26 * k, Font.BOLD, BaseColor.WHITE));
+        /* « µ » passe en « Μ » grec, absent de la police : il reste « µ » */
+        String nomMaj = t.nom.toUpperCase(java.util.Locale.FRANCE).replace('Μ', 'µ');
+        Paragraph nom = new Paragraph(nomMaj,
+                police(taille(nomMaj, Font.BOLD, 26 * k, 16 * k, largeur), Font.BOLD, BaseColor.WHITE));
         nom.setAlignment(Element.ALIGN_CENTER);
         nom.setSpacingBefore(40 * k);
         d.add(nom);
-        Paragraph ad = new Paragraph(adresse, police(13 * k, Font.NORMAL, BaseColor.WHITE));
+        Paragraph ad = new Paragraph(t.adresse,
+                police(taille(t.adresse, Font.NORMAL, 13 * k, 9 * k, largeur), Font.NORMAL, BaseColor.WHITE));
         ad.setAlignment(Element.ALIGN_CENTER);
         d.add(ad);
-        Paragraph titre = new Paragraph("Votre avis nous intéresse", police(34 * k, Font.BOLD, VERT));
+        /* bandeau vert sous le nom et l'adresse : au moins 118 pt, plus si l'adresse tient sur deux lignes */
+        float bas = Math.min(page.getHeight() - 118 * k, w.getVerticalPosition(true) - 16 * k);
+        PdfContentByte cb = w.getDirectContentUnder();
+        cb.setColorFill(VERT);
+        cb.rectangle(0, bas, page.getWidth(), page.getHeight() - bas);
+        cb.fill();
+        Paragraph titre = new Paragraph(t.titre,
+                police(taille(t.titre, Font.BOLD, 34 * k, 22 * k, largeur), Font.BOLD, VERT));
         titre.setAlignment(Element.ALIGN_CENTER);
-        titre.setSpacingBefore(56 * k);
+        titre.setSpacingBefore(Math.max(24 * k, 56 * k - (page.getHeight() - 118 * k - bas)));
         d.add(titre);
         /* cinq etoiles sous le titre (Helvetica n'a pas le caractere : dessinees), a la position reelle du texte */
         float y = w.getVerticalPosition(true) - 24 * k;
@@ -82,8 +127,8 @@ public final class AvisPdf {
         for (int i = 0; i < 5; i++) {
             etoile(dessus, page.getWidth() / 2 + (i - 2) * 34 * k, y, 13 * k);
         }
-        Paragraph sous = new Paragraph("Scannez ce code avec l'appareil photo de votre téléphone",
-                police(15 * k, Font.NORMAL, GRIS));
+        Paragraph sous = new Paragraph(t.consigne,
+                police(taille(t.consigne, Font.NORMAL, 15 * k, 11 * k, largeur), Font.NORMAL, GRIS));
         sous.setAlignment(Element.ALIGN_CENTER);
         sous.setSpacingBefore(58 * k);
         d.add(sous);
@@ -92,12 +137,13 @@ public final class AvisPdf {
         code.setAlignment(Element.ALIGN_CENTER);
         code.setSpacingBefore(14 * k);
         d.add(code);
-        Paragraph points = new Paragraph("1 minute  ·  anonyme si vous le souhaitez  ·  lu par la direction",
-                police(13 * k, Font.BOLD, VERT));
+        Paragraph points = new Paragraph(t.points,
+                police(taille(t.points, Font.BOLD, 13 * k, 10 * k, largeur), Font.BOLD, VERT));
         points.setAlignment(Element.ALIGN_CENTER);
         points.setSpacingBefore(10 * k);
         d.add(points);
-        Paragraph merci = new Paragraph("Merci de nous aider à mieux vous servir.", police(13 * k, Font.ITALIC, GRIS));
+        Paragraph merci = new Paragraph(t.merci,
+                police(taille(t.merci, Font.ITALIC, 13 * k, 10 * k, largeur), Font.ITALIC, GRIS));
         merci.setAlignment(Element.ALIGN_CENTER);
         merci.setSpacingBefore(18 * k);
         d.add(merci);
