@@ -367,6 +367,20 @@ Ext.define('testextjs.view.Header', {
                 }
             });
         };
+        /*
+         * Point 1 du 30/11 (analyse du 01/12) : un navigateur n'ouvre que 6 connexions a la fois vers le serveur. Quand
+         * des requetes de la page restaient bloquees (attente du pool, verrou de la base, liaison lente : capitale, 29 et
+         * 30/11), la demande de deconnexion attendait son tour sans partir, depassait son delai, et la session restait
+         * ouverte. Les requetes en cours sont abandonnees : la page va etre quittee, leurs reponses ne serviraient plus.
+         * Le serveur termine ce qu'il a recu ; seule l'attente du poste est levee.
+         */
+        try {
+            if (window.Ext && Ext.Ajax && typeof Ext.Ajax.abortAll === 'function') {
+                Ext.Ajax.abortAll();
+            }
+        } catch (e) {
+            /* rien : la deconnexion part quand meme */
+        }
         essayer(1);
     }
 });
