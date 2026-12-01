@@ -191,6 +191,35 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
         });
     },
 
+    /**
+     * Reporte le bilan de la creation dans le tableau : un seul passage sur les lignes (table des numeros) et un seul
+     * dessin de la grille, au lieu d'une recherche et de deux dessins par BL (53 s de page figee pour 2 000 BL).
+     */
+    appliquerBilan: function (bilan) {
+        var me = this, parNumero = {}, g = me.champ('grilleBl');
+        me.store.each(function (rec) {
+            parNumero[rec.get('numero')] = rec;
+        });
+        me.store.suspendEvents();
+        try {
+            Ext.each(bilan, function (r) {
+                var rec = parNumero[r.numero];
+                if (rec) {
+                    rec.set({resultat: r.resultat, raison: r.raison || '', refCommande: r.refCommande || '', coche: false});
+                    rec.commit(true);
+                }
+            });
+        } finally {
+            me.store.resumeEvents();
+        }
+        if (g && g.getView().rendered) {
+            /* la grille reste a l'endroit ou l'utilisateur l'a laissee */
+            var el = g.getView().getEl().dom, haut = el.scrollTop;
+            g.getView().refresh();
+            el.scrollTop = haut;
+        }
+    },
+
     coches: function () {
         var l = [];
         this.store.each(function (r) {
@@ -232,13 +261,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                     me.majBouton();
                     return;
                 }
-                Ext.each(o.bilan || [], function (r) {
-                    var rec = me.store.findRecord('numero', r.numero, 0, false, true, true);
-                    if (rec) {
-                        rec.set({resultat: r.resultat, raison: r.raison || '', refCommande: r.refCommande || '', coche: false});
-                        rec.commit();
-                    }
-                });
+                me.appliquerBilan(o.bilan || []);
                 me.champ('resumeBl').update('<b>Bilan :</b> ' + o.importes + ' importé(s), ' + o.ignores + ' ignoré(s), '
                         + '<span style="color:' + (o.echecs ? '#b91c1c' : 'inherit') + '">' + o.echecs + ' en échec</span>.'
                         + ' Créez ensuite chaque bon de livraison depuis la liste : le numéro est proposé.');
