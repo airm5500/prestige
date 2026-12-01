@@ -22,6 +22,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
     config: {
         odatasource: '',
         idOrder: '',
+        /* demande du 01/12 : numero de BL lu a l'import de la commande, propose dans « NUMERO BL » */
+        numeroBl: '',
         montantachat: '',
         parentview: '',
         mode: '',
@@ -145,6 +147,9 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
 
         if (Omode == "create") {
             Ext.getCmp('str_REF_').setValue(this.getOdatasource());
+            if (this.getNumeroBl()) {
+                Ext.getCmp('str_REF_LIVRAISON').setValue(this.getNumeroBl());
+            }
         } else {
             Ext.getCmp('str_REF_').setValue(Oodatasource.str_ORDER_REF);
             Ext.getCmp('str_REF_LIVRAISON').setValue(Oodatasource.str_BL_REF);

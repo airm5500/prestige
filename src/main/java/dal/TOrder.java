@@ -74,6 +74,9 @@ public class TOrder implements Serializable {
     private Boolean recu = Boolean.FALSE;
     @Column(name = "direct_import", columnDefinition = "boolean default false")
     private Boolean directImport = Boolean.FALSE;
+    /* Demande du 01/12 : numero de BL lu dans le fichier importe (DPCI, UBIPHARM), propose a la creation du BL */
+    @Column(name = "str_REF_BL_IMPORT", length = 20)
+    private String strRefBlImport;
 
     public TOrder() {
     }
@@ -161,6 +164,14 @@ public class TOrder implements Serializable {
 
     public void setDirectImport(Boolean directImport) {
         this.directImport = directImport;
+    }
+
+    public String getStrRefBlImport() {
+        return strRefBlImport;
+    }
+
+    public void setStrRefBlImport(String strRefBlImport) {
+        this.strRefBlImport = strRefBlImport;
     }
 
     public TUser getLgUSERID() {

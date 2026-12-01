@@ -63,6 +63,8 @@ public class CommandeRessource {
     OrderService orderService;
     @EJB
     rest.service.impl.ReceptionEtiquetteService receptionEtiquette;
+    @EJB
+    rest.service.impl.ImportBlMasseService importBlMasse;
 
     /**
      * Retours du 11/10 : scan d'une etiquette DataMatrix+ / QR+ d'un grossiste dans la commande en cours (produit, prix
@@ -155,6 +157,98 @@ public class CommandeRessource {
 
         JSONObject json = commandeService.createProduct(params);
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /** Demande du 01/12 (lot B) : le bouton « IMPORTER DES BL » n'est affiche qu'avec le droit. */
+    @GET
+    @Path("import-bl/autorisation")
+    public Response importBlAutorisation() {
+        return Response.ok()
+                .entity(new JSONObject()
+                        .put("authorize", Droits.a(servletRequest, rest.service.impl.ImportBlMasseService.PRIVILEGE))
+                        .toString())
+                .build();
+    }
+
+    /** Demande du 01/12 (lot B) : analyse du fichier, sans rien ecrire (multipart : fichier, modele, grossiste). */
+    @POST
+    @Path("import-bl/analyse")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    public Response importBlAnalyse() {
+        Response refus = Droits.refus(servletRequest, rest.service.impl.ImportBlMasseService.LIBELLE_DROIT,
+                rest.service.impl.ImportBlMasseService.PRIVILEGE);
+        if (refus != null) {
+            return refus;
+        }
+        return importBl(false);
+    }
+
+    /**
+     * Demande du 01/12 (lot B) : creation d'une commande par BL coche (multipart : fichier, modele, grossiste, numeros
+     * en tableau JSON). Le fichier est relu et analyse de nouveau : la creation porte sur ce qui a ete analyse.
+     */
+    @POST
+    @Path("import-bl/creation")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    public Response importBlCreation() {
+        Response refus = Droits.refus(servletRequest, rest.service.impl.ImportBlMasseService.LIBELLE_DROIT,
+                rest.service.impl.ImportBlMasseService.PRIVILEGE);
+        if (refus != null) {
+            return refus;
+        }
+        return importBl(true);
+    }
+
+    private Response importBl(boolean creation) {
+        try {
+            org.apache.commons.fileupload.servlet.ServletFileUpload upload = new org.apache.commons.fileupload.servlet.ServletFileUpload(
+                    new org.apache.commons.fileupload.disk.DiskFileItemFactory());
+            upload.setSizeMax(41943040L);
+            upload.setFileSizeMax(20971520L);
+            byte[] contenu = null;
+            Map<String, String> champs = new java.util.HashMap<>();
+            for (org.apache.commons.fileupload.FileItem item : upload.parseRequest(servletRequest)) {
+                if (item.isFormField()) {
+                    champs.put(item.getFieldName(), item.getString("UTF-8"));
+                } else if (contenu == null) {
+                    contenu = item.get();
+                }
+            }
+            if (contenu == null || contenu.length == 0) {
+                return Response.ok()
+                        .entity(new JSONObject().put("success", false).put("msg", "Choisissez le fichier.").toString())
+                        .build();
+            }
+            String modele = champs.get("modele");
+            String grossiste = champs.get("grossiste");
+            // meme lecture que l'import d'une commande (jeu de caracteres du serveur)
+            fileupload.DecoupageBl.Resultat fichier = fileupload.DecoupageBl
+                    .decouper(new java.io.InputStreamReader(new java.io.ByteArrayInputStream(contenu)), modele);
+            JSONObject json;
+            if (creation) {
+                List<String> numeros = new java.util.ArrayList<>();
+                org.json.JSONArray a = new org.json.JSONArray(
+                        org.apache.commons.lang3.StringUtils.defaultIfBlank(champs.get("numeros"), "[]"));
+                for (int i = 0; i < a.length(); i++) {
+                    numeros.add(a.optString(i));
+                }
+                if (numeros.isEmpty()) {
+                    return Response.ok().entity(
+                            new JSONObject().put("success", false).put("msg", "Cochez au moins un BL.").toString())
+                            .build();
+                }
+                json = importBlMasse.creer(fichier, modele, grossiste, numeros, Droits.utilisateur(servletRequest));
+            } else {
+                json = importBlMasse.analyser(fichier, modele, grossiste);
+            }
+            return Response.ok().entity(json.toString()).build();
+        } catch (Exception e) {
+            Logger.getLogger(CommandeRessource.class.getName()).log(Level.SEVERE, "import de BL en masse", e);
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false)
+                            .put("msg", "Lecture du fichier impossible : " + e.getClass().getSimpleName()).toString())
+                    .build();
+        }
     }
 
     @POST

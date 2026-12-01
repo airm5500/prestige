@@ -376,7 +376,9 @@ Ext.define('testextjs.view.sm_user.role.action.addPrivilegeBis', {
         var val = Ext.getCmp('rechercher_bis');
         var store = Ext.getCmp('CltgridpanelID').getStore();
         // parametre persistant : la pagination conserve la recherche (fix 2/13)
-        store.getProxy().setExtraParam('search_value', val.value || '');
+        // getValue() lit le champ tel qu'il est affiche : val.value n'est mis a jour qu'un instant apres la derniere
+        // touche, une recherche lancee aussitot partait vide ou avec l'ancien texte (01/12)
+        store.getProxy().setExtraParam('search_value', val.getValue() || '');
         store.loadPage(1);
     },
     // Attribution / retrait en masse de tous les privileges de la recherche courante (toutes pages)
@@ -396,7 +398,7 @@ Ext.define('testextjs.view.sm_user.role.action.addPrivilegeBis', {
                         timeout: 600000,
                         params: {
                             lg_ROLE_ID: ref,
-                            search_value: val ? (val.value || '') : '',
+                            search_value: val ? (val.getValue() || '') : '',
                             checked: checked
                         },
                         success: function (response) {
