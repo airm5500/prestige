@@ -23,7 +23,7 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
     maximizable: true,
     closable: false,
     requires: ['testextjs.view.commandemanagement.bonlivraison.ImportXLS', 'testextjs.view.commandemanagement.order.EnvoiPharmaMl',
-        'testextjs.view.commandemanagement.bonlivraison.ImportBlMasse'],
+        'testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', 'testextjs.view.commandemanagement.bonlivraison.CreationBlImportes'],
 
     initComponent: function () {
 
@@ -344,6 +344,16 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
                     hidden: true,
                     handler: function () {
                         Ext.create('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse');
+                    }
+                }, {
+                    /* demande du 01/12 (lot C) : bons de livraison des commandes importees, crees en lot ; meme droit */
+                    text: 'CRÉER LES BL IMPORTÉS',
+                    itemId: 'btnCreerBlImportes',
+                    tooltip: 'Créer en une fois les bons de livraison des commandes importées avec un numéro de BL (HT et TVA de la facture)',
+                    iconCls: 'importicon',
+                    hidden: true,
+                    handler: function () {
+                        Ext.create('testextjs.view.commandemanagement.bonlivraison.CreationBlImportes');
                     }
                 }, '-',
                 /* Retours du 09/10 (3) : bouton « VÉRIFIER L'IMPORT » (vérification du fichier importé) retiré */
@@ -697,10 +707,13 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
             url: '../api/v1/commande/import-bl/autorisation',
             method: 'GET',
             success: function (resp) {
-                var r = Ext.JSON.decode(resp.responseText, true) || {}, b = liste.down('#btnImporterDesBl');
-                if (b && !b.isDestroyed) {
-                    b.setVisible(r.authorize === true);
-                }
+                var r = Ext.JSON.decode(resp.responseText, true) || {};
+                Ext.each(['#btnImporterDesBl', '#btnCreerBlImportes'], function (id) {
+                    var b = liste.down(id);
+                    if (b && !b.isDestroyed) {
+                        b.setVisible(r.authorize === true);
+                    }
+                });
             }
         });
     },

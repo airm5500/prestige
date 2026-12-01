@@ -264,7 +264,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                 me.appliquerBilan(o.bilan || []);
                 me.champ('resumeBl').update('<b>Bilan :</b> ' + o.importes + ' importé(s), ' + o.ignores + ' ignoré(s), '
                         + '<span style="color:' + (o.echecs ? '#b91c1c' : 'inherit') + '">' + o.echecs + ' en échec</span>.'
-                        + ' Créez ensuite chaque bon de livraison depuis la liste : le numéro est proposé.');
+                        + ' Créez ensuite les bons de livraison par « CRÉER LES BL IMPORTÉS » de la liste (ou « Créer BL » sur une commande).');
                 me.majBouton();
                 var g = Ext.getCmp('OderGrid');
                 if (g) {

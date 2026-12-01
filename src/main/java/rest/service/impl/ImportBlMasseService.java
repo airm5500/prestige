@@ -169,6 +169,8 @@ public class ImportBlMasseService {
             count++;
         }
         em.flush();
+        /* lot C : HT et TVA du BL lus dans le fichier, pour la creation des BL en lot */
+        fileupload.MontantsBl.enregistrer(em, orderId, bl.getMontants());
         return new JSONObject().put("resultat", CreationBlEnMasse.IMPORTE).put("orderId", orderId)
                 .put("refCommande", refCommande).put("lignes", bl.getNbLignes()).put("lignesReconnues", reconnues)
                 .put("nonReconnus", nonReconnus.length()).put("nonReconnusDetail", nonReconnus);
