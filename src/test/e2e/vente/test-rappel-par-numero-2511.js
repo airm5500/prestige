@@ -39,10 +39,12 @@ const attendre = async (f, delai, pas) => { const fin = Date.now() + delai; let 
 
 function nettoyer() {
   const deComptes = q("SELECT IFNULL(GROUP_CONCAT(lg_PREENREGISTREMENT_ID), '') FROM t_preenregistrement WHERE lg_USER_ID LIKE 'E2E-RPN%'");
-  const v = A.liste(Array.from(new Set([...ventes, ...(deComptes ? deComptes.split(',') : [])])));
+  const ids = Array.from(new Set([...ventes, ...(deComptes ? deComptes.split(',') : [])]));
+  const v = A.liste(ids);
+  /* journal retire sans rompre la chaine (01/12) */
+  require('../outils/journal-saisie').retirer(ids);
   q("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
     + " DELETE FROM vente_suppression WHERE vente_id IN (" + v + ");"
-    + " DELETE FROM vente_journal_saisie WHERE vente_id IN (" + v + ");"
     + " DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
     + " DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID LIKE 'E2E-RPN%';"
     + " DELETE FROM t_role_user WHERE lg_USER_ID LIKE 'E2E-RPN%';"

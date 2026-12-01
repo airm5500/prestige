@@ -45,7 +45,10 @@ const empreinte = (id) => q("SELECT CONCAT_WS('|', p.str_STATUT, p.int_PRICE, (S
 
 function nettoyer() {
   const deCompte = q("SELECT IFNULL(GROUP_CONCAT(lg_PREENREGISTREMENT_ID), '') FROM t_preenregistrement WHERE lg_USER_ID = '" + ID_JS + "'");
-  const v = A.liste(Array.from(new Set([...ventes, ...(deCompte ? deCompte.split(',') : [])])));
+  const ids = Array.from(new Set([...ventes, ...(deCompte ? deCompte.split(',') : [])]));
+  const v = A.liste(ids);
+  /* journal retire sans rompre la chaine (01/12) */
+  require('../outils/journal-saisie').retirer(ids);
   const inv = inventaires();
   if (inv) {
     const l = inv.split(',').map((x) => "'" + x + "'").join(',');
@@ -53,7 +56,6 @@ function nettoyer() {
   }
   q("DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
     + " DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
-    + " DELETE FROM vente_journal_saisie WHERE vente_id IN (" + v + ");"
     + " DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
     + " DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID LIKE '" + ID_JS + "%';"
     + " DELETE FROM t_role_user WHERE lg_USER_ID = '" + ID_JS + "';"

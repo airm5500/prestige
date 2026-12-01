@@ -154,7 +154,8 @@ const statutLigne = (p) => p.evaluate(() => { const s = Ext.ComponentQuery.query
   } finally {
     for (const s of sessions) { await Promise.race([s.b.close().catch(() => {}), new Promise((r) => setTimeout(r, 15000))]); }
     const ids = C.ventesDuTest();
-    C.exec(`DELETE FROM vente_journal_saisie WHERE vente_id IN (${C.liste(ids)})`);
+    /* journal retire sans rompre la chaine (01/12) */
+    require('../outils/journal-saisie').retirer(ids);
     C.nettoyer();
     nettoyer();
     ok('Jeu d\'essai retiré : vente, journal, compte, profil, dépôt et son stock',

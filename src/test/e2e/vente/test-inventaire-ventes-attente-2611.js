@@ -37,8 +37,9 @@ function nettoyer() {
     q('DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN (' + l + '); DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID IN (' + l + ')');
   }
   const v = A.liste(ventes);
+  /* journal retire sans rompre la chaine (01/12) */
+  require('../outils/journal-saisie').retirer(ventes);
   q("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
-    + " DELETE FROM vente_journal_saisie WHERE vente_id IN (" + v + ");"
     + " DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ")");
 }
 
