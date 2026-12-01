@@ -36,6 +36,54 @@ déconnecter) ; refus métier → 200 `{success:false, code, msg}` ou le code HT
 
 ---
 
+## 000. Demandes 76, 77 et 78 de Prestige Pointage (01/12)
+
+### Demande 76 : date des pointages
+
+`GET v1/rh/moi/pointages` et `GET v1/mobile/pointages` : chaque pointage porte en plus `"date":"yyyy-MM-dd"`, le jour
+de l'horodatage (une sortie à 07:55 ne se confond plus avec une entrée de 23:30 la veille). `heure`, `sens`, `source`,
+la fenêtre de 16 heures et le 401 sans session sont inchangés.
+
+### Demande 77 : badge sur le téléphone
+
+`GET v1/rh/moi/badge`, lecture seule, sous la session habituelle (cookie), badge de l'utilisateur **de la session**
+(même lien utilisateur → employé actif que `v1/rh/moi` ; aucun identifiant n'est lu) :
+
+- badge actif non expiré : `{success:true, badge:true, format, contenu, numero, expiration, pinDemande, pinDefini}` ;
+  `expiration` en `yyyy-MM-dd`, ou `null` sans date d'expiration ;
+- badge imprimé en QR : `format:"QR"`, `contenu` = `PRESTIGE-BADGE|1|<numero>|<login>|<secret>`, identique au QR du
+  dernier exemplaire imprimé ; `POST v1/user/auth-badge {contenu}` l'accepte ; après « Régénérer le QR », le nouveau
+  contenu est servi et l'ancien est refusé ;
+- badge imprimé en code-barres seulement : `format:"CODE_BARRES"`, `contenu` = le numéro ; symbologie du badge
+  imprimé : **Code 128** (iText `Barcode128`, jeu choisi automatiquement), sans texte sous les barres (le numéro est
+  écrit à côté) ;
+- aucun badge actif, badge désactivé ou expiré : `{success:true, badge:false}` ;
+- secret gardé illisible : `{success:false, message:"Badge à réimprimer par l'administrateur."}` ; aucun secret n'est
+  jamais tiré par cette route ;
+- 401 sans session ; en-tête `Cache-Control: no-store` ; le contenu n'est jamais journalisé (trace : « badge affiché
+  sur le téléphone : <login> ») ;
+- affichages limités comme le code PIN : au-delà de 10 en 15 minutes, `{success:false, message:"Trop d'affichages du
+  badge. Réessayez dans 30 s."}`, attente qui double ensuite ; compteurs propres à cette route (les connexions du poste
+  ne sont jamais bloquées par eux).
+
+Code temporaire à usage unique (option de la demande) : non fait, à décider. Proposition : un code valable 60 s,
+tiré par le serveur à chaque affichage, accepté une seule fois par `auth-badge` ; le QR affiché ne vaudrait plus que
+pour une minute (capture d'écran inutilisable ensuite).
+
+### Demande 78 : motif « Sortie momentanée »
+
+`POST v1/rh/moi/pointages` et `POST v1/mobile/pointages` (même méthode) acceptent `motif`, facultatif : texte, espaces
+de bord retirés, 60 caractères au plus (rogné) ; vide ou absent = aucun motif. Il est écrit dans `t_pointage.motif` du
+pointage créé (`source = 'MOBILE'`) et s'affiche sur l'écran de présence du web, comme celui de la borne.
+`GET v1/rh/moi/pointages` et `GET v1/mobile/pointages` rendent `motif` sur chaque pointage **quand il est rempli** ;
+sans motif, le pointage est exactement celui de la demande 76. Inchangés : `sens`, QR, position, refus à moins de
+2 minutes, `X-Client-Ref`, 401, calcul des heures (08:00 E / 12:30 S motif / 13:05 E / 18:00 S = 9 h 25, départ 18:00).
+
+Tests : `PointageDateCoherenceTest` (20 000 cas), `PointageMotifCoherenceTest` (5 000 motifs, 2 000 journées),
+`test-demandes-76-77-pointage.js` (39 contrôles, 76 à 78).
+
+---
+
 ## 00. Décisions du § 1 (15/10) et demandes 51, 52 : ce qui est fait (19/10)
 
 Réponse à `TRANSMISSION_SERVEUR_2026-10-15.md` (§ 1, décisions du pharmacien, et § 2, demandes 51 et 52).

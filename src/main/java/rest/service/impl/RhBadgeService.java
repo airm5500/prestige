@@ -276,6 +276,44 @@ public class RhBadgeService {
                 + " régénéré : les exemplaires déjà imprimés ne permettent plus de se connecter. Réimprimez le badge.");
     }
 
+    /** Demande 77 : message du badge dont le secret garde ne se relit plus (cle changee, colonne retouchee). */
+    public static final String MSG_BADGE_A_REIMPRIMER = "Badge à réimprimer par l'administrateur.";
+
+    /**
+     * Demande 77 (Prestige Pointage, v1/rh/moi/badge) : le badge de l'utilisateur, pour l'afficher sur son téléphone.
+     * Badge ACTIF non expiré de l'employé ACTIF rattaché à cet utilisateur (même lien que v1/rh/moi). Imprimé en QR
+     * (secret gardé) : format QR, contenu identique au QR imprimé ({@link util.BadgeQr#contenu}) ; sinon CODE_BARRES,
+     * contenu = numéro. Lecture seule : aucun secret n'est tiré ; secret gardé illisible : à réimprimer.
+     */
+    @SuppressWarnings("unchecked")
+    public JSONObject badgeDuTelephone(String userId) {
+        List<Object[]> r = em.createNativeQuery("SELECT b.id, b.numero, b.dt_expiration, u.str_LOGIN,"
+                + " (b.secret_chiffre IS NOT NULL OR b.secret_hash IS NOT NULL) FROM t_rh_badge b"
+                + " JOIN t_employe e ON e.id = b.employe_id AND e.statut = 'ACTIF'"
+                + " AND (e.dt_sortie IS NULL OR e.dt_sortie >= CURDATE())"
+                + " JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID"
+                + " WHERE e.lg_USER_ID = ?1 AND b.statut = 'ACTIF' AND (b.dt_expiration IS NULL OR b.dt_expiration >= CURDATE())"
+                + " ORDER BY b.created_at DESC").setParameter(1, userId).setMaxResults(1).getResultList();
+        if (r.isEmpty()) {
+            return new JSONObject().put("success", true).put("badge", false);
+        }
+        Object[] l = r.get(0);
+        String id = t(l[0]), numero = t(l[1]);
+        boolean qr = Boolean.TRUE.equals(l[4]) || l[4] instanceof Number && ((Number) l[4]).intValue() == 1;
+        String format = "CODE_BARRES", contenu = numero;
+        if (qr) {
+            String secret = secretConserve(id);
+            if (secret == null) {
+                return new JSONObject().put("success", false).put("message", MSG_BADGE_A_REIMPRIMER);
+            }
+            format = "QR";
+            contenu = util.BadgeQr.contenu(numero, t(l[3]), secret);
+        }
+        return new JSONObject().put("success", true).put("badge", true).put("format", format).put("contenu", contenu)
+                .put("numero", numero).put("expiration", l[2] == null ? JSONObject.NULL : t(l[2]).substring(0, 10))
+                .put("pinDemande", pinDemande()).put("pinDefini", pinDefini(userId));
+    }
+
     /** Secret garde du badge, ou null (jamais imprime en QR, garde avant le 23/10, ou ne correspond plus). */
     @SuppressWarnings("unchecked")
     private String secretConserve(String id) {

@@ -657,6 +657,39 @@ public class RhRessource {
         return r != null ? r : ok(mobile.codePointage());
     }
 
+    /**
+     * Demande 77 (Prestige Pointage) : le badge de l'utilisateur DE LA SESSION, pour l'afficher sur son téléphone
+     * (aucun identifiant n'est lu). Lecture seule ; réponse jamais gardée en cache ; contenu jamais journalisé (seul «
+     * badge affiché sur le téléphone » et le login). Affichages limités comme le code PIN (10 en 15 min, puis attente
+     * de 30 s qui double) sur des compteurs propres : jamais ceux des connexions du poste.
+     */
+    @GET
+    @Path("moi/badge")
+    public Response monBadge() {
+        Response r = sansSession();
+        if (r != null) {
+            return r;
+        }
+        TUser u = utilisateur();
+        String cle = "badge-moi:" + u.getLgUSERID(), ip = "badge-moi:" + servletRequest.getRemoteAddr();
+        rest.securite.LimiteConnexion limite = rest.securite.LimiteConnexion.instance();
+        long attente = limite.attenteSecondes(cle, ip);
+        JSONObject o;
+        if (attente > 0) {
+            o = new JSONObject().put("success", false).put("message", "Trop d'affichages du badge. Réessayez dans "
+                    + (attente >= 120 ? ((attente + 59) / 60) + " min" : attente + " s") + ".");
+        } else {
+            limite.echec(cle, ip);
+            o = badges.badgeDuTelephone(u.getLgUSERID());
+            if (o.optBoolean("badge")) {
+                java.util.logging.Logger.getLogger(RhRessource.class.getName()).log(java.util.logging.Level.INFO,
+                        "badge affiché sur le téléphone : {0}", u.getStrLOGIN());
+            }
+        }
+        return Response.ok(o.toString(), MediaType.APPLICATION_JSON).header("Cache-Control", "no-store")
+                .header("Pragma", "no-cache").build();
+    }
+
     /* ------------------------------------- demande 51 : pointer avec la session de l'application, sans P_SM_RH */
 
     private Response sansSession() {
