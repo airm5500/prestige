@@ -36,6 +36,11 @@ Nous installons une nouvelle version de Prestige à la pharmacie.
 - Un matricule déjà porté par une autre fiche client est signalé comme « doublon probable ».
 - Un clic sur le numéro de facture d'un bon ouvre la facture.
 
+**Commandes**
+- Le numéro du bon de livraison est lu dans le fichier du grossiste, et il est proposé à la création du BL.
+- Un fichier qui contient plusieurs bons de livraison peut s'importer en une fois : une commande par BL. Ce droit est
+  donné par le super administrateur.
+
 **Autres changements**
 - **Avis clients** : vous pouvez modifier les textes de l'affiche. L'adresse reprend vos deux numéros de téléphone.
 - **Tableau de bord** : alertes sur les retours fournisseurs, les ventes annulées, les ajustements, les changements de
