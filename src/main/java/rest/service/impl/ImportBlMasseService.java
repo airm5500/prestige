@@ -142,7 +142,11 @@ public class ImportBlMasseService {
         em.createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
                 .setParameter(1, grossisteId).getResultList();
         JSONObject etat = etats(grossisteId, List.of(bl.getNumero())).get(bl.getNumero());
-        if (!A_IMPORTER.equals(etat.getString("etat"))) {
+        /*
+         * demande du 01/12 : un numero deja porte par une commande en cours s'importe encore (simple information) ;
+         * seul un bon de livraison non annule du grossiste bloque. L'unicite se controle a la creation du BL.
+         */
+        if (!fileupload.RegleNumeroBl.importable(etat.getString("etat"))) {
             return new JSONObject().put("resultat", CreationBlEnMasse.IGNORE).put("raison", etat.getString("libelle")
                     + (etat.optString("detail").isEmpty() ? "" : " (" + etat.getString("detail") + ")"));
         }
@@ -178,7 +182,8 @@ public class ImportBlMasseService {
 
     /**
      * Etat de chaque numero chez ce grossiste : A_IMPORTER, DEJA_IMPORTE (commande non close et non supprimee qui porte
-     * ce numero) ou DEJA_SAISI (bon de livraison non annule). Comparaison sans le separateur.
+     * ce numero : information, le numero s'importe encore, decoche d'office) ou DEJA_SAISI (bon de livraison non annule
+     * : bloquant). Comparaison sans le separateur ({@link fileupload.RegleNumeroBl}).
      */
     Map<String, JSONObject> etats(String grossisteId, Collection<String> numeros) {
         Map<String, JSONObject> etats = new HashMap<>();
@@ -198,13 +203,20 @@ public class ImportBlMasseService {
                 + " WHERE lg_GROSSISTE_ID = ?1 AND str_REF_BL_IMPORT IS NOT NULL AND str_STATUT NOT IN (?2, ?3)")
                 .setParameter(1, grossisteId).setParameter(2, Constant.STATUT_IS_CLOSED)
                 .setParameter(3, Constant.STATUT_DELETE).getResultList();
+        Map<String, List<String>> enCours = new HashMap<>();
         for (Object[] c : commandes) {
             String n = parCle.get(NumeroBlImport.cle((String) c[0]));
             if (n != null) {
-                etats.put(n, new JSONObject().put("etat", DEJA_IMPORTE).put("libelle", "Déjà importé").put("detail",
-                        "commande " + c[1]));
+                enCours.computeIfAbsent(n, k -> new ArrayList<>()).add((String) c[1]);
             }
         }
+        enCours.forEach((n, refs) -> {
+            java.util.Collections.sort(refs);
+            etats.put(n,
+                    new JSONObject().put("etat", DEJA_IMPORTE)
+                            .put("libelle", fileupload.RegleNumeroBl.libelle(DEJA_IMPORTE, refs))
+                            .put("detail", "commande" + (refs.size() > 1 ? "s " : " ") + String.join(", ", refs)));
+        });
         StringBuilder in = new StringBuilder();
         List<String> cles = new ArrayList<>();
         for (String n : parCle.values()) {

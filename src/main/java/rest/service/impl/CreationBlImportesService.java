@@ -64,7 +64,19 @@ public class CreationBlImportesService {
         Map<String, LocalDate> dates = datesExtranet();
         Set<String> dpci = grossistesDpci();
         JSONArray l = new JSONArray();
-        for (JSONObject c : commandes(ids)) {
+        List<JSONObject> lues = commandes(ids);
+        /*
+         * demande du 01/12 : deux commandes en cours peuvent porter le meme numero (import du meme BL deux fois). La
+         * premiere (la plus ancienne) est cochee d'office ; les suivantes sont signalees : une fois la premiere creee,
+         * « Créer BL » les refuserait.
+         */
+        List<String[]> gnr = new ArrayList<>();
+        lues.forEach(c -> gnr
+                .add(new String[] { c.getString("grossisteId"), c.getString("numero"), c.getString("refCommande") }));
+        List<String> doublons = fileupload.RegleNumeroBl.doublons(gnr);
+        int rang = 0;
+        for (JSONObject c : lues) {
+            String doublonDe = doublons.get(rang++);
             boolean aReconcilier = aReconcilier(c.getString("orderId"));
             Long ht = c.isNull("ht") ? null : c.getLong("ht");
             Long tva = c.isNull("tva") ? null : c.getLong("tva");
@@ -74,7 +86,13 @@ public class CreationBlImportesService {
             LocalDate date = BlImportes.dateProposee(sesDates, c.getString("numero"), aujourdhui);
             boolean extranet = date.equals(sesDates.get(BlSaisis.normal(c.getString("numero"))));
             c.remove("dejaSaisi");
-            l.put(c.put("etat", etat).put("libelleEtat", BlImportes.libelle(etat))
+            if (doublonDe != null) {
+                c.put("doublonDe", doublonDe);
+            }
+            l.put(c.put("etat", etat)
+                    .put("libelleEtat",
+                            BlImportes.libelle(etat)
+                                    + (doublonDe == null ? "" : " (même numéro que la commande " + doublonDe + ")"))
                     .put("creable", BlImportes.creable(etat)).put("date", date.toString())
                     .put("sourceDate", extranet ? "extranet" : "jour"));
         }
@@ -186,7 +204,7 @@ public class CreationBlImportesService {
                 + " WHERE o.str_REF_BL_IMPORT IS NOT NULL AND o.str_REF_BL_IMPORT <> '' AND o.str_STATUT NOT IN (?1, ?2)"
                 + " AND NOT EXISTS (SELECT 1 FROM t_bon_livraison b WHERE b.lg_ORDER_ID = o.lg_ORDER_ID AND b.str_STATUT <> ?2)"
                 + (ids == null ? "" : " AND o.lg_ORDER_ID IN (" + in + ")")
-                + " ORDER BY g.str_LIBELLE, o.str_REF_BL_IMPORT, o.lg_ORDER_ID")
+                + " ORDER BY g.str_LIBELLE, o.str_REF_BL_IMPORT, o.dt_CREATED, o.lg_ORDER_ID")
                 .setParameter(1, Constant.STATUT_IS_CLOSED).setParameter(2, Constant.STATUT_DELETE);
         for (int i = 0; i < parametres.size(); i++) {
             q.setParameter(i + 3, parametres.get(i));

@@ -2,7 +2,8 @@
 /*
  * Demande du 01/12 (lot B) : import de BL en masse, une commande par numero de BL du fichier (DPCI, UBIPHARM).
  * 1. « Analyser » : le serveur lit le fichier sans rien ecrire et rend une ligne par BL (lignes, unites, montant HT,
- *    produits non reconnus, etat) ; tout est coche, sauf les BL deja importes ou deja saisis.
+ *    produits non reconnus, etat) ; tout est coche, sauf les BL deja en commande en cours (cochables a la main)
+ *    ou deja saisis (bloques).
  * 2. « Importer les N BL » : confirmation dans le bouton (premier clic : « Confirmer… », second clic : import), grise
  *    des le second clic ; le bilan s'affiche dans le meme tableau (importe, ignore, en echec avec la raison).
  * Reserve au droit P_IMPORT_BL_MASSE (le serveur refuse les deux routes sans lui).
@@ -69,7 +70,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                                 var r = me.store.getAt(i);
                                 var b = me.champ('btnImporterBl');
                                 /* bouton arme : la selection confirmee ne change plus */
-                                return !!r && r.get('etat') === 'A_IMPORTER' && !r.get('resultat') && !me.enCours && !(b && b.prestigeConfirmation);
+                                return !!r && me.importable(r) && !r.get('resultat') && !me.enCours && !(b && b.prestigeConfirmation);
                             },
                             checkchange: function () { me.majBouton(); }
                         }
@@ -81,10 +82,10 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                         renderer: function (v) { return Ext.util.Format.number(v || 0, '0,000'); }},
                     {header: 'Non reconnus', dataIndex: 'nonReconnus', width: 100, align: 'right',
                         renderer: function (v) { return v > 0 ? '<b style="color:#b45309">' + v + '</b>' : '0'; }},
-                    {header: 'État', dataIndex: 'libelleEtat', width: 150,
+                    {header: 'État', dataIndex: 'libelleEtat', width: 240,
                         renderer: function (v, m, r) {
                             m.tdAttr = r.get('detailEtat') ? 'data-qtip="' + Ext.String.htmlEncode(r.get('detailEtat')) + '"' : '';
-                            var c = r.get('etat') === 'A_IMPORTER' ? '#166534' : '#6b7280';
+                            var c = {A_IMPORTER: '#166534', DEJA_IMPORTE: '#b45309'}[r.get('etat')] || '#6b7280';
                             return '<span style="color:' + c + '">' + Ext.String.htmlEncode(v || '') + '</span>';
                         }},
                     {header: 'Résultat', dataIndex: 'resultat', flex: 1, minWidth: 180,
@@ -220,10 +221,18 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
         }
     },
 
+    /*
+     * demande du 01/12 : un numero deja porte par une commande en cours (DEJA_IMPORTE) est une information ; il se coche
+     * a la main et s'importe. Seul « Déjà saisi » (bon de livraison non annule) reste bloque. Coche d'office : A_IMPORTER.
+     */
+    importable: function (r) {
+        return r.get('etat') === 'A_IMPORTER' || r.get('etat') === 'DEJA_IMPORTE';
+    },
+
     coches: function () {
-        var l = [];
+        var l = [], me = this;
         this.store.each(function (r) {
-            if (r.get('coche') && r.get('etat') === 'A_IMPORTER' && !r.get('resultat')) {
+            if (r.get('coche') && me.importable(r) && !r.get('resultat')) {
                 l.push(r.get('numero'));
             }
         });

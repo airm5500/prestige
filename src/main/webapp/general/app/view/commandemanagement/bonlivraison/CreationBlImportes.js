@@ -6,6 +6,8 @@
  *   la facture (lus dans le fichier a l'import), montant de la commande, date proposee (liste des factures DPCI de
  *   l'extranet, sinon le jour ; modifiable), etat. « Prêt » est coche ; « Écart avec la commande » se coche a la main ;
  *   les autres etats (produits a reconcilier, montants inconnus, numero deja saisi) ne se cochent pas.
+ *   Deux commandes au meme numero (meme BL importe deux fois) : seule la premiere est cochee ; la suivante, signalee,
+ *   serait refusee par « Créer BL » une fois la premiere creee (demande du 01/12).
  * - « Créer les N BL » : confirmation dans le bouton ; chaque BL est cree comme par « Créer BL » ; le bilan s'affiche
  *   dans le meme tableau, en un seul dessin.
  * Reserve au droit P_IMPORT_BL_MASSE (et au droit de « Créer BL ») : le serveur refuse les routes sans eux.
@@ -140,7 +142,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.CreationBlImportes', 
                     return;
                 }
                 me.store.loadData((o.data || []).map(function (b) {
-                    return Ext.apply({coche: b.etat === 'PRET'}, b);
+                    /* demande du 01/12 : de deux commandes au meme numero, seule la premiere est cochee d'office */
+                    return Ext.apply({coche: b.etat === 'PRET' && !b.doublonDe}, b);
                 }));
                 me.majBouton();
             },
