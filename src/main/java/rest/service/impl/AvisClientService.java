@@ -6,6 +6,7 @@ import avisclients.Avis;
 import avisclients.Limiteur;
 import avisclients.Saisie;
 import avisclients.Texte;
+import rest.report.pdf.AvisPdf;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -45,7 +46,9 @@ public class AvisClientService {
     private static final Logger LOG = Logger.getLogger(AvisClientService.class.getName());
     public static final String ADRESSE = "KEY_AVIS_ADRESSE_PUBLIQUE", PORT = "KEY_AVIS_PORT_PUBLIC",
             JETON = "KEY_AVIS_JETON", ACTIF = "KEY_AVIS_ACTIF", MAX_HEURE = "KEY_AVIS_MAX_HEURE",
-            ADRESSE_AFFICHEE = "KEY_AVIS_ADRESSE_AFFICHEE";
+            ADRESSE_AFFICHEE = "KEY_AVIS_ADRESSE_AFFICHEE", NOM_AFFICHE = "KEY_AVIS_NOM_AFFICHE",
+            TITRE = "KEY_AVIS_TITRE", CONSIGNE = "KEY_AVIS_CONSIGNE", POINTS = "KEY_AVIS_POINTS",
+            MERCI = "KEY_AVIS_MERCI";
     /** Avis lus au plus pour une liste ou une analyse (la periode choisie les borne deja). */
     static final int MAX_AVIS = 20000;
     private static final Limiteur LIMITEUR = new Limiteur(500);
@@ -95,18 +98,41 @@ public class AvisClientService {
 
     /** Nom et adresse de la pharmacie, tels qu'affiches sur la page et l'affiche. */
     public String[] pharmacie() {
-        @SuppressWarnings("unchecked")
-        List<Object[]> r = em
-                .createNativeQuery("SELECT str_NOM_COMPLET, str_ADRESSSE_POSTALE, str_PHONE FROM t_officine LIMIT 1")
-                .getResultList();
-        String nom = r.isEmpty() ? "" : StringUtils.defaultString((String) r.get(0)[0]).trim();
+        String[] o = officine();
         String adresse = parametre(ADRESSE_AFFICHEE);
-        if (adresse.isEmpty() && !r.isEmpty()) {
-            String a = StringUtils.defaultString((String) r.get(0)[1]).trim();
-            String tel = StringUtils.defaultString((String) r.get(0)[2]).trim();
-            adresse = a + (!a.isEmpty() && !tel.isEmpty() ? " — " : "") + (tel.isEmpty() ? "" : "Tél. " + tel);
+        return new String[] { o[0], adresse.isEmpty() ? o[1] : adresse };
+    }
+
+    /** Nom et adresse lus sur la fiche officine (adresse postale et TOUS ses telephones), sans les reglages. */
+    String[] officine() {
+        @SuppressWarnings("unchecked")
+        List<Object[]> r = em.createNativeQuery(
+                "SELECT str_NOM_COMPLET, str_ADRESSSE_POSTALE, str_PHONE, str_AUTRESPHONES FROM t_officine LIMIT 1")
+                .getResultList();
+        if (r.isEmpty()) {
+            return new String[] { "", "" };
         }
-        return new String[] { nom, adresse };
+        Object[] l = r.get(0);
+        return new String[] { StringUtils.defaultString((String) l[0]).trim(),
+                adresseOfficine((String) l[1], (String) l[2], (String) l[3]) };
+    }
+
+    /**
+     * Demande du 01/12 : l'adresse par defaut reprend tous les telephones de la fiche officine (le premier dans
+     * str_PHONE, les suivants dans str_AUTRESPHONES), et plus seulement le premier : « BP 771 — Tél. 27 24 36 11 66 /
+     * 07 08 09 10 11 ».
+     */
+    static String adresseOfficine(String postale, String telephone, String autres) {
+        String a = StringUtils.defaultString(postale).trim();
+        String tel = String.join(" / ", util.TelephonesOfficine.numeros(telephone, autres));
+        return a + (!a.isEmpty() && !tel.isEmpty() ? " — " : "") + (tel.isEmpty() ? "" : "Tél. " + tel);
+    }
+
+    /** Textes de l'affiche : ceux des reglages, sinon ceux par defaut (fiche officine, textes d'origine). */
+    public AvisPdf.Textes textesAffiche() {
+        String[] p = pharmacie();
+        return new AvisPdf.Textes(StringUtils.defaultIfEmpty(parametre(NOM_AFFICHE), p[0]), p[1], parametre(TITRE),
+                parametre(CONSIGNE), parametre(POINTS), parametre(MERCI));
     }
 
     /** Lien du QR code : http://adresse:port/contexte/avis/?t=jeton ; null si l'adresse publique n'est pas saisie. */
@@ -126,7 +152,33 @@ public class AvisClientService {
                 .put("actif", !"0".equals(parametre(ACTIF))).put("maxHeure", parametre(MAX_HEURE))
                 .put("adresseAffichee", parametre(ADRESSE_AFFICHEE)).put("pharmacie", p[0])
                 .put("adressePharmacie", p[1]).put("lien", lien(contexte) == null ? JSONObject.NULL : lien(contexte))
-                .put("publie", !parametre(ADRESSE).isEmpty());
+                .put("publie", !parametre(ADRESSE).isEmpty())
+                /* demande du 01/12 : textes de l'affiche (vide = texte par defaut, montre en indication) */
+                .put("textes",
+                        new JSONObject().put("nom", parametre(NOM_AFFICHE)).put("titre", parametre(TITRE))
+                                .put("consigne", parametre(CONSIGNE)).put("points", parametre(POINTS))
+                                .put("merci", parametre(MERCI)))
+                .put("defauts",
+                        new JSONObject().put("nom", officine()[0]).put("adresse", officine()[1])
+                                .put("titre", AvisPdf.TITRE).put("consigne", AvisPdf.CONSIGNE)
+                                .put("points", AvisPdf.POINTS).put("merci", AvisPdf.MERCI));
+    }
+
+    /**
+     * Texte d'affiche saisi : une ligne, {@code max} caracteres au plus ; identique au texte par defaut = vide (il suit
+     * alors la fiche officine ou le texte d'origine).
+     */
+    static String texteAffiche(String saisi, int max, String defaut) {
+        String t = StringUtils.defaultString(Texte.ligne(saisi, max));
+        return t.equals(StringUtils.defaultString(defaut).trim()) ? "" : t;
+    }
+
+    /** Ecrit un reglage, en le creant s'il n'existe pas encore (textes de l'affiche, 01/12). */
+    private void ecrireOuCreer(String cle, String valeur, String description) {
+        em.createNativeQuery("INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT,"
+                + " dt_CREATED, dt_UPDATED) VALUES (?1, ?2, ?3, 'SYSTEME', 'enable', NOW(), NOW())"
+                + " ON DUPLICATE KEY UPDATE str_VALUE = VALUES(str_VALUE), dt_UPDATED = NOW()").setParameter(1, cle)
+                .setParameter(2, valeur).setParameter(3, description).executeUpdate();
     }
 
     /** Enregistre les reglages (adresse IPv4 ou nom d'hote, port 1..65535, 1 a 50 avis par heure). */
@@ -154,7 +206,21 @@ public class AvisClientService {
         ecrire(PORT, String.valueOf(port));
         ecrire(MAX_HEURE, String.valueOf(max));
         ecrire(ACTIF, r.optBoolean("actif", true) ? "1" : "0");
-        ecrire(ADRESSE_AFFICHEE, StringUtils.defaultString(Texte.ligne(r.optString("adresseAffichee", ""), 120)));
+        String[] o = officine();
+        ecrire(ADRESSE_AFFICHEE, texteAffiche(r.optString("adresseAffichee", ""), 200, o[1]));
+        JSONObject t = r.optJSONObject("textes");
+        if (t != null) {
+            ecrireOuCreer(NOM_AFFICHE, texteAffiche(t.optString("nom", ""), 120, o[0]),
+                    "Avis clients : nom de la pharmacie sur l'affiche (vide = nom de la fiche officine)");
+            ecrireOuCreer(TITRE, texteAffiche(t.optString("titre", ""), 80, AvisPdf.TITRE),
+                    "Avis clients : titre de l'affiche (vide = texte d'origine)");
+            ecrireOuCreer(CONSIGNE, texteAffiche(t.optString("consigne", ""), 160, AvisPdf.CONSIGNE),
+                    "Avis clients : consigne au-dessus du QR code (vide = texte d'origine)");
+            ecrireOuCreer(POINTS, texteAffiche(t.optString("points", ""), 160, AvisPdf.POINTS),
+                    "Avis clients : ligne sous le QR code (vide = texte d'origine)");
+            ecrireOuCreer(MERCI, texteAffiche(t.optString("merci", ""), 160, AvisPdf.MERCI),
+                    "Avis clients : remerciement en bas de l'affiche (vide = texte d'origine)");
+        }
         oublierPort();
     }
 
