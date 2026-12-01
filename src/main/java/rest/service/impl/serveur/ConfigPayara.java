@@ -27,6 +27,8 @@ public final class ConfigPayara {
     /** Reprise apres coupure : toutes les connexions jetees si l'une est morte, nouvelles tentatives de creation. */
     public boolean poolToutJeter;
     public int poolTentatives;
+    /** Intervalle entre deux essais de creation (s ; 10 par defaut dans Payara). */
+    public int poolIntervalle = 10;
     /** URL de la base declaree dans le pool (sans le mot de passe, qui est une autre propriete). */
     public String poolUrl = "";
     /**
@@ -121,6 +123,7 @@ public final class ConfigPayara {
                 c.poolFuiteSecondes = entier(attribut(b, "connection-leak-timeout-in-seconds"), 0);
                 c.poolToutJeter = "true".equalsIgnoreCase(attribut(b, "fail-all-connections"));
                 c.poolTentatives = entier(attribut(b, "connection-creation-retry-attempts"), 0);
+                c.poolIntervalle = entier(attribut(b, "connection-creation-retry-interval-in-seconds"), 10);
                 int finPool = xml.indexOf("</jdbc-connection-pool>", p.start());
                 String corps = finPool < 0 ? "" : xml.substring(p.start(), finPool);
                 Matcher u = Pattern.compile("<property name=\"(?:url|URL)\" value=\"([^\"]*)\"").matcher(corps);
@@ -296,14 +299,26 @@ public final class ConfigPayara {
                 poolFuiteSecondes > 0 ? Niveau.OK : Niveau.A_AJUSTER,
                 "Écrit dans le journal l'endroit du code qui garde une connexion plus de 5 minutes : la cause d'un pool épuisé.",
                 "asadmin set resources.jdbc-connection-pool." + pool + ".connection-leak-timeout-in-seconds=300");
-        reglage(l, "pool-reprise", "Reprise du pool après une coupure",
-                poolToutJeter && poolTentatives > 0 ? "activée (" + poolTentatives + " essais)" : "désactivée",
-                "activée (6 essais, 10 s)", poolToutJeter && poolTentatives > 0 ? Niveau.OK : Niveau.A_AJUSTER,
-                "Une connexion morte fait jeter toutes les autres (elles le sont aussi) ; si MariaDB n'est pas encore prête, le pool réessaie au lieu d'abandonner.",
-                "asadmin set resources.jdbc-connection-pool." + pool + ".fail-all-connections=true"
+        /*
+         * J30-2 (capitale, 30/11) : l'ancien conseil (fail-all-connections, 6 essais toutes les 10 s) figeait les
+         * caisses, car Payara fait ces essais PENDANT la requete. Banc du 01/12 : 150 s de gel par requete quand la
+         * base refuse ; avec le defaut de Payara, echec en 9 ms et reprise des le retour de la base, y compris pour un
+         * Payara demarre avant elle. Les connexions mortes sont deja remplacees par la verification avant emploi.
+         */
+        boolean repriseOk = !poolToutJeter && poolTentatives == 0;
+        String actuelReprise = (poolTentatives > 0
+                ? poolTentatives + " essai" + (poolTentatives > 1 ? "s" : "") + " toutes les " + poolIntervalle
+                        + " s (jusqu'à " + (poolTentatives * poolIntervalle) + " s de gel par requête)"
+                : "aucun essai") + (poolToutJeter ? ", tout le pool jeté sur une connexion morte" : "");
+        reglage(l, "pool-reprise", "Reprise du pool après une coupure", actuelReprise,
+                "aucun essai, pool conservé (défaut de Payara)", repriseOk ? Niveau.OK : Niveau.A_AJUSTER,
+                "Payara fait ses essais de connexion pendant la requête de la caissière : quand la base refuse, la caisse se fige "
+                        + "(150 s mesurées avec 6 essais toutes les 10 s) et chaque essai refusé rapproche le blocage « Host blocked ». "
+                        + "Sans essai, la requête échoue tout de suite et tout repart dès le retour de la base, sans redémarrage. "
+                        + "Les connexions mortes sont remplacées par le contrôle avant emploi. Sur un poste : redémarrer Payara après le réglage.",
+                "asadmin set resources.jdbc-connection-pool." + pool + ".fail-all-connections=false"
                         + "\nasadmin set resources.jdbc-connection-pool." + pool
-                        + ".connection-creation-retry-attempts=6" + "\nasadmin set resources.jdbc-connection-pool."
-                        + pool + ".connection-creation-retry-interval-in-seconds=10");
+                        + ".connection-creation-retry-attempts=0");
         String hote = poolHote.isEmpty() ? hoteBase(poolUrl) : poolHote;
         if (mariadbLocale) {
             boolean boucle = "127.0.0.1".equals(hote);
