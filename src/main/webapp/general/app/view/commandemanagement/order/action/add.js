@@ -2366,6 +2366,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
         new testextjs.view.commandemanagement.cmde_passees.action.add({
             idOrder: orderId,
             odatasource: orderRef,
+            /* demande du 01/12 : numero de BL lu a l'import, propose dans « NUMERO BL » */
+            numeroBl: me.getOdatasource()?.str_REF_BL_IMPORT || '',
             montantachat: montantAchat,
             parentview: this,
             mode: "create",

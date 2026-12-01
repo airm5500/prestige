@@ -143,6 +143,19 @@ public class CommandeDTO {
         return this;
     }
 
+    /* Demande du 01/12 : numero de BL lu dans le fichier importe (DPCI, UBIPHARM) ; vide sinon */
+    private String numeroBl;
+
+    @JSONPropertyName("str_REF_BL_IMPORT")
+    public String getNumeroBl() {
+        return numeroBl == null ? "" : numeroBl;
+    }
+
+    public CommandeDTO setNumeroBl(String numeroBl) {
+        this.numeroBl = numeroBl;
+        return this;
+    }
+
     @JSONPropertyName("str_REF_ORDER")
     public String getStrRefOrder() {
         return strRefOrder;
@@ -308,6 +321,7 @@ public class CommandeDTO {
         this.dtUPDATED = DateCommonUtils.formatToHour(order.getDtCREATED());
         this.userFullName = user.getStrFIRSTNAME().charAt(0) + "." + user.getStrLASTNAME();
         this.strRefOrder = order.getStrREFORDER();
+        this.numeroBl = order.getStrRefBlImport();
         this.lgORDERID = order.getLgORDERID();
         this.libelleGrossiste = grossiste.getStrLIBELLE();
         this.telephone = grossiste.getStrTELEPHONE();

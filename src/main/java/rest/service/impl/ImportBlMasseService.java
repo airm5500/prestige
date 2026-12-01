@@ -1,0 +1,297 @@
+package rest.service.impl;
+
+import dal.TGrossiste;
+import dal.TOrder;
+import dal.TUser;
+import fileupload.CreationBlEnMasse;
+import fileupload.DecoupageBl;
+import fileupload.LignesCommandeImport;
+import fileupload.NumeroBlImport;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.annotation.Resource;
+import javax.ejb.SessionContext;
+import javax.ejb.Stateless;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import toolkits.utils.jdom;
+import util.Constant;
+
+/**
+ * Demande du 01/12 (lot B) : import de BL en masse, une commande par numero de BL du fichier.
+ * <ul>
+ * <li>{@link #analyser} n'ecrit rien : une ligne par BL (lignes, unites, montant HT, produits non reconnus, etat)
+ * ;</li>
+ * <li>{@link #creer} cree les BL coches, chacun dans sa transaction ({@link #creerCommande}) : un BL en echec est
+ * annule en entier et n'empeche pas les suivants ;</li>
+ * <li>relance sans doublon : un numero deja porte par une commande en cours du grossiste (« Déjà importé ») ou par un
+ * bon de livraison non annule du grossiste (« Déjà saisi ») n'est pas reimporte ; la comparaison ne tient pas compte du
+ * separateur (BKE-765220 = BKE/765220).</li>
+ * </ul>
+ * Les lignes sont creees par {@link LignesCommandeImport}, comme a l'import d'une commande (UG, produit repete, trace,
+ * correspondances validees). Aucun bon de livraison, aucun mouvement de stock ni de caisse.
+ */
+@Stateless
+public class ImportBlMasseService {
+
+    private static final Logger LOG = Logger.getLogger(ImportBlMasseService.class.getName());
+    public static final String PRIVILEGE = "P_IMPORT_BL_MASSE";
+    public static final String LIBELLE_DROIT = "Import de BL en masse";
+    public static final String A_IMPORTER = "A_IMPORTER";
+    public static final String DEJA_IMPORTE = "DEJA_IMPORTE";
+    public static final String DEJA_SAISI = "DEJA_SAISI";
+
+    @PersistenceContext(unitName = "JTA_UNIT")
+    private EntityManager em;
+    @Resource
+    private SessionContext contexte;
+
+    /** Analyse du fichier : n'ecrit rien. */
+    public JSONObject analyser(DecoupageBl.Resultat fichier, String modele, String grossisteId) {
+        JSONObject json = new JSONObject().put("modele", modele).put("grossisteId", grossisteId);
+        String refus = refusGrossiste(grossisteId);
+        if (refus != null) {
+            return json.put("success", false).put("msg", refus);
+        }
+        if (!fichier.estValide()) {
+            return refusFichier(json, fichier);
+        }
+        List<String> numeros = new ArrayList<>();
+        fichier.getBls().forEach(b -> numeros.add(b.getNumero()));
+        Map<String, JSONObject> etats = etats(grossisteId, numeros);
+        LignesCommandeImport lignes = new LignesCommandeImport(em);
+        Map<String, Boolean> reconnus = new HashMap<>();
+        JSONArray bls = new JSONArray();
+        long unites = 0;
+        long montant = 0;
+        for (DecoupageBl.Bl bl : fichier.getBls()) {
+            int nonReconnus = 0;
+            for (DecoupageBl.Ligne l : bl.getLignes()) {
+                String code = l.getCode() == null ? "" : l.getCode().trim();
+                if (!reconnus.computeIfAbsent(code, c -> lignes.estReconnu(grossisteId, c))) {
+                    nonReconnus++;
+                }
+            }
+            JSONObject etat = etats.get(bl.getNumero());
+            bls.put(new JSONObject().put("numero", bl.getNumero()).put("lignes", bl.getNbLignes())
+                    .put("unites", bl.getUnites()).put("montantHt", bl.getMontantHt()).put("nonReconnus", nonReconnus)
+                    .put("etat", etat.getString("etat")).put("libelleEtat", etat.getString("libelle"))
+                    .put("detailEtat", etat.optString("detail", "")));
+            unites += bl.getUnites();
+            montant += bl.getMontantHt();
+        }
+        return json.put("success", true).put("bls", bls).put("nbBl", fichier.getBls().size())
+                .put("nbLignes", fichier.getNbLignes()).put("unites", unites).put("montantHt", montant);
+    }
+
+    /**
+     * Creation des BL coches, chacun dans sa transaction. Puis, pour chaque commande creee avec des produits non
+     * reconnus, le fichier de reconciliation (meme forme que l'import d'une commande).
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public JSONObject creer(DecoupageBl.Resultat fichier, String modele, String grossisteId, List<String> coches,
+            TUser user) {
+        String refus = refusGrossiste(grossisteId);
+        if (refus != null) {
+            return new JSONObject().put("success", false).put("msg", refus);
+        }
+        if (!fichier.estValide()) {
+            return refusFichier(new JSONObject(), fichier);
+        }
+        ImportBlMasseService moi = contexte.getBusinessObject(ImportBlMasseService.class);
+        Map<String, JSONArray> nonReconnus = new HashMap<>();
+        JSONObject bilan = CreationBlEnMasse.creer(fichier, coches, bl -> {
+            JSONObject r = moi.creerCommande(bl, modele, grossisteId, user);
+            JSONArray nr = (JSONArray) r.remove("nonReconnusDetail");
+            if (nr != null && nr.length() > 0) {
+                nonReconnus.put(r.getString("orderId"), nr);
+            }
+            return r;
+        });
+        for (Object o : bilan.getJSONArray("bilan")) {
+            JSONObject r = (JSONObject) o;
+            JSONArray nr = nonReconnus.get(r.optString("orderId"));
+            if (nr != null) {
+                ecrireReconciliation(r.getString("orderId"), grossisteId, r.optInt("lignesReconnues"),
+                        r.optInt("lignes"), nr);
+            }
+        }
+        LOG.log(Level.INFO, "import de BL en masse : {0} importe(s), {1} ignore(s), {2} en echec, par {3}",
+                new Object[] { bilan.getInt("importes"), bilan.getInt("ignores"), bilan.getInt("echecs"),
+                        user == null ? "?" : user.getStrLOGIN() });
+        return bilan;
+    }
+
+    /** Une commande pour un BL, dans sa propre transaction. */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public JSONObject creerCommande(DecoupageBl.Bl bl, String modele, String grossisteId, TUser user) {
+        // une creation a la fois par grossiste : deux imports simultanes du meme fichier ne creent pas de doublon
+        em.createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
+                .setParameter(1, grossisteId).getResultList();
+        JSONObject etat = etats(grossisteId, List.of(bl.getNumero())).get(bl.getNumero());
+        if (!A_IMPORTER.equals(etat.getString("etat"))) {
+            return new JSONObject().put("resultat", CreationBlEnMasse.IGNORE).put("raison", etat.getString("libelle")
+                    + (etat.optString("detail").isEmpty() ? "" : " (" + etat.getString("detail") + ")"));
+        }
+        TGrossiste grossiste = em.find(TGrossiste.class, grossisteId);
+        LignesCommandeImport lignes = new LignesCommandeImport(em);
+        TOrder order = lignes.createOrder(grossiste, user);
+        order.setStrRefBlImport(bl.getNumero());
+        String orderId = order.getLgORDERID();
+        String refCommande = order.getStrREFORDER();
+        int reconnues = 0;
+        int count = 0;
+        JSONArray nonReconnus = new JSONArray();
+        for (DecoupageBl.Ligne l : bl.getLignes()) {
+            int ok = lignes.createOrderDetailViaCsv(order, l.getCode(), l.getQuantite(), l.getPrixAchat(),
+                    l.getPrixVente(), l.getUg(), null, null, l.getDesignation());
+            reconnues += ok;
+            if (ok == 0) {
+                nonReconnus.put(nonReconnu(modele, l));
+            }
+            if ((count % 20) == 0) {
+                em.flush();
+                em.clear();
+            }
+            count++;
+        }
+        em.flush();
+        return new JSONObject().put("resultat", CreationBlEnMasse.IMPORTE).put("orderId", orderId)
+                .put("refCommande", refCommande).put("lignes", bl.getNbLignes()).put("lignesReconnues", reconnues)
+                .put("nonReconnus", nonReconnus.length()).put("nonReconnusDetail", nonReconnus);
+    }
+
+    /**
+     * Etat de chaque numero chez ce grossiste : A_IMPORTER, DEJA_IMPORTE (commande non close et non supprimee qui porte
+     * ce numero) ou DEJA_SAISI (bon de livraison non annule). Comparaison sans le separateur.
+     */
+    Map<String, JSONObject> etats(String grossisteId, Collection<String> numeros) {
+        Map<String, JSONObject> etats = new HashMap<>();
+        Map<String, String> parCle = new HashMap<>();
+        for (String n : numeros) {
+            etats.put(n, new JSONObject().put("etat", A_IMPORTER).put("libelle", "À importer"));
+            String cle = NumeroBlImport.cle(n);
+            if (cle != null) {
+                parCle.put(cle, n);
+            }
+        }
+        if (parCle.isEmpty()) {
+            return etats;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> commandes = em.createNativeQuery("SELECT str_REF_BL_IMPORT, str_REF_ORDER FROM t_order"
+                + " WHERE lg_GROSSISTE_ID = ?1 AND str_REF_BL_IMPORT IS NOT NULL AND str_STATUT NOT IN (?2, ?3)")
+                .setParameter(1, grossisteId).setParameter(2, Constant.STATUT_IS_CLOSED)
+                .setParameter(3, Constant.STATUT_DELETE).getResultList();
+        for (Object[] c : commandes) {
+            String n = parCle.get(NumeroBlImport.cle((String) c[0]));
+            if (n != null) {
+                etats.put(n, new JSONObject().put("etat", DEJA_IMPORTE).put("libelle", "Déjà importé").put("detail",
+                        "commande " + c[1]));
+            }
+        }
+        StringBuilder in = new StringBuilder();
+        List<String> cles = new ArrayList<>();
+        for (String n : parCle.values()) {
+            in.append(in.length() == 0 ? "" : ", ").append('?').append(cles.size() + 2);
+            cles.add(n.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", ""));
+        }
+        javax.persistence.Query q = em
+                .createNativeQuery("SELECT b.str_REF_LIVRAISON FROM t_bon_livraison b"
+                        + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE o.lg_GROSSISTE_ID = ?1"
+                        + " AND b.str_STATUT <> '" + Constant.STATUT_DELETE + "'"
+                        + " AND REGEXP_REPLACE(UPPER(b.str_REF_LIVRAISON), '[^A-Z0-9]', '') IN (" + in + ")")
+                .setParameter(1, grossisteId);
+        for (int i = 0; i < cles.size(); i++) {
+            q.setParameter(i + 2, cles.get(i));
+        }
+        for (Object o : q.getResultList()) {
+            String n = parCle.get(NumeroBlImport.cle((String) o));
+            if (n != null) {
+                etats.put(n, new JSONObject().put("etat", DEJA_SAISI).put("libelle", "Déjà saisi").put("detail",
+                        "bon de livraison " + o));
+            }
+        }
+        return etats;
+    }
+
+    private String refusGrossiste(String grossisteId) {
+        TGrossiste g = grossisteId == null || grossisteId.isBlank() ? null : em.find(TGrossiste.class, grossisteId);
+        if (g == null || !Constant.STATUT_ENABLE.equals(g.getStrSTATUT())) {
+            return "Choisissez le grossiste du fichier.";
+        }
+        return null;
+    }
+
+    private static JSONObject refusFichier(JSONObject json, DecoupageBl.Resultat fichier) {
+        JSONArray erreurs = new JSONArray();
+        fichier.getErreurs().forEach(
+                e -> erreurs.put(new JSONObject().put("ligne", e.getNumeroLigne()).put("msg", e.getMessage())));
+        return json.put("success", false).put("erreurs", erreurs).put("nbErreurs", fichier.getNbErreurs()).put("msg",
+                "Fichier refusé : " + fichier.getNbErreurs()
+                        + (fichier.getNbErreurs() > 1 ? " lignes en erreur" : " ligne en erreur")
+                        + ". Rien n'a été importé.");
+    }
+
+    /** Ligne non reconnue, sous la forme du panneau de reconciliation (memes champs que l'import d'une commande). */
+    static JSONObject nonReconnu(String modele, DecoupageBl.Ligne l) {
+        List<String> c = l.getColonnes();
+        JSONObject o = new JSONObject().put("cip", l.getCode() == null ? "" : l.getCode().trim())
+                .put("libelle", l.getDesignation() == null ? "" : l.getDesignation()).put("prixAchat", l.getPrixAchat())
+                .put("prixUn", l.getPrixVente()).put("ug", l.getUg());
+        if (NumeroBlImport.DPCI.equals(modele)) {
+            o.put("cmde", entier(c, 7)).put("cmdeL", l.getQuantite() + l.getUg()).put("tva", decimal(c, 5))
+                    .put("facture", "").put("ligne", entier(c, 0));
+        } else {
+            o.put("cmde", entier(c, 5)).put("cmdeL", l.getQuantite()).put("tva", decimal(c, 11))
+                    .put("facture", c.size() > 1 ? c.get(1) : "").put("ligne", entier(c, 2));
+        }
+        return o;
+    }
+
+    private static int entier(List<String> c, int i) {
+        try {
+            return Integer.parseInt(c.get(i).trim());
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    private static double decimal(List<String> c, int i) {
+        try {
+            return Double.parseDouble(c.get(i).trim());
+        } catch (RuntimeException e) {
+            return 0d;
+        }
+    }
+
+    /**
+     * Meme fichier que l'import d'une commande (recon_&lt;commande&gt;.json) : la reconciliation peut etre rouverte.
+     */
+    private static void ecrireReconciliation(String orderId, String grossisteId, int nbReconnus, int nbTotal,
+            JSONArray nonReconnus) {
+        try {
+            jdom.InitRessource();
+            JSONObject o = new JSONObject().put("orderId", orderId).put("grossisteId", grossisteId)
+                    .put("nbReconnus", nbReconnus).put("nbTotal", nbTotal).put("csvFile", "")
+                    .put("nonReconnus", nonReconnus);
+            Files.write(Paths.get(jdom.path_commande + "recon_" + orderId + ".json"),
+                    o.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "import de BL en masse : fichier de reconciliation non ecrit", e);
+        }
+    }
+}

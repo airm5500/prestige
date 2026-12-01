@@ -9,6 +9,11 @@ Ext.define('testextjs.model.Order', {
             name: 'str_REF_ORDER',
             type: 'string'
         },
+        /* demande du 01/12 : numero de BL lu a l'import (vide sinon) */
+        {
+            name: 'str_REF_BL_IMPORT',
+            type: 'string'
+        },
         // PRIX_ACHAT_TOTAL
         {
             name: 'PRIX_ACHAT_TOTAL',

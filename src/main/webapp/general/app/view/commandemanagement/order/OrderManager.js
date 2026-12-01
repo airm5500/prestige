@@ -22,7 +22,8 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
     plain: true,
     maximizable: true,
     closable: false,
-    requires: ['testextjs.view.commandemanagement.bonlivraison.ImportXLS', 'testextjs.view.commandemanagement.order.EnvoiPharmaMl'],
+    requires: ['testextjs.view.commandemanagement.bonlivraison.ImportXLS', 'testextjs.view.commandemanagement.order.EnvoiPharmaMl',
+        'testextjs.view.commandemanagement.bonlivraison.ImportBlMasse'],
 
     initComponent: function () {
 
@@ -76,6 +77,16 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
                     flex: 1,
                     /* ecran etroit : la liste defile plutot que d'ecraser la colonne (reference entiere) */
                     minWidth: 130
+                },
+                {
+                    /* demande du 01/12 : numero de BL lu dans le fichier importe (DPCI, UBIPHARM) ; vide sinon */
+                    header: 'N° BL',
+                    dataIndex: 'str_REF_BL_IMPORT',
+                    itemId: 'colNumeroBl',
+                    width: 116,
+                    renderer: function (value) {
+                        return Ext.String.htmlEncode(value || '');
+                    }
                 },
                 {
                     header: 'Grossiste',
@@ -321,6 +332,19 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
                     handler: function () {
                         new testextjs.view.commandemanagement.bonlivraison.ImportXLS();
                     }
+                },
+                {
+                    /* demande du 01/12 (lot B) : une commande par numero de BL ; affiche seulement avec le droit
+                       « Import de BL en masse » (P_IMPORT_BL_MASSE, que seul le super administrateur accorde) */
+                    text: 'IMPORTER DES BL',
+                    itemId: 'btnImporterDesBl',
+                    tooltip: 'Importer un fichier de plusieurs BL (DPCI, UBIPHARM) : une commande par numéro de BL',
+                    iconCls: 'importicon',
+                    cls: 'btn-primary',
+                    hidden: true,
+                    handler: function () {
+                        Ext.create('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse');
+                    }
                 }, '-',
                 /* Retours du 09/10 (3) : bouton « VÉRIFIER L'IMPORT » (vérification du fichier importé) retiré */
                 {
@@ -352,6 +376,7 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
 
         this.callParent();
         this.on('afterrender', this.chargerAlertesPml, this);
+        this.on('afterrender', this.droitImportBl, this);
         /* retours du 08/10 (7) : pastille « n a decider » -> equivalents proposes de cette commande */
         this.on('cellclick', function (view, td, ci, rec, tr, ri, e) {
             if (e && e.getTarget && e.getTarget('[data-demander-avancement]')) {
@@ -665,10 +690,26 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
         }
 
     },
+    /* demande du 01/12 (lot B) : bouton « IMPORTER DES BL » affiche seulement avec le droit */
+    droitImportBl: function () {
+        var liste = this;
+        Ext.Ajax.request({
+            url: '../api/v1/commande/import-bl/autorisation',
+            method: 'GET',
+            success: function (resp) {
+                var r = Ext.JSON.decode(resp.responseText, true) || {}, b = liste.down('#btnImporterDesBl');
+                if (b && !b.isDestroyed) {
+                    b.setVisible(r.authorize === true);
+                }
+            }
+        });
+    },
     onCreateBLClick: function (grid, rowIndex) {
         const rec = grid.getStore().getAt(rowIndex);
         new testextjs.view.commandemanagement.cmde_passees.action.add({
             idOrder: rec.get('lg_ORDER_ID'),
+            /* demande du 01/12 : numero de BL lu a l'import, propose dans « NUMERO BL » */
+            numeroBl: rec.get('str_REF_BL_IMPORT'),
             odatasource: rec.get('str_REF_ORDER'),
             montantachat: rec.get('PRIX_ACHAT_TOTAL'),
             parentview: this,

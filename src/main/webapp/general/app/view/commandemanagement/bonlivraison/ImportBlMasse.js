@@ -1,0 +1,253 @@
+/* global Ext, PrestigeConfirmation */
+/*
+ * Demande du 01/12 (lot B) : import de BL en masse, une commande par numero de BL du fichier (DPCI, UBIPHARM).
+ * 1. « Analyser » : le serveur lit le fichier sans rien ecrire et rend une ligne par BL (lignes, unites, montant HT,
+ *    produits non reconnus, etat) ; tout est coche, sauf les BL deja importes ou deja saisis.
+ * 2. « Importer les N BL » : confirmation dans le bouton (premier clic : « Confirmer… », second clic : import), grise
+ *    des le second clic ; le bilan s'affiche dans le meme tableau (importe, ignore, en echec avec la raison).
+ * Reserve au droit P_IMPORT_BL_MASSE (le serveur refuse les deux routes sans lui).
+ */
+Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
+    extend: 'Ext.window.Window',
+    xtype: 'importblmasse',
+    id: 'fenetreImportBlMasse',
+    requires: ['testextjs.model.Grossiste'],
+    title: 'Importer des BL (une commande par numéro de BL)',
+    modal: true,
+    autoShow: true,
+    closeAction: 'destroy',
+    layout: 'border',
+    URL: '../api/v1/commande/import-bl/',
+
+    initComponent: function () {
+        var me = this;
+        /* tient dans 1280 x 600 : la fenetre suit la taille de l'ecran */
+        me.width = Math.min(1100, Ext.Element.getViewportWidth() - 30);
+        me.height = Math.min(720, Ext.Element.getViewportHeight() - 30);
+        me.fichier = null;
+        me.store = Ext.create('Ext.data.Store', {
+            fields: ['numero', {name: 'lignes', type: 'int'}, {name: 'unites', type: 'int'}, {name: 'montantHt', type: 'int'},
+                {name: 'nonReconnus', type: 'int'}, 'etat', 'libelleEtat', 'detailEtat', {name: 'coche', type: 'boolean'},
+                'resultat', 'raison', 'refCommande']
+        });
+        var grossistes = Ext.create('Ext.data.Store', {
+            model: 'testextjs.model.Grossiste', pageSize: 999,
+            proxy: {type: 'ajax', url: '../api/v1/grossiste/all', reader: {type: 'json', root: 'results', totalProperty: 'total'}}
+        });
+        me.items = [{
+                region: 'north', xtype: 'form', itemId: 'formImportBl', bodyPadding: '8 10 4 10', border: false,
+                layout: {type: 'hbox', align: 'middle'}, defaults: {labelAlign: 'right'},
+                items: [{
+                        xtype: 'filefield', name: 'fichier', itemId: 'fichierBl', fieldLabel: 'Fichier', labelWidth: 50,
+                        flex: 2, buttonText: 'Choisir…', allowBlank: false,
+                        listeners: {change: function () { me.vider(); }}
+                    }, {
+                        xtype: 'combobox', itemId: 'modeleBl', fieldLabel: 'Modèle', labelWidth: 60, width: 200,
+                        editable: false, queryMode: 'local', valueField: 'name', displayField: 'value', allowBlank: false,
+                        emptyText: 'Choisir…',
+                        store: Ext.create('Ext.data.Store', {fields: ['name', 'value'],
+                            data: [{name: 'DPCI', value: 'DPCI'}, {name: 'LABOREX', value: 'UBIPHARM'}]}),
+                        listeners: {change: function () { me.vider(); }}
+                    }, {
+                        xtype: 'combo', itemId: 'grossisteBl', fieldLabel: 'Grossiste', labelWidth: 70, flex: 1,
+                        valueField: 'lg_GROSSISTE_ID', displayField: 'str_LIBELLE', typeAhead: true, queryMode: 'remote',
+                        pageSize: 999, emptyText: 'Choisir un grossiste…', store: grossistes, allowBlank: false,
+                        listeners: {change: function () { me.vider(); }}
+                    }, {
+                        xtype: 'button', itemId: 'btnAnalyserBl', text: 'Analyser', margin: '0 0 0 8', cls: 'btn-primary',
+                        handler: function () { me.analyser(); }
+                    }]
+            }, {
+                region: 'center', xtype: 'grid', itemId: 'grilleBl', store: me.store, border: true, margin: '0 10 0 10',
+                columnLines: true,
+                viewConfig: {emptyText: '<div style="padding:12px;color:#666">Choisissez le fichier, le modèle et le grossiste, puis « Analyser ». Rien n\'est écrit avant « Importer ».</div>',
+                    deferEmptyText: false},
+                columns: [{
+                        xtype: 'checkcolumn', dataIndex: 'coche', width: 36, sortable: false, menuDisabled: true,
+                        listeners: {
+                            beforecheckchange: function (c, i) {
+                                var r = me.store.getAt(i);
+                                var b = me.champ('btnImporterBl');
+                                /* bouton arme : la selection confirmee ne change plus */
+                                return !!r && r.get('etat') === 'A_IMPORTER' && !r.get('resultat') && !me.enCours && !(b && b.prestigeConfirmation);
+                            },
+                            checkchange: function () { me.majBouton(); }
+                        }
+                    },
+                    {header: 'N° BL', dataIndex: 'numero', width: 150, renderer: Ext.String.htmlEncode},
+                    {header: 'Lignes', dataIndex: 'lignes', width: 70, align: 'right'},
+                    {header: 'Unités', dataIndex: 'unites', width: 80, align: 'right'},
+                    {header: 'Montant HT', dataIndex: 'montantHt', width: 110, align: 'right',
+                        renderer: function (v) { return Ext.util.Format.number(v || 0, '0,000'); }},
+                    {header: 'Non reconnus', dataIndex: 'nonReconnus', width: 100, align: 'right',
+                        renderer: function (v) { return v > 0 ? '<b style="color:#b45309">' + v + '</b>' : '0'; }},
+                    {header: 'État', dataIndex: 'libelleEtat', width: 150,
+                        renderer: function (v, m, r) {
+                            m.tdAttr = r.get('detailEtat') ? 'data-qtip="' + Ext.String.htmlEncode(r.get('detailEtat')) + '"' : '';
+                            var c = r.get('etat') === 'A_IMPORTER' ? '#166534' : '#6b7280';
+                            return '<span style="color:' + c + '">' + Ext.String.htmlEncode(v || '') + '</span>';
+                        }},
+                    {header: 'Résultat', dataIndex: 'resultat', flex: 1, minWidth: 180,
+                        renderer: function (v, m, r) {
+                            if (!v) {
+                                return '';
+                            }
+                            var t = {IMPORTE: ['#166534', 'Importé'], IGNORE: ['#6b7280', 'Ignoré'], ECHEC: ['#b91c1c', 'En échec']}[v] || ['#000', v];
+                            var s = '<b style="color:' + t[0] + '">' + t[1] + '</b>';
+                            if (r.get('refCommande')) {
+                                s += ' : commande ' + Ext.String.htmlEncode(r.get('refCommande'));
+                            }
+                            if (r.get('raison')) {
+                                s += ' : ' + Ext.String.htmlEncode(r.get('raison'));
+                            }
+                            m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(s.replace(/<[^>]+>/g, '')) + '"';
+                            return s;
+                        }}
+                ]
+            }, {
+                region: 'south', xtype: 'container', layout: {type: 'hbox', align: 'middle'}, padding: '8 10 8 10',
+                items: [
+                    {xtype: 'component', itemId: 'resumeBl', flex: 1, html: ''},
+                    {xtype: 'button', itemId: 'btnImporterBl', text: 'Importer les 0 BL', disabled: true, cls: 'btn-primary',
+                        margin: '0 8 0 0', handler: function (b) { me.importer(b); }},
+                    {xtype: 'button', itemId: 'btnFermerBl', text: 'Fermer', handler: function () { me.close(); }}
+                ]
+            }];
+        me.callParent();
+    },
+
+    champ: function (id) {
+        return this.down('#' + id);
+    },
+
+    vider: function () {
+        if (this.enCours) {
+            return;
+        }
+        this.store.removeAll();
+        this.analyse = null;
+        this.champ('resumeBl').update('');
+        this.majBouton();
+    },
+
+    /** Le fichier choisi, garde pour la creation (le champ peut etre vide apres l'envoi). */
+    fichierChoisi: function () {
+        var dom = this.champ('fichierBl').fileInputEl && this.champ('fichierBl').fileInputEl.dom;
+        return dom && dom.files && dom.files.length ? dom.files[0] : null;
+    },
+
+    donnees: function (f) {
+        var d = new FormData();
+        d.append('fichier', f, f.name);
+        d.append('modele', this.champ('modeleBl').getValue());
+        d.append('grossiste', this.champ('grossisteBl').getValue());
+        return d;
+    },
+
+    envoyer: function (route, donnees, suite) {
+        var me = this, x = new XMLHttpRequest();
+        x.open('POST', me.URL + route);
+        x.timeout = 1800000;
+        x.onload = function () {
+            me.setLoading(false);
+            var o = Ext.JSON.decode(x.responseText, true) || {};
+            if (x.status === 403) {
+                o = {success: false, msg: o.msg || 'Droit manquant : Import de BL en masse'};
+            }
+            suite(o);
+        };
+        x.onerror = x.ontimeout = function () {
+            me.setLoading(false);
+            suite({success: false, msg: 'Le serveur ne répond pas.'});
+        };
+        x.send(donnees);
+    },
+
+    analyser: function () {
+        var me = this, f = me.fichierChoisi();
+        if (!f || !me.champ('modeleBl').getValue() || !me.champ('grossisteBl').getValue()) {
+            me.champ('resumeBl').update('<span style="color:#b91c1c">Choisissez le fichier, le modèle et le grossiste.</span>');
+            return;
+        }
+        me.vider();
+        me.fichier = f;
+        me.setLoading('Analyse du fichier…');
+        me.envoyer('analyse', me.donnees(f), function (o) {
+            if (!o.success) {
+                var err = (o.erreurs || []).slice(0, 10).map(function (e) {
+                    return (e.ligne ? 'ligne ' + e.ligne + ' : ' : '') + Ext.String.htmlEncode(e.msg);
+                }).join('<br>');
+                me.champ('resumeBl').update('<span style="color:#b91c1c"><b>' + Ext.String.htmlEncode(o.msg || 'Analyse impossible.')
+                        + '</b>' + (err ? '<br>' + err : '') + ((o.nbErreurs || 0) > 10 ? '<br>…' : '') + '</span>');
+                return;
+            }
+            me.analyse = o;
+            me.store.loadData((o.bls || []).map(function (b) {
+                return Ext.apply({coche: b.etat === 'A_IMPORTER'}, b);
+            }));
+            me.champ('resumeBl').update(o.nbBl + ' BL, ' + o.nbLignes + ' lignes, ' + Ext.util.Format.number(o.unites, '0,000')
+                    + ' unités, ' + Ext.util.Format.number(o.montantHt, '0,000') + ' HT');
+            me.majBouton();
+        });
+    },
+
+    coches: function () {
+        var l = [];
+        this.store.each(function (r) {
+            if (r.get('coche') && r.get('etat') === 'A_IMPORTER' && !r.get('resultat')) {
+                l.push(r.get('numero'));
+            }
+        });
+        return l;
+    },
+
+    majBouton: function () {
+        var b = this.champ('btnImporterBl'), n = this.coches().length;
+        if (!b || this.enCours) {
+            return;
+        }
+        b.setText('Importer les ' + n + ' BL');
+        b.setDisabled(!this.analyse || n === 0);
+    },
+
+    importer: function (b) {
+        var me = this, numeros = me.coches();
+        if (!numeros.length || !me.fichier || me.enCours) {
+            return;
+        }
+        PrestigeConfirmation.bouton(b, 'Confirmer : importer ' + numeros.length + ' BL ?', function () {
+            /* grise des le clic de confirmation : un double clic n'envoie qu'une fois */
+            me.enCours = true;
+            b.disable();
+            b.setText('Import en cours…');
+            me.champ('btnAnalyserBl').disable();
+            var d = me.donnees(me.fichier);
+            d.append('numeros', Ext.JSON.encode(numeros));
+            me.setLoading('Import de ' + numeros.length + ' BL…');
+            me.envoyer('creation', d, function (o) {
+                me.enCours = false;
+                me.champ('btnAnalyserBl').enable();
+                if (!o.success) {
+                    me.champ('resumeBl').update('<span style="color:#b91c1c"><b>' + Ext.String.htmlEncode(o.msg || 'Import impossible.') + '</b></span>');
+                    me.majBouton();
+                    return;
+                }
+                Ext.each(o.bilan || [], function (r) {
+                    var rec = me.store.findRecord('numero', r.numero, 0, false, true, true);
+                    if (rec) {
+                        rec.set({resultat: r.resultat, raison: r.raison || '', refCommande: r.refCommande || '', coche: false});
+                        rec.commit();
+                    }
+                });
+                me.champ('resumeBl').update('<b>Bilan :</b> ' + o.importes + ' importé(s), ' + o.ignores + ' ignoré(s), '
+                        + '<span style="color:' + (o.echecs ? '#b91c1c' : 'inherit') + '">' + o.echecs + ' en échec</span>.'
+                        + ' Créez ensuite chaque bon de livraison depuis la liste : le numéro est proposé.');
+                me.majBouton();
+                var g = Ext.getCmp('OderGrid');
+                if (g) {
+                    g.getStore().load();
+                }
+            });
+        });
+    }
+});
