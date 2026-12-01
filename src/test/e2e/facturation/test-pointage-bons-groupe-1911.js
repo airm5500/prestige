@@ -5,7 +5,7 @@
  * Attendu : sans organisme ni groupe, « Actualiser » dit « Choisissez un organisme ou un groupe » et signale le champ ;
  * période inversée : message ; Entrée dans une date relance la liste ; nouveau filtre « Groupe » : les bons de chaque
  * organisme du groupe, l'un après l'autre (un bandeau par organisme), compteurs du groupe = somme des organismes ;
- * un clic sur un bon passe sur son organisme et ouvre sa fiche (le pointage reste par organisme).
+ * un clic sur un bon ouvre sa fiche a droite, le groupe reste (retour du 01/12 ; avant : passage sur son organisme).
  *
  * Jeu d'essai (retiré à la fin) : groupe d'essai avec les organismes PGA (2 bons) et PGC (3 bons), PGB hors groupe
  * (1 bon) ; quantités et produits différents.
@@ -15,7 +15,8 @@
  *    l'ordre des organismes ; PGB absent ; bandeaux par organisme ;
  *  - cohérence : compteurs du groupe = somme des compteurs des organismes ;
  *  - délai de la liste du groupe sous le plafond ;
- *  - clic sur un bon de PGC : organisme PGC choisi, groupe vidé, fiche du bon ouverte ;
+ *  - retour du 01/12 : clic sur un bon de PGC : fiche du bon a droite, le groupe et sa liste restent ; clic sur un bon
+ *    de PGA ensuite : sa fiche ; boutons « Corriger » cliquables, souris sur la barre de defilement de la liste ;
  *  - bilan : rien n'est écrit (aucun pointage) ; aucune fenêtre surgissante, aucune erreur JavaScript.
  * Lancement seul : node src/test/e2e/facturation/test-pointage-bons-groupe-1911.js
  */
@@ -133,14 +134,62 @@ const bonsEnBase = (tp) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(t.str_REF_BON, '
       (lG.data || []).length + ' / ' + ((lA.data || []).length + (lC.data || []).length));
     ok('Groupe : les actions propres à un organisme sont grisées (annonces, relevé, délai, Excel, PDF)', g.actifs.length === 0, g.actifs.join(', '));
 
-    /* 4. clic sur un bon de PGC : passe sur PGC et ouvre la fiche */
-    const ligne = p.locator('.x-grid-row').filter({ visible: true, hasText: 'PGC-2' }).first();
-    await ligne.click();
-    await p.waitForFunction((x) => { const c = Ext.ComponentQuery.query(x)[0]; return c.fiche && c.fiche.bon && c.fiche.bon.bon === 'PGC-2'; }, P, { timeout: 30000 });
-    await charge();
-    const f = await p.evaluate((x) => { const c = Ext.ComponentQuery.query(x)[0];
-      return { organisme: c.down('#ptOrganisme').getValue(), groupe: c.down('#ptGroupeFiltre').getValue(), bon: c.fiche.bon.bon, lignes: c.store.getCount() }; }, P);
-    ok('Clic sur PGC-2 : organisme PGC choisi, groupe vidé, fiche du bon ouverte', f.organisme === TPC && !f.groupe && f.bon === 'PGC-2' && f.lignes === 3, JSON.stringify(f));
+    /* 4. retour du 01/12 : clic sur un bon de PGC -> sa fiche a droite ; le groupe et sa liste restent (avant : PGC
+     * choisi, groupe vide, liste reduite a PGC) */
+    const fiche = async (bon) => {
+      /* clic sur la cellule du n° de bon : la premiere ligne d'un groupe porte aussi son bandeau (un clic au milieu
+       * de l'ensemble replierait le groupe) */
+      const ligne = p.locator('.x-grid-cell').filter({ visible: true, hasText: new RegExp('^' + bon + '$') }).first();
+      await ligne.click();
+      await p.waitForFunction(([x, n]) => { const c = Ext.ComponentQuery.query(x)[0]; return c.fiche && c.fiche.bon && c.fiche.bon.bon === n; }, [P, bon], { timeout: 30000 });
+      await charge();
+      return p.evaluate((x) => { const c = Ext.ComponentQuery.query(x)[0];
+        return { organisme: c.down('#ptOrganisme').getValue(), groupe: c.down('#ptGroupeFiltre').getValue(), bon: c.fiche.bon.bon, part: c.fiche.bon.part,
+          lignes: c.store.getCount(), bandeaux: c.grille.getEl().dom.querySelectorAll('.x-grid-group-title').length,
+          titre: c.panneau.title, conforme: !c.down('#ptConforme').isDisabled() }; }, P);
+    };
+    let f = await fiche('PGC-2');
+    ok('Clic sur PGC-2 : fiche du bon ouverte à droite, groupe gardé (liste des 5 bons, 2 bandeaux), organisme non imposé',
+      f.bon === 'PGC-2' && String(f.groupe) === String(groupeId) && !f.organisme && f.lignes === 5 && f.bandeaux === 2 && /PGC-2/.test(f.titre) && f.conforme, JSON.stringify(f));
+    const partC2 = baseC.split(',').find((x) => x.startsWith('PGC-2=')).split('=')[1];
+    ok('Rapprochement : part de la fiche = part de la liste = base (PGC-2)', String(f.part) === partC2 && g.lignes.some((l) => l[1] === 'PGC-2' && String(l[2]) === partC2), f.part + ' / ' + partC2);
+    f = await fiche('PGA-1');
+    ok('Puis clic sur PGA-1 (autre organisme du groupe) : sa fiche, groupe toujours gardé', f.bon === 'PGA-1' && String(f.groupe) === String(groupeId) && f.lignes === 5, JSON.stringify(f));
+    /* boutons « Corriger » entiers et cliquables, souris sur la barre de defilement de la liste (image 41) */
+    const boutons = async () => p.evaluate((x) => { const c = Ext.ComponentQuery.query(x)[0];
+      return ['#ptModifClient', '#ptModifVente', '#ptConforme'].map((id) => { const b = c.down(id), r = b.getEl().dom.getBoundingClientRect();
+        const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { id, dessus: !!el && b.getEl().dom.contains(el), entier: r.width > 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight }; }); }, P);
+    const zone = await p.evaluate((x) => { const r = Ext.ComponentQuery.query(x)[0].grille.getEl().dom.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 6 }; }, P);
+    await p.mouse.move(zone.x, zone.y);
+    await p.waitForTimeout(600);
+    let bt = await boutons();
+    ok('Souris sur la barre de défilement de la liste : boutons « Corriger » et « Conforme » visibles et cliquables', bt.every((x) => x.dessus && x.entier), JSON.stringify(bt));
+    await p.mouse.down(); await p.mouse.up();
+    await p.waitForTimeout(600);
+    bt = await boutons();
+    ok('Clic sur la barre de défilement de la liste : boutons toujours visibles et cliquables', bt.every((x) => x.dessus && x.entier), JSON.stringify(bt));
+    /* image 41, aux tailles d'ecran des postes : la barre de defilement flottante de la liste ne deborde jamais sur la
+     * fiche (boutons « Corriger », « Conforme »), au survol comme au clic, au bas de la liste et a hauteur des boutons */
+    for (const [w, h] of [[1366, 768], [1280, 600]]) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(700);
+      const geo = await p.evaluate((x) => { const c = Ext.ComponentQuery.query(x)[0], g = c.grille.getEl().dom.getBoundingClientRect(), f = c.panneau.getEl().dom.getBoundingClientRect();
+        const b = c.down('#ptModifClient').getEl().dom.getBoundingClientRect();
+        return { bas: { x: g.left + g.width / 2, y: g.bottom - 6 }, hauteurBoutons: { x: g.right - 30, y: Math.min(g.bottom - 4, b.top + b.height / 2) }, fiche: { l: f.left } }; }, P);
+      const resultats = [];
+      for (const [nom, pt] of [['bas de la liste', geo.bas], ['à hauteur des boutons', geo.hauteurBoutons]]) {
+        await p.mouse.move(pt.x, pt.y); await p.waitForTimeout(500);
+        const survol = await boutons();
+        await p.mouse.down(); await p.mouse.up(); await p.waitForTimeout(500);
+        const clic = await boutons();
+        const barre = await p.evaluate(() => Array.from(document.querySelectorAll('.pbh-barre')).filter((e) => e.offsetWidth > 0).map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; }));
+        resultats.push({ nom, survol: survol.every((x) => x.dessus && x.entier), clic: clic.every((x) => x.dessus && x.entier), barre: barre.every((r) => r.r <= geo.fiche.l + 1), detail: barre });
+      }
+      ok(w + ' × ' + h + ' : survol et clic sur le bas de la liste : boutons de la fiche visibles et cliquables, barre flottante jamais sur la fiche',
+        resultats.every((r) => r.survol && r.clic && r.barre), JSON.stringify(resultats));
+    }
+    await p.setViewportSize({ width: 1500, height: 900 });
 
     ok('Bilan : aucun pointage écrit', pointages() === avant, avant + ' -> ' + pointages());
     ok('Aucune fenêtre surgissante', await p.evaluate(() => !Ext.ComponentQuery.query('messagebox, window').some((w) => w.isVisible() && w.modal)));

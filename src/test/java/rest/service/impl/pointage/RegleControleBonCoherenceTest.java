@@ -108,7 +108,8 @@ class RegleControleBonCoherenceTest {
             Integer b = r.nextInt(10) == 0 ? null : Integer.valueOf(r.nextInt(101));
             Integer k = r.nextInt(10) == 0 ? null : r.nextInt(3) == 0 ? b : Integer.valueOf(r.nextInt(101));
             Niveau n = RegleControleBon.taux(b, k).niveau;
-            assertEquals(b == null ? Niveau.ALERTE : k == null ? Niveau.INFO : b.equals(k) ? Niveau.OK : Niveau.ALERTE,
+            /* retour du 01/12 : taux different du contrat = a comparer au papier, jamais une alerte */
+            assertEquals(b == null ? Niveau.ALERTE : k == null ? Niveau.INFO : b.equals(k) ? Niveau.OK : Niveau.INFO,
                     n);
 
             String mat = r.nextInt(6) == 0 ? (r.nextBoolean() ? null : "  ") : "M" + r.nextInt(1000);
@@ -123,7 +124,9 @@ class RegleControleBonCoherenceTest {
             int lignes = r.nextInt(5), diff = lignes == 0 ? 0 : r.nextInt(lignes + 1);
             assertEquals(lignes == 0 ? Niveau.ALERTE : Niveau.INFO, RegleControleBon.produits(lignes, diff).niveau);
         }
-        assertEquals("80 % ≠ contrat (70 %)", RegleControleBon.taux(80, 70).texte);
+        assertEquals("80 % saisi à la vente, contrat 70 % : à comparer au papier", RegleControleBon.taux(80, 70).texte);
+        assertEquals("Matricule 842789D52 sur 1 autre(s) fiche(s) client de cet organisme : doublon probable",
+                RegleControleBon.assure(" 842789D52 ", 1).texte);
     }
 
     @Test

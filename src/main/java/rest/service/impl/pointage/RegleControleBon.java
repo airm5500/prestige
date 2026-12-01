@@ -90,7 +90,12 @@ public final class RegleControleBon {
             return new Controle(TAUX, Niveau.INFO, tauxBon + " % (pas de contrat lisible)");
         }
         if (!tauxBon.equals(tauxContrat)) {
-            return new Controle(TAUX, Niveau.ALERTE, tauxBon + " % ≠ contrat (" + tauxContrat + " %)");
+            /*
+             * retour du 01/12 : le taux se choisit a la vente (bon du jour) ; un taux different du contrat n'est pas
+             * une anomalie en soi (plus de 1 000 bons par mois chez appaul) : il se compare au papier, sans alerte
+             */
+            return new Controle(TAUX, Niveau.INFO,
+                    tauxBon + " % saisi à la vente, contrat " + tauxContrat + " % : à comparer au papier");
         }
         return new Controle(TAUX, Niveau.OK, tauxBon + " % = contrat du client pour cet organisme");
     }
@@ -140,8 +145,9 @@ public final class RegleControleBon {
             return new Controle(ASSURE, Niveau.ALERTE, "Matricule vide");
         }
         if (autresClientsMemeMatricule > 0) {
-            return new Controle(ASSURE, Niveau.ALERTE, "Matricule " + matricule.trim() + " déjà pris par "
-                    + autresClientsMemeMatricule + " autre(s) client(s) de cet organisme");
+            /* retour du 01/12 : le plus souvent la meme personne saisie deux fois : on le dit */
+            return new Controle(ASSURE, Niveau.ALERTE, "Matricule " + matricule.trim() + " sur "
+                    + autresClientsMemeMatricule + " autre(s) fiche(s) client de cet organisme : doublon probable");
         }
         return new Controle(ASSURE, Niveau.OK, "Matricule " + matricule.trim());
     }

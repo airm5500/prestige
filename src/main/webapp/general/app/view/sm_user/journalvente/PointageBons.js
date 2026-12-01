@@ -259,11 +259,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                         me.ouvrirFacture(rec);
                         return;
                     }
-                    /* plan du 19/11, point 11 : en groupe, le pointage reste par organisme : on passe sur le sien */
-                    if (me.enGroupe) {
-                        me.basculerOrganisme(rec);
-                        return;
-                    }
+                    /* retour du 01/12 : en groupe, le clic affiche seulement la fiche du bon a droite ; le groupe et sa
+                     * liste restent (avant : l'organisme du bon remplacait le groupe dans le filtre) */
                     me.ouvrir(rec);
                 }
             }
@@ -344,7 +341,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
     /* demande du 15/11 : « Modifier » de « Ventes terminées » (verification, motif, ecran de vente) ; apres la
        modification ou son abandon, retour sur ce pointage et sur la fiche du bon */
     modifierVente: function (bouton) {
-        var me = this, b = me.fiche && me.fiche.bon, p = me.parametres();
+        /* retour du 01/12 : en groupe, les parametres de la fiche ouverte (organisme du bon) */
+        var me = this, b = me.fiche && me.fiche.bon, p = me.parametres() || me.ficheParametres;
         if (!b || !p) {
             return;
         }
@@ -519,6 +517,16 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
         var me = this, tp = me.down('#ptOrganisme').getValue(), d = me.down('#ptDebut').getValue(), f = me.down('#ptFin').getValue();
         if (!tp || !d || !f) {
             return null;
+        }
+        return {tiersPayantId: tp, dtStart: Ext.Date.format(d, 'Y-m-d'), dtEnd: Ext.Date.format(f, 'Y-m-d')};
+    },
+
+    /* retour du 01/12 : parametres de la fiche d'un bon ; en groupe, l'organisme du bon (le groupe reste choisi) */
+    parametresFiche: function (rec) {
+        var me = this, p = me.parametres(), d = me.down('#ptDebut').getValue(), f = me.down('#ptFin').getValue();
+        var tp = rec && rec.get ? rec.get('organismeId') : null;
+        if (p || !me.enGroupe || !tp || !d || !f) {
+            return p;
         }
         return {tiersPayantId: tp, dtStart: Ext.Date.format(d, 'Y-m-d'), dtEnd: Ext.Date.format(f, 'Y-m-d')};
     },
@@ -883,7 +891,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
     },
 
     ouvrir: function (rec, apres) {
-        var me = this, p = me.parametres();
+        var me = this, p = me.parametresFiche(rec);
+        me.ficheParametres = p;
         Ext.Ajax.request({url: '../api/v1/pointage-bons/fiche', method: 'GET', params: Ext.apply({id: rec.get('id')}, p),
             callback: function (o, ok, r) {
                 var d = ok ? Ext.decode(r.responseText, true) : null;
