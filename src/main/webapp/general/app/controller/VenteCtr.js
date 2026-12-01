@@ -4631,6 +4631,13 @@ Ext.define('testextjs.controller.VenteCtr', {
          */
         if (window.PrestigeSaisieVente && btn && vente && vente.lgPREENREGISTREMENTID
                 && me.getCategorie() !== 'COPY' && me.getCategorie() !== 'PREVENTE' && !(me.retourApres && me.retourApres.fenetreCmp)) {
+            /* retour du 01/12 : ecran vide (produit ajoute puis supprime) -> rien a mettre en attente ni a
+             * abandonner : la vente sans produit est retiree sans question et l'ecran est quitte */
+            if (me.venteVide()) {
+                window.PrestigeSaisieVente.retirerVide(vente.lgPREENREGISTREMENTID);
+                me.quitterVente();
+                return;
+            }
             window.PrestigeSaisieVente.choixRetour(btn, me.actionsSortie(function () {
                 me.quitterVente();
             }));
@@ -4659,6 +4666,10 @@ Ext.define('testextjs.controller.VenteCtr', {
         const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
         const credit = !!me.client && (typeVente === '2' || typeVente === '3');
         if (!produits && !credit) {
+            /* retour du 01/12 : vente vide laissee par un produit supprime -> retiree sans question */
+            if (id && me.venteVide()) {
+                window.PrestigeSaisieVente.retirerVide(id);
+            }
             return null;
         }
         if (!id) {
@@ -4674,6 +4685,16 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.resetAll();
             continuer();
         }, continuer)};
+    },
+    /* retour du 01/12 : vente ouverte sans produit (grille chargee et vide) ni client a credit ; le serveur
+     * revérifie qu'elle n'a aucun produit avant de la retirer */
+    venteVide: function () {
+        const me = this, id = me.current && me.current.lgPREENREGISTREMENTID;
+        const grille = me.getVnogrid && me.getVnogrid();
+        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+        const credit = !!me.client && (typeVente === '2' || typeVente === '3');
+        return !!id && !!grille && !grille.getStore().isLoading() && grille.getStore().getCount() === 0 && !credit
+                && !!window.PrestigeSaisieVente && !!window.PrestigeSaisieVente.retirerVide;
     },
     actionsSortie: function (apresAttente, apresAbandon) {
         const me = this, id = me.current && me.current.lgPREENREGISTREMENTID;

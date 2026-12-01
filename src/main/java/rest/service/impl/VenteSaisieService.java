@@ -332,6 +332,21 @@ public class VenteSaisieService {
         return appliquer(v, Geste.RETOUR_SUPPRIMER, a, tenue(v, a), null);
     }
 
+    /**
+     * Retour du 01/12 : écran de vente vide (produit ajouté puis supprimé) quitté par « Retour » ou par le menu : rien
+     * à mettre en attente, la vente sans produit est abandonnée sans question, comme par « Abandonner » (mêmes règles,
+     * geste tracé). Refusé si la vente a encore un produit en base (grille pas encore chargée, autre onglet).
+     */
+    public Reponse retirerVide(String venteId, Acteur a) {
+        Number lignes = (Number) em
+                .createNativeQuery("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = ?1")
+                .setParameter(1, venteId).getSingleResult();
+        if (lignes != null && lignes.longValue() > 0) {
+            return new Reponse(false, null, "La vente contient des produits.", false);
+        }
+        return retourSupprimer(venteId, a);
+    }
+
     /** Suppression depuis la liste « Ventes en attente » : tracée comme un abandon. */
     public Reponse supprimerAttente(String venteId, Acteur a) {
         Vente v = lire(venteId);
