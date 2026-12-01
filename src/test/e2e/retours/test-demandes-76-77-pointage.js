@@ -36,7 +36,9 @@ const U1 = 'E2E-P76-U', L1 = 'e2e-p76', M1 = 'E2e-P76-Mdp7', E1 = 'E2E-P76-EMP';
 const U2 = 'E2E-P77-U', L2 = 'e2e-p77', M2 = 'E2e-P77-Mdp7', E2 = 'E2E-P77-EMP';
 const ROLE_VENDEUR = q("SELECT lg_ROLE_ID FROM t_role WHERE str_NAME = 'Vendeur'");
 const JOURNAL = path.join(process.env.PAYARA_DOMAINE || 'D:/payara5/payara5/glassfish/domains/domain1', 'logs', 'server.log');
-const retirer = () => q(`DELETE FROM t_pointage WHERE employe_id IN ('${E1}', '${E2}'); DELETE FROM t_rh_badge WHERE employe_id IN ('${E1}', '${E2}');`
+/* references X-Client-Ref uniques a chaque passage, retirees a la fin : un second passage ne recoit jamais la reponse gardee du premier */
+const RUN = Date.now().toString(36);
+const retirer = () => q(`DELETE FROM mobile_client_ref WHERE ref LIKE 'e2e-p78-%'; DELETE FROM t_pointage WHERE employe_id IN ('${E1}', '${E2}'); DELETE FROM t_rh_badge WHERE employe_id IN ('${E1}', '${E2}');`
   + ` DELETE FROM t_mobile_terminal WHERE lg_USER_ID IN ('${U1}', '${U2}'); DELETE FROM t_badge_pin WHERE lg_USER_ID IN ('${U1}', '${U2}');`
   + ` DELETE FROM t_employe WHERE id IN ('${E1}', '${E2}'); DELETE FROM t_role_user WHERE lg_USER_ID IN ('${U1}', '${U2}');`
   + ` DELETE FROM t_event_log WHERE lg_USER_ID IN ('${U1}', '${U2}'); DELETE FROM t_user WHERE lg_USER_ID IN ('${U1}', '${U2}')`);
@@ -91,19 +93,19 @@ const retirer = () => q(`DELETE FROM t_pointage WHERE employe_id IN ('${E1}', '$
     const reculer = () => q(`UPDATE t_pointage SET horodatage = horodatage - INTERVAL 10 MINUTE WHERE employe_id = '${E1}'`);
     const codeQr = async () => ((await appel(adm, 'GET', '../api/v1/rh/mobile/code')).j || {}).code;
     const LONG = '  Sortie momentanée pour aller chercher une commande urgente chez le grossiste  ';
-    const p78a = await appel(p1, 'POST', '../api/v1/rh/moi/pointages', { sens: 'SORTIE', motif: 'Sortie momentanée', code: await codeQr() }, { 'X-Client-Ref': 'e2e-p78-1' });
+    const p78a = await appel(p1, 'POST', '../api/v1/rh/moi/pointages', { sens: 'SORTIE', motif: 'Sortie momentanée', code: await codeQr() }, { 'X-Client-Ref': 'e2e-p78-1-' + RUN });
     const ligne78 = () => q(`SELECT CONCAT_WS('|', sens, source, IFNULL(motif, '-')) FROM t_pointage WHERE employe_id = '${E1}' ORDER BY horodatage DESC LIMIT 1`);
     const l1 = ligne78();
     ok('78 : rh/moi/pointages avec motif : t_pointage.motif = « Sortie momentanée », sens SORTIE, source MOBILE', p78a.j && p78a.j.success === true && p78a.j.sens === 'SORTIE' && l1 === 'SORTIE|MOBILE|Sortie momentanée',
       JSON.stringify(p78a.j) + ' / ' + l1);
     reculer();
-    const p78b = await appel(p1, 'POST', '../api/v1/rh/moi/pointages', { sens: 'ENTREE', code: await codeQr() }, { 'X-Client-Ref': 'e2e-p78-2' });
+    const p78b = await appel(p1, 'POST', '../api/v1/rh/moi/pointages', { sens: 'ENTREE', code: await codeQr() }, { 'X-Client-Ref': 'e2e-p78-2-' + RUN });
     const l2 = ligne78();
     ok('78 : sans motif : rien ne change (motif vide, sens ENTREE)', p78b.j && p78b.j.success === true && l2 === 'ENTREE|MOBILE|-', JSON.stringify(p78b.j) + ' / ' + l2);
-    const trop = await appel(p1, 'POST', '../api/v1/rh/moi/pointages', { sens: 'SORTIE', motif: 'x', code: await codeQr() }, { 'X-Client-Ref': 'e2e-p78-3' });
+    const trop = await appel(p1, 'POST', '../api/v1/rh/moi/pointages', { sens: 'SORTIE', motif: 'x', code: await codeQr() }, { 'X-Client-Ref': 'e2e-p78-3-' + RUN });
     ok('78 : contrôle des 2 minutes inchangé, motif ou non', trop.j && trop.j.success === false && /deux minutes/.test(trop.j.message || ''), JSON.stringify(trop.j));
     reculer();
-    const rMob = await (await fetch(URL + 'api/v1/mobile/pointages', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (jeton.jeton || ''), 'X-Client-Ref': 'e2e-p78-4' },
+    const rMob = await (await fetch(URL + 'api/v1/mobile/pointages', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (jeton.jeton || ''), 'X-Client-Ref': 'e2e-p78-4-' + RUN },
       body: JSON.stringify({ sens: 'SORTIE', motif: LONG, code: await codeQr() }) })).json().catch(() => ({}));
     const l3 = ligne78();
     ok('78 : mobile/pointages : motif de plus de 60 caractères rogné (60 au plus, sans blanc de bord)', rMob.success === true && l3 === 'SORTIE|MOBILE|' + LONG.trim().slice(0, 60).trim(), JSON.stringify(rMob) + ' / ' + l3);
