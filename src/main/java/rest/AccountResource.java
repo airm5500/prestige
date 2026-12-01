@@ -311,8 +311,14 @@ public class AccountResource {
         HttpSession hs = request.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         JSONObject json = new JSONObject();
-        return Response.ok().entity(json.put("accountInfo", new JSONObject(this.userService.getAccount(tu))).toString())
-                .build();
+        rest.service.dto.AccountInfoDTO compte = this.userService.getAccount(tu);
+        if (compte == null) {
+            // J30-5 : base injoignable ; l'ecran reessaie au lieu d'afficher une erreur 500
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE).entity(json.put("success", false)
+                    .put("indisponible", true).put("msg", "Base de données momentanément injoignable").toString())
+                    .build();
+        }
+        return Response.ok().entity(json.put("accountInfo", new JSONObject(compte)).toString()).build();
     }
 
     @POST
