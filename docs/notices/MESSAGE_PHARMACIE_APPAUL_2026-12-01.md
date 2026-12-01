@@ -40,6 +40,9 @@ Nous installons une nouvelle version de Prestige à la pharmacie.
 - Le numéro du bon de livraison est lu dans le fichier du grossiste, et il est proposé à la création du BL.
 - Un fichier qui contient plusieurs bons de livraison peut s'importer en une fois : une commande par BL. Ce droit est
   donné par le super administrateur.
+- Le même bon peut être importé de nouveau : la commande en cours n'est pas définitive. Le numéro du BL n'est contrôlé
+  qu'à la création du BL, qui refuse un numéro déjà enregistré pour ce grossiste.
+- Les commandes importées peuvent devenir des BL en une seule fois (« Créer les BL importés »).
 
 **Autres changements**
 - **Avis clients** : vous pouvez modifier les textes de l'affiche. L'adresse reprend vos deux numéros de téléphone.
