@@ -171,8 +171,16 @@ Ext.define('testextjs.controller.App', {
         }
     }
     ,
-    inituserName: function () {
-
+    /*
+     * J30-5 (capitale, 30/11) : base injoignable un instant, user/account rendait 500 et l'ecran affichait le texte
+     * brut de l'erreur. Le serveur rend maintenant 503 dans ce cas : on reessaie en silence toutes les 3 s, 10 fois au
+     * plus (liaison coupee ou delai depasse aussi), puis on le dit en clair.
+     */
+    INIT_USER_ESSAIS: 10,
+    INIT_USER_PAUSE_MS: 3000,
+    inituserName: function (essai) {
+        const me = this;
+        const rang = essai || 1;
         Ext.Ajax.request({
             method: 'GET',
             headers: {'Content-Type': 'application/json'},
@@ -201,7 +209,17 @@ Ext.define('testextjs.controller.App', {
                 }
             },
             failure: function (response) {
-                Ext.MessageBox.alert('Error Message', response.responseText);
+                const statut = response ? response.status : 0;
+                const passager = statut === 503 || statut === 0 || statut === -1 || (response && response.timedout);
+                if (passager && rang < me.INIT_USER_ESSAIS) {
+                    Ext.defer(function () {
+                        me.inituserName(rang + 1);
+                    }, me.INIT_USER_PAUSE_MS);
+                    return;
+                }
+                Ext.MessageBox.alert('Compte', passager
+                        ? 'La base de données ne répond pas. Rechargez la page dans quelques instants.'
+                        : 'Lecture de votre compte impossible (erreur ' + statut + '). Rechargez la page.');
             }
         });
 

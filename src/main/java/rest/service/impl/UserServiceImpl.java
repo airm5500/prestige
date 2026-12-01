@@ -339,6 +339,15 @@ public class UserServiceImpl implements UserService {
         return lstTPrivilege;
     }
 
+    /** Premier profil actif de l'utilisateur, ou null ; une erreur de base remonte (contrairement a getTRoleUser). */
+    private TRoleUser lireProfilActif(String userId) {
+        List<TRoleUser> liens = getEm().createQuery(
+                "SELECT t FROM TRoleUser t WHERE t.lgUSERID.lgUSERID = ?1 AND t.lgUSERID.strSTATUT = ?2 AND t.lgROLEID.strSTATUT = ?2",
+                TRoleUser.class).setParameter(1, userId).setParameter(2, Constant.STATUT_ENABLE).setMaxResults(1)
+                .getResultList();
+        return liens.isEmpty() ? null : liens.get(0);
+    }
+
     @Override
     public AccountInfoDTO getAccount(TUser tu) {
 
@@ -353,8 +362,21 @@ public class UserServiceImpl implements UserService {
             retourTableauBord = true;
             roleName = "SYSTEM_USER";
         } else {
-            TRoleUser roleUser = this.getTRoleUser(tu.getLgUSERID());
-            TRole role = roleUser.getLgROLEID();
+            /*
+             * J30-5 (capitale, 30/11) : base injoignable (« Host blocked », pool plein). getTRoleUser avalait l'erreur
+             * et rendait null, d'ou une NullPointerException ici et un 500 a l'ecran. On lit le profil sans avaler
+             * l'erreur : base injoignable, on rend null (la ressource repond 503, l'ecran reessaie) ; aucun profil
+             * actif, profil vide et accueil par defaut.
+             */
+            TRoleUser roleUser;
+            try {
+                roleUser = lireProfilActif(tu.getLgUSERID());
+            } catch (javax.persistence.PersistenceException e) {
+                LOG.log(Level.WARNING, "Compte {0} : base injoignable ({1})",
+                        new Object[] { tu.getLgUSERID(), e.getMessage() });
+                return null;
+            }
+            TRole role = roleUser != null ? roleUser.getLgROLEID() : null;
 
             roleName = (role != null ? role.getStrDESIGNATION() : "");
 
