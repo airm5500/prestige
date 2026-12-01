@@ -114,7 +114,8 @@ const bandeau = (p) => p.evaluate(() => { const b = document.getElementById('psv
   } finally {
     retirerDeclencheur();
     if (sess) { await sess.b.close().catch(() => {}); }
-    if (vente) { exec("DELETE FROM vente_journal_saisie WHERE id > " + J0 + " AND vente_id = '" + vente + "'"); }
+    /* journal retire sans rompre la chaine (01/12) */
+    if (vente) { require('../outils/journal-saisie').retirer([vente]); }
     A.nettoyer();
     ok('Nettoyage : déclencheur et table d\'essai retirés', q("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = '" + TRG + "'") === '0'
       && q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + CTL + "'") === '0');
