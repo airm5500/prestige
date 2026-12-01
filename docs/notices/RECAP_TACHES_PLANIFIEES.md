@@ -83,7 +83,7 @@ où il sera allumé à leur heure.
 |---|---|---|---|
 | Calendrier et nettoyage | chaque nuit à 00:00 | mode serveur | oui, au démarrage |
 | Relevé journalier du stock et valorisation | chaque nuit à 00:05 | mode serveur + `KEY_VALORISATION_JOURNALIERE` = 1 (relevé) | oui, au démarrage |
-| Ventes en attente de la veille | chaque nuit à 00:10 | toujours | oui, 5 min après le démarrage |
+| Ventes en attente de la veille | chaque nuit à 00:10, puis à chaque heure et dix de 01:10 à 12:10 (fin de garde) | mode serveur | oui, 5 min après le démarrage |
 | Agrégats du pilotage | chaque nuit à 00:25 | mode serveur | oui, au démarrage |
 | Archivage PDF de la valorisation | à 01:20 les 27, 28, 29, 30, 31, 1, 2 et 3 du mois | mode serveur + `KEY_VALORISATION_PDF_ACTIF` = 1 | oui, 5 min après le démarrage (voir limites) |
 | Reprise de l'historique de valorisation | chaque nuit à 01:30 | mode serveur | non (nuit suivante) |
@@ -257,11 +257,17 @@ section 10, incohérences).
 ### 4.1 Ventes en attente de la veille
 
 - **Classe** : `job.VenteAttenteExpiration`
-- **Horaire** : chaque nuit à 00:10.
+- **Horaire** : chaque nuit à 00:10, puis à chaque heure et dix de 01:10 à 12:10 (poste serveur seulement).
 - **Ce qu'elle fait** : les ventes mises en attente et jamais validées la veille sont tracées dans l'écran
   « Suppressions de vente » (avec leurs produits et quantités, opérateur « Systeme »), puis réellement supprimées.
   Seule la veille est traitée ; les ventes plus anciennes ne sont pas touchées.
-- **Conditions** : aucune. Pas de paramètre, et pas de contrôle du mode serveur.
+- **Garde de nuit (01/12)** : une vente commencée ou mise en attente avant minuit reste reprenable jusqu'à la fin de
+  la garde (paramètre `VENTE_FIN_GARDE`, `06:10` par défaut ; `00:00` = pas de garde, règle d'avant). Avant cette
+  heure, le « jour de vente » est encore la veille : la vente se rappelle par son ticket, figure dans la liste des
+  préventes, et la tâche ne la retire qu'au premier passage après la fin de garde. Une saisie encore active (signal
+  de l'écran de vente depuis moins de 2 minutes) n'est jamais retirée : elle l'est au passage suivant. Sans vente de
+  la veille, les passages du matin n'écrivent rien.
+- **Conditions** : mode serveur (depuis le 18/11). Paramètre `VENTE_FIN_GARDE`.
 - **Serveur éteint** : rattrapage 5 minutes après le démarrage si la tâche n'a pas tourné depuis 24 h.
 - **Vérifier** : écran « Suppressions de vente » ; `t_support_job_run`, code `VENTES_ATTENTE_EXPIREES` ; journal
   `Ventes en attente de la veille traitees : N`. Elle n'est **pas** dans la liste des tâches surveillées.
