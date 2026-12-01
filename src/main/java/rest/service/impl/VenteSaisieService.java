@@ -110,6 +110,14 @@ public class VenteSaisieService {
         }
     }
 
+    /** Fin de la garde de nuit (paramètre VENTE_FIN_GARDE, relu au plus une fois par minute). */
+    private java.time.LocalTime finGarde() {
+        return util.vente.JourVente.fin(() -> {
+            dal.TParameters p = em.find(dal.TParameters.class, util.vente.JourVente.CLE);
+            return p == null ? null : p.getStrVALUE();
+        });
+    }
+
     private static Integer entier(Object o) {
         return o instanceof Number ? ((Number) o).intValue() : null;
     }
@@ -118,11 +126,13 @@ public class VenteSaisieService {
         @SuppressWarnings("unchecked")
         List<Object[]> l = em
                 .createNativeQuery("SELECT p.etat_saisie, p.str_STATUT, p.lg_USER_ID, p.saisie_poste,"
-                        + " p.saisie_session, p.str_REF, p.lg_NATURE_VENTE_ID, DATE(p.dt_UPDATED) = ?2, p.int_PRICE,"
+                        + " p.saisie_session, p.str_REF, p.lg_NATURE_VENTE_ID, p.dt_UPDATED >= ?2, p.int_PRICE,"
                         + " (SELECT COUNT(*) FROM t_preenregistrement_detail d"
                         + "   WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID)"
                         + " FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID = ?1 FOR UPDATE")
-                .setParameter(1, venteId).setParameter(2, java.sql.Date.valueOf(maintenant().toLocalDate()))
+                /* garde de nuit (01/12) : « jour même » = jour de vente, la veille jusqu'à la fin de garde */
+                .setParameter(1, venteId)
+                .setParameter(2, Timestamp.valueOf(util.vente.JourVente.debut(maintenant(), finGarde())))
                 .getResultList();
         if (l.isEmpty()) {
             return null;

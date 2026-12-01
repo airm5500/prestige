@@ -49,6 +49,15 @@ const [FID, PU] = q("SELECT f.lg_FAMILLE_ID, f.int_PRICE FROM t_famille f JOIN t
     const msg = await texteMessage(p);
     if (msg) { await repondre(p, 'ok').catch(() => {}); }
     const chargee = await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr').current; return c && c.lgPREENREGISTREMENTID; });
+    if (chargee) {
+      /*
+       * 01/12 : une vente chargee est une saisie active, protegee ; comme au comptoir, elle est remise en attente par le
+       * bouton de l'ecran avant le scan suivant (sinon le menu « Ventes » reste sur la vente en cours)
+       */
+      await cliquer(p, 'doventemanager #contenu [xtype=toolbar] #btnStandBy');
+      const fin = Date.now() + 15000;
+      while (Date.now() < fin && q(`SELECT IFNULL(etat_saisie, '-') FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${chargee}'`) !== 'EN_ATTENTE') { await p.waitForTimeout(500); }
+    }
     return { chargee, msg };
   };
   try {

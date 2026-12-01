@@ -66,14 +66,7 @@ public class VenteAttenteExpiration {
         if (!appConfig.isServerMode()) {
             return; // retour du 18/11 : travail sur toute la base, fait une seule fois, sur le poste serveur
         }
-        try {
-            int traitees = salesStatsService.supprimerVentesAttenteExpirees();
-            LOG.log(Level.INFO, "Ventes en attente de la veille traitees : {0}", traitees);
-            supportEventService.recordJobRun(CODE_JOB);
-        } catch (Exception e) {
-            // Un echec ici ne doit pas empecher les autres traitements de la nuit.
-            LOG.log(Level.SEVERE, "traitement des ventes en attente de la veille", e);
-        }
+        expirer();
         /*
          * demande du 29/11 : nettoyage du journal des ventes en saisie, APRES l'expiration (les ventes expirees y ont
          * leur geste EXPIRER et sont gardees) ; tache de fond, par paquets
@@ -82,6 +75,30 @@ public class VenteAttenteExpiration {
             journalSaisieNettoyage.lancer();
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "nettoyage du journal des ventes en saisie", e);
+        }
+    }
+
+    /**
+     * Garde de nuit (demande du 01/12) : une vente commencee avant minuit reste reprenable jusqu'a la fin de la garde
+     * (VENTE_FIN_GARDE, 06:10 par defaut). Le passage de 00:10 ne retire donc rien de la veille tant que la garde dure
+     * ; ces passages-ci, a chaque heure et dix de la matinee, retirent les ventes de la veille une fois la garde finie.
+     * Une requete legere sur le poste serveur ; sans vente de la veille, rien n'est ecrit.
+     */
+    @Schedule(hour = "1-12", minute = "10", second = "0", persistent = false)
+    public void apresLaGarde() {
+        if (appConfig.isServerMode()) {
+            expirer();
+        }
+    }
+
+    private void expirer() {
+        try {
+            int traitees = salesStatsService.supprimerVentesAttenteExpirees();
+            LOG.log(Level.INFO, "Ventes en attente de la veille traitees : {0}", traitees);
+            supportEventService.recordJobRun(CODE_JOB);
+        } catch (Exception e) {
+            // Un echec ici ne doit pas empecher les autres traitements de la nuit.
+            LOG.log(Level.SEVERE, "traitement des ventes en attente de la veille", e);
         }
     }
 }

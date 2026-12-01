@@ -96,7 +96,8 @@ class RattrapageQuotidienTest {
     private static LocalTime heureDu(Class<?> c) {
         for (Method m : c.getDeclaredMethods()) {
             Schedule s = m.getAnnotation(Schedule.class);
-            if (s != null) {
+            /* garde de nuit (01/12) : les passages repetes de la matinee (heure « 1-12 ») ne sont pas le quotidien */
+            if (s != null && s.hour().matches("\\d+")) {
                 return LocalTime.of(Integer.parseInt(s.hour()), Integer.parseInt(s.minute()));
             }
         }

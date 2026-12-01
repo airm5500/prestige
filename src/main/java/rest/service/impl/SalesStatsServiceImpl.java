@@ -151,7 +151,8 @@ public class SalesStatsServiceImpl implements SalesStatsService {
              * une vente sans état (d'avant la mise à jour, ou d'un autre chemin) reste visible comme avant
              */
             + " AND (p.etat_saisie IS NULL OR p.etat_saisie = 'EN_ATTENTE')"
-            + " AND p.dt_UPDATED >= CURDATE() AND p.dt_UPDATED < CURDATE() + INTERVAL 1 DAY ";
+            /* garde de nuit (01/12) : depuis le début du jour de vente (la veille jusqu'à la fin de garde) */
+            + " AND p.dt_UPDATED >= {debut_jour} AND p.dt_UPDATED < CURDATE() + INTERVAL 1 DAY ";
     private static final String VENTE_SQL = "SELECT {distinct} p.lg_PREENREGISTREMENT_ID as lgPREENREGISTREMENTID,p.str_REF as strREF,p.str_REF_TICKET as strREFTICKET,p.int_PRICE as intPRICE,p.int_CUST_PART as intCUSTPART,p.int_PRICE_REMISE as intPRICEREMISE,p.str_STATUT as strSTATUT,p.dt_CREATED as dtCREATED, p.dt_UPDATED as dtUPDATED,p.str_TYPE_VENTE as strTYPEVENTE,p.b_IS_AVOIR as avoir,p.b_IS_CANCEL as cancel,p.b_WITHOUT_BON as sansbon, p.lg_TYPE_VENTE_ID as lgTYPEVENTEID,p.copy as copy,"
             /*
              * Montant differe encore du sur la vente. Il vit dans t_preenregistrement_compte_client, une ligne par
@@ -761,14 +762,29 @@ public class SalesStatsServiceImpl implements SalesStatsService {
     public int supprimerVentesAttenteExpirees() {
         int traitees = 0;
         try {
-            java.time.LocalDate aujourdhui = java.time.LocalDate.now();
-            java.time.LocalDate debut = debutAttentesExpirees(dernierPassageAttentes(), aujourdhui);
+            /*
+             * garde de nuit (01/12) : « aujourd'hui » est le jour de vente ; avant la fin de garde, la veille n'est pas
+             * encore passée et ses ventes restent reprenables
+             */
+            java.time.LocalTime fin = finGarde();
+            java.time.LocalDate aujourdhui = util.vente.JourVente.jour(java.time.LocalDateTime.now(), fin);
+            java.time.LocalDate dernier = dernierPassageAttentes(fin);
+            java.time.LocalDate debut = debutAttentesExpirees(dernier, aujourdhui);
+            /* une saisie encore active au passage précédent a été gardée : elle est reprise au passage suivant */
+            if (dernier != null && debut.isAfter(aujourdhui.minusDays(2))) {
+                debut = aujourdhui.minusDays(2);
+            }
             @SuppressWarnings("unchecked")
             List<String> ids = getEntityManager()
                     .createNativeQuery("SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p"
                             + " WHERE p.str_STATUT IN (?1)" + VENTE_ATTENTE_CONDITIONS
                             // Seule difference avec l'ecran : les jours passes non traites au lieu du jour courant.
-                            + " AND p.dt_UPDATED >= ?2 AND p.dt_UPDATED < ?3")
+                            + " AND p.dt_UPDATED >= ?2 AND p.dt_UPDATED < ?3"
+                            /*
+                             * garde de nuit (01/12) : jamais une saisie encore active (signal de l'écran de vente
+                             * depuis moins de 2 minutes, colonnes déjà tenues par la saisie : rien de plus à la caisse)
+                             */
+                            + " AND NOT (p.etat_saisie = 'EN_COURS' AND p.saisie_signal >= NOW() - INTERVAL 2 MINUTE)")
                     .setParameter(1, STATUTS_VENTE_ATTENTE).setParameter(2, java.sql.Date.valueOf(debut))
                     .setParameter(3, java.sql.Date.valueOf(aujourdhui)).getResultList();
             for (String venteId : ids) {
@@ -814,14 +830,28 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         return d.isAfter(veille) ? veille : d;
     }
 
-    private java.time.LocalDate dernierPassageAttentes() {
+    /** Fin de la garde de nuit (paramètre VENTE_FIN_GARDE, relu au plus une fois par minute). */
+    private java.time.LocalTime finGarde() {
+        return util.vente.JourVente.fin(() -> {
+            dal.TParameters p = getEntityManager().find(dal.TParameters.class, util.vente.JourVente.CLE);
+            return p == null ? null : p.getStrVALUE();
+        });
+    }
+
+    /** Jour de vente du dernier passage (un passage de 00:10 traite le jour de vente de la veille). */
+    private java.time.LocalDate dernierPassageAttentes(java.time.LocalTime fin) {
+        java.time.LocalDateTime t = dernierPassageAttentesInstant();
+        return t == null ? null : util.vente.JourVente.jour(t, fin);
+    }
+
+    private java.time.LocalDateTime dernierPassageAttentesInstant() {
         try {
             List<?> l = getEntityManager()
                     .createNativeQuery(
                             "SELECT last_run_at FROM t_support_job_run WHERE code = 'VENTES_ATTENTE_EXPIREES'")
                     .getResultList();
             Object o = l.isEmpty() ? null : l.get(0);
-            return o instanceof java.sql.Timestamp ? ((java.sql.Timestamp) o).toLocalDateTime().toLocalDate() : null;
+            return o instanceof java.sql.Timestamp ? ((java.sql.Timestamp) o).toLocalDateTime() : null;
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "dernier passage des ventes en attente", e);
             return null;
@@ -3171,7 +3201,8 @@ public class SalesStatsServiceImpl implements SalesStatsService {
 
     private String buildPreVentesQuery(SalesStatsParams params) {
 
-        String query = PREVENTE_SQL.replace("{user_join}", "");
+        String query = PREVENTE_SQL.replace("{user_join}", "").replace("{debut_jour}",
+                util.vente.JourVente.debutSql(finGarde()));
 
         /* parametres numerotes a la suite de ?1 (statuts), sans trou : Hibernate l'exige */
         int n = 2;
