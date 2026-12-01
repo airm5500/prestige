@@ -189,12 +189,17 @@ public class CommandeServiceImpl implements CommandeService {
      * aussi les lignes sans aucun lot. Sans avecEcart, une ligne sans lot reste entree a la quantite commandee
      * (comportement du poste inchange).
      */
-    private List<String> produitsNonSaisis(TBonLivraison bonLivraison, List<TBonLivraisonDetail> lignes,
+    private List<String> produitsNonSaisis(Map<String, List<TLot>> lotsLus, List<TBonLivraisonDetail> lignes,
             boolean avecEcart) {
         List<String> out = new ArrayList<>();
         for (TBonLivraisonDetail bn : lignes) {
             TFamille f = bn.getLgFAMILLEID();
-            List<TLot> lots = getLot(f.getLgFAMILLEID(), bonLivraison);
+            /*
+             * demande du 01/12 (validation des BL crees en lot) : lots deja lus en une requete (lotsDuBon, memes
+             * conditions que la requete TLot.findByProduitBonRefEtGrossiste) ; avant, une requete par ligne : 400
+             * lectures pour un BL de 400 lignes.
+             */
+            List<TLot> lots = lotsLus.getOrDefault(f.getLgFAMILLEID(), List.of());
             int saisi = LotsBonLivraison.saisi(lots);
             if ((!lots.isEmpty() && saisi < bn.getIntQTECMDE()) || (avecEcart && lots.isEmpty())) {
                 out.add(f.getIntCIP() + " " + f.getStrNAME() + " (" + saisi + "/" + bn.getIntQTECMDE() + ")");
@@ -279,8 +284,8 @@ public class CommandeServiceImpl implements CommandeService {
             List<TBonLivraisonDetail> lstTBonLivraisonDetail = bonLivraisonDetail(id);
             /*
              * Chantier de performance du 13/11 : les lots du bon sont lus en UNE requete (avant : une requete par
-             * ligne, trois fois par ligne), puis regroupes par produit. Memes conditions que getLot (numero du BL,
-             * grossiste, lots actifs).
+             * ligne, trois fois par ligne), puis regroupes par produit. Memes conditions que
+             * TLot.findByProduitBonRefEtGrossiste (numero du BL, grossiste, lots actifs).
              */
             Map<String, List<TLot>> lotsLus = lotsDuBon(bonLivraison);
             if (modeRecu) {
@@ -294,7 +299,7 @@ public class CommandeServiceImpl implements CommandeService {
                 }
             }
             List<String> nonSaisis = modeRecu ? List.of()
-                    : produitsNonSaisis(bonLivraison, lstTBonLivraisonDetail, avecEcart);
+                    : produitsNonSaisis(lotsLus, lstTBonLivraisonDetail, avecEcart);
             if (!nonSaisis.isEmpty()) {
                 return json.put("success", false).put("code", Constant.CODE_PRODUITS_NON_SAISIS)
                         .put("produits", new JSONArray(nonSaisis))
@@ -350,6 +355,13 @@ public class CommandeServiceImpl implements CommandeService {
                     .collect(Collectors.toCollection(TreeSet::new));
             Map<String, TFamille> fiches = fichesSuivies(idsProduits);
             stocksDuBon = stocksAuRayon(idsProduits, user.getLgEMPLACEMENTID());
+            /*
+             * demande du 01/12 (validation des BL crees en lot) : les lignes, lues avant la transaction, etaient
+             * detachees ; merge relisait chaque ligne en base (une requete par ligne). Elles sont relues ici en une
+             * requete, suivies par la transaction ; l'ordre de la boucle reste celui de la premiere lecture.
+             */
+            Map<String, TBonLivraisonDetail> lignesSuivies = new HashMap<>();
+            bonLivraisonDetail(id).forEach(l -> lignesSuivies.put(l.getLgBONLIVRAISONDETAIL(), l));
             Boolean depuisBlvDuBon = null;
             JSONArray ugArray = new JSONArray();
             // Produits dont le stock rayon augmente : ils seront evalues APRES le commit, pour voir
@@ -357,7 +369,8 @@ public class CommandeServiceImpl implements CommandeService {
             Set<String> famillesEntreesEnStock = new java.util.LinkedHashSet<>();
             /* plan du 08/11, point 13 : produits reellement entres (quantite > 0), pour les ventes ratees */
             Set<String> produitsRecus = new java.util.LinkedHashSet<>();
-            for (TBonLivraisonDetail bn : lstTBonLivraisonDetail) {
+            for (TBonLivraisonDetail lue : lstTBonLivraisonDetail) {
+                final TBonLivraisonDetail bn = lignesSuivies.getOrDefault(lue.getLgBONLIVRAISONDETAIL(), lue);
                 TFamille suivie = fiches.get(bn.getLgFAMILLEID().getLgFAMILLEID());
                 final TFamille oFamille = suivie != null ? suivie : this.getEm().merge(bn.getLgFAMILLEID());
                 List<TLot> lots = new ArrayList<>(lotsDuBon.getOrDefault(oFamille.getLgFAMILLEID(), List.of()));
@@ -820,14 +833,15 @@ public class CommandeServiceImpl implements CommandeService {
     }
 
     /**
-     * Lots actifs du bon (son numero ET son grossiste), par produit, en une requete : memes conditions que
-     * {@link #getLot}. Chantier de performance du 13/11.
+     * Lots actifs du bon (son numero ET son grossiste), par produit, en une requete : memes conditions que la requete
+     * nommee TLot.findByProduitBonRefEtGrossiste. Chantier de performance du 13/11.
      */
     private Map<String, List<TLot>> lotsDuBon(TBonLivraison bon) {
         Map<String, List<TLot>> parProduit = new HashMap<>();
         try {
             List<TLot> lots = em
-                    .createQuery("SELECT t FROM TLot t WHERE t.strREFLIVRAISON = :ref"
+                    /* demande du 01/12 : la fiche avec le lot (avant : une requete de fiche par lot) */
+                    .createQuery("SELECT t FROM TLot t JOIN FETCH t.lgFAMILLEID WHERE t.strREFLIVRAISON = :ref"
                             + " AND t.lgGROSSISTEID.lgGROSSISTEID = :grossiste", TLot.class)
                     .setParameter("ref", bon.getStrREFLIVRAISON())
                     .setParameter("grossiste", bon.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID())
@@ -1728,19 +1742,6 @@ public class CommandeServiceImpl implements CommandeService {
         }
     }
 
-    /** Lots du produit sur ce BL : son numero ET son grossiste (audit 06, EN-02). */
-    private List<TLot> getLot(String idProduit, TBonLivraison bon) {
-        try {
-            TypedQuery<TLot> query = em.createNamedQuery("TLot.findByProduitBonRefEtGrossiste", TLot.class);
-            query.setParameter("lgFAMILLEID", idProduit);
-            query.setParameter("strREFLIVRAISON", bon.getStrREFLIVRAISON());
-            query.setParameter("lgGROSSISTEID", bon.getLgORDERID().getLgGROSSISTEID().getLgGROSSISTEID());
-            return LotsBonLivraison.actifs(query.getResultList());
-        } catch (Exception e) {
-            return List.of();
-        }
-    }
-
     /** BL cree depuis un BLV PharmaML (audit 06, EN-03). */
     private boolean blvDuBon(TBonLivraison bon) {
         try {
@@ -1755,7 +1756,9 @@ public class CommandeServiceImpl implements CommandeService {
 
     private List<TBonLivraisonDetail> bonLivraisonDetail(String id) {
         try {
-            String query = "SELECT t FROM TBonLivraisonDetail t WHERE  t.lgBONLIVRAISONID.lgBONLIVRAISONID =?1";
+            /* demande du 01/12 : la fiche avec la ligne (avant : une requete de fiche par ligne) */
+            String query = "SELECT t FROM TBonLivraisonDetail t LEFT JOIN FETCH t.lgFAMILLEID"
+                    + " WHERE t.lgBONLIVRAISONID.lgBONLIVRAISONID = ?1";
             TypedQuery<TBonLivraisonDetail> q = this.em.createQuery(query, TBonLivraisonDetail.class).setParameter(1,
                     id);
             return q.getResultList();

@@ -25,8 +25,8 @@ import javax.xml.bind.annotation.XmlRootElement;
  * @author Kobena
  */
 @Entity
-@Table(name = "HMvtProduit", indexes = { @Index(name = "HMvtProduit7", columnList = "mvtdate"),
-        @Index(name = "HMvtPkey", columnList = "pkey") })
+/* demande du 01/12 : HMvtPkey (pkey) retire par V7.6.56, double de l'index unique pkey_unq */
+@Table(name = "HMvtProduit", indexes = { @Index(name = "HMvtProduit7", columnList = "mvtdate") })
 @XmlRootElement
 public class HMvtProduit implements Serializable {
 

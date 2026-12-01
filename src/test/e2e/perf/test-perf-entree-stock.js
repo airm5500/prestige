@@ -88,6 +88,16 @@ function creer(b) {
     + " WHERE r.ROUTINE_SCHEMA = DATABASE() AND r.ROUTINE_NAME = 'proc_indicateur_sugges'");
   const flyway = q("SELECT IFNULL(MAX(CONCAT_WS(' ', installed_on, success)), 'absent') FROM flyway_schema_history WHERE script = 'R__proc_indicateur_sugges.sql'");
   ok('Procédure de l\'indicateur à jour (variables du type des colonnes)', / \| 1 \| /.test(proc), 'paramètre | à jour | modifiée : ' + proc + ' ; Flyway : ' + flyway);
+  /*
+   * demande du 01/12 : chaque mouvement ecrit dans HMvtProduit met a jour chaque index ; aucun index ne doit en doubler
+   * un autre (pkey couvert par l'index unique pkey_unq, produit par les index qui commencent par lg_FAMILLE_ID).
+   */
+  const idx = q("SELECT GROUP_CONCAT(CONCAT(INDEX_NAME, ':', NON_UNIQUE, ':', cols) ORDER BY INDEX_NAME SEPARATOR ' ') FROM (SELECT INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) cols"
+    + " FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hmvtproduit' GROUP BY INDEX_NAME, NON_UNIQUE) x");
+  const lesIdx = idx.split(' ').map((x) => x.split(':'));
+  const doublons = lesIdx.filter(([n, u, c]) => n !== 'PRIMARY' && lesIdx.some(([n2, u2, c2]) => n2 !== n && n2 !== 'PRIMARY'
+    && (c2 === c ? (u2 === '0' && u === '1') || (u2 === u && n2 < n) : u === '1' && c2.startsWith(c + ','))));
+  ok('Index de HMvtProduit : aucun index couvert par un autre', doublons.length === 0, doublons.map((d) => d.join(':')).join(' ') + ' / ' + idx);
   for (let i = 1; i <= ESSAIS; i++) { BONS.push(bon(i)); }
   remettre();
   sauver();
@@ -158,6 +168,7 @@ function creer(b) {
       if (!await attendreMessage(p, 'UNITÉS GRATUITES', 20000)) { throw new Error('question des unités gratuites absente'); }
       await repondre(p, 'yes');
       if (!await attendreMessage(p, "Confirmer l'entrée en stock", 20000)) { throw new Error('confirmation absente'); }
+      const lectures0 = Number(q("SHOW GLOBAL STATUS LIKE 'Com_select'").split(/\s+/)[1]);
       t0 = Date.now();
       await repondre(p, 'yes');
       /* un produit du bon peut avoir un avoir client ouvert : la fenetre « Produits en avoir » passe alors d'abord
@@ -165,6 +176,8 @@ function creer(b) {
       await p.waitForFunction(() => Ext.ComponentQuery.query('avoirsbonfenetre').length > 0
         || Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /impression des entrées/.test(m.el.dom.textContent)), null, { timeout: 600000 }).catch(() => {});
       const validation = Date.now() - t0;
+      /* demande du 01/12 : lectures SQL du serveur pendant l'entree (compteur global : les autres postes s'y ajoutent) */
+      const lectures = Number(q("SHOW GLOBAL STATUS LIKE 'Com_select'").split(/\s+/)[1]) - lectures0;
       if (await p.evaluate(() => Ext.ComponentQuery.query('avoirsbonfenetre').length > 0)) {
         await p.waitForFunction(() => /vc-tableau|vc-vide/.test(Ext.ComponentQuery.query('avoirsbonfenetre')[0].getEl().dom.innerHTML), null, { timeout: 60000 });
         await p.click('.vc-pied [data-action=fermer]');
@@ -179,7 +192,7 @@ function creer(b) {
       await repondre(p, 'no');
       await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('bonlivraisonmanager')[0]; return g && g.isVisible(true); }, null, { timeout: 120000 });
       const retour = (await calme(120000)) - t0;
-      const m = { bon: x.BL, liste, detail, validation, serveur, retour, lents: appelsValidation };
+      const m = { bon: x.BL, liste, detail, validation, serveur, retour, lectures, lents: appelsValidation };
       mesures.push(m);
       console.log(JSON.stringify(m));
       const cloture = q(`SELECT CONCAT_WS('|', b.str_STATUT, (SELECT COUNT(*) FROM HMvtProduit h WHERE h.pkey LIKE '${x.BL}-D%'), (SELECT COUNT(*) FROM t_lot l WHERE l.str_REF_LIVRAISON = '${x.REF}'),`
@@ -188,6 +201,18 @@ function creer(b) {
     }
     mesures.forEach((m) => ok('Entrée en stock de ' + LIGNES + ' lignes (' + m.bon + ') : du « Oui » à la question suivante dans le budget', m.validation <= BUDGET_MS,
       m.validation + ' ms (validerbl ' + m.serveur + ' ms), budget ' + BUDGET_MS + ' ms ; liste ' + m.liste + ', détail ' + m.detail + ', retour ' + m.retour + (m.lents ? ' ; lents : ' + m.lents : '')));
+    /*
+     * demande du 01/12 (validation des BL crees en lot) : chaque ligne relisait sa fiche produit trois fois (lignes et
+     * lots lus sans leur fiche) et sa ligne une fois (merge d'une ligne detachee) : 9,1 lectures par ligne. Le
+     * compteur Com_select compte aussi les lectures des procedures : proc_indicateur_sugges, appelee a chaque lot
+     * (declencheur de t_warehouse), fait jusqu'a 4 comptages par ligne, gardes (indicateur de commande). Plafond :
+     * 150 + 7 par ligne. Le compteur est global : les autres bases du poste n'ajoutent que du bruit, on garde le
+     * plus petit des essais.
+     */
+    const PLAFOND_LECTURES = 150 + 7 * LIGNES;
+    const moinsDeLectures = Math.min(...mesures.map((m) => m.lectures));
+    ok("Lectures SQL pendant l'entrée de " + LIGNES + ' lignes : aucune fiche ni ligne relue une par une (au plus ' + PLAFOND_LECTURES + ')',
+      moinsDeLectures <= PLAFOND_LECTURES, moinsDeLectures + ' lectures (essais : ' + mesures.map((m) => m.lectures).join(', ') + ')');
     ok('Aucune erreur JavaScript', erreurs.length === 0, JSON.stringify(erreurs.slice(0, 3)));
   } catch (e) {
     ok('Le test va jusqu au bout', false, String(e && e.stack).slice(0, 600));
