@@ -329,14 +329,25 @@ public class UserServiceImpl implements UserService {
              * charges que pour un super administrateur, meme s'ils ont ete accordes a un autre profil : menus masques
              * (l'arbre du menu lit cette liste) et routes refusees (elles la verifient).
              */
-            if (!bll.userManagement.user.estSuperAdmin(oTUser)) {
-                lstTPrivilege.removeIf(
-                        p -> toolkits.parameters.commonparameter.PARAMETER_SYSTEM.equalsIgnoreCase(p.getStrTYPE()));
-            }
+            retirerDroitsSysteme(lstTPrivilege, bll.userManagement.user.estSuperAdmin(oTUser));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
         }
         return lstTPrivilege;
+    }
+
+    /**
+     * Retire de la liste les droits de type SYSTEME, sauf pour un super administrateur (retours du 25/10).
+     * <p>
+     * Exception (demande du 01/12, import de BL en masse) : P_IMPORT_BL_MASSE est de type SYSTEME pour que seul le
+     * super administrateur puisse l'accorder (RoleServiceImpl.refusAttribution), mais le profil a qui il l'accorde doit
+     * pouvoir importer : il reste donc dans la session.
+     */
+    static void retirerDroitsSysteme(List<TPrivilege> droits, boolean superAdmin) {
+        if (!superAdmin) {
+            droits.removeIf(p -> toolkits.parameters.commonparameter.PARAMETER_SYSTEM.equalsIgnoreCase(p.getStrTYPE())
+                    && !ImportBlMasseService.PRIVILEGE.equalsIgnoreCase(p.getStrNAME()));
+        }
     }
 
     /** Premier profil actif de l'utilisateur, ou null ; une erreur de base remonte (contrairement a getTRoleUser). */
