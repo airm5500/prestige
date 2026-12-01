@@ -58,6 +58,8 @@ public class PoolReparation {
     private volatile long derniereVerification, derniereReparation;
     private volatile int nombreReparations;
     private volatile boolean reparationActive = true;
+    /** Cause du dernier echec du pool (J30-3), null s'il sert. */
+    private volatile String derniereErreur;
     /** Incidents a publier dans le Centre de support : il ecrit par le pool, on attend qu'il fonctionne. */
     private final java.util.List<String[]> enAttente = new java.util.concurrent.CopyOnWriteArrayList<>();
 
@@ -119,8 +121,10 @@ public class PoolReparation {
         try (Connection c = dataSource.getConnection(); Statement st = c.createStatement()) {
             st.setQueryTimeout(10);
             st.execute("SELECT 1");
+            derniereErreur = null;
             return true;
         } catch (Exception e) {
+            derniereErreur = SupportPoolMonitor.causes(e);
             LOG.log(Level.WARNING, "Pool de connexions en echec : {0}",
                     e.getClass().getSimpleName() + " " + StringUtils.abbreviate(String.valueOf(e.getMessage()), 200));
             return false;
@@ -224,7 +228,7 @@ public class PoolReparation {
                 }
                 break;
             case SURVEILLER:
-                dernierEtat = "Pool en échec (" + echecs + " fois de suite)"
+                dernierEtat = "Pool en échec (" + echecs + " fois de suite)" + causeLisible(derniereErreur)
                         + (active ? "" : " - réparation désactivée");
                 break;
             case TROP_DE_REPARATIONS:
@@ -236,6 +240,7 @@ public class PoolReparation {
                 }
                 break;
             default:
+                String erreurAvant = derniereErreur;
                 boolean fait = viderLePool(nomDuPool());
                 long[] r = java.util.Arrays.copyOf(reparations, reparations.length + 1);
                 r[r.length - 1] = maintenant;
@@ -250,11 +255,8 @@ public class PoolReparation {
                 noter("pool-repare-" + LocalDate.now(), repare ? "WARN" : "ERROR",
                         repare ? "Pool de connexions repare automatiquement" : "Reparation automatique du pool echouee",
                         "MariaDB repondait sur " + hp[0] + ":" + hp[1] + " mais le pool refusait de servir depuis "
-                                + ECHECS_AVANT_REPARATION
-                                + " minutes (connexions mortes, par exemple apres un redemarrage de"
-                                + " MariaDB). Vidage du pool : " + (fait ? "fait" : "impossible")
-                                + ". Conseil : activer le"
-                                + " controle des connexions du pool (Stabilite du serveur > Reglages conseilles).");
+                                + ECHECS_AVANT_REPARATION + " minutes. " + raisonEchec(erreurAvant)
+                                + " Vidage du pool : " + (fait ? "fait" : "impossible") + ".");
                 break;
             }
         } catch (Exception e) {
@@ -279,6 +281,29 @@ public class PoolReparation {
         return "laborex_pool";
     }
 
+    /** « : cause » lisible d'un echec du pool, vide sans erreur connue (J30-3). */
+    static String causeLisible(String erreur) {
+        return erreur == null ? ""
+                : " : " + SupportPoolMonitor.evaluerEchec(0, erreur, java.util.Collections.emptyMap()).message
+                        .toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Explication d'un echec qui a declenche le vidage du pool (J30-3) : le texte d'avant parlait toujours de «
+     * connexions mortes », meme quand le pool avait perdu son mot de passe ou que MariaDB bloquait le poste.
+     */
+    static String raisonEchec(String erreur) {
+        if (erreur == null || "POOL_ECHEC"
+                .equals(SupportPoolMonitor.evaluerEchec(0, erreur, java.util.Collections.emptyMap()).code)) {
+            return "Cause probable : connexions mortes (par exemple apres un redemarrage de MariaDB). Conseil : activer"
+                    + " le controle des connexions du pool (Stabilite du serveur > Reglages conseilles)."
+                    + (erreur == null ? "" : " Erreur : " + erreur);
+        }
+        SupportPoolMonitor.Alerte a = SupportPoolMonitor.evaluerEchec(0, erreur, java.util.Collections.emptyMap());
+        return "Cause : " + a.message + ". " + StringUtils.substringBetween(a.detail, " ms.\n\n", "\n\nErreur : ")
+                + " Erreur : " + erreur;
+    }
+
     /** Temps pour obtenir et utiliser une connexion du pool (ms), -1 en cas d'echec. */
     public long tempsReponseMs() {
         long t = System.nanoTime();
@@ -295,6 +320,7 @@ public class PoolReparation {
         m.put("derniereReparation",
                 derniereReparation == 0 ? "" : new java.sql.Timestamp(derniereReparation).toString().substring(0, 19));
         m.put("reparationsDepuisDemarrage", nombreReparations);
+        m.put("derniereErreur", derniereErreur == null ? "" : derniereErreur);
         return m;
     }
 }
