@@ -91,7 +91,8 @@ class EtatsSaisieVenteCoherenceTest {
                             assertEquals(Etat.EN_COURS, e, k);
                             break;
                         case SIGNAL_RETROUVE:
-                            assertEquals(Etat.INTERROMPUE, e, k);
+                            // retour du 01/12 : aussi la vente retournée en attente par une coupure, même session
+                            assertTrue(e == Etat.INTERROMPUE || e == Etat.EN_ATTENTE, k);
                             assertTrue(c.tenueParCePoste && c.memeJour, k);
                             break;
                         case REPRENDRE_INTERROMPUE:
@@ -103,6 +104,10 @@ class EtatsSaisieVenteCoherenceTest {
                             // fin du décompte du bandeau : l'auteur seul, le jour même, une saisie interrompue
                             assertEquals(Etat.INTERROMPUE, e, k);
                             assertTrue(c.auteur && c.memeJour, k);
+                            break;
+                        case RETOUR_EN_ATTENTE:
+                            assertEquals(Etat.EN_COURS, e, k);
+                            assertTrue(c.systeme, k);
                             break;
                         case EXPIRER:
                             assertFalse(c.memeJour, k);
@@ -196,6 +201,76 @@ class EtatsSaisieVenteCoherenceTest {
         assertEquals(Etat.ABANDONNEE, e.etat);
     }
 
+    /**
+     * Retour du 01/12 : une prévente scannée (ou une vente en attente rappelée) dont la saisie est coupée (poste fermé,
+     * réseau coupé, autre menu) retourne en attente au lieu d'être « interrompue » : elle reste rappelable par son
+     * numéro, depuis un autre poste, et n'est jamais abandonnée par le décompte du bandeau.
+     */
+    @Test
+    void uneVenteRepriseDeLaFileCoupeeRetourneEnAttente() {
+        Random r = new Random(20261201L);
+        int admis = 0;
+        for (int i = 0; i < 5000; i++) {
+            Contexte systeme = new Contexte(droits(r.nextInt(16)), r.nextBoolean(), r.nextBoolean(), r.nextBoolean(),
+                    true);
+            Decision d = EtatsSaisieVente.decider(Etat.EN_COURS, Geste.RETOUR_EN_ATTENTE, systeme);
+            assertTrue(d.admis, d.motif);
+            assertEquals(Etat.EN_ATTENTE, d.etat);
+            assertTrue(EtatsSaisieVente.rappelable(d.etat));
+            // le bandeau ne l'abandonne jamais : elle n'est pas « interrompue »
+            Contexte auteur = new Contexte(droits(r.nextInt(16)), true, true, r.nextBoolean(), false);
+            assertFalse(EtatsSaisieVente.decider(d.etat, Geste.ABANDONNER_INTERROMPUE, auteur).admis);
+            // un autre poste la rappelle, droit et jour même
+            Contexte autrePoste = new Contexte(EnumSet.of(Droit.REPRENDRE_ATTENTE), r.nextBoolean(), true, false,
+                    false);
+            assertEquals(Etat.EN_COURS, EtatsSaisieVente.decider(d.etat, Geste.REPRENDRE_ATTENTE, autrePoste).etat);
+            // le poste qui la tenait la retrouve à son retour de signal ; un autre poste, non
+            assertTrue(EtatsSaisieVente.decider(d.etat, Geste.SIGNAL_RETROUVE,
+                    new Contexte(EnumSet.noneOf(Droit.class), r.nextBoolean(), true, true, false)).admis);
+            assertFalse(EtatsSaisieVente.decider(d.etat, Geste.SIGNAL_RETROUVE,
+                    new Contexte(EnumSet.allOf(Droit.class), r.nextBoolean(), true, false, false)).admis);
+            // jamais demandé par un utilisateur, jamais depuis un autre état
+            assertFalse(EtatsSaisieVente.decider(Etat.EN_COURS, Geste.RETOUR_EN_ATTENTE,
+                    new Contexte(EnumSet.allOf(Droit.class), true, true, true, false)).admis);
+            for (Etat e : EnumSet.of(Etat.EN_ATTENTE, Etat.INTERROMPUE, Etat.ABANDONNEE, Etat.CLOTUREE)) {
+                assertFalse(EtatsSaisieVente.decider(e, Geste.RETOUR_EN_ATTENTE, systeme).admis, e.name());
+            }
+            admis++;
+        }
+        assertEquals(5000, admis);
+        assertTrue(Geste.RETOUR_EN_ATTENTE.systeme);
+    }
+
+    /**
+     * Retour du 01/12 : un numéro scanné hors de la file dit pourquoi (en cours sur un poste, interrompue, abandonnée,
+     * validée), avec le numéro et le poste ; une vente en attente ou sans état garde le message d'avant.
+     */
+    @Test
+    void messageDuScanHorsDeLaFile() {
+        Random r = new Random(20261202L);
+        for (int i = 0; i < 2000; i++) {
+            String numero = r.nextInt(5) == 0 ? (r.nextBoolean() ? null : "  ") : "2612" + (10000 + r.nextInt(90000));
+            String poste = r.nextInt(4) == 0 ? null : "POSTE-" + r.nextInt(30);
+            for (Etat e : Etat.values()) {
+                String m = EtatsSaisieVente.messageScan(e, numero, poste);
+                if (e == Etat.EN_ATTENTE) {
+                    assertEquals(null, m);
+                    continue;
+                }
+                assertNotNull(m, e.name());
+                assertTrue(m.startsWith("Vente " + (numero == null || numero.trim().isEmpty() ? "?" : numero)), m);
+                assertFalse(m.contains("null"), m);
+                if (e == Etat.EN_COURS) {
+                    assertTrue(m.contains("en cours de saisie sur un poste"), m);
+                }
+                if (e == Etat.EN_COURS || e == Etat.INTERROMPUE) {
+                    assertEquals(poste != null, m.contains("(" + poste + ")"), m);
+                }
+            }
+        }
+        assertEquals(null, EtatsSaisieVente.messageScan(null, "1", "P"));
+    }
+
     @Test
     void lesNomsEnBaseSontStables() {
         // valeurs écrites dans t_preenregistrement.etat_saisie et dans le journal de preuve
@@ -224,9 +299,15 @@ class EtatsSaisieVenteCoherenceTest {
                         g.systeme);
                 Decision d = EtatsSaisieVente.decider(e, g, c);
                 if (d.admis) {
-                    // une vente quitte « en attente » seulement par une reprise ou l'expiration
+                    // une vente quitte « en attente » seulement par une reprise, le signal du poste qui la tenait
+                    // (retour du 01/12) ou l'expiration
                     if (e == Etat.EN_ATTENTE) {
-                        assertTrue(g == Geste.REPRENDRE_ATTENTE || g == Geste.EXPIRER, g.name());
+                        assertTrue(g == Geste.REPRENDRE_ATTENTE || g == Geste.SIGNAL_RETROUVE || g == Geste.EXPIRER,
+                                g.name());
+                    }
+                    // jamais d'abandon le jour même sans geste d'un utilisateur
+                    if (d.etat == Etat.ABANDONNEE && c.memeJour) {
+                        assertFalse(g.systeme, g.name());
                     }
                     e = d.etat;
                     vueEnAttente |= e == Etat.EN_ATTENTE;

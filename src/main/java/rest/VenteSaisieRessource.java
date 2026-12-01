@@ -188,6 +188,40 @@ public class VenteSaisieRessource {
      * droit, l'utilisateur ne reçoit que SES saisies interrompues du jour : l'écran de vente les lui propose à la
      * reprise.
      */
+    /**
+     * Retour du 01/12 : numéro scanné qui n'est pas dans la file d'attente (vente du jour) : son état, pour un message
+     * précis à la place de « Aucune vente en attente avec ce numéro ». Ni client ni produit : le numéro, l'état et le
+     * poste.
+     */
+    @GET
+    @Path("reference")
+    public Response reference(@QueryParam("ref") String ref) {
+        VenteSaisieService.Acteur a = acteur(servletRequest);
+        if (a == null) {
+            return connexion();
+        }
+        JSONObject r = new JSONObject().put("success", true);
+        if (ref == null || ref.trim().isEmpty() || ref.trim().length() > 40) {
+            return Response.ok(r.toString()).build();
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT p.str_REF, p.etat_saisie, p.saisie_poste, p.str_STATUT"
+                        + " FROM t_preenregistrement p WHERE p.str_REF = ?1 AND p.dt_UPDATED >= CURDATE()"
+                        + " AND p.lg_NATURE_VENTE_ID <> '3' ORDER BY p.dt_UPDATED DESC LIMIT 1")
+                .setParameter(1, ref.trim()).getResultList();
+        if (!l.isEmpty()) {
+            Object[] x = l.get(0);
+            util.vente.EtatsSaisieVente.Etat e = util.Constant.STATUT_IS_CLOSED.equals(String.valueOf(x[3]))
+                    ? util.vente.EtatsSaisieVente.Etat.CLOTUREE
+                    : util.vente.EtatsSaisieVente.lire(x[1] == null ? null : String.valueOf(x[1]));
+            String m = util.vente.EtatsSaisieVente.messageScan(e, String.valueOf(x[0]),
+                    x[2] == null ? null : String.valueOf(x[2]));
+            r.put("etat", e == null ? JSONObject.NULL : e.name()).put("msg", m == null ? "" : m);
+        }
+        return Response.ok(r.toString()).build();
+    }
+
     @GET
     @Path("en-cours")
     public Response enCours(@QueryParam("query") String query, @QueryParam("typeVenteId") String typeVenteId) {
@@ -315,6 +349,7 @@ public class VenteSaisieRessource {
         GESTES.put("SIGNAL_RETROUVE", "Signal retrouvé");
         GESTES.put("REPRENDRE_INTERROMPUE", "Reprise d'une saisie interrompue");
         GESTES.put("ABANDONNER_INTERROMPUE", "Abandon en fin de décompte");
+        GESTES.put("RETOUR_EN_ATTENTE", "Retour en attente (saisie coupée)");
         GESTES.put("EXPIRER", "Abandon au changement de jour");
         GESTES.put("SUPPRIMER_ATTENTE", "Suppression d'une vente en attente");
         GESTES.put("CLOTURER", "Clôture");

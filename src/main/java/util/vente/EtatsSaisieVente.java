@@ -17,6 +17,8 @@ import java.util.Set;
  *  EN_COURS ── mettre en attente (droit) ──▶ EN_ATTENTE ── reprendre (droit, jour même) ──▶ EN_COURS
  *  EN_COURS ── Retour : supprimer ─────────▶ ABANDONNEE (lignes gardées)
  *  EN_COURS ── interruption (système) ─────▶ INTERROMPUE ── reprise (auteur, ou droit ; jour même) ──▶ EN_COURS
+ *  EN_COURS ── interruption d'une vente reprise de la file (système) ──▶ EN_ATTENTE (retour du 01/12)
+ *                                            EN_ATTENTE ── signal retrouvé (même session, jour même) ──▶ EN_COURS
  *                                            INTERROMPUE ── signal retrouvé (même poste, jour même) ──▶ EN_COURS
  *                                            INTERROMPUE ── fin du décompte du bandeau (auteur, jour même) ──▶ ABANDONNEE
  *  EN_COURS ── clôture ────────────────────▶ CLOTUREE
@@ -59,7 +61,12 @@ public final class EtatsSaisieVente {
         METTRE_EN_ATTENTE(false), REPRENDRE_ATTENTE(false), RETOUR_SUPPRIMER(false), INTERROMPRE(true),
         SIGNAL_RETROUVE(false), REPRENDRE_INTERROMPUE(false), EXPIRER(true), CLOTURER(false),
         /** fin du décompte de 30 s du bandeau « Saisie interrompue » (retour du 25/11) : l'auteur, le jour même */
-        ABANDONNER_INTERROMPUE(false);
+        ABANDONNER_INTERROMPUE(false),
+        /**
+         * retour du 01/12 : une vente reprise de la file (prévente scannée, vente en attente rappelée) dont la saisie
+         * est coupée retourne en attente ; elle n'est jamais abandonnée et se rappelle d'un autre poste.
+         */
+        RETOUR_EN_ATTENTE(true);
 
         /** geste du serveur lui-même (jamais demandé par un utilisateur) */
         public final boolean systeme;
@@ -83,6 +90,7 @@ public final class EtatsSaisieVente {
         m.put(Geste.EXPIRER, Etat.ABANDONNEE);
         m.put(Geste.CLOTURER, Etat.CLOTUREE);
         m.put(Geste.ABANDONNER_INTERROMPUE, Etat.ABANDONNEE);
+        m.put(Geste.RETOUR_EN_ATTENTE, Etat.EN_ATTENTE);
         CIBLE = Collections.unmodifiableMap(m);
     }
 
@@ -134,6 +142,32 @@ public final class EtatsSaisieVente {
     /** Seule une vente mise en attente se rappelle depuis la liste « Ventes en attente ». */
     public static boolean rappelable(Etat e) {
         return e == Etat.EN_ATTENTE;
+    }
+
+    /**
+     * Retour du 01/12 : message du scan d'un numéro qui n'est pas dans la file d'attente, à la place de « Aucune vente
+     * en attente avec ce numéro ». Null quand l'état n'explique rien (vente en attente, état inconnu) : le message
+     * d'avant reste.
+     */
+    public static String messageScan(Etat e, String numero, String poste) {
+        if (e == null) {
+            return null;
+        }
+        String n = "Vente " + (numero == null || numero.trim().isEmpty() ? "?" : numero.trim());
+        String p = poste == null || poste.trim().isEmpty() ? "" : " (" + poste.trim() + ")";
+        switch (e) {
+        case EN_COURS:
+            return n + " en cours de saisie sur un poste" + p + " : elle n'est pas en attente.";
+        case INTERROMPUE:
+            return n + " : saisie interrompue sur un poste" + p
+                    + ", à reprendre depuis « Ventes en cours et interrompues ».";
+        case ABANDONNEE:
+            return n + " abandonnée : elle ne peut plus être reprise.";
+        case CLOTUREE:
+            return n + " déjà validée : elle n'est plus en attente.";
+        default:
+            return null;
+        }
     }
 
     /** État lu en base ; null si la valeur n'est pas un état (ancienne vente, statut historique). */
@@ -204,7 +238,8 @@ public final class EtatsSaisieVente {
             }
             break;
         case SIGNAL_RETROUVE:
-            if (e != Etat.INTERROMPUE) {
+            /* retour du 01/12 : la vente retournée en attente par une coupure revient au poste qui la tenait */
+            if (e != Etat.INTERROMPUE && e != Etat.EN_ATTENTE) {
                 return refus(e, "Cette saisie n'est pas interrompue.");
             }
             if (!c.tenueParCePoste || !c.memeJour) {
@@ -234,6 +269,11 @@ public final class EtatsSaisieVente {
             }
             if (!c.memeJour) {
                 return refus(e, "Saisie d'un autre jour : elle est abandonnée par le traitement de nuit.");
+            }
+            break;
+        case RETOUR_EN_ATTENTE:
+            if (e != Etat.EN_COURS) {
+                return refus(e, "Seule une saisie en cours peut retourner en attente.");
             }
             break;
         case EXPIRER:
