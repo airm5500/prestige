@@ -65,6 +65,8 @@ public class CommandeRessource {
     rest.service.impl.ReceptionEtiquetteService receptionEtiquette;
     @EJB
     rest.service.impl.ImportBlMasseService importBlMasse;
+    @EJB
+    rest.service.impl.CreationBlImportesService creationBlImportes;
 
     /**
      * Retours du 11/10 : scan d'une etiquette DataMatrix+ / QR+ d'un grossiste dans la commande en cours (produit, prix
@@ -249,6 +251,48 @@ public class CommandeRessource {
                             .put("msg", "Lecture du fichier impossible : " + e.getClass().getSimpleName()).toString())
                     .build();
         }
+    }
+
+    /** Demande du 01/12 (lot C) : commandes importees sans bon de livraison, avec leur etat ; n'ecrit rien. */
+    @GET
+    @Path("import-bl/bl-a-creer")
+    public Response blImportesACreer() {
+        Response refus = Droits.refus(servletRequest, rest.service.impl.ImportBlMasseService.LIBELLE_DROIT,
+                rest.service.impl.ImportBlMasseService.PRIVILEGE);
+        if (refus != null) {
+            return refus;
+        }
+        return Response.ok().entity(creationBlImportes.aCreer(null).toString()).build();
+    }
+
+    /**
+     * Demande du 01/12 (lot C) : creation des bons de livraison coches, corps {"bls": [{orderId, date}]}. Droit de
+     * l'import en masse et droit de « Créer BL ».
+     */
+    @POST
+    @Path("import-bl/bl-creation")
+    public Response blImportesCreation(String corps) {
+        Response refus = Droits.refus(servletRequest, rest.service.impl.ImportBlMasseService.LIBELLE_DROIT,
+                rest.service.impl.ImportBlMasseService.PRIVILEGE);
+        if (refus == null) {
+            refus = Droits.refus(servletRequest, Constant.LIBELLE_SCANNER_RECEPTION_BL, Constant.P_BL_MOBILE_SCANNER);
+        }
+        if (refus != null) {
+            return refus;
+        }
+        org.json.JSONArray bls;
+        try {
+            bls = new JSONObject(corps == null || corps.isBlank() ? "{}" : corps).optJSONArray("bls");
+        } catch (JSONException e) {
+            bls = null;
+        }
+        if (bls == null || bls.length() == 0) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Cochez au moins un BL.").toString())
+                    .build();
+        }
+        return Response.ok().entity(creationBlImportes.creer(bls, Droits.utilisateur(servletRequest)).toString())
+                .build();
     }
 
     @POST

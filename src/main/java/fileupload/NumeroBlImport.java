@@ -81,6 +81,24 @@ public final class NumeroBlImport {
     public static final class NumerosDuFichier {
         private final java.util.Set<String> numeros = new java.util.LinkedHashSet<>();
         private boolean manquant;
+        /* lot C : montants d'en-tete du BL (HT, TVA) ; null des qu'une ligne serait refusee par le decoupage */
+        private MontantsBl montants = new MontantsBl();
+
+        /** Lot C : numero et montants d'une ligne du fichier, lus avec les regles du decoupage. */
+        public void ajouter(String modele, List<String> colonnes) {
+            ajouter(lire(modele, colonnes));
+            DecoupageBl.Ligne l = DecoupageBl.ligne(modele, 0, colonnes);
+            if (l == null) {
+                montants = null;
+            } else if (montants != null) {
+                montants.ajouter(l.getQuantite(), l.getPrixAchat(), l.getTaux());
+            }
+        }
+
+        /** Montants du fichier quand il ne porte qu'un numero, sinon null. */
+        public MontantsBl montants() {
+            return unique() == null ? null : montants;
+        }
 
         public void ajouter(String numero) {
             if (numero == null) {

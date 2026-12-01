@@ -274,7 +274,7 @@ public class FileFormaManager extends HttpServlet {
 
                 for (CSVRecord cSVRecord : parser) {
                     if (count > 0) {
-                        numerosBl.ajouter(NumeroBlImport.lire(NumeroBlImport.UBIPHARM, colonnes(cSVRecord)));
+                        numerosBl.ajouter(NumeroBlImport.UBIPHARM, colonnes(cSVRecord));
                         int ligne = buildOrderDetailFromLaborexRecord(order, cSVRecord);
                         if (ligne == 0) {
                             buildOrderItemFromLaborexRecord(cSVRecord);
@@ -378,7 +378,7 @@ public class FileFormaManager extends HttpServlet {
                      * Plan du 19/11, point 2 : une ligne dont le prix d'achat et le prix de vente valent 0 est une
                      * ligne d'unites gratuites ; sa quantite va dans les UG, plus dans la quantite payee.
                      */
-                    numerosBl.ajouter(NumeroBlImport.lire(NumeroBlImport.DPCI, colonnes(cSVRecord)));
+                    numerosBl.ajouter(NumeroBlImport.DPCI, colonnes(cSVRecord));
                     double paDpci = Double.parseDouble(cSVRecord.get(3));
                     double pvDpci = Double.parseDouble(cSVRecord.get(4));
                     int qteDpci = Integer.parseInt(cSVRecord.get(6));
@@ -495,6 +495,8 @@ public class FileFormaManager extends HttpServlet {
             em.flush();
             em.createNativeQuery("UPDATE t_order SET str_REF_BL_IMPORT = ?1 WHERE lg_ORDER_ID = ?2")
                     .setParameter(1, numero).setParameter(2, order.getLgORDERID()).executeUpdate();
+            /* lot C : montants d'en-tete du BL (HT, TVA du fichier), lus par la creation des BL en lot */
+            MontantsBl.enregistrer(em, order.getLgORDERID(), numeros.montants());
             json.put("numeroBl", numero);
         }
         json.put("nbNumerosBl", numeros.nombre());

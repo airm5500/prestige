@@ -136,8 +136,18 @@ public class OrderServiceImpl implements OrderService {
         } catch (java.time.format.DateTimeParseException e) {
             return json.put("success", false).put("msg", "Date du BL illisible (attendu AAAA-MM-JJ).");
         }
-        if (isRefBLExistForGrossiste(params.getRef(), grossiste.getLgGROSSISTEID())) {
-            return json.put("success", false).put("msg", "Cette référence a déjà été utilisé pour ce grossiste");
+        /*
+         * demande du 01/12 : l'unicite du numero de BL se controle ici (« Créer BL » et creation en lot), plus a
+         * l'import. Le grossiste est verrouille le temps de la creation : de deux commandes au meme numero creees en
+         * meme temps, la seconde voit le BL de la premiere et est refusee. Comparaison sans separateur ni casse, comme
+         * l'import (fileupload.RegleNumeroBl).
+         */
+        getEmg().createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
+                .setParameter(1, grossiste.getLgGROSSISTEID()).getResultList();
+        String[] dejaPris = blDuMemeNumero(params.getRef(), grossiste.getLgGROSSISTEID());
+        if (dejaPris != null) {
+            return json.put("success", false).put("code", "NUMERO_BL_PRIS").put("msg",
+                    fileupload.RegleNumeroBl.refusCreation(params.getRef(), dejaPris[0], dejaPris[1]));
         }
         TEmplacement emplacement = params.getOperateur().getLgEMPLACEMENTID();
         String emp = emplacement.getLgEMPLACEMENTID();
@@ -378,22 +388,31 @@ public class OrderServiceImpl implements OrderService {
         return refs.isEmpty() ? null : refs.get(0);
     }
 
-    private boolean isRefBLExistForGrossiste(String ref, String idGrossiste) {
-
-        try {
-            // Les BL annules (statut delete, y compris leur contre-passation) ne bloquent plus
-            // la reference : un numero annule - souvent une erreur de saisie - doit pouvoir etre
-            // ressaisi pour ce meme grossiste.
-            TypedQuery<TBonLivraison> q = getEmg().createQuery(
-                    "SELECT t FROM TBonLivraison t WHERE t.strREFLIVRAISON = ?1 AND t.lgORDERID.lgGROSSISTEID.lgGROSSISTEID = ?2 AND t.strSTATUT <> ?3",
-                    TBonLivraison.class);
-            q.setParameter(1, ref).setParameter(2, idGrossiste).setParameter(3, Constant.STATUT_DELETE)
-                    .setMaxResults(1);
-            return q.getSingleResult() != null;
-        } catch (Exception e) {
-            return false;
+    /**
+     * BL non annule du grossiste qui porte deja ce numero (meme cle que {@link fileupload.NumeroBlImport#cle}) :
+     * {numero du BL, reference de sa commande}, ou null. Les BL annules (statut delete, y compris leur
+     * contre-passation) ne bloquent pas : un numero annule - souvent une erreur de saisie - doit pouvoir etre ressaisi.
+     * La base retient les candidats (sans separateur, zeros de tete retires), la cle exacte est verifiee ici.
+     */
+    @SuppressWarnings("unchecked")
+    private String[] blDuMemeNumero(String ref, String idGrossiste) {
+        String cle = fileupload.NumeroBlImport.cle(ref);
+        if (cle == null) {
+            return null;
         }
-
+        List<Object[]> l = getEmg()
+                .createNativeQuery("SELECT b.str_REF_LIVRAISON, o.str_REF_ORDER FROM t_bon_livraison b"
+                        + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE o.lg_GROSSISTE_ID = ?1 AND b.str_STATUT <> ?2"
+                        + " AND TRIM(LEADING '0' FROM REGEXP_REPLACE(UPPER(b.str_REF_LIVRAISON), '[^A-Z0-9]', '')) = ?3")
+                .setParameter(1, idGrossiste).setParameter(2, Constant.STATUT_DELETE)
+                .setParameter(3, cle.replaceFirst("^0+", "")).getResultList();
+        for (Object[] o : l) {
+            String numero = (String) o[0];
+            if (fileupload.RegleNumeroBl.creationRefusee(ref, List.of(numero))) {
+                return new String[] { numero, (String) o[1] };
+            }
+        }
+        return null;
     }
 
     private TBonLivraison createBL(TOrder order, TUser user, String strREFLIVRAISON, Date dtDATELIVRAISON, int intMHT,

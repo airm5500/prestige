@@ -42,10 +42,11 @@ public final class DecoupageBl {
         private final int ug;
         private final int prixAchat;
         private final int prixVente;
+        private final String taux;
         private final List<String> colonnes;
 
         Ligne(int numeroLigne, String code, String designation, int quantite, int ug, int prixAchat, int prixVente,
-                List<String> colonnes) {
+                String taux, List<String> colonnes) {
             this.numeroLigne = numeroLigne;
             this.code = code;
             this.designation = designation;
@@ -53,6 +54,7 @@ public final class DecoupageBl {
             this.ug = ug;
             this.prixAchat = prixAchat;
             this.prixVente = prixVente;
+            this.taux = taux;
             this.colonnes = Collections.unmodifiableList(colonnes);
         }
 
@@ -84,6 +86,11 @@ public final class DecoupageBl {
 
         public int getPrixVente() {
             return prixVente;
+        }
+
+        /** Taux de TVA tel que lu (DPCI : colonne F ; UBIPHARM : colonne L), null si la colonne manque. */
+        public String getTaux() {
+            return taux;
         }
 
         /** Valeurs brutes de la ligne (pour la liste des produits non reconnus). */
@@ -131,6 +138,15 @@ public final class DecoupageBl {
             long m = 0;
             for (Ligne l : lignes) {
                 m += l.getMontantHt();
+            }
+            return m;
+        }
+
+        /** Lot C : HT et TVA d'en-tete du BL, comme au pied de la facture ({@link MontantsBl}). */
+        public MontantsBl getMontants() {
+            MontantsBl m = new MontantsBl();
+            for (Ligne l : lignes) {
+                m.ajouter(l.getQuantite(), l.getPrixAchat(), l.getTaux());
             }
             return m;
         }
@@ -206,6 +222,20 @@ public final class DecoupageBl {
         }
     }
 
+    /**
+     * Lot C : une ligne lue avec les regles du decoupage (import d'une commande d'un seul BL) ; null si elle serait
+     * refusee ou si le modele ne porte pas de numero.
+     */
+    public static Ligne ligne(String modele, int rang, List<String> c) {
+        if (!NumeroBlImport.modeleAvecNumero(modele)) {
+            return null;
+        }
+        List<Erreur> ignorees = new ArrayList<>();
+        int[] n = { 0 };
+        return NumeroBlImport.DPCI.equals(modele) ? ligneDpci(rang, c, ignorees, n)
+                : ligneUbipharm(rang, c, ignorees, n);
+    }
+
     /** Decoupe le fichier ; modele DPCI ou LABOREX (UBIPHARM), sinon refus. */
     public static Resultat decouper(Reader fichier, String modele) throws IOException {
         List<Erreur> erreurs = new ArrayList<>();
@@ -270,7 +300,7 @@ public final class DecoupageBl {
             return null;
         }
         boolean ug = CumulLigneImport.estLigneUgDpci(pa, pv);
-        return new Ligne(rang, code, c.get(1), ug ? 0 : qte, ug ? qte : 0, pa.intValue(), pv.intValue(), c);
+        return new Ligne(rang, code, c.get(1), ug ? 0 : qte, ug ? qte : 0, pa.intValue(), pv.intValue(), c.get(5), c);
     }
 
     private static Ligne ligneUbipharm(int rang, List<String> c, List<Erreur> erreurs, int[] nbErreurs) {
@@ -291,7 +321,8 @@ public final class DecoupageBl {
             erreur(erreurs, nbErreurs, rang, refus);
             return null;
         }
-        return new Ligne(rang, code, c.get(4), qte, ug, pa.intValue(), pv.intValue(), c);
+        return new Ligne(rang, code, c.get(4), qte, ug, pa.intValue(), pv.intValue(), c.size() > 11 ? c.get(11) : null,
+                c);
     }
 
     private static String refus(String code, Integer qte, Double pa, Double pv, String colQte, String colPa,
