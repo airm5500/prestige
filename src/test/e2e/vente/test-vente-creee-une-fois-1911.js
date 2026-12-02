@@ -100,7 +100,7 @@ function poser() {
     /* creation retardee (serveur charge) ; chaque creation est notee avec son en-tete X-Client-Ref */
     let retard = 0;
     const creations = [];
-    await ctx.route(/\/api\/v1\/vente\/add\/(vno|assurance)$/, async (r) => {
+    await ctx.route(/\/api\/v1\/vente\/add\/(vno|assurance)(\?.*)?$/, async (r) => {
       creations.push({ url: r.request().url().replace(/^.*\/vente\//, ''), ref: r.request().headers()['x-client-ref'] || null });
       if (retard) { await new Promise((f) => setTimeout(f, retard)); }
       r.continue();
