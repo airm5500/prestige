@@ -22,6 +22,7 @@ import rest.service.impl.journal.HistoriqueFiche;
  * <li>{@link #historique} : onglet « Historique » de la fiche (proposition 2) ;</li>
  * <li>{@link #fichesInactives} : a la creation, les fiches desactivees ou supprimees qui ont deja le CIP ou l'EAN
  * saisi, avec la date et l'auteur de leur desactivation ou suppression (proposition 3).</li>
+ * <li>{@link #semblables} : a la creation, les articles actifs au nom ou au CIP semblable (demande du 02/12).</li>
  * </ul>
  * Lecture seule : aucune ecriture en base.
  */
@@ -151,5 +152,72 @@ public class TracesFicheService {
                             ? "CIP" : "EAN"));
         }
         return new JSONObject().put("success", true).put("data", data);
+    }
+
+    /**
+     * Demande du 02/12 : articles actifs au nom ou au CIP semblable a la saisie ({@link util.ArticleSemblable}). Les
+     * candidats viennent des index de str_DESCRIPTION et de int_CIP (motifs LIKE en prefixe, moins de 2 ms sur 22 000
+     * fiches) ; la regle est verifiee ici. Dix articles au plus ; nom avant CIP.
+     */
+    @SuppressWarnings("unchecked")
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.NOT_SUPPORTED)
+    public JSONObject semblables(String cipSaisi, String nomSaisi) {
+        JSONArray data = new JSONArray();
+        java.util.Set<String> vus = new java.util.HashSet<>();
+        List<String> motifsNom = util.ArticleSemblable.motifsNom(nomSaisi);
+        if (!motifsNom.isEmpty()) {
+            StringBuilder cond = new StringBuilder(" WHERE f.str_STATUT = 'enable' AND (");
+            for (int i = 0; i < motifsNom.size(); i++) {
+                cond.append(i == 0 ? "" : " OR ").append("f.str_DESCRIPTION LIKE ?").append(i + 1);
+            }
+            cond.append(")");
+            /*
+             * sans l'index impose, l'optimiseur part du statut : 8 ms au lieu de 2 ms (mesure du 02/12, 22 000 fiches)
+             */
+            List<Object[]> lus;
+            try {
+                lus = candidats("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION FROM t_famille f"
+                        + " FORCE INDEX (t_famille_str_Desc)" + cond, motifsNom);
+            } catch (javax.persistence.PersistenceException e) {
+                lus = candidats("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION FROM t_famille f" + cond,
+                        motifsNom);
+            }
+            for (Object[] r : lus) {
+                if (data.length() < 10 && util.ArticleSemblable.nomSemblable(nomSaisi, (String) r[2])
+                        && vus.add((String) r[0])) {
+                    data.put(semblable(r, "nom"));
+                }
+            }
+        }
+        List<String> motifsCip = util.ArticleSemblable.motifsCip(cipSaisi);
+        if (!motifsCip.isEmpty() && StringUtils.trimToEmpty(cipSaisi).length() >= 6) {
+            StringBuilder sql = new StringBuilder(
+                    "SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION FROM t_famille f"
+                            + " WHERE f.str_STATUT = 'enable' AND (");
+            for (int i = 0; i < motifsCip.size(); i++) {
+                sql.append(i == 0 ? "" : " OR ").append("f.int_CIP LIKE ?").append(i + 1);
+            }
+            for (Object[] r : candidats(sql.append(")").toString(), motifsCip)) {
+                if (data.length() < 10 && util.ArticleSemblable.cipSemblable(cipSaisi, (String) r[1])
+                        && vus.add((String) r[0])) {
+                    data.put(semblable(r, "CIP"));
+                }
+            }
+        }
+        return new JSONObject().put("success", true).put("data", data);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Object[]> candidats(String sql, List<String> motifs) {
+        javax.persistence.Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < motifs.size(); i++) {
+            q.setParameter(i + 1, motifs.get(i));
+        }
+        return q.getResultList();
+    }
+
+    private static JSONObject semblable(Object[] r, String par) {
+        return new JSONObject().put("id", r[0]).put("cip", StringUtils.trimToEmpty((String) r[1]))
+                .put("nom", StringUtils.trimToEmpty((String) r[2])).put("par", par);
     }
 }
