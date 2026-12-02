@@ -36,6 +36,9 @@ public class BonsDTO {
     private String typeTiersPayant;
     /** Libelle du groupe de tiers payant (vide si le tiers payant n'a pas de groupe) — lot 3. */
     private String groupeLibelle;
+    /** demande du 02/12 : n° et identifiant de la facture qui porte deja le bon (vides sinon) */
+    private String facture;
+    private String factureId;
 
     /**
      * Date et heure du bon reunies : "05/08/2026 10:20".

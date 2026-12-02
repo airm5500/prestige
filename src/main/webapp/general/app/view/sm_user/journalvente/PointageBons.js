@@ -230,7 +230,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 {text: 'Date vente', dataIndex: 'dateVente', width: 120, renderer: function (v) {
                         return v ? Ext.Date.format(new Date(v), 'd/m/Y H:i') : '';
                     }},
-                {text: 'Ordonnance', dataIndex: 'dateOrdonnance', width: 85, renderer: function (v) {
+                /* demande du 02/12 : colonne masquee faute de place ; la date d'ordonnance reste dans la fiche du bon (delai de saisie) */
+                {text: 'Ordonnance', dataIndex: 'dateOrdonnance', itemId: 'ptColOrdonnance', hidden: true, width: 85, renderer: function (v) {
                         return v ? Ext.Date.format(Ext.Date.parse(v, 'Y-m-d'), 'd/m/Y') : '—';
                     }},
                 {text: 'Assuré', dataIndex: 'assure', flex: 1, minWidth: 140},
