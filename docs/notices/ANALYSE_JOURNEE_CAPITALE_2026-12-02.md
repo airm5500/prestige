@@ -35,6 +35,7 @@ Statut :
 | Requêtes de plus de 2 s, entre 07 h et 21 h | 41 | **8** | constaté |
 | Ajout de produit ou clôture de vente de plus de 5 s | plusieurs, dont un blocage de 2 min 22 s | **aucun** | constaté |
 | Connexions coupées (MariaDB) | 226 | 72, dont 40 au redémarrage de 05 h | constaté |
+| Déconnexion de plus de 5 s (point C bis) | au moins 1 (8,3 s) | **encore 1**, à 11:10 | constaté, cause non établie |
 | `json is undefined` (J30-4), pool (J30-2), NPE `getAccount` (J30-5) | présents | **absents** | constaté |
 | Pointage des bons en mode groupe (J30-7), suppression d'une facture de groupe | — | aucune erreur | constaté |
 
@@ -43,6 +44,8 @@ d'erreurs ne vient donc pas d'une journée vide.
 
 **Conclusion** : la correction `V7.6.51` fait son effet. Les lenteurs à l'ajout de produit et à la clôture des 30/11 et
 01/12 ne se reproduisent pas.
+
+La déconnexion, elle, reste lente par moments : voir le point C bis.
 
 ## 3. Points relevés, du plus important au moins important
 
@@ -60,10 +63,19 @@ d'erreurs ne vient donc pas d'une journée vide.
   - Cette police est installée sur les autres postes, mais pas sur la caisse 5.
   - Sept autres modèles l'utilisent aussi (articles vendus, statistiques par famille). Aucun échec n'est visible pour eux
     dans ces journaux.
-- **Correction proposée** :
-  - mettre le titre dans une police livrée avec le WAR (le WAR contient déjà `jasperreports-fonts`) ;
-  - tester sur un poste sans la police, puis recopier les modèles dans `D:\CONF\LABOREX\REPORTS`.
-  - En attendant, installer la police sur la caisse 5 débloque l'impression.
+- **Correction proposée** : livrer les polices dans le WAR, pour ne plus dépendre de ce qui est installé à l'officine.
+  - La police « Century Gothic » elle-même ne peut pas être livrée : elle est sous licence commerciale (Monotype,
+    fournie avec Microsoft Office).
+  - Le WAR contient déjà les polices libres DejaVu (`jasperreports-fonts`). Une extension de polices déclarée dans le
+    WAR fait passer les familles « Century Gothic » et « Times New Roman » par DejaVu Sans et DejaVu Serif.
+  - Les jrxml ne changent pas, y compris ceux déjà copiés dans `D:\CONF\LABOREX\REPORTS`. Le PDF sort sur tous les
+    postes, avec les polices intégrées au fichier.
+  - Le prix à payer : les 9 titres concernés passent de « Century Gothic » à DejaVu Sans, même là où « Century
+    Gothic » est installée. L'aspect est donc un peu différent, mais identique sur tous les postes.
+  - Aucun téléchargement n'est nécessaire. Les autres polices des modèles, « SansSerif » et « Monospaced », sont
+    fournies par Java.
+  - Test : vérifier que la famille est trouvée dans le WAR (c'est ce qui échoue aujourd'hui), puis produire le PDF de la
+    réserve et contrôler les polices intégrées.
 
 ### B. Ventes en attente de la veille : attente de verrou de 50 s dans le traitement de nuit (constaté ; cause probable)
 
@@ -98,14 +110,71 @@ d'erreurs ne vient donc pas d'une journée vide.
 
 ### C. Modification d'un client assuré : erreur NPE à la caisse 4 (constaté ; cause suspectée)
 
-- Le 02/12 à 17:16, l'enregistrement d'un client assuré a échoué **4 fois en 23 s** : `NullPointerException` dans
-  `ClientServiceImpl.updateOrCreateClientAssurance` (ligne 1551).
-- Le code lit le tiers payant principal actif du client sans vérifier qu'il existe. Le client concerné n'en avait
-  probablement pas : son lien est désactivé ou absent.
-- L'utilisateur n'a pas pu enregistrer la fiche, et il n'a reçu aucun message clair.
-- Ce code date de 2020 : le défaut existait avant le 02/12.
-- **Proposition** : un test qui reproduit le cas, puis un message clair au lieu de l'erreur, et une fiche
-  enregistrable.
+**Où cela se passe**
+- Écran de vente (vente assurance, ou vente en dépôt), fenêtre « Modifier infos client », bouton d'enregistrement.
+- L'écran envoie `POST client/add/assurance`. Le serveur, dans `ClientServiceImpl.updateOrCreateClientAssurance`
+  (ligne 1551), prend la branche « client existant », c'est-à-dire une modification.
+- Le 02/12 à 17:16, cet enregistrement a échoué **4 fois en 23 s**, avec une `NullPointerException`. La fiche n'a pas
+  été enregistrée, et l'écran n'a montré qu'une erreur.
+
+**Ce que fait le code**
+- Avant de modifier, il cherche le lien du client avec son tiers payant **principal** : statut actif, priorité 1.
+- Il lit l'organisme de ce lien sans vérifier qu'il a été trouvé. Si le client n'a aucun lien actif de priorité 1,
+  c'est la NPE.
+
+**Pourquoi c'est nouveau (probable)**
+- Cette lecture date de 2020. Avant le 28/10, tout client assuré gardait un lien principal actif.
+- Depuis le 28/10 (commit `567a2df03`, « priorité unique, ancien RO gardé actif »), les priorités sont renumérotées
+  quand on change d'organisme principal, et l'ancien RO reste actif.
+- Un client peut donc maintenant se retrouver sans lien actif de priorité 1. Dans ce cas, toute modification de sa
+  fiche échoue.
+- Ce changement était déjà dans les versions du 16/11 et du 24/11 : il faut ensuite qu'un client se trouve dans ce cas.
+  Le client du 02/12 est peut-être le premier.
+- Ce n'est pas prouvé : je n'ai pas lu sa fiche. Les colonnes nominatives ne sont pas lues sans votre accord.
+
+**Proposition**
+- Un test qui crée un client assuré, change son organisme principal par le vrai chemin de l'écran, puis modifie la
+  fiche. Il doit échouer sur le code actuel.
+- Ensuite, la correction : la fiche reste enregistrable, et le lien principal est rétabli ou demandé.
+
+### C bis. Connexion et déconnexion lentes (constaté ; régression signalée par l'officine)
+
+Ce point manquait à la première version de ce rapport. Pourtant, le journal du support le signale, et l'officine dit
+que la lenteur n'existait pas avec les versions du 16/11 et du 24/11.
+
+**Ce que disent les pièces**
+- **Déconnexion de plus de 5 s** : 3 fois, du 01/12 à 17:33 au 02/12 à 11:10. Une a donc eu lieu après la mise à jour
+  de 04:47.
+  - Seule celle du 01/12 a son détail : 8,3 s, en une seule tentative, réponse HTTP 200. Le temps a donc été passé à
+    attendre la réponse, et non en nouvelles tentatives.
+- **Connexion de plus de 5 s** : une fois, le 02/12 à 06:21, juste après le redémarrage du serveur. Elle ne compte pas.
+- **Les connexions et déconnexions entre 1 et 5 s ne sont relevées nulle part.** Le seuil est de 5 s, et la surveillance
+  des déconnexions n'existe que depuis le 29/11. Ces journaux ne permettent donc pas de comparer avec le 16/11 ou le
+  24/11.
+
+**Ce qui a changé depuis le 24/11**
+- **Côté serveur**, la déconnexion n'a presque pas changé. Elle écrit un indicateur, ferme le journal de pointage,
+  cherche le nom du poste par le réseau, puis écrit l'afficheur client. Depuis le 20/11, l'écriture est même plus
+  légère.
+- **Le changement est l'arrivée des ventes en saisie** (cahier du 24/11, installées le 30/11).
+  - Chaque écran de vente envoie un battement régulier au serveur.
+  - Le 30/11 et le 01/12, ces battements restaient bloqués jusqu'à 50 s par les verrous du déclencheur (avant
+    `V7.6.51`).
+  - Or un navigateur n'ouvre que 6 connexions à la fois vers un même serveur. La demande de déconnexion attendait donc
+    son tour (analyse et test du 01/12, `test-deconnexion-requetes-bloquees-0112.js`).
+- **Deux corrections sont dans la version installée** :
+  - `V7.6.51` supprime ces verrous ;
+  - l'écran abandonne les requêtes en cours avant de se déconnecter (commit `096fad2c7`).
+- **Il reste pourtant une déconnexion de plus de 5 s, le 02/12 à 11:10.** Les journaux ne montrent à cette heure ni
+  attente de verrou ni requête SQL lente : **sa cause n'est pas établie.**
+
+**Proposition**
+- Un test de délai de la connexion et de la déconnexion, par le vrai chemin de l'écran : écran de vente ouvert, puis
+  déconnexion ; ensuite, connexion jusqu'au premier écran prêt.
+- Le lancer sur le paquet du 21/11 (`2f609bc4a`, le plus proche du 24/11) et sur le paquet actuel, un après l'autre et
+  sur la même base, pour chiffrer la régression étape par étape.
+- Ajouter côté serveur la durée de chaque étape de la déconnexion (indicateur, pointage, nom du poste, afficheur), sans
+  aucune donnée personnelle.
 
 ### D. Facturation des groupes lente (constaté)
 
@@ -116,11 +185,10 @@ d'erreurs ne vient donc pas d'une journée vide.
 - `POST groupe-tierspayant/transaction` : 3 requêtes de plus de 5 s.
 - **Proposition** : mesurer sur une copie, par nombre de bons, puis regrouper ces lectures.
 
-### E. SMS refusés par Orange : contrat expiré (constaté, hors du code)
+### E. SMS refusés par Orange : contrat expiré (mis de côté le 02/12)
 
 - **9 refus** depuis le 01/12 à 15:02, code `POL0001`. Orange répond « Expired contract ».
-- Ni les SMS à l'administrateur ni les notifications aux clients ne partent.
-- **Action** : le titulaire du compte Orange doit renouveler le contrat. Rien n'est à changer dans Prestige.
+- Ce point n'est pas traité : vous l'avez mis de côté le 02/12.
 
 ### F. Ticket Z non imprimé sur SERVEURHP (constaté)
 
@@ -141,7 +209,7 @@ d'erreurs ne vient donc pas d'une journée vide.
 - **Caisse 4, 08:42–08:43** : la base était injoignable pendant une minute pour le PDF des factures de groupe (écran
   JSP) : `Communications link failure`, `Connection timed out`. Le cas est isolé et ne s'est pas répété.
 - **Connexion bloquée 30 à 60 s après plusieurs mots de passe faux**, depuis 3 postes : c'est la protection prévue.
-- **Déconnexion lente** (plus de 5 s) : 3 fois depuis le 01/12. **Tableau de bord des bons** lent : 1 fois, à 21:20.
+- **Tableau de bord des bons** lent : 1 fois, à 21:20.
 - **Bruit à ne pas traiter** :
   - certificat SSL de la console d'administration expiré : environ 60 avertissements par poste ;
   - fuites `ThreadLocal` au redéploiement ;
@@ -157,12 +225,14 @@ d'erreurs ne vient donc pas d'une journée vide.
 
 ## 4. À décider
 
-1. **Police de la caisse 5 (A)** : corriger les modèles (police livrée avec le WAR), installer « Century Gothic » sur la
-   caisse 5 en attendant, ou les deux ?
+1. **Polices (A)** : les livrer dans le WAR par l'extension de polices DejaVu. Les 9 titres prennent alors partout
+   l'aspect DejaVu Sans.
+1 bis. **Connexion et déconnexion (C bis)** : mesurer par un test l'écart entre le paquet du 21/11 et le paquet
+   actuel, puis corriger l'étape qui ralentit.
 2. **Ventes en attente (B)** : attendre le journal du 03/12 à 07:10, ou écrire dès maintenant le test de reproduction ?
    Si l'officine ne fait pas de garde de nuit, `VENTE_FIN_GARDE` = 00:00 remet le retrait à 00:10, hors ouverture.
    C'est un réglage de la base de production : la décision vous revient.
 3. **Client assuré (C)** : écrire le test, puis corriger ?
 4. **Facturation des groupes (D)** : mesurer, puis optimiser ?
-5. **Orange (E)** et **imprimante de SERVEURHP (F)** : actions sur place, à transmettre à la pharmacie.
+5. **Imprimante de SERVEURHP (F)** : action sur place, à transmettre à la pharmacie. Orange (E) est mis de côté.
 6. **Version installée** : quel WAR a été déployé à 04:47 (son empreinte) ?
