@@ -15,6 +15,12 @@
  *  5. la vente contient exactement les articles des envois acceptes (somme des quantites) ;
  *  6. toute creation porte une cle X-Client-Ref, jamais vide.
  * FICHIER=<chemin> fait tourner le test sur une autre version de l'ecran (l'ancien code doit echouer).
+ *
+ * 02/12 (parametre VENTE_EFFET_CHARGEMENT) : VenteCtr.js est joue dans les trois modes, actuel, simple et mieux.
+ * Regles en plus, hors « actuel » (plus de boite modale pour bloquer la saisie) :
+ *  7. jamais deux ajouts en vol en meme temps (double Entree, scan pendant l'ajout : le geste attend la reponse) ;
+ * et en « mieux » :
+ *  8. chaque ajout demande les lignes (lignes=1) et la grille prend celles de la reponse, sans rechargement.
  */
 const fs = require('fs');
 const path = require('path');
@@ -24,7 +30,9 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 
 const RACINE = path.join(__dirname, '..', '..', '..', 'main', 'webapp', 'general', 'app', 'controller');
 const FICHIERS = process.env.FICHIER ? [process.env.FICHIER] : [path.join(RACINE, 'VenteCtr.js'), path.join(RACINE, 'VenteEnDepotCtr.js')];
-const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente', 'finCreationVente', 'addVenteVno', 'addVenteAssuarnce'];
+const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente', 'finCreationVente', 'addVenteVno', 'addVenteAssuarnce',
+  'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout'];
+const MODES = (process.env.MODES || 'actuel,simple,mieux').split(',');
 const SUITES = Number(process.env.SUITES || 3000);
 
 /* source d'une methode du controleur : de « nom: function » a la virgule qui ferme son accolade */
@@ -48,8 +56,12 @@ let graine = 20261119;
 const hasard = () => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; };
 const entier = (n) => Math.floor(hasard() * n);
 
-function controleur(src, journal) {
+function controleur(src, journal, mode) {
   const Ext = {
+    Array: { from: (x) => (Array.isArray(x) ? x : x == null ? [] : [x]), filter: (l, f) => l.filter(f), map: (l, f) => l.map(f) },
+    Object: { toQueryString: (o) => Object.keys(o).map((k) => k + '=' + encodeURIComponent(o[k])).join('&') },
+    urlAppend: (u, q) => u + (u.indexOf('?') < 0 ? '?' : '&') + q,
+    isArray: Array.isArray,
     MessageBox: { wait: () => ({ hide: () => {} }), show: (o) => journal.messages.push(o.msg) },
     Msg: { alert: (t, m) => journal.messages.push(m) },
     JSON: { encode: (o) => JSON.stringify(o), decode: (s) => { try { return JSON.parse(s); } catch (e) { return null; } } },
@@ -62,8 +74,13 @@ function controleur(src, journal) {
     current: null, client: { get: () => 'CLIENT' },
     getCurrent() { return this.current; }, getClient() { return this.client; },
     updateStockField() {}, getVnoemplacementField: () => neutre, afficherPeremptionProche() {}, getTotalField: () => neutre,
-    resetProduitCombo() {}, refresh() {}, autoComputeNetVno() {}, getClientSearchTextField: () => neutre
+    resetProduitCombo() {}, refresh() { journal.rechargements = (journal.rechargements || 0) + 1; }, autoComputeNetVno() {},
+    getClientSearchTextField: () => neutre, effetChargement: mode,
+    getVnogrid: () => ({ getStore: () => store }), getQueryField: () => ({ getValue: () => '' }),
+    curseurDansRecherche() {}, getVnoproduitCombo() {}, verifierInteractions() {}
   };
+  const store = { pageSize: 10, currentPage: 1, lignes: null, getRange() { return this.lignes || []; }, fireEvent() {},
+    loadRawData(o) { this.lignes = o.data; journal.grilleLocale = (journal.grilleLocale || 0) + 1; } };
   const absentes = [];
   METHODES.forEach((m) => {
     const s = methode(src, m);
@@ -74,9 +91,9 @@ function controleur(src, journal) {
 }
 
 /* une saisie : gestes au hasard, reponses dans le desordre ; rend les ecarts aux regles */
-function suite(src, type) {
+function suite(src, type, mode) {
   const journal = { enVol: [], messages: [] };
-  const { me, absentes } = controleur(src, journal);
+  const { me, absentes } = controleur(src, journal, mode);
   if (absentes.length) { return ['méthodes absentes : ' + absentes.join(', ')]; }
   const ecarts = [];
   const serveur = { ventes: {}, cles: {}, n: 0 };
@@ -90,7 +107,7 @@ function suite(src, type) {
     const url = me.getCurrent() ? '../api/v1/vente/add/item' : urlCreation;
     if (me.getCurrent()) { data.venteId = me.getCurrent().lgPREENREGISTREMENTID; }
     const avant = journal.enVol.length + (me.ajoutsEnAttente || []).length;
-    const enCours = me.creationVenteEnCours;
+    const enCours = me.creationVenteEnCours || me.ajoutEnCours;
     me[methodeAjout](data, url, { setValue() {}, focus() {} }, { focus() {} });
     if (journal.enVol.length + (me.ajoutsEnAttente || []).length === avant) {
       ignores++;
@@ -100,12 +117,16 @@ function suite(src, type) {
       }
     }
     dernier = data;
+    /* regle 7 */
+    if (mode !== 'actuel' && journal.enVol.length > 1) { ecarts.push('deux ajouts en vol'); }
   };
   const repondre = () => {
     const i = entier(journal.enVol.length);
     const o = journal.enVol.splice(i, 1)[0];
     const data = JSON.parse(o.params);
-    const creation = /add\/(vno|assurance)$/.test(o.url);
+    const chemin = o.url.split('?')[0], lignes = /[?&]lignes=1(&|$)/.test(o.url);
+    const creation = /add\/(vno|assurance)$/.test(chemin);
+    if (mode === 'mieux' && !lignes) { ecarts.push('ajout sans demande des lignes'); }
     if (creation && !(o.headers && o.headers['X-Client-Ref'])) { ecarts.push('création sans X-Client-Ref'); }
     if (!creation && data.venteId !== (me.getCurrent() && me.getCurrent().lgPREENREGISTREMENTID) && !serveur.ventes[data.venteId]) {
       ecarts.push('add/item sans vente connue : ' + data.venteId);
@@ -130,7 +151,20 @@ function suite(src, type) {
       }
       if (issue === 'ok') {
         envoyes++;
-        o.success({ responseText: JSON.stringify({ success: true, data: { lgPREENREGISTREMENTID: vente, intPRICE: 0 } }) });
+        const rep = { success: true, data: { lgPREENREGISTREMENTID: vente, intPRICE: 0 } };
+        if (lignes) {
+          const v = serveur.ventes[vente];
+          rep.lignes = { total: Object.keys(v).length, data: Object.keys(v).map((pid) => ({ produitId: pid, qte: v[pid] })) };
+        }
+        const r0 = journal.rechargements || 0, g0 = journal.grilleLocale || 0;
+        o.success({ responseText: JSON.stringify(rep) });
+        /* regle 8 */
+        if (mode === 'mieux' && ((journal.rechargements || 0) !== r0 || (journal.grilleLocale || 0) !== g0 + 1)) {
+          ecarts.push('grille rechargée au lieu des lignes reçues');
+        }
+        if (mode === 'mieux' && rep.lignes && JSON.stringify(me.getVnogrid().getStore().getRange()) !== JSON.stringify(rep.lignes.data)) {
+          ecarts.push('grille différente des lignes reçues');
+        }
       } else {
         o.failure({ status: 0 });
       }
@@ -140,7 +174,7 @@ function suite(src, type) {
     } else {
       o.failure({ status: 0 });
     }
-    if (journal.enVol.filter((x) => /add\/(vno|assurance)$/.test(x.url)).length > 1) { ecarts.push('deux créations en cours'); }
+    if (journal.enVol.filter((x) => /add\/(vno|assurance)$/.test(x.url.split('?')[0])).length > 1) { ecarts.push('deux créations en cours'); }
   };
   const n = 3 + entier(10);
   for (let k = 0; k < n; k++) {
@@ -152,7 +186,7 @@ function suite(src, type) {
     } else {
       repondre();
     }
-    if (journal.enVol.filter((x) => /add\/(vno|assurance)$/.test(x.url)).length > 1) { ecarts.push('deux créations en cours'); }
+    if (journal.enVol.filter((x) => /add\/(vno|assurance)$/.test(x.url.split('?')[0])).length > 1) { ecarts.push('deux créations en cours'); }
   }
   let garde = 0;
   while ((journal.enVol.length || (me.ajoutsEnAttente || []).length) && garde++ < 200) {
@@ -169,16 +203,20 @@ function suite(src, type) {
 for (const f of FICHIERS) {
   const src = fs.readFileSync(f, 'utf8');
   const nom = path.basename(f);
+  /* l'ecran en depot n'a pas le parametre : un seul passage */
+  const modes = nom === 'VenteEnDepotCtr.js' ? ['actuel'] : MODES;
+  for (const mode of modes) {
   for (const type of ['vno', 'assurance']) {
     graine = 20261119;
     const pannes = {};
     let nok = 0;
     for (let s = 0; s < SUITES; s++) {
-      const e = suite(src, type);
+      const e = suite(src, type, mode);
       if (e.length) { nok++; e.forEach((x) => { pannes[x.replace(/\d+/g, 'n')] = (pannes[x.replace(/\d+/g, 'n')] || 0) + 1; }); }
     }
-    ok(`${nom}, ${type === 'vno' ? 'comptant' : 'assurance'} : ${SUITES} saisies tirées au hasard (graine fixe), aucune règle enfreinte`, nok === 0,
+    ok(`${nom}, mode ${mode}, ${type === 'vno' ? 'comptant' : 'assurance'} : ${SUITES} saisies tirées au hasard (graine fixe), aucune règle enfreinte`, nok === 0,
       nok + ' saisie(s) en écart : ' + JSON.stringify(pannes));
+  }
   }
 }
 
@@ -187,7 +225,7 @@ for (const f of FICHIERS) {
   const src = fs.readFileSync(f, 'utf8');
   const nom = path.basename(f);
   const journal = { enVol: [], messages: [] };
-  const { me, absentes } = controleur(src, journal);
+  const { me, absentes } = controleur(src, journal, 'actuel');
   if (absentes.length) { ok(nom + ' : méthodes d\'ajout présentes', false, absentes.join(', ')); continue; }
   const champ = { setValue() {}, focus() {} };
   me.addVenteVno({ produitId: 'A', qte: 1, venteId: null }, '../api/v1/vente/add/vno', champ, champ);

@@ -2264,7 +2264,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             return Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
         }
         const liste = Ext.Array.filter(Ext.Array.from(cibles), function (c) {
-            return c && !c.isDestroyed && !c.destroyed;
+            return c && c.addCls && !c.isDestroyed && !c.destroyed;
         });
         const etats = Ext.Array.map(liste, function (c) {
             const etat = {c: c, lecture: c.readOnly};
