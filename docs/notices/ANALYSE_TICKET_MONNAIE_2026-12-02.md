@@ -112,10 +112,37 @@ monnaie gardée pour un ticket :
   - il garde `mvt_caisse_id` ;
   - il annule par une entrée inverse ;
   - test : `achats/test-reglements-fournisseurs-1911.js`.
-- Types de mouvement connus : 1 fond, 2 règlement différé, 3 règlement tiers payant, 4 sortie, 5 entrée, 8 vente VO,
-  9 vente VNO, 10 caution.
-  - Les types 1 à 9 ne sont insérés par aucune migration du dépôt.
-  - **Avant d'en créer un nouveau, il faut lire la table sur le poste local** pour choisir des identifiants libres.
+- **Types de mouvement de caisse : table `t_type_mvt_caisse` lue sur `laborex_v1_db` (lecture seule, 02/12).**
+  Les types 1 à 9 ne sont insérés par aucune migration du dépôt ; ils viennent du schéma d'origine.
+
+  | Id | Libellé | Statut | Code comptable | Catégorie |
+  |---|---|---|---|---|
+  | 1 | Fonds de caisse | enable | 10800000000 | 2 (sortie) |
+  | 2 | Reglements differes | enable | 41800000000 | 1 (entrée) |
+  | 3 | Reglements 1/3 pay. | enable | 46700000000 | 1 |
+  | 4 | Sorties de caisse | enable | 52000000000 | 2 |
+  | 5 | Entrees de caisse | enable | 52100000000 | 1 |
+  | 6 | Acomptes | enable | 58000000000 | 2 |
+  | 7 | Avoirs clients | enable | 60010000000 | 2 |
+  | 8 | ventes ordonnancees | enable | 70710000000 | 0 (vente) |
+  | 9 | ventes N.O. | enable | 70720000000 | 0 |
+  | 10 | Versement caution | hidden | (vide) | 1 |
+
+  - Les types **6 « Acomptes » et 7 « Avoirs clients »** existent en base, mais aucun code ne les utilise et aucun
+    mouvement ne les porte. **Ne pas les réutiliser** pour le ticket monnaie : leur sens comptable n'est pas établi, et
+    « Avoirs clients » prêterait à confusion (§2.5).
+  - **Identifiants libres : 11 et 12.** Les identifiants sont des chaînes ; il n'y en a aucune non numérique.
+  - Usage réel sur la copie (3 ans) :
+    - `t_mvt_caisse` ne contient que des fonds de caisse (type 1 : 2 843) et des règlements tiers payant (type 3 :
+      1 354) ;
+    - **aucune entrée ni sortie manuelle (types 4 et 5), aucun règlement de différé (type 2)** ;
+    - même constat dans `mvttransaction`.
+  - Conséquence : les chemins de lecture des entrées et sorties dans le Z, la balance et la gestion de caisse sont
+    **très peu éprouvés en officine**. Le lot 0 doit les caractériser par des mouvements de test, pas seulement par les
+    données existantes.
+- **Modes de règlement (`t_type_reglement`, `t_mode_reglement`) lus sur la copie** : 1 à 10, 19 (Djamo), 20 (Points
+  fidélité, désactivé), 70 et 80 (désactivés). Identifiant libre proposé pour « Ticket monnaie » : **21**, en type et
+  en mode. Aucun paramètre `t_parameters` ne contient déjà « MONNAIE ».
 
 ### 2.5 Mécanismes à ne pas confondre
 
@@ -171,9 +198,18 @@ Il n'existe ni avoir de retour client monétaire, ni porte-monnaie, ni colonne �
 - Le CA de la balance vient des lignes de vente : il ne bouge pas, ni à la création, ni au remboursement.
 - Pour une vente réglée en partie par ticket (lot 6), le CA reste 5 000. La question est la **recette**
   (`t_recettes = montantPaye`) : vaut-elle 5 000 ou 3 650 ?
-  - Le précédent des points fidélité doit être relu et suivi, pour que le récapitulatif recette, la balance et le Z
-    ne divergent pas.
-  - Point à trancher (§5, D11).
+- **Précédent relu : les points fidélité.** Le mode 20 passe par le « second mode » de l'écran.
+  - `onbtncloturerVnoComptant` ajoute le second mode au reçu (`montantRecu += montantExtra`, VenteCtr l.2680). Le
+    payé vaut donc reçu + points − rendu, c'est-à-dire **le net entier**.
+  - Conséquence : `t_recettes` et `mvttransaction.montantPaye` valent **5 000**, comme le CA.
+  - `buildModeReglements` (l.10041-10080) écrit deux lignes `vente_reglement` : points au montant utilisé, espèces à
+    `min(reçu, net − points)`, avec le versé réel dans `montant_verse`.
+  - Le billetage ne compte que la ligne espèces (mode 1) : **3 650**. La balance range le mode 20 dans sa colonne
+    `montantPointsFidelite`. Le récapitulatif recette a une colonne « Pts fidélité » (test
+    `retours/test-paiement-points.js`).
+- **Proposition (D11)** : suivre exactement ce précédent. Recette 5 000, ticket 1 350 dans une colonne « Ticket
+  monnaie » de la balance et du récapitulatif recette, espèces 3 650. Le ticket utilise donc l'emplacement du second
+  mode : c'est la cause de la limite à deux modes (C10).
 
 **R3. Mode de règlement « Ticket monnaie » dans les listes génériques (risque élevé).**
 - `findAllWithoutEspece` exclut seulement les modes 1, 4 et 5 (`TypeReglementServiceImpl` l.57-60).
@@ -315,7 +351,7 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 | D8 | Réservation | Aucune ; débit à la clôture (C9) |
 | D9 | Données personnelles | Identifiant de fiche par défaut ; nom et téléphone avec un privilège |
 | D10 | Z par session ou par fenêtre, Z figé | Fenêtre actuelle, contre-passations datées du jour, pas de Z figé dans ce chantier (C2, C3) |
-| D11 | Recette d'une vente réglée par ticket | Suivre le traitement actuel des points fidélité, après relecture ; CA = 5 000 dans tous les cas |
+| D11 | Recette d'une vente réglée par ticket | Comme les points fidélité (relu, R2) : recette = net (5 000), colonne « Ticket monnaie » à part, espèces 3 650 ; CA = 5 000 |
 | D12 | Règlement à trois modes | Hors premier palier |
 | D13 | Ticket sur vente assurance ou liée | Lot séparé (3b), après le comptant |
 | D14 | Paramètre d'activation de la création | Le cahier ne règle que l'utilisation. Proposition : un second paramètre `KEY_TICKET_MONNAIE_CREATION_ACTIF`, à 0 par défaut, pour livrer sans rien activer en officine |
@@ -355,10 +391,13 @@ Règles communes à tous les lots :
       d'idempotence unique ; date serveur ; utilisateur, poste, session ; motif ; approbateur ;
     - `ticket_monnaie_rattachement` ;
     - `ticket_monnaie_impression`.
-  - Deux types `t_type_mvt_caisse`, aux identifiants choisis après lecture de la table locale :
-    - « Monnaie conservée (ticket monnaie) », catégorie entrée ;
-    - « Remboursement ticket monnaie », catégorie sortie.
-  - Un `t_type_reglement` « Ticket monnaie » de catégorie dédiée, exclu des listes génériques.
+  - Deux types `t_type_mvt_caisse`, identifiants libres sur la copie (§2.4), codes comptables à faire choisir :
+    - 11 « Monnaie conservée (ticket monnaie) », catégorie 1 (entrée) ;
+    - 12 « Remboursement ticket monnaie », catégorie 2 (sortie).
+  - Un `t_type_reglement` et un `t_mode_reglement` 21 « Ticket monnaie », de catégorie dédiée `TICKET_MONNAIE`,
+    exclus des listes génériques.
+  - Les insertions se font par `INSERT IGNORE`, puis un contrôle : si l'identifiant existe déjà en officine avec un
+    autre libellé, la migration échoue au lieu d'écraser.
   - Les paramètres (D14), à 0.
   - Les privilèges : consulter, utiliser, rembourser, corriger, rattacher, paramétrer.
   - Classe pure de règles (calcul du ticket, transitions de solde) **sans écran**.
@@ -577,13 +616,15 @@ Règles communes à tous les lots :
 
 ## 8. Limites de cette analyse
 
-- **Lecture seule du code.** Aucun test n'a été joué ; les défauts signalés ci-dessous sont « suspectés ».
-- **Table `t_type_mvt_caisse` non lue.** Les identifiants des types 1 à 9 viennent des constantes. Il faut lire la
-  table sur le poste local avant le lot 1.
-- **Traitement de la recette pour les points fidélité** : pas encore relu en détail (D11).
-- **Défauts suspectés en passant**, hors périmètre, non prouvés :
+- **Lecture du code, plus lecture seule de la copie `laborex_v1_db`** (tables de types, de modes et de paramètres,
+  et comptages par type ; aucune colonne nominative). Aucun test n'a été joué : les défauts signalés ci-dessous sont
+  « suspectés ».
+- Les identifiants libres (11, 12, 21) valent pour la copie. Une officine peut en avoir créé d'autres : d'où le
+  contrôle dans la migration (lot 1).
+- **Défauts suspectés en passant**, hors périmètre, non prouvés par un test :
   - le fond de caisse est enregistré en `SORTIE` positive (`CaisseServiceImpl` l.2411-2413), donc lu par la requête
-    des sorties du Z ;
+    des sorties du Z. **Constaté en base** : les 2 843 fonds de caisse de la copie ont `typeTransaction = 4`
+    (SORTIE) dans `mvttransaction` ;
   - signe des sorties dans `VentilationBalance` l.118, comparé à son test ;
   - `CautionTiersPayantServiceImpl.update` appelle `createMvt` avec un montant négatif, que `createMvt` refuse ;
   - `BilletageServiceImpl.buildDateParam` l.154 calcule la fin à partir de `dateStart`.
