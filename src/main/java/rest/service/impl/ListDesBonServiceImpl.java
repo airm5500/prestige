@@ -46,7 +46,16 @@ public class ListDesBonServiceImpl implements ListDesBonService {
             + "  ,cp.lg_PREENREGISTREMENT_ID AS lg_PREENREGISTREMENT_ID ,"
             + " CASE WHEN p.`lg_AYANTS_DROITS_ID` IS NOT NULL THEN COALESCE(ayd.`str_FIRST_NAME`, p.`str_FIRST_NAME_CUSTOMER`) ELSE COALESCE(clt.`str_FIRST_NAME`, p.`str_FIRST_NAME_CUSTOMER`) END AS str_FIRST_NAME_CUSTOMER,"
             + " CASE WHEN p.`lg_AYANTS_DROITS_ID` IS NOT NULL THEN COALESCE(ayd.`str_LAST_NAME`, p.`str_LAST_NAME_CUSTOMER`) ELSE COALESCE(clt.`str_LAST_NAME`, p.`str_LAST_NAME_CUSTOMER`) END AS str_LAST_NAME_CUSTOMER,"
-            + " clt.`str_FIRST_NAME`,clt.`str_LAST_NAME`,cl.`str_NUMERO_SECURITE_SOCIAL`,cp.`str_REF_BON`\n"
+            + " clt.`str_FIRST_NAME`,clt.`str_LAST_NAME`,cl.`str_NUMERO_SECURITE_SOCIAL`,cp.`str_REF_BON`,\n"
+            /*
+             * demande du 02/12 : facture qui porte deja le bon, comme l'onglet Pointage (retour du 30/11) : ni modele,
+             * ni avoir, ni supprimee ; la plus recente ; « id|code » ; index idx_facture_detail_ref
+             */
+            + " (SELECT CONCAT(f.lg_FACTURE_ID, '|', f.str_CODE_FACTURE) FROM t_facture_detail fd"
+            + "   JOIN t_facture f ON f.lg_FACTURE_ID = fd.lg_FACTURE_ID"
+            + "   WHERE fd.str_REF = cp.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID AND COALESCE(f.template, 0) = 0"
+            + "   AND LOWER(COALESCE(f.str_STATUT, '')) NOT IN ('avoir', 'delete')"
+            + "   ORDER BY f.dt_DATE_FACTURE DESC, f.dt_CREATED DESC LIMIT 1) AS facture\n"
             + "FROM  t_preenregistrement_compte_client_tiers_payent cp,\n"
             + "t_compte_client_tiers_payant cl, t_tiers_payant tp LEFT JOIN t_groupe_tierspayant grp ON grp.lg_GROUPE_ID = tp.lg_GROUPE_ID,\n"
             + " t_compte_client cpt,t_type_tiers_payant typeTp, t_client clt, mvttransaction m,"
@@ -205,7 +214,25 @@ public class ListDesBonServiceImpl implements ListDesBonService {
                 .intPERCENT(tuple.get("int_PERCENT", Integer.class)).intPRICE(tuple.get("cpAmount", Integer.class))
                 .lg_PREENREGISTREMENT_ID(tuple.get("lg_PREENREGISTREMENT_ID", String.class))
                 .typeTiersPayant(tuple.get("typeTiersPayant", String.class))
-                .groupeLibelle(tuple.get("groupeLibelle", String.class)).build();
+                .groupeLibelle(tuple.get("groupeLibelle", String.class))
+                .facture(codeFacture(tuple.get("facture", String.class)))
+                .factureId(idFacture(tuple.get("facture", String.class))).build();
+    }
+
+    /** « id|code » de la facture qui porte le bon : le code, sinon vide. */
+    static String codeFacture(String idCode) {
+        if (idCode == null || idCode.indexOf('|') < 0) {
+            return "";
+        }
+        return idCode.substring(idCode.indexOf('|') + 1);
+    }
+
+    /** « id|code » de la facture qui porte le bon : l'identifiant, sinon vide. */
+    static String idFacture(String idCode) {
+        if (idCode == null || idCode.indexOf('|') < 0) {
+            return "";
+        }
+        return idCode.substring(0, idCode.indexOf('|'));
     }
 
     private BonsTotauxDTO buildBonsTotaux(Tuple tuple) {

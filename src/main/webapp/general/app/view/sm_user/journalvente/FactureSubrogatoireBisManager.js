@@ -76,7 +76,10 @@ requires: [
                         }, {
                             name: 'typeTiersPayant',
                             type: 'string'
-                        }
+                        },
+                        /* demande du 02/12 : facture qui porte deja le bon */
+                        {name: 'facture', type: 'string'},
+                        {name: 'factureId', type: 'string'}
                     ],
             pageSize: itemsPerPage,
             // pas d'autoLoad : le controller (doInitStore -> doSearch) charge la grille avec les dates,
@@ -411,6 +414,22 @@ requires: [
                         },
 
                         {
+                            /* demande du 02/12 : facture qui porte deja le bon, en bleu ; un clic propose de l'ouvrir
+                               (meme geste que l'onglet Pointage) */
+                            header: 'Facture',
+                            dataIndex: 'facture',
+                            itemId: 'boColFacture',
+                            width: 80,
+                            renderer: function (v) {
+                                if (!v) {
+                                    return '';
+                                }
+                                var t = Ext.String.htmlEncode(v);
+                                return '<a class="bo-facture" data-qtip="Ouvrir la facture ' + t + '" style="color:#1565c0;'
+                                        + 'text-decoration:underline;cursor:pointer;font-weight:bold">' + t + '</a>';
+                            }
+                        },
+                        {
                             header: 'Assuré Principal',
                             dataIndex: 'clientFullName',
                             flex: 2.5
@@ -491,6 +510,13 @@ requires: [
                     selModel: {
                         selType: 'cellmodel'
                     },
+                    listeners: {
+                        itemclick: function (v, rec, item, index, e) {
+                            if (e && e.getTarget('.bo-facture') && rec.get('facture')) {
+                                me.ouvrirFacture(rec);
+                            }
+                        }
+                    },
                     bbar: {
                         xtype: 'pagingtoolbar',
                         store: store,
@@ -516,7 +542,33 @@ requires: [
         }
     },
 
-/* fonction appel ecran modification */
+/* Demande du 02/12 : ouvrir la facture du bon dans le menu des factures, comme l'onglet Pointage (memes droits que
+       le menu) ; simple navigation, rien n'est modifie. */
+    ouvrirFacture: function (rec) {
+        var code = rec.get('facture'), titre = null;
+        Ext.Msg.confirm('Facture ' + Ext.String.htmlEncode(code), 'Voulez-vous ouvrir la facture ' + Ext.String.htmlEncode(code) + ' ?', function (r) {
+            if (r !== 'yes') {
+                return;
+            }
+            var nav = Ext.ComponentQuery.query('navigation')[0], st = nav && nav.getStore ? nav.getStore() : null;
+            if (st && st.getRootNode) {
+                st.getRootNode().cascadeBy(function (n) {
+                    if (n.get('id') === 'facturemanager') {
+                        titre = n.get('text');
+                        return false;
+                    }
+                });
+            }
+            if (!titre) {
+                Ext.MessageBox.alert('Facture ' + Ext.String.htmlEncode(code), "Le menu des factures n'est pas dans vos accès.");
+                return;
+            }
+            testextjs.app.getController('App').onLoadNewComponentWithDataSource('facturemanager', titre, '',
+                    {codeFacture: code, factureId: rec.get('factureId')});
+        });
+    },
+
+    /* fonction appel ecran modification */
     /* Journal de capitale du 15/11 (n° 27, « rec is undefined ») : dans la grille regroupee par organisme, la position
        de la ligne affichee n'est pas celle du store des qu'un groupe est replie (l'enregistrement passe par la colonne
        d'action et getRecord(ligne) lisent aussi par position). On prend l'enregistrement par l'identifiant que porte la
