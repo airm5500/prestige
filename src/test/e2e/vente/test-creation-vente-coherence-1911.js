@@ -31,7 +31,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const RACINE = path.join(__dirname, '..', '..', '..', 'main', 'webapp', 'general', 'app', 'controller');
 const FICHIERS = process.env.FICHIER ? [process.env.FICHIER] : [path.join(RACINE, 'VenteCtr.js'), path.join(RACINE, 'VenteEnDepotCtr.js')];
 const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente', 'finCreationVente', 'addVenteVno', 'addVenteAssuarnce',
-  'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout'];
+  'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout', 'focusProduitApresAjout', 'netVientDEtreDemande'];
 const MODES = (process.env.MODES || 'actuel,simple,mieux').split(',');
 const SUITES = Number(process.env.SUITES || 3000);
 
@@ -58,6 +58,7 @@ const entier = (n) => Math.floor(hasard() * n);
 
 function controleur(src, journal, mode) {
   const Ext = {
+    defer: (f, ms) => setTimeout(f, ms),
     Array: { from: (x) => (Array.isArray(x) ? x : x == null ? [] : [x]), filter: (l, f) => l.filter(f), map: (l, f) => l.map(f) },
     Object: { toQueryString: (o) => Object.keys(o).map((k) => k + '=' + encodeURIComponent(o[k])).join('&') },
     urlAppend: (u, q) => u + (u.indexOf('?') < 0 ? '?' : '&') + q,
