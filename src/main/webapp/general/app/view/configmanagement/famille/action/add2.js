@@ -372,6 +372,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add2', {
             items: form,
             buttons: [{
                     text: 'Enregistrer',
+                    itemId: 'btnEnregistrerFiche',
                     handler: this.onbtnsave
                 }, {
                     text: 'Annuler',
@@ -427,6 +428,19 @@ Ext.define('testextjs.view.configmanagement.famille.action.add2', {
                 },
                 // NOUVEAUTÉ : On utilise l'événement 'show' pour gérer le focus
                 show: function (window) {
+                    /* demande du 02/12 : a la creation, article actif au nom ou au CIP semblable signale pendant la
+                       saisie (meme controle que la fiche article) ; la fenetre grandit avec le bandeau */
+                    if (Omode === 'create' && !window.semblable) {
+                        var hauteur = window.getHeight();
+                        var bd = window.down('form').insert(0, { xtype: 'container', itemId: 'banniereSemblables', cls: 'banniere-semblables',
+                            hidden: true, margin: '0 0 8 0', padding: '6 10',
+                            style: { background: '#fff4e5', border: '1px solid #f0b35b', borderRadius: '3px' } });
+                        window.semblable = PrestigeArticleSemblable.brancher({ cip: window.down('#int_CIP'), nom: window.down('#str_DESCRIPTION'), bandeau: bd,
+                            apresAffichage: function () {
+                                if (window.isDestroyed) { return; }
+                                window.setHeight(hauteur + (bd.isVisible() ? bd.getHeight() + 8 : 0));
+                            } });
+                    }
                     Ext.defer(function () {
                         var cipField = window.down('#int_CIP');
                         if (cipField) {
@@ -441,6 +455,12 @@ Ext.define('testextjs.view.configmanagement.famille.action.add2', {
     onbtnsave: function (button) {
     var win = button.up('window'),
         form = win.down('form');
+
+    /* demande du 02/12 : nom ou CIP semblable : « Créer quand même ? » dans le bouton, second clic : creation */
+    if (Omode === 'create' && win.semblable && form.isValid()
+            && !win.semblable.avantEnregistrer(button, function () { win.down('#btnEnregistrerFiche').handler(button); })) {
+        return;
+    }
 
     if (form.isValid()) {
         var pafField = Ext.getCmp('int_PAF');

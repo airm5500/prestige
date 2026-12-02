@@ -13,9 +13,11 @@
  *  4. nouvelle fiche, autre nom, CIP de R sans son zero de tete (6 chiffres : l'enregistrement ajoute la cle) : bandeau
  *     « CIP semblable » ; « Créer quand même ? » puis second clic : l'article C est cree (CIP avec cle, nom) ;
  *  5. delais : recherche des semblables (requete) et creation sans semblable sous leurs plafonds ;
+ *  7. creation rapide (« Créer un produit » de l'ecran de commande) : meme bandeau, fenetre agrandie, « Créer quand
+ *     même ? », second clic : article D cree ;
  *  6. trois creations sans semblable : duree du clic a la fermeture (mediane), a comparer avec l'ancien code ;
  *  bilan : seuls R et C existent ; aucun article au nom de B ; retrait de tout le jeu d'essai.
- * Lancement seul : node src/test/e2e/retours/test-article-semblable-0212.js (MESURE_SEULE=1 : etapes 1 et 6, comparaison
+ * Lancement seul : node src/test/e2e/retours/test-article-semblable-0212.js (RAPIDE_SEULE=1 : etapes 1 et 7 ; MESURE_SEULE=1 : etapes 1 et 6, comparaison
  * des delais avec l'ancien code)
  */
 const C = require('../prix-reference/commun');
@@ -25,10 +27,12 @@ const N = String(process.pid).slice(-4) + String(Date.now()).slice(-3);
 const NOM_R = 'ZZE2E SEMBL ' + N + ' 500MG CPR';
 const NOM_B = 'zze2e sembl ' + N + ' 500 mg cpr';
 const NOM_C = 'ZZE2E AUTRE ' + N;
+const NOM_D = 'ZZE2E-SEMBL ' + N + ' 500 MG CPR'; // la creation rapide range le nom en majuscules
+const NOM_E = 'ZZE2E RAPIDE ' + N;
 const cle = (c) => { let s = 0; for (let i = 1; i <= 6; i++) s += Number(c[i - 1]) * (i + 1); return c + (s % 11); };
 /* CIP du test : aucun article de la base ne doit porter un CIP egal ou semblable (memes chiffres sans zeros de tete),
    ni pour R, B, C, ni pour les trois mesures (sinon le bandeau citerait un vrai article) */
-const cipsDe = (c6) => ['0' + c6, '9' + c6, cle(c6), c6, ...[1, 2, 3].map((k) => '8' + String(Number(c6) + k).slice(-6))];
+const cipsDe = (c6) => ['0' + c6, '9' + c6, '7' + c6, '00' + c6, cle(c6), c6, ...[1, 2, 3].map((k) => '8' + String(Number(c6) + k).slice(-6))];
 const cleSql = "TRIM(LEADING '0' FROM REGEXP_REPLACE(UPPER(int_CIP), '[^A-Z0-9]', ''))";
 let CIP6 = null;
 for (let essai = 0; essai < 50 && !CIP6; essai++) {
@@ -40,6 +44,8 @@ const CIP_R = '0' + CIP6;
 const CIP_B = '9' + CIP6;
 const CIP_C = cle(CIP6);
 const CIPS_MESURE = [1, 2, 3].map((k) => '8' + String(Number(CIP6) + k).slice(-6));
+const CIP_D = '7' + CIP6;
+const CIP_E = '00' + CIP6; // R = 0 + CIP6 : CIP semblable (zeros de tete), ni R ni C (CIP6 avec sa cle)
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 process.on('unhandledRejection', (e) => { console.log('attente abandonnée : ' + String(e && e.message).split(String.fromCharCode(10))[0]); });
 /* bouton d'enregistrement de la fiche : par son identifiant, ou par son texte sur l'ancien code */
@@ -59,7 +65,7 @@ function nettoyer() {
     + " AND TABLE_NAME IN (SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '" + base + "' AND TABLE_TYPE = 'BASE TABLE')").split(',');
   let sql = 'SET FOREIGN_KEY_CHECKS = 0;';
   tables.forEach((t) => { sql += ' DELETE FROM `' + t + '` WHERE lg_FAMILLE_ID IN (' + liste + ');'; });
-  sql += " DELETE FROM t_event_log WHERE dt_CREATED >= '" + DEBUT + "' AND (str_TYPE_LOG IN (" + liste + ",'" + CIP_R + "','" + CIP_C + "') OR str_DESCRIPTION LIKE '%ZZE2E%" + N + "%');";
+  sql += " DELETE FROM t_event_log WHERE dt_CREATED >= '" + DEBUT + "' AND (str_TYPE_LOG IN (" + liste + ",'" + CIP_R + "','" + CIP_C + "','" + CIP_D + "') OR str_DESCRIPTION LIKE '%ZZE2E%" + N + "%');";
   sql += ' DELETE FROM t_famille WHERE lg_FAMILLE_ID IN (' + liste + '); SET FOREIGN_KEY_CHECKS = 1;';
   exec(sql);
 }
@@ -163,12 +169,14 @@ function nettoyer() {
 
     /* MESURE_SEULE=1 : etapes 1 et 6 seulement (meme mesure sur l'ancien code, pour la comparaison des delais) */
     if (!process.env.MESURE_SEULE) {
+    const rBase = q("SELECT CONCAT(int_CIP, ' ', str_DESCRIPTION) FROM t_famille WHERE int_CIP = '" + CIP_R + "'");
+    /* RAPIDE_SEULE=1 : etapes 1 et 7 (creation rapide seule, pour la voir echouer sur l'ancien code) */
+    if (!process.env.RAPIDE_SEULE) {
     /* 2. nom semblable : question, rien de cree */
     await ouvrirCreation();
     await remplir(CIP_B, NOM_B);
     await attendreBandeau();
     const e2 = await etat();
-    const rBase = q("SELECT CONCAT(int_CIP, ' ', str_DESCRIPTION) FROM t_famille WHERE int_CIP = '" + CIP_R + "'");
     ok('2. Nom semblable : bandeau dans la fenêtre, avec le CIP et le nom de R lus en base, « nom semblable »',
       e2 && e2.bandeau.indexOf(rBase) >= 0 && /nom semblable/.test(e2.bandeau) && e2.bandeauDansFenetre && !e2.surgie, JSON.stringify(e2) + ' / ' + rBase);
     const avant2 = envoisEnregistrer;
@@ -221,9 +229,82 @@ function nettoyer() {
     const pire = recherches.length ? Math.max(...recherches) : -1;
     ok('5. Recherche des semblables : ' + recherches.length + ' requêtes, la plus lente ≤ ' + PLAFOND_RECHERCHE + ' ms (mesuré ' + Math.round(pire) + ' ms)',
       recherches.length > 0 && pire <= PLAFOND_RECHERCHE, JSON.stringify(recherches.map(Math.round)));
-
     }
-    ok('Bilan : ' + (process.env.MESURE_SEULE ? 'R seul' : 'seuls R et C existent ; aucun article B'), articles() === (process.env.MESURE_SEULE ? [CIP_R + '|' + NOM_R + '|enable'] : [CIP_R + '|' + NOM_R + '|enable', CIP_C + '|' + NOM_C + '|enable']).sort().join(' ; '), articles());
+
+    /* 7 et 8. creation rapide (add2), depuis la commande puis depuis la suggestion : meme controle */
+    const taperRapide = async (id, texte) => {
+      await p.click('#' + id + '-inputEl');
+      await p.waitForTimeout(400);
+      await p.keyboard.press('Control+A');
+      await p.keyboard.press('Backspace');
+      await p.keyboard.type(texte, { delay: 15 });
+      const lu = await p.evaluate((i) => Ext.getCmp(i).getValue(), id);
+      if (String(lu) !== texte) { throw new Error('saisie ' + id + ' : tapé « ' + texte + ' », lu « ' + lu + ' »'); }
+    };
+    const rapide = () => p.evaluate(() => {
+      const w = window.winModifArticle2Ouverte;
+      if (!w || w.isDestroyed || !w.isVisible()) { return null; }
+      const bd = w.down('#banniereSemblables'), b = w.down('#btnEnregistrerFiche') || w.query('button').filter((x) => x.text === 'Enregistrer' || x.text === 'Créer quand même ?')[0];
+      const rw = w.getEl().dom.getBoundingClientRect(), rb = b.getEl().dom.getBoundingClientRect(), rp = Ext.getCmp('int_PRICE').getEl().dom.getBoundingClientRect();
+      return { bandeau: bd && bd.isVisible(true) ? bd.getEl().dom.innerText.replace(/\s+/g, ' ').trim() : '', bouton: b.getText(), surgie: Ext.Msg.isVisible(),
+        boutonDansFenetre: rb.bottom <= rw.bottom && rw.bottom <= window.innerHeight, prixVisible: rp.bottom <= rb.top, id: b.btnEl.dom.id };
+    });
+    const creationRapide = async (et, ecran, cip, nom, paf, prix, motif) => {
+      await p.waitForFunction(() => window.winModifArticle2Ouverte && winModifArticle2Ouverte.isVisible() && Ext.getCmp('int_CIP'), null, { timeout: 20000 });
+      await p.waitForTimeout(2500);
+      await taperRapide('int_CIP', cip);
+      await taperRapide('str_DESCRIPTION', nom);
+      await taperRapide('int_PAF', paf);
+      await taperRapide('int_PRICE', prix);
+      for (const c of ['lg_ZONE_GEO_ID', 'lg_FAMILLEARTICLE_ID', 'lg_GROSSISTE_QUICK_ID', 'lg_CODE_TVA_ID']) {
+        if (await p.evaluate((i) => !Ext.getCmp(i).getValue(), c)) {
+          await p.locator('#' + c + ' .x-form-trigger').first().click();
+          await p.locator('.x-boundlist-item').filter({ visible: true }).first().click({ timeout: 15000 });
+          await p.waitForTimeout(300);
+        }
+      }
+      await attendreBandeau();
+      const e = await rapide();
+      ok(et + '. Création rapide (' + ecran + ') : bandeau avec R (CIP et nom lus en base, « ' + motif + ' ») ; fenêtre agrandie, champs et boutons visibles',
+        e && e.bandeau.indexOf(rBase) >= 0 && new RegExp(motif).test(e.bandeau) && e.boutonDansFenetre && e.prixVisible, JSON.stringify(e));
+      const avant = envoisEnregistrer;
+      if (e) { await p.click('#' + e.id); }
+      await p.waitForTimeout(800);
+      const eb = await rapide();
+      ok(et + '. « Enregistrer » → « Créer quand même ? » : aucun envoi, pas de fenêtre surgissante, rien de créé',
+        eb && eb.bouton === 'Créer quand même ?' && !eb.surgie && envoisEnregistrer === avant && q("SELECT COUNT(*) FROM t_famille WHERE int_CIP = '" + cip + "'") === '0', JSON.stringify(eb));
+      const rep = p.waitForResponse((r) => /fichearticle\/enregistrer/.test(r.url()), { timeout: 20000 }).catch(() => null);
+      if (eb) { await p.click('#' + eb.id); }
+      const r = await rep;
+      await p.waitForTimeout(1500);
+      const d = q("SELECT IFNULL(CONCAT_WS('|', int_CIP, str_DESCRIPTION, str_STATUT, int_PAF, int_PRICE), '') FROM t_famille WHERE int_CIP = '" + cip + "'");
+      ok(et + '. Second clic : article créé (CIP ' + cip + ', nom, PAF ' + paf + ', prix ' + prix + '), un seul envoi, fenêtre fermée',
+        d === [cip, nom, 'enable', paf, prix].join('|') && envoisEnregistrer === avant + 1 && !(await rapide()),
+        d + ' / ' + (r ? (await r.text()).slice(0, 200) : 'aucun envoi'));
+      await p.evaluate(() => { if (Ext.Msg.isVisible()) { Ext.Msg.down('button[itemId=ok]').btnEl.dom.click(); } });
+      await p.waitForTimeout(500);
+    };
+    await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponentWithDataSource('ordermanagerlist', 'Ajouter les articles a une commande', '0', 'is_Process'));
+    await p.waitForFunction(() => Ext.getCmp('btn_add_article') && Ext.getCmp('btn_add_article').isVisible(true), null, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    await p.click('#btn_add_article');
+    await creationRapide('7', 'commande, « Créer un produit »', CIP_D, NOM_D, '1000', '1500', 'nom semblable');
+
+    /* 8. depuis la suggestion. L'ecran ouvre la fenetre (onbtnaddArticle) quand « Ajouter un nouvel article » est choisi
+       dans « Article », mais la recherche recherche-produits ne renvoie plus cette entree (constat du 02/12, hors de ce
+       travail) : la fenetre est ouverte par la methode de l'ecran, comme dans test-fiche-article-sans-jsp. */
+    await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponentWithDataSource('suggerercdemanager', 'Suggestion', '0', {}));
+    await p.waitForFunction(() => window.Me_Window && Me_Window.onbtnaddArticle && Ext.getCmp('str_NAME') && Ext.getCmp('str_NAME').isVisible(true), null, { timeout: 30000 });
+    await p.waitForTimeout(1500);
+    await p.evaluate(() => { Me_Window.onbtnaddArticle(); });
+    await creationRapide('8', 'suggestion', CIP_E, NOM_E, '2350', '3100', 'CIP semblable');
+
+    await C.ouvrirEcran(p, 'famillemanager');
+    await p.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').isVisible(true), null, { timeout: 60000 });
+    ok('7 et 8. Aucune commande ni suggestion créée par les écrans de commande et de suggestion',
+      q("SELECT (SELECT COUNT(*) FROM t_order WHERE dt_CREATED >= '" + DEBUT + "') + (SELECT COUNT(*) FROM t_suggestion_order WHERE dt_CREATED >= '" + DEBUT + "')") === '0');
+    }
+    ok('Bilan : ' + (process.env.MESURE_SEULE ? 'R seul' : (process.env.RAPIDE_SEULE ? 'seuls R, D et E existent' : 'seuls R, C, D et E existent ; aucun article B')), articles() === (process.env.MESURE_SEULE ? [CIP_R + '|' + NOM_R + '|enable'] : [CIP_R + '|' + NOM_R + '|enable', CIP_D + '|' + NOM_D + '|enable', CIP_E + '|' + NOM_E + '|enable'].concat(process.env.RAPIDE_SEULE ? [] : [CIP_C + '|' + NOM_C + '|enable'])).sort().join(' ; '), articles());
 
     /* 6. condition de l'utilisateur : pas de lenteur. Trois creations sans semblable, saisie faite puis clic ;
        duree du clic a la fenetre fermee (a comparer avec la meme mesure sur l'ancien code) */

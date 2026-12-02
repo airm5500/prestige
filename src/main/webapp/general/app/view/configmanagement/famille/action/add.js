@@ -828,15 +828,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
              */
             form.insert(1, { xtype: 'container', itemId: 'banniereSemblables', cls: 'banniere-semblables', hidden: true,
                 margin: '0 0 8 0', padding: '6 10', style: { background: '#fff4e5', border: '1px solid #f0b35b', borderRadius: '3px' } });
-            var meSembl = this;
-            Ext.each(['int_CIP', 'str_DESCRIPTION'], function (id) {
-                var c = g(id);
-                if (c) {
-                    c.on('change', function () { meSembl.oublierConfirmationSemblable(); meSembl.verifierSemblables(); }, null, { buffer: 600 });
-                    c.on('change', function () { meSembl.oublierConfirmationSemblable(); });
-                    c.on('blur', function () { meSembl.verifierSemblables(); });
-                }
-            });
+            this.semblable = PrestigeArticleSemblable.brancher({ cip: g('int_CIP'), nom: g('str_DESCRIPTION'), bandeau: g('banniereSemblables') });
         }
 
         // Retours du 23/11 (proposition 2) : en modification, onglet « Historique » (journal de la fiche, lecture seule)
@@ -953,105 +945,14 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
         }
     },
 
-    /* demande du 02/12 : signature de la saisie controlee (CIP|nom) */
-    signatureSemblable: function () {
-        var g = this._g;
-        var cip = g && g('int_CIP') ? Ext.String.trim(String(g('int_CIP').getValue() || '')) : '';
-        var nom = g && g('str_DESCRIPTION') ? Ext.String.trim(String(g('str_DESCRIPTION').getValue() || '')) : '';
-        return cip + '|' + nom;
-    },
-    /* recherche des articles semblables pour la saisie courante ; une seule requete par saisie ; rappel une fois
-       la reponse affichee */
-    verifierSemblables: function (rappel) {
-        var me = this, sig = me.signatureSemblable();
-        if (me.semblables && me.semblables.sig === sig) {
-            if (rappel) { rappel(me.semblables.liste); }
-            return;
-        }
-        if (me.semblablesEnCours && me.semblablesEnCours.sig === sig) {
-            if (rappel) { me.semblablesEnCours.rappels.push(rappel); }
-            return;
-        }
-        var enCours = me.semblablesEnCours = { sig: sig, rappels: rappel ? [rappel] : [] };
-        var finir = function (liste) {
-            if (me.isDestroyed) { return; }
-            if (me.semblablesEnCours === enCours) { me.semblablesEnCours = null; }
-            if (liste !== null) { me.semblables = { sig: sig, liste: liste }; }
-            if (me.signatureSemblable() === sig) { me.afficherSemblables(liste || []); }
-            enCours.rappels.forEach(function (f) { f(liste || []); });
-        };
-        var parts = sig.split('|');
-        if (parts[0].length < 6 && !/[A-Za-z0-9]/.test(parts.slice(1).join('|'))) {
-            finir([]);
-            return;
-        }
-        Ext.Ajax.request({
-            url: '../api/v1/fichearticle/semblables', method: 'GET', params: { cip: parts[0], nom: parts.slice(1).join('|') },
-            success: function (r) {
-                var o = Ext.JSON.decode(r.responseText, true) || {};
-                finir(o.success ? (o.data || []) : null);
-            },
-            failure: function () { finir(null); }
-        });
-    },
-    afficherSemblables: function (liste) {
-        var g = this._g, bd = g ? g('banniereSemblables') : null, h = Ext.String.htmlEncode;
-        if (!bd || bd.isDestroyed) { return; }
-        bd.removeAll();
-        if (!liste.length) { bd.hide(); return; }
-        bd.add({ xtype: 'component', cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
-            + (liste.length > 1 ? liste.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>' });
-        Ext.each(liste, function (a) {
-            bd.add({ xtype: 'component', cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
-                + ' <span style="color:#666">(' + (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable') + ')</span>' });
-        });
-        bd.add({ xtype: 'component', html: '<span style="color:#555">Vérifiez qu\'il ne s\'agit pas du même article. « Enregistrer » demandera confirmation.</span>' });
-        bd.show();
-    },
-    oublierConfirmationSemblable: function () {
-        var win = this.semblableFenetre, b = win && !win.isDestroyed ? win.down('#btnEnregistrerFiche') : null;
-        if (this.semblableArme && this.semblableArme !== this.signatureSemblable()) {
-            this.semblableArme = null;
-            this.semblableConfirme = null;
-            if (b) {
-                PrestigeConfirmation.desarmer(b);
-                b.setText('Enregistrer');
-            }
-        }
-    },
     onbtnsave: function (button) {
         var win = button.up('window'), form = win.down('form'), g = this._g, me = this;
         /*
          * demande du 02/12 : article au nom ou au CIP semblable. Premier clic : « Créer quand même ? » dans le bouton ;
          * second clic (meme saisie) : creation. Un double clic ne vaut pas confirmation.
          */
-        if (Omode === 'create' && g('banniereSemblables')) {
-            var sigS = me.signatureSemblable();
-            if (me.semblableArme === sigS && me.semblableConfirme !== sigS) {
-                if (Date.now() - me.semblableArmeLe < 400) { return; }
-                me.semblableConfirme = sigS;
-                PrestigeConfirmation.desarmer(button);
-                button.setText('Enregistrer');
-            } else if (me.semblableConfirme !== sigS) {
-                if (!me.semblables || me.semblables.sig !== sigS) {
-                    var finS = PrestigeChargement.occuper(button, 'Contrôle des articles semblables');
-                    me.verifierSemblables(function () {
-                        finS();
-                        /* controle impossible (serveur injoignable) : simple information, l'enregistrement n'est pas bloque */
-                        if (!me.semblables || me.semblables.sig !== sigS) { me.semblables = { sig: sigS, liste: [] }; }
-                        if (me.signatureSemblable() === sigS) { me.onbtnsave(button); }
-                    });
-                    return;
-                }
-                if (me.semblables.liste.length) {
-                    me.semblableArme = sigS;
-                    me.semblableArmeLe = Date.now();
-                    me.semblableFenetre = win;
-                    button.setText('Créer quand même ?');
-                    PrestigeConfirmation.armer(button);
-                    return;
-                }
-            }
+        if (Omode === 'create' && me.semblable && !me.semblable.avantEnregistrer(button, function () { me.onbtnsave(button); })) {
+            return;
         }
         /*
          * retours du 13/10 (point 2) : un changement de type d'etiquette en modification passe par la mise a jour des
