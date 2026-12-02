@@ -3854,3 +3854,17 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
    utilisateur, poste, cause et bouton de reprise passent a la ligne */
 .vcs-ecran .vcs-retour .x-grid-cell-inner { white-space: normal; }
 .vcs-ecran .vcs-reprendre { white-space: normal; max-width: 100%; }
+
+/*
+ * Demande du 02/12 (VENTE_EFFET_CHARGEMENT a « simple » ou « mieux ») : attente discrete pendant l'ajout d'un produit
+ * ou la cloture, a la place de la boite « En cours de traitement » : le champ ou le bouton concerne palpite doucement.
+ */
+@keyframes vpAttente {
+    from { opacity: 1; }
+    to { opacity: .5; }
+}
+.vp-attente .x-form-field,
+.vp-attente.x-btn {
+    animation: vpAttente .6s ease-in-out infinite alternate;
+    cursor: progress !important;
+}

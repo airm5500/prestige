@@ -1031,6 +1031,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.checkParamLectureGs1();
         me.checkParamPrixRefCaisse();
         me.checkParamLigneComptant();
+        me.checkParamEffetChargement();
 
     },
     /*
@@ -2233,6 +2234,92 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
     },
 
+    /*
+     * Demande du 02/12 : effet de chargement de l'ecran de vente (parametre VENTE_EFFET_CHARGEMENT, relu a chaque
+     * ouverture de l'ecran). « actuel » : boite « En cours de traitement » puis grille rechargee sous le voile, comme
+     * avant. « simple » : memes appels, sans boite ni voile. « mieux » (defaut) : la reponse de l'ajout porte les lignes
+     * de la page affichee, la grille change sur place ; a la cloture, elle est videe sans rechargement.
+     */
+    checkParamEffetChargement: function () {
+        const me = this;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/VENTE_EFFET_CHARGEMENT',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.effetChargement = r.success === true ? String(r.data || '').trim().toLowerCase() : null;
+            }
+        });
+    },
+    modeEffet: function () {
+        const m = this.effetChargement;
+        return (m === 'actuel' || m === 'simple') ? m : 'mieux';
+    },
+    /*
+     * Attente d'un appel : en « actuel », la boite modale d'aujourd'hui ; sinon un signe discret sur les composants
+     * cites (classe vp-attente), qui passent en lecture seule le temps de l'appel. Rend un objet a {@code hide()}.
+     */
+    attenteEcran: function (cibles) {
+        const me = this;
+        if (me.modeEffet() === 'actuel') {
+            return Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        }
+        const liste = Ext.Array.filter(Ext.Array.from(cibles), function (c) {
+            return c && !c.isDestroyed && !c.destroyed;
+        });
+        const etats = Ext.Array.map(liste, function (c) {
+            const etat = {c: c, lecture: c.readOnly};
+            c.addCls('vp-attente');
+            if (c.setReadOnly && !c.readOnly) {
+                c.setReadOnly(true);
+            }
+            return etat;
+        });
+        let fini = false;
+        return {
+            hide: function () {
+                if (fini) {
+                    return;
+                }
+                fini = true;
+                Ext.each(etats, function (e) {
+                    if (e.c.isDestroyed || e.c.destroyed) {
+                        return;
+                    }
+                    e.c.removeCls('vp-attente');
+                    if (e.c.setReadOnly && !e.lecture) {
+                        e.c.setReadOnly(false);
+                    }
+                });
+            }
+        };
+    },
+    /* Demande des lignes avec l'ajout (mode « mieux ») : la page affichee, avec le filtre de la grille. */
+    urlAjout: function (url) {
+        const me = this;
+        if (me.modeEffet() !== 'mieux') {
+            return url;
+        }
+        const store = me.getVnogrid().getStore(), taille = store.pageSize || 10;
+        const page = Math.max(1, store.currentPage || 1);
+        return Ext.urlAppend(url, Ext.Object.toQueryString({
+            lignes: 1, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
+        }));
+    },
+    /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors « actuel »). */
+    apresAjout: function (result) {
+        const me = this;
+        if (me.modeEffet() === 'mieux' && result.lignes && Ext.isArray(result.lignes.data)) {
+            const store = me.getVnogrid().getStore();
+            store.loadRawData(result.lignes);
+            // la barre de pages et les ecouteurs suivent comme apres un chargement
+            store.fireEvent('load', store, store.getRange(), true);
+            const vente = me.getCurrent();
+            me.curseurDansRecherche(me.getVnoproduitCombo());
+            me.verifierInteractions(vente ? vente.lgPREENREGISTREMENTID : null);
+            return;
+        }
+        me.refresh();
+    },
     refresh: function () {
         const me = this;
         let vente = me.getCurrent();
@@ -2242,6 +2329,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         let query = me.getQueryField().getValue();
         let grid = me.getVnogrid();
+        // hors « actuel » : pas de voile « En cours de chargement » sur la grille
+        const voile = me.modeEffet() !== 'actuel' ? grid.getView().loadMask : null;
+        const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
+        if (voileCoupe) {
+            voile.disabled = true;
+        }
         grid.getStore()
                 .load(
                         {
@@ -2252,6 +2345,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                             }
                             ,
                             callback: function (records, operation, successful) {
+                                if (voileCoupe) {
+                                    voile.disabled = false;
+                                }
                                 me.curseurDansRecherche(me.getVnoproduitCombo());
                                 me.verifierInteractions(venteId);
                             }
@@ -2322,7 +2418,10 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     attendreCreationVente: function (methode, data, url, field, comboxProduit) {
         const me = this;
-        const enCours = me.creationVenteEnCours;
+        if (me.ajoutEnCours && Date.now() - me.ajoutEnCours.debut > 60000) {
+            me.ajoutEnCours = null; // reponse jamais traitee : on ne bloque pas la saisie pour toujours
+        }
+        const enCours = me.creationVenteEnCours || me.ajoutEnCours;
         if (!enCours) {
             return false;
         }
@@ -2349,6 +2448,24 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (!garderCle) {
             me.cleCreation = null;
         }
+        me.rejouerAjouts();
+    },
+    /* hors « actuel » : un ajout sur une vente existante est seul en vol ; les gestes suivants attendent sa reponse */
+    debutAjout: function (creation, data) {
+        const me = this;
+        if (!creation && me.modeEffet() !== 'actuel') {
+            me.ajoutEnCours = {data: data, debut: Date.now()};
+            return true;
+        }
+        return false;
+    },
+    finAjout: function () {
+        const me = this;
+        me.ajoutEnCours = null;
+        me.rejouerAjouts();
+    },
+    rejouerAjouts: function () {
+        const me = this;
         const file = me.ajoutsEnAttente || [];
         me.ajoutsEnAttente = [];
         me.rejeuCreation = true;
@@ -2379,11 +2496,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.creationVenteEnCours = {data: data};
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
         }
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const ajoutSeul = me.debutAjout(creation, data);
+        const progress = me.attenteEcran([field, comboxProduit]);
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
-            url: url,
+            url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
             success: function (response, options) {
                 progress.hide();
@@ -2403,7 +2521,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.resetProduitCombo(comboxProduit);
                     comboxProduit.focus(true, 100, function () {
                     });
-                    me.refresh();
+                    me.apresAjout(result);
                     // comptant : net à payer recalculé automatiquement à chaque ajout
                     me.autoComputeNetVno();
                 } else {
@@ -2425,6 +2543,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (creation) {
                     me.finCreationVente(false);
                 }
+                if (ajoutSeul) {
+                    me.finAjout();
+                }
 
             },
             failure: function (response, options) {
@@ -2432,6 +2553,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 Ext.Msg.alert("Message", 'server-side failure with status code' + response.status);
                 if (creation) {
                     me.finCreationVente(true);
+                }
+                if (ajoutSeul) {
+                    me.finAjout();
                 }
             }
         });
@@ -2835,7 +2959,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 icon: Ext.MessageBox.QUESTION
             });
         };
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([me.getVnobtnCloture()]);
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -5250,13 +5374,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         me.getMontantRecu().enable();
         me.getMontantRecu().setReadOnly(false);
-        me.getVnogrid().getStore().loadPage(1, {
-            params: {
-                venteId: null,
-                query: null,
-                statut: null
-            }
-        });
+        me.viderGrilleVente();
         me.verifierInteractions(null);
         me.netAmountToPay = null;
 
@@ -5288,6 +5406,36 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.resetTitle(null);
         me.toRecalculate = true;
 
+    },
+    /*
+     * Grille de la vente suivante. « actuel » : rechargement de la page 1 sans vente (voile compris), comme avant ;
+     * « simple » : meme appel, sans voile ; « mieux » : la grille est videe sur place, sans appel.
+     */
+    viderGrilleVente: function () {
+        const me = this, grid = me.getVnogrid(), store = grid.getStore(), mode = me.modeEffet();
+        if (mode === 'mieux') {
+            store.currentPage = 1;
+            store.loadRawData({data: [], total: 0});
+            store.fireEvent('load', store, [], true);
+            return;
+        }
+        const voile = mode === 'simple' ? grid.getView().loadMask : null;
+        const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
+        if (voileCoupe) {
+            voile.disabled = true;
+        }
+        store.loadPage(1, {
+            params: {
+                venteId: null,
+                query: null,
+                statut: null
+            },
+            callback: function () {
+                if (voileCoupe) {
+                    voile.disabled = false;
+                }
+            }
+        });
     },
     resetClientLambdaInfos: function () {
         const me = this;
@@ -7787,7 +7935,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     icon: Ext.MessageBox.QUESTION
                 });
             };
-            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = me.attenteEcran([me.getVnobtnCloture()]);
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -8129,11 +8277,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.creationVenteEnCours = {data: data};
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
         }
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const ajoutSeul = me.debutAjout(creation, data);
+        const progress = me.attenteEcran([field, comboxProduit]);
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
-            url: url,
+            url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
             success: function (response, options) {
                 progress.hide();
@@ -8152,7 +8301,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     field.setValue(1);
                     me.resetProduitCombo(comboxProduit);
                     comboxProduit.focus(true, 100);
-                    me.refresh();
+                    me.apresAjout(result);
                 } else {
                     Ext.MessageBox.show({
                         title: 'Message d\'erreur',
@@ -8171,6 +8320,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (creation) {
                     me.finCreationVente(false);
                 }
+                if (ajoutSeul) {
+                    me.finAjout();
+                }
 
             },
             failure: function (response, options) {
@@ -8178,6 +8330,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 Ext.Msg.alert("Message", 'Un problème avec le serveur');
                 if (creation) {
                     me.finCreationVente(true);
+                }
+                if (ajoutSeul) {
+                    me.finAjout();
                 }
             }
         });
