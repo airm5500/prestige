@@ -94,6 +94,17 @@ Adresses des postes :
 
 ## 3. Régression de la version du 30/11 : déclencheurs V7.6.48 (code, priorité haute)
 
+> **Mise à jour du 02/12 : corrigé sur l'intégration** par `7466be3a9`, migration V7.6.51, avec le script
+> `outils/officine/capitale-marquer-mois-vente-par-la-cle.sql` et le test `test-marquer-mois-vente-cle.js` (21/21).
+>
+> La vraie cause est plus grave que l'explication ci-dessous. Le paramètre de `marquer_mois_vente`, créé sur SERVEURHP,
+> a pris le jeu de la **base** (`utf8mb4`), alors que la colonne est en `utf8mb3`. La clé n'était donc pas utilisée : le
+> déclencheur lisait et verrouillait **toutes** les ventes, jusqu'à 986 507 verrous.
+>
+> L'explication par un verrou partagé sur une seule ligne était incomplète. Le constat sur le jeu de caractères de la
+> base (point 6) en est la source, ce qui rend `ALTER DATABASE … utf8mb3` d'autant plus utile pour les procédures à
+> venir.
+
 - **Où** :
   - migration `V7.6.48__journal_mois_ventes_modifies.sql`, commit `95cda6434` du 29/11 21:23 (« Plan du 29/11,
     point 1 : balance vente/caisse et CA par emplacement sur 3 ans ») ;

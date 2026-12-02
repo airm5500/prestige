@@ -1,0 +1,66 @@
+From 6b253fc31b495bd03bc7ed482ca4adb383181288 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 2 Dec 2026 03:46:40 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?Journaux=20support=20capitale=20du=2030/11?=
+ =?UTF-8?q?=20:=20rapports,=20protocole=20de=20tests=20et=20HISTORIQUE=20(?=
+ =?UTF-8?q?J30-1=20=C3=A0=20J30-12)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Ajoute l'analyse poste par poste du 30/11, le rapport de transmission (avec la cause réelle de
+J30-12, corrigée par V7.6.51) et le protocole de tests de la recherche lente après une pause.
+HISTORIQUE : journal reçu et signatures J30-1 à J30-12, avec les commits de correction déjà sur
+l'intégration (49b879307, a4fab969c, 6c2f0bc79, 1551d05dc, 462436110, bfbf537d4, 7466be3a9) et
+les points à vérifier au prochain journal.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Uw3KGmBMwys9G4HGN9rsq5
+---
+ docs/analyses/journaux-support/HISTORIQUE.md | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/docs/analyses/journaux-support/HISTORIQUE.md b/docs/analyses/journaux-support/HISTORIQUE.md
+index b4abc234f..82bd21534 100644
+--- a/docs/analyses/journaux-support/HISTORIQUE.md
++++ b/docs/analyses/journaux-support/HISTORIQUE.md
+@@ -30,6 +30,7 @@ compare alors les échantillons d'un journal à l'autre.
+ | `journal_support_20261128.xls` + `capitale.rar` (journaux des postes) | capitale | 27/11 → 28/11 | — | [2026-11-28_capitale.md](2026-11-28_capitale.md) |
+ | `cp.rar` (relevé réseau de 5 postes, `TEST_RESEAU.md`) | capitale | 29/11 14:48 → 23:10, sans activité | — | [2026-11-29_capitale-reseau.md](2026-11-29_capitale-reseau.md) |
+ | `journal_support_20261129.xls` + `prestigeServeur29112026.rar` | appaul | 21/11 23:39 → 29/11 21:30 | 2026-11-21 06:14 (4afc885b4 ; paquet 2f609bc4a non posé) | [2026-11-29_appaul.md](2026-11-29_appaul.md) |
++| `journal_support_20261130.xls` + `JourneeTravailCapitale.rar` (journaux de 6 postes, relevé réseau de 5 postes) + `logPayara_mariadb.rar` (`server.log`, `SERVEURHP.err`) + `SERVEURHP-slow.log` | capitale | 30/11 04:58 → 21:35 (journal lent jusqu'au 01/12 08:06) | 2026-11-30 01:34 (`278fdc509`) | [2026-11-30_capitale.md](2026-11-30_capitale.md), [2026-12-01_capitale-transmission.md](2026-12-01_capitale-transmission.md), tests : [2026-12-01_tests-lenteur-apres-pause.md](2026-12-01_tests-lenteur-apres-pause.md) |
+ 
+ ## Signatures suivies
+ 
+@@ -62,6 +63,18 @@ compare alors les échantillons d'un journal à l'autre.
+ | 405 sur `POST client/ayant-droits/` avec un identifiant vide, après « Modifier infos client » en vente (ancien lien client–assurance désactivé : `vente/tp` en échec, client vidé à l'écran) | A29-3 | appaul 29/11 (×1) | **Confirmé** (`test-ayant-droit-apres-modif-client.js`, cas 3 et 4 en échec sur l'ancien code) | branche `PRES-/journaux-support-j26-1` : `vente/tp` prend le lien actif ; l'écran garde le client sur un refus ; aucun envoi sans identifiant |
+ | Interblocage sur `SuggestionRessource.delete` | A29-4 | appaul 29/11 (×1) | Confirmé (trace), isolé | à surveiller |
+ | `ext-all` `removeCls` sur un composant détruit (mouseup) | A29-5 | appaul 29/11 (×1) | Suspecté | à surveiller |
++| Postes clients bloqués par MariaDB (« Host … is blocked because of many connection errors ») : le relevé réseau ouvrait le port 3306 chaque seconde sans s'identifier ; gels de 50 s à 1 min 09 s | J30-1 | 29/11 (dès 14:52, relevé sans activité) ; 30/11 (238 POOL_ATTENTE, 112 blocages, 12 340 refus) | **Confirmé** (`server.log`, `SERVEURHP.err` : 330 000 connexions sans authentification) | exploitation : relevé arrêté, MariaDB redémarré le 30/11 à 21:58 ; `TEST_RESEAU.md` ne teste plus le port 3306 (ce lot) ; `max_connect_errors` à relever sur SERVEURHP |
++| Reprise du pool à 6 essais × 10 s et `fail-all-connections` : un échec d'ouverture gèle le poste | J30-2 | 30/11 | **Confirmé** (banc du 01/12 : 150 s de gel) | `49b879307` : conseil ramené au défaut de Payara |
++| Diagnostics trompeurs : « connexions saturées » pour « No password credential found », « arrêt forcé » pour un arrêt de Windows (1074), POOL_ATTENTE qui conseille d'agrandir un pool vide | J30-3 | 30/11 | **Confirmé** | `a4fab969c` ; `CauseArretCapitaleTest` |
++| `json is undefined` à la relecture expirée des modes de règlement (`VenteEnDepotCtr` 116 et 150, `VenteCtr` 106) | J30-4 | 30/11 (×17) | **Confirmé** | `6c2f0bc79` |
++| NPE dans `getAccount` (`getTRoleUser` avale l'erreur de base et rend `null`) | J30-5 | 30/11 (×8) | **Confirmé** | `1551d05dc` : `user/account` rend 503, l'écran réessaie |
++| `TransactionRolledbackLocalException` sur `horloge/etat` | J30-6 | 30/11 (×3) | Conséquence de J30-1 | — |
++| Pointage des bons en mode groupe : 400 « Bon, organisme ou période manquant », puis `getRowStyleTableEl` | J30-7 | 30/11 (×9) | Suspecté | chemin retiré par `bfbf537d4` (en groupe, le clic n'ouvre plus que la fiche) ; à vérifier au prochain journal |
++| `UpdateVenteClientTpForm:1354` : `me.down` null après fermeture de la fenêtre (ligne de J26-1) | J30-8 | 30/11 (×1) | **Confirmé** | `462436110` (15/15, ancien code : 3 échecs) |
++| Deux postes en mode serveur pendant la migration (SERVEURHP, et SERVEUR pas encore basculé) | J30-9 | 30/11 03:34 → 04:44 | Confirmé | exploitation, clos |
++| Cohérence : 500 commandes et 10 dossiers sans détail, 225 lots périmés non marqués, 2 ventes terminées sans mouvement de caisse | J30-10 | 30/11 | Stable | — |
++| Auto-diagnostic : `SUPPORT_EMAIL` vide partout ; pool de CAISSE5 sans délais | J30-11 | 30/11 | Confirmé | exploitation |
++| Interblocages dans `marquer_mois_vente` (V7.6.48) : paramètre en `utf8mb4` (jeu de la base de SERVEURHP) face à une colonne en `utf8mb3`, la clé n'est pas utilisée et toutes les ventes sont verrouillées | J30-12 | 30/11 (40 interblocages ; clôture en échec sur SERVEUR à 08:47:41) | **Confirmé** | `7466be3a9` (V7.6.51) ; `test-marquer-mois-vente-cle.js` 21/21 ; `outils/officine/capitale-marquer-mois-vente-par-la-cle.sql` ; base de SERVEURHP à remettre en `utf8mb3` par défaut (`ALTER DATABASE`) |
+ 
+ ## Sujets à surveiller en priorité
+ 
+@@ -72,3 +85,9 @@ Les modifications du 26/11 (`23c292694` et suivants) :
+ 
+ Elles ne sont **pas encore en service** dans le journal du 26/11, qui tourne sur la version du 24/11 02:30. Il faudra
+ les rechercher dans le premier journal où la version sera postérieure au 26/11.
++
++Dans le premier journal de la capitale postérieur au 02/12 :
++
++- aucun interblocage dans `marquer_mois_vente` (V7.6.51 passée) ;
++- aucun refus « Host … is blocked » ;
++- aucune POOL_ATTENTE de 50 s.
+-- 
+2.43.0
+
