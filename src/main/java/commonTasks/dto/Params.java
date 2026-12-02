@@ -127,6 +127,20 @@ public class Params implements Serializable {
     /** Creation d'un BL : N° de sequence client imprime sur le BL, facultatif (retours du 09/10). */
     private String sequence;
 
+    /**
+     * Creation d'un BL (demande du 01/12) : l'utilisateur a confirme « Créer quand même ? » alors qu'un BL au numero
+     * semblable (meme numero sans separateur ni zeros de tete) existe chez ce grossiste.
+     */
+    private boolean confirmerSemblable;
+
+    public boolean isConfirmerSemblable() {
+        return confirmerSemblable;
+    }
+
+    public void setConfirmerSemblable(boolean confirmerSemblable) {
+        this.confirmerSemblable = confirmerSemblable;
+    }
+
     public String getSequence() {
         return sequence;
     }

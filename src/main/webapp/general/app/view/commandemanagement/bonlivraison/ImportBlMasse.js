@@ -85,7 +85,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                     {header: 'État', dataIndex: 'libelleEtat', width: 240,
                         renderer: function (v, m, r) {
                             m.tdAttr = r.get('detailEtat') ? 'data-qtip="' + Ext.String.htmlEncode(r.get('detailEtat')) + '"' : '';
-                            var c = {A_IMPORTER: '#166534', DEJA_IMPORTE: '#b45309'}[r.get('etat')] || '#6b7280';
+                            var c = {A_IMPORTER: '#166534', DEJA_IMPORTE: '#b45309', SEMBLABLE_SAISI: '#b45309'}[r.get('etat')] || '#6b7280';
                             return '<span style="color:' + c + '">' + Ext.String.htmlEncode(v || '') + '</span>';
                         }},
                     {header: 'Résultat', dataIndex: 'resultat', flex: 1, minWidth: 180,
@@ -223,10 +223,11 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
 
     /*
      * demande du 01/12 : un numero deja porte par une commande en cours (DEJA_IMPORTE) est une information ; il se coche
-     * a la main et s'importe. Seul « Déjà saisi » (bon de livraison non annule) reste bloque. Coche d'office : A_IMPORTER.
+     * a la main et s'importe. Un BL au numero semblable (SEMBLABLE_SAISI : R7-123 pour R7123) aussi. Seul « Déjà
+     * saisi » (BL non annule du MEME numero) reste bloque. Coche d'office : A_IMPORTER.
      */
     importable: function (r) {
-        return r.get('etat') === 'A_IMPORTER' || r.get('etat') === 'DEJA_IMPORTE';
+        return r.get('etat') === 'A_IMPORTER' || r.get('etat') === 'DEJA_IMPORTE' || r.get('etat') === 'SEMBLABLE_SAISI';
     },
 
     coches: function () {

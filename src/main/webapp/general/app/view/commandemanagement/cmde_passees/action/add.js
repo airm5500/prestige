@@ -46,6 +46,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         var Oodatasource = this.getOdatasource(), idOrder = (Omode == "create" ? this.getIdOrder() : Oodatasource.str_ORDER_REF);
         //alert("idOrder 2  " + idOrder);
         Me = this;
+        /* demande du 01/12 : numero semblable en attente de « Créer quand même ? » (aucun a l'ouverture) */
+        Me.semblableEnAttente = null;
 
 
 
@@ -98,7 +100,25 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             emptyText: 'NUMERO BL',
                             name: 'str_REF_LIVRAISON',
                             allowBlank: false,
-                            id: 'str_REF_LIVRAISON'
+                            id: 'str_REF_LIVRAISON',
+                            /* la question ne vaut que pour le numero affiche : elle s'efface s'il change vraiment
+                               (un « change » tardif de la meme valeur arrive apres la reponse) */
+                            listeners: {change: function (champ, valeur) {
+                                    if (Me.semblableEnAttente && Ext.String.trim(valeur || '').toUpperCase() !== Me.semblableEnAttente) {
+                                        Me.oublierSemblable();
+                                    }
+                                }}
+                        },
+                        /*
+                         * demande du 01/12 : un BL au numero semblable existe (R7-123 pour R7123, BKE/765220 pour
+                         * BKE-765220) ; il est affiche ici et « Enregistrer » devient « Créer quand même ? » (pas de
+                         * fenetre surgissante). Annuler, ou changer le numero, n'en cree aucun.
+                         */
+                        {
+                            xtype: 'component',
+                            id: 'infoNumeroSemblable',
+                            hidden: true,
+                            style: 'color:#b45309;font-weight:bold;margin:0 0 6px 105px;'
                         },
                         /* retours du 09/10 (5) : N° de sequence client imprime sur le BL, facultatif (pointage) */
                         {
@@ -282,6 +302,10 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         if (button.isDisabled()) {
             return;
         }
+        /* un double clic juste apres « Créer quand même ? » ne vaut pas confirmation */
+        if (Me.semblableArme && Date.now() - Me.semblableArme < 400) {
+            return;
+        }
         button.disable();
 
 
@@ -306,6 +330,38 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
 
 
     },
+    /* demande du 01/12 : la question s'affiche dans la fenetre, la confirmation se fait dans le bouton */
+    demanderSemblable: function (button, ref, msg) {
+        var info = Ext.getCmp('infoNumeroSemblable'), win = button.up('window');
+        Me.semblableEnAttente = Ext.String.trim(ref || '').toUpperCase();
+        Me.semblableArme = Date.now();
+        if (info) {
+            info.update(Ext.String.htmlEncode(msg || 'Un BL au numéro semblable existe déjà.'));
+            if (info.isHidden()) {
+                info.show();
+                win.setHeight(win.getHeight() + 60);
+            }
+        }
+        button.setText('Créer quand même ?');
+        PrestigeConfirmation.armer(button);
+    },
+    oublierSemblable: function () {
+        var info = Ext.getCmp('infoNumeroSemblable'), win = Ext.getCmp('fenetreCreerBl'),
+                button = win ? win.down('#btnEnregistrerBl') : null;
+        if (!Me.semblableEnAttente) {
+            return;
+        }
+        Me.semblableEnAttente = null;
+        Me.semblableArme = null;
+        if (info && !info.isHidden()) {
+            info.hide();
+            win.setHeight(win.getHeight() - 60);
+        }
+        if (button) {
+            PrestigeConfirmation.desarmer(button);
+            button.setText('Enregistrer');
+        }
+    },
     doCreateBL: function (button, Ovalue_add_url, Ofirstvalue_param, Osecondvalue_param, Othirdvalue_param, Ofourthvalue_param, Ofifthvalue_param) {
 
         testextjs.app.getController('App').ShowWaitingProcess();
@@ -321,6 +377,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                 dtStart: Othirdvalue_param,
                 value: Ofourthvalue_param,
                 valueTwo: Ofifthvalue_param,
+                /* demande du 01/12 : second clic sur « Créer quand même ? » pour ce meme numero */
+                confirmerSemblable: !!Me.semblableEnAttente && Me.semblableEnAttente === Ext.String.trim(Osecondvalue_param || '').toUpperCase(),
                 refTwo: Ext.getCmp('cmbBlvPml') ? (Ext.getCmp('cmbBlvPml').getValue() || null) : null,
                 sequence: Ext.getCmp('str_SEQ_CLIENT') ? (Ext.String.trim(Ext.getCmp('str_SEQ_CLIENT').getValue() || '') || null) : null
 
@@ -334,6 +392,10 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                 if (result.success === false) {
                     if (!button.isDestroyed) {
                         button.enable();
+                    }
+                    if (result.code === 'NUMERO_BL_SEMBLABLE' && !button.isDestroyed) {
+                        Me.demanderSemblable(button, Osecondvalue_param, result.msg);
+                        return;
                     }
                     Ext.MessageBox.alert('Création du bon de livraison', result.msg || 'Le bon de livraison n\'a pas été créé.');
                     return;

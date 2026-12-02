@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -13,13 +14,19 @@ import java.util.Objects;
  * de BL que l'unicité est demise »).
  * <ul>
  * <li>import : un numero porte par une commande en cours est une information ; il s'importe encore (decoche d'office,
- * pour eviter un double import par megarde). Seul un bon de livraison non annule du meme grossiste bloque ;</li>
+ * pour eviter un double import par megarde). Seul un bon de livraison non annule du meme grossiste et du MEME numero
+ * bloque ;</li>
  * <li>creation du BL (« Créer BL » et creation en lot) : un numero deja porte par un BL non annule du meme grossiste
  * est refuse ; de deux commandes en cours au meme numero, la premiere passee en BL reussit, la seconde est
  * refusee.</li>
  * </ul>
- * Les numeros se comparent par {@link NumeroBlImport#cle} (sans separateur ni casse, zeros de tete ignores pour un
- * numero tout en chiffres).
+ * Meme numero ({@link #cleExacte}) : seuls la casse et les espaces de bord sont ignores, comme « Créer BL » range la
+ * reference (trim, majuscules). R7-123 et R7123, 00123 et 123, BKE-765220 et BKE/765220 sont des numeros DIFFERENTS
+ * (regle de l'utilisateur, 01/12).
+ * <p>
+ * Numero semblable ({@link #semblable}) : different, mais egal sans separateur et sans zeros de tete
+ * ({@link NumeroBlImport#cle}). Il n'est pas bloquant : il est affiche, et la creation du BL demande confirmation («
+ * Créer quand même ? ») ; a l'import, la ligne le signale et reste decochee.
  */
 public final class RegleNumeroBl {
 
@@ -27,21 +34,53 @@ public final class RegleNumeroBl {
     public static final String A_IMPORTER = "A_IMPORTER";
     public static final String DEJA_IMPORTE = "DEJA_IMPORTE";
     public static final String DEJA_SAISI = "DEJA_SAISI";
+    /** demande du 01/12 : un BL non annule porte un numero semblable (pas le meme) : information, importable. */
+    public static final String SEMBLABLE_SAISI = "SEMBLABLE_SAISI";
 
     private RegleNumeroBl() {
     }
 
-    /** Etat a l'import : un BL non annule l'emporte sur une commande en cours. */
-    public static String etatImport(boolean blNonAnnule, boolean commandeEnCours) {
-        if (blNonAnnule) {
+    /** Numero tel que « Créer BL » le range : espaces de bord retires, majuscules ; null si vide. */
+    public static String cleExacte(String numero) {
+        if (numero == null) {
+            return null;
+        }
+        String n = numero.trim().toUpperCase(Locale.ROOT);
+        return n.isEmpty() ? null : n;
+    }
+
+    /** Meme numero : egal apres {@link #cleExacte}. */
+    public static boolean memeNumero(String a, String b) {
+        String ca = cleExacte(a);
+        return ca != null && ca.equals(cleExacte(b));
+    }
+
+    /** Numero semblable : pas le meme, mais egal sans separateur ni zeros de tete. */
+    public static boolean semblable(String a, String b) {
+        if (memeNumero(a, b)) {
+            return false;
+        }
+        String ca = NumeroBlImport.cle(a);
+        return ca != null && ca.equals(NumeroBlImport.cle(b));
+    }
+
+    /**
+     * Etat a l'import, par priorite : BL non annule du meme numero (bloquant), commande en cours du meme numero
+     * (information), BL non annule d'un numero semblable (information), a importer.
+     */
+    public static String etatImport(boolean blMemeNumero, boolean commandeEnCours, boolean blSemblable) {
+        if (blMemeNumero) {
             return DEJA_SAISI;
         }
-        return commandeEnCours ? DEJA_IMPORTE : A_IMPORTER;
+        if (commandeEnCours) {
+            return DEJA_IMPORTE;
+        }
+        return blSemblable ? SEMBLABLE_SAISI : A_IMPORTER;
     }
 
     /** Le numero peut-il etre importe (une commande de plus) ? */
     public static boolean importable(String etat) {
-        return A_IMPORTER.equals(etat) || DEJA_IMPORTE.equals(etat);
+        return A_IMPORTER.equals(etat) || DEJA_IMPORTE.equals(etat) || SEMBLABLE_SAISI.equals(etat);
     }
 
     /** Coche d'office a l'analyse : seulement un numero nouveau. */
@@ -49,13 +88,16 @@ public final class RegleNumeroBl {
         return A_IMPORTER.equals(etat);
     }
 
-    /** Libelle de l'etat, avec les commandes en cours ou le BL en cause. */
-    public static String libelle(String etat, Collection<String> commandesEnCours) {
+    /** Libelle de l'etat, avec les commandes en cours ou les BL semblables en cause. */
+    public static String libelle(String etat, Collection<String> enCause) {
         if (DEJA_SAISI.equals(etat)) {
             return "Déjà saisi";
         }
         if (DEJA_IMPORTE.equals(etat)) {
-            return "Déjà en commande en cours : " + String.join(", ", commandesEnCours);
+            return "Déjà en commande en cours : " + String.join(", ", enCause);
+        }
+        if (SEMBLABLE_SAISI.equals(etat)) {
+            return "Numéro semblable déjà saisi : " + String.join(", ", enCause);
         }
         return "À importer";
     }
@@ -67,19 +109,32 @@ public final class RegleNumeroBl {
                 + ". Un numéro ne sert qu'à un seul BL non annulé.";
     }
 
-    /** La creation est-elle refusee ? Vrai si un des numeros de BL non annules du grossiste a la meme cle. */
+    /** Message de la confirmation demandee a la creation quand un BL au numero semblable existe. */
+    public static String questionSemblable(String numero, String blSemblable, String commandeDuBl) {
+        return "Un BL au numéro semblable existe déjà chez ce grossiste : " + blSemblable
+                + (commandeDuBl == null ? "" : " (commande " + commandeDuBl + ")") + ". Créer quand même le BL "
+                + cleExacte(numero) + " ?";
+    }
+
+    /** La creation est-elle refusee ? Vrai si un des numeros de BL non annules du grossiste est le meme. */
     public static boolean creationRefusee(String numero, Collection<String> blNonAnnulesDuGrossiste) {
         return dejaPris(numero, blNonAnnulesDuGrossiste) != null;
     }
 
-    /** Premier numero de BL non annule de meme cle, ou null. */
+    /** Premier numero de BL non annule identique ({@link #memeNumero}), ou null. */
     public static String dejaPris(String numero, Collection<String> blNonAnnulesDuGrossiste) {
-        String cle = NumeroBlImport.cle(numero);
-        if (cle == null) {
-            return null;
-        }
         for (String b : blNonAnnulesDuGrossiste) {
-            if (cle.equals(NumeroBlImport.cle(b))) {
+            if (memeNumero(numero, b)) {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    /** Premier numero de BL non annule semblable ({@link #semblable}), ou null. */
+    public static String semblableA(String numero, Collection<String> blNonAnnulesDuGrossiste) {
+        for (String b : blNonAnnulesDuGrossiste) {
+            if (semblable(numero, b)) {
                 return b;
             }
         }
@@ -87,15 +142,27 @@ public final class RegleNumeroBl {
     }
 
     /**
+     * La creation peut-elle se faire ? Refusee si le meme numero est pris ; si seul un numero semblable existe, elle se
+     * fait seulement apres confirmation.
+     */
+    public static boolean creationPermise(String numero, Collection<String> blNonAnnulesDuGrossiste,
+            boolean confirmeSemblable) {
+        if (creationRefusee(numero, blNonAnnulesDuGrossiste)) {
+            return false;
+        }
+        return confirmeSemblable || semblableA(numero, blNonAnnulesDuGrossiste) == null;
+    }
+
+    /**
      * Creation en lot : pour chaque commande (grossiste, numero, dans l'ordre de la liste), la reference de la premiere
-     * commande du meme grossiste et du meme numero si elle la precede, sinon null. Seule la premiere est cochee
+     * commande du meme grossiste et du MEME numero si elle la precede, sinon null. Seule la premiere est cochee
      * d'office ; la suivante serait refusee une fois la premiere creee.
      */
     public static List<String> doublons(List<String[]> grossisteNumeroReference) {
         Map<String, String> premiere = new HashMap<>();
         List<String> out = new ArrayList<>();
         for (String[] c : grossisteNumeroReference) {
-            String cle = NumeroBlImport.cle(c[1]);
+            String cle = cleExacte(c[1]);
             if (cle == null) {
                 out.add(null);
                 continue;
