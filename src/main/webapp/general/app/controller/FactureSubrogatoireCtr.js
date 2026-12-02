@@ -103,6 +103,10 @@ Ext.define('testextjs.controller.FactureSubrogatoireCtr', {
             },
             'facturesubrogatoireother #printable #printProduits': {
                 click: this.onPdfProduitsClick
+            },
+            /* demande du 02/12 : recapitulatif par groupe */
+            'facturesubrogatoireother #printable #printRecap': {
+                click: this.onPdfRecapClick
             }
         });
     },
@@ -212,5 +216,9 @@ Ext.define('testextjs.controller.FactureSubrogatoireCtr', {
     /* Liste avec produits : chaque bon est suivi de ses produits (lot 3). */
     onPdfProduitsClick: function () {
         window.open(this.buildPdfUrl('produits'));
+    },
+    /* Demande du 02/12 : recapitulatif par groupe, sans le detail des bons (memes filtres que la liste). */
+    onPdfRecapClick: function () {
+        window.open(this.buildPdfUrl('recap'));
     }
 });

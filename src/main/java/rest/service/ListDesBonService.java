@@ -33,4 +33,10 @@ public interface ListDesBonService {
      */
     byte[] buildBonsPdf(BonsParam bonsParam, boolean avecProduits, boolean parGroupe, String entete, String periode,
             String imprimePar);
+
+    /**
+     * Demande du 02/12 : recapitulatif par groupe, sans le detail des bons : pour chaque groupe, une ligne par tiers
+     * payant (nombre de bons, montant attendu), le total du groupe, puis le total general. Memes filtres que la liste.
+     */
+    byte[] buildRecapPdf(BonsParam bonsParam, String entete, String periode, String imprimePar);
 }

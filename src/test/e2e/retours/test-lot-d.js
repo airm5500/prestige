@@ -61,9 +61,11 @@ function poserJeuDEssai(jour) {
     + " ON s.lg_FAMILLE_ID=f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID='1'"
     + " WHERE f.str_STATUT='enable' AND f.int_PRICE>0 LIMIT 1");
   ids.forEach(function (id, i) {
+    /* la vente peut deja porter ce produit (copie de travail complete, cle un_vente_produit) : rien a poser */
     exec("INSERT INTO t_preenregistrement_detail (lg_PREENREGISTREMENT_DETAIL_ID,lg_PREENREGISTREMENT_ID,"
       + "lg_FAMILLE_ID,int_QUANTITY,int_PRICE,b_IS_AVOIR,valeurTva,prixAchat,montanttvaug,int_AVOIR_INITIAL)"
-      + " VALUES ('" + MARQUE + '-D-' + i + "','" + id + "','" + produit + "',2,1500,0,0,0,0,0);");
+      + " SELECT '" + MARQUE + '-D-' + i + "','" + id + "','" + produit + "',2,1500,0,0,0,0,0 FROM DUAL"
+      + " WHERE NOT EXISTS (SELECT 1 FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID='" + id + "' AND lg_FAMILLE_ID='" + produit + "');");
   });
   exec("INSERT IGNORE INTO t_client (lg_CLIENT_ID,str_FIRST_NAME,str_LAST_NAME,str_STATUT,dt_CREATED,dt_UPDATED,"
     + "lg_TYPE_CLIENT_ID) VALUES ('" + CLIENT + "','LOTD','ESSAI','enable',NOW(),NOW(),'6');");

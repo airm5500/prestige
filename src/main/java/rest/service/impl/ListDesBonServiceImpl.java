@@ -404,6 +404,117 @@ public class ListDesBonServiceImpl implements ListDesBonService {
         }
     }
 
+    /** Libelle des bons dont l'organisme n'est dans aucun groupe : toujours en dernier dans le recapitulatif. */
+    static final String SANS_GROUPE = "SANS GROUPE";
+
+    /** Ordre des groupes du recapitulatif : alphabetique, « SANS GROUPE » en dernier. */
+    static final java.util.Comparator<String> ORDRE_GROUPES = (a, b) -> {
+        boolean sa = SANS_GROUPE.equals(a), sb = SANS_GROUPE.equals(b);
+        if (sa != sb) {
+            return sa ? 1 : -1;
+        }
+        return a.compareTo(b);
+    };
+
+    /**
+     * Demande du 02/12 : groupe -> tiers payant -> { nombre de bons, montant attendu }. Chaque bon compte une fois,
+     * dans le groupe de son organisme (« SANS GROUPE » sinon) ; groupes et organismes en ordre alphabetique.
+     */
+    static Map<String, Map<String, long[]>> recapitulatif(List<BonsDTO> bons) {
+        Map<String, Map<String, long[]>> recap = new java.util.TreeMap<>(ORDRE_GROUPES);
+        for (BonsDTO bon : bons) {
+            String groupe = bon.getGroupeLibelle() != null && !bon.getGroupeLibelle().trim().isEmpty()
+                    ? bon.getGroupeLibelle() : SANS_GROUPE;
+            String tp = bon.getTiersPayantLibelle() == null ? "" : bon.getTiersPayantLibelle();
+            long[] ligne = recap.computeIfAbsent(groupe, k -> new java.util.TreeMap<>()).computeIfAbsent(tp,
+                    k -> new long[2]);
+            ligne[0]++;
+            ligne[1] += bon.getIntPRICE();
+        }
+        return recap;
+    }
+
+    @Override
+    public byte[] buildRecapPdf(BonsParam bonsParam, String entete, String periode, String imprimePar) {
+        Map<String, Map<String, long[]>> recap = recapitulatif(listAllBons(bonsParam));
+        com.lowagie.text.Document document = new com.lowagie.text.Document(com.lowagie.text.PageSize.A4, 24, 24, 24,
+                24);
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        try {
+            com.lowagie.text.pdf.PdfWriter.getInstance(document, baos);
+            document.open();
+            com.lowagie.text.Font titre = com.lowagie.text.FontFactory
+                    .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 9);
+            com.lowagie.text.Font sousTitre = com.lowagie.text.FontFactory
+                    .getFont(com.lowagie.text.FontFactory.HELVETICA, 7);
+            com.lowagie.text.Font groupeFont = com.lowagie.text.FontFactory
+                    .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 9, java.awt.Color.WHITE);
+            com.lowagie.text.Font headFont = com.lowagie.text.FontFactory
+                    .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 8);
+            com.lowagie.text.Font cellFont = com.lowagie.text.FontFactory
+                    .getFont(com.lowagie.text.FontFactory.HELVETICA, 8);
+            com.lowagie.text.Font totalFont = com.lowagie.text.FontFactory
+                    .getFont(com.lowagie.text.FontFactory.HELVETICA_BOLD, 8);
+
+            document.add(new com.lowagie.text.Paragraph(entete, titre));
+            document.add(new com.lowagie.text.Paragraph("RÉCAPITULATIF DES BONS PAR GROUPE - " + periode, sousTitre));
+            document.add(new com.lowagie.text.Paragraph("Imprimé par : " + imprimePar, sousTitre));
+            document.add(com.lowagie.text.Chunk.NEWLINE);
+
+            long bonsGeneral = 0, montantGeneral = 0;
+            for (Map.Entry<String, Map<String, long[]>> g : recap.entrySet()) {
+                com.lowagie.text.pdf.PdfPTable table = new com.lowagie.text.pdf.PdfPTable(3);
+                table.setWidthPercentage(100);
+                table.setWidths(new float[] { 60f, 15f, 25f });
+                table.setSpacingBefore(6f);
+                table.setHeaderRows(2);
+                com.lowagie.text.pdf.PdfPCell bandeau = new com.lowagie.text.pdf.PdfPCell(
+                        new com.lowagie.text.Phrase("GROUPE : " + g.getKey(), groupeFont));
+                bandeau.setColspan(3);
+                bandeau.setBackgroundColor(new java.awt.Color(52, 73, 94));
+                bandeau.setBorder(com.lowagie.text.Rectangle.NO_BORDER);
+                bandeau.setPadding(4f);
+                table.addCell(bandeau);
+                String[] titres = { "Tiers payant", "Nombre de bons", "Montant attendu" };
+                for (int i = 0; i < titres.length; i++) {
+                    com.lowagie.text.pdf.PdfPCell hc = celluleBon(titres[i], headFont, i > 0);
+                    hc.setGrayFill(0.88f);
+                    table.addCell(hc);
+                }
+                long bonsGroupe = 0, montantGroupe = 0;
+                for (Map.Entry<String, long[]> tp : g.getValue().entrySet()) {
+                    table.addCell(celluleBon(tp.getKey(), cellFont, false));
+                    table.addCell(celluleBon(String.valueOf(tp.getValue()[0]), cellFont, true));
+                    table.addCell(celluleBon(formatMontant(tp.getValue()[1]), totalFont, true));
+                    bonsGroupe += tp.getValue()[0];
+                    montantGroupe += tp.getValue()[1];
+                }
+                String[] total = { "TOTAL GROUPE " + g.getKey() + " (" + g.getValue().size() + " tiers payant(s))",
+                        String.valueOf(bonsGroupe), formatMontant(montantGroupe) };
+                for (int i = 0; i < total.length; i++) {
+                    com.lowagie.text.pdf.PdfPCell tc = celluleBon(total[i], totalFont, i > 0);
+                    tc.setGrayFill(0.95f);
+                    table.addCell(tc);
+                }
+                document.add(table);
+                bonsGeneral += bonsGroupe;
+                montantGeneral += montantGroupe;
+            }
+            com.lowagie.text.Paragraph pTotal = new com.lowagie.text.Paragraph("TOTAL GENERAL (" + recap.size()
+                    + " groupe(s), " + bonsGeneral + " bon(s)) : " + formatMontant(montantGeneral), titre);
+            pTotal.setSpacingBefore(8f);
+            document.add(pTotal);
+            document.close();
+            return baos.toByteArray();
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "Construction du recapitulatif des bons par groupe impossible", e);
+            if (document.isOpen()) {
+                document.close();
+            }
+            return new byte[0];
+        }
+    }
+
     /** Colonnes de l'etat des bons : le montant attendu suit le taux (point 14). */
     private static final String[] COLONNES_BON = { "Date", "Ticket", "N° bon", "Assuré principal", "Bénéficiaire",
             "Matricule", "%", "Montant attendu" };
