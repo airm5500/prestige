@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Polices des etats livrees dans le WAR (journal de la capitale, 02/12/2026).
+  La caisse 5 n'avait pas « Century Gothic » : le PDF de la suggestion reserve echouait (Font "Century Gothic" is not
+  available to the JVM). Les familles nommees dans les modeles passent par les polices libres DejaVu de
+  jasperreports-fonts, integrees au PDF : le rendu est le meme sur tous les postes, police installee ou non.
+  Toute nouvelle police d'un modele doit etre une police logique de Java ou figurer ici (PolicesEmbarqueesTest).
+-->
+<fontFamilies>
+	<fontFamily name="Century Gothic">
+		<normal>net/sf/jasperreports/fonts/dejavu/DejaVuSans.ttf</normal>
+		<bold>net/sf/jasperreports/fonts/dejavu/DejaVuSans-Bold.ttf</bold>
+		<italic>net/sf/jasperreports/fonts/dejavu/DejaVuSans-Oblique.ttf</italic>
+		<boldItalic>net/sf/jasperreports/fonts/dejavu/DejaVuSans-BoldOblique.ttf</boldItalic>
+		<pdfEncoding>Identity-H</pdfEncoding>
+		<pdfEmbedded>true</pdfEmbedded>
+	</fontFamily>
+	<fontFamily name="Times New Roman">
+		<normal>net/sf/jasperreports/fonts/dejavu/DejaVuSerif.ttf</normal>
+		<bold>net/sf/jasperreports/fonts/dejavu/DejaVuSerif-Bold.ttf</bold>
+		<italic>net/sf/jasperreports/fonts/dejavu/DejaVuSerif-Italic.ttf</italic>
+		<boldItalic>net/sf/jasperreports/fonts/dejavu/DejaVuSerif-BoldItalic.ttf</boldItalic>
+		<pdfEncoding>Identity-H</pdfEncoding>
+		<pdfEmbedded>true</pdfEmbedded>
+	</fontFamily>
+</fontFamilies>
