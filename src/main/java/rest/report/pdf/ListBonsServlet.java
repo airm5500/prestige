@@ -45,7 +45,9 @@ public class ListBonsServlet extends HttpServlet {
          * fichier jamais ecrit, c'est-a-dire un 404 -- meme piege que ca_zone_geo. Passer par le code corrige ce 404 ET
          * donne aux deux editions exactement la meme mise en forme, ce qui est precisement ce qui est demande.
          */
-        byte[] pdf = buildCodePdf(request, avecProduits, parGroupe);
+        /* demande du 02/12 : recapitulatif par groupe (une ligne par tiers payant, total du groupe, total general) */
+        byte[] pdf = "recap".equalsIgnoreCase(mode) ? buildRecapPdf(request)
+                : buildCodePdf(request, avecProduits, parGroupe);
         response.setHeader("Content-Disposition", "inline; filename=\"liste_bons.pdf\"");
         response.setContentLength(pdf.length);
         response.getOutputStream().write(pdf);
@@ -74,6 +76,15 @@ public class ListBonsServlet extends HttpServlet {
         String imprimePar = String.valueOf(parameters.getOrDefault("P_PRINTED_BY", ""));
         return listDesBonService.buildBonsPdf(bonsParamFromRequest(request, user), avecProduits, parGroupe, entete,
                 "DU " + periode, imprimePar);
+    }
+
+    private byte[] buildRecapPdf(HttpServletRequest request) {
+        TUser user = (TUser) request.getSession().getAttribute(Constant.AIRTIME_USER);
+        Map<String, Object> parameters = reportUtil.officineData(user);
+        return listDesBonService.buildRecapPdf(bonsParamFromRequest(request, user),
+                String.valueOf(parameters.getOrDefault("P_H_INSTITUTION", "")),
+                "DU " + periode(request.getParameter("dtStart"), request.getParameter("dtEnd")),
+                String.valueOf(parameters.getOrDefault("P_PRINTED_BY", "")));
     }
 
     private String periode(String dtStart, String dtEnd) {

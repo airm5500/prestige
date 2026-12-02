@@ -322,6 +322,13 @@ requires: [
                                     itemId: 'printProduits',
                                     iconCls: 'printable',
                                     tooltip: 'Chaque bon suivi de ses produits'
+                                },
+                                {
+                                    /* demande du 02/12 : une ligne par tiers payant, total du groupe, total general */
+                                    text: 'Récapitulatif par groupe',
+                                    itemId: 'printRecap',
+                                    iconCls: 'printable',
+                                    tooltip: 'Par groupe : nombre de bons et montant attendu de chaque tiers payant, total du groupe'
                                 }
                             ]
                         }]
