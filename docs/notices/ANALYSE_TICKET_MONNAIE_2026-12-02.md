@@ -7,6 +7,17 @@ Base analysée : `origin/integration/recette-2026-10-29`, tête `b3e3fcfc5`, bra
 **Analyse seulement : aucun code n'est écrit.** Les numéros de ligne renvoient à `src/main/java` (Java) ou à
 `src/main/webapp/general/app` (écran).
 
+> **Décision de l'utilisateur (02/12) : espèces seules.**
+> - **Création.** Le ticket monnaie ne concerne que les ventes réglées **exclusivement en espèces** :
+>   - vente au comptant en mode Espèces, sans second mode ;
+>   - vente assurance dont la part client est payée uniquement en espèces (y compris la vente comptant liée).
+>
+>   Jamais de ticket sur une vente mixte (espèces + mobile), ni sur un chèque, une carte, un virement ou un différé.
+> - **Utilisation en règlement** (lecture de la décision, à confirmer) : le ticket ne se combine qu'avec des espèces
+>   (ticket seul, ou ticket + espèces), jamais avec un mobile money ou un autre mode.
+> - Conséquences : C10 et D12 disparaissent, C11 est remplacé par cette règle, D13 est tranché (assurance incluse,
+>   part espèces seulement). Le serveur **refuse** tout ticket demandé hors de ce cadre, même par appel direct.
+
 ---
 
 ## 1. Résumé
@@ -158,8 +169,8 @@ monnaie gardée pour un ticket :
 | Monnaie au-dessus du seuil d'alerte de 9 500 F | 1 032 | |
 | Monnaie au-dessus de 100 000 F | 385 | **Erreurs de frappe du montant reçu** |
 | Monnaie au-dessus de 1 000 000 F | 362 | Maximum : 2 008 005 347 F |
-| Ventes à deux règlements | 30 536 (6 %) | Espèces + Wave : 26 504 ; espèces + Orange : 3 600. Le ticket utilisé en règlement prend la place du second mode (C10) |
-| dont espèces avec monnaie | 162 | Création d'un ticket en règlement mixte : rare, mais à couvrir |
+| Ventes à deux règlements | 30 536 (6 %) | Espèces + Wave : 26 504 ; espèces + Orange : 3 600. **Exclues du ticket monnaie** (décision du 02/12) |
+| dont espèces avec monnaie | 162 | Pas de ticket possible : la monnaie se rend comme aujourd'hui |
 | Ventes payées en points fidélité (mode 20) | 0 | Le précédent technique (D11) n'a **jamais servi en officine** : ses tests (`test-paiement-points.js`) sont la seule preuve |
 | Différés (`t_preenregistrement_compte_client`) | 0 | Le différé n'est pas utilisé par cette officine |
 
@@ -236,7 +247,7 @@ Il n'existe ni avoir de retour client monétaire, ni porte-monnaie, ni colonne �
     `retours/test-paiement-points.js`).
 - **Proposition (D11)** : suivre exactement ce précédent. Recette 5 000, ticket 1 350 dans une colonne « Ticket
   monnaie » de la balance et du récapitulatif recette, espèces 3 650. Le ticket utilise donc l'emplacement du second
-  mode : c'est la cause de la limite à deux modes (C10).
+  mode, ce qui convient à la décision du 02/12 : ticket + espèces, jamais un troisième mode.
 
 **R3. Mode de règlement « Ticket monnaie » dans les listes génériques (risque élevé).**
 - `findAllWithoutEspece` exclut seulement les modes 1, 4 et 5 (`TypeReglementServiceImpl` l.57-60).
@@ -356,8 +367,8 @@ identique ; un test de non-régression le vérifie, avec un corps sans le champ.
 | C7 | Filtre « client et téléphone » (§8, §13) | CLAUDE.md : ne pas lire les colonnes nominatives sans accord | Le menu affiche le client par son identifiant de fiche. Le nom et le téléphone seulement avec un privilège dédié, après accord (D9) |
 | C8 | Code de confirmation sur le téléphone (§13) | Envoi SMS/WhatsApp existant (Z) ; jetons WhatsApp côté serveur uniquement ; ne jamais journaliser le contenu | Faisable plus tard ; non proposé dans les premiers lots (D1) |
 | C9 | « Réservation temporaire » (§6) | Les points fidélité se débitent à la clôture, sans réservation | Pas de réservation : débit sous verrou à la clôture, refus clair si le solde a baissé entre-temps, et la vente reste en cours (D8) |
-| C10 | Ticket + espèces + mobile (« règlements mixtes », §6) | `vente_reglement` : deux lignes au plus (exception au-delà) | Premier lot : ticket + un autre mode. Trois modes = chantier à part (D12) |
-| C11 | Création « fondée sur les espèces reçues » (§4) | Le second mode mobile n'est accepté qu'avec un client ; les modes 2, 3 et 6 forcent le reçu au net | Ticket possible seulement si la part espèces dépasse son dû. Jamais sur différé, chèque, carte ou virement |
+| C10 | « Règlements mixtes selon les capacités du paiement » (§6) | `vente_reglement` : deux lignes au plus | **Réglé par la décision du 02/12** : ticket + espèces seulement, ce qui tient dans deux lignes |
+| C11 | Création « fondée sur les espèces reçues » (§4) | Les modes 2, 3 et 6 forcent le reçu au net ; le second mode mobile existe | **Réglé par la décision du 02/12** : création seulement si le mode est Espèces et qu'il n'y a pas de second mode ; le serveur le vérifie sur `typeRegleId` et `reglements` |
 | C12 | « Comptes nominatifs, pas de compte partagé » (§13) | Organisation de l'officine, hors code | À rappeler dans le guide caissier |
 
 ---
@@ -379,8 +390,8 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 | D9 | Données personnelles | Identifiant de fiche par défaut ; nom et téléphone avec un privilège |
 | D10 | Z par session ou par fenêtre, Z figé | Fenêtre actuelle, contre-passations datées du jour, pas de Z figé dans ce chantier (C2, C3) |
 | D11 | Recette d'une vente réglée par ticket | Comme les points fidélité (relu, R2) : recette = net (5 000), colonne « Ticket monnaie » à part, espèces 3 650 ; CA = 5 000 |
-| D12 | Règlement à trois modes | Hors premier palier |
-| D13 | Ticket sur vente assurance ou liée | Lot séparé (3b), après le comptant |
+| D12 | Règlement à trois modes | **Sans objet** (décision du 02/12) |
+| D13 | Ticket sur vente assurance ou liée | **Tranché le 02/12** : oui, sur la part client payée uniquement en espèces ; lot 3b, après le comptant |
 | D14 | Paramètre d'activation de la création | Le cahier ne règle que l'utilisation. Proposition : un second paramètre `KEY_TICKET_MONNAIE_CREATION_ACTIF`, à 0 par défaut, pour livrer sans rien activer en officine |
 
 ---
@@ -485,7 +496,8 @@ Règles communes à tous les lots :
   - remis = dû (pas de ticket) ;
   - quantité supérieure à 1 ;
   - client identifié et anonyme ;
-  - espèces + mobile.
+  - **refus** : mode autre qu'Espèces, second mode mobile, différé (à l'écran, le bouton « Monnaie manquante… »
+    n'apparaît pas ; par appel direct, le serveur refuse et la vente n'est pas enregistrée).
 - **Cohérence.** Fonction de calcul partagée entre l'écran (affichage) et le serveur : mêmes résultats sur des
   milliers de cas.
 - **Bilan.**
@@ -510,7 +522,8 @@ Règles communes à tous les lots :
   - un seul ticket par opération, calculé par la fonction de `MonnaieVenteLiee` ;
   - porté sur le ticket client combiné seulement.
 - **Tests.**
-  - Ceux du lot 3, sur une opération liée (lignes cochées « C ») et une part client à 0.
+  - Ceux du lot 3, sur une opération liée (lignes cochées « C »), avec une part client payée en espèces.
+  - Refus : part client à 0 (rien à payer, pas de monnaie), part client réglée autrement qu'en espèces seules.
   - `test-monnaie-vente-liee-0811.js` étendu.
 
 ### Lot 4 : remboursement hors vente
@@ -587,7 +600,8 @@ Règles communes à tous les lots :
   - utilisation partielle et totale ;
   - crédit supérieur à l'achat ;
   - plusieurs tickets ;
-  - espèces + ticket ;
+  - ticket seul, et espèces + ticket ;
+  - refus de ticket + mobile money ou autre mode (écran et appel direct) ;
   - changement de client ;
   - ticket d'un autre client ;
   - paramètre désactivé pendant la vente ;
