@@ -3653,3 +3653,126 @@ window.PrestigeRoueBoutons = (function () {
         }
     });
 })();
+
+/**
+ * Demande du 02/12 : a la creation d'un article (fiche article et creation rapide), un article actif au nom ou au CIP
+ * semblable est signale pendant la saisie dans un bandeau ; « Enregistrer » devient « Créer quand même ? » et le second
+ * clic cree (confirmation dans le bouton, pas de fenetre). Condition de l'utilisateur : aucune lenteur pour
+ * l'operation. La recherche (GET fichearticle/semblables, par les index) se fait pendant la saisie ; l'enregistrement
+ * ne l'attend que si la saisie vient de changer.
+ *
+ *   var s = PrestigeArticleSemblable.brancher({ cip: champCip, nom: champNom, bandeau: conteneur,
+ *                                               apresAffichage: function () {} });
+ *   // au clic : if (!s.avantEnregistrer(bouton, function () { reprendre(bouton); })) { return; }
+ */
+window.PrestigeArticleSemblable = (function () {
+    var h = function (t) { return Ext.String.htmlEncode(t == null ? '' : String(t)); };
+    function brancher(o) {
+        var e = {verifie: null, enCours: null, arme: null, armeLe: 0, confirme: null, bouton: null, texte: null};
+        var valeur = function (c) { return c && !c.isDestroyed ? Ext.String.trim(String(c.getValue() || '')) : ''; };
+        var signature = function () { return valeur(o.cip) + '|' + valeur(o.nom); };
+        function afficher(liste) {
+            var bd = o.bandeau;
+            if (!bd || bd.isDestroyed) { return; }
+            bd.removeAll();
+            if (!liste.length) {
+                bd.hide();
+            } else {
+                bd.add({xtype: 'component', cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
+                    + (liste.length > 1 ? liste.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>'});
+                Ext.each(liste, function (a) {
+                    bd.add({xtype: 'component', cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
+                        + ' <span style="color:#666">(' + (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable') + ')</span>'});
+                });
+                bd.add({xtype: 'component', html: '<span style="color:#555">Vérifiez qu\'il ne s\'agit pas du même article. « Enregistrer » demandera confirmation.</span>'});
+                bd.show();
+            }
+            if (o.apresAffichage) { o.apresAffichage(liste); }
+        }
+        function verifier(rappel) {
+            var sig = signature();
+            if (e.verifie && e.verifie.sig === sig) {
+                if (rappel) { rappel(e.verifie.liste); }
+                return;
+            }
+            if (e.enCours && e.enCours.sig === sig) {
+                if (rappel) { e.enCours.rappels.push(rappel); }
+                return;
+            }
+            var enCours = e.enCours = {sig: sig, rappels: rappel ? [rappel] : []};
+            var finir = function (liste) {
+                if (e.enCours === enCours) { e.enCours = null; }
+                if (liste !== null) { e.verifie = {sig: sig, liste: liste}; }
+                if (signature() === sig) { afficher(liste || []); }
+                enCours.rappels.forEach(function (f) { f(liste || []); });
+            };
+            var parts = sig.split('|'), nom = parts.slice(1).join('|');
+            if (parts[0].length < 6 && !/[A-Za-z0-9]/.test(nom)) {
+                finir([]);
+                return;
+            }
+            Ext.Ajax.request({
+                url: '../api/v1/fichearticle/semblables', method: 'GET', params: {cip: parts[0], nom: nom},
+                success: function (r) {
+                    var x = Ext.JSON.decode(r.responseText, true) || {};
+                    finir(x.success ? (x.data || []) : null);
+                },
+                failure: function () { finir(null); }
+            });
+        }
+        function oublier() {
+            if (e.arme && e.arme !== signature()) {
+                e.arme = null;
+                e.confirme = null;
+                if (e.bouton && !e.bouton.isDestroyed) {
+                    PrestigeConfirmation.desarmer(e.bouton);
+                    e.bouton.setText(e.texte);
+                }
+            }
+        }
+        Ext.each([o.cip, o.nom], function (c) {
+            if (c) {
+                c.on('change', function () { oublier(); verifier(); }, null, {buffer: 600});
+                c.on('change', oublier);
+                c.on('blur', function () { verifier(); });
+            }
+        });
+        /* vrai : l'enregistrement peut partir ; faux : le controle s'en charge (question posee, ou reprise apres la
+           recherche si la saisie vient de changer) */
+        function avantEnregistrer(bouton, reprendre) {
+            var sig = signature();
+            if (e.confirme === sig) {
+                return true;
+            }
+            if (e.arme === sig) {
+                if (Date.now() - e.armeLe < 400) { return false; } // un double clic ne vaut pas confirmation
+                e.confirme = sig;
+                PrestigeConfirmation.desarmer(bouton);
+                bouton.setText(e.texte);
+                return true;
+            }
+            if (!e.verifie || e.verifie.sig !== sig) {
+                var fin = PrestigeChargement.occuper(bouton, 'Contrôle des articles semblables');
+                verifier(function () {
+                    fin();
+                    /* controle impossible (serveur injoignable) : simple information, l'enregistrement n'est pas bloque */
+                    if (!e.verifie || e.verifie.sig !== sig) { e.verifie = {sig: sig, liste: []}; }
+                    if (signature() === sig) { reprendre(); }
+                });
+                return false;
+            }
+            if (!e.verifie.liste.length) {
+                return true;
+            }
+            e.bouton = bouton;
+            e.texte = e.texte || bouton.getText();
+            e.arme = sig;
+            e.armeLe = Date.now();
+            bouton.setText('Créer quand même ?');
+            PrestigeConfirmation.armer(bouton);
+            return false;
+        }
+        return {verifier: verifier, avantEnregistrer: avantEnregistrer, signature: signature};
+    }
+    return {brancher: brancher};
+})();

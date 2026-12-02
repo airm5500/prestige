@@ -819,6 +819,16 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                     c.on('blur', verifierInactives);
                 }
             });
+
+            /*
+             * Demande du 02/12 : un article actif au nom ou au CIP semblable est signale pendant la saisie (bandeau
+             * ci-dessous) ; « Enregistrer » devient alors « Créer quand même ? » (confirmation dans le bouton, pas de
+             * fenetre). La recherche se fait pendant la saisie : l'enregistrement ne l'attend que si la saisie vient
+             * de changer (condition de l'utilisateur : aucune lenteur pour l'operation).
+             */
+            form.insert(1, { xtype: 'container', itemId: 'banniereSemblables', cls: 'banniere-semblables', hidden: true,
+                margin: '0 0 8 0', padding: '6 10', style: { background: '#fff4e5', border: '1px solid #f0b35b', borderRadius: '3px' } });
+            this.semblable = PrestigeArticleSemblable.brancher({ cip: g('int_CIP'), nom: g('str_DESCRIPTION'), bandeau: g('banniereSemblables') });
         }
 
         // Demande du 02/12 : l'historique de la fiche n'est plus un onglet de la modification ; il s'ouvre par le bouton
@@ -855,7 +865,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             closeAction: 'destroy',
             items: contenu,
             buttons: [
-                { text: 'Enregistrer', handler: this.onbtnsave, scope: this },
+                { text: 'Enregistrer', itemId: 'btnEnregistrerFiche', handler: this.onbtnsave, scope: this },
                 { text: 'Retour', handler: function () { win.close(); } }
             ],
             listeners: {
@@ -884,6 +894,13 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
 
     onbtnsave: function (button) {
         var win = button.up('window'), form = win.down('form'), g = this._g, me = this;
+        /*
+         * demande du 02/12 : article au nom ou au CIP semblable. Premier clic : « Créer quand même ? » dans le bouton ;
+         * second clic (meme saisie) : creation. Un double clic ne vaut pas confirmation.
+         */
+        if (Omode === 'create' && me.semblable && !me.semblable.avantEnregistrer(button, function () { me.onbtnsave(button); })) {
+            return;
+        }
         /*
          * retours du 13/10 (point 2) : un changement de type d'etiquette en modification passe par la mise a jour des
          * types (meme droit et meme journal que l'ecran « Types d'étiquette ») ; s'il est refuse, rien n'est enregistre

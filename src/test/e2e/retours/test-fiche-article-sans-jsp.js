@@ -144,6 +144,12 @@ function nettoyer() {
     const valeurs = await p.evaluate(() => ['lg_ZONE_GEO_ID', 'lg_FAMILLEARTICLE_ID', 'lg_CODE_TVA_ID', 'lg_GROSSISTE_QUICK_ID'].map((i) => Ext.getCmp(i).getValue()));
     ok('Fenêtre de création rapide : champs renseignés', valeurs.every((v) => v), JSON.stringify(valeurs));
     await cliquer('int_CIP', 'Enregistrer');
+    /* 02/12 : l'article de reference (JSP) porte le meme nom, la fenetre demande donc « Créer quand même ? » ; on confirme */
+    await p.waitForTimeout(1200);
+    const question = await p.evaluate(() => !winModifArticle2Ouverte.isDestroyed && winModifArticle2Ouverte.isVisible()
+      && winModifArticle2Ouverte.query('button').some((x) => x.text === 'Créer quand même ?'));
+    ok('Création rapide : même nom que l\'article de la JSP, « Créer quand même ? » demandé dans le bouton', question);
+    if (question) { await cliquer('int_CIP', 'Créer quand même ?'); }
     await p.waitForFunction(() => winModifArticle2Ouverte.isDestroyed || !winModifArticle2Ouverte.isVisible(), null, { timeout: 30000 }).catch(() => {});
     await p.waitForTimeout(2000);
     const idApi = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE int_CIP = '" + CIP_API + "' LIMIT 1"); if (idApi) crees.push(idApi);

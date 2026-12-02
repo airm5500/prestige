@@ -403,6 +403,20 @@ public class FicheArticleRessource {
     }
 
     /**
+     * Demande du 02/12 : a la creation, articles actifs au nom ou au CIP semblable (information ; la creation demande
+     * confirmation dans le bouton). Lecture seule, appelee pendant la saisie.
+     */
+    @GET
+    @Path("semblables")
+    public Response semblables(@QueryParam("cip") String cip, @QueryParam("nom") String nom) throws JSONException {
+        if (servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER) == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE)
+                    .put("data", new JSONArray()).toString()).build();
+        }
+        return Response.ok().entity(tracesFicheService.semblables(cip, nom).toString()).build();
+    }
+
+    /**
      * Plan du 14/11, point 7 : la fiche produit coche « Ordonnancier » et « Sensible » sous le meme droit que le menu
      * Ordonnancier ; l'ecran grise les deux cases sans ce droit.
      */
