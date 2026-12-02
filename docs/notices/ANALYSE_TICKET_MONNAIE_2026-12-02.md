@@ -13,8 +13,21 @@ Base analysée : `origin/integration/recette-2026-10-29`, tête `b3e3fcfc5`, bra
 >   - vente assurance dont la part client est payée uniquement en espèces (y compris la vente comptant liée).
 >
 >   Jamais de ticket sur une vente mixte (espèces + mobile), ni sur un chèque, une carte, un virement ou un différé.
-> - **Utilisation en règlement** (lecture de la décision, à confirmer) : le ticket ne se combine qu'avec des espèces
->   (ticket seul, ou ticket + espèces), jamais avec un mobile money ou un autre mode.
+> - **Utilisation en règlement** (décision du 02/12 : « espèces ou un autre mode, si aucune régression attendue ») :
+>   - autorisé : ticket seul ; ticket + espèces ; ticket + **un** autre mode (mobile money, carte, chèque, virement),
+>     ce second mode valant alors net − ticket ;
+>   - exclu, parce qu'une régression serait à craindre :
+>     - **trois modes** (ticket + espèces + mobile) : `vente_reglement` refuse plus de deux lignes, et lever cette limite
+>       toucherait toutes les ventes et tous les lecteurs ;
+>     - **différé** : dette de sens inverse, qui fausserait l'encours et les relevés du client ;
+>     - **devise** (mode 5), déjà écartée des listes de second mode ;
+>     - **paiement mobile déjà enregistré** pour la vente (table `paiement_mobile`, payé depuis l'application) : son
+>       montant est fixé chez l'opérateur, et `ClotureComptoir.refus` (contrôle de clôture au comptoir) le compare aux
+>       règlements ; le bouton « Utiliser » est alors grisé.
+>   - Points sous surveillance de non-régression : les modes 2, 3 et 6 forcent aujourd'hui le reçu au net (VenteCtr
+>     l.2745) et le mobile fige son montant au net (`handleMobileMoney`). Avec un ticket, ils doivent valoir net −
+>     ticket, **uniquement quand une ligne ticket est présente** ; sans ticket, le code reste inchangé, prouvé par les
+>     tests de non-régression des modes (`lot4/test-recap-caisse-modes.js`, tests de paiement mobile).
 > - Conséquences : C10 et D12 disparaissent, C11 est remplacé par cette règle, D13 est tranché (assurance incluse,
 >   part espèces seulement). Le serveur **refuse** tout ticket demandé hors de ce cadre, même par appel direct.
 
@@ -367,7 +380,7 @@ identique ; un test de non-régression le vérifie, avec un corps sans le champ.
 | C7 | Filtre « client et téléphone » (§8, §13) | CLAUDE.md : ne pas lire les colonnes nominatives sans accord | Le menu affiche le client par son identifiant de fiche. Le nom et le téléphone seulement avec un privilège dédié, après accord (D9) |
 | C8 | Code de confirmation sur le téléphone (§13) | Envoi SMS/WhatsApp existant (Z) ; jetons WhatsApp côté serveur uniquement ; ne jamais journaliser le contenu | Faisable plus tard ; non proposé dans les premiers lots (D1) |
 | C9 | « Réservation temporaire » (§6) | Les points fidélité se débitent à la clôture, sans réservation | Pas de réservation : débit sous verrou à la clôture, refus clair si le solde a baissé entre-temps, et la vente reste en cours (D8) |
-| C10 | « Règlements mixtes selon les capacités du paiement » (§6) | `vente_reglement` : deux lignes au plus | **Réglé par la décision du 02/12** : ticket + espèces seulement, ce qui tient dans deux lignes |
+| C10 | « Règlements mixtes selon les capacités du paiement » (§6) | `vente_reglement` : deux lignes au plus | **Réglé par la décision du 02/12** : ticket + un seul autre mode (espèces, mobile, carte, chèque ou virement), ce qui tient dans deux lignes ; trois modes exclus |
 | C11 | Création « fondée sur les espèces reçues » (§4) | Les modes 2, 3 et 6 forcent le reçu au net ; le second mode mobile existe | **Réglé par la décision du 02/12** : création seulement si le mode est Espèces et qu'il n'y a pas de second mode ; le serveur le vérifie sur `typeRegleId` et `reglements` |
 | C12 | « Comptes nominatifs, pas de compte partagé » (§13) | Organisation de l'officine, hors code | À rappeler dans le guide caissier |
 
@@ -646,8 +659,12 @@ Règles communes à tous les lots :
   - utilisation partielle et totale ;
   - crédit supérieur à l'achat ;
   - plusieurs tickets ;
-  - ticket seul, et espèces + ticket ;
-  - refus de ticket + mobile money ou autre mode (écran et appel direct) ;
+  - ticket seul ; ticket + espèces ; ticket + Wave ; ticket + carte (le second mode vaut net − ticket, et le
+    rapprochement Z / balance / billetage range chaque part dans son mode) ;
+  - refus (écran et appel direct) : ticket + espèces + mobile, ticket + différé, ticket + devise, ticket sur une vente
+    déjà payée par l'application mobile ;
+  - non-régression des modes sans ticket : carte, chèque, virement et mobile restent figés au net, identiques au
+    lot 0 ;
   - changement de client ;
   - ticket d'un autre client ;
   - paramètre désactivé pendant la vente ;
