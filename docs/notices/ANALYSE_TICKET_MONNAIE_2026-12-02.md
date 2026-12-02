@@ -403,12 +403,17 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 - Au-delà du plafond : le caissier ne peut pas valider seul. Un responsable approuve avec **son propre compte**, dans
   le volet lui-même (identifiant et mot de passe du responsable, bouton « Approuver »), sans fenêtre surgissante.
   L'approbateur est enregistré sur le mouvement ; son mot de passe n'est jamais journalisé.
-- Repère : un client qui tend un seul billet de trop ne peut pas avoir plus de 9 995 F de monnaie due (billet de
-  10 000). Un ticket supérieur signale presque toujours une erreur de frappe (§2.4 bis).
+- **Ordre de grandeur (remarque de l'utilisateur, 02/12)** : une caissière ne garde pas les grosses coupures ; le
+  ticket ne couvre que la **petite monnaie qui manque**, c'est-à-dire les pièces. Dans la monnaie due, la part en
+  billets (1 000, 2 000, 5 000) se rend toujours ; seule la part inférieure à 1 000 F, et le plus souvent à 500 F,
+  peut manquer. Exemple du cahier : 2 350 F dus = 2 000 F en billets + 350 F en pièces.
+- **Proposition : plafond de 500 F par ticket** (valeur à confirmer ; 1 000 F au plus si les billets de 500 manquent
+  aussi). Tout montant supérieur demande l'approbation d'un responsable. L'exemple chiffré du cahier (ticket de
+  1 350 F) dépasserait donc ce plafond : c'est voulu, puisque les 1 000 F se rendent en billet.
 - Proposition complémentaire, à valider : un **plafond cumulé par session de caisse** (somme des tickets créés par un
   caissier entre l'ouverture et la fermeture de sa caisse), avec la même approbation au-delà.
 
-**Inventaire de la monnaie, validé par le contrôleur.** Lecture proposée de la demande, à confirmer :
+**Inventaire des tickets en cours, validé par le contrôleur** (choix de l'utilisateur, 02/12) :
 - **Inventaire des tickets monnaie** : à une date donnée, liste de tous les tickets ouverts (non soldés) avec leur
   solde, et total de l'encours. Le total doit égaler : tickets créés − utilisés − remboursés ± corrections (rapprochement
   de la dette du cahier, §11).
@@ -418,9 +423,7 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 - Les **anomalies** ressortent avant validation : tickets créés au-dessus du plafond, tickets approuvés, caissiers dont
   le montant ou le nombre de tickets sort de l'ordinaire, tickets créés puis remboursés très vite, annulations de vente
   ayant créé un ticket. Ce sont des alertes, pas des preuves de fraude (§13 du cahier).
-- Variante possible, à préciser si c'est elle qui est visée : compter à la clôture de caisse la **petite monnaie
-  disponible** (pièces et petites coupures, déjà présentes dans le billetage : 500 et « autre »), pour vérifier qu'un
-  caissier qui déclare « monnaie manquante » n'avait pas de quoi rendre.
+- Écarté le 02/12 : le comptage de la petite monnaie disponible à la clôture de caisse n'est pas demandé.
 
 ---
 
