@@ -341,12 +341,14 @@ public class UserServiceImpl implements UserService {
      * <p>
      * Exception (demande du 01/12, import de BL en masse) : P_IMPORT_BL_MASSE est de type SYSTEME pour que seul le
      * super administrateur puisse l'accorder (RoleServiceImpl.refusAttribution), mais le profil a qui il l'accorde doit
-     * pouvoir importer : il reste donc dans la session.
+     * pouvoir importer : il reste donc dans la session. Meme regle pour P_ENTREE_STOCK_BL_LOT (demande du 02/12, entree
+     * en stock de BL en lot).
      */
     static void retirerDroitsSysteme(List<TPrivilege> droits, boolean superAdmin) {
         if (!superAdmin) {
             droits.removeIf(p -> toolkits.parameters.commonparameter.PARAMETER_SYSTEM.equalsIgnoreCase(p.getStrTYPE())
-                    && !ImportBlMasseService.PRIVILEGE.equalsIgnoreCase(p.getStrNAME()));
+                    && !ImportBlMasseService.PRIVILEGE.equalsIgnoreCase(p.getStrNAME())
+                    && !EntreeStockBlLotService.PRIVILEGE.equalsIgnoreCase(p.getStrNAME()));
         }
     }
 
