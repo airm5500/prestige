@@ -398,7 +398,7 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 
 **Plafond du ticket monnaie (exigence, plus une option).**
 - Paramètre `KEY_TICKET_MONNAIE_PLAFOND` en FCFA entiers. Absent, invalide ou à 0 : **aucune création** de ticket
-  (jamais « sans limite » par défaut). Valeur à fixer par l'utilisateur.
+  (jamais « sans limite » par défaut). Valeur retenue : 1 000 F (ci-dessous).
 - Contrôle **côté serveur**, à la clôture, même par appel direct.
 - Au-delà du plafond : le caissier ne peut pas valider seul. Un responsable approuve avec **son propre compte**, dans
   le volet lui-même (identifiant et mot de passe du responsable, bouton « Approuver »), sans fenêtre surgissante.
@@ -407,9 +407,12 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
   ticket ne couvre que la **petite monnaie qui manque**, c'est-à-dire les pièces. Dans la monnaie due, la part en
   billets (1 000, 2 000, 5 000) se rend toujours ; seule la part inférieure à 1 000 F, et le plus souvent à 500 F,
   peut manquer. Exemple du cahier : 2 350 F dus = 2 000 F en billets + 350 F en pièces.
-- **Proposition : plafond de 500 F par ticket** (valeur à confirmer ; 1 000 F au plus si les billets de 500 manquent
-  aussi). Tout montant supérieur demande l'approbation d'un responsable. L'exemple chiffré du cahier (ticket de
-  1 350 F) dépasserait donc ce plafond : c'est voulu, puisque les 1 000 F se rendent en billet.
+- **Décision de l'utilisateur (02/12) : plafond de 1 000 F par ticket.** Un ticket jusqu'à 1 000 F inclus se valide
+  par le caissier seul ; au-delà, l'approbation d'un responsable est obligatoire. La migration `V8.0.2` pose
+  `KEY_TICKET_MONNAIE_PLAFOND = 1000` ; la création reste fermée par `KEY_TICKET_MONNAIE_CREATION_ACTIF = 0` (D14)
+  tant que l'officine ne l'active pas. L'exemple chiffré du cahier (ticket de 1 350 F) dépasse donc ce plafond :
+  c'est voulu, puisque 1 000 F au moins se rendent en billet. Les tests utilisent des cas sous le plafond (350 F,
+  1 000 F tout juste) et au-dessus (1 005 F, 1 350 F).
 - Proposition complémentaire, à valider : un **plafond cumulé par session de caisse** (somme des tickets créés par un
   caissier entre l'ouverture et la fermeture de sa caisse), avec la même approbation au-delà.
 
