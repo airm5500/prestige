@@ -67,6 +67,8 @@ public class CommandeRessource {
     rest.service.impl.ImportBlMasseService importBlMasse;
     @EJB
     rest.service.impl.CreationBlImportesService creationBlImportes;
+    @EJB
+    rest.service.impl.EntreeStockBlLotService entreeStockBlLot;
 
     /**
      * Retours du 11/10 : scan d'une etiquette DataMatrix+ / QR+ d'un grossiste dans la commande en cours (produit, prix
@@ -586,6 +588,48 @@ public class CommandeRessource {
 
         this.orderService.changeGrossiste(orderId, grossisteId);
         return Response.ok().build();
+    }
+
+    /**
+     * Demande du 02/12 : cases a cocher de « Gestion des entrées » affichees seulement avec le droit « Entrée en stock
+     * de BL en lot » (P_ENTREE_STOCK_BL_LOT, que seul le super administrateur accorde) ET le droit d'entree en stock.
+     */
+    @GET
+    @Path("bons/entree-stock-lot/autorisation")
+    public Response entreeStockLotAutorisation() {
+        return Response.ok()
+                .entity(new JSONObject()
+                        .put("authorize", Droits.a(servletRequest, rest.service.impl.EntreeStockBlLotService.PRIVILEGE)
+                                && commandeService.hasEntreeStockPrivilege())
+                        .toString())
+                .build();
+    }
+
+    /** Demande du 02/12 : entree en stock des BL coches ({ids: [...]}), chacun dans sa transaction ; rend le bilan. */
+    @POST
+    @Path("bons/entree-stock-lot")
+    public Response entreeStockLot(String corps) {
+        Response refus = Droits.refus(servletRequest, rest.service.impl.EntreeStockBlLotService.LIBELLE_DROIT,
+                rest.service.impl.EntreeStockBlLotService.PRIVILEGE);
+        if (refus != null) {
+            return refus;
+        }
+        if (!commandeService.hasEntreeStockPrivilege()) {
+            return Droits.interdit("Entrée en stock");
+        }
+        org.json.JSONArray ids;
+        try {
+            ids = new JSONObject(corps == null || corps.isBlank() ? "{}" : corps).optJSONArray("ids");
+        } catch (JSONException e) {
+            ids = null;
+        }
+        if (rest.service.impl.EntreeStockEnLot.demandes(ids, rest.service.impl.EntreeStockEnLot.PLAFOND).isEmpty()) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Cochez au moins un BL.").toString())
+                    .build();
+        }
+        return Response.ok().entity(entreeStockBlLot.entrer(ids, Droits.utilisateur(servletRequest)).toString())
+                .build();
     }
 
     @GET

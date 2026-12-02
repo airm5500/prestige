@@ -26,7 +26,10 @@ class DroitsSystemeSessionCoherenceTest {
 
     private static final long GRAINE = 20261201L;
     private static final String[] NOMS = { "P_IMPORT_BL_MASSE", "P_SUPPORT_CENTRE", "P_AUDIT_REGULARISER",
-            "P_BT_UPDATE_PRICE_EDIT", "SHOW_VENTE", "P_PROFIL_ADMIN", "P_ME_CONTACTER", "p_import_bl_masse" };
+            "P_BT_UPDATE_PRICE_EDIT", "SHOW_VENTE", "P_PROFIL_ADMIN", "P_ME_CONTACTER", "p_import_bl_masse",
+            "P_ENTREE_STOCK_BL_LOT" };
+    /** Droits SYSTEME gardes en session une fois accordes (import de BL en masse, entree en stock de BL en lot). */
+    private static final List<String> EXEMPTES = List.of("P_IMPORT_BL_MASSE", "P_ENTREE_STOCK_BL_LOT");
     private static final String[] TYPES = { "SYSTEME", "systeme", "ADMIN", "CUSTOMER", null, "" };
 
     private static TPrivilege droit(String nom, String type) {
@@ -34,6 +37,15 @@ class DroitsSystemeSessionCoherenceTest {
         p.setStrNAME(nom);
         p.setStrTYPE(type);
         return p;
+    }
+
+    @Test
+    @DisplayName("Demande du 02/12 : l'entree en stock de BL en lot, accordee a un profil, reste dans sa session")
+    void entreeStockBlLot() {
+        List<TPrivilege> autre = new ArrayList<>(List.of(droit("P_ENTREE_STOCK_BL_LOT", "SYSTEME"),
+                droit("P_SUPPORT_CENTRE", "SYSTEME"), droit("P_IMPORT_BL_MASSE", "SYSTEME")));
+        UserServiceImpl.retirerDroitsSysteme(autre, false);
+        assertEquals(List.of("P_ENTREE_STOCK_BL_LOT", "P_IMPORT_BL_MASSE"), noms(autre));
     }
 
     @Test
@@ -73,7 +85,7 @@ class DroitsSystemeSessionCoherenceTest {
             List<TPrivilege> attendu = new ArrayList<>();
             for (TPrivilege p : l) {
                 boolean systeme = "SYSTEME".equalsIgnoreCase(p.getStrTYPE());
-                boolean exempte = "P_IMPORT_BL_MASSE".equalsIgnoreCase(p.getStrNAME());
+                boolean exempte = EXEMPTES.stream().anyMatch(e -> e.equalsIgnoreCase(p.getStrNAME()));
                 if (superAdmin || !systeme || exempte) {
                     attendu.add(p);
                     if (!superAdmin && systeme) {
@@ -89,7 +101,7 @@ class DroitsSystemeSessionCoherenceTest {
                 assertFalse(
                         lu.stream()
                                 .anyMatch(p -> "SYSTEME".equalsIgnoreCase(p.getStrTYPE())
-                                        && !"P_IMPORT_BL_MASSE".equalsIgnoreCase(p.getStrNAME())),
+                                        && EXEMPTES.stream().noneMatch(e -> e.equalsIgnoreCase(p.getStrNAME()))),
                         "aucun autre droit SYSTEME");
             }
         }

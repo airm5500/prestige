@@ -170,6 +170,23 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.BonLivraisonManager',
                     flex: 1
                 },
                 {
+                    /* demande du 02/12 : resultat de l'entree en lot pour les BL restes dans la liste (refus, erreur) */
+                    header: 'Entrée en lot',
+                    dataIndex: 'raisonLot',
+                    itemId: 'colEntreeLot',
+                    hidden: true,
+                    flex: 2,
+                    renderer: function (v, m, r) {
+                        if (!r.get('resultatLot')) {
+                            return '';
+                        }
+                        var c = r.get('resultatLot') === 'ECHEC' ? '#b91c1c' : '#6b7280';
+                        var t = (r.get('resultatLot') === 'ECHEC' ? 'En échec' : 'Ignoré') + (v ? ' : ' + v : '');
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(t)) + '"';
+                        return '<span style="color:' + c + '">' + Ext.String.htmlEncode(t) + '</span>';
+                    }
+                },
+                {
                     xtype: 'actioncolumn',
                     //width: 80,
                     flex: 1,
@@ -192,9 +209,23 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.BonLivraisonManager',
                 }
 
             ],
-            selModel: {
-                selType: 'cellmodel'
-            },
+            /* demande du 02/12 : cases a cocher et « tout sélectionner » (case d'en-tete), pour entrer plusieurs BL en une
+               fois ; colonne masquee sans le droit « Entrée en stock de BL en lot » (super administrateur par defaut) */
+            selModel: Ext.create('Ext.selection.CheckboxModel', {
+                checkOnly: true,
+                mode: 'SIMPLE',
+                listeners: {
+                    beforeselect: function () {
+                        return Me.lotAutorise === true && !Me.lotEnCours && !Me.lotArme();
+                    },
+                    beforedeselect: function () {
+                        return !Me.lotEnCours && !Me.lotArme();
+                    },
+                    selectionchange: function () {
+                        Me.majBoutonLot();
+                    }
+                }
+            }),
             tbar: [
                 {
                     xtype: 'textfield',
@@ -220,6 +251,21 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.BonLivraisonManager',
                     iconCls: 'searchicon',
                     scope: this,
                     handler: this.onRechClick
+                }, {
+                    xtype: 'tbseparator', itemId: 'sepEntreeLot', hidden: true
+                }, {
+                    /* demande du 02/12 : entree en stock des BL coches, confirmee dans le bouton */
+                    xtype: 'button',
+                    itemId: 'btnEntreeStockLot',
+                    text: 'ENTRER EN STOCK (0 BL)',
+                    tooltip: 'Entrer en stock en une fois les BL cochés (chacun comme « ENTREE EN STOCK » de son détail)',
+                    cls: 'btn-primary',
+                    hidden: true,
+                    disabled: true,
+                    scope: this,
+                    handler: this.onEntreeStockLot
+                }, {
+                    xtype: 'tbtext', itemId: 'bilanEntreeLot', text: ''
                 }
             ],
             bbar: {
@@ -241,6 +287,125 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.BonLivraisonManager',
     loadStore: function () {
         this.getStore().load({
             callback: this.onStoreLoad
+        });
+        this.chargerDroitLot();
+    },
+
+    /* ---- demande du 02/12 : entree en stock de BL en lot ---- */
+    chargerDroitLot: function () {
+        var me = this, hd = me.headerCt.child('gridcolumn[isCheckerHd]');
+        me.lotAutorise = false;
+        if (hd) {
+            hd.hide();
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/commande/bons/entree-stock-lot/autorisation', method: 'GET',
+            success: function (resp) {
+                var o = Ext.JSON.decode(resp.responseText, true) || {};
+                if (o.authorize !== true || me.isDestroyed) {
+                    return;
+                }
+                me.lotAutorise = true;
+                if (hd) {
+                    hd.show();
+                }
+                me.down('#sepEntreeLot').show();
+                me.down('#btnEntreeStockLot').show();
+                me.majBoutonLot();
+            }
+        });
+    },
+
+    /** Bouton arme (premier clic de la confirmation) : la selection ne change plus. */
+    lotArme: function () {
+        var b = this.down && this.down('#btnEntreeStockLot');
+        return !!(b && b.prestigeConfirmation);
+    },
+
+    idsCoches: function () {
+        return Ext.Array.map(this.getSelectionModel().getSelection(), function (r) {
+            return r.get('lg_BON_LIVRAISON_ID');
+        });
+    },
+
+    majBoutonLot: function () {
+        var b = this.down('#btnEntreeStockLot'), n = this.idsCoches().length;
+        if (!b || this.lotEnCours || this.lotArme()) {
+            return;
+        }
+        b.setText('ENTRER EN STOCK (' + n + ' BL)');
+        b.setDisabled(n === 0);
+    },
+
+    onEntreeStockLot: function (b) {
+        var me = this, ids = me.idsCoches();
+        if (!ids.length || me.lotEnCours) {
+            return;
+        }
+        PrestigeConfirmation.bouton(b, 'Confirmer : entrer ' + ids.length + ' BL en stock ?', function () {
+            /* grise des le clic de confirmation : un double clic n'envoie qu'une fois */
+            me.lotEnCours = true;
+            b.disable();
+            b.setText('Entrée en cours…');
+            me.down('#bilanEntreeLot').setText('');
+            me.setLoading('Entrée en stock de ' + ids.length + ' BL…');
+            Ext.Ajax.request({
+                url: '../api/v1/commande/bons/entree-stock-lot', method: 'POST', timeout: 1800000,
+                headers: {'Content-Type': 'application/json'},
+                params: Ext.JSON.encode({ids: ids}),
+                success: function (resp) {
+                    me.finEntreeLot(Ext.JSON.decode(resp.responseText, true) || {});
+                },
+                failure: function (resp) {
+                    var o = Ext.JSON.decode(resp.responseText, true) || {};
+                    me.finEntreeLot({success: false, msg: o.msg || (resp.status === 403 ? 'Droit manquant' : 'Le serveur ne répond pas.')});
+                }
+            });
+        });
+    },
+
+    finEntreeLot: function (o) {
+        var me = this, bilan = me.down('#bilanEntreeLot');
+        if (me.isDestroyed) {
+            return;
+        }
+        me.setLoading(false);
+        if (!o.success) {
+            me.lotEnCours = false;
+            bilan.setText('<span style="color:#b91c1c"><b>' + Ext.String.htmlEncode(o.msg || 'Entrée impossible.') + '</b></span>');
+            me.majBoutonLot();
+            return;
+        }
+        var parId = {};
+        Ext.each(o.bilan || [], function (r) {
+            parId[r.blId] = r;
+        });
+        bilan.setText('<b>Bilan :</b> ' + o.entres + ' BL entré(s) en stock, ' + o.ignores + ' ignoré(s), '
+                + '<span style="color:' + (o.echecs ? '#b91c1c' : 'inherit') + '">' + o.echecs + ' en échec</span>'
+                + (o.ignores || o.echecs ? ' (colonne « Entrée en lot »)' : '') + '.');
+        /* les BL entres quittent la liste ; ceux qui restent portent leur resultat */
+        me.getStore().load({
+            callback: function () {
+                me.lotEnCours = false;
+                if (me.isDestroyed) {
+                    return;
+                }
+                var col = me.down('#colEntreeLot'), marque = false;
+                me.getStore().each(function (rec) {
+                    var r = parId[rec.get('lg_BON_LIVRAISON_ID')];
+                    if (r && r.resultat !== 'ENTRE') {
+                        rec.set({resultatLot: r.resultat, raisonLot: r.raison || ''});
+                        rec.commit(true);
+                        marque = true;
+                    }
+                });
+                if (marque && col) {
+                    col.show();
+                }
+                me.getView().refresh();
+                me.getSelectionModel().deselectAll();
+                me.majBoutonLot();
+            }
         });
     },
     onStoreLoad: function () {
