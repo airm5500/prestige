@@ -240,13 +240,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                                         const value = cmp.getValue();
                                         const record = cmp.findRecord(cmp.valueField || cmp.displayField, value);
                                         Ext.getCmp('lg_FAMILLE_ID_VENTE').setValue(record.get('lg_FAMILLE_ID'));
-                                        if (cmp.getValue() === "0" || cmp.getValue() === "Ajouter un nouvel article") {
-                                            Me_Window.onbtnaddArticle();
-                                        } else {
-                                            Ext.getCmp('int_QUANTITE').focus(true, 100, function () {
-                                                Ext.getCmp('int_QUANTITE').selectText(0, 1);
-                                            });
-                                        }
+                                        Ext.getCmp('int_QUANTITE').focus(true, 100, function () {
+                                            Ext.getCmp('int_QUANTITE').selectText(0, 1);
+                                        });
                                         Ext.getCmp('btn_detail').enable();
                                     }
                                 }
@@ -1270,13 +1266,6 @@ onRemoveClick: function (grid, rowIndex) {
         if (rec) {
             this.getForm().loadRecord(rec);
         }
-    },
-    
-    onbtnaddArticle: function () {
-        new testextjs.view.configmanagement.famille.action.add2({
-            odatasource: "", parentview: this, mode: "create",
-            titre: "Ajouter un nouvel article", type: "commande"
-        });
     },
     
     /** Plan du 08/11, point 11.4 : la page en cours, recherche gardee ; les couleurs viennent avec les lignes. */
