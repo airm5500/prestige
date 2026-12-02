@@ -38,7 +38,11 @@ public final class TraceImportGrossiste {
                         + " JOIN t_famille f ON f.lg_FAMILLE_ID = c.lg_FAMILLE_ID WHERE c.cle_grossiste = ?1"
                         + " AND c.code_grossiste = ?2 AND c.etat = 'VALIDEE' AND f.str_STATUT = 'enable'"
                         + " AND COALESCE(f.bool_DECONDITIONNE, 0) = 0")
-                .setParameter(1, grossisteId).setParameter(2, normalise).getResultList();
+                .setParameter(1, grossisteId).setParameter(2, normalise)
+                /*
+                 * mesure du 02/12 : correspondances seules, que l'import ne modifie pas : pas de vidage de la session
+                 */
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).getResultList();
         return l.isEmpty() ? null : (String) l.get(0);
     }
 
@@ -60,6 +64,11 @@ public final class TraceImportGrossiste {
                 .setParameter(3, grossisteId).setParameter(4, couper(code, 60))
                 .setParameter(5, normalise.isEmpty() ? null : couper(normalise, 60))
                 .setParameter(6, couper(designation, 200)).setParameter(7, familleId).setParameter(8, quantite)
-                .setParameter(9, prixAchat).executeUpdate();
+                .setParameter(9, prixAchat)
+                /*
+                 * mesure du 02/12 : la trace ne lit que ses propres lignes (inserees aussitot, sans cle etrangere vers
+                 * la ligne de commande) : pas de vidage de la session avant l'insertion
+                 */
+                .setFlushMode(javax.persistence.FlushModeType.COMMIT).executeUpdate();
     }
 }

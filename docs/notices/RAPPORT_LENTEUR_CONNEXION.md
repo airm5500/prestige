@@ -1150,3 +1150,48 @@ Mesures du nettoyage sur appaul (banc de 3 ans, 250 ventes par jour, serveur ét
 
 - **À faire** : non-régression `vente/test-journal-saisie-2511.js` et `vente/test-ventes-saisie-2411.js` : appaul n'a pas
   les droits des ventes en saisie, ces tests ne tournent que sur laborex_v1_db, après accord.
+
+## Import de BL en masse : fichiers DPCI réels sur providence (02/12)
+
+Demande de l'utilisateur : « tester l'importation sur la base providence et analyser les delais et le temps mis ; je pense
+qu'il y a un peu de lenteur ». Deux fichiers DPCI du 01/12 : 20 BL et 1 416 lignes, puis 18 BL et 826 lignes, tous les
+produits reconnus.
+
+Les essais sont faits sur une copie, `zz_essai_providence`, sans écriture dans `providence`. Au déploiement, Flyway a
+migré la copie de V7.6.49 à V8.0.1. Mesure par l'écran : `import-bl/mesure-import-dpci-0212.js`. Pour chaque fichier, elle
+relève :
+- le temps du clic à l'affichage ;
+- le temps serveur de la requête ;
+- le nombre de requêtes SQL, d'après les compteurs de MariaDB (nombres seulement).
+
+Constats :
+- **`providence` est en V7.6.49 : il lui manque l'index du code article grossiste (V7.6.54).** La recherche du code
+  parcourt alors toutes les fiches à chaque ligne.
+  - Rejouée sur les 2 242 codes des deux fichiers : 11,9 s avant migration (5,3 ms par ligne), 0,84 s après
+    (0,4 ms par ligne).
+  - C'est la lenteur principale sur une base non migrée. Elle disparaît quand le paquet de l'officine est déployé, car
+    Flyway applique alors V7.6.54.
+- **Un domaine Payara usé par les redéploiements double les temps** : 13,9 s au lieu de 7,4 s pour le premier fichier.
+  - Après plusieurs redéploiements sans redémarrage, la bibliothèque native du port série (jSerialComm) reste aussi
+    prise par l'ancien chargeur de classes : la connexion répond alors 500.
+  - Sans effet en officine, où le serveur redémarre ; les mesures ci-dessous sont prises sur un domaine redémarré.
+- **Hibernate vidait toute la session avant chaque requête native** : 3 vidages par ligne importée (recherche du code,
+  correspondance validée, trace de la ligne).
+  - Ces trois requêtes ne lisent que des tables que l'import ne modifie pas : elles passent désormais en
+    `FlushModeType.COMMIT`.
+  - La recherche de la ligne déjà présente dans la commande n'est plus jouée deux fois.
+  - Le résultat écrit est identique ligne à ligne : 4 442 lignes comparées, lignes de commande (produit, quantité, UG,
+    prix, lots) et traces, ancienne contre nouvelle version, 0 écart.
+- **Analyse** : 0,5 à 0,9 s pour 1 416 lignes, 0,35 à 0,4 s pour 826. Une requête par code, aucun point lent.
+- **Affichage du bilan** : 1 à 10 ms. La fenêtre affiche « Import terminé » ; « OK » revient à la liste.
+
+| Import (domaine redémarré, 2 passes) | 20 BL, 1 416 lignes | 18 BL, 826 lignes |
+|---|---|---|
+| Avant | 7,4 s, puis 6,6 s | 3,6 s, puis 3,4 s |
+| Après | 6,9 s, puis 5,3 s | 3,1 s, puis 2,8 s |
+
+Pistes restantes, environ 3,7 ms et 6,6 requêtes par ligne :
+- par ligne, environ 4,5 SELECT, 2 INSERT, 1 INSERT…SELECT de trace et 1 UPDATE ;
+- l'UPDATE suit l'insertion de la ligne de commande, vraisemblablement à cause de la colonne JSON `lots` vue comme
+  modifiée au vidage ;
+- `em.find` du lien grossiste charge ses relations.

@@ -95,7 +95,7 @@ const compter = () => Object.fromEntries(TABLES.map((t) => [t, Number(q(`SELECT 
     const btn = p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /Importer les/ }).first();
     await btn.click();
     await p.waitForTimeout(700); // garde de 400 ms : un double clic ne vaut pas confirmation
-    await guetter(() => { const w = Ext.getCmp('fenetreImportBlMasse'); const s = w.down('#grilleBl').getStore(); let n = 0; s.each((r) => { if (r.get('resultat')) { n++; } }); return n === 599 && /Bilan/.test(w.down('#resumeBl').getEl().dom.innerText); });
+    await guetter(() => { const w = Ext.getCmp('fenetreImportBlMasse'); const s = w.down('#grilleBl').getStore(); let n = 0; s.each((r) => { if (r.get('resultat')) { n++; } }); return n === 599 && /Bilan|Import terminé/.test(w.down('#resumeBl').getEl().dom.innerText); });
     const hautAvant = await p.evaluate(() => Ext.getCmp('fenetreImportBlMasse').down('#grilleBl').getView().getEl().dom.scrollTop);
     const rep = p.waitForResponse((r) => r.url().includes('import-bl/creation'), { timeout: 900000 });
     await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: 'Confirmer' }).first().click();
@@ -124,8 +124,9 @@ const compter = () => Object.fromEntries(TABLES.map((t) => [t, Number(q(`SELECT 
     ok(`Rapprochement tableau = bilan = base, BL par BL (${N} lignes)`, Object.keys(tableau).length === N && ecarts.length === 0, ecarts.slice(0, 5).join(' | '));
     const resume = await p.evaluate(() => Ext.getCmp('fenetreImportBlMasse').down('#resumeBl').getEl().dom.innerText);
     ok('Résumé = nombres du bilan', resume.includes(`${N - 1} importé(s), 0 ignoré(s)`) && resume.includes('0 en échec'), resume);
-    const bouton = await p.evaluate(() => { const x = Ext.getCmp('fenetreImportBlMasse').down('#btnImporterBl'); return [x.getText(), x.isDisabled()]; });
-    ok('Bouton après la création : « Importer les 0 BL », grisé (le BL décoché le reste)', bouton[0] === 'Importer les 0 BL' && bouton[1] === true, bouton.join(' '));
+    const bouton = await p.evaluate(() => { const w = Ext.getCmp('fenetreImportBlMasse'), x = w.down('#btnImporterBl'); return [x.isVisible(true), w.down('#btnAnalyserBl').isDisabled(), w.query('button').some((y) => y.getText() === 'OK' && y.isVisible(true))]; });
+    /* demande du 02/12 : import termine, plus rien pour revalider ; « OK » revient a la liste */
+    ok('Après la création : bouton d’import retiré, « Analyser » inactif, « OK » proposé', bouton[0] === false && bouton[1] === true && bouton[2] === true, bouton.join(' '));
     const apres = compter();
     ok(`Bilan avant / après : ${N - 1} commandes, aucun BL`, apres.t_order - AVANT.t_order === N - 1 && apres.t_bon_livraison === AVANT.t_bon_livraison
       && apres.ligne_import_grossiste - AVANT.ligne_import_grossiste === N - 1, JSON.stringify(Object.fromEntries(TABLES.map((t) => [t, apres[t] - AVANT[t]]))));

@@ -139,8 +139,16 @@ public class LignesCommandeImport {
             Query qry = em.createQuery(
                     "SELECT t FROM TOrderDetail t WHERE t.lgFAMILLEID.lgFAMILLEID = ?1 AND t.lgORDERID.lgORDERID = ?2 ")
                     .setParameter(1, lgFAMILLEID).setParameter(2, lgOrderId);
-            if (!qry.getResultList().isEmpty()) {
-                oTOrderDetail = (TOrderDetail) qry.getSingleResult();
+            /*
+             * mesure du 02/12 : une seule lecture (la requete etait jouee deux fois) ; plusieurs lignes : erreur comme
+             * avant
+             */
+            List<?> l = qry.getResultList();
+            if (l.size() > 1) {
+                throw new javax.persistence.NonUniqueResultException();
+            }
+            if (!l.isEmpty()) {
+                oTOrderDetail = (TOrderDetail) l.get(0);
             }
         } catch (Exception e) {
             LOG.log(Level.INFO, null, e);
@@ -298,8 +306,12 @@ public class LignesCommandeImport {
     private String choixLien(String codeCip) {
         String motif = codeCip + "%";
         @SuppressWarnings("unchecked")
+        /*
+         * mesure du 02/12 : lecture des fiches seules, que l'import ne modifie pas ; sans vidage de la session avant la
+         * requete (Hibernate vide toute la session avant une requete native : 3 vidages par ligne importee)
+         */
         List<Object> ids = em.createNativeQuery(CHOIX_LIEN).setParameter(1, motif).setParameter(2, motif)
-                .setParameter(3, motif).getResultList();
+                .setParameter(3, motif).setFlushMode(javax.persistence.FlushModeType.COMMIT).getResultList();
         return ids.isEmpty() ? null : (String) ids.get(0);
     }
 

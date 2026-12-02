@@ -255,7 +255,7 @@ const compter = () => Object.fromEntries(TABLES.map((t) => [t, Number(q(`SELECT 
     await p.evaluate(async (l) => { for (const id of l) { await fetch('../commande?action=reconciliation-save&orderId=' + id, { method: 'POST', body: '{"nonReconnus":[]}' }); } }, ids);
 
     /* ================= IMPORT D'UNE COMMANDE SIMPLE : DPCI puis CIP-QTE, 300 lignes chacun ================= */
-    await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^Fermer$/ }).click();
+    await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^(Fermer|OK)$/ }).click();
     await p.waitForTimeout(500);
     const fermerMsg = async () => {
       for (let k = 0; k < 3; k++) {
