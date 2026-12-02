@@ -1,0 +1,200 @@
+/* global Ext */
+/*
+ * Demande du 02/12 : historique d'une fiche article, ouvert par le bouton « Historique » de chaque ligne de la liste des
+ * articles, dans une fenetre modale (lecture seule). Remplace l'onglet « Historique » de la fenetre de modification.
+ *  - periode : selecteur unique Du / Au (ChampPeriode) ; par defaut, debut vide (tout l'historique) jusqu'a aujourd'hui ;
+ *  - « Imprimer » : PDF de la periode ; « Excel » et « CSV » : export de la periode ;
+ *  - ecran, PDF, Excel et CSV lisent la meme API (../api/v1/fichearticle/historique/{id}) et les memes colonnes.
+ */
+Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
+    extend: 'Ext.window.Window',
+    alias: 'widget.historiquefiche',
+    requires: ['testextjs.view.commun.ChampPeriode'],
+    itemId: 'historiqueFicheFenetre',
+    cls: 'historique-fiche-fenetre',
+    modal: true,
+    autoShow: true,
+    layout: 'fit',
+    width: '90%',
+    height: '85%',
+    maximizable: true,
+    closeAction: 'destroy',
+    /** identifiant, CIP et libelle de la fiche */
+    ficheId: null,
+    cip: '',
+    libelle: '',
+
+    initComponent: function () {
+        var me = this, hh = Ext.String.htmlEncode;
+        me.title = 'Historique de la fiche ' + hh(me.cip || '') + ' ' + hh(me.libelle || '');
+        var store = Ext.create('Ext.data.Store', {fields: ['le', 'action', 'auteur', 'quoi', 'champs', 'fiche'], data: []});
+        me.items = [{
+                xtype: 'gridpanel',
+                itemId: 'historiqueFiche',
+                cls: 'historique-fiche',
+                store: store,
+                emptyText: 'Aucune trace pour cette fiche sur la période.',
+                viewConfig: {deferEmptyText: true, enableTextSelection: true},
+                columns: [
+                    {text: 'Date', dataIndex: 'le', width: 120, tdCls: 'histo-le', renderer: function (v, m) {
+                            m.style = 'white-space:nowrap';
+                            return hh(v);
+                        }},
+                    {text: 'Action', dataIndex: 'action', width: 170, tdCls: 'histo-action', renderer: function (v) {
+                            return '<b>' + hh(v) + '</b>';
+                        }},
+                    {text: 'Par', dataIndex: 'auteur', width: 190, tdCls: 'histo-par', renderer: function (v, m) {
+                            m.tdAttr = 'data-qtip="' + hh(hh(v || '')) + '"';
+                            return v ? hh(v) : '<span style="color:#999">inconnu</span>';
+                        }},
+                    {text: 'Détail', dataIndex: 'quoi', flex: 1, tdCls: 'histo-detail', renderer: function (v, m, rec) {
+                            m.style = 'white-space:normal';
+                            var c = rec.get('champs') || [];
+                            if (!c.length) {
+                                return hh(v);
+                            }
+                            return Ext.Array.map(c, function (x) {
+                                return '<div class="histo-champ"><b>' + hh(x.champ) + '</b> : ' + hh(x.avant)
+                                        + ' <span style="color:#1f5fa8">→</span> ' + hh(x.apres) + '</div>';
+                            }).join('');
+                        }},
+                    {text: 'Fiche', dataIndex: 'fiche', width: 200, tdCls: 'histo-fiche', renderer: function (v, m) {
+                            m.style = 'white-space:normal';
+                            return v === 'cette fiche' ? '<span style="color:#666">' + hh(v) + '</span>'
+                                    : '<span style="color:#b35c00;font-weight:bold">' + hh(v) + '</span>';
+                        }}
+                ]
+            }];
+        me.dockedItems = [{
+                xtype: 'toolbar',
+                dock: 'top',
+                itemId: 'barreHistorique',
+                items: [{
+                        xtype: 'datefield',
+                        itemId: 'dtStart',
+                        fieldLabel: 'Du',
+                        labelWidth: 22,
+                        width: 130,
+                        format: 'd/m/Y',
+                        submitFormat: 'Y-m-d',
+                        maxValue: new Date()
+                    }, {
+                        xtype: 'datefield',
+                        itemId: 'dtEnd',
+                        fieldLabel: 'Au',
+                        labelWidth: 22,
+                        width: 130,
+                        format: 'd/m/Y',
+                        submitFormat: 'Y-m-d',
+                        maxValue: new Date(),
+                        value: new Date(),
+                        plugins: [{ptype: 'champperiode', debut: 'dtStart', declencher: 'btnRechercher', libelle: 'Période', largeur: 260}]
+                    }, {
+                        xtype: 'button',
+                        itemId: 'btnRechercher',
+                        text: 'Rechercher',
+                        iconCls: 'searchicon',
+                        handler: function () {
+                            me.charger();
+                        }
+                    }, '->', {
+                        xtype: 'tbtext',
+                        itemId: 'compteHistorique',
+                        text: ''
+                    }, {
+                        xtype: 'button',
+                        itemId: 'btnImprimerHistorique',
+                        text: 'Imprimer',
+                        iconCls: 'printable',
+                        tooltip: 'PDF de l\'historique sur la période',
+                        handler: function () {
+                            window.open(me.url('pdf'));
+                        }
+                    }, {
+                        xtype: 'button',
+                        itemId: 'btnExcelHistorique',
+                        text: 'Excel',
+                        iconCls: 'export_excel_icon',
+                        tooltip: 'Export Excel de l\'historique sur la période',
+                        handler: function () {
+                            me.telecharger('excel');
+                        }
+                    }, {
+                        xtype: 'button',
+                        itemId: 'btnCsvHistorique',
+                        text: 'CSV',
+                        iconCls: 'excel',
+                        tooltip: 'Export CSV de l\'historique sur la période (ouvert par Excel)',
+                        handler: function () {
+                            me.telecharger('csv');
+                        }
+                    }]
+            }];
+        me.callParent(arguments);
+        me.on('afterrender', function () {
+            me.charger();
+        }, me, {single: true, delay: 50});
+    },
+
+    /**
+     * Echap dans le champ periode (ou calendrier ouvert) ferme le calendrier, pas la fenetre ; ailleurs, Echap ferme
+     * la fenetre comme d'habitude.
+     */
+    onEsc: function (k, e) {
+        var fin = this.down('#dtEnd'), champ = fin && fin.champPeriode, actif = document.activeElement;
+        var plugin = fin && Ext.Array.findBy(fin.plugins || [], function (x) {
+            return !!x.panneau;
+        });
+        var panneau = plugin && plugin.panneau;
+        if ((panneau && panneau.isVisible()) || (champ && champ.el && actif && champ.el.dom.contains(actif))) {
+            if (e && e.stopEvent) {
+                e.stopEvent();
+            }
+            if (panneau && panneau.isVisible()) {
+                panneau.hide();
+            }
+            return;
+        }
+        this.callParent(arguments);
+    },
+
+    /** Parametres de periode, communs a la liste et aux exports. */
+    parametres: function () {
+        var d = this.down('#dtStart').getValue(), a = this.down('#dtEnd').getValue(), f = Ext.Date.format;
+        return {dtStart: d ? f(d, 'Y-m-d') : '', dtEnd: a ? f(a, 'Y-m-d') : ''};
+    },
+
+    url: function (format) {
+        return '../api/v1/fichearticle/historique/' + encodeURIComponent(this.ficheId) + (format ? '/' + format : '')
+                + '?' + Ext.Object.toQueryString(this.parametres());
+    },
+
+    telecharger: function (format) {
+        var a = document.createElement('a');
+        a.href = this.url(format);
+        a.download = '';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    },
+
+    charger: function () {
+        var me = this, grille = me.down('#historiqueFiche');
+        grille.setLoading('Lecture du journal...');
+        Ext.Ajax.request({
+            url: me.url(null),
+            method: 'GET',
+            callback: function (o, ok, r) {
+                if (me.isDestroyed) {
+                    return;
+                }
+                grille.setLoading(false);
+                var res = ok ? (Ext.JSON.decode(r.responseText, true) || {}) : {};
+                grille.getStore().loadData(res.data || []);
+                var n = (res.data || []).length;
+                me.down('#compteHistorique').setText(!res.success ? '<span style="color:#c62828">' + Ext.String.htmlEncode(res.msg || 'Lecture impossible') + '</span>'
+                        : n + ' ligne(s)' + (res.complet === false ? ' (les plus récentes)' : ''));
+            }
+        });
+    }
+});

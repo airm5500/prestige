@@ -17,7 +17,7 @@
  *     fiche creee, fenetre fermee, A affichee dans la liste ;
  *  2. « Modifier » C : libelle et prix de vente changes -> une seule ligne de journal (auteur, champs avant -> apres) ;
  *     enregistrer sans rien changer -> aucune ligne de plus ;
- *  3. onglet « Historique » de C : rapprochement ecran = API = base (modification, champs, auteur), suppression de la
+ *  3. historique de C (bouton de la ligne, fenetre modale, demande du 02/12 ; plus d'onglet dans la modification) : rapprochement ecran = API = base (modification, champs, auteur), suppression de la
  *     fiche precedente signalee, creation presente, date sur une ligne.
  *  Bilan : toutes les donnees d'essai retirees (toutes les tables qui portent lg_FAMILLE_ID, journal, notifications).
  */
@@ -276,16 +276,23 @@ async function enregistrerModification(p) {
       await p.waitForTimeout(800);
     }
 
-    /* ---------- 3. onglet « Historique » ---------- */
+    /* ---------- 3. historique (demande du 02/12 : bouton de la ligne, fenetre modale ; plus d'onglet) ---------- */
     await ouvrirModification(p);
+    const sansOnglet = await p.evaluate(() => !window.winModifArticleOuverte.down('#historiqueFiche'));
+    ok('3. Fiche en modification : plus d\'onglet « Historique » (bouton de la ligne à la place)', sansOnglet);
+    await cliquerBoutonFenetre(p, 'Modification Article', 'Retour');
+    await p.waitForTimeout(800);
     let onglet = false;
-    try { await p.locator('.x-window .x-tab').filter({ hasText: 'Historique' }).first().click({ timeout: 10000 }); onglet = true; } catch (e) { onglet = false; }
-    ok('3. Onglet « Historique » dans la fiche en modification', onglet);
+    try {
+      await p.locator('.x-grid-row:visible').filter({ hasText: CIP_C }).first().locator('.fa-action-historique').first().click({ timeout: 10000 });
+      onglet = true;
+    } catch (e) { onglet = false; }
+    ok('3. Bouton « Historique de la fiche » sur la ligne', onglet);
     let ecran = [];
     if (onglet) {
-      await p.waitForFunction(() => { const g = window.winModifArticleOuverte.down('#historiqueFiche'); return g && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
+      await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('#historiqueFicheFenetre')[0]; return w && w.isVisible() && w.down('#historiqueFiche').getStore().getCount() > 0; }, null, { timeout: 30000 });
       await p.waitForTimeout(600);
-      ecran = await p.evaluate(() => Array.from(window.winModifArticleOuverte.down('#historiqueFiche').getEl().dom.querySelectorAll('.x-grid-row')).map((r) => {
+      ecran = await p.evaluate(() => Array.from(Ext.ComponentQuery.query('#historiqueFicheFenetre #historiqueFiche')[0].getEl().dom.querySelectorAll('.x-grid-row')).map((r) => {
         const c = Array.from(r.querySelectorAll('td'));
         /* lignes occupees par le texte de la date (noeuds texte seuls, pas le cadre de la cellule) */
         const tops = new Set(); const w = document.createTreeWalker(c[0], NodeFilter.SHOW_TEXT);
@@ -308,7 +315,7 @@ async function enregistrerModification(p) {
     ok('3. Création de la fiche présente, à sa date', ecran.some((x) => x.action === 'Création' && x.fiche === 'cette fiche'), JSON.stringify(ecran.map((x) => x.action + ' ' + x.le)));
     ok('3. Ergonomie : la date de chaque ligne tient sur une ligne', ecran.length >= 3 && ecran.every((x) => x.lignesDate === 1), JSON.stringify(ecran.map((x) => x.lignesDate)));
     ok('3. Ordre : de la plus récente à la plus ancienne', ecran.length >= 3 && ecran[0].action === 'Modification de la fiche' && ecran[ecran.length - 1].action === 'Suppression', JSON.stringify(ecran.map((x) => x.action)));
-    await cliquerBoutonFenetre(p, 'Modification Article', 'Retour').catch(() => {});
+    await p.keyboard.press('Escape').catch(() => {});
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
     await ctx.close();
   } catch (e) {

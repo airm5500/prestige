@@ -46,8 +46,23 @@ public class TracesFicheService {
         return c + (s % 11);
     }
 
-    @SuppressWarnings("unchecked")
     public JSONObject historique(String id) {
+        return historique(id, null, null);
+    }
+
+    /**
+     * Demande du 02/12 : historique de la fiche sur une periode (bouton « Historique » de la liste des articles).
+     *
+     * @param du
+     *            premier jour inclus (null : sans borne)
+     * @param au
+     *            dernier jour inclus (null : sans borne)
+     */
+    @SuppressWarnings("unchecked")
+    public JSONObject historique(String id, java.time.LocalDate du, java.time.LocalDate au) {
+        Date debut = du == null ? null : Date.from(du.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
+        Date finExclue = au == null ? null
+                : Date.from(au.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant());
         List<Object[]> f = em
                 .createNativeQuery(
                         "SELECT f.int_CIP, f.str_NAME, f.dt_CREATED FROM t_famille f WHERE f.lg_FAMILLE_ID = ?1")
@@ -84,11 +99,14 @@ public class TracesFicheService {
         List<String> refs = new ArrayList<>(cips);
         refs.add(0, id);
         List<HistoriqueFiche.Ligne> lignes = new ArrayList<>();
-        for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT e.dt_CREATED, e.typeLog, e.str_DESCRIPTION,"
-                + " e.str_DETAIL, e.str_TYPE_LOG, " + NOM + " FROM t_event_log e"
-                + " LEFT JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE e.str_TYPE_LOG IN ?1 AND e.typeLog IN ?2"
-                + " ORDER BY e.dt_CREATED DESC").setParameter(1, refs).setParameter(2, HistoriqueFiche.ordinaux())
-                .setMaxResults(HistoriqueFiche.MAXI + 1).getResultList()) {
+        for (Object[] r : (List<Object[]>) journal(
+                em.createNativeQuery("SELECT e.dt_CREATED, e.typeLog, e.str_DESCRIPTION,"
+                        + " e.str_DETAIL, e.str_TYPE_LOG, " + NOM + " FROM t_event_log e"
+                        + " LEFT JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE e.str_TYPE_LOG IN ?1 AND e.typeLog IN ?2"
+                        + (debut == null ? "" : " AND e.dt_CREATED >= ?3")
+                        + (finExclue == null ? "" : " AND e.dt_CREATED < ?" + (debut == null ? 3 : 4))
+                        + " ORDER BY e.dt_CREATED DESC"),
+                refs, debut, finExclue).setMaxResults(HistoriqueFiche.MAXI + 1).getResultList()) {
             int o = r[1] == null ? -1 : ((Number) r[1]).intValue();
             TypeLog t = o >= 0 && o < TypeLog.values().length ? TypeLog.values()[o] : null;
             lignes.add(new HistoriqueFiche.Ligne((Date) r[0], t, (String) r[2], (String) r[3], (String) r[4],
@@ -98,14 +116,37 @@ public class TracesFicheService {
         for (HistoriqueFiche.Ligne l : lignes) {
             creationParId |= HistoriqueFiche.estCreation(id, l);
         }
+        if (!creationParId && (debut != null || finExclue != null)) {
+            /* creation au journal hors de la periode : ne pas la remplacer par la date de la fiche */
+            creationParId = ((Number) em
+                    .createNativeQuery(
+                            "SELECT COUNT(*) FROM t_event_log e WHERE e.str_TYPE_LOG = ?1" + " AND e.typeLog IN ?2")
+                    .setParameter(1, id).setParameter(2, HistoriqueFiche.ordinauxCreation()).getSingleResult())
+                            .intValue() > 0;
+        }
         String auteur = "";
         if (!creationParId && creeLe != null) {
             auteur = StringUtils.trimToEmpty(CreateurArticle
                     .auteurs(em, Collections.singletonList(new CreateurArticle.Fiche(id, cip, nom, creeLe))).get(id));
         }
-        JSONArray data = HistoriqueFiche.assembler(id, creeLe, fichesParCip, lignes, auteur);
-        return new JSONObject().put("success", true).put("total", data.length()).put("data", data).put("complet",
-                lignes.size() <= HistoriqueFiche.MAXI);
+        JSONArray data = HistoriqueFiche.assembler(id, creeLe, fichesParCip, lignes, auteur, debut, finExclue,
+                creationParId);
+        return new JSONObject().put("success", true).put("total", data.length()).put("data", data)
+                .put("complet", lignes.size() <= HistoriqueFiche.MAXI).put("cip", StringUtils.trimToEmpty(cip))
+                .put("nom", StringUtils.trimToEmpty(nom));
+    }
+
+    private static javax.persistence.Query journal(javax.persistence.Query q, List<String> refs, Date debut,
+            Date finExclue) {
+        q.setParameter(1, refs).setParameter(2, HistoriqueFiche.ordinaux());
+        if (debut != null) {
+            q.setParameter(3, debut);
+        }
+        if (finExclue != null) {
+            /* parametres numerotes sans trou (Hibernate) : la fin prend le 3 quand le debut est vide */
+            q.setParameter(debut == null ? 3 : 4, finExclue);
+        }
+        return q;
     }
 
     @SuppressWarnings("unchecked")
