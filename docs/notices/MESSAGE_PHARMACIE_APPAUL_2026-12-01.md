@@ -34,7 +34,9 @@ Nous installons une nouvelle version de Prestige à la pharmacie.
 **Pointage des bons**
 - Un taux différent du contrat n'est plus une alerte rouge : la ligne est en orange, « à comparer au papier ».
 - Un matricule déjà porté par une autre fiche client est signalé comme « doublon probable ».
-- Un clic sur le numéro de facture d'un bon ouvre la facture.
+- Le numéro de la facture qui porte déjà un bon s'affiche en bleu, dans l'onglet « Bons » comme dans l'onglet
+  « Pointage » : un clic ouvre la facture.
+- Dans l'onglet « Pointage », la colonne « Ordonnance » est masquée pour gagner de la place.
 
 **Commandes**
 - Le numéro du bon de livraison est lu dans le fichier du grossiste, et il est proposé à la création du BL.
