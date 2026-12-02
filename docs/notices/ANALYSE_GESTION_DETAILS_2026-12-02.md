@@ -1,0 +1,351 @@
+# Créateur massif et Suggestion détail : analyse avant code
+
+Date : 2 décembre 2026. Branche : `PRES-/gestion-details`, à partir de `integration/recette-2026-10-29` (`b3e3fcfc5`).
+Source : cahier « Créateur de détails et suggestions de déconditionnement » (02/12/2026).
+
+**Décision de l'utilisateur, qui prime sur la section 2 du cahier.** Pas de nouveau menu : deux onglets de plus dans le
+menu existant **Détails**, « Créateur massif » et « Suggestion détail ».
+
+Cette note est une analyse. Aucun code n'a été écrit. Les chiffres « base locale » viennent de `laborex_v1_db` du
+poste local : comptages seulement, aucune colonne nominative lue.
+
+---
+
+## 1. L'existant
+
+### 1.1 Le menu « Détails »
+
+| Élément | Fichier | Rôle |
+|---|---|---|
+| Vue | `webapp/general/app/view/produits/DetailsManager.js` (`xtype: 'detailsmanager'`, `Ext.tab.Panel`) | Deux onglets : « Historique des déconditionnements » et « Liste des Produits détaillés » (actif à l'ouverture) |
+| Contrôleur | `webapp/general/app/controller/DetailsCtr.js` | Chargements, PDF, Excel, création d'inventaire, cochage conservé d'une page à l'autre |
+| API | `rest/DetailsRessource.java` (`/api/v1/details/...`) | `produits`, `historique`, `print`, `excel`, `inventaire` ; seul contrôle : être connecté |
+| Service | `rest/service/impl/DetailsProduitServiceImpl.java` | SQL natif : boîte `fp` + détail `fd` (via `lg_FAMILLE_PARENT_ID`) + stocks |
+| Déclaration | `resources/js/correctifs-affichage.js` (lignes 992 et 1091) | `detailsmanager` est déjà déclaré (nouveau style, liste des écrans) |
+
+Ajouter deux onglets dans `items: [ongletHistorique, ongletListe]` ne change ni le menu ni ses droits d'accès. Les
+deux onglets existants restent tels quels. Le contrôleur reçoit de nouvelles entrées `'detailsmanager #...'`. Pour
+éviter qu'il grossisse trop, le mieux est de mettre chaque nouvel onglet dans sa propre classe (sa vue et son
+contrôleur).
+
+### 1.2 Création individuelle d'une fiche détail
+
+Parcours : Fiche article, action `CREER_DETAIL` (`FamilleManager.js`, l. 64). L'action n'est visible que si
+`bool_DECONDITIONNE_EXIST == "0"` **et** `lg_EMPLACEMENT_ID == "1"`. Ensuite :
+
+1. `onCreateDeconditionClick` (l. 1999) : refuse un article qui est déjà un détail, ou dont le détail existe déjà. Il
+   pose le verrou de double clic `PrestigeChargement.verrou('creer-detail')`, charge la fiche de la boîte
+   (`/api/v1/produit-search/produits/{id}?vue=modification`) et ouvre `famille/action/add.js` en mode `decondition`.
+2. `add.js` : le formulaire de la boîte est **prérempli** avec ses valeurs. Le champ « Contenance CH »
+   (`int_NUMBERDETAIL`, `minValue: 1`) est obligatoire. Quand il change, `onQtyDetailChange` recalcule :
+   - `int_PAF = Math.round(PAF boîte / contenance)` ;
+   - `int_PRICE = Math.round(prix boîte / contenance)`, **arrondi au plus proche**, pas aux 5 F supérieurs ;
+   - Entrée sur la contenance place le curseur sur le prix de vente, contenu sélectionné (demande 6.2).
+3. Contrôles côté écran : contenance `> 0` (**1 est accepté**), PAF ≤ prix, désignation non vide.
+4. `POST /api/v1/produit/create-detail` (`ProduitRessource`, l. 680), puis
+   `ProduitServiceImpl.createProduitDetail` (l. 3824) :
+   - refuse si la boîte est elle-même un détail ou si `bool_DECONDITIONNE_EXIST = 1` ;
+   - nouvelle fiche : `IdGenerator.getComplexId()`, `bool_DECONDITIONNE = 1`, `int_NUMBERDETAIL = 1` ;
+   - **CIP du détail = CIP saisi + « D »** ; **nom = désignation normalisée + « DET »** ;
+   - sur la boîte : `bool_DECONDITIONNE_EXIST = 1` et `int_NUMBERDETAIL` = contenance ;
+   - `intProduitDetailCommon` : prix, PAF, PAT, taux de marque et code remise viennent de l'écran. Grossiste,
+     famille d'article, code acte, code gestion, forme, fabricant, type d'étiquette, **TVA**, laboratoire, gamme et
+     contrôle de péremption viennent de la **boîte** ; `lg_FAMILLE_PARENT_ID` = identifiant de la boîte ;
+   - `createFamilleGrossiste` : code article = CIP du détail, PAF/prix du détail, grossiste de la boîte ;
+   - `createFamilleStock(famille, 0)` et `createTypeStockFamille(…, "1", 0)` (et `"2"` si réserve) : **stock 0, sur le
+     seul emplacement de l'utilisateur**, aucun mouvement ;
+   - notification et journal `AJOUT_DE_DETAIL_PRODUIT`.
+
+Ce qui manque côté serveur : aucun droit vérifié (seul `sessionHelperService.getCurrentUser()` sert) ; contenance non
+contrôlée (1, 0 ou une valeur nulle passent par un appel direct) ; unicité du CIP « xxxD » non vérifiée ; aucune clé
+d'idempotence. **Concurrence :** `TFamille` porte un `@Version`. Si deux créations simultanées visent la même boîte, la
+seconde échoue au commit (`OptimisticLockException`). Pas de doublon, donc, mais l'utilisateur reçoit une erreur 500
+sans explication.
+
+Base locale : 428 détails. 425 suivent la règle CIP + « D », 427 la règle nom + « DET ». Aucune boîte n'a deux
+détails actifs.
+
+### 1.3 Déconditionnement existant
+
+Il y a deux chemins, que le nouvel onglet doit tous deux laisser intacts :
+
+- **Manuel** : action `DECONDITIONNER` de la fiche article, fenêtre `doDecondition.js`, puis
+  `POST /api/v1/decondition/deconditionner` `{produitId: <id du DÉTAIL>, quantity: <boîtes>}`, et enfin
+  `DeconditionServiceImpl.doDeconditionnementStock` (l. 261).
+- **À la vente** : `POST /api/v1/decondition/vente`, puis `deconditionnementVente`, qui calcule le nombre de boîtes
+  nécessaire à la ligne vendue.
+
+Ce que fait `doDeconditionnementStock`, dans une seule transaction EJB :
+
+- stock lu sur l'**emplacement de l'utilisateur** (`t_famille_stock` filtré par `lg_EMPLACEMENT_ID`), pour la boîte et
+  pour le détail ;
+- boîte : `-quantity` ; détail : `+quantity × int_NUMBERDETAIL(boîte)` ;
+- deux `t_deconditionnement`, deux `hmvtproduit` (`06` négatif sur la boîte, `05` positif sur le détail),
+  `t_mouvement` et `t_mouvement_snapshot` du jour, un journal `DECONDITIONNEMENT`, une notification, une suggestion
+  automatique de la boîte (emplacement 1) ;
+- valorisation : `hmvtproduit.prixAchat = int_PAF` de chaque fiche (PAF boîte pour la sortie, PAF détail pour l'entrée).
+
+Défauts **suspectés**, à prouver par un test qui échoue avant toute correction :
+
+| # | Constat | Effet |
+|---|---|---|
+| D1 | Stock insuffisant : `return` silencieux, réponse 200 vide | L'écran affiche « Le produit a été détaillé » alors que rien n'a bougé |
+| D2 | `int_NUMBERDETAIL` de la boîte à 0 ou nul : aucun contrôle | Boîtes retirées, **0 unité** ajoutée (sortie sans entrée), ou erreur sur une valeur nulle. Base locale : 2 détails actifs ont une boîte à contenance ≤ 1 |
+| D3 | `hmvtproduit` du détail : `qteMvt = quantity` (des **boîtes**), alors que `qteDebut → qteFinale` augmente de boîtes × contenance | La quantité du mouvement ne vaut pas la variation de stock ; valorisation de l'entrée détail = boîtes × PAF détail. L'historique compense déjà (« Qté Det » = boîtes, « (+N) » recalculé) |
+| D4 | Aucune clé d'idempotence ; la concurrence ne repose que sur `@Version` de `TFamilleStock` | Double clic ou relance : deux opérations, ou une erreur 500 sans message |
+| D5 | Aucun droit propre : seule la connexion est vérifiée | Tout utilisateur connecté peut déconditionner par appel direct |
+
+D3 est un comportement établi : l'historique, le suivi et les tests existants en dépendent. **On ne le change pas** sans
+décision. Le nouvel onglet appellera le même traitement et héritera du même comportement.
+
+### 1.4 Seuils existants
+
+`TFamille` porte déjà `int_SEUIL_MIN`, `int_STOCK_REAPROVISONEMENT` (réapprovisionnement grossiste),
+`int_SEUIL_MAX`, `int_SEUIL_RESERVE`, `int_SEUIL_MINI_RAYON`, `int_Q1_SEUIL_REAPPRO`… et **`int_SEUILDETAIL`**. Cette
+dernière colonne n'est utilisée nulle part (seulement recopiée dans `FamilleDTO`). En base locale, elle est **nulle sur
+les 11 678 fiches actives**.
+
+On peut donc la reprendre comme « seuil de suggestion de déconditionnement, en unités détail ». Elle est distincte du
+seuil de réapprovisionnement, comme le demande le cahier. La migration n'ajoute aucune colonne : elle pose le défaut 0
+et `NOT NULL` (voir lot 1). **À confirmer** sur une copie d'officine avant la livraison : la colonne doit y être vide
+elle aussi (requête de comptage sans données nominatives).
+
+### 1.5 Droits
+
+Les droits passent par des privilèges nommés (`t_privilege` + `t_role_privelege`), vérifiés avec
+`hasAuthorityByName` (exemples : `P_CREER_INVENTAIRE` dans `AccountResource`, `P_IMPORT_BL_MASSE` dans la migration
+V7.6.53, donné au profil super-administrateur). Il n'existe aujourd'hui **aucun droit propre** pour créer un détail ou
+pour déconditionner.
+
+### 1.6 Recherche produit
+
+- `/api/v1/produit-search/produits` (`SearchProduitServcieRessource`) : la recherche de la fiche article ; elle porte
+  `bool_DECONDITIONNE` et `bool_DECONDITIONNE_EXIST`.
+- `DetailsProduitServiceImpl.produitsDetailles` : boîtes non détail (`fp.bool_DECONDITIONNE = 0`) et leur détail.
+  **Attention :** les jointures de stock n'y filtrent pas l'emplacement. Le poste local n'en a qu'un, donc rien ne se
+  voit. Avec des dépôts, en revanche, une ligne par emplacement apparaîtrait (défaut suspecté, à vérifier en officine
+  multi-dépôts).
+
+### 1.7 Données à corriger (base locale)
+
+- 640 boîtes sont marquées `bool_DECONDITIONNE_EXIST = 1`, mais seulement 406 détails sont actifs. **Environ 234 boîtes
+  ont donc un détail désactivé ou supprimé.** La création individuelle les refuse (« existe déjà ») ; la liste les
+  affiche « Détail désactivé ».
+- Sur ces 640 boîtes, 223 ont une contenance de 0 ou 1. Ce sont surtout les boîtes au détail désactivé : seuls 2
+  détails actifs sont concernés.
+
+---
+
+## 2. Faisabilité : avis argumenté
+
+**Faisable, sans régression, à quatre conditions :**
+
+1. **Réutiliser `createProduitDetail`, pas le recopier.** Le cœur de la méthode (de la création de `TFamille` à
+   `createTypeStockFamille` et la notification) passe dans une méthode interne, appelée à la fois par la création
+   individuelle (inchangée vue de l'extérieur) et par la création en série. Les règles CIP + « D », nom + « DET » et
+   héritage des attributs restent ainsi les mêmes. Le cahier demande de « ne pas inventer un CIP par suffixe » :
+   ici on ne l'invente pas, **c'est la règle existante** (point 3.1).
+2. **Aucune écriture de stock.** La création ne fait que `createFamilleStock(…, 0)` et `createTypeStockFamille(…, 0)`,
+   sans mouvement, comme aujourd'hui. Le test de bilan le vérifie : zéro ligne dans `hmvtproduit`, `t_mouvement`,
+   `t_mouvement_snapshot` et `t_deconditionnement` ; aucun stock existant modifié.
+3. **Le stock reste lié à l'emplacement.** Suggestions et déconditionnement lisent `t_famille_stock` de l'emplacement
+   de l'utilisateur, comme `doDeconditionnementStock`. On n'additionne jamais deux emplacements. Les boutons
+   n'apparaissent qu'à l'emplacement 1, comme `CREER_DETAIL` (voir question Q8).
+4. **Le déconditionnement depuis les suggestions appelle `deconditionner`**, en ajoutant devant lui les contrôles qui
+   manquent (D1, D2, D4, D5). Les deux chemins existants restent inchangés tant que l'utilisateur n'a pas choisi
+   d'étendre ces contrôles.
+
+**Fluidité.** Il n'y a pas de requête par ligne du panier :
+- ajouter au panier ne fait aucun appel serveur ; les colonnes boîte viennent de la ligne de recherche ;
+- un seul `POST …/details/createur/controle` vérifie tout le panier : existants, CIP « D » pris, prix boîte modifié
+  depuis l'ajout. Il utilise **une** requête `IN (…)` sur les boîtes et **une** sur les CIP « D » ;
+- un seul `POST …/details/createur/creer` crée le lot : les fiches sont chargées en une fois, puis les persistances se
+  font dans la même transaction. Pour 50 boîtes, on estime environ 6 insertions par boîte (~300). C'est acceptable :
+  à mesurer avec un test de délai plafonné (règle du 15/11) ;
+- les suggestions viennent d'une requête SQL unique et paginée, comme `produitsDetailles`.
+
+**Ergonomie.** La grille du panier est un `cellediting` ExtJS 4. Le parcours Entrée « contenance → prix de vente →
+contenance suivante » se fait avec un gestionnaire `specialkey` qui appelle `startEditByPosition` (même principe que
+l'Entrée de `add.js`, l. 320). La dernière Entrée ne crée rien : elle valide la cellule et laisse le curseur en place.
+Le bouton « Créer les fiches détail » commence par `completeEdit()`.
+
+La confirmation se fait **dans le bouton**, sans fenêtre : premier clic « Créer 37 fiches ? », second clic création,
+comme « Créer quand même ? » de `PrestigeArticleSemblable`. Les erreurs s'affichent dans une colonne « État » par
+ligne, la première cellule fautive reçoit le curseur, et un bandeau au-dessus de la grille liste les CIP en cause.
+**Pas d'`Ext.Msg` pour une modification** : `DetailsCtr` en utilise pour l'inventaire, cela ne sera pas étendu aux
+nouveaux onglets.
+
+**Article semblable.** `PrestigeArticleSemblable` est fait pour un formulaire (champs CIP et nom). En série, le CIP
+« D » et le nom « DET » sont calculés à partir de la boîte, et le contrôle d'existence du lot remplace le bandeau : un
+CIP « D » déjà pris donne l'état « existant » ou « conflit de CIP » sur la ligne. Le contrôle du nom semblable peut
+réutiliser le même service côté serveur et donner un état « semblable » par ligne, que l'utilisateur accepte en le
+cochant, sans fenêtre (question Q9).
+
+---
+
+## 3. Ce qui contredit le code ou les règles du projet
+
+| # | Point du cahier | Contradiction | Proposition |
+|---|---|---|---|
+| C1 | §2 : nouveau menu « Créateur de détails » | Décision de l'utilisateur : deux onglets dans « Détails » | Onglets « Créateur massif » et « Suggestion détail » ; `detailsmanager` est déjà déclaré dans `correctifs-affichage.js` |
+| C2 | §8.1 : « Ne pas inventer un CIP par suffixe » | La création individuelle **ajoute « D »** (425 détails sur 428) | Garder la règle existante, sinon on aurait deux logiques. Contrôler en plus que le CIP « D » est libre |
+| C3 | §6.2 : prix de vente arrondi aux 5 F supérieurs | La création individuelle arrondit **au plus proche** (`Math.round`) | Arrondi aux 5 F supérieurs dans le créateur massif seulement : la création individuelle ne change pas (aucune régression). Aligner les deux plus tard, si l'utilisateur le veut (Q2) |
+| C4 | §4.2 : contenance > 1 | La création individuelle accepte 1 (`minValue: 1`, contrôle `> 0`), et le serveur ne contrôle rien | Contrôle > 1 dans le service partagé **seulement pour la série**. Pour la création individuelle, décision Q6 : la durcir changerait son comportement |
+| C5 | §3 : unicité « déjà lié à un détail » | `bool_DECONDITIONNE_EXIST = 1` reste vrai quand le détail est désactivé (~234 boîtes) | État « détail désactivé » dans le panier, avec renvoi vers la réactivation existante. Jamais de seconde fiche |
+| C6 | §7.1 : nouveau champ de seuil | `int_SEUILDETAIL` existe déjà et n'est pas utilisé | Le reprendre, sans colonne nouvelle |
+| C7 | §9 : historique de création (clé, prix source, proposé et final, poste) | Rien de tel aujourd'hui | Nouvelle table `t_detail_creation_lot` + lignes (lot 2). Chaque ligne écrite est relue par l'écran de résultat et par un test |
+| C8 | §11 : récapitulatif « avant confirmation » | Règle du projet : pas de fenêtre surgissante pour une modification | Récapitulatif dans la ligne et dans le bouton (« Déconditionner 2 boîtes → +20 u ? »), pas de modale |
+| C9 | §8.4 / §10 : « échec transactionnel sans mouvement partiel » | `deconditionner` : D1 (succès affiché à tort) et D2 (sortie sans entrée) | Contrôles en amont dans le nouveau chemin. D1 et D2 sont à faire confirmer par un test qui échoue, puis à corriger sur demande |
+| C10 | §9 : « poste » | Le modèle ne garde pas de poste par opération ; il connaît l'emplacement de l'utilisateur | Enregistrer l'emplacement ; pas de poste |
+
+---
+
+## 4. Décisions à faire trancher (section 14 et compléments)
+
+Chaque question est accompagnée d'une proposition, à valider ; rien n'est décidé.
+
+| # | Question | Options | Proposition |
+|---|---|---|---|
+| Q1 | Arrondi et stockage du **prix d'achat détail** | a) arrondi au plus proche, en entier (comme aujourd'hui) ; b) troncature ; c) arrondi supérieur ; d) stockage décimal | **a)** : `int_PAF` est un entier dans `t_famille`, `t_famille_grossiste` et `hmvtproduit`, et toutes les marges en dépendent. Passer au décimal toucherait tout le logiciel. Arrondi « demi vers le haut » en `BigDecimal` |
+| Q2 | **Multiple de 5** imposé au prix de vente saisi à la main ? | a) oui ; b) non, tout entier > 0 ; c) non, mais une alerte dans la cellule | **c)** |
+| Q3 | Comportement du lot en cas d'incident | a) tout ou rien ; b) partiel suivi, puis reprise | **a)** pour le contrôle (une ligne invalide bloque tout, comme le dit le cahier) **et** pour la création (une transaction, rien de créé si une ligne échoue). La relance avec la même clé retrouve le résultat. Plus simple à tester, aucune fiche orpheline |
+| Q4 | Déconditionnement depuis « Suggestion détail » | a) un bouton par ligne ; b) les lignes cochées en lot ; c) renvoi vers l'écran existant ; d) affichage seulement | **a)** d'abord, puis **b)** dans un second temps |
+| Q5 | Stock négatif ou réservations | a) ligne « anomalie », aucune proposition ; b) le négatif compte comme 0 | **a)** : base locale, aucun stock détail négatif |
+| Q6 | Durcir la création **individuelle** (contenance > 1, CIP « D » libre, droit) ? | a) oui ; b) non, seulement la série | **a)** pour le CIP libre et la contenance > 1 (les deux sont sans risque) ; le droit, en même temps que Q7 |
+| Q7 | Droits : en créer de nouveaux ? | `P_DETAIL_CREER_SERIE`, `P_DETAIL_SEUIL`, `P_DETAIL_DECONDITIONNER` ; la consultation reste l'accès au menu | Trois droits donnés au profil super-administrateur dans la migration. Les rôles existants ne les reçoivent pas : à distribuer par l'officine |
+| Q8 | Emplacement | a) seulement l'emplacement 1 (comme `CREER_DETAIL`) ; b) l'emplacement de l'utilisateur | Création : **a)**. Suggestions et déconditionnement : **b)**, comme `deconditionner` |
+| Q9 | Nom semblable en série | a) état « semblable », coche « créer quand même » sur la ligne ; b) ignoré, le nom étant dérivé de la boîte | **b)** : le nom « X DET » vient de la boîte, et le CIP « D » est déjà contrôlé |
+| Q10 | Bornes | contenance 2 à 1 000 ; seuil 0 à 100 000 ; prix 1 à 10 000 000 F ; panier ≤ 200 lignes | Les valeurs proposées ici, sauf la contenance : la base locale monte jusqu'à 3 480 (à vérifier), donc borne haute à fixer au-dessus, par exemple 5 000 |
+| Q11 | Défauts D1, D2, D4 du déconditionnement existant | corriger dans ce chantier, ou plus tard | Les confirmer par un test qui échoue au lot 5, et les corriger avec accord (le changement de comportement est visible) |
+
+---
+
+## 5. Découpage en lots
+
+Chaque lot se livre seul, avec ses tests. Commit et push à chaque étape, aucune fusion.
+
+### Lot 1 : seuil sur la fiche détail
+
+- Migration `V8.0.x__seuil_suggestion_detail.sql`. **Numéro à coordonner** avec la session ticket monnaie : V8.0.2 si
+  elle est encore libre au moment du code. La migration fait `UPDATE t_famille SET int_SEUILDETAIL = 0 WHERE … IS NULL`,
+  puis `ALTER … DEFAULT 0 NOT NULL`. Ensuite viennent les trois privilèges (Q7) et un historique des changements de
+  seuil (journal `logService.updateItem`, type existant ou nouveau).
+- Fiche article d'un détail : champ « Seuil de suggestion de déconditionnement (unités détail) », affiché
+  « 0 — Suggestion désactivée ». Il passe par l'API REST `PUT /api/v1/details/seuil/{detailId}`, avec contrôle du
+  droit et des bornes. Pas par la JSP.
+- Tests :
+  - **cohérence** (`SeuilDetailCoherenceTest`, graine fixe, 10 000 cas) : refus du négatif, du décimal, du texte et de
+    tout ce qui dépasse la borne ; 0 donne « désactivé » ;
+  - **rapprochement** (e2e) : le seuil saisi sur la fiche est relu au même endroit, dans le panier, dans « Suggestion
+    détail » et en base ;
+  - **bilan** : changer un seuil n'écrit aucun mouvement et une seule ligne d'historique ;
+  - **droits** : refus par appel direct sans `P_DETAIL_SEUIL`.
+
+### Lot 2 : API de création en série, idempotente
+
+- Méthode partagée tirée de `createProduitDetail`. La création individuelle l'appelle et rend exactement la même
+  réponse ; son test de non-régression doit passer avant et après.
+- `POST /api/v1/details/createur/controle` : panier entier, aucune écriture. Résultat par ligne : `pret`,
+  `existant`, `detail_desactive`, `deja_detail` (la boîte est un détail), `cip_pris`, `contenance_invalide`,
+  `prix_source_change`.
+- `POST /api/v1/details/createur/creer` `{cle, lignes:[{boiteId, contenance, prixVente, seuil, pafBoiteVu,
+  prixBoiteVu}]}` :
+  - droit `P_DETAIL_CREER_SERIE`, contrôle complet de nouveau côté serveur ;
+  - **clé d'idempotence** unique en base (`t_detail_creation_lot.cle`, index `UNIQUE`). Une clé déjà connue renvoie
+    le résultat enregistré, sans rien recréer ;
+  - une transaction ; tout ou rien (Q3) ; `@Version` de la boîte, plus un contrôle `bool_DECONDITIONNE_EXIST` relu
+    dans la transaction. Deux utilisateurs sur la même boîte : l'un crée, l'autre reçoit « existant » ;
+  - historique : lot (clé, utilisateur, date serveur, emplacement) et lignes (boîte, détail créé, contenance, PAF et
+    prix source, PAF calculé, prix théorique, proposé et final, seuil, résultat, message).
+- `GET /api/v1/details/createur/lot/{cle}` : retrouver le résultat après une coupure du réseau.
+- Calculs dans une classe pure `CalculPrixDetail` (en `BigDecimal`) :
+  `prixPropose = ceil(prixBoite / contenance / 5) × 5` ; PAF selon Q1.
+- Tests :
+  - **cohérence** (`CalculPrixDetailCoherenceTest`, graine fixe, 50 000 cas) : le prix proposé est un multiple de 5,
+    il est ≥ au quotient exact, l'écart est < 5, un multiple de 5 reste inchangé (cas 101 → 105, 103 → 105,
+    105 → 105, 106 → 110) ; le PAF respecte la règle choisie, avec un écart ≤ 0,5 ; contenance ≤ 1 refusée ; aucun
+    flottant ;
+  - **rapprochement** (e2e) : pour chaque ligne, le CIP, le nom, la contenance (sur la boîte), le PAF, le prix et le
+    seuil sont comparés entre le panier, le résultat, la « Liste des Produits détaillés », la fiche article,
+    `t_famille`, `t_famille_grossiste` et l'historique du lot ;
+  - **bilan avant / après** : exactement N fiches, N `t_famille_grossiste`, N `t_famille_stock` à 0, N
+    `t_type_stock_famille` à 0 ; N boîtes avec `bool_DECONDITIONNE_EXIST = 1` ; **zéro** `hmvtproduit`,
+    `t_mouvement`, `t_mouvement_snapshot` ou `t_deconditionnement` ; aucun stock existant modifié ;
+  - **cas variés** : contenances différentes, 2, 10, 100, une ligne à 1 qui bloque tout, une boîte existante, une
+    boîte au détail désactivé, une boîte qui est un détail, un CIP « D » pris, un prix boîte changé, la même clé
+    rejouée, deux appels simultanés, un appel sans droit, un panier de 50 lignes (avec un délai plafonné) ;
+  - nettoyage par marque `ZZE2E` : le test ne supprime que ce qu'il a créé.
+
+### Lot 3 : onglet « Créateur massif »
+
+- Recherche : CIP ou désignation, réutilisant la recherche produit existante. Seules les boîtes non détail sont
+  ajoutables ; les autres sont présentées mais grisées, avec leur raison.
+- Panier sur une seule page, sans pagination : colonnes du cahier (§3.2), unités dans les en-têtes, état par ligne.
+- Parcours Entrée contenance → prix de vente ; Tab standard ; contenu sélectionné à l'entrée dans une cellule ;
+  `completeEdit()` avant la création.
+- Prix modifié à la main puis contenance changée : la cellule prend une marque « prix manuel, nouveau calcul : 110 F »
+  et propose l'action « Appliquer » dans la ligne. Rien n'est remplacé en silence.
+- Bouton « Créer les fiches détail » : contrôle par l'API, puis « Créer N fiches ? » dans le bouton, puis création.
+  Clé générée une fois par panier et gardée jusqu'au succès.
+- Tests :
+  - **ergonomie** : 1280×600, panier de 30 lignes, défilement, Entrée sur plusieurs lignes, dernière Entrée qui ne
+    crée rien, double clic ;
+  - **délai d'affichage** plafonné : ouverture de l'onglet, contrôle, création ;
+  - **rapprochement** (e2e) : il passe par le vrai chemin de l'écran (clics rejoués) et compare, ligne par ligne, ce
+    qu'affiche l'écran avec la base.
+
+### Lot 4 : onglet « Suggestion détail »
+
+- Une requête SQL, paginée, sur l'emplacement de l'utilisateur : détails actifs, contenance de la boîte > 1, seuil
+  > 0, stock détail ≤ seuil. Les incohérences sont listées dans un filtre « Anomalies » : contenance ≤ 1, boîte
+  absente ou désactivée, stock négatif.
+- Calcul dans une classe pure `SuggestionDeconditionnement` :
+  `besoin = seuil − stock` ; `boitesNecessaires = max(1, ceil(besoin / contenance))` ;
+  `boitesProposees = min(nécessaires, disponibles)` ; `stockApres = stock + proposées × contenance` ; alerte si
+  `stockApres ≤ seuil` ou si aucune boîte n'est disponible.
+- Tests :
+  - **cohérence** (`SuggestionDeconditionnementCoherenceTest`, graine fixe, 50 000 cas) : proposées ≤ nécessaires,
+    proposées ≤ disponibles, proposées ≥ 0 ; si disponibles ≥ nécessaires, alors `stockApres > seuil` et
+    `stockApres − contenance ≤ seuil` (ni trop, ni trop peu) ; stock égal au seuil → 1 boîte ; seuil 0 → aucune
+    ligne ; cas de référence 20/3/10/5 → 2 boîtes (23 unités), et 20/3/10/1 → 1 boîte (13 unités, alerte) ;
+  - **rapprochement** : chaque colonne affichée est recalculée depuis la base ; écran, export et base sont comparés ;
+  - **bilan** : afficher les suggestions n'écrit rien ;
+  - **pagination** à 1280×600.
+
+### Lot 5 : déconditionnement depuis les suggestions
+
+- Bouton « Déconditionner » sur la ligne (Q4). Premier clic : « 2 boîtes → +20 u ? » dans le bouton ; second clic :
+  exécution.
+- `POST /api/v1/details/suggestions/deconditionner` `{cle, detailId, boites, stockBoiteVu, stockDetailVu}` :
+  - droit `P_DETAIL_DECONDITIONNER` ;
+  - clé d'idempotence (table de lot, ou colonne sur un journal dédié) ;
+  - contrôles revus dans la transaction : relation, contenance > 1, stock disponible ≥ boîtes sur l'emplacement de
+    l'utilisateur, stocks vus inchangés. Si un stock a changé : refus explicite « stock modifié, recalculez » ;
+  - appel de `DeconditionService.deconditionner` (même valorisation, mêmes mouvements) ;
+  - la réponse donne les stocks avant et après.
+- Avant le lot : tests qui confirment ou écartent D1, D2 et D4 sur le chemin existant (Q11).
+- Tests :
+  - **bilan avant / après** : boîte −k, détail +k × contenance, sur le bon emplacement ; exactement 2
+    `t_deconditionnement`, 2 `hmvtproduit` (`05`/`06`), `t_mouvement` et snapshot du jour mis à jour ; rien d'autre ;
+  - **rapprochement** : la nouvelle ligne de l'onglet « Historique des déconditionnements » (boîtes, contenance, +N,
+    stocks avant et après), le suivi des mouvements (stock initial + entrées − sorties = stock actuel), la fiche
+    article et la base ;
+  - **concurrence** : deux exécutions simultanées, une seule passe ; double clic ; la même clé rejouée ;
+  - **cas variés** : 1 boîte, plusieurs boîtes, stock exactement suffisant, stock insuffisant (refus, rien
+    d'écrit), contenance invalide (refus), absence du droit.
+
+### Ordre conseillé
+
+Lot 1, puis lot 2, puis lot 3 (premier livrable utile : la création en série), puis lot 4, puis lot 5. Les lots 1 et
+2 n'ont pas d'écran visible en dehors du seuil sur la fiche. Le lot 4 peut partir en parallèle du lot 3 une fois le
+lot 1 livré.
+
+---
+
+## 6. À retenir
+
+- La création d'une fiche détail **n'écrit aucun stock** aujourd'hui, et rien ne change sur ce point.
+- La création individuelle et les deux déconditionnements existants restent intacts : la série et les suggestions
+  passent par les mêmes traitements, avec des contrôles ajoutés **devant** eux.
+- Quatre points ne doivent pas être décidés en silence : l'arrondi du PAF (Q1), le multiple de 5 au prix saisi à la
+  main (Q2), le lot tout ou rien (Q3) et les défauts suspectés du déconditionnement existant (D1 à D5, Q11).
