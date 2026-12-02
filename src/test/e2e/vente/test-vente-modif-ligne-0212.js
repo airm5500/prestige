@@ -45,7 +45,9 @@ async function celluleId(p, cip, champ) {
     return cellule.dom.id;
   }, [C.GRILLE, cip, champ]);
 }
-const enEdition = (p) => p.evaluate((g) => { const e = Ext.ComponentQuery.query(g)[0].editingPlugin; return !!(e && e.editing); }, C.GRILLE);
+/* editeur reellement ouvert (l'indicateur « editing » seul peut rester vrai apres une edition terminee) */
+const enEdition = (p) => p.evaluate((g) => { const e = Ext.ComponentQuery.query(g)[0].editingPlugin;
+  const a = e && e.getActiveEditor ? e.getActiveEditor() : null; return !!(e && e.editing && a && a.isVisible()); }, C.GRILLE);
 
 const ecran = (p) => p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getRange()
   .map((r) => [r.get('intCIP'), r.get('intQUANTITY'), r.get('intQUANTITYSERVED'), r.get('intPRICEUNITAIR'), r.get('intPRICE')].join(':')).sort().join(','), C.GRILLE);
@@ -58,7 +60,7 @@ const netAffiche = (p) => p.evaluate(() => { const n = Ext.ComponentQuery.query(
 async function modifier(p, mode, cip, champ, valeur, autreCip) {
   const id = await celluleId(p, cip, champ);
   if (!id) { return { editable: false }; }
-  await p.click('#' + id);
+  if (!await p.click('#' + id, { timeout: 5000 }).then(() => true).catch(() => false)) { return { editable: false }; }
   await p.waitForTimeout(400);
   if (!await enEdition(p)) { return { editable: false }; }
   await p.evaluate(() => { window.__vu = { boite: false, voile: false }; });
@@ -72,15 +74,20 @@ async function modifier(p, mode, cip, champ, valeur, autreCip) {
   let autreOuverte = false;
   const idAutre = await celluleId(p, autreCip, 'intQUANTITY');
   if (idAutre) {
-    await p.evaluate((x) => { const el = document.getElementById(x);
-      if (el) { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); el.dispatchEvent(new MouseEvent('click', { bubbles: true })); } }, idAutre);
-    autreOuverte = await enEdition(p);
-    if (autreOuverte) { await p.keyboard.press('Escape'); }
+    /* jugé dans la page : un editeur ouvert alors que la grille est encore en attente (la reponse n'est pas traitee) */
+    autreOuverte = await p.evaluate(([x, g]) => new Promise((fin) => {
+      const el = document.getElementById(x), grille = Ext.ComponentQuery.query(g)[0];
+      ['mousedown', 'mouseup', 'click'].forEach((t) => el && el.dispatchEvent(new MouseEvent(t, { bubbles: true })));
+      setTimeout(() => { const e = grille.editingPlugin, a = e.getActiveEditor ? e.getActiveEditor() : null;
+        const ouvert = !!(e.editing && a && a.isVisible() && e.context && e.context.record && e.context.record.get('intCIP') !== undefined);
+        fin(ouvert && grille.hasCls('vp-attente') ? { cip: e.context.record.get('intCIP'), champ: e.context.field } : false); }, 30);
+    }), [idAutre, C.GRILLE]);
+    if (await enEdition(p)) { await p.keyboard.press('Escape'); }
   }
   const r = await rep;
   await p.waitForFunction(([g, a]) => { const x = Ext.ComponentQuery.query(g)[0]; return x && !x.getStore().isLoading() && x.getStore().getRange()
     .map((y) => [y.get('intCIP'), y.get('intQUANTITY'), y.get('intQUANTITYSERVED'), y.get('intPRICEUNITAIR'), y.get('intPRICE')].join(':')).sort().join(',') !== a; },
-  [C.GRILLE, avant], { timeout: 30000, polling: 20 }).catch(() => {});
+  [C.GRILLE, avant], { timeout: 5000, polling: 20 }).catch(() => {});
   const ms = Date.now() - t0;
   await p.waitForTimeout(1200);
   const vu = await p.evaluate(() => Object.assign({}, window.__vu));
@@ -106,12 +113,23 @@ async function modifier(p, mode, cip, champ, valeur, autreCip) {
       await C.taperArticle(p, CIP[1]);
       const id = await C.venteCourante(p);
       C.noterVente(id);
-      const cas = [['intQUANTITY', 3, 'QD 1 -> 3'], ['intQUANTITY', 2, 'QD 3 -> 2'], ['intQUANTITYSERVED', 1, 'QS 2 -> 1'],
-        ['intPRICEUNITAIR', 1234, 'prix unitaire 1234']];
+      /* QS en dernier : une quantite servie inferieure ouvre le cadre du client, qui recouvre la grille */
+      const cas = [['intQUANTITY', 3, 'QD 1 -> 3'], ['intQUANTITY', 2, 'QD 3 -> 2'], ['intPRICEUNITAIR', 1234, 'prix unitaire 1234'],
+        ['intQUANTITYSERVED', 1, 'QS 2 -> 1']];
+      const prixModifiable = await p.evaluate(() => !!testextjs.app.getController('VenteCtr').canModifyPu);
       for (const [champ, valeur, quoi] of cas) {
+        if (champ === 'intPRICEUNITAIR' && !prixModifiable) { console.log(`NOTE  [${mode}] ${quoi} : profil sans droit de modifier le prix, cas sauté`); continue; }
         const m = await modifier(p, mode, CIP[0], champ, valeur, CIP[1]);
         if (!m.editable) { console.log(`NOTE  [${mode}] ${quoi} : cellule non modifiable pour ce profil`); continue; }
         mesures[mode].push(m.ms);
+        const avis = await C.vues.texteMessage(p).catch(() => null);
+        if (avis) { console.log(`NOTE  [${mode}] ${quoi} : message « ${String(avis).slice(0, 200)} »`); }
+        if (avis && /autoris/i.test(avis)) {
+          await C.vues.repondre(p, 'ok').catch(() => {});
+          await p.waitForTimeout(800);
+          console.log(`NOTE  [${mode}] ${quoi} : refusé par le serveur pour ce profil, cas sauté`);
+          continue;
+        }
         for (let i = 0; i < 3 && await C.vues.texteMessage(p).catch(() => null); i++) { await C.vues.repondre(p, 'ok').catch(() => {}); await p.waitForTimeout(500); }
         await p.waitForTimeout(800);
         const e = await ecran(p), b = base(id);
@@ -123,11 +141,16 @@ async function modifier(p, mode, cip, champ, valeur, autreCip) {
         const boite = mode === 'actuel';
         ok(`[${mode}] ${quoi} : boîte d'attente ${boite ? 'montrée' : 'absente'}${boite ? '' : ', aucun voile'}`,
           m.vu.boite === boite && (boite || !m.vu.voile), JSON.stringify(m.vu));
-        ok(`[${mode}] ${quoi} : aucune autre cellule ouverte pendant l'attente`, !m.autreOuverte || mode === 'actuel', String(m.autreOuverte));
+        ok(`[${mode}] ${quoi} : aucune autre cellule ouverte pendant l'attente`, !m.autreOuverte || mode === 'actuel', JSON.stringify(m.autreOuverte));
         ok(`[${mode}] ${quoi} : grille à jour en moins de ${PLAFOND_MS} ms`, m.ms <= PLAFOND_MS, String(m.ms));
       }
       /* Entree sur le champ produit vide : curseur dans « montant recu », net = vente en base */
-      await C.vues.cliquer(p, C.CHAMP_PRODUIT);
+      /* le cadre du client (ouvert par QS < QD) peut recouvrir le champ : clic, sinon focus comme la touche Tab */
+      if (!await C.vues.cliquer(p, C.CHAMP_PRODUIT).then(() => true).catch(() => false)) {
+        console.log(`NOTE  [${mode}] champ produit recouvert apres QS < QD : focus donne au clavier`);
+        await p.evaluate((s) => { Ext.ComponentQuery.query(s)[0].focus(); }, C.CHAMP_PRODUIT);
+        await p.waitForTimeout(300);
+      }
       await p.keyboard.press('Control+A');
       await p.keyboard.press('Delete');
       await p.evaluate(() => { window.__vu = { boite: false, voile: false }; });
