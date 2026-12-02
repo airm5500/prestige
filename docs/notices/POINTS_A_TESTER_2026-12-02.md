@@ -1,14 +1,14 @@
-# Points à tester après la mise à jour du 02/12/2026 (paquet `b0ff65e4d`)
+# Points à tester après la mise à jour du 02/12/2026 (paquet `01c4b6743`)
 
-Paquet : `prestige-officine-2026-12-02-b0ff65e4d.war`, avec son `.sha256` et son `LISEZMOI.md`, dans
-`D:\projet\p3\wars-session-principale`. Branche `integration/recette-2026-10-29`, tête `b3e3fcfc5`. Le dernier commit
-de fusion n'ajoute qu'un test : le WAR reste celui de `b0ff65e4d`.
+Paquet : `prestige-officine-2026-12-02-01c4b6743.war`, avec son `.sha256` et son `LISEZMOI.md`, dans
+`D:\projet\p3\wars-session-principale`. Branche `integration/recette-2026-10-29`, tête `01c4b6743`. Il remplace le
+paquet `b0ff65e4d` : il y ajoute la fin de l'import de BL en masse et l'entrée en stock de plusieurs BL.
 
 ## 1. Juste après l'installation
 
-- **Empreinte du WAR** : `40a4616f2650d3a2ee245ffa5404dad1f815955effa2272a23fbaaaca7eef009`, à comparer avec le
+- **Empreinte du WAR** : `248adf4cd218ccc274483d7c734cd73b10897113247363b540525f6ce5d59b22`, à comparer avec le
   fichier `.sha256`.
-- **Migrations** : dans `flyway_schema_history`, aucune ligne avec `success = 0`, et la version `8.0.1` doit être
+- **Migrations** : dans `flyway_schema_history`, aucune ligne avec `success = 0`, et la version `8.0.2` doit être
   présente. Attendre la ligne `Flyway migration completed` : le premier démarrage dure plusieurs minutes.
 - **Politique de sécurité** : la date de `granted.policy` doit être celle du jour. Sinon, les nouveaux services
   renvoient une erreur 500 « Client not authorized ».
@@ -55,13 +55,20 @@ de fusion n'ajoute qu'un test : le WAR reste celui de `b0ff65e4d`.
   - un numéro semblable fait apparaître « Créer quand même ? ».
 - **Import de BL en masse** et **« Créer les BL importés »** : le droit `P_IMPORT_BL_MASSE` ne peut être accordé que
   par le super administrateur.
+- **Fin de l'import en masse** : à la fin, un message s'affiche dans la fenêtre ; « OK » revient à la liste des
+  commandes, et l'import ne peut pas être revalidé.
+- **Entrée en stock de plusieurs BL** (« Gestion des entrées ») :
+  - cocher deux BL, ou « tout sélectionner » ; le bouton affiche « ENTRER EN STOCK (n BL) » ;
+  - un premier clic demande la confirmation dans le bouton, le second fait l'entrée ;
+  - le stock de chaque produit augmente des quantités du BL, une seule fois ;
+  - le droit `P_ENTREE_STOCK_BL_LOT` n'est accordé qu'au super administrateur.
 
 **Suggestion**
 - Choisir un produit, saisir une quantité, appuyer sur Entrée : la ligne est ajoutée. À l'écran, rien ne change.
 
 ## 4. Droits et réglages à revoir avec le pharmacien
 
-- `P_RESERVE_LISTE`, les quatre droits des ventes en saisie, `P_IMPORT_BL_MASSE`, et les boutons de la fiche article
+- `P_RESERVE_LISTE`, les quatre droits des ventes en saisie, `P_IMPORT_BL_MASSE`, `P_ENTREE_STOCK_BL_LOT`, et les boutons de la fiche article
   (`P_BTN_IMPORT_ARTICLE`, `P_BTN_CREER_ARTICLE`, `P_BTN_MAJ_SEUIL`, `P_BTN_RECALCULER_SEUILS`).
 - `VENTE_FIN_GARDE` : 06:10 par défaut ; le mettre à 00:00 si l'officine ne fait pas de garde de nuit.
 
