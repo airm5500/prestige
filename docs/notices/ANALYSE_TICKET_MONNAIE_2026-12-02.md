@@ -112,7 +112,8 @@ monnaie gardée pour un ticket :
   - il garde `mvt_caisse_id` ;
   - il annule par une entrée inverse ;
   - test : `achats/test-reglements-fournisseurs-1911.js`.
-- **Types de mouvement de caisse : table `t_type_mvt_caisse` lue sur `laborex_v1_db` (lecture seule, 02/12).**
+- **Types de mouvement de caisse : table `t_type_mvt_caisse` lue sur la base `capitale`** (lecture seule, 02/12 ;
+  données du 03/01/2024 au 02/12/2026). `laborex_v1_db` donne exactement la même table.
   Les types 1 à 9 ne sont insérés par aucune migration du dépôt ; ils viennent du schéma d'origine.
 
   | Id | Libellé | Statut | Code comptable | Catégorie |
@@ -132,17 +133,43 @@ monnaie gardée pour un ticket :
     mouvement ne les porte. **Ne pas les réutiliser** pour le ticket monnaie : leur sens comptable n'est pas établi, et
     « Avoirs clients » prêterait à confusion (§2.5).
   - **Identifiants libres : 11 et 12.** Les identifiants sont des chaînes ; il n'y en a aucune non numérique.
-  - Usage réel sur la copie (3 ans) :
-    - `t_mvt_caisse` ne contient que des fonds de caisse (type 1 : 2 843) et des règlements tiers payant (type 3 :
-      1 354) ;
+  - Usage réel sur `capitale` (3 ans) :
+    - `t_mvt_caisse` ne contient que des fonds de caisse (type 1 : 3 026, dont 2 non nuls) et des règlements tiers
+      payant (type 3 : 1 370) ;
     - **aucune entrée ni sortie manuelle (types 4 et 5), aucun règlement de différé (type 2)** ;
     - même constat dans `mvttransaction`.
-  - Conséquence : les chemins de lecture des entrées et sorties dans le Z, la balance et la gestion de caisse sont
-    **très peu éprouvés en officine**. Le lot 0 doit les caractériser par des mouvements de test, pas seulement par les
-    données existantes.
-- **Modes de règlement (`t_type_reglement`, `t_mode_reglement`) lus sur la copie** : 1 à 10, 19 (Djamo), 20 (Points
-  fidélité, désactivé), 70 et 80 (désactivés). Identifiant libre proposé pour « Ticket monnaie » : **21**, en type et
-  en mode. Aucun paramètre `t_parameters` ne contient déjà « MONNAIE ».
+  - Conséquence : les chemins de lecture des entrées et sorties dans le Z, la balance et la gestion de caisse ne sont
+    **jamais exercés par cette officine**. Le lot 0 doit les caractériser par des mouvements de test, pas seulement par
+    les données existantes.
+- **Modes de règlement (`t_type_reglement`, `t_mode_reglement`) lus sur `capitale`** : types 1 à 10, 19 (Djamo),
+  20 (Points fidélité, désactivé), 70 et 80 (désactivés) ; les modes ont d'autres numéros (Wave : type 10, mode 11).
+  Identifiant libre proposé pour « Ticket monnaie » : **21**, en type et en mode. Aucun paramètre `t_parameters` ne
+  contient déjà « MONNAIE ».
+
+### 2.4 bis Volumes réels sur `capitale` (ventes depuis le 01/01/2024, lecture seule, agrégats seulement)
+
+| Constat | Valeur | Conséquence pour le ticket monnaie |
+|---|---|---|
+| Ventes comptant | 418 706 | — |
+| dont avec monnaie rendue (versé > payé) | 309 826 (74 %) | Le volet « Monnaie manquante… » concerne potentiellement 3 ventes sur 4 : le parcours ordinaire ne doit rien perdre en vitesse |
+| Monnaie rendue : jusqu'à 1 000 F | 130 700 | Cas typique des tickets monnaie |
+| Monnaie rendue : 1 001 à 5 000 F | 147 687 | |
+| Monnaie rendue : plus de 5 000 F | 71 419 | |
+| Monnaie au-dessus du seuil d'alerte de 9 500 F | 1 032 | |
+| Monnaie au-dessus de 100 000 F | 385 | **Erreurs de frappe du montant reçu** |
+| Monnaie au-dessus de 1 000 000 F | 362 | Maximum : 2 008 005 347 F |
+| Ventes à deux règlements | 30 536 (6 %) | Espèces + Wave : 26 504 ; espèces + Orange : 3 600. Le ticket utilisé en règlement prend la place du second mode (C10) |
+| dont espèces avec monnaie | 162 | Création d'un ticket en règlement mixte : rare, mais à couvrir |
+| Ventes payées en points fidélité (mode 20) | 0 | Le précédent technique (D11) n'a **jamais servi en officine** : ses tests (`test-paiement-points.js`) sont la seule preuve |
+| Différés (`t_preenregistrement_compte_client`) | 0 | Le différé n'est pas utilisé par cette officine |
+
+**Fait nouveau, important.** Aujourd'hui, un montant reçu tapé de travers (code-barres scanné dans le champ, zéros en
+trop) est sans conséquence, car la monnaie n'est stockée nulle part. **Avec le ticket monnaie, la même erreur créerait
+une dette de plusieurs millions**, par exemple avec « Tout conserver en ticket ». Il faut donc :
+- un **plafond serveur obligatoire** du ticket créé sans approbation (D2 n'est plus facultatif) ;
+- un refus du montant reçu manifestement aberrant sur le chemin avec ticket (par exemple, au-delà du net + la plus
+  grosse coupure, valeur à fixer) ;
+- un test de cohérence et un test d'écran sur ces cas (lot 3).
 
 ### 2.5 Mécanismes à ne pas confondre
 
@@ -342,7 +369,7 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 | # | Décision | Proposition prudente |
 |---|---|---|
 | D1 | Confirmation du bénéficiaire | Pas de code par téléphone au départ. Utilisation seulement sur un ticket rattaché au client sélectionné, et contrôle visuel du ticket papier (numéro saisi ou scanné) |
-| D2 | Plafonds avec autorisation d'un responsable | Création au-delà de X F, remboursement au-delà de Y F : bouton « Approuver » d'un responsable, avec son compte (valeurs à fixer) |
+| D2 | Plafonds avec autorisation d'un responsable | **Obligatoire** (§2.4 bis : 362 monnaies de plus d'un million, par erreur de frappe). Création au-delà de X F, remboursement au-delà de Y F : bouton « Approuver » d'un responsable, avec son compte (valeurs à fixer) |
 | D3 | Moyens de remboursement | Espèces seules |
 | D4 | Entre établissements | Non : même emplacement (`lg_EMPLACEMENT_ID`) |
 | D5 | Rattachement d'un ticket anonyme | Privilège responsable, motif obligatoire, historique ; jamais par le caissier seul |
@@ -616,14 +643,14 @@ Règles communes à tous les lots :
 
 ## 8. Limites de cette analyse
 
-- **Lecture du code, plus lecture seule de la copie `laborex_v1_db`** (tables de types, de modes et de paramètres,
-  et comptages par type ; aucune colonne nominative). Aucun test n'a été joué : les défauts signalés ci-dessous sont
-  « suspectés ».
-- Les identifiants libres (11, 12, 21) valent pour la copie. Une officine peut en avoir créé d'autres : d'où le
+- **Lecture du code, plus lecture seule des bases `capitale` (3 ans de données) et `laborex_v1_db`** : tables de
+  types, de modes et de paramètres, comptages et agrégats de montants. Aucune colonne nominative n'a été lue. Aucun
+  test n'a été joué : les défauts signalés ci-dessous sont « suspectés ».
+- Les identifiants libres (11, 12, 21) valent pour ces deux bases. Une officine peut en avoir créé d'autres : d'où le
   contrôle dans la migration (lot 1).
 - **Défauts suspectés en passant**, hors périmètre, non prouvés par un test :
   - le fond de caisse est enregistré en `SORTIE` positive (`CaisseServiceImpl` l.2411-2413), donc lu par la requête
-    des sorties du Z. **Constaté en base** : les 2 843 fonds de caisse de la copie ont `typeTransaction = 4`
+    des sorties du Z. **Constaté en base** : les 3 026 fonds de caisse de `capitale` ont `typeTransaction = 4`
     (SORTIE) dans `mvttransaction` ;
   - signe des sorties dans `VentilationBalance` l.118, comparé à son test ;
   - `CautionTiersPayantServiceImpl.update` appelle `createMvt` avec un montant négatif, que `createMvt` refuse ;
