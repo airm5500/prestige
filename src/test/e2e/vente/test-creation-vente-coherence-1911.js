@@ -20,7 +20,7 @@
  * Regles en plus, hors « actuel » (plus de boite modale pour bloquer la saisie) :
  *  7. jamais deux ajouts en vol en meme temps (double Entree, scan pendant l'ajout : le geste attend la reponse) ;
  * et en « mieux » :
- *  8. chaque ajout demande les lignes (lignes=1) et la grille prend celles de la reponse, sans rechargement.
+ *  8. chaque ajout demande les lignes (lignes=true) et la grille prend celles de la reponse, sans rechargement.
  */
 const fs = require('fs');
 const path = require('path');
@@ -124,7 +124,7 @@ function suite(src, type, mode) {
     const i = entier(journal.enVol.length);
     const o = journal.enVol.splice(i, 1)[0];
     const data = JSON.parse(o.params);
-    const chemin = o.url.split('?')[0], lignes = /[?&]lignes=1(&|$)/.test(o.url);
+    const chemin = o.url.split('?')[0], lignes = /[?&]lignes=true(&|$)/.test(o.url);
     const creation = /add\/(vno|assurance)$/.test(chemin);
     if (mode === 'mieux' && !lignes) { ecarts.push('ajout sans demande des lignes'); }
     if (creation && !(o.headers && o.headers['X-Client-Ref'])) { ecarts.push('création sans X-Client-Ref'); }

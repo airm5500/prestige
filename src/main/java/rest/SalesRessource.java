@@ -21,7 +21,6 @@ import javax.ws.rs.Consumes;
 import javax.ws.rs.DELETE;
 import javax.ws.rs.GET;
 import javax.ws.rs.HeaderParam;
-import javax.ws.rs.BeanParam;
 import javax.ws.rs.POST;
 import javax.ws.rs.PUT;
 import javax.ws.rs.Path;
@@ -319,21 +318,23 @@ public class SalesRessource {
     @POST
     @Path("add/vno")
     public Response addVente(SalesParams params, @HeaderParam(X_CLIENT_REF) String clientRef,
-            @BeanParam LignesDemandees lignes) {
+            @QueryParam("lignes") boolean lignes, @QueryParam("start") int start, @QueryParam("limit") int limit,
+            @QueryParam("query") String query) {
 
         params.setStatut(params.isPrevente() ? Constant.STATUT_PENDING : Constant.STATUT_IS_PROGRESS);
         String json = creerVente(clientRef, () -> salesService.createPreVente(params));
-        return Response.ok().entity(avecLignes(json, lignes)).build();
+        return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
     }
 
     @POST
     @Path("add/assurance")
     public Response addVenteAssurance(SalesParams params, @HeaderParam(X_CLIENT_REF) String clientRef,
-            @BeanParam LignesDemandees lignes) {
+            @QueryParam("lignes") boolean lignes, @QueryParam("start") int start, @QueryParam("limit") int limit,
+            @QueryParam("query") String query) {
 
         params.setStatut(params.isPrevente() ? Constant.STATUT_PENDING : Constant.STATUT_IS_PROGRESS);
         String json = creerVente(clientRef, () -> salesService.createPreVenteVo(params));
-        return Response.ok().entity(avecLignes(json, lignes)).build();
+        return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
     }
 
     /**
@@ -341,16 +342,21 @@ public class SalesRessource {
      * lignes de la page qu'il affiche ; il met sa grille a jour sans second aller-retour (ni voile « En cours de
      * chargement »). Sans {@code lignes=1} : reponse d'origine, inchangee.
      */
-    public static class LignesDemandees {
+    static final class LignesDemandees {
 
-        @QueryParam("lignes")
         boolean lignes;
-        @QueryParam("start")
         int start;
-        @QueryParam("limit")
         int limit;
-        @QueryParam("query")
         String query;
+
+        static LignesDemandees de(boolean lignes, int start, int limit, String query) {
+            LignesDemandees d = new LignesDemandees();
+            d.lignes = lignes;
+            d.start = start;
+            d.limit = limit;
+            d.query = query;
+            return d;
+        }
     }
 
     /**
@@ -723,7 +729,8 @@ public class SalesRessource {
 
     @POST
     @Path("add/item")
-    public Response addItemVente(SalesParams params, @BeanParam LignesDemandees lignes) {
+    public Response addItemVente(SalesParams params, @QueryParam("lignes") boolean lignes,
+            @QueryParam("start") int start, @QueryParam("limit") int limit, @QueryParam("query") String query) {
         // Vente disparue ou deja cloturee, produit absent : le motif remonte a l'ecran au lieu d'une erreur 500
         // levee au fond du traitement (l'identifiant manquant partait chercher une vente inexistante).
         String motif = salesService.controleAjoutProduit(params);
@@ -731,7 +738,8 @@ public class SalesRessource {
             return Response.ok().entity(ResultFactory.getFailResult(motif)).build();
         }
         JSONObject json = salesService.addPreenregistrementItem(params);
-        return Response.ok().entity(avecLignes(json.toString(), lignes)).build();
+        return Response.ok().entity(avecLignes(json.toString(), LignesDemandees.de(lignes, start, limit, query)))
+                .build();
     }
 
     @POST

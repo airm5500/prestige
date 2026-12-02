@@ -2302,7 +2302,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const store = me.getVnogrid().getStore(), taille = store.pageSize || 10;
         const page = Math.max(1, store.currentPage || 1);
         return Ext.urlAppend(url, Ext.Object.toQueryString({
-            lignes: 1, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
+            lignes: true, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
         }));
     },
     /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors « actuel »). */
