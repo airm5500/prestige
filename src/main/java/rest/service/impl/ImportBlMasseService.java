@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -181,18 +180,25 @@ public class ImportBlMasseService {
     }
 
     /**
-     * Etat de chaque numero chez ce grossiste : A_IMPORTER, DEJA_IMPORTE (commande non close et non supprimee qui porte
-     * ce numero : information, le numero s'importe encore, decoche d'office) ou DEJA_SAISI (bon de livraison non annule
-     * : bloquant). Comparaison sans le separateur ({@link fileupload.RegleNumeroBl}).
+     * Etat de chaque numero chez ce grossiste ({@link fileupload.RegleNumeroBl}), par priorite :
+     * <ul>
+     * <li>DEJA_SAISI : un bon de livraison non annule porte le MEME numero (casse et espaces de bord ignores) :
+     * bloquant ;</li>
+     * <li>DEJA_IMPORTE : une commande non close et non supprimee porte le meme numero : information, le numero
+     * s'importe encore, decoche d'office ;</li>
+     * <li>SEMBLABLE_SAISI (demande du 01/12) : un BL non annule porte un numero semblable (R7-123 pour R7123,
+     * BKE/765220 pour BKE-765220) : information, importable, decoche d'office ;</li>
+     * <li>A_IMPORTER.</li>
+     * </ul>
      */
     Map<String, JSONObject> etats(String grossisteId, Collection<String> numeros) {
         Map<String, JSONObject> etats = new HashMap<>();
-        Map<String, String> parCle = new HashMap<>();
+        Map<String, List<String>> parCle = new HashMap<>();
         for (String n : numeros) {
             etats.put(n, new JSONObject().put("etat", A_IMPORTER).put("libelle", "À importer"));
             String cle = NumeroBlImport.cle(n);
             if (cle != null) {
-                parCle.put(cle, n);
+                parCle.computeIfAbsent(cle, k -> new ArrayList<>()).add(n);
             }
         }
         if (parCle.isEmpty()) {
@@ -205,38 +211,57 @@ public class ImportBlMasseService {
                 .setParameter(3, Constant.STATUT_DELETE).getResultList();
         Map<String, List<String>> enCours = new HashMap<>();
         for (Object[] c : commandes) {
-            String n = parCle.get(NumeroBlImport.cle((String) c[0]));
-            if (n != null) {
-                enCours.computeIfAbsent(n, k -> new ArrayList<>()).add((String) c[1]);
+            for (String n : parCle.getOrDefault(NumeroBlImport.cle((String) c[0]), List.of())) {
+                if (fileupload.RegleNumeroBl.memeNumero(n, (String) c[0])) {
+                    enCours.computeIfAbsent(n, k -> new ArrayList<>()).add((String) c[1]);
+                }
             }
         }
-        enCours.forEach((n, refs) -> {
-            java.util.Collections.sort(refs);
-            etats.put(n,
-                    new JSONObject().put("etat", DEJA_IMPORTE)
-                            .put("libelle", fileupload.RegleNumeroBl.libelle(DEJA_IMPORTE, refs))
-                            .put("detail", "commande" + (refs.size() > 1 ? "s " : " ") + String.join(", ", refs)));
-        });
+        /* BL non annules du grossiste de meme cle (memes numeros et numeros semblables) */
         StringBuilder in = new StringBuilder();
         List<String> cles = new ArrayList<>();
-        for (String n : parCle.values()) {
+        for (String cle : parCle.keySet()) {
             in.append(in.length() == 0 ? "" : ", ").append('?').append(cles.size() + 2);
-            cles.add(n.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", ""));
+            cles.add(cle.replaceFirst("^0+", ""));
         }
-        javax.persistence.Query q = em
-                .createNativeQuery("SELECT b.str_REF_LIVRAISON FROM t_bon_livraison b"
-                        + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE o.lg_GROSSISTE_ID = ?1"
-                        + " AND b.str_STATUT <> '" + Constant.STATUT_DELETE + "'"
-                        + " AND REGEXP_REPLACE(UPPER(b.str_REF_LIVRAISON), '[^A-Z0-9]', '') IN (" + in + ")")
-                .setParameter(1, grossisteId);
+        javax.persistence.Query q = em.createNativeQuery("SELECT b.str_REF_LIVRAISON FROM t_bon_livraison b"
+                + " JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID WHERE o.lg_GROSSISTE_ID = ?1"
+                + " AND b.str_STATUT <> '" + Constant.STATUT_DELETE + "'"
+                + " AND TRIM(LEADING '0' FROM REGEXP_REPLACE(UPPER(b.str_REF_LIVRAISON), '[^A-Z0-9]', ''))" + " IN ("
+                + in + ")").setParameter(1, grossisteId);
         for (int i = 0; i < cles.size(); i++) {
             q.setParameter(i + 2, cles.get(i));
         }
+        Map<String, String> memeBl = new HashMap<>();
+        Map<String, List<String>> semblables = new HashMap<>();
         for (Object o : q.getResultList()) {
-            String n = parCle.get(NumeroBlImport.cle((String) o));
-            if (n != null) {
+            String bl = (String) o;
+            for (String n : parCle.getOrDefault(NumeroBlImport.cle(bl), List.of())) {
+                if (fileupload.RegleNumeroBl.memeNumero(n, bl)) {
+                    memeBl.putIfAbsent(n, bl);
+                } else {
+                    semblables.computeIfAbsent(n, k -> new ArrayList<>()).add(bl);
+                }
+            }
+        }
+        for (String n : numeros) {
+            List<String> refs = new ArrayList<>(enCours.getOrDefault(n, List.of()));
+            List<String> sem = new ArrayList<>(semblables.getOrDefault(n, List.of()));
+            java.util.Collections.sort(refs);
+            java.util.Collections.sort(sem);
+            String etat = fileupload.RegleNumeroBl.etatImport(memeBl.containsKey(n), !refs.isEmpty(), !sem.isEmpty());
+            if (DEJA_SAISI.equals(etat)) {
                 etats.put(n, new JSONObject().put("etat", DEJA_SAISI).put("libelle", "Déjà saisi").put("detail",
-                        "bon de livraison " + o));
+                        "bon de livraison " + memeBl.get(n)));
+            } else if (DEJA_IMPORTE.equals(etat)) {
+                etats.put(n, new JSONObject().put("etat", DEJA_IMPORTE)
+                        .put("libelle", fileupload.RegleNumeroBl.libelle(DEJA_IMPORTE, refs))
+                        .put("detail", "commande" + (refs.size() > 1 ? "s " : " ") + String.join(", ", refs)
+                                + (sem.isEmpty() ? "" : " ; numéro semblable déjà saisi : " + String.join(", ", sem))));
+            } else if (fileupload.RegleNumeroBl.SEMBLABLE_SAISI.equals(etat)) {
+                etats.put(n,
+                        new JSONObject().put("etat", etat).put("libelle", fileupload.RegleNumeroBl.libelle(etat, sem))
+                                .put("detail", "bon de livraison " + String.join(", ", sem)));
             }
         }
         return etats;

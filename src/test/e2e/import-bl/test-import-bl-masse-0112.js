@@ -18,7 +18,8 @@
  *    confirmation dans le bouton ; N commandes ni plus ni moins, lignes = fichier, aucun BL, aucun mouvement, stock
  *    intact ; relance : rien de plus ; BL saisi puis annule puis reimporte ;
  *  - UBIPHARM de 3 BL (A-B), un BL en echec (declencheur d'essai) : les autres passent, le BL en echec ne laisse rien ;
- *    BL saisi avec une barre (BKE/…) : « Déjà saisi » (separateur ignore) ;
+ *    BL saisi avec une barre (BKE/…) : numero SEMBLABLE, pas le meme (regle du 01/12 : R7-123 n'est pas R7123) :
+ *    « Numéro semblable déjà saisi : BKE/… », decoche, importable ;
  *  - ergonomie 1280 x 600, 1366 x 768, 1920 x 1080 avec un fichier de 38 BL (2 242 lignes) : defilement jusqu'a la
  *    derniere ligne, bouton d'import visible et non recouvert, colonne « N° BL » entiere ; temps d'analyse et de creation.
  * Donnees retirees a la fin (commandes, BL, lots, traces, droits, profil de e2e, compteur de commandes, declencheur).
@@ -506,7 +507,10 @@ DELIMITER ;`);
     ok('BL saisi avec une barre', q(`SELECT IFNULL(MAX(str_REF_LIVRAISON), '') FROM t_bon_livraison WHERE lg_ORDER_ID = '${cU0.id}'`) === slash);
     await ouvrirImportBl(pu);
     const u3 = await analyser(pu, fF2, 'UBIPHARM', 'LABOREX-CI YOP');
-    ok('Séparateur ignoré : BKE-… = BKE/… → « Déjà saisi »', (u3.lignes.find((x) => x.numero === UN[0]) || {}).etat === 'DEJA_SAISI', JSON.stringify(u3.lignes.map((x) => [x.numero, x.etat])));
+    /* regle du 01/12 : BKE-… et BKE/… ne sont pas le meme numero ; le BL a la barre est signale, la ligne reste decochee */
+    const lu0 = u3.lignes.find((x) => x.numero === UN[0]) || {};
+    ok('Séparateur : BKE-… ≠ BKE/… → « Numéro semblable déjà saisi : BKE/… », décoché', lu0.etat === 'SEMBLABLE_SAISI' && !lu0.coche
+      && lu0.libelleEtat === 'Numéro semblable déjà saisi : ' + slash, JSON.stringify(u3.lignes.map((x) => [x.numero, x.etat, x.libelleEtat, x.coche])));
     await fermerImportBl(pu);
     await pu.close();
 

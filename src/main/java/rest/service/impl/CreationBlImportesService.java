@@ -89,10 +89,17 @@ public class CreationBlImportesService {
             if (doublonDe != null) {
                 c.put("doublonDe", doublonDe);
             }
+            /* demande du 01/12 : BL au numero semblable (R7-123 pour R7123) : signale, decoche, cree si on le coche */
+            String semblable = c.isNull("semblable") ? null : c.getString("semblable");
+            if (semblable == null) {
+                c.remove("semblable");
+            }
             l.put(c.put("etat", etat)
                     .put("libelleEtat",
                             BlImportes.libelle(etat)
-                                    + (doublonDe == null ? "" : " (même numéro que la commande " + doublonDe + ")"))
+                                    + (doublonDe == null ? "" : " (même numéro que la commande " + doublonDe + ")")
+                                    + (semblable == null || !BlImportes.creable(etat) ? ""
+                                            : " (numéro semblable déjà saisi : " + semblable + ")"))
                     .put("creable", BlImportes.creable(etat)).put("date", date.toString())
                     .put("sourceDate", extranet ? "extranet" : "jour"));
         }
@@ -158,6 +165,8 @@ public class CreationBlImportesService {
         p.setDtStart(date.toString());
         p.setValue((int) e.getLong("ht"));
         p.setValueTwo((int) e.getLong("tva"));
+        /* la ligne signalee « numéro semblable » a ete cochee puis la creation confirmee dans le bouton */
+        p.setConfirmerSemblable(e.has("semblable"));
         try {
             JSONObject res = orderService.creerBonLivraison(p);
             if (!res.optBoolean("success")) {
@@ -210,27 +219,31 @@ public class CreationBlImportesService {
             q.setParameter(i + 3, parametres.get(i));
         }
         List<Object[]> lus = q.getResultList();
-        Set<String> saisis = numerosSaisis(lus);
+        Map<String, List<String>> saisis = numerosSaisis(lus);
         for (Object[] o : lus) {
             l.add(new JSONObject().put("orderId", o[0]).put("refCommande", o[1]).put("numero", o[2])
                     .put("ht", o[3] == null ? JSONObject.NULL : ((Number) o[3]).longValue())
                     .put("tva", o[4] == null ? JSONObject.NULL : ((Number) o[4]).longValue()).put("grossisteId", o[5])
                     .put("grossiste", o[6]).put("lignes", ((Number) o[7]).intValue())
                     .put("montantCommande", ((Number) o[8]).longValue()).put("dateCommande", o[9])
-                    .put("dejaSaisi", saisis.contains(o[5] + "|" + NumeroBlImport.cle((String) o[2]))));
+                    .put("dejaSaisi",
+                            saisis.getOrDefault(o[5] + "|" + NumeroBlImport.cle((String) o[2]), List.of()).stream()
+                                    .anyMatch(b -> fileupload.RegleNumeroBl.memeNumero(b, (String) o[2])))
+                    .put("semblable", fileupload.RegleNumeroBl.semblableA((String) o[2],
+                            saisis.getOrDefault(o[5] + "|" + NumeroBlImport.cle((String) o[2]), List.of()))));
         }
         return l;
     }
 
     /**
-     * Numeros des bons de livraison non annules des grossistes de ces commandes (grossiste|cle sans separateur) : un
-     * numero deja saisi sur un autre BL n'est pas recree (meme comparaison que l'import en masse).
+     * Numeros des bons de livraison non annules des grossistes de ces commandes, ranges par grossiste|cle sans
+     * separateur : le MEME numero (RegleNumeroBl.memeNumero) n'est pas recree ; un numero semblable est signale.
      */
     @SuppressWarnings("unchecked")
-    private Set<String> numerosSaisis(List<Object[]> commandes) {
+    private Map<String, List<String>> numerosSaisis(List<Object[]> commandes) {
         Set<String> grossistes = new HashSet<>();
         commandes.forEach(o -> grossistes.add((String) o[5]));
-        Set<String> saisis = new HashSet<>();
+        Map<String, List<String>> saisis = new HashMap<>();
         if (grossistes.isEmpty()) {
             return saisis;
         }
@@ -248,7 +261,8 @@ public class CreationBlImportesService {
             q.setParameter(i + 2, g.get(i));
         }
         for (Object[] o : (List<Object[]>) q.getResultList()) {
-            saisis.add(o[0] + "|" + NumeroBlImport.cle((String) o[1]));
+            saisis.computeIfAbsent(o[0] + "|" + NumeroBlImport.cle((String) o[1]), k -> new ArrayList<>())
+                    .add((String) o[1]);
         }
         return saisis;
     }

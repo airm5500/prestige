@@ -139,15 +139,32 @@ public class OrderServiceImpl implements OrderService {
         /*
          * demande du 01/12 : l'unicite du numero de BL se controle ici (« Créer BL » et creation en lot), plus a
          * l'import. Le grossiste est verrouille le temps de la creation : de deux commandes au meme numero creees en
-         * meme temps, la seconde voit le BL de la premiere et est refusee. Comparaison sans separateur ni casse, comme
-         * l'import (fileupload.RegleNumeroBl).
+         * meme temps, la seconde voit le BL de la premiere et est refusee. Meme numero (fileupload.RegleNumeroBl) :
+         * seuls la casse et les espaces de bord sont ignores ; R7-123 et R7123, 00123 et 123 sont deux numeros.
          */
         getEmg().createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
                 .setParameter(1, grossiste.getLgGROSSISTEID()).getResultList();
-        String[] dejaPris = blDuMemeNumero(params.getRef(), grossiste.getLgGROSSISTEID());
+        String[] dejaPris = null;
+        String[] semblable = null;
+        for (String[] b : blsSemblables(params.getRef(), grossiste.getLgGROSSISTEID())) {
+            if (fileupload.RegleNumeroBl.memeNumero(params.getRef(), b[0])) {
+                dejaPris = dejaPris == null ? b : dejaPris;
+            } else if (semblable == null) {
+                semblable = b;
+            }
+        }
         if (dejaPris != null) {
             return json.put("success", false).put("code", "NUMERO_BL_PRIS").put("msg",
                     fileupload.RegleNumeroBl.refusCreation(params.getRef(), dejaPris[0], dejaPris[1]));
+        }
+        /*
+         * demande du 01/12 : un BL au numero semblable (R7-123 pour R7123, BKE/765220 pour BKE-765220) n'est pas le
+         * meme numero ; l'ecran l'affiche et demande « Créer quand même ? » dans le bouton, puis renvoie la demande
+         * confirmee. Sans confirmation, rien n'est cree.
+         */
+        if (semblable != null && !params.isConfirmerSemblable()) {
+            return json.put("success", false).put("code", "NUMERO_BL_SEMBLABLE").put("semblable", semblable[0]).put(
+                    "msg", fileupload.RegleNumeroBl.questionSemblable(params.getRef(), semblable[0], semblable[1]));
         }
         TEmplacement emplacement = params.getOperateur().getLgEMPLACEMENTID();
         String emp = emplacement.getLgEMPLACEMENTID();
@@ -389,16 +406,17 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /**
-     * BL non annule du grossiste qui porte deja ce numero (meme cle que {@link fileupload.NumeroBlImport#cle}) :
-     * {numero du BL, reference de sa commande}, ou null. Les BL annules (statut delete, y compris leur
-     * contre-passation) ne bloquent pas : un numero annule - souvent une erreur de saisie - doit pouvoir etre ressaisi.
-     * La base retient les candidats (sans separateur, zeros de tete retires), la cle exacte est verifiee ici.
+     * BL non annules du grossiste dont le numero est le meme ou semblable (meme cle que
+     * {@link fileupload.NumeroBlImport#cle}) : {numero du BL, reference de sa commande}. Les BL annules (statut delete,
+     * y compris leur contre-passation) ne comptent pas : un numero annule - souvent une erreur de saisie - doit pouvoir
+     * etre ressaisi. La base retient les candidats (sans separateur, zeros de tete retires), la cle est verifiee ici.
      */
     @SuppressWarnings("unchecked")
-    private String[] blDuMemeNumero(String ref, String idGrossiste) {
+    private List<String[]> blsSemblables(String ref, String idGrossiste) {
+        List<String[]> out = new ArrayList<>();
         String cle = fileupload.NumeroBlImport.cle(ref);
         if (cle == null) {
-            return null;
+            return out;
         }
         List<Object[]> l = getEmg()
                 .createNativeQuery("SELECT b.str_REF_LIVRAISON, o.str_REF_ORDER FROM t_bon_livraison b"
@@ -408,11 +426,11 @@ public class OrderServiceImpl implements OrderService {
                 .setParameter(3, cle.replaceFirst("^0+", "")).getResultList();
         for (Object[] o : l) {
             String numero = (String) o[0];
-            if (fileupload.RegleNumeroBl.creationRefusee(ref, List.of(numero))) {
-                return new String[] { numero, (String) o[1] };
+            if (cle.equals(fileupload.NumeroBlImport.cle(numero))) {
+                out.add(new String[] { numero, (String) o[1] });
             }
         }
-        return null;
+        return out;
     }
 
     private TBonLivraison createBL(TOrder order, TUser user, String strREFLIVRAISON, Date dtDATELIVRAISON, int intMHT,
