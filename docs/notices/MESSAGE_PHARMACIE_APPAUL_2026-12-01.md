@@ -53,7 +53,11 @@ Nous installons une nouvelle version de Prestige à la pharmacie.
 - **Avis clients** : vous pouvez modifier les textes de l'affiche. L'adresse reprend vos deux numéros de téléphone.
 - **Tableau de bord** : alertes sur les retours fournisseurs, les ventes annulées, les ajustements, les changements de
   prix et les factures impayées.
-- **Fiche article** : un onglet « Historique ».
+- **Fiche article** :
+  - un bouton « Historique » sur chaque ligne de la liste des articles ouvre l'historique de la fiche, avec une période
+    Du / Au, l'impression et l'export Excel ou CSV ;
+  - à la création d'un article (fiche article, ou « Créer un produit » depuis une commande), un article au nom ou au
+    CIP semblable est signalé pendant la saisie ; le bouton demande alors « Créer quand même ? ».
 - **Pointage du personnel** : possible par badge, depuis la page de connexion.
 - **Rapidité** : l'Analyse Article de l'application Prestige Pharmacien est plus rapide. Les écrans ABC, 20/80 et la
   feuille de match aussi.
