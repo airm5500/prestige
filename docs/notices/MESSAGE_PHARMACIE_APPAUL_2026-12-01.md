@@ -37,13 +37,16 @@ Nous installons une nouvelle version de Prestige à la pharmacie.
 - Le numéro de la facture qui porte déjà un bon s'affiche en bleu, dans l'onglet « Bons » comme dans l'onglet
   « Pointage » : un clic ouvre la facture.
 - Dans l'onglet « Pointage », la colonne « Ordonnance » est masquée pour gagner de la place.
+- Nouvelle impression « Récapitulatif par groupe » (menu Imprimer de la liste des bons par organisme) : pour chaque
+  groupe, le nombre de bons et le montant de chaque tiers payant, puis le total du groupe et le total général.
 
 **Commandes**
 - Le numéro du bon de livraison est lu dans le fichier du grossiste, et il est proposé à la création du BL.
 - Un fichier qui contient plusieurs bons de livraison peut s'importer en une fois : une commande par BL. Ce droit est
   donné par le super administrateur.
 - Le même bon peut être importé de nouveau : la commande en cours n'est pas définitive. Le numéro du BL n'est contrôlé
-  qu'à la création du BL, qui refuse un numéro déjà enregistré pour ce grossiste.
+  qu'à la création du BL, qui refuse un numéro déjà enregistré pour ce grossiste. Un numéro seulement semblable
+  (BKE-765220 et BKE/765220, par exemple) n'est pas refusé : Prestige le signale et demande « Créer quand même ? ».
 - Les commandes importées peuvent devenir des BL en une seule fois (« Créer les BL importés »).
 
 **Autres changements**
