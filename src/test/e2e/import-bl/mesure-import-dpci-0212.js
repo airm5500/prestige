@@ -35,10 +35,15 @@ const ecart = (a, b) => Object.fromEntries(COMPTEURS.map((k) => [k, b[k] - a[k]]
 
 function retirer() {
   const cmd = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT("'", lg_ORDER_ID, "'")), "''") FROM t_order WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ID_SA}'`);
+  /* le declencheur des lignes de commande passe le produit « en commande » : indicateur recalcule apres retrait */
+  const familles = q(`SELECT DISTINCT lg_FAMILLE_ID FROM t_order_detail WHERE lg_ORDER_ID IN (${cmd})`).split('\n').filter(Boolean);
   for (const o of [`DELETE FROM ligne_import_grossiste WHERE lg_ORDER_ID IN (${cmd})`, `DELETE FROM t_order_detail WHERE lg_ORDER_ID IN (${cmd})`,
     `DELETE FROM t_order WHERE lg_ORDER_ID IN (${cmd})`, `DELETE FROM notification WHERE created_at >= '${DEBUT}' AND entity_ref IN (${cmd})`,
     `UPDATE t_parameters SET str_VALUE = '${COMPTEUR.replace(/'/g, "''")}' WHERE str_KEY = 'KEY_LAST_ORDER_COMMAND_NUMBER'`]) {
     try { exec(o); } catch (e) { console.log('nettoyage : ' + String(e.stderr || e.message).trim()); }
+  }
+  for (let i = 0; i < familles.length; i += 500) {
+    try { exec(familles.slice(i, i + 500).map((f) => `CALL proc_indicateur_sugges('${f}');`).join(' ')); } catch (e) { console.log('indicateur : ' + String(e.stderr || e.message).trim()); }
   }
 }
 
