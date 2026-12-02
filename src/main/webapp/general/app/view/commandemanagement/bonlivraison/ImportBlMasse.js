@@ -6,6 +6,9 @@
  *    ou deja saisis (bloques).
  * 2. « Importer les N BL » : confirmation dans le bouton (premier clic : « Confirmer… », second clic : import), grise
  *    des le second clic ; le bilan s'affiche dans le meme tableau (importe, ignore, en echec avec la raison).
+ * 3. Demande du 02/12 : une fois l'import fait, la fenetre le dit (« Import terminé », dans la fenetre, sans fenetre
+ *    surgissante) et ne laisse plus rien revalider (bouton d'import retire, analyse, fichier, modele et grossiste
+ *    inactifs). « OK » ferme et revient a la liste des commandes, rechargee.
  * Reserve au droit P_IMPORT_BL_MASSE (le serveur refuse les deux routes sans lui).
  */
 Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
@@ -19,6 +22,15 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
     closeAction: 'destroy',
     layout: 'border',
     URL: '../api/v1/commande/import-bl/',
+    listeners: {
+        close: function (w) {
+            /* retour a la liste : rechargee pour montrer les commandes importees */
+            var g = w.termine && Ext.getCmp('OderGrid');
+            if (g) {
+                g.getStore().load();
+            }
+        }
+    },
 
     initComponent: function () {
         var me = this;
@@ -70,7 +82,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                                 var r = me.store.getAt(i);
                                 var b = me.champ('btnImporterBl');
                                 /* bouton arme : la selection confirmee ne change plus */
-                                return !!r && me.importable(r) && !r.get('resultat') && !me.enCours && !(b && b.prestigeConfirmation);
+                                return !!r && me.importable(r) && !r.get('resultat') && !me.enCours && !me.termine && !(b && b.prestigeConfirmation);
                             },
                             checkchange: function () { me.majBouton(); }
                         }
@@ -122,7 +134,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
     },
 
     vider: function () {
-        if (this.enCours) {
+        if (this.enCours || this.termine) {
             return;
         }
         this.store.removeAll();
@@ -242,16 +254,37 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
 
     majBouton: function () {
         var b = this.champ('btnImporterBl'), n = this.coches().length;
-        if (!b || this.enCours) {
+        if (!b || this.enCours || this.termine) {
             return;
         }
         b.setText('Importer les ' + n + ' BL');
         b.setDisabled(!this.analyse || n === 0);
     },
 
+    /**
+     * Fin de l'import : message dans la fenetre, plus rien pour revalider ; « Fermer » devient « OK » (retour a la
+     * liste, rechargee a la fermeture).
+     */
+    terminer: function (o) {
+        var me = this, okB = me.champ('btnFermerBl');
+        me.termine = true;
+        me.champ('btnImporterBl').hide();
+        Ext.each(['btnAnalyserBl', 'fichierBl', 'modeleBl', 'grossisteBl'], function (id) {
+            me.champ(id).disable();
+        });
+        me.champ('resumeBl').update('<div style="padding:6px 10px;border-radius:4px;background:' + (o.echecs ? '#fef2f2;border:1px solid #fca5a5' : '#f0fdf4;border:1px solid #86efac') + '">'
+                + '<b style="color:' + (o.echecs ? '#b91c1c' : '#166534') + '">Import terminé</b> : ' + o.importes + ' importé(s), ' + o.ignores + ' ignoré(s), '
+                + '<span style="color:' + (o.echecs ? '#b91c1c' : 'inherit') + '">' + o.echecs + ' en échec</span>.'
+                + ' Créez ensuite les bons de livraison par « CRÉER LES BL IMPORTÉS » de la liste (ou « Créer BL » sur une commande).'
+                + ' <b>« OK » pour revenir aux commandes.</b></div>');
+        okB.setText('OK');
+        okB.addCls('btn-primary');
+        okB.focus(false, 50);
+    },
+
     importer: function (b) {
         var me = this, numeros = me.coches();
-        if (!numeros.length || !me.fichier || me.enCours) {
+        if (!numeros.length || !me.fichier || me.enCours || me.termine) {
             return;
         }
         PrestigeConfirmation.bouton(b, 'Confirmer : importer ' + numeros.length + ' BL ?', function () {
@@ -272,14 +305,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                     return;
                 }
                 me.appliquerBilan(o.bilan || []);
-                me.champ('resumeBl').update('<b>Bilan :</b> ' + o.importes + ' importé(s), ' + o.ignores + ' ignoré(s), '
-                        + '<span style="color:' + (o.echecs ? '#b91c1c' : 'inherit') + '">' + o.echecs + ' en échec</span>.'
-                        + ' Créez ensuite les bons de livraison par « CRÉER LES BL IMPORTÉS » de la liste (ou « Créer BL » sur une commande).');
-                me.majBouton();
-                var g = Ext.getCmp('OderGrid');
-                if (g) {
-                    g.getStore().load();
-                }
+                me.terminer(o);
             });
         });
     }
