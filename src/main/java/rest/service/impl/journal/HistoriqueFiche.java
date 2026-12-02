@@ -129,16 +129,34 @@ public final class HistoriqueFiche {
      */
     public static JSONArray assembler(String id, Date creeLe, Map<String, Integer> fichesParCip, List<Ligne> lignes,
             String auteurCreation) {
+        return assembler(id, creeLe, fichesParCip, lignes, auteurCreation, null, null, false);
+    }
+
+    /**
+     * Demande du 02/12 (bouton « Historique » de la liste des articles) : meme assemblage, limite a une periode.
+     *
+     * @param du
+     *            debut inclus (null : sans borne)
+     * @param auExclu
+     *            fin exclue, lendemain du dernier jour (null : sans borne)
+     * @param creationJournalisee
+     *            vrai si la creation de la fiche est au journal, meme hors de la periode : la ligne de creation tiree
+     *            de la fiche n'est alors pas ajoutee
+     */
+    public static JSONArray assembler(String id, Date creeLe, Map<String, Integer> fichesParCip, List<Ligne> lignes,
+            String auteurCreation, Date du, Date auExclu, boolean creationJournalisee) {
         List<Ligne> l = new ArrayList<>();
-        boolean creation = false;
+        boolean creation = creationJournalisee;
         for (Ligne g : lignes) {
             if (g == null || g.le == null || !TYPES.contains(g.type)) {
                 continue;
             }
-            l.add(g);
             creation |= estCreation(id, g);
+            if (dansPeriode(g.le, du, auExclu)) {
+                l.add(g);
+            }
         }
-        if (!creation && creeLe != null) {
+        if (!creation && creeLe != null && dansPeriode(creeLe, du, auExclu)) {
             l.add(new Ligne(creeLe, TypeLog.AJOUT_DE_NOUVEAU_PRODUIT, "Création de la fiche", null, id,
                     StringUtils.trimToEmpty(auteurCreation)));
         }
@@ -155,6 +173,11 @@ public final class HistoriqueFiche {
                     .put("champs", champs).put("fiche", fiche(id, creeLe, fichesParCip, g)));
         }
         return a;
+    }
+
+    /** Vrai si la date est dans [du, auExclu[ ; une borne nulle ne limite pas. */
+    public static boolean dansPeriode(Date le, Date du, Date auExclu) {
+        return le != null && (du == null || !le.before(du)) && (auExclu == null || le.before(auExclu));
     }
 
     /** Ligne de creation qui porte l'identifiant de la fiche (lignes ecrites depuis le 23/11). */
@@ -174,6 +197,12 @@ public final class HistoriqueFiche {
         }
         Integer n = fichesParCip.get(g.ref);
         return n != null && n > 1 ? CIP_PARTAGE : CETTE_FICHE;
+    }
+
+    /** Ordinaux des types de creation de fiche, pour la requete. */
+    public static List<Integer> ordinauxCreation() {
+        return java.util.Arrays.asList(TypeLog.AJOUT_DE_NOUVEAU_PRODUIT.ordinal(),
+                TypeLog.AJOUT_DE_DETAIL_PRODUIT.ordinal());
     }
 
     /** Ordinaux des types, pour la requete. */

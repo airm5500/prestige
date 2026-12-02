@@ -60,6 +60,8 @@ public class FicheArticleRessource {
     private rest.service.impl.StockReserveEditionService stockReserveEditionService;
     @EJB
     private rest.service.impl.TracesFicheService tracesFicheService;
+    @EJB
+    private rest.report.ReportUtil reportUtil;
 
     private static final java.util.logging.Logger LOG = java.util.logging.Logger
             .getLogger(FicheArticleRessource.class.getName());
@@ -301,12 +303,89 @@ public class FicheArticleRessource {
     /** Retours du 23/11 : onglet « Historique » de la fiche article (lecture seule, utilisateur connecte). */
     @GET
     @Path("historique/{id}")
-    public Response historiqueFiche(@PathParam("id") String id) throws JSONException {
+    public Response historiqueFiche(@PathParam("id") String id, @QueryParam("dtStart") String du,
+            @QueryParam("dtEnd") String au) throws JSONException {
         if (servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER) == null) {
             return Response.ok().entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE)
                     .put("data", new JSONArray()).toString()).build();
         }
-        return Response.ok().entity(tracesFicheService.historique(id).toString()).build();
+        java.time.LocalDate[] p = periodeHistorique(du, au);
+        if (p == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", "Période invalide.")
+                    .put("data", new JSONArray()).toString()).build();
+        }
+        return Response.ok().entity(tracesFicheService.historique(id, p[0], p[1]).toString()).build();
+    }
+
+    /**
+     * Demande du 02/12 : impression et export de l'historique (bouton « Historique » de la liste des articles), sur la
+     * periode choisie. format : pdf, excel ou csv.
+     */
+    @GET
+    @Path("historique/{id}/{format: pdf|excel|csv}")
+    @Produces({ "application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/csv",
+            "application/json" })
+    public Response historiqueExport(@PathParam("id") String id, @PathParam("format") String format,
+            @QueryParam("dtStart") String du, @QueryParam("dtEnd") String au) throws IOException {
+        TUser u = (TUser) servletRequest.getSession().getAttribute(commonparameter.AIRTIME_USER);
+        if (u == null) {
+            return Response.ok().type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        java.time.LocalDate[] p = periodeHistorique(du, au);
+        if (p == null) {
+            return Response.ok().type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Période invalide.").toString()).build();
+        }
+        JSONObject h = tracesFicheService.historique(id, p[0], p[1]);
+        if (!h.optBoolean("success")) {
+            return Response.ok().type("application/json").entity(h.toString()).build();
+        }
+        JSONArray data = h.getJSONArray("data");
+        String titre = rest.service.impl.journal.HistoriqueFicheExport.titre(h.optString("cip"), h.optString("nom"));
+        String periode = libellePeriodeHistorique(p);
+        String nom = "historique_fiche_" + h.optString("cip", "").replaceAll("[^A-Za-z0-9_-]", "");
+        if ("csv".equals(format)) {
+            return Response.ok(rest.service.impl.journal.HistoriqueFicheExport.csv(data, titre, periode))
+                    .type("text/csv; charset=UTF-8")
+                    .header("Content-Disposition", "attachment; filename=\"" + nom + ".csv\"").build();
+        }
+        if ("excel".equals(format)) {
+            return Response.ok(rest.service.impl.journal.HistoriqueFicheExport.excel(data, titre, periode))
+                    .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    .header("Content-Disposition", "attachment; filename=\"" + nom + ".xlsx\"").build();
+        }
+        java.util.Map<String, Object> o = reportUtil.officineData(u);
+        byte[] pdf = rest.service.impl.journal.HistoriqueFicheExport.pdf(data, String.valueOf(o.get("P_H_INSTITUTION")),
+                titre, periode, String.valueOf(o.get("P_PRINTED_BY")).trim());
+        return Response.ok(pdf).type("application/pdf")
+                .header("Content-Disposition", "inline; filename=\"" + nom + ".pdf\"").build();
+    }
+
+    /**
+     * Periode de l'historique : dates aaaa-mm-jj, l'une ou l'autre vide = sans borne ; null si illisible ou inversee.
+     */
+    static java.time.LocalDate[] periodeHistorique(String du, String au) {
+        try {
+            java.time.LocalDate d = du == null || du.trim().isEmpty() ? null : java.time.LocalDate.parse(du.trim());
+            java.time.LocalDate a = au == null || au.trim().isEmpty() ? null : java.time.LocalDate.parse(au.trim());
+            if (d != null && a != null && d.isAfter(a)) {
+                return null;
+            }
+            return new java.time.LocalDate[] { d, a };
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    static String libellePeriodeHistorique(java.time.LocalDate[] p) {
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        if (p[0] == null && p[1] == null) {
+            return "Toute la période";
+        }
+        return (p[0] == null ? "Jusqu'au " + p[1].format(f)
+                : p[1] == null ? "Depuis le " + p[0].format(f) : "Du " + p[0].format(f) + " au " + p[1].format(f));
     }
 
     /**

@@ -33,7 +33,7 @@ process.on('exit', () => CLES.forEach((k) => {
   await p.waitForTimeout(3000);
 
   const base = await nbIcones(p);
-  ok('4 icones + le menu par defaut', base.icones===4 && base.menu===1, JSON.stringify(base));
+  ok('5 icones (dont Historique, 02/12) + le menu par defaut', base.icones===5 && base.menu===1, JSON.stringify(base));
   ok('bouton de configuration visible pour un administrateur',
      await p.evaluate(()=>{const b=Ext.getCmp('btn_config_actions');return !!b && b.isVisible();}));
 
@@ -50,10 +50,10 @@ process.on('exit', () => CLES.forEach((k) => {
             dd: !!(grilles[0] && grilles[0].getView().plugins && grilles[0].getView().plugins.length)};
   });
   ok('fenetre de configuration ouverte', fen.ouverte, JSON.stringify(fen));
-  ok('deux listes : 4 en icone / 6 dans le menu', fen.listes===2 && fen.gauche===4 && fen.droite===6, JSON.stringify(fen));
+  ok('deux listes : 5 en icone / 6 dans le menu', fen.listes===2 && fen.gauche===5 && fen.droite===6, JSON.stringify(fen));
   ok('glisser-deposer actif sur les listes', fen.dd, JSON.stringify(fen));
 
-  // deplacer 2 actions du menu vers les icones -> 6 icones
+  // deplacer 2 actions du menu vers les icones -> 7 icones
   await p.evaluate(()=>{
     const w=Ext.ComponentQuery.query('window').filter(x=>x.isVisible());
     const g=w[w.length-1].query('gridpanel');
@@ -67,7 +67,7 @@ process.on('exit', () => CLES.forEach((k) => {
   });
   await p.waitForTimeout(4000);
   const apres = await nbIcones(p);
-  ok('apres validation : 6 icones + le menu', apres.icones===6 && apres.menu===1, JSON.stringify(apres));
+  ok('apres validation : 7 icones + le menu', apres.icones===7 && apres.menu===1, JSON.stringify(apres));
 
   // tout mettre en icone -> le menu doit disparaitre
   await p.evaluate(()=>Ext.ComponentQuery.query('famillemanager')[0].onConfigurerActions());
@@ -81,7 +81,21 @@ process.on('exit', () => CLES.forEach((k) => {
   });
   await p.waitForTimeout(4000);
   const tout = await nbIcones(p);
-  ok('toutes en icone : le menu « ... » disparait', tout.icones===10 && tout.menu===0, JSON.stringify(tout));
+  ok('toutes en icone : le menu « ... » disparait', tout.icones===11 && tout.menu===0, JSON.stringify(tout));
+
+  // 02/12 : une officine qui avait enregistre son reglage avant l'action Historique (10 codes, 4 icones) voit
+  // Historique en cinquieme icone, pas dans le menu
+  q("UPDATE t_parameters SET str_VALUE = 'PRIX,CREER_DETAIL,SUIVI,MODIFIER,DETAIL,LOTS,DATE_PEREMPTION,DECONDITIONNER,GROSSISTE,DESACTIVER' WHERE str_KEY = 'FICHE_ARTICLE_ORDRE_ACTIONS'");
+  q("UPDATE t_parameters SET str_VALUE = '4' WHERE str_KEY = 'FICHE_ARTICLE_NB_ICONES'");
+  await p.reload({waitUntil:'domcontentloaded'});
+  await p.waitForFunction(()=>window.Ext&&window.testextjs&&testextjs.app,null,{timeout:60000});
+  await p.waitForTimeout(3000);
+  await p.evaluate(()=>testextjs.app.getController('App').onLoadNewComponent('famillemanager','Fiche Article',''));
+  await p.waitForFunction(()=>Ext.ComponentQuery.query('famillemanager').length>0,null,{timeout:20000});
+  await p.waitForTimeout(3000);
+  const ancien = await nbIcones(p);
+  const cinquieme = await p.evaluate(()=>{ const cols=Ext.ComponentQuery.query('famillemanager')[0].headerCt.items.items.filter(c=>c.xtype==='actioncolumn'); return cols[4] && cols[4].items[0].tooltip; });
+  ok('reglage enregistre avant le 02/12 (4 icones) : Historique ajoute en 5e icone', ancien.icones===5 && ancien.menu===1 && cinquieme==='Historique de la fiche', JSON.stringify(ancien)+' '+cinquieme);
 
   ok('aucune erreur JavaScript', err.length===0, err.join(' || '));
   await b.close();

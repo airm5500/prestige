@@ -92,6 +92,18 @@ var FA_ACTIONS = {
             Me_Workflow.onEditClick(grid, rowIndex);
         }
     },
+    /* demande du 02/12 : historique de la fiche dans une fenetre modale (periode, impression, Excel, CSV) */
+    HISTORIQUE: {
+        texte: 'Historique de la fiche',
+        icon: 'resources/images/icons/fam/historique_liste.svg',
+        classe: 'fa-action-historique',
+        lancer: function (grid, rowIndex) {
+            var rec = grid.getStore().getAt(rowIndex);
+            Ext.create('testextjs.view.configmanagement.famille.HistoriqueFiche', {
+                ficheId: rec.get('lg_FAMILLE_ID'), cip: rec.get('int_CIP'), libelle: rec.get('str_NAME')
+            });
+        }
+    },
     DETAIL: {
         texte: 'Détail sur l\'article',
         icon: 'resources/images/icons/fam/application_view_list.png',
@@ -151,9 +163,40 @@ var FA_ACTIONS = {
         }
     }
 };
-var FA_ORDRE_DEFAUT = ['PRIX', 'CREER_DETAIL', 'SUIVI', 'MODIFIER', 'DETAIL', 'LOTS',
+var FA_ORDRE_DEFAUT = ['PRIX', 'CREER_DETAIL', 'SUIVI', 'MODIFIER', 'HISTORIQUE', 'DETAIL', 'LOTS',
     'DATE_PEREMPTION', 'DECONDITIONNER', 'GROSSISTE', 'DESACTIVER'];
-var FA_NB_ICONES_DEFAUT = 4;
+var FA_NB_ICONES_DEFAUT = 5;
+/* Actions ajoutees apres coup et voulues en icone : absentes d'un ordre deja enregistre par l'officine, elles se
+   placent a la suite des icones (une icone de plus) au lieu de tomber dans le menu "...". */
+var FA_NOUVELLES_ICONES = ['HISTORIQUE'];
+
+/** Ordre retenu (codes connus, sans doublon, actions manquantes ajoutees) et nombre d'icones. */
+function faActionsRetenues(config) {
+    var ordre = (config && config.ordre) ? String(config.ordre).split(',') : FA_ORDRE_DEFAUT.slice();
+    var nb = (config && config.nbIcones >= 0) ? config.nbIcones : FA_NB_ICONES_DEFAUT;
+    var retenus = [];
+    Ext.Array.each(ordre, function (code) {
+        code = Ext.String.trim(code);
+        if (FA_ACTIONS[code] && retenus.indexOf(code) < 0) {
+            retenus.push(code);
+        }
+    });
+    nb = Math.min(nb, retenus.length);
+    Ext.Array.each(FA_NOUVELLES_ICONES, function (code) {
+        if (retenus.indexOf(code) < 0) {
+            retenus.splice(nb, 0, code);
+            nb++;
+        }
+    });
+    // Une action absente du parametrage reste accessible : elle rejoint la fin de
+    // la liste plutot que de disparaitre de l'ecran.
+    Ext.Array.each(FA_ORDRE_DEFAUT, function (code) {
+        if (retenus.indexOf(code) < 0) {
+            retenus.push(code);
+        }
+    });
+    return {retenus: retenus, nb: Math.min(nb, retenus.length)};
+}
 
 Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
     extend: 'Ext.grid.Panel',
@@ -171,6 +214,7 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
         'Ext.JSON.*',
         'testextjs.model.Famille',
         'testextjs.view.configmanagement.famille.action.add',
+        'testextjs.view.configmanagement.famille.HistoriqueFiche', /* demande du 02/12 */
         'testextjs.view.configmanagement.famille.action.maj_seuil',
         'testextjs.view.configmanagement.famille.action.maj_selective',
         'testextjs.view.configmanagement.famille.action.infogenerale',
@@ -1368,20 +1412,9 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
     onConfigurerActions: function () {
         var grille = this;
         var config = grille.configActions || {ordre: FA_ORDRE_DEFAUT.join(','), nbIcones: FA_NB_ICONES_DEFAUT};
-        var ordre = String(config.ordre).split(',');
-        var retenus = [];
-        Ext.Array.each(ordre, function (c) {
-            c = Ext.String.trim(c);
-            if (FA_ACTIONS[c] && retenus.indexOf(c) < 0) {
-                retenus.push(c);
-            }
-        });
-        Ext.Array.each(FA_ORDRE_DEFAUT, function (c) {
-            if (retenus.indexOf(c) < 0) {
-                retenus.push(c);
-            }
-        });
-        var nb = Math.min(config.nbIcones, retenus.length);
+        var choix = faActionsRetenues(config);
+        var retenus = choix.retenus;
+        var nb = choix.nb;
 
         var enLigne = function (code) {
             return {code: code, libelle: FA_ACTIONS[code].texte, icone: FA_ACTIONS[code].icon};
@@ -1842,25 +1875,9 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
      */
     construireColonnesActions: function (config) {
         var grille = this;
-        var ordre = (config && config.ordre) ? String(config.ordre).split(',') : FA_ORDRE_DEFAUT.slice();
-        var retenus = [];
-        Ext.Array.each(ordre, function (code) {
-            code = Ext.String.trim(code);
-            if (FA_ACTIONS[code] && retenus.indexOf(code) < 0) {
-                retenus.push(code);
-            }
-        });
-        // Une action absente du parametrage reste accessible : elle rejoint la fin de
-        // la liste plutot que de disparaitre de l'ecran.
-        Ext.Array.each(FA_ORDRE_DEFAUT, function (code) {
-            if (retenus.indexOf(code) < 0) {
-                retenus.push(code);
-            }
-        });
-        var nb = (config && config.nbIcones >= 0) ? config.nbIcones : FA_NB_ICONES_DEFAUT;
-        if (nb > retenus.length) {
-            nb = retenus.length;
-        }
+        var choix = faActionsRetenues(config);
+        var retenus = choix.retenus;
+        var nb = choix.nb;
         grille.actionsMenu = retenus.slice(nb);
 
         var colonnes = [];

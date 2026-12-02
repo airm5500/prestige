@@ -314,9 +314,12 @@ public final class Constant {
      * ci-dessus, sont affichees en icone.
      */
     public static final String PARAM_FICHE_ARTICLE_ORDRE_ACTIONS = "FICHE_ARTICLE_ORDRE_ACTIONS";
-    /** Ordre livre par defaut : les quatre premieres reproduisent l'affichage d'origine. */
-    public static final String FICHE_ARTICLE_ACTIONS_DEFAUT = "PRIX,CREER_DETAIL,SUIVI,MODIFIER,DETAIL,LOTS,DATE_PEREMPTION,DECONDITIONNER,GROSSISTE,DESACTIVER";
-    public static final int FICHE_ARTICLE_NB_ICONES_DEFAUT = 4;
+    /**
+     * Ordre livre par defaut : les quatre premieres reproduisent l'affichage d'origine ; HISTORIQUE (02/12) en
+     * cinquieme icone.
+     */
+    public static final String FICHE_ARTICLE_ACTIONS_DEFAUT = "PRIX,CREER_DETAIL,SUIVI,MODIFIER,HISTORIQUE,DETAIL,LOTS,DATE_PEREMPTION,DECONDITIONNER,GROSSISTE,DESACTIVER";
+    public static final int FICHE_ARTICLE_NB_ICONES_DEFAUT = 5;
     public static final String CAUTION_ID = "10";
     public static final String KEY_OPTION_SUGGESTION = "KEY_OPTION_SUGGESTION";
     public static final String STATUT_PERIME = "perime";

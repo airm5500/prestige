@@ -821,62 +821,9 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             });
         }
 
-        // Retours du 23/11 (proposition 2) : en modification, onglet « Historique » (journal de la fiche, lecture seule)
+        // Demande du 02/12 : l'historique de la fiche n'est plus un onglet de la modification ; il s'ouvre par le bouton
+        // « Historique » de chaque ligne de la liste des articles (HistoriqueFiche.js).
         var contenu = form;
-        if (Omode === 'update' && ref) {
-            var idHisto = ref, hh = Ext.String.htmlEncode;
-            var histo = Ext.create('Ext.grid.Panel', {
-                title: 'Historique', itemId: 'historiqueFiche', cls: 'historique-fiche',
-                store: Ext.create('Ext.data.Store', { fields: ['le', 'action', 'auteur', 'quoi', 'champs', 'fiche'], data: [] }),
-                emptyText: 'Aucune trace pour cette fiche.', viewConfig: { deferEmptyText: true, enableTextSelection: true },
-                columns: [
-                    { text: 'Date', dataIndex: 'le', width: 120, tdCls: 'histo-le', renderer: function (v, m) { m.style = 'white-space:nowrap'; return hh(v); } },
-                    { text: 'Action', dataIndex: 'action', width: 170, renderer: function (v) { return '<b>' + hh(v) + '</b>'; } },
-                    { text: 'Par', dataIndex: 'auteur', width: 190, tdCls: 'histo-par', renderer: function (v, m) {
-                        m.tdAttr = 'data-qtip="' + hh(hh(v || '')) + '"';
-                        return v ? hh(v) : '<span style="color:#999">inconnu</span>';
-                    } },
-                    { text: 'Détail', dataIndex: 'quoi', flex: 1, tdCls: 'histo-detail', renderer: function (v, m, rec) {
-                        m.style = 'white-space:normal';
-                        var c = rec.get('champs') || [];
-                        if (!c.length) {
-                            return hh(v);
-                        }
-                        return Ext.Array.map(c, function (x) {
-                            return '<div class="histo-champ"><b>' + hh(x.champ) + '</b> : ' + hh(x.avant) + ' <span style="color:#1f5fa8">→</span> ' + hh(x.apres) + '</div>';
-                        }).join('');
-                    } },
-                    { text: 'Fiche', dataIndex: 'fiche', width: 200, tdCls: 'histo-fiche', renderer: function (v, m) {
-                        m.style = 'white-space:normal';
-                        return v === 'cette fiche' ? '<span style="color:#666">' + hh(v) + '</span>' : '<span style="color:#b35c00;font-weight:bold">' + hh(v) + '</span>';
-                    } }
-                ],
-                listeners: {
-                    activate: function (p) {
-                        if (p.charge) {
-                            return;
-                        }
-                        p.charge = true;
-                        p.setLoading('Lecture du journal...');
-                        Ext.Ajax.request({
-                            url: '../api/v1/fichearticle/historique/' + encodeURIComponent(idHisto), method: 'GET',
-                            callback: function (o, ok, r) {
-                                if (p.isDestroyed) { return; }
-                                p.setLoading(false);
-                                var res = ok ? (Ext.JSON.decode(r.responseText, true) || {}) : {};
-                                p.getStore().loadData(res.data || []);
-                                if (res.success && res.complet === false) {
-                                    p.setTitle('Historique (' + (res.data || []).length + ' dernières lignes)');
-                                }
-                                if (!res.success) { p.charge = false; }
-                            }
-                        });
-                    }
-                }
-            });
-            form.title = 'Fiche';
-            contenu = Ext.create('Ext.tab.Panel', { itemId: 'ongletsFiche', plain: true, activeTab: 0, items: [form, histo] });
-        }
 
         // WINDOW
         // Une seule fenetre a la fois : un nouveau clic remplace la precedente.
