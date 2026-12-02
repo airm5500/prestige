@@ -40,7 +40,7 @@ Base analysée : `origin/integration/recette-2026-10-29`, tête `b3e3fcfc5`, bra
 - **Deux règles du cahier contredisent le code actuel** et doivent être tranchées avant le lot Z (§4) :
   - le Z serait « par session » : aujourd'hui, c'est une fenêtre date-heure libre ;
   - le Z serait « figé » : aujourd'hui, il est recalculé à chaque fois.
-- Le découpage proposé compte **9 lots** (0 à 7, plus 3b), du modèle aux annulations (§6). Le lot 0 prépare les tests de garde.
+- Le découpage proposé compte **10 lots** (0 à 7, plus 3b et 5b), du modèle aux annulations (§6). Le lot 0 prépare les tests de garde.
 
 ---
 
@@ -394,6 +394,34 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 | D13 | Ticket sur vente assurance ou liée | **Tranché le 02/12** : oui, sur la part client payée uniquement en espèces ; lot 3b, après le comptant |
 | D14 | Paramètre d'activation de la création | Le cahier ne règle que l'utilisation. Proposition : un second paramètre `KEY_TICKET_MONNAIE_CREATION_ACTIF`, à 0 par défaut, pour livrer sans rien activer en officine |
 
+### 5 bis. Contrôle contre les malversations (demande de l'utilisateur, 02/12)
+
+**Plafond du ticket monnaie (exigence, plus une option).**
+- Paramètre `KEY_TICKET_MONNAIE_PLAFOND` en FCFA entiers. Absent, invalide ou à 0 : **aucune création** de ticket
+  (jamais « sans limite » par défaut). Valeur à fixer par l'utilisateur.
+- Contrôle **côté serveur**, à la clôture, même par appel direct.
+- Au-delà du plafond : le caissier ne peut pas valider seul. Un responsable approuve avec **son propre compte**, dans
+  le volet lui-même (identifiant et mot de passe du responsable, bouton « Approuver »), sans fenêtre surgissante.
+  L'approbateur est enregistré sur le mouvement ; son mot de passe n'est jamais journalisé.
+- Repère : un client qui tend un seul billet de trop ne peut pas avoir plus de 9 995 F de monnaie due (billet de
+  10 000). Un ticket supérieur signale presque toujours une erreur de frappe (§2.4 bis).
+- Proposition complémentaire, à valider : un **plafond cumulé par session de caisse** (somme des tickets créés par un
+  caissier entre l'ouverture et la fermeture de sa caisse), avec la même approbation au-delà.
+
+**Inventaire de la monnaie, validé par le contrôleur.** Lecture proposée de la demande, à confirmer :
+- **Inventaire des tickets monnaie** : à une date donnée, liste de tous les tickets ouverts (non soldés) avec leur
+  solde, et total de l'encours. Le total doit égaler : tickets créés − utilisés − remboursés ± corrections (rapprochement
+  de la dette du cahier, §11).
+- Le contrôleur (privilège dédié, compte nominatif) **valide** l'inventaire : date, heure, son identifiant, total
+  constaté. Une fois validé, l'inventaire est figé (nouvelle table) et réimprimable à l'identique ; un inventaire
+  suivant repart de celui-ci.
+- Les **anomalies** ressortent avant validation : tickets créés au-dessus du plafond, tickets approuvés, caissiers dont
+  le montant ou le nombre de tickets sort de l'ordinaire, tickets créés puis remboursés très vite, annulations de vente
+  ayant créé un ticket. Ce sont des alertes, pas des preuves de fraude (§13 du cahier).
+- Variante possible, à préciser si c'est elle qui est visée : compter à la clôture de caisse la **petite monnaie
+  disponible** (pièces et petites coupures, déjà présentes dans le billetage : 500 et « autre »), pour vérifier qu'un
+  caissier qui déclare « monnaie manquante » n'avait pas de quoi rendre.
+
 ---
 
 ## 6. Découpage en lots
@@ -436,7 +464,7 @@ Règles communes à tous les lots :
     exclus des listes génériques.
   - Les insertions se font par `INSERT IGNORE`, puis un contrôle : si l'identifiant existe déjà en officine avec un
     autre libellé, la migration échoue au lieu d'écraser.
-  - Les paramètres (D14), à 0.
+  - Les paramètres (D14), à 0, et `KEY_TICKET_MONNAIE_PLAFOND` (§5 bis) : absent ou 0 = aucune création.
   - Les privilèges : consulter, utiliser, rembourser, corriger, rattacher, paramétrer.
   - Classe pure de règles (calcul du ticket, transitions de solde) **sans écran**.
 - **Cohérence.** `TicketMonnaieReglesCoherenceTest`, avec 10 000 cas tirés au hasard et une graine fixe. Règles
@@ -572,6 +600,18 @@ Règles communes à tous les lots :
   - délai d'affichage avec plafond ;
   - réimpression avec plafond.
 
+### Lot 5b : inventaire des tickets monnaie validé par le contrôleur (§5 bis)
+
+- **Contenu.** Onglet « Inventaire » du menu Tickets monnaie : encours à une date, anomalies, bouton « Valider
+  l'inventaire » (confirmation dans le bouton), inventaire figé en base et réimprimable, historique des inventaires.
+- **Rapprochement.** Encours de l'inventaire = somme des soldes dans la liste = journal des mouvements = fiche des
+  tickets en base ; inventaire réimprimé identique à l'inventaire validé, même après de nouveaux mouvements.
+- **Cohérence.** Encours = créés − utilisés − remboursés ± corrections, sur des séquences tirées au hasard avec une
+  graine fixe ; un inventaire validé ne change jamais.
+- **Bilan.** La validation écrit exactement un inventaire et ses lignes, rien d'autre (ni caisse, ni solde de ticket).
+- **Cas.** Droits insuffisants, double validation (un seul inventaire), inventaire vide, tickets soldés exclus,
+  tickets au-dessus du plafond signalés.
+
 ### Lot 6 : utilisation en règlement de vente (derrière le paramètre)
 
 - **Contenu.**
@@ -630,7 +670,7 @@ Règles communes à tous les lots :
 
 ### Ordre et livrables annexes
 
-- Ordre proposé : 0 → 1 → 2 → 3 → 4 → 5 → 3b → 6 → 7.
+- Ordre proposé : 0 → 1 → 2 → 3 → 4 → 5 → 5b → 3b → 6 → 7. Le plafond est dans le lot 3 : aucun ticket sans plafond.
 - La création (lot 3) et le remboursement (lot 4) suffisent à un premier usage en officine, avec le paramètre
   d'utilisation à 0.
 - Guide caissier et procédures responsable : avec le lot 4 (premier usage), complétés au lot 7.
