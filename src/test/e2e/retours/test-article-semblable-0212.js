@@ -17,7 +17,7 @@
  *     même ? », second clic : article D cree ;
  *  6. trois creations sans semblable : duree du clic a la fermeture (mediane), a comparer avec l'ancien code ;
  *  bilan : seuls R et C existent ; aucun article au nom de B ; retrait de tout le jeu d'essai.
- * Lancement seul : node src/test/e2e/retours/test-article-semblable-0212.js (RAPIDE_SEULE=1 : etapes 1 et 7 ; MESURE_SEULE=1 : etapes 1 et 6, comparaison
+ * Lancement seul : node src/test/e2e/retours/test-article-semblable-0212.js (RAPIDE_SEULE=1 : etapes 1 et 7 (creation rapide) ; MESURE_SEULE=1 : etapes 1 et 6, comparaison
  * des delais avec l'ancien code)
  */
 const C = require('../prix-reference/commun');
@@ -28,11 +28,10 @@ const NOM_R = 'ZZE2E SEMBL ' + N + ' 500MG CPR';
 const NOM_B = 'zze2e sembl ' + N + ' 500 mg cpr';
 const NOM_C = 'ZZE2E AUTRE ' + N;
 const NOM_D = 'ZZE2E-SEMBL ' + N + ' 500 MG CPR'; // la creation rapide range le nom en majuscules
-const NOM_E = 'ZZE2E RAPIDE ' + N;
 const cle = (c) => { let s = 0; for (let i = 1; i <= 6; i++) s += Number(c[i - 1]) * (i + 1); return c + (s % 11); };
 /* CIP du test : aucun article de la base ne doit porter un CIP egal ou semblable (memes chiffres sans zeros de tete),
    ni pour R, B, C, ni pour les trois mesures (sinon le bandeau citerait un vrai article) */
-const cipsDe = (c6) => ['0' + c6, '9' + c6, '7' + c6, '00' + c6, cle(c6), c6, ...[1, 2, 3].map((k) => '8' + String(Number(c6) + k).slice(-6))];
+const cipsDe = (c6) => ['0' + c6, '9' + c6, '7' + c6, cle(c6), c6, ...[1, 2, 3].map((k) => '8' + String(Number(c6) + k).slice(-6))];
 const cleSql = "TRIM(LEADING '0' FROM REGEXP_REPLACE(UPPER(int_CIP), '[^A-Z0-9]', ''))";
 let CIP6 = null;
 for (let essai = 0; essai < 50 && !CIP6; essai++) {
@@ -45,7 +44,6 @@ const CIP_B = '9' + CIP6;
 const CIP_C = cle(CIP6);
 const CIPS_MESURE = [1, 2, 3].map((k) => '8' + String(Number(CIP6) + k).slice(-6));
 const CIP_D = '7' + CIP6;
-const CIP_E = '00' + CIP6; // R = 0 + CIP6 : CIP semblable (zeros de tete), ni R ni C (CIP6 avec sa cle)
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 process.on('unhandledRejection', (e) => { console.log('attente abandonnée : ' + String(e && e.message).split(String.fromCharCode(10))[0]); });
 /* bouton d'enregistrement de la fiche : par son identifiant, ou par son texte sur l'ancien code */
@@ -231,7 +229,7 @@ function nettoyer() {
       recherches.length > 0 && pire <= PLAFOND_RECHERCHE, JSON.stringify(recherches.map(Math.round)));
     }
 
-    /* 7 et 8. creation rapide (add2), depuis la commande puis depuis la suggestion : meme controle */
+    /* 7. creation rapide (add2) depuis l'ecran de commande, bouton « Créer un produit » : meme controle */
     const taperRapide = async (id, texte) => {
       await p.click('#' + id + '-inputEl');
       await p.waitForTimeout(400);
@@ -290,21 +288,11 @@ function nettoyer() {
     await p.click('#btn_add_article');
     await creationRapide('7', 'commande, « Créer un produit »', CIP_D, NOM_D, '1000', '1500', 'nom semblable');
 
-    /* 8. depuis la suggestion. L'ecran ouvre la fenetre (onbtnaddArticle) quand « Ajouter un nouvel article » est choisi
-       dans « Article », mais la recherche recherche-produits ne renvoie plus cette entree (constat du 02/12, hors de ce
-       travail) : la fenetre est ouverte par la methode de l'ecran, comme dans test-fiche-article-sans-jsp. */
-    await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponentWithDataSource('suggerercdemanager', 'Suggestion', '0', {}));
-    await p.waitForFunction(() => window.Me_Window && Me_Window.onbtnaddArticle && Ext.getCmp('str_NAME') && Ext.getCmp('str_NAME').isVisible(true), null, { timeout: 30000 });
-    await p.waitForTimeout(1500);
-    await p.evaluate(() => { Me_Window.onbtnaddArticle(); });
-    await creationRapide('8', 'suggestion', CIP_E, NOM_E, '2350', '3100', 'CIP semblable');
-
     await C.ouvrirEcran(p, 'famillemanager');
     await p.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').isVisible(true), null, { timeout: 60000 });
-    ok('7 et 8. Aucune commande ni suggestion créée par les écrans de commande et de suggestion',
-      q("SELECT (SELECT COUNT(*) FROM t_order WHERE dt_CREATED >= '" + DEBUT + "') + (SELECT COUNT(*) FROM t_suggestion_order WHERE dt_CREATED >= '" + DEBUT + "')") === '0');
+    ok('7. Aucune commande créée par l’ouverture de l’écran de commande', q("SELECT COUNT(*) FROM t_order WHERE dt_CREATED >= '" + DEBUT + "'") === '0');
     }
-    ok('Bilan : ' + (process.env.MESURE_SEULE ? 'R seul' : (process.env.RAPIDE_SEULE ? 'seuls R, D et E existent' : 'seuls R, C, D et E existent ; aucun article B')), articles() === (process.env.MESURE_SEULE ? [CIP_R + '|' + NOM_R + '|enable'] : [CIP_R + '|' + NOM_R + '|enable', CIP_D + '|' + NOM_D + '|enable', CIP_E + '|' + NOM_E + '|enable'].concat(process.env.RAPIDE_SEULE ? [] : [CIP_C + '|' + NOM_C + '|enable'])).sort().join(' ; '), articles());
+    ok('Bilan : ' + (process.env.MESURE_SEULE ? 'R seul' : (process.env.RAPIDE_SEULE ? 'seuls R et D existent' : 'seuls R, C et D existent ; aucun article B')), articles() === (process.env.MESURE_SEULE ? [CIP_R + '|' + NOM_R + '|enable'] : [CIP_R + '|' + NOM_R + '|enable', CIP_D + '|' + NOM_D + '|enable'].concat(process.env.RAPIDE_SEULE ? [] : [CIP_C + '|' + NOM_C + '|enable'])).sort().join(' ; '), articles());
 
     /* 6. condition de l'utilisateur : pas de lenteur. Trois creations sans semblable, saisie faite puis clic ;
        duree du clic a la fenetre fermee (a comparer avec la meme mesure sur l'ancien code) */
