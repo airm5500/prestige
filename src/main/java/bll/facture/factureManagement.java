@@ -1141,6 +1141,9 @@ public class factureManagement extends bll.bllBase {
     }
 
     private void resetComptClient(TCompteClientTiersPayant payant, int montant) {
+        if (payant == null) {
+            return;
+        }
         payant.setDbCONSOMMATIONMENSUELLE(payant.getDbCONSOMMATIONMENSUELLE() - montant);
         if (payant.getDbCONSOMMATIONMENSUELLE() <= payant.getDbPLAFONDENCOURS()) {
             payant.setBCANBEUSE(true);
@@ -1156,6 +1159,15 @@ public class factureManagement extends bll.bllBase {
         TPreenregistrementCompteClientTiersPayent p = null;
         try {
             p = this.getOdataManager().getEm().find(TPreenregistrementCompteClientTiersPayent.class, str_ref);
+            if (p == null) {
+                /*
+                 * Capitale, 01/12 : la ligne de facture designe une part tiers payant qui n'existe plus (vente modifiee
+                 * apres facturation, parts recreees). Rien a remettre : la ligne est supprimee sans erreur au journal.
+                 */
+                LOG_FNE.info("Suppression de facture : aucune part tiers payant pour la ligne " + str_ref
+                        + ", rien a remettre");
+                return;
+            }
             p.setStrSTATUTFACTURE(commonparameter.statut_unpaid);
             p.setDtUPDATED(new Date());
             resetComptClient(p.getLgCOMPTECLIENTTIERSPAYANTID(), p.getIntPRICERESTE());
