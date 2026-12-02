@@ -1519,6 +1519,8 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     onComputeNet: function () {
         const me = this;
+        /* retour du 02/12 : Entree juste au retour d'un ajout ; la reprise du curseur par l'ajout ne doit plus l'emporter */
+        me.netDemandeA = Date.now();
         const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
         if (typeVente === '1') {
             me.showNetPaidVno();
@@ -1978,9 +1980,23 @@ Ext.define('testextjs.controller.VenteCtr', {
      * suivant, selectionnait tout le texte ; la suite du code remplacait les chiffres deja tapes (« 26179 » pour
      * « 2026179 »), et findone, qui cherche par debut de code, ne trouvait rien ou un autre article.
      */
-    curseurDansRecherche: function (combo) {
+    /* vrai si la caissiere vient de demander le net (Entree sur le champ vide) : le curseur va a « montant recu » */
+    netVientDEtreDemande: function () {
+        return !!this.netDemandeA && Date.now() - this.netDemandeA < 5000;
+    },
+    focusProduitApresAjout: function (combo) {
+        const me = this;
         Ext.defer(function () {
-            if (!combo || combo.isDestroyed || !combo.inputEl) {
+            if (!combo || combo.isDestroyed || me.netVientDEtreDemande()) {
+                return;
+            }
+            combo.focus(true);
+        }, 100);
+    },
+    curseurDansRecherche: function (combo) {
+        const me = this;
+        Ext.defer(function () {
+            if (!combo || combo.isDestroyed || !combo.inputEl || me.netVientDEtreDemande()) {
                 return;
             }
             if (document.activeElement === combo.inputEl.dom && combo.getRawValue()) {
@@ -2272,6 +2288,13 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (c.setReadOnly && !c.readOnly) {
                 c.setReadOnly(true);
             }
+            /* grille : aucune autre cellule modifiable tant que la modification precedente n'est pas revenue */
+            if (c.editingPlugin && c.editingPlugin.on) {
+                etat.bloque = function () {
+                    return false;
+                };
+                c.editingPlugin.on('beforeedit', etat.bloque);
+            }
             return etat;
         });
         let fini = false;
@@ -2286,6 +2309,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                         return;
                     }
                     e.c.removeCls('vp-attente');
+                    if (e.bloque && e.c.editingPlugin) {
+                        e.c.editingPlugin.un('beforeedit', e.bloque);
+                    }
                     if (e.c.setReadOnly && !e.lecture) {
                         e.c.setReadOnly(false);
                     }
@@ -2488,6 +2514,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     addVenteVno: function (data, url, field, comboxProduit) {
         const me = this;
+        me.netDemandeA = null;
         if (me.attendreCreationVente('addVenteVno', data, url, field, comboxProduit)) {
             return;
         }
@@ -2519,8 +2546,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
                     field.setValue(1);
                     me.resetProduitCombo(comboxProduit);
-                    comboxProduit.focus(true, 100, function () {
-                    });
+                    me.focusProduitApresAjout(comboxProduit);
                     me.apresAjout(result);
                     // comptant : net à payer recalculé automatiquement à chaque ajout
                     me.autoComputeNetVno();
@@ -2703,7 +2729,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (vente) {
             let venteId = vente.lgPREENREGISTREMENTID;
             let data = {"remiseId": remiseId, "venteId": venteId, "checkUg": me.getCheckUg()};
-            let progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            let progress = me.attenteEcran([me.getMontantNet()]);
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -4307,7 +4333,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                                     let qtyDetail = produit.intNUMBERDETAIL, nbreBoite = produit.intNUMBERAVAILABLE;
                                     let stockParent = (nbreBoite * qtyDetail) + stock;
                                     if (qte <= stockParent) {
-                                        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                                        const progress = me.attenteEcran([me.getVnogrid()]);
                                         Ext.Ajax.request({
                                             method: 'POST',
                                             headers: {'Content-Type': 'application/json'},
@@ -4400,7 +4426,7 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         } else {
             me.toRecalculate = true;
-            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = me.attenteEcran([me.getVnogrid()]);
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -8105,7 +8131,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         "venteId": venteId,
                         "tierspayants": tierspayants
                     };
-                    const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                    const progress = me.attenteEcran([me.getMontantNet()]);
                     Ext.Ajax.request({
                         method: 'POST',
                         headers: {'Content-Type': 'application/json'},
@@ -8253,6 +8279,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     addVenteAssuarnce: function (data, url, field, comboxProduit) {
         const me = this;
+        me.netDemandeA = null;
         let client = me.getClient();
         if (!client) {
             Ext.MessageBox.show({
@@ -8300,7 +8327,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
                     field.setValue(1);
                     me.resetProduitCombo(comboxProduit);
-                    comboxProduit.focus(true, 100);
+                    me.focusProduitApresAjout(comboxProduit);
                     me.apresAjout(result);
                 } else {
                     Ext.MessageBox.show({

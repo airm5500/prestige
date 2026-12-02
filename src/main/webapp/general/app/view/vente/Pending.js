@@ -78,7 +78,9 @@ Ext.define('testextjs.view.vente.Pending', {
                             scope: this,
                             itemId: 'addBtn',
                             icon: icone('add.png'),
-                            cls: 'ordo-btn-primaire'
+                            /* retour du 02/12 : bouton plus grand, au battement des champs de l'ecran de vente */
+                            scale: 'medium',
+                            cls: 'ordo-btn-primaire mv-nouvelle-vente'
                         }, {
                             xtype: 'container',
                             itemId: 'typesPuces',

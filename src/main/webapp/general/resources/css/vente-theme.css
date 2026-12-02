@@ -3868,3 +3868,27 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
     animation: vpAttente .6s ease-in-out infinite alternate;
     cursor: progress !important;
 }
+
+/* ============================================================
+ * MENU VENTE : bouton « Nouvelle vente » (retour du 02/12)
+ * Plus grand et entoure du meme battement que les champs de
+ * l'ecran de vente (vp-bouton-beat), en continu.
+ * ============================================================ */
+.mv-barre .mv-nouvelle-vente {
+    border: 2px solid #0de9ca !important;
+    border-radius: 6px;
+    animation: vp-bouton-beat 1.4s ease-out infinite;
+}
+
+.mv-barre .mv-nouvelle-vente .x-btn-inner {
+    font-size: 14px;
+    font-weight: 700;
+    padding: 0 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mv-barre .mv-nouvelle-vente {
+        animation: none;
+        box-shadow: 0 0 0 4px rgba(13, 233, 202, .55);
+    }
+}
