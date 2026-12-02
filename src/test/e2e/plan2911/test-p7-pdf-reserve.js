@@ -6,6 +6,8 @@
  *  - « Compte rendu de traitement » (suggestion traitée) : colonne CODE GEO RESERVE après la désignation, lignes
  *    triées par code géo réserve (codes vides à la fin) ;
  *  - rapprochement PDF / base, ligne par ligne (CIP, code géo, quantités) ; délai d'affichage sous plafond ;
+ *  - polices (journal de la capitale, 02/12 : « Century Gothic » absente de la caisse 5, PDF en échec) : le titre en
+ *    « Century Gothic » sort en DejaVu Sans livrée dans le WAR, intégrée au PDF ; aucune police du poste n'est requise ;
  *  - aucune erreur JavaScript ; jeu d'essai retiré et codes géo des produits remis.
  */
 const { chromium } = require('playwright-core');
@@ -27,6 +29,9 @@ const lirePdf = async (ctx, url) => {
     await new Promise((r) => setTimeout(r, 300));
   }
 };
+/* polices du PDF (pdffonts) : nom sans le prefixe de sous-ensemble, et « yes » si elle est integree au fichier */
+const policesPdf = (f) => execFileSync('pdffonts', [f], { encoding: 'utf8' }).split(/\r?\n/).slice(2).filter(Boolean)
+  .map((l) => { const c = l.trim().split(/\s+/); return { nom: c[0].replace(/^[A-Z]{6}\+/, ''), integree: c[c.length - 5] === 'yes' }; });
 const textePdf = (f) => execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
 const PLAFOND_PDF_MS = 15000;
 const MOI = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
@@ -84,13 +89,23 @@ const remettreGeo = () => P.forEach((x) => q(`UPDATE t_famille SET str_CODE_GEO_
       const f = path.join(dossier, id + '.pdf');
       fs.writeFileSync(f, corps);
       await popup.close();
-      return { texte: textePdf(f), duree };
+      return { texte: textePdf(f), duree, polices: policesPdf(f) };
     };
 
     /* 1. suggestion a traiter : une ligne par produit */
     const s = await imprimer('E2E-P7-S');
     ok(`Suggestion réappro réserve : PDF affiché en ${s.duree} ms (plafond ${PLAFOND_PDF_MS} ms)`, s.duree <= PLAFOND_PDF_MS);
     ok('Suggestion réappro réserve : titre', /SUGGESTION REAPPRO RESERVE/.test(s.texte));
+    const verifierPolices = (nom, x) => {
+      ok(`${nom} : titre en DejaVu Sans livrée dans le WAR (au lieu de « Century Gothic » du poste)`,
+        x.polices.some((y) => y.nom === 'DejaVuSans-BoldOblique'), JSON.stringify(x.polices));
+      /* les 14 polices standard du PDF (Helvetica, Times, Courier...) sont fournies par tout lecteur : les autres doivent
+       * etre integrees au fichier */
+      const standard = (n) => /^(Helvetica|Times|Courier|Symbol|ZapfDingbats)/.test(n);
+      ok(`${nom} : chaque police est intégrée au PDF ou standard du PDF, aucune « Century Gothic »`,
+        x.polices.length > 0 && x.polices.every((y) => y.integree || standard(y.nom)) && !x.polices.some((y) => /Century|Gothic/i.test(y.nom)), JSON.stringify(x.polices));
+    };
+    verifierPolices('Suggestion réappro réserve', s);
     const lignesS = s.texte.split(/\r?\n/);
     /* la regle est entiere : tous ses mots, dans l'ordre, sur la ligne du produit et ses voisines (une regle tres longue
      * peut tenir sur deux lignes de sa case, police reduite) ; les quantites sont sur la ligne du produit */
@@ -112,6 +127,7 @@ const remettreGeo = () => P.forEach((x) => q(`UPDATE t_famille SET str_CODE_GEO_
     /* 2. compte rendu : colonne et tri par code geo reserve */
     const c = await imprimer('E2E-P7-C');
     ok(`Compte rendu : PDF affiché en ${c.duree} ms (plafond ${PLAFOND_PDF_MS} ms)`, c.duree <= PLAFOND_PDF_MS);
+    verifierPolices('Compte rendu', c);
     const entete = c.texte.split('\n').find((y) => /DESIGNATION/.test(y)) || '';
     ok('Compte rendu : colonne CODE GEO RESERVE juste après DESIGNATION', /DESIGNATION\s+CODE GEO RESERVE\s+PROPOSEE/.test(entete), entete);
     const attendu = q(`SELECT CAST(f.int_CIP AS CHAR) FROM t_suggestion_reserve_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID
