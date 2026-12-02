@@ -244,7 +244,18 @@ const donnerRole = (r) => exec(`UPDATE t_role_user SET lg_ROLE_ID = '${r}' WHERE
     await p.locator('#' + id).click();
     await p.locator('.x-boundlist-item').filter({ visible: true, hasText: new RegExp('^' + texte + '$') }).first().click();
   };
+  /* demande du 02/12 : apres un import, la fenetre est terminee (« OK ») ; une relance passe par une nouvelle fenetre,
+     avec le meme fichier, comme l'utilisateur */
+  const dernier = new Map();
   const analyser = async (p, f, modele, grossiste) => {
+    if (f) {
+      dernier.set(p, [f, modele, grossiste]);
+    } else if (await p.evaluate(() => !!Ext.getCmp('fenetreImportBlMasse').termine)) {
+      await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^OK$/ }).click();
+      await p.waitForTimeout(500);
+      await ouvrirImportBl(p);
+      [f, modele, grossiste] = dernier.get(p);
+    }
     if (f) {
       await p.locator('#fenetreImportBlMasse input[type=file]').setInputFiles(f);
       await choisir(p, 'modeleBl', modele);
@@ -280,7 +291,7 @@ const donnerRole = (r) => exec(`UPDATE t_role_user SET lg_ROLE_ID = '${r}' WHERE
     await p.waitForTimeout(800);
     return { arme, pendant, nAvant, nArme, o, ms: Date.now() - t0, lignes: await tableau(p), apres: await bouton(p) };
   };
-  const fermerImportBl = async (p) => { await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^Fermer$/ }).click(); await p.waitForTimeout(500); };
+  const fermerImportBl = async (p) => { await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^(Fermer|OK)$/ }).click(); await p.waitForTimeout(500); };
   const parNumero = (num) => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', lg_ORDER_ID, str_REF_ORDER, str_STATUT, lg_GROSSISTE_ID, IFNULL(direct_import, 0)) SEPARATOR ';'), '') FROM t_order WHERE str_REF_BL_IMPORT = '${num}' AND lg_ORDER_ID IN (${commandesDuTest()})`).split(';').filter(Boolean).map((x) => { const [id, ref, statut, g, di] = x.split('|'); return { id, ref, statut, g, di }; });
 
   try {

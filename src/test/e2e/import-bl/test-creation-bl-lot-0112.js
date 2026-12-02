@@ -156,7 +156,7 @@ function retirer() {
     await p.waitForTimeout(800);
     const recon = p.locator('.x-window').filter({ visible: true }).locator('.x-tool-close');
     for (let i = 0; i < 3 && (await recon.count()) > 1; i++) { await recon.last().click().catch(() => {}); await p.waitForTimeout(400); }
-    await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^Fermer$/ }).click();
+    await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^(Fermer|OK)$/ }).click();
     await p.waitForTimeout(500);
     await fermerMsg(p);
     for (let i = 0; i < 3; i++) { const w = p.locator('.x-window').filter({ visible: true }).locator('.x-tool-close'); if (await w.count()) { await w.last().click().catch(() => {}); await p.waitForTimeout(300); } }

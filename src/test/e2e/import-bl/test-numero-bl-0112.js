@@ -172,7 +172,7 @@ process.on('unhandledRejection', (e) => console.log('attente abandonnée : ' + S
       await p.waitForTimeout(800);
       return o;
     };
-    const fermerImportBl = async () => { await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^Fermer$/ }).click(); await p.waitForTimeout(500); };
+    const fermerImportBl = async () => { await p.locator('#fenetreImportBlMasse').locator('.x-btn').filter({ hasText: /^(Fermer|OK)$/ }).click(); await p.waitForTimeout(500); };
 
     const F = fichier('deux-bl.csv', dpciTexte(LIGNES));
 

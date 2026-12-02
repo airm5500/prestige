@@ -153,6 +153,12 @@ public class ImportBlMasseService {
         LignesCommandeImport lignes = new LignesCommandeImport(em);
         TOrder order = lignes.createOrder(grossiste, user);
         order.setStrRefBlImport(bl.getNumero());
+        /*
+         * la commande est ecrite avec son numero AVANT toute ligne : les lectures de l'import ne vident plus la session
+         * (FlushModeType.COMMIT), et Hibernate ecrit les insertions avant les mises a jour ; sans ce vidage, les
+         * premieres lignes seraient inserees alors que la commande n'a pas encore son numero de BL.
+         */
+        em.flush();
         String orderId = order.getLgORDERID();
         String refCommande = order.getStrREFORDER();
         int reconnues = 0;
