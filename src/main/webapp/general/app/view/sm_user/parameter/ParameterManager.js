@@ -6,6 +6,11 @@ var url_rest_data_parametre = '../api/v1/app-params/liste';
 var url_rest_toggle_parametre = '../api/v1/app-params/toggle';
 // types proposes dans le filtre : deduits cote serveur des parametres reellement visibles par le profil
 var url_rest_data_parametre_types = '../api/v1/app-params/types';
+// retour du 03/12 : un montant (plafond du ticket monnaie) qui vaut 0 ou 1 n'est pas un interrupteur ; il se saisit
+// au crayon. Meme regle cote serveur (ParametreRessource.estNumerique).
+var estParametreNumerique = function (cle) {
+    return /^KEY_TICKET_MONNAIE_PLAFOND/.test(cle || '');
+};
 
 var Me;
 
@@ -206,7 +211,7 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
                     align: 'center',
                     renderer: function (value, meta, rec) {
                         var v = rec.get('str_VALUE');
-                        if (v !== '0' && v !== '1') {
+                        if ((v !== '0' && v !== '1') || estParametreNumerique(rec.get('str_KEY'))) {
                             return '';
                         }
                         var on = (v === '1');
@@ -593,7 +598,7 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
             return;
         }
         var valeur = rec.get('str_VALUE');
-        if (valeur !== '0' && valeur !== '1') {
+        if ((valeur !== '0' && valeur !== '1') || estParametreNumerique(rec.get('str_KEY'))) {
             return;
         }
         var nouvelleValeur = (valeur === '1') ? '0' : '1';

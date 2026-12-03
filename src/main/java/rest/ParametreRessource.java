@@ -459,6 +459,13 @@ public class ParametreRessource {
     }
 
     /**
+     * Retour du 03/12 : montants (plafonds du ticket monnaie) qui peuvent valoir 0 ou 1 sans etre des interrupteurs.
+     */
+    static boolean estNumerique(String cle) {
+        return cle != null && cle.startsWith("KEY_TICKET_MONNAIE_PLAFOND");
+    }
+
+    /**
      * Bascule d'un parametre booleen (interrupteur de l'ecran Gestion des parametrages) : ne modifie QUE str_VALUE (la
      * description existante est conservee), avec la MEME regle d'exclusivite SEMOIS_ABC / SEMOIS_PAR_PRODUIT que
      * l'endpoint update. Refuse toute valeur autre que 0 ou 1.
@@ -474,6 +481,10 @@ public class ParametreRessource {
         if (!"0".equals(v) && !"1".equals(v)) {
             return Response.ok().entity(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
                     .put("errors", "Valeur non booléenne").toString()).build();
+        }
+        if (estNumerique(key)) {
+            return Response.ok().entity(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
+                    .put("errors", "Paramètre numérique : saisir la valeur avec le crayon").toString()).build();
         }
         dataManager odm = new dataManager();
         odm.initEntityManager();
