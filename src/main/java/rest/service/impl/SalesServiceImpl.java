@@ -1336,6 +1336,9 @@ public class SalesServiceImpl implements SalesService {
             if (refuserQuantiteNonPositive(json, salesParams.getQte())) {
                 return json;
             }
+            if (refuserSansLigneDeStock(json, salesParams.getProduitId(), emplacementDeSaisie(salesParams))) {
+                return json;
+            }
             if (!forcerStock(salesParams.getQte(), salesParams.getProduitId(), emplacementDeSaisie(salesParams))) {
                 return json.put("success", false).put("msg", "Impossible de forcer le stock « voir le gestionnaire »");
             }
@@ -1471,6 +1474,40 @@ public class SalesServiceImpl implements SalesService {
     private TEmplacement emplacementDeSaisie(SalesParams salesParams) {
         TEmplacement depot = depotDeVente(salesParams);
         return depot != null ? depot : salesParams.getUserId().getLgEMPLACEMENTID();
+    }
+
+    /** Plan du 03/12, point 16 : premier produit sans ligne de stock dans l'emplacement, ou vide. */
+    private Optional<String> produitSansLigneDeStock(List<TPreenregistrementDetail> items, TEmplacement emplacement) {
+        for (TPreenregistrementDetail it : items) {
+            TFamille famille = it.getLgFAMILLEID();
+            if (famille != null && findStock(famille.getLgFAMILLEID(), emplacement) == null) {
+                return Optional.of(libelleProduit(famille));
+            }
+        }
+        return Optional.empty();
+    }
+
+    static String messageSansLigneDeStock(String debut, String produit) {
+        return debut + " : le produit " + produit
+                + " n'a pas de ligne de stock dans l'emplacement de la vente. Voir le gestionnaire du stock.";
+    }
+
+    /**
+     * Plan du 03/12, point 16 : ajout au panier d'un produit sans ligne de stock dans l'emplacement. Le controle du
+     * stock levait « familleStock is null » et la caissiere lisait « l'operation a echoue ». Refus clair a la place.
+     */
+    private boolean refuserSansLigneDeStock(JSONObject json, String produitId, TEmplacement emplacement)
+            throws JSONException {
+        if (StringUtils.isBlank(produitId) || findStock(produitId, emplacement) != null) {
+            return false;
+        }
+        TFamille famille = this.getEm().find(TFamille.class, produitId);
+        if (famille == null) {
+            return false;
+        }
+        json.put("success", false);
+        json.put("msg", messageSansLigneDeStock("Vente impossible", libelleProduit(famille)));
+        return true;
     }
 
     private boolean forcerStock(int qty, String familleId, TEmplacement em) {
@@ -1651,6 +1688,26 @@ public class SalesServiceImpl implements SalesService {
         // ventes simultanees du meme article : le controle porte sur le stock a jour, verrouille jusqu'a la fin de la
         // cloture (RAPPORT_CHARGE_2026-10-29.md, § 4.3)
         mvtProduitService.verrouillerArticles(items, ContexteVenteDepot.emplacementDeVente(tp));
+        /*
+         * Plan du 03/12, point 16 : un produit sans ligne de stock dans l'emplacement de la vente (ligne retiree entre
+         * l'ajout et l'encaissement) faisait echouer la cloture sur « familleStock is null ». Refus clair, avant toute
+         * ecriture. Pour une modification, les produits de la vente remplacee sont controles aussi : leur stock est
+         * rendu a la cloture (annulerVenteAnterieur).
+         */
+        Optional<String> sansStock = produitSansLigneDeStock(items, ContexteVenteDepot.emplacementDeVente(tp));
+        if (!sansStock.isPresent() && Boolean.TRUE.equals(tp.getCopy()) && StringUtils.isNotBlank(tp.getLgPARENTID())) {
+            TPreenregistrement remplacee = getEm().find(TPreenregistrement.class, tp.getLgPARENTID());
+            if (remplacee != null) {
+                sansStock = produitSansLigneDeStock(getItems(remplacee),
+                        ContexteVenteDepot.emplacementDeVente(remplacee, tp.getLgUSERID()));
+            }
+        }
+        if (sansStock.isPresent()) {
+            json.put("success", false);
+            json.put("msg", messageSansLigneDeStock("Impossible de valider la vente", sansStock.get()));
+            json.put("codeError", 0);
+            return true;
+        }
         Optional<String> produit = produitDetailInvendable(items, ContexteVenteDepot.emplacementDeVente(tp));
         if (produit.isPresent()) {
             json.put("success", false);
@@ -1694,6 +1751,9 @@ public class SalesServiceImpl implements SalesService {
             int qteTotale = quantiteAvecOffertes(
                     produitSaisi != null && !salesParams.isDepot() ? promotionEnCours(produitSaisi) : null,
                     salesParams.getQte());
+            if (refuserSansLigneDeStock(json, salesParams.getProduitId(), emplacementDeSaisie(salesParams))) {
+                return json;
+            }
             if (!forcerStock(qteTotale, salesParams.getProduitId(), emplacementDeSaisie(salesParams))) {
                 return json.put("success", false).put("msg", "Impossible de forcer le stock « voir le gestionnaire »");
             }
@@ -2068,6 +2128,9 @@ public class SalesServiceImpl implements SalesService {
                         ? quantiteAvecOffertes(promotionUgDeLigne(tpd),
                                 tpd.getIntQUANTITY() - offertesAvant + params.getQte())
                         : tpd.getIntQUANTITY() + params.getQte();
+                if (refuserSansLigneDeStock(json, params.getProduitId(), ContexteVenteDepot.emplacementDeVente(tp))) {
+                    return json;
+                }
                 if (!forcerStock(qty, params.getProduitId(), ContexteVenteDepot.emplacementDeVente(tp))) {
                     return json.put("success", false).put("msg",
                             "Impossible de forcer le stock « voir le gestionnaire »");
@@ -2101,6 +2164,9 @@ public class SalesServiceImpl implements SalesService {
             } else {
                 int qteTotale = quantiteAvecOffertes(venteAvecPromotion(tp) ? promotionEnCours(famille) : null,
                         params.getQte());
+                if (refuserSansLigneDeStock(json, params.getProduitId(), ContexteVenteDepot.emplacementDeVente(tp))) {
+                    return json;
+                }
                 if (!forcerStock(qteTotale, params.getProduitId(), ContexteVenteDepot.emplacementDeVente(tp))) {
                     return json.put("success", false).put("msg",
                             "Impossible de forcer le stock « voir le gestionnaire »");
@@ -2172,6 +2238,9 @@ public class SalesServiceImpl implements SalesService {
             // la main : plus de promotion)
             boolean prixChange = detail.getIntPRICEUNITAIR().compareTo(params.getItemPu()) != 0;
             int qteTotale = quantiteAvecOffertes(prixChange ? null : promotionUgDeLigne(detail), params.getQte());
+            if (refuserSansLigneDeStock(json, famille.getLgFAMILLEID(), ContexteVenteDepot.emplacementDeVente(tp))) {
+                return json;
+            }
             if (!forcerStock(qteTotale, famille.getLgFAMILLEID(), ContexteVenteDepot.emplacementDeVente(tp))) {
                 return json.put("success", false).put("msg", "Impossible de forcer le stock « voir le gestionnaire »");
             }
@@ -6653,7 +6722,7 @@ public class SalesServiceImpl implements SalesService {
                     int margeUg0 = ((x.getIntPRICE() - x.getMontantTva()) - (x.getIntQUANTITY() * famille.getIntPAF()));
 
                     TFamilleStock stock = this.findStock(famille.getLgFAMILLEID(), emplacement);
-                    if (stock.getIntUG() > 0) {
+                    if (stock != null && stock.getIntUG() != null && stock.getIntUG() > 0) {
                         int qtyUg = qtyUg(stock.getIntUG(), x.getIntQUANTITYSERVED());
                         int montant0 = qtyUg * x.getIntPRICEUNITAIR();
                         montantTtcUg.add(qtyUg * x.getIntPRICEUNITAIR());
@@ -6713,7 +6782,7 @@ public class SalesServiceImpl implements SalesService {
                 montantMarge += marge;
                 if (isVno) {
                     TFamilleStock stock = this.findStock(famille.getLgFAMILLEID(), emplacement);
-                    if (stock.getIntUG() > 0) {
+                    if (stock != null && stock.getIntUG() != null && stock.getIntUG() > 0) {
                         int qtyUg = qtyUg(stock.getIntUG(), x.getIntQUANTITYSERVED());
                         int montant2 = qtyUg * x.getIntPRICEUNITAIR();
                         montantTtcUg += montant2;
