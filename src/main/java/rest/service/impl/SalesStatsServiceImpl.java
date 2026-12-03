@@ -151,8 +151,11 @@ public class SalesStatsServiceImpl implements SalesStatsService {
              * une vente sans état (d'avant la mise à jour, ou d'un autre chemin) reste visible comme avant
              */
             + " AND (p.etat_saisie IS NULL OR p.etat_saisie = 'EN_ATTENTE')"
-            /* garde de nuit (01/12) : depuis le début du jour de vente (la veille jusqu'à la fin de garde) */
-            + " AND p.dt_UPDATED >= {debut_jour} AND p.dt_UPDATED < CURDATE() + INTERVAL 1 DAY ";
+            /*
+             * garde de nuit (01/12), retour du 03/12 : le jour de calendrier, plus la seule vente de la veille à cheval
+             * sur minuit (util.vente.JourVente.visibleEnAttente) ; avant, toute la veille restait jusqu'à 06:10
+             */
+            + " AND {visible} AND p.dt_UPDATED < CURDATE() + INTERVAL 1 DAY ";
     private static final String VENTE_SQL = "SELECT {distinct} p.lg_PREENREGISTREMENT_ID as lgPREENREGISTREMENTID,p.str_REF as strREF,p.str_REF_TICKET as strREFTICKET,p.int_PRICE as intPRICE,p.int_CUST_PART as intCUSTPART,p.int_PRICE_REMISE as intPRICEREMISE,p.str_STATUT as strSTATUT,p.dt_CREATED as dtCREATED, p.dt_UPDATED as dtUPDATED,p.str_TYPE_VENTE as strTYPEVENTE,p.b_IS_AVOIR as avoir,p.b_IS_CANCEL as cancel,p.b_WITHOUT_BON as sansbon, p.lg_TYPE_VENTE_ID as lgTYPEVENTEID,p.copy as copy,"
             /*
              * Montant differe encore du sur la vente. Il vit dans t_preenregistrement_compte_client, une ligne par
@@ -3201,8 +3204,8 @@ public class SalesStatsServiceImpl implements SalesStatsService {
 
     private String buildPreVentesQuery(SalesStatsParams params) {
 
-        String query = PREVENTE_SQL.replace("{user_join}", "").replace("{debut_jour}",
-                util.vente.JourVente.debutSql(finGarde()));
+        String query = PREVENTE_SQL.replace("{user_join}", "").replace("{visible}",
+                util.vente.JourVente.visibleEnAttenteSql(finGarde()));
 
         /* parametres numerotes a la suite de ?1 (statuts), sans trou : Hibernate l'exige */
         int n = 2;

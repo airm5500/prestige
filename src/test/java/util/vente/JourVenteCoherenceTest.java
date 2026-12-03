@@ -121,4 +121,73 @@ class JourVenteCoherenceTest {
     private static LocalDateTime instant(Random r) {
         return LocalDateTime.of(2026, 1, 1, 0, 0).plusMinutes(r.nextInt(365 * 24 * 60));
     }
+
+    /**
+     * Retour du 03/12 : ventes en attente du 02/12 (12:30 à 17:53) encore listées jusque vers 1 h. À minuit, seules
+     * restent les ventes du jour et celle à cheval sur minuit.
+     */
+    @Test
+    void listeAMinuitRetour0312() {
+        LocalDateTime nuit = LocalDateTime.of(2026, 12, 3, 0, 30);
+        for (int[] hm : new int[][] { { 12, 30 }, { 16, 7 }, { 17, 14 }, { 17, 22 }, { 17, 35 }, { 17, 42 },
+                { 17, 53 } }) {
+            LocalDateTime v = LocalDateTime.of(2026, 12, 2, hm[0], hm[1]);
+            assertTrue(JourVente.duJour(v, nuit, G), "garde : toujours reprenable par son ticket");
+            assertFalse(JourVente.visibleEnAttente(v, null, nuit, G), v + " ne doit plus être listée à 00:30");
+            assertFalse(JourVente.visibleEnAttente(v, v.plusMinutes(3), nuit, G), "signal ancien");
+        }
+        /* à cheval : saisie encore ouverte à minuit (signal à 00:00:20), ou mise en attente à 23:59 */
+        LocalDateTime soir = LocalDateTime.of(2026, 12, 2, 23, 40);
+        assertTrue(JourVente.visibleEnAttente(soir, LocalDateTime.of(2026, 12, 3, 0, 0, 20), nuit, G));
+        assertTrue(JourVente.visibleEnAttente(LocalDateTime.of(2026, 12, 2, 23, 59), null, nuit, G));
+        assertTrue(JourVente.visibleEnAttente(LocalDateTime.of(2026, 12, 2, 23, 58), null, nuit, G), "borne : 2 min");
+        assertFalse(JourVente.visibleEnAttente(LocalDateTime.of(2026, 12, 2, 23, 57, 59), null, nuit, G));
+        /* après la garde, plus rien de la veille, même à cheval */
+        assertFalse(JourVente.visibleEnAttente(LocalDateTime.of(2026, 12, 2, 23, 59), null,
+                LocalDateTime.of(2026, 12, 3, 6, 10), G));
+        assertTrue(JourVente.visibleEnAttente(LocalDateTime.of(2026, 12, 3, 0, 5), null, nuit, G), "vente de la nuit");
+        assertEquals(" p.dt_UPDATED >= IF(CURTIME() < '06:10:00', CURDATE() - INTERVAL 1 DAY, CURDATE())"
+                + " AND (p.dt_UPDATED >= CURDATE() OR GREATEST(p.dt_UPDATED, COALESCE(p.saisie_signal, p.dt_UPDATED))"
+                + " >= CURDATE() - INTERVAL 120 SECOND) ", JourVente.visibleEnAttenteSql(G));
+    }
+
+    /**
+     * 50 000 cas (graine fixe) : visible = du jour de calendrier, ou de la veille pendant la garde avec une activité
+     * dans les 2 minutes avant minuit ou après ; visible implique duJour ; jamais l'avant-veille ; garde 00:00 = jour
+     * de calendrier seul.
+     */
+    @Test
+    void listeCasAuHasard() {
+        Random r = new Random(3_12L);
+        int cheval = 0, cachees = 0;
+        for (int i = 0; i < 50_000; i++) {
+            LocalTime fin = r.nextInt(5) == 0 ? LocalTime.MIDNIGHT : LocalTime.of(r.nextInt(24), r.nextInt(60));
+            LocalDateTime maintenant = instant(r);
+            LocalDateTime modif = maintenant.minusSeconds(r.nextInt(3 * 24 * 3600));
+            LocalDateTime signal = r.nextBoolean() ? null : modif.plusSeconds(r.nextInt(6 * 3600));
+            if (signal != null && signal.isAfter(maintenant)) {
+                signal = maintenant;
+            }
+            boolean vu = JourVente.visibleEnAttente(modif, signal, maintenant, fin);
+            LocalDateTime minuit = maintenant.toLocalDate().atStartOfDay();
+            LocalDateTime act = signal != null && signal.isAfter(modif) ? signal : modif;
+            boolean attendu = !modif.isBefore(minuit) || (JourVente.duJour(modif, maintenant, fin)
+                    && !act.isBefore(minuit.minusSeconds(JourVente.CHEVAL_SECONDES)));
+            assertEquals(attendu, vu, modif + " / " + signal + " / " + maintenant + " / " + fin);
+            if (vu) {
+                assertTrue(JourVente.duJour(modif, maintenant, fin));
+                assertFalse(modif.toLocalDate().isBefore(maintenant.toLocalDate().minusDays(1)));
+            }
+            if (fin.equals(LocalTime.MIDNIGHT)) {
+                assertEquals(modif.toLocalDate().equals(maintenant.toLocalDate()), vu);
+            }
+            if (vu && modif.isBefore(minuit)) {
+                cheval++;
+            }
+            if (!vu && JourVente.duJour(modif, maintenant, fin)) {
+                cachees++;
+            }
+        }
+        assertTrue(cheval > 50 && cachees > 500, cheval + " / " + cachees);
+    }
 }
