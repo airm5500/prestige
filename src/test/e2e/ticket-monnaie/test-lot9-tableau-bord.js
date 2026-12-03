@@ -256,12 +256,15 @@ function nettoyerTout() {
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
     try { nettoyerTout(); } catch (e) { ok('Nettoyage', false, e.message); }
-    try { O.nettoyerTout(); O.retirerClients(); } catch (e) { ok('Nettoyage du client et de son ticket', false, e.message); }
+    try { O.nettoyerTout(); } catch (e) { ok('Nettoyage du ticket du client', false, e.message); }
+    /* les ventes d'abord (elles renvoient au client), puis les clients */
     C.nettoyer();
+    try { O.retirerClients(); } catch (e) { ok('Nettoyage des clients', false, e.message); }
     nettoyerCaisse();
     ok('Données du test retirées, paramètres et disposition du tableau de bord remis', q("SELECT COUNT(*) FROM ticket_monnaie WHERE created_at >= '" + C.DEBUT + "'") === '0'
       && q("SELECT COUNT(*) FROM ticket_monnaie_mouvement WHERE created_at >= '" + C.DEBUT + "'") === '0'
       && q("SELECT COUNT(*) FROM t_role WHERE lg_ROLE_ID = '" + ROLE_C + "'") === '0'
+      && q("SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID IN ('" + O.X + "', '" + O.Y + "')") === '0'
       && q("SELECT IFNULL((SELECT txt_VALEUR FROM t_preference_utilisateur WHERE lg_USER_ID = '" + U + "' AND str_CLE = 'tableau-bord'), '#AUCUNE#')") === prefAvant
       && avantParams.every(([k, v]) => q("SELECT IFNULL(MAX(str_VALUE), '') FROM t_parameters WHERE str_KEY = '" + k + "'") === v), '');
     process.exit(C.bilan() ? 1 : 0);
