@@ -389,24 +389,25 @@ identique ; un test de non-régression le vérifie, avec un corps sans le champ.
 
 ## 5. Décisions à faire trancher par l'utilisateur
 
-Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune n'est présentée comme déjà décidée.**
+Section 17 du cahier, avec une proposition prudente pour chaque point. **Le 03/12, l'utilisateur a validé toutes les
+propositions** (D1, D3 à D9, D11, D14) ; D2, D10, D12 et D13 avaient été tranchées à part (voir chaque ligne).
 
 | # | Décision | Proposition prudente |
 |---|---|---|
-| D1 | Confirmation du bénéficiaire | Pas de code par téléphone au départ. Utilisation seulement sur un ticket rattaché au client sélectionné, et contrôle visuel du ticket papier (numéro saisi ou scanné) |
-| D2 | Plafonds avec autorisation d'un responsable | **Obligatoire** (§2.4 bis : 362 monnaies de plus d'un million, par erreur de frappe). Création au-delà de X F, remboursement au-delà de Y F : bouton « Approuver » d'un responsable, avec son compte (valeurs à fixer) |
-| D3 | Moyens de remboursement | Espèces seules |
-| D4 | Entre établissements | Non : même emplacement (`lg_EMPLACEMENT_ID`) |
-| D5 | Rattachement d'un ticket anonyme | Privilège responsable, motif obligatoire, historique ; jamais par le caissier seul |
-| D6 | Retours partiels | Pas de retour partiel touchant un ticket au premier palier : annulation totale seulement, sinon blocage avec régularisation responsable |
-| D7 | Conservation et expiration | Pas d'expiration automatique ; conservation sans limite |
-| D8 | Réservation | Aucune ; débit à la clôture (C9) |
-| D9 | Données personnelles | Identifiant de fiche par défaut ; nom et téléphone avec un privilège |
+| D1 | Confirmation du bénéficiaire | **Validé le 03/12.** Pas de code par téléphone au départ. Utilisation seulement sur un ticket rattaché au client sélectionné, et contrôle visuel du ticket papier (numéro saisi ou scanné) |
+| D2 | Plafonds avec autorisation d'un responsable | **Obligatoire** (§2.4 bis : 362 monnaies de plus d'un million, par erreur de frappe). Création au-delà de X F, remboursement au-delà de Y F : bouton « Approuver » d'un responsable, avec son compte. Plafond de création fixé le 02/12 à 1 000 F (§5 bis) |
+| D3 | Moyens de remboursement | **Validé le 03/12.** Espèces seules |
+| D4 | Entre établissements | **Validé le 03/12.** Non : même emplacement (`lg_EMPLACEMENT_ID`) |
+| D5 | Rattachement d'un ticket anonyme | **Validé le 03/12.** Privilège responsable, motif obligatoire, historique ; jamais par le caissier seul |
+| D6 | Retours partiels | **Validé le 03/12.** Pas de retour partiel touchant un ticket au premier palier : annulation totale seulement, sinon blocage avec régularisation responsable |
+| D7 | Conservation et expiration | **Validé le 03/12.** Pas d'expiration automatique ; conservation sans limite |
+| D8 | Réservation | **Validé le 03/12.** Aucune ; débit à la clôture (C9) |
+| D9 | Données personnelles | **Validé le 03/12.** Identifiant de fiche par défaut ; nom et téléphone avec un privilège |
 | D10 | Z par session ou par fenêtre, Z figé | **Décidé le 03/12 : fenêtre date-heure libre conservée**, contre-passations datées du jour, pas de Z figé dans ce chantier (C2, C3) |
-| D11 | Recette d'une vente réglée par ticket | Comme les points fidélité (relu, R2) : recette = net (5 000), colonne « Ticket monnaie » à part, espèces 3 650 ; CA = 5 000 |
+| D11 | Recette d'une vente réglée par ticket | **Validé le 03/12.** Comme les points fidélité (relu, R2) : recette = net (5 000), colonne « Ticket monnaie » à part, espèces 3 650 ; CA = 5 000 |
 | D12 | Règlement à trois modes | **Sans objet** (décision du 02/12) |
 | D13 | Ticket sur vente assurance ou liée | **Tranché le 02/12** : oui, sur la part client payée uniquement en espèces ; lot 3b, après le comptant |
-| D14 | Paramètre d'activation de la création | Le cahier ne règle que l'utilisation. Proposition : un second paramètre `KEY_TICKET_MONNAIE_CREATION_ACTIF`, à 0 par défaut, pour livrer sans rien activer en officine |
+| D14 | Paramètre d'activation de la création | **Validé le 03/12.** Le cahier ne règle que l'utilisation. Proposition : un second paramètre `KEY_TICKET_MONNAIE_CREATION_ACTIF`, à 0 par défaut, pour livrer sans rien activer en officine |
 
 ### 5 bis. Contrôle contre les malversations (demande de l'utilisateur, 02/12)
 
