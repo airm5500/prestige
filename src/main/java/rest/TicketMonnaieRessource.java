@@ -20,6 +20,7 @@ import javax.ws.rs.core.Response;
 import org.json.JSONException;
 import org.json.JSONObject;
 import rest.service.GenerateTicketService;
+import rest.service.ticketmonnaie.TicketMonnaieInventaireService;
 import rest.service.ticketmonnaie.TicketMonnaieService;
 
 /**
@@ -42,6 +43,7 @@ public class TicketMonnaieRessource {
     private static final Logger LOG = Logger.getLogger(TicketMonnaieRessource.class.getName());
     private static final String LIBELLE_REMBOURSER = "Ticket monnaie : rembourser";
     private static final String LIBELLE_CONSULTER = "Ticket monnaie : consulter";
+    private static final String LIBELLE_INVENTAIRE = "Ticket monnaie : valider l'inventaire";
 
     @Inject
     private HttpServletRequest servletRequest;
@@ -49,6 +51,8 @@ public class TicketMonnaieRessource {
     private TicketMonnaieService ticketMonnaieService;
     @EJB
     private GenerateTicketService generateTicketService;
+    @EJB
+    private TicketMonnaieInventaireService inventaireService;
 
     @GET
     @Path("{numero}")
@@ -207,6 +211,123 @@ public class TicketMonnaieRessource {
             return refus;
         }
         return SalesRessource.apercuTickets(() -> generateTicketService.apercuRemboursementTicketMonnaie(mouvementId));
+    }
+
+    /* ------------------------------ lot 5b : inventaire ------------------------------ */
+
+    private Response refusInventaire() {
+        return Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER, TicketMonnaieInventaireService.PRIVILEGE_INVENTAIRE);
+    }
+
+    private static Response json(JSONObject j) {
+        return Response.ok().entity(j.toString()).build();
+    }
+
+    private static final String INTROUVABLE = "Inventaire introuvable dans cette pharmacie.";
+
+    /** Lot 5b : l'inventaire au jour donne (aaaa-mm-jj, aujourd'hui par defaut) : fige s'il est valide. */
+    @GET
+    @Path("inventaire")
+    public Response inventaire(@QueryParam("jour") String jour) throws JSONException {
+        Response refus = refusInventaire();
+        if (refus != null) {
+            return refus;
+        }
+        LocalDate j;
+        try {
+            j = jour == null || jour.isEmpty() ? LocalDate.now() : LocalDate.parse(jour.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return json(new JSONObject().put("success", false).put("msg", "Date invalide."));
+        }
+        return json(inventaireService.consulter(Droits.utilisateur(servletRequest), j).put("peutValider",
+                Droits.a(servletRequest, TicketMonnaieInventaireService.PRIVILEGE_INVENTAIRE)));
+    }
+
+    /** Lot 5b : validation par le controleur ; corps {jour, encours}, en-tete X-Client-Ref. */
+    @POST
+    @Path("inventaires")
+    public Response validerInventaire(@HeaderParam("X-Client-Ref") String cle, String corps) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_INVENTAIRE,
+                TicketMonnaieInventaireService.PRIVILEGE_INVENTAIRE);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in;
+        LocalDate j;
+        try {
+            in = new JSONObject(corps == null || corps.isEmpty() ? "{}" : corps);
+            j = LocalDate.parse(in.optString("jour", "").trim());
+        } catch (JSONException | java.time.format.DateTimeParseException e) {
+            return json(new JSONObject().put("success", false).put("msg", "Date invalide."));
+        }
+        TUser user = Droits.utilisateur(servletRequest);
+        JSONObject r;
+        try {
+            r = inventaireService.valider(user, j, montant(in.opt("encours")), cle);
+        } catch (EJBException e) {
+            // deux validations en meme temps : la seconde bute sur la cle unique (jour ou reference)
+            String deja = cle == null ? null : inventaireService.parCle("INV-" + cle.trim());
+            if (deja != null) {
+                r = inventaireService.lire(user, deja).put("rejoue", true);
+            } else {
+                boolean existe = inventaireService.existe(user, j);
+                if (!existe) {
+                    LOG.log(Level.SEVERE, "Validation de l'inventaire des tickets monnaie", e);
+                }
+                r = new JSONObject().put("success", false).put("msg", existe ? TicketMonnaieInventaireService.REFUS_DEJA
+                        : "L'inventaire n'a pas été validé : recalculez puis réessayez.");
+            }
+        }
+        return json(r.put("peutValider", true));
+    }
+
+    @GET
+    @Path("inventaires")
+    public Response inventaires() throws JSONException {
+        Response refus = refusInventaire();
+        if (refus != null) {
+            return refus;
+        }
+        return json(inventaireService.historique(Droits.utilisateur(servletRequest)));
+    }
+
+    @GET
+    @Path("inventaires/{id}")
+    public Response inventaireValide(@PathParam("id") String id) throws JSONException {
+        Response refus = refusInventaire();
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject r = inventaireService.lire(Droits.utilisateur(servletRequest), id);
+        return json(r == null ? new JSONObject().put("success", false).put("msg", INTROUVABLE)
+                : r.put("peutValider", Droits.a(servletRequest, TicketMonnaieInventaireService.PRIVILEGE_INVENTAIRE)));
+    }
+
+    @POST
+    @Path("inventaires/{id}/impression")
+    public Response imprimerInventaire(@PathParam("id") String id) throws JSONException {
+        Response refus = refusInventaire();
+        if (refus != null) {
+            return refus;
+        }
+        if (inventaireService.lire(Droits.utilisateur(servletRequest), id) == null) {
+            return json(new JSONObject().put("success", false).put("msg", INTROUVABLE));
+        }
+        return json(generateTicketService.imprimerInventaireTicketMonnaie(id));
+    }
+
+    @GET
+    @Path("inventaires/{id}/apercu")
+    public Response apercuInventaire(@PathParam("id") String id) throws JSONException {
+        Response refus = refusInventaire();
+        if (refus != null) {
+            return refus;
+        }
+        if (inventaireService.lire(Droits.utilisateur(servletRequest), id) == null) {
+            return json(new JSONObject().put("success", false).put("msg", INTROUVABLE));
+        }
+        return SalesRessource.apercuTickets(() -> generateTicketService.apercuInventaireTicketMonnaie(id));
     }
 
     /** Montant entier seulement : 1500 ou "1500" ; 12.5, "abc" ou absent donnent null (refuse). */

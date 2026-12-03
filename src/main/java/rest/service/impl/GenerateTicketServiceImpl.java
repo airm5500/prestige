@@ -240,6 +240,95 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         return apercu(() -> reimprimerTicketMonnaie(numero));
     }
 
+    @Override
+    public JSONObject imprimerInventaireTicketMonnaie(String inventaireId) throws JSONException {
+        try {
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.VENTE);
+            }
+            TUser auteur = sessionHelperService.getCurrentUser();
+            if (!imprimerInventaire(inventaireId, printService, findImprimanteByName(printService), findOfficine(),
+                    auteur == null ? null : auteur.getLgEMPLACEMENTID())) {
+                return new JSONObject().put("success", false).put("msg", "Inventaire introuvable.");
+            }
+            return new JSONObject().put("success", true);
+        } catch (PrinterException e) {
+            LOG.log(Level.SEVERE, "Impression de l'inventaire des tickets monnaie", e);
+            return new JSONObject().put("success", false).put("msg", "L'inventaire n'a pas pu être imprimé.");
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuInventaireTicketMonnaie(String inventaireId)
+            throws JSONException {
+        return apercu(() -> imprimerInventaireTicketMonnaie(inventaireId));
+    }
+
+    /** Libelles de l'inventaire imprime (lot 5b), relus par les tests de rapprochement. */
+    static final String LIGNE_INVENTAIRE_ENCOURS = "Encours";
+    static final String LIGNE_INVENTAIRE_NOMBRE = "Tickets en cours";
+
+    /**
+     * Inventaire valide des tickets monnaie : en-tete, decomposition depuis l'inventaire precedent, une ligne par
+     * ticket (numero et solde), nombre d'alertes. Ne lit que les tables de l'inventaire fige : la reimpression est
+     * identique, meme apres de nouveaux mouvements.
+     */
+    private boolean imprimerInventaire(String inventaireId, PrintService printService, TImprimante imprimante,
+            TOfficine officine, TEmplacement te) throws PrinterException {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = getEntityManager().createNativeQuery("SELECT DATE_FORMAT(i.jour, '%d/%m/%Y'),"
+                + " DATE_FORMAT(i.arrete_le, '%d/%m/%Y %H:%i'), i.nombre, i.encours, i.encours_precedent, i.creations,"
+                + " i.utilisations, i.remboursements, i.corrections, i.annulations, i.alertes,"
+                + " CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME), i.created_at"
+                + " FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+                + " WHERE i.id = ?1").setParameter(1, inventaireId).getResultList();
+        if (l.isEmpty()) {
+            return false;
+        }
+        Object[] r = l.get(0);
+        java.util.function.Function<Object, String> f = v -> DateConverter.amountFormat(((Number) v).intValue()) + " F";
+        List<String> datas = new ArrayList<>();
+        datas.add("Inventaire au: ;" + r[0] + "; ");
+        datas.add("Arrêté à: ;" + r[1] + "; ");
+        if (r[11] != null) {
+            datas.add("Contrôleur: ;" + r[11] + "; ");
+        }
+        datas.add("Encours précédent: ;" + f.apply(r[4]) + "; ");
+        datas.add("Créés: ;+" + f.apply(r[5]) + "; ");
+        datas.add("Utilisés: ;-" + f.apply(r[6]) + "; ");
+        datas.add("Remboursés: ;-" + f.apply(r[7]) + "; ");
+        datas.add("Corrections: ;" + (((Number) r[8]).longValue() < 0 ? "" : "+") + f.apply(r[8]) + "; ");
+        datas.add("Annulations: ;-" + f.apply(r[9]) + "; ");
+        datas.add(LIGNE_INVENTAIRE_ENCOURS + ": ;" + f.apply(r[3]) + "; ");
+        datas.add(LIGNE_INVENTAIRE_NOMBRE + ": ;" + ((Number) r[2]).intValue() + "; ");
+        @SuppressWarnings("unchecked")
+        List<Object[]> lignes = getEntityManager()
+                .createNativeQuery("SELECT numero, solde, alertes"
+                        + " FROM ticket_monnaie_inventaire_ligne WHERE inventaire_id = ?1 ORDER BY rang")
+                .setParameter(1, inventaireId).getResultList();
+        for (Object[] x : lignes) {
+            datas.add(x[0] + (x[2] == null ? "" : " (!)") + ": ;" + f.apply(x[1]) + "; ");
+        }
+        int alertes = r[10] == null ? 0 : new org.json.JSONArray(r[10].toString()).length();
+        datas.add("Alertes: ;" + alertes + "; ");
+        ImpressionServiceImpl imp = nouvelImprimeur();
+        imp.setOTImprimante(imprimante);
+        imp.setEmplacement(te);
+        imp.setOfficine(officine);
+        imp.setService(printService);
+        imp.setTypeTicket(Constant.ACTION_OTHER);
+        brancherModele(imp, ModeleTicket.MOUVEMENT_CAISSE, printService);
+        imp.setShowCodeBar(false);
+        imp.setOperation(r[12] instanceof Date ? (Date) r[12] : new Date());
+        imp.setIntBegin(0);
+        imp.setTitle("Inventaire tickets monnaie");
+        imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), null);
+        imp.printTicketVente(1);
+        return true;
+    }
+
     /** Libelles du justificatif de remboursement (lot 4), relus par les tests de rapprochement. */
     static final String LIGNE_REMBOURSE = "Remboursé";
     static final String LIGNE_NOUVEAU_SOLDE = "Nouveau solde";

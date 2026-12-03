@@ -13,6 +13,10 @@
  * Lot 5 : onglet « Liste » (periode Du / Au par date de creation ou de mouvement, filtres sur les mouvements Tous,
  * Reglement vente, Hors reglement vente, etat, debut du numero ; totaux ; pagination) ; un clic sur une ligne ouvre le
  * ticket dans l'onglet « Ticket », qui reste l'onglet d'ouverture (guichet) ; « Réimprimer le ticket » (DUPLICATA).
+ * Lot 5b : onglet « Inventaire » : encours des tickets en cours a une date, decomposition depuis l'inventaire precedent,
+ * alertes (a verifier, pas des preuves), historique. « Valider l'inventaire » (droit P_TICKET_MONNAIE_INVENTAIRE) :
+ * confirmation dans le bouton ; l'encours affiche est renvoye au serveur, qui refuse s'il a change. Un inventaire valide
+ * est fige et se reimprime a l'identique. Une seule date (« au ») : un inventaire est un arrete, pas une periode.
  */
 Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
     extend: 'Ext.tab.Panel',
@@ -44,6 +48,9 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                 }
             }
         });
+        me.inventaire = Ext.create('Ext.data.Store', {fields: ['numero', 'le', 'initial', 'solde', 'alertes'], data: []});
+        me.inventaireAlertes = Ext.create('Ext.data.Store', {fields: ['type', 'libelle', 'sujet', 'detail'], data: []});
+        me.inventaires = Ext.create('Ext.data.Store', {fields: ['id', 'jour', 'arrete', 'nombre', 'encours', 'controleur', 'valideLe'], data: []});
         var montant = function (texte, champ, largeur) {
             return {text: texte, dataIndex: champ, width: largeur || 95, align: 'right', renderer: function (v) {
                     return me.f(v);
@@ -164,6 +171,59 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                             listeners: {itemclick: function (g, rec) {
                                     me.ouvrirTicket(rec.get('numero'));
                                 }}}]
+                }, {
+                    title: 'Inventaire', itemId: 'tmOngletInventaire', layout: 'border',
+                    dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'tmBarreInventaire', items: [
+                                {xtype: 'datefield', itemId: 'tmInvDate', fieldLabel: 'Inventaire au', labelWidth: 80, width: 190, format: 'd/m/Y',
+                                    value: aujourdhui, maxValue: aujourdhui, listeners: {
+                                        select: function () {
+                                            me.calculerInventaire();
+                                        },
+                                        specialkey: function (f, e) {
+                                            if (e.getKey() === e.ENTER) {
+                                                me.calculerInventaire();
+                                            }
+                                        }}},
+                                {xtype: 'button', itemId: 'tmInvCalculer', text: 'Calculer', iconCls: 'searchicon', cls: 'ordo-btn-primaire', handler: function () {
+                                        me.calculerInventaire();
+                                    }},
+                                '-',
+                                {xtype: 'button', itemId: 'tmInvValider', text: "Valider l'inventaire", cls: 'ordo-btn-primaire', hidden: true, handler: function () {
+                                        me.validerInventaire();
+                                    }},
+                                {xtype: 'button', itemId: 'tmInvAnnuler', text: 'Annuler (Échap)', cls: 'ordo-btn', hidden: true, handler: function () {
+                                        me.annulerInventaire();
+                                    }},
+                                {xtype: 'button', itemId: 'tmInvImprimer', text: "Imprimer l'inventaire", iconCls: 'printable', cls: 'ordo-btn', hidden: true, handler: function () {
+                                        me.imprimerInventaire();
+                                    }}
+                            ]}],
+                    items: [{region: 'north', xtype: 'container', padding: '6 10 4 10', items: [
+                                {xtype: 'component', itemId: 'tmInvResume', html: ''},
+                                {xtype: 'component', itemId: 'tmInvMessage', html: ''}]},
+                        {region: 'center', xtype: 'gridpanel', itemId: 'tmInvGrille', store: me.inventaire, columns: [
+                                {text: 'N°', dataIndex: 'numero', width: 120},
+                                {text: 'Créé le', dataIndex: 'le', width: 120},
+                                montant('Initial', 'initial'), montant('Solde', 'solde'),
+                                {text: 'Alertes', dataIndex: 'alertes', flex: 1, renderer: function (v) {
+                                        return v ? '<span style="color:#b45309">' + me.e(v) + '</span>' : '';
+                                    }}]},
+                        {region: 'east', width: 420, split: true, layout: {type: 'vbox', align: 'stretch'}, items: [
+                                {xtype: 'gridpanel', itemId: 'tmInvAlertes', title: 'Alertes (à vérifier, ce ne sont pas des preuves)', flex: 1,
+                                    store: me.inventaireAlertes, columns: [
+                                        {text: 'Alerte', dataIndex: 'libelle', width: 150},
+                                        {text: 'Ticket ou caissier', dataIndex: 'sujet', width: 110},
+                                        {text: 'Détail', dataIndex: 'detail', flex: 1}]},
+                                {xtype: 'gridpanel', itemId: 'tmInvHistorique', title: 'Inventaires validés', flex: 1, store: me.inventaires, columns: [
+                                        {text: 'Au', dataIndex: 'jour', width: 85, renderer: function (v) {
+                                                return v ? v.split('-').reverse().join('/') : '';
+                                            }},
+                                        {text: 'Tickets', dataIndex: 'nombre', width: 60, align: 'right'},
+                                        montant('Encours', 'encours'),
+                                        {text: 'Contrôleur', dataIndex: 'controleur', flex: 1}],
+                                    listeners: {itemclick: function (g, rec) {
+                                            me.ouvrirInventaire(rec.get('id'));
+                                        }}}]}]
                 }]
         });
         me.callParent(arguments);
@@ -171,6 +231,10 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
             if (onglet.itemId === 'tmOngletListe' && !me.listeChargee) {
                 me.listeChargee = true;
                 me.chargerListe();
+            }
+            if (onglet.itemId === 'tmOngletInventaire' && !me.inventaireCharge) {
+                me.inventaireCharge = true;
+                me.calculerInventaire();
             }
         });
         me.on('afterrender', function () {
@@ -450,6 +514,152 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                 }
                 me.message(texte, true);
                 me.down('#tmApres').show();
+            }
+        });
+    },
+
+    /* ---------------- lot 5b : inventaire ---------------- */
+
+    messageInventaire: function (texte, couleur) {
+        this.down('#tmInvMessage').update(texte ? '<div class="tm-inv-message" style="font-weight:bold;color:' + (couleur || '#b91c1c')
+                + '">' + this.e(texte) + '</div>' : '');
+    },
+
+    calculerInventaire: function () {
+        var me = this, d = me.down('#tmInvDate').getValue();
+        me.annulerInventaire();
+        me.messageInventaire('');
+        if (!d) {
+            me.messageInventaire('Choisissez la date de l\'inventaire.');
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/tickets-monnaie/inventaire', params: {jour: Ext.Date.format(d, 'Y-m-d')}, timeout: 60000,
+            success: function (r) {
+                me.afficherInventaire(Ext.JSON.decode(r.responseText, true) || {});
+            },
+            failure: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                me.messageInventaire(o.msg || 'Inventaire indisponible (connexion).');
+            }
+        });
+        me.chargerInventaires();
+    },
+
+    chargerInventaires: function () {
+        var me = this;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/tickets-monnaie/inventaires', timeout: 60000,
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                me.inventaires.loadData(o.data || []);
+            }
+        });
+    },
+
+    ouvrirInventaire: function (id) {
+        var me = this;
+        me.annulerInventaire();
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/tickets-monnaie/inventaires/' + encodeURIComponent(id), timeout: 60000,
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                if (o.success) {
+                    me.down('#tmInvDate').setValue(Ext.Date.parse(o.jour, 'Y-m-d'));
+                }
+                me.afficherInventaire(o);
+            }
+        });
+    },
+
+    afficherInventaire: function (o) {
+        var me = this, jour = o.jour ? o.jour.split('-').reverse().join('/') : '';
+        me.inv = o.success ? o : null;
+        me.inventaire.loadData(o.success ? o.lignes || [] : []);
+        me.inventaireAlertes.loadData(o.success ? o.alertes || [] : []);
+        me.down('#tmInvImprimer').setVisible(!!(o.success && o.valide));
+        me.down('#tmInvValider').setVisible(!!(o.success && !o.valide && o.validable && o.peutValider));
+        if (!o.success) {
+            me.down('#tmInvResume').update('');
+            me.messageInventaire(o.msg || 'Inventaire indisponible.');
+            return;
+        }
+        var signe = function (v) {
+            return (v < 0 ? '- ' : '+ ') + me.f(Math.abs(v));
+        };
+        me.down('#tmInvResume').update('<div class="tm-inv-resume" style="font-size:13px;line-height:1.6">'
+                + '<div><b>Inventaire au ' + me.e(jour) + '</b> — arrêté à ' + me.e(o.arrete) + ' — '
+                + (o.valide ? '<b style="color:#15803d">validé le ' + me.e(o.valideLe) + ' par ' + me.e(o.controleur) + '</b>'
+                        : '<span style="color:#b45309">non validé</span>') + '</div>'
+                + '<div>' + (o.precedent ? 'Inventaire précédent (' + me.e(o.precedent.jour.split('-').reverse().join('/')) + ') : ' : 'Aucun inventaire précédent : ')
+                + me.f(o.encoursPrecedent) + ' &nbsp; créés ' + signe(o.creations) + ' &nbsp; utilisés ' + signe(-o.utilisations)
+                + ' &nbsp; remboursés ' + signe(-o.remboursements) + ' &nbsp; corrections ' + signe(o.corrections)
+                + ' &nbsp; annulations ' + signe(-o.annulations) + '</div>'
+                + '<div>Encours : <b class="tm-inv-encours">' + me.f(o.encours) + '</b> — ' + o.nombre + ' ticket(s) en cours — '
+                + (o.alertes || []).length + ' alerte(s)</div></div>');
+        if (!o.valide && !o.validable && o.motif) {
+            me.messageInventaire(o.motif, '#6b7280');
+        } else if (!o.valide && o.validable && !o.peutValider) {
+            me.messageInventaire('Validation réservée au contrôleur (droit « Ticket monnaie : valider l\'inventaire »).', '#6b7280');
+        }
+        me.annulerInventaire();
+    },
+
+    annulerInventaire: function () {
+        var me = this, b = me.down('#tmInvValider');
+        me.confirmationInv = false;
+        me.cleInv = null;
+        if (b) {
+            b.setText(me.inv && !me.inv.valide ? "Valider l'inventaire (" + me.f(me.inv.encours) + ')' : "Valider l'inventaire");
+            me.down('#tmInvAnnuler').hide();
+        }
+    },
+
+    /* premier clic : la question dans le bouton ; second clic : la validation */
+    validerInventaire: function () {
+        var me = this, o = me.inv;
+        if (!o || o.valide || me.enCoursInv) {
+            return;
+        }
+        if (!me.confirmationInv) {
+            me.confirmationInv = true;
+            me.cleInv = 'inv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+            me.down('#tmInvValider').setText("Confirmer l'inventaire de " + me.f(o.encours) + ' (' + o.nombre + ' ticket(s)) ?');
+            me.down('#tmInvAnnuler').show();
+            me.messageInventaire('');
+            return;
+        }
+        me.enCoursInv = true;
+        me.down('#tmInvValider').disable();
+        Ext.Ajax.request({
+            method: 'POST', url: '../api/v1/tickets-monnaie/inventaires', headers: {'X-Client-Ref': me.cleInv}, timeout: 60000,
+            jsonData: {jour: o.jour, encours: o.encours},
+            callback: function (opt, ok, r) {
+                var rep = Ext.JSON.decode(r.responseText, true) || {};
+                me.enCoursInv = false;
+                me.down('#tmInvValider').enable();
+                if (!rep.success) {
+                    me.annulerInventaire();
+                    me.messageInventaire(rep.msg || "L'inventaire n'a pas été validé (connexion) : recalculez.");
+                    return;
+                }
+                me.afficherInventaire(rep);
+                me.messageInventaire('Inventaire validé : ' + me.f(rep.encours) + ', ' + rep.nombre + ' ticket(s).', '#15803d');
+                me.chargerInventaires();
+            }
+        });
+    },
+
+    imprimerInventaire: function () {
+        var me = this;
+        if (!me.inv || !me.inv.valide) {
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'POST', url: '../api/v1/tickets-monnaie/inventaires/' + encodeURIComponent(me.inv.id) + '/impression', timeout: 60000,
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                me.messageInventaire(o.success ? 'Inventaire imprimé.' : o.msg || "L'inventaire n'a pas pu être imprimé.", o.success ? '#15803d' : '#b45309');
             }
         });
     },

@@ -102,6 +102,11 @@ public interface GenerateTicketService {
     /** Meme ticket, construit sans impression ni trace. */
     List<rest.service.ticket.TicketDocument> apercuTicketMonnaie(String numero) throws JSONException;
 
+    /** Lot 5b : inventaire valide des tickets monnaie, relu tel qu'il a ete fige (identique a chaque impression). */
+    JSONObject imprimerInventaireTicketMonnaie(String inventaireId) throws JSONException;
+
+    List<rest.service.ticket.TicketDocument> apercuInventaireTicketMonnaie(String inventaireId) throws JSONException;
+
     /** Ticket monnaie, lot 4 : justificatif d'un remboursement (ORIGINAL, puis DUPLICATA). */
     JSONObject imprimerRemboursementTicketMonnaie(String mouvementId) throws JSONException;
 
