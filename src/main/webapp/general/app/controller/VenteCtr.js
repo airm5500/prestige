@@ -2280,7 +2280,28 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (masque && Ext.isObject(masque)) {
                 masque.disabled = me.modeEffet() !== 'actuel';
             }
+            /* retour du 03/12 (video 11:53) : sans voile, la liste rouverte vide au depart de la recherche affichait
+             * « Pas de donnees trouvees » avant la reponse ; le texte vide est retire pendant la recherche */
+            if (liste && me.modeEffet() !== 'actuel') {
+                if (liste.vpTexteVide === undefined) {
+                    liste.vpTexteVide = liste.emptyText;
+                }
+                liste.emptyText = '';
+                if (!store.getCount() && liste.rendered && liste.refresh) {
+                    liste.refresh();
+                }
+            }
         }, me, {priority: 1000});
+        /* a la reponse : le texte vide revient (aucun resultat reel = « Pas de donnees trouvees ») */
+        store.on('load', function () {
+            const liste = combo.picker;
+            if (liste && liste.vpTexteVide !== undefined) {
+                liste.emptyText = liste.vpTexteVide;
+                if (!store.getCount() && liste.rendered && liste.refresh) {
+                    liste.refresh();
+                }
+            }
+        }, me);
         /* retour du 03/12 (decision : vider la liste) : la recherche ne part qu'apres une pause de frappe ; jusque-la,
          * la liste ouverte montrait les resultats de la recherche precedente, encore selectionnables (une Entree
          * pouvait prendre l'ancien produit). Hors « actuel », la liste est videe des que le texte tape change : une
@@ -2296,7 +2317,19 @@ Ext.define('testextjs.controller.VenteCtr', {
                     return;
                 }
                 if (String(combo.getRawValue() || '') !== String(combo.lastQuery || '')) {
+                    const liste = combo.picker;
+                    if (liste) {
+                        if (liste.vpTexteVide === undefined) {
+                            liste.vpTexteVide = liste.emptyText;
+                        }
+                        liste.emptyText = '';
+                    }
                     store.removeAll();
+                    /* retour du 03/12 (video 11:53) : liste vide ouverte = « Pas de donnees trouvees » affiche a tort
+                     * pendant la recherche ; on la ferme, elle se rouvre sur les nouveaux resultats */
+                    if (combo.isExpanded) {
+                        combo.collapse();
+                    }
                 }
             });
         };

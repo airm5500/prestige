@@ -47,7 +47,10 @@ const visibles = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.
       await p.keyboard.type(cles[1], { delay: 30 });
       const vus = [];
       const t0 = Date.now();
-      while (Date.now() - t0 < 1200) { vus.push(...(await visibles(p))); await p.waitForTimeout(60); }
+      let videAffiche = 0;
+      const texteVide = () => p.evaluate(() => Array.from(document.querySelectorAll('.x-boundlist'))
+        .some((e) => e.offsetParent !== null && /Pas de donn/i.test(e.textContent)));
+      while (Date.now() - t0 < 1200) { vus.push(...(await visibles(p))); if (await texteVide()) { videAffiche++; } await p.waitForTimeout(60); }
       const anciens = vus.filter((t) => t.indexOf(cles[0]) >= 0);
       await p.waitForFunction((c) => Array.from(document.querySelectorAll('.x-boundlist-item, .x-boundlist .x-grid-row'))
         .some((e) => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden' && e.textContent.indexOf(c) >= 0), cles[1], { timeout: 30000 }).catch(() => {});
@@ -59,6 +62,7 @@ const visibles = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.
       } else {
         ok(`[${mode}] seconde recherche : aucun résultat de la recherche précédente visible pendant l'attente`, anciens.length === 0, JSON.stringify(anciens.slice(0, 3)));
       }
+      ok(`[${mode}] seconde recherche : « Pas de données trouvées » jamais affiché pendant l'attente`, videAffiche === 0, 'relevés : ' + videAffiche);
       ok(`[${mode}] seconde recherche : la liste montre le second article (libellé = base)`, finale.some((t) => t.indexOf(cles[1]) >= 0), JSON.stringify(finale.slice(0, 3)));
       /* fleche bas dans la liste ouverte : la liste n'est pas videe */
       const avantFleche = (await visibles(p)).length;
@@ -66,6 +70,15 @@ const visibles = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.
       await p.waitForTimeout(300);
       const apresFleche = (await visibles(p)).length;
       ok(`[${mode}] flèche bas : la liste garde ses lignes`, avantFleche > 0 && apresFleche === avantFleche, avantFleche + ' -> ' + apresFleche);
+      await p.keyboard.press('Escape');
+
+      /* recherche sans resultat : « Pas de donnees trouvees » reste affiche a la reponse */
+      await vues.cliquer(p, L.CHAMP_PRODUIT);
+      await p.keyboard.press('Control+A');
+      await p.keyboard.type('ZQXWZQXW', { delay: 30 });
+      const aucun = await p.waitForFunction(() => Array.from(document.querySelectorAll('.x-boundlist'))
+        .some((e) => e.offsetParent !== null && /Pas de donn/i.test(e.textContent)), null, { timeout: 15000 }).then(() => true).catch(() => false);
+      ok(`[${mode}] recherche sans résultat : « Pas de données trouvées » affiché à la réponse`, aucun, String(aucun));
       await p.keyboard.press('Escape');
 
       /* Entree pendant la pause de frappe : le premier article, seul dans la liste, ne doit pas etre pris a la place
