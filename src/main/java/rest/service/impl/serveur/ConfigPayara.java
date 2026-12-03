@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.apache.commons.lang3.StringUtils;
 import rest.service.impl.serveur.ReglagesServeur.Niveau;
 import rest.service.impl.serveur.ReglagesServeur.Reglage;
 
@@ -53,8 +54,15 @@ public final class ConfigPayara {
 
     /** Valeur d'une propriete du pool (url, serverName, socketTimeout...), ou null si absente. */
     private static String propriete(String corps, String nom) {
-        Matcher m = Pattern.compile("<property name=\"" + Pattern.quote(nom) + "\" value=\"([^\"]*)\"").matcher(corps);
-        return m.find() ? m.group(1) : null;
+        /* nom sans distinction de casse, attributs dans n'importe quel ordre (pontmain, 03/12) */
+        Matcher m = Pattern
+                .compile("<property\\b[^>]*\\sname=\"" + Pattern.quote(nom) + "\"[^>]*>", Pattern.CASE_INSENSITIVE)
+                .matcher(corps);
+        if (!m.find()) {
+            return null;
+        }
+        Matcher v = Pattern.compile("\\svalue=\"([^\"]*)\"").matcher(m.group());
+        return v.find() ? v.group(1).replace("&amp;", "&") : null;
     }
 
     /** Commande qui regle le pool sur un poste (dossier outils/officine de Prestige, PowerShell en administrateur). */
@@ -126,10 +134,12 @@ public final class ConfigPayara {
                 c.poolIntervalle = entier(attribut(b, "connection-creation-retry-interval-in-seconds"), 10);
                 int finPool = xml.indexOf("</jdbc-connection-pool>", p.start());
                 String corps = finPool < 0 ? "" : xml.substring(p.start(), finPool);
-                Matcher u = Pattern.compile("<property name=\"(?:url|URL)\" value=\"([^\"]*)\"").matcher(corps);
-                c.poolUrl = u.find() ? u.group(1).replace("&amp;", "&") : "";
-                Matcher n = Pattern.compile("<property name=\"serverName\" value=\"([^\"]*)\"").matcher(corps);
-                c.poolHote = !c.poolUrl.isEmpty() ? hoteBase(c.poolUrl) : n.find() ? n.group(1).trim() : "";
+                c.poolUrl = StringUtils.defaultString(propriete(corps, "url"));
+                /*
+                 * meme lecture que la sauvegarde et la reparation du pool (pontmain, 03/12 : ServerName, ordre libre)
+                 */
+                rest.service.impl.sauvegarde.PoolMariaDb lu = rest.service.impl.sauvegarde.PoolMariaDb.lire(xml);
+                c.poolHote = lu != null && lu.adresseLue ? lu.hote : "";
                 c.poolDelaiConnexionMs = entier(propriete(corps, "connectTimeout"), 0);
                 c.poolDelaiLectureMs = entier(propriete(corps, "socketTimeout"), 0);
                 c.poolMaintien = "true".equalsIgnoreCase(propriete(corps, "tcpKeepAlive"));

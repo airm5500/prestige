@@ -182,6 +182,8 @@ public class SupportWatchdog {
             m.requetes = enCours.size();
             Long connexions = vie.statutMariadb("Threads_connected");
             m.bddConnexions = connexions == null ? null : connexions.intValue();
+            m.bddTcpMs = TrajetBase.tcpVersLaBaseMs();
+            m.bddRequeteMs = TrajetBase.medianeMs(vie::allerRetourMs);
             // exploitation du 14/11, S2 : un interblocage est refait une fois ; la purge n'a plus lieu a chaque releve
             if (!vie.mesurer(hote, m) && !vie.mesurer(hote, m)) {
                 LOG.info("Releve de sante perdu : interblocage MariaDB repete");

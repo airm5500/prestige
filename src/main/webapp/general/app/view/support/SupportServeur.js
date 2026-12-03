@@ -125,13 +125,20 @@ Ext.define('testextjs.view.support.SupportServeur', {
     ongletEtat: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {fields: ['quand', {name: 'memoirePct', type: 'float'}, {name: 'cpuMachine', type: 'float'},
-                {name: 'cpuServeur', type: 'float'}, {name: 'filsHttp', type: 'int'}, {name: 'bddConnexions', type: 'int'}], data: []});
+                {name: 'cpuServeur', type: 'float'}, {name: 'filsHttp', type: 'int'}, {name: 'bddConnexions', type: 'int'},
+                'hote', {name: 'bddTcpMs', useNull: true}, {name: 'bddRequeteMs', useNull: true}], data: []});
         return {
             title: 'État', itemId: 'ongletEtat', iconCls: 'fa fa-heartbeat', layout: {type: 'vbox', align: 'stretch'}, autoScroll: true,
             mesures: store,
             tbar: [{text: 'Actualiser', iconCls: 'fa fa-refresh', handler: function () {
                         me.chargerEtat();
-                    }}, {xtype: 'checkbox', itemId: 'auto', boxLabel: 'Actualisation automatique (15 s)', checked: true, margin: '0 0 0 10'},
+                    }},
+                /* pontmain (03/12) : un poste a la fois sur les courbes (ce poste par defaut) */
+                {xtype: 'combobox', itemId: 'posteMesures', fieldLabel: 'Poste', labelWidth: 40, width: 280, editable: false, queryMode: 'local', margin: '0 0 0 10',
+                    displayField: 't', valueField: 'v', store: Ext.create('Ext.data.Store', {fields: ['v', 't'], data: []}), listeners: {select: function () {
+                            me.chargerEtat();
+                        }}},
+                {xtype: 'checkbox', itemId: 'auto', boxLabel: 'Actualisation automatique (15 s)', checked: true, margin: '0 0 0 10'},
                 {xtype: 'tbtext', itemId: 'heure', text: ''}, '->', {xtype: 'tbtext', itemId: 'machine', text: ''}],
             items: [
                 {xtype: 'component', itemId: 'cause', html: ''},
@@ -181,22 +188,35 @@ Ext.define('testextjs.view.support.SupportServeur', {
                             + (pool.reparationsDepuisDemarrage ? ' · ' + pool.reparationsDepuisDemarrage + ' réparation(s)' : ''),
                             r.poolMs < 0 ? 'alerte' : r.poolMs > 500 ? 'attention' : '')
                     + me.tuile('Connexions à la base', me.nombre(r.bddConnexions), me.nombre(r.bddActives) + ' actives (tous postes)')
+                    + me.tuile('Trajet vers la base', r.bddTcpMs === null || r.bddTcpMs === undefined ? 'Injoignable' : (Math.round(r.bddTcpMs * 10) / 10) + ' ms',
+                            'requête ' + (r.bddRequeteMs === null || r.bddRequeteMs === undefined ? '—' : (Math.round(r.bddRequeteMs * 10) / 10) + ' ms')
+                            + ' · ' + me.esc(r.bddCible || ''),
+                            r.bddTcpMs === null || r.bddTcpMs === undefined ? 'alerte' : r.bddTcpMs > 20 || r.bddRequeteMs > 50 ? 'attention' : '')
                     + me.tuile('Interblocages (base)', me.nombre(r.bddInterblocages), 'depuis le démarrage de MariaDB', r.bddInterblocages > 0 ? 'attention' : '')
                     + '</div>');
             var c = r.derniereCause;
             o.down('#cause').update(c ? '<div class="srv-cause ' + me.esc(c.niveau) + '"><b><i class="fa fa-exclamation-triangle"></i> Dernier arrêt brutal : '
                     + me.esc(c.libelle) + '</b><br>' + me.esc(c.explication) + '<br><i>Conseil : ' + me.esc(c.conseil) + '</i></div>' : '');
         });
-        me.appel('GET', 'mesures?heures=24', null, function (r) {
-            if (!r.success) {
+        var choix = o.down('#posteMesures');
+        me.appel('GET', 'mesures?heures=24&poste=' + encodeURIComponent(choix.getValue() || ''), null, function (r) {
+            if (!r.success || me.isDestroyed) {
                 return;
+            }
+            if (!choix.isExpanded) {
+                choix.getStore().loadData(Ext.Array.map(r.postes || [], function (x) {
+                    return {v: x.hote, t: x.hote + (x.courant ? ' (ce poste)' : '')};
+                }));
+                choix.setValue(r.poste);
             }
             var l = Ext.Array.map(r.data || [], function (x) {
                 return {quand: x.quand, memoirePct: x.memoireMaxMo ? Math.round(x.memoireMo * 1000 / x.memoireMaxMo) / 10 : 0,
-                    cpuMachine: x.cpuMachine || 0, cpuServeur: x.cpuServeur || 0, filsHttp: x.filsHttp || 0, bddConnexions: x.bddConnexions || 0};
+                    cpuMachine: x.cpuMachine || 0, cpuServeur: x.cpuServeur || 0, filsHttp: x.filsHttp || 0, bddConnexions: x.bddConnexions || 0,
+                    hote: x.hote, bddTcpMs: x.bddTcpMs === undefined ? null : x.bddTcpMs, bddRequeteMs: x.bddRequeteMs === undefined ? null : x.bddRequeteMs};
             });
             o.mesures.loadData(l);
-            o.down('#etat').update(l.length ? l.length + ' relevé(s) sur 24 h (toutes les 2 minutes).' : 'Aucun relevé pour l\'instant : le premier arrive dans 2 minutes.');
+            o.down('#etat').update(l.length ? l.length + ' relevé(s) de « ' + me.esc(r.poste) + ' » sur 24 h (toutes les 2 minutes).'
+                    : 'Aucun relevé de « ' + me.esc(r.poste) + ' » pour l\'instant : le premier arrive dans 2 minutes.');
         });
     },
 

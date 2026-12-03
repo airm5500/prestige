@@ -48,7 +48,7 @@ import util.Constant;
  * <ul>
  * <li>GET etat : releve en cours (memoire, fils, processeur, base) et derniere cause d'arret ;</li>
  * <li>GET historique : demarrages et arrets (propre / brutal, cause, conseil) ;</li>
- * <li>GET mesures?heures= : releves toutes les 2 minutes ;</li>
+ * <li>GET mesures?heures=&amp;poste= : releves toutes les 2 minutes d'un poste (ce poste par defaut) ;</li>
  * <li>GET reglages : reglages en place et conseilles pour la machine (MariaDB, Payara), bloc my.ini et script asadmin
  * ;</li>
  * <li>POST postes : nombre de postes qui dimensionne les reglages ;</li>
@@ -128,6 +128,10 @@ public class SupportServeurRessource {
                 .put("bddInterblocages", n(vie.statutMariadb("Innodb_deadlocks")))
                 .put("bddUptime", n(vie.statutMariadb("Uptime"))).put("poolMs", poolReparation.tempsReponseMs())
                 .put("pool", new JSONObject(poolReparation.etat()))
+                /* pontmain (03/12) : trajet vers la base visee par le pool, mesure a l'ouverture de l'ecran */
+                .put("bddCible", String.join(":", job.TrajetBase.cibleAffichee()))
+                .put("bddTcpMs", n(job.TrajetBase.tcpVersLaBaseMs()))
+                .put("bddRequeteMs", n(job.TrajetBase.medianeMs(vie::allerRetourMs)))
                 .put("role", appConfig == null || appConfig.isServerMode() ? "Serveur" : "Caisse");
         CauseArret.Diagnostic c = watchdog.getDerniereCause();
         if (c != null) {
@@ -164,13 +168,24 @@ public class SupportServeurRessource {
 
     @GET
     @Path("mesures")
-    public Response mesures(@QueryParam("heures") Integer heures) {
+    public Response mesures(@QueryParam("heures") Integer heures, @QueryParam("poste") String poste) {
         Response r = controle();
         if (r != null) {
             return r;
         }
-        JSONArray a = vie.mesures(heures == null ? 24 : heures);
-        return ok(new JSONObject().put("data", a).put("total", a.length()));
+        int h = heures == null ? 24 : heures;
+        String ici = watchdog.getHote();
+        String choisi = StringUtils.isBlank(poste) ? ici : poste;
+        JSONArray a = vie.mesures(h, choisi);
+        JSONArray postes = new JSONArray();
+        java.util.List<String> vus = vie.postesMesures(h);
+        if (!vus.contains(ici)) {
+            vus.add(0, ici);
+        }
+        for (String p : vus) {
+            postes.put(new JSONObject().put("hote", p).put("courant", p.equals(ici)));
+        }
+        return ok(new JSONObject().put("data", a).put("total", a.length()).put("poste", choisi).put("postes", postes));
     }
 
     private int postes() {
