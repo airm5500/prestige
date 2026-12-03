@@ -80,34 +80,23 @@ public class MobileServiceImpl implements MobileService {
         }
         rest.securite.LimiteConnexion.instance().succes(login, adresse);
         TUser u = l.get(0);
-        String terminal = premier("SELECT id FROM t_mobile_terminal WHERE lg_USER_ID = ?1 AND appareil = ?2",
-                u.getLgUSERID(), app);
-        if (terminal == null) {
-            terminal = UUID.randomUUID().toString();
-            executer("INSERT INTO t_mobile_terminal (id, lg_USER_ID, appareil, nom, statut, created_at,"
-                    + " derniere_activite, derniere_adresse) VALUES (?1, ?2, ?3, ?4, 'ACTIF', NOW(), NOW(), ?5)",
-                    terminal, u.getLgUSERID(), app, StringUtils.left(StringUtils.trimToNull(nomAppareil), 80),
-                    StringUtils.left(adresse, 60));
-        } else if (!"ACTIF".equals(premier("SELECT statut FROM t_mobile_terminal WHERE id = ?1", terminal))) {
+        String terminal = enregistrerAppareil(u, app, nomAppareil, adresse);
+        if (REVOQUE.equals(premier("SELECT statut FROM t_mobile_terminal WHERE id = ?1", terminal))) {
             return refus("Ce téléphone a été retiré par l'officine. Demandez au responsable de le réactiver.");
-        } else {
-            executer(
-                    "UPDATE t_mobile_terminal SET derniere_activite = NOW(), derniere_adresse = ?2,"
-                            + " nom = COALESCE(?3, nom) WHERE id = ?1",
-                    terminal, StringUtils.left(adresse, 60), StringUtils.left(StringUtils.trimToNull(nomAppareil), 80));
         }
         long exp = Instant.now().getEpochSecond()
                 + 3600L * Math.max(1, Math.min(24 * 30, entier("KEY_MOBILE_JETON_HEURES", 12)));
-        return moi(u).put("jeton", JetonMobile.emettre(cle(), terminal, u.getLgUSERID(), exp)).put("expiration",
-                Instant.ofEpochSecond(exp).toString());
+        return moi(u, terminal).put("jeton", JetonMobile.emettre(cle(), terminal, u.getLgUSERID(), exp))
+                .put("expiration", Instant.ofEpochSecond(exp).toString());
     }
 
     @Override
     public TUser authentifier(String jeton, String adresse) {
         JetonMobile.Contenu c = JetonMobile.verifier(cle(), jeton, Instant.now().getEpochSecond()).orElse(null);
-        if (c == null
-                || !"ACTIF".equals(premier("SELECT statut FROM t_mobile_terminal WHERE id = ?1 AND lg_USER_ID = ?2",
-                        c.terminal, c.utilisateur))
+        String statut = c == null ? null : premier(
+                "SELECT statut FROM t_mobile_terminal WHERE id = ?1 AND lg_USER_ID = ?2", c.terminal, c.utilisateur);
+        /* plan du 03/12, point 21 : un téléphone en attente d'autorisation reste connecté, sans pouvoir pointer */
+        if (c == null || !(ACTIF.equals(statut) || EN_ATTENTE.equals(statut))
                 || !"1".equals(parametre("KEY_MOBILE_ACTIF", "1"))) {
             return null;
         }
@@ -125,6 +114,67 @@ public class MobileServiceImpl implements MobileService {
     @Override
     public String terminalDuJeton(String jeton) {
         return JetonMobile.verifier(cle(), jeton, Instant.now().getEpochSecond()).map(c -> c.terminal).orElse(null);
+    }
+
+    /* ------------------------------------------- plan du 03/12, point 21 : appareils autorisés à pointer */
+
+    /** Téléphone autorisé à pointer par l'officine (menu Ressources humaines, onglet « Pointage mobile »). */
+    public static final String ACTIF = "ACTIF";
+    /** Téléphone connecté mais pas encore autorisé (nouvel appareil, ou après « Déconnecter tous les téléphones »). */
+    public static final String EN_ATTENTE = "EN_ATTENTE";
+    /** Téléphone retiré par l'officine : plus de connexion. */
+    public static final String REVOQUE = "REVOQUE";
+
+    @Override
+    public String enregistrerAppareil(TUser u, String appareil, String nomAppareil, String adresse) {
+        String app = StringUtils.left(StringUtils.trimToNull(appareil), 80);
+        if (u == null || app == null) {
+            return null;
+        }
+        String nom = StringUtils.left(StringUtils.trimToNull(nomAppareil), 80);
+        String terminal = premier("SELECT id FROM t_mobile_terminal WHERE lg_USER_ID = ?1 AND appareil = ?2",
+                u.getLgUSERID(), app);
+        if (terminal == null) {
+            terminal = UUID.randomUUID().toString();
+            executer(
+                    "INSERT INTO t_mobile_terminal (id, lg_USER_ID, appareil, nom, statut, created_at,"
+                            + " derniere_activite, derniere_adresse) VALUES (?1, ?2, ?3, ?4, ?5, NOW(), NOW(), ?6)",
+                    terminal, u.getLgUSERID(), app, nom, EN_ATTENTE, StringUtils.left(adresse, 60));
+        } else {
+            executer("UPDATE t_mobile_terminal SET derniere_activite = NOW(), derniere_adresse = ?2,"
+                    + " nom = COALESCE(?3, nom) WHERE id = ?1", terminal, StringUtils.left(adresse, 60), nom);
+        }
+        return terminal;
+    }
+
+    /** État de l'appareil pour l'application : enregistré, statut, autorisé à pointer, message à afficher. */
+    public JSONObject etatAppareil(TUser u, String terminal) {
+        String statut = terminal == null || u == null ? null : premier(
+                "SELECT statut FROM t_mobile_terminal WHERE id = ?1 AND lg_USER_ID = ?2", terminal, u.getLgUSERID());
+        return new JSONObject().put("enregistre", statut != null)
+                .put("statut", statut == null ? JSONObject.NULL : statut).put("autorise", ACTIF.equals(statut))
+                .put("message", messageAppareil(statut, terminal != null));
+    }
+
+    /** Message du refus de pointage selon l'état de l'appareil ; null si l'appareil est autorisé. */
+    static String messageAppareil(String statut, boolean identifiantRecu) {
+        if (ACTIF.equals(statut)) {
+            return null;
+        }
+        if (EN_ATTENTE.equals(statut)) {
+            return "Votre téléphone attend l'autorisation de l'officine : demandez au responsable de l'autoriser"
+                    + " (Ressources humaines, onglet « Pointage mobile »).";
+        }
+        if (REVOQUE.equals(statut)) {
+            return "Ce téléphone a été retiré par l'officine. Demandez au responsable de le réactiver.";
+        }
+        return identifiantRecu ? "Téléphone inconnu : reconnectez-vous pour l'enregistrer."
+                : "Appareil non enregistré : mettez à jour l'application pour pointer.";
+    }
+
+    @Override
+    public JSONObject moi(TUser u, String terminal) {
+        return moi(u).put("appareil", etatAppareil(u, terminal));
     }
 
     @Override
@@ -155,6 +205,13 @@ public class MobileServiceImpl implements MobileService {
         String[] employe = employe(u);
         if (employe == null) {
             return refus("Votre compte n'est rattaché à aucun employé actif : voyez le responsable RH.");
+        }
+        /* plan du 03/12, point 21 : un appareil enregistré et autorisé par l'officine est obligatoire */
+        String statutAppareil = terminal == null ? null : premier(
+                "SELECT statut FROM t_mobile_terminal WHERE id = ?1 AND lg_USER_ID = ?2", terminal, u.getLgUSERID());
+        if (!ACTIF.equals(statutAppareil)) {
+            return refus(messageAppareil(statutAppareil, terminal != null)).put("appareil",
+                    statutAppareil == null ? JSONObject.NULL : statutAppareil);
         }
         long maintenant = Instant.now().getEpochSecond();
         if ("1".equals(parametre("KEY_RH_MOBILE_QR", "1"))
@@ -334,33 +391,46 @@ public class MobileServiceImpl implements MobileService {
     @SuppressWarnings("unchecked")
     public JSONObject terminaux() {
         JSONArray a = new JSONArray();
+        int enAttente = 0;
         for (Object[] l : (List<Object[]>) em.createNativeQuery("SELECT t.id, u.str_LOGIN, CONCAT_WS(' ',"
                 + " u.str_FIRST_NAME, u.str_LAST_NAME), COALESCE(t.nom, t.appareil), t.statut,"
                 + " DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i'), DATE_FORMAT(t.derniere_activite, '%d/%m/%Y %H:%i'),"
-                + " t.derniere_adresse FROM t_mobile_terminal t JOIN t_user u ON u.lg_USER_ID = t.lg_USER_ID"
-                + " ORDER BY t.derniere_activite DESC").getResultList()) {
+                + " t.derniere_adresse, CONCAT_WS(' ', ua.str_FIRST_NAME, ua.str_LAST_NAME),"
+                + " DATE_FORMAT(t.autorise_le, '%d/%m/%Y %H:%i')"
+                + " FROM t_mobile_terminal t JOIN t_user u ON u.lg_USER_ID = t.lg_USER_ID"
+                + " LEFT JOIN t_user ua ON ua.lg_USER_ID = t.autorise_par"
+                + " ORDER BY t.statut = 'EN_ATTENTE' DESC, t.derniere_activite DESC").getResultList()) {
+            enAttente += EN_ATTENTE.equals(l[4]) ? 1 : 0;
             a.put(new JSONObject().put("id", l[0]).put("login", l[1]).put("utilisateur", l[2]).put("appareil", l[3])
-                    .put("statut", l[4]).put("creeLe", l[5]).put("derniereActivite", t(l[6])).put("adresse", t(l[7])));
+                    .put("statut", l[4]).put("creeLe", l[5]).put("derniereActivite", t(l[6])).put("adresse", t(l[7]))
+                    .put("autorisePar", t(l[8]).trim()).put("autoriseLe", t(l[9])));
         }
-        return ok().put("data", a);
+        return ok().put("data", a).put("enAttente", enAttente);
     }
 
     @Override
     public JSONObject changerTerminal(String id, boolean actif, TUser operateur) {
+        String avant = premier("SELECT statut FROM t_mobile_terminal WHERE id = ?1", id);
+        String op = operateur == null ? null : operateur.getLgUSERID();
         int n = actif
-                ? executer("UPDATE t_mobile_terminal SET statut = 'ACTIF', revoque_par = NULL, revoque_le = NULL"
-                        + " WHERE id = ?1", id)
+                ? executer("UPDATE t_mobile_terminal SET statut = 'ACTIF', revoque_par = NULL, revoque_le = NULL,"
+                        + " autorise_par = ?2, autorise_le = NOW() WHERE id = ?1", id, op)
                 : executer("UPDATE t_mobile_terminal SET statut = 'REVOQUE', revoque_par = ?2, revoque_le = NOW()"
-                        + " WHERE id = ?1", id, operateur == null ? null : operateur.getLgUSERID());
+                        + " WHERE id = ?1", id, op);
         return n == 0 ? refus("Téléphone introuvable.")
-                : ok().put("message", actif ? "Téléphone réactivé." : "Téléphone retiré : il est déconnecté.");
+                : ok().put("message", !actif ? "Téléphone retiré : il est déconnecté."
+                        : EN_ATTENTE.equals(avant) ? "Téléphone autorisé : il peut pointer." : "Téléphone réactivé.");
     }
 
     @Override
     public JSONObject revoquerTousLesJetons() {
         executer("DELETE FROM t_mobile_cle WHERE id = 'JETON'");
         cle();
-        return ok().put("message", "Tous les téléphones devront se reconnecter.");
+        /* plan du 03/12, point 21 : après la déconnexion de tous les appareils, chacun doit être autorisé de nouveau */
+        int n = executer("UPDATE t_mobile_terminal SET statut = 'EN_ATTENTE', autorise_par = NULL, autorise_le = NULL"
+                + " WHERE statut = 'ACTIF'");
+        return ok().put("enAttente", n).put("message",
+                "Tous les téléphones devront se reconnecter et être autorisés de nouveau (" + n + " en attente).");
     }
 
     /* ---------------------------------------------------------------- outils */

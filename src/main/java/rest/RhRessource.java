@@ -698,12 +698,25 @@ public class RhRessource {
                 .build() : null;
     }
 
-    /** Le compte DE LA SESSION et son employe (meme corps que v1/mobile/moi) ; aucun identifiant n'est lu. */
+    /**
+     * Plan du 03/12, point 21 : identifiant de l'appareil (en-tête X-Appareil, même valeur que l'« appareil » de
+     * v1/mobile/connexion) et son nom (X-Appareil-Nom). L'appareil est enregistré (nouveau : en attente d'autorisation)
+     * ; renvoie son terminal, null sans en-tête.
+     */
+    private String appareil() {
+        return mobile.enregistrerAppareil(utilisateur(), servletRequest.getHeader("X-Appareil"),
+                servletRequest.getHeader("X-Appareil-Nom"), servletRequest.getRemoteAddr());
+    }
+
+    /**
+     * Le compte DE LA SESSION et son employe (meme corps que v1/mobile/moi) ; aucun identifiant n'est lu. Avec
+     * X-Appareil : l'appareil est enregistre et son etat rendu dans « appareil » (plan du 03/12, point 21).
+     */
     @GET
     @Path("moi")
     public Response moi() {
         Response r = sansSession();
-        return r != null ? r : ok(mobile.moi(utilisateur()));
+        return r != null ? r : ok(mobile.moi(utilisateur(), appareil()));
     }
 
     /**
@@ -721,7 +734,41 @@ public class RhRessource {
         }
         TUser u = utilisateur();
         return Response.ok(clientRef.uneFois(ref, rest.service.mobile.MobileClientRefService.TYPE_POINTAGE_SESSION,
-                () -> mobile.pointer(u, null, corps(c)), o -> o.optString("heure", null))).build();
+                () -> mobile.pointer(u, appareil(), corps(c)), o -> o.optString("heure", null))).build();
+    }
+
+    /*
+     * --------------------------- plan du 03/12, point 21 : mes demandes (permission, conges...) depuis l'application
+     */
+
+    /** Mes demandes en cours et traitees, avec leur resultat. Aucun droit RH demande : seulement les miennes. */
+    @GET
+    @Path("moi/demandes")
+    public Response mesDemandes() {
+        Response r = sansSession();
+        return r != null ? r : ok(service.mesDemandes(utilisateur()));
+    }
+
+    /** Nouvelle demande pour MOI : {type, debut, fin, demiJournee?, motif?} ; un employeId ou un id est ignore. */
+    @POST
+    @Path("moi/demandes")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Response demanderPourMoi(String c, @javax.ws.rs.HeaderParam("X-Client-Ref") String ref) {
+        Response r = sansSession();
+        if (r != null) {
+            return r;
+        }
+        TUser u = utilisateur();
+        return Response.ok(clientRef.uneFois(ref, rest.service.mobile.MobileClientRefService.TYPE_DEMANDE_RH,
+                () -> service.demanderPourMoi(corps(c), u), o -> o.optString("id", null))).build();
+    }
+
+    /** Retire une de MES demandes encore en attente. */
+    @DELETE
+    @Path("moi/demandes/{id}")
+    public Response annulerMaDemande(@PathParam("id") String id) {
+        Response r = sansSession();
+        return r != null ? r : ok(service.annulerMaDemande(id, utilisateur()));
     }
 
     /** Mes pointages des 16 dernieres heures. */
@@ -746,10 +793,11 @@ public class RhRessource {
         if (r != null) {
             return r;
         }
-        if (!"retirer".equals(action) && !"reactiver".equals(action)) {
+        /* plan du 03/12, point 21 : « autoriser » un appareil en attente, comme « reactiver » un appareil retire */
+        if (!"retirer".equals(action) && !"reactiver".equals(action) && !"autoriser".equals(action)) {
             return refus("Action inconnue.");
         }
-        return ok(mobile.changerTerminal(id, "reactiver".equals(action), utilisateur()));
+        return ok(mobile.changerTerminal(id, !"retirer".equals(action), utilisateur()));
     }
 
     @POST

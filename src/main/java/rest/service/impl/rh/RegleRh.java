@@ -13,7 +13,7 @@ import java.util.List;
 public final class RegleRh {
 
     public static final List<String> TYPES_PLANNING = Arrays.asList("TRAVAIL", "GARDE", "REPOS");
-    public static final List<String> TYPES_ABSENCE = Arrays.asList("CONGE", "REPOS", "MALADIE", "AUTRE");
+    public static final List<String> TYPES_ABSENCE = Arrays.asList("CONGE", "PERMISSION", "REPOS", "MALADIE", "AUTRE");
     public static final List<String> DEMI_JOURNEES = Arrays.asList("MATIN", "APRES_MIDI");
 
     private RegleRh() {

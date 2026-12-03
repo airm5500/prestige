@@ -26,7 +26,7 @@ Ext.define('testextjs.view.rh.RhManager', {
 
     JOURS: ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'],
     TYPES_PLANNING: {TRAVAIL: ['Travail', '#2e86c1'], GARDE: ['Garde', '#8e44ad'], REPOS: ['Repos', '#7f8c8d']},
-    TYPES_ABSENCE: {CONGE: ['Congé', '#27ae60'], REPOS: ['Repos', '#7f8c8d'], MALADIE: ['Maladie', '#e67e22'], AUTRE: ['Autre', '#2c3e50']},
+    TYPES_ABSENCE: {CONGE: ['Congé', '#27ae60'], PERMISSION: ['Permission', '#16a085'], REPOS: ['Repos', '#7f8c8d'], MALADIE: ['Maladie', '#e67e22'], AUTRE: ['Autre', '#2c3e50']},
     STATUTS: {DEMANDE: ['Demandée', '#b9770e'], VALIDE: ['Validée', '#1e8449'], REFUSE: ['Refusée', '#c0392b']},
 
     initComponent: function () {
@@ -1378,8 +1378,19 @@ Ext.define('testextjs.view.rh.RhManager', {
     ongletMobile: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {
-            fields: ['id', 'login', 'utilisateur', 'appareil', 'statut', 'creeLe', 'derniereActivite', 'adresse'],
-            proxy: {type: 'ajax', url: '../api/v1/rh/mobile/terminaux', reader: {type: 'json', root: 'data'}}
+            fields: ['id', 'login', 'utilisateur', 'appareil', 'statut', 'creeLe', 'derniereActivite', 'adresse', 'autorisePar', 'autoriseLe'],
+            proxy: {type: 'ajax', url: '../api/v1/rh/mobile/terminaux', reader: {type: 'json', root: 'data'}},
+            /* plan du 03/12, point 21 : nombre d'appareils en attente d'autorisation dans le titre */
+            listeners: {load: function (st) {
+                    var g = me.down('#grilleTerminaux'), n = 0;
+                    st.each(function (r) {
+                        n += r.get('statut') === 'EN_ATTENTE' ? 1 : 0;
+                    });
+                    if (g) {
+                        g.setTitle('Téléphones enregistrés' + (n ? ' <span class="rh-attente-autorisation" style="color:#b9770e">— ' + n
+                                + ' en attente d\'autorisation</span>' : ''));
+                    }
+                }}
         });
         var adresse = window.location.origin + window.location.pathname.replace(/\/general\/.*$/, '/mobile/index.html');
         return {
@@ -1393,16 +1404,18 @@ Ext.define('testextjs.view.rh.RhManager', {
                                 me.imprimerOnglet('telephones', {});
                             }}],
                     viewConfig: {emptyText: 'Aucun téléphone ne s\'est encore connecté.', deferEmptyText: false},
+                    /* plan du 03/12, point 21 : un appareil ne pointe qu'une fois autorisé ici */
                     tbar: [{xtype: 'component', flex: 1, html: '<span class="rh-aide">Page à ouvrir sur le téléphone : <b>' + me.esc(adresse)
                                     + '</b> (HTTPS conseillé pour la caméra et la position)</span>'},
                         {text: 'Actualiser', handler: function () {
                                 store.load();
                             }},
                         {text: 'Déconnecter tous les téléphones', handler: function () {
-                                Ext.MessageBox.confirm('Pointage mobile', 'Tous les téléphones devront se reconnecter. Continuer ?', function (b) {
+                                Ext.MessageBox.confirm('Pointage mobile', 'Tous les téléphones devront se reconnecter et être autorisés de nouveau pour pointer. Continuer ?', function (b) {
                                     if (b === 'yes') {
                                         me.appel('POST', '../api/v1/rh/mobile/deconnecter-tous', null, function (r) {
                                             Ext.MessageBox.alert('Pointage mobile', me.esc(r.message));
+                                            store.load();
                                         });
                                     }
                                 });
@@ -1416,20 +1429,30 @@ Ext.define('testextjs.view.rh.RhManager', {
                             }},
                         {text: 'Enregistré le', dataIndex: 'creeLe', width: 125},
                         {text: 'Dernière activité', dataIndex: 'derniereActivite', width: 145},
-                        {text: 'Statut', dataIndex: 'statut', width: 90, renderer: function (v) {
-                                return v === 'ACTIF' ? '<b style="color:#1e8449">actif</b>' : '<b style="color:#c0392b">retiré</b>';
+                        {text: 'Statut', dataIndex: 'statut', width: 100, renderer: function (v) {
+                                return v === 'ACTIF' ? '<b style="color:#1e8449">autorisé</b>'
+                                        : (v === 'EN_ATTENTE' ? '<b style="color:#b9770e">en attente</b>' : '<b style="color:#c0392b">retiré</b>');
                             }},
-                        {text: 'Action', width: 110, sortable: false, menuDisabled: true, renderer: function (v, m, r) {
-                                return r.get('statut') === 'ACTIF'
-                                        ? '<span class="rh-bouton-ligne rh-bouton-retirer" data-qtip="Le téléphone est déconnecté">Retirer</span>'
-                                        : '<span class="rh-bouton-ligne rh-bouton-reactiver">Réactiver</span>';
+                        {text: 'Autorisé par', dataIndex: 'autorisePar', width: 150, renderer: function (v, m, r) {
+                                return r.get('statut') === 'ACTIF' && v ? me.esc(v) + '<br><span style="color:#7f8c8d">' + me.esc(r.get('autoriseLe')) + '</span>' : '';
+                            }},
+                        {text: 'Action', width: 170, sortable: false, menuDisabled: true, renderer: function (v, m, r) {
+                                var s = r.get('statut');
+                                if (s === 'EN_ATTENTE') {
+                                    return '<span class="rh-bouton-ligne rh-bouton-autoriser" data-action="autoriser" data-qtip="Le téléphone pourra pointer">Autoriser</span> '
+                                            + '<span class="rh-bouton-ligne rh-bouton-retirer" data-action="retirer" data-qtip="Le téléphone est déconnecté">Retirer</span>';
+                                }
+                                return s === 'ACTIF'
+                                        ? '<span class="rh-bouton-ligne rh-bouton-retirer" data-action="retirer" data-qtip="Le téléphone est déconnecté">Retirer</span>'
+                                        : '<span class="rh-bouton-ligne rh-bouton-reactiver" data-action="reactiver">Réactiver</span>';
                             }}
                     ],
                     listeners: {itemclick: function (v, r, item, i, e) {
-                            if (!e.getTarget('.rh-bouton-ligne')) {
+                            var cible = e.getTarget('.rh-bouton-ligne');
+                            if (!cible) {
                                 return;
                             }
-                            var action = r.get('statut') === 'ACTIF' ? 'retirer' : 'reactiver';
+                            var action = cible.getAttribute('data-action') || (r.get('statut') === 'ACTIF' ? 'retirer' : 'reactiver');
                             me.appel('POST', '../api/v1/rh/mobile/terminaux/' + encodeURIComponent(r.get('id')) + '/' + action, null, function () {
                                 store.load();
                             });
