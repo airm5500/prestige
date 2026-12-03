@@ -180,6 +180,25 @@ public class SummaryDTO implements Serializable {
         this.montantAchat = montantAchat;
     }
 
+    /** Ticket monnaie (lot 2) : monnaie conservee en caisse (type 11) et remboursee (type 12, negatif). */
+    long montantTicketMonnaieConserve = 0, montantTicketMonnaieRembourse = 0;
+
+    public long getMontantTicketMonnaieConserve() {
+        return montantTicketMonnaieConserve;
+    }
+
+    public void setMontantTicketMonnaieConserve(long montantTicketMonnaieConserve) {
+        this.montantTicketMonnaieConserve = montantTicketMonnaieConserve;
+    }
+
+    public long getMontantTicketMonnaieRembourse() {
+        return montantTicketMonnaieRembourse;
+    }
+
+    public void setMontantTicketMonnaieRembourse(long montantTicketMonnaieRembourse) {
+        this.montantTicketMonnaieRembourse = montantTicketMonnaieRembourse;
+    }
+
     public long getMontantSortie() {
         return montantSortie;
     }
@@ -240,5 +259,16 @@ public class SummaryDTO implements Serializable {
 
     public void setMontantPointsFidelite(long montantPointsFidelite) {
         this.montantPointsFidelite = montantPointsFidelite;
+    }
+
+    /** Lot 6 : part reglee par ticket monnaie (mode 21), hors especes. */
+    private long montantTicketMonnaieUtilise;
+
+    public long getMontantTicketMonnaieUtilise() {
+        return montantTicketMonnaieUtilise;
+    }
+
+    public void setMontantTicketMonnaieUtilise(long montantTicketMonnaieUtilise) {
+        this.montantTicketMonnaieUtilise = montantTicketMonnaieUtilise;
     }
 }

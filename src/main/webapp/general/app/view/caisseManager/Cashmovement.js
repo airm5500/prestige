@@ -39,7 +39,8 @@ Ext.define('testextjs.view.caisseManager.Cashmovement', {
            reglements tiers payant, sorties et entrees de caisse). La liste ne propose
            qu'eux : laisser choisir un type que l'ecran n'affiche jamais ne menerait
            qu'a une grille vide sans explication. */
-        var TYPES_AFFICHES = ['1', '2', '3', '4', '5'];
+        /* Ticket monnaie : monnaie conservee (11) et remboursement (12), lus eux aussi. */
+        var TYPES_AFFICHES = ['1', '2', '3', '4', '5', '11', '12'];
         var storeTypeMvt = Ext.create('Ext.data.Store', {
             model: 'testextjs.model.TypeEcartMvt',
             autoLoad: true,

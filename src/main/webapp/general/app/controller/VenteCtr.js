@@ -710,6 +710,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 clientVente = v;
                 me.majBoutonFicheClient();
                 me.majFideliteVente();
+                me.majTicketsMonnaieVente();
             }
         });
         // Recalcul de la hauteur de la grille au redimensionnement de la
@@ -763,13 +764,36 @@ Ext.define('testextjs.controller.VenteCtr', {
                     'doventemanager #contenu #montantRecu': {
                         change: this.montantRecuChangeListener,
                         specialkey: this.onMontantRecuVnoKey,
+                        keydown: this.onMontantRecuToucheFonction,
                         focus: this.montantRecuFocus
+                    },
+                    'doventemanager #contenu #tmOuvrir': {
+                        click: this.ouvrirTicketMonnaie
+                    },
+                    'doventemanager #contenu #tmRemis': {
+                        change: this.majTicketMonnaie,
+                        specialkey: this.onTicketMonnaieKey
+                    },
+                    'doventemanager #contenu #tmTout': {
+                        click: this.toutConserverEnTicket
+                    },
+                    'doventemanager #contenu #tmAnnuler': {
+                        click: this.annulerTicketMonnaie
+                    },
+                    'doventemanager #contenu #tmApprobBadge': {
+                        specialkey: this.onTicketMonnaieKey
+                    },
+                    'doventemanager #contenu #tmApprobPin': {
+                        specialkey: this.onTicketMonnaieKey
                     },
                     'doventemanager #contenu #btnExtraMode': {
                         click: this.onBtnExtraModeClick
                     },
                     'doventemanager #contenu #utiliserPoints': {
                         change: this.onUtiliserPointsChange
+                    },
+                    'doventemanager #contenu #utiliserTicketMonnaie': {
+                        change: this.onUtiliserTicketMonnaieChange
                     },
                     'doventemanager #contenu #montantExtra': {
                         change: this.montantExtraChangeListener,
@@ -1031,6 +1055,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.checkParamLectureGs1();
         me.checkParamPrixRefCaisse();
         me.checkParamLigneComptant();
+        me.checkParamTicketMonnaie();
 
     },
     /*
@@ -2023,6 +2048,16 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
 
     },
+    /* Ticket monnaie : F7 dans MONTANT RECU ouvre le volet « Monnaie manquante ». Les touches de fonction ne passent
+     * pas par specialkey (ExtJS 4) : elles sont lues au keydown. */
+    onMontantRecuToucheFonction: function (field, e) {
+        const me = this;
+        if (e.getKey() === e.F7) {
+            e.stopEvent();
+            me.montantRecuChangeListener(field, field.getValue());
+            me.ouvrirTicketMonnaie();
+        }
+    },
     onSpecialSpecialKey: function (field, e, options) {
         if (e.getKey() === e.ENTER) {
             const me = this;
@@ -2710,6 +2745,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 });
                 return false;
             } else if (typeRegleId === '1' && me.getExtraModeReglementId()
+                    && me.getExtraModeReglementId() !== me.MODE_TICKET_MONNAIE /* lot 6 : le ticket peut regler seul */
                     && ((parseInt(me.getMontantRecu().getValue(), 10) || 0) <= 0
                             || (montantExtra > 0 && montantExtra >= parseInt(netTopay)))) {
                 // Symétrique du contrôle mobile + mobile (les deux parts > 0) :
@@ -2773,6 +2809,19 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "data": data,
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
+            const remisTicket = me.paramTicketMonnaie(param);
+            if (remisTicket === false) {
+                return false;
+            }
+            if (remisTicket !== null) {
+                montantRemis = remisTicket;
+            }
+            if (me.getExtraModeReglementId() === me.MODE_TICKET_MONNAIE && me.ticketsMonnaieDispo) {
+                /* lot 6 : les tickets du client, debites dans cet ordre par le serveur */
+                param.ticketsMonnaie = (me.ticketsMonnaieDispo.tickets || []).map(function (t) {
+                    return t.numero;
+                });
+            }
             if (me.getExtraModeReglementId()) {
                 if (Ext.isEmpty(client)) {
                     Ext.MessageBox.show({
@@ -2848,10 +2897,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                 progress.hide();
                 if (result.success) {
                     apresSucces();
+                    me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                 } else {
                     let codeError = result.codeError;
                     //il faut ajouter un medecin à la vente 
-                    if (codeError === 'SANS_CHANGEMENT') {
+                    if (result.ticketMonnaieRefuse && me.ticketMonnaieOuvert()) {
+                        me.refusTicketMonnaie(result);
+                    } else if (codeError === 'SANS_CHANGEMENT') {
                         me.retourSansChangement(result.msg);
                     } else if (codeError === 1) {
                         // Vente ordonnanciere : client puis medecin, sur un seul ecran (retour du 08/09).
@@ -3370,8 +3422,320 @@ Ext.define('testextjs.controller.VenteCtr', {
             }
 
         }
+        me.majVoletTicketMonnaie(typeRegle, monnais);
     }
     ,
+    /* ---------------------------------------------------------------- ticket monnaie (lot 3)
+     * Lecture unique du parametre a l'ouverture de l'ecran : la vente ordinaire n'envoie aucune requete de plus. Le
+     * serveur refait tous les controles (parametre, especes seules, plafonds, approbation). */
+    checkParamTicketMonnaie: function () {
+        const me = this;
+        me.ticketMonnaieActif = false;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_CREATION_ACTIF',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.ticketMonnaieActif = r.success === true && String(r.data).trim() === '1';
+            }
+        });
+        /* lot 6 : sans le reglement par ticket active, aucune requete de plus au choix du client */
+        me.ticketMonnaieUtilisationActif = false;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_UTILISATION_ACTIF',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.ticketMonnaieUtilisationActif = r.success === true && String(r.data).trim() === '1';
+            }
+        });
+    },
+    /* ---------------------------------------------------------------- ticket monnaie (lot 6) : utilisation
+     * Bandeau « Monnaie disponible » : tickets en cours du client choisi (D1 : rattaches a ce client), dans
+     * l'emplacement. « Utiliser » met min(solde, net) en second mode « Ticket monnaie », comme les points fidelite ;
+     * le serveur verrouille et debite les tickets a la cloture. */
+    MODE_TICKET_MONNAIE: '21',
+    majTicketsMonnaieVente: function () {
+        const me = this, zone = Ext.ComponentQuery.query('doventemanager #contenu #ticketMonnaieDispo')[0];
+        if (!zone || zone.isDestroyed) {
+            return;
+        }
+        const caseUtiliser = zone.down('#utiliserTicketMonnaie'), client = me.client;
+        const clientId = client && client.get ? (client.get('lgCLIENTID') || client.get('id')) : null;
+        me.ticketsMonnaieDispo = null;
+        if (caseUtiliser.getValue()) {
+            caseUtiliser.setValue(false); /* retire la part ticket engagee pour l'ancien client */
+        }
+        if (!clientId || me.ticketMonnaieUtilisationActif !== true) {
+            zone.hide();
+            return;
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/tickets-monnaie/disponibles', method: 'GET', params: {clientId: clientId},
+            success: function (r) {
+                const o = Ext.decode(r.responseText, true) || {};
+                const actuel = me.client && me.client.get ? (me.client.get('lgCLIENTID') || me.client.get('id')) : null;
+                if (zone.isDestroyed || actuel !== clientId) {
+                    return; /* un autre client a ete choisi entre-temps */
+                }
+                if (!o.success || !(o.total > 0)) {
+                    zone.hide();
+                    return;
+                }
+                me.ticketsMonnaieDispo = o;
+                const n = (o.tickets || []).length;
+                zone.down('#tmDispoSolde').update('Monnaie disponible : <b>' + Ext.util.Format.number(o.total, '0,000')
+                        + '</b> FCFA (' + n + ' ticket' + (n > 1 ? 's' : '') + ' : '
+                        + Ext.String.htmlEncode((o.tickets || []).map(function (t) {
+                            return t.numero;
+                        }).join(', ')) + ')');
+                caseUtiliser.setDisabled(!o.utilisable);
+                zone.getEl() && zone.getEl().set({'data-qtip': o.utilisable ? 'Régler une partie de la vente avec la monnaie due au client'
+                            : Ext.String.htmlEncode(o.motif || '')});
+                zone.show();
+            }
+        });
+    },
+    onUtiliserTicketMonnaieChange: function (cb, coche) {
+        const me = this;
+        if (me._ticketMonnaieAuto) {
+            return;
+        }
+        if (!coche) {
+            if (me.getExtraModeReglementId() === me.MODE_TICKET_MONNAIE) {
+                me.resetExtraModeCmp();
+            }
+            return;
+        }
+        const o = me.ticketsMonnaieDispo, data = me.getNetAmountToPay();
+        const net = data ? (parseInt(data.montantNet, 10) || 0) : 0;
+        const refus = function (texte) {
+            me._ticketMonnaieAuto = true;
+            cb.setValue(false);
+            me._ticketMonnaieAuto = false;
+            if (window.PrestigeToast) {
+                PrestigeToast.afficher(texte, {niveau: 'alerte', titre: 'Ticket monnaie'});
+            }
+        };
+        if (!o || !o.utilisable) {
+            refus((o && o.motif) || 'Aucun ticket monnaie utilisable pour ce client.');
+            return;
+        }
+        if (me.getTypeVenteCombo().getValue() !== '1') {
+            refus('Le ticket monnaie ne règle qu\'une vente au comptant.');
+            return;
+        }
+        if (me.getVnotypeReglement().getValue() !== '1') {
+            refus('Choisissez « Espèces » : le ticket complète un paiement en espèces, ou règle seul.');
+            return;
+        }
+        if (!(net > 0)) {
+            refus('Ajoutez d\'abord les articles : le net à payer est nul.');
+            return;
+        }
+        if (me.getExtraModeReglementId() && me.getExtraModeReglementId() !== me.MODE_TICKET_MONNAIE) {
+            refus('Un second mode de règlement est déjà utilisé.');
+            return;
+        }
+        const montant = Math.min(parseInt(o.total, 10) || 0, net);
+        me.onModeReglementSelect({id: me.MODE_TICKET_MONNAIE, libelle: 'Ticket monnaie'});
+        const extra = me.getMontantExtra();
+        me._extraAutoSetting = true;
+        extra.show();
+        extra.setValue(montant);
+        me._extraAutoSetting = false;
+        extra.setReadOnly(true);
+        me.extraModeManualAmount = true;
+        me.updateExtraModeLockIndicator(true);
+        const recu = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+        me.montantRecuHandler(me, '1', recu + montant, data);
+    },
+    tmCmp: function (itemId) {
+        return Ext.ComponentQuery.query('doventemanager #contenu #' + itemId)[0];
+    },
+    ticketMonnaieOuvert: function () {
+        const p = this.tmCmp('tmPanneau');
+        return !!(p && !p.hidden && this.tmCmp('ticketMonnaieVolet') && !this.tmCmp('ticketMonnaieVolet').hidden);
+    },
+    /* Le bouton « Monnaie manquante... » n'apparait qu'en especes seules, au comptant ou en assurance (part du client,
+     * lot 3b), avec de la monnaie a rendre. */
+    majVoletTicketMonnaie: function (typeRegle, monnaie) {
+        const me = this, volet = me.tmCmp('ticketMonnaieVolet');
+        if (!volet) {
+            return;
+        }
+        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+        const possible = me.ticketMonnaieActif === true && String(typeRegle) === '1' && !me.getExtraModeReglementId()
+                && (typeVente === '1' || typeVente === '2') && monnaie > 0;
+        me.ticketMonnaieDue = possible ? monnaie : 0;
+        if (!possible) {
+            me.fermerTicketMonnaie();
+            volet.hide();
+            return;
+        }
+        volet.show();
+        if (me.ticketMonnaieOuvert()) {
+            me.tmCmp('tmDue').setValue(monnaie);
+            me.majTicketMonnaie();
+        }
+    },
+    /* Ouverture : la part en billets de 1 000 se rend toujours, le ticket ne garde que les pieces (analyse §5 bis). */
+    ouvrirTicketMonnaie: function () {
+        const me = this, volet = me.tmCmp('ticketMonnaieVolet');
+        if (!volet || volet.hidden || !(me.ticketMonnaieDue > 0)) {
+            return;
+        }
+        const due = me.ticketMonnaieDue;
+        me.tmCmp('tmPanneau').show();
+        me.tmCmp('tmOuvrir').hide();
+        me.masquerPourTicketMonnaie(true);
+        me.tmCmp('tmDue').setValue(due);
+        me.tmCmp('tmRemis').setValue(Math.floor(due / 1000) * 1000);
+        me.majTicketMonnaie();
+        me.tmCmp('tmRemis').focus(true, 50);
+    },
+    toutConserverEnTicket: function () {
+        const me = this;
+        me.tmCmp('tmRemis').setValue(0);
+        me.tmCmp('tmRemis').focus(true, 50);
+    },
+    /* Ticket = due - remis, en direct ; le bouton porte la confirmation : « Valider vente + ticket 350 F ». */
+    majTicketMonnaie: function () {
+        const me = this;
+        if (!me.ticketMonnaieOuvert()) {
+            return;
+        }
+        const due = me.ticketMonnaieDue || 0;
+        const remis = parseInt(me.tmCmp('tmRemis').getValue(), 10);
+        const valide = !isNaN(remis) && remis >= 0 && remis < due;
+        const ticket = valide ? due - remis : 0;
+        me.tmCmp('tmTicket').setValue(ticket);
+        me.messageTicketMonnaie(remis > due ? 'La monnaie remise dépasse la monnaie due.' : '');
+        const bouton = me.getVnobtnCloture();
+        if (bouton) {
+            bouton.setText(ticket > 0 ? 'Valider vente + ticket ' + Ext.util.Format.number(ticket, '0,000.') + ' F'
+                    : 'TERMINER LA VENTE');
+        }
+    },
+    messageTicketMonnaie: function (texte) {
+        const m = this.tmCmp('tmMessage');
+        if (m) {
+            m.update(Ext.String.htmlEncode(texte || ''));
+            m.setVisible(!!texte);
+        }
+    },
+    onTicketMonnaieKey: function (field, e) {
+        const me = this;
+        if (e.getKey() === e.ESC) {
+            e.stopEvent();
+            me.annulerTicketMonnaie();
+        } else if (e.getKey() === e.ENTER) {
+            e.stopEvent();
+            me.doCloture();
+        }
+    },
+    annulerTicketMonnaie: function () {
+        const me = this;
+        me.fermerTicketMonnaie();
+        me.getMontantRecu().focus(true, 50);
+    },
+    /* Replie le volet : la vente redevient ordinaire. Le badge et le code PIN du responsable sont toujours effaces. */
+    fermerTicketMonnaie: function () {
+        const me = this, panneau = me.tmCmp('tmPanneau');
+        if (!panneau) {
+            return;
+        }
+        panneau.hide();
+        me.tmCmp('tmOuvrir').show();
+        me.masquerPourTicketMonnaie(false);
+        me.tmCmp('tmRemis').setValue(0);
+        me.tmCmp('tmTicket').setValue(0);
+        me.tmCmp('tmApprobBadge').setValue('');
+        me.tmCmp('tmApprobPin').setValue('');
+        me.afficherApprobationTicketMonnaie(false);
+        me.messageTicketMonnaie('');
+        const bouton = me.getVnobtnCloture();
+        if (bouton) {
+            bouton.setText('TERMINER LA VENTE');
+        }
+    },
+    /* Ajoute la monnaie remise (et l'approbation) a la cloture ; null si le volet est ferme ou invalide. */
+    paramTicketMonnaie: function (param) {
+        const me = this;
+        if (!me.ticketMonnaieOuvert()) {
+            return null;
+        }
+        const due = me.ticketMonnaieDue || 0;
+        const remis = parseInt(me.tmCmp('tmRemis').getValue(), 10);
+        if (isNaN(remis) || remis < 0 || remis >= due) {
+            me.messageTicketMonnaie(remis >= due ? 'Toute la monnaie est remise : repliez le volet (Échap).'
+                    : 'Saisissez la monnaie remise au client.');
+            me.tmCmp('tmRemis').focus(true, 50);
+            return false;
+        }
+        param.monnaieRemiseEffective = remis;
+        if (!me.tmCmp('tmApprobation').hidden) {
+            param.approbateurBadge = me.tmCmp('tmApprobBadge').getValue();
+            param.approbateurPin = me.tmCmp('tmApprobPin').getValue();
+        }
+        return remis;
+    },
+    /* Refus du serveur : affiche dans le volet, sans fenetre ; au-dela du plafond, demande le responsable. Badge reconnu
+     * et code PIN demande : le badge est garde, le curseur va au code. Tout autre refus efface badge et code. */
+    refusTicketMonnaie: function (result) {
+        const me = this;
+        me.messageTicketMonnaie(result.msg);
+        me.tmCmp('tmApprobPin').setValue('');
+        if (!result.pinRequis) {
+            me.tmCmp('tmApprobBadge').setValue('');
+        }
+        if (result.approbationRequise) {
+            me.afficherApprobationTicketMonnaie(true);
+            me.tmCmp(result.pinRequis ? 'tmApprobPin' : 'tmApprobBadge').focus(true, 50);
+        } else {
+            me.tmCmp('tmRemis').focus(true, 50);
+        }
+    },
+    /* Ligne du responsable : « Monnaie due », « Ticket monnaie » et les boutons « Tout en ticket » / « Annuler » lui
+     * cedent leur place, pour que le bouton de validation reste visible a 1 280 x 600. Le montant du ticket reste dans
+     * ce bouton (« Valider vente + ticket ... F ») ; Echap annule toujours depuis le badge ou le code. */
+    afficherApprobationTicketMonnaie: function (visible) {
+        const me = this;
+        me.tmCmp('tmApprobation').setVisible(visible);
+        ['tmDue', 'tmTicket', 'tmBoutons'].forEach(function (id) {
+            const c = me.tmCmp(id);
+            if (c) {
+                c.setVisible(!visible);
+            }
+        });
+    },
+    /* Volet ouvert : la ligne MONNAIE (repetee par « Monnaie due ») et « Derniere monnaie » cedent leur place, pour que
+     * le bouton de validation reste visible a 1 280 x 600. */
+    masquerPourTicketMonnaie: function (ouvert) {
+        const me = this;
+        ['montantRemis', 'dernierMonnaie'].forEach(function (id) {
+            const c = Ext.ComponentQuery.query('doventemanager #contenu #' + id)[0];
+            if (c) {
+                c.setVisible(!ouvert);
+            }
+        });
+        const dernier = me.tmCmp('tmDernier');
+        if (dernier && ouvert) {
+            dernier.hide();
+        }
+    },
+    afficherDernierTicketMonnaie: function (ticket) {
+        const c = this.tmCmp('tmDernier');
+        if (!c) {
+            return;
+        }
+        if (ticket && ticket.numero) {
+            c.update('Ticket monnaie ' + Ext.String.htmlEncode(ticket.numero) + ' : '
+                    + Ext.util.Format.number(ticket.montant, '0,000.') + ' CFA');
+            c.show();
+        } else {
+            c.update('');
+            c.hide();
+        }
+    },
     updateRemise: function (cmp) {
         const me = this;
         // demande 63, point 3 : « SANS REMISE » choisi = « 0 », la remise de la fiche du client ne revient pas
@@ -5245,6 +5609,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         me._pendingModeNeedsClient = false;
         me._appliedTypeReglement = '1';
         me.resetExtraModeCmp();
+        me.fermerTicketMonnaie();
+        if (me.tmCmp('ticketMonnaieVolet')) {
+            me.tmCmp('ticketMonnaieVolet').hide();
+        }
+        me.ticketMonnaieDue = 0;
         if (montantRemis !== undefined) {
             me.getDernierMonnaie().setValue(montantRemis);
         }
@@ -7751,6 +8120,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "medecinId": medecinId,
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
+            // lot 3b : ticket monnaie sur la part du client payee en especes seules (le serveur refait les controles)
+            const remisTicket = me.paramTicketMonnaie(param);
+            if (remisTicket === false) {
+                return false;
+            }
+            if (remisTicket !== null) {
+                montantRemis = remisTicket;
+            }
             if (!me.prendreVerrouCloture()) {
                 return;
             }
@@ -7808,10 +8185,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                                     + ' CFA). Tickets : assurance et client combiné.');
                         }
                         apresSucces();
+                        me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                     } else {
                         let codeError = result.codeError;
                         //il faut ajouter un medecin à la vente 
-                        if (codeError === 'SANS_CHANGEMENT') {
+                        if (result.ticketMonnaieRefuse && me.ticketMonnaieOuvert()) {
+                            me.refusTicketMonnaie(result);
+                        } else if (codeError === 'SANS_CHANGEMENT') {
                             me.retourSansChangement(result.msg);
                         } else if (codeError === 1) {
                             me.ouvrirParcoursOrdonnance();
@@ -9889,6 +10269,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             me._fideliteAuto = true;
             caseUtiliser.setValue(false);
             me._fideliteAuto = false;
+        }
+        const caseTicket = Ext.ComponentQuery.query('doventemanager #contenu #utiliserTicketMonnaie')[0];
+        if (caseTicket && !caseTicket.isDestroyed && caseTicket.getValue()) {
+            me._ticketMonnaieAuto = true;
+            caseTicket.setValue(false);
+            me._ticketMonnaieAuto = false;
         }
         const montantExtra = me.getMontantExtra();
         montantExtra.setFieldLabel('');

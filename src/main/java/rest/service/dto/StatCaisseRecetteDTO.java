@@ -40,6 +40,26 @@ public class StatCaisseRecetteDTO {
     private long montantSolde;
     private long montantEntre;
     private long montantSortie;
+    /** Monnaie conservee sur ticket (mouvement 11, positif) : entre dans la caisse sans etre une vente. */
+    private long montantTicketMonnaieConserve;
+    /** Ticket monnaie rembourse en especes (mouvement 12, enregistre negatif). */
+    private long montantTicketMonnaieRembourse;
+
+    public long getMontantTicketMonnaieConserve() {
+        return montantTicketMonnaieConserve;
+    }
+
+    public void setMontantTicketMonnaieConserve(long montantTicketMonnaieConserve) {
+        this.montantTicketMonnaieConserve = montantTicketMonnaieConserve;
+    }
+
+    public long getMontantTicketMonnaieRembourse() {
+        return montantTicketMonnaieRembourse;
+    }
+
+    public void setMontantTicketMonnaieRembourse(long montantTicketMonnaieRembourse) {
+        this.montantTicketMonnaieRembourse = montantTicketMonnaieRembourse;
+    }
 
     public LocalDate getMvtDate() {
         return mvtDate;
@@ -241,7 +261,7 @@ public class StatCaisseRecetteDTO {
      */
     public void calculerSolde() {
         this.montantSolde = montantEspece + montantMobile + montantReglementFacture + montantReglementDiff
-                + montantEntre - montantSortie;
+                + montantEntre - montantSortie + montantTicketMonnaieConserve + montantTicketMonnaieRembourse;
     }
 
     /** Mouvements de caisse nets de la journee : entrees moins sorties (retours du 12/09, colonne de l'ecran). */
@@ -266,5 +286,16 @@ public class StatCaisseRecetteDTO {
 
     public void setMontantPointsFidelite(long montantPointsFidelite) {
         this.montantPointsFidelite = montantPointsFidelite;
+    }
+
+    /** Lot 6 : part reglee par ticket monnaie (mode 21), hors especes. */
+    private long montantTicketMonnaieUtilise;
+
+    public long getMontantTicketMonnaieUtilise() {
+        return montantTicketMonnaieUtilise;
+    }
+
+    public void setMontantTicketMonnaieUtilise(long montantTicketMonnaieUtilise) {
+        this.montantTicketMonnaieUtilise = montantTicketMonnaieUtilise;
     }
 }

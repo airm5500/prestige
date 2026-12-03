@@ -207,6 +207,17 @@ Ext.define('testextjs.view.serviceclient.ordonnance.FicheClientVue', {
                                             {text: 'Par produit', itemId: 'fcParProduit'}]
                                     }],
                                 items: [{xtype: 'component', itemId: 'fcConsoCorps', html: ''}]
+                            }, {
+                                /* ticket monnaie, lot 5 : tickets du client (droit P_TICKET_MONNAIE_CONSULTER ; sans le
+                                   droit, le panneau reste cache) */
+                                xtype: 'panel',
+                                itemId: 'fcTicketsMonnaie',
+                                title: 'Tickets monnaie',
+                                cls: 'ordo-carte sec-vert',
+                                hidden: true,
+                                margin: '10 0 0 0',
+                                bodyPadding: '6 12 10 12',
+                                items: [{xtype: 'component', itemId: 'fcTicketsMonnaieCorps', html: ''}]
                             }]
                     }]
             }];
@@ -327,6 +338,7 @@ Ext.define('testextjs.view.serviceclient.ordonnance.FicheClientVue', {
                     }
                     me.choisirParametre(me.parametreId);
                     me.chargerConso();
+                    me.chargerTicketsMonnaie();
                     me.majDroits();
                 }
             });
@@ -818,6 +830,39 @@ Ext.define('testextjs.view.serviceclient.ordonnance.FicheClientVue', {
     },
 
     /** Suivi de consommation : par vente (defaut, retours du 13/10) ou par produit (achats, frequence, habitude). */
+    chargerTicketsMonnaie: function () {
+        var me = this, clientId = me.clientId, p = me.down('#fcTicketsMonnaie');
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/tickets-monnaie/liste',
+            params: {clientId: clientId, dateSur: 'creation', du: '2000-01-01', au: Ext.Date.format(new Date(), 'Y-m-d'), limit: 50},
+            success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {};
+                if (me.isDestroyed || me.clientId !== clientId) {
+                    return;
+                }
+                if (o.success !== true) {
+                    p.hide();
+                    return;
+                }
+                var e = Ext.String.htmlEncode, f = function (n) {
+                    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' F';
+                }, etats = {EN_COURS: 'En cours', SOLDE: 'Soldé', ANNULE: 'Annulé', BLOQUE: 'Bloqué'};
+                var lignes = Ext.Array.map(o.data || [], function (t) {
+                    return '<tr><td>' + e(t.numero) + '</td><td>' + e(t.le) + '</td><td>' + e(etats[t.statut] || t.statut)
+                            + '</td><td align="right">' + f(t.initial) + '</td><td align="right"><b>' + f(t.solde) + '</b></td></tr>';
+                }).join('');
+                p.down('#fcTicketsMonnaieCorps').update(lignes ? '<div class="fc-tm">Monnaie disponible : <b class="fc-tm-solde">'
+                        + f((o.totaux || {}).solde) + '</b></div><table class="fc-tm-liste" style="border-collapse:collapse;margin-top:4px">'
+                        + '<tr><th align="left">N°</th><th align="left">Créé le</th><th align="left">État</th><th align="right">Initial</th>'
+                        + '<th align="right">Solde</th></tr>' + lignes + '</table>' : '<div class="fc-tm">Aucun ticket monnaie.</div>');
+                p.show();
+            },
+            failure: function () {
+                p.hide();
+            }
+        });
+    },
+
     chargerConso: function () {
         var me = this, parVente = me.down('#fcParVente');
         if (parVente && parVente.pressed) {

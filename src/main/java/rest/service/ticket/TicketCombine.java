@@ -54,6 +54,13 @@ public final class TicketCombine {
         public List<String[]> reglements = Collections.emptyList();
         public int verse;
         public int monnaie;
+        /**
+         * Ticket monnaie cree sur la part du client (lot 3b) : son numero, la monnaie remise et le restant du, lus dans
+         * le ticket ; null : la ligne « Monnaie » d'aujourd'hui.
+         */
+        public String ticketMonnaie;
+        public int monnaieRemise;
+        public int monnaieRestantDue;
         /** Plan du 06/11 point 6 : vente differee, et acompte encaisse en especes (0 : rien). */
         public boolean differe;
         public int especesDiffere;
@@ -171,7 +178,15 @@ public final class TicketCombine {
             s.subtotal.add("Règlement: ;     " + (vide(e.modeReglement) ? "-" : e.modeReglement.trim()) + "; ;0");
         }
         s.subtotal.add("Montant Versé: ;     " + ConversionTicket.nombre(e.verse) + "; F CFA;0");
-        s.subtotal.add("Monnaie: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaie)) + "; F CFA;0");
+        if (e.ticketMonnaie != null) {
+            s.subtotal.add(
+                    "Monnaie remise: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaieRemise)) + "; F CFA;1");
+            s.subtotal.add("Monnaie restant due: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaieRestantDue))
+                    + "; F CFA;1");
+            s.subtotal.add("Ticket monnaie n°: ;     " + e.ticketMonnaie + "; ;0");
+        } else {
+            s.subtotal.add("Monnaie: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaie)) + "; F CFA;0");
+        }
         if (e.differe) {
             List<String> r = ReglementTicket.differe(s.subtotal, e.especesDiffere);
             s.subtotal.clear();

@@ -44,6 +44,10 @@ public class TicketZDTO {
 
     private long totalSortieEsp;
 
+    /** Ticket monnaie (lot 2) : monnaie conservee en caisse (type 11, positif) et remboursee (type 12, negatif). */
+    private long totalTicketMonnaieConserve;
+    private long totalTicketMonnaieRembourse;
+
     private long totalSortieCredit;
     private long totalSortieCheque;
     private long totalSortieVirement;
@@ -144,4 +148,8 @@ public class TicketZDTO {
         }
     }
 
+    /** Especes du ticket monnaie : conservee + remboursee (le remboursement est negatif). */
+    public long especesTicketMonnaie() {
+        return totalTicketMonnaieConserve + totalTicketMonnaieRembourse;
+    }
 }

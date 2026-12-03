@@ -211,6 +211,8 @@ async function terminerVente(p, imprimer, mode) {
   /* monnaie affichee a l'ecran avant la cloture */
   const monnaieEcran = await p.evaluate(() => { const f = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldset] [xtype=container] #montantRemis')[0];
     return f ? Number(String(f.getValue()).replace(/\D/g, '')) || 0 : null; });
+  /* mode { avantCloture } (ticket monnaie, lot 3b) : gestes de la caissiere entre le montant recu et la validation */
+  if (mode && mode.avantCloture) { await mode.avantCloture(p); }
   const rep = p.waitForResponse((x) => /\/vente\/cloturer\/assurance/.test(x.url()), { timeout: 120000 });
   rep.catch(() => {});
   /* demande : le corps que l'ecran envoie a ticket/vo (ses parametres de premiere impression) */

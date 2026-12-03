@@ -943,8 +943,41 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     + (x.sortie ? 'tb-baisse' : 'tb-hausse') + '">' + me.fmt(x.montant) + '</td></tr>';
         }).join('') : '<tr><td colspan="2" class="tb-note">Aucun mouvement ce jour.</td></tr>')
                 + '<tr><td><b>Solde</b></td><td class="tb-n"><b>' + me.fmt(o.solde) + '</b></td></tr></table>'
-                + '<div class="tb-note" style="margin-top:6px">Hors ventes. Entrées en vert, sorties en rouge.' + (lienMenu ? ' Clic : écran des mouvements de caisse.' : '') + '</div>';
+                + '<div class="tb-note" style="margin-top:6px">Hors ventes. Entrées en vert, sorties en rouge.' + (lienMenu ? ' Clic : écran des mouvements de caisse.' : '') + '</div>'
+                + me.rapportTicketMonnaie(o.ticketMonnaie);
         c.innerHTML = html;
+    },
+
+    /* Retour du 03/12 : rapport du ticket monnaie du jour, sous les mouvements de caisse (memes chiffres que la base :
+     * encours de fin = debut + crees - utilises - rembourses - annules + corrections). Montre si le ticket monnaie est
+     * active ou s'il a un encours ou un mouvement ; clic : menu « Tickets monnaie » s'il est dans le menu. */
+    rapportTicketMonnaie: function (tm) {
+        var me = this;
+        if (!tm) {
+            return '';
+        }
+        var cles = ['crees', 'utilises', 'rembourses', 'annules', 'corrections'];
+        var bouge = Ext.Array.some(cles, function (k) {
+            return tm[k] && tm[k].nombre > 0;
+        });
+        if (!tm.actif && !bouge && !tm.encoursDebut && !tm.encoursFin) {
+            return '';
+        }
+        var lien = me.menu('ticketsmonnaie');
+        var attr = lien ? ' class="tb-clic" data-menu="ticketsmonnaie"' : '';
+        var ligne = function (k, libelle, classe) {
+            var x = tm[k] || {nombre: 0, montant: 0};
+            return '<tr' + attr + ' data-tm="' + k + '"><td>' + libelle + ' <span class="tb-note">(' + x.nombre + ')</span></td><td class="tb-n '
+                    + (x.nombre ? classe : '') + '">' + me.fmt(x.montant) + '</td></tr>';
+        };
+        return '<div class="tb-tm" style="margin-top:10px"><div class="vb-titre" style="font-weight:600;margin-bottom:4px">Ticket monnaie du jour</div>'
+                + '<table><tr><th>Tickets</th><th class="tb-n">Montant</th></tr>'
+                + '<tr' + attr + ' data-tm="encoursDebut"><td>Encours au début du jour</td><td class="tb-n">' + me.fmt(tm.encoursDebut) + '</td></tr>'
+                + ligne('crees', 'Créés', 'tb-hausse') + ligne('utilises', 'Utilisés en vente', 'tb-baisse')
+                + ligne('rembourses', 'Remboursés', 'tb-baisse') + ligne('annules', 'Annulés', 'tb-baisse')
+                + (tm.corrections && tm.corrections.nombre ? ligne('corrections', 'Corrections', '') : '')
+                + '<tr' + attr + ' data-tm="encoursFin"><td><b>Encours en fin de jour</b></td><td class="tb-n"><b>' + me.fmt(tm.encoursFin) + '</b></td></tr></table>'
+                + '<div class="tb-note" style="margin-top:6px">Monnaie gardée par les clients, toutes caisses.' + (lien ? ' Clic : écran « Tickets monnaie ».' : '') + '</div></div>';
     },
 
     /* --- alertes */

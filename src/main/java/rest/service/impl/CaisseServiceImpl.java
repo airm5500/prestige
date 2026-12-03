@@ -220,6 +220,7 @@ public class CaisseServiceImpl implements CaisseService {
             LongAdder montantMobileMoney = new LongAdder();
             /* paiement en points de fidelite : ni especes ni mobile, ligne a part */
             LongAdder montantPointsFidelite = new LongAdder();
+            LongAdder montantTicketMonnaieUtilise = new LongAdder();
 
             // Un mouvement mobile money (operateur historique ou mode cree par l'officine) va dans le
             // meme cumul « Paiement.Mobile ».
@@ -332,6 +333,13 @@ public class CaisseServiceImpl implements CaisseService {
                 default:
                     if (util.MobileMoney.est(k)) {
                         v.forEach(mobileMoney);
+                    } else if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(k)) {
+                        v.forEach(b -> {
+                            montantTicketMonnaieUtilise.add(b.getMontant());
+                            if (b.getMontant() < 0) {
+                                montantAnnulation.add(b.getMontant());
+                            }
+                        });
                     } else if (FideliteService.TYPE_REGLEMENT.equals(k)) {
                         v.forEach(b -> {
                             montantPointsFidelite.add(b.getMontant());
@@ -381,6 +389,9 @@ public class CaisseServiceImpl implements CaisseService {
             }
             if (montantPointsFidelite.intValue() != 0) {
                 os.add(new SumCaisseDTO(montantPointsFidelite.intValue(), "Points.Fidélité"));
+            }
+            if (montantTicketMonnaieUtilise.intValue() != 0) {
+                os.add(new SumCaisseDTO(montantTicketMonnaieUtilise.intValue(), "Ticket.Monnaie"));
             }
             os.add(new SumCaisseDTO(montantTotalEspec, "Espèce"));
             if (montantTotalAnnulation != 0) {
@@ -1590,7 +1601,9 @@ public class CaisseServiceImpl implements CaisseService {
                 caisseParams.getEmplacementId()));
         predicates.add(root.get(MvtTransaction_.tTypeMvtCaisse).get(TTypeMvtCaisse_.lgTYPEMVTCAISSEID).in(
                 DateConverter.MVT_FOND_CAISSE, DateConverter.MVT_REGLE_TP, DateConverter.MVT_REGLE_DIFF,
-                DateConverter.MVT_ENTREE_CAISSE, DateConverter.MVT_SORTIE_CAISSE));
+                DateConverter.MVT_ENTREE_CAISSE, DateConverter.MVT_SORTIE_CAISSE,
+                rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE,
+                rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_REMBOURSE));
         if (!StringUtils.isEmpty(caisseParams.getTypeMvtId())) {
             // L'ecran envoie UN type quand l'utilisateur en choisit un, et la LISTE des types du
             // journal separee par des virgules quand il laisse « Tous les types ». Compare par

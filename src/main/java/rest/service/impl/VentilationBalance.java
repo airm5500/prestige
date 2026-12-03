@@ -112,6 +112,11 @@ public final class VentilationBalance {
         caisse.put("sorties", mouvement(mouvements, DateConverter.MVT_SORTIE_CAISSE));
         caisse.put("reglementsTp", mouvement(mouvements, DateConverter.MVT_REGLE_TP));
         caisse.put("reglementsDifferes", mouvement(mouvements, DateConverter.MVT_REGLE_DIFF));
+        // Ticket monnaie (lot 2) : a part des entrees et sorties ordinaires.
+        caisse.put("ticketMonnaieConserve",
+                mouvement(mouvements, rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE));
+        caisse.put("ticketMonnaieRembourse",
+                mouvement(mouvements, rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_REMBOURSE));
         JSONObject entrees = caisse.getJSONObject("entrees");
         JSONObject sorties = caisse.getJSONObject("sorties");
         caisse.put("mouvements", new JSONObject().put("nombre", entrees.getLong("nombre") + sorties.getLong("nombre"))

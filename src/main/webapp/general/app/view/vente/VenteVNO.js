@@ -1272,6 +1272,20 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     ]
                                                 },
                                                 {
+                                                    /* Ticket monnaie (lot 6) : tickets en cours du client de la vente ; « Utiliser » les
+                                                     * met en second mode « Ticket monnaie » (le serveur debite sous verrou a la cloture). */
+                                                    xtype: 'container',
+                                                    itemId: 'ticketMonnaieDispo',
+                                                    hidden: true,
+                                                    layout: {type: 'hbox', align: 'middle'},
+                                                    style: 'background:#fff8e6;border:1px solid #e8c77a;border-radius:8px;padding:4px 10px;',
+                                                    margin: '0 0 8 0',
+                                                    items: [
+                                                        {xtype: 'component', itemId: 'tmDispoSolde', flex: 1, html: ''},
+                                                        {xtype: 'checkbox', itemId: 'utiliserTicketMonnaie', boxLabel: 'Utiliser', disabled: true, margin: '0 0 0 8'}
+                                                    ]
+                                                },
+                                                {
                                                     xtype: 'numberfield',
                                                     hideTrigger: true,
                                                     itemId: 'montantRecu',
@@ -1348,6 +1362,78 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     value: 0,
                                                     align: 'right'
                                                 },
+                                                {
+                                                    /* Ticket monnaie (lot 3) : la petite monnaie qui manque devient un
+                                                     * ticket. Volet integre, jamais de fenetre : il se deplie sous la
+                                                     * MONNAIE et la confirmation est dans le bouton « Valider vente +
+                                                     * ticket ». Visible seulement si la creation est activee, en especes
+                                                     * seules, avec de la monnaie a rendre. */
+                                                    xtype: 'container',
+                                                    itemId: 'ticketMonnaieVolet',
+                                                    hidden: true,
+                                                    layout: {type: 'vbox', align: 'stretch'},
+                                                    margin: '0 0 2 0',
+                                                    items: [
+                                                        {
+                                                            xtype: 'button',
+                                                            itemId: 'tmOuvrir',
+                                                            text: 'Monnaie manquante\u2026',
+                                                            tooltip: 'La monnaie manque : garder le reste en ticket monnaie (raccourci : F7)',
+                                                            cls: 'vp-btn-extra',
+                                                            height: 28
+                                                        },
+                                                        {
+                                                            xtype: 'container',
+                                                            itemId: 'tmPanneau',
+                                                            hidden: true,
+                                                            cls: 'vp-ticket-monnaie',
+                                                            style: 'background:#fff8e6;border:1px solid #e0b44c;border-radius:8px;padding:2px 8px;',
+                                                            layout: {type: 'vbox', align: 'stretch'},
+                                                            defaults: {labelWidth: 130},
+                                                            items: [
+                                                                {xtype: 'displayfield', itemId: 'tmDue', fieldLabel: 'Monnaie due', value: 0, margin: '0 0 0 0',
+                                                                    renderer: function (v) {
+                                                                        return Ext.util.Format.number(v || 0, '0,000.') + ' CFA';
+                                                                    }},
+                                                                {xtype: 'numberfield', itemId: 'tmRemis', fieldLabel: 'Remis au client', hideTrigger: true,
+                                                                    allowDecimals: false, minValue: 0, value: 0, enableKeyEvents: true, selectOnFocus: true,
+                                                                    margin: '0 0 2 0'},
+                                                                {xtype: 'displayfield', itemId: 'tmTicket', fieldLabel: 'Ticket monnaie', value: 0,
+                                                                    fieldStyle: 'color:#b36b00;font-weight:bold;font-size:1.2em;', margin: '0 0 0 0',
+                                                                    renderer: function (v) {
+                                                                        return Ext.util.Format.number(v || 0, '0,000.') + ' CFA';
+                                                                    }},
+                                                                {
+                                                                    /* approbation au-dela du plafond : une seule ligne, sans fenetre. Retour du 03/12 :
+                                                                     * le responsable scanne son badge (code PIN ensuite si le parametre le demande),
+                                                                     * ou tape son code PIN seul (unique : il dit qui approuve), dans l'un ou l'autre
+                                                                     * champ ; ni identifiant ni mot de passe. Le contenu du
+                                                                     * badge porte un secret : champ masque. */
+                                                                    xtype: 'container', itemId: 'tmApprobation', hidden: true,
+                                                                    layout: {type: 'hbox'}, margin: '0 0 2 0',
+                                                                    items: [
+                                                                        {xtype: 'textfield', itemId: 'tmApprobBadge', flex: 3, emptyText: 'Badge du responsable, ou son code PIN',
+                                                                            inputType: 'password', enableKeyEvents: true, margin: '0 4 0 0',
+                                                                            inputAttrTpl: 'autocomplete="off"'},
+                                                                        {xtype: 'textfield', itemId: 'tmApprobPin', flex: 1, emptyText: 'Code PIN',
+                                                                            inputType: 'password', enableKeyEvents: true, maxLength: 4, enforceMaxLength: true,
+                                                                            inputAttrTpl: 'autocomplete="off" inputmode="numeric"'}
+                                                                    ]
+                                                                },
+                                                                {xtype: 'component', itemId: 'tmMessage', html: '', hidden: true,
+                                                                    style: 'color:#c0392b;font-weight:bold;', margin: '0 0 2 0'},
+                                                                {
+                                                                    xtype: 'container', itemId: 'tmBoutons', layout: {type: 'hbox'}, margin: '0',
+                                                                    items: [
+                                                                        {xtype: 'button', itemId: 'tmTout', text: 'Tout en ticket', flex: 1, height: 24,
+                                                                            tooltip: 'Tout conserver en ticket : rien n\u2019est remis', margin: '0 4 0 0'},
+                                                                        {xtype: 'button', itemId: 'tmAnnuler', text: 'Annuler (\u00c9chap)', flex: 1, height: 24}
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                },
 
                                                 {
                                                     xtype: 'checkbox',
@@ -1369,6 +1455,14 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                         return Ext.util.Format.number(v, '0,000.') + ' CFA';
                                                     },
                                                     align: 'right'
+                                                },
+                                                {
+                                                    /* Ticket monnaie : numero et montant du dernier ticket cree */
+                                                    xtype: 'component',
+                                                    itemId: 'tmDernier',
+                                                    hidden: true,
+                                                    html: '',
+                                                    style: 'color:#b36b00;font-weight:bold;'
                                                 }
                                             ]
                                         },

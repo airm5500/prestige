@@ -27,6 +27,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import rest.service.StatCaisseRecetteService;
+import rest.service.ticketmonnaie.TicketMonnaieRegles;
 import rest.service.StatCaisseRecetteService.Granularite;
 import static rest.service.StatCaisseRecetteService.Granularite.ANNEE;
 import static rest.service.StatCaisseRecetteService.Granularite.MOIS;
@@ -58,7 +59,7 @@ public class StatCaisseRecetteServiceImpl implements StatCaisseRecetteService {
             + " GROUP BY {date_column} ";
     private static final String TYPE_REGLEMENT_WHERE_CLOSE = " AND p.`lg_PREENREGISTREMENT_ID` IN (SELECT vp.vente_id FROM vente_reglement vp WHERE vp.type_regelement='%s') ";
     private static final String TYPE_REGLEMENT_SUB_WHERE_CLOSE = " WHERE vr.type_regelement='%s' ";
-    private static final String OTHER_MVT_SQL_QUERY = "SELECT vr.`typeMvtCaisseId` AS typeMvtCaisse,{date_regl_column} as mvtDate, SUM(vr.montant) AS montantTTC FROM  mvttransaction vr WHERE {date_regl_column} BETWEEN ?1 AND ?2 AND vr.`typeMvtCaisseId` IN('2','3','5','4')  AND vr.`lg_EMPLACEMENT_ID` =?3 {where_close}  GROUP BY vr.`typeMvtCaisseId`,{date_regl_column} ";
+    private static final String OTHER_MVT_SQL_QUERY = "SELECT vr.`typeMvtCaisseId` AS typeMvtCaisse,{date_regl_column} as mvtDate, SUM(vr.montant) AS montantTTC FROM  mvttransaction vr WHERE {date_regl_column} BETWEEN ?1 AND ?2 AND vr.`typeMvtCaisseId` IN('2','3','5','4','11','12')  AND vr.`lg_EMPLACEMENT_ID` =?3 {where_close}  GROUP BY vr.`typeMvtCaisseId`,{date_regl_column} ";
     private static final String TYPE_REGLEMENT_OTHER_MVT = " AND vr.typeReglementId='%s' ";
     private static final String BILLETAGE_QUERY = " SELECT {date_regl_column} AS mvtDate, SUM(vr.int_AMOUNT) AS montantTTC FROM t_billetage vr WHERE {date_regl_column} BETWEEN ?1 AND ?2 GROUP  BY {date_regl_column}";
     @PersistenceContext(unitName = "JTA_UNIT")
@@ -311,6 +312,14 @@ public class StatCaisseRecetteServiceImpl implements StatCaisseRecetteService {
                     case Constant.MVT_SORTIE_CAISSE:
                         caisseRecette.setMontantSortie(caisseRecette.getMontantSortie() + montantTTC);
                         break;
+                    case TicketMonnaieRegles.TYPE_MVT_CONSERVE:
+                        caisseRecette.setMontantTicketMonnaieConserve(
+                                caisseRecette.getMontantTicketMonnaieConserve() + montantTTC);
+                        break;
+                    case TicketMonnaieRegles.TYPE_MVT_REMBOURSE:
+                        caisseRecette.setMontantTicketMonnaieRembourse(
+                                caisseRecette.getMontantTicketMonnaieRembourse() + montantTTC);
+                        break;
 
                     default:
                         break;
@@ -419,6 +428,8 @@ public class StatCaisseRecetteServiceImpl implements StatCaisseRecetteService {
                         caisseRecette.ajouterDetailMobile(libelleMode(type), montant);
                     } else if (FideliteService.TYPE_REGLEMENT.equals(name)) {
                         caisseRecette.setMontantPointsFidelite(montant);
+                    } else if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(name)) {
+                        caisseRecette.setMontantTicketMonnaieUtilise(montant);
                     }
                     break;
                 }
@@ -521,10 +532,16 @@ public class StatCaisseRecetteServiceImpl implements StatCaisseRecetteService {
                         o.setMontantReglementFacture(o.getMontantReglementFacture() + e.getMontantReglementFacture());
                         o.setMontantVirement(o.getMontantVirement() + e.getMontantVirement());
                         o.setMontantPointsFidelite(o.getMontantPointsFidelite() + e.getMontantPointsFidelite());
+                        o.setMontantTicketMonnaieUtilise(
+                                o.getMontantTicketMonnaieUtilise() + e.getMontantTicketMonnaieUtilise());
                         o.setNbreClient(o.getNbreClient() + e.getNbreClient());
                         o.setMontantRemise(o.getMontantRemise() + e.getMontantRemise());
                         o.setMontantHt(o.getMontantTtc() - o.getMontantTva());
                         o.setMontantSortie(o.getMontantSortie() + e.getMontantSortie());
+                        o.setMontantTicketMonnaieConserve(
+                                o.getMontantTicketMonnaieConserve() + e.getMontantTicketMonnaieConserve());
+                        o.setMontantTicketMonnaieRembourse(
+                                o.getMontantTicketMonnaieRembourse() + e.getMontantTicketMonnaieRembourse());
                         o.setMontantNet(o.getMontantNet() + e.getMontantNet());
                         /*
                          * La journee est recomposee dans un objet NEUF, champ par champ : le sous-detail des paiements
