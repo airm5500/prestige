@@ -437,8 +437,7 @@ propositions** (D1, D3 à D9, D11, D14) ; D2, D10, D12 et D13 avaient été tran
     19 745 F par session ; 211 sessions sous 5 000 F, 277 de 5 001 à 10 000 F, 767 de 10 001 à 20 000 F, 924 de
     20 001 à 50 000 F, 31 au-delà (maximum 75 570 F). Ce total est un majorant : un ticket n'est créé que si la
     pièce manque.
-  - Seuil proposé : **5 000 F** par session, soit environ le quart de la monnaie rendue un jour moyen. Valeur à
-    confirmer par l'utilisateur.
+  - Seuil retenu le 03/12 : **5 000 F** par session, soit environ le quart de la monnaie rendue un jour moyen.
   - Tests : cumul sous le seuil, seuil tout juste, dépassement par le ticket qui franchit le seuil (approbation
     exigée), deux caisses ouvertes par deux caissiers (cumuls séparés), nouvelle session (cumul remis à zéro),
     ticket annulé dans la session (retiré du cumul), appel direct au serveur sans approbation (refus).
