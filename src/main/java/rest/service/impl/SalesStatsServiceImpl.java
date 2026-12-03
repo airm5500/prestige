@@ -3740,6 +3740,44 @@ public class SalesStatsServiceImpl implements SalesStatsService {
         });
     }
 
+    /**
+     * Plan du 03/12, point 18 : le fichier de l'export d'une suggestion (CIP;QTE), avec la quantite vendue de chaque
+     * produit de la liste (memes filtres, meme ordre). Code : EAN 13, sinon code chez le grossiste (celui du filtre,
+     * sinon le grossiste principal du produit), sinon CIP.
+     */
+    @Override
+    public byte[] exportArticlesVendusRecapFormatCommande(SalesStatsParams params) throws IOException {
+        params.setUserId(this.sessionHelperService.getCurrentUser());
+        params.setAll(true);
+        List<VenteDetailsDTO> data = getArticlesVendusRecap(params);
+        List<FormatCommande.Vendu> vendus = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        for (VenteDetailsDTO d : data) {
+            vendus.add(new FormatCommande.Vendu(d.getLgFAMILLEID(), d.getIntCIP(), d.getIntQUANTITY()));
+            if (d.getIntQUANTITY() > 0 && d.getLgFAMILLEID() != null) {
+                ids.add(d.getLgFAMILLEID());
+            }
+        }
+        String grossiste = StringUtils.isNotBlank(params.getGrossisteId())
+                && !"ALL".equalsIgnoreCase(params.getGrossisteId().trim()) ? params.getGrossisteId().trim() : null;
+        Map<String, String[]> codes = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += 1000) {
+            List<String> paquet = ids.subList(i, Math.min(ids.size(), i + 1000));
+            @SuppressWarnings("unchecked")
+            List<Object[]> rs = getEntityManager().createNativeQuery("SELECT f.lg_FAMILLE_ID, f.int_EAN13,"
+                    + " (SELECT fg.str_CODE_ARTICLE FROM t_famille_grossiste fg WHERE fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+                    + " AND fg.lg_GROSSISTE_ID = COALESCE(?1, f.lg_GROSSISTE_ID)"
+                    + " ORDER BY (fg.str_STATUT = 'enable') DESC, fg.dt_CREATED LIMIT 1)"
+                    + " FROM t_famille f WHERE f.lg_FAMILLE_ID IN ?2").setParameter(1, grossiste)
+                    .setParameter(2, paquet).getResultList();
+            for (Object[] r : rs) {
+                codes.put(String.valueOf(r[0]), new String[] { r[1] == null ? null : String.valueOf(r[1]),
+                        r[2] == null ? null : String.valueOf(r[2]) });
+            }
+        }
+        return FormatCommande.csv(FormatCommande.lignes(vendus, codes));
+    }
+
     public List<String> getArticlesVendusIds(SalesStatsParams params) {
         try {
             CriteriaBuilder cb = getEntityManager().getCriteriaBuilder();

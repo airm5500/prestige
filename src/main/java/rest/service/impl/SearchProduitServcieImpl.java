@@ -767,6 +767,11 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
     /**
      * Original version for backward compatibility (delegates to lite version)
      */
+    /** Plan du 03/12, point 19 : valeur de la TVA (t_code_tva.int_VALUE, ex. 18), vide si le produit n'en a pas. */
+    static Object tauxTva(TCodeTva tva) {
+        return tva != null && tva.getIntVALUE() != null ? (Object) tva.getIntVALUE() : JSONObject.NULL;
+    }
+
     private JSONObject buildProduitData(Object[] tuple, String empl) {
         return buildProduitDataLite(tuple, empl);
     }
@@ -866,7 +871,8 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             json.put("bool_DECONDITIONNE", t.getBoolDECONDITIONNE());
             json.put("bool_DECONDITIONNE_EXIST", t.getBoolDECONDITIONNEEXIST());
 
-            // lg_CODE_TVA_ID skipped in lite version
+            // lg_CODE_TVA_ID skipped in lite version ; plan du 03/12 (point 19) : la valeur de la TVA (colonne TVA)
+            json.put("int_TVA", tauxTva(t.getLgCODETVAID()));
             json.put("int_NUMBER", stock);
             json.put("int_NUMBER_AVAILABLE", stock);
             json.put("str_STATUT", t.getStrSTATUT());
@@ -1068,6 +1074,8 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
             json.put("bool_DECONDITIONNE", t.getBoolDECONDITIONNE());
             json.put("bool_DECONDITIONNE_EXIST", t.getBoolDECONDITIONNEEXIST());
 
+            // plan du 03/12 (point 19) : la valeur de la TVA, comme la liste
+            json.put("int_TVA", tauxTva(codeTva != null ? codeTva : t.getLgCODETVAID()));
             try {
                 if (codeTva != null) {
                     json.put("lg_CODE_TVA_ID", codeTva.getStrNAME());

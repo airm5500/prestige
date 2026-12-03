@@ -1584,6 +1584,28 @@ public class SalesStatsRessource {
                 .header("content-disposition", "attachment; filename = " + filename).build();
     }
 
+    /** Plan du 03/12, point 18 : « Exporter » > « Format commande » (fichier de l'export d'une suggestion). */
+    @GET
+    @Path("article-vendus-recap/format-commande")
+    @Produces(MediaType.APPLICATION_OCTET_STREAM)
+    public Response exportArticlesVendusRecapFormatCommande(@QueryParam(value = "dtStart") String dtStart,
+            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "hStart") String hStart,
+            @QueryParam(value = "hEnd") String hEnd, @QueryParam(value = "user") String user,
+            @QueryParam(value = "query") String query, @QueryParam(value = "typeTransaction") String typeTransaction,
+            @QueryParam(value = "nbre") int nbre, @QueryParam(value = "stock") Integer stock,
+            @QueryParam(value = "prixachatFiltre") String prixachatFiltre,
+            @QueryParam(value = "stockFiltre") String stockFiltre, @QueryParam(value = "rayonId") String rayonId,
+            @QueryParam(value = "grossisteId") String grossisteId, @QueryParam(value = "qteVendu") Integer qteVendu)
+            throws IOException {
+        byte[] data = salesService.exportArticlesVendusRecapFormatCommande(
+                buildSalesStatsParams(dtStart, dtEnd, hStart, hEnd, user, query, typeTransaction, nbre, 0, 0, stock,
+                        prixachatFiltre, stockFiltre, rayonId, qteVendu, null, grossisteId));
+        String filename = "Articles_vendus_PRESTIGE_du_"
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + ".csv";
+        return Response.ok(data, MediaType.APPLICATION_OCTET_STREAM)
+                .header("content-disposition", "attachment; filename = " + filename).build();
+    }
+
     @GET
     @Path("article-vendus-recap/excel")
     @Produces("application/vnd.ms-excel")
