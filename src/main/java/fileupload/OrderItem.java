@@ -25,6 +25,8 @@ public class OrderItem implements Serializable {
     private Integer ug;
     private Integer prixUn;
     private Double tva;
+    /** Plan du 03/12, point 4 : valeur de la colonne TVA telle qu'ecrite dans le fichier (code TVA de meme valeur). */
+    private String tauxBrut;
     private Integer ligne;
     private String facture;
     private Integer prixAchat;
@@ -204,7 +206,7 @@ public class OrderItem implements Serializable {
     }
 
     // tedis csv
-    public OrderItem(int ligne, String cip, int prixAchat, Integer cmdeL, double tva, int prixUn) {
+    public OrderItem(int ligne, String cip, int prixAchat, Integer cmdeL, Double tva, int prixUn) {
         this.cip = cip;
         this.prixUn = prixUn;
         this.cmdeL = cmdeL;
@@ -252,6 +254,15 @@ public class OrderItem implements Serializable {
 
     public void setPrixUn(Integer prixUn) {
         this.prixUn = prixUn;
+    }
+
+    public OrderItem tauxBrut(String tauxBrut) {
+        this.tauxBrut = tauxBrut;
+        return this;
+    }
+
+    public String getTauxBrut() {
+        return tauxBrut;
     }
 
     public Double getTva() {
