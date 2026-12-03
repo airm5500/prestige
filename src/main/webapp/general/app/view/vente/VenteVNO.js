@@ -1316,38 +1316,69 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                 },
 
                                                 {
-                                                    xtype: 'button',
-                                                    itemId: 'btnExtraMode',
-                                                    text: 'Associer un autre paiement mobile',
-                                                    tooltip: 'Répartir le paiement entre deux modes mobiles',
-                                                    // Retours du 12/09 : une icone sur le bouton mobile money
-                                                    icon: 'resources/images/icons/fam/paiement-mobile.png',
-                                                    hidden: true,
-                                                    cls: 'vp-btn-extra',
-                                                    height: 32,
-                                                    margin: '0 0 4 0'
-                                                },
+                                                    /* Retour du 03/12 : le bouton du second mode (avec le logo de l'operateur) et
+                                                     * le montant de ce mode tiennent sur UNE ligne ; empiles, ils ajoutaient 40 px
+                                                     * et faisaient defiler l'encaissement. */
+                                                    xtype: 'container',
+                                                    itemId: 'ligneExtra',
+                                                    layout: {type: 'hbox', align: 'middle'},
+                                                    margin: '0 0 4 0',
+                                                    items: [
+                                                        {
+                                                            xtype: 'button',
+                                                            itemId: 'btnExtraMode',
+                                                            text: 'Associer un autre paiement mobile',
+                                                            tooltip: 'Répartir le paiement entre deux modes mobiles',
+                                                            // Retours du 12/09 : une icone sur le bouton mobile money
+                                                            icon: 'resources/images/icons/fam/paiement-mobile.png',
+                                                            hidden: true,
+                                                            cls: 'vp-btn-extra',
+                                                            height: 36,
+                                                            margin: '0 6 0 0'
+                                                        },
 
-                                                {
-                                                    xtype: 'numberfield',
-                                                    hideTrigger: true,
-                                                    itemId: 'montantExtra',
-                                                    hidden: true,
-                                                    fieldLabel: '',
-                                                    /* même gabarit que MONTANT RECU : cadre arrondi,
-                                                     * intérieur orange (part mobile) via vp-field-extra */
-                                                    cls: 'vp-field-extra',
-                                                    height: 36,
-                                                    fieldStyle: 'height:36px;padding:4px 10px',
-                                                    labelWidth: 130,
-                                                    regex: /[0-9.]/,
-                                                    margin: '0 0 6 0',
-                                                    minValue: 0,
-                                                    value: 0,
-                                                    readOnly: true,
-                                                    enableKeyEvents: true,
-                                                    selectOnFocus: true
+                                                        {
+                                                            xtype: 'numberfield',
+                                                            hideTrigger: true,
+                                                            itemId: 'montantExtra',
+                                                            hidden: true,
+                                                            fieldLabel: '',
+                                                            /* même gabarit que MONTANT RECU : cadre arrondi,
+                                                             * intérieur orange (part mobile) via vp-field-extra */
+                                                            cls: 'vp-field-extra',
+                                                            height: 36,
+                                                            fieldStyle: 'height:36px;padding:4px 10px',
+                                                            labelWidth: 130,
+                                                            regex: /[0-9.]/,
+                                                            flex: 1,
+                                                            margin: 0,
+                                                            minValue: 0,
+                                                            value: 0,
+                                                            readOnly: true,
+                                                            enableKeyEvents: true,
+                                                            selectOnFocus: true
 
+                                                        }
+                                                    ],
+                                                    /* Retour du 03/12 : quand la ligne du second mode apparait (ou disparait), la grille
+                                                     * des articles est rajustee (fitGridToPanel du controleur, comme a l'ouverture) : l'ecran
+                                                     * tient dans le panneau central et la vue ne defile pas. */
+                                                    listeners: {
+                                                        afterlayout: function (ligne) {
+                                                            const h = ligne.getHeight();
+                                                            if (h === ligne._hauteurVue) {
+                                                                return;
+                                                            }
+                                                            ligne._hauteurVue = h;
+                                                            Ext.defer(function () {
+                                                                const ctr = testextjs.app.getController('VenteCtr'),
+                                                                        grille = ctr && ctr.getVnogrid && ctr.getVnogrid();
+                                                                if (grille && !grille.isDestroyed && ctr._gridFillMode) {
+                                                                    ctr.fitGridToPanel(grille);
+                                                                }
+                                                            }, 1);
+                                                        }
+                                                    }
                                                 },
                                                 {
                                                     xtype: 'displayfield',

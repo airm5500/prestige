@@ -47,6 +47,11 @@
         }
         var nav = Ext.ComponentQuery.query('navigation')[0];
         var disponible = contentPanel.body.getWidth(true);
+        /* Retour du 03/12 (ouverture de caisse) : un ecran de largeur FIXE dans sa classe (width: 420) est etroit
+           par construction ; l'etirer a toute la largeur le poussait hors de l'ecran (centre a 420 px, puis
+           elargi a 1 300 px vers la droite) et ses boutons avec. Seuls les ecrans en pourcentage se recalent. */
+        var largeurClasse = ecran.self && ecran.self.prototype ? ecran.self.prototype.width : undefined;
+        var largeurFixe = typeof largeurClasse === 'number';
         var largeur = ecran.getWidth();
         return {
             quand: new Date().toISOString(),
@@ -58,7 +63,8 @@
             fenetre: window.innerWidth + 'x' + window.innerHeight,
             navigation: nav ? (nav.collapsed ? 'repliee' : 'depliee') + ' (' + nav.getWidth() + 'px)' : '?',
             zoom: Math.round(window.devicePixelRatio * 100) + ' %',
-            rabattu: disponible > 0 && largeur < disponible * TOLERANCE
+            largeurFixe: largeurFixe,
+            rabattu: !largeurFixe && disponible > 0 && largeur < disponible * TOLERANCE
         };
     }
 
