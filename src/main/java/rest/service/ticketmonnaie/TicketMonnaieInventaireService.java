@@ -269,9 +269,17 @@ public class TicketMonnaieInventaireService {
         Timestamp tDepuis = new Timestamp(depuis == Long.MIN_VALUE ? 0 : depuis);
         @SuppressWarnings("unchecked")
         List<Object[]> lt = em.createNativeQuery("SELECT t.id, t.numero, t.montant_initial, t.solde,"
-                + " t.approbateur_id, v.b_IS_CANCEL, t.createur_id, t.created_at FROM ticket_monnaie t"
-                + " LEFT JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_origine_id WHERE" + cond)
-                .setParameter(1, emp).setParameter(2, tArrete).setParameter(3, tDepuis).getResultList();
+                + " t.approbateur_id, t.vente_origine_id, t.createur_id, t.created_at FROM ticket_monnaie t WHERE"
+                + cond).setParameter(1, emp).setParameter(2, tArrete).setParameter(3, tDepuis).getResultList();
+        // vente d'origine annulee : lue par cle (jeux de caracteres differents, voir TicketMonnaieLectures)
+        List<Object> ventes = new ArrayList<>();
+        for (Object[] t : lt) {
+            ventes.add(t[5]);
+        }
+        Map<String, Object> annulees = TicketMonnaieLectures.parCle(em, TicketMonnaieLectures.VENTE_ANNULEE, ventes);
+        for (Object[] t : lt) {
+            t[5] = t[5] == null ? null : annulees.get(t[5].toString());
+        }
         @SuppressWarnings("unchecked")
         List<Object[]> lm = em
                 .createNativeQuery("SELECT m.ticket_id, m.type, m.montant, m.sens, m.created_at"

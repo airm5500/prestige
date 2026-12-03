@@ -44,6 +44,10 @@ public class TicketMonnaieRessource {
     private static final String LIBELLE_REMBOURSER = "Ticket monnaie : rembourser";
     private static final String LIBELLE_CONSULTER = "Ticket monnaie : consulter";
     private static final String LIBELLE_INVENTAIRE = "Ticket monnaie : valider l'inventaire";
+    private static final String LIBELLE_CORRIGER = "Ticket monnaie : corriger";
+    private static final String LIBELLE_RATTACHER = "Ticket monnaie : rattacher a un client";
+    public static final String PRIVILEGE_CORRIGER = "P_TICKET_MONNAIE_CORRIGER";
+    public static final String PRIVILEGE_RATTACHER = "P_TICKET_MONNAIE_RATTACHER";
 
     @Inject
     private HttpServletRequest servletRequest;
@@ -79,8 +83,10 @@ public class TicketMonnaieRessource {
         JSONObject t = ticketMonnaieService.consulter(Droits.utilisateur(servletRequest), numero);
         JSONObject json = t == null
                 ? new JSONObject().put("success", false).put("msg", TicketMonnaieService.REFUS_INTROUVABLE)
-                : new JSONObject().put("success", true).put("data", t).put("peutRembourser",
-                        Droits.a(servletRequest, TicketMonnaieService.PRIVILEGE_REMBOURSER));
+                : new JSONObject().put("success", true).put("data", t)
+                        .put("peutRembourser", Droits.a(servletRequest, TicketMonnaieService.PRIVILEGE_REMBOURSER))
+                        .put("peutCorriger", Droits.a(servletRequest, PRIVILEGE_CORRIGER))
+                        .put("peutRattacher", Droits.a(servletRequest, PRIVILEGE_RATTACHER));
         return Response.ok().entity(json.toString()).build();
     }
 
@@ -190,6 +196,70 @@ public class TicketMonnaieRessource {
             }
         }
         return Response.ok().entity(r.toString()).build();
+    }
+
+    /**
+     * Lot 7 : correction par un responsable. Corps {sens: 1 ou -1, montant, motif, mouvementOrigineId?}, en-tete
+     * X-Client-Ref (une meme reference rejouee rend le resultat deja enregistre).
+     */
+    @POST
+    @Path("{numero}/corrections")
+    public Response corriger(@PathParam("numero") String numero, @HeaderParam("X-Client-Ref") String cle, String corps)
+            throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CORRIGER, PRIVILEGE_CORRIGER);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in = corps(corps);
+        JSONObject r;
+        try {
+            r = ticketMonnaieService.corriger(Droits.utilisateur(servletRequest), numero, in.optInt("sens", 0),
+                    montant(in.opt("montant")), in.optString("motif", null), in.optString("mouvementOrigineId", null),
+                    cle, servletRequest.getRemoteAddr());
+        } catch (EJBException e) {
+            JSONObject deja = cle == null ? null : ticketMonnaieService.resultatCorrection("CORR-" + cle.trim());
+            if (deja != null) {
+                r = deja.put("rejoue", true);
+            } else {
+                LOG.log(Level.SEVERE, "Correction du ticket monnaie " + numero, e);
+                r = new JSONObject().put("success", false).put("msg", "La correction n'a pas été enregistrée.");
+            }
+        }
+        return Response.ok().entity(r.toString()).build();
+    }
+
+    /** Lot 7, D5 : rattachement d'un ticket anonyme a un client. Corps {client: numero de fiche, motif}. */
+    @POST
+    @Path("{numero}/rattachement")
+    public Response rattacher(@PathParam("numero") String numero, String corps) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_RATTACHER, PRIVILEGE_RATTACHER);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in = corps(corps);
+        return Response.ok().entity(ticketMonnaieService.rattacher(Droits.utilisateur(servletRequest), numero,
+                in.optString("client", null), in.optString("motif", null)).toString()).build();
+    }
+
+    /** Lot 7 : blocage ou deblocage d'un ticket conteste. Corps {bloquer: true ou false, motif}. */
+    @POST
+    @Path("{numero}/blocage")
+    public Response bloquer(@PathParam("numero") String numero, String corps) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CORRIGER, PRIVILEGE_CORRIGER);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in = corps(corps);
+        return Response.ok().entity(ticketMonnaieService.bloquer(Droits.utilisateur(servletRequest), numero,
+                in.optBoolean("bloquer", true), in.optString("motif", null)).toString()).build();
+    }
+
+    private static JSONObject corps(String corps) {
+        try {
+            return new JSONObject(corps == null || corps.isEmpty() ? "{}" : corps);
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
     }
 
     @GET

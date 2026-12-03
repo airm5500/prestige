@@ -211,6 +211,89 @@ public final class TicketMonnaieRegles {
         return solde + montant;
     }
 
+    public static final String REFUS_MOTIF = "Le motif est obligatoire.";
+    public static final String REFUS_CORRECTION_ANNULE = "Un ticket annulé ne se corrige pas.";
+    public static final String REFUS_CORRECTION_SENS = "Sens de correction inconnu (crédit +1 ou débit -1).";
+    public static final String REFUS_CORRECTION_DEBIT = "Le débit dépasse le solde du ticket";
+    public static final String REFUS_CORRECTION_CREDIT = "Le solde ne peut pas dépasser le montant initial du ticket";
+    public static final String REFUS_BLOCAGE_ANNULE = "Un ticket annulé ne se bloque pas.";
+    public static final String REFUS_DEJA_BLOQUE = "Ce ticket est déjà bloqué.";
+    public static final String REFUS_PAS_BLOQUE = "Ce ticket n'est pas bloqué.";
+
+    /** Correction (lot 7) ou blocage acceptes : solde et statut apres ; refus sinon (rien ne change). */
+    public static final class Changement {
+
+        public final int soldeApres;
+        public final String statutApres;
+        /** Motif du refus, ou null si accepte. */
+        public final String refus;
+
+        Changement(int soldeApres, String statutApres, String refus) {
+            this.soldeApres = soldeApres;
+            this.statutApres = statutApres;
+            this.refus = refus;
+        }
+
+        public boolean accepte() {
+            return refus == null;
+        }
+    }
+
+    /** Statut d'un ticket non annule selon son solde : bloque reste bloque, 0 = solde, sinon en cours. */
+    public static String statutSelonSolde(String statut, int solde) {
+        if ("BLOQUE".equals(statut)) {
+            return "BLOQUE";
+        }
+        return solde == 0 ? "SOLDE" : "EN_COURS";
+    }
+
+    /**
+     * Lot 7 : correction par un responsable, contre-mouvement jamais retroactif. Credit (+1) ou debit (-1) d'un montant
+     * entier strictement positif, motif obligatoire ; le solde reste entre 0 et le montant initial. Un ticket annule ne
+     * se corrige pas ; un ticket bloque reste bloque.
+     */
+    public static Changement corriger(String statut, int solde, int initial, int sens, Long montant, String motif) {
+        if ("ANNULE".equals(statut)) {
+            return new Changement(solde, statut, REFUS_CORRECTION_ANNULE);
+        }
+        if (sens != 1 && sens != -1) {
+            return new Changement(solde, statut, REFUS_CORRECTION_SENS);
+        }
+        if (montant == null || montant <= 0 || montant > Integer.MAX_VALUE) {
+            return new Changement(solde, statut, REFUS_MONTANT);
+        }
+        if (motif == null || motif.trim().isEmpty()) {
+            return new Changement(solde, statut, REFUS_MOTIF);
+        }
+        if (sens < 0 && montant > solde) {
+            return new Changement(solde, statut, REFUS_CORRECTION_DEBIT + " (" + solde + " F).");
+        }
+        if (sens > 0 && solde + montant > initial) {
+            return new Changement(solde, statut, REFUS_CORRECTION_CREDIT + " (" + initial + " F).");
+        }
+        int apres = solde + sens * montant.intValue();
+        return new Changement(apres, statutSelonSolde(statut, apres), null);
+    }
+
+    /**
+     * Lot 7 : blocage d'un ticket conteste (ni utilisation ni remboursement tant qu'il est bloque) et deblocage, motif
+     * obligatoire. Le solde ne change pas ; debloque, le ticket reprend le statut que donne son solde.
+     */
+    public static Changement bloquer(String statut, int solde, boolean bloquer, String motif) {
+        if ("ANNULE".equals(statut)) {
+            return new Changement(solde, statut, REFUS_BLOCAGE_ANNULE);
+        }
+        if (motif == null || motif.trim().isEmpty()) {
+            return new Changement(solde, statut, REFUS_MOTIF);
+        }
+        if (bloquer) {
+            return "BLOQUE".equals(statut) ? new Changement(solde, statut, REFUS_DEJA_BLOQUE)
+                    : new Changement(solde, "BLOQUE", null);
+        }
+        return "BLOQUE".equals(statut) ? new Changement(solde, solde == 0 ? "SOLDE" : "EN_COURS", null)
+                : new Changement(solde, statut, REFUS_PAS_BLOQUE);
+    }
+
     public static final String REFUS_STATUT = "Ce ticket ne peut plus être remboursé";
     public static final String REFUS_SOLDE_DEPASSE = "Le montant dépasse le solde du ticket";
 

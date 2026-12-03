@@ -532,16 +532,49 @@ public class TicketMonnaieService {
         org.json.JSONArray mvts = new org.json.JSONArray();
         @SuppressWarnings("unchecked")
         List<Object[]> l = em.createNativeQuery("SELECT m.type, m.montant, m.sens, m.solde_avant, m.solde_apres,"
-                + " DATE_FORMAT(m.created_at, '%d/%m/%Y %H:%i'), CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)"
+                + " DATE_FORMAT(m.created_at, '%d/%m/%Y %H:%i'), CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME), m.id,"
+                + " m.motif, m.mouvement_origine_id"
                 + " FROM ticket_monnaie_mouvement m LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id"
                 + " WHERE m.ticket_id = ?1 ORDER BY m.created_at, m.id").setParameter(1, t[0]).getResultList();
         for (Object[] m : l) {
             mvts.put(new JSONObject().put("type", m[0]).put("montant", ((Number) m[1]).intValue())
                     .put("sens", ((Number) m[2]).intValue()).put("soldeAvant", ((Number) m[3]).intValue())
-                    .put("soldeApres", ((Number) m[4]).intValue()).put("le", m[5]).put("par", m[6]));
+                    .put("soldeApres", ((Number) m[4]).intValue()).put("le", m[5]).put("par", m[6]).put("id", m[7])
+                    .put("motif", m[8] == null ? "" : m[8]).put("origine", m[9] == null ? "" : m[9]));
         }
         int plafond = TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND_REMBOURSEMENT));
-        return j.put("mouvements", mvts).put("plafondRemboursement", plafond);
+        return j.put("mouvements", mvts).put("plafondRemboursement", plafond).put("client", codeClient(t[9]))
+                .put("historique", historique(t[0].toString()));
+    }
+
+    /** Numero de fiche du client (D9 : jamais son nom) ; vide pour un ticket anonyme. */
+    private String codeClient(Object clientId) {
+        if (clientId == null) {
+            return "";
+        }
+        Object code = TicketMonnaieLectures.une(em, TicketMonnaieLectures.CODE_CLIENT, clientId);
+        return code == null ? "?" : code.toString();
+    }
+
+    /** Lot 7 : blocages, deblocages et rattachements du ticket, du plus ancien au plus recent. */
+    private org.json.JSONArray historique(String ticketId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em.createNativeQuery("SELECT x.le, x.action, x.detail, x.motif,"
+                + " CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME), x.tri FROM ("
+                + " SELECT DATE_FORMAT(b.created_at, '%d/%m/%Y %H:%i') le, IF(b.bloque = 1, 'Blocage', 'Déblocage') action,"
+                + " CONCAT(b.statut_avant, ' → ', b.statut_apres) detail, b.motif, b.user_id, b.created_at tri"
+                + " FROM ticket_monnaie_blocage b WHERE b.ticket_id = ?1"
+                + " UNION ALL SELECT DATE_FORMAT(r.created_at, '%d/%m/%Y %H:%i'), 'Rattachement',"
+                + " r.client_apres, r.motif, r.user_id, r.created_at"
+                + " FROM ticket_monnaie_rattachement r WHERE r.ticket_id = ?1) x LEFT JOIN t_user u ON u.lg_USER_ID = x.user_id ORDER BY x.tri")
+                .setParameter(1, ticketId).getResultList();
+        org.json.JSONArray a = new org.json.JSONArray();
+        for (Object[] h : l) {
+            Object detail = "Rattachement".equals(h[1]) ? "fiche n° " + codeClient(h[2]) : h[2];
+            a.put(new JSONObject().put("le", h[0]).put("action", h[1]).put("detail", detail).put("motif", h[3])
+                    .put("par", h[4]));
+        }
+        return a;
     }
 
     /**
@@ -651,11 +684,9 @@ public class TicketMonnaieService {
                 + (parMouvement ? " AND EXISTS (SELECT 1 FROM ticket_monnaie_mouvement m WHERE m.ticket_id = t.id AND"
                         + periodeMvt + ")" : " AND t.created_at >= ?" + iDu + " AND t.created_at < ?" + iAu);
         javax.persistence.Query qt = em.createNativeQuery("SELECT t.id, t.numero,"
-                + " DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i'), t.statut, t.montant_initial, t.solde, c.str_CODE_INTERNE,"
-                + " v.str_REF, t.client_id FROM ticket_monnaie t"
-                + " LEFT JOIN t_client c ON c.lg_CLIENT_ID = t.client_id"
-                + " LEFT JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_origine_id" + " WHERE"
-                + condTickets + " ORDER BY t.created_at DESC, t.numero DESC");
+                + " DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i'), t.statut, t.montant_initial, t.solde, t.client_id,"
+                + " t.vente_origine_id, t.client_id AS client_ref FROM ticket_monnaie t WHERE" + condTickets
+                + " ORDER BY t.created_at DESC, t.numero DESC");
         javax.persistence.Query qm = em.createNativeQuery("SELECT m.ticket_id, m.type, m.montant, m.sens"
                 + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE" + condTickets
                 + (parMouvement ? " AND" + periodeMvt : ""));
@@ -682,9 +713,20 @@ public class TicketMonnaieService {
         TicketMonnaieListe.Totaux tot = TicketMonnaieListe.totaux(lignes);
         org.json.JSONArray data = new org.json.JSONArray();
         int fin = limit <= 0 ? lignes.size() : Math.min(lignes.size(), Math.max(start, 0) + limit);
+        List<Object> clients = new java.util.ArrayList<>(), ventes = new java.util.ArrayList<>();
+        for (int i = Math.max(start, 0); i < fin; i++) {
+            Object[] t = infos.get(lignes.get(i).ticketId);
+            clients.add(t[6]);
+            ventes.add(t[7]);
+        }
+        java.util.Map<String, Object> codes = TicketMonnaieLectures.parCle(em, TicketMonnaieLectures.CODE_CLIENT,
+                clients);
+        java.util.Map<String, Object> refs = TicketMonnaieLectures.parCle(em, TicketMonnaieLectures.REF_VENTE, ventes);
         for (int i = Math.max(start, 0); i < fin; i++) {
             TicketMonnaieListe.Ligne l = lignes.get(i);
-            Object[] t = infos.get(l.ticketId);
+            Object[] t = infos.get(l.ticketId).clone();
+            t[6] = t[6] == null ? null : codes.get(t[6].toString());
+            t[7] = t[7] == null ? null : refs.get(t[7].toString());
             data.put(new JSONObject().put("id", l.ticketId).put("numero", t[1]).put("le", t[2]).put("statut", t[3])
                     .put("initial", l.initial).put("solde", l.solde).put("client", t[6] == null ? "" : t[6])
                     .put("vente", t[7] == null ? "" : t[7]).put("utilise", l.utilise).put("rembourse", l.rembourse)
@@ -696,6 +738,151 @@ public class TicketMonnaieService {
                                 .put("utilise", tot.utilise).put("rembourse", tot.rembourse).put("corrige", tot.corrige)
                                 .put("montantFiltre", tot.montantFiltre))
                 .put("filtre", f.name());
+    }
+
+    public static final String REFUS_CLE_GESTION = "Référence de la demande absente (X-Client-Ref).";
+    public static final String REFUS_ORIGINE = "Le mouvement corrigé n'appartient pas à ce ticket.";
+    public static final String REFUS_RATTACHE = "Ce ticket est déjà rattaché à un client : il ne change pas de client.";
+    public static final String REFUS_CLIENT = "Aucun client actif avec ce numéro de fiche (ou plusieurs).";
+
+    /**
+     * Lot 7 : correction par un responsable (droit corriger), contre-mouvement CORRECTION date d'aujourd'hui, jamais
+     * retroactif, qui peut citer le mouvement corrige. Aucun mouvement de caisse. Une meme cle rejouee rend le resultat
+     * deja enregistre.
+     */
+    public JSONObject corriger(TUser user, String numero, int sens, Long montant, String motif, String origineId,
+            String cle, String poste) {
+        if (StringUtils.isBlank(cle) || cle.trim().length() > 70) {
+            return refus(REFUS_CLE_GESTION);
+        }
+        String cleMvt = "CORR-" + cle.trim();
+        JSONObject deja = resultatCorrection(cleMvt);
+        if (deja != null) {
+            return deja.put("rejoue", true);
+        }
+        Object[] t = ticketParNumero(user, numero, true);
+        if (t == null) {
+            return refus(REFUS_INTROUVABLE);
+        }
+        deja = resultatCorrection(cleMvt);
+        if (deja != null) {
+            return deja.put("rejoue", true);
+        }
+        String ticketId = t[0].toString(), statut = t[2].toString();
+        int solde = ((Number) t[3]).intValue(), initial = ((Number) t[4]).intValue();
+        TicketMonnaieRegles.Changement c = TicketMonnaieRegles.corriger(statut, solde, initial, sens, montant, motif);
+        if (!c.accepte()) {
+            return refus(c.refus).put("solde", solde).put("statut", statut);
+        }
+        String origine = StringUtils.trimToNull(origineId);
+        if (origine != null && ((Number) em
+                .createNativeQuery("SELECT COUNT(*) FROM ticket_monnaie_mouvement WHERE id = ?1 AND ticket_id = ?2")
+                .setParameter(1, origine).setParameter(2, ticketId).getSingleResult()).intValue() == 0) {
+            return refus(REFUS_ORIGINE);
+        }
+        TResumeCaisse caisse = caisseOuverte(user);
+        em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant,"
+                + " solde_apres, mouvement_origine_id, cle_idempotence, user_id, poste, resume_caisse_id, motif)"
+                + " VALUES (?1, ?2, 'CORRECTION', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)")
+                .setParameter(1, UUID.randomUUID().toString()).setParameter(2, ticketId)
+                .setParameter(3, montant.intValue()).setParameter(4, sens).setParameter(5, solde)
+                .setParameter(6, c.soldeApres).setParameter(7, origine).setParameter(8, cleMvt)
+                .setParameter(9, user.getLgUSERID()).setParameter(10, StringUtils.left(poste, 100))
+                .setParameter(11, caisse == null ? null : caisse.getLdCAISSEID())
+                .setParameter(12, StringUtils.left(motif.trim(), 255)).executeUpdate();
+        em.createNativeQuery("UPDATE ticket_monnaie SET solde = ?2, statut = ?3, version = version + 1,"
+                + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId)
+                .setParameter(2, c.soldeApres).setParameter(3, c.statutApres).executeUpdate();
+        em.flush();
+        return resultatCorrection(cleMvt).put("rejoue", false);
+    }
+
+    /** Resultat d'une correction deja enregistree sous cette cle ; null sinon. */
+    public JSONObject resultatCorrection(String cleMvt) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT m.id, t.numero, m.montant, m.sens, m.solde_avant, m.solde_apres, t.statut"
+                        + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+                        + " WHERE m.cle_idempotence = ?1 AND m.type = 'CORRECTION'")
+                .setParameter(1, cleMvt).getResultList();
+        if (l.isEmpty()) {
+            return null;
+        }
+        Object[] r = l.get(0);
+        int sens = ((Number) r[3]).intValue(), montant = ((Number) r[2]).intValue();
+        return new JSONObject().put("success", true).put("mouvementId", r[0]).put("numero", r[1])
+                .put("montant", montant).put("sens", sens).put("soldeAvant", ((Number) r[4]).intValue())
+                .put("soldeApres", ((Number) r[5]).intValue()).put("statut", r[6])
+                .put("msg", "Correction de " + (sens > 0 ? "+" : "-") + montant + " F enregistrée. Nouveau solde : "
+                        + ((Number) r[5]).intValue() + " F.");
+    }
+
+    /**
+     * Lot 7, D5 : rattachement d'un ticket anonyme au client designe par son numero de fiche, par un responsable (droit
+     * rattacher), motif obligatoire, historique dans ticket_monnaie_rattachement. Un ticket deja rattache ne change
+     * jamais de client.
+     */
+    public JSONObject rattacher(TUser user, String numero, String codeClient, String motif) {
+        if (StringUtils.isBlank(motif)) {
+            return refus(TicketMonnaieRegles.REFUS_MOTIF);
+        }
+        Object[] t = ticketParNumero(user, numero, true);
+        if (t == null) {
+            return refus(REFUS_INTROUVABLE);
+        }
+        if ("ANNULE".equals(t[2])) {
+            return refus(TicketMonnaieRegles.REFUS_CORRECTION_ANNULE);
+        }
+        if (t[9] != null) {
+            return refus(REFUS_RATTACHE);
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> clients = em
+                .createNativeQuery(
+                        "SELECT lg_CLIENT_ID FROM t_client WHERE str_CODE_INTERNE = ?1 AND str_STATUT = 'enable'")
+                .setParameter(1, StringUtils.trimToEmpty(codeClient)).setMaxResults(2).getResultList();
+        if (StringUtils.isBlank(codeClient) || clients.size() != 1) {
+            return refus(REFUS_CLIENT);
+        }
+        String clientId = clients.get(0).toString();
+        em.createNativeQuery("INSERT INTO ticket_monnaie_rattachement (id, ticket_id, client_avant, client_apres,"
+                + " user_id, motif) VALUES (?1, ?2, NULL, ?3, ?4, ?5)").setParameter(1, UUID.randomUUID().toString())
+                .setParameter(2, t[0]).setParameter(3, clientId).setParameter(4, user.getLgUSERID())
+                .setParameter(5, StringUtils.left(motif.trim(), 255)).executeUpdate();
+        em.createNativeQuery("UPDATE ticket_monnaie SET client_id = ?2, version = version + 1,"
+                + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1 AND client_id IS NULL").setParameter(1, t[0])
+                .setParameter(2, clientId).executeUpdate();
+        em.flush();
+        return new JSONObject().put("success", true).put("numero", t[1]).put("client", codeClient.trim()).put("msg",
+                "Ticket rattaché à la fiche n° " + codeClient.trim() + ".");
+    }
+
+    /**
+     * Lot 7 : blocage d'un ticket conteste et deblocage (droit corriger), motif obligatoire. Bloque, le ticket n'est ni
+     * utilisable ni remboursable ; le solde ne change pas. Historique dans ticket_monnaie_blocage.
+     */
+    public JSONObject bloquer(TUser user, String numero, boolean bloquer, String motif) {
+        Object[] t = ticketParNumero(user, numero, true);
+        if (t == null) {
+            return refus(REFUS_INTROUVABLE);
+        }
+        String statut = t[2].toString();
+        int solde = ((Number) t[3]).intValue();
+        TicketMonnaieRegles.Changement c = TicketMonnaieRegles.bloquer(statut, solde, bloquer, motif);
+        if (!c.accepte()) {
+            return refus(c.refus).put("statut", statut);
+        }
+        em.createNativeQuery("INSERT INTO ticket_monnaie_blocage (id, ticket_id, bloque, statut_avant, statut_apres,"
+                + " user_id, motif) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)").setParameter(1, UUID.randomUUID().toString())
+                .setParameter(2, t[0]).setParameter(3, bloquer ? 1 : 0).setParameter(4, statut)
+                .setParameter(5, c.statutApres).setParameter(6, user.getLgUSERID())
+                .setParameter(7, StringUtils.left(motif.trim(), 255)).executeUpdate();
+        em.createNativeQuery("UPDATE ticket_monnaie SET statut = ?2, version = version + 1,"
+                + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, t[0])
+                .setParameter(2, c.statutApres).executeUpdate();
+        em.flush();
+        return new JSONObject().put("success", true).put("numero", t[1]).put("statut", c.statutApres).put("msg",
+                bloquer ? "Ticket bloqué : ni utilisable ni remboursable." : "Ticket débloqué.");
     }
 
     /** Resultat d'un remboursement deja enregistre sous cette cle (reponse perdue, demande rejouee) ; null sinon. */
@@ -721,7 +908,7 @@ public class TicketMonnaieService {
         return new JSONObject().put("success", false).put("msg", msg);
     }
 
-    /** id, numero, statut, solde, initial, date, vente, client du ticket de cet emplacement ; null sinon. */
+    /** id, numero, statut, solde, initial, date, vente, du, remis, client du ticket de cet emplacement ; null sinon. */
     private Object[] ticketParNumero(TUser user, String numero, boolean verrou) {
         if (StringUtils.isBlank(numero) || numero.trim().length() > 20) {
             return null;
@@ -729,13 +916,18 @@ public class TicketMonnaieService {
         @SuppressWarnings("unchecked")
         List<Object[]> l = em
                 .createNativeQuery("SELECT t.id, t.numero, t.statut, t.solde, t.montant_initial,"
-                        + " DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i'), p.str_REF, t.montant_du, t.montant_remis"
-                        + " FROM ticket_monnaie t LEFT JOIN t_preenregistrement p"
-                        + " ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id"
+                        + " DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i'), t.vente_origine_id, t.montant_du,"
+                        + " t.montant_remis, t.client_id FROM ticket_monnaie t"
                         + " WHERE t.numero = ?1 AND t.emplacement_id = ?2" + (verrou ? " FOR UPDATE" : ""))
                 .setParameter(1, numero.trim().toUpperCase())
                 .setParameter(2, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getResultList();
-        return l.isEmpty() ? null : l.get(0);
+        if (l.isEmpty()) {
+            return null;
+        }
+        // verrou sur le ticket seul : la vente d'origine est lue a part, par sa cle, sans verrou
+        Object[] t = l.get(0);
+        t[6] = TicketMonnaieLectures.une(em, TicketMonnaieLectures.REF_VENTE, t[6]);
+        return t;
     }
 
     private static JSONObject ticketJson(Object[] t) {

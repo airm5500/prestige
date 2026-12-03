@@ -126,6 +126,62 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                     hidden: true, margin: '10 0 0 0', handler: function () {
                         me.reimprimerTicket();
                     }
+                }, {
+                    /* lot 7 : correction, rattachement (D5) et blocage, par un responsable ; confirmation dans le bouton */
+                    xtype: 'fieldset', itemId: 'tmGestion', title: 'Gestion du ticket (responsable)', hidden: true, margin: '14 0 0 0',
+                    width: 680, defaults: {margin: '4 0 4 0'}, items: [
+                        {xtype: 'textfield', itemId: 'tmGestMotif', fieldLabel: 'Motif (obligatoire)', labelWidth: 125, width: 640, maxLength: 250,
+                            enforceMaxLength: true, listeners: {specialkey: function (f, e) {
+                                    me.toucheGestion(e, null);
+                                }}},
+                        {xtype: 'container', itemId: 'tmCorrection', layout: 'hbox', items: [
+                                {xtype: 'combobox', itemId: 'tmCorrSens', fieldLabel: 'Correction', labelWidth: 125, width: 250, editable: false,
+                                    queryMode: 'local', forceSelection: true, store: [[1, 'Crédit (+)'], [-1, 'Débit (−)']], value: 1,
+                                    listeners: {change: function () {
+                                            me.annulerGestion();
+                                        }}},
+                                {xtype: 'numberfield', itemId: 'tmCorrMontant', fieldLabel: 'Montant', labelWidth: 55, width: 160, margin: '0 0 0 8',
+                                    minValue: 1, allowDecimals: false, hideTrigger: true, enableKeyEvents: true, listeners: {
+                                        change: function () {
+                                            me.annulerGestion();
+                                        },
+                                        specialkey: function (f, e) {
+                                            me.toucheGestion(e, 'correction');
+                                        }}},
+                                {xtype: 'button', itemId: 'tmCorrValider', text: 'Corriger', cls: 'ordo-btn-primaire', margin: '0 0 0 8',
+                                    handler: function () {
+                                        me.gerer('correction');
+                                    }}
+                            ]},
+                        {xtype: 'combobox', itemId: 'tmCorrOrigine', fieldLabel: 'Mouvement corrigé', labelWidth: 125, width: 640, editable: false,
+                            queryMode: 'local', valueField: 'id', displayField: 'libelle', emptyText: '(aucun : correction libre)',
+                            store: Ext.create('Ext.data.Store', {fields: ['id', 'libelle']}), listeners: {change: function () {
+                                    me.annulerGestion();
+                                }}},
+                        {xtype: 'container', itemId: 'tmRattachement', layout: 'hbox', items: [
+                                {xtype: 'textfield', itemId: 'tmRattClient', fieldLabel: 'N° de fiche client', labelWidth: 125, width: 300,
+                                    listeners: {
+                                        change: function () {
+                                            me.annulerGestion();
+                                        },
+                                        specialkey: function (f, e) {
+                                            me.toucheGestion(e, 'rattachement');
+                                        }}},
+                                {xtype: 'button', itemId: 'tmRattValider', text: 'Rattacher au client', cls: 'ordo-btn-primaire', margin: '0 0 0 8',
+                                    handler: function () {
+                                        me.gerer('rattachement');
+                                    }}
+                            ]},
+                        {xtype: 'container', layout: 'hbox', items: [
+                                {xtype: 'button', itemId: 'tmBlocValider', text: 'Bloquer le ticket', cls: 'ordo-btn', handler: function () {
+                                        me.gerer('blocage');
+                                    }},
+                                {xtype: 'button', itemId: 'tmGestAnnuler', text: 'Annuler (Échap)', cls: 'ordo-btn', margin: '0 0 0 8', hidden: true,
+                                    handler: function () {
+                                        me.annulerGestion();
+                                    }}
+                            ]}
+                    ]
                 }]
                 }, {
                     title: 'Liste', itemId: 'tmOngletListe', layout: 'fit',
@@ -315,6 +371,8 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                 }
                 me.ticket = o.data;
                 me.peutRembourser = o.peutRembourser;
+                me.peutCorriger = o.peutCorriger;
+                me.peutRattacher = o.peutRattacher;
                 me.afficher(o.data);
             },
             failure: function (r) {
@@ -327,6 +385,7 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
     afficher: function (t) {
         var me = this, fiche = me.down('#tmFiche'), volet = me.down('#tmRembourser');
         me.down('#tmReimprimerTicket').setVisible(!!(t && t.vente));
+        me.afficherGestion(t);
         if (!t) {
             fiche.update('');
             volet.hide();
@@ -335,16 +394,25 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
         var lignes = (t.mouvements || []).map(function (m) {
             return '<tr><td>' + me.e(m.le) + '</td><td>' + me.e(me.TYPES[m.type] || m.type) + '</td><td class="tm-num">'
                     + (m.soldeApres < m.soldeAvant ? '-' : '+') + me.f(m.montant) + '</td><td class="tm-num">' + me.f(m.soldeApres)
-                    + '</td><td>' + me.e(m.par) + '</td></tr>';
+                    + '</td><td>' + me.e(m.par) + '</td><td class="tm-motif">' + me.e(m.motif) + '</td></tr>';
+        }).join('');
+        var historique = (t.historique || []).map(function (h) {
+            return '<tr><td>' + me.e(h.le) + '</td><td>' + me.e(h.action) + '</td><td>' + me.e(h.detail) + '</td><td>' + me.e(h.par)
+                    + '</td><td>' + me.e(h.motif) + '</td></tr>';
         }).join('');
         fiche.update('<div class="tm-fiche" style="font-size:13px;line-height:1.6">'
                 + '<div><b>Ticket ' + me.e(t.numero) + '</b> — ' + me.e(me.ETATS[t.statut] || t.statut)
                 + (t.vente ? ' — vente ' + me.e(t.vente) : '') + ' — créé le ' + me.e(t.le) + '</div>'
+                + '<div class="tm-client">Client : ' + (t.client ? 'fiche n° ' + me.e(t.client) : 'anonyme') + '</div>'
                 + '<div>Montant initial : <b class="tm-initial">' + me.f(t.initial) + '</b> &nbsp; Solde : <b class="tm-solde">'
                 + me.f(t.solde) + '</b></div>'
                 + '<table class="tm-mouvements" style="border-collapse:collapse;margin-top:6px"><tr><th align="left">Le</th>'
-                + '<th align="left">Mouvement</th><th align="right">Montant</th><th align="right">Solde</th><th align="left">Par</th></tr>'
-                + lignes + '</table></div>');
+                + '<th align="left">Mouvement</th><th align="right">Montant</th><th align="right">Solde</th><th align="left">Par</th>'
+                + '<th align="left">Motif</th></tr>' + lignes + '</table>'
+                + (historique ? '<table class="tm-historique" style="border-collapse:collapse;margin-top:6px"><tr><th align="left">Le</th>'
+                        + '<th align="left">Action</th><th align="left">Détail</th><th align="left">Par</th><th align="left">Motif</th></tr>'
+                        + historique + '</table>' : '')
+                + '</div>');
         var remboursable = t.statut === 'EN_COURS' && t.solde > 0 && me.peutRembourser;
         volet.setVisible(remboursable);
         if (!remboursable) {
@@ -480,6 +548,136 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
         this.down('#tmValider').enable();
     },
 
+    /* lot 7 : volet de gestion selon les droits et l'etat du ticket */
+    afficherGestion: function (t) {
+        var me = this, g = me.down('#tmGestion'), corriger = !!(t && me.peutCorriger && t.statut !== 'ANNULE'),
+                rattacher = !!(t && me.peutRattacher && t.statut !== 'ANNULE' && !t.client);
+        me.annulerGestion();
+        g.setVisible(corriger || rattacher);
+        if (!t) {
+            return;
+        }
+        me.down('#tmGestMotif').setValue('');
+        me.down('#tmCorrMontant').setValue(null);
+        me.down('#tmCorrSens').setValue(1);
+        me.down('#tmRattClient').setValue('');
+        me.down('#tmCorrection').setVisible(corriger);
+        me.down('#tmCorrOrigine').setVisible(corriger);
+        me.down('#tmBlocValider').setVisible(corriger);
+        me.down('#tmRattachement').setVisible(rattacher);
+        var st = me.down('#tmCorrOrigine').getStore();
+        st.loadData((t.mouvements || []).map(function (m) {
+            return {id: m.id, libelle: m.le + ' — ' + (me.TYPES[m.type] || m.type) + ' ' + (m.soldeApres < m.soldeAvant ? '-' : '+') + me.f(m.montant)};
+        }));
+        me.down('#tmCorrOrigine').setValue(null);
+        me.annulerGestion();
+    },
+
+    texteGestion: function () {
+        var t = this.ticket;
+        return {correction: 'Corriger', rattachement: 'Rattacher au client',
+            blocage: t && t.statut === 'BLOQUE' ? 'Débloquer le ticket' : 'Bloquer le ticket'};
+    },
+
+    boutonGestion: function (action) {
+        return this.down({correction: '#tmCorrValider', rattachement: '#tmRattValider', blocage: '#tmBlocValider'}[action]);
+    },
+
+    annulerGestion: function () {
+        var me = this, textes = me.texteGestion();
+        me.gestConfirm = null;
+        me.gestCle = null;
+        if (!me.down('#tmGestAnnuler')) {
+            return;
+        }
+        me.down('#tmGestAnnuler').hide();
+        ['correction', 'rattachement', 'blocage'].forEach(function (a) {
+            me.boutonGestion(a).setText(textes[a]);
+        });
+    },
+
+    toucheGestion: function (e, action) {
+        if (e.getKey() === e.ENTER && action) {
+            this.gerer(action);
+        } else if (e.getKey() === e.ESC) {
+            this.annulerGestion();
+        }
+    },
+
+    /* premier clic : la question dans le bouton ; second clic : l'envoi */
+    gerer: function (action) {
+        var me = this, t = me.ticket, motif = Ext.String.trim(me.down('#tmGestMotif').getValue() || ''), corps, question;
+        if (!t || me.enCours) {
+            return;
+        }
+        if (action === 'correction') {
+            var sens = Number(me.down('#tmCorrSens').getValue()) < 0 ? -1 : 1, m = me.down('#tmCorrMontant').getValue();
+            m = m === null || m === undefined || m === '' ? null : Number(m);
+            if (!(m > 0) || Math.floor(m) !== m) {
+                me.message('Le montant doit être un entier strictement positif.');
+                return;
+            }
+            if (sens < 0 && m > t.solde) {
+                me.message('Le débit dépasse le solde du ticket (' + me.f(t.solde) + ').');
+                return;
+            }
+            if (sens > 0 && t.solde + m > t.initial) {
+                me.message('Le solde ne peut pas dépasser le montant initial du ticket (' + me.f(t.initial) + ').');
+                return;
+            }
+            corps = {sens: sens, montant: m, motif: motif, mouvementOrigineId: me.down('#tmCorrOrigine').getValue() || null};
+            question = 'Confirmer la correction de ' + (sens > 0 ? '+' : '-') + me.f(m) + ' ?';
+        } else if (action === 'rattachement') {
+            var code = Ext.String.trim(me.down('#tmRattClient').getValue() || '');
+            if (!code) {
+                me.message('Saisissez le numéro de fiche du client.');
+                return;
+            }
+            corps = {client: code, motif: motif};
+            question = 'Confirmer le rattachement à la fiche ' + code + ' ?';
+        } else {
+            corps = {bloquer: t.statut !== 'BLOQUE', motif: motif};
+            question = corps.bloquer ? 'Confirmer le blocage du ticket ?' : 'Confirmer le déblocage du ticket ?';
+        }
+        if (!motif) {
+            me.message('Le motif est obligatoire.');
+            me.down('#tmGestMotif').focus(true, 50);
+            return;
+        }
+        if (me.gestConfirm !== action) {
+            me.annulerGestion();
+            me.gestConfirm = action;
+            me.gestCle = 'tmg-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+            me.boutonGestion(action).setText(question);
+            me.down('#tmGestAnnuler').show();
+            me.message('');
+            return;
+        }
+        me.envoyerGestion(action, corps, me.gestCle);
+    },
+
+    envoyerGestion: function (action, corps, cle) {
+        var me = this, numero = me.ticket.numero, bouton = me.boutonGestion(action);
+        me.enCours = true;
+        bouton.disable();
+        Ext.Ajax.request({
+            method: 'POST', url: '../api/v1/tickets-monnaie/' + encodeURIComponent(numero) + '/'
+                    + {correction: 'corrections', rattachement: 'rattachement', blocage: 'blocage'}[action],
+            headers: {'X-Client-Ref': cle}, timeout: 60000, jsonData: corps,
+            callback: function (opt, succes, r) {
+                var o = Ext.JSON.decode(r.responseText, true) || {};
+                me.enCours = false;
+                bouton.enable();
+                me.annulerGestion();
+                if (!o.success) {
+                    me.message(o.msg || (succes ? 'Opération refusée.' : 'Connexion perdue : vérifiez le ticket avant de réessayer.'));
+                    return;
+                }
+                me.chercherApres(numero, o.msg, true);
+            }
+        });
+    },
+
     reponse: function (o) {
         var me = this;
         me.fin();
@@ -502,7 +700,7 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
     },
 
     /* relit le ticket (solde et mouvements a jour) et garde le message du remboursement */
-    chercherApres: function (numero, texte) {
+    chercherApres: function (numero, texte, sansJustificatif) {
         var me = this;
         Ext.Ajax.request({
             method: 'GET', url: '../api/v1/tickets-monnaie/' + encodeURIComponent(numero),
@@ -513,7 +711,7 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                     me.afficher(o.data);
                 }
                 me.message(texte, true);
-                me.down('#tmApres').show();
+                me.down('#tmApres').setVisible(!sansJustificatif);
             }
         });
     },
