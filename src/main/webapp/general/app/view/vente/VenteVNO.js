@@ -1272,6 +1272,20 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     ]
                                                 },
                                                 {
+                                                    /* Ticket monnaie (lot 6) : tickets en cours du client de la vente ; « Utiliser » les
+                                                     * met en second mode « Ticket monnaie » (le serveur debite sous verrou a la cloture). */
+                                                    xtype: 'container',
+                                                    itemId: 'ticketMonnaieDispo',
+                                                    hidden: true,
+                                                    layout: {type: 'hbox', align: 'middle'},
+                                                    style: 'background:#fff8e6;border:1px solid #e8c77a;border-radius:8px;padding:4px 10px;',
+                                                    margin: '0 0 8 0',
+                                                    items: [
+                                                        {xtype: 'component', itemId: 'tmDispoSolde', flex: 1, html: ''},
+                                                        {xtype: 'checkbox', itemId: 'utiliserTicketMonnaie', boxLabel: 'Utiliser', disabled: true, margin: '0 0 0 8'}
+                                                    ]
+                                                },
+                                                {
                                                     xtype: 'numberfield',
                                                     hideTrigger: true,
                                                     itemId: 'montantRecu',

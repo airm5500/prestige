@@ -161,6 +161,41 @@ public final class TicketMonnaieRegles {
         return Math.min(solde, resteAPayer);
     }
 
+    public static final String REFUS_SOLDES_INSUFFISANTS = "Le montant demandé dépasse le solde des tickets.";
+
+    /**
+     * Lot 6 : repartit le montant reglé par tickets sur les tickets presentes, dans leur ordre (le premier est vide
+     * avant d'entamer le suivant). Rend le debit de chaque ticket, au plus son solde.
+     *
+     * @throws IllegalArgumentException
+     *             montant nul ou negatif, solde negatif, ou montant superieur a la somme des soldes
+     */
+    public static int[] repartir(int[] soldes, int montant) {
+        if (montant <= 0) {
+            throw new IllegalArgumentException(REFUS_MONTANT);
+        }
+        if (soldes == null || soldes.length == 0) {
+            throw new IllegalArgumentException(REFUS_SOLDES_INSUFFISANTS);
+        }
+        long total = 0;
+        for (int s : soldes) {
+            if (s < 0) {
+                throw new IllegalArgumentException(REFUS_SOLDE_INSUFFISANT);
+            }
+            total += s;
+        }
+        if (montant > total) {
+            throw new IllegalArgumentException(REFUS_SOLDES_INSUFFISANTS);
+        }
+        int[] debits = new int[soldes.length];
+        int reste = montant;
+        for (int i = 0; i < soldes.length && reste > 0; i++) {
+            debits[i] = Math.min(soldes[i], reste);
+            reste -= debits[i];
+        }
+        return debits;
+    }
+
     public static final String REFUS_STATUT = "Ce ticket ne peut plus être remboursé";
     public static final String REFUS_SOLDE_DEPASSE = "Le montant dépasse le solde du ticket";
 

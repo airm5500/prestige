@@ -428,6 +428,8 @@ public class StatCaisseRecetteServiceImpl implements StatCaisseRecetteService {
                         caisseRecette.ajouterDetailMobile(libelleMode(type), montant);
                     } else if (FideliteService.TYPE_REGLEMENT.equals(name)) {
                         caisseRecette.setMontantPointsFidelite(montant);
+                    } else if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(name)) {
+                        caisseRecette.setMontantTicketMonnaieUtilise(montant);
                     }
                     break;
                 }
@@ -530,6 +532,8 @@ public class StatCaisseRecetteServiceImpl implements StatCaisseRecetteService {
                         o.setMontantReglementFacture(o.getMontantReglementFacture() + e.getMontantReglementFacture());
                         o.setMontantVirement(o.getMontantVirement() + e.getMontantVirement());
                         o.setMontantPointsFidelite(o.getMontantPointsFidelite() + e.getMontantPointsFidelite());
+                        o.setMontantTicketMonnaieUtilise(
+                                o.getMontantTicketMonnaieUtilise() + e.getMontantTicketMonnaieUtilise());
                         o.setNbreClient(o.getNbreClient() + e.getNbreClient());
                         o.setMontantRemise(o.getMontantRemise() + e.getMontantRemise());
                         o.setMontantHt(o.getMontantTtc() - o.getMontantTva());

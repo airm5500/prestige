@@ -287,4 +287,15 @@ public class StatCaisseRecetteDTO {
     public void setMontantPointsFidelite(long montantPointsFidelite) {
         this.montantPointsFidelite = montantPointsFidelite;
     }
+
+    /** Lot 6 : part reglee par ticket monnaie (mode 21), hors especes. */
+    private long montantTicketMonnaieUtilise;
+
+    public long getMontantTicketMonnaieUtilise() {
+        return montantTicketMonnaieUtilise;
+    }
+
+    public void setMontantTicketMonnaieUtilise(long montantTicketMonnaieUtilise) {
+        this.montantTicketMonnaieUtilise = montantTicketMonnaieUtilise;
+    }
 }

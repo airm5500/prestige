@@ -138,7 +138,7 @@ public final class RecapCaisseRecettePdf {
                     table.addCell(mc);
                 }
                 String ticket = detailTicketMonnaie(ligne.getMontantTicketMonnaieConserve(),
-                        ligne.getMontantTicketMonnaieRembourse());
+                        ligne.getMontantTicketMonnaieRembourse(), ligne.getMontantTicketMonnaieUtilise());
                 if (!ticket.isEmpty()) {
                     PdfPCell tc = cellule(ticket, mobile, false);
                     tc.setColspan(COLONNES.length);
@@ -207,10 +207,16 @@ public final class RecapCaisseRecettePdf {
 
     /** Ticket monnaie de la journee : monnaie conservee et remboursements, vide quand il n'y en a pas. */
     public static String detailTicketMonnaie(long conserve, long rembourse) {
-        if (conserve == 0 && rembourse == 0) {
+        return detailTicketMonnaie(conserve, rembourse, 0);
+    }
+
+    /** Lot 6 : la part reglee par ticket (hors especes, hors solde) s'ajoute quand la journee en a. */
+    public static String detailTicketMonnaie(long conserve, long rembourse, long utilise) {
+        if (conserve == 0 && rembourse == 0 && utilise == 0) {
             return "";
         }
-        return "Ticket monnaie : monnaie conservée " + montant(conserve) + "   -   remboursé " + montant(rembourse);
+        return "Ticket monnaie : monnaie conservée " + montant(conserve) + "   -   remboursé " + montant(rembourse)
+                + (utilise == 0 ? "" : "   -   utilisé en règlement " + montant(utilise));
     }
 
     public static String montant(long valeur) {

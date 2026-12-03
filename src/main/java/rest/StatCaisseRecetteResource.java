@@ -108,8 +108,9 @@ public class StatCaisseRecetteResource {
             if (!mouvements.isEmpty()) {
                 lignes.add(LigneRecap.mobile(mouvements));
             }
-            String ticket = rest.report.pdf.RecapCaisseRecettePdf
-                    .detailTicketMonnaie(d.getMontantTicketMonnaieConserve(), d.getMontantTicketMonnaieRembourse());
+            String ticket = rest.report.pdf.RecapCaisseRecettePdf.detailTicketMonnaie(
+                    d.getMontantTicketMonnaieConserve(), d.getMontantTicketMonnaieRembourse(),
+                    d.getMontantTicketMonnaieUtilise());
             if (!ticket.isEmpty()) {
                 lignes.add(LigneRecap.mobile(ticket));
             }

@@ -710,6 +710,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 clientVente = v;
                 me.majBoutonFicheClient();
                 me.majFideliteVente();
+                me.majTicketsMonnaieVente();
             }
         });
         // Recalcul de la hauteur de la grille au redimensionnement de la
@@ -790,6 +791,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     },
                     'doventemanager #contenu #utiliserPoints': {
                         change: this.onUtiliserPointsChange
+                    },
+                    'doventemanager #contenu #utiliserTicketMonnaie': {
+                        change: this.onUtiliserTicketMonnaieChange
                     },
                     'doventemanager #contenu #montantExtra': {
                         change: this.montantExtraChangeListener,
@@ -2741,6 +2745,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 });
                 return false;
             } else if (typeRegleId === '1' && me.getExtraModeReglementId()
+                    && me.getExtraModeReglementId() !== me.MODE_TICKET_MONNAIE /* lot 6 : le ticket peut regler seul */
                     && ((parseInt(me.getMontantRecu().getValue(), 10) || 0) <= 0
                             || (montantExtra > 0 && montantExtra >= parseInt(netTopay)))) {
                 // Symétrique du contrôle mobile + mobile (les deux parts > 0) :
@@ -2810,6 +2815,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             }
             if (remisTicket !== null) {
                 montantRemis = remisTicket;
+            }
+            if (me.getExtraModeReglementId() === me.MODE_TICKET_MONNAIE && me.ticketsMonnaieDispo) {
+                /* lot 6 : les tickets du client, debites dans cet ordre par le serveur */
+                param.ticketsMonnaie = (me.ticketsMonnaieDispo.tickets || []).map(function (t) {
+                    return t.numero;
+                });
             }
             if (me.getExtraModeReglementId()) {
                 if (Ext.isEmpty(client)) {
@@ -3427,6 +3438,115 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.ticketMonnaieActif = r.success === true && String(r.data).trim() === '1';
             }
         });
+        /* lot 6 : sans le reglement par ticket active, aucune requete de plus au choix du client */
+        me.ticketMonnaieUtilisationActif = false;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_UTILISATION_ACTIF',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.ticketMonnaieUtilisationActif = r.success === true && String(r.data).trim() === '1';
+            }
+        });
+    },
+    /* ---------------------------------------------------------------- ticket monnaie (lot 6) : utilisation
+     * Bandeau « Monnaie disponible » : tickets en cours du client choisi (D1 : rattaches a ce client), dans
+     * l'emplacement. « Utiliser » met min(solde, net) en second mode « Ticket monnaie », comme les points fidelite ;
+     * le serveur verrouille et debite les tickets a la cloture. */
+    MODE_TICKET_MONNAIE: '21',
+    majTicketsMonnaieVente: function () {
+        const me = this, zone = Ext.ComponentQuery.query('doventemanager #contenu #ticketMonnaieDispo')[0];
+        if (!zone || zone.isDestroyed) {
+            return;
+        }
+        const caseUtiliser = zone.down('#utiliserTicketMonnaie'), client = me.client;
+        const clientId = client && client.get ? (client.get('lgCLIENTID') || client.get('id')) : null;
+        me.ticketsMonnaieDispo = null;
+        if (caseUtiliser.getValue()) {
+            caseUtiliser.setValue(false); /* retire la part ticket engagee pour l'ancien client */
+        }
+        if (!clientId || me.ticketMonnaieUtilisationActif !== true) {
+            zone.hide();
+            return;
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/tickets-monnaie/disponibles', method: 'GET', params: {clientId: clientId},
+            success: function (r) {
+                const o = Ext.decode(r.responseText, true) || {};
+                const actuel = me.client && me.client.get ? (me.client.get('lgCLIENTID') || me.client.get('id')) : null;
+                if (zone.isDestroyed || actuel !== clientId) {
+                    return; /* un autre client a ete choisi entre-temps */
+                }
+                if (!o.success || !(o.total > 0)) {
+                    zone.hide();
+                    return;
+                }
+                me.ticketsMonnaieDispo = o;
+                const n = (o.tickets || []).length;
+                zone.down('#tmDispoSolde').update('Monnaie disponible : <b>' + Ext.util.Format.number(o.total, '0,000')
+                        + '</b> FCFA (' + n + ' ticket' + (n > 1 ? 's' : '') + ' : '
+                        + Ext.String.htmlEncode((o.tickets || []).map(function (t) {
+                            return t.numero;
+                        }).join(', ')) + ')');
+                caseUtiliser.setDisabled(!o.utilisable);
+                zone.getEl() && zone.getEl().set({'data-qtip': o.utilisable ? 'Régler une partie de la vente avec la monnaie due au client'
+                            : Ext.String.htmlEncode(o.motif || '')});
+                zone.show();
+            }
+        });
+    },
+    onUtiliserTicketMonnaieChange: function (cb, coche) {
+        const me = this;
+        if (me._ticketMonnaieAuto) {
+            return;
+        }
+        if (!coche) {
+            if (me.getExtraModeReglementId() === me.MODE_TICKET_MONNAIE) {
+                me.resetExtraModeCmp();
+            }
+            return;
+        }
+        const o = me.ticketsMonnaieDispo, data = me.getNetAmountToPay();
+        const net = data ? (parseInt(data.montantNet, 10) || 0) : 0;
+        const refus = function (texte) {
+            me._ticketMonnaieAuto = true;
+            cb.setValue(false);
+            me._ticketMonnaieAuto = false;
+            if (window.PrestigeToast) {
+                PrestigeToast.afficher(texte, {niveau: 'alerte', titre: 'Ticket monnaie'});
+            }
+        };
+        if (!o || !o.utilisable) {
+            refus((o && o.motif) || 'Aucun ticket monnaie utilisable pour ce client.');
+            return;
+        }
+        if (me.getTypeVenteCombo().getValue() !== '1') {
+            refus('Le ticket monnaie ne règle qu\'une vente au comptant.');
+            return;
+        }
+        if (me.getVnotypeReglement().getValue() !== '1') {
+            refus('Choisissez « Espèces » : le ticket complète un paiement en espèces, ou règle seul.');
+            return;
+        }
+        if (!(net > 0)) {
+            refus('Ajoutez d\'abord les articles : le net à payer est nul.');
+            return;
+        }
+        if (me.getExtraModeReglementId() && me.getExtraModeReglementId() !== me.MODE_TICKET_MONNAIE) {
+            refus('Un second mode de règlement est déjà utilisé.');
+            return;
+        }
+        const montant = Math.min(parseInt(o.total, 10) || 0, net);
+        me.onModeReglementSelect({id: me.MODE_TICKET_MONNAIE, libelle: 'Ticket monnaie'});
+        const extra = me.getMontantExtra();
+        me._extraAutoSetting = true;
+        extra.show();
+        extra.setValue(montant);
+        me._extraAutoSetting = false;
+        extra.setReadOnly(true);
+        me.extraModeManualAmount = true;
+        me.updateExtraModeLockIndicator(true);
+        const recu = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+        me.montantRecuHandler(me, '1', recu + montant, data);
     },
     tmCmp: function (itemId) {
         return Ext.ComponentQuery.query('doventemanager #contenu #' + itemId)[0];
@@ -10134,6 +10254,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             me._fideliteAuto = true;
             caseUtiliser.setValue(false);
             me._fideliteAuto = false;
+        }
+        const caseTicket = Ext.ComponentQuery.query('doventemanager #contenu #utiliserTicketMonnaie')[0];
+        if (caseTicket && !caseTicket.isDestroyed && caseTicket.getValue()) {
+            me._ticketMonnaieAuto = true;
+            caseTicket.setValue(false);
+            me._ticketMonnaieAuto = false;
         }
         const montantExtra = me.getMontantExtra();
         montantExtra.setFieldLabel('');

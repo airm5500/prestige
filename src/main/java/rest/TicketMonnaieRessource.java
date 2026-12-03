@@ -54,6 +54,20 @@ public class TicketMonnaieRessource {
     @EJB
     private TicketMonnaieInventaireService inventaireService;
 
+    /**
+     * Lot 6 : tickets en cours du client de la vente (bandeau « Monnaie disponible » de l'ecran de vente). Lecture
+     * seule ; dit aussi si le caissier peut les utiliser (parametre et droit), le serveur refaisant tout a la cloture.
+     */
+    @GET
+    @Path("disponibles")
+    public Response disponibles(@QueryParam("clientId") String clientId) throws JSONException {
+        TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.ok().entity(new JSONObject().put("success", false).toString()).build();
+        }
+        return Response.ok().entity(ticketMonnaieService.disponibles(u, clientId).toString()).build();
+    }
+
     @GET
     @Path("{numero}")
     public Response consulter(@PathParam("numero") String numero) throws JSONException {

@@ -131,6 +131,24 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     public static final String LIGNE_MONNAIE_RESTANT_DUE = "Monnaie restant due";
     public static final String LIGNE_TICKET_MONNAIE = "Ticket monnaie n°";
 
+    public static final String LIGNE_TICKET_UTILISE = "Ticket";
+
+    /** Lot 6 : numero, montant debite et solde restant de chaque ticket utilise en reglement de la vente. */
+    private List<Object[]> ticketsUtilisesParLaVente(String venteId) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = getEntityManager()
+                    .createNativeQuery("SELECT t.numero, m.montant, m.solde_apres FROM ticket_monnaie_mouvement m"
+                            + " JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE m.vente_id = ?1"
+                            + " AND m.type = 'UTILISATION' ORDER BY m.created_at, t.numero")
+                    .setParameter(1, venteId).getResultList();
+            return l;
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Lecture des tickets monnaie utilises impossible", e);
+            return Collections.emptyList();
+        }
+    }
+
     /**
      * id, numero, montant recu, monnaie remise, montant initial, monnaie due du ticket cree par la vente ; null sinon.
      */
@@ -1908,6 +1926,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         } else {
             datas.add("Règlement: ;     " + (tTypeReglement != null ? tTypeReglement.getStrNAME() : "-") + "; ;0");
         }
+        // lot 6 : chaque ticket monnaie utilise, son montant et le solde qui lui reste, lus dans ses mouvements
+        for (Object[] u : ticketsUtilisesParLaVente(p.getLgPREENREGISTREMENTID())) {
+            datas.add(LIGNE_TICKET_UTILISE + " " + u[0] + " (reste "
+                    + DateConverter.amountFormat(((Number) u[2]).intValue()) + " F): ;     "
+                    + DateConverter.amountFormat(((Number) u[1]).intValue()) + "; F CFA;0");
+        }
 
         if (p.getIntPRICE() > 0 && !fractionnementSansEspeces(venteReglements)) {
             // Fractionnement sans especes (mobile + mobile) : « Montant Versé »
@@ -3495,7 +3519,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 break;
             default:
                 /* mobile money cree par l'officine, ou points fidelite : une ligne a son nom */
-                if (util.MobileMoney.est(typeReglement) || FideliteService.TYPE_REGLEMENT.equals(typeReglement)) {
+                if (util.MobileMoney.est(typeReglement) || FideliteService.TYPE_REGLEMENT.equals(typeReglement)
+                        || rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(typeReglement)) {
                     TicketZDTO.AutreMobile autre = ticket.autreMobile(typeReglement, b.getTypeReglement().getStrNAME());
                     autre.setVente(autre.getVente() + montant);
                 }
@@ -3631,7 +3656,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             default:
                 // Mode mobile money cree par l'officine (ou points fidelite) : une ligne a son nom.
                 if ((util.MobileMoney.est(b.getReglement().getLgTYPEREGLEMENTID())
-                        || FideliteService.TYPE_REGLEMENT.equals(b.getReglement().getLgTYPEREGLEMENTID()))
+                        || FideliteService.TYPE_REGLEMENT.equals(b.getReglement().getLgTYPEREGLEMENTID())
+                        || rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT
+                                .equals(b.getReglement().getLgTYPEREGLEMENTID()))
                         && !applyVenteReglementDetails(ticket, b, reglementsParVente)) {
                     TicketZDTO.AutreMobile autre = ticket.autreMobile(b.getReglement().getLgTYPEREGLEMENTID(),
                             b.getReglement().getStrNAME());

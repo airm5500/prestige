@@ -50,6 +50,22 @@ public class TicketMonnaieService {
     public static final String PARAM_PLAFOND_REMBOURSEMENT = "KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT";
     public static final String PRIVILEGE_REMBOURSER = "P_TICKET_MONNAIE_REMBOURSER";
     public static final String PRIVILEGE_CONSULTER = "P_TICKET_MONNAIE_CONSULTER";
+    /* Lot 6 : utilisation en reglement d'une vente au comptant */
+    public static final String PARAM_UTILISATION_ACTIF = "KEY_TICKET_MONNAIE_UTILISATION_ACTIF";
+    public static final String PRIVILEGE_UTILISER = "P_TICKET_MONNAIE_UTILISER";
+    public static final String REFUS_UTILISATION_INACTIVE = "Le règlement par ticket monnaie n'est pas activé.";
+    public static final String REFUS_UTILISATION_DROIT = "Droit manquant : Ticket monnaie : utiliser en règlement.";
+    public static final String REFUS_UTILISATION_SANS_TICKET = "Règlement « Ticket monnaie » sans numéro de ticket :"
+            + " utilisez le bouton « Utiliser » du ticket du client.";
+    public static final String REFUS_UTILISATION_CLIENT = "Ticket monnaie : choisissez le client à qui le ticket"
+            + " appartient.";
+    public static final String REFUS_UTILISATION_TICKET = "Ticket monnaie introuvable, déjà soldé ou d'un autre client : ";
+    public static final String REFUS_UTILISATION_MODE = "Ticket monnaie : seulement avec des espèces, ou seul"
+            + " (ni second mode, ni différé).";
+    public static final String REFUS_UTILISATION_TYPE_VENTE = "Ticket monnaie : règlement seulement sur une vente au"
+            + " comptant.";
+    public static final String REFUS_UTILISATION_MONTANT = "Ticket monnaie : le montant utilisé doit être positif et ne"
+            + " pas dépasser le net à payer ni le solde des tickets.";
     public static final String REFUS_INTROUVABLE = "Ticket monnaie introuvable dans cette pharmacie.";
     public static final String REFUS_CAISSE_REMBOURSEMENT = "Remboursement : votre caisse doit être ouverte.";
     public static final String REFUS_APPROBATION_REMBOURSEMENT = "Remboursement au-delà du plafond : un responsable"
@@ -162,6 +178,164 @@ public class TicketMonnaieService {
             }
         }
         return new Creation(c, especes, caisse.getLdCAISSEID(), approbateur);
+    }
+
+    /** Lot 6 : tickets a debiter pour une vente (dans l'ordre presente), sous verrou de la transaction de cloture. */
+    public static final class Utilisation {
+
+        public final List<Object[]> debits = new java.util.ArrayList<>();
+        public final String resumeCaisseId;
+        public final int montant;
+
+        Utilisation(String resumeCaisseId, int montant) {
+            this.resumeCaisseId = resumeCaisseId;
+            this.montant = montant;
+        }
+    }
+
+    /**
+     * Lot 6 : controle d'un reglement par ticket monnaie, avant toute ecriture de la cloture. Les tickets sont lus sous
+     * verrou (par identifiant croissant, R6), et doivent appartenir au client de la vente et a l'emplacement du
+     * caissier (D1, D4). Le montant (ligne de reglement « Ticket monnaie ») est reparti sur les tickets dans l'ordre
+     * presente.
+     *
+     * @param typesReglements
+     *            types des lignes de reglement envoyees (vide : un seul mode)
+     */
+    public Utilisation preparerUtilisation(TUser caissier, String typeVenteId, String clientId, int net, int montant,
+            List<String> numeros, String typeRegleId, List<String> typesReglements) throws Refus {
+        if (!TicketMonnaieRegles.actif(parametre(PARAM_UTILISATION_ACTIF))) {
+            throw new Refus(REFUS_UTILISATION_INACTIVE, false, null);
+        }
+        if (!aLeDroit(caissier.getLgUSERID(), PRIVILEGE_UTILISER)) {
+            throw new Refus(REFUS_UTILISATION_DROIT, false, null);
+        }
+        List<String> nums = numeros == null ? java.util.Collections.emptyList()
+                : numeros.stream().filter(StringUtils::isNotBlank).map(x -> x.trim().toUpperCase()).distinct()
+                        .collect(java.util.stream.Collectors.toList());
+        if (nums.isEmpty()) {
+            throw new Refus(REFUS_UTILISATION_SANS_TICKET, false, null);
+        }
+        if (!util.Constant.VENTE_COMPTANT_ID.equals(typeVenteId)) {
+            throw new Refus(REFUS_UTILISATION_TYPE_VENTE, false, null);
+        }
+        if (!ESPECES.equals(typeRegleId) || typesReglements.stream()
+                .anyMatch(t -> !ESPECES.equals(t) && !TicketMonnaieRegles.MODE_REGLEMENT.equals(t))) {
+            throw new Refus(REFUS_UTILISATION_MODE, false, null);
+        }
+        if (StringUtils.isBlank(clientId)) {
+            throw new Refus(REFUS_UTILISATION_CLIENT, false, null);
+        }
+        if (montant <= 0 || montant > net) {
+            throw new Refus(REFUS_UTILISATION_MONTANT, false, null);
+        }
+        TResumeCaisse caisse = caisseOuverte(caissier);
+        if (caisse == null) {
+            throw new Refus(REFUS_CAISSE, false, null);
+        }
+        StringBuilder marques = new StringBuilder();
+        for (int i = 0; i < nums.size(); i++) {
+            marques.append(i == 0 ? "" : ", ").append('?').append(i + 2);
+        }
+        javax.persistence.Query lecture = em
+                .createNativeQuery("SELECT id, numero, solde, statut, client_id FROM ticket_monnaie"
+                        + " WHERE emplacement_id = ?1 AND numero IN (" + marques + ") ORDER BY id FOR UPDATE")
+                .setParameter(1, caissier.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        for (int i = 0; i < nums.size(); i++) {
+            lecture.setParameter(i + 2, nums.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> lus = lecture.getResultList();
+        java.util.Map<String, Object[]> parNumero = new java.util.HashMap<>();
+        lus.forEach(t -> parNumero.put(t[1].toString(), t));
+        int[] soldes = new int[nums.size()];
+        for (int i = 0; i < nums.size(); i++) {
+            Object[] t = parNumero.get(nums.get(i));
+            if (t == null || !"EN_COURS".equals(t[3]) || ((Number) t[2]).intValue() <= 0
+                    || !clientId.equals(t[4] == null ? null : t[4].toString())) {
+                throw new Refus(REFUS_UTILISATION_TICKET + nums.get(i) + ".", false, null);
+            }
+            soldes[i] = ((Number) t[2]).intValue();
+        }
+        int[] debits;
+        try {
+            debits = TicketMonnaieRegles.repartir(soldes, montant);
+        } catch (IllegalArgumentException e) {
+            throw new Refus(REFUS_UTILISATION_MONTANT, false, null);
+        }
+        Utilisation u = new Utilisation(caisse.getLdCAISSEID(), montant);
+        for (int i = 0; i < nums.size(); i++) {
+            if (debits[i] > 0) {
+                Object[] t = parNumero.get(nums.get(i));
+                u.debits.add(new Object[] { t[0].toString(), t[1].toString(), soldes[i], debits[i] });
+            }
+        }
+        return u;
+    }
+
+    /**
+     * Lot 6 : debite les tickets dans la transaction de la cloture : un mouvement UTILISATION par ticket, sans
+     * mouvement de caisse (la part ticket n'entre pas en caisse) ; le ticket passe SOLDE a 0.
+     *
+     * @return les tickets debites (numero, montant, solde restant), pour la reponse et l'impression
+     */
+    public org.json.JSONArray utiliser(Utilisation u, TUser caissier, String venteId) {
+        org.json.JSONArray r = new org.json.JSONArray();
+        for (Object[] d : u.debits) {
+            String ticketId = (String) d[0];
+            int avant = (Integer) d[2], debit = (Integer) d[3];
+            int apres = avant - debit;
+            em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens,"
+                    + " solde_avant, solde_apres, vente_id, cle_idempotence, user_id, resume_caisse_id)"
+                    + " VALUES (?1, ?2, 'UTILISATION', ?3, -1, ?4, ?5, ?6, ?7, ?8, ?9)")
+                    .setParameter(1, UUID.randomUUID().toString()).setParameter(2, ticketId).setParameter(3, debit)
+                    .setParameter(4, avant).setParameter(5, apres).setParameter(6, venteId)
+                    .setParameter(7, "UTILISATION-" + venteId + "-" + ticketId).setParameter(8, caissier.getLgUSERID())
+                    .setParameter(9, u.resumeCaisseId).executeUpdate();
+            em.createNativeQuery("UPDATE ticket_monnaie SET solde = ?2, statut = ?3, version = version + 1,"
+                    + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId)
+                    .setParameter(2, apres).setParameter(3, apres == 0 ? "SOLDE" : "EN_COURS").executeUpdate();
+            r.put(new JSONObject().put("numero", d[1]).put("montant", debit).put("soldeApres", apres));
+        }
+        return r;
+    }
+
+    /**
+     * Lot 6 : tickets en cours du client, dans l'emplacement du caissier (plus ancien d'abord), pour le bandeau «
+     * Monnaie disponible » de l'ecran de vente. Rien n'est verrouille ni ecrit.
+     */
+    public JSONObject disponibles(TUser user, String clientId) {
+        boolean actif = TicketMonnaieRegles.actif(parametre(PARAM_UTILISATION_ACTIF));
+        boolean droit = aLeDroit(user.getLgUSERID(), PRIVILEGE_UTILISER);
+        org.json.JSONArray tickets = new org.json.JSONArray();
+        int total = 0;
+        if (StringUtils.isNotBlank(clientId)) {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT numero, solde FROM ticket_monnaie WHERE client_id = ?1"
+                            + " AND emplacement_id = ?2 AND statut = 'EN_COURS' AND solde > 0 ORDER BY created_at, id")
+                    .setParameter(1, clientId).setParameter(2, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                    .getResultList();
+            for (Object[] t : l) {
+                int solde = ((Number) t[1]).intValue();
+                total += solde;
+                tickets.put(new JSONObject().put("numero", t[0]).put("solde", solde));
+            }
+        }
+        String motif = !actif ? REFUS_UTILISATION_INACTIVE : (!droit ? REFUS_UTILISATION_DROIT : "");
+        return new JSONObject().put("success", true).put("actif", actif).put("droit", droit)
+                .put("utilisable", actif && droit && total > 0).put("motif", motif).put("total", total)
+                .put("tickets", tickets);
+    }
+
+    private boolean aLeDroit(String userId, String privilege) {
+        Number n = (Number) em
+                .createNativeQuery("SELECT COUNT(*) FROM t_role_user ru"
+                        + " JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID"
+                        + " JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
+                        + " WHERE ru.lg_USER_ID = ?1 AND p.str_NAME = ?2")
+                .setParameter(1, userId).setParameter(2, privilege).getSingleResult();
+        return n.longValue() > 0;
     }
 
     /**

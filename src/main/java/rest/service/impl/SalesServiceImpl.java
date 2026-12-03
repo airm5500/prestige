@@ -3255,6 +3255,12 @@ public class SalesServiceImpl implements SalesService {
             if (montantsInvalides != null) {
                 return json.put("success", false).put("msg", montantsInvalides).put("codeError", 0);
             }
+            // lot 6 : le reglement par ticket monnaie n'existe qu'au comptant (R3 : jamais de mode 21 sans ticket)
+            if (montantTicketMonnaie(clotureVenteParams) > 0
+                    || CollectionUtils.isNotEmpty(clotureVenteParams.getTicketsMonnaie())) {
+                return json.put("success", false).put("codeError", 0).put("ticketMonnaieUtilisationRefusee", true)
+                        .put("msg", TicketMonnaieService.REFUS_UTILISATION_TYPE_VENTE);
+            }
             boolean isDiff = false;
             final String venteId = clotureVenteParams.getVenteId();
             /*
@@ -3920,6 +3926,25 @@ public class SalesServiceImpl implements SalesService {
                     return json;
                 }
             }
+            /*
+             * Ticket monnaie (lot 6) : tickets du client utilises en reglement (ligne « Ticket monnaie », mode 21).
+             * Controle et verrou des tickets avant toute ecriture ; une ligne mode 21 sans ticket est refusee (R3).
+             * Sans ligne ni numero, rien ne change.
+             */
+            TicketMonnaieService.Utilisation utilisationTickets = null;
+            int montantTickets = montantTicketMonnaie(clotureVenteParams);
+            if (montantTickets > 0 || CollectionUtils.isNotEmpty(clotureVenteParams.getTicketsMonnaie())) {
+                try {
+                    utilisationTickets = ticketMonnaieService.preparerUtilisation(tUser, VENTE_COMPTANT_ID,
+                            clotureVenteParams.getClientId(), amount, montantTickets,
+                            clotureVenteParams.getTicketsMonnaie(), clotureVenteParams.getTypeRegleId(),
+                            typesReglements(clotureVenteParams));
+                } catch (TicketMonnaieService.Refus r) {
+                    annulerClotureIncomplete();
+                    return json.put("success", false).put("msg", r.getMessage()).put("codeError", 0)
+                            .put("ticketMonnaieUtilisationRefusee", true);
+                }
+            }
             TCompteClient compteClient = findByClientId(clotureVenteParams.getClientId());
             Optional<TParameters> toInAccount = findParamettre("KEY_TAKE_INTO_ACCOUNT");
             TClient client = findClientById(clotureVenteParams.getClientId()).orElse(null);
@@ -3993,6 +4018,11 @@ public class SalesServiceImpl implements SalesService {
                     clotureVenteParams.getData());
             addReglement(tp, mt, clotureVenteParams);
             payerEnPoints(tp, clotureVenteParams, tUser);
+            org.json.JSONArray ticketsUtilises = null;
+            if (utilisationTickets != null) {
+                ticketsUtilises = ticketMonnaieService.utiliser(utilisationTickets, tUser,
+                        tp.getLgPREENREGISTREMENTID());
+            }
             JSONObject ticketCree = null;
             if (ticketMonnaie != null) {
                 ticketCree = ticketMonnaieService.creer(ticketMonnaie, tUser, tp.getLgPREENREGISTREMENTID(),
@@ -4011,6 +4041,9 @@ public class SalesServiceImpl implements SalesService {
                     .put("ref", tp.getLgPREENREGISTREMENTID());
             if (ticketCree != null) {
                 json.put("ticketMonnaie", ticketCree);
+            }
+            if (ticketsUtilises != null) {
+                json.put("ticketsMonnaieUtilises", ticketsUtilises);
             }
         } catch (FideliteService.PaiementPointsRefuse e) {
             annulerClotureIncomplete();
@@ -4052,6 +4085,22 @@ public class SalesServiceImpl implements SalesService {
     }
 
     /** Debit des points du client dans la transaction de la cloture (refus : la vente n'est pas enregistree). */
+    /** Lot 6 : montant regle par ticket monnaie (ligne de reglement ou mode unique 21) ; 0 sans ticket. */
+    static int montantTicketMonnaie(ClotureVenteParams p) {
+        long m = 0;
+        if (p.getReglements() != null) {
+            for (VenteReglementDTO r : p.getReglements()) {
+                if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(r.getTypeReglement())) {
+                    m += Math.max(0, r.getMontant());
+                }
+            }
+        }
+        if (m == 0 && rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(p.getTypeRegleId())) {
+            m = Math.max(1, p.getMontantPaye() == null ? 1 : p.getMontantPaye());
+        }
+        return (int) Math.min(m, Integer.MAX_VALUE);
+    }
+
     /** Types de reglement envoyes avec la cloture (vide pour une vente a un seul mode). */
     static List<String> typesReglements(ClotureVenteParams p) {
         List<String> types = new ArrayList<>();

@@ -309,6 +309,20 @@ public class ClotureVenteParams implements Serializable {
         this.approbateurMotDePasse = approbateurMotDePasse;
     }
 
+    /*
+     * Ticket monnaie (lot 6) : numeros des tickets du client utilises en reglement, dans l'ordre ou ils sont debites ;
+     * le montant est celui de la ligne de reglement « Ticket monnaie » (mode 21). Absent : rien ne change.
+     */
+    private java.util.List<String> ticketsMonnaie;
+
+    public java.util.List<String> getTicketsMonnaie() {
+        return ticketsMonnaie;
+    }
+
+    public void setTicketsMonnaie(java.util.List<String> ticketsMonnaie) {
+        this.ticketsMonnaie = ticketsMonnaie;
+    }
+
     /* retours du 13/10 (point 11) : « Conseil » (facultatif) */
     private String userConseilId;
 
