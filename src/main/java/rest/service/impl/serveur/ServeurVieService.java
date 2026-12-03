@@ -32,6 +32,8 @@ public class ServeurVieService {
         public Long vieId, memoireMo, memoireMaxMo, gcNombre, gcMs, ramLibreMo, ramTotaleMo, disqueLibreMo;
         public Integer fils, filsHttpActifs, requetes, bddConnexions;
         public Double cpuServeurPct, cpuMachinePct;
+        /** Trajet vers la base (pontmain, 03/12) : connexion TCP seule, et aller-retour d'un SELECT 1 par le pool. */
+        public Double bddTcpMs, bddRequeteMs;
         public LocalDateTime quand = LocalDateTime.now();
     }
 
@@ -173,14 +175,22 @@ public class ServeurVieService {
     private void inserer(String hote, Mesure m) {
         em.createNativeQuery("INSERT INTO t_serveur_mesure (vie_id, hote, mesure_at, memoire_mo, memoire_max_mo, fils,"
                 + " fils_http_actifs, gc_nombre, gc_ms, cpu_serveur_pct, cpu_machine_pct, ram_libre_mo, ram_totale_mo,"
-                + " disque_libre_mo, requetes, bdd_connexions) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,"
-                + " ?13, ?14, ?15, ?16)").setParameter(1, m.vieId).setParameter(2, StringUtils.left(hote, 80))
-                .setParameter(3, ts(m.quand)).setParameter(4, m.memoireMo).setParameter(5, m.memoireMaxMo)
-                .setParameter(6, m.fils).setParameter(7, m.filsHttpActifs).setParameter(8, m.gcNombre)
-                .setParameter(9, m.gcMs).setParameter(10, arrondi(m.cpuServeurPct))
+                + " disque_libre_mo, requetes, bdd_connexions, bdd_tcp_ms, bdd_requete_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6,"
+                + " ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)").setParameter(1, m.vieId)
+                .setParameter(2, StringUtils.left(hote, 80)).setParameter(3, ts(m.quand)).setParameter(4, m.memoireMo)
+                .setParameter(5, m.memoireMaxMo).setParameter(6, m.fils).setParameter(7, m.filsHttpActifs)
+                .setParameter(8, m.gcNombre).setParameter(9, m.gcMs).setParameter(10, arrondi(m.cpuServeurPct))
                 .setParameter(11, arrondi(m.cpuMachinePct)).setParameter(12, m.ramLibreMo)
                 .setParameter(13, m.ramTotaleMo).setParameter(14, m.disqueLibreMo).setParameter(15, m.requetes)
-                .setParameter(16, m.bddConnexions).executeUpdate();
+                .setParameter(16, m.bddConnexions).setParameter(17, arrondi(m.bddTcpMs))
+                .setParameter(18, arrondi(m.bddRequeteMs)).executeUpdate();
+    }
+
+    /** Duree d'un SELECT 1 par le pool, en millisecondes (reseau + MariaDB). */
+    public double allerRetourMs() {
+        long t0 = System.nanoTime();
+        em.createNativeQuery("SELECT 1").getSingleResult();
+        return (System.nanoTime() - t0) / 1_000_000.0;
     }
 
     private static BigDecimal arrondi(Double d) {
@@ -376,13 +386,15 @@ public class ServeurVieService {
         JSONArray a = new JSONArray();
         for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT mesure_at, memoire_mo, memoire_max_mo, fils,"
                 + " fils_http_actifs, cpu_serveur_pct, cpu_machine_pct, ram_libre_mo, ram_totale_mo, disque_libre_mo,"
-                + " requetes, bdd_connexions, gc_ms FROM t_serveur_mesure WHERE mesure_at >= ?1 ORDER BY mesure_at")
+                + " requetes, bdd_connexions, gc_ms, hote, bdd_tcp_ms, bdd_requete_ms FROM t_serveur_mesure"
+                + " WHERE mesure_at >= ?1 ORDER BY mesure_at")
                 .setParameter(1, ts(LocalDateTime.now().minusHours(Math.max(1, Math.min(24 * JOURS_MESURES, heures)))))
                 .getResultList()) {
             a.put(new JSONObject().put("quand", texte(r[0])).put("memoireMo", n(r[1])).put("memoireMaxMo", n(r[2]))
                     .put("fils", n(r[3])).put("filsHttp", n(r[4])).put("cpuServeur", n(r[5])).put("cpuMachine", n(r[6]))
                     .put("ramLibreMo", n(r[7])).put("ramTotaleMo", n(r[8])).put("disqueLibreMo", n(r[9]))
-                    .put("requetes", n(r[10])).put("bddConnexions", n(r[11])).put("gcMs", n(r[12])));
+                    .put("requetes", n(r[10])).put("bddConnexions", n(r[11])).put("gcMs", n(r[12]))
+                    .put("hote", n(r[13])).put("bddTcpMs", n(r[14])).put("bddRequeteMs", n(r[15])));
         }
         return a;
     }

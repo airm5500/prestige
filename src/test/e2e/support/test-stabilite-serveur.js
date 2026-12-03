@@ -61,6 +61,24 @@ const HOTE_ESSAI = 'E2E-SERVEUR';
     /* fenetre glissante de 24 h : entre l'ecran et la requete, un releve peut entrer ou sortir (669 contre 668 vu le 29/10) */
     const mesuresBase = Number(q("SELECT COUNT(*) FROM t_serveur_mesure WHERE mesure_at >= NOW() - INTERVAL 24 HOUR"));
     ok('État : courbes alimentées par les relevés', Math.abs(etat.mesures - mesuresBase) <= 2 && etat.mesures > 0, etat.mesures + ' / ' + mesuresBase);
+    /* pontmain (03/12) : tuile du trajet vers la base, cible = hote et port du pool dans domain.xml (url d'abord, sinon serverName) */
+    const blocPool = (fs.readFileSync(DOMAIN, 'utf8').match(/<jdbc-connection-pool[^>]*name="laborex_pool"[^>]*>[\s\S]*?<\/jdbc-connection-pool>/) || [''])[0];
+    const propPool = (nom) => { const m = blocPool.match(new RegExp('<property[^>]*name="' + nom + '"[^>]*>', 'i')); const v = m && m[0].match(/value="([^"]*)"/); return v ? v[1] : ''; };
+    const urlPool = propPool('url').match(/\/\/([^:/?;]+)(?::(\d+))?/);
+    const ciblePool = urlPool ? urlPool[1] + ':' + (urlPool[2] || '3306') : propPool('serverName') + ':' + (propPool('portNumber') || propPool('port') || '3306');
+    const tuileTrajet = (etat.tuiles.match(/Trajet vers la base(.{0,80})/) || ['', ''])[1];
+    ok('Tuile « Trajet vers la base » : temps TCP et requête mesurés, cible = pool de domain.xml (' + ciblePool + ')',
+      /^\d+(\.\d)? msrequête \d+(\.\d)? ms · /.test(tuileTrajet) && tuileTrajet.indexOf(ciblePool) > 0, tuileTrajet);
+    /* pontmain (03/12) : trajet vers la base (V8.0.9) relu par l'ecran, ligne a ligne, comme en base, avec le poste de chaque releve */
+    const trajetEcran = await p.evaluate(() => { const s = Ext.ComponentQuery.query('supportserveur #ongletEtat')[0].mesures, l = [];
+      s.each((r) => { const d = r.raw || r.data; if (d.bddTcpMs !== undefined) l.push([String(d.quand).slice(0, 16), d.hote, d.bddTcpMs === null ? '-' : Number(d.bddTcpMs).toFixed(1),
+        d.bddRequeteMs === null ? '-' : Number(d.bddRequeteMs).toFixed(1)].join('|')); }); return l; });
+    const trajetBase = q("SELECT GROUP_CONCAT(CONCAT_WS('|', DATE_FORMAT(mesure_at, '%Y-%m-%d %H:%i'), hote, COALESCE(bdd_tcp_ms, '-'), COALESCE(bdd_requete_ms, '-'))"
+      + " ORDER BY mesure_at, id SEPARATOR ';') FROM t_serveur_mesure WHERE mesure_at >= NOW() - INTERVAL 1 HOUR AND bdd_tcp_ms IS NOT NULL").split(';').filter(Boolean);
+    const communs = trajetBase.filter((x) => trajetEcran.some((y) => y.replace('T', ' ') === x));
+    ok('Trajet vers la base : relevé TCP et SELECT 1 présents, écran = base ligne à ligne', trajetBase.length > 0 && communs.length === trajetBase.length
+      && trajetBase.every((x) => { const c = x.split('|'); return Number(c[2]) >= 0 && Number(c[3]) >= 0; }),
+      communs.length + ' / ' + trajetBase.length + ' : ' + trajetBase.slice(-2).join(' ; ') + ' || ' + trajetEcran.slice(-2).join(' ; '));
 
     await p.click('.supportserveur .x-tab:has-text("Arrêts")');
     await p.waitForTimeout(2500);

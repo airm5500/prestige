@@ -17,6 +17,8 @@ public final class PoolMariaDb {
     public String base = "";
     public String utilisateur = "";
     public String motDePasse = "";
+    /** Vrai si le pool donne l'adresse de la base (url ou serverName) ; sinon hote garde sa valeur par defaut. */
+    public boolean adresseLue;
 
     private PoolMariaDb() {
     }
@@ -44,19 +46,28 @@ public final class PoolMariaDb {
         }
         String bloc = m.group(1);
         PoolMariaDb p = new PoolMariaDb();
+        /*
+         * Comme le pilote (MysqlDataSource) : l'url, quand elle est donnee, l'emporte sur serverName et portNumber
+         * (pontmain, 03/12 : un hote mal lu faisait croire a la caisse que la base etait locale).
+         */
         String url = propriete(bloc, "url");
-        if (StringUtils.isNotBlank(url)) {
-            Matcher u = Pattern.compile("jdbc:(?:mariadb|mysql)://([^:/?]+)(?::(\\d+))?/([^?;]*)").matcher(url);
-            if (u.find()) {
-                p.hote = u.group(1);
-                p.port = u.group(2) == null ? 3306 : Integer.parseInt(u.group(2));
-                p.base = u.group(3);
+        Matcher u = StringUtils.isBlank(url) ? null
+                : Pattern.compile("jdbc:(?:mariadb|mysql)://([^:/?;,]+)(?::(\\d+))?(?:/([^?;]*))?").matcher(url);
+        if (u != null && u.find()) {
+            p.hote = u.group(1);
+            p.port = u.group(2) == null ? 3306 : Integer.parseInt(u.group(2));
+            p.base = StringUtils.defaultString(u.group(3));
+            p.adresseLue = true;
+        } else {
+            String serveur = propriete(bloc, "serverName");
+            if (StringUtils.isNotBlank(serveur)) {
+                p.hote = serveur.trim();
+                p.adresseLue = true;
             }
-        }
-        p.hote = StringUtils.defaultIfBlank(propriete(bloc, "serverName"), p.hote);
-        String port = propriete(bloc, "portNumber");
-        if (StringUtils.isNumeric(port)) {
-            p.port = Integer.parseInt(port);
+            String port = StringUtils.defaultIfBlank(propriete(bloc, "portNumber"), propriete(bloc, "port"));
+            if (StringUtils.isNumeric(port)) {
+                p.port = Integer.parseInt(port);
+            }
         }
         p.base = StringUtils.defaultIfBlank(propriete(bloc, "databaseName"), p.base);
         p.utilisateur = StringUtils.defaultString(propriete(bloc, "user"));

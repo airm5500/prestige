@@ -131,21 +131,24 @@ public class PoolReparation {
         }
     }
 
-    private String urlDuPool() {
+    /** Hote et port de MariaDB vises par le pool de Prestige dans ce domain.xml ({hote, port}). */
+    static String[] hotePortDuDomaine(String xml) {
+        /* meme lecture que la sauvegarde et les reglages (pontmain, 03/12 : serverName et portNumber non lus) */
+        rest.service.impl.sauvegarde.PoolMariaDb p = rest.service.impl.sauvegarde.PoolMariaDb.lire(xml);
+        return p != null && p.adresseLue ? new String[] { p.hote, String.valueOf(p.port) } : hotePort(null);
+    }
+
+    private String[] hotePortDuPool() {
         String racine = System.getProperty("com.sun.aas.instanceRoot");
         try {
             Path d = racine == null ? null : Paths.get(racine, "config", "domain.xml");
             if (d != null && Files.isRegularFile(d)) {
-                Matcher m = Pattern.compile("<property name=\"(?:url|URL)\" value=\"(jdbc:(?:mariadb|mysql)[^\"]*)\"")
-                        .matcher(new String(Files.readAllBytes(d), java.nio.charset.StandardCharsets.UTF_8));
-                if (m.find()) {
-                    return m.group(1);
-                }
+                return hotePortDuDomaine(new String(Files.readAllBytes(d), java.nio.charset.StandardCharsets.UTF_8));
             }
         } catch (Exception e) {
-            LOG.log(Level.FINE, "lecture de l'url du pool", e);
+            LOG.log(Level.FINE, "lecture de l'adresse du pool", e);
         }
-        return null;
+        return hotePort(null);
     }
 
     private static boolean baseJoignable(String hote, int port) {
@@ -200,8 +203,7 @@ public class PoolReparation {
             derniereVerification = maintenant;
             boolean ok = poolOk();
             echecs = ok ? 0 : echecs + 1;
-            String url = ok ? null : urlDuPool();
-            String[] hp = hotePort(url);
+            String[] hp = ok ? hotePort(null) : hotePortDuPool();
             boolean base = ok || baseJoignable(hp[0], Integer.parseInt(hp[1]));
             /* le parametre se lit par le pool : s'il est casse, on garde la derniere valeur lue */
             if (ok) {

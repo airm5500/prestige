@@ -128,6 +128,10 @@ public class SupportServeurRessource {
                 .put("bddInterblocages", n(vie.statutMariadb("Innodb_deadlocks")))
                 .put("bddUptime", n(vie.statutMariadb("Uptime"))).put("poolMs", poolReparation.tempsReponseMs())
                 .put("pool", new JSONObject(poolReparation.etat()))
+                /* pontmain (03/12) : trajet vers la base visee par le pool, mesure a l'ouverture de l'ecran */
+                .put("bddCible", String.join(":", job.TrajetBase.cibleAffichee()))
+                .put("bddTcpMs", n(job.TrajetBase.tcpVersLaBaseMs()))
+                .put("bddRequeteMs", n(job.TrajetBase.medianeMs(vie::allerRetourMs)))
                 .put("role", appConfig == null || appConfig.isServerMode() ? "Serveur" : "Caisse");
         CauseArret.Diagnostic c = watchdog.getDerniereCause();
         if (c != null) {
