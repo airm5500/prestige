@@ -196,6 +196,21 @@ public final class TicketMonnaieRegles {
         return debits;
     }
 
+    /**
+     * Lot 7 : solde d'un ticket apres le recredit d'une utilisation (vente annulee). Le ticket ne depasse jamais son
+     * montant initial.
+     *
+     * @throws IllegalArgumentException
+     *             montant nul ou negatif, solde negatif, ou solde apres recredit superieur au montant initial
+     */
+    public static int soldeApresRecredit(int solde, int montant, int initial) {
+        if (montant <= 0 || solde < 0 || solde + montant > initial) {
+            throw new IllegalArgumentException(
+                    "recredit impossible : solde " + solde + ", montant " + montant + ", initial " + initial);
+        }
+        return solde + montant;
+    }
+
     public static final String REFUS_STATUT = "Ce ticket ne peut plus être remboursé";
     public static final String REFUS_SOLDE_DEPASSE = "Le montant dépasse le solde du ticket";
 

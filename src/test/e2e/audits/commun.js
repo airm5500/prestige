@@ -47,7 +47,8 @@ function produit(rang, stock, filtre) {
     + " WHERE f.str_STATUT = 'enable' AND f.int_PRICE BETWEEN 500 AND 5000 AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND COALESCE(f.lg_FAMILLE_PARENT_ID, '') = ''"
     + " AND f.bool_ACCOUNT = 1 AND s.int_NUMBER_AVAILABLE >= 0 " + (filtre || '') + " ORDER BY f.str_NAME LIMIT 1 OFFSET " + (rang || 0)).split(':');
   const p = { id: a[0], pu: parseInt(a[1], 10) };
-  p.origine = q("SELECT CONCAT(int_NUMBER_AVAILABLE, '|', int_NUMBER, '|', int_UG) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'").split('|');
+  /* IFNULL : un stock dont une colonne est NULL (int_UG) se relit et se remet tel quel */
+  p.origine = q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'").split('|');
   p.nbVentes = q("SELECT IFNULL(int_NOMBRE_VENTES, 'NULL') FROM t_famille WHERE lg_FAMILLE_ID = '" + p.id + "'");
   p.lots = q("SELECT COUNT(*) FROM t_lot WHERE lg_FAMILLE_ID = '" + p.id + "'");
   etat.produits.push(p);
@@ -213,7 +214,7 @@ function nettoyer() {
   ok('Jeu d\'essai retiré (ventes, clients, tiers payants, factures), stocks et paramètres remis',
     reste === 0 && q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'") === '0'
     && q("SELECT COUNT(*) FROM t_client WHERE str_LAST_NAME LIKE '" + MARQUE + "%'") === '0'
-    && etat.produits.every((p) => q("SELECT CONCAT(int_NUMBER_AVAILABLE, '|', int_NUMBER, '|', int_UG) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id
+    && etat.produits.every((p) => q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id
       + "' AND lg_EMPLACEMENT_ID = '1'") === p.origine.join('|')), 'ventes restantes ' + reste);
 }
 

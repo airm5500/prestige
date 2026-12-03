@@ -453,6 +453,8 @@ public class SalesServiceImpl implements SalesService {
         if (resultat.optBoolean("success", false)) {
             // ticket intact : annule et contre-passe dans la meme transaction que l'annulation
             ticketMonnaieService.contrePasser(preenregistrement.getLgPREENREGISTREMENTID(), ooTUser);
+            // lot 7 : les tickets utilises en reglement retrouvent leur montant
+            ticketMonnaieService.recrediter(preenregistrement.getLgPREENREGISTREMENTID(), ooTUser);
         }
         return resultat;
 
@@ -6168,6 +6170,8 @@ public class SalesServiceImpl implements SalesService {
         // ticket monnaie (lot 3, R5) : la vente remplacee rend son ticket intact (contre-passation du jour) ; un
         // ticket deja servi a ete refuse avant, par refusClotureCopie
         ticketMonnaieService.contrePasser(tp.getLgPREENREGISTREMENTID(), ooTUser);
+        // lot 7 : les tickets utilises par la vente remplacee retrouvent leur montant
+        ticketMonnaieService.recrediter(tp.getLgPREENREGISTREMENTID(), ooTUser);
         EntityManager emg = this.getEm();
         final boolean checked = tp.getChecked();
         Optional<TRecettes> oprectte = findRecette(tp.getLgPREENREGISTREMENTID());

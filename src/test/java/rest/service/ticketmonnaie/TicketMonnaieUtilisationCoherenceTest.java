@@ -73,4 +73,37 @@ class TicketMonnaieUtilisationCoherenceTest {
         assertArrayEquals(new int[] { 350, 0 }, TicketMonnaieRegles.repartir(new int[] { 500, 200 }, 350));
         assertArrayEquals(new int[] { 0, 0, 5 }, TicketMonnaieRegles.repartir(new int[] { 0, 0, 5 }, 5));
     }
+
+    @Test
+    @DisplayName("Coherence lot 7 : 10 000 ventes annulees, chaque ticket retrouve exactement son solde, jamais au-dela de l'initial")
+    void recreditApresAnnulation() {
+        Random r = new Random(20261205L);
+        for (int k = 0; k < 10_000; k++) {
+            int n = 1 + r.nextInt(4);
+            int[] initiaux = new int[n], soldes = new int[n];
+            int total = 0;
+            for (int i = 0; i < n; i++) {
+                initiaux[i] = 5 * (1 + r.nextInt(200));
+                soldes[i] = r.nextInt(3) == 0 ? initiaux[i] : r.nextInt(initiaux[i] + 1);
+                total += soldes[i];
+            }
+            if (total == 0) {
+                continue;
+            }
+            int montant = 1 + r.nextInt(total);
+            int[] d = TicketMonnaieRegles.repartir(soldes, montant);
+            String ici = "cas " + k;
+            for (int i = 0; i < n; i++) {
+                int apresVente = soldes[i] - d[i];
+                int apresAnnulation = d[i] == 0 ? apresVente
+                        : TicketMonnaieRegles.soldeApresRecredit(apresVente, d[i], initiaux[i]);
+                assertEquals(soldes[i], apresAnnulation, ici + " : ticket " + i);
+                assertTrue(apresAnnulation <= initiaux[i], ici);
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> TicketMonnaieRegles.soldeApresRecredit(300, 5, 300));
+        assertThrows(IllegalArgumentException.class, () -> TicketMonnaieRegles.soldeApresRecredit(0, 0, 300));
+        assertThrows(IllegalArgumentException.class, () -> TicketMonnaieRegles.soldeApresRecredit(-5, 10, 300));
+        assertEquals(300, TicketMonnaieRegles.soldeApresRecredit(0, 300, 300));
+    }
 }

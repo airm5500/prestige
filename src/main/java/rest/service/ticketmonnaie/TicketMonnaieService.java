@@ -415,6 +415,48 @@ public class TicketMonnaieService {
                 + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId).executeUpdate();
     }
 
+    /**
+     * Lot 7 : annulation (ou remplacement par une modification) d'une vente reglee par ticket monnaie. Chaque
+     * utilisation est rendue a son ticket par un mouvement CORRECTION au credit, rattache a la vente, sans mouvement de
+     * caisse (la part ticket n'etait jamais entree en caisse). Le ticket solde redevient EN_COURS ; un ticket bloque le
+     * reste. La cle « RECREDIT-<mouvement> » interdit de rendre deux fois la meme utilisation. Rien si la vente n'a pas
+     * utilise de ticket.
+     *
+     * @return nombre de tickets recredites
+     */
+    public int recrediter(String venteId, TUser user) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em.createNativeQuery("SELECT m.id, m.ticket_id, m.montant FROM ticket_monnaie_mouvement m"
+                + " WHERE m.vente_id = ?1 AND m.type = 'UTILISATION' AND NOT EXISTS (SELECT 1 FROM"
+                + " ticket_monnaie_mouvement r WHERE r.cle_idempotence = CONCAT('RECREDIT-', m.id))"
+                + " ORDER BY m.ticket_id").setParameter(1, venteId).getResultList();
+        if (l.isEmpty()) {
+            return 0;
+        }
+        TResumeCaisse caisse = caisseOuverte(user);
+        for (Object[] u : l) {
+            String mouvementId = u[0].toString(), ticketId = u[1].toString();
+            int montant = ((Number) u[2]).intValue();
+            Object[] t = (Object[]) em
+                    .createNativeQuery("SELECT solde, montant_initial FROM ticket_monnaie WHERE id = ?1 FOR UPDATE")
+                    .setParameter(1, ticketId).getSingleResult();
+            int avant = ((Number) t[0]).intValue();
+            int apres = TicketMonnaieRegles.soldeApresRecredit(avant, montant, ((Number) t[1]).intValue());
+            em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens,"
+                    + " solde_avant, solde_apres, vente_id, cle_idempotence, user_id, resume_caisse_id, motif)"
+                    + " VALUES (?1, ?2, 'CORRECTION', ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9,"
+                    + " 'Annulation de la vente : montant rendu au ticket')")
+                    .setParameter(1, UUID.randomUUID().toString()).setParameter(2, ticketId).setParameter(3, montant)
+                    .setParameter(4, avant).setParameter(5, apres).setParameter(6, venteId)
+                    .setParameter(7, "RECREDIT-" + mouvementId).setParameter(8, user.getLgUSERID())
+                    .setParameter(9, caisse == null ? null : caisse.getLdCAISSEID()).executeUpdate();
+            em.createNativeQuery("UPDATE ticket_monnaie SET solde = ?2, statut = CASE WHEN statut = 'SOLDE'"
+                    + " THEN 'EN_COURS' ELSE statut END, version = version + 1, updated_at = CURRENT_TIMESTAMP(3)"
+                    + " WHERE id = ?1").setParameter(1, ticketId).setParameter(2, apres).executeUpdate();
+        }
+        return l.size();
+    }
+
     /** id, numero, statut, solde, initial du ticket cree par la vente, sous verrou ; null s'il n'y en a pas. */
     private Object[] ticketDeLaVente(String venteId) {
         @SuppressWarnings("unchecked")
