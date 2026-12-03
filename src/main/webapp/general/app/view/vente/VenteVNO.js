@@ -1345,7 +1345,26 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                             selectOnFocus: true
 
                                                         }
-                                                    ]
+                                                    ],
+                                                    /* Retour du 03/12 : quand la ligne du second mode apparait (ou disparait), la grille
+                                                     * des articles est rajustee (fitGridToPanel du controleur, comme a l'ouverture) : l'ecran
+                                                     * tient dans le panneau central et la vue ne defile pas. */
+                                                    listeners: {
+                                                        afterlayout: function (ligne) {
+                                                            const h = ligne.getHeight();
+                                                            if (h === ligne._hauteurVue) {
+                                                                return;
+                                                            }
+                                                            ligne._hauteurVue = h;
+                                                            Ext.defer(function () {
+                                                                const ctr = testextjs.app.getController('VenteCtr'),
+                                                                        grille = ctr && ctr.getVnogrid && ctr.getVnogrid();
+                                                                if (grille && !grille.isDestroyed && ctr._gridFillMode) {
+                                                                    ctr.fitGridToPanel(grille);
+                                                                }
+                                                            }, 1);
+                                                        }
+                                                    }
                                                 },
                                                 {
                                                     xtype: 'displayfield',
