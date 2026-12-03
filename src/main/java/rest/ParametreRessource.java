@@ -276,6 +276,8 @@ public class ParametreRessource {
                         .put("str_STATUT", p.getStrSTATUT());
                 util.RubriqueParametre.Rubrique r = util.RubriqueParametre.de(p.getStrKEY());
                 row.put("rubrique", r.code).put("rubriqueLibelle", r.libelle).put("rubriqueCouleur", r.couleur);
+                // retour du 03/12 : un nombre qui vaut 0 ou 1 n'est pas un interrupteur (saisie au crayon)
+                row.put("numerique", estNumerique(p.getStrKEY()));
                 String explication = explications.get(p.getStrKEY());
                 if (explication != null && !util.ParametresSecrets.estSecret(p.getStrKEY())) {
                     row.put("explication", explication);
@@ -462,7 +464,7 @@ public class ParametreRessource {
      * Retour du 03/12 : montants (plafonds du ticket monnaie) qui peuvent valoir 0 ou 1 sans etre des interrupteurs.
      */
     static boolean estNumerique(String cle) {
-        return cle != null && cle.startsWith("KEY_TICKET_MONNAIE_PLAFOND");
+        return util.ParametresNumeriques.estNumerique(cle);
     }
 
     /**
