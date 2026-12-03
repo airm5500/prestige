@@ -1,12 +1,26 @@
-/* global Ext */
+/* global Ext, PrestigeConfirmation */
 
+/*
+ * Reconciliation des produits non reconnus apres l'import d'un BL.
+ * Plan du 03/12, point 3b :
+ *  - bouton « Vérifier les similarités » : chaque ligne est comparee aux produits existants par le code et par le nom
+ *    (meme detection qu'a la creation d'un article) et aux lignes precedentes du BL ;
+ *  - badges : vert (aucun doublon), rouge (a verifier), point d'exclamation rouge (information manquante ou
+ *    incorrecte : TVA inconnue, prix absent...) ; une ligne avec le point d'exclamation ne se cree pas en masse ;
+ *  - filtre : tous / produits corrects / produits avec point d'exclamation ;
+ *  - TVA choisie dans la ligne, par une liste (point 4 : la TVA du fichier est deja rapprochee par sa valeur) ;
+ *  - creation en masse des lignes cochees, par le meme chemin et avec les memes valeurs par defaut que « Créer »
+ *    (emplacement « Default », famille « SPECIALITES PUBLIQUES », grossiste du BL), puis rapport des succes et
+ *    echecs dans l'ecran ;
+ *  - aucun defilement horizontal.
+ */
 Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel', {
     extend: 'Ext.window.Window',
     xtype: 'reconciliation-panel',
 
     title: 'Réconciliation des produits non reconnus',
     width: 1280,
-    height: 520,
+    height: 560,
     layout: 'border',
     modal: true,
     closable: true,
@@ -28,9 +42,39 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         me.rows = [];
         me.reconcilesCount = 0;
+        me.filtre = 'tous';
+        me.verifie = false;
 
-        Ext.Array.each(me.getNonReconnus(), function (item) {
-            me.rows.push(Ext.apply({}, item, { statut: 'pending', familleId: null, familleName: null }));
+        /* la fenetre tient dans l'ecran (1280 x 600 compris) : jamais de defilement horizontal */
+        var vue = Ext.getBody().getViewSize();
+        me.width = Math.min(1280, Math.max(900, vue.width - 16));
+        me.height = Math.min(560, Math.max(400, vue.height - 16));
+
+        Ext.Array.each(me.getNonReconnus(), function (item, i) {
+            /* Ext.apply(cible, valeurs, defauts) : la ligne garde son statut si elle en a un */
+            var r = Ext.apply({}, item, {statut: 'pending', familleId: null, familleName: null});
+            /* la verification se refait a chaque ouverture */
+            me.rows.push(Ext.apply(r, {
+                rang: i,
+                codeTvaId: item.codeTvaId || null,
+                anomalies: [],
+                sim: null,
+                semblables: [],
+                coche: false
+            }));
+        });
+
+        me.storeTva = Ext.create('Ext.data.Store', {
+            model: 'testextjs.model.CodeTva',
+            autoLoad: true,
+            proxy: {type: 'ajax', url: '../webservices/sm_user/famille/ws_data_codetva.jsp', reader: {type: 'json', root: 'results'}},
+            listeners: {
+                load: function () {
+                    if (me.gridStore && me.getGrid()) {
+                        me.getGrid().getView().refresh();
+                    }
+                }
+            }
         });
 
         me.items = [
@@ -64,17 +108,97 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
 
         me.callParent();
         me.updateScore();
+        me.on('afterrender', function () {
+            me.verifier(false);
+        }, me, {single: true});
     },
 
     buildHeaderPanel: function () {
         var me = this;
+        var filtre = function (valeur, texte, infobulle) {
+            return {
+                xtype: 'button',
+                text: texte,
+                tooltip: infobulle,
+                itemId: 'filtre-' + valeur,
+                toggleGroup: 'filtreReconciliation' + me.getId(),
+                allowDepress: false,
+                pressed: valeur === 'tous',
+                handler: function () {
+                    me.appliquerFiltre(valeur);
+                }
+            };
+        };
         return {
-            xtype: 'panel',
+            xtype: 'container',
             region: 'north',
-            height: 50,
-            bodyPadding: '10 15',
-            border: false,
-            html: me.buildScoreHtml()
+            itemId: 'entete',
+            layout: {type: 'vbox', align: 'stretch'},
+            items: [
+                {
+                    xtype: 'component',
+                    itemId: 'score',
+                    padding: '6 15 2 15',
+                    html: me.buildScoreHtml()
+                },
+                {
+                    xtype: 'toolbar',
+                    itemId: 'barreReconciliation',
+                    border: false,
+                    padding: '2 10',
+                    items: [
+                        {
+                            xtype: 'button',
+                            itemId: 'btnVerifier',
+                            text: 'Vérifier les similarités',
+                            iconCls: 'searchicon',
+                            tooltip: 'Cherche, pour chaque ligne, un produit existant de même code ou de nom semblable',
+                            handler: function () {
+                                me.verifier(true);
+                            }
+                        },
+                        '-',
+                        {xtype: 'tbtext', text: 'Afficher :'},
+                        filtre('tous', 'Tous', 'Toutes les lignes'),
+                        filtre('corrects', 'Produits corrects', 'Lignes sans information manquante'),
+                        filtre('incomplets', 'Produits avec « ! »', 'Lignes dont une information manque ou est incorrecte'),
+                        '->',
+                        {
+                            xtype: 'button',
+                            itemId: 'btnCocher',
+                            text: 'Cocher les conformes',
+                            tooltip: 'Coche les lignes vertes, sans point d\'exclamation (après la vérification)',
+                            disabled: true,
+                            handler: function () {
+                                me.cocherConformes();
+                            }
+                        },
+                        {
+                            xtype: 'button',
+                            itemId: 'btnCreerMasse',
+                            text: 'Créer les produits cochés (0)',
+                            iconCls: 'addicon',
+                            disabled: true,
+                            handler: function (b) {
+                                var n = me.lignesCochees().length;
+                                if (!n) {
+                                    return;
+                                }
+                                PrestigeConfirmation.bouton(b, 'Confirmer : créer ' + n + ' produit' + (n > 1 ? 's' : '') + ' ?', function () {
+                                    me.creerEnMasse();
+                                });
+                            }
+                        }
+                    ]
+                },
+                {
+                    xtype: 'component',
+                    itemId: 'rapport',
+                    padding: '2 15 6 15',
+                    hidden: true,
+                    html: ''
+                }
+            ]
         };
     },
 
@@ -82,11 +206,19 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         var total = me.rows.length;
         var done = me.reconcilesCount;
+        var incomplets = Ext.Array.filter(me.rows, function (r) {
+            return r.statut === 'pending' && r.anomalies && r.anomalies.length > 0;
+        }).length;
+        var aVerifier = Ext.Array.filter(me.rows, function (r) {
+            return r.statut === 'pending' && r.sim === 'rouge';
+        }).length;
         return '<div style="font-size:14px;">'
             + '<b>Produits non reconnus à traiter : ' + total + '</b>'
             + ' &nbsp;|&nbsp; '
             + '<span id="reconcile-score" style="color:' + (done === total ? 'green' : 'darkorange') + ';font-weight:bold;">'
             + done + '/' + total + ' réconciliés</span>'
+            + (me.verifie ? ' &nbsp;|&nbsp; <span class="reconcile-a-verifier" style="color:#c62828;">' + aVerifier + ' à vérifier</span>' : '')
+            + ' &nbsp;|&nbsp; <span class="reconcile-incomplets" style="color:#c62828;">' + incomplets + ' avec « ! »</span>'
             + '</div>';
     },
 
@@ -95,14 +227,152 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         me.reconcilesCount = Ext.Array.filter(me.rows, function (r) {
             return r.statut !== 'pending';
         }).length;
+        Ext.Array.each(me.rows, function (r) {
+            if (r.coche && !me.cochable(r)) {
+                r.coche = false;
+            }
+        });
 
-        var headerPanel = me.down('panel[region=north]');
-        if (headerPanel) {
-            headerPanel.update(me.buildScoreHtml());
+        var score = me.down('#score');
+        if (score) {
+            score.update(me.buildScoreHtml());
         }
 
         me.getGrid().getStore().reload();
+        me.majBoutons();
         me.persistRemaining();
+    },
+
+    majBoutons: function () {
+        var me = this;
+        var n = me.lignesCochees().length;
+        var creer = me.down('#btnCreerMasse');
+        if (creer && !creer.prestigeConfirmation) {
+            creer.setText('Créer les produits cochés (' + n + ')');
+            creer.setDisabled(n === 0 || !!me.creationEnCours);
+        }
+        var cocher = me.down('#btnCocher');
+        if (cocher) {
+            cocher.setDisabled(!me.verifie || !!me.creationEnCours);
+        }
+        var verif = me.down('#btnVerifier');
+        if (verif) {
+            verif.setDisabled(!!me.creationEnCours);
+        }
+    },
+
+    /** Ligne creable en masse : en attente, verifiee, sans information manquante. */
+    cochable: function (r) {
+        return r.statut === 'pending' && !!r.sim && (!r.anomalies || r.anomalies.length === 0);
+    },
+
+    lignesCochees: function () {
+        var me = this;
+        return Ext.Array.filter(me.rows, function (r) {
+            return r.coche && me.cochable(r);
+        });
+    },
+
+    cocherConformes: function () {
+        var me = this;
+        Ext.Array.each(me.rows, function (r) {
+            r.coche = me.cochable(r) && r.sim === 'vert';
+        });
+        me.getGrid().getStore().reload();
+        me.majBoutons();
+    },
+
+    appliquerFiltre: function (valeur) {
+        var me = this;
+        me.filtre = valeur;
+        var store = me.gridStore;
+        store.clearFilter(true);
+        if (valeur === 'corrects') {
+            store.filterBy(function (rec) {
+                var a = rec.get('anomalies');
+                return !a || a.length === 0;
+            });
+        } else if (valeur === 'incomplets') {
+            store.filterBy(function (rec) {
+                var a = rec.get('anomalies');
+                return !!a && a.length > 0;
+            });
+        } else {
+            store.clearFilter();
+        }
+    },
+
+    /**
+     * Verification par le serveur : code TVA et informations manquantes ; avec similarites, les produits semblables.
+     * La TVA choisie dans la ligne est renvoyee : elle fait foi.
+     */
+    verifier: function (similarites, apres) {
+        var me = this;
+        if (!me.rows.length) {
+            return;
+        }
+        var grille = me.getGrid();
+        if (similarites && grille) {
+            grille.setLoading('Vérification des similarités...');
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/commande/reconciliation/verifier',
+            method: 'POST',
+            timeout: 300000,
+            jsonData: {
+                similarites: !!similarites,
+                lignes: Ext.Array.map(me.rows, function (r) {
+                    return {cip: r.cip, libelle: r.libelle, prixAchat: r.prixAchat, prixUn: r.prixUn, codeTvaId: r.codeTvaId};
+                })
+            },
+            success: function (response) {
+                if (me.isDestroyed) {
+                    return;
+                }
+                if (grille) {
+                    grille.setLoading(false);
+                }
+                var res = Ext.JSON.decode(response.responseText, true);
+                if (!res || !res.success || !res.data) {
+                    me.afficherRapport('<span style="color:#c62828;">Vérification impossible'
+                        + (res && res.msg ? ' : ' + Ext.String.htmlEncode(res.msg) : '') + '.</span>');
+                    return;
+                }
+                Ext.Array.each(res.data, function (d) {
+                    var r = me.rows[d.rang];
+                    if (!r) {
+                        return;
+                    }
+                    r.codeTvaId = d.codeTvaId || null;
+                    r.anomalies = d.anomalies || [];
+                    if (similarites) {
+                        r.sim = d.statut;
+                        r.semblables = d.semblables || [];
+                    }
+                });
+                if (similarites) {
+                    me.verifie = true;
+                }
+                me.updateScore();
+                if (apres) {
+                    apres();
+                }
+            },
+            failure: function () {
+                if (grille && !me.isDestroyed) {
+                    grille.setLoading(false);
+                    me.afficherRapport('<span style="color:#c62828;">Vérification impossible : le serveur n\'a pas répondu.</span>');
+                }
+            }
+        });
+    },
+
+    afficherRapport: function (html) {
+        var rapport = this.down('#rapport');
+        if (rapport) {
+            rapport.update(html);
+            rapport.setVisible(!!html);
+        }
     },
 
     // Met à jour le fichier persisté côté serveur : on retire les lignes
@@ -120,19 +390,60 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                 grossisteId: me.getGrossisteId(),
                 nbReconnus: me.getNbReconnus(),
                 nbTotal: me.getNbTotal(),
-                nonReconnus: remaining
+                nonReconnus: Ext.Array.map(remaining, function (r) {
+                    /* l'etat de la verification ne se garde pas : elle se refait a la reouverture */
+                    var c = Ext.apply({}, r);
+                    delete c.anomalies;
+                    delete c.sim;
+                    delete c.semblables;
+                    delete c.coche;
+                    delete c.rang;
+                    return c;
+                })
             }
         });
+    },
+
+    badges: function (rec) {
+        var sim = rec.get('sim');
+        var anomalies = rec.get('anomalies') || [];
+        var semblables = rec.get('semblables') || [];
+        var html = '';
+        if (sim === 'vert') {
+            html += '<span class="reconcile-badge reconcile-badge-vert" data-qtip="Aucun produit semblable"'
+                + ' style="display:inline-block;padding:1px 6px;border-radius:9px;background:#2e7d32;color:#fff;font-size:11px;">OK</span>';
+        } else if (sim === 'rouge') {
+            var liste = Ext.Array.map(semblables, function (s) {
+                return Ext.String.htmlEncode((s.nom || '') + (s.cip ? ' (' + s.cip + ')' : '') + ' : ' + (s.par || ''));
+            }).join('<br>');
+            html += '<span class="reconcile-badge reconcile-badge-rouge" data-qtip="'
+                + Ext.String.htmlEncode('<b>À vérifier</b><br>' + liste) + '"'
+                + ' style="display:inline-block;padding:1px 6px;border-radius:9px;background:#c62828;color:#fff;font-size:11px;">À vérifier</span>';
+        } else {
+            html += '<span class="reconcile-badge reconcile-badge-attente" data-qtip="Similarités non vérifiées" style="color:#9e9e9e;">—</span>';
+        }
+        if (anomalies.length) {
+            html += ' <span class="reconcile-badge reconcile-badge-incomplet" data-qtip="'
+                + Ext.String.htmlEncode(Ext.Array.map(anomalies, Ext.String.htmlEncode).join('<br>')) + '"'
+                + ' style="display:inline-block;width:16px;height:16px;line-height:16px;text-align:center;border-radius:8px;'
+                + 'background:#c62828;color:#fff;font-weight:bold;font-size:12px;">!</span>';
+        }
+        return html;
     },
 
     buildGrid: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {
-            fields: ['cip', 'libelle', 'ligne', 'cmde', 'cmdeL', 'prixAchat', 'prixUn', 'ug', 'statut', 'familleName'],
+            fields: ['rang', 'cip', 'libelle', 'ligne', 'cmde', 'cmdeL', 'prixAchat', 'prixUn', 'ug', 'statut', 'familleName',
+                'codeTvaId', 'anomalies', 'sim', 'semblables', 'coche'],
             data: me.rows
         });
 
         me.gridStore = store;
+        var prix = function (v) {
+            var n = Number(v);
+            return isFinite(n) ? String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : '';
+        };
 
         return {
             xtype: 'grid',
@@ -141,8 +452,38 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             store: store,
             stripeRows: true,
             forceFit: false,
+            /* plan du 03/12 : aucun defilement horizontal */
+            scroll: 'vertical',
+            plugins: [
+                Ext.create('Ext.grid.plugin.CellEditing', {
+                    clicksToEdit: 1,
+                    listeners: {
+                        beforeedit: function (editor, e) {
+                            return e.field === 'codeTvaId' && e.record.get('statut') === 'pending' && !me.creationEnCours;
+                        },
+                        edit: function (editor, e) {
+                            if (e.field !== 'codeTvaId' || e.value === e.originalValue) {
+                                return;
+                            }
+                            me.rows[e.record.get('rang')].codeTvaId = e.value || null;
+                            me.verifier(false);
+                        }
+                    }
+                })
+            ],
             listeners: {
                 cellclick: function (grid, td, cellIndex, record, tr, rowIndex, e) {
+                    var rang = record.get('rang');
+                    if (e.getTarget('.reconcile-coche')) {
+                        var r = me.rows[rang];
+                        if (me.cochable(r) && !me.creationEnCours) {
+                            r.coche = !r.coche;
+                            record.set('coche', r.coche);
+                            record.commit();
+                            me.majBoutons();
+                        }
+                        return;
+                    }
                     var target = e.getTarget('.reconcile-action');
                     if (!target) {
                         return;
@@ -152,11 +493,11 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                         if (record.get('statut') === 'ignore') {
                             // remettre en attente si ignoré par erreur
                             record.set('statut', 'pending');
-                            me.rows[rowIndex].statut = 'pending';
+                            me.rows[rang].statut = 'pending';
                             me.updateScore();
                         } else if (record.get('statut') === 'pending') {
                             record.set('statut', 'ignore');
-                            me.rows[rowIndex].statut = 'ignore';
+                            me.rows[rang].statut = 'ignore';
                             me.updateScore();
                         }
                         return;
@@ -165,17 +506,41 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                         return;
                     }
                     if (action === 'associer') {
-                        me.openAssocierDialog(record, rowIndex);
+                        me.openAssocierDialog(record, rang);
                     } else if (action === 'creer') {
-                        me.openCreerDialog(record, rowIndex);
+                        me.openCreerDialog(record, rang);
                     }
                 }
             },
             columns: [
                 {
+                    text: '',
+                    dataIndex: 'coche',
+                    width: 30,
+                    sortable: false,
+                    menuDisabled: true,
+                    renderer: function (v, meta, rec) {
+                        var r = me.rows[rec.get('rang')];
+                        if (!r || !me.cochable(r)) {
+                            return '';
+                        }
+                        return '<input type="checkbox" class="reconcile-coche" ' + (v ? 'checked ' : '') + 'style="margin:0;cursor:pointer;">';
+                    }
+                },
+                {
+                    text: 'Contrôle',
+                    dataIndex: 'sim',
+                    width: 100,
+                    sortable: false,
+                    menuDisabled: true,
+                    renderer: function (v, meta, rec) {
+                        return me.badges(rec);
+                    }
+                },
+                {
                     text: 'Statut',
                     dataIndex: 'statut',
-                    width: 105,
+                    width: 92,
                     renderer: function (v) {
                         if (v === 'associe') return '<span style="color:green;font-weight:bold;">&#10004; Associé</span>';
                         if (v === 'cree') return '<span style="color:green;font-weight:bold;">&#10010; Créé</span>';
@@ -184,42 +549,69 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     }
                 },
                 {
-                    text: 'N° ligne',
+                    text: 'N°',
                     dataIndex: 'ligne',
-                    width: 65,
+                    width: 40,
                     align: 'center',
                     renderer: function (v) {
                         return v ? v : '';
                     }
                 },
-                { text: 'Code BL', dataIndex: 'cip', width: 120 },
+                {text: 'Code BL', dataIndex: 'cip', width: 100},
                 {
                     text: 'Libellé BL',
                     dataIndex: 'libelle',
-                    width: 200,
+                    flex: 2,
+                    minWidth: 120,
                     renderer: function (v, metaData) {
                         if (v) {
                             metaData.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(v) + '"';
                         }
-                        return v || '';
+                        return Ext.String.htmlEncode(v || '');
                     }
                 },
-                { text: 'Qté cmdée', dataIndex: 'cmde', width: 75, align: 'center' },
-                { text: 'Qté livrée', dataIndex: 'cmdeL', width: 75, align: 'center' },
-                { text: 'Prix Achat', dataIndex: 'prixAchat', width: 85, align: 'right' },
-                { text: 'Prix Vente', dataIndex: 'prixUn', width: 85, align: 'right' },
-                { text: 'UG', dataIndex: 'ug', width: 45, align: 'center' },
+                {text: 'Qté cmd.', dataIndex: 'cmde', width: 55, align: 'center'},
+                {text: 'Qté liv.', dataIndex: 'cmdeL', width: 55, align: 'center'},
+                {text: 'Prix achat', dataIndex: 'prixAchat', width: 72, align: 'right', renderer: prix},
+                {text: 'Prix vente', dataIndex: 'prixUn', width: 72, align: 'right', renderer: prix},
+                {text: 'UG', dataIndex: 'ug', width: 38, align: 'center'},
+                {
+                    text: 'TVA',
+                    dataIndex: 'codeTvaId',
+                    width: 70,
+                    tdCls: 'reconcile-tva',
+                    editor: {
+                        xtype: 'combobox',
+                        store: me.storeTva,
+                        valueField: 'lg_CODE_TVA_ID',
+                        displayField: 'str_NAME',
+                        queryMode: 'local',
+                        editable: false,
+                        forceSelection: true
+                    },
+                    renderer: function (v, meta, rec) {
+                        var t = v ? me.storeTva.findRecord('lg_CODE_TVA_ID', v, 0, false, false, true) : null;
+                        if (rec.get('statut') === 'pending') {
+                            meta.tdAttr = 'data-qtip="Cliquer pour choisir la TVA"';
+                        }
+                        if (t) {
+                            return Ext.String.htmlEncode(t.get('str_NAME'));
+                        }
+                        return v ? Ext.String.htmlEncode(v) : '<span style="color:#c62828;font-weight:bold;">?</span>';
+                    }
+                },
                 {
                     text: 'Produit associé',
                     dataIndex: 'familleName',
-                    width: 180,
+                    flex: 1,
+                    minWidth: 90,
                     renderer: function (v) {
-                        return v ? '<span style="color:green;">' + v + '</span>' : '-';
+                        return v ? '<span style="color:green;">' + Ext.String.htmlEncode(v) + '</span>' : '-';
                     }
                 },
                 {
                     text: 'Actions',
-                    width: 230,
+                    width: 196,
                     sortable: false,
                     menuDisabled: true,
                     dataIndex: 'statut',
@@ -244,6 +636,177 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             ]
         };
     },
+
+    /**
+     * Plan du 03/12, point 3b : creation en masse des lignes cochees, une a une, par le meme service que « Créer »
+     * (webservices famille, mode create) et avec les memes valeurs par defaut que sa fenetre ; chaque produit cree est
+     * ajoute a la commande comme apres « Créer ». Rapport des succes et des echecs dans l'ecran, sans fenetre.
+     */
+    creerEnMasse: function () {
+        var me = this;
+        var lignes = me.lignesCochees().slice();
+        if (!lignes.length || me.creationEnCours) {
+            return;
+        }
+        me.creationEnCours = true;
+        me.majBoutons();
+        me.afficherRapport('');
+        var grille = me.getGrid();
+        grille.setLoading('Préparation de la création...');
+        me.valeursParDefaut(function (defauts, erreur) {
+            if (erreur) {
+                grille.setLoading(false);
+                me.creationEnCours = false;
+                me.majBoutons();
+                me.afficherRapport('<span style="color:#c62828;font-weight:bold;">' + Ext.String.htmlEncode(erreur) + '</span>');
+                return;
+            }
+            var succes = 0, echecs = [], i = 0;
+            var fin = function () {
+                grille.setLoading(false);
+                me.creationEnCours = false;
+                var html = '<span class="reconcile-rapport" style="font-weight:bold;">Création en masse : '
+                    + '<span class="reconcile-rapport-succes" style="color:#2e7d32;">' + succes + ' réussie' + (succes > 1 ? 's' : '') + '</span>, '
+                    + '<span class="reconcile-rapport-echecs" style="color:' + (echecs.length ? '#c62828' : '#2e7d32') + ';">'
+                    + echecs.length + ' échec' + (echecs.length > 1 ? 's' : '') + '</span>.</span>';
+                if (echecs.length) {
+                    html += '<div class="reconcile-rapport-detail" style="color:#c62828;max-height:48px;overflow-y:auto;">'
+                        + Ext.Array.map(echecs, function (e) {
+                            return Ext.String.htmlEncode((e.r.libelle || '') + ' (' + (e.r.cip || '') + ') : ' + e.motif);
+                        }).join('<br>') + '</div>';
+                }
+                me.afficherRapport(html);
+                me.updateScore();
+            };
+            var suivant = function () {
+                if (me.isDestroyed) {
+                    return;
+                }
+                if (i >= lignes.length) {
+                    fin();
+                    return;
+                }
+                var r = lignes[i++];
+                grille.setLoading('Création des produits : ' + i + ' / ' + lignes.length + '...');
+                me.creerLigne(r, defauts, function (ok, motif) {
+                    if (ok) {
+                        succes++;
+                    } else {
+                        echecs.push({r: r, motif: motif});
+                    }
+                    suivant();
+                });
+            };
+            suivant();
+        });
+    },
+
+    /** Memes valeurs par defaut que la fenetre « Créer » : emplacement « Default » (ou 1), famille « SPECIALITES PUBLIQUES ». */
+    valeursParDefaut: function (callback) {
+        var storeEmplacement = Ext.create('Ext.data.Store', {
+            fields: ['id', 'libelle'],
+            proxy: {type: 'ajax', url: '../api/v1/common/emplacement', reader: {type: 'json', root: 'data'}}
+        });
+        var storeFamille = Ext.create('Ext.data.Store', {
+            fields: ['lg_FAMILLEARTICLE_ID', 'libelle'],
+            proxy: {type: 'ajax', url: '../api/v1/common/famillearticle', reader: {type: 'json', root: 'data'}}
+        });
+        storeEmplacement.load({
+            callback: function () {
+                var emp = storeEmplacement.findRecord('libelle', 'Default', 0, false, false, true)
+                    || storeEmplacement.findRecord('id', '1');
+                storeFamille.load({
+                    callback: function () {
+                        var fam = storeFamille.findRecord('libelle', 'SPECIALITES PUBLIQUES', 0, false, false, true);
+                        if (!emp) {
+                            callback(null, 'Création impossible : emplacement par défaut introuvable.');
+                        } else if (!fam) {
+                            callback(null, 'Création impossible : famille « SPECIALITES PUBLIQUES » introuvable.');
+                        } else {
+                            callback({emplacement: emp.get('id'), famille: fam.get('lg_FAMILLEARTICLE_ID')});
+                        }
+                    }
+                });
+            }
+        });
+    },
+
+    /** Une ligne : creation du produit puis ajout a la commande ; callback(ok, motif). */
+    creerLigne: function (r, defauts, callback) {
+        var me = this;
+        var paf = parseInt(r.prixAchat, 10) || 0;
+        var params = {
+            int_CIP: r.cip,
+            str_DESCRIPTION: r.libelle,
+            lg_ZONE_GEO_ID: defauts.emplacement,
+            lg_FAMILLEARTICLE_ID: defauts.famille,
+            lg_CODE_TVA_ID: r.codeTvaId,
+            int_PAF: paf,
+            int_PRICE: parseInt(r.prixUn, 10) || 0,
+            lg_GROSSISTE_ID: me.getGrossisteId() || '',
+            EAN: '',
+            int_T: '',
+            int_PAT: paf
+        };
+        var marquer = function (familleId, familleName) {
+            r.statut = 'cree';
+            r.familleId = familleId;
+            r.familleName = familleName || r.libelle;
+            r.coche = false;
+        };
+        var ajouter = function (familleId, familleName) {
+            Ext.Ajax.request({
+                url: '../api/v1/commande/reconcilier-ligne',
+                method: 'POST',
+                jsonData: {
+                    orderId: me.getOrderId(),
+                    familleId: familleId,
+                    qty: r.cmdeL || r.cmde || 0,
+                    prixAchat: r.prixAchat || 0,
+                    ug: r.ug || 0
+                },
+                success: function (response) {
+                    var res = Ext.JSON.decode(response.responseText, true);
+                    marquer(familleId, familleName);
+                    if (res && res.success) {
+                        callback(true);
+                    } else {
+                        callback(false, 'produit créé, mais la ligne n\'a pas pu être ajoutée à la commande');
+                    }
+                },
+                failure: function () {
+                    marquer(familleId, familleName);
+                    callback(false, 'produit créé, mais la ligne n\'a pas pu être ajoutée à la commande (réseau)');
+                }
+            });
+        };
+        Ext.Ajax.request({
+            url: '../webservices/sm_user/famille/ws_transaction.jsp?mode=create',
+            params: params,
+            success: function (response) {
+                var res = Ext.JSON.decode(response.responseText, true);
+                if (res && res.success === '1') {
+                    if (res.ref) {
+                        ajouter(res.ref, r.libelle);
+                    } else {
+                        me.rechercherProduitParCip(r.cip, function (familleId, familleName) {
+                            if (familleId) {
+                                ajouter(familleId, familleName);
+                            } else {
+                                callback(false, 'produit créé mais introuvable');
+                            }
+                        });
+                    }
+                } else {
+                    callback(false, res && res.errors ? String(res.errors) : 'création refusée');
+                }
+            },
+            failure: function () {
+                callback(false, 'le serveur n\'a pas répondu');
+            }
+        });
+    },
+
 
     getGrid: function () {
         return this.down('#reconcileGrid');
@@ -574,11 +1137,9 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             autoLoad: false,
             proxy: { type: 'ajax', url: '../api/v1/common/famillearticle', reader: { type: 'json', root: 'data' } }
         });
-        var storeCodetva = Ext.create('Ext.data.Store', {
-            model: 'testextjs.model.CodeTva',
-            autoLoad: true,
-            proxy: { type: 'ajax', url: '../webservices/sm_user/famille/ws_data_codetva.jsp', reader: { type: 'json', root: 'results' } }
-        });
+        /* plan du 03/12, point 4 : la TVA du fichier, rapprochee par sa valeur, est proposee ; elle se choisit dans
+           la liste, sans saisie */
+        var storeCodetva = me.storeTva;
 
         var dialog = Ext.create('Ext.window.Window', {
             title: 'Créer le produit — Code BL : ' + record.get('cip') + '  |  ' + record.get('libelle'),
@@ -651,9 +1212,10 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                                     store: storeCodetva,
                                     valueField: 'lg_CODE_TVA_ID',
                                     displayField: 'str_NAME',
-                                    typeAhead: true,
+                                    editable: false,
                                     allowBlank: false,
                                     queryMode: 'local',
+                                    value: record.get('codeTvaId') || null,
                                     emptyText: 'Choisir un code TVA...'
                                 },
                                 {
@@ -781,6 +1343,8 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                             blRecord.set('familleName', familleName || values.str_DESCRIPTION);
                             me.rows[rowIndex].statut = 'cree';
                             me.rows[rowIndex].familleId = familleId;
+                            me.rows[rowIndex].familleName = familleName || values.str_DESCRIPTION;
+                            me.rows[rowIndex].codeTvaId = values.lg_CODE_TVA_ID || me.rows[rowIndex].codeTvaId;
                             dialog.destroy();
                             me.updateScore();
                         });

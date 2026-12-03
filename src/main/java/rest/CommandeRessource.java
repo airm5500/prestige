@@ -806,6 +806,33 @@ public class CommandeRessource {
                 .build();
     }
 
+    @EJB
+    rest.service.impl.VerificationReconciliationService verificationReconciliation;
+
+    /**
+     * Plan du 03/12, point 3b : verification des lignes a reconcilier. Corps : { lignes: [...], similarites: bool }.
+     * Lecture seule.
+     */
+    @POST
+    @Path("reconciliation/verifier")
+    public Response verifierReconciliation(String corps) {
+        if (servletRequest.getSession().getAttribute(Constant.AIRTIME_USER) == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        try {
+            JSONObject j = new JSONObject(corps == null || corps.isEmpty() ? "{}" : corps);
+            org.json.JSONArray lignes = j.optJSONArray("lignes");
+            return Response.ok().entity(verificationReconciliation
+                    .verifier(lignes == null ? new org.json.JSONArray() : lignes, j.optBoolean("similarites", false))
+                    .toString()).build();
+        } catch (JSONException e) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+    }
+
     @POST
     @Path("reconcilier-ligne")
     public Response reconcilierLigne(ReconcilierLigneDTO dto) throws JSONException {
