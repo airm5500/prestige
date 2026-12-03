@@ -79,8 +79,9 @@ function creer() {
         const cs = getComputedStyle(span);
         return { opacites: Array.from(vus).sort(), animation: cs.animationName, couleur: cs.color, gras: cs.fontWeight };
       });
-      ok(`${l}×${h} : le message clignote (texte rouge et gras, visible puis effacé, plusieurs fois)`, !!mesure && mesure.opacites.includes(0) && mesure.opacites.includes(1)
-        && /rgb\(255, 0, 0\)/.test(mesure.couleur) && Number(mesure.gras) >= 700, JSON.stringify(mesure));
+      /* couleur : celle que le theme donne aux messages (inchangee) */
+      ok(`${l}×${h} : le message clignote (texte gras, visible puis effacé, plusieurs fois)`, !!mesure && mesure.opacites.includes(0) && mesure.opacites.includes(1)
+        && mesure.animation === 'ug-clignote' && Number(mesure.gras) >= 700, JSON.stringify(mesure));
       const boutons = await p.evaluate(() => { const m = Ext.ComponentQuery.query('messagebox{isVisible()}')[0], r = m.el.dom.getBoundingClientRect();
         return { entiere: r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth,
           boutons: ['yes', 'no'].map((k) => { const bt = m.down('button[itemId=' + k + ']'), e = bt.getEl().dom.getBoundingClientRect(), s = document.elementFromPoint(e.left + e.width / 2, e.top + e.height / 2);

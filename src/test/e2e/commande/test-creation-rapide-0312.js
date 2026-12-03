@@ -93,7 +93,9 @@ function nettoyer() {
         return { entiere: r.top >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth, boutons, items: items.length,
           liste: items.every((x) => { const b = x.getBoundingClientRect(); return b.bottom <= window.innerHeight && b.top >= 0; }) }; });
       ok(`${l}×${h} : fenêtre entière, boutons visibles, liste des TVA ouverte et entière dans l'écran`, e.entiere && e.boutons.length >= 2 && e.boutons.every((x) => x.ok) && e.items >= 2 && e.liste, JSON.stringify(e));
-      await p.keyboard.press('Escape');
+      /* la liste se referme par un second clic sur la fleche (Echap fermerait aussi la fenetre) */
+      await p.locator('#lg_CODE_TVA_ID .x-form-trigger').first().click();
+      await p.waitForTimeout(300);
       if (l !== 1280) {
         await p.evaluate(() => winModifArticle2Ouverte.close());
         await p.waitForTimeout(400);
@@ -102,14 +104,15 @@ function nettoyer() {
 
     /* ---------- 9d : la TVA ne se tape pas, elle se choisit ---------- */
     await p.click('#lg_CODE_TVA_ID-inputEl');
-    await p.waitForTimeout(300);
-    await p.keyboard.press('Escape');
+    await p.waitForTimeout(600);
     await p.keyboard.type('18', { delay: 20 });
     await p.waitForTimeout(400);
     const frappe = await p.evaluate(() => ({ brut: Ext.getCmp('lg_CODE_TVA_ID').getRawValue(), valeur: Ext.getCmp('lg_CODE_TVA_ID').getValue(), editable: Ext.getCmp('lg_CODE_TVA_ID').editable,
       lecture: Ext.getCmp('lg_CODE_TVA_ID').inputEl.dom.readOnly }));
     ok('9d. TVA : la frappe au clavier n\'écrit rien (champ en lecture seule)', frappe.brut === '' && !frappe.valeur && frappe.editable === false && frappe.lecture === true, JSON.stringify(frappe));
-    await p.click('#lg_CODE_TVA_ID-inputEl');
+    /* ancien code : la frappe a filtre la liste ; on efface pour que la suite du test se deroule quand meme */
+    if (frappe.brut) { await p.keyboard.press('Control+A'); await p.keyboard.press('Backspace'); await p.waitForTimeout(600); }
+    if (!(await p.locator('.x-boundlist-item').filter({ visible: true }).count())) { await p.locator('#lg_CODE_TVA_ID .x-form-trigger').first().click(); await p.waitForTimeout(800); }
     const libelle18 = await p.evaluate((id) => { const s = Ext.getCmp('lg_CODE_TVA_ID').getStore(); const r = s.findRecord('lg_CODE_TVA_ID', id); return r ? r.get('str_NAME') : null; }, TVA18);
     await p.locator('.x-boundlist-item').filter({ visible: true, hasText: libelle18 || '18' }).first().click({ timeout: 15000 });
     await p.waitForTimeout(300);
