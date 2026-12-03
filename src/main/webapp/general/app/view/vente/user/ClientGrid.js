@@ -21,8 +21,10 @@ Ext.define('testextjs.view.vente.user.ClientGrid', {
     extend: 'Ext.window.Window',
     xtype: 'assuranceClient',
     autoShow: false,
+    /* Retour du 03/12 : 400 px ne montraient que 6 ou 7 clients. La fenetre prend la hauteur de
+     * l'ecran (marge de 40 px) et 80 % de sa largeur, recalculees a chaque ouverture. */
     height: 400,
-    width: '60%',
+    width: '80%',
     modal: true,
     title: 'CLIENT(S) CORRESPONDANT(S) A LA RECHERCHE',
     iconCls: 'icon-grid',
@@ -38,6 +40,15 @@ Ext.define('testextjs.view.vente.user.ClientGrid', {
 
         var me = this;
         var clientStore=me.getData();
+        me.height = Math.max(400, Ext.Element.getViewportHeight() - 40);
+        me.width = Math.min(1400, Math.round(Ext.Element.getViewportWidth() * 0.8));
+        me.on('beforeshow', function () {
+            me.setSize(Math.min(1400, Math.round(Ext.Element.getViewportWidth() * 0.8)),
+                    Math.max(400, Ext.Element.getViewportHeight() - 40));
+        });
+        me.on('show', function () {
+            me.center();
+        });
         Ext.applyIf(me, {
             dockedItems: [
                 {
