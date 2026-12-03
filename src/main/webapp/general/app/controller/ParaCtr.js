@@ -47,6 +47,10 @@ Ext.define('testextjs.controller.ParaCtr', {
             ref: 'montantPointsFidelite',
             selector: 'balancepara #montantPointsFidelite'
         },
+        {
+            ref: 'montantTicketMonnaieUtilise',
+            selector: 'balancepara #montantTicketMonnaieUtilise'
+        },
         
         
         {
@@ -152,6 +156,8 @@ Ext.define('testextjs.controller.ParaCtr', {
         me.getMontantNet().setValue(rec.montantNet);
         me.getMontantMobilePayment().setValue(rec.montantMobilePayment);
         me.getMontantPointsFidelite().setValue(rec.montantPointsFidelite || 0);
+        me.getMontantTicketMonnaieUtilise().setValue(rec.montantTicketMonnaieUtilise || 0);
+        me.getMontantTicketMonnaieUtilise().setVisible(!!rec.montantTicketMonnaieUtilise);
 
     },
     oncheckUg: function () {

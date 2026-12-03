@@ -355,6 +355,22 @@ public final class TicketMonnaieRegles {
         }
     }
 
+    /**
+     * Part ticket de la balance parapharmacie pour une vente : la part hors chiffre d'affaires de la ligne « Ticket
+     * monnaie » (la repartition de la balance des ventes), bornee au montant para de la vente et de meme signe que lui
+     * (une annulation est negative) ; le reste du montant para va au mode de la vente.
+     *
+     * @param montantPara
+     *            montant para de la vente (negatif pour une annulation)
+     * @param ticketHorsCa
+     *            somme des parts hors chiffre d'affaires des lignes « Ticket monnaie » de la vente
+     */
+    public static int partTicketPara(int montantPara, long ticketHorsCa) {
+        long bas = Math.min(0, montantPara);
+        long haut = Math.max(0, montantPara);
+        return (int) Math.max(bas, Math.min(haut, ticketHorsCa));
+    }
+
     /** Lecture stricte d'un interrupteur : seul « 1 » active (absent ou erreur : desactive). */
     public static boolean actif(String valeur) {
         return valeur != null && "1".equals(valeur.trim());

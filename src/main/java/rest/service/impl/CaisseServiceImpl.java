@@ -76,9 +76,11 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.logging.Level;
@@ -1969,6 +1971,39 @@ public class CaisseServiceImpl implements CaisseService {
         }
     }
 
+    /**
+     * Part hors chiffre d'affaires des lignes « Ticket monnaie » (vente_reglement) des ventes de la balance para, par
+     * vente. Lecture sur les dates des ventes (index mvtDate), puis filtre sur les ventes de la balance.
+     */
+    private Map<String, Long> ticketsHorsCaPara(List<MvtTransaction> ventes) {
+        Map<String, Long> r = new HashMap<>();
+        if (ventes.isEmpty()) {
+            return r;
+        }
+        Set<String> cles = new HashSet<>();
+        LocalDate debut = null, fin = null;
+        for (MvtTransaction m : ventes) {
+            cles.add(m.getPkey());
+            debut = debut == null || m.getMvtDate().isBefore(debut) ? m.getMvtDate() : debut;
+            fin = fin == null || m.getMvtDate().isAfter(fin) ? m.getMvtDate() : fin;
+        }
+        TypedQuery<Tuple> q = getEntityManager().createQuery(
+                "SELECT o.preenregistrement.lgPREENREGISTREMENTID AS vente, o.amountNonCa AS horsCa FROM VenteReglement o"
+                        + " WHERE o.typeReglement.lgTYPEREGLEMENTID = ?1 AND o.mvtDate >= ?2 AND o.mvtDate < ?3",
+                Tuple.class);
+        q.setParameter(1, rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT);
+        q.setParameter(2, debut.atStartOfDay());
+        q.setParameter(3, fin.plusDays(1).atStartOfDay());
+        for (Tuple t : q.getResultList()) {
+            String vente = t.get("vente", String.class);
+            Integer horsCa = t.get("horsCa", Integer.class);
+            if (vente != null && horsCa != null && cles.contains(vente)) {
+                r.merge(vente, horsCa.longValue(), Long::sum);
+            }
+        }
+        return r;
+    }
+
     private GenericDTO balanceFormatPara(List<MvtTransaction> venteVNO) {
         List<BalanceDTO> balances = new ArrayList<>();
         GenericDTO generic = new GenericDTO();
@@ -1984,7 +2019,8 @@ public class CaisseServiceImpl implements CaisseService {
             double ratioVA = 0.0;
             int montantTTC = 0, montantNet = 0, montantRemise = 0, panierMoyen = 0, montantEsp = 0, montantCheque = 0,
                     MontantVirement = 0, montantCB = 0, montantDiff = 0, nbreVente = 0, montantMobilePayment = 0,
-                    montantPointsFidelite = 0;
+                    montantPointsFidelite = 0, montantTicketMonnaieUtilise = 0;
+            Map<String, Long> ticketsHorsCa = ticketsHorsCaPara(venteVNO);
 
             for (MvtTransaction mvt : venteVNO) {
                 int remise = remisePara(mvt.getPkey());
@@ -2000,6 +2036,11 @@ public class CaisseServiceImpl implements CaisseService {
 
                 }
                 int montantPara = ((mvt.getMontant() - mvt.getMontantAcc() - remise) - mvt.getMontantnetug());
+                /* ticket monnaie (lot 6) : la part ticket a sa colonne, seul le reste va au mode de la vente */
+                int partTicket = rest.service.ticketmonnaie.TicketMonnaieRegles.partTicketPara(montantPara,
+                        ticketsHorsCa.getOrDefault(mvt.getPkey(), 0L));
+                montantTicketMonnaieUtilise += partTicket;
+                montantPara -= partTicket;
                 switch (mvt.getReglement().getLgTYPEREGLEMENTID()) {
 
                 case DateConverter.MODE_ESP:
@@ -2059,6 +2100,7 @@ public class CaisseServiceImpl implements CaisseService {
             vno.setMontantTp(0);
             vno.setMontantMobilePayment(montantMobilePayment);
             vno.setMontantPointsFidelite(montantPointsFidelite);
+            vno.setMontantTicketMonnaieUtilise(montantTicketMonnaieUtilise);
             vno.setPanierMoyen(panierMoyen);
 
             int pourcentageVno = (int) Math.round((Double.valueOf(vno.getMontantNet()) * 100) / Math.abs(_montantNet));
@@ -2083,6 +2125,7 @@ public class CaisseServiceImpl implements CaisseService {
             summary.setMontantVirement(_MontantVirement);
             summary.setMontantMobilePayment(_montantMobilePayment);
             summary.setMontantPointsFidelite(montantPointsFidelite);
+            summary.setMontantTicketMonnaieUtilise(montantTicketMonnaieUtilise);
             summary.setMontantHT((_montantTTC - montantTva));
             summary.setMontantRegleTp(montantRegleTp);
             summary.setMontantRemise(_montantRemise);
