@@ -1435,7 +1435,10 @@ public class ClientServiceImpl implements ClientService {
                 .filter(l -> p.equals(l.getLgTIERSPAYANTID()))
                 .sorted(Comparator.comparing((TCompteClientTiersPayant l) -> !actif(l))).findFirst();
         ancienRo.setBISRO(Boolean.FALSE);
-        ancienRo.setIntPRIORITY(prochainePriorite(liens));
+        if (Integer.valueOf(Constant.TIERS_PAYANT_PRINCIPAL).equals(ancienRo.getIntPRIORITY())) {
+            /* seul un ancien principal libere la priorite 1 ; un lien de repli (capitale, 02/12) garde la sienne */
+            ancienRo.setIntPRIORITY(prochainePriorite(liens));
+        }
         ancienRo.setDtUPDATED(new Date());
         getEmg().merge(ancienRo);
         if (existant.isPresent()) {
@@ -1548,6 +1551,18 @@ public class ClientServiceImpl implements ClientService {
                 String oldNum = tc.getStrNUMEROSECURITESOCIAL();
                 TCompteClientTiersPayant oltp = findByClientTiersPayantId(client.getLgCLIENTID(),
                         Constant.STATUT_ENABLE, Constant.TIERS_PAYANT_PRINCIPAL);
+                if (oltp == null) {
+                    /*
+                     * Capitale, 02/12 : aucun lien actif en priorite 1 (ancienne principale supprimee sans reprise de
+                     * sa priorite). La fiche plantait (NullPointerException). Le lien actif qui en tient lieu est
+                     * repris ; l'assurance choisie dans la fenetre devient la principale, en priorite 1.
+                     */
+                    oltp = principalDeRepli(getClientTiersPayants(client.getLgCLIENTID()));
+                    if (oltp == null) {
+                        return json.put("success", false).put("msg", SANS_ASSURANCE_ACTIVE);
+                    }
+                    client.setIntPRIORITY(Constant.TIERS_PAYANT_PRINCIPAL);
+                }
                 TTiersPayant oldltp = oltp.getLgTIERSPAYANTID();
                 tc = updateClient(client, tc);
                 TCompteClient oTCompteClient = updateCompteClient(client, tc);
@@ -1671,6 +1686,17 @@ public class ClientServiceImpl implements ClientService {
                 }
                 TCompteClientTiersPayant oldTpcm = findByClientTiersPayantId(client.getLgCLIENTID(),
                         Constant.STATUT_ENABLE, Constant.TIERS_PAYANT_PRINCIPAL);
+                if (oldTpcm == null) {
+                    /*
+                     * Capitale, 02/12 : meme garde que pour le client assure (aucun lien actif en priorite 1) ; le
+                     * carnet repris devient le principal, en priorite 1
+                     */
+                    oldTpcm = principalDeRepli(getClientTiersPayants(client.getLgCLIENTID()));
+                    if (oldTpcm == null) {
+                        return json.put("success", false).put("msg", SANS_ASSURANCE_ACTIVE);
+                    }
+                    client.setIntPRIORITY(Constant.TIERS_PAYANT_PRINCIPAL);
+                }
                 TTiersPayant oltp = oldTpcm.getLgTIERSPAYANTID();
 
                 if (!oltp.equals(p)) {
@@ -2354,6 +2380,32 @@ public class ClientServiceImpl implements ClientService {
     /** Plan « clients assures » (02/11), etape 4 : un client ne se cree pas sur un organisme desactive. */
     static final String ORGANISME_INACTIF = "Cet organisme n'est plus actif : choisissez-en un autre."
             + " Le client n'a pas été créé.";
+
+    static final String SANS_ASSURANCE_ACTIVE = "Ce client n'a plus aucune assurance active : rattachez-lui une"
+            + " assurance depuis la fiche client avant de la modifier ici. Rien n'a été enregistré.";
+
+    /**
+     * Capitale, 02/12 : lien qui tient lieu d'assurance principale quand aucun lien actif n'est en priorite 1. Regle :
+     * le lien actif en priorite 1 s'il existe ; sinon le regime obligatoire actif (hors carnet) ; sinon le lien actif
+     * de plus petite priorite (priorite absente ou inferieure a 1 en dernier), puis le plus ancien, puis le plus petit
+     * identifiant. Null si aucun lien n'est actif. Les liens supprimes ou desactives ne sont jamais repris. Meme regle
+     * que le script outils/officine/reprendre-principal-clients-assures.sql.
+     */
+    public static TCompteClientTiersPayant principalDeRepli(List<TCompteClientTiersPayant> liens) {
+        if (liens == null) {
+            return null;
+        }
+        Comparator<TCompteClientTiersPayant> ordre = Comparator
+                .comparing((TCompteClientTiersPayant l) -> !Integer.valueOf(Constant.TIERS_PAYANT_PRINCIPAL)
+                        .equals(l.getIntPRIORITY()))
+                .thenComparing(l -> !(Boolean.TRUE.equals(l.getBISRO()) && !estCarnet(l.getLgTIERSPAYANTID())))
+                .thenComparing(l -> l.getIntPRIORITY() == null || l.getIntPRIORITY() < 1 ? Integer.MAX_VALUE
+                        : l.getIntPRIORITY())
+                .thenComparing(TCompteClientTiersPayant::getDtCREATED, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(TCompteClientTiersPayant::getLgCOMPTECLIENTTIERSPAYANTID,
+                        Comparator.nullsLast(Comparator.naturalOrder()));
+        return liens.stream().filter(ClientServiceImpl::actif).min(ordre).orElse(null);
+    }
 
     /** Lien client / tiers payant actif (ni supprime ni desactive). */
     static boolean actif(TCompteClientTiersPayant lien) {
