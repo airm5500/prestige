@@ -76,8 +76,7 @@ Ext.define('testextjs.view.caisseManager.balance.Para', {
                             type: 'number'
 
                         },
-                        {name: 'montantPointsFidelite', type: 'number'},
-                        {name: 'montantTicketMonnaieUtilise', type: 'number'}
+                        {name: 'montantPointsFidelite', type: 'number'}
                     ],
             autoLoad: false,
             pageSize: 2,
@@ -266,20 +265,6 @@ Ext.define('testextjs.view.caisseManager.balance.Para', {
                             itemId: 'montantPointsFidelite',
                             fieldStyle: "color:blue;font-weight:800;",
                             value: 0
-                        },
-                        {
-                            /* ticket monnaie (lot 6) : part reglee par ticket, affichee seulement si elle existe */
-                            xtype: 'displayfield',
-                            flex: 0.7,
-                            fieldLabel: 'TICKET MONNAIE',
-                            labelWidth: 110,
-                            hidden: true,
-                            renderer: function (v) {
-                                return Ext.util.Format.number(v, '0,000.');
-                            },
-                            itemId: 'montantTicketMonnaieUtilise',
-                            fieldStyle: "color:blue;font-weight:800;",
-                            value: 0
                         }
                      
                     ]
@@ -373,14 +358,6 @@ Ext.define('testextjs.view.caisseManager.balance.Para', {
                         {
                             header: 'Pts fid&eacute;lit&eacute;',
                             dataIndex: 'montantPointsFidelite',
-                            xtype: 'numbercolumn',
-                            format: '0,000.',
-                            align: 'right',
-                            flex: 1
-                        },
-                        {
-                            header: 'Ticket monnaie',
-                            dataIndex: 'montantTicketMonnaieUtilise',
                             xtype: 'numbercolumn',
                             format: '0,000.',
                             align: 'right',
