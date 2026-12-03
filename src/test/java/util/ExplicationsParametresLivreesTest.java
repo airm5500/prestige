@@ -85,7 +85,9 @@ class ExplicationsParametresLivreesTest {
         String code = sources.toString();
         for (String cle : livrees.keySet()) {
             // la cle telle quelle, ou assemblee a partir d'un prefixe (« SUPPORT_ » + « WATCHDOG_ENABLED »...)
+            // ou lue par l'adresse /app-params/value/CLE (ecran de vente, relu a chaque ouverture)
             boolean lue = code.contains("\"" + cle + "\"") || code.contains("'" + cle + "'")
+                    || code.contains("/value/" + cle + "'") || code.contains("/value/" + cle + "\"")
                     || (cle.contains("_") && code.contains("\"" + cle.substring(cle.indexOf('_') + 1) + "\""));
             assertTrue(lue, cle + " : explication livree pour un parametre que le code ne lit pas");
         }
