@@ -373,8 +373,8 @@ identique ; un test de non-régression le vérifie, avec un corps sans le champ.
 | # | Cahier | Code ou règle | Proposition |
 |---|---|---|---|
 | C1 | « Petit panneau » pour la monnaie manquante (§4) | CLAUDE.md : aucune fenêtre surgissante pour une modification | Volet intégré, confirmation dans le bouton (§3.3) |
-| C2 | Z « de la session clôturée » (§10) | Le Z est une **fenêtre date-heure libre**, choisie à l'écran (`updateParameters` l.3005), sans lien avec `t_resume_caisse` | Rubrique « Tickets monnaie » bornée par la même fenêtre que le reste du Z, et contrôle séparé « par session » dans la clôture de caisse (billetage). À trancher (D10) |
-| C3 | « Réimpression d'un Z clôturé avec les mêmes montants » (§10) | **Aucun Z n'est conservé** ; il est recalculé, et une annulation le jour même change les chiffres passés (`checked = false`) | Soit figer le Z à la clôture de caisse (nouvelle table, chantier à part), soit garantir que les mouvements de ticket ne sont jamais réécrits (contre-passation datée du jour). La seconde suffit pour la rubrique ticket ; la première est hors périmètre. À trancher (D10) |
+| C2 | Z « de la session clôturée » (§10) | Le Z est une **fenêtre date-heure libre**, choisie à l'écran (`updateParameters` l.3005), sans lien avec `t_resume_caisse` | Rubrique « Tickets monnaie » bornée par la même fenêtre que le reste du Z, et contrôle séparé « par session » dans la clôture de caisse (billetage). **Tranché le 03/12 (D10) : fenêtre libre conservée** |
+| C3 | « Réimpression d'un Z clôturé avec les mêmes montants » (§10) | **Aucun Z n'est conservé** ; il est recalculé, et une annulation le jour même change les chiffres passés (`checked = false`) | Soit figer le Z à la clôture de caisse (nouvelle table, chantier à part), soit garantir que les mouvements de ticket ne sont jamais réécrits (contre-passation datée du jour). La seconde suffit pour la rubrique ticket ; la première est hors périmètre. **Tranché le 03/12 (D10) : pas de Z figé, contre-passations datées du jour** |
 | C4 | « Balance caisse et Z : mêmes bornes de session » (§10) | Balance bornée par `p.dt_UPDATED` (jour), Z par `createdAt` (heure), billetage par `t_resume_caisse.dt_CREATED` → maintenant. Écart G6 connu : 424 ventes antidatées | Les mouvements de ticket portent une seule date serveur. Le rapprochement ticket est fait sur cette date ; l'écart G6 reste hors périmètre |
 | C5 | Paramètre « absent ou invalide = interdit » (§3) | `ParametreServiceImpl.isEnable` vaut **vrai en cas d'erreur** | Lecture stricte dédiée : seule la valeur `"1"` autorise |
 | C6 | Historique des modifications du paramètre (§3) | `t_parameters` n'a pas d'historique | Journal `TypeLog` à chaque modification de cette clé, avec ancienne et nouvelle valeur |
@@ -402,7 +402,7 @@ Section 17 du cahier, avec une proposition prudente pour chaque point. **Aucune 
 | D7 | Conservation et expiration | Pas d'expiration automatique ; conservation sans limite |
 | D8 | Réservation | Aucune ; débit à la clôture (C9) |
 | D9 | Données personnelles | Identifiant de fiche par défaut ; nom et téléphone avec un privilège |
-| D10 | Z par session ou par fenêtre, Z figé | Fenêtre actuelle, contre-passations datées du jour, pas de Z figé dans ce chantier (C2, C3) |
+| D10 | Z par session ou par fenêtre, Z figé | **Décidé le 03/12 : fenêtre date-heure libre conservée**, contre-passations datées du jour, pas de Z figé dans ce chantier (C2, C3) |
 | D11 | Recette d'une vente réglée par ticket | Comme les points fidélité (relu, R2) : recette = net (5 000), colonne « Ticket monnaie » à part, espèces 3 650 ; CA = 5 000 |
 | D12 | Règlement à trois modes | **Sans objet** (décision du 02/12) |
 | D13 | Ticket sur vente assurance ou liée | **Tranché le 02/12** : oui, sur la part client payée uniquement en espèces ; lot 3b, après le comptant |
