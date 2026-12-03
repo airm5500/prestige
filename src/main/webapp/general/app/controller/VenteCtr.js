@@ -9822,6 +9822,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         const generique = 'resources/images/icons/fam/paiement-mobile.png';
         const nom = String(libelle || '').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        /* Retour du 03/12 : second mode engage, le bouton partage sa ligne avec le montant ; il ne garde
+         * que le logo (le nom du mode est l'etiquette du montant). Sans second mode, le texte revient. */
+        if (bouton._texteInitial === undefined) {
+            bouton._texteInitial = bouton.text;
+        }
+        bouton.setText(nom ? '' : bouton._texteInitial);
         if (!nom) {
             bouton.setIcon(generique);
             return;
@@ -9849,7 +9855,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const montantExtra = me.getMontantExtra();
         montantExtra.show();
         me.onBtnCancelModeReglement();
-        montantExtra.labelWidth = modeRegelement.libelle.length + 2;
+        montantExtra.labelWidth = Math.max(70, modeRegelement.libelle.length * 10 + 16);
         me._extraModeBaseLabel = modeRegelement.libelle.toUpperCase();
         montantExtra.setFieldLabel(me._extraModeBaseLabel);
         // le bouton du second mode prend le logo de l'operateur choisi
