@@ -3892,3 +3892,22 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
         box-shadow: 0 0 0 4px rgba(13, 233, 202, .55);
     }
 }
+
+/* Retour du 03/12 (VENTE_EFFET_CHARGEMENT a « simple » ou « mieux ») : grille de la vente pendant une modification de
+ * ligne, liste des fiches articles pendant une recherche ou l'ouverture d'une fiche : les lignes palpitent doucement,
+ * sans voile qui cache la liste. */
+.vp-attente.x-grid .x-grid-body,
+.vp-attente-liste .x-grid-body {
+    animation: vpAttente .6s ease-in-out infinite alternate;
+    cursor: progress !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vp-attente .x-form-field,
+    .vp-attente.x-btn,
+    .vp-attente.x-grid .x-grid-body,
+    .vp-attente-liste .x-grid-body {
+        animation: none;
+        opacity: .7;
+    }
+}

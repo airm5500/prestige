@@ -2263,8 +2263,24 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response) {
                 const r = Ext.JSON.decode(response.responseText, true) || {};
                 me.effetChargement = r.success === true ? String(r.data || '').trim().toLowerCase() : null;
+                me.effetListeProduit();
             }
         });
+    },
+    /* hors « actuel » : la liste de recherche d'article ne montre plus « Recherche... » pendant la frappe */
+    effetListeProduit: function () {
+        const me = this, combo = me.getVnoproduitCombo && me.getVnoproduitCombo();
+        const store = combo && combo.getStore && combo.getStore();
+        if (!store || me.effetListeBranche === store) {
+            return;
+        }
+        me.effetListeBranche = store;
+        store.on('beforeload', function () {
+            const liste = combo.picker, masque = liste && liste.loadMask;
+            if (masque && Ext.isObject(masque)) {
+                masque.disabled = me.modeEffet() !== 'actuel';
+            }
+        }, me, {priority: 1000});
     },
     modeEffet: function () {
         const m = this.effetChargement;
@@ -4085,7 +4101,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getPrenomClient().setValue(record.get('strLASTNAME'));
         me.getTelephoneClient().setValue(record.get('strADRESSE'));
         me.closeClientLambdaWindow();
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([me.getNomClient(), me.getPrenomClient()]);
         me.updateVenteClient(record.get('lgCLIENTID'), progress);
     },
     btnAjouterClientLambda: function (grid, rowIndex, colIndex) {
@@ -5639,7 +5655,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (typeVenteId === "1") {
             return false;
         }
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([me.getClientSearchTextField()]);
         let clientStore = Ext.create('testextjs.store.caisse.RechercheClientAss');
         let typeClientId = '';
         if (typeVenteId === '2') {
@@ -8802,7 +8818,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.getInfosClientStandard().show();
         }
         me.updateClientLambdInfos();
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([]);
         me.updateVenteClient(record.get('lgCLIENTID'), progress);
         fenetre.clientAcquis();
         fenetre.allerAuVolet(1);
