@@ -117,7 +117,7 @@ Ext.define('testextjs.view.vente.ReglementGrid', {
                                 const nom = String(v || '').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '');
                                 return '<span style="display:inline-flex;align-items:center;gap:10px;">'
                                         + (nom ? '<img class="vp-logo-mode" src="resources/images/modes/' + nom + '.png" alt=""'
-                                                + ' onerror="this.style.display='none'" style="width:28px;height:28px;border-radius:50%;'
+                                                + ' onerror="this.style.display=\'none\'" style="width:28px;height:28px;border-radius:50%;'
                                                 + 'background:#fff;object-fit:cover;"/>' : '')
                                         + '<b>' + Ext.String.htmlEncode(v || '') + '</b></span>';
                             }

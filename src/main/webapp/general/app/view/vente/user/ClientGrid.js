@@ -22,7 +22,7 @@ Ext.define('testextjs.view.vente.user.ClientGrid', {
     xtype: 'assuranceClient',
     autoShow: false,
     /* Retour du 03/12 : 400 px ne montraient que 6 ou 7 clients. La fenetre prend la hauteur de
-     * l'ecran (marge de 40 px) et 80 % de sa largeur, recalculees a chaque ouverture. */
+     * l'ecran (marge de 24 px) et 80 % de sa largeur, recalculees a chaque ouverture. */
     height: 400,
     width: '80%',
     modal: true,
@@ -40,11 +40,11 @@ Ext.define('testextjs.view.vente.user.ClientGrid', {
 
         var me = this;
         var clientStore=me.getData();
-        me.height = Math.max(400, Ext.Element.getViewportHeight() - 40);
+        me.height = Math.max(400, Ext.Element.getViewportHeight() - 24);
         me.width = Math.min(1400, Math.round(Ext.Element.getViewportWidth() * 0.8));
         me.on('beforeshow', function () {
             me.setSize(Math.min(1400, Math.round(Ext.Element.getViewportWidth() * 0.8)),
-                    Math.max(400, Ext.Element.getViewportHeight() - 40));
+                    Math.max(400, Ext.Element.getViewportHeight() - 24));
         });
         me.on('show', function () {
             me.center();
@@ -54,6 +54,8 @@ Ext.define('testextjs.view.vente.user.ClientGrid', {
                 {
                     xtype: 'toolbar',
                     dock: 'top',
+                    /* son seul bouton est masque : la barre vide prenait la hauteur d'une ligne (retour du 03/12) */
+                    hidden: true,
                     items: [
                         {
                             text: 'Nouveau client',

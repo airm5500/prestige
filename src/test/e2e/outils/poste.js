@@ -200,6 +200,18 @@ async function lancer(chromium, options) {
   const sourcesLocales = async (c) => {
     if (!process.env.E2E_SOURCES) { return c; }
     const fs = require('fs');
+    /* table des ecrans groupes (api/v1/ecrans/scripts.js) : les fichiers modifies par la branche (git diff depuis
+       E2E_SOURCES_BASE, par defaut la branche d'integration) en sont retires, Ext.Loader les demande alors un par un */
+    const { execFileSync } = require('child_process');
+    const base = process.env.E2E_SOURCES_BASE || 'integration/recette-2026-10-29';
+    const modifies = execFileSync('git', ['diff', '--name-only', base + '...HEAD'], { cwd: process.env.E2E_SOURCES, encoding: 'utf8' })
+      .split(/\r?\n/).filter((f) => /^src\/main\/webapp\/general\/.*\.js$/.test(f)).map((f) => f.replace(/^src\/main\/webapp/, ''));
+    await c.route(/\/api\/v1\/ecrans\/scripts\.js/, async (route) => {
+      const r = await route.fetch();
+      const retrait = ';(function(t){if(!t){return;}' + JSON.stringify(modifies) + '.forEach(function(f){Object.keys(t).forEach(function(k){'
+        + 'if(k.slice(-f.length)===f){delete t[k];}});});})(window.PRESTIGE_SCRIPTS);';
+      return route.fulfill({ response: r, body: (await r.text()) + retrait });
+    });
     await c.route(/\/general\/.*\.(js|css)(\?.*)?$/, (route) => {
       const chemin = new URL(route.request().url()).pathname.replace(/^.*?\/general\//, '');
       const fichier = path.join(process.env.E2E_SOURCES, 'general', decodeURIComponent(chemin));
