@@ -25,6 +25,7 @@ const U2 = 'E2E-P52-U', L2 = 'e2e-p52', M2 = 'E2e-P52-Mdp7', ROLE2 = 'E2E-P52-RO
 const AUTRE = q("SELECT id FROM t_employe WHERE statut = 'ACTIF' AND id NOT LIKE 'E2E%' LIMIT 1");
 const ROLE_VENDEUR = q("SELECT lg_ROLE_ID FROM t_role WHERE str_NAME = 'Vendeur'");
 const retirer = () => q(`DELETE FROM mobile_client_ref WHERE ref LIKE 'e2e-p51-%'; DELETE FROM t_pointage WHERE employe_id = '${E1}' OR saisi_par IN ('${U1}', '${U2}');`
+  + ` DELETE FROM t_mobile_terminal WHERE lg_USER_ID IN ('${U1}', '${U2}');`
   + ` DELETE FROM t_employe WHERE id = '${E1}'; DELETE FROM t_role_user WHERE lg_USER_ID IN ('${U1}', '${U2}');`
   + ` DELETE FROM t_role_privelege WHERE lg_ROLE_ID = '${ROLE2}'; DELETE FROM t_role WHERE lg_ROLE_ID = '${ROLE2}';`
   + ` DELETE FROM t_event_log WHERE lg_USER_ID IN ('${U1}', '${U2}'); DELETE FROM t_user WHERE lg_USER_ID IN ('${U1}', '${U2}')`);
@@ -40,8 +41,11 @@ const retirer = () => q(`DELETE FROM mobile_client_ref WHERE ref LIKE 'e2e-p51-%
   q(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) SELECT '${ROLE2}', '${ROLE2}', lg_PRIVELEGE_ID, NOW(), NOW() FROM t_privilege WHERE str_NAME = 'P_RH_POINTER'`);
   q(`INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED) VALUES ('${U2}', '${ROLE2}', '${U2}', NOW())`);
   q(`INSERT INTO t_employe (id, matricule, nom, prenoms, statut, lg_USER_ID, created_at) VALUES ('${E1}', 'E2E-P51', 'ZZPOINT', 'Session', 'ACTIF', '${U1}', NOW())`);
+  /* plan du 03/12, point 21 : appareil deja autorise (l'autorisation elle-meme : test-pointage-mobile-autorisation-0312.js) */
+  q(`INSERT INTO t_mobile_terminal (id, lg_USER_ID, appareil, nom, statut, created_at) VALUES ('${U1}-T', '${U1}', 'e2e-app', 'e2e', 'ACTIF', NOW())`);
   const b = await ENV_E2E.lancer(chromium);
-  const appel = (p, m, u, c, h) => p.evaluate(async ([m, u, c, h]) => { const r = await fetch(u, { method: m, headers: Object.assign({ 'Content-Type': 'application/json' }, h || {}), body: c === undefined ? undefined : JSON.stringify(c) });
+  /* plan du 03/12, point 21 : l'application envoie l'identifiant de son appareil (X-Appareil), autorise par l'officine */
+  const appel = (p, m, u, c, h) => p.evaluate(async ([m, u, c, h]) => { const r = await fetch(u, { method: m, headers: Object.assign({ 'Content-Type': 'application/json', 'X-Appareil': 'e2e-app' }, h || {}), body: c === undefined ? undefined : JSON.stringify(c) });
     let j = null; try { j = await r.json(); } catch (e) { /* vide */ } return { status: r.status, j }; }, [m, u, c, h]);
   const nb = () => Number(q(`SELECT COUNT(*) FROM t_pointage WHERE employe_id = '${E1}'`));
   try {
