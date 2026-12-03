@@ -31,7 +31,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const RACINE = path.join(__dirname, '..', '..', '..', 'main', 'webapp', 'general', 'app', 'controller');
 const FICHIERS = process.env.FICHIER ? [process.env.FICHIER] : [path.join(RACINE, 'VenteCtr.js'), path.join(RACINE, 'VenteEnDepotCtr.js')];
 const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente', 'finCreationVente', 'addVenteVno', 'addVenteAssuarnce',
-  'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout', 'focusProduitApresAjout', 'netVientDEtreDemande'];
+  'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout', 'focusProduitApresAjout', 'netVientDEtreDemande', 'messageAjoutRefuse', 'selectionnerTexteEnvoye'];
 const MODES = (process.env.MODES || 'actuel,simple,mieux').split(',');
 const SUITES = Number(process.env.SUITES || 3000);
 

@@ -2281,6 +2281,30 @@ Ext.define('testextjs.controller.VenteCtr', {
                 masque.disabled = me.modeEffet() !== 'actuel';
             }
         }, me, {priority: 1000});
+        /* retour du 03/12 (decision : vider la liste) : la recherche ne part qu'apres une pause de frappe ; jusque-la,
+         * la liste ouverte montrait les resultats de la recherche precedente, encore selectionnables (une Entree
+         * pouvait prendre l'ancien produit). Hors « actuel », la liste est videe des que le texte tape change : une
+         * Entree pendant la pause passe par la recherche par code. Seule la frappe vide la liste (evenement input) :
+         * les fleches, la page suivante et le choix d'une ligne n'y touchent pas. */
+        const brancherFrappe = function () {
+            if (!combo.inputEl || combo.vpFrappeBranchee) {
+                return;
+            }
+            combo.vpFrappeBranchee = true;
+            combo.inputEl.on('input', function () {
+                if (me.modeEffet() === 'actuel' || !store.getCount()) {
+                    return;
+                }
+                if (String(combo.getRawValue() || '') !== String(combo.lastQuery || '')) {
+                    store.removeAll();
+                }
+            });
+        };
+        if (combo.rendered) {
+            brancherFrappe();
+        } else {
+            combo.on('afterrender', brancherFrappe, me, {single: true});
+        }
     },
     modeEffet: function () {
         const m = this.effetChargement;
@@ -2290,7 +2314,29 @@ Ext.define('testextjs.controller.VenteCtr', {
      * Attente d'un appel : en « actuel », la boite modale d'aujourd'hui ; sinon un signe discret sur les composants
      * cites (classe vp-attente), qui passent en lecture seule le temps de l'appel. Rend un objet a {@code hide()}.
      */
-    attenteEcran: function (cibles) {
+    /* message d'un ajout refuse : le produit concerne, le motif, et ce qui reste a faire */
+    messageAjoutRefuse: function (comboxProduit, motif, status, texteEnvoye) {
+        const produit = texteEnvoye ? Ext.String.trim(String(texteEnvoye))
+                : (comboxProduit && comboxProduit.getRawValue ? Ext.String.trim(String(comboxProduit.getRawValue() || '')) : '');
+        const quoi = produit ? 'Le produit <b>' + Ext.String.htmlEncode(produit) + '</b> n\'a pas été ajouté à la vente.'
+                : 'Le produit n\'a pas été ajouté à la vente.';
+        if (status !== undefined) {
+            const cause = status === 0 ? 'Le serveur ne répond pas (réseau coupé ?).'
+                    : 'Le serveur a rencontré une erreur (code ' + status + ').';
+            return quoi + '<br><br>' + cause + '<br><br>Vérifiez les lignes de la vente, puis validez à nouveau le produit.';
+        }
+        return quoi + '<br><br>' + (motif || 'Motif non précisé.');
+    },
+    /* hors « actuel » : le code envoye est selectionne, un scan pendant l'attente le remplace au lieu de s'y coller */
+    selectionnerTexteEnvoye: function (comboxProduit) {
+        if (this.modeEffet() === 'actuel' || !comboxProduit || !comboxProduit.inputEl || !comboxProduit.selectText) {
+            return;
+        }
+        if (document.activeElement === comboxProduit.inputEl.dom) {
+            comboxProduit.selectText();
+        }
+    },
+    attenteEcran: function (cibles, saisissables) {
         const me = this;
         if (me.modeEffet() === 'actuel') {
             return Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
@@ -2301,7 +2347,9 @@ Ext.define('testextjs.controller.VenteCtr', {
         const etats = Ext.Array.map(liste, function (c) {
             const etat = {c: c, lecture: c.readOnly};
             c.addCls('vp-attente');
-            if (c.setReadOnly && !c.readOnly) {
+            /* retour du 03/12 : le champ produit reste saisissable pendant l'attente (scan de la douchette, mis en file
+             * par attendreCreationVente) ; en lecture seule, le code scanne etait perdu sans message */
+            if (c.setReadOnly && !c.readOnly && Ext.Array.indexOf(Ext.Array.from(saisissables), c) < 0) {
                 c.setReadOnly(true);
             }
             /* grille : aucune autre cellule modifiable tant que la modification precedente n'est pas revenue */
@@ -2314,18 +2362,6 @@ Ext.define('testextjs.controller.VenteCtr', {
             return etat;
         });
         let fini = false;
-    /* message d'un ajout refuse : le produit concerne, le motif, et ce qui reste a faire */
-    messageAjoutRefuse: function (comboxProduit, motif, status) {
-        const produit = comboxProduit && comboxProduit.getRawValue ? Ext.String.trim(String(comboxProduit.getRawValue() || '')) : '';
-        const quoi = produit ? 'Le produit <b>' + Ext.String.htmlEncode(produit) + '</b> n\'a pas été ajouté à la vente.'
-                : 'Le produit n\'a pas été ajouté à la vente.';
-        if (status !== undefined) {
-            const cause = status === 0 ? 'Le serveur ne répond pas (réseau coupé ?).'
-                    : 'Le serveur a rencontré une erreur (code ' + status + ').';
-            return quoi + '<br><br>' + cause + '<br><br>Vérifiez les lignes de la vente, puis validez à nouveau le produit.';
-        }
-        return quoi + '<br><br>' + (motif || 'Motif non précisé.');
-    },
         return {
             hide: function () {
                 if (fini) {
@@ -2552,7 +2588,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
         }
         const ajoutSeul = me.debutAjout(creation, data);
-        const progress = me.attenteEcran([field, comboxProduit]);
+        const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
+        const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
+        me.selectionnerTexteEnvoye(comboxProduit);
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
@@ -2573,8 +2611,13 @@ Ext.define('testextjs.controller.VenteCtr', {
 
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
                     field.setValue(1);
-                    me.resetProduitCombo(comboxProduit);
-                    me.focusProduitApresAjout(comboxProduit);
+                    /* hors « actuel » : un code tape pendant l'attente (pas encore valide) reste dans le champ */
+                    const saisieEnCours = me.modeEffet() !== 'actuel' && comboxProduit && comboxProduit.getRawValue
+                            && String(comboxProduit.getRawValue() || '') !== '' && String(comboxProduit.getRawValue()) !== texteEnvoye;
+                    if (!saisieEnCours) {
+                        me.resetProduitCombo(comboxProduit);
+                        me.focusProduitApresAjout(comboxProduit);
+                    }
                     me.apresAjout(result);
                     // comptant : net à payer recalculé automatiquement à chaque ajout
                     me.autoComputeNetVno();
@@ -2582,7 +2625,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     Ext.MessageBox.show({
                         title: 'Produit non ajouté',
                         width: 550,
-                        msg: me.messageAjoutRefuse(comboxProduit, result.msg),
+                        msg: me.messageAjoutRefuse(comboxProduit, result.msg, undefined, texteEnvoye),
                         buttons: Ext.MessageBox.OK,
                         icon: Ext.MessageBox.ERROR,
                         fn: function (buttonId) {
@@ -2604,7 +2647,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status));
+                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
                 if (creation) {
                     me.finCreationVente(true);
                 }
@@ -8343,7 +8386,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
         }
         const ajoutSeul = me.debutAjout(creation, data);
-        const progress = me.attenteEcran([field, comboxProduit]);
+        const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
+        const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
+        me.selectionnerTexteEnvoye(comboxProduit);
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
@@ -8364,14 +8409,19 @@ Ext.define('testextjs.controller.VenteCtr', {
 
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
                     field.setValue(1);
-                    me.resetProduitCombo(comboxProduit);
-                    me.focusProduitApresAjout(comboxProduit);
+                    /* hors « actuel » : un code tape pendant l'attente (pas encore valide) reste dans le champ */
+                    const saisieEnCours = me.modeEffet() !== 'actuel' && comboxProduit && comboxProduit.getRawValue
+                            && String(comboxProduit.getRawValue() || '') !== '' && String(comboxProduit.getRawValue()) !== texteEnvoye;
+                    if (!saisieEnCours) {
+                        me.resetProduitCombo(comboxProduit);
+                        me.focusProduitApresAjout(comboxProduit);
+                    }
                     me.apresAjout(result);
                 } else {
                     Ext.MessageBox.show({
                         title: 'Produit non ajouté',
                         width: 550,
-                        msg: me.messageAjoutRefuse(comboxProduit, result.msg),
+                        msg: me.messageAjoutRefuse(comboxProduit, result.msg, undefined, texteEnvoye),
                         buttons: Ext.MessageBox.OK,
                         icon: Ext.MessageBox.ERROR,
                         fn: function (buttonId) {
@@ -8392,7 +8442,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status));
+                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
                 if (creation) {
                     me.finCreationVente(true);
                 }
