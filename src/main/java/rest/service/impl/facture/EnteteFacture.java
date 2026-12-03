@@ -23,15 +23,24 @@ import javax.persistence.EntityManager;
  * Sur chaque page, la zone de l'en-tête (en haut) et celle du pied (en bas) sont recouvertes d'un rectangle blanc, qui
  * masque l'en-tête ou le pied d'origine, puis l'image y est posée, réduite pour tenir dans la zone sans être déformée,
  * et centrée.
+ *
+ * Plan du 03/12, point 15 : une troisième image, la signature et le cachet ensemble (partie SIGNATURE), est posée en
+ * bas à droite de la DERNIÈRE page seulement, sans rien masquer (un PNG transparent laisse voir la facture). Elle reste
+ * au-dessus de la zone du pied quand un pied est réglé. Sans image, la facture sort à l'octet près comme avant.
  */
 public final class EnteteFacture {
 
     private static final Logger LOG = Logger.getLogger(EnteteFacture.class.getName());
 
-    public static final String ENTETE = "ENTETE", PIED = "PIED";
+    public static final String ENTETE = "ENTETE", PIED = "PIED", SIGNATURE = "SIGNATURE";
     /** Hauteurs en millimètres : bornes et valeurs par défaut. */
     public static final int ENTETE_MIN = 10, ENTETE_MAX = 80, ENTETE_DEFAUT = 35;
     public static final int PIED_MIN = 5, PIED_MAX = 60, PIED_DEFAUT = 20;
+    /** Signature et cachet : hauteur de leur cadre (mm) ; la largeur du cadre est au plus 40 % de la page. */
+    public static final int SIGNATURE_MIN = 15, SIGNATURE_MAX = 70, SIGNATURE_DEFAUT = 35;
+    /** Part de la largeur, de la hauteur de la page au plus pour le cadre de la signature ; marges (mm). */
+    public static final double SIGNATURE_PART_LARGEUR = 0.4, SIGNATURE_PART_HAUTEUR = 0.25;
+    public static final double SIGNATURE_MARGE_DROITE_MM = 10, SIGNATURE_MARGE_BAS_MM = 10, SIGNATURE_ECART_PIED_MM = 2;
     /** Les deux zones ensemble ne prennent jamais plus de la moitié de la hauteur de la page. */
     public static final double PART_MAX_PAGE = 0.5;
     /** Retrait de l'image dans sa zone, en millimètres (bords gauche et droit, haut et bas). */
@@ -51,11 +60,17 @@ public final class EnteteFacture {
         if (v.equals("ENTETE") || v.equals("EN-TETE") || v.equals("EN-TÊTE")) {
             return ENTETE;
         }
+        if (v.equals(SIGNATURE) || v.equals("CACHET")) {
+            return SIGNATURE;
+        }
         return v.equals(PIED) ? PIED : null;
     }
 
     /** Hauteur (mm) bornée pour la partie ; la valeur par défaut si absente. */
     public static int hauteur(String partie, Integer mm) {
+        if (SIGNATURE.equals(partie)) {
+            return mm == null ? SIGNATURE_DEFAUT : Math.max(SIGNATURE_MIN, Math.min(SIGNATURE_MAX, mm));
+        }
         boolean entete = ENTETE.equals(partie);
         if (mm == null) {
             return entete ? ENTETE_DEFAUT : PIED_DEFAUT;
@@ -78,17 +93,22 @@ public final class EnteteFacture {
         }
     }
 
-    /** Images en place ; l'une ou l'autre peut manquer. */
+    /** Images en place ; chacune peut manquer. */
     public static final class Reglage {
-        public final Partie entete, pied;
+        public final Partie entete, pied, signature;
 
         public Reglage(Partie entete, Partie pied) {
+            this(entete, pied, null);
+        }
+
+        public Reglage(Partie entete, Partie pied, Partie signature) {
             this.entete = entete;
             this.pied = pied;
+            this.signature = signature;
         }
 
         public boolean vide() {
-            return entete == null && pied == null;
+            return entete == null && pied == null && signature == null;
         }
     }
 
@@ -147,6 +167,31 @@ public final class EnteteFacture {
         return new Zone(zone.x + (zone.largeur - l) / 2, zone.y + (zone.hauteur - h) / 2, l, h);
     }
 
+    /**
+     * Cadre de la signature sur une page {x0, y0, largeur, hauteur} (points) : collé à droite (marge de 10 mm), en bas
+     * (marge de 10 mm, ou juste au-dessus de la zone du pied de hauteur {@code piedPt}). Hauteur demandée, bornée au
+     * quart de la page ; largeur : 40 % de la page.
+     */
+    public static Zone cadreSignature(double x0, double y0, double largeurPage, double hauteurPage, double hauteurMm,
+            double piedPt) {
+        double h = Math.min(pt(Math.max(0, hauteurMm)), hauteurPage * SIGNATURE_PART_HAUTEUR);
+        double l = largeurPage * SIGNATURE_PART_LARGEUR;
+        double droite = x0 + largeurPage - Math.min(pt(SIGNATURE_MARGE_DROITE_MM), largeurPage / 10);
+        double bas = y0 + Math.max(Math.min(pt(SIGNATURE_MARGE_BAS_MM), hauteurPage / 10),
+                piedPt > 0 ? piedPt + pt(SIGNATURE_ECART_PIED_MM) : 0);
+        return new Zone(droite - l, bas, l, h);
+    }
+
+    /** Place la signature dans son cadre : réduite sans déformation, calée en bas à droite. */
+    public static Zone placerSignature(double largeurImage, double hauteurImage, Zone cadre) {
+        if (largeurImage <= 0 || hauteurImage <= 0 || cadre.largeur <= 0 || cadre.hauteur <= 0) {
+            return new Zone(cadre.droite(), cadre.y, 0, 0);
+        }
+        double k = Math.min(cadre.largeur / largeurImage, cadre.hauteur / hauteurImage);
+        double l = largeurImage * k, h = hauteurImage * k;
+        return new Zone(cadre.droite() - l, cadre.y, l, h);
+    }
+
     /** Pose les images sur chaque page d'un PDF ; le PDF inchangé si le réglage est vide. */
     public static byte[] apposer(byte[] pdf, Reglage reglage) throws Exception {
         if (pdf == null || reglage == null || reglage.vide()) {
@@ -158,7 +203,9 @@ public final class EnteteFacture {
         try {
             Image ie = reglage.entete != null ? Image.getInstance(reglage.entete.image) : null;
             Image ip = reglage.pied != null ? Image.getInstance(reglage.pied.image) : null;
-            for (int i = 1; i <= lecteur.getNumberOfPages(); i++) {
+            Image is = reglage.signature != null ? Image.getInstance(reglage.signature.image) : null;
+            int derniere = lecteur.getNumberOfPages();
+            for (int i = 1; i <= derniere; i++) {
                 Rectangle page = lecteur.getPageSizeWithRotation(i);
                 Zone[] z = zones(page.getLeft(), page.getBottom(), page.getWidth(), page.getHeight(),
                         ie != null ? reglage.entete.hauteurMm : 0, ip != null ? reglage.pied.hauteurMm : 0);
@@ -168,6 +215,17 @@ public final class EnteteFacture {
                 }
                 if (ip != null) {
                     poser(dessus, ip, z[1]);
+                }
+                if (is != null && i == derniere) {
+                    Zone r = placerSignature(is.getWidth(), is.getHeight(),
+                            cadreSignature(page.getLeft(), page.getBottom(), page.getWidth(), page.getHeight(),
+                                    reglage.signature.hauteurMm, ip != null ? z[1].hauteur : 0));
+                    if (r.largeur > 0 && r.hauteur > 0) {
+                        Image copie = Image.getInstance(is);
+                        copie.scaleAbsolute((float) r.largeur, (float) r.hauteur);
+                        copie.setAbsolutePosition((float) r.x, (float) r.y);
+                        dessus.addImage(copie);
+                    }
                 }
             }
         } finally {
@@ -196,16 +254,18 @@ public final class EnteteFacture {
     @SuppressWarnings("unchecked")
     public static Reglage charger(EntityManager em) {
         List<Object[]> r = em.createNativeQuery("SELECT partie, image, hauteur FROM t_entete_facture").getResultList();
-        Partie e = null, p = null;
+        Partie e = null, p = null, s = null;
         for (Object[] o : r) {
             Partie x = new Partie((byte[]) o[1], hauteur(String.valueOf(o[0]), ((Number) o[2]).intValue()));
             if (ENTETE.equals(o[0])) {
                 e = x;
             } else if (PIED.equals(o[0])) {
                 p = x;
+            } else if (SIGNATURE.equals(o[0])) {
+                s = x;
             }
         }
-        return e == null && p == null ? null : new Reglage(e, p);
+        return e == null && p == null && s == null ? null : new Reglage(e, p, s);
     }
 
     /**
