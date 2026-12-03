@@ -168,5 +168,34 @@ function mettreDeCote() {
   fondsDeCote.forEach(([id]) => q("UPDATE t_coffre_caisse SET str_STATUT = 'E2ETM' WHERE ID_COFFRE_CAISSE = '" + id + "'"));
 }
 
+/* retour du 03/12 : code PIN d'essai d'un compte (empreinte PBKDF2 salee, comme util.BadgePin), pour l'accord
+ * identifiant + PIN ; l'ancienne empreinte est rendue par rendrePin */
+const crypto = require('crypto');
+const pinsAvant = {};
+function definirPin(userId, pin) {
+  if (!(userId in pinsAvant)) {
+    pinsAvant[userId] = q("SELECT IFNULL((SELECT CONCAT(sel, '|', empreinte, '|', dt_maj) FROM t_badge_pin WHERE lg_USER_ID = '" + userId + "'), '')");
+  }
+  const sel = crypto.randomBytes(16).toString('base64');
+  const e = crypto.pbkdf2Sync(pin, Buffer.from(sel, 'base64'), 60000, 32, 'sha256').toString('hex');
+  q("REPLACE INTO t_badge_pin (lg_USER_ID, sel, empreinte, dt_maj) VALUES ('" + userId + "', '" + sel + "', '" + e + "', NOW())");
+}
+function rendrePins() {
+  Object.keys(pinsAvant).forEach((id) => {
+    q("DELETE FROM t_badge_pin WHERE lg_USER_ID = '" + id + "'");
+    if (pinsAvant[id]) { const [s, e, d] = pinsAvant[id].split('|'); q("INSERT INTO t_badge_pin (lg_USER_ID, sel, empreinte, dt_maj) VALUES ('" + id + "', '" + s + "', '" + e + "', '" + d + "')"); }
+    delete pinsAvant[id];
+  });
+}
+/* essais d'accord ecrits par un test : ceux de ses ventes, de ses tickets ou de ses responsables d'essai */
+function nettoyerAccords(ventes, responsables) {
+  /* table absente sur un code d'avant le 03/12 (test joue d'abord sur l'ancien code) */
+  if (q("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'ticket_monnaie_accord'") !== '1') { return; }
+  const v = "'" + (ventes || []).filter(Boolean).join("','") + "'", r = "'" + (responsables || []).filter(Boolean).join("','") + "'";
+  q("DELETE FROM ticket_monnaie_accord WHERE vente_id IN (" + v + ") OR approbateur_id IN (" + r + ")"
+    + " OR ticket_id IN (SELECT id FROM ticket_monnaie WHERE vente_origine_id IN (" + v + "))");
+}
+
 module.exports = { C, L, ok, q, vues, FOND, ECRAN_CAISSE, U, n, auJour, heure, depuis, deCote, nettoyerCaisse, attendreCaisse, ecranCaisse,
-  ouvrirCaisse, cloturerCaisse, empreinte, ajouter, terminer, mouvementCaisse, lire, poster, paires, ticketZ, cle, val, mettreDeCote };
+  ouvrirCaisse, cloturerCaisse, empreinte, ajouter, terminer, mouvementCaisse, lire, poster, paires, ticketZ, cle, val, mettreDeCote,
+  definirPin, rendrePins, nettoyerAccords };

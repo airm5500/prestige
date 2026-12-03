@@ -9,8 +9,6 @@ import dal.TTypeReglement;
 import dal.TUser;
 import dal.enumeration.CategoryTransaction;
 import dal.enumeration.TypeTransaction;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Date;
@@ -36,7 +34,8 @@ import util.DateConverter;
  * de caisse (lot 2).
  * </p>
  * <p>
- * Le mot de passe du responsable qui approuve n'est jamais journalise ni conserve : seul son identifiant est ecrit.
+ * Accord du responsable par badge (+ code PIN) ou identifiant + code PIN (TicketMonnaieAccordService) : ni le contenu
+ * du badge ni le code ne sont journalises ni conserves ; seuls le responsable et le moyen sont ecrits.
  * </p>
  */
 @Stateless
@@ -69,7 +68,7 @@ public class TicketMonnaieService {
     public static final String REFUS_INTROUVABLE = "Ticket monnaie introuvable dans cette pharmacie.";
     public static final String REFUS_CAISSE_REMBOURSEMENT = "Remboursement : votre caisse doit être ouverte.";
     public static final String REFUS_APPROBATION_REMBOURSEMENT = "Remboursement au-delà du plafond : un responsable"
-            + " doit approuver avec son identifiant et son mot de passe.";
+            + " doit approuver (badge, ou identifiant et code PIN).";
     public static final String REFUS_APPROBATEUR_OPERATEUR = "Approbation refusée : le responsable ne peut pas être"
             + " la personne qui rembourse.";
     public static final String REFUS_CLE = "Remboursement : référence de la demande absente (X-Client-Ref).";
@@ -82,9 +81,7 @@ public class TicketMonnaieService {
     public static final String REFUS_TYPE_VENTE = "Ticket monnaie : seulement pour une vente au comptant ou assurance.";
     public static final String REFUS_PAYE = "Ticket monnaie : le montant payé doit être égal à la part du client.";
     public static final String REFUS_APPROBATION = "Ticket monnaie au-delà du plafond : un responsable doit approuver"
-            + " avec son identifiant et son mot de passe.";
-    public static final String REFUS_APPROBATEUR = "Approbation refusée : identifiant ou mot de passe incorrect, ou"
-            + " compte sans le droit d'approuver.";
+            + " (badge, ou identifiant et code PIN).";
     public static final String REFUS_APPROBATEUR_CAISSIER = "Approbation refusée : le responsable ne peut pas être"
             + " le caissier de la vente.";
 
@@ -92,6 +89,8 @@ public class TicketMonnaieService {
     private EntityManager em;
     @EJB
     private TransactionService transactionService;
+    @EJB
+    private TicketMonnaieAccordService accordService;
 
     /** Ticket a creer, une fois tous les controles passes. */
     public static final class Creation {
@@ -100,12 +99,18 @@ public class TicketMonnaieService {
         public final int recu;
         public final String resumeCaisseId;
         public final String approbateurId;
+        /** retour du 03/12 : accord accepte, trace avec le ticket cree ; null sans accord */
+        final TicketMonnaieAccordService.Essai accord;
+        final String poste;
 
-        Creation(TicketMonnaieRegles.Calcul calcul, int recu, String resumeCaisseId, String approbateurId) {
+        Creation(TicketMonnaieRegles.Calcul calcul, int recu, String resumeCaisseId,
+                TicketMonnaieAccordService.Essai accord, String poste) {
             this.calcul = calcul;
             this.recu = recu;
             this.resumeCaisseId = resumeCaisseId;
-            this.approbateurId = approbateurId;
+            this.accord = accord;
+            this.approbateurId = accord == null ? null : accord.approbateurId;
+            this.poste = poste;
         }
     }
 
@@ -114,12 +119,19 @@ public class TicketMonnaieService {
 
         private static final long serialVersionUID = 1L;
         public final boolean approbationRequise;
+        /** retour du 03/12 : badge reconnu, le responsable doit encore taper son code PIN */
+        public final boolean pinRequis;
         public final transient TicketMonnaieRegles.Calcul calcul;
 
         Refus(String message, boolean approbationRequise, TicketMonnaieRegles.Calcul calcul) {
+            this(message, approbationRequise, calcul, false);
+        }
+
+        Refus(String message, boolean approbationRequise, TicketMonnaieRegles.Calcul calcul, boolean pinRequis) {
             super(message);
             this.approbationRequise = approbationRequise;
             this.calcul = calcul;
+            this.pinRequis = pinRequis;
         }
     }
 
@@ -132,8 +144,8 @@ public class TicketMonnaieService {
      *            part du client calculee par le serveur a partir des lignes (prix - remise)
      */
     public Creation preparer(TUser caissier, int partClient, Integer recu, Integer montantPaye, int monnaieRemise,
-            String typeRegleId, List<String> typesSecondsModes, String approbateurLogin, String approbateurMotDePasse)
-            throws Refus {
+            String typeRegleId, List<String> typesSecondsModes, String approbateurBadge, String approbateurPin,
+            String venteId, String poste) throws Refus {
         if (!TicketMonnaieRegles.actif(parametre(PARAM_CREATION_ACTIF))) {
             throw new Refus(REFUS_INACTIF, false, null);
         }
@@ -164,20 +176,20 @@ public class TicketMonnaieService {
         if (!c.accepte()) {
             throw new Refus(c.refus, false, c);
         }
-        String approbateur = null;
+        TicketMonnaieAccordService.Essai accord = null;
         if (c.approbationRequise) {
-            if (StringUtils.isAnyBlank(approbateurLogin, approbateurMotDePasse)) {
+            if (StringUtils.isBlank(approbateurBadge)) {
                 throw new Refus(REFUS_APPROBATION, true, c);
             }
-            approbateur = approbateur(approbateurLogin, approbateurMotDePasse);
-            if (approbateur == null) {
-                throw new Refus(REFUS_APPROBATEUR, true, c);
-            }
-            if (approbateur.equals(caissier.getLgUSERID())) {
-                throw new Refus(REFUS_APPROBATEUR_CAISSIER, true, c);
+            accord = accordService.verifier(approbateurBadge, approbateurPin, caissier.getLgUSERID(), poste,
+                    REFUS_APPROBATEUR_CAISSIER);
+            if (!accord.accepte()) {
+                accordService.tracerRefus(TicketMonnaieAccordService.CREATION, null, null, venteId, c.ticket,
+                        caissier.getLgUSERID(), accord, poste);
+                throw new Refus(accord.message, true, c, accord.pinRequis());
             }
         }
-        return new Creation(c, especes, caisse.getLdCAISSEID(), approbateur);
+        return new Creation(c, especes, caisse.getLdCAISSEID(), accord, poste);
     }
 
     /** Lot 6 : tickets a debiter pour une vente (dans l'ordre presente), sous verrou de la transaction de cloture. */
@@ -366,6 +378,10 @@ public class TicketMonnaieService {
                 .setParameter(4, venteId).setParameter(5, mvt.getLgMVTCAISSEID()).setParameter(6, "CREATION-" + venteId)
                 .setParameter(7, caissier.getLgUSERID()).setParameter(8, creation.resumeCaisseId)
                 .setParameter(9, creation.approbateurId).executeUpdate();
+        if (creation.accord != null) {
+            accordService.tracer(TicketMonnaieAccordService.CREATION, ticketId, numero, venteId, c.ticket,
+                    caissier.getLgUSERID(), creation.accord, creation.poste);
+        }
         return new JSONObject().put("id", ticketId).put("numero", numero).put("montant", c.ticket)
                 .put("monnaieDue", c.monnaieDue).put("monnaieRemise", c.monnaieRemise).put("recu", creation.recu)
                 .put("approuve", creation.approbateurId != null);
@@ -566,13 +582,26 @@ public class TicketMonnaieService {
                 + " FROM ticket_monnaie_blocage b WHERE b.ticket_id = ?1"
                 + " UNION ALL SELECT DATE_FORMAT(r.created_at, '%d/%m/%Y %H:%i'), 'Rattachement',"
                 + " r.client_apres, r.motif, r.user_id, r.created_at"
-                + " FROM ticket_monnaie_rattachement r WHERE r.ticket_id = ?1) x LEFT JOIN t_user u ON u.lg_USER_ID = x.user_id ORDER BY x.tri")
-                .setParameter(1, ticketId).getResultList();
+                + " FROM ticket_monnaie_rattachement r WHERE r.ticket_id = ?1"
+                /* retour du 03/12 : accords du responsable (acceptes et refuses) ; detail decode ci-dessous */
+                + " UNION ALL SELECT DATE_FORMAT(a.created_at, '%d/%m/%Y %H:%i'), IF(a.resultat = 'ACCEPTE',"
+                + " 'Accord accepté', 'Accord refusé'), CONCAT_WS('|', a.operation, a.montant, a.moyen), a.motif,"
+                + " a.approbateur_id, a.created_at FROM ticket_monnaie_accord a WHERE a.ticket_id = ?1)"
+                + " x LEFT JOIN t_user u ON u.lg_USER_ID = x.user_id ORDER BY x.tri").setParameter(1, ticketId)
+                .getResultList();
         org.json.JSONArray a = new org.json.JSONArray();
         for (Object[] h : l) {
             Object detail = "Rattachement".equals(h[1]) ? "fiche n° " + codeClient(h[2]) : h[2];
-            a.put(new JSONObject().put("le", h[0]).put("action", h[1]).put("detail", detail).put("motif", h[3])
-                    .put("par", h[4]));
+            Object motif = h[3], par = h[4];
+            if (String.valueOf(h[1]).startsWith("Accord")) {
+                String[] d = String.valueOf(h[2]).split("[|]", -1);
+                detail = (TicketMonnaieAccordService.CREATION.equals(d[0]) ? "Création " : "Remboursement ") + d[1]
+                        + " F, " + TicketMonnaieAccordService.libelleMoyen(d.length > 2 ? d[2] : "");
+                motif = TicketMonnaieAccordService.libelleMotif(h[3] == null ? null : h[3].toString());
+                par = StringUtils.defaultIfBlank(h[4] == null ? null : h[4].toString(), "—");
+            }
+            a.put(new JSONObject().put("le", h[0]).put("action", h[1]).put("detail", detail).put("motif", motif)
+                    .put("par", par));
         }
         return a;
     }
@@ -581,12 +610,12 @@ public class TicketMonnaieService {
      * Lot 4 : remboursement hors vente, en especes (D3), dans une seule transaction : verrou du ticket, caisse ouverte
      * de l'operateur (la session a qui la sortie est imputee, meme si le ticket vient d'une autre caisse), mouvement
      * REMBOURSEMENT et sortie de caisse 12. Une meme cle (X-Client-Ref) rejouee rend le resultat deja enregistre, sans
-     * rien refaire. Le mot de passe du responsable n'est ni journalise ni conserve.
+     * rien refaire. Ni le badge ni le code du responsable ne sont journalises ni conserves.
      *
      * @return {success, ...} ; refus = success false, rien d'ecrit
      */
-    public JSONObject rembourser(TUser user, String numero, Long montant, String cle, String approbateurLogin,
-            String approbateurMotDePasse, String poste) {
+    public JSONObject rembourser(TUser user, String numero, Long montant, String cle, String approbateurBadge,
+            String approbateurPin, String poste) {
         if (StringUtils.isBlank(cle) || cle.trim().length() > 70) {
             return refus(REFUS_CLE);
         }
@@ -616,19 +645,21 @@ public class TicketMonnaieService {
             return refus(rb.refus).put("solde", solde).put("statut", statut);
         }
         String approbateur = null;
+        TicketMonnaieAccordService.Essai accord = null;
+        int m = montant.intValue();
         if (rb.approbationRequise) {
-            if (StringUtils.isAnyBlank(approbateurLogin, approbateurMotDePasse)) {
+            if (StringUtils.isBlank(approbateurBadge)) {
                 return refus(REFUS_APPROBATION_REMBOURSEMENT).put("approbationRequise", true);
             }
-            approbateur = approbateur(approbateurLogin, approbateurMotDePasse);
-            if (approbateur == null) {
-                return refus(REFUS_APPROBATEUR).put("approbationRequise", true);
+            accord = accordService.verifier(approbateurBadge, approbateurPin, user.getLgUSERID(), poste,
+                    REFUS_APPROBATEUR_OPERATEUR);
+            if (!accord.accepte()) {
+                accordService.tracerRefus(TicketMonnaieAccordService.REMBOURSEMENT, ticketId, num, null, m,
+                        user.getLgUSERID(), accord, poste);
+                return refus(accord.message).put("approbationRequise", true).put("pinRequis", accord.pinRequis());
             }
-            if (approbateur.equals(user.getLgUSERID())) {
-                return refus(REFUS_APPROBATEUR_OPERATEUR).put("approbationRequise", true);
-            }
+            approbateur = accord.approbateurId;
         }
-        int m = montant.intValue();
         TMvtCaisse mvt = mouvementCaisse(user, TicketMonnaieRegles.TYPE_MVT_REMBOURSE, -m,
                 "Remboursement du ticket monnaie " + num, num);
         String mouvementId = UUID.randomUUID().toString();
@@ -639,6 +670,10 @@ public class TicketMonnaieService {
                 .setParameter(5, rb.soldeApres).setParameter(6, mvt.getLgMVTCAISSEID()).setParameter(7, cleMvt)
                 .setParameter(8, user.getLgUSERID()).setParameter(9, StringUtils.left(poste, 100))
                 .setParameter(10, caisse.getLdCAISSEID()).setParameter(11, approbateur).executeUpdate();
+        if (accord != null) {
+            accordService.tracer(TicketMonnaieAccordService.REMBOURSEMENT, ticketId, num, null, m, user.getLgUSERID(),
+                    accord, poste);
+        }
         em.createNativeQuery("UPDATE ticket_monnaie SET solde = ?2, statut = ?3, version = version + 1,"
                 + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId)
                 .setParameter(2, rb.soldeApres).setParameter(3, rb.soldeApres == 0 ? "SOLDE" : "EN_COURS")
@@ -968,30 +1003,5 @@ public class TicketMonnaieService {
         List<?> l = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1").setParameter(1, cle)
                 .getResultList();
         return l.isEmpty() || l.get(0) == null ? null : l.get(0).toString();
-    }
-
-    /** Identifiant du responsable si le mot de passe est juste et qu'il a le droit d'approuver ; null sinon. */
-    private String approbateur(String login, String motDePasse) {
-        @SuppressWarnings("unchecked")
-        List<Object[]> l = em
-                .createNativeQuery("SELECT u.lg_USER_ID, u.str_PASSWORD FROM t_user u"
-                        + " WHERE u.str_LOGIN = ?1 AND u.str_STATUT = 'enable'")
-                .setParameter(1, login.trim()).getResultList();
-        if (l.size() != 1 || l.get(0)[1] == null) {
-            return null;
-        }
-        String attendu = l.get(0)[1].toString();
-        String saisi = StringUtils.defaultString(toolkits.security.Md5.encode(motDePasse));
-        if (!MessageDigest.isEqual(attendu.getBytes(StandardCharsets.UTF_8), saisi.getBytes(StandardCharsets.UTF_8))) {
-            return null;
-        }
-        String id = l.get(0)[0].toString();
-        Number droits = (Number) em
-                .createNativeQuery("SELECT COUNT(*) FROM t_role_user ru"
-                        + " JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID"
-                        + " JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
-                        + " WHERE ru.lg_USER_ID = ?1 AND p.str_NAME = ?2")
-                .setParameter(1, id).setParameter(2, PRIVILEGE_APPROUVER).getSingleResult();
-        return droits.longValue() > 0 ? id : null;
     }
 }

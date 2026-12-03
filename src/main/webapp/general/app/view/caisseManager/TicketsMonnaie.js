@@ -6,7 +6,8 @@
  * rembourse en especes (droit P_TICKET_MONNAIE_REMBOURSER), dans sa caisse ouverte.
  *  - Aucune fenetre : la confirmation se fait dans le bouton (premier clic « Confirmer ... ? », second clic
  *    remboursement), Echap l'annule.
- *  - Au-dela du plafond de remboursement (ou plafond a 0), un responsable approuve dans le volet, avec son compte.
+ *  - Au-dela du plafond de remboursement (ou plafond a 0), un responsable approuve dans le volet : son badge (code PIN
+ *    ensuite si KEY_CONNEXION_BADGE_PIN le demande), ou son identifiant et son code PIN (retour du 03/12).
  *  - Chaque demande porte une reference (X-Client-Ref) : rejouee apres une reponse perdue, elle rend le resultat deja
  *    enregistre au lieu de rembourser deux fois.
  *  - Le justificatif (nouveau solde) s'imprime a la suite ; « Réimprimer » donne un DUPLICATA.
@@ -17,6 +18,9 @@
  * alertes (a verifier, pas des preuves), historique. « Valider l'inventaire » (droit P_TICKET_MONNAIE_INVENTAIRE) :
  * confirmation dans le bouton ; l'encours affiche est renvoye au serveur, qui refuse s'il a change. Un inventaire valide
  * est fige et se reimprime a l'identique. Une seule date (« au ») : un inventaire est un arrete, pas une periode.
+ * Retour du 03/12 : onglet « Accords » (periode Du / Au) : chaque essai d'accord d'un responsable, accepte ou refuse,
+ * avec l'operation, le ticket, le montant, l'operateur, le responsable, le moyen (badge, badge + PIN, identifiant + PIN),
+ * le motif du refus et le poste.
  */
 Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
     extend: 'Ext.tab.Panel',
@@ -51,6 +55,25 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
         me.inventaire = Ext.create('Ext.data.Store', {fields: ['numero', 'le', 'initial', 'solde', 'alertes'], data: []});
         me.inventaireAlertes = Ext.create('Ext.data.Store', {fields: ['type', 'libelle', 'sujet', 'detail'], data: []});
         me.inventaires = Ext.create('Ext.data.Store', {fields: ['id', 'jour', 'arrete', 'nombre', 'encours', 'controleur', 'valideLe'], data: []});
+        me.accords = Ext.create('Ext.data.Store', {
+            fields: ['id', 'le', 'operation', 'ticket', 'vente', 'montant', 'operateur', 'responsable', 'moyen', 'resultat', 'motif', 'poste'],
+            proxy: {type: 'ajax', url: '../api/v1/tickets-monnaie/accords', timeout: 60000,
+                reader: {type: 'json', root: 'data', totalProperty: 'total'}},
+            listeners: {
+                beforeload: function (st) {
+                    var d = function (id) {
+                        var v = me.down('#' + id).getValue();
+                        return v ? Ext.Date.format(v, 'Y-m-d') : '';
+                    };
+                    st.getProxy().extraParams = {du: d('tmAccDu'), au: d('tmAccAu')};
+                },
+                load: function (st, recs, ok) {
+                    var o = st.getProxy().getReader().rawData || {};
+                    me.down('#tmAccResume').update(!ok || o.success === false ? '<span style="color:#b91c1c">' + me.e(o.msg || 'Liste indisponible (droit ou connexion).') + '</span>'
+                            : '<span class="tm-acc-resume">' + o.total + ' essai(s) — ' + o.acceptes + ' accepté(s) — ' + o.refuses + ' refusé(s)</span>');
+                }
+            }
+        });
         var montant = function (texte, champ, largeur) {
             return {text: texte, dataIndex: champ, width: largeur || 95, align: 'right', renderer: function (v) {
                     return me.f(v);
@@ -89,12 +112,14 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                                 }
                             }},
                         {xtype: 'container', itemId: 'tmApprobation', hidden: true, layout: 'hbox', margin: '4 0 4 0', items: [
-                                {xtype: 'textfield', itemId: 'tmApprobLogin', fieldLabel: 'Responsable', labelWidth: 85, width: 240,
+                                {xtype: 'textfield', itemId: 'tmApprobBadge', inputType: 'password', fieldLabel: 'Responsable',
+                                    labelWidth: 85, width: 300, emptyText: 'Badge, ou identifiant', inputAttrTpl: 'autocomplete="off"',
                                     listeners: {specialkey: function (f, e) {
                                             me.touche(e);
                                         }}},
-                                {xtype: 'textfield', itemId: 'tmApprobMdp', inputType: 'password', fieldLabel: 'Mot de passe',
-                                    labelWidth: 85, width: 240, margin: '0 0 0 8',
+                                {xtype: 'textfield', itemId: 'tmApprobPin', inputType: 'password', fieldLabel: 'Code PIN',
+                                    labelWidth: 65, width: 140, margin: '0 0 0 8', maxLength: 4, enforceMaxLength: true,
+                                    inputAttrTpl: 'autocomplete="off" inputmode="numeric"',
                                     listeners: {specialkey: function (f, e) {
                                             me.touche(e);
                                         }}}
@@ -280,6 +305,30 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                                     listeners: {itemclick: function (g, rec) {
                                             me.ouvrirInventaire(rec.get('id'));
                                         }}}]}]
+                }, {
+                    title: 'Accords', itemId: 'tmOngletAccords', layout: 'fit',
+                    dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'tmBarreAccords', items: [
+                                {xtype: 'datefield', itemId: 'tmAccDu', fieldLabel: 'Du', labelWidth: 22, width: 135, format: 'd/m/Y', value: aujourdhui, maxValue: aujourdhui},
+                                {xtype: 'datefield', itemId: 'tmAccAu', fieldLabel: 'au', labelWidth: 20, width: 133, format: 'd/m/Y', value: aujourdhui, maxValue: aujourdhui,
+                                    plugins: [{ptype: 'champperiode', debut: 'tmAccDu', declencher: 'tmAccChercher', libelle: 'Période', largeur: 230}]},
+                                {xtype: 'button', itemId: 'tmAccChercher', text: 'Rechercher', iconCls: 'searchicon', cls: 'ordo-btn-primaire', handler: function () {
+                                        me.accords.load();
+                                    }},
+                                '-', {xtype: 'component', itemId: 'tmAccResume', html: ''}
+                            ]}],
+                    items: [{xtype: 'gridpanel', itemId: 'tmAccGrille', store: me.accords, columns: [
+                                {text: 'Le', dataIndex: 'le', width: 130},
+                                {text: 'Opération', dataIndex: 'operation', width: 105},
+                                {text: 'Ticket', dataIndex: 'ticket', width: 115},
+                                montant('Montant', 'montant', 80),
+                                {text: 'Opérateur', dataIndex: 'operateur', width: 130},
+                                {text: 'Responsable', dataIndex: 'responsable', width: 130},
+                                {text: 'Moyen', dataIndex: 'moyen', width: 115},
+                                {text: 'Résultat', dataIndex: 'resultat', width: 75, renderer: function (v) {
+                                        return '<span style="font-weight:bold;color:' + (v === 'Refusé' ? '#b91c1c' : '#15803d') + '">' + me.e(v) + '</span>';
+                                    }},
+                                {text: 'Motif du refus', dataIndex: 'motif', width: 150},
+                                {text: 'Poste', dataIndex: 'poste', flex: 1, minWidth: 90}]}]
                 }]
         });
         me.callParent(arguments);
@@ -287,6 +336,10 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
             if (onglet.itemId === 'tmOngletListe' && !me.listeChargee) {
                 me.listeChargee = true;
                 me.chargerListe();
+            }
+            if (onglet.itemId === 'tmOngletAccords' && !me.accordsCharges) {
+                me.accordsCharges = true;
+                me.accords.load();
             }
             if (onglet.itemId === 'tmOngletInventaire' && !me.inventaireCharge) {
                 me.inventaireCharge = true;
@@ -421,8 +474,8 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
             }
             return;
         }
-        me.down('#tmApprobLogin').setValue('');
-        me.down('#tmApprobMdp').setValue('');
+        me.down('#tmApprobBadge').setValue('');
+        me.down('#tmApprobPin').setValue('');
         me.down('#tmMontant').setValue(t.solde);
         me.majBouton();
         Ext.defer(function () {
@@ -485,10 +538,10 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
             me.message('Le montant dépasse le solde du ticket (' + me.f(t.solde) + ').');
             return;
         }
-        if (me.approbationRequise(m) && (!me.down('#tmApprobLogin').getValue() || !me.down('#tmApprobMdp').getValue())) {
+        if (me.approbationRequise(m) && !me.down('#tmApprobBadge').getValue()) {
             me.down('#tmApprobation').show();
-            me.message('Au-delà du plafond : un responsable saisit son identifiant et son mot de passe.');
-            me.down('#tmApprobLogin').focus(true, 80);
+            me.message('Au-delà du plafond : un responsable scanne son badge (ou tape son identifiant et son code PIN).');
+            me.down('#tmApprobBadge').focus(true, 80);
             return;
         }
         if (!me.confirmation) {
@@ -509,8 +562,8 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
         Ext.Ajax.request({
             method: 'POST', url: '../api/v1/tickets-monnaie/' + encodeURIComponent(t.numero) + '/remboursements',
             headers: {'X-Client-Ref': cle}, timeout: 60000,
-            jsonData: {montant: m, approbateurLogin: me.down('#tmApprobLogin').getValue() || null,
-                approbateurMotDePasse: me.down('#tmApprobMdp').getValue() || null},
+            jsonData: {montant: m, approbateurBadge: me.down('#tmApprobBadge').getValue() || null,
+                approbateurPin: me.down('#tmApprobPin').getValue() || null},
             success: function (r) {
                 me.reponse(Ext.JSON.decode(r.responseText, true) || {});
             },
@@ -684,7 +737,14 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
         if (!o.success) {
             if (o.approbationRequise) {
                 me.down('#tmApprobation').show();
-                me.down('#tmApprobMdp').setValue('');
+                me.down('#tmApprobPin').setValue('');
+                if (o.pinRequis) {
+                    /* badge reconnu, code PIN a taper : la demande reste confirmee, Entree dans le code l'envoie */
+                    me.message(o.msg);
+                    me.down('#tmApprobPin').focus(true, 80);
+                    return;
+                }
+                me.down('#tmApprobBadge').setValue('');
             }
             me.annulerConfirmation();
             me.message(o.msg || 'Remboursement refusé.');

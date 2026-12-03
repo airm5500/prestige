@@ -278,12 +278,15 @@ public class ClotureVenteParams implements Serializable {
 
     /*
      * Ticket monnaie (lot 3) : monnaie reellement remise au client. Absent : la cloture fait exactement ce qu'elle
-     * faisait (application mobile, vente ordinaire). Present : le reste de la monnaie due devient un ticket. Le mot de
-     * passe du responsable qui approuve au-dela du plafond n'entre jamais dans toString ni dans un journal.
+     * faisait (application mobile, vente ordinaire). Present : le reste de la monnaie due devient un ticket. Retour du
+     * 03/12 : au-dela du plafond, le responsable approuve par son badge (contenu lu) et son code PIN si le parametre le
+     * demande, ou par son identifiant et son code PIN ; ni l'un ni l'autre n'entre dans toString ni dans un journal. Le
+     * poste est pose par le serveur (SalesRessource), jamais lu du poste.
      */
     private Integer monnaieRemiseEffective;
-    private String approbateurLogin;
-    private String approbateurMotDePasse;
+    private String approbateurBadge;
+    private String approbateurPin;
+    private String posteAccord;
 
     public Integer getMonnaieRemiseEffective() {
         return monnaieRemiseEffective;
@@ -293,20 +296,28 @@ public class ClotureVenteParams implements Serializable {
         this.monnaieRemiseEffective = monnaieRemiseEffective;
     }
 
-    public String getApprobateurLogin() {
-        return approbateurLogin;
+    public String getApprobateurBadge() {
+        return approbateurBadge;
     }
 
-    public void setApprobateurLogin(String approbateurLogin) {
-        this.approbateurLogin = approbateurLogin;
+    public void setApprobateurBadge(String approbateurBadge) {
+        this.approbateurBadge = approbateurBadge;
     }
 
-    public String getApprobateurMotDePasse() {
-        return approbateurMotDePasse;
+    public String getApprobateurPin() {
+        return approbateurPin;
     }
 
-    public void setApprobateurMotDePasse(String approbateurMotDePasse) {
-        this.approbateurMotDePasse = approbateurMotDePasse;
+    public void setApprobateurPin(String approbateurPin) {
+        this.approbateurPin = approbateurPin;
+    }
+
+    public String getPosteAccord() {
+        return posteAccord;
+    }
+
+    public void setPosteAccord(String posteAccord) {
+        this.posteAccord = posteAccord;
     }
 
     /*

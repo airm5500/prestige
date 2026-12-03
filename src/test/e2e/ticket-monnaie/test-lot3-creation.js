@@ -5,7 +5,9 @@
  *  A. vente simple, client anonyme : F7 dans MONTANT RECU ouvre le volet, la part en billets de 1 000 est remise,
  *     le ticket garde les pieces ; le bouton dit « Valider vente + ticket X F » ; Entree dans « Remis au client » valide.
  *  B. quantite 2, « Tout conserver en ticket » au-dela du plafond : le serveur exige un responsable (volet, sans
- *     fenetre) ; mauvais mot de passe refuse ; responsable sans le droit refuse ; bon responsable : ticket approuve.
+ *     fenetre). Retour du 03/12 : accord par identifiant + code PIN (le badge est joue au lot 8b) ; l'ancien mot de
+ *     passe ne suffit plus ; code faux refuse ; responsable sans le droit refuse ; bon code : ticket approuve ; chaque
+ *     essai est trace (ticket_monnaie_accord), jamais le code.
  *  C. Echap replie le volet : vente ordinaire, monnaie entiere, aucun ticket.
  *  D. appels directs refuses (la vente reste en cours) : carte bancaire, second mode, parametre a 0, montant recu
  *     aberrant, remise superieure a la monnaie due, plafond de session atteint sans responsable, paye different du net.
@@ -18,7 +20,7 @@
  * Tout ce que le test ecrit est retire. Lancement seul : node src/test/e2e/ticket-monnaie/test-lot3-creation.js
  */
 const { C, L, ok, q, FOND, U, n, auJour, heure, depuis, nettoyerCaisse, ouvrirCaisse, ajouter, lire, poster, ticketZ, val,
-  mettreDeCote } = require('./commun');
+  mettreDeCote, definirPin, rendrePins, nettoyerAccords } = require('./commun');
 
 const PARAMS = ['KEY_TICKET_MONNAIE_CREATION_ACTIF', 'KEY_TICKET_MONNAIE_PLAFOND', 'KEY_TICKET_MONNAIE_PLAFOND_SESSION'];
 const avantParams = PARAMS.map((k) => [k, q("SELECT IFNULL(MAX(str_VALUE), '') FROM t_parameters WHERE str_KEY = '" + k + "'")]);
@@ -40,7 +42,10 @@ function comptesResponsables() {
   q("INSERT INTO t_role (lg_ROLE_ID, str_NAME, str_DESIGNATION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('" + ROLE + "', '" + ROLE + "', '" + ROLE + "', 'CUSTOMER', 'enable', NOW(), NOW());"
     + " INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) SELECT '" + ROLE + "', '" + ROLE + "', lg_PRIVELEGE_ID, NOW(), NOW() FROM t_privilege WHERE str_NAME = 'P_TICKET_MONNAIE_APPROUVER';"
     + " INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED) VALUES ('" + ROLE + "', '" + ROLE + "', '" + RESP + "', NOW(), NOW())");
+  definirPin(RESP, PIN);
+  definirPin(SANS_DROIT, PIN);
 }
+const PIN = '2580';
 
 /* ---- ecran de vente ---- */
 const tm = (p, itemId) => p.evaluate(([c, i]) => { const x = eval(c).tmCmp(i); return x ? { visible: x.isVisible(true), valeur: x.getValue ? x.getValue() : null,
@@ -106,6 +111,7 @@ const nbTickets = () => q("SELECT COUNT(*) FROM ticket_monnaie WHERE createur_id
 const nbMvt11 = () => q("SELECT COUNT(*) FROM t_mvt_caisse WHERE lg_USER_ID = '" + U + "' AND lg_TYPE_MVT_CAISSE_ID = '11' AND dt_CREATED >= '" + C.DEBUT + "'");
 
 function nettoyerTickets() {
+  nettoyerAccords(ventesDuTest, [RESP, SANS_DROIT]);
   const v = "'" + ventesDuTest.filter(Boolean).join("','") + "'";
   q("CREATE TEMPORARY TABLE e2e_tm3_t AS SELECT id FROM ticket_monnaie WHERE vente_origine_id IN (" + v + ") OR (createur_id = '" + U + "' AND created_at >= '" + C.DEBUT + "');"
     + " CREATE TEMPORARY TABLE e2e_tm3_m AS SELECT mvt_caisse_id id FROM ticket_monnaie_mouvement WHERE ticket_id IN (SELECT id FROM e2e_tm3_t) AND mvt_caisse_id IS NOT NULL;"
@@ -119,6 +125,7 @@ function nettoyerTickets() {
     + " DROP TEMPORARY TABLE e2e_tm3_t; DROP TEMPORARY TABLE e2e_tm3_m");
   q("DELETE FROM t_role_user WHERE lg_ROLE_ID = '" + ROLE + "'; DELETE FROM t_role_privelege WHERE lg_ROLE_ID = '" + ROLE + "'; DELETE FROM t_role WHERE lg_ROLE_ID = '" + ROLE + "';"
     + " DELETE FROM t_user WHERE lg_USER_ID IN ('" + RESP + "', '" + SANS_DROIT + "')");
+  rendrePins();
   avantParams.forEach(([k, v]) => poser(k, v));
 }
 
@@ -216,32 +223,48 @@ async function corpsCloture(p, venteId, extra) {
     ok('B. « Tout conserver en ticket » : remis 0, ticket ' + ticketB, n((await tm(p, 'tmRemis')).valeur) === 0 && n((await tm(p, 'tmTicket')).valeur) === ticketB, '');
     const avantB = [nbTickets(), nbMvt11()].join('/');
     const tB1 = await clotureClavier(p, 'Enter');
-    const login = await tm(p, 'tmApprobLogin');
-    ok('B. Au-delà du plafond : refus, champs « Responsable » et « Mot de passe » dans le volet, message, aucune fenêtre',
-      tB1.corps.success === false && tB1.corps.approbationRequise === true && login.visible && (await tm(p, 'tmApprobMdp')).visible
+    const login = await tm(p, 'tmApprobBadge');
+    ok('B. Au-delà du plafond : refus, champs « Badge ou identifiant » et « Code PIN » dans le volet, message, aucune fenêtre',
+      tB1.corps.success === false && tB1.corps.approbationRequise === true && login.visible && (await tm(p, 'tmApprobPin')).visible
       && /responsable/i.test((await tm(p, 'tmMessage')).texte) && (await fenetres(p)).length === 0, JSON.stringify(tB1.corps));
     ok('B. Refus : rien d\'écrit, la vente reste en cours', [nbTickets(), nbMvt11()].join('/') === avantB && traceVente(B.id).startsWith('is_Process|0|0|0|0|0'), traceVente(B.id));
     const ergoB = await p.evaluate((c) => { const r = (x) => { const b = x.getEl().dom.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight; };
-      return { login: r(eval(c).tmCmp('tmApprobLogin')), mdp: r(eval(c).tmCmp('tmApprobMdp')), message: r(eval(c).tmCmp('tmMessage')),
+      return { login: r(eval(c).tmCmp('tmApprobBadge')), mdp: r(eval(c).tmCmp('tmApprobPin')), message: r(eval(c).tmCmp('tmMessage')),
         bouton: r(Ext.ComponentQuery.query('doventemanager #contenu [xtype=toolbar] #btnCloture')[0]) }; }, VCTR);
-    ok('B. Ergonomie 1 280 × 600 : identifiant, mot de passe et message du responsable visibles (Entrée valide depuis le mot de passe)', ergoB.login && ergoB.mdp && ergoB.message, JSON.stringify(ergoB));
-    await taperDans(p, 'tmApprobLogin', RESP_LOGIN);
-    await taperDans(p, 'tmApprobMdp', 'mauvais-mot');
+    ok('B. Ergonomie 1 280 × 600 : badge ou identifiant, code PIN et message du responsable visibles (Entrée valide depuis le code)', ergoB.login && ergoB.mdp && ergoB.message, JSON.stringify(ergoB));
+    await taperDans(p, 'tmApprobBadge', RESP_LOGIN);
+    await taperDans(p, 'tmApprobPin', 'e2etest');
     const tB2 = await clotureClavier(p, 'Enter');
-    ok('B. Mauvais mot de passe : refusé, champ du mot de passe vidé', tB2.corps.success === false && /incorrect/i.test(tB2.corps.msg) && !(await tm(p, 'tmApprobMdp')).valeur, JSON.stringify(tB2.corps));
-    await taperDans(p, 'tmApprobLogin', SANS_DROIT_LOGIN);
-    await taperDans(p, 'tmApprobMdp', 'e2etest');
+    ok('B. L\'ancien mot de passe ne suffit plus (champ du code limité à 4 caractères) : refusé, badge et code vidés', tB2.corps.success === false && /incorrect/i.test(tB2.corps.msg)
+      && !(await tm(p, 'tmApprobPin')).valeur && !(await tm(p, 'tmApprobBadge')).valeur, JSON.stringify(tB2.corps));
+    await taperDans(p, 'tmApprobBadge', RESP_LOGIN);
+    await taperDans(p, 'tmApprobPin', '9999');
+    const tB2b = await clotureClavier(p, 'Enter');
+    ok('B. Code PIN faux : refusé, même message que l\'identifiant inconnu', tB2b.corps.success === false && tB2b.corps.msg === 'Accord refusé : identifiant ou code PIN incorrect.', JSON.stringify(tB2b.corps));
+    await taperDans(p, 'tmApprobBadge', SANS_DROIT_LOGIN);
+    await taperDans(p, 'tmApprobPin', PIN);
     const tB3 = await clotureClavier(p, 'Enter');
-    ok('B. Compte sans le droit d\'approuver : refusé', tB3.corps.success === false && /droit/i.test(tB3.corps.msg), JSON.stringify(tB3.corps));
-    await taperDans(p, 'tmApprobLogin', RESP_LOGIN);
-    await taperDans(p, 'tmApprobMdp', 'e2etest');
+    ok('B. Compte sans le droit d\'approuver (bon code) : refusé', tB3.corps.success === false && /droit/i.test(tB3.corps.msg), JSON.stringify(tB3.corps));
+    await taperDans(p, 'tmApprobBadge', RESP_LOGIN);
+    await taperDans(p, 'tmApprobPin', PIN);
     const tB4 = await clotureClavier(p, 'Enter');
     ok('B. Responsable avec le droit : vente validée, ticket ' + ticketB + ' approuvé', tB4.corps.success === true && (tB4.corps.ticketMonnaie || {}).montant === ticketB
       && (tB4.corps.ticketMonnaie || {}).approuve === true, JSON.stringify(tB4.corps));
     const baseB = ticket(B.id).split('|');
     ok('B. Base : remis 0, initial ' + ticketB + ', approbateur enregistré (jamais le mot de passe)', n(baseB[3]) === 0 && n(baseB[4]) === ticketB && baseB[9] === RESP
       && q("SELECT m.approbateur_id FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE t.vente_origine_id = '" + B.id + "'") === RESP, baseB.join('|'));
-    ok('B. Le mot de passe du responsable est effacé de l\'écran après la vente', !(await tm(p, 'tmApprobMdp')).valeur && !(await tm(p, 'tmPanneau')).visible, '');
+    ok('B. Badge et code du responsable effacés de l\'écran après la vente', !(await tm(p, 'tmApprobPin')).valeur && !(await tm(p, 'tmApprobBadge')).valeur && !(await tm(p, 'tmPanneau')).visible, '');
+    const accordsB = q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS(':', a.resultat, IFNULL(a.motif, ''), a.moyen, IFNULL(a.approbateur_id, ''), a.montant, a.operateur_id = '" + U + "',"
+      + " IFNULL(a.ticket_id = t.id, 0), IFNULL(a.vente_id, '') = '" + B.id + "') ORDER BY a.created_at SEPARATOR ' '), '') FROM ticket_monnaie_accord a"
+      + " LEFT JOIN ticket_monnaie t ON t.vente_origine_id = '" + B.id + "' WHERE a.vente_id = '" + B.id + "'");
+    ok('B. Trace des accords = les 4 essais, dans l\'ordre : 3 refus (PIN_FAUX ×2, SANS_DROIT) puis l\'accord avec le ticket, identifiant + PIN, montant ' + ticketB,
+      accordsB === ['REFUSE:PIN_FAUX:IDENTIFIANT_PIN:' + RESP + ':' + ticketB + ':1:0:1', 'REFUSE:PIN_FAUX:IDENTIFIANT_PIN:' + RESP + ':' + ticketB + ':1:0:1',
+        'REFUSE:SANS_DROIT:IDENTIFIANT_PIN:' + SANS_DROIT + ':' + ticketB + ':1:0:1', 'ACCEPTE::IDENTIFIANT_PIN:' + RESP + ':' + ticketB + ':1:1:1'].join(' '), accordsB);
+    /* l'historique (accords compris) se lit avec le droit « consulter » ou « rembourser » : relu dans le lot 8b (D) et le
+     * lot 4 (B) ; ici, le caissier sans ce droit ne le voit pas */
+    const repHistoB = await lire(p, '../api/v1/tickets-monnaie/' + q("SELECT numero FROM ticket_monnaie WHERE vente_origine_id = '" + B.id + "'"));
+    ok('B. Historique du ticket : refusé au caissier sans le droit « consulter » (droits de la fiche respectés)',
+      repHistoB.success === false && repHistoB.interdit === true && !repHistoB.data, JSON.stringify(repHistoB).slice(0, 300));
 
     /* ================= C : Echap = vente ordinaire ================= */
     const Cv = await nouvelleVente(p, cip);
@@ -336,6 +359,8 @@ async function corpsCloture(p, venteId, extra) {
     C.nettoyer();
     nettoyerCaisse();
     ok('Données du test retirées, paramètres remis', nbTickets() === '0' && nbMvt11() === '0' && q("SELECT COUNT(*) FROM t_user WHERE lg_USER_ID IN ('" + RESP + "', '" + SANS_DROIT + "')") === '0'
+      && q("SELECT COUNT(*) FROM ticket_monnaie_accord WHERE approbateur_id IN ('" + RESP + "', '" + SANS_DROIT + "') OR vente_id IN ('" + ventesDuTest.filter(Boolean).join("','") + "')") === '0'
+      && q("SELECT COUNT(*) FROM t_badge_pin WHERE lg_USER_ID IN ('" + RESP + "', '" + SANS_DROIT + "')") === '0'
       && avantParams.every(([k, v]) => q("SELECT IFNULL(MAX(str_VALUE), '') FROM t_parameters WHERE str_KEY = '" + k + "'") === v) && q("SELECT COUNT(*) " + depuis('t_resume_caisse', 'dt_CREATED')) === '0', '');
     process.exit(C.bilan() ? 1 : 0);
   }

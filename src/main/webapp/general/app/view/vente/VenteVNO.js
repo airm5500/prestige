@@ -1372,7 +1372,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     itemId: 'ticketMonnaieVolet',
                                                     hidden: true,
                                                     layout: {type: 'vbox', align: 'stretch'},
-                                                    margin: '0 0 4 0',
+                                                    margin: '0 0 2 0',
                                                     items: [
                                                         {
                                                             xtype: 'button',
@@ -1404,20 +1404,25 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                                         return Ext.util.Format.number(v || 0, '0,000.') + ' CFA';
                                                                     }},
                                                                 {
-                                                                    /* approbation au-dela du plafond : une seule ligne, sans fenetre */
+                                                                    /* approbation au-dela du plafond : une seule ligne, sans fenetre. Retour du 03/12 :
+                                                                     * le responsable scanne son badge (code PIN ensuite si le parametre le demande),
+                                                                     * ou tape son identifiant et son code PIN ; plus de mot de passe. Le contenu du
+                                                                     * badge porte un secret : champ masque. */
                                                                     xtype: 'container', itemId: 'tmApprobation', hidden: true,
                                                                     layout: {type: 'hbox'}, margin: '0 0 2 0',
                                                                     items: [
-                                                                        {xtype: 'textfield', itemId: 'tmApprobLogin', flex: 1, emptyText: 'Responsable',
-                                                                            enableKeyEvents: true, margin: '0 4 0 0'},
-                                                                        {xtype: 'textfield', itemId: 'tmApprobMdp', flex: 1, emptyText: 'Mot de passe',
-                                                                            inputType: 'password', enableKeyEvents: true}
+                                                                        {xtype: 'textfield', itemId: 'tmApprobBadge', flex: 3, emptyText: 'Badge du responsable, ou identifiant',
+                                                                            inputType: 'password', enableKeyEvents: true, margin: '0 4 0 0',
+                                                                            inputAttrTpl: 'autocomplete="off"'},
+                                                                        {xtype: 'textfield', itemId: 'tmApprobPin', flex: 1, emptyText: 'Code PIN',
+                                                                            inputType: 'password', enableKeyEvents: true, maxLength: 4, enforceMaxLength: true,
+                                                                            inputAttrTpl: 'autocomplete="off" inputmode="numeric"'}
                                                                     ]
                                                                 },
                                                                 {xtype: 'component', itemId: 'tmMessage', html: '', hidden: true,
                                                                     style: 'color:#c0392b;font-weight:bold;', margin: '0 0 2 0'},
                                                                 {
-                                                                    xtype: 'container', layout: {type: 'hbox'}, margin: '0 0 2 0',
+                                                                    xtype: 'container', itemId: 'tmBoutons', layout: {type: 'hbox'}, margin: '0',
                                                                     items: [
                                                                         {xtype: 'button', itemId: 'tmTout', text: 'Tout en ticket', flex: 1, height: 24,
                                                                             tooltip: 'Tout conserver en ticket : rien n\u2019est remis', margin: '0 4 0 0'},

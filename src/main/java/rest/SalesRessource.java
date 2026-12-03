@@ -419,6 +419,9 @@ public class SalesRessource {
             return Response.ok().entity(new JSONObject().put("success", false).put("msg", refusPaiementMobile)
                     .put("codeError", 0).put("paiementMobile", true).toString()).build();
         }
+        if (clotureVenteParams != null) {
+            clotureVenteParams.setPosteAccord(servletRequest.getRemoteAddr());
+        }
         JSONObject json = cloturerEnMesurant("/api/v1/vente/cloturer/vno",
                 () -> salesService.updateVenteClotureComptant(clotureVenteParams));
         if (json.optBoolean("success", false)) {
@@ -487,6 +490,9 @@ public class SalesRessource {
             return refusDroit;
         }
 
+        if (clotureVenteParams != null) {
+            clotureVenteParams.setPosteAccord(servletRequest.getRemoteAddr());
+        }
         JSONObject json = cloturerEnMesurant("/api/v1/vente/cloturer/assurance",
                 () -> salesService.updateVenteClotureAssurance(clotureVenteParams));
         return Response.ok().entity(json.toString()).build();

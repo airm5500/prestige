@@ -273,7 +273,7 @@ const lignesMonnaie = (l) => ({ remise: l.paires['Monnaie remise'], restant: l.p
     const ecranC = {};
     const clotC = await C.terminerVente(p, false, { verse: tenduC, avantCloture: volet(0, ecranC) });
     ok('C. Au-delà du plafond (1 500 en ticket) sans responsable : refus, identifiant et mot de passe du responsable dans le volet, rien d\'écrit',
-      clotC.success === false && clotC.approbationRequise === true && (await tm(p, 'tmApprobLogin')).visible && (await tm(p, 'tmApprobMdp')).visible
+      clotC.success === false && clotC.approbationRequise === true && (await tm(p, 'tmApprobBadge')).visible && (await tm(p, 'tmApprobPin')).visible
       && (await fenetres(p)).length === 0 && traces() === avantC && statut(c.venteId) === 'is_Process', JSON.stringify(clotC).slice(0, 300));
     /* corps modifies en route (meme requete que l'ecran, un champ change) : le serveur refait les controles */
     const refus = [

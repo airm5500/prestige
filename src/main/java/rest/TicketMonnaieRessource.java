@@ -57,6 +57,8 @@ public class TicketMonnaieRessource {
     private GenerateTicketService generateTicketService;
     @EJB
     private TicketMonnaieInventaireService inventaireService;
+    @EJB
+    private rest.service.ticketmonnaie.TicketMonnaieAccordService accordService;
 
     /**
      * Lot 6 : tickets en cours du client de la vente (bandeau « Monnaie disponible » de l'ecran de vente). Lecture
@@ -131,6 +133,36 @@ public class TicketMonnaieRessource {
                 .build();
     }
 
+    /**
+     * Retour du 03/12 : onglet « Accords » du menu « Tickets monnaie » : essais d'accord d'un responsable (acceptes et
+     * refuses) de la periode, sur l'emplacement de l'utilisateur. Meme droit que la liste.
+     */
+    @GET
+    @Path("accords")
+    public Response accords(@QueryParam("du") String du, @QueryParam("au") String au) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        LocalDate d1, d2;
+        try {
+            d1 = du == null || du.isEmpty() ? LocalDate.now() : LocalDate.parse(du.trim());
+            d2 = au == null || au.isEmpty() ? d1 : LocalDate.parse(au.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Période invalide.").toString()).build();
+        }
+        if (d2.isBefore(d1) || d1.plusDays(366).isBefore(d2)) {
+            return Response.ok().entity(new JSONObject().put("success", false)
+                    .put("msg", "Période invalide : « au » avant « du », ou plus d'un an.").toString()).build();
+        }
+        TUser user = Droits.utilisateur(servletRequest);
+        return Response.ok()
+                .entity(accordService.lister(user.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), d1, d2).toString())
+                .build();
+    }
+
     /** Lot 5 : reimpression (DUPLICATA) du ticket monnaie remis a la creation. */
     @POST
     @Path("{numero}/reimpression")
@@ -183,8 +215,8 @@ public class TicketMonnaieRessource {
         Long montant = montant(in.opt("montant"));
         JSONObject r;
         try {
-            r = ticketMonnaieService.rembourser(user, numero, montant, cle, in.optString("approbateurLogin", null),
-                    in.optString("approbateurMotDePasse", null), servletRequest.getRemoteAddr());
+            r = ticketMonnaieService.rembourser(user, numero, montant, cle, in.optString("approbateurBadge", null),
+                    in.optString("approbateurPin", null), servletRequest.getRemoteAddr());
         } catch (EJBException e) {
             // meme reference envoyee deux fois en meme temps : la seconde bute sur la cle unique, la premiere a ecrit
             JSONObject deja = cle == null ? null : ticketMonnaieService.resultatRemboursement("REMB-" + cle.trim());

@@ -6,8 +6,9 @@
  * Cas joues :
  *  A. ecran, caisse A : numero saisi puis Entree, fiche (solde, mouvements) ; remboursement partiel 300 F au clavier,
  *     confirmation dans le bouton (Entree, Entree) ; Echap annule la confirmation sans rien ecrire.
- *  B. reste du ticket au-dela de 500 F : un responsable est exige dans le volet ; mauvais mot de passe refuse ;
- *     bon responsable : ticket SOLDE, approbateur ecrit ; le volet disparait.
+ *  B. reste du ticket au-dela de 500 F : un responsable est exige dans le volet. Retour du 03/12 : identifiant + code
+ *     PIN (le badge est joue au lot 8b) ; code faux refuse ; bon code : ticket SOLDE, approbateur ecrit, accord trace
+ *     (refus et accord, identifiant + PIN) et relu par l'historique du ticket ; le volet disparait.
  *  C. appels directs refuses, rien d'ecrit : montant 0, negatif, decimal, superieur au solde, ticket solde, sans
  *     reference X-Client-Ref, numero inconnu ; droit manquant (403) ; caisse fermee.
  *  D. meme reference rejouee : un seul remboursement, la reponse est rendue a l'identique ; recherche par la cle.
@@ -23,7 +24,8 @@
  */
 const { chromium } = require('playwright-core');
 const { C, L, ok, q, FOND, U, n, auJour, heure, nettoyerCaisse, ouvrirCaisse, cloturerCaisse, ajouter, lire, poster, val,
-  mettreDeCote } = require('./commun');
+  mettreDeCote, definirPin, rendrePins, nettoyerAccords } = require('./commun');
+const PIN = '2580';
 
 const PARAMS = ['KEY_TICKET_MONNAIE_CREATION_ACTIF', 'KEY_TICKET_MONNAIE_PLAFOND', 'KEY_TICKET_MONNAIE_PLAFOND_SESSION',
   'KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT'];
@@ -61,6 +63,7 @@ function comptes() {
       + " INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) SELECT '" + role + "', '" + role + "', lg_PRIVELEGE_ID, NOW(), NOW() FROM t_privilege WHERE str_NAME = '" + priv + "';"
       + " INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED) VALUES ('" + role + "', '" + role + "', '" + user + "', NOW(), NOW())");
   }
+  definirPin(RESP, PIN);
 }
 
 /* session d'un autre compte (meme mot de passe que le compte d'essai) */
@@ -176,6 +179,8 @@ async function ticketZDe(p, userId, debut, fin) {
 }
 
 function nettoyerTout() {
+  nettoyerAccords(ventesDuTest, [RESP]);
+  rendrePins();
   const v = "'" + ventesDuTest.filter(Boolean).join("','") + "'";
   q("CREATE TEMPORARY TABLE e2e_tm4_t AS SELECT id FROM ticket_monnaie WHERE vente_origine_id IN (" + v + ") OR (createur_id = '" + U + "' AND created_at >= '" + C.DEBUT + "');"
     + " CREATE TEMPORARY TABLE e2e_tm4_m AS SELECT mvt_caisse_id id FROM ticket_monnaie_mouvement WHERE ticket_id IN (SELECT id FROM e2e_tm4_t) AND mvt_caisse_id IS NOT NULL;"
@@ -299,17 +304,27 @@ function nettoyerTout() {
     await p.click('#' + (await cmp(p, 'tmMontant')).id);
     await p.keyboard.press('Enter');
     await p.waitForTimeout(400);
-    ok('B. Entrée sans responsable : message dans l\'écran, curseur sur l\'identifiant, rien d\'écrit', /responsable/.test((await cmp(p, 'tmMessage')).texte)
-      && await p.evaluate(async (i) => document.activeElement && document.activeElement.id === i, (await cmp(p, 'tmApprobLogin')).id) && empreinte() === e1, (await cmp(p, 'tmMessage')).texte);
-    await taper(p, 'tmApprobLogin', RESP_LOGIN);
-    await taper(p, 'tmApprobMdp', 'mauvais');
-    const rB1 = await rembourserClavier(p, 'tmApprobMdp');
-    ok('B. Mauvais mot de passe : refusé, message dans l\'écran, rien d\'écrit', rB1.corps.success === false && rB1.corps.approbationRequise === true && /Approbation refusée/.test((await cmp(p, 'tmMessage')).texte)
+    ok('B. Entrée sans responsable : message dans l\'écran, curseur sur le badge, rien d\'écrit', /responsable/.test((await cmp(p, 'tmMessage')).texte)
+      && await p.evaluate(async (i) => document.activeElement && document.activeElement.id === i, (await cmp(p, 'tmApprobBadge')).id) && empreinte() === e1, (await cmp(p, 'tmMessage')).texte);
+    await taper(p, 'tmApprobBadge', RESP_LOGIN);
+    await taper(p, 'tmApprobPin', '9999');
+    const rB1 = await rembourserClavier(p, 'tmApprobPin');
+    ok('B. Code PIN faux : refusé, message dans l\'écran, badge et code vidés, rien d\'écrit sauf la trace du refus', rB1.corps.success === false && rB1.corps.approbationRequise === true
+      && /Accord refusé : identifiant ou code PIN incorrect/.test((await cmp(p, 'tmMessage')).texte) && !(await cmp(p, 'tmApprobBadge')).valeur && !(await cmp(p, 'tmApprobPin')).valeur
       && empreinte() === e1, JSON.stringify(rB1.corps));
-    await taper(p, 'tmApprobMdp', 'e2etest');
-    const rB2 = await rembourserClavier(p, 'tmApprobMdp');
+    await taper(p, 'tmApprobBadge', RESP_LOGIN);
+    await taper(p, 'tmApprobPin', PIN);
+    const rB2 = await rembourserClavier(p, 'tmApprobPin');
     ok('B. Bon responsable : remboursé ' + resteB + ', solde 0, ticket SOLDE, approbateur écrit', rB2.corps.success === true && rB2.corps.soldeApres === 0 && rB2.corps.statut === 'SOLDE' && rB2.corps.approuve === true
       && ticketBase(T1.numero) === 'SOLDE|0|' + T1.montant + '|2' && remboursements(T1.numero).split(',')[1] === resteB + '/-1/' + resteB + '/0/' + U + '/' + RESP + '/caisse', JSON.stringify(rB2.corps) + ' ' + remboursements(T1.numero));
+    const accB = q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS(':', resultat, IFNULL(motif, ''), moyen, IFNULL(approbateur_id, ''), montant, operation, ticket_numero, operateur_id = '" + U + "')"
+      + " ORDER BY created_at SEPARATOR ' '), '') FROM ticket_monnaie_accord WHERE ticket_numero = '" + T1.numero + "'");
+    ok('B. Trace : refus PIN_FAUX puis accord, identifiant + PIN, remboursement ' + resteB + ' du ticket ' + T1.numero,
+      accB === 'REFUSE:PIN_FAUX:IDENTIFIANT_PIN:' + RESP + ':' + resteB + ':REMBOURSEMENT:' + T1.numero + ':1 ACCEPTE::IDENTIFIANT_PIN:' + RESP + ':' + resteB + ':REMBOURSEMENT:' + T1.numero + ':1', accB);
+    const histo = (((await lire(p, '../api/v1/tickets-monnaie/' + T1.numero)).data || {}).historique || []).filter((h) => /^Accord/.test(h.action));
+    ok('B. Historique du ticket = trace : « Accord refusé » (code PIN incorrect) puis « Accord accepté », Remboursement ' + resteB + ' F, identifiant + PIN',
+      histo.length === 2 && histo[0].action === 'Accord refusé' && histo[0].motif === 'Code PIN incorrect' && histo[1].action === 'Accord accepté'
+      && histo.every((h) => h.detail === 'Remboursement ' + resteB + ' F, identifiant + PIN' && h.par.includes('ZZE2E-TM4')), JSON.stringify(histo));
     ok('B. Ticket soldé : le volet de remboursement disparaît, la fiche dit « Soldé »', !(await cmp(p, 'tmRembourser')).visible && /Soldé/.test((await cmp(p, 'tmFiche')).texte), (await cmp(p, 'tmFiche')).texte);
     ok('Cohérence : somme des remboursements = initial, jamais au-delà ; sorties de caisse = -initial', sorties(T1.numero).split(',').reduce((s, x) => s + n(x.split('/')[1]), 0) === -T1.montant, sorties(T1.numero));
 
@@ -407,6 +422,8 @@ function nettoyerTout() {
     nettoyerCaisse();
     ok('Données du test retirées, paramètres remis', q("SELECT COUNT(*) FROM ticket_monnaie WHERE created_at >= '" + C.DEBUT + "'") === '0'
       && q("SELECT COUNT(*) FROM t_user WHERE lg_USER_ID LIKE '" + MARQUE + "%'") === '0' && q("SELECT COUNT(*) FROM t_role WHERE lg_ROLE_ID LIKE '" + MARQUE + "%'") === '0' && q("SELECT COUNT(*) FROM t_mvt_caisse WHERE lg_TYPE_MVT_CAISSE_ID = '12' AND dt_CREATED >= '" + C.DEBUT + "'") === '0'
+      && q("SELECT COUNT(*) FROM ticket_monnaie_accord WHERE approbateur_id LIKE '" + MARQUE + "%' OR created_at >= '" + C.DEBUT + "'") === '0'
+      && q("SELECT COUNT(*) FROM t_badge_pin WHERE lg_USER_ID LIKE '" + MARQUE + "%'") === '0'
       && avantParams.every(([k, v]) => q("SELECT IFNULL(MAX(str_VALUE), '') FROM t_parameters WHERE str_KEY = '" + k + "'") === v), 'autres traces retirées : ' + restes.join(' '));
     process.exit(C.bilan() ? 1 : 0);
   }

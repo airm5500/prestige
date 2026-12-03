@@ -780,10 +780,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                     'doventemanager #contenu #tmAnnuler': {
                         click: this.annulerTicketMonnaie
                     },
-                    'doventemanager #contenu #tmApprobLogin': {
+                    'doventemanager #contenu #tmApprobBadge': {
                         specialkey: this.onTicketMonnaieKey
                     },
-                    'doventemanager #contenu #tmApprobMdp': {
+                    'doventemanager #contenu #tmApprobPin': {
                         specialkey: this.onTicketMonnaieKey
                     },
                     'doventemanager #contenu #btnExtraMode': {
@@ -3637,7 +3637,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.fermerTicketMonnaie();
         me.getMontantRecu().focus(true, 50);
     },
-    /* Replie le volet : la vente redevient ordinaire. Le mot de passe du responsable est toujours efface. */
+    /* Replie le volet : la vente redevient ordinaire. Le badge et le code PIN du responsable sont toujours effaces. */
     fermerTicketMonnaie: function () {
         const me = this, panneau = me.tmCmp('tmPanneau');
         if (!panneau) {
@@ -3648,9 +3648,9 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.masquerPourTicketMonnaie(false);
         me.tmCmp('tmRemis').setValue(0);
         me.tmCmp('tmTicket').setValue(0);
-        me.tmCmp('tmApprobLogin').setValue('');
-        me.tmCmp('tmApprobMdp').setValue('');
-        me.tmCmp('tmApprobation').hide();
+        me.tmCmp('tmApprobBadge').setValue('');
+        me.tmCmp('tmApprobPin').setValue('');
+        me.afficherApprobationTicketMonnaie(false);
         me.messageTicketMonnaie('');
         const bouton = me.getVnobtnCloture();
         if (bouton) {
@@ -3672,25 +3672,40 @@ Ext.define('testextjs.controller.VenteCtr', {
             return false;
         }
         param.monnaieRemiseEffective = remis;
-        const login = me.tmCmp('tmApprobLogin');
         if (!me.tmCmp('tmApprobation').hidden) {
-            param.approbateurLogin = login.getValue();
-            param.approbateurMotDePasse = me.tmCmp('tmApprobMdp').getValue();
+            param.approbateurBadge = me.tmCmp('tmApprobBadge').getValue();
+            param.approbateurPin = me.tmCmp('tmApprobPin').getValue();
         }
         return remis;
     },
-    /* Refus du serveur : affiche dans le volet, sans fenetre ; au-dela du plafond, demande le responsable. */
+    /* Refus du serveur : affiche dans le volet, sans fenetre ; au-dela du plafond, demande le responsable. Badge reconnu
+     * et code PIN demande : le badge est garde, le curseur va au code. Tout autre refus efface badge et code. */
     refusTicketMonnaie: function (result) {
         const me = this;
         me.messageTicketMonnaie(result.msg);
-        me.tmCmp('tmApprobMdp').setValue('');
+        me.tmCmp('tmApprobPin').setValue('');
+        if (!result.pinRequis) {
+            me.tmCmp('tmApprobBadge').setValue('');
+        }
         if (result.approbationRequise) {
-            me.tmCmp('tmApprobation').show();
-            const champ = Ext.isEmpty(me.tmCmp('tmApprobLogin').getValue()) ? 'tmApprobLogin' : 'tmApprobMdp';
-            me.tmCmp(champ).focus(true, 50);
+            me.afficherApprobationTicketMonnaie(true);
+            me.tmCmp(result.pinRequis ? 'tmApprobPin' : 'tmApprobBadge').focus(true, 50);
         } else {
             me.tmCmp('tmRemis').focus(true, 50);
         }
+    },
+    /* Ligne du responsable : « Monnaie due », « Ticket monnaie » et les boutons « Tout en ticket » / « Annuler » lui
+     * cedent leur place, pour que le bouton de validation reste visible a 1 280 x 600. Le montant du ticket reste dans
+     * ce bouton (« Valider vente + ticket ... F ») ; Echap annule toujours depuis le badge ou le code. */
+    afficherApprobationTicketMonnaie: function (visible) {
+        const me = this;
+        me.tmCmp('tmApprobation').setVisible(visible);
+        ['tmDue', 'tmTicket', 'tmBoutons'].forEach(function (id) {
+            const c = me.tmCmp(id);
+            if (c) {
+                c.setVisible(!visible);
+            }
+        });
     },
     /* Volet ouvert : la ligne MONNAIE (repetee par « Monnaie due ») et « Derniere monnaie » cedent leur place, pour que
      * le bouton de validation reste visible a 1 280 x 600. */

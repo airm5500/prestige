@@ -3364,12 +3364,14 @@ public class SalesServiceImpl implements SalesService {
                     ticketMonnaie = ticketMonnaieService.preparer(tUser, partClientVente,
                             clotureVenteParams.getMontantRecu(), clotureVenteParams.getMontantPaye(),
                             clotureVenteParams.getMonnaieRemiseEffective(), clotureVenteParams.getTypeRegleId(),
-                            typesReglements(clotureVenteParams), clotureVenteParams.getApprobateurLogin(),
-                            clotureVenteParams.getApprobateurMotDePasse());
+                            typesReglements(clotureVenteParams), clotureVenteParams.getApprobateurBadge(),
+                            clotureVenteParams.getApprobateurPin(), clotureVenteParams.getVenteId(),
+                            clotureVenteParams.getPosteAccord());
                 } catch (TicketMonnaieService.Refus r) {
                     annulerClotureIncomplete();
                     json.put("success", false).put("msg", r.getMessage()).put("codeError", 0)
-                            .put("ticketMonnaieRefuse", true).put("approbationRequise", r.approbationRequise);
+                            .put("ticketMonnaieRefuse", true).put("approbationRequise", r.approbationRequise)
+                            .put("pinRequis", r.pinRequis);
                     if (r.calcul != null) {
                         json.put("ticketMonnaie", new JSONObject().put("montant", r.calcul.ticket)
                                 .put("monnaieDue", r.calcul.monnaieDue).put("monnaieRemise", r.calcul.monnaieRemise));
@@ -3916,11 +3918,13 @@ public class SalesServiceImpl implements SalesService {
                     ticketMonnaie = ticketMonnaieService.preparer(tUser, amount, clotureVenteParams.getMontantRecu(),
                             clotureVenteParams.getMontantPaye(), clotureVenteParams.getMonnaieRemiseEffective(),
                             clotureVenteParams.getTypeRegleId(), typesReglements(clotureVenteParams),
-                            clotureVenteParams.getApprobateurLogin(), clotureVenteParams.getApprobateurMotDePasse());
+                            clotureVenteParams.getApprobateurBadge(), clotureVenteParams.getApprobateurPin(),
+                            clotureVenteParams.getVenteId(), clotureVenteParams.getPosteAccord());
                 } catch (TicketMonnaieService.Refus r) {
                     annulerClotureIncomplete();
                     json.put("success", false).put("msg", r.getMessage()).put("codeError", 0)
-                            .put("ticketMonnaieRefuse", true).put("approbationRequise", r.approbationRequise);
+                            .put("ticketMonnaieRefuse", true).put("approbationRequise", r.approbationRequise)
+                            .put("pinRequis", r.pinRequis);
                     if (r.calcul != null) {
                         json.put("ticketMonnaie", new JSONObject().put("montant", r.calcul.ticket)
                                 .put("monnaieDue", r.calcul.monnaieDue).put("monnaieRemise", r.calcul.monnaieRemise));
