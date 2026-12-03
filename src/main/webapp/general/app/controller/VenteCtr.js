@@ -2314,6 +2314,18 @@ Ext.define('testextjs.controller.VenteCtr', {
             return etat;
         });
         let fini = false;
+    /* message d'un ajout refuse : le produit concerne, le motif, et ce qui reste a faire */
+    messageAjoutRefuse: function (comboxProduit, motif, status) {
+        const produit = comboxProduit && comboxProduit.getRawValue ? Ext.String.trim(String(comboxProduit.getRawValue() || '')) : '';
+        const quoi = produit ? 'Le produit <b>' + Ext.String.htmlEncode(produit) + '</b> n\'a pas été ajouté à la vente.'
+                : 'Le produit n\'a pas été ajouté à la vente.';
+        if (status !== undefined) {
+            const cause = status === 0 ? 'Le serveur ne répond pas (réseau coupé ?).'
+                    : 'Le serveur a rencontré une erreur (code ' + status + ').';
+            return quoi + '<br><br>' + cause + '<br><br>Vérifiez les lignes de la vente, puis validez à nouveau le produit.';
+        }
+        return quoi + '<br><br>' + (motif || 'Motif non précisé.');
+    },
         return {
             hide: function () {
                 if (fini) {
@@ -2568,9 +2580,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.autoComputeNetVno();
                 } else {
                     Ext.MessageBox.show({
-                        title: 'Message d\'erreur',
+                        title: 'Produit non ajouté',
                         width: 550,
-                        msg: result.msg,
+                        msg: me.messageAjoutRefuse(comboxProduit, result.msg),
                         buttons: Ext.MessageBox.OK,
                         icon: Ext.MessageBox.ERROR,
                         fn: function (buttonId) {
@@ -2592,7 +2604,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert("Message", 'server-side failure with status code' + response.status);
+                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status));
                 if (creation) {
                     me.finCreationVente(true);
                 }
@@ -8357,9 +8369,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.apresAjout(result);
                 } else {
                     Ext.MessageBox.show({
-                        title: 'Message d\'erreur',
+                        title: 'Produit non ajouté',
                         width: 550,
-                        msg: result.msg,
+                        msg: me.messageAjoutRefuse(comboxProduit, result.msg),
                         buttons: Ext.MessageBox.OK,
                         icon: Ext.MessageBox.ERROR,
                         fn: function (buttonId) {
@@ -8380,7 +8392,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert("Message", 'Un problème avec le serveur');
+                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status));
                 if (creation) {
                     me.finCreationVente(true);
                 }
