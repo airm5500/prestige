@@ -1842,6 +1842,7 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                     mode: "update",
                     type: "famillemanager",
                     titre: "Modification Article [" + rec.get('str_DESCRIPTION') + "]",
+                    effetDiscret: discret,
                     
                     listeners: {
                         close: function() {
