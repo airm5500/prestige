@@ -393,6 +393,90 @@ public class TicketMonnaieService {
         return resultatRemboursement(cleMvt).put("rejoue", false);
     }
 
+    /**
+     * Lot 5 : liste du menu « Tickets monnaie » (emplacement de l'utilisateur, D4). Recherche par date de creation du
+     * ticket ou par date de mouvement ; filtre sur la nature des mouvements (TicketMonnaieListe). Le client est montre
+     * par son numero de fiche, jamais par son nom (D9).
+     *
+     * @param du
+     *            premier jour (aaaa-mm-jj)
+     * @param au
+     *            dernier jour inclus (aaaa-mm-jj)
+     */
+    public JSONObject lister(TUser user, LocalDate du, LocalDate au, boolean parMouvement, String filtre, String statut,
+            String recherche, String clientId, int start, int limit) {
+        TicketMonnaieListe.Filtre f = TicketMonnaieListe.Filtre.lire(filtre);
+        StringBuilder condTicket = new StringBuilder(" t.emplacement_id = ?1");
+        List<Object> p = new java.util.ArrayList<>();
+        p.add(user.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+        if (StringUtils.isNotBlank(statut) && !"TOUS".equalsIgnoreCase(statut.trim())) {
+            p.add(statut.trim().toUpperCase());
+            condTicket.append(" AND t.statut = ?").append(p.size());
+        }
+        if (StringUtils.isNotBlank(recherche)) {
+            p.add(recherche.trim().toUpperCase() + "%");
+            condTicket.append(" AND t.numero LIKE ?").append(p.size());
+        }
+        if (StringUtils.isNotBlank(clientId)) {
+            p.add(clientId.trim());
+            condTicket.append(" AND t.client_id = ?").append(p.size());
+        }
+        p.add(java.sql.Date.valueOf(du));
+        int iDu = p.size();
+        p.add(java.sql.Date.valueOf(au.plusDays(1)));
+        int iAu = p.size();
+        String periodeMvt = " m.created_at >= ?" + iDu + " AND m.created_at < ?" + iAu;
+        String condTickets = condTicket
+                + (parMouvement ? " AND EXISTS (SELECT 1 FROM ticket_monnaie_mouvement m WHERE m.ticket_id = t.id AND"
+                        + periodeMvt + ")" : " AND t.created_at >= ?" + iDu + " AND t.created_at < ?" + iAu);
+        javax.persistence.Query qt = em.createNativeQuery("SELECT t.id, t.numero,"
+                + " DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i'), t.statut, t.montant_initial, t.solde, c.str_CODE_INTERNE,"
+                + " v.str_REF, t.client_id FROM ticket_monnaie t"
+                + " LEFT JOIN t_client c ON c.lg_CLIENT_ID = t.client_id"
+                + " LEFT JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_origine_id" + " WHERE"
+                + condTickets + " ORDER BY t.created_at DESC, t.numero DESC");
+        javax.persistence.Query qm = em.createNativeQuery("SELECT m.ticket_id, m.type, m.montant, m.sens"
+                + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE" + condTickets
+                + (parMouvement ? " AND" + periodeMvt : ""));
+        for (int i = 0; i < p.size(); i++) {
+            qt.setParameter(i + 1, p.get(i));
+            qm.setParameter(i + 1, p.get(i));
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> lt = qt.getResultList();
+        @SuppressWarnings("unchecked")
+        List<Object[]> lm = qm.getResultList();
+        java.util.Map<String, int[]> tickets = new java.util.LinkedHashMap<>();
+        java.util.Map<String, Object[]> infos = new java.util.HashMap<>();
+        for (Object[] t : lt) {
+            tickets.put(t[0].toString(), new int[] { ((Number) t[4]).intValue(), ((Number) t[5]).intValue() });
+            infos.put(t[0].toString(), t);
+        }
+        List<TicketMonnaieListe.Mouvement> mvts = new java.util.ArrayList<>();
+        for (Object[] m : lm) {
+            mvts.add(new TicketMonnaieListe.Mouvement(m[0].toString(), m[1].toString(), ((Number) m[2]).intValue(),
+                    ((Number) m[3]).intValue()));
+        }
+        List<TicketMonnaieListe.Ligne> lignes = TicketMonnaieListe.lignes(tickets, mvts, f, parMouvement);
+        TicketMonnaieListe.Totaux tot = TicketMonnaieListe.totaux(lignes);
+        org.json.JSONArray data = new org.json.JSONArray();
+        int fin = limit <= 0 ? lignes.size() : Math.min(lignes.size(), Math.max(start, 0) + limit);
+        for (int i = Math.max(start, 0); i < fin; i++) {
+            TicketMonnaieListe.Ligne l = lignes.get(i);
+            Object[] t = infos.get(l.ticketId);
+            data.put(new JSONObject().put("id", l.ticketId).put("numero", t[1]).put("le", t[2]).put("statut", t[3])
+                    .put("initial", l.initial).put("solde", l.solde).put("client", t[6] == null ? "" : t[6])
+                    .put("vente", t[7] == null ? "" : t[7]).put("utilise", l.utilise).put("rembourse", l.rembourse)
+                    .put("corrige", l.corrige).put("montantFiltre", l.montantFiltre));
+        }
+        return new JSONObject().put("success", true).put("data", data).put("total", lignes.size())
+                .put("totaux",
+                        new JSONObject().put("nombre", tot.nombre).put("initial", tot.initial).put("solde", tot.solde)
+                                .put("utilise", tot.utilise).put("rembourse", tot.rembourse).put("corrige", tot.corrige)
+                                .put("montantFiltre", tot.montantFiltre))
+                .put("filtre", f.name());
+    }
+
     /** Resultat d'un remboursement deja enregistre sous cette cle (reponse perdue, demande rejouee) ; null sinon. */
     public JSONObject resultatRemboursement(String cleMvt) {
         @SuppressWarnings("unchecked")

@@ -1,6 +1,7 @@
 package rest;
 
 import dal.TUser;
+import java.time.LocalDate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -14,6 +15,7 @@ import javax.ws.rs.POST;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
+import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Response;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -62,6 +64,81 @@ public class TicketMonnaieRessource {
                 : new JSONObject().put("success", true).put("data", t).put("peutRembourser",
                         Droits.a(servletRequest, TicketMonnaieService.PRIVILEGE_REMBOURSER));
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /**
+     * Lot 5 : liste. du / au (aaaa-mm-jj, au plus 366 jours ; par defaut aujourd'hui), dateSur = creation ou mouvement,
+     * filtre = TOUS, REGLEMENT ou HORS_REGLEMENT, statut, recherche (debut du numero), clientId, start, limit.
+     */
+    @GET
+    @Path("liste")
+    public Response lister(@QueryParam("du") String du, @QueryParam("au") String au,
+            @QueryParam("dateSur") String dateSur, @QueryParam("filtre") String filtre,
+            @QueryParam("statut") String statut, @QueryParam("recherche") String recherche,
+            @QueryParam("clientId") String clientId, @QueryParam("start") int start, @QueryParam("limit") int limit)
+            throws JSONException {
+        // fiche client : sans le droit, le panneau se cache sans erreur HTTP (pas de signalement au support)
+        if (clientId != null && Droits.utilisateur(servletRequest) != null && !Droits.a(servletRequest,
+                TicketMonnaieService.PRIVILEGE_CONSULTER, TicketMonnaieService.PRIVILEGE_REMBOURSER)) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("interdit", true).toString())
+                    .build();
+        }
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        LocalDate d1, d2;
+        try {
+            d1 = du == null || du.isEmpty() ? LocalDate.now() : LocalDate.parse(du.trim());
+            d2 = au == null || au.isEmpty() ? d1 : LocalDate.parse(au.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Période invalide.").toString()).build();
+        }
+        if (d2.isBefore(d1) || (clientId == null && d1.plusDays(366).isBefore(d2))) {
+            return Response.ok().entity(new JSONObject().put("success", false)
+                    .put("msg", "Période invalide : « au » avant « du », ou plus d'un an.").toString()).build();
+        }
+        return Response.ok()
+                .entity(ticketMonnaieService.lister(Droits.utilisateur(servletRequest), d1, d2,
+                        "mouvement".equalsIgnoreCase(dateSur), filtre, statut, recherche, clientId, start, limit)
+                        .toString())
+                .build();
+    }
+
+    /** Lot 5 : reimpression (DUPLICATA) du ticket monnaie remis a la creation. */
+    @POST
+    @Path("{numero}/reimpression")
+    public Response reimprimer(@PathParam("numero") String numero) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject t = ticketMonnaieService.consulter(Droits.utilisateur(servletRequest), numero);
+        if (t == null) {
+            return Response.ok().entity(new JSONObject().put("success", false)
+                    .put("msg", TicketMonnaieService.REFUS_INTROUVABLE).toString()).build();
+        }
+        return Response.ok().entity(generateTicketService.reimprimerTicketMonnaie(t.getString("numero")).toString())
+                .build();
+    }
+
+    @GET
+    @Path("{numero}/apercu")
+    public Response apercuTicket(@PathParam("numero") String numero) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject t = ticketMonnaieService.consulter(Droits.utilisateur(servletRequest), numero);
+        if (t == null) {
+            return Response.ok().entity(new JSONObject().put("success", false)
+                    .put("msg", TicketMonnaieService.REFUS_INTROUVABLE).toString()).build();
+        }
+        return SalesRessource.apercuTickets(() -> generateTicketService.apercuTicketMonnaie(t.getString("numero")));
     }
 
     @POST

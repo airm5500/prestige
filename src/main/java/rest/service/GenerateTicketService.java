@@ -96,6 +96,12 @@ public interface GenerateTicketService {
     /** Idem pour une vente au comptant (tests de rapprochement des promotions, audit 05 PR-01). */
     List<rest.service.ticket.TicketDocument> apercuTicketVno(String id) throws JSONException;
 
+    /** Ticket monnaie, lot 5 : reimpression (DUPLICATA) du ticket monnaie remis a sa creation. */
+    JSONObject reimprimerTicketMonnaie(String numero) throws JSONException;
+
+    /** Meme ticket, construit sans impression ni trace. */
+    List<rest.service.ticket.TicketDocument> apercuTicketMonnaie(String numero) throws JSONException;
+
     /** Ticket monnaie, lot 4 : justificatif d'un remboursement (ORIGINAL, puis DUPLICATA). */
     JSONObject imprimerRemboursementTicketMonnaie(String mouvementId) throws JSONException;
 

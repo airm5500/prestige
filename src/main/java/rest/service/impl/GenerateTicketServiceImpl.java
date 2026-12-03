@@ -211,6 +211,35 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
     }
 
+    @Override
+    public JSONObject reimprimerTicketMonnaie(String numero) throws JSONException {
+        try {
+            List<?> l = getEntityManager()
+                    .createNativeQuery("SELECT vente_origine_id FROM ticket_monnaie WHERE numero = ?1")
+                    .setParameter(1, numero).getResultList();
+            TPreenregistrement v = l.isEmpty() || l.get(0) == null ? null
+                    : getEntityManager().find(TPreenregistrement.class, l.get(0).toString());
+            if (v == null) {
+                return new JSONObject().put("success", false).put("msg", "Ticket monnaie introuvable.");
+            }
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.VENTE);
+            }
+            imprimerTicketMonnaieDeLaVente(v, printService, findImprimanteByName(printService), findOfficine(),
+                    v.getLgUSERID().getLgEMPLACEMENTID(), true);
+            return new JSONObject().put("success", true);
+        } catch (PrinterException e) {
+            LOG.log(Level.SEVERE, "Reimpression du ticket monnaie", e);
+            return new JSONObject().put("success", false).put("msg", "Le ticket n'a pas pu être imprimé.");
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketMonnaie(String numero) throws JSONException {
+        return apercu(() -> reimprimerTicketMonnaie(numero));
+    }
+
     /** Libelles du justificatif de remboursement (lot 4), relus par les tests de rapprochement. */
     static final String LIGNE_REMBOURSE = "Remboursé";
     static final String LIGNE_NOUVEAU_SOLDE = "Nouveau solde";
