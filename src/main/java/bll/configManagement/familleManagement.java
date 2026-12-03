@@ -2501,6 +2501,32 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
     }
     // fin update seuil mini et max d'une famille
 
+    /**
+     * Plan du 03/12, point 6 : grossiste choisi a l'import initial de la fiche article. Il devient le grossiste
+     * principal des produits CREES par l'import (basculement, installation, fusions) ; un produit existant que la
+     * fusion met a jour garde le sien. Null : comportement d'avant (colonne du fichier, ou grossiste par defaut).
+     */
+    private String grossisteImportInitial;
+
+    public void setGrossisteImportInitial(String grossisteImportInitial) {
+        this.grossisteImportInitial = grossisteImportInitial;
+    }
+
+    /** Grossiste d'un produit cree par l'import : celui choisi a l'ecran, sinon celui d'avant. */
+    String grossisteDuProduitCree(String sansChoix) {
+        return util.ImportInitialGrossiste.grossisteDuProduitCree(grossisteImportInitial, sansChoix);
+    }
+
+    /**
+     * Grossiste passe a la mise a jour d'un produit existant par la fusion : avec un grossiste choisi a l'ecran, le
+     * produit garde son grossiste principal actuel (plan du 03/12, point 6) ; sans choix, la colonne du fichier, comme
+     * avant.
+     */
+    String grossisteDuProduitMisAJour(TFamille existant, String colonne) {
+        String actuel = existant.getLgGROSSISTEID() == null ? null : existant.getLgGROSSISTEID().getLgGROSSISTEID();
+        return util.ImportInitialGrossiste.grossisteDuProduitMisAJour(grossisteImportInitial, actuel, colonne);
+    }
+
     // creation en masse d'article
     public boolean createMasseFamille(List<String> lstData, String str_TYPE_TRANSACTION) {
         boolean result = false;
@@ -2540,13 +2566,13 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                         Integer.parseInt(tabString[3].trim()), 0, tabString[7].trim(),
                         (tabString[0].trim().length() == 13 ? tabString[0].trim().substring(6, 12)
                                 : tabString[0].trim()),
-                        (tabString[0].trim().length() == 13 ? tabString[0].trim() : ""), Parameter.DEFAUL_GROSSISTE,
-                        Parameter.DEFAUL_FAMILLEARTICE, "", "", "", "", Parameter.DEFAUL_EMPLACEMENT,
-                        Integer.parseInt(tabString[5].trim()), 0, "", "", Short.parseShort("0"),
-                        Parameter.DEFAUL_TYPEETIQUETTE, "", (tabString[6].trim().equalsIgnoreCase("0") ? "1" : "2"),
-                        false, 0, "", (Integer.parseInt(tabString[5].trim()) / 2),
-                        (Integer.parseInt(tabString[5].trim()) / 2), Integer.parseInt(tabString[5].trim()),
-                        "") != null) {
+                        (tabString[0].trim().length() == 13 ? tabString[0].trim() : ""),
+                        grossisteDuProduitCree(Parameter.DEFAUL_GROSSISTE), Parameter.DEFAUL_FAMILLEARTICE, "", "", "",
+                        "", Parameter.DEFAUL_EMPLACEMENT, Integer.parseInt(tabString[5].trim()), 0, "", "",
+                        Short.parseShort("0"), Parameter.DEFAUL_TYPEETIQUETTE, "",
+                        (tabString[6].trim().equalsIgnoreCase("0") ? "1" : "2"), false, 0, "",
+                        (Integer.parseInt(tabString[5].trim()) / 2), (Integer.parseInt(tabString[5].trim()) / 2),
+                        Integer.parseInt(tabString[5].trim()), "") != null) {
                     count++;
                 }
             }
@@ -2581,9 +2607,9 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                 if (this.create(tabString[1].trim(), tabString[1].trim(), Integer.parseInt(tabString[2].trim()),
                         Integer.parseInt(tabString[2].trim()), 0, Integer.parseInt(tabString[4].trim()),
                         Integer.parseInt(tabString[5].trim()), 0, "", tabString[0].trim(), tabString[12].trim(),
-                        tabString[7].trim(), tabString[8].trim(), "", "", tabString[6].trim(), "", tabString[9].trim(),
-                        0, 0, "", "", Short.parseShort("0"), Parameter.DEFAUL_TYPEETIQUETTE, "",
-                        (Integer.parseInt(tabString[10].trim()) == 0 ? "1" : "2"), false, 0, "",
+                        grossisteDuProduitCree(tabString[7].trim()), tabString[8].trim(), "", "", tabString[6].trim(),
+                        "", tabString[9].trim(), 0, 0, "", "", Short.parseShort("0"), Parameter.DEFAUL_TYPEETIQUETTE,
+                        "", (Integer.parseInt(tabString[10].trim()) == 0 ? "1" : "2"), false, 0, "",
                         Integer.parseInt(tabString[13].trim()), Integer.parseInt(tabString[14].trim()),
                         Integer.parseInt(tabString[11].trim()), "") != null) {
                     count++;
@@ -2628,7 +2654,8 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                             Integer.parseInt(tabString[3].trim()), Integer.parseInt(tabString[4].trim()), 0,
                             Integer.parseInt(tabString[5].trim()), Integer.parseInt(tabString[6].trim()),
                             OTFamille.getIntS(), tabString[16].trim(), tabString[1].trim(), tabString[12].trim(),
-                            tabString[13].trim(), tabString[14].trim(), tabString[8].trim(),
+                            grossisteDuProduitMisAJour(OTFamille, tabString[13].trim()), tabString[14].trim(),
+                            tabString[8].trim(),
                             (OTFamille.getLgCODEGESTIONID() != null
                                     ? OTFamille.getLgCODEGESTIONID().getLgCODEGESTIONID() : ""),
                             tabString[10].trim(), OTFamille.getStrCODETAUXREMBOURSEMENT(), tabString[15].trim(),
@@ -2663,9 +2690,9 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                                     Integer.parseInt(tabString[3].trim()), Integer.parseInt(tabString[4].trim()), 0,
                                     Integer.parseInt(tabString[5].trim()), Integer.parseInt(tabString[6].trim()), 0,
                                     tabString[16].trim(), tabString[1].trim(), tabString[12].trim(),
-                                    tabString[13].trim(), tabString[14].trim(), tabString[8].trim(), "",
-                                    tabString[10].trim(), "", tabString[15].trim(), 0, 1, "", "", bool_DECONDITIONNE,
-                                    tabString[9].trim(), "", tabString[17].trim(), false, 0,
+                                    grossisteDuProduitCree(tabString[13].trim()), tabString[14].trim(),
+                                    tabString[8].trim(), "", tabString[10].trim(), "", tabString[15].trim(), 0, 1, "",
+                                    "", bool_DECONDITIONNE, tabString[9].trim(), "", tabString[17].trim(), false, 0,
                                     OTFamilleInit.getLgFAMILLEID(), OTFamilleInit.getIntSEUILMIN(),
                                     OTFamilleInit.getIntQTEREAPPROVISIONNEMENT(), 0, "");
                             if (OTFamille != null) {
@@ -2680,10 +2707,11 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                         OTFamille = this.create(tabString[2].trim(), tabString[2].trim(),
                                 Integer.parseInt(tabString[3].trim()), Integer.parseInt(tabString[4].trim()), 0,
                                 Integer.parseInt(tabString[5].trim()), Integer.parseInt(tabString[6].trim()), 0,
-                                tabString[16].trim(), tabString[1].trim(), tabString[12].trim(), tabString[13].trim(),
-                                tabString[14].trim(), tabString[8].trim(), "", tabString[10].trim(), "",
-                                tabString[15].trim(), 0, 1, "", "", bool_DECONDITIONNE, tabString[9].trim(), "",
-                                tabString[17].trim(), false, 0, "", 0, 0, Integer.parseInt(tabString[19].trim()), "");
+                                tabString[16].trim(), tabString[1].trim(), tabString[12].trim(),
+                                grossisteDuProduitCree(tabString[13].trim()), tabString[14].trim(), tabString[8].trim(),
+                                "", tabString[10].trim(), "", tabString[15].trim(), 0, 1, "", "", bool_DECONDITIONNE,
+                                tabString[9].trim(), "", tabString[17].trim(), false, 0, "", 0, 0,
+                                Integer.parseInt(tabString[19].trim()), "");
                     }
                     if (OTFamille != null) {
                         count++;

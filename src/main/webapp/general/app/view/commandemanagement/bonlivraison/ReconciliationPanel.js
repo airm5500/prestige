@@ -587,7 +587,20 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                         displayField: 'str_NAME',
                         queryMode: 'local',
                         editable: false,
-                        forceSelection: true
+                        forceSelection: true,
+                        listeners: {
+                            /* un clic dans la liste suffit : l'edition se termine, la ligne est recontrolee */
+                            select: function (combo) {
+                                var ed = combo.up('editor');
+                                if (ed) {
+                                    Ext.defer(function () {
+                                        if (ed.editing) {
+                                            ed.completeEdit();
+                                        }
+                                    }, 1);
+                                }
+                            }
+                        }
                     },
                     renderer: function (v, meta, rec) {
                         var t = v ? me.storeTva.findRecord('lg_CODE_TVA_ID', v, 0, false, false, true) : null;
