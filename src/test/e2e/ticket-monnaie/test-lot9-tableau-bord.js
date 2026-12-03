@@ -5,12 +5,13 @@
  * rembourses, annules (nombre et montant), corrections s'il y en a, encours en fin de jour.
  * Vrai chemin des ecrans : tableau de bord (Actualiser), vente au comptant avec ticket (F7, « Tout conserver en
  * ticket »), « Tickets monnaie » (remboursement, confirmation dans le bouton), « Ventes terminées » (annulation).
- * Jeu varie : deux tickets de montants differents (450 et 300), un remboursement partiel (200), une annulation.
+ * Jeu varie : deux tickets de montants differents (450 et 300), un remboursement partiel (200), une annulation, et une
+ * vente d'un client reglee par son ticket (ticket d'essai de 600 F pose en base avant la lecture « avant »).
  *  A. carte avant : bloc present (ticket monnaie active), carte = reponse = base.
  *  B. operations par les ecrans.
  *  C. carte apres « Actualiser » : carte = reponse = base, ligne par ligne ; ecarts avant / apres exactement : crees
- *     +2 (+750), rembourses +1 (+200), annules +1 (+300), utilises et corrections inchanges, encours de debut inchange,
- *     encours de fin +250 ; a l'ecran, fin = debut + crees - utilises - rembourses - annules + corrections ; lignes de
+ *     +2 (+750), rembourses +1 (+200), annules +1 (+300), utilises +1 (+u, la part reglee par le ticket), corrections
+ *     inchangees, encours de debut inchange, encours de fin +250 - u ; a l'ecran, fin = debut + crees - utilises - rembourses - annules + corrections ; lignes de
  *     caisse « Monnaie conservee (ticket) » +450 et « Remboursement ticket monnaie » -200 (meme carte).
  *  D. ergonomie 1 280 x 600 : bloc lisible dans la carte, sans debordement ; delai d'« Actualiser » sous 3 s ; clic sur
  *     une ligne du bloc : ecran « Tickets monnaie ».
@@ -18,6 +19,8 @@
  * Lancement seul : node src/test/e2e/ticket-monnaie/test-lot9-tableau-bord.js
  */
 const { C, L, ok, q, U, n, nettoyerCaisse, ouvrirCaisse, ajouter, lire, mettreDeCote } = require('./commun');
+/* client d'essai X et son ticket de 600 F (utilisation en vente, memes outils que les lots 6 et 7) */
+const O = require('./utilisation-commun')('9', { T5: ['X', 600, 1] });
 
 const PARAMS = ['KEY_TICKET_MONNAIE_CREATION_ACTIF', 'KEY_TICKET_MONNAIE_PLAFOND', 'KEY_TICKET_MONNAIE_PLAFOND_SESSION',
   'KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT'];
@@ -179,6 +182,9 @@ function nettoyerTout() {
       + " INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) SELECT LEFT(CONCAT('" + ROLE_C + "-', str_NAME), 40), '" + ROLE_C + "', lg_PRIVELEGE_ID, NOW(), NOW() FROM t_privilege"
       + " WHERE str_NAME IN ('P_TICKET_MONNAIE_CONSULTER', 'P_TICKET_MONNAIE_REMBOURSER');"
       + " INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED) VALUES ('" + ROLE_C + "', '" + ROLE_C + "', '" + U + "', NOW(), NOW())");
+    O.preparer();
+    O.poserTicket('T5');
+    O.poser('1');
     const P = L.produitSimple(75);
     const cip = L.cip(P);
     sess = await C.connecter();
@@ -206,6 +212,14 @@ function nettoyerTout() {
     const ref2 = q("SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + T2.id + "'");
     await L.annulerVente(p, ref2);
     ok('B. Annulation de la seconde vente : ticket ANNULE', q("SELECT statut FROM ticket_monnaie WHERE numero = '" + T2.numero + "'") === 'ANNULE', '');
+    const V = await O.nouvelleVente(p, cip);
+    await O.associer(p, O.X);
+    await O.clicUtiliser(p);
+    await O.taperRecu(p, Math.max(0, V.net - 600));
+    const tV = await O.terminer(p);
+    const u = n(q("SELECT IFNULL(SUM(montant), 0) FROM ticket_monnaie_mouvement WHERE type = 'UTILISATION' AND vente_id = '" + V.id + "'"));
+    ok('B. Vente du client X réglée par son ticket de 600 F : utilisé ' + u + ' F (min du net et du ticket)', tV.corps.success === true && u === Math.min(V.net, 600) && u > 0,
+      JSON.stringify(tV.corps).slice(0, 200) + ' net ' + V.net);
 
     /* ================= C : carte apres ================= */
     await tableauDeBord(p);
@@ -216,12 +230,12 @@ function nettoyerTout() {
     ok('C. Après : carte = réponse = base, ligne par ligne', plat(ec) === plat(er) && plat(er) === plat(bC), plat(ec) + ' | ' + plat(er) + ' | ' + plat(bC));
     const av = deCarte(cA);
     const d = (k) => ({ nombre: ec[k].nombre - av[k].nombre, montant: ec[k].montant - av[k].montant });
-    ok('C. Écarts avant / après exactement : créés +2 (+750), remboursés +1 (+200), annulés +1 (+300), utilisés et corrections inchangés',
+    ok('C. Écarts avant / après exactement : créés +2 (+750), remboursés +1 (+200), annulés +1 (+300), utilisés +1 (+' + u + '), corrections inchangées',
       JSON.stringify([d('crees'), d('rembourses'), d('annules'), d('utilises'), d('corrections')])
-        === JSON.stringify([{ nombre: 2, montant: 750 }, { nombre: 1, montant: 200 }, { nombre: 1, montant: 300 }, { nombre: 0, montant: 0 }, { nombre: 0, montant: 0 }]),
-      JSON.stringify([d('crees'), d('rembourses'), d('annules')]));
-    ok('C. Encours de début inchangé, encours de fin +250 (ticket restant du premier)', ec.encoursDebut === av.encoursDebut && ec.encoursFin - av.encoursFin === 250,
-      av.encoursFin + ' → ' + ec.encoursFin);
+        === JSON.stringify([{ nombre: 2, montant: 750 }, { nombre: 1, montant: 200 }, { nombre: 1, montant: 300 }, { nombre: 1, montant: u }, { nombre: 0, montant: 0 }]),
+      JSON.stringify([d('crees'), d('rembourses'), d('annules'), d('utilises')]));
+    ok('C. Encours de début inchangé, encours de fin +' + (250 - u) + ' (250 restant du premier ticket, moins ' + u + ' utilisé)', ec.encoursDebut === av.encoursDebut
+      && ec.encoursFin - av.encoursFin === 250 - u, av.encoursFin + ' → ' + ec.encoursFin);
     ok('C. À l\'écran : fin = début + créés − utilisés − remboursés − annulés + corrections', ec.encoursFin === ec.encoursDebut + ec.crees.montant - ec.utilises.montant
       - ec.rembourses.montant - ec.annules.montant + ec.corrections.montant, plat(ec));
     const conserve = nombre(cC.lignes['Monnaie conservee (ticket)']), rembourseC = nombre(cC.lignes['Remboursement ticket monnaie']);
@@ -242,6 +256,7 @@ function nettoyerTout() {
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
     try { nettoyerTout(); } catch (e) { ok('Nettoyage', false, e.message); }
+    try { O.nettoyerTout(); O.retirerClients(); } catch (e) { ok('Nettoyage du client et de son ticket', false, e.message); }
     C.nettoyer();
     nettoyerCaisse();
     ok('Données du test retirées, paramètres et disposition du tableau de bord remis', q("SELECT COUNT(*) FROM ticket_monnaie WHERE created_at >= '" + C.DEBUT + "'") === '0'

@@ -10,8 +10,8 @@ import org.json.JSONObject;
  * <ul>
  * <li>cree, utilise en vente, rembourse, annule : nombre et montant du jour ;</li>
  * <li>correction : nombre et montant signe (une correction peut ajouter ou retirer) ;</li>
- * <li>encours de fin = encours de debut + crees - utilises - rembourses - annules + corrections, et jamais
- * negatif.</li>
+ * <li>encours de fin = encours de debut + crees - utilises - rembourses - annules + corrections (un solde de ticket
+ * n'est jamais negatif : contrainte de la base, pas de ce calcul).</li>
  * </ul>
  */
 public final class TicketMonnaieJour {
