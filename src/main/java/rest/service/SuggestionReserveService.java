@@ -62,6 +62,12 @@ public interface SuggestionReserveService {
      */
     JSONObject controler(TUser user, String suggestionId, String observation);
 
+    /** Plan du 03/12, point 2 : controle par pointage (stock reel par ligne traitee), sans ajuster le stock. */
+    JSONObject controler(TUser user, String suggestionId, String observation, org.json.JSONArray lignes);
+
+    /** Plan du 03/12, point 2 : ecran de pointage, puis rapport une fois la suggestion controlee. */
+    JSONObject pointage(TUser user, String suggestionId);
+
     /**
      * Suggestions restant a traiter dans l'emplacement de l'utilisateur, pour la cloche de notifications.
      *
@@ -243,6 +249,14 @@ public interface SuggestionReserveService {
      * Cree un inventaire reserve portant sur les produits d'une suggestion, hors lignes retirees.
      */
     JSONObject creerInventaire(TUser user, String suggestionId);
+
+    /** Plan du 03/12, point 1 : un inventaire par sens (rayon / reserve) ; simulation : annonce seule. */
+    JSONObject creerInventaires(TUser user, List<String> suggestionIds, java.util.Set<String> produits,
+            String description, boolean simulation);
+
+    /** Suggestions cochees, ou a defaut celles du resultat de recherche (toutes les pages). */
+    List<String> suggestionsChoisies(TUser user, List<String> ids, String statut, String categorie, String origine,
+            Integer motifId, String search, String dtStart, String dtEnd, String userId, String controle);
 
     /**
      * Annule UNE ligne deja traitee, par mouvement inverse. Permet de defaire un seul produit parmi plusieurs.

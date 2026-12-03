@@ -64,6 +64,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     @EJB
     private rest.service.utils.ReportExcelExportService reportExcelExportService;
 
+    @EJB
+    private rest.service.InventaireService inventaireService;
+
     // ------------------------------------------------------------------ MOTIFS
 
     @Override
@@ -393,7 +396,28 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 int from = Math.min(Math.max(0, start), familleIds.size());
                 page = familleIds.subList(from, Math.min(familleIds.size(), from + limit));
             }
-            return new JSONObject().put("total", total).put("results", reserveService.articlesJson(page, user));
+            JSONArray articles = reserveService.articlesJson(page, user);
+            /* plan du 03/12, point 1 : sens de chaque produit, qui decide du type d'inventaire */
+            if (!page.isEmpty()) {
+                java.util.Map<String, java.util.Set<String>> sens = new java.util.HashMap<>();
+                @SuppressWarnings("unchecked")
+                List<Object[]> rows = em.createQuery("SELECT DISTINCT d.lgFAMILLEID.lgFAMILLEID,"
+                        + " d.lgSUGGESTIONRESERVEID.strCATEGORIE FROM TSuggestionReserveDetail d"
+                        + " WHERE d.lgSUGGESTIONRESERVEID.lgSUGGESTIONRESERVEID IN :ids AND d.strETAT <> :retiree"
+                        + " AND d.lgFAMILLEID.lgFAMILLEID IN :page").setParameter("ids", suggestionIds)
+                        .setParameter("retiree", TSuggestionReserveDetail.ETAT_SUPPRIMEE).setParameter("page", page)
+                        .getResultList();
+                for (Object[] r : rows) {
+                    sens.computeIfAbsent(String.valueOf(r[0]), k -> new java.util.TreeSet<>())
+                            .add(rest.service.suggestion.InventaireParSens.sens(String.valueOf(r[1])));
+                }
+                for (int i = 0; i < articles.length(); i++) {
+                    JSONObject a = articles.getJSONObject(i);
+                    java.util.Set<String> ss = sens.get(a.optString("lg_FAMILLE_ID", ""));
+                    a.put("str_SENS", ss == null ? "" : String.join(",", ss));
+                }
+            }
+            return new JSONObject().put("total", total).put("results", articles);
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "produitsDesSuggestions", e);
             return new JSONObject().put("total", 0).put("results", new JSONArray());
@@ -1095,8 +1119,20 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                         + nomUtilisateur(s.getLgUSERCONTROLEID())
                         + (notBlank(s.getStrOBSERVATIONCONTROLE()) ? " (" + s.getStrOBSERVATIONCONTROLE() + ")" : "")
                         : " - NON CONTROLEE");
-        String[] entetes = { "CIP", "Designation", "Declencheur", "Qte proposee", "Qte retenue", "Qte deplacee", "Etat",
-                "Code echec", "Motif / message" };
+        /*
+         * plan du 03/12, point 2 : le pointage du controle, a la fin, s'il a eu lieu ; le rapport s'appuie sur le reel
+         */
+        boolean pointee = false;
+        for (TSuggestionReserveDetail d : lignes) {
+            pointee |= d.getIntSTOCKREELCONTROLE() != null;
+        }
+        String[] entetes = pointee
+                ? new String[] { "CIP", "Designation", "Declencheur", "Qte proposee", "Qte retenue", "Qte deplacee",
+                        "Etat", "Code echec", "Motif / message", "Stock theorique (controle)", "Stock reel (controle)",
+                        "Ecart (reel - theorique)" }
+                : new String[] { "CIP", "Designation", "Declencheur", "Qte proposee", "Qte retenue", "Qte deplacee",
+                        "Etat", "Code echec", "Motif / message" };
+        final boolean avecPointage = pointee;
         return reportExcelExportService.createExcelReport(titre, entetes, lignes, (row, d) -> {
             int col = 0;
             row.createCell(col++).setCellValue(d.getLgFAMILLEID() != null ? texte(d.getLgFAMILLEID().getIntCIP()) : "");
@@ -1108,7 +1144,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             row.createCell(col++).setCellValue(nz(d.getIntQTEDEPLACEE()));
             row.createCell(col++).setCellValue(texte(d.getStrETAT()));
             row.createCell(col++).setCellValue(texte(d.getStrCODEECHEC()));
-            row.createCell(col).setCellValue(texte(d.getStrMOTIFLIGNE()));
+            row.createCell(col++).setCellValue(texte(d.getStrMOTIFLIGNE()));
+            if (avecPointage && d.getIntSTOCKREELCONTROLE() != null && d.getIntSTOCKTHEORIQUECONTROLE() != null) {
+                row.createCell(col++).setCellValue(d.getIntSTOCKTHEORIQUECONTROLE());
+                row.createCell(col++).setCellValue(d.getIntSTOCKREELCONTROLE());
+                row.createCell(col).setCellValue(d.getIntSTOCKREELCONTROLE() - d.getIntSTOCKTHEORIQUECONTROLE());
+            }
         });
     }
 
@@ -1255,8 +1296,19 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
 
     @Override
     public JSONObject controler(TUser user, String suggestionId, String observation) {
+        return controler(user, suggestionId, observation, null);
+    }
+
+    /**
+     * Plan du 03/12, point 2 : controle par pointage. {@code lignes} : [{lg_SUGGESTION_RESERVE_DETAIL_ID,
+     * int_STOCK_REEL}], une par ligne traitee. Le stock theorique de la destination est lu au moment du controle et
+     * fige avec le reel. Aucun stock n'est ajuste : un ecart reste au rapport. Sans {@code lignes} (anciens clients),
+     * le controle reste une simple observation.
+     */
+    @Override
+    public JSONObject controler(TUser user, String suggestionId, String observation, JSONArray lignes) {
         TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
-        if (s == null) {
+        if (s == null || !memeEmplacement(user, s)) {
             return echec("Suggestion introuvable.");
         }
         // Le controle atteste d'un deplacement physique : il n'a de sens que sur une suggestion
@@ -1269,15 +1321,84 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Cette suggestion a deja ete controlee par " + nomUtilisateur(s.getLgUSERCONTROLEID()) + " le "
                     + dateTexte(s.getDtCONTROLE()) + ".");
         }
+        if (notBlank(observation) && observation.trim().length() > 500) {
+            return echec("L'observation ne doit pas depasser 500 caracteres.");
+        }
+        rest.service.suggestion.PointageControle.Bilan bilan = null;
+        if (lignes != null) {
+            java.util.Map<String, Integer> saisis = new java.util.HashMap<>();
+            for (int i = 0; i < lignes.length(); i++) {
+                JSONObject l = lignes.optJSONObject(i);
+                if (l == null) {
+                    continue;
+                }
+                Object v = l.opt("int_STOCK_REEL");
+                Integer reel = null;
+                if (v instanceof Number) {
+                    double dv = ((Number) v).doubleValue();
+                    if (dv != Math.rint(dv)) {
+                        return echec("Stock reel non entier : " + v + ".");
+                    }
+                    reel = (int) dv;
+                }
+                saisis.put(l.optString("lg_SUGGESTION_RESERVE_DETAIL_ID", ""), reel);
+            }
+            List<TSuggestionReserveDetail> details = new ArrayList<>();
+            List<String> produits = new ArrayList<>();
+            for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
+                if (aPointer(d)) {
+                    details.add(d);
+                    produits.add(d.getLgFAMILLEID().getLgFAMILLEID());
+                }
+            }
+            if (details.isEmpty()) {
+                return echec("Aucun produit deplace : rien a pointer.");
+            }
+            for (TSuggestionReserveDetail d : details) {
+                String refus = rest.service.suggestion.PointageControle
+                        .refusSaisie(saisis.get(d.getLgSUGGESTIONRESERVEDETAILID()));
+                if (refus != null) {
+                    return echec(refus + " Produit " + texte(d.getLgFAMILLEID().getIntCIP()) + " "
+                            + texte(d.getLgFAMILLEID().getStrNAME()) + ".").put("lg_SUGGESTION_RESERVE_DETAIL_ID",
+                                    d.getLgSUGGESTIONRESERVEDETAILID());
+                }
+            }
+            java.util.Map<String, Integer> theoriques = stocksDestination(user, s, produits);
+            List<rest.service.suggestion.PointageControle.Ligne> pointees = new ArrayList<>();
+            Date maintenant = new Date();
+            for (TSuggestionReserveDetail d : details) {
+                int theo = theoriques.getOrDefault(d.getLgFAMILLEID().getLgFAMILLEID(), 0);
+                int reel = saisis.get(d.getLgSUGGESTIONRESERVEDETAILID());
+                d.setIntSTOCKTHEORIQUECONTROLE(theo);
+                d.setIntSTOCKREELCONTROLE(reel);
+                d.setDtUPDATED(maintenant);
+                em.merge(d);
+                pointees.add(new rest.service.suggestion.PointageControle.Ligne(nz(d.getIntQTEDEPLACEE()), theo, reel));
+            }
+            bilan = rest.service.suggestion.PointageControle.bilan(pointees);
+        }
         s.setLgUSERCONTROLEID(user);
         s.setDtCONTROLE(new java.util.Date());
         s.setStrOBSERVATIONCONTROLE(notBlank(observation) ? observation.trim() : null);
         s.setDtUPDATED(new java.util.Date());
         em.merge(s);
 
-        LOG.log(Level.INFO, "controle suggestion={0} user={1}", new Object[] { suggestionId, user.getLgUSERID() });
-        return new JSONObject().put("success", true).put("str_USER_CONTROLE", nomUtilisateur(user))
-                .put("dt_CONTROLE", dateTexte(s.getDtCONTROLE())).put("message", "Controle enregistre.");
+        LOG.log(Level.INFO, "controle suggestion={0} user={1} pointage={2}",
+                new Object[] { suggestionId, user.getLgUSERID(), bilan != null });
+        JSONObject json = new JSONObject().put("success", true).put("str_USER_CONTROLE", nomUtilisateur(user))
+                .put("dt_CONTROLE", dateTexte(s.getDtCONTROLE()));
+        if (bilan == null) {
+            return json.put("message", "Controle enregistre.");
+        }
+        String m = "Contrôle enregistré : " + bilan.lignes + " produit(s), " + bilan.conformes + " conforme(s), "
+                + bilan.ecarts + " en écart"
+                + (bilan.ecarts > 0 ? " (écart total " + signe(bilan.totalEcart) + ", stock non ajusté)" : "") + ".";
+        return json.put("message", m).put("bilan", new JSONObject().put("lignes", bilan.lignes)
+                .put("conformes", bilan.conformes).put("ecarts", bilan.ecarts).put("total_ecart", bilan.totalEcart));
+    }
+
+    private static String signe(long v) {
+        return v > 0 ? "+" + v : String.valueOf(v);
     }
 
     @Override
@@ -1286,18 +1407,227 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         if (s == null) {
             return echec("Suggestion introuvable.");
         }
-        java.util.Set<String> produits = new java.util.LinkedHashSet<>();
-        for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
-            // Une ligne retiree ne fait plus partie de la suggestion : elle n'a pas a etre inventoriee.
-            if (!TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(d.getStrETAT()) && d.getLgFAMILLEID() != null) {
-                produits.add(d.getLgFAMILLEID().getLgFAMILLEID());
+        /* plan du 03/12, point 1 : le type suit le sens de la suggestion (reserve -> rayon : inventaire rayon) */
+        return creerInventaires(user, java.util.Collections.singletonList(suggestionId), null,
+                "Inventaire issu de la suggestion " + texte(s.getStrREF()), false);
+    }
+
+    /**
+     * Plan du 03/12, point 1 : inventaires des suggestions, un par sens. « reserve -> rayon » (RAYON) donne un
+     * inventaire rayon, « rayon -> reserve » (RESERVE) un inventaire reserve ; lignes supprimees ecartees. Les
+     * inventaires sont crees dans la meme transaction : tous ou aucun.
+     *
+     * @param produits
+     *            produits coches a l'ecran ; null : tous les produits des suggestions
+     * @param simulation
+     *            vrai : rien n'est cree, la reponse annonce seulement ce qui le serait (« 2 inventaires seront crees »)
+     */
+    @Override
+    public JSONObject creerInventaires(TUser user, List<String> suggestionIds, java.util.Set<String> produits,
+            String description, boolean simulation) {
+        if (suggestionIds == null || suggestionIds.isEmpty()) {
+            return echec("Aucune suggestion choisie.");
+        }
+        List<rest.service.suggestion.InventaireParSens.Ligne> lignes = new ArrayList<>();
+        java.util.Set<String> refs = new java.util.LinkedHashSet<>();
+        for (String id : new java.util.LinkedHashSet<>(suggestionIds)) {
+            TSuggestionReserve s = em.find(TSuggestionReserve.class, id);
+            if (s == null || !memeEmplacement(user, s)) {
+                continue;
+            }
+            refs.add(texte(s.getStrREF()));
+            for (TSuggestionReserveDetail d : chargerLignes(id)) {
+                if (d.getLgFAMILLEID() != null) {
+                    lignes.add(new rest.service.suggestion.InventaireParSens.Ligne(s.getStrCATEGORIE(),
+                            d.getLgFAMILLEID().getLgFAMILLEID(), d.getStrETAT()));
+                }
             }
         }
-        if (produits.isEmpty()) {
-            return echec("Cette suggestion ne contient aucun produit a inventorier.");
+        java.util.Map<String, java.util.Set<String>> groupes = rest.service.suggestion.InventaireParSens
+                .repartir(lignes, produits);
+        String annonce = rest.service.suggestion.InventaireParSens.annonce(groupes);
+        JSONArray plan = new JSONArray();
+        for (java.util.Map.Entry<String, java.util.Set<String>> g : groupes.entrySet()) {
+            plan.put(new JSONObject().put("sens", g.getKey())
+                    .put("type", rest.service.suggestion.InventaireParSens.typeInventaire(g.getKey()))
+                    .put("libelle", rest.service.suggestion.InventaireParSens.libelle(g.getKey()))
+                    .put("produits", g.getValue().size()));
         }
-        String commentaire = "Inventaire issu de la suggestion " + texte(s.getStrREF());
-        return reserveService.createInventaireFromSelection(user, produits, commentaire);
+        if (groupes.isEmpty()) {
+            return echec(refs.size() == 1 ? "Cette suggestion ne contient aucun produit a inventorier."
+                    : "Ces suggestions ne contiennent aucun produit a inventorier.").put("inventaires", plan);
+        }
+        if (simulation) {
+            return new JSONObject().put("success", true).put("simulation", true).put("annonce", annonce)
+                    .put("nombre", groupes.size()).put("inventaires", plan);
+        }
+        String desc = notBlank(description) ? description.trim() : "Inventaire issu "
+                + (refs.size() == 1 ? "de la suggestion " : "des suggestions ") + String.join(", ", refs);
+        JSONArray crees = new JSONArray();
+        JSONArray ignores = new JSONArray();
+        int total = 0;
+        StringBuilder msg = new StringBuilder();
+        int i = 0;
+        for (java.util.Map.Entry<String, java.util.Set<String>> g : groupes.entrySet()) {
+            JSONObject p = plan.getJSONObject(i++);
+            int n;
+            String nom;
+            if (rest.service.suggestion.InventaireParSens.RAYON.equals(g.getKey())) {
+                nom = nomInventaireRayon();
+                n = inventaireService.create(g.getValue(), nom, desc);
+                int ecartes = g.getValue().size() - n;
+                if (ecartes > 0) {
+                    p.put("ecartes", ecartes);
+                }
+            } else {
+                JSONObject r = reserveService.createInventaireFromSelection(user, g.getValue(), desc);
+                n = r.optInt("count", 0);
+                nom = r.optString("message", "");
+                JSONArray ig = r.optJSONArray("ignores");
+                for (int k = 0; ig != null && k < ig.length(); k++) {
+                    ignores.put(ig.get(k));
+                }
+            }
+            total += n;
+            p.put("nom", nom).put("count", n);
+            crees.put(p);
+            msg.append(msg.length() == 0 ? "" : " ; ").append(n > 0 ? "" : "non créé : ")
+                    .append(rest.service.suggestion.InventaireParSens.libelle(g.getKey())).append(" « ").append(nom)
+                    .append(" », ").append(n).append(" produit(s) en compte");
+        }
+        LOG.log(Level.INFO, "creerInventaires suggestions={0} inventaires={1} produits={2} user={3}",
+                new Object[] { refs.size(), groupes.size(), total, user.getLgUSERID() });
+        String texteMsg = (groupes.size() > 1 ? groupes.size() + " inventaires créés : " : "Inventaire créé : ") + msg
+                + ".";
+        return new JSONObject().put("success", total > 0).put("count", total).put("nombre", groupes.size())
+                .put("annonce", annonce).put("inventaires", crees).put("ignores", ignores).put("message", texteMsg)
+                .put("msg", texteMsg);
+    }
+
+    /** Nom d'un inventaire rayon cree depuis une suggestion : {@code Inventaire rayon ddMMyyyy-HHmmssS}. */
+    private static String nomInventaireRayon() {
+        Date maintenant = new Date();
+        return "Inventaire rayon " + new SimpleDateFormat("ddMMyyyy").format(maintenant) + "-"
+                + new SimpleDateFormat("HHmmssS").format(maintenant);
+    }
+
+    /** Identifiants des suggestions choisies, ou a defaut de celles du resultat de recherche (toutes les pages). */
+    @Override
+    public List<String> suggestionsChoisies(TUser user, List<String> ids, String statut, String categorie,
+            String origine, Integer motifId, String search, String dtStart, String dtEnd, String userId,
+            String controle) {
+        if (ids != null && !ids.isEmpty()) {
+            return ids;
+        }
+        JSONObject liste = lister(user, statut, categorie, origine, motifId, search, dtStart, dtEnd, userId, controle,
+                null, 0, 0);
+        JSONArray arr = liste.optJSONArray("results");
+        List<String> out = new ArrayList<>();
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            String id = arr.getJSONObject(i).optString("lg_SUGGESTION_RESERVE_ID", null);
+            if (id != null && !id.isEmpty()) {
+                out.add(id);
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------- POINTAGE DU CONTROLE
+
+    /** Lignes a pointer : celles dont le stock a effectivement bouge (traitees, quantite deplacee positive). */
+    private static boolean aPointer(TSuggestionReserveDetail d) {
+        return TSuggestionReserveDetail.ETAT_TRAITEE.equals(d.getStrETAT()) && nz(d.getIntQTEDEPLACEE()) > 0
+                && d.getLgFAMILLEID() != null;
+    }
+
+    /**
+     * Stock Prestige de la destination, maintenant : rayon (t_famille_stock.int_NUMBER_AVAILABLE) pour « reserve ->
+     * rayon », reserve (t_type_stock_famille type 2) pour « rayon -> reserve ». Ventes et ajustements compris.
+     */
+    private java.util.Map<String, Integer> stocksDestination(TUser user, TSuggestionReserve s, List<String> produits) {
+        java.util.Map<String, Integer> out = new java.util.HashMap<>();
+        if (produits.isEmpty()) {
+            return out;
+        }
+        String empl = s.getLgEMPLACEMENTID() != null ? s.getLgEMPLACEMENTID().getLgEMPLACEMENTID()
+                : emplacementDe(user);
+        boolean versRayon = TSuggestionReserve.CATEGORIE_RAYON.equals(s.getStrCATEGORIE());
+        String sql = versRayon
+                ? "SELECT t.lg_FAMILLE_ID, t.int_NUMBER_AVAILABLE FROM t_famille_stock t WHERE t.lg_EMPLACEMENT_ID = ?1"
+                        + " AND t.str_STATUT = 'enable' AND t.lg_FAMILLE_ID IN ?2"
+                : "SELECT t.lg_FAMILLE_ID, t.int_NUMBER FROM t_type_stock_famille t WHERE t.lg_EMPLACEMENT_ID = ?1"
+                        + " AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable' AND t.lg_FAMILLE_ID IN ?2";
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery(sql).setParameter(1, empl).setParameter(2, produits).getResultList();
+        for (Object[] r : rows) {
+            out.putIfAbsent(String.valueOf(r[0]), r[1] == null ? 0 : ((Number) r[1]).intValue());
+        }
+        return out;
+    }
+
+    /**
+     * Ecran de pointage (et rapport, une fois controlee) : par produit, quantite sortie, stock theorique de la
+     * destination, stock reel. Avant le controle, le theorique est lu maintenant ; apres, c'est celui fige au controle.
+     */
+    @Override
+    public JSONObject pointage(TUser user, String suggestionId) {
+        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
+        if (s == null || !memeEmplacement(user, s)) {
+            return echec("Suggestion introuvable.");
+        }
+        boolean controlee = s.getDtCONTROLE() != null;
+        List<TSuggestionReserveDetail> lignes = new ArrayList<>();
+        for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
+            if (aPointer(d)) {
+                lignes.add(d);
+            }
+        }
+        List<String> produits = new ArrayList<>();
+        for (TSuggestionReserveDetail d : lignes) {
+            produits.add(d.getLgFAMILLEID().getLgFAMILLEID());
+        }
+        java.util.Map<String, Integer> maintenant = controlee ? new java.util.HashMap<>()
+                : stocksDestination(user, s, produits);
+        JSONArray out = new JSONArray();
+        List<rest.service.suggestion.PointageControle.Ligne> pointees = new ArrayList<>();
+        boolean pointage = false;
+        for (TSuggestionReserveDetail d : lignes) {
+            TFamille f = d.getLgFAMILLEID();
+            Integer theo = controlee ? d.getIntSTOCKTHEORIQUECONTROLE()
+                    : maintenant.getOrDefault(f.getLgFAMILLEID(), 0);
+            Integer reel = controlee ? d.getIntSTOCKREELCONTROLE() : null;
+            JSONObject o = new JSONObject().put("lg_SUGGESTION_RESERVE_DETAIL_ID", d.getLgSUGGESTIONRESERVEDETAILID())
+                    .put("lg_FAMILLE_ID", f.getLgFAMILLEID()).put("int_CIP", texte(f.getIntCIP()))
+                    .put("str_NAME", texte(f.getStrNAME())).put("int_QTE_SORTIE", nz(d.getIntQTEDEPLACEE()))
+                    .put("int_STOCK_THEORIQUE", theo == null ? JSONObject.NULL : theo)
+                    .put("int_STOCK_REEL", reel == null ? JSONObject.NULL : reel);
+            if (theo != null && reel != null) {
+                rest.service.suggestion.PointageControle.Ligne l = new rest.service.suggestion.PointageControle.Ligne(
+                        nz(d.getIntQTEDEPLACEE()), theo, reel);
+                pointees.add(l);
+                o.put("int_ECART", l.ecart()).put("str_VERDICT", l.verdict());
+                pointage = true;
+            }
+            out.put(o);
+        }
+        JSONObject entete = new JSONObject().put("lg_SUGGESTION_RESERVE_ID", s.getLgSUGGESTIONRESERVEID())
+                .put("str_REF", texte(s.getStrREF())).put("str_CATEGORIE", texte(s.getStrCATEGORIE()))
+                .put("str_STATUT", texte(s.getStrSTATUT()))
+                .put("str_DESTINATION",
+                        TSuggestionReserve.CATEGORIE_RAYON.equals(s.getStrCATEGORIE()) ? "rayon" : "réserve")
+                .put("bl_CONTROLEE", controlee).put("bl_POINTAGE", pointage)
+                .put("str_USER_CONTROLE", controlee ? nomUtilisateur(s.getLgUSERCONTROLEID()) : "")
+                .put("dt_CONTROLE", controlee ? dateTexte(s.getDtCONTROLE()) : "")
+                .put("str_OBSERVATION_CONTROLE", texte(s.getStrOBSERVATIONCONTROLE()));
+        JSONObject json = new JSONObject().put("success", true).put("entete", entete).put("lignes", out);
+        if (pointage) {
+            rest.service.suggestion.PointageControle.Bilan b = rest.service.suggestion.PointageControle.bilan(pointees);
+            json.put("bilan",
+                    new JSONObject().put("lignes", b.lignes).put("conformes", b.conformes).put("ecarts", b.ecarts)
+                            .put("total_sorti", b.totalSorti).put("total_theorique", b.totalTheorique)
+                            .put("total_reel", b.totalReel).put("total_ecart", b.totalEcart));
+        }
+        return json;
     }
 
     // ------------------------------------------------------------- ANNULATION
