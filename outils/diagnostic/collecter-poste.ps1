@@ -48,6 +48,7 @@ if ($Domaine -and (Test-Path (Join-Path $Domaine 'config\domain.xml'))) {
                              'idle-timeout-in-seconds', 'max-wait-time-in-millis')) {
                 Ecrire ("  pool " + $a + " = " + $p.GetAttribute($a))
             }
+            Ecrire ("  pool proprietes presentes (noms seuls) : " + ((@($p.property) | ForEach-Object { $_.name }) -join ', '))
             foreach ($pr in $p.property) {
                 $n = $pr.name
                 if ($n -match '(?i)pass|pwd|user|secret|key') { continue }
@@ -235,6 +236,30 @@ Essayer {
         Ecrire '[A VERIFIER] une MariaDB tourne ici alors que le pool vise une autre machine : la couper si elle ne sert pas'
     }
 } 'service MariaDB'
+Essayer {
+    $dossiers = @(Get-CimInstance Win32_Service | Where-Object { $_.Name -match 'maria|mysql' } | ForEach-Object {
+        if ($_.PathName -match '--datadir="?([^"]+?)"?(\s|$)') { $Matches[1] }
+        elseif ($_.PathName -match '"([^"]+)\\bin\\mysqld') { Join-Path $Matches[1] 'data' } })
+    foreach ($d in ($dossiers | Select-Object -Unique)) {
+        $errs = Get-ChildItem -Path $d -Filter *.err -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending
+        foreach ($e in $errs) { Ecrire ("Journal MariaDB : " + $e.FullName + ", " + [math]::Round($e.Length / 1KB) + " Ko, modifie le " + $e.LastWriteTime) }
+        $j = $errs | Select-Object -First 1
+        if ($j) {
+            $depuis = (Get-Date).AddDays(-7).ToString('yyyy-MM-dd')
+            $recent = Get-Content $j.FullName -Tail 20000 | Where-Object { $_ -ge $depuis }
+            $c = @{ demarrages = 0; erreurs = 0; abandonnees = 0; recuperation = 0 }
+            foreach ($l in $recent) {
+                if ($l -match 'ready for connections') { $c.demarrages++ }
+                if ($l -match '\[ERROR\]') { $c.erreurs++ }
+                if ($l -match 'Aborted connection') { $c.abandonnees++ }
+                if ($l -match 'crash recovery') { $c.recuperation++ }
+            }
+            Ecrire ("  7 derniers jours (" + $j.Name + ") : " + $c.demarrages + " demarrages, " + $c.recuperation +
+                    " reprises apres arret brutal, " + $c.erreurs + " erreurs, " + $c.abandonnees + " connexions abandonnees")
+            Ecrire "  joindre ce fichier au dossier d'incident (c'est le plus recent)"
+        }
+    }
+} 'journal MariaDB'
 
 New-Item -ItemType Directory -Force $Sortie | Out-Null
 $f = Join-Path $Sortie ("diagnostic-" + $poste + "-" + (Get-Date -Format 'yyyyMMdd-HHmm') + ".txt")
