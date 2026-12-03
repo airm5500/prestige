@@ -168,14 +168,17 @@ function mettreDeCote() {
   fondsDeCote.forEach(([id]) => q("UPDATE t_coffre_caisse SET str_STATUT = 'E2ETM' WHERE ID_COFFRE_CAISSE = '" + id + "'"));
 }
 
-/* retour du 03/12 : code PIN d'essai d'un compte (empreinte PBKDF2 salee, comme util.BadgePin), pour l'accord
- * identifiant + PIN ; l'ancienne empreinte est rendue par rendrePin */
+/* retour du 03/12 : code PIN d'essai d'un compte (empreinte PBKDF2 salee, comme util.BadgePin), pour l'accord par
+ * le code PIN seul ; l'ancienne empreinte est rendue par rendrePins */
 const crypto = require('crypto');
 const pinsAvant = {};
-function definirPin(userId, pin) {
+function garderPin(userId) {
   if (!(userId in pinsAvant)) {
     pinsAvant[userId] = q("SELECT IFNULL((SELECT CONCAT(sel, '|', empreinte, '|', dt_maj) FROM t_badge_pin WHERE lg_USER_ID = '" + userId + "'), '')");
   }
+}
+function definirPin(userId, pin) {
+  garderPin(userId);
   const sel = crypto.randomBytes(16).toString('base64');
   const e = crypto.pbkdf2Sync(pin, Buffer.from(sel, 'base64'), 60000, 32, 'sha256').toString('hex');
   q("REPLACE INTO t_badge_pin (lg_USER_ID, sel, empreinte, dt_maj) VALUES ('" + userId + "', '" + sel + "', '" + e + "', NOW())");
@@ -186,6 +189,28 @@ function rendrePins() {
     if (pinsAvant[id]) { const [s, e, d] = pinsAvant[id].split('|'); q("INSERT INTO t_badge_pin (lg_USER_ID, sel, empreinte, dt_maj) VALUES ('" + id + "', '" + s + "', '" + e + "', '" + d + "')"); }
     delete pinsAvant[id];
   });
+}
+/* le code PIN est unique (retour du 03/12) : code d'essai valide (ni quatre fois le meme chiffre, ni une suite), qui
+ * n'est celui d'aucun compte de la base ni d'un code deja tire par le test. Un code tire, verifie contre chaque
+ * empreinte : pas une recherche des codes existants. */
+const pinsTires = new Set();
+function pinLibre() {
+  const lignes = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(sel, '|', empreinte) SEPARATOR ' '), '') FROM t_badge_pin").split(' ').filter(Boolean).map((l) => l.split('|'));
+  for (;;) {
+    const p = String(crypto.randomInt(10000)).padStart(4, '0');
+    const d = [1, 2, 3].map((i) => p.charCodeAt(i) - p.charCodeAt(i - 1));
+    if (pinsTires.has(p) || d.every((x) => x === 0) || d.every((x) => x === 1) || d.every((x) => x === -1)) { continue; }
+    if (lignes.some(([s, e]) => crypto.pbkdf2Sync(p, Buffer.from(s, 'base64'), 60000, 32, 'sha256').toString('hex') === e)) { continue; }
+    pinsTires.add(p);
+    return p;
+  }
+}
+/* le code tape est-il celui de la ligne t_badge_pin du compte ? */
+function pinDe(userId, pin) {
+  const l = q("SELECT IFNULL((SELECT CONCAT(sel, '|', empreinte) FROM t_badge_pin WHERE lg_USER_ID = '" + userId + "'), '')");
+  if (!l) { return false; }
+  const [s, e] = l.split('|');
+  return crypto.pbkdf2Sync(pin, Buffer.from(s, 'base64'), 60000, 32, 'sha256').toString('hex') === e;
 }
 /* essais d'accord ecrits par un test : ceux de ses ventes, de ses tickets ou de ses responsables d'essai */
 function nettoyerAccords(ventes, responsables) {
@@ -198,4 +223,4 @@ function nettoyerAccords(ventes, responsables) {
 
 module.exports = { C, L, ok, q, vues, FOND, ECRAN_CAISSE, U, n, auJour, heure, depuis, deCote, nettoyerCaisse, attendreCaisse, ecranCaisse,
   ouvrirCaisse, cloturerCaisse, empreinte, ajouter, terminer, mouvementCaisse, lire, poster, paires, ticketZ, cle, val, mettreDeCote,
-  definirPin, rendrePins, nettoyerAccords };
+  definirPin, garderPin, rendrePins, pinLibre, pinDe, nettoyerAccords };

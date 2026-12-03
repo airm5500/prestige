@@ -138,4 +138,55 @@ class BadgePinCoherenceTest {
         assertTrue(BadgePin.demande(" 1 "));
         assertNull(BadgePin.refusFormat("2580"));
     }
+
+    /**
+     * Retour du 03/12 : le code PIN seul donne un accord ; il doit dire a qui il appartient. Sur 300 jeux tires au
+     * hasard (2 a 12 comptes, codes parfois communs) : les titulaires d'un code sont exactement les comptes qui l'ont,
+     * dans l'ordre des lignes ; un code mal forme ou absent n'a aucun titulaire ; un code pris par un autre compte est
+     * detecte (regle d'unicite a l'enregistrement), le sien seul ne l'est pas.
+     */
+    @Test
+    void titulaires() {
+        Random r = new Random(20261203L);
+        int uniques = 0, communs = 0, inconnus = 0;
+        for (int jeu = 0; jeu < 300; jeu++) {
+            int n = 2 + r.nextInt(11);
+            java.util.List<String[]> lignes = new java.util.ArrayList<>();
+            java.util.List<String> codes = new java.util.ArrayList<>();
+            for (int k = 0; k < n; k++) {
+                // un code sur quatre reprend celui d'un compte precedent (code commun d'avant la regle)
+                String code = k > 0 && r.nextInt(4) == 0 ? codes.get(r.nextInt(k))
+                        : String.format("%04d", r.nextInt(10_000));
+                String sel = BadgePin.nouveauSel();
+                codes.add(code);
+                lignes.add(new String[] { "U" + k, sel, BadgePin.empreinte(code, sel, IT) });
+            }
+            String essai = r.nextInt(5) == 0 ? String.format("%04d", r.nextInt(10_000)) : codes.get(r.nextInt(n));
+            java.util.List<String> attendu = new java.util.ArrayList<>();
+            for (int k = 0; k < n; k++) {
+                if (codes.get(k).equals(essai)) {
+                    attendu.add("U" + k);
+                }
+            }
+            java.util.List<String> vus = BadgePin.titulaires(essai, lignes, IT);
+            assertEquals(attendu, vus, "jeu " + jeu);
+            uniques += vus.size() == 1 ? 1 : 0;
+            communs += vus.size() > 1 ? 1 : 0;
+            inconnus += vus.isEmpty() ? 1 : 0;
+            // unicite : le code d'un compte est-il pris par un AUTRE compte ?
+            int moi = r.nextInt(n);
+            java.util.List<String[]> autres = new java.util.ArrayList<>(lignes);
+            autres.remove(moi);
+            boolean prisAttendu = false;
+            for (int k = 0; k < n; k++) {
+                prisAttendu |= k != moi && codes.get(k).equals(codes.get(moi));
+            }
+            assertEquals(prisAttendu, !BadgePin.titulaires(codes.get(moi), autres, IT).isEmpty(), "unicite " + jeu);
+            assertTrue(BadgePin.titulaires(null, lignes, IT).isEmpty());
+            assertTrue(BadgePin.titulaires("", lignes, IT).isEmpty());
+            assertTrue(BadgePin.titulaires(codes.get(0) + "0", lignes, IT).isEmpty());
+            assertTrue(BadgePin.titulaires(codes.get(0).substring(1), lignes, IT).isEmpty());
+        }
+        assertTrue(uniques > 100 && communs > 20 && inconnus > 20, uniques + "/" + communs + "/" + inconnus);
+    }
 }

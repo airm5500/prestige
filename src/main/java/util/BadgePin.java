@@ -3,7 +3,9 @@ package util;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -108,6 +110,29 @@ public final class BadgePin {
     /** Comparaison a temps constant ; faux si l'un des elements manque. */
     public static boolean verifier(String pin, String sel, String empreinte) {
         return verifier(pin, sel, empreinte, ITERATIONS);
+    }
+
+    /**
+     * Retour du 03/12 : sans badge, le responsable ne tape que son code PIN ; le code doit donc dire a qui il
+     * appartient. Comptes dont l'empreinte correspond au code tape, parmi les lignes {id, sel, empreinte} : aucun (code
+     * inconnu), un seul (le titulaire) ou plusieurs (code commun, d'avant la regle d'unicite : il n'identifie
+     * personne). Chaque empreinte est verifiee une fois, sans arret au premier trouve (duree egale).
+     */
+    public static List<String> titulaires(String pin, List<String[]> lignes) {
+        return titulaires(pin, lignes, ITERATIONS);
+    }
+
+    static List<String> titulaires(String pin, List<String[]> lignes, int iterations) {
+        List<String> ids = new ArrayList<>();
+        if (pin == null || !pin.matches("[0-9]{4}") || lignes == null) {
+            return ids;
+        }
+        for (String[] l : lignes) {
+            if (verifier(pin, l[1], l[2], iterations)) {
+                ids.add(l[0]);
+            }
+        }
+        return ids;
     }
 
     static boolean verifier(String pin, String sel, String empreinte, int iterations) {

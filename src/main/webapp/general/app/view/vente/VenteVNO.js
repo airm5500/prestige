@@ -1406,12 +1406,13 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                                 {
                                                                     /* approbation au-dela du plafond : une seule ligne, sans fenetre. Retour du 03/12 :
                                                                      * le responsable scanne son badge (code PIN ensuite si le parametre le demande),
-                                                                     * ou tape son identifiant et son code PIN ; plus de mot de passe. Le contenu du
+                                                                     * ou tape son code PIN seul (unique : il dit qui approuve), dans l'un ou l'autre
+                                                                     * champ ; ni identifiant ni mot de passe. Le contenu du
                                                                      * badge porte un secret : champ masque. */
                                                                     xtype: 'container', itemId: 'tmApprobation', hidden: true,
                                                                     layout: {type: 'hbox'}, margin: '0 0 2 0',
                                                                     items: [
-                                                                        {xtype: 'textfield', itemId: 'tmApprobBadge', flex: 3, emptyText: 'Badge du responsable, ou identifiant',
+                                                                        {xtype: 'textfield', itemId: 'tmApprobBadge', flex: 3, emptyText: 'Badge du responsable, ou son code PIN',
                                                                             inputType: 'password', enableKeyEvents: true, margin: '0 4 0 0',
                                                                             inputAttrTpl: 'autocomplete="off"'},
                                                                         {xtype: 'textfield', itemId: 'tmApprobPin', flex: 1, emptyText: 'Code PIN',

@@ -19,8 +19,9 @@ import rest.service.impl.RhBadgeService;
 
 /**
  * Retour du 03/12 : accord d'un responsable par son badge (+ code PIN selon {@code KEY_CONNEXION_BADGE_PIN}) ou par son
- * identifiant et son code PIN, sur le poste du caissier deja connecte. Regles dans {@link TicketMonnaieAccord} ; ici,
- * la lecture des faits, la limite d'essais (comme la connexion, mais sur ses propres compteurs) et la trace.
+ * code PIN seul (unique, il dit a qui il appartient), sur le poste du caissier deja connecte. Regles dans
+ * {@link TicketMonnaieAccord} ; ici, la lecture des faits, la limite d'essais (comme la connexion, mais sur ses propres
+ * compteurs) et la trace.
  * <p>
  * Ni le contenu lu (il porte le secret du badge) ni le code ne sont ecrits, en base ou dans un journal.
  */
@@ -63,9 +64,10 @@ public class TicketMonnaieAccordService {
      * un refus dans une transaction a part ({@link #tracerRefus}), pour qu'il reste meme si la demande est annulee.
      *
      * @param lu
-     *            contenu du badge scanne, ou identifiant tape
+     *            contenu du badge scanne, ou code PIN tape dans le champ du badge (le curseur y est) ; tout autre texte
+     *            est un badge non reconnu (l'identifiant n'est plus accepte)
      * @param pinTape
-     *            code tape (chiffres, ou rangee du haut d'un clavier AZERTY)
+     *            code tape dans le champ du code (chiffres, ou rangee du haut d'un clavier AZERTY)
      * @param memePersonne
      *            message si le responsable est l'operateur
      */
@@ -75,33 +77,39 @@ public class TicketMonnaieAccordService {
         boolean estBadge = badge != null || lecture.startsWith(util.BadgeQr.PREFIXE)
                 || lecture.startsWith(util.BadgeQr.PREFIXE_QWERTY)
                 || lecture.startsWith(util.BadgeQr.PREFIXE_QWERTY_MAJ);
-        String login = badge != null ? badge[1] : estBadge ? "" : lecture;
-        String pin = TicketMonnaieAccord.pin(pinTape);
-        String cle = PREFIXE_LIMITE + StringUtils.left(login, 80),
+        // sans badge : le code PIN seul, tape dans le champ du badge ou dans celui du code
+        String pinLu = estBadge ? null : TicketMonnaieAccord.pin(lecture);
+        boolean pinDansLecture = pinLu != null && pinLu.matches("[0-9]{4}");
+        boolean parPin = !estBadge && (lecture.isEmpty() || pinDansLecture);
+        String pin = pinDansLecture ? pinLu : TicketMonnaieAccord.pin(pinTape);
+        String cle = PREFIXE_LIMITE + (parPin ? "pin@" + StringUtils.trimToEmpty(poste)
+                : "badge:" + StringUtils.left(badge != null ? badge[1] : "", 80)),
                 adresse = PREFIXE_LIMITE + StringUtils.trimToEmpty(poste);
         rest.securite.LimiteConnexion limite = rest.securite.LimiteConnexion.instance();
         boolean pinParametre = rhBadgeService.pinDemande();
         long attente = limite.attenteSecondes(cle, adresse);
         if (attente > 0) {
-            TicketMonnaieAccord.Decision d = TicketMonnaieAccord.decider(estBadge, false, pinParametre, false, null,
-                    false, false, false);
-            return new Essai(new TicketMonnaieAccord.Decision(TicketMonnaieAccord.Motif.TROP_ESSAIS, d.moyen), null,
-                    messageAttente(attente));
+            return new Essai(new TicketMonnaieAccord.Decision(TicketMonnaieAccord.Motif.TROP_ESSAIS,
+                    TicketMonnaieAccord.moyen(parPin, pinParametre)), null, messageAttente(attente));
         }
         String id = null;
-        if (badge != null) {
-            id = rhBadgeService.utilisateurDuBadge(badge[0], badge[1], badge[2]);
-        } else if (!estBadge && !login.isEmpty()) {
-            List<?> l = em
-                    .createNativeQuery("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = ?1 AND str_STATUT = 'enable'")
-                    .setParameter(1, login).getResultList();
-            id = l.size() == 1 ? String.valueOf(l.get(0)) : null;
+        TicketMonnaieAccord.Decision d;
+        if (parPin) {
+            List<String> titulaires = pin == null ? java.util.Collections.emptyList()
+                    : rhBadgeService.titulairesDuPin(pin);
+            id = titulaires.size() == 1 ? titulaires.get(0) : null;
+            d = TicketMonnaieAccord.deciderPin(pin, titulaires.size(), id != null && aLeDroit(id),
+                    id != null && id.equals(operateurId));
+        } else {
+            if (badge != null) {
+                id = rhBadgeService.utilisateurDuBadge(badge[0], badge[1], badge[2]);
+            }
+            boolean reconnu = id != null;
+            boolean defini = reconnu && rhBadgeService.pinDefini(id);
+            boolean juste = defini && pin != null && rhBadgeService.pinJuste(id, pin);
+            d = TicketMonnaieAccord.deciderBadge(reconnu, pinParametre, defini, pin, juste, reconnu && aLeDroit(id),
+                    reconnu && id.equals(operateurId));
         }
-        boolean reconnu = id != null;
-        boolean defini = reconnu && rhBadgeService.pinDefini(id);
-        boolean juste = defini && pin != null && rhBadgeService.pinJuste(id, pin);
-        TicketMonnaieAccord.Decision d = TicketMonnaieAccord.decider(estBadge, reconnu, pinParametre, defini, pin,
-                juste, reconnu && aLeDroit(id), reconnu && id.equals(operateurId));
         String message = TicketMonnaieAccord.message(d, memePersonne);
         if (d.echec()) {
             long bloque = limite.echec(cle, adresse);
@@ -166,6 +174,10 @@ public class TicketMonnaieAccordService {
             return "Badge non reconnu";
         case "IDENTIFIANT_INCONNU":
             return "Identifiant inconnu";
+        case "PIN_INCONNU":
+            return "Code PIN inconnu";
+        case "PIN_PARTAGE":
+            return "Code PIN commun à plusieurs comptes";
         case "PIN_NON_DEFINI":
             return "Code PIN non défini";
         case "PIN_FAUX":

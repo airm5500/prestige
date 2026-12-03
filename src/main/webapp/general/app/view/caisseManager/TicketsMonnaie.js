@@ -7,7 +7,7 @@
  *  - Aucune fenetre : la confirmation se fait dans le bouton (premier clic « Confirmer ... ? », second clic
  *    remboursement), Echap l'annule.
  *  - Au-dela du plafond de remboursement (ou plafond a 0), un responsable approuve dans le volet : son badge (code PIN
- *    ensuite si KEY_CONNEXION_BADGE_PIN le demande), ou son identifiant et son code PIN (retour du 03/12).
+ *    ensuite si KEY_CONNEXION_BADGE_PIN le demande), ou son code PIN seul, unique (retour du 03/12).
  *  - Chaque demande porte une reference (X-Client-Ref) : rejouee apres une reponse perdue, elle rend le resultat deja
  *    enregistre au lieu de rembourser deux fois.
  *  - Le justificatif (nouveau solde) s'imprime a la suite ; « Réimprimer » donne un DUPLICATA.
@@ -19,7 +19,7 @@
  * confirmation dans le bouton ; l'encours affiche est renvoye au serveur, qui refuse s'il a change. Un inventaire valide
  * est fige et se reimprime a l'identique. Une seule date (« au ») : un inventaire est un arrete, pas une periode.
  * Retour du 03/12 : onglet « Accords » (periode Du / Au) : chaque essai d'accord d'un responsable, accepte ou refuse,
- * avec l'operation, le ticket, le montant, l'operateur, le responsable, le moyen (badge, badge + PIN, identifiant + PIN),
+ * avec l'operation, le ticket, le montant, l'operateur, le responsable, le moyen (badge, badge + PIN, code PIN),
  * le motif du refus et le poste.
  */
 Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
@@ -113,7 +113,7 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                             }},
                         {xtype: 'container', itemId: 'tmApprobation', hidden: true, layout: 'hbox', margin: '4 0 4 0', items: [
                                 {xtype: 'textfield', itemId: 'tmApprobBadge', inputType: 'password', fieldLabel: 'Responsable',
-                                    labelWidth: 85, width: 300, emptyText: 'Badge, ou identifiant', inputAttrTpl: 'autocomplete="off"',
+                                    labelWidth: 85, width: 300, emptyText: 'Badge, ou code PIN', inputAttrTpl: 'autocomplete="off"',
                                     listeners: {specialkey: function (f, e) {
                                             me.touche(e);
                                         }}},
@@ -538,9 +538,9 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
             me.message('Le montant dépasse le solde du ticket (' + me.f(t.solde) + ').');
             return;
         }
-        if (me.approbationRequise(m) && !me.down('#tmApprobBadge').getValue()) {
+        if (me.approbationRequise(m) && !me.down('#tmApprobBadge').getValue() && !me.down('#tmApprobPin').getValue()) {
             me.down('#tmApprobation').show();
-            me.message('Au-delà du plafond : un responsable scanne son badge (ou tape son identifiant et son code PIN).');
+            me.message('Au-delà du plafond : un responsable scanne son badge, ou tape son code PIN.');
             me.down('#tmApprobBadge').focus(true, 80);
             return;
         }

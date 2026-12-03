@@ -68,7 +68,7 @@ public class TicketMonnaieService {
     public static final String REFUS_INTROUVABLE = "Ticket monnaie introuvable dans cette pharmacie.";
     public static final String REFUS_CAISSE_REMBOURSEMENT = "Remboursement : votre caisse doit être ouverte.";
     public static final String REFUS_APPROBATION_REMBOURSEMENT = "Remboursement au-delà du plafond : un responsable"
-            + " doit approuver (badge, ou identifiant et code PIN).";
+            + " doit approuver (badge, ou code PIN).";
     public static final String REFUS_APPROBATEUR_OPERATEUR = "Approbation refusée : le responsable ne peut pas être"
             + " la personne qui rembourse.";
     public static final String REFUS_CLE = "Remboursement : référence de la demande absente (X-Client-Ref).";
@@ -81,7 +81,7 @@ public class TicketMonnaieService {
     public static final String REFUS_TYPE_VENTE = "Ticket monnaie : seulement pour une vente au comptant ou assurance.";
     public static final String REFUS_PAYE = "Ticket monnaie : le montant payé doit être égal à la part du client.";
     public static final String REFUS_APPROBATION = "Ticket monnaie au-delà du plafond : un responsable doit approuver"
-            + " (badge, ou identifiant et code PIN).";
+            + " (badge, ou code PIN).";
     public static final String REFUS_APPROBATEUR_CAISSIER = "Approbation refusée : le responsable ne peut pas être"
             + " le caissier de la vente.";
 
@@ -178,7 +178,7 @@ public class TicketMonnaieService {
         }
         TicketMonnaieAccordService.Essai accord = null;
         if (c.approbationRequise) {
-            if (StringUtils.isBlank(approbateurBadge)) {
+            if (StringUtils.isAllBlank(approbateurBadge, approbateurPin)) {
                 throw new Refus(REFUS_APPROBATION, true, c);
             }
             accord = accordService.verifier(approbateurBadge, approbateurPin, caissier.getLgUSERID(), poste,
@@ -648,7 +648,7 @@ public class TicketMonnaieService {
         TicketMonnaieAccordService.Essai accord = null;
         int m = montant.intValue();
         if (rb.approbationRequise) {
-            if (StringUtils.isBlank(approbateurBadge)) {
+            if (StringUtils.isAllBlank(approbateurBadge, approbateurPin)) {
                 return refus(REFUS_APPROBATION_REMBOURSEMENT).put("approbationRequise", true);
             }
             accord = accordService.verifier(approbateurBadge, approbateurPin, user.getLgUSERID(), poste,

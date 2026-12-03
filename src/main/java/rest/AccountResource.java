@@ -214,6 +214,19 @@ public class AccountResource {
         if (refus != null) {
             return Response.ok().entity(json.put("message", refus).toString()).build();
         }
+        // retour du 03/12 : sans badge, le code PIN seul donne un accord ; il doit dire a qui il appartient. Un code
+        // deja pris est refuse, et compte comme un essai manque (pas de recherche des codes des autres)
+        if (rhBadgeService.pinPrisParAutre(tu.getLgUSERID(), pin)) {
+            long bloque = limite.echec(cle, ip);
+            LOG.log(Level.INFO, "Code PIN du badge refuse (deja pris) pour {0}", tu.getStrLOGIN());
+            return Response.ok()
+                    .entity(json
+                            .put("message",
+                                    bloque > 0 ? rest.securite.LimiteConnexion.message(bloque)
+                                            : "Ce code PIN est déjà pris : choisissez-en un autre.")
+                            .toString())
+                    .build();
+        }
         limite.succes(cle, ip);
         rhBadgeService.definirPin(tu.getLgUSERID(), pin);
         LOG.log(Level.INFO, "Code PIN du badge defini par {0}", tu.getStrLOGIN());
