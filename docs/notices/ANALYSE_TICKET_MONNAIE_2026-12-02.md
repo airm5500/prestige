@@ -428,8 +428,20 @@ propositions** (D1, D3 à D9, D11, D14) ; D2, D10, D12 et D13 avaient été tran
   tant que l'officine ne l'active pas. L'exemple chiffré du cahier (ticket de 1 350 F) dépasse donc ce plafond :
   c'est voulu, puisque 1 000 F au moins se rendent en billet. Les tests utilisent des cas sous le plafond (350 F,
   1 000 F tout juste) et au-dessus (1 005 F, 1 350 F).
-- Proposition complémentaire, à valider : un **plafond cumulé par session de caisse** (somme des tickets créés par un
-  caissier entre l'ouverture et la fermeture de sa caisse), avec la même approbation au-delà.
+- **Plafond cumulé par session de caisse (retenu le 03/12)** : somme des tickets créés par un caissier entre
+  l'ouverture et la fermeture de sa caisse ; au-delà, même approbation par un responsable, dans le volet.
+  - Paramètre `KEY_TICKET_MONNAIE_PLAFOND_SESSION`, en FCFA entiers. Absent, invalide ou à 0 : aucune création
+    (même règle que le plafond par ticket). Contrôle serveur, sous verrou, à la clôture de la vente.
+  - Mesure sur capitale (lecture seule, depuis le 01/01/2024, ventes comptant espèces seules, monnaie de 1 000 F au
+    plus ; session approchée par caissier × jour) : 2 210 sessions, en moyenne 55 rendus de monnaie pour
+    19 745 F par session ; 211 sessions sous 5 000 F, 277 de 5 001 à 10 000 F, 767 de 10 001 à 20 000 F, 924 de
+    20 001 à 50 000 F, 31 au-delà (maximum 75 570 F). Ce total est un majorant : un ticket n'est créé que si la
+    pièce manque.
+  - Seuil proposé : **5 000 F** par session, soit environ le quart de la monnaie rendue un jour moyen. Valeur à
+    confirmer par l'utilisateur.
+  - Tests : cumul sous le seuil, seuil tout juste, dépassement par le ticket qui franchit le seuil (approbation
+    exigée), deux caisses ouvertes par deux caissiers (cumuls séparés), nouvelle session (cumul remis à zéro),
+    ticket annulé dans la session (retiré du cumul), appel direct au serveur sans approbation (refus).
 
 **Inventaire des tickets en cours, validé par le contrôleur** (choix de l'utilisateur, 02/12) :
 - **Inventaire des tickets monnaie** : à une date donnée, liste de tous les tickets ouverts (non soldés) avec leur
