@@ -30,6 +30,23 @@ public final class TicketCombine {
         return CREDIT.equals(libelle) || COMPTANT.equals(libelle) ? "*" + libelle + "*" : libelle;
     }
 
+    /**
+     * Retour du 03/12 : montants du ticket combine = montants de l'ecran et de la caisse. Le net est la part client de
+     * toute la vente (assurance + comptant) arrondie comme le net de la caisse ; le comptant est arrondi au multiple de
+     * 5 superieur ({@link rest.service.vente.LigneComptant#arrondi5}) ; la part du client est le reste (net -
+     * comptant). Avant, chaque montant etait arrondi a part au plus proche : comptant 4147 imprime 4145 quand l'ecran
+     * encaissait 4150, net du ticket 6880 au lieu de 6885.
+     *
+     * @return { part du client, comptant }
+     */
+    public static int[] montantsArrondis(int partClientVoExacte, int comptantExact) {
+        int partVo = Math.max(0, partClientVoExacte);
+        int comptant = Math.max(0, comptantExact);
+        int netComptant = rest.service.vente.LigneComptant.arrondi5(comptant);
+        int net = partVo + comptant <= 0 ? 0 : util.NumberUtils.arrondiModuloOfNumber(partVo + comptant, 5);
+        return new int[] { Math.max(0, net - netComptant), netComptant };
+    }
+
     public static boolean libelleEnGras(String libelle) {
         return CREDIT.equals(libelle) || COMPTANT.equals(libelle);
     }
