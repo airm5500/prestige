@@ -78,8 +78,8 @@ Ext.define('testextjs.view.vente.Pending', {
                             scope: this,
                             itemId: 'addBtn',
                             icon: icone('add.png'),
-                            /* retour du 02/12 : bouton plus grand, au battement des champs de l'ecran de vente */
-                            scale: 'medium',
+                            /* retour du 02/12 : bouton plus grand, au battement des champs de l'ecran de vente (vente-theme.css) */
+                            margin: '0 14 0 2',
                             cls: 'ordo-btn-primaire mv-nouvelle-vente'
                         }, {
                             xtype: 'container',

@@ -3872,22 +3872,33 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 /* ============================================================
  * MENU VENTE : bouton « Nouvelle vente » (retour du 02/12)
  * Plus grand et entoure du meme battement que les champs de
- * l'ecran de vente (vp-bouton-beat), en continu.
+ * l'ecran de vente (vp-bouton-beat), en continu. Selecteurs
+ * renforces : ils passent devant .ordo-btn-primaire de la barre.
+ * La barre laisse deborder le halo (sinon il est coupe).
  * ============================================================ */
-.mv-barre .mv-nouvelle-vente {
+.x-toolbar.mv-barre,
+.x-toolbar.mv-barre > .x-box-inner,
+.x-toolbar.mv-barre > .x-box-inner > .x-box-target {
+    overflow: visible !important;
+}
+
+.theme-liste .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente,
+.x-toolbar.mv-barre .x-btn.mv-nouvelle-vente {
     border: 2px solid #0de9ca !important;
-    border-radius: 6px;
+    border-radius: 6px !important;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
     animation: vp-bouton-beat 1.4s ease-out infinite;
 }
 
-.mv-barre .mv-nouvelle-vente .x-btn-inner {
-    font-size: 14px;
-    font-weight: 700;
-    padding: 0 10px;
+.theme-liste .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente .x-btn-inner,
+.x-toolbar.mv-barre .x-btn.mv-nouvelle-vente .x-btn-inner {
+    font-size: 14px !important;
+    font-weight: 700 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .mv-barre .mv-nouvelle-vente {
+    .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente {
         animation: none;
         box-shadow: 0 0 0 4px rgba(13, 233, 202, .55);
     }
