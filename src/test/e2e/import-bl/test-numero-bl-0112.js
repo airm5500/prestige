@@ -274,6 +274,7 @@ process.on('unhandledRejection', (e) => console.log('attente abandonnée : ' + S
     const enregistrerBl = async (ref, montant) => {
       const saisir = async (id, v) => { await p.locator('#' + id + '-inputEl').click(); await p.locator('#' + id + '-inputEl').fill(''); await p.keyboard.type(v, { delay: 10 }); };
       if (ref !== null) { await saisir('str_REF_LIVRAISON', ref); }
+      /* plan du 03/12, point 9c : la date du BL est vide a l'ouverture, elle se saisit */ { const j = new Date(), jour = String(j.getDate()).padStart(2, '0') + '/' + String(j.getMonth() + 1).padStart(2, '0') + '/' + j.getFullYear(); await saisir('dt_DATE_LIVRAISON', jour); }
       await saisir('int_MHT', String(montant)); await saisir('int_TVA', '0');
       const rep = p.waitForResponse((r) => r.url().includes('commande/creerbl'), { timeout: 60000 });
       await p.locator('#fenetreCreerBl').getByText('Enregistrer', { exact: true }).click();

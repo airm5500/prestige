@@ -232,6 +232,7 @@ const lotsTexte = (lots) => lots.map((x) => x.numeroLot + ':' + x.datePeremption
     await p.waitForFunction(() => { const c = Ext.getCmp('str_REF_LIVRAISON'); return c && c.isVisible(); }, null, { timeout: 20000 });
     await p.waitForTimeout(500);
     await p.fill('#' + await p.evaluate(() => Ext.getCmp('str_REF_LIVRAISON').inputEl.dom.id), REF_BL);
+    /* plan du 03/12, point 9c : la date du BL est vide a l'ouverture, elle se saisit */ { const j = new Date(), jour = String(j.getDate()).padStart(2, '0') + '/' + String(j.getMonth() + 1).padStart(2, '0') + '/' + j.getFullYear(); await p.fill('#' + await p.evaluate(() => Ext.getCmp('dt_DATE_LIVRAISON').inputEl.dom.id), jour); }
     await p.fill('#' + await p.evaluate(() => Ext.getCmp('int_MHT').inputEl.dom.id), '1000');
     await p.fill('#' + await p.evaluate(() => Ext.getCmp('int_TVA').inputEl.dom.id), '0');
     await p.evaluate(() => { Ext.getCmp('str_REF_LIVRAISON').up('window').down('button[text=Enregistrer]').getEl().dom.id = 'e2e-enregistrer-bl'; });

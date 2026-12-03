@@ -51,7 +51,7 @@ function poser() {
   /* 3 produits au-dessus du seuil (écarts différents), répartis sur les pages ; les autres sous un seuil très haut */
   l.forEach((x, i) => C.exec(`UPDATE t_famille SET int_SEUIL_MIN = ${[2, 13, 24].includes(i) ? x.r - 1 - i % 4 : 100000} WHERE lg_FAMILLE_ID = '${x.id}'`));
   const grossiste = q('SELECT lg_GROSSISTE_ID FROM t_grossiste LIMIT 1');
-  C.exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('${SUGG}', '${REF}', '${grossiste}', 'is_Process', NOW(), NOW())`);
+  C.exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('${SUGG}', '${REF}', '${grossiste}', 'auto', NOW(), NOW())`); /* plan du 03/12 (points 8 et 17) : la question ne vaut que pour une suggestion automatique */
   l.forEach((x, i) => C.exec('INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE,'
     + ` int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg) VALUES ('${MARQUE}L${String(i).padStart(2, '0')}', '${SUGG}', '${grossiste}', '${x.id}', ${i % 5 + 1}, 100, 150, 100, NOW(), NOW(), 'is_Process', 0)`));
   return null;

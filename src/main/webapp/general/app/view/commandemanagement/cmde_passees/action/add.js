@@ -17,7 +17,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
     requires: [
         'Ext.form.*',
         'Ext.window.Window',
-        'testextjs.view.commandemanagement.order.EnvoiPharmaMl'
+        'testextjs.view.commandemanagement.order.EnvoiPharmaMl',
+        'testextjs.view.commandemanagement.cmde_passees.MontantBl'
     ],
     config: {
         odatasource: '',
@@ -101,6 +102,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             name: 'str_REF_LIVRAISON',
                             allowBlank: false,
                             id: 'str_REF_LIVRAISON',
+                            enableKeyEvents: true,
                             /* la question ne vaut que pour le numero affiche : elle s'efface s'il change vraiment
                                (un « change » tardif de la meme valeur arrive apres la reponse) */
                             listeners: {change: function (champ, valeur) {
@@ -129,7 +131,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             allowBlank: true,
                             maxLength: 20,
                             enforceMaxLength: true,
-                            maskRe: /[A-Za-z0-9 .\/-]/
+                            maskRe: /[A-Za-z0-9 .\/-]/,
+                            enableKeyEvents: true
                         },
                         {
                             xtype: 'datefield',
@@ -138,9 +141,12 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             id: 'dt_DATE_LIVRAISON',
                             submitFormat: 'Y-m-d',
                             allowBlank: false,
+                            blankText: 'La date du BL est obligatoire',
+                            /* plan du 03/12, point 9c : vide a l'ouverture (la date du jour affichee d'office n'etait
+                               pas toujours corrigee) ; sa saisie est obligatoire */
+                            emptyText: 'jj/mm/aaaa',
                             maxValue: new Date(),
-                            value: new Date()
-
+                            enableKeyEvents: true
                         },
                         {
                             fieldLabel: 'Montant Hors Taxe',
@@ -149,7 +155,11 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             allowBlank: false,
                             id: 'int_MHT',
                             maskRe: /[0-9.]/,
-                            minValue: 0
+                            minValue: 0,
+                            enableKeyEvents: true,
+                            listeners: {change: function () {
+                                    Me.afficherTtc();
+                                }}
                         },
                         {
                             fieldLabel: 'Montant TVA',
@@ -158,7 +168,19 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             allowBlank: false,
                             id: 'int_TVA',
                             maskRe: /[0-9.]/,
-                            minValue: 0
+                            minValue: 0,
+                            enableKeyEvents: true,
+                            listeners: {change: function () {
+                                    Me.afficherTtc();
+                                }}
+                        },
+                        /* plan du 03/12, point 9c : montant TTC (HT + TVA saisis), comme le serveur l'enregistre */
+                        {
+                            xtype: 'displayfield',
+                            fieldLabel: 'Montant TTC',
+                            id: 'int_TTC_BL',
+                            cls: 'bl-ttc-champ',
+                            value: '0 F CFA'
                         }
                     ]
                 }]
@@ -181,12 +203,17 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
 
         //Initialisation des valeur
 
+        Me.afficherTtc();
+
         var win = new Ext.window.Window({
             id: 'fenetreCreerBl',
+            /* plan du 03/12, point 9a : la fenetre est modale */
+            modal: true,
+            defaultFocus: 'str_REF_LIVRAISON',
             autoShow: true,
             title: this.getTitre(),
             width: 500,
-            height: 320,
+            height: 350,
             minWidth: 300,
             minHeight: 200,
             layout: 'fit',
@@ -207,7 +234,44 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         if (Omode == "create") {
             Me.chargerBlv(idOrder, win);
         }
+        Me.brancherEntree(win);
+        /* plan du 03/12, point 9c : le curseur est dans le numero de BL a l'ouverture */
+        Ext.getCmp('str_REF_LIVRAISON').focus(true, 150);
 
+    },
+
+    /** Plan du 03/12, point 9c : champ bleu « Montant TTC » = HT + TVA saisis. */
+    afficherTtc: function () {
+        var champ = Ext.getCmp('int_TTC_BL'), ht = Ext.getCmp('int_MHT'), tva = Ext.getCmp('int_TVA');
+        if (champ && ht && tva) {
+            champ.setValue(testextjs.view.commandemanagement.cmde_passees.MontantBl.libelle(ht.getValue(), tva.getValue()));
+        }
+    },
+
+    /**
+     * Plan du 03/12, point 9c : Entree passe au champ suivant (numero, sequence, date, HT, TVA), puis au bouton
+     * « Enregistrer » ; Entree sur le bouton l'actionne. Calendrier ouvert : Entree y choisit la date, sans avancer.
+     */
+    brancherEntree: function (win) {
+        var ordre = ['str_REF_LIVRAISON', 'str_SEQ_CLIENT', 'dt_DATE_LIVRAISON', 'int_MHT', 'int_TVA'];
+        Ext.each(ordre, function (id, i) {
+            var champ = Ext.getCmp(id);
+            if (!champ) {
+                return;
+            }
+            champ.on('specialkey', function (f, e) {
+                if (e.getKey() !== e.ENTER || (f.isExpanded === true)) {
+                    return;
+                }
+                e.stopEvent();
+                var suivant = i + 1 < ordre.length ? Ext.getCmp(ordre[i + 1]) : null;
+                if (suivant) {
+                    suivant.focus(true, 10);
+                } else {
+                    win.down('#btnEnregistrerBl').focus(false, 10);
+                }
+            });
+        });
     },
 
     /** Retours du 08/10 (11) : BLV recus pour cette commande ; le premier rattache pre-remplit la saisie. */
@@ -294,6 +358,13 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         //var int_HTTC = Ext.getCmp('int_HTTC').getValue();
 
         //  alert("str_REF_LIVRAISON "+str_REF_LIVRAISON);
+        /* plan du 03/12, point 9c : la date du BL est obligatoire ; rappel dans le champ, curseur dessus */
+        var champDate = Ext.getCmp('dt_DATE_LIVRAISON');
+        if (str_REF_LIVRAISON !== "" && !champDate.getValue()) {
+            champDate.markInvalid('La date du BL est obligatoire');
+            champDate.focus(true, 10);
+            return;
+        }
         if (str_REF_LIVRAISON === "" || dt_DATE_LIVRAISON === "" || int_MHT === "" || int_TVA === "") {
             Ext.MessageBox.alert('VALIDATION', 'Veuillez renseigner les champs vides svp!');
             return;

@@ -149,7 +149,8 @@ public interface SuggestionService {
 
     /**
      * Plan du 21/11, point 4.1 : nombre de lignes que « Nettoyer la suggestion » retirerait maintenant (meme regle),
-     * sans rien retirer. Sert au bandeau de la suggestion ouverte.
+     * sans rien retirer. Sert au bandeau de la suggestion ouverte. Plan du 03/12 (points 8 et 17) : 0 pour une
+     * suggestion qui n'est pas automatique.
      */
     int compterANettoyer(String suggestionId, TUser tUser);
 

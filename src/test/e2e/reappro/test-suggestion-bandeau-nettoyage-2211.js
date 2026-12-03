@@ -57,7 +57,7 @@ function poser() {
     + ' INSERT INTO t_type_stock_famille (lg_TYPE_STOCK_FAMILLE_ID, lg_FAMILLE_ID, lg_TYPE_STOCK_ID, lg_EMPLACEMENT_ID, str_NAME, str_DESCRIPTION, dt_CREATED, dt_UPDATED, str_STATUT, int_NUMBER)'
     + ` VALUES ('${MARQUE}T${i}', '${x.id}', '2', '1', 'E2E', 'E2E', NOW(), NOW(), 'enable', ${i === 0 ? 10 : 2})`));
   const grossiste = q('SELECT lg_GROSSISTE_ID FROM t_grossiste LIMIT 1');
-  C.exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('${SUGG}', '${REF}', '${grossiste}', 'is_Process', NOW(), NOW())`);
+  C.exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('${SUGG}', '${REF}', '${grossiste}', 'auto', NOW(), NOW())`); /* plan du 03/12 (points 8 et 17) : la question ne vaut que pour une suggestion automatique */
   l.forEach((x, i) => C.exec('INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE,'
     + ` int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg) VALUES ('${MARQUE}L${i}', '${SUGG}', '${grossiste}', '${x.id}', ${i + 2}, 100, 150, 100, NOW(), NOW(), 'is_Process', 0)`));
   return null;

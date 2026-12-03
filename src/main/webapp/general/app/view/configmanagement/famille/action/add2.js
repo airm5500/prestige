@@ -248,7 +248,8 @@ Ext.define('testextjs.view.configmanagement.famille.action.add2', {
                             store: store_codetva,
                             valueField: 'lg_CODE_TVA_ID',
                             displayField: 'str_NAME',
-                            typeAhead: true,
+                            /* plan du 03/12, point 9d : la TVA se choisit dans la liste, sans saisie au clavier */
+                            editable: false,
                             allowBlank: false,
                             queryMode: 'remote',
                             emptyText: 'Choisir un code TVA...'
@@ -532,11 +533,11 @@ Ext.define('testextjs.view.configmanagement.famille.action.add2', {
                             Ext.getCmp('str_NAME').setValue(str_DESCRIPTION);
                             Ext.getCmp('str_NAME').getStore().reload();
                             Ext.getCmp('lg_FAMILLE_ID_VENTE').setValue(object.ref);
-                            Ext.MessageBox.alert('Confirmation', object.errors,
-                                function () {
-                                    Ext.getCmp('int_QUANTITE').focus();
-                                    Ext.getCmp('int_QUANTITE').selectText(0, 1);
-                                });
+                            /* plan du 03/12, point 9b : plus de « Opération effectuée avec succès » ; seule une erreur
+                               est signalee. Le curseur va directement dans la quantite. */
+                            Ext.getCmp('int_QUANTITE').focus(false, 50, function () {
+                                Ext.getCmp('int_QUANTITE').selectText(0, 1);
+                            });
                             /* « Me_Window = Oview » etait un rattrapage : la globale de l'ecran
                                de commande se perdait pendant la creation, on la remettait ici.
                                Mais « Oview » est elle-meme une globale, posee par plus de cent

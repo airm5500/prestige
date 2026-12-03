@@ -200,6 +200,7 @@ const donnerRole = (r) => exec(`UPDATE t_role_user SET lg_ROLE_ID = '${r}' WHERE
     /* ref null : le numero propose par l'ecran ; sans proposition (ancien code), une reference du test pour aller au bout */
     if (ref === null && !(await p.evaluate(() => Ext.getCmp('str_REF_LIVRAISON').getValue()))) { ref = 'E2E' + T + Math.floor(Math.random() * 1000); }
     if (ref !== null) { await saisir('str_REF_LIVRAISON', ref); }
+    /* plan du 03/12, point 9c : la date du BL est vide a l'ouverture, elle se saisit */ { const j = new Date(), jour = String(j.getDate()).padStart(2, '0') + '/' + String(j.getMonth() + 1).padStart(2, '0') + '/' + j.getFullYear(); await saisir('dt_DATE_LIVRAISON', jour); }
     await saisir('int_MHT', String(ht)); await saisir('int_TVA', '0');
     const rep = p.waitForResponse((r) => r.url().includes('commande/creerbl'), { timeout: 60000 });
     await p.locator('#fenetreCreerBl').getByText('Enregistrer', { exact: true }).click();

@@ -2549,6 +2549,14 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public int compterANettoyer(String suggestionId, TUser tUser) {
+        /*
+         * Plan du 03/12, points 8 et 17 : la question « Nettoyer la suggestion ? » ne vaut que pour une suggestion
+         * automatique (statut « auto ») ; une suggestion creee ou retouchee par l'utilisateur n'est jamais proposee.
+         */
+        TSuggestionOrder suggestion = em.find(TSuggestionOrder.class, suggestionId);
+        if (suggestion == null || !STATUT_AUTO.equals(suggestion.getStrSTATUT())) {
+            return 0;
+        }
         return supprimerLigneSuggestion(suggestionId, tUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).size();
     }
 
