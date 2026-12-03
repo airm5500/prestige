@@ -13,7 +13,8 @@ Base analysée : `origin/integration/recette-2026-10-29`, tête `b3e3fcfc5`, bra
 >   - vente assurance dont la part client est payée uniquement en espèces (y compris la vente comptant liée).
 >
 >   Jamais de ticket sur une vente mixte (espèces + mobile), ni sur un chèque, une carte, un virement ou un différé.
-> - **Utilisation en règlement** (décision du 02/12 : « espèces ou un autre mode, si aucune régression attendue ») :
+> - **Utilisation en règlement** (décision du 02/12 : « espèces ou un autre mode, si aucune régression attendue » ; confirmée le 03/12 après
+>   exposé du risque sur les modes carte, chèque, virement et mobile) :
 >   - autorisé : ticket seul ; ticket + espèces ; ticket + **un** autre mode (mobile money, carte, chèque, virement),
 >     ce second mode valant alors net − ticket ;
 >   - exclu, parce qu'une régression serait à craindre :
@@ -659,7 +660,7 @@ Règles communes à tous les lots :
   - utilisation partielle et totale ;
   - crédit supérieur à l'achat ;
   - plusieurs tickets ;
-  - ticket seul ; ticket + espèces ; ticket + Wave ; ticket + carte (le second mode vaut net − ticket, et le
+  - ticket seul ; ticket + espèces ; ticket + Wave ; ticket + carte ; ticket + chèque ; ticket + virement (le second mode vaut net − ticket, et le
     rapprochement Z / balance / billetage range chaque part dans son mode) ;
   - refus (écran et appel direct) : ticket + espèces + mobile, ticket + différé, ticket + devise, ticket sur une vente
     déjà payée par l'application mobile ;
