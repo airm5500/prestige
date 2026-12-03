@@ -18,6 +18,8 @@ const C = require('./commun');
 const { ok, q, exec, A } = C;
 
 const arrondi5 = (v) => (v <= 0 ? 0 : (v % 5 === 0 ? v : v + (5 - (v % 5))));
+/* arrondi du net de la caisse (au plus proche : dernier chiffre modulo 5 <= 2 vers le bas) */
+const proche5 = (v) => { if (v <= 0) { return 0; } const t = (v % 10) % 5; return t <= 2 ? v - t : v - t + 5; };
 
 (async () => {
   A.parametre('KEY_LIGNE_COMPTANT_VO', '1');
@@ -98,8 +100,10 @@ const arrondi5 = (v) => (v <= 0 ? 0 : (v % 5 === 0 ? v : v + (5 - (v % 5))));
     ok('Base = écran : vente assurance = lignes 1 et 3 (2 × prix, 3 × prix), vente comptant = ligne 2 (1 × prix)',
       lignesVo === P[0].id + '/2/' + P[0].pu + '/' + 2 * P[0].pu + ',' + P[2].id + '/3/' + P[2].pu + '/' + 3 * P[2].pu
       && lignesVno === P[1].id + '/1/' + P[1].pu + '/' + P[1].pu, lignesVo + ' || ' + lignesVno);
-    ok('Base = écran : part de l\'organisme, part client (arrondie à 5) et comptant en base = rail affiché avant la clôture',
-      partTpBase === rail.montantTp && arrondi5(vo.partClient) === rail.partClient.valeur && arrondi5(vno.prix - vno.remise) === rail.comptant.valeur
+    /* retour du 03/12 : l'ecran arrondit le net de toute la vente, puis part client = net - comptant */
+    ok('Base = écran : part de l’organisme ; net = part assurance + comptant en base arrondis ; comptant arrondi ; part client = net − comptant',
+      partTpBase === rail.montantTp && proche5(vo.partClient + vno.prix - vno.remise) === rail.net.valeur
+      && arrondi5(vno.prix - vno.remise) === rail.comptant.valeur && rail.net.valeur - rail.comptant.valeur === rail.partClient.valeur
       && vo.prix === totalAssurance && vno.prix === totalComptant, JSON.stringify({ partTpBase, vo, vno, rail }));
     const mvtVo = C.mouvements(venteId).split('/'), mvtVno = C.mouvements(vnoId).split('/');
     ok('Base : mouvement de caisse de chaque vente = part client / comptant affichés (montant payé)',

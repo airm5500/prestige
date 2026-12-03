@@ -1053,11 +1053,13 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             e.tiersPayants = tps;
             e.totalVo = vo.getIntPRICE() == null ? 0 : vo.getIntPRICE();
             e.remiseVo = vo.getIntPRICEREMISE() == null ? 0 : vo.getIntPRICEREMISE();
-            e.partClientVo = DateConverter
-                    .arrondiModuloOfNumber(Math.max(0, vo.getIntCUSTPART() == null ? 0 : vo.getIntCUSTPART()), 5);
             e.totalVno = vno.getIntPRICE() == null ? 0 : vno.getIntPRICE();
             e.remiseVno = vno.getIntPRICEREMISE() == null ? 0 : vno.getIntPRICEREMISE();
-            e.netVno = DateConverter.arrondiModuloOfNumber(Math.max(0, e.totalVno - e.remiseVno), 5);
+            /* retour du 03/12 : part du client et comptant = ceux de l'ecran et de la caisse (TicketCombine) */
+            int[] montants = TicketCombine.montantsArrondis(vo.getIntCUSTPART() == null ? 0 : vo.getIntCUSTPART(),
+                    e.totalVno - e.remiseVno);
+            e.partClientVo = montants[0];
+            e.netVno = montants[1];
             TClient c = vo.getClient();
             TAyantDroit ad = vo.getAyantDroit();
             e.assure = ad != null ? ad.getStrFIRSTNAME() + " " + ad.getStrLASTNAME()
