@@ -493,6 +493,8 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                             xtype: 'gridpanel',
                             itemId: 'gridpanelDciID',
                             margin: '0 0 5 0',
+                            /* retour du 03/12 (VENTE_EFFET_CHARGEMENT hors « actuel ») : pas de voile pendant la lecture des DCI */
+                            viewConfig: {loadMask: !this.effetDiscret},
                             store: store_dci_famille,
                             /* retours du 06/10 (4) : hauteur ajustee a la fenetre (voir ajusterDci), jamais moins de 230 */
                             height: 230,

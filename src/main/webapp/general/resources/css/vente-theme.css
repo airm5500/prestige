@@ -3854,3 +3854,71 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
    utilisateur, poste, cause et bouton de reprise passent a la ligne */
 .vcs-ecran .vcs-retour .x-grid-cell-inner { white-space: normal; }
 .vcs-ecran .vcs-reprendre { white-space: normal; max-width: 100%; }
+
+/*
+ * Demande du 02/12 (VENTE_EFFET_CHARGEMENT a « simple » ou « mieux ») : attente discrete pendant l'ajout d'un produit
+ * ou la cloture, a la place de la boite « En cours de traitement » : le champ ou le bouton concerne palpite doucement.
+ */
+@keyframes vpAttente {
+    from { opacity: 1; }
+    to { opacity: .5; }
+}
+.vp-attente .x-form-field,
+.vp-attente.x-btn {
+    animation: vpAttente .6s ease-in-out infinite alternate;
+    cursor: progress !important;
+}
+
+/* ============================================================
+ * MENU VENTE : bouton « Nouvelle vente » (retour du 02/12)
+ * Plus grand et entoure du meme battement que les champs de
+ * l'ecran de vente (vp-bouton-beat), en continu. Selecteurs
+ * renforces : ils passent devant .ordo-btn-primaire de la barre.
+ * La barre laisse deborder le halo (sinon il est coupe).
+ * ============================================================ */
+.x-toolbar.mv-barre,
+.x-toolbar.mv-barre > .x-box-inner,
+.x-toolbar.mv-barre > .x-box-inner > .x-box-target {
+    overflow: visible !important;
+}
+
+.theme-liste .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente,
+.x-toolbar.mv-barre .x-btn.mv-nouvelle-vente {
+    border: 2px solid #0de9ca !important;
+    border-radius: 6px !important;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    animation: vp-bouton-beat 1.4s ease-out infinite;
+}
+
+.theme-liste .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente .x-btn-inner,
+.x-toolbar.mv-barre .x-btn.mv-nouvelle-vente .x-btn-inner {
+    font-size: 14px !important;
+    font-weight: 700 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente {
+        animation: none;
+        box-shadow: 0 0 0 4px rgba(13, 233, 202, .55);
+    }
+}
+
+/* Retour du 03/12 (VENTE_EFFET_CHARGEMENT a « simple » ou « mieux ») : grille de la vente pendant une modification de
+ * ligne, liste des fiches articles pendant une recherche ou l'ouverture d'une fiche : les lignes palpitent doucement,
+ * sans voile qui cache la liste. */
+.vp-attente.x-grid .x-grid-body,
+.vp-attente-liste .x-grid-body {
+    animation: vpAttente .6s ease-in-out infinite alternate;
+    cursor: progress !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vp-attente .x-form-field,
+    .vp-attente.x-btn,
+    .vp-attente.x-grid .x-grid-body,
+    .vp-attente-liste .x-grid-body {
+        animation: none;
+        opacity: .7;
+    }
+}

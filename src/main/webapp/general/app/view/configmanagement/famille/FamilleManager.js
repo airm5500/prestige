@@ -235,6 +235,18 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
     cls: 'vp-focus-zone',
     initComponent: function () {
         Me_Workflow = this;
+        /* parametre VENTE_EFFET_CHARGEMENT (retour du 03/12) : hors « actuel », ni voile sur la liste pendant une
+         * recherche, ni masque a l'ouverture d'une fiche ; un signe discret a la place */
+        this.effetChargement = null;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/VENTE_EFFET_CHARGEMENT',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                if (Me_Workflow && !Me_Workflow.isDestroyed) {
+                    Me_Workflow.effetChargement = r.success === true ? String(r.data || '').trim().toLowerCase() : null;
+                }
+            }
+        });
         lg_EMPLACEMENT_ID = loadEmplacement();
         let itemsPerPage = 20;
         
@@ -1794,7 +1806,12 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
             return;
         }
         self.chargementModification = true;
-        self.setLoading('Chargement de l\'article...');
+        const discret = self.modeEffet && self.modeEffet() !== 'actuel';
+        if (discret) {
+            self.addCls('vp-attente-liste');
+        } else {
+            self.setLoading('Chargement de l\'article...');
+        }
         Ext.Ajax.request({
             method: 'GET',
             headers: {'Content-Type': 'application/json'},
@@ -1803,7 +1820,11 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
             callback: function () {
                 self.chargementModification = false;
                 if (!self.isDestroyed) {
-                    self.setLoading(false);
+                    if (discret) {
+                        self.removeCls('vp-attente-liste');
+                    } else {
+                        self.setLoading(false);
+                    }
                 }
             },
             success: function (response, options) {
@@ -1821,6 +1842,7 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                     mode: "update",
                     type: "famillemanager",
                     titre: "Modification Article [" + rec.get('str_DESCRIPTION') + "]",
+                    effetDiscret: discret,
                     
                     listeners: {
                         close: function() {
@@ -2156,6 +2178,11 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
         };
     },
 
+    /* « actuel », « simple » ou « mieux » (defaut, comme l'ecran de vente) */
+    modeEffet: function () {
+        const m = this.effetChargement;
+        return (m === 'actuel' || m === 'simple') ? m : 'mieux';
+    },
     onRechClick: function (selectionner) {
         if (!Me_Workflow || Me_Workflow.isDestroyed) {
             return;
@@ -2171,8 +2198,22 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
         // lenteurs d'appaul (12/11) : critères de la dernière liste demandée ; la pause de frappe qui suit la touche
         // Entrée ne recalcule pas la même liste une seconde fois (voir le listener change du champ)
         Me_Workflow.derniereRecherche = Ext.encode(params);
+        const voile = Me_Workflow.modeEffet() !== 'actuel' && Me_Workflow.getView ? Me_Workflow.getView().loadMask : null;
+        const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
+        if (voileCoupe) {
+            voile.disabled = true;
+            Me_Workflow.addCls('vp-attente-liste');
+        }
         Me_Workflow.getStore().loadPage(1, {
-            params: params
+            params: params,
+            callback: function () {
+                if (voileCoupe) {
+                    voile.disabled = false;
+                    if (!Me_Workflow.isDestroyed) {
+                        Me_Workflow.removeCls('vp-attente-liste');
+                    }
+                }
+            }
         });
 
         // selectionner === false : recherche partie pendant la frappe (pause) ; on rend le
