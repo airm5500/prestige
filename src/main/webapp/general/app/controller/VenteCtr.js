@@ -763,7 +763,27 @@ Ext.define('testextjs.controller.VenteCtr', {
                     'doventemanager #contenu #montantRecu': {
                         change: this.montantRecuChangeListener,
                         specialkey: this.onMontantRecuVnoKey,
+                        keydown: this.onMontantRecuToucheFonction,
                         focus: this.montantRecuFocus
+                    },
+                    'doventemanager #contenu #tmOuvrir': {
+                        click: this.ouvrirTicketMonnaie
+                    },
+                    'doventemanager #contenu #tmRemis': {
+                        change: this.majTicketMonnaie,
+                        specialkey: this.onTicketMonnaieKey
+                    },
+                    'doventemanager #contenu #tmTout': {
+                        click: this.toutConserverEnTicket
+                    },
+                    'doventemanager #contenu #tmAnnuler': {
+                        click: this.annulerTicketMonnaie
+                    },
+                    'doventemanager #contenu #tmApprobLogin': {
+                        specialkey: this.onTicketMonnaieKey
+                    },
+                    'doventemanager #contenu #tmApprobMdp': {
+                        specialkey: this.onTicketMonnaieKey
                     },
                     'doventemanager #contenu #btnExtraMode': {
                         click: this.onBtnExtraModeClick
@@ -1031,6 +1051,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.checkParamLectureGs1();
         me.checkParamPrixRefCaisse();
         me.checkParamLigneComptant();
+        me.checkParamTicketMonnaie();
 
     },
     /*
@@ -2023,6 +2044,16 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
 
     },
+    /* Ticket monnaie : F7 dans MONTANT RECU ouvre le volet « Monnaie manquante ». Les touches de fonction ne passent
+     * pas par specialkey (ExtJS 4) : elles sont lues au keydown. */
+    onMontantRecuToucheFonction: function (field, e) {
+        const me = this;
+        if (e.getKey() === e.F7) {
+            e.stopEvent();
+            me.montantRecuChangeListener(field, field.getValue());
+            me.ouvrirTicketMonnaie();
+        }
+    },
     onSpecialSpecialKey: function (field, e, options) {
         if (e.getKey() === e.ENTER) {
             const me = this;
@@ -2773,6 +2804,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "data": data,
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
+            const remisTicket = me.paramTicketMonnaie(param);
+            if (remisTicket === false) {
+                return false;
+            }
+            if (remisTicket !== null) {
+                montantRemis = remisTicket;
+            }
             if (me.getExtraModeReglementId()) {
                 if (Ext.isEmpty(client)) {
                     Ext.MessageBox.show({
@@ -2848,10 +2886,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                 progress.hide();
                 if (result.success) {
                     apresSucces();
+                    me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                 } else {
                     let codeError = result.codeError;
                     //il faut ajouter un medecin à la vente 
-                    if (codeError === 'SANS_CHANGEMENT') {
+                    if (result.ticketMonnaieRefuse && me.ticketMonnaieOuvert()) {
+                        me.refusTicketMonnaie(result);
+                    } else if (codeError === 'SANS_CHANGEMENT') {
                         me.retourSansChangement(result.msg);
                     } else if (codeError === 1) {
                         // Vente ordonnanciere : client puis medecin, sur un seul ecran (retour du 08/09).
@@ -3370,8 +3411,195 @@ Ext.define('testextjs.controller.VenteCtr', {
             }
 
         }
+        me.majVoletTicketMonnaie(typeRegle, monnais);
     }
     ,
+    /* ---------------------------------------------------------------- ticket monnaie (lot 3)
+     * Lecture unique du parametre a l'ouverture de l'ecran : la vente ordinaire n'envoie aucune requete de plus. Le
+     * serveur refait tous les controles (parametre, especes seules, plafonds, approbation). */
+    checkParamTicketMonnaie: function () {
+        const me = this;
+        me.ticketMonnaieActif = false;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_CREATION_ACTIF',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.ticketMonnaieActif = r.success === true && String(r.data).trim() === '1';
+            }
+        });
+    },
+    tmCmp: function (itemId) {
+        return Ext.ComponentQuery.query('doventemanager #contenu #' + itemId)[0];
+    },
+    ticketMonnaieOuvert: function () {
+        const p = this.tmCmp('tmPanneau');
+        return !!(p && !p.hidden && this.tmCmp('ticketMonnaieVolet') && !this.tmCmp('ticketMonnaieVolet').hidden);
+    },
+    /* Le bouton « Monnaie manquante... » n'apparait qu'en especes seules, au comptant, avec de la monnaie a rendre. */
+    majVoletTicketMonnaie: function (typeRegle, monnaie) {
+        const me = this, volet = me.tmCmp('ticketMonnaieVolet');
+        if (!volet) {
+            return;
+        }
+        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+        const possible = me.ticketMonnaieActif === true && String(typeRegle) === '1' && !me.getExtraModeReglementId()
+                && typeVente === '1' && monnaie > 0;
+        me.ticketMonnaieDue = possible ? monnaie : 0;
+        if (!possible) {
+            me.fermerTicketMonnaie();
+            volet.hide();
+            return;
+        }
+        volet.show();
+        if (me.ticketMonnaieOuvert()) {
+            me.tmCmp('tmDue').setValue(monnaie);
+            me.majTicketMonnaie();
+        }
+    },
+    /* Ouverture : la part en billets de 1 000 se rend toujours, le ticket ne garde que les pieces (analyse §5 bis). */
+    ouvrirTicketMonnaie: function () {
+        const me = this, volet = me.tmCmp('ticketMonnaieVolet');
+        if (!volet || volet.hidden || !(me.ticketMonnaieDue > 0)) {
+            return;
+        }
+        const due = me.ticketMonnaieDue;
+        me.tmCmp('tmPanneau').show();
+        me.tmCmp('tmOuvrir').hide();
+        me.masquerPourTicketMonnaie(true);
+        me.tmCmp('tmDue').setValue(due);
+        me.tmCmp('tmRemis').setValue(Math.floor(due / 1000) * 1000);
+        me.majTicketMonnaie();
+        me.tmCmp('tmRemis').focus(true, 50);
+    },
+    toutConserverEnTicket: function () {
+        const me = this;
+        me.tmCmp('tmRemis').setValue(0);
+        me.tmCmp('tmRemis').focus(true, 50);
+    },
+    /* Ticket = due - remis, en direct ; le bouton porte la confirmation : « Valider vente + ticket 350 F ». */
+    majTicketMonnaie: function () {
+        const me = this;
+        if (!me.ticketMonnaieOuvert()) {
+            return;
+        }
+        const due = me.ticketMonnaieDue || 0;
+        const remis = parseInt(me.tmCmp('tmRemis').getValue(), 10);
+        const valide = !isNaN(remis) && remis >= 0 && remis < due;
+        const ticket = valide ? due - remis : 0;
+        me.tmCmp('tmTicket').setValue(ticket);
+        me.messageTicketMonnaie(remis > due ? 'La monnaie remise dépasse la monnaie due.' : '');
+        const bouton = me.getVnobtnCloture();
+        if (bouton) {
+            bouton.setText(ticket > 0 ? 'Valider vente + ticket ' + Ext.util.Format.number(ticket, '0,000.') + ' F'
+                    : 'TERMINER LA VENTE');
+        }
+    },
+    messageTicketMonnaie: function (texte) {
+        const m = this.tmCmp('tmMessage');
+        if (m) {
+            m.update(Ext.String.htmlEncode(texte || ''));
+            m.setVisible(!!texte);
+        }
+    },
+    onTicketMonnaieKey: function (field, e) {
+        const me = this;
+        if (e.getKey() === e.ESC) {
+            e.stopEvent();
+            me.annulerTicketMonnaie();
+        } else if (e.getKey() === e.ENTER) {
+            e.stopEvent();
+            me.doCloture();
+        }
+    },
+    annulerTicketMonnaie: function () {
+        const me = this;
+        me.fermerTicketMonnaie();
+        me.getMontantRecu().focus(true, 50);
+    },
+    /* Replie le volet : la vente redevient ordinaire. Le mot de passe du responsable est toujours efface. */
+    fermerTicketMonnaie: function () {
+        const me = this, panneau = me.tmCmp('tmPanneau');
+        if (!panneau) {
+            return;
+        }
+        panneau.hide();
+        me.tmCmp('tmOuvrir').show();
+        me.masquerPourTicketMonnaie(false);
+        me.tmCmp('tmRemis').setValue(0);
+        me.tmCmp('tmTicket').setValue(0);
+        me.tmCmp('tmApprobLogin').setValue('');
+        me.tmCmp('tmApprobMdp').setValue('');
+        me.tmCmp('tmApprobation').hide();
+        me.messageTicketMonnaie('');
+        const bouton = me.getVnobtnCloture();
+        if (bouton) {
+            bouton.setText('TERMINER LA VENTE');
+        }
+    },
+    /* Ajoute la monnaie remise (et l'approbation) a la cloture ; null si le volet est ferme ou invalide. */
+    paramTicketMonnaie: function (param) {
+        const me = this;
+        if (!me.ticketMonnaieOuvert()) {
+            return null;
+        }
+        const due = me.ticketMonnaieDue || 0;
+        const remis = parseInt(me.tmCmp('tmRemis').getValue(), 10);
+        if (isNaN(remis) || remis < 0 || remis >= due) {
+            me.messageTicketMonnaie(remis >= due ? 'Toute la monnaie est remise : repliez le volet (Échap).'
+                    : 'Saisissez la monnaie remise au client.');
+            me.tmCmp('tmRemis').focus(true, 50);
+            return false;
+        }
+        param.monnaieRemiseEffective = remis;
+        const login = me.tmCmp('tmApprobLogin');
+        if (!me.tmCmp('tmApprobation').hidden) {
+            param.approbateurLogin = login.getValue();
+            param.approbateurMotDePasse = me.tmCmp('tmApprobMdp').getValue();
+        }
+        return remis;
+    },
+    /* Refus du serveur : affiche dans le volet, sans fenetre ; au-dela du plafond, demande le responsable. */
+    refusTicketMonnaie: function (result) {
+        const me = this;
+        me.messageTicketMonnaie(result.msg);
+        me.tmCmp('tmApprobMdp').setValue('');
+        if (result.approbationRequise) {
+            me.tmCmp('tmApprobation').show();
+            const champ = Ext.isEmpty(me.tmCmp('tmApprobLogin').getValue()) ? 'tmApprobLogin' : 'tmApprobMdp';
+            me.tmCmp(champ).focus(true, 50);
+        } else {
+            me.tmCmp('tmRemis').focus(true, 50);
+        }
+    },
+    /* Volet ouvert : la ligne MONNAIE (repetee par « Monnaie due ») et « Derniere monnaie » cedent leur place, pour que
+     * le bouton de validation reste visible a 1 280 x 600. */
+    masquerPourTicketMonnaie: function (ouvert) {
+        const me = this;
+        ['montantRemis', 'dernierMonnaie'].forEach(function (id) {
+            const c = Ext.ComponentQuery.query('doventemanager #contenu #' + id)[0];
+            if (c) {
+                c.setVisible(!ouvert);
+            }
+        });
+        const dernier = me.tmCmp('tmDernier');
+        if (dernier && ouvert) {
+            dernier.hide();
+        }
+    },
+    afficherDernierTicketMonnaie: function (ticket) {
+        const c = this.tmCmp('tmDernier');
+        if (!c) {
+            return;
+        }
+        if (ticket && ticket.numero) {
+            c.update('Ticket monnaie ' + Ext.String.htmlEncode(ticket.numero) + ' : '
+                    + Ext.util.Format.number(ticket.montant, '0,000.') + ' CFA');
+            c.show();
+        } else {
+            c.update('');
+            c.hide();
+        }
+    },
     updateRemise: function (cmp) {
         const me = this;
         // demande 63, point 3 : « SANS REMISE » choisi = « 0 », la remise de la fiche du client ne revient pas
@@ -5245,6 +5473,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         me._pendingModeNeedsClient = false;
         me._appliedTypeReglement = '1';
         me.resetExtraModeCmp();
+        me.fermerTicketMonnaie();
+        if (me.tmCmp('ticketMonnaieVolet')) {
+            me.tmCmp('ticketMonnaieVolet').hide();
+        }
+        me.ticketMonnaieDue = 0;
         if (montantRemis !== undefined) {
             me.getDernierMonnaie().setValue(montantRemis);
         }

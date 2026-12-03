@@ -465,6 +465,11 @@ public final class ConversionTicket {
                 }
                 modeDit = true;
                 reglement.paire(estEspeces(mode) ? "Espèces versées" : "Montant versé", montantF(valeur), Style.NORMAL);
+            } else if (libelle.equals("Monnaie remise") || libelle.equals("Monnaie restant due")) {
+                /* ticket monnaie (lot 3) : la monnaie remise et le reste du en ticket, lus en base */
+                reglement.paire(libelle, montantF(valeur), Style.GRAS);
+            } else if (libelle.equals("Ticket monnaie n°")) {
+                reglement.paire(libelle, valeur, Style.NORMAL);
             } else if (libelle.startsWith("Monnaie")) {
                 reglement.paire("Monnaie rendue", montantF(valeur), Style.GRAS);
             } else if (libelle.equals(ReglementTicket.ESPECES_VERSEES)) {

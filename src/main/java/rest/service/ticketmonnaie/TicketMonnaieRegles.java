@@ -61,15 +61,28 @@ public final class TicketMonnaieRegles {
         }
     }
 
-    public static final String REFUS_RECU_INSUFFISANT = "Le montant recu ne couvre pas la part du client.";
-    public static final String REFUS_REMISE_NEGATIVE = "La monnaie remise ne peut pas etre negative.";
-    public static final String REFUS_REMISE_SUPERIEURE = "La monnaie remise depasse la monnaie due.";
-    public static final String REFUS_SANS_TICKET = "Toute la monnaie est remise : aucun ticket a creer.";
-    public static final String REFUS_PLAFOND_ABSENT = "Le plafond du ticket monnaie n'est pas parametre : aucun ticket possible.";
+    public static final String REFUS_RECU_INSUFFISANT = "Le montant reçu ne couvre pas la part du client.";
+    public static final String REFUS_REMISE_NEGATIVE = "La monnaie remise ne peut pas être négative.";
+    public static final String REFUS_REMISE_SUPERIEURE = "La monnaie remise dépasse la monnaie due.";
+    public static final String REFUS_SANS_TICKET = "Toute la monnaie est remise : aucun ticket à créer.";
+    public static final String REFUS_PLAFOND_ABSENT = "Le plafond du ticket monnaie n'est pas paramétré : aucun ticket possible.";
     public static final String REFUS_SOLDE_INSUFFISANT = "Le solde du ticket est insuffisant.";
-    public static final String REFUS_MONTANT = "Le montant doit etre un entier strictement positif.";
+    public static final String REFUS_MONTANT = "Le montant doit être un entier strictement positif.";
+
+    /**
+     * Monnaie due au-dela de laquelle le montant recu est tenu pour une erreur de frappe (code-barres scanne dans le
+     * champ, zeros en trop) : aucune coupure n'exige de rendre 10 000 F ou plus. Analyse du 02/12, §2.4 bis.
+     */
+    public static final int MONNAIE_DUE_MAX = 10_000;
+    public static final String REFUS_RECU_ABERRANT = "Montant reçu manifestement erroné (monnaie due de 10 000 F ou"
+            + " plus) : corrigez le montant reçu.";
 
     private TicketMonnaieRegles() {
+    }
+
+    /** Vrai si la monnaie due trahit une erreur de saisie du montant recu. */
+    public static boolean recuAberrant(long monnaieDue) {
+        return monnaieDue >= MONNAIE_DUE_MAX;
     }
 
     /**

@@ -276,6 +276,39 @@ public class ClotureVenteParams implements Serializable {
                 + ", natureVenteId=" + natureVenteId + '}';
     }
 
+    /*
+     * Ticket monnaie (lot 3) : monnaie reellement remise au client. Absent : la cloture fait exactement ce qu'elle
+     * faisait (application mobile, vente ordinaire). Present : le reste de la monnaie due devient un ticket. Le mot de
+     * passe du responsable qui approuve au-dela du plafond n'entre jamais dans toString ni dans un journal.
+     */
+    private Integer monnaieRemiseEffective;
+    private String approbateurLogin;
+    private String approbateurMotDePasse;
+
+    public Integer getMonnaieRemiseEffective() {
+        return monnaieRemiseEffective;
+    }
+
+    public void setMonnaieRemiseEffective(Integer monnaieRemiseEffective) {
+        this.monnaieRemiseEffective = monnaieRemiseEffective;
+    }
+
+    public String getApprobateurLogin() {
+        return approbateurLogin;
+    }
+
+    public void setApprobateurLogin(String approbateurLogin) {
+        this.approbateurLogin = approbateurLogin;
+    }
+
+    public String getApprobateurMotDePasse() {
+        return approbateurMotDePasse;
+    }
+
+    public void setApprobateurMotDePasse(String approbateurMotDePasse) {
+        this.approbateurMotDePasse = approbateurMotDePasse;
+    }
+
     /* retours du 13/10 (point 11) : « Conseil » (facultatif) */
     private String userConseilId;
 

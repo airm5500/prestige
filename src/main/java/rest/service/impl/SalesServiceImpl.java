@@ -122,6 +122,7 @@ import rest.service.v2.dto.VenteModification;
 import toolkits.parameters.commonparameter;
 import util.Afficheur;
 import util.Constant;
+import rest.service.ticketmonnaie.TicketMonnaieService;
 import util.DateConverter;
 
 import static util.Constant.*;
@@ -154,6 +155,8 @@ public class SalesServiceImpl implements SalesService {
     private SessionContext sessionContext;
     @EJB
     private FideliteService fideliteService;
+    @EJB
+    private TicketMonnaieService ticketMonnaieService;
     @EJB
     private LectureGs1Service lectureGs1Service;
     @EJB
@@ -434,6 +437,10 @@ public class SalesServiceImpl implements SalesService {
                         + " F) : remboursez le client ou faites-lui un avoir avant de l'annuler.";
             }
         }
+        if (refus == null) {
+            // ticket monnaie (lot 3, R5) : un ticket deja utilise ou rembourse bloque l'annulation
+            refus = ticketMonnaieService.refusAnnulation(preenregistrement.getLgPREENREGISTREMENTID());
+        }
         if (refus != null) {
             json = new JSONObject();
             json.put("success", false);
@@ -442,7 +449,12 @@ public class SalesServiceImpl implements SalesService {
             return json;
         }
 
-        return annulerVente(ooTUser, preenregistrement);
+        JSONObject resultat = annulerVente(ooTUser, preenregistrement);
+        if (resultat.optBoolean("success", false)) {
+            // ticket intact : annule et contre-passe dans la meme transaction que l'annulation
+            ticketMonnaieService.contrePasser(preenregistrement.getLgPREENREGISTREMENTID(), ooTUser);
+        }
+        return resultat;
 
     }
 
@@ -637,6 +649,10 @@ public class SalesServiceImpl implements SalesService {
         }
         if (Boolean.TRUE.equals(origine.getBISCANCEL())) {
             return "La vente d'origine a été annulée pendant la modification : abandonnez la modification.";
+        }
+        String refusTicket = ticketMonnaieService.refusAnnulation(origine.getLgPREENREGISTREMENTID());
+        if (refusTicket != null) {
+            return refusTicket;
         }
         int regle = montantRegleDiffere(origine);
         if (regle > 0) {
@@ -3844,6 +3860,28 @@ public class SalesServiceImpl implements SalesService {
                 annulerClotureIncomplete();
                 return json.put("success", false).put("msg", refusMontant).put("codeError", 0);
             }
+            /*
+             * Ticket monnaie (lot 3) : tout est controle ici, avant la moindre ecriture ; la part du client est celle
+             * du serveur (amount), jamais celle envoyee par le poste. Sans le champ, rien ne change.
+             */
+            TicketMonnaieService.Creation ticketMonnaie = null;
+            if (clotureVenteParams.getMonnaieRemiseEffective() != null) {
+                try {
+                    ticketMonnaie = ticketMonnaieService.preparer(tUser, amount, clotureVenteParams.getMontantRecu(),
+                            clotureVenteParams.getMontantPaye(), clotureVenteParams.getMonnaieRemiseEffective(),
+                            clotureVenteParams.getTypeRegleId(), typesReglements(clotureVenteParams),
+                            clotureVenteParams.getApprobateurLogin(), clotureVenteParams.getApprobateurMotDePasse());
+                } catch (TicketMonnaieService.Refus r) {
+                    annulerClotureIncomplete();
+                    json.put("success", false).put("msg", r.getMessage()).put("codeError", 0)
+                            .put("ticketMonnaieRefuse", true).put("approbationRequise", r.approbationRequise);
+                    if (r.calcul != null) {
+                        json.put("ticketMonnaie", new JSONObject().put("montant", r.calcul.ticket)
+                                .put("monnaieDue", r.calcul.monnaieDue).put("monnaieRemise", r.calcul.monnaieRemise));
+                    }
+                    return json;
+                }
+            }
             TCompteClient compteClient = findByClientId(clotureVenteParams.getClientId());
             Optional<TParameters> toInAccount = findParamettre("KEY_TAKE_INTO_ACCOUNT");
             TClient client = findClientById(clotureVenteParams.getClientId()).orElse(null);
@@ -3917,16 +3955,25 @@ public class SalesServiceImpl implements SalesService {
                     clotureVenteParams.getData());
             addReglement(tp, mt, clotureVenteParams);
             payerEnPoints(tp, clotureVenteParams, tUser);
+            JSONObject ticketCree = null;
+            if (ticketMonnaie != null) {
+                ticketCree = ticketMonnaieService.creer(ticketMonnaie, tUser, tp.getLgPREENREGISTREMENTID(),
+                        tp.getClient() == null ? null : tp.getClient().getLgCLIENTID(), tp.getStrREF());
+            }
 
             this.mvtProduitService.updateVenteStock(tp, lstTPreenregistrementDetail);
             tp.setCompletionDate(new Date());
             emg.merge(tp);
             daterModificationALaVenteDOrigine(tp);
-            afficheurMontantAPayer(clotureVenteParams.getMontantRemis(), " MONNAIE:");
+            afficheurMontantAPayer(ticketCree != null ? clotureVenteParams.getMonnaieRemiseEffective()
+                    : clotureVenteParams.getMontantRemis(), " MONNAIE:");
 
             marquerPoste(tp);
             json.put("success", true).put("msg", "Opération effectuée avec success").put("copy", tp.getCopy())
                     .put("ref", tp.getLgPREENREGISTREMENTID());
+            if (ticketCree != null) {
+                json.put("ticketMonnaie", ticketCree);
+            }
         } catch (FideliteService.PaiementPointsRefuse e) {
             annulerClotureIncomplete();
             json.put("success", false).put("msg", e.getMessage()).put("codeError", 0);
@@ -3967,6 +4014,15 @@ public class SalesServiceImpl implements SalesService {
     }
 
     /** Debit des points du client dans la transaction de la cloture (refus : la vente n'est pas enregistree). */
+    /** Types de reglement envoyes avec la cloture (vide pour une vente a un seul mode). */
+    static List<String> typesReglements(ClotureVenteParams p) {
+        List<String> types = new ArrayList<>();
+        if (p.getReglements() != null) {
+            p.getReglements().forEach(r -> types.add(r.getTypeReglement()));
+        }
+        return types;
+    }
+
     private void payerEnPoints(TPreenregistrement tp, ClotureVenteParams p, TUser u) {
         long montant = montantPoints(p);
         if (montant > 0) {
@@ -6022,6 +6078,9 @@ public class SalesServiceImpl implements SalesService {
 
     @Override
     public void annulerVenteAnterieur(TUser ooTUser, TPreenregistrement tp) {
+        // ticket monnaie (lot 3, R5) : la vente remplacee rend son ticket intact (contre-passation du jour) ; un
+        // ticket deja servi a ete refuse avant, par refusClotureCopie
+        ticketMonnaieService.contrePasser(tp.getLgPREENREGISTREMENTID(), ooTUser);
         EntityManager emg = this.getEm();
         final boolean checked = tp.getChecked();
         Optional<TRecettes> oprectte = findRecette(tp.getLgPREENREGISTREMENTID());

@@ -118,6 +118,21 @@ class TicketMonnaieReglesCoherenceTest {
     }
 
     @Test
+    void unRecuAberrantEstRefuse() {
+        // 10 000 F de monnaie due ou plus : erreur de frappe (code-barres dans le champ) ; en dessous : accepte
+        Random r = new Random(GRAINE + 3);
+        for (int k = 0; k < CAS; k++) {
+            long part = r.nextInt(500_000);
+            long recu = part + (r.nextInt(3) == 0 ? r.nextInt(2_000_000_000) : r.nextInt(20_000));
+            assertEquals(recu - part >= 10_000, TicketMonnaieRegles.recuAberrant(recu - part),
+                    "part " + part + " recu " + recu);
+        }
+        assertFalse(TicketMonnaieRegles.recuAberrant(9_995));
+        assertTrue(TicketMonnaieRegles.recuAberrant(10_000));
+        assertTrue(TicketMonnaieRegles.recuAberrant(2_008_005_347L));
+    }
+
+    @Test
     void lesParametresSontLusStrictement() {
         assertEquals(0, TicketMonnaieRegles.plafond(null));
         assertEquals(0, TicketMonnaieRegles.plafond(""));

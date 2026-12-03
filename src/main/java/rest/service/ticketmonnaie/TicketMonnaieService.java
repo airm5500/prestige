@@ -1,0 +1,341 @@
+package rest.service.ticketmonnaie;
+
+import dal.TModeReglement;
+import dal.TMvtCaisse;
+import dal.TReglement;
+import dal.TResumeCaisse;
+import dal.TTypeMvtCaisse;
+import dal.TTypeReglement;
+import dal.TUser;
+import dal.enumeration.CategoryTransaction;
+import dal.enumeration.TypeTransaction;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Date;
+import java.util.List;
+import java.util.UUID;
+import javax.ejb.EJB;
+import javax.ejb.Stateless;
+import javax.persistence.EntityManager;
+import javax.persistence.LockModeType;
+import javax.persistence.PersistenceContext;
+import org.apache.commons.lang3.StringUtils;
+import org.json.JSONObject;
+import rest.service.TransactionService;
+import util.DateConverter;
+
+/**
+ * Ticket monnaie, lot 3 : creation a la cloture d'une vente au comptant payee en especes seules (analyse du
+ * 02/12/2026).
+ * <p>
+ * Deux temps, dans la transaction de la cloture : {@link #preparer} controle tout AVANT la moindre ecriture (refus = la
+ * vente n'est pas enregistree), {@link #creer} ecrit ensuite le ticket, son mouvement CREATION et l'entree de caisse «
+ * Monnaie conservee (ticket) » (mouvement 11), lue par le Z, la balance, le recapitulatif, le billetage et la gestion
+ * de caisse (lot 2).
+ * </p>
+ * <p>
+ * Le mot de passe du responsable qui approuve n'est jamais journalise ni conserve : seul son identifiant est ecrit.
+ * </p>
+ */
+@Stateless
+public class TicketMonnaieService {
+
+    public static final String PARAM_CREATION_ACTIF = "KEY_TICKET_MONNAIE_CREATION_ACTIF";
+    public static final String PARAM_PLAFOND = "KEY_TICKET_MONNAIE_PLAFOND";
+    public static final String PARAM_PLAFOND_SESSION = "KEY_TICKET_MONNAIE_PLAFOND_SESSION";
+    public static final String PRIVILEGE_APPROUVER = "P_TICKET_MONNAIE_APPROUVER";
+    static final String ESPECES = "1";
+
+    public static final String REFUS_INACTIF = "La création de ticket monnaie n'est pas activée.";
+    public static final String REFUS_MODE = "Ticket monnaie : seulement pour une vente payée en espèces seules.";
+    public static final String REFUS_CAISSE = "Ticket monnaie : votre caisse doit être ouverte.";
+    public static final String REFUS_PAYE = "Ticket monnaie : le montant payé doit être égal à la part du client.";
+    public static final String REFUS_APPROBATION = "Ticket monnaie au-delà du plafond : un responsable doit approuver"
+            + " avec son identifiant et son mot de passe.";
+    public static final String REFUS_APPROBATEUR = "Approbation refusée : identifiant ou mot de passe incorrect, ou"
+            + " compte sans le droit d'approuver.";
+    public static final String REFUS_APPROBATEUR_CAISSIER = "Approbation refusée : le responsable ne peut pas être"
+            + " le caissier de la vente.";
+
+    @PersistenceContext(unitName = "JTA_UNIT")
+    private EntityManager em;
+    @EJB
+    private TransactionService transactionService;
+
+    /** Ticket a creer, une fois tous les controles passes. */
+    public static final class Creation {
+
+        public final TicketMonnaieRegles.Calcul calcul;
+        public final int recu;
+        public final String resumeCaisseId;
+        public final String approbateurId;
+
+        Creation(TicketMonnaieRegles.Calcul calcul, int recu, String resumeCaisseId, String approbateurId) {
+            this.calcul = calcul;
+            this.recu = recu;
+            this.resumeCaisseId = resumeCaisseId;
+            this.approbateurId = approbateurId;
+        }
+    }
+
+    /** Refus : la cloture n'est pas enregistree. */
+    public static final class Refus extends Exception {
+
+        private static final long serialVersionUID = 1L;
+        public final boolean approbationRequise;
+        public final transient TicketMonnaieRegles.Calcul calcul;
+
+        Refus(String message, boolean approbationRequise, TicketMonnaieRegles.Calcul calcul) {
+            super(message);
+            this.approbationRequise = approbationRequise;
+            this.calcul = calcul;
+        }
+    }
+
+    /**
+     * Controles avant toute ecriture. Lecture stricte des parametres (seul « 1 » active ; plafond absent, invalide ou a
+     * 0 : aucun ticket), especes seules, part client recalculee par le serveur (R8), plafond par ticket et cumul de la
+     * session sous verrou de la caisse, approbation d'un responsable au-dela.
+     *
+     * @param partClient
+     *            part du client calculee par le serveur a partir des lignes (prix - remise)
+     */
+    public Creation preparer(TUser caissier, int partClient, Integer recu, Integer montantPaye, int monnaieRemise,
+            String typeRegleId, List<String> typesSecondsModes, String approbateurLogin, String approbateurMotDePasse)
+            throws Refus {
+        if (!TicketMonnaieRegles.actif(parametre(PARAM_CREATION_ACTIF))) {
+            throw new Refus(REFUS_INACTIF, false, null);
+        }
+        if (!ESPECES.equals(typeRegleId) || typesSecondsModes.stream().anyMatch(t -> !ESPECES.equals(t))) {
+            throw new Refus(REFUS_MODE, false, null);
+        }
+        int especes = recu == null ? 0 : recu;
+        if (montantPaye == null || montantPaye != partClient) {
+            throw new Refus(REFUS_PAYE, false, null);
+        }
+        if (TicketMonnaieRegles.recuAberrant((long) especes - partClient)) {
+            throw new Refus(TicketMonnaieRegles.REFUS_RECU_ABERRANT, false, null);
+        }
+        TResumeCaisse caisse = caisseOuverte(caissier);
+        if (caisse == null) {
+            throw new Refus(REFUS_CAISSE, false, null);
+        }
+        // le cumul de la session se lit sous le verrou de la caisse : deux ventes simultanees du meme caissier ne
+        // peuvent pas passer chacune sous le plafond
+        em.lock(caisse, LockModeType.PESSIMISTIC_WRITE);
+        int cumul = cumulSession(caisse.getLdCAISSEID());
+        TicketMonnaieRegles.Calcul c = TicketMonnaieRegles.calculer(partClient, especes, monnaieRemise,
+                TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND)),
+                TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND_SESSION)), cumul);
+        if (!c.accepte()) {
+            throw new Refus(c.refus, false, c);
+        }
+        String approbateur = null;
+        if (c.approbationRequise) {
+            if (StringUtils.isAnyBlank(approbateurLogin, approbateurMotDePasse)) {
+                throw new Refus(REFUS_APPROBATION, true, c);
+            }
+            approbateur = approbateur(approbateurLogin, approbateurMotDePasse);
+            if (approbateur == null) {
+                throw new Refus(REFUS_APPROBATEUR, true, c);
+            }
+            if (approbateur.equals(caissier.getLgUSERID())) {
+                throw new Refus(REFUS_APPROBATEUR_CAISSIER, true, c);
+            }
+        }
+        return new Creation(c, especes, caisse.getLdCAISSEID(), approbateur);
+    }
+
+    /**
+     * Ecrit le ticket, son mouvement CREATION et l'entree de caisse « Monnaie conservee (ticket) », dans la transaction
+     * de la cloture. Un seul ticket par vente (index unique sur la vente d'origine).
+     *
+     * @return le ticket cree, pour la reponse de la cloture et l'impression
+     */
+    public JSONObject creer(Creation creation, TUser caissier, String venteId, String clientId, String referenceVente) {
+        TicketMonnaieRegles.Calcul c = creation.calcul;
+        String emplacement = caissier.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        String ticketId = UUID.randomUUID().toString();
+        String numero = numero();
+        em.createNativeQuery("INSERT INTO ticket_monnaie (id, numero, vente_origine_id, montant_recu, montant_du,"
+                + " montant_remis, montant_initial, solde, client_id, emplacement_id, resume_caisse_id, createur_id,"
+                + " approbateur_id, statut) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, 'EN_COURS')")
+                .setParameter(1, ticketId).setParameter(2, numero).setParameter(3, venteId)
+                .setParameter(4, creation.recu).setParameter(5, c.monnaieDue).setParameter(6, c.monnaieRemise)
+                .setParameter(7, c.ticket).setParameter(8, StringUtils.trimToNull(clientId))
+                .setParameter(9, emplacement).setParameter(10, creation.resumeCaisseId)
+                .setParameter(11, caissier.getLgUSERID()).setParameter(12, creation.approbateurId).executeUpdate();
+        TMvtCaisse mvt = mouvementCaisse(caissier, c.ticket,
+                "Ticket monnaie " + numero + (referenceVente == null ? "" : " - vente " + referenceVente), numero);
+        em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant,"
+                + " solde_apres, vente_id, mvt_caisse_id, cle_idempotence, user_id, resume_caisse_id, approbateur_id)"
+                + " VALUES (?1, ?2, 'CREATION', ?3, 1, 0, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")
+                .setParameter(1, UUID.randomUUID().toString()).setParameter(2, ticketId).setParameter(3, c.ticket)
+                .setParameter(4, venteId).setParameter(5, mvt.getLgMVTCAISSEID()).setParameter(6, "CREATION-" + venteId)
+                .setParameter(7, caissier.getLgUSERID()).setParameter(8, creation.resumeCaisseId)
+                .setParameter(9, creation.approbateurId).executeUpdate();
+        return new JSONObject().put("id", ticketId).put("numero", numero).put("montant", c.ticket)
+                .put("monnaieDue", c.monnaieDue).put("monnaieRemise", c.monnaieRemise).put("recu", creation.recu)
+                .put("approuve", creation.approbateurId != null);
+    }
+
+    /** Motif du refus d'annuler une vente dont le ticket monnaie a deja servi (R5) ; null si rien ne s'y oppose. */
+    public String refusAnnulation(String venteId) {
+        Object[] t = ticketDeLaVente(venteId);
+        if (t == null || "ANNULE".equals(t[2])) {
+            return null;
+        }
+        int solde = ((Number) t[3]).intValue(), initial = ((Number) t[4]).intValue();
+        if (!"EN_COURS".equals(t[2]) || solde != initial) {
+            return "Cette vente a créé le ticket monnaie " + t[1] + " déjà utilisé ou remboursé (solde " + solde
+                    + " F sur " + initial + " F) : un responsable doit le régulariser avant d'annuler la vente.";
+        }
+        return null;
+    }
+
+    /**
+     * Annulation d'une vente qui a cree un ticket intact : le ticket est annule (mouvement ANNULATION, solde 0) et la
+     * monnaie conservee est contre-passee par un mouvement 11 negatif date du jour, au nom de qui annule (D10 : le Z
+     * d'origine n'est jamais reecrit). Rien si la vente n'a pas de ticket.
+     */
+    public void contrePasser(String venteId, TUser user) {
+        Object[] t = ticketDeLaVente(venteId);
+        if (t == null || "ANNULE".equals(t[2])) {
+            return;
+        }
+        String refus = refusAnnulation(venteId);
+        if (refus != null) {
+            throw new IllegalStateException(refus);
+        }
+        String ticketId = t[0].toString(), numero = t[1].toString();
+        int initial = ((Number) t[4]).intValue();
+        TResumeCaisse caisse = caisseOuverte(user);
+        TMvtCaisse mvt = mouvementCaisse(user, -initial, "Annulation du ticket monnaie " + numero, numero);
+        em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant,"
+                + " solde_apres, vente_id, mvt_caisse_id, cle_idempotence, user_id, resume_caisse_id, motif)"
+                + " VALUES (?1, ?2, 'ANNULATION', ?3, -1, ?3, 0, ?4, ?5, ?6, ?7, ?8, 'Annulation de la vente')")
+                .setParameter(1, UUID.randomUUID().toString()).setParameter(2, ticketId).setParameter(3, initial)
+                .setParameter(4, venteId).setParameter(5, mvt.getLgMVTCAISSEID())
+                .setParameter(6, "ANNULATION-" + venteId).setParameter(7, user.getLgUSERID())
+                .setParameter(8, caisse == null ? null : caisse.getLdCAISSEID()).executeUpdate();
+        em.createNativeQuery("UPDATE ticket_monnaie SET solde = 0, statut = 'ANNULE', version = version + 1,"
+                + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId).executeUpdate();
+    }
+
+    /** id, numero, statut, solde, initial du ticket cree par la vente, sous verrou ; null s'il n'y en a pas. */
+    private Object[] ticketDeLaVente(String venteId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em.createNativeQuery("SELECT id, numero, statut, solde, montant_initial FROM ticket_monnaie"
+                + " WHERE vente_origine_id = ?1 FOR UPDATE").setParameter(1, venteId).getResultList();
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /**
+     * Mouvement de caisse en especes de type 11 (monnaie conservee), avec son reglement et sa transaction ENTREE, comme
+     * createMvt. Montant positif a la creation, negatif pour une contre-passation : les lecteurs (Z, balance,
+     * recapitulatif, billetage) en font la somme dans la meme rubrique.
+     */
+    private TMvtCaisse mouvementCaisse(TUser user, int montant, String commentaire, String numero) {
+        TTypeMvtCaisse type = em.find(TTypeMvtCaisse.class, TicketMonnaieRegles.TYPE_MVT_CONSERVE);
+        TModeReglement mode = em.find(TModeReglement.class, ESPECES);
+        TTypeReglement typeReglement = em.find(TTypeReglement.class, ESPECES);
+        Date maintenant = new Date();
+        TMvtCaisse mvt = new TMvtCaisse(UUID.randomUUID().toString());
+        mvt.setBoolCHECKED(Boolean.TRUE);
+        mvt.setDtCREATED(maintenant);
+        mvt.setDtUPDATED(maintenant);
+        mvt.setDtDATEMVT(maintenant);
+        mvt.setLgTYPEMVTCAISSEID(type);
+        mvt.setLgMODEREGLEMENTID(mode);
+        mvt.setStrNUMCOMPTE(type.getStrCODECOMPTABLE());
+        mvt.setStrNUMPIECECOMPTABLE(numero);
+        mvt.setIntAMOUNT((double) montant);
+        mvt.setStrCOMMENTAIRE(commentaire);
+        mvt.setStrSTATUT(util.Constant.STATUT_ENABLE);
+        mvt.setStrCREATEDBY(user);
+        mvt.setPKey(user.getLgUSERID());
+        mvt.setStrREFTICKET(DateConverter.getShortId(10));
+        mvt.setLgUSERID(user.getLgUSERID());
+        em.persist(mvt);
+        TReglement r = new TReglement();
+        r.setLgREGLEMENTID(UUID.randomUUID().toString());
+        r.setStrBANQUE("");
+        r.setStrCOMMENTAIRE(commentaire);
+        r.setStrLIEU("");
+        r.setStrFIRSTLASTNAME(user.getStrFIRSTNAME() + " " + user.getStrLASTNAME());
+        r.setStrREFRESSOURCE(mvt.getLgMVTCAISSEID());
+        r.setIntTAUX(0);
+        r.setDtCREATED(maintenant);
+        r.setDtUPDATED(maintenant);
+        r.setLgMODEREGLEMENTID(mode);
+        r.setDtREGLEMENT(maintenant);
+        r.setLgUSERID(user);
+        r.setBoolCHECKED(Boolean.TRUE);
+        em.persist(r);
+        int encaisse = Math.max(montant, 0);
+        transactionService.addTransaction(user, user, mvt.getLgMVTCAISSEID(), montant, montant, montant, 0, encaisse,
+                Boolean.TRUE, montant > 0 ? CategoryTransaction.CREDIT : CategoryTransaction.DEBIT,
+                TypeTransaction.ENTREE, typeReglement, type, 0, em, encaisse, 0, 0, mvt.getStrREFTICKET());
+        return mvt;
+    }
+
+    /** Numero lisible et scannable : TM + aaMMjj + rang du jour sur 4 chiffres, attribue sous verrou. */
+    private String numero() {
+        String prefixe = "TM" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyMMdd"));
+        Object max = em.createNativeQuery("SELECT MAX(numero) FROM ticket_monnaie WHERE numero LIKE ?1 FOR UPDATE")
+                .setParameter(1, prefixe + "%").getSingleResult();
+        int rang = max == null ? 1 : Integer.parseInt(max.toString().substring(prefixe.length())) + 1;
+        return prefixe + String.format("%04d", rang);
+    }
+
+    private int cumulSession(String resumeCaisseId) {
+        Object s = em
+                .createNativeQuery("SELECT COALESCE(SUM(montant_initial), 0) FROM ticket_monnaie"
+                        + " WHERE resume_caisse_id = ?1 AND statut <> 'ANNULE'")
+                .setParameter(1, resumeCaisseId).getSingleResult();
+        return ((Number) s).intValue();
+    }
+
+    private TResumeCaisse caisseOuverte(TUser user) {
+        List<TResumeCaisse> l = em
+                .createQuery("SELECT t FROM TResumeCaisse t WHERE t.lgUSERID.lgUSERID = ?1 AND t.strSTATUT = ?2",
+                        TResumeCaisse.class)
+                .setParameter(1, user.getLgUSERID()).setParameter(2, util.Constant.STATUT_IS_USING).setMaxResults(1)
+                .getResultList();
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Lecture stricte : null si la cle n'existe pas. */
+    String parametre(String cle) {
+        List<?> l = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1").setParameter(1, cle)
+                .getResultList();
+        return l.isEmpty() || l.get(0) == null ? null : l.get(0).toString();
+    }
+
+    /** Identifiant du responsable si le mot de passe est juste et qu'il a le droit d'approuver ; null sinon. */
+    private String approbateur(String login, String motDePasse) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT u.lg_USER_ID, u.str_PASSWORD FROM t_user u"
+                        + " WHERE u.str_LOGIN = ?1 AND u.str_STATUT = 'enable'")
+                .setParameter(1, login.trim()).getResultList();
+        if (l.size() != 1 || l.get(0)[1] == null) {
+            return null;
+        }
+        String attendu = l.get(0)[1].toString();
+        String saisi = StringUtils.defaultString(toolkits.security.Md5.encode(motDePasse));
+        if (!MessageDigest.isEqual(attendu.getBytes(StandardCharsets.UTF_8), saisi.getBytes(StandardCharsets.UTF_8))) {
+            return null;
+        }
+        String id = l.get(0)[0].toString();
+        Number droits = (Number) em
+                .createNativeQuery("SELECT COUNT(*) FROM t_role_user ru"
+                        + " JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID"
+                        + " JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
+                        + " WHERE ru.lg_USER_ID = ?1 AND p.str_NAME = ?2")
+                .setParameter(1, id).setParameter(2, PRIVILEGE_APPROUVER).getSingleResult();
+        return droits.longValue() > 0 ? id : null;
+    }
+}
