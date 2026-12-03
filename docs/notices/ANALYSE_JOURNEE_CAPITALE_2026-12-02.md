@@ -108,7 +108,7 @@ La déconnexion, elle, reste lente par moments : voir le point C bis.
 - Si le défaut est confirmé, une correction : retirer chaque vente dans sa propre transaction, après le geste
   « EXPIRER ».
 
-### C. Modification d'un client assuré : erreur NPE à la caisse 4 (constaté ; cause suspectée)
+### C. Modification d'un client assuré : erreur NPE à la caisse 4 (confirmé ; corrigé sur la branche PRES-/client-sans-principal-0212)
 
 **Où cela se passe**
 - Écran de vente (vente assurance, ou vente en dépôt), fenêtre « Modifier infos client », bouton d'enregistrement.
@@ -120,22 +120,31 @@ La déconnexion, elle, reste lente par moments : voir le point C bis.
 **Ce que fait le code**
 - Avant de modifier, il cherche le lien du client avec son tiers payant **principal** : statut actif, priorité 1.
 - Il lit l'organisme de ce lien sans vérifier qu'il a été trouvé. Si le client n'a aucun lien actif de priorité 1,
-  c'est la NPE.
+  c'est la NPE. La même lecture existe pour les clients carnet.
 
-**Pourquoi c'est nouveau (probable)**
-- Cette lecture date de 2020. Avant le 28/10, tout client assuré gardait un lien principal actif.
-- Depuis le 28/10 (commit `567a2df03`, « priorité unique, ancien RO gardé actif »), les priorités sont renumérotées
-  quand on change d'organisme principal, et l'ancien RO reste actif.
-- Un client peut donc maintenant se retrouver sans lien actif de priorité 1. Dans ce cas, toute modification de sa
-  fiche échoue.
-- Ce changement était déjà dans les versions du 16/11 et du 24/11 : il faut ensuite qu'un client se trouve dans ce cas.
-  Le client du 02/12 est peut-être le premier.
-- Ce n'est pas prouvé : je n'ai pas lu sa fiche. Les colonnes nominatives ne sont pas lues sans votre accord.
+**Ce que montre la base de la capitale du 02/12 (lecture seule, sans colonne nominative)**
+- Le client a deux liens. L'ancienne assurance principale est **supprimée en gardant sa priorité 1** (et son RO) ;
+  sa date de modification est restée celle de sa création (13/01). L'autre assurance est active, en **priorité 2**,
+  depuis une modification de la fiche faite pendant une vente le 20/11 à 12:51:28.
+- Il n'a donc aucun lien actif en priorité 1 : la fiche ne pouvait plus être modifiée.
+- **Ce n'est pas une régression du 02/12** : la lecture qui plante date de 2020, la recherche du lien principal n'a pas
+  changé depuis 2024 ; les versions du 16/11 et du 24/11 auraient planté de la même façon sur ce client.
+- **48 clients actifs** sont dans cet état à la capitale. Leur ancienne principale a été supprimée entre octobre 2024
+  et septembre 2026, le plus souvent sans changement de date (anciens chemins). Le plantage n'arrive que si l'on
+  modifie la fiche d'un de ces clients depuis la vente.
+- Le chemin exact qui a supprimé le lien de ce client ne se lit pas dans la base (date non mise à jour) ; le journal du
+  20/11 permettrait de le dire.
 
-**Proposition**
-- Un test qui crée un client assuré, change son organisme principal par le vrai chemin de l'écran, puis modifie la
-  fiche. Il doit échouer sur le code actuel.
-- Ensuite, la correction : la fiche reste enregistrable, et le lien principal est rétabli ou demandé.
+**Correction (décision du 02/12 : correction complète, sans réparation automatique, script hors Flyway)**
+- La fiche (assurance et carnet) reprend, faute de lien actif en priorité 1, le lien qui en tient lieu : le RO actif
+  hors carnet, sinon la plus petite priorité, puis le plus ancien. L'assurance choisie dans la fenêtre devient la
+  principale, en priorité 1. Sans aucun lien actif : message clair, rien n'est enregistré.
+- Script à lancer à la main, après accord : `outils/officine/reprendre-principal-clients-assures.sql` (aperçu, reprise,
+  contrôle, retour arrière ; même règle que l'écran ; n'affiche aucun nom).
+- Tests : `PrincipalDeRepliCoherenceTest` (20 000 comptes tirés au hasard) ; `test-client-sans-principal-0212.js`
+  (vrai chemin de l'écran, 4 cas dont un carnet et un témoin ; 11 échecs sur l'ancien code) ;
+  `test-reprise-principal-clients-assures-0212.js` (400 clients, choix du script = choix de l'écran, bilan, relance,
+  retour arrière).
 
 ### C bis. Connexion et déconnexion lentes (constaté ; régression signalée par l'officine)
 
