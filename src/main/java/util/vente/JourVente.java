@@ -84,4 +84,42 @@ public final class JourVente {
     public static String debutSql(LocalTime finGarde) {
         return "IF(CURTIME() < '" + finGarde.withSecond(0).withNano(0) + ":00', CURDATE() - INTERVAL 1 DAY, CURDATE())";
     }
+
+    /**
+     * Retour du 03/12 : la liste des ventes en attente ne garde pas toute la veille pendant la garde. À minuit, les
+     * ventes en attente de la veille en sortent, sauf celle qui est à cheval sur minuit : sa dernière activité (mise à
+     * jour ou signal de l'écran de saisie) est postérieure à minuit moins {@value #CHEVAL_SECONDES} secondes (le délai
+     * au-delà duquel une saisie sans signal est tenue pour interrompue).
+     */
+    public static final int CHEVAL_SECONDES = 120;
+
+    /** Vente à cheval sur minuit : encore active à minuit (à {@value #CHEVAL_SECONDES} secondes près). */
+    public static boolean aCheval(LocalDateTime derniereModification, LocalDateTime signal, LocalDateTime maintenant) {
+        LocalDateTime activite = derniereModification;
+        if (signal != null && (activite == null || signal.isAfter(activite))) {
+            activite = signal;
+        }
+        return activite != null
+                && !activite.isBefore(maintenant.toLocalDate().atStartOfDay().minusSeconds(CHEVAL_SECONDES));
+    }
+
+    /**
+     * Vente en attente visible dans la liste : du jour de calendrier, ou de la veille pendant la garde si elle est à
+     * cheval sur minuit. Jamais plus ancienne que le début du jour de vente.
+     */
+    public static boolean visibleEnAttente(LocalDateTime derniereModification, LocalDateTime signal,
+            LocalDateTime maintenant, LocalTime finGarde) {
+        if (!duJour(derniereModification, maintenant, finGarde)) {
+            return false;
+        }
+        return !derniereModification.isBefore(maintenant.toLocalDate().atStartOfDay())
+                || aCheval(derniereModification, signal, maintenant);
+    }
+
+    /** Même règle en SQL (alias {@code p} de t_preenregistrement), bornée par le début du jour de vente. */
+    public static String visibleEnAttenteSql(LocalTime finGarde) {
+        return " p.dt_UPDATED >= " + debutSql(finGarde) + " AND (p.dt_UPDATED >= CURDATE()"
+                + " OR GREATEST(p.dt_UPDATED, COALESCE(p.saisie_signal, p.dt_UPDATED)) >= CURDATE() - INTERVAL "
+                + CHEVAL_SECONDES + " SECOND) ";
+    }
 }
