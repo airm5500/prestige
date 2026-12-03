@@ -1590,7 +1590,9 @@ public class CaisseServiceImpl implements CaisseService {
                 caisseParams.getEmplacementId()));
         predicates.add(root.get(MvtTransaction_.tTypeMvtCaisse).get(TTypeMvtCaisse_.lgTYPEMVTCAISSEID).in(
                 DateConverter.MVT_FOND_CAISSE, DateConverter.MVT_REGLE_TP, DateConverter.MVT_REGLE_DIFF,
-                DateConverter.MVT_ENTREE_CAISSE, DateConverter.MVT_SORTIE_CAISSE));
+                DateConverter.MVT_ENTREE_CAISSE, DateConverter.MVT_SORTIE_CAISSE,
+                rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE,
+                rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_REMBOURSE));
         if (!StringUtils.isEmpty(caisseParams.getTypeMvtId())) {
             // L'ecran envoie UN type quand l'utilisateur en choisit un, et la LISTE des types du
             // journal separee par des virgules quand il laisse « Tous les types ». Compare par

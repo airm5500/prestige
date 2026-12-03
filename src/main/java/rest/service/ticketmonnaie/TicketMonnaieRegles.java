@@ -15,6 +15,16 @@ package rest.service.ticketmonnaie;
  */
 public final class TicketMonnaieRegles {
 
+    /** Type de mouvement de caisse : la monnaie gardee entre en caisse (V8.0.4). */
+    public static final String TYPE_MVT_CONSERVE = "11";
+    /** Type de mouvement de caisse : le remboursement d'un ticket sort de la caisse (V8.0.4). */
+    public static final String TYPE_MVT_REMBOURSE = "12";
+    /** Type et mode de reglement « Ticket monnaie » (V8.0.4, lot 6). */
+    public static final String MODE_REGLEMENT = "21";
+    /** Libelles des lecteurs de caisse (Ticket Z, balance, recapitulatif). */
+    public static final String LIBELLE_CONSERVE = "Monnaie conservée (ticket)";
+    public static final String LIBELLE_REMBOURSE = "Ticket monnaie remboursé";
+
     /** Types de mouvement d'un ticket. */
     public enum TypeMouvement {
         CREATION(1), UTILISATION(-1), REMBOURSEMENT(-1), CORRECTION(0), ANNULATION(0);

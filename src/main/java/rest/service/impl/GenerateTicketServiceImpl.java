@@ -3376,6 +3376,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         return parVente;
     }
 
+    /** Ticket monnaie : le mouvement est-il du type donne (11 conservee, 12 remboursee) ? */
+    private static boolean estTypeMvt(TTypeMvtCaisse mvtCaisse, String type) {
+        return mvtCaisse != null && type.equals(mvtCaisse.getLgTYPEMVTCAISSEID());
+    }
+
     private boolean mvtIsReglement(TTypeMvtCaisse mvtCaisse) {
         return mvtCaisse.getLgTYPEMVTCAISSEID().equals(DateConverter.MVT_REGLE_TP)
                 || mvtCaisse.getLgTYPEMVTCAISSEID().equals(DateConverter.MVT_REGLE_DIFF);
@@ -3389,7 +3394,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             case DateConverter.MODE_ESP:
 
-                if (mvtIsReglement(mvtCaisse)) {
+                if (estTypeMvt(mvtCaisse, rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE)) {
+                    ticket.setTotalTicketMonnaieConserve(b.getMontant() + ticket.getTotalTicketMonnaieConserve());
+                } else if (mvtIsReglement(mvtCaisse)) {
                     ticket.setTotalReglementEsp(b.getMontant() + ticket.getTotalReglementEsp());
                 } else {
                     ticket.setTotalEntreeEsp(b.getMontant() + ticket.getTotalEntreeEsp());
@@ -3483,7 +3490,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         for (MvtTransaction b : list) {
             switch (b.getReglement().getLgTYPEREGLEMENTID()) {
             case DateConverter.MODE_ESP:
-                ticket.setTotalSortieEsp(ticket.getTotalSortieEsp() + b.getMontant());
+                if (estTypeMvt(b.gettTypeMvtCaisse(),
+                        rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_REMBOURSE)) {
+                    ticket.setTotalTicketMonnaieRembourse(ticket.getTotalTicketMonnaieRembourse() + b.getMontant());
+                } else {
+                    ticket.setTotalSortieEsp(ticket.getTotalSortieEsp() + b.getMontant());
+                }
                 break;
             case DateConverter.MODE_VIREMENT:
                 ticket.setTotalVirement(ticket.getTotalVirement() + b.getMontant());
@@ -3560,6 +3572,17 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
                     });
 
+        } else {
+            // Ticket monnaie (lot 2) : en « ventes seules », la monnaie conservee a la vente (type 11) est encaissee
+            // avec la vente ; les remboursements et les autres mouvements restent hors de ce Z.
+            ticketZEntreesData(params).stream()
+                    .filter(t -> estTypeMvt(t.gettTypeMvtCaisse(),
+                            rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE))
+                    .collect(Collectors.groupingBy(MvtTransaction::getCaisse)).forEach((user, trans) -> {
+                        TicketZDTO userData = addUserInfo(user);
+                        computeReglementTicketZDataByUser(userData, trans);
+                        tickes.add(userData);
+                    });
         }
 
         List<MvtTransaction> ventes = ticketZVenteData(params);
@@ -3610,7 +3633,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         for (TicketZDTO v : tickets) {
             long totalEspUser = (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp()
-                    + v.getTotalSortieEsp());
+                    + v.getTotalSortieEsp() + v.especesTicketMonnaie());
 
             lstData.add("RECAPITULATIF DE CAISSE: " + v.getUser() + " ; ; ; ;1;0");
             lstData.add(" ; ".repeat(6));
@@ -3630,6 +3653,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
             if (v.getTotalSortieEsp() != 0) {
                 lstData.add("Espèce Sortie:;" + NumberUtils.formatLongToString(v.getTotalSortieEsp()) + BREAK_LINE);
+            }
+            if (v.getTotalTicketMonnaieConserve() != 0) {
+                lstData.add(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_CONSERVE + ":;"
+                        + NumberUtils.formatLongToString(v.getTotalTicketMonnaieConserve()) + BREAK_LINE);
+            }
+            if (v.getTotalTicketMonnaieRembourse() != 0) {
+                lstData.add(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_REMBOURSE + ":;"
+                        + NumberUtils.formatLongToString(v.getTotalTicketMonnaieRembourse()) + BREAK_LINE);
             }
             if (v.getDiffere() != 0) {
                 lstData.add("Différé:;" + NumberUtils.formatLongToString(v.getDiffere()) + BREAK_LINE);
@@ -3807,7 +3838,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         long montantDjamo = 0;
         Map<String, Long> totauxAutresMobiles = totauxAutresMobiles(tickets);
         for (TicketZDTO v : tickets) {
-            totalEsp += (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp() + v.getTotalSortieEsp());
+            totalEsp += (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp() + v.getTotalSortieEsp()
+                    + v.especesTicketMonnaie());
 
             totalCredit += (v.getTotalCredit() + v.getTotalEntreeCredit() + v.getTotalReglementCredit()
                     + v.getTotalSortieCredit());
@@ -4076,7 +4108,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             List<ModePaymentAmount> modePaymentAmounts = new ArrayList<>();
             List<ModePaymentAmount> totaux = new ArrayList<>();
             long totalEspUser = (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp()
-                    + v.getTotalSortieEsp());
+                    + v.getTotalSortieEsp() + v.especesTicketMonnaie());
             totalEsp += totalEspUser;
             totalCredit += (v.getTotalCredit() + v.getTotalEntreeCredit() + v.getTotalReglementCredit()
                     + v.getTotalSortieCredit());
@@ -4121,6 +4153,16 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 ModePaymentAmount modePaymentAmount = new ModePaymentAmount("Espèce Sortie",
                         NumberUtils.formatLongToString(v.getTotalSortieEsp()));
                 modePaymentAmounts.add(modePaymentAmount);
+            }
+            if (v.getTotalTicketMonnaieConserve() != 0) {
+                modePaymentAmounts
+                        .add(new ModePaymentAmount(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_CONSERVE,
+                                NumberUtils.formatLongToString(v.getTotalTicketMonnaieConserve())));
+            }
+            if (v.getTotalTicketMonnaieRembourse() != 0) {
+                modePaymentAmounts
+                        .add(new ModePaymentAmount(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_REMBOURSE,
+                                NumberUtils.formatLongToString(v.getTotalTicketMonnaieRembourse())));
             }
 
             if (v.getMontantOrange() != 0) {

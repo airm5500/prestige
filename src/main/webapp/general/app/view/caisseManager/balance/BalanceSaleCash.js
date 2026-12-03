@@ -582,6 +582,13 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '<tr><td class="vb-lib">Mouvements de caisse</td><td class="vb-n">{[this.n(values.v.caisse.mouvements.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.mouvements.montant)]}</td></tr>',
                 '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;Entr&eacute;es</td><td class="vb-n">{[this.n(values.v.caisse.entrees.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.entrees.montant)]}</td></tr>',
                 '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;Sorties</td><td class="vb-n">{[this.n(values.v.caisse.sorties.nombre)]}</td><td class="vb-n vb-rouge">{[this.n(values.v.caisse.sorties.montant)]}</td></tr>',
+                /* Ticket monnaie (lot 2) : a part des entrees et sorties, affiche seulement s'il y a eu un mouvement */
+                '<tpl if="values.v.caisse.ticketMonnaieConserve &amp;&amp; values.v.caisse.ticketMonnaieConserve.nombre">',
+                '<tr class="vb-ticket-monnaie"><td class="vb-lib">Monnaie conserv&eacute;e (ticket)</td><td class="vb-n">{[this.n(values.v.caisse.ticketMonnaieConserve.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.ticketMonnaieConserve.montant)]}</td></tr>',
+                '</tpl>',
+                '<tpl if="values.v.caisse.ticketMonnaieRembourse &amp;&amp; values.v.caisse.ticketMonnaieRembourse.nombre">',
+                '<tr class="vb-ticket-monnaie"><td class="vb-lib">Ticket monnaie rembours&eacute;</td><td class="vb-n">{[this.n(values.v.caisse.ticketMonnaieRembourse.nombre)]}</td><td class="vb-n vb-rouge">{[this.n(values.v.caisse.ticketMonnaieRembourse.montant)]}</td></tr>',
+                '</tpl>',
                 '<tr><td class="vb-lib">R&egrave;glements tiers payant</td><td class="vb-n">{[this.n(values.v.caisse.reglementsTp.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.reglementsTp.montant)]}</td></tr>',
                 '<tr><td class="vb-lib">R&egrave;glements diff&eacute;r&eacute;s</td><td class="vb-n">{[this.n(values.v.caisse.reglementsDifferes.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.reglementsDifferes.montant)]}</td></tr>',
                 '<tr><td class="vb-lib">Ventes &agrave; cr&eacute;dit</td><td class="vb-n">{[this.n(values.v.caisse.ventesCredit.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.ventesCredit.montant)]}</td></tr>',

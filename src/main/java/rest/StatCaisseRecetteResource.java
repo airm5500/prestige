@@ -108,6 +108,11 @@ public class StatCaisseRecetteResource {
             if (!mouvements.isEmpty()) {
                 lignes.add(LigneRecap.mobile(mouvements));
             }
+            String ticket = rest.report.pdf.RecapCaisseRecettePdf
+                    .detailTicketMonnaie(d.getMontantTicketMonnaieConserve(), d.getMontantTicketMonnaieRembourse());
+            if (!ticket.isEmpty()) {
+                lignes.add(LigneRecap.mobile(ticket));
+            }
         }
 
         ClasseurExcel<LigneRecap> classeur = new ClasseurExcel<LigneRecap>("Caisse recette")

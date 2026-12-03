@@ -921,6 +921,8 @@ public class BalanceServiceImpl implements BalanceService {
         long montantRegleTp = 0;
         long montantEntre = 0;
         long montantSortie = 0;
+        long ticketMonnaieConserve = 0;
+        long ticketMonnaieRembourse = 0;
         long marge = 0;
         long montantTva = 0;
         double ratioVA = 0.0;
@@ -961,6 +963,12 @@ public class BalanceServiceImpl implements BalanceService {
             case DateConverter.MVT_REGLE_TP:
                 montantRegleTp += amount;
                 break;
+            case rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE:
+                ticketMonnaieConserve += amount;
+                break;
+            case rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_REMBOURSE:
+                ticketMonnaieRembourse += amount;
+                break;
             default:
                 break;
             }
@@ -991,6 +999,8 @@ public class BalanceServiceImpl implements BalanceService {
         summary.setMontantEsp(montantEsp);
         summary.setMontantNet(montantNet);
         summary.setMontantSortie(montantSortie);
+        summary.setMontantTicketMonnaieConserve(ticketMonnaieConserve);
+        summary.setMontantTicketMonnaieRembourse(ticketMonnaieRembourse);
         summary.setMontantVirement(montantVirement);
         summary.setMontantHT(montantHT);
         summary.setMontantRegleTp(montantRegleTp);

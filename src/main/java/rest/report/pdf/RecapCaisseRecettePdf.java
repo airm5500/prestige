@@ -137,6 +137,14 @@ public final class RecapCaisseRecettePdf {
                     mc.setPaddingBottom(4f);
                     table.addCell(mc);
                 }
+                String ticket = detailTicketMonnaie(ligne.getMontantTicketMonnaieConserve(),
+                        ligne.getMontantTicketMonnaieRembourse());
+                if (!ticket.isEmpty()) {
+                    PdfPCell tc = cellule(ticket, mobile, false);
+                    tc.setColspan(COLONNES.length);
+                    tc.setPaddingBottom(4f);
+                    table.addCell(tc);
+                }
                 totaux.ajouter(ligne);
             }
 
@@ -195,6 +203,14 @@ public final class RecapCaisseRecettePdf {
             return "";
         }
         return "Mouvements de caisse : entrées " + montant(entrees) + "   -   sorties " + montant(sorties);
+    }
+
+    /** Ticket monnaie de la journee : monnaie conservee et remboursements, vide quand il n'y en a pas. */
+    public static String detailTicketMonnaie(long conserve, long rembourse) {
+        if (conserve == 0 && rembourse == 0) {
+            return "";
+        }
+        return "Ticket monnaie : monnaie conservée " + montant(conserve) + "   -   remboursé " + montant(rembourse);
     }
 
     public static String montant(long valeur) {
