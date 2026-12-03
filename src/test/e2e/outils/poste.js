@@ -194,7 +194,21 @@ async function lancer(chromium, options) {
   };
   const avecVideo = (o) => (CAPTURES ? Object.assign({ recordVideo: { dir: dossier() } }, o) : o);
   const newContext0 = b.newContext.bind(b);
-  b.newContext = async (o) => masquer(await newContext0(avecVideo(o)));
+  /* E2E_SOURCES=<dossier webapp> : les scripts et feuilles de style de general/ sont servis depuis ce dossier (copie de
+     travail) au lieu du WAR deploye. Sert a essayer une branche sur un domaine partage sans redeployer par-dessus le
+     WAR d'une autre session ; le code serveur reste celui du WAR. Sans la variable, rien ne change. */
+  const sourcesLocales = async (c) => {
+    if (!process.env.E2E_SOURCES) { return c; }
+    const fs = require('fs');
+    await c.route(/\/general\/.*\.(js|css)(\?.*)?$/, (route) => {
+      const chemin = new URL(route.request().url()).pathname.replace(/^.*?\/general\//, '');
+      const fichier = path.join(process.env.E2E_SOURCES, 'general', decodeURIComponent(chemin));
+      if (!fs.existsSync(fichier)) { return route.continue(); }
+      return route.fulfill({ path: fichier, contentType: /\.css$/.test(fichier) ? 'text/css' : 'application/javascript' });
+    });
+    return c;
+  };
+  b.newContext = async (o) => masquer(await sourcesLocales(await newContext0(avecVideo(o))));
   b.newPage = async (o) => { const c = await b.newContext(o); const p = await c.newPage(); p.close = ((f) => async (x) => { await f(x); await c.close(); })(p.close.bind(p)); return p; };
   if (!CAPTURES) { return b; }
   const pages = () => [].concat(...b.contexts().map((c) => c.pages()));
