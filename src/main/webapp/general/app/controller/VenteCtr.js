@@ -2573,10 +2573,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         me.rejouerAjouts();
     },
-    /* hors « actuel » : un ajout sur une vente existante est seul en vol ; les gestes suivants attendent sa reponse */
+    /* un ajout sur une vente existante est seul en vol ; les gestes suivants attendent sa reponse (le meme geste
+     * repete est ecarte). Etendu a « actuel » le 03/12 : une double Entree y ajoutait deux unites */
     debutAjout: function (creation, data) {
         const me = this;
-        if (!creation && me.modeEffet() !== 'actuel') {
+        if (!creation) {
             me.ajoutEnCours = {data: data, debut: Date.now()};
             return true;
         }

@@ -119,7 +119,8 @@ function suite(src, type, mode) {
     }
     dernier = data;
     /* regle 7 */
-    if (mode !== 'actuel' && journal.enVol.length > 1) { ecarts.push('deux ajouts en vol'); }
+    /* « actuel » : garde d'un seul ajout en vol depuis le 03/12 (VenteCtr.js ; la vente en depot ne l'a pas) */
+    if ((mode !== 'actuel' || src.indexOf('Etendu a « actuel » le 03/12') >= 0) && journal.enVol.length > 1) { ecarts.push('deux ajouts en vol'); }
   };
   const repondre = () => {
     const i = entier(journal.enVol.length);

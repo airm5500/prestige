@@ -166,9 +166,9 @@ async function cloturerComptant(p, requetes) {
           const qApres = Number(q(`SELECT IFNULL(SUM(int_QUANTITY), 0) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${id}' AND lg_FAMILLE_ID = '${P[3].id}'`));
           const envois = a.requetes.filter((x) => /add\//.test(x)).length;
           a.ecran = await empreinte(p);
-          /* en « actuel », la seconde Entree part aussi (comportement d'origine) : seule l'unite en plus est exigee */
-          ok(`[${mode}] double Entrée : une seule unité ajoutée${mode === 'actuel' ? '' : ', une seule requête d\'ajout'}`,
-            qApres === qAvant + 1 && (mode === 'actuel' || envois === 1) && a.ecran === base(id),
+          /* corrige le 03/12 : en « actuel » aussi, la seconde Entree ne part plus */
+          ok(`[${mode}] double Entrée : une seule unité ajoutée, une seule requête d'ajout`,
+            qApres === qAvant + 1 && envois === 1 && a.ecran === base(id),
             JSON.stringify({ qAvant, qApres, envois, requetes: a.requetes }));
         }
         const id = await L.venteCourante(p);
