@@ -161,8 +161,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         String numero = String.valueOf(t[1]);
         boolean apercu = APERCU.get() != null;
-        Number deja = (Number) getEntityManager()
-                .createNativeQuery("SELECT COUNT(*) FROM ticket_monnaie_impression WHERE ticket_id = ?1")
+        Number deja = (Number) getEntityManager().createNativeQuery(
+                "SELECT COUNT(*) FROM ticket_monnaie_impression WHERE ticket_id = ?1" + " AND mouvement_id IS NULL")
                 .setParameter(1, t[0]).getSingleResult();
         boolean duplicata = reimpression || deja.longValue() > 0;
         List<String> datas = new ArrayList<>();
@@ -209,6 +209,103 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     .setParameter(3, duplicata ? "DUPLICATA" : "ORIGINAL")
                     .setParameter(4, auteur == null ? "" : auteur.getLgUSERID()).executeUpdate();
         }
+    }
+
+    /** Libelles du justificatif de remboursement (lot 4), relus par les tests de rapprochement. */
+    static final String LIGNE_REMBOURSE = "Remboursé";
+    static final String LIGNE_NOUVEAU_SOLDE = "Nouveau solde";
+
+    @Override
+    public JSONObject imprimerRemboursementTicketMonnaie(String mouvementId) throws JSONException {
+        try {
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.VENTE);
+            }
+            TUser auteur = sessionHelperService.getCurrentUser();
+            TEmplacement te = auteur == null ? null : auteur.getLgEMPLACEMENTID();
+            if (!imprimerRemboursement(mouvementId, printService, findImprimanteByName(printService), findOfficine(),
+                    te, auteur)) {
+                return new JSONObject().put("success", false).put("msg", "Remboursement introuvable.");
+            }
+            return new JSONObject().put("success", true);
+        } catch (PrinterException e) {
+            LOG.log(Level.SEVERE, "Impression du remboursement de ticket monnaie", e);
+            return new JSONObject().put("success", false).put("msg", "Le justificatif n'a pas pu être imprimé.");
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuRemboursementTicketMonnaie(String mouvementId)
+            throws JSONException {
+        return apercu(() -> imprimerRemboursementTicketMonnaie(mouvementId));
+    }
+
+    /**
+     * Justificatif d'un remboursement de ticket monnaie : ancien et nouveau solde, remis au client. Premiere impression
+     * « ORIGINAL », puis « DUPLICATA » ; chaque impression reelle est tracee avec le mouvement, jamais l'apercu.
+     */
+    private boolean imprimerRemboursement(String mouvementId, PrintService printService, TImprimante imprimante,
+            TOfficine officine, TEmplacement te, TUser auteur) throws PrinterException {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = getEntityManager().createNativeQuery("SELECT t.id, t.numero, t.montant_initial,"
+                + " m.solde_avant, m.montant, m.solde_apres, p.str_REF, m.created_at,"
+                + " CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME),"
+                + " CONCAT(LEFT(a.str_FIRST_NAME, 1), '.', a.str_LAST_NAME)"
+                + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+                + " LEFT JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id"
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id LEFT JOIN t_user a ON a.lg_USER_ID = m.approbateur_id"
+                + " WHERE m.id = ?1 AND m.type = 'REMBOURSEMENT'").setParameter(1, mouvementId).getResultList();
+        if (l.isEmpty()) {
+            return false;
+        }
+        Object[] r = l.get(0);
+        String numero = String.valueOf(r[1]);
+        boolean apercu = APERCU.get() != null;
+        Number deja = (Number) getEntityManager()
+                .createNativeQuery("SELECT COUNT(*) FROM ticket_monnaie_impression WHERE mouvement_id = ?1")
+                .setParameter(1, mouvementId).getSingleResult();
+        boolean duplicata = deja.longValue() > 0;
+        List<String> datas = new ArrayList<>();
+        datas.add(LIGNE_TICKET_MONNAIE + ": ;" + numero + "; ");
+        if (r[6] != null) {
+            datas.add("Vente d'origine: ;" + r[6] + "; ");
+        }
+        datas.add("Initial du ticket: ;" + DateConverter.amountFormat(((Number) r[2]).intValue()) + " F; ");
+        datas.add("Solde avant: ;" + DateConverter.amountFormat(((Number) r[3]).intValue()) + " F; ");
+        datas.add(LIGNE_REMBOURSE + ": ;" + DateConverter.amountFormat(((Number) r[4]).intValue()) + " F; ");
+        datas.add(LIGNE_NOUVEAU_SOLDE + ": ;" + DateConverter.amountFormat(((Number) r[5]).intValue()) + " F; ");
+        datas.add("Mode: ;Espèces; ");
+        datas.add("Montant: ;" + ((Number) r[4]).intValue() + "; F CFA");
+        if (r[8] != null) {
+            datas.add("Opérateur: ;" + r[8] + "; ");
+        }
+        if (r[9] != null) {
+            datas.add("Approuvé par: ;" + r[9] + "; ");
+        }
+        ImpressionServiceImpl imp = nouvelImprimeur();
+        imp.setOTImprimante(imprimante);
+        imp.setEmplacement(te);
+        imp.setOfficine(officine);
+        imp.setService(printService);
+        imp.setTypeTicket(Constant.ACTION_OTHER);
+        brancherModele(imp, ModeleTicket.MOUVEMENT_CAISSE, printService);
+        imp.setShowCodeBar(true);
+        imp.setOperation(r[7] instanceof Date ? (Date) r[7] : new Date());
+        imp.setIntBegin(0);
+        imp.setTitle(duplicata ? "Remboursement ticket monnaie - DUPLICATA" : "Remboursement ticket monnaie");
+        imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), buildLineBarecode(numero));
+        imp.printTicketVente(1);
+        if (!apercu) {
+            getEntityManager()
+                    .createNativeQuery("INSERT INTO ticket_monnaie_impression (id, ticket_id, mouvement_id, type,"
+                            + " user_id) VALUES (?1, ?2, ?3, ?4, ?5)")
+                    .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, r[0])
+                    .setParameter(3, mouvementId).setParameter(4, duplicata ? "DUPLICATA" : "ORIGINAL")
+                    .setParameter(5, auteur == null ? "" : auteur.getLgUSERID()).executeUpdate();
+        }
+        return true;
     }
 
     private ImpressionServiceImpl nouvelImprimeur() {

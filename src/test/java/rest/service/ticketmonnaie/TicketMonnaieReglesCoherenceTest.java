@@ -213,4 +213,84 @@ class TicketMonnaieReglesCoherenceTest {
         }
         assertEquals(0, TicketMonnaieRegles.utilisable(-5, 100));
     }
+
+    /**
+     * Lot 4 : suites de remboursements partiels tires au hasard. Le solde n'est jamais negatif, la somme des
+     * remboursements ne depasse jamais l'initial, solde = initial - remboursements, et le ticket passe SOLDE a 0.
+     * Approbation : plafond absent ou 0 = toujours ; sinon au-dela du plafond seulement.
+     */
+    @Test
+    void lesRemboursementsPartielsNeRendentJamaisLeSoldeNegatif() {
+        Random r = new Random(GRAINE + 3);
+        int refusDepasse = 0, refusMontant = 0, refusStatut = 0, soldes = 0, approbations = 0;
+        for (int k = 0; k < CAS / 10; k++) {
+            int initial = 1 + r.nextInt(r.nextBoolean() ? 1_000 : 20_000);
+            int plafond = r.nextInt(4) == 0 ? 0 : 25 * r.nextInt(80);
+            int solde = initial, rembourse = 0;
+            String statut = "EN_COURS";
+            StringBuilder trace = new StringBuilder("initial " + initial + " plafond " + plafond + " :");
+            for (int pas = 0; pas < 12; pas++) {
+                Long m;
+                switch (r.nextInt(6)) {
+                case 0:
+                    m = (long) solde;
+                    break;
+                case 1:
+                    m = (long) solde + 1 + r.nextInt(500);
+                    break;
+                case 2:
+                    m = r.nextInt(3) == 0 ? null : (long) -r.nextInt(100);
+                    break;
+                default:
+                    m = (long) 1 + r.nextInt(Math.max(solde, 1));
+                }
+                trace.append(' ').append(m);
+                TicketMonnaieRegles.Remboursement rb = TicketMonnaieRegles.rembourser(statut, solde, m, plafond);
+                if (!"EN_COURS".equals(statut)) {
+                    assertFalse(rb.accepte(), trace.toString());
+                    assertTrue(rb.refus.startsWith(TicketMonnaieRegles.REFUS_STATUT), trace.toString());
+                    refusStatut++;
+                    continue;
+                }
+                if (m == null || m <= 0) {
+                    assertEquals(TicketMonnaieRegles.REFUS_MONTANT, rb.refus, trace.toString());
+                    refusMontant++;
+                    continue;
+                }
+                if (m > solde) {
+                    assertTrue(rb.refus != null && rb.refus.startsWith(TicketMonnaieRegles.REFUS_SOLDE_DEPASSE),
+                            trace.toString());
+                    assertEquals(solde, rb.soldeApres);
+                    refusDepasse++;
+                    continue;
+                }
+                assertNull(rb.refus, trace.toString());
+                assertEquals(plafond <= 0 || m > plafond, rb.approbationRequise, trace.toString());
+                if (rb.approbationRequise) {
+                    approbations++;
+                }
+                assertEquals(TicketMonnaieRegles.appliquer(solde, initial, m.intValue(), -1), rb.soldeApres);
+                solde = rb.soldeApres;
+                rembourse += m;
+                if (solde == 0) {
+                    statut = "SOLDE";
+                    soldes++;
+                }
+                assertTrue(solde >= 0 && rembourse <= initial, trace.toString());
+                assertEquals(initial - rembourse, solde, trace.toString());
+            }
+        }
+        assertTrue(refusDepasse > 100 && refusMontant > 50 && refusStatut > 100 && soldes > 100 && approbations > 100,
+                refusDepasse + " " + refusMontant + " " + refusStatut + " " + soldes + " " + approbations);
+        for (String st : new String[] { "SOLDE", "ANNULE", "BLOQUE" }) {
+            assertFalse(TicketMonnaieRegles.rembourser(st, 500, 100L, 1_000).accepte(), st);
+        }
+        assertFalse(TicketMonnaieRegles.rembourser("EN_COURS", 500, 0L, 1_000).accepte());
+        assertTrue(TicketMonnaieRegles.rembourser("EN_COURS", 500, 500L, 1_000).accepte());
+        assertFalse(TicketMonnaieRegles.rembourser("EN_COURS", 500, 1_000L, 0).approbationRequise
+                && TicketMonnaieRegles.rembourser("EN_COURS", 500, 1_000L, 0).accepte());
+        assertTrue(TicketMonnaieRegles.rembourser("EN_COURS", 500, 300L, 0).approbationRequise);
+        assertFalse(TicketMonnaieRegles.rembourser("EN_COURS", 500, 300L, 300).approbationRequise);
+        assertTrue(TicketMonnaieRegles.rembourser("EN_COURS", 500, 301L, 300).approbationRequise);
+    }
 }

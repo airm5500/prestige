@@ -1003,6 +1003,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'suppressionsvente', 'delayed', 'tpventes', 'ordonnancier', 'suiviremise',
     // cahier du 24/11, point 2 : « Ventes en cours de saisie et saisies interrompues », « Journal des ventes en saisie »
     'ventesencourssaisie', 'journalsaisievente',
+    // ticket monnaie, lot 4 (analyse du 02/12/2026) : menu « Tickets monnaie » (SERVICE CLIENT)
+    'ticketsmonnaie',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
     'historiqueordonnancier',
     // retours des tests du 12/09 : ruptures PharmaML, cautions tiers payant
@@ -1069,6 +1071,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'ventemanager', 'venteannuler', 'suppressionsvente', 'ordonnancier',
     // cahier du 24/11, point 2 : ventes en saisie (suivi des postes, journal de preuve)
     'ventesencourssaisie', 'journalsaisievente',
+    // ticket monnaie, lot 4 (analyse du 02/12/2026) : menu « Tickets monnaie » (SERVICE CLIENT)
+    'ticketsmonnaie',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse

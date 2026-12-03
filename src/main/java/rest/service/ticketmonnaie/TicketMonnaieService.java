@@ -46,6 +46,17 @@ public class TicketMonnaieService {
     public static final String PARAM_PLAFOND = "KEY_TICKET_MONNAIE_PLAFOND";
     public static final String PARAM_PLAFOND_SESSION = "KEY_TICKET_MONNAIE_PLAFOND_SESSION";
     public static final String PRIVILEGE_APPROUVER = "P_TICKET_MONNAIE_APPROUVER";
+    /** Lot 4 : plafond de remboursement sans approbation ; absent ou 0 = toute somme demande un responsable. */
+    public static final String PARAM_PLAFOND_REMBOURSEMENT = "KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT";
+    public static final String PRIVILEGE_REMBOURSER = "P_TICKET_MONNAIE_REMBOURSER";
+    public static final String PRIVILEGE_CONSULTER = "P_TICKET_MONNAIE_CONSULTER";
+    public static final String REFUS_INTROUVABLE = "Ticket monnaie introuvable dans cette pharmacie.";
+    public static final String REFUS_CAISSE_REMBOURSEMENT = "Remboursement : votre caisse doit être ouverte.";
+    public static final String REFUS_APPROBATION_REMBOURSEMENT = "Remboursement au-delà du plafond : un responsable"
+            + " doit approuver avec son identifiant et son mot de passe.";
+    public static final String REFUS_APPROBATEUR_OPERATEUR = "Approbation refusée : le responsable ne peut pas être"
+            + " la personne qui rembourse.";
+    public static final String REFUS_CLE = "Remboursement : référence de la demande absente (X-Client-Ref).";
     static final String ESPECES = "1";
 
     public static final String REFUS_INACTIF = "La création de ticket monnaie n'est pas activée.";
@@ -167,7 +178,7 @@ public class TicketMonnaieService {
                 .setParameter(7, c.ticket).setParameter(8, StringUtils.trimToNull(clientId))
                 .setParameter(9, emplacement).setParameter(10, creation.resumeCaisseId)
                 .setParameter(11, caissier.getLgUSERID()).setParameter(12, creation.approbateurId).executeUpdate();
-        TMvtCaisse mvt = mouvementCaisse(caissier, c.ticket,
+        TMvtCaisse mvt = mouvementCaisse(caissier, TicketMonnaieRegles.TYPE_MVT_CONSERVE, c.ticket,
                 "Ticket monnaie " + numero + (referenceVente == null ? "" : " - vente " + referenceVente), numero);
         em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant,"
                 + " solde_apres, vente_id, mvt_caisse_id, cle_idempotence, user_id, resume_caisse_id, approbateur_id)"
@@ -212,7 +223,8 @@ public class TicketMonnaieService {
         String ticketId = t[0].toString(), numero = t[1].toString();
         int initial = ((Number) t[4]).intValue();
         TResumeCaisse caisse = caisseOuverte(user);
-        TMvtCaisse mvt = mouvementCaisse(user, -initial, "Annulation du ticket monnaie " + numero, numero);
+        TMvtCaisse mvt = mouvementCaisse(user, TicketMonnaieRegles.TYPE_MVT_CONSERVE, -initial,
+                "Annulation du ticket monnaie " + numero, numero);
         em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant,"
                 + " solde_apres, vente_id, mvt_caisse_id, cle_idempotence, user_id, resume_caisse_id, motif)"
                 + " VALUES (?1, ?2, 'ANNULATION', ?3, -1, ?3, 0, ?4, ?5, ?6, ?7, ?8, 'Annulation de la vente')")
@@ -233,12 +245,16 @@ public class TicketMonnaieService {
     }
 
     /**
-     * Mouvement de caisse en especes de type 11 (monnaie conservee), avec son reglement et sa transaction ENTREE, comme
-     * createMvt. Montant positif a la creation, negatif pour une contre-passation : les lecteurs (Z, balance,
-     * recapitulatif, billetage) en font la somme dans la meme rubrique.
+     * Mouvement de caisse en especes, avec son reglement et sa transaction, comme createMvt.
+     * <ul>
+     * <li>type 11 (monnaie conservee) : transaction ENTREE ; montant positif a la creation, negatif pour une
+     * contre-passation, que les lecteurs (Z, balance, recapitulatif, billetage) somment dans la meme rubrique ;</li>
+     * <li>type 12 (remboursement, lot 4) : sortie, montant negatif et transaction SORTIE, comme une sortie de caisse
+     * saisie par createMvt.</li>
+     * </ul>
      */
-    private TMvtCaisse mouvementCaisse(TUser user, int montant, String commentaire, String numero) {
-        TTypeMvtCaisse type = em.find(TTypeMvtCaisse.class, TicketMonnaieRegles.TYPE_MVT_CONSERVE);
+    private TMvtCaisse mouvementCaisse(TUser user, String typeId, int montant, String commentaire, String numero) {
+        TTypeMvtCaisse type = em.find(TTypeMvtCaisse.class, typeId);
         TModeReglement mode = em.find(TModeReglement.class, ESPECES);
         TTypeReglement typeReglement = em.find(TTypeReglement.class, ESPECES);
         Date maintenant = new Date();
@@ -277,8 +293,151 @@ public class TicketMonnaieService {
         int encaisse = Math.max(montant, 0);
         transactionService.addTransaction(user, user, mvt.getLgMVTCAISSEID(), montant, montant, montant, 0, encaisse,
                 Boolean.TRUE, montant > 0 ? CategoryTransaction.CREDIT : CategoryTransaction.DEBIT,
-                TypeTransaction.ENTREE, typeReglement, type, 0, em, encaisse, 0, 0, mvt.getStrREFTICKET());
+                TicketMonnaieRegles.TYPE_MVT_REMBOURSE.equals(typeId) ? TypeTransaction.SORTIE : TypeTransaction.ENTREE,
+                typeReglement, type, 0, em, encaisse, 0, 0, mvt.getStrREFTICKET());
         return mvt;
+    }
+
+    /**
+     * Lot 4 : le ticket tel que le guichet le voit avant de rembourser (meme emplacement seulement, D4), avec ses
+     * mouvements. Null si le numero est inconnu dans cette pharmacie.
+     */
+    public JSONObject consulter(TUser user, String numero) {
+        Object[] t = ticketParNumero(user, numero, false);
+        if (t == null) {
+            return null;
+        }
+        JSONObject j = ticketJson(t);
+        org.json.JSONArray mvts = new org.json.JSONArray();
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em.createNativeQuery("SELECT m.type, m.montant, m.sens, m.solde_avant, m.solde_apres,"
+                + " DATE_FORMAT(m.created_at, '%d/%m/%Y %H:%i'), CONCAT_WS(' ', u.str_FIRST_NAME, u.str_LAST_NAME)"
+                + " FROM ticket_monnaie_mouvement m LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id"
+                + " WHERE m.ticket_id = ?1 ORDER BY m.created_at, m.id").setParameter(1, t[0]).getResultList();
+        for (Object[] m : l) {
+            mvts.put(new JSONObject().put("type", m[0]).put("montant", ((Number) m[1]).intValue())
+                    .put("sens", ((Number) m[2]).intValue()).put("soldeAvant", ((Number) m[3]).intValue())
+                    .put("soldeApres", ((Number) m[4]).intValue()).put("le", m[5]).put("par", m[6]));
+        }
+        int plafond = TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND_REMBOURSEMENT));
+        return j.put("mouvements", mvts).put("plafondRemboursement", plafond);
+    }
+
+    /**
+     * Lot 4 : remboursement hors vente, en especes (D3), dans une seule transaction : verrou du ticket, caisse ouverte
+     * de l'operateur (la session a qui la sortie est imputee, meme si le ticket vient d'une autre caisse), mouvement
+     * REMBOURSEMENT et sortie de caisse 12. Une meme cle (X-Client-Ref) rejouee rend le resultat deja enregistre, sans
+     * rien refaire. Le mot de passe du responsable n'est ni journalise ni conserve.
+     *
+     * @return {success, ...} ; refus = success false, rien d'ecrit
+     */
+    public JSONObject rembourser(TUser user, String numero, Long montant, String cle, String approbateurLogin,
+            String approbateurMotDePasse, String poste) {
+        if (StringUtils.isBlank(cle) || cle.trim().length() > 70) {
+            return refus(REFUS_CLE);
+        }
+        String cleMvt = "REMB-" + cle.trim();
+        JSONObject deja = resultatRemboursement(cleMvt);
+        if (deja != null) {
+            return deja.put("rejoue", true);
+        }
+        TResumeCaisse caisse = caisseOuverte(user);
+        if (caisse == null) {
+            return refus(REFUS_CAISSE_REMBOURSEMENT);
+        }
+        Object[] t = ticketParNumero(user, numero, true);
+        if (t == null) {
+            return refus(REFUS_INTROUVABLE);
+        }
+        // la demande a pu passer pendant l'attente du verrou (deux clics, deux postes avec la meme cle)
+        deja = resultatRemboursement(cleMvt);
+        if (deja != null) {
+            return deja.put("rejoue", true);
+        }
+        String ticketId = t[0].toString(), num = t[1].toString(), statut = t[2].toString();
+        int solde = ((Number) t[3]).intValue();
+        TicketMonnaieRegles.Remboursement rb = TicketMonnaieRegles.rembourser(statut, solde, montant,
+                TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND_REMBOURSEMENT)));
+        if (!rb.accepte()) {
+            return refus(rb.refus).put("solde", solde).put("statut", statut);
+        }
+        String approbateur = null;
+        if (rb.approbationRequise) {
+            if (StringUtils.isAnyBlank(approbateurLogin, approbateurMotDePasse)) {
+                return refus(REFUS_APPROBATION_REMBOURSEMENT).put("approbationRequise", true);
+            }
+            approbateur = approbateur(approbateurLogin, approbateurMotDePasse);
+            if (approbateur == null) {
+                return refus(REFUS_APPROBATEUR).put("approbationRequise", true);
+            }
+            if (approbateur.equals(user.getLgUSERID())) {
+                return refus(REFUS_APPROBATEUR_OPERATEUR).put("approbationRequise", true);
+            }
+        }
+        int m = montant.intValue();
+        TMvtCaisse mvt = mouvementCaisse(user, TicketMonnaieRegles.TYPE_MVT_REMBOURSE, -m,
+                "Remboursement du ticket monnaie " + num, num);
+        String mouvementId = UUID.randomUUID().toString();
+        em.createNativeQuery("INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant,"
+                + " solde_apres, mvt_caisse_id, cle_idempotence, user_id, poste, resume_caisse_id, approbateur_id)"
+                + " VALUES (?1, ?2, 'REMBOURSEMENT', ?3, -1, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)")
+                .setParameter(1, mouvementId).setParameter(2, ticketId).setParameter(3, m).setParameter(4, solde)
+                .setParameter(5, rb.soldeApres).setParameter(6, mvt.getLgMVTCAISSEID()).setParameter(7, cleMvt)
+                .setParameter(8, user.getLgUSERID()).setParameter(9, StringUtils.left(poste, 100))
+                .setParameter(10, caisse.getLdCAISSEID()).setParameter(11, approbateur).executeUpdate();
+        em.createNativeQuery("UPDATE ticket_monnaie SET solde = ?2, statut = ?3, version = version + 1,"
+                + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId)
+                .setParameter(2, rb.soldeApres).setParameter(3, rb.soldeApres == 0 ? "SOLDE" : "EN_COURS")
+                .executeUpdate();
+        em.flush();
+        return resultatRemboursement(cleMvt).put("rejoue", false);
+    }
+
+    /** Resultat d'un remboursement deja enregistre sous cette cle (reponse perdue, demande rejouee) ; null sinon. */
+    public JSONObject resultatRemboursement(String cleMvt) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT m.id, t.numero, m.montant, m.solde_avant, m.solde_apres,"
+                        + " t.statut, m.mvt_caisse_id, m.approbateur_id, t.montant_initial"
+                        + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+                        + " WHERE m.cle_idempotence = ?1 AND m.type = 'REMBOURSEMENT'")
+                .setParameter(1, cleMvt).getResultList();
+        if (l.isEmpty()) {
+            return null;
+        }
+        Object[] r = l.get(0);
+        return new JSONObject().put("success", true).put("mouvementId", r[0]).put("numero", r[1])
+                .put("montant", ((Number) r[2]).intValue()).put("soldeAvant", ((Number) r[3]).intValue())
+                .put("soldeApres", ((Number) r[4]).intValue()).put("statut", r[5]).put("mvtCaisseId", r[6])
+                .put("approuve", r[7] != null).put("initial", ((Number) r[8]).intValue());
+    }
+
+    private static JSONObject refus(String msg) {
+        return new JSONObject().put("success", false).put("msg", msg);
+    }
+
+    /** id, numero, statut, solde, initial, date, vente, client du ticket de cet emplacement ; null sinon. */
+    private Object[] ticketParNumero(TUser user, String numero, boolean verrou) {
+        if (StringUtils.isBlank(numero) || numero.trim().length() > 20) {
+            return null;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT t.id, t.numero, t.statut, t.solde, t.montant_initial,"
+                        + " DATE_FORMAT(t.created_at, '%d/%m/%Y %H:%i'), p.str_REF, t.montant_du, t.montant_remis"
+                        + " FROM ticket_monnaie t LEFT JOIN t_preenregistrement p"
+                        + " ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id"
+                        + " WHERE t.numero = ?1 AND t.emplacement_id = ?2" + (verrou ? " FOR UPDATE" : ""))
+                .setParameter(1, numero.trim().toUpperCase())
+                .setParameter(2, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).getResultList();
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    private static JSONObject ticketJson(Object[] t) {
+        return new JSONObject().put("id", t[0]).put("numero", t[1]).put("statut", t[2])
+                .put("solde", ((Number) t[3]).intValue()).put("initial", ((Number) t[4]).intValue()).put("le", t[5])
+                .put("vente", t[6] == null ? "" : t[6]).put("monnaieDue", ((Number) t[7]).intValue())
+                .put("monnaieRemise", ((Number) t[8]).intValue());
     }
 
     /** Numero lisible et scannable : TM + aaMMjj + rang du jour sur 4 chiffres, attribue sous verrou. */

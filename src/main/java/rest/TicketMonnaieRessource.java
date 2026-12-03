@@ -1,0 +1,150 @@
+package rest;
+
+import dal.TUser;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.ejb.EJB;
+import javax.ejb.EJBException;
+import javax.inject.Inject;
+import javax.servlet.http.HttpServletRequest;
+import javax.ws.rs.Consumes;
+import javax.ws.rs.GET;
+import javax.ws.rs.HeaderParam;
+import javax.ws.rs.POST;
+import javax.ws.rs.Path;
+import javax.ws.rs.PathParam;
+import javax.ws.rs.Produces;
+import javax.ws.rs.core.Response;
+import org.json.JSONException;
+import org.json.JSONObject;
+import rest.service.GenerateTicketService;
+import rest.service.ticketmonnaie.TicketMonnaieService;
+
+/**
+ * Ticket monnaie, lot 4 (analyse du 02/12/2026) : consultation d'un ticket au guichet et remboursement hors vente, en
+ * especes, dans la caisse ouverte de l'operateur. API REST seulement (pas de JSP).
+ * <ul>
+ * <li>GET {numero} : le ticket et ses mouvements (droit consulter ou rembourser) ;</li>
+ * <li>POST {numero}/remboursements, en-tete X-Client-Ref : le remboursement (droit rembourser) ; une meme reference
+ * rejouee rend le resultat deja enregistre ;</li>
+ * <li>GET remboursements/cle/{cle} : retrouver le resultat quand la reponse s'est perdue ;</li>
+ * <li>POST remboursements/{mouvementId}/impression et GET .../apercu : le justificatif.</li>
+ * </ul>
+ * Le mot de passe du responsable qui approuve n'est jamais journalise.
+ */
+@Path("v1/tickets-monnaie")
+@Produces("application/json")
+@Consumes("application/json")
+public class TicketMonnaieRessource {
+
+    private static final Logger LOG = Logger.getLogger(TicketMonnaieRessource.class.getName());
+    private static final String LIBELLE_REMBOURSER = "Ticket monnaie : rembourser";
+    private static final String LIBELLE_CONSULTER = "Ticket monnaie : consulter";
+
+    @Inject
+    private HttpServletRequest servletRequest;
+    @EJB
+    private TicketMonnaieService ticketMonnaieService;
+    @EJB
+    private GenerateTicketService generateTicketService;
+
+    @GET
+    @Path("{numero}")
+    public Response consulter(@PathParam("numero") String numero) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject t = ticketMonnaieService.consulter(Droits.utilisateur(servletRequest), numero);
+        JSONObject json = t == null
+                ? new JSONObject().put("success", false).put("msg", TicketMonnaieService.REFUS_INTROUVABLE)
+                : new JSONObject().put("success", true).put("data", t).put("peutRembourser",
+                        Droits.a(servletRequest, TicketMonnaieService.PRIVILEGE_REMBOURSER));
+        return Response.ok().entity(json.toString()).build();
+    }
+
+    @POST
+    @Path("{numero}/remboursements")
+    public Response rembourser(@PathParam("numero") String numero, @HeaderParam("X-Client-Ref") String cle,
+            String corps) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_REMBOURSER, TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        TUser user = Droits.utilisateur(servletRequest);
+        JSONObject in;
+        try {
+            in = new JSONObject(corps == null || corps.isEmpty() ? "{}" : corps);
+        } catch (JSONException e) {
+            in = new JSONObject();
+        }
+        Long montant = montant(in.opt("montant"));
+        JSONObject r;
+        try {
+            r = ticketMonnaieService.rembourser(user, numero, montant, cle, in.optString("approbateurLogin", null),
+                    in.optString("approbateurMotDePasse", null), servletRequest.getRemoteAddr());
+        } catch (EJBException e) {
+            // meme reference envoyee deux fois en meme temps : la seconde bute sur la cle unique, la premiere a ecrit
+            JSONObject deja = cle == null ? null : ticketMonnaieService.resultatRemboursement("REMB-" + cle.trim());
+            if (deja != null) {
+                r = deja.put("rejoue", true);
+            } else {
+                LOG.log(Level.SEVERE, "Remboursement du ticket monnaie " + numero, e);
+                r = new JSONObject().put("success", false).put("msg", "Le remboursement n'a pas été enregistré.");
+            }
+        }
+        return Response.ok().entity(r.toString()).build();
+    }
+
+    @GET
+    @Path("remboursements/cle/{cle}")
+    public Response retrouver(@PathParam("cle") String cle) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_REMBOURSER, TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject r = ticketMonnaieService.resultatRemboursement("REMB-" + cle.trim());
+        return Response.ok().entity(
+                (r == null ? new JSONObject().put("success", false).put("msg", "Aucun remboursement") : r).toString())
+                .build();
+    }
+
+    @POST
+    @Path("remboursements/{mouvementId}/impression")
+    public Response imprimer(@PathParam("mouvementId") String mouvementId) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_REMBOURSER, TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        return Response.ok().entity(generateTicketService.imprimerRemboursementTicketMonnaie(mouvementId).toString())
+                .build();
+    }
+
+    @GET
+    @Path("remboursements/{mouvementId}/apercu")
+    public Response apercu(@PathParam("mouvementId") String mouvementId) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        return SalesRessource.apercuTickets(() -> generateTicketService.apercuRemboursementTicketMonnaie(mouvementId));
+    }
+
+    /** Montant entier seulement : 1500 ou "1500" ; 12.5, "abc" ou absent donnent null (refuse). */
+    static Long montant(Object v) {
+        if (v instanceof Number) {
+            double d = ((Number) v).doubleValue();
+            return d == Math.rint(d) && Math.abs(d) < 1e12 ? (long) d : null;
+        }
+        if (v instanceof String) {
+            try {
+                return Long.parseLong(((String) v).trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+}

@@ -161,6 +161,54 @@ public final class TicketMonnaieRegles {
         return Math.min(solde, resteAPayer);
     }
 
+    public static final String REFUS_STATUT = "Ce ticket ne peut plus être remboursé";
+    public static final String REFUS_SOLDE_DEPASSE = "Le montant dépasse le solde du ticket";
+
+    /** Remboursement accepte (lot 4) : solde apres, et approbation d'un responsable exigee ou non. */
+    public static final class Remboursement {
+
+        public final int soldeApres;
+        public final boolean approbationRequise;
+        /** Motif du refus, ou null si le remboursement est accepte. */
+        public final String refus;
+
+        Remboursement(int soldeApres, boolean approbationRequise, String refus) {
+            this.soldeApres = soldeApres;
+            this.approbationRequise = approbationRequise;
+            this.refus = refus;
+        }
+
+        public boolean accepte() {
+            return refus == null;
+        }
+    }
+
+    /**
+     * Remboursement hors vente, en especes (lot 4, D3). Seul un ticket EN_COURS se rembourse, d'un montant entier
+     * strictement positif et au plus egal au solde. Au-dela du plafond de remboursement, un responsable approuve ; un
+     * plafond absent ou a 0 exige l'approbation pour tout remboursement (jamais « sans limite »).
+     *
+     * @param statut
+     *            statut du ticket (EN_COURS, SOLDE, ANNULE, BLOQUE)
+     * @param montant
+     *            montant demande ; null ou non entier : refuse
+     */
+    public static Remboursement rembourser(String statut, int solde, Long montant, int plafondRemboursement) {
+        if (!"EN_COURS".equals(statut)) {
+            String etat = "SOLDE".equals(statut) ? "il est soldé" : "ANNULE".equals(statut) ? "il est annulé"
+                    : "BLOQUE".equals(statut) ? "il est bloqué" : "son état est inconnu";
+            return new Remboursement(solde, false, REFUS_STATUT + " : " + etat + ".");
+        }
+        if (montant == null || montant <= 0) {
+            return new Remboursement(solde, false, REFUS_MONTANT);
+        }
+        if (montant > solde) {
+            return new Remboursement(solde, false, REFUS_SOLDE_DEPASSE + " (" + solde + " F).");
+        }
+        int m = montant.intValue();
+        return new Remboursement(solde - m, plafondRemboursement <= 0 || m > plafondRemboursement, null);
+    }
+
     /** Lecture stricte d'un plafond parametre : absent, vide, invalide ou negatif donne 0 (aucun ticket). */
     public static int plafond(String valeur) {
         if (valeur == null) {
