@@ -3156,8 +3156,18 @@ Ext.define('testextjs.controller.VenteCtr', {
          * (voir updateventeOngrid). Si le retrait echoue, la ligne redevient modifiable. */
         const idLigne = record.get('lgPREENREGISTREMENTDETAILID');
         me.lignesRetirees = me.lignesRetirees || {};
+        /* retour du 03/12 (VENTE_EFFET_CHARGEMENT hors « actuel ») : pas de boite ; la grille palpite et un second
+         * clic de suppression pendant l'attente est ignore (en « actuel », la boite modale le bloquait deja) */
+        if (me.modeEffet() !== 'actuel' && me.retraitEnCours) {
+            return;
+        }
         me.lignesRetirees[idLigne] = true;
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        me.retraitEnCours = me.modeEffet() !== 'actuel';
+        const attente = me.attenteEcran([me.getVnogrid()]);
+        const progress = {hide: function () {
+            me.retraitEnCours = false;
+            attente.hide();
+        }};
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},

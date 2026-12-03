@@ -100,9 +100,9 @@ async function modifier(p, mode, cip, champ, valeur, autreCip) {
   try {
     A.parametre('KEY_PRIX_REF_CAISSE', '0');
     A.ouvrirCaisse();
-    const P = [C.produitSimple(90), C.produitSimple(91)];
+    const P = [C.produitSimple(90), C.produitSimple(91), C.produitSimple(92)];
     const CIP = P.map(C.cip);
-    ok('Précondition : deux produits distincts', P[0].id !== P[1].id && CIP.every(Boolean), CIP.join(','));
+    ok('Précondition : trois produits distincts', new Set(P.map((x) => x.id)).size === 3 && CIP.every(Boolean), CIP.join(','));
     for (const mode of MODES) {
       A.parametre('VENTE_EFFET_CHARGEMENT', mode);
       sess = await C.connecterEtOuvrirVente();
@@ -113,6 +113,39 @@ async function modifier(p, mode, cip, champ, valeur, autreCip) {
       await C.taperArticle(p, CIP[1]);
       const id = await C.venteCourante(p);
       C.noterVente(id);
+      /* suppression d'un produit (retour du 03/12) : 3e produit ajoute puis double clic sur l'icone de suppression ;
+       * une seule requete de retrait, grille = base, total = net, boite seulement en « actuel » */
+      await C.taperArticle(p, CIP[2]);
+      const idSuppr = await p.evaluate(([g, c]) => { const x = Ext.ComponentQuery.query(g)[0];
+        const r = x.getStore().findRecord('intCIP', c, 0, false, true, true); const col = x.columns.filter((k) => k.xtype === 'actioncolumn')[0];
+        if (!r || !col) { return null; } const cell = x.getView().getCell(r, col); const el = cell.down('img', true) || cell.dom;
+        el.id = el.id || ('e2e-suppr-' + Math.random().toString(36).slice(2)); return el.id; }, [C.GRILLE, CIP[2]]);
+      const retraits = [];
+      const ecoute = (r) => { if (/remove\/vno\/item\//.test(r.url())) { retraits.push(r.url()); } };
+      p.on('request', ecoute);
+      await p.evaluate(() => { window.__vu = { boite: false, voile: false }; });
+      const avantSuppr = await ecran(p);
+      const tS = Date.now();
+      await p.dblclick('#' + idSuppr, { timeout: 5000 }).catch(() => p.click('#' + idSuppr, { force: true }));
+      await p.waitForFunction(([g, c]) => { const x = Ext.ComponentQuery.query(g)[0]; return x && !x.getStore().isLoading() && !x.getStore().findRecord('intCIP', c, 0, false, true, true); },
+        [C.GRILLE, CIP[2]], { timeout: 30000, polling: 20 }).catch(() => {});
+      const msSuppr = Date.now() - tS;
+      await p.waitForTimeout(1500);
+      p.off('request', ecoute);
+      for (let i = 0; i < 3 && await C.vues.texteMessage(p).catch(() => null); i++) { await C.vues.repondre(p, 'ok').catch(() => {}); await p.waitForTimeout(500); }
+      const vuSuppr = await p.evaluate(() => Object.assign({}, window.__vu));
+      const eS = await ecran(p), bS = base(id);
+      const totalS = Number(q(`SELECT int_PRICE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'`));
+      const netS = await netAffiche(p);
+      ok(`[${mode}] suppression : produit retiré, grille = base ligne par ligne, net affiché = total en base`,
+        eS === bS && eS.indexOf(CIP[2] + ':') < 0 && avantSuppr.indexOf(CIP[2] + ':') >= 0 && netS === totalS, JSON.stringify({ eS, bS, totalS, netS }));
+      ok(`[${mode}] suppression : une seule requête de retrait malgré le double clic`, retraits.length === 1, String(retraits.length));
+      ok(`[${mode}] suppression : boîte d'attente ${mode === 'actuel' ? 'montrée' : 'absente'}${mode === 'actuel' ? '' : ', aucun voile'}`,
+        mode === 'actuel' ? vuSuppr.boite === true : (vuSuppr.boite === false && vuSuppr.voile === false), JSON.stringify(vuSuppr));
+      ok(`[${mode}] suppression : grille à jour en moins de ${PLAFOND_MS} ms`, msSuppr <= PLAFOND_MS, String(msSuppr));
+      mesures[mode].push(msSuppr);
+
+
       /* QS en dernier : une quantite servie inferieure ouvre le cadre du client, qui recouvre la grille */
       const cas = [['intQUANTITY', 3, 'QD 1 -> 3'], ['intQUANTITY', 2, 'QD 3 -> 2'], ['intPRICEUNITAIR', 1234, 'prix unitaire 1234'],
         ['intQUANTITYSERVED', 1, 'QS 2 -> 1']];
