@@ -3338,6 +3338,37 @@ public class SalesServiceImpl implements SalesService {
                 }
 
             }
+            /*
+             * Ticket monnaie sur la part du client d'une vente assurance, liee ou non (lot 3b, D13) : controle avant
+             * toute ecriture, avec la part du serveur (net arrondi, lignes comptant comprises, celui que le poste
+             * affiche) et les montants du poste avant que la vente comptant liee ne les partage. Sans le champ, rien ne
+             * change.
+             */
+            TicketMonnaieService.Creation ticketMonnaie = null;
+            if (clotureVenteParams.getMonnaieRemiseEffective() != null) {
+                if (!VENTE_ASSURANCE_ID.equals(clotureVenteParams.getTypeVenteId())) {
+                    return json.put("success", false).put("codeError", 0).put("ticketMonnaieRefuse", true)
+                            .put("approbationRequise", false).put("msg", TicketMonnaieService.REFUS_TYPE_VENTE);
+                }
+                int partClientVente = Math.max(0,
+                        DateConverter.arrondiModuloOfNumber(Objects.requireNonNullElse(tp.getIntCUSTPART(), 0), 5));
+                try {
+                    ticketMonnaie = ticketMonnaieService.preparer(tUser, partClientVente,
+                            clotureVenteParams.getMontantRecu(), clotureVenteParams.getMontantPaye(),
+                            clotureVenteParams.getMonnaieRemiseEffective(), clotureVenteParams.getTypeRegleId(),
+                            typesReglements(clotureVenteParams), clotureVenteParams.getApprobateurLogin(),
+                            clotureVenteParams.getApprobateurMotDePasse());
+                } catch (TicketMonnaieService.Refus r) {
+                    annulerClotureIncomplete();
+                    json.put("success", false).put("msg", r.getMessage()).put("codeError", 0)
+                            .put("ticketMonnaieRefuse", true).put("approbationRequise", r.approbationRequise);
+                    if (r.calcul != null) {
+                        json.put("ticketMonnaie", new JSONObject().put("montant", r.calcul.ticket)
+                                .put("monnaieDue", r.calcul.monnaieDue).put("monnaieRemise", r.calcul.monnaieRemise));
+                    }
+                    return json;
+                }
+            }
             /* tiers payant exclu ou depot de CETTE vente (audit CA-03 : il etait garde dans un champ de l'EJB) */
             java.util.concurrent.atomic.AtomicReference<TTiersPayant> payantExcluOuDepot = new java.util.concurrent.atomic.AtomicReference<>();
             /* audit CR-03 et N4 : tout refus annule les ecritures deja faites (lignes tiers payant, encours) */
@@ -3494,13 +3525,20 @@ public class SalesServiceImpl implements SalesService {
                         .put("montantComptant", clotureComptant.getMontantPaye())
                         .put("partClient", clotureVenteParams.getMontantPaye());
             }
-
-            if (clotureVenteParams.getMontantRemis() > 0) {
+            JSONObject ticketCree = null;
+            if (ticketMonnaie != null) {
+                ticketCree = ticketMonnaieService.creer(ticketMonnaie, tUser, tp.getLgPREENREGISTREMENTID(),
+                        client == null ? null : client.getLgCLIENTID(), tp.getStrREF());
+                afficheurMontantAPayer(clotureVenteParams.getMonnaieRemiseEffective(), " MONNAIE:");
+            } else if (clotureVenteParams.getMontantRemis() > 0) {
                 afficheurMontantAPayer(clotureVenteParams.getMontantRemis(), " MONNAIE:");
             }
             marquerPoste(tp);
             json.put("success", true).put("copy", tp.getCopy()).put("msg", "Opération effectuée avec success")
                     .put("ref", tp.getLgPREENREGISTREMENTID());
+            if (ticketCree != null) {
+                json.put("ticketMonnaie", ticketCree);
+            }
         } catch (FideliteService.PaiementPointsRefuse e) {
             annulerClotureIncomplete();
             json.put("success", false).put("msg", e.getMessage());

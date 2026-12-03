@@ -62,6 +62,8 @@ public class TicketMonnaieService {
     public static final String REFUS_INACTIF = "La création de ticket monnaie n'est pas activée.";
     public static final String REFUS_MODE = "Ticket monnaie : seulement pour une vente payée en espèces seules.";
     public static final String REFUS_CAISSE = "Ticket monnaie : votre caisse doit être ouverte.";
+    public static final String REFUS_PART_NULLE = "Ticket monnaie : la part du client est nulle, aucun ticket possible.";
+    public static final String REFUS_TYPE_VENTE = "Ticket monnaie : seulement pour une vente au comptant ou assurance.";
     public static final String REFUS_PAYE = "Ticket monnaie : le montant payé doit être égal à la part du client.";
     public static final String REFUS_APPROBATION = "Ticket monnaie au-delà du plafond : un responsable doit approuver"
             + " avec son identifiant et son mot de passe.";
@@ -121,6 +123,9 @@ public class TicketMonnaieService {
         }
         if (!ESPECES.equals(typeRegleId) || typesSecondsModes.stream().anyMatch(t -> !ESPECES.equals(t))) {
             throw new Refus(REFUS_MODE, false, null);
+        }
+        if (partClient <= 0) {
+            throw new Refus(REFUS_PART_NULLE, false, null);
         }
         int especes = recu == null ? 0 : recu;
         if (montantPaye == null || montantPaye != partClient) {

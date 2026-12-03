@@ -45,7 +45,8 @@ public final class MonnaieVenteLiee {
             String[] p = l.split(";", -1);
             String libelle = p[0].replace(":", "").trim();
             String valeur = p.length > 1 ? p[1].trim() : "";
-            if (libelle.startsWith("Montant Versé") || libelle.startsWith("Monnaie")) {
+            if (libelle.startsWith("Montant Versé") || libelle.startsWith("Monnaie")
+                    || libelle.startsWith("Ticket monnaie")) {
                 continue;
             }
             if (libelle.startsWith("Net à payer")) {

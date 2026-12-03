@@ -1058,6 +1058,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             e.verse = Math.abs(mvtVo.getMontantVerse() == null ? 0 : mvtVo.getMontantVerse())
                     + Math.abs(mvtVno.getMontantVerse() == null ? 0 : mvtVno.getMontantVerse());
             e.monnaie = rest.service.ticket.MonnaieVenteLiee.monnaie(e.verse, e.partClientVo, e.netVno);
+            Object[] ticketMonnaie = ticketMonnaieDeLaVente(vo.getLgPREENREGISTREMENTID());
+            if (ticketMonnaie != null) { // lot 3b : monnaie lue dans le ticket monnaie de la vente assurance
+                e.ticketMonnaie = String.valueOf(ticketMonnaie[1]);
+                e.monnaieRemise = ((Number) ticketMonnaie[3]).intValue();
+                e.monnaieRestantDue = ((Number) ticketMonnaie[4]).intValue();
+            }
             e.differe = estDiffere(vo, null);
             e.especesDiffere = especesDiffere(mvtVo) + especesDiffere(mvtVno);
             TicketCombine.Sortie sortie = TicketCombine.construire(e);
@@ -1560,6 +1566,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 if (!Boolean.TRUE.equals(SANS_COMBINE.get())) { /* plan du 29/11, point 9 */
                     imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
                 }
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             } else {
                 page = datas.size() / counter;
                 while (page != pageCurrent) {
@@ -1594,6 +1601,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 if (!Boolean.TRUE.equals(SANS_COMBINE.get())) { /* plan du 29/11, point 9 */
                     imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
                 }
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             }
             json.put("success", true);
         } catch (PrinterException | RuntimeException e) {
@@ -2267,6 +2275,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummarys, commentaires, fileBarecode);
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             } else {
                 page = datas.size() / counter;
@@ -2298,6 +2307,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             }
             json.put("success", true);
@@ -2309,6 +2319,24 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         return json;
 
+    }
+
+    /**
+     * Monnaie d'une vente assurance (lot 3b) : avec un ticket monnaie, la monnaie remise, le restant du et le numero,
+     * lus dans le ticket (jamais verse - paye) ; sinon la ligne « Monnaie » d'aujourd'hui. Sur une vente liee, ces
+     * lignes sont retirees du ticket propre a la vente (recapVenteLiee) : elles vont sur le ticket client combine.
+     */
+    private void lignesMonnaieVo(List<String> datas, TPreenregistrement vente, int change) {
+        Object[] t = vente == null ? null : ticketMonnaieDeLaVente(vente.getLgPREENREGISTREMENTID());
+        if (t == null) {
+            datas.add("Monnaie: ;     " + DateConverter.amountFormat((change >= 0 ? change : 0)) + "; F CFA;0");
+            return;
+        }
+        datas.add(LIGNE_MONNAIE_REMISE + ": ;     " + DateConverter.amountFormat(((Number) t[3]).intValue())
+                + "; F CFA;1");
+        datas.add(LIGNE_MONNAIE_RESTANT_DUE + ": ;     " + DateConverter.amountFormat(((Number) t[4]).intValue())
+                + "; F CFA;1");
+        datas.add(LIGNE_TICKET_MONNAIE + ": ;     " + t[1] + "; ;0");
     }
 
     private List<String> generateDataSummaryVo(TPreenregistrement oPreenregistrement,
@@ -2367,7 +2395,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 // Meme regle que pour le net : la part client est deja nette de la remise.
                 final Integer change = clotureVenteParams.getMontantRecu()
                         - DateConverter.arrondiModuloOfNumber(oPreenregistrement.getIntCUSTPART(), 5);
-                datas.add("Monnaie: ;     " + DateConverter.amountFormat((change >= 0 ? change : 0)) + "; F CFA;0");
+                lignesMonnaieVo(datas, oPreenregistrement, change);
 
             }
         }
@@ -2444,7 +2472,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                         + "; F CFA;0");
                 final Integer change = Math.abs(clotureVenteParams.getMontantVerse())
                         - Math.abs(clotureVenteParams.getMontantPaye());
-                datas.add("Monnaie: ;     " + DateConverter.amountFormat((change >= 0 ? change : 0)) + "; F CFA;0");
+                lignesMonnaieVo(datas, oPreenregistrement, change);
 
             }
         }

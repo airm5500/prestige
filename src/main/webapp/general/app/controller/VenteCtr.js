@@ -3435,7 +3435,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         const p = this.tmCmp('tmPanneau');
         return !!(p && !p.hidden && this.tmCmp('ticketMonnaieVolet') && !this.tmCmp('ticketMonnaieVolet').hidden);
     },
-    /* Le bouton « Monnaie manquante... » n'apparait qu'en especes seules, au comptant, avec de la monnaie a rendre. */
+    /* Le bouton « Monnaie manquante... » n'apparait qu'en especes seules, au comptant ou en assurance (part du client,
+     * lot 3b), avec de la monnaie a rendre. */
     majVoletTicketMonnaie: function (typeRegle, monnaie) {
         const me = this, volet = me.tmCmp('ticketMonnaieVolet');
         if (!volet) {
@@ -3443,7 +3444,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
         const possible = me.ticketMonnaieActif === true && String(typeRegle) === '1' && !me.getExtraModeReglementId()
-                && typeVente === '1' && monnaie > 0;
+                && (typeVente === '1' || typeVente === '2') && monnaie > 0;
         me.ticketMonnaieDue = possible ? monnaie : 0;
         if (!possible) {
             me.fermerTicketMonnaie();
@@ -7984,6 +7985,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "medecinId": medecinId,
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
+            // lot 3b : ticket monnaie sur la part du client payee en especes seules (le serveur refait les controles)
+            const remisTicket = me.paramTicketMonnaie(param);
+            if (remisTicket === false) {
+                return false;
+            }
+            if (remisTicket !== null) {
+                montantRemis = remisTicket;
+            }
             if (!me.prendreVerrouCloture()) {
                 return;
             }
@@ -8041,10 +8050,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                                     + ' CFA). Tickets : assurance et client combiné.');
                         }
                         apresSucces();
+                        me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                     } else {
                         let codeError = result.codeError;
                         //il faut ajouter un medecin à la vente 
-                        if (codeError === 'SANS_CHANGEMENT') {
+                        if (result.ticketMonnaieRefuse && me.ticketMonnaieOuvert()) {
+                            me.refusTicketMonnaie(result);
+                        } else if (codeError === 'SANS_CHANGEMENT') {
                             me.retourSansChangement(result.msg);
                         } else if (codeError === 1) {
                             me.ouvrirParcoursOrdonnance();
