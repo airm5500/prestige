@@ -67,6 +67,12 @@ async function connecterEtOuvrirVente() {
 }
 async function nouvelleVente(p) {
   await ouvrirEcran(p, 'cloturerventemanager');
+  /* fenetre « Quitter la vente en cours ? » (voulue depuis le 25/11) : la vente precedente du test est mise en attente
+   * comme a la caisse, puis retiree par le nettoyage (comme test-vente-creee-une-fois-1911) */
+  const sortie = p.locator('#psv-choix-attente');
+  if (await sortie.waitFor({ state: 'visible', timeout: 3000 }).then(() => true).catch(() => false)) {
+    await sortie.click();
+  }
   await visible(p, 'cloturerventemanager #addBtn');
   await vues.cliquer(p, 'cloturerventemanager #addBtn');
   await visible(p, CHAMP_PRODUIT);
