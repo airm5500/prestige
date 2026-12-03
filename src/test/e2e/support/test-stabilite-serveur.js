@@ -6,6 +6,8 @@
  *  - Reglages : fils HTTP de Payara lus dans domain.xml (valeur en place), conseils dimensionnes par le nombre de
  *    postes (enregistre dans les parametres puis remis), bloc my.ini et commandes asadmin sans aucun mot de passe ;
  *  - lecture seule : domain.xml et variables MariaDB inchanges ; sans le droit, l'API refuse ;
+ *  - pontmain (03/12) : les courbes ne montrent qu'un poste a la fois (ce poste par defaut) ; la liste « Poste » donne
+ *    les autres postes et leurs releves, ecran = base ligne a ligne, choix garde par l'actualisation automatique ;
  *  - aucune fenetre, aucune erreur JavaScript ; donnees du test retirees.
  */
 const { chromium } = require('playwright-core');
@@ -27,7 +29,11 @@ const HOTE_ESSAI = 'E2E-SERVEUR';
 
 (async () => {
   droit.remettre();
-  exec(`DELETE FROM t_serveur_vie WHERE hote = '${HOTE_ESSAI}'`);
+  exec(`DELETE FROM t_serveur_vie WHERE hote = '${HOTE_ESSAI}'; DELETE FROM t_serveur_mesure WHERE hote = '${HOTE_ESSAI}'`);
+  /* releves d'un autre poste (pontmain 03/12) : valeurs differentes d'une ligne a l'autre, un trajet injoignable (null) */
+  exec('INSERT INTO t_serveur_mesure (hote, mesure_at, memoire_mo, memoire_max_mo, cpu_machine_pct, cpu_serveur_pct, fils_http_actifs, bdd_connexions, bdd_tcp_ms, bdd_requete_ms) VALUES '
+    + Array.from({ length: 12 }, (_, i) => `('${HOTE_ESSAI}', NOW() - INTERVAL ${(i + 1) * 47} MINUTE, ${300 + i * 37}, 2048, ${(i * 13) % 100}.5, ${(i * 7) % 50}.0, ${i % 5}, ${i * 3},`
+      + ` ${i === 4 ? 'NULL' : (i * 11.3 + 0.4).toFixed(1)}, ${i === 4 ? 'NULL' : (i * 23.7 + 1.1).toFixed(1)})`).join(', '));
   const postesAvant = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_SERVEUR_POSTES'");
   const domaineAvant = empreinte(DOMAIN);
   const varsAvant = q("SELECT GROUP_CONCAT(CONCAT(VARIABLE_NAME, '=', VARIABLE_VALUE) ORDER BY VARIABLE_NAME) FROM information_schema.GLOBAL_VARIABLES WHERE VARIABLE_NAME IN ('INNODB_BUFFER_POOL_SIZE','MAX_CONNECTIONS','SLOW_QUERY_LOG','THREAD_CACHE_SIZE')");
@@ -59,8 +65,16 @@ const HOTE_ESSAI = 'E2E-SERVEUR';
     ok('État : tuile du pool de connexions (temps de réponse) et actualisation automatique cochée', /Pool de connexions\d+ ms/.test(etat.tuiles)
       && await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #auto')[0].getValue() === true), etat.tuiles.slice(etat.tuiles.indexOf('Pool'), etat.tuiles.indexOf('Pool') + 60));
     /* fenetre glissante de 24 h : entre l'ecran et la requete, un releve peut entrer ou sortir (669 contre 668 vu le 29/10) */
-    const mesuresBase = Number(q("SELECT COUNT(*) FROM t_serveur_mesure WHERE mesure_at >= NOW() - INTERVAL 24 HOUR"));
+    const hoteCourant = await p.evaluate(async () => (await (await fetch('../api/v1/support/serveur/etat')).json()).hote);
+    const mesuresBase = Number(q(`SELECT COUNT(*) FROM t_serveur_mesure WHERE hote = '${hoteCourant}' AND mesure_at >= NOW() - INTERVAL 24 HOUR`));
     ok('État : courbes alimentées par les relevés', Math.abs(etat.mesures - mesuresBase) <= 2 && etat.mesures > 0, etat.mesures + ' / ' + mesuresBase);
+    /* pontmain (03/12) : avant, les releves de tous les postes etaient meles sur les memes courbes */
+    const hotesEcran = await p.evaluate(() => { const l = {}; Ext.ComponentQuery.query('supportserveur #ongletEtat')[0].mesures.each((r) => { l[r.get('hote')] = 1; }); return Object.keys(l); });
+    ok('État : courbes du seul poste affiché, ce poste par défaut (' + hoteCourant + ')', hotesEcran.length === 1 && hotesEcran[0] === hoteCourant, hotesEcran.join(', '));
+    const liste = await p.evaluate(() => { const c = Ext.ComponentQuery.query('supportserveur #posteMesures')[0]; if (!c) return null;
+      const l = []; c.getStore().each((r) => l.push(r.get('v') + '=' + r.get('t'))); return { valeur: c.getValue(), l: l, visible: c.isVisible() }; });
+    ok('Liste « Poste » : ce poste choisi par défaut, l\'autre poste proposé', liste && liste.visible && liste.valeur === hoteCourant
+      && liste.l.some((x) => x === hoteCourant + '=' + hoteCourant + ' (ce poste)') && liste.l.some((x) => x === HOTE_ESSAI + '=' + HOTE_ESSAI), JSON.stringify(liste));
     /* pontmain (03/12) : tuile du trajet vers la base, cible = hote et port du pool dans domain.xml (url d'abord, sinon serverName) */
     const blocPool = (fs.readFileSync(DOMAIN, 'utf8').match(/<jdbc-connection-pool[^>]*name="laborex_pool"[^>]*>[\s\S]*?<\/jdbc-connection-pool>/) || [''])[0];
     const propPool = (nom) => { const m = blocPool.match(new RegExp('<property[^>]*name="' + nom + '"[^>]*>', 'i')); const v = m && m[0].match(/value="([^"]*)"/); return v ? v[1] : ''; };
@@ -74,11 +88,31 @@ const HOTE_ESSAI = 'E2E-SERVEUR';
       s.each((r) => { const d = r.raw || r.data; if (d.bddTcpMs !== undefined) l.push([String(d.quand).slice(0, 16), d.hote, d.bddTcpMs === null ? '-' : Number(d.bddTcpMs).toFixed(1),
         d.bddRequeteMs === null ? '-' : Number(d.bddRequeteMs).toFixed(1)].join('|')); }); return l; });
     const trajetBase = q("SELECT GROUP_CONCAT(CONCAT_WS('|', DATE_FORMAT(mesure_at, '%Y-%m-%d %H:%i'), hote, COALESCE(bdd_tcp_ms, '-'), COALESCE(bdd_requete_ms, '-'))"
-      + " ORDER BY mesure_at, id SEPARATOR ';') FROM t_serveur_mesure WHERE mesure_at >= NOW() - INTERVAL 1 HOUR AND bdd_tcp_ms IS NOT NULL").split(';').filter(Boolean);
+      + " ORDER BY mesure_at, id SEPARATOR ';') FROM t_serveur_mesure WHERE hote = '" + hoteCourant + "' AND mesure_at >= NOW() - INTERVAL 1 HOUR AND bdd_tcp_ms IS NOT NULL").split(';').filter(Boolean);
     const communs = trajetBase.filter((x) => trajetEcran.some((y) => y.replace('T', ' ') === x));
     ok('Trajet vers la base : relevé TCP et SELECT 1 présents, écran = base ligne à ligne', trajetBase.length > 0 && communs.length === trajetBase.length
       && trajetBase.every((x) => { const c = x.split('|'); return Number(c[2]) >= 0 && Number(c[3]) >= 0; }),
       communs.length + ' / ' + trajetBase.length + ' : ' + trajetBase.slice(-2).join(' ; ') + ' || ' + trajetEcran.slice(-2).join(' ; '));
+
+    /* choix d'un autre poste par de vrais clics dans la liste, puis ecran = base ligne a ligne */
+    if (liste) {
+      await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #posteMesures')[0].triggerEl.first().dom.id));
+      await p.click(`.x-boundlist:visible .x-boundlist-item:text-is("${HOTE_ESSAI}")`);
+      await p.waitForFunction((h) => { const s = Ext.ComponentQuery.query('supportserveur #ongletEtat')[0].mesures; return s.getCount() > 0 && s.getAt(0).get('hote') === h; }, HOTE_ESSAI, { timeout: 15000 });
+      const lire = () => p.evaluate(() => { const l = []; Ext.ComponentQuery.query('supportserveur #ongletEtat')[0].mesures.each((r) => {
+        const d = r.raw || r.data; l.push([String(d.quand).replace('T', ' ').slice(0, 16), d.hote, Number(d.cpuMachine).toFixed(1), d.bddTcpMs === null ? '-' : Number(d.bddTcpMs).toFixed(1),
+          d.bddRequeteMs === null ? '-' : Number(d.bddRequeteMs).toFixed(1)].join('|')); }); return l; });
+      const autreBase = q("SELECT GROUP_CONCAT(CONCAT_WS('|', DATE_FORMAT(mesure_at, '%Y-%m-%d %H:%i'), hote, cpu_machine_pct, COALESCE(bdd_tcp_ms, '-'), COALESCE(bdd_requete_ms, '-'))"
+        + ` ORDER BY mesure_at, id SEPARATOR ';') FROM t_serveur_mesure WHERE hote = '${HOTE_ESSAI}' AND mesure_at >= NOW() - INTERVAL 24 HOUR`).split(';').filter(Boolean);
+      const autreEcran = await lire();
+      ok('Autre poste choisi : ses 12 relevés seuls, écran = base ligne à ligne', autreBase.length === 12 && autreEcran.join(';') === autreBase.join(';'),
+        autreEcran.length + ' / ' + autreBase.length + ' : ' + autreEcran.slice(0, 2).join(' ; ') + ' || ' + autreBase.slice(0, 2).join(' ; '));
+      ok('Résumé sous les courbes : nombre de relevés et poste', new RegExp('^12 relevé\\(s\\) de « ' + HOTE_ESSAI + ' »').test(await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #etat')[0].getEl().dom.textContent)));
+      await p.waitForTimeout(17000);
+      const apres = await lire();
+      ok('Actualisation automatique : le poste choisi est gardé', apres.join(';') === autreBase.join(';')
+        && await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #posteMesures')[0].getValue()) === HOTE_ESSAI, apres.length + ' relevé(s)');
+    }
 
     await p.click('.supportserveur .x-tab:has-text("Arrêts")');
     await p.waitForTimeout(2500);
@@ -158,8 +192,8 @@ const HOTE_ESSAI = 'E2E-SERVEUR';
   } finally {
     droit.remettre();
     await b.close();
-    exec(`DELETE FROM t_serveur_vie WHERE hote = '${HOTE_ESSAI}'; UPDATE t_parameters SET str_VALUE = '${postesAvant}' WHERE str_KEY = 'SUPPORT_SERVEUR_POSTES';`);
-    ok('Données du test retirées', q(`SELECT COUNT(*) FROM t_serveur_vie WHERE hote = '${HOTE_ESSAI}'`) === '0' && q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_SERVEUR_POSTES'") === postesAvant);
+    exec(`DELETE FROM t_serveur_vie WHERE hote = '${HOTE_ESSAI}'; DELETE FROM t_serveur_mesure WHERE hote = '${HOTE_ESSAI}'; UPDATE t_parameters SET str_VALUE = '${postesAvant}' WHERE str_KEY = 'SUPPORT_SERVEUR_POSTES';`);
+    ok('Données du test retirées', q(`SELECT (SELECT COUNT(*) FROM t_serveur_vie WHERE hote = '${HOTE_ESSAI}') + (SELECT COUNT(*) FROM t_serveur_mesure WHERE hote = '${HOTE_ESSAI}')`) === '0' && q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_SERVEUR_POSTES'") === postesAvant);
     const ko = res.filter((x) => !x.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
     process.exit(ko ? 1 : 0);

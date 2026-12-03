@@ -380,16 +380,22 @@ public class ServeurVieService {
         return a;
     }
 
-    /** Releves des dernieres heures (les plus anciens d'abord). */
+    private static LocalDateTime depuis(int heures) {
+        return LocalDateTime.now().minusHours(Math.max(1, Math.min(24 * JOURS_MESURES, heures)));
+    }
+
+    /**
+     * Releves d'un poste sur les dernieres heures (les plus anciens d'abord). Pontmain (03/12) : chaque poste qui a son
+     * propre Payara ecrit ses releves dans la meme table ; sans ce filtre, les courbes melaient les postes.
+     */
     @SuppressWarnings("unchecked")
-    public JSONArray mesures(int heures) {
+    public JSONArray mesures(int heures, String hote) {
         JSONArray a = new JSONArray();
         for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT mesure_at, memoire_mo, memoire_max_mo, fils,"
                 + " fils_http_actifs, cpu_serveur_pct, cpu_machine_pct, ram_libre_mo, ram_totale_mo, disque_libre_mo,"
                 + " requetes, bdd_connexions, gc_ms, hote, bdd_tcp_ms, bdd_requete_ms FROM t_serveur_mesure"
-                + " WHERE mesure_at >= ?1 ORDER BY mesure_at")
-                .setParameter(1, ts(LocalDateTime.now().minusHours(Math.max(1, Math.min(24 * JOURS_MESURES, heures)))))
-                .getResultList()) {
+                + " WHERE hote = ?2 AND mesure_at >= ?1 ORDER BY mesure_at, id").setParameter(1, ts(depuis(heures)))
+                .setParameter(2, StringUtils.left(hote, 80)).getResultList()) {
             a.put(new JSONObject().put("quand", texte(r[0])).put("memoireMo", n(r[1])).put("memoireMaxMo", n(r[2]))
                     .put("fils", n(r[3])).put("filsHttp", n(r[4])).put("cpuServeur", n(r[5])).put("cpuMachine", n(r[6]))
                     .put("ramLibreMo", n(r[7])).put("ramTotaleMo", n(r[8])).put("disqueLibreMo", n(r[9]))
@@ -397,6 +403,19 @@ public class ServeurVieService {
                     .put("hote", n(r[13])).put("bddTcpMs", n(r[14])).put("bddRequeteMs", n(r[15])));
         }
         return a;
+    }
+
+    /** Postes qui ont des releves sur les dernieres heures (liste « Poste » de l'ecran). */
+    @SuppressWarnings("unchecked")
+    public List<String> postesMesures(int heures) {
+        List<String> l = new java.util.ArrayList<>();
+        for (Object o : (List<Object>) em
+                .createNativeQuery(
+                        "SELECT DISTINCT hote FROM t_serveur_mesure WHERE mesure_at >= ?1" + " ORDER BY hote")
+                .setParameter(1, ts(depuis(heures))).getResultList()) {
+            l.add(String.valueOf(o));
+        }
+        return l;
     }
 
     private static Object n(Object o) {
