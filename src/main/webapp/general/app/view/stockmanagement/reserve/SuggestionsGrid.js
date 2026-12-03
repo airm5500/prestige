@@ -8,7 +8,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
     xtype: 'reservesuggestionsgrid',
     requires: [
         'testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
-        'testextjs.view.stockmanagement.reserve.action.inventaireSelection'
+        'testextjs.view.stockmanagement.reserve.action.inventaireSelection',
+        'testextjs.view.stockmanagement.reserve.action.controleSuggestion'
     ],
     border: false,
     frame: true,
@@ -224,7 +225,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                     }
                 }, {
                     icon: 'resources/images/icons/fam/inventaire.png',
-                    tooltip: bulle('Inventaire de cette suggestion', 'Cree un inventaire reserve portant sur ses produits.'),
+                    /* plan du 03/12, point 1 : le type d'inventaire suit le sens de la suggestion */
+                    getTip: function (v, m, rec) {
+                        return bulle('Inventaire de cette suggestion', rec.get('str_CATEGORIE') === 'RESERVE'
+                                ? 'Crée un inventaire réserve (rayon → réserve) portant sur ses produits.'
+                                : 'Crée un inventaire rayon (réserve → rayon) portant sur ses produits.');
+                    },
                     handler: function (g, rowIndex) {
                         me.onCreerInventaire(g.getStore().getAt(rowIndex));
                     }
@@ -242,11 +248,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                     getClass: function (v, m, rec) {
                         return (rec.get('str_STATUT') === 'TRAITEE') ? 'sugg-controler' : 'x-hidden';
                     },
+                    /* plan du 03/12, point 2 : controle par pointage ; une fois controlee, l'icone ouvre le rapport */
                     getTip: function (v, m, rec) {
                         return rec.get('bl_CONTROLEE')
-                                ? 'Controlee par ' + (rec.get('str_USER_CONTROLE') || '')
-                                        + ' le ' + (rec.get('dt_CONTROLE') || '')
-                                : 'Confirmer que le deplacement a bien ete realise';
+                                ? bulle('Rapport du contrôle', 'Contrôlée par ' + Ext.String.htmlEncode(rec.get('str_USER_CONTROLE') || '')
+                                        + ' le ' + Ext.String.htmlEncode(rec.get('dt_CONTROLE') || '') + '.')
+                                : bulle('Contrôler par pointage', 'Saisir le stock réel de chaque produit déplacé.');
                     },
                     icon: 'resources/images/icons/fam/accept.png',
                     handler: function (g, rowIndex) {
@@ -650,48 +657,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
         });
     },
 
-    // Confirme que le deplacement a bien ete realise sur le terrain. L'observation est
-    // facultative : elle sert a signaler un ecart constate au moment du controle.
+    /**
+     * Plan du 03/12, point 2 : le controle devient un ecran de pointage (stock reel par produit). Une suggestion deja
+     * controlee ouvre le meme ecran en lecture : le rapport du controle.
+     */
     onControler: function (rec) {
-        var me = this;
-        if (!rec || rec.get('bl_CONTROLEE')) {
-            if (rec && rec.get('bl_CONTROLEE')) {
-                Ext.MessageBox.alert('Deja controlee',
-                        'Controlee par ' + Ext.String.htmlEncode(rec.get('str_USER_CONTROLE') || '')
-                        + ' le ' + Ext.String.htmlEncode(rec.get('dt_CONTROLE') || '') + '.');
-            }
+        if (!rec || rec.get('str_STATUT') !== 'TRAITEE') {
             return;
         }
-        Ext.MessageBox.show({
-            title: 'Confirmer le controle',
-            msg: 'Vous confirmez que le deplacement de la suggestion '
-                    + Ext.String.htmlEncode(rec.get('str_REF') || '')
-                    + ' a bien ete realise.<br>Observation (facultative) :',
-            buttons: Ext.MessageBox.OKCANCEL,
-            prompt: true,
-            width: 480,
-            fn: function (btn, texte) {
-                    if (btn !== 'ok') {
-                        return;
-                    }
-                    Ext.Ajax.request({
-                        method: 'PUT',
-                        url: '../api/v1/suggestion-reserve/'
-                                + encodeURIComponent(rec.get('lg_SUGGESTION_RESERVE_ID')) + '/controler',
-                        jsonData: {observation: texte || ''},
-                        success: function (response) {
-                            var res = Ext.JSON.decode(response.responseText, true) || {};
-                            if (res.success === false) {
-                                Ext.MessageBox.alert('Controle impossible', res.message || '');
-                                return;
-                            }
-                            me.reloadGrid();
-                        },
-                        failure: function () {
-                            Ext.MessageBox.alert('Erreur', 'L\'enregistrement du controle a echoue.');
-                        }
-                    });
-                }
+        Ext.create('testextjs.view.stockmanagement.reserve.action.controleSuggestion', {
+            suggestionid: rec.get('lg_SUGGESTION_RESERVE_ID'),
+            parentview: this
         });
     },
 
@@ -722,14 +698,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
             Ext.create('testextjs.view.stockmanagement.reserve.action.inventaireSelection', {
                 source: '../api/v1/suggestion-reserve/produits',
                 sourceparams: {ids: ids.join(',')},
-                soustitre: cochees.length + ' suggestion(s) cochee(s)'
+                soustitre: cochees.length + ' suggestion(s) cochee(s)',
+                /* plan du 03/12, point 1 : un inventaire par sens (rayon / reserve) */
+                parsens: {ids: ids}
             });
             return;
         }
         Ext.create('testextjs.view.stockmanagement.reserve.action.inventaireSelection', {
             source: '../api/v1/suggestion-reserve/produits',
             sourceparams: me.filtresActifs(),
-            soustitre: 'produits des suggestions affichees'
+            soustitre: 'produits des suggestions affichees',
+            parsens: {filtres: me.filtresActifs()}
         });
     },
 
@@ -762,8 +741,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
         if (!rec) {
             return;
         }
+        /* plan du 03/12, point 1 : reserve -> rayon : inventaire rayon ; rayon -> reserve : inventaire reserve */
+        var type = rec.get('str_CATEGORIE') === 'RESERVE' ? 'réserve' : 'rayon';
         Ext.MessageBox.confirm('Creer un inventaire',
-                'Creer un inventaire reserve sur les ' + (rec.get('nb_produits') || 0)
+                'Creer un inventaire ' + type + ' sur les ' + (rec.get('nb_produits') || 0)
                 + ' produit(s) de la suggestion ' + Ext.String.htmlEncode(rec.get('str_REF') || '') + ' ?',
                 function (btn) {
                     if (btn !== 'yes') {
@@ -778,6 +759,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                         success: function (response) {
                             progress.hide();
                             var res = Ext.JSON.decode(response.responseText, true) || {};
+                            me.dernierBilanInventaire = res.message || res.msg || '';
                             Ext.MessageBox.alert(res.success === false ? 'Message' : 'Inventaire cree',
                                     res.message || res.msg || 'Inventaire cree.');
                         },
