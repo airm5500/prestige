@@ -159,9 +159,18 @@ public class MiseAJourGrossisteService {
      * @param tous
      *            vrai : tout le resultat des filtres, sauf les produits decoches (exclus) ; faux : les produits ids
      */
-    @SuppressWarnings("unchecked")
     public JSONObject appliquer(String grossisteId, boolean tous, Filtres filtres, List<String> ids,
             List<String> exclus, TUser u) {
+        return appliquer(grossisteId, tous, filtres, ids, exclus, u, OPERATION);
+    }
+
+    /**
+     * Meme bascule, avec le libelle de l'operation inscrit dans la trace de chaque fiche (la MAJ selective de la fiche
+     * article garde le sien, « Mise à jour des articles »).
+     */
+    @SuppressWarnings("unchecked")
+    public JSONObject appliquer(String grossisteId, boolean tous, Filtres filtres, List<String> ids,
+            List<String> exclus, TUser u, String operation) {
         TGrossiste cible = StringUtils.isBlank(grossisteId) ? null : em.find(TGrossiste.class, grossisteId.trim());
         if (cible == null || !BasculeGrossiste.STATUT_ACTIF.equals(cible.getStrSTATUT())) {
             return new JSONObject().put("success", false).put("msg", "Choisissez un grossiste actif.");
@@ -282,7 +291,7 @@ public class MiseAJourGrossisteService {
                             + " WHERE lg_FAMILLE_ID IN ?2")
                     .setParameter(1, cible.getLgGROSSISTEID()).setParameter(2, p).executeUpdate();
         }
-        int traces = TraceLot.ecrire(em, u, OPERATION, avant, TraceLot.lire(em, modifies, suivies));
+        int traces = TraceLot.ecrire(em, u, operation, avant, TraceLot.lire(em, modifies, suivies));
 
         BasculeGrossiste.Bilan b = BasculeGrossiste.bilan(decisions);
         JSONArray lignes = new JSONArray();
