@@ -153,7 +153,7 @@ public class MobileServiceImpl implements MobileService {
                 "SELECT statut FROM t_mobile_terminal WHERE id = ?1 AND lg_USER_ID = ?2", terminal, u.getLgUSERID());
         return new JSONObject().put("enregistre", statut != null)
                 .put("statut", statut == null ? JSONObject.NULL : statut).put("autorise", ACTIF.equals(statut))
-                .put("message", messageAppareil(statut, terminal != null));
+                .put("message", ACTIF.equals(statut) ? JSONObject.NULL : messageAppareil(statut, terminal != null));
     }
 
     /** Message du refus de pointage selon l'état de l'appareil ; null si l'appareil est autorisé. */

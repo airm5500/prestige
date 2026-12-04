@@ -733,8 +733,12 @@ public class RhRessource {
             return r;
         }
         TUser u = utilisateur();
+        /*
+         * appareil enregistre AVANT le pointage : un refus (appareil en attente) ne doit pas annuler l'enregistrement
+         */
+        String terminal = appareil();
         return Response.ok(clientRef.uneFois(ref, rest.service.mobile.MobileClientRefService.TYPE_POINTAGE_SESSION,
-                () -> mobile.pointer(u, appareil(), corps(c)), o -> o.optString("heure", null))).build();
+                () -> mobile.pointer(u, terminal, corps(c)), o -> o.optString("heure", null))).build();
     }
 
     /*
