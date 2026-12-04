@@ -48,6 +48,10 @@ async function appel(chemin, o) {
 
 (async () => {
   nettoyer();
+  /* un employe deja rattache au compte d'essai (laisse par un autre essai) est detache le temps du test, puis rattache
+     de nouveau : le test a besoin d'un compte sans employe, puis de son propre employe E2E-MOB */
+  const EMPLOYE_AVANT = q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', id, '''')), '') FROM t_employe WHERE lg_USER_ID = '" + ADMIN + "' AND matricule <> 'E2E-MOB'");
+  if (EMPLOYE_AVANT) { exec("UPDATE t_employe SET lg_USER_ID = NULL WHERE id IN (" + EMPLOYE_AVANT + ")"); }
   /* plan du 03/12, point 21 : « Deconnecter tous » remet en attente les appareils de la base de travail ; remis comme avant a la fin */
   const ACTIFS_AVANT = q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', id, '''')), '') FROM t_mobile_terminal WHERE statut = 'ACTIF'");
   const famille = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' AND int_CIP REGEXP '^[0-9]{7}$' ORDER BY lg_FAMILLE_ID LIMIT 1");
@@ -66,7 +70,7 @@ async function appel(chemin, o) {
     r = await appel('connexion', { method: 'POST', json: { login: ENV_E2E.LOGIN, motDePasse: 'e2etest', appareil: APPAREIL, nomAppareil: 'Téléphone essai' } });
     const jeton = r.j.jeton;
     /* plan du 03/12, point 21 : un nouveau telephone se connecte, mais arrive en attente d'autorisation */
-    ok('Connexion : jeton signé délivré, téléphone enregistré en attente d'autorisation', r.j.success === true && /^[\w-]+\.[\w-]+$/.test(jeton || '')
+    ok('Connexion : jeton signé délivré, téléphone enregistré en attente d’autorisation', r.j.success === true && /^[\w-]+\.[\w-]+$/.test(jeton || '')
       && q("SELECT CONCAT(statut, '|', nom) FROM t_mobile_terminal WHERE appareil = '" + APPAREIL + "' AND lg_USER_ID = '" + ADMIN + "'") === 'EN_ATTENTE|Téléphone essai'
       && r.j.appareil && r.j.appareil.statut === 'EN_ATTENTE' && r.j.appareil.autorise === false, r.t.replace(jeton, '<jeton>'));
     ok('Le jeton ne contient pas le mot de passe', !Buffer.from(jeton.split('.')[0], 'base64').toString().includes('e2etest'));
@@ -96,7 +100,7 @@ async function appel(chemin, o) {
     ok('Employé rattaché : pointage autorisé, QR exigé', r.j.droits.pointage === true && r.j.pointage.qr === true && r.j.employe.matricule === 'E2E-MOB', r.t);
     /* plan du 03/12, point 21 : en attente d'autorisation, le pointage est refuse avant tout autre controle */
     r = await appel('pointages', { method: 'POST', jeton, json: { sens: 'ENTREE' } });
-    ok('Téléphone en attente : pointage refusé, rien d'écrit', r.j.success === false && r.j.appareil === 'EN_ATTENTE' && /autorisation/.test(r.j.message)
+    ok('Téléphone en attente : pointage refusé, rien d’écrit', r.j.success === false && r.j.appareil === 'EN_ATTENTE' && /autorisation/.test(r.j.message)
       && q("SELECT COUNT(*) FROM t_pointage p JOIN t_employe e ON e.id = p.employe_id WHERE e.matricule = 'E2E-MOB'") === '0', r.t);
     /* autorisation (le bouton « Autoriser » de l'ecran est joue plus bas, pour la page mobile) */
     exec("UPDATE t_mobile_terminal SET statut = 'ACTIF' WHERE appareil = '" + APPAREIL + "' AND lg_USER_ID = '" + ADMIN + "'");
@@ -256,6 +260,7 @@ async function appel(chemin, o) {
     await b.close();
     nettoyer();
     if (ACTIFS_AVANT) { exec("UPDATE t_mobile_terminal SET statut = 'ACTIF' WHERE id IN (" + ACTIFS_AVANT + ")"); }
+    if (EMPLOYE_AVANT) { exec("UPDATE t_employe SET lg_USER_ID = '" + ADMIN + "' WHERE id IN (" + EMPLOYE_AVANT + ")"); }
     PARAMS.forEach((k) => param(k, avant[k]));
     ok('Jeu d\'essai retiré (employé, pointages, téléphones, paramètres)', q("SELECT COUNT(*) FROM t_employe WHERE matricule = 'E2E-MOB'") === '0'
       && q("SELECT COUNT(*) FROM t_mobile_terminal WHERE appareil IN ('" + APPAREIL + "', '" + APPAREIL2 + "')") === '0', cleAvant);
