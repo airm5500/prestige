@@ -58,6 +58,10 @@ function role(id, privileges, user) {
     + " FROM t_privilege WHERE str_NAME IN ('" + privileges.join("','") + "');"
     + " INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED) VALUES ('" + id + "', '" + id + "', '" + user + "', NOW(), NOW())");
 }
+/* le DUPLICATA se fait depuis la vente d'origine du ticket : deux ventes closes du compte d'essai sans ticket monnaie */
+const VENTES = q("SELECT IFNULL(GROUP_CONCAT(lg_PREENREGISTREMENT_ID), '') FROM (SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p WHERE p.lg_USER_ID = '" + U + "' AND p.str_STATUT = 'is_Closed'"
+  + " AND NOT EXISTS (SELECT 1 FROM ticket_monnaie t WHERE t.vente_origine_id = p.lg_PREENREGISTREMENT_ID) ORDER BY p.dt_CREATED DESC LIMIT 2) x").split(',');
+const venteDe = (t) => (t === 'T2' ? VENTES[0] : t === 'T3' ? VENTES[1] : null);
 function preparer() {
   for (const [id, login] of [[RESP, RESP_LOGIN], [CAISSIERE, K_LOGIN], [CHEF, M_LOGIN]]) {
     q("CREATE TEMPORARY TABLE e2e_tmp4_u AS SELECT * FROM t_user WHERE lg_USER_ID = '" + U + "';"
@@ -67,14 +71,20 @@ function preparer() {
   role(ROLE_C, ['P_TICKET_MONNAIE_CONSULTER', 'P_TICKET_MONNAIE_REMBOURSER'], U);
   role(ROLE_R, ['P_TICKET_MONNAIE_APPROUVER'], RESP);
   role(ROLE_K, ['P_TICKET_MONNAIE_CONSULTER', 'P_TICKET_MONNAIE_REMBOURSER'], CAISSIERE);
-  role(ROLE_M, ['P_TICKET_MONNAIE_CONSULTER', 'P_TICKET_MONNAIE_VOIR_INVENTAIRE', 'P_TICKET_MONNAIE_VOIR_ACCORDS'], CHEF);
+  /* le responsable : consulter, plus le role Pharmacien, qui a recu les deux droits de voir par la migration V8.2.3 */
+  role(ROLE_M, ['P_TICKET_MONNAIE_CONSULTER'], CHEF);
+  /* leurs menus : les vrais roles de l'officine (caissiere ; pharmacien) */
+  for (const [user, nom] of [[CAISSIERE, 'Caissiere'], [CHEF, 'Pharmacien']]) {
+    q("INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED) SELECT LEFT(CONCAT('" + user + "-', lg_ROLE_ID), 40), lg_ROLE_ID, '" + user + "', NOW(), NOW()"
+      + " FROM t_role WHERE str_NAME = '" + nom + "'");
+  }
   definirPin(RESP, PIN);
   q("INSERT INTO t_client (lg_CLIENT_ID, str_CODE_INTERNE, str_FIRST_NAME, str_LAST_NAME, str_ADRESSE, lg_TYPE_CLIENT_ID, str_STATUT, dt_CREATED, dt_UPDATED)"
     + " VALUES ('" + X + "', '" + X.slice(-8) + "', '" + PRENOM_X + "', '" + NOM_X + "', '0700000076', '6', 'enable', NOW(), NOW())");
   for (const t of Object.keys(T)) {
     const [mt, rang, client, requis] = T[t], id = MARQUE + '-' + t;
-    q("INSERT INTO ticket_monnaie (id, numero, montant_recu, montant_du, montant_remis, montant_initial, solde, emplacement_id, createur_id, client_id, statut, controle_requis, created_at, updated_at)"
-      + " VALUES ('" + id + "', '" + num(t) + "', " + (mt + 1000) + ", " + mt + ", 0, " + mt + ", " + mt + ", '" + EMP + "', '" + U + "', " + (client ? "'" + client + "'" : 'NULL') + ", 'EN_COURS', " + requis + ","
+    q("INSERT INTO ticket_monnaie (id, numero, vente_origine_id, montant_recu, montant_du, montant_remis, montant_initial, solde, emplacement_id, createur_id, client_id, statut, controle_requis, created_at, updated_at)"
+      + " VALUES ('" + id + "', '" + num(t) + "', " + (venteDe(t) ? "'" + venteDe(t) + "'" : 'NULL') + ", " + (mt + 1000) + ", " + mt + ", 0, " + mt + ", " + mt + ", '" + EMP + "', '" + U + "', " + (client ? "'" + client + "'" : 'NULL') + ", 'EN_COURS', " + requis + ","
       + " NOW() - INTERVAL " + (10 - rang) + " MINUTE, NOW());"
       + " INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant, solde_apres, cle_idempotence, user_id, created_at)"
       + " VALUES ('" + id + "-M', '" + id + "', 'CREATION', " + mt + ", 1, 0, " + mt + ", '" + id + "-C', '" + U + "', NOW() - INTERVAL " + (10 - rang) + " MINUTE)");
@@ -117,7 +127,7 @@ function nettoyerTout() {
     + " DELETE FROM ticket_monnaie_mouvement WHERE ticket_id LIKE '" + MARQUE + "%';"
     + " DELETE FROM ticket_monnaie WHERE id LIKE '" + MARQUE + "%';"
     + " DELETE FROM t_client WHERE lg_CLIENT_ID = '" + X + "'");
-  q("DELETE FROM t_role_user WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "'); DELETE FROM t_role_privelege WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "');"
+  q("DELETE FROM t_role_user WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "') OR lg_USER_ID IN ('" + COMPTES.join("','") + "'); DELETE FROM t_role_privelege WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "');"
     + " DELETE FROM t_role WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "')");
   const cols = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(TABLE_NAME, '.', COLUMN_NAME) SEPARATOR ' '), '') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
     + " AND COLUMN_NAME IN ('lg_USER_ID', 'user_id', 'utilisateur_id', 'str_CREATED_BY') AND TABLE_NAME NOT IN ('t_user') AND DATA_TYPE = 'varchar'").split(' ').filter(Boolean);
@@ -154,16 +164,24 @@ async function ouvrir(p) {
   await L.visible(p, ECRAN + ' #tmNumero');
   await p.waitForTimeout(400);
 }
+/* frappe au clavier ; refaite si le champ n'a pas recu tout le texte (focus encore en mouvement apres un changement d'onglet) */
 async function taper(p, itemId, texte) {
-  const c = await cmp(p, itemId);
-  await p.click('#' + c.id);
-  await p.keyboard.press('Control+A');
-  await p.keyboard.type(String(texte), { delay: 25 });
-  await p.waitForTimeout(250);
+  for (let essai = 0; essai < 3; essai++) {
+    const c = await cmp(p, itemId);
+    await p.click('#' + c.id);
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type(String(texte), { delay: 25 });
+    await p.waitForTimeout(250);
+    const lu = String(await p.evaluate((i) => document.getElementById(i).value, c.id));
+    if (lu === String(texte)) { return; }
+    console.log('NOTE  frappe incomplete dans ' + itemId + ' (essai ' + (essai + 1) + ') : ' + lu.length + '/' + String(texte).length + ' caracteres');
+  }
 }
 async function chercher(p, saisie) {
-  const rep = p.waitForResponse((x) => /\/tickets-monnaie\/[^/?]+$/.test(x.url()) && x.request().method() === 'GET', { timeout: 30000 });
   await taper(p, 'tmNumero', saisie);
+  /* Ext.Ajax ajoute ?_dc=... (anti-cache) */
+  const rep = p.waitForResponse((x) => /\/tickets-monnaie\/TM[^/?]*(\?_dc=\d+)?$/i.test(x.url()) && x.request().method() === 'GET', { timeout: 30000 });
   await p.keyboard.press('Enter');
   const r = await rep;
   await p.waitForTimeout(600);
@@ -208,6 +226,15 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
     const p = sess.p;
     await p.setViewportSize({ width: 1280, height: 600 });
     await p.route('**/api/v1/support/events', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 200, body: '{}' }) : r.continue()));
+    /* preuve sur l'ancien ecran : TM_ECRAN_ANCIEN = fichier TicketsMonnaie.js d'avant le 04/12 (git show ...) */
+    if (process.env.TM_ECRAN_ANCIEN) {
+      const ancien = require('fs').readFileSync(process.env.TM_ECRAN_ANCIEN);
+      /* sans la table des scripts groupes, Ext.Loader prend chaque fichier d'ecran par le reseau */
+      await p.route('**/api/v1/ecrans/scripts.js*', (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body: '' }));
+      await p.route('**/caisseManager/TicketsMonnaie.js*', (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body: ancien }));
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
+    }
     await navigationPrete(p);
     /* l'imprimante du poste est reelle : justificatifs et reimpressions interceptes, on compte les demandes de l'ecran */
     const reimpressions = [];
@@ -219,7 +246,8 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
       if (!corps.approbateurPin && !corps.approbateurBadge && /-003\/|003\/reimpression/.test(r.request().url())) {
         return r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' });
       }
-      if (corps.approbateurPin === PIN) { return r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"nouveauCode":true}' }); }
+      /* E2E_IMPRESSION_REELLE=1 : imprimante par defaut sans papier (fichier, PDF), l'accord accepte va jusqu'au serveur */
+      if ((corps.approbateurPin === PIN || corps.approbateurBadge === PIN) && process.env.E2E_IMPRESSION_REELLE !== '1') { return r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"nouveauCode":true}' }); }
       return r.continue();
     });
     p.on('request', (x) => { if (/\/remboursements$/.test(x.url())) { envois.push(x.postData()); } });
@@ -348,7 +376,15 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
     await ra;
     await p.waitForTimeout(800);
     const dernier = reimpressions[reimpressions.length - 1];
-    ok('4. Code du responsable : la demande part avec l\'accord ; message « nouveau code »', dernier.corps.approbateurPin === PIN && /nouveau code de contrôle/.test((await cmp(p, 'tmImpression')).texte)
+    if (process.env.E2E_IMPRESSION_REELLE === '1') {
+      const apres = q("SELECT CONCAT_WS('|', controle_empreinte <> '" + emp2.e + "', controle_sel <> '" + emp2.sel + "', controle_echecs) FROM ticket_monnaie WHERE id = '" + MARQUE + "-T2'");
+      const imp = q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', IFNULL(avec_code, '-'))), '') FROM ticket_monnaie_impression WHERE ticket_id = '" + MARQUE + "-T2'");
+      ok('4. DUPLICATA accepté (impression réelle) : nouvelle empreinte et nouveau sel, essais remis à 0, une impression tracée avec code, accord accepté tracé',
+        apres === '1|1|0' && imp === '1' && /DUPLICATA\/[^/]+\/ACCEPTE\/-\//.test(accords()), apres + ' ; ' + imp + ' ; ' + accords());
+      const ancien = await rembourserApi(p, num('T2'), { montant: 100, code: code2 }, 'e2e-tmp4-anc' + SUFFIXE);
+      ok('4. L\'ancien code ne rembourse plus après le DUPLICATA', ancien.success === false && /Code de contrôle faux/.test(ancien.msg) && etat('T2') === '600|EN_COURS|1', ancien.msg);
+    }
+    ok('4. Code du responsable : la demande part avec l\'accord ; message « nouveau code »', (dernier.corps.approbateurPin === PIN || dernier.corps.approbateurBadge === PIN) && /nouveau code de contrôle/.test((await cmp(p, 'tmImpression')).texte)
       && !(await cmp(p, 'tmDupAccord')).visible, (await cmp(p, 'tmImpression')).texte);
     await chercher(p, num('T3'));
     nbRe = reimpressions.length;
@@ -391,11 +427,17 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
       await p.waitForTimeout(600);
       await chercher(p, num('T4'));
       const res = [];
-      for (const id of ['tmNumero', 'tmChercher', 'tmMontant', 'tmCode', 'tmValider', 'tmReimprimerTicket', 'tmMvtPages', 'tmCorrValider']) {
+      for (const id of ['tmNumero', 'tmChercher', 'tmMontant', 'tmCode', 'tmValider', 'tmMvtPages', 'tmCorrValider']) {
         const r = await place(p, id);
         if (r !== 'ok' && !(id === 'tmCorrValider' && r === 'cache')) { res.push(id + ':' + r); }
       }
+      await chercher(p, num('T2'));
+      for (const id of ['tmReimprimerTicket', 'tmValider', 'tmCode']) {
+        const r = await place(p, id);
+        if (r !== 'ok') { res.push('T2 ' + id + ':' + r); }
+      }
       ok('8. ' + w + ' × ' + h + ' : champs, boutons et pagination des mouvements visibles, non recouverts, textes entiers', res.length === 0, res.join(' '));
+      await chercher(p, num('T4'));
       const deux = await ecran(p, "(function () { var a = v.down('#tmColTicket').getEl().dom.getBoundingClientRect(), b = v.down('#tmColGestion').getEl().dom.getBoundingClientRect(); return a.right <= b.left + 1 && Math.abs(a.top - b.top) < 2; })()");
       ok('8. ' + w + ' × ' + h + ' : onglet « Ticket » en deux parties côte à côte', deux === true, '');
       /* molette sur la grille des mouvements jusqu'a la derniere ligne de la page */

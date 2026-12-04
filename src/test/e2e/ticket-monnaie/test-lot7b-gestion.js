@@ -309,7 +309,7 @@ async function ouvrir(p) {
     delais.push(dr.ms);
     ok('3. Rattachement à la fiche de Y : question dans le bouton, client posé, historique (avant : aucun) écrit et relu, ligne de rattachement retirée',
       qr === 'Confirmer le rattachement à la fiche ' + codeY + ' ?' && dr.corps.success === true && client('A') === Y && rattachements('A') === '-/' + Y + '/1/Client revenu avec son ticket'
-      && (await fiche(p)).includes('Client : ' + nomY) && new RegExp('Rattachement\s+' + nomY).test(await fiche(p)) && !(await cmp(p, 'tmRattachement')).visible,
+      && (await fiche(p)).includes('Client : ' + nomY) && new RegExp('Rattachement\\s+' + nomY).test(await fiche(p)) && !(await cmp(p, 'tmRattachement')).visible,
       rattachements('A') + ' | ' + await fiche(p));
     const reRatt = await api(p, url('A', 'rattachement'), { client: codeX, motif: 'Essai' });
     const inconnu = await api(p, url('B', 'rattachement'), { client: 'ZZ' + Date.now(), motif: 'Essai' });
