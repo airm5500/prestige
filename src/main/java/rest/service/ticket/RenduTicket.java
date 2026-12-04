@@ -431,14 +431,77 @@ public final class RenduTicket {
             }
         }
         String une = organismeUneLigne(gauche, place);
-        List<String> lignes = une != null ? java.util.Collections.singletonList(une) : couper(gauche, place);
-        for (int i = 0; i < lignes.size(); i++) {
+        List<String[]> lignes = une != null ? java.util.Collections.singletonList(new String[] { une, droite })
+                : dispositionPaire(gauche, droite, l);
+        for (String[] ligne : lignes) {
             y += fm.getAscent();
-            dessinerTexte(lignes.get(i), decalage, y);
-            if (i == lignes.size() - 1 && !droite.isEmpty()) {
-                dessinerTexte(droite, decalage + l - wd, y);
+            dessinerTexte(ligne[0], decalage, y);
+            if (!ligne[1].isEmpty()) {
+                dessinerTexte(ligne[1], decalage + l - largeurTexte(ligne[1]), y);
             }
             y += fm.getDescent() + 1;
+        }
+    }
+
+    /**
+     * Lignes d'une paire (hors nom d'organisme raccourci) : pour chaque ligne, le texte de gauche et celui de droite.
+     * D'ordinaire le libelle passe a la ligne dans la place laissee par la valeur, et la valeur se met sur sa derniere
+     * ligne. Retour du 04/12 (ticket monnaie, « Natur / e ») : quand la valeur laisse si peu de place qu'un mot du
+     * libelle serait coupe en deux, ou que la valeur chevaucherait la fin du libelle, le libelle prend sa propre ligne
+     * et la valeur, alignee a droite, la ou les suivantes.
+     */
+    List<String[]> dispositionPaire(String gauche, String droite, double l) {
+        List<String[]> r = new ArrayList<>();
+        int wd = largeurTexte(droite);
+        double place = Math.max(20, l - wd - 6);
+        List<String> avant = couper(gauche, place);
+        boolean chevauche = largeurTexte(avant.get(avant.size() - 1)) + 6 + wd > l + 0.5;
+        if (!droite.isEmpty() && (motTropLarge(gauche, place) || chevauche)) {
+            for (String x : couper(gauche, l)) {
+                r.add(new String[] { x, "" });
+            }
+            for (String x : couper(droite, l)) {
+                r.add(new String[] { "", x });
+            }
+            return r;
+        }
+        for (int i = 0; i < avant.size(); i++) {
+            r.add(new String[] { avant.get(i), i == avant.size() - 1 ? droite : "" });
+        }
+        return r;
+    }
+
+    /** Vrai si un mot du texte est plus large que la place : il serait coupe au milieu. */
+    private boolean motTropLarge(String texte, double place) {
+        for (String mot : sansMarques(texte == null ? "" : texte).trim().split("[ \\t]+")) {
+            if (!mot.isEmpty() && largeurTexte(mot) > place) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@link #couper} en police Dialog 9 (pour les tests). */
+    static List<String> couperPour(String texte, double l) {
+        BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+        Graphics2D gi = img.createGraphics();
+        try {
+            gi.setFont(new Font("Dialog", Font.PLAIN, 9));
+            return new RenduTicket(gi, l, 9, "Dialog").couper(texte, l);
+        } finally {
+            gi.dispose();
+        }
+    }
+
+    /** {@link #dispositionPaire} en police Dialog 9 (pour les tests). */
+    static List<String[]> dispositionPour(String gauche, String droite, double l) {
+        BufferedImage img = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
+        Graphics2D gi = img.createGraphics();
+        try {
+            gi.setFont(new Font("Dialog", Font.PLAIN, 9));
+            return new RenduTicket(gi, l, 9, "Dialog").dispositionPaire(gauche, droite, l);
+        } finally {
+            gi.dispose();
         }
     }
 
