@@ -290,7 +290,10 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
             selModel: {
                 selType: 'cellmodel'
             },
-            tbar: [
+            /* retour du 04/12 : la barre unique depassait la largeur (« Imprimer », « Export Excel » et « Creer
+               inventaire » coupes et caches a droite des 1366 px) ; elle passe sur deux lignes : creation et filtres,
+               puis periode, recherche et actions, toujours visibles, sans defilement horizontal */
+            dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'barreFiltres', items: [
                 {
                     text: 'NOUVEAU RETOUR',
                     tooltip: 'Créer un retour fournisseur (à partir d\'un BL)',
@@ -388,9 +391,8 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                             Me.onRechClick();
                         }
                     }
-                },
-                
-                
+                }
+            ]}, {xtype: 'toolbar', dock: 'top', itemId: 'barreActions', items: [
                 {
                     xtype: 'datefield',
                     id: 'datedebut',
@@ -398,7 +400,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                     submitFormat: 'Y-m-d',
                     maxValue: new Date(),
                     value: new Date(),
-                    flex: 0.7,
+                    width: 125,
                     format: 'd/m/Y',
                     listeners: {
                         'change': function (me) {
@@ -412,7 +414,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                     emptyText: 'Date fin',
                     maxValue: new Date(),
                     value: new Date(),
-                    flex: 0.7,
+                    width: 125,
                     submitFormat: 'Y-m-d',
                     format: 'd/m/Y',
                     listeners: {
@@ -427,6 +429,8 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                     id: 'rechecher',
                     name: 'suggestion',
                     emptyText: 'Produit, n° BL, réf.',
+                    flex: 1,
+                    minWidth: 160,
                     /* plan du 09/11, point 4 : recherche « contient », aussi par n° de BL et reference du retour */
                     tooltip: 'Une partie du CIP, de l’EAN ou du nom du produit retourné, ou du n° de BL, ou de la référence du retour (Entrée pour rechercher)',
                     listeners: {
@@ -446,7 +450,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                     tooltip: 'Rechercher les retours (grossiste, filtre, période, produit)',
                     scope: this,
                     handler: this.onRechClick
-                }, '',
+                }, '->',
                 {
                     text: 'Imprimer',
                     iconCls: 'printable',
@@ -467,7 +471,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                     scope: this,
                     handler: this.onCreateInventaire
                 }
-            ],
+            ]}],
             bbar: {
                 xtype: 'pagingtoolbar',
                 pageSize: 9999,
