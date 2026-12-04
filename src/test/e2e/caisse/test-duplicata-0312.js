@@ -87,17 +87,53 @@ const titre = (docs) => { const d = (docs || [])[0]; const b = d && (d.blocs || 
     const r1 = await apercuReedition(id);
     ok('C. Rapprochement : réédition et aperçu de la vente neuve, même titre, sans « DUPLICATA »', titre(r1) === titre(await apercuVno(id)) && !/DUPLICATA/.test(titre(r1)), titre(r1));
 
-    /* D. impression reelle (imprimante sans papier seulement) */
+    /* B'. vente au comptant avec avoir (quantite servie 1 sur 3, client) : premiere edition aussi */
+    const cl = await C.clientAssure(api, 'DUP', []);
+    const P3 = C.produit(2, 20);
+    /* la ligne est saisie a 3, puis la quantite servie est ramenee a 1 sur la ligne (modification de l'ecran de vente) :
+       dans laborex_v1_db, un ancien declencheur (t_preenregistrement_detail_before_insert) remet b_IS_AVOIR a 0 a l'insertion */
+    const idAv = await V.ajouter(P3, 3, null, { clientId: cl.clientId });
+    const ligneAv = q(`SELECT lg_PREENREGISTREMENT_DETAIL_ID FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${idAv}'`);
+    const modifAv = await api('POST', '../api/v1/vente/update/item/vno', { itemId: ligneAv, itemPu: P3.pu, qte: 3, qteServie: 1, produitId: P3.id });
+    ok('B. Ligne de la vente avec avoir : quantité servie ramenée à 1 sur 3', modifAv.success === true, JSON.stringify(modifAv).slice(0, 120));
+    const cloAv = await V.cloturer(idAv, { clientId: cl.clientId });
+    const avoir = q(`SELECT IFNULL(b_IS_AVOIR, 0) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${idAv}'`) === '1';
+    ok('B. Vente au comptant avec avoir clôturée (3 demandés, 1 servi)', cloAv.success === true && avoir,
+      q(`SELECT CONCAT_WS('/', IFNULL(p.b_IS_AVOIR, 'n'), d.int_QUANTITY, d.int_QUANTITY_SERVED, d.int_AVOIR, IFNULL(d.b_IS_AVOIR, 'n')) FROM t_preenregistrement p JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID WHERE p.lg_PREENREGISTREMENT_ID = '${idAv}'`) + ' ' + JSON.stringify(cloAv).slice(0, 80));
+    const tAv = await apercuVno(idAv);
+    ok('B. Aperçu de la vente avec avoir jamais imprimée : pas de « DUPLICATA »', tAv && tAv.length > 0 && !/DUPLICATA/.test(texte(tAv)), titre(tAv));
+
+    /* D. impression reelle (imprimante d'essai qui ecrit dans un fichier, E2E_FICHIER_IMPRESSION) */
     if (REELLE) {
-      const clotureImp = await api('POST', '../api/v1/vente/ticket/vno', { venteId: id });
-      ok('D. Impression de clôture (deux exemplaires) : une seule trace, ORIGINAL', clotureImp.success === true && traces(id) === 'ORIGINAL', traces(id));
-      ok('D. Aperçu après la première impression : « DUPLICATA »', /DUPLICATA/.test(titre(await apercuVno(id))), titre(await apercuVno(id)));
-      const re = await api('POST', '../api/v1/vente/ticket/vno/' + id + '?reedition=true');
-      ok('D. Réimpression : une trace DUPLICATA de plus, ni plus ni moins', re.success === true && traces(id) === 'ORIGINAL,DUPLICATA', traces(id));
+      const fs = require('fs');
+      const fichier = process.env.E2E_FICHIER_IMPRESSION;
+      /* Java dessine le ticket (Graphics2D) : le pilote texte seul n'en recoit pas le texte. On controle donc que le travail
+         sort bien sur l'imprimante (fichier reecrit), et le contenu par l'apercu, construit par le meme code. */
+      const marque = () => (fichier && fs.existsSync(fichier) ? fs.statSync(fichier).mtimeMs : 0);
+      const attendreTravail = async (avant) => { for (let k = 0; k < 40; k++) { if (marque() > avant) return true; await p.waitForTimeout(500); } return false; };
+      for (const [nom, v] of [['Vente au comptant', id], ['Vente avec avoir', idAv]]) {
+        const ref = q(`SELECT str_REF_TICKET FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${v}'`);
+        let avant = marque();
+        await p.waitForTimeout(1100);
+        const clotureImp = await api('POST', '../api/v1/vente/ticket/vno', { venteId: v });
+        const sorti1 = await attendreTravail(avant);
+        ok('D. ' + nom + ' : impression de clôture, une seule trace ORIGINAL', clotureImp.success === true && traces(v) === 'ORIGINAL', traces(v) + ' ' + JSON.stringify(clotureImp).slice(0, 150));
+        ok('D. ' + nom + ' : le ticket de clôture sort sur l’imprimante', sorti1, String(sorti1));
+        const ap = await apercuVno(v);
+        ok('D. ' + nom + ' : aperçu après la première impression, « DUPLICATA » une fois, numéro du ticket', (texte(ap).match(/DUPLICATA/g) || []).length === 1 && texte(ap).includes(ref), titre(ap));
+        avant = marque();
+        await p.waitForTimeout(1100);
+        const re = await api('POST', '../api/v1/vente/ticket/vno/' + v + '?reedition=true');
+        const sorti2 = await attendreTravail(avant);
+        ok('D. ' + nom + ' : réimpression, une trace DUPLICATA de plus, ni plus ni moins', re.success === true && traces(v) === 'ORIGINAL,DUPLICATA', traces(v));
+        ok('D. ' + nom + ' : la réimpression sort sur l’imprimante', sorti2, String(sorti2));
+      }
+      const auteurs = q(`SELECT COUNT(DISTINCT user_id) FROM ticket_edition WHERE document_id IN ('${id}', '${idAv}') AND user_id = '${C.ADMIN}'`);
+      ok('D. Traces : document VENTE, auteur = utilisateur connecté', auteurs === '1' && q(`SELECT COUNT(*) FROM ticket_edition WHERE document_id IN ('${id}', '${idAv}') AND document = 'VENTE'`) === '4', auteurs);
     } else {
       console.log('INFO  D. non joué : imprimante de tickets réelle par défaut (E2E_IMPRESSION_REELLE=1 avec une imprimante sans papier).');
     }
-    ok('Bilan : aucune trace d\'édition en dehors de la vente neuve', q(`SELECT COUNT(*) FROM ticket_edition WHERE document_id <> '${id}'`) === totalAvant || !TABLE(), totalAvant);
+    ok('Bilan : aucune trace d\'édition en dehors de la vente neuve', q(`SELECT COUNT(*) FROM ticket_edition WHERE document_id NOT IN ('${id}', '${idAv}')`) === totalAvant || !TABLE(), totalAvant);
     ok('Aucune impression envoyée au poste pendant le test', REELLE || imprime.length === 0, imprime.join(' '));
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
     C.etat.ventes.forEach((v) => { if (TABLE()) { C.exec(`DELETE FROM ticket_edition WHERE document_id = '${v}'`); } });
