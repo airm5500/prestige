@@ -11,13 +11,13 @@
  *       - recherche sans resultat : la liste s'ouvre sur « Pas de donnees trouvees », jamais vide avant ;
  *       - page suivante de la liste : page 2 = reponse du serveur, liste toujours ouverte ;
  *       - Echap pendant l'attente : la liste ne s'ouvre pas a la reponse ;
- *       - Entree : fleche bas + Entree sur la liste, quantite 30 tapee, Entree : ligne ajoutee (base : produit, qte 30) ;
+ *       - Entree : fleche bas + Entree sur la liste, quantite 12 tapee, Entree : ligne ajoutee (base : produit, qte 12) ;
  *       - scanner : CIP tape a 5 ms par touche + Entree : ligne ajoutee (base), liste jamais ouverte vide.
  *     Mode « actuel » : chemin d'ExtJS d'origine (voile « Recherche... ») ; seuls les resultats et l'Entree sont
  *     controles, l'ouverture avant la reponse y est notee.
  * 6b. Avertissement « montant saisi inferieur » (especes sous le net, Entree) : 2 lignes exactement, la seconde finit
  *     par « F ? » (pas de « ? » isole), aucun texte coupe, fenetre et boutons dans l'ecran a 1280 x 600 et 1366 x 768 ;
- *     net de 30 boites + 1 (5 a 6 chiffres). Reponse « Non » : la vente reste en cours, curseur dans le montant recu.
+ *     net de 12 boites + 1 (5 chiffres). Reponse « Non » : la vente reste en cours, curseur dans le montant recu.
  * Ventes du test et stocks remis par A.nettoyer().
  *   BASE=http://localhost:15090/prestige node src/test/e2e/vente/test-recherche-liste-reponse-0412.js
  */
@@ -40,6 +40,17 @@ const liste = (p) => p.evaluate(() => {
 const poserEchantillonneur = (p) => p.evaluate(() => {
   window.__echantillons = [];
   window.__echantillonne = true;
+  /* heure d'arrivee de chaque reponse de recherche, relevee dans la page (fin de la requete, avant le rappel d'ExtJS) */
+  if (!window.__xhrMarque) {
+    window.__xhrMarque = true;
+    const ouvrir = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (m, u) {
+      if (/\/vente\/search/.test(String(u))) {
+        this.addEventListener('readystatechange', function () { if (this.readyState === 4) { window.__tReponse = performance.now(); } });
+      }
+      return ouvrir.apply(this, arguments);
+    };
+  }
   const tour = () => {
     if (!window.__echantillonne) { return; }
     const l = Array.from(document.querySelectorAll('.x-boundlist.vente-recherche-produit')).find((e) => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden');
@@ -81,7 +92,6 @@ const lireEchantillons = (p) => p.evaluate(() => { window.__echantillonne = fals
         reponses.push({ url: r.request().url(), corps: JSON.parse(corps) });
         await r.fulfill({ response: rep, body: corps });
       });
-      p.on('response', (r) => { if (/\/api\/v1\/vente\/search/.test(r.url())) { p.evaluate(() => { window.__tReponse = performance.now(); }).catch(() => {}); } });
       const attendreReponse = async (n) => { for (let i = 0; i < 100 && reponses.length < n; i++) { await p.waitForTimeout(100); } };
 
       /* ---- 1. frappe « xx y » : jamais de liste vide ouverte ; resultats = reponse du serveur ---- */
@@ -115,7 +125,7 @@ const lireEchantillons = (p) => p.evaluate(() => { window.__echantillonne = fals
         JSON.stringify({ attendus: attendu.length, vus: vu.length, ex: vu.slice(0, 2) }));
       ok(`[${mode}] l'article cherché est dans la liste`, vu.some((t) => t.indexOf(nom0.replace(/\s+/g, ' ').trim()) >= 0), nom0);
 
-      /* ---- 2. Entree : fleche bas, Entree, quantite 30 (net a 5 ou 6 chiffres pour 6b), Entree : ligne ajoutee ---- */
+      /* ---- 2. Entree : fleche bas, Entree, quantite 12 (3 modes x 12 < stock d'essai de 50), Entree : ligne ajoutee ---- */
       const idx = vu.findIndex((t) => t.indexOf(nom0.replace(/\s+/g, ' ').trim()) >= 0);
       for (let i = 0; i <= idx; i++) { await p.keyboard.press('ArrowDown'); await p.waitForTimeout(60); }
       /* la premiere fleche peut seulement poser la selection sur la 1re ligne (autoSelect) */
@@ -123,8 +133,14 @@ const lireEchantillons = (p) => p.evaluate(() => { window.__echantillonne = fals
       if (surligne.indexOf(nom0.trim().slice(0, 10)) < 0) { await p.keyboard.press('ArrowUp'); await p.waitForTimeout(60); }
       await p.keyboard.press('Enter');
       await p.waitForFunction(() => { const f = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #qtyField')[0]; return f && document.activeElement === f.inputEl.dom; }, null, { timeout: 10000 }).catch(() => {});
-      await p.keyboard.press('Control+A');
-      await p.keyboard.type('30', { delay: 40 });
+      /* le champ selectionne son texte 100 ms apres le focus (focus(true, 100)) : une frappe trop tot est remplacee ;
+       * on relit et on retape, comme la caissiere qui voit sa saisie */
+      for (let essai = 0; essai < 3; essai++) {
+        await p.waitForTimeout(250);
+        await p.keyboard.press('Control+A');
+        await p.keyboard.type('12', { delay: 40 });
+        if (await p.evaluate(() => String(Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #qtyField')[0].getRawValue())) === '12') { break; }
+      }
       const ajout = p.waitForResponse((r) => /\/vente\/add\/(vno|item)/.test(r.url()), { timeout: 30000 }).catch(() => null);
       await p.keyboard.press('Enter');
       await ajout;
@@ -132,7 +148,7 @@ const lireEchantillons = (p) => p.evaluate(() => { window.__echantillonne = fals
       const idV = await L.venteCourante(p);
       L.noterVente(idV);
       const l0 = idV ? q(`SELECT IFNULL(SUM(int_QUANTITY), 0) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${idV}' AND lg_FAMILLE_ID = '${P[0].id}'`) : '0';
-      ok(`[${mode}] Entrée sur la liste puis quantité 30 : ligne ajoutée (base : 30)`, l0 === '30', 'quantité en base : ' + l0);
+      ok(`[${mode}] Entrée sur la liste puis quantité 12 : ligne ajoutée (base : 12)`, l0 === '12', 'quantité en base : ' + l0);
 
       /* ---- 3. scanner : CIP a 5 ms par touche + Entree ---- */
       await vues.cliquer(p, L.CHAMP_PRODUIT);
