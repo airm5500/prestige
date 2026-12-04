@@ -68,7 +68,9 @@
         + '</header>'
         + '<main class="mt-zone mt-perspective"><div class="mt-grille"><div class="mt-etat">Chargement du menu…</div></div></main>';
 
-    function monter(racine) {
+    /* opts.attendreTaille (plan du 03/12, point 10) : le premier dessin attend instance.pret(), appele par l'hote une
+       fois sa taille finale prise ; sans cela, la grille etait calculee a la taille provisoire puis refaite. */
+    function monter(racine, opts) {
         var etat = {menus: [], module: null, q: ''};
         var courant = null, badges = {}, minuteries = [], detruit = false, auClavier = false;
         racine.classList.add('prestige-metro');
@@ -268,6 +270,7 @@
 
         function rendre(focus) {
             var ms = etat.menus;
+            dernierRendu = Date.now();
             btnRetour.classList.toggle('mt-visible', !!etat.module || !!etat.q);
             if (etat.q) {
                 var q = simple(etat.q), res = [];
@@ -397,13 +400,18 @@
         champ.addEventListener('input', function () { etat.q = champ.value.trim(); rendre(false); });
 
         /* taille : suit la zone (fenetre, menu de navigation, videoprojecteur), pas seulement la fenetre */
-        var attente;
+        var attente, dernierRendu = 0;
+        function redisposer() {
+            if (detruit || !etat.menus.length || !visible()) { return; }
+            if (!courant) { ajusterGroupes(); } else if (courant.tuiles.length) { disposer(courant.tuiles, courant.opts); }
+        }
+        /* plan du 03/12, point 10 : juste apres un affichage (le panneau prend sa taille finale), la grille est refaite
+           tout de suite, avant que l'image soit peinte : jamais de tuiles en ligne puis regroupees. Ensuite (fenetre
+           tiree a la souris), on attend la fin du mouvement. */
         function redimensionner() {
             clearTimeout(attente);
-            attente = setTimeout(function () {
-                if (detruit || !etat.menus.length || !visible()) { return; }
-                if (!courant) { ajusterGroupes(); } else if (courant.tuiles.length) { disposer(courant.tuiles, courant.opts); }
-            }, 80);
+            if (Date.now() - dernierRendu < 2000) { redisposer(); return; }
+            attente = setTimeout(redisposer, 80);
         }
         var suivi = window.ResizeObserver ? new ResizeObserver(redimensionner) : null;
         if (suivi) { suivi.observe(zone); } else { window.addEventListener('resize', redimensionner); }
@@ -429,6 +437,10 @@
                 })['catch'](function () { });
         }
 
+        var taillePrise, tailleFinale = new Promise(function (ok) { taillePrise = ok; });
+        if (!opts || !opts.attendreTaille) { taillePrise(); }
+        /* garde : l'hote n'appelle jamais pret() (erreur) -> dessin quand meme apres 1,5 s */
+        minuteries.push(setTimeout(function () { taillePrise(); }, 1500));
         Promise.all([chargerIcones(), fetch(API + 'metro', {credentials: 'same-origin'})
             .then(function (r) {
                 if (r.status === 401) { throw new Error('session'); }
@@ -442,8 +454,11 @@
                     messageEtat('Aucun menu n\'est ouvert à votre profil.');
                     return;
                 }
-                rendre(pourLeMetro());
-                chargerBadges();
+                return tailleFinale.then(function () {
+                    if (detruit) { return; }
+                    rendre(pourLeMetro());
+                    chargerBadges();
+                });
             })['catch'](function (e) {
                 if (detruit) { return; }
                 messageEtat(e.message === 'session' ? 'Votre session a expiré.<br><button type="button" onclick="window.top.location.reload()">Se reconnecter</button>'
@@ -459,6 +474,8 @@
                 return l;
             },
             redimensionner: redimensionner,
+            /* l'hote a pris sa taille finale : le Metro peut se dessiner */
+            pret: function () { taillePrise(); },
             detruire: function () {
                 if (detruit) { return; }
                 detruit = true;
