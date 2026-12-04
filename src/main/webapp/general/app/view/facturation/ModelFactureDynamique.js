@@ -263,6 +263,10 @@ Ext.define('testextjs.view.facturation.ModelFactureDynamique', {
         } else {
             h = '<div style="color:#555">Aucun cachet : les factures portent le texte « LE PHARMACIEN ».</div>';
         }
+        if (info.signature && (c || info.commun)) {
+            h += '<div class="remplace-par-signature" style="color:#b9770e;margin-top:6px">La signature des factures (FACTURATION, En-tête des factures) est réglée : '
+                    + 'elle est imprimée à la place de ce cachet.</div>';
+        }
         if (!droit) {
             h += '<div style="color:#b9770e;margin-top:6px">Consultation seule : la modification demande le droit du créateur de modèles.</div>';
         }

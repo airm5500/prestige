@@ -49,6 +49,8 @@ const IMG_E = path.join(TMP, 'entete-pharmacie.png'), IMG_P = path.join(TMP, 'pi
 fs.writeFileSync(IMG_E, png(1200, 240, [20, 60, 140]));
 fs.writeFileSync(IMG_P, png(1200, 120, [150, 30, 30]));
 fs.writeFileSync(IMG_S, png(600, 300, [10, 120, 40]));
+/* cachet propre au modele dynamique d'essai (300 x 150) : decision du 04/12, la signature le remplace */
+const CACHET = png(300, 150, [90, 20, 110]);
 
 /* texte et images d'un PDF (pdftotext, pdfimages -list) */
 const texte = (f) => execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).replace(/\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}(:\d{2})?/g, '').replace(/\s+/g, ' ').trim();
@@ -78,12 +80,13 @@ function poserModeleDynamique() {
   q(`INSERT INTO model_facture_dynamique_colonne (model_id, str_CHAMP, str_LIBELLE, int_ORDRE, str_NIVEAU) VALUES (${MODELE_DYN}, 'NOM_COMPLET', 'Nom', 1, 'BON');`
     + "INSERT INTO t_model_facture (lg_MODEL_FACTURE_ID, str_VALUE, str_DESCRIPTION, str_STATUT, dt_CREATED, dt_UPDATED, model_facture_dynamique_id, nomFichier, nomFichierRemiseTierspayant)"
     + ` SELECT CAST(MAX(CAST(lg_MODEL_FACTURE_ID AS UNSIGNED)) + 1 AS CHAR), 'DYN${MODELE_DYN}', 'Modèle dynamique : ${NOM_DYN}', 'enable', NOW(), NOW(), ${MODELE_DYN}, '', '' FROM t_model_facture;`
+    + `INSERT INTO t_cachet_facture (cible, image, type, nom, largeur, created_at, lg_USER_ID) VALUES ('MODELE-${MODELE_DYN}', X'${CACHET.toString('hex')}', 'png', 'ZZE2E cachet', 140, NOW(), NULL);`
     + `UPDATE t_tiers_payant SET lg_MODEL_FACTURE_ID = (SELECT lg_MODEL_FACTURE_ID FROM t_model_facture WHERE model_facture_dynamique_id = ${MODELE_DYN}) WHERE lg_TIERS_PAYANT_ID = '${TP_DYN[0]}'`);
 }
 function retirerModeleDynamique() {
   if (TP_DYN[0]) { q(`UPDATE t_tiers_payant SET lg_MODEL_FACTURE_ID = '${TP_DYN[1]}' WHERE lg_TIERS_PAYANT_ID = '${TP_DYN[0]}'`); }
   const ids = q(`SELECT IFNULL(GROUP_CONCAT(id), '') FROM model_facture_dynamique WHERE str_NOM = '${NOM_DYN}'`);
-  if (ids) { q(`DELETE FROM t_model_facture WHERE model_facture_dynamique_id IN (${ids}); DELETE FROM model_facture_dynamique_colonne WHERE model_id IN (${ids}); DELETE FROM model_facture_dynamique WHERE id IN (${ids})`); }
+  if (ids) { q(`DELETE FROM t_cachet_facture WHERE cible IN (${ids.split(',').map((x) => "'MODELE-" + x + "'").join(',')}); DELETE FROM t_model_facture WHERE model_facture_dynamique_id IN (${ids}); DELETE FROM model_facture_dynamique_colonne WHERE model_id IN (${ids}); DELETE FROM model_facture_dynamique WHERE id IN (${ids})`); }
 }
 let DYN = [];
 const AVANT = reglage();
@@ -158,6 +161,22 @@ const MD5_S = md5(fs.readFileSync(IMG_S));
   const sig = (x) => x.l === 600 && x.h === 300;
   const autres = (liste) => JSON.stringify(liste.filter((x) => !sig(x)).map((x) => [x.page, x.l, x.h]));
   const hauteurPt = (x) => x.h / x.yppi * 72;
+  /* ecran « Modeles de facture » (createur de modeles) : modele d'essai choisi par un clic sur sa ligne, cible « Le modele »
+     cochee par un clic ; renvoie le texte du panneau du cachet et la note « remplace » si elle est affichee */
+  const ecranModeles = async () => {
+    await vues.ouvrirEcran(p, 'FACTURATION', 'Modèles de facture', 'modelfacturedynamique');
+    await fermerVolet();
+    await p.waitForFunction((n) => { const g = Ext.ComponentQuery.query('modelfacturedynamique #grilleModeles')[0];
+      return g && g.isVisible(true) && !g.getStore().isLoading() && !!g.getStore().findRecord('nom', n, 0, false, true, true); }, NOM_DYN, { timeout: 60000 });
+    const grille = await p.evaluate(() => Ext.ComponentQuery.query('modelfacturedynamique #grilleModeles')[0].getId());
+    await p.locator('#' + grille + ' tr').filter({ hasText: NOM_DYN }).first().click();
+    const radio = await p.evaluate(() => Ext.ComponentQuery.query('modelfacturedynamique #cibleModele')[0].getId());
+    await p.waitForFunction((r) => !Ext.getCmp(r).isDisabled(), radio, { timeout: 15000 });
+    await p.locator('#' + radio + ' input').first().click();
+    await p.waitForFunction(() => /Imprimé en bas à droite/.test(Ext.ComponentQuery.query('modelfacturedynamique #apercuCachet')[0].getEl().dom.textContent), null, { timeout: 20000 }).catch(() => {});
+    return p.evaluate(() => { const a = Ext.ComponentQuery.query('modelfacturedynamique #apercuCachet')[0].getEl().dom; const n = a.querySelector('.remplace-par-signature');
+      return { texte: a.textContent, note: n ? n.textContent : null }; });
+  };
 
   try {
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
@@ -186,14 +205,41 @@ const MD5_S = md5(fs.readFileSync(IMG_S));
     const ia = images(fa);
     ok('Aperçu : la page d\'essai porte la signature (600 x 300), seule image', ia.length === 1 && sig(ia[0]), JSON.stringify(ia));
 
-    /* 3. factures avec la signature */
+    /* 3. factures avec la signature ; modele dynamique : la signature remplace son cachet (decision du 04/12) */
+    const cachet = (x) => x.l === 300 && x.h === 150;
+    ok('Facture modèle dynamique d’origine : porte le cachet du modèle (300 x 150), une fois, sur la dernière page', !!oD && oD.i.filter(cachet).length === 1 && oD.i.filter(cachet)[0].page === oD.n,
+      oD ? JSON.stringify(oD.i.map((x) => [x.page, x.l, x.h])) : '');
     for (const [nom, fac, o] of [['Jasper', JASPER, oJ], ['modèle dynamique', DYN, oD]]) {
       const s = lire(await imprimer(fac, '1-' + nom.replace(/\W/g, '')));
       const ajout = s ? s.i.filter(sig) : [];
-      ok(`Facture ${nom} avec signature : mêmes pages, même texte, les mêmes images plus UNE signature, sur la dernière page (${o ? o.n : '?'})`, !!s && s.n === o.n && s.t === o.t
-        && ajout.length === 1 && ajout[0].page === o.n && autres(s.i) === autres(o.i), s ? s.n + ' page(s), signatures sur ' + ajout.map((x) => x.page).join(',') : 'aucun PDF');
+      const attendu = fac === DYN ? o.i.filter((x) => !cachet(x)) : o.i;
+      ok(`Facture ${nom} avec signature : mêmes pages, même texte, ${fac === DYN ? 'le cachet du modèle remplacé par' : 'les mêmes images plus'} UNE signature, sur la dernière page (${o ? o.n : '?'})`, !!s && s.n === o.n && s.t === o.t
+        && ajout.length === 1 && ajout[0].page === o.n && autres(s.i) === autres(attendu) && s.i.filter(cachet).length === 0,
+      s ? s.n + ' page(s), signatures sur ' + ajout.map((x) => x.page).join(',') + ' ; images ' + JSON.stringify(s.i.map((x) => [x.page, x.l, x.h])) : 'aucun PDF');
       ok(`Facture ${nom} : signature à la taille réglée (30 mm de haut au plus)`, ajout.length === 1 && hauteurPt(ajout[0]) <= 30 * 72 / 25.4 + 0.5 && hauteurPt(ajout[0]) > 20, ajout.length ? hauteurPt(ajout[0]).toFixed(1) + ' pt' : '');
     }
+
+    /* 3 bis. ecran des modeles : la note dit que la signature remplace le cachet ; ergonomie de l'ecran complet */
+    const em = await ecranModeles();
+    ok('Créateur de modèles, cachet du modèle : aperçu du cachet et note « la signature est imprimée à la place de ce cachet »', /Imprimé en bas à droite/.test(em.texte)
+      && !!em.note && /à la place de ce cachet/.test(em.note), JSON.stringify(em));
+    for (const [l, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+      await p.setViewportSize({ width: l, height: h });
+      await p.waitForTimeout(1200);
+      const vus = [];
+      for (const sel of ['#apercuCachet .remplace-par-signature', '#enregistrerCachet', '#supprimerCachet', '#fichierCachet']) {
+        const id = await p.evaluate((x) => { const [c, sous] = x.split(' '); const k = Ext.ComponentQuery.query('modelfacturedynamique ' + c)[0];
+          const e = sous ? k.getEl().dom.querySelector(sous) : k.getEl().dom; if (!e.id) { e.id = 'zz-e2e-' + Math.random().toString(36).slice(2); } return e.id; }, sel);
+        for (let k = 0; k < 12 && !(await p.evaluate((x) => { const r = document.getElementById(x).getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }, id)); k++) {
+          const box = await p.evaluate((x) => { const r = document.getElementById(x).getBoundingClientRect(); return { x: Math.min(Math.max(r.left + 10, 10), window.innerWidth - 10), y: window.innerHeight / 2 }; }, id);
+          await p.mouse.move(box.x, box.y); await p.mouse.wheel(0, 250); await p.waitForTimeout(200);
+        }
+        vus.push(await p.evaluate((x) => { const e = document.getElementById(x), r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.left + Math.min(r.width / 2, 20), r.top + r.height / 2);
+          return r.width > 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight && !!t && (e === t || e.contains(t)); }, id) ? sel : '!' + sel);
+      }
+      ok(`Ergonomie ${l} x ${h}, créateur de modèles : note, champ et boutons du cachet visibles et non recouverts`, vus.every((x) => !x.startsWith('!')), vus.join(' '));
+    }
+    await p.setViewportSize({ width: 1600, height: 900 });
 
     /* 4. avec l'en-tete et le pied (retour a l'ecran apres les impressions) */
     await ouvrirEcran();
@@ -240,6 +286,9 @@ const MD5_S = md5(fs.readFileSync(IMG_S));
     const fJ = lire(await imprimer(JASPER, '3-jasper')), fD = lire(await imprimer(DYN, '3-dynamique'));
     ok('Sans image : factures revenues à l\'origine (pages, images, texte), Jasper et modèle dynamique', fJ && fD && fJ.n === oJ.n && fJ.t === oJ.t && JSON.stringify(fJ.i) === JSON.stringify(oJ.i)
       && fD.n === oD.n && fD.t === oD.t && JSON.stringify(fD.i) === JSON.stringify(oD.i));
+    const em2 = await ecranModeles();
+    ok('Signature retirée : le créateur de modèles n’affiche plus la note, le cachet du modèle revient sur la facture', !em2.note && /Imprimé en bas à droite/.test(em2.texte)
+      && !!fD && fD.i.filter((x) => x.l === 300 && x.h === 150).length === 1, JSON.stringify(em2));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);

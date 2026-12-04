@@ -532,7 +532,9 @@ public class ModelFactureDynamiqueRessource {
                             "SELECT cible, largeur, type, nom FROM t_cachet_facture" + " WHERE cible IN (?1, ?2)")
                     .setParameter(1, rest.service.impl.facture.CachetFacture.COMMUN)
                     .setParameter(2, cibleModele == null ? "-" : cibleModele).getResultList();
-            JSONObject json = new JSONObject().put("success", true).put("peutModifier", peutModifierModeles());
+            JSONObject json = new JSONObject().put("success", true).put("peutModifier", peutModifierModeles())
+                    // la signature des factures remplace le cachet (decision du 04/12) : l'ecran le dit
+                    .put("signature", rest.service.impl.facture.EnteteFacture.signatureReglee(odm.getEm()));
             for (Object[] o : r) {
                 json.put(rest.service.impl.facture.CachetFacture.COMMUN.equals(o[0]) ? "commun" : "modele",
                         new JSONObject().put("cible", o[0]).put("largeur", o[1]).put("type", o[2]).put("nom",
@@ -984,16 +986,19 @@ public class ModelFactureDynamiqueRessource {
         document.add(new Paragraph(conversion.GetNumberTowords(montantNet).toUpperCase() + " ("
                 + conversion.AmountFormat((int) montantNet) + " FCFA)", fontBlocGras));
 
-        // Cachet / signature (besoins du 11/10) : l'image du modele, sinon l'image commune, a la place du texte
+        // Cachet / signature (besoins du 11/10) : l'image du modele, sinon l'image commune, a la place du texte ;
+        // la signature des factures (En-tete des factures), apposee ensuite, remplace ce cachet (decision du 04/12)
         Object[] cachet = rest.service.impl.facture.CachetFacture.pourModele(em, modele.getId());
-        if (cachet != null) {
+        String bloc = rest.service.impl.facture.CachetFacture.bloc(cachet != null,
+                cachet != null && rest.service.impl.facture.EnteteFacture.signatureReglee(em));
+        if (rest.service.impl.facture.CachetFacture.BLOC_CACHET.equals(bloc)) {
             com.itextpdf.text.Image image = com.itextpdf.text.Image.getInstance((byte[]) cachet[0]);
             float largeur = ((Number) cachet[1]).floatValue();
             image.scaleToFit(largeur, largeur);
             image.setAlignment(com.itextpdf.text.Image.ALIGN_RIGHT);
             image.setSpacingBefore(12);
             document.add(image);
-        } else {
+        } else if (rest.service.impl.facture.CachetFacture.BLOC_TEXTE.equals(bloc)) {
             Paragraph signature = new Paragraph("LE PHARMACIEN", fontSignature);
             signature.setAlignment(Element.ALIGN_RIGHT);
             signature.setSpacingBefore(20);
