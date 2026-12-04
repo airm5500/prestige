@@ -10,6 +10,10 @@
  *   2. en base, la vente porte le client cree et UN lien vers son tiers-payant (celui choisi, au pourcentage saisi) ;
  *   3. rapprochement ecran = base : client de l'ecran = client de la vente ; lignes inchangees ;
  *   4. non-regression : sur une vente pas encore commencee (aucun produit), le client cree est pris comme avant.
+ * Bilan (04/12) : le client est cree UNE fois ; la vente garde ses lignes, son net et le stock du produit ; creer le
+ * client n'ouvre pas la fenetre « Quitter la vente en cours ? ». Quitter ensuite la vente par le menu ouvre cette
+ * fenetre (comportement voulu depuis le 25/11) : « Mettre en attente et quitter », un clic, et la liste des ventes
+ * s'affiche ; la vente en attente garde son client, ses lignes et son net (retiree par le nettoyage).
  * Donnees d'essai retirees (ventes, clients crees), stocks remis.
  */
 const { chromium } = require('playwright-core');
@@ -31,6 +35,8 @@ const ventesDuTest = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENRE
 const clientsDuTest = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_CLIENT_ID, '''')), '''-''') FROM t_client WHERE str_NUMERO_SECURITE_SOCIAL LIKE '${P}%'`);
 function nettoyer() {
   const v = ventesDuTest(), c = clientsDuTest();
+  /* lignes du journal de saisie de ces ventes (signal, mise en attente), retirees sans rompre la chaine d'empreintes */
+  if (v !== "'-'") { require('../outils/journal-saisie').retirer(v.split(',').map((x) => x.replace(/'/g, ''))); }
   q(`DELETE FROM prix_reference_saisie WHERE vente_id IN (${v});
      DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID IN (${v});
      DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (${v});
@@ -128,8 +134,11 @@ function nettoyer() {
       const liens = q(`SELECT CONCAT(c.lg_TIERS_PAYANT_ID, ':', l.int_PERCENT) FROM t_preenregistrement_compte_client_tiers_payent l
         JOIN t_compte_client_tiers_payant c ON c.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID WHERE l.lg_PREENREGISTREMENT_ID = '${id}'`).split('\n').filter(Boolean);
       const lignes = q(`SELECT CONCAT(lg_FAMILLE_ID, ':', int_QUANTITY, ':', int_PRICE) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${id}'`).split('\n').filter(Boolean);
-      return { client, typeVente, liens, lignes };
+      const net = q(`SELECT CONCAT_WS(':', int_PRICE, int_CUST_PART, str_STATUT) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'`);
+      return { client, typeVente, liens, lignes, net };
     };
+    const stock = () => q(`SELECT CONCAT(int_NUMBER_AVAILABLE, ':', int_NUMBER) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${produit.id}' AND lg_EMPLACEMENT_ID = '1'`);
+    const fenetreQuitter = () => p.locator('#psv-choix-attente').isVisible().catch(() => false);
     const clientCree = (suffixe) => q(`SELECT lg_CLIENT_ID FROM t_client WHERE str_NUMERO_SECURITE_SOCIAL = '${P}MAT${suffixe}'`);
 
     for (const [type, libelle, fenetre, pourcentage] of [['2', 'Assurance', 'addaddclientwindow', 70], ['3', 'Carnet', 'addCarnetwindow', 100]]) {
@@ -137,18 +146,32 @@ function nettoyer() {
       await ajouter(produit.cip, 2);
       const id = await vente();
       await cliquerType(type);
-      const avant = base(id);
+      const avant = base(id), stockAvant = stock();
       ok(`${libelle} : vente commencée (produit x2), passée en ${libelle.toLowerCase()} sans client`, !!id && avant.client === '-' && avant.lignes.length === 1, JSON.stringify(avant));
       const tp = await creerClient(fenetre, type, pourcentage);
-      const cree = clientCree(type), e = await ecran(), apres = base(id);
-      ok(`${libelle} : client créé en base`, !!cree, cree);
+      const cree = clientCree(type), e = await ecran(), apres = base(id), quitter = await fenetreQuitter();
+      ok(`${libelle} : client créé en base, une seule fois`, !!cree && cree.split('\n').length === 1, cree);
+      ok(`${libelle} : créer le client n'ouvre pas « Quitter la vente en cours ? »`, !quitter);
+      ok(`${libelle} : vente intacte (lignes, net, stock du produit)`, JSON.stringify(apres.lignes) === JSON.stringify(avant.lignes) && stock() === stockAvant
+        && apres.net.split(':')[0] === avant.net.split(':')[0], JSON.stringify({ avant: [avant.lignes, avant.net, stockAvant], apres: [apres.lignes, apres.net, stock()] }));
       ok(`${libelle} 1. après « Enregistrer » : pas de « Client absent », bloc du tiers-payant affiché, aucun message`, !e.absent && e.tp > 0 && e.messages.length === 0, JSON.stringify(e));
       ok(`${libelle} 2. en base : la vente porte le client créé et un lien vers le tiers-payant choisi (${pourcentage} %)`,
         apres.client === cree && apres.liens.length === 1 && apres.liens[0] === `${tp}:${pourcentage}`, JSON.stringify({ apres, tp }));
       ok(`${libelle} 3. écran = base : client de l'écran = client de la vente ; lignes inchangées`, e.client === apres.client && JSON.stringify(apres.lignes) === JSON.stringify(avant.lignes), JSON.stringify({ ecran: e.client, base: apres.client }));
-      await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'); return true; });
+      /* quitter vraiment la vente : la fenetre « Quitter la vente en cours ? » (voulue depuis le 25/11), un clic */
       await ouvrirMenu(p, 'SERVICE CLIENT', 'Ventes');
+      const sortie = p.locator('#psv-choix-attente');
+      const vue = await sortie.waitFor({ state: 'visible', timeout: 10000 }).then(() => true).catch(() => false);
+      ok(`${libelle} : quitter la vente par le menu ouvre « Quitter la vente en cours ? »`, vue);
+      if (vue) { await sortie.click(); }
       await p.waitForFunction(() => Ext.ComponentQuery.query('cloturerventemanager #addBtn').some((x) => x.isVisible(true)), null, { timeout: 60000 });
+      const attente = base(id);
+      ok(`${libelle} : « Mettre en attente et quitter » : liste des ventes affichée, la vente garde son client, ses lignes et son net`,
+        attente.client === cree && JSON.stringify(attente.lignes) === JSON.stringify(avant.lignes) && attente.net.split(':')[0] === avant.net.split(':')[0]
+        && stock() === stockAvant, JSON.stringify({ attente, stock: stock() }));
+      /* le menu de navigation reste parfois deplie sur la liste : un clic dans le bandeau le referme */
+      await p.waitForTimeout(600);
+      if (await p.locator('.prestige-nav .x-grid-row').filter({ visible: true }).count() > 0) { await p.mouse.click(1000, 33); }
     }
     /* 4. vente pas encore commencee : le client cree est pris comme avant */
     await nouvelleVente();
@@ -165,7 +188,9 @@ function nettoyer() {
   } finally {
     if (b) { await b.close(); }
     nettoyer();
-    ok('Données d\'essai retirées', clientsDuTest() === "'-'" && ventesDuTest() === "'-'");
+    ok('Données d\'essai retirées (ventes, clients, journal de saisie, chaîne intacte)', clientsDuTest() === "'-'" && ventesDuTest() === "'-'"
+      && Number(q(`SELECT COUNT(*) FROM vente_journal_saisie WHERE cree_le >= '${DEBUT}' AND utilisateur_id = '${ADMIN}'`)) === 0
+      && require('../outils/journal-saisie').rupture() === -1);
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
