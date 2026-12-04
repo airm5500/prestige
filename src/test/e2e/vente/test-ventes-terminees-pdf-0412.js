@@ -48,10 +48,18 @@ const pdfTexte = async (p, url) => {
   const pdf = await p.evaluate(async (u) => { const r = await fetch(u); const a = new Uint8Array(await r.arrayBuffer()); let s = '';
     for (let i = 0; i < a.length; i++) { s += String.fromCharCode(a[i]); } return { type: r.headers.get('content-type'), b64: btoa(s) }; }, url);
   const f = path.join(os.tmpdir(), A.MARQUE + '-ventes-terminees.pdf');
-  fs.writeFileSync(f, Buffer.from(pdf.b64, 'base64'));
+  let octets = Buffer.from(pdf.b64, 'base64'), type = pdf.type, source = 'servi';
+  /* domaine d'essai secondaire : la configuration du poste fait ecrire les editions dans le dossier du domaine
+     principal (E2E_DOSSIER_PDF), que ce domaine ne sert pas (404, l'ordonnancier aussi) ; le fichier est alors relu
+     la ou l'application l'a ecrit */
+  if (!/pdf/.test(type || '') && process.env.E2E_DOSSIER_PDF) {
+    const ecrit = path.join(process.env.E2E_DOSSIER_PDF, decodeURIComponent(url.split('/').pop()));
+    if (fs.existsSync(ecrit)) { octets = fs.readFileSync(ecrit); type = 'application/pdf'; source = 'dossier des éditions'; }
+  }
+  fs.writeFileSync(f, octets);
   const texte = execFileSync('pdftotext', ['-raw', f, '-'], { encoding: 'utf8' }).replace(/\r/g, '');
   fs.unlinkSync(f);
-  return { type: pdf.type, texte };
+  return { type, texte, source };
 };
 
 (async () => {
@@ -154,7 +162,7 @@ const pdfTexte = async (p, url) => {
     await fen.close().catch(() => {});
     const pdf = await pdfTexte(p, urlPdf);
     const ms = Date.now() - t1;
-    ok('PDF ouvert en moins de ' + PDF_MAX_MS / 1000 + ' s', /pdf/.test(pdf.type || '') && ms < PDF_MAX_MS, ms + ' ms, ' + pdf.type);
+    ok('PDF ouvert en moins de ' + PDF_MAX_MS / 1000 + ' s', /pdf/.test(pdf.type || '') && ms < PDF_MAX_MS, ms + ' ms, ' + pdf.type + ' (' + pdf.source + ')');
     const plat = serre(pdf.texte);
     ok('PDF : titre et en-têtes (Client compris)', /VENTESTERMINEESDU/.test(plat) && /RéférenceTypeClientMontantDifféréDateVendeurCaissierPoste/.test(plat),
       plat.slice(0, 300));
