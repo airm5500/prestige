@@ -24,7 +24,7 @@
  */
 const { chromium } = require('playwright-core');
 const { C, L, ok, q, FOND, U, n, auJour, heure, nettoyerCaisse, ouvrirCaisse, cloturerCaisse, ajouter, lire, poster, val,
-  mettreDeCote, definirPin, rendrePins, pinLibre, nettoyerAccords } = require('./commun');
+  mettreDeCote, definirPin, rendrePins, pinLibre, nettoyerAccords, codeEssai, taperCode } = require('./commun');
 /* codes uniques (retour du 03/12) : aucun compte de la base ne les a */
 const PIN = pinLibre(), PIN_FAUX = pinLibre();
 
@@ -138,6 +138,8 @@ async function chercher(p, numero) {
 }
 /* Entree dans le montant : premier appui = question dans le bouton, second = remboursement ; rend la reponse */
 async function rembourserClavier(p, champ) {
+  /* plan du 04/12 : le code du ticket (champ masque), puis retour au champ ou l'on validait */
+  if (await taperCode(p)) { await p.click('#' + (await cmp(p, champ || 'tmMontant')).id); }
   await p.keyboard.press('Enter');
   await p.waitForTimeout(300);
   const question = (await cmp(p, 'tmValider')).bouton;
@@ -155,9 +157,10 @@ const sansEspaces = (t) => String(t || '').replace(/[\s  ]/g, ' ').replace(/(
 
 /* appel direct, avec ou sans reference */
 const rembourserApi = (p, numero, corps, cle) => p.evaluate(async ([nu, c, k]) => {
+  /* plan du 04/12 : le code du ticket accompagne la demande (c.code) */
   const h = { 'Content-Type': 'application/json' }; if (k) { h['X-Client-Ref'] = k; }
   const r = await fetch('../api/v1/tickets-monnaie/' + encodeURIComponent(nu) + '/remboursements', { method: 'POST', headers: h, body: JSON.stringify(c) });
-  const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { j = { brut: t.slice(0, 200) }; } j.http = r.status; return j; }, [numero, corps, cle]);
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { j = { brut: t.slice(0, 200) }; } j.http = r.status; return j; }, [numero, Object.assign({ code: codeEssai(numero) }, corps), cle]);
 
 /* ---- base ---- */
 const ticketBase = (numero) => q("SELECT IFNULL(MAX(CONCAT_WS('|', statut, solde, montant_initial, version)), '') FROM ticket_monnaie WHERE numero = '" + numero + "'");
@@ -254,6 +257,8 @@ function nettoyerTout() {
     await taper(p, 'tmMontant', 300);
     ok('A. Sous le plafond : pas de responsable, bouton « Rembourser 300 F »', !(await cmp(p, 'tmApprobation')).visible && sansEspaces((await cmp(p, 'tmValider')).bouton) === 'Rembourser 300 F', (await cmp(p, 'tmValider')).bouton);
     /* Echap : la question du bouton est retiree, rien n'est ecrit */
+    await taperCode(p);
+    await p.click('#' + (await cmp(p, 'tmMontant')).id);
     const e0 = empreinte();
     await p.keyboard.press('Enter');
     await p.waitForTimeout(300);
@@ -301,6 +306,7 @@ function nettoyerTout() {
     /* ================= B : le reste, au-dela du plafond : responsable dans le volet ================= */
     const resteB = T1.montant - 300;
     ok('B. Montant proposé ' + resteB + ' (le nouveau solde) : le volet demande un responsable', n((await cmp(p, 'tmMontant')).valeur) === resteB && (await cmp(p, 'tmApprobation')).visible, '');
+    await taperCode(p);
     const e1 = empreinte();
     await p.click('#' + (await cmp(p, 'tmMontant')).id);
     await p.keyboard.press('Enter');

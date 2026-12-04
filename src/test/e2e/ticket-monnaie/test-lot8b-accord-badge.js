@@ -22,7 +22,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const { C, L, ok, q, U, n, nettoyerCaisse, ouvrirCaisse, ajouter, lire, mettreDeCote, definirPin, rendrePins,
-  nettoyerAccords } = require('./commun');
+  nettoyerAccords, codeEssai, taperCode } = require('./commun');
 
 const PARAMS = ['KEY_TICKET_MONNAIE_CREATION_ACTIF', 'KEY_TICKET_MONNAIE_PLAFOND', 'KEY_TICKET_MONNAIE_PLAFOND_SESSION',
   'KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT', 'KEY_CONNEXION_BADGE_PIN'];
@@ -240,6 +240,7 @@ function nettoyerTout() {
     await rep;
     await p.waitForTimeout(500);
     ok('D. Fiche du ticket A : solde 1 350, volet du responsable affiché (plafond de remboursement 0)', n((await cmp(p, 'tmMontant')).valeur) === 1350 && (await cmp(p, 'tmApprobation')).visible, '');
+    await taperCode(p, numA);
     await taper(p, 'tmApprobBadge', CONTENU);
     await p.keyboard.press('Enter');
     await p.waitForTimeout(300);
@@ -270,8 +271,8 @@ function nettoyerTout() {
 
     /* ================= E : limite d'essais (appel du meme ecran, ticket B) ================= */
     const numB = ticketDe(B.id).split('|')[0];
-    const essai = (contenu, pin, k) => p.evaluate(async ([num, c, pi, cle]) => { const r = await fetch('../api/v1/tickets-monnaie/' + num + '/remboursements', { method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Client-Ref': cle }, body: JSON.stringify({ montant: 100, approbateurBadge: c, approbateurPin: pi }) }); return r.json(); }, [numB, contenu, pin, 'e8-' + SUFFIXE + '-' + k]);
+    const essai = (contenu, pin, k) => p.evaluate(async ([num, c, pi, cle, cd]) => { const r = await fetch('../api/v1/tickets-monnaie/' + num + '/remboursements', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Client-Ref': cle }, body: JSON.stringify({ montant: 100, approbateurBadge: c, approbateurPin: pi, code: cd }) }); return r.json(); }, [numB, contenu, pin, 'e8-' + SUFFIXE + '-' + k, codeEssai(numB)]);
     const refus = [];
     for (let k = 0; k < 10; k++) { refus.push(await essai(CONTENU_FAUX, PIN, k)); }
     const bloque = await essai(CONTENU, PIN, 'ok');

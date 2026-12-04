@@ -243,6 +243,26 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      */
     private void imprimerTicketMonnaieDeLaVente(TPreenregistrement vente, PrintService printService,
             TImprimante imprimante, TOfficine officine, TEmplacement te, boolean reimpression) throws PrinterException {
+        imprimerTicketMonnaieDeLaVente(vente, printService, imprimante, officine, te, reimpression, false);
+    }
+
+    /** Plan du 04/12, point 2 : libelle de la ligne du code de controle sur le ticket monnaie. */
+    public static final String LIGNE_CODE_CONTROLE = "Code de contrôle";
+    /** Duplicata d'une reimpression de vente : le code n'est que sur l'original (ou un DUPLICATA avec accord). */
+    public static final String CODE_SUR_ORIGINAL = "voir l'original";
+    /** Apercu (ecran, tests) : le code n'est jamais montre. */
+    public static final String CODE_MASQUE = "****";
+
+    /**
+     * Plan du 04/12, point 2 : la premiere impression d'un ticket monnaie (et le DUPLICATA du menu « Tickets monnaie »,
+     * apres l'accord d'un responsable : {@code nouveauCode}) tire un code de controle a 4 chiffres, l'imprime en clair
+     * et dans le code-barres (numero suivi du code), puis n'en garde que l'empreinte salee. Une reimpression depuis les
+     * ventes (et l'image de l'appareil) est un DUPLICATA sans code ; l'apercu ne montre jamais le code et n'en tire
+     * aucun. Ticket emis avant la mise en service : comme avant, sans code.
+     */
+    private void imprimerTicketMonnaieDeLaVente(TPreenregistrement vente, PrintService printService,
+            TImprimante imprimante, TOfficine officine, TEmplacement te, boolean reimpression, boolean nouveauCode)
+            throws PrinterException {
         Object[] t = vente == null ? null : ticketMonnaieDeLaVente(vente.getLgPREENREGISTREMENTID());
         if (t == null) {
             return;
@@ -253,8 +273,24 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 "SELECT COUNT(*) FROM ticket_monnaie_impression WHERE ticket_id = ?1" + " AND mouvement_id IS NULL")
                 .setParameter(1, t[0]).getSingleResult();
         boolean duplicata = reimpression || deja.longValue() > 0;
+        Object[] ctl = (Object[]) getEntityManager()
+                .createNativeQuery("SELECT controle_requis, controle_empreinte FROM ticket_monnaie WHERE id = ?1")
+                .setParameter(1, t[0]).getSingleResult();
+        boolean requis = ((Number) ctl[0]).intValue() == 1;
+        // un code n'est tire qu'a l'impression qui le remet au client : jamais a l'apercu, jamais a une reimpression
+        // de vente
+        rest.service.ticketmonnaie.TicketMonnaieControle.Impression quoi = rest.service.ticketmonnaie.TicketMonnaieControle
+                .impression(requis, apercu, duplicata, nouveauCode, ctl[1] != null);
+        String code = quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.TIRER
+                ? rest.service.ticketmonnaie.TicketMonnaieControle.nouveauCode() : null;
         List<String> datas = new ArrayList<>();
         datas.add(LIGNE_TICKET_MONNAIE + ": ;" + numero + "; ");
+        if (requis) {
+            datas.add(LIGNE_CODE_CONTROLE + ": ;"
+                    + (code != null ? code : quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.MASQUE
+                            ? CODE_MASQUE : CODE_SUR_ORIGINAL)
+                    + "; ");
+        }
         datas.add("Vente: ;" + StringUtils.defaultString(vente.getStrREF()) + "; ");
         datas.add("Espèces reçues: ;" + DateConverter.amountFormat(((Number) t[2]).intValue()) + " F; ");
         datas.add("Monnaie due: ;" + DateConverter.amountFormat(((Number) t[5]).intValue()) + " F; ");
@@ -277,9 +313,34 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         imp.setOperation(vente.getDtUPDATED());
         imp.setIntBegin(0);
         imp.setTitle(duplicata ? "Ticket monnaie - DUPLICATA" : "Ticket monnaie");
-        imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
-                Collections.emptyList(), buildLineBarecode(numero));
-        imp.printTicketVente(1);
+        // le code-barres porte le numero suivi du code ; son fichier a un nom tire au hasard (jamais le code) et
+        // disparait apres l'impression
+        java.io.File codeBarre = code == null ? null : codeBarreControle(numero, code);
+        try {
+            imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                    Collections.emptyList(), codeBarre == null ? buildLineBarecode(numero) : codeBarre.getPath());
+            imp.printTicketVente(1);
+        } finally {
+            if (codeBarre != null && !codeBarre.delete()) {
+                codeBarre.deleteOnExit();
+            }
+        }
+        if (code != null) {
+            String sel = rest.service.ticketmonnaie.TicketMonnaieControle.nouveauSel();
+            int n = getEntityManager()
+                    .createNativeQuery("UPDATE ticket_monnaie SET controle_sel = ?2, controle_empreinte = ?3,"
+                            + " controle_echecs = 0, controle_le = CURRENT_TIMESTAMP(3) WHERE id = ?1"
+                            + (nouveauCode ? "" : " AND controle_empreinte IS NULL"))
+                    .setParameter(1, t[0]).setParameter(2, sel)
+                    .setParameter(3, rest.service.ticketmonnaie.TicketMonnaieControle.empreinte(sel, numero, code))
+                    .executeUpdate();
+            if (n == 0) {
+                // deux premieres impressions en meme temps : le code de l'autre impression fait foi
+                LOG.log(Level.WARNING, "Ticket monnaie {0} : code de controle deja pose par une autre impression",
+                        numero);
+                code = null;
+            }
+        }
         if (!apercu) {
             TUser auteur = null;
             try {
@@ -291,16 +352,51 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 auteur = caissier;
             }
             getEntityManager()
-                    .createNativeQuery("INSERT INTO ticket_monnaie_impression (id, ticket_id, type, user_id)"
-                            + " VALUES (?1, ?2, ?3, ?4)")
+                    .createNativeQuery("INSERT INTO ticket_monnaie_impression (id, ticket_id, type, user_id,"
+                            + " avec_code) VALUES (?1, ?2, ?3, ?4, ?5)")
                     .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, t[0])
                     .setParameter(3, duplicata ? "DUPLICATA" : "ORIGINAL")
-                    .setParameter(4, auteur == null ? "" : auteur.getLgUSERID()).executeUpdate();
+                    .setParameter(4, auteur == null ? "" : auteur.getLgUSERID())
+                    .setParameter(5, requis ? (code != null ? 1 : 0) : null).executeUpdate();
+        }
+    }
+
+    /** Code-barres « numero + code » du ticket monnaie, dans un fichier au nom tire au hasard ; texte : le numero. */
+    private java.io.File codeBarreControle(String numero, String code) {
+        try {
+            Barcode128 barcode128 = new Barcode128();
+            barcode128.setCode(rest.service.ticketmonnaie.TicketMonnaieControle.scan(numero, code));
+            barcode128.setBaseline(10);
+            barcode128.setBarHeight(50);
+            barcode128.setCodeType(Barcode128.CODE128);
+            java.awt.Image img = barcode128.createAwtImage(Color.BLACK, Color.WHITE);
+            int largeur = Math.max(100, img.getWidth(null) + 8);
+            BufferedImage bi = new BufferedImage(largeur, 70, BufferedImage.BITMASK);
+            Graphics2D gd = bi.createGraphics();
+            gd.drawImage(img, 4, 2, null);
+            gd.setColor(Color.BLACK);
+            gd.drawString(numero, 10, 65);
+            gd.dispose();
+            java.io.File f = new java.io.File(jdom.barecode_file + "tm-" + java.util.UUID.randomUUID() + ".png");
+            ImageIO.write(bi, "png", f);
+            return f;
+        } catch (IOException | RuntimeException ex) {
+            LOG.log(Level.WARNING, "Code-barres du ticket monnaie {0} non dessine", numero);
+            return null;
         }
     }
 
     @Override
     public JSONObject reimprimerTicketMonnaie(String numero) throws JSONException {
+        return reimprimerTicketMonnaie(numero, false);
+    }
+
+    /**
+     * Plan du 04/12, point 2 : {@code nouveauCode} (DUPLICATA du menu « Tickets monnaie », apres l'accord d'un
+     * responsable) imprime un nouveau code de controle qui remplace l'ancien.
+     */
+    @Override
+    public JSONObject reimprimerTicketMonnaie(String numero, boolean nouveauCode) throws JSONException {
         try {
             List<?> l = getEntityManager()
                     .createNativeQuery("SELECT vente_origine_id FROM ticket_monnaie WHERE numero = ?1")
@@ -315,7 +411,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 return imprimanteAbsente(ChoixImprimante.VENTE);
             }
             imprimerTicketMonnaieDeLaVente(v, printService, findImprimanteByName(printService), findOfficine(),
-                    v.getLgUSERID().getLgEMPLACEMENTID(), true);
+                    v.getLgUSERID().getLgEMPLACEMENTID(), true, nouveauCode);
             return new JSONObject().put("success", true);
         } catch (PrinterException e) {
             LOG.log(Level.SEVERE, "Reimpression du ticket monnaie", e);
@@ -325,7 +421,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
     @Override
     public List<rest.service.ticket.TicketDocument> apercuTicketMonnaie(String numero) throws JSONException {
-        return apercu(() -> reimprimerTicketMonnaie(numero));
+        return apercu(() -> reimprimerTicketMonnaie(numero, true));
     }
 
     @Override

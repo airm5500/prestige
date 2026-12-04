@@ -18,7 +18,7 @@
  * Tout ce que le test ecrit est retire (tickets, mouvements, ventes, preference du tableau de bord remise).
  * Lancement seul : node src/test/e2e/ticket-monnaie/test-lot9-tableau-bord.js
  */
-const { C, L, ok, q, U, n, nettoyerCaisse, ouvrirCaisse, ajouter, lire, mettreDeCote } = require('./commun');
+const { C, L, ok, q, U, n, nettoyerCaisse, ouvrirCaisse, ajouter, lire, mettreDeCote, taperCode } = require('./commun');
 /* client d'essai X et son ticket de 600 F (utilisation en vente, memes outils que les lots 6 et 7) */
 const O = require('./utilisation-commun')('9', { T5: ['X', 600, 1] });
 
@@ -141,6 +141,8 @@ async function rembourser(p, numero, montant) {
   await rep;
   await p.waitForTimeout(500);
   await taper(p, 'tmMontant', montant);
+  /* plan du 04/12 : puis le code du ticket ; Entree depuis le code, comme depuis le montant */
+  await taperCode(p, numero);
   await p.keyboard.press('Enter');
   await p.waitForTimeout(300);
   rep = p.waitForResponse((x) => /\/remboursements$/.test(x.url()), { timeout: 60000 });

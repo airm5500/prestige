@@ -99,6 +99,9 @@ public interface GenerateTicketService {
     /** Ticket monnaie, lot 5 : reimpression (DUPLICATA) du ticket monnaie remis a sa creation. */
     JSONObject reimprimerTicketMonnaie(String numero) throws JSONException;
 
+    /** Plan du 04/12, point 2 : DUPLICATA du menu « Tickets monnaie » avec un nouveau code de controle. */
+    JSONObject reimprimerTicketMonnaie(String numero, boolean nouveauCode) throws JSONException;
+
     /** Meme ticket, construit sans impression ni trace. */
     List<rest.service.ticket.TicketDocument> apercuTicketMonnaie(String numero) throws JSONException;
 

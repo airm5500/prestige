@@ -25,7 +25,7 @@
  */
 const fs = require('fs');
 const { C, L, ok, q, U, n, nettoyerCaisse, ouvrirCaisse, ajouter, lire, mettreDeCote, definirPin, garderPin, rendrePins,
-  pinLibre, pinDe, nettoyerAccords } = require('./commun');
+  pinLibre, pinDe, nettoyerAccords, taperCode } = require('./commun');
 
 const PARAMS = ['KEY_TICKET_MONNAIE_CREATION_ACTIF', 'KEY_TICKET_MONNAIE_PLAFOND', 'KEY_TICKET_MONNAIE_PLAFOND_SESSION',
   'KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT', 'KEY_CONNEXION_BADGE_PIN'];
@@ -145,6 +145,7 @@ async function ouvrirTicket(p, numero) {
 }
 /* code tape dans « Responsable », Entree (le bouton demande la confirmation), Entree (envoi) */
 async function rembourserAvecCode(p, code) {
+  await taperCode(p);
   await taper(p, 'tmApprobBadge', code);
   await p.keyboard.press('Enter');
   await p.waitForTimeout(300);

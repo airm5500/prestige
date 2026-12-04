@@ -20,7 +20,7 @@
  * Lancement seul : node src/test/e2e/ticket-monnaie/test-lot5b-inventaire.js
  */
 const { chromium } = require('playwright-core');
-const { C, L, ok, q, U, n, auJour, nettoyerCaisse, ouvrirCaisse, ajouter, lire, poster, val, mettreDeCote } = require('./commun');
+const { C, L, ok, q, U, n, auJour, nettoyerCaisse, ouvrirCaisse, ajouter, lire, poster, val, mettreDeCote, codeEssai } = require('./commun');
 
 const PARAMS = ['KEY_TICKET_MONNAIE_CREATION_ACTIF', 'KEY_TICKET_MONNAIE_PLAFOND', 'KEY_TICKET_MONNAIE_PLAFOND_SESSION',
   'KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT'];
@@ -93,7 +93,7 @@ const envoyer = (p, url, corps, cle) => p.evaluate(async ([u, c, k]) => {
   const h = { 'Content-Type': 'application/json' }; if (k) { h['X-Client-Ref'] = k; }
   const r = await fetch(u, { method: 'POST', headers: h, body: JSON.stringify(c) });
   const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { j = { brut: t.slice(0, 300) }; } j.http = r.status; return j; }, [url, corps, cle]);
-const rembourser = (p, numero, montant, cle) => envoyer(p, '../api/v1/tickets-monnaie/' + encodeURIComponent(numero) + '/remboursements', { montant }, cle);
+const rembourser = (p, numero, montant, cle) => envoyer(p, '../api/v1/tickets-monnaie/' + encodeURIComponent(numero) + '/remboursements', { montant, code: codeEssai(numero) }, cle);
 const validerApi = (p, jour, encours, cle) => envoyer(p, '../api/v1/tickets-monnaie/inventaires', { jour, encours }, cle);
 
 /* ---- ecran ---- */
@@ -277,8 +277,10 @@ function nettoyerTout() {
     const avantL = inventaires() + empreinte();
     const lL = await lire(sessL.p, '../api/v1/tickets-monnaie/inventaire?jour=' + AUJ);
     const vL = await validerApi(sessL.p, AUJ, 2600, 'l-' + SUFFIXE);
-    ok('C. Droit « consulter » seul : l\'inventaire se lit (sans droit de valider), la validation est interdite (403, droit nommé), rien d\'écrit',
-      lL.success && lL.encours === 2600 && lL.peutValider === false && vL.http === 403 && /inventaire/.test(vL.msg || '') && inventaires() + empreinte() === avantL, JSON.stringify(vL));
+    /* plan du 04/12, point 3 : lire l'inventaire demande « voir l'inventaire » (ou « valider l'inventaire ») ; les
+       caissieres (« consulter » seul) ne voient que « Ticket » et « Liste » */
+    ok('C. Droit « consulter » seul : l\'inventaire ne se lit plus (droit « voir l\'inventaire »), la validation est interdite (403, droit nommé), rien d\'écrit',
+      lL.success === false && /inventaire/.test(lL.msg || '') && vL.http === 403 && /inventaire/.test(vL.msg || '') && inventaires() + empreinte() === avantL, JSON.stringify(vL));
     await sessL.b.close(); sessL = null;
     /* encours change entre l'affichage et la validation */
     const vX = await validerApi(p, AUJ, 2599, 'x-' + SUFFIXE);

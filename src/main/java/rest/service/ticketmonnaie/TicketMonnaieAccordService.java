@@ -30,6 +30,8 @@ public class TicketMonnaieAccordService {
 
     public static final String CREATION = "CREATION";
     public static final String REMBOURSEMENT = "REMBOURSEMENT";
+    /** Plan du 04/12, point 2 : reimpression DUPLICATA d'un ticket (nouveau code de controle). */
+    public static final String DUPLICATA = "DUPLICATA";
     private static final String PREFIXE_LIMITE = "accord-tm:";
 
     @PersistenceContext(unitName = "JTA_UNIT")
@@ -193,6 +195,14 @@ public class TicketMonnaieAccordService {
         }
     }
 
+    /** Libelle d'une operation, pour l'historique du ticket et l'onglet « Accords ». */
+    static String libelleOperation(String operation) {
+        if (CREATION.equals(operation)) {
+            return "Création";
+        }
+        return DUPLICATA.equals(operation) ? "Duplicata" : "Remboursement";
+    }
+
     static String libelleMoyen(String moyen) {
         try {
             return TicketMonnaieAccord.Moyen.valueOf(moyen).libelle;
@@ -221,8 +231,7 @@ public class TicketMonnaieAccordService {
         for (Object[] x : l) {
             boolean ok = "ACCEPTE".equals(x[8]);
             acceptes += ok ? 1 : 0;
-            a.put(new JSONObject().put("le", x[0])
-                    .put("operation", CREATION.equals(x[1]) ? "Création" : "Remboursement")
+            a.put(new JSONObject().put("le", x[0]).put("operation", libelleOperation((String) x[1]))
                     .put("ticket", StringUtils.defaultString((String) x[2]))
                     .put("vente", StringUtils.defaultString((String) x[3])).put("montant", ((Number) x[4]).intValue())
                     .put("operateur", StringUtils.defaultString((String) x[5]))
