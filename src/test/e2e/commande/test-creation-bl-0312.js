@@ -7,7 +7,10 @@
  *   9c. le curseur est dans « NUMERO BL » a l'ouverture ; Entree passe au champ suivant (numero, sequence, date, HT,
  *       TVA, puis « Enregistrer ») ; la date est vide a l'ouverture et obligatoire (Enregistrer sans date : rien n'est
  *       envoye, la date est signalee et recoit le curseur) ; un champ bleu « Montant TTC », en bas, donne HT + TVA
- *       pendant la frappe (plusieurs saisies : zero, centimes, milliers, montant illisible).
+ *       pendant la frappe (plusieurs saisies : zero, decimales, milliers, montant illisible).
+ * Montants avec decimales (defaut du 04/12) : le franc CFA n'a pas de centimes et la base garde des entiers ; chaque
+ * montant est arrondi au franc (0,5 vers le haut) avant l'envoi, le champ bleu donne la somme de ces arrondis, donc
+ * exactement int_HTTC. Le BL final est saisi avec decimales (HT « xxx.40 », TVA « yyy.55 »).
  * Rapprochement : champ bleu = int_HTTC en base = colonne TTC de la liste des BL ; HT, TVA et date idem.
  * Bilan avant / apres (exactement les traces d'avant) : un BL, une ligne de BL par ligne de commande (quantites 1, 4
  * et 12), commande close et ses lignes en entree en stock, aucun mouvement, aucun lot, aucune entree d'entrepot, stock
@@ -33,6 +36,8 @@ const P = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s
 const QTE = [1, 4, 12], PAF = [2350, 1175, 640];
 const HT = QTE.reduce((s, n, i) => s + n * PAF[i], 0);
 const TVA = Math.round(HT * 0.09);
+/* saisie avec decimales (defaut du 04/12 : refusee par le serveur, qui attend des francs entiers) */
+const HT_SAISI = HT + '.40', TVA_SAISIE = (TVA - 1) + '.55';
 const IDS = P.map((x) => `'${x}'`).join(',');
 const TABLES = ['t_bon_livraison', 't_bon_livraison_detail', 't_lot', 't_warehouse', 'hmvtproduit', 'mvttransaction'];
 const compter = () => { const o = {}; q(TABLES.map((t) => `SELECT '${t}', COUNT(*) FROM ${t}`).join(' UNION ALL ')).split('\n').forEach((l) => { const [t, n] = l.split('\t'); o[t] = Number(n); }); return o; };
@@ -139,7 +144,8 @@ const ttcTexte = (c) => String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d)
     ok('9c. Entrée : numéro → séquence → date → montant HT', a1 === 'str_SEQ_CLIENT-inputEl' && a2 === 'dt_DATE_LIVRAISON-inputEl' && a3 === 'int_MHT-inputEl', [a1, a2, a3].join(' → '));
 
     /* ---------- champ bleu pendant la frappe : plusieurs saisies ---------- */
-    const essais = [['0', '', 0], ['1250.5', '112.55', 136305], ['1000000', '180000', 118000000], ['15.', '0', 1500], ['12.5.3', '1', null]];
+    /* le franc CFA n'a pas de centimes : chaque montant est arrondi au franc (0,5 vers le haut), le TTC est leur somme */
+    const essais = [['0', '', 0], ['1250.5', '112.55', 136400], ['1250.49', '112.45', 136200], ['1000000', '180000', 118000000], ['15.', '0', 1500], ['0.5', '0.4', 100], ['12.5.3', '1', null]];
     const vus = [];
     for (const [h, t, c] of essais) {
       await p.locator('#int_MHT-inputEl').fill(''); await p.locator('#int_MHT-inputEl').click(); await p.keyboard.type(h, { delay: 10 });
@@ -149,15 +155,16 @@ const ttcTexte = (c) => String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d)
       vus.push(h + '+' + t + '=' + v);
       ok(`9c. TTC affiché pour HT « ${h} » et TVA « ${t} »`, v === (c === null ? 'Montant HT ou TVA invalide' : ttcTexte(c)), v);
     }
-    /* montants du bon : HT = montant machine (pas de question d'ecart), TVA 9 % */
-    await p.locator('#int_MHT-inputEl').click(); await p.locator('#int_MHT-inputEl').fill(''); await p.keyboard.type(String(HT), { delay: 10 });
+    /* montants du bon, saisis avec des decimales comme sur une facture de grossiste : HT_SAISI s'arrondit au montant
+       machine (pas de question d'ecart), TVA_SAISIE a la TVA a 9 % ; la base garde des francs entiers (int_MHT, int_TVA) */
+    await p.locator('#int_MHT-inputEl').click(); await p.locator('#int_MHT-inputEl').fill(''); await p.keyboard.type(HT_SAISI, { delay: 10 });
     await p.keyboard.press('Enter');
     const a4 = await actif();
-    await p.keyboard.type(String(TVA), { delay: 10 });
+    await p.keyboard.type(TVA_SAISIE, { delay: 10 });
     await p.waitForTimeout(150);
     const ttcEcran = await p.evaluate(() => Ext.getCmp('int_TTC_BL').getValue());
     ok('9c. Entrée : montant HT → montant TVA', a4 === 'int_TVA-inputEl', a4);
-    ok('9c. Champ bleu = HT + TVA saisis', ttcEcran === ttcTexte((HT + TVA) * 100), ttcEcran + ' / HT ' + HT + ' TVA ' + TVA + ' (machine ' + montantMachine + ')');
+    ok('9c. Champ bleu = HT + TVA saisis, arrondis au franc comme en base', ttcEcran === ttcTexte((HT + TVA) * 100), ttcEcran + ' / HT ' + HT_SAISI + ' TVA ' + TVA_SAISIE + ' (machine ' + montantMachine + ')');
     await p.keyboard.press('Enter');
     const a5 = await p.evaluate(() => { const bt = Ext.getCmp('fenetreCreerBl').down('#btnEnregistrerBl'); return bt.getEl().dom.contains(document.activeElement); });
     ok('9c. Entrée sur la TVA : le curseur passe au bouton « Enregistrer »', a5, await actif());

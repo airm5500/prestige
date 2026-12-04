@@ -365,6 +365,25 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         if (Ext.getCmp('int_TVA').getValue() != null) {
             int_TVA = Ext.getCmp('int_TVA').getValue();
         }
+        /* defaut du 04/12 : le serveur attend des francs entiers ; un montant saisi avec decimales (« 1250.5 ») etait
+           refuse et le BL n'etait pas cree. Chaque montant est arrondi au franc, comme le champ bleu l'affiche. */
+        var montant = testextjs.view.commandemanagement.cmde_passees.MontantBl;
+        if (int_MHT !== "" && int_MHT !== null) {
+            if (montant.francs(int_MHT) === null) {
+                Ext.getCmp('int_MHT').markInvalid('Montant HT invalide');
+                Ext.getCmp('int_MHT').focus(true);
+                return;
+            }
+            int_MHT = montant.francs(int_MHT);
+        }
+        if (int_TVA !== "" && int_TVA !== null) {
+            if (montant.francs(int_TVA) === null) {
+                Ext.getCmp('int_TVA').markInvalid('Montant TVA invalide');
+                Ext.getCmp('int_TVA').focus(true);
+                return;
+            }
+            int_TVA = montant.francs(int_TVA);
+        }
 
         //var int_HTTC = Ext.getCmp('int_HTTC').getValue();
 
