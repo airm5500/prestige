@@ -204,7 +204,7 @@ async function appel(chemin, o) {
       grises: Array.from(document.querySelectorAll('#cPointage [data-sens]')).every((x) => x.disabled) }));
     ok('Page mobile : nouvel appareil en attente, bandeau affiché, Entrée / Sortie grisés', attente.bandeau && /autorisation/.test(attente.texte) && attente.grises
       && q("SELECT statut FROM t_mobile_terminal WHERE appareil = '" + APPAREIL2 + "'") === 'EN_ATTENTE', JSON.stringify(attente));
-    await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].getStore().load());
+    await p.evaluate(() => { Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].getStore().load(); });
     await p.waitForTimeout(1500);
     const titre = await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].title);
     const tid2 = q("SELECT id FROM t_mobile_terminal WHERE appareil = '" + APPAREIL2 + "'");
