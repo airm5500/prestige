@@ -188,7 +188,8 @@ const historique = (p, clientId) => p.evaluate(async (c) => ((await (await fetch
       if (cas === 'retirer') {
         /* 3a. un seul clic : le bouton s'arme, aucune fenetre, rien ne change */
         let requetes = 0;
-        const compter = (r) => { if (/\/vente\/update\/client/.test(r.url())) { requetes++; } };
+        const vues2 = [];
+        const compter = (r) => { if (/\/vente\/update\/client/.test(r.url())) { requetes++; vues2.push(r.method() + ' ' + (r.postData() || '')); } };
         p.on('request', compter);
         await vues.cliquer(p, RETIRER);
         await p.waitForTimeout(500);
@@ -199,7 +200,7 @@ const historique = (p, clientId) => p.evaluate(async (c) => ((await (await fetch
         /* 3b. sans second clic : retour a « RETIRER » au bout de 5 s */
         await p.waitForTimeout(5500);
         const rendu = await boutons(p);
-        ok('[retirer] sans second clic : le bouton revient à « RETIRER », client gardé', rendu.retirer === 'RETIRER' && requetes === 0 && clientDe(id) === C[0].id, JSON.stringify(rendu));
+        ok('[retirer] sans second clic : le bouton revient à « RETIRER », client gardé', rendu.retirer === 'RETIRER' && requetes === 0 && clientDe(id) === C[0].id, JSON.stringify({ rendu, requetes: vues2, base: clientDe(id) }));
         /* 3c. deux clics : retrait */
         await vues.cliquer(p, RETIRER);
         await p.waitForTimeout(600);
