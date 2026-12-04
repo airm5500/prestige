@@ -352,6 +352,25 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             renderer: function (v) {
                                 return window.PrestigeLibelleVente ? PrestigeLibelleVente.renderer(v) : Ext.String.htmlEncode(v || '');
                             }
+                        },
+                        {
+                            /* demande du 04/12 : le client de la vente (assure ou client associe a une vente au comptant) ;
+                               coupe selon la place, l'infobulle le donne en entier ; vide pour une vente sans client */
+                            sortable: false,
+                            menuDisabled: true,
+                            header: 'Client',
+                            itemId: 'colClient',
+                            dataIndex: 'clientFullName',
+                            flex: 0.9,
+                            tdCls: 'vf-client',
+                            renderer: function (v, meta) {
+                                const nom = Ext.String.trim(v || '');
+                                if (!nom) {
+                                    return '';
+                                }
+                                meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(nom)) + '"';
+                                return Ext.String.htmlEncode(nom);
+                            }
                         }
                         , {
                             sortable: false,
