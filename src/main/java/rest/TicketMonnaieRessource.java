@@ -17,9 +17,11 @@ import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Response;
+import org.apache.commons.lang3.StringUtils;
 import org.json.JSONException;
 import org.json.JSONObject;
 import rest.service.GenerateTicketService;
+import rest.service.ticketmonnaie.TicketMonnaieEditions;
 import rest.service.ticketmonnaie.TicketMonnaieInventaireService;
 import rest.service.ticketmonnaie.TicketMonnaieService;
 
@@ -48,6 +50,16 @@ public class TicketMonnaieRessource {
     private static final String LIBELLE_RATTACHER = "Ticket monnaie : rattacher a un client";
     public static final String PRIVILEGE_CORRIGER = "P_TICKET_MONNAIE_CORRIGER";
     public static final String PRIVILEGE_RATTACHER = "P_TICKET_MONNAIE_RATTACHER";
+    /** Plan du 04/12, point 3 : voir l'onglet « Inventaire » (le controleur qui valide le voit aussi). */
+    public static final String PRIVILEGE_VOIR_INVENTAIRE = "P_TICKET_MONNAIE_VOIR_INVENTAIRE";
+    /** Plan du 04/12, point 3 : voir l'onglet « Accords ». */
+    public static final String PRIVILEGE_VOIR_ACCORDS = "P_TICKET_MONNAIE_VOIR_ACCORDS";
+    private static final String LIBELLE_VOIR_INVENTAIRE = "Ticket monnaie : voir l'inventaire";
+    private static final String LIBELLE_VOIR_ACCORDS = "Ticket monnaie : voir les accords";
+    public static final String REFUS_ACCORD_DUPLICATA = "Réimpression (DUPLICATA) : un responsable donne son accord"
+            + " (badge, ou code PIN).";
+    public static final String REFUS_APPROBATEUR_DUPLICATA = "Accord refusé : le responsable ne peut pas être la"
+            + " personne qui réimprime.";
 
     @Inject
     private HttpServletRequest servletRequest;
@@ -72,6 +84,26 @@ public class TicketMonnaieRessource {
             return Response.ok().entity(new JSONObject().put("success", false).toString()).build();
         }
         return Response.ok().entity(ticketMonnaieService.disponibles(u, clientId).toString()).build();
+    }
+
+    /**
+     * Plan du 04/12, point 3 : onglets que l'utilisateur voit. Les caissieres (consulter, rembourser) : « Ticket » et «
+     * Liste » ; « Inventaire » et « Accords » demandent leur droit. Le serveur refait le controle a chaque appel.
+     */
+    @GET
+    @Path("droits")
+    public Response droits() throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        return json(new JSONObject().put("success", true).put("inventaire", voitInventaire()).put("accords",
+                Droits.a(servletRequest, PRIVILEGE_VOIR_ACCORDS)));
+    }
+
+    private boolean voitInventaire() {
+        return Droits.a(servletRequest, PRIVILEGE_VOIR_INVENTAIRE, TicketMonnaieInventaireService.PRIVILEGE_INVENTAIRE);
     }
 
     @GET
@@ -140,45 +172,82 @@ public class TicketMonnaieRessource {
     @GET
     @Path("accords")
     public Response accords(@QueryParam("du") String du, @QueryParam("au") String au) throws JSONException {
-        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
-                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        Response refus = Droits.refus(servletRequest, LIBELLE_VOIR_ACCORDS, PRIVILEGE_VOIR_ACCORDS);
         if (refus != null) {
             return refus;
         }
+        JSONObject r = lireAccords(du, au);
+        return json(r);
+    }
+
+    /** Accords de la periode ; refus (success false) si la periode est invalide. Droit controle par l'appelant. */
+    private JSONObject lireAccords(String du, String au) throws JSONException {
         LocalDate d1, d2;
         try {
             d1 = du == null || du.isEmpty() ? LocalDate.now() : LocalDate.parse(du.trim());
             d2 = au == null || au.isEmpty() ? d1 : LocalDate.parse(au.trim());
         } catch (java.time.format.DateTimeParseException e) {
-            return Response.ok()
-                    .entity(new JSONObject().put("success", false).put("msg", "Période invalide.").toString()).build();
+            return new JSONObject().put("success", false).put("msg", "Période invalide.");
         }
         if (d2.isBefore(d1) || d1.plusDays(366).isBefore(d2)) {
-            return Response.ok().entity(new JSONObject().put("success", false)
-                    .put("msg", "Période invalide : « au » avant « du », ou plus d'un an.").toString()).build();
+            return new JSONObject().put("success", false).put("msg",
+                    "Période invalide : « au » avant « du », ou plus d'un an.");
         }
         TUser user = Droits.utilisateur(servletRequest);
-        return Response.ok()
-                .entity(accordService.lister(user.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), d1, d2).toString())
-                .build();
+        return accordService.lister(user.getLgEMPLACEMENTID().getLgEMPLACEMENTID(), d1, d2).put("periode",
+                periode(d1, d2));
     }
 
-    /** Lot 5 : reimpression (DUPLICATA) du ticket monnaie remis a la creation. */
+    private static String periode(LocalDate d1, LocalDate d2) {
+        java.time.format.DateTimeFormatter f = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        return d1.equals(d2) ? "Le " + d1.format(f) : "Du " + d1.format(f) + " au " + d2.format(f);
+    }
+
+    /**
+     * Lot 5 : reimpression (DUPLICATA) du ticket monnaie remis a la creation. Plan du 04/12, point 2 : le DUPLICATA
+     * porte un nouveau code de controle (l'ancien papier ne rembourse plus) et demande l'accord d'un responsable
+     * (badge, ou code PIN : corps {approbateurBadge, approbateurPin}), trace dans ticket_monnaie_accord. Ticket emis
+     * avant la mise en service du code : comme avant, sans accord ni code.
+     */
     @POST
     @Path("{numero}/reimpression")
-    public Response reimprimer(@PathParam("numero") String numero) throws JSONException {
+    public Response reimprimer(@PathParam("numero") String numero, String corps) throws JSONException {
         Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
                 TicketMonnaieService.PRIVILEGE_REMBOURSER);
         if (refus != null) {
             return refus;
         }
-        JSONObject t = ticketMonnaieService.consulter(Droits.utilisateur(servletRequest), numero);
+        TUser user = Droits.utilisateur(servletRequest);
+        JSONObject t = ticketMonnaieService.consulter(user, numero);
         if (t == null) {
             return Response.ok().entity(new JSONObject().put("success", false)
                     .put("msg", TicketMonnaieService.REFUS_INTROUVABLE).toString()).build();
         }
-        return Response.ok().entity(generateTicketService.reimprimerTicketMonnaie(t.getString("numero")).toString())
-                .build();
+        String num = t.getString("numero");
+        if (!t.optBoolean("codeRequis")) {
+            return json(generateTicketService.reimprimerTicketMonnaie(num));
+        }
+        JSONObject in = corps(corps);
+        String badge = StringUtils.trimToNull(in.optString("approbateurBadge", null));
+        String pin = StringUtils.trimToNull(in.optString("approbateurPin", null));
+        if (badge == null && pin == null) {
+            return json(new JSONObject().put("success", false).put("approbationRequise", true).put("msg",
+                    REFUS_ACCORD_DUPLICATA));
+        }
+        String poste = servletRequest.getRemoteAddr();
+        rest.service.ticketmonnaie.TicketMonnaieAccordService.Essai e = accordService.verifier(badge, pin,
+                user.getLgUSERID(), poste, REFUS_APPROBATEUR_DUPLICATA);
+        String ticketId = t.getString("id");
+        int solde = t.optInt("solde");
+        if (!e.accepte()) {
+            accordService.tracerRefus(rest.service.ticketmonnaie.TicketMonnaieAccordService.DUPLICATA, ticketId, num,
+                    null, solde, user.getLgUSERID(), e, poste);
+            return json(new JSONObject().put("success", false).put("approbationRequise", true)
+                    .put("pinRequis", e.pinRequis()).put("msg", e.message));
+        }
+        accordService.tracer(rest.service.ticketmonnaie.TicketMonnaieAccordService.DUPLICATA, ticketId, num, null,
+                solde, user.getLgUSERID(), e, poste);
+        return json(generateTicketService.reimprimerTicketMonnaie(num, true).put("nouveauCode", true));
     }
 
     @GET
@@ -215,8 +284,9 @@ public class TicketMonnaieRessource {
         Long montant = montant(in.opt("montant"));
         JSONObject r;
         try {
+            // plan du 04/12, point 2 : code de controle du ticket papier (jamais journalise)
             r = ticketMonnaieService.rembourser(user, numero, montant, cle, in.optString("approbateurBadge", null),
-                    in.optString("approbateurPin", null), servletRequest.getRemoteAddr());
+                    in.optString("approbateurPin", null), servletRequest.getRemoteAddr(), in.optString("code", null));
         } catch (EJBException e) {
             // meme reference envoyee deux fois en meme temps : la seconde bute sur la cle unique, la premiere a ecrit
             JSONObject deja = cle == null ? null : ticketMonnaieService.resultatRemboursement("REMB-" + cle.trim());
@@ -331,9 +401,10 @@ public class TicketMonnaieRessource {
 
     /* ------------------------------ lot 5b : inventaire ------------------------------ */
 
+    /** Plan du 04/12, point 3 : l'inventaire se voit avec son droit (ou celui de le valider), plus avec consulter. */
     private Response refusInventaire() {
-        return Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
-                TicketMonnaieService.PRIVILEGE_REMBOURSER, TicketMonnaieInventaireService.PRIVILEGE_INVENTAIRE);
+        return Droits.refus(servletRequest, LIBELLE_VOIR_INVENTAIRE, PRIVILEGE_VOIR_INVENTAIRE,
+                TicketMonnaieInventaireService.PRIVILEGE_INVENTAIRE);
     }
 
     private static Response json(JSONObject j) {
@@ -444,6 +515,156 @@ public class TicketMonnaieRessource {
             return json(new JSONObject().put("success", false).put("msg", INTROUVABLE));
         }
         return SalesRessource.apercuTickets(() -> generateTicketService.apercuInventaireTicketMonnaie(id));
+    }
+
+    /* ------------------------ plan du 04/12, point 3 : impression A4 et exports ------------------------ */
+
+    /**
+     * Onglet « Liste » en PDF A4, CSV ou Excel (format = pdf, csv ou xlsx) : toute la selection, avec les filtres de
+     * l'ecran, dans l'ordre de l'ecran.
+     */
+    @GET
+    @Path("liste/export")
+    @Produces({ "application/pdf", "text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/json" })
+    public Response exporterListe(@QueryParam("format") String format, @QueryParam("du") String du,
+            @QueryParam("au") String au, @QueryParam("dateSur") String dateSur, @QueryParam("filtre") String filtre,
+            @QueryParam("statut") String statut, @QueryParam("recherche") String recherche) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_CONSULTER, TicketMonnaieService.PRIVILEGE_CONSULTER,
+                TicketMonnaieService.PRIVILEGE_REMBOURSER);
+        if (refus != null) {
+            return refus;
+        }
+        LocalDate d1, d2;
+        try {
+            d1 = du == null || du.isEmpty() ? LocalDate.now() : LocalDate.parse(du.trim());
+            d2 = au == null || au.isEmpty() ? d1 : LocalDate.parse(au.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return json(new JSONObject().put("success", false).put("msg", "Période invalide."));
+        }
+        if (d2.isBefore(d1) || d1.plusDays(366).isBefore(d2)) {
+            return json(new JSONObject().put("success", false).put("msg",
+                    "Période invalide : « au » avant « du », ou plus d'un an."));
+        }
+        boolean parMouvement = "mouvement".equalsIgnoreCase(dateSur);
+        JSONObject r = ticketMonnaieService.lister(Droits.utilisateur(servletRequest), d1, d2, parMouvement, filtre,
+                statut, recherche, null, 0, 0);
+        JSONObject tot = r.optJSONObject("totaux");
+        String sousTitre = periode(d1, d2) + " (date de " + (parMouvement ? "mouvement" : "création") + ")"
+                + (StringUtils.isBlank(statut) || "TOUS".equalsIgnoreCase(statut) ? ""
+                        : " - état : " + TicketMonnaieEditions.etat(statut.trim().toUpperCase()))
+                + (StringUtils.isBlank(recherche) ? "" : " - n° commençant par " + recherche.trim().toUpperCase())
+                + (StringUtils.isBlank(filtre) || "TOUS".equalsIgnoreCase(filtre) ? "" : " - filtre : " + filtre)
+                + (tot == null ? "" : " - " + tot.optInt("nombre") + " ticket(s), solde "
+                        + TicketMonnaieEditions.montant(tot.optInt("solde")) + " F");
+        return edition(format, TicketMonnaieEditions.liste(r), null, sousTitre, "tickets-monnaie-liste");
+    }
+
+    @GET
+    @Path("accords/export")
+    @Produces({ "application/pdf", "text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/json" })
+    public Response exporterAccords(@QueryParam("format") String format, @QueryParam("du") String du,
+            @QueryParam("au") String au) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_VOIR_ACCORDS, PRIVILEGE_VOIR_ACCORDS);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject r = lireAccords(du, au);
+        if (!r.optBoolean("success")) {
+            return json(r);
+        }
+        return edition(
+                format, TicketMonnaieEditions.accords(r), null, r.optString("periode") + " - " + r.optInt("total")
+                        + " essai(s), " + r.optInt("acceptes") + " accepté(s), " + r.optInt("refuses") + " refusé(s)",
+                "tickets-monnaie-accords");
+    }
+
+    @GET
+    @Path("inventaire/export")
+    @Produces({ "application/pdf", "text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/json" })
+    public Response exporterInventaire(@QueryParam("format") String format, @QueryParam("jour") String jour)
+            throws JSONException {
+        Response refus = refusInventaire();
+        if (refus != null) {
+            return refus;
+        }
+        LocalDate j;
+        try {
+            j = jour == null || jour.isEmpty() ? LocalDate.now() : LocalDate.parse(jour.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return json(new JSONObject().put("success", false).put("msg", "Date invalide."));
+        }
+        JSONObject r = inventaireService.consulter(Droits.utilisateur(servletRequest), j);
+        if (!r.optBoolean("success")) {
+            return json(r);
+        }
+        String sousTitre = "Inventaire au " + j.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                + " - arrêté à " + r.optString("arrete") + " - " + r.optInt("nombre") + " ticket(s) en cours - encours "
+                + TicketMonnaieEditions.montant(r.optInt("encours")) + " F - " + (r.optBoolean("valide")
+                        ? "validé le " + r.optString("valideLe") + " par " + r.optString("controleur") : "non validé");
+        return edition(format, TicketMonnaieEditions.inventaire(r), TicketMonnaieEditions.alertes(r), sousTitre,
+                "tickets-monnaie-inventaire-" + j);
+    }
+
+    /** PDF A4 paysage (avec une seconde section facultative), CSV ou Excel du tableau. */
+    private Response edition(String format, TicketMonnaieEditions.Tableau t, TicketMonnaieEditions.Tableau suite,
+            String sousTitre, String fichier) {
+        String f = StringUtils.defaultIfBlank(format, "pdf").trim().toLowerCase();
+        if ("csv".equals(f)) {
+            return Response.ok(TicketMonnaieEditions.csv(t), "text/csv; charset=UTF-8")
+                    .header("Content-Disposition", "attachment; filename=\"" + fichier + ".csv\"").build();
+        }
+        if ("xlsx".equals(f) || "excel".equals(f)) {
+            rest.report.excel.ClasseurExcel<Object[]> c = new rest.report.excel.ClasseurExcel<Object[]>(
+                    StringUtils.left(t.titre.replaceAll("[\\[\\]*?/\\\\:]", " "), 31)).titre(t.titre)
+                            .critere(sousTitre);
+            for (int i = 0; i < t.entetes.length; i++) {
+                final int k = i;
+                if (t.droite[i]) {
+                    c.nombre(t.entetes[i], x -> x[k]);
+                } else {
+                    c.texte(t.entetes[i], x -> x[k]);
+                }
+            }
+            try {
+                return Response
+                        .ok(c.construire(t.lignes), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                        .header("Content-Disposition", "attachment; filename=\"" + fichier + ".xlsx\"").build();
+            } catch (java.io.IOException e) {
+                LOG.log(Level.SEVERE, "Export Excel des tickets monnaie", e);
+                return Response.serverError().build();
+            }
+        }
+        TUser u = Droits.utilisateur(servletRequest);
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        e.officine = ticketMonnaieService.nomOfficine();
+        e.titre = t.titre;
+        e.sousTitre = sousTitre;
+        e.imprimePar = (StringUtils.defaultString(u.getStrFIRSTNAME()) + " "
+                + StringUtils.defaultString(u.getStrLASTNAME())).trim();
+        e.entetes = t.entetes;
+        e.largeurs = t.largeurs;
+        e.droite = t.droite;
+        byte[] pdf;
+        if (suite == null) {
+            pdf = rest.report.pdf.TableauPdf.generer(e, TicketMonnaieEditions.textes(t));
+        } else {
+            java.util.List<rest.report.pdf.TableauPdf.Section> sections = new java.util.ArrayList<>();
+            for (TicketMonnaieEditions.Tableau x : java.util.Arrays.asList(t, suite)) {
+                rest.report.pdf.TableauPdf.Section s = new rest.report.pdf.TableauPdf.Section();
+                s.titre = x == t ? "Tickets en cours" : x.titre;
+                s.entetes = x.entetes;
+                s.largeurs = x.largeurs;
+                s.droite = x.droite;
+                s.lignes = TicketMonnaieEditions.textes(x);
+                sections.add(s);
+            }
+            pdf = rest.report.pdf.TableauPdf.genererSections(e, sections);
+        }
+        return Response.ok(pdf, "application/pdf")
+                .header("Content-Disposition", "inline; filename=\"" + fichier + ".pdf\"").build();
     }
 
     /** Montant entier seulement : 1500 ou "1500" ; 12.5, "abc" ou absent donnent null (refuse). */

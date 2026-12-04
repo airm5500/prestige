@@ -25,6 +25,9 @@ final class TicketMonnaieLectures {
     static final String VENTE_ANNULEE = "SELECT lg_PREENREGISTREMENT_ID, b_IS_CANCEL FROM t_preenregistrement"
             + " WHERE lg_PREENREGISTREMENT_ID IN (%s)";
     static final String CODE_CLIENT = "SELECT lg_CLIENT_ID, str_CODE_INTERNE FROM t_client WHERE lg_CLIENT_ID IN (%s)";
+    /** Plan du 04/12, point 3 : le client se montre par son nom et ses prenoms, plus par son code interne. */
+    static final String NOM_CLIENT = "SELECT lg_CLIENT_ID, TRIM(CONCAT_WS(' ', str_FIRST_NAME, str_LAST_NAME))"
+            + " FROM t_client WHERE lg_CLIENT_ID IN (%s)";
 
     private static final int PAQUET = 500;
 

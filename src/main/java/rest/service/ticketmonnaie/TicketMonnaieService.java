@@ -363,7 +363,8 @@ public class TicketMonnaieService {
         String numero = numero();
         em.createNativeQuery("INSERT INTO ticket_monnaie (id, numero, vente_origine_id, montant_recu, montant_du,"
                 + " montant_remis, montant_initial, solde, client_id, emplacement_id, resume_caisse_id, createur_id,"
-                + " approbateur_id, statut) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, 'EN_COURS')")
+                + " approbateur_id, statut, controle_requis)"
+                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, 'EN_COURS', 1)")
                 .setParameter(1, ticketId).setParameter(2, numero).setParameter(3, venteId)
                 .setParameter(4, creation.recu).setParameter(5, c.monnaieDue).setParameter(6, c.monnaieRemise)
                 .setParameter(7, c.ticket).setParameter(8, StringUtils.trimToNull(clientId))
@@ -559,17 +560,43 @@ public class TicketMonnaieService {
                     .put("motif", m[8] == null ? "" : m[8]).put("origine", m[9] == null ? "" : m[9]));
         }
         int plafond = TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND_REMBOURSEMENT));
-        return j.put("mouvements", mvts).put("plafondRemboursement", plafond).put("client", codeClient(t[9]))
-                .put("historique", historique(t[0].toString()));
+        Object[] c = controle(t[0].toString(), false);
+        // plan du 04/12, point 2 : seulement l'etat du code, jamais le code ni son empreinte
+        boolean requis = c != null && ((Number) c[0]).intValue() == 1;
+        int echecs = c == null ? 0 : ((Number) c[3]).intValue();
+        return j.put("mouvements", mvts).put("plafondRemboursement", plafond).put("client", nomClient(t[9]))
+                .put("anonyme", t[9] == null).put("historique", historique(t[0].toString())).put("codeRequis", requis)
+                .put("codeImprime", requis && c[2] != null).put("codeEchecs", requis ? echecs : 0)
+                .put("codeBloque", requis && c[2] != null && echecs >= TicketMonnaieControle.ESSAIS_MAX);
     }
 
-    /** Numero de fiche du client (D9 : jamais son nom) ; vide pour un ticket anonyme. */
-    private String codeClient(Object clientId) {
+    /**
+     * Plan du 04/12, point 2 : controle_requis, controle_sel, controle_empreinte, controle_echecs du ticket ; null si
+     * le ticket n'existe pas. Jamais renvoye tel quel a l'ecran.
+     */
+    private Object[] controle(String ticketId, boolean verrou) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = em
+                .createNativeQuery("SELECT controle_requis, controle_sel, controle_empreinte,"
+                        + " controle_echecs FROM ticket_monnaie WHERE id = ?1" + (verrou ? " FOR UPDATE" : ""))
+                .setParameter(1, ticketId).getResultList();
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Ticket emis depuis la mise en service du code de controle (plan du 04/12) : le DUPLICATA demande un accord. */
+    public boolean codeRequis(TUser user, String numero) {
+        Object[] t = ticketParNumero(user, numero, false);
+        Object[] c = t == null ? null : controle(t[0].toString(), false);
+        return c != null && ((Number) c[0]).intValue() == 1;
+    }
+
+    /** Plan du 04/12, point 3 : nom et prenoms du client (plus son code interne) ; vide pour un ticket anonyme. */
+    private String nomClient(Object clientId) {
         if (clientId == null) {
             return "";
         }
-        Object code = TicketMonnaieLectures.une(em, TicketMonnaieLectures.CODE_CLIENT, clientId);
-        return code == null ? "?" : code.toString();
+        Object nom = TicketMonnaieLectures.une(em, TicketMonnaieLectures.NOM_CLIENT, clientId);
+        return nom == null || nom.toString().trim().isEmpty() ? "?" : nom.toString().trim();
     }
 
     /** Lot 7 : blocages, deblocages et rattachements du ticket, du plus ancien au plus recent. */
@@ -586,17 +613,22 @@ public class TicketMonnaieService {
                 /* retour du 03/12 : accords du responsable (acceptes et refuses) ; detail decode ci-dessous */
                 + " UNION ALL SELECT DATE_FORMAT(a.created_at, '%d/%m/%Y %H:%i'), IF(a.resultat = 'ACCEPTE',"
                 + " 'Accord accepté', 'Accord refusé'), CONCAT_WS('|', a.operation, a.montant, a.moyen), a.motif,"
-                + " a.approbateur_id, a.created_at FROM ticket_monnaie_accord a WHERE a.ticket_id = ?1)"
+                + " a.approbateur_id, a.created_at FROM ticket_monnaie_accord a WHERE a.ticket_id = ?1"
+                /* plan du 04/12, point 2 : impressions du ticket (original, duplicata, avec ou sans nouveau code) */
+                + " UNION ALL SELECT DATE_FORMAT(i.created_at, '%d/%m/%Y %H:%i'), IF(i.type = 'ORIGINAL',"
+                + " 'Impression', 'Réimpression (DUPLICATA)'), CASE i.avec_code WHEN 1 THEN 'nouveau code de contrôle'"
+                + " WHEN 0 THEN 'sans code' ELSE '' END, NULL, i.user_id, i.created_at"
+                + " FROM ticket_monnaie_impression i WHERE i.ticket_id = ?1 AND i.mouvement_id IS NULL)"
                 + " x LEFT JOIN t_user u ON u.lg_USER_ID = x.user_id ORDER BY x.tri").setParameter(1, ticketId)
                 .getResultList();
         org.json.JSONArray a = new org.json.JSONArray();
         for (Object[] h : l) {
-            Object detail = "Rattachement".equals(h[1]) ? "fiche n° " + codeClient(h[2]) : h[2];
+            Object detail = "Rattachement".equals(h[1]) ? nomClient(h[2]) : h[2];
             Object motif = h[3], par = h[4];
             if (String.valueOf(h[1]).startsWith("Accord")) {
                 String[] d = String.valueOf(h[2]).split("[|]", -1);
-                detail = (TicketMonnaieAccordService.CREATION.equals(d[0]) ? "Création " : "Remboursement ") + d[1]
-                        + " F, " + TicketMonnaieAccordService.libelleMoyen(d.length > 2 ? d[2] : "");
+                detail = TicketMonnaieAccordService.libelleOperation(d[0]) + " " + d[1] + " F, "
+                        + TicketMonnaieAccordService.libelleMoyen(d.length > 2 ? d[2] : "");
                 motif = TicketMonnaieAccordService.libelleMotif(h[3] == null ? null : h[3].toString());
                 par = StringUtils.defaultIfBlank(h[4] == null ? null : h[4].toString(), "—");
             }
@@ -611,11 +643,16 @@ public class TicketMonnaieService {
      * de l'operateur (la session a qui la sortie est imputee, meme si le ticket vient d'une autre caisse), mouvement
      * REMBOURSEMENT et sortie de caisse 12. Une meme cle (X-Client-Ref) rejouee rend le resultat deja enregistre, sans
      * rien refaire. Ni le badge ni le code du responsable ne sont journalises ni conserves.
+     * <p>
+     * Plan du 04/12, point 2 : le code de controle du ticket papier est exige (sauf ticket emis avant sa mise en
+     * service), verifie avant l'accord du responsable ; un code faux compte un essai (seule ecriture d'un refus),
+     * bloque a {@link TicketMonnaieControle#ESSAIS_MAX}. Le code n'est ni journalise ni renvoye.
+     * </p>
      *
-     * @return {success, ...} ; refus = success false, rien d'ecrit
+     * @return {success, ...} ; refus = success false, rien d'ecrit (sauf le compteur d'essais d'un code faux)
      */
     public JSONObject rembourser(TUser user, String numero, Long montant, String cle, String approbateurBadge,
-            String approbateurPin, String poste) {
+            String approbateurPin, String poste, String code) {
         if (StringUtils.isBlank(cle) || cle.trim().length() > 70) {
             return refus(REFUS_CLE);
         }
@@ -643,6 +680,19 @@ public class TicketMonnaieService {
                 TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND_REMBOURSEMENT)));
         if (!rb.accepte()) {
             return refus(rb.refus).put("solde", solde).put("statut", statut);
+        }
+        Object[] ctl = controle(ticketId, false);
+        int echecs = ((Number) ctl[3]).intValue();
+        TicketMonnaieControle.Verdict v = TicketMonnaieControle.verifier(((Number) ctl[0]).intValue() == 1,
+                (String) ctl[1], (String) ctl[2], echecs, num, code);
+        if (!v.accepte) {
+            if (v.compteEssai) {
+                echecs++;
+                em.createNativeQuery("UPDATE ticket_monnaie SET controle_echecs = controle_echecs + 1 WHERE id = ?1")
+                        .setParameter(1, ticketId).executeUpdate();
+            }
+            return refus(TicketMonnaieControle.message(v, echecs)).put("codeRequis", true).put("codeRefus", v.name())
+                    .put("codeEchecs", echecs);
         }
         String approbateur = null;
         TicketMonnaieAccordService.Essai accord = null;
@@ -675,7 +725,7 @@ public class TicketMonnaieService {
                     accord, poste);
         }
         em.createNativeQuery("UPDATE ticket_monnaie SET solde = ?2, statut = ?3, version = version + 1,"
-                + " updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId)
+                + " controle_echecs = 0, updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?1").setParameter(1, ticketId)
                 .setParameter(2, rb.soldeApres).setParameter(3, rb.soldeApres == 0 ? "SOLDE" : "EN_COURS")
                 .executeUpdate();
         em.flush();
@@ -685,7 +735,7 @@ public class TicketMonnaieService {
     /**
      * Lot 5 : liste du menu « Tickets monnaie » (emplacement de l'utilisateur, D4). Recherche par date de creation du
      * ticket ou par date de mouvement ; filtre sur la nature des mouvements (TicketMonnaieListe). Le client est montre
-     * par son numero de fiche, jamais par son nom (D9).
+     * par son nom et ses prenoms (plan du 04/12, point 3 ; avant : son numero de fiche).
      *
      * @param du
      *            premier jour (aaaa-mm-jj)
@@ -754,7 +804,8 @@ public class TicketMonnaieService {
             clients.add(t[6]);
             ventes.add(t[7]);
         }
-        java.util.Map<String, Object> codes = TicketMonnaieLectures.parCle(em, TicketMonnaieLectures.CODE_CLIENT,
+        // plan du 04/12, point 3 : nom et prenoms du client (plus son code interne)
+        java.util.Map<String, Object> codes = TicketMonnaieLectures.parCle(em, TicketMonnaieLectures.NOM_CLIENT,
                 clients);
         java.util.Map<String, Object> refs = TicketMonnaieLectures.parCle(em, TicketMonnaieLectures.REF_VENTE, ventes);
         for (int i = Math.max(start, 0); i < fin; i++) {
@@ -996,6 +1047,12 @@ public class TicketMonnaieService {
                 .setParameter(1, user.getLgUSERID()).setParameter(2, util.Constant.STATUT_IS_USING).setMaxResults(1)
                 .getResultList();
         return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Plan du 04/12, point 3 : nom de l'officine, en tete des editions A4. */
+    public String nomOfficine() {
+        List<?> r = em.createNativeQuery("SELECT str_NOM_COMPLET FROM t_officine LIMIT 1").getResultList();
+        return r.isEmpty() || r.get(0) == null ? "" : String.valueOf(r.get(0));
     }
 
     /** Lecture stricte : null si la cle n'existe pas. */
