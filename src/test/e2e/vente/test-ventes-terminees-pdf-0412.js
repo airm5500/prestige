@@ -128,6 +128,7 @@ const pdfTexte = async (p, url) => {
     p.on('request', (r) => { if (/\/api\/v1\/ventestats\/pdf/.test(r.url())) { editions++; } });
     await p.route(/\/api\/v1\/ventestats\/pdf/, async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
     const popup1 = p.waitForEvent('popup', { timeout: 60000 });
+    popup1.catch(() => {});
     await V.cliquer(p, 'ventemanager #imprimerPdf');
     await p.waitForTimeout(150);
     const pendant = await p.evaluate(() => { const b = Ext.ComponentQuery.query('ventemanager #imprimerPdf')[0]; return { texte: b.getText(), grise: b.isDisabled() }; });
@@ -146,6 +147,7 @@ const pdfTexte = async (p, url) => {
     /* delai et contenu */
     const t1 = Date.now();
     const popup = p.waitForEvent('popup', { timeout: 60000 });
+    popup.catch(() => {});
     await V.cliquer(p, 'ventemanager #imprimerPdf');
     const fen = await popup;
     const urlPdf = fen.url();
