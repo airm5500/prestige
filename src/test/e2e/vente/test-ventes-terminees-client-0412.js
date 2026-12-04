@@ -11,6 +11,7 @@
  *   lg_CLIENT_ID de la vente) = clientFullName de la liste ; infobulle = nom entier ; V0 : case vide, sans infobulle ;
  *   reference et montant de la ligne = base. Toutes les autres lignes affichees : case = donnee de la liste (aucun nom
  *   relu en base ni ecrit dans le journal pour ces lignes).
+ * EXPORT EXCEL (bouton de l'ecran, memes filtres) : colonne « Client » de chaque vente = ecran = base, une ligne par vente.
  * PRESENTATION : colonne entre « Type.Vente » et « Montant » ; nom long coupe (points de suspension), « & » et
  *   « <FILS> » ecrits tels quels (aucune balise interpretee).
  * ERGONOMIE de l'ecran complet a 1280 x 600, 1366 x 768 et 1920 x 1080, sur 60 jours : pas de defilement horizontal,
@@ -126,6 +127,22 @@ const attendreChargement = (p) => p.waitForFunction(() => { const g = Ext.Compon
     const autres = (g ? g.lignes : []).filter((x) => !ventes.some((v) => v.id === x.id));
     ok('Autres lignes du jour : case « Client » = donnée de la liste', autres.every((x) => x.texte === x.donnee), autres.length + ' ligne(s), écarts : '
       + autres.filter((x) => x.texte !== x.donnee).length);
+
+    /* export Excel par le bouton de l'ecran (memes filtres) : colonne « Client » = ecran = base, vente par vente */
+    await p.evaluate(() => { Ext.ComponentQuery.query('ventemanager #exporterExcel')[0].btnEl.dom.setAttribute('data-e2e', 'xls'); });
+    const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.click('[data-e2e=xls]')]);
+    const xls = require('child_process').execFileSync('python3', ['-c', "import sys,xlrd;s=xlrd.open_workbook(sys.argv[1]).sheet_by_index(0);"
+      + "print('\\n'.join('\\t'.join(str(c.value) for c in s.row(r)) for r in range(s.nrows)))", await dl.path()], { encoding: 'utf8' }).split(/\r?\n/);
+    const entXls = (xls.find((l) => l.indexOf('Reference') === 0) || '').split('\t');
+    const iRef = entXls.indexOf('Reference'), iCli = entXls.indexOf('Client');
+    ok('Export Excel : colonne « Client » en en-tête', iRef === 0 && iCli > 0, entXls.join(' | '));
+    for (const v of ventes) {
+      const ref = q(`SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${v.id}'`);
+      const lignesXls = xls.map((l) => l.split('\t')).filter((c) => c[iRef] === ref);
+      const ecran = (g.lignes.find((x) => x.id === v.id) || {}).texte;
+      ok(v.cas + ' : export Excel, une ligne, client = écran = base', lignesXls.length === 1 && lignesXls[0][iCli] === v.base && ecran === v.base,
+        JSON.stringify({ lignes: lignesXls.length, export: lignesXls[0] && lignesXls[0][iCli], ecran, base: v.base }));
+    }
 
     /* ergonomie de l'ecran complet, sur 60 jours (plusieurs pages) */
     await V.saisirPeriode(p, 'ventemanager #dtEnd', jour(60), jour(0));
