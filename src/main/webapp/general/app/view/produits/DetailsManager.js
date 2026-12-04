@@ -130,7 +130,7 @@ Ext.define('testextjs.view.produits.DetailsManager', {
         var storeProduits = new Ext.data.Store({
             fields: ['cipPP', 'nomPP', 'cipPD', 'nomPD', 'familleIdPP', 'familleIdPD',
                 {name: 'stockPP', type: 'int'}, {name: 'contenance', type: 'int'}, {name: 'stockPD', type: 'int'},
-                {name: 'detailDesactive', type: 'boolean'}],
+                {name: 'detailDesactive', type: 'boolean'}, {name: 'seuilPD', type: 'int'}],
             pageSize: 50,
             autoLoad: false,
             proxy: {
@@ -205,7 +205,17 @@ Ext.define('testextjs.view.produits.DetailsManager', {
                                 }
                                 return Ext.String.htmlEncode(v || '');
                             }},
-                        {header: 'Stock Détail', dataIndex: 'stockPD', width: 90, align: 'center', renderer: entier}
+                        {header: 'Stock Détail', dataIndex: 'stockPD', width: 90, align: 'center', renderer: entier},
+                        /* Gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement du detail,
+                           en unites de detail ; 0 : suggestion desactivee. Saisi dans « Modifier » de la fiche detail. */
+                        {header: 'Seuil sugg. détail', dataIndex: 'seuilPD', width: 110, align: 'center',
+                            tooltip: 'Seuil de suggestion de déconditionnement, en unités de détail (0 : désactivée)',
+                            renderer: function (v, meta, record) {
+                                if (!record.get('cipPD')) {
+                                    return '';
+                                }
+                                return v ? entier(v) : '<span style="color:#888;font-style:italic;">0 — désactivée</span>';
+                            }}
                     ],
                     bbar: {
                         xtype: 'pagingtoolbar',

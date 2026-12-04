@@ -345,6 +345,14 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                         }
                                     }
                                 },
+                        /* gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement, en unites de
+                           detail, sur la fiche d'un produit detail seulement (modification). 0 : suggestion desactivee.
+                           Distinct du seuil de reapprovisionnement aupres du grossiste. */
+                        { xtype: 'numberfield', fieldLabel: 'Seuil sugg. détail', hidden: true, disabled: true, name: 'int_SEUILDETAIL', itemId: 'int_SEUILDETAIL',
+                          minValue: 0, maxValue: 100000, allowDecimals: false, allowNegative: false, hideTrigger: true, selectOnFocus: true, value: 0,
+                          emptyText: '0', fieldStyle: 'color:#1c7c1c;font-weight:bold;',
+                          listeners: { change: function (f, v) { var info = f.up('form').down('#seuilDetailInfo'); if (info) { info.setValue(!v ? '0 — Suggestion désactivée' : 'unités de détail (suggestion active)'); } } } },
+                        { xtype: 'displayfield', fieldLabel: '&nbsp;', labelSeparator: '', hidden: true, itemId: 'seuilDetailInfo', value: '0 — Suggestion désactivée', fieldStyle: 'color:#666;font-style:italic;' },
                         { xtype: 'numberfield', fieldLabel: 'Prix CMU', maskRe: /[0-9.]/, emptyText: 'PRIX CMU', name: 'cmu_price', itemId: 'cmu_price',},
                         { fieldLabel: 'Taux.Marque', xtype: 'textfield', maskRe: /[0-9.]/, value: 0, emptyText: 'TAUX MARQUE', name: 'int_TAUX_MARQUE', itemId: 'int_TAUX_MARQUE' },
                         { xtype: 'combobox', margin: '0 0 8 0', fieldLabel: 'Code.Remise', name: 'str_CODE_REMISE', itemId: 'str_CODE_REMISE', store: ['0', '1', '2', '3', '4'], valueField: 'str_CODE_REMISE', displayField: 'str_CODE_REMISE', value: 0, typeAhead: true, queryMode: 'local', emptyText: 'Choisir une Remise...' },
@@ -681,6 +689,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             g('str_DESCRIPTION').setValue(ds.str_DESCRIPTION);
             g('int_CIP').setValue(ds.int_CIP);
             g('int_NUMBERDETAIL').setValue(ds.int_NUMBERDETAIL);
+            if (g('int_SEUILDETAIL')) { g('int_SEUILDETAIL').setValue(ds.int_SEUILDETAIL || 0); }
             g('lg_CODE_TVA_ID').setValue(ds.lg_CODE_TVA_ID);
             g('int_EAN13').setValue(ds.int_EAN13);
             g('code_EAN_FABRIQUANT').setValue(ds.codeEanFabriquant || '');
@@ -726,6 +735,12 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
         var isUpdateDetailItem        = (Omode === 'update' && ds2.bool_DECONDITIONNE == 1);    // modifier l’article détail
         var isUpdateParentHasDetail   = (Omode === 'update' && ds2.bool_DECONDITIONNE == 0 && ds2.bool_DECONDITIONNE_EXIST == 1); // parent qui a un détail
 
+        /* gestion des details, lot 1 (04/12) : le seuil de suggestion ne s'affiche (et ne s'envoie) que sur la fiche
+           d'un produit detail ouverte en modification */
+        Ext.each(['int_SEUILDETAIL', 'seuilDetailInfo'], function (id) {
+            var c = g(id);
+            if (c) { c.setVisible(isUpdateDetailItem); c.setDisabled(!isUpdateDetailItem); }
+        });
         if (isDeconditionCreate) {
             this.setQtyDetailState('required');   // visible + obligatoire + recalcul
         } else if (isUpdateParentHasDetail) {
@@ -1088,6 +1103,8 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                 int_EAN13: g('int_EAN13').getValue(),
                 code_EAN_FABRIQUANT: Ext.String.trim(g('code_EAN_FABRIQUANT').getValue() || ''),
                 str_PSCODE: g('str_PSCODE') ? Ext.String.trim(g('str_PSCODE').getValue() || '').toUpperCase() : undefined,
+                // gestion des details, lot 1 (04/12) : seuil de suggestion, fiche detail seulement (champ vide = 0)
+                int_SEUILDETAIL: isUpdateDetailItem && g('int_SEUILDETAIL') ? (g('int_SEUILDETAIL').getValue() || 0) : undefined,
                 lg_CODE_TVA_ID: g('lg_CODE_TVA_ID').getValue(),
                 int_SEUIL_RESERVE: (function(){ var s=form.down('#int_SEUIL_RESERVE'); return s ? s.getValue() : 0; })(),
                 int_SEUIL_MINI_RAYON: form.down('#int_SEUIL_MINI_RAYON') ? form.down('#int_SEUIL_MINI_RAYON').getValue() : null,

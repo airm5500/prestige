@@ -83,6 +83,8 @@ public class DetailsRessource {
                     .put("stockPP", l.getStockPP()).put("cipPD", l.getCipPD()).put("nomPD", l.getNomPD())
                     .put("contenance", l.getContenance()).put("stockPD", l.getStockPD())
                     .put("detailDesactive", l.isDetailDesactive())
+                    // gestion des details, lot 1 (04/12) : seuil de suggestion detail
+                    .put("seuilPD", l.getSeuilPD())
                     // Identifiants internes : ils servent de cle au cochage, qui doit survivre au
                     // changement de page. Le CIP ne suffirait pas, il peut manquer.
                     .put("familleIdPP", StringUtils.defaultString(l.getFamilleIdPP()))

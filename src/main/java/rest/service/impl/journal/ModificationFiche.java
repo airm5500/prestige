@@ -72,6 +72,9 @@ public final class ModificationFiche {
         CHAMPS.put("Code géo réserve", f -> ModificationBl.texte(f.getStrCODEGEOARTICLERESERVE()));
         CHAMPS.put("Colisage", f -> ModificationBl.montant(f.getIntCOLISAGE()));
         CHAMPS.put("Quantité détail", f -> ModificationBl.montant(f.getIntNUMBERDETAIL()));
+        // gestion des details, lot 1 (04/12) : NULL et 0 s'affichent pareil (suggestion desactivee)
+        CHAMPS.put(rest.service.impl.details.SeuilDetail.LIBELLE,
+                f -> rest.service.impl.details.SeuilDetail.affichage(f.getIntSEUILDETAIL()));
         // le seuil affiche par la fiche est int_SEUIL_MIN (l'enregistrement le recopie dans int_STOCK_REAPROVISONEMENT)
         CHAMPS.put("Seuil de réapprovisionnement", f -> ModificationBl.montant(f.getIntSEUILMIN()));
         CHAMPS.put("Quantité de réapprovisionnement", f -> ModificationBl.montant(f.getIntQTEREAPPROVISIONNEMENT()));

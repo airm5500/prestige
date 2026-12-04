@@ -44,7 +44,9 @@ public class DetailsProduitServiceImpl implements DetailsProduitService {
                 // zone detail vide : distinguer « jamais cree » d'un detail qui a existe puis a ete desactive
                 + " CASE WHEN fd.lg_FAMILLE_ID IS NULL AND EXISTS (SELECT 1 FROM t_famille fx"
                 + "   WHERE fx.lg_FAMILLE_PARENT_ID = fp.lg_FAMILLE_ID AND fx.bool_DECONDITIONNE = 1)"
-                + "   THEN 1 ELSE 0 END AS detail_desactive" + " FROM t_famille fp"
+                + "   THEN 1 ELSE 0 END AS detail_desactive"
+                // gestion des details, lot 1 (04/12) : seuil de suggestion du detail (NULL vaut 0)
+                + ", COALESCE(fd.int_SEUILDETAIL, 0) AS seuil_pd" + " FROM t_famille fp"
                 + " LEFT JOIN t_famille fd ON fd.lg_FAMILLE_PARENT_ID = fp.lg_FAMILLE_ID"
                 + "   AND fd.bool_DECONDITIONNE = 1 AND fd.str_STATUT = 'enable'"
                 + " LEFT JOIN t_famille_stock sp ON sp.lg_FAMILLE_ID = fp.lg_FAMILLE_ID AND sp.str_STATUT = 'enable'"
@@ -83,6 +85,7 @@ public class DetailsProduitServiceImpl implements DetailsProduitService {
             dto.setContenance(nombre(r[7]));
             dto.setStockPD(nombre(r[8]));
             dto.setDetailDesactive(nombre(r[9]) == 1L);
+            dto.setSeuilPD(nombre(r[10]));
             lignes.add(dto);
         }
         return lignes;

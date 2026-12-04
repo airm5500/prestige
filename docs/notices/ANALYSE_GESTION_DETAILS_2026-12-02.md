@@ -215,10 +215,16 @@ Ces décisions priment sur les propositions du tableau 4.2.
 | Q6 | **Durcir aussi la création individuelle** | Contenance > 1 (écran et serveur), CIP « D » libre vérifié côté serveur, règle du PAF de Q1, droit de création (dès que Q7 est tranché). C'est un changement visible de la fiche article : test de non-régression du parcours `CREER_DETAIL` avant et après, et test qui échoue d'abord pour chaque contrôle ajouté |
 | Q11 | **Corriger les défauts du déconditionnement existant** | D1 (succès affiché à tort), D2 (contenance 0 ou vide), D4 (double clic, relance) et D5 (droit) : chacun d'abord prouvé par un test qui échoue sur le chemin existant, puis corrigé dans `doDeconditionnementStock` (les deux écrans existants en profitent). D3 (quantité du mouvement détail en boîtes) **reste à trancher** : le corriger change l'historique et le suivi des mouvements |
 
-Restent ouverts : Q5 (stock négatif), Q7 (droits), Q8 (emplacement), Q9 (nom semblable), Q10 (bornes) et D3. Les
-propositions du tableau 4.2 s'appliquent tant qu'ils ne sont pas tranchés, sauf Q7 : sans réponse, aucun droit
-nouveau n'est créé, et la création comme le déconditionnement restent ouverts à tout utilisateur connecté, comme
-aujourd'hui.
+Décisions complémentaires du 04/12 :
+
+| # | Décision | Conséquence |
+|---|---|---|
+| Q7 | **Un seul droit nouveau : la création en série.** L'onglet « Créateur massif » est soumis à ce droit (un menu aurait été réservé par défaut aux profils Administrateur et Super Administrateur) | `P_DETAIL_CREER_SERIE` (type CUSTOMER), donné par la migration du lot 2 aux rôles « Administrateur » et « Super Administrateur ». Vérifié côté serveur (API de création) et côté écran (onglet masqué sans le droit). Pas de droit propre pour le seuil ni pour le déconditionnement |
+| Q8 | Création à l'emplacement 1 seulement ; suggestions et déconditionnement sur l'emplacement de l'utilisateur | Comme proposé |
+| Q10 | Bornes acceptées, contenance jusqu'à **5 000** | Contenance 2 à 5 000 ; seuil 0 à 100 000 ; prix 1 à 10 000 000 F ; panier ≤ 200 lignes |
+
+Restent ouverts : Q5 (stock négatif), Q9 (nom semblable) et D3. Les propositions du tableau 4.2 s'appliquent tant
+qu'ils ne sont pas tranchés.
 
 ### 4.2 Questions posées le 02/12 et propositions
 
@@ -244,7 +250,38 @@ Chaque question est accompagnée d'une proposition.
 
 Chaque lot se livre seul, avec ses tests. Commit et push à chaque étape, aucune fusion.
 
-### Lot 1 : seuil sur la fiche détail
+### Lot 1 : livré le 04/12 (branche `PRES-/gestion-details`)
+
+Ce qui a été fait, et en quoi cela diffère du plan ci-dessous :
+
+- **Aucune migration** : `int_SEUILDETAIL` a déjà 0 pour valeur par défaut (vérifié sur `laborex_v1_db`). Un
+  `UPDATE` de toutes les fiches aurait déclenché `t_famille_before_upd_tr` (date de mise à jour et une ligne de
+  `t_famille_history` par fiche) : on ne le fait pas. Une fiche jamais renseignée (NULL) se lit 0 partout
+  (`SeuilDetail.valeur`). Le droit de création en série part avec la migration du lot 2, là où il est lu.
+- **Saisie** : champ « Seuil sugg. détail » de la fenêtre « Modifier » de la fiche article, visible seulement pour
+  un produit détail ; rappel « 0 — Suggestion désactivée » sous le champ. Il est enregistré par le même appel REST que
+  la fiche (`/api/v1/fichearticle/enregistrer`, mode `update`), contrôlé côté serveur (`SeuilDetail.refus`) ; pas de
+  nouvelle JSP, pas de fenêtre.
+- **Historique** : le seuil est un champ suivi de `ModificationFiche` ; chaque changement est une ligne de
+  « Historique de la fiche » (avant → après). Passer de NULL à 0 ne trace rien.
+- **Lecture** : colonne « Seuil sugg. détail » dans « Liste des Produits détaillés » (écran et API `details/produits`).
+- **Défaut existant corrigé (D6, confirmé par le test sur l'ancien code)** : « Enregistrer » sur la fiche d'un
+  détail remettait sa quantité détail (`int_NUMBERDETAIL`) de 1 à 0, car la fenêtre n'envoie pas ce champ pour un
+  détail. La fiche détail garde désormais sa valeur. Base locale : 158 détails actifs ont déjà une valeur différente
+  de 1 ; ils ne sont **pas** réparés (cette valeur n'est lue par aucun calcul : le déconditionnement lit celle de la
+  boîte). Une remise à 1 peut être proposée à part.
+- Tests :
+  - `SeuilDetailCoherenceTest` (30 000 saisies, graine 20261204) et `ModificationFicheCoherenceTest` (nouveau champ
+    suivi, cas NULL/0/20) ;
+  - `src/test/e2e/details/test-seuil-detail-0412.js` (1280×600, clics) : sur l'ancien code 3/6 (champ absent, et
+    quantité détail remise à 0) ; sur le nouveau code 17/17. Rapprochement fiche = liste (écran et API) = historique
+    de la fiche = base ; refus du serveur ; bilan : reste de la fiche détail et de la boîte inchangé, aucun stock ni
+    mouvement ;
+  - non-régression (domain11, `laborex_v1_db`) : `test-historique-fiche-0212` 22/22, `test-ergonomie-lot3b` 21/21,
+    `test-fiche-pscode-0611` 12/13 (seul échec : l'étape 6 bute sur la fenêtre voulue « Quitter la vente en cours ? »,
+    postérieure au test ; sans lien avec le lot).
+
+### Lot 1 : plan initial (02/12)
 
 - Migration `V8.0.x__seuil_suggestion_detail.sql`. **Numéro à coordonner** avec la session ticket monnaie : V8.0.2 si
   elle est encore libre au moment du code. La migration fait `UPDATE t_famille SET int_SEUILDETAIL = 0 WHERE … IS NULL`,

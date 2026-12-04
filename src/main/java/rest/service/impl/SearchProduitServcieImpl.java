@@ -1007,6 +1007,8 @@ public class SearchProduitServcieImpl implements SearchProduitServcie {
                 }
             }
             json.put("int_NUMBERDETAIL", t.getIntNUMBERDETAIL());
+            // gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement (NULL vaut 0)
+            json.put("int_SEUILDETAIL", rest.service.impl.details.SeuilDetail.valeur(t.getIntSEUILDETAIL()));
 
             // Socle ABC (Lot 0) : code geo (editable) + classe ABC (lecture seule sur la fiche)
             json.put("str_CODE_GEO_ARTICLE", t.getStrCODEGEOARTICLE() != null ? t.getStrCODEGEOARTICLE() : "");
