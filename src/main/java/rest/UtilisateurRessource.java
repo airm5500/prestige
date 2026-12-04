@@ -84,6 +84,38 @@ public class UtilisateurRessource {
                 .build();
     }
 
+    /**
+     * Plan du 04/12, point 7 : liste « Profil » de la fenetre « Ajouter Utilisateur », a la place de
+     * webservices/sm_user/role/ws_data.jsp. Meme contenu ; comme la JSP, une session suffit (la creation et la
+     * modification restent soumises au droit du menu « Utilisateurs »).
+     */
+    @GET
+    @Path("profils")
+    public Response profils(@QueryParam("search_value") String searchValue, @QueryParam("query") String query,
+            @DefaultValue("0") @QueryParam("start") int start) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        String search = query != null ? query : (searchValue != null ? searchValue : "");
+        return Response.ok().entity(utilisateurService.listProfilsUtilisateur(user, search, start).toString()).build();
+    }
+
+    /**
+     * Plan du 04/12, point 7 : liste « Lieu de travail », a la place de
+     * webservices/configmanagement/emplacement/ws_data.jsp?lg_TYPEDEPOT_ID=2. Meme contenu, une session suffit.
+     */
+    @GET
+    @Path("lieux-travail")
+    public Response lieuxTravail(@QueryParam("search_value") String searchValue, @QueryParam("query") String query,
+            @QueryParam("lg_TYPEDEPOT_ID") String typeDepotId, @DefaultValue("0") @QueryParam("start") int start) {
+        if (currentUser() == null) {
+            return deconnecte();
+        }
+        String search = query != null ? query : (searchValue != null ? searchValue : "");
+        return Response.ok().entity(utilisateurService.listLieuxTravail(search, typeDepotId, start).toString()).build();
+    }
+
     @POST
     @Path("toggle-statut")
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)

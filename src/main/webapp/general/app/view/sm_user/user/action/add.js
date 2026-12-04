@@ -7,6 +7,11 @@ var url_services_data_utilisateur = '../webservices/sm_user/utilisateur/ws_data.
 var url_services_transaction_utilisateur = '../webservices/sm_user/utilisateur/ws_transaction.jsp?mode=';
 var url_services_data_emplacement = '../webservices/configmanagement/emplacement/ws_data.jsp';
 var url_services_rest_utilisateur = '../api/v1/utilisateurs/'; // create / update en REST
+// Plan du 04/12, point 7 : listes Profil et Lieu de travail en REST (les JSP restent en place). Noms propres a
+// cette fenetre : url_services_data_role et url_services_data_emplacement sont des globales partagees avec
+// d'autres ecrans (RoleManager, EmplacementManager, importOrder) qu'il ne faut pas detourner.
+var url_rest_profils_utilisateur = '../api/v1/utilisateurs/profils';
+var url_rest_lieux_travail_utilisateur = '../api/v1/utilisateurs/lieux-travail?lg_TYPEDEPOT_ID=2';
 var Oview;
 var Omode;
 var Me;
@@ -58,7 +63,7 @@ Ext.define('testextjs.view.sm_user.user.action.add', {
             autoLoad: false,
             proxy: {
                 type: 'ajax',
-                url: url_services_data_role,
+                url: url_rest_profils_utilisateur,
                 reader: {
                     type: 'json',
                     root: 'results',
@@ -94,7 +99,7 @@ Ext.define('testextjs.view.sm_user.user.action.add', {
             autoLoad: false,
             proxy: {
                 type: 'ajax',
-                url: url_services_data_emplacement + "?lg_TYPEDEPOT_ID=2",
+                url: url_rest_lieux_travail_utilisateur,
                 reader: {
                     type: 'json',
                     root: 'results',

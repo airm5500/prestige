@@ -398,4 +398,114 @@ public class UtilisateurServiceImpl implements UtilisateurService {
             return json.put("success", FAILED).put("errors", "Impossible de supprimer cet utilisateur");
         }
     }
+
+    /**
+     * Tranche [debut, fin) renvoyee par les JSP ws_data historiques pour un parametre start : page = start / taille +
+     * 1, la taille de page etant ramenee au nombre de lignes quand il est plus petit (meme calcul que la JSP).
+     */
+    static int[] trancheJsp(int start, int taillePage, int nombre) {
+        if (taillePage <= 0) {
+            return new int[] { 0, 0 };
+        }
+        int page = Math.max(0, start) / taillePage;
+        int parPage = Math.min(taillePage, nombre);
+        int debut = parPage * page;
+        int fin = Math.min(nombre, parPage * (page + 1));
+        return debut >= fin ? new int[] { 0, 0 } : new int[] { debut, fin };
+    }
+
+    /** Profil actif comme user.getTRoleUser : utilisateur « 00 » = premier profil, sinon premier profil actif. */
+    private TRole profilActif(TUser connecte) {
+        TUser u = em.find(TUser.class, connecte.getLgUSERID());
+        if (u == null || u.getTRoleUserCollection() == null) {
+            return null;
+        }
+        TRoleUser lien;
+        if ("00".equals(u.getLgUSERID())) {
+            lien = u.getTRoleUserCollection().stream().findFirst().orElse(null);
+        } else {
+            lien = u.getTRoleUserCollection().stream().filter(
+                    e -> e.getLgROLEID() != null && util.Constant.STATUT_ENABLE.equals(e.getLgROLEID().getStrSTATUT()))
+                    .findFirst().orElse(null);
+        }
+        return lien != null ? lien.getLgROLEID() : null;
+    }
+
+    @Override
+    public JSONObject listProfilsUtilisateur(TUser connecte, String search, int start) {
+        JSONObject json = new JSONObject();
+        JSONArray results = new JSONArray();
+        try {
+            String like = (search == null || search.isEmpty() ? "%%" : search) + "%";
+            TRole role = profilActif(connecte);
+            List<TRole> roles;
+            if (bll.userManagement.user.estRoleSuperAdmin(role)) {
+                roles = em
+                        .createQuery("SELECT t FROM TRole t WHERE t.lgROLEID LIKE ?1"
+                                + " AND (t.strNAME LIKE ?2 OR t.strDESIGNATION LIKE ?2) AND t.strSTATUT='enable'"
+                                + " ORDER BY t.strDESIGNATION", TRole.class)
+                        .setParameter(1, "%%").setParameter(2, like).getResultList();
+            } else {
+                java.util.Set<String> exclus = bll.userManagement.user.estRoleAdmin(role)
+                        ? util.RolesSpeciaux.roles(util.RolesSpeciaux.P_SUPER_ADMIN)
+                        : util.RolesSpeciaux.roles(util.RolesSpeciaux.P_SUPER_ADMIN, util.RolesSpeciaux.P_ADMIN);
+                roles = em
+                        .createQuery("SELECT t FROM TRole t WHERE t.lgROLEID LIKE ?1"
+                                + " AND (t.strNAME LIKE ?2 OR t.strDESIGNATION LIKE ?2) AND t.lgROLEID NOT IN ?3"
+                                + " AND t.strSTATUT='enable' ORDER BY t.strDESIGNATION", TRole.class)
+                        .setParameter(1, "%%").setParameter(2, like).setParameter(3, exclus).getResultList();
+            }
+            int[] t = trancheJsp(start, toolkits.utils.jdom.int_size_pagination, roles.size());
+            for (int i = t[0]; i < t[1]; i++) {
+                TRole r = roles.get(i);
+                results.put(new JSONObject().put("lg_ROLE_ID", r.getLgROLEID()).put("str_NAME", r.getStrNAME())
+                        .put("str_DESIGNATION", r.getStrDESIGNATION()).put("str_TYPE", r.getStrTYPE()));
+            }
+            return json.put("total", roles.size()).put("results", results);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "listProfilsUtilisateur", e);
+            return json.put("total", 0).put("results", results);
+        }
+    }
+
+    @Override
+    public JSONObject listLieuxTravail(String search, String typeDepotId, int start) {
+        JSONObject json = new JSONObject();
+        JSONArray results = new JSONArray();
+        try {
+            String like = (search == null || search.isEmpty() ? "%%" : search) + "%";
+            String type = typeDepotId == null || typeDepotId.isEmpty() ? "%%" : typeDepotId;
+            List<TEmplacement> lieux = em
+                    .createQuery(
+                            "SELECT t FROM TEmplacement t WHERE (t.strDESCRIPTION LIKE ?1"
+                                    + " OR t.strFIRSTNAME LIKE ?1 OR t.strLOCALITE LIKE ?1 OR t.strLASTNAME LIKE ?1)"
+                                    + " AND t.lgEMPLACEMENTID NOT LIKE ?2 AND t.strSTATUT LIKE ?3"
+                                    + " AND t.lgTYPEDEPOTID.lgTYPEDEPOTID LIKE ?4 ORDER BY t.strNAME ASC",
+                            TEmplacement.class)
+                    .setParameter(1, like).setParameter(2, "1").setParameter(3, commonparameter.statut_enable)
+                    .setParameter(4, type).getResultList();
+            int[] t = trancheJsp(start, toolkits.utils.jdom.int_size_pagination, lieux.size());
+            for (int i = t[0]; i < t[1]; i++) {
+                TEmplacement e = lieux.get(i);
+                results.put(new JSONObject().put("lg_EMPLACEMENT_ID", e.getLgEMPLACEMENTID())
+                        .put("str_NAME", e.getStrNAME()).put("str_LOCALITE", e.getStrLOCALITE())
+                        .put("str_FIRST_NAME", e.getStrFIRSTNAME()).put("str_LAST_NAME", e.getStrLASTNAME())
+                        .put("bool_SAME_LOCATION", e.getBoolSAMELOCATION()).put("str_PHONE", e.getStrPHONE())
+                        .put("str_DESCRIPTION", e.getStrDESCRIPTION())
+                        .put("lg_TYPEDEPOT_ID",
+                                e.getLgTYPEDEPOTID() != null ? e.getLgTYPEDEPOTID().getStrDESCRIPTION() : "")
+                        .put("dt_CREATED",
+                                e.getDtCREATED() != null ? toolkits.utils.date.DateToString(e.getDtCREATED(),
+                                        toolkits.utils.date.formatterShort) : "")
+                        .put("dt_UPDATED", e.getDtUPDATED() != null
+                                ? toolkits.utils.date.DateToString(e.getDtUPDATED(), toolkits.utils.date.formatterShort)
+                                : "")
+                        .put("str_STATUT", e.getStrSTATUT()));
+            }
+            return json.put("total", lieux.size()).put("results", results);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "listLieuxTravail", e);
+            return json.put("total", 0).put("results", results);
+        }
+    }
 }
