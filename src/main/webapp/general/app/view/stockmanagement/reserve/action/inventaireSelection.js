@@ -23,7 +23,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.inventaireSelection', 
         // Parametres propres a cette source (filtres de l'onglet appelant).
         sourceparams: null,
         // Titre repris dans la fenetre, pour rappeler d'ou vient la liste.
-        soustitre: ''
+        soustitre: '',
+        // Plan du 03/12, point 1 : produits de suggestions de reserve ({ids} ou {filtres}). Le type d'inventaire suit
+        // alors le sens : reserve -> rayon : inventaire rayon ; rayon -> reserve : inventaire reserve ; deux sens :
+        // deux inventaires, annonces avant la creation.
+        parsens: null
     },
 
     // Recapitulatif des produits que le serveur n'a pas pu inventorier.
@@ -47,6 +51,53 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.inventaireSelection', 
         }
         return '<br/><br/><b style="color:#c0392b">Produit(s) non inventorie(s) : ' + ignores.length + '</b>'
                 + '<ul style="margin:4px 0 0 16px;max-height:180px;overflow:auto">' + lignes.join('') + '</ul>';
+    },
+
+    /**
+     * Plan du 03/12, point 1 : creation par sens. Le serveur annonce d'abord ce qu'il va creer (« 2 inventaires
+     * seront crees, un par sens : inventaire rayon (n produits) et inventaire reserve (m produits) »), l'utilisateur
+     * confirme, puis les inventaires sont crees dans la meme transaction.
+     */
+    creerParSens: function (win, ids, comment) {
+        var me = this, corps = Ext.apply({produits: ids, description: comment}, me.getParsens());
+        var appel = function (simulation, fn) {
+            Ext.Ajax.request({
+                url: '../api/v1/suggestion-reserve/inventaires', method: 'POST', timeout: 600000,
+                jsonData: Ext.apply({simulation: simulation}, corps),
+                success: function (rep) {
+                    fn(Ext.JSON.decode(rep.responseText, true) || {});
+                },
+                failure: function () {
+                    fn({success: false, message: "La creation de l'inventaire a echoue. Aucun inventaire partiel n'a été créé."});
+                }
+            });
+        };
+        appel(true, function (plan) {
+            if (plan.success === false) {
+                Ext.MessageBox.alert('Creation impossible', plan.message || 'Creation impossible.');
+                return;
+            }
+            me.derniereAnnonce = plan.annonce || '';
+            Ext.MessageBox.confirm(plan.nombre > 1 ? '2 inventaires' : 'Confirmation',
+                    Ext.String.htmlEncode(plan.annonce || '') + '<br/>Confirmez-vous ?', function (btn) {
+                        if (btn !== 'yes') {
+                            return;
+                        }
+                        var progress = Ext.MessageBox.wait('Veuillez patienter...', "Creation de l'inventaire");
+                        appel(false, function (res) {
+                            progress.hide();
+                            if (res.success === false) {
+                                Ext.MessageBox.alert('Creation impossible', res.message || 'Creation impossible.');
+                                return;
+                            }
+                            win.close();
+                            me.dernierBilan = res.message || '';
+                            Ext.MessageBox.alert(res.nombre > 1 ? 'Inventaires' : 'Inventaire',
+                                    Ext.String.htmlEncode(res.message || 'Inventaire cree.')
+                                    + me.messageIgnores(res.ignores));
+                        });
+                    });
+        });
     },
 
     initComponent: function () {
@@ -262,6 +313,18 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.inventaireSelection', 
             columns: [
                 {header: 'CIP', dataIndex: 'int_CIP', flex: 1},
                 {header: 'Designation', dataIndex: 'str_NAME', flex: 2},
+                {header: 'Sens', itemId: 'colSens', hidden: !me.getParsens(), flex: 1, sortable: false,
+                    renderer: function (v, m, rec) {
+                        var s = (rec.raw && rec.raw.str_SENS) || '';
+                        return Ext.Array.map(s ? s.split(',') : [], function (x) {
+                            return x === 'RAYON' ? '<span style="color:#256b2a;font-weight:bold">→ rayon</span>'
+                                    : '<span style="color:#c26500;font-weight:bold">→ réserve</span>';
+                        }).join(' ');
+                    }},
+                {header: 'Stock Rayon', dataIndex: 'int_STOCK_RAYON', hidden: !me.getParsens(), align: 'center', flex: 1,
+                    renderer: function (v, m, rec) {
+                        return rec.raw ? rec.raw.int_STOCK_RAYON : v;
+                    }},
                 {header: 'Stock Reserve', dataIndex: 'int_STOCK_RESERVE', align: 'center', flex: 1},
                 {header: 'Prix achat', dataIndex: 'int_PAF', align: 'right', flex: 1, renderer: prixRenderer},
                 {header: 'Prix vente', dataIndex: 'int_PRICE', align: 'right', flex: 1, renderer: prixRenderer}
@@ -278,7 +341,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.inventaireSelection', 
         });
 
         var win = Ext.create('Ext.window.Window', {
-            title: 'Creer un inventaire reserve'
+            title: (me.getParsens() ? 'Créer un inventaire (rayon ou réserve selon le sens)' : 'Creer un inventaire reserve')
                     + (me.getSoustitre() ? ' - ' + me.getSoustitre() : ''),
             modal: true,
             width: 880,
@@ -327,6 +390,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.inventaireSelection', 
                                 buttons: Ext.MessageBox.OK,
                                 width: 460
                             });
+                            return;
+                        }
+                        if (me.getParsens()) {
+                            me.creerParSens(win, ids, comment);
                             return;
                         }
                         // Recapitulatif : controle du nombre de produits avant confirmation.
