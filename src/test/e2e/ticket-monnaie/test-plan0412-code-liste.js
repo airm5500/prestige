@@ -1,7 +1,7 @@
 /* TICKET MONNAIE, PLAN DU 04/12 (points 1, 2, 3 et 5) : menu « Tickets monnaie », vrai chemin de l'ecran.
  *
  * Donnees d'essai (marque ZZE2E-TMP4-...) : client X ; quatre tickets poses en base, numeros TM9xxxxxxxxx :
- *  T1 450 F rattache a X, T2 900 F anonyme, T3 600 F emis avant le code (controle_requis 0), T4 1 000 F ;
+ *  T1 450 F rattache a X, T2 900 F anonyme, T3 600 F sans code imprime, T4 1 000 F ;
  *  caisse du compte d'essai ouverte par l'ecran ; plafond de remboursement sans accord 500 F (rendu ensuite).
  * Le code de controle est pose comme le fait l'impression qui le remet au client (empreinte PBKDF2 salee du numero et du
  * code) : l'imprimante par defaut du poste est une vraie imprimante de tickets.
@@ -12,10 +12,11 @@
  *     faux (refus, essai compte, rien d'ecrit) ; scanne au clavier AZERTY (numero + code : le numero reste seul affiche,
  *     le code part dans le champ masque) puis accepte ; cinq codes faux : bloque, le bon code est alors refuse. Aucune
  *     reponse ne porte le code, le sel ni l'empreinte.
- *  3. T3 emis avant le code : pas de champ code, remboursement comme avant.
+ *  3. T3 sans code imprime (regle du 04/12 : tous les tickets exigent le code) : champ code affiche, fiche « non
+ *     imprime », remboursement refuse meme avec un code tape, rien d'ecrit.
  *  4. DUPLICATA de T2 : premier clic = champs du responsable et question dans le bouton, aucune requete ; Echap annule ;
  *     code PIN inconnu refuse et trace (operation DUPLICATA) ; code du responsable : la demande part avec l'accord
- *     (l'impression elle-meme est interceptee : voir l'en-tete du compte rendu). T3 : DUPLICATA sans accord, comme avant.
+ *     (l'impression elle-meme est interceptee : voir l'en-tete du compte rendu). T3 : le DUPLICATA demande aussi l'accord.
  *  5. T4 avec 50 mouvements (49 remboursements de 1 F) : grille paginee (8 par page), triee du plus recent au plus
  *     ancien, page suivante / precedente, tri par montant ; grille = base, ligne par ligne, sur toutes les pages.
  *  6. Exports de la liste (A4, CSV, Excel) et des accords : lignes = ecran = base ; colonne client = nom et prenoms.
@@ -46,7 +47,7 @@ const avantParam = q("SELECT IFNULL(MAX(str_VALUE), '') FROM t_parameters WHERE 
 const poserParam = (v) => q("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = '" + PARAM + "'");
 const ECRAN = 'ticketsmonnaie';
 const EMP = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + U + "'");
-const T = { T1: [450, 1, X, 1], T2: [900, 2, null, 1], T3: [600, 3, null, 0], T4: [1000, 4, null, 1] };
+const T = { T1: [450, 1, X], T2: [900, 2, null], T3: [600, 3, null], T4: [1000, 4, null] };
 const num = (t) => NUM + String(T[t][1]).padStart(3, '0');
 const AZERTY = '&é"\'(-è_çà';
 const azerty = (s) => s.replace(/\d/g, (d) => AZERTY[(Number(d) + 9) % 10]);
@@ -82,9 +83,9 @@ function preparer() {
   q("INSERT INTO t_client (lg_CLIENT_ID, str_CODE_INTERNE, str_FIRST_NAME, str_LAST_NAME, str_ADRESSE, lg_TYPE_CLIENT_ID, str_STATUT, dt_CREATED, dt_UPDATED)"
     + " VALUES ('" + X + "', '" + X.slice(-8) + "', '" + PRENOM_X + "', '" + NOM_X + "', '0700000076', '6', 'enable', NOW(), NOW())");
   for (const t of Object.keys(T)) {
-    const [mt, rang, client, requis] = T[t], id = MARQUE + '-' + t;
-    q("INSERT INTO ticket_monnaie (id, numero, vente_origine_id, montant_recu, montant_du, montant_remis, montant_initial, solde, emplacement_id, createur_id, client_id, statut, controle_requis, created_at, updated_at)"
-      + " VALUES ('" + id + "', '" + num(t) + "', " + (venteDe(t) ? "'" + venteDe(t) + "'" : 'NULL') + ", " + (mt + 1000) + ", " + mt + ", 0, " + mt + ", " + mt + ", '" + EMP + "', '" + U + "', " + (client ? "'" + client + "'" : 'NULL') + ", 'EN_COURS', " + requis + ","
+    const [mt, rang, client] = T[t], id = MARQUE + '-' + t;
+    q("INSERT INTO ticket_monnaie (id, numero, vente_origine_id, montant_recu, montant_du, montant_remis, montant_initial, solde, emplacement_id, createur_id, client_id, statut, created_at, updated_at)"
+      + " VALUES ('" + id + "', '" + num(t) + "', " + (venteDe(t) ? "'" + venteDe(t) + "'" : 'NULL') + ", " + (mt + 1000) + ", " + mt + ", 0, " + mt + ", " + mt + ", '" + EMP + "', '" + U + "', " + (client ? "'" + client + "'" : 'NULL') + ", 'EN_COURS',"
       + " NOW() - INTERVAL " + (10 - rang) + " MINUTE, NOW());"
       + " INSERT INTO ticket_monnaie_mouvement (id, ticket_id, type, montant, sens, solde_avant, solde_apres, cle_idempotence, user_id, created_at)"
       + " VALUES ('" + id + "-M', '" + id + "', 'CREATION', " + mt + ", 1, 0, " + mt + ", '" + id + "-C', '" + U + "', NOW() - INTERVAL " + (10 - rang) + " MINUTE)");
@@ -246,10 +247,6 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
     await p.route('**/api/v1/tickets-monnaie/*/reimpression', async (r) => {
       const corps = JSON.parse(r.request().postData() || '{}');
       reimpressions.push({ url: r.request().url(), corps });
-      /* ticket sans code, ou accord du responsable : l'impression partirait sur l'imprimante du poste */
-      if (!corps.approbateurPin && !corps.approbateurBadge && /-003\/|003\/reimpression/.test(r.request().url())) {
-        return r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' });
-      }
       /* E2E_IMPRESSION_REELLE=1 : imprimante par defaut sans papier (fichier, PDF), l'accord accepte va jusqu'au serveur */
       if ((corps.approbateurPin === PIN || corps.approbateurBadge === PIN) && process.env.E2E_IMPRESSION_REELLE !== '1') { return r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"nouveauCode":true}' }); }
       return r.continue();
@@ -351,13 +348,14 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
     rb = await rembourser(p);
     ok('2. Code bloqué : même le bon code est refusé, rien d\'écrit', rb.corps.success === false && /bloqué/.test(rb.corps.msg) && empreinte() === avant && etat('T2') === '600|EN_COURS|5', rb.corps.msg);
 
-    /* ---------- 3. Ticket d'avant le code ---------- */
+    /* ---------- 3. Ticket sans code imprime : tous les tickets exigent le code ---------- */
     await chercher(p, num('T3'));
-    ok('3. T3 émis avant le code : pas de champ code, la fiche le dit', !(await cmp(p, 'tmCode')).visible && /émis avant le code de contrôle/.test((await cmp(p, 'tmFicheTete')).texte), (await cmp(p, 'tmFicheTete')).texte);
+    ok('3. T3 sans code imprimé : champ code affiché, la fiche dit « non imprimé »', (await cmp(p, 'tmCode')).visible && /non imprimé/.test((await cmp(p, 'tmFicheTete')).texte), (await cmp(p, 'tmFicheTete')).texte);
     await taper(p, 'tmMontant', 200);
+    await taper(p, 'tmCode', '1234');
     avant = empreinte();
     rb = await rembourser(p);
-    ok('3. T3 remboursé 200 F sans code, comme avant', rb.corps.success === true && etat('T3') === '400|EN_COURS|0' && ecart(avant, empreinte()) === '1/1/1/1/-200/0', etat('T3'));
+    ok('3. T3 refusé même avec un code tapé, rien d\'écrit', rb.corps.success === false && /pas de code de contrôle imprimé/.test(rb.corps.msg) && etat('T3') === '600|EN_COURS|0' && empreinte() === avant, rb.corps.msg + ' ; ' + etat('T3'));
 
     /* ---------- 4. DUPLICATA ---------- */
     await chercher(p, num('T2'));
@@ -399,8 +397,10 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
     await chercher(p, num('T3'));
     nbRe = reimpressions.length;
     await p.click('#' + (await cmp(p, 'tmReimprimerTicket')).id);
-    await p.waitForTimeout(800);
-    ok('4. T3 (sans code) : DUPLICATA direct, sans accord, comme avant', reimpressions.length === nbRe + 1 && !reimpressions[nbRe].corps.approbateurPin && !(await cmp(p, 'tmDupAccord')).visible, JSON.stringify(reimpressions[nbRe] && reimpressions[nbRe].corps));
+    await p.waitForTimeout(400);
+    ok('4. T3 (sans code imprimé) : le DUPLICATA demande aussi l\'accord, aucune requête au premier clic', reimpressions.length === nbRe && (await cmp(p, 'tmDupAccord')).visible, String(reimpressions.length - nbRe));
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(300);
 
     /* ---------- 5. Mouvements pagines ---------- */
     const code4 = codeTire(); poserCode('T4', code4);

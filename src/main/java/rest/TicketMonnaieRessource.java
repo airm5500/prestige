@@ -224,9 +224,6 @@ public class TicketMonnaieRessource {
                     .put("msg", TicketMonnaieService.REFUS_INTROUVABLE).toString()).build();
         }
         String num = t.getString("numero");
-        if (!t.optBoolean("codeRequis")) {
-            return json(generateTicketService.reimprimerTicketMonnaie(num));
-        }
         JSONObject in = corps(corps);
         String badge = StringUtils.trimToNull(in.optString("approbateurBadge", null));
         String pin = StringUtils.trimToNull(in.optString("approbateurPin", null));

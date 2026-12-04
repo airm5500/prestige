@@ -3,16 +3,14 @@
 -- 1. Code de controle du ticket papier : 4 chiffres tires a l'impression qui le remet au client (premiere impression,
 --    ou DUPLICATA du menu « Tickets monnaie » avec l'accord d'un responsable, qui remplace l'ancien code). Seule une
 --    empreinte salee (PBKDF2, sel propre au ticket) est gardee ; le code n'est jamais ecrit en clair.
---    controle_requis : 1 pour les tickets crees depuis cette migration ; les tickets deja emis restent a 0 et gardent
---    le comportement d'avant (sans code), en attendant une decision.
+--    Tous les tickets exigent le code (fonction nouvelle : aucun ticket n'a ete emis avant, decision du 04/12) ; un
+--    ticket sans code imprime se reimprime en DUPLICATA, avec l'accord d'un responsable.
 --    controle_echecs : codes faux depuis le dernier code imprime ; bloque a 5 (DUPLICATA pour un nouveau code).
 ALTER TABLE ticket_monnaie
-    ADD COLUMN IF NOT EXISTS controle_requis    TINYINT     NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS controle_sel       VARCHAR(44) NULL DEFAULT NULL,
     ADD COLUMN IF NOT EXISTS controle_empreinte VARCHAR(64) NULL DEFAULT NULL,
     ADD COLUMN IF NOT EXISTS controle_echecs    INT         NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS controle_le        DATETIME(3) NULL DEFAULT NULL;
-ALTER TABLE ticket_monnaie ALTER COLUMN controle_requis SET DEFAULT 1;
 
 -- Chaque impression dit si elle portait un code (1 : nouveau code imprime ; 0 : duplicata sans code, ou ticket sans
 -- code) ; relu par l'historique du ticket. NULL pour les impressions d'avant cette migration.

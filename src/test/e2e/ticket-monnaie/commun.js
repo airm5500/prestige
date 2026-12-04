@@ -223,16 +223,14 @@ function nettoyerAccords(ventes, responsables) {
 
 /* plan du 04/12, point 2 : code de controle d'essai d'un ticket, pose comme l'impression qui le remet au client
  * (empreinte PBKDF2 salee du numero et du code, TicketMonnaieControle) : les tickets des tests sont crees sans
- * impression (l'imprimante du poste est reelle). Rend null pour un ticket emis avant le code ou sur un code d'avant le
- * 04/12 ; le meme code est rendu a chaque appel pour un meme ticket. */
+ * impression (l'imprimante du poste est reelle). Rend null sur un code d'avant le 04/12 ; le meme code est rendu a chaque appel pour un meme ticket. */
 const codesEssai = {};
 function codeEssai(numero) {
   if (!numero) { return null; }
   const cle = String(numero).toUpperCase();
   if (cle in codesEssai) { return codesEssai[cle]; }
   let code = null;
-  if (q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ticket_monnaie' AND COLUMN_NAME = 'controle_empreinte'") === '1'
-    && q("SELECT IFNULL(MAX(controle_requis), 0) FROM ticket_monnaie WHERE numero = '" + cle + "'") === '1') {
+  if (q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ticket_monnaie' AND COLUMN_NAME = 'controle_empreinte'") === '1') {
     code = String(crypto.randomInt(10000)).padStart(4, '0');
     const sel = crypto.randomBytes(16).toString('base64');
     const e = crypto.pbkdf2Sync(cle + ':' + code, Buffer.from(sel, 'base64'), 20000, 32, 'sha256').toString('hex');
