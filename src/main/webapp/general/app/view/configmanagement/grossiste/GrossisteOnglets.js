@@ -92,7 +92,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
                     });
                 }}
         });
-        return {xtype: 'combobox', itemId: itemId, fieldLabel: libelle, labelWidth: largeurLibelle, store: store,
+        return {xtype: 'combobox', itemId: itemId, fieldLabel: libelle, labelWidth: largeurLibelle, labelStyle: 'white-space:nowrap', store: store,
             valueField: 'id', displayField: 'libelle', queryMode: 'remote', minChars: 2, typeAhead: false,
             pageSize: 99999, flex: 1, emptyText: 'Tous'};
     },
@@ -110,7 +110,10 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
                     me.derniersFiltres = me.filtres();
                     s.getProxy().extraParams = me.derniersFiltres;
                 },
-                load: function () {
+                load: function (s, recs, reussi) {
+                    if (reussi === false) {
+                        me.etat('La liste des produits n\'a pas pu être chargée : réessayez avec « Rechercher ».', true);
+                    }
                     me.recocher();
                 }
             }
@@ -132,8 +135,8 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
             itemId: 'majGrossiste', layout: 'fit', border: false,
             dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'filtresMajGrossiste', items: [
                         me.comboDistant('filtreFamille', 'Famille', '../api/v1/common/famillearticles', 52, true),
-                        me.comboDistant('filtreGrossiste', 'Grossiste actuel', '../api/v1/common/grossiste', 95, true),
-                        me.comboDistant('filtreRayon', 'Emplacement', '../api/v1/common/rayons', 75, true),
+                        me.comboDistant('filtreGrossiste', 'Grossiste actuel', '../api/v1/common/grossiste', 108, true),
+                        me.comboDistant('filtreRayon', 'Emplacement', '../api/v1/common/rayons', 88, true),
                         {xtype: 'textfield', itemId: 'rechercheMajGrossiste', emptyText: 'CIP, EAN ou désignation', flex: 1,
                             listeners: {render: touche}},
                         {xtype: 'button', itemId: 'rechercherMajGrossiste', text: 'Rechercher', iconCls: 'searchicon', handler: function () {
@@ -200,7 +203,7 @@ Ext.define('testextjs.view.configmanagement.grossiste.GrossisteOnglets', {
                                 {header: 'Désignation', dataIndex: 'nom', flex: 2, minWidth: 180},
                                 {header: 'Famille', dataIndex: 'famille', flex: 1},
                                 {header: 'Grossiste principal', dataIndex: 'grossiste', flex: 1},
-                                {header: 'Code chez lui', dataIndex: 'code', width: 100},
+                                {header: 'Code chez lui', dataIndex: 'code', width: 118},
                                 {header: 'Emplacement', dataIndex: 'rayon', flex: 1}],
                             viewConfig: {emptyText: 'Aucun produit.', deferEmptyText: false},
                             bbar: {xtype: 'pagingtoolbar', store: store, displayInfo: true, itemId: 'pagesMajGrossiste'}},

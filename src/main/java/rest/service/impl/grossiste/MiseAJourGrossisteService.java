@@ -108,14 +108,15 @@ public class MiseAJourGrossisteService {
     public JSONObject lister(Filtres filtres, int start, int limit) {
         JSONArray data = new JSONArray();
         String w = where(filtres);
-        Query q = em.createNativeQuery("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, fa.str_LIBELLE, g.str_LIBELLE,"
-                + " f.lg_GROSSISTE_ID, z.str_LIBELLEE, (SELECT MIN(fg.str_CODE_ARTICLE) FROM t_famille_grossiste fg"
-                + " WHERE fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND fg.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
-                + " AND fg.str_STATUT = 'enable') FROM t_famille f"
-                + " LEFT JOIN t_famillearticle fa ON fa.lg_FAMILLEARTICLE_ID = f.lg_FAMILLEARTICLE_ID"
-                + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
-                + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID" + w
-                + " ORDER BY f.str_NAME, f.lg_FAMILLE_ID");
+        Query q = em.createNativeQuery(
+                "SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, fa.str_LIBELLE AS famille, g.str_LIBELLE AS grossiste,"
+                        + " f.lg_GROSSISTE_ID, z.str_LIBELLEE, (SELECT MIN(fg.str_CODE_ARTICLE) FROM t_famille_grossiste fg"
+                        + " WHERE fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND fg.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
+                        + " AND fg.str_STATUT = 'enable') FROM t_famille f"
+                        + " LEFT JOIN t_famillearticle fa ON fa.lg_FAMILLEARTICLE_ID = f.lg_FAMILLEARTICLE_ID"
+                        + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
+                        + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID" + w
+                        + " ORDER BY f.str_NAME, f.lg_FAMILLE_ID");
         parametres(q, filtres);
         if (limit > 0) {
             q.setFirstResult(Math.max(0, start));
