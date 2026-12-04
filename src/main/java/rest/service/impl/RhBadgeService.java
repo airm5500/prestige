@@ -439,6 +439,43 @@ public class RhBadgeService {
         return !r.isEmpty() && util.BadgePin.verifier(pin, t(r.get(0)[0]), t(r.get(0)[1]));
     }
 
+    /**
+     * Retour du 03/12 : comptes actifs dont c'est le code PIN (accord sans badge). Un seul = le titulaire ; plusieurs =
+     * code commun d'avant la regle d'unicite, qui n'identifie personne.
+     */
+    public List<String> titulairesDuPin(String pin) {
+        return util.BadgePin
+                .titulaires(pin,
+                        empreintes(
+                                "SELECT p.lg_USER_ID, p.sel, p.empreinte FROM t_badge_pin p"
+                                        + " JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID AND u.str_STATUT = 'enable'",
+                                null));
+    }
+
+    /**
+     * Retour du 03/12 : le code est-il deja celui d'un autre compte (actif ou non) ? Le code PIN doit dire a qui il
+     * appartient : un code pris est refuse a l'enregistrement.
+     */
+    public boolean pinPrisParAutre(String userId, String pin) {
+        return !util.BadgePin
+                .titulaires(pin,
+                        empreintes("SELECT lg_USER_ID, sel, empreinte FROM t_badge_pin WHERE lg_USER_ID <> ?1", userId))
+                .isEmpty();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String[]> empreintes(String sql, String userId) {
+        javax.persistence.Query q = em.createNativeQuery(sql);
+        if (userId != null) {
+            q.setParameter(1, userId);
+        }
+        List<String[]> l = new java.util.ArrayList<>();
+        for (Object[] r : (List<Object[]>) q.getResultList()) {
+            l.add(new String[] { t(r[0]), t(r[1]), t(r[2]) });
+        }
+        return l;
+    }
+
     /** Plan du 08/11, point 14 : enregistre (ou remplace) l'empreinte salee du code ; jamais le code. */
     public void definirPin(String userId, String pin) {
         String sel = util.BadgePin.nouveauSel();

@@ -380,6 +380,26 @@ public class TableauBordServiceImpl implements TableauBordService {
 
     /* ------------------------------------------------------------------ mouvements de caisse */
 
+    /**
+     * Retour du 03/12 : rapport du ticket monnaie dans la carte des mouvements de caisse : tickets crees, utilises en
+     * vente, rembourses, annules, corriges dans la journee, et encours au debut et a la fin du jour (somme signee des
+     * mouvements, toutes caisses, comme les lignes de la carte). Regles dans
+     * {@link rest.service.ticketmonnaie.TicketMonnaieJour}.
+     */
+    private JSONObject ticketMonnaieDuJour(LocalDate jour) {
+        List<Object[]> parType = lignes(
+                "SELECT type, COUNT(*), SUM(montant), SUM(sens * montant)"
+                        + " FROM ticket_monnaie_mouvement WHERE created_at >= ?1 AND created_at < ?2 GROUP BY type",
+                ts(jour), ts(jour.plusDays(1)));
+        long debut = n(
+                lignes("SELECT IFNULL(SUM(sens * montant), 0) FROM ticket_monnaie_mouvement WHERE created_at < ?1",
+                        ts(jour)).get(0)[0]);
+        List<Object[]> p = lignes(
+                "SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_TICKET_MONNAIE_CREATION_ACTIF'");
+        return rest.service.ticketmonnaie.TicketMonnaieJour.bilan(debut, parType).put("actif",
+                !p.isEmpty() && "1".equals(t(p.get(0)[0]).trim()));
+    }
+
     @Override
     public JSONObject mouvements(LocalDate jour) {
         JSONObject o = new JSONObject();
@@ -409,6 +429,12 @@ public class TableauBordServiceImpl implements TableauBordService {
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "tableau de bord : mouvements", e);
             o.put("erreur", true);
+        }
+        try {
+            o.put("ticketMonnaie", ticketMonnaieDuJour(jour));
+        } catch (Exception e) {
+            // le rapport du ticket monnaie manque, les mouvements de caisse restent affiches
+            LOG.log(Level.SEVERE, "tableau de bord : ticket monnaie", e);
         }
         return o;
     }

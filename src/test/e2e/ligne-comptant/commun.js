@@ -67,6 +67,12 @@ async function connecterEtOuvrirVente() {
 }
 async function nouvelleVente(p) {
   await ouvrirEcran(p, 'cloturerventemanager');
+  /* fenetre « Quitter la vente en cours ? » (voulue depuis le 25/11) : la vente precedente du test est mise en attente
+   * comme a la caisse, puis retiree par le nettoyage (comme test-vente-creee-une-fois-1911) */
+  const sortie = p.locator('#psv-choix-attente');
+  if (await sortie.waitFor({ state: 'visible', timeout: 3000 }).then(() => true).catch(() => false)) {
+    await sortie.click();
+  }
   await visible(p, 'cloturerventemanager #addBtn');
   await vues.cliquer(p, 'cloturerventemanager #addBtn');
   await visible(p, CHAMP_PRODUIT);
@@ -211,6 +217,8 @@ async function terminerVente(p, imprimer, mode) {
   /* monnaie affichee a l'ecran avant la cloture */
   const monnaieEcran = await p.evaluate(() => { const f = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldset] [xtype=container] #montantRemis')[0];
     return f ? Number(String(f.getValue()).replace(/\D/g, '')) || 0 : null; });
+  /* mode { avantCloture } (ticket monnaie, lot 3b) : gestes de la caissiere entre le montant recu et la validation */
+  if (mode && mode.avantCloture) { await mode.avantCloture(p); }
   const rep = p.waitForResponse((x) => /\/vente\/cloturer\/assurance/.test(x.url()), { timeout: 120000 });
   rep.catch(() => {});
   /* demande : le corps que l'ecran envoie a ticket/vo (ses parametres de premiere impression) */

@@ -136,6 +136,18 @@ Ext.define('testextjs.view.caisseManager.RecapRecetteCaisse', {
                 {
                     name: 'montantSortie',
                     type: 'number'
+                },
+                {
+                    name: 'montantTicketMonnaieConserve',
+                    type: 'number'
+                },
+                {
+                    name: 'montantTicketMonnaieRembourse',
+                    type: 'number'
+                },
+                {
+                    name: 'montantTicketMonnaieUtilise',
+                    type: 'number'
                 }
 
             ],
@@ -317,6 +329,27 @@ Ext.define('testextjs.view.caisseManager.RecapRecetteCaisse', {
                                     /* Retours des tests 4 : les entrees et sorties de caisse, a la suite du mobile
                                        money, seulement quand la journee en a. Elles entrent dans le solde. */
                                     mouvements: function (values) {
+                                        return this.mouvementsCaisse(values) + this.ticketMonnaie(values);
+                                    },
+                                    /* Ticket monnaie : la monnaie conservee et les remboursements, a part des
+                                       entrees et sorties, seulement quand la journee en a. Ils entrent dans le solde. */
+                                    ticketMonnaie: function (values) {
+                                        const conserve = values.montantTicketMonnaieConserve || 0,
+                                                rembourse = values.montantTicketMonnaieRembourse || 0,
+                                                utilise = values.montantTicketMonnaieUtilise || 0;
+                                        if (!conserve && !rembourse && !utilise) {
+                                            return '';
+                                        }
+                                        return '<div class="detail-ticket-monnaie-jour" style="padding:2px 12px;">'
+                                                + '<span style="font-weight:bold;color:#2a4d69;">Ticket monnaie :</span> '
+                                                + 'monnaie conservée <b style="color:#1e8449;">' + this.montant(conserve) + '</b>'
+                                                + '<span style="color:#b8c6d4;"> &middot; </span>'
+                                                + 'remboursé <b style="color:#c0392b;">' + this.montant(rembourse) + '</b>'
+                                                + (utilise ? '<span style="color:#b8c6d4;"> &middot; </span>'
+                                                        + 'utilisé en règlement <b style="color:#2a4d69;">' + this.montant(utilise) + '</b>' : '')
+                                                + '</div>';
+                                    },
+                                    mouvementsCaisse: function (values) {
                                         const entrees = values.montantEntre || 0, sorties = values.montantSortie || 0;
                                         if (!entrees && !sorties) {
                                             return '';

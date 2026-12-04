@@ -282,6 +282,10 @@ Ext.define('testextjs.controller.App', {
         if (xtype === 'dcimanager' && Ext.ClassManager.getNameByAlias('widget.dcionglets')) {
             return 'dcionglets';
         }
+        /* plan du 03/12 (point 5) : le menu Grossiste s'ouvre dans son conteneur (liste + mise a jour grossiste) */
+        if (xtype === 'grossistemanager' && Ext.ClassManager.getNameByAlias('widget.grossisteonglets')) {
+            return 'grossisteonglets';
+        }
         /* plan du 06/11 (point 3.5) : les promotions s'ouvrent dans leur conteneur (promotions, historique, ventes, analyse) */
         if (xtype === 'promotionmanager' && Ext.ClassManager.getNameByAlias('widget.promotionsonglets')) {
             return 'promotionsonglets';

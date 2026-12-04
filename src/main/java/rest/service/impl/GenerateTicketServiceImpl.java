@@ -127,6 +127,489 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      * oublie par les quatre autres, et le ticket aurait change d'aspect selon l'endroit d'ou on l'imprime.
      * </p>
      */
+    public static final String LIGNE_MONNAIE_REMISE = "Monnaie remise";
+    public static final String LIGNE_MONNAIE_RESTANT_DUE = "Monnaie restant due";
+    public static final String LIGNE_TICKET_MONNAIE = "Ticket monnaie n°";
+
+    public static final String LIGNE_TICKET_UTILISE = "Ticket";
+
+    /** Lot 6 : numero, montant debite et solde restant de chaque ticket utilise en reglement de la vente. */
+    private List<Object[]> ticketsUtilisesParLaVente(String venteId) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = getEntityManager()
+                    .createNativeQuery("SELECT t.numero, m.montant, m.solde_apres FROM ticket_monnaie_mouvement m"
+                            + " JOIN ticket_monnaie t ON t.id = m.ticket_id WHERE m.vente_id = ?1"
+                            + " AND m.type = 'UTILISATION' ORDER BY m.created_at, t.numero")
+                    .setParameter(1, venteId).getResultList();
+            return l;
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Lecture des tickets monnaie utilises impossible", e);
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * id, numero, montant recu, monnaie remise, montant initial, monnaie due du ticket cree par la vente ; null sinon.
+     */
+    private Object[] ticketMonnaieDeLaVente(String venteId) {
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = getEntityManager()
+                    .createNativeQuery("SELECT id, numero, montant_recu, montant_remis,"
+                            + " montant_initial, montant_du FROM ticket_monnaie WHERE vente_origine_id = ?1")
+                    .setParameter(1, venteId).getResultList();
+            return l.isEmpty() ? null : l.get(0);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Lecture du ticket monnaie de la vente impossible", e);
+            return null;
+        }
+    }
+
+    /** Plan du 03/12, point 14 : mise en service de la trace des editions (ligne « DEBUT »), lue une fois. */
+    private static volatile java.util.Optional<Date> debutSuiviEditions;
+
+    private Date debutSuiviEditions() {
+        java.util.Optional<Date> d = debutSuiviEditions;
+        if (d == null) {
+            try {
+                Object v = getEntityManager()
+                        .createNativeQuery("SELECT created_at FROM ticket_edition WHERE id = 'DEBUT'").getResultList()
+                        .stream().findFirst().orElse(null);
+                d = java.util.Optional.ofNullable(v instanceof Date ? (Date) v : null);
+            } catch (RuntimeException e) {
+                d = java.util.Optional.empty();
+            }
+            debutSuiviEditions = d;
+        }
+        return d.orElse(null);
+    }
+
+    /**
+     * Plan du 03/12, point 14 : vrai si cette impression du document est un duplicata (une edition deja tracee, ou un
+     * document anterieur a la trace). L'apercu repond comme l'impression.
+     */
+    private boolean editionDuplicata(String document, String documentId, Date dateDocument) {
+        long deja;
+        try {
+            deja = ((Number) getEntityManager()
+                    .createNativeQuery("SELECT COUNT(*) FROM ticket_edition WHERE document = ?1 AND document_id = ?2")
+                    .setParameter(1, document).setParameter(2, documentId).getSingleResult()).longValue();
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Trace des editions illisible : {0}", e.getMessage());
+            return false;
+        }
+        return rest.service.ticket.EditionTicket.duplicata(deja, dateDocument, debutSuiviEditions());
+    }
+
+    /** Trace une impression reelle (jamais l'apercu ni l'image de l'appareil) : une ligne par impression. */
+    private void tracerEdition(String document, String documentId, boolean duplicata) {
+        if (APERCU.get() != null) {
+            return;
+        }
+        TUser auteur = null;
+        try {
+            auteur = sessionHelperService.getCurrentUser();
+        } catch (RuntimeException e) {
+            // impression hors session (cloture asynchrone) : auteur inconnu
+        }
+        try {
+            getEntityManager()
+                    .createNativeQuery("INSERT INTO ticket_edition (id, document, document_id, type, user_id)"
+                            + " VALUES (?1, ?2, ?3, ?4, ?5)")
+                    .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, document)
+                    .setParameter(3, documentId)
+                    .setParameter(4,
+                            duplicata ? rest.service.ticket.EditionTicket.DUPLICATA
+                                    : rest.service.ticket.EditionTicket.ORIGINAL)
+                    .setParameter(5, auteur == null ? "" : auteur.getLgUSERID()).executeUpdate();
+        } catch (RuntimeException e) {
+            // le ticket est imprime : une trace manquee ne doit pas le faire passer pour un echec
+            LOG.log(Level.WARNING, "Edition du ticket non tracee : {0}", e.getMessage());
+        }
+    }
+
+    /** Titre de l'edition et document trace : la vente comptant, l'avoir et le depot sont des ventes. */
+    private boolean titrerEdition(ImpressionServiceImpl imp, String document, String documentId, Date date) {
+        boolean duplicata = editionDuplicata(document, documentId, date);
+        imp.setTitle(rest.service.ticket.EditionTicket.titre(imp.getTitle(), duplicata));
+        return duplicata;
+    }
+
+    /**
+     * Ticket monnaie (lot 3) : justificatif remis au client, a la suite du ticket de vente, dans la meme requete.
+     * Premiere impression « ORIGINAL », toute reimpression « DUPLICATA » ; chaque impression reelle est tracee
+     * (ticket_monnaie_impression), jamais l'apercu.
+     */
+    private void imprimerTicketMonnaieDeLaVente(TPreenregistrement vente, PrintService printService,
+            TImprimante imprimante, TOfficine officine, TEmplacement te, boolean reimpression) throws PrinterException {
+        imprimerTicketMonnaieDeLaVente(vente, printService, imprimante, officine, te, reimpression, false);
+    }
+
+    /** Plan du 04/12, point 2 : libelle de la ligne du code de controle sur le ticket monnaie. */
+    public static final String LIGNE_CODE_CONTROLE = "Code de contrôle";
+    /** Duplicata d'une reimpression de vente : le code n'est que sur l'original (ou un DUPLICATA avec accord). */
+    public static final String CODE_SUR_ORIGINAL = "voir l'original";
+    /** Apercu (ecran, tests) : le code n'est jamais montre. */
+    public static final String CODE_MASQUE = "****";
+
+    /**
+     * Plan du 04/12, point 2 : la premiere impression d'un ticket monnaie (et le DUPLICATA du menu « Tickets monnaie »,
+     * apres l'accord d'un responsable : {@code nouveauCode}) tire un code de controle a 4 chiffres, l'imprime en clair
+     * et dans le code-barres (numero suivi du code), puis n'en garde que l'empreinte salee. Une reimpression depuis les
+     * ventes (et l'image de l'appareil) est un DUPLICATA sans code ; l'apercu ne montre jamais le code et n'en tire
+     * aucun. Ticket emis avant la mise en service : comme avant, sans code.
+     */
+    private void imprimerTicketMonnaieDeLaVente(TPreenregistrement vente, PrintService printService,
+            TImprimante imprimante, TOfficine officine, TEmplacement te, boolean reimpression, boolean nouveauCode)
+            throws PrinterException {
+        Object[] t = vente == null ? null : ticketMonnaieDeLaVente(vente.getLgPREENREGISTREMENTID());
+        if (t == null) {
+            return;
+        }
+        String numero = String.valueOf(t[1]);
+        boolean apercu = APERCU.get() != null;
+        Number deja = (Number) getEntityManager().createNativeQuery(
+                "SELECT COUNT(*) FROM ticket_monnaie_impression WHERE ticket_id = ?1" + " AND mouvement_id IS NULL")
+                .setParameter(1, t[0]).getSingleResult();
+        boolean duplicata = reimpression || deja.longValue() > 0;
+        Object[] ctl = (Object[]) getEntityManager()
+                .createNativeQuery("SELECT controle_requis, controle_empreinte FROM ticket_monnaie WHERE id = ?1")
+                .setParameter(1, t[0]).getSingleResult();
+        boolean requis = ((Number) ctl[0]).intValue() == 1;
+        // un code n'est tire qu'a l'impression qui le remet au client : jamais a l'apercu, jamais a une reimpression
+        // de vente
+        rest.service.ticketmonnaie.TicketMonnaieControle.Impression quoi = rest.service.ticketmonnaie.TicketMonnaieControle
+                .impression(requis, apercu, duplicata, nouveauCode, ctl[1] != null);
+        String code = quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.TIRER
+                ? rest.service.ticketmonnaie.TicketMonnaieControle.nouveauCode() : null;
+        List<String> datas = new ArrayList<>();
+        datas.add(LIGNE_TICKET_MONNAIE + ": ;" + numero + "; ");
+        if (requis) {
+            datas.add(LIGNE_CODE_CONTROLE + ": ;"
+                    + (code != null ? code : quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.MASQUE
+                            ? CODE_MASQUE : CODE_SUR_ORIGINAL)
+                    + "; ");
+        }
+        datas.add("Vente: ;" + StringUtils.defaultString(vente.getStrREF()) + "; ");
+        datas.add("Espèces reçues: ;" + DateConverter.amountFormat(((Number) t[2]).intValue()) + " F; ");
+        datas.add("Monnaie due: ;" + DateConverter.amountFormat(((Number) t[5]).intValue()) + " F; ");
+        datas.add(LIGNE_MONNAIE_REMISE + ": ;" + DateConverter.amountFormat(((Number) t[3]).intValue()) + " F; ");
+        datas.add("Montant: ;" + ((Number) t[4]).intValue() + "; F CFA");
+        datas.add("Nature: ;Monnaie restant due, ce document n'est pas une facture; ");
+        TUser caissier = vente.getLgUSERCAISSIERID() != null ? vente.getLgUSERCAISSIERID() : vente.getLgUSERID();
+        if (caissier != null) {
+            datas.add("Opérateur: ;" + DataStringManager.subStringData(caissier.getStrFIRSTNAME(), 0, 1) + "."
+                    + caissier.getStrLASTNAME() + "; ");
+        }
+        ImpressionServiceImpl imp = nouvelImprimeur();
+        imp.setOTImprimante(imprimante);
+        imp.setEmplacement(te);
+        imp.setOfficine(officine);
+        imp.setService(printService);
+        imp.setTypeTicket(Constant.ACTION_OTHER);
+        brancherModele(imp, ModeleTicket.MOUVEMENT_CAISSE, printService);
+        imp.setShowCodeBar(true);
+        imp.setOperation(vente.getDtUPDATED());
+        imp.setIntBegin(0);
+        imp.setTitle(duplicata ? "Ticket monnaie - DUPLICATA" : "Ticket monnaie");
+        // le code-barres porte le numero suivi du code ; son fichier a un nom tire au hasard (jamais le code) et
+        // disparait apres l'impression
+        java.io.File codeBarre = code == null ? null : codeBarreControle(numero, code);
+        try {
+            imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                    Collections.emptyList(), codeBarre == null ? buildLineBarecode(numero) : codeBarre.getPath());
+            imp.printTicketVente(1);
+        } finally {
+            if (codeBarre != null && !codeBarre.delete()) {
+                codeBarre.deleteOnExit();
+            }
+        }
+        if (code != null) {
+            String sel = rest.service.ticketmonnaie.TicketMonnaieControle.nouveauSel();
+            int n = getEntityManager()
+                    .createNativeQuery("UPDATE ticket_monnaie SET controle_sel = ?2, controle_empreinte = ?3,"
+                            + " controle_echecs = 0, controle_le = CURRENT_TIMESTAMP(3) WHERE id = ?1"
+                            + (nouveauCode ? "" : " AND controle_empreinte IS NULL"))
+                    .setParameter(1, t[0]).setParameter(2, sel)
+                    .setParameter(3, rest.service.ticketmonnaie.TicketMonnaieControle.empreinte(sel, numero, code))
+                    .executeUpdate();
+            if (n == 0) {
+                // deux premieres impressions en meme temps : le code de l'autre impression fait foi
+                LOG.log(Level.WARNING, "Ticket monnaie {0} : code de controle deja pose par une autre impression",
+                        numero);
+                code = null;
+            }
+        }
+        if (!apercu) {
+            TUser auteur = null;
+            try {
+                auteur = sessionHelperService.getCurrentUser();
+            } catch (RuntimeException e) {
+                // reimpression hors session : l'auteur est le caissier de la vente
+            }
+            if (auteur == null) {
+                auteur = caissier;
+            }
+            getEntityManager()
+                    .createNativeQuery("INSERT INTO ticket_monnaie_impression (id, ticket_id, type, user_id,"
+                            + " avec_code) VALUES (?1, ?2, ?3, ?4, ?5)")
+                    .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, t[0])
+                    .setParameter(3, duplicata ? "DUPLICATA" : "ORIGINAL")
+                    .setParameter(4, auteur == null ? "" : auteur.getLgUSERID())
+                    .setParameter(5, requis ? (code != null ? 1 : 0) : null).executeUpdate();
+        }
+    }
+
+    /** Code-barres « numero + code » du ticket monnaie, dans un fichier au nom tire au hasard ; texte : le numero. */
+    private java.io.File codeBarreControle(String numero, String code) {
+        try {
+            Barcode128 barcode128 = new Barcode128();
+            barcode128.setCode(rest.service.ticketmonnaie.TicketMonnaieControle.scan(numero, code));
+            barcode128.setBaseline(10);
+            barcode128.setBarHeight(50);
+            barcode128.setCodeType(Barcode128.CODE128);
+            java.awt.Image img = barcode128.createAwtImage(Color.BLACK, Color.WHITE);
+            int largeur = Math.max(100, img.getWidth(null) + 8);
+            BufferedImage bi = new BufferedImage(largeur, 70, BufferedImage.BITMASK);
+            Graphics2D gd = bi.createGraphics();
+            gd.drawImage(img, 4, 2, null);
+            gd.setColor(Color.BLACK);
+            gd.drawString(numero, 10, 65);
+            gd.dispose();
+            java.io.File f = new java.io.File(jdom.barecode_file + "tm-" + java.util.UUID.randomUUID() + ".png");
+            ImageIO.write(bi, "png", f);
+            return f;
+        } catch (IOException | RuntimeException ex) {
+            LOG.log(Level.WARNING, "Code-barres du ticket monnaie {0} non dessine", numero);
+            return null;
+        }
+    }
+
+    @Override
+    public JSONObject reimprimerTicketMonnaie(String numero) throws JSONException {
+        return reimprimerTicketMonnaie(numero, false);
+    }
+
+    /**
+     * Plan du 04/12, point 2 : {@code nouveauCode} (DUPLICATA du menu « Tickets monnaie », apres l'accord d'un
+     * responsable) imprime un nouveau code de controle qui remplace l'ancien.
+     */
+    @Override
+    public JSONObject reimprimerTicketMonnaie(String numero, boolean nouveauCode) throws JSONException {
+        try {
+            List<?> l = getEntityManager()
+                    .createNativeQuery("SELECT vente_origine_id FROM ticket_monnaie WHERE numero = ?1")
+                    .setParameter(1, numero).getResultList();
+            TPreenregistrement v = l.isEmpty() || l.get(0) == null ? null
+                    : getEntityManager().find(TPreenregistrement.class, l.get(0).toString());
+            if (v == null) {
+                return new JSONObject().put("success", false).put("msg", "Ticket monnaie introuvable.");
+            }
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.VENTE);
+            }
+            imprimerTicketMonnaieDeLaVente(v, printService, findImprimanteByName(printService), findOfficine(),
+                    v.getLgUSERID().getLgEMPLACEMENTID(), true, nouveauCode);
+            return new JSONObject().put("success", true);
+        } catch (PrinterException e) {
+            LOG.log(Level.SEVERE, "Reimpression du ticket monnaie", e);
+            return new JSONObject().put("success", false).put("msg", "Le ticket n'a pas pu être imprimé.");
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuTicketMonnaie(String numero) throws JSONException {
+        return apercu(() -> reimprimerTicketMonnaie(numero, true));
+    }
+
+    @Override
+    public JSONObject imprimerInventaireTicketMonnaie(String inventaireId) throws JSONException {
+        try {
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.VENTE);
+            }
+            TUser auteur = sessionHelperService.getCurrentUser();
+            if (!imprimerInventaire(inventaireId, printService, findImprimanteByName(printService), findOfficine(),
+                    auteur == null ? null : auteur.getLgEMPLACEMENTID())) {
+                return new JSONObject().put("success", false).put("msg", "Inventaire introuvable.");
+            }
+            return new JSONObject().put("success", true);
+        } catch (PrinterException e) {
+            LOG.log(Level.SEVERE, "Impression de l'inventaire des tickets monnaie", e);
+            return new JSONObject().put("success", false).put("msg", "L'inventaire n'a pas pu être imprimé.");
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuInventaireTicketMonnaie(String inventaireId)
+            throws JSONException {
+        return apercu(() -> imprimerInventaireTicketMonnaie(inventaireId));
+    }
+
+    /** Libelles de l'inventaire imprime (lot 5b), relus par les tests de rapprochement. */
+    static final String LIGNE_INVENTAIRE_ENCOURS = "Encours";
+    static final String LIGNE_INVENTAIRE_NOMBRE = "Tickets en cours";
+
+    /**
+     * Inventaire valide des tickets monnaie : en-tete, decomposition depuis l'inventaire precedent, une ligne par
+     * ticket (numero et solde), nombre d'alertes. Ne lit que les tables de l'inventaire fige : la reimpression est
+     * identique, meme apres de nouveaux mouvements.
+     */
+    private boolean imprimerInventaire(String inventaireId, PrintService printService, TImprimante imprimante,
+            TOfficine officine, TEmplacement te) throws PrinterException {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = getEntityManager().createNativeQuery("SELECT DATE_FORMAT(i.jour, '%d/%m/%Y'),"
+                + " DATE_FORMAT(i.arrete_le, '%d/%m/%Y %H:%i'), i.nombre, i.encours, i.encours_precedent, i.creations,"
+                + " i.utilisations, i.remboursements, i.corrections, i.annulations, i.alertes,"
+                + " CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME), i.created_at"
+                + " FROM ticket_monnaie_inventaire i LEFT JOIN t_user u ON u.lg_USER_ID = i.controleur_id"
+                + " WHERE i.id = ?1").setParameter(1, inventaireId).getResultList();
+        if (l.isEmpty()) {
+            return false;
+        }
+        Object[] r = l.get(0);
+        java.util.function.Function<Object, String> f = v -> DateConverter.amountFormat(((Number) v).intValue()) + " F";
+        List<String> datas = new ArrayList<>();
+        datas.add("Inventaire au: ;" + r[0] + "; ");
+        datas.add("Arrêté à: ;" + r[1] + "; ");
+        if (r[11] != null) {
+            datas.add("Contrôleur: ;" + r[11] + "; ");
+        }
+        datas.add("Encours précédent: ;" + f.apply(r[4]) + "; ");
+        datas.add("Créés: ;+" + f.apply(r[5]) + "; ");
+        datas.add("Utilisés: ;-" + f.apply(r[6]) + "; ");
+        datas.add("Remboursés: ;-" + f.apply(r[7]) + "; ");
+        datas.add("Corrections: ;" + (((Number) r[8]).longValue() < 0 ? "" : "+") + f.apply(r[8]) + "; ");
+        datas.add("Annulations: ;-" + f.apply(r[9]) + "; ");
+        datas.add(LIGNE_INVENTAIRE_ENCOURS + ": ;" + f.apply(r[3]) + "; ");
+        datas.add(LIGNE_INVENTAIRE_NOMBRE + ": ;" + ((Number) r[2]).intValue() + "; ");
+        @SuppressWarnings("unchecked")
+        List<Object[]> lignes = getEntityManager()
+                .createNativeQuery("SELECT numero, solde, alertes"
+                        + " FROM ticket_monnaie_inventaire_ligne WHERE inventaire_id = ?1 ORDER BY rang")
+                .setParameter(1, inventaireId).getResultList();
+        for (Object[] x : lignes) {
+            datas.add(x[0] + (x[2] == null ? "" : " (!)") + ": ;" + f.apply(x[1]) + "; ");
+        }
+        int alertes = r[10] == null ? 0 : new org.json.JSONArray(r[10].toString()).length();
+        datas.add("Alertes: ;" + alertes + "; ");
+        ImpressionServiceImpl imp = nouvelImprimeur();
+        imp.setOTImprimante(imprimante);
+        imp.setEmplacement(te);
+        imp.setOfficine(officine);
+        imp.setService(printService);
+        imp.setTypeTicket(Constant.ACTION_OTHER);
+        brancherModele(imp, ModeleTicket.MOUVEMENT_CAISSE, printService);
+        imp.setShowCodeBar(false);
+        imp.setOperation(r[12] instanceof Date ? (Date) r[12] : new Date());
+        imp.setIntBegin(0);
+        imp.setTitle("Inventaire tickets monnaie");
+        imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), null);
+        imp.printTicketVente(1);
+        return true;
+    }
+
+    /** Libelles du justificatif de remboursement (lot 4), relus par les tests de rapprochement. */
+    static final String LIGNE_REMBOURSE = "Remboursé";
+    static final String LIGNE_NOUVEAU_SOLDE = "Nouveau solde";
+
+    @Override
+    public JSONObject imprimerRemboursementTicketMonnaie(String mouvementId) throws JSONException {
+        try {
+            PrintService printService = findPrintService();
+            if (sansImprimante(printService)) {
+                return imprimanteAbsente(ChoixImprimante.VENTE);
+            }
+            TUser auteur = sessionHelperService.getCurrentUser();
+            TEmplacement te = auteur == null ? null : auteur.getLgEMPLACEMENTID();
+            if (!imprimerRemboursement(mouvementId, printService, findImprimanteByName(printService), findOfficine(),
+                    te, auteur)) {
+                return new JSONObject().put("success", false).put("msg", "Remboursement introuvable.");
+            }
+            return new JSONObject().put("success", true);
+        } catch (PrinterException e) {
+            LOG.log(Level.SEVERE, "Impression du remboursement de ticket monnaie", e);
+            return new JSONObject().put("success", false).put("msg", "Le justificatif n'a pas pu être imprimé.");
+        }
+    }
+
+    @Override
+    public List<rest.service.ticket.TicketDocument> apercuRemboursementTicketMonnaie(String mouvementId)
+            throws JSONException {
+        return apercu(() -> imprimerRemboursementTicketMonnaie(mouvementId));
+    }
+
+    /**
+     * Justificatif d'un remboursement de ticket monnaie : ancien et nouveau solde, remis au client. Premiere impression
+     * « ORIGINAL », puis « DUPLICATA » ; chaque impression reelle est tracee avec le mouvement, jamais l'apercu.
+     */
+    private boolean imprimerRemboursement(String mouvementId, PrintService printService, TImprimante imprimante,
+            TOfficine officine, TEmplacement te, TUser auteur) throws PrinterException {
+        @SuppressWarnings("unchecked")
+        List<Object[]> l = getEntityManager().createNativeQuery("SELECT t.id, t.numero, t.montant_initial,"
+                + " m.solde_avant, m.montant, m.solde_apres, p.str_REF, m.created_at,"
+                + " CONCAT(LEFT(u.str_FIRST_NAME, 1), '.', u.str_LAST_NAME),"
+                + " CONCAT(LEFT(a.str_FIRST_NAME, 1), '.', a.str_LAST_NAME)"
+                + " FROM ticket_monnaie_mouvement m JOIN ticket_monnaie t ON t.id = m.ticket_id"
+                + " LEFT JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = t.vente_origine_id"
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = m.user_id LEFT JOIN t_user a ON a.lg_USER_ID = m.approbateur_id"
+                + " WHERE m.id = ?1 AND m.type = 'REMBOURSEMENT'").setParameter(1, mouvementId).getResultList();
+        if (l.isEmpty()) {
+            return false;
+        }
+        Object[] r = l.get(0);
+        String numero = String.valueOf(r[1]);
+        boolean apercu = APERCU.get() != null;
+        Number deja = (Number) getEntityManager()
+                .createNativeQuery("SELECT COUNT(*) FROM ticket_monnaie_impression WHERE mouvement_id = ?1")
+                .setParameter(1, mouvementId).getSingleResult();
+        boolean duplicata = deja.longValue() > 0;
+        List<String> datas = new ArrayList<>();
+        datas.add(LIGNE_TICKET_MONNAIE + ": ;" + numero + "; ");
+        if (r[6] != null) {
+            datas.add("Vente d'origine: ;" + r[6] + "; ");
+        }
+        datas.add("Initial du ticket: ;" + DateConverter.amountFormat(((Number) r[2]).intValue()) + " F; ");
+        datas.add("Solde avant: ;" + DateConverter.amountFormat(((Number) r[3]).intValue()) + " F; ");
+        datas.add(LIGNE_REMBOURSE + ": ;" + DateConverter.amountFormat(((Number) r[4]).intValue()) + " F; ");
+        datas.add(LIGNE_NOUVEAU_SOLDE + ": ;" + DateConverter.amountFormat(((Number) r[5]).intValue()) + " F; ");
+        datas.add("Mode: ;Espèces; ");
+        datas.add("Montant: ;" + ((Number) r[4]).intValue() + "; F CFA");
+        if (r[8] != null) {
+            datas.add("Opérateur: ;" + r[8] + "; ");
+        }
+        if (r[9] != null) {
+            datas.add("Approuvé par: ;" + r[9] + "; ");
+        }
+        ImpressionServiceImpl imp = nouvelImprimeur();
+        imp.setOTImprimante(imprimante);
+        imp.setEmplacement(te);
+        imp.setOfficine(officine);
+        imp.setService(printService);
+        imp.setTypeTicket(Constant.ACTION_OTHER);
+        brancherModele(imp, ModeleTicket.MOUVEMENT_CAISSE, printService);
+        imp.setShowCodeBar(true);
+        imp.setOperation(r[7] instanceof Date ? (Date) r[7] : new Date());
+        imp.setIntBegin(0);
+        imp.setTitle(duplicata ? "Remboursement ticket monnaie - DUPLICATA" : "Remboursement ticket monnaie");
+        imp.buildTicket(datas, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), buildLineBarecode(numero));
+        imp.printTicketVente(1);
+        if (!apercu) {
+            getEntityManager()
+                    .createNativeQuery("INSERT INTO ticket_monnaie_impression (id, ticket_id, mouvement_id, type,"
+                            + " user_id) VALUES (?1, ?2, ?3, ?4, ?5)")
+                    .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, r[0])
+                    .setParameter(3, mouvementId).setParameter(4, duplicata ? "DUPLICATA" : "ORIGINAL")
+                    .setParameter(5, auteur == null ? "" : auteur.getLgUSERID()).executeUpdate();
+        }
+        return true;
+    }
+
     private ImpressionServiceImpl nouvelImprimeur() {
         ImpressionServiceImpl imprimeur = new ImpressionServiceImpl();
         imprimeur.setTaillleNomOfficine(tailleNomOfficine());
@@ -736,11 +1219,13 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             e.tiersPayants = tps;
             e.totalVo = vo.getIntPRICE() == null ? 0 : vo.getIntPRICE();
             e.remiseVo = vo.getIntPRICEREMISE() == null ? 0 : vo.getIntPRICEREMISE();
-            e.partClientVo = DateConverter
-                    .arrondiModuloOfNumber(Math.max(0, vo.getIntCUSTPART() == null ? 0 : vo.getIntCUSTPART()), 5);
             e.totalVno = vno.getIntPRICE() == null ? 0 : vno.getIntPRICE();
             e.remiseVno = vno.getIntPRICEREMISE() == null ? 0 : vno.getIntPRICEREMISE();
-            e.netVno = DateConverter.arrondiModuloOfNumber(Math.max(0, e.totalVno - e.remiseVno), 5);
+            /* retour du 03/12 : part du client et comptant = ceux de l'ecran et de la caisse (TicketCombine) */
+            int[] montants = TicketCombine.montantsArrondis(vo.getIntCUSTPART() == null ? 0 : vo.getIntCUSTPART(),
+                    e.totalVno - e.remiseVno);
+            e.partClientVo = montants[0];
+            e.netVno = montants[1];
             TClient c = vo.getClient();
             TAyantDroit ad = vo.getAyantDroit();
             e.assure = ad != null ? ad.getStrFIRSTNAME() + " " + ad.getStrLASTNAME()
@@ -759,6 +1244,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             e.verse = Math.abs(mvtVo.getMontantVerse() == null ? 0 : mvtVo.getMontantVerse())
                     + Math.abs(mvtVno.getMontantVerse() == null ? 0 : mvtVno.getMontantVerse());
             e.monnaie = rest.service.ticket.MonnaieVenteLiee.monnaie(e.verse, e.partClientVo, e.netVno);
+            Object[] ticketMonnaie = ticketMonnaieDeLaVente(vo.getLgPREENREGISTREMENTID());
+            if (ticketMonnaie != null) { // lot 3b : monnaie lue dans le ticket monnaie de la vente assurance
+                e.ticketMonnaie = String.valueOf(ticketMonnaie[1]);
+                e.monnaieRemise = ((Number) ticketMonnaie[3]).intValue();
+                e.monnaieRestantDue = ((Number) ticketMonnaie[4]).intValue();
+            }
             e.differe = estDiffere(vo, null);
             e.especesDiffere = especesDiffere(mvtVo) + especesDiffere(mvtVno);
             TicketCombine.Sortie sortie = TicketCombine.construire(e);
@@ -1048,6 +1539,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOfficine(officine);
             imp.setService(printService);
             imp.setTitle(FunctionUtils.RECEIT_TITLE + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.VENTE,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             imp.setTypeTicket(Constant.TICKET_VENTE);
             brancherVente(imp, oTPreenregistrement, printService);
             imp.setShowCodeBar(true);
@@ -1066,6 +1559,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
                 printCashierReceipt(oTPreenregistrement, imp, isReedit);
                 imprimerCombineDeLaVenteComptant(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             } else {
                 page = datas.size() / counter;
                 while (page != pageCurrent) {
@@ -1098,7 +1592,10 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
                 printCashierReceipt(oTPreenregistrement, imp, isReedit);
                 imprimerCombineDeLaVenteComptant(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             }
+            tracerEdition(rest.service.ticket.EditionTicket.VENTE, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
         } catch (PrinterException | RuntimeException e) {
             // CAISSE11 (16/11) : « Imprimante inconnue » (RuntimeException) remontait en erreur 500 a la reimpression
@@ -1259,6 +1756,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 if (!Boolean.TRUE.equals(SANS_COMBINE.get())) { /* plan du 29/11, point 9 */
                     imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
                 }
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             } else {
                 page = datas.size() / counter;
                 while (page != pageCurrent) {
@@ -1293,6 +1791,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 if (!Boolean.TRUE.equals(SANS_COMBINE.get())) { /* plan du 29/11, point 9 */
                     imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
                 }
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             }
             json.put("success", true);
         } catch (PrinterException | RuntimeException e) {
@@ -1599,6 +2098,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         } else {
             datas.add("Règlement: ;     " + (tTypeReglement != null ? tTypeReglement.getStrNAME() : "-") + "; ;0");
         }
+        // lot 6 : chaque ticket monnaie utilise, son montant et le solde qui lui reste, lus dans ses mouvements
+        for (Object[] u : ticketsUtilisesParLaVente(p.getLgPREENREGISTREMENTID())) {
+            datas.add(LIGNE_TICKET_UTILISE + " " + u[0] + " (reste "
+                    + DateConverter.amountFormat(((Number) u[2]).intValue()) + " F): ;     "
+                    + DateConverter.amountFormat(((Number) u[1]).intValue()) + "; F CFA;0");
+        }
 
         if (p.getIntPRICE() > 0 && !fractionnementSansEspeces(venteReglements)) {
             // Fractionnement sans especes (mobile + mobile) : « Montant Versé »
@@ -1608,11 +2113,24 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             int montantVerseAffiche = montantVerseAfficheTicket(venteReglements,
                     Math.abs(mvtTransaction.getMontantVerse()));
             datas.add("Montant Versé: ;     " + DateConverter.amountFormat(montantVerseAffiche) + "; F CFA;0");
-            datas.add("Monnaie: ;     "
-                    + DateConverter.amountFormat((Math.abs(mvtTransaction.getMontantVerse()) - venteNet > 0
-                            ? Math.abs(mvtTransaction.getMontantVerse()) - Math.abs(mvtTransaction.getMontantPaye())
-                            : 0))
-                    + "; F CFA;0");
+            Object[] ticketMonnaie = ticketMonnaieDeLaVente(p.getLgPREENREGISTREMENTID());
+            if (ticketMonnaie != null) {
+                /*
+                 * Ticket monnaie (lot 3, R4) : la monnaie se lit en base, jamais par verse - paye (qui imprimerait 2
+                 * 350 pour un client qui n'a recu que 2 000) ; meme chose a la reimpression.
+                 */
+                datas.add(LIGNE_MONNAIE_REMISE + ": ;     "
+                        + DateConverter.amountFormat(((Number) ticketMonnaie[3]).intValue()) + "; F CFA;1");
+                datas.add(LIGNE_MONNAIE_RESTANT_DUE + ": ;     "
+                        + DateConverter.amountFormat(((Number) ticketMonnaie[4]).intValue()) + "; F CFA;1");
+                datas.add(LIGNE_TICKET_MONNAIE + ": ;     " + ticketMonnaie[1] + "; ;0");
+            } else {
+                datas.add("Monnaie: ;     "
+                        + DateConverter.amountFormat((Math.abs(mvtTransaction.getMontantVerse()) - venteNet > 0
+                                ? Math.abs(mvtTransaction.getMontantVerse()) - Math.abs(mvtTransaction.getMontantPaye())
+                                : 0))
+                        + "; F CFA;0");
+            }
 
         }
         return estDiffere(p, null) ? ReglementTicket.differe(datas, especesDiffere(mvtTransaction)) : datas;
@@ -1758,6 +2276,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOfficine(officine);
             imp.setService(printService);
             imp.setTitle("Ticket N° " + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.VENTE,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             imp.setTypeTicket(Constant.ACTION_VENTE);
             brancherVente(imp, oTPreenregistrement, printService);
             imp.setShowCodeBar(true);
@@ -1775,6 +2295,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imp.buildTicket(datas, infoSellers, infoClientAvoir, generateDataSummaryVno, generateCommentaire,
                         fileBarecode);
                 printCashierReceipt(oTPreenregistrement, imp, isReedit);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             } else {
                 page = datas.size() / counter;
@@ -1805,8 +2326,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                             generateCommentaire, fileBarecode);
                 }
                 printCashierReceipt(oTPreenregistrement, imp, isReedit);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             }
+            tracerEdition(rest.service.ticket.EditionTicket.VENTE, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
             afficheurWellComeMessage();
 
@@ -1951,6 +2475,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummarys, commentaires, fileBarecode);
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             } else {
                 page = datas.size() / counter;
@@ -1982,6 +2507,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
+                imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             }
             json.put("success", true);
@@ -1993,6 +2519,24 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         return json;
 
+    }
+
+    /**
+     * Monnaie d'une vente assurance (lot 3b) : avec un ticket monnaie, la monnaie remise, le restant du et le numero,
+     * lus dans le ticket (jamais verse - paye) ; sinon la ligne « Monnaie » d'aujourd'hui. Sur une vente liee, ces
+     * lignes sont retirees du ticket propre a la vente (recapVenteLiee) : elles vont sur le ticket client combine.
+     */
+    private void lignesMonnaieVo(List<String> datas, TPreenregistrement vente, int change) {
+        Object[] t = vente == null ? null : ticketMonnaieDeLaVente(vente.getLgPREENREGISTREMENTID());
+        if (t == null) {
+            datas.add("Monnaie: ;     " + DateConverter.amountFormat((change >= 0 ? change : 0)) + "; F CFA;0");
+            return;
+        }
+        datas.add(LIGNE_MONNAIE_REMISE + ": ;     " + DateConverter.amountFormat(((Number) t[3]).intValue())
+                + "; F CFA;1");
+        datas.add(LIGNE_MONNAIE_RESTANT_DUE + ": ;     " + DateConverter.amountFormat(((Number) t[4]).intValue())
+                + "; F CFA;1");
+        datas.add(LIGNE_TICKET_MONNAIE + ": ;     " + t[1] + "; ;0");
     }
 
     private List<String> generateDataSummaryVo(TPreenregistrement oPreenregistrement,
@@ -2051,7 +2595,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 // Meme regle que pour le net : la part client est deja nette de la remise.
                 final Integer change = clotureVenteParams.getMontantRecu()
                         - DateConverter.arrondiModuloOfNumber(oPreenregistrement.getIntCUSTPART(), 5);
-                datas.add("Monnaie: ;     " + DateConverter.amountFormat((change >= 0 ? change : 0)) + "; F CFA;0");
+                lignesMonnaieVo(datas, oPreenregistrement, change);
 
             }
         }
@@ -2128,7 +2672,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                         + "; F CFA;0");
                 final Integer change = Math.abs(clotureVenteParams.getMontantVerse())
                         - Math.abs(clotureVenteParams.getMontantPaye());
-                datas.add("Monnaie: ;     " + DateConverter.amountFormat((change >= 0 ? change : 0)) + "; F CFA;0");
+                lignesMonnaieVo(datas, oPreenregistrement, change);
 
             }
         }
@@ -2187,11 +2731,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setIntBegin(0);
             infotiersPayants = generateDataClient(findClientById(mvtTransaction.getOrganisme()));
             imp.setTitle("");
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.REGLEMENT_DIFFERE, idDossier,
+                    dossierReglement.getDtCREATED());
             imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummary(dossierReglement, mvtTransaction),
                     Collections.emptyList(), fileBarecode);
             for (int i = 0; i < numbretiket; i++) {
                 imp.printTicketVente(1);
             }
+            tracerEdition(rest.service.ticket.EditionTicket.REGLEMENT_DIFFERE, idDossier, duplicata);
             json.put("success", true);
         } catch (Exception e) {
             journaliserEchec(null, e);
@@ -2412,6 +2959,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOperation(oTPreenregistrement.getDtUPDATED());
             imp.setIntBegin(0);
             imp.setTitle("Ticket N° " + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.DEPOT,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             if (datas.size() <= counter) {
                 imp.buildTicket(datas, infoSellers, Collections.emptyList(),
                         generateDataSummaryDepot(oTPreenregistrement, mvtTransaction),
@@ -2464,6 +3013,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
 
             }
+            tracerEdition(rest.service.ticket.EditionTicket.DEPOT, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
         } catch (Exception e) {
             journaliserEchec(null, e);
@@ -2546,6 +3097,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOperation(oTPreenregistrement.getDtUPDATED());
             imp.setIntBegin(0);
             imp.setTitle("Ticket N° " + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.DEPOT,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             List<String> generateDataSummarys = generateDataSummaryDepot(oTPreenregistrement);
             List<String> commentaires = generateCommentaire(oTPreenregistrement, mvtTransaction);
             if (datas.size() <= counter) {
@@ -2584,6 +3137,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 print(imp, oTPreenregistrement);
 
             }
+            tracerEdition(rest.service.ticket.EditionTicket.DEPOT, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
             afficheurWellComeMessage();
         } catch (Exception e) {
@@ -3151,7 +3706,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 break;
             default:
                 /* mobile money cree par l'officine, ou points fidelite : une ligne a son nom */
-                if (util.MobileMoney.est(typeReglement) || FideliteService.TYPE_REGLEMENT.equals(typeReglement)) {
+                if (util.MobileMoney.est(typeReglement) || FideliteService.TYPE_REGLEMENT.equals(typeReglement)
+                        || rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(typeReglement)) {
                     TicketZDTO.AutreMobile autre = ticket.autreMobile(typeReglement, b.getTypeReglement().getStrNAME());
                     autre.setVente(autre.getVente() + montant);
                 }
@@ -3287,7 +3843,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             default:
                 // Mode mobile money cree par l'officine (ou points fidelite) : une ligne a son nom.
                 if ((util.MobileMoney.est(b.getReglement().getLgTYPEREGLEMENTID())
-                        || FideliteService.TYPE_REGLEMENT.equals(b.getReglement().getLgTYPEREGLEMENTID()))
+                        || FideliteService.TYPE_REGLEMENT.equals(b.getReglement().getLgTYPEREGLEMENTID())
+                        || rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT
+                                .equals(b.getReglement().getLgTYPEREGLEMENTID()))
                         && !applyVenteReglementDetails(ticket, b, reglementsParVente)) {
                     TicketZDTO.AutreMobile autre = ticket.autreMobile(b.getReglement().getLgTYPEREGLEMENTID(),
                             b.getReglement().getStrNAME());
@@ -3376,6 +3934,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         return parVente;
     }
 
+    /** Ticket monnaie : le mouvement est-il du type donne (11 conservee, 12 remboursee) ? */
+    private static boolean estTypeMvt(TTypeMvtCaisse mvtCaisse, String type) {
+        return mvtCaisse != null && type.equals(mvtCaisse.getLgTYPEMVTCAISSEID());
+    }
+
     private boolean mvtIsReglement(TTypeMvtCaisse mvtCaisse) {
         return mvtCaisse.getLgTYPEMVTCAISSEID().equals(DateConverter.MVT_REGLE_TP)
                 || mvtCaisse.getLgTYPEMVTCAISSEID().equals(DateConverter.MVT_REGLE_DIFF);
@@ -3389,7 +3952,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             case DateConverter.MODE_ESP:
 
-                if (mvtIsReglement(mvtCaisse)) {
+                if (estTypeMvt(mvtCaisse, rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE)) {
+                    ticket.setTotalTicketMonnaieConserve(b.getMontant() + ticket.getTotalTicketMonnaieConserve());
+                } else if (mvtIsReglement(mvtCaisse)) {
                     ticket.setTotalReglementEsp(b.getMontant() + ticket.getTotalReglementEsp());
                 } else {
                     ticket.setTotalEntreeEsp(b.getMontant() + ticket.getTotalEntreeEsp());
@@ -3483,7 +4048,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         for (MvtTransaction b : list) {
             switch (b.getReglement().getLgTYPEREGLEMENTID()) {
             case DateConverter.MODE_ESP:
-                ticket.setTotalSortieEsp(ticket.getTotalSortieEsp() + b.getMontant());
+                if (estTypeMvt(b.gettTypeMvtCaisse(),
+                        rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_REMBOURSE)) {
+                    ticket.setTotalTicketMonnaieRembourse(ticket.getTotalTicketMonnaieRembourse() + b.getMontant());
+                } else {
+                    ticket.setTotalSortieEsp(ticket.getTotalSortieEsp() + b.getMontant());
+                }
                 break;
             case DateConverter.MODE_VIREMENT:
                 ticket.setTotalVirement(ticket.getTotalVirement() + b.getMontant());
@@ -3560,6 +4130,17 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
                     });
 
+        } else {
+            // Ticket monnaie (lot 2) : en « ventes seules », la monnaie conservee a la vente (type 11) est encaissee
+            // avec la vente ; les remboursements et les autres mouvements restent hors de ce Z.
+            ticketZEntreesData(params).stream()
+                    .filter(t -> estTypeMvt(t.gettTypeMvtCaisse(),
+                            rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE))
+                    .collect(Collectors.groupingBy(MvtTransaction::getCaisse)).forEach((user, trans) -> {
+                        TicketZDTO userData = addUserInfo(user);
+                        computeReglementTicketZDataByUser(userData, trans);
+                        tickes.add(userData);
+                    });
         }
 
         List<MvtTransaction> ventes = ticketZVenteData(params);
@@ -3610,7 +4191,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         for (TicketZDTO v : tickets) {
             long totalEspUser = (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp()
-                    + v.getTotalSortieEsp());
+                    + v.getTotalSortieEsp() + v.especesTicketMonnaie());
 
             lstData.add("RECAPITULATIF DE CAISSE: " + v.getUser() + " ; ; ; ;1;0");
             lstData.add(" ; ".repeat(6));
@@ -3630,6 +4211,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             }
             if (v.getTotalSortieEsp() != 0) {
                 lstData.add("Espèce Sortie:;" + NumberUtils.formatLongToString(v.getTotalSortieEsp()) + BREAK_LINE);
+            }
+            if (v.getTotalTicketMonnaieConserve() != 0) {
+                lstData.add(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_CONSERVE + ":;"
+                        + NumberUtils.formatLongToString(v.getTotalTicketMonnaieConserve()) + BREAK_LINE);
+            }
+            if (v.getTotalTicketMonnaieRembourse() != 0) {
+                lstData.add(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_REMBOURSE + ":;"
+                        + NumberUtils.formatLongToString(v.getTotalTicketMonnaieRembourse()) + BREAK_LINE);
             }
             if (v.getDiffere() != 0) {
                 lstData.add("Différé:;" + NumberUtils.formatLongToString(v.getDiffere()) + BREAK_LINE);
@@ -3807,7 +4396,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         long montantDjamo = 0;
         Map<String, Long> totauxAutresMobiles = totauxAutresMobiles(tickets);
         for (TicketZDTO v : tickets) {
-            totalEsp += (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp() + v.getTotalSortieEsp());
+            totalEsp += (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp() + v.getTotalSortieEsp()
+                    + v.especesTicketMonnaie());
 
             totalCredit += (v.getTotalCredit() + v.getTotalEntreeCredit() + v.getTotalReglementCredit()
                     + v.getTotalSortieCredit());
@@ -4076,7 +4666,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             List<ModePaymentAmount> modePaymentAmounts = new ArrayList<>();
             List<ModePaymentAmount> totaux = new ArrayList<>();
             long totalEspUser = (v.getTotalEsp() + v.getTotalEntreeEsp() + v.getTotalReglementEsp()
-                    + v.getTotalSortieEsp());
+                    + v.getTotalSortieEsp() + v.especesTicketMonnaie());
             totalEsp += totalEspUser;
             totalCredit += (v.getTotalCredit() + v.getTotalEntreeCredit() + v.getTotalReglementCredit()
                     + v.getTotalSortieCredit());
@@ -4121,6 +4711,16 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 ModePaymentAmount modePaymentAmount = new ModePaymentAmount("Espèce Sortie",
                         NumberUtils.formatLongToString(v.getTotalSortieEsp()));
                 modePaymentAmounts.add(modePaymentAmount);
+            }
+            if (v.getTotalTicketMonnaieConserve() != 0) {
+                modePaymentAmounts
+                        .add(new ModePaymentAmount(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_CONSERVE,
+                                NumberUtils.formatLongToString(v.getTotalTicketMonnaieConserve())));
+            }
+            if (v.getTotalTicketMonnaieRembourse() != 0) {
+                modePaymentAmounts
+                        .add(new ModePaymentAmount(rest.service.ticketmonnaie.TicketMonnaieRegles.LIBELLE_REMBOURSE,
+                                NumberUtils.formatLongToString(v.getTotalTicketMonnaieRembourse())));
             }
 
             if (v.getMontantOrange() != 0) {
@@ -4436,11 +5036,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TFacture facture = dossierReglement.getLgFACTUREID();
             List<String> infotiersPayants = generateDataTiersPayant(facture.getTiersPayant());
             imp.setTitle("Règlement de la facture N°" + facture.getStrCODEFACTURE());
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.REGLEMENT_FACTURE,
+                    lgDossierReglementId, dossierReglement.getDtCREATED());
             imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummary(dossierReglement, mvtTransaction),
                     Collections.emptyList(), null);
             for (int i = 0; i < numbretiket; i++) {
                 imp.printTicketVente(1);
             }
+            tracerEdition(rest.service.ticket.EditionTicket.REGLEMENT_FACTURE, lgDossierReglementId, duplicata);
             json.put("success", true);
 
         } catch (Exception e) {

@@ -2454,17 +2454,10 @@ public class SuggestionImpl implements SuggestionService {
         List<Tuple> detailses = getSuggestionDetail(suggestionId);
         List<ArticleCsvDTO> articleCsvs = new ArrayList<>();
         detailses.forEach(t -> {
-            String parentCip = t.get("parentCip", String.class);
-            String codeCip = t.get("codeEan", String.class);
-            String grossisteCip = t.get("grossisteCip", String.class);
             int quantite = t.get("quantite", Integer.class);
-            if (StringUtils.isBlank(codeCip)) {
-                if (StringUtils.isNotBlank(grossisteCip)) {
-                    codeCip = grossisteCip;
-                } else {
-                    codeCip = parentCip;
-                }
-            }
+            /* regle partagee avec la liste des articles vendus, « format commande » (plan du 03/12, point 18) */
+            String codeCip = FormatCommande.code(t.get("codeEan", String.class), t.get("grossisteCip", String.class),
+                    t.get("parentCip", String.class));
             articleCsvs.add(new ArticleCsvDTO(codeCip, quantite));
         });
         return articleCsvs;
@@ -2549,6 +2542,18 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public int compterANettoyer(String suggestionId, TUser tUser) {
+        /*
+         * Plan du 03/12, points 8 et 17 : la question « Nettoyer la suggestion ? » ne vaut que pour une suggestion
+         * automatique ; une suggestion creee par l'utilisateur n'est jamais proposee. Le statut ne suffit pas (toute
+         * suggestion ouverte passe en « pending », voir setToPending) : l'origine est gardee dans str_ORIGINE, posee a
+         * la creation par le declencheur de V8.1.5.
+         */
+        List<?> origine = em
+                .createNativeQuery("SELECT str_ORIGINE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, suggestionId).getResultList();
+        if (origine.isEmpty() || !"AUTO".equals(origine.get(0))) {
+            return 0;
+        }
         return supprimerLigneSuggestion(suggestionId, tUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).size();
     }
 

@@ -329,10 +329,11 @@ public class FileFormaManager extends HttpServlet {
                     int ligne = buildOrderDetailTedisRecord(order, cSVRecord);
                     i += ligne;
                     if (ligne == 0) {
+                        /* plan du 03/12, point 4 : un taux illisible laisse la TVA vide (il bloquait l'import) */
                         items.add(new OrderItem(Integer.parseInt(cSVRecord.get(0)), cSVRecord.get(1),
                                 new BigDecimal(cSVRecord.get(2)).intValue(),
-                                new BigDecimal(cSVRecord.get(3)).intValue(), Double.parseDouble(cSVRecord.get(4)),
-                                new BigDecimal(cSVRecord.get(5)).intValue()));
+                                new BigDecimal(cSVRecord.get(3)).intValue(), TvaImport.taux(cSVRecord.get(4)),
+                                new BigDecimal(cSVRecord.get(5)).intValue()).tauxBrut(cSVRecord.get(4)));
                     }
 
                     if ((count % 20) == 0) {
@@ -355,7 +356,8 @@ public class FileFormaManager extends HttpServlet {
                     if (ligne == 0) {
                         items.add(new OrderItem(Integer.parseInt(cSVRecord.get(0)), cSVRecord.get(1),
                                 Integer.parseInt(cSVRecord.get(2)), Integer.valueOf(cSVRecord.get(3)),
-                                Double.parseDouble(cSVRecord.get(4)), Integer.parseInt(cSVRecord.get(5))).ug(0)
+                                TvaImport.taux(cSVRecord.get(4)), Integer.parseInt(cSVRecord.get(5))).ug(0)
+                                        .tauxBrut(cSVRecord.get(4))
                                         .setDatePeremption(DateUtil.convertStringToDate(cSVRecord.get(7))));
                     }
 
@@ -388,8 +390,9 @@ public class FileFormaManager extends HttpServlet {
                     i += ligne;
                     if (ligne == 0) {
                         OrderItem orderItem = new OrderItem().refBl(cSVRecord.get(8)).cip(cSVRecord.get(2))
-                                .libelle(cSVRecord.get(1)).tva(Double.valueOf(cSVRecord.get(5)))
-                                .cmdeL(Integer.valueOf(cSVRecord.get(6))).ligne(Integer.valueOf(cSVRecord.get(0)))
+                                .libelle(cSVRecord.get(1)).tva(TvaImport.taux(cSVRecord.get(5)))
+                                .tauxBrut(cSVRecord.get(5)).cmdeL(Integer.valueOf(cSVRecord.get(6)))
+                                .ligne(Integer.valueOf(cSVRecord.get(0)))
                                 .prixUn(Double.valueOf(cSVRecord.get(4)).intValue())
                                 .cmde(Integer.valueOf(cSVRecord.get(7)))// c'est valeur n'est pas explique a cette
                                 // date19/12/2020
@@ -678,6 +681,8 @@ public class FileFormaManager extends HttpServlet {
     }
 
     private void buildOrderItemFromLaborexRecord(CSVRecord cSVRecord) {
+        /* plan du 03/12, point 4 : colonne L (TVA) ; absente ou illisible, la TVA reste vide */
+        String tauxLaborex = cSVRecord.size() > 11 ? cSVRecord.get(11) : null;
 
         // String etablissement, String facture, Integer ligne, String cip, String libelle, Integer cmde, int ug,
         // Integer cmdeL,
@@ -687,12 +692,13 @@ public class FileFormaManager extends HttpServlet {
         items.add(new OrderItem(cSVRecord.get(0), cSVRecord.get(1), Integer.valueOf(cSVRecord.get(2)), cSVRecord.get(3),
                 cSVRecord.get(4), Integer.valueOf(cSVRecord.get(5)), Integer.parseInt(cSVRecord.get(6)),
                 Integer.valueOf(cSVRecord.get(7)), Double.valueOf(cSVRecord.get(8)), Double.valueOf(cSVRecord.get(9)),
-                cSVRecord.get(10), Double.valueOf(cSVRecord.get(11)))
-                        .prixAchat(Double.valueOf(cSVRecord.get(8)).intValue()));
+                cSVRecord.get(10), TvaImport.taux(tauxLaborex)).prixAchat(Double.valueOf(cSVRecord.get(8)).intValue())
+                        .tauxBrut(tauxLaborex));
     }
 
     private javax.json.JsonArray buildItemsJsonArray(List<OrderItem> list) {
         JsonArrayBuilder arrayBuilder = Json.createArrayBuilder();
+        java.util.Map<Integer, String> tableTva = TvaImport.table(em);
         for (OrderItem item : list) {
             JsonObjectBuilder obj = Json.createObjectBuilder();
             obj.add("cip", item.getCip() != null ? item.getCip() : "");
@@ -702,7 +708,21 @@ public class FileFormaManager extends HttpServlet {
             obj.add("prixAchat", item.getPrixAchat() != null ? item.getPrixAchat() : 0);
             obj.add("prixUn", item.getPrixUn() != null ? item.getPrixUn() : 0);
             obj.add("ug", item.getUg() != null ? item.getUg() : 0);
-            obj.add("tva", item.getTva() != null ? item.getTva() : 0.0);
+            /*
+             * plan du 03/12, point 4 : taux du fichier et code TVA de meme valeur ; vides si le taux est inconnu (avant
+             * : 0, soit « TVA 0 » propose a la creation du produit)
+             */
+            if (item.getTva() != null) {
+                obj.add("tva", item.getTva());
+            } else {
+                obj.addNull("tva");
+            }
+            String codeTva = TvaImport.codeTvaId(item.getTauxBrut(), tableTva);
+            if (codeTva != null) {
+                obj.add("codeTvaId", codeTva);
+            } else {
+                obj.addNull("codeTvaId");
+            }
             obj.add("facture", item.getFacture() != null ? item.getFacture() : "");
             obj.add("ligne", item.getLigne() != null ? item.getLigne() : 0);
             arrayBuilder.add(obj);

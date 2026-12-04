@@ -406,6 +406,96 @@ public class FicheArticleRessource {
      * Demande du 02/12 : a la creation, articles actifs au nom ou au CIP semblable (information ; la creation demande
      * confirmation dans le bouton). Lecture seule, appelee pendant la saisie.
      */
+    /**
+     * Plan du 03/12, point 6 : import initial des articles depuis la fiche article (memes modes et meme traitement que
+     * l'ancien service webservices/sm_user/migration, sous le meme droit P_BTN_IMPORT_ARTICLE), avec le grossiste
+     * choisi : obligatoire pour basculement, installation et fusions, il devient le grossiste principal des produits
+     * crees. Multipart : str_TYPE_TRANSACTION_IMPORT, lg_GROSSISTE_ID, str_FILE. Reponse texte (envoi de fichier ExtJS
+     * par cadre cache) : { success: "1" | "0", errors: message }.
+     */
+    @POST
+    @Path("import-initial")
+    @Consumes(javax.ws.rs.core.MediaType.MULTIPART_FORM_DATA)
+    @Produces(javax.ws.rs.core.MediaType.TEXT_HTML)
+    public Response importInitial() {
+        HttpSession hs = servletRequest.getSession();
+        TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
+        if (tu == null) {
+            return reponseImport(false, Constant.DECONNECTED_MESSAGE);
+        }
+        @SuppressWarnings("unchecked")
+        List<dal.TPrivilege> privileges = (List<dal.TPrivilege>) hs.getAttribute(commonparameter.USER_LIST_PRIVILEGE);
+        if (privileges == null
+                || !util.DateConverter.hasAuthorityByName(privileges, util.Constant.P_BTN_IMPORT_ARTICLE)) {
+            return reponseImport(false, "Vous n'avez pas le privilège requis pour importer des articles");
+        }
+        String mode = null;
+        String grossiste = null;
+        org.apache.commons.fileupload.FileItem fichier = null;
+        try {
+            for (org.apache.commons.fileupload.FileItem item : new org.apache.commons.fileupload.servlet.ServletFileUpload(
+                    new org.apache.commons.fileupload.disk.DiskFileItemFactory()).parseRequest(servletRequest)) {
+                if (item.isFormField() && "str_TYPE_TRANSACTION_IMPORT".equals(item.getFieldName())) {
+                    mode = item.getString("UTF-8").trim();
+                } else if (item.isFormField() && "lg_GROSSISTE_ID".equals(item.getFieldName())) {
+                    grossiste = org.apache.commons.lang3.StringUtils.trimToNull(item.getString("UTF-8"));
+                } else if (!item.isFormField() && "str_FILE".equals(item.getFieldName())) {
+                    fichier = item;
+                }
+            }
+        } catch (Exception e) {
+            return reponseImport(false, "Lecture du fichier impossible.");
+        }
+        if (mode == null || mode.isEmpty()) {
+            return reponseImport(false, "Choisissez le type d'action.");
+        }
+        if (fichier == null || fichier.getName() == null || fichier.getName().lastIndexOf('.') < 0) {
+            return reponseImport(false, "Choisissez un fichier EXCEL ou CSV.");
+        }
+        String nom = new java.io.File(fichier.getName()).getName();
+        String extension = nom.substring(nom.lastIndexOf('.'));
+        if (!(".csv".equalsIgnoreCase(extension) || ".xls".equalsIgnoreCase(extension)
+                || ".xlsx".equalsIgnoreCase(extension))) {
+            return reponseImport(false, "Le fichier doit être au format CSV, XLS ou XLSX.");
+        }
+        dal.dataManager donnees = new dal.dataManager();
+        donnees.initEntityManager();
+        if (util.ImportInitialGrossiste.exige(mode)) {
+            dal.TGrossiste g = grossiste == null ? null : donnees.getEm().find(dal.TGrossiste.class, grossiste);
+            if (g == null || !commonparameter.statut_enable.equals(g.getStrSTATUT())) {
+                return reponseImport(false,
+                        "Choisissez le grossiste : il devient le grossiste principal des produits importés.");
+            }
+        } else {
+            grossiste = null; // mise a jour UBIPHARM, DCI : le grossiste n'intervient pas
+        }
+        try {
+            toolkits.utils.jdom.InitRessource();
+            java.io.File dossier = new java.io.File(toolkits.utils.jdom.path_file_generate_absolute_imported + "csv/");
+            if (!dossier.isDirectory() && !dossier.mkdirs()) {
+                return reponseImport(false, "Dossier d'import introuvable.");
+            }
+            java.io.File copie = new java.io.File(dossier, nom);
+            fichier.write(copie);
+            TUser user = donnees.getEm().find(TUser.class, tu.getLgUSERID());
+            bll.migration.MigrationManager migration = new bll.migration.MigrationManager(donnees, user);
+            migration.ImportDataToDataBase(bll.common.Parameter.TABLE_FAMILLE, copie.getAbsolutePath(), extension, mode,
+                    grossiste);
+            return reponseImport(commonparameter.PROCESS_SUCCESS.equals(migration.getMessage()),
+                    migration.getDetailmessage());
+        } catch (Exception e) {
+            java.util.logging.Logger.getLogger(FicheArticleRessource.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "import initial des articles", e);
+            return reponseImport(false, "Erreur lors de l'importation du fichier.");
+        }
+    }
+
+    private static Response reponseImport(boolean succes, String message) {
+        return Response.ok(new JSONObject().put("success", succes ? "1" : "0")
+                .put("errors", message == null ? "" : message).toString())
+                .type(javax.ws.rs.core.MediaType.TEXT_HTML + ";charset=UTF-8").build();
+    }
+
     @GET
     @Path("semblables")
     public Response semblables(@QueryParam("cip") String cip, @QueryParam("nom") String nom) throws JSONException {

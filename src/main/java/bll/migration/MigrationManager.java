@@ -51,9 +51,19 @@ public class MigrationManager extends bll.bllBase {
     // importation de données
     public boolean ImportDataToDataBase(String table_name, String filename, String extension,
             String str_TYPE_TRANSACTION) {
+        return ImportDataToDataBase(table_name, filename, extension, str_TYPE_TRANSACTION, null);
+    }
+
+    /**
+     * Plan du 03/12, point 6 : meme import, avec le grossiste choisi a l'ecran (articles) ; il devient le grossiste
+     * principal des produits crees. Null : comportement d'avant.
+     */
+    public boolean ImportDataToDataBase(String table_name, String filename, String extension,
+            String str_TYPE_TRANSACTION, String grossisteImportInitial) {
         boolean result = false;
         List<String> lstString = new ArrayList<>();
         familleManagement OfamilleManagement = new familleManagement(this.getOdataManager(), this.getOTUser());
+        OfamilleManagement.setGrossisteImportInitial(grossisteImportInitial);
         tierspayantManagement OtierspayantManagement = new tierspayantManagement(this.getOdataManager(),
                 this.getOTUser());
         clientManagement OclientManagement = new clientManagement(this.getOdataManager(), this.getOTUser());

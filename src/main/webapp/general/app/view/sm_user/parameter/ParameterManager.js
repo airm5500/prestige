@@ -6,6 +6,12 @@ var url_rest_data_parametre = '../api/v1/app-params/liste';
 var url_rest_toggle_parametre = '../api/v1/app-params/toggle';
 // types proposes dans le filtre : deduits cote serveur des parametres reellement visibles par le profil
 var url_rest_data_parametre_types = '../api/v1/app-params/types';
+// retour du 03/12 : un nombre (plafond, nombre de tickets, duree, seuil, mesure) qui vaut 0 ou 1 n'est pas un
+// interrupteur ; il se saisit au crayon. La regle est cote serveur (util.ParametresNumeriques) : la liste porte
+// « numerique » pour chaque ligne, et le serveur refuse aussi la bascule.
+var estParametreNumerique = function (rec) {
+    return !!(rec && rec.get('numerique'));
+};
 
 var Me;
 
@@ -206,7 +212,7 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
                     align: 'center',
                     renderer: function (value, meta, rec) {
                         var v = rec.get('str_VALUE');
-                        if (v !== '0' && v !== '1') {
+                        if ((v !== '0' && v !== '1') || estParametreNumerique(rec)) {
                             return '';
                         }
                         var on = (v === '1');
@@ -593,7 +599,7 @@ Ext.define('testextjs.view.sm_user.parameter.ParameterManager', {
             return;
         }
         var valeur = rec.get('str_VALUE');
-        if (valeur !== '0' && valeur !== '1') {
+        if ((valeur !== '0' && valeur !== '1') || estParametreNumerique(rec)) {
             return;
         }
         var nouvelleValeur = (valeur === '1') ? '0' : '1';

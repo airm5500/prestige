@@ -218,6 +218,8 @@ public class ErpServiceImpl implements ErpService {
                             caComptant.setTotMobile(caComptant.getTotMobile() + e.getTotEsp());
                         } else if (FideliteService.TYPE_REGLEMENT.equals(e.getMode())) {
                             caComptant.setTotPointsFidelite(caComptant.getTotPointsFidelite() + e.getTotEsp());
+                        } else if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(e.getMode())) {
+                            caComptant.setTotTicketMonnaie(caComptant.getTotTicketMonnaie() + e.getTotEsp());
                         }
                         break;
                     }
@@ -302,6 +304,8 @@ public class ErpServiceImpl implements ErpService {
                         caComptant.ajouterMobile(typeReglement, libelleMode, montantPaye);
                     } else if (FideliteService.TYPE_REGLEMENT.equals(typeReglement)) {
                         caComptant.setTotPointsFidelite(caComptant.getTotPointsFidelite() + montantPaye);
+                    } else if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(typeReglement)) {
+                        caComptant.setTotTicketMonnaie(caComptant.getTotTicketMonnaie() + montantPaye);
                     }
                     break;
                 }

@@ -221,6 +221,9 @@ public interface SalesStatsService {
 
     byte[] exportArticlesVendusRecapExcel(SalesStatsParams params) throws IOException;
 
+    /** Plan du 03/12, point 18 : liste des articles vendus (recap) au format de l'export d'une suggestion. */
+    byte[] exportArticlesVendusRecapFormatCommande(SalesStatsParams params) throws IOException;
+
     JSONObject createInventaire(SalesStatsParams params);
 
     JSONObject createInventaireFromOneDevis(TUser u, String devisId) throws JSONException;

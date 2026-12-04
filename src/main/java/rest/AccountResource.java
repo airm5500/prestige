@@ -209,13 +209,36 @@ public class AccountResource {
                     bloque > 0 ? rest.securite.LimiteConnexion.message(bloque) : "Mot de passe actuel incorrect.")
                     .toString()).build();
         }
+        // relecture du 03/12 : essais limites par compte et par jour (refus « deja pris » et changements), sans remise
+        // a
+        // zero par un enregistrement reussi : on ne peut pas essayer les codes un a un pour trouver ceux des collegues
+        rest.securite.LimitePinCompte parJour = rest.securite.LimitePinCompte.instance();
+        String epuise = parJour.refus(tu.getLgUSERID());
+        if (epuise != null) {
+            return Response.ok().entity(json.put("message", epuise).toString()).build();
+        }
         String pin = d.getPin() == null ? null : d.getPin().trim();
         String refus = util.BadgePin.refusFormat(pin);
         if (refus != null) {
             return Response.ok().entity(json.put("message", refus).toString()).build();
         }
+        // retour du 03/12 : sans badge, le code PIN seul donne un accord ; il doit dire a qui il appartient. Un code
+        // deja pris est refuse, et compte comme un essai manque (pas de recherche des codes des autres)
+        if (rhBadgeService.pinPrisParAutre(tu.getLgUSERID(), pin)) {
+            parJour.pris(tu.getLgUSERID());
+            long bloque = limite.echec(cle, ip);
+            LOG.log(Level.INFO, "Code PIN du badge refuse (deja pris) pour {0}", tu.getStrLOGIN());
+            return Response.ok()
+                    .entity(json
+                            .put("message",
+                                    bloque > 0 ? rest.securite.LimiteConnexion.message(bloque)
+                                            : "Ce code PIN est déjà pris : choisissez-en un autre.")
+                            .toString())
+                    .build();
+        }
         limite.succes(cle, ip);
         rhBadgeService.definirPin(tu.getLgUSERID(), pin);
+        parJour.change(tu.getLgUSERID());
         LOG.log(Level.INFO, "Code PIN du badge defini par {0}", tu.getStrLOGIN());
         String date = rhBadgeService.pinDate(tu.getLgUSERID());
         return Response.ok().entity(json.put("success", true).put("date", date)

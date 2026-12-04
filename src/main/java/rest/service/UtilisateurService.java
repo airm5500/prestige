@@ -46,4 +46,18 @@ public interface UtilisateurService {
      * est deja lie a des operations (caisse, ventes...), au lieu de l'erreur de cle etrangere du flux historique.
      */
     JSONObject deleteUser(TUser connecte, String userId);
+
+    /**
+     * Plan du 04/12, point 7 : liste « Profil » de la fenetre « Ajouter Utilisateur ». Reprend a l'identique
+     * webservices/sm_user/role/ws_data.jsp (bll.userManagement.user.lstTRoles) : profils actifs, tri par designation,
+     * exclusions selon le profil actif de la personne connectee, meme pagination par start.
+     */
+    JSONObject listProfilsUtilisateur(TUser connecte, String search, int start);
+
+    /**
+     * Plan du 04/12, point 7 : liste « Lieu de travail ». Reprend a l'identique
+     * webservices/configmanagement/emplacement/ws_data.jsp (showAllOrOneEmplacementSansOfficine) : emplacements actifs
+     * hors officine (id 1), du type de depot demande, tri par nom, meme pagination par start.
+     */
+    JSONObject listLieuxTravail(String search, String typeDepotId, int start);
 }

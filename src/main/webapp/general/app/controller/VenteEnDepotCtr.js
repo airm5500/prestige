@@ -8466,14 +8466,18 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
         const difference = netTopay - especesSaisies;
         Ext.MessageBox.show({
             title: 'Avertissement',
-            width: 560,
-            msg: '⚠ Le montant de la vente est de <span style="font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(netTopay, '0,000.') + ' F</span>, vous avez saisi '
+            /* retour du 04/12 (point 6) : deux lignes lisibles, chacune d'un tenant (le « ? » restait seul sur une
+             * 3e ligne) ; la fenetre est assez large pour la plus longue, montants a 7 chiffres compris */
+            width: 680,
+            msg: '<div class="vp-avert-montant" style="white-space:nowrap;line-height:1.6;">'
+                    + '⚠ Le montant de la vente est de <span style="font-weight:900;font-size:1.05rem;">'
+                    + Ext.util.Format.number(netTopay, '0,000.') + '&nbsp;F</span>, vous avez saisi '
                     + '<span style="color:#C0392B;font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(especesSaisies, '0,000.') + ' F</span>.<br/>'
+                    + Ext.util.Format.number(especesSaisies, '0,000.') + '&nbsp;F</span>.</div>'
+                    + '<div class="vp-avert-montant" style="white-space:nowrap;line-height:1.6;">'
                     + 'Voulez-vous associer un autre mode de paiement pour la différence de '
                     + '<span style="font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(difference, '0,000.') + ' F</span> ?',
+                    + Ext.util.Format.number(difference, '0,000.') + '&nbsp;F</span>&nbsp;?</div>',
             buttons: Ext.MessageBox.YESNO,
             icon: Ext.MessageBox.WARNING,
             fn: function (buttonId) {

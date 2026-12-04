@@ -21,6 +21,32 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     statics: {
         /** Date forcee (tests) : AAAA-MM-JJ ; vide = aujourd'hui. */
         dateForcee: '',
+        /**
+         * Plan du 04/12, point 8 : largeurs (en colonnes, sur 12) des cartes dans l'ordre d'affichage -> largeurs sans
+         * zone vide. Une carte qui ne tient pas dans le reste de la ligne passe a la suivante et la derniere carte de la
+         * ligne s'elargit jusqu'au bord droit ; de meme pour la derniere ligne. Fonction pure (test de coherence).
+         */
+        comblerLargeurs: function (initiales) {
+            var largeurs = [], reste = 12, derniere = -1, i, n;
+            for (i = 0; i < initiales.length; i++) {
+                n = Math.max(1, Math.min(12, parseInt(initiales[i], 10) || 12));
+                if (n > reste && derniere >= 0) {
+                    largeurs[derniere] += reste;
+                    reste = 12;
+                }
+                largeurs.push(n);
+                reste -= n;
+                derniere = i;
+                if (reste === 0) {
+                    reste = 12;
+                    derniere = -1;
+                }
+            }
+            if (derniere >= 0) {
+                largeurs[derniere] += reste;
+            }
+            return largeurs;
+        },
         PREFERENCE: 'tableau-bord',
         MOIS: ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'],
         /** Tuiles : id, titre, icone, couleur. */
@@ -49,7 +75,8 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             {id: 'topmois', titre: 'Top 5 des ventes du mois', ico: 'fa-trophy', t: 't-bleu', l: 'l6'},
             /* Plan du 19/11, point 13 : produits qui apportent le plus de marge (memes chiffres que Marges > Analyse) */
             {id: 'topmarges', titre: 'Top 10 des marges du mois', ico: 'fa-coins', t: 't-vert', l: 'l6'},
-            {id: 'grossistes', titre: 'Achats par grossiste (mois)', ico: 'fa-truck-fast', t: 't-violet', l: 'l6'},
+            /* Plan du 04/12, point 8 : reduite (l6 -> l4) pour que les deux « Top 5 » du jour soient a cote d'elle */
+            {id: 'grossistes', titre: 'Achats par grossiste (mois)', ico: 'fa-truck-fast', t: 't-violet', l: 'l4'},
             {id: 'topca', titre: 'Top 5 du chiffre d\'affaires (jour)', ico: 'fa-chart-column', t: 't-vert', l: 'l4'},
             {id: 'topqte', titre: 'Top 5 des quantités vendues (jour)', ico: 'fa-arrow-down-wide-short', t: 't-cyan', l: 'l4'},
             {id: 'tva', titre: 'Ventes par taux de TVA (mois)', ico: 'fa-chart-pie', t: 't-rose', l: 'l4'},
@@ -84,6 +111,16 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     },
 
     /* ------------------------------------------------------------------ outils */
+
+    /**
+     * Plan du 04/12, point 8 : largeur disponible pour un graphique dans le corps d'une carte, marges interieures
+     * deduites. clientWidth - 8 les comptait : les courbes depassaient de 20 px et leurs 5 derniers pixels etaient
+     * coupes par le bord de la carte.
+     */
+    largeurUtile: function (c) {
+        var st = window.getComputedStyle(c);
+        return c.clientWidth - (parseFloat(st.paddingLeft) || 0) - (parseFloat(st.paddingRight) || 0);
+    },
 
     q: function (sel) {
         /* ecran ferme pendant un chargement ou un redimensionnement : plus rien a dessiner */
@@ -303,6 +340,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             }
             var el = document.createElement('div');
             el.className = 'tb-carte ' + d.t + ' ' + d.l;
+            el.setAttribute('data-l', d.l);
             el.setAttribute('draggable', 'true');
             el.setAttribute('data-id', id);
             el.setAttribute('data-nom', d.titre);
@@ -318,9 +356,32 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             }
         });
         me.majRetires();
+        me.comblerGrille();
         me.brancherGlisser();
         me.chargerTuiles();
     },
+
+    /**
+     * Plan du 04/12, point 8 : aucune zone vide dans la grille des cartes (12 colonnes). Chaque carte garde sa largeur
+     * (data-l) ; quand la suivante ne tient pas dans le reste de la ligne, ou en fin de grille, la derniere carte de la
+     * ligne s'elargit jusqu'au bord droit. Recalcule a la construction, apres un deplacement et apres un retrait.
+     */
+    comblerGrille: function () {
+        var zc = this.q('[data-tb="cartes"]');
+        if (!zc) {
+            return;
+        }
+        var cartes = Ext.Array.filter(Ext.Array.slice(zc.children), function (el) {
+            return el.hasAttribute('data-l');
+        });
+        var largeurs = testextjs.view.tableaubord.TableauBord.comblerLargeurs(Ext.Array.map(cartes, function (el) {
+            return parseInt(el.getAttribute('data-l').replace('l', ''), 10);
+        }));
+        Ext.each(cartes, function (el, i) {
+            el.className = el.className.replace(/(^|\s)l\d+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim() + ' l' + largeurs[i];
+        });
+    },
+
 
     /* ------------------------------------------------------------------ tuiles */
 
@@ -715,7 +776,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             c.innerHTML = '<div class="tb-attente">Aucune vente sur l\'année.</div>';
             return;
         }
-        var w = Math.max(c.clientWidth - 8, 320), h = 280, pg = 56, pd = 14, ph = 26, pb = 34;
+        var w = Math.max(this.largeurUtile(c), 320), h = 280, pg = 56, pd = 14, ph = 26, pb = 34;
         var pas = Math.max(1, Math.pow(10, Math.floor(Math.log10(Math.max.apply(null, vals) || 1))));
         var max = Math.ceil(Math.max.apply(null, vals) / pas) * pas || 1;
         var min = Math.max(0, Math.floor(Math.min.apply(null, vals) / pas) * pas - pas);
@@ -943,8 +1004,41 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     + (x.sortie ? 'tb-baisse' : 'tb-hausse') + '">' + me.fmt(x.montant) + '</td></tr>';
         }).join('') : '<tr><td colspan="2" class="tb-note">Aucun mouvement ce jour.</td></tr>')
                 + '<tr><td><b>Solde</b></td><td class="tb-n"><b>' + me.fmt(o.solde) + '</b></td></tr></table>'
-                + '<div class="tb-note" style="margin-top:6px">Hors ventes. Entrées en vert, sorties en rouge.' + (lienMenu ? ' Clic : écran des mouvements de caisse.' : '') + '</div>';
+                + '<div class="tb-note" style="margin-top:6px">Hors ventes. Entrées en vert, sorties en rouge.' + (lienMenu ? ' Clic : écran des mouvements de caisse.' : '') + '</div>'
+                + me.rapportTicketMonnaie(o.ticketMonnaie);
         c.innerHTML = html;
+    },
+
+    /* Retour du 03/12 : rapport du ticket monnaie du jour, sous les mouvements de caisse (memes chiffres que la base :
+     * encours de fin = debut + crees - utilises - rembourses - annules + corrections). Montre si le ticket monnaie est
+     * active ou s'il a un encours ou un mouvement ; clic : menu « Tickets monnaie » s'il est dans le menu. */
+    rapportTicketMonnaie: function (tm) {
+        var me = this;
+        if (!tm) {
+            return '';
+        }
+        var cles = ['crees', 'utilises', 'rembourses', 'annules', 'corrections'];
+        var bouge = Ext.Array.some(cles, function (k) {
+            return tm[k] && tm[k].nombre > 0;
+        });
+        if (!tm.actif && !bouge && !tm.encoursDebut && !tm.encoursFin) {
+            return '';
+        }
+        var lien = me.menu('ticketsmonnaie');
+        var attr = lien ? ' class="tb-clic" data-menu="ticketsmonnaie"' : '';
+        var ligne = function (k, libelle, classe) {
+            var x = tm[k] || {nombre: 0, montant: 0};
+            return '<tr' + attr + ' data-tm="' + k + '"><td>' + libelle + ' <span class="tb-note">(' + x.nombre + ')</span></td><td class="tb-n '
+                    + (x.nombre ? classe : '') + '">' + me.fmt(x.montant) + '</td></tr>';
+        };
+        return '<div class="tb-tm" style="margin-top:10px"><div class="vb-titre" style="font-weight:600;margin-bottom:4px">Ticket monnaie du jour</div>'
+                + '<table><tr><th>Tickets</th><th class="tb-n">Montant</th></tr>'
+                + '<tr' + attr + ' data-tm="encoursDebut"><td>Encours au début du jour</td><td class="tb-n">' + me.fmt(tm.encoursDebut) + '</td></tr>'
+                + ligne('crees', 'Créés', 'tb-hausse') + ligne('utilises', 'Utilisés en vente', 'tb-baisse')
+                + ligne('rembourses', 'Remboursés', 'tb-baisse') + ligne('annules', 'Annulés', 'tb-baisse')
+                + (tm.corrections && tm.corrections.nombre ? ligne('corrections', 'Corrections', '') : '')
+                + '<tr' + attr + ' data-tm="encoursFin"><td><b>Encours en fin de jour</b></td><td class="tb-n"><b>' + me.fmt(tm.encoursFin) + '</b></td></tr></table>'
+                + '<div class="tb-note" style="margin-top:6px">Monnaie gardée par les clients, toutes caisses.' + (lien ? ' Clic : écran « Tickets monnaie ».' : '') + '</div></div>';
     },
 
     /* --- alertes */
@@ -1258,7 +1352,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             max = Math.max(max, val(p, i), val(s, i));
         });
         max = max || 1;
-        var w = Math.max(c.clientWidth - 8, 360), h = 250, pg = 46, pd = 10, ph = 24, pb = 34;
+        var w = Math.max(this.largeurUtile(c), 360), h = 250, pg = 46, pd = 10, ph = 24, pb = 34;
         var bande = (w - pg - pd) / tranches.length, lb = Math.min(28, bande * 0.32);
         var Y = function (v) {
             return ph + (h - ph - pb) * (1 - v / max);
@@ -1717,6 +1811,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     });
                     if (src) {
                         src = null;
+                        me.comblerGrille();
                         me.memoriserOrdre();
                         me.tracerCourbe();
                     }
@@ -1837,6 +1932,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 me.prefs.retires = Ext.Array.unique((me.prefs.retires || []).concat([id]));
                 el.parentNode.removeChild(el);
                 me.majRetires();
+                me.comblerGrille();
                 me.enregistrerPreferences();
                 return;
             }

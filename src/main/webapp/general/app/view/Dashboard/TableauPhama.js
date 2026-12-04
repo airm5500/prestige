@@ -3,7 +3,7 @@
 Ext.define('testextjs.view.Dashboard.TableauPhama', {
     extend: 'Ext.tab.Panel',
     xtype: 'tableauPhama',
-    requires: ['testextjs.view.commun.ChampPeriode'],
+    requires: ['testextjs.view.commun.ChampPeriode', 'testextjs.view.Dashboard.EvolutionCa'],
     frame: true,
     width: '97%',
     height: 'auto',
@@ -159,6 +159,15 @@ Ext.define('testextjs.view.Dashboard.TableauPhama', {
                             text: 'Exporter en excel',
                             itemId: 'btnExcel',
                             scope: this
+                        }, {
+                            /* plan du 03/12, point 22 : courbe du CA de la semaine, calculee au clic seulement */
+                            text: '&Eacute;volution du CA',
+                            itemId: 'btnEvolutionCa',
+                            iconCls: 'chart',
+                            tooltip: 'CA net et clients par jour de la semaine, compar&eacute;s &agrave; la semaine pr&eacute;c&eacute;dente',
+                            handler: function () {
+                                Ext.create('testextjs.view.Dashboard.EvolutionCa').show();
+                            }
                         }
                     ]
                 },

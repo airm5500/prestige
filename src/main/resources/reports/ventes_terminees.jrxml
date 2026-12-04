@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Liste des ventes terminees, A4 paysage (demande du 04/12).
+
+  Memes ventes et memes filtres que l'ecran « Vente terminees » et que son export Excel
+  (SalesStatsRessource, ventestats/pdf) ; colonnes de l'ecran, client compris (client associe a une vente
+  au comptant ou client assure) ; le nom long passe a la ligne au lieu d'etre coupe. Totaux du montant et
+  du differe en bas.
+
+  Modele embarque dans le war (src/main/resources/reports) : ReportUtil le compile depuis le classpath
+  lorsqu'il n'est pas deploye dans le repertoire des rapports de l'officine. Rien a installer sur le poste.
+-->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="ventes_terminees" pageWidth="842" pageHeight="595" orientation="Landscape"
+              columnWidth="802" leftMargin="20" rightMargin="20" topMargin="20" bottomMargin="20"
+              whenNoDataType="AllSectionsNoDetail">
+    <parameter name="P_H_INSTITUTION" class="java.lang.String"/>
+    <parameter name="P_INSTITUTION_ADRESSE" class="java.lang.String"/>
+    <parameter name="P_H_CLT_INFOS" class="java.lang.String"/>
+    <parameter name="P_PERIODE" class="java.lang.String"/>
+    <parameter name="P_PRINTED_BY" class="java.lang.String"/>
+    <parameter name="P_FOOTER_RC" class="java.lang.String"/>
+
+    <field name="strREF" class="java.lang.String"/>
+    <field name="strTYPEVENTE" class="java.lang.String"/>
+    <field name="clientFullName" class="java.lang.String"/>
+    <field name="intPRICE" class="java.lang.Integer"/>
+    <field name="intPRICERESTE" class="java.lang.Integer"/>
+    <field name="dtUPDATED" class="java.lang.String"/>
+    <field name="heure" class="java.lang.String"/>
+    <field name="userVendeurName" class="java.lang.String"/>
+    <field name="userCaissierName" class="java.lang.String"/>
+    <field name="posteSaisie" class="java.lang.String"/>
+
+    <variable name="V_MONTANT" class="java.lang.Long" calculation="Sum">
+        <variableExpression><![CDATA[$F{intPRICE} == null ? 0L : $F{intPRICE}.longValue()]]></variableExpression>
+    </variable>
+    <variable name="V_DIFFERE" class="java.lang.Long" calculation="Sum">
+        <variableExpression><![CDATA[$F{intPRICERESTE} == null ? 0L : $F{intPRICERESTE}.longValue()]]></variableExpression>
+    </variable>
+
+    <title>
+        <band height="76" splitType="Stretch">
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="0" width="500" height="16"/>
+                <textElement><font size="12" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_H_INSTITUTION}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="16" width="600" height="12"/>
+                <textElement><font size="7"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_INSTITUTION_ADRESSE}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="602" y="0" width="200" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Imprimé le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date())]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="602" y="14" width="200" height="12"/>
+                <textElement textAlignment="Right"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA["Par : " + $P{P_PRINTED_BY}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="36" width="802" height="18"/>
+                <textElement textAlignment="Center"><font size="13" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_H_CLT_INFOS}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="56" width="802" height="14"/>
+                <textElement textAlignment="Center"><font size="9"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_PERIODE}]]></textFieldExpression>
+            </textField>
+        </band>
+    </title>
+
+    <columnHeader>
+        <band height="20" splitType="Stretch">
+            <frame>
+                <reportElement mode="Opaque" x="0" y="0" width="802" height="20" backcolor="#2E75B6"/>
+                <staticText>
+                    <reportElement x="1" y="0" width="86" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Référence]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="89" y="0" width="64" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Type]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="155" y="0" width="200" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Client]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="357" y="0" width="70" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Right" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Montant]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="429" y="0" width="62" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Right" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Différé]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="493" y="0" width="88" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Center" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Date]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="583" y="0" width="86" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Vendeur]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="671" y="0" width="86" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Caissier]]></text>
+                </staticText>
+                <staticText>
+                    <reportElement x="759" y="0" width="43" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8" isBold="true"/></textElement>
+                    <text><![CDATA[Poste]]></text>
+                </staticText>
+            </frame>
+        </band>
+    </columnHeader>
+
+    <detail>
+        <!-- une vente n'est jamais coupee entre deux pages (nom de client long sur deux lignes en bas de page) -->
+        <band height="16" splitType="Prevent">
+            <line>
+                <reportElement positionType="FixRelativeToBottom" x="0" y="15" width="802" height="1" forecolor="#D9D9D9"/>
+            </line>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement key="strREF" stretchType="RelativeToTallestObject" x="1" y="1" width="86" height="13"/>
+                <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{strREF}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement key="strTYPEVENTE" stretchType="RelativeToTallestObject" x="89" y="1" width="64" height="13"/>
+                <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{strTYPEVENTE} == null ? "" : $F{strTYPEVENTE}.trim().replaceAll("\\bVNO\\b", "COMPTANT").replaceAll("\\bVO\\b", "ASSURANCE")]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement key="clientFullName" stretchType="RelativeToTallestObject" x="155" y="1" width="200" height="13"/>
+                <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{clientFullName}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" pattern="#,##0" isBlankWhenNull="true">
+                <reportElement key="intPRICE" stretchType="RelativeToTallestObject" x="357" y="1" width="70" height="13"/>
+                <textElement textAlignment="Right" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{intPRICE}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" pattern="#,##0" isBlankWhenNull="true">
+                <reportElement key="intPRICERESTE" stretchType="RelativeToTallestObject" x="429" y="1" width="62" height="13"/>
+                <textElement textAlignment="Right" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{intPRICERESTE}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement key="dtUPDATED" stretchType="RelativeToTallestObject" x="493" y="1" width="88" height="13"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[(($F{dtUPDATED} == null ? "" : $F{dtUPDATED}) + " " + ($F{heure} == null ? "" : $F{heure})).trim()]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement key="userVendeurName" stretchType="RelativeToTallestObject" x="583" y="1" width="86" height="13"/>
+                <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{userVendeurName}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement key="userCaissierName" stretchType="RelativeToTallestObject" x="671" y="1" width="86" height="13"/>
+                <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{userCaissierName}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true" isBlankWhenNull="true">
+                <reportElement key="posteSaisie" stretchType="RelativeToTallestObject" x="759" y="1" width="43" height="13"/>
+                <textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{posteSaisie}]]></textFieldExpression>
+            </textField>
+        </band>
+    </detail>
+
+    <pageFooter>
+        <band height="16">
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="2" width="600" height="12"/>
+                <textElement><font size="7"/></textElement>
+                <textFieldExpression><![CDATA[$P{P_FOOTER_RC}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="702" y="2" width="100" height="12"/>
+                <textElement textAlignment="Right"><font size="7"/></textElement>
+                <textFieldExpression><![CDATA["Page " + $V{PAGE_NUMBER}]]></textFieldExpression>
+            </textField>
+        </band>
+    </pageFooter>
+
+    <summary>
+        <band height="26">
+            <frame>
+                <reportElement mode="Opaque" x="0" y="4" width="802" height="20" backcolor="#2E75B6"/>
+                <textField>
+                    <reportElement x="4" y="0" width="340" height="20" forecolor="#FFFFFF"/>
+                    <textElement verticalAlignment="Middle"><font size="9" isBold="true"/></textElement>
+                    <textFieldExpression><![CDATA["TOTAL (" + $V{REPORT_COUNT} + " vente(s))"]]></textFieldExpression>
+                </textField>
+                <textField pattern="#,##0" isBlankWhenNull="true">
+                    <reportElement key="totalMontant" x="357" y="0" width="70" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Right" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement>
+                    <textFieldExpression><![CDATA[$V{V_MONTANT}]]></textFieldExpression>
+                </textField>
+                <textField pattern="#,##0" isBlankWhenNull="true">
+                    <reportElement key="totalDiffere" x="429" y="0" width="62" height="20" forecolor="#FFFFFF"/>
+                    <textElement textAlignment="Right" verticalAlignment="Middle"><font size="9" isBold="true"/></textElement>
+                    <textFieldExpression><![CDATA[$V{V_DIFFERE}]]></textFieldExpression>
+                </textField>
+            </frame>
+        </band>
+    </summary>
+
+</jasperReport>

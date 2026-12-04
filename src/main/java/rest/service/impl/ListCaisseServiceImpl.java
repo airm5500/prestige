@@ -499,6 +499,9 @@ public class ListCaisseServiceImpl implements ListCaisseService {
                         o.setMobile(o.getMobile() + montant);
                     } else if (FideliteService.TYPE_REGLEMENT.equals(reglement.getTypeReglementId())) {
                         o.setPointsFidelite(o.getPointsFidelite() + montant);
+                    } else if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT
+                            .equals(reglement.getTypeReglementId())) {
+                        o.setTicketMonnaie(o.getTicketMonnaie() + montant);
                     }
                     break;
                 }

@@ -317,20 +317,74 @@ public class SalesRessource {
 
     @POST
     @Path("add/vno")
-    public Response addVente(SalesParams params, @HeaderParam(X_CLIENT_REF) String clientRef) {
+    public Response addVente(SalesParams params, @HeaderParam(X_CLIENT_REF) String clientRef,
+            @QueryParam("lignes") boolean lignes, @QueryParam("start") int start, @QueryParam("limit") int limit,
+            @QueryParam("query") String query) {
 
         params.setStatut(params.isPrevente() ? Constant.STATUT_PENDING : Constant.STATUT_IS_PROGRESS);
         String json = creerVente(clientRef, () -> salesService.createPreVente(params));
-        return Response.ok().entity(json).build();
+        return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
     }
 
     @POST
     @Path("add/assurance")
-    public Response addVenteAssurance(SalesParams params, @HeaderParam(X_CLIENT_REF) String clientRef) {
+    public Response addVenteAssurance(SalesParams params, @HeaderParam(X_CLIENT_REF) String clientRef,
+            @QueryParam("lignes") boolean lignes, @QueryParam("start") int start, @QueryParam("limit") int limit,
+            @QueryParam("query") String query) {
 
         params.setStatut(params.isPrevente() ? Constant.STATUT_PENDING : Constant.STATUT_IS_PROGRESS);
         String json = creerVente(clientRef, () -> salesService.createPreVenteVo(params));
-        return Response.ok().entity(json).build();
+        return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
+    }
+
+    /**
+     * Demande du 02/12 (parametre VENTE_EFFET_CHARGEMENT a « mieux ») : l'ecran de vente demande, avec l'ajout, les
+     * lignes de la page qu'il affiche ; il met sa grille a jour sans second aller-retour (ni voile « En cours de
+     * chargement »). Sans {@code lignes=1} : reponse d'origine, inchangee.
+     */
+    static final class LignesDemandees {
+
+        boolean lignes;
+        int start;
+        int limit;
+        String query;
+
+        static LignesDemandees de(boolean lignes, int start, int limit, String query) {
+            LignesDemandees d = new LignesDemandees();
+            d.lignes = lignes;
+            d.start = start;
+            d.limit = limit;
+            d.query = query;
+            return d;
+        }
+    }
+
+    /**
+     * Joint a une reponse d'ajout reussie les lignes de la vente (meme lecture que {@code GET deatails}, meme page),
+     * sous {@code lignes} : {@code {total, data}}. Une lecture en echec n'empeche pas l'ajout : la cle est absente et
+     * l'ecran recharge sa grille comme avant.
+     */
+    String avecLignes(String reponse, LignesDemandees demande) {
+        if (demande == null || !demande.lignes) {
+            return reponse;
+        }
+        try {
+            JSONObject o = new JSONObject(reponse);
+            JSONObject data = o.optBoolean("success") ? o.optJSONObject("data") : null;
+            String venteId = data == null ? null : data.optString("lgPREENREGISTREMENTID", null);
+            if (venteId == null) {
+                return reponse;
+            }
+            QueryDTO body = new QueryDTO();
+            body.setStart(Math.max(0, demande.start));
+            body.setLimit(demande.limit > 0 ? demande.limit : 10);
+            body.setQuery(demande.query);
+            body.setVenteId(venteId);
+            o.put("lignes", salesService.detailsVente(body, false));
+            return o.toString();
+        } catch (RuntimeException e) { // JSONException comprise
+            return reponse;
+        }
     }
 
     /**
@@ -419,6 +473,9 @@ public class SalesRessource {
             return Response.ok().entity(new JSONObject().put("success", false).put("msg", refusPaiementMobile)
                     .put("codeError", 0).put("paiementMobile", true).toString()).build();
         }
+        if (clotureVenteParams != null) {
+            clotureVenteParams.setPosteAccord(servletRequest.getRemoteAddr());
+        }
         JSONObject json = cloturerEnMesurant("/api/v1/vente/cloturer/vno",
                 () -> salesService.updateVenteClotureComptant(clotureVenteParams));
         if (json.optBoolean("success", false)) {
@@ -487,6 +544,9 @@ public class SalesRessource {
             return refusDroit;
         }
 
+        if (clotureVenteParams != null) {
+            clotureVenteParams.setPosteAccord(servletRequest.getRemoteAddr());
+        }
         JSONObject json = cloturerEnMesurant("/api/v1/vente/cloturer/assurance",
                 () -> salesService.updateVenteClotureAssurance(clotureVenteParams));
         return Response.ok().entity(json.toString()).build();
@@ -675,7 +735,8 @@ public class SalesRessource {
 
     @POST
     @Path("add/item")
-    public Response addItemVente(SalesParams params) {
+    public Response addItemVente(SalesParams params, @QueryParam("lignes") boolean lignes,
+            @QueryParam("start") int start, @QueryParam("limit") int limit, @QueryParam("query") String query) {
         // Vente disparue ou deja cloturee, produit absent : le motif remonte a l'ecran au lieu d'une erreur 500
         // levee au fond du traitement (l'identifiant manquant partait chercher une vente inexistante).
         String motif = salesService.controleAjoutProduit(params);
@@ -683,7 +744,8 @@ public class SalesRessource {
             return Response.ok().entity(ResultFactory.getFailResult(motif)).build();
         }
         JSONObject json = salesService.addPreenregistrementItem(params);
-        return Response.ok().entity(json.toString()).build();
+        return Response.ok().entity(avecLignes(json.toString(), LignesDemandees.de(lignes, start, limit, query)))
+                .build();
     }
 
     @POST

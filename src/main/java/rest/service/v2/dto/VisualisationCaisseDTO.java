@@ -282,4 +282,15 @@ public class VisualisationCaisseDTO {
     public void setPointsFidelite(int pointsFidelite) {
         this.pointsFidelite = pointsFidelite;
     }
+
+    /** Lot 6 : part reglee par ticket monnaie (mode 21), hors especes. */
+    private int ticketMonnaie;
+
+    public int getTicketMonnaie() {
+        return ticketMonnaie;
+    }
+
+    public void setTicketMonnaie(int ticketMonnaie) {
+        this.ticketMonnaie = ticketMonnaie;
+    }
 }

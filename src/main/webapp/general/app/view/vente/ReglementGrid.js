@@ -110,7 +110,17 @@ Ext.define('testextjs.view.vente.ReglementGrid', {
                         {
                             text: 'Mode reglement',
                             flex: 1,
-                            dataIndex: 'libelle'
+                            dataIndex: 'libelle',
+                            /* Retour du 03/12 : le logo de chaque mode (resources/images/modes/<LIBELLE>.png)
+                             * devant son nom ; sans fichier, le nom reste seul. */
+                            renderer: function (v) {
+                                const nom = String(v || '').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                                return '<span style="display:inline-flex;align-items:center;gap:10px;">'
+                                        + (nom ? '<img class="vp-logo-mode" src="resources/images/modes/' + nom + '.png" alt=""'
+                                                + ' onerror="this.style.display=\'none\'" style="width:28px;height:28px;border-radius:50%;'
+                                                + 'background:#fff;object-fit:cover;"/>' : '')
+                                        + '<b>' + Ext.String.htmlEncode(v || '') + '</b></span>';
+                            }
                         },
 
                         {

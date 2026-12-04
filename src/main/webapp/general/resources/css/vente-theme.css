@@ -2885,7 +2885,10 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .tb-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .tb-grille { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }
 .tb-grille .l12 { grid-column: span 12; } .tb-grille .l8 { grid-column: span 8; } .tb-grille .l6 { grid-column: span 6; } .tb-grille .l4 { grid-column: span 4; }
-@media (max-width: 1200px) { .tb-grille .l8, .tb-grille .l6, .tb-grille .l4 { grid-column: span 12; } }
+/* Plan du 04/12, point 8 : largeurs donnees par comblerGrille (derniere carte d'une ligne elargie jusqu'au bord) */
+.tb-grille .l2 { grid-column: span 2; } .tb-grille .l3 { grid-column: span 3; } .tb-grille .l5 { grid-column: span 5; } .tb-grille .l7 { grid-column: span 7; }
+.tb-grille .l9 { grid-column: span 9; } .tb-grille .l10 { grid-column: span 10; } .tb-grille .l11 { grid-column: span 11; }
+@media (max-width: 1200px) { .tb-grille .l11, .tb-grille .l10, .tb-grille .l9, .tb-grille .l8, .tb-grille .l7, .tb-grille .l6, .tb-grille .l5, .tb-grille .l4, .tb-grille .l3, .tb-grille .l2 { grid-column: span 12; } }
 .tb-carte { background: #fff; border: 1px solid rgba(226,232,240,.9); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column;
     box-shadow: 0 10px 28px rgba(15,23,42,.07); }
 .tb-tete { padding: 11px 16px; font-weight: 800; font-size: 13.5px; color: #0f172a; display: flex; align-items: center; gap: 10px; min-height: 50px;
@@ -3055,7 +3058,7 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 
 /* L13 : pointage mobile (onglet RH) */
 .rh-bouton-ligne { cursor: pointer; font-weight: 600; padding: 2px 10px; border-radius: 10px; border: 1px solid; font-size: 11px; }
-.rh-bouton-retirer { color: #c0392b; border-color: #f1b8b0; background: #fdecea; } .rh-bouton-reactiver { color: #1e8449; border-color: #a9dfbf; background: #e9f7ef; }
+.rh-bouton-retirer { color: #c0392b; border-color: #f1b8b0; background: #fdecea; } .rh-bouton-reactiver { color: #1e8449; border-color: #a9dfbf; background: #e9f7ef; } .rh-bouton-autoriser { color: #1e8449; border-color: #a9dfbf; background: #e9f7ef; font-weight: 700; } /* plan du 03/12, point 21 */
 .rh-qr { text-align: center; }
 .rh-qr-image svg { width: 240px; height: 240px; display: block; margin: 0 auto; }
 .rh-qr-code { font: 700 28px/1.2 Consolas, monospace; letter-spacing: 6px; color: #1e3a5f; margin-top: 8px; }
@@ -3719,6 +3722,11 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
    l'ouverture de la suggestion (le bandeau dans la grille bloquait son defilement et sa pagination) */
 .sugg-nettoyage-texte { color: #7a4a00; font-weight: bold; font-size: 13px; line-height: 19px; background: #fff4e0;
   border: 1px solid #e0a03a; border-radius: 4px; padding: 8px 10px; }
+/* Plan du 03/12, point 7 : a l'entree en stock, la question des unites gratuites clignote */
+.ug-clignote { color: red; font-weight: bold; animation: ug-clignote 1s step-start infinite; }
+@keyframes ug-clignote { 50% { opacity: 0; } }
+/* Plan du 03/12, point 9c : montant TTC du bon (HT + TVA saisis), en bleu au bas de la creation du BL */
+.bl-ttc-champ .x-form-display-field { color: #0b4fb3 !important; font-weight: bold; font-size: 15px; }
 /* Plan du 21/11, point 7.2 : selecteur de periode unique « du → au » (testextjs.view.commun.ChampPeriode) */
 .champ-periode input { font-weight: 600; color: #1e3a5f; }
 .champ-periode-panneau { background: #fff; border: 1px solid #c9d6e3; border-radius: 8px; padding: 8px; }
@@ -3854,3 +3862,71 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
    utilisateur, poste, cause et bouton de reprise passent a la ligne */
 .vcs-ecran .vcs-retour .x-grid-cell-inner { white-space: normal; }
 .vcs-ecran .vcs-reprendre { white-space: normal; max-width: 100%; }
+
+/*
+ * Demande du 02/12 (VENTE_EFFET_CHARGEMENT a « simple » ou « mieux ») : attente discrete pendant l'ajout d'un produit
+ * ou la cloture, a la place de la boite « En cours de traitement » : le champ ou le bouton concerne palpite doucement.
+ */
+@keyframes vpAttente {
+    from { opacity: 1; }
+    to { opacity: .5; }
+}
+.vp-attente .x-form-field,
+.vp-attente.x-btn {
+    animation: vpAttente .6s ease-in-out infinite alternate;
+    cursor: progress !important;
+}
+
+/* ============================================================
+ * MENU VENTE : bouton « Nouvelle vente » (retour du 02/12)
+ * Plus grand et entoure du meme battement que les champs de
+ * l'ecran de vente (vp-bouton-beat), en continu. Selecteurs
+ * renforces : ils passent devant .ordo-btn-primaire de la barre.
+ * La barre laisse deborder le halo (sinon il est coupe).
+ * ============================================================ */
+.x-toolbar.mv-barre,
+.x-toolbar.mv-barre > .x-box-inner,
+.x-toolbar.mv-barre > .x-box-inner > .x-box-target {
+    overflow: visible !important;
+}
+
+.theme-liste .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente,
+.x-toolbar.mv-barre .x-btn.mv-nouvelle-vente {
+    border: 2px solid #0de9ca !important;
+    border-radius: 6px !important;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    animation: vp-bouton-beat 1.4s ease-out infinite;
+}
+
+.theme-liste .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente .x-btn-inner,
+.x-toolbar.mv-barre .x-btn.mv-nouvelle-vente .x-btn-inner {
+    font-size: 14px !important;
+    font-weight: 700 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .x-toolbar.mv-barre .x-btn.mv-nouvelle-vente {
+        animation: none;
+        box-shadow: 0 0 0 4px rgba(13, 233, 202, .55);
+    }
+}
+
+/* Retour du 03/12 (VENTE_EFFET_CHARGEMENT a « simple » ou « mieux ») : grille de la vente pendant une modification de
+ * ligne, liste des fiches articles pendant une recherche ou l'ouverture d'une fiche : les lignes palpitent doucement,
+ * sans voile qui cache la liste. */
+.vp-attente.x-grid .x-grid-body,
+.vp-attente-liste .x-grid-body {
+    animation: vpAttente .6s ease-in-out infinite alternate;
+    cursor: progress !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vp-attente .x-form-field,
+    .vp-attente.x-btn,
+    .vp-attente.x-grid .x-grid-body,
+    .vp-attente-liste .x-grid-body {
+        animation: none;
+        opacity: .7;
+    }
+}

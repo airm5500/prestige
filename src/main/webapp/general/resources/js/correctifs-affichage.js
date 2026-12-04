@@ -955,6 +955,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'info_officine', 'grossistemanager', 'smsfournisseur', 'dcimanager', 'tvastat', 'menunotification', 'rolemanager',
     // plan du 29/11 (point 8) : conteneur « Gestion DCI » (liste + mise a jour des produits)
     'dcionglets',
+    // plan du 03/12 (point 5) : menu « Grossiste », conteneur (liste + onglet « Mise à jour grossiste »)
+    'grossisteonglets',
     'myaccountmanager',
     // facturation
     'facturemanager', 'facturesubrogatoireother', 'groupeInvoices', 'factureprovisoire',
@@ -1003,6 +1005,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'suppressionsvente', 'delayed', 'tpventes', 'ordonnancier', 'suiviremise',
     // cahier du 24/11, point 2 : « Ventes en cours de saisie et saisies interrompues », « Journal des ventes en saisie »
     'ventesencourssaisie', 'journalsaisievente',
+    // ticket monnaie, lot 4 (analyse du 02/12/2026) : menu « Tickets monnaie » (SERVICE CLIENT)
+    'ticketsmonnaie',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
     'historiqueordonnancier',
     // retours des tests du 12/09 : ruptures PharmaML, cautions tiers payant
@@ -1069,6 +1073,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'ventemanager', 'venteannuler', 'suppressionsvente', 'ordonnancier',
     // cahier du 24/11, point 2 : ventes en saisie (suivi des postes, journal de preuve)
     'ventesencourssaisie', 'journalsaisievente',
+    // ticket monnaie, lot 4 (analyse du 02/12/2026) : menu « Tickets monnaie » (SERVICE CLIENT)
+    'ticketsmonnaie',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse
@@ -1111,6 +1117,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'info_officine', 'parametermanager', 'grossistemanager', 'smsfournisseur', 'dcimanager', 'cazonegeomanager', 'analyseFrequentationOffManager', 'gardemanager',
     // plan du 29/11 (point 8) : conteneur « Gestion DCI »
     'dcionglets',
+    // plan du 03/12 (point 5) : conteneur du menu « Grossiste » (onglet « Mise à jour grossiste »)
+    'grossisteonglets',
     'tvastat', 'margeproducts', 'abcmanager', 'feuilledematch', 'recap', 'usermanager', 'rolemanager', 'myaccountmanager',
     'menunotification', 'evolutionstock', 'stockmort', 'articlemvtgrid',
     // retours du 09/10 (5) : pointage des BL et avoirs ; (6) fidelite clients

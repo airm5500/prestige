@@ -100,7 +100,7 @@ function poser() {
     /* creation retardee (serveur charge) ; chaque creation est notee avec son en-tete X-Client-Ref */
     let retard = 0;
     const creations = [];
-    await ctx.route(/\/api\/v1\/vente\/add\/(vno|assurance)$/, async (r) => {
+    await ctx.route(/\/api\/v1\/vente\/add\/(vno|assurance)(\?.*)?$/, async (r) => {
       creations.push({ url: r.request().url().replace(/^.*\/vente\//, ''), ref: r.request().headers()['x-client-ref'] || null });
       if (retard) { await new Promise((f) => setTimeout(f, retard)); }
       r.continue();
@@ -118,6 +118,12 @@ function poser() {
       await p.evaluate(() => Ext.ComponentQuery.query('window').filter((w) => w.isVisible() && !w.isXType('messagebox')).forEach((w) => w.close()));
       await p.waitForTimeout(300);
       await vues.ouvrirMenu(p, 'SERVICE CLIENT', 'Ventes');
+      /* fenetre « Quitter la vente en cours ? » (voulue depuis le 25/11) : la vente du cas precedent, deja controlee,
+       * est mise en attente comme a la caisse (puis retiree par le nettoyage) */
+      const sortie = p.locator('#psv-choix-attente');
+      if (await sortie.waitFor({ state: 'visible', timeout: 3000 }).then(() => true).catch(() => false)) {
+        await sortie.click();
+      }
       await p.waitForFunction(() => Ext.ComponentQuery.query('cloturerventemanager #addBtn').some((x) => x.isVisible(true)), null, { timeout: 60000 });
       /* le menu de navigation reste parfois deplie sur la liste : un clic dans le bandeau le referme (comme test-scan-pendant-recherche) */
       await p.waitForTimeout(600);

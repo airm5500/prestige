@@ -61,4 +61,16 @@ class CachetFactureTest {
         assertEquals(40, CachetFacture.largeur(5));
         assertEquals(300, CachetFacture.largeur(900));
     }
+
+    /**
+     * Decision du 04/12 : la signature des factures (En-tete des factures, partie SIGNATURE) remplace le cachet du
+     * modele dynamique ; sans signature, rien ne change (le cachet, sinon « LE PHARMACIEN »).
+     */
+    @Test
+    void laSignatureRemplaceLeCachet() {
+        assertEquals(CachetFacture.BLOC_CACHET, CachetFacture.bloc(true, false));
+        assertEquals(CachetFacture.BLOC_TEXTE, CachetFacture.bloc(false, false));
+        assertEquals(CachetFacture.BLOC_AUCUN, CachetFacture.bloc(true, true));
+        assertEquals(CachetFacture.BLOC_TEXTE, CachetFacture.bloc(false, true));
+    }
 }

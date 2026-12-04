@@ -79,6 +79,11 @@
     if (moi.pointage.qr) { aide.push('scannez le QR code affiché à l\'officine'); }
     if (moi.pointage.gps) { aide.push('la position du téléphone est vérifiée'); }
     $('aidePointage').textContent = aide.length ? 'Au pointage : ' + aide.join(' ; ') + '.' : '';
+    /* plan du 03/12, point 21 : un téléphone pointe seulement une fois autorisé par l'officine */
+    var autorise = !moi.appareil || moi.appareil.autorise !== false;
+    $('attenteAppareil').hidden = autorise;
+    $('attenteAppareil').textContent = autorise ? '' : (moi.appareil.message || 'Téléphone en attente d’autorisation.');
+    Array.prototype.forEach.call(document.querySelectorAll('#cPointage [data-sens]'), function (bt) { bt.disabled = !autorise; });
     vue('vAccueil');
     if (moi.droits.pointage) { chargerPointages(); }
   }

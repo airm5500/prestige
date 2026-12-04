@@ -71,7 +71,7 @@ public class MobileRessource {
     @GET
     @Path("moi")
     public Response moi() {
-        return json(service.moi(utilisateur()));
+        return json(service.moi(utilisateur(), service.terminalDuJeton(jeton())));
     }
 
     /** {sens?: ENTREE|SORTIE, code?: QR scanne, latitude?, longitude?, precision?} */

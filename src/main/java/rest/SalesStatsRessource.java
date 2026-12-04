@@ -628,13 +628,9 @@ public class SalesStatsRessource {
             @QueryParam(value = "lgTypeVenteId") String lgTypeVenteId,
             @QueryParam(value = "modeReglementId") String modeReglementId, @QueryParam(value = "poste") String poste)
             throws Exception {
-        SalesStatsParams body = buildParams(0, EXPORT_VENTES_MAX, query, dtStart, dtEnd, hStart, hEnd, sansBon,
-                onlyAvoir, typeVenteId, nature, depotOnly, typeDepotId, depotId);
-        body.setAvoirStatut(avoirStatut);
-        body.setCaissierId(caissierId);
-        body.setLgTypeVenteId(lgTypeVenteId);
-        body.setModeReglementId(modeReglementId);
-        body.setPoste(poste);
+        SalesStatsParams body = paramsListeTerminees(query, dtStart, dtEnd, hStart, hEnd, sansBon, onlyAvoir,
+                typeVenteId, nature, depotOnly, typeDepotId, depotId, avoirStatut, caissierId, lgTypeVenteId,
+                modeReglementId, poste);
 
         List<commonTasks.dto.VenteDTO> ventes = salesService.getListTerminees(body);
         if (ventes.isEmpty()) {
@@ -679,6 +675,75 @@ public class SalesStatsRessource {
         String filename = (body.isOnlyAvoir() ? "avoirs_" : "ventes_terminees_")
                 + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd_MM_yyyy_H_mm_ss")) + ".xls";
         return Response.ok(data).header("Content-Disposition", "attachment; filename=\"" + filename + "\"").build();
+    }
+
+    /*
+     * Filtres de la liste des ventes terminees, communs a l'export Excel et a l'edition PDF : les deux fichiers
+     * reprennent EXACTEMENT ce que l'ecran affiche.
+     */
+    private SalesStatsParams paramsListeTerminees(String query, String dtStart, String dtEnd, String hStart,
+            String hEnd, boolean sansBon, boolean onlyAvoir, String typeVenteId, String nature, Boolean depotOnly,
+            String typeDepotId, String depotId, String avoirStatut, String caissierId, String lgTypeVenteId,
+            String modeReglementId, String poste) {
+        SalesStatsParams body = buildParams(0, EXPORT_VENTES_MAX, query, dtStart, dtEnd, hStart, hEnd, sansBon,
+                onlyAvoir, typeVenteId, nature, depotOnly, typeDepotId, depotId);
+        body.setAvoirStatut(avoirStatut);
+        body.setCaissierId(caissierId);
+        body.setLgTypeVenteId(lgTypeVenteId);
+        body.setModeReglementId(modeReglementId);
+        body.setPoste(poste);
+        return body;
+    }
+
+    /*
+     * Edition PDF de la liste des ventes terminees (demande du 04/12) : memes filtres et memes ventes que l'ecran et
+     * que l'export Excel ; colonnes de l'ecran, client compris ; totaux du montant et du differe. Modele
+     * ventes_terminees embarque dans le war (rien a installer sur le poste).
+     */
+    @GET
+    @Path("pdf")
+    public Response imprimerVentesTerminees(@QueryParam(value = "query") String query,
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "hStart") String hStart, @QueryParam(value = "hEnd") String hEnd,
+            @QueryParam(value = "sansBon") boolean sansBon, @QueryParam(value = "onlyAvoir") boolean onlyAvoir,
+            @QueryParam(value = "typeVenteId") String typeVenteId, @QueryParam(value = "nature") String nature,
+            @QueryParam(value = "depotOnly") Boolean depotOnly, @QueryParam(value = "typeDepotId") String typeDepotId,
+            @QueryParam(value = "depotId") String depotId, @QueryParam(value = "avoirStatut") String avoirStatut,
+            @QueryParam(value = "caissierId") String caissierId,
+            @QueryParam(value = "lgTypeVenteId") String lgTypeVenteId,
+            @QueryParam(value = "modeReglementId") String modeReglementId, @QueryParam(value = "poste") String poste) {
+        TUser user = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        SalesStatsParams body = paramsListeTerminees(query, dtStart, dtEnd, hStart, hEnd, sansBon, onlyAvoir,
+                typeVenteId, nature, depotOnly, typeDepotId, depotId, avoirStatut, caissierId, lgTypeVenteId,
+                modeReglementId, poste);
+        List<commonTasks.dto.VenteDTO> ventes = salesService.getListTerminees(body);
+        if (ventes.isEmpty()) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Aucune vente à imprimer").toString())
+                    .build();
+        }
+        java.util.Map<String, Object> parametres = reportUtil.officineData(user);
+        parametres.put("P_H_CLT_INFOS", titreExportVentes(body));
+        String compte = ventes.size() + " vente(s)";
+        if (ventes.size() >= EXPORT_VENTES_MAX) {
+            compte = "Liste tronquée aux " + EXPORT_VENTES_MAX
+                    + " premières ventes : affinez la période ou les filtres.";
+        }
+        parametres.put("P_PERIODE", compte);
+        String url = reportUtil.buildReport(parametres, "ventes_terminees", ventes, "ventes_terminees");
+        // buildReport rend l'URL meme quand l'edition a echoue : on verifie que le PDF a bien ete ecrit
+        if (!reportUtil.editionEcrite(url)) {
+            return Response.ok().entity(
+                    new JSONObject().put("success", false).put("msg", "L'édition n'a pas pu être générée").toString())
+                    .build();
+        }
+        return Response.ok().entity(new JSONObject().put("success", true).put("url", url).put("msg", url).toString())
+                .build();
     }
 
     private static String nonNul(String valeur) {
@@ -1581,6 +1646,28 @@ public class SalesStatsRessource {
         String filename = "article-vendus-recap_"
                 + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd_MM_yyyy_H_mm_ss")) + ".csv";
         return Response.ok(data, "text/csv; charset=UTF-8").encoding("UTF-8")
+                .header("content-disposition", "attachment; filename = " + filename).build();
+    }
+
+    /** Plan du 03/12, point 18 : « Exporter » > « Format commande » (fichier de l'export d'une suggestion). */
+    @GET
+    @Path("article-vendus-recap/format-commande")
+    @Produces(MediaType.APPLICATION_OCTET_STREAM)
+    public Response exportArticlesVendusRecapFormatCommande(@QueryParam(value = "dtStart") String dtStart,
+            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "hStart") String hStart,
+            @QueryParam(value = "hEnd") String hEnd, @QueryParam(value = "user") String user,
+            @QueryParam(value = "query") String query, @QueryParam(value = "typeTransaction") String typeTransaction,
+            @QueryParam(value = "nbre") int nbre, @QueryParam(value = "stock") Integer stock,
+            @QueryParam(value = "prixachatFiltre") String prixachatFiltre,
+            @QueryParam(value = "stockFiltre") String stockFiltre, @QueryParam(value = "rayonId") String rayonId,
+            @QueryParam(value = "grossisteId") String grossisteId, @QueryParam(value = "qteVendu") Integer qteVendu)
+            throws IOException {
+        byte[] data = salesService.exportArticlesVendusRecapFormatCommande(
+                buildSalesStatsParams(dtStart, dtEnd, hStart, hEnd, user, query, typeTransaction, nbre, 0, 0, stock,
+                        prixachatFiltre, stockFiltre, rayonId, qteVendu, null, grossisteId));
+        String filename = "Articles_vendus_PRESTIGE_du_"
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + ".csv";
+        return Response.ok(data, MediaType.APPLICATION_OCTET_STREAM)
                 .header("content-disposition", "attachment; filename = " + filename).build();
     }
 

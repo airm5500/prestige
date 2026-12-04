@@ -52,6 +52,8 @@ public class MobileClientRefService {
     public static final String TYPE_EMPREINTE = "EMPREINTE";
     /** demande 51 : pointage avec la session de l'application (v1/rh/moi/pointages) */
     public static final String TYPE_POINTAGE_SESSION = "POINTAGE_SESSION";
+    /** Plan du 03/12, point 21 : demande RH (permission, conge...) faite depuis l'application. */
+    public static final String TYPE_DEMANDE_RH = "DEMANDE_RH";
     /** demande 19 : mesures et ordonnances de la fiche client */
     public static final String TYPE_MESURES_CLIENT = "MESURES_CLIENT";
     public static final String TYPE_ORDONNANCE_CLIENT = "ORDONNANCE_CLIENT";

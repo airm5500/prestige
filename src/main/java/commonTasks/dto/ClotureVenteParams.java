@@ -276,6 +276,64 @@ public class ClotureVenteParams implements Serializable {
                 + ", natureVenteId=" + natureVenteId + '}';
     }
 
+    /*
+     * Ticket monnaie (lot 3) : monnaie reellement remise au client. Absent : la cloture fait exactement ce qu'elle
+     * faisait (application mobile, vente ordinaire). Present : le reste de la monnaie due devient un ticket. Retour du
+     * 03/12 : au-dela du plafond, le responsable approuve par son badge (contenu lu) et son code PIN si le parametre le
+     * demande, ou par son identifiant et son code PIN ; ni l'un ni l'autre n'entre dans toString ni dans un journal. Le
+     * poste est pose par le serveur (SalesRessource), jamais lu du poste.
+     */
+    private Integer monnaieRemiseEffective;
+    private String approbateurBadge;
+    private String approbateurPin;
+    private String posteAccord;
+
+    public Integer getMonnaieRemiseEffective() {
+        return monnaieRemiseEffective;
+    }
+
+    public void setMonnaieRemiseEffective(Integer monnaieRemiseEffective) {
+        this.monnaieRemiseEffective = monnaieRemiseEffective;
+    }
+
+    public String getApprobateurBadge() {
+        return approbateurBadge;
+    }
+
+    public void setApprobateurBadge(String approbateurBadge) {
+        this.approbateurBadge = approbateurBadge;
+    }
+
+    public String getApprobateurPin() {
+        return approbateurPin;
+    }
+
+    public void setApprobateurPin(String approbateurPin) {
+        this.approbateurPin = approbateurPin;
+    }
+
+    public String getPosteAccord() {
+        return posteAccord;
+    }
+
+    public void setPosteAccord(String posteAccord) {
+        this.posteAccord = posteAccord;
+    }
+
+    /*
+     * Ticket monnaie (lot 6) : numeros des tickets du client utilises en reglement, dans l'ordre ou ils sont debites ;
+     * le montant est celui de la ligne de reglement « Ticket monnaie » (mode 21). Absent : rien ne change.
+     */
+    private java.util.List<String> ticketsMonnaie;
+
+    public java.util.List<String> getTicketsMonnaie() {
+        return ticketsMonnaie;
+    }
+
+    public void setTicketsMonnaie(java.util.List<String> ticketsMonnaie) {
+        this.ticketsMonnaie = ticketsMonnaie;
+    }
+
     /* retours du 13/10 (point 11) : « Conseil » (facultatif) */
     private String userConseilId;
 

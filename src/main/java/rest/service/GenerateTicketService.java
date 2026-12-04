@@ -96,6 +96,26 @@ public interface GenerateTicketService {
     /** Idem pour une vente au comptant (tests de rapprochement des promotions, audit 05 PR-01). */
     List<rest.service.ticket.TicketDocument> apercuTicketVno(String id) throws JSONException;
 
+    /** Ticket monnaie, lot 5 : reimpression (DUPLICATA) du ticket monnaie remis a sa creation. */
+    JSONObject reimprimerTicketMonnaie(String numero) throws JSONException;
+
+    /** Plan du 04/12, point 2 : DUPLICATA du menu « Tickets monnaie » avec un nouveau code de controle. */
+    JSONObject reimprimerTicketMonnaie(String numero, boolean nouveauCode) throws JSONException;
+
+    /** Meme ticket, construit sans impression ni trace. */
+    List<rest.service.ticket.TicketDocument> apercuTicketMonnaie(String numero) throws JSONException;
+
+    /** Lot 5b : inventaire valide des tickets monnaie, relu tel qu'il a ete fige (identique a chaque impression). */
+    JSONObject imprimerInventaireTicketMonnaie(String inventaireId) throws JSONException;
+
+    List<rest.service.ticket.TicketDocument> apercuInventaireTicketMonnaie(String inventaireId) throws JSONException;
+
+    /** Ticket monnaie, lot 4 : justificatif d'un remboursement (ORIGINAL, puis DUPLICATA). */
+    JSONObject imprimerRemboursementTicketMonnaie(String mouvementId) throws JSONException;
+
+    /** Meme justificatif, construit sans impression ni trace (tests de rapprochement). */
+    List<rest.service.ticket.TicketDocument> apercuRemboursementTicketMonnaie(String mouvementId) throws JSONException;
+
     /**
      * Demande 63 : tickets d'une vente ({@code vno}, {@code vo}) ou d'une prevente ({@code prevente}), dans l'ordre
      * d'impression, construits comme la reimpression du poste, au modele et aux reglages de la largeur {@code papierMm}

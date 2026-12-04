@@ -646,10 +646,10 @@ function doEntreeStock(lg_BON_LIVRAISON_ID) {
         return;
     }
 
-    // Rappel prealable : les unites gratuites doivent avoir ete renseignees
+    // Rappel prealable : les unites gratuites doivent avoir ete renseignees (plan du 03/12, point 7 : le message clignote)
     Ext.Msg.show({
         title: 'Message',
-        msg: '<span style="color:red;font-weight:bold;">AVEZ-VOUS RENSEIGNÉ LES UNITÉS GRATUITES ?</span>',
+        msg: '<span class="ug-clignote" style="color:red;font-weight:bold;">AVEZ-VOUS RENSEIGNÉ LES UNITÉS GRATUITES ?</span>',
         buttons: Ext.Msg.YESNO,
         icon: Ext.Msg.QUESTION,
         cls: 'custom-messagebox',

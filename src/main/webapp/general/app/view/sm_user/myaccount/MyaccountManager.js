@@ -310,7 +310,10 @@ Ext.define('testextjs.view.sm_user.myaccount.MyaccountManager', {
                 const lignes = [
                     'Code PIN : <b>' + (d.defini ? 'défini le ' + Ext.String.htmlEncode(d.date) : 'non défini') + '</b>',
                     'Demandé après le badge à la connexion : <b>' + (d.demande ? 'oui' : 'non') + '</b>'
-                            + (d.demande ? '' : ' (le badge seul suffit ; paramètre KEY_CONNEXION_BADGE_PIN)')
+                            + (d.demande ? '' : ' (le badge seul suffit ; paramètre KEY_CONNEXION_BADGE_PIN)'),
+                    /* retour du 03/12 : sans badge, le code seul donne un accord ; il est donc unique */
+                    '<span class="pin-unique" style="color:#6b7785">Code personnel et unique : sans badge, il suffit pour donner un accord'
+                            + ' (ticket monnaie). Un code déjà pris est refusé.</span>'
                 ];
                 if (d.demande && !d.defini) {
                     lignes.push('<span style="color:#c0392b">Sans code, votre badge ne permet pas de vous connecter.</span>');

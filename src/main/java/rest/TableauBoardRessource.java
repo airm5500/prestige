@@ -57,4 +57,40 @@ public class TableauBoardRessource {
 
         return Response.ok().entity(json.toString()).build();
     }
+
+    /**
+     * Plan du 03/12, point 22 : « Évolution du CA » (CA net et clients par jour, taux par rapport aux mêmes jours de la
+     * semaine précédente). Les chiffres sont ceux du tableau ci-dessus (même calcul, mêmes paramètres), lus sur la
+     * semaine affichée et la précédente. {@code jour} : aujourd'hui par défaut.
+     */
+    @GET
+    @Path("/evolution-ca")
+    public Response getEvolutionCa(@QueryParam(value = "jour") String jour) {
+        HttpSession hs = servletRequest.getSession();
+        TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        java.time.LocalDate j;
+        try {
+            j = jour == null || jour.trim().isEmpty() ? java.time.LocalDate.now()
+                    : java.time.LocalDate.parse(jour.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return Response.ok().entity(new JSONObject().put("success", false).put("msg", "Date invalide.").toString())
+                    .build();
+        }
+        java.time.LocalDate debut = rest.service.impl.EvolutionCa.debut(j).minusWeeks(1),
+                fin = rest.service.impl.EvolutionCa.fin(j);
+        java.util.Map<java.time.LocalDate, long[]> parJour = new java.util.HashMap<>();
+        this.balanceService.getTableauBoardData(
+                BalanceParamsDTO.builder().dtStart(debut.toString()).dtEnd(fin.toString()).byMonth(false)
+                        .showAllAmount(false).emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build())
+                .values().forEach(liste -> liste.forEach(l -> {
+                    if (l.getMvtDate() != null) {
+                        parJour.put(l.getMvtDate(), new long[] { l.getMontantNet() == null ? 0 : l.getMontantNet(),
+                                l.getNbreVente() == null ? 0 : l.getNbreVente() });
+                    }
+                }));
+        return Response.ok().entity(rest.service.impl.EvolutionCa.construire(j, parJour).toString()).build();
+    }
 }

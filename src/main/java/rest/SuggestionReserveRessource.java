@@ -610,10 +610,79 @@ public class SuggestionReserveRessource {
         }
         JSONObject o = (body == null || body.trim().isEmpty()) ? new JSONObject() : new JSONObject(body);
         String observation = o.optString("observation", null);
-        return Response.ok().entity(suggestionReserveService.controler(user, id, observation).toString()).build();
+        /* plan du 03/12, point 2 : pointage (stock reel par ligne) ; sans « lignes », simple observation comme avant */
+        return Response.ok()
+                .entity(suggestionReserveService.controler(user, id, observation, o.optJSONArray("lignes")).toString())
+                .build();
     }
 
-    /** Cree un inventaire reserve portant sur les produits de la suggestion. */
+    /**
+     * Plan du 03/12, point 2 : ecran de pointage du controle. Par produit deplace : quantite sortie, stock theorique de
+     * la destination (maintenant, ou fige au controle) et stock reel ; une fois controlee, le rapport (ecarts, bilan).
+     */
+    @GET
+    @Path("{id}/pointage")
+    public Response pointage(@PathParam("id") String id) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
+        return Response.ok().entity(suggestionReserveService.pointage(user, id).toString()).build();
+    }
+
+    /**
+     * Plan du 03/12, point 1 : inventaires des suggestions cochees (ou affichees), un par sens. Corps : {@code {ids,
+     * filtres, produits, description, simulation}} ; {@code ids} vide : suggestions du resultat de recherche
+     * ({@code filtres}) ; {@code produits} absent : tous leurs produits ; {@code simulation} : annonce seule.
+     */
+    @POST
+    @Path("inventaires")
+    public Response creerInventaires(String body) throws JSONException {
+        Response refusDroit = Droits.refus(servletRequest, "Traiter la réserve", "P_TRAITER_RESERVE", "P_SM_RESERVE");
+        if (refusDroit != null) {
+            return refusDroit;
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        JSONObject in = new JSONObject(body == null || body.trim().isEmpty() ? "{}" : body);
+        List<String> ids = new ArrayList<>();
+        JSONArray a = in.optJSONArray("ids");
+        for (int i = 0; a != null && i < a.length() && ids.size() < 500; i++) {
+            if (!a.optString(i, "").trim().isEmpty()) {
+                ids.add(a.optString(i).trim());
+            }
+        }
+        JSONObject f = in.optJSONObject("filtres");
+        if (ids.isEmpty() && f != null) {
+            Integer motifId = f.optString("motifId", "").trim().isEmpty() ? null : f.optInt("motifId");
+            ids = suggestionReserveService.suggestionsChoisies(user, null, f.optString("statut", null),
+                    f.optString("categorie", null), f.optString("origine", null), motifId,
+                    f.optString("search_value", null), f.optString("dtStart", null), f.optString("dtEnd", null),
+                    f.optString("userId", null), f.optString("controle", null));
+        }
+        java.util.Set<String> produits = null;
+        JSONArray p = in.optJSONArray("produits");
+        if (p != null) {
+            produits = new java.util.LinkedHashSet<>();
+            for (int i = 0; i < p.length(); i++) {
+                produits.add(p.optString(i, ""));
+            }
+        }
+        return Response.ok().entity(suggestionReserveService.creerInventaires(user, ids, produits,
+                in.optString("description", null), in.optBoolean("simulation", false)).toString()).build();
+    }
+
+    /** Cree l'inventaire des produits de la suggestion : rayon si « reserve -> rayon », reserve sinon (03/12). */
     @POST
     @Path("{id}/inventaire")
     public Response creerInventaire(@PathParam("id") String id) {

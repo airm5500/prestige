@@ -1200,16 +1200,47 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     triggerAction: 'all'
                                                 },
                                                 {
-                                                    /* Vente comptant en especes : associer un client standard
-                                                     * (facultatif) — les autres modes le demandent deja d'office. */
-                                                    xtype: 'button',
-                                                    itemId: 'btnClientComptant',
-                                                    text: 'ASSOCIER UN CLIENT',
-                                                    iconCls: 'addicon',
-                                                    cls: 'btn-primaryb',
-                                                    tooltip: 'Associer un client standard a cette vente en especes (facultatif)',
-                                                    /* pleine largeur de la carte reglement (retour lot 3) */
-                                                    margin: '0 0 3 0'
+                                                    /* retour du 04/12 (point 4) : le client associe se change (meme
+                                                     * bouton, « CHANGER LE CLIENT ») ou se retire (« RETIRER », confirme
+                                                     * dans le bouton) avant la cloture. La ligne est montree et cachee
+                                                     * avec le bouton, aux memes moments qu'avant. */
+                                                    xtype: 'container',
+                                                    itemId: 'ligneClientComptant',
+                                                    layout: {type: 'hbox', align: 'stretch'},
+                                                    margin: '0 0 3 0',
+                                                    items: [
+                                                        {
+                                                            /* Vente comptant en especes : associer un client standard
+                                                             * (facultatif) — les autres modes le demandent deja d'office. */
+                                                            xtype: 'button',
+                                                            itemId: 'btnClientComptant',
+                                                            text: 'ASSOCIER UN CLIENT',
+                                                            iconCls: 'addicon',
+                                                            cls: 'btn-primaryb',
+                                                            tooltip: 'Associer un client standard a cette vente en especes (facultatif)',
+                                                            /* pleine largeur de la carte reglement (retour lot 3) */
+                                                            flex: 1,
+                                                            /* la ligne suit le bouton : cache, il ne laisse aucun vide */
+                                                            listeners: {
+                                                                show: function (b) {
+                                                                    b.ownerCt.show();
+                                                                },
+                                                                hide: function (b) {
+                                                                    b.ownerCt.hide();
+                                                                }
+                                                            }
+                                                        },
+                                                        {
+                                                            xtype: 'button',
+                                                            itemId: 'btnRetirerClientComptant',
+                                                            text: 'RETIRER',
+                                                            cls: 'btn-primaryb',
+                                                            tooltip: 'Retirer le client de cette vente (second clic pour confirmer)',
+                                                            hidden: true,
+                                                            width: 120,
+                                                            margin: '0 0 0 4'
+                                                        }
+                                                    ]
                                                 }
                                             ]
                                         },
@@ -1272,6 +1303,20 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     ]
                                                 },
                                                 {
+                                                    /* Ticket monnaie (lot 6) : tickets en cours du client de la vente ; « Utiliser » les
+                                                     * met en second mode « Ticket monnaie » (le serveur debite sous verrou a la cloture). */
+                                                    xtype: 'container',
+                                                    itemId: 'ticketMonnaieDispo',
+                                                    hidden: true,
+                                                    layout: {type: 'hbox', align: 'middle'},
+                                                    style: 'background:#fff8e6;border:1px solid #e8c77a;border-radius:8px;padding:4px 10px;',
+                                                    margin: '0 0 8 0',
+                                                    items: [
+                                                        {xtype: 'component', itemId: 'tmDispoSolde', flex: 1, html: ''},
+                                                        {xtype: 'checkbox', itemId: 'utiliserTicketMonnaie', boxLabel: 'Utiliser', disabled: true, margin: '0 0 0 8'}
+                                                    ]
+                                                },
+                                                {
                                                     xtype: 'numberfield',
                                                     hideTrigger: true,
                                                     itemId: 'montantRecu',
@@ -1302,38 +1347,69 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                 },
 
                                                 {
-                                                    xtype: 'button',
-                                                    itemId: 'btnExtraMode',
-                                                    text: 'Associer un autre paiement mobile',
-                                                    tooltip: 'Répartir le paiement entre deux modes mobiles',
-                                                    // Retours du 12/09 : une icone sur le bouton mobile money
-                                                    icon: 'resources/images/icons/fam/paiement-mobile.png',
-                                                    hidden: true,
-                                                    cls: 'vp-btn-extra',
-                                                    height: 32,
-                                                    margin: '0 0 4 0'
-                                                },
+                                                    /* Retour du 03/12 : le bouton du second mode (avec le logo de l'operateur) et
+                                                     * le montant de ce mode tiennent sur UNE ligne ; empiles, ils ajoutaient 40 px
+                                                     * et faisaient defiler l'encaissement. */
+                                                    xtype: 'container',
+                                                    itemId: 'ligneExtra',
+                                                    layout: {type: 'hbox', align: 'middle'},
+                                                    margin: '0 0 4 0',
+                                                    items: [
+                                                        {
+                                                            xtype: 'button',
+                                                            itemId: 'btnExtraMode',
+                                                            text: 'Associer un autre paiement mobile',
+                                                            tooltip: 'Répartir le paiement entre deux modes mobiles',
+                                                            // Retours du 12/09 : une icone sur le bouton mobile money
+                                                            icon: 'resources/images/icons/fam/paiement-mobile.png',
+                                                            hidden: true,
+                                                            cls: 'vp-btn-extra',
+                                                            height: 36,
+                                                            margin: '0 6 0 0'
+                                                        },
 
-                                                {
-                                                    xtype: 'numberfield',
-                                                    hideTrigger: true,
-                                                    itemId: 'montantExtra',
-                                                    hidden: true,
-                                                    fieldLabel: '',
-                                                    /* même gabarit que MONTANT RECU : cadre arrondi,
-                                                     * intérieur orange (part mobile) via vp-field-extra */
-                                                    cls: 'vp-field-extra',
-                                                    height: 36,
-                                                    fieldStyle: 'height:36px;padding:4px 10px',
-                                                    labelWidth: 130,
-                                                    regex: /[0-9.]/,
-                                                    margin: '0 0 6 0',
-                                                    minValue: 0,
-                                                    value: 0,
-                                                    readOnly: true,
-                                                    enableKeyEvents: true,
-                                                    selectOnFocus: true
+                                                        {
+                                                            xtype: 'numberfield',
+                                                            hideTrigger: true,
+                                                            itemId: 'montantExtra',
+                                                            hidden: true,
+                                                            fieldLabel: '',
+                                                            /* même gabarit que MONTANT RECU : cadre arrondi,
+                                                             * intérieur orange (part mobile) via vp-field-extra */
+                                                            cls: 'vp-field-extra',
+                                                            height: 36,
+                                                            fieldStyle: 'height:36px;padding:4px 10px',
+                                                            labelWidth: 130,
+                                                            regex: /[0-9.]/,
+                                                            flex: 1,
+                                                            margin: 0,
+                                                            minValue: 0,
+                                                            value: 0,
+                                                            readOnly: true,
+                                                            enableKeyEvents: true,
+                                                            selectOnFocus: true
 
+                                                        }
+                                                    ],
+                                                    /* Retour du 03/12 : quand la ligne du second mode apparait (ou disparait), la grille
+                                                     * des articles est rajustee (fitGridToPanel du controleur, comme a l'ouverture) : l'ecran
+                                                     * tient dans le panneau central et la vue ne defile pas. */
+                                                    listeners: {
+                                                        afterlayout: function (ligne) {
+                                                            const h = ligne.getHeight();
+                                                            if (h === ligne._hauteurVue) {
+                                                                return;
+                                                            }
+                                                            ligne._hauteurVue = h;
+                                                            Ext.defer(function () {
+                                                                const ctr = testextjs.app.getController('VenteCtr'),
+                                                                        grille = ctr && ctr.getVnogrid && ctr.getVnogrid();
+                                                                if (grille && !grille.isDestroyed && ctr._gridFillMode) {
+                                                                    ctr.fitGridToPanel(grille);
+                                                                }
+                                                            }, 1);
+                                                        }
+                                                    }
                                                 },
                                                 {
                                                     xtype: 'displayfield',
@@ -1347,6 +1423,78 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     fieldStyle: "color:blue;font-size:1.5em;font-weight: bold;",
                                                     value: 0,
                                                     align: 'right'
+                                                },
+                                                {
+                                                    /* Ticket monnaie (lot 3) : la petite monnaie qui manque devient un
+                                                     * ticket. Volet integre, jamais de fenetre : il se deplie sous la
+                                                     * MONNAIE et la confirmation est dans le bouton « Valider vente +
+                                                     * ticket ». Visible seulement si la creation est activee, en especes
+                                                     * seules, avec de la monnaie a rendre. */
+                                                    xtype: 'container',
+                                                    itemId: 'ticketMonnaieVolet',
+                                                    hidden: true,
+                                                    layout: {type: 'vbox', align: 'stretch'},
+                                                    margin: '0 0 2 0',
+                                                    items: [
+                                                        {
+                                                            xtype: 'button',
+                                                            itemId: 'tmOuvrir',
+                                                            text: 'Monnaie manquante\u2026',
+                                                            tooltip: 'La monnaie manque : garder le reste en ticket monnaie (raccourci : F7)',
+                                                            cls: 'vp-btn-extra',
+                                                            height: 28
+                                                        },
+                                                        {
+                                                            xtype: 'container',
+                                                            itemId: 'tmPanneau',
+                                                            hidden: true,
+                                                            cls: 'vp-ticket-monnaie',
+                                                            style: 'background:#fff8e6;border:1px solid #e0b44c;border-radius:8px;padding:2px 8px;',
+                                                            layout: {type: 'vbox', align: 'stretch'},
+                                                            defaults: {labelWidth: 130},
+                                                            items: [
+                                                                {xtype: 'displayfield', itemId: 'tmDue', fieldLabel: 'Monnaie due', value: 0, margin: '0 0 0 0',
+                                                                    renderer: function (v) {
+                                                                        return Ext.util.Format.number(v || 0, '0,000.') + ' CFA';
+                                                                    }},
+                                                                {xtype: 'numberfield', itemId: 'tmRemis', fieldLabel: 'Remis au client', hideTrigger: true,
+                                                                    allowDecimals: false, minValue: 0, value: 0, enableKeyEvents: true, selectOnFocus: true,
+                                                                    margin: '0 0 2 0'},
+                                                                {xtype: 'displayfield', itemId: 'tmTicket', fieldLabel: 'Ticket monnaie', value: 0,
+                                                                    fieldStyle: 'color:#b36b00;font-weight:bold;font-size:1.2em;', margin: '0 0 0 0',
+                                                                    renderer: function (v) {
+                                                                        return Ext.util.Format.number(v || 0, '0,000.') + ' CFA';
+                                                                    }},
+                                                                {
+                                                                    /* approbation au-dela du plafond : une seule ligne, sans fenetre. Retour du 03/12 :
+                                                                     * le responsable scanne son badge (code PIN ensuite si le parametre le demande),
+                                                                     * ou tape son code PIN seul (unique : il dit qui approuve), dans l'un ou l'autre
+                                                                     * champ ; ni identifiant ni mot de passe. Le contenu du
+                                                                     * badge porte un secret : champ masque. */
+                                                                    xtype: 'container', itemId: 'tmApprobation', hidden: true,
+                                                                    layout: {type: 'hbox'}, margin: '0 0 2 0',
+                                                                    items: [
+                                                                        {xtype: 'textfield', itemId: 'tmApprobBadge', flex: 3, emptyText: 'Badge du responsable, ou son code PIN',
+                                                                            inputType: 'password', enableKeyEvents: true, margin: '0 4 0 0',
+                                                                            inputAttrTpl: 'autocomplete="off"'},
+                                                                        {xtype: 'textfield', itemId: 'tmApprobPin', flex: 1, emptyText: 'Code PIN',
+                                                                            inputType: 'password', enableKeyEvents: true, maxLength: 4, enforceMaxLength: true,
+                                                                            inputAttrTpl: 'autocomplete="off" inputmode="numeric"'}
+                                                                    ]
+                                                                },
+                                                                {xtype: 'component', itemId: 'tmMessage', html: '', hidden: true,
+                                                                    style: 'color:#c0392b;font-weight:bold;', margin: '0 0 2 0'},
+                                                                {
+                                                                    xtype: 'container', itemId: 'tmBoutons', layout: {type: 'hbox'}, margin: '0',
+                                                                    items: [
+                                                                        {xtype: 'button', itemId: 'tmTout', text: 'Tout en ticket', flex: 1, height: 24,
+                                                                            tooltip: 'Tout conserver en ticket : rien n\u2019est remis', margin: '0 4 0 0'},
+                                                                        {xtype: 'button', itemId: 'tmAnnuler', text: 'Annuler (\u00c9chap)', flex: 1, height: 24}
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
                                                 },
 
                                                 {
@@ -1369,6 +1517,14 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                         return Ext.util.Format.number(v, '0,000.') + ' CFA';
                                                     },
                                                     align: 'right'
+                                                },
+                                                {
+                                                    /* Ticket monnaie : numero et montant du dernier ticket cree */
+                                                    xtype: 'component',
+                                                    itemId: 'tmDernier',
+                                                    hidden: true,
+                                                    html: '',
+                                                    style: 'color:#b36b00;font-weight:bold;'
                                                 }
                                             ]
                                         },

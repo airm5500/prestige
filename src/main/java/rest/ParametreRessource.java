@@ -276,6 +276,8 @@ public class ParametreRessource {
                         .put("str_STATUT", p.getStrSTATUT());
                 util.RubriqueParametre.Rubrique r = util.RubriqueParametre.de(p.getStrKEY());
                 row.put("rubrique", r.code).put("rubriqueLibelle", r.libelle).put("rubriqueCouleur", r.couleur);
+                // retour du 03/12 : un nombre qui vaut 0 ou 1 n'est pas un interrupteur (saisie au crayon)
+                row.put("numerique", estNumerique(p.getStrKEY()));
                 String explication = explications.get(p.getStrKEY());
                 if (explication != null && !util.ParametresSecrets.estSecret(p.getStrKEY())) {
                     row.put("explication", explication);
@@ -459,6 +461,13 @@ public class ParametreRessource {
     }
 
     /**
+     * Retour du 03/12 : montants (plafonds du ticket monnaie) qui peuvent valoir 0 ou 1 sans etre des interrupteurs.
+     */
+    static boolean estNumerique(String cle) {
+        return util.ParametresNumeriques.estNumerique(cle);
+    }
+
+    /**
      * Bascule d'un parametre booleen (interrupteur de l'ecran Gestion des parametrages) : ne modifie QUE str_VALUE (la
      * description existante est conservee), avec la MEME regle d'exclusivite SEMOIS_ABC / SEMOIS_PAR_PRODUIT que
      * l'endpoint update. Refuse toute valeur autre que 0 ou 1.
@@ -474,6 +483,10 @@ public class ParametreRessource {
         if (!"0".equals(v) && !"1".equals(v)) {
             return Response.ok().entity(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
                     .put("errors", "Valeur non booléenne").toString()).build();
+        }
+        if (estNumerique(key)) {
+            return Response.ok().entity(new JSONObject().put("success", commonparameter.PROCESS_FAILED)
+                    .put("errors", "Paramètre numérique : saisir la valeur avec le crayon").toString()).build();
         }
         dataManager odm = new dataManager();
         odm.initEntityManager();

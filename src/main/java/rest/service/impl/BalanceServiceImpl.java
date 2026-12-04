@@ -918,9 +918,12 @@ public class BalanceServiceImpl implements BalanceService {
         long montantRegDiff = 0;
         long montantMobilePayment = 0;
         long montantPointsFidelite = 0;
+        long montantTicketMonnaieUtilise = 0;
         long montantRegleTp = 0;
         long montantEntre = 0;
         long montantSortie = 0;
+        long ticketMonnaieConserve = 0;
+        long ticketMonnaieRembourse = 0;
         long marge = 0;
         long montantTva = 0;
         double ratioVA = 0.0;
@@ -938,6 +941,7 @@ public class BalanceServiceImpl implements BalanceService {
             nbreVente += balance.getNbreVente();
             montantMobilePayment += balance.getMontantMobilePayment();
             montantPointsFidelite += balance.getMontantPointsFidelite();
+            montantTicketMonnaieUtilise += balance.getMontantTicketMonnaieUtilise();
             marge += balance.getMarge();
             montantTva += balance.getMontantTva();
 
@@ -960,6 +964,12 @@ public class BalanceServiceImpl implements BalanceService {
                 break;
             case DateConverter.MVT_REGLE_TP:
                 montantRegleTp += amount;
+                break;
+            case rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_CONSERVE:
+                ticketMonnaieConserve += amount;
+                break;
+            case rest.service.ticketmonnaie.TicketMonnaieRegles.TYPE_MVT_REMBOURSE:
+                ticketMonnaieRembourse += amount;
                 break;
             default:
                 break;
@@ -991,6 +1001,8 @@ public class BalanceServiceImpl implements BalanceService {
         summary.setMontantEsp(montantEsp);
         summary.setMontantNet(montantNet);
         summary.setMontantSortie(montantSortie);
+        summary.setMontantTicketMonnaieConserve(ticketMonnaieConserve);
+        summary.setMontantTicketMonnaieRembourse(ticketMonnaieRembourse);
         summary.setMontantVirement(montantVirement);
         summary.setMontantHT(montantHT);
         summary.setMontantRegleTp(montantRegleTp);
@@ -1000,6 +1012,7 @@ public class BalanceServiceImpl implements BalanceService {
         summary.setMontantTTC(montantTTC);
         summary.setMontantMobilePayment(montantMobilePayment);
         summary.setMontantPointsFidelite(montantPointsFidelite);
+        summary.setMontantTicketMonnaieUtilise(montantTicketMonnaieUtilise);
         summary.setPanierMoyen(panierMoyen);
         summary.setRatioVA(ratioVA);
         summary.setRationAV(rationAV);
@@ -1792,6 +1805,7 @@ public class BalanceServiceImpl implements BalanceService {
         // Modes mobile money crees par l'officine (sans colonne propre) : comptes dans le total mobile.
         long montantAutresMobile = 0;
         long montantPointsFidelite = 0;
+        long montantTicketMonnaieUtilise = 0;
 
         long totalModeReglement = 0;
 
@@ -1868,6 +1882,8 @@ public class BalanceServiceImpl implements BalanceService {
                     montantAutresMobile += amount;
                 } else if (FideliteService.TYPE_REGLEMENT.equals(modeReglement)) {
                     montantPointsFidelite += amount;
+                } else if (rest.service.ticketmonnaie.TicketMonnaieRegles.MODE_REGLEMENT.equals(modeReglement)) {
+                    montantTicketMonnaieUtilise += amount;
                 }
                 break;
 
@@ -1905,6 +1921,7 @@ public class BalanceServiceImpl implements BalanceService {
         balance.setMontantOrange(montantOrange);
         balance.setMontantMtn(montantMtn);
         balance.setMontantPointsFidelite(montantPointsFidelite);
+        balance.setMontantTicketMonnaieUtilise(montantTicketMonnaieUtilise);
         balance.setMontantMobilePayment(balance.getMontantOrange() + balance.getMontantMoov() + balance.getMontantMtn()
                 + balance.getMontantWave() + balance.getMontantDjamo() + montantAutresMobile);
         balance.setTotalModeReglement(totalModeReglement);
@@ -1964,6 +1981,8 @@ public class BalanceServiceImpl implements BalanceService {
         total.setMontantCB(total.getMontantCB() + current.getMontantCB());
         total.setMontantMobilePayment(total.getMontantMobilePayment() + current.getMontantMobilePayment());
         total.setMontantPointsFidelite(total.getMontantPointsFidelite() + current.getMontantPointsFidelite());
+        total.setMontantTicketMonnaieUtilise(
+                total.getMontantTicketMonnaieUtilise() + current.getMontantTicketMonnaieUtilise());
         total.setMontantTp(total.getMontantTp() + current.getMontantTp());
         // ... ajoutez d'autres champs du résumé si nécessaire
     }
@@ -2073,6 +2092,7 @@ public class BalanceServiceImpl implements BalanceService {
             summary.setMontantCB(metaDataJson.optLong("montantCB"));
             summary.setMontantMobilePayment(metaDataJson.optLong("montantMobilePayment"));
             summary.setMontantPointsFidelite(metaDataJson.optLong("montantPointsFidelite"));
+            summary.setMontantTicketMonnaieUtilise(metaDataJson.optLong("montantTicketMonnaieUtilise"));
             summary.setMontantHT(metaDataJson.optLong("montantHT"));
             summary.setMontantTva(metaDataJson.optLong("montantTva"));
             summary.setMontantRemise(metaDataJson.optLong("montantRemise"));

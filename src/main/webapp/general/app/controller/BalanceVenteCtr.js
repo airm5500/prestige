@@ -31,6 +31,7 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         {ref: 'fondCaisse', selector: 'balancesalecahs #fondCaisse'},
         {ref: 'montantMobilePayment', selector: 'balancesalecahs #montantMobilePayment'},
         {ref: 'montantPointsFidelite', selector: 'balancesalecahs #montantPointsFidelite'},
+        {ref: 'montantTicketMonnaieUtilise', selector: 'balancesalecahs #montantTicketMonnaieUtilise'},
         {ref: 'montantRegDiff', selector: 'balancesalecahs #montantRegDiff'},
         {ref: 'montantRegleTp', selector: 'balancesalecahs #montantRegleTp'},
         {ref: 'montantSortie', selector: 'balancesalecahs #montantSortie'},
@@ -827,6 +828,10 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
         poser('getMarge', rec.marge);
         poser('getMontantMobilePayment', rec.montantMobilePayment);
         poser('getMontantPointsFidelite', rec.montantPointsFidelite);
+        poser('getMontantTicketMonnaieUtilise', rec.montantTicketMonnaieUtilise);
+        if (me.getMontantTicketMonnaieUtilise()) {
+            me.getMontantTicketMonnaieUtilise().setVisible(!!rec.montantTicketMonnaieUtilise);
+        }
     },
 
     oncheckUg: function () {

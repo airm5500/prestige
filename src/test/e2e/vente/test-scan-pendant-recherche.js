@@ -252,7 +252,9 @@ async function scanner(p, article) {
       /* scan suivant : les premiers chiffres, puis le rechargement revient, puis la suite */
       await vues.cliquer(p, CHAMP);
       await p.keyboard.type(art.cip.slice(0, 3), { delay: 15 });
-      const lignes = p.waitForResponse((r) => /\/vente\/deatails/.test(r.url()), { timeout: 15000 });
+      /* VENTE_EFFET_CHARGEMENT a « mieux » : les lignes arrivent avec l'ajout, il n'y a pas de rechargement a attendre */
+      const sansRechargement = await p.evaluate(() => testextjs.app.getController('VenteCtr').modeEffet() === 'mieux');
+      const lignes = sansRechargement ? Promise.resolve() : p.waitForResponse((r) => /\/vente\/deatails/.test(r.url()), { timeout: 15000 });
       libererLignes(); lignesRetenues = null;
       await lignes;
       await p.waitForTimeout(250);

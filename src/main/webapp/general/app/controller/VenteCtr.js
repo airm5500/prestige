@@ -346,6 +346,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             selector: 'doventemanager #contenu #btnClientComptant'
         },
         {
+            ref: 'btnRetirerClientComptant',
+            selector: 'doventemanager #contenu #btnRetirerClientComptant'
+        },
+        {
             ref: 'clientSearchTextField',
             selector: 'doventemanager #contenu #clientSearchTextField'
         },
@@ -710,6 +714,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 clientVente = v;
                 me.majBoutonFicheClient();
                 me.majFideliteVente();
+                me.majTicketsMonnaieVente();
             }
         });
         // Recalcul de la hauteur de la grille au redimensionnement de la
@@ -763,13 +768,36 @@ Ext.define('testextjs.controller.VenteCtr', {
                     'doventemanager #contenu #montantRecu': {
                         change: this.montantRecuChangeListener,
                         specialkey: this.onMontantRecuVnoKey,
+                        keydown: this.onMontantRecuToucheFonction,
                         focus: this.montantRecuFocus
+                    },
+                    'doventemanager #contenu #tmOuvrir': {
+                        click: this.ouvrirTicketMonnaie
+                    },
+                    'doventemanager #contenu #tmRemis': {
+                        change: this.majTicketMonnaie,
+                        specialkey: this.onTicketMonnaieKey
+                    },
+                    'doventemanager #contenu #tmTout': {
+                        click: this.toutConserverEnTicket
+                    },
+                    'doventemanager #contenu #tmAnnuler': {
+                        click: this.annulerTicketMonnaie
+                    },
+                    'doventemanager #contenu #tmApprobBadge': {
+                        specialkey: this.onTicketMonnaieKey
+                    },
+                    'doventemanager #contenu #tmApprobPin': {
+                        specialkey: this.onTicketMonnaieKey
                     },
                     'doventemanager #contenu #btnExtraMode': {
                         click: this.onBtnExtraModeClick
                     },
                     'doventemanager #contenu #utiliserPoints': {
                         change: this.onUtiliserPointsChange
+                    },
+                    'doventemanager #contenu #utiliserTicketMonnaie': {
+                        change: this.onUtiliserTicketMonnaieChange
                     },
                     'doventemanager #contenu #montantExtra': {
                         change: this.montantExtraChangeListener,
@@ -837,6 +865,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     },
                     'doventemanager #contenu #btnClientComptant': {
                         click: this.onBtnClientComptantClick
+                    },
+                    'doventemanager #contenu #btnRetirerClientComptant': {
+                        click: this.onBtnRetirerClientComptantClick
                     }
                     , 'assuranceClient #queryClientAssurance': {
                         specialkey: this.onQueryClientAssurance,
@@ -1031,6 +1062,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.checkParamLectureGs1();
         me.checkParamPrixRefCaisse();
         me.checkParamLigneComptant();
+        me.checkParamTicketMonnaie();
+        me.checkParamEffetChargement();
 
     },
     /*
@@ -1518,6 +1551,8 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     onComputeNet: function () {
         const me = this;
+        /* retour du 02/12 : Entree juste au retour d'un ajout ; la reprise du curseur par l'ajout ne doit plus l'emporter */
+        me.netDemandeA = Date.now();
         const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
         if (typeVente === '1') {
             me.showNetPaidVno();
@@ -1977,9 +2012,23 @@ Ext.define('testextjs.controller.VenteCtr', {
      * suivant, selectionnait tout le texte ; la suite du code remplacait les chiffres deja tapes (« 26179 » pour
      * « 2026179 »), et findone, qui cherche par debut de code, ne trouvait rien ou un autre article.
      */
-    curseurDansRecherche: function (combo) {
+    /* vrai si la caissiere vient de demander le net (Entree sur le champ vide) : le curseur va a « montant recu » */
+    netVientDEtreDemande: function () {
+        return !!this.netDemandeA && Date.now() - this.netDemandeA < 5000;
+    },
+    focusProduitApresAjout: function (combo) {
+        const me = this;
         Ext.defer(function () {
-            if (!combo || combo.isDestroyed || !combo.inputEl) {
+            if (!combo || combo.isDestroyed || me.netVientDEtreDemande()) {
+                return;
+            }
+            combo.focus(true);
+        }, 100);
+    },
+    curseurDansRecherche: function (combo) {
+        const me = this;
+        Ext.defer(function () {
+            if (!combo || combo.isDestroyed || !combo.inputEl || me.netVientDEtreDemande()) {
                 return;
             }
             if (document.activeElement === combo.inputEl.dom && combo.getRawValue()) {
@@ -2022,6 +2071,16 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         }
 
+    },
+    /* Ticket monnaie : F7 dans MONTANT RECU ouvre le volet « Monnaie manquante ». Les touches de fonction ne passent
+     * pas par specialkey (ExtJS 4) : elles sont lues au keydown. */
+    onMontantRecuToucheFonction: function (field, e) {
+        const me = this;
+        if (e.getKey() === e.F7) {
+            e.stopEvent();
+            me.montantRecuChangeListener(field, field.getValue());
+            me.ouvrirTicketMonnaie();
+        }
     },
     onSpecialSpecialKey: function (field, e, options) {
         if (e.getKey() === e.ENTER) {
@@ -2233,6 +2292,250 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
     },
 
+    /*
+     * Demande du 02/12 : effet de chargement de l'ecran de vente (parametre VENTE_EFFET_CHARGEMENT, relu a chaque
+     * ouverture de l'ecran). « actuel » : boite « En cours de traitement » puis grille rechargee sous le voile, comme
+     * avant. « simple » : memes appels, sans boite ni voile. « mieux » (defaut) : la reponse de l'ajout porte les lignes
+     * de la page affichee, la grille change sur place ; a la cloture, elle est videe sans rechargement.
+     */
+    checkParamEffetChargement: function () {
+        const me = this;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/VENTE_EFFET_CHARGEMENT',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.effetChargement = r.success === true ? String(r.data || '').trim().toLowerCase() : null;
+                me.effetListeProduit();
+            }
+        });
+    },
+    /* hors « actuel » : la liste de recherche d'article ne montre plus « Recherche... » pendant la frappe */
+    effetListeProduit: function () {
+        const me = this, combo = me.getVnoproduitCombo && me.getVnoproduitCombo();
+        const store = combo && combo.getStore && combo.getStore();
+        if (!store || me.effetListeBranche === store) {
+            return;
+        }
+        me.effetListeBranche = store;
+        store.on('beforeload', function () {
+            const liste = combo.picker, masque = liste && liste.loadMask;
+            if (masque && Ext.isObject(masque)) {
+                masque.disabled = me.modeEffet() !== 'actuel';
+            }
+            /* retour du 03/12 (video 11:53) : sans voile, la liste rouverte vide au depart de la recherche affichait
+             * « Pas de donnees trouvees » avant la reponse ; le texte vide est retire pendant la recherche */
+            if (liste && me.modeEffet() !== 'actuel') {
+                if (liste.vpTexteVide === undefined) {
+                    liste.vpTexteVide = liste.emptyText;
+                }
+                liste.emptyText = '';
+                if (!store.getCount() && liste.rendered && liste.refresh) {
+                    liste.refresh();
+                }
+            }
+        }, me, {priority: 1000});
+        /* a la reponse : le texte vide revient (aucun resultat reel = « Pas de donnees trouvees ») */
+        store.on('load', function () {
+            const liste = combo.picker;
+            if (liste && liste.vpTexteVide !== undefined) {
+                liste.emptyText = liste.vpTexteVide;
+                if (!store.getCount() && liste.rendered && liste.refresh) {
+                    liste.refresh();
+                }
+            }
+        }, me);
+        /* retour du 03/12 (decision : vider la liste) : la recherche ne part qu'apres une pause de frappe ; jusque-la,
+         * la liste ouverte montrait les resultats de la recherche precedente, encore selectionnables (une Entree
+         * pouvait prendre l'ancien produit). Hors « actuel », la liste est videe des que le texte tape change : une
+         * Entree pendant la pause passe par la recherche par code. Seule la frappe vide la liste (evenement input) :
+         * les fleches, la page suivante et le choix d'une ligne n'y touchent pas. */
+        const brancherFrappe = function () {
+            if (!combo.inputEl || combo.vpFrappeBranchee) {
+                return;
+            }
+            combo.vpFrappeBranchee = true;
+            combo.inputEl.on('input', function () {
+                if (me.modeEffet() === 'actuel' || !store.getCount()) {
+                    return;
+                }
+                if (String(combo.getRawValue() || '') !== String(combo.lastQuery || '')) {
+                    const liste = combo.picker;
+                    if (liste) {
+                        if (liste.vpTexteVide === undefined) {
+                            liste.vpTexteVide = liste.emptyText;
+                        }
+                        liste.emptyText = '';
+                    }
+                    store.removeAll();
+                    /* retour du 03/12 (video 11:53) : liste vide ouverte = « Pas de donnees trouvees » affiche a tort
+                     * pendant la recherche ; on la ferme, elle se rouvre sur les nouveaux resultats */
+                    if (combo.isExpanded) {
+                        combo.collapse();
+                    }
+                }
+            });
+        };
+        if (combo.rendered) {
+            brancherFrappe();
+        } else {
+            combo.on('afterrender', brancherFrappe, me, {single: true});
+        }
+        me.ouvrirListeALaReponse(combo);
+    },
+    /*
+     * Retour du 04/12 (point 6, video 0:09) : en tapant « ca c », la liste s'ouvrait vide (seule la barre « Page 1 sur
+     * 1 ») avant les resultats. ExtJS 4.2 (ComboBox.doRemoteQuery) ouvre la liste AVANT la recherche, pour y poser le
+     * voile « Recherche... » ; hors « actuel », il n'y a plus de voile et la liste vient d'etre videe par la frappe.
+     * Hors « actuel », la liste ne s'ouvre donc qu'a la reponse : avec ses resultats, ou « Pas de donnees trouvees ».
+     * Elle ne s'ouvre pas si, entre-temps, le texte a change (une recherche plus recente suivra), une autre recherche
+     * est partie, ou Entree / Echap / Tab ont ete frappes (scanner, recherche par code, fermeture voulue).
+     * « actuel » garde le chemin d'ExtJS. La recherche elle-meme (parametres, pagination, delai) ne change pas.
+     */
+    ouvrirListeALaReponse: function (combo) {
+        const me = this;
+        if (!combo || combo.vpOuvertureALaReponse || !combo.doRemoteQuery) {
+            return;
+        }
+        combo.vpOuvertureALaReponse = true;
+        combo.vpJetonRecherche = 0;
+        const origine = combo.doRemoteQuery;
+        combo.doRemoteQuery = function (queryPlan) {
+            if (me.modeEffet() === 'actuel') {
+                return origine.apply(combo, arguments);
+            }
+            const jeton = ++combo.vpJetonRecherche, texte = combo.getRawValue();
+            const aLaReponse = function () {
+                /* curseur toujours dans le champ (hasFocus d'ExtJS 4.2 n'est pas tenu a jour pour ce champ) */
+                const valable = jeton === combo.vpJetonRecherche && !combo.isDestroyed && combo.rendered
+                        && combo.getRawValue() === texte && !!combo.inputEl && document.activeElement === combo.inputEl.dom;
+                if (valable && !combo.isExpanded) {
+                    combo.expand();
+                }
+                if (valable || combo.picker) {
+                    combo.afterQuery(queryPlan);
+                }
+            };
+            if (combo.pageSize) {
+                combo.loadPage(1, {rawQuery: queryPlan.rawQuery, callback: aLaReponse});
+            } else {
+                combo.store.load({params: combo.getParams(queryPlan.query), rawQuery: queryPlan.rawQuery, callback: aLaReponse});
+            }
+        };
+        /* Entree, Echap, Tab pendant la recherche : la reponse n'ouvre plus la liste */
+        combo.on('specialkey', function (c, e) {
+            const k = e.getKey();
+            if (k === e.ENTER || k === e.ESC || k === e.TAB) {
+                combo.vpJetonRecherche++;
+            }
+        }, me, {priority: 1000});
+        combo.on('blur', function () {
+            combo.vpJetonRecherche++;
+        }, me);
+    },
+    modeEffet: function () {
+        const m = this.effetChargement;
+        return (m === 'actuel' || m === 'simple') ? m : 'mieux';
+    },
+    /*
+     * Attente d'un appel : en « actuel », la boite modale d'aujourd'hui ; sinon un signe discret sur les composants
+     * cites (classe vp-attente), qui passent en lecture seule le temps de l'appel. Rend un objet a {@code hide()}.
+     */
+    /* message d'un ajout refuse : le produit concerne, le motif, et ce qui reste a faire */
+    messageAjoutRefuse: function (comboxProduit, motif, status, texteEnvoye) {
+        const produit = texteEnvoye ? Ext.String.trim(String(texteEnvoye))
+                : (comboxProduit && comboxProduit.getRawValue ? Ext.String.trim(String(comboxProduit.getRawValue() || '')) : '');
+        const quoi = produit ? 'Le produit <b>' + Ext.String.htmlEncode(produit) + '</b> n\'a pas été ajouté à la vente.'
+                : 'Le produit n\'a pas été ajouté à la vente.';
+        if (status !== undefined) {
+            const cause = status === 0 ? 'Le serveur ne répond pas (réseau coupé ?).'
+                    : 'Le serveur a rencontré une erreur (code ' + status + ').';
+            return quoi + '<br><br>' + cause + '<br><br>Vérifiez les lignes de la vente, puis validez à nouveau le produit.';
+        }
+        return quoi + '<br><br>' + (motif || 'Motif non précisé.');
+    },
+    /* hors « actuel » : le code envoye est selectionne, un scan pendant l'attente le remplace au lieu de s'y coller */
+    selectionnerTexteEnvoye: function (comboxProduit) {
+        if (this.modeEffet() === 'actuel' || !comboxProduit || !comboxProduit.inputEl || !comboxProduit.selectText) {
+            return;
+        }
+        if (document.activeElement === comboxProduit.inputEl.dom) {
+            comboxProduit.selectText();
+        }
+    },
+    attenteEcran: function (cibles, saisissables) {
+        const me = this;
+        if (me.modeEffet() === 'actuel') {
+            return Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        }
+        const liste = Ext.Array.filter(Ext.Array.from(cibles), function (c) {
+            return c && c.addCls && !c.isDestroyed && !c.destroyed;
+        });
+        const etats = Ext.Array.map(liste, function (c) {
+            const etat = {c: c, lecture: c.readOnly};
+            c.addCls('vp-attente');
+            /* retour du 03/12 : le champ produit reste saisissable pendant l'attente (scan de la douchette, mis en file
+             * par attendreCreationVente) ; en lecture seule, le code scanne etait perdu sans message */
+            if (c.setReadOnly && !c.readOnly && Ext.Array.indexOf(Ext.Array.from(saisissables), c) < 0) {
+                c.setReadOnly(true);
+            }
+            /* grille : aucune autre cellule modifiable tant que la modification precedente n'est pas revenue */
+            if (c.editingPlugin && c.editingPlugin.on) {
+                etat.bloque = function () {
+                    return false;
+                };
+                c.editingPlugin.on('beforeedit', etat.bloque);
+            }
+            return etat;
+        });
+        let fini = false;
+        return {
+            hide: function () {
+                if (fini) {
+                    return;
+                }
+                fini = true;
+                Ext.each(etats, function (e) {
+                    if (e.c.isDestroyed || e.c.destroyed) {
+                        return;
+                    }
+                    e.c.removeCls('vp-attente');
+                    if (e.bloque && e.c.editingPlugin) {
+                        e.c.editingPlugin.un('beforeedit', e.bloque);
+                    }
+                    if (e.c.setReadOnly && !e.lecture) {
+                        e.c.setReadOnly(false);
+                    }
+                });
+            }
+        };
+    },
+    /* Demande des lignes avec l'ajout (mode « mieux ») : la page affichee, avec le filtre de la grille. */
+    urlAjout: function (url) {
+        const me = this;
+        if (me.modeEffet() !== 'mieux') {
+            return url;
+        }
+        const store = me.getVnogrid().getStore(), taille = store.pageSize || 10;
+        const page = Math.max(1, store.currentPage || 1);
+        return Ext.urlAppend(url, Ext.Object.toQueryString({
+            lignes: true, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
+        }));
+    },
+    /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors « actuel »). */
+    apresAjout: function (result) {
+        const me = this;
+        if (me.modeEffet() === 'mieux' && result.lignes && Ext.isArray(result.lignes.data)) {
+            const store = me.getVnogrid().getStore();
+            store.loadRawData(result.lignes);
+            // la barre de pages et les ecouteurs suivent comme apres un chargement
+            store.fireEvent('load', store, store.getRange(), true);
+            const vente = me.getCurrent();
+            me.curseurDansRecherche(me.getVnoproduitCombo());
+            me.verifierInteractions(vente ? vente.lgPREENREGISTREMENTID : null);
+            return;
+        }
+        me.refresh();
+    },
     refresh: function () {
         const me = this;
         let vente = me.getCurrent();
@@ -2242,6 +2545,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         let query = me.getQueryField().getValue();
         let grid = me.getVnogrid();
+        // hors « actuel » : pas de voile « En cours de chargement » sur la grille
+        const voile = me.modeEffet() !== 'actuel' ? grid.getView().loadMask : null;
+        const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
+        if (voileCoupe) {
+            voile.disabled = true;
+        }
         grid.getStore()
                 .load(
                         {
@@ -2252,6 +2561,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                             }
                             ,
                             callback: function (records, operation, successful) {
+                                if (voileCoupe) {
+                                    voile.disabled = false;
+                                }
                                 me.curseurDansRecherche(me.getVnoproduitCombo());
                                 me.verifierInteractions(venteId);
                             }
@@ -2322,7 +2634,10 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     attendreCreationVente: function (methode, data, url, field, comboxProduit) {
         const me = this;
-        const enCours = me.creationVenteEnCours;
+        if (me.ajoutEnCours && Date.now() - me.ajoutEnCours.debut > 60000) {
+            me.ajoutEnCours = null; // reponse jamais traitee : on ne bloque pas la saisie pour toujours
+        }
+        const enCours = me.creationVenteEnCours || me.ajoutEnCours;
         if (!enCours) {
             return false;
         }
@@ -2349,6 +2664,25 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (!garderCle) {
             me.cleCreation = null;
         }
+        me.rejouerAjouts();
+    },
+    /* un ajout sur une vente existante est seul en vol ; les gestes suivants attendent sa reponse (le meme geste
+     * repete est ecarte). Etendu a « actuel » le 03/12 : une double Entree y ajoutait deux unites */
+    debutAjout: function (creation, data) {
+        const me = this;
+        if (!creation) {
+            me.ajoutEnCours = {data: data, debut: Date.now()};
+            return true;
+        }
+        return false;
+    },
+    finAjout: function () {
+        const me = this;
+        me.ajoutEnCours = null;
+        me.rejouerAjouts();
+    },
+    rejouerAjouts: function () {
+        const me = this;
         const file = me.ajoutsEnAttente || [];
         me.ajoutsEnAttente = [];
         me.rejeuCreation = true;
@@ -2371,6 +2705,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     addVenteVno: function (data, url, field, comboxProduit) {
         const me = this;
+        me.netDemandeA = null;
         if (me.attendreCreationVente('addVenteVno', data, url, field, comboxProduit)) {
             return;
         }
@@ -2379,11 +2714,14 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.creationVenteEnCours = {data: data};
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
         }
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const ajoutSeul = me.debutAjout(creation, data);
+        const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
+        const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
+        me.selectionnerTexteEnvoye(comboxProduit);
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
-            url: url,
+            url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
             success: function (response, options) {
                 progress.hide();
@@ -2400,17 +2738,21 @@ Ext.define('testextjs.controller.VenteCtr', {
 
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
                     field.setValue(1);
-                    me.resetProduitCombo(comboxProduit);
-                    comboxProduit.focus(true, 100, function () {
-                    });
-                    me.refresh();
+                    /* hors « actuel » : un code tape pendant l'attente (pas encore valide) reste dans le champ */
+                    const saisieEnCours = me.modeEffet() !== 'actuel' && comboxProduit && comboxProduit.getRawValue
+                            && String(comboxProduit.getRawValue() || '') !== '' && String(comboxProduit.getRawValue()) !== texteEnvoye;
+                    if (!saisieEnCours) {
+                        me.resetProduitCombo(comboxProduit);
+                        me.focusProduitApresAjout(comboxProduit);
+                    }
+                    me.apresAjout(result);
                     // comptant : net à payer recalculé automatiquement à chaque ajout
                     me.autoComputeNetVno();
                 } else {
                     Ext.MessageBox.show({
-                        title: 'Message d\'erreur',
+                        title: 'Produit non ajouté',
                         width: 550,
-                        msg: result.msg,
+                        msg: me.messageAjoutRefuse(comboxProduit, result.msg, undefined, texteEnvoye),
                         buttons: Ext.MessageBox.OK,
                         icon: Ext.MessageBox.ERROR,
                         fn: function (buttonId) {
@@ -2425,13 +2767,19 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (creation) {
                     me.finCreationVente(false);
                 }
+                if (ajoutSeul) {
+                    me.finAjout();
+                }
 
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert("Message", 'server-side failure with status code' + response.status);
+                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
                 if (creation) {
                     me.finCreationVente(true);
+                }
+                if (ajoutSeul) {
+                    me.finAjout();
                 }
             }
         });
@@ -2579,7 +2927,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (vente) {
             let venteId = vente.lgPREENREGISTREMENTID;
             let data = {"remiseId": remiseId, "venteId": venteId, "checkUg": me.getCheckUg()};
-            let progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            let progress = me.attenteEcran([me.getMontantNet()]);
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -2710,6 +3058,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 });
                 return false;
             } else if (typeRegleId === '1' && me.getExtraModeReglementId()
+                    && me.getExtraModeReglementId() !== me.MODE_TICKET_MONNAIE /* lot 6 : le ticket peut regler seul */
                     && ((parseInt(me.getMontantRecu().getValue(), 10) || 0) <= 0
                             || (montantExtra > 0 && montantExtra >= parseInt(netTopay)))) {
                 // Symétrique du contrôle mobile + mobile (les deux parts > 0) :
@@ -2773,6 +3122,19 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "data": data,
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
+            const remisTicket = me.paramTicketMonnaie(param);
+            if (remisTicket === false) {
+                return false;
+            }
+            if (remisTicket !== null) {
+                montantRemis = remisTicket;
+            }
+            if (me.getExtraModeReglementId() === me.MODE_TICKET_MONNAIE && me.ticketsMonnaieDispo) {
+                /* lot 6 : les tickets du client, debites dans cet ordre par le serveur */
+                param.ticketsMonnaie = (me.ticketsMonnaieDispo.tickets || []).map(function (t) {
+                    return t.numero;
+                });
+            }
             if (me.getExtraModeReglementId()) {
                 if (Ext.isEmpty(client)) {
                     Ext.MessageBox.show({
@@ -2835,7 +3197,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 icon: Ext.MessageBox.QUESTION
             });
         };
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([me.getVnobtnCloture()]);
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -2848,10 +3210,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                 progress.hide();
                 if (result.success) {
                     apresSucces();
+                    me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                 } else {
                     let codeError = result.codeError;
                     //il faut ajouter un medecin à la vente 
-                    if (codeError === 'SANS_CHANGEMENT') {
+                    if (result.ticketMonnaieRefuse && me.ticketMonnaieOuvert()) {
+                        me.refusTicketMonnaie(result);
+                    } else if (codeError === 'SANS_CHANGEMENT') {
                         me.retourSansChangement(result.msg);
                     } else if (codeError === 1) {
                         // Vente ordonnanciere : client puis medecin, sur un seul ecran (retour du 08/09).
@@ -2990,8 +3355,18 @@ Ext.define('testextjs.controller.VenteCtr', {
          * (voir updateventeOngrid). Si le retrait echoue, la ligne redevient modifiable. */
         const idLigne = record.get('lgPREENREGISTREMENTDETAILID');
         me.lignesRetirees = me.lignesRetirees || {};
+        /* retour du 03/12 (VENTE_EFFET_CHARGEMENT hors « actuel ») : pas de boite ; la grille palpite et un second
+         * clic de suppression pendant l'attente est ignore (en « actuel », la boite modale le bloquait deja) */
+        if (me.modeEffet() !== 'actuel' && me.retraitEnCours) {
+            return;
+        }
         me.lignesRetirees[idLigne] = true;
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        me.retraitEnCours = me.modeEffet() !== 'actuel';
+        const attente = me.attenteEcran([me.getVnogrid()]);
+        const progress = {hide: function () {
+            me.retraitEnCours = false;
+            attente.hide();
+        }};
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -3370,8 +3745,320 @@ Ext.define('testextjs.controller.VenteCtr', {
             }
 
         }
+        me.majVoletTicketMonnaie(typeRegle, monnais);
     }
     ,
+    /* ---------------------------------------------------------------- ticket monnaie (lot 3)
+     * Lecture unique du parametre a l'ouverture de l'ecran : la vente ordinaire n'envoie aucune requete de plus. Le
+     * serveur refait tous les controles (parametre, especes seules, plafonds, approbation). */
+    checkParamTicketMonnaie: function () {
+        const me = this;
+        me.ticketMonnaieActif = false;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_CREATION_ACTIF',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.ticketMonnaieActif = r.success === true && String(r.data).trim() === '1';
+            }
+        });
+        /* lot 6 : sans le reglement par ticket active, aucune requete de plus au choix du client */
+        me.ticketMonnaieUtilisationActif = false;
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_UTILISATION_ACTIF',
+            success: function (response) {
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                me.ticketMonnaieUtilisationActif = r.success === true && String(r.data).trim() === '1';
+            }
+        });
+    },
+    /* ---------------------------------------------------------------- ticket monnaie (lot 6) : utilisation
+     * Bandeau « Monnaie disponible » : tickets en cours du client choisi (D1 : rattaches a ce client), dans
+     * l'emplacement. « Utiliser » met min(solde, net) en second mode « Ticket monnaie », comme les points fidelite ;
+     * le serveur verrouille et debite les tickets a la cloture. */
+    MODE_TICKET_MONNAIE: '21',
+    majTicketsMonnaieVente: function () {
+        const me = this, zone = Ext.ComponentQuery.query('doventemanager #contenu #ticketMonnaieDispo')[0];
+        if (!zone || zone.isDestroyed) {
+            return;
+        }
+        const caseUtiliser = zone.down('#utiliserTicketMonnaie'), client = me.client;
+        const clientId = client && client.get ? (client.get('lgCLIENTID') || client.get('id')) : null;
+        me.ticketsMonnaieDispo = null;
+        if (caseUtiliser.getValue()) {
+            caseUtiliser.setValue(false); /* retire la part ticket engagee pour l'ancien client */
+        }
+        if (!clientId || me.ticketMonnaieUtilisationActif !== true) {
+            zone.hide();
+            return;
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/tickets-monnaie/disponibles', method: 'GET', params: {clientId: clientId},
+            success: function (r) {
+                const o = Ext.decode(r.responseText, true) || {};
+                const actuel = me.client && me.client.get ? (me.client.get('lgCLIENTID') || me.client.get('id')) : null;
+                if (zone.isDestroyed || actuel !== clientId) {
+                    return; /* un autre client a ete choisi entre-temps */
+                }
+                if (!o.success || !(o.total > 0)) {
+                    zone.hide();
+                    return;
+                }
+                me.ticketsMonnaieDispo = o;
+                const n = (o.tickets || []).length;
+                zone.down('#tmDispoSolde').update('Monnaie disponible : <b>' + Ext.util.Format.number(o.total, '0,000')
+                        + '</b> FCFA (' + n + ' ticket' + (n > 1 ? 's' : '') + ' : '
+                        + Ext.String.htmlEncode((o.tickets || []).map(function (t) {
+                            return t.numero;
+                        }).join(', ')) + ')');
+                caseUtiliser.setDisabled(!o.utilisable);
+                zone.getEl() && zone.getEl().set({'data-qtip': o.utilisable ? 'Régler une partie de la vente avec la monnaie due au client'
+                            : Ext.String.htmlEncode(o.motif || '')});
+                zone.show();
+            }
+        });
+    },
+    onUtiliserTicketMonnaieChange: function (cb, coche) {
+        const me = this;
+        if (me._ticketMonnaieAuto) {
+            return;
+        }
+        if (!coche) {
+            if (me.getExtraModeReglementId() === me.MODE_TICKET_MONNAIE) {
+                me.resetExtraModeCmp();
+            }
+            return;
+        }
+        const o = me.ticketsMonnaieDispo, data = me.getNetAmountToPay();
+        const net = data ? (parseInt(data.montantNet, 10) || 0) : 0;
+        const refus = function (texte) {
+            me._ticketMonnaieAuto = true;
+            cb.setValue(false);
+            me._ticketMonnaieAuto = false;
+            if (window.PrestigeToast) {
+                PrestigeToast.afficher(texte, {niveau: 'alerte', titre: 'Ticket monnaie'});
+            }
+        };
+        if (!o || !o.utilisable) {
+            refus((o && o.motif) || 'Aucun ticket monnaie utilisable pour ce client.');
+            return;
+        }
+        if (me.getTypeVenteCombo().getValue() !== '1') {
+            refus('Le ticket monnaie ne règle qu\'une vente au comptant.');
+            return;
+        }
+        if (me.getVnotypeReglement().getValue() !== '1') {
+            refus('Choisissez « Espèces » : le ticket complète un paiement en espèces, ou règle seul.');
+            return;
+        }
+        if (!(net > 0)) {
+            refus('Ajoutez d\'abord les articles : le net à payer est nul.');
+            return;
+        }
+        if (me.getExtraModeReglementId() && me.getExtraModeReglementId() !== me.MODE_TICKET_MONNAIE) {
+            refus('Un second mode de règlement est déjà utilisé.');
+            return;
+        }
+        const montant = Math.min(parseInt(o.total, 10) || 0, net);
+        me.onModeReglementSelect({id: me.MODE_TICKET_MONNAIE, libelle: 'Ticket monnaie'});
+        const extra = me.getMontantExtra();
+        me._extraAutoSetting = true;
+        extra.show();
+        extra.setValue(montant);
+        me._extraAutoSetting = false;
+        extra.setReadOnly(true);
+        me.extraModeManualAmount = true;
+        me.updateExtraModeLockIndicator(true);
+        const recu = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+        me.montantRecuHandler(me, '1', recu + montant, data);
+    },
+    tmCmp: function (itemId) {
+        return Ext.ComponentQuery.query('doventemanager #contenu #' + itemId)[0];
+    },
+    ticketMonnaieOuvert: function () {
+        const p = this.tmCmp('tmPanneau');
+        return !!(p && !p.hidden && this.tmCmp('ticketMonnaieVolet') && !this.tmCmp('ticketMonnaieVolet').hidden);
+    },
+    /* Le bouton « Monnaie manquante... » n'apparait qu'en especes seules, au comptant ou en assurance (part du client,
+     * lot 3b), avec de la monnaie a rendre. */
+    majVoletTicketMonnaie: function (typeRegle, monnaie) {
+        const me = this, volet = me.tmCmp('ticketMonnaieVolet');
+        if (!volet) {
+            return;
+        }
+        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+        const possible = me.ticketMonnaieActif === true && String(typeRegle) === '1' && !me.getExtraModeReglementId()
+                && (typeVente === '1' || typeVente === '2') && monnaie > 0;
+        me.ticketMonnaieDue = possible ? monnaie : 0;
+        if (!possible) {
+            me.fermerTicketMonnaie();
+            volet.hide();
+            return;
+        }
+        volet.show();
+        if (me.ticketMonnaieOuvert()) {
+            me.tmCmp('tmDue').setValue(monnaie);
+            me.majTicketMonnaie();
+        }
+    },
+    /* Ouverture : la part en billets de 1 000 se rend toujours, le ticket ne garde que les pieces (analyse §5 bis). */
+    ouvrirTicketMonnaie: function () {
+        const me = this, volet = me.tmCmp('ticketMonnaieVolet');
+        if (!volet || volet.hidden || !(me.ticketMonnaieDue > 0)) {
+            return;
+        }
+        const due = me.ticketMonnaieDue;
+        me.tmCmp('tmPanneau').show();
+        me.tmCmp('tmOuvrir').hide();
+        me.masquerPourTicketMonnaie(true);
+        me.tmCmp('tmDue').setValue(due);
+        me.tmCmp('tmRemis').setValue(Math.floor(due / 1000) * 1000);
+        me.majTicketMonnaie();
+        me.tmCmp('tmRemis').focus(true, 50);
+    },
+    toutConserverEnTicket: function () {
+        const me = this;
+        me.tmCmp('tmRemis').setValue(0);
+        me.tmCmp('tmRemis').focus(true, 50);
+    },
+    /* Ticket = due - remis, en direct ; le bouton porte la confirmation : « Valider vente + ticket 350 F ». */
+    majTicketMonnaie: function () {
+        const me = this;
+        if (!me.ticketMonnaieOuvert()) {
+            return;
+        }
+        const due = me.ticketMonnaieDue || 0;
+        const remis = parseInt(me.tmCmp('tmRemis').getValue(), 10);
+        const valide = !isNaN(remis) && remis >= 0 && remis < due;
+        const ticket = valide ? due - remis : 0;
+        me.tmCmp('tmTicket').setValue(ticket);
+        me.messageTicketMonnaie(remis > due ? 'La monnaie remise dépasse la monnaie due.' : '');
+        const bouton = me.getVnobtnCloture();
+        if (bouton) {
+            bouton.setText(ticket > 0 ? 'Valider vente + ticket ' + Ext.util.Format.number(ticket, '0,000.') + ' F'
+                    : 'TERMINER LA VENTE');
+        }
+    },
+    messageTicketMonnaie: function (texte) {
+        const m = this.tmCmp('tmMessage');
+        if (m) {
+            m.update(Ext.String.htmlEncode(texte || ''));
+            m.setVisible(!!texte);
+        }
+    },
+    onTicketMonnaieKey: function (field, e) {
+        const me = this;
+        if (e.getKey() === e.ESC) {
+            e.stopEvent();
+            me.annulerTicketMonnaie();
+        } else if (e.getKey() === e.ENTER) {
+            e.stopEvent();
+            me.doCloture();
+        }
+    },
+    annulerTicketMonnaie: function () {
+        const me = this;
+        me.fermerTicketMonnaie();
+        me.getMontantRecu().focus(true, 50);
+    },
+    /* Replie le volet : la vente redevient ordinaire. Le badge et le code PIN du responsable sont toujours effaces. */
+    fermerTicketMonnaie: function () {
+        const me = this, panneau = me.tmCmp('tmPanneau');
+        if (!panneau) {
+            return;
+        }
+        panneau.hide();
+        me.tmCmp('tmOuvrir').show();
+        me.masquerPourTicketMonnaie(false);
+        me.tmCmp('tmRemis').setValue(0);
+        me.tmCmp('tmTicket').setValue(0);
+        me.tmCmp('tmApprobBadge').setValue('');
+        me.tmCmp('tmApprobPin').setValue('');
+        me.afficherApprobationTicketMonnaie(false);
+        me.messageTicketMonnaie('');
+        const bouton = me.getVnobtnCloture();
+        if (bouton) {
+            bouton.setText('TERMINER LA VENTE');
+        }
+    },
+    /* Ajoute la monnaie remise (et l'approbation) a la cloture ; null si le volet est ferme ou invalide. */
+    paramTicketMonnaie: function (param) {
+        const me = this;
+        if (!me.ticketMonnaieOuvert()) {
+            return null;
+        }
+        const due = me.ticketMonnaieDue || 0;
+        const remis = parseInt(me.tmCmp('tmRemis').getValue(), 10);
+        if (isNaN(remis) || remis < 0 || remis >= due) {
+            me.messageTicketMonnaie(remis >= due ? 'Toute la monnaie est remise : repliez le volet (Échap).'
+                    : 'Saisissez la monnaie remise au client.');
+            me.tmCmp('tmRemis').focus(true, 50);
+            return false;
+        }
+        param.monnaieRemiseEffective = remis;
+        if (!me.tmCmp('tmApprobation').hidden) {
+            param.approbateurBadge = me.tmCmp('tmApprobBadge').getValue();
+            param.approbateurPin = me.tmCmp('tmApprobPin').getValue();
+        }
+        return remis;
+    },
+    /* Refus du serveur : affiche dans le volet, sans fenetre ; au-dela du plafond, demande le responsable. Badge reconnu
+     * et code PIN demande : le badge est garde, le curseur va au code. Tout autre refus efface badge et code. */
+    refusTicketMonnaie: function (result) {
+        const me = this;
+        me.messageTicketMonnaie(result.msg);
+        me.tmCmp('tmApprobPin').setValue('');
+        if (!result.pinRequis) {
+            me.tmCmp('tmApprobBadge').setValue('');
+        }
+        if (result.approbationRequise) {
+            me.afficherApprobationTicketMonnaie(true);
+            me.tmCmp(result.pinRequis ? 'tmApprobPin' : 'tmApprobBadge').focus(true, 50);
+        } else {
+            me.tmCmp('tmRemis').focus(true, 50);
+        }
+    },
+    /* Ligne du responsable : « Monnaie due », « Ticket monnaie » et les boutons « Tout en ticket » / « Annuler » lui
+     * cedent leur place, pour que le bouton de validation reste visible a 1 280 x 600. Le montant du ticket reste dans
+     * ce bouton (« Valider vente + ticket ... F ») ; Echap annule toujours depuis le badge ou le code. */
+    afficherApprobationTicketMonnaie: function (visible) {
+        const me = this;
+        me.tmCmp('tmApprobation').setVisible(visible);
+        ['tmDue', 'tmTicket', 'tmBoutons'].forEach(function (id) {
+            const c = me.tmCmp(id);
+            if (c) {
+                c.setVisible(!visible);
+            }
+        });
+    },
+    /* Volet ouvert : la ligne MONNAIE (repetee par « Monnaie due ») et « Derniere monnaie » cedent leur place, pour que
+     * le bouton de validation reste visible a 1 280 x 600. */
+    masquerPourTicketMonnaie: function (ouvert) {
+        const me = this;
+        ['montantRemis', 'dernierMonnaie'].forEach(function (id) {
+            const c = Ext.ComponentQuery.query('doventemanager #contenu #' + id)[0];
+            if (c) {
+                c.setVisible(!ouvert);
+            }
+        });
+        const dernier = me.tmCmp('tmDernier');
+        if (dernier && ouvert) {
+            dernier.hide();
+        }
+    },
+    afficherDernierTicketMonnaie: function (ticket) {
+        const c = this.tmCmp('tmDernier');
+        if (!c) {
+            return;
+        }
+        if (ticket && ticket.numero) {
+            c.update('Ticket monnaie ' + Ext.String.htmlEncode(ticket.numero) + ' : '
+                    + Ext.util.Format.number(ticket.montant, '0,000.') + ' CFA');
+            c.show();
+        } else {
+            c.update('');
+            c.hide();
+        }
+    },
     updateRemise: function (cmp) {
         const me = this;
         // demande 63, point 3 : « SANS REMISE » choisi = « 0 », la remise de la fiche du client ne revient pas
@@ -3751,7 +4438,56 @@ Ext.define('testextjs.controller.VenteCtr', {
             return;
         }
         me.getInfosClientStandard().show();
+        /* retour du 04/12 (point 4) : le client choisi par cette fenetre est celui « associe par le bouton » */
+        me.associationComptantEnCours = me.getCurrent().lgPREENREGISTREMENTID;
         me.openClientLambdaSearchWindow();
+        /* fenetre fermee sans choix (Annuler, Echap, croix) : la marque tombe. Differe : un choix ferme la fenetre
+         * juste avant d'envoyer le rattachement, qui doit encore la lire. */
+        const fenetre = Ext.ComponentQuery.query('clientLambda')[0];
+        if (fenetre) {
+            fenetre.on('destroy', function () {
+                Ext.defer(function () {
+                    me.associationComptantEnCours = null;
+                }, 1);
+            });
+        }
+    },
+    /*
+     * Retour du 04/12 (point 4) : retirer le client associe par le bouton, avant la cloture. Pas de fenetre : premier
+     * clic, le bouton passe au rouge « CONFIRMER ? » ; second clic, le retrait (update/client sans client). La vente
+     * garde son type, ses lignes et ses montants ; le nom n'est efface de l'ecran qu'apres la reponse du serveur.
+     */
+    onBtnRetirerClientComptantClick: function (btn) {
+        const me = this;
+        PrestigeConfirmation.bouton(btn, 'CONFIRMER ?', function () {
+            const vente = me.getCurrent();
+            if (!vente) {
+                return;
+            }
+            btn.disable();
+            Ext.Ajax.request({
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                url: '../api/v1/vente/update/client',
+                params: Ext.JSON.encode({clientId: null, venteId: vente.lgPREENREGISTREMENTID}),
+                success: function (response) {
+                    btn.enable();
+                    const r = Ext.JSON.decode(response.responseText, true) || {};
+                    if (r.success) {
+                        me.clientComptantVente = null;
+                        me.resetClientLambdaInfos();
+                        me.refreshBtnClientComptant();
+                        me.focusAfterClientAction();
+                    } else {
+                        me.toastVente(r.msg || 'Le client n\'a pas été retiré.');
+                    }
+                },
+                failure: function (response) {
+                    btn.enable();
+                    me.toastVente('Le client n\'a pas été retiré (erreur ' + response.status + ').');
+                }
+            });
+        });
     },
     /*
      * Le bouton « associer un client » n'a de sens qu'en vente comptant reglée
@@ -3769,7 +4505,17 @@ Ext.define('testextjs.controller.VenteCtr', {
         const typeRegle = me.getSafeComboValue('getVnotypeReglement', '1');
         // ... et jamais quand la vente porte deja un client (vente a credit ouverte en
         // modification, client deja associe) : il n'y a plus rien a associer.
-        btn.setVisible(typeVente === '1' && typeRegle === '1' && !me.extraModeReglementId && !me.client);
+        // Retour du 04/12 (point 4) : sauf le client associe par ce bouton a la vente en cours ; le bouton devient
+        // « CHANGER LE CLIENT » et « RETIRER » apparait a cote. Les moments ou le bouton apparait ne changent pas.
+        const vente = me.getCurrent && me.getCurrent();
+        const parBouton = !!me.client && !!vente && me.clientComptantVente === vente.lgPREENREGISTREMENTID;
+        const especes = typeVente === '1' && typeRegle === '1' && !me.extraModeReglementId;
+        btn.setText(parBouton ? 'CHANGER LE CLIENT' : 'ASSOCIER UN CLIENT');
+        btn.setVisible(especes && (!me.client || parBouton));
+        const retirer = me.getBtnRetirerClientComptant();
+        if (retirer) {
+            retirer.setVisible(especes && parBouton);
+        }
     },
     /* Retours du 09/10 (6) : mode de reglement « Points fidelite » (le serveur debite les points a la cloture) */
     MODE_POINTS_FIDELITE: '20',
@@ -3935,7 +4681,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getPrenomClient().setValue(record.get('strLASTNAME'));
         me.getTelephoneClient().setValue(record.get('strADRESSE'));
         me.closeClientLambdaWindow();
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([me.getNomClient(), me.getPrenomClient()]);
         me.updateVenteClient(record.get('lgCLIENTID'), progress);
     },
     btnAjouterClientLambda: function (grid, rowIndex, colIndex) {
@@ -3962,6 +4708,9 @@ Ext.define('testextjs.controller.VenteCtr', {
     updateVenteClient: function (clientId, progress) {
         const me = this;
         let venteId = me.getCurrent().lgPREENREGISTREMENTID;
+        /* retour du 04/12 (point 4) : client choisi depuis « ASSOCIER / CHANGER LE CLIENT » */
+        const parBoutonComptant = !!clientId && me.associationComptantEnCours === venteId;
+        me.associationComptantEnCours = null;
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -3973,6 +4722,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result.success) {
+                    if (parBoutonComptant) {
+                        me.clientComptantVente = venteId;
+                        me.refreshBtnClientComptant();
+                    }
                     // Retour contextuel : encaissement si un second mode de
                     // règlement est engagé, sinon champ produit (historique)
                     me.focusAfterClientAction();
@@ -4183,7 +4936,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                                     let qtyDetail = produit.intNUMBERDETAIL, nbreBoite = produit.intNUMBERAVAILABLE;
                                     let stockParent = (nbreBoite * qtyDetail) + stock;
                                     if (qte <= stockParent) {
-                                        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                                        const progress = me.attenteEcran([me.getVnogrid()]);
                                         Ext.Ajax.request({
                                             method: 'POST',
                                             headers: {'Content-Type': 'application/json'},
@@ -4276,7 +5029,7 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         } else {
             me.toRecalculate = true;
-            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = me.attenteEcran([me.getVnogrid()]);
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -5245,18 +5998,17 @@ Ext.define('testextjs.controller.VenteCtr', {
         me._pendingModeNeedsClient = false;
         me._appliedTypeReglement = '1';
         me.resetExtraModeCmp();
+        me.fermerTicketMonnaie();
+        if (me.tmCmp('ticketMonnaieVolet')) {
+            me.tmCmp('ticketMonnaieVolet').hide();
+        }
+        me.ticketMonnaieDue = 0;
         if (montantRemis !== undefined) {
             me.getDernierMonnaie().setValue(montantRemis);
         }
         me.getMontantRecu().enable();
         me.getMontantRecu().setReadOnly(false);
-        me.getVnogrid().getStore().loadPage(1, {
-            params: {
-                venteId: null,
-                query: null,
-                statut: null
-            }
-        });
+        me.viderGrilleVente();
         me.verifierInteractions(null);
         me.netAmountToPay = null;
 
@@ -5288,6 +6040,36 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.resetTitle(null);
         me.toRecalculate = true;
 
+    },
+    /*
+     * Grille de la vente suivante. « actuel » : rechargement de la page 1 sans vente (voile compris), comme avant ;
+     * « simple » : meme appel, sans voile ; « mieux » : la grille est videe sur place, sans appel.
+     */
+    viderGrilleVente: function () {
+        const me = this, grid = me.getVnogrid(), store = grid.getStore(), mode = me.modeEffet();
+        if (mode === 'mieux') {
+            store.currentPage = 1;
+            store.loadRawData({data: [], total: 0});
+            store.fireEvent('load', store, [], true);
+            return;
+        }
+        const voile = mode === 'simple' ? grid.getView().loadMask : null;
+        const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
+        if (voileCoupe) {
+            voile.disabled = true;
+        }
+        store.loadPage(1, {
+            params: {
+                venteId: null,
+                query: null,
+                statut: null
+            },
+            callback: function () {
+                if (voileCoupe) {
+                    voile.disabled = false;
+                }
+            }
+        });
     },
     resetClientLambdaInfos: function () {
         const me = this;
@@ -5465,7 +6247,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (typeVenteId === "1") {
             return false;
         }
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([me.getClientSearchTextField()]);
         let clientStore = Ext.create('testextjs.store.caisse.RechercheClientAss');
         let typeClientId = '';
         if (typeVenteId === '2') {
@@ -7751,6 +8533,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                 "medecinId": medecinId,
                 "reglements": me.buildModeReglements(typeRegleId, netTopay)
             };
+            // lot 3b : ticket monnaie sur la part du client payee en especes seules (le serveur refait les controles)
+            const remisTicket = me.paramTicketMonnaie(param);
+            if (remisTicket === false) {
+                return false;
+            }
+            if (remisTicket !== null) {
+                montantRemis = remisTicket;
+            }
             if (!me.prendreVerrouCloture()) {
                 return;
             }
@@ -7787,7 +8577,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     icon: Ext.MessageBox.QUESTION
                 });
             };
-            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = me.attenteEcran([me.getVnobtnCloture()]);
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -7808,10 +8598,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                                     + ' CFA). Tickets : assurance et client combiné.');
                         }
                         apresSucces();
+                        me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                     } else {
                         let codeError = result.codeError;
                         //il faut ajouter un medecin à la vente 
-                        if (codeError === 'SANS_CHANGEMENT') {
+                        if (result.ticketMonnaieRefuse && me.ticketMonnaieOuvert()) {
+                            me.refusTicketMonnaie(result);
+                        } else if (codeError === 'SANS_CHANGEMENT') {
                             me.retourSansChangement(result.msg);
                         } else if (codeError === 1) {
                             me.ouvrirParcoursOrdonnance();
@@ -7957,7 +8750,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         "venteId": venteId,
                         "tierspayants": tierspayants
                     };
-                    const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                    const progress = me.attenteEcran([me.getMontantNet()]);
                     Ext.Ajax.request({
                         method: 'POST',
                         headers: {'Content-Type': 'application/json'},
@@ -8105,6 +8898,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     addVenteAssuarnce: function (data, url, field, comboxProduit) {
         const me = this;
+        me.netDemandeA = null;
         let client = me.getClient();
         if (!client) {
             Ext.MessageBox.show({
@@ -8129,11 +8923,14 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.creationVenteEnCours = {data: data};
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
         }
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const ajoutSeul = me.debutAjout(creation, data);
+        const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
+        const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
+        me.selectionnerTexteEnvoye(comboxProduit);
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
-            url: url,
+            url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
             success: function (response, options) {
                 progress.hide();
@@ -8150,14 +8947,19 @@ Ext.define('testextjs.controller.VenteCtr', {
 
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
                     field.setValue(1);
-                    me.resetProduitCombo(comboxProduit);
-                    comboxProduit.focus(true, 100);
-                    me.refresh();
+                    /* hors « actuel » : un code tape pendant l'attente (pas encore valide) reste dans le champ */
+                    const saisieEnCours = me.modeEffet() !== 'actuel' && comboxProduit && comboxProduit.getRawValue
+                            && String(comboxProduit.getRawValue() || '') !== '' && String(comboxProduit.getRawValue()) !== texteEnvoye;
+                    if (!saisieEnCours) {
+                        me.resetProduitCombo(comboxProduit);
+                        me.focusProduitApresAjout(comboxProduit);
+                    }
+                    me.apresAjout(result);
                 } else {
                     Ext.MessageBox.show({
-                        title: 'Message d\'erreur',
+                        title: 'Produit non ajouté',
                         width: 550,
-                        msg: result.msg,
+                        msg: me.messageAjoutRefuse(comboxProduit, result.msg, undefined, texteEnvoye),
                         buttons: Ext.MessageBox.OK,
                         icon: Ext.MessageBox.ERROR,
                         fn: function (buttonId) {
@@ -8171,13 +8973,19 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (creation) {
                     me.finCreationVente(false);
                 }
+                if (ajoutSeul) {
+                    me.finAjout();
+                }
 
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert("Message", 'Un problème avec le serveur');
+                Ext.Msg.alert('Produit non ajouté', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
                 if (creation) {
                     me.finCreationVente(true);
+                }
+                if (ajoutSeul) {
+                    me.finAjout();
                 }
             }
         });
@@ -8620,7 +9428,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.getInfosClientStandard().show();
         }
         me.updateClientLambdInfos();
-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = me.attenteEcran([]);
         me.updateVenteClient(record.get('lgCLIENTID'), progress);
         fenetre.clientAcquis();
         fenetre.allerAuVolet(1);
@@ -9778,14 +10586,18 @@ Ext.define('testextjs.controller.VenteCtr', {
         const difference = netTopay - especesSaisies;
         Ext.MessageBox.show({
             title: 'Avertissement',
-            width: 560,
-            msg: '⚠ Le montant de la vente est de <span style="font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(netTopay, '0,000.') + ' F</span>, vous avez saisi '
+            /* retour du 04/12 (point 6) : deux lignes lisibles, chacune d'un tenant (le « ? » restait seul sur une
+             * 3e ligne) ; la fenetre est assez large pour la plus longue, montants a 7 chiffres compris */
+            width: 680,
+            msg: '<div class="vp-avert-montant" style="white-space:nowrap;line-height:1.6;">'
+                    + '⚠ Le montant de la vente est de <span style="font-weight:900;font-size:1.05rem;">'
+                    + Ext.util.Format.number(netTopay, '0,000.') + '&nbsp;F</span>, vous avez saisi '
                     + '<span style="color:#C0392B;font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(especesSaisies, '0,000.') + ' F</span>.<br/>'
+                    + Ext.util.Format.number(especesSaisies, '0,000.') + '&nbsp;F</span>.</div>'
+                    + '<div class="vp-avert-montant" style="white-space:nowrap;line-height:1.6;">'
                     + 'Voulez-vous associer un autre mode de paiement pour la différence de '
                     + '<span style="font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(difference, '0,000.') + ' F</span> ?',
+                    + Ext.util.Format.number(difference, '0,000.') + '&nbsp;F</span>&nbsp;?</div>',
             buttons: Ext.MessageBox.YESNO,
             icon: Ext.MessageBox.WARNING,
             fn: function (buttonId) {
@@ -9822,6 +10634,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         const generique = 'resources/images/icons/fam/paiement-mobile.png';
         const nom = String(libelle || '').normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        /* Retour du 03/12 : second mode engage, le bouton partage sa ligne avec le montant ; il ne garde
+         * que le logo (le nom du mode est l'etiquette du montant). Sans second mode, le texte revient. */
+        if (bouton._texteInitial === undefined) {
+            bouton._texteInitial = bouton.text;
+        }
+        bouton.setText(nom ? '' : bouton._texteInitial);
         if (!nom) {
             bouton.setIcon(generique);
             return;
@@ -9849,7 +10667,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const montantExtra = me.getMontantExtra();
         montantExtra.show();
         me.onBtnCancelModeReglement();
-        montantExtra.labelWidth = modeRegelement.libelle.length + 2;
+        montantExtra.labelWidth = Math.max(70, modeRegelement.libelle.length * 10 + 16);
         me._extraModeBaseLabel = modeRegelement.libelle.toUpperCase();
         montantExtra.setFieldLabel(me._extraModeBaseLabel);
         // le bouton du second mode prend le logo de l'operateur choisi
@@ -9889,6 +10707,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             me._fideliteAuto = true;
             caseUtiliser.setValue(false);
             me._fideliteAuto = false;
+        }
+        const caseTicket = Ext.ComponentQuery.query('doventemanager #contenu #utiliserTicketMonnaie')[0];
+        if (caseTicket && !caseTicket.isDestroyed && caseTicket.getValue()) {
+            me._ticketMonnaieAuto = true;
+            caseTicket.setValue(false);
+            me._ticketMonnaieAuto = false;
         }
         const montantExtra = me.getMontantExtra();
         montantExtra.setFieldLabel('');

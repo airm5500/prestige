@@ -30,6 +30,23 @@ public final class TicketCombine {
         return CREDIT.equals(libelle) || COMPTANT.equals(libelle) ? "*" + libelle + "*" : libelle;
     }
 
+    /**
+     * Retour du 03/12 : montants du ticket combine = montants de l'ecran et de la caisse. Le net est la part client de
+     * toute la vente (assurance + comptant) arrondie comme le net de la caisse ; le comptant est arrondi au multiple de
+     * 5 superieur ({@link rest.service.vente.LigneComptant#arrondi5}) ; la part du client est le reste (net -
+     * comptant). Avant, chaque montant etait arrondi a part au plus proche : comptant 4147 imprime 4145 quand l'ecran
+     * encaissait 4150, net du ticket 6880 au lieu de 6885.
+     *
+     * @return { part du client, comptant }
+     */
+    public static int[] montantsArrondis(int partClientVoExacte, int comptantExact) {
+        int partVo = Math.max(0, partClientVoExacte);
+        int comptant = Math.max(0, comptantExact);
+        int netComptant = rest.service.vente.LigneComptant.arrondi5(comptant);
+        int net = partVo + comptant <= 0 ? 0 : util.NumberUtils.arrondiModuloOfNumber(partVo + comptant, 5);
+        return new int[] { Math.max(0, net - netComptant), netComptant };
+    }
+
     public static boolean libelleEnGras(String libelle) {
         return CREDIT.equals(libelle) || COMPTANT.equals(libelle);
     }
@@ -54,6 +71,13 @@ public final class TicketCombine {
         public List<String[]> reglements = Collections.emptyList();
         public int verse;
         public int monnaie;
+        /**
+         * Ticket monnaie cree sur la part du client (lot 3b) : son numero, la monnaie remise et le restant du, lus dans
+         * le ticket ; null : la ligne « Monnaie » d'aujourd'hui.
+         */
+        public String ticketMonnaie;
+        public int monnaieRemise;
+        public int monnaieRestantDue;
         /** Plan du 06/11 point 6 : vente differee, et acompte encaisse en especes (0 : rien). */
         public boolean differe;
         public int especesDiffere;
@@ -171,7 +195,15 @@ public final class TicketCombine {
             s.subtotal.add("Règlement: ;     " + (vide(e.modeReglement) ? "-" : e.modeReglement.trim()) + "; ;0");
         }
         s.subtotal.add("Montant Versé: ;     " + ConversionTicket.nombre(e.verse) + "; F CFA;0");
-        s.subtotal.add("Monnaie: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaie)) + "; F CFA;0");
+        if (e.ticketMonnaie != null) {
+            s.subtotal.add(
+                    "Monnaie remise: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaieRemise)) + "; F CFA;1");
+            s.subtotal.add("Monnaie restant due: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaieRestantDue))
+                    + "; F CFA;1");
+            s.subtotal.add("Ticket monnaie n°: ;     " + e.ticketMonnaie + "; ;0");
+        } else {
+            s.subtotal.add("Monnaie: ;     " + ConversionTicket.nombre(Math.max(0, e.monnaie)) + "; F CFA;0");
+        }
         if (e.differe) {
             List<String> r = ReglementTicket.differe(s.subtotal, e.especesDiffere);
             s.subtotal.clear();

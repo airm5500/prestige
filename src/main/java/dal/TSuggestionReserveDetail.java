@@ -115,6 +115,14 @@ public class TSuggestionReserveDetail implements Serializable {
     @Column(name = "lg_MOUVEMENT_ID", length = 40)
     private String lgMOUVEMENTID;
 
+    /** Plan du 03/12, point 2 : stock Prestige de la destination au moment du controle (information). */
+    @Column(name = "int_STOCK_THEORIQUE_CONTROLE")
+    private Integer intSTOCKTHEORIQUECONTROLE;
+
+    /** Plan du 03/12, point 2 : stock reel compte au controle ; le rapport s'appuie sur lui. */
+    @Column(name = "int_STOCK_REEL_CONTROLE")
+    private Integer intSTOCKREELCONTROLE;
+
     @Column(name = "dt_CREATED")
     @Temporal(TemporalType.TIMESTAMP)
     private Date dtCREATED = new Date();
@@ -184,6 +192,22 @@ public class TSuggestionReserveDetail implements Serializable {
 
     public void setIntSTOCKRAYON(Integer intSTOCKRAYON) {
         this.intSTOCKRAYON = intSTOCKRAYON;
+    }
+
+    public Integer getIntSTOCKTHEORIQUECONTROLE() {
+        return intSTOCKTHEORIQUECONTROLE;
+    }
+
+    public void setIntSTOCKTHEORIQUECONTROLE(Integer v) {
+        this.intSTOCKTHEORIQUECONTROLE = v;
+    }
+
+    public Integer getIntSTOCKREELCONTROLE() {
+        return intSTOCKREELCONTROLE;
+    }
+
+    public void setIntSTOCKREELCONTROLE(Integer v) {
+        this.intSTOCKREELCONTROLE = v;
     }
 
     public Integer getIntSTOCKRESERVE() {

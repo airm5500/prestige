@@ -123,6 +123,9 @@ public class FicheArticleServiceImpl implements FicheArticleService {
     private CsvExportService csvExportService;
 
     @EJB
+    private rest.service.impl.grossiste.MiseAJourGrossisteService miseAJourGrossiste;
+
+    @EJB
     private ReportExcelExportService reportExcelExportService;
 
     @EJB
@@ -2256,6 +2259,9 @@ public class FicheArticleServiceImpl implements FicheArticleService {
             if (cibles.isEmpty()) {
                 return res.put("success", false).put("count", 0).put("message", "Aucun produit retenu.");
             }
+            if (CHAMP_GROSSISTE.equals(cible)) {
+                return majSelectiveGrossiste(valeurSaisie, cibles, u);
+            }
             // retours du 23/11 : valeurs d'avant, pour la trace de chaque article change
             List<rest.service.impl.journal.TraceLot.Colonne> suivies = rest.service.impl.journal.TraceLot
                     .colonnes(colonneSelective(cible));
@@ -2279,6 +2285,48 @@ public class FicheArticleServiceImpl implements FicheArticleService {
             LOG.log(Level.SEVERE, "majSelectiveApply", e);
             res.put("success", false).put("count", 0).put("message", "La mise à jour a échoué.");
         }
+        return res;
+    }
+
+    /**
+     * Plan du 03/12 : changer le grossiste principal sans fiche chez le nouveau grossiste laissait le produit hors de
+     * la suggestion, de son export et de la commande. La MAJ selective passe donc par la meme bascule que l'onglet «
+     * Mise a jour grossiste » : fiche gardee, reactivee ou creee avec le meme code, code deja pris chez lui = echec (le
+     * produit garde son grossiste), produits detail avec leur parent, une trace par fiche changee.
+     * <p>
+     * count : produits demandes desormais chez ce grossiste (changes ou deja chez lui), comme avant ; les echecs sont
+     * comptes a part et detailles dans le message.
+     */
+    private JSONObject majSelectiveGrossiste(String grossisteId, List<String> cibles, TUser u) {
+        JSONObject b = miseAJourGrossiste.appliquer(grossisteId, false, null, cibles, null, u,
+                "Mise à jour des articles");
+        JSONObject res = new JSONObject();
+        if (!b.optBoolean("success")) {
+            return res.put("success", false).put("count", 0).put("message",
+                    b.optString("msg", "La mise à jour a échoué."));
+        }
+        int echecs = b.optInt("echecs");
+        res.put("success", true).put("count", b.optInt("demandes") - echecs).put("echecs", echecs)
+                .put("fichesCreees", b.optInt("fichesCreees")).put("fichesReactivees", b.optInt("fichesReactivees"))
+                .put("details", b.optInt("details")).put("traces", b.optInt("traces"));
+        if (echecs > 0) {
+            StringBuilder m = new StringBuilder(echecs + " produit(s) non modifié(s) :");
+            JSONArray lignes = b.optJSONArray("lignes");
+            int montres = 0;
+            for (int i = 0; lignes != null && i < lignes.length(); i++) {
+                JSONObject l = lignes.getJSONObject(i);
+                if ("Échec".equals(l.optString("resultat")) && montres++ < 10) {
+                    m.append('\n').append(l.optString("cip")).append(' ').append(l.optString("nom")).append(" : ")
+                            .append(l.optString("detail"));
+                }
+            }
+            if (echecs > 10) {
+                m.append("\n…");
+            }
+            res.put("message", m.toString());
+        }
+        LOG.log(Level.INFO, "MAJ selective : GROSSISTE = {0} sur {1} produit(s), {2} echec(s)",
+                new Object[] { grossisteId, cibles.size(), echecs });
         return res;
     }
 

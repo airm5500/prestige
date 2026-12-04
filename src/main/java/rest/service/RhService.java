@@ -74,6 +74,20 @@ public interface RhService {
 
     JSONObject supprimerAbsence(String id, TUser operateur, boolean valideur);
 
+    /*
+     * Plan du 03/12, point 21 : les demandes de l'utilisateur DE LA SESSION (application mobile), pour son propre
+     * employé, sans choisir de personne. Mêmes demandes (t_absence) que l'écran Ressources humaines.
+     */
+
+    /** Mes demandes : « enCours » (en attente de décision) et « traitees » (validées ou refusées, avec la décision). */
+    JSONObject mesDemandes(TUser utilisateur);
+
+    /** Nouvelle demande pour mon employé : {type, debut, fin, demiJournee?, motif?} ; tout autre champ est ignoré. */
+    JSONObject demanderPourMoi(JSONObject saisie, TUser utilisateur);
+
+    /** Retire une de MES demandes encore en attente de décision. */
+    JSONObject annulerMaDemande(String id, TUser utilisateur);
+
     int absencesADecider();
 
     /* connexions */

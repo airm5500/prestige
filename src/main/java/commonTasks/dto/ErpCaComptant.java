@@ -166,4 +166,15 @@ public class ErpCaComptant implements Serializable {
     public void setTotPointsFidelite(long totPointsFidelite) {
         this.totPointsFidelite = totPointsFidelite;
     }
+
+    /** Lot 6 : part reglee par ticket monnaie (mode 21), hors especes. */
+    private long totTicketMonnaie;
+
+    public long getTotTicketMonnaie() {
+        return totTicketMonnaie;
+    }
+
+    public void setTotTicketMonnaie(long totTicketMonnaie) {
+        this.totTicketMonnaie = totTicketMonnaie;
+    }
 }

@@ -97,6 +97,12 @@ Ext.define('testextjs.model.Famille', {
             type: 'string'
         },
         {
+            /* plan du 03/12 (point 19) : valeur de la TVA (ex. 18), colonne TVA de la fiche article ; vide sans TVA */
+            name: 'int_TVA',
+            useNull: true,
+            type: 'int'
+        },
+        {
             name: 'str_CODE_ETIQUETTE',
             type: 'string'
         },

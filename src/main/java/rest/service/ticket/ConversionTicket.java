@@ -465,6 +465,11 @@ public final class ConversionTicket {
                 }
                 modeDit = true;
                 reglement.paire(estEspeces(mode) ? "Espèces versées" : "Montant versé", montantF(valeur), Style.NORMAL);
+            } else if (libelle.equals("Monnaie remise") || libelle.equals("Monnaie restant due")) {
+                /* ticket monnaie (lot 3) : la monnaie remise et le reste du en ticket, lus en base */
+                reglement.paire(libelle, montantF(valeur), Style.GRAS);
+            } else if (libelle.equals("Ticket monnaie n°")) {
+                reglement.paire(libelle, valeur, Style.NORMAL);
             } else if (libelle.startsWith("Monnaie")) {
                 reglement.paire("Monnaie rendue", montantF(valeur), Style.GRAS);
             } else if (libelle.equals(ReglementTicket.ESPECES_VERSEES)) {
@@ -697,6 +702,10 @@ public final class ConversionTicket {
         String nature = s.ticket == ModeleTicket.REGLEMENT_FACTURE ? "FACTURE"
                 : s.ticket == ModeleTicket.REGLEMENT_CARNET_DEPOT ? "CARNET / DÉPÔT" : "DIFFÉRÉ";
         doc.bloc(TicketDocument.TITRE).texte("REÇU DE RÈGLEMENT · " + nature, Style.GRAND);
+        if (EditionTicket.estDuplicata(s.titre)) {
+            // plan du 03/12, point 14 : reimpression du recu
+            doc.bloc(TicketDocument.TITRE).texte(EditionTicket.DUPLICATA, Style.GRAND);
+        }
         for (String l : s.infoTiersPayants) {
             String[] lv = coupe(l);
             if (!lv[1].isEmpty()) {
