@@ -316,6 +316,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
             // "Creer un inventaire" cible directement leurs produits.
             selModel: Ext.create('Ext.selection.CheckboxModel', {checkOnly: true, mode: 'MULTI'}),
             /*
+             * Plan du 03/12, point 3a : Reference, Origine et Sens a la largeur de leur texte le plus long ; les noms
+             * (Creee par, Traitee par, Controle) et le Motif se partagent le reste et passent a la ligne au lieu
+             * d'etre coupes (classe sugg-retour) ; en plein ecran, la place en trop va surtout aux noms.
+             *
              * Plan du 21/11, point 13 : plus de defilement horizontal en 1366 px (la liste faisait 1 520 px) : colonnes
              * souples, en-tetes plus courts, icones dans une seule colonne « Actions ». Au survol de chaque donnee,
              * l'info-bulle bleue du theme (comme sur les autres onglets) donne la valeur complete et son sens.
@@ -324,7 +328,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                 {
                     // Meme code couleur que la colonne du sens : la reference se lit d'un coup
                     // d'oeil sans avoir a parcourir la ligne.
-                    header: 'Référence', dataIndex: 'str_REF', width: 140,
+                    header: 'Référence', dataIndex: 'str_REF', width: 166,
                     renderer: function (v, m, rec) {
                         m.style = 'color:' + (rec.get('str_CATEGORIE') === 'RESERVE'
                                 ? '#c26500' : '#256b2a') + ';font-weight:bold;';
@@ -332,7 +336,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                         return Ext.String.htmlEncode(v || '');
                     }
                 },
-                {header: 'Créée le', dataIndex: 'dt_CREATED', width: 150,
+                {header: 'Créée le', dataIndex: 'dt_CREATED', width: 118, tdCls: 'sugg-retour',
                     /* Plan du 08/11, point 9b : une suggestion encore a traiter reste affichee quelle que soit la periode
                        (retour du 03/11) ; si elle est anterieure a la periode choisie, elle le dit. */
                     renderer: function (v, m, rec) {
@@ -345,7 +349,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                         return Ext.String.htmlEncode(v || '');
                     }},
                 {
-                    header: 'Sens', dataIndex: 'str_CATEGORIE', flex: 1, minWidth: 100,
+                    header: 'Sens', dataIndex: 'str_CATEGORIE', width: 114,
                     renderer: function (v, m) {
                         // Meme code couleur que les onglets : reserve en orange, rayon en vert.
                         m.style = 'color:' + (v === 'RESERVE' ? '#c26500' : '#256b2a')
@@ -363,13 +367,13 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                         return n;
                     }
                 },
-                {header: 'Origine', dataIndex: 'str_ORIGINE', width: 85,
+                {header: 'Origine', dataIndex: 'str_ORIGINE', width: 116,
                     renderer: function (v, m) {
                         me.bulleDonnee(m, 'Origine : ' + (me.libelleOrigine[v] || v || ''));
                         return Ext.String.htmlEncode(v || '');
                     }},
                 {
-                    header: 'Statut', dataIndex: 'str_STATUT', width: 80, align: 'center',
+                    header: 'Statut', dataIndex: 'str_STATUT', width: 90, align: 'center',
                     renderer: function (v, m) {
                         var s = me.libelleStatut[v] || {texte: v, couleur: '#555555'};
                         m.style = 'color:' + s.couleur + ';font-weight:bold;';
@@ -377,23 +381,23 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                         return s.texte;
                     }
                 },
-                {header: 'Motif', dataIndex: 'motif_libelle', flex: 1, minWidth: 100,
+                {header: 'Motif', dataIndex: 'motif_libelle', flex: 1, minWidth: 75, tdCls: 'sugg-retour',
                     renderer: function (v, m) {
                         me.bulleDonnee(m, v ? 'Motif : ' + v : 'Sans motif');
                         return Ext.String.htmlEncode(v || '');
                     }},
-                {header: 'Créée par', dataIndex: 'str_USER_CREATEUR', width: 95,
+                {header: 'Créée par', dataIndex: 'str_USER_CREATEUR', flex: 1.3, minWidth: 90, tdCls: 'sugg-retour',
                     renderer: function (v, m) {
                         me.bulleDonnee(m, v ? 'Créée par ' + v : '');
                         return Ext.String.htmlEncode(v || '');
                     }},
-                {header: 'Traitée par', dataIndex: 'str_USER_TRAITANT', width: 95,
+                {header: 'Traitée par', dataIndex: 'str_USER_TRAITANT', flex: 1.3, minWidth: 90, tdCls: 'sugg-retour',
                     renderer: function (v, m, rec) {
                         me.bulleDonnee(m, v ? 'Traitée par ' + v + (rec.get('dt_TRAITEE') ? ' le ' + rec.get('dt_TRAITEE') : '') : '');
                         return Ext.String.htmlEncode(v || '');
                     }},
                 {
-                    header: 'Contrôle', dataIndex: 'str_USER_CONTROLE', width: 100,
+                    header: 'Contrôle', dataIndex: 'str_USER_CONTROLE', flex: 1.2, minWidth: 75, tdCls: 'sugg-retour',
                     renderer: function (v, m, rec) {
                         if (rec.get('bl_CONTROLEE')) {
                             m.style = 'color:#2a6b2e;font-weight:bold;';
@@ -433,6 +437,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
             }
         });
 
+        if (!Ext.get('sugg-retour-style')) {
+            Ext.util.CSS.createStyleSheet('.sugg-retour .x-grid-cell-inner{white-space:normal;overflow-wrap:anywhere;'
+                    + 'word-break:break-word;text-overflow:clip}', 'sugg-retour-style');
+        }
         me.callParent();
         me.getStore().on('load', me.majBoutonSuppression, me);
     },

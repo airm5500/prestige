@@ -4,7 +4,8 @@
  * vides. Par de vrais clics, sur les suggestions reelles de la base (periode elargie, toutes pages parcourues) et sur
  * des suggestions d'essai aux valeurs les plus longues (reference de 20 caracteres, origine AUTOMATIQUE, nom
  * d'utilisateur de 26 caracteres, motif le plus long), a 1280 x 600, 1366 x 768 et 1920 x 1080 :
- *  - aucune donnee ni aucun titre coupe dans Reference, Origine, Creee par, Traitee par ;
+ *  - aucune donnee ni aucun titre coupe dans Reference, Origine, Creee par, Traitee par (ni dans les autres colonnes) ;
+ *    une cellule peut passer a la ligne, elle n'est pas coupee ;
  *  - Sens et Produits sans vide (au plus 30 px de plus que le texte le plus large) ;
  *  - Motif : pas de vide a 1280 et 1366 (au plus 30 px de plus que le motif le plus long) ; en plein ecran, la place
  *    en trop est partagee, Motif n'est pas plus large que Creee par ;
@@ -69,9 +70,10 @@ function poser() {
     await p.locator('.x-tab').filter({ visible: true, hasText: 'SUGGESTIONS' }).first().click();
     await p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid'); return g && g.rendered && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
     const G = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getId());
-    /* periode elargie, saisie au clavier dans le champ « Du » : toutes les suggestions de la base */
+    /* periode elargie, saisie au clavier dans le champ « Du », puis « Rechercher » : toutes les suggestions de la base */
     await p.click('#' + await p.evaluate((g) => Ext.getCmp(g).down('#fDebut').inputEl.dom.id, G));
-    await p.keyboard.press('Control+A'); await p.keyboard.type('01/01/2020'); await p.keyboard.press('Enter');
+    await p.keyboard.press('Control+A'); await p.keyboard.type('01/01/2020'); await p.keyboard.press('Tab');
+    await p.locator('#' + G + ' .x-btn').filter({ visible: true, hasText: /^\s*Rechercher\s*$/ }).first().click();
     await p.waitForFunction((g) => !Ext.getCmp(g).getStore().isLoading() && Ext.getCmp(g).getStore().getTotalCount() > 25, G, { timeout: 60000 });
     const total = await p.evaluate((g) => Ext.getCmp(g).getStore().getTotalCount(), G);
     ok('Période élargie : les suggestions de la base sont listées (plusieurs pages)', total > 25, total + ' / ' + NB_SUGG);
@@ -92,7 +94,10 @@ function poser() {
           canvas.font = st.fontWeight + ' ' + st.fontSize + ' ' + st.fontFamily;
           const larg = Math.ceil(canvas.measureText(inner.textContent).width) + parseFloat(st.paddingLeft) + parseFloat(st.paddingRight);
           max = Math.max(max, larg);
-          if (inner.scrollWidth > inner.clientWidth + 1 || larg > inner.clientWidth + 1) { coupees++; if (exemples.length < 2) { exemples.push(inner.textContent); } }
+          /* coupe : debord horizontal, ou texte sur une ligne plus large que la cellule ; une cellule qui passe a la ligne
+             (white-space normal) n'est pas coupee si rien ne deborde */
+          const uneLigne = st.whiteSpace === 'nowrap' || st.whiteSpace === 'pre';
+          if (inner.scrollWidth > inner.clientWidth + 1 || inner.scrollHeight > inner.clientHeight + 1 || (uneLigne && larg > inner.clientWidth + 1)) { coupees++; if (exemples.length < 2) { exemples.push(inner.textContent); } }
         });
         const hd = c.getEl().dom.querySelector('.x-column-header-text'), hdi = c.getEl().dom.querySelector('.x-column-header-inner');
         out[c.text] = { largeur: c.getWidth(), max, vide: c.getWidth() - max, coupees, exemples, titreCoupe: !!hd && hd.offsetWidth > hdi.clientWidth };
@@ -102,6 +107,8 @@ function poser() {
     }, G);
     const pages = (await p.evaluate((g) => Math.ceil(Ext.getCmp(g).getStore().getTotalCount() / Ext.getCmp(g).getStore().pageSize), G));
     const COUPE = ['Référence', 'Origine', 'Créée par', 'Traitée par'];
+    /* aucune regression : les autres colonnes ne doivent pas etre coupees non plus */
+    const AUTRES = ['Créée le', 'Sens', 'Produits', 'Statut', 'Motif', 'Contrôle'];
     for (const [l, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
       await p.setViewportSize({ width: l, height: h }); await p.waitForTimeout(900);
       /* toutes les pages : la donnee la plus longue peut etre n'importe ou */
@@ -120,6 +127,8 @@ function poser() {
       const resume = (k) => k + ' ' + JSON.stringify(agg[k]);
       ok(`${l}×${h} : rien de coupé dans Référence, Origine, Créée par, Traitée par (données et titres, ${pages} pages)`,
         COUPE.every((k) => agg[k] && agg[k].coupees === 0 && !agg[k].titreCoupe), COUPE.map(resume).join(' ; '));
+      ok(`${l}×${h} : rien de coupé non plus dans Créée le, Sens, Produits, Statut, Motif, Contrôle`, AUTRES.every((k) => agg[k] && agg[k].coupees === 0 && !agg[k].titreCoupe),
+        AUTRES.map(resume).join(' ; '));
       ok(`${l}×${h} : Sens et Produits sans vide (au plus 30 px de plus que le texte)`, ['Sens', 'Produits'].every((k) => agg[k] && agg[k].vide <= 30 && agg[k].coupees === 0 && !agg[k].titreCoupe),
         ['Sens', 'Produits'].map(resume).join(' ; '));
       if (l < 1920) {
