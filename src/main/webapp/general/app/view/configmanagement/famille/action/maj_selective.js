@@ -480,7 +480,9 @@ Ext.define('testextjs.view.configmanagement.famille.action.maj_selective', {
                             var r = Ext.JSON.decode(resp.responseText, true) || {};
                             Ext.MessageBox.show({title: 'MAJ SÉLECTIVE', width: 480,
                                 msg: r.success
-                                        ? ('Mise à jour effectuée pour <b>' + (r.count || 0) + '</b> produit(s).')
+                                        ? ('Mise à jour effectuée pour <b>' + (r.count || 0) + '</b> produit(s).'
+                                                /* plan du 03/12 : grossiste, produits non modifies et leur motif */
+                                                + (r.message ? '<br><br>' + Ext.String.htmlEncode(r.message).replace(/\n/g, '<br>') : ''))
                                         : (r.message || 'La mise à jour a échoué.'),
                                 buttons: Ext.MessageBox.OK,
                                 icon: r.success ? Ext.MessageBox.INFO : Ext.MessageBox.ERROR});

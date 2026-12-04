@@ -222,16 +222,17 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                 {id: 'TOUT', libelle: "Tous"}
             ]
         });
-        /* Operateur propre a la quantite vendue (demande du 05/10) : compare le TOTAL vendu par produit sur la periode. */
+        /* Operateur propre a la quantite vendue (demande du 05/10) : compare le TOTAL vendu par produit sur la periode.
+           Plan du 03/12 (point 18) : des mots a la place des symboles ; « différent » est garde (deja propose). */
         var filtreQteVendue = new Ext.data.Store({
             fields: ['id', 'libelle'],
             data: [
-                {id: 'EQUAL', libelle: "="},
-                {id: 'LESS', libelle: "<"},
-                {id: 'MORE', libelle: ">"},
-                {id: 'LESSOREQUAL', libelle: "≤"},
-                {id: 'MOREOREQUAL', libelle: "≥"},
-                {id: 'DIFF', libelle: "≠"}
+                {id: 'LESS', libelle: "inférieur"},
+                {id: 'LESSOREQUAL', libelle: "inférieur ou égal"},
+                {id: 'EQUAL', libelle: "égal"},
+                {id: 'MOREOREQUAL', libelle: "supérieur ou égal"},
+                {id: 'MORE', libelle: "supérieur"},
+                {id: 'DIFF', libelle: "différent"}
             ]
         });
         var filtreStock = new Ext.data.Store({
@@ -471,6 +472,13 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                                                 Me.onCsv();
                                             }
 
+                                        },
+                                        /* plan du 03/12 (point 18) : fichier de l'export d'une suggestion (CIP;QTE), quantite vendue */
+                                        {text: 'Format commande', itemId: 'exportFormatCommande',
+                                            tooltip: 'Fichier de commande (comme l\'export d\'une suggestion) avec la quantité vendue',
+                                            handler: function () {
+                                                Me.onFormatCommande();
+                                            }
                                         }
                                     ]
 
@@ -641,6 +649,8 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             listeners: {
                                 select: function (cmp) {
                                     Me.onRechClick();
+                                    /* plan du 03/12 (point 18) : le curseur va dans la quantite du filtre */
+                                    Me.curseurDans('stock');
                                 }
                             }
                         }, '-',
@@ -651,13 +661,13 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             emptyText: 'Stock',
                             /* entier seulement : du texte donnait une erreur 404 (rapport du 26/10, A4) */
                             maskRe: /[-0-9]/,
+                            /* plan du 03/12 (point 18) : Entree lance la recherche. L'ecoute de « keypress » sur le cadre
+                               du champ ne recevait jamais Entree : le masque de saisie (maskRe) l'arretait avant. */
                             listeners: {
-                                'render': function (cmp) {
-                                    cmp.getEl().on('keypress', function (e) {
-                                        if (e.getKey() === e.ENTER) {
-                                            Me.onRechClick();
-                                        }
-                                    });
+                                specialkey: function (f, e) {
+                                    if (e.getKey() === e.ENTER) {
+                                        Me.onRechClick();
+                                    }
                                 }
                             }
                         }, '-',
@@ -669,7 +679,8 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             displayField: 'libelle',
                             value: 'EQUAL',
                             editable: false,
-                            width: 52,
+                            width: 140,
+                            minWidth: 140,
                             queryMode: 'local',
                             tooltip: 'Opérateur de la quantité vendue (total vendu sur la période)',
                             listeners: {
@@ -677,6 +688,8 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                                     if (Ext.getCmp('qteVendu').getValue()) {
                                         Me.onRechClick();
                                     }
+                                    /* plan du 03/12 (point 18) : le curseur va dans la quantite vendue */
+                                    Me.curseurDans('qteVendu');
                                 }
                             }
                         },
@@ -687,13 +700,13 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             emptyText: 'Qté.Vendue',
                             /* entier seulement : du texte donnait une erreur 404 (rapport du 26/10, A4) */
                             maskRe: /[-0-9]/,
+                            /* plan du 03/12 (point 18) : Entree lance la recherche. L'ecoute de « keypress » sur le cadre
+                               du champ ne recevait jamais Entree : le masque de saisie (maskRe) l'arretait avant. */
                             listeners: {
-                                'render': function (cmp) {
-                                    cmp.getEl().on('keypress', function (e) {
-                                        if (e.getKey() === e.ENTER) {
-                                            Me.onRechClick();
-                                        }
-                                    });
+                                specialkey: function (f, e) {
+                                    if (e.getKey() === e.ENTER) {
+                                        Me.onRechClick();
+                                    }
                                 }
                             }
                         }, '-',
@@ -901,6 +914,20 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
     onCsv: function () {
         const me = this;
         window.location = '../api/v1/ventestats/article-vendus-recap/csv' + me.buildLinkUrl();
+    },
+    onFormatCommande: function () {
+        const me = this;
+        window.location = '../api/v1/ventestats/article-vendus-recap/format-commande' + me.buildLinkUrl();
+    },
+    /* plan du 03/12 (point 18) : apres le choix d'un filtre, le curseur va dans sa quantite (une fois la liste du
+       filtre refermee, qui reprendrait sinon le curseur) */
+    curseurDans: function (id) {
+        Ext.defer(function () {
+            var c = Ext.getCmp(id);
+            if (c && c.rendered && !c.isDestroyed) {
+                c.focus(true);
+            }
+        }, 120);
     },
 
     onPdfClick: function () {

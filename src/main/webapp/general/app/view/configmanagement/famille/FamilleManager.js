@@ -479,6 +479,19 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                     }
                 },
                 {
+                    /* plan du 03/12 (point 19) : la valeur de la TVA du produit (t_code_tva.int_VALUE) */
+                    header: 'TVA',
+                    dataIndex: 'int_TVA',
+                    itemId: 'colonneTva',
+                    align: 'center',
+                    width: 52,
+                    tooltip: 'Taux de TVA du produit (%)',
+                    renderer: function (v, m, r) {
+                        teinteSelonStock(r.data.int_NUMBER_AVAILABLE, m);
+                        return v === null || v === undefined ? '' : v;
+                    }
+                },
+                {
                     // Stock unifie : le total bien lisible, avec le detail rayon / reserve
                     // juste a cote. Remplace les trois colonnes Stock, RES et Stock total,
                     // qui portaient la meme information et obligeaient a survoler pour la lire.

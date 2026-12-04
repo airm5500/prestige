@@ -493,6 +493,8 @@ Ext.application({
         //DCI      
         'testextjs.view.configmanagement.dci.DciManager',
         'testextjs.view.configmanagement.dci.DciOnglets',
+        // plan du 03/12 (point 5) : menu Grossiste en onglets (liste + mise a jour grossiste)
+        'testextjs.view.configmanagement.grossiste.GrossisteOnglets',
         'testextjs.model.Dci',
         'testextjs.view.configmanagement.dci.action.add',
 

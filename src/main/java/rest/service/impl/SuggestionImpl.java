@@ -2454,17 +2454,10 @@ public class SuggestionImpl implements SuggestionService {
         List<Tuple> detailses = getSuggestionDetail(suggestionId);
         List<ArticleCsvDTO> articleCsvs = new ArrayList<>();
         detailses.forEach(t -> {
-            String parentCip = t.get("parentCip", String.class);
-            String codeCip = t.get("codeEan", String.class);
-            String grossisteCip = t.get("grossisteCip", String.class);
             int quantite = t.get("quantite", Integer.class);
-            if (StringUtils.isBlank(codeCip)) {
-                if (StringUtils.isNotBlank(grossisteCip)) {
-                    codeCip = grossisteCip;
-                } else {
-                    codeCip = parentCip;
-                }
-            }
+            /* regle partagee avec la liste des articles vendus, « format commande » (plan du 03/12, point 18) */
+            String codeCip = FormatCommande.code(t.get("codeEan", String.class), t.get("grossisteCip", String.class),
+                    t.get("parentCip", String.class));
             articleCsvs.add(new ArticleCsvDTO(codeCip, quantite));
         });
         return articleCsvs;

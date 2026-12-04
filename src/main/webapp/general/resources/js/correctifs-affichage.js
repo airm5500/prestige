@@ -955,6 +955,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'info_officine', 'grossistemanager', 'smsfournisseur', 'dcimanager', 'tvastat', 'menunotification', 'rolemanager',
     // plan du 29/11 (point 8) : conteneur « Gestion DCI » (liste + mise a jour des produits)
     'dcionglets',
+    // plan du 03/12 (point 5) : menu « Grossiste », conteneur (liste + onglet « Mise à jour grossiste »)
+    'grossisteonglets',
     'myaccountmanager',
     // facturation
     'facturemanager', 'facturesubrogatoireother', 'groupeInvoices', 'factureprovisoire',
@@ -1115,6 +1117,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'info_officine', 'parametermanager', 'grossistemanager', 'smsfournisseur', 'dcimanager', 'cazonegeomanager', 'analyseFrequentationOffManager', 'gardemanager',
     // plan du 29/11 (point 8) : conteneur « Gestion DCI »
     'dcionglets',
+    // plan du 03/12 (point 5) : conteneur du menu « Grossiste » (onglet « Mise à jour grossiste »)
+    'grossisteonglets',
     'tvastat', 'margeproducts', 'abcmanager', 'feuilledematch', 'recap', 'usermanager', 'rolemanager', 'myaccountmanager',
     'menunotification', 'evolutionstock', 'stockmort', 'articlemvtgrid',
     // retours du 09/10 (5) : pointage des BL et avoirs ; (6) fidelite clients
