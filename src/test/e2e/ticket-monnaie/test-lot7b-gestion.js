@@ -17,7 +17,9 @@
 const { chromium } = require('playwright-core');
 const { C, L, ok, q, U, n, auJour, lire } = require('./commun');
 const O = require('./utilisation-commun')('7G', { T1: ['X', 500, 1], T2: ['X', 800, 2] });
-const { MARQUE, X, Y, NUM, etatTicket } = O;
+const { MARQUE, X, Y, NUM, NOM, etatTicket } = O;
+/* plan du 04/12, point 3 : le client se lit par son nom et ses prenoms, plus par son code interne */
+const nomX = NOM + 'X ' + MARQUE, nomY = NOM + 'Y ' + MARQUE;
 const ECRAN = 'ticketsmonnaie';
 const LECTEUR = MARQUE + '-L', L_LOGIN = 'zze2e_tm7g_l' + String(Date.now()).slice(-6), ROLE_L = MARQUE + '-RL';
 const EMP = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + U + "'");
@@ -187,7 +189,7 @@ async function ouvrir(p) {
     const g = await cmp(p, 'tmGestion');
     ok('1. T1 : volet « Gestion du ticket » visible pour le responsable ; correction et blocage, pas de rattachement (ticket du client X)',
       !!g && g.visible && (await cmp(p, 'tmCorrection')).visible && (await cmp(p, 'tmBlocValider')).visible && !(await cmp(p, 'tmRattachement')).visible
-      && new RegExp('Client : fiche n° ' + codeX).test(await fiche(p)), await fiche(p));
+      && (await fiche(p)).includes('Client : ' + nomX), await fiche(p));
     const e0 = empreinte();
     await choisir(p, 'tmCorrSens', 'Débit');
     await taper(p, 'tmCorrMontant', 120);
@@ -307,7 +309,7 @@ async function ouvrir(p) {
     delais.push(dr.ms);
     ok('3. Rattachement à la fiche de Y : question dans le bouton, client posé, historique (avant : aucun) écrit et relu, ligne de rattachement retirée',
       qr === 'Confirmer le rattachement à la fiche ' + codeY + ' ?' && dr.corps.success === true && client('A') === Y && rattachements('A') === '-/' + Y + '/1/Client revenu avec son ticket'
-      && new RegExp('Client : fiche n° ' + codeY).test(await fiche(p)) && new RegExp('Rattachement fiche n° ' + codeY).test(await fiche(p)) && !(await cmp(p, 'tmRattachement')).visible,
+      && (await fiche(p)).includes('Client : ' + nomY) && new RegExp('Rattachement\s+' + nomY).test(await fiche(p)) && !(await cmp(p, 'tmRattachement')).visible,
       rattachements('A') + ' | ' + await fiche(p));
     const reRatt = await api(p, url('A', 'rattachement'), { client: codeX, motif: 'Essai' });
     const inconnu = await api(p, url('B', 'rattachement'), { client: 'ZZ' + Date.now(), motif: 'Essai' });

@@ -221,6 +221,39 @@ function nettoyerAccords(ventes, responsables) {
     + " OR ticket_id IN (SELECT id FROM ticket_monnaie WHERE vente_origine_id IN (" + v + "))");
 }
 
+/* plan du 04/12, point 2 : code de controle d'essai d'un ticket, pose comme l'impression qui le remet au client
+ * (empreinte PBKDF2 salee du numero et du code, TicketMonnaieControle) : les tickets des tests sont crees sans
+ * impression (l'imprimante du poste est reelle). Rend null pour un ticket emis avant le code ou sur un code d'avant le
+ * 04/12 ; le meme code est rendu a chaque appel pour un meme ticket. */
+const codesEssai = {};
+function codeEssai(numero) {
+  if (!numero) { return null; }
+  const cle = String(numero).toUpperCase();
+  if (cle in codesEssai) { return codesEssai[cle]; }
+  let code = null;
+  if (q("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ticket_monnaie' AND COLUMN_NAME = 'controle_empreinte'") === '1'
+    && q("SELECT IFNULL(MAX(controle_requis), 0) FROM ticket_monnaie WHERE numero = '" + cle + "'") === '1') {
+    code = String(crypto.randomInt(10000)).padStart(4, '0');
+    const sel = crypto.randomBytes(16).toString('base64');
+    const e = crypto.pbkdf2Sync(cle + ':' + code, Buffer.from(sel, 'base64'), 20000, 32, 'sha256').toString('hex');
+    q("UPDATE ticket_monnaie SET controle_sel = '" + sel + "', controle_empreinte = '" + e + "', controle_echecs = 0, controle_le = NOW(3) WHERE numero = '" + cle + "'");
+  }
+  codesEssai[cle] = code;
+  return code;
+}
+/* tape le code du ticket affiche dans le champ masque « Code du ticket » s'il est demande et vide ; rend vrai s'il a tape */
+async function taperCode(p, numero) {
+  const etat = await p.evaluate(() => { const v = Ext.ComponentQuery.query('ticketsmonnaie').filter((x) => x.isVisible(true))[0]; const c = v && v.down('#tmCode');
+    return c && c.isVisible(true) && !c.getValue() ? { id: c.inputEl.id, numero: v.ticket && v.ticket.numero } : null; });
+  const code = etat && codeEssai(numero || etat.numero);
+  if (!code) { return false; }
+  await p.click('#' + etat.id);
+  await p.keyboard.press('Control+A');
+  await p.keyboard.type(code, { delay: 20 });
+  await p.waitForTimeout(200);
+  return true;
+}
+
 module.exports = { C, L, ok, q, vues, FOND, ECRAN_CAISSE, U, n, auJour, heure, depuis, deCote, nettoyerCaisse, attendreCaisse, ecranCaisse,
   ouvrirCaisse, cloturerCaisse, empreinte, ajouter, terminer, mouvementCaisse, lire, poster, paires, ticketZ, cle, val, mettreDeCote,
-  definirPin, garderPin, rendrePins, pinLibre, pinDe, nettoyerAccords };
+  definirPin, garderPin, rendrePins, pinLibre, pinDe, nettoyerAccords, codeEssai, taperCode };

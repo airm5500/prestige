@@ -13,7 +13,7 @@
  * et apercu de reimpression sous plafond ; aucune fenetre.
  * Lancement seul : node src/test/e2e/ticket-monnaie/test-lot5-liste.js
  */
-const { C, L, ok, q, U, n, auJour, nettoyerCaisse, ouvrirCaisse, ajouter, lire, poster, val, mettreDeCote } = require('./commun');
+const { C, L, ok, q, U, n, auJour, nettoyerCaisse, ouvrirCaisse, ajouter, lire, poster, val, mettreDeCote, codeEssai } = require('./commun');
 
 const PARAMS = ['KEY_TICKET_MONNAIE_CREATION_ACTIF', 'KEY_TICKET_MONNAIE_PLAFOND', 'KEY_TICKET_MONNAIE_PLAFOND_SESSION',
   'KEY_TICKET_MONNAIE_PLAFOND_REMBOURSEMENT'];
@@ -66,9 +66,9 @@ async function venteAvecTicket(p, cip, ticketVoulu) {
   await p.evaluate((c) => { try { eval(c).resetAll(); } catch (e) { /* ecran deja remis */ } }, VCTR);
   return { venteId: id, numero: r.ticketMonnaie.numero, montant: r.ticketMonnaie.montant, vente: q("SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'") };
 }
-const rembourserApi = (p, numero, montant, cle) => p.evaluate(async ([nu, m, k]) => {
+const rembourserApi = (p, numero, montant, cle) => p.evaluate(async ([nu, m, k, cd]) => {
   const r = await fetch('../api/v1/tickets-monnaie/' + encodeURIComponent(nu) + '/remboursements', { method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Client-Ref': k }, body: JSON.stringify({ montant: m }) }); return r.json(); }, [numero, montant, cle]);
+    headers: { 'Content-Type': 'application/json', 'X-Client-Ref': k }, body: JSON.stringify({ montant: m, code: cd }) }); return r.json(); }, [numero, montant, cle, codeEssai(numero)]);
 
 /* ---- ecran ---- */
 const ecran = (p, js) => p.evaluate(([e, code]) => { const v = Ext.ComponentQuery.query(e).filter((x) => x.isVisible(true))[0]; return v ? eval(code) : null; }, [ECRAN, js]);
