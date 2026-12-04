@@ -281,6 +281,65 @@ Ce qui a été fait, et en quoi cela diffère du plan ci-dessous :
     `test-fiche-pscode-0611` 12/13 (seul échec : l'étape 6 bute sur la fenêtre voulue « Quitter la vente en cours ? »,
     postérieure au test ; sans lien avec le lot).
 
+### Lot 2 : livré le 04/12 (branche `PRES-/gestion-details`)
+
+Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
+
+- **Migration `V8.2.2__detail_creation_serie.sql`** :
+  - droit `P_DETAIL_CREER_SERIE` (type CUSTOMER), donné aux profils Administrateur et Super administrateur (par leurs
+    identifiants livrés, et à tout profil marqué `P_PROFIL_SUPER_ADMIN`) ;
+  - tables `t_detail_creation_lot` et `t_detail_creation_ligne`. La clé d'idempotence est unique **pour un lot créé**
+    (`cle_succes`, renseignée seulement si le lot est créé) : un lot refusé puis corrigé peut être relancé avec la
+    même clé. On n'a pas ajouté de `@Version` : la boîte est verrouillée (`SELECT … FOR UPDATE`, dans l'ordre des
+    identifiants) puis relue dans la transaction.
+- **Méthode partagée** `ProduitService.creerFicheDetail` (fiche, code grossiste, stock à 0, types de stock,
+  notification, journal), appelée par la création individuelle et par la création en série. Le seuil de suggestion
+  est posé sur la fiche détail (comme au lot 1).
+- **Création individuelle durcie** :
+  - côté serveur : contenance de 2 à 5 000, « CIP + D » déjà porté par une fiche non supprimée ou par un code
+    grossiste actif refusé ; le refus est rendu sous la clé `errors` que lit l'écran (il affichait « undefined ») ;
+  - côté écran (`add.js`) : contenance de 2 à 5 000, entière ; prix d'achat détail proposé en partie entière
+    (`Math.floor`). Le prix de vente proposé de la fenêtre individuelle reste celui d'avant (arrondi au plus proche).
+- **API** (`DetailsRessource`), droit vérifié par le serveur sur chaque route (sans session 401, sans droit 403) :
+  - `GET /api/v1/details/createur/autorisation` : affichage de l'onglet (lot 3) ;
+  - `POST /api/v1/details/createur/controle` `{lignes}` : état et prix de chaque ligne, rien n'est écrit ;
+  - `POST /api/v1/details/createur/creer` `{cle, lignes}` : tout ou rien. Un refus dit pour chaque ligne sa cause, et
+    les lignes prêtes reçoivent « Non créée : le lot est bloqué par la ligne N » ; un refus ou un échec est
+    historisé dans sa propre transaction ;
+  - `GET /api/v1/details/createur/lot/{cle}` : relecture depuis l'historique (après une coupure, par exemple).
+- **Règles** : création depuis l'emplacement 1 seulement ; 1 à 200 lignes ; une saisie non entière est refusée,
+  jamais arrondie ; deux boîtes de même CIP dans un panier : la seconde est « CIP détail déjà utilisé ». La fiche
+  détail prend le nom et le CIP de la boîte, le prix d'achat détail (achat et PAT), le prix final (vente et prix
+  conseillé), un EAN vide, aucune réserve et des seuils de réapprovisionnement à 0. Ce dernier point est à confirmer
+  au lot 3.
+- **Limite connue** : deux lots **concurrents** portant sur deux boîtes **différentes de même CIP** pourraient créer
+  deux fois le même « CIP + D » (aucun index unique sur `int_CIP`). Ce cas est très rare : la base locale n'a aucun
+  CIP actif en double.
+- Tests :
+  - `CalculPrixDetailCoherenceTest` (50 000 boîtes), `ControleLigneDetailCoherenceTest` (40 000 lignes, règles
+    réécrites indépendamment, chaque état vu au moins 20 fois), `CreateurMassifDetailTest` (emplacement, taille du
+    panier, saisies non entières jamais prêtes) ;
+  - e2e `src/test/e2e/details/test-creation-serie-0412.js` (API) : **33/33** sur le nouveau code, **4/11** sur l'ancien
+    (routes absentes). Il couvre :
+    - les droits (sans session, sans droit, droit remis à l'identique) ;
+    - le contrôle de 12 lignes variées, avec les prix recalculés par le test ;
+    - un refus tout ou rien, avec l'historique relu ;
+    - la création de 6 lignes, avec un rapprochement réponse = historique = fiche = code grossiste = stock = liste des
+      produits détaillés ;
+    - un bilan : par détail une fiche, un code, un stock à 0, un type de stock, une trace, une notification, aucun
+      mouvement de plus, et les autres boîtes inchangées ;
+    - l'idempotence, deux lots concurrents (un créé, l'autre « détail déjà existant ») et deux appels simultanés de
+      même clé (un seul lot) ;
+    - les délais : contrôle de 50 lignes en 24 ms (plafond 3 s), création de 50 lignes en 1,3 s (plafond 30 s) ;
+  - e2e `src/test/e2e/details/test-creation-detail-durcie-0412.js` (écran, 1280×600) : **15/15** sur le nouveau code.
+    Sur l'ancien code, l'étape 1 échoue : une contenance de 1 crée un détail. Le test couvre :
+    - le refus de la contenance 1 ;
+    - avec une contenance de 7, un prix d'achat affiché de 428 pour un PAF de 3 000 (l'arrondi donnait 429) ;
+    - le rapprochement écran = fiche = code grossiste = liste ;
+    - le refus d'un « CIP + D » déjà pris, avec son message en clair ;
+  - non-régression : `test-seuil-detail-0412` 17/17.
+- L'onglet « Créateur massif » (lot 3) appellera ces routes. Son test d'écran rejouera les clics.
+
 ### Lot 1 : plan initial (02/12)
 
 - Migration `V8.0.x__seuil_suggestion_detail.sql`. **Numéro à coordonner** avec la session ticket monnaie : V8.0.2 si

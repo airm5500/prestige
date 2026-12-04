@@ -55,6 +55,8 @@ public class DetailsRessource {
     private ReportUtil reportUtil;
     @EJB
     private ReportExcelExportService reportExcelExportService;
+    @EJB
+    private rest.service.impl.details.CreateurMassifDetail createurMassif;
 
     private TUser utilisateur() {
         return (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
@@ -338,5 +340,87 @@ public class DetailsRessource {
         }
         sb.append(sb.length() > 0 ? " — " : "").append(nb).append(" mouvement(s)");
         return sb.toString();
+    }
+
+    /*
+     * Gestion des details, lot 2 (04/12/2026) : creation des fiches detail en serie (onglet « Créateur massif »). Droit
+     * P_DETAIL_CREER_SERIE verifie par le serveur sur chaque route ; sans session : 401, sans droit : 403.
+     */
+
+    /** L'onglet n'est affiche qu'avec le droit. */
+    @GET
+    @Path("createur/autorisation")
+    public Response createurAutorisation() {
+        return Response.ok()
+                .entity(new JSONObject()
+                        .put("authorize",
+                                Droits.a(servletRequest, rest.service.impl.details.CreateurMassifDetail.PRIVILEGE))
+                        .toString())
+                .build();
+    }
+
+    /**
+     * Controle du panier ({lignes:[{boiteId, contenance, prixVente, seuil, pafBoiteVu, prixBoiteVu}]}) : rien n'est
+     * ecrit.
+     */
+    @POST
+    @Path("createur/controle")
+    public Response createurControle(String corps) {
+        Response refus = refusCreateur();
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject o = lireCorps(corps);
+        if (o == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        return Response.ok().entity(
+                createurMassif.controler(Droits.utilisateur(servletRequest), o.optJSONArray("lignes")).toString())
+                .build();
+    }
+
+    /** Creation du lot ({cle, lignes}) : tout ou rien ; la meme cle rend le meme lot. */
+    @POST
+    @Path("createur/creer")
+    public Response createurCreer(String corps) {
+        Response refus = refusCreateur();
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject o = lireCorps(corps);
+        if (o == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        return Response.ok()
+                .entity(createurMassif
+                        .creer(Droits.utilisateur(servletRequest), o.optString("cle", null), o.optJSONArray("lignes"))
+                        .toString())
+                .build();
+    }
+
+    /** Relecture d'un lot (cree, refuse ou en echec) depuis l'historique. */
+    @GET
+    @Path("createur/lot/{cle}")
+    public Response createurLot(@javax.ws.rs.PathParam("cle") String cle) {
+        Response refus = refusCreateur();
+        if (refus != null) {
+            return refus;
+        }
+        return Response.ok().entity(createurMassif.lot(cle).toString()).build();
+    }
+
+    private Response refusCreateur() {
+        return Droits.refus(servletRequest, rest.service.impl.details.CreateurMassifDetail.LIBELLE_DROIT,
+                rest.service.impl.details.CreateurMassifDetail.PRIVILEGE);
+    }
+
+    private static JSONObject lireCorps(String corps) {
+        try {
+            return corps == null || corps.trim().isEmpty() ? null : new JSONObject(corps);
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 }

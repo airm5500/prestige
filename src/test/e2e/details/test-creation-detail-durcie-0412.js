@@ -1,0 +1,183 @@
+/* GESTION DES DETAILS, LOT 2 (04/12/2026) : CREATION INDIVIDUELLE D'UN DETAIL DURCIE (« Créer le détail »).
+ *
+ * Decisions de l'utilisateur (04/12) : durcir la creation individuelle ; prix d'achat detail = partie entiere, aucun
+ * arrondi ; contenance de 2 a 5 000.
+ * Par l'ecran, a 1280×600 : Fiche article > recherche du CIP > action « Créer le détail » > contenance tapee >
+ * « Enregistrer ».
+ *  1. contenance 1 : refusee a l'ecran (champ en erreur), aucune requete de creation, aucune fiche ;
+ *  2. contenance 7 : le prix d'achat affiche est la partie entiere de PAF boite / 7 (la boite est choisie pour que
+ *     l'arrondi au plus proche donne un autre nombre) ; « Enregistrer » cree le detail ; rapprochement ecran = fiche en
+ *     base = code grossiste = liste des produits detailles (contenance 7) ; bilan : une fiche, un code, un stock a 0,
+ *     aucun mouvement ;
+ *  3. « CIP + D » deja porte par un code grossiste actif d'un autre produit : le serveur refuse, le message s'affiche
+ *     en clair (et non « undefined »), aucune fiche.
+ * Nettoyage : fiches creees, leurs codes, stocks, traces ; boites remises a l'identique ; code grossiste d'essai retire.
+ * Lancement seul : node src/test/e2e/details/test-creation-detail-durcie-0412.js
+ */
+const C = require('../prix-reference/commun');
+const { ok, q, exec, A } = C;
+
+const MARQUE = 'ZZE2E-DET-' + Date.now();
+const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
+const liste = (ids) => "('" + ids.join("','") + "')";
+const LIBRE = " f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND COALESCE(f.bool_DECONDITIONNE_EXIST, 0) = 0"
+  + " AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.int_PAF > 0 AND f.int_PRICE > f.int_PAF AND CHAR_LENGTH(f.str_NAME) <= 50"
+  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1"
+  + " AND NOT EXISTS (SELECT 1 FROM t_famille x WHERE x.int_CIP = CONCAT(f.int_CIP, 'D'))"
+  + " AND NOT EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.str_CODE_ARTICLE = CONCAT(f.int_CIP, 'D'))"
+  + " AND NOT EXISTS (SELECT 1 FROM t_famille d WHERE d.lg_FAMILLE_PARENT_ID = f.lg_FAMILLE_ID AND d.bool_DECONDITIONNE = 1)"
+  + " AND EXISTS (SELECT 1 FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1')";
+/* X : PAF / 7 de reste >= 4 (l'arrondi au plus proche monterait d'une unite) ; Y : une autre boite libre */
+const X = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.int_PAF, f.int_PRICE) FROM t_famille f WHERE" + LIBRE + ' AND MOD(f.int_PAF, 7) >= 4 ORDER BY f.int_CIP LIMIT 1').split('|');
+const Y = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.lg_GROSSISTE_ID) FROM t_famille f WHERE" + LIBRE + " AND f.lg_FAMILLE_ID <> '" + X[0] + "' ORDER BY f.int_CIP DESC LIMIT 1").split('|');
+const IDS = [X[0], Y[0]];
+const RESTE = "CONCAT_WS('|', str_NAME, int_CIP, int_PRICE, int_PAF, int_PAT, IFNULL(int_NUMBERDETAIL, 'NULL'), IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), str_STATUT)";
+const reste = () => q('SELECT GROUP_CONCAT(' + RESTE + " ORDER BY lg_FAMILLE_ID SEPARATOR '#') FROM t_famille WHERE lg_FAMILLE_ID IN " + liste(IDS));
+const details = (id) => q("SELECT IFNULL(GROUP_CONCAT(lg_FAMILLE_ID), '') FROM t_famille WHERE bool_DECONDITIONNE = 1 AND lg_FAMILLE_PARENT_ID = '" + id + "'"
+  + " AND dt_CREATED >= '" + DEBUT + "'").split(',').filter(Boolean);
+const mouvements = (ids) => Number(q('SELECT (SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN ' + liste(ids) + ') + (SELECT COUNT(*) FROM t_mouvement WHERE lg_FAMILLE_ID IN '
+  + liste(ids) + ') + (SELECT COUNT(*) FROM t_deconditionnement WHERE lg_FAMILLE_ID IN ' + liste(ids) + ')'));
+
+function nettoyer(avant) {
+  const d = IDS.flatMap(details);
+  if (d.length) {
+    exec('DELETE FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN ' + liste(d) + '; DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN ' + liste(d)
+      + '; DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN ' + liste(d) + '; DELETE FROM notification WHERE entity_ref IN ' + liste(d)
+      + '; DELETE FROM t_event_log WHERE str_TYPE_LOG IN ' + liste(d) + '; DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(d)
+      + '; DELETE FROM t_famille WHERE lg_FAMILLE_ID IN ' + liste(d) + ';');
+  }
+  for (const [id, v] of Object.entries(avant)) {
+    if (!/^(0|1|NULL)$/.test(String(v.exist)) || !/^(-?[0-9]+|NULL)$/.test(String(v.nb))) { continue; }
+    exec('UPDATE t_famille SET bool_DECONDITIONNE_EXIST = ' + v.exist + ', int_NUMBERDETAIL = ' + v.nb + " WHERE lg_FAMILLE_ID = '" + id + "'"
+      + ' AND (bool_DECONDITIONNE_EXIST <=> ' + v.exist + ' AND int_NUMBERDETAIL <=> ' + v.nb + ') = 0;');
+  }
+  exec("DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN " + liste(IDS) + " AND dt_CREATED >= '" + DEBUT + "';"
+    + " DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_GROSSISTE_ID LIKE '" + MARQUE + "%';");
+}
+
+(async () => {
+  if (X.length < 4 || Y.length < 3) {
+    ok('Préparation : deux boîtes sans détail', false, X.join('|') + ' / ' + Y.join('|'));
+    process.exit(1);
+  }
+  const [IDX, CIPX, PAFX] = [X[0], X[1], Number(X[2])];
+  const [IDY, CIPY] = [Y[0], Y[1]];
+  const avant = {};
+  for (const id of IDS) {
+    const r = q("SELECT CONCAT_WS('|', IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
+    avant[id] = { exist: r[0], nb: r[1] };
+  }
+  ok('Préparation : état des deux boîtes relevé', IDS.every((id) => avant[id] && avant[id].nb !== undefined), JSON.stringify(avant));
+  const resteAvant = reste(), mvtAvant = mouvements(IDS);
+  /* code « CIP Y + D » pose sur un autre produit (X), comme un code grossiste deja saisi */
+  exec("INSERT INTO t_famille_grossiste (lg_FAMILLE_GROSSISTE_ID, lg_FAMILLE_ID, lg_GROSSISTE_ID, str_CODE_ARTICLE, int_PAF, int_PRICE, str_STATUT, dt_CREATED)"
+    + " SELECT '" + MARQUE + "', '" + IDX + "', lg_GROSSISTE_ID, '" + CIPY + "D', 1, 1, 'enable', NOW() FROM t_famille WHERE lg_FAMILLE_ID = '" + IDX + "'");
+  const sess = await A.connecter();
+  const { p } = sess;
+  await p.setViewportSize({ width: 1280, height: 600 });
+  const creations = [];
+  p.on('request', (r) => { if (/produit\/create-detail/.test(r.url())) { creations.push(r.url()); } });
+  const rechercher = async (texte) => {
+    await C.vues.cliquer(p, '#rechecher');
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type(texte, { delay: 20 });
+    const rep = p.waitForResponse((r) => /produit-search\/fiche/.test(r.url()), { timeout: 30000 }).catch(() => null);
+    await p.keyboard.press('Enter');
+    await rep;
+    await p.waitForTimeout(1200);
+  };
+  const ouvrirCreation = async (cip) => {
+    const ligne = p.locator('.x-grid-row').filter({ visible: true, hasText: cip }).first();
+    await ligne.waitFor({ timeout: 30000 });
+    if (await ligne.locator('.fa-action-detail').count() > 0) {
+      await ligne.locator('.fa-action-detail').first().click({ timeout: 10000 });
+    } else {
+      await ligne.locator('.fa-action-plus').first().click({ timeout: 10000 });
+      await p.locator('.x-menu-item').filter({ visible: true, hasText: 'Créer le détail' }).first().click({ timeout: 10000 });
+    }
+    await p.waitForFunction(() => { const w = window.winModifArticleOuverte; return w && !w.isDestroyed && w.isVisible() && w.down('#int_NUMBERDETAIL') && w.down('#int_NUMBERDETAIL').isVisible(true); }, null, { timeout: 30000 });
+    await p.waitForTimeout(1000);
+  };
+  const taperContenance = async (texte) => {
+    const id = await p.evaluate(() => window.winModifArticleOuverte.down('#int_NUMBERDETAIL').inputEl.dom.id);
+    await p.locator('#' + id).scrollIntoViewIfNeeded();
+    await p.click('#' + id);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.press('Backspace');
+    await p.keyboard.type(texte, { delay: 40 });
+    await p.waitForTimeout(500);
+  };
+  const lireFenetre = () => p.evaluate(() => {
+    const w = window.winModifArticleOuverte, f = w && !w.isDestroyed ? w.down('#int_NUMBERDETAIL') : null;
+    return f ? { ouverte: w.isVisible(), paf: w.down('#int_PAF').getValue(), prix: w.down('#int_PRICE').getValue(), valide: f.isValid(), erreur: f.getActiveError() } : { ouverte: false };
+  });
+  const enregistrer = async () => {
+    const id = await p.evaluate(() => window.winModifArticleOuverte.query('button').filter((x) => x.text === 'Enregistrer')[0].getId());
+    const rep = p.waitForResponse((r) => /produit\/create-detail/.test(r.url()), { timeout: 8000 }).catch(() => null);
+    await p.click('#' + id);
+    const r = await rep;
+    await p.waitForTimeout(1500);
+    return r ? r.json().catch(() => ({})) : null;
+  };
+  const messageAffiche = () => p.evaluate(() => {
+    const m = Ext.ComponentQuery.query('messagebox').filter((x) => x.isVisible())[0];
+    return m ? m.msg.getEl().dom.textContent.trim() : null;
+  });
+  try {
+    await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
+    await C.ouvrirEcran(p, 'famillemanager');
+    await p.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').isVisible(true), null, { timeout: 60000 });
+
+    /* 1. contenance 1 refusee a l'ecran */
+    await rechercher(CIPX);
+    await ouvrirCreation(CIPX);
+    await taperContenance('1');
+    const r1 = await enregistrer();
+    const f1 = await lireFenetre();
+    ok('1. Contenance 1 : aucune requête de création, champ en erreur, fenêtre ouverte', r1 === null && creations.length === 0 && f1.ouverte && f1.valide === false,
+      JSON.stringify({ r1, f1, creations }));
+    ok('1. Aucune fiche détail créée', details(IDX).length === 0, details(IDX).join(','));
+    const msg1 = await messageAffiche();
+    ok("1. Message de l'écran affiché", !!msg1 && /obligatoires|contenance/i.test(msg1), msg1);
+    await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click();
+    await p.waitForTimeout(500);
+
+    /* 2. contenance 7 : prix d'achat en partie entiere, creation, rapprochement */
+    await taperContenance('7');
+    const f2 = await lireFenetre();
+    const pafAttendu = Math.floor(PAFX / 7);
+    ok('2. Prix d\'achat affiché = partie entière de ' + PAFX + ' / 7 = ' + pafAttendu + ' (l\'arrondi donnerait ' + Math.round(PAFX / 7) + ')', Number(f2.paf) === pafAttendu, JSON.stringify(f2));
+    const r2 = await enregistrer();
+    ok('2. « Enregistrer » crée le détail', r2 && r2.success === true, JSON.stringify(r2));
+    const d2 = details(IDX);
+    const fiche = d2.length === 1 ? q("SELECT CONCAT_WS('|', int_CIP, int_PAF, int_PRICE, int_NUMBERDETAIL) FROM t_famille WHERE lg_FAMILLE_ID = '" + d2[0] + "'") : '';
+    ok('2. Fiche en base = écran (CIP + D, prix d\'achat ' + pafAttendu + ', prix ' + f2.prix + ', quantité 1)', fiche === [CIPX + 'D', pafAttendu, f2.prix, 1].join('|'), fiche);
+    ok('2. Boîte marquée, contenance 7', q("SELECT CONCAT_WS('|', bool_DECONDITIONNE_EXIST, int_NUMBERDETAIL) FROM t_famille WHERE lg_FAMILLE_ID = '" + IDX + "'") === '1|7');
+    const gros = d2.length ? q("SELECT CONCAT_WS('|', COUNT(*), MAX(str_CODE_ARTICLE), MAX(int_PAF)) FROM t_famille_grossiste WHERE lg_FAMILLE_ID = '" + d2[0] + "'") : '';
+    const stock = d2.length ? q("SELECT CONCAT_WS('|', COUNT(*), MAX(lg_EMPLACEMENT_ID), MAX(int_NUMBER_AVAILABLE)) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + d2[0] + "'") : '';
+    ok('2. Bilan : un code grossiste au prix d\'achat détail, un stock à 0 sur l\'emplacement 1, aucun mouvement',
+      gros === ['1', CIPX + 'D', pafAttendu].join('|') && stock === '1|1|0' && mouvements(IDS.concat(d2)) === mvtAvant, gros + ' / ' + stock);
+    const li = ((await sess.api('GET', '../api/v1/details/produits?rech=' + CIPX + '&limit=20')).data || []).find((x) => x.familleIdPP === IDX) || {};
+    ok('2. Liste des produits détaillés : CIP détail et contenance 7', li.cipPD === CIPX + 'D' && Number(li.contenance) === 7, JSON.stringify(li));
+
+    /* 3. CIP + D deja pris */
+    await rechercher(CIPY);
+    await ouvrirCreation(CIPY);
+    await taperContenance('5');
+    const r3 = await enregistrer();
+    const msg3 = await messageAffiche();
+    ok('3. CIP ' + CIPY + 'D déjà utilisé : refus du serveur', r3 && r3.success === false && /déjà utilisé/.test(r3.errors || ''), JSON.stringify(r3));
+    ok('3. Message affiché en clair', !!msg3 && /déjà utilisé/.test(msg3) && !/undefined/.test(msg3), msg3);
+    ok('3. Aucune fiche détail pour cette boîte, boîte inchangée', details(IDY).length === 0
+      && q("SELECT CONCAT_WS('|', IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + IDY + "'") === avant[IDY].exist + '|' + avant[IDY].nb);
+    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+  } catch (e) {
+    ok('Déroulement sans exception', false, e.stack);
+  } finally {
+    await sess.b.close();
+    nettoyer(avant);
+    ok('Nettoyage : boîtes remises à l\'identique, fiches et code d\'essai retirés', reste() === resteAvant && IDS.flatMap(details).length === 0
+      && q("SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_GROSSISTE_ID LIKE '" + MARQUE + "%'") === '0' && mouvements(IDS) === mvtAvant);
+    A.bilan();
+  }
+})();

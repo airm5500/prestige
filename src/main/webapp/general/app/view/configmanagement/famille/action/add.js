@@ -311,7 +311,10 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                     fieldLabel: 'Contenance CH',
                                     hidden: true,
                                     xtype: 'numberfield',
-                                    minValue: 1,
+                                    // gestion des details, lot 2 : de 2 a 5 000 unites par boite (decision du 04/12)
+                                    minValue: 2,
+                                    maxValue: 5000,
+                                    allowDecimals: false,
                                     emptyText: 'Quantite.Detail/Article',
                                     name: 'int_NUMBERDETAIL',
                                     itemId: 'int_NUMBERDETAIL',
@@ -1017,6 +1020,10 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                     Ext.MessageBox.alert('Impossible', 'Veuillez renseigner la quantité détail de l\'article');
                     return;
                 }
+                if (qtyVal < 2 || qtyVal > 5000 || Math.floor(qtyVal) !== qtyVal) {
+                    Ext.MessageBox.alert('Impossible', 'La contenance doit être un nombre entier de 2 à 5000 unités par boîte');
+                    return;
+                }
             }
 
             if (parseInt(g('int_PAF').getValue()) > parseInt(g('int_PRICE').getValue())) {
@@ -1356,7 +1363,8 @@ Ext.Ajax.request({
             return;
         }
 
-        const newPaf = Math.round(this.basePaf / qteDetail);
+        // gestion des details, lot 2 (decision du 04/12) : partie entiere, aucun arrondi
+        const newPaf = Math.floor(this.basePaf / qteDetail);
         const newPrice = Math.round(this.basePrice / qteDetail);
 
         // Le recalcul des prix relance une mise en page du formulaire, qui remettait son

@@ -141,6 +141,9 @@ public interface ProduitService {
 
     JSONObject createProduitDetail(CreationProduitDTO creationProduit);
 
+    /** Gestion des details, lot 2 : ecriture d'une fiche detail, sans controle (voir l'implementation). */
+    dal.TFamille creerFicheDetail(CreationProduitDTO creationProduit, dal.TFamille familleParent, Integer seuilDetail);
+
     JSONObject updateProduitDetail(CreationProduitDTO creationProduit, String idProduit);
 
     TFamille createProduitFromRupture(CreationProduitDTO creationProduit, TGrossiste grossiste);

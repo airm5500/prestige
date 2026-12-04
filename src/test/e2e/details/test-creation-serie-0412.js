@@ -1,0 +1,295 @@
+/* GESTION DES DETAILS, LOT 2 (04/12/2026) : CREATION DES FICHES DETAIL EN SERIE (API DE L'ONGLET « CRÉATEUR MASSIF »).
+ *
+ * Decisions de l'utilisateur (04/12) : prix d'achat detail = partie entiere, aucun arrondi ; prix propose aux 5 F
+ * superieurs ; prix saisi non multiple de 5 : alerte sans blocage ; tout ou rien, en disant ce qui a bloque ; droit
+ * P_DETAIL_CREER_SERIE (Administrateur et Super administrateur a l'installation) ; contenance 2 a 5 000, seuil 0 a
+ * 100 000, prix 1 a 10 000 000, panier de 200 lignes au plus ; creation depuis l'emplacement 1.
+ * L'onglet arrive au lot 3 : ce test passe par l'API que l'onglet appellera (POST createur/controle, createur/creer,
+ * GET createur/lot/{cle}).
+ *
+ *  1. droits : sans session 401 ; sans le droit 403 sur les trois routes et autorisation = false (le droit est retire
+ *     au profil le temps de l'etape, puis remis a l'identique) ; panier vide ou de 201 lignes refuse ;
+ *  2. controle d'un panier varie (12 lignes : prix propose, prix saisi non multiple de 5, contenances 2, 10 et 5 000,
+ *     doublon, contenance 1, prix 0, seuil -1, prix boite change, boite inconnue, produit deja detail, detail deja
+ *     existant) : etat de chaque ligne et prix recalcules ici independamment ; rien n'est ecrit ;
+ *  3. creation du meme panier : refusee, la ligne bloquante nommee, les lignes pretes « Non créée : ... ligne 5 » ;
+ *     rien d'ecrit hors historique ; historique relu (GET lot) = reponse ;
+ *  4. creation d'un panier propre de 6 lignes (contenances, prix saisis, seuils varies) : rapprochement ligne par ligne
+ *     reponse = historique relu = fiche en base = liste des produits detailles ; bilan : par detail exactement une
+ *     fiche, un code grossiste, un stock a 0 sur l'emplacement 1, un type de stock, une trace ; boite marquee avec sa
+ *     contenance, rien d'autre ne bouge ; aucun mouvement (hmvtproduit, t_mouvement, snapshot, deconditionnement) ;
+ *  5. idempotence : la meme cle rejouee rend le meme lot, aucune fiche de plus ;
+ *  6. concurrence : deux lots de cles differentes sur les memes boites, lances ensemble : un seul cree, l'autre refuse
+ *     (detail existant) ; deux appels simultanes de meme cle : un seul lot, memes fiches ;
+ *  7. delais : controle de 50 lignes sous 3 s, creation de 50 lignes sous 30 s.
+ * Nettoyage : fiches creees par le test (relevees par boite et par date), leurs codes, stocks, traces, historique des
+ * prix ; boites remises a l'identique ; lots de cle ZZE2E.
+ * Lancement seul : node src/test/e2e/details/test-creation-serie-0412.js
+ */
+const C = require('../prix-reference/commun');
+const { ok, q, exec, A } = C;
+const ENV = require('../outils/poste');
+
+const MARQUE = 'ZZE2E-SERIE-' + Date.now();
+const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
+const ROLE_ADMIN = '52141734344386747478';
+const liste = (ids) => "('" + ids.join("','") + "')";
+const n = (s) => (s === '' || s === 'NULL' ? null : Number(s));
+
+/* boites sans detail, actives, CIP a 7 chiffres unique, « CIP + D » libre, nom court, prix d'achat < prix de vente */
+const BOITES = q("SELECT GROUP_CONCAT(x.id ORDER BY x.cip SEPARATOR ',') FROM (SELECT f.lg_FAMILLE_ID id, f.int_CIP cip FROM t_famille f"
+  + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND COALESCE(f.bool_DECONDITIONNE_EXIST, 0) = 0"
+  + " AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.int_PAF > 0 AND f.int_PRICE > f.int_PAF AND f.int_PRICE < 200000 AND CHAR_LENGTH(f.str_NAME) <= 50"
+  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1"
+  + " AND NOT EXISTS (SELECT 1 FROM t_famille x WHERE x.int_CIP = CONCAT(f.int_CIP, 'D'))"
+  + " AND NOT EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.str_CODE_ARTICLE = CONCAT(f.int_CIP, 'D'))"
+  + " AND NOT EXISTS (SELECT 1 FROM t_famille d WHERE d.lg_FAMILLE_PARENT_ID = f.lg_FAMILLE_ID AND d.bool_DECONDITIONNE = 1)"
+  + " ORDER BY f.int_CIP LIMIT 70) x").split(',').filter(Boolean);
+const DETAIL_EXISTANT = q("SELECT CONCAT_WS('|', d.lg_FAMILLE_ID, p.lg_FAMILLE_ID) FROM t_famille d JOIN t_famille p ON p.lg_FAMILLE_ID = d.lg_FAMILLE_PARENT_ID"
+  + " WHERE d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable' AND p.str_STATUT = 'enable' AND p.bool_DECONDITIONNE_EXIST = 1 ORDER BY d.int_CIP LIMIT 1").split('|');
+
+const boite = (id) => {
+  const r = q("SELECT CONCAT_WS('|', int_CIP, str_NAME, int_PAF, int_PRICE) FROM t_famille WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
+  return { id, cip: r[0], nom: r[1], paf: Number(r[2]), prix: Number(r[3]) };
+};
+/* regles du cahier, calculees ici sans le code serveur */
+const pafDetail = (paf, c) => Math.floor(paf / c);
+const propose = (prix, c) => { const qn = prix / c; return Math.ceil(qn / 5 - 1e-12) * 5; };
+const theorique = (prix, c) => (Math.round(prix * 10000 / c) / 10000).toFixed(4);
+
+/* tout ce qu'une creation peut ecrire pour un ensemble de boites (et leurs details) */
+const RESTE_BOITE = "CONCAT_WS('|', str_NAME, int_CIP, int_PRICE, int_PRICE_TIPS, int_PAF, int_PAT, lg_GROSSISTE_ID, IFNULL(int_NUMBERDETAIL, 'NULL'),"
+  + " IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_SEUILDETAIL, 'NULL'), str_STATUT, lg_ZONE_GEO_ID)";
+const resteBoites = (ids) => q('SELECT GROUP_CONCAT(' + RESTE_BOITE + " ORDER BY lg_FAMILLE_ID SEPARATOR '#') FROM t_famille WHERE lg_FAMILLE_ID IN " + liste(ids));
+const detailsDe = (ids) => q("SELECT IFNULL(GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID), '') FROM t_famille WHERE bool_DECONDITIONNE = 1 AND lg_FAMILLE_PARENT_ID IN " + liste(ids)
+  + " AND dt_CREATED >= '" + DEBUT + "'").split(',').filter(Boolean);
+const traces = (ids) => {
+  const d = detailsDe(ids), tous = ids.concat(d);
+  return {
+    details: d.length,
+    grossiste: n(q('SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN ' + liste(tous))),
+    stock: n(q('SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_ID IN ' + liste(tous))),
+    typeStock: n(q('SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN ' + liste(tous))),
+    journal: n(q("SELECT COUNT(*) FROM t_event_log WHERE dt_CREATED >= '" + DEBUT + "' AND str_TYPE_LOG IN " + liste(tous))),
+    notification: n(q("SELECT COUNT(*) FROM notification WHERE created_at >= '" + DEBUT + "' AND entity_ref IN " + liste(tous))),
+    mouvements: n(q('SELECT (SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN ' + liste(tous) + ') + (SELECT COUNT(*) FROM t_mouvement WHERE lg_FAMILLE_ID IN ' + liste(tous)
+      + ') + (SELECT COUNT(*) FROM t_mouvement_snapshot WHERE lg_FAMILLE_ID IN ' + liste(tous) + ') + (SELECT COUNT(*) FROM t_deconditionnement WHERE lg_FAMILLE_ID IN ' + liste(tous) + ')'))
+  };
+};
+const lots = () => n(q("SELECT COUNT(*) FROM t_detail_creation_lot WHERE cle LIKE '" + MARQUE + "%'"));
+
+function nettoyer(ids, avant) {
+  const d = detailsDe(ids);
+  if (d.length) {
+    exec('DELETE FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN ' + liste(d) + '; DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN ' + liste(d)
+      + '; DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN ' + liste(d) + "; DELETE FROM notification WHERE entity_ref IN " + liste(d)
+      + "; DELETE FROM t_event_log WHERE str_TYPE_LOG IN " + liste(d) + "; DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN " + liste(d)
+      + '; DELETE FROM t_famille WHERE lg_FAMILLE_ID IN ' + liste(d) + ';');
+  }
+  for (const [id, v] of Object.entries(avant)) {
+    exec('UPDATE t_famille SET bool_DECONDITIONNE_EXIST = ' + v.exist + ', int_NUMBERDETAIL = ' + v.nb + " WHERE lg_FAMILLE_ID = '" + id + "'"
+      + ' AND (bool_DECONDITIONNE_EXIST <=> ' + v.exist + ' AND int_NUMBERDETAIL <=> ' + v.nb + ') = 0;');
+  }
+  exec("DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN " + liste(ids) + " AND dt_CREATED >= '" + DEBUT + "';"
+    + " DELETE g FROM t_detail_creation_ligne g JOIN t_detail_creation_lot l ON l.id = g.lot_id WHERE l.cle LIKE '" + MARQUE + "%';"
+    + " DELETE FROM t_detail_creation_lot WHERE cle LIKE '" + MARQUE + "%';");
+}
+
+(async () => {
+  if (BOITES.length < 70 || DETAIL_EXISTANT.length < 2) {
+    ok('Préparation : 70 boîtes sans détail et un détail existant', false, BOITES.length + ' boîtes');
+    process.exit(1);
+  }
+  const B = BOITES.slice(0, 20).map(boite);
+  /* contenance 5 000 : une boite dont le prix propose (5 F au moins) couvre le prix d'achat detail */
+  const k5000 = B.findIndex((b, i) => i >= 3 && propose(b.prix, 5000) >= pafDetail(b.paf, 5000));
+  [B[3], B[k5000]] = [B[k5000], B[3]];
+  BOITES.splice(0, 20, ...B.map((b) => b.id));
+  const avant = {};
+  for (const id of BOITES) {
+    const r = q("SELECT CONCAT_WS('|', IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
+    avant[id] = { exist: r[0], nb: r[1] };
+  }
+  const resteAvant = resteBoites(BOITES);
+  const resteAutresAvant = resteBoites(BOITES.filter((id) => ![0, 1, 2, 3, 4, 5].map((i) => B[i].id).includes(id)));
+  const tracesAvant = JSON.stringify(traces(BOITES));
+  const privilege = q("SELECT CONCAT_WS('|', rp.lg_ROLE_PRIVILEGE, p.lg_PRIVELEGE_ID) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
+    + " WHERE p.str_NAME = 'P_DETAIL_CREER_SERIE' AND rp.lg_ROLE_ID = '" + ROLE_ADMIN + "'").split('|');
+  ok('Préparation : le droit P_DETAIL_CREER_SERIE est donné au profil Administrateur (migration V8.2.2)', privilege.length === 2, privilege.join('|'));
+  let sess = null;
+  try {
+    /* ---- 1. droits ---- */
+    const brut = await fetch((process.env.BASE || 'http://localhost:8080/prestige').replace('//localhost', '//127.0.0.1') + '/api/v1/details/createur/controle',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"lignes":[]}', signal: AbortSignal.timeout(15000) });
+    ok('1. Sans session : 401', brut.status === 401, brut.status);
+    exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + privilege[0] + "'");
+    try {
+      const s0 = await A.connecter();
+      const aut0 = await s0.api('GET', '../api/v1/details/createur/autorisation');
+      const c0 = await s0.api('POST', '../api/v1/details/createur/controle', { lignes: [{ boiteId: B[0].id, contenance: 10 }] });
+      const k0 = await s0.api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-sansdroit', lignes: [{ boiteId: B[0].id, contenance: 10 }] });
+      const l0 = await s0.api('GET', '../api/v1/details/createur/lot/' + MARQUE + '-sansdroit');
+      ok('1. Sans le droit : onglet non autorisé, 403 sur contrôle, création et relecture', aut0.authorize === false && c0.http === 403 && k0.http === 403 && l0.http === 403,
+        [aut0.authorize, c0.http, k0.http, l0.http].join(' / '));
+      await s0.b.close();
+    } finally {
+      exec("INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES ('" + privilege[0] + "', '" + ROLE_ADMIN
+        + "', '" + privilege[1] + "', NOW(), NOW())");
+    }
+    ok('1. Droit remis au profil à l\'identique', q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + privilege[0] + "' AND lg_ROLE_ID = '" + ROLE_ADMIN + "'") === '1');
+    ok('1. Rien écrit sans le droit', JSON.stringify(traces(BOITES)) === tracesAvant && lots() === 0, JSON.stringify(traces(BOITES)));
+
+    sess = await A.connecter();
+    const { api } = sess;
+    const aut = await api('GET', '../api/v1/details/createur/autorisation');
+    ok('1. Avec le droit : onglet autorisé', aut.authorize === true, JSON.stringify(aut));
+    const vide = await api('POST', '../api/v1/details/createur/controle', { lignes: [] });
+    const trop = await api('POST', '../api/v1/details/createur/controle', { lignes: Array.from({ length: 201 }, (_, i) => ({ boiteId: BOITES[i % 70], contenance: 10 })) });
+    ok('1. Panier vide refusé', vide.success === false && /vide/.test(vide.msg), vide.msg);
+    ok('1. Panier de 201 lignes refusé', trop.success === false && /200/.test(trop.msg), trop.msg);
+
+    /* ---- 2. controle d'un panier varie ---- */
+    const manuel = propose(B[1].prix, 5) + 3; /* non multiple de 5 : alerte, sans blocage */
+    const panier = [
+      { boiteId: B[0].id, contenance: 10, pafBoiteVu: B[0].paf, prixBoiteVu: B[0].prix },
+      { boiteId: B[1].id, contenance: 5, prixVente: manuel, seuil: 12 },
+      { boiteId: B[2].id, contenance: 2, seuil: 0 },
+      { boiteId: B[3].id, contenance: 5000 },
+      { boiteId: B[0].id, contenance: 10 },
+      { boiteId: B[4].id, contenance: 1 },
+      { boiteId: B[5].id, contenance: 10, prixVente: 0 },
+      { boiteId: B[6].id, contenance: 10, seuil: -1 },
+      { boiteId: B[7].id, contenance: 10, pafBoiteVu: B[7].paf + 1, prixBoiteVu: B[7].prix },
+      { boiteId: 'ZZE2E-INCONNUE', contenance: 10 },
+      { boiteId: DETAIL_EXISTANT[0], contenance: 10 },
+      { boiteId: DETAIL_EXISTANT[1], contenance: 10 }
+    ];
+    const attendus = ['PRET', 'PRET', 'PRET', 'PRET', 'DOUBLON', 'CONTENANCE_INVALIDE', 'PRIX_INVALIDE', 'SEUIL_INVALIDE', 'PRIX_SOURCE_CHANGE',
+      'BOITE_INTROUVABLE', 'DEJA_DETAIL', 'EXISTANT'];
+    const ctl = await api('POST', '../api/v1/details/createur/controle', { lignes: panier });
+    ok('2. Contrôle : 12 lignes, 8 bloquées', ctl.success === true && ctl.lignes.length === 12 && ctl.bloquees === 8, JSON.stringify(ctl).slice(0, 300));
+    ok('2. État de chaque ligne', ctl.lignes.map((l) => l.etat).join(',') === attendus.join(','), ctl.lignes.map((l) => l.etat).join(','));
+    ok('2. Chaque ligne bloquée porte un message, aucune valeur à écrire',
+      ctl.lignes.filter((l) => l.etat !== 'PRET').every((l) => l.message.length > 5 && l.prixFinal === null), '');
+    const prixOk = [0, 1, 2, 3].every((i) => {
+      const l = ctl.lignes[i], b = B[i], c = panier[i].contenance;
+      const final = panier[i].prixVente || propose(b.prix, c);
+      return l.pafDetail === pafDetail(b.paf, c) && l.prixPropose === propose(b.prix, c) && l.prixFinal === final && l.prixTheorique === theorique(b.prix, c)
+        && l.cipDetail === b.cip + 'D' && l.nomDetail === b.nom.replace(/\s+/g, ' ').trim() + ' DET' && l.seuil === (panier[i].seuil || 0)
+        && l.alerteMultipleDeCinq === (final % 5 !== 0);
+    });
+    ok('2. Prix recalculés indépendamment (partie entière, 5 F supérieurs, théorique à 4 décimales), CIP et nom', prixOk,
+      JSON.stringify(ctl.lignes.slice(0, 4)).slice(0, 600));
+    ok('2. Prix saisi ' + manuel + ' : alerte « multiple de 5 », ligne prête', ctl.lignes[1].alerteMultipleDeCinq === true && ctl.lignes[1].etat === 'PRET');
+    ok('2. Contrôle : rien écrit', JSON.stringify(traces(BOITES)) === tracesAvant && resteBoites(BOITES) === resteAvant && lots() === 0);
+
+    /* ---- 3. creation refusee : tout ou rien, en disant ce qui a bloque ---- */
+    const cleRefus = MARQUE + '-refus';
+    const ref = await api('POST', '../api/v1/details/createur/creer', { cle: cleRefus, lignes: panier });
+    ok('3. Création refusée', ref.success === false && ref.statut === 'refuse', ref.statut + ' ' + ref.msg);
+    ok('3. Lignes prêtes « Non créée », bloquées par la ligne 5 (première bloquée)', [0, 1, 2, 3].every((i) => ref.lignes[i].etat === 'NON_CREE' && /ligne 5\b/.test(ref.lignes[i].message)),
+      ref.lignes.slice(0, 4).map((l) => l.etat + ':' + l.message).join(' | '));
+    ok('3. Causes des lignes bloquées gardées', ref.lignes.slice(4).map((l) => l.etat).join(',') === attendus.slice(4).join(','));
+    ok('3. Rien écrit (fiches, codes, stocks, traces, boîtes)', JSON.stringify(traces(BOITES)) === tracesAvant && resteBoites(BOITES) === resteAvant);
+    const relu = await api('GET', '../api/v1/details/createur/lot/' + cleRefus);
+    ok('3. Historique relu = réponse (statut, état et message de chaque ligne)', relu.statut === 'refuse' && relu.lignes.length === 12
+      && relu.lignes.every((l, i) => l.etat === ref.lignes[i].etat && l.message === ref.lignes[i].message && l.boiteId === ref.lignes[i].boiteId),
+      JSON.stringify(relu).slice(0, 300));
+    ok('3. Base : un lot refusé, sans clé de succès, 12 lignes', q("SELECT CONCAT_WS('|', statut, IFNULL(cle_succes, 'NULL'), nb_lignes, (SELECT COUNT(*) FROM t_detail_creation_ligne g WHERE g.lot_id = l.id))"
+      + " FROM t_detail_creation_lot l WHERE cle = '" + cleRefus + "'") === 'refuse|NULL|12|12');
+
+    /* ---- 4. creation d'un panier propre : rapprochement et bilan ---- */
+    const propre = [
+      { boiteId: B[0].id, contenance: 10, pafBoiteVu: B[0].paf, prixBoiteVu: B[0].prix },
+      { boiteId: B[1].id, contenance: 5, prixVente: manuel, seuil: 12 },
+      { boiteId: B[2].id, contenance: 2, seuil: 0 },
+      { boiteId: B[3].id, contenance: 5000 },
+      { boiteId: B[4].id, contenance: 3, seuil: 100000 },
+      { boiteId: B[5].id, contenance: 7, prixVente: propose(B[5].prix, 7) + 10 }
+    ];
+    const ids6 = propre.map((l) => l.boiteId);
+    const cle1 = MARQUE + '-propre';
+    const mvt6Avant = traces(ids6).mouvements;
+    const cr = await api('POST', '../api/v1/details/createur/creer', { cle: cle1, lignes: propre });
+    ok('4. Lot créé', cr.success === true && cr.statut === 'cree' && cr.lignes.length === 6 && cr.lignes.every((l) => l.etat === 'CREE' && l.detailId),
+      JSON.stringify(cr).slice(0, 400));
+    const relu1 = await api('GET', '../api/v1/details/createur/lot/' + cle1);
+    const listes = [];
+    for (const b of B.slice(0, 6)) {
+      listes.push(((await api('GET', '../api/v1/details/produits?rech=' + b.cip + '&limit=20')).data || []).find((x) => x.familleIdPP === b.id) || {});
+    }
+    let ecarts = [];
+    propre.forEach((d, i) => {
+      const b = B[i], l = cr.lignes[i], r = relu1.lignes[i], li = listes[i];
+      const final = d.prixVente || propose(b.prix, d.contenance), seuil = d.seuil || 0;
+      const base = q("SELECT CONCAT_WS('|', int_CIP, str_NAME, int_PAF, int_PAT, int_PRICE, int_PRICE_TIPS, int_NUMBERDETAIL, IFNULL(int_SEUILDETAIL, 'NULL'), bool_DECONDITIONNE,"
+        + " lg_FAMILLE_PARENT_ID, str_STATUT, IFNULL(int_EAN13, '')) FROM t_famille WHERE lg_FAMILLE_ID = '" + l.detailId + "'");
+      const attendu = [b.cip + 'D', l.nomDetail, pafDetail(b.paf, d.contenance), pafDetail(b.paf, d.contenance), final, final, 1, seuil, 1, b.id, 'enable', ''].join('|');
+      if (base !== attendu) { ecarts.push('fiche ' + (i + 1) + ' : ' + base + ' <> ' + attendu); }
+      const parent = q("SELECT CONCAT_WS('|', bool_DECONDITIONNE_EXIST, int_NUMBERDETAIL) FROM t_famille WHERE lg_FAMILLE_ID = '" + b.id + "'");
+      if (parent !== '1|' + d.contenance) { ecarts.push('boîte ' + (i + 1) + ' : ' + parent); }
+      const gros = q("SELECT CONCAT_WS('|', COUNT(*), MAX(str_CODE_ARTICLE), MAX(int_PAF), MAX(int_PRICE), MAX(str_STATUT)) FROM t_famille_grossiste WHERE lg_FAMILLE_ID = '" + l.detailId + "'");
+      if (gros !== ['1', b.cip + 'D', pafDetail(b.paf, d.contenance), final, 'enable'].join('|')) { ecarts.push('code grossiste ' + (i + 1) + ' : ' + gros); }
+      const stock = q("SELECT CONCAT_WS('|', COUNT(*), MAX(lg_EMPLACEMENT_ID), MAX(int_NUMBER_AVAILABLE), MAX(int_NUMBER)) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + l.detailId + "'");
+      if (stock !== '1|1|0|0') { ecarts.push('stock ' + (i + 1) + ' : ' + stock); }
+      const memes = ['detailId', 'cipDetail', 'nomDetail', 'contenance', 'pafDetail', 'prixTheorique', 'prixPropose', 'prixFinal', 'seuil', 'etat', 'alerteMultipleDeCinq', 'prixSaisi', 'pafBoite', 'prixBoite'];
+      for (const k of memes) {
+        if (String(l[k]) !== String(r[k])) { ecarts.push('ligne ' + (i + 1) + ' ' + k + ' : réponse ' + l[k] + ' <> historique ' + r[k]); }
+      }
+      if (li.cipPD !== b.cip + 'D' || Number(li.contenance) !== d.contenance || Number(li.seuilPD) !== seuil || li.familleIdPD !== l.detailId || Number(li.stockPD) !== 0) {
+        ecarts.push('liste ' + (i + 1) + ' : ' + JSON.stringify(li));
+      }
+    });
+    ok('4. Rapprochement réponse = historique relu = fiche = code grossiste = stock = liste des produits détaillés (6 lignes)', ecarts.length === 0, ecarts.slice(0, 6).join(' ; '));
+    const t6 = traces(ids6);
+    ok('4. Bilan : 6 fiches, 6 codes, 6 stocks, 6 types de stock, 6 traces, 6 notifications, aucun mouvement de plus',
+      t6.details === 6 && t6.mouvements === mvt6Avant && t6.journal === 6 && t6.notification === 6
+      && t6.grossiste === 6 + n(q('SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN ' + liste(ids6)))
+      && t6.stock === 6 + n(q('SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_ID IN ' + liste(ids6)))
+      && t6.typeStock === 6 + n(q('SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN ' + liste(ids6))), JSON.stringify(t6));
+    ok("4. Les autres boîtes n'ont pas bougé", resteBoites(BOITES.filter((id) => !ids6.includes(id))) === resteAutresAvant);
+    ok('4. Base : lot créé, clé de succès posée, 6 lignes CREE avec leur fiche', q("SELECT CONCAT_WS('|', statut, cle_succes = cle, nb_lignes,"
+      + " (SELECT COUNT(*) FROM t_detail_creation_ligne g WHERE g.lot_id = l.id AND g.etat = 'CREE' AND g.lg_FAMILLE_DETAIL_ID IS NOT NULL)) FROM t_detail_creation_lot l WHERE cle = '" + cle1 + "'") === 'cree|1|6|6');
+
+    /* ---- 5. idempotence ---- */
+    const rejoue = await api('POST', '../api/v1/details/createur/creer', { cle: cle1, lignes: propre });
+    ok('5. Même clé rejouée : même lot, aucune fiche de plus', rejoue.success === true && rejoue.rejoue === true && rejoue.lot === cr.lot && traces(ids6).details === 6,
+      rejoue.lot + ' / ' + cr.lot + ' / ' + traces(ids6).details);
+
+    /* ---- 6. concurrence ---- */
+    const duo = [B[8], B[9]].map((b, i) => ({ boiteId: b.id, contenance: 4 + i }));
+    const [x, y] = await Promise.all([
+      api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-c1', lignes: duo }),
+      api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-c2', lignes: duo })
+    ]);
+    const crees = [x, y].filter((r) => r.statut === 'cree'), refuses = [x, y].filter((r) => r.statut === 'refuse');
+    ok('6. Deux lots concurrents sur les mêmes boîtes : un créé, l\'autre refusé (détail existant)', crees.length === 1 && refuses.length === 1
+      && refuses[0].lignes.every((l) => l.etat === 'EXISTANT' || l.etat === 'DETAIL_DESACTIVE' || l.etat === 'CIP_PRIS'), x.statut + ' / ' + y.statut + ' ' + JSON.stringify(refuses[0] || {}).slice(0, 300));
+    ok('6. Exactement 2 fiches pour ces 2 boîtes', traces([B[8].id, B[9].id]).details === 2, traces([B[8].id, B[9].id]).details);
+    const trio = [B[10], B[11]].map((b) => ({ boiteId: b.id, contenance: 6 }));
+    const [u, v] = await Promise.all([1, 2].map(() => api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-meme', lignes: trio })));
+    ok('6. Deux appels simultanés de même clé : un seul lot, les mêmes fiches', u.success && v.success && u.lot === v.lot
+      && traces([B[10].id, B[11].id]).details === 2 && q("SELECT COUNT(*) FROM t_detail_creation_lot WHERE cle_succes = '" + MARQUE + "-meme'") === '1',
+      [u.statut, v.statut, u.lot, v.lot].join(' / '));
+
+    /* ---- 7. delais ---- */
+    const cinquante = BOITES.slice(20, 70).map((id, i) => ({ boiteId: id, contenance: 2 + (i % 40), seuil: i % 3 === 0 ? i : undefined }));
+    let t0 = Date.now();
+    const c50 = await api('POST', '../api/v1/details/createur/controle', { lignes: cinquante });
+    const dc = Date.now() - t0;
+    ok('7. Contrôle de 50 lignes sous 3 s (' + dc + ' ms)', c50.success && c50.bloquees === 0 && dc < 3000, dc + ' ms, ' + c50.bloquees + ' bloquées');
+    t0 = Date.now();
+    const k50 = await api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-50', lignes: cinquante });
+    const dk = Date.now() - t0;
+    ok('7. Création de 50 lignes sous 30 s (' + dk + ' ms)', k50.statut === 'cree' && traces(BOITES.slice(20, 70)).details === 50 && dk < 30000, dk + ' ms ' + k50.statut + ' ' + k50.msg);
+    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+  } catch (e) {
+    ok('Déroulement sans exception', false, e.stack);
+  } finally {
+    if (sess) { await sess.b.close(); }
+    nettoyer(BOITES, avant);
+    ok('Nettoyage : boîtes remises à l\'identique, fiches, codes, stocks, traces et lots du test retirés', resteBoites(BOITES) === resteAvant
+      && JSON.stringify(traces(BOITES)) === tracesAvant && lots() === 0, JSON.stringify(traces(BOITES)));
+    A.bilan();
+  }
+})();
