@@ -57,13 +57,14 @@ const fiche = (code) => q(`SELECT CONCAT_WS('|', f.str_NAME, f.int_PRICE, f.int_
     { cip: codeLibre(), nom: MARQUE + ' INIT BRAVO', prix: 2750, paf: 2010, tva: 18, tvaId: '2', qte: 3 },
     { cip: codeLibre(), nom: MARQUE + ' INIT CHARLIE', prix: 640, paf: 455, tva: 18, tvaId: '2', qte: 12 },
   ];
-  const csvB = 'CIP;NOM;PRIX;X;PAF;PAT;REMISE;GROSSISTE;FAMILLE;EMPLACEMENT;TVA;STOCK;EAN;SEUIL;REAPPRO\r\n'
+  /* fichiers sans ligne d'en-tete : l'import lit chaque ligne comme un produit */
+  const csvB = ''
     + B.map((l) => [l.cip, l.nom, l.prix, l.prix, l.paf, l.paf, '', G.LABOREX, FAM, '1', l.tva, l.qte, '', 2, 4].join(';')).join('\r\n') + '\r\n';
   /* fusion : [1] CIP ; [2] nom ; [3] prix ; [4] prix conseille ; [5] PAF ; [6] PAT ; [7] parent ; [13] grossiste ;
      [14] famille ; [15] emplacement ; [17] TVA (code) ; [19] stock */
   const nouveau = { cip: codeLibre(), nom: MARQUE + ' INIT DELTA', prix: 990, paf: 700, tvaId: '2' };
   const ligneFusion = (cip, nom, prix, paf) => ['', cip, nom, prix, prix, paf, paf, '', '', '', '', '', '', G.LABOREX, FAM, '1', '', '2', '', 0].join(';');
-  const csvF = 'X;CIP;NOM;PRIX;PRIXC;PAF;PAT;PARENT;A;B;C;D;EAN;GROSSISTE;FAMILLE;EMPLACEMENT;T;TVA;E;STOCK\r\n'
+  const csvF = ''
     + ligneFusion(B[0].cip, MARQUE + ' INIT ALPHA MAJ', B[0].prix, B[0].paf) + '\r\n'
     + ligneFusion(nouveau.cip, nouveau.nom, nouveau.prix, nouveau.paf) + '\r\n';
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-init-'));

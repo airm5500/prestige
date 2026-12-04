@@ -472,6 +472,9 @@ public class FicheArticleRessource {
         try {
             toolkits.utils.jdom.InitRessource();
             java.io.File dossier = new java.io.File(toolkits.utils.jdom.path_file_generate_absolute_imported + "csv/");
+            if (!dossier.isDirectory() && !dossier.mkdirs()) {
+                return reponseImport(false, "Dossier d'import introuvable.");
+            }
             java.io.File copie = new java.io.File(dossier, nom);
             fichier.write(copie);
             TUser user = donnees.getEm().find(TUser.class, tu.getLgUSERID());

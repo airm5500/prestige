@@ -308,14 +308,23 @@ function dpci(L, bl) {
       E.push({ des: MARQUE + ' ERGO ' + String(i + 1).padStart(2, '0') + ' PRODUIT AU NOM ASSEZ LONG POUR LA COLONNE', code: codeLibre(),
         pa: 100 + i * 11, pv: 160 + i * 13, tva: ['18.0', '0.0', '9.0', 'x'][i % 4], qte: 1 + (i % 3) });
     }
-    const corpsE = await importer(ecrire('ergo', dpci(E, 'BLZZE2E0312E')), 'DPCI', 'DPCI');
-    ok('Import de 45 lignes non reconnues', (corpsE.nonReconnus || []).length === 45);
+    /* une ligne reconnue (produit ZZE2E cree plus haut) : comme un vrai BL ; la liste « Commandes en cours » ne montre que
+       les commandes ayant au moins une ligne reconnue (jointure sur t_order_detail) */
+    const reconnue = { des: L[1].des, code: L[1].code, pa: L[1].pa, pv: L[1].pv, tva: '18.0', qte: 1 };
+    const corpsE = await importer(ecrire('ergo', dpci(E.concat([reconnue]), 'BLZZE2E0312E')), 'DPCI', 'DPCI');
+    ok('Import de 46 lignes : 45 non reconnues, 1 reconnue', (corpsE.nonReconnus || []).length === 45
+      && q(`SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = '${corpsE.orderId}'`) === '1', JSON.stringify({ n: (corpsE.nonReconnus || []).length }));
+    const refE = q(`SELECT str_REF_ORDER FROM t_order WHERE lg_ORDER_ID = '${corpsE.orderId}'`);
     await fermer();
     for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
       await p.setViewportSize({ width: w, height: h });
       await p.waitForTimeout(500);
       /* reouverture par la liste des commandes (bouton « Réconcilier les produits non reconnus » de la ligne) */
       await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponentWithDataSource('i_order_manager', '', '', ''));
+      /* la commande est cherchee par sa reference, comme le fait l'utilisateur (champ « Recherche » puis Entree) */
+      await p.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').rendered, null, { timeout: 30000 });
+      await p.fill('#' + await p.evaluate(() => Ext.getCmp('rechecher').inputEl.id), refE);
+      await p.keyboard.press('Enter');
       await p.waitForFunction((id) => Ext.getCmp('OderGrid') && Ext.getCmp('OderGrid').getStore().findExact('lg_ORDER_ID', id) >= 0, corpsE.orderId, { timeout: 30000 });
       const rang = await p.evaluate((id) => Ext.getCmp('OderGrid').getStore().findExact('lg_ORDER_ID', id), corpsE.orderId);
       await p.locator('#OderGrid .x-grid-row').nth(rang).locator('img[data-qtip="Réconcilier les produits non reconnus"], img[data-qtip="Réconcilier les produits non reconnus "]').first().click();
@@ -343,7 +352,7 @@ function dpci(L, bl) {
       const derniere = await p.evaluate((id) => {
         const g = Ext.getCmp(id).getGrid(), v = g.getView(), n = v.getNode(g.getStore().getCount() - 1), c = v.getEl().dom.getBoundingClientRect();
         const b = n.getBoundingClientRect();
-        return b.top >= c.top - 1 && b.bottom <= c.bottom + 1 ? n.innerText.slice(0, 40) : null;
+        return b.top >= c.top - 1 && b.bottom <= c.bottom + 1 ? n.innerText.replace(/\s+/g, ' ').slice(0, 200) : null;
       }, fenetre_id);
       ok(`Ergonomie ${w} × ${h} : aucun défilement horizontal, fenêtre dans l'écran, boutons du haut et du bas visibles et non recouverts`,
         mesure.horiz <= 0 && mesure.dansEcran && mesure.hauts && mesure.bas && mesure.lignes === 45, JSON.stringify(mesure));
