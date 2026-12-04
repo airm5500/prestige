@@ -140,8 +140,9 @@ async function rembourser(p, numero, montant) {
   await p.keyboard.press('Enter');
   await rep;
   await p.waitForTimeout(500);
-  await taperCode(p, numero);
   await taper(p, 'tmMontant', montant);
+  /* plan du 04/12 : puis le code du ticket ; Entree depuis le code, comme depuis le montant */
+  await taperCode(p, numero);
   await p.keyboard.press('Enter');
   await p.waitForTimeout(300);
   rep = p.waitForResponse((x) => /\/remboursements$/.test(x.url()), { timeout: 60000 });

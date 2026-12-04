@@ -277,8 +277,10 @@ function nettoyerTout() {
     const avantL = inventaires() + empreinte();
     const lL = await lire(sessL.p, '../api/v1/tickets-monnaie/inventaire?jour=' + AUJ);
     const vL = await validerApi(sessL.p, AUJ, 2600, 'l-' + SUFFIXE);
-    ok('C. Droit « consulter » seul : l\'inventaire se lit (sans droit de valider), la validation est interdite (403, droit nommé), rien d\'écrit',
-      lL.success && lL.encours === 2600 && lL.peutValider === false && vL.http === 403 && /inventaire/.test(vL.msg || '') && inventaires() + empreinte() === avantL, JSON.stringify(vL));
+    /* plan du 04/12, point 3 : lire l'inventaire demande « voir l'inventaire » (ou « valider l'inventaire ») ; les
+       caissieres (« consulter » seul) ne voient que « Ticket » et « Liste » */
+    ok('C. Droit « consulter » seul : l\'inventaire ne se lit plus (droit « voir l\'inventaire »), la validation est interdite (403, droit nommé), rien d\'écrit',
+      lL.success === false && /inventaire/.test(lL.msg || '') && vL.http === 403 && /inventaire/.test(vL.msg || '') && inventaires() + empreinte() === avantL, JSON.stringify(vL));
     await sessL.b.close(); sessL = null;
     /* encours change entre l'affichage et la validation */
     const vX = await validerApi(p, AUJ, 2599, 'x-' + SUFFIXE);

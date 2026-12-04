@@ -127,6 +127,10 @@ function nettoyerTout() {
     + " DELETE FROM ticket_monnaie_mouvement WHERE ticket_id LIKE '" + MARQUE + "%';"
     + " DELETE FROM ticket_monnaie WHERE id LIKE '" + MARQUE + "%';"
     + " DELETE FROM t_client WHERE lg_CLIENT_ID = '" + X + "'");
+  /* fond de caisse et autres mouvements de caisse du compte d'essai pendant le test (ouverture par l'ecran) */
+  q("CREATE TEMPORARY TABLE e2e_tmp4_c AS SELECT lg_MVT_CAISSE_ID id FROM t_mvt_caisse WHERE lg_USER_ID = '" + U + "' AND dt_CREATED >= '" + C.DEBUT + "';"
+    + " DELETE FROM mvttransaction WHERE pkey IN (SELECT id FROM e2e_tmp4_c); DELETE FROM t_reglement WHERE str_REF_RESSOURCE IN (SELECT id FROM e2e_tmp4_c);"
+    + " DELETE FROM t_mvt_caisse WHERE lg_MVT_CAISSE_ID IN (SELECT id FROM e2e_tmp4_c); DROP TEMPORARY TABLE e2e_tmp4_c");
   q("DELETE FROM t_role_user WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "') OR lg_USER_ID IN ('" + COMPTES.join("','") + "'); DELETE FROM t_role_privelege WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "');"
     + " DELETE FROM t_role WHERE lg_ROLE_ID IN ('" + ROLES.join("','") + "')");
   const cols = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(TABLE_NAME, '.', COLUMN_NAME) SEPARATOR ' '), '') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
@@ -550,6 +554,7 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
     ok('Données du test retirées', q("SELECT COUNT(*) FROM ticket_monnaie WHERE id LIKE '" + MARQUE + "%'") === '0' && q("SELECT COUNT(*) FROM t_user WHERE lg_USER_ID LIKE '" + MARQUE + "%'") === '0'
       && q("SELECT COUNT(*) FROM t_role WHERE lg_ROLE_ID LIKE '" + MARQUE + "%'") === '0' && q("SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID LIKE '" + MARQUE + "%'") === '0'
       && q("SELECT COUNT(*) FROM ticket_monnaie_accord WHERE ticket_numero LIKE 'TM9" + SUFFIXE + "%'") === '0'
+      && q("SELECT COUNT(*) FROM t_mvt_caisse WHERE lg_USER_ID = '" + U + "' AND dt_CREATED >= '" + C.DEBUT + "'") === '0'
       && q("SELECT IFNULL(MAX(str_VALUE), '') FROM t_parameters WHERE str_KEY = '" + PARAM + "'") === avantParam, '');
     process.exit(C.bilan() ? 1 : 0);
   }

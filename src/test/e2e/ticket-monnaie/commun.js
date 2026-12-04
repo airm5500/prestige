@@ -247,10 +247,15 @@ async function taperCode(p, numero) {
     return c && c.isVisible(true) && !c.getValue() ? { id: c.inputEl.id, numero: v.ticket && v.ticket.numero } : null; });
   const code = etat && codeEssai(numero || etat.numero);
   if (!code) { return false; }
-  await p.click('#' + etat.id);
-  await p.keyboard.press('Control+A');
-  await p.keyboard.type(code, { delay: 20 });
-  await p.waitForTimeout(200);
+  /* selectOnFocus d'ExtJS : une frappe aussitot apres le clic peut perdre son premier chiffre ; on relit et on refait */
+  for (let essai = 0; essai < 3; essai++) {
+    await p.click('#' + etat.id);
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type(code, { delay: 20 });
+    await p.waitForTimeout(200);
+    if (await p.evaluate((i) => document.getElementById(i).value, etat.id) === code) { break; }
+  }
   return true;
 }
 

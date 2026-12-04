@@ -182,7 +182,7 @@ function nettoyerTout() {
         && (filtre === 'TOUS' || txt.includes('total du filtre ' + att.montant + ' F')), txt);
     }
     const cel = (await cellules(p)).find((x) => x[0] === T1.numero) || [];
-    ok('Ligne T1 à l\'écran : client par son numéro de fiche (jamais le nom), vente, montants en F', cel.includes(CODE_CLIENT) && cel.includes(T1.vente) && !cel.join(' ').includes(MARQUE)
+    ok('Ligne T1 à l\'écran : client par son nom et ses prénoms (plan du 04/12, plus le code interne), vente, montants en F', cel.includes('ZZE2E ' + MARQUE) && cel.includes(T1.vente) && !cel.join(' ').includes(CODE_CLIENT)
       && sansEspaces(cel.join('|')).includes('2000 F') && sansEspaces(cel.join('|')).includes('700 F'), JSON.stringify(cel));
     /* etat SOLDE */
     await L.vues.cliquer(p, ECRAN + ' #tmFTous');
@@ -204,7 +204,7 @@ function nettoyerTout() {
     const page1 = (await grille(p)).length;
     const ergo = await p.evaluate((e) => { const v = Ext.ComponentQuery.query(e).filter((x) => x.isVisible(true))[0];
       const vis = (c) => { const b = c.getEl().dom.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight + 1 && b.right <= window.innerWidth + 1; };
-      const pager = v.down('pagingtoolbar'); const g = v.down('#tmGrille'); const vue = g.getView().getEl().dom;
+      const pager = v.down('#tmOngletListe').down('pagingtoolbar'); const g = v.down('#tmGrille'); const vue = g.getView().getEl().dom;
       return { pager: vis(pager), barre: vis(v.down('#tmBarreListe')), defile: vue.scrollHeight > vue.clientHeight, info: pager.getEl().dom.innerText }; }, ECRAN);
     ok('Pagination : 22 tickets d\'essai, 20 sur la première page ; barre des filtres et barre de pagination visibles à 1 280 × 600, la grille défile',
       n(rp1.corps.total) === 22 && page1 === 20 && ergo.pager && ergo.barre && ergo.defile, JSON.stringify(ergo));
@@ -243,8 +243,11 @@ function nettoyerTout() {
     ok('Délai de la réimpression (construction complète) sous 2 s', msAp < 2000, msAp + ' ms');
     await L.vues.cliquer(p, ECRAN + ' #tmReimprimerTicket');
     await p.waitForTimeout(800);
-    ok('Bouton « Réimprimer le ticket monnaie » : une demande pour T1, message dans l\'écran, aucune fenêtre', impressions.length === 1 && impressions[0].includes(T1.numero)
-      && /réimprimé/.test(await ecran(p, "v.down('#tmImpression').getEl().dom.innerText")) && (await fenetres(p)).length === 0, JSON.stringify(impressions));
+    /* plan du 04/12 : un ticket a code se reimprime avec l'accord d'un responsable (joue par test-plan0412-code-liste.js) :
+       le premier clic montre les champs de l'accord, sans rien demander au serveur */
+    ok('Bouton « Réimprimer le ticket monnaie » : T1 a un code, accord d\'un responsable demandé dans l\'écran, aucune demande, aucune fenêtre', impressions.length === 0
+      && await ecran(p, "v.down('#tmDupAccord').isVisible(true)") && (await fenetres(p)).length === 0, JSON.stringify(impressions));
+    await p.keyboard.press('Escape');
 
     /* ================= fiche client ================= */
     const lc = await lire(p, '../api/v1/tickets-monnaie/liste?clientId=' + CLIENT + '&dateSur=creation&du=2000-01-01&au=' + auJour() + '&limit=50');
