@@ -166,6 +166,76 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
     }
 
+    /** Plan du 03/12, point 14 : mise en service de la trace des editions (ligne « DEBUT »), lue une fois. */
+    private static volatile java.util.Optional<Date> debutSuiviEditions;
+
+    private Date debutSuiviEditions() {
+        java.util.Optional<Date> d = debutSuiviEditions;
+        if (d == null) {
+            try {
+                Object v = getEntityManager()
+                        .createNativeQuery("SELECT created_at FROM ticket_edition WHERE id = 'DEBUT'").getResultList()
+                        .stream().findFirst().orElse(null);
+                d = java.util.Optional.ofNullable(v instanceof Date ? (Date) v : null);
+            } catch (RuntimeException e) {
+                d = java.util.Optional.empty();
+            }
+            debutSuiviEditions = d;
+        }
+        return d.orElse(null);
+    }
+
+    /**
+     * Plan du 03/12, point 14 : vrai si cette impression du document est un duplicata (une edition deja tracee, ou un
+     * document anterieur a la trace). L'apercu repond comme l'impression.
+     */
+    private boolean editionDuplicata(String document, String documentId, Date dateDocument) {
+        long deja;
+        try {
+            deja = ((Number) getEntityManager()
+                    .createNativeQuery("SELECT COUNT(*) FROM ticket_edition WHERE document = ?1 AND document_id = ?2")
+                    .setParameter(1, document).setParameter(2, documentId).getSingleResult()).longValue();
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Trace des editions illisible : {0}", e.getMessage());
+            return false;
+        }
+        return rest.service.ticket.EditionTicket.duplicata(deja, dateDocument, debutSuiviEditions());
+    }
+
+    /** Trace une impression reelle (jamais l'apercu ni l'image de l'appareil) : une ligne par impression. */
+    private void tracerEdition(String document, String documentId, boolean duplicata) {
+        if (APERCU.get() != null) {
+            return;
+        }
+        TUser auteur = null;
+        try {
+            auteur = sessionHelperService.getCurrentUser();
+        } catch (RuntimeException e) {
+            // impression hors session (cloture asynchrone) : auteur inconnu
+        }
+        try {
+            getEntityManager()
+                    .createNativeQuery("INSERT INTO ticket_edition (id, document, document_id, type, user_id)"
+                            + " VALUES (?1, ?2, ?3, ?4, ?5)")
+                    .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, document)
+                    .setParameter(3, documentId)
+                    .setParameter(4,
+                            duplicata ? rest.service.ticket.EditionTicket.DUPLICATA
+                                    : rest.service.ticket.EditionTicket.ORIGINAL)
+                    .setParameter(5, auteur == null ? "" : auteur.getLgUSERID()).executeUpdate();
+        } catch (RuntimeException e) {
+            // le ticket est imprime : une trace manquee ne doit pas le faire passer pour un echec
+            LOG.log(Level.WARNING, "Edition du ticket non tracee : {0}", e.getMessage());
+        }
+    }
+
+    /** Titre de l'edition et document trace : la vente comptant, l'avoir et le depot sont des ventes. */
+    private boolean titrerEdition(ImpressionServiceImpl imp, String document, String documentId, Date date) {
+        boolean duplicata = editionDuplicata(document, documentId, date);
+        imp.setTitle(rest.service.ticket.EditionTicket.titre(imp.getTitle(), duplicata));
+        return duplicata;
+    }
+
     /**
      * Ticket monnaie (lot 3) : justificatif remis au client, a la suite du ticket de vente, dans la meme requete.
      * Premiere impression « ORIGINAL », toute reimpression « DUPLICATA » ; chaque impression reelle est tracee
@@ -1373,6 +1443,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOfficine(officine);
             imp.setService(printService);
             imp.setTitle(FunctionUtils.RECEIT_TITLE + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.VENTE,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             imp.setTypeTicket(Constant.TICKET_VENTE);
             brancherVente(imp, oTPreenregistrement, printService);
             imp.setShowCodeBar(true);
@@ -1426,6 +1498,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imprimerCombineDeLaVenteComptant(oTPreenregistrement, printService, imprimante, officine, te);
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             }
+            tracerEdition(rest.service.ticket.EditionTicket.VENTE, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
         } catch (PrinterException | RuntimeException e) {
             // CAISSE11 (16/11) : « Imprimante inconnue » (RuntimeException) remontait en erreur 500 a la reimpression
@@ -2106,6 +2180,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOfficine(officine);
             imp.setService(printService);
             imp.setTitle("Ticket N° " + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.VENTE,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             imp.setTypeTicket(Constant.ACTION_VENTE);
             brancherVente(imp, oTPreenregistrement, printService);
             imp.setShowCodeBar(true);
@@ -2157,6 +2233,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             }
+            tracerEdition(rest.service.ticket.EditionTicket.VENTE, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
             afficheurWellComeMessage();
 
@@ -2557,11 +2635,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setIntBegin(0);
             infotiersPayants = generateDataClient(findClientById(mvtTransaction.getOrganisme()));
             imp.setTitle("");
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.REGLEMENT_DIFFERE, idDossier,
+                    dossierReglement.getDtCREATED());
             imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummary(dossierReglement, mvtTransaction),
                     Collections.emptyList(), fileBarecode);
             for (int i = 0; i < numbretiket; i++) {
                 imp.printTicketVente(1);
             }
+            tracerEdition(rest.service.ticket.EditionTicket.REGLEMENT_DIFFERE, idDossier, duplicata);
             json.put("success", true);
         } catch (Exception e) {
             journaliserEchec(null, e);
@@ -2782,6 +2863,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOperation(oTPreenregistrement.getDtUPDATED());
             imp.setIntBegin(0);
             imp.setTitle("Ticket N° " + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.DEPOT,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             if (datas.size() <= counter) {
                 imp.buildTicket(datas, infoSellers, Collections.emptyList(),
                         generateDataSummaryDepot(oTPreenregistrement, mvtTransaction),
@@ -2834,6 +2917,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
 
             }
+            tracerEdition(rest.service.ticket.EditionTicket.DEPOT, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
         } catch (Exception e) {
             journaliserEchec(null, e);
@@ -2916,6 +3001,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setOperation(oTPreenregistrement.getDtUPDATED());
             imp.setIntBegin(0);
             imp.setTitle("Ticket N° " + title);
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.DEPOT,
+                    oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             List<String> generateDataSummarys = generateDataSummaryDepot(oTPreenregistrement);
             List<String> commentaires = generateCommentaire(oTPreenregistrement, mvtTransaction);
             if (datas.size() <= counter) {
@@ -2954,6 +3041,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 print(imp, oTPreenregistrement);
 
             }
+            tracerEdition(rest.service.ticket.EditionTicket.DEPOT, oTPreenregistrement.getLgPREENREGISTREMENTID(),
+                    duplicata);
             json.put("success", true);
             afficheurWellComeMessage();
         } catch (Exception e) {
@@ -4851,11 +4940,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             TFacture facture = dossierReglement.getLgFACTUREID();
             List<String> infotiersPayants = generateDataTiersPayant(facture.getTiersPayant());
             imp.setTitle("Règlement de la facture N°" + facture.getStrCODEFACTURE());
+            boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.REGLEMENT_FACTURE,
+                    lgDossierReglementId, dossierReglement.getDtCREATED());
             imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummary(dossierReglement, mvtTransaction),
                     Collections.emptyList(), null);
             for (int i = 0; i < numbretiket; i++) {
                 imp.printTicketVente(1);
             }
+            tracerEdition(rest.service.ticket.EditionTicket.REGLEMENT_FACTURE, lgDossierReglementId, duplicata);
             json.put("success", true);
 
         } catch (Exception e) {

@@ -37,6 +37,21 @@ public class ResumeCaisseDTO implements Serializable {
     private int intSOLDESOIR;
     private int billetage;
     private int ecart;
+    /** Plan du 03/12, point 20 : nombre de corrections du billetage apres cloture (0 a 3). */
+    private int correctionsBilletage;
+
+    public int getCorrectionsBilletage() {
+        return correctionsBilletage;
+    }
+
+    public void setCorrectionsBilletage(int correctionsBilletage) {
+        this.correctionsBilletage = correctionsBilletage;
+    }
+
+    public boolean isBilletageModifie() {
+        return correctionsBilletage > 0;
+    }
+
     private int montantAnnule;
     private boolean cancel = false;
     private List<LigneResumeCaisseDTO> ligneResumeCaisses = new ArrayList<>();

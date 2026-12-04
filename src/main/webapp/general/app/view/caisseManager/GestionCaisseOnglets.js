@@ -27,7 +27,9 @@ Ext.define('testextjs.view.caisseManager.GestionCaisseOnglets', {
 
     initComponent: function () {
         var me = this;
-        me.liste = Ext.create('testextjs.view.caisseManager.GestionCaisse', {header: false});
+        /* plan du 03/12 (point 20) : dans l'onglet, la liste prend la hauteur de l'onglet ; sa hauteur minimale de 570
+           (ecran seul) la faisait deborder a 1280 x 600, pagination hors de l'ecran et sans defilement */
+        me.liste = Ext.create('testextjs.view.caisseManager.GestionCaisse', {header: false, minHeight: 300});
         me.habiller(me.liste);
         me.analyse = me.creerAnalyse();
         Ext.apply(me, {

@@ -71,7 +71,8 @@ Ext.define('testextjs.controller.GestionCaisseCtr', {
                 toprint: this.toprint,
                 valider: this.valider,
                 annuler: this.annuler,
-                showReglment: this.showReglment
+                showReglment: this.showReglment,
+                voirBilletage: this.voirBilletage
 
             },
             'gestcaissemanager #dtStart': {
@@ -173,6 +174,231 @@ Ext.define('testextjs.controller.GestionCaisseCtr', {
 
 
 
+    },
+    /*
+     * Plan du 03/12, point 20 : billetage d'une caisse cloturee et ses versions (cloture puis corrections), et, avec le
+     * droit P_BT_CORRIGER_BILLETAGE, sa correction (3 au plus, commentaire obligatoire). Aucune fenetre de
+     * confirmation : le bouton demande la confirmation lui-meme (premier clic), le second clic enregistre. L'ecart est
+     * recalcule ; la recette, les mouvements et le ticket Z ne changent pas.
+     */
+    voirBilletage: function (view, rowIndex, colIndex, item, e, record) {
+        const me = this;
+        const caisseId = record.get('ldCAISSEID');
+        const fmt = function (v) {
+            return Ext.util.Format.number(v || 0, '0,000.');
+        };
+        const fmtEcart = function (v) {
+            const c = v < 0 ? 'red' : (v > 0 ? 'green' : 'inherit');
+            return '<span style="color:' + c + ';font-weight:bold">' + fmt(v) + '</span>';
+        };
+        const COUPURES = [['dixMille', '10 000'], ['cinqMille', '5 000'], ['deuxMille', '2 000'], ['mille', '1 000'],
+            ['cinqCent', '500'], ['autre', 'Pièces (montant)']];
+        const VALEURS = {dixMille: 10000, cinqMille: 5000, deuxMille: 2000, mille: 1000, cinqCent: 500, autre: 1};
+        const versions = Ext.create('Ext.data.Store', {
+            fields: ['numero', 'date', 'auteur', 'commentaire', {name: 'dixMille', type: 'int'}, {name: 'cinqMille', type: 'int'},
+                {name: 'deuxMille', type: 'int'}, {name: 'mille', type: 'int'}, {name: 'cinqCent', type: 'int'},
+                {name: 'autre', type: 'int'}, {name: 'total', type: 'int'}, {name: 'ecart', type: 'int'}],
+            data: []
+        });
+        const hauteur = Math.min(560, Ext.Element.getViewportHeight() - 30);
+        const largeur = Math.min(1150, Ext.Element.getViewportWidth() - 30);
+        let donnees = null;
+        let delaiConfirmation = null;
+        const win = Ext.create('Ext.window.Window', {
+            itemId: 'fenetreBilletage',
+            cls: 'fenetre-billetage',
+            title: 'Billetage de la caisse de ' + record.get('userFullName'),
+            modal: true,
+            width: largeur,
+            height: hauteur,
+            layout: {type: 'vbox', align: 'stretch'},
+            bodyPadding: 6,
+            autoScroll: true,
+            items: [
+                {xtype: 'component', itemId: 'resumeBilletage', margin: '0 0 6 0', html: 'Chargement…'},
+                {
+                    xtype: 'gridpanel',
+                    itemId: 'versionsBilletage',
+                    store: versions,
+                    minHeight: 120,
+                    flex: 1,
+                    columns: [
+                        {header: 'Version', dataIndex: 'numero', width: 70, renderer: function (v) {
+                                return v === 0 ? 'Clôture' : 'Correction ' + v;
+                            }},
+                        {header: 'Date', dataIndex: 'date', width: 110},
+                        {header: 'Par', dataIndex: 'auteur', width: 120},
+                        {header: '10 000', dataIndex: 'dixMille', width: 55, align: 'right'},
+                        {header: '5 000', dataIndex: 'cinqMille', width: 55, align: 'right'},
+                        {header: '2 000', dataIndex: 'deuxMille', width: 55, align: 'right'},
+                        {header: '1 000', dataIndex: 'mille', width: 55, align: 'right'},
+                        {header: '500', dataIndex: 'cinqCent', width: 50, align: 'right'},
+                        {header: 'Pièces', dataIndex: 'autre', width: 70, align: 'right', renderer: fmt},
+                        {header: 'Total', dataIndex: 'total', width: 85, align: 'right', renderer: fmt},
+                        {header: 'Écart', dataIndex: 'ecart', width: 80, align: 'right', renderer: fmtEcart},
+                        {header: 'Commentaire', dataIndex: 'commentaire', flex: 1, renderer: function (v, m) {
+                                m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(v || '')) + '"';
+                                return Ext.String.htmlEncode(v || '');
+                            }}
+                    ]
+                },
+                {
+                    xtype: 'form',
+                    itemId: 'formCorrectionBilletage',
+                    hidden: true,
+                    border: false,
+                    margin: '6 0 0 0',
+                    layout: {type: 'vbox', align: 'stretch'},
+                    items: [
+                        {
+                            xtype: 'container',
+                            layout: {type: 'hbox'},
+                            defaults: {xtype: 'numberfield', minValue: 0, allowDecimals: false, hideTrigger: true,
+                                labelAlign: 'top', width: 95, margin: '0 6 0 0', selectOnFocus: true},
+                            items: COUPURES.map(function (c) {
+                                return {fieldLabel: c[1], itemId: 'cb_' + c[0], name: c[0], width: c[0] === 'autre' ? 120 : 95,
+                                    listeners: {change: function () {
+                                            me.billetageMajApercu(win, donnees, VALEURS);
+                                        }}};
+                            }).concat([{xtype: 'component', itemId: 'apercuCorrection', flex: 1, height: 40, margin: '18 0 0 6', html: ''}])
+                        },
+                        {xtype: 'textfield', itemId: 'cb_commentaire', fieldLabel: 'Commentaire (obligatoire)', labelWidth: 170,
+                            maxLength: 500, enforceMaxLength: true, margin: '6 0 0 0', emptyText: 'Raison de la correction'},
+                        {xtype: 'component', itemId: 'messageCorrection', margin: '4 0 0 0', html: ''}
+                    ]
+                }
+            ],
+            dockedItems: [{
+                    xtype: 'toolbar', dock: 'bottom', ui: 'footer',
+                    items: ['->', {
+                            xtype: 'button', itemId: 'btnCorrigerBilletage', text: 'Corriger le billetage', hidden: true,
+                            handler: function (btn) {
+                                const msg = win.down('#messageCorrection');
+                                const corps = {commentaire: Ext.String.trim(win.down('#cb_commentaire').getValue() || '')};
+                                COUPURES.forEach(function (c) {
+                                    corps[c[0]] = parseInt(win.down('#cb_' + c[0]).getValue() || 0, 10);
+                                });
+                                if (corps.commentaire.length < 3) {
+                                    msg.update('<span style="color:red">Le commentaire est obligatoire : indiquez la raison de la correction.</span>');
+                                    win.down('#cb_commentaire').focus();
+                                    return;
+                                }
+                                if (!win.enConfirmation) {
+                                    let total = 0;
+                                    COUPURES.forEach(function (c) {
+                                        total += corps[c[0]] * VALEURS[c[0]];
+                                    });
+                                    win.enConfirmation = true;
+                                    btn.setText('Confirmer : billetage ' + fmt(donnees.billetage) + ' → ' + fmt(total)
+                                            + ', écart ' + fmt(donnees.ecart) + ' → ' + fmt(total - donnees.attendu));
+                                    btn.addCls('bouton-confirmation');
+                                    clearTimeout(delaiConfirmation);
+                                    delaiConfirmation = setTimeout(function () {
+                                        if (!btn.isDestroyed) {
+                                            win.enConfirmation = false;
+                                            btn.setText('Corriger le billetage');
+                                        }
+                                    }, 8000);
+                                    return;
+                                }
+                                clearTimeout(delaiConfirmation);
+                                win.enConfirmation = false;
+                                btn.disable();
+                                btn.setText('Enregistrement…');
+                                Ext.Ajax.request({
+                                    method: 'POST',
+                                    url: '../api/v1/billetage/' + encodeURIComponent(caisseId) + '/correction',
+                                    jsonData: corps,
+                                    success: function (response) {
+                                        const r = Ext.JSON.decode(response.responseText, true) || {};
+                                        btn.enable();
+                                        btn.setText('Corriger le billetage');
+                                        if (r.success) {
+                                            msg.update('<span style="color:green">' + Ext.String.htmlEncode(r.msg) + '</span>');
+                                            win.down('#cb_commentaire').setValue('');
+                                            charger();
+                                            me.doSearch();
+                                        } else {
+                                            msg.update('<span style="color:red">' + Ext.String.htmlEncode(r.msg || 'Correction refusée.') + '</span>');
+                                        }
+                                    },
+                                    failure: function (response) {
+                                        btn.enable();
+                                        btn.setText('Corriger le billetage');
+                                        msg.update('<span style="color:red">Erreur ' + response.status + ' : correction non enregistrée.</span>');
+                                    }
+                                });
+                            }
+                        }, {
+                            xtype: 'button', text: 'Fermer', itemId: 'btnFermerBilletage', iconCls: 'cancelicon',
+                            handler: function () {
+                                clearTimeout(delaiConfirmation);
+                                win.destroy();
+                            }
+                        }]
+                }]
+        });
+        const charger = function () {
+            Ext.Ajax.request({
+                method: 'GET',
+                url: '../api/v1/billetage/' + encodeURIComponent(caisseId) + '/versions',
+                success: function (response) {
+                    const r = Ext.JSON.decode(response.responseText, true) || {};
+                    if (win.isDestroyed) {
+                        return;
+                    }
+                    if (!r.success) {
+                        win.down('#resumeBilletage').update('<span style="color:red">' + Ext.String.htmlEncode(r.msg || 'Billetage illisible.') + '</span>');
+                        return;
+                    }
+                    donnees = r;
+                    versions.loadData(r.versions);
+                    win.down('#resumeBilletage').update('Attendu : <b>' + fmt(r.attendu) + '</b> &nbsp; Billetage : <b>'
+                            + fmt(r.billetage) + '</b> &nbsp; Écart : ' + fmtEcart(r.ecart) + ' &nbsp; '
+                            + (r.corrections > 0 ? '<span class="badge-billetage-modifie" style="background:#e67e22;color:#fff;border-radius:8px;padding:0 6px">modifié</span> ' : '')
+                            + 'Corrections : <b>' + r.corrections + ' / ' + r.maxCorrections + '</b>');
+                    const peut = r.peutCorriger === true;
+                    win.down('#formCorrectionBilletage').setVisible(peut);
+                    win.down('#btnCorrigerBilletage').setVisible(peut);
+                    if (peut) {
+                        const courant = r.versions[r.versions.length - 1];
+                        COUPURES.forEach(function (c) {
+                            win.down('#cb_' + c[0]).setValue(courant[c[0]]);
+                        });
+                        me.billetageMajApercu(win, donnees, VALEURS);
+                    }
+                }
+            });
+        };
+        win.show();
+        charger();
+    },
+    billetageMajApercu: function (win, donnees, valeurs) {
+        if (!donnees || !win || win.isDestroyed) {
+            return;
+        }
+        let total = 0;
+        Ext.Object.each(valeurs, function (k, v) {
+            const f = win.down('#cb_' + k);
+            total += (parseInt(f && f.getValue() || 0, 10) || 0) * v;
+        });
+        const ecart = total - donnees.attendu;
+        const c = ecart < 0 ? 'red' : (ecart > 0 ? 'green' : 'inherit');
+        /* ecrit dans l'element, sans relancer la mise en page de la ligne de champs pendant la frappe (avec update(),
+           le champ en cours de saisie perdait un chiffre : « 11 » devenait « 1 ») */
+        const apercu = win.down('#apercuCorrection');
+        const html = 'Nouveau total : <b>' + Ext.util.Format.number(total, '0,000.')
+                + '</b> &nbsp; Nouvel écart : <b style="color:' + c + '">' + Ext.util.Format.number(ecart, '0,000.') + '</b>';
+        if (apercu.rendered) {
+            apercu.getEl().dom.innerHTML = html;
+        } else {
+            apercu.update(html);
+        }
+        const btn = win.down('#btnCorrigerBilletage');
+        if (btn && win.enConfirmation) {
+            win.enConfirmation = false;
+            btn.setText('Corriger le billetage');
+        }
     },
     buildReglements: function (reglements) {
         let datas = [];

@@ -48,7 +48,9 @@ Ext.define('testextjs.view.sm_user.mainmenu.MainMenuManager', {
                             me.barreMasquee = cp;
                         }
                         if (window.PrestigeMetro) {
-                            me.metro = window.PrestigeMetro.monter(c.getEl().dom);
+                            /* plan du 03/12, point 10 : le Metro ne se dessine qu'une fois le panneau a sa taille
+                               finale (sync ci-dessous) ; avant, tuiles en ligne a gauche puis regroupees au centre */
+                            me.metro = window.PrestigeMetro.monter(c.getEl().dom, {attendreTaille: true});
                         }
                     }
                 }
@@ -84,6 +86,9 @@ Ext.define('testextjs.view.sm_user.mainmenu.MainMenuManager', {
                 me.alignTo(cp.body, 'tl-tl', [0, 0]);
             };
             sync();
+            if (me.metro && me.metro.pret) {
+                me.metro.pret();
+            }
             cp.on('resize', sync);
             me.on('destroy', function () {
                 cp.un('resize', sync);
