@@ -188,6 +188,41 @@ public final class TicketMonnaieControle {
         return juste(sel, empreinte, numero, code, iterations) ? Verdict.JUSTE : Verdict.FAUX;
     }
 
+    /** Ce que porte une impression du ticket monnaie. */
+    public enum Impression {
+        /** ticket d'avant la mise en service : pas de ligne de code (comme avant) */
+        SANS_LIGNE,
+        /** nouveau code tire, imprime en clair et dans le code-barres, empreinte enregistree */
+        TIRER,
+        /** apercu d'une impression qui tirerait un code : « **** » */
+        MASQUE,
+        /** reimpression de vente (DUPLICATA sans accord) : « voir l'original » */
+        SUR_ORIGINAL
+    }
+
+    /**
+     * Code a imprimer : un code n'est tire qu'a l'impression qui le remet au client (premiere impression sans code deja
+     * pose, ou DUPLICATA du menu avec accord), jamais a l'apercu ni a une reimpression de vente.
+     *
+     * @param duplicata
+     *            reimpression (vente, menu) ou impression deja faite
+     * @param nouveauCode
+     *            DUPLICATA du menu « Tickets monnaie », apres l'accord d'un responsable
+     * @param dejaPose
+     *            une empreinte existe deja
+     */
+    public static Impression impression(boolean requis, boolean apercu, boolean duplicata, boolean nouveauCode,
+            boolean dejaPose) {
+        if (!requis) {
+            return Impression.SANS_LIGNE;
+        }
+        boolean remet = nouveauCode || (!duplicata && !dejaPose);
+        if (!remet) {
+            return Impression.SUR_ORIGINAL;
+        }
+        return apercu ? Impression.MASQUE : Impression.TIRER;
+    }
+
     /** Message de l'ecran ; jamais le code. */
     public static String message(Verdict v, int echecsApres) {
         switch (v) {

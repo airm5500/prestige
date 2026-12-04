@@ -260,4 +260,30 @@ class TicketMonnaieControleCoherenceTest {
         assertArrayEquals(new String[] { null, null }, TicketMonnaieControle.lireScan("   "));
         assertNull(TicketMonnaieControle.normaliser(null));
     }
+
+    @Test
+    void unCodeNEstTireQuALImpressionQuiLeRemetAuClient() {
+        for (int m = 0; m < 32; m++) {
+            boolean requis = (m & 1) != 0, apercu = (m & 2) != 0, duplicata = (m & 4) != 0, nouveau = (m & 8) != 0,
+                    pose = (m & 16) != 0;
+            TicketMonnaieControle.Impression i = TicketMonnaieControle.impression(requis, apercu, duplicata, nouveau,
+                    pose);
+            if (!requis) {
+                assertEquals(TicketMonnaieControle.Impression.SANS_LIGNE, i, "ticket ancien : comme avant");
+                continue;
+            }
+            // jamais de code tire a l'apercu (ecran) ni a une reimpression de vente
+            assertTrue(i != TicketMonnaieControle.Impression.TIRER || (!apercu && (nouveau || !duplicata && !pose)));
+            // la premiere impression et le duplicata avec accord remettent un code
+            if (!apercu && (nouveau || (!duplicata && !pose))) {
+                assertEquals(TicketMonnaieControle.Impression.TIRER, i);
+            }
+            if (!nouveau && (duplicata || pose)) {
+                assertEquals(TicketMonnaieControle.Impression.SUR_ORIGINAL, i, "reimpression de vente sans code");
+            }
+            if (apercu && (nouveau || !duplicata && !pose)) {
+                assertEquals(TicketMonnaieControle.Impression.MASQUE, i);
+            }
+        }
+    }
 }

@@ -279,13 +279,16 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         boolean requis = ((Number) ctl[0]).intValue() == 1;
         // un code n'est tire qu'a l'impression qui le remet au client : jamais a l'apercu, jamais a une reimpression
         // de vente
-        String code = requis && !apercu && (nouveauCode || (!duplicata && ctl[1] == null))
+        rest.service.ticketmonnaie.TicketMonnaieControle.Impression quoi = rest.service.ticketmonnaie.TicketMonnaieControle
+                .impression(requis, apercu, duplicata, nouveauCode, ctl[1] != null);
+        String code = quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.TIRER
                 ? rest.service.ticketmonnaie.TicketMonnaieControle.nouveauCode() : null;
         List<String> datas = new ArrayList<>();
         datas.add(LIGNE_TICKET_MONNAIE + ": ;" + numero + "; ");
         if (requis) {
             datas.add(LIGNE_CODE_CONTROLE + ": ;"
-                    + (code != null ? code : apercu && (nouveauCode || !duplicata) ? CODE_MASQUE : CODE_SUR_ORIGINAL)
+                    + (code != null ? code : quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.MASQUE
+                            ? CODE_MASQUE : CODE_SUR_ORIGINAL)
                     + "; ");
         }
         datas.add("Vente: ;" + StringUtils.defaultString(vente.getStrREF()) + "; ");
