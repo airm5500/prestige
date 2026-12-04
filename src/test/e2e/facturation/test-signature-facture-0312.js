@@ -61,13 +61,38 @@ const reglage = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', partie, haute
 const choisirFacture = (dyn, min) => q("SELECT CONCAT_WS('|', f.lg_FACTURE_ID, f.str_CODE_FACTURE, DATE_FORMAT(f.dt_CREATED, '%d/%m/%Y')) FROM t_facture f JOIN t_tiers_payant t ON t.lg_TIERS_PAYANT_ID = f.str_CUSTOMER"
   + " JOIN t_model_facture m ON m.lg_MODEL_FACTURE_ID = t.lg_MODEL_FACTURE_ID WHERE m.model_facture_dynamique_id IS " + (dyn ? 'NOT ' : '') + "NULL AND f.str_STATUT = 'enable' AND f.int_NB_DOSSIER BETWEEN " + min + " AND 300"
   + " ORDER BY f.dt_DATE_FACTURE DESC LIMIT 1").split('|');
-const JASPER = choisirFacture(false, 45), DYN = choisirFacture(true, 2);
+const JASPER = choisirFacture(false, 45);
+/* modele dynamique d'essai (le banc n'en a aucun) : pose en base et rattache, le temps du test, au tiers payant d'une
+   autre facture, comme dans test-cachet-facture.js ; retire a la fin, tiers payant remis sur son modele */
+const NOM_DYN = 'ZZE2E signature 0312';
+const TP_DYN = q("SELECT CONCAT_WS('|', f.str_CUSTOMER, t.lg_MODEL_FACTURE_ID) FROM t_facture f JOIN t_tiers_payant t ON t.lg_TIERS_PAYANT_ID = f.str_CUSTOMER"
+  + " JOIN t_model_facture m ON m.lg_MODEL_FACTURE_ID = t.lg_MODEL_FACTURE_ID WHERE m.model_facture_dynamique_id IS NULL AND f.str_STATUT = 'enable'"
+  + " AND f.int_NB_DOSSIER BETWEEN 2 AND 30 AND f.str_CUSTOMER <> (SELECT str_CUSTOMER FROM t_facture WHERE lg_FACTURE_ID = '" + JASPER[0] + "')"
+  + " ORDER BY f.dt_DATE_FACTURE DESC LIMIT 1").split('|');
+let MODELE_DYN = null;
+function poserModeleDynamique() {
+  retirerModeleDynamique();
+  q("INSERT INTO model_facture_dynamique (str_NOM, str_DESCRIPTION, str_MODE_TRI, str_STATUT, dt_CREATED, dt_UPDATED, b_AFFICHER_ENTETE,"
+    + ` b_AFFICHER_PIED_PAGE, b_DETAILLER_PRODUITS, int_TAILLE_POLICE, int_NB_BONS_PAR_PAGE) VALUES ('${NOM_DYN}', 'essai', 'ALPHABETIQUE', 'enable', NOW(), NOW(), 1, 1, 0, 8, 0)`);
+  MODELE_DYN = q(`SELECT id FROM model_facture_dynamique WHERE str_NOM = '${NOM_DYN}'`);
+  q(`INSERT INTO model_facture_dynamique_colonne (model_id, str_CHAMP, str_LIBELLE, int_ORDRE, str_NIVEAU) VALUES (${MODELE_DYN}, 'NOM_COMPLET', 'Nom', 1, 'BON');`
+    + "INSERT INTO t_model_facture (lg_MODEL_FACTURE_ID, str_VALUE, str_DESCRIPTION, str_STATUT, dt_CREATED, dt_UPDATED, model_facture_dynamique_id, nomFichier, nomFichierRemiseTierspayant)"
+    + ` SELECT CAST(MAX(CAST(lg_MODEL_FACTURE_ID AS UNSIGNED)) + 1 AS CHAR), 'DYN${MODELE_DYN}', 'Modèle dynamique : ${NOM_DYN}', 'enable', NOW(), NOW(), ${MODELE_DYN}, '', '' FROM t_model_facture;`
+    + `UPDATE t_tiers_payant SET lg_MODEL_FACTURE_ID = (SELECT lg_MODEL_FACTURE_ID FROM t_model_facture WHERE model_facture_dynamique_id = ${MODELE_DYN}) WHERE lg_TIERS_PAYANT_ID = '${TP_DYN[0]}'`);
+}
+function retirerModeleDynamique() {
+  if (TP_DYN[0]) { q(`UPDATE t_tiers_payant SET lg_MODEL_FACTURE_ID = '${TP_DYN[1]}' WHERE lg_TIERS_PAYANT_ID = '${TP_DYN[0]}'`); }
+  const ids = q(`SELECT IFNULL(GROUP_CONCAT(id), '') FROM model_facture_dynamique WHERE str_NOM = '${NOM_DYN}'`);
+  if (ids) { q(`DELETE FROM t_model_facture WHERE model_facture_dynamique_id IN (${ids}); DELETE FROM model_facture_dynamique_colonne WHERE model_id IN (${ids}); DELETE FROM model_facture_dynamique WHERE id IN (${ids})`); }
+}
+let DYN = [];
 const AVANT = reglage();
 const MD5_S = md5(fs.readFileSync(IMG_S));
 
 (async () => {
-  ok('Préparation : aucun réglage en place, une facture Jasper longue et une facture de modèle dynamique', AVANT.length === 0 && !!JASPER[0] && !!DYN[0], 'Jasper ' + JASPER[1] + ', dynamique ' + DYN[1]);
-  if (AVANT.length) { console.log('ARRET : un réglage est déjà en place, le test ne le remplace pas.'); process.exit(1); }
+  if (AVANT.length) { ok('Préparation : aucun réglage en place', false, AVANT.length); console.log('ARRET : un réglage est déjà en place, le test ne le remplace pas.'); process.exit(1); }
+  if (TP_DYN[0]) { poserModeleDynamique(); DYN = choisirFacture(true, 2); }
+  ok('Préparation : aucun réglage en place, une facture Jasper longue et une facture de modèle dynamique (modèle d’essai rattaché)', AVANT.length === 0 && !!JASPER[0] && !!DYN[0] && !!MODELE_DYN, 'Jasper ' + JASPER[1] + ', dynamique ' + DYN[1]);
   const b = await ENV_E2E.lancer(chromium);
   const ctx = await b.newContext({ viewport: { width: 1600, height: 900 } });
   const p = await ctx.newPage();
@@ -170,7 +195,8 @@ const MD5_S = md5(fs.readFileSync(IMG_S));
       ok(`Facture ${nom} : signature à la taille réglée (30 mm de haut au plus)`, ajout.length === 1 && hauteurPt(ajout[0]) <= 30 * 72 / 25.4 + 0.5 && hauteurPt(ajout[0]) > 20, ajout.length ? hauteurPt(ajout[0]).toFixed(1) + ' pt' : '');
     }
 
-    /* 4. avec l'en-tete et le pied */
+    /* 4. avec l'en-tete et le pied (retour a l'ecran apres les impressions) */
+    await ouvrirEcran();
     await choisirFichier('ENTETE', IMG_E); await hauteur('ENTETE', 35); await (await bouton('enregistrerENTETE')).click(); await attendreEtat('ENTETE', /enregistr|impossible/i);
     await choisirFichier('PIED', IMG_P); await hauteur('PIED', 15); await (await bouton('enregistrerPIED')).click(); await attendreEtat('PIED', /enregistr|impossible/i);
     const tout = lire(await imprimer(JASPER, '2-tout'));
@@ -219,7 +245,10 @@ const MD5_S = md5(fs.readFileSync(IMG_S));
     ok('Parcours sans exception', false, e.stack);
   } finally {
     if (AVANT.length === 0) { q('DELETE FROM t_entete_facture'); }
-    ok('Nettoyage : t_entete_facture remise comme avant', reglage().length === AVANT.length, reglage().length);
+    retirerModeleDynamique();
+    ok('Nettoyage : t_entete_facture remise comme avant ; modèle d’essai retiré, tiers payant remis sur son modèle', reglage().length === AVANT.length
+      && q(`SELECT COUNT(*) FROM model_facture_dynamique WHERE str_NOM = '${NOM_DYN}'`) === '0'
+      && (!TP_DYN[0] || q(`SELECT lg_MODEL_FACTURE_ID FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID = '${TP_DYN[0]}'`) === TP_DYN[1]), reglage().length);
     fs.rmSync(TMP, { recursive: true, force: true });
     await b.close();
     const n = res.filter(Boolean).length;
