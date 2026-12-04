@@ -1200,16 +1200,47 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     triggerAction: 'all'
                                                 },
                                                 {
-                                                    /* Vente comptant en especes : associer un client standard
-                                                     * (facultatif) — les autres modes le demandent deja d'office. */
-                                                    xtype: 'button',
-                                                    itemId: 'btnClientComptant',
-                                                    text: 'ASSOCIER UN CLIENT',
-                                                    iconCls: 'addicon',
-                                                    cls: 'btn-primaryb',
-                                                    tooltip: 'Associer un client standard a cette vente en especes (facultatif)',
-                                                    /* pleine largeur de la carte reglement (retour lot 3) */
-                                                    margin: '0 0 3 0'
+                                                    /* retour du 04/12 (point 4) : le client associe se change (meme
+                                                     * bouton, « CHANGER LE CLIENT ») ou se retire (« RETIRER », confirme
+                                                     * dans le bouton) avant la cloture. La ligne est montree et cachee
+                                                     * avec le bouton, aux memes moments qu'avant. */
+                                                    xtype: 'container',
+                                                    itemId: 'ligneClientComptant',
+                                                    layout: {type: 'hbox', align: 'stretch'},
+                                                    margin: '0 0 3 0',
+                                                    items: [
+                                                        {
+                                                            /* Vente comptant en especes : associer un client standard
+                                                             * (facultatif) — les autres modes le demandent deja d'office. */
+                                                            xtype: 'button',
+                                                            itemId: 'btnClientComptant',
+                                                            text: 'ASSOCIER UN CLIENT',
+                                                            iconCls: 'addicon',
+                                                            cls: 'btn-primaryb',
+                                                            tooltip: 'Associer un client standard a cette vente en especes (facultatif)',
+                                                            /* pleine largeur de la carte reglement (retour lot 3) */
+                                                            flex: 1,
+                                                            /* la ligne suit le bouton : cache, il ne laisse aucun vide */
+                                                            listeners: {
+                                                                show: function (b) {
+                                                                    b.ownerCt.show();
+                                                                },
+                                                                hide: function (b) {
+                                                                    b.ownerCt.hide();
+                                                                }
+                                                            }
+                                                        },
+                                                        {
+                                                            xtype: 'button',
+                                                            itemId: 'btnRetirerClientComptant',
+                                                            text: 'RETIRER',
+                                                            cls: 'btn-primaryb',
+                                                            tooltip: 'Retirer le client de cette vente (second clic pour confirmer)',
+                                                            hidden: true,
+                                                            width: 120,
+                                                            margin: '0 0 0 4'
+                                                        }
+                                                    ]
                                                 }
                                             ]
                                         },

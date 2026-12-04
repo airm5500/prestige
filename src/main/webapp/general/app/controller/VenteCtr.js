@@ -346,6 +346,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             selector: 'doventemanager #contenu #btnClientComptant'
         },
         {
+            ref: 'btnRetirerClientComptant',
+            selector: 'doventemanager #contenu #btnRetirerClientComptant'
+        },
+        {
             ref: 'clientSearchTextField',
             selector: 'doventemanager #contenu #clientSearchTextField'
         },
@@ -861,6 +865,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     },
                     'doventemanager #contenu #btnClientComptant': {
                         click: this.onBtnClientComptantClick
+                    },
+                    'doventemanager #contenu #btnRetirerClientComptant': {
+                        click: this.onBtnRetirerClientComptantClick
                     }
                     , 'assuranceClient #queryClientAssurance': {
                         specialkey: this.onQueryClientAssurance,
@@ -4431,7 +4438,56 @@ Ext.define('testextjs.controller.VenteCtr', {
             return;
         }
         me.getInfosClientStandard().show();
+        /* retour du 04/12 (point 4) : le client choisi par cette fenetre est celui « associe par le bouton » */
+        me.associationComptantEnCours = me.getCurrent().lgPREENREGISTREMENTID;
         me.openClientLambdaSearchWindow();
+        /* fenetre fermee sans choix (Annuler, Echap, croix) : la marque tombe. Differe : un choix ferme la fenetre
+         * juste avant d'envoyer le rattachement, qui doit encore la lire. */
+        const fenetre = Ext.ComponentQuery.query('clientLambda')[0];
+        if (fenetre) {
+            fenetre.on('destroy', function () {
+                Ext.defer(function () {
+                    me.associationComptantEnCours = null;
+                }, 1);
+            });
+        }
+    },
+    /*
+     * Retour du 04/12 (point 4) : retirer le client associe par le bouton, avant la cloture. Pas de fenetre : premier
+     * clic, le bouton passe au rouge « CONFIRMER ? » ; second clic, le retrait (update/client sans client). La vente
+     * garde son type, ses lignes et ses montants ; le nom n'est efface de l'ecran qu'apres la reponse du serveur.
+     */
+    onBtnRetirerClientComptantClick: function (btn) {
+        const me = this;
+        PrestigeConfirmation.bouton(btn, 'CONFIRMER ?', function () {
+            const vente = me.getCurrent();
+            if (!vente) {
+                return;
+            }
+            btn.disable();
+            Ext.Ajax.request({
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                url: '../api/v1/vente/update/client',
+                params: Ext.JSON.encode({clientId: null, venteId: vente.lgPREENREGISTREMENTID}),
+                success: function (response) {
+                    btn.enable();
+                    const r = Ext.JSON.decode(response.responseText, true) || {};
+                    if (r.success) {
+                        me.clientComptantVente = null;
+                        me.resetClientLambdaInfos();
+                        me.refreshBtnClientComptant();
+                        me.focusAfterClientAction();
+                    } else {
+                        me.toastVente(r.msg || 'Le client n\'a pas été retiré.');
+                    }
+                },
+                failure: function (response) {
+                    btn.enable();
+                    me.toastVente('Le client n\'a pas été retiré (erreur ' + response.status + ').');
+                }
+            });
+        });
     },
     /*
      * Le bouton « associer un client » n'a de sens qu'en vente comptant reglée
@@ -4449,7 +4505,17 @@ Ext.define('testextjs.controller.VenteCtr', {
         const typeRegle = me.getSafeComboValue('getVnotypeReglement', '1');
         // ... et jamais quand la vente porte deja un client (vente a credit ouverte en
         // modification, client deja associe) : il n'y a plus rien a associer.
-        btn.setVisible(typeVente === '1' && typeRegle === '1' && !me.extraModeReglementId && !me.client);
+        // Retour du 04/12 (point 4) : sauf le client associe par ce bouton a la vente en cours ; le bouton devient
+        // « CHANGER LE CLIENT » et « RETIRER » apparait a cote. Les moments ou le bouton apparait ne changent pas.
+        const vente = me.getCurrent && me.getCurrent();
+        const parBouton = !!me.client && !!vente && me.clientComptantVente === vente.lgPREENREGISTREMENTID;
+        const especes = typeVente === '1' && typeRegle === '1' && !me.extraModeReglementId;
+        btn.setText(parBouton ? 'CHANGER LE CLIENT' : 'ASSOCIER UN CLIENT');
+        btn.setVisible(especes && (!me.client || parBouton));
+        const retirer = me.getBtnRetirerClientComptant();
+        if (retirer) {
+            retirer.setVisible(especes && parBouton);
+        }
     },
     /* Retours du 09/10 (6) : mode de reglement « Points fidelite » (le serveur debite les points a la cloture) */
     MODE_POINTS_FIDELITE: '20',
@@ -4642,6 +4708,9 @@ Ext.define('testextjs.controller.VenteCtr', {
     updateVenteClient: function (clientId, progress) {
         const me = this;
         let venteId = me.getCurrent().lgPREENREGISTREMENTID;
+        /* retour du 04/12 (point 4) : client choisi depuis « ASSOCIER / CHANGER LE CLIENT » */
+        const parBoutonComptant = !!clientId && me.associationComptantEnCours === venteId;
+        me.associationComptantEnCours = null;
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -4653,6 +4722,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result.success) {
+                    if (parBoutonComptant) {
+                        me.clientComptantVente = venteId;
+                        me.refreshBtnClientComptant();
+                    }
                     // Retour contextuel : encaissement si un second mode de
                     // règlement est engagé, sinon champ produit (historique)
                     me.focusAfterClientAction();
