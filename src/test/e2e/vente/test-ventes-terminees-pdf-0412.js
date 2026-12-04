@@ -166,29 +166,34 @@ const pdfTexte = async (p, url) => {
     const plat = serre(pdf.texte);
     ok('PDF : titre et en-têtes (Client compris)', /VENTESTERMINEESDU/.test(plat) && /RéférenceTypeClientMontantDifféréDateVendeurCaissierPoste/.test(plat),
       plat.slice(0, 300));
-    for (const v of ventes) {
-      const i = plat.indexOf(serre(v.ref) + serre(v.type));
-      const attendu = serre(v.ref) + serre(v.type) + serre(v.base) + serre(v.montant);
-      ok(v.cas + ' : ligne du PDF = référence, type, client (= base = écran), montant (= base)', i >= 0 && plat.indexOf(attendu) === i,
-        JSON.stringify({ trouve: i >= 0 ? plat.slice(i, i + attendu.length + 20) : null, attendu }));
-    }
-
     /* export Excel par le bouton de l'ecran : meme nombre de ventes, meme total */
     await p.evaluate(() => { Ext.ComponentQuery.query('ventemanager #exporterExcel')[0].btnEl.dom.setAttribute('data-e2e', 'xls'); });
     const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.click('[data-e2e=xls]')]);
     const xls = execFileSync('python3', ['-c', "import sys,xlrd;s=xlrd.open_workbook(sys.argv[1]).sheet_by_index(0);"
       + "print('\\n'.join('\\t'.join(str(c.value) for c in s.row(r)) for r in range(s.nrows)))", await dl.path()], { encoding: 'utf8' }).split(/\r?\n/);
     const iEnt = xls.findIndex((l) => l.indexOf('Reference') === 0);
-    const ent = xls[iEnt].split('\t'), iMontant = ent.indexOf('Montant');
+    const ent = xls[iEnt].split('\t'), iMontant = ent.indexOf('Montant'), iDiff = ent.indexOf('Différé'), iDate = ent.indexOf('Date'), iHeure = ent.indexOf('Heure');
     const lignesXls = xls.slice(iEnt + 1).map((l) => l.split('\t')).filter((c) => c.length > iMontant && c[0] && !/^Liste tronqu/.test(c[0]));
-    const totalXls = lignesXls.reduce((a, c) => a + Math.round(Number(c[iMontant]) || 0), 0);
+    const entier = (x) => Math.round(Number(x) || 0);
+    const totalXls = lignesXls.reduce((a, c) => a + entier(c[iMontant]), 0);
+    const totalDiffXls = lignesXls.reduce((a, c) => a + entier(c[iDiff]), 0);
+    /* chaque vente d'essai : reference, type, client, montant, puis differe et date de l'export Excel (le differe et la
+       date fixent la fin du montant une fois les espaces retires) */
+    for (const v of ventes) {
+      const x = lignesXls.find((c) => c[0] === v.ref);
+      const i = plat.indexOf(serre(v.ref) + serre(v.type));
+      const attendu = serre(v.ref) + serre(v.type) + serre(v.base) + serre(v.montant) + (x ? entier(x[iDiff]) + serre(x[iDate] + x[iHeure]) : '?');
+      ok(v.cas + ' : ligne du PDF = référence, type, client (= base = écran), montant (= base), différé et date (= Excel)', !!x && entier(x[iMontant]) === Number(v.montant)
+        && i >= 0 && plat.indexOf(attendu) === i, JSON.stringify({ trouve: i >= 0 ? plat.slice(i, i + attendu.length + 10) : null, attendu }));
+    }
     const mTotal = /TOTAL\((\d+)vente\(s\)\)/.exec(plat);
     /* le total des montants suit le nombre de ventes, puis vient celui du differe (chiffres colles une fois les espaces retires) */
     const apresTotal = mTotal ? plat.slice(mTotal.index + mTotal[0].length, mTotal.index + mTotal[0].length + 40) : '';
     ok('PDF : nombre de ventes = total de la liste à l\'écran = lignes de l\'export Excel', !!mTotal && Number(mTotal[1]) === ecran.total && lignesXls.length === ecran.total,
       JSON.stringify({ pdf: mTotal && mTotal[1], ecran: ecran.total, excel: lignesXls.length }));
-    ok('PDF : total des montants = somme de la colonne « Montant » de l\'export Excel', !!mTotal && apresTotal.indexOf(String(totalXls)) === 0,
-      JSON.stringify({ pdf: apresTotal, excel: totalXls }));
+    const totaux = String(totalXls) + String(totalDiffXls);
+    ok('PDF : totaux du montant et du différé = sommes des colonnes de l\'export Excel', !!mTotal && apresTotal.indexOf(totaux) === 0 && !/\d/.test(apresTotal.charAt(totaux.length)),
+      JSON.stringify({ pdf: apresTotal, excel: totaux }));
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (err) {
     ok('Déroulé sans exception', false, err.stack);
