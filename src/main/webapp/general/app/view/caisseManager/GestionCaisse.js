@@ -72,6 +72,11 @@ Ext.define('testextjs.view.caisseManager.GestionCaisse', {
                             type: 'number'
 
                         },
+                        /* plan du 03/12, point 20 : nombre de corrections du billetage apres cloture */
+                        {name: 'correctionsBilletage',
+                            type: 'int'
+
+                        },
                         {name: 'montantAnnule',
                             type: 'number'
 
@@ -248,7 +253,18 @@ Ext.define('testextjs.view.caisseManager.GestionCaisse', {
                             align: 'right',
                             flex: 0.8,
                             sortable: false,
-                            menuDisabled: true
+                            menuDisabled: true,
+                            /* plan du 03/12, point 20 : badge « modifié » quand le billetage a ete corrige apres cloture */
+                            renderer: function (value, metadata, record) {
+                                var montant = Ext.util.Format.number(value, '0,000.');
+                                var n = record.get('correctionsBilletage');
+                                if (n > 0) {
+                                    return '<span class="badge-billetage-modifie" data-qtip="Billetage corrigé ' + n
+                                            + ' fois après la clôture" style="background:#e67e22;color:#fff;border-radius:8px;'
+                                            + 'padding:0 5px;margin-right:4px;font-size:10px;">modifié</span>' + montant;
+                                }
+                                return montant;
+                            }
                         },
 
                         {
@@ -332,6 +348,24 @@ Ext.define('testextjs.view.caisseManager.GestionCaisse', {
                         }
 
                         ,
+                        {
+                            /* plan du 03/12, point 20 : voir le billetage, ses versions, et le corriger avec le droit */
+                            xtype: 'actioncolumn',
+                            itemId: 'colVoirBilletage',
+                            width: 30,
+                            sortable: false,
+                            menuDisabled: true,
+                            items: [{
+                                    icon: 'resources/images/icons/fam/cash.png',
+                                    tooltip: 'Voir le billetage',
+                                    handler: function (view, rowIndex, colIndex, item, e, record, row) {
+                                        this.fireEvent('voirBilletage', view, rowIndex, colIndex, item, e, record, row);
+                                    },
+                                    getClass: function (value, metadata, record) {
+                                        return record.get('statut') !== 'is_Using' ? 'bouton-voir-billetage' : 'x-hide-display';
+                                    }
+                                }]
+                        },
                         {
                             xtype: 'actioncolumn',
                             width: 30,

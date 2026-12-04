@@ -564,7 +564,7 @@ public class CaisseServiceImpl implements CaisseService {
                                                 DateConverter.convertDateToLocalDate(o.getDtCREATED()),
                                                 DateConverter.convertDateToLocalDate(o.getDtCREATED())),
                                 cancel))
-                        .collect(Collectors.toList());
+                        .peek(this::marquerCorrectionsBilletage).collect(Collectors.toList());
             } else {
                 return q.getResultList().stream()
                         .map(o -> new ResumeCaisseDTO(o,
@@ -576,7 +576,7 @@ public class CaisseServiceImpl implements CaisseService {
                                                 DateConverter.convertDateToLocalDate(o.getDtCREATED()),
                                                 DateConverter.convertDateToLocalDate(o.getDtCREATED())),
                                 cancel, true))
-                        .collect(Collectors.toList());
+                        .peek(this::marquerCorrectionsBilletage).collect(Collectors.toList());
             }
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
@@ -586,6 +586,20 @@ public class CaisseServiceImpl implements CaisseService {
 
     public EntityManager getEntityManager() {
         return em;
+    }
+
+    /**
+     * Plan du 03/12, point 20 : nombre de corrections du billetage de la caisse (badge « billetage modifié » de la
+     * Gestion de caisse et de ses relevés).
+     */
+    private void marquerCorrectionsBilletage(ResumeCaisseDTO dto) {
+        try {
+            dto.setCorrectionsBilletage(((Number) getEntityManager()
+                    .createNativeQuery("SELECT COUNT(*) FROM billetage_correction WHERE ld_caisse_id = ?1")
+                    .setParameter(1, dto.getLdCAISSEID()).getSingleResult()).intValue());
+        } catch (RuntimeException e) {
+            LOG.log(Level.FINE, "Corrections du billetage illisibles", e);
+        }
     }
 
     @Override
