@@ -99,6 +99,9 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             'ventemanager #exporterExcel': {
                 click: this.onExporterExcel
             },
+            'ventemanager #imprimerPdf': {
+                click: this.onImprimerPdf
+            },
             'ventemanager gridpanel': {
                 viewready: this.doInitStore
             },
@@ -607,6 +610,42 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             }
         });
         window.location = '../api/v1/ventestats/excel?' + morceaux.join('&');
+    },
+    /* demande du 04/12 : edition PDF de la liste, avec les criteres affiches (memes ventes que l'ecran et l'export
+     * Excel). Pendant la preparation, le bouton le dit lui-meme et ne reprend pas un second clic. */
+    onImprimerPdf: function (btn) {
+        const me = this;
+        if (btn.vpEnCours) {
+            return;
+        }
+        const libelle = btn.getText();
+        const fin = function () {
+            btn.vpEnCours = false;
+            btn.setText(libelle);
+            btn.enable();
+        };
+        btn.vpEnCours = true;
+        btn.disable();
+        btn.setText('PDF en préparation…');
+        Ext.Ajax.request({
+            url: '../api/v1/ventestats/pdf',
+            method: 'GET',
+            params: me.criteres(),
+            timeout: 600000,
+            success: function (reponse) {
+                fin();
+                const objet = Ext.JSON.decode(reponse.responseText, true) || {};
+                if (objet.success && objet.url) {
+                    window.open('..' + objet.url);
+                } else {
+                    Ext.MessageBox.alert('Message', Ext.String.htmlEncode(objet.msg || "L'édition n'a pas pu être générée."));
+                }
+            },
+            failure: function (reponse) {
+                fin();
+                Ext.MessageBox.alert('Message', "L'édition n'a pas pu être générée (erreur " + reponse.status + ').');
+            }
+        });
     },
     toExportToJson: function (view, rowIndex, colIndex, item, e, rec, row) {
         window.location = '../api/v1/vente-depot/as/order/' + rec.get('lgPREENREGISTREMENTID');
