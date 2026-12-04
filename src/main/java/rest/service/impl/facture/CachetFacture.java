@@ -79,6 +79,21 @@ public final class CachetFacture {
         return l == null ? LARGEUR_DEFAUT : Math.max(LARGEUR_MIN, Math.min(LARGEUR_MAX, l));
     }
 
+    /** Bloc de signature en bas d'une facture de modele dynamique. */
+    public static final String BLOC_CACHET = "CACHET", BLOC_TEXTE = "TEXTE", BLOC_AUCUN = "AUCUN";
+
+    /**
+     * Ce que la facture dynamique porte a la place de la signature (decision du 04/12) : la signature des factures
+     * (En-tete des factures, partie SIGNATURE, apposee ensuite sur la derniere page) remplace le cachet du modele ;
+     * sans signature, le cachet ; sans cachet, le texte « LE PHARMACIEN », comme avant.
+     */
+    public static String bloc(boolean cachet, boolean signature) {
+        if (!cachet) {
+            return BLOC_TEXTE;
+        }
+        return signature ? BLOC_AUCUN : BLOC_CACHET;
+    }
+
     /** Cachet a imprimer pour un modele : le sien, sinon le commun ; null s'il n'y en a pas. {image, largeur}. */
     @SuppressWarnings("unchecked")
     public static Object[] pourModele(EntityManager em, Integer modeleId) {

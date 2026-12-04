@@ -269,6 +269,22 @@ public final class EnteteFacture {
     }
 
     /**
+     * Une signature est-elle réglée (partie SIGNATURE avec une image) ? Elle remplace alors le cachet des modèles
+     * dynamiques (décision du 04/12). En cas d'échec de lecture : non, la facture garde son cachet.
+     */
+    public static boolean signatureReglee(EntityManager em) {
+        try {
+            Number n = (Number) em.createNativeQuery(
+                    "SELECT COUNT(*) FROM t_entete_facture WHERE partie = ?1 AND image IS NOT NULL AND LENGTH(image) > 0")
+                    .setParameter(1, SIGNATURE).getSingleResult();
+            return n != null && n.intValue() > 0;
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "signature des factures non lue", e);
+            return false;
+        }
+    }
+
+    /**
      * Version tolérante pour les éditions : en cas d'échec (table absente, image illisible), la facture sort telle
      * quelle et l'incident est journalisé. Une facture sans en-tête vaut mieux qu'une facture qui ne sort pas.
      */
