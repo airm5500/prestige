@@ -202,7 +202,27 @@ cochant, sans fenêtre (question Q9).
 
 ## 4. Décisions à faire trancher (section 14 et compléments)
 
-Chaque question est accompagnée d'une proposition, à valider ; rien n'est décidé.
+### 4.1 Décisions de l'utilisateur (04/12/2026)
+
+Ces décisions priment sur les propositions du tableau 4.2.
+
+| # | Décision | Conséquence pour le code et les tests |
+|---|---|---|
+| Q1 | **Pas d'arrondi** : on garde la partie entière du quotient | `PAF détail = floor(PAF boîte / contenance)`, calculé en `BigDecimal` (`RoundingMode.DOWN`), stocké en entier dans `int_PAF`. Exemple : 1 005 / 10 = 100,5 → **100**. Test de cohérence : `pafDet × c ≤ PAF boîte < (pafDet + 1) × c`. La création individuelle (`Math.round` dans `add.js`) s'aligne sur cette règle, au titre de Q6 : une seule règle pour les deux chemins (voir Q6) |
+| Q2 | Prix de vente saisi à la main : **alerte dans la cellule** s'il n'est pas un multiple de 5, sans blocage | Le prix proposé reste `ceil(prix boîte / c / 5) × 5`. Un prix manuel entier > 0 est accepté, la cellule est marquée « pas un multiple de 5 » |
+| Q3 | **Tout ou rien**, relance possible par la même clé, **et on doit savoir ce qui a bloqué** | Contrôle complet avant toute écriture : la réponse donne, ligne par ligne (CIP, désignation), la cause du refus. Si un incident survient pendant la création, la transaction est annulée ; l'échec est alors enregistré dans l'historique du lot par une transaction séparée (`REQUIRES_NEW`), avec la ligne et le message en cause. L'écran le montre sur la ligne fautive ; les autres lignes restent « non créées, bloquées par la ligne X ». Test : une ligne qui échoue en cours de lot → zéro fiche créée, lot « échec » relu avec la bonne ligne et la bonne cause |
+| Q4 | **Un bouton par ligne** dans « Suggestion détail » | Lot 5 tel que décrit ; la sélection multiple reste pour plus tard |
+| Q6 | **Durcir aussi la création individuelle** | Contenance > 1 (écran et serveur), CIP « D » libre vérifié côté serveur, règle du PAF de Q1, droit de création (dès que Q7 est tranché). C'est un changement visible de la fiche article : test de non-régression du parcours `CREER_DETAIL` avant et après, et test qui échoue d'abord pour chaque contrôle ajouté |
+| Q11 | **Corriger les défauts du déconditionnement existant** | D1 (succès affiché à tort), D2 (contenance 0 ou vide), D4 (double clic, relance) et D5 (droit) : chacun d'abord prouvé par un test qui échoue sur le chemin existant, puis corrigé dans `doDeconditionnementStock` (les deux écrans existants en profitent). D3 (quantité du mouvement détail en boîtes) **reste à trancher** : le corriger change l'historique et le suivi des mouvements |
+
+Restent ouverts : Q5 (stock négatif), Q7 (droits), Q8 (emplacement), Q9 (nom semblable), Q10 (bornes) et D3. Les
+propositions du tableau 4.2 s'appliquent tant qu'ils ne sont pas tranchés, sauf Q7 : sans réponse, aucun droit
+nouveau n'est créé, et la création comme le déconditionnement restent ouverts à tout utilisateur connecté, comme
+aujourd'hui.
+
+### 4.2 Questions posées le 02/12 et propositions
+
+Chaque question est accompagnée d'une proposition.
 
 | # | Question | Options | Proposition |
 |---|---|---|---|
@@ -259,11 +279,11 @@ Chaque lot se livre seul, avec ses tests. Commit et push à chaque étape, aucun
     prix source, PAF calculé, prix théorique, proposé et final, seuil, résultat, message).
 - `GET /api/v1/details/createur/lot/{cle}` : retrouver le résultat après une coupure du réseau.
 - Calculs dans une classe pure `CalculPrixDetail` (en `BigDecimal`) :
-  `prixPropose = ceil(prixBoite / contenance / 5) × 5` ; PAF selon Q1.
+  `prixPropose = ceil(prixBoite / contenance / 5) × 5` ; `pafDetail = floor(pafBoite / contenance)` (Q1, décision du 04/12).
 - Tests :
   - **cohérence** (`CalculPrixDetailCoherenceTest`, graine fixe, 50 000 cas) : le prix proposé est un multiple de 5,
     il est ≥ au quotient exact, l'écart est < 5, un multiple de 5 reste inchangé (cas 101 → 105, 103 → 105,
-    105 → 105, 106 → 110) ; le PAF respecte la règle choisie, avec un écart ≤ 0,5 ; contenance ≤ 1 refusée ; aucun
+    105 → 105, 106 → 110) ; PAF = partie entière, `pafDet × c ≤ PAF boîte < (pafDet + 1) × c` (1 005 / 10 → 100) ; contenance ≤ 1 refusée ; aucun
     flottant ;
   - **rapprochement** (e2e) : pour chaque ligne, le CIP, le nom, la contenance (sur la boîte), le PAF, le prix et le
     seuil sont comparés entre le panier, le résultat, la « Liste des Produits détaillés », la fiche article,
