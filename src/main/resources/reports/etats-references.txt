@@ -213,3 +213,4 @@ stock_reserve
 ticket_support
 ventes_modifiees
 ventes_ratees
+ventes_terminees

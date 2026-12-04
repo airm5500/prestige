@@ -281,6 +281,13 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             tooltip: 'Exporter la liste filtrée dans un fichier Excel',
                             itemId: 'exporterExcel',
                             icon: 'resources/images/icons/fam/excel_csv.png'
+                        },
+                        {
+                            /* demande du 04/12 : la liste filtree en PDF, client compris */
+                            text: 'Imprimer en PDF',
+                            tooltip: 'Imprimer la liste filtrée (PDF)',
+                            itemId: 'imprimerPdf',
+                            icon: 'resources/images/icons/fam/iconpdf.png'
                         }
                     ]
                 }
