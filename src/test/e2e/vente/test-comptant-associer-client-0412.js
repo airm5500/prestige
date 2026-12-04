@@ -90,7 +90,9 @@ const traces = (id) => ({
 });
 const stockDe = (pr) => q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '${pr.id}' AND lg_EMPLACEMENT_ID = '1'`);
 /* lignes de texte du ticket (apercu, sans impression) : un ticket = blocs d'elements (a, b, c, d) */
-const texteTicket = async (p, id) => { const t = await L.apercu(p, id);
+/* apercus sans impression : ticket de la vente au comptant (vno) et reedition depuis « Ventes terminees » */
+const apercuVno = (p, id, route) => p.evaluate(async ([v, r]) => (await fetch('../api/v1/vente/ticket/' + r + '/' + v + '/apercu')).json(), [id, route || 'vno']);
+const texteTicket = async (p, id, route) => { const t = await apercuVno(p, id, route);
   const tickets = (t && t.tickets) || (t && t.blocs ? [t] : []);
   return tickets.map((x) => x.blocs.map((bl) => bl.elements.map((e) => [e.a, e.b, e.c, e.d].filter(Boolean).join(' ')).join('\n')).join('\n')).join('\n'); };
 
@@ -173,10 +175,13 @@ const texteTicket = async (p, id) => { const t = await L.apercu(p, id);
     ok('Bilan : un seul client rattaché, aucun compte client créé pour lui', q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_CLIENT_ID = '${clientId}'`) === '1'
       && q(`SELECT COUNT(*) FROM t_compte_client WHERE lg_CLIENT_ID = '${clientId}'`) === q(`SELECT COUNT(*) FROM t_compte_client WHERE lg_CLIENT_ID = '${clientId}' AND dt_CREATED < (SELECT dt_CREATED FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${idB}')`));
     const ticketB = await texteTicket(p, idB), ticketA = await texteTicket(p, idA);
+    const reedition = await texteTicket(p, idB, 'reedition');
+    ok('Réédition (« Ventes terminées ») de B : le client y figure', reedition.indexOf(NOM) >= 0 && reedition.indexOf(PRENOM) >= 0, reedition.slice(0, 300));
     const ligneClient = ticketB.split('\n').find((x) => x.indexOf(NOM) >= 0) || '';
     ok('Ticket de B : une ligne porte le client (nom et prénom, comme en base et à l’écran)', ligneClient.indexOf(PRENOM) >= 0, ligneClient || ticketB.slice(0, 400));
     /* rapprochement ticket / base : articles (quantite, prix, montant) et net, identiques pour A et B */
-    const lu = async (id) => { const t = await L.apercu(p, id); const x = L.lireTicket((t.tickets || [t])[0]);
+    const lu = async (id) => { const t = await apercuVno(p, id); if (!t.tickets || !t.tickets.length) { return { erreur: JSON.stringify(t).slice(0, 200) }; }
+      const x = L.lireTicket(t.tickets[0]);
       return { articles: x.articles.map((r) => [r.quantite, r.pu, r.montant].join('/')).sort().join(' ; '), net: x.net }; };
     const lA = await lu(idA), lB = await lu(idB);
     const baseArticles = (id) => q(`SELECT GROUP_CONCAT(x ORDER BY x SEPARATOR ' ; ') FROM (SELECT CONCAT_WS('/', int_QUANTITY, int_PRICE_UNITAIR, int_PRICE) x FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${id}') d`);
