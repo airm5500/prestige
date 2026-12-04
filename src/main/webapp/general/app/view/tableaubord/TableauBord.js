@@ -112,6 +112,16 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
 
     /* ------------------------------------------------------------------ outils */
 
+    /**
+     * Plan du 04/12, point 8 : largeur disponible pour un graphique dans le corps d'une carte, marges interieures
+     * deduites. clientWidth - 8 les comptait : les courbes depassaient de 20 px et leurs 5 derniers pixels etaient
+     * coupes par le bord de la carte.
+     */
+    largeurUtile: function (c) {
+        var st = window.getComputedStyle(c);
+        return c.clientWidth - (parseFloat(st.paddingLeft) || 0) - (parseFloat(st.paddingRight) || 0);
+    },
+
     q: function (sel) {
         /* ecran ferme pendant un chargement ou un redimensionnement : plus rien a dessiner */
         return this.isDestroyed || !this.body || !this.body.dom ? null : this.body.dom.querySelector(sel);
@@ -766,7 +776,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             c.innerHTML = '<div class="tb-attente">Aucune vente sur l\'année.</div>';
             return;
         }
-        var w = Math.max(c.clientWidth - 8, 320), h = 280, pg = 56, pd = 14, ph = 26, pb = 34;
+        var w = Math.max(this.largeurUtile(c), 320), h = 280, pg = 56, pd = 14, ph = 26, pb = 34;
         var pas = Math.max(1, Math.pow(10, Math.floor(Math.log10(Math.max.apply(null, vals) || 1))));
         var max = Math.ceil(Math.max.apply(null, vals) / pas) * pas || 1;
         var min = Math.max(0, Math.floor(Math.min.apply(null, vals) / pas) * pas - pas);
@@ -1342,7 +1352,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             max = Math.max(max, val(p, i), val(s, i));
         });
         max = max || 1;
-        var w = Math.max(c.clientWidth - 8, 360), h = 250, pg = 46, pd = 10, ph = 24, pb = 34;
+        var w = Math.max(this.largeurUtile(c), 360), h = 250, pg = 46, pd = 10, ph = 24, pb = 34;
         var bande = (w - pg - pd) / tranches.length, lb = Math.min(28, bande * 0.32);
         var Y = function (v) {
             return ph + (h - ph - pb) * (1 - v / max);

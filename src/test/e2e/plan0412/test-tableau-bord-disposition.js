@@ -53,13 +53,23 @@ const SUIVIES = ['grossistes', 'topca', 'topqte'];
       }
       await p.waitForFunction(() => !Array.from(document.querySelectorAll('.tb-grille .tb-c')).some((c) => c.querySelector('.tb-attente')), null, { timeout: 90000 }).catch(() => {});
       await p.waitForTimeout(1500);
+      /* souris hors des cartes : une carte survolee se souleve de 2 px (.tb-carte:hover) */
+      await p.mouse.move(1, 1);
+      /* apparition animee des cartes (decalage vertical) : mesure une fois les animations finies */
+      await p.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 15000 }).catch(() => {});
       const m = await p.evaluate(() => {
         const t = Ext.ComponentQuery.query('tableaubord')[0], g = t.body.dom.querySelector('.tb-grille'), gr = g.getBoundingClientRect();
         const cs = getComputedStyle(g);
         return { gl: 0, gw: Math.round(gr.width), gap: parseFloat(cs.columnGap) || 0, colonnes: cs.gridTemplateColumns.split(' ').length,
           cartes: Array.from(g.querySelectorAll('.tb-carte')).map((c) => { const r = c.getBoundingClientRect(), k = c.querySelector('.tb-c'), te = c.querySelector('.tb-tete');
             return { id: c.getAttribute('data-carte'), l: Math.round(r.left - gr.left), t: Math.round(r.top - gr.top), w: Math.round(r.width), h: Math.round(r.height),
-              coupeCorps: Math.max(0, k.scrollWidth - k.clientWidth, k.scrollHeight - k.clientHeight), coupeTete: Math.max(0, te.scrollWidth - te.clientWidth),
+              /* coupe = ce qui depasse du cadre de la carte (overflow hidden) : texte, tableaux, graphiques, boutons */
+              coupeCorps: Math.round(Math.max(0, ...Array.from(k.querySelectorAll('*')).filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
+                .map((e) => { const x = e.getBoundingClientRect(); return x.width && x.height ? Math.max(x.right - r.right, x.bottom - r.bottom, r.left - x.left) : 0; }))),
+              coupeTete: Math.max(0, te.scrollWidth - te.clientWidth),
+              coupeQui: (Array.from(k.querySelectorAll('*')).filter((e) => e.getClientRects().length).map((e) => { const x = e.getBoundingClientRect();
+                return { e: e.tagName + '.' + String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).slice(0, 30), d: Math.round(Math.max(x.right - r.right, x.bottom - r.bottom, r.left - x.left)) }; })
+                .sort((a, b2) => b2.d - a.d)[0] || {}),
               texte: k.innerText.replace(/\s+/g, ' ').trim() }; }) };
       });
       console.log('      ' + nom + ' : ' + m.cartes.map((c) => `${c.id}(${c.l},${c.t} ${c.w}x${c.h})`).join(' '));
@@ -85,7 +95,7 @@ const SUIVIES = ['grossistes', 'topca', 'topqte'];
         }
       });
       ok(nom + ' : aucune zone vide, chaque ligne de cartes va d\'un bord à l\'autre (' + Object.keys(lignes).length + ' lignes)', vides.length === 0, vides.join(' ; '));
-      const coupes = m.cartes.filter((c) => c.coupeCorps > 1 || c.coupeTete > 1).map((c) => c.id + ' corps ' + c.coupeCorps + ' / titre ' + c.coupeTete);
+      const coupes = m.cartes.filter((c) => c.coupeCorps > 1 || c.coupeTete > 1).map((c) => c.id + ' corps ' + c.coupeCorps + ' (' + c.coupeQui.e + ') / titre ' + c.coupeTete);
       ok(nom + ' : rien de coupé (titres et contenus des cartes)', coupes.length === 0, coupes.join(' ; '));
       /* derniere carte apres la molette : visible en entier et c'est elle qui recoit le clic */
       const derniere = await p.evaluate(() => { const l = document.querySelectorAll('.tb-grille .tb-carte'), c = l[l.length - 1], r = c.getBoundingClientRect(), d = Ext.ComponentQuery.query('tableaubord')[0].body.dom.getBoundingClientRect();

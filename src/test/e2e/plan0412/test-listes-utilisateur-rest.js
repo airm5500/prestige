@@ -23,7 +23,10 @@ const lignes = (s) => { const t = q(s); return t ? t.split('\n').map((l) => l.sp
 
 const P = 'ZZE2E-P0412-';
 const U_CAISSE = 'ZZE2E-U0412-CAISSE', LOGIN_CAISSE = 'zze2e-caisse-0412';
-const nettoyer = () => q(`DELETE FROM t_role_user WHERE lg_USER_ID = '${U_CAISSE}';
+/* la connexion de la caissiere d'essai ecrit son journal (t_event_log) et sa session (t_session_utilisateur) */
+const nettoyer = () => q(`DELETE FROM t_event_log WHERE lg_USER_ID = '${U_CAISSE}';
+  DELETE FROM t_session_utilisateur WHERE lg_USER_ID = '${U_CAISSE}';
+  DELETE FROM t_role_user WHERE lg_USER_ID = '${U_CAISSE}';
   DELETE FROM t_user WHERE lg_USER_ID = '${U_CAISSE}';
   DELETE FROM t_role WHERE lg_ROLE_ID LIKE '${P}%';
   DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID LIKE '${P}%';`);
@@ -34,7 +37,7 @@ const nettoyer = () => q(`DELETE FROM t_role_user WHERE lg_USER_ID = '${U_CAISSE
   const compte = q("SELECT lg_COMPTE_CLIENT_ID FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '1'");
   const emp = (id, nom, desc, statut, type) => `('${P}${id}', '${compte}', ${nom === null ? 'NULL' : `'${nom}'`}, ${desc === null ? 'NULL' : `'${desc}'`}, ${desc === null ? 'NULL' : "'Abidjan'"}, NULL, NULL, NULL, NOW(), NOW(), '${statut}', '${type}', ${id === 'E1' ? 1 : 0})`;
   q(`INSERT INTO t_role (lg_ROLE_ID, str_NAME, str_DESIGNATION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED) VALUES
-      ('${P}R1', 'ZZE2E profil actif', 'ZZE2E profil actif', 'CUSTOMER', 'enable', NOW(), NOW()),
+      ('${P}R1', 'ZZE2E profil actif', 'ZZE2E profil activé à l''essai', 'CUSTOMER', 'enable', NOW(), NOW()),
       ('${P}R2', 'ZZE2E profil desactive', 'ZZE2E profil desactive', 'CUSTOMER', 'disable', NOW(), NOW());
     INSERT INTO t_emplacement (lg_EMPLACEMENT_ID, lg_COMPTE_CLIENT_ID, str_NAME, str_DESCRIPTION, str_LOCALITE, str_FIRST_NAME, str_LAST_NAME, str_PHONE, dt_CREATED, dt_UPDATED, str_STATUT, lg_TYPEDEPOT_ID, bool_SAME_LOCATION) VALUES
       ${emp('E1', 'ZZE2E Depot B', 'ZZE2E depot extension B', 'enable', '2')},
@@ -56,7 +59,7 @@ const nettoyer = () => q(`DELETE FROM t_role_user WHERE lg_USER_ID = '${U_CAISSE
   const profilsBase = (login, recherche) => {
     const r = roleActif(login), exclus = SA.includes(r) ? [] : (ADM.includes(r) ? SA : ADM);
     const like = (recherche || '') + '%';
-    return lignes(`SELECT lg_ROLE_ID, str_NAME FROM t_role WHERE str_STATUT = 'enable' AND (str_NAME LIKE '${like}' OR str_DESIGNATION LIKE '${like}')
+    return lignes(`SELECT lg_ROLE_ID, CONCAT(str_NAME, '|', IFNULL(str_DESIGNATION, '')) FROM t_role WHERE str_STATUT = 'enable' AND (str_NAME LIKE '${like}' OR str_DESIGNATION LIKE '${like}')
         ${exclus.length ? `AND lg_ROLE_ID NOT IN (${exclus.map((x) => `'${x}'`).join(',')})` : ''} ORDER BY str_DESIGNATION`).map((l) => l[0] + '|' + l[1]);
   };
   const lieuxBase = (recherche) => {
@@ -79,8 +82,17 @@ const nettoyer = () => q(`DELETE FROM t_role_user WHERE lg_USER_ID = '${U_CAISSE
     for (const [login, nom] of [[ENV_E2E.LOGIN, 'administrateur'], [ENV_E2E.LOGIN_SUPPORT, 'super administrateur'], [LOGIN_CAISSE, 'caissière ZZE2E']]) {
       const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
       await connexion(p, login, 'e2etest');
-      const lire = (url) => p.evaluate((u) => fetch(u, { credentials: 'same-origin' }).then((r) => r.text()), url);
-      const json = (t) => { const s = t.trim().replace(/^\(/, '').replace(/\)$/, ''); try { return JSON.parse(s); } catch (e) { return { erreur: t.slice(0, 200) }; } };
+      /* chaque reponse decodee avec son propre encodage : la JSP ecrit en ISO-8859-1 sans l'annoncer (ExtJS, qui lit en
+         UTF-8, y voyait « � » a la place des accents de str_DESIGNATION) ; la REST ecrit en UTF-8 */
+      const lire = (url) => p.evaluate((u) => fetch(u, { credentials: 'same-origin' }).then((r) => r.arrayBuffer())
+        .then((b) => new TextDecoder(/\.jsp/.test(u) ? 'iso-8859-1' : 'utf-8').decode(b)), url);
+      const entete = await p.evaluate(() => fetch('../api/v1/utilisateurs/profils?start=0', { credentials: 'same-origin' }).then((r) => r.headers.get('content-type')));
+      ok(`${nom} — REST : réponse JSON`, /application\/json/i.test(entete || ''), entete);
+      const accent = await p.evaluate(() => fetch('../api/v1/utilisateurs/profils?start=0&query=ZZE2E', { credentials: 'same-origin' }).then((r) => r.json()));
+      ok(`${nom} — REST : accents lus correctement par le navigateur (« ZZE2E profil activé à l'essai »)`,
+        (accent.results || []).some((x) => x.str_DESIGNATION === "ZZE2E profil activé à l'essai"), JSON.stringify((accent.results || []).map((x) => x.str_DESIGNATION)));
+      /* la JSP ecrit des commentaires HTML avant « ({...}) » (ExtJS les passe par eval) */
+      const json = (t) => { const s = t.replace(/<!--[\s\S]*?-->/g, '').trim().replace(/^\(/, '').replace(/\)$/, ''); try { return JSON.parse(s); } catch (e) { return { erreur: t.slice(0, 200) }; } };
       const comparer = (libelle, jsp, rest, base, cle) => {
         const J = json(jsp), R = json(rest);
         ok(`${nom} — ${libelle} : JSON lisible des deux côtés`, Array.isArray(J.results) && Array.isArray(R.results), (J.erreur || '') + ' ' + (R.erreur || ''));
@@ -95,7 +107,8 @@ const nettoyer = () => q(`DELETE FROM t_role_user WHERE lg_USER_ID = '${U_CAISSE
         });
         ok(`${nom} — ${libelle} : JSP = REST ligne par ligne, tous les champs`, ecarts.length === 0, ecarts.slice(0, 6).join(' ; '));
         if (base) {
-          const vus = R.results.map((x) => x[cle] + '|' + x.str_NAME);
+          /* profils : identifiant, libelle et designation (accents compris) ; lieux : identifiant et nom */
+          const vus = R.results.map((x) => x[cle] + '|' + x.str_NAME + (cle === 'lg_ROLE_ID' ? '|' + (x.str_DESIGNATION || '') : ''));
           ok(`${nom} — ${libelle} : REST = base, même ordre`, JSON.stringify(vus) === JSON.stringify(base.slice(0, 20)) && Number(R.total) === base.length,
             vus.length + ' / ' + base.length + ' ' + vus.filter((v, i) => v !== base[i]).slice(0, 3).join(' ; '));
         }

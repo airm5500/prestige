@@ -67,10 +67,14 @@ const nettoyer = () => q(`DELETE ru FROM t_role_user ru JOIN t_user u ON u.lg_US
         await attente; await p.waitForTimeout(400);
         return p.evaluate((i) => { const c = Ext.getCmp(i), pk = c.getPicker(); return pk.isVisible() ? Array.from(pk.getEl().dom.querySelectorAll('.x-boundlist-item')).map((x) => x.textContent.trim()) : null; }, id);
       };
+      /* element de la liste ouverte (visible), clique a la souris ; marque retiree ensuite */
       const choisir = async (id, libelle) => {
-        await p.evaluate(([i, l]) => { const it = Array.from(Ext.getCmp(i).getPicker().getEl().dom.querySelectorAll('.x-boundlist-item')).find((x) => x.textContent.trim() === l);
+        await p.evaluate(([i, l]) => { const it = Array.from(Ext.getCmp(i).getPicker().getEl().dom.querySelectorAll('.x-boundlist-item')).find((x) => x.textContent.trim() === l && x.offsetParent !== null);
           it.setAttribute('data-e2e', 'item'); it.scrollIntoView({ block: 'nearest' }); }, [id, libelle]);
-        await p.click('[data-e2e=item]');
+        await p.locator('[data-e2e=item]').filter({ visible: true }).first().click();
+        await p.evaluate(() => document.querySelectorAll('[data-e2e=item]').forEach((x) => x.removeAttribute('data-e2e')));
+        const v = await p.evaluate((i) => Ext.getCmp(i).getRawValue(), id);
+        if (v !== libelle) { throw new Error('Choix « ' + libelle + ' » non retenu dans ' + id + ' : ' + v); }
       };
       const lieux = await ouvrirListe('str_LIEU_TRAVAIL');
       ok(nom + ' : liste « Lieu de travail » = base, même ordre', JSON.stringify(lieux) === JSON.stringify(lieuxBase), JSON.stringify(lieux));
@@ -80,10 +84,12 @@ const nettoyer = () => q(`DELETE ru FROM t_role_user ru JOIN t_user u ON u.lg_US
       if (creer) { await choisir('lg_ROLE_ID', 'Vendeur'); } else { await p.keyboard.press('Escape'); }
       ok(nom + ' : listes lues par l\'API REST, aucune requête vers les ws_data.jsp', jsp.length === 0 && rest.some((u) => /^profils/.test(u)) && rest.some((u) => /^lieux-travail\?lg_TYPEDEPOT_ID=2/.test(u)),
         'JSP : ' + jsp.join(' ; ') + ' | REST : ' + rest.join(' ; '));
-      /* ergonomie : fenetre dans l'ecran, boutons du bas visibles et non recouverts */
+      /* ergonomie : liste refermee apres le choix, fenetre dans l'ecran, boutons du bas visibles et non recouverts */
+      await p.waitForFunction(() => !Array.from(document.querySelectorAll('.x-boundlist')).some((l) => l.offsetParent !== null && getComputedStyle(l).visibility !== 'hidden'), null, { timeout: 5000 })
+        .catch(() => ok(nom + ' : listes refermées après le choix', false));
       const ergo = await p.evaluate(() => { const w = Ext.ComponentQuery.query('window').find((x) => x.isVisible() && /^Ajouter Utilisateur/.test(x.title || '')), r = w.getEl().dom.getBoundingClientRect();
         const bt = w.query('button').filter((x) => x.isVisible(true)).map((x) => { const e = x.getEl().dom, rb = e.getBoundingClientRect(), h = document.elementFromPoint(rb.left + rb.width / 2, rb.top + rb.height / 2);
-          return { t: x.text, recoit: !!h && e.contains(h), dedans: rb.bottom <= innerHeight && rb.right <= innerWidth }; });
+          return { t: x.text, recoit: !!h && e.contains(h), dessus: h ? h.tagName + '.' + String(h.className).slice(0, 60) : null, dedans: rb.bottom <= innerHeight && rb.right <= innerWidth }; });
         return { dansEcran: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, boutons: bt }; });
       ok(nom + ' : fenêtre entière dans l\'écran', ergo.dansEcran, JSON.stringify(ergo));
       ok(nom + ' : « Enregistrer » et « Annuler » visibles et non recouverts', ['Enregistrer', 'Annuler'].every((t) => ergo.boutons.some((x) => x.t === t && x.recoit && x.dedans)), JSON.stringify(ergo.boutons));
@@ -103,15 +109,18 @@ const nettoyer = () => q(`DELETE ru FROM t_role_user ru JOIN t_user u ON u.lg_US
             FROM t_user u WHERE u.str_LOGIN = '${LOGIN}'`);
         ok(nom + ' : utilisateur ZZE2E créé par l\'écran, relu en base (nom, prénom, statut, lieu, mot de passe, profil Vendeur)',
           r.success && u === `ZZE2E|Creation 0412|enable|${LIEU}|1|${VENDEUR}`, JSON.stringify(r) + ' / ' + u.replace(/\|[0-9a-f]{20,}/g, '|…'));
+        const message = await p.evaluate(() => { const m = Ext.MessageBox; return m.isVisible() ? m.title : null; });
+        ok(nom + ' : message « Confirmation » de la création', message === 'Confirmation', message);
+        if (message) { await bouton('OK'); }
         const apres = bilan(), diff = {};
         TABLES.forEach((t) => { if (apres[t] !== avant[t]) { diff[t] = apres[t] - avant[t]; } });
         ok(nom + ' : bilan de la création : +1 utilisateur, +1 lien de profil, rien d\'autre', JSON.stringify(diff) === JSON.stringify({ t_user: 1, t_role_user: 1 }), JSON.stringify(diff));
 
         /* modification : meme fenetre, meme liste de profils en REST */
         await p.waitForFunction(() => !Ext.ComponentQuery.query('window').some((w) => w.isVisible() && /^Ajouter Utilisateur/.test(w.title || '')), null, { timeout: 10000 }).catch(() => {});
-        await p.evaluate(() => { const g = Ext.ComponentQuery.query('usermanager gridpanel')[0]; g.getStore().load({ params: { search_value: 'ZZE2E' } }); });
-        await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('usermanager gridpanel')[0]; return !g.getStore().isLoading() && g.getStore().getCount() > 0 && g.getStore().getAt(0).get('str_LOGIN') === 'zze2e-creation-0412'; }, null, { timeout: 30000 });
-        await p.evaluate(() => { const g = Ext.ComponentQuery.query('usermanager gridpanel')[0];
+        await p.evaluate(() => { const g = (Ext.ComponentQuery.query('usermanager gridpanel')[0] || Ext.ComponentQuery.query('usermanager')[0]); g.getStore().load({ params: { search_value: 'ZZE2E' } }); });
+        await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('usermanager gridpanel')[0] || Ext.ComponentQuery.query('usermanager')[0]; return !g.getStore().isLoading() && g.getStore().getCount() > 0 && g.getStore().getAt(0).get('str_LOGIN') === 'zze2e-creation-0412'; }, null, { timeout: 30000 });
+        await p.evaluate(() => { const g = Ext.ComponentQuery.query('usermanager gridpanel')[0] || Ext.ComponentQuery.query('usermanager')[0];
           const cols = g.headerCt.getVisibleGridColumns(), k = cols.findIndex((c) => c.xtype === 'actioncolumn' && c.items[0] && String(c.items[0].tooltip).indexOf('Modifier') === 0);
           g.getView().getNode(0).querySelectorAll('td')[k].querySelector('img').setAttribute('data-e2e', 'icone'); });
         rest.length = 0;
@@ -126,6 +135,7 @@ const nettoyer = () => q(`DELETE ru FROM t_role_user ru JOIN t_user u ON u.lg_US
         await bouton('Enregistrer');
         const r2 = await (await rep2).json().catch(() => ({}));
         await p.waitForTimeout(800);
+        if (await p.evaluate(() => Ext.MessageBox.isVisible())) { await bouton('OK'); }
         const roles = q(`SELECT GROUP_CONCAT(ru.lg_ROLE_ID) FROM t_role_user ru JOIN t_user u ON u.lg_USER_ID = ru.lg_USER_ID WHERE u.str_LOGIN = '${LOGIN}'`);
         const apresModif = bilan(), diff2 = {};
         TABLES.forEach((t) => { if (apresModif[t] !== avantModif[t]) { diff2[t] = apresModif[t] - avantModif[t]; } });
