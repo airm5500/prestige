@@ -2398,8 +2398,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             }
             const jeton = ++combo.vpJetonRecherche, texte = combo.getRawValue();
             const aLaReponse = function () {
-                const valable = jeton === combo.vpJetonRecherche && combo.getRawValue() === texte
-                        && combo.hasFocus && !combo.isDestroyed && combo.rendered;
+                /* curseur toujours dans le champ (hasFocus d'ExtJS 4.2 n'est pas tenu a jour pour ce champ) */
+                const valable = jeton === combo.vpJetonRecherche && !combo.isDestroyed && combo.rendered
+                        && combo.getRawValue() === texte && !!combo.inputEl && document.activeElement === combo.inputEl.dom;
                 if (valable && !combo.isExpanded) {
                     combo.expand();
                 }
