@@ -1,4 +1,6 @@
 var winImportFamilleOuverte = null;
+/* plan du 03/12, point 6 : memes modes que util.ImportInitialGrossiste cote serveur */
+var MODES_IMPORT_AVEC_GROSSISTE = ['BASCULEMENT', 'INSTALLATION', 'UPDATEDATAWITHSTOCK', 'UPDATEDATAWITHOUTSTOCK'];
 /* global Ext */
 
 var Oview;
@@ -67,14 +69,43 @@ Ext.define('testextjs.view.configmanagement.famille.action.importOrder', {
                             //minChars: 3,
                             emptyText: 'Choisir un mode d\'importation...',
                             listeners: {
-                                select: function(cmp) {
-                                    if(cmp.getValue() === "INSTALLATION") {
-                                        Ext.getCmp("lg_GROSSISTE_ID").show();
-                                    } else {
-                                        Ext.getCmp("lg_GROSSISTE_ID").hide();
+                                /* plan du 03/12, point 6 : grossiste obligatoire pour les modes qui creent des produits */
+                                change: function(cmp, valeur) {
+                                    var g = cmp.up('form') ? cmp.up('form').down('#importGrossiste') : null;
+                                    if (g && table_name == "TABLE_FAMILLE" && Omode == "importfile") {
+                                        var exige = MODES_IMPORT_AVEC_GROSSISTE.indexOf(valeur) >= 0;
+                                        g.allowBlank = !exige;
+                                        g.setVisible(exige);
+                                        g.setDisabled(!exige);
+                                        if (!exige) {
+                                            g.clearInvalid();
+                                        }
                                     }
                                 }
                             }
+                        },
+                        {
+                            /* plan du 03/12, point 6 : il devient le grossiste principal des produits crees par
+                               l'import ; les produits existants mis a jour par une fusion gardent le leur */
+                            xtype: 'combobox',
+                            fieldLabel: 'Grossiste principal',
+                            name: 'lg_GROSSISTE_ID',
+                            itemId: 'importGrossiste',
+                            hidden: true,
+                            disabled: true,
+                            allowBlank: true,
+                            store: new Ext.data.Store({
+                                fields: ['lg_GROSSISTE_ID', 'str_LIBELLE'],
+                                pageSize: 999,
+                                proxy: {type: 'ajax', url: '../api/v1/grossiste/all', reader: {type: 'json', root: 'results', totalProperty: 'total'}}
+                            }),
+                            valueField: 'lg_GROSSISTE_ID',
+                            displayField: 'str_LIBELLE',
+                            queryMode: 'remote',
+                            minChars: 2,
+                            forceSelection: true,
+                            emptyText: 'Choisir le grossiste (obligatoire)...',
+                            blankText: 'Choisissez le grossiste : il devient le grossiste principal des produits importés.'
                         },
                       {
                             xtype: 'filefield',
@@ -94,6 +125,11 @@ Ext.define('testextjs.view.configmanagement.famille.action.importOrder', {
 
         if (table_name == "TABLE_FAMILLE" && Omode == "importfile") {
             Ext.getCmp('str_TYPE_TRANSACTION_IMPORT').show();
+            /* mode par defaut (basculement) : le grossiste est demande des l'ouverture */
+            var g = form.down('#importGrossiste');
+            g.allowBlank = false;
+            g.setDisabled(false);
+            g.show();
         }
 
         // Une seule fenetre a la fois : un nouveau clic remplace la precedente.
@@ -104,8 +140,8 @@ Ext.define('testextjs.view.configmanagement.famille.action.importOrder', {
             autoShow: true,
             modal: true,
             title: this.getTitre(),
-            width: 500,
-            height: 200,
+            width: 520,
+            height: (table_name == "TABLE_FAMILLE" && Omode == "importfile") ? 250 : 200,
             minWidth: 300,
             minHeight: 200,
             layout: 'fit',
@@ -128,6 +164,10 @@ Ext.define('testextjs.view.configmanagement.famille.action.importOrder', {
                 formulaire = fenetre.down('form');
         if (Omode == "importfile") {
             var internal_url = '../webservices/sm_user/migration/ws_transaction.jsp?mode=' + Omode + "&table_name=" + table_name;
+            if (table_name == "TABLE_FAMILLE") {
+                /* plan du 03/12, point 6 : import des articles par l'API, avec le grossiste choisi */
+                internal_url = '../api/v1/fichearticle/import-initial';
+            }
             if (formulaire.isValid()) {
 
                 formulaire.submit({

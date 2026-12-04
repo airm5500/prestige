@@ -164,12 +164,17 @@ public class ImportBlMasseService {
         int reconnues = 0;
         int count = 0;
         JSONArray nonReconnus = new JSONArray();
+        /* plan du 03/12, point 4 : code TVA de meme valeur que le taux du fichier, pour la creation du produit */
+        java.util.Map<Integer, String> tableTva = fileupload.TvaImport.table(em);
         for (DecoupageBl.Ligne l : bl.getLignes()) {
             int ok = lignes.createOrderDetailViaCsv(order, l.getCode(), l.getQuantite(), l.getPrixAchat(),
                     l.getPrixVente(), l.getUg(), null, null, l.getDesignation());
             reconnues += ok;
             if (ok == 0) {
-                nonReconnus.put(nonReconnu(modele, l));
+                JSONObject nr = nonReconnu(modele, l);
+                String codeTva = fileupload.TvaImport.codeTvaId(l.getTaux(), tableTva);
+                nr.put("codeTvaId", codeTva == null ? JSONObject.NULL : codeTva);
+                nonReconnus.put(nr);
             }
             if ((count % 20) == 0) {
                 em.flush();
@@ -298,13 +303,19 @@ public class ImportBlMasseService {
                 .put("libelle", l.getDesignation() == null ? "" : l.getDesignation()).put("prixAchat", l.getPrixAchat())
                 .put("prixUn", l.getPrixVente()).put("ug", l.getUg());
         if (NumeroBlImport.DPCI.equals(modele)) {
-            o.put("cmde", entier(c, 7)).put("cmdeL", l.getQuantite() + l.getUg()).put("tva", decimal(c, 5))
-                    .put("facture", "").put("ligne", entier(c, 0));
+            o.put("cmde", entier(c, 7)).put("cmdeL", l.getQuantite() + l.getUg()).put("tva", tva(l)).put("facture", "")
+                    .put("ligne", entier(c, 0));
         } else {
-            o.put("cmde", entier(c, 5)).put("cmdeL", l.getQuantite()).put("tva", decimal(c, 11))
+            o.put("cmde", entier(c, 5)).put("cmdeL", l.getQuantite()).put("tva", tva(l))
                     .put("facture", c.size() > 1 ? c.get(1) : "").put("ligne", entier(c, 2));
         }
         return o;
+    }
+
+    /** Plan du 03/12, point 4 : taux du fichier tel que lu ; null (et non plus 0) s'il est illisible. */
+    private static Object tva(DecoupageBl.Ligne l) {
+        Double t = fileupload.TvaImport.taux(l.getTaux());
+        return t == null ? JSONObject.NULL : t;
     }
 
     private static int entier(List<String> c, int i) {
@@ -312,14 +323,6 @@ public class ImportBlMasseService {
             return Integer.parseInt(c.get(i).trim());
         } catch (RuntimeException e) {
             return 0;
-        }
-    }
-
-    private static double decimal(List<String> c, int i) {
-        try {
-            return Double.parseDouble(c.get(i).trim());
-        } catch (RuntimeException e) {
-            return 0d;
         }
     }
 
