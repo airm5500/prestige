@@ -255,6 +255,7 @@ const presaisies = () => q("SELECT GROUP_CONCAT(CONCAT_WS('|', lg_GROSSISTE_ID, 
       await p.waitForFunction(() => { const c = Ext.getCmp('str_REF_LIVRAISON'); return c && c.isVisible(); }, null, { timeout: 20000 });
       await p.waitForTimeout(500);
       await p.fill('#' + await p.evaluate(() => Ext.getCmp('str_REF_LIVRAISON').inputEl.dom.id), numero);
+      /* plan du 03/12, point 9c : la date du BL est vide a l'ouverture, elle se saisit */ { const j = new Date(), jour = String(j.getDate()).padStart(2, '0') + '/' + String(j.getMonth() + 1).padStart(2, '0') + '/' + j.getFullYear(); await p.fill('#' + await p.evaluate(() => Ext.getCmp('dt_DATE_LIVRAISON').inputEl.dom.id), jour); }
       await p.fill('#' + await p.evaluate(() => Ext.getCmp('int_MHT').inputEl.dom.id), String(ht));
       await p.fill('#' + await p.evaluate(() => Ext.getCmp('int_TVA').inputEl.dom.id), '0');
       await p.evaluate(() => { Ext.getCmp('str_REF_LIVRAISON').up('window').down('button[text=Enregistrer]').getEl().dom.id = 'e2e-enregistrer-bl'; });

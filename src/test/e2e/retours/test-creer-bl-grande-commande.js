@@ -77,6 +77,7 @@ function nettoyer() {
     const montant = await p.evaluate(() => String(window.montantachat));
     const saisir = async (id, v) => { const c = p.locator('#' + id + '-inputEl'); await c.click(); await c.fill(''); await p.keyboard.type(v, { delay: 15 }); };
     await saisir('str_REF_LIVRAISON', REF);
+    /* plan du 03/12, point 9c : la date du BL est vide a l'ouverture, elle se saisit */ { const j = new Date(), jour = String(j.getDate()).padStart(2, '0') + '/' + String(j.getMonth() + 1).padStart(2, '0') + '/' + j.getFullYear(); await saisir('dt_DATE_LIVRAISON', jour); }
     await saisir('int_MHT', montant);
     await saisir('int_TVA', '0');
     await p.locator('.x-window').filter({ visible: true, hasText: 'Saisie du bon de livraison' }).getByText('Enregistrer', { exact: true }).click();

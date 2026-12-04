@@ -2549,6 +2549,18 @@ public class SuggestionImpl implements SuggestionService {
 
     @Override
     public int compterANettoyer(String suggestionId, TUser tUser) {
+        /*
+         * Plan du 03/12, points 8 et 17 : la question « Nettoyer la suggestion ? » ne vaut que pour une suggestion
+         * automatique ; une suggestion creee par l'utilisateur n'est jamais proposee. Le statut ne suffit pas (toute
+         * suggestion ouverte passe en « pending », voir setToPending) : l'origine est gardee dans str_ORIGINE, posee a
+         * la creation par le declencheur de V8.1.5.
+         */
+        List<?> origine = em
+                .createNativeQuery("SELECT str_ORIGINE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, suggestionId).getResultList();
+        if (origine.isEmpty() || !"AUTO".equals(origine.get(0))) {
+            return 0;
+        }
         return supprimerLigneSuggestion(suggestionId, tUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).size();
     }
 

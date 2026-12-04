@@ -1297,11 +1297,15 @@ onRemoveClick: function (grid, rowIndex) {
                     /* retour du 25/11 : le bandeau du 21/11 (point 4.1), pose dans la grille, bloquait son defilement et
                        sa pagination ; la question est posee dans une fenetre, une fois la suggestion affichee (demande
                        expresse, exception a « pas de fenetre surgissante ») */
-                    grid.getStore().load({params: {orderId: orderIdRef, query: null}, callback: function () {
-                            if (!grid.isDestroyed) {
-                                Me_Window.demanderNettoyage(r.aNettoyer);
-                            }
-                        }});
+                    /* plan du 03/12 (points 8 et 17) : la question n'est posee qu'une fois, a l'ouverture. Passee en
+                       « callback » du chargement, elle etait gardee dans les options du magasin et rejouee par
+                       store.reload() (retrait d'un produit par une quantite 0) : un ecouteur a usage unique la pose. */
+                    grid.getStore().on('load', function () {
+                        if (!grid.isDestroyed) {
+                            Me_Window.demanderNettoyage(r.aNettoyer);
+                        }
+                    }, null, {single: true});
+                    grid.getStore().load({params: {orderId: orderIdRef, query: null}});
                 } else {
                     charger();
                 }
@@ -1344,10 +1348,25 @@ onRemoveClick: function (grid, rowIndex) {
                             tooltip: 'Garder la suggestion telle quelle. « Nettoyer la suggestion » reste disponible en bas.',
                             handler: function () {
                                 fenetre.close();
+                                /* plan du 03/12 (points 8 et 17) : « Non » met le curseur dans la quantite du premier produit */
+                                Me_Window.saisirPremiereQuantite();
                             }}
                     ]}]
         });
         fenetre.show();
+    },
+
+    /** Plan du 03/12 (points 8 et 17) : saisie de la quantite de la premiere ligne affichee (edition en cours reprise). */
+    saisirPremiereQuantite: function () {
+        const grid = Ext.getCmp('gridpanelSuggestionID');
+        if (!grid || grid.isDestroyed || grid.getStore().getCount() === 0) {
+            return;
+        }
+        const plugin = grid.getPlugin('cellplugin');
+        if (plugin.activeEditor) {
+            plugin.cancelEdit();
+        }
+        Me_Window.focusCell(grid, 0);
     },
 
     /** La requete de « Nettoyer la suggestion », puis la liste et les montants. */
