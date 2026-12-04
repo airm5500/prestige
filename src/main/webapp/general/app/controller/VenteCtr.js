@@ -2373,6 +2373,56 @@ Ext.define('testextjs.controller.VenteCtr', {
         } else {
             combo.on('afterrender', brancherFrappe, me, {single: true});
         }
+        me.ouvrirListeALaReponse(combo);
+    },
+    /*
+     * Retour du 04/12 (point 6, video 0:09) : en tapant « ca c », la liste s'ouvrait vide (seule la barre « Page 1 sur
+     * 1 ») avant les resultats. ExtJS 4.2 (ComboBox.doRemoteQuery) ouvre la liste AVANT la recherche, pour y poser le
+     * voile « Recherche... » ; hors « actuel », il n'y a plus de voile et la liste vient d'etre videe par la frappe.
+     * Hors « actuel », la liste ne s'ouvre donc qu'a la reponse : avec ses resultats, ou « Pas de donnees trouvees ».
+     * Elle ne s'ouvre pas si, entre-temps, le texte a change (une recherche plus recente suivra), une autre recherche
+     * est partie, ou Entree / Echap / Tab ont ete frappes (scanner, recherche par code, fermeture voulue).
+     * « actuel » garde le chemin d'ExtJS. La recherche elle-meme (parametres, pagination, delai) ne change pas.
+     */
+    ouvrirListeALaReponse: function (combo) {
+        const me = this;
+        if (!combo || combo.vpOuvertureALaReponse || !combo.doRemoteQuery) {
+            return;
+        }
+        combo.vpOuvertureALaReponse = true;
+        combo.vpJetonRecherche = 0;
+        const origine = combo.doRemoteQuery;
+        combo.doRemoteQuery = function (queryPlan) {
+            if (me.modeEffet() === 'actuel') {
+                return origine.apply(combo, arguments);
+            }
+            const jeton = ++combo.vpJetonRecherche, texte = combo.getRawValue();
+            const aLaReponse = function () {
+                const valable = jeton === combo.vpJetonRecherche && combo.getRawValue() === texte
+                        && combo.hasFocus && !combo.isDestroyed && combo.rendered;
+                if (valable && !combo.isExpanded) {
+                    combo.expand();
+                }
+                if (valable || combo.picker) {
+                    combo.afterQuery(queryPlan);
+                }
+            };
+            if (combo.pageSize) {
+                combo.loadPage(1, {rawQuery: queryPlan.rawQuery, callback: aLaReponse});
+            } else {
+                combo.store.load({params: combo.getParams(queryPlan.query), rawQuery: queryPlan.rawQuery, callback: aLaReponse});
+            }
+        };
+        /* Entree, Echap, Tab pendant la recherche : la reponse n'ouvre plus la liste */
+        combo.on('specialkey', function (c, e) {
+            const k = e.getKey();
+            if (k === e.ENTER || k === e.ESC || k === e.TAB) {
+                combo.vpJetonRecherche++;
+            }
+        }, me, {priority: 1000});
+        combo.on('blur', function () {
+            combo.vpJetonRecherche++;
+        }, me);
     },
     modeEffet: function () {
         const m = this.effetChargement;
@@ -10462,14 +10512,18 @@ Ext.define('testextjs.controller.VenteCtr', {
         const difference = netTopay - especesSaisies;
         Ext.MessageBox.show({
             title: 'Avertissement',
-            width: 560,
-            msg: '⚠ Le montant de la vente est de <span style="font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(netTopay, '0,000.') + ' F</span>, vous avez saisi '
+            /* retour du 04/12 (point 6) : deux lignes lisibles, chacune d'un tenant (le « ? » restait seul sur une
+             * 3e ligne) ; la fenetre est assez large pour la plus longue, montants a 7 chiffres compris */
+            width: 680,
+            msg: '<div class="vp-avert-montant" style="white-space:nowrap;line-height:1.6;">'
+                    + '⚠ Le montant de la vente est de <span style="font-weight:900;font-size:1.05rem;">'
+                    + Ext.util.Format.number(netTopay, '0,000.') + '&nbsp;F</span>, vous avez saisi '
                     + '<span style="color:#C0392B;font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(especesSaisies, '0,000.') + ' F</span>.<br/>'
+                    + Ext.util.Format.number(especesSaisies, '0,000.') + '&nbsp;F</span>.</div>'
+                    + '<div class="vp-avert-montant" style="white-space:nowrap;line-height:1.6;">'
                     + 'Voulez-vous associer un autre mode de paiement pour la différence de '
                     + '<span style="font-weight:900;font-size:1.05rem;">'
-                    + Ext.util.Format.number(difference, '0,000.') + ' F</span> ?',
+                    + Ext.util.Format.number(difference, '0,000.') + '&nbsp;F</span>&nbsp;?</div>',
             buttons: Ext.MessageBox.YESNO,
             icon: Ext.MessageBox.WARNING,
             fn: function (buttonId) {
