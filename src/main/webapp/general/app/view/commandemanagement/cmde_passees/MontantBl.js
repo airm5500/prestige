@@ -3,7 +3,8 @@
 /**
  * Plan du 03/12, point 9c : montant TTC d'un bon de livraison, calcule a partir de ce qui est saisi dans la creation
  * du BL (montant hors taxe + montant de la TVA), exactement comme le serveur l'enregistre (int_HTTC = int_MHT +
- * int_TVA). Le calcul se fait en centimes entiers : aucune erreur d'arrondi des nombres a virgule (0,1 + 0,2).
+ * int_TVA). Le texte est lu en centimes entiers (aucune erreur des nombres a virgule, 0,1 + 0,2), puis chaque montant
+ * est arrondi au franc (0,5 vers le haut) : c'est ce qui est envoye et enregistre.
  * Verifie par src/test/e2e/commande/test-coherence-ttc-bl-0312.js (milliers de bons tires au hasard, graine fixe).
  */
 Ext.define('testextjs.view.commandemanagement.cmde_passees.MontantBl', {
@@ -27,24 +28,33 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.MontantBl', {
         return Number(m[1]) * 100 + Number(dec.slice(0, 2)) + (Number(dec.charAt(2)) >= 5 ? 1 : 0);
     },
 
-    /** TTC en centimes (HT + TVA), ou null si l'un des deux montants n'est pas lisible. */
-    ttcCentimes: function (ht, tva) {
-        var h = this.centimes(ht), t = this.centimes(tva);
+    /**
+     * Texte saisi -> francs entiers, arrondis au franc le plus proche (0,5 vers le haut) ; null si illisible.
+     * Le franc CFA n'a pas de centimes et le serveur enregistre des entiers (int_MHT, int_TVA) : c'est ce montant
+     * qui est envoye (defaut du 04/12 : « 1250.5 » etait refuse et le BL n'etait pas cree).
+     */
+    francs: function (texte) {
+        var c = this.centimes(texte);
+        return c === null ? null : Math.floor((c + 50) / 100);
+    },
+
+    /** TTC en francs, exactement comme le serveur l'enregistre (int_HTTC = int_MHT + int_TVA), ou null. */
+    ttcFrancs: function (ht, tva) {
+        var h = this.francs(ht), t = this.francs(tva);
         return (h === null || t === null) ? null : h + t;
     },
 
-    /** Centimes -> « 12 345 » ou « 12 345,50 » (espaces entre milliers, virgule, centimes seulement s'il y en a). */
-    formater: function (c) {
-        if (c === null || c === undefined) {
+    /** Francs -> « 12 345 » (espaces entre milliers). */
+    formater: function (f) {
+        if (f === null || f === undefined) {
             return '';
         }
-        var entier = String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '), reste = c % 100;
-        return entier + (reste ? ',' + (reste < 10 ? '0' : '') + reste : '');
+        return String(f).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
     },
 
     /** Texte du champ bleu : « 12 345 F CFA », ou un rappel si un montant n'est pas lisible. */
     libelle: function (ht, tva) {
-        var c = this.ttcCentimes(ht, tva);
-        return c === null ? 'Montant HT ou TVA invalide' : this.formater(c) + ' F CFA';
+        var f = this.ttcFrancs(ht, tva);
+        return f === null ? 'Montant HT ou TVA invalide' : this.formater(f) + ' F CFA';
     }
 });
