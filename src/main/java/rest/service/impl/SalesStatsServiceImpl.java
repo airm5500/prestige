@@ -2260,7 +2260,12 @@ public class SalesStatsServiceImpl implements SalesStatsService {
                     jf.get(TFamille_.lgZONEGEOID).get(TZoneGeographique_.strLIBELLEE),
                     cb.sumAsLong(root.get(TPreenregistrementDetail_.intPRICE)), jf.get(TFamille_.intPAF),
                     montantAchat(cb, root, jf))).groupBy(root.get(TPreenregistrementDetail_.lgFAMILLEID))
-                    .orderBy(cb.asc(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.strNAME)));
+                    /*
+                     * plan du 03/12 : deux produits de meme designation sortaient dans un ordre quelconque (ecran,
+                     * pages, exports differents) ; l'identifiant du produit les departage
+                     */
+                    .orderBy(cb.asc(root.get(TPreenregistrementDetail_.lgFAMILLEID).get(TFamille_.strNAME)),
+                            cb.asc(jf.get(TFamille_.lgFAMILLEID)));
             List<Predicate> predicates = articlesVendusSpecialisation(cb, root, jp, jf, st, params);
             cq.where(cb.and(predicates.toArray(Predicate[]::new)));
             javax.persistence.criteria.Predicate totalVendu = filtresSurTotaux(cb, root, jf, params);

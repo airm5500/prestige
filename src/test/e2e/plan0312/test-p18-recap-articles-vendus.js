@@ -91,7 +91,7 @@ async function cas(p, nom, verif) {
   const a2 = tri(att), l2 = tri(lignes);
   for (let i = 0; i < Math.max(a2.length, l2.length); i++) { if (a2[i] !== l2[i]) { ecarts.push('fichier « ' + l2[i] + ' » attendu « ' + a2[i] + ' »'); } }
   const horsOrdre = att.filter((x, i) => x !== lignes[i]).length;
-  if (horsOrdre) { console.log('NOTE  ' + nom + ' : ' + horsOrdre + ' ligne(s) dans un autre ordre que l\'écran (produits à égalité dans le tri)'); }
+  ok(nom + ' : même ordre que l\'écran, ligne par ligne', horsOrdre === 0, horsOrdre + ' ligne(s) à une autre place' + (horsOrdre ? ' ; 1re : fichier « ' + lignes[att.findIndex((x, k) => x !== lignes[k])] + ' » écran « ' + att.find((x, k) => x !== lignes[k]) + ' »' : ''));
   const nuls = ecran.lignes.filter((l) => l.q <= 0).length;
   ok(nom + ' : fichier = écran ligne par ligne (' + (att.length - 1) + ' lignes, ' + nuls + ' à quantité ≤ 0 exclues)', ecran.lignes.length > 0 && fin === '' && ecarts.length === 0,
     ecarts.slice(0, 5).join(' | ') + ' ; écran ' + ecran.lignes.length + ' lignes');
@@ -122,6 +122,20 @@ async function cas(p, nom, verif) {
 
     /* cas 1 : sans filtre */
     await cas(p, 'Sans filtre');
+
+    /* pagination : les pages de l'ecran, cousues bout a bout, redonnent la liste entiere, sans doublon ni oubli
+       (un tri sans departage peut faire passer un produit d'une page a l'autre) */
+    const pages = await p.evaluate(async () => {
+      const s = Ext.getCmp('GridArticleID').getStore(), op = s.lastOptions || {}, base = Ext.apply({}, op.params || {}, s.getProxy().extraParams);
+      const lire = async (start, limit) => { const prm = Ext.apply({}, { start, limit, page: 1 }, base);
+        return ((await (await fetch('../api/v1/ventestats/article-vendus-recap?' + Ext.Object.toQueryString(prm))).json()).data || []).map((x) => x.lgFAMILLEID); };
+      const tout = await lire(0, 1000000), cousu = [];
+      for (let d = 0; d < tout.length; d += 1000) { cousu.push(...await lire(d, 1000)); }
+      const deuxieme = await lire(0, 1000000);
+      return { n: tout.length, cousu: cousu.length, uniques: new Set(cousu).size, ecarts: cousu.filter((x, k) => x !== tout[k]).length, relecture: deuxieme.filter((x, k) => x !== tout[k]).length };
+    });
+    ok('Pagination (pages de 1000 cousues) = liste entière, même ordre, sans doublon ; deux lectures dans le même ordre',
+      pages.n > 1000 && pages.cousu === pages.n && pages.uniques === pages.n && pages.ecarts === 0 && pages.relecture === 0, JSON.stringify(pages));
 
     /* choix d'un operateur : curseur dans la quantite vendue */
     await choisir(p, '#qteVenduFiltre', /^\s*supérieur\s*$/);
