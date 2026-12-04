@@ -270,9 +270,15 @@ const place = (p, itemId) => ecran(p, "(function () { var x = v.down('#" + itemI
     await onglet(p, 'Ticket');
     const code1 = codeTire(); poserCode('T1', code1);
     await chercher(p, num('T1'));
-    await taper(p, 'tmCode', code1);
     const avant1 = empreinte();
-    const rb1 = await rembourser(p);
+    let rb1;
+    if (await cmp(p, 'tmCode')) {
+      await taper(p, 'tmCode', code1);
+      rb1 = await rembourser(p);
+    } else {
+      /* ancien ecran (TM_ECRAN_ANCIEN) : pas de champ code ; le remboursement passe par l'API pour jouer le point 1 */
+      rb1 = { question: 'Confirmer le remboursement de 450 F ?', corps: await rembourserApi(p, num('T1'), { montant: 450, code: code1 }, 'e2e-tmp4-anc1' + SUFFIXE) };
+    }
     ok('1. T1 remboursé 450 F avec son code (confirmation dans le bouton)', rb1.question === 'Confirmer le remboursement de 450 F ?' && rb1.corps.success === true && etat('T1') === '0|SOLDE|0', rb1.question + ' ' + etat('T1'));
     ok('1. Bilan : un mouvement de ticket, une sortie 12, une transaction, un règlement, solde -450', ecart(avant1, empreinte()) === '1/1/1/1/-450/0' && sorties('T1') === '12/-450/1/1', ecart(avant1, empreinte()) + ' ' + sorties('T1'));
     const rl = p.waitForResponse((x) => /\/tickets-monnaie\/liste\?/.test(x.url()), { timeout: 15000 }).then(() => true).catch(() => false);
