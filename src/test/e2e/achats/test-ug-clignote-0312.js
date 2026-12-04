@@ -72,7 +72,7 @@ function creer() {
       ok(`${l}×${h} : la question « AVEZ-VOUS RENSEIGNÉ LES UNITÉS GRATUITES ? » s'affiche`, !!texte && /AVEZ-VOUS RENSEIGNÉ LES UNITÉS GRATUITES \?/.test(texte), texte);
       /* clignotement : opacite du texte relevee toutes les 50 ms pendant 2 s */
       const mesure = await p.evaluate(async () => {
-        const m = Ext.ComponentQuery.query('messagebox{isVisible()}')[0], span = m && Array.from(m.el.dom.querySelectorAll('span')).find((s) => /UNITÉS GRATUITES/.test(s.textContent));
+        const m = Ext.ComponentQuery.query('messagebox{isVisible()}')[0], span = m && Array.from(m.el.dom.querySelectorAll('span')).filter((s) => /UNITÉS GRATUITES/.test(s.textContent)).pop();
         if (!span) { return null; }
         const vus = new Set();
         for (let i = 0; i < 40; i++) { vus.add(Math.round(Number(getComputedStyle(span).opacity) * 10) / 10); await new Promise((r) => setTimeout(r, 50)); }

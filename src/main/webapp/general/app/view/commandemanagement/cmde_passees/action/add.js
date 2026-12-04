@@ -264,13 +264,24 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                     return;
                 }
                 e.stopEvent();
+                /* focus immediat : une frappe rapide apres Entree va bien dans le champ suivant */
                 var suivant = i + 1 < ordre.length ? Ext.getCmp(ordre[i + 1]) : null;
                 if (suivant) {
-                    suivant.focus(true, 10);
+                    suivant.focus(true);
                 } else {
-                    win.down('#btnEnregistrerBl').focus(false, 10);
+                    win.down('#btnEnregistrerBl').focus();
                 }
             });
+        });
+        /* Entree sur « Enregistrer » : meme action qu'un clic (une seule fois : l'evenement est arrete) */
+        var bouton = win.down('#btnEnregistrerBl');
+        bouton.getEl().on('keydown', function (e) {
+            if (e.getKey() === e.ENTER) {
+                e.stopEvent();
+                if (!bouton.isDisabled()) {
+                    bouton.handler.call(bouton, bouton, e);
+                }
+            }
         });
     },
 
@@ -362,7 +373,7 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         var champDate = Ext.getCmp('dt_DATE_LIVRAISON');
         if (str_REF_LIVRAISON !== "" && !champDate.getValue()) {
             champDate.markInvalid('La date du BL est obligatoire');
-            champDate.focus(true, 10);
+            champDate.focus(true);
             return;
         }
         if (str_REF_LIVRAISON === "" || dt_DATE_LIVRAISON === "" || int_MHT === "" || int_TVA === "") {

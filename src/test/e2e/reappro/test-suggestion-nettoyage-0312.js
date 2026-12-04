@@ -115,7 +115,8 @@ const stocks = () => q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBE
     /* ----- suggestion automatique : la question, une fois ----- */
     await ouvrir(REF_A);
     const f1 = await fenetre();
-    ok('Suggestion automatique : la question s\'affiche à l\'ouverture, « 2 produits »', !!f1 && /2 produits sont repassés au-dessus du seuil/.test(f1.texte) && await questions() === 1, f1 && f1.texte);
+    ok('Suggestion automatique : la question s\'affiche à l\'ouverture, « 2 produits »', !!f1 && /2 produits sont repassés au-dessus du seuil/.test(f1.texte) && await questions() === 1,
+      (f1 && f1.texte) + ' statut en base : ' + q(`SELECT CONCAT_WS(' ', str_STATUT, lg_GROSSISTE_ID, (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${SA}')) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SA}'`) + ' / ' + q(`SELECT COUNT(*) FROM t_suggestion_order WHERE str_REF = '${REF_A}'`));
     ok('Rapprochement : nombre de la question = règle en base = réponse de l\'ouverture', !!f1 && reponseOuverture.aNettoyer === Number(aSortir(SA)), JSON.stringify(reponseOuverture));
 
     /* ----- « Non, garder » : curseur dans la quantite du premier produit ----- */

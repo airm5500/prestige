@@ -2551,10 +2551,14 @@ public class SuggestionImpl implements SuggestionService {
     public int compterANettoyer(String suggestionId, TUser tUser) {
         /*
          * Plan du 03/12, points 8 et 17 : la question « Nettoyer la suggestion ? » ne vaut que pour une suggestion
-         * automatique (statut « auto ») ; une suggestion creee ou retouchee par l'utilisateur n'est jamais proposee.
+         * automatique ; une suggestion creee par l'utilisateur n'est jamais proposee. Le statut ne suffit pas (toute
+         * suggestion ouverte passe en « pending », voir setToPending) : l'origine est gardee dans str_ORIGINE, posee a
+         * la creation par le declencheur de V8.1.5.
          */
-        TSuggestionOrder suggestion = em.find(TSuggestionOrder.class, suggestionId);
-        if (suggestion == null || !STATUT_AUTO.equals(suggestion.getStrSTATUT())) {
+        List<?> origine = em
+                .createNativeQuery("SELECT str_ORIGINE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = ?1")
+                .setParameter(1, suggestionId).getResultList();
+        if (origine.isEmpty() || !"AUTO".equals(origine.get(0))) {
             return 0;
         }
         return supprimerLigneSuggestion(suggestionId, tUser.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).size();
