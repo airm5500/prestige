@@ -115,8 +115,8 @@ const prefixes = q(`SELECT p FROM (SELECT UPPER(LEFT(str_DESCRIPTION, 5)) p, COU
       if (i === 1) {
         /* choix a la souris : 2e ligne */
         const vise = e.ids[1];
-        const noeud = await p.evaluate(() => { const c = Ext.getCmp('str_NAME'); return c.picker.getNode(1).id; });
-        await p.click('#' + noeud);
+        const r = await p.evaluate(() => { const b = Ext.getCmp('str_NAME').picker.getNode(1).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+        await p.mouse.click(r.x, r.y);
         await p.waitForTimeout(800);
         e = await etat();
         ok('Choix à la souris sur la 2e ligne : c\'est la 2e ligne qui est retenue', e.id === vise, JSON.stringify({ vise, id: e.id }));
