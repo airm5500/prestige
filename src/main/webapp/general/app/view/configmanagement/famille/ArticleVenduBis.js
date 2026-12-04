@@ -475,7 +475,7 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                                         },
                                         /* plan du 03/12 (point 18) : fichier de l'export d'une suggestion (CIP;QTE), quantite vendue */
                                         {text: 'Format commande', itemId: 'exportFormatCommande',
-                                            tooltip: 'Fichier de commande (comme l'export d'une suggestion) avec la quantité vendue',
+                                            tooltip: 'Fichier de commande (comme l\'export d\'une suggestion) avec la quantité vendue',
                                             handler: function () {
                                                 Me.onFormatCommande();
                                             }
