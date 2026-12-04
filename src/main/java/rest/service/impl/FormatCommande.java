@@ -42,6 +42,17 @@ public final class FormatCommande {
         return cip;
     }
 
+    /**
+     * Grossiste dont on prend le code : celui du filtre s'il y en a un seul de coche ; plusieurs (filtre multiple, ids
+     * separes par des virgules), aucun ou « ALL » : null, c'est alors le grossiste principal de chaque produit.
+     */
+    public static String grossisteDuFiltre(String filtre) {
+        if (StringUtils.isBlank(filtre) || "ALL".equalsIgnoreCase(filtre.trim()) || filtre.contains(",")) {
+            return null;
+        }
+        return filtre.trim();
+    }
+
     /** Une ligne vendue de la liste : produit et quantite vendue. */
     public static final class Vendu {
         public final String produitId;

@@ -122,4 +122,16 @@ class FormatCommandeCoherenceTest {
         assertEquals("CIP", FormatCommande.code(" ", " ", "CIP"));
         assertEquals("CIP", FormatCommande.code(null, null, "CIP"));
     }
+
+    @Test
+    void grossisteDuFiltreSeulementSIlEstSeul() {
+        assertEquals("G1", FormatCommande.grossisteDuFiltre("G1"));
+        assertEquals("G1", FormatCommande.grossisteDuFiltre(" G1 "));
+        assertEquals(null, FormatCommande.grossisteDuFiltre("G1,G2"));
+        assertEquals(null, FormatCommande.grossisteDuFiltre("ALL"));
+        assertEquals(null, FormatCommande.grossisteDuFiltre("all"));
+        assertEquals(null, FormatCommande.grossisteDuFiltre(""));
+        assertEquals(null, FormatCommande.grossisteDuFiltre("  "));
+        assertEquals(null, FormatCommande.grossisteDuFiltre(null));
+    }
 }

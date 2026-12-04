@@ -3758,8 +3758,7 @@ public class SalesStatsServiceImpl implements SalesStatsService {
                 ids.add(d.getLgFAMILLEID());
             }
         }
-        String grossiste = StringUtils.isNotBlank(params.getGrossisteId())
-                && !"ALL".equalsIgnoreCase(params.getGrossisteId().trim()) ? params.getGrossisteId().trim() : null;
+        String grossiste = FormatCommande.grossisteDuFiltre(params.getGrossisteId());
         Map<String, String[]> codes = new HashMap<>();
         for (int i = 0; i < ids.size(); i += 1000) {
             List<String> paquet = ids.subList(i, Math.min(ids.size(), i + 1000));

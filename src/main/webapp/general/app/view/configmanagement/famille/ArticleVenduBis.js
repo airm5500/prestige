@@ -661,13 +661,13 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             emptyText: 'Stock',
                             /* entier seulement : du texte donnait une erreur 404 (rapport du 26/10, A4) */
                             maskRe: /[-0-9]/,
+                            /* plan du 03/12 (point 18) : Entree lance la recherche. L'ecoute de « keypress » sur le cadre
+                               du champ ne recevait jamais Entree : le masque de saisie (maskRe) l'arretait avant. */
                             listeners: {
-                                'render': function (cmp) {
-                                    cmp.getEl().on('keypress', function (e) {
-                                        if (e.getKey() === e.ENTER) {
-                                            Me.onRechClick();
-                                        }
-                                    });
+                                specialkey: function (f, e) {
+                                    if (e.getKey() === e.ENTER) {
+                                        Me.onRechClick();
+                                    }
                                 }
                             }
                         }, '-',
@@ -679,7 +679,8 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             displayField: 'libelle',
                             value: 'EQUAL',
                             editable: false,
-                            width: 128,
+                            width: 140,
+                            minWidth: 140,
                             queryMode: 'local',
                             tooltip: 'Opérateur de la quantité vendue (total vendu sur la période)',
                             listeners: {
@@ -699,13 +700,13 @@ Ext.define('testextjs.view.configmanagement.famille.ArticleVenduBis', {
                             emptyText: 'Qté.Vendue',
                             /* entier seulement : du texte donnait une erreur 404 (rapport du 26/10, A4) */
                             maskRe: /[-0-9]/,
+                            /* plan du 03/12 (point 18) : Entree lance la recherche. L'ecoute de « keypress » sur le cadre
+                               du champ ne recevait jamais Entree : le masque de saisie (maskRe) l'arretait avant. */
                             listeners: {
-                                'render': function (cmp) {
-                                    cmp.getEl().on('keypress', function (e) {
-                                        if (e.getKey() === e.ENTER) {
-                                            Me.onRechClick();
-                                        }
-                                    });
+                                specialkey: function (f, e) {
+                                    if (e.getKey() === e.ENTER) {
+                                        Me.onRechClick();
+                                    }
                                 }
                             }
                         }, '-',
