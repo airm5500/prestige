@@ -36,7 +36,8 @@ import util.Constant;
 /**
  * En-tête et pied de page des factures (plan du 14/11, point 2) : chargement des deux images, hauteur de leur zone,
  * retrait, aperçu. Écran « En-tête des factures » (FACTURATION). Les images sont apposées sur les factures par
- * {@link EnteteFacture}, après leur génération.
+ * {@link EnteteFacture}, après leur génération. Plan du 03/12, point 15 : troisième partie SIGNATURE (signature et
+ * cachet ensemble), posée en bas à droite de la dernière page seulement.
  */
 @Path("v1/entete-facture")
 @Produces(MediaType.APPLICATION_JSON)
@@ -92,10 +93,15 @@ public class EnteteFactureRessource {
                     new JSONObject().put("enteteMin", EnteteFacture.ENTETE_MIN)
                             .put("enteteMax", EnteteFacture.ENTETE_MAX).put("enteteDefaut", EnteteFacture.ENTETE_DEFAUT)
                             .put("piedMin", EnteteFacture.PIED_MIN).put("piedMax", EnteteFacture.PIED_MAX)
-                            .put("piedDefaut", EnteteFacture.PIED_DEFAUT));
+                            .put("piedDefaut", EnteteFacture.PIED_DEFAUT)
+                            .put("signatureMin", EnteteFacture.SIGNATURE_MIN)
+                            .put("signatureMax", EnteteFacture.SIGNATURE_MAX)
+                            .put("signatureDefaut", EnteteFacture.SIGNATURE_DEFAUT));
             SimpleDateFormat f = new SimpleDateFormat("dd/MM/yyyy HH:mm");
             for (Object[] o : r) {
-                j.put(EnteteFacture.ENTETE.equals(o[0]) ? "entete" : "pied",
+                String cle = EnteteFacture.ENTETE.equals(o[0]) ? "entete"
+                        : EnteteFacture.SIGNATURE.equals(o[0]) ? "signature" : "pied";
+                j.put(cle,
                         new JSONObject().put("hauteur", ((Number) o[1]).intValue()).put("type", o[2])
                                 .put("nom", o[3] == null ? "" : o[3]).put("taille", ((Number) o[4]).longValue())
                                 .put("date", o[5] == null ? "" : f.format(o[5])));
@@ -147,7 +153,7 @@ public class EnteteFactureRessource {
         JSONObject c = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
         String partie = EnteteFacture.partie(c.optString("partie"));
         if (partie == null) {
-            return refus("Choisissez l'en-tête ou le pied de page.");
+            return refus("Choisissez l'en-tête, le pied de page ou la signature.");
         }
         byte[] image;
         try {
@@ -170,7 +176,8 @@ public class EnteteFactureRessource {
                     .setParameter(6, u.getLgUSERID()).executeUpdate();
             em.getTransaction().commit();
             return json(new JSONObject().put("success", true).put("hauteur", hauteur).put("msg",
-                    EnteteFacture.ENTETE.equals(partie) ? "En-tête enregistré." : "Pied de page enregistré."));
+                    EnteteFacture.ENTETE.equals(partie) ? "En-tête enregistré." : EnteteFacture.SIGNATURE.equals(partie)
+                            ? "Signature et cachet enregistrés." : "Pied de page enregistré."));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "en-tête enregistrer", e);
             if (odm.getEm().getTransaction().isActive()) {
@@ -206,7 +213,7 @@ public class EnteteFactureRessource {
         JSONObject c = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
         String partie = EnteteFacture.partie(c.optString("partie"));
         if (partie == null) {
-            return refus("Choisissez l'en-tête ou le pied de page.");
+            return refus("Choisissez l'en-tête, le pied de page ou la signature.");
         }
         int hauteur = EnteteFacture.hauteur(partie, c.has("hauteur") ? c.optInt("hauteur") : null);
         dataManager odm = new dataManager();
@@ -220,10 +227,15 @@ public class EnteteFactureRessource {
                     : em.createNativeQuery("DELETE FROM t_entete_facture WHERE partie = ?1").setParameter(1, partie)
                             .executeUpdate();
             em.getTransaction().commit();
-            String quoi = EnteteFacture.ENTETE.equals(partie) ? "l'en-tête" : "le pied de page";
-            return json(new JSONObject().put("success", n > 0).put("hauteur", hauteur).put("msg",
-                    n == 0 ? "Aucune image pour " + quoi + "." : hauteurSeule ? "Hauteur enregistrée."
-                            : "Image retirée : les factures reprennent " + quoi + " d'origine."));
+            boolean signature = EnteteFacture.SIGNATURE.equals(partie);
+            String quoi = EnteteFacture.ENTETE.equals(partie) ? "l'en-tête"
+                    : signature ? "la signature" : "le pied de page";
+            return json(
+                    new JSONObject().put("success", n > 0).put("hauteur", hauteur).put("msg",
+                            n == 0 ? "Aucune image pour " + quoi + "."
+                                    : hauteurSeule ? "Hauteur enregistrée." : signature
+                                            ? "Image retirée : les factures ne portent plus la signature."
+                                            : "Image retirée : les factures reprennent " + quoi + " d'origine."));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "en-tête mise à jour", e);
             if (odm.getEm().getTransaction().isActive()) {

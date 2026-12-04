@@ -48,6 +48,12 @@ async function appel(chemin, o) {
 
 (async () => {
   nettoyer();
+  /* un employe deja rattache au compte d'essai (laisse par un autre essai) est detache le temps du test, puis rattache
+     de nouveau : le test a besoin d'un compte sans employe, puis de son propre employe E2E-MOB */
+  const EMPLOYE_AVANT = q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', id, '''')), '') FROM t_employe WHERE lg_USER_ID = '" + ADMIN + "' AND matricule <> 'E2E-MOB'");
+  if (EMPLOYE_AVANT) { exec("UPDATE t_employe SET lg_USER_ID = NULL WHERE id IN (" + EMPLOYE_AVANT + ")"); }
+  /* plan du 03/12, point 21 : « Deconnecter tous » remet en attente les appareils de la base de travail ; remis comme avant a la fin */
+  const ACTIFS_AVANT = q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', id, '''')), '') FROM t_mobile_terminal WHERE statut = 'ACTIF'");
   const famille = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' AND int_CIP REGEXP '^[0-9]{7}$' ORDER BY lg_FAMILLE_ID LIMIT 1");
   const cip = q("SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '" + famille + "'");
   const imagesAvant = q("SELECT IFNULL(GROUP_CONCAT(lg_ID), '') FROM t_famille_image WHERE lg_FAMILLE_ID = '" + famille + "'");
@@ -63,8 +69,10 @@ async function appel(chemin, o) {
     ok('Connexion : appareil obligatoire', r.j.success === false, r.t);
     r = await appel('connexion', { method: 'POST', json: { login: ENV_E2E.LOGIN, motDePasse: 'e2etest', appareil: APPAREIL, nomAppareil: 'Téléphone essai' } });
     const jeton = r.j.jeton;
-    ok('Connexion : jeton signé délivré, téléphone enregistré', r.j.success === true && /^[\w-]+\.[\w-]+$/.test(jeton || '')
-      && q("SELECT CONCAT(statut, '|', nom) FROM t_mobile_terminal WHERE appareil = '" + APPAREIL + "' AND lg_USER_ID = '" + ADMIN + "'") === 'ACTIF|Téléphone essai', r.t.replace(jeton, '<jeton>'));
+    /* plan du 03/12, point 21 : un nouveau telephone se connecte, mais arrive en attente d'autorisation */
+    ok('Connexion : jeton signé délivré, téléphone enregistré en attente d’autorisation', r.j.success === true && /^[\w-]+\.[\w-]+$/.test(jeton || '')
+      && q("SELECT CONCAT(statut, '|', nom) FROM t_mobile_terminal WHERE appareil = '" + APPAREIL + "' AND lg_USER_ID = '" + ADMIN + "'") === 'EN_ATTENTE|Téléphone essai'
+      && r.j.appareil && r.j.appareil.statut === 'EN_ATTENTE' && r.j.appareil.autorise === false, r.t.replace(jeton, '<jeton>'));
     ok('Le jeton ne contient pas le mot de passe', !Buffer.from(jeton.split('.')[0], 'base64').toString().includes('e2etest'));
     ok('Clé de signature hors de t_parameters', q("SELECT COUNT(*) FROM t_parameters WHERE str_VALUE = (SELECT valeur FROM t_mobile_cle WHERE id = 'JETON')") === '0');
 
@@ -90,6 +98,14 @@ async function appel(chemin, o) {
     exec("INSERT INTO t_employe (id, matricule, nom, prenoms, statut, lg_USER_ID, created_at) VALUES (UUID(), 'E2E-MOB', 'ZZMOBILE', 'Essai', 'ACTIF', '" + ADMIN + "', NOW())");
     r = await appel('moi', { jeton });
     ok('Employé rattaché : pointage autorisé, QR exigé', r.j.droits.pointage === true && r.j.pointage.qr === true && r.j.employe.matricule === 'E2E-MOB', r.t);
+    /* plan du 03/12, point 21 : en attente d'autorisation, le pointage est refuse avant tout autre controle */
+    r = await appel('pointages', { method: 'POST', jeton, json: { sens: 'ENTREE' } });
+    ok('Téléphone en attente : pointage refusé, rien d’écrit', r.j.success === false && r.j.appareil === 'EN_ATTENTE' && /autorisation/.test(r.j.message)
+      && q("SELECT COUNT(*) FROM t_pointage p JOIN t_employe e ON e.id = p.employe_id WHERE e.matricule = 'E2E-MOB'") === '0', r.t);
+    /* autorisation (le bouton « Autoriser » de l'ecran est joue plus bas, pour la page mobile) */
+    exec("UPDATE t_mobile_terminal SET statut = 'ACTIF' WHERE appareil = '" + APPAREIL + "' AND lg_USER_ID = '" + ADMIN + "'");
+    r = await appel('moi', { jeton });
+    ok('Téléphone autorisé : moi le dit', r.j.appareil && r.j.appareil.autorise === true && r.j.appareil.statut === 'ACTIF', r.t);
     r = await appel('pointages', { method: 'POST', jeton, json: { sens: 'ENTREE' } });
     ok('QR exigé : sans code refusé', r.j.success === false && /QR/.test(r.j.message), r.t);
     r = await appel('pointages', { method: 'POST', jeton, json: { sens: 'ENTREE', code: 'AAAAAA' } });
@@ -183,7 +199,26 @@ async function appel(chemin, o) {
     await m.waitForSelector('#vConnexion:not([hidden])');
     await m.fill('[name=login]', ENV_E2E.LOGIN); await m.fill('[name=motDePasse]', 'e2etest'); await m.click('#fConnexion button');
     await m.waitForSelector('#vAccueil:not([hidden])', { timeout: 15000 });
+    /* plan du 03/12, point 21 : nouvel appareil en attente -> bandeau, boutons grises ; « Autoriser » a l'ecran RH -> pointage possible */
+    const attente = await m.evaluate(() => ({ bandeau: !document.getElementById('attenteAppareil').hidden, texte: document.getElementById('attenteAppareil').textContent,
+      grises: Array.from(document.querySelectorAll('#cPointage [data-sens]')).every((x) => x.disabled) }));
+    ok('Page mobile : nouvel appareil en attente, bandeau affiché, Entrée / Sortie grisés', attente.bandeau && /autorisation/.test(attente.texte) && attente.grises
+      && q("SELECT statut FROM t_mobile_terminal WHERE appareil = '" + APPAREIL2 + "'") === 'EN_ATTENTE', JSON.stringify(attente));
+    await p.evaluate(() => { Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].getStore().load(); });
+    await p.waitForTimeout(1500);
+    const titre = await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].title);
+    const tid2 = q("SELECT id FROM t_mobile_terminal WHERE appareil = '" + APPAREIL2 + "'");
+    const nomAppareil2 = q("SELECT COALESCE(nom, appareil) FROM t_mobile_terminal WHERE id = '" + tid2 + "'");
+    await p.click('#' + (await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].getId())) + ' tr:has-text("' + nomAppareil2 + '") .rh-bouton-autoriser');
+    await p.waitForTimeout(1500);
+    ok('Écran RH : « 1 en attente » dans le titre, bouton « Autoriser » : appareil autorisé, qui et quand gardés et affichés', /1 en attente/.test(titre)
+      && q("SELECT CONCAT(statut, '|', autorise_par, '|', autorise_le IS NOT NULL) FROM t_mobile_terminal WHERE id = '" + tid2 + "'") === 'ACTIF|' + ADMIN + '|1'
+      && await p.evaluate((n) => { const g = Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0]; const r = g.getStore().findRecord('appareil', n); return !!r && r.get('statut') === 'ACTIF' && !!r.get('autorisePar') && !/en attente/.test(g.title); }, nomAppareil2), titre);
+    await m.reload();
+    await m.waitForSelector('#vAccueil:not([hidden])', { timeout: 15000 });
     await m.waitForFunction(() => document.querySelectorAll('#lPointages li:not(.vide)').length > 0, null, { timeout: 10000 }).catch(() => {});
+    ok('Page mobile : appareil autorisé, bandeau retiré, Entrée / Sortie actifs', await m.evaluate(() => document.getElementById('attenteAppareil').hidden
+      && Array.from(document.querySelectorAll('#cPointage [data-sens]')).every((x) => !x.disabled)));
     const accueil = await m.evaluate(() => ({ qui: document.getElementById('qui').textContent, pointage: !document.getElementById('cPointage').hidden,
       photos: !document.getElementById('cPhotos').hidden, n: document.querySelectorAll('#lPointages li:not(.vide)').length,
       large: document.documentElement.scrollWidth <= window.innerWidth }));
@@ -214,6 +249,8 @@ async function appel(chemin, o) {
     await p.evaluate(async () => fetch('../api/v1/rh/mobile/deconnecter-tous', { method: 'POST' }));
     r = await appel('moi', { jeton });
     ok('« Déconnecter tous les téléphones » : ancien jeton refusé', r.statut === 401, r.statut);
+    ok('« Déconnecter tous les téléphones » : chaque appareil autorisé repasse en attente (à autoriser de nouveau)',
+      q("SELECT GROUP_CONCAT(statut ORDER BY appareil) FROM t_mobile_terminal WHERE appareil IN ('" + APPAREIL + "', '" + APPAREIL2 + "')") === 'EN_ATTENTE,EN_ATTENTE');
     await m.reload(); await m.waitForSelector('#vConnexion:not([hidden])', { timeout: 10000 });
     ok('Page mobile : retour à la connexion', true);
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
@@ -222,6 +259,8 @@ async function appel(chemin, o) {
   } finally {
     await b.close();
     nettoyer();
+    if (ACTIFS_AVANT) { exec("UPDATE t_mobile_terminal SET statut = 'ACTIF' WHERE id IN (" + ACTIFS_AVANT + ")"); }
+    if (EMPLOYE_AVANT) { exec("UPDATE t_employe SET lg_USER_ID = '" + ADMIN + "' WHERE id IN (" + EMPLOYE_AVANT + ")"); }
     PARAMS.forEach((k) => param(k, avant[k]));
     ok('Jeu d\'essai retiré (employé, pointages, téléphones, paramètres)', q("SELECT COUNT(*) FROM t_employe WHERE matricule = 'E2E-MOB'") === '0'
       && q("SELECT COUNT(*) FROM t_mobile_terminal WHERE appareil IN ('" + APPAREIL + "', '" + APPAREIL2 + "')") === '0', cleAvant);

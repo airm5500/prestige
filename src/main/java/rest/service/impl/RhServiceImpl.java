@@ -365,7 +365,9 @@ public class RhServiceImpl implements RhService {
                     .put("type", l[3]).put("debut", d.toString()).put("fin", f.toString()).put("demiJournee", t(l[6]))
                     .put("motif", t(l[7])).put("statut", l[8])
                     .put("demandeLe", t(l[9]).length() >= 16 ? t(l[9]).substring(0, 16) : t(l[9]))
-                    .put("demandePar", t(l[10])).put("decidePar", t(l[11])).put("jours", RegleRh.jours(d, f, t(l[6]))));
+                    .put("demandePar", t(l[10])).put("decidePar", t(l[11]))
+                    .put("decideLe", t(l[12]).length() >= 16 ? t(l[12]).substring(0, 16) : t(l[12]))
+                    .put("jours", RegleRh.jours(d, f, t(l[6]))));
         }
         return ok().put("data", a).put("total", a.length());
     }
@@ -441,6 +443,79 @@ public class RhServiceImpl implements RhService {
                 .setParameter(1, id).executeUpdate();
         return n == 0 ? refus(valideur ? "Absence introuvable." : "Seule une demande non décidée peut être supprimée.")
                 : ok().put("message", "Absence supprimée.");
+    }
+
+    /* ----------------------------------------- plan du 03/12, point 21 : demandes de l'application mobile */
+
+    /** Mon employé actif (rattaché au compte), sinon null. */
+    private String monEmploye(TUser u) {
+        return u == null ? null : premier("SELECT id FROM t_employe WHERE lg_USER_ID = ?1 AND statut = 'ACTIF'"
+                + " AND (dt_sortie IS NULL OR dt_sortie >= CURDATE())", u.getLgUSERID());
+    }
+
+    /** Fenêtre des demandes rendues à l'application : un an en arrière, un an en avant. */
+    static final int MES_DEMANDES_MOIS = 12;
+
+    @Override
+    public JSONObject mesDemandes(TUser u) {
+        String employe = monEmploye(u);
+        if (employe == null) {
+            return refus("Votre compte n'est rattaché à aucun employé actif : voyez le responsable RH.");
+        }
+        LocalDate auj = LocalDate.now();
+        JSONArray toutes = absences(auj.minusMonths(MES_DEMANDES_MOIS), auj.plusMonths(MES_DEMANDES_MOIS), employe,
+                null, null).getJSONArray("data");
+        JSONArray enCours = new JSONArray(), traitees = new JSONArray();
+        java.util.List<JSONObject> liste = new ArrayList<>();
+        for (int i = 0; i < toutes.length(); i++) {
+            liste.add(toutes.getJSONObject(i));
+        }
+        // les plus récentes d'abord : demandées le plus tard (en cours), décidées le plus tard (traitées)
+        liste.sort((a, b) -> b.optString("demandeLe").compareTo(a.optString("demandeLe")));
+        for (JSONObject o : liste) {
+            o.remove("employeId");
+            o.put("resultat", "VALIDE".equals(o.optString("statut")) ? "Validée"
+                    : "REFUSE".equals(o.optString("statut")) ? "Refusée" : "En attente");
+            ("DEMANDE".equals(o.optString("statut")) ? enCours : traitees).put(o);
+        }
+        java.util.List<JSONObject> t = new ArrayList<>();
+        for (int i = 0; i < traitees.length(); i++) {
+            t.add(traitees.getJSONObject(i));
+        }
+        t.sort((a, b) -> b.optString("decideLe").compareTo(a.optString("decideLe")));
+        return ok().put("enCours", enCours).put("traitees", new JSONArray(t))
+                .put("types", new JSONArray(RegleRh.TYPES_ABSENCE))
+                .put("demiJournees", new JSONArray(RegleRh.DEMI_JOURNEES));
+    }
+
+    @Override
+    public JSONObject demanderPourMoi(JSONObject s, TUser u) {
+        String employe = monEmploye(u);
+        if (employe == null) {
+            return refus("Votre compte n'est rattaché à aucun employé actif : voyez le responsable RH.");
+        }
+        // seuls ces champs sont lus : ni id (pas de modification), ni employeId (toujours le mien)
+        JSONObject saisie = new JSONObject().put("employeId", employe).put("type", s.optString("type", ""))
+                .put("debut", s.optString("debut", "")).put("fin", s.optString("fin", ""));
+        if (s.has("demiJournee") && !s.isNull("demiJournee")) {
+            saisie.put("demiJournee", s.optString("demiJournee"));
+        }
+        if (s.has("motif") && !s.isNull("motif")) {
+            saisie.put("motif", s.optString("motif"));
+        }
+        return enregistrerAbsence(saisie, u);
+    }
+
+    @Override
+    public JSONObject annulerMaDemande(String id, TUser u) {
+        String employe = monEmploye(u);
+        if (employe == null) {
+            return refus("Votre compte n'est rattaché à aucun employé actif : voyez le responsable RH.");
+        }
+        int n = em.createNativeQuery("DELETE FROM t_absence WHERE id = ?1 AND employe_id = ?2 AND statut = 'DEMANDE'")
+                .setParameter(1, id).setParameter(2, employe).executeUpdate();
+        return n == 0 ? refus("Seule une de vos demandes non encore décidée peut être retirée.")
+                : ok().put("message", "Demande retirée.");
     }
 
     @Override

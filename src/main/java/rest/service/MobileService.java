@@ -23,6 +23,15 @@ public interface MobileService {
 
     JSONObject moi(TUser user);
 
+    /** Même chose, avec l'état de l'appareil (plan du 03/12, point 21) : {enregistre, statut, autorise, message}. */
+    JSONObject moi(TUser user, String terminal);
+
+    /**
+     * Enregistre l'appareil de l'utilisateur (nouvel appareil : en attente d'autorisation), ou note son activité ;
+     * renvoie l'identifiant du terminal, null sans identifiant d'appareil.
+     */
+    String enregistrerAppareil(TUser user, String appareil, String nomAppareil, String adresse);
+
     JSONObject pointer(TUser user, String terminal, JSONObject saisie);
 
     JSONObject mesPointages(TUser user);

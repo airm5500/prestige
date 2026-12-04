@@ -4,6 +4,8 @@
  * En-tête des factures (plan du 14/11, point 2) : images d'en-tête et de pied de page de la pharmacie (scan du papier
  * à en-tête), imprimées sur chaque page des factures à la place des leurs. Sans image, les factures ne changent pas.
  * Aucune fenêtre : le retrait se confirme dans le bouton lui-même.
+ * Plan du 03/12, point 15 : troisième image, la signature et le cachet ensemble, posée en bas à droite de la dernière
+ * page seulement, sur toutes les factures.
  */
 var url_rest_entete_facture = '../api/v1/entete-facture/';
 
@@ -25,11 +27,14 @@ Ext.define('testextjs.view.facturation.EnteteFacture', {
                 html: '<div style="color:#555;line-height:1.5">Chargez le scan de votre papier à en-tête : '
                         + 'l\'image est posée en haut (ou en bas) de chaque page des factures, à la place de l\'en-tête '
                         + '(ou du pied) d\'origine, réduite sans déformation pour tenir dans la hauteur choisie. '
-                        + 'Les montants et les lignes de la facture ne changent pas. Sans image, la facture reste telle quelle.</div>'
+                        + 'Les montants et les lignes de la facture ne changent pas. Sans image, la facture reste telle quelle.<br>'
+                        + 'La signature et le cachet (une seule image, de préférence un PNG transparent) sont posés en bas à droite '
+                        + 'de la dernière page seulement.</div>'
             }, {
                 xtype: 'container', layout: {type: 'hbox', align: 'stretch'},
                 items: [me.panneau('ENTETE', 'En-tête (haut de page)'), {xtype: 'component', width: 14},
-                    me.panneau('PIED', 'Pied de page (bas de page)')]
+                    me.panneau('PIED', 'Pied de page (bas de page)'), {xtype: 'component', width: 14},
+                    me.panneau('SIGNATURE', 'Signature et cachet (dernière page)')]
             }, {
                 xtype: 'container', layout: 'hbox', margin: '10 0 0 0',
                 items: [{xtype: 'button', itemId: 'apercu', text: 'Aperçu sur une page d\'essai (PDF)', iconCls: 'printable',
@@ -77,26 +82,39 @@ Ext.define('testextjs.view.facturation.EnteteFacture', {
                 me.info = Ext.JSON.decode(response.responseText, true) || {};
                 me.afficher('ENTETE');
                 me.afficher('PIED');
+                me.afficher('SIGNATURE');
                 me.down('#droit').setText(me.info.peutModifier === false
                         ? '<span style="color:#b9770e">Consultation seule : la modification demande le droit « En-tête des factures ».</span>' : '');
             }
         });
     },
 
+    /** Clé de la partie dans la réponse « info » et dans ses bornes : entete, pied ou signature. */
+    cle: function (partie) {
+        return partie === 'ENTETE' ? 'entete' : (partie === 'SIGNATURE' ? 'signature' : 'pied');
+    },
+
     afficher: function (partie) {
-        var me = this, info = me.info || {}, b = info.bornes || {}, c = partie === 'ENTETE' ? info.entete : info.pied;
-        var droit = info.peutModifier !== false, entete = partie === 'ENTETE';
-        var min = entete ? b.enteteMin : b.piedMin, max = entete ? b.enteteMax : b.piedMax;
+        var me = this, info = me.info || {}, b = info.bornes || {}, k = me.cle(partie), c = info[k];
+        var droit = info.peutModifier !== false, entete = partie === 'ENTETE', signature = partie === 'SIGNATURE';
+        var min = b[k + 'Min'], max = b[k + 'Max'];
         var champ = me.down('#hauteur' + partie);
         champ.setMinValue(min);
         champ.setMaxValue(max);
-        champ.setValue(c ? c.hauteur : (entete ? b.enteteDefaut : b.piedDefaut));
+        champ.setValue(c ? c.hauteur : b[k + 'Defaut']);
         me.down('#bornes' + partie).setText('mm (de ' + min + ' à ' + max + ')');
         me.down('#enregistrer' + partie).setDisabled(!droit);
         me.remettre(me.down('#retirer' + partie));
         me.down('#retirer' + partie).setDisabled(!droit || !c);
         var h;
-        if (c) {
+        if (c && signature) {
+            h = '<div style="color:#555;margin-bottom:4px">Imprimée en bas à droite de la dernière page, sur ' + c.hauteur
+                    + ' mm de haut au plus (' + Ext.String.htmlEncode(c.nom || 'image') + ', ' + Math.round(c.taille / 1024)
+                    + ' Ko, le ' + c.date + ') :</div><img class="apercu-entete" style="max-width:100%;max-height:120px" src="'
+                    + url_rest_entete_facture + 'image?partie=' + partie + '&_dc=' + Date.now() + '">';
+        } else if (signature) {
+            h = '<div style="color:#555">Aucune image : les factures ne portent ni signature ni cachet ajoutés.</div>';
+        } else if (c) {
             h = '<div style="color:#555;margin-bottom:4px">Imprimé sur chaque page, sur ' + c.hauteur + ' mm'
                     + (entete ? ' en haut' : ' en bas') + ' (' + Ext.String.htmlEncode(c.nom || 'image') + ', ' + Math.round(c.taille / 1024)
                     + ' Ko, le ' + c.date + ') :</div><img class="apercu-entete" style="max-width:100%;max-height:120px" src="'
@@ -118,7 +136,7 @@ Ext.define('testextjs.view.facturation.EnteteFacture', {
             me.etat(partie, false, 'Hauteur hors bornes.');
             return;
         }
-        var actuel = partie === 'ENTETE' ? (me.info || {}).entete : (me.info || {}).pied;
+        var actuel = (me.info || {})[me.cle(partie)];
         if (!fichier) {
             if (actuel) {
                 me.poster(partie, 'hauteur', {partie: partie, hauteur: hauteur.getValue()});
@@ -197,6 +215,7 @@ Ext.define('testextjs.view.facturation.EnteteFacture', {
                 me.info = Ext.JSON.decode(response.responseText, true) || {};
                 me.afficher('ENTETE');
                 me.afficher('PIED');
+                me.afficher('SIGNATURE');
                 if (msg) {
                     me.etat(partie, ok, msg);
                 }

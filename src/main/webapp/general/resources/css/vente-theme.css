@@ -3055,7 +3055,7 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 
 /* L13 : pointage mobile (onglet RH) */
 .rh-bouton-ligne { cursor: pointer; font-weight: 600; padding: 2px 10px; border-radius: 10px; border: 1px solid; font-size: 11px; }
-.rh-bouton-retirer { color: #c0392b; border-color: #f1b8b0; background: #fdecea; } .rh-bouton-reactiver { color: #1e8449; border-color: #a9dfbf; background: #e9f7ef; }
+.rh-bouton-retirer { color: #c0392b; border-color: #f1b8b0; background: #fdecea; } .rh-bouton-reactiver { color: #1e8449; border-color: #a9dfbf; background: #e9f7ef; } .rh-bouton-autoriser { color: #1e8449; border-color: #a9dfbf; background: #e9f7ef; font-weight: 700; } /* plan du 03/12, point 21 */
 .rh-qr { text-align: center; }
 .rh-qr-image svg { width: 240px; height: 240px; display: block; margin: 0 auto; }
 .rh-qr-code { font: 700 28px/1.2 Consolas, monospace; letter-spacing: 6px; color: #1e3a5f; margin-top: 8px; }

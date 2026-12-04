@@ -50,10 +50,13 @@ const retirer = () => q(`DELETE FROM mobile_client_ref WHERE ref LIKE 'e2e-p78-%
       + ` VALUES ('${u}', '${l}', MD5('${m}'), 'E2E', 'POINTAGE', 'Vendeur', 'enable', '1', NOW(), 0)`);
     q(`INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED) VALUES ('${u}', '${ROLE_VENDEUR}', '${u}', NOW())`);
     q(`INSERT INTO t_employe (id, matricule, nom, prenoms, statut, lg_USER_ID, created_at) VALUES ('${e}', '${e}', '${nom}', 'Badge', 'ACTIF', '${u}', NOW())`);
+    /* plan du 03/12, point 21 : appareils deja autorises (l'autorisation elle-meme : test-pointage-mobile-autorisation-0312.js) */
+    q(`INSERT INTO t_mobile_terminal (id, lg_USER_ID, appareil, nom, statut, created_at) VALUES ('${u}-T', '${u}', 'e2e-app', 'e2e', 'ACTIF', NOW()), ('${u}-M', '${u}', '${l}', 'e2e', 'ACTIF', NOW())`);
   }
   const tailleJournal = fs.existsSync(JOURNAL) ? fs.statSync(JOURNAL).size : 0;
   const b = await ENV_E2E.lancer(chromium);
-  const appel = (p, m, u, c, h) => p.evaluate(async ([m, u, c, h]) => { const r = await fetch(u, { method: m, headers: Object.assign({ 'Content-Type': 'application/json' }, h || {}), body: c === undefined ? undefined : JSON.stringify(c) });
+  /* plan du 03/12, point 21 : l'application envoie l'identifiant de son appareil (X-Appareil), autorise par l'officine */
+  const appel = (p, m, u, c, h) => p.evaluate(async ([m, u, c, h]) => { const r = await fetch(u, { method: m, headers: Object.assign({ 'Content-Type': 'application/json', 'X-Appareil': 'e2e-app' }, h || {}), body: c === undefined ? undefined : JSON.stringify(c) });
     let j = null; try { j = await r.json(); } catch (e) { /* vide */ } return { status: r.status, j, cache: r.headers.get('cache-control') }; }, [m, u, c, h]);
   const secrets = [];
   try {
