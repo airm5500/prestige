@@ -175,9 +175,21 @@ const attendreChargement = (p) => p.waitForFunction(() => { const g = Ext.Compon
         ok(`${t} : plus d'une page sur 60 jours (pagination jouée)`, false, 'total ' + total);
       }
       const g1 = await lireGrille(p);
+      ok(`${t} : retour page 1, cases « Client » = liste`, g1.page.currentPage === 1 && g1.lignes.length > 0 && g1.lignes.every((x) => x.texte === x.donnee),
+        JSON.stringify({ page: g1.page.currentPage, lignes: g1.lignes.length, ecarts: g1.lignes.filter((x) => x.texte !== x.donnee).length }));
+    }
+    /* sur 60 jours la page 1 n'est pas forcement celle des ventes du jour : nom long relu sur la periode du jour */
+    await V.saisirPeriode(p, 'ventemanager #dtEnd', jour(0), jour(0));
+    await V.cliquer(p, 'ventemanager #rechercher');
+    await p.waitForTimeout(300);
+    await attendreChargement(p);
+    for (const [lg, ht] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+      await p.setViewportSize({ width: lg, height: ht });
+      await p.waitForTimeout(700);
+      const g1 = await lireGrille(p);
       const v2 = g1.lignes.find((x) => x.id === ventes[2].id);
-      ok(`${t} : retour page 1, V2 et son client relus, nom long coupé proprement`, g1.page.currentPage === 1 && !!v2 && v2.texte === ventes[2].base
-        && v2.ellipse === 'ellipsis' && (lg > 1366 || v2.coupe), v2 && JSON.stringify({ page: g1.page.currentPage, ellipse: v2.ellipse, coupe: v2.coupe }));
+      ok(`${lg}×${ht} : V2 et son client relus, nom long coupé proprement (points de suspension)`, !!v2 && v2.texte === ventes[2].base
+        && v2.ellipse === 'ellipsis' && v2.coupe, v2 ? JSON.stringify({ ellipse: v2.ellipse, coupe: v2.coupe }) : 'V2 absente');
       await p.screenshot({ path: (process.env.E2E_TMP || A.ENV_E2E.TMP) + `/ventes-terminees-client-${lg}.png` }).catch(() => {});
     }
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
