@@ -133,7 +133,13 @@ Ext.define('testextjs.view.stockmanagement.etiquette.action.addBis', {
                                             valueField: 'str_DESCRIPTION',
                                             pageSize: 20, //ajout la barre de pagination
                                             displayField: 'str_DESCRIPTION',
-                                            typeAhead: true,
+                                            /* retour du 04/12 : typeAhead completait le champ avec le premier article alors
+                                               que la liste en proposait plusieurs (il fallait effacer une fois pour revoir
+                                               les autres) ; comme pour la vente et la commande, le champ garde le texte
+                                               tape, le premier article est seulement surligne */
+                                            typeAhead: false,
+                                            autoSelect: true,
+                                            queryCaching: false,
                                             width: 600,
                                             flex: 3,
                                             minChars: 3,
