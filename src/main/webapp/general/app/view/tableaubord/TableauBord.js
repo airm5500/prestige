@@ -21,6 +21,32 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     statics: {
         /** Date forcee (tests) : AAAA-MM-JJ ; vide = aujourd'hui. */
         dateForcee: '',
+        /**
+         * Plan du 04/12, point 8 : largeurs (en colonnes, sur 12) des cartes dans l'ordre d'affichage -> largeurs sans
+         * zone vide. Une carte qui ne tient pas dans le reste de la ligne passe a la suivante et la derniere carte de la
+         * ligne s'elargit jusqu'au bord droit ; de meme pour la derniere ligne. Fonction pure (test de coherence).
+         */
+        comblerLargeurs: function (initiales) {
+            var largeurs = [], reste = 12, derniere = -1, i, n;
+            for (i = 0; i < initiales.length; i++) {
+                n = Math.max(1, Math.min(12, parseInt(initiales[i], 10) || 12));
+                if (n > reste && derniere >= 0) {
+                    largeurs[derniere] += reste;
+                    reste = 12;
+                }
+                largeurs.push(n);
+                reste -= n;
+                derniere = i;
+                if (reste === 0) {
+                    reste = 12;
+                    derniere = -1;
+                }
+            }
+            if (derniere >= 0) {
+                largeurs[derniere] += reste;
+            }
+            return largeurs;
+        },
         PREFERENCE: 'tableau-bord',
         MOIS: ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'],
         /** Tuiles : id, titre, icone, couleur. */
@@ -49,7 +75,8 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             {id: 'topmois', titre: 'Top 5 des ventes du mois', ico: 'fa-trophy', t: 't-bleu', l: 'l6'},
             /* Plan du 19/11, point 13 : produits qui apportent le plus de marge (memes chiffres que Marges > Analyse) */
             {id: 'topmarges', titre: 'Top 10 des marges du mois', ico: 'fa-coins', t: 't-vert', l: 'l6'},
-            {id: 'grossistes', titre: 'Achats par grossiste (mois)', ico: 'fa-truck-fast', t: 't-violet', l: 'l6'},
+            /* Plan du 04/12, point 8 : reduite (l6 -> l4) pour que les deux « Top 5 » du jour soient a cote d'elle */
+            {id: 'grossistes', titre: 'Achats par grossiste (mois)', ico: 'fa-truck-fast', t: 't-violet', l: 'l4'},
             {id: 'topca', titre: 'Top 5 du chiffre d\'affaires (jour)', ico: 'fa-chart-column', t: 't-vert', l: 'l4'},
             {id: 'topqte', titre: 'Top 5 des quantités vendues (jour)', ico: 'fa-arrow-down-wide-short', t: 't-cyan', l: 'l4'},
             {id: 'tva', titre: 'Ventes par taux de TVA (mois)', ico: 'fa-chart-pie', t: 't-rose', l: 'l4'},
@@ -303,6 +330,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             }
             var el = document.createElement('div');
             el.className = 'tb-carte ' + d.t + ' ' + d.l;
+            el.setAttribute('data-l', d.l);
             el.setAttribute('draggable', 'true');
             el.setAttribute('data-id', id);
             el.setAttribute('data-nom', d.titre);
@@ -318,9 +346,32 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             }
         });
         me.majRetires();
+        me.comblerGrille();
         me.brancherGlisser();
         me.chargerTuiles();
     },
+
+    /**
+     * Plan du 04/12, point 8 : aucune zone vide dans la grille des cartes (12 colonnes). Chaque carte garde sa largeur
+     * (data-l) ; quand la suivante ne tient pas dans le reste de la ligne, ou en fin de grille, la derniere carte de la
+     * ligne s'elargit jusqu'au bord droit. Recalcule a la construction, apres un deplacement et apres un retrait.
+     */
+    comblerGrille: function () {
+        var zc = this.q('[data-tb="cartes"]');
+        if (!zc) {
+            return;
+        }
+        var cartes = Ext.Array.filter(Ext.Array.slice(zc.children), function (el) {
+            return el.hasAttribute('data-l');
+        });
+        var largeurs = testextjs.view.tableaubord.TableauBord.comblerLargeurs(Ext.Array.map(cartes, function (el) {
+            return parseInt(el.getAttribute('data-l').replace('l', ''), 10);
+        }));
+        Ext.each(cartes, function (el, i) {
+            el.className = el.className.replace(/(^|\s)l\d+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim() + ' l' + largeurs[i];
+        });
+    },
+
 
     /* ------------------------------------------------------------------ tuiles */
 
@@ -1750,6 +1801,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     });
                     if (src) {
                         src = null;
+                        me.comblerGrille();
                         me.memoriserOrdre();
                         me.tracerCourbe();
                     }
@@ -1870,6 +1922,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 me.prefs.retires = Ext.Array.unique((me.prefs.retires || []).concat([id]));
                 el.parentNode.removeChild(el);
                 me.majRetires();
+                me.comblerGrille();
                 me.enregistrerPreferences();
                 return;
             }
