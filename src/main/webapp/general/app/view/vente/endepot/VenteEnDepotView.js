@@ -54,7 +54,7 @@ Ext.define('testextjs.view.vente.endepot.VenteEnDepotView', {
             xtype: 'textfield',
             itemId: 'preventeSearchField',
             /* demande du 28/10 (point 3) : zone de scan mise en avant (icone code-barres, consigne explicite) */
-            emptyText: 'Scanner le ticket ou saisir le n°',
+            emptyText: 'Scanner le ticket ou saisir le n° (F3)', /* retour du 05/12 : raccourci affiche */
             cls: 'vp-recherche-vente',
             width: 300,
             enableKeyEvents: true,

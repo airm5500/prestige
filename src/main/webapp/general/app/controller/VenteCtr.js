@@ -738,7 +738,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     },
 
                     'doventemanager': {
-                        render: this.onReady
+                        render: this.onReady,
+                        /* retour du 05/12 : Entree, curseur perdu (PrestigeScanVente) */
+                        curseurperdu: this.onCurseurPerdu
                     }, 'doventemanager #user': {
                         select: this.onUserSelect,
                         blur: this.verifierVendeur
@@ -1875,6 +1877,35 @@ Ext.define('testextjs.controller.VenteCtr', {
         } catch (e) {
             return false;
         }
+    },
+    /*
+     * Retour du 05/12 : Entree alors que le curseur n'est dans aucun champ et qu'aucune fenetre n'est ouverte (detecte
+     * par PrestigeScanVente, correctifs-affichage.js) : le curseur revient dans « Produit ». Si une douchette a tape un
+     * code dans le vide juste avant, il y est pose et suit le chemin d'Entree dans « Produit » (meme traitement qu'un
+     * scan au bon endroit : article ajoute, code inconnu signale, etiquette GS1...).
+     */
+    onCurseurPerdu: function (vue, code) {
+        const me = this;
+        const combo = me.getVnoproduitCombo ? me.getVnoproduitCombo() : null;
+        if (!combo || combo.destroyed || !combo.isVisible(true)) {
+            return;
+        }
+        if (!code) {
+            combo.focus(false, 10);
+            return;
+        }
+        combo.focus(false);
+        combo.setRawValue(code);
+        const entree = {
+            ENTER: Ext.EventObject.ENTER,
+            getKey: function () {
+                return Ext.EventObject.ENTER;
+            },
+            stopEvent: Ext.emptyFn,
+            preventDefault: Ext.emptyFn,
+            stopPropagation: Ext.emptyFn
+        };
+        me.onProduitSpecialKey(combo, entree);
     },
     onProduitSpecialKey: function (combo, e) {
         const me = this;

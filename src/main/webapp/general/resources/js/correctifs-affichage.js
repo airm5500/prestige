@@ -2083,9 +2083,33 @@ window.PrestigeReferenceVente = {
  */
 window.PrestigeScanVente = {
     DELAI: 50,
+    /* Retour du 05/12 : longueur minimale d'une rafale de douchette prise pour un code article (CIP 7, EAN 13...) */
+    LONGUEUR_ARTICLE: 6,
+    /*
+     * Retour du 05/12 : le curseur est « perdu » s'il n'est dans aucun element (fond de la page) et qu'aucune fenetre
+     * (boite de message, fenetre ExtJS, voile modal, choix « quitter la vente ») n'est ouverte : dans ces cas, Entree
+     * appartient a la fenetre.
+     */
+    curseurPerdu: function () {
+        'use strict';
+        var a = document.activeElement;
+        if (a && a !== document.body && a !== document.documentElement) {
+            return false;
+        }
+        if (window.Ext && Ext.ComponentQuery.query('window{isVisible()}').length > 0) {
+            return false;
+        }
+        var voiles = document.querySelectorAll('.x-mask, #psv-choix-attente');
+        for (var i = 0; i < voiles.length; i++) {
+            if (voiles[i].offsetWidth > 0 && voiles[i].offsetHeight > 0 && getComputedStyle(voiles[i]).visibility !== 'hidden') {
+                return false;
+            }
+        }
+        return true;
+    },
     installer: function (vue) {
         'use strict';
-        var rafale = '', dernier = 0, cible = null, valeurAvant = null;
+        var rafale = '', dernier = 0, cible = null, valeurAvant = null, repetition = false;
         var handler = function (e) {
             if (!vue || vue.destroyed || !vue.isVisible(true)) {
                 return;
@@ -2093,9 +2117,25 @@ window.PrestigeScanVente = {
             var champ = vue.down('#preventeSearchField'), saisie = champ && champ.inputEl ? champ.inputEl.dom : null;
             var maintenant = Date.now();
             if (e.key === 'Enter') {
+                /* Retour du 05/12 : Entree tenue apres un retour du curseur : les repetitions sont avalees jusqu'au
+                 * relachement (sinon elles tombent dans « Produit » vide et demandent le net) */
+                if (repetition && e.repeat) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
                 var texte = rafale, rapide = texte.length >= 11 && maintenant - dernier < 200;
+                var douchette = texte.length >= this.LONGUEUR_ARTICLE && maintenant - dernier < 200;
                 rafale = '';
                 if (!rapide || !window.PrestigeReferenceVente.estScan(texte) || document.activeElement === saisie) {
+                    /* pas un ticket de vente : si le curseur est perdu, Entree le ramene dans « Produit » ; une rafale
+                     * de douchette arrivee dans le vide y est reprise comme un scan dans « Produit » */
+                    if (!e.repeat && this.curseurPerdu()) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        repetition = true;
+                        vue.fireEvent('curseurperdu', vue, douchette ? texte : null);
+                    }
                     return;
                 }
                 e.preventDefault();
@@ -2116,12 +2156,44 @@ window.PrestigeScanVente = {
                 dernier = maintenant;
             }
         }.bind(this);
+        var relache = function (e) {
+            if (e.key === 'Enter') {
+                repetition = false;
+            }
+        };
         document.addEventListener('keydown', handler, true);
+        document.addEventListener('keyup', relache, true);
         return function () {
             document.removeEventListener('keydown', handler, true);
+            document.removeEventListener('keyup', relache, true);
         };
     }
 };
+
+/*
+ * Retour du 05/12 : raccourci clavier affiche dans un bouton (etiquette grise a droite du texte). Le bouton declare
+ * « raccourci: 'F2' » et appelle PrestigeRaccourci.poser au rendu ; l'etiquette est un attribut de l'element du texte,
+ * dessine par la feuille de style : elle reste quand le texte du bouton change (setText) et n'entre pas dans getText().
+ */
+window.PrestigeRaccourci = {
+    poser: function (bouton) {
+        'use strict';
+        if (bouton && bouton.raccourci && bouton.btnInnerEl) {
+            bouton.btnInnerEl.dom.setAttribute('data-raccourci', bouton.raccourci);
+            bouton.addCls('vp-raccourci');
+        }
+    }
+};
+(function () {
+    'use strict';
+    var css = '.vp-raccourci .x-btn-inner[data-raccourci]::after{content:attr(data-raccourci);display:inline-block;margin-left:8px;'
+            + 'padding:0 5px;border:1px solid currentColor;border-radius:3px;font-size:10px;font-weight:normal;line-height:14px;'
+            + 'opacity:.75;vertical-align:middle;letter-spacing:0;text-transform:none}';
+    var style = document.createElement('style');
+    style.setAttribute('data-origine', 'raccourcis-boutons-0512');
+    style.appendChild(document.createTextNode(css));
+    (document.head || document.documentElement).appendChild(style);
+}());
 
 /*
  * Demande du 28/10 (point 10) : a l'affichage, « VNO » devient « Comptant » et « VO » devient « Assurance » (Ventes

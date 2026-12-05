@@ -1441,6 +1441,8 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                             itemId: 'tmOuvrir',
                                                             text: 'Monnaie manquante\u2026',
                                                             tooltip: 'La monnaie manque : garder le reste en ticket monnaie (raccourci : F7)',
+                                                            raccourci: 'F7', /* retour du 05/12 : raccourci affiche dans le bouton */
+                                                            listeners: {afterrender: function (b) { window.PrestigeRaccourci.poser(b); }},
                                                             cls: 'vp-btn-extra',
                                                             height: 28
                                                         },
@@ -1543,11 +1545,17 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     iconCls: 'ic7 ic7-terminer', /* plan du 21/11, point 7.1 */
                                                     scope: this,
                                                     height: 42,
-                                                    cls: 'btn-primary'
+                                                    cls: 'btn-primary',
+                                                    /* retour du 05/12 : raccourci affiche dans le bouton */
+                                                    raccourci: 'Entrée',
+                                                    tooltip: 'Raccourci : Entrée dans « Montant reçu »',
+                                                    listeners: {afterrender: function (b) { window.PrestigeRaccourci.poser(b); }}
                                                 }, {
                                                     text: 'CLOTURER LA PRE-VENTE',
                                                     itemId: 'btnClosePrevente',
                                                     tooltip: 'Raccourci : F2', /* plan du 29/11, point 10 */
+                                                    raccourci: 'F2', /* retour du 05/12 */
+                                                    listeners: {afterrender: function (b) { window.PrestigeRaccourci.poser(b); }},
                                                     //cls: 'btn-prevente',
                                                     hidden: true,
                                                     height: 42,
@@ -1578,7 +1586,11 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     iconCls: 'ic7 ic7-afficheur', /* plan du 21/11, point 7.1 (retour du 22/11 : icones restantes) */
                                                     scope: this,
                                                     height: 38,
-                                                    cls: 'btn-primarya'
+                                                    cls: 'btn-primarya',
+                                                    /* retour du 05/12 : raccourci affiche dans le bouton */
+                                                    raccourci: 'Entrée',
+                                                    tooltip: 'Raccourci : Entrée dans « Produit » vide',
+                                                    listeners: {afterrender: function (b) { window.PrestigeRaccourci.poser(b); }}
 
                                                 },
                                                 {
