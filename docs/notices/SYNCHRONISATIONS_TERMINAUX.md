@@ -79,8 +79,8 @@ L'opération de A est donc enregistrée dans B : vente, stock, caisse et retour 
    - en tête, l'identifiant de l'officine.
 
    Lecture seule.
-5. **Âge maximal d'une opération en file** : paramètre `KEY_SYNCHRO_AGE_MAX_HEURES`. À 0 (valeur livrée), aucune
-   limite et rien ne change. Au-dessus de 0, une opération dont `X-Saisie-Le` est plus ancienne est refusée (409,
+5. **Âge maximal d'une opération en file** : paramètre `KEY_SYNCHRO_AGE_MAX_HEURES`, **72 h par défaut** (V8.3.0,
+   décision du 05/12 ; V8.2.9 l'avait livré à 0). À 0, aucune limite. Au-dessus de 0, une opération dont `X-Saisie-Le` est plus ancienne est refusée (409,
    code `TROP_ANCIENNE`, rien d'écrit). Le pointage garde sa propre limite de 72 h.
 
 ### Questions ouvertes (posées à l'utilisateur, recommandation en gras)
@@ -88,7 +88,8 @@ L'opération de A est donc enregistrée dans B : vente, stock, caisse et retour 
 - Opération de A arrivée à B : **refus simple, le téléphone la garde et la renvoie à A**. Il faudrait sinon que B
   stocke une opération de A et la transmette, alors que les serveurs ne se parlent pas. Le refus est tout de même
   journalisé à B.
-- Limite d'âge d'une opération en file : livrée à 0 (aucune limite). **Recommandation : 72 h, comme le pointage.**
+- Limite d'âge d'une opération en file : **décidé le 05/12 : 72 h par défaut** (V8.3.0), réglable dans « Gestion des
+  paramétrages » (0 : aucune limite).
   Une vente saisie il y a plusieurs jours tomberait sur une caisse et un stock déjà clôturés.
 
 ## 3. Plan en lots
@@ -141,5 +142,26 @@ la migration échouait. Corrigé avant le premier commit.
 ### Reste à décider (utilisateur)
 
 - Opération de A arrivée à B : refus simple (fait), ou la garder à B pour A ?
-- Âge maximal : livré à 0 ; recommandation 72 h.
+- Âge maximal : **décidé le 05/12, 72 h par défaut** (voir § 5).
 - Réponse de l'équipe mobile aux questions de `SYNCHRONISATIONS_TERMINAUX_EQUIPE_MOBILE.md`.
+
+## 5. Âge maximal à 72 h par défaut (05/12/2026)
+
+Demande de l'utilisateur : 72 h par défaut plutôt que 24 h. Une opération refusée pour son âge sort de la file du
+terminal et doit être ressaisie ; 72 h couvrent une fin de semaine, un pont ou une coupure d'un jour.
+
+- `V8.3.0__synchro_age_max_72h.sql` : la valeur livrée (0) devient 72 ; une autre valeur déjà réglée est gardée.
+- `SynchroTerminalRegles.ageMax` : paramètre absent, vide, illisible ou négatif : 72 ; 0 réglé exprès : aucune limite.
+- Réglage : écran « Gestion des paramétrages », clé `KEY_SYNCHRO_AGE_MAX_HEURES` (saisie au crayon). Relu à chaque
+  envoi, sans redéploiement.
+
+| Test | Ancien code | Nouveau code |
+|---|---|---|
+| `SynchroTerminalReglesTest` (+ `ageMaximalLuDuParametre` : 5 000 valeurs tirées, absent, vide, négatif, décimal, 71 / 72 / 73 h) | ne compile pas | 8/8 |
+| `synchro/test-synchro-terminaux-routes.js` (+ 72 h en base, 73 h refusée sans rien écrire, 71 h reçue) | 26/27 : valeur en base « 0 » | 27/27 |
+| `synchro/test-synchro-terminaux-ecran.js` (+ en-tête « 72 h » = base) | — | 29/29 |
+| `synchro/test-synchro-terminaux-annonce.js` | — | 20/20 |
+| Non-régression `retours/test-mobile-h4-client-ref.js` | — | 15/15 |
+
+L'âge maximal apparaît en base, dans la route du menu, dans l'en-tête de l'écran et dans le message du refus
+(« plus de 72 heures ») : comparés par les tests d'écran et des routes.

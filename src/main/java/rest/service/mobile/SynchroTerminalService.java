@@ -91,16 +91,10 @@ public class SynchroTerminalService {
         }
     }
 
-    /** KEY_SYNCHRO_AGE_MAX_HEURES ; 0 (aucune limite) si absent ou invalide. */
+    /** KEY_SYNCHRO_AGE_MAX_HEURES ; 72 h si absent ou invalide, 0 (aucune limite) seulement s'il est regle a 0. */
     @TransactionAttribute(TransactionAttributeType.SUPPORTS)
     public int ageMaxHeures() {
-        String v = parametre(PARAM_AGE_MAX);
-        try {
-            int n = v == null ? 0 : Integer.parseInt(v.trim());
-            return Math.max(n, 0);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return SynchroTerminalRegles.ageMax(parametre(PARAM_AGE_MAX));
     }
 
     /**

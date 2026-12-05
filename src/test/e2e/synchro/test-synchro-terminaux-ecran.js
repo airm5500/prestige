@@ -7,6 +7,7 @@
  * Vrai chemin de l'écran : connexion, volet du menu, MENU PHARMACIEN > « Synchronisations des terminaux ».
  * Contrôles :
  *  - en-tête : identifiant de l'officine = KEY_OFFICINE_IDENTIFIANT, opérations en attente = somme en base ;
+ *    âge maximal affiché = KEY_SYNCHRO_AGE_MAX_HEURES (72 h par défaut depuis V8.3.0) ;
  *  - filtre « Appareil » choisi dans la liste : total de la pagination = lignes en base pour cet appareil ;
  *    compteurs Reçues / Déjà reçues / Refusées = base ;
  *  - rapprochement ligne par ligne : page 1 = 50 premières lignes en base (plus récentes d'abord), page 2 = les 7
@@ -29,6 +30,7 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
 const qs = (s, d) => { try { return q(s); } catch (e) { return d; } };
 const USER = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
 const OFFICINE = qs("SELECT COALESCE((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_OFFICINE_IDENTIFIANT'), '')", '');
+const AGE_MAX = qs("SELECT COALESCE((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_SYNCHRO_AGE_MAX_HEURES'), '')", '');
 const [PID, PU] = q("SELECT CONCAT(f.lg_FAMILLE_ID, ':', f.int_PRICE) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
   + " WHERE f.str_STATUT = 'enable' AND f.int_PRICE BETWEEN 500 AND 20000 AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND COALESCE(f.lg_FAMILLE_PARENT_ID, '') = ''"
   + " AND f.bool_ACCOUNT = 1 AND s.int_NUMBER_AVAILABLE >= 20 ORDER BY f.str_NAME LIMIT 1").split(':');
@@ -93,6 +95,8 @@ const dbLignes = (filtre) => qs("SELECT CONCAT_WS('|', id, resultat, IFNULL(code
     const attenteBase = qs('SELECT COALESCE(SUM(en_attente), 0) FROM t_synchro_terminal_etat', '?');
     ok('En-tête : identifiant de l\'officine = base, en attente = somme en base (' + attenteBase + ')', entete.indexOf(OFFICINE) >= 0 && OFFICINE.length === 32
       && new RegExp('en attente annoncées : ' + attenteBase + '\\b').test(entete), entete);
+    ok('En-tête : âge maximal affiché = base (' + AGE_MAX + ' h), 72 h livré par défaut', AGE_MAX === '72'
+      && new RegExp('opération en file : ' + (Number(AGE_MAX) > 0 ? AGE_MAX + ' h' : 'aucune limite')).test(entete), entete);
 
     await vues.choisir(p, 'synchroterminaux #sytAppareil', POSTE + ' (' + APPAREIL + ')');
     await p.waitForTimeout(300);

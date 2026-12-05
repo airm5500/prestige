@@ -72,6 +72,36 @@ class SynchroTerminalReglesTest {
         assertNull(SynchroTerminalRegles.refus("a", "a", MAINTENANT.minusYears(2), 0, MAINTENANT));
     }
 
+    /** Demande du 05/12 : 72 h par defaut ; 0 reste « aucune limite » quand on le regle expres. */
+    @Test
+    void ageMaximalLuDuParametre() {
+        assertEquals(72, SynchroTerminalRegles.AGE_MAX_DEFAUT_HEURES);
+        assertEquals(72, SynchroTerminalRegles.ageMax(null), "parametre absent");
+        assertEquals(72, SynchroTerminalRegles.ageMax(""), "vide");
+        assertEquals(72, SynchroTerminalRegles.ageMax("  "), "blanc");
+        assertEquals(72, SynchroTerminalRegles.ageMax("trois jours"), "illisible");
+        assertEquals(72, SynchroTerminalRegles.ageMax("-5"), "negatif");
+        assertEquals(72, SynchroTerminalRegles.ageMax("1.5"), "decimal");
+        assertEquals(0, SynchroTerminalRegles.ageMax("0"), "0 regle expres : aucune limite");
+        assertEquals(1, SynchroTerminalRegles.ageMax("1"));
+        assertEquals(24, SynchroTerminalRegles.ageMax(" 24 "));
+        assertEquals(72, SynchroTerminalRegles.ageMax("72"));
+        assertEquals(720, SynchroTerminalRegles.ageMax("720"));
+        // par defaut : 71 h acceptee, 73 h refusee
+        int defaut = SynchroTerminalRegles.ageMax(null);
+        assertNull(SynchroTerminalRegles.refus("a", "a", MAINTENANT.minusHours(71), defaut, MAINTENANT));
+        assertNull(SynchroTerminalRegles.refus("a", "a", MAINTENANT.minusHours(72), defaut, MAINTENANT));
+        assertEquals(SynchroTerminalRegles.CODE_TROP_ANCIENNE,
+                SynchroTerminalRegles.refus("a", "a", MAINTENANT.minusHours(73), defaut, MAINTENANT));
+        // tirage : toute valeur entiere positive ou nulle est lue telle quelle, tout le reste donne 72
+        Random r = new Random(72L);
+        for (int i = 0; i < 5_000; i++) {
+            int n = r.nextInt(2000) - 1000;
+            int attendu = n >= 0 ? n : 72;
+            assertEquals(attendu, SynchroTerminalRegles.ageMax(String.valueOf(n)), String.valueOf(n));
+        }
+    }
+
     @Test
     void heureDeSaisie() {
         ZoneId z = ZoneId.of("Africa/Abidjan");
