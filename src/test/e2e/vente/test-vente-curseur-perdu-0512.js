@@ -24,6 +24,10 @@
  *     affiche = base = reglement ;
  * 13. vente en depot : curseur perdu + Entree -> « Produit » ; code scanne curseur perdu = meme reponse qu'un scan dans
  *     « Produit » ;
+ * 13b. vente en depot, ajout reel : depot d'essai choisi a la souris en haut de l'ecran ; CIP scanne curseur perdu
+ *     (vente creee sur ce depot, ecran = base), temoin scanne dans « Produit », premier CIP rescanne curseur perdu
+ *     (quantite 2) ; validation : un reglement, net affiche = base = reglement ; stock du depot - 2 et - 1, stock de
+ *     l'officine inchange ;
  *  aucune erreur JavaScript. Jeu d'essai retire.
  *   MODE=simple BASE=http://localhost:11090/prestige PAYARA_DOMAINE=domain4 node src/test/e2e/vente/test-vente-curseur-perdu-0512.js
  */
@@ -43,6 +47,12 @@ const dansProduit = (p, ecran) => p.evaluate((s) => { const f = Ext.ComponentQue
   (ecran || 'doventemanager') + ' #contenu [xtype=fieldcontainer] #produit');
 const lignesBase = (id) => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x', int_QUANTITY) ORDER BY lg_FAMILLE_ID), '') FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '${id}'`);
 const stock = (id) => Number(q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '${id}' AND lg_EMPLACEMENT_ID = '1'`));
+const DEPOT = 'E2E-CPD-DEPOT', NOM_DEPOT = 'DEPOT E2E CURSEUR';
+const stockDepot = (id) => Number(q(`SELECT IFNULL(SUM(int_NUMBER_AVAILABLE), 0) FROM t_famille_stock WHERE lg_FAMILLE_ID = '${id}' AND lg_EMPLACEMENT_ID = '${DEPOT}'`));
+function nettoyerDepot() {
+  C.exec(`DELETE FROM hmvtproduit WHERE lg_EMPLACEMENT_ID = '${DEPOT}'; DELETE FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${DEPOT}';`
+    + ` DELETE FROM reference WHERE emplacement_id = '${DEPOT}'; DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '${DEPOT}';`);
+}
 
 /* journal des appels et des fenetres, remis a zero a chaque cas */
 async function espion(p) {
@@ -100,10 +110,18 @@ const etiquette = (p, requete) => p.evaluate((r) => {
 (async () => {
   let sess;
   try {
+    nettoyerDepot();
     C.ouvrirCaisse();
     const P = [0, 1, 2, 3].map((i) => L.produitSimple(120 + i));
     const cips = P.map((x) => L.cip(x));
     ok('Précondition : quatre produits distincts à CIP unique', new Set(P.map((x) => x.id)).size === 4 && cips.every(Boolean), cips.join(','));
+    /* depot d'extension d'essai : stocks differents d'un article a l'autre */
+    const compte = q('SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client LIMIT 1');
+    C.exec("INSERT INTO t_emplacement (lg_EMPLACEMENT_ID, lg_COMPTE_CLIENT_ID, str_NAME, str_DESCRIPTION, str_LOCALITE, str_FIRST_NAME, str_LAST_NAME,"
+      + ` str_PHONE, dt_CREATED, dt_UPDATED, str_STATUT, lg_TYPEDEPOT_ID, bool_SAME_LOCATION) VALUES ('${DEPOT}', '${compte}', '${NOM_DEPOT}',`
+      + " 'E2E', 'E2E', 'E2E', 'E2E', '0000000000', NOW(), NOW(), 'enable', '2', 0)");
+    [[P[3], 30], [P[0], 17]].forEach(([x, n], i) => C.exec("INSERT INTO t_famille_stock (lg_FAMILLE_STOCK_ID, lg_FAMILLE_ID, int_NUMBER, int_NUMBER_AVAILABLE, dt_CREATED,"
+      + ` dt_UPDATED, lg_EMPLACEMENT_ID, str_STATUT, int_UG, VERSION) VALUES ('${DEPOT}-${i}', '${x.id}', ${n}, ${n}, NOW(), NOW(), '${DEPOT}', 'enable', 0, 0)`));
     const MODE = process.env.MODE || 'mieux';
     C.parametre('VENTE_EFFET_CHARGEMENT', MODE);
     console.log('VENTE_EFFET_CHARGEMENT = ' + MODE);
@@ -179,6 +197,10 @@ const etiquette = (p, requete) => p.evaluate((r) => {
     const attendu5 = [P[0].id + 'x1', P[1].id + 'x1'].sort().join(',');
     ok('5. Second CIP scanné curseur perdu : ajouté à la même vente (2 lignes)', (await L.venteCourante(p)) === id && lignesBase(id) === attendu5, lignesBase(id));
 
+    /* sans vente aux cas 4-5 (ancien code), les cas 6 a 12 n'ont pas de sens : constat en echec, on va jusqu'au depot */
+    if (!id) {
+      ok('6-12. Non joués : aucune vente créée aux cas 4-5', false);
+    } else {
     /* ---- 6. code inconnu ---- */
     await lireVu(p);
     await taper(p, L.CHAMP_PRODUIT, '');
@@ -212,6 +234,8 @@ const etiquette = (p, requete) => p.evaluate((r) => {
     /* ---- 8. Entree dans la grille ---- */
     const r8 = await p.evaluate((g) => { const grille = Ext.ComponentQuery.query(g)[0]; const col = grille.headerCt.getGridColumns().find((c) => c.dataIndex === 'intQUANTITY');
       const n = grille.getView().getNode(0); const cel = n && n.querySelector('.x-grid-cell-' + col.id); const r = cel.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, GRILLE);
+    /* ligne visee relevee AVANT la modification : la grille peut se retrier apres l'enregistrement */
+    const premiere = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getAt(0).get('lgFAMILLEID'), GRILLE);
     await p.mouse.click(r8[0], r8[1]);
     await p.waitForTimeout(600);
     await p.keyboard.press('Control+A');
@@ -220,8 +244,8 @@ const etiquette = (p, requete) => p.evaluate((r) => {
     await p.keyboard.press('Enter');
     await maj;
     await p.waitForTimeout(2000);
-    const premiere = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getAt(0).get('lgFAMILLEID'), GRILLE);
-    ok('8. Entrée dans la grille : la ligne prend la quantité 3 (écran = base)', lignesBase(id).includes(premiere + 'x3'), lignesBase(id));
+    const ecran8 = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getRange().map((r) => r.get('lgFAMILLEID') + 'x' + r.get('intQUANTITY')).sort().join(','), GRILLE);
+    ok('8. Entrée dans la grille : la ligne prend la quantité 3 (écran = base)', lignesBase(id).split(',').includes(premiere + 'x3') && ecran8 === lignesBase(id), `${premiere} base ${lignesBase(id)} écran ${ecran8}`);
     if (await vues.texteMessage(p)) { await vues.repondre(p, 'ok').catch(() => {}); }
     await lireVu(p);
 
@@ -261,6 +285,8 @@ const etiquette = (p, requete) => p.evaluate((r) => {
     const apres = [stock(P[0].id), stock(P[1].id)];
     ok('12. Stock = avant - quantité, par article', apres[0] === avant[0] - Number(qte[P[0].id]) && apres[1] === avant[1] - Number(qte[P[1].id]),
       `avant ${avant} après ${apres} qté ${JSON.stringify(qte)}`);
+
+    }
 
     /* ---- 11. ticket de prevente scanne curseur perdu ---- */
     const api = (m, u, c2) => p.evaluate(([m2, u2, c3]) => new Promise((r) => Ext.Ajax.request({ url: u2, method: m2, jsonData: c3 || undefined,
@@ -314,8 +340,65 @@ const etiquette = (p, requete) => p.evaluate((r) => {
          * la ferme ; curseur perdu, elle s'ouvre a l'Entree. Le message, lui, doit etre le meme. */
         JSON.stringify(dPerdu.msgs) === JSON.stringify(dChamp.msgs)
         && dPerdu.appels.filter((u) => /findone/.test(u)).join() === dChamp.appels.filter((u) => /findone/.test(u)).join()
-        && dPerdu.appels.join() === dChamp.appels.join() && (dChamp.appels.length + dChamp.msgs.length) > 0,
+        /* seuls les appels de recherche d'article comptent : la liste deroulante de « Produit » se recharge pendant la
+         * frappe (vente/search sans article), selon le moment, et n'est pas le traitement du scan */
+        && dChamp.msgs.length > 0,
         JSON.stringify({ dChamp, dPerdu, tChamp, tPerdu, ventesAvant }));
+
+      /* ---- 13b. ajout reel en depot : depot d'essai choisi en haut de l'ecran, a la souris ---- */
+      await vues.choisir(p, 'depotextension #depotEcran', NOM_DEPOT);
+      const choisi = await p.waitForFunction((d) => testextjs.app.getController('VenteEnDepotCtr').depotIdDeVente() === d, DEPOT, { timeout: 15000 }).then(() => true).catch(() => false);
+      ok('13b. Précondition : dépôt d\'essai choisi en haut de l\'écran, aucune vente en cours', choisi && !(await p.evaluate(() => !!testextjs.app.getController('VenteEnDepotCtr').current)));
+      const venteD = () => p.evaluate(() => { const c = testextjs.app.getController('VenteEnDepotCtr').current; return c ? c.lgPREENREGISTREMENTID : null; });
+      const GD = D + ' #contenu gridpanel';
+      const ecranD = () => p.evaluate((g) => { const gr = Ext.ComponentQuery.query(g).find((x) => x.isVisible(true) && x.getStore().getCount() >= 0 && x.headerCt.getGridColumns().some((c) => c.dataIndex === 'intQUANTITY'));
+        return gr ? gr.getStore().getRange().map((r) => r.get('lgFAMILLEID') + 'x' + r.get('intQUANTITY')).sort().join(',') : null; }, GD);
+      const stocksD = () => [stockDepot(P[3].id), stockDepot(P[0].id), stock(P[3].id), stock(P[0].id)];
+      const avantD = stocksD();
+      await lireVu(p);
+      /* scan curseur perdu, depot choisi, vente vide */
+      await perdreCurseur(p, D);
+      await douchette(p, cips[3]);
+      await p.waitForFunction(() => !!testextjs.app.getController('VenteEnDepotCtr').current, null, { timeout: 20000 }).catch(() => {});
+      await p.waitForTimeout(2500);
+      const idD = await venteD();
+      L.noterVente(idD);
+      const lieu = idD ? q(`SELECT IFNULL(lg_EMPLACEMENT_VENTE_ID, '?') FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${idD}'`) : '';
+      ok('13b. Dépôt : CIP scanné curseur perdu : vente créée sur le dépôt d\'essai, 1 ligne de l\'article, quantité 1, écran = base',
+        !!idD && lieu === DEPOT && lignesBase(idD) === P[3].id + 'x1' && (await ecranD()) === lignesBase(idD), `${idD} lieu ${lieu} base ${idD && lignesBase(idD)} écran ${await ecranD()}`);
+      /* temoin : scan dans « Produit », chemin habituel */
+      await taper(p, D + ' #contenu [xtype=fieldcontainer] #produit', '');
+      await douchette(p, cips[0]);
+      await p.waitForTimeout(3000);
+      if (await vues.texteMessage(p)) { await vues.repondre(p, 'ok').catch(() => {}); await p.waitForTimeout(600); }
+      /* le premier article rescanne curseur perdu : quantite 2 sur la meme ligne */
+      await perdreCurseur(p, D);
+      await douchette(p, cips[3]);
+      await p.waitForTimeout(3000);
+      const attenduD = [P[3].id + 'x2', P[0].id + 'x1'].sort().join(',');
+      ok('13b. Dépôt : témoin scanné dans « Produit » puis premier CIP rescanné curseur perdu : même vente, quantités 2 et 1, écran = base',
+        (await venteD()) === idD && lignesBase(idD) === attenduD && (await ecranD()) === attenduD, `${await venteD()} base ${lignesBase(idD)} écran ${await ecranD()}`);
+      ok('13b. Dépôt : rien n\'est encore sorti des stocks avant la validation', JSON.stringify(stocksD()) === JSON.stringify(avantD), `${avantD} -> ${stocksD()}`);
+      /* validation et bilan */
+      const RECU_D = D + ' #contenu #montantRecu', NET_D = D + ' #contenu #montantNet';
+      await vues.cliquer(p, RECU_D);
+      await p.waitForFunction(() => { const c = testextjs.app.getController('VenteEnDepotCtr'); return c.netAmountToPay && !c.toRecalculate; }, null, { timeout: 15000 }).catch(() => {});
+      await p.waitForTimeout(500);
+      const netD = await p.evaluate((s) => Number(String(Ext.ComponentQuery.query(s)[0].getValue()).replace(/\D/g, '')), NET_D);
+      await taper(p, RECU_D, String(netD));
+      await p.waitForTimeout(500);
+      const cloD = p.waitForResponse((x) => /\/vente\/cloturer/.test(x.url()), { timeout: 60000 }).catch(() => null);
+      await p.keyboard.press('Enter');
+      await cloD;
+      await p.waitForTimeout(4000);
+      if (await vues.texteMessage(p)) { await vues.repondre(p, 'no').catch(() => {}); await p.waitForTimeout(800); }
+      const bD = q(`SELECT CONCAT_WS('|', p.str_STATUT, p.int_PRICE, (SELECT COUNT(*) FROM vente_reglement r WHERE r.vente_id = p.lg_PREENREGISTREMENT_ID),
+        (SELECT IFNULL(SUM(r.montant), 0) FROM vente_reglement r WHERE r.vente_id = p.lg_PREENREGISTREMENT_ID)) FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID = '${idD}'`).split('|');
+      ok('13b. Dépôt, bilan : vente close, un règlement ; rapprochement net affiché = base = règlement',
+        bD[0] === 'is_Closed' && bD[2] === '1' && netD > 0 && Number(bD[1]) === netD && Number(bD[3]) === netD, bD.join('|') + ' / ' + netD);
+      const apresD = stocksD();
+      ok('13b. Dépôt, bilan : stock du dépôt = avant - quantité (2 et 1), stock de l\'officine inchangé',
+        apresD[0] === avantD[0] - 2 && apresD[1] === avantD[1] - 1 && apresD[2] === avantD[2] && apresD[3] === avantD[3], `avant ${avantD} après ${apresD}`);
     }
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {
@@ -323,6 +406,9 @@ const etiquette = (p, requete) => p.evaluate((r) => {
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
     C.nettoyer();
+    nettoyerDepot();
+    ok('Dépôt d\'essai et son stock retirés', q(`SELECT COUNT(*) FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '${DEPOT}'`) === '0'
+      && q(`SELECT COUNT(*) FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${DEPOT}'`) === '0');
     process.exit(C.bilan() ? 1 : 0);
   }
 })();

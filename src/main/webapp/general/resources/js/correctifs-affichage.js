@@ -1032,6 +1032,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     // journal
     // (factureprovisoire figure deja plus haut, dans le bloc « facturation »)
     'logfile',
+    // menu « Synchronisations des terminaux » (MENU PHARMACIEN, 05/12/2026) : envois des files hors ligne
+    'synchroterminaux',
     // pilotage et ordonnances (retour de l'officine du 19/09)
     'pilotage', 'ordonnanceclient',
     // Analyse posologie (Posos) : ajoute a la demande de l'officine du 22/09.
@@ -1079,6 +1081,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'ticketsmonnaie',
     // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
     'contreindications',
+    // menu « Synchronisations des terminaux » (MENU PHARMACIEN, 05/12/2026)
+    'synchroterminaux',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse
