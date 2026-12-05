@@ -4,6 +4,9 @@ Ext.define('testextjs.model.caisse.VenteItem', {
     extend: 'Ext.data.Model',
     idProperty: 'lgPREENREGISTREMENTDETAILID',
     fields: [
+        /* vente par kit (05/12) : kits dont la ligne porte une part [{kitVenteId, libelle, code, nombre, quantite}] */
+        {name: 'kits', type: 'auto', defaultValue: []},
+        {name: 'quantiteKits', type: 'int'},
         {
             name: 'lgPREENREGISTREMENTDETAILID',
             type: 'string'

@@ -9,7 +9,8 @@
 --    archivee, NULL ensuite : un code ne designe qu'un seul kit non archive (index unique).
 -- 2. kit_composant : produits et quantites d'une version (un produit une seule fois par version).
 -- 3. kit_vente : un kit dans une vente (version vendue, nombre, montant, qui et quand a chaque etape).
--- 4. t_preenregistrement_detail.kit_vente_id : la ligne de vente appartient a ce kit.
+-- 4. kit_vente_ligne : part d'un kit dans une ligne de vente (produit, quantite, prix unitaire). La vente garde une
+--    seule ligne par produit (cle un_vente_produit) : une ligne peut porter un ou plusieurs kits et des boites hors kit.
 -- 5. Parametre KEY_VENTE_PAR_KIT (0 : desactivee, defaut ; 1 : activee), explication, droits et sous-menu « Kits »
 --    (composant kitsmanager, declare aussi dans correctifs-affichage.js).
 --
@@ -81,9 +82,22 @@ CREATE TABLE IF NOT EXISTS kit_vente
   DEFAULT CHARSET = utf8mb3
   COLLATE = utf8mb3_general_ci;
 
-ALTER TABLE t_preenregistrement_detail
-    ADD COLUMN IF NOT EXISTS kit_vente_id VARCHAR(40) NULL;
-CREATE INDEX IF NOT EXISTS idx_detail_kit_vente ON t_preenregistrement_detail (kit_vente_id);
+CREATE TABLE IF NOT EXISTS kit_vente_ligne
+(
+    id                             BIGINT      NOT NULL AUTO_INCREMENT,
+    kit_vente_id                   VARCHAR(40) NOT NULL,
+    lg_PREENREGISTREMENT_DETAIL_ID VARCHAR(40) NOT NULL,
+    lg_FAMILLE_ID                  VARCHAR(40) NOT NULL,
+    quantite                       INT         NOT NULL,
+    prix_unitaire                  INT         NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    UNIQUE KEY un_kit_vente_ligne (kit_vente_id, lg_FAMILLE_ID),
+    KEY idx_kit_vente_ligne_detail (lg_PREENREGISTREMENT_DETAIL_ID),
+    CONSTRAINT fk_kit_vente_ligne_kv FOREIGN KEY (kit_vente_id) REFERENCES kit_vente (id) ON DELETE CASCADE,
+    CONSTRAINT ck_kit_vente_ligne_qte CHECK (quantite > 0)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb3
+  COLLATE = utf8mb3_general_ci;
 
 INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED)
 SELECT 'KEY_VENTE_PAR_KIT', '0',

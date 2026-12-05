@@ -23,7 +23,7 @@ const retirerDroits = () => exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRI
 
 function nettoyerKits() {
   retirerDroits();
-  exec('UPDATE t_preenregistrement_detail SET kit_vente_id = NULL WHERE kit_vente_id IN (SELECT id FROM kit_vente WHERE kit_id IN ' + kitsDuTest + ')');
+  exec('DELETE FROM kit_vente_ligne WHERE kit_vente_id IN (SELECT id FROM kit_vente WHERE kit_id IN ' + kitsDuTest + ')');
   exec('DELETE FROM kit_vente WHERE kit_id IN ' + kitsDuTest);
   exec('DELETE FROM kit_composant WHERE kit_id IN ' + kitsDuTest);
   exec("DELETE FROM kit WHERE code LIKE '" + PREFIXE + "%'");

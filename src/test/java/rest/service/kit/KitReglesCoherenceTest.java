@@ -192,4 +192,113 @@ class KitReglesCoherenceTest {
         assertNotNull(KitRegles.refusLibelle("x".repeat(KitRegles.LIBELLE_MAX + 1)));
         assertNull(KitRegles.refusLibelle("Kit rhume"));
     }
+
+    /**
+     * Une seule ligne par produit (cle un_vente_produit) : sur des milliers de ventes tirees au hasard (jusqu'a trois
+     * kits partageant des produits, boites ajoutees hors kit, nombre de kits change, kit retire, quantite tapee), la
+     * ligne vaut toujours boites hors kit + somme des parts des kits, jamais negative ; elle disparait exactement quand
+     * elle tombe a 0 ; une quantite tapee sous la part des kits est refusee ; montant du kit = somme de ses parts x pu,
+     * somme des montants des kits <= montant des lignes.
+     */
+    @Test
+    void ligneUniqueParProduit() {
+        Random r = new Random(GRAINE + 7);
+        for (int cas = 0; cas < CAS; cas++) {
+            String[] produits = { "A", "B", "C", "D" };
+            Map<String, Integer> pu = new HashMap<>();
+            for (String p : produits) {
+                pu.put(p, 100 + r.nextInt(9000));
+            }
+            int nbKits = 1 + r.nextInt(3);
+            List<Map<String, Integer>> composants = new ArrayList<>();
+            for (int k = 0; k < nbKits; k++) {
+                Map<String, Integer> c = new HashMap<>();
+                for (String p : produits) {
+                    if (r.nextInt(3) > 0) {
+                        c.put(p, 1 + r.nextInt(r.nextBoolean() ? 2 : 6));
+                    }
+                }
+                if (c.isEmpty()) {
+                    c.put("A", 2);
+                }
+                composants.add(c);
+            }
+            int[] nombre = new int[nbKits];
+            Map<String, Integer> ligne = new HashMap<>();
+            Map<String, Integer> horsKit = new HashMap<>();
+            List<Map<String, Integer>> parts = new ArrayList<>();
+            for (int k = 0; k < nbKits; k++) {
+                parts.add(new HashMap<>());
+            }
+            for (int op = 0; op < 25; op++) {
+                int choix = r.nextInt(4);
+                if (choix == 0) { // boites hors kit (ajout ou quantite tapee)
+                    String p = produits[r.nextInt(produits.length)];
+                    int part = 0;
+                    for (Map<String, Integer> pk : parts) {
+                        part += pk.getOrDefault(p, 0);
+                    }
+                    int tapee = r.nextInt(12);
+                    boolean acceptee = KitRegles.quantiteLigneAcceptee(tapee, part);
+                    assertEquals(tapee >= part && tapee > 0, acceptee, "quantite tapee " + tapee + " / part " + part);
+                    if (acceptee && part > 0) {
+                        ligne.put(p, tapee);
+                        horsKit.put(p, tapee - part);
+                    } else if (part == 0 && tapee > 0) {
+                        ligne.put(p, tapee);
+                        horsKit.put(p, tapee);
+                    }
+                } else { // nombre de kits change (0 : kit retire)
+                    int k = r.nextInt(nbKits);
+                    int n = choix == 1 ? 0 : 1 + r.nextInt(5);
+                    for (Map.Entry<String, Integer> c : composants.get(k).entrySet()) {
+                        int ancien = parts.get(k).getOrDefault(c.getKey(), 0);
+                        int nouveau = KitRegles
+                                .lignesAttendues(Collections.singletonList(new Composant(c.getKey(), c.getValue())), n)
+                                .get(c.getKey());
+                        int q = KitRegles.quantiteLigne(ligne.getOrDefault(c.getKey(), 0), ancien, nouveau);
+                        if (q == 0) {
+                            ligne.remove(c.getKey());
+                        } else {
+                            ligne.put(c.getKey(), q);
+                        }
+                        if (nouveau == 0) {
+                            parts.get(k).remove(c.getKey());
+                        } else {
+                            parts.get(k).put(c.getKey(), nouveau);
+                        }
+                    }
+                    nombre[k] = n;
+                }
+                int montantLignes = 0;
+                int montantKits = 0;
+                for (String p : produits) {
+                    int somme = horsKit.getOrDefault(p, 0);
+                    for (Map<String, Integer> pk : parts) {
+                        somme += pk.getOrDefault(p, 0);
+                    }
+                    assertEquals(somme, (int) ligne.getOrDefault(p, 0), "cas " + cas + " op " + op + " produit " + p);
+                    assertTrue(somme >= 0);
+                    assertEquals(somme > 0, ligne.containsKey(p));
+                    montantLignes += somme * pu.get(p);
+                }
+                for (int k = 0; k < nbKits; k++) {
+                    List<Integer> m = new ArrayList<>();
+                    for (Map.Entry<String, Integer> e : parts.get(k).entrySet()) {
+                        m.add(e.getValue() * pu.get(e.getKey()));
+                    }
+                    int montant = KitRegles.montant(m);
+                    int attendu = 0;
+                    for (Map.Entry<String, Integer> c : composants.get(k).entrySet()) {
+                        attendu += c.getValue() * nombre[k] * pu.get(c.getKey());
+                    }
+                    assertEquals(attendu, montant, "montant du kit " + k);
+                    montantKits += montant;
+                }
+                assertTrue(montantKits <= montantLignes);
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> KitRegles.quantiteLigne(3, 4, 1));
+        assertThrows(IllegalArgumentException.class, () -> KitRegles.quantiteLigne(3, 1, -1));
+    }
 }

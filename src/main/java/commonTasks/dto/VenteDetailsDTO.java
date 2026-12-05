@@ -513,6 +513,32 @@ public class VenteDetailsDTO implements Serializable {
         this.comptant = d.isComptant();
     }
 
+    /*
+     * Vente par kit (05/12) : kits de la vente dont cette ligne porte une part (kitVenteId, libelle, code, nombre de
+     * kits, boites du kit dans la ligne) ; vide sans kit
+     */
+    private final java.util.List<java.util.Map<String, Object>> kits = new java.util.ArrayList<>();
+    private int quantiteKits;
+
+    public java.util.List<java.util.Map<String, Object>> getKits() {
+        return kits;
+    }
+
+    public int getQuantiteKits() {
+        return quantiteKits;
+    }
+
+    public void ajouterKit(String kitVenteId, String libelle, String code, int nombre, int quantite) {
+        java.util.Map<String, Object> k = new java.util.LinkedHashMap<>();
+        k.put("kitVenteId", kitVenteId);
+        k.put("libelle", libelle);
+        k.put("code", code);
+        k.put("nombre", nombre);
+        k.put("quantite", quantite);
+        kits.add(k);
+        quantiteKits += quantite;
+    }
+
     public boolean isPromotion() {
         return promotion;
     }

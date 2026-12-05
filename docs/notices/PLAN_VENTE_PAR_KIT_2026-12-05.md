@@ -18,7 +18,8 @@ Décisions de l'utilisateur (05/12) :
 Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
 - **Kit virtuel** : il n'a pas de stock propre. La vente sort le stock de chaque composant. Disponibilité =
   min(stock du composant ÷ quantité).
-- Scanner le kit ajoute **une ligne par composant**, regroupées sous le nom du kit. Le stock, la marge et les
+- Scanner le kit porte chaque composant dans **la ligne de ce produit** (une seule ligne par produit), marquée du
+  nom du kit. Le stock, la marge et les
   statistiques par produit restent justes.
 - **Versions** : un kit déjà vendu ne se modifie pas. Une modification crée la version n + 1 et archive l'ancienne,
   qui reste lisible. Chaque vente garde la version vendue. Un kit vendu ne se supprime pas : il se désactive. Un kit
@@ -53,7 +54,7 @@ Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
 - `kit_vente` : une ligne par kit et par vente. Elle porte la vente, la version du kit, le nombre, le montant, le
   statut (EN_COURS, VENDU, ANNULE, REMPLACE), qui l'a ajouté et quand, qui l'a vendu, annulé ou remplacé et quand,
   et la vente d'annulation ou de remplacement.
-- `t_preenregistrement_detail.kit_vente_id` : la ligne appartient à ce kit.
+- `kit_vente_ligne` : part d'un kit dans la ligne d'un produit (la vente garde une seule ligne par produit).
 - Paramètre `KEY_VENTE_PAR_KIT` (0), explication, droits `P_KIT_GERER` et `P_KIT_ETAT`, sous-menu `kitsmanager`.
 
 ## Lots
@@ -63,7 +64,7 @@ Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
    disponibilité) sur des milliers de cas tirés avec une graine fixe.
 2. **Menu « Kits »** : liste, fiche (composants et quantités), création à la main ou depuis une paire « Achetés
    ensemble », versions archivées lisibles. Test d'écran et d'ergonomie à 1280 × 600, 1366 × 768 et 1920 × 1080.
-3. **Vente par kit** : scan et saisie du code dans l'écran de vente (comptant et carnet), lignes regroupées sous le
+3. **Vente par kit** : scan et saisie du code dans l'écran de vente (comptant et carnet), lignes marquées du
    kit, nombre de kits, retrait du kit entier. Contrôles serveur (paramètre, kit inactif, assurance, stock, prix
    relu, lignes verrouillées). Test d'écran qui échoue sur l'ancien code ; rapprochement écran / ticket / base ;
    bilan stock / mouvements / caisse.
@@ -75,3 +76,16 @@ Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
 ## Suivi
 
 - 05/12 : analyse et plan.
+- 05/12, lot 1 : modèle, règles, API des kits ; test de cohérence (6 propriétés, 5000 cas).
+- 05/12, lot 2 : menu « Kits » ; test d'écran 51/51.
+- 05/12, lot 3 : vente par kit. **Changement de modèle** : la base impose une seule ligne par produit dans une vente
+  (clé `un_vente_produit`, sur laquelle s'appuie beaucoup de code : stock, tickets, retours, statistiques). Le kit ne
+  crée donc pas de ligne à part : la ligne du produit porte la quantité totale, et chaque kit y note sa part dans
+  `kit_vente_ligne` (kit, ligne, produit, quantité, prix unitaire). Une ligne peut porter plusieurs kits et des boîtes
+  hors kit. Règles : la quantité d'une ligne ne descend pas sous la part de ses kits ; son prix reste celui de la
+  fiche, sans promotion produit (un produit présent dans un kit de la vente est vendu au prix de la fiche, y compris
+  ses boîtes hors kit) ; une ligne qui porte un kit ne se retire pas seule (✕ de la pastille du kit, confirmé dans la
+  pastille). Écran : pastille par kit sur la ligne (nom, − nombre +, ✕). Serveur : paramètre, kit actif, comptant ou
+  carnet (assurance, dépôt et proforma refusés, changement de type refusé), nombre 1 à 999, stock, prix relu, clôture
+  refusée si un kit est incomplet ou désactivé. Test d'écran `kit/test-vente-kit-0512.js` 32/32 ; test de cohérence
+  `ligneUniqueParProduit` (5000 ventes tirées).

@@ -184,6 +184,22 @@ public final class KitRegles {
         return s;
     }
 
+    /**
+     * Une seule ligne par produit dans la vente : quantite de la ligne quand la part d'un kit passe de
+     * {@code ancienKit} a {@code nouveauKit} (boites hors kit et autres kits inchanges). 0 : la ligne est retiree.
+     */
+    public static int quantiteLigne(int ligne, int ancienKit, int nouveauKit) {
+        if (ancienKit < 0 || nouveauKit < 0 || ancienKit > ligne) {
+            throw new IllegalArgumentException("part de kit incoherente : ligne " + ligne + ", part " + ancienKit);
+        }
+        return Math.addExact(ligne - ancienKit, nouveauKit);
+    }
+
+    /** Quantite tapee sur une ligne qui porte des kits : jamais sous la part des kits. */
+    public static boolean quantiteLigneAcceptee(int nouvelle, int partKits) {
+        return nouvelle >= partKits && nouvelle > 0;
+    }
+
     /** Type de vente autorise : comptant (1) ou carnet (3), jamais assurance (2) ni depot. */
     public static boolean typeVenteAutorise(String typeVenteId) {
         return "1".equals(typeVenteId) || "3".equals(typeVenteId);

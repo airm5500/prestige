@@ -137,20 +137,6 @@ public class TPreenregistrementDetail implements Serializable {
      */
     @Column(name = "tp_premier_id", length = 40)
     private String tpPremierId;
-    /**
-     * Vente par kit (05/12/2026) : la ligne appartient a ce kit de la vente (table kit_vente). Une ligne de kit ne se
-     * modifie ni ne se retire seule : c'est le kit entier qui change.
-     */
-    @Column(name = "kit_vente_id", length = 40)
-    private String kitVenteId;
-
-    public String getKitVenteId() {
-        return kitVenteId;
-    }
-
-    public void setKitVenteId(String kitVenteId) {
-        this.kitVenteId = kitVenteId;
-    }
 
     public String getTpPremierId() {
         return tpPremierId;
