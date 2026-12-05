@@ -1,0 +1,119 @@
+# Marché Divo : rattrapage de l'inventaire unitaire, rejoué sur la base du 04/12
+
+Rapport du 05/12/2026. Copie locale `marchedivo` rechargée : dernière vente le 04/12/2026 à 18:55, schéma 5.9.6.
+La copie n'a pas été modifiée. Le script a été rejoué sur une base jetable (cinq tables copiées), supprimée ensuite.
+Ce rapport complète celui du 01/12 (`docs/analyses/2026-12-01/inventaire-unitaire-marchedivo.md`), qui décrit le défaut.
+
+Inventaire : `16102712212465976322`, « Review annul », type unitaire, créé le 27/10/2026 à 12:21, clôturé le
+30/10/2026 à 20:53.
+
+## Réponse courte
+
+- **Le rattrapage n'a toujours pas été joué en officine** au 04/12 : aucune table de trace, aucun ajustement de
+  rattrapage.
+- **Le script donne le même résultat que le 01/12** : 939 produits repérés, 938 corrigés, 1 exclu, −304 unités.
+- **Rien de nouveau ne s'oppose à l'exécution** : depuis le 01/12, aucun de ces produits n'a reçu d'ajustement ni
+  d'inventaire, et aucun inventaire n'a été créé ou clôturé.
+- **Un point nouveau, à connaître avant de lancer** : sur une base dont les statistiques ne sont pas calculées, la
+  première étape du script peut durer plus de dix minutes au lieu de trois secondes (voir « Durée »).
+
+## Résultat de l'essai
+
+| Contrôle | 04/12 | 01/12 |
+|---|---:|---:|
+| Produits repérés | 939 | 939 |
+| Corrigés | 938 | 938 |
+| Exclus | 1 | 1 |
+| Unités nettes rendues | −304 | −304 |
+| Ajustements négatifs écrits (type 07) | 654 (−1 204) | 654 (−1 204) |
+| Ajustements positifs écrits (type 08) | 284 (+900) | 284 (+900) |
+| Écarts au contrôle final | 0 | 0 |
+| Stock total de l'officine | 28 313 → 28 009 | 28 613 → 28 309 |
+| Stocks négatifs sur ces produits | 24 → 23 | 24 → 22 |
+| Stocks négatifs de toute l'officine | 73 → 72 | non relevé |
+| Valeur de l'écart au prix d'achat du jour | 624 493 F | 624 336 F |
+| Second lancement | refusé | refusé |
+| Durée du script | 3 secondes | non relevée |
+
+Les ajustements sont datés du jour d'exécution (05/12 pour cet essai).
+
+Détail des stocks négatifs sur les 938 produits corrigés :
+
+- 22 produits négatifs aujourd'hui redeviennent nuls ou positifs ;
+- 21 produits nuls ou positifs aujourd'hui deviennent négatifs ;
+- 2 restent négatifs.
+
+Les 23 produits négatifs après correction sont à compter : leur stock réel n'est pas connu. Ils se repèrent dans le
+classeur en filtrant la colonne « Stock après rattrapage ».
+
+Le produit exclu est le même : CIP 2010668D, ajusté à la main le 12/11. À vérifier à la main.
+
+## Ce qui a bougé depuis la clôture
+
+Sur les 939 produits, entre le 30/10 à 20:53 et le 04/12 :
+
+| Mouvement | Nombre |
+|---|---:|
+| Ventes | 8 943 |
+| Entrées en stock | 1 742 |
+| Annulations de vente | 68 |
+| Déconditionnements (sorties et entrées) | 101 |
+| Retours fournisseur | 25 |
+| Retraits de périmés | 2 |
+| Ajustements manuels | 1 (le 12/11, produit exclu) |
+| Inventaires | 0 |
+
+93 produits n'ont eu aucun mouvement (100 le 01/12).
+
+Inventaires de la copie : 255 ouverts (214 par emplacement, 41 unitaires), aucun créé depuis le 01/12, aucun clôturé
+depuis le 30/10.
+
+## Durée : un point à connaître
+
+Au premier essai, la base jetable venait d'être copiée et ses statistiques n'étaient pas calculées. MariaDB a choisi
+un mauvais index pour la recherche des produits déjà recomptés : il a relu les deux millions de mouvements pour
+chacun des 939 produits. J'ai arrêté le script après dix minutes, à l'étape 1.
+
+Après `ANALYZE TABLE` sur les tables copiées, le même script s'exécute en trois secondes.
+
+Sur la copie `marchedivo` elle-même, le plan d'exécution est le bon (lecture seule, vérifié par `EXPLAIN`). Une base
+en service a ses statistiques : le risque est faible en officine, mais il existe après une restauration.
+
+Ce que cet essai a montré au passage :
+
+- Un arrêt à l'étape 1 ne modifie aucun stock : la transaction n'est pas encore ouverte.
+- La table de trace `rattrapage_inventaire_20261030` reste alors en place, vide. Il faut la supprimer avant de
+  relancer, sinon le script refuse de repartir.
+
+## Conditions d'exécution en officine
+
+1. Sauvegarder la base.
+2. Arrêter Prestige : le serveur garde des stocks en mémoire et pourrait réécrire l'ancienne valeur.
+3. Lancer `ANALYZE TABLE hmvtproduit, t_inventaire_famille, t_famille_stock;` (quelques secondes, ne change aucune
+   donnée).
+4. Lancer le script. Le premier contrôle doit s'afficher en quelques secondes et annoncer 939 produits.
+   - S'il ne s'affiche pas au bout d'une minute : arrêter, supprimer la table de trace, me prévenir.
+   - S'il annonce plus d'un exclu, c'est que des produits ont été ajustés depuis le 04/12 : c'est normal.
+5. Lire le second contrôle : « ecarts » doit valoir 0.
+6. Redémarrer Prestige, puis faire compter les produits négatifs.
+7. Ne clôturer aucun inventaire unitaire avant la mise à jour de Prestige : l'ancienne version reproduirait le
+   défaut et annulerait le rattrapage.
+
+Le script (`rattrapage-inventaire-marchedivo.sql`, dans ce dossier) est identique à celui du 01/12.
+
+## Classeur
+
+`inventaire-marchedivo-review-annul.xlsx` (non versé dans Git), régénéré sur la base du 04/12 :
+
+- « Cochés et inventoriés » : 462 produits, dont 161 avec écart. Seule la colonne du stock du jour a changé.
+- « Non cochés modifiés » : 939 produits, avec la correction et le stock après rattrapage calculés sur le stock du
+  04/12.
+
+## Limites
+
+- Les chiffres valent pour la copie du 04/12 à 18:55. Le stock après rattrapage dépendra du stock du jour de
+  l'exécution ; la correction par produit, elle, ne change pas.
+- L'essai porte sur le schéma 5.9.6, celui de l'officine. Sur le schéma mis à jour, j'ai seulement vérifié le
+  01/12 que les tables écrites par le script n'ont aucune nouvelle colonne obligatoire.
+- La correction tombe à la date d'exécution : les états de stock d'octobre et de novembre déjà édités restent tels
+  quels.
