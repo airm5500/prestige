@@ -3158,6 +3158,24 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .inter-ligne.g3 .mono-niveau { background: #d9661f; color: #fff; }
 .inter-ligne.g2 .mono-niveau { background: #f6e3a1; color: #5a4300; }
 .inter-conseil { color: #4a5866; }
+/* Ecran de vente : contre-indications du dossier du client (demande du 05/12) */
+.ci-bandeau { background: #fdf0f1; border: 1px solid #e3a3ab; border-radius: 6px; padding: 6px 10px; font: 12px/1.5 Arial, sans-serif; color: #24323f; max-height: 112px; overflow-y: auto; transition: box-shadow .3s; }
+.ci-bandeau.ci-flash { box-shadow: 0 0 0 3px #b0263a; }
+.ci-tete { font-weight: bold; color: #8d1c2c; margin-bottom: 2px; }
+.ci-ligne { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; margin: 2px 0; min-height: 20px; }
+.ci-ligne .ci-niveau { display: inline-block; border-radius: 10px; padding: 0 8px; margin-right: 8px; font-size: 11px; background: #f6e3a1; color: #5a4300; }
+.ci-ligne.g3 .ci-niveau { background: #b0263a; color: #fff; }
+.ci-ligne.g2 .ci-niveau { background: #d9661f; color: #fff; }
+.ci-ligne.levee { color: #6b7782; }
+.ci-ligne.levee .ci-niveau { background: #c9d1d8; color: #24323f; }
+.ci-terrain { color: #8d1c2c; font-weight: bold; margin-left: 6px; }
+.ci-message { color: #4a5866; }
+.ci-action { float: right; margin-left: 8px; }
+.ci-lever { font: bold 11px Arial, sans-serif; border: 1px solid #b0263a; background: #fff; color: #b0263a; border-radius: 4px; padding: 1px 10px; cursor: pointer; }
+.ci-lever.confirmer { background: #b0263a; color: #fff; }
+.ci-lever:disabled { opacity: .6; cursor: default; }
+.ci-attente { font-weight: bold; color: #8d1c2c; font-size: 11px; }
+.ci-levee { font-weight: bold; color: #2e7d32; font-size: 11px; }
 
 /* Retours du 08/10 : icones d'action et lignes moins « plates ».
  * 1) Boutons d'icone teintes (plus blancs sur fond blanc), bordure et ombre legeres.

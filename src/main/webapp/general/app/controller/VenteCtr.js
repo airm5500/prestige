@@ -2605,6 +2605,7 @@ Ext.define('testextjs.controller.VenteCtr', {
      * serveur ne repond rien tant que KEY_INTERACTIONS_VENTE vaut 0. Bandeau au-dessus des lignes, jamais bloquant. */
     verifierInteractions: function (venteId) {
         const me = this, view = me.getDoventemanager && me.getDoventemanager();
+        me.verifierContreIndications(venteId);
         const bandeau = view ? view.down('#bandeauInteractions') : null;
         if (!bandeau) {
             return;
@@ -2652,6 +2653,172 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.fitGridToPanel(me.getVnogrid());
             }, 50);
         }
+    },
+    /*
+     * Contre-indications du dossier du client (demande du 05/12/2026) : terrains et allergies du client croises avec
+     * les produits de la vente, selon les regles de l'officine (menu « Contre-indications »). Bandeau au-dessus des
+     * lignes, jamais de fenetre. Mode A : avertissement. Mode B (KEY_CONTRE_INDICATION_MODE) : la vente ne se termine
+     * pas tant qu'une contre-indication absolue n'est pas levee ; la levee se confirme dans le bouton (« Passer outre »
+     * puis « Vendre quand même ? »), avec le droit P_CONTRE_INDICATION_LEVER, et le serveur refait le controle a la
+     * cloture. Vente sans client : rien.
+     */
+    verifierContreIndications: function (venteId, sansClient, clientChoisi) {
+        const me = this, view = me.getDoventemanager && me.getDoventemanager();
+        const bandeau = view ? view.down('#bandeauContreIndications') : null;
+        if (!bandeau) {
+            return;
+        }
+        const client = sansClient ? null : me.getClient();
+        const clientId = clientChoisi || (client && client.get ? (client.get('lgCLIENTID') || null) : null);
+        const demande = (venteId || '') + '|' + (clientId || '') + '|' + Date.now();
+        me.ciDemande = demande;
+        if (!venteId) {
+            me.ciEtat = null;
+            me.afficherContreIndications(bandeau, null);
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'GET', timeout: 30000,
+            url: '../api/v1/contre-indications/vente/' + encodeURIComponent(venteId),
+            params: clientId ? {clientId: clientId} : {},
+            success: function (reponse) {
+                const r = Ext.JSON.decode(reponse.responseText, true) || {};
+                if (me.ciDemande !== demande || bandeau.isDestroyed) {
+                    return; // une autre vente ou un autre client entre-temps
+                }
+                me.ciEtat = r.success ? Ext.apply({venteId: venteId, demande: demande, clientId: clientId}, r) : null;
+                me.afficherContreIndications(bandeau, me.ciEtat);
+            }
+        });
+    },
+    afficherContreIndications: function (bandeau, etat) {
+        const me = this, enc = Ext.String.htmlEncode;
+        const etaitVisible = bandeau.isVisible();
+        const alertes = (etat && etat.alertes) || [];
+        if (!alertes.length) {
+            bandeau.update('');
+            bandeau.hide();
+        } else {
+            const aLever = alertes.filter(function (a) {
+                return a.bloquante && !a.levee;
+            }).length;
+            let h = '<div class="ci-tete">Dossier du client : '
+                    + (aLever ? aLever + ' contre-indication' + (aLever > 1 ? 's' : '') + ' à lever avant de terminer la vente'
+                            : 'contre-indications et précautions') + ' (' + alertes.length + ')</div>';
+            Ext.each(alertes, function (a) {
+                let action = '';
+                if (a.bloquante && !a.levee) {
+                    action = etat.peutLever
+                            ? '<button type="button" class="ci-lever" data-produit="' + enc(a.produitId) + '" data-regle="'
+                            + enc(a.regleId) + '">Passer outre</button>'
+                            : '<span class="ci-attente">Un pharmacien doit lever l\'alerte</span>';
+                } else if (a.levee) {
+                    action = '<span class="ci-levee">Levée</span>';
+                }
+                const detail = (a.message || '') + (a.conduite ? ' Conduite à tenir : ' + a.conduite : '');
+                h += '<div class="ci-ligne g' + (a.gravite || 1) + (a.bloquante && !a.levee ? ' bloquante' : '')
+                        + (a.levee ? ' levee' : '') + '" data-qtip="' + enc(enc(detail)) + '">'
+                        + '<span class="ci-action">' + action + '</span>'
+                        + '<span class="ci-niveau">' + enc(a.niveau || '') + '</span>'
+                        + '<b>' + enc(Ext.String.trim(a.nom || '')) + '</b>'
+                        + ' <span class="ci-terrain">' + enc(a.terrain || '') + '</span> '
+                        + '<span class="ci-message">' + enc(detail) + '</span></div>';
+            });
+            bandeau.update(h);
+            bandeau.show();
+            const el = bandeau.getEl();
+            if (el && !bandeau.ciClic) {
+                bandeau.ciClic = true;
+                el.on('click', function (e, t) {
+                    me.onClicLeverContreIndication(t);
+                }, me, {delegate: 'button.ci-lever'});
+            }
+        }
+        if (etaitVisible !== bandeau.isVisible() && me._gridFillMode) {
+            Ext.defer(function () {
+                me.fitGridToPanel(me.getVnogrid());
+            }, 50);
+        }
+    },
+    /* Premier clic : le bouton demande « Vendre quand même ? » (5 s) ; second clic : levee enregistree et tracee. */
+    onClicLeverContreIndication: function (btn) {
+        const me = this, etat = me.ciEtat;
+        if (!btn || btn.disabled || !etat) {
+            return;
+        }
+        if (!btn.classList.contains('confirmer')) {
+            btn.classList.add('confirmer');
+            btn.textContent = 'Vendre quand même ?';
+            clearTimeout(btn.ciMinuteur);
+            btn.ciMinuteur = setTimeout(function () {
+                if (btn.isConnected && !btn.disabled) {
+                    btn.classList.remove('confirmer');
+                    btn.textContent = 'Passer outre';
+                }
+            }, 5000);
+            return;
+        }
+        clearTimeout(btn.ciMinuteur);
+        btn.disabled = true;
+        btn.textContent = 'Levée en cours…';
+        const venteId = etat.venteId;
+        Ext.Ajax.request({
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            url: '../api/v1/contre-indications/vente/' + encodeURIComponent(venteId) + '/levee',
+            params: Ext.JSON.encode({clientId: etat.clientId, produitId: btn.getAttribute('data-produit'),
+                regleId: btn.getAttribute('data-regle')}),
+            success: function (reponse) {
+                const r = Ext.JSON.decode(reponse.responseText, true) || {};
+                if (!r.success) {
+                    me.toastVente(r.msg || 'La contre-indication n\'a pas été levée.');
+                }
+                me.verifierContreIndications(venteId);
+            },
+            failure: function (reponse) {
+                const r = Ext.JSON.decode(reponse.responseText, true) || {};
+                me.toastVente(r.msg || ('La contre-indication n\'a pas été levée (erreur ' + reponse.status + ').'));
+                me.verifierContreIndications(venteId);
+            }
+        });
+    },
+    /* Mode B : la cloture attend la levee des contre-indications absolues (le serveur refait le controle). */
+    bloqueParContreIndication: function () {
+        const me = this, e = me.ciEtat, vente = me.getCurrent();
+        if (!e || e.mode !== 'B' || !vente || e.venteId !== vente.lgPREENREGISTREMENTID || me.ciDemande !== e.demande) {
+            return false;
+        }
+        const reste = (e.alertes || []).filter(function (a) {
+            return a.bloquante && !a.levee;
+        });
+        if (!reste.length) {
+            return false;
+        }
+        me.signalerContreIndications(reste.length);
+        return true;
+    },
+    signalerContreIndications: function (n) {
+        const me = this, view = me.getDoventemanager && me.getDoventemanager();
+        const bandeau = view ? view.down('#bandeauContreIndications') : null;
+        me.toastVente('Vente non terminée : ' + n + ' contre-indication' + (n > 1 ? 's' : '')
+                + ' à lever dans le bandeau du dossier client.');
+        if (bandeau && bandeau.getEl()) {
+            const el = bandeau.getEl();
+            el.removeCls('ci-flash');
+            Ext.defer(function () {
+                el.addCls('ci-flash');
+            }, 20);
+            Ext.defer(function () {
+                if (!bandeau.isDestroyed) {
+                    el.removeCls('ci-flash');
+                }
+            }, 1600);
+        }
+    },
+    /* Refus du serveur a la cloture (mode B) : bandeau relu et signale, aucune fenetre. */
+    refusContreIndication: function (result) {
+        const me = this, vente = me.getCurrent();
+        me.verifierContreIndications(vente ? vente.lgPREENREGISTREMENTID : null);
+        me.signalerContreIndications(result && result.bloquantes ? result.bloquantes : 1);
     },
     /*
      * 19/11 (Moaye, ventes creees en double) : tant que la vente n'existe pas, l'ajout d'un article la cree (add/vno,
@@ -3192,6 +3359,9 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     closeVenteVno: function (param, montantRemis, typeVenteCombo) {
         const me = this;
+        if (me.bloqueParContreIndication()) {
+            return;
+        }
         if (!me.prendreVerrouCloture()) {
             return;
         }
@@ -3249,6 +3419,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                         me.refusTicketMonnaie(result);
                     } else if (codeError === 'SANS_CHANGEMENT') {
                         me.retourSansChangement(result.msg);
+                    } else if (codeError === 'CONTRE_INDICATION') {
+                        me.refusContreIndication(result);
                     } else if (codeError === 1) {
                         // Vente ordonnanciere : client puis medecin, sur un seul ecran (retour du 08/09).
                         me.ouvrirParcoursOrdonnance();
@@ -4508,6 +4680,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         me.clientComptantVente = null;
                         me.resetClientLambdaInfos();
                         me.refreshBtnClientComptant();
+                        me.verifierContreIndications(vente.lgPREENREGISTREMENTID, true); // plus de client (05/12)
                         me.focusAfterClientAction();
                     } else {
                         me.toastVente(r.msg || 'Le client n\'a pas été retiré.');
@@ -4757,6 +4930,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         me.clientComptantVente = venteId;
                         me.refreshBtnClientComptant();
                     }
+                    me.verifierContreIndications(venteId, !clientId, clientId); // le dossier du nouveau client (05/12)
                     // Retour contextuel : encaissement si un second mode de
                     // règlement est engagé, sinon champ produit (historique)
                     me.focusAfterClientAction();
@@ -6373,6 +6547,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.loadVenteData(venteId);
                 return;
             }
+            me.verifierContreIndications(venteId, false, datas.clientId); // le dossier du client rattache (05/12)
             if (!me.rattachementClient) {
                 attente.forEach(function (f) {
                     f();
@@ -8593,6 +8768,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (remisTicket !== null) {
                 montantRemis = remisTicket;
             }
+            if (me.bloqueParContreIndication()) {
+                return;
+            }
             if (!me.prendreVerrouCloture()) {
                 return;
             }
@@ -8658,6 +8836,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                             me.refusTicketMonnaie(result);
                         } else if (codeError === 'SANS_CHANGEMENT') {
                             me.retourSansChangement(result.msg);
+                        } else if (codeError === 'CONTRE_INDICATION') {
+                            me.refusContreIndication(result);
                         } else if (codeError === 1) {
                             me.ouvrirParcoursOrdonnance();
                         } else {

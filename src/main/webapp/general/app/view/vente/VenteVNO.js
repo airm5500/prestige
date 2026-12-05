@@ -565,6 +565,13 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                             cls: 'inter-bandeau', margin: '0 0 6 0'
                                         },
                                         {
+                                            /* Demande du 05/12 : contre-indications du dossier du client (terrains,
+                                             * allergies) x produits de la vente. Mode A : avertissement ; mode B :
+                                             * levee dans le bouton, jamais de fenetre. */
+                                            xtype: 'component', itemId: 'bandeauContreIndications', hidden: true,
+                                            cls: 'ci-bandeau', margin: '0 0 6 0'
+                                        },
+                                        {
 
                                             xtype: 'gridpanel',
                                             itemId: 'venteGrid',
