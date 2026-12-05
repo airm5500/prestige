@@ -7,7 +7,9 @@
  *  - 30 details « courants » : seuil = stock + 0 a 60 (tirage a graine fixe), stocks et contenances reels ;
  *  - A 20/3/10/5 -> 2 boites, 23 u (10.4) ; B 20/3/10/1 -> 1 boite, 13 u, alerte (10.5) ; C 20/3/10/0 -> aucune
  *    boite, impossible ; D stock = seuil -> 1 boite ; E stock > seuil -> absent ; F seuil 0 -> absent ;
- *  - anomalies : G stock detail -2, H contenance 1, I boite desactivee.
+ *  - anomalies : G stock detail -2, H contenance 1, I boite desactivee ;
+ *  - Q12 (05/12, stock apres strictement au-dessus du seuil) : J 20/10/10/5 -> 2 boites, 30 u (et non 1 boite, 20 u) ;
+ *    K 20/10/10/1 -> 1 boite sur 2 necessaires, 20 u = seuil, alerte.
  *  1. onglet « Suggestion détail » present pour tous, apres « Liste des Produits détaillés » ; ouverture plafonnee ;
  *  2. premier affichage : delai plafonne, compteurs « Suggestions (n) » et « Anomalies (n) » = base ;
  *  3. recherche par CIP (Entree) : valeurs de A, B, C, D telles que le cahier les donne ; E et F absents ;
@@ -25,7 +27,7 @@ const { ok, q, exec, A } = C;
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 const liste = (ids) => "('" + ids.join("','") + "')";
 const N = 30;
-const SPECIAUX = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+const SPECIAUX = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
 const LIGNES = q("SELECT GROUP_CONCAT(CONCAT(d.lg_FAMILLE_ID, ':', b.lg_FAMILLE_ID) ORDER BY d.int_CIP SEPARATOR ',') FROM (SELECT d.lg_FAMILLE_ID, d.int_CIP, d.lg_FAMILLE_PARENT_ID FROM t_famille d"
   + " JOIN t_famille b ON b.lg_FAMILLE_ID = d.lg_FAMILLE_PARENT_ID"
   + " WHERE d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable' AND b.str_STATUT = 'enable' AND b.int_NUMBERDETAIL BETWEEN 2 AND 5000"
@@ -56,7 +58,7 @@ function attendu(x) {
   if (x.sd > seuil) { return { etat: 'SANS' }; }
   const besoin = seuil - x.sd;
   let nec = 1;
-  while (nec * x.c < besoin) { nec++; }
+  while (nec * x.c <= besoin) { nec++; } /* Q12 (05/12) : stock apres strictement au-dessus du seuil */
   const prop = Math.min(nec, x.sb), unites = prop * x.c;
   return { etat: x.sb === 0 ? 'AUCUNE_BOITE' : prop < nec ? 'BOITES_INSUFFISANTES' : 'A_DECONDITIONNER', besoin, nec, prop, unites, apres: x.sd + unites };
 }
@@ -113,7 +115,7 @@ function baseEmplacement() {
       const sd = Number(sauve[DETAILS[i]].dispo);
       majFiche(DETAILS[i], 'int_SEUILDETAIL = ' + (sd + hasard(61)));
     }
-    const spec = { A: [20, 3, 10, 5], B: [20, 3, 10, 1], C: [20, 3, 10, 0], D: [15, 15, 6, 4], E: [10, 11, 10, 5], F: [0, 0, 10, 5], G: [10, -2, 10, 5], H: [10, 3, 1, 5], I: [10, 3, 10, 5] };
+    const spec = { A: [20, 3, 10, 5], B: [20, 3, 10, 1], C: [20, 3, 10, 0], D: [15, 15, 6, 4], E: [10, 11, 10, 5], F: [0, 0, 10, 5], G: [10, -2, 10, 5], H: [10, 3, 1, 5], I: [10, 3, 10, 5], J: [20, 10, 10, 5], K: [20, 10, 10, 1] };
     SPECIAUX.forEach((k, j) => {
       const i = N + j, d = DETAILS[i], b = BOITES[i], [seuil, sd, c, sb] = spec[k];
       cas[k] = { d, b, cip: q("SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '" + d + "'"), seuil, sd, c, sb };
@@ -173,7 +175,7 @@ function baseEmplacement() {
       if (l.etat !== a.etat) { ecarts.push(x.dcip + ' état : écran ' + l.etat + ' / calcul ' + a.etat); }
       const court = { A_DECONDITIONNER: '', BOITES_INSUFFISANTES: '⚠ Boîtes insuffisantes', AUCUNE_BOITE: '⛔ Aucune boîte disponible' }[a.etat];
       if (c.alerte !== court) { ecarts.push(x.dcip + ' alerte : écran « ' + c.alerte + ' » / attendu « ' + court + ' »'); }
-      if (a.etat === 'BOITES_INSUFFISANTES' && !l.bulle.alerte.includes(a.nec + ' nécessaire(s), ' + x.sb + ' disponible(s) ; seuil non atteint après l')) { ecarts.push(x.dcip + ' bulle : ' + l.bulle.alerte); }
+      if (a.etat === 'BOITES_INSUFFISANTES' && !l.bulle.alerte.includes(a.nec + ' nécessaire(s), ' + x.sb + ' disponible(s) ; seuil non dépassé après l')) { ecarts.push(x.dcip + ' bulle : ' + l.bulle.alerte); }
       if (a.etat === 'AUCUNE_BOITE' && !l.bulle.alerte.includes('impossible, ' + a.nec + ' boîte(s)')) { ecarts.push(x.dcip + ' bulle : ' + l.bulle.alerte); }
     }
     return ecarts;
@@ -222,13 +224,19 @@ function baseEmplacement() {
       l.length === 1 && l[0].etat === 'A_DECONDITIONNER' && [l[0].cel.besoin, l[0].cel.necessaires, l[0].cel.proposees, l[0].cel.unites, l[0].cel.stockApres].join('|') === '17|2|2|20|23' && l[0].cel.alerte === '',
       JSON.stringify(l));
     l = await une('B');
-    ok('3. B (1 boîte) : 2 nécessaires, 1 proposée, 13 après, alerte « seuil non atteint », ligne colorée', l.length === 1 && l[0].etat === 'BOITES_INSUFFISANTES'
-      && [l[0].cel.necessaires, l[0].cel.proposees, l[0].cel.stockApres].join('|') === '2|1|13' && l[0].cel.alerte === '⚠ Boîtes insuffisantes' && /seuil non atteint après l.*\(13 \/ 20\)/.test(l[0].bulle.alerte) && /sg-insuffisant/.test(l[0].classe), JSON.stringify(l));
+    ok('3. B (1 boîte) : 2 nécessaires, 1 proposée, 13 après, alerte « seuil non dépassé », ligne colorée', l.length === 1 && l[0].etat === 'BOITES_INSUFFISANTES'
+      && [l[0].cel.necessaires, l[0].cel.proposees, l[0].cel.stockApres].join('|') === '2|1|13' && l[0].cel.alerte === '⚠ Boîtes insuffisantes' && /seuil non dépassé après l.*\(13 \/ 20\)/.test(l[0].bulle.alerte) && /sg-insuffisant/.test(l[0].classe), JSON.stringify(l));
     l = await une('C');
     ok('3. C (0 boîte) : 2 nécessaires, 0 proposée, stock inchangé (3), « impossible »', l.length === 1 && l[0].etat === 'AUCUNE_BOITE'
       && [l[0].cel.necessaires, l[0].cel.proposees, l[0].cel.stockApres].join('|') === '2|0|3' && l[0].cel.alerte === '⛔ Aucune boîte disponible' && /impossible, 2 boîte/.test(l[0].bulle.alerte) && /sg-aucune/.test(l[0].classe), JSON.stringify(l));
     l = await une('D');
     ok('3. D (stock = seuil = 15, contenance 6) : 1 boîte, 21 après', l.length === 1 && [l[0].cel.besoin, l[0].cel.necessaires, l[0].cel.proposees, l[0].cel.stockApres].join('|') === '0|1|1|21', JSON.stringify(l));
+    l = await une('J');
+    ok('3. J (seuil 20, stock 10, contenance 10, 5 boîtes) : 2 nécessaires, 30 après, strictement au-dessus du seuil (Q12)', l.length === 1 && l[0].etat === 'A_DECONDITIONNER'
+      && [l[0].cel.besoin, l[0].cel.necessaires, l[0].cel.proposees, l[0].cel.unites, l[0].cel.stockApres].join('|') === '10|2|2|20|30' && l[0].cel.alerte === '', JSON.stringify(l));
+    l = await une('K');
+    ok('3. K (même cas, 1 boîte) : 2 nécessaires, 1 proposée, 20 après = seuil, alerte « seuil non dépassé »', l.length === 1 && l[0].etat === 'BOITES_INSUFFISANTES'
+      && [l[0].cel.necessaires, l[0].cel.proposees, l[0].cel.stockApres].join('|') === '2|1|20' && /seuil non dépassé après l.*\(20 \/ 20\)/.test(l[0].bulle.alerte), JSON.stringify(l));
     const rE = await chercher(cas.E.cip), rF = await chercher(cas.F.cip);
     ok('3. E (stock au-dessus du seuil) et F (seuil 0) : aucune ligne', rE.lignes.length === 0 && rF.lignes.length === 0 && rE.vide && rF.vide, rE.lignes.length + ' / ' + rF.lignes.length);
 

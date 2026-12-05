@@ -223,8 +223,13 @@ Décisions complémentaires du 04/12 :
 | Q8 | Création à l'emplacement 1 seulement ; suggestions et déconditionnement sur l'emplacement de l'utilisateur | Comme proposé |
 | Q10 | Bornes acceptées, contenance jusqu'à **5 000** | Contenance 2 à 5 000 ; seuil 0 à 100 000 ; prix 1 à 10 000 000 F ; panier ≤ 200 lignes |
 
-Restent ouverts : Q5 (stock négatif), Q9 (nom semblable), D3 et Q12 (stock ramené exactement au seuil, voir le
-lot 4). Les propositions du tableau 4.2 s'appliquent tant
+Décision du 05/12 :
+
+| # | Décision | Conséquence |
+|---|---|---|
+| Q12 | **Le stock après déconditionnement dépasse strictement le seuil** | `boitesNecessaires = plafond((seuil − stock + 1) / contenance)`, au moins 1. Seuil 20, stock 0, contenance 10 : 3 boîtes (30 u) et non 2 (20 u), sinon la ligne serait aussitôt proposée de nouveau. Boîtes insuffisantes : l'alerte dit « seuil non dépassé ». Cas du cahier inchangés (20/3/10/5 → 2 boîtes, 23 u) |
+
+Restent ouverts : Q5 (stock négatif), Q9 (nom semblable) et D3. Les propositions du tableau 4.2 s'appliquent tant
 qu'ils ne sont pas tranchés.
 
 ### 4.2 Questions posées le 02/12 et propositions
@@ -462,10 +467,17 @@ Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
     - `test-style-lots-0510` : 229/232. Détails passe entièrement (quatre onglets). Les 3 échecs portent sur
       `promotionmanager`, `retourfrsmanager` et `ajustementmanager`, que le lot ne touche pas. Ils étaient déjà là
       au lot 3, où `facturemanager` échouait aussi : cet échec-là est donc instable.
-- **Point à trancher (Q12).** La formule validée peut ramener le stock exactement au seuil. Par exemple, avec un seuil
-  de 20, un stock de 0 et une contenance de 10, on propose 2 boîtes et le stock après vaut 20. Or le critère
-  « stock ≤ seuil » propose alors aussitôt une boîte de plus. Le code suit la formule validée. Pour éviter ce
-  rebond, il faudrait viser « stock après > seuil », soit plafond((besoin + 1) / contenance) boîtes.
+- **Q12, tranché le 05/12 : le stock après dépasse strictement le seuil.** La formule validée pouvait ramener le
+  stock exactement au seuil (seuil 20, stock 0, contenance 10 : 2 boîtes, 20 après), et la ligne revenait aussitôt.
+  Désormais `boitesNecessaires = plafond((besoin + 1) / contenance)` : 3 boîtes, 30 après. L'alerte des boîtes
+  insuffisantes dit « seuil non dépassé ». Tests :
+    - cohérence : `SuggestionDeconditionnementCoherenceTest` exige `stockApres > seuil` et `stockApres − contenance ≤
+      seuil` sur les 50 000 cas, plus les cas 20/10/10/5 → 2 boîtes (30 u), 20/0/10/5 → 3 boîtes, 20/10/10/1 → 20
+      après, alerte. Il échoue sur l'ancienne formule (« necessaires 72 trop peu ») et passe sur la nouvelle ;
+    - écran : `test-suggestion-detail-0512` ajoute J (20/10/10/5 → 2 boîtes, 30 u) et K (même cas avec 1 boîte → 20
+      après = seuil, alerte). 20/24 sur l'ancien WAR (B, J, K et le rapprochement), **24/24** sur le nouveau ;
+    - non-régression : `test-createur-massif-0512` 34/34 ; suite unitaire 2 943 tests, 0 échec, 1 erreur
+      d'environnement (`ChargementEtatJasperTest` : dossier temporaire verrouillé par Windows), 5/5 relancé seul.
 
 ### Lot 1 : plan initial (02/12)
 
@@ -543,7 +555,7 @@ Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
   > 0, stock détail ≤ seuil. Les incohérences sont listées dans un filtre « Anomalies » : contenance ≤ 1, boîte
   absente ou désactivée, stock négatif.
 - Calcul dans une classe pure `SuggestionDeconditionnement` :
-  `besoin = seuil − stock` ; `boitesNecessaires = max(1, ceil(besoin / contenance))` ;
+  `besoin = seuil − stock` ; `boitesNecessaires = ceil((besoin + 1) / contenance)` (Q12 : stock après > seuil) ;
   `boitesProposees = min(nécessaires, disponibles)` ; `stockApres = stock + proposées × contenance` ; alerte si
   `stockApres ≤ seuil` ou si aucune boîte n'est disponible.
 - Tests :

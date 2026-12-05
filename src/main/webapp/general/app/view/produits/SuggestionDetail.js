@@ -4,8 +4,9 @@
  * Gestion des details, lot 4 (05/12/2026) : onglet « Suggestion détail » du menu Détails. Lecture seule.
  *
  *  - details dont le stock est au plus egal a leur seuil de suggestion (seuil > 0), sur l'emplacement de
- *    l'utilisateur ; boites necessaires = max(1, plafond((seuil - stock) / contenance)), proposees = min(necessaires,
- *    boites disponibles) : calcul fait par le serveur (SuggestionDeconditionnement), affiche tel quel ;
+ *    l'utilisateur ; boites necessaires = plafond((seuil - stock + 1) / contenance), pour que le stock apres depasse
+ *    strictement le seuil (Q12, 05/12), proposees = min(necessaires, boites disponibles) : calcul fait par le serveur
+ *    (SuggestionDeconditionnement), affiche tel quel ;
  *  - deux listes : « Suggestions » (a deconditionner, boites insuffisantes, aucune boite) et « Anomalies » (lien,
  *    contenance ou stock incoherents, jamais masques) ;
  *  - aucun bouton d'action ici : le deconditionnement depuis la ligne vient au lot 5.
@@ -117,7 +118,7 @@ Ext.define('testextjs.view.produits.SuggestionDetail', {
                         {header: 'Besoin<br>(u)', dataIndex: 'besoin', width: 56, align: 'center', renderer: entier,
                             tooltip: 'Seuil − stock détail'},
                         {header: 'Boîtes<br>néc.', dataIndex: 'necessaires', width: 54, align: 'center',
-                            renderer: entier, tooltip: 'Boîtes nécessaires pour atteindre le seuil'},
+                            renderer: entier, tooltip: 'Boîtes nécessaires pour dépasser le seuil'},
                         {header: 'Boîtes<br>prop.', dataIndex: 'proposees', width: 54, align: 'center',
                             renderer: gras('#c0392b'), tooltip: 'Boîtes proposées, selon les boîtes disponibles'},
                         {header: 'Unités<br>(+u)', dataIndex: 'unites', width: 54, align: 'center',

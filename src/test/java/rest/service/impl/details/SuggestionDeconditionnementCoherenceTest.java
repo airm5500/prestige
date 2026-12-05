@@ -13,10 +13,10 @@ import rest.service.impl.details.SuggestionDeconditionnement.Resultat;
 
 /**
  * Gestion des details, lot 4 : suggestion de deconditionnement, sur 50 000 lignes tirees au hasard (graine fixe).
- * Regles (cahier, 10.3 a 10.5) : seuil 0 ou stock au-dessus du seuil : rien ; sinon necessaires = max(1, plafond((seuil
- * - stock) / contenance)), proposees = min(necessaires, disponibles), jamais negatives ; si les boites suffisent, le
- * seuil est atteint (apres &ge; seuil) sans boite de trop (apres - contenance &lt; seuil, ou une seule boite a egalite)
- * ; sinon alerte, et le besoin n'est jamais annonce couvert ; une donnee incoherente donne une anomalie sans
+ * Regles (cahier, 10.3 a 10.5, et Q12 du 05/12) : seuil 0 ou stock au-dessus du seuil : rien ; sinon necessaires = le
+ * plus petit nombre de boites qui porte le stock strictement au-dessus du seuil, proposees = min(necessaires,
+ * disponibles), jamais negatives ; si les boites suffisent, apres &gt; seuil sans boite de trop (apres - contenance
+ * &le; seuil) ; sinon alerte, et le seuil n'est jamais annonce depasse ; une donnee incoherente donne une anomalie sans
  * proposition.
  */
 class SuggestionDeconditionnementCoherenceTest {
@@ -45,11 +45,11 @@ class SuggestionDeconditionnementCoherenceTest {
             }
             int besoin = seuil - stock;
             assertEquals(besoin, x.besoin.intValue(), cas);
-            /* plafond par la definition : plus petit n >= 1 tel que n x c >= besoin */
+            /* par la definition (Q12) : plus petit n >= 1 tel que stock + n x c > seuil */
             int n = x.necessaires;
             assertTrue(n >= 1, cas);
-            assertTrue((long) n * contenance >= besoin, cas + " : necessaires " + n + " trop peu");
-            assertTrue(n == 1 || (long) (n - 1) * contenance < besoin, cas + " : necessaires " + n + " de trop");
+            assertTrue((long) n * contenance > besoin, cas + " : necessaires " + n + " trop peu");
+            assertTrue(n == 1 || (long) (n - 1) * contenance <= besoin, cas + " : necessaires " + n + " de trop");
             assertTrue(x.proposees >= 0 && x.proposees <= n && x.proposees <= dispo,
                     cas + " : proposees " + x.proposees);
             assertEquals(Math.min(n, dispo), x.proposees.intValue(), cas);
@@ -61,13 +61,12 @@ class SuggestionDeconditionnementCoherenceTest {
                 assertTrue(x.alerte.contains("impossible"), cas);
             } else if (dispo < n) {
                 assertEquals(Etat.BOITES_INSUFFISANTES, x.etat, cas);
-                assertTrue(x.stockApres < seuil, cas + " : besoin annonce couvert a tort");
-                assertTrue(x.alerte.contains("seuil non atteint"), cas);
+                assertTrue(x.stockApres <= seuil, cas + " : seuil annonce depasse a tort");
+                assertTrue(x.alerte.contains("seuil non dépassé"), cas);
             } else {
                 assertEquals(Etat.A_DECONDITIONNER, x.etat, cas);
-                assertTrue(x.stockApres >= seuil, cas + " : seuil non atteint");
-                assertTrue(besoin == 0 ? x.proposees == 1 : x.stockApres - contenance < seuil,
-                        cas + " : boite de trop");
+                assertTrue(x.stockApres > seuil, cas + " : seuil non depasse");
+                assertTrue(x.stockApres - contenance <= seuil, cas + " : boite de trop");
                 assertEquals("", x.alerte, cas);
             }
         }
@@ -93,11 +92,24 @@ class SuggestionDeconditionnementCoherenceTest {
         assertEquals(2, b.necessaires.intValue());
         assertEquals(1, b.proposees.intValue());
         assertEquals(13, b.stockApres.intValue());
-        assertTrue(b.alerte.contains("seuil non atteint"));
+        assertTrue(b.alerte.contains("seuil non dépassé"));
         /* egalite avec le seuil : une boite */
         Resultat c = SuggestionDeconditionnement.calculer(ok(20, 20, 10, 5));
         assertEquals(1, c.necessaires.intValue());
         assertEquals(30, c.stockApres.intValue());
+        /* Q12 : besoin multiple de la contenance -> une boite de plus, le stock depasse le seuil */
+        Resultat j = SuggestionDeconditionnement.calculer(ok(20, 10, 10, 5));
+        assertEquals(Etat.A_DECONDITIONNER, j.etat);
+        assertEquals(2, j.necessaires.intValue());
+        assertEquals(30, j.stockApres.intValue());
+        Resultat j0 = SuggestionDeconditionnement.calculer(ok(20, 0, 10, 5));
+        assertEquals(3, j0.necessaires.intValue());
+        assertEquals(30, j0.stockApres.intValue());
+        /* meme cas avec une seule boite : 20 apres = seuil, non depasse, alerte */
+        Resultat k = SuggestionDeconditionnement.calculer(ok(20, 10, 10, 1));
+        assertEquals(Etat.BOITES_INSUFFISANTES, k.etat);
+        assertEquals(20, k.stockApres.intValue());
+        assertTrue(k.alerte.contains("seuil non dépassé après l'opération (20 / 20)"), k.alerte);
         /* stock au-dessus du seuil, seuil 0, seuil nul : rien */
         assertEquals(Etat.SANS_SUGGESTION, SuggestionDeconditionnement.calculer(ok(20, 21, 10, 5)).etat);
         assertEquals(Etat.SANS_SUGGESTION, SuggestionDeconditionnement.calculer(ok(0, 0, 10, 5)).etat);

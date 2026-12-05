@@ -4,8 +4,9 @@ package rest.service.impl.details;
  * Gestion des details, lot 4 (05/12/2026) : calcul d'une ligne de l'onglet « Suggestion détail ». Classe pure, sans
  * base : tout le calcul est ici et verifie par {@code SuggestionDeconditionnementCoherenceTest}.
  * <p>
- * Formule validee (cahier, 10.3) : si seuil &gt; 0 et stock detail &le; seuil,
- * {@code boitesNecessaires = max(1, plafond((seuil - stock) / contenance))} et
+ * Formule validee (cahier, 10.3, precisee par Q12 le 05/12 : le stock apres l'operation doit depasser strictement le
+ * seuil, sinon la ligne serait proposee de nouveau) : si seuil &gt; 0 et stock detail &le; seuil,
+ * {@code boitesNecessaires = plafond((seuil - stock + 1) / contenance)} (au moins 1) et
  * {@code boitesProposees = min(necessaires, boites disponibles)}. Stock superieur au seuil ou seuil 0 : aucune
  * suggestion. Aucune boite : operation impossible, le manque est affiche. Lien, contenance ou stock incoherents :
  * anomalie, aucune proposition (Q5, proposition a : un stock negatif n'est jamais masque).
@@ -13,9 +14,9 @@ package rest.service.impl.details;
 public final class SuggestionDeconditionnement {
 
     public enum Etat {
-        /** Assez de boites pour atteindre le seuil. */
+        /** Assez de boites pour depasser le seuil. */
         A_DECONDITIONNER,
-        /** Des boites, mais pas assez : quantite limitee, seuil non atteint. */
+        /** Des boites, mais pas assez : quantite limitee, seuil non depasse. */
         BOITES_INSUFFISANTES,
         /** Aucune boite disponible : rien a faire. */
         AUCUNE_BOITE,
@@ -128,8 +129,11 @@ public final class SuggestionDeconditionnement {
             return new Resultat(Etat.SANS_SUGGESTION, "", null, null, null, null, null);
         }
         int besoin = seuil - stock;
-        /* plafond entier, sans flottant : (a + b - 1) / b pour a >= 0, b >= 2 */
-        int necessaires = Math.max(1, (besoin + contenance - 1) / contenance);
+        /*
+         * Q12 : plus petit n tel que stock + n x contenance > seuil, soit plafond((besoin + 1) / contenance) ; plafond
+         * entier, sans flottant : (a + b - 1) / b pour a >= 1, b >= 2, donc toujours au moins 1
+         */
+        int necessaires = (besoin + contenance) / contenance;
         int proposees = Math.min(necessaires, dispo);
         int unites = proposees * contenance;
         int apres = stock + unites;
@@ -140,7 +144,7 @@ public final class SuggestionDeconditionnement {
         if (proposees < necessaires) {
             return new Resultat(Etat.BOITES_INSUFFISANTES,
                     "Boîtes insuffisantes : " + necessaires + " nécessaire(s), " + dispo
-                            + " disponible(s) ; seuil non atteint après l'opération (" + apres + " / " + seuil + ").",
+                            + " disponible(s) ; seuil non dépassé après l'opération (" + apres + " / " + seuil + ").",
                     besoin, necessaires, proposees, unites, apres);
         }
         return new Resultat(Etat.A_DECONDITIONNER, "", besoin, necessaires, proposees, unites, apres);
