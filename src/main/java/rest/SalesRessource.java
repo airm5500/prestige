@@ -71,6 +71,10 @@ public class SalesRessource {
     @EJB
     private rest.service.impl.SuiviImpressionTicket suiviImpressionTicket;
 
+    /** Contre-indications du dossier du client a la cloture (05/12/2026). */
+    @EJB
+    private rest.service.impl.ContreIndicationService contreIndications;
+
     /** Utilisateur de la session (nom de connexion seulement), pour le signalement d'un ticket lent. */
     private String login(TUser tu) {
         TUser u = tu;
@@ -467,6 +471,15 @@ public class SalesRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        /*
+         * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
+         * n'est pas levee. Mode A : rien.
+         */
+        JSONObject refusContreIndication = clotureVenteParams == null ? null
+                : contreIndications.refusCloture(clotureVenteParams.getVenteId(), clotureVenteParams.getClientId());
+        if (refusContreIndication != null) {
+            return Response.ok().entity(refusContreIndication.toString()).build();
+        }
 
         String refusPaiementMobile = paiementsMobile.refusClotureComptoir(clotureVenteParams);
         if (refusPaiementMobile != null) {
@@ -542,6 +555,15 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        /*
+         * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
+         * n'est pas levee. Mode A : rien.
+         */
+        JSONObject refusContreIndication = clotureVenteParams == null ? null
+                : contreIndications.refusCloture(clotureVenteParams.getVenteId(), clotureVenteParams.getClientId());
+        if (refusContreIndication != null) {
+            return Response.ok().entity(refusContreIndication.toString()).build();
         }
 
         if (clotureVenteParams != null) {

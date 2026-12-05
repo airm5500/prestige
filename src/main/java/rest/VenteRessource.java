@@ -56,6 +56,10 @@ public class VenteRessource {
     @EJB
     private rest.service.impl.SuiviImpressionTicket suiviImpressionTicket;
 
+    /** Contre-indications du dossier du client a la cloture (05/12/2026). */
+    @EJB
+    private rest.service.impl.ContreIndicationService contreIndications;
+
     @POST
     @Path("ticket/vno")
     public Response getTicket(ClotureVenteParams clotureVenteParams) throws JSONException {
@@ -146,6 +150,15 @@ public class VenteRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        /*
+         * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
+         * n'est pas levee. Mode A : rien.
+         */
+        JSONObject refusContreIndication = clotureVenteParams == null ? null
+                : contreIndications.refusCloture(clotureVenteParams.getVenteId(), clotureVenteParams.getClientId());
+        if (refusContreIndication != null) {
+            return Response.ok().entity(refusContreIndication.toString()).build();
+        }
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
         clotureVenteParams.setUserId(tu);
@@ -183,6 +196,15 @@ public class VenteRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        /*
+         * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
+         * n'est pas levee. Mode A : rien.
+         */
+        JSONObject refusContreIndication = clotureVenteParams == null ? null
+                : contreIndications.refusCloture(clotureVenteParams.getVenteId(), clotureVenteParams.getClientId());
+        if (refusContreIndication != null) {
+            return Response.ok().entity(refusContreIndication.toString()).build();
         }
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
