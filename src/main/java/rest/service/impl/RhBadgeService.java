@@ -51,7 +51,7 @@ public class RhBadgeService {
         StringBuilder sql = new StringBuilder(
                 "SELECT b.id, b.employe_id, b.numero, b.statut, b.dt_emission, b.dt_expiration,"
                         + " b.motif, b.dt_desactivation, b.nb_impressions, b.dt_impression, e.matricule, e.nom, e.prenoms, e.poste,"
-                        + " u.str_LOGIN FROM t_rh_badge b JOIN t_employe e ON e.id = b.employe_id"
+                        + " u.str_LOGIN, b.code_impression FROM t_rh_badge b JOIN t_employe e ON e.id = b.employe_id"
                         + " LEFT JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID AND u.str_STATUT = 'enable' WHERE 1 = 1");
         if (!inactifs) {
             sql.append(" AND b.statut = 'ACTIF'");
@@ -72,8 +72,9 @@ public class RhBadgeService {
             a.put(new JSONObject().put("id", l[0]).put("employeId", l[1]).put("numero", l[2]).put("statut", l[3])
                     .put("dtEmission", t(l[4])).put("dtExpiration", exp).put("motif", t(l[6]))
                     .put("dtDesactivation", t(l[7])).put("impressions", ((Number) l[8]).intValue())
-                    .put("dtImpression", t(l[9])).put("matricule", t(l[10])).put("nom", t(l[11]))
-                    .put("prenoms", t(l[12])).put("poste", t(l[13])).put("compte", t(l[14]))
+                    .put("codeImpression", l[15] == null ? JSONObject.NULL : t(l[15])).put("dtImpression", t(l[9]))
+                    .put("matricule", t(l[10])).put("nom", t(l[11])).put("prenoms", t(l[12])).put("poste", t(l[13]))
+                    .put("compte", t(l[14]))
                     .put("expire", ACTIF.equals(l[3]) && !exp.isEmpty() && LocalDate.parse(exp).isBefore(auj)));
         }
         return new JSONObject().put("success", true).put("data", a).put("total", a.length());
@@ -252,9 +253,10 @@ public class RhBadgeService {
             }
             cartes.add(new BadgePdf.Carte(t(l[0]), t(l[1]), t(l[2]), t(l[3]), t(l[4]),
                     l[5] == null ? null : LocalDate.parse(t(l[5])), contenuQr));
-            em.createNativeQuery(
-                    "UPDATE t_rh_badge SET nb_impressions = nb_impressions + 1, dt_impression = NOW() WHERE id = ?1")
-                    .setParameter(1, id).executeUpdate();
+            // demande 79 : le format de cette impression devient celui du badge sur le telephone
+            em.createNativeQuery("UPDATE t_rh_badge SET nb_impressions = nb_impressions + 1, dt_impression = NOW(),"
+                    + " code_impression = ?2 WHERE id = ?1").setParameter(1, id)
+                    .setParameter(2, qr ? IMPRIME_QR : IMPRIME_CODE128).executeUpdate();
         }
         return cartes;
     }
@@ -281,14 +283,18 @@ public class RhBadgeService {
 
     /**
      * Demande 77 (Prestige Pointage, v1/rh/moi/badge) : le badge de l'utilisateur, pour l'afficher sur son téléphone.
-     * Badge ACTIF non expiré de l'employé ACTIF rattaché à cet utilisateur (même lien que v1/rh/moi). Imprimé en QR
-     * (secret gardé) : format QR, contenu identique au QR imprimé ({@link util.BadgeQr#contenu}) ; sinon CODE_BARRES,
-     * contenu = numéro. Lecture seule : aucun secret n'est tiré ; secret gardé illisible : à réimprimer.
+     * Badge ACTIF non expiré de l'employé ACTIF rattaché à cet utilisateur (même lien que v1/rh/moi).
+     * <p>
+     * Demande 79 : le format suit la DERNIÈRE impression faite sur le web ({@link #formatTelephone}) : code-barres →
+     * CODE_BARRES, contenu = numéro ; QR, ou badge jamais imprimé (le web propose le QR par défaut) → QR, contenu
+     * identique au QR imprimé ({@link util.BadgeQr#contenu}). Un badge sans aucun secret en reçoit un, tiré comme à la
+     * première impression en QR (deux appels simultanés donnent le même) ; un secret existant n'est jamais changé ;
+     * secret gardé illisible : à réimprimer. « imprime » : format de la dernière impression, ou null.
      */
     @SuppressWarnings("unchecked")
     public JSONObject badgeDuTelephone(String userId) {
         List<Object[]> r = em.createNativeQuery("SELECT b.id, b.numero, b.dt_expiration, u.str_LOGIN,"
-                + " (b.secret_chiffre IS NOT NULL OR b.secret_hash IS NOT NULL) FROM t_rh_badge b"
+                + " (b.secret_chiffre IS NOT NULL OR b.secret_hash IS NOT NULL), b.code_impression FROM t_rh_badge b"
                 + " JOIN t_employe e ON e.id = b.employe_id AND e.statut = 'ACTIF'"
                 + " AND (e.dt_sortie IS NULL OR e.dt_sortie >= CURDATE())"
                 + " JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID"
@@ -299,27 +305,62 @@ public class RhBadgeService {
         }
         Object[] l = r.get(0);
         String id = t(l[0]), numero = t(l[1]);
-        boolean qr = Boolean.TRUE.equals(l[4]) || l[4] instanceof Number && ((Number) l[4]).intValue() == 1;
-        String format = "CODE_BARRES", contenu = numero;
-        if (qr) {
-            String secret = secretConserve(id);
+        boolean aSecret = Boolean.TRUE.equals(l[4]) || l[4] instanceof Number && ((Number) l[4]).intValue() == 1;
+        String imprime = l[5] == null ? null : t(l[5]);
+        String format = formatTelephone(imprime), contenu = numero;
+        if (FORMAT_QR.equals(format)) {
+            String secret = aSecret ? secretConserve(id) : premierSecret(id);
             if (secret == null) {
                 return new JSONObject().put("success", false).put("message", MSG_BADGE_A_REIMPRIMER);
             }
-            format = "QR";
             contenu = util.BadgeQr.contenu(numero, t(l[3]), secret);
         }
         return new JSONObject().put("success", true).put("badge", true).put("format", format).put("contenu", contenu)
-                .put("numero", numero).put("expiration", l[2] == null ? JSONObject.NULL : t(l[2]).substring(0, 10))
+                .put("imprime", imprime == null ? JSONObject.NULL : imprime).put("numero", numero)
+                .put("expiration", l[2] == null ? JSONObject.NULL : t(l[2]).substring(0, 10))
                 .put("pinDemande", pinDemande()).put("pinDefini", pinDefini(userId));
     }
 
+    /** Demande 79 : formats d'impression gardes dans t_rh_badge.code_impression, et formats servis au telephone. */
+    public static final String IMPRIME_QR = "QR", IMPRIME_CODE128 = "CODE128", FORMAT_QR = "QR",
+            FORMAT_CODE_BARRES = "CODE_BARRES";
+
+    /**
+     * Demande 79 : format du badge sur le telephone d'apres la derniere impression du web. Code-barres : CODE_BARRES ;
+     * QR, jamais imprime (null) ou valeur inconnue : QR (format par defaut du web).
+     */
+    public static String formatTelephone(String codeImpression) {
+        return IMPRIME_CODE128.equals(codeImpression) ? FORMAT_CODE_BARRES : FORMAT_QR;
+    }
+
+    /**
+     * Demande 79 : premier secret d'un badge qui n'en a aucun, tire comme a la premiere impression en QR. L'ecriture ne
+     * se fait que si le badge n'a toujours aucun secret : deux appels simultanes relisent le meme secret. Null si le
+     * secret ecrit par l'autre appel ne se relit pas.
+     */
+    private String premierSecret(String id) {
+        String secret = util.BadgeQr.nouveauSecret();
+        em.createNativeQuery("UPDATE t_rh_badge SET secret_hash = ?1, secret_chiffre = ?2, dt_secret = NOW()"
+                + " WHERE id = ?3 AND secret_hash IS NULL AND secret_chiffre IS NULL")
+                .setParameter(1, util.BadgeQr.empreinte(secret))
+                .setParameter(2,
+                        EmpreinteServiceImpl.chiffrer(cle(), secret.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .setParameter(3, id).executeUpdate();
+        // lecture verrouillee : voit le secret ecrit par un appel simultane (une lecture ordinaire de cette transaction
+        // reverrait l'etat d'avant)
+        return secretConserve(id, true);
+    }
+
     /** Secret garde du badge, ou null (jamais imprime en QR, garde avant le 23/10, ou ne correspond plus). */
-    @SuppressWarnings("unchecked")
     private String secretConserve(String id) {
+        return secretConserve(id, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private String secretConserve(String id, boolean verrou) {
         List<Object[]> r = em
                 .createNativeQuery("SELECT secret_chiffre, secret_hash FROM t_rh_badge WHERE id = ?1"
-                        + " AND secret_chiffre IS NOT NULL AND secret_hash IS NOT NULL")
+                        + " AND secret_chiffre IS NOT NULL AND secret_hash IS NOT NULL" + (verrou ? " FOR UPDATE" : ""))
                 .setParameter(1, id).getResultList();
         if (r.isEmpty()) {
             return null;

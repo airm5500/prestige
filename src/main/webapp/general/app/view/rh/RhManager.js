@@ -926,7 +926,7 @@ Ext.define('testextjs.view.rh.RhManager', {
         var me = this;
         var store = Ext.create('Ext.data.Store', {
             fields: ['id', 'employeId', 'numero', 'statut', 'dtEmission', 'dtExpiration', 'motif', 'dtDesactivation', 'impressions',
-                'dtImpression', 'matricule', 'nom', 'prenoms', 'poste', 'expire', 'compte'],
+                'dtImpression', 'matricule', 'nom', 'prenoms', 'poste', 'expire', 'compte', 'codeImpression'],
             proxy: {type: 'ajax', url: '../api/v1/rh/badges', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
         });
         store.on('beforeload', function (s) {
@@ -1005,6 +1005,10 @@ Ext.define('testextjs.view.rh.RhManager', {
                             }},
                         {text: 'Imprimé', dataIndex: 'impressions', width: 80, align: 'center', renderer: function (v) {
                                 return v ? v + ' fois' : '<span style="color:#b0bec5">jamais</span>';
+                            }},
+                        /* demande 79 : format de la derniere impression, celui que montre le telephone de l'employe */
+                        {text: 'Code', dataIndex: 'codeImpression', width: 95, renderer: function (v) {
+                                return v === 'QR' ? 'QR code' : v === 'CODE128' ? 'Code-barres' : '<span style="color:#b0bec5">—</span>';
                             }},
                         {text: 'État', dataIndex: 'statut', width: 170, renderer: function (v, m, r) {
                                 if (v === 'ACTIF') {
