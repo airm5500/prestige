@@ -143,7 +143,8 @@ public class KitTraceService {
                 return "Le kit « " + kv.getKit().getLibelle() + " » n'est plus en cours dans cette vente : actualisez"
                         + " l'écran.";
             }
-            if (kitDesactive(kv.getKit())) {
+            /* kit deja vendu, repris par la modification de sa vente : il reste valable meme desactive depuis */
+            if (kv.getKitVenteOrigineId() == null && kitDesactive(kv.getKit())) {
                 return "Le kit « " + kv.getKit().getLibelle() + " » a été désactivé : retirez-le de la vente.";
             }
             List<String> e = ecarts(kv, parId, partsParLigne);

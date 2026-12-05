@@ -255,6 +255,9 @@ public class KitVenteService {
             if (r == null) {
                 r = KitRegles.refusNombre(nombre);
             }
+            if (r == null && nombre > kv.getNombre() && kitTraceService.kitDesactive(kv.getKit())) {
+                r = "Le kit « " + kv.getKit().getLibelle() + " » est désactivé : son nombre ne peut que baisser.";
+            }
             if (r == null && !kitTraceService.venteParKitActive()) {
                 r = "La vente par kit est désactivée (paramètre KEY_VENTE_PAR_KIT) : retirez le kit de la vente.";
             }

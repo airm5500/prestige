@@ -89,3 +89,11 @@ Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
   carnet (assurance, dépôt et proforma refusés, changement de type refusé), nombre 1 à 999, stock, prix relu, clôture
   refusée si un kit est incomplet ou désactivé. Test d'écran `kit/test-vente-kit-0512.js` 32/32 ; test de cohérence
   `ligneUniqueParProduit` (5000 ventes tirées).
+- 05/12, lot 4 : annulation et modification d'une vente avec kit, toujours kit entier. Annulation (« Ventes
+  terminées ») : stock rendu en entier, `kit_vente` passe ANNULE (qui, quand, vente d'annulation), les parts restent
+  sur la vente d'origine comme trace, aucun kit sur la vente négative. Modification : la copie reprend chaque kit
+  (EN_COURS, origine = kit vendu) avec ses parts ; à la clôture de la copie, le kit d'origine passe REMPLACE (qui,
+  quand, par quelle copie). Correctif : un kit désactivé après la vente ne bloque plus la clôture de la copie (le kit
+  repris garde son origine) ; son nombre peut baisser ou le kit être retiré, jamais augmenter (refus serveur, motif
+  affiché). Test d'écran `kit/test-annulation-kit-0512.js` 20/20 (17/20 sur le code du lot 3 : « + » accepté sur un
+  kit désactivé) ; `kit/test-vente-kit-0512.js` 32/32 (aides communes déplacées dans `kit/vente-kit.js`).
