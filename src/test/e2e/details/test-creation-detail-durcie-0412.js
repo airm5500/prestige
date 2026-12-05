@@ -4,6 +4,8 @@
  * arrondi ; contenance de 2 a 5 000.
  * Par l'ecran, a 1280×600 : Fiche article > recherche du CIP > action « Créer le détail » > contenance tapee >
  * « Enregistrer ».
+ *  0. sur la ligne d'un produit detail, « Créer le détail » n'est proposee ni en icone ni dans le menu « ... » (un
+ *     detail n'a pas de detail : le serveur le refusait seulement a l'enregistrement, 05/12) ;
  *  1. contenance 1 : refusee a l'ecran (champ en erreur), aucune requete de creation, aucune fiche ;
  *  2. contenance 7 : le prix d'achat affiche est la partie entiere de PAF boite / 7 (la boite est choisie pour que
  *     l'arrondi au plus proche donne un autre nombre) ; « Enregistrer » cree le detail ; rapprochement ecran = fiche en
@@ -31,6 +33,11 @@ const LIBRE = " f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 
 const X = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.int_PAF, f.int_PRICE) FROM t_famille f WHERE" + LIBRE + ' AND MOD(f.int_PAF, 7) >= 4 ORDER BY f.int_CIP LIMIT 1').split('|');
 const Y = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.lg_GROSSISTE_ID) FROM t_famille f WHERE" + LIBRE + " AND f.lg_FAMILLE_ID <> '" + X[0] + "' ORDER BY f.int_CIP DESC LIMIT 1").split('|');
 const IDS = [X[0], Y[0]];
+/* un produit detail actif, de CIP unique, pour l'etape 0 */
+/* indicateur « détail existant » mis a 0 le temps du test : seul cas ou l'ancien ecran proposait l'action sur un detail */
+const DET_ID_CIP = q("SELECT CONCAT_WS('|', d.lg_FAMILLE_ID, d.int_CIP, IFNULL(d.bool_DECONDITIONNE_EXIST, 'NULL')) FROM t_famille d WHERE d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable' AND d.int_CIP REGEXP '^[0-9]{6,8}D$'"
+  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = d.int_CIP) = 1 ORDER BY d.int_CIP LIMIT 1").split('|');
+const [DET_ID, DET, DET_EXIST] = DET_ID_CIP;
 const RESTE = "CONCAT_WS('|', str_NAME, int_CIP, int_PRICE, int_PAF, int_PAT, IFNULL(int_NUMBERDETAIL, 'NULL'), IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), str_STATUT)";
 const reste = () => q('SELECT GROUP_CONCAT(' + RESTE + " ORDER BY lg_FAMILLE_ID SEPARATOR '#') FROM t_famille WHERE lg_FAMILLE_ID IN " + liste(IDS));
 const details = (id) => q("SELECT IFNULL(GROUP_CONCAT(lg_FAMILLE_ID), '') FROM t_famille WHERE bool_DECONDITIONNE = 1 AND lg_FAMILLE_PARENT_ID = '" + id + "'"
@@ -128,6 +135,27 @@ function nettoyer(avant) {
     await C.ouvrirEcran(p, 'famillemanager');
     await p.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').isVisible(true), null, { timeout: 60000 });
 
+    /* 0. pas de « Créer le détail » sur un produit detail */
+    exec("UPDATE t_famille SET bool_DECONDITIONNE_EXIST = 0 WHERE lg_FAMILLE_ID = '" + DET_ID + "'");
+    await rechercher(DET);
+    const ligneDet = p.locator('.x-grid-row').filter({ visible: true, hasText: DET }).first();
+    await ligneDet.waitFor({ timeout: 30000 });
+    const icone = await ligneDet.locator('.fa-action-detail').count();
+    let menu = [];
+    if (await ligneDet.locator('.fa-action-plus').count() > 0) {
+      await ligneDet.locator('.fa-action-plus').first().click({ timeout: 10000 });
+      await p.waitForTimeout(600);
+      menu = await p.locator('.x-menu-item').filter({ visible: true }).allTextContents();
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(400);
+    }
+    ok('0. Produit détail ' + DET + ' : « Créer le détail » absent de la ligne (icône et menu)', icone === 0 && !menu.some((t) => /Créer le détail/.test(t)),
+      'icône ' + icone + ', menu ' + menu.join(' / '));
+    const boiteX = p.locator('.x-grid-row').filter({ visible: true, hasText: CIPX }).first();
+    await rechercher(CIPX);
+    await boiteX.waitFor({ timeout: 30000 });
+    ok('0. Boîte sans détail : « Créer le détail » toujours proposé', await boiteX.locator('.fa-action-detail').count() === 1);
+
     /* 1. contenance 1 refusee a l'ecran */
     await rechercher(CIPX);
     await ouvrirCreation(CIPX);
@@ -175,6 +203,11 @@ function nettoyer(avant) {
     ok('Déroulement sans exception', false, e.stack);
   } finally {
     await sess.b.close();
+    if (DET_ID) {
+      exec('UPDATE t_famille SET bool_DECONDITIONNE_EXIST = ' + DET_EXIST + " WHERE lg_FAMILLE_ID = '" + DET_ID + "' AND NOT (bool_DECONDITIONNE_EXIST <=> " + DET_EXIST + ');'
+        + " DELETE FROM t_famille_history WHERE lg_FAMILLE_ID = '" + DET_ID + "' AND dt_CREATED >= '" + DEBUT + "';");
+      ok('Nettoyage : indicateur du produit détail remis à ' + DET_EXIST, q("SELECT IFNULL(bool_DECONDITIONNE_EXIST, 'NULL') FROM t_famille WHERE lg_FAMILLE_ID = '" + DET_ID + "'") === DET_EXIST);
+    }
     nettoyer(avant);
     ok('Nettoyage : boîtes remises à l\'identique, fiches et code d\'essai retirés', reste() === resteAvant && IDS.flatMap(details).length === 0
       && q("SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_GROSSISTE_ID LIKE '" + MARQUE + "%'") === '0' && mouvements(IDS) === mvtAvant);

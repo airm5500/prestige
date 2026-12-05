@@ -339,6 +339,14 @@ Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
     - le refus d'un « CIP + D » déjà pris, avec son message en clair ;
   - non-régression : `test-seuil-detail-0412` 17/17.
 - L'onglet « Créateur massif » (lot 3) appellera ces routes. Son test d'écran rejouera les clics.
+- **Complément du 05/12 : « Créer le détail » jamais proposé sur un produit détail** (un seul niveau de détail).
+  L'action n'était déjà affichée que si l'indicateur « détail existant » valait 0. En base locale, il vaut 1 (221
+  fiches) ou est vide (185) sur les 406 détails actifs : aucun détail ne la montrait. La règle est désormais explicite
+  (`FamilleManager.js`, `CREER_DETAIL.visible`). Le serveur refusait déjà la création. Test : étape 0 de
+  `test-creation-detail-durcie-0412.js`, qui pose ce 0 sur un détail le temps du test. Il échoue sur l'ancien écran
+  (icône proposée, 17/18) et passe sur le nouveau (18/18). `test-seuil-detail-0412.js` attend désormais la trace de
+  fiche écrite en différé avant de la lire : il échouait par intermittence (deux fois sur trois), il passe deux fois
+  sur deux.
 
 ### Lot 1 : plan initial (02/12)
 

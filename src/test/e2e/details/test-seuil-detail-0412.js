@@ -192,6 +192,9 @@ const stockEtMouvements = () => [
     const l3 = await lireListe();
     ok('3. Liste des Produits détaillés : colonne « Seuil sugg. détail » = 20, visible à 1280×600 ; écran = API = base',
       l3.ecran.colonne && l3.ecran.texte === '20' && l3.ecran.visible && l3.api === 20 && seuil() === '20', JSON.stringify(l3));
+    /* la trace de fiche est ecrite en differe (journaliserFicheDifferee) : on l'attend avant de la lire */
+    const attendreTraces = async (n) => { for (let i = 0; i < 60 && traces() !== String(n); i++) { await p.waitForTimeout(250); } };
+    await attendreTraces(1);
     const h3 = await lireHistorique();
     ok('3. Historique de la fiche : une ligne « ' + LIBELLE + ' : ' + DESACTIVE + ' → 20 » ; une seule trace en base',
       h3.length === 1 && h3[0] === LIBELLE + ' : ' + DESACTIVE + ' → 20' && traces() === '1', JSON.stringify(h3) + ' / ' + traces());
@@ -204,6 +207,7 @@ const stockEtMouvements = () => [
     }, { id: ID, v: valeur });
     const refus = [];
     for (const v of ['-1', '2.5', 'dix', '100001']) { refus.push(await envoi(v)); }
+    await p.waitForTimeout(2000); /* une trace ecrite a tort aurait le temps d'arriver */
     ok('4. -1, 2.5, « dix », 100001 : refusés avec un message nommant le seuil, rien d\'écrit',
       refus.every((r) => r.success !== '1' && /Seuil de suggestion/.test(r.errors)) && seuil() === '20' && traces() === '1', JSON.stringify(refus) + ' / ' + seuil());
 
@@ -217,6 +221,7 @@ const stockEtMouvements = () => [
     await enregistrer();
     const l5 = await lireListe();
     ok('5. Remis à 0 : 0 en base, « 0 — désactivée » dans la liste', seuil() === '0' && l5.ecran.texte === '0 — désactivée' && l5.api === 0, seuil() + ' ' + JSON.stringify(l5));
+    await attendreTraces(2);
     const h5 = await lireHistorique();
     ok('5. Historique : 0 → 20 puis 20 → 0 ; deux traces en base', h5.length === 2 && h5.indexOf(LIBELLE + ' : 20 → ' + DESACTIVE) >= 0 && traces() === '2',
       JSON.stringify(h5) + ' / ' + traces());
