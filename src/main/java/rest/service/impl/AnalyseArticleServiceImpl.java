@@ -36,6 +36,15 @@ public class AnalyseArticleServiceImpl implements AnalyseArticleService {
      * > a.produit » compte chaque paire une seule fois ; DISTINCT protege des tickets qui portent deux lignes du meme
      * produit.
      */
+    /**
+     * Vente par kit (05/12/2026) : deux produits vendus dans un meme kit de la vente ne forment pas une paire « achetes
+     * ensemble » sur ce ticket (le kit les impose) ; elle compte sur les tickets ou les deux produits ne partagent
+     * aucun kit.
+     */
+    static final String SANS_KIT = " AND NOT EXISTS (SELECT 1 FROM kit_vente_ligne ka JOIN kit_vente_ligne kb"
+            + " ON kb.kit_vente_id = ka.kit_vente_id AND kb.lg_PREENREGISTREMENT_DETAIL_ID = b.lg_PREENREGISTREMENT_DETAIL_ID"
+            + " WHERE ka.lg_PREENREGISTREMENT_DETAIL_ID = a.lg_PREENREGISTREMENT_DETAIL_ID)";
+
     // Chaque colonne porte un alias distinct : Hibernate refuse deux colonnes de meme nom dans une requete native.
     private static final String SQL_PAIRES = "SELECT a.lg_FAMILLE_ID AS produit1, fa.int_CIP AS cip1, fa.str_NAME AS libelle1,"
             + " b.lg_FAMILLE_ID AS produit2, fb.int_CIP AS cip2, fb.str_NAME AS libelle2,"
@@ -48,7 +57,7 @@ public class AnalyseArticleServiceImpl implements AnalyseArticleService {
             + " WHERE p.dt_UPDATED >= ?1 AND p.dt_UPDATED < ?2"
             + " AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0"
             + " AND p.lg_TYPE_VENTE_ID <> '5' AND up.lg_EMPLACEMENT_ID = ?3 AND p.imported = 0"
-            + " AND p.lg_PREENREGISTREMENT_ID NOT IN (SELECT v.preenregistrement_id FROM vente_exclu v)"
+            + " AND p.lg_PREENREGISTREMENT_ID NOT IN (SELECT v.preenregistrement_id FROM vente_exclu v)" + SANS_KIT
             + " GROUP BY a.lg_FAMILLE_ID, fa.int_CIP, fa.str_NAME, b.lg_FAMILLE_ID, fb.int_CIP, fb.str_NAME"
             + " HAVING tickets >= ?4 ORDER BY tickets DESC, fa.str_NAME, fb.str_NAME LIMIT ?5";
 
@@ -69,7 +78,7 @@ public class AnalyseArticleServiceImpl implements AnalyseArticleService {
             + " WHERE p.dt_UPDATED >= ?1 AND p.dt_UPDATED < ?2"
             + " AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0"
             + " AND p.lg_TYPE_VENTE_ID <> '5' AND up.lg_EMPLACEMENT_ID = ?3 AND p.imported = 0"
-            + " AND p.lg_PREENREGISTREMENT_ID NOT IN (SELECT v.preenregistrement_id FROM vente_exclu v)"
+            + " AND p.lg_PREENREGISTREMENT_ID NOT IN (SELECT v.preenregistrement_id FROM vente_exclu v)" + SANS_KIT
             + " GROUP BY a.lg_FAMILLE_ID, fa.int_CIP, fa.str_NAME, b.lg_FAMILLE_ID, fb.int_CIP, fb.str_NAME"
             + " HAVING tickets >= ?4 ORDER BY tickets DESC, fb.str_NAME LIMIT ?5";
 

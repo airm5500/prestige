@@ -145,4 +145,44 @@ async function terminerComptant(p) {
   return corps;
 }
 
-module.exports = { nb, taperCode, grille, ligneDe, pastille, corbeille, taperQd, lignesBase, ligneAttendue, base, kitsBase, terminerCarnet, choisirClientListe, terminerComptant };
+/* lot 4 : ventes terminees, modification, vente close a l'ecran */
+/* « Ventes terminées » : recherche par reference ; rend l'id DOM de la ligne */
+async function chercherVente(p, id, ref) {
+  await L.ouvrirEcran(p, 'ventemanager');
+  await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('ventemanager gridpanel')[0]; return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
+  await p.waitForTimeout(1200);
+  await vues.cliquer(p, 'ventemanager #query');
+  await p.keyboard.press('Control+A');
+  await p.keyboard.type(ref, { delay: 20 });
+  await p.keyboard.press('Enter');
+  await p.waitForFunction((v) => { const g = Ext.ComponentQuery.query('ventemanager gridpanel')[0], s = g.getStore();
+    return !s.isLoading() && s.findExact('lgPREENREGISTREMENTID', v) >= 0; }, id, { timeout: 60000 });
+  await p.waitForTimeout(800);
+  return p.evaluate((v) => { const g = Ext.ComponentQuery.query('ventemanager gridpanel')[0], s = g.getStore();
+    return g.getView().getNode(s.getAt(s.findExact('lgPREENREGISTREMENTID', v))).id; }, id);
+}
+/* « Modifier » une vente close : motif choisi, la copie s'ouvre dans l'ecran de vente ; rend l'id de la copie */
+async function modifier(p, id, ref) {
+  const ligne = await chercherVente(p, id, ref);
+  await p.locator(`#${ligne} img[data-qtip="Modifier"]`).filter({ visible: true }).first().click();
+  await vues.choisirMotif(p);
+  await p.waitForFunction((v) => { const c = testextjs.app.getController('VenteCtr'); return c.current && c.current.lgPREENREGISTREMENTID
+    && c.current.lgPREENREGISTREMENTID !== v && Ext.ComponentQuery.query('doventemanager #btnCloture').some((x) => x.isVisible(true)); }, id, { timeout: 60000 });
+  await p.waitForTimeout(2000);
+  const copie = await L.venteCourante(p);
+  L.noterVente(copie);
+  return copie;
+}
+/* vente faite a l'ecran : codes tapes (kits ou CIP), cloture au comptant ; rend { id, ref } */
+async function vendre(p, codes) {
+  await L.nouvelleVente(p);
+  for (const c of codes) {
+    await taperCode(p, c.code, c.kit ? undefined : '/vente/add/item|/vente/add/vno');
+  }
+  const id = await L.venteCourante(p);
+  L.noterVente(id);
+  const cl = await terminerComptant(p);
+  return { id, ref: L.vente(id).ref, cloture: cl };
+}
+
+module.exports = { chercherVente, modifier, vendre, nb, taperCode, grille, ligneDe, pastille, corbeille, taperQd, lignesBase, ligneAttendue, base, kitsBase, terminerCarnet, choisirClientListe, terminerComptant };

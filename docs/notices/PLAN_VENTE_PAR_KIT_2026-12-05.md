@@ -97,3 +97,14 @@ Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
   repris garde son origine) ; son nombre peut baisser ou le kit être retiré, jamais augmenter (refus serveur, motif
   affiché). Test d'écran `kit/test-annulation-kit-0512.js` 20/20 (17/20 sur le code du lot 3 : « + » accepté sur un
   kit désactivé) ; `kit/test-vente-kit-0512.js` 32/32 (aides communes déplacées dans `kit/vente-kit.js`).
+- 05/12, lot 5 : état des ventes par kit, onglet « État des ventes » du menu Kits (droit P_SM_KITS, lecture seule,
+  API `GET v1/kits/ventes` et `GET v1/kits/ventes/{id}`). Période Du / Au (champ unique, date de vente ou d'ajout
+  pour un kit en cours), filtre d'état (par défaut vendus, annulés, remplacés ; En cours ; Tous), recherche (kit,
+  référence, ticket), 50 kits par page. Chaque ligne : date, vente, ticket, type (comptant, carnet), kit, nom,
+  version, nombre, montant, état, vendu par, annulé ou remplacé par et quand, vente liée (annulation, copie) ou vente
+  d'origine. Totaux de la période : kits vendus, ventes, montant, annulés, remplacés. Au clic, le détail : parts du
+  kit dans chaque ligne (produit, quantité, prix unitaire, montant) et quantité totale de la ligne. « Achetés
+  ensemble » : deux produits d'un même kit vendu ne forment plus une paire sur ce ticket. Correctif d'affichage :
+  montants du menu Kits séparés par une espace (« 66 230 ») quelle que soit la langue du poste (« 66.230 » avant).
+  Test d'écran `kit/test-etat-ventes-kit-0512.js` 37/37 (échoue sur le code du lot 4 : pas d'onglet) ;
+  non-régression : menu Kits 51/51, analyse article 28/28, annulation 20/20, cohérence 7/7, AnalyseArticleTest 9/9.

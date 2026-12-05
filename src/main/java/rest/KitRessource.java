@@ -15,6 +15,7 @@ import javax.ws.rs.Produces;
 import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Response;
 import org.json.JSONObject;
+import rest.service.kit.KitEtatService;
 import rest.service.kit.KitService;
 
 /**
@@ -36,6 +37,8 @@ public class KitRessource {
     private HttpServletRequest servletRequest;
     @EJB
     private KitService kitService;
+    @EJB
+    private KitEtatService kitEtatService;
 
     private static Response ok(JSONObject o) {
         return Response.ok().entity(o.toString()).build();
@@ -50,6 +53,23 @@ public class KitRessource {
         Response r = Droits.refus(servletRequest, LIBELLE_VOIR, PRIVILEGE_VOIR, PRIVILEGE_GERER);
         return r != null ? r : ok(
                 kitService.lister(u(), query, archives).put("peutGerer", Droits.a(servletRequest, PRIVILEGE_GERER)));
+    }
+
+    /** Etat des ventes par kit (lecture seule) : periode Du / Au (AAAA-MM-JJ), etat, recherche, pagination. */
+    @GET
+    @Path("ventes")
+    public Response ventes(@QueryParam("du") String du, @QueryParam("au") String au,
+            @QueryParam("statut") String statut, @QueryParam("query") String query, @QueryParam("start") int start,
+            @QueryParam("limit") int limit) {
+        Response r = Droits.refus(servletRequest, LIBELLE_VOIR, PRIVILEGE_VOIR, PRIVILEGE_GERER);
+        return r != null ? r : ok(kitEtatService.lister(u(), du, au, statut, query, start, limit));
+    }
+
+    @GET
+    @Path("ventes/{id}")
+    public Response venteDetail(@PathParam("id") String id) {
+        Response r = Droits.refus(servletRequest, LIBELLE_VOIR, PRIVILEGE_VOIR, PRIVILEGE_GERER);
+        return r != null ? r : ok(kitEtatService.detail(u(), id));
     }
 
     @GET

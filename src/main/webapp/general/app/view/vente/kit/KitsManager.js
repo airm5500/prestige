@@ -10,7 +10,12 @@
  *    l'ancienne (lisible dans « Versions ») ; il ne se supprime pas, il se desactive.
  *  - Onglet « Achetés ensemble » : paires de produits vendus sur les memes tickets (periode Du / Au, 3 derniers mois
  *    au depart) ; « Créer le
- *    kit » remplit une nouvelle fiche avec les deux produits.
+ *    kit » remplit une nouvelle fiche avec les deux produits. Les deux produits d'un meme kit vendu ne forment pas une
+ *    paire sur ce ticket.
+ *  - Onglet « État des ventes » (lot 5) : chaque kit des ventes de la periode Du / Au (date de vente) : vente, ticket,
+ *    type, kit et version, nombre, montant, etat (vendu, annule, remplace, en cours), qui et quand a chaque etape,
+ *    vente d'annulation ou de remplacement, vente d'origine d'une copie de modification ; totaux de la periode ; au
+ *    clic, le detail des parts du kit dans chaque ligne (produit, quantite, prix unitaire, montant).
  */
 Ext.define('testextjs.view.vente.kit.KitsManager', {
     extend: 'Ext.tab.Panel',
@@ -19,6 +24,7 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
     requires: ['testextjs.view.commun.ChampPeriode'],
 
     ETATS: {ACTIF: 'Actif', INACTIF: 'Désactivé', ARCHIVE: 'Archivé'},
+    ETATS_VENTE: {EN_COURS: 'En cours', VENDU: 'Vendu', ANNULE: 'Annulé', REMPLACE: 'Remplacé'},
     peutGerer: false,
     kit: null,
 
@@ -62,8 +68,39 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                         minimum: me.down('#kitPairesMinimum').getValue() || 3, limite: 100};
                 }}
         });
+        me.ventesKit = Ext.create('Ext.data.Store', {
+            pageSize: 50, remoteSort: false,
+            fields: ['id', 'venteId', 'venteRef', 'ticket', 'typeVente', 'kitId', 'code', 'libelle', 'version', 'nombre',
+                'montant', 'statut', 'ajoutePar', 'ajouteLe', 'venduPar', 'venduLe', 'annulePar', 'annuleLe', 'venteLieeId',
+                'venteLieeRef', 'origineId', 'origineRef', 'produits', 'boites', 'date'],
+            proxy: {type: 'ajax', url: '../api/v1/kits/ventes', timeout: 120000,
+                reader: {type: 'json', root: 'data', totalProperty: 'total'}},
+            listeners: {beforeload: function (s) {
+                    var du = me.down('#kitVentesDu').getValue(), au = me.down('#kitVentesAu').getValue();
+                    s.getProxy().extraParams = {du: du ? Ext.Date.format(du, 'Y-m-d') : '', au: au ? Ext.Date.format(au, 'Y-m-d') : '',
+                        statut: me.down('#kitVentesStatut').getValue() || '', query: me.down('#kitVentesRecherche').getValue() || ''};
+                }, load: function (s, r, ok) {
+                    var o = s.getProxy().getReader().rawData || {}, t = o.totaux || {};
+                    me.partsKit.removeAll();
+                    me.down('#kitVenteDetail').update('Cliquez sur un kit pour voir ses produits.');
+                    if (!o.success) {
+                        me.down('#kitVentesTotaux').update(Ext.String.htmlEncode(o.msg || 'Erreur de chargement.'));
+                        if (o.msg) {
+                            me.toast(o.msg, true);
+                        }
+                        return;
+                    }
+                    me.down('#kitVentesTotaux').update('Kits vendus : <b>' + (t.kitsVendus || 0) + '</b> sur <b>' + (t.ventes || 0)
+                            + '</b> vente(s), montant <b>' + fcfa(t.montantVendus) + ' F</b> · annulés : ' + (t.kitsAnnules || 0)
+                            + ' · remplacés : ' + (t.kitsRemplaces || 0));
+                }}
+        });
+        me.partsKit = Ext.create('Ext.data.Store', {
+            fields: ['produitId', 'cip', 'libelle', {name: 'quantite', type: 'int'}, {name: 'prixUnitaire', type: 'int'},
+                {name: 'montant', type: 'int'}, 'quantiteLigne']
+        });
         var fcfa = function (v) {
-            return Ext.util.Format.number(v || 0, '0,000').replace(/,/g, ' ');
+            return me.fcfa(v);
         };
         me.items = [{
                 title: 'Kits', itemId: 'kitOngletKits', layout: {type: 'hbox', align: 'stretch'},
@@ -229,12 +266,108 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                                             me.kitDepuisPaire(me.paires.getAt(i));
                                         }}]}
                         ]}]
+            }, {
+                title: 'État des ventes', itemId: 'kitOngletVentes', layout: {type: 'vbox', align: 'stretch'},
+                dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'kitBarreVentes', items: [
+                            {xtype: 'datefield', itemId: 'kitVentesDu', fieldLabel: 'Du', labelWidth: 22, width: 135, format: 'd/m/Y', value: aujourdhui, maxValue: aujourdhui},
+                            {xtype: 'datefield', itemId: 'kitVentesAu', fieldLabel: 'au', labelWidth: 20, width: 133, format: 'd/m/Y', value: aujourdhui, maxValue: aujourdhui,
+                                plugins: [{ptype: 'champperiode', debut: 'kitVentesDu', declencher: 'kitVentesChercher', libelle: 'Période', largeur: 230}]},
+                            {xtype: 'combobox', itemId: 'kitVentesStatut', width: 150, editable: false, queryMode: 'local', value: '',
+                                store: [['', 'Vendus, annulés, remplacés'], ['VENDU', 'Vendus'], ['ANNULE', 'Annulés'], ['REMPLACE', 'Remplacés'],
+                                    ['EN_COURS', 'En cours'], ['TOUS', 'Tous']]},
+                            {xtype: 'textfield', itemId: 'kitVentesRecherche', emptyText: 'Kit, référence ou ticket', width: 170,
+                                listeners: {specialkey: function (f, e) {
+                                        if (e.getKey() === e.ENTER) {
+                                            me.chargerVentes();
+                                        }
+                                    }}},
+                            {xtype: 'button', itemId: 'kitVentesChercher', text: 'Rechercher', iconCls: 'searchicon', cls: 'ordo-btn-primaire',
+                                handler: function () {
+                                    me.chargerVentes();
+                                }}
+                        ]}, {xtype: 'component', dock: 'top', itemId: 'kitVentesTotaux', cls: 'kit-fiche-etat', padding: '2 8', html: ''}],
+                items: [{xtype: 'grid', itemId: 'kitVentes', flex: 3, minHeight: 120, store: me.ventesKit,
+                        emptyText: 'Aucun kit vendu sur la période.',
+                        viewConfig: {getRowClass: function (r) {
+                                return r.get('statut') === 'VENDU' ? '' : 'kit-ligne-inactive';
+                            }},
+                        columns: [
+                            {text: 'Date', dataIndex: 'date', width: 112},
+                            {text: 'Vente', dataIndex: 'venteRef', width: 105},
+                            {text: 'Ticket', dataIndex: 'ticket', width: 70},
+                            {text: 'Type', dataIndex: 'typeVente', width: 70},
+                            {text: 'Kit', dataIndex: 'code', width: 95},
+                            {text: 'Nom du kit', dataIndex: 'libelle', flex: 1, minWidth: 120},
+                            {text: 'Vers.', dataIndex: 'version', width: 45, align: 'center'},
+                            {text: 'Nombre', dataIndex: 'nombre', width: 60, align: 'right'},
+                            {text: 'Montant', dataIndex: 'montant', width: 80, align: 'right', renderer: fcfa},
+                            {text: 'État', dataIndex: 'statut', width: 80, renderer: function (v) {
+                                    return me.ETATS_VENTE[v] || v;
+                                }},
+                            {text: 'Vendu par', dataIndex: 'venduPar', width: 120, renderer: function (v, m, r) {
+                                    return Ext.String.htmlEncode(v || r.get('ajoutePar'));
+                                }},
+                            {text: 'Annulé / remplacé', dataIndex: 'annulePar', width: 150, renderer: function (v, m, r) {
+                                    return v ? Ext.String.htmlEncode(v + ', ' + r.get('annuleLe')) : '';
+                                }},
+                            {text: 'Vente liée', dataIndex: 'venteLieeRef', width: 105, renderer: function (v, m, r) {
+                                    return Ext.String.htmlEncode(v || (r.get('origineRef') ? 'copie de ' + r.get('origineRef') : ''));
+                                }}
+                        ],
+                        bbar: {xtype: 'pagingtoolbar', itemId: 'kitVentesPages', store: me.ventesKit, displayInfo: true,
+                            displayMsg: 'Kits {0} - {1} sur {2}', emptyMsg: 'Aucun kit'},
+                        listeners: {itemclick: function (g, rec) {
+                                me.ouvrirVenteKit(rec.get('id'));
+                            }}
+                    }, {xtype: 'grid', itemId: 'kitVenteParts', flex: 2, minHeight: 110, store: me.partsKit,
+                        emptyText: 'Aucun produit.',
+                        dockedItems: [{xtype: 'component', dock: 'top', itemId: 'kitVenteDetail', cls: 'kit-fiche-etat', padding: '2 8',
+                                html: 'Cliquez sur un kit pour voir ses produits.'}],
+                        columns: [
+                            {text: 'CIP', dataIndex: 'cip', width: 80},
+                            {text: 'Produit', dataIndex: 'libelle', flex: 1},
+                            {text: 'Qté du kit', dataIndex: 'quantite', width: 80, align: 'right'},
+                            {text: 'Prix unitaire', dataIndex: 'prixUnitaire', width: 90, align: 'right', renderer: fcfa},
+                            {text: 'Montant', dataIndex: 'montant', width: 90, align: 'right', renderer: fcfa},
+                            {text: 'Qté de la ligne', dataIndex: 'quantiteLigne', width: 100, align: 'right', renderer: function (v) {
+                                    return v === null || v === undefined ? '' : v;
+                                }}
+                        ]}]
             }];
         me.callParent(arguments);
         me.on('afterrender', function () {
             me.chargerListe();
             me.viderFiche();
         });
+    },
+
+    /** Montant en F CFA, milliers separes par une espace quelle que soit la langue du poste (« 66 230 »). */
+    fcfa: function (v) {
+        return String(Math.round(Number(v) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    },
+
+    chargerVentes: function () {
+        this.ventesKit.loadPage(1);
+    },
+
+    ouvrirVenteKit: function (id) {
+        var me = this;
+        Ext.Ajax.request({url: '../api/v1/kits/ventes/' + encodeURIComponent(id), method: 'GET', success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {}, k = o.data, h = Ext.String.htmlEncode;
+                if (!o.success || !k) {
+                    me.toast(o.msg || 'Kit vendu introuvable.', true);
+                    return;
+                }
+                me.partsKit.loadData(k.parts || []);
+                me.down('#kitVenteDetail').update('<b>' + h(k.code) + '</b> ' + h(k.libelle) + ', version ' + k.version + ' : '
+                        + k.nombre + ' kit(s), ' + (me.ETATS_VENTE[k.statut] || k.statut).toLowerCase() + '. Vente ' + h(k.venteRef)
+                        + (k.ticket ? ' (ticket ' + h(k.ticket) + ')' : '') + ', ' + h(k.typeVente) + '. Ajouté par ' + h(k.ajoutePar)
+                        + ' le ' + k.ajouteLe + (k.venduLe ? ' ; vendu par ' + h(k.venduPar) + ' le ' + k.venduLe : '')
+                        + (k.annuleLe ? ' ; ' + (k.statut === 'REMPLACE' ? 'remplacé' : 'annulé') + ' par ' + h(k.annulePar) + ' le ' + k.annuleLe
+                                + (k.venteLieeRef ? ' (vente ' + h(k.venteLieeRef) + ')' : '') : '')
+                        + (k.origineRef ? ' ; copie de la vente ' + h(k.origineRef) : '')
+                        + '. Montant des parts : <b>' + me.fcfa(k.montantParts) + ' F</b>.');
+            }});
     },
 
     toast: function (msg, alerte) {
@@ -276,7 +409,7 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
         this.composants.each(function (r) {
             p += (r.get('prixUnitaire') || 0) * (r.get('quantite') || 0);
         });
-        this.down('#kitPrix').setValue(Ext.util.Format.number(p, '0,000').replace(/,/g, ' ') + ' F');
+        this.down('#kitPrix').setValue(this.fcfa(p) + ' F');
     },
 
     viderFiche: function () {
