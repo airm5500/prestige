@@ -213,7 +213,7 @@ Ces décisions priment sur les propositions du tableau 4.2.
 | Q3 | **Tout ou rien**, relance possible par la même clé, **et on doit savoir ce qui a bloqué** | Contrôle complet avant toute écriture : la réponse donne, ligne par ligne (CIP, désignation), la cause du refus. Si un incident survient pendant la création, la transaction est annulée ; l'échec est alors enregistré dans l'historique du lot par une transaction séparée (`REQUIRES_NEW`), avec la ligne et le message en cause. L'écran le montre sur la ligne fautive ; les autres lignes restent « non créées, bloquées par la ligne X ». Test : une ligne qui échoue en cours de lot → zéro fiche créée, lot « échec » relu avec la bonne ligne et la bonne cause |
 | Q4 | **Un bouton par ligne** dans « Suggestion détail » | Lot 5 tel que décrit ; la sélection multiple reste pour plus tard |
 | Q6 | **Durcir aussi la création individuelle** | Contenance > 1 (écran et serveur), CIP « D » libre vérifié côté serveur, règle du PAF de Q1, droit de création (dès que Q7 est tranché). C'est un changement visible de la fiche article : test de non-régression du parcours `CREER_DETAIL` avant et après, et test qui échoue d'abord pour chaque contrôle ajouté |
-| Q11 | **Corriger les défauts du déconditionnement existant** | D1 (succès affiché à tort), D2 (contenance 0 ou vide), D4 (double clic, relance) et D5 (droit) : chacun d'abord prouvé par un test qui échoue sur le chemin existant, puis corrigé dans `doDeconditionnementStock` (les deux écrans existants en profitent). D3 (quantité du mouvement détail en boîtes) **reste à trancher** : le corriger change l'historique et le suivi des mouvements. **Fait au lot 5** (05/12) pour D1, D2 et D4 ; D5 laissé en l'état par Q7 |
+| Q11 | **Corriger les défauts du déconditionnement existant** | D1 (succès affiché à tort), D2 (contenance 0 ou vide), D4 (double clic, relance) et D5 (droit) : chacun d'abord prouvé par un test qui échoue sur le chemin existant, puis corrigé dans `doDeconditionnementStock` (les deux écrans existants en profitent). D3 (quantité du mouvement détail en boîtes) **reste à trancher** : le corriger change l'historique et le suivi des mouvements. **Fait au lot 5** (05/12) pour D1, D2 et D4 ; D5 laissé en l'état par Q7, confirmé le 05/12 (clos) |
 
 Décisions complémentaires du 04/12 :
 
@@ -502,6 +502,7 @@ Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
       pendant l'envoi.
   - **D5, non changé** : la décision Q7 du 04/12 exclut un droit propre au déconditionnement. Un appel direct fait
     exactement ce que la fiche article permet à tout utilisateur connecté.
+    Confirmé par l'utilisateur le 05/12 (« Non, garder Q7 ») : pas de droit propre, D5 est clos.
   - **D3, non changé** (reste à trancher) : `hmvtproduit` du détail garde la quantité en boîtes.
 - **Trace des opérations** : table `t_deconditionnement_operation` (migration **V8.2.5**). Elle reçoit une ligne par
   opération faite avec une clé : source (`fiche` ou `suggestion`), boîtes, contenance, unités, stocks avant et après,
