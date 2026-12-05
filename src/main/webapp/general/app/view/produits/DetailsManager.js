@@ -233,6 +233,18 @@ Ext.define('testextjs.view.produits.DetailsManager', {
             activeTab: 1
         });
         me.callParent(arguments);
+        /* Gestion des details, lot 3 (05/12) : onglet « Créateur massif », ajoute seulement si le serveur confirme le
+           droit P_DETAIL_CREER_SERIE (decision du 04/12, Q7) ; sans le droit, l'onglet n'existe pas et l'API refuse. */
+        Ext.Ajax.request({
+            url: '../api/v1/details/createur/autorisation',
+            method: 'GET',
+            success: function (rep) {
+                var j = Ext.JSON.decode(rep.responseText, true);
+                if (j && j.authorize === true && !me.isDestroyed && !me.down('#ongletCreateur')) {
+                    me.add(Ext.create('testextjs.view.produits.CreateurMassifDetail'));
+                }
+            }
+        });
     },
 
     /** Filtres de l'onglet liste, tels qu'affiches : la meme source sert l'ecran, le PDF, l'Excel et l'inventaire. */

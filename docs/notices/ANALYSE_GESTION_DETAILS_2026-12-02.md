@@ -348,6 +348,52 @@ Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
   fiche écrite en différé avant de la lire : il échouait par intermittence (deux fois sur trois), il passe deux fois
   sur deux.
 
+### Lot 3 : livré le 05/12 (branche `PRES-/gestion-details`)
+
+- **Onglet « Créateur massif »** (`CreateurMassifDetail.js`), ajouté au menu Détails seulement si le serveur répond que
+  l'utilisateur a le droit `P_DETAIL_CREER_SERIE` (`GET details/createur/autorisation`). Sans le droit, l'onglet
+  n'existe pas. L'onglet n'est pas un nouveau menu : `correctifs-affichage.js` connaît déjà `detailsmanager`.
+- **Recherche** par CIP ou par désignation.
+  - Un CIP tapé ou scanné, suivi d'Entrée, ajoute la boîte directement.
+  - Sinon, le focus passe à la première ligne trouvée ; les flèches puis Entrée, ou un double clic, ajoutent la
+    ligne. Entrée passe par une `KeyMap`, car `itemkeydown` ne reçoit pas Entrée en ExtJS 4.2.1.
+  - Les lignes non ajoutables sont grisées, avec leur raison : produit détail (pas de détail de détail), boîte qui a
+    déjà un détail (actif ou désactivé), boîte déjà dans le panier.
+- **Panier** de 200 lignes au plus, édité au clavier.
+  - La contenance part de 1 « à corriger ». Le curseur y est placé, avec la valeur sélectionnée.
+  - Entrée enchaîne : contenance, puis prix de vente, puis contenance de la ligne suivante. Sur la dernière ligne,
+    Entrée affiche seulement un message et ne crée rien.
+  - Le prix d'achat détail est la partie entière. Le prix proposé est arrondi aux 5 F supérieurs.
+  - Un prix saisi à la main est marqué ✎, et ⚠ s'il n'est pas multiple de 5. S'il est gardé alors que la contenance
+    change, la ligne affiche « prix manuel, nouveau calcul : X F » avec un lien « Appliquer ».
+  - Le seuil se saisit au clic ; 0 signifie « Suggestion désactivée ».
+- **« Créer les fiches détail »**
+  - La cellule en cours d'édition est d'abord validée.
+  - Un contrôle local suit. Une ligne bloquante empêche tout envoi : le message donne son CIP et sa désignation, et
+    le curseur va sur la cellule ; les saisies sont gardées.
+  - Le serveur contrôle ensuite le panier, puis le bouton affiche « Créer N fiches ? » (confirmation dans le bouton,
+    sans fenêtre).
+  - La création envoie une clé gardée jusqu'au succès. Une réponse perdue est relue par `GET lot/{cle}`.
+  - Un double clic ne crée qu'un lot. Les lignes passent à « Créé : CIP D ».
+- **Tests**
+  - e2e `src/test/e2e/details/test-createur-massif-0512.js`, par les clics, à 1280×600, 30 boîtes. Sur l'ancien
+    code (f100e38e4), il échoue à l'étape 2 (onglet absent, 4/6). Sur le nouveau, il donne **34/34**. Il couvre :
+    - le droit absent puis présent ;
+    - le délai d'ouverture (environ 2 s, plafond 8 s) ;
+    - l'ajout par la désignation (double clic et flèches) et par le CIP ;
+    - les trois refus d'ajout ;
+    - les contenances variées (de 4 à 61), deux prix manuels (dont un non multiple de 5), un seuil à 20, une
+      contenance laissée à 1 (blocage) ;
+    - la dernière cellule prise sans Entrée ;
+    - le contrôle (environ 0,4 s, plafond 5 s) et la création de 30 fiches (1,2 s, plafond 20 s) ;
+    - le rapprochement ligne par ligne : écran = fiche détail = boîte (indicateur et contenance) = historique du lot
+      = liste des produits (recherche de fiche) ;
+    - le bilan : 30 fiches, 30 codes, 30 stocks à 0, aucun mouvement, un seul lot, autres boîtes inchangées ;
+    - l'ergonomie : bouton visible et panier qui défile jusqu'à la dernière ligne ;
+    - aucune erreur JavaScript ;
+    - le nettoyage complet.
+  - Non-régression, un test à la fois, sur le WAR complet : `test-creation-serie-0412` 33/33, `test-creation-detail-durcie-0412` 18/18, `test-seuil-detail-0412` 17/17, `test-ergonomie-lot3b` 21/21, `test-style-lots-0510` 228/232 (Détails : tout passe). Les 4 échecs portent sur des écrans que le lot ne touche pas (icônes de `facturemanager` et `promotionmanager`, débordement de `retourfrsmanager` et `ajustementmanager`) : suspectés antérieurs, non rejoués sur l’ancien WAR.
+
 ### Lot 1 : plan initial (02/12)
 
 - Migration `V8.0.x__seuil_suggestion_detail.sql`. **Numéro à coordonner** avec la session ticket monnaie : V8.0.2 si
