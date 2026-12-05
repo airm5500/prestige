@@ -223,7 +223,8 @@ Décisions complémentaires du 04/12 :
 | Q8 | Création à l'emplacement 1 seulement ; suggestions et déconditionnement sur l'emplacement de l'utilisateur | Comme proposé |
 | Q10 | Bornes acceptées, contenance jusqu'à **5 000** | Contenance 2 à 5 000 ; seuil 0 à 100 000 ; prix 1 à 10 000 000 F ; panier ≤ 200 lignes |
 
-Restent ouverts : Q5 (stock négatif), Q9 (nom semblable) et D3. Les propositions du tableau 4.2 s'appliquent tant
+Restent ouverts : Q5 (stock négatif), Q9 (nom semblable), D3 et Q12 (stock ramené exactement au seuil, voir le
+lot 4). Les propositions du tableau 4.2 s'appliquent tant
 qu'ils ne sont pas tranchés.
 
 ### 4.2 Questions posées le 02/12 et propositions
@@ -393,6 +394,78 @@ Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
     - aucune erreur JavaScript ;
     - le nettoyage complet.
   - Non-régression, un test à la fois, sur le WAR complet : `test-creation-serie-0412` 33/33, `test-creation-detail-durcie-0412` 18/18, `test-seuil-detail-0412` 17/17, `test-ergonomie-lot3b` 21/21, `test-style-lots-0510` 228/232 (Détails : tout passe). Les 4 échecs portent sur des écrans que le lot ne touche pas (icônes de `facturemanager` et `promotionmanager`, débordement de `retourfrsmanager` et `ajustementmanager`) : suspectés antérieurs, non rejoués sur l’ancien WAR.
+
+### Lot 4 : livré le 05/12 (branche `PRES-/gestion-details`)
+
+- **Onglet « Suggestion détail »** (`SuggestionDetail.js`), visible pour tous les utilisateurs du menu (aucun droit
+  propre, Q7). Il est placé après « Créateur massif » et ne se charge qu'à sa première ouverture : le menu Détails
+  ne ralentit pas. Il est **en lecture seule** : le bouton « Déconditionner » par ligne arrive au lot 5.
+- **API** `GET /api/v1/details/suggestions?filtre=suggestions|anomalies&rech=&start=&limit=`, réservée à une
+  session connectée (401 sinon).
+  - Une requête lit les détails actifs dont le seuil est supérieur à 0 et qui ont un stock **sur l'emplacement de
+    l'utilisateur**. Le stock de la boîte est lu sur le même emplacement ; deux emplacements ne sont jamais
+    additionnés.
+  - Le classement et la pagination se font ensuite en mémoire. La réponse donne les deux compteurs et le nom de
+    l'emplacement.
+- **Calcul** dans la classe pure `SuggestionDeconditionnement`, selon la formule validée du cahier (§10.3) :
+  - besoin = seuil − stock ;
+  - nécessaires = max(1, plafond(besoin / contenance)), en entiers, sans flottant ;
+  - proposées = min(nécessaires, boîtes disponibles) ;
+  - unités = proposées × contenance ; stock après = stock + unités.
+- **États**
+  - Stock au-dessus du seuil, ou seuil 0 : aucune ligne.
+  - « À déconditionner », « Boîtes insuffisantes » et « Aucune boîte disponible » forment la liste
+    « Suggestions », triée dans cet ordre.
+  - Les anomalies forment une liste à part (Q5, proposition a) : boîte introuvable ou désactivée, contenance vide ou
+    ≤ 1, stock absent ou en double sur l'emplacement, stock négatif. Elles ne donnent aucune proposition, mais ne
+    sont jamais masquées.
+- **Écran à 1280×600**
+  - Les 14 colonnes du cahier (§10.2) tiennent sans défilement horizontal : en-têtes sur deux lignes, unités dans
+    les en-têtes.
+  - Les colonnes ne se trient pas : la liste est paginée par le serveur, et trier la seule page affichée induirait
+    en erreur.
+  - L'alerte est courte dans la cellule (« ⚠ Boîtes insuffisantes », « ⛔ Aucune boîte disponible », cause de
+    l'anomalie). Le message entier est dans l'info-bulle, par exemple « 2 nécessaire(s), 1 disponible(s) ; seuil
+    non atteint après l'opération (13 / 20) ».
+  - Les lignes insuffisantes sont orangées, les lignes sans boîte et les anomalies rosées.
+- **Tests**
+  - `SuggestionDeconditionnementCoherenceTest` : 50 000 lignes (graine 20261205), plus le cas de référence et les
+    anomalies. Il vérifie :
+    - nécessaires = plus petit n ≥ 1 avec n × contenance ≥ besoin ;
+    - 0 ≤ proposées ≤ nécessaires et proposées ≤ disponibles ;
+    - unités et stock après exacts ;
+    - boîtes suffisantes : seuil atteint, sans boîte de trop ;
+    - boîtes insuffisantes : jamais annoncé couvert ;
+    - les cas 20/3/10/5 → 2 boîtes (23 u), 20/3/10/1 → 1 boîte (13 u, alerte), égalité → 1 boîte ;
+    - 11 anomalies, chacune avec sa cause.
+
+    Il attrape la mutation « plancher au lieu de plafond » (2 échecs).
+  - e2e `src/test/e2e/details/test-suggestion-detail-0512.js`, par les clics, à 1280×600, sur 39 détails préparés
+    puis remis à l'identique. Sur l'ancien code (ecb08780f), il échoue à l'étape 1 (onglet absent, 3/5). Sur le
+    nouveau, il donne **22/22**. Il couvre :
+    - l'ordre des onglets, et le fait que l'ouverture du menu ne charge rien ;
+    - les délais : premier affichage en environ 0,15 s (plafond 5 s), menu en environ 1,6 s (plafond 8 s) ;
+    - les compteurs, comparés à la base ;
+    - les cas du cahier, trouvés par une recherche par CIP ;
+    - le parcours des 2 pages par la pagination de l'écran ;
+    - le rapprochement colonne par colonne, sur toutes les pages : chaque ligne affichée est comparée à un calcul
+      indépendant fait depuis la base ;
+    - les trois anomalies ;
+    - le bilan : afficher n'écrit rien ;
+    - l'ergonomie : en-têtes entiers, pagination visible, dernière ligne atteinte ;
+    - aucune erreur JavaScript.
+  - Il n'y a pas d'export, l'onglet n'en ayant pas : le rapprochement porte sur l'écran et la base.
+  - Non-régression sur le WAR complet :
+    - tests unitaires : 2 943, aucun échec ;
+    - tests d'écran, un à la fois : `test-createur-massif-0512` 34/34, `test-creation-serie-0412` 33/33,
+      `test-creation-detail-durcie-0412` 18/18, `test-seuil-detail-0412` 17/17, `test-ergonomie-lot3b` 21/21 ;
+    - `test-style-lots-0510` : 229/232. Détails passe entièrement (quatre onglets). Les 3 échecs portent sur
+      `promotionmanager`, `retourfrsmanager` et `ajustementmanager`, que le lot ne touche pas. Ils étaient déjà là
+      au lot 3, où `facturemanager` échouait aussi : cet échec-là est donc instable.
+- **Point à trancher (Q12).** La formule validée peut ramener le stock exactement au seuil. Par exemple, avec un seuil
+  de 20, un stock de 0 et une contenance de 10, on propose 2 boîtes et le stock après vaut 20. Or le critère
+  « stock ≤ seuil » propose alors aussitôt une boîte de plus. Le code suit la formule validée. Pour éviter ce
+  rebond, il faudrait viser « stock après > seuil », soit plafond((besoin + 1) / contenance) boîtes.
 
 ### Lot 1 : plan initial (02/12)
 

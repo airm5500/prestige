@@ -57,6 +57,8 @@ public class DetailsRessource {
     private ReportExcelExportService reportExcelExportService;
     @EJB
     private rest.service.impl.details.CreateurMassifDetail createurMassif;
+    @EJB
+    private rest.service.impl.details.SuggestionDetail suggestionDetail;
 
     private TUser utilisateur() {
         return (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
@@ -346,6 +348,24 @@ public class DetailsRessource {
      * Gestion des details, lot 2 (04/12/2026) : creation des fiches detail en serie (onglet « Créateur massif »). Droit
      * P_DETAIL_CREER_SERIE verifie par le serveur sur chaque route ; sans session : 401, sans droit : 403.
      */
+
+    /**
+     * Gestion des details, lot 4 (05/12/2026) : onglet « Suggestion détail », lecture seule, sur l'emplacement de
+     * l'utilisateur. filtre = suggestions (defaut) ou anomalies. Aucun droit propre (decision du 04/12, Q7) : etre
+     * connecte suffit, comme pour le reste du menu.
+     */
+    @GET
+    @Path("suggestions")
+    public Response suggestions(@QueryParam("filtre") String filtre, @QueryParam("rech") String rech,
+            @DefaultValue("0") @QueryParam("start") int start, @DefaultValue("25") @QueryParam("limit") int limit) {
+        TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Veuillez vous connecter").toString())
+                    .build();
+        }
+        return Response.ok().entity(suggestionDetail.page(u, filtre, rech, start, limit).toString()).build();
+    }
 
     /** L'onglet n'est affiche qu'avec le droit. */
     @GET

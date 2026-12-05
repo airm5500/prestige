@@ -229,7 +229,8 @@ Ext.define('testextjs.view.produits.DetailsManager', {
 
         Ext.apply(me, {
             // L'ordre des onglets suit l'ecran de reference ; la liste est active a l'ouverture.
-            items: [ongletHistorique, ongletListe],
+            /* lot 4 (05/12) : « Suggestion détail » pour tous ; « Créateur massif » s'insere avant, selon le droit */
+            items: [ongletHistorique, ongletListe, Ext.create('testextjs.view.produits.SuggestionDetail')],
             activeTab: 1
         });
         me.callParent(arguments);
@@ -241,7 +242,7 @@ Ext.define('testextjs.view.produits.DetailsManager', {
             success: function (rep) {
                 var j = Ext.JSON.decode(rep.responseText, true);
                 if (j && j.authorize === true && !me.isDestroyed && !me.down('#ongletCreateur')) {
-                    me.add(Ext.create('testextjs.view.produits.CreateurMassifDetail'));
+                    me.insert(2, Ext.create('testextjs.view.produits.CreateurMassifDetail'));
                 }
             }
         });
