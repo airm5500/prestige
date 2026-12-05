@@ -77,7 +77,9 @@ const local = (d) => d.getFullYear() + '-' + deux(d.getMonth() + 1) + '-' + deux
       const r = await annonce(c, h['X-Appareil'] ? Object.assign({ 'X-Poste': 'E2E-SYA invalide' }, h) : h);
       ok('Invalide (' + n + ') : 400 REQUETE_INVALIDE', r.s === 400 && r.j && r.j.code === 'REQUETE_INVALIDE', r.s + ' ' + r.t.slice(0, 120));
     }
-    ok('… rien d\'écrit pour les annonces invalides', nbEtat() === avant && qs("SELECT COUNT(*) FROM t_synchro_terminal_etat WHERE terminal = '" + 'e2ea0003'.repeat(8).slice(0, 12) + "'", '?') === '0');
+    const apres = nbEtat(), e3 = qs("SELECT COUNT(*) FROM t_synchro_terminal_etat WHERE terminal = '" + 'e2ea0003'.repeat(8).slice(0, 12) + "'", '?');
+    ok('… rien d\'écrit pour les annonces invalides', apres === avant && e3 === '0',
+      avant + ' / ' + apres + ' / ' + e3 + ' / ' + qs("SELECT GROUP_CONCAT(CONCAT(terminal, ':', poste)) FROM t_synchro_terminal_etat WHERE poste LIKE 'E2E-SYA%'", '?'));
 
     /* lectures du menu */
     const t = await appel(p, 'GET', '../api/v1/synchro-terminaux/terminaux');

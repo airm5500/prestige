@@ -803,6 +803,7 @@ Ext.application({
         'testextjs.view.vente.VentesEnCoursSaisie',
         'testextjs.view.vente.JournalSaisieVente',
         'testextjs.view.caisseManager.TicketsMonnaie',
+        'testextjs.view.terminaux.SynchroTerminaux',
         'testextjs.view.receptionmobile.PeremptionsCourtes',
         'testextjs.view.vente.HistoriqueOrdonnancier',
         'testextjs.view.commandemanagement.extranet.ExtranetsGrossistes',
