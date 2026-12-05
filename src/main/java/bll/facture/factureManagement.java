@@ -1856,17 +1856,93 @@ public class factureManagement extends bll.bllBase {
         return factures;
     }
 
-    private List<TPreenregistrementDetail> findItems(String OTPreenregistrement) {
+    /** Taille des paquets de ventes lues en une requete (clause IN). */
+    static final int PAQUET_VENTES = 500;
 
-        try {
-
-            TypedQuery<TPreenregistrementDetail> q = this.getOdataManager().getEm().createQuery(
-                    "SELECT t FROM TPreenregistrementDetail t WHERE  t.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1",
-                    TPreenregistrementDetail.class).setParameter(1, OTPreenregistrement);
-
-            return q.getResultList();
-        } catch (Exception ex) {
+    /**
+     * Ventes dont la remise de l'organisme se calcule sur les lignes : part a 100 %, organisme avec remise, vente sans
+     * remise de vente. Chacune une seule fois, dans l'ordre des bons.
+     */
+    static List<String> ventesARemiser(List<TPreenregistrementCompteClientTiersPayent> parts, double tauxRemise) {
+        if (tauxRemise <= 0) {
             return Collections.emptyList();
+        }
+        return parts.stream()
+                .filter(op -> op.getIntPERCENT() != null && op.getIntPERCENT() == 100
+                        && op.getLgPREENREGISTREMENTID().getIntPRICEREMISE() == 0)
+                .map(op -> op.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID()).distinct()
+                .collect(Collectors.toList());
+    }
+
+    /** Lignes regroupees par vente, dans l'ordre ou la base les rend. */
+    static Map<String, List<TPreenregistrementDetail>> grouperParVente(List<TPreenregistrementDetail> lignes) {
+        Map<String, List<TPreenregistrementDetail>> parVente = new HashMap<>();
+        for (TPreenregistrementDetail d : lignes) {
+            parVente.computeIfAbsent(d.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID(), k -> new ArrayList<>())
+                    .add(d);
+        }
+        return parVente;
+    }
+
+    /**
+     * Remise de l'organisme sur un bon, calculee pour ce bon seul. Avant le 05/12, la variable n'etait pas remise a
+     * zero : un bon a 100 % dont la vente porte deja une remise reprenait la remise du bon precedent.
+     * <ul>
+     * <li>part a 100 % : somme des lignes remisables x taux, si l'organisme a une remise et que la vente n'en porte pas
+     * deja une ; 0 sinon ;</li>
+     * <li>autre taux : part x taux, si l'organisme a une remise ; 0 sinon.</li>
+     * </ul>
+     */
+    static double remiseDuBon(TPreenregistrementCompteClientTiersPayent op, double tauxRemise,
+            Map<String, List<TPreenregistrementDetail>> lignesParVente) {
+        TPreenregistrement p = op.getLgPREENREGISTREMENTID();
+        if (op.getIntPERCENT() == 100) {
+            if (tauxRemise > 0 && p.getIntPRICEREMISE() == 0) {
+                return remiseLignes(tauxRemise,
+                        lignesParVente.getOrDefault(p.getLgPREENREGISTREMENTID(), Collections.emptyList()));
+            }
+            return 0;
+        }
+        return tauxRemise > 0 ? remiseMontant(tauxRemise, op.getIntPRICE()) : 0;
+    }
+
+    /** Remise de l'organisme de chaque bon de la facture, dans l'ordre des bons. */
+    static double[] remisesDesBons(List<TPreenregistrementCompteClientTiersPayent> parts, double tauxRemise,
+            Map<String, List<TPreenregistrementDetail>> lignesParVente) {
+        double[] remises = new double[parts.size()];
+        for (int i = 0; i < remises.length; i++) {
+            remises[i] = remiseDuBon(parts.get(i), tauxRemise, lignesParVente);
+        }
+        return remises;
+    }
+
+    /**
+     * Facturation (05/12) : les lignes des ventes a remiser sont lues avant la boucle, par paquets, au lieu d'une
+     * requete par bon. Lue au milieu de la facture, chaque requete faisait d'abord ecrire par EclipseLink tout ce qui
+     * etait en attente (lignes de facture, parts deja traitees) et comparer tous les objets suivis : un cout qui croit
+     * comme le carre du nombre de bons. La lecture ne depend pas de ce que la facture ecrit : elle se passe d'ecriture
+     * anticipee.
+     */
+    private Map<String, List<TPreenregistrementDetail>> lignesDesVentesARemiser(
+            List<TPreenregistrementCompteClientTiersPayent> parts, double tauxRemise) {
+        List<String> ventes = ventesARemiser(parts, tauxRemise);
+        if (ventes.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        try {
+            List<TPreenregistrementDetail> lignes = new ArrayList<>();
+            for (int i = 0; i < ventes.size(); i += PAQUET_VENTES) {
+                lignes.addAll(this.getOdataManager().getEm().createQuery(
+                        "SELECT t FROM TPreenregistrementDetail t WHERE t.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID IN :ventes",
+                        TPreenregistrementDetail.class)
+                        .setParameter("ventes", ventes.subList(i, Math.min(i + PAQUET_VENTES, ventes.size())))
+                        .setFlushMode(javax.persistence.FlushModeType.COMMIT).getResultList());
+            }
+            return grouperParVente(lignes);
+        } catch (Exception ex) {
+            java.util.logging.Logger.getLogger(factureManagement.class.getName()).log(java.util.logging.Level.WARNING,
+                    "Facturation : lignes de vente illisibles, remise non calculee", ex);
+            return Collections.emptyMap();
         }
     }
 
@@ -1878,7 +1954,7 @@ public class factureManagement extends bll.bllBase {
         double totalRemise = 0;
         double totalBrut = 0;
         double montantNetDetails;
-        double montantRemiseDetails = 0;
+        double montantRemiseDetails;
         int montantTva = 0;
         int remiseVente = 0;
         int montantvente = 0;
@@ -1887,21 +1963,14 @@ public class factureManagement extends bll.bllBase {
             oFacture = this.createInvoiceItem(dtDebut, dtFin, 0d, null, typeFacture,
                     typeMvtCaisse.getStrCODECOMPTABLE(), tiersPayant, nbreDossier, 0, 0);
             if (oFacture != null) {
+                final double[] remises = remisesDesBons(list, tauxRemise, lignesDesVentesARemiser(list, tauxRemise));
+                int rang = 0;
                 for (TPreenregistrementCompteClientTiersPayent op : list) {
                     TPreenregistrement p = op.getLgPREENREGISTREMENTID();
                     montantTva += p.getMontantTva();
                     remiseVente += p.getIntPRICEREMISE();
                     montantvente += p.getIntPRICE();
-                    if (op.getIntPERCENT() == 100) {
-                        if (tauxRemise > 0 && p.getIntPRICEREMISE() == 0) {
-                            montantRemiseDetails = getRemise(tauxRemise,
-                                    findItems(op.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID()));
-                        }
-                    } else {
-                        if (tauxRemise > 0) {
-                            montantRemiseDetails = getRemise(tauxRemise, op.getIntPRICE());
-                        }
-                    }
+                    montantRemiseDetails = remises[rang++];
 
                     totalBrut += op.getIntPRICE();
                     totalRemise += montantRemiseDetails;
@@ -2171,7 +2240,7 @@ public class factureManagement extends bll.bllBase {
         return code;
     }
 
-    private int getRemise(double tauxRemise, List<TPreenregistrementDetail> lstTPreenregistrementDetail) {
+    private static int remiseLignes(double tauxRemise, List<TPreenregistrementDetail> lstTPreenregistrementDetail) {
 
         double sumRemise = 0;
         for (TPreenregistrementDetail x : lstTPreenregistrementDetail) {
@@ -2185,7 +2254,7 @@ public class factureManagement extends bll.bllBase {
 
     }
 
-    private int getRemise(double tauxRemise, int amount) {
+    private static int remiseMontant(double tauxRemise, int amount) {
 
         return (int) Math.round(Double.valueOf(amount) * tauxRemise);
 

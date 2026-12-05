@@ -1217,3 +1217,21 @@ lignes et rattachements vérifiés).
 
 Factures identiques dans les quatre passes : 914 dossiers / 6 280 887 et 2 dossiers / 12 393, remise 0 ; empreinte des
 916 lignes (référence, brut, remise, net, taux) identique. Reste environ 2 s (chargements différés et fusions).
+
+## Facturation par tiers payant (hors groupe) — 05/12/2026
+
+Même cause que la facturation des groupes, dans `factureManagement.createInvoices` : une requête par bon pour lire les
+lignes de la vente, chacune précédée d'une écriture anticipée de toute la facture en cours. Elle ne joue que pour un
+organisme **avec remise** (`dbl_POURCENTAGE_REMISE > 0`) et des bons à 100 % : aucun organisme actif n'en a aujourd'hui
+dans `capitale` ni dans `laborex_v1_db`, la lenteur était donc latente. Correction identique : lignes lues avant la
+boucle, par paquets de 500 ventes, sans écriture anticipée.
+
+Mesure par l'écran (« Factures », « Créer », « Par tiers payant »), domain6, 600 bons à 100 % d'un organisme à 10 % de
+remise : 5,6 s avant, 1,4 s après ; 30 bons : 1,5 s avant, 0,26 s après. Factures identiques (600 dossiers, brut
+3 553 815, remise 178 007, net 3 375 808). Test : `src/test/e2e/facturation/test-facturation-tp-remise-delai-0512.js`
+(plafond 3 s).
+
+Défaut latent corrigé au passage : la remise d'un bon n'était pas remise à zéro ; un bon à 100 % dont la vente porte
+déjà une remise reprenait celle du bon précédent. Par l'écran, une vente à 100 % n'a jamais de remise de vente (elle
+s'applique à la part client, nulle) et aucune facture des deux bases n'est touchée ; vérifié par
+`FactureTiersPayantRemiseCoherenceTest`, qui échoue avec l'ancienne logique.
