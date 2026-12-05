@@ -103,12 +103,12 @@ const MARQUE_MVT = 'ZZE2E-TM0-' + String(Date.now()).slice(-6);
        « Total espèce » inclut donc le fond : net + entree + fond - sortie. */
     ok('Ticket Z « ALL » (chiffres actuels figés) : espèces des ventes = net (' + netTotal + '), entrée ' + ENTREE + ', « Espèce Sortie » = fond - sortie ('
       + (FOND - SORTIE) + '), total espèce = net + entrée + fond - sortie (' + (netTotal + ENTREE + FOND - SORTIE) + ')',
-      zAll.caissiers === 1 && val(zAll.modes, /^Esp[eè]ce\(vno/i) === netTotal && val(zAll.modes, /Entr/i) === ENTREE
-      && val(zAll.modes, /Sortie/i) === FOND - SORTIE && val(zAll.totaux, /^Total esp/i) === netTotal + ENTREE + FOND - SORTIE
+      zAll.caissiers === 1 && val(zAll.modes, /^Esp[eè]ce\((vno|COMPT)/i) === netTotal && val(zAll.modes, /Entr/i) === ENTREE
+      && val(zAll.modes, /Sortie/i) === FOND - SORTIE && val(zAll.totaux, /^(POINT CAISSI|Total esp[eè]ce$)/i) === netTotal + ENTREE + FOND - SORTIE
       && val(zAll.general, /^TOTAL ESP/i) === netTotal + ENTREE + FOND - SORTIE && Object.keys(zAll.modes).length === 3, JSON.stringify(zAll));
     ok('Ticket Z ventes seules : espèces = net, aucune entrée ni sortie, total espèce = net',
-      zVente.caissiers === 1 && val(zVente.modes, /^Esp[eè]ce\(vno/i) === netTotal && cle(zVente.modes, /Entr|Sortie/i) === undefined
-      && val(zVente.totaux, /^Total esp/i) === netTotal, JSON.stringify(zVente));
+      zVente.caissiers === 1 && val(zVente.modes, /^Esp[eè]ce\((vno|COMPT)/i) === netTotal && cle(zVente.modes, /Entr|Sortie/i) === undefined
+      && val(zVente.totaux, /^(POINT CAISSI|Total esp[eè]ce$)/i) === netTotal, JSON.stringify(zVente));
     ok('Ticket Z : la monnaie rendue (' + monnaieTotale + ') n\'apparaît nulle part', !JSON.stringify([zAll, zVente]).includes(':' + (netTotal + monnaieTotale) + ','), '');
 
     /* ---- balance vente caisse ---- */

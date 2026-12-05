@@ -363,8 +363,8 @@ public class TicketMonnaieService {
         String numero = numero();
         em.createNativeQuery("INSERT INTO ticket_monnaie (id, numero, vente_origine_id, montant_recu, montant_du,"
                 + " montant_remis, montant_initial, solde, client_id, emplacement_id, resume_caisse_id, createur_id,"
-                + " approbateur_id, statut, controle_requis)"
-                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, 'EN_COURS', 1)")
+                + " approbateur_id, statut)"
+                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, 'EN_COURS')")
                 .setParameter(1, ticketId).setParameter(2, numero).setParameter(3, venteId)
                 .setParameter(4, creation.recu).setParameter(5, c.monnaieDue).setParameter(6, c.monnaieRemise)
                 .setParameter(7, c.ticket).setParameter(8, StringUtils.trimToNull(clientId))
@@ -562,32 +562,24 @@ public class TicketMonnaieService {
         int plafond = TicketMonnaieRegles.plafond(parametre(PARAM_PLAFOND_REMBOURSEMENT));
         Object[] c = controle(t[0].toString(), false);
         // plan du 04/12, point 2 : seulement l'etat du code, jamais le code ni son empreinte
-        boolean requis = c != null && ((Number) c[0]).intValue() == 1;
-        int echecs = c == null ? 0 : ((Number) c[3]).intValue();
+        boolean imprime = c != null && c[1] != null;
+        int echecs = c == null ? 0 : ((Number) c[2]).intValue();
         return j.put("mouvements", mvts).put("plafondRemboursement", plafond).put("client", nomClient(t[9]))
-                .put("anonyme", t[9] == null).put("historique", historique(t[0].toString())).put("codeRequis", requis)
-                .put("codeImprime", requis && c[2] != null).put("codeEchecs", requis ? echecs : 0)
-                .put("codeBloque", requis && c[2] != null && echecs >= TicketMonnaieControle.ESSAIS_MAX);
+                .put("anonyme", t[9] == null).put("historique", historique(t[0].toString())).put("codeImprime", imprime)
+                .put("codeEchecs", echecs).put("codeBloque", imprime && echecs >= TicketMonnaieControle.ESSAIS_MAX);
     }
 
     /**
-     * Plan du 04/12, point 2 : controle_requis, controle_sel, controle_empreinte, controle_echecs du ticket ; null si
-     * le ticket n'existe pas. Jamais renvoye tel quel a l'ecran.
+     * Plan du 04/12, point 2 : controle_sel, controle_empreinte, controle_echecs du ticket ; null si le ticket n'existe
+     * pas. Jamais renvoye tel quel a l'ecran.
      */
     private Object[] controle(String ticketId, boolean verrou) {
         @SuppressWarnings("unchecked")
-        List<Object[]> l = em
-                .createNativeQuery("SELECT controle_requis, controle_sel, controle_empreinte,"
-                        + " controle_echecs FROM ticket_monnaie WHERE id = ?1" + (verrou ? " FOR UPDATE" : ""))
+        List<Object[]> l = em.createNativeQuery(
+                "SELECT controle_sel, controle_empreinte, controle_echecs FROM ticket_monnaie WHERE id = ?1"
+                        + (verrou ? " FOR UPDATE" : ""))
                 .setParameter(1, ticketId).getResultList();
         return l.isEmpty() ? null : l.get(0);
-    }
-
-    /** Ticket emis depuis la mise en service du code de controle (plan du 04/12) : le DUPLICATA demande un accord. */
-    public boolean codeRequis(TUser user, String numero) {
-        Object[] t = ticketParNumero(user, numero, false);
-        Object[] c = t == null ? null : controle(t[0].toString(), false);
-        return c != null && ((Number) c[0]).intValue() == 1;
     }
 
     /** Plan du 04/12, point 3 : nom et prenoms du client (plus son code interne) ; vide pour un ticket anonyme. */
@@ -682,17 +674,16 @@ public class TicketMonnaieService {
             return refus(rb.refus).put("solde", solde).put("statut", statut);
         }
         Object[] ctl = controle(ticketId, false);
-        int echecs = ((Number) ctl[3]).intValue();
-        TicketMonnaieControle.Verdict v = TicketMonnaieControle.verifier(((Number) ctl[0]).intValue() == 1,
-                (String) ctl[1], (String) ctl[2], echecs, num, code);
+        int echecs = ((Number) ctl[2]).intValue();
+        TicketMonnaieControle.Verdict v = TicketMonnaieControle.verifier((String) ctl[0], (String) ctl[1], echecs, num,
+                code);
         if (!v.accepte) {
             if (v.compteEssai) {
                 echecs++;
                 em.createNativeQuery("UPDATE ticket_monnaie SET controle_echecs = controle_echecs + 1 WHERE id = ?1")
                         .setParameter(1, ticketId).executeUpdate();
             }
-            return refus(TicketMonnaieControle.message(v, echecs)).put("codeRequis", true).put("codeRefus", v.name())
-                    .put("codeEchecs", echecs);
+            return refus(TicketMonnaieControle.message(v, echecs)).put("codeRefus", v.name()).put("codeEchecs", echecs);
         }
         String approbateur = null;
         TicketMonnaieAccordService.Essai accord = null;

@@ -273,24 +273,21 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 "SELECT COUNT(*) FROM ticket_monnaie_impression WHERE ticket_id = ?1" + " AND mouvement_id IS NULL")
                 .setParameter(1, t[0]).getSingleResult();
         boolean duplicata = reimpression || deja.longValue() > 0;
-        Object[] ctl = (Object[]) getEntityManager()
-                .createNativeQuery("SELECT controle_requis, controle_empreinte FROM ticket_monnaie WHERE id = ?1")
-                .setParameter(1, t[0]).getSingleResult();
-        boolean requis = ((Number) ctl[0]).intValue() == 1;
+        Object empreinte = getEntityManager()
+                .createNativeQuery("SELECT controle_empreinte FROM ticket_monnaie WHERE id = ?1").setParameter(1, t[0])
+                .getSingleResult();
         // un code n'est tire qu'a l'impression qui le remet au client : jamais a l'apercu, jamais a une reimpression
         // de vente
         rest.service.ticketmonnaie.TicketMonnaieControle.Impression quoi = rest.service.ticketmonnaie.TicketMonnaieControle
-                .impression(requis, apercu, duplicata, nouveauCode, ctl[1] != null);
+                .impression(apercu, duplicata, nouveauCode, empreinte != null);
         String code = quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.TIRER
                 ? rest.service.ticketmonnaie.TicketMonnaieControle.nouveauCode() : null;
         List<String> datas = new ArrayList<>();
         datas.add(LIGNE_TICKET_MONNAIE + ": ;" + numero + "; ");
-        if (requis) {
-            datas.add(LIGNE_CODE_CONTROLE + ": ;"
-                    + (code != null ? code : quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.MASQUE
-                            ? CODE_MASQUE : CODE_SUR_ORIGINAL)
-                    + "; ");
-        }
+        datas.add(LIGNE_CODE_CONTROLE + ": ;"
+                + (code != null ? code : quoi == rest.service.ticketmonnaie.TicketMonnaieControle.Impression.MASQUE
+                        ? CODE_MASQUE : CODE_SUR_ORIGINAL)
+                + "; ");
         datas.add("Vente: ;" + StringUtils.defaultString(vente.getStrREF()) + "; ");
         datas.add("Espèces reçues: ;" + DateConverter.amountFormat(((Number) t[2]).intValue()) + " F; ");
         datas.add("Monnaie due: ;" + DateConverter.amountFormat(((Number) t[5]).intValue()) + " F; ");
@@ -356,8 +353,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                             + " avec_code) VALUES (?1, ?2, ?3, ?4, ?5)")
                     .setParameter(1, java.util.UUID.randomUUID().toString()).setParameter(2, t[0])
                     .setParameter(3, duplicata ? "DUPLICATA" : "ORIGINAL")
-                    .setParameter(4, auteur == null ? "" : auteur.getLgUSERID())
-                    .setParameter(5, requis ? (code != null ? 1 : 0) : null).executeUpdate();
+                    .setParameter(4, auteur == null ? "" : auteur.getLgUSERID()).setParameter(5, code != null ? 1 : 0)
+                    .executeUpdate();
         }
     }
 

@@ -34,25 +34,20 @@ class TicketMonnaieControleCoherenceTest {
     private static final class Ticket {
         final String numero;
         final int initial;
-        final boolean requis;
         int solde;
         String statut = "EN_COURS";
         String sel, empreinte, codePapier;
         int echecs;
         int rembourse;
 
-        Ticket(String numero, int initial, boolean requis) {
+        Ticket(String numero, int initial) {
             this.numero = numero;
             this.initial = initial;
             this.solde = initial;
-            this.requis = requis;
         }
 
         /** impression qui remet un code au client (premiere impression, ou DUPLICATA avec accord) */
         void imprimer(String code) {
-            if (!requis) {
-                return;
-            }
             codePapier = code;
             sel = TicketMonnaieControle.nouveauSel();
             empreinte = TicketMonnaieControle.empreinte(sel, numero, code, 1);
@@ -66,8 +61,8 @@ class TicketMonnaieControleCoherenceTest {
         if (!rb.accepte()) {
             return false;
         }
-        TicketMonnaieControle.Verdict v = TicketMonnaieControle.verifier(t.requis, t.sel, t.empreinte, t.echecs,
-                t.numero, saisie, 1);
+        TicketMonnaieControle.Verdict v = TicketMonnaieControle.verifier(t.sel, t.empreinte, t.echecs, t.numero, saisie,
+                1);
         if (!v.accepte) {
             if (v.compteEssai) {
                 t.echecs++;
@@ -97,12 +92,10 @@ class TicketMonnaieControleCoherenceTest {
     @Test
     void leSoldeSuitLesRemboursementsEtLeCodeLesProtege() {
         Random r = new Random(GRAINE);
-        int acceptes = 0, faux = 0, blocages = 0, duplicatas = 0, anciens = 0, absents = 0;
+        int acceptes = 0, faux = 0, blocages = 0, duplicatas = 0, absents = 0;
         for (int s = 0; s < SEQUENCES; s++) {
-            boolean requis = r.nextInt(5) != 0;
-            anciens += requis ? 0 : 1;
             int initial = 5 * (1 + r.nextInt(400));
-            Ticket t = new Ticket(String.format("TM261204%04d", s % 10000), initial, requis);
+            Ticket t = new Ticket(String.format("TM261204%04d", s % 10000), initial);
             boolean imprime = r.nextInt(10) != 0;
             if (imprime) {
                 t.imprimer(code(r));
@@ -120,7 +113,7 @@ class TicketMonnaieControleCoherenceTest {
                     String ancien = t.codePapier;
                     t.imprimer(autreCode(r, ancien == null ? "" : ancien));
                     duplicatas++;
-                    if (requis && ancien != null && t.solde > 0) {
+                    if (ancien != null && t.solde > 0) {
                         int solde = t.solde;
                         assertFalse(rembourser(t, 1, ancien), "ancien code accepte apres le duplicata");
                         assertEquals(solde, t.solde);
@@ -140,11 +133,9 @@ class TicketMonnaieControleCoherenceTest {
                 }
                 boolean bonCode = saisie != null && saisie.equals(t.codePapier);
                 boolean montantOk = montant > 0 && montant <= avantSolde && "EN_COURS".equals(t.statut);
-                boolean codeOk = !requis
-                        || (t.sel != null && avantEchecs < TicketMonnaieControle.ESSAIS_MAX && bonCode);
-                boolean fauxAttendu = requis && montantOk && t.sel != null
-                        && avantEchecs < TicketMonnaieControle.ESSAIS_MAX && !bonCode && saisie != null
-                        && saisie.matches("[0-9]{4}");
+                boolean codeOk = (t.sel != null && avantEchecs < TicketMonnaieControle.ESSAIS_MAX && bonCode);
+                boolean fauxAttendu = montantOk && t.sel != null && avantEchecs < TicketMonnaieControle.ESSAIS_MAX
+                        && !bonCode && saisie != null && saisie.matches("[0-9]{4}");
                 boolean ok = rembourser(t, montant, saisie);
                 assertEquals(montantOk && codeOk, ok, "decision du remboursement");
                 if (ok) {
@@ -170,21 +161,21 @@ class TicketMonnaieControleCoherenceTest {
         assertTrue(faux > 1000, "faux " + faux);
         // le blocage est joue en detail par auCinquiemeCodeFauxLeBonCodeEstRefuseJusquAuDuplicata
         assertTrue(blocages >= 1, "blocages " + blocages);
-        assertTrue(duplicatas > 500 && anciens > 300 && absents > 300);
+        assertTrue(duplicatas > 500 && absents > 300);
     }
 
     @Test
     void auCinquiemeCodeFauxLeBonCodeEstRefuseJusquAuDuplicata() {
         Random r = new Random(GRAINE + 1);
         for (int k = 0; k < 500; k++) {
-            Ticket t = new Ticket("TM2612040" + String.format("%03d", k), 1000, true);
+            Ticket t = new Ticket("TM2612040" + String.format("%03d", k), 1000);
             t.imprimer(code(r));
             for (int i = 1; i <= TicketMonnaieControle.ESSAIS_MAX; i++) {
                 assertFalse(rembourser(t, 100, autreCode(r, t.codePapier)));
                 assertEquals(i, t.echecs);
             }
             assertEquals(TicketMonnaieControle.Verdict.BLOQUE,
-                    TicketMonnaieControle.verifier(true, t.sel, t.empreinte, t.echecs, t.numero, t.codePapier, 1));
+                    TicketMonnaieControle.verifier(t.sel, t.empreinte, t.echecs, t.numero, t.codePapier, 1));
             assertFalse(rembourser(t, 100, t.codePapier));
             assertEquals(TicketMonnaieControle.ESSAIS_MAX, t.echecs, "le blocage ne compte plus d'essai");
             String ancien = t.codePapier;
@@ -199,11 +190,11 @@ class TicketMonnaieControleCoherenceTest {
     @Test
     void sansCodeImprimeAucunRemboursement() {
         assertEquals(TicketMonnaieControle.Verdict.NON_IMPRIME,
-                TicketMonnaieControle.verifier(true, null, null, 0, "TM2612040001", "1234"));
-        assertEquals(TicketMonnaieControle.Verdict.SANS_CODE,
-                TicketMonnaieControle.verifier(false, null, null, 0, "TM2612040001", null));
-        assertEquals(TicketMonnaieControle.Verdict.SANS_CODE,
-                TicketMonnaieControle.verifier(false, null, null, 99, "TM2612040001", "0000"));
+                TicketMonnaieControle.verifier(null, null, 0, "TM2612040001", "1234"));
+        assertEquals(TicketMonnaieControle.Verdict.NON_IMPRIME,
+                TicketMonnaieControle.verifier(null, null, 0, "TM2612040001", null));
+        assertEquals(TicketMonnaieControle.Verdict.NON_IMPRIME,
+                TicketMonnaieControle.verifier(null, null, 99, "TM2612040001", "0000"));
     }
 
     @Test
@@ -223,11 +214,11 @@ class TicketMonnaieControleCoherenceTest {
         String sel = TicketMonnaieControle.nouveauSel();
         String e = TicketMonnaieControle.empreinte(sel, "TM2612040007", "0420");
         assertEquals(TicketMonnaieControle.Verdict.JUSTE,
-                TicketMonnaieControle.verifier(true, sel, e, 0, "TM2612040007", "0420"));
+                TicketMonnaieControle.verifier(sel, e, 0, "TM2612040007", "0420"));
         assertEquals(TicketMonnaieControle.Verdict.FAUX,
-                TicketMonnaieControle.verifier(true, sel, e, 4, "TM2612040007", "0421"));
+                TicketMonnaieControle.verifier(sel, e, 4, "TM2612040007", "0421"));
         assertEquals(TicketMonnaieControle.Verdict.JUSTE,
-                TicketMonnaieControle.verifier(true, sel, e, 0, "TM2612040007", "à4é0"), "douchette AZERTY");
+                TicketMonnaieControle.verifier(sel, e, 0, "TM2612040007", "à4é0"), "douchette AZERTY");
     }
 
     @Test
@@ -263,15 +254,9 @@ class TicketMonnaieControleCoherenceTest {
 
     @Test
     void unCodeNEstTireQuALImpressionQuiLeRemetAuClient() {
-        for (int m = 0; m < 32; m++) {
-            boolean requis = (m & 1) != 0, apercu = (m & 2) != 0, duplicata = (m & 4) != 0, nouveau = (m & 8) != 0,
-                    pose = (m & 16) != 0;
-            TicketMonnaieControle.Impression i = TicketMonnaieControle.impression(requis, apercu, duplicata, nouveau,
-                    pose);
-            if (!requis) {
-                assertEquals(TicketMonnaieControle.Impression.SANS_LIGNE, i, "ticket ancien : comme avant");
-                continue;
-            }
+        for (int m = 0; m < 16; m++) {
+            boolean apercu = (m & 1) != 0, duplicata = (m & 2) != 0, nouveau = (m & 4) != 0, pose = (m & 8) != 0;
+            TicketMonnaieControle.Impression i = TicketMonnaieControle.impression(apercu, duplicata, nouveau, pose);
             // jamais de code tire a l'apercu (ecran) ni a une reimpression de vente
             assertTrue(i != TicketMonnaieControle.Impression.TIRER || (!apercu && (nouveau || !duplicata && !pose)));
             // la premiere impression et le duplicata avec accord remettent un code

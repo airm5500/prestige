@@ -21,8 +21,8 @@ import javax.crypto.spec.PBEKeySpec;
  * des 4 chiffres).</li>
  * <li>Apres {@link #ESSAIS_MAX} codes faux, le code est bloque : il faut un DUPLICATA (accord d'un responsable), qui
  * donne un nouveau code et remet le compteur a 0. Un remboursement accepte remet aussi le compteur a 0.</li>
- * <li>Ticket emis avant la mise en service (controle non requis) : comportement d'avant, sans code (decision a prendre,
- * plan du 04/12).</li>
+ * <li>Tous les tickets exigent le code (fonction nouvelle, aucun ticket emis avant : decision du 04/12). Un ticket sans
+ * code imprime (impression refusee ou en echec) se reimprime en DUPLICATA, avec l'accord d'un responsable.</li>
  * </ul>
  */
 public final class TicketMonnaieControle {
@@ -47,8 +47,6 @@ public final class TicketMonnaieControle {
 
     /** Resultat de la verification. */
     public enum Verdict {
-        /** ticket d'avant la mise en service : pas de code (comportement d'avant) */
-        SANS_CODE(true, false),
         /** code juste */
         JUSTE(true, false),
         /** code non saisi */
@@ -157,21 +155,14 @@ public final class TicketMonnaieControle {
     /**
      * Verification du code saisi pour un remboursement.
      *
-     * @param requis
-     *            ticket emis depuis la mise en service du code
      * @param echecs
      *            codes faux deja tapes depuis le dernier code imprime
      */
-    public static Verdict verifier(boolean requis, String sel, String empreinte, int echecs, String numero,
-            String saisie) {
-        return verifier(requis, sel, empreinte, echecs, numero, saisie, ITERATIONS);
+    public static Verdict verifier(String sel, String empreinte, int echecs, String numero, String saisie) {
+        return verifier(sel, empreinte, echecs, numero, saisie, ITERATIONS);
     }
 
-    static Verdict verifier(boolean requis, String sel, String empreinte, int echecs, String numero, String saisie,
-            int iterations) {
-        if (!requis) {
-            return Verdict.SANS_CODE;
-        }
+    static Verdict verifier(String sel, String empreinte, int echecs, String numero, String saisie, int iterations) {
         if (sel == null || empreinte == null) {
             return Verdict.NON_IMPRIME;
         }
@@ -190,8 +181,6 @@ public final class TicketMonnaieControle {
 
     /** Ce que porte une impression du ticket monnaie. */
     public enum Impression {
-        /** ticket d'avant la mise en service : pas de ligne de code (comme avant) */
-        SANS_LIGNE,
         /** nouveau code tire, imprime en clair et dans le code-barres, empreinte enregistree */
         TIRER,
         /** apercu d'une impression qui tirerait un code : « **** » */
@@ -211,11 +200,7 @@ public final class TicketMonnaieControle {
      * @param dejaPose
      *            une empreinte existe deja
      */
-    public static Impression impression(boolean requis, boolean apercu, boolean duplicata, boolean nouveauCode,
-            boolean dejaPose) {
-        if (!requis) {
-            return Impression.SANS_LIGNE;
-        }
+    public static Impression impression(boolean apercu, boolean duplicata, boolean nouveauCode, boolean dejaPose) {
         boolean remet = nouveauCode || (!duplicata && !dejaPose);
         if (!remet) {
             return Impression.SUR_ORIGINAL;

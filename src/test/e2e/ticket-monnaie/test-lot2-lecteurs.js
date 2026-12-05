@@ -85,14 +85,14 @@ const texteEcran = (p, requete) => p.evaluate((r) => { const c = Ext.ComponentQu
     const zAll = await ticketZ(p, 'ALL', debut, fin);
     const zVente = await ticketZ(p, 'VENTE', debut, fin);
     ok('Ticket Z « ALL » : monnaie conservée ' + CONSERVEE + ' et remboursée -' + REMBOURSE + ' à part ; entrée ' + ENTREE + ' et « Espèce Sortie » (fond - ' + SORTIE + ') inchangées',
-      val(zAll.modes, /^Esp[eè]ce\(vno/i) === net && val(zAll.modes, /^Esp[eè]ce Entr/i) === ENTREE && val(zAll.modes, /^Esp[eè]ce Sortie/i) === FOND - SORTIE
+      val(zAll.modes, /^Esp[eè]ce\((vno|COMPT)/i) === net && val(zAll.modes, /^Esp[eè]ce Entr/i) === ENTREE && val(zAll.modes, /^Esp[eè]ce Sortie/i) === FOND - SORTIE
       && val(zAll.modes, /^Monnaie conserv/i) === CONSERVEE && val(zAll.modes, /^Ticket monnaie rembours/i) === -REMBOURSE, JSON.stringify(zAll));
     ok('Ticket Z « ALL » : total espèce = net + entrée + fond - sortie + conservée - remboursée (' + (net + ENTREE + FOND - SORTIE + CONSERVEE - REMBOURSE) + '), une seule fois',
-      val(zAll.totaux, /^Total esp/i) === net + ENTREE + FOND - SORTIE + CONSERVEE - REMBOURSE
+      val(zAll.totaux, /^(POINT CAISSI|Total esp[eè]ce$)/i) === net + ENTREE + FOND - SORTIE + CONSERVEE - REMBOURSE
       && val(zAll.general, /^TOTAL ESP/i) === net + ENTREE + FOND - SORTIE + CONSERVEE - REMBOURSE, JSON.stringify([zAll.totaux, zAll.general]));
     ok('Ticket Z ventes seules : monnaie conservée ' + CONSERVEE + ' (encaissée à la vente) comptée dans le total espèce, pas les remboursements ni les entrées et sorties',
-      val(zVente.modes, /^Esp[eè]ce\(vno/i) === net && val(zVente.modes, /^Monnaie conserv/i) === CONSERVEE && cle(zVente.modes, /rembours|Entr|Sortie/i) === undefined
-      && val(zVente.totaux, /^Total esp/i) === net + CONSERVEE, JSON.stringify(zVente));
+      val(zVente.modes, /^Esp[eè]ce\((vno|COMPT)/i) === net && val(zVente.modes, /^Monnaie conserv/i) === CONSERVEE && cle(zVente.modes, /rembours|Entr|Sortie/i) === undefined
+      && val(zVente.totaux, /^(POINT CAISSI|Total esp[eè]ce$)/i) === net + CONSERVEE, JSON.stringify(zVente));
 
     /* ---- balance ---- */
     const bal = await lire(p, '../api/v1/balance/balancesalecash?dtStart=' + auJour() + '&dtEnd=' + auJour());
@@ -136,7 +136,7 @@ const texteEcran = (p, requete) => p.evaluate((r) => { const c = Ext.ComponentQu
     ok('Gestion de caisse = base : espèces attendues = net + entrée - sortie + conservée - remboursée (' + especesAttendues + '), fond exclu, une seule fois',
       n(res.intSOLDESOIR) === especesAttendues && n(soir) === especesAttendues, JSON.stringify({ soir: res.intSOLDESOIR, base: soir, lignes: res.ligneResumeCaisses, reglements: res.ligneReglements }));
     ok('Cohérence : chaque lecteur donne la même variation d\'espèces due au ticket (+' + CONSERVEE + ' -' + REMBOURSE + ')',
-      val(zAll.totaux, /^Total esp/i) - (net + ENTREE + FOND - SORTIE) === CONSERVEE - REMBOURSE
+      val(zAll.totaux, /^(POINT CAISSI|Total esp[eè]ce$)/i) - (net + ENTREE + FOND - SORTIE) === CONSERVEE - REMBOURSE
       && n(md.montantTicketMonnaieConserve) + n(md.montantTicketMonnaieRembourse) === CONSERVEE - REMBOURSE
       && n(lg.montantTicketMonnaieConserve) + n(lg.montantTicketMonnaieRembourse) === CONSERVEE - REMBOURSE
       && n(res.intSOLDESOIR) - (net + ENTREE - SORTIE) === CONSERVEE - REMBOURSE, '');

@@ -26,8 +26,8 @@
  *     charges une seule fois) ; « Ticket » relit le ticket affiche.
  *  2. Code de controle : rembourser exige le numero et le code a 4 chiffres imprime sur le ticket du client, tapes
  *     (champ masque) ou scannes (le code-barres porte le numero suivi du code : il est separe ici, le code n'est jamais
- *     affiche). Le DUPLICATA demande l'accord d'un responsable et donne un nouveau code. Ticket d'avant la mise en
- *     service : comme avant, sans code.
+ *     affiche). Le DUPLICATA demande l'accord d'un responsable et donne un nouveau code. Tous les tickets exigent le
+ *     code ; un ticket sans code imprime passe par un DUPLICATA avec accord.
  *  3. Impression A4 et export CSV / Excel des trois onglets ; client par son nom et ses prenoms ; colonnes sur toute
  *     la largeur ; ligne soldee en gras et en vert ; onglet « Ticket » en deux parties (le ticket et ses mouvements a
  *     gauche, le remboursement, la reimpression et la gestion a droite). « Inventaire » et « Accords » ne se voient
@@ -601,7 +601,7 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                 me.peutCorriger = o.peutCorriger;
                 me.peutRattacher = o.peutRattacher;
                 me.afficher(o.data);
-                if (lu.code && o.data.codeRequis) {
+                if (lu.code) {
                     me.down('#tmCode').setValue(lu.code);
                 }
             },
@@ -614,9 +614,6 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
 
     /* etat du code de controle, sans jamais le code */
     texteCode: function (t) {
-        if (!t.codeRequis) {
-            return 'émis avant le code de contrôle';
-        }
         if (!t.codeImprime) {
             return '<span style="color:#b91c1c">non imprimé : réimprimez le ticket (DUPLICATA)</span>';
         }
@@ -662,7 +659,7 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
                 + '<th align="left">Motif</th></tr>' + historique + '</table>' : '');
         var remboursable = t.statut === 'EN_COURS' && t.solde > 0 && me.peutRembourser;
         volet.setVisible(remboursable);
-        me.down('#tmCode').setVisible(!!t.codeRequis);
+        me.down('#tmCode').setVisible(true);
         me.down('#tmCode').setValue('');
         if (!remboursable) {
             if (t.statut === 'EN_COURS' && !me.peutRembourser) {
@@ -739,13 +736,13 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
             me.message('Le montant dépasse le solde du ticket (' + me.f(t.solde) + ').');
             return;
         }
-        if (t.codeRequis && !me.code()) {
+        if (!me.code()) {
             me.message(t.codeImprime ? 'Saisissez ou scannez le code de contrôle imprimé sur le ticket du client.'
                     : 'Ce ticket n\'a pas de code de contrôle imprimé : réimprimez-le (DUPLICATA, accord d\'un responsable).');
             me.down('#tmCode').focus(true, 80);
             return;
         }
-        if (t.codeRequis && !/^\d{4}$/.test(me.code())) {
+        if (!/^\d{4}$/.test(me.code())) {
             me.message('Le code de contrôle a 4 chiffres.');
             me.down('#tmCode').focus(true, 80);
             return;
@@ -775,7 +772,7 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
             method: 'POST', url: '../api/v1/tickets-monnaie/' + encodeURIComponent(t.numero) + '/remboursements',
             headers: {'X-Client-Ref': cle}, timeout: 60000,
             jsonData: {montant: m, approbateurBadge: me.down('#tmApprobBadge').getValue() || null,
-                approbateurPin: me.down('#tmApprobPin').getValue() || null, code: t.codeRequis ? me.code() : null},
+                approbateurPin: me.down('#tmApprobPin').getValue() || null, code: me.code()},
             success: function (r) {
                 me.reponse(Ext.JSON.decode(r.responseText, true) || {});
             },
@@ -1022,25 +1019,22 @@ Ext.define('testextjs.view.caisseManager.TicketsMonnaie', {
         if (!t || me.enCoursDup) {
             return;
         }
-        var corps = {};
-        if (t.codeRequis) {
-            var badge = me.down('#tmDupBadge').getValue(), pin = me.down('#tmDupPin').getValue();
-            if (!me.dupConfirmation) {
-                me.dupConfirmation = true;
-                me.down('#tmDupAccord').show();
-                me.down('#tmDupAnnuler').show();
-                me.down('#tmReimprimerTicket').setText('Réimprimer avec un nouveau code (accord du responsable)');
-                me.down('#tmImpression').update('<div class="tm-impression" style="color:#6b7280">Un responsable scanne son badge, ou tape son code PIN. '
-                        + 'Le nouveau ticket remplace l\'ancien : l\'ancien code ne rembourse plus.</div>');
-                me.down('#tmDupBadge').focus(true, 80);
-                return;
-            }
-            if (!badge && !pin) {
-                me.down('#tmDupBadge').focus(true, 80);
-                return;
-            }
-            corps = {approbateurBadge: badge || null, approbateurPin: pin || null};
+        var badge = me.down('#tmDupBadge').getValue(), pin = me.down('#tmDupPin').getValue();
+        if (!me.dupConfirmation) {
+            me.dupConfirmation = true;
+            me.down('#tmDupAccord').show();
+            me.down('#tmDupAnnuler').show();
+            me.down('#tmReimprimerTicket').setText('Réimprimer avec un nouveau code (accord du responsable)');
+            me.down('#tmImpression').update('<div class="tm-impression" style="color:#6b7280">Un responsable scanne son badge, ou tape son code PIN. '
+                    + 'Le nouveau ticket remplace l\'ancien : l\'ancien code ne rembourse plus.</div>');
+            me.down('#tmDupBadge').focus(true, 80);
+            return;
         }
+        if (!badge && !pin) {
+            me.down('#tmDupBadge').focus(true, 80);
+            return;
+        }
+        var corps = {approbateurBadge: badge || null, approbateurPin: pin || null};
         me.enCoursDup = true;
         me.down('#tmReimprimerTicket').disable();
         Ext.Ajax.request({
