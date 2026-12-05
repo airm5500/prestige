@@ -2717,12 +2717,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                 }
                 const detail = (a.message || '') + (a.conduite ? ' Conduite à tenir : ' + a.conduite : '');
                 h += '<div class="ci-ligne g' + (a.gravite || 1) + (a.bloquante && !a.levee ? ' bloquante' : '')
-                        + (a.levee ? ' levee' : '') + '" data-qtip="' + enc(enc(detail)) + '">'
-                        + '<span class="ci-action">' + action + '</span>'
+                        + (a.levee ? ' levee' : '') + '">'
+                        /* le texte se coupe dans sa propre case : il ne passe jamais sur le bouton (test d'ergonomie) */
+                        + '<span class="ci-texte" data-qtip="' + enc(enc(detail)) + '">'
                         + '<span class="ci-niveau">' + enc(a.niveau || '') + '</span>'
                         + '<b>' + enc(Ext.String.trim(a.nom || '')) + '</b>'
                         + ' <span class="ci-terrain">' + enc(a.terrain || '') + '</span> '
-                        + '<span class="ci-message">' + enc(detail) + '</span></div>';
+                        + '<span class="ci-message">' + enc(detail) + '</span></span>'
+                        + (action ? '<span class="ci-action">' + action + '</span>' : '') + '</div>';
             });
             bandeau.update(h);
             bandeau.show();
