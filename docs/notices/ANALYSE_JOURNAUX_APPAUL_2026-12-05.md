@@ -196,6 +196,9 @@ leurs codes, dans l'adresse de la ligne (`serveur:preflight-<poste>-<codes>`). L
 - Message : « notification activée mais `SUPPORT_EMAIL` est vide : aucun incident critique ne sera signalé ».
 - C'est le même constat qu'à capitale et à providence le 04/12.
 - **Action (paramètre)** : remplir `SUPPORT_EMAIL`, ou mettre `SUPPORT_NOTIFY_ENABLED` à 0.
+- **Une seule fois, pas poste par poste** : `SUPPORT_EMAIL` est une ligne de `t_parameters`, dans la base commune du
+  serveur. Chaque caisse fait sa propre vérification au démarrage et relit la même ligne : c'est pourquoi l'anomalie
+  apparaît sur chaque poste. Une saisie dans l'écran des paramètres suffit pour tous.
 
 **POOL** (`evaluerPool`, l. 531), sur CAISSE22 et CAISSE33
 - Le pool `laborex_pool` n'a pas ses délais de connexion et de lecture, ni le maintien de connexion.
@@ -490,7 +493,7 @@ Seuls les avertissements et les notes de démarrage figurent.
    - test de cohérence du solde affiché (solde vide, 0, positif) ;
    - test de rapprochement écran = base ;
    - si le correctif écrit le 0 en base, un lecteur et un test qui le relit.
-5. **`SUPPORT_EMAIL`** sur tous les postes : aujourd'hui, personne n'est prévenu d'un blocage.
+5. **`SUPPORT_EMAIL`**, une seule fois dans les paramètres (base commune) : aujourd'hui, personne n'est prévenu d'un blocage.
 6. **500 sans trace** (#35, #61) : relever les journaux locaux de CAISSE11 et de CAISSE33 aux heures dites. Côté code,
    écrire l'erreur dans le fichier local quand l'insertion en base échoue.
 7. **Démarrage du matin** (#18, #20–#22, #53–#55) :
