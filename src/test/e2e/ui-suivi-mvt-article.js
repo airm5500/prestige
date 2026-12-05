@@ -19,7 +19,7 @@ function poser() {
     retirer();
     const usr = "(SELECT lg_USER_ID FROM t_user WHERE str_LOGIN='" + (ENV_E2E.LOGIN) + "')";
     const ligne = (id, quand, jour, debut, fin, qte, type) => "('E2E-204-" + id + "', b'1', '" + AN + "-08-" + quand + "', '" + AN + "-08-" + jour
-        + "', 'E2E204', 100, 200, " + debut + ", " + fin + ", " + qte + ", 0, '1', '" + FID + "', " + usr + ", '" + type + "', 0)";
+        + "', 'E2E204-" + id + "', 100, 200, " + debut + ", " + fin + ", " + qte + ", 0, '1', '" + FID + "', " + usr + ", '" + type + "', 0)";
     sql("INSERT INTO hmvtproduit (uuid, checked, createdAt, mvtdate, pkey, prixAchat, prixUn, qteDebut, qteFinale, qteMvt, valeurTva,"
         + " lg_EMPLACEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, typeMvt, ug) VALUES "
         + [ligne('19-V1', '19 10:00:00', '19', 18, 11, 7, '02'), ligne('20-V1', '20 09:12:33', '20', 11, 4, 7, '02'),
