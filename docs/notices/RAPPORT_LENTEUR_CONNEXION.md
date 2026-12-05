@@ -1195,3 +1195,25 @@ Pistes restantes, environ 3,7 ms et 6,6 requêtes par ligne :
 - l'UPDATE suit l'insertion de la ligne de commande, vraisemblablement à cause de la colonne JSON `lots` vue comme
   modifiée au vidage ;
 - `em.find` du lien grossiste charge ses relations.
+
+## Facturation des groupes (capitale, 03/12 à 19 h 03 : 20,5 s) — mesure sur copie, 05/12/2026
+
+Cause : `GroupeTierspayantController.createInvoices` relisait les lignes de chaque vente par une requête JPQL, une par
+bon ; avant chacune, EclipseLink écrivait tout ce qui était en attente et comparait tous les objets suivis (coût en carré
+du nombre de bons). Correction : lignes lues avant la boucle, par paquets de 500 ventes, sans écriture anticipée, et
+seulement pour les parts à 100 % d'un organisme avec remise.
+
+Méthode : copie `capitale_fg0512` de la base locale `capitale` (05/12, envois coupés), domain6 redémarré avant chaque
+version, même WAR des deux côtés sauf la classe corrigée. Mesure par l'écran (« Factures », « Créer », « Par groupes et
+compagnies d'assurances », groupe CNAM, 01/11 au 30/11/2026, « Tous sélectionner », « Générer facture »), du clic à la
+question « Voulez-vous imprimer ? ». Script : `src/test/e2e/facturation/mesure-facturation-groupe-copie-0512.js` ; la
+copie est remise dans son état d'avant après chaque passe (empreintes des parts et des paramètres, nombres de factures,
+lignes et rattachements vérifiés).
+
+| CNAM, 916 bons, 2 organismes | 1re passe (domaine redémarré) | 2e passe |
+|---|---|---|
+| Avant | 11,7 s | 9,7 s |
+| Après | 4,1 s | 2,0 s |
+
+Factures identiques dans les quatre passes : 914 dossiers / 6 280 887 et 2 dossiers / 12 393, remise 0 ; empreinte des
+916 lignes (référence, brut, remise, net, taux) identique. Reste environ 2 s (chargements différés et fusions).
