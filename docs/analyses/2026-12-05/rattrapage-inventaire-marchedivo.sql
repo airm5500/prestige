@@ -16,6 +16,10 @@
 -- La création de la table de trace échoue si le script a déjà été joué : c'est voulu.
 -- =====================================================================
 
+-- 0. Statistiques des tables lues : sans elles (base tout juste restaurée), l'étape 1 peut durer plus de dix minutes
+--    au lieu de quelques secondes. Ne modifie aucune donnée. Chaque ligne affichée doit se terminer par « OK ».
+ANALYZE TABLE hmvtproduit, t_inventaire_famille, t_famille_stock;
+
 SET @inventaire := '16102712212465976322';
 SET @cloture := (SELECT dt_UPDATED FROM t_inventaire
                  WHERE lg_INVENTAIRE_ID = @inventaire AND str_STATUT = 'is_Closed' AND str_TYPE = 'unitaire');

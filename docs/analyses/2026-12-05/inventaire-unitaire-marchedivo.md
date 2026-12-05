@@ -89,17 +89,18 @@ Ce que cet essai a montré au passage :
 
 1. Sauvegarder la base.
 2. Arrêter Prestige : le serveur garde des stocks en mémoire et pourrait réécrire l'ancienne valeur.
-3. Lancer `ANALYZE TABLE hmvtproduit, t_inventaire_famille, t_famille_stock;` (quelques secondes, ne change aucune
-   donnée).
-4. Lancer le script. Le premier contrôle doit s'afficher en quelques secondes et annoncer 939 produits.
+3. Lancer le script. Il commence par calculer les statistiques des trois tables lues (trois lignes « OK »), puis
+   le premier contrôle doit s'afficher en quelques secondes et annoncer 939 produits.
    - S'il ne s'affiche pas au bout d'une minute : arrêter, supprimer la table de trace, me prévenir.
    - S'il annonce plus d'un exclu, c'est que des produits ont été ajustés depuis le 04/12 : c'est normal.
-5. Lire le second contrôle : « ecarts » doit valoir 0.
-6. Redémarrer Prestige, puis faire compter les produits négatifs.
-7. Ne clôturer aucun inventaire unitaire avant la mise à jour de Prestige : l'ancienne version reproduirait le
+4. Lire le second contrôle : « ecarts » doit valoir 0.
+5. Redémarrer Prestige, puis faire compter les produits négatifs.
+6. Ne clôturer aucun inventaire unitaire avant la mise à jour de Prestige : l'ancienne version reproduirait le
    défaut et annulerait le rattrapage.
 
-Le script (`rattrapage-inventaire-marchedivo.sql`, dans ce dossier) est identique à celui du 01/12.
+Le script (`rattrapage-inventaire-marchedivo.sql`, dans ce dossier) est celui du 01/12, avec une étape 0 ajoutée le
+05/12 : le calcul des statistiques (`ANALYZE TABLE`), qui ne modifie aucune donnée. Essayé sur une base jetable
+fraîchement copiée, sans statistiques : 6 secondes, mêmes chiffres, second lancement refusé sans changement de stock.
 
 ## Classeur
 
