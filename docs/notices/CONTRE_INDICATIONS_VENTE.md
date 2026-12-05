@@ -57,4 +57,48 @@ Choix :
 
 ## Avancement
 
-(rempli lot par lot)
+Tous les lots sont faits (branche `PRES-/contre-indications-vente-bcace6`, essais sur domain8, base `laborex_v1_db`).
+
+| Lot | Contenu | Tests |
+|-----|---------|-------|
+| 1 | Migration V8.2.8 (règles, traces de levée, paramètre `KEY_CONTRE_INDICATION_MODE` = A, droits, menu, 8 règles de départ « à relire », `KEY_INTERACTIONS_VENTE` = 1) ; calcul pur `ContreIndications` | `ContreIndicationsCoherenceTest` (20 000 cas, graine 20261205, contre un calcul indépendant) ; `ReglesDeDepartTest` (libellés réels du rayon ; « GEL » = gélule n'exclut rien) |
+| 2 | `ContreIndicationService`, API `v1/contre-indications` ; refus serveur de `cloturer/vno` et `cloturer/assurance` (v1 et v2) en mode B | `ContreIndicationServiceTest` (saisie d'une règle) |
+| 3 | Bandeau du dossier client à l'écran de vente ; mode B : « TERMINER » refusé tant qu'une contre-indication absolue n'est pas levée ; levée dans le bouton (« Passer outre » puis « Vendre quand même ? ») | e2e ci-dessous |
+| 4 | Menu « Contre-indications » (SERVICE CLIENT), déclaré dans `correctifs-affichage.js` : liste, formulaire à droite, aperçu des produits visés, enregistrer / désactiver confirmés dans le bouton | e2e ci-dessous |
+| 5 | Test d'écran complet, mesure de l'ajout d'une ligne | `plan0512/test-contre-indications-vente-0512.js` : 50/50 ; sur l'ancien code (`dbff97836`) : échec (« bandeau des contre-indications présent ») |
+
+### Test d'écran (`plan0512/test-contre-indications-vente-0512.js`)
+
+- Rapprochement : règles en base = réponse du serveur = bandeau, ligne par ligne (produit, terrain, niveau, ordre) ;
+  aperçu du menu = base ; trace de levée = vente, client, produit, règle, utilisateur.
+- Bilan : mode A et vente sans client → aucune trace ; mode B → exactement une trace par levée, levée rejouée sans
+  seconde trace, levée d'une alerte inexistante refusée sans trace, aucune trace sur les autres ventes.
+- Cas : mode A sans client / avec client associé après les lignes ; mode B avec client associé avant les lignes ;
+  mode B sans client ; quatre terrains (ulcère, HTA, allergie pénicilline, diabète) ; quantité 2 ; gravités 1 et 3
+  (la précaution n'a pas de bouton) ; double-clic sur « Passer outre » sans effet ; refus à l'écran (aucune requête) et
+  refus du serveur ; règle créée par le menu lue à la vente, puis désactivée et plus lue ; interactions activées.
+- Ergonomie : 1280 × 600, 1366 × 768, 1920 × 1080 : bandeau visible, « Passer outre » et « TERMINER LA VENTE »
+  visibles et non recouverts, dernière ligne atteinte ; menu : « Enregistrer » et « Produits visés » non recouverts.
+
+### Mesure de l'ajout d'une ligne (`plan0512/mesure-ajout-ligne-contre-indications-0512.js`)
+
+Client à 4 terrains, 12 lignes ajoutées au clavier (la première, qui crée la vente, n'est pas comptée), domain8.
+
+| Code | Ligne dans la grille (médiane / max) | Jusqu'à la fin des bandeaux (médiane / max) |
+|------|--------------------------------------|---------------------------------------------|
+| Avant (`dbff97836`, interactions à 0), 2 passages | 163 / 261 ms ; 136 / 149 ms | 195 / 301 ms ; 170 / 192 ms |
+| Après (interactions à 1, contre-indications), 3 passages | 184 / 242 ms ; 184 / 206 ms ; 160 / 179 ms | 237 / 2065 ms ; 225 / 247 ms ; 204 / 217 ms |
+
+Les bandeaux sont chargés après l'ajout, sans bloquer la saisie : environ +30 à +40 ms de médiane jusqu'à la fin des
+bandeaux, rien de perceptible. Un pic isolé à 2 s au premier passage après redémarrage ne s'est pas reproduit.
+Les monographies sont coupées sur le poste (`KEY_MONOGRAPHIE_ACTIF` = 0) : avec Pharmagora activé et injoignable, le
+bandeau des interactions attendrait le serveur distant (appel asynchrone, saisie non bloquée) ; à mesurer en recette.
+
+### Restes, hors de ce travail
+
+- Levée par un pharmacien depuis la session d'un caissier (aujourd'hui : il faut la session d'un utilisateur ayant
+  `P_CONTRE_INDICATION_LEVER`).
+- Vente en dépôt : pas de bandeau.
+- `t_famille_dci` presque vide : les règles visent surtout des mots du nom ; le ciblage par DCI s'enrichira avec elle.
+- Droit de levée et de gestion des règles donné à Pharmacien, Pharmacien Assistant, Administrateur, Super
+  Administrateur : à confirmer.

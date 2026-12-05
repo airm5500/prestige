@@ -34,7 +34,7 @@ const med = (l) => { const s = [...l].sort((a, b) => a - b); return s[Math.floor
     }
     let enVol = 0;
     p.on('request', (r) => { if (/\/(monographie\/interactions|contre-indications)\/vente\//.test(r.url())) { enVol++; } });
-    const fin = (r) => { if (/\/(monographie\/interactions|contre-indications)\/vente\//.test(r.request().url())) { enVol--; } };
+    const fin = (r) => { if (/\/(monographie\/interactions|contre-indications)\/vente\//.test(r.url())) { enVol--; } };
     p.on('requestfinished', fin); p.on('requestfailed', fin);
     const ajout = [], total = [];
     for (let i = 0; i < N; i++) {

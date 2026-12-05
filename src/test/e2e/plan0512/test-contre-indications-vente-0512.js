@@ -124,7 +124,7 @@ async function terminer(p, attendre) {
 /* le bandeau tel qu'il est affiche : lignes (niveau, produit, terrain), boutons, visible */
 const bandeau = (p) => p.evaluate((s) => {
   const c = Ext.ComponentQuery.query(s)[0];
-  if (!c) { return { absent: true }; }
+  if (!c) { return { absent: true, visible: false, tete: '', lignes: [] }; }
   const lignes = Array.from(c.el.dom.querySelectorAll('.ci-ligne')).map((d) => ({
     niveau: (d.querySelector('.ci-niveau') || {}).textContent, nom: (d.querySelector('b') || {}).textContent,
     terrain: (d.querySelector('.ci-terrain') || {}).textContent, bouton: d.querySelector('button.ci-lever') ? d.querySelector('button.ci-lever').textContent : null,
@@ -185,6 +185,10 @@ function attendues(produits, clientId) {
     const att = attendues(produits, clientId);
     ok('Règles en base : 4 alertes attendues pour ce dossier (ibuprofène × ulcère et HTA, amoxicilline × pénicilline, Célestène × diabète)',
       att.map((a) => a.regle).sort().join(',') === 'CI_AINS_HTA,CI_AINS_ULCERE,CI_CORTICOIDE_DIABETE,CI_PENICILLINE_ALLERGIE', JSON.stringify(att));
+    /* sur l'ancien code, l'ecran n'a pas de bandeau : le test s'arrete ici en echec */
+    const present = await bandeau(p);
+    ok('Écran de vente : bandeau des contre-indications présent', !present.absent);
+    if (present.absent) { throw new Error('écran de vente sans bandeau des contre-indications'); }
 
     /* ============ MODE A, vente sans client ============ */
     for (const [pr, n] of [[IBU, 2], [AUG, 1], [CEL, 1], [NEUTRE, 1]]) { await ajouter(p, pr, n); }
