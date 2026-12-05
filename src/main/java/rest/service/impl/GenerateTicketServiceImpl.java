@@ -4175,8 +4175,63 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         // Ventilation « dont vente depot » : UNE requete pour tout le ticket, une fois les
         // caissiers connus. Jamais dans la boucle des mouvements, ce serait un chargement par vente.
         ventilerVentesEnDepot(resultat, params);
+        retirerHorsChiffreAffaires(resultat, params);
         return resultat;
 
+    }
+
+    /**
+     * Retour du 05/12 (capitale, « oui, les mêmes valeurs ») : le chiffre d'affaires du ticket Z suit la balance et
+     * exclut les produits « hors chiffre d'affaires » (lignes bool_ACCOUNT = 0). Une requete pour tout le ticket, sur
+     * les memes ventes que le Z (pointees, creees dans la periode, comptant et credit). Les especes et le point
+     * caissiere ne changent pas : l'argent de ces produits est dans le tiroir (la balance le compte aussi dans son
+     * total especes).
+     */
+    private void retirerHorsChiffreAffaires(Set<TicketZDTO> tickets, Params params) {
+        if (tickets == null || tickets.isEmpty()) {
+            return;
+        }
+        try {
+            StringBuilder sql = new StringBuilder(
+                    "SELECT m.caisse AS caissier, COALESCE(SUM(d.int_PRICE), 0) AS montant" + " FROM mvttransaction m"
+                            + " JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_ID = m.pkey"
+                            + " WHERE m.createdAt BETWEEN ?1 AND ?2 AND m.checked = TRUE"
+                            + " AND m.lg_EMPLACEMENT_ID = ?3 AND m.typeTransaction IN (?4, ?5) AND d.bool_ACCOUNT = 0");
+            boolean unSeulUtilisateur = StringUtils.isNotEmpty(params.getUserId()) && !"ALL".equals(params.getUserId());
+            if (unSeulUtilisateur) {
+                sql.append(" AND m.caisse = ?6");
+            }
+            sql.append(" GROUP BY m.caisse");
+            LocalDateTime debut = LocalDate.parse(params.getDtStart(), DateTimeFormatter.ISO_DATE)
+                    .atTime(LocalTime.parse(params.getHrStart()));
+            LocalDateTime fin = LocalDate.parse(params.getDtEnd(), DateTimeFormatter.ISO_DATE)
+                    .atTime(LocalTime.parse(params.getHrEnd().concat(":59")));
+            javax.persistence.Query q = getEntityManager().createNativeQuery(sql.toString(), Tuple.class)
+                    .setParameter(1, java.sql.Timestamp.valueOf(debut)).setParameter(2, java.sql.Timestamp.valueOf(fin))
+                    .setParameter(3, params.getOperateur().getLgEMPLACEMENTID().getLgEMPLACEMENTID())
+                    .setParameter(4, TypeTransaction.VENTE_COMPTANT.ordinal())
+                    .setParameter(5, TypeTransaction.VENTE_CREDIT.ordinal());
+            if (unSeulUtilisateur) {
+                q.setParameter(6, params.getUserId());
+            }
+            for (Object o : q.getResultList()) {
+                Tuple t = (Tuple) o;
+                String caissier = t.get("caissier", String.class);
+                Number montant = (Number) t.get("montant");
+                long horsCa = montant == null ? 0L : montant.longValue();
+                for (TicketZDTO ticket : tickets) {
+                    if (ticket.getUserId() != null && ticket.getUserId().equals(caissier)) {
+                        ticket.setHorsChiffreAffaires(horsCa);
+                        ticket.setChiffreAffaires(
+                                TicketZCalculs.chiffreAffairesCaisse(ticket.getChiffreAffaires(), horsCa));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // Une lecture en echec ne doit jamais empecher l'edition du ticket Z : le caissier doit pouvoir fermer sa
+            // caisse.
+            LOG.log(Level.WARNING, "ventes hors chiffre d'affaires du ticket Z", e);
+        }
     }
 
     private TicketZDTO addUserInfo(TUser user) {
@@ -4432,6 +4487,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         // Demande du 04/12 : chiffre d'affaires total global en tete des totaux
         lstData.add(TicketZCalculs.LIBELLE_CA_GLOBAL + ": ; "
                 + NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets)) + BREAK_LINE_FOOTER);
+        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
+        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
+        if (horsCaGlobal != 0) {
+            lstData.add(TicketZCalculs.LIBELLE_HORS_CA + ": ; " + NumberUtils.formatLongToString(horsCaGlobal)
+                    + BREAK_LINE_FOOTER);
+        }
         if (totalEsp != 0) {
 
             lstData.add("TOTAL ESP: ; " + NumberUtils.formatLongToString(totalEsp) + BREAK_LINE_FOOTER);
@@ -4971,6 +5032,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         // Demande du 04/12 : chiffre d'affaires total global en tete des totaux
         totauxGl.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_CA_GLOBAL,
                 NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets))));
+        // Retour du 05/12 : les produits hors chiffre d'affaires, a part (leur argent reste dans les especes)
+        long horsCaGlobal = TicketZCalculs.horsChiffreAffairesGlobal(tickets);
+        if (horsCaGlobal != 0) {
+            totauxGl.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_HORS_CA,
+                    NumberUtils.formatLongToString(horsCaGlobal)));
+        }
         if (totalEsp != 0) {
             ModePaymentAmount modePaymentAmount = new ModePaymentAmount("TOTAL ESP",
                     NumberUtils.formatLongToString(totalEsp));

@@ -49,6 +49,11 @@ public class TicketZDTO {
     private long totalTicketMonnaieRembourse;
     /** Demande du 04/12 : chiffre d'affaires de la caisse, net TTC des ventes de la periode. */
     private long chiffreAffaires;
+    /**
+     * Retour du 05/12 : ventes de produits « hors chiffre d'affaires » (lignes bool_ACCOUNT = 0) de la caisse. Retirees
+     * du chiffre d'affaires (comme la balance) ; leur argent reste dans les especes et le point caissiere.
+     */
+    private long horsChiffreAffaires;
 
     private long totalSortieCredit;
     private long totalSortieCheque;

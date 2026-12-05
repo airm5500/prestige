@@ -614,8 +614,12 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 /* Demande du 04/12 : total des especes = especes des ventes + especes des mouvements de caisse
                    (entrees, sorties, reglements tiers payant et differes, ticket monnaie), meme regle que le ticket Z */
                 '<tpl if="values.v.caisse.totalEspeces">',
-                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces hors chiffre d\'affaires {[this.n(values.v.caisse.totalEspeces.horsCa || 0)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
                 '<td class="vb-lib">TOTAL ESP&Egrave;CES (ventes + mouvements)</td><td class="vb-n"></td><td class="vb-n" data-vb="totalEspeces">{[this.n(values.v.caisse.totalEspeces.montant)]}</td></tr>',
+                /* Retour du 05/12 : l'argent des produits hors chiffre d'affaires est dans le tiroir (comme au ticket Z) */
+                '<tpl if="values.v.caisse.totalEspeces.horsCa">',
+                '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;dont esp&egrave;ces hors chiffre d\'affaires</td><td class="vb-n"></td><td class="vb-n" data-vb="espHorsCa">{[this.n(values.v.caisse.totalEspeces.horsCa)]}</td></tr>',
+                '</tpl>',
                 '</tpl>',
                 '</table>',
                 '</div>',

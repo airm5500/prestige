@@ -189,6 +189,16 @@ public class SummaryDTO implements Serializable {
      * espece » du ticket Z).
      */
     long montantEspMouvements = 0, totalEspeces = 0;
+    /** Retour du 05/12 : especes des produits hors chiffre d'affaires (dans le tiroir, hors CA). */
+    long montantEspHorsCa = 0;
+
+    public long getMontantEspHorsCa() {
+        return montantEspHorsCa;
+    }
+
+    public void setMontantEspHorsCa(long montantEspHorsCa) {
+        this.montantEspHorsCa = montantEspHorsCa;
+    }
 
     public long getMontantEspMouvements() {
         return montantEspMouvements;

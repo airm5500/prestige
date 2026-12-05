@@ -941,6 +941,7 @@ public class BalanceServiceImpl implements BalanceService {
         long ticketMonnaieConserve = 0;
         long ticketMonnaieRembourse = 0;
         long especesMouvements = 0;
+        long especesHorsCa = 0;
         long marge = 0;
         long montantTva = 0;
         double ratioVA = 0.0;
@@ -959,6 +960,7 @@ public class BalanceServiceImpl implements BalanceService {
             montantMobilePayment += balance.getMontantMobilePayment();
             montantPointsFidelite += balance.getMontantPointsFidelite();
             montantTicketMonnaieUtilise += balance.getMontantTicketMonnaieUtilise();
+            especesHorsCa += balance.getMontantEspHorsCa();
             marge += balance.getMarge();
             montantTva += balance.getMontantTva();
 
@@ -1018,7 +1020,8 @@ public class BalanceServiceImpl implements BalanceService {
         summary.setMontantEntre(montantEntre);
         summary.setMontantEsp(montantEsp);
         summary.setMontantEspMouvements(especesMouvements);
-        summary.setTotalEspeces(VentilationBalance.totalEspeces(montantEsp, especesMouvements));
+        summary.setMontantEspHorsCa(especesHorsCa);
+        summary.setTotalEspeces(VentilationBalance.totalEspeces(montantEsp, especesHorsCa, especesMouvements));
         summary.setMontantNet(montantNet);
         summary.setMontantSortie(montantSortie);
         summary.setMontantTicketMonnaieConserve(ticketMonnaieConserve);
@@ -1826,6 +1829,8 @@ public class BalanceServiceImpl implements BalanceService {
         long montantAutresMobile = 0;
         long montantPointsFidelite = 0;
         long montantTicketMonnaieUtilise = 0;
+        // Retour du 05/12 : especes des produits hors chiffre d'affaires (dans le tiroir, hors CA)
+        long montantEspHorsCa = 0;
 
         long totalModeReglement = 0;
 
@@ -1865,6 +1870,7 @@ public class BalanceServiceImpl implements BalanceService {
 
             case Constant.MODE_ESP:
                 montantEsp += amount;
+                montantEspHorsCa += reglementReport.getAmountNonCa();
                 break;
             case Constant.MODE_CHEQUE:
                 montantCheque += amount;
@@ -1942,6 +1948,7 @@ public class BalanceServiceImpl implements BalanceService {
         balance.setMontantMtn(montantMtn);
         balance.setMontantPointsFidelite(montantPointsFidelite);
         balance.setMontantTicketMonnaieUtilise(montantTicketMonnaieUtilise);
+        balance.setMontantEspHorsCa(montantEspHorsCa);
         balance.setMontantMobilePayment(balance.getMontantOrange() + balance.getMontantMoov() + balance.getMontantMtn()
                 + balance.getMontantWave() + balance.getMontantDjamo() + montantAutresMobile);
         balance.setTotalModeReglement(totalModeReglement);

@@ -28,6 +28,8 @@ class BalanceTotalEspecesCoherenceTest {
             SummaryDTO s = new SummaryDTO();
             long ventes = r.nextInt(3) == 0 ? 0 : r.nextInt(3_000_000);
             s.setMontantEsp(ventes);
+            long horsCa = r.nextInt(3) == 0 ? 0 : r.nextInt(200_000);
+            s.setMontantEspHorsCa(horsCa);
             List<BalanceVenteItemDTO> mvts = new ArrayList<>();
             long esp = 0;
             for (String t : TYPES) {
@@ -46,8 +48,9 @@ class BalanceTotalEspecesCoherenceTest {
             JSONObject te = v.getJSONObject("caisse").getJSONObject("totalEspeces");
             assertEquals(ventes, te.getLong("ventes"), "tirage " + i);
             assertEquals(esp, te.getLong("mouvements"), "tirage " + i);
-            assertEquals(ventes + esp, te.getLong("montant"), "tirage " + i);
-            assertEquals(te.getLong("montant"), VentilationBalance.totalEspeces(ventes, esp));
+            assertEquals(horsCa, te.getLong("horsCa"), "tirage " + i);
+            assertEquals(ventes + horsCa + esp, te.getLong("montant"), "tirage " + i);
+            assertEquals(te.getLong("montant"), VentilationBalance.totalEspeces(ventes, horsCa, esp));
             long parLigne = 0;
             for (BalanceVenteItemDTO m : mvts) {
                 parLigne += BalanceServiceImpl.especesDuMouvement(m);

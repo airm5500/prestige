@@ -129,8 +129,12 @@ public final class VentilationBalance {
         for (BalanceVenteItemDTO m : mouvements == null ? List.<BalanceVenteItemDTO> of() : mouvements) {
             especesMouvements += m.getMontantEspeces() == null ? 0 : m.getMontantEspeces().longValue();
         }
-        caisse.put("totalEspeces", new JSONObject().put("ventes", especesVentes).put("mouvements", especesMouvements)
-                .put("montant", totalEspeces(especesVentes, especesMouvements)));
+        // Retour du 05/12 : les especes des produits hors chiffre d'affaires sont dans le tiroir (comme au ticket Z)
+        long especesHorsCa = summary == null ? 0 : summary.getMontantEspHorsCa();
+        caisse.put("totalEspeces",
+                new JSONObject().put("ventes", especesVentes).put("horsCa", especesHorsCa)
+                        .put("mouvements", especesMouvements)
+                        .put("montant", totalEspeces(especesVentes, especesHorsCa, especesMouvements)));
         json.put("caisse", caisse);
         return json;
     }
@@ -181,9 +185,13 @@ public final class VentilationBalance {
         return resultat;
     }
 
-    /** Demande du 04/12 : total des especes de la periode = especes des ventes + especes des mouvements de caisse. */
-    public static long totalEspeces(long especesVentes, long especesMouvements) {
-        return especesVentes + especesMouvements;
+    /**
+     * Total des especes de la periode = especes des ventes (chiffre d'affaires) + especes des produits hors chiffre
+     * d'affaires (retour du 05/12) + especes des mouvements de caisse (demande du 04/12). Egal au « TOTAL ESP » du
+     * ticket Z de la meme journee.
+     */
+    public static long totalEspeces(long especesVentes, long especesHorsCa, long especesMouvements) {
+        return especesVentes + especesHorsCa + especesMouvements;
     }
 
     /** Part en pourcentage, a une decimale ; zero quand le total est nul. */

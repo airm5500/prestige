@@ -368,4 +368,19 @@ public class BalanceDTO implements Serializable {
     public void setMontantTicketMonnaieUtilise(long montantTicketMonnaieUtilise) {
         this.montantTicketMonnaieUtilise = montantTicketMonnaieUtilise;
     }
+
+    /**
+     * Retour du 05/12 : especes encaissees pour des produits « hors chiffre d'affaires » (amount_non_ca des reglements
+     * en especes). Hors du chiffre d'affaires et de la colonne Especes, mais dans le tiroir : comptees dans le total
+     * especes, comme au ticket Z.
+     */
+    private long montantEspHorsCa;
+
+    public long getMontantEspHorsCa() {
+        return montantEspHorsCa;
+    }
+
+    public void setMontantEspHorsCa(long montantEspHorsCa) {
+        this.montantEspHorsCa = montantEspHorsCa;
+    }
 }

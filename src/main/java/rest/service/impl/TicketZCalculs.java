@@ -22,6 +22,7 @@ public final class TicketZCalculs {
     public static final String LIBELLE_SOLDE_TM = "Solde ticket monnaie";
     public static final String LIBELLE_POINT_REEL = "POINT CAISSIÈRE RÉEL";
     public static final String LIBELLE_CA_GLOBAL = "CHIFFRE D'AFFAIRES TOTAL GLOBAL";
+    public static final String LIBELLE_HORS_CA = "VENTES HORS CHIFFRE D'AFFAIRES";
     public static final String LIBELLE_MONNAIE_DUE = "TOTAL MONNAIES DUES (TICKET)";
     public static final String LIBELLE_MONNAIE_REMBOURSEE = "TOTAL MONNAIES REMBOURSÉES";
 
@@ -53,6 +54,23 @@ public final class TicketZCalculs {
         long total = 0;
         for (TicketZDTO v : tickets) {
             total += v.getChiffreAffaires();
+        }
+        return total;
+    }
+
+    /**
+     * Retour du 05/12 : chiffre d'affaires d'une caisse = net des ventes - ventes de produits hors chiffre d'affaires
+     * (meme regle que la balance).
+     */
+    public static long chiffreAffairesCaisse(long netVentes, long horsChiffreAffaires) {
+        return netVentes - horsChiffreAffaires;
+    }
+
+    /** Ventes de produits hors chiffre d'affaires, toutes caisses. */
+    public static long horsChiffreAffairesGlobal(Collection<TicketZDTO> tickets) {
+        long total = 0;
+        for (TicketZDTO v : tickets) {
+            total += v.getHorsChiffreAffaires();
         }
         return total;
     }

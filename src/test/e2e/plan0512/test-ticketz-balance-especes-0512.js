@@ -12,8 +12,13 @@
  *  « Total espèce » = point reel.
  *  Rapprochements : CA global du Z = base (net des ventes pointees du jour) ; TOTAL ESP du Z = somme des points des
  *  caissiers ; balance TOTAL ESPECES : ecran = reponse = PDF = especes des ventes + especes des mouvements (base) ;
- *  meme variation au Z et a la balance. Le Z et la balance n'ont pas le meme perimetre de ventes (depots, date) :
- *  l'ecart est affiche (INFO), il existait avant ;
+ *  meme variation au Z et a la balance.
+ *  Retour du 05/12 (« oui, les mêmes valeurs ») : le Z et la balance donnent le MEME chiffre d'affaires et le MEME total
+ *  especes. Seule cause d'ecart mesuree (09/10, et capitale) : les produits « hors chiffre d'affaires »
+ *  (bool_ACCOUNT = 0). Regle commune : le chiffre d'affaires les exclut (Z comme balance) ; le total especes les compte,
+ *  car leur argent est dans le tiroir (balance comme Z). Controles : CA du Z = CA de la balance ; ligne « VENTES HORS
+ *  CHIFFRE D'AFFAIRES » du Z = base ; TOTAL ESP du Z = TOTAL ESPECES de la balance ; ligne « dont especes hors
+ *  chiffre d'affaires » de la balance = base (ecran, reponse, PDF) ;
  *  monnaies dues 750 / remboursees 200 = base.
  *  Libelles : « Espèce(COMPT/CRED) », « Crédit(ASS/CARN) », plus de « (vno/vo) » sur ces lignes.
  *  Ergonomie : cartes du Z sans debordement a 1 280 x 600 ; balance et Z affiches sous 15 s.
@@ -54,9 +59,17 @@ function poserSemis() {
 const retirerSemis = () => q("DELETE FROM mvttransaction WHERE uuid LIKE '" + MARQUE + "%'");
 
 /* base : chiffre d'affaires du jour (memes regles que le Z : ventes pointees du jour, avec lignes) et especes des mouvements */
-const caBase = () => n(q("SELECT IFNULL(SUM(o.montantNet), 0) FROM mvttransaction o WHERE o.createdAt BETWEEN '" + D + " 00:00:00' AND '" + D + " 23:59:59'"
-  + " AND o.checked = 1 AND o.lg_EMPLACEMENT_ID = '" + E + "' AND o.typeTransaction IN (0, 1)"
-  + " AND EXISTS (SELECT 1 FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = o.pkey)"));
+const ventesZ = " FROM mvttransaction o WHERE o.createdAt BETWEEN '" + D + " 00:00:00' AND '" + D + " 23:59:59'"
+  + " AND o.checked = 1 AND o.lg_EMPLACEMENT_ID = '" + E + "' AND o.typeTransaction IN (0, 1)";
+/* ventes du Z : lignes des produits « hors chiffre d'affaires » (bool_ACCOUNT = 0) */
+const horsCaBase = () => n(q("SELECT IFNULL(SUM(d.int_PRICE), 0) FROM t_preenregistrement_detail d WHERE d.bool_ACCOUNT = 0"
+  + " AND d.lg_PREENREGISTREMENT_ID IN (SELECT o.pkey" + ventesZ + ")"));
+const caBase = () => n(q("SELECT IFNULL(SUM(o.montantNet), 0)" + ventesZ
+  + " AND EXISTS (SELECT 1 FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = o.pkey)")) - horsCaBase();
+/* especes des produits hors chiffre d'affaires (reglements des ventes de la balance) */
+const espHorsCaBase = () => n(q("SELECT IFNULL(SUM(vr.amount_non_ca), 0) FROM vente_reglement vr JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = vr.vente_id"
+  + " JOIN mvttransaction m ON m.pkey = p.lg_PREENREGISTREMENT_ID WHERE p.dt_UPDATED >= '" + D + "' AND p.dt_UPDATED < DATE_ADD('" + D + "', INTERVAL 1 DAY)"
+  + " AND p.str_STATUT = 'is_Closed' AND p.lg_TYPE_VENTE_ID <> '5' AND m.lg_EMPLACEMENT_ID = '" + E + "' AND p.imported = 0 AND vr.type_regelement = '1'"));
 const espMvtsBase = () => n(q("SELECT IFNULL(SUM(montant), 0) FROM mvttransaction WHERE mvtdate = '" + D + "' AND typeTransaction > 2"
   + " AND lg_EMPLACEMENT_ID = '" + E + "' AND typeReglementId = '1'"));
 
@@ -89,7 +102,9 @@ async function lireBalance(p, ctx, avecPdf) {
   const ecran = await p.evaluate(() => { const v = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0].getEl().dom;
     const c = v.querySelector('[data-vb="totalEspeces"]');
     const kpi = Array.from(v.querySelectorAll('.vb-kpi')).find((k) => /^Total esp/i.test(k.querySelector('.vb-kpi-lib').textContent));
-    return { ligne: c ? c.textContent : null, libelle: c ? c.parentNode.querySelector('.vb-lib').textContent : null, kpi: kpi ? kpi.querySelector('.vb-kpi-val').textContent : null }; });
+    const h = v.querySelector('[data-vb="espHorsCa"]');
+    return { ligne: c ? c.textContent : null, libelle: c ? c.parentNode.querySelector('.vb-lib').textContent : null, kpi: kpi ? kpi.querySelector('.vb-kpi-val').textContent : null,
+      horsCa: h ? h.textContent : null }; });
   let pdf = null;
   if (avecPdf) {
     const popup = ctx.waitForEvent('page', { timeout: 60000 });
@@ -140,11 +155,14 @@ async function lireBalance(p, ctx, avecPdf) {
       toutes.includes('Espèce(COMPT/CRED)') && toutes.includes('Crédit(ASS/CARN)') && !toutes.some((l) => /^(Espèce|Crédit)\(vno\/vo\)/.test(l)), toutes.filter((l) => /vno|COMPT|ASS/.test(l)).slice(0, 6).join(' ; '));
     /* CA global */
     const ca = caBase();
-    ok('Z : « CHIFFRE D\'AFFAIRES TOTAL GLOBAL » en tête des totaux, = base (net TTC des ventes du jour)', totC && totC.lignes[0][0] === CA && val(totC, CA) === ca, JSON.stringify({ ecran: val(totC, CA), base: ca }));
+    ok('Z : « CHIFFRE D\'AFFAIRES TOTAL GLOBAL » en tête des totaux, = base (net TTC des ventes du jour, sans les produits hors CA)', totC && totC.lignes[0][0] === CA && val(totC, CA) === ca, JSON.stringify({ ecran: val(totC, CA), base: ca }));
     ok('Z : chiffre d\'affaires global inchangé par les mouvements de caisse (bilan)', val(totA, CA) === val(totC, CA), val(totA, CA) + ' / ' + val(totC, CA));
-    /* Constat (pas un controle) : le Z et la balance n'ont pas le meme perimetre (Z : ventes pointees a leur heure de
-       creation, ventes des depots comprises ; balance : ventes cloturees a leur date de mise a jour, hors depots). */
-    console.log('INFO  Écart de périmètre Z / balance, CA : ' + val(totC, CA) + ' / ' + bC.j.metaData.montantNet);
+    /* Retour du 05/12 : memes valeurs au Z et a la balance */
+    const hca = horsCaBase();
+    ok('Jeu varié : le jour d\'essai a des ventes de produits hors chiffre d\'affaires (sinon le contrôle ne prouve rien)', hca > 0, hca);
+    ok('Rapprochement : CA du Z = CA de la balance (même jour)', val(totC, CA) === Number(bC.j.metaData.montantNet), val(totC, CA) + ' / ' + bC.j.metaData.montantNet);
+    ok('Z : ligne « VENTES HORS CHIFFRE D\'AFFAIRES » = base, juste après le CA', val(totC, "VENTES HORS CHIFFRE D'AFFAIRES") === hca && totC.lignes[1][0] === "VENTES HORS CHIFFRE D'AFFAIRES",
+      JSON.stringify(totC.lignes.slice(0, 3)));
     /* caisse d'essai */
     const hors = val(moi, 'Total espèce hors ticket monnaie'), solde = val(moi, 'Solde ticket monnaie'), point = val(moi, 'POINT CAISSIÈRE RÉEL');
     const avantU = moiA ? (val(moiA, 'Total espèce') || 0) : 0;
@@ -170,12 +188,14 @@ async function lireBalance(p, ctx, avecPdf) {
     ok('Z : écran = réponse du serveur (totaux)', JSON.stringify(totC.lignes.map((l) => l[0])) === JSON.stringify(zC.j.totaux.map((l) => l.modeLibelle)), '');
     /* balance */
     const te = bC.j.ventilation.caisse.totalEspeces, teA = bA.j.ventilation.caisse.totalEspeces;
-    ok('Balance : total espèces = espèces des ventes + espèces des mouvements (base)', te.montant === Number(bC.j.metaData.montantEsp) + espMvtsBase() && te.mouvements === espMvtsBase(),
-      JSON.stringify(te) + ' base mvts ' + espMvtsBase());
+    const ehca = espHorsCaBase();
+    ok('Balance : total espèces = espèces des ventes + espèces hors CA + espèces des mouvements (base)', te.montant === Number(bC.j.metaData.montantEsp) + ehca + espMvtsBase()
+      && te.mouvements === espMvtsBase() && te.horsCa === ehca && ehca > 0, JSON.stringify(te) + ' base mvts ' + espMvtsBase() + ' hors CA ' + ehca);
     ok('Balance (bilan) : total espèces +2 750 (le chèque n\'y entre pas)', te.montant - teA.montant === 2750, teA.montant + ' -> ' + te.montant);
     ok('Balance écran : ligne « TOTAL ESPÈCES (ventes + mouvements) » et tuile « Total espèces » = réponse', n(bC.ecran.ligne) === te.montant && n(bC.ecran.kpi) === te.montant
       && /TOTAL ESP/.test(bC.ecran.libelle) && Number(bC.j.metaData.totalEspeces) === te.montant, JSON.stringify(bC.ecran));
-    console.log('INFO  Écart de périmètre Z / balance, espèces : ' + val(totC, 'TOTAL ESP') + ' / ' + te.montant);
+    ok('Rapprochement : TOTAL ESP du Z = TOTAL ESPÈCES de la balance (même jour)', val(totC, 'TOTAL ESP') === te.montant, val(totC, 'TOTAL ESP') + ' / ' + te.montant);
+    ok('Balance écran : ligne « dont espèces hors chiffre d\'affaires » = réponse = base', n(bC.ecran.horsCa) === ehca && te.horsCa === ehca, JSON.stringify(bC.ecran));
     ok('Rapprochement : variation du total espèces identique au Z et à la balance (+2 750 des deux côtés)',
       te.montant - teA.montant === val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP'), (te.montant - teA.montant) + ' / ' + (val(totC, 'TOTAL ESP') - val(totA, 'TOTAL ESP')));
     const fmt = (x) => (x < 0 ? '-' : '') + String(Math.abs(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -183,6 +203,8 @@ async function lireBalance(p, ctx, avecPdf) {
     const kPdf = (bC.pdf || '').split('\n').find((l) => /Total esp.ces/.test(l)) || '';
     ok('PDF de la balance : ligne « TOTAL ESPÈCES (ventes + mouvements) » et « Total espèces » du résumé = écran', lPdf.indexOf(fmt(te.montant)) >= 0 && kPdf.indexOf(fmt(te.montant)) >= 0,
       JSON.stringify({ lPdf: lPdf.trim(), kPdf: kPdf.trim(), attendu: fmt(te.montant) }));
+    const hPdf = (bC.pdf || '').split('\n').find((l) => /dont esp.ces hors chiffre d.affaires/.test(l)) || '';
+    ok('PDF de la balance : ligne « dont espèces hors chiffre d\'affaires » = base', ehca > 0 && hPdf.indexOf(fmt(ehca)) >= 0, hPdf.trim() + ' / ' + fmt(ehca));
     /* ergonomie */
     ok('Ergonomie 1 280 × 600 : aucune carte du Z ne déborde', zC.c.every((x) => !x.deborde), '');
     ok('Délais : Z et balance affichés sous 15 s', zC.ms < 15000 && bC.ms < 15000, zC.ms + ' / ' + bC.ms + ' ms');
