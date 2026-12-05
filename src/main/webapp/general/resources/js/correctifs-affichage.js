@@ -1007,6 +1007,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'ventesencourssaisie', 'journalsaisievente',
     // ticket monnaie, lot 4 (analyse du 02/12/2026) : menu « Tickets monnaie » (SERVICE CLIENT)
     'ticketsmonnaie',
+    // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
+    'contreindications',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
     'historiqueordonnancier',
     // retours des tests du 12/09 : ruptures PharmaML, cautions tiers payant
@@ -1075,6 +1077,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'ventesencourssaisie', 'journalsaisievente',
     // ticket monnaie, lot 4 (analyse du 02/12/2026) : menu « Tickets monnaie » (SERVICE CLIENT)
     'ticketsmonnaie',
+    // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
+    'contreindications',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse

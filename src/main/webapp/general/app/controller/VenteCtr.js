@@ -2747,6 +2747,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             return;
         }
         if (!btn.classList.contains('confirmer')) {
+            btn.ciArmeLe = Date.now();
             btn.classList.add('confirmer');
             btn.textContent = 'Vendre quand même ?';
             clearTimeout(btn.ciMinuteur);
@@ -2757,6 +2758,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 }
             }, 5000);
             return;
+        }
+        if (Date.now() - (btn.ciArmeLe || 0) < 400) {
+            return; // un double-clic ne vaut pas confirmation
         }
         clearTimeout(btn.ciMinuteur);
         btn.disabled = true;
