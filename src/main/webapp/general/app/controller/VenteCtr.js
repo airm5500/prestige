@@ -8244,8 +8244,26 @@ Ext.define('testextjs.controller.VenteCtr', {
         });
     },
 
+    /* Retour du 05/12 : un Entree de trop (double appui, touche tenue, Entree de la douchette) arrive sur l'ecran deja
+     * vide apres la validation : sans vente ouverte, la validation ne fait rien et le curseur retourne dans « Produit »
+     * (avant : fenetre « Le net a payer sera recalcule » sur une vente deja close, curseur perdu). */
+    sansVenteOuverte: function () {
+        const me = this;
+        if (me.getCurrent()) {
+            return false;
+        }
+        const produit = me.getVnoproduitCombo ? me.getVnoproduitCombo() : null;
+        if (produit && !produit.destroyed) {
+            produit.focus(false, 50);
+        }
+        return true;
+    },
+
     doCloture: function () {
         const me = this;
+        if (me.sansVenteOuverte()) {
+            return;
+        }
 
         const field = me.getMontantRecu ? me.getMontantRecu() : null;
         const raw = field ? String(field.getValue() || '').replace(/\D/g, '') : '';
@@ -8346,6 +8364,9 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     doClotureCore: function () {
         const me = this;
+        if (me.sansVenteOuverte()) {
+            return;
+        }
 
         // ✅ Sécurité finale (au cas où doClotureCore est appelé directement)
         const field = me.getMontantRecu ? me.getMontantRecu() : null;
