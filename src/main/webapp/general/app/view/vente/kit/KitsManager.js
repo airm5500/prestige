@@ -1,0 +1,477 @@
+/* global Ext, PrestigeToast */
+
+/*
+ * Vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK, droit P_SM_KITS ; P_KIT_GERER pour creer et modifier).
+ * API REST v1/kits, aucune JSP, aucune fenetre : les confirmations se font dans le bouton (premier clic « ... ? »,
+ * second clic l'action).
+ *  - Onglet « Kits » : liste a gauche (code, nom, version, etat, prix du kit = somme des composants, nombre de kits
+ *    que le stock permet, kits vendus) ; fiche a droite : code a scanner, nom, composants et quantites, versions.
+ *    Un kit deja utilise dans une vente ne se modifie pas : « Enregistrer » cree une nouvelle version et archive
+ *    l'ancienne (lisible dans « Versions ») ; il ne se supprime pas, il se desactive.
+ *  - Onglet « Achetés ensemble » : paires de produits vendus sur les memes tickets (periode Du / Au, 3 derniers mois
+ *    au depart) ; « Créer le
+ *    kit » remplit une nouvelle fiche avec les deux produits.
+ */
+Ext.define('testextjs.view.vente.kit.KitsManager', {
+    extend: 'Ext.tab.Panel',
+    xtype: 'kitsmanager',
+    cls: 'kit-ecran',
+    requires: ['testextjs.view.commun.ChampPeriode'],
+
+    ETATS: {ACTIF: 'Actif', INACTIF: 'Désactivé', ARCHIVE: 'Archivé'},
+    peutGerer: false,
+    kit: null,
+
+    initComponent: function () {
+        var me = this, aujourdhui = new Date(), debutPaires = Ext.Date.add(aujourdhui, Ext.Date.MONTH, -3);
+        if (!Ext.util.CSS.getRule('.kit-ligne-inactive .x-grid-cell-inner')) {
+            Ext.util.CSS.createStyleSheet('.kit-ligne-inactive .x-grid-cell-inner{color:#8a94a3}'
+                    + '.kit-ligne-archive .x-grid-cell-inner{color:#8a94a3;font-style:italic}'
+                    + '.kit-fiche-etat{font-size:12px;line-height:1.5;padding:2px 0 4px 0}'
+                    + '.kit-fiche-etat b{color:#12806a}', 'kit-styles');
+        }
+        me.kits = Ext.create('Ext.data.Store', {
+            fields: ['id', 'racineId', 'version', 'code', 'libelle', 'statut', 'origine', 'nbComposants', 'prixKit',
+                'disponible', 'vendus', 'creePar', 'creeLe', 'modifiePar', 'modifieLe', 'composants'],
+            proxy: {type: 'ajax', url: '../api/v1/kits', timeout: 60000, reader: {type: 'json', root: 'data', totalProperty: 'total'}},
+            listeners: {load: function (s, r, ok) {
+                    var o = s.getProxy().getReader().rawData || {};
+                    me.peutGerer = !!o.peutGerer;
+                    me.majBoutons();
+                }}
+        });
+        me.composants = Ext.create('Ext.data.Store', {
+            fields: ['produitId', 'cip', 'libelle', {name: 'quantite', type: 'int'}, {name: 'prixUnitaire', type: 'int'},
+                {name: 'stock', type: 'int'}]
+        });
+        me.versions = Ext.create('Ext.data.Store', {
+            fields: ['id', 'version', 'statut', 'creeLe', 'creePar', 'vendus', 'nbComposants', 'prixKit']
+        });
+        me.produits = Ext.create('Ext.data.Store', {
+            model: 'testextjs.model.caisse.Produit', pageSize: 15,
+            proxy: {type: 'ajax', url: '../api/v1/vente/search', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
+        });
+        me.paires = Ext.create('Ext.data.Store', {
+            fields: ['produit1Id', 'cip1', 'libelle1', 'produit2Id', 'cip2', 'libelle2', 'tickets'],
+            proxy: {type: 'ajax', url: '../api/v1/analyse-article/paires', timeout: 120000,
+                reader: {type: 'json', root: 'data', totalProperty: 'total'}},
+            listeners: {beforeload: function (s) {
+                    var du = me.down('#kitPairesDu').getValue(), au = me.down('#kitPairesAu').getValue();
+                    s.getProxy().extraParams = {typePeriode: 'LIBRE',
+                        dtStart: du ? Ext.Date.format(du, 'Y-m-d') : '', dtEnd: au ? Ext.Date.format(au, 'Y-m-d') : '',
+                        minimum: me.down('#kitPairesMinimum').getValue() || 3, limite: 100};
+                }}
+        });
+        var fcfa = function (v) {
+            return Ext.util.Format.number(v || 0, '0,000').replace(/,/g, ' ');
+        };
+        me.items = [{
+                title: 'Kits', itemId: 'kitOngletKits', layout: {type: 'hbox', align: 'stretch'},
+                dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'kitBarre', items: [
+                            {xtype: 'textfield', itemId: 'kitRecherche', emptyText: 'Code ou nom du kit', width: 220,
+                                enableKeyEvents: true, listeners: {specialkey: function (f, e) {
+                                        if (e.getKey() === e.ENTER) {
+                                            me.chargerListe();
+                                        }
+                                    }}},
+                            {xtype: 'checkbox', itemId: 'kitArchives', boxLabel: 'Versions archivées', listeners: {change: function () {
+                                        me.chargerListe();
+                                    }}},
+                            {xtype: 'button', itemId: 'kitChercher', text: 'Rechercher', iconCls: 'searchicon', cls: 'ordo-btn-primaire',
+                                handler: function () {
+                                    me.chargerListe();
+                                }},
+                            '->',
+                            {xtype: 'button', itemId: 'kitNouveau', text: 'Nouveau kit', cls: 'ordo-btn-primaire', hidden: true,
+                                handler: function () {
+                                    me.nouveauKit();
+                                }}
+                        ]}],
+                items: [{
+                        xtype: 'grid', itemId: 'kitGrille', flex: 3, store: me.kits, emptyText: 'Aucun kit.',
+                        viewConfig: {getRowClass: function (r) {
+                                return r.get('statut') === 'ARCHIVE' ? 'kit-ligne-archive' : (r.get('statut') === 'INACTIF' ? 'kit-ligne-inactive' : '');
+                            }},
+                        columns: [
+                            {text: 'Code', dataIndex: 'code', width: 110},
+                            {text: 'Nom du kit', dataIndex: 'libelle', flex: 1, minWidth: 140},
+                            {text: 'Version', dataIndex: 'version', width: 60, align: 'center'},
+                            {text: 'État', dataIndex: 'statut', width: 80, renderer: function (v) {
+                                    return me.ETATS[v] || v;
+                                }},
+                            {text: 'Produits', dataIndex: 'nbComposants', width: 65, align: 'right'},
+                            {text: 'Prix du kit', dataIndex: 'prixKit', width: 85, align: 'right', renderer: fcfa},
+                            {text: 'Disponibles', dataIndex: 'disponible', width: 80, align: 'right'},
+                            {text: 'Vendus', dataIndex: 'vendus', width: 60, align: 'right'}
+                        ],
+                        listeners: {itemclick: function (g, rec) {
+                                me.ouvrirKit(rec.get('id'));
+                            }}
+                    }, {
+                        xtype: 'panel', itemId: 'kitFiche', flex: 2, minWidth: 430, title: 'Fiche du kit', bodyPadding: 6,
+                        layout: {type: 'vbox', align: 'stretch'},
+                        items: [
+                            {xtype: 'component', itemId: 'kitEtat', cls: 'kit-fiche-etat', html: 'Choisissez un kit, ou « Nouveau kit ».'},
+                            {xtype: 'container', layout: 'hbox', margin: '0 0 4 0', items: [
+                                    {xtype: 'textfield', itemId: 'kitCode', fieldLabel: 'Code à scanner', labelWidth: 95, width: 250,
+                                        maxLength: 40, enforceMaxLength: true, fieldStyle: 'text-transform:uppercase'},
+                                    {xtype: 'displayfield', itemId: 'kitPrix', fieldLabel: 'Prix du kit', labelWidth: 70, margin: '0 0 0 10', value: '0'}
+                                ]},
+                            {xtype: 'textfield', itemId: 'kitLibelle', fieldLabel: 'Nom du kit', labelWidth: 95, maxLength: 150, enforceMaxLength: true},
+                            {xtype: 'container', itemId: 'kitAjoutProduit', layout: 'hbox', margin: '2 0 4 0', items: [
+                                    {xtype: 'combobox', itemId: 'kitProduit', fieldLabel: 'Ajouter', labelWidth: 95, flex: 1,
+                                        store: me.produits, displayField: 'strNAME', valueField: 'lgFAMILLEID', queryParam: 'query',
+                                        minChars: 2, typeAhead: false, hideTrigger: true, queryDelay: 300, pageSize: 15,
+                                        emptyText: 'Nom ou CIP du produit',
+                                        listConfig: {getInnerTpl: function () {
+                                                return '<b>{intCIP}</b> {strNAME} <span style="color:#6b7280">({intPRICE} F, stock {intNUMBERAVAILABLE})</span>';
+                                            }},
+                                        listeners: {select: function (c, recs) {
+                                                me.down('#kitQuantite').focus(true, 50);
+                                            }, specialkey: function (f, e) {
+                                                if (e.getKey() === e.ENTER && f.getValue()) {
+                                                    me.down('#kitQuantite').focus(true, 50);
+                                                }
+                                            }}},
+                                    {xtype: 'numberfield', itemId: 'kitQuantite', width: 70, margin: '0 0 0 4', minValue: 1, maxValue: 999,
+                                        value: 1, allowDecimals: false, listeners: {specialkey: function (f, e) {
+                                                if (e.getKey() === e.ENTER) {
+                                                    me.ajouterComposant();
+                                                }
+                                            }}},
+                                    {xtype: 'button', itemId: 'kitAjouter', text: 'Ajouter', margin: '0 0 0 4', cls: 'ordo-btn-primaire',
+                                        handler: function () {
+                                            me.ajouterComposant();
+                                        }}
+                                ]},
+                            {xtype: 'grid', itemId: 'kitComposants', flex: 1, minHeight: 90, store: me.composants,
+                                emptyText: 'Aucun produit dans le kit.',
+                                plugins: [Ext.create('Ext.grid.plugin.CellEditing', {clicksToEdit: 1, listeners: {
+                                            beforeedit: function () {
+                                                return me.modifiable();
+                                            }, edit: function () {
+                                                me.majPrix();
+                                            }}})],
+                                columns: [
+                                    {text: 'CIP', dataIndex: 'cip', width: 75},
+                                    {text: 'Produit', dataIndex: 'libelle', flex: 1},
+                                    {text: 'Qté / kit', dataIndex: 'quantite', width: 70, align: 'right',
+                                        editor: {xtype: 'numberfield', minValue: 1, maxValue: 999, allowDecimals: false, allowBlank: false}},
+                                    {text: 'Prix', dataIndex: 'prixUnitaire', width: 65, align: 'right', renderer: fcfa},
+                                    {text: 'Stock', dataIndex: 'stock', width: 55, align: 'right'},
+                                    {xtype: 'actioncolumn', itemId: 'kitRetirer', width: 28, align: 'center',
+                                        items: [{iconCls: 'icon-clear-group', tooltip: 'Retirer ce produit du kit',
+                                                isDisabled: function () {
+                                                    return !me.modifiable();
+                                                },
+                                                handler: function (g, i) {
+                                                    me.composants.removeAt(i);
+                                                    me.majPrix();
+                                                }}]}
+                                ]},
+                            {xtype: 'grid', itemId: 'kitVersions', height: 92, margin: '4 0 0 0', title: 'Versions', store: me.versions,
+                                hideHeaders: false, columns: [
+                                    {text: 'Version', dataIndex: 'version', width: 60, align: 'center'},
+                                    {text: 'État', dataIndex: 'statut', width: 75, renderer: function (v) {
+                                            return me.ETATS[v] || v;
+                                        }},
+                                    {text: 'Créée le', dataIndex: 'creeLe', width: 110},
+                                    {text: 'Par', dataIndex: 'creePar', flex: 1},
+                                    {text: 'Vendus', dataIndex: 'vendus', width: 55, align: 'right'}
+                                ],
+                                listeners: {itemclick: function (g, rec) {
+                                        if (me.kit && rec.get('id') !== me.kit.id) {
+                                            me.ouvrirKit(rec.get('id'));
+                                        }
+                                    }}}
+                        ],
+                        dockedItems: [{xtype: 'toolbar', dock: 'bottom', itemId: 'kitBoutons', items: [
+                                    {xtype: 'button', itemId: 'kitEnregistrer', text: 'Enregistrer', cls: 'ordo-btn-primaire', hidden: true,
+                                        handler: function (b) {
+                                            me.enregistrer(b);
+                                        }},
+                                    {xtype: 'button', itemId: 'kitActiver', text: 'Désactiver', hidden: true, handler: function (b) {
+                                            me.activer(b);
+                                        }},
+                                    {xtype: 'button', itemId: 'kitSupprimer', text: 'Supprimer', hidden: true, handler: function (b) {
+                                            me.supprimer(b);
+                                        }},
+                                    '->',
+                                    {xtype: 'button', itemId: 'kitFermer', text: 'Fermer la fiche', handler: function () {
+                                            me.viderFiche();
+                                        }}
+                                ]}]
+                    }]
+            }, {
+                title: 'Achetés ensemble', itemId: 'kitOngletPaires', layout: 'fit',
+                dockedItems: [{xtype: 'toolbar', dock: 'top', itemId: 'kitBarrePaires', items: [
+                            {xtype: 'datefield', itemId: 'kitPairesDu', fieldLabel: 'Du', labelWidth: 22, width: 135, format: 'd/m/Y', value: debutPaires, maxValue: aujourdhui},
+                            {xtype: 'datefield', itemId: 'kitPairesAu', fieldLabel: 'au', labelWidth: 20, width: 133, format: 'd/m/Y', value: aujourdhui, maxValue: aujourdhui,
+                                plugins: [{ptype: 'champperiode', debut: 'kitPairesDu', declencher: 'kitPairesChercher', libelle: 'Période', largeur: 230}]},
+                            {xtype: 'numberfield', itemId: 'kitPairesMinimum', fieldLabel: 'Tickets communs, au moins', labelWidth: 160, width: 215,
+                                value: 3, minValue: 1, allowDecimals: false},
+                            {xtype: 'button', itemId: 'kitPairesChercher', text: 'Rechercher', iconCls: 'searchicon', cls: 'ordo-btn-primaire',
+                                handler: function () {
+                                    me.paires.load();
+                                }}
+                        ]}],
+                items: [{xtype: 'grid', itemId: 'kitPaires', store: me.paires, emptyText: 'Lancez la recherche : paires de produits achetés sur les mêmes tickets.',
+                        columns: [
+                            {text: 'CIP', dataIndex: 'cip1', width: 80},
+                            {text: 'Produit', dataIndex: 'libelle1', flex: 1},
+                            {text: 'CIP', dataIndex: 'cip2', width: 80},
+                            {text: 'Acheté avec', dataIndex: 'libelle2', flex: 1},
+                            {text: 'Tickets communs', dataIndex: 'tickets', width: 110, align: 'right'},
+                            {xtype: 'actioncolumn', itemId: 'kitCreerDepuisPaire', text: 'Kit', width: 50, align: 'center',
+                                items: [{iconCls: 'icon-add', tooltip: 'Créer le kit avec ces deux produits', isDisabled: function () {
+                                            return !me.peutGerer;
+                                        }, handler: function (g, i) {
+                                            me.kitDepuisPaire(me.paires.getAt(i));
+                                        }}]}
+                        ]}]
+            }];
+        me.callParent(arguments);
+        me.on('afterrender', function () {
+            me.chargerListe();
+            me.viderFiche();
+        });
+    },
+
+    toast: function (msg, alerte) {
+        if (window.PrestigeToast) {
+            PrestigeToast.afficher(msg, alerte ? {niveau: 'alerte'} : {});
+        }
+    },
+
+    chargerListe: function (idAOuvrir) {
+        var me = this;
+        me.kits.getProxy().extraParams = {query: me.down('#kitRecherche').getValue() || '', archives: !!me.down('#kitArchives').getValue()};
+        me.kits.load({callback: function () {
+                if (idAOuvrir) {
+                    me.ouvrirKit(idAOuvrir);
+                }
+            }});
+    },
+
+    /** La fiche se modifie : droit de gerer, et version non archivee (ou nouveau kit). */
+    modifiable: function () {
+        return this.peutGerer && (!this.kit || this.kit.statut !== 'ARCHIVE');
+    },
+
+    majBoutons: function () {
+        var me = this, k = me.kit, m = me.modifiable(), ouverte = me.ficheOuverte;
+        me.down('#kitNouveau').setVisible(me.peutGerer);
+        me.down('#kitEnregistrer').setVisible(m && ouverte);
+        me.down('#kitActiver').setVisible(me.peutGerer && !!k && k.statut !== 'ARCHIVE');
+        me.down('#kitActiver').setText(k && k.statut === 'INACTIF' ? 'Activer' : 'Désactiver');
+        me.down('#kitSupprimer').setVisible(me.peutGerer && !!k && !k.dejaUtilise && k.version === 1);
+        Ext.each(['#kitCode', '#kitLibelle'], function (s) {
+            me.down(s).setReadOnly(!m || !ouverte);
+        });
+        me.down('#kitAjoutProduit').setVisible(m && ouverte);
+    },
+
+    majPrix: function () {
+        var p = 0;
+        this.composants.each(function (r) {
+            p += (r.get('prixUnitaire') || 0) * (r.get('quantite') || 0);
+        });
+        this.down('#kitPrix').setValue(Ext.util.Format.number(p, '0,000').replace(/,/g, ' ') + ' F');
+    },
+
+    viderFiche: function () {
+        var me = this;
+        me.kit = null;
+        me.ficheOuverte = false;
+        me.origine = 'MAIN';
+        me.down('#kitCode').setValue('');
+        me.down('#kitLibelle').setValue('');
+        me.composants.removeAll();
+        me.versions.removeAll();
+        me.down('#kitEtat').update('Choisissez un kit, ou « Nouveau kit ».');
+        me.majPrix();
+        me.majBoutons();
+    },
+
+    nouveauKit: function (code, libelle, composants) {
+        var me = this;
+        me.viderFiche();
+        me.ficheOuverte = true;
+        me.down('#kitEtat').update('<b>Nouveau kit</b> : code à scanner, nom, puis les produits et leur quantité par kit.');
+        me.down('#kitCode').setValue(code || '');
+        me.down('#kitLibelle').setValue(libelle || '');
+        if (composants) {
+            me.composants.add(composants);
+        }
+        me.majPrix();
+        me.majBoutons();
+        me.setActiveTab(me.down('#kitOngletKits'));
+        me.down('#kitCode').focus(false, 100);
+    },
+
+    kitDepuisPaire: function (rec) {
+        var me = this, compo = [];
+        Ext.each([1, 2], function (n) {
+            compo.push({produitId: rec.get('produit' + n + 'Id'), cip: rec.get('cip' + n), libelle: rec.get('libelle' + n), quantite: 1, prixUnitaire: 0, stock: 0});
+        });
+        me.nouveauKit('', (rec.get('libelle1') + ' + ' + rec.get('libelle2')).substring(0, 150), compo);
+        me.origine = 'PAIRE';
+        /* prix et stock des deux produits, relus du serveur */
+        me.composants.each(function (r) {
+            me.produits.getProxy().extraParams = {};
+            Ext.Ajax.request({url: '../api/v1/vente/search', method: 'GET', params: {query: r.get('cip'), start: 0, limit: 5},
+                success: function (resp) {
+                    var o = Ext.decode(resp.responseText, true) || {}, t = Ext.Array.findBy(o.data || [], function (x) {
+                        return x.lgFAMILLEID === r.get('produitId');
+                    });
+                    if (t) {
+                        r.set({prixUnitaire: t.intPRICE, stock: t.intNUMBERAVAILABLE});
+                        r.commit();
+                        me.majPrix();
+                    }
+                }});
+        });
+        me.down('#kitEtat').update('<b>Nouveau kit</b> depuis « Achetés ensemble » : choisissez le code à scanner, vérifiez les quantités.');
+    },
+
+    ouvrirKit: function (id) {
+        var me = this;
+        Ext.Ajax.request({url: '../api/v1/kits/' + id, method: 'GET', success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {}, k = o.data;
+                if (!o.success || !k) {
+                    me.toast(o.msg || 'Kit introuvable.', true);
+                    return;
+                }
+                me.kit = k;
+                me.ficheOuverte = true;
+                me.origine = k.origine;
+                me.down('#kitCode').setValue(k.code);
+                me.down('#kitLibelle').setValue(k.libelle);
+                me.composants.loadData(k.composants);
+                me.versions.loadData(k.versions || []);
+                me.down('#kitEtat').update('<b>' + Ext.String.htmlEncode(k.code) + '</b>, version ' + k.version + ' : '
+                        + (me.ETATS[k.statut] || k.statut) + '. Créée le ' + k.creeLe + (k.creePar ? ' par ' + Ext.String.htmlEncode(k.creePar) : '')
+                        + (k.modifieLe ? ', modifiée le ' + k.modifieLe : '') + '. Disponibles : <b>' + k.disponible + '</b>, vendus : ' + k.vendus
+                        + (k.statut === 'ARCHIVE' ? '. Version archivée : lecture seule.' : (k.dejaUtilise ? '. Déjà vendu : « Enregistrer » crée une nouvelle version.' : '')));
+                me.majPrix();
+                me.majBoutons();
+            }});
+    },
+
+    ajouterComposant: function () {
+        var me = this, c = me.down('#kitProduit'), q = me.down('#kitQuantite'), id = c.getValue(),
+                rec = id ? c.findRecordByValue(id) : null, qte = q.getValue();
+        if (!rec) {
+            me.toast('Choisissez d\'abord un produit dans la liste.', true);
+            c.focus();
+            return;
+        }
+        if (!qte || qte < 1 || qte > 999) {
+            me.toast('Quantité par kit : de 1 à 999.', true);
+            q.focus(true);
+            return;
+        }
+        var deja = me.composants.findRecord('produitId', id, 0, false, true, true);
+        if (deja) {
+            deja.set('quantite', deja.get('quantite') + qte);
+        } else {
+            me.composants.add({produitId: id, cip: rec.get('intCIP'), libelle: rec.get('strNAME'), quantite: qte,
+                prixUnitaire: rec.get('intPRICE'), stock: rec.get('intNUMBERAVAILABLE')});
+        }
+        c.clearValue();
+        q.setValue(1);
+        me.majPrix();
+        c.focus(false, 50);
+    },
+
+    corps: function () {
+        var me = this, compo = [];
+        me.composants.each(function (r) {
+            compo.push({produitId: r.get('produitId'), quantite: r.get('quantite')});
+        });
+        return {code: me.down('#kitCode').getValue(), libelle: me.down('#kitLibelle').getValue(), origine: me.origine || 'MAIN', composants: compo};
+    },
+
+    enregistrer: function (b) {
+        var me = this, k = me.kit, envoyer = function () {
+            b.disable();
+            Ext.Ajax.request({url: '../api/v1/kits' + (k ? '/' + k.id : ''), method: k ? 'PUT' : 'POST', jsonData: me.corps(),
+                callback: function (opt, ok, r) {
+                    b.enable();
+                    var o = Ext.decode(r.responseText, true) || {};
+                    me.toast(o.msg || 'Erreur : le kit n\'a pas été enregistré.', !o.success);
+                    if (o.success) {
+                        me.chargerListe(o.id);
+                    }
+                }});
+        };
+        if (k && k.dejaUtilise) {
+            me.confirmerDansBouton(b, 'Nouvelle version ?', envoyer);
+        } else {
+            envoyer();
+        }
+    },
+
+    activer: function (b) {
+        var me = this, k = me.kit, actif = k.statut === 'INACTIF', envoyer = function () {
+            Ext.Ajax.request({url: '../api/v1/kits/' + k.id + '/activer?actif=' + actif, method: 'POST', jsonData: {},
+                callback: function (opt, ok, r) {
+                    var o = Ext.decode(r.responseText, true) || {};
+                    me.toast(o.msg || 'Erreur.', !o.success);
+                    me.chargerListe(k.id);
+                }});
+        };
+        if (actif) {
+            envoyer();
+        } else {
+            me.confirmerDansBouton(b, 'Désactiver ?', envoyer);
+        }
+    },
+
+    supprimer: function (b) {
+        var me = this, k = me.kit;
+        me.confirmerDansBouton(b, 'Supprimer ?', function () {
+            Ext.Ajax.request({url: '../api/v1/kits/' + k.id, method: 'DELETE', callback: function (opt, ok, r) {
+                    var o = Ext.decode(r.responseText, true) || {};
+                    me.toast(o.msg || 'Erreur.', !o.success);
+                    if (o.success) {
+                        me.viderFiche();
+                        me.chargerListe();
+                    }
+                }});
+        });
+    },
+
+    /** Premier clic : le bouton demande confirmation ; second clic dans les 6 s : l'action (pas de fenetre). */
+    confirmerDansBouton: function (b, texteConfirmation, action) {
+        var maintenant = Date.now();
+        if (!b.arme) {
+            b.arme = maintenant;
+            b.texteNormal = b.texteNormal || b.getText();
+            b.setText(texteConfirmation);
+            if (window.PrestigeConfirmation) {
+                PrestigeConfirmation.armer(b);
+            }
+            b.minuteur = setTimeout(function () {
+                if (!b.isDestroyed) {
+                    b.arme = false;
+                    if (window.PrestigeConfirmation) {
+                        PrestigeConfirmation.desarmer(b);
+                    }
+                    b.setText(b.texteNormal);
+                }
+            }, 6000);
+            return;
+        }
+        if (maintenant - b.arme < 400) {
+            return; /* un double-clic ne vaut pas confirmation */
+        }
+        clearTimeout(b.minuteur);
+        b.arme = false;
+        if (window.PrestigeConfirmation) {
+            PrestigeConfirmation.desarmer(b);
+        }
+        b.setText(b.texteNormal);
+        action();
+    }
+});

@@ -48,7 +48,8 @@ public class KitRessource {
     @GET
     public Response lister(@QueryParam("query") String query, @QueryParam("archives") boolean archives) {
         Response r = Droits.refus(servletRequest, LIBELLE_VOIR, PRIVILEGE_VOIR, PRIVILEGE_GERER);
-        return r != null ? r : ok(kitService.lister(u(), query, archives));
+        return r != null ? r : ok(
+                kitService.lister(u(), query, archives).put("peutGerer", Droits.a(servletRequest, PRIVILEGE_GERER)));
     }
 
     @GET
