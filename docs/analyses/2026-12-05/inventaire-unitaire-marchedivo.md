@@ -48,6 +48,31 @@ classeur en filtrant la colonne « Stock après rattrapage ».
 
 Le produit exclu est le même : CIP 2010668D, ajusté à la main le 12/11. À vérifier à la main.
 
+## Valorisation du stock avant et après
+
+Stock de toute l'officine (9 269 lignes), aux prix et au stock du 04/12. Calcul en lecture seule.
+
+| | Avant | Après | Différence |
+|---|---:|---:|---:|
+| Unités en stock | 28 313 | 28 009 | −304 |
+| Valeur au prix d'achat | 66 219 913 F | 65 582 820 F | −637 093 F |
+| Valeur au prix de vente | 92 895 155 F | 92 064 598 F | −830 557 F |
+
+Ces totaux comptent les stocks négatifs en valeur négative. En les comptant à zéro :
+
+| | Avant | Après | Différence |
+|---|---:|---:|---:|
+| Valeur au prix d'achat | 66 607 164 F | 65 892 785 F | −714 379 F |
+| Valeur au prix de vente | 93 481 896 F | 92 529 483 F | −952 413 F |
+
+Décomposition de la différence au prix d'achat, sur les 938 produits corrigés :
+
+- stocks baissés (654 produits) : −2 690 670 F ;
+- stocks remontés (284 produits) : +2 053 577 F.
+
+Les 624 493 F du tableau de l'essai portent sur les 939 produits, produit exclu compris. Les 637 093 F portent sur
+les 938 réellement corrigés ; la différence de 12 600 F est le produit exclu.
+
 ## Ce qui a bougé depuis la clôture
 
 Sur les 939 produits, entre le 30/10 à 20:53 et le 04/12 :
@@ -107,8 +132,9 @@ fraîchement copiée, sans statistiques : 6 secondes, mêmes chiffres, second la
 `inventaire-marchedivo-review-annul.xlsx` (non versé dans Git), régénéré sur la base du 04/12 :
 
 - « Cochés et inventoriés » : 462 produits, dont 161 avec écart. Seule la colonne du stock du jour a changé.
-- « Non cochés modifiés » : 939 produits, avec la correction et le stock après rattrapage calculés sur le stock du
-  04/12.
+- « Non cochés modifiés » : 939 produits, avec la correction, le stock après rattrapage calculé sur le stock du
+  04/12, et la valeur de la correction au prix d'achat et au prix de vente.
+- « Valorisation » : les tableaux de valeur ci-dessus.
 
 ## Limites
 
