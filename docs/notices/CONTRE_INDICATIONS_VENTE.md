@@ -99,6 +99,9 @@ bandeau des interactions attendrait le serveur distant (appel asynchrone, saisie
 - Levée par un pharmacien depuis la session d'un caissier (aujourd'hui : il faut la session d'un utilisateur ayant
   `P_CONTRE_INDICATION_LEVER`).
 - Vente en dépôt : pas de bandeau.
-- `t_famille_dci` presque vide : les règles visent surtout des mots du nom ; le ciblage par DCI s'enrichira avec elle.
-- Droit de levée et de gestion des règles donné à Pharmacien, Pharmacien Assistant, Administrateur, Super
-  Administrateur : à confirmer.
+- `t_famille_dci` presque vide : elle sera renseignée (décision du 05/12) ; d'ici là, les règles visent surtout des
+  mots du nom, et le ciblage par DCI, déjà prévu, s'appliquera dès qu'elle le sera.
+- Droit de levée et de gestion des règles : Pharmacien, Pharmacien Assistant, Administrateur, Super Administrateur,
+  confirmé le 05/12.
+- Interactions entre produits : la source sera Mayite, par l'extranet du grossiste (décision du 05/12), pas
+  Pharmagora ; le délai du bandeau des interactions sera à mesurer quand elle sera branchée.
