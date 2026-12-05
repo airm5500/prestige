@@ -6,7 +6,9 @@
 -- 1. t_contre_indication_regle : les regles de l'officine, terrain x cible.
 --    Cible MOT (mots du libelle, en debut de mot, separes par des
 --    virgules ; str_EXCLURE : mots qui ecartent le produit, ex. formes
---    locales), DCI (lg_DCI_ID de t_dci) ou ARTICLE (lg_FAMILLE_ID).
+--    locales ; jamais « GEL » seul, qui veut dire gelule dans les
+--    libelles : « AMOXICILLINE 500MG GEL »), DCI (lg_DCI_ID de t_dci) ou
+--    ARTICLE (lg_FAMILLE_ID).
 --    Gravite : 3 contre-indication absolue, 2 association deconseillee,
 --    1 precaution d'emploi. Une regle ne se supprime pas : elle se
 --    desactive (les levees tracees la gardent).
@@ -118,14 +120,14 @@ SELECT d.id, t.lg_TERRAIN_ID, 'MOT', d.cible, d.exclure, d.libelle, d.gravite, d
        NOW()
   FROM (SELECT 'CI_AINS_ULCERE' id, 'TERRAIN_ULCERE' terrain,
                'IBUPROFENE, IBUPROFEN, BRUFEN, ADVIL, NUROFEN, ANTARENE, DICLOFENAC, VOLTARENE, VOLTAREN, KETOPROFENE, PROFENID, NAPROXENE, APRANAX, PIROXICAM, MELOXICAM' cible,
-               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, GEL, EMULGEL, GEL DERM, SPRAY CUTANE, PATCH, EMPLATRE' exclure,
+               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, EMULGEL, GEL DERM, GEL CUTANE, SPRAY CUTANE, PATCH, EMPLATRE' exclure,
                'AINS' libelle, 3 gravite,
                'AINS contre-indiqués en cas d''ulcère gastro-duodénal en évolution ou d''antécédent d''ulcère récidivant.' message,
                'Ne pas délivrer sans avis du prescripteur. Pour la douleur ou la fièvre : paracétamol.' conduite,
                'RCP ibuprofène / diclofénac' source
         UNION ALL SELECT 'CI_AINS_INSUF_CARDIAQUE', 'TERRAIN_INSUF_CARDIAQUE',
                'IBUPROFENE, IBUPROFEN, BRUFEN, ADVIL, NUROFEN, ANTARENE, DICLOFENAC, VOLTARENE, VOLTAREN, KETOPROFENE, PROFENID, NAPROXENE, APRANAX, PIROXICAM, MELOXICAM',
-               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, GEL, EMULGEL, GEL DERM, SPRAY CUTANE, PATCH, EMPLATRE',
+               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, EMULGEL, GEL DERM, GEL CUTANE, SPRAY CUTANE, PATCH, EMPLATRE',
                'AINS', 3,
                'AINS contre-indiqués en cas d''insuffisance cardiaque sévère (rétention hydrosodée, décompensation).',
                'Ne pas délivrer sans avis du prescripteur. Pour la douleur ou la fièvre : paracétamol.',
@@ -139,21 +141,21 @@ SELECT d.id, t.lg_TERRAIN_ID, 'MOT', d.cible, d.exclure, d.libelle, d.gravite, d
                'RCP ibuprofène / diclofénac'
         UNION ALL SELECT 'CI_AINS_ANTICOAGULANT', 'TERRAIN_ANTICOAGULANT',
                'IBUPROFENE, IBUPROFEN, BRUFEN, ADVIL, NUROFEN, ANTARENE, DICLOFENAC, VOLTARENE, VOLTAREN, KETOPROFENE, PROFENID, NAPROXENE, APRANAX, PIROXICAM, MELOXICAM',
-               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, GEL, EMULGEL, GEL DERM, SPRAY CUTANE, PATCH, EMPLATRE',
+               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, EMULGEL, GEL DERM, GEL CUTANE, SPRAY CUTANE, PATCH, EMPLATRE',
                'AINS', 2,
                'Patient sous anticoagulant : les AINS augmentent le risque hémorragique (agression de la muqueuse digestive, effet antiplaquettaire).',
                'Éviter l''association ; pour la douleur ou la fièvre : paracétamol. Sinon, avis du prescripteur et surveillance.',
                'Thésaurus des interactions ANSM (AVK + AINS)'
         UNION ALL SELECT 'CI_AINS_HTA', 'TERRAIN_HTA',
                'IBUPROFENE, IBUPROFEN, BRUFEN, ADVIL, NUROFEN, ANTARENE, DICLOFENAC, VOLTARENE, VOLTAREN, KETOPROFENE, PROFENID, NAPROXENE, APRANAX, PIROXICAM, MELOXICAM',
-               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, GEL, EMULGEL, GEL DERM, SPRAY CUTANE, PATCH, EMPLATRE',
+               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, EMULGEL, GEL DERM, GEL CUTANE, SPRAY CUTANE, PATCH, EMPLATRE',
                'AINS', 1,
                'Les AINS peuvent élever la pression artérielle et réduire l''effet des antihypertenseurs.',
                'Traitement court, à la dose minimale ; surveiller la tension. Préférer le paracétamol si possible.',
                'RCP ibuprofène / diclofénac'
         UNION ALL SELECT 'CI_CORTICOIDE_DIABETE', 'TERRAIN_DIABETE',
                'CELESTENE, BETAMETHASONE, SOLUPRED, PREDNISOLONE, PREDNISONE, CORTANCYL, DEXAMETHASONE, MEDROL, METHYLPREDNISOLONE',
-               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, GEL, GTTE AURI, SOL AURI, SPRAY NASAL, LOTION',
+               'COLL, COLLYRE, OVULE, OVULES, POMMADE, PDE, CREME, CR, GEL DERM, GTTE AURI, SOL AURI, SPRAY NASAL, LOTION',
                'Corticoïdes (voie générale)', 1,
                'Les corticoïdes élèvent la glycémie : risque de déséquilibre du diabète.',
                'Renforcer l''autosurveillance glycémique pendant le traitement ; prévenir le prescripteur si la glycémie monte.',
