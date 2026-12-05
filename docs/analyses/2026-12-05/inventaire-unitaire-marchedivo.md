@@ -73,6 +73,42 @@ Décomposition de la différence au prix d'achat, sur les 938 produits corrigés
 Les 624 493 F du tableau de l'essai portent sur les 939 produits, produit exclu compris. Les 637 093 F portent sur
 les 938 réellement corrigés ; la différence de 12 600 F est le produit exclu.
 
+## Pourquoi le rattrapage fait baisser le stock
+
+L'erreur a surtout gonflé le stock : le rattrapage retire ce qui a été ajouté à tort.
+
+La clôture n'a pas mis les produits à zéro. Elle les a ramenés à leur stock du 27/10, jour de création de
+l'inventaire. Or du 27 au 30/10 ces produits ont surtout été vendus (1 410 ventes contre 309 entrées). Leur stock
+réel du 30/10 était donc le plus souvent plus bas que celui du 27/10, et la clôture l'a remonté.
+
+Produit vendu (cas le plus fréquent) :
+
+1. 27/10 : stock de 10.
+2. 27 au 30/10 : 3 ventes, le stock réel est de 7.
+3. 30/10, clôture : le logiciel remet 10. Il y a 3 unités en machine qui n'existent pas en rayon.
+4. Rattrapage : −3.
+
+Produit livré (cas inverse) :
+
+1. 27/10 : stock de 2.
+2. 28/10 : entrée de 5, le stock réel est de 7.
+3. 30/10, clôture : le logiciel remet 2. Il manque 5 unités en machine.
+4. Rattrapage : +5.
+
+| Effet de la clôture | Produits | Unités | Rattrapage |
+|---|---:|---:|---|
+| Stock remonté à tort (produits surtout vendus) | 654 | +1 204 | à retirer |
+| Stock baissé à tort (produits surtout livrés) | 285 | −903 | à rendre |
+| Net | 939 | +301 en trop | −304 sur les 938 corrigés |
+
+Le rattrapage ne fait pas perdre de stock : il retire des unités qui n'existent que dans la machine. Les 637 093 F
+en moins correspondent à un stock que l'officine n'a pas en rayon.
+
+La feuille « 30 écarts expliqués » du classeur détaille 30 produits réels : ventes seules, livraisons seules,
+livraisons et ventes, ajustements manuels effacés par la clôture, déconditionnements, annulations de vente. Pour
+chacun, le stock du 27/10 plus les mouvements donne exactement le stock réel d'avant la clôture. Ce recoupement
+tombe juste pour 934 des 939 produits.
+
 ## Ce qui a bougé depuis la clôture
 
 Sur les 939 produits, entre le 30/10 à 20:53 et le 04/12 :
@@ -135,6 +171,8 @@ fraîchement copiée, sans statistiques : 6 secondes, mêmes chiffres, second la
 - « Non cochés modifiés » : 939 produits, avec la correction, le stock après rattrapage calculé sur le stock du
   04/12, et la valeur de la correction au prix d'achat et au prix de vente.
 - « Valorisation » : les tableaux de valeur ci-dessus.
+- « 30 écarts expliqués » : 30 produits (16 remontés à tort, 14 baissés à tort), avec leurs mouvements du 27 au
+  30/10 et une phrase d'explication.
 
 ## Limites
 
