@@ -51,6 +51,7 @@ import dal.TPreenregistrementDetail;
 import dal.TPreenregistrementDetail_;
 import dal.TPreenregistrement_;
 import java.io.Serializable;
+import javax.persistence.FlushModeType;
 import javax.persistence.Query;
 import javax.persistence.EntityNotFoundException;
 import javax.persistence.criteria.CriteriaQuery;
@@ -861,11 +862,20 @@ public class GroupeTierspayantController implements Serializable {
                 u);
 
         if (OFacture != null) {
+            /*
+             * Capitale, 03/12 (CAISSE5) : 20,5 s pour facturer un groupe. Les lignes de chaque vente etaient relues par
+             * une requete par bon ; avant chacune, EclipseLink ecrivait tout ce qui etait en attente et comparait tous
+             * les objets suivis (cout en carre du nombre de bons). Elles sont lues avant la boucle, en quelques
+             * requetes, et seulement pour les bons dont la remise depend des lignes (taux >= 100 %, remise > 0).
+             */
+            final Map<String, List<TPreenregistrementDetail>> lignesParVente = lignesDesVentesARemiser(list, TauxRemise,
+                    em);
             list.forEach((pr) -> {
                 // double montantremise = Math.round((Math.round(pr.getIntPRICE() *
                 // (OTTiersPayant.getDblPOURCENTAGEREMISE() / 100))));
                 Integer montantremise = DateConverter.getRemise(TauxRemise, pr.getIntPERCENT(),
-                        findItems(pr.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID(), em));
+                        lignesParVente.getOrDefault(pr.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID(),
+                                Collections.emptyList()));
                 totalRemise.add(montantremise);
                 totalBrut.add(pr.getIntPRICE());
                 Integer montantNetDetails = pr.getIntPRICE() - montantremise;
@@ -984,18 +994,58 @@ public class GroupeTierspayantController implements Serializable {
         rest.service.impl.EncoursTiersPayant.apresFacturation(em, OTTiersPayant);
     }
 
-    private List<TPreenregistrementDetail> findItems(String OTPreenregistrement, EntityManager em) {
+    /**
+     * Taille des paquets de la clause IN : loin des limites de MariaDB, quelques requetes pour des milliers de bons.
+     */
+    static final int PAQUET_VENTES = 500;
 
-        try {
-
-            TypedQuery<TPreenregistrementDetail> q = em.createQuery(
-                    "SELECT t FROM TPreenregistrementDetail t WHERE  t.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID = ?1",
-                    TPreenregistrementDetail.class).setParameter(1, OTPreenregistrement);
-
-            return q.getResultList();
-        } catch (Exception ex) {
+    /**
+     * Ventes dont la remise de facture depend des lignes : celles dont la part est a 100 % ou plus, quand l'organisme a
+     * une remise. Pour les autres, {@link DateConverter#getRemise} rend 0 sans regarder les lignes.
+     */
+    static List<String> ventesARemiser(List<TPreenregistrementCompteClientTiersPayent> parts, double tauxRemise) {
+        if (tauxRemise <= 0.0) {
             return Collections.emptyList();
         }
+        return parts.stream().filter(pr -> pr.getIntPERCENT() != null && pr.getIntPERCENT() >= 100)
+                .map(pr -> pr.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID()).distinct()
+                .collect(Collectors.toList());
+    }
+
+    /** Lignes regroupees par vente, dans l'ordre ou elles sont lues. */
+    static Map<String, List<TPreenregistrementDetail>> grouperParVente(List<TPreenregistrementDetail> lignes) {
+        Map<String, List<TPreenregistrementDetail>> parVente = new HashMap<>();
+        for (TPreenregistrementDetail d : lignes) {
+            parVente.computeIfAbsent(d.getLgPREENREGISTREMENTID().getLgPREENREGISTREMENTID(), k -> new ArrayList<>())
+                    .add(d);
+        }
+        return parVente;
+    }
+
+    private Map<String, List<TPreenregistrementDetail>> lignesDesVentesARemiser(
+            List<TPreenregistrementCompteClientTiersPayent> parts, double tauxRemise, EntityManager em) {
+        List<String> ventes = ventesARemiser(parts, tauxRemise);
+        List<TPreenregistrementDetail> lignes = new ArrayList<>();
+        try {
+            for (int i = 0; i < ventes.size(); i += PAQUET_VENTES) {
+                /*
+                 * FlushModeType.COMMIT : rien a ecrire avant de lire des lignes de vente, que la facture ne modifie pas
+                 */
+                lignes.addAll(em.createQuery(
+                        "SELECT t FROM TPreenregistrementDetail t WHERE t.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID IN :ventes",
+                        TPreenregistrementDetail.class)
+                        .setParameter("ventes", ventes.subList(i, Math.min(i + PAQUET_VENTES, ventes.size())))
+                        .setFlushMode(FlushModeType.COMMIT).getResultList());
+            }
+        } catch (Exception ex) {
+            /*
+             * comme l'ancienne lecture bon par bon : sans lignes lues, pas de remise ; l'echec est desormais journalise
+             */
+            Logger.getLogger(GroupeTierspayantController.class.getName()).log(Level.WARNING,
+                    "Facturation de groupe : lignes de vente illisibles, remise non calculee", ex);
+            return Collections.emptyMap();
+        }
+        return grouperParVente(lignes);
     }
 
     public boolean invoiceDetail(TFacture OTFacture, TPreenregistrementCompteClientTiersPayent payent, int montant,

@@ -13,8 +13,14 @@ const { execFileSync } = require('child_process');
 const BASE = ENV_E2E.BASE;
 const MARQUE = 'ZZAUDIT';
 const res = [];
-const sql = (s, args) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
-  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+/* requete longue (nettoyage d'un millier de ventes) : passee par l'entree standard, la ligne de commande Windows etant
+   limitee a 32 767 caracteres (ENAMETOOLONG) ; les autres gardent -e, comme avant */
+const SQL_LONG = 8000;
+const sql = (s, args) => (s.length > SQL_LONG
+  ? execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, input: s })
+  : execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 const exec = (s) => sql(s);
 const q = (s) => sql(s, ['-sN']).trim();
 const liste = (v) => (v && v.length ? v.map((x) => "'" + x + "'").join(',') : "'-'");
