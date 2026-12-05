@@ -24,11 +24,12 @@ Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
 - **Versions** : un kit déjà vendu ne se modifie pas. Une modification crée la version n + 1 et archive l'ancienne,
   qui reste lisible. Chaque vente garde la version vendue. Un kit vendu ne se supprime pas : il se désactive. Un kit
   jamais vendu se modifie sur place et peut être supprimé.
-- **Question 1 (en attente), kit « cassé »**. Recommandation : impossible. Les lignes d'un kit sont verrouillées :
+- **Kit « cassé » : impossible** (réponse de l'utilisateur, 05/12). Les lignes d'un kit sont verrouillées :
   ni quantité, ni prix, ni retrait d'une ligne seule. On change le **nombre de kits**, et toutes les lignes suivent.
   Retirer le kit retire toutes ses lignes, avec la confirmation dans le bouton. Le serveur refuse
   `update/item/vno` et `remove/vno/item` sur une ligne de kit.
-- **Question 2 (en attente), prix**. Recommandation : **somme des composants**. Chaque ligne est au prix de la fiche,
+- **Prix : somme des composants au prix de la fiche, sans promotion produit** (réponse de l'utilisateur, 05/12 ; un
+  produit présent dans un kit de la vente est vendu au prix de la fiche, y compris ses boîtes hors kit). Texte d'origine : Chaque ligne est au prix de la fiche,
   promotions et remise de la vente comprises, comme une ligne ordinaire. Le prix est toujours relu par le serveur,
   jamais pris du poste. Un « prix de kit » avec remise répartie pourra faire l'objet d'un lot séparé.
 
@@ -108,3 +109,7 @@ Recommandations appliquées (à confirmer ou changer par l'utilisateur) :
   montants du menu Kits séparés par une espace (« 66 230 ») quelle que soit la langue du poste (« 66.230 » avant).
   Test d'écran `kit/test-etat-ventes-kit-0512.js` 37/37 (échoue sur le code du lot 4 : pas d'onglet) ;
   non-régression : menu Kits 51/51, analyse article 28/28, annulation 20/20, cohérence 7/7, AnalyseArticleTest 9/9.
+- 05/12, réponses de l'utilisateur : kit « cassé » impossible (confirmé) ; prix = somme des prix de la fiche, sans
+  promotion produit, y compris pour les boîtes hors kit d'un produit présent dans un kit (confirmé) ; retour en carnet
+  dépôt produit par produit, sans lien avec les kits (accepté) ; refus du « + » sur un kit désactivé affiché dans une
+  fenêtre d'information « Kit » (accepté).
