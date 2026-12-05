@@ -101,3 +101,45 @@ L'opération de A est donc enregistrée dans B : vente, stock, caisse et retour 
 | 4 | Note pour l'équipe mobile : en-têtes, codes de refus, conduite à tenir, question sur la liste réelle de la file. | — |
 
 Branche : `PRES-/synchros-terminaux-4a2cfa`. Domaine d'essai : domain9 (16090), base `laborex_v1_db`.
+
+## 4. Réalisation (05/12/2026)
+
+Commits : lot 1 `37050bfa1`, lot 2 `2693cb9bf`, lot 3 `40ab56eea`, lot 4 (notes). Essais sur domain9 (16090),
+base `laborex_v1_db`.
+
+| Élément | Fichiers |
+|---|---|
+| Migration | `V8.2.9__synchronisation_terminal.sql` (paramètres, 2 tables, droit, sous-menu) |
+| Règles | `rest/service/mobile/SynchroTerminalRegles.java` |
+| Base | `rest/service/mobile/SynchroTerminalService.java` |
+| Contrôle et journal | `filter/SynchronisationTerminalFilter.java` (après l'authentification) |
+| Routes | `MobileCapacitesRessource` (officine), `MobileSynchronisationRessource` (annonce), `SynchroTerminauxRessource` (menu) |
+| Écran | `app/view/terminaux/SynchroTerminaux.js`, `correctifs-affichage.js`, `metro-icones.js`, `app.js` |
+
+Défaut trouvé par les essais : le premier libellé du sous-menu dépassait 100 caractères (`t_sous_menu.str_VALUE`) et
+la migration échouait. Corrigé avant le premier commit.
+
+### Tests
+
+| Test | Ce qu'il vérifie | Ancien code | Nouveau code |
+|---|---|---|---|
+| `SynchroTerminalReglesTest` (cohérence) | refus selon l'officine et l'âge sur 20 000 cas tirés au hasard (graine fixe) ; résultat d'une réponse sur 10 000 cas ; âge à 0 et à 1 ; jamais le texte d'un refus sur une route de patient | — (classe nouvelle) | 7/7 |
+| `synchro/test-synchro-terminaux-routes.js` | même officine reçue ; renvoi = déjà reçue ; autre officine 409 sans rien écrire (vente, clé, stock) ; sans en-tête inchangé, sans ligne ; âge 1 h refusé, 0 accepté ; retour fournisseur ; refus métier ; bilan : 11 envois = 11 lignes | 6/24 : la vente de l'autre officine est enregistrée | 24/24 |
+| `synchro/test-synchro-terminaux-annonce.js` | annonce relue en base, remplacée, 6 requêtes invalides sans écriture, lectures du menu = base, sans session refusé | route absente | 20/20 (un échec isolé de « rien d'écrit pour les annonces invalides » sur un premier passage juste après le déploiement, non reproduit sur deux passages) |
+| `synchro/test-synchro-terminaux-ecran.js` (écran entier) | vrai chemin du menu ; en-tête = base ; 57 envois sur 2 pages = base ligne par ligne ; compteurs ; filtres ; onglet Terminaux = base ; 1280 × 600, 1366 × 768, 1920 × 1080 ; consultation sans écriture | 1/3 : l'écran ne s'ouvre pas | 28/28 |
+| Non-régression | `retours/test-mobile-h4-client-ref.js`, `retours/test-annulation-vente-double.js` | — | 15/15, 11/11 |
+
+### Où la donnée apparaît, et qui la compare
+
+- Journal d'un envoi : en base (`t_synchro_terminal`), dans la route du menu et à l'écran. Comparés par le test
+  d'écran (ligne par ligne, deux pages) et par le test des routes (champ par champ).
+- Annonce d'un terminal : en base, dans la route, à l'écran (onglet Terminaux). Comparés par les tests d'annonce et
+  d'écran.
+- Traces attendues : une ligne par envoi venu d'une file, aucune sans en-tête, rien d'autre sur un refus (test des
+  routes, bilan).
+
+### Reste à décider (utilisateur)
+
+- Opération de A arrivée à B : refus simple (fait), ou la garder à B pour A ?
+- Âge maximal : livré à 0 ; recommandation 72 h.
+- Réponse de l'équipe mobile aux questions de `SYNCHRONISATIONS_TERMINAUX_EQUIPE_MOBILE.md`.
