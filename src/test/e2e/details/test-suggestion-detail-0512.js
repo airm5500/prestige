@@ -41,7 +41,9 @@ const LIGNES = q("SELECT GROUP_CONCAT(CONCAT(d.lg_FAMILLE_ID, ':', b.lg_FAMILLE_
 const DETAILS = LIGNES.map((l) => l.d), BOITES = LIGNES.map((l) => l.b), TOUS = DETAILS.concat(BOITES);
 
 const FICHE = "CONCAT_WS('|', lg_FAMILLE_ID, IFNULL(int_SEUILDETAIL, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL'), str_STATUT, int_PRICE, int_PAF, str_NAME, int_CIP)";
-const STOCK = "CONCAT_WS('|', lg_FAMILLE_STOCK_ID, lg_FAMILLE_ID, int_NUMBER_AVAILABLE, int_NUMBER)";
+/* IFNULL partout : CONCAT_WS saute les valeurs NULL, et une sauvegarde ou une empreinte amputee d'un champ ne se relit
+   plus (int_NUMBER peut etre NULL : le detail I, 2264453D, est reste au seuil et au stock du test le 05/12). */
+const STOCK = "CONCAT_WS('|', lg_FAMILLE_STOCK_ID, lg_FAMILLE_ID, IFNULL(int_NUMBER_AVAILABLE, 'NULL'), IFNULL(int_NUMBER, 'NULL'))";
 const fiches = () => q('SELECT GROUP_CONCAT(' + FICHE + " ORDER BY lg_FAMILLE_ID SEPARATOR '#') FROM t_famille WHERE lg_FAMILLE_ID IN " + liste(TOUS));
 const stocks = () => q('SELECT GROUP_CONCAT(' + STOCK + " ORDER BY lg_FAMILLE_STOCK_ID SEPARATOR '#') FROM t_famille_stock WHERE lg_FAMILLE_ID IN " + liste(TOUS));
 const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM hmvtproduit), (SELECT COUNT(*) FROM t_mouvement), (SELECT COUNT(*) FROM t_mouvement_snapshot),"
@@ -89,7 +91,7 @@ function baseEmplacement() {
   const sauve = {};
   for (const id of TOUS) {
     const f = q("SELECT CONCAT_WS('|', IFNULL(int_SEUILDETAIL, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL'), str_STATUT) FROM t_famille WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
-    const s = q("SELECT CONCAT_WS('|', int_NUMBER_AVAILABLE, int_NUMBER) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
+    const s = q("SELECT CONCAT_WS('|', IFNULL(int_NUMBER_AVAILABLE, 'NULL'), IFNULL(int_NUMBER, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
     sauve[id] = { seuil: f[0], nb: f[1], statut: f[2], dispo: s[0], nombre: s[1] };
   }
   const majFiche = (id, set) => exec('UPDATE t_famille SET ' + set + " WHERE lg_FAMILLE_ID = '" + id + "';");
@@ -98,14 +100,14 @@ function baseEmplacement() {
   function remettre() {
     for (const id of TOUS) {
       const v = sauve[id];
-      if (!/^(NULL|-?[0-9]+)$/.test(v.seuil) || !/^(NULL|-?[0-9]+)$/.test(v.nb) || !/^[a-z]+$/.test(v.statut) || !/^-?[0-9]+$/.test(v.dispo) || !/^-?[0-9]+$/.test(v.nombre)) {
+      if (!/^(NULL|-?[0-9]+)$/.test(v.seuil) || !/^(NULL|-?[0-9]+)$/.test(v.nb) || !/^[a-z]+$/.test(v.statut) || !/^(NULL|-?[0-9]+)$/.test(v.dispo) || !/^(NULL|-?[0-9]+)$/.test(v.nombre)) {
         ignores.push(id + ' ' + JSON.stringify(v)); /* sauvegarde illisible : signale au nettoyage, jamais tu */
         continue;
       }
       exec('UPDATE t_famille SET int_SEUILDETAIL = ' + v.seuil + ', int_NUMBERDETAIL = ' + v.nb + ", str_STATUT = '" + v.statut + "' WHERE lg_FAMILLE_ID = '" + id + "'"
         + ' AND (int_SEUILDETAIL <=> ' + v.seuil + ' AND int_NUMBERDETAIL <=> ' + v.nb + " AND str_STATUT = '" + v.statut + "') = 0;"
         + ' UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = ' + v.dispo + ', int_NUMBER = ' + v.nombre + " WHERE lg_FAMILLE_ID = '" + id + "'"
-        + ' AND (int_NUMBER_AVAILABLE = ' + v.dispo + ' AND int_NUMBER = ' + v.nombre + ') = 0;');
+        + ' AND (int_NUMBER_AVAILABLE <=> ' + v.dispo + ' AND int_NUMBER <=> ' + v.nombre + ') = 0;');
     }
     exec('DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(TOUS) + " AND dt_CREATED >= '" + DEBUT + "';");
   }
