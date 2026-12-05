@@ -218,7 +218,40 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
 
         this.CellEditing = new Ext.grid.plugin.CellEditing({
             pluginId: 'inventaireEditor',
-            clicksToEdit: 1
+            clicksToEdit: 1,
+            /* Retour du 05/12 : a la fin d'une saisie de cellule, ExtJS rend le curseur a la grille 10 ms plus tard
+             * (view.focus(false, true)). Quand la saisie se termine parce qu'on a clique dans un autre champ (zone
+             * geographique, recherche, filtres), la grille reprenait le curseur : le clic etait perdu, la liste se
+             * refermait et il fallait recliquer. Le curseur ne revient a la grille que s'il n'est pas parti ailleurs. */
+            onEditComplete: function () {
+                var plugin = this;
+                var vue = plugin.grid ? plugin.grid.getView() : null;
+                var focusOrigine = vue ? vue.focus : null;
+                var focusPropre = !!vue && vue.hasOwnProperty('focus');
+                if (vue) {
+                    vue.focus = function (selectText, delay) {
+                        if (!delay) {
+                            return focusOrigine.apply(vue, arguments);
+                        }
+                        Ext.defer(function () {
+                            var actif = document.activeElement;
+                            if (!vue.isDestroyed && (!actif || actif === document.body || (vue.el && vue.el.contains(actif)))) {
+                                focusOrigine.call(vue, selectText);
+                            }
+                        }, 10);
+                        return vue;
+                    };
+                }
+                try {
+                    return Ext.grid.plugin.CellEditing.prototype.onEditComplete.apply(plugin, arguments);
+                } finally {
+                    if (focusPropre) {
+                        vue.focus = focusOrigine;
+                    } else if (vue) {
+                        delete vue.focus;
+                    }
+                }
+            }
         });
 
 
@@ -711,8 +744,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                             if (Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue() !== null) {
                                                 lg_FAMILLEARTICLE_ID = Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue();
                                             }
-                                            if (Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
-                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
+                                            if (Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() !== null) {
+                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie();
                                             }
                                             if (Ext.getCmp('lg_USER_ID').getValue() !== null) {
                                                 lg_USER_ID = Ext.getCmp('lg_USER_ID').getValue();
@@ -758,8 +791,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                 lg_GROSSISTE_ID = Ext.getCmp('lg_GROSSISTE_ID').getValue();
                                             }
 
-                                            if (Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
-                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
+                                            if (Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() !== null) {
+                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie();
                                             }
                                             if (Ext.getCmp('lg_USER_ID').getValue() !== null) {
                                                 lg_USER_ID = Ext.getCmp('lg_USER_ID').getValue();
@@ -788,9 +821,69 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     queryMode: 'remote',
                                     pageSize: itemsPerPage, //ajout la barre de pagination
                                     flex: 1,
-                                    emptyText: 'Sélectionner zone geographique...',
+                                    emptyText: 'Sélectionner zone geographique... (F3)',
+                                    /* Retour du 05/12 : un clic sur la ligne deja surlignee de la liste (celle que la
+                                     * frappe propose, ou celle de la valeur d'avant) refermait la liste sans prendre la
+                                     * valeur ni relire la grille : il fallait recliquer. Le clic prend toujours la ligne
+                                     * cliquee ; appliquerZone ne relit la grille qu'une fois par emplacement choisi. */
+                                    onItemClick: function (picker, record) {
+                                        var selection = picker.getSelectionModel().getSelection();
+                                        /* ligne deja selectionnee dans la liste : ExtJS ne declenche pas « select » */
+                                        var dejaSelectionnee = !!record && selection.length > 0
+                                                && selection[0].get(this.valueField) === record.get(this.valueField);
+                                        Ext.form.field.ComboBox.prototype.onItemClick.apply(this, arguments);
+                                        if (dejaSelectionnee) {
+                                            if (this.getValue() !== record.get(this.valueField)) {
+                                                this.setValue(record);
+                                            }
+                                            this.collapse();
+                                            this.appliquerZone();
+                                        }
+                                    },
+                                    zoneAppliquee: null,
+                                    /* emplacement a utiliser par la grille et les impressions : la valeur choisie
+                                     * dans la liste ; un texte tape sans choisir garde l'emplacement deja applique
+                                     * (avant, l'impression recevait ce texte comme emplacement : ecran != PDF) */
+                                    zoneChoisie: function () {
+                                        var v = this.getValue();
+                                        if (v !== null && v !== undefined && v !== '' && (v === this.zoneAppliquee || this.findRecordByValue(v))) {
+                                            return v;
+                                        }
+                                        return this.zoneAppliquee;
+                                    },
+                                    /* appui sur une ligne de la liste : la recherche en attente (lettre tapee juste
+                                     * avant) ne recharge pas la liste sous la souris, sinon le clic etait perdu */
+                                    listConfig: {
+                                        listeners: {
+                                            itemmousedown: function () {
+                                                var c = Ext.getCmp('lg_ZONE_GEO_ID');
+                                                if (c && c.doQueryTask) {
+                                                    c.doQueryTask.cancel();
+                                                }
+                                            }
+                                        }
+                                    },
+                                    appliquerZone: function () {
+                                        /* une recherche encore en attente (frappe juste avant le clic) ne doit pas
+                                         * rouvrir la liste ni reecrire le champ apres le choix */
+                                        if (this.doQueryTask) {
+                                            this.doQueryTask.cancel();
+                                        }
+                                        var value = this.getValue();
+                                        var grille = Ext.getCmp('gridpanelInventaireID');
+                                        var url = grille ? String(grille.getStore().getProxy().url || '') : '';
+                                        /* deja appliquee : meme valeur et grille deja filtree sur elle */
+                                        if (value === this.zoneAppliquee && url.indexOf('&lg_ZONE_GEO_ID=' + value + '&') >= 0) {
+                                            return;
+                                        }
+                                        this.zoneAppliquee = value;
+                                        this.fireEvent('zonechoisie', this);
+                                    },
                                     listeners: {
                                         select: function (cmp) {
+                                            cmp.appliquerZone();
+                                        },
+                                        zonechoisie: function (cmp) {
                                             var value = cmp.getValue();
 
                                             var rechecher = Ext.getCmp('rechecher').getValue();
@@ -841,8 +934,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                             if (Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue() !== null) {
                                                 lg_FAMILLEARTICLE_ID = Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue();
                                             }
-                                            if (Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
-                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
+                                            if (Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() !== null) {
+                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie();
                                             }
                                             if (Ext.getCmp('lg_USER_ID').getValue() !== null) {
                                                 lg_USER_ID = Ext.getCmp('lg_USER_ID').getValue();
@@ -881,8 +974,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                             if (Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue() !== null) {
                                                 lg_FAMILLEARTICLE_ID = Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue();
                                             }
-                                            if (Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
-                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
+                                            if (Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() !== null) {
+                                                lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie();
                                             }
                                             if (Ext.getCmp('lg_GROSSISTE_ID').getValue() !== null) {
                                                 lg_GROSSISTE_ID = Ext.getCmp('lg_GROSSISTE_ID').getValue();
@@ -899,7 +992,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     id: 'rechecher',
                                     name: 'rechecher',
                                     selectOnFocus: true,
-                                    emptyText: 'Recherche article',
+                                    emptyText: 'Recherche article (F2)',
                                     listeners: {
                                         render: function (cmp) {
                                             cmp.getEl().on('keypress', function (e) {
@@ -1049,8 +1142,10 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             handler: this.onbtnActualiserStock
                         },
                         {
-                            text: 'Check emplacement (F4)',
+                            text: 'Check emplacement',
                             id: 'btn_check_emplacement',
+                            raccourci: 'F6',
+                            listeners: {afterrender: function (b) { window.PrestigeRaccourci.poser(b); }},
                             icon: 'resources/images/icons/fam/coches.png',
                             tooltip: 'Statut du comptage par emplacement : Non fait / En cours / Terminé',
                             scope: this,
@@ -1065,6 +1160,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                         }, {
                             text: 'Imprimer liste des &eacute;carts',
                             id: 'btn_print_ecart',
+                            raccourci: 'F4',
+                            listeners: {afterrender: function (b) { window.PrestigeRaccourci.poser(b); }},
                             cls: 'btn-orange',
                             iconCls: 'icon-clear-group',
                             scope: this,
@@ -1301,8 +1398,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         if (Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue() !== null) {
             lg_FAMILLEARTICLE_ID = Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue();
         }
-        if (Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
-            lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
+        if (Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() !== null) {
+            lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie();
         }
         if (Ext.getCmp('lg_USER_ID').getValue() !== null) {
             lg_USER_ID = Ext.getCmp('lg_USER_ID').getValue();
@@ -1382,8 +1479,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         if (Ext.getCmp('lg_FAMILLEARTICLE_ID') && Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue() !== null) {
             params.lg_FAMILLEARTICLE_ID = Ext.getCmp('lg_FAMILLEARTICLE_ID').getValue();
         }
-        if (Ext.getCmp('lg_ZONE_GEO_ID') && Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
-            params.lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
+        if (Ext.getCmp('lg_ZONE_GEO_ID') && Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() !== null) {
+            params.lg_ZONE_GEO_ID = Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie();
         }
         if (Ext.getCmp('lg_GROSSISTE_ID') && Ext.getCmp('lg_GROSSISTE_ID').getValue() !== null) {
             params.lg_GROSSISTE_ID = Ext.getCmp('lg_GROSSISTE_ID').getValue();
@@ -1753,8 +1850,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         if (Ext.getCmp('lg_USER_ID').getValue() !== null) {
             lg_USER_ID = Ext.getCmp('lg_USER_ID').getValue();
         }
-        if (Ext.getCmp('lg_ZONE_GEO_ID').getValue() !== null) {
-            P_ZONE_ID = Ext.getCmp('lg_ZONE_GEO_ID').getValue();
+        if (Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() !== null) {
+            P_ZONE_ID = Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie();
         }
         // alert(str_FILTER);
         // return;
@@ -1816,32 +1913,65 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
     },
     
     // Ajouter cette méthode à la classe
+        /* Retour du 05/12 : F2 recherche article, F3 liste des emplacements (zone geographique), F4 impression de la
+         * liste des ecarts, F6 check emplacement (F3 et F4 servaient avant a la recherche et au check). Les touches
+         * sont affichees dans les champs et sur les boutons. La table des touches vit avec l'ecran : elle est retiree
+         * a sa fermeture (sinon chaque ouverture en ajoutait une et F4 imprimait plusieurs fois). */
         addKeyMap: function() {
-            // F3 : recherche (comportement historique conserve) ; F4 : check emplacement
-            this.keyMap = new Ext.util.KeyMap({
+            var me = this;
+            var actif = function () {
+                /* rien quand une fenetre (check emplacement, message, import) est ouverte au-dessus de l'ecran */
+                return !me.isDestroyed && me.isVisible(true) && Ext.ComponentQuery.query('window{isVisible()}').length === 0;
+            };
+            var touche = function (key, action) {
+                return {
+                    key: key,
+                    defaultEventAction: 'stopEvent',
+                    /* true : la touche garde son effet habituel du navigateur (ecran inactif) */
+                    fn: function () {
+                        if (actif()) {
+                            action();
+                            return false;
+                        }
+                        return true;
+                    }
+                };
+            };
+            var bouton = function (id) {
+                var b = Ext.getCmp(id);
+                return b && b.isVisible(true) && !b.isDisabled() ? b : null;
+            };
+            me.keyMap = new Ext.util.KeyMap({
                 target: Ext.getBody(),
-                binding: [{
-                    key: Ext.EventObject.F3,
-                    fn: function() {
+                binding: [touche(Ext.EventObject.F2, function () {
                         var searchField = Ext.getCmp('rechecher');
                         if (searchField) {
+                            Ext.getCmp('lg_ZONE_GEO_ID').collapse();
                             searchField.focus(true, 100);
-                            searchField.selectText();
                         }
-                        return false; // Empêcher le comportement par défaut de F3
-                    },
-                    scope: this
-                }, {
-                    key: Ext.EventObject.F4,
-                    fn: function() {
-                        // n'agir que si l'ecran inventaire est actif
-                        if (Ext.getCmp('editinventaireManagerID')) {
-                            Me.onbtnCheckEmplacement();
+                    }), touche(Ext.EventObject.F3, function () {
+                        var zone = Ext.getCmp('lg_ZONE_GEO_ID');
+                        if (zone) {
+                            zone.focus(true);
+                            if (!zone.isExpanded) {
+                                zone.onTriggerClick();
+                            }
                         }
-                        return false;
-                    },
-                    scope: this
-                }]
+                    }), touche(Ext.EventObject.F4, function () {
+                        if (bouton('btn_print_ecart')) {
+                            me.onbtnprintecart();
+                        }
+                    }), touche(Ext.EventObject.F6, function () {
+                        if (bouton('btn_check_emplacement')) {
+                            me.onbtnCheckEmplacement();
+                        }
+                    })]
+            });
+            me.on('destroy', function () {
+                if (me.keyMap) {
+                    me.keyMap.destroy();
+                    me.keyMap = null;
+                }
             });
         },
 
