@@ -154,12 +154,10 @@ const pointages = (tp) => q("SELECT CONCAT_WS('|', b.str_REF_BON, pb.str_RESULTA
       && p3.every((l) => l.alerte === 'ALERTE' && l.alertesBon.some((a) => /déjà utilisé sur 1 autre/.test(a))), JSON.stringify(p3.map((l) => [l.alertesBon, texteBloc(l, 3)])));
     ok('PT-4 : matricule sur une autre fiche client de l\'organisme : alerte « doublon probable »', niveau(p4, 1) === 'ALERTE'
       && /sur 1 autre\(s\) fiche\(s\) client de cet organisme : doublon probable/.test(texteBloc(p4, 1)), texteBloc(p4, 1));
-    /* retour du 01/12 : colonne Contrôle tronquée : le texte entier s'affiche au survol (infobulle) */
-    const cellule = p.locator('td[data-qtip*="doublon probable"]').first();
-    await cellule.hover();
-    await p.waitForTimeout(1200);
-    const bulle = await p.evaluate(() => Array.from(document.querySelectorAll('.x-tip')).filter((t) => t.offsetWidth > 0).map((t) => t.innerText.trim()).join(' | '));
-    ok('Colonne Contrôle (tronquée) : au survol, l\'infobulle montre le texte entier de l\'alerte matricule', /Matricule .* sur 1 autre\(s\) fiche\(s\) client de cet organisme : doublon probable/.test(bulle), bulle);
+    /* retour du 05/12 : colonne Contrôle masquée (« à comparer au papier » répétait le but de l'écran) ; l'alerte
+       matricule reste entière dans la fiche du bon et dans le filtre « Alertes » */
+    const colControle = await p.evaluate((x) => Ext.ComponentQuery.query(x)[0].grille.down('#ptColControle').isVisible(), P);
+    ok('Colonne Contrôle masquée (retour du 05/12)', colControle === false, String(colControle));
     let c = await compteurs();
     ok('Compteurs = base : 5 en base, 0 pointé, 3 alertes (PT-3 ×2, PT-4), montant = somme des parts', c.enBase === 5 && c.pointes === 0 && c.alertes === 3 && c.montant === parts.reduce((a, b) => a + b, 0),
       JSON.stringify(c));
@@ -187,6 +185,8 @@ const pointages = (tp) => q("SELECT CONCAT_WS('|', b.str_REF_BON, pb.str_RESULTA
       return conf;
     };
     const delaisBase = () => q(`SELECT CONCAT_WS('|', IFNULL(tp.int_DELAI_SAISIE_BON, 'N'), IFNULL(g.int_DELAI_SAISIE_BON, 'N')) FROM t_tiers_payant tp JOIN t_groupe_tierspayant g ON g.lg_GROUPE_ID = tp.lg_GROUPE_ID WHERE tp.lg_TIERS_PAYANT_ID = '${TPA}'`);
+    /* retour du 05/12 : délais et bons annoncés sous le bouton « Délais et bons annoncés » */
+    await vues.cliquer(p, P + ' #ptReglages');
     const conf = await reglerDelai(null, 3);
     ok('Délai du groupe : confirmation dans le bouton, puis 3 j en base, organisme vide', /Confirmer : organisme sans délai, groupe 3 j/.test(conf) && delaisBase() === 'N|3', conf + ' | ' + delaisBase());
     L = await lignes();
@@ -213,8 +213,9 @@ const pointages = (tp) => q("SELECT CONCAT_WS('|', b.str_REF_BON, pb.str_RESULTA
       await p.waitForTimeout(200);
     };
     const attendrePointe = async (n) => {
-      await p.waitForFunction((a) => { const x = Ext.ComponentQuery.query(a[0])[0]; return !x.fiche && x.dernierCompteurs && x.dernierCompteurs.pointes === a[1] && !x.store.isLoading(); }, [P, n], { timeout: 30000 });
-      await p.waitForTimeout(200);
+      /* retour du 05/12 : après le pointage, la fiche du bon suivant s'ouvre seule */
+      await p.waitForFunction((a) => { const x = Ext.ComponentQuery.query(a[0])[0]; return x.dernierCompteurs && x.dernierCompteurs.pointes === a[1] && !x.store.isLoading(); }, [P, n], { timeout: 30000 });
+      await p.waitForTimeout(1000);
     };
     await scanner('PT-1');
     const blocs = await p.evaluate((x) => Array.from(Ext.ComponentQuery.query(x)[0].panneau.body.dom.querySelectorAll('.pt-bloc')).map((b) => b.className.replace(/.*pt-(OK|INFO|ALERTE).*/, '$1')), P);
@@ -222,7 +223,9 @@ const pointages = (tp) => q("SELECT CONCAT_WS('|', b.str_REF_BON, pb.str_RESULTA
     ok('Fiche ouverte : le focus est dans la fiche (Entrée = conforme)', await p.evaluate(() => document.activeElement && document.activeElement.classList.contains('pt-fiche-corps')));
     await p.keyboard.press('Enter');
     await attendrePointe(1);
-    ok('Après Entrée : le curseur revient sur le n° de bon', await p.evaluate((x) => Ext.ComponentQuery.query(x + ' #ptScan')[0].hasFocus, P));
+    /* retour du 05/12 : la fiche du bon suivant s'ouvre (avant : retour au champ de lecture) */
+    ok('Après Entrée : la fiche du bon suivant s\'ouvre, focus dans la fiche', await p.evaluate((x) => { const c = Ext.ComponentQuery.query(x)[0];
+      return !!c.fiche && c.fiche.bon.bon !== 'PT-1' && !!document.activeElement && document.activeElement.classList.contains('pt-fiche-corps'); }, P));
     await scanner('PT-2');
     await p.keyboard.press('6');
     await p.waitForTimeout(200);

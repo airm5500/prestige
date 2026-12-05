@@ -113,7 +113,7 @@ const bonsEnBase = (tp) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(t.str_REF_BON, '
       const vis = (id) => { const b = c.down(id); return !!b && !b.isDisabled(); };
       return { organisme: c.down('#ptOrganisme').getValue(), lignes: c.store.getRange().map((r) => [r.get('organisme'), r.get('bon'), r.get('part')]),
         bandeaux: Array.from(c.grille.getEl().dom.querySelectorAll('.x-grid-group-title')).map((d) => d.innerText.trim()),
-        compteurs: c.dernierCompteurs, actifs: ['#ptAnnoncesOk', '#ptReleve', '#ptDelaiOk', '#ptExcel', '#ptPdf'].filter(vis) }; }, P);
+        compteurs: c.dernierCompteurs, actifs: ['#ptAnnoncesOk', '#ptReleve', '#ptDelaiOk'].filter(vis), sorties: ['#ptExcel', '#ptPdf'].filter(vis) }; }, P);
     ok('Délai : liste du groupe en moins de ' + PLAFOND_LISTE_MS + ' ms', dGroupe < PLAFOND_LISTE_MS, dGroupe + ' ms');
     ok('Groupe choisi : le champ Organisme est vidé', !g.organisme, g.organisme);
     const ordre = g.lignes.map((l) => l[0]);
@@ -132,7 +132,9 @@ const bonsEnBase = (tp) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(t.str_REF_BON, '
     const lG = await api('GET', '../api/v1/pointage-bons/liste?' + qs(Object.assign({ groupeId }, periode)));
     ok('Rapprochement : liste du groupe = listes des organismes mises bout à bout', JSON.stringify((lG.data || []).map((x) => x.id)) === JSON.stringify([...(lA.data || []), ...(lC.data || [])].map((x) => x.id)),
       (lG.data || []).length + ' / ' + ((lA.data || []).length + (lC.data || []).length));
-    ok('Groupe : les actions propres à un organisme sont grisées (annonces, relevé, délai, Excel, PDF)', g.actifs.length === 0, g.actifs.join(', '));
+    ok('Groupe : les actions propres à un organisme sont grisées (annonces, relevé, délai)', g.actifs.length === 0, g.actifs.join(', '));
+    /* retour du 05/12 : Excel et PDF restent cliquables en groupe et disent au clic qu'il faut un organisme (test-pointage-ergonomie-0512) */
+    ok('Groupe : Excel et PDF restent cliquables (retour du 05/12)', g.sorties.length === 2, g.sorties.join(', '));
 
     /* 4. retour du 01/12 : clic sur un bon de PGC -> sa fiche a droite ; le groupe et sa liste restent (avant : PGC
      * choisi, groupe vide, liste reduite a PGC) */

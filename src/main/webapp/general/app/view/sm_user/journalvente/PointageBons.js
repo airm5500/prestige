@@ -14,6 +14,10 @@
  *    quantites) appellent les boutons existants de « Ventes terminées », avec les memes droits ; on revient ensuite
  *    sur la fiche du bon ; delai maximal de saisie de l'organisme et de son groupe (vide =
  *    sans delai, comme avant) ; Excel complet et PDF des anomalies.
+ * Retour du 05/12 : apres un pointage, la fiche du bon suivant s'ouvre ; fleches haut / bas dans la fiche ; une lecture
+ * de code-barres arrivee dans la fiche cherche le bon ; colonnes Facture et Controle masquees ; delais et bons annonces
+ * sous un bouton ; champ de l'organisme qui bat tant que rien n'est choisi ; actions de la fiche sur deux lignes, sans
+ * defilement ; Excel et PDF disent au clic qu'il faut un organisme.
  * Aucune fenetre surgissante : chaque enregistrement se confirme dans son bouton.
  */
 Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
@@ -54,7 +58,11 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 '.pt-pointage .x-btn-disabled.x-btn-disabled { opacity:1 !important; }',
                 '.pt-pointage .x-btn-disabled.x-btn-disabled .x-btn-inner { color:#4a5868 !important; }',
                 '.pt-apercu { border-collapse:collapse; font-size:11px; margin:2px 0; } .pt-apercu td, .pt-apercu th { border:1px solid #d5dde6; padding:1px 5px; white-space:nowrap; }',
-                '.pt-apercu th { background:#f3f5f8; } .pt-apercu th.pt-col-choisie { background:#dbeafe; }'
+                '.pt-apercu th { background:#f3f5f8; } .pt-apercu th.pt-col-choisie { background:#dbeafe; }',
+                /* retour du 05/12 : sans organisme ni groupe, le champ de l'organisme bat comme le champ actif de la
+                   vente (vp-focus-beat, vente-theme.css) au lieu d'une ligne « Choisissez un organisme » */
+                '.pt-a-choisir .x-form-text { border-color:#0de9ca !important; animation: vp-focus-beat 1.4s ease-out infinite; }',
+                '@media (prefers-reduced-motion: reduce) { .pt-a-choisir .x-form-text { animation:none; box-shadow: inset 0 0 0 2px rgba(13,233,202,.55); } }'
             ].join('\n');
             document.head.appendChild(s);
         }
@@ -86,6 +94,7 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 },
                 load: function (st, recs, reussi) {
                     var rep = st.getProxy().getReader().rawData;
+                    me.down('#ptBarreCompteurs').show();
                     if (!reussi || !rep || !rep.success) {
                         me.down('#ptCompteurs').update('<b style="color:#b42318">' + ((rep && rep.msg) || 'La liste n\'a pas pu être chargée : réessayez.') + '</b>');
                         return;
@@ -105,7 +114,10 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 xtype: 'toolbar', dock: 'top', itemId: 'ptFiltres', items: [
                     {xtype: 'combobox', itemId: 'ptOrganisme', store: organismes, valueField: 'lgTIERSPAYANTID', displayField: 'strFULLNAME',
                         queryMode: 'remote', minChars: 1, width: 280, emptyText: 'Organisme…', forceSelection: true, pageSize: 9999,
-                        listeners: {select: function () {
+                        cls: 'pt-a-choisir',
+                        listeners: {change: function () {
+                                me.guiderChoix();
+                            }, select: function () {
                                 me.modeGroupe(false);
                                 me.chargerDelais();
                                 me.recharger();
@@ -113,7 +125,9 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                     /* plan du 19/11, point 11 : ou un groupe : les bons de chaque organisme du groupe, l'un apres l'autre */
                     {xtype: 'combobox', itemId: 'ptGroupeFiltre', store: groupes, valueField: 'lg_GROUPE_ID', displayField: 'str_LIBELLE',
                         queryMode: 'remote', queryParam: 'query', minChars: 1, width: 200, emptyText: 'ou un groupe…', forceSelection: true,
-                        listeners: {select: function () {
+                        listeners: {change: function () {
+                                me.guiderChoix();
+                            }, select: function () {
                                 me.modeGroupe(true);
                                 me.recharger();
                             }}},
@@ -138,11 +152,6 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                             me.recharger();
                         }},
                     '-',
-                    {xtype: 'numberfield', itemId: 'ptAnnonces', fieldLabel: 'Bons annoncés par l\'organisme', labelWidth: 175, width: 245,
-                        minValue: 0, allowDecimals: false, hideTrigger: true},
-                    {xtype: 'button', itemId: 'ptAnnoncesOk', text: 'Enregistrer', handler: function (b) {
-                            me.enregistrerAnnonces(b);
-                        }},
                     {xtype: 'button', itemId: 'ptReleve', text: '⤒ Importer le relevé de l\'organisme', tooltip: 'Excel, CSV ou PDF téléchargé sur la plateforme de l\'organisme (facultatif)',
                         handler: function (b) {
                             me.importerReleve(b);
@@ -150,21 +159,33 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                     {xtype: 'button', itemId: 'ptVoirComparaison', text: 'Comparaison du relevé', hidden: true,
                         tooltip: 'Tableau du dernier relevé importé, ligne par ligne', handler: function () {
                             me.centre.getLayout().setActiveItem(me.comparaison);
+                        }},
+                    /* retour du 05/12 : les reglages (delais, bons annonces) sous un bouton, une ligne de gagnee */
+                    {xtype: 'button', itemId: 'ptReglages', text: 'Délais et bons annoncés', enableToggle: true, iconCls: 'icon-config',
+                        tooltip: 'Afficher ou masquer le délai maximal de saisie et le nombre de bons annoncés par l\'organisme',
+                        toggleHandler: function (b, actif) {
+                            me.down('#ptRegle').setVisible(actif);
                         }}
                 ]
             }, {
-                xtype: 'toolbar', dock: 'top', itemId: 'ptRegle', items: [
-                    {xtype: 'tbtext', text: '<b>Délai maximal de saisie</b> (ordonnance → vente) :'},
+                xtype: 'toolbar', dock: 'top', itemId: 'ptRegle', hidden: true, items: [
+                    {xtype: 'tbtext', text: '<b>Délai max. de saisie</b> (ordonnance → vente) :'},
                     {xtype: 'numberfield', itemId: 'ptDelai', fieldLabel: 'organisme', labelWidth: 62, width: 140, minValue: 0, maxValue: 365, allowDecimals: false, emptyText: 'aucun'},
                     {xtype: 'numberfield', itemId: 'ptDelaiGroupe', fieldLabel: 'groupe', labelWidth: 45, width: 123, minValue: 0, maxValue: 365, allowDecimals: false, emptyText: 'aucun', disabled: true},
                     {xtype: 'tbtext', itemId: 'ptGroupe', text: ''},
-                    {xtype: 'button', itemId: 'ptDelaiOk', text: 'Enregistrer le délai', handler: function (b) {
+                    {xtype: 'button', itemId: 'ptDelaiOk', text: 'Enregistrer le délai', tooltip: 'vide = sans délai ; l\'organisme passe avant son groupe', handler: function (b) {
                             me.enregistrerDelais(b);
                         }},
-                    {xtype: 'tbtext', text: '<span style="color:#4a5868">vide = sans délai ; l\'organisme passe avant son groupe</span>'}
+                    '-',
+                    {xtype: 'numberfield', itemId: 'ptAnnonces', fieldLabel: 'Bons annoncés', labelWidth: 88, width: 150,
+                        minValue: 0, allowDecimals: false, hideTrigger: true, emptyText: '—'},
+                    {xtype: 'button', itemId: 'ptAnnoncesOk', text: 'Enregistrer', handler: function (b) {
+                            me.enregistrerAnnonces(b);
+                        }}
                 ]
             }, {
-                xtype: 'toolbar', dock: 'top', items: [{xtype: 'component', itemId: 'ptCompteurs', html: '<span style="color:#4a5868">Choisissez un organisme.</span>'}]
+                /* retour du 05/12 : plus de ligne « Choisissez un organisme » ; les compteurs paraissent avec la liste */
+                xtype: 'toolbar', dock: 'top', itemId: 'ptBarreCompteurs', hidden: true, items: [{xtype: 'component', itemId: 'ptCompteurs', html: ''}]
             }];
 
         var rendEtat = function (v, meta, r) {
@@ -202,9 +223,11 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                         {xtype: 'button', itemId: 'ptExcel', text: 'Excel', iconCls: 'export_excel_icon', tooltip: 'Tous les bons de la période, avec leurs contrôles',
                             handler: function (b) {
                                 var p = me.parametres();
-                                if (p) {
-                                    PrestigeChargement.telecharger(b, api + 'excel?' + Ext.Object.toQueryString(p), 'Excel', 'pointage_bons.xlsx');
+                                if (!p) {
+                                    me.organismeRequis('Excel', b);
+                                    return;
                                 }
+                                PrestigeChargement.telecharger(b, api + 'excel?' + Ext.Object.toQueryString(p), 'Excel', 'pointage_bons.xlsx');
                             }},
                         {xtype: 'button', itemId: 'ptPdf', text: 'PDF des anomalies', iconCls: 'printable', handler: function (b) {
                                 me.pdf(b);
@@ -219,7 +242,9 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
             columns: [
                 {text: 'N° bon', dataIndex: 'bon', width: 110},
                 /* retour du 30/11 : facture qui porte deja le bon, en bleu ; un clic propose de l'ouvrir */
-                {text: 'Facture', dataIndex: 'facture', itemId: 'ptColFacture', width: 80, renderer: function (v) {
+                /* retour du 05/12 : masquee au pointage (le n° de facture reste dans l'onglet « Bons ») ; elle se
+                   reaffiche par le menu des colonnes */
+                {text: 'Facture', dataIndex: 'facture', itemId: 'ptColFacture', hidden: true, width: 80, renderer: function (v) {
                         if (!v) {
                             return '';
                         }
@@ -245,7 +270,9 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 {text: 'Attendu', dataIndex: 'part', width: 80, align: 'right', renderer: function (v) {
                         return Ext.util.Format.number(v, '0,000').replace(/,/g, ' ');
                     }},
-                {text: 'Contrôle', dataIndex: 'resumeAlerte', width: 230, renderer: function (v, meta, r) {
+                /* retour du 05/12 : masquee (« a comparer au papier » repetait le but de l'ecran) ; les alertes restent
+                   dans le filtre « Alertes », les compteurs et la fiche ; elle se reaffiche par le menu des colonnes */
+                {text: 'Contrôle', dataIndex: 'resumeAlerte', itemId: 'ptColControle', hidden: true, width: 230, renderer: function (v, meta, r) {
                         if (r.get('alerte') === 'ALERTE') {
                             meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(v || '')) + '"';
                             return '<span style="color:#b42318;font-weight:bold">' + Ext.String.htmlEncode(v || '') + '</span>';
@@ -268,14 +295,22 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
         });
 
         me.panneau = Ext.create('Ext.panel.Panel', {
-            region: 'east', itemId: 'ptFiche', width: 470, split: true, title: 'Fiche de contrôle', autoScroll: true, bodyPadding: 8,
+            /* retour du 05/12 : plus de barre de defilement sous la fiche (le bouton « Absent » sortait du cadre a 1366 px) :
+               deux lignes d'actions dont les elements se partagent la largeur, et une largeur minimale de la fiche */
+            region: 'east', itemId: 'ptFiche', width: 470, minWidth: 470, split: true, title: 'Fiche de contrôle', autoScroll: true, bodyPadding: 8,
             html: '<div style="color:#4a5868">Scannez ou tapez un n° de bon, ou cliquez une ligne.</div>',
             dockedItems: [{
                     xtype: 'toolbar', dock: 'bottom', itemId: 'ptActions', items: [
-                        {xtype: 'button', itemId: 'ptConforme', text: '✓ Conforme (Entrée)', cls: 'btn-primary', disabled: true, handler: function () {
+                        {xtype: 'button', itemId: 'ptConforme', text: '✓ Conforme (Entrée)', cls: 'btn-primary', disabled: true, flex: 1, handler: function () {
                                 me.pointer('CONFORME');
                             }},
-                        {xtype: 'textfield', itemId: 'ptMotif', emptyText: 'Motif (après 1 à 6)', width: 150, disabled: true, maxLength: 255, enableKeyEvents: true,
+                        {xtype: 'button', itemId: 'ptAbsent', text: 'Absent du papier (A)', disabled: true, flex: 1, handler: function () {
+                                me.pointer('ABSENT');
+                            }}
+                    ]
+                }, {
+                    xtype: 'toolbar', dock: 'bottom', itemId: 'ptAnomalies', items: [
+                        {xtype: 'textfield', itemId: 'ptMotif', emptyText: 'Motif de l\'anomalie (touche 1 à 6 d\'abord)', flex: 1, disabled: true, maxLength: 255, enableKeyEvents: true,
                             listeners: {specialkey: function (f, e) {
                                     if (e.getKey() === e.ENTER) {
                                         e.stopEvent();
@@ -288,9 +323,6 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                                     return;
                                 }
                                 me.pointer('ANOMALIE');
-                            }},
-                        {xtype: 'button', itemId: 'ptAbsent', text: 'Absent du papier (A)', disabled: true, handler: function () {
-                                me.pointer('ABSENT');
                             }}
                     ]
                 }, {
@@ -553,6 +585,7 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
         var me = this, org = me.down('#ptOrganisme'), d = me.down('#ptDebut').getValue(), f = me.down('#ptFin').getValue();
         var dire = function (t) {
             me.message(t, false);
+            me.down('#ptBarreCompteurs').show();
             me.down('#ptCompteurs').update('<b style="color:#b42318">' + t + '</b>');
         };
         if (!d || !f) {
@@ -564,13 +597,48 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
             return;
         }
         if (!me.parametresListe()) {
+            /* retour du 05/12 : pas de ligne de compteurs pour le dire ; le champ de l'organisme bat */
             org.markInvalid('Choisissez un organisme ou un groupe');
-            dire('Choisissez un organisme ou un groupe.');
+            me.message('Choisissez un organisme ou un groupe.', false);
+            me.guiderChoix(true);
             return;
         }
         org.clearInvalid();
         me.message('', true);
         me.store.load();
+    },
+
+    /* retour du 05/12 : tant qu'aucun organisme ni groupe n'est choisi, le champ de l'organisme bat (comme a la vente) ;
+       « force » : le faire battre quelques secondes meme en groupe (Excel ou PDF demandes, qui sont par organisme) */
+    guiderChoix: function (force) {
+        var me = this, org = me.down('#ptOrganisme'), grp = me.down('#ptGroupeFiltre');
+        if (!org || !grp) {
+            return;
+        }
+        if (!org.getValue() && (force || !grp.getValue())) {
+            org.addCls('pt-a-choisir');
+        } else {
+            org.removeCls('pt-a-choisir');
+        }
+        clearTimeout(me.minuteurGuide);
+        if (force) {
+            me.minuteurGuide = setTimeout(function () {
+                if (!me.isDestroyed && !me.destroyed) {
+                    me.guiderChoix(false);
+                }
+            }, 4000);
+        }
+    },
+
+    /* retour du 05/12 : Excel et PDF des anomalies sont faits par organisme ; sans organisme (ou en groupe), le bouton
+       le dit lui-meme au clic et le champ de l'organisme bat (avant : boutons grises en groupe, sans reaction visible) */
+    organismeRequis: function (quoi, bouton) {
+        var me = this, t = me.enGroupe ? quoi + ' : par organisme, choisissez-en un' : 'Choisissez d\'abord un organisme';
+        if (bouton && window.PrestigeChargement) {
+            PrestigeChargement.occuper(bouton, quoi)(t, false);
+        }
+        me.message(t + '.', false);
+        me.guiderChoix(true);
     },
 
     /* plan du 19/11, point 11 : liste d'un groupe : bandeau par organisme ; actions propres a un organisme grisees */
@@ -586,7 +654,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
             me.store.clearGrouping();
             me.groupement.disable();
         }
-        Ext.each(['#ptAnnonces', '#ptAnnoncesOk', '#ptReleve', '#ptDelai', '#ptDelaiOk', '#ptExcel', '#ptPdf', '#ptScan'], function (id) {
+        /* retour du 05/12 : Excel et PDF restent cliquables en groupe ; ils disent au clic qu'il faut un organisme */
+        Ext.each(['#ptAnnonces', '#ptAnnoncesOk', '#ptReleve', '#ptDelai', '#ptDelaiOk', '#ptScan'], function (id) {
             var c = me.down(id);
             if (c) {
                 c.setDisabled(!!actif);
@@ -949,28 +1018,126 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                     + (b.motif ? ' : ' + e(b.motif) : '') + ' par ' + e(b.pointePar || '?') + (b.modifieDepuis ? ' — <b style="color:#b45309">bon modifié depuis : à repointer</b>' : '') + '</div>');
         }
         me.panneau.update('<div class="pt-fiche-corps" tabindex="0" style="outline:none">'
-                + '<div style="color:#4a5868;margin-bottom:6px">Comparez avec le papier ; Entrée = tout conforme, 1 … 6 = bloc faux, A = absent du papier</div>'
+                + '<div style="color:#4a5868;margin-bottom:6px">Comparez avec le papier ; Entrée = tout conforme, 1 … 6 = bloc faux, A = absent du papier, ↑ ↓ = bon précédent / suivant</div>'
                 + html.join('') + '</div>');
         var corps = me.panneau.body.dom.querySelector('.pt-fiche-corps');
         corps.addEventListener('keydown', function (ev) {
-            var k = ev.key;
-            if (k === 'Enter') {
-                ev.preventDefault();
-                if (me.blocChoisi) {
-                    me.pointer('ANOMALIE');
-                } else {
-                    me.pointer('CONFORME');
-                }
-            } else if (/^[1-6]$/.test(k)) {
-                ev.preventDefault();
-                me.choisirBloc(parseInt(k, 10));
-            } else if (k === 'a' || k === 'A') {
-                ev.preventDefault();
-                me.pointer('ABSENT');
-            } else if (k === 'Escape') {
-                me.down('#ptScan').focus(true);
-            }
+            me.touche(ev);
         });
+    },
+
+    /** Ecart maximal entre deux caracteres d'une lecture de code-barres (un lecteur tape en quelques millisecondes). */
+    RAFALE_MS: 50,
+
+    /*
+     * Clavier de la fiche : Entree = conforme (ou anomalie si un bloc est choisi), 1 a 6 = bloc faux, A = absent,
+     * Echap = n° de bon ; retour du 05/12 : fleches haut / bas = bon precedent / suivant de la liste.
+     * Depuis que la fiche du bon suivant s'ouvre seule (05/12), une lecture de code-barres peut arriver ici : une rafale
+     * de caracteres (moins de RAFALE_MS entre deux) n'est pas une suite de touches 1 a 6 ou A, c'est un n° de bon,
+     * cherche comme dans le champ de lecture. Une touche seule est appliquee apres ce court delai.
+     */
+    touche: function (ev) {
+        var me = this, k = ev.key, t = Date.now(), r = me.rafale;
+        if (ev.ctrlKey || ev.altKey || ev.metaKey) {
+            return;
+        }
+        if (k === 'ArrowDown' || k === 'ArrowUp') {
+            ev.preventDefault();
+            me.voisin(k === 'ArrowDown' ? 1 : -1);
+            return;
+        }
+        if (k === 'Escape') {
+            me.down('#ptScan').focus(true);
+            return;
+        }
+        if (k === 'Enter') {
+            ev.preventDefault();
+            if (r) {
+                clearTimeout(r.minuteur);
+                me.rafale = null;
+                if (r.texte.length > 1) {
+                    me.down('#ptScan').setValue(r.texte);
+                    me.scanner(r.texte);
+                    return;
+                }
+                me.appliquerTouche(r.texte);
+                return;
+            }
+            me.pointer(me.blocChoisi ? 'ANOMALIE' : 'CONFORME');
+            return;
+        }
+        if (!k || k.length !== 1) {
+            return;
+        }
+        ev.preventDefault();
+        if (r && t - r.t < me.RAFALE_MS) {
+            r.texte += k;
+            r.t = t;
+            clearTimeout(r.minuteur);
+        } else {
+            if (r) {
+                clearTimeout(r.minuteur);
+                me.appliquerTouche(r.texte);
+            }
+            r = me.rafale = {texte: k, t: t};
+        }
+        r.minuteur = setTimeout(function () {
+            if (me.rafale !== r) {
+                return;
+            }
+            me.rafale = null;
+            if (r.texte.length === 1) {
+                me.appliquerTouche(r.texte);
+            } else {
+                /* lecture sans Entree finale : le n° est pose dans le champ de lecture, Entree le cherche */
+                var champ = me.down('#ptScan');
+                champ.setValue(r.texte);
+                champ.focus(false);
+            }
+        }, me.RAFALE_MS + 10);
+    },
+
+    appliquerTouche: function (k) {
+        var me = this;
+        if (!me.fiche) {
+            return;
+        }
+        if (/^[1-6]$/.test(k)) {
+            me.choisirBloc(parseInt(k, 10));
+        } else if (k === 'a' || k === 'A') {
+            me.pointer('ABSENT');
+        }
+    },
+
+    /* retour du 05/12 : bon precedent (-1) ou suivant (+1) dans l'ordre de la liste affichee */
+    voisin: function (sens) {
+        var me = this, b = me.fiche && me.fiche.bon;
+        if (!b) {
+            return;
+        }
+        var i = me.store.findBy(function (x) {
+            return x.get('id') === b.id;
+        });
+        if (i < 0) {
+            me.message('Ce bon n\'est pas dans la liste affichée (filtre en cours).', false);
+            return;
+        }
+        var j = i + sens;
+        if (j < 0 || j >= me.store.getCount()) {
+            me.message(sens > 0 ? 'Dernier bon de la liste.' : 'Premier bon de la liste.', true);
+            return;
+        }
+        me.ouvrirLigne(j);
+    },
+
+    /* ouvre la fiche de la ligne j de la liste, la selectionne et la fait voir */
+    ouvrirLigne: function (j, apres) {
+        var me = this, n = me.grille.getView().getNode(j);
+        me.grille.getSelectionModel().select(j);
+        if (n && n.scrollIntoView) {
+            n.scrollIntoView({block: 'nearest'});
+        }
+        me.ouvrir(me.store.getAt(j), apres);
     },
 
     focusFiche: function () {
@@ -1026,7 +1193,9 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
             me.message('Choisissez d\'abord le bloc faux : touche 1 à 6.', false);
             return;
         }
-        var b = me.fiche.bon;
+        var b = me.fiche.bon, rang = me.store.findBy(function (x) {
+            return x.get('id') === b.id;
+        });
         me.envoiEnCours = true;
         Ext.Ajax.request({url: '../api/v1/pointage-bons/pointer', method: 'POST',
             jsonData: {id: b.id, resultat: resultat, bloc: resultat === 'ANOMALIE' ? me.blocChoisi : null, motif: resultat === 'ANOMALIE' ? me.down('#ptMotif').getValue() : null},
@@ -1037,21 +1206,39 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                     me.message((d && d.msg) || 'Le pointage n\'a pas été enregistré : réessayez.', false);
                     return;
                 }
-                me.message('Bon ' + Ext.String.htmlEncode(b.bon || '') + ' : ' + (resultat === 'CONFORME' ? 'conforme' : resultat === 'ABSENT' ? 'absent du papier' : 'anomalie (bloc ' + me.blocChoisi + ')') + ' ✓', true);
+                var fait = 'Bon ' + Ext.String.htmlEncode(b.bon || '') + ' : ' + (resultat === 'CONFORME' ? 'conforme' : resultat === 'ABSENT' ? 'absent du papier' : 'anomalie (bloc ' + me.blocChoisi + ')') + ' ✓';
+                me.message(fait, true);
                 me.fiche = null;
                 me.blocChoisi = null;
                 me.majBoutons();
                 me.panneau.setTitle('Fiche de contrôle');
-                me.panneau.update('<div style="color:#4a5868">Bon suivant : scannez ou tapez son n°.</div>');
-                me.recharger();
-                me.down('#ptScan').focus(true);
+                me.panneau.update('<div style="color:#4a5868">Ouverture du bon suivant…</div>');
+                /*
+                 * retour du 05/12 : apres Conforme, Anomalie ou Absent, la fiche du bon suivant de la liste s'ouvre
+                 * (avant : retour au champ de lecture). Avec le filtre « A pointer », le bon pointe sort de la liste :
+                 * le suivant prend sa place. Bon ouvert par lecture hors de la liste, ou dernier bon : retour au champ.
+                 */
+                me.store.load({callback: function () {
+                        var j = me.store.findBy(function (x) {
+                            return x.get('id') === b.id;
+                        }), suivant = j >= 0 ? j + 1 : rang;
+                        if (rang >= 0 && suivant < me.store.getCount()) {
+                            me.ouvrirLigne(suivant, function () {
+                                me.message(fait + ' — bon suivant ouvert', true);
+                            });
+                            return;
+                        }
+                        me.panneau.update('<div style="color:#4a5868">' + (rang >= 0 ? 'Plus de bon à la suite dans la liste. ' : '')
+                                + 'Scannez ou tapez un n° de bon, ou cliquez une ligne.</div>');
+                        me.down('#ptScan').focus(true);
+                    }});
             }});
     },
 
     pdf: function (b) {
         var me = this, p = me.parametres();
         if (!p) {
-            me.message('Choisissez un organisme et une période.', false);
+            me.organismeRequis('PDF des anomalies', b);
             return;
         }
         var fin = PrestigeChargement.occuper(b, 'PDF');

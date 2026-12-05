@@ -9,7 +9,7 @@
  *   X3     : facture FA2 annulee par avoir (bon libere)  -> pas de n° de facture ;
  *   X4     : jamais facture                             -> pas de n° de facture.
  * Parcours (1280×600) : menu « Bons par organisme », onglet « Pointage », organisme, « Tous » ;
- *  1. colonne « Facture » : FA1 sur X1 et X2, en bleu, rien sur X3 et X4 ; visible sans defiler ;
+ *  1. colonne « Facture » (masquee depuis le 05/12, reaffichee par le menu des colonnes) : FA1 sur X1 et X2, en bleu, rien sur X3 et X4 ; visible sans defiler ;
  *  2. clic sur FA1 (ligne X1), « Non » : on reste sur le pointage ; clic sur X4 : sa fiche s'ouvre comme avant ;
  *  3. clic sur FA1 (ligne X2), « Oui » : menu Factures, FA1 cherchee par son numero et mise en evidence, alors que sa
  *     date est hors de la periode affichee ;
@@ -83,6 +83,17 @@ const P = 'pointagebons';
     await V.cliquer(p, P + ' #ptFiltre button[valeur=TOUS]');
     await p.waitForTimeout(300);
     await p.waitForFunction((x) => !Ext.ComponentQuery.query(x)[0].store.isLoading(), P, { timeout: 60000 });
+    /* retour du 05/12 : la colonne « Facture » est masquee au pointage ; on la reaffiche comme l'utilisateur, par le menu
+       d'en-tete de colonne (Colonnes > Facture) */
+    const masquee = await p.evaluate((x) => !Ext.ComponentQuery.query(x)[0].grille.down('#ptColFacture').isVisible(), P);
+    ok('Pointage : colonne « Facture » masquée par défaut (retour du 05/12)', masquee);
+    const entete = await p.evaluate((x) => '#' + Ext.ComponentQuery.query(x)[0].grille.headerCt.getGridColumns().filter((k) => k.isVisible() && k.dataIndex === 'bon')[0].getId(), P);
+    await p.hover(entete);
+    await p.click(entete + ' .x-column-header-trigger');
+    await p.locator('.x-menu-item').filter({ hasText: /^\s*(Colonnes|Columns)\s*$/ }).filter({ visible: true }).first().hover();
+    await p.locator('.x-menu-item').filter({ hasText: /^\s*Facture\s*$/ }).filter({ visible: true }).first().click();
+    await p.keyboard.press('Escape');
+    await p.waitForFunction((x) => Ext.ComponentQuery.query(x)[0].grille.down('#ptColFacture').isVisible(), P, { timeout: 10000 }).catch(() => {});
     const lignes = await p.evaluate((x) => {
       const c = Ext.ComponentQuery.query(x)[0], v = c.grille.getView();
       return c.store.getRange().map((r, i) => { const n = v.getNode(i), a = n && n.querySelector('a.pt-facture');

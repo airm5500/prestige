@@ -114,12 +114,12 @@ const FACTURE_DU_BON = (ref) => "IFNULL((SELECT f.str_CODE_FACTURE FROM t_factur
     }, L);
     ok('Ergonomie 1280×600 : colonne « Facture » visible sans défiler', !!vue && vue.largeur > 40 && vue.gauche >= vue.vueGauche && vue.droite <= vue.vueDroite, JSON.stringify(vue));
 
-    /* demande du 02/12 : onglet Pointage, colonne « Ordonnance » masquee faute de place, « Facture » visible */
+    /* demande du 02/12 : onglet Pointage, colonne « Ordonnance » masquee faute de place ; retour du 05/12 : « Facture » masquee aussi */
     await V.cliquer(p, 'bonsorganismeonglets #bo-pointage');
     await p.waitForFunction(() => Ext.ComponentQuery.query('pointagebons').some((c) => c.isVisible(true)), null, { timeout: 30000 });
     const pt = await p.evaluate(() => { const c = Ext.ComponentQuery.query('pointagebons')[0], o = c.grille.down('#ptColOrdonnance'), f = c.grille.down('#ptColFacture');
       return { ordonnance: o ? o.isVisible() : 'absente', facture: f ? f.isVisible() : 'absente' }; });
-    ok('Onglet Pointage : colonne « Ordonnance » masquée, « Facture » visible', pt.ordonnance === false && pt.facture === true, JSON.stringify(pt));
+    ok('Onglet Pointage : colonnes « Ordonnance » et « Facture » masquées (retour du 05/12)', pt.ordonnance === false && pt.facture === false, JSON.stringify(pt));
     await V.cliquer(p, 'bonsorganismeonglets #bo-bons');
     await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), L, { timeout: 30000 });
     await attendreListe();
