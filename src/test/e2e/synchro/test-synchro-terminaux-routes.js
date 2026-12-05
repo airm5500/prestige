@@ -7,6 +7,7 @@
  *    puis la meme operation envoyee a la bonne officine passe ;
  *  - sans en-tete : vente creee comme avant, AUCUNE ligne au journal ;
  *  - age : KEY_SYNCHRO_AGE_MAX_HEURES a 1, saisie d'il y a 2 h : 409 TROP_ANCIENNE, rien d'ecrit ; a 0 : acceptee ;
+ *    valeur livree par la migration V8.3.0 : 72 (demande du 05/12) ; a 72, saisie d'il y a 73 h refusee, 71 h acceptee ;
  *  - retour fournisseur : autre officine refuse sans rien ecrire ; meme officine cree ;
  *  - refus metier (quantite 0) : ligne « refusee », code REFUS, motif = message du serveur ;
  *  - bilan : une ligne de journal par envoi portant les en-tetes, ni plus ni moins ; champs relus (appareil tronque,
@@ -126,7 +127,8 @@ const local = (d) => d.getFullYear() + '-' + deuxChiffres(d.getMonth() + 1) + '-
     ok('Sans X-Officine ni X-Saisie-Le : ventes créées comme avant', a4.s === 200 && !!id(a4) && a4b.s === 200 && !!id(a4b) && id(a4) !== id(a4b), a4.t.slice(0, 100));
     ok('… aucune ligne au journal', lj4 >= 0 && Number(qJ('SELECT COUNT(*) FROM t_synchro_terminal', '-2')) === lj4, qJ('SELECT COUNT(*) FROM t_synchro_terminal', 'absente') + ' / ' + lj4);
 
-    /* 5. age : parametre a 1, puis 0 */
+    /* 5. age : valeur livree (72 h), puis 1, puis 0 */
+    ok('Migration : âge maximal à 72 h par défaut en base', AGE === '72', 'valeur en base : « ' + AGE + ' »');
     qJ0("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'KEY_SYNCHRO_AGE_MAX_HEURES'");
     const vieille = local(new Date(Date.now() - 2 * 3600000)), av5 = nbVentes(), st5 = STOCK();
     const a5 = garder(await appel('POST', '../api/v1/vente/add/vno', vente(1), file('E2E-SYN-V5', OFFICINE, vieille))); envois++;
@@ -138,6 +140,14 @@ const local = (d) => d.getFullYear() + '-' + deuxChiffres(d.getMonth() + 1) + '-
     qJ0("UPDATE t_parameters SET str_VALUE = '0' WHERE str_KEY = 'KEY_SYNCHRO_AGE_MAX_HEURES'");
     const a5c = garder(await appel('POST', '../api/v1/vente/add/vno', vente(1), file('E2E-SYN-V5', OFFICINE, vieille))); envois++;
     ok('Âge maximal 0 : la même saisie d\'il y a 2 h est acceptée', a5c.s === 200 && !!id(a5c) && (journal('E2E-SYN-V5')[1] || [])[0] === 'RECUE', a5c.t.slice(0, 120));
+    qJ0("UPDATE t_parameters SET str_VALUE = '72' WHERE str_KEY = 'KEY_SYNCHRO_AGE_MAX_HEURES'");
+    const av5d = nbVentes(), st5d = STOCK();
+    const a5d = garder(await appel('POST', '../api/v1/vente/add/vno', vente(1), file('E2E-SYN-V8', OFFICINE, local(new Date(Date.now() - 73 * 3600000))))); envois++;
+    ok('Âge maximal 72 h, saisie d’il y a 73 h : 409 TROP_ANCIENNE, « 72 heures » dans le message, rien d’écrit', a5d.s === 409 && a5d.j && a5d.j.code === 'TROP_ANCIENNE'
+      && /72 heures/.test(a5d.j.msg || '') && nbVentes() === av5d && STOCK() === st5d && q("SELECT COUNT(*) FROM mobile_client_ref WHERE ref = 'E2E-SYN-V8'") === '0', a5d.s + ' ' + a5d.t.slice(0, 200));
+    const a5e = garder(await appel('POST', '../api/v1/vente/add/vno', vente(1), file('E2E-SYN-V9', OFFICINE, local(new Date(Date.now() - 71 * 3600000))))); envois++;
+    ok('… saisie d’il y a 71 h : acceptée, une ligne « reçue »', a5e.s === 200 && !!id(a5e) && (journal('E2E-SYN-V9')[0] || [])[0] === 'RECUE', a5e.s + ' ' + a5e.t.slice(0, 120));
+    qJ0("UPDATE t_parameters SET str_VALUE = '0' WHERE str_KEY = 'KEY_SYNCHRO_AGE_MAX_HEURES'");
 
     /* 6. retour fournisseur */
     const ret = { lgBONLIVRAISONID: BL, strCOMMENTAIRE: 'E2E SYN', strREPONSEFRS: '', items: [{ produitId: BLPROD, intNUMBERRETURN: 1, lgMOTIFRETOUR: '' }] };

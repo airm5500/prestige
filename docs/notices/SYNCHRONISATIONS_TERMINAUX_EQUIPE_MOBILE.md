@@ -47,7 +47,7 @@ synchronisation dans le suivi (aucun autre effet).
 | Même officine | comme avant | réponse habituelle de la route | retirer de la file si `success` |
 | Renvoi d'une clé déjà reçue | comme avant | la première réponse (`X-Client-Ref`) | retirer de la file |
 | **Autre officine** | **409** | `{"success": false, "code": "AUTRE_OFFICINE", "garder": true, "msg", "msgAppli", "synchronisation": true}` | **garder l'opération** ; afficher `msgAppli` ; ne pas relancer à ce serveur ; la renvoyer quand le téléphone est connecté à l'officine dont l'identifiant est `X-Officine` |
-| **Trop ancienne** (si l'officine a réglé un âge maximal) | **409** | `{"success": false, "code": "TROP_ANCIENNE", "garder": false, "msg", "msgAppli", "synchronisation": true}` | sortir l'opération de la file, la montrer à l'utilisateur comme « non enregistrée, à reprendre à la main » |
+| **Trop ancienne** (plus vieille que l'âge maximal de l'officine : 72 h par défaut, réglable, 0 = aucune limite) | **409** | `{"success": false, "code": "TROP_ANCIENNE", "garder": false, "msg", "msgAppli", "synchronisation": true}` | sortir l'opération de la file, la montrer à l'utilisateur comme « non enregistrée, à reprendre à la main » |
 | `X-Officine` mal formé (autre chose que lettres, chiffres, tiret ; 40 au plus) | 409 | `AUTRE_OFFICINE` | même conduite : le serveur ne peut pas prouver que c'est la même officine |
 | Heure du serveur fausse | 423 | `horlogeBloquee` (inchangé) | garder, renvoyer plus tard |
 
@@ -91,3 +91,7 @@ Menu « Synchronisations des terminaux » (MENU PHARMACIEN) :
 3. Une opération refusée `AUTRE_OFFICINE` peut-elle rester en file pendant des jours sans bloquer les suivantes ?
 4. L'heure de saisie est-elle gardée dans la file ? Sinon, `X-Saisie-Le` ne peut pas être envoyé, et la limite d'âge
    ne s'applique pas.
+5. La file se vide-t-elle **toute seule au retour du réseau**, ou l'utilisateur doit-il la lancer ? Le serveur
+   n'attend aucune validation : il enregistre chaque envoi dès réception. Souhait de l'officine : envoi automatique
+   dès que la connexion revient, sans action de l'utilisateur, avec le nombre d'opérations en attente visible et les
+   refus montrés (`msgAppli`).

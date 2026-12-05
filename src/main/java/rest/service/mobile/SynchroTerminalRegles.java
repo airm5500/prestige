@@ -39,6 +39,12 @@ public final class SynchroTerminalRegles {
     /** Statut HTTP des deux refus propres aux synchronisations. */
     public static final int STATUT_REFUS = 409;
 
+    /**
+     * Age maximal par defaut (demande du 05/12) : 72 h couvrent une fin de semaine, un pont ou une coupure d'un jour.
+     * Valeur livree par V8.3.0 et reprise quand le parametre est absent ou illisible.
+     */
+    public static final int AGE_MAX_DEFAUT_HEURES = 72;
+
     private static final Pattern OFFICINE = Pattern.compile("[A-Za-z0-9-]{1,40}");
     private static final Pattern APPAREIL = Pattern.compile("[0-9a-fA-F]{12,64}");
     private static final Pattern CODE = Pattern.compile("[A-Za-z0-9_]{1,30}");
@@ -81,6 +87,22 @@ public final class SynchroTerminalRegles {
             return LocalDateTime.parse(s).withNano(0);
         } catch (DateTimeParseException | NumberFormatException e) {
             return null;
+        }
+    }
+
+    /**
+     * Valeur de KEY_SYNCHRO_AGE_MAX_HEURES : un entier positif ou nul est pris tel quel (0 = aucune limite, regle
+     * expres) ; absent, vide, illisible ou negatif : {@link #AGE_MAX_DEFAUT_HEURES}.
+     */
+    public static int ageMax(String valeur) {
+        if (valeur == null || valeur.trim().isEmpty()) {
+            return AGE_MAX_DEFAUT_HEURES;
+        }
+        try {
+            int n = Integer.parseInt(valeur.trim());
+            return n >= 0 ? n : AGE_MAX_DEFAUT_HEURES;
+        } catch (NumberFormatException e) {
+            return AGE_MAX_DEFAUT_HEURES;
         }
     }
 
