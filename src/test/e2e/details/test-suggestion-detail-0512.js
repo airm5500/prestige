@@ -94,10 +94,14 @@ function baseEmplacement() {
   }
   const majFiche = (id, set) => exec('UPDATE t_famille SET ' + set + " WHERE lg_FAMILLE_ID = '" + id + "';");
   const majStock = (id, v) => exec('UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = ' + v + ', int_NUMBER = ' + v + " WHERE lg_FAMILLE_ID = '" + id + "';");
+  const ignores = [];
   function remettre() {
     for (const id of TOUS) {
       const v = sauve[id];
-      if (!/^(NULL|-?[0-9]+)$/.test(v.seuil) || !/^(NULL|-?[0-9]+)$/.test(v.nb) || !/^[a-z]+$/.test(v.statut) || !/^-?[0-9]+$/.test(v.dispo) || !/^-?[0-9]+$/.test(v.nombre)) { continue; }
+      if (!/^(NULL|-?[0-9]+)$/.test(v.seuil) || !/^(NULL|-?[0-9]+)$/.test(v.nb) || !/^[a-z]+$/.test(v.statut) || !/^-?[0-9]+$/.test(v.dispo) || !/^-?[0-9]+$/.test(v.nombre)) {
+        ignores.push(id + ' ' + JSON.stringify(v)); /* sauvegarde illisible : signale au nettoyage, jamais tu */
+        continue;
+      }
       exec('UPDATE t_famille SET int_SEUILDETAIL = ' + v.seuil + ', int_NUMBERDETAIL = ' + v.nb + ", str_STATUT = '" + v.statut + "' WHERE lg_FAMILLE_ID = '" + id + "'"
         + ' AND (int_SEUILDETAIL <=> ' + v.seuil + ' AND int_NUMBERDETAIL <=> ' + v.nb + " AND str_STATUT = '" + v.statut + "') = 0;"
         + ' UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = ' + v.dispo + ', int_NUMBER = ' + v.nombre + " WHERE lg_FAMILLE_ID = '" + id + "'"
@@ -314,7 +318,8 @@ function baseEmplacement() {
     await sess.b.close();
     remettre();
     ok('Nettoyage : fiches et stocks remis à l\'identique, traces de fiche du test retirées', fiches() === fichesAvant && stocks() === stocksAvant
-      && q('SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(TOUS) + " AND dt_CREATED >= '" + DEBUT + "'") === '0', fiches() === fichesAvant ? '' : 'fiches différentes');
+      && q('SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(TOUS) + " AND dt_CREATED >= '" + DEBUT + "'") === '0', (fiches() === fichesAvant ? '' : 'fiches différentes : ' + fiches().split('#').filter((l) => !fichesAvant.split('#').includes(l)).join(' ; ')
+      + ' / avant : ' + fichesAvant.split('#').filter((l) => !fiches().split('#').includes(l)).join(' ; ')) + (ignores.length ? ' / non remis : ' + ignores.join(' ; ') : ''));
     A.bilan();
   }
 })();

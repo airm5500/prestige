@@ -379,8 +379,14 @@ public class DeconditionServiceImpl implements DeconditionService {
             child = createDecondtionne(oTFamilleChild, (quantity * qtyDetail), user);
             mouvementProduitService.saveMvtProduit(p.getLgDECONDITIONNEMENTID(), Constant.DECONDTIONNEMENT_NEGATIF,
                     oTFamilleParent, user, oEmplacement, quantity, stockInit, stockInit - quantity, 0);
+            /*
+             * D3 (decision du 05/12, option 2) : le mouvement du detail porte les unites entrees (boites x contenance),
+             * comme le deconditionnement automatique a la vente ; il portait le nombre de boites, et le suivi des
+             * mouvements affichait alors une entree qui ne valait pas la variation du stock. Les mouvements deja ecrits
+             * ne changent pas.
+             */
             mouvementProduitService.saveMvtProduit(child.getLgDECONDITIONNEMENTID(), Constant.DECONDTIONNEMENT_POSITIF,
-                    oTFamilleChild, user, oEmplacement, quantity, stockInitDetail,
+                    oTFamilleChild, user, oEmplacement, quantity * qtyDetail, stockInitDetail,
                     stockInitDetail + (quantity * qtyDetail), 0);
             String desc = "Déconditionnement du produit " + oTFamilleParent.getIntCIP() + " "
                     + oTFamilleParent.getStrNAME() + " nombre de boîtes = " + quantity + " nombre de détails ="

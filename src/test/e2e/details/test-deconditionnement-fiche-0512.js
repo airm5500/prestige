@@ -12,7 +12,10 @@
  *  6. D4, deux envois simultanes sur une boite qui n'en permet qu'un : un succes, un refus avec sa cause (jamais 500
  *     ni reponse vide), stock jamais negatif ;
  *  7. D4, meme cle envoyee deux fois : une seule operation, la seconde reponse rend la premiere (rejoue) ;
- *  8. aucune erreur JavaScript ; nettoyage : tout remis a l'identique.
+ *  8. D3 (option 2, 05/12) : ecran « Suivi mouvement article », ligne et detail du jour, pour la boite et le detail de
+ *     N (3 boites) et de R (2 boites) : « Qté.Décon » = variation reelle du stock en base (detail : unites, boite :
+ *     boites) et stock de debut + entrees - sorties = stock de fin ; avant : le detail affichait des boites ;
+ *  9. aucune erreur JavaScript ; nettoyage : tout remis a l'identique.
  * Lancement seul : node src/test/e2e/details/test-deconditionnement-fiche-0512.js
  */
 const C = require('../prix-reference/commun');
@@ -210,7 +213,55 @@ const [N, D1, D2, Z, W, K, R] = P;
     ok('7. D4 : même clé envoyée deux fois : une seule opération, la seconde réponse rend la première (rejoue)', ec.length === 0 && js[0] && js[0].success === true && js[1] && js[1].success === true && js[1].rejoue === true
       && js[1].stockBoiteApres === js[0].stockBoiteApres && js[1].stockDetailApres === js[0].stockDetailApres, ec.join(' ; ') + ' / ' + rs[0].texte.slice(0, 100) + ' | ' + rs2[0].texte.slice(0, 100));
 
-    ok('8. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+    /* ---- 8. D3 : rapprochement avec « Suivi mouvement article » (ecran = base = variation du stock) ---- */
+    await C.ouvrirEcran(p, 'monitoringproduct');
+    await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('monitoringproduct gridpanel')[0]; return g && !g.getStore().isLoading(); }, null, { timeout: 60000 });
+    const ENTREES = ['qtyEntree', 'qtyAjust', 'qtyDeconEntrant', 'qtyAnnulation', 'qtyRetourDepot'];
+    const SORTIES = ['qtyVente', 'qtyRetour', 'qtyPerime', 'qtyAjustSortie', 'qtyDecondSortant'];
+    for (const [x, k] of [[N, 3], [R, 2]]) {
+      for (const [role, id, cipP, type, champ, attenduU] of [['détail', x.d, x.dcip, '05', 'qtyDeconEntrant', k * x.c], ['boîte', x.b, x.bcip, '06', 'qtyDecondSortant', k]]) {
+        /* base : variation reelle du stock portee par les mouvements de deconditionnement du jour */
+        const base = C.q("SELECT CONCAT_WS('|', IFNULL(SUM(ABS(qteFinale - qteDebut)), 0), IFNULL(SUM(qteMvt), 0)) FROM hmvtproduit WHERE lg_FAMILLE_ID = '" + id
+          + "' AND mvtdate = CURDATE() AND typeMvt = '" + type + "' AND lg_EMPLACEMENT_ID = '1'").split('|').map(Number);
+        const avantTest = Number(C.q("SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID = '" + id + "' AND mvtdate = CURDATE() AND createdAt < '" + D.DEBUT + "'"));
+        await C.vues.saisir(p, 'monitoringproduct #query', cipP);
+        await C.vues.cliquer(p, 'monitoringproduct #rechercher');
+        await p.waitForTimeout(800);
+        await p.waitForFunction(() => !Ext.ComponentQuery.query('monitoringproduct gridpanel')[0].getStore().isLoading(), null, { timeout: 30000 });
+        const ligne = await p.evaluate((pid) => { const st = Ext.ComponentQuery.query('monitoringproduct gridpanel')[0].getStore();
+          const r = st.findRecord('produitId', pid, 0, false, true, true); return r ? { rang: st.indexOf(r), entree: r.get('qtyDeconEntrant'), sortie: r.get('qtyDecondSortant') } : null; }, id);
+        const lu = ligne ? (champ === 'qtyDeconEntrant' ? ligne.entree : ligne.sortie) : null;
+        ok('8. D3 : Suivi, ligne ' + role + ' ' + cipP + ' : « Qté.Décon » = ' + attenduU + ' (variation du stock en base ' + base[0] + ', mouvements ' + base[1] + ')',
+          lu === base[0] && base[0] === base[1] && (avantTest > 0 || base[0] === attenduU), JSON.stringify(ligne) + ' base ' + base.join('/') + ' avant test ' + avantTest);
+        if (!ligne) { continue; }
+        const vue = await p.evaluate(() => Ext.ComponentQuery.query('monitoringproduct gridpanel')[0].getView().getId());
+        await p.locator('#' + vue + ' .x-grid-row').nth(ligne.rang).locator('img[data-qtip="Voir détail"]').click();
+        const jour = await p.waitForFunction((champs) => {
+          for (const w of Ext.ComponentQuery.query('window{isVisible()}')) {
+            for (const g of w.query('gridpanel')) {
+              const st = g.getStore();
+              if (st && !st.isLoading() && st.getCount() && ('dateOp' in st.getAt(0).data)) {
+                const d = new Date(), z = (n) => String(n).padStart(2, '0'), auj = z(d.getDate()) + '/' + z(d.getMonth() + 1) + '/' + d.getFullYear();
+                const r = st.findRecord('dateOp', auj, 0, false, true, true);
+                if (!r) { return { absent: auj }; }
+                const o = { init: r.get('stockInit'), fin: r.get('stockFinal'), inv: r.get('qtyInv') || 0, fenetre: w.getId() };
+                champs.forEach((c) => { o[c] = r.get(c) || 0; });
+                return o;
+              }
+            }
+          }
+          return false;
+        }, ENTREES.concat(SORTIES), { timeout: 30000, polling: 500 }).then((h) => h.jsonValue()).catch(() => null);
+        const somme = (cs) => cs.reduce((a, c) => a + (jour ? jour[c] : 0), 0);
+        const stockBase = Number(C.q("SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "' AND lg_EMPLACEMENT_ID = '1'"));
+        ok('8. D3 : Suivi, détail du jour ' + role + ' ' + cipP + ' : « Qté.Décon » = base, début + entrées − sorties = fin = stock en base',
+          jour && jour[champ] === base[0] && (jour.inv !== 0 || avantTest > 0 || jour.init + somme(ENTREES) - somme(SORTIES) === jour.fin) && jour.fin === stockBase,
+          JSON.stringify(jour) + ' base ' + base.join('/') + ' stock ' + stockBase);
+        if (jour && jour.fenetre) { await p.click('#' + jour.fenetre + ' .x-tool-close').catch(() => {}); await p.waitForTimeout(300); }
+      }
+    }
+
+    ok('9. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (err) {
     ok('Déroulement sans exception', false, err.stack);
   } finally {

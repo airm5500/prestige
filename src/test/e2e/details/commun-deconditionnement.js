@@ -123,12 +123,14 @@ function releve(x) {
   return { sb: Number(r[0]), sd: Number(r[1]), nb: Number(r[2]), nd: Number(r[3]), decoB: r[4], decoD: r[5], hB: r[6], hD: r[7], mvtB: Number(r[8]), mvtD: Number(r[9]), journal: Number(r[10]), sugg: Number(r[11]), ops };
 }
 
-/** Traces attendues d'un deconditionnement reussi de k boites (aucun autre ecrit). */
+/** Traces attendues d'un deconditionnement reussi de k boites (aucun autre ecrit).
+ * D3 (decision du 05/12, option 2) : le mouvement 05 du detail porte les unites (k x contenance), comme le
+ * deconditionnement automatique a la vente ; il portait le nombre de boites. Les mouvements passes ne changent pas. */
 function attendu(x, av, k, source) {
   const u = k * x.c;
   const plus = (a, s) => (a ? a + ',' + s : s);
   return { sb: av.sb - k, sd: av.sd + u, nb: av.sb - k, nd: av.sd + u, decoB: plus(av.decoB, String(k)), decoD: plus(av.decoD, String(u)),
-    hB: plus(av.hB, '06/' + k + '/' + av.sb + '/' + (av.sb - k) + '/1'), hD: plus(av.hD, '05/' + k + '/' + av.sd + '/' + (av.sd + u) + '/1'),
+    hB: plus(av.hB, '06/' + k + '/' + av.sb + '/' + (av.sb - k) + '/1'), hD: plus(av.hD, '05/' + u + '/' + av.sd + '/' + (av.sd + u) + '/1'),
     mvtB: av.mvtB + k, mvtD: av.mvtD + u, journal: av.journal + 1, sugg: av.sugg,
     ops: plus(av.ops === 'table absente' ? '' : av.ops, [source, k, x.c, u, av.sb, av.sb - k, av.sd, av.sd + u, '1'].join('/')) };
 }
