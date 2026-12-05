@@ -59,6 +59,10 @@ public class DetailsRessource {
     private rest.service.impl.details.CreateurMassifDetail createurMassif;
     @EJB
     private rest.service.impl.details.SuggestionDetail suggestionDetail;
+    @EJB
+    private rest.service.impl.details.DeconditionnementSuggestion deconditionnementSuggestion;
+    @EJB
+    private rest.service.DeconditionService deconditionService;
 
     private TUser utilisateur() {
         return (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
@@ -365,6 +369,50 @@ public class DetailsRessource {
                     .build();
         }
         return Response.ok().entity(suggestionDetail.page(u, filtre, rech, start, limit).toString()).build();
+    }
+
+    /**
+     * Gestion des details, lot 5 (05/12/2026) : deconditionner une ligne de l'onglet « Suggestion détail » ({cle,
+     * detailId, boites, stockBoiteVu, stockDetailVu}). Reponse : {success, msg, stocks avant et apres} ; un refus porte
+     * sa cause ; la meme cle rend l'operation deja faite (rejoue = true). Aucun droit propre (Q7).
+     */
+    @POST
+    @Path("suggestions/deconditionner")
+    public Response deconditionnerSuggestion(String corps) {
+        TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Veuillez vous connecter").toString())
+                    .build();
+        }
+        JSONObject o = lireCorps(corps);
+        if (o == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        String cle = o.optString("cle", null);
+        JSONObject r;
+        try {
+            r = deconditionnementSuggestion.deconditionner(u, cle, o.optString("detailId", null),
+                    rest.service.impl.details.CreateurMassifDetail.entier(o, "boites"),
+                    rest.service.impl.details.CreateurMassifDetail.entier(o, "stockBoiteVu"),
+                    rest.service.impl.details.CreateurMassifDetail.entier(o, "stockDetailVu"));
+        } catch (rest.service.impl.details.DeconditionnementRefuse e) {
+            JSONObject deja = deconditionService.operation(cle);
+            r = deja != null ? deja.put("rejoue", true)
+                    : new JSONObject().put("success", false).put("msg", e.getMessage());
+        } catch (Exception e) {
+            JSONObject deja = deconditionService.operation(cle);
+            if (deja != null) {
+                r = deja.put("rejoue", true);
+            } else {
+                java.util.logging.Logger.getLogger(DetailsRessource.class.getName()).log(java.util.logging.Level.SEVERE,
+                        "deconditionnement depuis les suggestions", e);
+                r = new JSONObject().put("success", false).put("msg",
+                        "L'opération a échoué : rien n'a été déconditionné. Réessayez.");
+            }
+        }
+        return Response.ok().entity(r.toString()).build();
     }
 
     /** L'onglet n'est affiche qu'avec le droit. */

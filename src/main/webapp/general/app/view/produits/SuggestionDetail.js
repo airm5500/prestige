@@ -9,7 +9,10 @@
  *    (SuggestionDeconditionnement), affiche tel quel ;
  *  - deux listes : « Suggestions » (a deconditionner, boites insuffisantes, aucune boite) et « Anomalies » (lien,
  *    contenance ou stock incoherents, jamais masques) ;
- *  - aucun bouton d'action ici : le deconditionnement depuis la ligne vient au lot 5.
+ *  - lot 5 (05/12) : une icone par ligne (Q4) deconditionne les boites proposees. Premier clic : « 2 boîtes → +20 u ? »
+ *    a la place de l'icone (PrestigeConfirmation, aucune fenetre) ; second clic : l'operation, avec une cle
+ *    d'idempotence (double clic, relance : une seule operation). Le serveur reverifie tout sous verrou et refuse en
+ *    clair si la ligne a change ; le resultat (ou le refus) s'affiche au-dessus de la liste, qui est recalculee.
  */
 Ext.define('testextjs.view.produits.SuggestionDetail', {
     extend: 'Ext.panel.Panel',
@@ -85,6 +88,13 @@ Ext.define('testextjs.view.produits.SuggestionDetail', {
                 '->',
                 {xtype: 'tbtext', itemId: 'sgEmplacement', text: ''}
             ],
+            dockedItems: [{
+                    xtype: 'toolbar', dock: 'top', itemId: 'sgBandeau', hidden: true,
+                    items: [{xtype: 'tbtext', itemId: 'sgResultat', text: ''}, '->',
+                        {xtype: 'button', text: '✕', tooltip: 'Masquer', handler: function (b) {
+                                b.up('toolbar').hide();
+                            }}]
+                }],
             items: [{
                     xtype: 'grid',
                     itemId: 'sgGrille',
@@ -102,6 +112,15 @@ Ext.define('testextjs.view.produits.SuggestionDetail', {
                        completes dans l'info-bulle, libelle court dans la cellule. */
                     /* pas de tri ni de menu : la liste est paginee par le serveur, trier la seule page affichee
                        tromperait ; l'ordre est celui du serveur (a deconditionner, insuffisantes, aucune boite) */
+                    listeners: {
+                        /* l'icone de la ligne : premier clic, confirmation dans l'icone ; second clic, l'operation */
+                        cellclick: function (view, td, ci, r, tr, ri, e) {
+                            var cible = e.getTarget('.sg-deco');
+                            if (cible) {
+                                me.armer(r, cible);
+                            }
+                        }
+                    },
                     columns: {defaults: {sortable: false, menuDisabled: true}, items: [
                         {header: 'CIP boîte', dataIndex: 'cipBoite', width: 82},
                         {header: 'Désignation boîte', dataIndex: 'nomBoite', flex: 2, renderer: me.texte},
@@ -131,6 +150,17 @@ Ext.define('testextjs.view.produits.SuggestionDetail', {
                                 }
                                 meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(v)) + '"';
                                 return Ext.String.htmlEncode(me.self.alerteCourte(r.get('etat'), v));
+                            }},
+                        /* sans dataIndex : la colonne ne double pas « Boîtes prop. » (lectures et exports par champ) */
+                        {header: '', itemId: 'sgAction', width: 40, align: 'center',
+                            tooltip: 'Déconditionner les boîtes proposées', renderer: function (x, meta, r) {
+                                var v = r.get('proposees');
+                                if (!me.self.deconditionnable(r.get('etat'), v)) {
+                                    return '';
+                                }
+                                return '<img class="sg-deco" src="resources/images/icons/fam/cut.png" role="button" alt="Déconditionner"'
+                                        + ' style="cursor:pointer;vertical-align:middle" data-qtip="'
+                                        + Ext.String.htmlEncode('Déconditionner ' + me.self.libelle(v, r.get('unites'))) + '">';
                             }}
                     ]},
                     bbar: {
@@ -168,6 +198,13 @@ Ext.define('testextjs.view.produits.SuggestionDetail', {
     },
 
     statics: {
+        /** Une ligne a une icone : a deconditionner ou boites insuffisantes, avec au moins une boite proposee. */
+        deconditionnable: function (etat, proposees) {
+            return (etat === 'A_DECONDITIONNER' || etat === 'BOITES_INSUFFISANTES') && proposees > 0;
+        },
+        libelle: function (boites, unites) {
+            return boites + ' boîte' + (boites > 1 ? 's' : '') + ' → +' + unites + ' u';
+        },
         /** Libelle court de la cellule ; le message entier est dans l'info-bulle. */
         alerteCourte: function (etat, v) {
             if (etat === 'BOITES_INSUFFISANTES') {
@@ -185,6 +222,58 @@ Ext.define('testextjs.view.produits.SuggestionDetail', {
             meta.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(v)) + '"';
         }
         return Ext.String.htmlEncode(v || '');
+    },
+
+    /** Premier clic sur l'icone : la confirmation s'affiche a sa place ; le second clic deconditionne. */
+    armer: function (r, cible) {
+        var me = this;
+        if (me.enCours || !window.PrestigeConfirmation) {
+            return;
+        }
+        PrestigeConfirmation.icone(cible, me.self.libelle(r.get('proposees'), r.get('unites')) + ' ?', function () {
+            me.deconditionner(r);
+        });
+    },
+
+    deconditionner: function (r) {
+        var me = this;
+        if (me.enCours) {
+            return;
+        }
+        me.enCours = true;
+        /* une cle par ligne affichee : un second envoi de la meme ligne rend l'operation deja faite */
+        if (!r.cleOperation) {
+            r.cleOperation = 'sgd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+        }
+        var nom = r.get('cipDetail') + ' ' + r.get('nomDetail');
+        me.setLoading('Déconditionnement…');
+        Ext.Ajax.request({
+            method: 'POST',
+            url: '../api/v1/details/suggestions/deconditionner',
+            headers: {'Content-Type': 'application/json'},
+            jsonData: {cle: r.cleOperation, detailId: r.get('detailId'), boites: r.get('proposees'),
+                stockBoiteVu: r.get('stockBoite'), stockDetailVu: r.get('stockDetail')},
+            callback: function (o, ok, rep) {
+                me.setLoading(false);
+                me.enCours = false;
+                var j = Ext.JSON.decode((rep && rep.responseText) || '{}', true) || {};
+                if (j.success === true) {
+                    me.bandeau(true, '✔ ' + nom + ' : ' + me.self.libelle(j.boites, j.unites) + ' ; stock boîte '
+                            + j.stockBoiteAvant + ' → ' + j.stockBoiteApres + ', stock détail ' + j.stockDetailAvant
+                            + ' → ' + j.stockDetailApres + (j.rejoue ? ' (opération déjà faite, rien de plus).' : '.'));
+                } else {
+                    me.bandeau(false, '⛔ ' + nom + ' : ' + (j.msg || ('L\'opération a échoué (' + (rep ? rep.status : '') + ') : rien n\'a été déconditionné.')));
+                }
+                me.store.load();
+            }
+        });
+    },
+
+    bandeau: function (succes, texte) {
+        var b = this.down('#sgBandeau');
+        this.down('#sgResultat').setText('<span style="font-weight:bold;color:' + (succes ? '#1e7e34' : '#c0392b') + '">'
+                + Ext.String.htmlEncode(texte) + '</span>');
+        b.show();
     },
 
     choisir: function (filtre) {

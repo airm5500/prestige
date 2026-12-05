@@ -198,7 +198,7 @@ public class CreateurMassifDetail {
      * Entier lu tel quel : absent, vide ou null donne null ; une valeur non entiere (decimale, texte, hors des bornes
      * d'un int) donne Integer.MIN_VALUE, que les controles refusent.
      */
-    static Integer entier(JSONObject o, String cle) {
+    public static Integer entier(JSONObject o, String cle) {
         if (!o.has(cle) || o.isNull(cle)) {
             return null;
         }

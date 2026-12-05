@@ -58,7 +58,33 @@ public class DeconditionRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        deconditionService.deconditionner(params, tu);
-        return Response.ok().build();
+        return Response.ok().entity(executer(deconditionService, params, tu).toString()).build();
+    }
+
+    /**
+     * Gestion des details, lot 5 : resultat en JSON ({success, msg, stocks avant et apres}). D1, D2 : un refus est
+     * rendu avec sa cause, plus jamais une reponse vide prise pour un succes. D4 : un echec avec une cle deja
+     * enregistree (double clic ou relance concurrente) rend l'operation faite par l'autre envoi. Partage avec l'onglet
+     * « Suggestion détail ».
+     */
+    public static JSONObject executer(DeconditionService service, DeconditionnementParamsDTO params, TUser tu) {
+        try {
+            return service.deconditionner(params, tu);
+        } catch (rest.service.impl.details.DeconditionnementRefuse e) {
+            JSONObject deja = service.operation(params.getCle());
+            if (deja != null) {
+                return deja.put("rejoue", true);
+            }
+            return new JSONObject().put("success", false).put("msg", e.getMessage());
+        } catch (Exception e) {
+            JSONObject deja = service.operation(params.getCle());
+            if (deja != null) {
+                return deja.put("rejoue", true);
+            }
+            java.util.logging.Logger.getLogger(DeconditionRessource.class.getName()).log(java.util.logging.Level.SEVERE,
+                    "deconditionnement", e);
+            return new JSONObject().put("success", false).put("msg",
+                    "L'opération a échoué : rien n'a été déconditionné. Réessayez.");
+        }
     }
 }

@@ -226,6 +226,16 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
     },
     onbtnsave: function (button) {
         const win = button.up('window');
+        /* Lot 5 (05/12/2026), D4 : un seul envoi a la fois, et une cle par fenetre : un double clic ou une relance ne
+           deconditionne qu'une fois (le serveur rend l'operation deja faite). */
+        if (win.envoiEnCours) {
+            return;
+        }
+        win.envoiEnCours = true;
+        button.disable();
+        if (!win.cleOperation) {
+            win.cleOperation = 'deco-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+        }
 
         testextjs.app.getController('App').ShowWaitingProcess();
 
@@ -235,12 +245,21 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
             url: '../api/v1/decondition/deconditionner',
             params: Ext.JSON.encode({
                 'produitId': ref,
-                'quantity': Ext.getCmp('int_NUMBER_AVAILABLE').getValue()
+                'quantity': Ext.getCmp('int_NUMBER_AVAILABLE').getValue(),
+                'cle': win.cleOperation
             }),
             success: function (response, options) {
                 testextjs.app.getController('App').StopWaitingProcess();
+                win.envoiEnCours = false;
+                /* D1, D2 : un refus porte sa cause, il n'est plus annonce comme un succes */
+                var rep = Ext.JSON.decode(response.responseText || '{}', true) || {};
+                if (rep.success !== true) {
+                    button.enable();
+                    Ext.MessageBox.alert('Message', Ext.String.htmlEncode(rep.msg || "L'opération a échoué : rien n'a été déconditionné."));
+                    return;
+                }
                  win.close();
-                Ext.MessageBox.alert('Message', 'Le produit a été détaillé');
+                Ext.MessageBox.alert('Message', 'Le produit a été détaillé : ' + rep.boites + ' boîte(s) → +' + rep.unites + ' unité(s).');
                 if (type === "famillemanager") {
                     Me_Workflow = Oview;
                     Me_Workflow.onRechClick();
@@ -253,6 +272,8 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
             },
             failure: function (response, options) {
                 testextjs.app.getController('App').StopWaitingProcess();
+                win.envoiEnCours = false;
+                button.enable();
                 Ext.Msg.alert("Message", "L'opération a échoué " + response.status);
             }
 

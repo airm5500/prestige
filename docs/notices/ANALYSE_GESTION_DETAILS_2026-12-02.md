@@ -213,7 +213,7 @@ Ces décisions priment sur les propositions du tableau 4.2.
 | Q3 | **Tout ou rien**, relance possible par la même clé, **et on doit savoir ce qui a bloqué** | Contrôle complet avant toute écriture : la réponse donne, ligne par ligne (CIP, désignation), la cause du refus. Si un incident survient pendant la création, la transaction est annulée ; l'échec est alors enregistré dans l'historique du lot par une transaction séparée (`REQUIRES_NEW`), avec la ligne et le message en cause. L'écran le montre sur la ligne fautive ; les autres lignes restent « non créées, bloquées par la ligne X ». Test : une ligne qui échoue en cours de lot → zéro fiche créée, lot « échec » relu avec la bonne ligne et la bonne cause |
 | Q4 | **Un bouton par ligne** dans « Suggestion détail » | Lot 5 tel que décrit ; la sélection multiple reste pour plus tard |
 | Q6 | **Durcir aussi la création individuelle** | Contenance > 1 (écran et serveur), CIP « D » libre vérifié côté serveur, règle du PAF de Q1, droit de création (dès que Q7 est tranché). C'est un changement visible de la fiche article : test de non-régression du parcours `CREER_DETAIL` avant et après, et test qui échoue d'abord pour chaque contrôle ajouté |
-| Q11 | **Corriger les défauts du déconditionnement existant** | D1 (succès affiché à tort), D2 (contenance 0 ou vide), D4 (double clic, relance) et D5 (droit) : chacun d'abord prouvé par un test qui échoue sur le chemin existant, puis corrigé dans `doDeconditionnementStock` (les deux écrans existants en profitent). D3 (quantité du mouvement détail en boîtes) **reste à trancher** : le corriger change l'historique et le suivi des mouvements |
+| Q11 | **Corriger les défauts du déconditionnement existant** | D1 (succès affiché à tort), D2 (contenance 0 ou vide), D4 (double clic, relance) et D5 (droit) : chacun d'abord prouvé par un test qui échoue sur le chemin existant, puis corrigé dans `doDeconditionnementStock` (les deux écrans existants en profitent). D3 (quantité du mouvement détail en boîtes) **reste à trancher** : le corriger change l'historique et le suivi des mouvements. **Fait au lot 5** (05/12) pour D1, D2 et D4 ; D5 laissé en l'état par Q7 |
 
 Décisions complémentaires du 04/12 :
 
@@ -478,6 +478,75 @@ Ce qui a été fait, et en quoi cela diffère du plan du lot 2 ci-dessous :
       après = seuil, alerte). 20/24 sur l'ancien WAR (B, J, K et le rapprochement), **24/24** sur le nouveau ;
     - non-régression : `test-createur-massif-0512` 34/34 ; suite unitaire 2 943 tests, 0 échec, 1 erreur
       d'environnement (`ChargementEtatJasperTest` : dossier temporaire verrouillé par Windows), 5/5 relancé seul.
+
+### Lot 5 : livré le 05/12 (branche `PRES-/gestion-details`)
+
+- **Défauts du déconditionnement existant (Q11), corrigés dans `doDeconditionnementStock`** : les deux chemins (fenêtre
+  de la fiche article et onglet « Suggestion détail ») en profitent. Les contrôles sont dans la classe pure
+  `ControleDeconditionnement`, appelés avant toute écriture ; un refus lève `DeconditionnementRefuse` (transaction
+  annulée) et porte sa cause en clair.
+  - **D1, confirmé** : 5 boîtes demandées pour 2 en stock, l'ancien code ne faisait rien et l'écran annonçait « Le
+    produit a été détaillé ». Désormais : « Stock de la boîte insuffisant : 2 disponible(s), 5 demandée(s). Rien n'a
+    été déconditionné. », la fenêtre reste ouverte et le bouton actif.
+  - **D2, confirmé** : contenance de la boîte à 0, l'ancien code sortait 2 boîtes et n'ajoutait aucune unité. Refus
+    « Contenance de la boîte invalide (0) : elle doit être supérieure à 1 », rien d'écrit.
+  - **Même famille, constaté au test** : 0 boîte écrivait des traces à 0, et −2 boîtes **rendait 2 boîtes et retirait
+    200 unités** (stock détail à −200). Refus « Nombre de boîtes invalide », rien d'écrit.
+  - **D4, confirmé** : deux envois simultanés sur une boîte qui n'en permettait qu'un donnaient une erreur 500 sans
+    message, et la même demande renvoyée faisait deux opérations. Désormais :
+    - les deux stocks sont verrouillés (`SELECT … FOR UPDATE`, boîte puis détail) jusqu'à la fin de la transaction, et
+      relus **sous verrou** : le second envoi lit le stock déjà diminué et reçoit « insuffisant » ;
+    - une clé d'idempotence (envoyée par l'écran, unique en base) : la même clé rend l'opération déjà faite
+      (`rejoue`), sans rien écrire ;
+    - le double clic sur « Enregistrer » était déjà arrêté par le masque d'attente ; le bouton est en plus désactivé
+      pendant l'envoi.
+  - **D5, non changé** : la décision Q7 du 04/12 exclut un droit propre au déconditionnement. Un appel direct fait
+    exactement ce que la fiche article permet à tout utilisateur connecté.
+  - **D3, non changé** (reste à trancher) : `hmvtproduit` du détail garde la quantité en boîtes.
+- **Trace des opérations** : table `t_deconditionnement_operation` (migration **V8.2.5**). Elle reçoit une ligne par
+  opération faite avec une clé : source (`fiche` ou `suggestion`), boîtes, contenance, unités, stocks avant et après,
+  emplacement, utilisateur, les deux `t_deconditionnement`. Elle est relue par `DeconditionService.operation` (réponse
+  rejouée) et par les tests de bilan.
+- **Réponse de `POST /api/v1/decondition/deconditionner`** : du JSON `{success, msg, boites, unites, stocks avant et
+  après}` au lieu d'une réponse vide. La fenêtre de la fiche affiche « Le produit a été détaillé : 3 boîte(s) → +24
+  unité(s). », ou le refus.
+- **Onglet « Suggestion détail » : une icône par ligne (Q4)** pour les lignes « à déconditionner » et « boîtes
+  insuffisantes » ; aucune icône sur « aucune boîte » ni dans les anomalies.
+  - Premier clic : « 2 boîtes → +10 u ? » s'affiche à la place de l'icône (`PrestigeConfirmation.icone`, aucune
+    fenêtre) ; second clic : l'opération. Un double clic ne vaut pas confirmation.
+  - `POST /api/v1/details/suggestions/deconditionner` `{cle, detailId, boites, stockBoiteVu, stockDetailVu}`
+    (`DeconditionnementSuggestion`) : stocks verrouillés, suggestion recalculée sur eux, refus en clair si la ligne a
+    changé depuis l'affichage (« Stock modifié depuis l'affichage (boîte 30 → 31, détail 1 → 1) »), si elle n'est plus
+    suggérée, si elle est en anomalie ou si le nombre de boîtes diffère de la proposition. Ensuite, le traitement commun
+    (mêmes mouvements, même valorisation que la fiche).
+  - Le résultat s'affiche dans un bandeau au-dessus de la liste (« ✔ 0000542D … : 2 boîtes → +10 u ; stock boîte 30 →
+    28, stock détail 2 → 12. », ou « ⛔ … » et la cause), puis la liste est recalculée.
+- **Tests**
+  - `ControleDeconditionnementCoherenceTest` : 50 000 cas (graine 20261205). Accepté si et seulement si toutes les
+    conditions sont réunies ; boîte après = avant − k, jamais négative ; détail après = avant + k × contenance ; unités
+    conservées (boîtes × contenance + détail, avant = après) ; refus toujours motivé ; cas de référence et débordement.
+    Il attrape la mutation « contrôle du stock retiré » (accepté à tort, cas 1).
+  - e2e `test-deconditionnement-fiche-0512.js` (fiche article, par les clics, plus deux cas de concurrence par la
+    page) : **2/13 sur l'ancien WAR** (D1, D2, 0 et −2 boîtes, 500 en concurrence, deux opérations pour une clé),
+    **13/13 sur le nouveau**. Bilan exact à chaque cas : stocks, 2 `t_deconditionnement`, `hmvtproduit` 06 / 05 sur
+    l'emplacement 1, mouvements du jour, journal, opération tracée ; un refus n'écrit rien.
+  - e2e `test-deconditionner-suggestion-0512.js` (onglet, par les clics, 1280×600) : **1/3 sur l'ancien WAR** (pas
+    d'icône), **22/22 sur le nouveau**. Il couvre la confirmation dans l'icône (rien d'envoyé au premier clic), le
+    bandeau en moins de 5 s, le bilan exact, le **rapprochement** bandeau = onglet « Historique des
+    déconditionnements » = « Liste des Produits détaillés » = base, les boîtes insuffisantes, le stock changé entre
+    l'affichage et la confirmation, les lignes sans icône, les doubles clics, la même clé envoyée deux fois en même
+    temps et deux clés en même temps, l'ergonomie à 1280×600.
+  - Aide commune `commun-deconditionnement.js` : choix des paires, sauvegarde et remise à l'identique (fiches,
+    stocks, mouvements et instantanés du jour, traces retirées), relevé et attendu du bilan.
+  - Non-régression, tests d'écran un à la fois : `test-suggestion-detail-0512` 24/24, `test-createur-massif-0512`
+    34/34, `test-creation-serie-0412` 33/33, `test-creation-detail-durcie-0412` 18/18, `test-seuil-detail-0412`
+    17/17, `test-ergonomie-lot3b` 21/21 ; suite unitaire 2 945 tests, 0 échec, 1 erreur d'environnement
+    (`ChargementEtatJasperTest`, dossier temporaire verrouillé), 5/5 relancé seul. Le premier passage de `test-suggestion-detail-0512` (17/24) a montré que la
+    colonne d'icônes portait le champ « proposées » et masquait la colonne « Boîtes prop. » à la lecture par champ :
+    corrigé (colonne sans champ), 24/24 ensuite.
+  - Incident de test (corrigé) : une connexion en échec, juste après un redéploiement, laissait les stocks préparés
+    sans remise. Ils ont été remis d'après le relevé fait avant l'essai, recoupé avec le dernier mouvement de chaque
+    produit ; les tests remettent maintenant les données même quand la connexion échoue.
 
 ### Lot 1 : plan initial (02/12)
 

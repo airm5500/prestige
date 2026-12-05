@@ -21,5 +21,12 @@ public interface DeconditionService {
 
     JSONObject deconditionnementVente(SalesParams params) throws JSONException;
 
-    void deconditionner(DeconditionnementParamsDTO paramsDTO, TUser user) throws Exception;
+    /**
+     * Deconditionnement de boites en detail, sur l'emplacement de l'utilisateur. Refus en clair
+     * ({@code DeconditionnementRefuse}) ; avec une cle deja connue, rend l'operation enregistree sans rien ecrire.
+     */
+    JSONObject deconditionner(DeconditionnementParamsDTO paramsDTO, TUser user) throws Exception;
+
+    /** Deconditionnement deja fait avec cette cle, relu en base ; null s'il n'existe pas. */
+    JSONObject operation(String cle);
 }
