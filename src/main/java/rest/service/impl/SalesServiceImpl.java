@@ -157,6 +157,9 @@ public class SalesServiceImpl implements SalesService {
     private FideliteService fideliteService;
     @EJB
     private TicketMonnaieService ticketMonnaieService;
+    /** Vente par kit (05/12/2026) : controles et trace des kits a la cloture, l'annulation et la modification. */
+    @EJB
+    private rest.service.kit.KitTraceService kitTraceService;
     @EJB
     private LectureGs1Service lectureGs1Service;
     @EJB
@@ -451,6 +454,9 @@ public class SalesServiceImpl implements SalesService {
 
         JSONObject resultat = annulerVente(ooTUser, preenregistrement);
         if (resultat.optBoolean("success", false)) {
+            // vente par kit : les kits vendus passent a ANNULE (qui, quand, vente d'annulation)
+            kitTraceService.annulerKits(preenregistrement.getLgPREENREGISTREMENTID(), ooTUser,
+                    resultat.optString("ref", null), false);
             // ticket intact : annule et contre-passe dans la meme transaction que l'annulation
             ticketMonnaieService.contrePasser(preenregistrement.getLgPREENREGISTREMENTID(), ooTUser);
             // lot 7 : les tickets utilises en reglement retrouvent leur montant
@@ -2020,7 +2026,8 @@ public class SalesServiceImpl implements SalesService {
     /** Vente qui redevient comptant : les lignes au prix public prennent la promotion en cours. */
     private void appliquerPromotions(TPreenregistrement tp) {
         for (TPreenregistrementDetail d : getItems(tp)) {
-            if (d.getPromotionProduitId() == null && d.getLgFAMILLEID().getIntPRICE() != null
+            if (d.getPromotionProduitId() == null && quantiteKitsDeLigne(d.getLgPREENREGISTREMENTDETAILID()) == 0
+                    && d.getLgFAMILLEID().getIntPRICE() != null
                     && d.getLgFAMILLEID().getIntPRICE().equals(d.getIntPRICEUNITAIR())
                     && promotionEnCours(d.getLgFAMILLEID()) != null) {
                 retarifierLigne(tp, d, true);
@@ -2080,7 +2087,7 @@ public class SalesServiceImpl implements SalesService {
     public Optional<TPreenregistrementDetail> findItemByProduitAndVente(String idVente, String idProduit) {
         try {
             TypedQuery<TPreenregistrementDetail> detail = this.getEm().createQuery(
-                    "SELECT o FROM TPreenregistrementDetail o WHERE o.lgFAMILLEID.lgFAMILLEID=?1 AND o.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID=?2 ",
+                    "SELECT o FROM TPreenregistrementDetail o WHERE o.lgFAMILLEID.lgFAMILLEID=?1 AND o.lgPREENREGISTREMENTID.lgPREENREGISTREMENTID=?2",
                     TPreenregistrementDetail.class);
             detail.setParameter(1, idProduit);
             detail.setParameter(2, idVente);
@@ -2228,6 +2235,16 @@ public class SalesServiceImpl implements SalesService {
             if (motifEtat != null) {
                 return json.put("success", false).put("msg", motifEtat);
             }
+            /*
+             * vente par kit : la ligne porte un kit, sa quantite ne descend pas sous la part du kit, son prix reste
+             * celui de la fiche
+             */
+            int partKits = quantiteKitsDeLigne(detail.getLgPREENREGISTREMENTDETAILID());
+            if (partKits > 0 && (!rest.service.kit.KitRegles.quantiteLigneAcceptee(params.getQte(), partKits)
+                    || (params.getItemPu() != null
+                            && detail.getIntPRICEUNITAIR().compareTo(params.getItemPu()) != 0))) {
+                return json.put("success", false).put("kit", true).put("msg", msgLigneKit(partKits));
+            }
             int intQUANTITYSERVEDOLD = detail.getIntQUANTITYSERVED();
             int oldPrice = detail.getIntPRICE();
             int montantTva = detail.getMontantTva();
@@ -2328,6 +2345,10 @@ public class SalesServiceImpl implements SalesService {
             }
             TPreenregistrementDetail detail = StringUtils.isBlank(itemId) ? null
                     : emg.find(TPreenregistrementDetail.class, itemId);
+            if (detail != null && quantiteKitsDeLigne(detail.getLgPREENREGISTREMENTDETAILID()) > 0) {
+                return json.put("success", false).put("msg",
+                        "Ligne d'un kit : le kit se règle entier, il ne passe" + " pas en partie au comptant.");
+            }
             if (detail == null || detail.getLgPREENREGISTREMENTID() == null) {
                 return json.put("success", false).put("msg",
                         "Ce produit n'est plus dans la vente : actualisez l'écran avant de continuer.");
@@ -2387,10 +2408,175 @@ public class SalesServiceImpl implements SalesService {
         if (tp == null) {
             return "Ce produit n'est plus rattaché à une vente : actualisez l'écran avant de continuer.";
         }
+        int partKits = quantiteKitsDeLigne(tpd.getLgPREENREGISTREMENTDETAILID());
+        if (partKits > 0) {
+            return msgLigneKit(partKits);
+        }
         if (venteEnCours(tp)) {
             return controlePreventePayee(tp.getLgPREENREGISTREMENTID());
         }
         return messageVenteNonModifiable(tp.getStrREF(), tp.getDtUPDATED(), tp.getStrSTATUT());
+    }
+
+    /** Vente par kit : une vente qui porte un kit ne passe pas en assurance (ni en depot). Motif, ou null. */
+    private String refusTypeAvecKit(TPreenregistrement tp, String typeVenteId) {
+        if (tp == null || rest.service.kit.KitRegles.typeVenteAutorise(typeVenteId)
+                || !kitTraceService.porteUnKit(tp.getLgPREENREGISTREMENTID())) {
+            return null;
+        }
+        return "Cette vente porte un kit : un kit se vend au comptant ou en carnet seulement, jamais en assurance."
+                + " Retirez le kit avant de changer le type de vente.";
+    }
+
+    /** Vente par kit : la ligne porte la part d'un ou plusieurs kits de la vente. */
+    static String msgLigneKit(int partKits) {
+        return "Ce produit fait partie d'un kit de la vente (" + partKits + " boîte" + (partKits > 1 ? "s" : "")
+                + ") : sa quantité ne descend pas sous cette part et son prix reste celui de la fiche."
+                + " Changez le nombre de kits, ou retirez le kit entier.";
+    }
+
+    /** Vente par kit : boites de la ligne portees par des kits de la vente (0 sans kit). */
+    private int quantiteKitsDeLigne(String detailId) {
+        if (StringUtils.isBlank(detailId)) {
+            return 0;
+        }
+        Number n = (Number) getEm().createNativeQuery(
+                "SELECT COALESCE(SUM(quantite), 0) FROM kit_vente_ligne" + " WHERE lg_PREENREGISTREMENT_DETAIL_ID = ?1")
+                .setParameter(1, detailId).getSingleResult();
+        return n.intValue();
+    }
+
+    /**
+     * Vente par kit : pose la part d'un kit pour un produit (composant x nombre de kits ; 0 : part retiree). La vente
+     * garde une seule ligne par produit : la ligne du produit est creee, augmentee, diminuee ou retiree d'autant, au
+     * prix de la fiche relu ici et sans promotion produit (le kit est l'offre) ; stock controle sur toute la ligne
+     * (memes regles qu'un produit ajoute). Motif du refus, ou null.
+     */
+    @Override
+    public String ecrireKit(String venteId, String kitVenteId, String produitId, int qteKit) {
+        EntityManager emg = getEm();
+        TPreenregistrement tp = emg.find(TPreenregistrement.class, venteId);
+        TFamille famille = emg.find(TFamille.class, produitId);
+        dal.KitVente kv = emg.find(dal.KitVente.class, kitVenteId);
+        if (tp == null || famille == null || kv == null) {
+            return "Cette vente, ce kit ou ce produit n'existe plus : actualisez l'écran de vente.";
+        }
+        if (qteKit < 0) {
+            return "La quantité doit être positive.";
+        }
+        List<dal.KitVenteLigne> parts = emg
+                .createQuery("SELECT l FROM KitVenteLigne l WHERE l.kitVente = ?1 AND l.produitId = ?2",
+                        dal.KitVenteLigne.class)
+                .setParameter(1, kv).setParameter(2, produitId).getResultList();
+        dal.KitVenteLigne part = parts.isEmpty() ? null : parts.get(0);
+        int ancienKit = part == null ? 0 : part.getQuantite();
+        TPreenregistrementDetail d = findItemByProduitAndVente(venteId, produitId).orElse(null);
+        int nouvelle = rest.service.kit.KitRegles.quantiteLigne(d == null ? 0 : d.getIntQUANTITY(), ancienKit, qteKit);
+        if (nouvelle > 0 && qteKit > ancienKit) {
+            TEmplacement emplacement = ContexteVenteDepot.emplacementDeVente(tp);
+            try {
+                JSONObject refus = new JSONObject();
+                if (refuserSansLigneDeStock(refus, produitId, emplacement)
+                        || refuserQuantiteDetailInvendable(refus, produitId, nouvelle, emplacement)) {
+                    return refus.optString("msg", "Stock insuffisant.");
+                }
+            } catch (JSONException e) {
+                return "Stock illisible pour " + famille.getStrNAME() + ".";
+            }
+            if (!forcerStock(nouvelle, produitId, emplacement)) {
+                return "Stock insuffisant pour « " + famille.getStrNAME() + " » (" + nouvelle
+                        + " boîtes demandées dans la vente) : impossible de forcer le stock, voir le gestionnaire.";
+            }
+        }
+        if (d == null) {
+            if (qteKit == 0) {
+                return null;
+            }
+            Integer pu = famille.getIntPRICE() == null ? 0 : famille.getIntPRICE();
+            d = addPreenregistrementItem(tp, famille, qteKit, qteKit, 0, pu, false);
+            emg.persist(d);
+        } else if (nouvelle <= 0) {
+            tp.setIntPRICE(tp.getIntPRICE() - d.getIntPRICE());
+            tp.setMontantTva(tp.getMontantTva() - d.getMontantTva());
+            if (Boolean.TRUE.equals(d.getBoolACCOUNT())) {
+                tp.setIntACCOUNT(tp.getIntACCOUNT() - d.getIntPRICE());
+            }
+            venteSuppressionService.logProduitSuppression(tp, d, this.sessionHelperService.getCurrentUser());
+            if (part != null) {
+                emg.remove(part);
+            }
+            emg.remove(d);
+            tp.setDtUPDATED(new Date());
+            emg.merge(tp);
+            return null;
+        } else {
+            if (d.getPromotionProduitId() != null
+                    || !java.util.Objects.equals(d.getIntPRICEUNITAIR(), famille.getIntPRICE())) {
+                retarifierLigne(tp, d, false);
+                nouvelle = rest.service.kit.KitRegles.quantiteLigne(d.getIntQUANTITY(), ancienKit, qteKit);
+            }
+            int ancienPrix = d.getIntPRICE();
+            int ancienneTva = d.getMontantTva();
+            int servie = d.getIntQUANTITYSERVED() == null ? d.getIntQUANTITY() : d.getIntQUANTITYSERVED();
+            d.setIntQUANTITY(nouvelle);
+            d.setIntQUANTITYSERVED(Math.max(0, Math.min(nouvelle, servie - ancienKit + qteKit)));
+            d.setIntAVOIR(nouvelle - d.getIntQUANTITYSERVED());
+            d.setIntAVOIRSERVED(d.getIntQUANTITYSERVED());
+            d.setBISAVOIR(d.getIntAVOIR() > 0);
+            d.setIntPRICE(d.getIntPRICEUNITAIR() * nouvelle);
+            d.setMontantTva(calculeTva(famille.getLgCODETVAID(), d.getIntPRICE()));
+            d.setDtUPDATED(new Date());
+            tp.setIntPRICE(tp.getIntPRICE() + d.getIntPRICE() - ancienPrix);
+            tp.setMontantTva(tp.getMontantTva() + d.getMontantTva() - ancienneTva);
+            if (Boolean.TRUE.equals(d.getBoolACCOUNT())) {
+                tp.setIntACCOUNT(tp.getIntACCOUNT() + d.getIntPRICE() - ancienPrix);
+            }
+            emg.merge(d);
+        }
+        if (qteKit == 0) {
+            if (part != null) {
+                emg.remove(part);
+            }
+        } else {
+            boolean nouvellePart = part == null;
+            if (nouvellePart) {
+                part = new dal.KitVenteLigne();
+                part.setKitVente(kv);
+                part.setProduitId(produitId);
+            }
+            part.setDetailId(d.getLgPREENREGISTREMENTDETAILID());
+            part.setQuantite(qteKit);
+            part.setPrixUnitaire(d.getIntPRICEUNITAIR() == null ? 0 : d.getIntPRICEUNITAIR());
+            if (nouvellePart) {
+                emg.persist(part);
+            }
+        }
+        tp.setDtUPDATED(new Date());
+        emg.merge(tp);
+        return null;
+    }
+
+    /**
+     * Vente par kit : vente creee par le scan d'un kit (createPreVente / createPreVenteVo, ligne du premier composant)
+     * : la ligne revient au prix de la fiche sans promotion et sa part est notee pour le kit.
+     */
+    @Override
+    public void rattacherPremiereLigneAuKit(String venteId, String kitVenteId, String produitId, int qteKit) {
+        TPreenregistrement tp = getEm().find(TPreenregistrement.class, venteId);
+        dal.KitVente kv = getEm().find(dal.KitVente.class, kitVenteId);
+        for (TPreenregistrementDetail d : getItems(tp)) {
+            if (produitId.equals(d.getLgFAMILLEID().getLgFAMILLEID())) {
+                retarifierLigne(tp, d, false);
+                dal.KitVenteLigne part = new dal.KitVenteLigne();
+                part.setKitVente(kv);
+                part.setProduitId(produitId);
+                part.setDetailId(d.getLgPREENREGISTREMENTDETAILID());
+                part.setQuantite(Math.min(qteKit, d.getIntQUANTITY()));
+                part.setPrixUnitaire(d.getIntPRICEUNITAIR() == null ? 0 : d.getIntPRICEUNITAIR());
+                getEm().persist(part);
+            }
+        }
+        getEm().merge(tp);
     }
 
     /**
@@ -2798,6 +2984,10 @@ public class SalesServiceImpl implements SalesService {
                 return json.put("success", false).put("msg", payee);
             }
             TPreenregistrement tp = emg.find(TPreenregistrement.class, salesParams.getVenteId());
+            String refusKit = refusTypeAvecKit(tp, salesParams.getTypeVenteId());
+            if (refusKit != null) {
+                return json.put("success", false).put("msg", refusKit);
+            }
 
             if (salesParams.getTypeVenteId().equals(Parameter.VENTE_COMPTANT)
                     && !tp.getLgTYPEVENTEID().getLgTYPEVENTEID().equals(Parameter.VENTE_COMPTANT)) {
@@ -3386,6 +3576,11 @@ public class SalesServiceImpl implements SalesService {
             if (refuserVenteDetailInvendable(json, tp, lstTPreenregistrementDetail)) {
                 return json;
             }
+            /* vente par kit : parametre, type (jamais assurance), kit actif et complet, controles par le serveur */
+            String refusKit = kitTraceService.refusCloture(tp, lstTPreenregistrementDetail);
+            if (refusKit != null) {
+                return json.put("success", false).put("msg", refusKit).put("codeError", 0);
+            }
             int montant = tp.getIntPRICE();
             if (diffAmount(montant, lstTPreenregistrementDetail)) {
                 json.put("success", false);
@@ -3503,6 +3698,8 @@ public class SalesServiceImpl implements SalesService {
                 }
                 TPreenregistrement venteAsupprimer = getEm().find(TPreenregistrement.class, tp.getLgPARENTID());
                 annulerVenteAnterieur(tp.getLgUSERID(), venteAsupprimer);
+                kitTraceService.annulerKits(venteAsupprimer.getLgPREENREGISTREMENTID(), tp.getLgUSERID(),
+                        tp.getLgPREENREGISTREMENTID(), true);
                 venteModifieeService.enregistrerModificationProduits(tp.getLgUSERID(), venteAsupprimer, tp);
                 /* plan du 08/11, point 18 : le motif de la modification est valide avec la nouvelle vente */
                 motifVenteService.validerModification(venteAsupprimer.getLgPREENREGISTREMENTID(),
@@ -3581,6 +3778,7 @@ public class SalesServiceImpl implements SalesService {
 
             carnetAsDepotService.create(tp, mvtTransaction, payantExcluOuDepot.get());
 
+            kitTraceService.marquerVendus(tp, lstTPreenregistrementDetail, tUser);
             mvtProduitService.updateVenteStock(tp, lstTPreenregistrementDetail);
             // plan du 06/11, point 5.1 : les prix de reference saisis a la caisse vont sur la fiche a la cloture
             prixReferenceService.validerSaisiesVente(tp.getLgPREENREGISTREMENTID());
@@ -3933,6 +4131,11 @@ public class SalesServiceImpl implements SalesService {
             if (refuserVenteDetailInvendable(json, tp, lstTPreenregistrementDetail)) {
                 return json;
             }
+            /* vente par kit : parametre, type, kit actif et complet, controles par le serveur */
+            String refusKit = kitTraceService.refusCloture(tp, lstTPreenregistrementDetail);
+            if (refusKit != null) {
+                return json.put("success", false).put("msg", refusKit).put("codeError", 0);
+            }
 
             boolean ordonnancier = gererOrdoncier();
             if (ordonnancier) {
@@ -4044,6 +4247,8 @@ public class SalesServiceImpl implements SalesService {
                 // l'annulation automatique de la vente originale est attribuée à l'utilisateur
                 // qui a lancé la modification (porté par la copie), pas au caissier qui clôture
                 annulerVenteAnterieur(tp.getLgUSERID(), venteAsupprimer);
+                kitTraceService.annulerKits(venteAsupprimer.getLgPREENREGISTREMENTID(), tp.getLgUSERID(),
+                        tp.getLgPREENREGISTREMENTID(), true);
                 // Point 6 : mouchard des ventes modifiées, écart produit par produit
                 venteModifieeService.enregistrerModificationProduits(tp.getLgUSERID(), venteAsupprimer, tp);
                 /* plan du 08/11, point 18 : le motif de la modification est valide avec la nouvelle vente */
@@ -4104,6 +4309,7 @@ public class SalesServiceImpl implements SalesService {
                         tp.getClient() == null ? null : tp.getClient().getLgCLIENTID(), tp.getStrREF());
             }
 
+            kitTraceService.marquerVendus(tp, lstTPreenregistrementDetail, tUser);
             this.mvtProduitService.updateVenteStock(tp, lstTPreenregistrementDetail);
             tp.setCompletionDate(new Date());
             emg.merge(tp);
@@ -4991,12 +5197,36 @@ public class SalesServiceImpl implements SalesService {
             if (!list.isEmpty()) {
                 prixReferenceService.completerReferencesTp(datas, list.get(0).getLgPREENREGISTREMENTID());
             }
+            completerKits(datas);
             json.put("total", count);
             json.put("data", new JSONArray(datas));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
         }
         return json;
+    }
+
+    /** Vente par kit : kits portes par chaque ligne affichee (une lecture, seulement si la vente a un kit). */
+    private void completerKits(List<VenteDetailsDTO> datas) {
+        if (datas.isEmpty()) {
+            return;
+        }
+        List<String> ids = datas.stream().map(VenteDetailsDTO::getLgPREENREGISTREMENTDETAILID)
+                .collect(Collectors.toList());
+        Map<String, List<dal.KitVenteLigne>> parLigne = new HashMap<>();
+        for (dal.KitVenteLigne l : getEm()
+                .createQuery("SELECT l FROM KitVenteLigne l WHERE l.detailId IN :ids ORDER BY l.kitVente.ajouteLe",
+                        dal.KitVenteLigne.class)
+                .setParameter("ids", ids).getResultList()) {
+            parLigne.computeIfAbsent(l.getDetailId(), k -> new ArrayList<>()).add(l);
+        }
+        for (VenteDetailsDTO d : datas) {
+            for (dal.KitVenteLigne l : parLigne.getOrDefault(d.getLgPREENREGISTREMENTDETAILID(),
+                    Collections.emptyList())) {
+                d.ajouterKit(l.getKitVente().getId(), l.getKitVente().getKit().getLibelle(),
+                        l.getKitVente().getKit().getCode(), l.getKitVente().getNombre(), l.getQuantite());
+            }
+        }
     }
 
     public long detailsVenteCount(QueryDTO params) {
@@ -5539,6 +5769,11 @@ public class SalesServiceImpl implements SalesService {
             if (oldType.getLgTYPEVENTEID().equals(params.getTypeVenteId())) {
                 return new JSONObject().put("success", true).put("typeVenteId", oldType.getLgTYPEVENTEID());
             }
+            String refusKit = refusTypeAvecKit(p, params.getTypeVenteId());
+            if (refusKit != null) {
+                return new JSONObject().put("success", false).put("code", "KIT").put("msg", refusKit).put("typeVenteId",
+                        oldType.getLgTYPEVENTEID());
+            }
             TTypeVente newype = getEm().find(TTypeVente.class, params.getTypeVenteId());
             p.setLgTYPEVENTEID(newype);
             p.setStrTYPEVENTE(VENTE_ASSURANCE);
@@ -5750,6 +5985,9 @@ public class SalesServiceImpl implements SalesService {
             }
             TPreenregistrement newTP = createPreventeCopy(u, tp);
             getItems(tp).forEach(z -> createItemCopy(z, newTP));
+            // vente par kit : chaque kit vendu est repris dans la copie, avec sa part de chaque ligne copiee
+            getEm().flush();
+            kitTraceService.copierKits(venteId, newTP.getLgPREENREGISTREMENTID(), u);
             copyPreenregistrementTp(newTP, venteId, u);
             findOptionalCmt(tp).ifPresent(cp -> addDiffere(newTP, cp));
 
@@ -5817,6 +6055,7 @@ public class SalesServiceImpl implements SalesService {
                 return json.put("success", false).put("msg",
                         "Cette vente n'est pas une copie de modification en cours");
             }
+            kitTraceService.supprimerKitsEnCours(venteId);
             getItems(tp).forEach(detail -> getEm().remove(detail));
             getClientTiersPayents(venteId).forEach(lien -> getEm().remove(lien));
             findOptionalCmt(tp).ifPresent(cmt -> getEm().remove(cmt));

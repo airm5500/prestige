@@ -43,6 +43,7 @@ window.PrestigeMetroIcones = {
     "journalsaisievente": "shield-check", // Journal des ventes en saisie (cahier du 24/11)
     "ticketsmonnaie": "coins", // Tickets monnaie (lot 4, 02/12/2026)
     "synchroterminaux": "refresh-cw", // Synchronisations des terminaux (05/12/2026)
+    "kitsmanager": "package", // Kits (vente par kit, 05/12/2026)
     "ticketzmanager": "ticket", // Ticket Z
     "facturesubrogatoireother": "building-2", // Bons par organisme
     "mvtcaissemanager": "arrow-left-right", // Mouvements de Caisse

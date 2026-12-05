@@ -193,4 +193,13 @@ public interface SalesService {
     JSONObject computeVONet(SalesParams params);
 
     void updateVNOClient(String venteId, String clientId);
+
+    /**
+     * Vente par kit : pose la part d'un kit pour un produit (0 : retiree) dans la ligne unique du produit ; prix de la
+     * fiche, sans promotion ; stock controle sur toute la ligne. Motif du refus, ou null.
+     */
+    String ecrireKit(String venteId, String kitVenteId, String produitId, int qteKit);
+
+    /** Vente par kit : la vente vient d'etre creee par le scan d'un kit, la part de sa ligne est notee. */
+    void rattacherPremiereLigneAuKit(String venteId, String kitVenteId, String produitId, int qteKit);
 }

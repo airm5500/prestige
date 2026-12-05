@@ -1009,6 +1009,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'ticketsmonnaie',
     // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
     'contreindications',
+    // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
+    'kitsmanager',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
     'historiqueordonnancier',
     // retours des tests du 12/09 : ruptures PharmaML, cautions tiers payant
@@ -1083,6 +1085,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'contreindications',
     // menu « Synchronisations des terminaux » (MENU PHARMACIEN, 05/12/2026)
     'synchroterminaux',
+    // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
+    'kitsmanager',
     // menu « Historique ordonnancier » (retour du 05/11)
     'historiqueordonnancier',
     // lot 3 : Posos, articles vendus (recapitulatif), gestion de caisse, mouvements de caisse

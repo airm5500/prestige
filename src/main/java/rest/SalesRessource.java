@@ -770,6 +770,73 @@ public class SalesRessource {
                 .build();
     }
 
+    @EJB
+    private rest.service.kit.KitVenteService kitVenteService;
+
+    private TUser utilisateur() {
+        HttpSession hs = servletRequest.getSession(false);
+        return hs == null ? null : (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+    }
+
+    /**
+     * Vente par kit : le code tape ou scanne, inconnu comme produit, est-il un kit vendable pour ce type de vente ?
+     */
+    @GET
+    @Path("kit/chercher")
+    public Response chercherKit(@QueryParam("code") String code, @QueryParam("typeVenteId") String typeVenteId) {
+        TUser tu = utilisateur();
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok().entity(kitVenteService.chercher(tu, code, typeVenteId).toString()).build();
+    }
+
+    /** Vente par kit : ajoute le kit (une ligne par composant), la vente est creee si c'est le premier article. */
+    @POST
+    @Path("kit/ajouter")
+    public Response ajouterKit(commonTasks.dto.KitVenteParams params, @HeaderParam(X_CLIENT_REF) String clientRef,
+            @QueryParam("lignes") boolean lignes, @QueryParam("start") int start, @QueryParam("limit") int limit,
+            @QueryParam("query") String query) {
+        TUser tu = utilisateur();
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        params.setUserId(tu);
+        String json;
+        if (org.apache.commons.lang3.StringUtils.isBlank(params.getVenteId())) {
+            params.setStatut(params.isPrevente() ? Constant.STATUT_PENDING : Constant.STATUT_IS_PROGRESS);
+            json = creerVente(clientRef, () -> kitVenteService.ajouter(tu, params));
+        } else {
+            json = kitVenteService.ajouter(tu, params).toString();
+        }
+        return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
+    }
+
+    /** Vente par kit : nouveau nombre de kits (toutes les lignes du kit suivent). */
+    @POST
+    @Path("kit/{id}/nombre")
+    public Response nombreKits(@PathParam("id") String kitVenteId, @QueryParam("nombre") int nombre,
+            @QueryParam("lignes") boolean lignes, @QueryParam("start") int start, @QueryParam("limit") int limit,
+            @QueryParam("query") String query) {
+        if (utilisateur() == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        String json = kitVenteService.changerNombre(kitVenteId, nombre).toString();
+        return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
+    }
+
+    /** Vente par kit : retire le kit entier de la vente en cours. */
+    @POST
+    @Path("kit/{id}/retirer")
+    public Response retirerKit(@PathParam("id") String kitVenteId, @QueryParam("lignes") boolean lignes,
+            @QueryParam("start") int start, @QueryParam("limit") int limit, @QueryParam("query") String query) {
+        if (utilisateur() == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        String json = kitVenteService.retirer(kitVenteId).toString();
+        return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
+    }
+
     @POST
     @Path("remove/vno/item/{id}")
     public Response removeItemVente(@PathParam("id") String itemId) throws JSONException {

@@ -644,6 +644,21 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                         if (r.get('comptant')) {
                                                             t += ' <span class="vp-cpt-pastille">COMPTANT</span>';
                                                         }
+                                                        // vente par kit (05/12) : une pastille par kit porte par la ligne : nom, - nombre +, et x pour
+                                                        // retirer le kit entier (1er clic : « Retirer le kit ? » dans la pastille, 2e clic : retrait)
+                                                        var ctr = testextjs.app ? testextjs.app.getController('VenteCtr') : null;
+                                                        Ext.each(r.get('kits') || [], function (k) {
+                                                            var arme = ctr && ctr.kitARetirer && ctr.kitARetirer.id === k.kitVenteId;
+                                                            var id = Ext.String.htmlEncode(k.kitVenteId);
+                                                            t += ' <span class="vp-kit-pastille" data-kit="' + id + '" data-nombre="' + (k.nombre || 1) + '">KIT '
+                                                                    + Ext.String.htmlEncode(k.libelle || k.code || '')
+                                                                    + ' <a class="vp-kit-action vp-kit-moins" data-action="moins" title="Un kit de moins">−</a>'
+                                                                    + ' ×' + (k.nombre || 1)
+                                                                    + ' <a class="vp-kit-action vp-kit-plus" data-action="plus" title="Un kit de plus">+</a>'
+                                                                    + (arme ? ' <a class="vp-kit-action vp-kit-retirer" data-action="retirer">Retirer le kit ?</a>'
+                                                                            : ' <a class="vp-kit-action vp-kit-croix" data-action="retirer" title="Retirer le kit entier">✕</a>')
+                                                                    + '</span>';
+                                                        });
                                                         return t;
                                                     }
                                                 }, {

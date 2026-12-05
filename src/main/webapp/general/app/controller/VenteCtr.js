@@ -845,7 +845,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                         beforeedit: this.onVenteGridBeforeEdit,
                         validateedit: this.onVenteGridValidateEdit,
                         edit: this.onGridEdit,
-                        afterrender: this.onVenteGridAfterRender
+                        afterrender: this.onVenteGridAfterRender,
+                        cellclick: this.onKitCellClick
                     },
                     'doventemanager #contenu [xtype=toolbar] #btnGoBack': {
                         click: this.goBack
@@ -1611,6 +1612,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     } else {
                         me.getVnoqtyField().focus(true, 100);
                     }
+                } else if (autoAdd) {
+                    /* vente par kit (05/12) : aucun produit ne porte ce code, c'est peut-etre un kit */
+                    me.essayerKit(field, code || field.getValue());
                 } else {
                     field.focus(true, 100);
                 }
@@ -1619,6 +1623,128 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         });
 
+    },
+
+    /*
+     * Vente par kit (05/12) : code tape ou scanne, inconnu comme produit. Le serveur dit s'il s'agit d'un kit vendable
+     * (parametre a 1, kit actif, vente comptant ou carnet). Kit : ajoute par le meme chemin qu'un produit (creation de
+     * la vente au premier article, file d'attente, lignes renvoyees en « mieux »). Sinon : comportement d'avant
+     * (curseur dans le champ), et le motif s'il s'agit d'un kit refuse.
+     */
+    essayerKit: function (field, code) {
+        const me = this;
+        const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+        const typeVente = typeVenteCmp ? typeVenteCmp.getValue() : null;
+        code = Ext.String.trim(String(code || ''));
+        if (!code || !typeVente) {
+            field.focus(true, 100);
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/vente/kit/chercher',
+            params: {code: code, typeVenteId: typeVente},
+            success: function (response) {
+                if (!field || field.isDestroyed || !me.getVnoemplacementField()) {
+                    return;
+                }
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                if (!r.kit) {
+                    field.focus(true, 100);
+                    return;
+                }
+                if (!r.success) {
+                    Ext.MessageBox.show({
+                        title: 'Kit non ajouté', width: 550, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.ERROR,
+                        msg: Ext.String.htmlEncode(r.msg || 'Ce kit ne peut pas être vendu ici.'),
+                        fn: function () {
+                            field.focus(true, 100);
+                        }
+                    });
+                    return;
+                }
+                me.ajouterKit(code, 1);
+            },
+            failure: function () {
+                field.focus(true, 100);
+            }
+        });
+    },
+    ajouterKit: function (code, nombre) {
+        const me = this;
+        const typeVente = me.getTypeVenteCombo().getValue();
+        const data = me.buildSaleParams({get: function () {
+            return null;
+        }}, 1, typeVente) || {};
+        delete data.produitId;
+        delete data.itemPu;
+        delete data.lotScanne;
+        data.kitCode = code;
+        data.nombre = nombre || 1;
+        const url = '../api/v1/vente/kit/ajouter';
+        if (typeVente === '1') {
+            me.addVenteVno(data, url, me.getVnoqtyField(), me.getVnoproduitCombo());
+        } else {
+            me.addVenteAssuarnce(data, url, me.getVnoqtyField(), me.getVnoproduitCombo());
+        }
+    },
+    /* Vente par kit : nombre de kits change (+ / - de la pastille) ou kit entier retire (2e clic sur la corbeille) */
+    appelKit: function (url) {
+        const me = this;
+        if (me.kitEnCours) {
+            return;
+        }
+        me.kitEnCours = true;
+        me.toRecalculate = true;
+        me.netAmountToPay = null;
+        const attente = me.attenteEcran([me.getVnogrid()]);
+        Ext.Ajax.request({
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            url: me.urlAjout(url),
+            success: function (response) {
+                me.kitEnCours = false;
+                attente.hide();
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                if (r.success) {
+                    me.current = Ext.apply(me.getCurrent() || {}, r.data);
+                    me.getTotalField().setValue(me.getCurrent().intPRICE);
+                    if (r.msg) {
+                        me.toastVente(r.msg);
+                    }
+                    me.apresAjout(r);
+                    me.autoComputeNetVno();
+                } else {
+                    Ext.Msg.alert('Kit', Ext.String.htmlEncode(r.msg || 'Opération refusée.'));
+                    me.refresh();
+                }
+            },
+            failure: function (response) {
+                me.kitEnCours = false;
+                attente.hide();
+                Ext.Msg.alert('Kit', 'Le serveur n\'a pas répondu (erreur ' + response.status + '). Réessayez.');
+            }
+        });
+    },
+    onKitCellClick: function (view, td, cellIndex, record, tr, rowIndex, e) {
+        const me = this;
+        const cible = e && e.getTarget ? e.getTarget('.vp-kit-action') : null;
+        const pastille = cible ? Ext.fly(cible).up('.vp-kit-pastille') : null;
+        if (!cible || !pastille) {
+            return;
+        }
+        e.stopEvent();
+        const kitId = pastille.getAttribute('data-kit');
+        const n = parseInt(pastille.getAttribute('data-nombre'), 10) || 1;
+        const action = cible.getAttribute('data-action');
+        const url = '../api/v1/vente/kit/' + encodeURIComponent(kitId);
+        if (action === 'plus' && n < 999) {
+            me.appelKit(url + '/nombre?nombre=' + (n + 1));
+        } else if (action === 'moins' && n > 1) {
+            me.appelKit(url + '/nombre?nombre=' + (n - 1));
+        } else if (action === 'retirer') {
+            me.retirerKitConfirme(me.getVnogrid(), kitId);
+        }
     },
 
     /**
@@ -2833,8 +2959,9 @@ Ext.define('testextjs.controller.VenteCtr', {
      * repete pendant l'attente est ignore. La creation porte une cle X-Client-Ref : recue deux fois, le serveur rend la
      * meme vente au lieu d'en creer une seconde.
      */
-    estCreationVente: function (url) {
-        return /\/vente\/add\/(vno|assurance)$/.test(url || '');
+    estCreationVente: function (url, data) {
+        return /\/vente\/add\/(vno|assurance)$/.test(url || '')
+                || (/\/vente\/kit\/ajouter$/.test(url || '') && !(data && data.venteId));
     },
     attendreCreationVente: function (methode, data, url, field, comboxProduit) {
         const me = this;
@@ -2848,7 +2975,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.ajoutsEnAttente = me.ajoutsEnAttente || [];
         /* un article deja accepte puis rejoue (apres l'echec de la creation) n'est jamais ecarte */
         const memeGeste = !me.rejeuCreation && !me.ajoutsEnAttente.length && enCours.data && data
-                && enCours.data.produitId === data.produitId && String(enCours.data.qte) === String(data.qte);
+                && enCours.data.produitId === data.produitId && String(enCours.data.qte) === String(data.qte)
+                && enCours.data.kitCode === data.kitCode;
         if (!memeGeste) {
             me.ajoutsEnAttente.push({methode: methode, data: data, field: field, comboxProduit: comboxProduit});
         }
@@ -2894,7 +3022,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             Ext.each(file, function (a) {
             const vente = me.getCurrent(), data = Ext.apply({}, a.data);
             let url;
-            if (vente) {
+            if (data.kitCode) {
+                data.venteId = vente ? vente.lgPREENREGISTREMENTID : null;
+                url = '../api/v1/vente/kit/ajouter';
+            } else if (vente) {
                 data.venteId = vente.lgPREENREGISTREMENTID;
                 url = '../api/v1/vente/add/item';
             } else {
@@ -2913,7 +3044,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (me.attendreCreationVente('addVenteVno', data, url, field, comboxProduit)) {
             return;
         }
-        const creation = me.estCreationVente(url), entetes = {'Content-Type': 'application/json'};
+        const creation = me.estCreationVente(url, data), entetes = {'Content-Type': 'application/json'};
         if (creation) {
             me.creationVenteEnCours = {data: data};
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
@@ -2948,6 +3079,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     if (!saisieEnCours) {
                         me.resetProduitCombo(comboxProduit);
                         me.focusProduitApresAjout(comboxProduit);
+                    }
+                    if (data.kitCode && result.msg) {
+                        me.toastVente(result.msg);
                     }
                     me.apresAjout(result);
                     // comptant : net à payer recalculé automatiquement à chaque ajout
@@ -3559,6 +3693,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         const me = this;
         me.toRecalculate = true;
         let record = grid.getStore().getAt(colIndex);
+        /* vente par kit : la ligne porte un kit, elle ne se retire pas seule (le kit se retire par le ✕ de sa pastille) */
+        if (record && (record.get('quantiteKits') || 0) > 0) {
+            me.toastVente('« ' + record.get('strNAME') + ' » fait partie d’un kit : retirez le kit entier avec le ✕ de sa pastille.');
+            return;
+        }
         /* Journal d'appaul du 21/11 (N1) : la quantite tapee dans la ligne part a la validation de la cellule, au
          * meme clic que « Supprimer le produit ». La ligne est notee retiree : sa modification n'est plus envoyee
          * (voir updateventeOngrid). Si le retrait echoue, la ligne redevient modifiable. */
@@ -3611,6 +3750,28 @@ Ext.define('testextjs.controller.VenteCtr', {
         });
     }
     ,
+    /*
+     * Vente par kit : retrait du kit entier. Pas de fenetre : le 1er clic sur le ✕ de la pastille la change en
+     * « Retirer le kit ? », le 2e clic dans les 4 s retire le kit.
+     */
+    retirerKitConfirme: function (grid, kitId) {
+        const me = this;
+        if (me.kitARetirer && me.kitARetirer.id === kitId && Date.now() - me.kitARetirer.a < 4000) {
+            me.kitARetirer = null;
+            me.appelKit('../api/v1/vente/kit/' + encodeURIComponent(kitId) + '/retirer');
+            return;
+        }
+        me.kitARetirer = {id: kitId, a: Date.now()};
+        grid.getView().refresh();
+        Ext.defer(function () {
+            if (me.kitARetirer && me.kitARetirer.id === kitId && Date.now() - me.kitARetirer.a >= 4000) {
+                me.kitARetirer = null;
+                if (grid && !grid.isDestroyed) {
+                    grid.getView().refresh();
+                }
+            }
+        }, 4100);
+    },
     typeReglementSelectEvent: function (field) {
         const me = this;
         const value = field.getValue().trim();
@@ -9156,7 +9317,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (me.attendreCreationVente('addVenteAssuarnce', data, url, field, comboxProduit)) {
             return;
         }
-        const creation = me.estCreationVente(url), entetes = {'Content-Type': 'application/json'};
+        const creation = me.estCreationVente(url, data), entetes = {'Content-Type': 'application/json'};
         if (creation) {
             me.creationVenteEnCours = {data: data};
             entetes['X-Client-Ref'] = me.cleCreationVente(url);
@@ -9191,6 +9352,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     if (!saisieEnCours) {
                         me.resetProduitCombo(comboxProduit);
                         me.focusProduitApresAjout(comboxProduit);
+                    }
+                    if (data.kitCode && result.msg) {
+                        me.toastVente(result.msg);
                     }
                     me.apresAjout(result);
                 } else {

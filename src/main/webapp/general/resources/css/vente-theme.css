@@ -3595,6 +3595,14 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .vp-vente .vp-cpt-pastille { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 10px;
   font-weight: 700; letter-spacing: .04em; color: #7a4a00; background: #FFE08A; border: 1px solid #e0b040; vertical-align: 1px; }
 .vp-vente .x-grid-cell.vp-cpt-cellule { cursor: pointer; }
+/* Vente par kit (05/12) : pastille du kit sur ses lignes ; + / - changent le nombre de kits ; corbeille armee */
+.vp-kit-pastille { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 10px;
+  font-weight: 700; color: #0d3c61; background: #d6ebff; border: 1px solid #7fb3e0; vertical-align: 1px; }
+.vp-kit-action { display: inline-block; min-width: 14px; text-align: center; cursor: pointer; color: #0d47a1;
+  font-size: 12px; text-decoration: none; border-radius: 3px; }
+.vp-kit-action:hover { background: #0d47a1; color: #fff; }
+.vp-kit-croix { color: #b71c1c; }
+.vp-kit-retirer { color: #fff; background: #b71c1c; padding: 0 4px; }
 
 /* ===== Retour du 04/11 (2) : « pourquoi les couleurs ont disparu ? ». Le retrait des filets ne devait pas emporter les
    couleurs douces demandees le 05/10 (« sinon on ne sent pas la difference, l'ecran est plat »). Les teintes reviennent
