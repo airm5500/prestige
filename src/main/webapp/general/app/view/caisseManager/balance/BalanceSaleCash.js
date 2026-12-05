@@ -611,6 +611,12 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '<tr><td class="vb-lib">R&egrave;glements tiers payant</td><td class="vb-n">{[this.n(values.v.caisse.reglementsTp.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.reglementsTp.montant)]}</td></tr>',
                 '<tr><td class="vb-lib">R&egrave;glements diff&eacute;r&eacute;s</td><td class="vb-n">{[this.n(values.v.caisse.reglementsDifferes.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.reglementsDifferes.montant)]}</td></tr>',
                 '<tr><td class="vb-lib">Ventes &agrave; cr&eacute;dit</td><td class="vb-n">{[this.n(values.v.caisse.ventesCredit.nombre)]}</td><td class="vb-n">{[this.n(values.v.caisse.ventesCredit.montant)]}</td></tr>',
+                /* Demande du 04/12 : total des especes = especes des ventes + especes des mouvements de caisse
+                   (entrees, sorties, reglements tiers payant et differes, ticket monnaie), meme regle que le ticket Z */
+                '<tpl if="values.v.caisse.totalEspeces">',
+                '<tr class="vb-total vb-total-especes" title="Esp&egrave;ces des ventes {[this.n(values.v.caisse.totalEspeces.ventes)]} + esp&egrave;ces des mouvements de caisse {[this.n(values.v.caisse.totalEspeces.mouvements)]}">',
+                '<td class="vb-lib">TOTAL ESP&Egrave;CES (ventes + mouvements)</td><td class="vb-n"></td><td class="vb-n" data-vb="totalEspeces">{[this.n(values.v.caisse.totalEspeces.montant)]}</td></tr>',
+                '</tpl>',
                 '</table>',
                 '</div>',
                 '</div>',
@@ -673,6 +679,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '{[this.kpi("Fonds de caisse", values.resume.fondCaisse)]}{[this.kpi("Entr&eacute;es", values.resume.montantEntre)]}',
                 '{[this.kpi("Sorties", values.resume.montantSortie, false, "rouge")]}{[this.kpi("R&egrave;gl. diff&eacute;r&eacute;s", values.resume.montantRegDiff)]}',
                 '{[this.kpi("R&egrave;gl. tiers payant", values.resume.montantRegleTp)]}{[this.kpi("Esp&egrave;ces", values.resume.montantEsp)]}',
+                '{[this.kpi("Total esp&egrave;ces", values.resume.totalEspeces)]}',
                 '</div></div></div>',
                 '</div>',
                 {

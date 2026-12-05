@@ -122,6 +122,15 @@ public final class VentilationBalance {
         caisse.put("mouvements", new JSONObject().put("nombre", entrees.getLong("nombre") + sorties.getLong("nombre"))
                 .put("montant", entrees.getLong("montant") - sorties.getLong("montant")));
         caisse.put("ventesCredit", new JSONObject().put("nombre", ventesCredit).put("montant", montantCredit));
+        // Demande du 04/12 : total des especes = especes des ventes + especes de tous les mouvements de caisse
+        // (entrees, sorties, reglements tiers payant et differes, ticket monnaie), meme regle que le ticket Z.
+        long especesVentes = summary == null ? 0 : summary.getMontantEsp();
+        long especesMouvements = 0;
+        for (BalanceVenteItemDTO m : mouvements == null ? List.<BalanceVenteItemDTO> of() : mouvements) {
+            especesMouvements += m.getMontantEspeces() == null ? 0 : m.getMontantEspeces().longValue();
+        }
+        caisse.put("totalEspeces", new JSONObject().put("ventes", especesVentes).put("mouvements", especesMouvements)
+                .put("montant", totalEspeces(especesVentes, especesMouvements)));
         json.put("caisse", caisse);
         return json;
     }
@@ -170,6 +179,11 @@ public final class VentilationBalance {
                     .put("montantTtc", l.getMontantTtc()).put("part", pourcentage(l.getMontantTtc(), totalTtc)));
         }
         return resultat;
+    }
+
+    /** Demande du 04/12 : total des especes de la periode = especes des ventes + especes des mouvements de caisse. */
+    public static long totalEspeces(long especesVentes, long especesMouvements) {
+        return especesVentes + especesMouvements;
     }
 
     /** Part en pourcentage, a une decimale ; zero quand le total est nul. */

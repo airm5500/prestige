@@ -38,7 +38,7 @@ public final class SourceBalance {
             "totalVente", "avoidAmount", "montantAcc" };
     static final String[] COLONNES_REGLEMENTS = { "typeReglement", "typeVente", "libelle", "flaged_amount", "montant",
             "montant_attendu", "ug_amount", "ug_amount_net", "amount_non_ca", "ventes" };
-    static final String[] COLONNES_AUTRES = { "typeMvtCaisse", "montantTTC", "nombre" };
+    static final String[] COLONNES_AUTRES = { "typeMvtCaisse", "montantTTC", "nombre", "montantEsp" };
     /** Colonnes reprises telles quelles (dependantes de la cle) : le libelle du mode. */
     private static final java.util.Set<String> RECOPIEES = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 

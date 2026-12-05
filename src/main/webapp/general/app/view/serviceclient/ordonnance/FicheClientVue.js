@@ -25,6 +25,11 @@ Ext.define('testextjs.view.serviceclient.ordonnance.FicheClientVue', {
     clientId: null,
     parametreId: null,
 
+    statics: {
+        /** Tests : le certificat est mis en page sans ouvrir la boite d'impression du navigateur. */
+        sansImpression: false
+    },
+
     initComponent: function () {
         var me = this;
         var ecran = me.ecran;
@@ -190,6 +195,23 @@ Ext.define('testextjs.view.serviceclient.ordonnance.FicheClientVue', {
                                             }]
                                     }, {
                                         xtype: 'component', itemId: 'fcMesures', margin: '10 0 0 0', html: ''
+                                    }, {
+                                        /* Demande du 04/12 (capitale) : certificat de prise de tension ou de parametres,
+                                           imprime a partir des mesures enregistrees le jour choisi */
+                                        xtype: 'container', itemId: 'fcCertificat', cls: 'fc-saisie',
+                                        margin: '12 0 0 0', layout: {type: 'hbox', align: 'bottom'},
+                                        defaults: {labelAlign: 'top', labelSeparator: '', margin: '0 8 0 0'},
+                                        items: [{
+                                                xtype: 'datefield', itemId: 'fcCertifDate', fieldLabel: 'Certificat du',
+                                                width: 120, format: 'd/m/Y', maxValue: new Date(), value: new Date()
+                                            }, {
+                                                xtype: 'textfield', itemId: 'fcCertifVille', fieldLabel: 'Fait à',
+                                                width: 170, maxLength: 60
+                                            }, {
+                                                xtype: 'button', itemId: 'fcCertifImprimer', text: 'Imprimer le certificat',
+                                                icon: 'resources/images/icons/fam/printer.png', margin: 0,
+                                                tooltip: 'Certificat de prise de tension ou de paramètres : mesures enregistrées ce jour-là'
+                                            }]
                                     }]
                             }, {
                                 xtype: 'panel',
@@ -253,6 +275,8 @@ Ext.define('testextjs.view.serviceclient.ordonnance.FicheClientVue', {
             });
         });
         me.down('#fcAjouter').on('click', me.ajouterMesure, me);
+        me.down('#fcCertifImprimer').on('click', me.imprimerCertificat, me);
+        me.chargerVilleCertificat();
         Ext.each(me.query('#fcSaisie field'), function (f) {
             f.on('specialkey', function (champ, e) {
                 if (e.getKey() === e.ENTER) {
@@ -271,6 +295,138 @@ Ext.define('testextjs.view.serviceclient.ordonnance.FicheClientVue', {
         this.down('#fcSaisie').setVisible(ecrire && !!this.parametreId);
         this.down('#fcEnregistrerDossier').setVisible(ecrire);
         this.down('#fcAllergies').setReadOnly(!ecrire);
+    },
+
+    /* ------------------------------------------------------------------ certificat (demande du 04/12) */
+
+    /**
+     * Certificat de prise de tension ou de parametres : lu sur le serveur (mesures du jour choisi, identite, officine),
+     * mis en page A4 et imprime par le navigateur (cadre cache). « Fait à » est retenu par utilisateur.
+     */
+    imprimerCertificat: function () {
+        var me = this, jour = me.down('#fcCertifDate').getValue();
+        if (!me.clientId || !jour) {
+            me.dire('Choisissez le client et le jour du certificat.', true);
+            return;
+        }
+        var bouton = me.down('#fcCertifImprimer');
+        bouton.disable();
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/ordonnance-client/client/' + encodeURIComponent(me.clientId) + '/certificat',
+            params: {date: Ext.Date.format(jour, 'Y-m-d')},
+            callback: function (o, ok, rep) {
+                if (me.isDestroyed) {
+                    return;
+                }
+                bouton.enable();
+                var r = null;
+                try {
+                    r = Ext.decode(rep.responseText);
+                } catch (e) {
+                    r = null;
+                }
+                if (!r || r.success !== true) {
+                    me.dire((r && r.message) || 'Le certificat n\'a pas pu être préparé.', true);
+                    return;
+                }
+                if (r.vide) {
+                    me.dire('Aucune mesure enregistrée le ' + Ext.Date.format(jour, 'd/m/Y')
+                            + ' : enregistrez d\'abord la tension ou les paramètres.', true);
+                    return;
+                }
+                var ville = Ext.String.trim(me.down('#fcCertifVille').getValue() || '') || r.ville || '';
+                me.down('#fcCertifVille').setValue(ville);
+                Ext.Ajax.request({url: '../api/v1/preferences/certificat-mesures', method: 'PUT',
+                    headers: {'Content-Type': 'application/json'}, jsonData: {ville: ville}});
+                me.dire('');
+                me.lancerImpression(me.htmlCertificat(r, ville, jour));
+            }
+        });
+    },
+
+    /** Ville retenue pour « Fait à » (preference de l'utilisateur), sinon celle de l'officine au premier certificat. */
+    chargerVilleCertificat: function () {
+        var me = this;
+        Ext.Ajax.request({method: 'GET', url: '../api/v1/preferences/certificat-mesures', callback: function (o, ok, rep) {
+                if (me.isDestroyed || !ok) {
+                    return;
+                }
+                try {
+                    var r = Ext.decode(rep.responseText);
+                    if (r && r.valeur && r.valeur.ville && !me.down('#fcCertifVille').getValue()) {
+                        me.down('#fcCertifVille').setValue(r.valeur.ville);
+                    }
+                } catch (e) {
+                    /* preference illisible : le champ reste vide */
+                }
+            }});
+    },
+
+    htmlCertificat: function (r, ville, jour) {
+        var enc = Ext.String.htmlEncode, c = r.client || {};
+        var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre',
+            'novembre', 'décembre'];
+        var sexe = c.sexe === 'F' ? 'Féminin' : c.sexe === 'M' ? 'Masculin' : '';
+        var ligne = function (lib, val) {
+            return '<tr><td class="lib">' + enc(lib) + ' :</td><td class="val">' + enc(val || '') + '</td></tr>';
+        };
+        var bras = function (titre, ta) {
+            return '<td class="bras"><div class="bt">' + titre + '</div><table>' + ligne('T.A.', ta || '—')
+                    + ligne('Pouls', r.pouls || '—') + '</table></td>';
+        };
+        var tension = '';
+        if (r.tensionDroite || r.tensionGauche) {
+            tension = '<table class="deux"><tr>' + bras('BRAS DROIT', r.tensionDroite) + bras('BRAS GAUCHE', r.tensionGauche)
+                    + '</tr></table>';
+        }
+        if (r.tensionSansBras) {
+            tension += '<table class="simple">' + ligne('T.A.', r.tensionSansBras) + '</table>';
+        }
+        if (!r.tensionDroite && !r.tensionGauche && r.pouls) {
+            tension += '<table class="simple">' + ligne('Pouls', r.pouls) + '</table>';
+        }
+        var autres = Ext.Array.map(r.lignes || [], function (l) {
+            return ligne(l.libelle.toUpperCase(), l.texte);
+        }).join('');
+        return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + enc(r.titre) + '</title><style>'
+                + '@page{size:A4 portrait;margin:18mm 18mm}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:14px}'
+                + '.off{font-weight:bold;font-size:16px}.date{text-align:right;margin:28px 0 36px}'
+                + 'h1{text-align:center;font-size:18px;text-decoration:underline;margin:0 0 34px}'
+                + 'table{border-collapse:collapse}td{padding:5px 6px;vertical-align:top}.lib{font-weight:bold;white-space:nowrap}'
+                + '.ident{margin-bottom:26px}.deux{width:100%;margin-bottom:22px}.bras{width:50%}.bt{font-weight:bold;text-decoration:underline;margin-bottom:6px}'
+                + '.simple{margin-bottom:18px}.sig{text-align:right;margin-top:70px;font-weight:bold}</style></head><body>'
+                + '<div class="off" data-cert="officine">' + enc(r.officine || '') + '</div>'
+                + '<div class="date" data-cert="date">' + enc(ville ? ville + ', le ' : 'Le ') + jour.getDate() + ' '
+                + MOIS[jour.getMonth()] + ' ' + jour.getFullYear() + '</div>'
+                + '<h1 data-cert="titre">' + enc(r.titre) + '</h1>'
+                + '<table class="ident" data-cert="identite">' + ligne('NOM', c.nom) + ligne('PRÉNOMS', c.prenoms)
+                + ligne('ÂGE', c.age !== null && c.age !== undefined && c.age !== '' ? c.age + ' ans' : '') + ligne('SEXE', sexe) + '</table>'
+                + '<div data-cert="tension">' + tension + '</div>'
+                + '<table class="simple" data-cert="parametres">' + autres + '</table>'
+                + '<div class="sig">LE PHARMACIEN-GÉRANT</div></body></html>';
+    },
+
+    /** Impression par un cadre cache : le dernier document imprime reste lisible (me.dernierCertificat, tests). */
+    lancerImpression: function (html) {
+        var me = this;
+        me.dernierCertificat = html;
+        var cadre = document.getElementById('fcCadreCertificat');
+        if (!cadre) {
+            cadre = document.createElement('iframe');
+            cadre.id = 'fcCadreCertificat';
+            cadre.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+            document.body.appendChild(cadre);
+        }
+        var doc = cadre.contentWindow.document;
+        doc.open();
+        doc.write(html);
+        doc.close();
+        setTimeout(function () {
+            if (!testextjs.view.serviceclient.ordonnance.FicheClientVue.sansImpression) {
+                cadre.contentWindow.focus();
+                cadre.contentWindow.print();
+            }
+        }, 150);
     },
 
     dire: function (texte, erreur) {

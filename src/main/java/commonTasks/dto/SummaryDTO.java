@@ -183,6 +183,29 @@ public class SummaryDTO implements Serializable {
     /** Ticket monnaie (lot 2) : monnaie conservee en caisse (type 11) et remboursee (type 12, negatif). */
     long montantTicketMonnaieConserve = 0, montantTicketMonnaieRembourse = 0;
 
+    /**
+     * Demande du 04/12 : especes des mouvements de caisse (entrees, sorties, reglements tiers payant et differes,
+     * ticket monnaie) et total des especes = especes des ventes + especes des mouvements (meme regle que le « Total
+     * espece » du ticket Z).
+     */
+    long montantEspMouvements = 0, totalEspeces = 0;
+
+    public long getMontantEspMouvements() {
+        return montantEspMouvements;
+    }
+
+    public void setMontantEspMouvements(long montantEspMouvements) {
+        this.montantEspMouvements = montantEspMouvements;
+    }
+
+    public long getTotalEspeces() {
+        return totalEspeces;
+    }
+
+    public void setTotalEspeces(long totalEspeces) {
+        this.totalEspeces = totalEspeces;
+    }
+
     public long getMontantTicketMonnaieConserve() {
         return montantTicketMonnaieConserve;
     }

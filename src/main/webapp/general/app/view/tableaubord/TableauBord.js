@@ -1014,14 +1014,9 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
      * active ou s'il a un encours ou un mouvement ; clic : menu « Tickets monnaie » s'il est dans le menu. */
     rapportTicketMonnaie: function (tm) {
         var me = this;
-        if (!tm) {
-            return '';
-        }
-        var cles = ['crees', 'utilises', 'rembourses', 'annules', 'corrections'];
-        var bouge = Ext.Array.some(cles, function (k) {
-            return tm[k] && tm[k].nombre > 0;
-        });
-        if (!tm.actif && !bouge && !tm.encoursDebut && !tm.encoursFin) {
+        /* Demande du 04/12 (capitale) : ticket monnaie inactif = aucune partie « Ticket monnaie » dans la carte,
+           meme s'il reste un encours ou un mouvement ; le menu « Tickets monnaie » les montre toujours. */
+        if (!tm || !tm.actif) {
             return '';
         }
         var lien = me.menu('ticketsmonnaie');

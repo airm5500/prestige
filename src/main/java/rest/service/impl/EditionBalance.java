@@ -83,11 +83,11 @@ public final class EditionBalance {
         String[][] kpis = { { "Montant vente", "montantTTC" }, { "Montant achat", "montantAchat" },
                 { "Marge", "marge" }, { "Fonds de caisse", "fondCaisse" }, { "Règlements différés", "montantRegDiff" },
                 { "Règlements tiers payant", "montantRegleTp" }, { "Entrées", "montantEntre" },
-                { "Sorties", "montantSortie" }, { "Espèces", "montantEsp" }, { "Mobile", "montantMobilePayment" },
-                { "Points fidélité", "montantPointsFidelite" }, { "Ticket monnaie", "montantTicketMonnaieUtilise" },
-                { "Chèques", "montantCheque" }, { "Virements", "montantVirement" }, { "Carte bancaire", "montantCB" },
-                { "Tiers payant", "montantTp" }, { "Panier moyen", "panierMoyen" },
-                { "Nombre de ventes", "nbreVente" } };
+                { "Sorties", "montantSortie" }, { "Espèces", "montantEsp" }, { "Total espèces", "totalEspeces" },
+                { "Mobile", "montantMobilePayment" }, { "Points fidélité", "montantPointsFidelite" },
+                { "Ticket monnaie", "montantTicketMonnaieUtilise" }, { "Chèques", "montantCheque" },
+                { "Virements", "montantVirement" }, { "Carte bancaire", "montantCB" }, { "Tiers payant", "montantTp" },
+                { "Panier moyen", "panierMoyen" }, { "Nombre de ventes", "nbreVente" } };
         // Retours du 12/09 : le resume sur deux colonnes (libelle, montant | libelle, montant) pour occuper la page
         List<String[]> elements = new ArrayList<>(java.util.Arrays.asList(kpis));
         elements.add(new String[] { "Ratio V/A", null });
@@ -148,6 +148,12 @@ public final class EditionBalance {
             l.add(mvt("Règlements tiers payant", caisse.optJSONObject("reglementsTp"), false));
             l.add(mvt("Règlements différés", caisse.optJSONObject("reglementsDifferes"), false));
             l.add(mvt("Ventes à crédit", caisse.optJSONObject("ventesCredit"), false));
+            // Demande du 04/12 : total des especes (ventes + mouvements de caisse en especes)
+            JSONObject te = caisse.optJSONObject("totalEspeces");
+            if (te != null) {
+                l.add(new BalanceEditionLigneDTO(S_CAISSE, 5, "TOTAL ESPÈCES (ventes + mouvements)", true, false, "",
+                        n(te.optLong("montant"))));
+            }
         }
 
         // 6. TVA

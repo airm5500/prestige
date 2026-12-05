@@ -47,6 +47,8 @@ public class TicketZDTO {
     /** Ticket monnaie (lot 2) : monnaie conservee en caisse (type 11, positif) et remboursee (type 12, negatif). */
     private long totalTicketMonnaieConserve;
     private long totalTicketMonnaieRembourse;
+    /** Demande du 04/12 : chiffre d'affaires de la caisse, net TTC des ventes de la periode. */
+    private long chiffreAffaires;
 
     private long totalSortieCredit;
     private long totalSortieCheque;

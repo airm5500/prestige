@@ -51,5 +51,10 @@ public class BalanceVenteItemDTO {
     private BigDecimal flagedAmount;
     private BigDecimal montantTTCDetatilReal;
     private long montantAchatDetatilToRemove;
+    /**
+     * Demande du 04/12 (balance, total especes) : part de la ligne de mouvements de caisse reglee en especes (meme
+     * signe que le montant : une sortie est negative).
+     */
+    private BigDecimal montantEspeces;
 
 }

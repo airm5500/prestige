@@ -3590,7 +3590,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
      * memes lignes : seul le chargement change.
      */
     private static final String MOUVEMENTS_TICKET_Z = "SELECT o.uuid, o.pkey, o.montant, o.montantRegle,"
-            + " o.montantRestant, o.montantCredit, o.typeTransaction, r, t, c FROM MvtTransaction o"
+            + " o.montantRestant, o.montantCredit, o.typeTransaction, r, t, c, o.montantNet FROM MvtTransaction o"
             + " LEFT JOIN o.reglement r LEFT JOIN o.tTypeMvtCaisse t JOIN o.caisse c";
 
     private static List<MvtTransaction> mouvementsTicketZ(List<Object[]> lignes) {
@@ -3607,6 +3607,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             m.setReglement((TTypeReglement) l[7]);
             m.settTypeMvtCaisse((TTypeMvtCaisse) l[8]);
             m.setCaisse((TUser) l[9]);
+            m.setMontantNet(l.length > 10 ? (Integer) l[10] : null);
             mouvements.add(m);
         }
         return mouvements;
@@ -3780,6 +3781,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             Map<String, List<VenteReglement>> reglementsParVente) {
 
         for (MvtTransaction b : list) {
+            // Demande du 04/12 : chiffre d'affaires de la caisse (net TTC de la vente, comme la balance)
+            ticket.setChiffreAffaires(ticket.getChiffreAffaires()
+                    + (b.getMontantNet() != null ? b.getMontantNet() : b.getMontant() == null ? 0 : b.getMontant()));
             if (b.getTypeTransaction() == TypeTransaction.VENTE_CREDIT) {
                 ticket.setTotalCredit(ticket.getTotalCredit() + b.getMontantCredit());
             }
@@ -4197,10 +4201,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             lstData.add(" ; ".repeat(6));
 
             if (v.getTotalEsp() != 0) {
-                lstData.add("Espèce(vno/vo):;" + NumberUtils.formatLongToString(v.getTotalEsp()) + BREAK_LINE);
+                lstData.add(TicketZCalculs.LIBELLE_ESPECE_VENTES + ":;"
+                        + NumberUtils.formatLongToString(v.getTotalEsp()) + BREAK_LINE);
             }
             if (v.getTotalCredit() != 0) {
-                lstData.add("Crédit(vno/vo):;" + NumberUtils.formatLongToString(v.getTotalCredit()) + BREAK_LINE);
+                lstData.add(TicketZCalculs.LIBELLE_CREDIT + ":;" + NumberUtils.formatLongToString(v.getTotalCredit())
+                        + BREAK_LINE);
             }
 
             if (v.getTotalEntreeEsp() != 0) {
@@ -4245,7 +4251,15 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                             + BREAK_LINE);
                 }
             }
-            if (totalEspUser != 0) {
+            if (TicketZCalculs.aTicketMonnaie(v)) {
+                // Demande du 04/12 : especes, solde du ticket monnaie et point caissiere reel bien distincts
+                lstData.add(TicketZCalculs.LIBELLE_ESPECE_HORS_TM + ": ;"
+                        + NumberUtils.formatLongToString(TicketZCalculs.especesHorsTicketMonnaie(v)) + BREAK_LINE2);
+                lstData.add(TicketZCalculs.LIBELLE_SOLDE_TM + ": ;"
+                        + NumberUtils.formatLongToString(TicketZCalculs.soldeTicketMonnaie(v)) + BREAK_LINE2);
+                lstData.add(TicketZCalculs.LIBELLE_POINT_REEL + ": ;" + NumberUtils.formatLongToString(totalEspUser)
+                        + BREAK_LINE2);
+            } else if (totalEspUser != 0) {
                 lstData.add("Total espèce: ;" + NumberUtils.formatLongToString(totalEspUser) + BREAK_LINE2);
             }
 
@@ -4415,6 +4429,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
         }
 
+        // Demande du 04/12 : chiffre d'affaires total global en tete des totaux
+        lstData.add(TicketZCalculs.LIBELLE_CA_GLOBAL + ": ; "
+                + NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets)) + BREAK_LINE_FOOTER);
         if (totalEsp != 0) {
 
             lstData.add("TOTAL ESP: ; " + NumberUtils.formatLongToString(totalEsp) + BREAK_LINE_FOOTER);
@@ -4444,7 +4461,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 .add("TOTAL " + libelle + ": ; " + NumberUtils.formatLongToString(montant) + BREAK_LINE_FOOTER));
         if (totalCredit != 0) {
 
-            lstData.add("TOTAL (VNO/VO): ;" + NumberUtils.formatLongToString(totalCredit) + BREAK_LINE_FOOTER);
+            lstData.add(TicketZCalculs.LIBELLE_TOTAL_CREDIT + ": ;" + NumberUtils.formatLongToString(totalCredit)
+                    + BREAK_LINE_FOOTER);
         }
 
         if (totalCheque != 0) {
@@ -4460,6 +4478,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         if (differe != 0) {
             lstData.add("TOTAL DIFFERE: ; " + NumberUtils.formatLongToString(differe) + BREAK_LINE_FOOTER);
+        }
+        // Demande du 04/12 : monnaies dues (gardees en ticket) et remboursees, toutes caisses
+        long dues = TicketZCalculs.monnaiesDues(tickets), remboursees = TicketZCalculs.monnaiesRemboursees(tickets);
+        if (dues != 0 || remboursees != 0) {
+            lstData.add(TicketZCalculs.LIBELLE_MONNAIE_DUE + ": ; " + NumberUtils.formatLongToString(dues)
+                    + BREAK_LINE_FOOTER);
+            lstData.add(TicketZCalculs.LIBELLE_MONNAIE_REMBOURSEE + ": ; " + NumberUtils.formatLongToString(remboursees)
+                    + BREAK_LINE_FOOTER);
         }
         return lstData;
     }
@@ -4684,14 +4710,14 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             ticketRecap.setUser(v.getUser());
             if (v.getTotalEsp() != 0) {
-                ModePaymentAmount modePaymentAmount = new ModePaymentAmount("Espèce(vno/vo)",
+                ModePaymentAmount modePaymentAmount = new ModePaymentAmount(TicketZCalculs.LIBELLE_ESPECE_VENTES,
                         NumberUtils.formatLongToString(v.getTotalEsp()));
                 modePaymentAmounts.add(modePaymentAmount);
 
             }
             if (v.getTotalCredit() != 0) {
 
-                ModePaymentAmount modePaymentAmount = new ModePaymentAmount("Crédit(vno/vo)",
+                ModePaymentAmount modePaymentAmount = new ModePaymentAmount(TicketZCalculs.LIBELLE_CREDIT,
                         NumberUtils.formatLongToString(v.getTotalCredit()));
                 modePaymentAmounts.add(modePaymentAmount);
             }
@@ -4767,7 +4793,15 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                         NumberUtils.formatLongToString(v.getDiffere()));
                 modePaymentAmounts.add(modePaymentAmount);
             }
-            if (totalEspUser != 0) {
+            if (TicketZCalculs.aTicketMonnaie(v)) {
+                // Demande du 04/12 : especes, solde du ticket monnaie et point caissiere reel bien distincts
+                totaux.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_ESPECE_HORS_TM,
+                        NumberUtils.formatLongToString(TicketZCalculs.especesHorsTicketMonnaie(v))));
+                totaux.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_SOLDE_TM,
+                        NumberUtils.formatLongToString(TicketZCalculs.soldeTicketMonnaie(v))));
+                totaux.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_POINT_REEL,
+                        NumberUtils.formatLongToString(totalEspUser)));
+            } else if (totalEspUser != 0) {
                 ModePaymentAmount modePaymentAmount = new ModePaymentAmount("Total espèce",
                         NumberUtils.formatLongToString(totalEspUser));
                 totaux.add(modePaymentAmount);
@@ -4934,6 +4968,9 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             lstData.add(ticketRecap);
         }
 
+        // Demande du 04/12 : chiffre d'affaires total global en tete des totaux
+        totauxGl.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_CA_GLOBAL,
+                NumberUtils.formatLongToString(TicketZCalculs.chiffreAffairesGlobal(tickets))));
         if (totalEsp != 0) {
             ModePaymentAmount modePaymentAmount = new ModePaymentAmount("TOTAL ESP",
                     NumberUtils.formatLongToString(totalEsp));
@@ -4994,9 +5031,16 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             totauxGl.add(modePaymentAmount);
         }
         if (totalCredit != 0) {
-            ModePaymentAmount modePaymentAmount = new ModePaymentAmount("TOTAL (VNO/VO)",
+            ModePaymentAmount modePaymentAmount = new ModePaymentAmount(TicketZCalculs.LIBELLE_TOTAL_CREDIT,
                     NumberUtils.formatLongToString(totalCredit));
             totauxGl.add(modePaymentAmount);
+        }
+        long dues = TicketZCalculs.monnaiesDues(tickets), remboursees = TicketZCalculs.monnaiesRemboursees(tickets);
+        if (dues != 0 || remboursees != 0) {
+            totauxGl.add(
+                    new ModePaymentAmount(TicketZCalculs.LIBELLE_MONNAIE_DUE, NumberUtils.formatLongToString(dues)));
+            totauxGl.add(new ModePaymentAmount(TicketZCalculs.LIBELLE_MONNAIE_REMBOURSEE,
+                    NumberUtils.formatLongToString(remboursees)));
         }
         wrapper.setDatas(lstData);
         wrapper.setTotaux(totauxGl);

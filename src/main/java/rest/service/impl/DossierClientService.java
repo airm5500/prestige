@@ -453,6 +453,54 @@ public class DossierClientService {
         }
     }
 
+    /* ================================================================ certificat */
+
+    /**
+     * Demande du 04/12 (capitale) : certificat de prise de tension ou de parametres du jour choisi, a partir des
+     * mesures enregistrees dans la fiche (voir {@link CertificatMesures}). Identite du client et officine en tete.
+     * Lecture seule ; rien n'est journalise des mesures.
+     */
+    @SuppressWarnings("unchecked")
+    public JSONObject certificat(String clientId, String jour) {
+        java.time.LocalDate j;
+        try {
+            j = StringUtils.isBlank(jour) ? java.time.LocalDate.now() : java.time.LocalDate.parse(jour.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            return refus("Date du certificat invalide.");
+        }
+        JSONObject d = dossier(clientId);
+        if (!d.optBoolean("success")) {
+            return d;
+        }
+        try {
+            List<CertificatMesures.Mesure> mesures = new ArrayList<>();
+            for (Tuple t : (List<Tuple>) em.createNativeQuery("SELECT p.str_CODE AS code, p.str_LIBELLE AS libelle,"
+                    + " p.str_UNITE AS unite, p.str_GENRE AS genre, p.int_DECIMALES AS nbdec, p.int_ORDRE AS ordre,"
+                    + " m.dbl_VALEUR AS v, m.dbl_VALEUR2 AS v2, m.str_COTE AS cote, m.dt_MESURE AS jour"
+                    + " FROM t_client_mesure m JOIN t_parametre_clinique p ON p.lg_PARAMETRE_ID = m.lg_PARAMETRE_ID"
+                    + " WHERE m.lg_CLIENT_ID = ?1 AND m.dt_MESURE >= ?2 AND m.dt_MESURE < ?3"
+                    + " ORDER BY m.dt_MESURE, m.dt_CREATED", Tuple.class).setParameter(1, clientId)
+                    .setParameter(2, java.sql.Timestamp.valueOf(j.atStartOfDay()))
+                    .setParameter(3, java.sql.Timestamp.valueOf(j.plusDays(1).atStartOfDay())).getResultList()) {
+                mesures.add(new CertificatMesures.Mesure(t.get("code", String.class), t.get("libelle", String.class),
+                        t.get("unite", String.class), t.get("genre", String.class), entier(t.get("nbdec")),
+                        entier(t.get("ordre")), decimal(t.get("v")) == null ? 0d : decimal(t.get("v")),
+                        decimal(t.get("v2")), cote(t.get("cote")), horodatage(t.get("jour"))));
+            }
+            JSONObject c = CertificatMesures.construire(mesures, j.toString());
+            List<Tuple> off = em.createNativeQuery(
+                    "SELECT o.str_NOM_COMPLET AS nom, v.str_NAME AS ville"
+                            + " FROM t_officine o LEFT JOIN t_ville v ON v.lg_VILLE_ID = o.lg_VILLE_ID LIMIT 1",
+                    Tuple.class).getResultList();
+            c.put("officine", off.isEmpty() ? "" : StringUtils.defaultString(off.get(0).get("nom", String.class)));
+            c.put("ville", off.isEmpty() ? "" : StringUtils.defaultString(off.get(0).get("ville", String.class)));
+            return c.put("success", true).put("client", d.getJSONObject("client"));
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "certificat d'un client", e);
+            return refus("Le certificat n'a pas pu être préparé.");
+        }
+    }
+
     /* ================================================================ mesures */
 
     /** Les mesures d'un parametre pour un client, de la plus ancienne a la plus recente (l'ordre de la courbe). */

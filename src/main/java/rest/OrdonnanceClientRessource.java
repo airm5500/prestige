@@ -917,6 +917,20 @@ public class OrdonnanceClientRessource {
         return Response.ok().entity(ordonnanceService.ventesClient(clientId, debut, fin).toString()).build();
     }
 
+    /** Demande du 04/12 : certificat de prise de tension ou de parametres du jour (mesures de la fiche). */
+    @GET
+    @Path("client/{clientId}/certificat")
+    public Response certificat(@PathParam("clientId") String clientId, @QueryParam("date") String date) {
+        if (utilisateur() == null) {
+            return deconnecte();
+        }
+        if (!autorise(DateConverter.P_ORDONNANCE_CLIENT)) {
+            return refusConsultation();
+        }
+        return Response.ok().header("Cache-Control", "no-store")
+                .entity(dossierService.certificat(clientId, date).toString()).build();
+    }
+
     @GET
     @Path("client/{clientId}/mesures")
     public Response mesures(@PathParam("clientId") String clientId, @QueryParam("parametreId") String parametreId) {

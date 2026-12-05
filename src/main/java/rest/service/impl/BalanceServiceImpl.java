@@ -100,7 +100,7 @@ public class BalanceServiceImpl implements BalanceService {
             + " FROM t_preenregistrement_detail d JOIN t_preenregistrement p2 ON p2.`lg_PREENREGISTREMENT_ID`=d.`lg_PREENREGISTREMENT_ID`"
             + " WHERE p2.`dt_UPDATED` >= ?3 AND p2.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) GROUP BY d.`lg_PREENREGISTREMENT_ID`  ) AS sqlQ  WHERE  sqlQ.idVente=p.`lg_PREENREGISTREMENT_ID` AND m.pkey=p.lg_PREENREGISTREMENT_ID AND  p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed' AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 {excludeStatement} GROUP BY typeVente,typeReglement ,typeMvtCaisse";
 
-    private static final String OTHER_MVT_SQL_QUERY = "SELECT m.`typeMvtCaisseId` AS typeMvtCaisse, SUM(m.montant) AS montantTTC, COUNT(*) AS nombre FROM  mvttransaction m WHERE m.mvtdate BETWEEN ?1 AND ?2 AND m.`typeTransaction` >2  AND m.`lg_EMPLACEMENT_ID` =?3  GROUP BY m.`typeMvtCaisseId` ";
+    private static final String OTHER_MVT_SQL_QUERY = "SELECT m.`typeMvtCaisseId` AS typeMvtCaisse, SUM(m.montant) AS montantTTC, COUNT(*) AS nombre, SUM(CASE WHEN m.`typeReglementId` = '1' THEN m.montant ELSE 0 END) AS montantEsp FROM  mvttransaction m WHERE m.mvtdate BETWEEN ?1 AND ?2 AND m.`typeTransaction` >2  AND m.`lg_EMPLACEMENT_ID` =?3  GROUP BY m.`typeMvtCaisseId` ";
 
     private static final String BONS_SQL_QUERY = "SELECT  SUM(m.montant) AS montant FROM  mvttransaction m WHERE m.mvtdate BETWEEN ?1 AND ?2 AND m.`typeTransaction` =2  AND m.`lg_EMPLACEMENT_ID` =?3 ";
     private static final String EXCLUDE_STATEMENT = " AND  p.`lg_PREENREGISTREMENT_ID`  NOT IN (SELECT v.preenregistrement_id FROM vente_exclu v) ";
@@ -869,8 +869,19 @@ public class BalanceServiceImpl implements BalanceService {
     private BalanceVenteItemDTO buildFromTupleOtherMvt(Tuple tuple) {
         Object nombre = tuple.get("nombre");
         return BalanceVenteItemDTO.builder().typeMvtCaisse(tuple.get("typeMvtCaisse", String.class))
-                .montantTTC(tuple.get("montantTTC", BigDecimal.class))
+                .montantTTC(tuple.get("montantTTC", BigDecimal.class)).montantEspeces(decimal(tuple, "montantEsp"))
                 .nombre(nombre instanceof Number ? ((Number) nombre).longValue() : 0L).build();
+    }
+
+    /** Colonne numerique d'un tuple en BigDecimal ; zero si elle manque (source fusionnee ancienne) ou est nulle. */
+    private static BigDecimal decimal(Tuple tuple, String alias) {
+        try {
+            Object o = tuple.get(alias);
+            return o instanceof BigDecimal ? (BigDecimal) o
+                    : o instanceof Number ? new BigDecimal(o.toString()) : BigDecimal.ZERO;
+        } catch (IllegalArgumentException e) {
+            return BigDecimal.ZERO;
+        }
     }
 
     private int computePercent(long amount, long totalAmount) {
@@ -901,6 +912,11 @@ public class BalanceServiceImpl implements BalanceService {
         return list;
     }
 
+    /** Demande du 04/12 : especes d'une ligne de mouvements de caisse (zero si la colonne est absente). */
+    static long especesDuMouvement(BalanceVenteItemDTO o) {
+        return o == null || o.getMontantEspeces() == null ? 0L : o.getMontantEspeces().longValue();
+    }
+
     private GenericDTO buildBalance(List<BalanceDTO> balances, List<BalanceVenteItemDTO> othersTypeMvts,
             long montantAchat) {
         long montantTTC = 0;
@@ -924,6 +940,7 @@ public class BalanceServiceImpl implements BalanceService {
         long montantSortie = 0;
         long ticketMonnaieConserve = 0;
         long ticketMonnaieRembourse = 0;
+        long especesMouvements = 0;
         long marge = 0;
         long montantTva = 0;
         double ratioVA = 0.0;
@@ -949,6 +966,7 @@ public class BalanceServiceImpl implements BalanceService {
         long montantHT = montantTTC - montantTva;
         for (BalanceVenteItemDTO o : othersTypeMvts) {
             long amount = o.getMontantTTC().longValue();
+            especesMouvements += especesDuMouvement(o);
             switch (o.getTypeMvtCaisse()) {
             case DateConverter.MVT_FOND_CAISSE:
                 fondCaisse += amount;
@@ -999,6 +1017,8 @@ public class BalanceServiceImpl implements BalanceService {
         summary.setMontantRegDiff(montantRegDiff);
         summary.setMontantEntre(montantEntre);
         summary.setMontantEsp(montantEsp);
+        summary.setMontantEspMouvements(especesMouvements);
+        summary.setTotalEspeces(VentilationBalance.totalEspeces(montantEsp, especesMouvements));
         summary.setMontantNet(montantNet);
         summary.setMontantSortie(montantSortie);
         summary.setMontantTicketMonnaieConserve(ticketMonnaieConserve);
