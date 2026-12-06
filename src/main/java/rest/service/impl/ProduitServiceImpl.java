@@ -3821,11 +3821,14 @@ public class ProduitServiceImpl implements ProduitService {
     }
 
     @Override
-    public JSONObject createProduitDetail(CreationProduitDTO creationProduit) {
+    public JSONObject createProduitDetail(CreationProduitDTO creationProduit, TUser user, boolean peutModifierPaf) {
         TFamille familleParent = StringUtils.isEmpty(creationProduit.getLgFamilleId()) ? null
                 : em.find(TFamille.class, creationProduit.getLgFamilleId());
         JSONObject json = new JSONObject();
         String refus = refusCreationDetail(creationProduit, familleParent);
+        if (refus == null) {
+            refus = refusAppelDirect(creationProduit, familleParent, user, peutModifierPaf);
+        }
         if (refus != null) {
             // gestion des details, lot 2 : l'ecran lit « errors » (il affichait « undefined »)
             return json.put("message", refus).put("errors", refus).put("success", false);
@@ -3867,6 +3870,15 @@ public class ProduitServiceImpl implements ProduitService {
             return "Le code " + cipDetail + " est déjà utilisé par un autre produit.";
         }
         return null;
+    }
+
+    /** Defaut n° 4 (Codex 06/12) : regles de {@code ControleCreationDetail}, que seul l'ecran appliquait. */
+    private static String refusAppelDirect(CreationProduitDTO c, TFamille familleParent, TUser user,
+            boolean peutModifierPaf) {
+        return rest.service.impl.details.ControleCreationDetail.refus(
+                user == null || user.getLgEMPLACEMENTID() == null ? null
+                        : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID(),
+                c.getIntPrice(), c.getIntPaf(), familleParent.getIntPAF(), c.getIntQteDetail(), peutModifierPaf);
     }
 
     /** Vrai si le code est porte par une fiche non supprimee ou par un code grossiste actif. */

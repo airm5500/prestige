@@ -12,7 +12,12 @@
  *     base = code grossiste = liste des produits detailles (contenance 7) ; bilan : une fiche, un code, un stock a 0,
  *     aucun mouvement ;
  *  3. « CIP + D » deja porte par un code grossiste actif d'un autre produit : le serveur refuse, le message s'affiche
- *     en clair (et non « undefined »), aucune fiche.
+ *     en clair (et non « undefined »), aucune fiche ;
+ *  4. appels directs a produit/create-detail (defaut n° 4, Codex 06/12 : seul l'ecran appliquait les regles) :
+ *     prix 0 et 10 000 001 refuses ; sans le droit P_UPDATE_PAF (retire au profil le temps de l'etape) : prix d'achat
+ *     detail different de la partie entiere refuse, egal accepte (rapprochement fiche = code grossiste) ; avec le droit :
+ *     prix d'achat modifie accepte, comme avant (pas de regression). L'emplacement principal est verifie par
+ *     ControleCreationDetailCoherenceTest (une seule emplacement dans la base d'essai).
  * Nettoyage : fiches creees, leurs codes, stocks, traces ; boites remises a l'identique ; code grossiste d'essai retire.
  * Lancement seul : node src/test/e2e/details/test-creation-detail-durcie-0412.js
  */
@@ -32,7 +37,10 @@ const LIBRE = " f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 
 /* X : PAF / 7 de reste >= 4 (l'arrondi au plus proche monterait d'une unite) ; Y : une autre boite libre */
 const X = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.int_PAF, f.int_PRICE) FROM t_famille f WHERE" + LIBRE + ' AND MOD(f.int_PAF, 7) >= 4 ORDER BY f.int_CIP LIMIT 1').split('|');
 const Y = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.lg_GROSSISTE_ID) FROM t_famille f WHERE" + LIBRE + " AND f.lg_FAMILLE_ID <> '" + X[0] + "' ORDER BY f.int_CIP DESC LIMIT 1").split('|');
-const IDS = [X[0], Y[0]];
+/* Z1, Z2 : deux autres boites libres pour les appels directs (etape 4) */
+const Z = q("SELECT GROUP_CONCAT(CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP, f.int_PAF, f.int_PRICE, f.str_NAME) ORDER BY f.int_CIP SEPARATOR '#') FROM (SELECT f.* FROM t_famille f WHERE" + LIBRE
+  + " AND f.lg_FAMILLE_ID NOT IN ('" + X[0] + "', '" + Y[0] + "') AND MOD(f.int_PAF, 3) <> 0 ORDER BY f.int_CIP LIMIT 2) f").split('#').map((l) => l.split('|'));
+const IDS = [X[0], Y[0]].concat(Z.map((z) => z[0]));
 /* un produit detail actif, de CIP unique, pour l'etape 0 */
 /* indicateur « détail existant » mis a 0 le temps du test : seul cas ou l'ancien ecran proposait l'action sur un detail */
 const DET_ID_CIP = q("SELECT CONCAT_WS('|', d.lg_FAMILLE_ID, d.int_CIP, IFNULL(d.bool_DECONDITIONNE_EXIST, 'NULL')) FROM t_famille d WHERE d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable' AND d.int_CIP REGEXP '^[0-9]{6,8}D$'"
@@ -63,7 +71,7 @@ function nettoyer(avant) {
 }
 
 (async () => {
-  if (X.length < 4 || Y.length < 3) {
+  if (X.length < 4 || Y.length < 3 || Z.length < 2 || Z.some((z) => z.length < 5)) {
     ok('Préparation : deux boîtes sans détail', false, X.join('|') + ' / ' + Y.join('|'));
     process.exit(1);
   }
@@ -198,6 +206,50 @@ function nettoyer(avant) {
     ok('3. Message affiché en clair', !!msg3 && /déjà utilisé/.test(msg3) && !/undefined/.test(msg3), msg3);
     ok('3. Aucune fiche détail pour cette boîte, boîte inchangée', details(IDY).length === 0
       && q("SELECT CONCAT_WS('|', IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + IDY + "'") === avant[IDY].exist + '|' + avant[IDY].nb);
+    /* ---- 4. appels directs (defaut n° 4) ---- */
+    const corps = (z, c, prix, paf) => ({ lgFamilleId: z[0], intCip: z[1], strDescription: z[4], intQteDetail: c, intNumberDetail: c, intPrice: prix, intPriceTips: prix,
+      intPaf: paf, intPat: paf, intTauxMarque: 0, boolReserve: false, intSeuilReserve: 0, intStockReaprovisonement: 0, intQteReapprovisionnement: 0,
+      boolDeconditionne: 1, boolDeconditionneExist: 1 });
+    const creer = (api, b) => api('POST', '../api/v1/produit/create-detail', b);
+    const [Z1, Z2] = Z;
+    const c4 = 3, paf1 = Math.floor(Number(Z1[2]) / c4), paf2 = Math.floor(Number(Z2[2]) / c4);
+    for (const prix of [0, 10000001]) {
+      const r = await creer(sess.api, corps(Z1, c4, prix, paf1));
+      ok('4. Appel direct, prix ' + prix + ' : refus (1 à 10 000 000 F), aucune fiche', r.success === false && /refusé/.test(r.errors || '') && details(Z1[0]).length === 0, JSON.stringify(r).slice(0, 200));
+      /* ancien code : la fiche creee a tort est retiree, pour juger le cas suivant seul */
+      if (details(Z1[0]).length) { nettoyer(avant); }
+    }
+    const droitPaf = q("SELECT CONCAT_WS('|', rp.lg_ROLE_PRIVILEGE, p.lg_PRIVELEGE_ID) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
+      + " WHERE p.str_NAME = 'P_UPDATE_PAF' AND rp.lg_ROLE_ID = (SELECT lg_ROLE_ID FROM t_role_user WHERE lg_USER_ID = (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e') LIMIT 1)").split('|');
+    ok('4. Préparation : le compte d\'essai a le droit P_UPDATE_PAF par son profil', droitPaf.length === 2, droitPaf.join('|'));
+    if (droitPaf.length === 2) {
+      const role = q("SELECT lg_ROLE_ID FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + droitPaf[0] + "'");
+      exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + droitPaf[0] + "'");
+      try {
+        const s4 = await A.connecter();
+        try {
+          const faux = await creer(s4.api, corps(Z1, c4, Number(Z1[3]), paf1 + 1));
+          ok('4. Sans le droit P_UPDATE_PAF, prix d\'achat ' + (paf1 + 1) + ' au lieu de ' + paf1 + ' (partie entière de ' + Z1[2] + ' / ' + c4 + ') : refus « il vaut ' + paf1 + ' », aucune fiche',
+            faux.success === false && new RegExp('il vaut ' + paf1 + ' ').test(faux.errors || '') && details(Z1[0]).length === 0, JSON.stringify(faux).slice(0, 220));
+          if (details(Z1[0]).length) { nettoyer(avant); }
+          const juste = await creer(s4.api, corps(Z1, c4, Number(Z1[3]), paf1));
+          const dz1 = details(Z1[0]);
+          const fiche1 = dz1.length ? q("SELECT CONCAT_WS('|', f.int_PAF, f.int_PAT, (SELECT MAX(g.int_PAF) FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID), f.int_CIP) FROM t_famille f WHERE f.lg_FAMILLE_ID = '" + dz1[0] + "'") : '';
+          ok('4. Sans le droit, prix d\'achat = ' + paf1 + ' : accepté ; fiche = code grossiste = ' + paf1, juste.success === true && dz1.length === 1 && fiche1 === [paf1, paf1, paf1, Z1[1] + 'D'].join('|'), JSON.stringify(juste).slice(0, 150) + ' / ' + fiche1);
+        } finally {
+          await s4.b.close();
+        }
+      } finally {
+        exec("INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES ('" + droitPaf[0] + "', '" + role + "', '" + droitPaf[1] + "', NOW(), NOW())");
+      }
+      ok('4. Droit P_UPDATE_PAF remis au profil', q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + droitPaf[0] + "'") === '1');
+    }
+    const modifie = await creer(sess.api, corps(Z2, c4, Number(Z2[3]), paf2 + 3));
+    const dz2 = details(Z2[0]);
+    const fiche2 = dz2.length ? q("SELECT CONCAT_WS('|', f.int_PAF, (SELECT MAX(g.int_PAF) FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID)) FROM t_famille f WHERE f.lg_FAMILLE_ID = '" + dz2[0] + "'") : '';
+    ok('4. Avec le droit P_UPDATE_PAF, prix d\'achat modifié ' + (paf2 + 3) + ' : accepté comme avant, fiche = code grossiste', modifie.success === true && dz2.length === 1 && fiche2 === (paf2 + 3) + '|' + (paf2 + 3),
+      JSON.stringify(modifie).slice(0, 150) + ' / ' + fiche2);
+
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {
     ok('Déroulement sans exception', false, e.stack);

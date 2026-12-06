@@ -139,7 +139,12 @@ public interface ProduitService {
 
     JSONObject createProduit(CreationProduitDTO creationProduit);
 
-    JSONObject createProduitDetail(CreationProduitDTO creationProduit);
+    /**
+     * Creation individuelle d'un detail (« Créer le détail »). user : l'utilisateur de la session (emplacement 1 exige,
+     * Q8) ; peutModifierPaf : droit P_UPDATE_PAF (sans lui, le prix d'achat detail est la partie entiere du prix
+     * d'achat de la boite divise par la contenance, Q1).
+     */
+    JSONObject createProduitDetail(CreationProduitDTO creationProduit, dal.TUser user, boolean peutModifierPaf);
 
     /** Gestion des details, lot 2 : ecriture d'une fiche detail, sans controle (voir l'implementation). */
     dal.TFamille creerFicheDetail(CreationProduitDTO creationProduit, dal.TFamille familleParent, Integer seuilDetail);

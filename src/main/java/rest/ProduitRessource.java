@@ -679,7 +679,10 @@ public class ProduitRessource {
     @POST
     @Path("create-detail")
     public Response createProduitDetail(CreationProduitDTO produit) {
-        return Response.ok().entity(produitService.createProduitDetail(produit).toString()).build();
+        return Response.ok()
+                .entity(produitService.createProduitDetail(produit, Droits.utilisateur(servletRequest),
+                        Droits.a(servletRequest, bll.common.Parameter.P_UPDATE_PAF)).toString())
+                .build();
     }
 
     @POST
