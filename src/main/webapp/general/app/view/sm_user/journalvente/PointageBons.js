@@ -90,6 +90,13 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                         return false;
                     }
                     p.filtre = me.filtre;
+                    /* retour du 06/12 : bons d'un client cherche par son nom (champ de recherche, F3) ; oubliee des que
+                       l'organisme, le groupe ou la periode change */
+                    if (me.recherche && me.recherche.cle === Ext.encode(me.parametresListe())) {
+                        p.search = me.recherche.texte;
+                    } else {
+                        me.recherche = null;
+                    }
                     st.getProxy().extraParams = p;
                 },
                 load: function (st, recs, reussi) {
@@ -205,7 +212,8 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
            visible pendant le controle */
         var barreBons = {
                     xtype: 'toolbar', dock: 'top', itemId: 'ptBarreBons', items: [
-                        {xtype: 'textfield', itemId: 'ptScan', emptyText: '▮▮ Scanner ou taper le n° de bon… (Entrée)', width: 300, enableKeyEvents: true,
+                        /* retour du 06/12 : F3 mene ici ; n° de bon ou nom du client (assure ou ayant droit) */
+                        {xtype: 'textfield', itemId: 'ptScan', emptyText: 'F3 · ▮▮ N° de bon ou nom du client… (Entrée)', width: 300, enableKeyEvents: true,
                             listeners: {specialkey: function (f, e) {
                                     if (e.getKey() === e.ENTER) {
                                         me.scanner(f.getValue());
@@ -348,6 +356,14 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
         me.items = [me.centre, me.panneau];
         me.callParent(arguments);
         me.on('afterrender', function () {
+            /* retour du 06/12 : F3, partout dans l'onglet (liste, fiche du bon, filtres) : curseur dans la recherche par
+               n° de bon ou nom du client, texte selectionne ; la recherche du navigateur n'est pas ouverte */
+            me.el.dom.addEventListener('keydown', function (ev) {
+                if (ev.key === 'F3' && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+                    ev.preventDefault();
+                    me.allerRecherche();
+                }
+            });
             me.panneau.body.on('click', function (e) {
                 var b = e.getTarget('.pt-bloc');
                 if (b && me.fiche) {
@@ -924,9 +940,27 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
         }) + '</div>');
     },
 
+    /** Retour du 06/12 : F3 : curseur dans le champ de recherche, texte selectionne. */
+    allerRecherche: function () {
+        var champ = this.down('#ptScan');
+        if (champ && !champ.isDisabled()) {
+            champ.focus(true);
+            champ.selectText();
+        }
+    },
+
+    /*
+     * N° de bon lu ou tape, ou (retour du 06/12) une partie du nom du client. N° exact : la fiche du bon s'ouvre (comme
+     * avant). Sinon, bons dont le n°, le matricule ou le nom de l'assure ou de l'ayant droit contient le texte : un seul,
+     * sa fiche s'ouvre ; plusieurs, la liste ne montre qu'eux (champ vide + Entree : toute la liste revient).
+     */
     scanner: function (valeur) {
         var me = this, v = (valeur || '').trim();
         if (!v) {
+            if (me.recherche) {
+                me.recherche = null;
+                me.recharger();
+            }
             return;
         }
         var p = me.parametres();
@@ -949,8 +983,25 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 var bon = d && d.success ? Ext.Array.findBy(d.data, function (x) {
                     return (x.bon || '').toUpperCase() === v.toUpperCase();
                 }) : null;
+                var trouves = d && d.success && Ext.isArray(d.data) ? d.data : [];
+                if (!bon && trouves.length === 1) {
+                    bon = trouves[0];
+                }
+                if (!bon && trouves.length > 1) {
+                    /* plusieurs bons (nom du client) : la liste ne montre qu'eux, tous etats confondus */
+                    me.filtre = 'TOUS';
+                    me.recherche = {texte: v, cle: Ext.encode(me.parametresListe())};
+                    Ext.each(me.query('#ptFiltre button'), function (b) {
+                        b.toggle(b.valeur === 'TOUS', true);
+                    });
+                    me.centre.getLayout().setActiveItem(me.grille);
+                    me.store.load({callback: function () {
+                            me.message(trouves.length + ' bons pour « ' + Ext.String.htmlEncode(v) + ' » : choisissez-en un (champ vide + Entrée : toute la liste).', true);
+                        }});
+                    return;
+                }
                 if (!bon) {
-                    me.message('Bon ' + Ext.String.htmlEncode(v) + ' introuvable pour cet organisme et cette période.', false);
+                    me.message('Aucun bon pour « ' + Ext.String.htmlEncode(v) + ' » (n° de bon ou nom du client) pour cet organisme et cette période.', false);
                     me.down('#ptScan').focus(true);
                     return;
                 }

@@ -272,8 +272,11 @@ public class PointageBonService {
         JSONArray data = new JSONArray();
         String r = recherche == null ? "" : recherche.trim().toLowerCase(Locale.FRANCE);
         for (Bon b : tous) {
+            /* retour du 06/12/2026 : aussi le nom de l'assure et de l'ayant droit (touche F3 du pointage) */
             if (garder(b, filtre) && (r.isEmpty() || b.json.optString("bon").toLowerCase(Locale.FRANCE).contains(r)
-                    || b.json.optString("matricule").toLowerCase(Locale.FRANCE).contains(r))) {
+                    || b.json.optString("matricule").toLowerCase(Locale.FRANCE).contains(r)
+                    || b.json.optString("assure").toLowerCase(Locale.FRANCE).contains(r)
+                    || b.json.optString("ayantDroit").toLowerCase(Locale.FRANCE).contains(r))) {
                 data.put(b.json);
             }
         }
