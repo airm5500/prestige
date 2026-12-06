@@ -269,14 +269,13 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
     await L.ouvrirEcran(p, 'famillemanager');
     await p.waitForTimeout(2000);
     for (const a of [ART[0], ART[Math.floor(ART.length / 2)], ART[ART.length - 1]]) {
-      const champ = await p.evaluate(() => { const c = Ext.ComponentQuery.query('famillemanager textfield{isVisible(true)}')[0]; if (!c) { return null; } c.inputEl.dom.id = c.inputEl.dom.id || 'e2e-recherche-fiche'; return c.inputEl.dom.id; });
-      await p.click('#' + champ);
+      await vues.cliquer(p, 'famillemanager #rechecher');
       await p.keyboard.press('Control+A');
       await p.keyboard.type(a.cip, { delay: 30 });
       await p.keyboard.press('Enter');
-      await p.waitForFunction((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel')[0]; return g && !g.getStore().isLoading() && g.getStore().getCount() > 0
+      await p.waitForFunction((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0]; return g && !g.getStore().isLoading() && g.getStore().getCount() > 0
         && g.getStore().getAt(0).get('int_CIP') === c; }, a.cip, { timeout: 30000 }).catch(() => {});
-      const affiche = await p.evaluate((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel')[0]; const r = g && g.getStore().findRecord('int_CIP', c, 0, false, true, true);
+      const affiche = await p.evaluate((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0]; const r = g && g.getStore().findRecord('int_CIP', c, 0, false, true, true);
         if (!r) { return null; } const n = g.getView().getNode(r); return { texte: n ? n.innerText.replace(/\s+/g, ' ') : '', stock: r.get('int_NUMBER_AVAILABLE') }; }, a.cip);
       ok('Fiche article a l\'ecran, ' + a.cip + ' : stock affiche = grand livre (' + a.livre.stock + ')', !!affiche && Number(affiche.stock) === a.livre.stock,
         affiche ? 'stock de la ligne ' + affiche.stock + ' ; ligne « ' + affiche.texte.slice(0, 160) + ' »' : 'article introuvable a l\'ecran');
@@ -349,8 +348,14 @@ function retirer() {
   const sortie = require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--force', ENV_E2E.BASE],
     { input: etapes.join(';\n') + ';', encoding: 'utf8' });
   (sortie.stderr || '').split(/\r?\n/).map((x) => x.trim()).filter((l) => /ERROR/.test(l) && !/doesn't exist|Unknown column/.test(l)).forEach((l) => console.log('  (retrait) ' + l.slice(0, 250)));
+  /* toute autre table qui pointe vers les articles de la marque (statistiques, instantanes...) : seules leurs lignes
+     a eux sont retirees */
+  const filles = q(`SELECT CONCAT(TABLE_NAME, ' ', COLUMN_NAME) FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE()`
+    + " AND REFERENCED_TABLE_NAME = 't_famille' AND REFERENCED_COLUMN_NAME = 'lg_FAMILLE_ID'").split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+    .map((x) => x.split(' ')).filter(([t]) => !/^t_famille$/.test(t));
   const fin = () => require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--force', ENV_E2E.BASE],
     { input: `DELETE FROM t_preenregistrement_detail WHERE lg_FAMILLE_ID IN ${f}; DELETE FROM hmvtproduit WHERE lg_FAMILLE_ID IN ${f};`
+      + filles.map(([t, c]) => ` DELETE FROM \`${t}\` WHERE \`${c}\` LIKE '${MQ}-%';`).join('')
       + ` DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN ${f}; DELETE FROM t_famille WHERE lg_FAMILLE_ID LIKE '${MQ}-%';`, encoding: 'utf8' });
   retirer.fin = fin;
 }
