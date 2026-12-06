@@ -725,7 +725,9 @@ Décision de l'utilisateur : en série (« Créateur massif »), le nom semblabl
 - **Code inchangé** : c'était déjà la proposition appliquée depuis le lot 2. Le nom « X DET » est dérivé de la boîte
   et lui ressemble par construction ; le doublon réel reste bloqué par le contrôle du CIP « D » (états « existant » et
   « conflit de CIP », tout ou rien).
-- **Création individuelle** (« Créer le détail » de la fiche article) : inchangée, elle garde le contrôle d'article
-  semblable (« Créer quand même ? »).
+- **Création individuelle** (« Créer le détail » de la fiche article) : inchangée, et **sans** contrôle de nom
+  semblable non plus. Le contrôle « Créer quand même ? » ne joue qu'à la création d'un article (`add.js`, mode
+  `create`) ; « Créer le détail » passe par le mode `decondition`. Correction du 06/12 : la première version de cette
+  note affirmait le contraire, Codex l'a relevé.
 - **Tests** : `test-creation-serie-0412` (33/33) et `test-createur-massif-0512` (34/34), relancés le 06/12, créent
   des détails « X DET » sans état « semblable » et vérifient le refus d'un CIP « D » déjà pris.
