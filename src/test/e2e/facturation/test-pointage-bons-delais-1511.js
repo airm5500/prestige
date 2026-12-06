@@ -40,7 +40,7 @@ const REGLE = " FROM t_preenregistrement_compte_client_tiers_payent t JOIN t_com
   const sess = await C.connecter();
   const { p, erreurs } = sess;
   try {
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await vues.cliquer(p, 'bonsorganismeonglets #bo-pointage');
     await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), P, { timeout: 30000 });

@@ -60,7 +60,7 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(/F$/, ''))
     const traces0 = traces();
 
     /* ---- ecran ---- */
-    await V.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await V.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), L, { timeout: 60000 });
     await p.waitForFunction((x) => { const c = Ext.ComponentQuery.query(x).find((y) => y.isVisible(true)); return c && !c.down('gridpanel').getStore().isLoading(); }, L, { timeout: 60000 });
     await p.waitForTimeout(800);

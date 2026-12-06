@@ -87,7 +87,7 @@ const ayantAffiche = (p) => p.evaluate((f) => { const w = Ext.ComponentQuery.que
 
     if (faire('27')) {
     /* ---- n° 27 : liste regroupee, groupe replie ---- */
-    await V.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await V.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction((e) => Ext.ComponentQuery.query(e).some((c) => c.isVisible(true)), ECRAN, { timeout: 60000 });
     await p.mouse.move(1000, 600);
     await attendreListe(p);

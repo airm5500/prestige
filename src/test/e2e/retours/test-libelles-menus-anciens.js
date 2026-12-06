@@ -2,19 +2,25 @@
  * leur libelle d'origine (V8.3.1), par exemple « Liste des articles vendus récap » et non « Articles vendus récap ».
  *
  * 1. Coherence de la migration, sans rien ecrire : V8.3.1 est rejouee sur une table temporaire du meme nom (elle
- *    masque la vraie pour la seule connexion du test), avec des cas varies : libelle court de V6.9.134 (rendu),
- *    menu renomme a la main depuis (garde), infobulle vide ou plus courte (garde), menu nouveau (garde), menu
- *    desactive (rendu), deuxieme passage (aucun effet).
- * 2. Rapprochement base : chaque menu ancien porte son libelle d'origine ; l'infobulle n'a pas change.
- * 3. Rapprochement ecran : l'arbre des menus affiche, pour chaque menu ancien visible, exactement le libelle de la
- *    base, en entier (ni coupe, ni le libelle court).
- * 4. Bilan avant / apres (si INSTANTANE est donne) : `node test --photo` avant le deploiement ecrit la photo de
- *    t_sous_menu ; apres, seules les 42 descriptions ont change, rien d'autre.
+ *    masque la vraie pour la seule connexion du test). Serie A : chacun des 42 menus porte son libelle court de
+ *    V6.9.134 (actif ou desactive) et doit retrouver son libelle d'origine. Serie B : cas a garder tels quels (menu
+ *    renomme a la main, meme texte avec une autre casse, infobulle vide, NULL ou plus courte, menus nouveaux,
+ *    composant inconnu). Les compteurs viennent du resultat SQL ; un deuxieme passage ne change rien ; la vraie table
+ *    est identique avant et apres.
+ * 2. Rapprochement base : chacun des 42 menus est present une fois, porte son libelle d'origine, infobulle inchangee ;
+ *    les 5 menus nouveaux gardent leur libelle court.
+ * 3. Rapprochement ecran, par le vrai chemin : arbre des menus (par identifiant de menu) = base ; clic sur chaque menu
+ *    parent qui contient un menu ancien, puis lecture du volet flottant : libelle de la base, en entier, dans la
+ *    fenetre (1280×720) ; infobulle au survol ; clic sur « Liste des articles vendus récap » : l'ecran s'ouvre.
+ * 4. Bilan avant / apres : `INSTANTANE=f node test --photo` avant le deploiement ; apres, avec INSTANTANE=f : les 42
+ *    descriptions (et elles seules) passent du libelle court au libelle d'origine, toutes les autres colonnes et
+ *    lignes sont identiques.
  */
 const { chromium } = require('playwright-core');
 const fs = require('fs');
 const path = require('path');
 const ENV_E2E = require('../outils/poste');
+const V = require('../outils/vues');
 const { execFileSync } = require('child_process');
 const ANCIENS = require('./libelles-menus-anciens');
 
@@ -22,12 +28,16 @@ const MIGRATION = path.join(__dirname, '../../../main/resources/db/migration/V8.
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 600) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--raw', ENV_E2E.BASE, '-sN'],
-  { input: s, encoding: 'utf8' }).replace(/\r\n/g, '\n').trim();
+  { input: s, encoding: 'utf8' }).replace(/\r\n/g, '\n').replace(/^\n+|\n+$/g, ''); /* pas de trim : colonnes vides en fin de ligne */
 const sql = (v) => (v === null ? 'NULL' : "'" + String(v).replace(/'/g, "''") + "'");
-const LOGIN = ENV_E2E.LOGIN;
 const COMPOSANTS = Object.keys(ANCIENS);
-const photo = () => q('SELECT lg_SOUS_MENU_ID, str_COMPOSANT, str_DESCRIPTION, IFNULL(str_VALUE, \'\'), str_Status FROM t_sous_menu ORDER BY lg_SOUS_MENU_ID')
-  .split('\n').map((l) => l.split('\t'));
+const infobulle = (a) => a.infobulle || a.ancien;
+const NOUVEAUX = { etiquetagepro: 'Étiquettage Pro', avisclients: 'Avis clients', fideliteclients: 'Points fidélité',
+  pointagebl: 'Pointer BL et avoirs', analysecommande: 'Prévisions' };
+const COLONNES = ['lg_SOUS_MENU_ID', 'str_COMPOSANT', 'str_DESCRIPTION', 'str_VALUE', 'str_IMAGE_CSS', 'lg_MENU_ID', 'int_PRIORITY',
+  'str_URL', 'str_Status', 'P_KEY', 'dt_CREATED', 'dt_UPDATED', 'icon_CLASS'];
+const photo = () => q("SELECT CONCAT_WS('\\t', " + COLONNES.map((c) => "IFNULL(" + c + ", '<null>')").join(', ')
+  + ') FROM t_sous_menu ORDER BY lg_SOUS_MENU_ID').split('\n').map((l) => l.split('\t'));
 
 if (process.argv.includes('--photo')) {
   const f = process.env.INSTANTANE || 'instantane-sous-menus.json';
@@ -36,107 +46,202 @@ if (process.argv.includes('--photo')) {
   process.exit(0);
 }
 
+function rejouer(cas) {
+  const migration = fs.readFileSync(MIGRATION, 'utf8');
+  const inserts = cas.map((x, i) => `INSERT INTO t_sous_menu (lg_SOUS_MENU_ID, str_COMPOSANT, str_DESCRIPTION, str_VALUE, str_Status) VALUES (${sql('zze2e' + String(i).padStart(3, '0'))}, ${sql(x.c)}, ${sql(x.d)}, ${sql(x.v)}, ${sql(x.s || 'enable')});`).join('\n');
+  const lire = "SELECT CONCAT(lg_SOUS_MENU_ID, '\\t', str_DESCRIPTION, '\\t', IFNULL(str_VALUE, '<null>'), '\\t', str_Status) FROM t_sous_menu ORDER BY lg_SOUS_MENU_ID;";
+  const sortie = q(`CREATE TEMPORARY TABLE zze2e_modele LIKE t_sous_menu;\nCREATE TEMPORARY TABLE t_sous_menu LIKE zze2e_modele;\n${inserts}\n`
+    + `SELECT '#0';\n${lire}\n${migration}\nSELECT '#1';\n${lire}\n${migration}\nSELECT '#2';\n${lire}\n`
+    + 'DROP TEMPORARY TABLE t_sous_menu;\nDROP TEMPORARY TABLE zze2e_modele;');
+  const blocs = sortie.split(/^#\d$/m).map((b) => b.trim()).slice(1);
+  const lu = (b) => b.split('\n').map((l) => { const [id, d, v, s] = l.split('\t'); return { id, d, v, s }; });
+  return { avant: lu(blocs[0]), apres: lu(blocs[1]), deux: blocs[2] === blocs[1] };
+}
+
 function coherenceMigration() {
   if (!fs.existsSync(MIGRATION)) { ok('Migration V8.3.1 présente', false, MIGRATION); return; }
-  const migration = fs.readFileSync(MIGRATION, 'utf8');
-  /* cas varies : [composant, description, infobulle, statut, attendu apres migration] */
-  const cas = [];
+  const reelAvant = JSON.stringify(photo());
+  /* serie A : un cas de retour par menu ancien, un sur cinq desactive */
+  const A = COMPOSANTS.map((c, i) => ({ c, d: ANCIENS[c].court, v: infobulle(ANCIENS[c]), s: i % 5 === 0 ? 'disable' : 'enable', attendu: ANCIENS[c].ancien }));
+  /* serie B : cas a garder tels quels */
+  const B = [];
   COMPOSANTS.forEach((c, i) => {
     const a = ANCIENS[c];
-    if (i % 7 === 3) cas.push([c, 'Renommé à la main ' + i, a.ancien, 'enable', 'Renommé à la main ' + i]);
-    else if (i % 11 === 5) cas.push([c, a.court, '', 'enable', a.court]);
-    else if (i % 13 === 6) cas.push([c, a.court, null, 'enable', a.court]);
-    else if (i % 9 === 2) cas.push([c, a.court, 'Court', 'enable', a.court]);
-    else cas.push([c, a.court, a.ancien, i % 5 === 0 ? 'disable' : 'enable', a.ancien]);
+    const k = i % 6;
+    if (k === 0) B.push({ c, d: 'Renommé à la main ' + i, v: infobulle(a) });
+    else if (k === 1) B.push({ c, d: a.court.toLowerCase() === a.court ? a.court.toUpperCase() : a.court.toLowerCase(), v: infobulle(a) });
+    else if (k === 2) B.push({ c, d: a.court, v: '' });
+    else if (k === 3) B.push({ c, d: a.court, v: null });
+    else if (k === 4) B.push({ c, d: a.court, v: a.court.slice(0, 3) });
+    else B.push({ c, d: a.ancien, v: infobulle(a) });
   });
-  cas.push(['etiquetagepro', 'Étiquettage Pro', 'Etiquettes de produits importes (CSV, Excel)', 'enable', 'Étiquettage Pro']);
-  cas.push(['analysecommande', 'Prévisions', 'Prévisions de ventes, quantité recommandée', 'enable', 'Prévisions']);
-  cas.push(['zze2e_autre', 'Articles vendus récap', 'Liste des articles vendus récap', 'enable', 'Articles vendus récap']);
-  const inserts = cas.map((x, i) => `INSERT INTO t_sous_menu (lg_SOUS_MENU_ID, str_COMPOSANT, str_DESCRIPTION, str_VALUE, str_Status) VALUES (${sql('zze2e' + i)}, ${sql(x[0])}, ${sql(x[1])}, ${sql(x[2])}, ${sql(x[3])});`).join('\n');
-  const lire = "SELECT CONCAT(lg_SOUS_MENU_ID, '\\t', str_DESCRIPTION, '\\t', IFNULL(str_VALUE, '<null>')) FROM t_sous_menu ORDER BY lg_SOUS_MENU_ID;";
-  const sortie = q(`CREATE TEMPORARY TABLE zze2e_modele LIKE t_sous_menu;\nCREATE TEMPORARY TABLE t_sous_menu LIKE zze2e_modele;\n${inserts}\n${migration}\nSELECT '#1';\n${lire}\n${migration}\nSELECT '#2';\n${lire}\nDROP TEMPORARY TABLE t_sous_menu;\nDROP TEMPORARY TABLE zze2e_modele;`);
-  const [, un, deux] = sortie.split(/^#\d$/m).map((b) => b.trim());
-  const lu = new Map(un.split('\n').map((l) => { const [id, d, v] = l.split('\t'); return [id, { d, v }]; }));
+  Object.entries(NOUVEAUX).forEach(([c, d]) => B.push({ c, d, v: d + ' : explication plus longue que le libellé' }));
+  B.push({ c: 'zze2e_autre', d: 'Articles vendus récap', v: 'Liste des articles vendus récap' });
+  B.forEach((x) => { x.attendu = x.d; });
+  const cas = A.concat(B);
+  const r = rejouer(cas);
   const ecarts = [];
   cas.forEach((x, i) => {
-    const r = lu.get('zze2e' + i);
-    if (!r || r.d !== x[4]) ecarts.push(x[0] + ' : ' + (r && r.d) + ' au lieu de ' + x[4]);
-    if (r && r.v !== (x[2] === null ? '<null>' : x[2])) ecarts.push(x[0] + ' : infobulle changée');
+    const l = r.apres[i];
+    if (!l || l.d !== x.attendu) ecarts.push(x.c + ' : « ' + (l && l.d) + ' » au lieu de « ' + x.attendu + ' »');
+    if (l && l.v !== (x.v === null ? '<null>' : x.v)) ecarts.push(x.c + ' : infobulle changée');
+    if (l && l.s !== (x.s || 'enable')) ecarts.push(x.c + ' : statut changé');
   });
-  ok('Migration : ' + cas.length + ' cas variés, chacun au résultat attendu (infobulle intacte)', ecarts.length === 0, ecarts.join(' | '));
-  ok('Migration : rendus = libellés courts de V6.9.134 seulement', cas.filter((x) => x[1] !== x[4]).length >= 25, cas.filter((x) => x[1] !== x[4]).length);
-  ok('Migration : un deuxième passage ne change rien', un === deux);
-  const reel = q('SELECT COUNT(*) FROM t_sous_menu WHERE lg_SOUS_MENU_ID LIKE \'zze2e%\'');
-  ok('Migration : la vraie table n\'a pas été touchée', reel === '0', reel);
+  ok('Migration : ' + cas.length + ' cas variés, chacun au résultat attendu (infobulle et statut intacts)', ecarts.length === 0 && r.apres.length === cas.length, ecarts.join(' | '));
+  const rendus = r.apres.filter((l, i) => l.d !== r.avant[i].d);
+  const rendusA = rendus.filter((l) => Number(l.id.slice(5)) < A.length).length;
+  ok('Migration : les 42 menus anciens rendus (série A), aucun cas de la série B touché (compté sur le résultat SQL)',
+    rendusA === COMPOSANTS.length && rendus.length === COMPOSANTS.length, rendusA + ' / ' + rendus.length);
+  ok('Migration : un deuxième passage ne change rien', r.deux);
+  ok('Migration : la vraie table est identique avant et après', JSON.stringify(photo()) === reelAvant);
 }
 
 (async () => {
   coherenceMigration();
 
   /* rapprochement base */
-  const base = new Map(q("SELECT str_COMPOSANT, str_DESCRIPTION, IFNULL(str_VALUE, '') FROM t_sous_menu WHERE str_COMPOSANT IN ("
-    + COMPOSANTS.map(sql).join(',') + ')').split('\n').map((l) => { const [c, d, v] = l.split('\t'); return [c, { d, v }]; }));
-  const ecartsBase = COMPOSANTS.filter((c) => base.has(c) && base.get(c).d !== ANCIENS[c].ancien)
-    .map((c) => c + ' = ' + base.get(c).d);
-  ok('Base : les ' + base.size + ' menus anciens présents portent leur libellé d\'origine', base.size > 30 && ecartsBase.length === 0,
-    base.size + ' présents ; ' + ecartsBase.join(' | '));
+  const lignes = q("SELECT str_COMPOSANT, str_DESCRIPTION, IFNULL(str_VALUE, '<null>') FROM t_sous_menu WHERE str_COMPOSANT IN ("
+    + COMPOSANTS.map(sql).join(',') + ')').split('\n').filter(Boolean).map((l) => l.split('\t'));
+  const base = new Map(lignes.map(([c, d, v]) => [c, { d, v }]));
+  const absents = COMPOSANTS.filter((c) => !base.has(c));
+  ok('Base : les 42 menus anciens présents, une ligne chacun', lignes.length === COMPOSANTS.length && base.size === COMPOSANTS.length,
+    lignes.length + ' lignes, ' + base.size + ' menus' + (absents.length ? ' ; absents : ' + absents.join(', ') : ''));
+  const ecartsBase = COMPOSANTS.filter((c) => base.has(c) && base.get(c).d !== ANCIENS[c].ancien).map((c) => c + ' = ' + base.get(c).d);
+  ok('Base : chaque menu ancien porte son libellé d\'origine', base.size > 0 && ecartsBase.length === 0, ecartsBase.join(' | '));
   ok('Base : exemple « Liste des articles vendus récap »', base.get('articlevendurecapitulatif') && base.get('articlevendurecapitulatif').d === 'Liste des articles vendus récap',
     base.get('articlevendurecapitulatif') && base.get('articlevendurecapitulatif').d);
-  ok('Base : infobulle inchangée (texte d\'origine)', COMPOSANTS.every((c) => !base.has(c) || base.get(c).v === ANCIENS[c].ancien));
-  ok('Base : menus nouveaux toujours courts (Étiquettage Pro, Prévisions, Points fidélité)',
-    q("SELECT GROUP_CONCAT(str_DESCRIPTION ORDER BY str_COMPOSANT SEPARATOR '|') FROM t_sous_menu WHERE str_COMPOSANT IN ('etiquetagepro','analysecommande','fideliteclients')")
-      === 'Prévisions|Étiquettage Pro|Points fidélité');
+  const ecartsAide = COMPOSANTS.filter((c) => base.has(c) && base.get(c).v !== infobulle(ANCIENS[c])).map((c) => c + ' = ' + base.get(c).v);
+  ok('Base : infobulles inchangées', base.size > 0 && ecartsAide.length === 0, ecartsAide.join(' | '));
+  const nouveaux = q("SELECT str_COMPOSANT, str_DESCRIPTION FROM t_sous_menu WHERE str_COMPOSANT IN (" + Object.keys(NOUVEAUX).map(sql).join(',') + ')')
+    .split('\n').filter(Boolean).map((l) => l.split('\t'));
+  const ecartsNouveaux = Object.keys(NOUVEAUX).filter((c) => !nouveaux.some((n) => n[0] === c && n[1] === NOUVEAUX[c]));
+  ok('Base : les 5 menus nouveaux gardent leur libellé court', nouveaux.length === 5 && ecartsNouveaux.length === 0, ecartsNouveaux.join(', ') + ' ' + JSON.stringify(nouveaux));
 
   /* bilan avant / apres */
-  if (process.env.INSTANTANE && fs.existsSync(process.env.INSTANTANE)) {
-    const avant = new Map(JSON.parse(fs.readFileSync(process.env.INSTANTANE, 'utf8')).map((r) => [r[0], r]));
-    const apres = photo();
-    const changes = [];
-    apres.forEach((r) => {
-      const a = avant.get(r[0]);
-      if (!a) changes.push('ajouté ' + r[1]);
-      else if (a.join('\t') !== r.join('\t')) changes.push(r[1] + (a[2] !== r[2] ? ' (description)' : '') + (a[3] !== r[3] || a[4] !== r[4] ? ' (autre colonne)' : ''));
-    });
-    if (apres.length !== avant.size) changes.push('nombre de lignes ' + avant.size + ' → ' + apres.length);
-    const attendus = changes.filter((x) => / \(description\)$/.test(x) && COMPOSANTS.includes(x.split(' ')[0]));
-    ok('Bilan : seules des descriptions de menus anciens ont changé, rien d\'autre', changes.length > 0 && attendus.length === changes.length,
-      changes.filter((x) => !attendus.includes(x)).join(' | ') || attendus.length + ' descriptions');
+  if (process.env.INSTANTANE) {
+    if (!fs.existsSync(process.env.INSTANTANE)) {
+      ok('Bilan : photo d\'avant présente', false, process.env.INSTANTANE);
+    } else {
+      const avant = new Map(JSON.parse(fs.readFileSync(process.env.INSTANTANE, 'utf8')).map((l) => [l[0], l]));
+      if ([...avant.values()].some((l) => l.length !== COLONNES.length)) { ok('Bilan : photo d\'avant au format actuel (' + COLONNES.length + ' colonnes)', false, process.env.INSTANTANE); }
+      const apres = photo();
+      const iD = COLONNES.indexOf('str_DESCRIPTION');
+      const fautes = [];
+      let rendus = 0;
+      apres.forEach((l) => {
+        const a = avant.get(l[0]);
+        if (!a) { fautes.push('ligne ajoutée ' + l[1]); return; }
+        COLONNES.forEach((col, k) => {
+          if (a[k] === l[k]) return;
+          const ref = ANCIENS[l[1]];
+          if (k === iD && ref && a[k] === ref.court && l[k] === ref.ancien) { rendus++; return; }
+          fautes.push(l[1] + '.' + col + ' : « ' + a[k] + ' » → « ' + l[k] + ' »');
+        });
+      });
+      if (apres.length !== avant.size) fautes.push('lignes : ' + avant.size + ' → ' + apres.length);
+      ok('Bilan : les 42 descriptions passent du libellé court au libellé d\'origine, rien d\'autre ne change',
+        rendus === COMPOSANTS.length && fautes.length === 0, rendus + ' rendus' + (fautes.length ? ' ; ' + fautes.join(' | ') : ''));
+    }
   }
 
-  /* rapprochement ecran */
+  /* rapprochement ecran, par le vrai chemin */
   const b = await ENV_E2E.lancer(chromium);
   const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
   try {
-    await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
-    await p.fill('#str_login', LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
-    await p.waitForURL('**/general/**', { timeout: 60000 });
-    await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
-    await p.waitForLoadState('networkidle').catch(() => {});
-    await p.waitForTimeout(2000);
-    const arbre = await p.evaluate(() => { const out = []; Ext.ComponentQuery.query('treepanel').forEach((tr) => tr.getRootNode()
-      .cascadeBy((n) => { if (n.get('text')) out.push(String(n.get('text'))); })); return out; });
-    const visibles = COMPOSANTS.filter((c) => base.has(c) && arbre.includes(base.get(c).d));
-    const courts = COMPOSANTS.filter((c) => arbre.includes(ANCIENS[c].court) && ANCIENS[c].court !== ANCIENS[c].ancien);
-    ok('Écran : les menus anciens visibles affichent le libellé de la base', visibles.length >= 10, visibles.length + ' visibles');
-    ok('Écran : aucun libellé court de V6.9.134 dans l\'arbre', courts.length === 0, courts.map((c) => ANCIENS[c].court).join(' | '));
-    ok('Écran : « Liste des articles vendus récap » dans l\'arbre', arbre.includes('Liste des articles vendus récap'));
+    await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
+    const arbre = await p.evaluate((ids) => {
+      const s = Ext.ComponentQuery.query('navigation')[0].getStore();
+      return ids.map((id) => { const n = s.getNodeById(id); return n ? { id, text: n.get('text'), parent: n.parentNode.get('text'), aide: (n.raw && n.raw.aide) || '' } : null; }).filter(Boolean);
+    }, COMPOSANTS);
+    const ecartsArbre = arbre.filter((n) => !base.has(n.id) || n.text !== base.get(n.id).d).map((n) => n.id + ' = ' + n.text);
+    ok('Arbre : chaque menu ancien visible (par son identifiant) affiche le libellé de la base', arbre.length > 0 && ecartsArbre.length === 0,
+      arbre.length + ' visibles' + (ecartsArbre.length ? ' ; ' + ecartsArbre.join(' | ') : ''));
 
-    /* ergonomie : le libelle se lit en entier (ouvre chaque menu parent pour mesurer les lignes) */
-    const coupes = await p.evaluate((libelles) => {
-      const out = [];
-      Ext.ComponentQuery.query('treepanel').forEach((tr) => {
-        tr.getRootNode().cascadeBy((n) => { if (!n.isLeaf() && !n.isRoot()) n.expand(); });
+    /* volet flottant de chaque menu parent : clic reel sur la ligne du parent, comme l'utilisateur */
+    const parents = [...new Set(arbre.map((n) => n.parent))];
+    const vus = new Set();
+    const coupes = [];
+    const deborde = [];
+    for (const parent of parents) {
+      const visible = (sel) => p.locator(sel).filter({ visible: true });
+      if (await visible('.prestige-nav .x-grid-row').count() === 0) {
+        const id = await p.evaluate(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n.placeholder ? n.placeholder.getId() : null; });
+        await p.click('#' + id);
+        await visible('.prestige-nav .x-grid-row').first().waitFor({ timeout: 10000 });
+      }
+      const exact = new RegExp('^\\s*' + parent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
+      await visible('.prestige-nav .x-grid-row').filter({ has: p.getByText(exact) }).first().click();
+      await visible('.prestige-flyout-menu .x-menu-item').first().waitFor({ timeout: 10000 });
+      const mesure = await p.evaluate(() => {
+        const menus = Array.from(document.querySelectorAll('.prestige-flyout-menu')).filter((m) => m.offsetParent !== null);
+        const m = menus[menus.length - 1];
+        return Array.from(m.querySelectorAll('.x-menu-item')).filter((it) => it.querySelector('.x-menu-item-text')).map((it) => {
+          it.scrollIntoView({ block: 'nearest' });
+          const span = it.querySelector('.x-menu-item-text span:last-child') || it.querySelector('.x-menu-item-text');
+          const txt = it.querySelector('.x-menu-item-text');
+          const r = it.getBoundingClientRect();
+          return { texte: (span ? span.textContent : it.textContent).trim(), coupe: txt.scrollWidth > txt.clientWidth + 1 || (span && span.getBoundingClientRect().right > r.right + 1), droite: Math.round(r.right) };
+        });
       });
-      document.querySelectorAll('.x-tree-node-text').forEach((el) => {
-        const t = el.textContent.trim();
-        if (!libelles.includes(t)) return;
-        const cell = el.closest('.x-grid-cell-inner') || el.parentElement;
-        if (cell.scrollWidth > cell.clientWidth + 1 && getComputedStyle(cell).whiteSpace === 'nowrap') out.push(t);
-      });
-      return out;
-    }, COMPOSANTS.map((c) => ANCIENS[c].ancien));
-    ok('Ergonomie : aucun libellé ancien coupé dans l\'arbre (1280×720)', coupes.length === 0, coupes.join(' | '));
+      for (const n of arbre.filter((x) => x.parent === parent)) {
+        const it = mesure.find((x) => x.texte === n.text);
+        if (!it) { coupes.push(n.text + ' (absent du volet ' + parent + ')'); continue; }
+        vus.add(n.id);
+        if (it.coupe) coupes.push(n.text);
+        if (it.droite > 1280) deborde.push(n.text + ' (' + it.droite + ' px)');
+      }
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(500);
+    }
+    ok('Volets : chaque menu ancien visible est dans le volet de son parent, libellé de la base', vus.size === arbre.length && coupes.filter((c) => /absent/.test(c)).length === 0,
+      vus.size + ' / ' + arbre.length + ' ; ' + coupes.filter((c) => /absent/.test(c)).join(' | '));
+    ok('Ergonomie : aucun libellé ancien coupé dans les volets (1280×720)', vus.size > 0 && coupes.filter((c) => !/absent/.test(c)).length === 0, coupes.join(' | '));
+    ok('Ergonomie : aucun volet ne sort de la fenêtre', vus.size > 0 && deborde.length === 0, deborde.join(' | '));
+    const courts = arbre.filter((n) => n.text === ANCIENS[n.id].court);
+    ok('Écran : aucun libellé court de V6.9.134 affiché', courts.length === 0, courts.map((n) => n.text).join(' | '));
+
+    /* infobulle au survol et ouverture de l'ecran */
+    const avr = arbre.find((n) => n.id === 'articlevendurecapitulatif');
+    if (!avr) { ok('Écran : « Liste des articles vendus récap » dans les droits du compte d\'essai', false); } else {
+      await V.ouvrirMenu(p, avr.parent, 'Liste des articles vendus récap').catch((e) => ok('Écran : clic sur « Liste des articles vendus récap »', false, e.message));
+      await p.waitForFunction(() => Ext.ComponentQuery.query('articlevendurecapitulatif').some((c) => c.isVisible(true)), null, { timeout: 60000 })
+        .then(() => ok('Écran : clic sur « Liste des articles vendus récap » : l\'écran s\'ouvre', true))
+        .catch((e) => ok('Écran : clic sur « Liste des articles vendus récap » : l\'écran s\'ouvre', false, e.message));
+    }
+
+    /* infobulles : l'application n'en montre une que si le texte de str_VALUE depasse le libelle de plus de 5 caracteres
+       (ws_tree_menu.jsp) ; libelle d'origine rendu = plus d'infobulle en double, comme avant le 12/10 */
+    const aideAttendue = (n) => { const v = base.get(n.id).v; return v !== '<null>' && v.trim().length > n.text.trim().length + 5 ? v.trim() : ''; };
+    const ecartsBulle = arbre.filter((n) => n.aide !== aideAttendue(n)).map((n) => n.id + ' : « ' + n.aide + ' » au lieu de « ' + aideAttendue(n) + ' »');
+    ok('Arbre : infobulle de chaque menu ancien = règle de l\'application sur la base', arbre.length > 0 && ecartsBulle.length === 0, ecartsBulle.join(' | '));
+    /* survol reel : un menu sans infobulle (articles vendus) et, s'il est visible, un menu qui en garde une */
+    const survoler = async (n) => {
+      const visible = (sel) => p.locator(sel).filter({ visible: true });
+      await p.keyboard.press('Escape');
+      if (await visible('.prestige-nav .x-grid-row').count() === 0) {
+        const id = await p.evaluate(() => { const v = Ext.ComponentQuery.query('navigation')[0]; return v.placeholder ? v.placeholder.getId() : null; });
+        await p.click('#' + id);
+        await visible('.prestige-nav .x-grid-row').first().waitFor({ timeout: 10000 });
+        await p.waitForTimeout(1000); /* fin de l'animation d'ouverture du volet */
+      }
+      const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      await visible('.prestige-nav .x-grid-row').filter({ has: p.getByText(new RegExp('^\\s*' + esc(n.parent) + '\\s*$')) }).first().click();
+      const item = visible('.prestige-flyout-menu .x-menu-item').filter({ has: p.getByText(new RegExp('^\\s*' + esc(n.text) + '\\s*$')) }).first();
+      await item.evaluate((e) => e.scrollIntoView({ block: 'nearest' }));
+      await item.hover();
+      return p.waitForFunction(() => { const t = Array.from(document.querySelectorAll('.x-tip')).filter((e) => e.offsetParent !== null).map((e) => e.textContent.trim()).filter(Boolean); return t.length ? t.join(' | ') : null; }, null, { timeout: 4000 })
+        .then((h) => h.jsonValue()).catch(() => '');
+    };
+    if (avr) {
+      const bulle = await survoler(avr);
+      ok('Survol de « Liste des articles vendus récap » : pas d\'infobulle qui répète le libellé', bulle === '', bulle);
+    }
+    const avecAide = arbre.find((n) => aideAttendue(n));
+    if (avecAide) {
+      const bulle = await survoler(avecAide);
+      ok('Survol de « ' + avecAide.text + ' » : infobulle de la base', bulle.indexOf(aideAttendue(avecAide)) >= 0, bulle);
+    }
     ok('Aucune erreur de page', err.length === 0, err.join(' | '));
   } catch (e) {
     ok('deroulement', false, e.stack);

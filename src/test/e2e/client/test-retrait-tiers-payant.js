@@ -203,7 +203,7 @@ const UN = { nom: MARQUE, prenom: 'UN' }, DEUX = { nom: MARQUE, prenom: 'DEUX' }
     ok('Réactivation refusée tant que le client n\'a aucun tiers-payant actif', String(refus.r.success) === '0'
       && /aucun tiers-payant/i.test(refus.message) && encore.some((x) => /\bUN\b/.test(x.nom)), JSON.stringify(refus));
     /* meme refus depuis l'ecran « Clients desactives » (passe en REST) */
-    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Clients désactivés');
+    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Liste des clients désactivés');
     await p.waitForFunction(() => Ext.ComponentQuery.query('clientdesactive').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await p.waitForTimeout(1500);
     await saisir(p, 'clientdesactive #rechecher', MARQUE);

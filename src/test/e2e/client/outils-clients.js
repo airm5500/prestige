@@ -42,7 +42,7 @@ function gestes(p, { ORGANISME, MARQUE, PREFIXE }) {
     await p.waitForTimeout(1500);
   };
   const reactiverOrganisme = async () => {
-    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Tiers payants désactivés');
+    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Liste des tiers payants désactivés');
     await p.waitForFunction(() => Ext.ComponentQuery.query('tierspayantdesactive').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await p.waitForTimeout(1500);
     const l = await chercherOrganisme('tierspayantdesactive');

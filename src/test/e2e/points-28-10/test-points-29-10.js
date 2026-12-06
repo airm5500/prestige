@@ -183,7 +183,7 @@ function nettoyer() {
     }
 
     /* 4 : perimes, filtres regroupes */
-    await ouvrirMenu(p, 'GESTION DU STOCK', 'Recherche périmés');
+    await ouvrirMenu(p, 'GESTION DU STOCK', 'Recherche produits perimes');
     await p.waitForFunction(() => Ext.ComponentQuery.query('peremptionquery').some((x) => x.isVisible(true)), null, { timeout: 60000 });
     const f4 = await p.evaluate(() => { const v = Ext.ComponentQuery.query('peremptionquery')[0];
       return { multi: v.query('filtresmulti').length, combosVisibles: ['#rayons', '#grossiste', '#codeFamile'].filter((s) => { const c = v.down(s); return c && c.isVisible(true); }).length }; });

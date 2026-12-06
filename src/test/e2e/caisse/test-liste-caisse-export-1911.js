@@ -41,7 +41,7 @@ const JEUX = [
     du: '27/10/2026', au: '29/10/2026', de: '00:00', a: '23:59', debut: '2026-10-27', fin: '2026-10-29' },
   { nom: 'B', titre: 'Liste de caisse, 12/09/2026 08:00 → 11:30 (plusieurs pages)', menu: 'Liste de Caisse', xtype: 'listecaissemanager', grille: 'listeCaisseGrid', ecran: 'liste',
     du: '12/09/2026', au: '12/09/2026', de: '08:00', a: '11:30', debut: '2026-09-12', fin: '2026-09-12' },
-  { nom: 'C', titre: 'Visualiser la caisse, septembre 2026, Carte Bancaire', menu: 'Visualiser la caisse', xtype: 'visualisercaissemanager', grille: 'visualisationGrid', ecran: 'visualisation',
+  { nom: 'C', titre: 'Visualiser la caisse, septembre 2026, Carte Bancaire', menu: 'Visualisation de la caisse', xtype: 'visualisercaissemanager', grille: 'visualisationGrid', ecran: 'visualisation',
     du: '01/09/2026', au: '30/09/2026', de: '00:00', a: '23:59', debut: '2026-09-01', fin: '2026-09-30', reglement: 'Carte Bancaire', reglementId: '3' },
   /* un mois entier, sans filtre : l'ecran n'en est compare que sur sa premiere page et ses totaux, la base en entier */
   { nom: 'D', titre: 'Liste de caisse, septembre 2026 entier (premiere page)', menu: 'Liste de Caisse', xtype: 'listecaissemanager', grille: 'listeCaisseGrid', ecran: 'liste',

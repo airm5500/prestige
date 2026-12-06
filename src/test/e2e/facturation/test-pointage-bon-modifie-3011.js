@@ -77,7 +77,7 @@ const pointages = (tp) => q("SELECT COUNT(*) FROM t_pointage_bon WHERE lg_TIERS_
       && new Set(base.map((b) => b.part)).size === 3, JSON.stringify(base));
     const venteB1 = base.find((b) => b.bon === B1).vente;
 
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await vues.cliquer(p, 'bonsorganismeonglets #bo-pointage');
     await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), P, { timeout: 30000 });

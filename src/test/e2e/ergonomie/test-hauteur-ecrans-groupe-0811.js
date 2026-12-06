@@ -17,7 +17,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 
 /* xtype, menu parent, entree du menu (libelles affiches) */
 const ECRANS = [['groupetierspayant', 'GESTION DES TIERS-PAYANTS', "Groupe et Compagnie d'Ass"], ['groupeInvoices', 'FACTURATION', 'Factures Compagnies Ass'],
-  ['facturemanager', 'FACTURATION', 'Factures'], ['balanceagee', 'GESTION DES TIERS-PAYANTS', 'Balance âgée récap']];
+  ['facturemanager', 'FACTURATION', 'Factures'], ['balanceagee', 'GESTION DES TIERS-PAYANTS', 'Balance agée récapitulatif']];
 const TAILLES = [[1366, 768], [1600, 950], [1920, 1080]];
 
 (async () => {

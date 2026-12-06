@@ -130,7 +130,7 @@ const mediane = (v) => { const s = v.slice().sort((a, b) => a - b); return s.len
 
     /* ---------------------------------------------------------------- CA par emplacement et famille */
     if (ECRANS.includes('ca')) {
-    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'CA emplacement / famille');
+    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Analyse du CA par emplacement et famille');
     const ouverture = Date.now();
     await p.waitForFunction(() => Ext.ComponentQuery.query('cazonegeomanager').length > 0, null, { timeout: 60000 });
     await sansMasque();

@@ -1,7 +1,9 @@
 /* MENUS ANCIENS (retour du 06/12) : la migration V6.9.134 (libelles courts du 12/10) avait aussi raccourci 42
  * sous-menus qui existaient avant, sans que ce soit demande (la regle des 25 caracteres vaut pour les menus nouveaux).
  * V8.3.1 leur rend leur libelle d'origine. « court » : libelle pose par V6.9.134 ; « ancien » : libelle d'origine
- * (garde en infobulle par V6.9.134, identique au libelle d'une base que V6.9.134 n'a pas touchee).
+ * (garde en infobulle par V6.9.134, identique au libelle d'une base que V6.9.134 n'a pas touchee). Exception :
+ * RetrocessionsManager, deja raccourci avec accord le 07/10 (V6.9.91, « Évolution des rétrocessions ») ; son infobulle
+ * (« infobulle ») garde le texte long.
  * Partage par test-libelles-menus.js (garde des 25 caracteres, hors ces menus) et test-libelles-menus-anciens.js.
  */
 module.exports = {
@@ -28,7 +30,7 @@ module.exports = {
   peremptionquery: { court: "Recherche périmés", ancien: "Recherche produits perimes" },
   recapOrganisme: { court: "Récap par organisme", ancien: "Le récapitulatif par compte organisme" },
   recaptableaupharma: { court: "Tableau pharmacien", ancien: "récapitulation Tableau Pharmacien" },
-  RetrocessionsManager: { court: "Rétrocessions", ancien: "Évolution mensuelle du solde des rétrocessions" },
+  RetrocessionsManager: { court: "Rétrocessions", ancien: "Évolution des rétrocessions", infobulle: "Évolution mensuelle du solde des rétrocessions" },
   RuptureStockManager: { court: "Ruptures de stock", ancien: "Statistiques rupture stock" },
   saisieperime: { court: "Saisie des périmés", ancien: "Saisie de produits périmés" },
   statisgammeproduits: { court: "Stats produits / gamme", ancien: "Statistiques produits par gamme" },

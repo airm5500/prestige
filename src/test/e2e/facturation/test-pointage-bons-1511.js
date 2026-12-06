@@ -116,7 +116,7 @@ const pointages = (tp) => q("SELECT CONCAT_WS('|', b.str_REF_BON, pb.str_RESULTA
     ok('Jeu d\'essai : 5 bons pour PTA (parts différentes), 2 pour PTB', lb.length === 5 && new Set(parts).size >= 4 && Object.keys(bonsEnBase(TPB)).length === 2, lb.join(', '));
 
     /* menu, onglet Pointage */
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     const onglets = await p.evaluate(() => Ext.ComponentQuery.query('bonsorganismeonglets button[cls=cec-onglet]').filter((b) => b.isVisible(true)).map((b) => b.getText()));
     ok('L\'écran a un onglet « Pointage »', onglets.join('|') === 'Bons|Bordereaux / suivi|Pointage', onglets.join('|'));

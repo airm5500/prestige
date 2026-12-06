@@ -164,7 +164,7 @@ const MD5_S = md5(fs.readFileSync(IMG_S));
   /* ecran « Modeles de facture » (createur de modeles) : modele d'essai choisi par un clic sur sa ligne, cible « Le modele »
      cochee par un clic ; renvoie le texte du panneau du cachet et la note « remplace » si elle est affichee */
   const ecranModeles = async () => {
-    await vues.ouvrirEcran(p, 'FACTURATION', 'Modèles de facture', 'modelfacturedynamique');
+    await vues.ouvrirEcran(p, 'FACTURATION', 'Createur de modeles de facture', 'modelfacturedynamique');
     await fermerVolet();
     await p.waitForFunction((n) => { const g = Ext.ComponentQuery.query('modelfacturedynamique #grilleModeles')[0];
       return g && g.isVisible(true) && !g.getStore().isLoading() && !!g.getStore().findRecord('nom', n, 0, false, true, true); }, NOM_DYN, { timeout: 60000 });

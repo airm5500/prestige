@@ -36,12 +36,14 @@ const LOGIN = ENV_E2E.LOGIN;
     await p.waitForLoadState('networkidle').catch(() => {});
     await p.waitForTimeout(2000);
     /* libelles reellement affiches dans l'arbre des menus */
-    const textes = await p.evaluate(() => { const out = []; Ext.ComponentQuery.query('treepanel').forEach((tr) => tr.getRootNode()
-      .cascadeBy((n) => { if (n.get('text')) out.push(n.get('text')); })); return out; });
+    const noeuds = await p.evaluate(() => { const out = []; Ext.ComponentQuery.query('treepanel').forEach((tr) => tr.getRootNode()
+      .cascadeBy((n) => { if (n.get('text')) out.push([String(n.get('id')), n.get('text')]); })); return out; });
+    const textes = noeuds.map((n) => n[1]);
     ok('Arbre des menus : « Points fidélité » affiché', textes.includes('Points fidélité'), textes.filter((t) => /fid/i.test(t)).join(','));
     ok('Arbre des menus : « Étiquettage Pro » et « Prévisions » affichés', textes.includes('Étiquettage Pro') && textes.includes('Prévisions'));
-    const anciens = Object.values(ANCIENS).map((a) => a.ancien);
-    const longsArbre = textes.filter((t) => t.length > 25 && !anciens.includes(t));
+    /* exemption par l'identifiant du menu (composant), jamais par le texte : un menu nouveau qui reprendrait le texte
+       long d'un menu ancien reste soumis a la garde */
+    const longsArbre = noeuds.filter((n) => n[1].length > 25 && !Object.prototype.hasOwnProperty.call(ANCIENS, n[0])).map((n) => n[1]);
     ok('Arbre des menus : aucun libellé de plus de 25 caractères (hors menus anciens)', longsArbre.length === 0, longsArbre.join(' | '));
     ok('Aucune erreur de page', err.length === 0, err.join(' | '));
   } catch (e) {

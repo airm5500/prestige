@@ -58,7 +58,7 @@ const SQL_LOTS = (emp) => `FROM t_lot l JOIN t_famille f ON f.lg_FAMILLE_ID = l.
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
 
     /* ecran, par le menu */
-    await ouvrirMenu(p, 'GESTION DU STOCK', 'Recherche périmés');
+    await ouvrirMenu(p, 'GESTION DU STOCK', 'Recherche produits perimes');
     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('peremptionquery gridpanel')[0]; return g && g.isVisible(true) && !g.getStore().isLoading() && g.getStore().getTotalCount() >= 0; }, null, { timeout: 60000 });
     await p.waitForTimeout(1500);
     const totalEcran = await p.evaluate(() => Ext.ComponentQuery.query('peremptionquery gridpanel')[0].getStore().getTotalCount());
