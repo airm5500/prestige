@@ -7,7 +7,8 @@
  *  - 30 details « courants » : seuil = stock + 0 a 60 (tirage a graine fixe), stocks et contenances reels ;
  *  - A 20/3/10/5 -> 2 boites, 23 u (10.4) ; B 20/3/10/1 -> 1 boite, 13 u, alerte (10.5) ; C 20/3/10/0 -> aucune
  *    boite, impossible ; D stock = seuil -> 1 boite ; E stock > seuil -> absent ; F seuil 0 -> absent ;
- *  - anomalies : G stock detail -2, H contenance 1, I boite desactivee ;
+ *  - anomalies : G stock detail -2, H contenance 1, I boite desactivee, L stock boite -1 (Q5, option a confirmee le 06/12 :
+ *    un stock negatif est signale, jamais compte comme 0) ;
  *  - Q12 (05/12, stock apres strictement au-dessus du seuil) : J 20/10/10/5 -> 2 boites, 30 u (et non 1 boite, 20 u) ;
  *    K 20/10/10/1 -> 1 boite sur 2 necessaires, 20 u = seuil, alerte.
  *  1. onglet « Suggestion détail » present pour tous, apres « Liste des Produits détaillés » ; ouverture plafonnee ;
@@ -16,7 +17,7 @@
  *  4. sans recherche : toutes les pages parcourues par la pagination de l'ecran, chaque ligne affichee recalculee
  *     depuis la base (rapprochement ecran = base, colonne par colonne) ; ordre : a deconditionner, insuffisantes,
  *     aucune boite ;
- *  5. « Anomalies » : G, H, I avec leur cause, aucune proposition ; rapprochement de toute la liste ;
+ *  5. « Anomalies » : G, H, I, L avec leur cause, aucune proposition ; rapprochement de toute la liste ;
  *  6. bilan : afficher n'ecrit rien (stocks, fiches, mouvements, deconditionnements identiques) ;
  *  7. ergonomie 1280×600 : pagination visible, derniere ligne atteinte par defilement ; aucune erreur JavaScript.
  * Lancement seul : node src/test/e2e/details/test-suggestion-detail-0512.js
@@ -27,7 +28,7 @@ const { ok, q, exec, A } = C;
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 const liste = (ids) => "('" + ids.join("','") + "')";
 const N = 30;
-const SPECIAUX = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
+const SPECIAUX = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
 const LIGNES = q("SELECT GROUP_CONCAT(CONCAT(d.lg_FAMILLE_ID, ':', b.lg_FAMILLE_ID) ORDER BY d.int_CIP SEPARATOR ',') FROM (SELECT d.lg_FAMILLE_ID, d.int_CIP, d.lg_FAMILLE_PARENT_ID FROM t_famille d"
   + " JOIN t_famille b ON b.lg_FAMILLE_ID = d.lg_FAMILLE_PARENT_ID"
   + " WHERE d.bool_DECONDITIONNE = 1 AND d.str_STATUT = 'enable' AND b.str_STATUT = 'enable' AND b.int_NUMBERDETAIL BETWEEN 2 AND 5000"
@@ -121,7 +122,7 @@ function baseEmplacement() {
       const sd = Number(sauve[DETAILS[i]].dispo);
       majFiche(DETAILS[i], 'int_SEUILDETAIL = ' + (sd + hasard(61)));
     }
-    const spec = { A: [20, 3, 10, 5], B: [20, 3, 10, 1], C: [20, 3, 10, 0], D: [15, 15, 6, 4], E: [10, 11, 10, 5], F: [0, 0, 10, 5], G: [10, -2, 10, 5], H: [10, 3, 1, 5], I: [10, 3, 10, 5], J: [20, 10, 10, 5], K: [20, 10, 10, 1] };
+    const spec = { A: [20, 3, 10, 5], B: [20, 3, 10, 1], C: [20, 3, 10, 0], D: [15, 15, 6, 4], E: [10, 11, 10, 5], F: [0, 0, 10, 5], G: [10, -2, 10, 5], H: [10, 3, 1, 5], I: [10, 3, 10, 5], J: [20, 10, 10, 5], K: [20, 10, 10, 1], L: [10, 3, 10, -1] };
     SPECIAUX.forEach((k, j) => {
       const i = N + j, d = DETAILS[i], b = BOITES[i], [seuil, sd, c, sb] = spec[k];
       cas[k] = { d, b, cip: q("SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '" + d + "'"), seuil, sd, c, sb };
@@ -136,7 +137,7 @@ function baseEmplacement() {
   }
   const base = baseEmplacement();
   const sugBase = base.filter((x) => ORDRE[x.a.etat] !== undefined), anoBase = base.filter((x) => x.a.etat === 'ANOMALIE');
-  ok('Préparation : ' + sugBase.length + ' suggestions et ' + anoBase.length + ' anomalies attendues sur l\'emplacement 1', sugBase.length >= N && anoBase.length >= 3);
+  ok('Préparation : ' + sugBase.length + ' suggestions et ' + anoBase.length + ' anomalies attendues sur l\'emplacement 1', sugBase.length >= N && anoBase.length >= 4);
   const fichesPrep = fiches(), stocksPrep = stocks(), tracesPrep = traces();
 
   const sess = await A.connecter();
@@ -288,6 +289,9 @@ function baseEmplacement() {
     }
     const ano = (k) => anos.filter((x) => x.detailId === cas[k].d)[0];
     ok('5. G : « Stock du détail négatif (-2) », aucune proposition', ano('G') && ano('G').cel.alerte === 'Stock du détail négatif (-2)' && /à régulariser/.test(ano('G').bulle.alerte) && ano('G').cel.proposees === '', JSON.stringify(ano('G')));
+    ok('5. L : « Stock de la boîte négatif (-1) », aucune proposition, pas compté comme 0 (Q5, option a)', ano('L') && ano('L').etat === 'ANOMALIE'
+      && ano('L').cel.alerte === 'Stock de la boîte négatif (-1)' && /à régulariser/.test(ano('L').bulle.alerte) && ano('L').cel.stockBoite === '-1' && ano('L').cel.proposees === ''
+      && ano('L').cel.necessaires === '', JSON.stringify(ano('L')));
     ok('5. H : contenance 1 signalée', ano('H') && ano('H').cel.alerte === 'Contenance de la boîte invalide (1)' && /supérieure à 1/.test(ano('H').bulle.alerte), JSON.stringify(ano('H')));
     ok('5. I : boîte désactivée signalée', ano('I') && ano('I').cel.alerte === 'Boîte désactivée' && /plus valide/.test(ano('I').bulle.alerte), JSON.stringify(ano('I')));
     ecarts = comparer(anos, parId);

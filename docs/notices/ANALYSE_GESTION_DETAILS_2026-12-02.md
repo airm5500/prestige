@@ -231,7 +231,7 @@ Décision du 05/12 :
 |---|---|---|
 | Q12 | **Le stock après déconditionnement dépasse strictement le seuil** | `boitesNecessaires = plafond((seuil − stock + 1) / contenance)`, au moins 1. Seuil 20, stock 0, contenance 10 : 3 boîtes (30 u) et non 2 (20 u), sinon la ligne serait aussitôt proposée de nouveau. Boîtes insuffisantes : l'alerte dit « seuil non dépassé ». Cas du cahier inchangés (20/3/10/5 → 2 boîtes, 23 u) |
 
-Restent ouverts : Q5 (stock négatif) et Q9 (nom semblable). D3 est tranché (option 2, 05/12). Les propositions du tableau 4.2 s'appliquent tant
+Reste ouvert : Q9 (nom semblable). D3 est tranché (option 2, 05/12), Q5 aussi (option a, 06/12). Les propositions du tableau 4.2 s'appliquent tant
 qu'ils ne sont pas tranchés.
 
 ### 4.2 Questions posées le 02/12 et propositions
@@ -244,7 +244,7 @@ Chaque question est accompagnée d'une proposition.
 | Q2 | **Multiple de 5** imposé au prix de vente saisi à la main ? | a) oui ; b) non, tout entier > 0 ; c) non, mais une alerte dans la cellule | **c)** |
 | Q3 | Comportement du lot en cas d'incident | a) tout ou rien ; b) partiel suivi, puis reprise | **a)** pour le contrôle (une ligne invalide bloque tout, comme le dit le cahier) **et** pour la création (une transaction, rien de créé si une ligne échoue). La relance avec la même clé retrouve le résultat. Plus simple à tester, aucune fiche orpheline |
 | Q4 | Déconditionnement depuis « Suggestion détail » | a) un bouton par ligne ; b) les lignes cochées en lot ; c) renvoi vers l'écran existant ; d) affichage seulement | **a)** d'abord, puis **b)** dans un second temps |
-| Q5 | Stock négatif ou réservations | a) ligne « anomalie », aucune proposition ; b) le négatif compte comme 0 | **a)** : base locale, aucun stock détail négatif |
+| Q5 | Stock négatif ou réservations | a) ligne « anomalie », aucune proposition ; b) le négatif compte comme 0 | **a)** : base locale, aucun stock détail négatif. **Confirmé le 06/12 (option a)** |
 | Q6 | Durcir la création **individuelle** (contenance > 1, CIP « D » libre, droit) ? | a) oui ; b) non, seulement la série | **a)** pour le CIP libre et la contenance > 1 (les deux sont sans risque) ; le droit, en même temps que Q7 |
 | Q7 | Droits : en créer de nouveaux ? | `P_DETAIL_CREER_SERIE`, `P_DETAIL_SEUIL`, `P_DETAIL_DECONDITIONNER` ; la consultation reste l'accès au menu | Trois droits donnés au profil super-administrateur dans la migration. Les rôles existants ne les reçoivent pas : à distribuer par l'officine |
 | Q8 | Emplacement | a) seulement l'emplacement 1 (comme `CREER_DETAIL`) ; b) l'emplacement de l'utilisateur | Création : **a)**. Suggestions et déconditionnement : **b)**, comme `deconditionner` |
@@ -702,3 +702,18 @@ mouvements déjà écrits ne changent pas.
     stock en base = somme des mouvements, et début + entrées − sorties = fin = stock en base ;
   - résultat : 13/21 sur l'ancien WAR, 21/21 sur le nouveau.
 
+## Q5 : confirmé le 06/12 (option a)
+
+Décision de l'utilisateur : un stock négatif est **signalé comme anomalie**, il ne compte jamais comme 0.
+
+- **Code inchangé** : c'était déjà la proposition appliquée depuis le lot 4 (`SuggestionDeconditionnement.anomalie`).
+  Un stock négatif du détail ou de la boîte donne une ligne de la liste « Anomalies », avec sa cause (« … négatif (n) :
+  à régulariser »), sans proposition, et la ligne n'apparaît pas dans « Suggestions ».
+- **Le déconditionnement lui-même** refuse déjà une boîte à stock insuffisant, donc négatif (`ControleDeconditionnement`,
+  D1).
+- **Tests** :
+  - cohérence : `SuggestionDeconditionnementCoherenceTest` (détail à −2, boîte à −1, seuil 0 avec stock négatif) ;
+  - écran : `test-suggestion-detail-0512`, cas G (détail à −2) et nouveau cas L (boîte à −1) : cause affichée, stock
+    −1 affiché tel quel, aucune proposition, compteurs et rapprochement écran = base sur toutes les pages ;
+  - essai sur un WAR modifié selon l'option b (négatif compté comme 0) : 20/25, la boîte à −1 devient « Aucune boîte
+    disponible » et sort des anomalies ; sur le WAR de la branche : 25/25.
