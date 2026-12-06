@@ -189,9 +189,13 @@
         parameters.put("P_ALERTE", P_ALERTE);
     }
 
-    parameters.put("P_ZONE_ID", "%" + P_ZONE_ID + "%");
-    parameters.put("P_FAMILLEARTICLE_ID", "%" + P_FAMILLEARTICLE_ID + "%");
-    parameters.put("P_GROSSISTE_ID", "%" + P_GROSSISTE_ID + "%");
+    /* retour du 06/12 : identifiant exact (avant : "%" + id + "%", et l'emplacement « Default », identifiant 1,
+       sortait tous les emplacements). Les valeurs passees sont journalisees (identifiants seuls) pour le controle. */
+    parameters.put("P_ZONE_ID", util.FiltreImpression.motif(P_ZONE_ID));
+    parameters.put("P_FAMILLEARTICLE_ID", util.FiltreImpression.motif(P_FAMILLEARTICLE_ID));
+    parameters.put("P_GROSSISTE_ID", util.FiltreImpression.motif(P_GROSSISTE_ID));
+    new logger().OCategory.info("filtres impression inventaire (ecarts/comptage/alerte) " + lg_INVENTAIRE_ID + " : zone=" + parameters.get("P_ZONE_ID")
+            + " famille=" + parameters.get("P_FAMILLEARTICLE_ID") + " grossiste=" + parameters.get("P_GROSSISTE_ID") + " utilisateur=" + lg_USER_ID);
 
     String P_H_LOGO = jdom.scr_report_file_logo;
     String P_H_CC_P_H_RC = "", P_H_CI_P_H_RI = "", P_H_INSTITUTION = "", P_INSTITUTION_ADRESSE = "";
