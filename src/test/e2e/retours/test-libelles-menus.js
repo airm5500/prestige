@@ -1,10 +1,13 @@
 /* LIBELLES DE MENUS (besoins du 11/10, point 8) : aucun menu actif n'affiche plus de 25 caracteres (libelle =
  * str_DESCRIPTION) ; les menus renommes gardent leur texte long en infobulle ; l'arbre des menus affiche bien les
  * libelles courts. Sert aussi de garde pour les menus a venir.
+ * Retour du 06/12 : la regle vaut pour les menus nouveaux ; les 42 menus anciens (libelles-menus-anciens.js) gardent
+ * leur libelle d'origine (V8.3.1, test-libelles-menus-anciens.js).
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
+const ANCIENS = require('./libelles-menus-anciens');
 
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 600) + ']' : '')); }
@@ -13,8 +16,9 @@ const LOGIN = ENV_E2E.LOGIN;
 
 (async () => {
   const longs = q("SELECT CONCAT('M:', lg_MENU_ID, '=', str_DESCRIPTION) FROM t_menu WHERE str_Status = 'enable' AND CHAR_LENGTH(str_DESCRIPTION) > 25"
-    + " UNION ALL SELECT CONCAT(str_COMPOSANT, '=', str_DESCRIPTION) FROM t_sous_menu WHERE str_Status = 'enable' AND CHAR_LENGTH(str_DESCRIPTION) > 25");
-  ok('Aucun libellé de menu actif de plus de 25 caractères', longs === '', longs.replace(/\n/g, ' | '));
+    + " UNION ALL SELECT CONCAT(str_COMPOSANT, '=', str_DESCRIPTION) FROM t_sous_menu WHERE str_Status = 'enable' AND CHAR_LENGTH(str_DESCRIPTION) > 25"
+    + ' AND str_COMPOSANT NOT IN (' + Object.keys(ANCIENS).map((c) => "'" + c + "'").join(',') + ')');
+  ok('Aucun libellé de menu actif de plus de 25 caractères (hors menus anciens)', longs === '', longs.replace(/\n/g, ' | '));
   const [fid, fidAide] = q("SELECT str_DESCRIPTION, str_VALUE FROM t_sous_menu WHERE str_COMPOSANT = 'fideliteclients'").split('\t');
   ok('Menu « Points fidélité » (retour du 14/10), texte long en infobulle', fid === 'Points fidélité' && /Points de fidelite des clients/.test(fidAide), fid + ' / ' + fidAide);
   const [ep, epAide] = q("SELECT str_DESCRIPTION, str_VALUE FROM t_sous_menu WHERE str_COMPOSANT = 'etiquetagepro'").split('\t');
@@ -36,7 +40,9 @@ const LOGIN = ENV_E2E.LOGIN;
       .cascadeBy((n) => { if (n.get('text')) out.push(n.get('text')); })); return out; });
     ok('Arbre des menus : « Points fidélité » affiché', textes.includes('Points fidélité'), textes.filter((t) => /fid/i.test(t)).join(','));
     ok('Arbre des menus : « Étiquettage Pro » et « Prévisions » affichés', textes.includes('Étiquettage Pro') && textes.includes('Prévisions'));
-    ok('Arbre des menus : aucun libellé de plus de 25 caractères', textes.every((t) => t.length <= 25), textes.filter((t) => t.length > 25).join(' | '));
+    const anciens = Object.values(ANCIENS).map((a) => a.ancien);
+    const longsArbre = textes.filter((t) => t.length > 25 && !anciens.includes(t));
+    ok('Arbre des menus : aucun libellé de plus de 25 caractères (hors menus anciens)', longsArbre.length === 0, longsArbre.join(' | '));
     ok('Aucune erreur de page', err.length === 0, err.join(' | '));
   } catch (e) {
     ok('deroulement', false, e.stack);
