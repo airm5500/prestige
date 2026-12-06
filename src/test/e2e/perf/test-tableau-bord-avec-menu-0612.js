@@ -23,6 +23,8 @@ const { BASE, connexion } = require('../outils/vues');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const RETARD_MENU = Number(process.env.RETARD_MENU || 2500);
+/* menu : JSP historique ou route REST (retours du 06/12) */
+const MENU = /ws_tree_menu\.jsp|api\/v1\/menu-navigation/;
 const LENTES = ['tableau-bord/tuiles', 'tableau-bord/evolution', 'tableau-bord/valorisation'];
 
 async function ouvrir(ctx) {
@@ -33,13 +35,13 @@ async function ouvrir(ctx) {
   let t0 = 0;
   p.on('request', (r) => {
     const u = r.url();
-    if (u.indexOf('ws_tree_menu.jsp') >= 0 || LENTES.some((x) => u.indexOf(x) >= 0)) { ev.push({ quoi: 'dem', url: u, t: Date.now() - t0 }); }
+    if (MENU.test(u) || LENTES.some((x) => u.indexOf(x) >= 0)) { ev.push({ quoi: 'dem', url: u, t: Date.now() - t0 }); }
   });
   p.on('requestfinished', (r) => {
     const u = r.url();
-    if (u.indexOf('ws_tree_menu.jsp') >= 0 || LENTES.some((x) => u.indexOf(x) >= 0)) { ev.push({ quoi: 'fin', url: u, t: Date.now() - t0 }); }
+    if (MENU.test(u) || LENTES.some((x) => u.indexOf(x) >= 0)) { ev.push({ quoi: 'fin', url: u, t: Date.now() - t0 }); }
   });
-  await p.route(/ws_tree_menu\.jsp/, async (route) => {
+  await p.route(MENU, async (route) => {
     await new Promise((r) => setTimeout(r, RETARD_MENU));
     await route.continue();
   });
@@ -52,7 +54,7 @@ async function ouvrir(ctx) {
   return { p, erreurs, ev, complet };
 }
 
-const premier = (ev, quoi, morceau) => ev.find((e) => e.quoi === quoi && e.url.indexOf(morceau) >= 0);
+const premier = (ev, quoi, morceau) => ev.find((e) => e.quoi === quoi && (morceau instanceof RegExp ? morceau.test(e.url) : e.url.indexOf(morceau) >= 0));
 const compte = (ev, morceau) => ev.filter((e) => e.quoi === 'dem' && e.url.indexOf(morceau) >= 0).length;
 
 (async () => {
@@ -62,7 +64,7 @@ const compte = (ev, morceau) => ev.filter((e) => e.quoi === 'dem' && e.url.index
     const ctx = await b.newContext();
     let s = await ouvrir(ctx);
     pApi = s.p;
-    const finMenu = premier(s.ev, 'fin', 'ws_tree_menu.jsp');
+    const finMenu = premier(s.ev, 'fin', MENU);
     const debuts = LENTES.map((m) => premier(s.ev, 'dem', m));
     ok('1. Tuiles, évolution et valorisation demandées avant l\'arrivée du menu', !!finMenu && debuts.every((d) => d && d.t < finMenu.t),
       'menu reçu à ' + (finMenu && finMenu.t) + ' ms ; demandes à ' + debuts.map((d) => d && d.t).join(' / ') + ' ms');
@@ -121,7 +123,7 @@ const compte = (ev, morceau) => ev.filter((e) => e.quoi === 'dem' && e.url.index
         vues++;
         if (vues === 1) { await route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":false,"erreur":true}' }); } else { await route.continue(); }
       });
-      await p2.route(/ws_tree_menu\.jsp/, async (route) => { await new Promise((r) => setTimeout(r, RETARD_MENU)); await route.continue(); });
+      await p2.route(MENU, async (route) => { await new Promise((r) => setTimeout(r, RETARD_MENU)); await route.continue(); });
       const err2 = []; p2.on('pageerror', (x) => err2.push(String(x.message)));
       await p2.goto(BASE + '/general/', { waitUntil: 'domcontentloaded' });
       await p2.waitForFunction(() => { const t = Ext.ComponentQuery.query('tableaubord')[0];

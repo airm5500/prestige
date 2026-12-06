@@ -42,7 +42,8 @@ async function cas(b, nom, menu, carteAttendue) {
   const erreurs = [];
   p.on('pageerror', (e) => erreurs.push(String(e.message)));
   let echecs = menu.echecs || 0, lectures = 0, arrivee = 0;
-  await p.route('**/ws_tree_menu.jsp*', async (r) => {
+  /* menu : JSP historique ou route REST (retours du 06/12) */
+  await p.route((u) => /ws_tree_menu\.jsp|api\/v1\/menu-navigation/.test(String(u)), async (r) => {
     lectures++;
     if (echecs > 0) { echecs--; await r.fulfill({ status: 500, body: 'essai' }); return; }
     if (menu.delai) { await new Promise((x) => setTimeout(x, menu.delai)); }
