@@ -78,7 +78,14 @@ function coherenceMigration() {
   Object.entries(NOUVEAUX).forEach(([c, d]) => B.push({ c, d, v: d + ' : explication plus longue que le libellé' }));
   B.push({ c: 'zze2e_autre', d: 'Articles vendus récap', v: 'Liste des articles vendus récap' });
   B.forEach((x) => { x.attendu = x.d; });
-  const cas = A.concat(B);
+  /* serie C (2e retour de Codex, base appaul) : infobulle aux accents abimes (« r?®cap », « Ã© », « � ») : le libelle
+     d'origine de reference est pose, jamais le texte abime ; l'infobulle reste telle quelle */
+  const ABIMES = ['?®', 'Ã©', '�'];
+  const C = ['articlevendurecapitulatif', 'saisieperime', 'recaptableaupharma', 'balanceagee', 'clientdesactive', 'abcmanager'].map((c, i) => {
+    const a = ANCIENS[c];
+    return { c, d: a.court, v: infobulle(a).replace(/[éèâ]/, ABIMES[i % 3]) + (/[éèâ]/.test(infobulle(a)) ? '' : ABIMES[i % 3]), s: 'enable', attendu: a.ancien };
+  });
+  const cas = A.concat(B).concat(C);
   const r = rejouer(cas);
   const ecarts = [];
   cas.forEach((x, i) => {
@@ -89,9 +96,11 @@ function coherenceMigration() {
   });
   ok('Migration : ' + cas.length + ' cas variés, chacun au résultat attendu (infobulle et statut intacts)', ecarts.length === 0 && r.apres.length === cas.length, ecarts.join(' | '));
   const rendus = r.apres.filter((l, i) => l.d !== r.avant[i].d);
-  const rendusA = rendus.filter((l) => Number(l.id.slice(5)) < A.length).length;
-  ok('Migration : les 42 menus anciens rendus (série A), aucun cas de la série B touché (compté sur le résultat SQL)',
-    rendusA === COMPOSANTS.length && rendus.length === COMPOSANTS.length, rendusA + ' / ' + rendus.length);
+  const rang = (l) => Number(l.id.slice(5));
+  const rendusA = rendus.filter((l) => rang(l) < A.length).length;
+  const rendusC = rendus.filter((l) => rang(l) >= A.length + B.length).length;
+  ok('Migration : les 42 menus anciens rendus (série A), les ' + C.length + ' infobulles abîmées remplacées par la référence (série C), aucun cas de la série B touché (compté sur le résultat SQL)',
+    rendusA === COMPOSANTS.length && rendusC === C.length && rendus.length === COMPOSANTS.length + C.length, rendusA + ' + ' + rendusC + ' / ' + rendus.length);
   ok('Migration : un deuxième passage ne change rien', r.deux);
   ok('Migration : la vraie table est identique avant et après', JSON.stringify(photo()) === reelAvant);
 }
@@ -169,8 +178,9 @@ function coherenceMigration() {
         const id = await p.evaluate(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n.placeholder ? n.placeholder.getId() : null; });
         await p.click('#' + id);
         await visible('.prestige-nav .x-grid-row').first().waitFor({ timeout: 10000 });
+        await p.waitForTimeout(1000); /* fin de l'animation d'ouverture du volet */
       }
-      const exact = new RegExp('^\\s*' + parent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
+      const exact =new RegExp('^\\s*' + parent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$');
       await visible('.prestige-nav .x-grid-row').filter({ has: p.getByText(exact) }).first().click();
       await visible('.prestige-flyout-menu .x-menu-item').first().waitFor({ timeout: 10000 });
       const mesure = await p.evaluate(() => {
@@ -184,19 +194,47 @@ function coherenceMigration() {
           return { texte: (span ? span.textContent : it.textContent).trim(), coupe: txt.scrollWidth > txt.clientWidth + 1 || (span && span.getBoundingClientRect().right > r.right + 1), droite: Math.round(r.right) };
         });
       });
+      /* rectangle entier du volet dans la fenetre (2e retour de Codex) */
+      const cadre = await p.evaluate(() => {
+        const menus = Array.from(document.querySelectorAll('.prestige-flyout-menu')).filter((m) => m.offsetParent !== null);
+        const r = menus[menus.length - 1].getBoundingClientRect();
+        return { g: r.left, h: r.top, d: r.right, b: r.bottom, lw: window.innerWidth, lh: window.innerHeight };
+      });
+      if (cadre.g < 0 || cadre.h < 0 || cadre.d > cadre.lw + 0.5 || cadre.b > cadre.lh + 0.5) deborde.push('volet ' + parent + ' ' + JSON.stringify(cadre));
       for (const n of arbre.filter((x) => x.parent === parent)) {
         const it = mesure.find((x) => x.texte === n.text);
         if (!it) { coupes.push(n.text + ' (absent du volet ' + parent + ')'); continue; }
         vus.add(n.id);
         if (it.coupe) coupes.push(n.text);
         if (it.droite > 1280) deborde.push(n.text + ' (' + it.droite + ' px)');
+        /* au survol reel (gras et glissade de l'entree active) : le texte reste dans la zone visible du volet, aucun
+           ancetre qui rogne (overflow autre que visible) ne le coupe */
+        const loc = visible('.prestige-flyout-menu .x-menu-item').filter({ has: p.getByText(new RegExp('^\\s*' + n.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$')) }).first();
+        await loc.evaluate((e) => e.scrollIntoView({ block: 'nearest' }));
+        await loc.hover();
+        await p.waitForTimeout(350); /* transition de 0,18 s */
+        const rogne = await loc.evaluate((it) => {
+          const span = it.querySelector('.x-menu-item-text span:last-child') || it.querySelector('.x-menu-item-text');
+          const t = span.getBoundingClientRect();
+          for (let e = span.parentElement; e && e !== document.body; e = e.parentElement) {
+            const st = getComputedStyle(e);
+            if (st.overflowX !== 'visible' || st.overflow !== 'visible') {
+              const r = e.getBoundingClientRect();
+              const bord = r.left + e.clientLeft + e.clientWidth;
+              if (t.right > bord + 0.5) return Math.round((t.right - bord) * 100) / 100 + ' px (' + (e.className || e.tagName).toString().slice(0, 40) + ')';
+            }
+          }
+          return '';
+        });
+        if (rogne) coupes.push(n.text + ' au survol : ' + rogne);
       }
       await p.keyboard.press('Escape');
-      await p.waitForTimeout(500);
+      await p.mouse.move(640, 400); /* la souris quitte le volet : il se referme comme pour l'utilisateur */
+      await p.waitForTimeout(1500);
     }
     ok('Volets : chaque menu ancien visible est dans le volet de son parent, libellé de la base', vus.size === arbre.length && coupes.filter((c) => /absent/.test(c)).length === 0,
       vus.size + ' / ' + arbre.length + ' ; ' + coupes.filter((c) => /absent/.test(c)).join(' | '));
-    ok('Ergonomie : aucun libellé ancien coupé dans les volets (1280×720)', vus.size > 0 && coupes.filter((c) => !/absent/.test(c)).length === 0, coupes.join(' | '));
+    ok('Ergonomie : aucun libellé ancien coupé dans les volets, au repos et au survol (1280×720)', vus.size > 0 && coupes.filter((c) => !/absent/.test(c)).length === 0, coupes.join(' | '));
     ok('Ergonomie : aucun volet ne sort de la fenêtre', vus.size > 0 && deborde.length === 0, deborde.join(' | '));
     const courts = arbre.filter((n) => n.text === ANCIENS[n.id].court);
     ok('Écran : aucun libellé court de V6.9.134 affiché', courts.length === 0, courts.map((n) => n.text).join(' | '));
@@ -219,6 +257,8 @@ function coherenceMigration() {
     const survoler = async (n) => {
       const visible = (sel) => p.locator(sel).filter({ visible: true });
       await p.keyboard.press('Escape');
+      await p.mouse.move(640, 400);
+      await p.waitForTimeout(1500); /* le volet se referme quand la souris le quitte */
       if (await visible('.prestige-nav .x-grid-row').count() === 0) {
         const id = await p.evaluate(() => { const v = Ext.ComponentQuery.query('navigation')[0]; return v.placeholder ? v.placeholder.getId() : null; });
         await p.click('#' + id);

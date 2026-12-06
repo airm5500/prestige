@@ -442,6 +442,9 @@
     font-family: 'Segoe UI', sans-serif !important;
     font-weight: 400 !important;
     line-height: 1.5 !important;
+    /* retour du 06/12 : au survol, le texte passe en gras et l'entree glisse de 4 px ; la largeur du volet est
+       calculee sur le texte normal : place reservee pour que le libelle le plus long ne soit pas rogne */
+    padding-right: 2em !important;
 }
 
 /* Survol/selection clavier : fond nettement plus clair, liseré
