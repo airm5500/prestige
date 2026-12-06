@@ -5,7 +5,7 @@ Pour chaque défaut : l'avis de Codex, la reconfirmation, le test qui échoue d'
 
 | N° | Avis de Codex | Reconfirmation | Test, avant → après | Commit |
 |---|---|---|---|---|
-| 1 | Entrée du détail comptée deux fois dans `t_mouvement` | Confirmé, présent depuis 2024 (code déjà en production) ; aucun doublon sur la copie locale | fiche, étape 9 : 33/35 → 35/35 | (n° 1) |
+| 1 | Entrée du détail comptée deux fois dans `t_mouvement` | Confirmé, présent depuis 2024 (code déjà en production) ; aucun doublon sur la copie locale | fiche, étape 9 : 33/35 → 35/35 | fd62c62b9 |
 | 2 | Instantané de la boîte augmenté au lieu d'être diminué | Confirmé, sur les deux chemins (fiche et vente) | fiche, étape 10 ; vente, cas 1 : boîte 32 au lieu de 28 → 28 | 0c3195442, cb1b4b8de |
 | 3 | Opération ou lot relu par sa seule clé | Confirmé | fiche 33/35 → 35/35 ; série 33/35 → 35/35 | 29f258cf4 |
 | 4 | Création individuelle par appel direct : prix d'achat, emplacement et prix non contrôlés | Confirmé | durcie, étape 4 : 22/25 → 25/25 ; `ControleCreationDetailCoherenceTest` | 14767ec63 |
