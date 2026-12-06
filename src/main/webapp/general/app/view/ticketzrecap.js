@@ -78,8 +78,12 @@ Ext.define('testextjs.view.ticketzrecap', {
             return;
         }
         Ext.util.CSS.createStyleSheet(
+                /* retour du 06/12 : les caisses en haut, chaque libelle et chaque montant sur une seule ligne (les cartes
+                   prennent la largeur qu'il faut) ; le total general seul en bas, centre, en plus grand */
                 '.ticketz-recap{display:flex;flex-wrap:wrap;gap:10px;padding:10px;align-items:flex-start}'
-                + '.ticketz-carte{flex:0 1 270px;border:1px solid #d5dbe1;border-top:0;border-radius:8px;background:#fff;overflow:hidden}'
+                + '.ticketz-carte{flex:0 0 auto;min-width:270px;border:1px solid #d5dbe1;border-top:0;border-radius:8px;background:#fff;overflow:hidden}'
+                + '.ticketz-carte td,.ticketz-carte th,.ticketz-carte h6{white-space:nowrap}'
+                + '.ticketz-total-ligne{flex:0 0 100%;display:flex;justify-content:center;margin-top:6px}'
                 /* retours du 25/10 (point 1) : en-tete de chaque recapitulatif en couleur (une par caissier, en boucle),
                    lignes de total et total general en couleur */
                 + '.ticketz-carte h6{margin:0;padding:7px 10px;font-size:12px;font-weight:bold;color:#fff;text-transform:uppercase;background:#1f6fb2}'
@@ -89,9 +93,10 @@ Ext.define('testextjs.view.ticketzrecap', {
                 + '.ticketz-carte td,.ticketz-carte th{padding:3px 4px;border-top:1px solid #eef1f4;text-align:left;font-weight:normal}'
                 + '.ticketz-carte tr:nth-child(odd) td{background:#f7f9fb}'
                 + '.ticketz-carte tr.t th,.ticketz-carte tr.t td{font-weight:bold;background:#e8f5ee;color:#14633f}'
-                + '.ticketz-carte.total{flex-basis:420px;border:1px solid #1f3a5f;border-top:0}'
-                + '.ticketz-carte.total h6{background:#1f3a5f}'
-                + '.ticketz-carte.total td{font-weight:bold;color:#1f3a5f}.ticketz-carte.total tr:nth-child(odd) td{background:#eaf1fa}'
+                + '.ticketz-carte.total{min-width:440px;border:2px solid #1f3a5f;border-top:0}'
+                + '.ticketz-carte.total h6{background:#1f3a5f;font-size:16px;padding:9px 14px;text-align:center}'
+                + '.ticketz-carte.total table{margin:8px 14px 10px;width:calc(100% - 28px)}'
+                + '.ticketz-carte.total td{font-weight:bold;color:#1f3a5f;font-size:16px;padding:5px 8px}.ticketz-carte.total tr:nth-child(odd) td{background:#eaf1fa}'
                 + '.ticketz-carte .m{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;color:#000}'
                 + '.ticketz-carte tr.t .m{color:#14633f}.ticketz-carte.total .m{color:#1f3a5f}'
                 + '@media print{.ticketz-carte h6,.ticketz-carte tr.t th,.ticketz-carte tr.t td,.ticketz-carte.total td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}'
@@ -172,7 +177,8 @@ Ext.define('testextjs.view.ticketzrecap', {
                     + lignes(u.modePaymentAmounts) + lignes(u.totaux, true) + '</table></div>';
         });
         if (t.totaux) {
-            html += '<div class="ticketz-carte total"><h6>Total général</h6><table>' + lignes(t.totaux) + '</table></div>';
+            /* retour du 06/12 : seul sur sa ligne, sous les caisses, centre */
+            html += '<div class="ticketz-total-ligne"><div class="ticketz-carte total"><h6>Total général</h6><table>' + lignes(t.totaux) + '</table></div></div>';
         }
         return html + '</div>';
     },
