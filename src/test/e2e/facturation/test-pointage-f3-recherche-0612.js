@@ -64,7 +64,7 @@ const P = 'pointagebons';
       + " WHERE l.lg_TIERS_PAYANT_ID = '" + TPA + "' AND cl.str_LAST_NAME LIKE '%" + nom + "'");
     ok('Jeu d\'essai : client PF1 = 2 bons, client PF2 = 1 bon', bonsDe('PF1') === 'PF-1,PF-2' && bonsDe('PF2') === 'PF-3', bonsDe('PF1') + ' / ' + bonsDe('PF2'));
 
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await vues.cliquer(p, 'bonsorganismeonglets #bo-pointage');
     await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), P, { timeout: 30000 });
