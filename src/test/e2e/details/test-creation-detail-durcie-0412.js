@@ -12,8 +12,12 @@
  *     l'arrondi au plus proche donne un autre nombre) ; « Enregistrer » cree le detail ; rapprochement ecran = fiche en
  *     base = code grossiste = liste des produits detailles (contenance 7) ; bilan : une fiche, un code, un stock a 0,
  *     aucun mouvement ;
+ *     1b. contenance 1 puis 0 validee par Entree : cause sous le champ, aucune boite (avant : « Valeur incorrecte ») ;
  *  3. « CIP + D » deja porte par un code grossiste actif d'un autre produit : le serveur refuse, le message s'affiche
- *     en clair (et non « undefined »), aucune fiche ;
+ *     en clair (et non « undefined »), aucune fiche. Decision du 06/12 (« Oui, sans boîte ») : tout refus de la
+ *     creation du detail s'ecrit dans la fenetre, sous la contenance, a l'ecran, et aucune boite de message ne s'ouvre :
+ *     3 refus du serveur, mot pour mot ; 3b echec HTTP 500 (la page HTML renvoyee n'est ni affichee ni executee) ;
+ *     3c prix d'achat superieur au prix de vente ; 3d prix de vente vide (formulaire incomplet) ;
  *  4. appels directs a produit/create-detail (defaut n° 4, Codex 06/12 : seul l'ecran appliquait les regles) :
  *     prix 0 et 10 000 001 refuses ; sans le droit P_UPDATE_PAF (retire au profil le temps de l'etape) : prix d'achat
  *     detail different de la partie entiere refuse, egal accepte (rapprochement fiche = code grossiste) ; avec le droit :
@@ -139,6 +143,48 @@ function nettoyer(avant) {
     const m = Ext.ComponentQuery.query('messagebox').filter((x) => x.isVisible())[0];
     return m ? m.msg.getEl().dom.textContent.trim() : null;
   });
+  /* decision du 06/12 (« Oui, sans boîte ») : tout refus de la creation du detail s'ecrit dans la fenetre. Compteur
+     pose sur la boite de message et alert(), le masque d'attente (cfg.wait) excepte : une boite ouverte puis refermee
+     aussitot est comptee. */
+  const poserCompteur = () => p.evaluate(() => {
+    if (window.e2eBoites) { return; }
+    window.e2eBoites = [];
+    const noter = (t) => window.e2eBoites.push(String(t || '?').replace(/<[^>]*>/g, '').slice(0, 120));
+    const proto = Ext.window.MessageBox.prototype, show = proto.show;
+    proto.show = function (cfg) { if (!(cfg && cfg.wait)) { noter(cfg && (cfg.msg || cfg.title)); } return show.apply(this, arguments); };
+    if (Ext.Msg && Ext.Msg.hasOwnProperty('show')) { const s2 = Ext.Msg.show; Ext.Msg.show = function (cfg) { if (!(cfg && cfg.wait)) { noter(cfg && (cfg.msg || cfg.title)); } return s2.apply(this, arguments); }; }
+    const al = window.alert;
+    window.alert = function (t) { noter(t); return al.apply(this, arguments); };
+  });
+  const boitesComptees = () => p.evaluate(() => (window.e2eBoites || []).slice());
+  /* une boite comptee (ancien code) est refermee, pour juger le cas suivant seul */
+  const fermerBoites = async () => {
+    for (let i = 0; i < 3; i++) {
+      const okBtn = p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first();
+      if (await okBtn.count() === 0) { return; }
+      await okBtn.click().catch(() => {});
+      await p.waitForTimeout(400);
+    }
+  };
+  /* texte reellement visible dans la fenetre, a l'ecran (zone dans la hauteur de la page) */
+  const messageFenetre = () => p.evaluate(() => {
+    const w = window.winModifArticleOuverte, z = w && !w.isDestroyed ? w.down('#messageCreationDetail') : null;
+    if (!z || !z.isVisible(true) || !z.getEl()) { return { texte: '', html: '', aLEcran: false }; }
+    const r = z.getEl().dom.getBoundingClientRect();
+    const corps = z.inputEl || z.bodyEl || z.getEl();
+    return { texte: corps.dom.textContent.trim(), html: corps.dom.innerHTML, aLEcran: r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight };
+  });
+  const taperChamp = async (itemId, texte) => {
+    const id = await p.evaluate((i) => window.winModifArticleOuverte.down('#' + i).inputEl.dom.id, itemId);
+    await p.locator('#' + id).scrollIntoViewIfNeeded();
+    await p.click('#' + id);
+    /* selectOnFocus selectionne le texte en differe : attendre, sinon le 1er chiffre tape est remplace par le 2e */
+    await p.waitForTimeout(400);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.press('Backspace');
+    if (texte) { await p.keyboard.type(texte, { delay: 40 }); }
+    await p.waitForTimeout(400);
+  };
   try {
     await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
     await C.ouvrirEcran(p, 'famillemanager');
@@ -187,6 +233,26 @@ function nettoyer(avant) {
       await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click();
       await p.waitForTimeout(500);
     }
+    /* 1b. contenance 1 validee par Entree (decision du 06/12, « Oui, sans boîte ») : avant, boite « Valeur incorrecte » */
+    await poserCompteur();
+    for (const valeur of ['1', '0']) {
+      await taperContenance(valeur);
+      const b = (await boitesComptees()).length;
+      await p.keyboard.press('Enter');
+      await p.waitForTimeout(800);
+      const bx = (await boitesComptees()).slice(b);
+      const sous = await p.evaluate(() => {
+        const f = window.winModifArticleOuverte.down('#int_NUMBERDETAIL');
+        const el = f.errorEl;
+        return { vu: el && el.isVisible(true) && el.dom.getBoundingClientRect().height > 0 ? el.dom.textContent.trim() : '', focus: !!f.hasFocus };
+      });
+      ok('1b. Contenance ' + valeur + ' + Entrée : cause sous le champ (« ' + sous.vu + ' »), curseur resté dans le champ, aucune boîte, aucune requête',
+        bx.length === 0 && /2 à 5000/.test(sous.vu) && sous.focus && creations.length === 0, JSON.stringify({ bx, sous }));
+      if (bx.length) {
+        await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click().catch(() => {});
+        await p.waitForTimeout(500);
+      }
+    }
 
     /* 2. contenance 7 : prix d'achat en partie entiere, creation, rapprochement */
     await taperContenance('7');
@@ -210,12 +276,52 @@ function nettoyer(avant) {
     await rechercher(CIPY);
     await ouvrirCreation(CIPY);
     await taperContenance('5');
+    await poserCompteur();
+    const b3 = (await boitesComptees()).length;
     const r3 = await enregistrer();
-    const msg3 = await messageAffiche();
+    await p.waitForTimeout(1000);
+    const msg3 = await messageFenetre();
+    const boites3 = (await boitesComptees()).slice(b3);
     ok('3. CIP ' + CIPY + 'D déjà utilisé : refus du serveur', r3 && r3.success === false && /déjà utilisé/.test(r3.errors || ''), JSON.stringify(r3));
-    ok('3. Message affiché en clair', !!msg3 && /déjà utilisé/.test(msg3) && !/undefined/.test(msg3), msg3);
-    ok('3. Aucune fiche détail pour cette boîte, boîte inchangée', details(IDY).length === 0
+    /* decision du 06/12 : le refus s'ecrit dans la fenetre, en clair et a l'ecran, aucune boite de message */
+    ok('3. Refus écrit dans la fenêtre, à l\'écran, mot pour mot : « ' + msg3.texte + ' »', msg3.aLEcran && r3 && msg3.texte === String(r3.errors || '').trim() && !/undefined/.test(msg3.texte),
+      JSON.stringify(msg3) + ' / serveur : ' + (r3 && r3.errors));
+    ok('3. Aucune boîte de message', boites3.length === 0, boites3.join(' | '));
+    await fermerBoites();
+    ok('3. Aucune fiche détail pour cette boîte, boîte inchangée, fenêtre ouverte', details(IDY).length === 0 && (await lireFenetre()).ouverte
       && q("SELECT CONCAT_WS('|', IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + IDY + "'") === avant[IDY].exist + '|' + avant[IDY].nb);
+
+    /* 3b. echec HTTP (reponse 500 avec une page HTML) : cause dans la fenetre, la page HTML n'est pas affichee */
+    await p.route('**/produit/create-detail', (rt) => rt.fulfill({ status: 500, contentType: 'text/html', body: '<html><body><h1>Erreur interne ZZ</h1><script>window.e2eInjecte=1</script></body></html>' }));
+    let msg3b, boites3b;
+    try {
+      const b = (await boitesComptees()).length;
+      await enregistrer();
+      await p.waitForTimeout(1000);
+      msg3b = await messageFenetre();
+      boites3b = (await boitesComptees()).slice(b);
+    } finally {
+      await p.unroute('**/produit/create-detail');
+    }
+    ok('3b. Échec HTTP 500 : cause écrite dans la fenêtre, à l\'écran (« ' + msg3b.texte + ' »), sans la page HTML', msg3b.aLEcran && /500/.test(msg3b.texte)
+      && !/Erreur interne ZZ|<h1|déjà utilisé/.test(msg3b.html) && !(await p.evaluate(() => window.e2eInjecte)), JSON.stringify(msg3b));
+    ok('3b. Aucune boîte de message, aucune fiche, fenêtre ouverte', boites3b.length === 0 && details(IDY).length === 0 && (await lireFenetre()).ouverte, boites3b.join(' | '));
+    await fermerBoites();
+
+    /* 3c. prix d'achat superieur au prix de vente, puis 3d. prix de vente vide : refus a l'ecran, sans requete */
+    for (const [cas, paf, prix, motif] of [['3c', '50', '10', /prix d'achat doit etre inferieur au prix de vente/i], ['3d', '50', '', /champs obligatoires/i]]) {
+      await taperChamp('int_PAF', paf);
+      await taperChamp('int_PRICE', prix);
+      const n = creations.length, b = (await boitesComptees()).length;
+      const avantClic = await lireFenetre();
+      const r = await enregistrer();
+      const m = await messageFenetre();
+      const bx = (await boitesComptees()).slice(b);
+      ok(cas + '. Prix d\'achat ' + paf + ', prix de vente « ' + prix + ' » : refus dans la fenêtre, à l\'écran (« ' + m.texte + ' »), aucune requête, aucune boîte',
+        r === null && creations.length === n && m.aLEcran && motif.test(m.texte) && bx.length === 0 && details(IDY).length === 0 && (await lireFenetre()).ouverte,
+        JSON.stringify({ avantClic, r, m, bx }));
+      await fermerBoites();
+    }
     /* ---- 4. appels directs (defaut n° 4) ---- */
     const corps = (z, c, prix, paf) => ({ lgFamilleId: z[0], intCip: z[1], strDescription: z[4], intQteDetail: c, intNumberDetail: c, intPrice: prix, intPriceTips: prix,
       intPaf: paf, intPat: paf, intTauxMarque: 0, boolReserve: false, intSeuilReserve: 0, intStockReaprovisonement: 0, intQteReapprovisionnement: 0,

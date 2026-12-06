@@ -139,6 +139,30 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
         return true;
     },
 
+    /**
+     * Decision du 06/12 (« Oui, sans boîte ») : creation du detail, la cause d'un refus (ecran ou serveur) s'ecrit dans
+     * la fenetre, sous la contenance, en texte brut, et la zone est amenee a l'ecran. Sans texte : la zone est videe.
+     * Rend false si la zone n'existe pas (l'appelant garde alors son ancienne boite).
+     */
+    messageCreationDetail: function (texte) {
+        var g = this._g || function () { return null; };
+        var z = g('messageCreationDetail');
+        if (!z) {
+            return false;
+        }
+        if (!texte) {
+            z.setValue('');
+            z.hide();
+            return true;
+        }
+        z.setValue(Ext.String.htmlEncode(String(texte)));
+        z.show();
+        if (z.getEl() && z.getEl().dom.scrollIntoView) {
+            z.getEl().dom.scrollIntoView({ block: 'nearest' });
+        }
+        return true;
+    },
+
     initComponent: function () {
         Oview = this.getParentview();
         ref = (this.getOdatasource() || {}).lg_FAMILLE_ID;
@@ -360,18 +384,18 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                                         }
                                                     }, 250);
                                                 } else if (field.getValue() <= 1) {
-                                                    Ext.MessageBox.show({
-                                                        title: 'Valeur incorrecte',
-                                                        msg: 'La quantité de détail doit être supérieure à 1.',
-                                                        buttons: Ext.MessageBox.OK,
-                                                        icon: Ext.MessageBox.WARNING,
-                                                        fn: function () { field.focus(true, 10); }
-                                                    });
+                                                    /* decision du 06/12 (« Oui, sans boîte ») : cause sous le champ,
+                                                       le curseur y reste (avant : boite « Valeur incorrecte ») */
+                                                    field.markInvalid('La contenance doit être un nombre entier de 2 à 5000 unités par boîte.');
+                                                    field.focus(true, 10);
                                                 }
                                             }
                                         }
                                     }
                                 },
+                        /* decision du 06/12 (« Oui, sans boîte ») : creation du detail, tout refus (ecran ou serveur)
+                           s'ecrit ici, sous la contenance, en texte brut ; aucune boite de message */
+                        { xtype: 'displayfield', itemId: 'messageCreationDetail', hidden: true, hideLabel: true, fieldStyle: 'color:#c0392b;font-weight:bold' },
                         /* gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement, en unites de
                            detail, sur la fiche d'un produit detail seulement (modification). 0 : suggestion desactivee.
                            Distinct du seuil de reapprovisionnement aupres du grossiste. */
@@ -1029,6 +1053,18 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
         if (isDeconditionCreate && this.refusContenance()) {
             return;
         }
+        /* decision du 06/12 (« Oui, sans boîte ») : en creation du detail, chaque refus s'ecrit dans la fenetre ; ailleurs,
+           la boite d'origine est gardee */
+        if (isDeconditionCreate) {
+            me.messageCreationDetail(null);
+        }
+        var refuser = function (titre, texte, apres) {
+            if (isDeconditionCreate && me.messageCreationDetail(texte)) {
+                if (apres) { apres(); }
+                return;
+            }
+            Ext.MessageBox.alert(titre, texte, apres);
+        };
 
         if (form.isValid()) {
             let internal_url = '';
@@ -1052,7 +1088,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             }
 
             if (parseInt(g('int_PAF').getValue()) > parseInt(g('int_PRICE').getValue())) {
-                Ext.MessageBox.alert('Impossible', 'Le prix d\'achat doit etre inferieur au prix de vente');
+                refuser('Impossible', 'Le prix d\'achat doit etre inferieur au prix de vente');
                 return;
             }
 
@@ -1065,19 +1101,19 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                 var sr = (srVal === null || srVal === '') ? 0 : (parseInt(srVal, 10) || 0);
                 var smr = (smrVal === null || smrVal === '') ? null : (parseInt(smrVal, 10) || 0);
                 if (sr <= 0 && (smr === null || smr <= 0)) {
-                    Ext.MessageBox.alert('Validation',
+                    refuser('Validation',
                         'Avec la reserve activee, le seuil reserve et le seuil mini rayon doivent etre renseignes et superieurs a 0.',
                         function () { if (seuilField) { seuilField.focus(true, 100); } });
                     return;
                 }
                 if (sr > 0 && (smr === null || smr <= 0)) {
-                    Ext.MessageBox.alert('Validation',
+                    refuser('Validation',
                         'Le seuil mini rayon doit etre renseigne et superieur a 0.',
                         function () { if (seuilMiniField) { seuilMiniField.focus(true, 100); } });
                     return;
                 }
                 if (sr <= 0 && smr > 0) {
-                    Ext.MessageBox.alert('Validation',
+                    refuser('Validation',
                         'Le seuil reserve doit etre renseigne et superieur a 0.',
                         function () { if (seuilField) { seuilField.focus(true, 100); } });
                     return;
@@ -1093,7 +1129,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             var str_DESCRIPTION = (g('str_DESCRIPTION').getValue() || '').trim();
             g('str_DESCRIPTION').setValue(str_DESCRIPTION);
             if (!str_DESCRIPTION) {
-                Ext.MessageBox.alert('Message', 'La designation de l\'article est obligatoire');
+                refuser('Message', 'La designation de l\'article est obligatoire');
                 return;
             }
 
@@ -1267,6 +1303,8 @@ Ext.Ajax.request({
                     Ext.MessageBox.show({ title: 'Message d\'erreur', width: 320, msg: response.responseText, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING });
                 }
             });
+        } else if (isDeconditionCreate && me.messageCreationDetail('Veuillez renseignez les champs obligatoires')) {
+            return;
         } else {
             Ext.MessageBox.show({ title: 'Echec', msg: 'Veuillez renseignez les champs obligatoires', buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING });
         }
@@ -1407,7 +1445,7 @@ Ext.Ajax.request({
     },
 
     onCreateDetailProduit: function (internal_url, lgFamilleId, strCodeRemise, intTauxMarque, intPriceTips, intPrice, boolDeconditionne, mode, view, type, win) {
-        var form = win.down('form'), g = this._g;
+        var form = win.down('form'), g = this._g, me = this;
         const strDescription = g('str_DESCRIPTION').getValue();
         const isEditMode = mode === 'update'; // en pratique, create-detail est utilisé en 'decondition' (POST)
         Ext.Ajax.request({
@@ -1456,7 +1494,11 @@ Ext.Ajax.request({
                 testextjs.app.getController('App').StopWaitingProcess();
                 var object = Ext.JSON.decode(response.responseText, false);
                 if (!object.success) {
-                    Ext.MessageBox.show({ title: 'Message d\'erreur', width: 320, msg: object.errors, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING });
+                    /* decision du 06/12 (« Oui, sans boîte ») : refus du serveur ecrit dans la fenetre, mot pour mot */
+                    var motif = object.errors || object.msg || 'Création du détail refusée.';
+                    if (!me.messageCreationDetail(motif)) {
+                        Ext.MessageBox.show({ title: 'Message d\'erreur', width: 320, msg: object.errors, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING });
+                    }
                 } else {
                     win.close();
                     // Pas de popup de confirmation au succes : flux fluide.
@@ -1478,7 +1520,13 @@ Ext.Ajax.request({
             },
             failure: function (response) {
                 testextjs.app.getController('App').StopWaitingProcess();
-                Ext.MessageBox.show({ title: 'Message d\'erreur', width: 320, msg: response.responseText, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING });
+                /* decision du 06/12 (« Oui, sans boîte ») : la page d'erreur renvoyee n'est pas affichee, seul le code */
+                var cause = response.status ? 'Le détail n\'a pas été créé : le serveur a répondu ' + response.status
+                        + (response.statusText ? ' (' + response.statusText + ')' : '') + '.'
+                        : 'Le détail n\'a pas été créé : le serveur n\'a pas répondu.';
+                if (!me.messageCreationDetail(cause)) {
+                    Ext.MessageBox.show({ title: 'Message d\'erreur', width: 320, msg: response.responseText, buttons: Ext.MessageBox.OK, icon: Ext.MessageBox.WARNING });
+                }
             }
         });
     }

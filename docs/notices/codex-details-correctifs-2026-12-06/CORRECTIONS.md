@@ -54,3 +54,24 @@ une base de production.
 - `test-deconditionner-suggestion-0512.js` (sauvegarde commune modifiée) : 22/22 ;
 - `outils/test-relance-sql.js` : 3/3 ;
 - tests unitaires `rest.service.impl.details.*` : 26/26.
+
+## Suite : décision « Oui, sans boîte » (06/12, après ce passage)
+
+Question posée sur le point 3 (`add.js`, autres refus de la création du détail) ; réponse de l'utilisateur : « Oui,
+sans boîte ». En création du détail, tout refus s'écrit désormais dans la fenêtre, sous la contenance ; hors création
+du détail, les boîtes d'origine sont gardées (aucun changement de comportement).
+
+| Chemin | Avant | Après | Test (`test-creation-detail-durcie-0412.js`) |
+|---|---|---|---|
+| Contenance ≤ 1 validée par Entrée | Boîte « Valeur incorrecte » | Cause sous le champ, curseur gardé | 1b (1 et 0) |
+| Refus du serveur (ex. code « CIP + D » déjà utilisé) | Boîte | Texte du serveur mot pour mot, dans la fenêtre | 3 |
+| Échec HTTP | Boîte affichant la page renvoyée, HTML interprété | « Le détail n'a pas été créé : le serveur a répondu 500 (…) », page non affichée | 3b (500 avec page HTML) |
+| Prix d'achat > prix de vente | Boîte | Dans la fenêtre, aucune requête | 3c |
+| Formulaire incomplet | Boîte « champs obligatoires » | Dans la fenêtre, aucune requête | 3d |
+| Seuils de réserve, désignation vide | Boîte | Dans la fenêtre (même fonction `refuser`) | Non couvert par l'écran (la création du détail reprend les valeurs de la boîte) |
+
+Preuve, sur domain9 (base `laborex_v1_db`) : ancien `add.js` déployé, 24/32 (les 8 nouvelles vérifications échouent,
+boîtes comptées même refermées) ; nouveau, 32/32. Non-régression, un test à la fois : fiche 36/36, suggestion 22/22,
+article semblable (création ordinaire) 20/20, codes géo (modification ordinaire) 14/14.
+
+Contre-vérification par Codex : consignes dans `docs/notices/codex-details-sans-boite-2026-12-06/CONSIGNES_CODEX.md`.
