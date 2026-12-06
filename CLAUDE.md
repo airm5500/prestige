@@ -16,6 +16,8 @@
 - Plus de nouvelles JSP : on ne supprime pas les anciennes, mais tout nouveau travail passe par les API REST.
 - Ne jamais écrire « mediciel » : le remplacer partout où il apparaît.
 - Tout nouveau menu est déclaré dans `correctifs-affichage.js`.
+- Dans les menus et les écrans : pas de tuiles avec une couleur sur un des bords, ni les présentations standard
+  qu'on voit partout sur internet. Suivre le style propre de Prestige.
 
 ## Sécurité
 - Aucun secret dans le JavaScript, dans Git, dans les statuts ou dans les journaux.
