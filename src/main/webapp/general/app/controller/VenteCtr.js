@@ -1383,6 +1383,21 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getBtnNewLambda().enable();
     },
     produitCmpAfterRender: function (cmp) {
+        /*
+         * Retour du 06/12 : un code colle a la souris (clic droit > Coller) ne lancait aucune recherche : la liste
+         * n'est lancee par ExtJS qu'au relachement d'une touche (keyup). L'evenement « input » (collage, couper,
+         * frappe) relance la meme recherche differee (doQueryTask) : une touche qui suit la replanifie, sans seconde
+         * recherche ; Entree l'annule comme avant (annulerRechercheEnAttente). Une valeur posee par le code ne
+         * declenche pas « input ».
+         */
+        if (cmp.inputEl && !cmp.rechercheAuCollage) {
+            cmp.rechercheAuCollage = true;
+            cmp.inputEl.on('input', function () {
+                if (!cmp.isDestroyed && !cmp.readOnly && !cmp.disabled && cmp.editable !== false && cmp.doQueryTask) {
+                    cmp.doQueryTask.delay(cmp.queryDelay);
+                }
+            });
+        }
         cmp.focus();
     },
 
