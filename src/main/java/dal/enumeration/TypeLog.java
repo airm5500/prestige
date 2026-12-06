@@ -58,7 +58,10 @@ public enum TypeLog {
     ANNULATION_REGLEMENT_FOURNISSEUR("Annulation de règlement fournisseur", true),
     DATE_DEPART_REGLEMENTS_FRS("Date de départ des règlements fournisseurs", true),
     // retours du 23/11 : modification de la fiche article (champ, avant, apres) ; ajoute a la fin : rang
-    MODIFICATION_FICHE_PRODUIT("Modification de fiche article", true);
+    MODIFICATION_FICHE_PRODUIT("Modification de fiche article", true),
+    // retour du 06/12/2026 : creation, modification, nouvelle version, activation, desactivation et suppression d'un
+    // kit ; ajoute a la fin : rang
+    KIT("Kits", true);
 
     private final String value;
     private final boolean checked;

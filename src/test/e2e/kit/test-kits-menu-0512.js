@@ -7,8 +7,8 @@
  *  - refus serveur affiches : code deja pris, code d'un produit (CIP), un seul produit en une boite ;
  *  - kit jamais vendu : modifie sur place (meme id, version 1) ; « Supprimer » confirme dans le bouton ;
  *  - kit deja utilise (trace kit_vente posee en base pour le test) : « Enregistrer » demande « Nouvelle version ? »
- *    dans le bouton ; version 2 creee, version 1 archivee, lisible dans « Versions », en lecture seule ; pas de
- *    « Supprimer » ; « Désactiver » confirme dans le bouton ;
+ *    dans le bouton ; version 2 creee, version 1 archivee, lisible dans « Versions », en lecture seule ; et
+ *    « Supprimer » (retour du 06/12 : propose, droit P_KIT_MODIFIER) ; « Désactiver » confirme dans le bouton ;
  *  - « Achetés ensemble » : periode Du / Au, recherche, « Créer le kit » sur une paire : fiche remplie des deux
  *    produits, enregistree avec l'origine PAIRE ;
  *  - ERGONOMIE a 1280 x 600, 1366 x 768 et 1920 x 1080 : boutons du bas de la fiche, « Nouveau kit » et
@@ -140,7 +140,8 @@ const composantsBase = (id) => q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x',
     exec(`INSERT INTO kit_vente (id, lg_PREENREGISTREMENT_ID, kit_id, nombre, montant, statut, ajoute_le, vendu_le) VALUES ('${venteFictive}', '${venteFictive}', ${b1[0]}, 1, 0, 'VENDU', NOW(), NOW())`);
     await p.evaluate((id) => Ext.ComponentQuery.query('kitsmanager')[0].ouvrirKit(id), Number(b1[0]));
     await p.waitForTimeout(1200);
-    ok('Kit déjà vendu : plus de « Supprimer », l\'état annonce une nouvelle version', !(await visibleBouton(p, fiche('#kitSupprimer'))) && /nouvelle version/.test((await ficheEcran(p)).etat), (await ficheEcran(p)).etat);
+    /* retour du 06/12 (point 3) : un kit deja vendu se supprime aussi (droit P_KIT_MODIFIER, etat « Supprimé ») */
+    ok('Kit déjà vendu : « Supprimer » proposé (droit de modifier), état annonçant une nouvelle version', await visibleBouton(p, fiche('#kitSupprimer')) && /nouvelle version/.test((await ficheEcran(p)).etat), (await ficheEcran(p)).etat);
     await taper(p, fiche('#kitLibelle'), 'Kit essai ' + suffixe + ' v2');
     await vues.cliquer(p, fiche('#kitEnregistrer'));
     await p.waitForTimeout(600);

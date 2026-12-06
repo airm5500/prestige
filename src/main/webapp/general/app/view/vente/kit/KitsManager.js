@@ -1,7 +1,8 @@
 /* global Ext, PrestigeToast */
 
 /*
- * Vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK, droit P_SM_KITS ; P_KIT_GERER pour creer et modifier).
+ * Vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK, droit P_SM_KITS ; P_KIT_GERER pour creer, activer et
+ * desactiver ; retour du 06/12 : P_KIT_MODIFIER pour modifier et supprimer un kit existant, meme deja vendu).
  * API REST v1/kits, aucune JSP, aucune fenetre : les confirmations se font dans le bouton (premier clic « ... ? »,
  * second clic l'action).
  *  - Onglet « Kits » : liste a gauche (code, nom, version, etat, prix du kit = somme des composants, nombre de kits
@@ -23,9 +24,10 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
     cls: 'kit-ecran',
     requires: ['testextjs.view.commun.ChampPeriode'],
 
-    ETATS: {ACTIF: 'Actif', INACTIF: 'Désactivé', ARCHIVE: 'Archivé'},
+    ETATS: {ACTIF: 'Actif', INACTIF: 'Désactivé', ARCHIVE: 'Archivé', SUPPRIME: 'Supprimé'},
     ETATS_VENTE: {EN_COURS: 'En cours', VENDU: 'Vendu', ANNULE: 'Annulé', REMPLACE: 'Remplacé'},
     peutGerer: false,
+    peutModifier: false,
     kit: null,
 
     initComponent: function () {
@@ -43,6 +45,7 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
             listeners: {load: function (s, r, ok) {
                     var o = s.getProxy().getReader().rawData || {};
                     me.peutGerer = !!o.peutGerer;
+                    me.peutModifier = !!o.peutModifier;
                     me.majBoutons();
                 }}
         });
@@ -127,7 +130,7 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                 items: [{
                         xtype: 'grid', itemId: 'kitGrille', flex: 3, store: me.kits, emptyText: 'Aucun kit.',
                         viewConfig: {getRowClass: function (r) {
-                                return r.get('statut') === 'ARCHIVE' ? 'kit-ligne-archive' : (r.get('statut') === 'INACTIF' ? 'kit-ligne-inactive' : '');
+                                return r.get('statut') === 'ARCHIVE' || r.get('statut') === 'SUPPRIME' ? 'kit-ligne-archive' : (r.get('statut') === 'INACTIF' ? 'kit-ligne-inactive' : '');
                             }},
                         columns: [
                             /* retour du 06/12 : largeurs telles que chaque titre tient en entier (« VERSIO », « DISPONIBLE ») */
@@ -418,18 +421,28 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
             }});
     },
 
-    /** La fiche se modifie : droit de gerer, et version non archivee (ou nouveau kit). */
+    /** Version en cours du kit (ni archivee ni supprimee). */
+    enCours: function () {
+        return !!this.kit && this.kit.statut !== 'ARCHIVE' && this.kit.statut !== 'SUPPRIME';
+    },
+
+    /**
+     * La fiche se modifie : nouveau kit avec le droit de creer (P_KIT_GERER) ; kit existant, version en cours, avec le
+     * droit de modifier (P_KIT_MODIFIER, retour du 06/12).
+     */
     modifiable: function () {
-        return this.peutGerer && (!this.kit || this.kit.statut !== 'ARCHIVE');
+        return this.kit ? this.peutModifier && this.enCours() : this.peutGerer;
     },
 
     majBoutons: function () {
         var me = this, k = me.kit, m = me.modifiable(), ouverte = me.ficheOuverte;
         me.down('#kitNouveau').setVisible(me.peutGerer);
         me.down('#kitEnregistrer').setVisible(m && ouverte);
-        me.down('#kitActiver').setVisible(me.peutGerer && !!k && k.statut !== 'ARCHIVE');
+        me.down('#kitActiver').setVisible((me.peutGerer || me.peutModifier) && me.enCours());
         me.down('#kitActiver').setText(k && k.statut === 'INACTIF' ? 'Activer' : 'Désactiver');
-        me.down('#kitSupprimer').setVisible(me.peutGerer && !!k && !k.dejaUtilise && k.version === 1);
+        /* retour du 06/12 : tout kit en cours se supprime avec P_KIT_MODIFIER ; deja vendu, il passe a l'etat
+           « Supprimé » (ses ventes restent lisibles) */
+        me.down('#kitSupprimer').setVisible(me.peutModifier && me.enCours());
         Ext.each(['#kitCode', '#kitLibelle'], function (s) {
             me.down(s).setReadOnly(!m || !ouverte);
         });
@@ -518,7 +531,8 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                 me.down('#kitEtat').update('<b>' + Ext.String.htmlEncode(k.code) + '</b>, version ' + k.version + ' : '
                         + (me.ETATS[k.statut] || k.statut) + '. Créée le ' + k.creeLe + (k.creePar ? ' par ' + Ext.String.htmlEncode(k.creePar) : '')
                         + (k.modifieLe ? ', modifiée le ' + k.modifieLe : '') + '. Disponibles : <b>' + k.disponible + '</b>, vendus : ' + k.vendus
-                        + (k.statut === 'ARCHIVE' ? '. Version archivée : lecture seule.' : (k.dejaUtilise ? '. Déjà vendu : « Enregistrer » crée une nouvelle version.' : '')));
+                        + (k.statut === 'ARCHIVE' ? '. Version archivée : lecture seule.' : (k.statut === 'SUPPRIME' ? '. Kit supprimé : lecture seule.'
+                                : (k.dejaUtilise && me.peutModifier ? '. Déjà vendu : « Enregistrer » crée une nouvelle version.' : ''))));
                 me.majPrix();
                 me.majBoutons();
             }});

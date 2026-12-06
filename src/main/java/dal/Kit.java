@@ -28,6 +28,8 @@ public class Kit implements Serializable {
     public static final String ACTIF = "ACTIF";
     public static final String INACTIF = "INACTIF";
     public static final String ARCHIVE = "ARCHIVE";
+    /** Retour du 06/12/2026 : kit deja vendu supprime (droit P_KIT_MODIFIER) ; il ne se vend plus, reste lisible. */
+    public static final String SUPPRIME = "SUPPRIME";
     public static final String ORIGINE_MAIN = "MAIN";
     public static final String ORIGINE_PAIRE = "PAIRE";
 
@@ -118,7 +120,7 @@ public class Kit implements Serializable {
     /** Le code reste reserve tant que la version n'est pas archivee (index unique sur code_actif). */
     public void setStatut(String statut) {
         this.statut = statut;
-        this.codeActif = ARCHIVE.equals(statut) ? null : code;
+        this.codeActif = ARCHIVE.equals(statut) || SUPPRIME.equals(statut) ? null : code;
     }
 
     public String getOrigine() {

@@ -65,14 +65,15 @@ public class KitTraceService {
 
     /** Le kit (ou la version en cours de sa lignee) est-il desactive ? */
     public boolean kitDesactive(Kit k) {
-        if (Kit.INACTIF.equals(k.getStatut())) {
+        if (Kit.INACTIF.equals(k.getStatut()) || Kit.SUPPRIME.equals(k.getStatut())) {
             return true;
         }
         List<?> r = em
                 .createNativeQuery("SELECT statut FROM kit WHERE (id = ?1 OR kit_racine_id = ?1)"
                         + " AND statut <> 'ARCHIVE' ORDER BY version DESC")
                 .setParameter(1, k.racine()).setMaxResults(1).getResultList();
-        return !r.isEmpty() && Kit.INACTIF.equals(r.get(0));
+        /* retour du 06/12/2026 : un kit supprime se traite comme un kit desactive */
+        return !r.isEmpty() && (Kit.INACTIF.equals(r.get(0)) || Kit.SUPPRIME.equals(r.get(0)));
     }
 
     public List<KitVenteLigne> parts(KitVente kv) {

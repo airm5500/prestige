@@ -11,7 +11,7 @@ const kitsDuTest = "(SELECT id FROM kit WHERE code LIKE '" + PREFIXE + "%')";
 /* droits du menu accordes au role du compte de test le temps du test (lignes marquees ZZK-DROIT, retirees a la fin) ;
    avant la connexion : les droits sont lus a l'ouverture de la session */
 function accorderDroits(noms) {
-  for (const n of noms || ['P_SM_KITS', 'P_KIT_GERER']) {
+  for (const n of noms || ['P_SM_KITS', 'P_KIT_GERER', 'P_KIT_MODIFIER']) {
     exec("INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED)"
       + " SELECT CONCAT('ZZK-DROIT-', p.str_NAME), ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID, NOW(), NOW()"
       + " FROM t_role_user ru JOIN t_user u ON u.lg_USER_ID = ru.lg_USER_ID JOIN t_privilege p ON p.str_NAME = '" + n + "'"
@@ -23,6 +23,8 @@ const retirerDroits = () => exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRI
 
 function nettoyerKits() {
   retirerDroits();
+  /* retour du 06/12 : lignes de journal des kits du test (reference = code ZZK...) */
+  exec("DELETE FROM t_event_log WHERE str_TYPE_LOG LIKE '" + PREFIXE + "%'");
   exec('DELETE FROM kit_vente_ligne WHERE kit_vente_id IN (SELECT id FROM kit_vente WHERE kit_id IN ' + kitsDuTest + ')');
   exec('DELETE FROM kit_vente WHERE kit_id IN ' + kitsDuTest);
   exec('DELETE FROM kit_composant WHERE kit_id IN ' + kitsDuTest);

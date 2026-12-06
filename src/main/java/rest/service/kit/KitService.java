@@ -12,7 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import dal.enumeration.TypeLog;
 import javax.annotation.Resource;
+import javax.ejb.EJB;
 import javax.ejb.SessionContext;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
@@ -21,6 +23,7 @@ import javax.persistence.PersistenceContext;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.LogService;
 import rest.service.kit.KitRegles.Composant;
 
 /**
@@ -43,6 +46,50 @@ public class KitService {
     private EntityManager em;
     @Resource
     private SessionContext contexte;
+    @EJB
+    private LogService logService;
+
+    /*
+     * Retour du 06/12/2026 (point 4) : chaque creation, modification, nouvelle version, activation, desactivation et
+     * suppression d'un kit est ecrite au journal (type « Kits », reference = code du kit), dans la meme transaction :
+     * une operation refusee ou annulee ne laisse pas de ligne.
+     */
+    private void journal(TUser u, Kit k, String description, String detail) {
+        if (u == null) {
+            return;
+        }
+        logService.journaliser(u, k.getCode(), StringUtils.left(description, 200), TypeLog.KIT, k,
+                StringUtils.left(detail, 2000));
+    }
+
+    /** Composants lisibles : « CIP nom x quantite ; ... ». */
+    private static String texteComposants(List<KitComposant> l) {
+        StringBuilder b = new StringBuilder();
+        for (KitComposant c : l) {
+            if (b.length() > 0) {
+                b.append(" ; ");
+            }
+            b.append(c.getProduit().getIntCIP()).append(' ').append(c.getProduit().getStrNAME()).append(" x")
+                    .append(c.getQuantite());
+        }
+        return b.toString();
+    }
+
+    /** Ce qui change : code, nom, produits (avant -> apres). */
+    private static String ecarts(String codeAvant, String nomAvant, String compoAvant, Kit apres) {
+        List<String> l = new ArrayList<>();
+        if (!StringUtils.equals(codeAvant, apres.getCode())) {
+            l.add("Code : " + codeAvant + " -> " + apres.getCode());
+        }
+        if (!StringUtils.equals(nomAvant, apres.getLibelle())) {
+            l.add("Nom : " + nomAvant + " -> " + apres.getLibelle());
+        }
+        String compoApres = texteComposants(apres.getComposants());
+        if (!StringUtils.equals(compoAvant, compoApres)) {
+            l.add("Produits : " + compoAvant + " -> " + compoApres);
+        }
+        return String.join(" | ", l);
+    }
 
     private static JSONObject refus(String msg) {
         return new JSONObject().put("success", false).put("msg", msg);
@@ -143,8 +190,9 @@ public class KitService {
         JSONArray data = new JSONArray();
         try {
             String q = "%" + StringUtils.trimToEmpty(query).toUpperCase(java.util.Locale.ROOT) + "%";
-            List<Kit> kits = em.createQuery("SELECT k FROM Kit k WHERE (?1 = TRUE OR k.statut <> 'ARCHIVE')"
-                    + " AND (UPPER(k.code) LIKE ?2 OR UPPER(k.libelle) LIKE ?2) ORDER BY k.libelle, k.version DESC",
+            List<Kit> kits = em.createQuery(
+                    "SELECT k FROM Kit k WHERE (?1 = TRUE OR k.statut NOT IN ('ARCHIVE', 'SUPPRIME'))"
+                            + " AND (UPPER(k.code) LIKE ?2 OR UPPER(k.libelle) LIKE ?2) ORDER BY k.libelle, k.version DESC",
                     Kit.class).setParameter(1, archives).setParameter(2, q).setMaxResults(500).getResultList();
             String emp = emplacement(u);
             for (Kit k : kits) {
@@ -233,6 +281,9 @@ public class KitService {
                 if (Kit.ARCHIVE.equals(ancien.getStatut())) {
                     return refus("Cette version est archivée : modifiez la version en cours du kit.");
                 }
+                if (Kit.SUPPRIME.equals(ancien.getStatut())) {
+                    return refus("Ce kit est supprimé : il ne se modifie plus.");
+                }
             }
             String codeAncien = ancien == null ? null : ancien.getCode();
             if (!code.equals(codeAncien)) {
@@ -261,6 +312,8 @@ public class KitService {
                 remplirComposants(k, comp, produits);
                 em.persist(k);
                 em.flush();
+                journal(u, k, "Création du kit " + k.getCode() + " « " + libelle + " »",
+                        "Produits : " + texteComposants(k.getComposants()));
                 return new JSONObject().put("success", true).put("msg", "Kit créé.").put("id", k.getId());
             }
             boolean memes = code.equals(ancien.getCode()) && libelle.equals(ancien.getLibelle())
@@ -268,6 +321,9 @@ public class KitService {
             if (memes) {
                 return new JSONObject().put("success", true).put("msg", "Aucun changement.").put("id", ancien.getId());
             }
+            String codeAvant = ancien.getCode();
+            String nomAvant = ancien.getLibelle();
+            String compoAvant = texteComposants(ancien.getComposants());
             if (!dejaUtilise(ancien)) {
                 ancien.setCode(code);
                 ancien.setStatut(ancien.getStatut());
@@ -279,6 +335,8 @@ public class KitService {
                 em.flush();
                 remplirComposants(ancien, comp, produits);
                 em.flush();
+                journal(u, ancien, "Modification du kit " + ancien.getCode() + " (version " + ancien.getVersion() + ")",
+                        ecarts(codeAvant, nomAvant, compoAvant, ancien));
                 return new JSONObject().put("success", true).put("msg", "Kit modifié.").put("id", ancien.getId());
             }
             String statut = ancien.getStatut();
@@ -298,6 +356,8 @@ public class KitService {
             remplirComposants(k, comp, produits);
             em.persist(k);
             em.flush();
+            journal(u, k, "Nouvelle version " + k.getVersion() + " du kit " + k.getCode() + " (déjà vendu, version "
+                    + ancien.getVersion() + " archivée)", ecarts(codeAvant, nomAvant, compoAvant, k));
             return new JSONObject().put("success", true).put("id", k.getId()).put("version", k.getVersion()).put("msg",
                     "Kit déjà vendu : version " + k.getVersion() + " créée, la version " + ancien.getVersion()
                             + " est archivée et reste lisible.");
@@ -322,24 +382,47 @@ public class KitService {
     /** Active ou desactive la version en cours (un kit desactive ne s'ajoute plus a une vente). */
     public JSONObject activer(TUser u, Long id, boolean actif) {
         Kit k = id == null ? null : em.find(Kit.class, id, LockModeType.PESSIMISTIC_WRITE);
-        if (k == null || Kit.ARCHIVE.equals(k.getStatut())) {
+        if (k == null || Kit.ARCHIVE.equals(k.getStatut()) || Kit.SUPPRIME.equals(k.getStatut())) {
             return refus("Ce kit n'existe plus ou cette version est archivée : actualisez la liste.");
         }
+        String avant = k.getStatut();
         k.setStatut(actif ? Kit.ACTIF : Kit.INACTIF);
         k.setModifiePar(u == null ? null : u.getLgUSERID());
         k.setModifieLe(LocalDateTime.now());
+        if (!avant.equals(k.getStatut())) {
+            journal(u, k, (actif ? "Activation" : "Désactivation") + " du kit " + k.getCode() + " (version "
+                    + k.getVersion() + ")", "État : " + avant + " -> " + k.getStatut());
+        }
         return new JSONObject().put("success", true).put("msg", actif ? "Kit activé." : "Kit désactivé.");
     }
 
-    /** Supprime un kit jamais utilise dans une vente ; sinon refus : il se desactive. */
-    public JSONObject supprimer(Long id) {
+    /**
+     * Retour du 06/12/2026 (point 3) : supprime un kit (droit P_KIT_MODIFIER). Jamais utilise dans une vente : retire
+     * de la base, comme avant. Deja vendu : la version en cours passe a l'etat SUPPRIME (code libere, plus vendable,
+     * plus dans la liste) ; ses versions et ses ventes restent lisibles (« Versions archivees », etat des ventes par
+     * kit).
+     */
+    public JSONObject supprimer(TUser u, Long id) {
         Kit k = id == null ? null : em.find(Kit.class, id, LockModeType.PESSIMISTIC_WRITE);
-        if (k == null) {
+        if (k == null || Kit.SUPPRIME.equals(k.getStatut())) {
             return refus("Ce kit n'existe plus : actualisez la liste.");
         }
-        if (dejaUtilise(k) || k.getVersion() > 1) {
-            return refus("Ce kit a déjà servi dans une vente : il ne se supprime pas, désactivez-le.");
+        if (Kit.ARCHIVE.equals(k.getStatut())) {
+            return refus("Cette version est archivée : supprimez la version en cours du kit.");
         }
+        String detail = "Version " + k.getVersion() + ", « " + k.getLibelle() + " », produits : "
+                + texteComposants(k.getComposants());
+        if (dejaUtilise(k) || k.getVersion() > 1) {
+            k.setStatut(Kit.SUPPRIME);
+            k.setModifiePar(u == null ? null : u.getLgUSERID());
+            k.setModifieLe(LocalDateTime.now());
+            em.flush();
+            journal(u, k, "Suppression du kit " + k.getCode() + " (déjà vendu : il ne se vend plus, ses ventes restent"
+                    + " lisibles)", detail);
+            return new JSONObject().put("success", true).put("msg",
+                    "Kit supprimé : il ne se vend plus ; ses versions et ses ventes restent lisibles.");
+        }
+        journal(u, k, "Suppression du kit " + k.getCode() + " (jamais vendu : retiré)", detail);
         em.remove(k);
         return new JSONObject().put("success", true).put("msg", "Kit supprimé.");
     }
