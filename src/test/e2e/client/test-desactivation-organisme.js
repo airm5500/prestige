@@ -99,7 +99,7 @@ const MARQUE = PREFIXE + Date.now().toString(36).toUpperCase();
 
   /* « Tiers payants desactives » : icone « Activer ce tiers payant », « Oui » */
   const reactiverOrganisme = async () => {
-    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Tiers payants désactivés');
+    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Liste des tiers payants désactivés');
     await p.waitForFunction(() => Ext.ComponentQuery.query('tierspayantdesactive').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await p.waitForTimeout(1500);
     const l = await chercherOrganisme('tierspayantdesactive');

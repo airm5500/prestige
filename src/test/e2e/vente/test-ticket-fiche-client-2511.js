@@ -75,7 +75,7 @@ const parBon = (b) => q("SELECT CONCAT_WS('|', p.lg_PREENREGISTREMENT_ID, p.str_
     ok('Jeu d\'essai : 3 ventes assurance du jour, parts différentes, B servie à un ayant droit distinct',
       !!vA && !!vB && !!vC && new Set(parts).size === 3 && q("SELECT lg_AYANTS_DROITS_ID FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + vB + "'") === AD, parts.join(' / '));
 
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction((e) => Ext.ComponentQuery.query(e).some((c) => c.isVisible(true)), ECRAN, { timeout: 60000 });
     const chargee = async () => {
       await p.waitForTimeout(400);

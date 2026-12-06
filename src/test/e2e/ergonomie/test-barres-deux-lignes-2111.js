@@ -110,7 +110,7 @@ const ordre = (p, ecran, filtre, action) => p.evaluate(([e, f, a]) => {
     await sousOnglet('rfHistorique');
     await controler('Règlements fournisseurs, historique', 'reglementsfournisseurs', '#rfDu', '#rfAnnuler');
 
-    await ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.mouse.move(1200, 700);
     await attendre('facturesubrogatoireother');
     /* plan du 21/11, point 7.2 : la date « Du » est remplacee par le champ de periode, sur la meme barre */

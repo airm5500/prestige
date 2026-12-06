@@ -45,7 +45,8 @@ const CASSES = ['ventemanagerbis', 'vendeurcaissiermanager', 'corbeillevente', '
     const sc = await volet('SERVICE CLIENT');
     ok('Volet SERVICE CLIENT : les 3 entrées cassées absentes, « Ventes » présente', sc.length > 0 && !sc.some((t) => /^(Ventes sans n° de bon|Vendeurs et caissiers|Corbeille des ventes)$/.test(t)) && sc.includes('Ventes'), sc.join(' | '));
     const ag = await volet('ANALYSE DE GESTION');
-    ok('Volet ANALYSE DE GESTION : « Stats famille article » absente', ag.length > 0 && !ag.includes('Stats famille article'), ag.join(' | '));
+    /* libelle d'origine rendu par V8.3.1 : « Statistiques famille article » */
+    ok('Volet ANALYSE DE GESTION : « Statistiques famille article » absente', ag.length > 0 && !ag.includes('Stats famille article') && !ag.includes('Statistiques famille article'), ag.join(' | '));
     await ouvrirMenu(p, 'SERVICE CLIENT', 'Ventes');
     await p.waitForTimeout(4000);
     const msg = await p.evaluate(() => Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : '');

@@ -170,7 +170,7 @@ const SUFFIXE = 'E2EP1' + String(Date.now()).slice(-6);
     ok('Balance : aucune fenêtre d\'erreur', (await boite()) === 0);
 
     /* ------------------------------------------------ CA par emplacement, par zone */
-    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'CA emplacement / famille');
+    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Analyse du CA par emplacement et famille');
     await p.waitForFunction(() => Ext.ComponentQuery.query('cazonegeomanager').length > 0, null, { timeout: 60000 });
     await sansMasque();
     if (await p.evaluate(() => Ext.ComponentQuery.query('cazonegeomanager #regroupement')[0].getRawValue()) !== 'Par zone géographique') {

@@ -35,9 +35,9 @@ const SOMME = 'SUM(d.int_PRICE) - SUM(d.int_PRICE_REMISE)';
 
 /* un ecran : sa dimension (z ou g), sa colonne d'identifiant, son filtre croise (l'autre dimension) */
 const ECRANS = [
-  { menu: 'CA par emplacement', xtype: 'statistiqueRayons', url: 'statisticrayons', dim: 'z', id: 'lg_ZONE_GEO_ID',
+  { menu: 'Chiffre d\'affaires par emplacement', xtype: 'statistiqueRayons', url: 'statisticrayons', dim: 'z', id: 'lg_ZONE_GEO_ID',
     lib: 'str_LIBELLEE', filtre: { combo: 'grossiste', dim: 'g', id: 'lg_GROSSISTE_ID', lib: 'str_LIBELLE' } },
-  { menu: 'CA par grossiste', xtype: 'statistiqueProvider', url: 'statisticprovider', dim: 'g', id: 'lg_GROSSISTE_ID',
+  { menu: 'Chiffre d\'affaires par grossiste', xtype: 'statistiqueProvider', url: 'statisticprovider', dim: 'g', id: 'lg_GROSSISTE_ID',
     lib: 'str_LIBELLE', filtre: { combo: 'rayons', dim: 'z', id: 'lg_ZONE_GEO_ID', lib: 'str_LIBELLEE' } }
 ];
 for (const e of ECRANS) {

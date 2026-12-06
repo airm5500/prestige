@@ -31,8 +31,8 @@ const ECRANS = [
   { menu: 'Liste des Différés Client', xtype: 'diffmanager', fin: 'diffmanager #datefin', debut: 'diffmanager #datedebut', recherche: true },
   { menu: 'Liste des Reglements', xtype: 'reglementmanager', fin: 'reglementmanager #datefin', debut: 'reglementmanager #datedebut', recherche: true },
   { menu: 'Factures', xtype: 'facturemanager', fin: 'facturemanager #datefin', debut: 'facturemanager #datedebut', recherche: true },
-  { menu: 'Dossiers à facturer', xtype: 'factureenattenteedition', fin: 'factureenattenteedition #dt_fin_journal', debut: 'factureenattenteedition #dt_debut_journal', recherche: true },
-  { menu: 'Récap par organisme', xtype: 'recapOrganisme', fin: 'recapOrganisme #dt_end_recap', debut: 'recapOrganisme #dt_start_recap', recherche: true },
+  { menu: 'Liste des dossiers en attente de facturation', xtype: 'factureenattenteedition', fin: 'factureenattenteedition #dt_fin_journal', debut: 'factureenattenteedition #dt_debut_journal', recherche: true },
+  { menu: 'Le récapitulatif par compte organisme', xtype: 'recapOrganisme', fin: 'recapOrganisme #dt_end_recap', debut: 'recapOrganisme #dt_start_recap', recherche: true },
   { menu: 'Factures Compagnies Ass', xtype: 'groupeInvoices', fin: 'groupeInvoices #dt_end', debut: 'groupeInvoices #dt_start', recherche: false },
   { menu: 'Suivi des bons', xtype: 'tpventes', fin: 'tpventes #dtEnd', debut: 'tpventes #dtStart', recherche: true }
 ];

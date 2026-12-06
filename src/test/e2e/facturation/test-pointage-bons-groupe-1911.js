@@ -59,7 +59,7 @@ const bonsEnBase = (tp) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(t.str_REF_BON, '
       baseA + ' | ' + baseC);
     const avant = pointages();
 
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.mouse.move(1200, 700);
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await vues.cliquer(p, 'bonsorganismeonglets #bo-pointage');

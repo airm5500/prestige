@@ -89,7 +89,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
       barres: Array.from(document.querySelectorAll('.pbh-barre')).length, touchees: document.querySelectorAll('.pbh-vue').length }));
     ok('Grille qui tient en largeur : aucune barre, grille non touchée, aucune barre laissée par l\'écran précédent', vt.deborde === 0 && vt.barres === 0 && vt.touchees === 0, JSON.stringify(vt));
 
-    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Comparaison CA familles');
+    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Comparaison chiffre d\'affaire des familles');
     await p.waitForFunction(() => Array.from(document.querySelectorAll('.x-grid-view')).some((x) => x.offsetParent && x.scrollWidth > x.clientWidth + 2), null, { timeout: 90000 }).catch(() => {});
     await p.waitForTimeout(1500);
     e = await etat();

@@ -87,7 +87,7 @@ const fiche = (id) => q("SELECT CONCAT_WS('|', c.str_NUMERO_SECURITE_SOCIAL, c.s
     ok('Jeu d\'essai : 4 ventes assurance du jour', !!vA && !!vB && !!vC && !!vD, [vA, vB, vC, vD].join(' '));
     const xAvant = q("SELECT CONCAT(str_NUMERO_SECURITE_SOCIAL, '/', str_FIRST_NAME) FROM t_ayant_droit WHERE lg_AYANTS_DROITS_ID = '" + clX.clientId + "-AD'");
 
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction((e) => Ext.ComponentQuery.query(e).some((c) => c.isVisible(true)), ECRAN, { timeout: 60000 });
     const chargee = async () => {
       await p.waitForTimeout(400);

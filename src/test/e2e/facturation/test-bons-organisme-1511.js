@@ -94,7 +94,7 @@ async function modifierBon(p, ecran, bon, nouveau) {
     ok('Jeu d\'essai : 2 bons pour TPA (montants différents), 1 pour TPB', baseA.length === 2 && baseB.length === 1 && baseA[0].split('=')[1] !== baseA[1].split('=')[1],
       baseA.join(', ') + ' | ' + baseB.join(', '));
 
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction((e) => Ext.ComponentQuery.query(e).some((c) => c.isVisible(true)), ECRAN, { timeout: 60000 });
     await p.mouse.move(1000, 600); await p.mouse.click(1000, 33);
     await attendreChargement(p);

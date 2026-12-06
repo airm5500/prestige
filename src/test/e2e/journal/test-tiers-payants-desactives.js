@@ -28,7 +28,7 @@ const remettre = () => q(`UPDATE t_tiers_payant SET str_STATUT = '${STATUT}', dt
   const charge = () => p.waitForFunction(() => { const g = Ext.getCmp('OGrid'); return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000, polling: 100 });
   try {
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Tiers payants désactivés');
+    await ouvrirMenu(p, 'GESTION DES TIERS-PAYANTS', 'Liste des tiers payants désactivés');
     await p.waitForFunction(() => Ext.ComponentQuery.query('tierspayantdesactive').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await p.waitForLoadState('networkidle');
     await charge();

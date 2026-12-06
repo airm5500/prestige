@@ -33,7 +33,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
   };
   try {
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-    await ouvrirMenu(p, 'GESTION COURANTE', 'Articles vendus récap');
+    await ouvrirMenu(p, 'GESTION COURANTE', 'Liste des articles vendus récap');
     await p.mouse.click(1000, 33);
     await p.waitForFunction(() => !!Ext.getCmp('prixachatFiltre') && Ext.getCmp('GridArticleID') && Ext.getCmp('GridArticleID').rendered, null, { timeout: 60000 });
 

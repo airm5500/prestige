@@ -54,7 +54,7 @@ const FEN = 'window[title=Modification vente]';
       });
     }, FEN);
 
-    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction((e) => Ext.ComponentQuery.query(e).some((c) => c.isVisible(true)), ECRAN, { timeout: 60000 });
     const chargee = async () => {
       await p.waitForTimeout(400);

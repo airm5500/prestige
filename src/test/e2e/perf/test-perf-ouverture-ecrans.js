@@ -34,10 +34,10 @@ const ECRANS = [
   { cle: 'etatscontrolemanager', libelle: 'État de contrôle des achats' },
   { cle: 'pilotage', libelle: 'Pilotage' },
   { cle: 'auditrapprochements', libelle: 'Audit et rapprochements', superAdmin: true },
-  { cle: 'comparaisonChiffreAffaireManager', libelle: 'Comparaison CA familles' },
+  { cle: 'comparaisonChiffreAffaireManager', libelle: 'Comparaison chiffre d\'affaire des familles' },
   { cle: 'statistiqueventemanager', libelle: 'Statistiques des ventes' },
-  { cle: 'clientdesactive', libelle: 'Clients désactivés' },
-  { cle: 'tierspayantdesactive', libelle: 'Tiers payants désactivés' },
+  { cle: 'clientdesactive', libelle: 'Liste des clients désactivés' },
+  { cle: 'tierspayantdesactive', libelle: 'Liste des tiers payants désactivés' },
   { cle: 'balanceagee', libelle: 'Balance âgée' }
 ].filter((e) => !process.env.ECRANS || process.env.ECRANS.split(',').indexOf(e.cle) >= 0);
 

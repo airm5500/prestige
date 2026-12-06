@@ -83,7 +83,7 @@ const FACTURE_DU_BON = (ref) => "IFNULL((SELECT f.str_CODE_FACTURE FROM t_factur
     const traces0 = traces(bons);
 
     /* ---- onglet Bons, toute la liste du jour ---- */
-    await V.ouvrirMenu(p, 'GESTION COURANTE', 'Bons par organisme');
+    await V.ouvrirMenu(p, 'GESTION COURANTE', 'Liste des Bons par Organisme');
     await p.waitForFunction(() => Ext.ComponentQuery.query('bonsorganismeonglets').some((c) => c.isVisible(true)), null, { timeout: 60000 });
     await p.waitForFunction((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), L, { timeout: 30000 });
     await attendreListe();

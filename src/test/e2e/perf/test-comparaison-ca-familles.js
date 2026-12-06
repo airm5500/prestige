@@ -24,7 +24,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
     const reponse = p.waitForResponse((r) => /comparaisonChiffreAffaire\/ws_data\.jsp/.test(r.url()), { timeout: 300000 });
     const t0 = Date.now();
-    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Comparaison CA familles');
+    await ouvrirMenu(p, 'ANALYSE DE GESTION', 'Comparaison chiffre d\'affaire des familles');
     const r = await reponse;
     const taille = (await r.body()).length;
     await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('comparaisonChiffreAffaireManager gridpanel').filter((x) => x.isVisible(true))[0];

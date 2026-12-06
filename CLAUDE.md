@@ -16,6 +16,8 @@
 - Plus de nouvelles JSP : on ne supprime pas les anciennes, mais tout nouveau travail passe par les API REST.
 - Ne jamais écrire « mediciel » : le remplacer partout où il apparaît.
 - Tout nouveau menu est déclaré dans `correctifs-affichage.js`.
+- Dans les menus et les écrans : pas de tuiles avec une couleur sur un des bords, ni les présentations standard
+  qu'on voit partout sur internet. Suivre le style propre de Prestige.
 
 ## Sécurité
 - Aucun secret dans le JavaScript, dans Git, dans les statuts ou dans les journaux.
@@ -61,7 +63,10 @@
   Claude Code produit (exploration, tests, corrections) ; Codex contre-vérifie.
 - **Contre-vérification par Codex, obligatoire** pour toute modification ou nouvelle fonctionnalité terminée, dans la
   session principale comme dans un worktree, avant de dire « fini » et avant toute fusion :
-  - Codex relit en lecture seule (consignes `CONSIGNES_CODEX.md`, retour `RETOUR_CODEX.md`, dans `docs/notices/`) ;
+  - Codex ne modifie pas le code (consignes `CONSIGNES_CODEX.md`, retour `RETOUR_CODEX.md`, dans `docs/notices/`) :
+    il relit, et il rejoue lui-même tous les tests définis ici (non-régression, unitaires, cohérence des calculs,
+    ergonomie, fiabilité des données, rapprochement, bilan, simulation de l'écran réel par les clics de l'utilisateur,
+    pas seulement des tests par le code) ; tout type de test ajouté plus tard s'applique aussi à Codex ;
   - Claude Code reconfirme chaque point avant d'agir : code relu à l'endroit cité, défaut préexistant ou introduit,
     gravité réelle, faux positifs écartés ;
   - seul un point prouvé par un test qui échoue est corrigé, pour ne pas créer de régression inutile en production ;
