@@ -15,19 +15,23 @@
  *  8. D3 (option 2, 05/12) : ecran « Suivi mouvement article », ligne et detail du jour, pour la boite et le detail de
  *     N (3 boites) et de R (2 boites) : « Qté.Décon » = variation reelle du stock en base (detail : unites, boite :
  *     boites) et stock de debut + entrees - sorties = stock de fin ; avant : le detail affichait des boites ;
- *  9. aucune erreur JavaScript ; nettoyage : tout remis a l'identique.
+ *  9. cumuls du jour de t_mouvement (Codex 06/12, defaut n° 1, present depuis 2024) : S, le detail a deja sa ligne
+ *     DECONDITIONNEMENT du jour et pas la boite (2 boites) ; T, l'inverse (4 boites). Apres l'operation, une seule
+ *     ligne du jour par produit, cumul = avant + variation (detail : unites, boite : boites), une transaction de plus ;
+ *     avant : la ligne existante etait mise a jour PUIS les deux lignes recreees (entree comptee deux fois) ;
+ * 10. aucune erreur JavaScript ; nettoyage : tout remis a l'identique.
  * Lancement seul : node src/test/e2e/details/test-deconditionnement-fiche-0512.js
  */
 const C = require('../prix-reference/commun');
 const { ok, A } = C;
 const D = require('./commun-deconditionnement');
 
-const P = D.paires(7, 'DESC');
-const [N, D1, D2, Z, W, K, R] = P;
+const P = D.paires(9, 'DESC');
+const [N, D1, D2, Z, W, K, R, S, T] = P;
 
 (async () => {
-  if (P.length < 7) {
-    ok('Préparation : 7 paires boîte / détail', false, P.length);
+  if (P.length < 9) {
+    ok('Préparation : 9 paires boîte / détail', false, P.length);
     process.exit(1);
   }
   const sauve = new D.Sauvegarde(P);
@@ -42,6 +46,8 @@ const [N, D1, D2, Z, W, K, R] = P;
     stock(W.b, W.seuilMin + 30); stock(W.d, 4);
     stock(K.b, 2 * qK - 1); stock(K.d, 0);
     stock(R.b, R.seuilMin + 30); stock(R.d, 1);
+    stock(S.b, S.seuilMin + 30); stock(S.d, 2);
+    stock(T.b, T.seuilMin + 30); stock(T.d, 0);
   } catch (err) {
     sauve.remettre();
     throw err;
@@ -261,7 +267,36 @@ const [N, D1, D2, Z, W, K, R] = P;
       }
     }
 
-    ok('9. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+    /* ---- 9. cumuls du jour de t_mouvement, etat asymetrique (une ligne existe pour un seul des deux produits) ---- */
+    const lignesJour = (id) => C.q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', str_TYPE_ACTION, int_NUMBER, int_NUMBERTRANSACTION) ORDER BY dt_CREATED), '') FROM t_mouvement"
+      + " WHERE lg_FAMILLE_ID = '" + id + "' AND dt_DAY = CURDATE() AND str_ACTION = 'DECONDITIONNEMENT' AND lg_EMPLACEMENT_ID = '1'");
+    const poser = (id, sens, n, tr) => C.exec("INSERT INTO t_mouvement (lg_MOUVEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, P_KEY, str_TYPE_ACTION, str_ACTION, dt_DAY, dt_CREATED, dt_UPDATED,"
+      + " str_STATUT, int_NUMBER, int_NUMBERTRANSACTION, lg_EMPLACEMENT_ID) SELECT CONCAT('E2E-MVT-', REPLACE(UUID(), '-', '')), '" + id + "', lg_USER_ID, '', '" + sens + "', 'DECONDITIONNEMENT',"
+      + " CURDATE(), NOW(), NOW(), 'enable', " + n + ', ' + tr + ", '1' FROM t_user WHERE str_LOGIN = 'e2e';");
+    await C.ouvrirEcran(p, 'famillemanager');
+    await p.waitForFunction(() => Ext.getCmp('rechecher') && Ext.getCmp('rechecher').isVisible(true), null, { timeout: 60000 });
+    for (const [x, k, cote] of [[S, 2, 'détail'], [T, 4, 'boîte']]) {
+      const vide = [x.d, x.b].every((id) => lignesJour(id) === '');
+      ok('9. Préparation ' + x.bcip + ' : aucune ligne DECONDITIONNEMENT du jour, puis une seule posée côté ' + cote, vide);
+      if (!vide) { continue; }
+      if (cote === 'détail') { poser(x.d, 'ADD', 5, 3); } else { poser(x.b, 'REMOVE', 3, 2); }
+      const avD = lignesJour(x.d), avB = lignesJour(x.b);
+      await ouvrir(x);
+      await taper(String(k));
+      const e9 = await enregistrer(false);
+      await fermerMessage();
+      const u = k * x.c, apD = lignesJour(x.d), apB = lignesJour(x.b);
+      const attD = cote === 'détail' ? 'ADD/' + (5 + u) + '/4' : 'ADD/' + u + '/1';
+      const attB = cote === 'boîte' ? 'REMOVE/' + (3 + k) + '/3' : 'REMOVE/' + k + '/1';
+      ok('9. ' + k + ' boîtes de ' + x.c + ', ligne du jour existante côté ' + cote + ' : une ligne par produit, détail ' + attD + ', boîte ' + attB + ' (type/cumul/transactions)',
+        e9.message && e9.message.includes(k + ' boîte(s)') && apD === attD && apB === attB,
+        'avant détail [' + avD + '] boîte [' + avB + '] / après détail [' + apD + '] boîte [' + apB + '] / ' + e9.message);
+      const st = C.q("SELECT CONCAT_WS('/', (SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.b + "'), (SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.d + "'))");
+      ok('9. Rapprochement ' + x.bcip + ' : variation des cumuls du jour = variation des stocks (boîte −' + k + ', détail +' + u + ')',
+        st === (x.seuilMin + 30 - k) + '/' + ((cote === 'détail' ? 2 : 0) + u), st);
+    }
+
+    ok('10. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (err) {
     ok('Déroulement sans exception', false, err.stack);
   } finally {

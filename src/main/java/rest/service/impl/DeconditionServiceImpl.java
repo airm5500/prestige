@@ -423,17 +423,25 @@ public class DeconditionServiceImpl implements DeconditionService {
             createNotification(desc, TypeNotification.DECONDITIONNEMENT, user, donnee,
                     oTFamilleParent.getLgFAMILLEID());
 
-            try {
-                TMouvement mouvement = findByDay(oTFamilleChild, oEmplacement.getLgEMPLACEMENTID()).get();
-                updateTMouvement(mouvement, (quantity * qtyDetail));
-                mouvement = findByDay(oTFamilleParent, oEmplacement.getLgEMPLACEMENTID()).get();
-                updateTMouvement(mouvement, quantity);
-            } catch (Exception e) {
+            /*
+             * Cumuls du jour, detail et boite traites chacun a part, comme deconditionnementVente (defaut n° 1 releve
+             * par Codex le 06/12, present depuis 2024) : un seul try pour les deux mettait a jour la ligne du detail,
+             * echouait sur la boite sans ligne du jour, puis recreait les DEUX lignes ; l'entree du detail etait
+             * comptee deux fois, et une boite deja suivie recevait une seconde ligne.
+             */
+            Optional<TMouvement> mvtDetail = findByDay(oTFamilleChild, oEmplacement.getLgEMPLACEMENTID());
+            if (mvtDetail.isPresent()) {
+                updateTMouvement(mvtDetail.get(), (quantity * qtyDetail));
+            } else {
                 createTMouvement(oTFamilleChild, oEmplacement, Constant.ADD, Constant.ACTION_DECONDITIONNEMENT,
                         (quantity * qtyDetail), user);
+            }
+            Optional<TMouvement> mvtBoite = findByDay(oTFamilleParent, oEmplacement.getLgEMPLACEMENTID());
+            if (mvtBoite.isPresent()) {
+                updateTMouvement(mvtBoite.get(), quantity);
+            } else {
                 createTMouvement(oTFamilleParent, oEmplacement, Constant.REMOVE, Constant.ACTION_DECONDITIONNEMENT,
                         quantity, user);
-                LOG.log(Level.INFO, null, e);
             }
             try {
                 TMouvementSnapshot mouvementSnapshot = findMouvementSnapshotByDay(oTFamilleChild,
