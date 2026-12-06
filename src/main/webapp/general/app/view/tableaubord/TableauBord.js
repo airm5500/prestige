@@ -143,6 +143,21 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     /** Lecture d'une route : JSON, ou null en cas d'echec (la carte affiche alors un message). */
     lire: function (url, params, suite) {
         var me = this;
+        /* lecture lancee d'avance (prechauffer) : reprise une fois, deja recue ou encore en route */
+        var cle = me.cleAvance(url, params), avance = me.avance && me.avance[cle];
+        if (avance && !avance.echec) {
+            delete me.avance[cle];
+            if (avance.fini) {
+                Ext.defer(function () {
+                    if (!me.isDestroyed) {
+                        suite(avance.reponse);
+                    }
+                }, 1);
+            } else {
+                avance.suites.push(suite);
+            }
+            return;
+        }
         Ext.Ajax.request({
             url: url, method: 'GET', params: params || {}, timeout: 120000,
             success: function (r) {
@@ -193,6 +208,80 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         return this.menu(xtype) ? '<span class="tb-lien" data-menu="' + xtype + '">' + texte + '</span>' : '';
     },
 
+    /** Cle d'une lecture : route et parametres, dans l'ordre des noms. */
+    cleAvance: function (url, params) {
+        var p = params || {};
+        return url + '?' + Ext.Array.map(Ext.Object.getKeys(p).sort(), function (k) {
+            return k + '=' + p[k];
+        }).join('&');
+    },
+
+    /*
+     * Retour du 06/12 (connexion) : le tableau de bord attend le menu (cartes reservees a un droit du menu), et ses
+     * lectures lentes ne partaient qu'apres lui (8,9 s apres la connexion sur domain1, tuiles 4 s, evolution 4,9 s).
+     * Les lectures sans droit de menu, affichees en haut, partent des que les preferences sont lues : tuiles, evolution
+     * et valorisation (sauf retirees). Le tableau, construit apres le menu comme avant, reprend leurs reponses au lieu
+     * de les redemander. Une lecture en echec est refaite normalement.
+     */
+    prechauffer: function () {
+        var me = this, a = me.alertesPrefs(), an = new Date().getFullYear();
+        var annee = Number(me.prefs.annee) || an;
+        if (annee > an || annee < an - 2) {
+            annee = an;
+        }
+        var lectures = [];
+        var S = testextjs.view.tableaubord.TableauBord;
+        if (Ext.Array.some(S.TUILES, function (d) {
+            return !me.retire('tuile-' + d.id);
+        })) {
+            lectures.push(['../api/v1/tableau-bord/tuiles', {date: me.jour(), achats: me.prefs.achats || 'saisie', rup: a.rup, frais: 0}]);
+        }
+        if (!me.retire('evolution')) {
+            lectures.push(['../api/v1/tableau-bord/evolution', {annee: annee, frais: 0}]);
+        }
+        if (!me.retire('valorisation')) {
+            lectures.push(['../api/v1/tableau-bord/valorisation', {frais: 0}]);
+        }
+        me.avance = me.avance || {};
+        Ext.each(lectures, function (l) {
+            var entree = {fini: false, reponse: null, suites: [], echec: false};
+            var cle = me.cleAvance(l[0], l[1]);
+            me.avance[cle] = entree;
+            var echec = function () {
+                entree.echec = true;
+                if (me.avance && me.avance[cle] === entree) {
+                    delete me.avance[cle];
+                }
+                /* lecteurs deja en attente : lecture normale */
+                Ext.each(entree.suites, function (s) {
+                    if (!me.isDestroyed) {
+                        me.lire(l[0], l[1], s);
+                    }
+                });
+            };
+            Ext.Ajax.request({
+                url: l[0], method: 'GET', params: l[1], timeout: 120000,
+                success: function (r) {
+                    var o = Ext.decode(r.responseText, true);
+                    /* contre-verification de Codex : reponse en echec (success:false, serveur charge pendant le menu)
+                       = lecture normale ensuite, comme un echec reseau, au lieu d'afficher « indisponible » */
+                    if (!o || o.success === false) {
+                        echec();
+                        return;
+                    }
+                    entree.fini = true;
+                    entree.reponse = o;
+                    Ext.each(entree.suites, function (s) {
+                        if (!me.isDestroyed) {
+                            s(entree.reponse);
+                        }
+                    });
+                },
+                failure: echec
+            });
+        });
+    },
+
     /* ------------------------------------------------------------------ preferences */
 
     chargerPreferences: function (suite) {
@@ -240,15 +329,31 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         var nav = Ext.ComponentQuery.query('navigation')[0];
         var store = nav && nav.getStore ? nav.getStore() : null;
         var lance = false, construit = false;
+        /* retour du 06/12 (connexion) : preferences lues tout de suite, puis lectures lentes lancees d'avance
+           (prechauffer) pendant que le menu se charge ; la construction attend toujours le menu */
+        var prefsLues = false, apresPrefs = [];
+        me.chargerPreferences(function () {
+            prefsLues = true;
+            me.prechauffer();
+            Ext.each(apresPrefs, function (f) {
+                f();
+            });
+            apresPrefs = [];
+        });
         var lancer = function () {
             if (lance || me.isDestroyed) {
                 return;
             }
             lance = true;
-            me.chargerPreferences(function () {
+            var construireTableau = function () {
                 construit = true;
                 me.construire();
-            });
+            };
+            if (prefsLues) {
+                construireTableau();
+            } else {
+                apresPrefs.push(construireTableau);
+            }
         };
         if (store && !store._menuCharge) {
             /* Retour du 12/11 : menu lent (premiere connexion apres un deploiement, serveur charge) ou premiere lecture

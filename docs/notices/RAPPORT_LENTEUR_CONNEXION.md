@@ -1285,3 +1285,29 @@ l'ancienne logique, 3 échecs ; sans l'empreinte, échec du cas « vente supprim
 (rapprochement écran = base aux deux connexions et après « Actualiser », somme des mois = total de l'année, délai à
 la 2e connexion, carte entière à 1280×600, 1366×768 et 1920×1080) : 11/12 sur l'ancien code (délai 923 ms), 12/12
 sur le nouveau.
+
+### Tableau de bord lancé pendant le menu (06/12)
+
+Le tableau de bord attendait la fin du menu (`ws_tree_menu.jsp`) avant de demander ses lectures, car certaines
+cartes dépendent des droits du menu. Ses trois lectures lentes (tuiles, courbe « Évolution », valorisation) partent
+maintenant dès l'ouverture de l'accueil, en même temps que le menu ; le tableau reste construit après le menu (droits
+inchangés) et reprend les réponses déjà reçues, sans les relire. Une carte retirée par « Personnaliser » n'est pas
+lue d'avance ; une avance en échec (réseau ou `success:false`) est relue normalement ; « Actualiser » relit tout.
+
+| Menu retardé de 2,5 s (domain10) | Ancien code | Nouveau |
+|---|---:|---:|
+| Lectures du tableau demandées | après le menu (+0,1 s) | avant le menu (3,3 s plus tôt) |
+| Tableau complet après l'arrivée du menu | 2,4 s | 1,3 s |
+| Lectures de chaque route à l'ouverture | 1 | 1 |
+
+**Tests** : `perf/test-tableau-bord-avec-menu-0612.js` (vrai formulaire de connexion ; avance avant le menu, une
+seule lecture par route, tableau complet au plus 1,5 s après le menu, tuile CA et courbe = API, carte « Activité »
+selon le droit, avance en `success:false` relue, carte retirée non lue puis remise, « Actualiser » en `frais=1`,
+écran entier à 1280×600, 1366×768 et 1920×1080, préférence remise à l'identique) : 13/15 sur l'ancien code, 17/17
+sur le nouveau. Non-régression : menu lent 26/26, disposition 26/26, ticket monnaie inactif 11/11, lot 3 51/51,
+courbe de connexion 12/12 ; impression 10/11 (ordre `tva`/`emplacements` sur le papier, même échec sur l'ancien code).
+
+**Contre-vérification de Codex** : l'avance reçue en `success:false` était réutilisée (« Données indisponibles »
+sans nouvelle lecture) : prouvé par le test (cas 5b) et corrigé. Préexistants, non corrigés ici : une réponse tardive
+de la courbe peut écraser N−1 ou « Actualiser » ; menu au-delà de 5 s : deux constructions, donc une lecture en
+double ; une réponse d'avance non reprise reste en mémoire jusqu'à la fermeture de l'écran.
