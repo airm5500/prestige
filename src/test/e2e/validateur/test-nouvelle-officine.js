@@ -259,7 +259,22 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
       const attendu = Object.keys(a.mvts).sort().map((t) => t + ':' + a.mvts[t].n + 'x' + a.mvts[t].q).join(' ');
       const lu = Object.keys(parType).sort().map((t) => t + ':' + parType[t].n + 'x' + parType[t].q).join(' ');
       ok('Mouvements de ' + a.cip + ' : nombre et quantite par type = grand livre', attendu === lu, 'attendu ' + attendu + ' ; base ' + lu);
-      const chaine = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(qteDebut, '>', qteFinale) ORDER BY createdAt, uuid SEPARATOR ' '), '') FROM hmvtproduit WHERE lg_FAMILLE_ID = '${a.id}'`).split(' ').filter(Boolean);
+      /* createdAt est a la seconde : deux mouvements d'une meme seconde sont remis dans l'ordre ou ils s'enchainent
+         (debut de l'un = fin de l'autre) ; d'une seconde a l'autre, l'ordre de la base est garde */
+      const lus = q(`SELECT CONCAT(createdAt, '|', qteDebut, '>', qteFinale) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${a.id}' ORDER BY createdAt, uuid`)
+        .split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((x) => x.split('|'));
+      const chaine = [];
+      let cour = '0';
+      for (let i = 0; i < lus.length;) {
+        const seconde = lus.filter((x) => x[0] === lus[i][0]).map((x) => x[1]);
+        i += seconde.length;
+        while (seconde.length) {
+          const k = Math.max(0, seconde.findIndex((x) => x.split('>')[0] === cour));
+          const [m] = seconde.splice(k, 1);
+          chaine.push(m);
+          cour = m.split('>')[1];
+        }
+      }
       const rompue = chaine.some((x, i) => i > 0 && x.split('>')[0] !== chaine[i - 1].split('>')[1]);
       const dernier = chaine.length ? nb(chaine[chaine.length - 1].split('>')[1]) : 0;
       ok('Chaine des mouvements de ' + a.cip + ' : debut de chaque mouvement = fin du precedent, de 0 au stock final', chaine.length && chaine[0].split('>')[0] === '0' && !rompue && dernier === l.stock,
@@ -274,11 +289,14 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
       await p.keyboard.type(a.cip, { delay: 30 });
       await p.keyboard.press('Enter');
       await p.waitForFunction((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0]; return g && !g.getStore().isLoading() && g.getStore().getCount() > 0
-        && g.getStore().getAt(0).get('int_CIP') === c; }, a.cip, { timeout: 30000 }).catch(() => {});
-      const affiche = await p.evaluate((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0]; const r = g && g.getStore().findRecord('int_CIP', c, 0, false, true, true);
-        if (!r) { return null; } const n = g.getView().getNode(r); return { texte: n ? n.innerText.replace(/\s+/g, ' ') : '', stock: r.get('int_NUMBER_AVAILABLE') }; }, a.cip);
-      ok('Fiche article a l\'ecran, ' + a.cip + ' : stock affiche = grand livre (' + a.livre.stock + ')', !!affiche && Number(affiche.stock) === a.livre.stock,
-        affiche ? 'stock de la ligne ' + affiche.stock + ' ; ligne « ' + affiche.texte.slice(0, 160) + ' »' : 'article introuvable a l\'ecran');
+        && g.getStore().getRange().some((r) => String(r.get('int_CIP')).trim() === c); }, a.cip, { timeout: 30000 }).catch(() => {});
+      const affiche = await p.evaluate((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0];
+        if (!g) { return { absent: 'aucune grille visible' }; }
+        const r = g.getStore().getRange().find((x) => String(x.get('int_CIP')).trim() === c);
+        if (!r) { return { absent: g.getStore().getCount() + ' ligne(s) : ' + g.getStore().getRange().slice(0, 3).map((x) => x.get('int_CIP')).join(', ') }; }
+        const n = g.getView().getNode(r); return { texte: n ? n.innerText.replace(/\s+/g, ' ') : '', stock: r.get('int_NUMBER_AVAILABLE') }; }, a.cip);
+      ok('Fiche article a l\'ecran, ' + a.cip + ' : stock affiche = grand livre (' + a.livre.stock + ')', !affiche.absent && Number(affiche.stock) === a.livre.stock,
+        !affiche.absent ? 'stock de la ligne ' + affiche.stock + ' ; ligne « ' + affiche.texte.slice(0, 160) + ' »' : 'article introuvable a l\'ecran (' + affiche.absent + ')');
     }
     /* caisse */
     const closes = VENTES.filter((v) => !v.annulee);
