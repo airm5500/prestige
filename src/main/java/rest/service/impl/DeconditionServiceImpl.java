@@ -150,26 +150,36 @@ public class DeconditionServiceImpl implements DeconditionService {
         try {
             TUser tu = params.getUserId();
             TEmplacement te = tu.getLgEMPLACEMENTID();
-            TFamille oTFamilleChild = getEntityManager().find(TFamille.class, params.getProduitId());
-            TFamille oTFamilleParent = getEntityManager().find(TFamille.class, oTFamilleChild.getLgFAMILLEPARENTID());
+            TFamille oTFamilleChild = params.getProduitId() == null ? null
+                    : getEntityManager().find(TFamille.class, params.getProduitId());
+            TFamille oTFamilleParent = oTFamilleChild == null || oTFamilleChild.getLgFAMILLEPARENTID() == null ? null
+                    : getEntityManager().find(TFamille.class, oTFamilleChild.getLgFAMILLEPARENTID());
+            if (oTFamilleParent == null) {
+                json.put("success", false);
+                json.put("msg", "Boîte introuvable : le lien boîte / détail est rompu.");
+                return json;
+            }
             Integer qtyDetail = oTFamilleParent.getIntNUMBERDETAIL();
             TFamilleStock oTFamilleStockParent = getTProductItemStock(oTFamilleParent.getLgFAMILLEID(),
                     te.getLgEMPLACEMENTID());
             TFamilleStock oTFamilleStockChild = getTProductItemStock(oTFamilleChild.getLgFAMILLEID(),
                     te.getLgEMPLACEMENTID());
-            Integer stockInitDetail = oTFamilleStockChild.getIntNUMBERAVAILABLE();
-            Integer stockInit = oTFamilleStockParent.getIntNUMBERAVAILABLE();
-            Integer stockInitItem = stockInit * qtyDetail;
-            if (params.getQte() > stockInitItem) {
+            Integer stockInitDetail = oTFamilleStockChild == null ? null : oTFamilleStockChild.getIntNUMBERAVAILABLE();
+            Integer stockInit = oTFamilleStockParent == null ? null : oTFamilleStockParent.getIntNUMBERAVAILABLE();
+            /*
+             * Defaut n° 5 (Codex 06/12) : contenance vide, 0 ou 1, quantite nulle ou negative, stock detail negatif
+             * (boites sorties au-dela du stock, ou boucle sans fin si la contenance vaut 0) : refus avant toute
+             * ecriture. Le nombre de boites est celui de l'ancienne boucle, calcule sans boucle.
+             */
+            String refus = rest.service.impl.details.ControleDeconditionnement.refusVente(params.getQte(), qtyDetail,
+                    stockInit, stockInitDetail);
+            if (refus != null) {
                 json.put("success", false);
-                json.put("msg", "L'opération a échoué: Le stock est insuffisant");
+                json.put("msg", refus);
                 return json;
             }
-            Integer x = stockInitDetail + qtyDetail;
-            while (params.getQte() > x) {
-                numberToDecondition++;
-                x += qtyDetail;
-            }
+            numberToDecondition = (int) rest.service.impl.details.ControleDeconditionnement.boitesVente(params.getQte(),
+                    qtyDetail, stockInitDetail);
             oTFamilleStockParent
                     .setIntNUMBERAVAILABLE(oTFamilleStockParent.getIntNUMBERAVAILABLE() - numberToDecondition);
             oTFamilleStockParent.setIntNUMBER(oTFamilleStockParent.getIntNUMBERAVAILABLE());
@@ -206,7 +216,8 @@ public class DeconditionServiceImpl implements DeconditionService {
             Optional<TMouvementSnapshot> mvtparent = findMouvementSnapshotByDay(oTFamilleParent,
                     te.getLgEMPLACEMENTID());
             if (mvtparent.isPresent()) {
-                updateSnapshotMouvementArticle(mvtparent.get(), numberToDecondition);
+                /* defaut n° 2 (Codex 06/12), meme correction que doDeconditionnementStock : la boite SORT */
+                updateSnapshotMouvementArticle(mvtparent.get(), -numberToDecondition);
             } else {
                 createSnapshotMouvementArticle(oTFamilleParent, oTFamilleStockParent.getIntNUMBERAVAILABLE(), stockInit,
                         te);

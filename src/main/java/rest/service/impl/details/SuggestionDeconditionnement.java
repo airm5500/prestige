@@ -133,9 +133,15 @@ public final class SuggestionDeconditionnement {
          * Q12 : plus petit n tel que stock + n x contenance > seuil, soit plafond((besoin + 1) / contenance) ; plafond
          * entier, sans flottant : (a + b - 1) / b pour a >= 1, b >= 2, donc toujours au moins 1
          */
-        int necessaires = (besoin + contenance) / contenance;
+        /* defaut n° 6 (Codex 06/12) : calcul en long ; seuil et contenance lus en base, sans borne */
+        int necessaires = (int) (((long) besoin + contenance) / contenance);
         int proposees = Math.min(necessaires, dispo);
-        int unites = proposees * contenance;
+        long unitesLong = (long) proposees * contenance;
+        if (unitesLong > Integer.MAX_VALUE || stock + unitesLong > Integer.MAX_VALUE) {
+            return new Resultat(Etat.ANOMALIE, "Quantité de détail trop grande (contenance " + contenance + ", seuil "
+                    + seuil + ") : à vérifier sur les fiches.", null, null, null, null, null);
+        }
+        int unites = (int) unitesLong;
         int apres = stock + unites;
         if (dispo == 0) {
             return new Resultat(Etat.AUCUNE_BOITE, "Aucune boîte disponible : déconditionnement impossible, "

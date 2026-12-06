@@ -77,10 +77,57 @@ public final class ControleDeconditionnement {
             return "Stock de la boîte insuffisant : " + Math.max(0, d.stockBoite) + " disponible(s), " + d.boites
                     + " demandée(s). Rien n'a été déconditionné.";
         }
-        if ((long) d.stockDetail + (long) d.boites * d.contenance > Integer.MAX_VALUE) {
+        /*
+         * Defaut n° 6 (Codex 06/12) : les unites (boites x contenance) sont controlees a part du stock final : avec un
+         * stock detail negatif, le stock final tenait dans un entier alors que les unites debordaient.
+         */
+        if ((long) d.boites * d.contenance > Integer.MAX_VALUE
+                || (long) d.stockDetail + (long) d.boites * d.contenance > Integer.MAX_VALUE) {
             return "Quantité de détail trop grande : opération refusée.";
         }
         return null;
+    }
+
+    /**
+     * Defaut n° 5 (Codex 06/12) : deconditionnement automatique a la vente ({@code v1/decondition/vente}). Cause du
+     * refus, en clair, ou null. Avant : contenance vide (exception), contenance 0 et quantite 0 (une boite sortie pour
+     * 0 unite), contenance 0 et stock detail negatif (boucle sans fin), stock detail negatif (plus de boites sorties
+     * qu'il n'y en a), quantite nulle ou negative. Le controle d'origine « quantite &gt; stock boite x contenance » est
+     * garde, calcule sans debordement.
+     */
+    public static String refusVente(Integer qte, Integer contenance, Integer stockBoite, Integer stockDetail) {
+        if (qte == null || qte < 1) {
+            return "Quantité vendue invalide (" + (qte == null ? "vide" : qte) + ") : rien n'a été déconditionné.";
+        }
+        if (contenance == null || contenance <= 1) {
+            return "Contenance de la boîte invalide (" + (contenance == null ? "vide" : contenance)
+                    + ") : elle doit être supérieure à 1. Corrigez la fiche de la boîte.";
+        }
+        if (stockBoite == null) {
+            return "Boîte sans stock sur votre emplacement.";
+        }
+        if (stockDetail == null) {
+            return "Détail sans stock sur votre emplacement.";
+        }
+        if (qte > (long) stockBoite * contenance) {
+            return "L'opération a échoué: Le stock est insuffisant";
+        }
+        long boites = boitesVente(qte, contenance, stockDetail);
+        return refus(new Donnees((int) Math.min(boites, BOITES_MAX + 1L), true, true, true, contenance, stockBoite,
+                stockDetail));
+    }
+
+    /**
+     * Boites a ouvrir pour servir qte unites : la plus petite valeur n &ge; 1 telle que stock detail + n x contenance
+     * &ge; qte (meme resultat que l'ancienne boucle, sans boucle ni debordement). A n'appeler qu'avec une contenance
+     * &gt; 1.
+     */
+    public static long boitesVente(int qte, int contenance, int stockDetail) {
+        long manque = (long) qte - stockDetail;
+        if (manque <= contenance) {
+            return 1;
+        }
+        return (manque + contenance - 1) / contenance;
     }
 
     /** Unites de detail obtenues ; a n'appeler qu'apres un refus nul. */

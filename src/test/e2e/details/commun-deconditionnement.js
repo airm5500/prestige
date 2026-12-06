@@ -2,9 +2,12 @@
  * « Suggestion détail »).
  *  - paires(n, ordre) : n couples detail / boite de laborex_v1_db, actifs, contenance 2 a 100, CIP uniques, un seul
  *    stock chacun (emplacement 1), seuil de suggestion 0 ;
- *  - Sauvegarde(ids) : fiches (contenance, seuil, statut), stocks, mouvements et instantanes du jour ; remettre() rend
+ *  - Sauvegarde(ids) : fiches (contenance, seuil, statut), stocks (valeurs NULL comprises), mouvements et instantanes
+ *    du jour, lignes de suggestion de ces produits et suggestions automatiques de leurs grossistes ; remettre() rend
  *    tout a l'identique et retire ce que le test a ecrit depuis DEBUT sur ces produits (deconditionnements,
- *    hmvtproduit, operations, journal, notifications) ;
+ *    hmvtproduit, operations, journal, notifications, lignes et suggestions creees par la suggestion automatique,
+ *    codes grossiste qu'elle a crees). Codex 06/12 : un stock NULL n'etait pas remis, une suggestion creee pendant
+ *    l'essai restait ;
  *  - releve(paire) : stocks et traces d'une paire, pour les bilans avant / apres.
  */
 const C = require('../prix-reference/commun');
@@ -42,12 +45,19 @@ class Sauvegarde {
     this.fiche = {};
     for (const id of this.ids) {
       const f = q("SELECT CONCAT_WS('|', IFNULL(int_SEUILDETAIL, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL'), str_STATUT, IFNULL(bool_SUGGERABLE + 0, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
-      const s = q("SELECT CONCAT_WS('|', int_NUMBER_AVAILABLE, int_NUMBER) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
+      const s = q("SELECT CONCAT_WS('|', IFNULL(int_NUMBER_AVAILABLE, 'NULL'), IFNULL(int_NUMBER, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
       this.fiche[id] = { seuil: f[0], nb: f[1], statut: f[2], sugg: f[3], dispo: s[0], nombre: s[1] };
     }
     this.mvt = this.lignes("SELECT CONCAT_WS('|', lg_MOUVEMENT_ID, int_NUMBER, int_NUMBERTRANSACTION) FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + liste(this.ids));
     this.snap = this.lignes("SELECT CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + liste(this.ids));
+    this.sugg = this.lignes("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL')) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + liste(this.ids));
+    this.ordres = this.lignes("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_ID, IFNULL(dt_UPDATED, 'NULL')) FROM t_suggestion_order WHERE " + this.grossistes());
     this.empreinte0 = this.empreinte();
+  }
+
+  /** suggestions des grossistes de ces produits (la suggestion automatique y ajoute ses lignes) */
+  grossistes() {
+    return 'lg_GROSSISTE_ID IN (SELECT lg_GROSSISTE_ID FROM t_famille WHERE lg_FAMILLE_ID IN ' + liste(this.ids) + ' AND lg_GROSSISTE_ID IS NOT NULL)';
   }
 
   lignes(sql) {
@@ -60,12 +70,14 @@ class Sauvegarde {
     const L = liste(this.ids);
     return q("SELECT CONCAT_WS(' ## ',"
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_FAMILLE_ID, IFNULL(int_SEUILDETAIL, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL'), str_STATUT, IFNULL(bool_SUGGERABLE + 0, 'NULL')) ORDER BY lg_FAMILLE_ID) FROM t_famille WHERE lg_FAMILLE_ID IN " + L + '),'
-      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_FAMILLE_STOCK_ID, int_NUMBER_AVAILABLE, int_NUMBER) ORDER BY lg_FAMILLE_STOCK_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN " + L + '),'
+      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_FAMILLE_STOCK_ID, IFNULL(int_NUMBER_AVAILABLE, 'NULL'), IFNULL(int_NUMBER, 'NULL')) ORDER BY lg_FAMILLE_STOCK_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_MOUVEMENT_ID, int_NUMBER, int_NUMBERTRANSACTION) ORDER BY lg_MOUVEMENT_ID) FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION) ORDER BY lg_MOUVEMENT_SNAPSHOT_ID) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT COUNT(*) FROM t_deconditionnement WHERE lg_FAMILLE_ID IN " + L + " AND dt_CREATED >= '" + DEBUT + "'),"
       + " (SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN " + L + " AND createdAt >= '" + DEBUT + "'),"
-      + " (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + L + " AND dt_CREATED >= '" + DEBUT + "'),"
+      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL')) ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + L + '),'
+      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_SUGGESTION_ORDER_ID, IFNULL(dt_UPDATED, 'NULL')) ORDER BY lg_SUGGESTION_ORDER_ID) FROM t_suggestion_order WHERE " + this.grossistes() + '),'
+      + " (SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT COUNT(*) FROM notification WHERE entity_ref IN " + L + " AND created_at >= '" + DEBUT + "'),"
       + " (SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG IN " + liste(this.cips) + " AND dt_CREATED >= '" + DEBUT + "'))");
   }
@@ -74,11 +86,11 @@ class Sauvegarde {
     const L = liste(this.ids);
     for (const id of this.ids) {
       const v = this.fiche[id];
-      if (!/^(NULL|-?[0-9]+)$/.test(v.seuil) || !/^(NULL|-?[0-9]+)$/.test(v.nb) || !/^[a-z]+$/.test(v.statut) || !/^(NULL|[01])$/.test(v.sugg) || !/^-?[0-9]+$/.test(v.dispo) || !/^-?[0-9]+$/.test(v.nombre)) { continue; }
+      if (!/^(NULL|-?[0-9]+)$/.test(v.seuil) || !/^(NULL|-?[0-9]+)$/.test(v.nb) || !/^[a-z]+$/.test(v.statut) || !/^(NULL|[01])$/.test(v.sugg) || !/^(NULL|-?[0-9]+)$/.test(v.dispo) || !/^(NULL|-?[0-9]+)$/.test(v.nombre)) { continue; }
       exec('UPDATE t_famille SET int_SEUILDETAIL = ' + v.seuil + ', int_NUMBERDETAIL = ' + v.nb + ", str_STATUT = '" + v.statut + "', bool_SUGGERABLE = " + v.sugg + " WHERE lg_FAMILLE_ID = '" + id + "'"
         + ' AND (int_SEUILDETAIL <=> ' + v.seuil + ' AND int_NUMBERDETAIL <=> ' + v.nb + " AND str_STATUT = '" + v.statut + "' AND bool_SUGGERABLE <=> " + v.sugg + ') = 0;'
         + ' UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = ' + v.dispo + ', int_NUMBER = ' + v.nombre + " WHERE lg_FAMILLE_ID = '" + id + "'"
-        + ' AND (int_NUMBER_AVAILABLE = ' + v.dispo + ' AND int_NUMBER = ' + v.nombre + ') = 0;');
+        + ' AND (int_NUMBER_AVAILABLE <=> ' + v.dispo + ' AND int_NUMBER <=> ' + v.nombre + ') = 0;');
     }
     const garde = (rows) => (rows.length ? liste(rows.map((r) => r[0])) : "('')");
     /* chaque remise est independante : un echec n'empeche pas les suivantes */
@@ -88,6 +100,20 @@ class Sauvegarde {
     }
     for (const r of this.snap) {
       essayer(() => exec('UPDATE t_mouvement_snapshot SET int_STOCK_JOUR = ' + Number(r[1]) + ', int_STOCK_DEBUT = ' + Number(r[2]) + ', int_NUMBERTRANSACTION = ' + Number(r[3]) + " WHERE lg_MOUVEMENT_SNAPSHOT_ID = '" + r[0] + "';"));
+    }
+    /* suggestion automatique : lignes remises ou retirees, suggestions creees pendant l'essai retirees si vides */
+    const date = (v) => (/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+$/.test(v) ? "'" + v + "'" : 'NULL');
+    const nombre = (v) => (/^-?[0-9]+$/.test(v) ? v : 'NULL');
+    for (const r of this.sugg) {
+      essayer(() => exec('UPDATE t_suggestion_order_details SET int_NUMBER = ' + nombre(r[1]) + ', int_PRICE = ' + nombre(r[2]) + ', dt_UPDATED = ' + date(r[3])
+        + " WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + r[0] + "';"));
+    }
+    essayer(() => exec('DELETE FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN ' + L + ' AND lg_SUGGESTION_ORDER_DETAILS_ID NOT IN ' + garde(this.sugg) + ';'
+      + ' DELETE FROM t_suggestion_order WHERE ' + this.grossistes() + " AND dt_CREATED >= '" + DEBUT + "' AND lg_SUGGESTION_ORDER_ID NOT IN " + garde(this.ordres)
+      + ' AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details x WHERE x.lg_SUGGESTION_ORDER_ID = t_suggestion_order.lg_SUGGESTION_ORDER_ID);'
+      + ' DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN ' + L + " AND dt_CREATED >= '" + DEBUT + "';"));
+    for (const r of this.ordres) {
+      essayer(() => exec('UPDATE t_suggestion_order SET dt_UPDATED = ' + date(r[1]) + " WHERE lg_SUGGESTION_ORDER_ID = '" + r[0] + "';"));
     }
     exec('DELETE FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN ' + L + ' AND lg_MOUVEMENT_ID NOT IN ' + garde(this.mvt) + ';'
       + ' DELETE FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN ' + L + ' AND lg_MOUVEMENT_SNAPSHOT_ID NOT IN ' + garde(this.snap) + ';'
