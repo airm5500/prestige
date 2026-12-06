@@ -62,6 +62,10 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
 
     initComponent: function () {
         Me_Window = this;
+        /* retour du 06/12 : effet d'ajout de la vente, parametre lu des l'ouverture */
+        if (window.PrestigeAjoutDiscret) {
+            PrestigeAjoutDiscret.lire();
+        }
         int_montant_vente = 0;
         int_montant_achat = 0;
         var itemsPerPageGrid = 10;
@@ -931,7 +935,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 Ext.getCmp('lg_GROSSISTE_ID').focus();
             });
         } else {
-            testextjs.app.getController('App').ShowWaitingProcess();
+            /* retour du 06/12 : meme effet qu'a la vente (VENTE_EFFET_CHARGEMENT) : hors « actuel », pas de boite
+               « Veuillez patienter » ni de voile « Chargement » quand tout va bien */
+            const attente = PrestigeAjoutDiscret.attendre([Ext.getCmp('str_NAME'), Ext.getCmp('int_QUANTITE'), Ext.getCmp('gridpanelSuggestionID')]);
             const data = {
                 "qte": Ext.getCmp('int_QUANTITE').getValue(),
                 "familleId": Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue(),
@@ -943,7 +949,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 url: '../api/v1/suggestion/item/add',
                 params: Ext.JSON.encode(data),
                 success: function (response, options) {
-                    testextjs.app.getController('App').StopWaitingProcess();
+                    attente.hide();
                     var JsorResponse = Ext.JSON.decode(response.responseText, true);
 
                     // Si c'est le premier ajout, on met à jour la variable globale orderIdRef
@@ -975,14 +981,12 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     // apres le chargement, la saisie de QTE s'ouvre sur la ligne du produit ajoute (et non plus sur la
                     // premiere ligne de la page 1), avec ses infos d'aide a la decision
                     Me_Window.focusContext = {row: rang >= 0 ? rang % parPage : 0};
+                    var remettreVoile = PrestigeAjoutDiscret.sansVoile(Ext.getCmp('gridpanelSuggestionID'));
                     store.loadPage(page, {
                         callback: function () {
-                            var grid = Ext.getCmp('gridpanelSuggestionID');
-                            var rec = grid ? store.findRecord('lg_FAMILLE_ID', familleAjoutee, 0, false, true, true) : null;
-                            var noeud = rec ? grid.getView().getNode(rec) : null;
-                            if (noeud) {
-                                Ext.fly(noeud).highlight('7FD47F', {duration: 1500});
-                            }
+                            remettreVoile();
+                            /* retour du 06/12 : meme effet que la vente et la commande (ligne marquee et surlignee) */
+                            PrestigeAjoutDiscret.clignoter(Ext.getCmp('gridpanelSuggestionID'), 'lg_FAMILLE_ID', familleAjoutee);
                         }
                     });
 
@@ -994,7 +998,7 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                 },
                 failure: function (response) {
                     Ext.MessageBox.alert('Error Message', response.responseText);
-                    testextjs.app.getController('App').StopWaitingProcess();
+                    attente.hide();
                 }
             });
         }

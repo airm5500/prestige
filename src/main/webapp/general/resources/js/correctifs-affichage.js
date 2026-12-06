@@ -2812,6 +2812,94 @@ window.PrestigeScan = (function () {
 })();
 
 /*
+ * Retour du 06/12/2026 : ajout d'un produit a une commande en cours ou a une suggestion avec l'effet de la vente
+ * (parametre VENTE_EFFET_CHARGEMENT). Hors « actuel » : ni boite « Veuillez patienter » ni voile « Chargement » sur la
+ * grille quand tout va bien ; le champ et la grille portent le signe discret vp-attente le temps de l'appel ; la ligne
+ * ajoutee clignote une fois revenue. « actuel » : la boite d'avant. Une erreur reste annoncee comme avant.
+ *   var attente = PrestigeAjoutDiscret.attendre([champ, grille]); ... attente.hide();
+ *   var fin = PrestigeAjoutDiscret.sansVoile(grille); store.load({callback: function () { fin(); ... }});
+ */
+window.PrestigeAjoutDiscret = (function () {
+    var mode = null, demande = false;
+    function lire() {
+        if (demande || !window.Ext || !Ext.Ajax) {
+            return;
+        }
+        demande = true;
+        Ext.Ajax.request({url: '../api/v1/app-params/value/VENTE_EFFET_CHARGEMENT', method: 'GET',
+            success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {};
+                mode = o.success === true ? String(o.data || '').trim().toLowerCase() : null;
+            },
+            failure: function () {
+                demande = false;
+            }});
+    }
+    function actuel() {
+        lire();
+        return mode === 'actuel';
+    }
+    return {
+        lire: lire,
+        actuel: actuel,
+        attendre: function (cibles) {
+            if (actuel()) {
+                var boite = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                return {hide: function () {
+                        boite.hide();
+                    }};
+            }
+            var liste = Ext.Array.filter(Ext.Array.from(cibles), function (c) {
+                return c && c.addCls && !c.isDestroyed;
+            }), fini = false;
+            Ext.each(liste, function (c) {
+                c.addCls('vp-attente');
+            });
+            return {hide: function () {
+                    if (fini) {
+                        return;
+                    }
+                    fini = true;
+                    Ext.each(liste, function (c) {
+                        if (!c.isDestroyed) {
+                            c.removeCls('vp-attente');
+                        }
+                    });
+                }};
+        },
+        /* coupe le voile « Chargement » de la grille pour le prochain chargement ; rend la fonction qui le remet */
+        sansVoile: function (grille) {
+            var voile = !actuel() && grille && grille.getView ? grille.getView().loadMask : null;
+            var coupe = !!voile && Ext.isObject(voile) && !voile.disabled;
+            if (coupe) {
+                voile.disabled = true;
+            }
+            return function () {
+                if (coupe) {
+                    voile.disabled = false;
+                }
+            };
+        },
+        /* la ligne ajoutee clignote (meme couleur que la suggestion) */
+        clignoter: function (grille, champ, valeur) {
+            var store = grille && grille.getStore ? grille.getStore() : null;
+            var rec = store ? store.findRecord(champ, valeur, 0, false, true, true) : null;
+            var noeud = rec ? grille.getView().getNode(rec) : null;
+            if (noeud) {
+                Ext.fly(noeud).addCls('vp-ligne-ajoutee');
+                Ext.fly(noeud).highlight('7FD47F', {duration: 1500});
+                setTimeout(function () {
+                    if (noeud && noeud.parentNode) {
+                        Ext.fly(noeud).removeCls('vp-ligne-ajoutee');
+                    }
+                }, 1600);
+            }
+            return !!noeud;
+        }
+    };
+})();
+
+/*
  * Confirmation dans l'icone de ligne (regle : aucune fenetre surgissante pour une modification). Premier clic :
  * l'icone devient « Confirmer ? » (rouge, par-dessus les icones voisines, sans changer la largeur de la colonne) ;
  * second clic : l'action. Sans second clic, l'icone revient au bout de 5 s. Les clics des 400 premieres ms sont

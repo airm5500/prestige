@@ -82,6 +82,10 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
     minHeight: 570,
     initComponent: function () {
         Me_Window = this;
+        /* retour du 06/12 : effet d'ajout de la vente, parametre lu des l'ouverture */
+        if (window.PrestigeAjoutDiscret) {
+            PrestigeAjoutDiscret.lire();
+        }
         let itemsPerPage = 100;
         let itemsPerPageGrid = 10;
         famille_id_search = "";
@@ -2065,6 +2069,25 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
         });
     },
 
+    /* retour du 06/12 : apres l'ajout d'un produit, la liste est relue sans voile « Chargement » (effet de la vente,
+       hors « actuel ») et la ligne ajoutee clignote */
+    rechargerApresAjout: function (familleId) {
+        const me = this;
+        const grille = Ext.getCmp('gridpanelID');
+        const fin = PrestigeAjoutDiscret.sansVoile(grille);
+        grille.getStore().load({
+            params: {
+                query: Ext.getCmp('rechercherDetail').getValue(),
+                filtre: Ext.getCmp('str_TYPE_TRANSACTION').getValue(),
+                orderId: me.getNameintern()
+            },
+            callback: function () {
+                fin();
+                PrestigeAjoutDiscret.clignoter(grille, 'lg_FAMILLE_ID', familleId);
+            }
+        });
+    },
+
     getCommandeAmount: function (id) {
         const me = this;
         Ext.Ajax.request({
@@ -2313,7 +2336,7 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 }
             }, function (data) {
                 me.nameintern = data.orderId;
-                me.onRechClick();
+                me.rechargerApresAjout(Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue());
                 Ext.getCmp('int_QUANTITE').setValue(1);
                 Ext.getCmp('str_NAME').focus(true, 100, function () {
                     Ext.getCmp('str_NAME').setValue("");
@@ -2324,13 +2347,16 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 Ext.getCmp('int_QUANTITE').focus(true, 50);
             });
         } else {
-            testextjs.app.getController('App').ShowWaitingProcess();
+            /* retour du 06/12 : meme effet qu'a la vente (VENTE_EFFET_CHARGEMENT) : hors « actuel », pas de boite
+               « Veuillez patienter » ni de voile « Chargement » quand tout va bien */
+            const familleAjoutee = Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue();
+            const attente = PrestigeAjoutDiscret.attendre([Ext.getCmp('str_NAME'), Ext.getCmp('int_QUANTITE'), Ext.getCmp('gridpanelID')]);
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 url: '../api/v1/commande/item/add',
                 params: Ext.JSON.encode({
-                    familleId: Ext.getCmp('lg_FAMILLE_ID_VENTE').getValue(),
+                    familleId: familleAjoutee,
                     orderId: me.getNameintern(),
                     grossisteId: Ext.getCmp('lgGROSSISTEID').getValue(),
                     statut: str_STATUT,
@@ -2341,8 +2367,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                     const data = Ext.JSON.decode(response.responseText, true);
                     me.nameintern = data.orderId;
 
-                    testextjs.app.getController('App').StopWaitingProcess();
-                    me.onRechClick();
+                    attente.hide();
+                    me.rechargerApresAjout(familleAjoutee);
                     Ext.getCmp('int_QUANTITE').setValue(1);
                     Ext.getCmp('str_NAME').focus(true, 100, function () {
                         Ext.getCmp('str_NAME').setValue("");
@@ -2352,7 +2378,7 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
 
                 },
                 failure: function (response) {
-                    testextjs.app.getController('App').StopWaitingProcess();
+                    attente.hide();
                     Ext.MessageBox.alert('Error Message', response.responseText);
                 }
             });
