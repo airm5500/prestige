@@ -35,7 +35,12 @@
 - Reproduire d'abord un défaut par un test qui échoue.
 - Les tests passent par le vrai chemin de l'écran et retirent leurs données.
 - L'ergonomie se teste aussi.
-- Lancer les tests d'écran un par un, jamais deux en même temps : sinon, faux échecs et mesures faussées.
+- Tests d'écran (règle du 06/12) :
+  - sur un même domaine Payara, un seul test à la fois ;
+  - sur des domaines différents (donc des bases différentes), des tests peuvent tourner en même temps ;
+  - les mesures de temps (lenteurs, délais d'affichage, charge) tournent seules sur le poste, sinon elles sont
+    faussées ;
+  - un échec obtenu pendant que d'autres tests tournaient est rejoué seul avant d'être déclaré défaut.
 - **Obligatoire pour toute nouvelle fonctionnalité et toute modification** : un travail n'est pas fini sans ses tests
   de rapprochement et de cohérence. Le but : aucun défaut ne doit arriver en production.
   - Test de rapprochement (e2e) : une donnée visible à plusieurs endroits (écran, ticket, PDF, export, base) est
