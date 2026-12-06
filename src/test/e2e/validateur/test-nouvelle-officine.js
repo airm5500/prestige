@@ -288,9 +288,9 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
       await p.keyboard.press('Control+A');
       await p.keyboard.type(a.cip, { delay: 30 });
       await p.keyboard.press('Enter');
-      await p.waitForFunction((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0]; return g && !g.getStore().isLoading() && g.getStore().getCount() > 0
+      await p.waitForFunction((c) => { const g = Ext.ComponentQuery.query('famillemanager{isVisible(true)}, famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0]; return g && !g.getStore().isLoading() && g.getStore().getCount() > 0
         && g.getStore().getRange().some((r) => String(r.get('int_CIP')).trim() === c); }, a.cip, { timeout: 30000 }).catch(() => {});
-      const affiche = await p.evaluate((c) => { const g = Ext.ComponentQuery.query('famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0];
+      const affiche = await p.evaluate((c) => { const g = Ext.ComponentQuery.query('famillemanager{isVisible(true)}, famillemanager gridpanel{isVisible(true)}').filter((x) => x.columns && x.columns.some((k) => k.dataIndex === 'int_CIP'))[0];
         if (!g) { return { absent: 'aucune grille visible' }; }
         const r = g.getStore().getRange().find((x) => String(x.get('int_CIP')).trim() === c);
         if (!r) { return { absent: g.getStore().getCount() + ' ligne(s) : ' + g.getStore().getRange().slice(0, 3).map((x) => x.get('int_CIP')).join(', ') }; }

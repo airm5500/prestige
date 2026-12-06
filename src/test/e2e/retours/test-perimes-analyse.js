@@ -20,8 +20,17 @@ const Z = q(`SELECT f.lg_ZONE_GEO_ID FROM t_famille f WHERE f.str_STATUT = 'enab
 const P = q(`(SELECT lg_FAMILLE_ID, int_PRICE, lg_ZONE_GEO_ID FROM t_famille WHERE lg_ZONE_GEO_ID = '${Z[0]}' AND str_STATUT = 'enable' AND int_PRICE > 0 ORDER BY lg_FAMILLE_ID LIMIT 2)
   UNION ALL (SELECT lg_FAMILLE_ID, int_PRICE, lg_ZONE_GEO_ID FROM t_famille WHERE lg_ZONE_GEO_ID = '${Z[1]}' AND str_STATUT = 'enable' AND int_PRICE > 0 ORDER BY lg_FAMILLE_ID LIMIT 1)`)
   .split(/\r?\n/).map((l) => l.split('\t'));
-const SAISIES = [[P[0], 3, '2026-09-05'], [P[0], 2, '2026-09-20'], [P[1], 1, '2026-09-10'], [P[2], 4, '2026-09-15']];
-const CA = Number(q(`SELECT SUM(int_PRICE) FROM t_preenregistrement WHERE dt_CREATED >= '2026-09-01' AND dt_CREATED < '2026-10-01'
+/* validateur du 06/12 : sur la copie d'une officine reelle, septembre 2026 peut deja porter des perimes ; le test prend alors
+   un autre mois de 2026 avec des ventes et sans saisie de perimes (Annee N-1 doit rester hors de ce mois) */
+const MOIS = q(`SELECT DATE_FORMAT(dt_CREATED, '%Y-%m') AS m FROM t_preenregistrement WHERE dt_CREATED >= '2026-01-01' AND dt_CREATED < '2027-01-01'
+  AND int_PRICE > 0 AND b_IS_CANCEL = 0 AND str_STATUT = 'is_Closed' GROUP BY m HAVING m NOT IN (SELECT DISTINCT DATE_FORMAT(dt_CREATED, '%Y-%m') FROM t_warehouse
+  WHERE str_STATUT = 'delete' AND dt_CREATED IS NOT NULL AND lg_WAREHOUSE_ID NOT LIKE 'E2E-PER-%') ORDER BY m = '2026-09' DESC, m DESC LIMIT 1`) || '2026-09';
+const AN = Number(MOIS.slice(0, 4)), MI = Number(MOIS.slice(5, 7)) - 1;
+const JF = new Date(AN, MI + 1, 0).getDate();
+const DEB = MOIS + '-01', FIN = MOIS + '-' + JF, SUIV = new Date(Date.UTC(AN, MI + 1, 1)).toISOString().slice(0, 10);
+const LIB = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][MI] + ' ' + AN;
+const SAISIES = [[P[0], 3, MOIS + '-01'], [P[0], 2, MOIS + '-04'], [P[1], 1, MOIS + '-02'], [P[2], 4, MOIS + '-03']];
+const CA = Number(q(`SELECT SUM(int_PRICE) FROM t_preenregistrement WHERE dt_CREATED >= '${DEB}' AND dt_CREATED < '${SUIV}'
   AND int_PRICE > 0 AND b_IS_CANCEL = 0 AND str_STATUT = 'is_Closed'`));
 const VALEUR = SAISIES.reduce((s, x) => s + x[1] * Number(x[0][1]), 0);
 const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2E-PER-%'");
@@ -31,7 +40,7 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
   const p = await (await b.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
   const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
   try {
-    ok('Précondition : septembre 2026 sans autre saisie de périmés, avec des ventes', q("SELECT COUNT(*) FROM t_warehouse WHERE str_STATUT = 'delete' AND dt_CREATED >= '2026-09-01' AND dt_CREATED < '2026-10-01' AND lg_WAREHOUSE_ID NOT LIKE 'E2E-PER-%'") === '0' && CA > 0, CA);
+    ok('Précondition : ' + LIB + ' sans autre saisie de périmés, avec des ventes', q(`SELECT COUNT(*) FROM t_warehouse WHERE str_STATUT = 'delete' AND dt_CREATED >= '${DEB}' AND dt_CREATED < '${SUIV}' AND lg_WAREHOUSE_ID NOT LIKE 'E2E-PER-%'`) === '0' && CA > 0, LIB + ' / ' + CA);
     nettoyer();
     q(SAISIES.map((s, i) => `INSERT INTO t_warehouse (lg_WAREHOUSE_ID, lg_USER_ID, lg_FAMILLE_ID, int_NUM_LOT, int_NUMBER, dt_CREATED, dt_UPDATED, dt_PEREMPTION, str_STATUT, stock_initial, stock_final)
       VALUES ('E2E-PER-${i}', '${USER}', '${s[0][0]}', 'LOT${i}', ${s[1]}, '${s[2]} 10:00:00', '${s[2]} 10:00:00', '${s[2]}', 'delete', 10, ${10 - s[1]});`).join(''));
@@ -46,12 +55,12 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
     await p.waitForFunction(() => Ext.ComponentQuery.query('saisieperimeonglets saisieperime').length > 0, null, { timeout: 30000 });
     ok('Le menu ouvre Liste / Analyse, la liste existante dedans', await p.evaluate(() => !!Ext.ComponentQuery.query('saisieperimeonglets #sp-analyse')[0]));
     /* liste : periode de septembre, les 4 saisies */
-    await p.evaluate(() => { Ext.getCmp('dt_start').setValue(new Date(2026, 8, 1)); Ext.getCmp('dt_end').setValue(new Date(2026, 8, 30));
-      const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); s.getProxy().extraParams = { dtStart: '2026-09-01', dtEnd: '2026-09-30' }; s.loadPage(1); });
+    await p.evaluate(([an, mi, jf, deb, fin]) => { Ext.getCmp('dt_start').setValue(new Date(an, mi, 1)); Ext.getCmp('dt_end').setValue(new Date(an, mi, jf));
+      const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); s.getProxy().extraParams = { dtStart: deb, dtEnd: fin }; s.loadPage(1); }, [AN, MI, JF, DEB, FIN]);
     await p.waitForFunction(() => { const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); return !s.isLoading() && s.getTotalCount() >= 4; }, null, { timeout: 15000 }).catch(() => {});
-    ok('Liste inchangée : les 4 saisies de septembre', await p.evaluate(() => Ext.ComponentQuery.query('saisieperime')[0].getStore().getTotalCount()) === 4);
+    ok('Liste inchangée : les 4 saisies de ' + LIB, await p.evaluate(() => Ext.ComponentQuery.query('saisieperime')[0].getStore().getTotalCount()) === 4);
 
-    const api = await p.evaluate(async () => (await fetch('../api/v1/gestionperime/analyse?dtStart=2026-09-01&dtEnd=2026-09-30')).json());
+    const api = await p.evaluate(async ([deb, fin]) => (await fetch('../api/v1/gestionperime/analyse?dtStart=' + deb + '&dtEnd=' + fin)).json(), [DEB, FIN]);
     ok('Analyse : valeur périmée = quantités × prix de vente', api.success && api.total.valeur === VALEUR, api.total && api.total.valeur + ' / ' + VALEUR);
     ok('Analyse : CA de la période = calcul SQL', api.total.ca === CA, api.total.ca);
     const ratio = Math.round(VALEUR * 10000 / CA) / 100;
@@ -62,22 +71,22 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
       && Math.abs(api.zones[0].part + api.zones[1].part - 100) < 0.1 && api.zones.some((z) => z.valeur === z0));
     const prod0 = api.produits.find((x) => x.fois === 2);
     ok('Produit périmé 2 fois : 5 unités', prod0 && prod0.quantite === 5, JSON.stringify(prod0));
-    ok('Par mois : septembre 2026, valeur et CA', api.mois.some((m) => m.mois === '2026-09' && m.valeur === VALEUR && m.ca === CA));
-    const inv = await p.evaluate(async () => (await fetch('../api/v1/gestionperime/analyse?dtStart=2026-09-30&dtEnd=2026-09-01')).json());
+    ok('Par mois : ' + LIB + ', valeur et CA', api.mois.some((m) => m.mois === MOIS && m.valeur === VALEUR && m.ca === CA));
+    const inv = await p.evaluate(async ([deb, fin]) => (await fetch('../api/v1/gestionperime/analyse?dtStart=' + fin + '&dtEnd=' + deb)).json(), [DEB, FIN]);
     ok('Période à l\'envers : refus clair', !inv.success && /précéder/.test(inv.msg), inv.msg);
 
-    await p.evaluate(() => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; o.analyse.down('#spDebut').setValue(new Date(2026, 8, 1));
-      o.analyse.down('#spFin').setValue(new Date(2026, 8, 30)); o.afficher('analyse'); });
+    await p.evaluate(([an, mi, jf]) => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; o.analyse.down('#spDebut').setValue(new Date(an, mi, 1));
+      o.analyse.down('#spFin').setValue(new Date(an, mi, jf)); o.afficher('analyse'); }, [AN, MI, JF]);
     await p.waitForFunction(() => !!Ext.ComponentQuery.query('saisieperimeonglets')[0].donnees, null, { timeout: 30000 });
     const html = await p.evaluate(() => Ext.ComponentQuery.query('saisieperimeonglets #spContenu')[0].getEl().dom.innerText);
     ok('Écran Analyse : tuiles valeur périmée, CA, ratio', /Valeur périmée/i.test(html) && /Taux de péremption \(périmés \/ CA\)/i.test(html), html.slice(0, 200));
-    ok('Écran Analyse : emplacements, produits, mois', /Emplacements les plus touchés/i.test(html) && /se périment le plus/i.test(html) && /sept\. 2026/i.test(html));
+    ok('Écran Analyse : emplacements, produits, mois', /Emplacements les plus touchés/i.test(html) && /se périment le plus/i.test(html) && html.includes(LIB), LIB);
     ok('Conteneur ajouté à correctifs-affichage.js', await p.evaluate(() => window.PrestigeAffichage.ECRANS_COLLES.includes('saisieperimeonglets')));
     /* raccourci de periode : l'analyse doit etre recalculee (le bouton Actualiser n'avait qu'un handler) */
     await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('saisieperimeonglets #spFinRaccourcis')[0].getId()));
     await p.waitForSelector('.periode-menu .x-menu-item', { timeout: 5000 });
     await p.locator('.periode-menu .x-menu-item-text', { hasText: 'Année N-1' }).click();
-    const recalcul = await p.waitForFunction(() => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; return o.donnees && !/sept\. 2026/i.test(o.analyse.down('#spContenu').getEl().dom.innerText); }, null, { timeout: 30000 }).then(() => true).catch(() => false);
+    const recalcul = await p.waitForFunction(() => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; return o.donnees && !o.analyse.down('#spContenu').getEl().dom.innerText.includes(lib); }, LIB, { timeout: 30000 }).then(() => true).catch(() => false);
     ok('Raccourci « Année N-1 » : analyse recalculée sur la nouvelle période', recalcul);
     const doublons = await p.evaluate(() => { const vus = {}; let n = 0; document.querySelectorAll('[id]:not([id=""])').forEach((e) => { if (vus[e.id]) { n++; } vus[e.id] = 1; }); return n; });
     ok('Aucun élément en double dans la page (bouton fantôme de la barre)', doublons === 0, doublons);

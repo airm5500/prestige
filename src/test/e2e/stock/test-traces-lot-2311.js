@@ -274,13 +274,11 @@ async function appliquer(p, fenetre, confirmation, url) {
     await champ.click(); await p.keyboard.press('Control+A'); await p.keyboard.type(F(1).cip); await p.keyboard.press('Enter');
     await p.waitForFunction(() => { const s = Ext.ComponentQuery.query('famillemanager')[0].getStore(); return !s.isLoading() && s.getCount() > 0; }, null, { timeout: 60000 });
     await p.waitForTimeout(500);
-    await p.locator('.x-grid-row:visible').filter({ hasText: F(1).cip }).first().locator('.fa-action-edit').first().click();
-    await p.waitForFunction(() => { const w = window.winModifArticleOuverte; return w && !w.isDestroyed && w.down('#int_CIP') && w.down('#int_CIP').getValue(); }, null, { timeout: 60000 });
-    await p.waitForTimeout(1200);
-    await p.locator('.x-window .x-tab').filter({ hasText: 'Historique' }).first().click({ timeout: 10000 });
-    await p.waitForFunction(() => { const g = window.winModifArticleOuverte.down('#historiqueFiche'); return g && g.getStore().getCount() > 0; }, null, { timeout: 30000 });
+    /* demande du 02/12 : l'historique s'ouvre par le bouton « Historique de la fiche » de la ligne, plus par un onglet de la modification */
+    await p.locator('.x-grid-row:visible').filter({ hasText: F(1).cip }).first().locator('.fa-action-historique').first().click({ timeout: 10000 });
+    await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('#historiqueFicheFenetre')[0]; return w && w.isVisible() && w.down('#historiqueFiche').getStore().getCount() > 0; }, null, { timeout: 30000 });
     await p.waitForTimeout(600);
-    const ecran = await p.evaluate(() => Array.from(window.winModifArticleOuverte.down('#historiqueFiche').getEl().dom.querySelectorAll('.x-grid-row')).map((x) => {
+    const ecran = await p.evaluate(() => Array.from(Ext.ComponentQuery.query('#historiqueFicheFenetre #historiqueFiche')[0].getEl().dom.querySelectorAll('.x-grid-row')).map((x) => {
       const c = Array.from(x.querySelectorAll('td'));
       return { action: c[1].textContent.trim(), auteur: c[2].textContent.trim(), champs: Array.from(c[3].querySelectorAll('.histo-champ')).map((d) => d.textContent.replace(/\s+/g, ' ').trim()) };
     }));
@@ -293,7 +291,7 @@ async function appliquer(p, fenetre, confirmation, url) {
     ok('5. Historique de la fiche 1 : 4 lignes « Modification en lot », au nom du compte e2e', enLot.length === 4 && base.length === 4 && enLot.every((x) => x.auteur === NOM_E2E), JSON.stringify(ecran.map((x) => x.action + ' / ' + x.auteur)));
     ok('5. Rapprochement écran = base : chaque champ avant → après', attendusEcran.every((a) => tousChamps.includes(a)) && tousChamps.length === attendusEcran.length, JSON.stringify(tousChamps));
     ok('5. Rapprochement écran = API : mêmes lignes, même ordre', api.success && api.data.length === ecran.length && api.data.every((d, i) => d.action === ecran[i].action), JSON.stringify(api.data && api.data.map((d) => d.action)));
-    await p.evaluate(() => window.winModifArticleOuverte && window.winModifArticleOuverte.close());
+    await p.evaluate(() => { const w = Ext.ComponentQuery.query('#historiqueFicheFenetre')[0]; if (w) { w.close(); } });
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
     await ctx.close();
   } catch (e) {
