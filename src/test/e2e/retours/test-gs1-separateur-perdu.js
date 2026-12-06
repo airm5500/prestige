@@ -78,7 +78,33 @@ const ventes = [];
     }
     /* Etiquetage Pro */
     await ouvrirMenu(p, 'GESTION DU STOCK', 'Étiquettage Pro');
-    await p.waitForFunction(() => Ext.ComponentQuery.query('#outilLecture').some((x) => x.isVisible(true)), null, { timeout: 60000 });
+    /* retours du 25/11 : quitter une vente en cours par le menu ouvre la fenetre HTML « Quitter la vente en cours ? » ;
+       la vente d'essai est abandonnee d'un clic, comme le ferait l'utilisateur, puis le menu est rouvert si besoin */
+    const quitter = p.locator('#psv-fenetre').filter({ visible: true });
+    if (await quitter.waitFor({ timeout: 3000 }).then(() => true).catch(() => false)) {
+      await p.click('#psv-choix-abandonner');
+      await quitter.waitFor({ state: 'hidden', timeout: 15000 });
+      await p.waitForTimeout(1500);
+      if (!await p.evaluate(() => Ext.ComponentQuery.query('etiquetagepro').some((x) => x.isVisible(true)))) {
+        await ouvrirMenu(p, 'GESTION DU STOCK', 'Étiquettage Pro');
+      }
+    }
+    await p.waitForFunction(() => Ext.ComponentQuery.query('#outilLecture').some((x) => x.isVisible(true)), null, { timeout: 60000 })
+      .catch(async (e) => {
+        /* diagnostic : ecran reellement affiche, bouton present ou non, element qui recoit un clic en son centre */
+        const vu = await p.evaluate(() => {
+          const ecrans = Ext.ComponentQuery.query('etiquetagepro').map((x) => ({ visible: x.isVisible(true), rendu: x.rendered }));
+          const b = Ext.ComponentQuery.query('#outilLecture')[0];
+          let dessus = null;
+          if (b && b.rendered) { const r = b.getEl().dom.getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            dessus = el ? (el.id || el.className || el.tagName) : null; }
+          const centre = Ext.ComponentQuery.query('[region=center]')[0];
+          return { ecrans, bouton: b ? { rendu: b.rendered, visible: b.isVisible(true), cache: b.hidden } : null, dessus,
+            actif: centre && centre.getLayout && centre.getLayout().getActiveItem ? (centre.getLayout().getActiveItem() || {}).xtype : null,
+            fenetres: Ext.ComponentQuery.query('window{isVisible()}').map((w) => w.title) };
+        }).catch(() => null);
+        throw new Error(e.message + ' | ' + JSON.stringify(vu));
+      });
     await cliquer(p, '#outilLecture');
     await p.waitForFunction(() => Ext.ComponentQuery.query('etqlecture #lectureCode').some((x) => x.isVisible(true)), null, { timeout: 30000 });
     await p.waitForTimeout(800);
@@ -93,9 +119,20 @@ const ventes = [];
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
   } finally {
-    for (const id of ventes) {
-      if (!p) { break; }
-      await p.evaluate((id) => fetch('../api/v1/ventestats/remove/' + id, { method: 'POST' }).then((r) => r.status), id).catch(() => 0);
+    /* cahier du 24/11 : une vente tenue par un poste ne se supprime pas ; le poste d'essai est ferme, puis les ventes
+       sont retirees d'une nouvelle session des que le serveur ne recoit plus son signal (au plus 120 s) */
+    const restantes = () => ventes.filter((id) => q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${id}'
+      AND str_STATUT = 'is_Process' AND b_IS_CANCEL = 0`) !== '0');
+    if (p) { await p.context().close().catch(() => {}); p = null; }
+    if (ventes.length) {
+      const nettoyeur = await (await b.newContext()).newPage();
+      await connexion(nettoyeur, ENV_E2E.LOGIN, 'e2etest').catch(() => {});
+      for (let essai = 0; essai < 12 && restantes().length; essai++) {
+        if (essai) { await nettoyeur.waitForTimeout(15000); }
+        for (const id of restantes()) {
+          await nettoyeur.evaluate((id) => fetch('../api/v1/ventestats/remove/' + id, { method: 'POST' }).then((r) => r.status), id).catch(() => 0);
+        }
+      }
     }
     await b.close();
     q(`UPDATE t_parameters SET str_VALUE = '${LECTURE}' WHERE str_KEY = 'KEY_VENTE_LECTURE_GS1'`);

@@ -86,8 +86,10 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
     await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('saisieperimeonglets #spFinRaccourcis')[0].getId()));
     await p.waitForSelector('.periode-menu .x-menu-item', { timeout: 5000 });
     await p.locator('.periode-menu .x-menu-item-text', { hasText: 'Année N-1' }).click();
-    const recalcul = await p.waitForFunction(() => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; return o.donnees && !o.analyse.down('#spContenu').getEl().dom.innerText.includes(lib); }, LIB, { timeout: 30000 }).then(() => true).catch(() => false);
-    ok('Raccourci « Année N-1 » : analyse recalculée sur la nouvelle période', recalcul);
+    const recalcul = await p.waitForFunction((lib) => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; return o.donnees && !o.analyse.down('#spContenu').getEl().dom.innerText.includes(lib); }, LIB, { timeout: 30000 }).then(() => true).catch(() => false);
+    const apres = await p.evaluate(() => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0];
+      return [o.analyse.down('#spDebut').getRawValue(), o.analyse.down('#spFin').getRawValue(), (o.analyse.down('#spContenu').getEl().dom.innerText || '').replace(/\s+/g, ' ').slice(0, 260)].join(' | '); });
+    ok('Raccourci « Année N-1 » : analyse recalculée sur la nouvelle période', recalcul, apres);
     const doublons = await p.evaluate(() => { const vus = {}; let n = 0; document.querySelectorAll('[id]:not([id=""])').forEach((e) => { if (vus[e.id]) { n++; } vus[e.id] = 1; }); return n; });
     ok('Aucun élément en double dans la page (bouton fantôme de la barre)', doublons === 0, doublons);
     ok('Aucune erreur de page', err.length === 0, err.join(' | '));
