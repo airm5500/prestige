@@ -112,11 +112,12 @@ if ($Lire) { return }
 $datadir = ($avant | Where-Object { $_ -match '^\s*datadir\s*=' } | Select-Object -First 1) -replace '^\s*datadir\s*=\s*', ''
 if (-not $DossierJournal) { $DossierJournal = (Join-Path (Split-Path ($datadir -replace '/', '\') -Parent) 'journal-binaire') }
 New-Item -ItemType Directory -Force -Path $DossierJournal | Out-Null
-$base = ((Join-Path $DossierJournal 'prestige-bin') -replace '\\', '/')
+# (pas $base : ce nom, insensible a la casse, est le parametre -Base)
+$cheminJournal = ((Join-Path $DossierJournal 'prestige-bin') -replace '\\', '/')
 
 $apres = $avant
 $apres = Regler $apres 'server_id' '1'
-$apres = Regler $apres 'log_bin' $base
+$apres = Regler $apres 'log_bin' $cheminJournal
 $apres = Regler $apres 'binlog_format' 'ROW'
 $apres = Regler $apres 'expire_logs_days' "$JoursJournal"
 # chaque vente terminee est ecrite dans le journal avant d'etre confirmee
@@ -144,7 +145,7 @@ CREATE USER IF NOT EXISTS '$Compte'@'localhost' IDENTIFIED BY '$mdp';
 ALTER USER '$Compte'@'localhost' IDENTIFIED BY '$mdp';
 GRANT SELECT, SHOW VIEW, TRIGGER, EVENT, LOCK TABLES, RELOAD, REPLICATION CLIENT, BINLOG MONITOR ON *.* TO '$Compte'@'localhost';
 GRANT ALL PRIVILEGES ON ``prestige_valo_tmp``.* TO '$Compte'@'localhost';
-SET @journal := (SELECT IF(COUNT(*) > 0, CONCAT('GRANT INSERT ON ``$Base``.t_securite_journal TO ''$Compte''@''localhost'''), 'SELECT 1')
+SET @journal := (SELECT IF(COUNT(*) > 0, CONCAT('GRANT INSERT ON ``$Base``.t_securite_journal TO ''$Compte''@''localhost'''), 'SELECT ''table t_securite_journal absente de la base $Base : relancer -CreerCompte apres le deploiement de Prestige'' AS avis')
   FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$Base' AND TABLE_NAME = 't_securite_journal');
 PREPARE journal FROM @journal; EXECUTE journal; DEALLOCATE PREPARE journal;
 "@
