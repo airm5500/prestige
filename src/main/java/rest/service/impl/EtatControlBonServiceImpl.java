@@ -964,6 +964,16 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
                 grossisteAvant == null ? null : grossisteAvant.getStrLIBELLE());
         Integer resteAvant = bonLivraison.getIntMONTANTRESTANT();
 
+        /*
+         * retour du 06/12/2026 : un nouveau numero a caractere special est refuse ; un BL existant qui en porte deja un
+         * se modifie toujours tant que son numero ne change pas
+         */
+        if (!fileupload.RegleNumeroBl.memeNumero(bonEdit.getReferenceBon(), bonLivraison.getStrREFLIVRAISON())) {
+            String refus = fileupload.RegleNumeroBl.refusCaracteres(bonEdit.getReferenceBon());
+            if (refus != null) {
+                return json.put("status", 0).put("message", refus);
+            }
+        }
         long amount = getDetailsAmount(new ArrayList<>(bonLivraison.getTBonLivraisonDetailCollection()));
         if (bonEdit.getMontantHt() != amount) {
             json.put("status", 0).put("message",

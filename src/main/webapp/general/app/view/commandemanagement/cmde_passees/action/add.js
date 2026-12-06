@@ -103,6 +103,11 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
                             allowBlank: false,
                             id: 'str_REF_LIVRAISON',
                             enableKeyEvents: true,
+                            /* retour du 06/12 : numero a caractere special refuse (« N°01812420 ») ; le numero deja
+                               porte par un BL existant reste accepte tant qu'il ne change pas */
+                            validator: function (v) {
+                                return Me.refusCaracteresBl(v);
+                            },
                             /* la question ne vaut que pour le numero affiche : elle s'efface s'il change vraiment
                                (un « change » tardif de la meme valeur arrive apres la reponse) */
                             listeners: {change: function (champ, valeur) {
@@ -195,6 +200,8 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         } else {
             Ext.getCmp('str_REF_').setValue(Oodatasource.str_ORDER_REF);
             Ext.getCmp('str_REF_LIVRAISON').setValue(Oodatasource.str_BL_REF);
+            /* retour du 06/12 : le numero d'un BL existant n'est pas refuse s'il ne change pas */
+            this.refBlInitiale = Oodatasource.str_BL_REF;
             Ext.getCmp('dt_DATE_LIVRAISON').setValue(Oodatasource.dt_DATE_LIVRAISON);
             Ext.getCmp('int_MHT').setValue(Oodatasource.int_ORDER_PRICE);
             Ext.getCmp('int_TVA').setValue(Oodatasource.int_TVA);
@@ -343,7 +350,24 @@ Ext.define('testextjs.view.commandemanagement.cmde_passees.action.add', {
         }
     },
 
+    /** Retour du 06/12 : true si le numero est admis, sinon le message (meme regle que le serveur, RegleNumeroBl). */
+    refusCaracteresBl: function (v) {
+        var t = Ext.String.trim(v || ''), initial = Ext.String.trim(this.refBlInitiale || '');
+        if (!t || (initial && t.toUpperCase() === initial.toUpperCase())) {
+            return true;
+        }
+        var fautifs = Ext.Array.unique(t.match(/[^A-Za-z0-9\-\/._ ]/g) || []);
+        return fautifs.length ? 'Numéro de BL : caractères non admis (' + fautifs.join(' ')
+                + '). Seuls les lettres sans accent, les chiffres, - / . _ et l’espace sont acceptés (ex. 01812420 au lieu de N°01812420).' : true;
+    },
+
     onbtncreerbl: function (button) {
+        var champRef = Ext.getCmp('str_REF_LIVRAISON');
+        if (champRef && Me.refusCaracteresBl(champRef.getValue()) !== true) {
+            champRef.validate();
+            champRef.focus(true);
+            return;
+        }
         var today = new Date();
         var dd = today.getDate();
         var mm = today.getMonth() + 1; //January is 0!

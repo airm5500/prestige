@@ -241,7 +241,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                                                     Me.blChoisi = record;
                                                     Ext.getCmp('str_GROSSISTE_LIBELLE').setValue(record.get('str_GROSSISTE_LIBELLE'));
                                                     comboFamille.clearValue();
-                                                    comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + cmp.getValue();
+                                                    comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + encodeURIComponent(cmp.getValue()); /* retour du 06/12 : & # + dans le numero */
                                                     comboFamille.getStore().reload();
                                                     comboFamille.enable();
                                                     Ext.getCmp('str_NAME').focus(true, 100, function () {
@@ -656,7 +656,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
             let comboFamille = Ext.getCmp('str_NAME');
             comboFamille.enable();
             comboFamille.focus();
-            comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + this.getOdatasource().str_REF_LIVRAISON;
+            comboFamille.getStore().getProxy().url = "../RetourFourData?lg_BON_LIVRAISON_ID=" + encodeURIComponent(this.getOdatasource().str_REF_LIVRAISON);
             comboFamille.getStore().reload();
         }
 

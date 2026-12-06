@@ -211,4 +211,59 @@ class RegleNumeroBlCoherenceTest {
             }
         }
     }
+
+    /**
+     * Retour du 06/12/2026 : numero a caractere special refuse (« N°01812420 »). Sur 20 000 numeros tires au hasard
+     * (graine fixe) dans un alphabet qui melange caracteres admis et speciaux : refuse si et seulement si un caractere
+     * n'est pas admis ; le motif cite chaque caractere fautif une fois et jamais un caractere admis ; vide ou blanc :
+     * pas de refus (l'obligation se controle a part).
+     */
+    @Test
+    void caracteresSpeciauxRefusesEtSeulementEux() {
+        String admis = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/._ ";
+        String speciaux = "°&#+'\"%?!*()@éèàÉç:;,<>€$\\";
+        String tous = admis + speciaux;
+        Random r = new Random(20261206L);
+        int refuses = 0;
+        for (int i = 0; i < 20000; i++) {
+            int n = 1 + r.nextInt(20);
+            StringBuilder b = new StringBuilder();
+            for (int k = 0; k < n; k++) {
+                b.append(r.nextInt(4) == 0 ? speciaux.charAt(r.nextInt(speciaux.length()))
+                        : admis.charAt(r.nextInt(admis.length())));
+            }
+            String numero = b.toString();
+            String coeur = numero.trim();
+            Set<Character> fautifs = new HashSet<>();
+            for (char c : coeur.toCharArray()) {
+                if (admis.indexOf(c) < 0) {
+                    fautifs.add(c);
+                }
+            }
+            String motif = RegleNumeroBl.refusCaracteres(numero);
+            if (coeur.isEmpty() || fautifs.isEmpty()) {
+                assertNull(motif, numero);
+                continue;
+            }
+            refuses++;
+            assertTrue(motif != null && motif.contains("caractères non admis"), numero);
+            int debutCites = motif.indexOf("admis (") + 7;
+            String cites = motif.substring(debutCites, motif.indexOf(") : seuls", debutCites));
+            for (char c : fautifs) {
+                assertTrue(cites.indexOf(c) >= 0, numero + " : " + c + " non cite");
+            }
+            for (String x : cites.split(" ")) {
+                assertEquals(1, x.length(), cites);
+                assertTrue(fautifs.contains(x.charAt(0)), x + " cite a tort");
+            }
+            assertEquals(fautifs.size(), cites.split(" ").length, cites);
+            assertTrue(tous.length() > 0);
+        }
+        assertTrue(refuses > 5000, "jeu d'essai varie : " + refuses);
+        assertNull(RegleNumeroBl.refusCaracteres(null));
+        assertNull(RegleNumeroBl.refusCaracteres("   "));
+        assertNull(RegleNumeroBl.refusCaracteres("R7/45-12.A_B 9"));
+        assertTrue(RegleNumeroBl.refusCaracteres("N°01812420") != null);
+        assertTrue(RegleNumeroBl.refusCaracteres("12'34") != null);
+    }
 }

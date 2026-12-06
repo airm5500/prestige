@@ -43,6 +43,29 @@ public class RetourFourData extends HttpServlet {
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager entityManager;
 
+    /**
+     * Retour du 06/12/2026 : numero de BL lu dans l'adresse en UTF-8. Un BL au numero a caractere special (« N°01812420
+     * ») etait retrouve dans la liste mais ses produits ne s'affichaient pas : le « ° » etait relu en ISO-8859-1 et le
+     * numero ne correspondait plus. Sans adresse lisible, la lecture d'avant.
+     */
+    static String parametreUtf8(HttpServletRequest request, String nom) {
+        String qs = request.getQueryString();
+        if (qs != null) {
+            for (String p : qs.split("&")) {
+                int i = p.indexOf('=');
+                if (nom.equals(i < 0 ? p : p.substring(0, i))) {
+                    try {
+                        return java.net.URLDecoder.decode(i < 0 ? "" : p.substring(i + 1),
+                                java.nio.charset.StandardCharsets.UTF_8.name());
+                    } catch (java.io.UnsupportedEncodingException | IllegalArgumentException e) {
+                        break;
+                    }
+                }
+            }
+        }
+        return request.getParameter(nom);
+    }
+
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
 
@@ -62,7 +85,7 @@ public class RetourFourData extends HttpServlet {
                 limit = Integer.valueOf(request.getParameter("limit"));
             }
             if (request.getParameter("lg_BON_LIVRAISON_ID") != null) {
-                lg_BON_LIVRAISON_ID = request.getParameter("lg_BON_LIVRAISON_ID");
+                lg_BON_LIVRAISON_ID = parametreUtf8(request, "lg_BON_LIVRAISON_ID");
 
             }
 

@@ -130,6 +130,12 @@ public class OrderServiceImpl implements OrderService {
         if (params.getRef().length() > 20) {
             return json.put("success", false).put("msg", "La référence du BL fait 20 caractères au plus.");
         }
+        /* retour du 06/12/2026 : numero a caractere special refuse (« N°01812420 ») ; aussi pour la creation en lot */
+        String refusCaracteres = fileupload.RegleNumeroBl.refusCaracteres(params.getRef());
+        if (refusCaracteres != null) {
+            return json.put("success", false).put("code", fileupload.RegleNumeroBl.CODE_CARACTERES).put("msg",
+                    refusCaracteres);
+        }
         LocalDate dateBl;
         try {
             dateBl = LocalDate.parse(StringUtils.trimToEmpty(params.getDtStart()));

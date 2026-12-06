@@ -37,7 +37,39 @@ public final class RegleNumeroBl {
     /** demande du 01/12 : un BL non annule porte un numero semblable (pas le meme) : information, importable. */
     public static final String SEMBLABLE_SAISI = "SEMBLABLE_SAISI";
 
+    /** Retour du 06/12/2026 : code du refus d'un numero de BL a caractere special (« N°01812420 »). */
+    public static final String CODE_CARACTERES = "NUMERO_BL_CARACTERES";
+
     private RegleNumeroBl() {
+    }
+
+    /** Caractere admis dans un numero de BL : lettre sans accent, chiffre, tiret, barre, point, souligne, espace. */
+    public static boolean caractereAdmis(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '/'
+                || c == '.' || c == '_' || c == ' ';
+    }
+
+    /**
+     * Retour du 06/12/2026 : motif du refus d'un numero de BL qui porte un caractere special (« N° », « & », « # », « +
+     * », accent, apostrophe), ou null s'il est admis (ou vide : l'obligation se controle a part). Ces numeros etaient
+     * acceptes, puis le BL ne se retrouvait plus au retour fournisseur (ses produits ne s'affichaient pas). Les BL deja
+     * enregistres ne sont pas touches : la regle vaut a la creation et quand le numero change.
+     */
+    public static String refusCaracteres(String numero) {
+        if (numero == null || numero.trim().isEmpty()) {
+            return null;
+        }
+        String n = numero.trim();
+        StringBuilder interdits = new StringBuilder();
+        for (char c : n.toCharArray()) {
+            if (!caractereAdmis(c) && interdits.indexOf(String.valueOf(c)) < 0) {
+                interdits.append(interdits.length() == 0 ? "" : " ").append(c);
+            }
+        }
+        return interdits.length() == 0 ? null
+                : "Le numéro de BL « " + n + " » contient des caractères non admis (" + interdits
+                        + ") : seuls les lettres sans accent, les chiffres, le tiret (-), la barre (/), le point (.),"
+                        + " le souligné (_) et l'espace sont acceptés. Exemple : 01812420 au lieu de N°01812420.";
     }
 
     /** Numero tel que « Créer BL » le range : espaces de bord retires, majuscules ; null si vide. */
