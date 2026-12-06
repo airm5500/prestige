@@ -76,6 +76,42 @@ public class KitVenteService {
     }
 
     /**
+     * Retour du 06/12 (kit, point 2 : « je ne le retrouve pas a la vente ») : kits proposes par la recherche d'article
+     * de l'ecran de vente, ceux dont le code ou le nom contient le texte tape (2 caracteres au moins). Seulement les
+     * kits actifs non archives, et rien si la vente par kit est desactivee. Chaque kit : code, nom, prix du kit (somme
+     * des prix de la fiche x quantites) et nombre de kits que le stock permet. Lecture seule.
+     */
+    public JSONArray rechercher(TUser u, String texte, int max) {
+        JSONArray l = new JSONArray();
+        String t = StringUtils.trimToEmpty(texte);
+        if (t.length() < 2 || !kitTraceService.venteParKitActive()) {
+            return l;
+        }
+        String motif = "%"
+                + t.toUpperCase(java.util.Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                + "%";
+        List<Kit> kits = em
+                .createQuery(
+                        "SELECT k FROM Kit k WHERE k.codeActif IS NOT NULL AND k.statut = :actif"
+                                + " AND (UPPER(k.code) LIKE :m OR UPPER(k.libelle) LIKE :m) ORDER BY k.libelle",
+                        Kit.class)
+                .setParameter("actif", Kit.ACTIF).setParameter("m", motif).setMaxResults(Math.max(1, max))
+                .getResultList();
+        String emp = emplacement(u);
+        for (Kit k : kits) {
+            int prix = 0;
+            for (KitComposant c : k.getComposants()) {
+                prix += (c.getProduit().getIntPRICE() == null ? 0 : c.getProduit().getIntPRICE()) * c.getQuantite();
+            }
+            l.put(new JSONObject().put("lgFAMILLEID", "KIT-" + k.getId()).put("intCIP", k.getCode())
+                    .put("strNAME", k.getLibelle()).put("strDESCRIPTION", k.getLibelle()).put("strLIBELLEE", "")
+                    .put("intPRICE", prix).put("intNUMBERAVAILABLE", kitService.disponibilite(k, emp))
+                    .put("kitCode", k.getCode()).put("kitId", k.getId()));
+        }
+        return l;
+    }
+
+    /**
      * Le code tape ou scanne, inconnu comme produit, est-il un kit vendable ? Lecture seule (l'ecran ne l'appelle que
      * si aucun produit ne porte ce code).
      */

@@ -153,6 +153,9 @@ const composantsBase = (id) => q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x',
     ok('La vente déjà faite garde la version 1', q(`SELECT kit_id FROM kit_vente WHERE id = '${venteFictive}'`) === b1[0]);
     const f6 = await ficheEcran(p);
     ok('Fiche : version 2 ouverte, « Versions » liste v2 active et v1 archivée', /version 2/.test(f6.etat) && f6.versions === '2:ACTIF;1:ARCHIVE', JSON.stringify(f6.versions) + ' ' + f6.etat);
+    /* retour du 06/12 (point 1) : « Versions » est un onglet de la fiche */
+    await p.locator('.x-tab:visible').filter({ hasText: /^\s*Versions/ }).first().click();
+    await p.waitForTimeout(500);
     await p.locator('.x-grid-row', { hasText: 'Archivé' }).filter({ visible: true }).first().click();
     await p.waitForTimeout(1200);
     const f7 = await ficheEcran(p);

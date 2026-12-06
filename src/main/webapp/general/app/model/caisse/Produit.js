@@ -15,6 +15,9 @@ Ext.define('testextjs.model.caisse.Produit', {
             name: 'lgFAMILLEID',
             type: 'string'
         },
+        /* kit propose par la recherche d'article de la vente (retour du 06/12/2026) */
+        {name: 'kitCode', type: 'string'},
+        {name: 'kitId', type: 'int', useNull: true},
         {
             name: 'strLIBELLEE',
             type: 'string'

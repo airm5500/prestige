@@ -725,7 +725,8 @@ public class SalesRessource {
     @GET
     @Path("search")
     public Response searchProduct(@QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit,
-            @QueryParam(value = "query") String query, @QueryParam(value = "depot") String depot) throws JSONException {
+            @QueryParam(value = "query") String query, @QueryParam(value = "depot") String depot,
+            @QueryParam(value = "kits") boolean kits) throws JSONException {
 
         QueryDTO body = new QueryDTO();
         body.setLimit(limit);
@@ -735,6 +736,24 @@ public class SalesRessource {
         body.setDepotVenteId(depot);
 
         JSONObject jsono = salesService.produits(body, false);
+        /*
+         * retour du 06/12 (kit, point 2) : l'ecran de vente (kits=true) recoit aussi, en tete de la premiere page, les
+         * kits dont le code ou le nom contient le texte tape ; jamais en depot, ni pour les autres ecrans (composants
+         * d'un kit, commandes...).
+         */
+        if (kits && start == 0 && (depot == null || depot.trim().isEmpty())) {
+            TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+            org.json.JSONArray trouves = tu == null ? new org.json.JSONArray()
+                    : kitVenteService.rechercher(tu, query, 5);
+            int nbKits = trouves.length();
+            if (nbKits > 0) {
+                org.json.JSONArray data = jsono.optJSONArray("data");
+                for (int i = 0; data != null && i < data.length(); i++) {
+                    trouves.put(data.get(i));
+                }
+                jsono.put("data", trouves).put("total", jsono.optInt("total", 0) + nbKits);
+            }
+        }
         return Response.ok().entity(jsono.toString()).build();
     }
 

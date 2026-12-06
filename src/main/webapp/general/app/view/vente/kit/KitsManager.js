@@ -130,31 +130,34 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                                 return r.get('statut') === 'ARCHIVE' ? 'kit-ligne-archive' : (r.get('statut') === 'INACTIF' ? 'kit-ligne-inactive' : '');
                             }},
                         columns: [
-                            {text: 'Code', dataIndex: 'code', width: 110},
-                            {text: 'Nom du kit', dataIndex: 'libelle', flex: 1, minWidth: 140},
-                            {text: 'Version', dataIndex: 'version', width: 60, align: 'center'},
-                            {text: 'État', dataIndex: 'statut', width: 80, renderer: function (v) {
+                            /* retour du 06/12 : largeurs telles que chaque titre tient en entier (« VERSIO », « DISPONIBLE ») */
+                            {text: 'Code', dataIndex: 'code', width: 95},
+                            {text: 'Nom du kit', dataIndex: 'libelle', flex: 1, minWidth: 110},
+                            {text: 'Version', dataIndex: 'version', width: 78, align: 'center'},
+                            {text: 'État', dataIndex: 'statut', width: 75, renderer: function (v) {
                                     return me.ETATS[v] || v;
                                 }},
-                            {text: 'Produits', dataIndex: 'nbComposants', width: 65, align: 'right'},
-                            {text: 'Prix du kit', dataIndex: 'prixKit', width: 85, align: 'right', renderer: fcfa},
-                            {text: 'Disponibles', dataIndex: 'disponible', width: 80, align: 'right'},
-                            {text: 'Vendus', dataIndex: 'vendus', width: 60, align: 'right'}
+                            {text: 'Produits', dataIndex: 'nbComposants', width: 86, align: 'right'},
+                            {text: 'Prix du kit', dataIndex: 'prixKit', width: 96, align: 'right', renderer: fcfa},
+                            {text: 'Disponibles', dataIndex: 'disponible', width: 106, align: 'right'},
+                            {text: 'Vendus', dataIndex: 'vendus', width: 74, align: 'right'}
                         ],
                         listeners: {itemclick: function (g, rec) {
                                 me.ouvrirKit(rec.get('id'));
                             }}
                     }, {
-                        xtype: 'panel', itemId: 'kitFiche', flex: 2, minWidth: 430, title: 'Fiche du kit', bodyPadding: 6,
+                        xtype: 'panel', itemId: 'kitFiche', flex: 2, minWidth: 470, title: 'Fiche du kit', bodyPadding: 6,
                         layout: {type: 'vbox', align: 'stretch'},
                         items: [
                             {xtype: 'component', itemId: 'kitEtat', cls: 'kit-fiche-etat', html: 'Choisissez un kit, ou « Nouveau kit ».'},
+                            /* retour du 06/12 (point 1) : code et nom sur une ligne, prix du kit dans la barre des onglets :
+                               a 1280 x 600, les trois produits d'un kit tiennent entiers dans la grille */
                             {xtype: 'container', layout: 'hbox', margin: '0 0 4 0', items: [
-                                    {xtype: 'textfield', itemId: 'kitCode', fieldLabel: 'Code à scanner', labelWidth: 95, width: 250,
+                                    {xtype: 'textfield', itemId: 'kitCode', fieldLabel: 'Code à scanner', labelWidth: 95, width: 245,
                                         maxLength: 40, enforceMaxLength: true, fieldStyle: 'text-transform:uppercase'},
-                                    {xtype: 'displayfield', itemId: 'kitPrix', fieldLabel: 'Prix du kit', labelWidth: 70, margin: '0 0 0 10', value: '0'}
+                                    {xtype: 'textfield', itemId: 'kitLibelle', fieldLabel: 'Nom', labelWidth: 34, flex: 1, minWidth: 150,
+                                        margin: '0 0 0 8', maxLength: 150, enforceMaxLength: true}
                                 ]},
-                            {xtype: 'textfield', itemId: 'kitLibelle', fieldLabel: 'Nom du kit', labelWidth: 95, maxLength: 150, enforceMaxLength: true},
                             {xtype: 'container', itemId: 'kitAjoutProduit', layout: 'hbox', margin: '2 0 4 0', items: [
                                     {xtype: 'combobox', itemId: 'kitProduit', fieldLabel: 'Ajouter', labelWidth: 95, flex: 1,
                                         store: me.produits, displayField: 'strNAME', valueField: 'lgFAMILLEID', queryParam: 'query',
@@ -181,7 +184,14 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                                             me.ajouterComposant();
                                         }}
                                 ]},
-                            {xtype: 'grid', itemId: 'kitComposants', flex: 1, minHeight: 90, store: me.composants,
+                            /* retour du 06/12 (point 1) : les produits et les versions etaient empiles ; a 1280 x 600,
+                               « Versions » n'avait plus la place d'une ligne. Deux onglets, chacun sur toute la hauteur de
+                               la fiche, le nombre de lignes dans le titre. */
+                            {xtype: 'tabpanel', itemId: 'kitOngletsFiche', flex: 1, minHeight: 150, plain: true, margin: '2 0 0 0',
+                                tabBar: {items: [{xtype: 'tbfill'}, {xtype: 'displayfield', itemId: 'kitPrix', fieldLabel: 'Prix du kit',
+                                            labelWidth: 70, width: 175, margin: '4 6 0 0', value: '0'}]},
+                                items: [
+                            {xtype: 'grid', itemId: 'kitComposants', title: 'Produits du kit', store: me.composants,
                                 emptyText: 'Aucun produit dans le kit.',
                                 plugins: [Ext.create('Ext.grid.plugin.CellEditing', {clicksToEdit: 1, listeners: {
                                             beforeedit: function () {
@@ -192,10 +202,10 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                                 columns: [
                                     {text: 'CIP', dataIndex: 'cip', width: 75},
                                     {text: 'Produit', dataIndex: 'libelle', flex: 1},
-                                    {text: 'Qté / kit', dataIndex: 'quantite', width: 70, align: 'right',
+                                    {text: 'Qté / kit', dataIndex: 'quantite', width: 80, align: 'right',
                                         editor: {xtype: 'numberfield', minValue: 1, maxValue: 999, allowDecimals: false, allowBlank: false}},
                                     {text: 'Prix', dataIndex: 'prixUnitaire', width: 65, align: 'right', renderer: fcfa},
-                                    {text: 'Stock', dataIndex: 'stock', width: 55, align: 'right'},
+                                    {text: 'Stock', dataIndex: 'stock', width: 66, align: 'right'},
                                     {xtype: 'actioncolumn', itemId: 'kitRetirer', width: 28, align: 'center',
                                         items: [{iconCls: 'icon-clear-group', tooltip: 'Retirer ce produit du kit',
                                                 isDisabled: function () {
@@ -206,21 +216,22 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                                                     me.majPrix();
                                                 }}]}
                                 ]},
-                            {xtype: 'grid', itemId: 'kitVersions', height: 92, margin: '4 0 0 0', title: 'Versions', store: me.versions,
-                                hideHeaders: false, columns: [
-                                    {text: 'Version', dataIndex: 'version', width: 60, align: 'center'},
+                            {xtype: 'grid', itemId: 'kitVersions', title: 'Versions', store: me.versions,
+                                emptyText: 'Aucune version.', columns: [
+                                    {text: 'Version', dataIndex: 'version', width: 78, align: 'center'},
                                     {text: 'État', dataIndex: 'statut', width: 75, renderer: function (v) {
                                             return me.ETATS[v] || v;
                                         }},
                                     {text: 'Créée le', dataIndex: 'creeLe', width: 110},
                                     {text: 'Par', dataIndex: 'creePar', flex: 1},
-                                    {text: 'Vendus', dataIndex: 'vendus', width: 55, align: 'right'}
+                                    {text: 'Vendus', dataIndex: 'vendus', width: 74, align: 'right'}
                                 ],
                                 listeners: {itemclick: function (g, rec) {
                                         if (me.kit && rec.get('id') !== me.kit.id) {
                                             me.ouvrirKit(rec.get('id'));
                                         }
                                     }}}
+                                ]}
                         ],
                         dockedItems: [{xtype: 'toolbar', dock: 'bottom', itemId: 'kitBoutons', items: [
                                     {xtype: 'button', itemId: 'kitEnregistrer', text: 'Enregistrer', cls: 'ordo-btn-primaire', hidden: true,
@@ -335,10 +346,31 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
                         ]}]
             }];
         me.callParent(arguments);
+        me.composants.on('datachanged', me.majTitresOnglets, me);
+        me.versions.on('datachanged', me.majTitresOnglets, me);
         me.on('afterrender', function () {
             me.chargerListe();
             me.viderFiche();
         });
+    },
+
+    /** Onglet « Produits du kit » de la fiche au premier plan (nouveau kit, produit ajoute). */
+    montrerProduits: function () {
+        var o = this.down('#kitOngletsFiche');
+        if (o) {
+            o.setActiveTab(this.down('#kitComposants'));
+        }
+    },
+
+    /** Titres des onglets de la fiche : « Produits du kit (3) », « Versions (2) ». */
+    majTitresOnglets: function () {
+        var me = this, p = me.down('#kitComposants'), v = me.down('#kitVersions');
+        if (p) {
+            p.setTitle('Produits du kit (' + me.composants.getCount() + ')');
+        }
+        if (v) {
+            v.setTitle('Versions (' + me.versions.getCount() + ')');
+        }
     },
 
     /** Montant en F CFA, milliers separes par une espace quelle que soit la langue du poste (« 66 230 »). */
@@ -438,6 +470,7 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
         }
         me.majPrix();
         me.majBoutons();
+        me.montrerProduits();
         me.setActiveTab(me.down('#kitOngletKits'));
         me.down('#kitCode').focus(false, 100);
     },
@@ -505,6 +538,7 @@ Ext.define('testextjs.view.vente.kit.KitsManager', {
             return;
         }
         var deja = me.composants.findRecord('produitId', id, 0, false, true, true);
+        me.montrerProduits();
         if (deja) {
             deja.set('quantite', deja.get('quantite') + qte);
         } else {

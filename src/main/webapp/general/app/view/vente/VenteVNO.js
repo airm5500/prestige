@@ -83,6 +83,9 @@ Ext.define('testextjs.view.vente.VenteVNO', {
             proxy: {
                 type: 'ajax',
                 url: '../api/v1/vente/search',
+                /* retour du 06/12/2026 : les kits actifs dont le nom ou le code contient le texte tape sont proposes
+                 * en tete de liste (la vente par kit ne passait que par le code complet + Entree) */
+                extraParams: {kits: true},
                 reader: {
                     type: 'json',
                     root: 'data',
@@ -468,7 +471,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                             /* couleur du texte selon le stock : <0 rouge, =0 violet, >0 vert ;
                                                              * plan du 14/11, point 9 : colonne CIP d'au moins 110 px, sans retour a la ligne,
                                                              * suivie d'un ecart : un CIP de 13 chiffres ne chevauche plus le nom */
-                                                            return '<tpl for="."><tpl if="intNUMBERAVAILABLE < 0"><span class="vrp-ligne" style="color:#D32F2F;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span><tpl elseif="intNUMBERAVAILABLE == 0"><span class="vrp-ligne" style="color:#8E24AA;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span><tpl else><span class="vrp-ligne" style="color:#2E7D32;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span></tpl></tpl>';
+                                                            return '<tpl for="."><tpl if="kitCode"><span class="vrp-ligne vrp-kit" style="color:#1565C0;font-weight:bold;"><span class="vrp-cip">{kitCode}</span><span class="vrp-badge-kit" style="background:#1565C0;color:#fff;border-radius:3px;padding:0 4px;margin-right:6px;font-size:11px;">KIT</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span> <span class="vrp-dispo" style="font-weight:normal;"> dispo {intNUMBERAVAILABLE}</span></span><tpl elseif="intNUMBERAVAILABLE < 0"><span class="vrp-ligne" style="color:#D32F2F;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span><tpl elseif="intNUMBERAVAILABLE == 0"><span class="vrp-ligne" style="color:#8E24AA;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span><tpl else><span class="vrp-ligne" style="color:#2E7D32;font-weight:bold;"><span class="vrp-cip">{intCIP}</span>{strNAME} <span class="vrp-prix"> ( {intPRICE} )</span></span></tpl></tpl>';
 
                                                         }
                                                     }

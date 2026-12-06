@@ -1413,6 +1413,9 @@ Ext.define('testextjs.controller.VenteCtr', {
         let dsCmp = (cmp.getStore) ? cmp.getStore() : cmp.store;
         const item = dsCmp ? (dsCmp.findRecord("lgFAMILLEID", cmp.getValue(), 0, false, false, true)
                 || dsCmp.findRecord("intCIP", cmp.getValue(), 0, false, false, true)) : null;
+        if (me.choisirKit(cmp, item)) {
+            return;
+        }
         if (item) {
             const vnoemplacementId = me.getVnoemplacementField();
             me.updateStockField(item.get('intNUMBERAVAILABLE'));
@@ -1631,6 +1634,21 @@ Ext.define('testextjs.controller.VenteCtr', {
      * la vente au premier article, file d'attente, lignes renvoyees en « mieux »). Sinon : comportement d'avant
      * (curseur dans le champ), et le motif s'il s'agit d'un kit refuse.
      */
+    /* retour du 06/12/2026 : kit choisi dans la liste de la recherche (clic, ou fleche + Entree) : il est ajoute par le
+     * meme chemin que le code tape (controle du serveur, puis ajout) ; le champ est vide. Rend false pour un produit. */
+    choisirKit: function (combo, rec) {
+        const me = this;
+        const code = rec && rec.get ? rec.get('kitCode') : null;
+        if (!code) {
+            return false;
+        }
+        combo.collapse();
+        combo.clearValue();
+        combo.setRawValue('');
+        me.annulerRechercheEnAttente(combo);
+        me.essayerKit(combo, code);
+        return true;
+    },
     essayerKit: function (field, code) {
         const me = this;
         const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
@@ -2111,6 +2129,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (count === 1) {
                 e.stopEvent();
                 const rec = store.getAt(0);
+                if (me.choisirKit(combo, rec)) {
+                    return;
+                }
                 combo.select(rec);
                 combo.collapse();
 
@@ -2143,6 +2164,10 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         // 3) Article choisi dans la liste (la valeur est son identifiant) : renseigner puis saisie de la quantite
         const record = store ? store.findRecord("lgFAMILLEID", v, 0, false, false, true) : null;
+        if (me.choisirKit(combo, record)) {
+            e.stopEvent();
+            return;
+        }
 
         if (record) {
             const vnoemplacementId = me.getVnoemplacementField();
