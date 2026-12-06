@@ -286,16 +286,19 @@ public class DeconditionServiceImpl implements DeconditionService {
     }
 
     @Override
-    public JSONObject operation(String cle) {
-        if (cle == null || !CLE.matcher(cle.trim()).matches()) {
+    public JSONObject operation(String cle, TUser user, String detailId) {
+        if (cle == null || !CLE.matcher(cle.trim()).matches() || user == null || user.getLgEMPLACEMENTID() == null) {
             return null;
         }
         java.util.List<?> l = em
                 .createNativeQuery("SELECT o.boites AS boites, o.contenance AS contenance, o.unites AS unites,"
                         + " o.stock_boite_avant AS sba, o.stock_boite_apres AS sbp, o.stock_detail_avant AS sda,"
                         + " o.stock_detail_apres AS sdp, o.lg_FAMILLE_ID AS did, o.lg_FAMILLE_PARENT_ID AS bid, o.source AS src"
-                        + " FROM t_deconditionnement_operation o WHERE o.cle = ?1")
-                .setParameter(1, cle.trim()).getResultList();
+                        + " FROM t_deconditionnement_operation o WHERE o.cle = ?1 AND o.lg_USER_ID = ?2"
+                        + " AND o.lg_EMPLACEMENT_ID = ?3 AND (?4 IS NULL OR o.lg_FAMILLE_ID = ?4)")
+                .setParameter(1, cle.trim()).setParameter(2, user.getLgUSERID())
+                .setParameter(3, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).setParameter(4, detailId)
+                .getResultList();
         if (l.isEmpty()) {
             return null;
         }
@@ -324,9 +327,15 @@ public class DeconditionServiceImpl implements DeconditionService {
                 throw new rest.service.impl.details.DeconditionnementRefuse("Clé d'opération invalide.");
             }
             /* D4 : la meme cle (double clic, relance) rend l'operation deja faite, sans rien ecrire */
-            JSONObject deja = operation(cle);
+            JSONObject deja = operation(cle, user, params.getProduitId());
             if (deja != null) {
                 return deja.put("rejoue", true);
+            }
+            /* defaut n° 3 : cle deja prise par une autre operation (autre utilisateur, emplacement ou produit) */
+            if (!em.createNativeQuery("SELECT 1 FROM t_deconditionnement_operation WHERE cle = ?1").setParameter(1, cle)
+                    .getResultList().isEmpty()) {
+                throw new rest.service.impl.details.DeconditionnementRefuse(
+                        "Cette clé d'opération a déjà servi à une autre opération : rien n'a été déconditionné.");
             }
         }
         String produitId = params.getProduitId();

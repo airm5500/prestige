@@ -18,7 +18,8 @@
  *     reponse = historique relu = fiche en base = liste des produits detailles ; bilan : par detail exactement une
  *     fiche, un code grossiste, un stock a 0 sur l'emplacement 1, un type de stock, une trace ; boite marquee avec sa
  *     contenance, rien d'autre ne bouge ; aucun mouvement (hmvtproduit, t_mouvement, snapshot, deconditionnement) ;
- *  5. idempotence : la meme cle rejouee rend le meme lot, aucune fiche de plus ;
+ *  5. idempotence : la meme cle rejouee rend le meme lot, aucune fiche de plus ; un autre utilisateur qui presente la
+ *     cle ne relit pas le lot et ne le rejoue pas (defaut n° 3, Codex 06/12) ;
  *  6. concurrence : deux lots de cles differentes sur les memes boites, lances ensemble : un seul cree, l'autre refuse
  *     (detail existant) ; deux appels simultanes de meme cle : un seul lot, memes fiches ;
  *  7. delais : controle de 50 lignes sous 3 s, creation de 50 lignes sous 30 s.
@@ -252,9 +253,24 @@ function nettoyer(ids, avant) {
       + " (SELECT COUNT(*) FROM t_detail_creation_ligne g WHERE g.lot_id = l.id AND g.etat = 'CREE' AND g.lg_FAMILLE_DETAIL_ID IS NOT NULL)) FROM t_detail_creation_lot l WHERE cle = '" + cle1 + "'") === 'cree|1|6|6');
 
     /* ---- 5. idempotence ---- */
+    const lotsAvantAutre = lots() + 0;
     const rejoue = await api('POST', '../api/v1/details/createur/creer', { cle: cle1, lignes: propre });
     ok('5. Même clé rejouée : même lot, aucune fiche de plus', rejoue.success === true && rejoue.rejoue === true && rejoue.lot === cr.lot && traces(ids6).details === 6,
       rejoue.lot + ' / ' + cr.lot + ' / ' + traces(ids6).details);
+
+    const autre = await A.connecter(require('../outils/poste').LOGIN_SUPPORT);
+    let luAutre, rejoueAutre;
+    try {
+      luAutre = await autre.api('GET', '../api/v1/details/createur/lot/' + cle1);
+      rejoueAutre = await autre.api('POST', '../api/v1/details/createur/creer', { cle: cle1, lignes: propre });
+    } finally {
+      await autre.b.close();
+    }
+    ok('5. Défaut n° 3 : un autre utilisateur ne relit pas le lot par sa clé (ni lignes, ni fiches)',
+      luAutre.success === false && !luAutre.lignes && !luAutre.lot, JSON.stringify(luAutre).slice(0, 200));
+    ok('5. Défaut n° 3 : un autre utilisateur qui rejoue la clé : refus « déjà servi », aucun lot ni fiche de plus',
+      rejoueAutre.success === false && /déjà servi/.test(rejoueAutre.msg || '') && !rejoueAutre.lignes && traces(ids6).details === 6 && lots() === lotsAvantAutre,
+      JSON.stringify(rejoueAutre).slice(0, 200) + ' / lots ' + lots() + ' / ' + lotsAvantAutre);
 
     /* ---- 6. concurrence ---- */
     const duo = [B[8], B[9]].map((b, i) => ({ boiteId: b.id, contenance: 4 + i }));

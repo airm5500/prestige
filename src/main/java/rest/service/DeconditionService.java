@@ -27,6 +27,10 @@ public interface DeconditionService {
      */
     JSONObject deconditionner(DeconditionnementParamsDTO paramsDTO, TUser user) throws Exception;
 
-    /** Deconditionnement deja fait avec cette cle, relu en base ; null s'il n'existe pas. */
-    JSONObject operation(String cle);
+    /**
+     * Deconditionnement deja fait avec cette cle par CET utilisateur, sur son emplacement et (si detailId n'est pas
+     * null) pour ce detail, relu en base ; null sinon (defaut n° 3, Codex 06/12 : la cle seule rendait l'operation, et
+     * ses stocks, a toute session qui la presentait).
+     */
+    JSONObject operation(String cle, TUser user, String detailId);
 }

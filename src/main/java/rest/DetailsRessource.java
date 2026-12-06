@@ -398,11 +398,11 @@ public class DetailsRessource {
                     rest.service.impl.details.CreateurMassifDetail.entier(o, "stockBoiteVu"),
                     rest.service.impl.details.CreateurMassifDetail.entier(o, "stockDetailVu"));
         } catch (rest.service.impl.details.DeconditionnementRefuse e) {
-            JSONObject deja = deconditionService.operation(cle);
+            JSONObject deja = deconditionService.operation(cle, u, o.optString("detailId", null));
             r = deja != null ? deja.put("rejoue", true)
                     : new JSONObject().put("success", false).put("msg", e.getMessage());
         } catch (Exception e) {
-            JSONObject deja = deconditionService.operation(cle);
+            JSONObject deja = deconditionService.operation(cle, u, o.optString("detailId", null));
             if (deja != null) {
                 r = deja.put("rejoue", true);
             } else {
@@ -476,7 +476,7 @@ public class DetailsRessource {
         if (refus != null) {
             return refus;
         }
-        return Response.ok().entity(createurMassif.lot(cle).toString()).build();
+        return Response.ok().entity(createurMassif.lot(cle, Droits.utilisateur(servletRequest)).toString()).build();
     }
 
     private Response refusCreateur() {

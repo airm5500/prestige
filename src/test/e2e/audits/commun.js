@@ -218,12 +218,13 @@ function nettoyer() {
 }
 
 /* navigateur connecte avec le compte de test ; api() passe par la session de l'ecran */
-async function connecter() {
+/* login : compte a utiliser (par defaut le compte d'essai) ; une seconde session sert aux essais entre utilisateurs */
+async function connecter(login) {
   const b = await ENV_E2E.lancer(chromium);
   const p = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
   const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
   await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
-  await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
+  await p.fill('#str_login', login || ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
   await p.waitForURL('**/general/**', { timeout: 40000 });
   await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
   const api = (methode, url, corps, entetes) => p.evaluate(async ([m, u, c, h]) => {

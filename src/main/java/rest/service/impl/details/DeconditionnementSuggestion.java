@@ -40,7 +40,7 @@ public class DeconditionnementSuggestion {
         if (cle == null || !CLE.matcher(cle).matches()) {
             throw new DeconditionnementRefuse("Clé d'opération invalide.");
         }
-        JSONObject deja = deconditionService.operation(cle);
+        JSONObject deja = deconditionService.operation(cle, user, detailId);
         if (deja != null) {
             return deja.put("rejoue", true);
         }

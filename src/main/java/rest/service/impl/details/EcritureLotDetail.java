@@ -122,6 +122,13 @@ public class EcritureLotDetail {
     }
 
     /** Identifiant du lot cree avec cette cle, ou null. */
+    /** Vrai si le lot a ete cree par cet utilisateur. */
+    public boolean lotDe(long lotId, TUser user) {
+        List<?> r = em.createNativeQuery("SELECT 1 FROM t_detail_creation_lot WHERE id = ?1 AND lg_USER_ID = ?2")
+                .setParameter(1, lotId).setParameter(2, user == null ? "" : user.getLgUSERID()).getResultList();
+        return !r.isEmpty();
+    }
+
     public Long lotCree(String cle) {
         List<?> r = em.createNativeQuery("SELECT id FROM t_detail_creation_lot WHERE cle_succes = ?1")
                 .setParameter(1, cle).getResultList();

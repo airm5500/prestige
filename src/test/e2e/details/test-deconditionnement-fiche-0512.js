@@ -11,7 +11,9 @@
  *  5. D4, double clic sur « Enregistrer » : une seule operation ;
  *  6. D4, deux envois simultanes sur une boite qui n'en permet qu'un : un succes, un refus avec sa cause (jamais 500
  *     ni reponse vide), stock jamais negatif ;
- *  7. D4, meme cle envoyee deux fois : une seule operation, la seconde reponse rend la premiere (rejoue) ;
+ *  7. D4, meme cle envoyee deux fois : une seule operation, la seconde reponse rend la premiere (rejoue) ; la meme cle
+ *     presentee par un autre utilisateur (seconde session), puis par le meme pour un autre produit : refus en clair,
+ *     aucun stock rendu, rien d'ecrit (defaut n° 3, Codex 06/12 : la cle seule rendait l'operation et ses stocks) ;
  *  8. D3 (option 2, 05/12) : ecran « Suivi mouvement article », ligne et detail du jour, pour la boite et le detail de
  *     N (3 boites) et de R (2 boites) : « Qté.Décon » = variation reelle du stock en base (detail : unites, boite :
  *     boites) et stock de debut + entrees - sorties = stock de fin ; avant : le detail affichait des boites ;
@@ -224,6 +226,22 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     ec = D.ecarts(D.releve(R), D.attendu(R, av, 2, 'fiche'));
     ok('7. D4 : même clé envoyée deux fois : une seule opération, la seconde réponse rend la première (rejoue)', ec.length === 0 && js[0] && js[0].success === true && js[1] && js[1].success === true && js[1].rejoue === true
       && js[1].stockBoiteApres === js[0].stockBoiteApres && js[1].stockDetailApres === js[0].stockDetailApres, ec.join(' ; ') + ' / ' + rs[0].texte.slice(0, 100) + ' | ' + rs2[0].texte.slice(0, 100));
+
+    /* ---- 7 bis. la cle d'un autre : ni rejouee, ni lue (defaut n° 3) ---- */
+    const avR = D.releve(R), avW = D.releve(W);
+    const autre = await A.connecter(require('../outils/poste').LOGIN_SUPPORT);
+    let rAutre;
+    try {
+      rAutre = await autre.api('POST', '../api/v1/decondition/deconditionner', { produitId: R.d, quantity: 2, cle });
+    } finally {
+      await autre.b.close();
+    }
+    const rProduit = json((await poster([{ produitId: W.d, quantity: 1, cle }]))[0].texte);
+    const fuite = (r) => r && ['stockBoiteAvant', 'stockBoiteApres', 'stockDetailAvant', 'stockDetailApres', 'boiteId'].some((k) => k in r);
+    ok('7. Défaut n° 3 : la même clé présentée par un autre utilisateur : refus « déjà servi », aucun stock rendu, rien d\'écrit',
+      rAutre && rAutre.success === false && /déjà servi/.test(rAutre.msg || '') && !fuite(rAutre) && D.ecarts(D.releve(R), avR).length === 0, JSON.stringify(rAutre).slice(0, 300));
+    ok('7. Défaut n° 3 : la même clé pour un autre produit (même utilisateur) : refus « déjà servi », rien d\'écrit',
+      rProduit && rProduit.success === false && /déjà servi/.test(rProduit.msg || '') && !fuite(rProduit) && D.ecarts(D.releve(W), avW).length === 0, JSON.stringify(rProduit).slice(0, 300));
 
     /* ---- 8. D3 : rapprochement avec « Suivi mouvement article » (ecran = base = variation du stock) ---- */
     await C.ouvrirEcran(p, 'monitoringproduct');

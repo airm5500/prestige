@@ -64,7 +64,8 @@ public class CreateurMassifDetail {
         }
         Long deja = ecriture.lotCree(cle);
         if (deja != null) {
-            return lot(cle).put("rejoue", true);
+            /* defaut n° 3 (Codex 06/12) : le lot d'un autre utilisateur n'est ni rendu ni rejoue */
+            return ecriture.lotDe(deja, user) ? lot(cle, user).put("rejoue", true) : cleAutreUtilisateur(cle);
         }
         String refus = refusPanier(user, panier);
         if (refus != null) {
@@ -73,7 +74,7 @@ public class CreateurMassifDetail {
         List<Demande> demandes = demandes(panier);
         try {
             ecriture.creer(user, cle, demandes);
-            return lot(cle);
+            return lot(cle, user);
         } catch (LotDetailRefuse e) {
             List<LigneLotDetail> lignes = e.getLignes();
             int bloquante = e.getLigneEnEchec() > 0 ? e.getLigneEnEchec() : premiereBloquee(lignes);
@@ -88,8 +89,9 @@ public class CreateurMassifDetail {
             return enregistrerIssue(user, cle, statut, e.getMessage(), lignes);
         } catch (RuntimeException e) {
             // ex. : la cle de succes deja prise par un lot concurrent valide entre-temps
-            if (ecriture.lotCree(cle) != null) {
-                return lot(cle).put("rejoue", true);
+            Long concurrent = ecriture.lotCree(cle);
+            if (concurrent != null) {
+                return ecriture.lotDe(concurrent, user) ? lot(cle, user).put("rejoue", true) : cleAutreUtilisateur(cle);
             }
             LOG.log(Level.SEVERE, "creation en serie des details", e);
             List<LigneLotDetail> lignes = ecriture.controler(demandes, false);
@@ -104,11 +106,20 @@ public class CreateurMassifDetail {
         }
     }
 
-    /** Relecture d'un lot depuis l'historique : le dernier enregistre avec cette cle. */
-    public JSONObject lot(String cle) {
+    private static JSONObject cleAutreUtilisateur(String cle) {
+        return new JSONObject().put("success", false).put("cle", cle).put("msg",
+                "Cette clé de création a déjà servi à un autre utilisateur : aucune fiche n'a été créée.");
+    }
+
+    /**
+     * Relecture d'un lot depuis l'historique : le dernier enregistre avec cette cle PAR CET UTILISATEUR (defaut n° 3,
+     * Codex 06/12 : la cle seule rendait le lot d'un autre).
+     */
+    public JSONObject lot(String cle, TUser user) {
         List<?> lots = em.createNativeQuery("SELECT l.id, l.statut, l.nb_lignes, l.message, l.dt_CREATED, "
-                + "l.lg_USER_ID, l.lg_EMPLACEMENT_ID FROM t_detail_creation_lot l WHERE l.cle = ?1 "
-                + "ORDER BY (l.cle_succes IS NULL), l.id DESC LIMIT 1").setParameter(1, cle).getResultList();
+                + "l.lg_USER_ID, l.lg_EMPLACEMENT_ID FROM t_detail_creation_lot l WHERE l.cle = ?1 AND l.lg_USER_ID = ?2 "
+                + "ORDER BY (l.cle_succes IS NULL), l.id DESC LIMIT 1").setParameter(1, cle)
+                .setParameter(2, user == null ? "" : user.getLgUSERID()).getResultList();
         if (lots.isEmpty()) {
             return new JSONObject().put("success", false).put("msg", "Aucun lot pour cette clé.");
         }

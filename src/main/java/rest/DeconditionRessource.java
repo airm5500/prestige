@@ -71,13 +71,13 @@ public class DeconditionRessource {
         try {
             return service.deconditionner(params, tu);
         } catch (rest.service.impl.details.DeconditionnementRefuse e) {
-            JSONObject deja = service.operation(params.getCle());
+            JSONObject deja = service.operation(params.getCle(), tu, params.getProduitId());
             if (deja != null) {
                 return deja.put("rejoue", true);
             }
             return new JSONObject().put("success", false).put("msg", e.getMessage());
         } catch (Exception e) {
-            JSONObject deja = service.operation(params.getCle());
+            JSONObject deja = service.operation(params.getCle(), tu, params.getProduitId());
             if (deja != null) {
                 return deja.put("rejoue", true);
             }
