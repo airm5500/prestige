@@ -110,8 +110,13 @@ if ((CONSTATS.suspectes_non_corriges || []).length) {
   for (const k of CONSTATS.suspectes_non_corriges) { c += '| ' + md(k.point) + ' | ' + md(k.statut) + ' |\n'; }
   c += '\n';
 }
+if ((CONSTATS.contre_verification || []).length) {
+  c += '## Contre-verification par Codex\n\n| Point | Avis de Codex | Reconfirmation | Suite |\n|---|---|---|---|\n';
+  for (const k of CONSTATS.contre_verification) { c += '| ' + [k.point, k.avis, k.reconfirmation, k.suite].map(md).join(' | ') + ' |\n'; }
+  c += '\n';
+}
 if ((CONSTATS.tests_adaptes || []).length) {
-  c += '## Tests remis a jour (evolution voulue ou donnee d\'une copie reelle, pas un defaut de Prestige)\n\n| Test | Motif |\n|---|---|\n';
+  c +='## Tests remis a jour (evolution voulue ou donnee d\'une copie reelle, pas un defaut de Prestige)\n\n| Test | Motif |\n|---|---|\n';
   for (const k of CONSTATS.tests_adaptes) { c += '| ' + md(k.test) + ' | ' + md(k.motif) + ' |\n'; }
   c += '\n';
 }
@@ -178,6 +183,11 @@ if ((CONSTATS.corrections || []).length) {
 if ((CONSTATS.suspectes_non_corriges || []).length) {
   h += '<table><tr><th>Point suspecte, non corrige</th><th>Statut</th></tr>\n';
   for (const k of CONSTATS.suspectes_non_corriges) { h += '<tr><td>' + esc(k.point || '') + '</td><td>' + esc(k.statut || '') + '</td></tr>\n'; }
+  h += '</table>\n';
+}
+if ((CONSTATS.contre_verification || []).length) {
+  h += '<table><tr><th>Contre-verification Codex</th><th>Avis</th><th>Reconfirmation</th><th>Suite</th></tr>\n';
+  for (const k of CONSTATS.contre_verification) { h += '<tr>' + [k.point, k.avis, k.reconfirmation, k.suite].map((v) => '<td>' + esc(v || '') + '</td>').join('') + '</tr>\n'; }
   h += '</table>\n';
 }
 h += '<p class="petit">Detail de chaque cas, avec sa preuve : CAHIER_RECETTE.md. Rouge : echec critique (argent, stock, droits). '
