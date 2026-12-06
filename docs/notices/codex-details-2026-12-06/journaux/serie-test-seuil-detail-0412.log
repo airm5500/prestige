@@ -1,0 +1,20 @@
+PASS  Préparation : un détail actif jamais renseigné (seuil NULL), CIP unique  [32345110463006682|0000542D|14315145629198645281|0000542]
+PASS  1. Fiche de la boîte : pas de champ de seuil de suggestion  [{"id":"numberfield-1163-inputEl","valeur":0,"libelle":"Seuil sugg. détail","visible":false,"info":null}]
+PASS  1. Fiche du détail : champ « Seuil sugg. détail » visible, à 0, « 0 — Suggestion désactivée »  [{"id":"numberfield-1267-inputEl","valeur":0,"libelle":"Seuil sugg. détail","visible":true,"info":"0 — Suggestion désactivée"}]
+PASS  1. Enregistrer sans changer le seuil : la fiche jamais renseignée le reste, aucune trace  [NULL / 0]
+PASS  2. Pendant la saisie : « unités de détail (suggestion active) »  [{"id":"numberfield-1372-inputEl","valeur":20,"libelle":"Seuil sugg. détail","visible":true,"info":"unités de détail (suggestion active)"}]
+PASS  2. 20 tapé, « Enregistrer » : 20 en base  [20 {"ref":"32345110463006682","success":"1","errors_code":"1","errors":"Operation effectuée avec succes"}]
+PASS  2. Réouverture : 20 réaffiché  [{"id":"numberfield-1476-inputEl","valeur":20,"libelle":"Seuil sugg. détail","visible":true,"info":"unités de détail (suggestion active)"}]
+PASS  3. Liste des Produits détaillés : colonne « Seuil sugg. détail » = 20, visible à 1280×600 ; écran = API = base  [{"ecran":{"colonne":true,"texte":"20","visible":true},"api":20}]
+PASS  3. Historique de la fiche : une ligne « Seuil de suggestion détail : 0 — Suggestion désactivée → 20 » ; une seule trace en base  [["Seuil de suggestion détail : 0 — Suggestion désactivée → 20"] / 1]
+PASS  4. -1, 2.5, « dix », 100001 : refusés avec un message nommant le seuil, rien d'écrit  [[{"ref":"32345110463006682","success":"0","errors_code":"0","errors":"Seuil de suggestion détail : un nombre entier d'unités, sans signe ni décimale (0 désactive la suggestion)."},{"ref":"32345110463006682","success":"0","errors_code":"0","errors":"Seuil de suggestion détail : un nombre entier d'unités, sans signe ni décimale (0 désactive la suggestion)."},{"ref":"32345110463006682","success":"0","errors_code":"0","errors":"Seuil de suggestion détail : un nombre entier d'unités, sans signe ni dé]
+PASS  5. 0 tapé : « 0 — Suggestion désactivée »  [{"id":"numberfield-2017-inputEl","valeur":0,"libelle":"Seuil sugg. détail","visible":true,"info":"0 — Suggestion désactivée"}]
+PASS  5. Remis à 0 : 0 en base, « 0 — désactivée » dans la liste  [0 {"ecran":{"colonne":true,"texte":"0 — désactivée","visible":true},"api":0}]
+PASS  5. Historique : 0 → 20 puis 20 → 0 ; deux traces en base  [["Seuil de suggestion détail : 20 → 0 — Suggestion désactivée","Seuil de suggestion détail : 0 — Suggestion désactivée → 20"] / 2]
+PASS  Bilan : le reste de la fiche détail et la fiche boîte sont inchangés  [VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A DET|VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A DET|0000542D|1700|845|845||14521913259188915887|51217123167082947318|1|2|2|0|1|14315145629198645281|enable || VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A|VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A|0000542|8795|4296|4296||14521913259188915887|51217123167082947318|5|0|1|0|0|1||enable]
+PASS  Bilan : aucun stock ni mouvement pour la boîte et le détail (stocks, hmvtproduit, t_mouvement, snapshot, déconditionnement)  [14315145629198645281/1/0/0,32345110463006682/1/0/0 ; 87 ; 3 ; 3 ; 8 => 14315145629198645281/1/0/0,32345110463006682/1/0/0 ; 87 ; 3 ; 3 ; 8]
+PASS  Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-seuil-detail-0412\2026-12-06_02h44m13s
+PASS  Produit remis à l'identique (seuil NULL, reste de la fiche, traces du test retirées)  [NULL 0]
+
+17/17 OK

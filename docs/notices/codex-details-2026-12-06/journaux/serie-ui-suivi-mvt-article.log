@@ -1,0 +1,9 @@
+PASS  ecran suivi mouvement article ouvert
+PASS  produit trouve dans la grille principale
+   fiche ouverte sur : 3 HP KIT GEL/2 + CPR/4 KIT/14 DET
+PASS  fiche detail chargee (3 journees)  [[{"date":"19/08/2038","init":18,"vente":7,"decon":0,"stock":11},{"date":"20/08/2038","init":11,"vente":12,"decon":100,"stock":99},{"date":"21/08/2038","init":99]
+PASS  20/08 affiche Stock=99 (204 en base neutralise)  [{"date":"20/08/2038","init":11,"vente":12,"decon":100,"stock":99}]
+PASS  21/08 chaine coherente (init=99, stock=92)  [{"date":"21/08/2038","init":99,"vente":7,"decon":0,"stock":92}]
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\ui-suivi-mvt-article\2026-12-06_02h48m28s
+
+== 5/5 assertions OK

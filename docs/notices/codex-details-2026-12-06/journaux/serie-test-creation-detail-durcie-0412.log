@@ -1,0 +1,21 @@
+PASS  Préparation : état des deux boîtes relevé  [{"15111411553383810578":{"exist":"0","nb":"0"},"14112201643597512880":{"exist":"0","nb":"0"}}]
+PASS  0. Produit détail 0000542D : « Créer le détail » absent de la ligne (icône et menu)  [icône 0, menu ]
+PASS  0. Boîte sans détail : « Créer le détail » toujours proposé
+PASS  1. Contenance 1 : aucune requête de création, champ en erreur, fenêtre ouverte  [{"r1":null,"f1":{"ouverte":true,"paf":"3000","prix":"4500","valide":false,"erreur":"<ul class=\"x-list-plain\"><li role=\"alert\">La valeur minimum de ce champ doit être de 2</li></ul>"},"creations":[]}]
+PASS  1. Aucune fiche détail créée  []
+PASS  1. Message de l'écran affiché  [Veuillez renseignez les champs obligatoires]
+PASS  2. Prix d'achat affiché = partie entière de 3000 / 7 = 428 (l'arrondi donnerait 429)  [{"ouverte":true,"paf":"428","prix":"643","valide":true,"erreur":""}]
+PASS  2. « Enregistrer » crée le détail  [{"success":true}]
+PASS  2. Fiche en base = écran (CIP + D, prix d'achat 428, prix 643, quantité 1)  [0000104D|428|643|1]
+PASS  2. Boîte marquée, contenance 7
+PASS  2. Bilan : un code grossiste au prix d'achat détail, un stock à 0 sur l'emplacement 1, aucun mouvement  [1|0000104D|428 / 1|1|0]
+PASS  2. Liste des produits détaillés : CIP détail et contenance 7  [{"nomPD":"POUDRE CACAO BRUTE 400G DET","seuilPD":0,"stockPD":0,"contenance":7,"detailDesactive":false,"familleIdPP":"15111411553383810578","cipPD":"0000104D","familleIdPD":"4522813858006186","cipPP":"0000104","nomPP":"POUDRE CACAO BRUTE 400G","stockPP":0}]
+PASS  3. CIP 9999972D déjà utilisé : refus du serveur  [{"success":false,"message":"Le code 9999972D est déjà utilisé par un autre produit.","errors":"Le code 9999972D est déjà utilisé par un autre produit."}]
+PASS  3. Message affiché en clair  [Le code 9999972D est déjà utilisé par un autre produit.]
+PASS  3. Aucune fiche détail pour cette boîte, boîte inchangée
+PASS  Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-creation-detail-durcie-0412\2026-12-06_02h45m00s
+PASS  Nettoyage : indicateur du produit détail remis à NULL
+PASS  Nettoyage : boîtes remises à l'identique, fiches et code d'essai retirés
+
+18/18 OK

@@ -1,0 +1,24 @@
+PASS  1. 3 boîtes (contenance 8) : message « 3 boîte(s) → +24 » en 60 ms (plafond 5 s), fenêtre fermée  [Le produit a été détaillé : 3 boîte(s) → +24 unité(s).]
+PASS  1. Bilan : boîte −3, détail +24, 2 déconditionnements, hmvtproduit 06 / 05, mouvements du jour, journal, opération « fiche »  []
+PASS  2. D1 : 5 boîtes pour 2 en stock : refus « 2 disponible(s), 5 demandée(s) », jamais « détaillé »  [Stock de la boîte insuffisant : 2 disponible(s), 5 demandée(s). Rien n'a été déconditionné.]
+PASS  2. D1 : fenêtre restée ouverte, bouton actif (on peut corriger), rien d'écrit  []
+PASS  3. D2 : contenance de la boîte à 0 : refus « Contenance de la boîte invalide (0) », rien d'écrit (ni boîte sortie, ni trace)  [Contenance de la boîte invalide (0) : elle doit être supérieure à 1. Corrigez la fiche de la boîte. ]
+PASS  4. 0 boîte : refus « Nombre de boîtes invalide (0) », aucune trace  [Nombre de boîtes invalide (0) : il faut au moins une boîte. ]
+PASS  4. −2 boîtes : refus, la boîte ne reprend rien et le détail ne perd rien  [Nombre de boîtes invalide (-2) : il faut au moins une boîte. ]
+PASS  5. D4 : double clic sur « Enregistrer » : une seule opération (1 envoi(s))  [ / [{"statut":200,"texte":"{\"stockDetailAvant\":4,\"msg\":\"Déconditionnement effectué : 1 boîte(s) → +100 unité(s) ; stock boîte 31 → 30, stock détail 4 → 104.\",\"boiteId\":\"15211043219668177805\",\"stockDetailApres\":104,\"unites\":100,\"success\":true,\"contenance\":100,\"detailId\":\"2841788809009450\",\"stockBoiteAvant\":31,\"cle\":\"deco-mxb8rebm-izr23nfbhs\",\"boites\":1,\"stockBoiteApres\":30}"}]]
+PASS  6. D4 : deux envois simultanés de 12 boîtes pour 23 : un succès, un refus « insuffisant » (statuts 200/200)  [200 {"stockDetailAvant":0,"msg":"Déconditionnement effectué : 12 boîte(s) → +1200 unité(s) ; stock boîte 23 → 11, stock déta | 200 {"msg":"Stock de la boîte insuffisant : 11 disponible(s), 12 demandée(s). Rien n'a été déconditionné.","success":false}]
+PASS  6. Bilan : une seule opération, stock boîte 11, jamais négatif  []
+PASS  7. D4 : même clé envoyée deux fois : une seule opération, la seconde réponse rend la première (rejoue)  [ / {"stockDetailAvant":1,"msg":"Déconditionnement effectué : 2 boîte(s) → +100 unité(s) ; stock boîte 3 | {"msg":"Déconditionnement effectué : 2 boîte(s) → +100 unité(s) ; stock boîte 30 → 28, stock détail ]
+PASS  8. D3 : Suivi, ligne détail 9999857D : « Qté.Décon » = 24 (variation du stock en base 24, mouvements 24)  [{"rang":0,"entree":24,"sortie":0} base 24/24 avant test 0]
+PASS  8. D3 : Suivi, détail du jour détail 9999857D : « Qté.Décon » = base, début + entrées − sorties = fin = stock en base  [{"init":7,"fin":31,"inv":0,"fenetre":"window-1301","qtyEntree":0,"qtyAjust":0,"qtyDeconEntrant":24,"qtyAnnulation":0,"qtyRetourDepot":0,"qtyVente":0,"qtyRetour":0,"qtyPerime":0,"qtyAjustSortie":0,"qtyDecondSortant":0} base 24/24 stock 31]
+PASS  8. D3 : Suivi, ligne boîte 9999857 : « Qté.Décon » = 3 (variation du stock en base 3, mouvements 3)  [{"rang":0,"entree":0,"sortie":3} base 3/3 avant test 0]
+PASS  8. D3 : Suivi, détail du jour boîte 9999857 : « Qté.Décon » = base, début + entrées − sorties = fin = stock en base  [{"init":30,"fin":27,"inv":0,"fenetre":"window-1356","qtyEntree":0,"qtyAjust":0,"qtyDeconEntrant":0,"qtyAnnulation":0,"qtyRetourDepot":0,"qtyVente":0,"qtyRetour":0,"qtyPerime":0,"qtyAjustSortie":0,"qtyDecondSortant":3} base 3/3 stock 27]
+PASS  8. D3 : Suivi, ligne détail 9993460D : « Qté.Décon » = 100 (variation du stock en base 100, mouvements 100)  [{"rang":0,"entree":100,"sortie":0} base 100/100 avant test 0]
+PASS  8. D3 : Suivi, détail du jour détail 9993460D : « Qté.Décon » = base, début + entrées − sorties = fin = stock en base  [{"init":1,"fin":101,"inv":0,"fenetre":"window-1411","qtyEntree":0,"qtyAjust":0,"qtyDeconEntrant":100,"qtyAnnulation":0,"qtyRetourDepot":0,"qtyVente":0,"qtyRetour":0,"qtyPerime":0,"qtyAjustSortie":0,"qtyDecondSortant":0} base 100/100 stock 101]
+PASS  8. D3 : Suivi, ligne boîte 9993460 : « Qté.Décon » = 2 (variation du stock en base 2, mouvements 2)  [{"rang":0,"entree":0,"sortie":2} base 2/2 avant test 0]
+PASS  8. D3 : Suivi, détail du jour boîte 9993460 : « Qté.Décon » = base, début + entrées − sorties = fin = stock en base  [{"init":30,"fin":28,"inv":0,"fenetre":"window-1466","qtyEntree":0,"qtyAjust":0,"qtyDeconEntrant":0,"qtyAnnulation":0,"qtyRetourDepot":0,"qtyVente":0,"qtyRetour":0,"qtyPerime":0,"qtyAjustSortie":0,"qtyDecondSortant":2} base 2/2 stock 28]
+PASS  9. Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-deconditionnement-fiche-0512\2026-12-06_02h47m25s
+PASS  Nettoyage : fiches, stocks, mouvements du jour remis à l'identique, traces du test retirées
+
+21/21 OK

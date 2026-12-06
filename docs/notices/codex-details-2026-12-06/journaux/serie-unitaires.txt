@@ -1,0 +1,7 @@
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.129 s -- in rest.service.impl.details.CalculPrixDetailCoherenceTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.109 s -- in rest.service.impl.details.ControleDeconditionnementCoherenceTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.112 s -- in rest.service.impl.details.ControleLigneDetailCoherenceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.030 s -- in rest.service.impl.details.CreateurMassifDetailTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.078 s -- in rest.service.impl.details.SeuilDetailCoherenceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.058 s -- in rest.service.impl.details.SuggestionDeconditionnementCoherenceTest
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0

@@ -1,0 +1,25 @@
+PASS  1. A : icône sur la ligne, info-bulle « Déconditionner 2 boîtes → +10 u »  [{"etat":"A_DECONDITIONNER","proposees":2,"unites":10,"stockBoite":30,"stockDetail":2,"icone":true,"bulle":"Déconditionner 2 boîtes → +10 u"}]
+PASS  1. Premier clic : « 2 boîtes → +10 u ? » à la place de l'icône, dans l'écran ; aucun envoi, rien d'écrit  [{"texte":"2 boîtes → +10 u ?","dansEcran":true} 0]
+PASS  1. Second clic : bandeau « 2 boîtes → +10 u ; stock boîte 30 → 28, stock détail 2 → 12 » en 137 ms (plafond 5 s)  [✔ 0000542D VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A DET : 2 boîtes → +10 u ; stock boîte 30 → 28, stock détail 2 → 12.]
+PASS  1. Bilan : boîte −2, détail +10, 2 déconditionnements, hmvtproduit 06 / 05, mouvements du jour, journal, une opération « suggestion »  []
+PASS  1. Liste recalculée : A n'y est plus (stock 12 au-dessus du seuil 11)  [null]
+PASS  2. Historique : une ligne, 2 boîtes, contenance 5, boîte 30 → 28, détail 2 → 12 = base  [[{"date":"06/12/2026","codeCh":"0000542","nomCh":"VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A","codeDet":"0000542D","nomDet":"VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A DET","utilisateur":"Essai E2E","qteDet":2,"stockAvant":30,"stockApres":28,"stockAvantDet":2,"stockApresDet":12,"contenance":5,"qteDetailObtenue":10}]]
+PASS  2. Liste des produits détaillés : stock boîte 28, stock détail 12, contenance 5 = base = bandeau  [[{"cipPP":"0000542","nomPP":"VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A","cipPD":"0000542D","nomPD":"VIT K1 CHEPLAPH 10MG/1ML S INJ/BU 5A DET","familleIdPP":"14315145629198645281","familleIdPD":"32345110463006682","stockPP":28,"contenance":5,"stockPD":12,"detailDesactive":false,"seuilPD":11}]]
+PASS  3. B : boîtes insuffisantes, 4 nécessaires, 1 proposée, icône présente  [{"etat":"BOITES_INSUFFISANTES","proposees":1,"unites":10,"stockBoite":1,"stockDetail":0,"icone":true,"bulle":"Déconditionner 1 boîte → +10 u"}]
+PASS  3. B : 1 boîte → +10 u, bilan exact  [✔ 0000877D MAGINJECTABLE 0,8% INJ 10AMP/10ML DET : 1 boîte → +10 u ; stock boîte 1 → 0, stock détail 0 → 10. ]
+PASS  3. B : la ligne devient « aucune boîte disponible », sans icône  [{"etat":"AUCUNE_BOITE","proposees":0,"unites":0,"stockBoite":0,"stockDetail":10,"icone":false,"bulle":null}]
+PASS  4. S : stock de la boîte changé avant la confirmation : refus « Stock modifié depuis l'affichage (boîte 30 → 31 … »), rien d'écrit  [⛔ 0001277D VANCOMYCINE HIKMA 500 MG PDR SOL FL/10 DET : Stock modifié depuis l'affichage (boîte 30 → 31, détail 1 → 1) : rien n'a été déconditionné, la liste est recalculée. ]
+PASS  4. S : liste recalculée avec le nouveau stock (31)  [{"etat":"A_DECONDITIONNER","proposees":1,"unites":10,"stockBoite":31,"stockDetail":1,"icone":true,"bulle":"Déconditionner 1 boîte → +10 u"}]
+PASS  4. S : nouveau clic sur la ligne recalculée : 1 boîte déconditionnée, bilan exact  [✔ 0001277D VANCOMYCINE HIKMA 500 MG PDR SOL FL/10 DET : 1 boîte → +10 u ; stock boîte 31 → 30, stock détail 1 → 11. ]
+PASS  5. C : « aucune boîte disponible », sans icône  [{"etat":"AUCUNE_BOITE","proposees":0,"unites":0,"stockBoite":0,"stockDetail":0,"icone":false,"bulle":null}]
+PASS  5. Anomalies : aucune icône (0 ligne(s))  [{"lignes":0,"icones":0}]
+PASS  6. W : double clic sur l'icône : confirmation affichée, aucun envoi  [{"texte":"1 boîte → +10 u ?","dansEcran":true}]
+PASS  6. W : double clic sur la confirmation : une seule opération (1 envoi(s))  []
+PASS  7. Q : même clé, deux envois simultanés : une seule opération, les deux réponses la rendent (dont une « rejoue »)  [ / 200 {"msg":"Déconditionnement effectué : 1 boîte(s) → +4 unité(s) ; stock boîte 30 → 29, stock détail 0 → 4.","rej | 200 {"stockDetailAvant":0,"msg":"Déconditionnement effectué : 1 boîte(s) → +4 unité(s) ; stock boîte 30 → 29, stoc]
+PASS  7. Q : deux clés simultanées sur la même ligne : un succès, un refus « Stock modifié » (statuts 200/200), une seule opération  [ / 200 {"msg":"Stock modifié depuis l'affichage (boîte 29 → 28, détail 0 → 4) : rien n'a été déconditionné, la liste est recalculée.","success":fal | 200 {"stockDetailAvant":0,"msg":"Déconditionnement effectué : 1 boîte(s) → +4 unité(s) ; stock boîte 29 → 28, stock détail 0 → 4.","boiteId":"15]
+PASS  8. 1280×600 : colonne d'action visible, icônes dans l'écran, en-têtes entiers, sans défilement horizontal  [{"coupes":[],"action":true,"icones":1,"iconesDansEcran":true,"defileHorizontal":false}]
+PASS  8. Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-deconditionner-suggestion-0512\2026-12-06_02h48m04s
+PASS  Nettoyage : fiches, stocks, mouvements du jour remis à l'identique, traces du test retirées
+
+22/22 OK
