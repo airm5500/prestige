@@ -315,6 +315,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             listeners: {
                                 // Au début de l'édition
                                 beforeedit: function(editor, context) {
+                                    Me.retirerAlerteSeuil();
                                     var grid = Ext.getCmp('gridpanelInventaireID');
                                     // Retirer la classe de toutes les lignes
                                     var rows = grid.getView().getEl().query('.x-grid-row');
@@ -325,18 +326,20 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     // Ajouter la classe à la ligne en cours d'édition
                                     var row = context.row;
                                     Ext.fly(row).addCls('row-editing-active');
+                                    Ext.defer(Me.marquerLigneEnCours, 1, Me);
                                 },
 
                                 // Quand l'édition est annulée
                                 canceledit: function(editor, context) {
-                                    var row = context.row;
-                                    Ext.fly(row).removeCls('row-editing-active');
+                                    Me.retirerAlerteSeuil();
+                                    Ext.defer(Me.marquerLigneEnCours, 1, Me);
                                 },
 
                                 // Quand l'édition est validée
                                 edit: function(editor, context) {
-                                    var row = context.row;
-                                    Ext.fly(row).removeCls('row-editing-active');
+                                    /* retour du 05/12 : quand la saisie repart sur la meme ligne, la fin de
+                                     * l'ancienne arrive apres le debut de la nouvelle et effacait la marque */
+                                    Ext.defer(Me.marquerLigneEnCours, 1, Me);
 
                                     // Si vous voulez garder le style pendant la navigation, retirez la ligne ci-dessus
                                     // et utilisez plutôt cette approche :
@@ -477,6 +480,15 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
 
                                                 if (!position) return;
 
+                                                /* Echap sur le message d'alerte : retour a la saisie, chiffre
+                                                 * selectionne pour etre corrige (la saisie n'est pas abandonnee) */
+                                                if (e.getKey() === e.ESC && field.alerteSeuil) {
+                                                    Me.garderSaisie(field, 'cancelOnEsc');
+                                                    Me.retirerAlerteSeuil();
+                                                    field.selectText();
+                                                    return;
+                                                }
+
                                                 // Navigation standard avec les flèches
                                                 if (e.getKey() === e.UP) {
                                                     grid.getPlugin('inventaireEditor').startEdit(Number(position.row) - 1, Number(position.column));
@@ -602,24 +614,26 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                         });
                                                     };
 
-                                                    // Gestion alerte quantité
+                                                    /* Alerte de quantite (retour du 05/12) : plus de fenetre, dont le
+                                                     * bouton n'avait pas le curseur. La cellule reste en saisie et un
+                                                     * message sous elle donne le seuil ; une seconde Entree, posee
+                                                     * (pas un double appui reflexe), confirme ; Echap revient a la saisie. */
                                                     if (Number(int_NUMBER) > KEY_MAX_VALUE_INVENTAIRE) {
-                                                        Ext.MessageBox.show({
-                                                            title: 'Alerte Quantité',
-                                                            msg: 'Attention, quantité alerte atteinte. Voulez-vous continuer?',
-                                                            buttons: Ext.MessageBox.YESNO,
-                                                            icon: Ext.MessageBox.QUESTION,
-                                                            fn: function (btn) {
-                                                                if (btn === 'yes') {
-                                                                    ajaxUpdateAndNavigate();
-                                                                } else {
-                                                                    grid.getPlugin('inventaireEditor').startEdit(position.row, position.column);
-                                                                }
+                                                        var alerte = field.alerteSeuil;
+                                                        var memeAlerte = !!alerte && alerte.ligne === position.row && alerte.valeur === String(int_NUMBER);
+                                                        if (!memeAlerte || Date.now() - alerte.depuis < 400) {
+                                                            Me.garderSaisie(field, 'completeOnEnter');
+                                                            if (!memeAlerte) {
+                                                                Me.afficherAlerteSeuil(field, position.row, String(int_NUMBER));
                                                             }
-                                                        });
-                                                    } else {
-                                                        ajaxUpdateAndNavigate();
+                                                            return;
+                                                        }
                                                     }
+                                                    Me.retirerAlerteSeuil();
+                                                    /* l'editeur de cellule ferme la saisie 10 ms apres l'Entree ; une
+                                                     * reponse plus rapide ouvrait la ligne suivante avant, et cette
+                                                     * fermeture tardive refermait la nouvelle saisie (retour du 05/12) */
+                                                    Ext.defer(ajaxUpdateAndNavigate, 20);
                                                 }
 
                                                 // Navigation vers la recherche avec FLÈCHE HAUT sur le premier élément
@@ -665,6 +679,15 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                             return;
                                                         }
                                                     }
+                                                }
+                                            },
+                                            /* le message d'alerte ne survit ni a un clic ailleurs ni a un chiffre change */
+                                            blur: function () {
+                                                Me.retirerAlerteSeuil();
+                                            },
+                                            change: function (field, valeur) {
+                                                if (field.alerteSeuil && String(valeur) !== field.alerteSeuil.valeur) {
+                                                    Me.retirerAlerteSeuil();
                                                 }
                                             }
                                         }
@@ -1911,7 +1934,88 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         }
         return 0;
     },
-    
+
+    /* Alerte de quantite dans la cellule (retour du 05/12). La touche qui arrive (Entree ou Echap) ne doit pas fermer
+     * la saisie : l'editeur de cellule lit son reglage pendant le meme appui, juste apres ce champ ; on le coupe pour
+     * cet appui seulement. */
+    /* une seule ligne marquee : celle de la saisie ouverte, aucune sinon */
+    marquerLigneEnCours: function () {
+        var grid = Ext.getCmp('gridpanelInventaireID');
+        if (!grid || grid.isDestroyed || !grid.rendered) {
+            return;
+        }
+        var plugin = grid.getPlugin('inventaireEditor');
+        var vue = grid.getView();
+        var courante = plugin && plugin.editing && plugin.context ? vue.getNode(plugin.context.record) : null;
+        Ext.each(vue.getEl().query('.row-editing-active'), function (ligne) {
+            if (ligne !== courante) {
+                Ext.fly(ligne).removeCls('row-editing-active');
+            }
+        });
+        if (courante) {
+            Ext.fly(courante).addCls('row-editing-active');
+        }
+    },
+
+    garderSaisie: function (field, reglage) {
+        var editeur = field.ownerCt;
+        if (editeur && editeur[reglage]) {
+            editeur[reglage] = false;
+            setTimeout(function () {
+                editeur[reglage] = true;
+            }, 0);
+        }
+    },
+
+    afficherAlerteSeuil: function (field, ligne, valeur) {
+        var me = this;
+        me.retirerAlerteSeuil();
+        if (!Ext.get('inv-alerte-seuil-css')) {
+            Ext.util.CSS.createStyleSheet(
+                    /* plus fort que le champ actif turquoise (#panelID .x-form-field:not(#...):focus, deux identifiants) :
+                     * le :not(#inv-alerte) donne ici aussi deux identifiants, et la regle vient apres */
+                    '#gridpanelInventaireID .inv-alerte-seuil input.x-form-field:not(#inv-alerte),'
+                    + ' #gridpanelInventaireID .inv-alerte-seuil input.x-form-field:not(#inv-alerte):focus {'
+                    + ' border: 2px solid #e07000 !important; background: #ffb74d !important; color: #4a2300 !important; animation: none !important; }'
+                    + '.inv-alerte-seuil-msg { position: absolute; z-index: 30000; max-width: 460px; padding: 5px 9px;'
+                    + ' background: #fff4e5; border: 1px solid #e07000; border-radius: 4px; color: #7a3d00; font-size: 13px;'
+                    + ' font-weight: 600; box-shadow: 0 2px 6px rgba(0,0,0,.2); white-space: normal; }', 'inv-alerte-seuil-css');
+        }
+        field.alerteSeuil = {ligne: ligne, valeur: valeur, depuis: Date.now()};
+        field.addCls('inv-alerte-seuil');
+        var msg = Ext.getBody().createChild({
+            tag: 'div',
+            cls: 'inv-alerte-seuil-msg',
+            html: Ext.String.htmlEncode('Quantité ' + valeur + ' au-dessus du seuil d\'alerte (' + KEY_MAX_VALUE_INVENTAIRE
+                    + ') : Entrée pour confirmer, Échap pour corriger')
+        });
+        /* sous la cellule, ou au-dessus quand la ligne est en bas de l'ecran */
+        msg.alignTo(field.el, 'tr-br', [0, 3]);
+        if (msg.getY() + msg.getHeight() > Ext.Element.getViewportHeight()) {
+            msg.alignTo(field.el, 'br-tr', [0, -3]);
+        }
+        if (msg.getX() < 0) {
+            msg.setX(2);
+        }
+        me.alerteSeuil = {champ: field, msg: msg};
+        field.selectText();
+    },
+
+    retirerAlerteSeuil: function () {
+        var a = this.alerteSeuil;
+        if (!a) {
+            return;
+        }
+        this.alerteSeuil = null;
+        if (a.msg) {
+            a.msg.remove();
+        }
+        if (a.champ && !a.champ.isDestroyed) {
+            a.champ.alerteSeuil = null;
+            a.champ.removeCls('inv-alerte-seuil');
+        }
+    },
+
     // Ajouter cette méthode à la classe
         /* Retour du 05/12 : F2 recherche article, F3 liste des emplacements (zone geographique), F4 impression de la
          * liste des ecarts, F6 check emplacement (F3 et F4 servaient avant a la recherche et au check). Les touches
@@ -1968,6 +2072,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                     })]
             });
             me.on('destroy', function () {
+                me.retirerAlerteSeuil();
                 if (me.keyMap) {
                     me.keyMap.destroy();
                     me.keyMap = null;
