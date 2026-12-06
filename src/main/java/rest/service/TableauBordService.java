@@ -22,6 +22,12 @@ public interface TableauBordService {
     /** CA net TTC par mois d'une annee et de la precedente (meme requete que la courbe actuelle). */
     JSONObject evolution(int annee);
 
+    /**
+     * Meme calcul que {@link #evolution(int)}, limite aux ventes de {@code du} (inclus) a {@code au} (exclu) ; une
+     * borne nulle n'ajoute aucune limite. Les deux parties d'une coupure se somment au resultat entier.
+     */
+    JSONObject evolution(int annee, LocalDate du, LocalDate au);
+
     /** Valorisation rayon / reserve, et produits entres il y a plus d'un mois jamais vendus depuis. */
     JSONObject valorisation(String emplacementId);
 

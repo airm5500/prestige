@@ -218,7 +218,21 @@ public class TableauBordServiceImpl implements TableauBordService {
 
     @Override
     public JSONObject evolution(int annee) {
+        return evolution(annee, null, null);
+    }
+
+    @Override
+    public JSONObject evolution(int annee, LocalDate du, LocalDate au) {
         JSONObject o = new JSONObject().put("annee", annee);
+        /* bornes de l'ancienne requete (deux annees), resserrees par la coupure demandee */
+        LocalDate debut = LocalDate.of(annee - 1, 1, 1);
+        LocalDate fin = LocalDate.of(annee + 1, 1, 1);
+        if (du != null && du.isAfter(debut)) {
+            debut = du;
+        }
+        if (au != null && au.isBefore(fin)) {
+            fin = au;
+        }
         try {
             /*
              * getCaGrapheData, sur deux annees : la demandee et la precedente (comparaison N-1). Memes conditions que
@@ -230,7 +244,7 @@ public class TableauBordServiceImpl implements TableauBordService {
                             + " FROM t_preenregistrement p WHERE p.lg_TYPE_VENTE_ID <> '5' AND p.int_PRICE > 0"
                             + " AND p.str_STATUT = 'is_Closed'" + " AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED < ?2"
                             + " GROUP BY YEAR(p.dt_UPDATED), MONTH(p.dt_UPDATED)",
-                    ts(LocalDate.of(annee - 1, 1, 1)), ts(LocalDate.of(annee + 1, 1, 1)));
+                    ts(debut), ts(fin));
             long[] n0 = new long[12], n1 = new long[12];
             for (Object[] r : l) {
                 int y = (int) n(r[0]);

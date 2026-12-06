@@ -1235,3 +1235,50 @@ Défaut latent corrigé au passage : la remise d'un bon n'était pas remise à z
 déjà une remise reprenait celle du bon précédent. Par l'écran, une vente à 100 % n'a jamais de remise de vente (elle
 s'applique à la part client, nulle) et aucune facture des deux bases n'est touchée ; vérifié par
 `FactureTiersPayantRemiseCoherenceTest`, qui échoue avec l'ancienne logique.
+
+## Connexion : relevé du 06/12/2026 (domain1) et courbe de l'accueil
+
+**Relevé de l'utilisateur** (domain1, `laborex_v1_db`) : `/prestige/general/` 4,66 s d'attente, `ws_tree_menu.jsp`
+2,14 s, tableau de bord : tuiles 3,96 s, évolution 4,85 s, valorisation 2,26 s ; 83 requêtes, 21,6 Mo (7,2 Mo
+transférés), DOMContentLoaded 6,0 s, fin à 38,65 s.
+
+**Mesure** (`perf/mesure-connexion-0612.js`, vrai formulaire, domain10 sur la même base, machine calme) :
+
+| Après le clic | Juste après redémarrage (ancien) | Juste après déploiement (nouveau) | Cache serveur chaud |
+|---|---:|---:|---:|
+| Page construite (DOMContentLoaded) | 2,9 s | 1,8 s | 0,35 à 0,39 s |
+| Menu rempli | 4,0 s | 2,8 s | 0,56 à 0,62 s |
+| Dernière carte du tableau de bord reçue | 5,2 s | 4,1 s | 0,69 à 0,74 s |
+| `tableau-bord/evolution` (attente serveur) | 1,06 s | 1,19 s | 3 à 5 ms |
+| `ws_tree_menu.jsp` | 0,92 s | 0,87 s | 13 à 41 ms |
+
+Requêtes du tableau de bord sur la base seule : évolution (deux années) 0,8 s, ruptures 0,21 s, dormants 0,17 s,
+le reste sous 0,1 s. Les durées du relevé (4 à 5 s) sont celles du **premier passage** : serveur redémarré ou
+redéployé, base pas encore en mémoire (§ 7.4 et section du 05/11), toutes les cartes demandées en même temps. Sur
+domain1, les déploiements fréquents de la session principale et la charge du poste les allongent encore. Les 7,2 Mo
+transférés sont le paquet des scripts et les bibliothèques à cache vide ; à cache chaud, 50 ko.
+
+**Lenteur corrigée** : à chaque expiration de son cache court (3 minutes), la courbe « Évolution du chiffre
+d'affaires » de l'année en cours relisait deux années de ventes (0,8 s sur la copie ; 0,92 s mesurées par le vrai
+écran). Le premier utilisateur connecté après chaque expiration la payait. Les mois clos (janvier N-1 au mois en
+cours exclu) sont maintenant gardés en cache long, comme une année close ; seul le mois en cours est relu (26 ms
+sur la base). Même résultat : les deux parties sont disjointes et se somment. L'annulation d'une vente ne change pas
+les mois clos (la vente d'origine garde sa date, la contre-vente négative est exclue par `int_PRICE > 0`).
+« Actualiser » relit tout. Seule une retouche d'une vente close d'un mois passé sans changement de sa date
+apparaîtrait avec jusqu'à 6 h de retard, comme pour les années closes ; « Actualiser » la montre aussitôt.
+
+| 2e connexion, 3 min après (cache court expiré) | Ancien code | Nouveau |
+|---|---:|---:|
+| `tableau-bord/evolution` (attente serveur) | 923 ms | moins de 250 ms |
+
+**Pistes écartées** : un index couvrant pour la courbe (la table `t_preenregistrement` porte déjà 35 index, mis à
+jour à chaque vente) ; la précompilation des JSP au déploiement (allonge chaque déploiement pour gagner moins d'une
+seconde une fois).
+
+**Tests** : `TableauBordEvolutionCoherenceTest` (2 500 jeux tirés au hasard, graine fixe : courbe = calcul entier
+mois par mois, ventes à minuit pile et à 23:59:59 autour de la coupure, seul le mois en cours relu après 3 min,
+cache court respecté, « Actualiser » relit tout, changement de mois et d'année, année close sur l'ancien chemin,
+partie en échec non gardée) : 3/3, et 3 échecs sur l'ancienne logique ; `perf/test-evolution-connexion-0612.js`
+(rapprochement écran = base aux deux connexions et après « Actualiser », somme des mois = total de l'année, délai à
+la 2e connexion, carte entière à 1280×600, 1366×768 et 1920×1080) : 11/12 sur l'ancien code (délai 923 ms), 12/12
+sur le nouveau.

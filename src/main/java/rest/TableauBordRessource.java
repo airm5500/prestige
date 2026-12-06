@@ -36,6 +36,8 @@ public class TableauBordRessource {
     private static final long COURT = 60_000L;
     private static final long LONG = 6 * 3_600_000L;
     private static final Map<String, Object[]> CACHE = new ConcurrentHashMap<>();
+    /* horloge du cache et du « mois en cours » : remplacee par les tests (TableauBordEvolutionCoherenceTest) */
+    static java.time.Clock horloge = java.time.Clock.systemDefaultZone();
 
     @EJB
     private TableauBordService service;
@@ -65,17 +67,22 @@ public class TableauBordRessource {
     }
 
     private Response cache(String cle, long duree, boolean frais, Supplier<JSONObject> lecture) {
-        long maintenant = System.currentTimeMillis();
+        return Response.ok(corps(cle, duree, frais, lecture)).build();
+    }
+
+    /** Corps JSON tire du cache, ou lu puis garde s'il n'est pas en echec. */
+    private static String corps(String cle, long duree, boolean frais, Supplier<JSONObject> lecture) {
+        long maintenant = horloge.millis();
         Object[] e = CACHE.get(cle);
         if (!frais && e != null && (long) e[0] > maintenant) {
-            return Response.ok((String) e[1]).build();
+            return (String) e[1];
         }
         JSONObject o = lecture.get();
         String corps = o.put("success", !o.optBoolean("erreur", false)).toString();
         if (!o.optBoolean("erreur", false)) {
             CACHE.put(cle, new Object[] { maintenant + duree, corps });
         }
-        return Response.ok(corps).build();
+        return corps;
     }
 
     private String parametre(String cle, String defaut) {
@@ -121,9 +128,45 @@ public class TableauBordRessource {
         if (utilisateur() == null) {
             return deconnecte();
         }
-        int courante = LocalDate.now().getYear();
+        return Response.ok(evolutionCorps(annee, frais == 1)).build();
+    }
+
+    /** Corps de la courbe (separe de la reponse HTTP pour le test de coherence). */
+    String evolutionCorps(Integer annee, boolean frais) {
+        LocalDate aujourdhui = LocalDate.now(horloge);
+        int courante = aujourdhui.getYear();
         int a = annee == null || annee > courante || annee < courante - 2 ? courante : annee;
-        return cache("evolution|" + a, a < courante ? LONG : COURT * 3, frais == 1, () -> service.evolution(a));
+        if (a < courante) {
+            return corps("evolution|" + a, LONG, frais, () -> service.evolution(a));
+        }
+        /*
+         * Retour du 06/12 (connexion) : la courbe relisait deux annees de ventes toutes les 3 minutes (0,8 s sur la
+         * copie, 4,9 s releves a la connexion). Les mois clos (janvier N-1 au mois en cours exclu) sont gardes en cache
+         * long, comme une annee close ; seul le mois en cours est relu (26 ms). Meme resultat : les deux parties sont
+         * disjointes et se somment. « Actualiser » (frais=1) relit les deux.
+         */
+        LocalDate debutMois = aujourdhui.withDayOfMonth(1);
+        JSONObject clos = new JSONObject(corps("evolution-clos|" + a + "|" + debutMois, LONG, frais,
+                () -> service.evolution(a, null, debutMois)));
+        JSONObject mois = new JSONObject(corps("evolution-mois|" + a + "|" + debutMois, COURT * 3, frais,
+                () -> service.evolution(a, debutMois, null)));
+        return sommeEvolutions(a, clos, mois).toString();
+    }
+
+    /** Somme mois par mois de deux parties disjointes de la courbe ; en echec si l'une l'est. */
+    static JSONObject sommeEvolutions(int annee, JSONObject x, JSONObject y) {
+        JSONObject o = new JSONObject().put("annee", annee);
+        if (!x.optBoolean("success", false) || !y.optBoolean("success", false)) {
+            return o.put("erreur", true).put("success", false);
+        }
+        for (String cle : new String[] { "mois", "precedente" }) {
+            org.json.JSONArray s = new org.json.JSONArray();
+            for (int i = 0; i < 12; i++) {
+                s.put(x.getJSONArray(cle).getLong(i) + y.getJSONArray(cle).getLong(i));
+            }
+            o.put(cle, s);
+        }
+        return o.put("success", true);
     }
 
     @GET
