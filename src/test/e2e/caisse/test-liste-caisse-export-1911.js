@@ -10,12 +10,12 @@
  *  C. Visualiser la caisse, septembre 2026, type de reglement « Carte Bancaire » (filtre), 3 pages.
  * Pour chaque jeu, bouton « Exporter » > Excel puis > CSV :
  *  - export / ecran : chaque page de l'ecran parcourue a la souris ; chaque mouvement (type affiche, reference,
- *    operateur, client, date, heure, montant, detail des reglements de la ligne depliee) = sa ligne de l'export, dans
+ *    operateur, date, heure, montant, detail des reglements de la ligne depliee) = sa ligne de l'export, dans
  *    le meme ordre ; totaux par mode de reglement = barre du bas de l'ecran ;
  *  - Excel = CSV, cellule par cellule ; criteres rappeles dans l'Excel ;
  *  - export / base : memes mouvements que MvtTransaction (reference, montant), aucun perdu ni en double ;
  *  - delais sous plafond ; bilan : rien n'est ecrit en base ; aucune fenetre surgissante ni erreur JavaScript.
- * La colonne Client est nominative : elle est comparee sans jamais etre affichee.
+ * La colonne Client est nominative : elle n'est plus lue, ni a l'ecran ni dans l'export (decision du 06/12).
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -53,15 +53,20 @@ const entier = (t) => { const s = String(t || '').replace(/[^\d-]/g, ''); return
 const pairesEcran = (spans) => { const r = []; for (let k = 0; k + 1 < spans.length; k += 2) { r.push([esp(spans[k]), entier(spans[k + 1])]); } return r; };
 const pairesExport = (t) => String(t || '').split(' | ').filter((x) => x.trim()).map((x) => { const m = /^(.*) : (-?\d+)$/.exec(x); return m ? [esp(m[1]), Number(m[2])] : [esp(x), null]; });
 
+/* colonne Client (5e colonne des lignes « Mouvement ») : nominative, videe dans le lecteur avant de revenir au test
+   (decision de l'utilisateur du 06/12 : le test ne lit plus les noms des clients) */
+const SANS_CLIENT = `
+def sans_client(r):
+    return r[:4] + [''] + r[5:] if r and r[0] == 'Mouvement' and len(r) > 4 else r`;
 function lireExcel(f) {
-  return JSON.parse(execFileSync('python', ['-X', 'utf8', '-c', `import sys,json,openpyxl
+  return JSON.parse(execFileSync('python', ['-X', 'utf8', '-c', `import sys,json,openpyxl${SANS_CLIENT}
 ws=openpyxl.load_workbook(sys.argv[1]).active
-print(json.dumps([[('' if c is None else (str(int(c)) if isinstance(c,(int,float)) and c==int(c) else str(c))) for c in r] for r in ws.iter_rows(values_only=True)]))`, f], { encoding: 'utf8', maxBuffer: 1 << 26 }));
+print(json.dumps([sans_client([('' if c is None else (str(int(c)) if isinstance(c,(int,float)) and c==int(c) else str(c))) for c in r]) for r in ws.iter_rows(values_only=True)]))`, f], { encoding: 'utf8', maxBuffer: 1 << 26 }));
 }
 function lireCsv(f) {
-  return JSON.parse(execFileSync('python', ['-X', 'utf8', '-c', `import sys,json,csv
+  return JSON.parse(execFileSync('python', ['-X', 'utf8', '-c', `import sys,json,csv${SANS_CLIENT}
 with open(sys.argv[1], encoding='utf-8-sig', newline='') as h:
-    print(json.dumps([r for r in csv.reader(h, delimiter=';')]))`, f], { encoding: 'utf8', maxBuffer: 1 << 26 }));
+    print(json.dumps([sans_client(r) for r in csv.reader(h, delimiter=';')]))`, f], { encoding: 'utf8', maxBuffer: 1 << 26 }));
 }
 
 (async () => {
@@ -104,7 +109,7 @@ with open(sys.argv[1], encoding='utf-8-sig', newline='') as h:
         const page = await p.evaluate((g) => { const x = Ext.ComponentQuery.query(g)[0]; const v = x.getView();
           const cols = x.columns.filter((c) => !c.hidden && c.dataIndex).map((c) => c.dataIndex);
           return x.getStore().getRange().map((r, i) => { const n = v.getNode(i); const cells = [...n.querySelectorAll('td.x-grid-cell')].filter((td) => td.offsetParent !== null || true);
-            const valeurs = {}; x.columns.filter((c) => !c.hidden && c.dataIndex).forEach((c) => { const td = n.querySelector('td.x-grid-cell-' + c.getItemId() + ', td.x-grid-cell-' + c.id); valeurs[c.dataIndex] = td ? td.innerText.trim() : null; });
+            const valeurs = {}; x.columns.filter((c) => !c.hidden && c.dataIndex && c.dataIndex !== 'client').forEach((c) => { const td = n.querySelector('td.x-grid-cell-' + c.getItemId() + ', td.x-grid-cell-' + c.id); valeurs[c.dataIndex] = td ? td.innerText.trim() : null; });
             let corps = n.nextElementSibling;
             if (!(corps && /rowbody/.test(corps.className))) { corps = n.querySelector('.x-grid-rowbody'); }
             /* ligne depliee : un span pour le mode, un span pour le montant, par reglement */
@@ -152,19 +157,19 @@ with open(sys.argv[1], encoding='utf-8-sig', newline='') as h:
         }
         const mvts = lignes.filter((r) => r[0] === 'Mouvement');
         const tot = lignes.filter((r) => r[0] === 'Total').map((r) => [r[1], entier(r[7])]);
-        /* export / ecran, ligne par ligne (client compare sans etre affiche) */
+        /* export / ecran, ligne par ligne (colonne Client exclue) */
         let ecart = '';
         if (mvts.length !== (j.premierePage ? totalEcran : ecran.length)) { ecart = mvts.length + ' lignes exportées / ' + ecran.length + ' à l\'écran'; }
         for (let i = 0; !ecart && i < ecran.length; i++) {
           const s = ecran[i].valeurs, x = mvts[i];
           const champs = [['type', s.typeMouvement, x[1]], ['référence', s.reference, x[2]], ['opérateur', s.operateur, x[3]], ['date', s.taskDate, x[5]], ['heure', s.taskHeure, x[6]]];
           for (const [nom, a, bb] of champs) { if (esp(a) !== esp(bb)) { ecart = 'ligne ' + (i + 1) + ' ' + nom + ' : écran « ' + a + ' » / export « ' + bb + ' »'; break; } }
-          /* l'ecran (HTML) ramene les espaces multiples a un seul : comparaison a espaces normalises */
-          if (!ecart && esp(s.client) !== esp(x[4])) { ecart = 'ligne ' + (i + 1) + ' : client différent (non affiché ; longueurs ' + esp(s.client).length + ' / ' + esp(x[4]).length + ')'; }
+          /* colonne Client non lue (decision du 06/12) : ni a l'ecran ni dans l'export */
+          if (!ecart && (s.client !== undefined || x[4] !== '')) { ecart = 'ligne ' + (i + 1) + ' : la colonne Client a ete lue'; }
           if (!ecart && entier(s.montant) !== entier(x[7])) { ecart = 'ligne ' + (i + 1) + ' montant : ' + s.montant + ' / ' + x[7]; }
           if (!ecart && JSON.stringify(pairesEcran(ecran[i].detail)) !== JSON.stringify(pairesExport(x[8]))) { ecart = 'ligne ' + (i + 1) + ' règlements : ' + JSON.stringify(pairesEcran(ecran[i].detail)) + ' / ' + JSON.stringify(pairesExport(x[8])); }
         }
-        ok(ici + ' : rapprochement export / écran' + (j.premierePage ? ' (première page)' : '') + ', mouvement par mouvement, dans l\'ordre (type, référence, opérateur, client, date, heure, montant, règlements)', !ecart, ecart);
+        ok(ici + ' : rapprochement export / écran' + (j.premierePage ? ' (première page)' : '') + ', mouvement par mouvement, dans l\'ordre (type, référence, opérateur, date, heure, montant, règlements ; colonne Client non lue)', !ecart, ecart);
         ok(ici + ' : totaux par mode de règlement = barre du bas de l\'écran', JSON.stringify(tot) === JSON.stringify(totauxEcran) && tot.length > 0, JSON.stringify(tot) + ' / ' + JSON.stringify(totauxEcran));
         const exp = mvts.map((r) => r[2] + '#' + entier(r[7])).sort();
         ok(ici + ' : rapprochement export / base (référence, montant), aucun mouvement perdu ni en double', JSON.stringify(exp) === JSON.stringify(base),
