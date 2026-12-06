@@ -73,7 +73,11 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
             'balancesalecahs #modesExporter': {click: this.exporterModes},
             // onglet Suivi panier moyen (plan du 29/11, point 2)
             'balancesalecahs #rechercherPanier': {click: this.chargerPanier},
-            'balancesalecahs #typePeriodePanier': {select: this.chargerPanier}
+            'balancesalecahs #typePeriodePanier': {select: this.chargerPanier},
+            'balancesalecahs #panierImprimer': {click: this.imprimerPanier},
+            'balancesalecahs #panierExporter': {click: this.exporterPanier},
+            'balancesalecahs #panierAxeFamille': {toggle: this.basculerAxePanier},
+            'balancesalecahs #panierAxeEmplacement': {toggle: this.basculerAxePanier}
         });
     },
 
@@ -327,36 +331,101 @@ Ext.define('testextjs.controller.BalanceVenteCtr', {
             periodes.getStore().loadData(lignes);
             if (!lignes.length) {
                 vue.ensemblePanier = {};
+                ecran.etenduePanier = null;
                 familles.getStore().loadData([]);
                 return;
             }
-            onglet.setLoading('Recherche en cours...');
-            Ext.Ajax.request({
-                url: '../api/v1/balance/balancesalecash/panier',
-                method: 'GET',
-                params: {dtStart: lignes[0].debut, dtEnd: lignes[lignes.length - 1].fin},
-                timeout: 600000,
-                callback: function () {
-                    if (!onglet.isDestroyed) {
-                        onglet.setLoading(false);
-                    }
-                },
-                success: function (reponse) {
-                    if (onglet.isDestroyed || ecran.appelPanier !== appel) {
-                        return;
-                    }
-                    const r = Ext.JSON.decode(reponse.responseText, true) || {};
-                    vue.ensemblePanier = r.ensemble || {};
-                    familles.getStore().loadData(r.data || []);
-                    periodes.getView().refresh();
-                },
-                failure: function () {
-                    if (!onglet.isDestroyed) {
-                        Ext.MessageBox.alert('Erreur', 'Le panier moyen par famille n&rsquo;a pas pu &ecirc;tre calcul&eacute;.');
-                    }
-                }
-            });
+            ecran.etenduePanier = {dtStart: lignes[0].debut, dtEnd: lignes[lignes.length - 1].fin};
+            me.chargerGroupesPanier(ecran, appel);
         });
+    },
+
+    /** Retour du 06/12/2026 : « Famille » ou « Emplacement », selon l'interrupteur de la grille du bas. */
+    axePanier: function (ecran) {
+        const b = ecran.down('#panierAxeEmplacement');
+        return b && b.pressed ? 'EMPLACEMENT' : 'FAMILLE';
+    },
+
+    /** La grille du bas (familles ou emplacements) sur l'etendue des periodes deja lues ; les periodes ne changent pas. */
+    chargerGroupesPanier: function (ecran, appel) {
+        const me = this;
+        const onglet = ecran.down('#ongletPanierBalance');
+        const periodes = ecran.down('#grillePanierPeriodes');
+        const familles = ecran.down('#grillePanierFamilles');
+        const axe = me.axePanier(ecran);
+        const parEmplacement = axe === 'EMPLACEMENT';
+        familles.setTitle(parEmplacement ? 'Panier moyen par emplacement' : 'Panier moyen par famille');
+        const colonne = familles.down('#panierColonneGroupe');
+        if (colonne) {
+            colonne.setText(parEmplacement ? 'Emplacement' : 'Famille');
+        }
+        const resume = familles.down('#panierFamillesResume');
+        if (resume) {
+            resume.setText(parEmplacement
+                    ? 'Une vente qui porte plusieurs emplacements compte dans chacun ; l&rsquo;ensemble compte chaque vente une fois (balance de la p&eacute;riode).'
+                    : 'Une vente qui porte plusieurs familles compte dans chacune ; l&rsquo;ensemble compte chaque vente une fois (balance de la p&eacute;riode).');
+        }
+        if (!ecran.etenduePanier) {
+            return;
+        }
+        onglet.setLoading('Recherche en cours...');
+        Ext.Ajax.request({
+            url: '../api/v1/balance/balancesalecash/panier',
+            method: 'GET',
+            params: Ext.apply({axe: axe}, ecran.etenduePanier),
+            timeout: 600000,
+            callback: function () {
+                if (!onglet.isDestroyed) {
+                    onglet.setLoading(false);
+                }
+            },
+            success: function (reponse) {
+                if (onglet.isDestroyed || ecran.appelPanier !== appel || me.axePanier(ecran) !== axe) {
+                    return;
+                }
+                const r = Ext.JSON.decode(reponse.responseText, true) || {};
+                ecran.ensemblePanier = r.ensemble || {};
+                familles.getStore().loadData(r.data || []);
+                periodes.getView().refresh();
+                familles.getView().refresh();
+            },
+            failure: function () {
+                if (!onglet.isDestroyed) {
+                    Ext.MessageBox.alert('Erreur', 'Le panier moyen par ' + (parEmplacement ? 'emplacement' : 'famille')
+                            + ' n&rsquo;a pas pu &ecirc;tre calcul&eacute;.');
+                }
+            }
+        });
+    },
+
+    basculerAxePanier: function (bouton, presse) {
+        if (!presse) {
+            return;
+        }
+        const ecran = this.getBalancesalecahs();
+        if (ecran) {
+            this.chargerGroupesPanier(ecran, ecran.appelPanier);
+        }
+    },
+
+    paramsPanier: function () {
+        const params = this.criteres('Panier');
+        const ecran = this.getBalancesalecahs();
+        return params && ecran ? Ext.apply(params, {axe: this.axePanier(ecran)}) : null;
+    },
+
+    imprimerPanier: function () {
+        const params = this.paramsPanier();
+        if (params) {
+            window.open('../api/v1/balance/balancesalecash/panier/pdf?' + Ext.Object.toQueryString(params));
+        }
+    },
+
+    exporterPanier: function () {
+        const params = this.paramsPanier();
+        if (params) {
+            window.open('../api/v1/balance/balancesalecash/panier/excel?' + Ext.Object.toQueryString(params));
+        }
     },
 
     /* ------------------------------------------------------------------ onglet Analyse comparative */

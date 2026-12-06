@@ -887,7 +887,17 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
             xtype: 'panel',
             layout: {type: 'vbox', align: 'stretch'},
             border: false,
-            dockedItems: [me.barreRecherche('Panier', true)],
+            /* retour du 06/12/2026 : impression et export du panier moyen (par periode, puis par famille ou par
+               emplacement selon l'interrupteur de la grille du bas) */
+            dockedItems: [me.barreRecherche('Panier', true, ['->', {
+                        text: 'Imprimer', itemId: 'panierImprimer',
+                        tooltip: 'Imprimer le panier moyen par p&eacute;riode et par famille ou emplacement (PDF)',
+                        iconCls: 'printable'
+                    }, {
+                        text: 'Exporter', itemId: 'panierExporter',
+                        tooltip: 'Exporter le panier moyen au format Excel',
+                        iconCls: 'export_excel_icon'
+                    }])],
             items: [{
                     xtype: 'gridpanel',
                     itemId: 'grillePanierPeriodes',
@@ -952,6 +962,15 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                             xtype: 'toolbar',
                             dock: 'top',
                             items: [{
+                                    /* retour du 06/12/2026 : interrupteur Famille / Emplacement */
+                                    xtype: 'button', itemId: 'panierAxeFamille', text: 'Famille', axe: 'FAMILLE',
+                                    toggleGroup: 'panierAxe', allowDepress: false, pressed: true,
+                                    tooltip: 'Panier moyen par famille d&rsquo;article'
+                                }, {
+                                    xtype: 'button', itemId: 'panierAxeEmplacement', text: 'Emplacement',
+                                    axe: 'EMPLACEMENT', toggleGroup: 'panierAxe', allowDepress: false, margin: '0 8 0 0',
+                                    tooltip: 'Panier moyen par emplacement (zone de rangement des articles)'
+                                }, {
                                     xtype: 'tbtext',
                                     itemId: 'panierFamillesResume',
                                     text: 'Une vente qui porte plusieurs familles compte dans chacune ; l&rsquo;ensemble '
@@ -962,7 +981,7 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                         {header: 'Code', dataIndex: 'code', width: 80, summaryRenderer: function () {
                                 return '<b>ENSEMBLE</b>';
                             }},
-                        {header: 'Famille', dataIndex: 'libelle', flex: 1, minWidth: 140},
+                        {header: 'Famille', itemId: 'panierColonneGroupe', dataIndex: 'libelle', flex: 1, minWidth: 140},
                         {header: 'Ventes', dataIndex: 'nbreVente', flex: 0.5, align: 'right', renderer: entier,
                             summaryType: 'count', summaryRenderer: ensemble('nbreVente')},
                         {header: 'Part des ventes', dataIndex: 'partVentes', flex: 0.6, align: 'right',

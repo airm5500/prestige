@@ -353,7 +353,7 @@ public class BalanceVenteRessource {
     @GET
     @Path("/balancesalecash/panier")
     public Response panierParFamille(@QueryParam(value = "dtStart") String dtStart,
-            @QueryParam(value = "dtEnd") String dtEnd) {
+            @QueryParam(value = "dtEnd") String dtEnd, @QueryParam(value = "axe") String axe) {
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
         if (tu == null) {
@@ -364,9 +364,177 @@ public class BalanceVenteRessource {
         if (debut == null || fin == null || fin.isBefore(debut)) {
             return Response.ok().entity(ResultFactory.getFailResult("Période invalide")).build();
         }
-        String emplacement = tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
-        return Response.ok().entity(balanceService.panierParFamille(BalanceParamsDTO.builder().dtStart(debut.toString())
-                .dtEnd(fin.toString()).emplacementId(emplacement).build()).toString()).build();
+        return Response.ok().entity(panierGroupes(tu, debut, fin, axe).toString()).build();
+    }
+
+    /* retour du 06/12/2026 : interrupteur Famille / Emplacement de l'onglet « Suivi panier moyen » */
+    private static boolean parEmplacement(String axe) {
+        return "EMPLACEMENT".equalsIgnoreCase(axe);
+    }
+
+    private JSONObject panierGroupes(TUser tu, java.time.LocalDate debut, java.time.LocalDate fin, String axe) {
+        BalanceParamsDTO p = BalanceParamsDTO.builder().dtStart(debut.toString()).dtEnd(fin.toString())
+                .emplacementId(tu.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).build();
+        return parEmplacement(axe) ? balanceService.panierParEmplacement(p) : balanceService.panierParFamille(p);
+    }
+
+    /**
+     * Retour du 06/12/2026 : le panier moyen de l'onglet, pour l'export et l'impression : les periodes (meme analyse
+     * que l'ecran) et les familles ou les emplacements sur toute l'etendue de ces periodes. Null si rien a lire.
+     */
+    private JSONObject panierComplet(TUser tu, String typePeriode, String dtStart, String dtEnd, String axe) {
+        JSONObject analyse = new JSONObject(String.valueOf(analyseBalance(typePeriode, dtStart, dtEnd).getEntity()));
+        JSONArray lignes = analyse.optJSONArray("data");
+        if (!analyse.optBoolean("success") || lignes == null || lignes.length() == 0) {
+            return null;
+        }
+        java.time.LocalDate debut = dateOuNull(lignes.getJSONObject(0).optString("debut"));
+        java.time.LocalDate fin = dateOuNull(lignes.getJSONObject(lignes.length() - 1).optString("fin"));
+        if (debut == null || fin == null) {
+            return null;
+        }
+        return new JSONObject().put("periodes", lignes).put("groupes", panierGroupes(tu, debut, fin, axe))
+                .put("libellePeriode", libellePeriode(typePeriode, lignes));
+    }
+
+    private static String entier(long v) {
+        return String.format(java.util.Locale.FRANCE, "%,d", v).replace('\u202f', ' ').replace('\u00a0', ' ');
+    }
+
+    /** Lignes du tableau des periodes, puis ENSEMBLE (celui de la balance de toute l'etendue). */
+    private static java.util.List<String[]> lignesPeriodes(JSONObject c) {
+        java.util.List<String[]> l = new java.util.ArrayList<>();
+        JSONArray p = c.getJSONArray("periodes");
+        for (int i = 0; i < p.length(); i++) {
+            JSONObject o = p.getJSONObject(i);
+            l.add(new String[] { o.optString("libelle") + (o.optBoolean("enCours") ? " (en cours)" : ""),
+                    entier(o.optLong("nbreVente")), entier(o.optLong("montantTTC")),
+                    entier(o.optLong("panierMoyen")) });
+        }
+        JSONObject e = c.getJSONObject("groupes").optJSONObject("ensemble");
+        l.add(new String[] { "ENSEMBLE", entier(e == null ? 0 : e.optLong("nbreVente")),
+                entier(e == null ? 0 : e.optLong("montantTTC")), entier(e == null ? 0 : e.optLong("panierMoyen")) });
+        return l;
+    }
+
+    /** Lignes du tableau des familles (ou emplacements), puis ENSEMBLE. */
+    private static java.util.List<String[]> lignesGroupes(JSONObject c) {
+        java.util.List<String[]> l = new java.util.ArrayList<>();
+        JSONObject g = c.getJSONObject("groupes");
+        JSONArray d = g.optJSONArray("data");
+        for (int i = 0; d != null && i < d.length(); i++) {
+            JSONObject o = d.getJSONObject(i);
+            l.add(new String[] { o.optString("code"), o.optString("libelle"), entier(o.optLong("nbreVente")),
+                    String.format(java.util.Locale.FRANCE, "%.1f %%", o.optDouble("partVentes")),
+                    entier(o.optLong("montantTTC")), entier(o.optLong("panierMoyen")) });
+        }
+        JSONObject e = g.optJSONObject("ensemble");
+        l.add(new String[] { "", "ENSEMBLE", entier(e == null ? 0 : e.optLong("nbreVente")), "",
+                entier(e == null ? 0 : e.optLong("montantTTC")), entier(e == null ? 0 : e.optLong("panierMoyen")) });
+        return l;
+    }
+
+    /**
+     * Retour du 06/12/2026 : impression du panier moyen (PDF en flux dans l'onglet ouvert par le clic) : par periode,
+     * puis par famille ou par emplacement (selon l'interrupteur), chaque tableau avec sa ligne ENSEMBLE.
+     */
+    @GET
+    @Path("/balancesalecash/panier/pdf")
+    @Produces("application/pdf")
+    public Response imprimerPanier(@QueryParam(value = "typePeriode") String typePeriode,
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "axe") String axe) {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe);
+        if (c == null) {
+            return Response.ok(
+                    "<html><head><meta charset=\"UTF-8\"></head><body style=\"font-family:Arial,sans-serif;"
+                            + "padding:30px;\"><h3>Aucune vente sur la période choisie.</h3></body></html>",
+                    "text/html;charset=UTF-8").build();
+        }
+        String groupe = parEmplacement(axe) ? "Emplacement" : "Famille";
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        java.util.Map<String, Object> off = reportUtil.officineData(tu);
+        e.officine = off.get("P_H_INSTITUTION") == null ? "" : String.valueOf(off.get("P_H_INSTITUTION"));
+        e.titre = "SUIVI DU PANIER MOYEN";
+        e.sousTitre = "Période : " + c.optString("libellePeriode");
+        e.imprimePar = (String.valueOf(tu.getStrFIRSTNAME()) + " " + String.valueOf(tu.getStrLASTNAME())).trim();
+        rest.report.pdf.TableauPdf.Section s1 = new rest.report.pdf.TableauPdf.Section();
+        s1.titre = "Panier moyen par période";
+        s1.entetes = new String[] { "Période", "Ventes", "Brut TTC", "Panier moyen" };
+        s1.droite = new boolean[] { false, true, true, true };
+        s1.lignes = lignesPeriodes(c);
+        rest.report.pdf.TableauPdf.Section s2 = new rest.report.pdf.TableauPdf.Section();
+        s2.titre = "Panier moyen par " + groupe.toLowerCase(java.util.Locale.FRANCE)
+                + " (une vente qui porte plusieurs " + (parEmplacement(axe) ? "emplacements" : "familles")
+                + " compte dans chacun ; l'ensemble compte chaque vente une fois)";
+        s2.entetes = new String[] { "Code", groupe, "Ventes", "Part des ventes", "Brut TTC", "Panier moyen" };
+        s2.largeurs = new float[] { 10f, 36f, 12f, 12f, 15f, 15f };
+        s2.droite = new boolean[] { false, false, true, true, true, true };
+        s2.lignes = lignesGroupes(c);
+        return Response
+                .ok(rest.report.pdf.TableauPdf.genererSections(e, java.util.Arrays.asList(s1, s2)), "application/pdf")
+                .header("Content-Disposition", "inline; filename=panier_moyen_"
+                        + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd_MM_yyyy_H_mm_ss")) + ".pdf")
+                .build();
+    }
+
+    /**
+     * Retour du 06/12/2026 : export Excel du panier moyen : une feuille, les periodes puis les familles (ou
+     * emplacements), chaque partie avec sa ligne ENSEMBLE ; la colonne « Tableau » dit a quelle partie la ligne
+     * appartient.
+     */
+    @GET
+    @Path("/balancesalecash/panier/excel")
+    @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public Response exporterPanier(@QueryParam(value = "typePeriode") String typePeriode,
+            @QueryParam(value = "dtStart") String dtStart, @QueryParam(value = "dtEnd") String dtEnd,
+            @QueryParam(value = "axe") String axe) throws java.io.IOException {
+        TUser tu = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        JSONObject c = panierComplet(tu, typePeriode, dtStart, dtEnd, axe);
+        java.util.List<Object[]> lignes = new java.util.ArrayList<>();
+        String groupe = parEmplacement(axe) ? "Emplacement" : "Famille";
+        if (c != null) {
+            JSONArray p = c.getJSONArray("periodes");
+            for (int i = 0; i < p.length(); i++) {
+                JSONObject o = p.getJSONObject(i);
+                lignes.add(new Object[] { "Période", "",
+                        o.optString("libelle") + (o.optBoolean("enCours") ? " (en cours)" : ""), o.optLong("nbreVente"),
+                        null, o.optLong("montantTTC"), o.optLong("panierMoyen") });
+            }
+            JSONObject g = c.getJSONObject("groupes");
+            JSONObject e = g.optJSONObject("ensemble");
+            Object[] ensemble = { "Période", "", "ENSEMBLE", e == null ? 0L : e.optLong("nbreVente"), null,
+                    e == null ? 0L : e.optLong("montantTTC"), e == null ? 0L : e.optLong("panierMoyen") };
+            lignes.add(ensemble);
+            JSONArray d = g.optJSONArray("data");
+            for (int i = 0; d != null && i < d.length(); i++) {
+                JSONObject o = d.getJSONObject(i);
+                lignes.add(new Object[] { groupe, o.optString("code"), o.optString("libelle"), o.optLong("nbreVente"),
+                        o.optDouble("partVentes"), o.optLong("montantTTC"), o.optLong("panierMoyen") });
+            }
+            Object[] ensembleG = ensemble.clone();
+            ensembleG[0] = groupe;
+            lignes.add(ensembleG);
+        }
+        rest.report.excel.ClasseurExcel<Object[]> classeur = new rest.report.excel.ClasseurExcel<Object[]>(
+                "Panier moyen").titre("SUIVI DU PANIER MOYEN")
+                        .critere("Période", c == null ? "aucune vente" : c.optString("libellePeriode"))
+                        .critere("Répartition", groupe).texte("Tableau", o -> o[0]).texte("Code", o -> o[1])
+                        .texte("Libellé", o -> o[2]).nombre("Ventes", o -> o[3])
+                        .nombre("Part des ventes (%)", o -> o[4]).nombre("Brut TTC", o -> o[5])
+                        .nombre("Panier moyen", o -> o[6]);
+        String nomFichier = "panier_moyen_"
+                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd_MM_yyyy_H_mm_ss")) + ".xlsx";
+        return Response
+                .ok(classeur.construire(lignes), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                .header("content-disposition", "attachment; filename=" + nomFichier).build();
     }
 
     /**

@@ -63,13 +63,22 @@ public final class PanierFamilles {
      * La reponse de l'onglet : les familles et l'ensemble (ventes et chiffre TTC de la balance de la meme periode).
      */
     public static JSONObject reponse(List<Famille> familles, long ventesEnsemble, long ttcEnsemble) {
+        return reponse(familles, ventesEnsemble, ttcEnsemble, "Sans famille");
+    }
+
+    /**
+     * Retour du 06/12/2026 : meme reponse pour une autre repartition (emplacement du produit) ; {@code sansLibelle}
+     * nomme le groupe des produits qui n'en ont pas (« Sans emplacement »).
+     */
+    public static JSONObject reponse(List<Famille> familles, long ventesEnsemble, long ttcEnsemble,
+            String sansLibelle) {
         List<Famille> triees = new ArrayList<>(familles);
         triees.sort(Comparator.comparingLong((Famille f) -> -f.ttc)
                 .thenComparing(f -> f.libelle == null ? "" : f.libelle, String.CASE_INSENSITIVE_ORDER));
         JSONArray lignes = new JSONArray();
         for (Famille f : triees) {
             lignes.put(new JSONObject().put("id", f.id == null ? "" : f.id).put("code", f.code == null ? "" : f.code)
-                    .put("libelle", f.libelle == null ? "Sans famille" : f.libelle).put("nbreVente", f.ventes)
+                    .put("libelle", f.libelle == null ? sansLibelle : f.libelle).put("nbreVente", f.ventes)
                     .put("montantTTC", f.ttc).put("panierMoyen", panier(f.ttc, f.ventes))
                     .put("partVentes", part(f.ventes, ventesEnsemble)));
         }

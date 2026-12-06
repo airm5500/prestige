@@ -224,7 +224,17 @@ public class BalanceServiceImpl implements BalanceService {
      */
     @Override
     public JSONObject panierParFamille(BalanceParamsDTO balanceParams) {
-        String sql = replacePlaceHolder(PANIER_FAMILLES_SQL, balanceParams);
+        return panier(balanceParams, PANIER_FAMILLES_SQL, "Sans famille");
+    }
+
+    @Override
+    public JSONObject panierParEmplacement(BalanceParamsDTO balanceParams) {
+        return panier(balanceParams, PANIER_EMPLACEMENTS_SQL, "Sans emplacement");
+    }
+
+    /* retour du 06/12/2026 : familles ou emplacements, memes ventes, meme chiffre, meme ensemble */
+    private JSONObject panier(BalanceParamsDTO balanceParams, String requete, String sansLibelle) {
+        String sql = replacePlaceHolder(requete, balanceParams);
         @SuppressWarnings("unchecked")
         List<Tuple> lignes = em.createNativeQuery(sql, Tuple.class).setParameter(1, Constant.DEPOT_EXTENSION)
                 .setParameter(2, balanceParams.getEmplacementId())
@@ -238,7 +248,7 @@ public class BalanceServiceImpl implements BalanceService {
         }
         JSONObject resume = getBalanceVenteCaisseDataView(balanceParams).optJSONObject("metaData");
         return PanierFamilles.reponse(familles, resume == null ? 0L : resume.optLong("nbreVente", 0L),
-                resume == null ? 0L : resume.optLong("montantTTC", 0L));
+                resume == null ? 0L : resume.optLong("montantTTC", 0L), sansLibelle);
     }
 
     private static final String PANIER_FAMILLES_SQL = "SELECT fa.lg_FAMILLEARTICLE_ID AS famille,"
@@ -252,6 +262,19 @@ public class BalanceServiceImpl implements BalanceService {
             + " WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'"
             + " AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 {excludeStatement}"
             + " GROUP BY fa.lg_FAMILLEARTICLE_ID";
+
+    /** Retour du 06/12/2026 : meme lecture que les familles, repartie par emplacement du produit. */
+    private static final String PANIER_EMPLACEMENTS_SQL = "SELECT z.lg_ZONE_GEO_ID AS famille,"
+            + " MAX(z.str_CODE) AS code, MAX(z.str_LIBELLEE) AS libelle,"
+            + " COUNT(DISTINCT CASE WHEN p.`int_PRICE` >= 0 AND p.`b_IS_CANCEL` = 0 THEN p.`lg_PREENREGISTREMENT_ID` END) AS ventes,"
+            + " COALESCE(SUM(CASE WHEN d.`bool_ACCOUNT` THEN d.`int_PRICE` ELSE 0 END), 0) AS ttc"
+            + " FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.`lg_PREENREGISTREMENT_ID`"
+            + " JOIN t_preenregistrement_detail d ON d.`lg_PREENREGISTREMENT_ID` = p.`lg_PREENREGISTREMENT_ID`"
+            + " JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+            + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
+            + " WHERE p.`dt_UPDATED` >= ?3 AND p.`dt_UPDATED` < DATE_ADD(?4, INTERVAL 1 DAY) AND p.`str_STATUT`='is_Closed'"
+            + " AND p.`lg_TYPE_VENTE_ID` <> ?1 AND m.`lg_EMPLACEMENT_ID` =?2 AND p.imported=0 {excludeStatement}"
+            + " GROUP BY z.lg_ZONE_GEO_ID";
 
     @javax.ejb.Asynchronous
     @Override

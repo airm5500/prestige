@@ -74,6 +74,9 @@ public interface BalanceService {
     /** Plan du 29/11, point 2 : familles de la periode et ensemble, pour l'onglet « Suivi panier moyen ». */
     JSONObject panierParFamille(BalanceParamsDTO balanceParams);
 
+    /** Retour du 06/12/2026 : le panier moyen par emplacement du produit (zone geographique), memes regles. */
+    JSONObject panierParEmplacement(BalanceParamsDTO balanceParams);
+
     java.util.concurrent.Future<rest.service.impl.SourceBalance> lireSourceAsync(BalanceParamsDTO balanceParams);
 
     /** La balance (meme JSON que getBalanceVenteCaisseDataView) calculee sur des lignes deja lues. */
