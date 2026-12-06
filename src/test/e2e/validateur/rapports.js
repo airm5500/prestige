@@ -1,0 +1,123 @@
+/* VALIDATEUR DE PRODUCTION : CAHIER DE RECETTE ET TABLEAU DE BORD, a partir de resultats.json.
+ *
+ *   node src/test/e2e/validateur/rapports.js <dossier de sortie>
+ *
+ * Produit dans le dossier :
+ *   CAHIER_RECETTE.md   : chaque cas (module, test, nature, familles), la donnee et le resultat attendu (libelle du cas),
+ *                         le resultat obtenu (PASS / FAIL) et la preuve (mesure entre crochets : requete, valeurs) ;
+ *   TABLEAU_DE_BORD.html : une ligne par module, sa couleur (vert / orange / rouge), son rapport et ses risques.
+ *                         Presentation sobre, en tableau, comme les grilles de Prestige.
+ * Regles de couleur : voir catalogue.js.
+ */
+const fs = require('fs');
+const path = require('path');
+const { MODULES } = require('./catalogue');
+
+const DOSSIER = process.argv[2] || path.resolve(__dirname, '../../../../docs/validateur', new Date().toISOString().slice(0, 10));
+const R = JSON.parse(fs.readFileSync(path.join(DOSSIER, 'resultats.json'), 'utf8'));
+const cle = (t) => t.fichier + (Object.keys(t.env).length ? ' ' + Object.entries(t.env).map(([k, v]) => k + '=' + v).join(' ') : '');
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const md = (s) => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+
+/* ---------- jugement par module ---------- */
+function juger(m) {
+  const tests = m.e2e.map((t) => ({ t, r: R.e2e[cle(t)] }));
+  const java = m.java.map((c) => ({ c, r: R.java[c] }));
+  const joues = tests.filter((x) => x.r);
+  const raisons = [];
+  let couleur = 'vert';
+  const pire = (c) => { if (c === 'rouge' || (c === 'orange' && couleur === 'vert')) { couleur = c; } };
+  for (const { t, r } of joues) {
+    if (r.ok) { continue; }
+    if (r.interrompu) { pire('orange'); raisons.push(t.fichier + ' : interrompu (' + r.bilan + ')'); continue; }
+    pire(t.critique ? 'rouge' : 'orange');
+    raisons.push(t.fichier + ' : ' + r.bilan + (r.cas.filter((c) => !c.ok).length ? ' ; ' + r.cas.filter((c) => !c.ok).slice(0, 3).map((c) => c.texte.slice(0, 200)).join(' ; ') : (r.erreur ? ' ; ' + r.erreur : '')));
+  }
+  for (const { c, r } of java) {
+    if (!r) { continue; }
+    if (!r.ok) { pire(/non joue/.test(r.bilan) ? 'orange' : 'rouge'); raisons.push(c + ' : ' + r.bilan + (r.echecs.length ? ' ; ' + r.echecs.slice(0, 2).join(' ; ') : '')); }
+  }
+  const nonJoues = tests.filter((x) => !x.r).map((x) => x.t.fichier);
+  if (nonJoues.length) { pire('orange'); raisons.push('non joue(s) : ' + nonJoues.join(', ')); }
+  if (!joues.some((x) => x.t.nature === 'ecran' && x.r && !x.r.interrompu) && m.e2e.some((t) => t.nature === 'ecran')) {
+    pire('orange'); raisons.push('aucun test d\'ecran n\'a abouti');
+  }
+  const nbCas = joues.reduce((s, x) => s + x.r.cas.length, 0);
+  const nbKo = joues.reduce((s, x) => s + x.r.cas.filter((c) => !c.ok).length, 0);
+  const javaOk = java.filter((x) => x.r && x.r.ok).length;
+  return { couleur, raisons, tests, java, nbCas, nbKo, javaOk, nbJoues: joues.length };
+}
+const J = MODULES.map((m) => Object.assign({ m }, juger(m)));
+const decision = J.some((x) => x.couleur === 'rouge') ? 'rouge' : J.some((x) => x.couleur === 'orange') ? 'orange' : 'vert';
+const LIB = { vert: 'Vert', orange: 'Orange', rouge: 'Rouge' };
+const DECISION = { vert: 'Aucun echec : passage en production possible.',
+  orange: 'Aucun echec critique, mais des points a examiner (tests interrompus, non joues ou non critiques en echec).',
+  rouge: 'Au moins un echec critique (argent, stock ou droits) : pas de passage en production avant correction.' };
+
+/* ---------- cahier de recette ---------- */
+const env = R.environnement || {};
+let c = '# Cahier de recette du validateur de production\n\n';
+c += '| Rubrique | Valeur |\n|---|---|\n';
+c += '| Version testee | ' + md(env.branche || '?') + ', ' + md(env.commit || '?') + ' |\n';
+c += '| Base | ' + md(env.base || '?') + ' (Flyway ' + md(env.flywayBase || '?') + ', depot ' + md(env.flywayDepot || '?') + ') |\n';
+c += '| Prestige | ' + md(env.url || '?') + ' |\n';
+c += '| Debut de la campagne | ' + md(R.debut || '?') + ' |\n| Fin | ' + md(R.fin || 'non terminee') + ' |\n';
+c += '| Decision | **' + LIB[decision] + '** : ' + DECISION[decision] + ' |\n\n';
+c += 'Lecture : chaque ligne PASS ou FAIL est un cas. Le libelle donne la donnee et le resultat attendu ; la preuve (valeurs '
+  + 'relues en base, a l\'ecran, sur le ticket ou le PDF) est entre crochets. Un FAIL est un defaut **confirme** : il est '
+  + 'prouve par un test qui echoue (voir le journal complet du test pour le rejouer).\n\n';
+for (const camp of [...new Set(MODULES.map((m) => m.campagne))]) {
+  c += '## Campagne : ' + camp + '\n\n';
+  for (const x of J.filter((y) => y.m.campagne === camp)) {
+    c += '### ' + x.m.titre + ' : ' + LIB[x.couleur] + '\n\n';
+    c += 'Risques couverts : ' + x.m.risques + '\n\n';
+    if (x.raisons.length) { c += 'Points :\n' + x.raisons.map((r) => '- ' + md(r)).join('\n') + '\n\n'; }
+    for (const { t, r } of x.tests) {
+      c += '#### `' + t.fichier + '`' + (Object.keys(t.env).length ? ' (' + Object.entries(t.env).map(([k, v]) => k + '=' + v).join(', ') + ')' : '') + '\n\n';
+      c += 'Nature : ' + t.nature + ' ; familles : ' + t.familles.join(', ') + ' ; ' + (t.critique ? 'critique' : 'non critique') + '.\n\n';
+      if (!r) { c += '_Non joue._\n\n'; continue; }
+      c += 'Resultat : **' + (r.ok ? 'PASS' : 'FAIL') + '**, bilan ' + md(r.bilan) + ', ' + r.secondes + ' s, le ' + r.date.slice(0, 16).replace('T', ' ') + '.'
+        + (r.erreur && !r.ok ? ' Erreur : ' + md(r.erreur) : '') + '\n\n';
+      if (r.cas.length) {
+        c += '| # | Obtenu | Cas (donnee, attendu) et preuve |\n|---|---|---|\n';
+        r.cas.forEach((k, i) => { c += '| ' + (i + 1) + ' | ' + (k.ok ? 'PASS' : '**FAIL**') + ' | ' + md(k.texte) + ' |\n'; });
+        c += '\n';
+      }
+    }
+    if (x.java.length) {
+      c += '#### Tests unitaires et de coherence (Java)\n\n| Classe | Obtenu | Bilan |\n|---|---|---|\n';
+      for (const { c: cl, r } of x.java) { c += '| ' + cl + ' | ' + (r ? (r.ok ? 'PASS' : '**FAIL**') : 'non joue') + ' | ' + md(r ? r.bilan + (r.echecs.length ? ' ; ' + r.echecs.join(' ; ') : '') : '') + ' |\n'; }
+      c += '\n';
+    }
+  }
+}
+fs.writeFileSync(path.join(DOSSIER, 'CAHIER_RECETTE.md'), c);
+
+/* ---------- tableau de bord ---------- */
+const PASTILLE = { vert: '#2e7d32', orange: '#ef6c00', rouge: '#c62828' };
+let h = '<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8"><title>Validateur de production ' + esc((R.debut || '').slice(0, 10)) + '</title>\n<style>\n'
+  + 'body{font:13px Tahoma,Arial,sans-serif;color:#222;margin:12px 16px;background:#fff}\n'
+  + 'h1{font-size:16px;margin:0 0 6px}\n'
+  + 'table{border-collapse:collapse;width:100%;margin:8px 0 14px}\n'
+  + 'th{background:#dfe8f6;border:1px solid #99bbe8;text-align:left;padding:4px 6px;font-weight:bold}\n'
+  + 'td{border:1px solid #d0d0d0;padding:4px 6px;vertical-align:top}\n'
+  + 'tr:nth-child(even) td{background:#fafafa}\n'
+  + '.p{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}\n'
+  + '.c{white-space:nowrap}\n.pts{margin:0;padding-left:16px}\n.petit{color:#555;font-size:12px}\n'
+  + '</style></head><body>\n';
+h += '<h1>Validateur de production</h1>\n';
+h += '<table><tr><th>Version</th><th>Base</th><th>Debut</th><th>Fin</th><th>Decision</th></tr><tr><td>' + esc((env.branche || '?') + ', ' + (env.commit || '?'))
+  + '</td><td>' + esc((env.base || '?') + ' (Flyway ' + (env.flywayBase || '?') + ')') + '</td><td>' + esc(R.debut || '') + '</td><td>' + esc(R.fin || 'non terminee')
+  + '</td><td class="c"><span class="p" style="background:' + PASTILLE[decision] + '"></span><b>' + LIB[decision] + '</b> : ' + esc(DECISION[decision]) + '</td></tr></table>\n';
+h += '<table><tr><th>Campagne</th><th>Module</th><th>Couleur</th><th>Cas</th><th>Tests</th><th>Unitaires</th><th>Rapport</th><th>Risques</th></tr>\n';
+for (const x of J) {
+  h += '<tr><td>' + esc(x.m.campagne) + '</td><td>' + esc(x.m.titre) + '</td><td class="c"><span class="p" style="background:' + PASTILLE[x.couleur] + '"></span>' + LIB[x.couleur]
+    + '</td><td class="c">' + (x.nbCas - x.nbKo) + ' / ' + x.nbCas + '</td><td class="c">' + x.tests.filter((y) => y.r && y.r.ok).length + ' / ' + x.tests.length
+    + '</td><td class="c">' + (x.java.length ? x.javaOk + ' / ' + x.java.length : '-') + '</td><td>'
+    + (x.raisons.length ? '<ul class="pts">' + x.raisons.map((r) => '<li>' + esc(r.slice(0, 400)) + '</li>').join('') + '</ul>' : 'Tous les cas passent.')
+    + '</td><td class="petit">' + esc(x.m.risques) + '</td></tr>\n';
+}
+h += '</table>\n<p class="petit">Detail de chaque cas, avec sa preuve : CAHIER_RECETTE.md. Rouge : echec critique (argent, stock, droits). '
+  + 'Orange : echec non critique, test interrompu ou non joue. Vert : tout passe.</p>\n</body></html>\n';
+fs.writeFileSync(path.join(DOSSIER, 'TABLEAU_DE_BORD.html'), h);
+console.log('Rapports : ' + DOSSIER + ' ; decision ' + LIB[decision] + ' ; ' + J.map((x) => x.m.id + '=' + x.couleur).join(' '));
