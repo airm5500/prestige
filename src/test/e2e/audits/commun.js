@@ -13,8 +13,19 @@ const { execFileSync } = require('child_process');
 const BASE = ENV_E2E.BASE;
 const MARQUE = 'ZZAUDIT';
 const res = [];
-const sql = (s, args) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
-  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+/* connexion refusee (ERROR 2002, ports du poste epuises par les appels en rafale, 10048) : rien n'a ete execute, la
+   requete est relancee apres une pause, trois fois au plus ; toute autre erreur remonte telle quelle */
+const sql = (s, args) => {
+  for (let essai = 1; ; essai++) {
+    try {
+      return execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    } catch (e) {
+      if (essai > 3 || !/ERROR 2002 /.test(String(e.stderr || ''))) { throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000 * essai);
+    }
+  }
+};
 const exec = (s) => sql(s);
 const q = (s) => sql(s, ['-sN']).trim();
 const liste = (v) => (v && v.length ? v.map((x) => "'" + x + "'").join(',') : "'-'");
