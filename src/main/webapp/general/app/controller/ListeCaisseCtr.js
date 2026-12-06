@@ -163,7 +163,9 @@ Ext.define('testextjs.controller.ListeCaisseCtr', {
     doSearch: function () {
         var me = this;
 
-        me.getListeCaisseGrid().getStore().load({
+        /* validateur du 06/12 : une nouvelle recherche repart de la page 1 ; load() gardait la page courante, et une
+           recherche plus courte apres avoir feuillete affichait une grille vide sous un total juste */
+        me.getListeCaisseGrid().getStore().loadPage(1, {
             params: {
                 user: me.getUserComboField().getValue(),
                 reglement: me.getReglementComboField().getValue(),

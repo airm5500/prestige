@@ -75,6 +75,8 @@ import util.NumberUtils;
 public class MvtProduitServiceImpl implements MvtProduitService {
 
     private static final Logger LOG = Logger.getLogger(MvtProduitServiceImpl.class.getName());
+    /* validateur du 06/12 (A3) : une quantite nulle ajoutait une ligne sans effet, sans rien dire */
+    static final String QUANTITE_AJUSTEMENT_NULLE = "La quantité ajustée doit être différente de 0.";
     private Comparator<AjustementDetailDTO> comparator = Comparator.comparing(AjustementDetailDTO::getDateOperation);
     @EJB
     private SuggestionService suggestionService;
@@ -634,6 +636,9 @@ public class MvtProduitServiceImpl implements MvtProduitService {
     public JSONObject creerAjustement(Params params) throws JSONException {
         EntityManager emg = this.getEmg();
         JSONObject json = new JSONObject();
+        if (params.getValue() == null || params.getValue() == 0) {
+            return json.put("success", false).put("msg", QUANTITE_AJUSTEMENT_NULLE);
+        }
         try {
             String desc = "Ajustement du " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy H:mm"));
             TAjustement ajustement = new TAjustement();
@@ -667,6 +672,9 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             String refus = refusModificationAjustement(ajustement);
             if (refus != null) {
                 return json.put("success", false).put("code", "ETAT").put("msg", refus);
+            }
+            if (params.getValue() == null || params.getValue() == 0) {
+                return json.put("success", false).put("msg", QUANTITE_AJUSTEMENT_NULLE);
             }
             ajusterProduitAjustement(params, ajustement);
             json.put("success", true).put("msg", "L'opération effectuée avec success");
@@ -857,6 +865,16 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                 TFamilleStock familleStock = findStockByProduitId(famille.getLgFAMILLEID(),
                         emplacement.getLgEMPLACEMENTID());
                 Integer initStock = familleStock.getIntNUMBERAVAILABLE();
+                /*
+                 * Validateur du 06/12 (A8 a A10) : le rayon appliquait le stock final sans controle, un retrait
+                 * superieur au stock le rendait negatif (10 -> -999989). Comme pour la reserve, la ligne est refusee,
+                 * reste non validee et est nommee a l'ecran ; les autres lignes s'appliquent.
+                 */
+                if (it.getIntNUMBERAFTERSTOCK() == null || it.getIntNUMBERAFTERSTOCK() < 0) {
+                    refus.add(texteCourt(famille) + " : stock insuffisant (" + initStock + " en stock, ajustement de "
+                            + it.getIntNUMBER() + ")");
+                    return;
+                }
                 updateFinalyseItem(it, familleStock, ajustement.getDtUPDATED());
                 familleStock.setIntNUMBERAVAILABLE(it.getIntNUMBERAFTERSTOCK());
                 familleStock.setIntNUMBER(familleStock.getIntNUMBERAVAILABLE());

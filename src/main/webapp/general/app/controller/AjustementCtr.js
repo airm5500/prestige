@@ -286,7 +286,42 @@ Ext.define('testextjs.controller.AjustementCtr', {
                 var url = ajustement ? '../api/v1/ajustement/add/item' : '../api/v1/ajustement/creeation';
                 if (record) {
                     var commentaire = me.getCommentaire().getValue();
-                    var qte = parseInt(field.getValue());
+                    var qte = parseInt(field.getValue(), 10);
+                    // Validateur du 06/12 (A3, A5) : le champ est un texte, « 0 » ou des lettres partaient au
+                    // serveur sans rien dire a l'ecran. Une quantite non nulle est exigee.
+                    if (isNaN(qte) || qte === 0 || String(qte) !== String(field.getValue()).trim()) {
+                        Ext.MessageBox.show({
+                            title: 'Quantité invalide',
+                            msg: 'Saisissez une quantité entière différente de 0 : positive pour ajouter au stock,'
+                                    + ' négative pour en retirer.',
+                            buttons: Ext.MessageBox.OK,
+                            width: 460,
+                            fn: function () {
+                                field.focus(true, 50);
+                            }
+                        });
+                        return;
+                    }
+                    // Zone RAYON (validateur du 06/12, A8 a A10) : meme controle que pour la reserve, un retrait
+                    // superieur au stock rendait le stock negatif a la cloture.
+                    var cboZoneRayon = Ext.getCmp('str_ZONE_AJUSTEMENT');
+                    if (!cboZoneRayon || cboZoneRayon.getValue() !== 'RESERVE') {
+                        var stockRayon = parseInt(me.getVnostockField().getValue(), 10);
+                        if (!isNaN(stockRayon) && (stockRayon + qte) < 0) {
+                            Ext.MessageBox.show({
+                                title: 'Stock insuffisant',
+                                msg: 'Le stock de ce produit est de <b>' + stockRayon
+                                        + '</b> : il ne permet pas de retirer <b>' + Math.abs(qte)
+                                        + '</b> unite(s).<br>Corrigez la quantite avant d\'ajouter le produit.',
+                                buttons: Ext.MessageBox.OK,
+                                width: 460,
+                                fn: function () {
+                                    field.focus(true, 50);
+                                }
+                            });
+                            return;
+                        }
+                    }
                     // Zone RESERVE : on refuse DES L'AJOUT une quantite qui rendrait le stock
                     // reserve negatif. Sans ce controle, la ligne descendait dans le tableau, la
                     // cloture partait, et la ligne etait refusee en silence cote serveur : on ne
@@ -364,13 +399,24 @@ Ext.define('testextjs.controller.AjustementCtr', {
             success: function (response, options) {
                 progress.hide();
                 var result = Ext.JSON.decode(response.responseText, true);
-                if (result.success) {
+                if (result && result.success) {
                     me.getVnostockField().setValue(0);
                     me.current = result.data;
                     field.setValue(1);
                     comboxProduit.clearValue();
                     me.chargerLots(null);
                     me.refresh();
+                } else {
+                    // validateur du 06/12 (A5) : un refus du serveur n'etait pas affiche
+                    Ext.MessageBox.show({
+                        title: 'Produit non ajouté',
+                        msg: Ext.String.htmlEncode((result && result.msg) || 'L\'opération a échoué.'),
+                        buttons: Ext.MessageBox.OK,
+                        width: 460,
+                        fn: function () {
+                            field.focus(true, 50);
+                        }
+                    });
                 }
             },
             failure: function (response, options) {

@@ -239,6 +239,13 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
             }),
             success: function (response, options) {
                 testextjs.app.getController('App').StopWaitingProcess();
+                /* validateur du 06/12 (D3, D5) : un refus (0 boite, stock insuffisant) etait annonce comme un succes ;
+                   la fenetre reste ouverte pour corriger le nombre de boites */
+                const result = Ext.JSON.decode(response.responseText || '{}', true) || {};
+                if (result.success === false) {
+                    Ext.MessageBox.alert('Déconditionnement refusé', Ext.String.htmlEncode(result.msg || 'L\'opération a échoué.'));
+                    return;
+                }
                  win.close();
                 Ext.MessageBox.alert('Message', 'Le produit a été détaillé');
                 if (type === "famillemanager") {
