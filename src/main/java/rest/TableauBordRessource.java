@@ -146,8 +146,21 @@ public class TableauBordRessource {
          * disjointes et se somment. « Actualiser » (frais=1) relit les deux.
          */
         LocalDate debutMois = aujourdhui.withDayOfMonth(1);
-        JSONObject clos = new JSONObject(corps("evolution-clos|" + a + "|" + debutMois, LONG, frais,
-                () -> service.evolution(a, null, debutMois)));
+        /*
+         * Contre-verification de Codex (06/12) : une vente close redatee (updateVenteDate), importee ou supprimee dans
+         * un mois clos changeait la courbe sans relecture des mois clos. Leur empreinte (nombre de ventes closes et
+         * somme de leurs dates, sur l'index seul : 85 ms) est relue avec le mois en cours ; si elle change, les mois
+         * clos sont relus. Une empreinte en echec fait relire les mois clos.
+         */
+        JSONObject empreinte = new JSONObject(corps("evolution-empreinte|" + a + "|" + debutMois, COURT * 3, frais,
+                () -> service.empreinteVentesCloses(LocalDate.of(a - 1, 1, 1), debutMois)));
+        String prefixe = "evolution-clos|" + a + "|" + debutMois + "|";
+        String cleClos = prefixe + (empreinte.optBoolean("success", false)
+                ? empreinte.optLong("nombre") + "|" + empreinte.optLong("dates") : "?");
+        /* l'empreinte a change : l'ancienne partie close n'est plus lue, on la retire */
+        CACHE.keySet().removeIf(k -> k.startsWith(prefixe) && !k.equals(cleClos));
+        JSONObject clos = new JSONObject(
+                corps(cleClos, LONG, frais || cleClos.endsWith("|?"), () -> service.evolution(a, null, debutMois)));
         JSONObject mois = new JSONObject(corps("evolution-mois|" + a + "|" + debutMois, COURT * 3, frais,
                 () -> service.evolution(a, debutMois, null)));
         return sommeEvolutions(a, clos, mois).toString();

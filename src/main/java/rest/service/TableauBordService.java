@@ -28,6 +28,13 @@ public interface TableauBordService {
      */
     JSONObject evolution(int annee, LocalDate du, LocalDate au);
 
+    /**
+     * Empreinte des ventes closes mises a jour de {@code du} (inclus) a {@code au} (exclu) : leur nombre et la somme de
+     * leurs dates, lus sur l'index (str_STATUT, dt_UPDATED) seul. Change si une vente close y entre, en sort ou y
+     * change de date (redatee, importee, supprimee).
+     */
+    JSONObject empreinteVentesCloses(LocalDate du, LocalDate au);
+
     /** Valorisation rayon / reserve, et produits entres il y a plus d'un mois jamais vendus depuis. */
     JSONObject valorisation(String emplacementId);
 

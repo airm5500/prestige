@@ -24,7 +24,8 @@ const retirerDroits = () => exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRI
 function nettoyerKits() {
   retirerDroits();
   /* retour du 06/12 : lignes de journal des kits du test (reference = code ZZK...) */
-  exec("DELETE FROM t_event_log WHERE str_TYPE_LOG LIKE '" + PREFIXE + "%'");
+  /* contre-verification de Codex : seulement le journal des kits (typeLog = TypeLog.KIT, 37, dernier de l'enum) */
+  exec("DELETE FROM t_event_log WHERE typeLog = 37 AND str_TYPE_LOG LIKE '" + PREFIXE + "%'");
   exec('DELETE FROM kit_vente_ligne WHERE kit_vente_id IN (SELECT id FROM kit_vente WHERE kit_id IN ' + kitsDuTest + ')');
   exec('DELETE FROM kit_vente WHERE kit_id IN ' + kitsDuTest);
   exec('DELETE FROM kit_composant WHERE kit_id IN ' + kitsDuTest);

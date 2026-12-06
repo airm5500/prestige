@@ -222,6 +222,20 @@ public class TableauBordServiceImpl implements TableauBordService {
     }
 
     @Override
+    public JSONObject empreinteVentesCloses(LocalDate du, LocalDate au) {
+        try {
+            Object[] r = ligne(
+                    "SELECT COUNT(*), COALESCE(SUM(UNIX_TIMESTAMP(p.dt_UPDATED)), 0) FROM t_preenregistrement p"
+                            + " WHERE p.str_STATUT = 'is_Closed' AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED < ?2",
+                    ts(du), ts(au));
+            return new JSONObject().put("nombre", n(at(r, 0))).put("dates", n(at(r, 1)));
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "tableau de bord : empreinte des ventes closes", e);
+            return new JSONObject().put("erreur", true);
+        }
+    }
+
+    @Override
     public JSONObject evolution(int annee, LocalDate du, LocalDate au) {
         JSONObject o = new JSONObject().put("annee", annee);
         /* bornes de l'ancienne requete (deux annees), resserrees par la coupure demandee */

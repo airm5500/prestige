@@ -41,7 +41,7 @@ async function chercher(p, texte) {
     exec(`UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = 30, int_NUMBER = 30 WHERE lg_FAMILLE_ID = '${P[1].id}' AND lg_EMPLACEMENT_ID = '1'`);
     A.ouvrirCaisse();
     const suf = Date.now().toString().slice(-5);
-    const CODE = K.PREFIXE + 'R' + suf, NOM = 'ZZK COFFRET RHUME ' + suf;
+    const CODE = K.PREFIXE + 'R' + suf, NOM = 'ZZK COFFRET <RHUME> ' + suf; /* chevrons : contre-verification de Codex (nom du kit injecte en HTML a la vente) */
     const prix = 2 * P[0].pu + 3 * P[1].pu, dispo = Math.min(Math.floor(50 / 2), Math.floor(30 / 3));
 
     sess = await L.connecterEtOuvrirVente();
@@ -52,7 +52,7 @@ async function chercher(p, texte) {
     const kitId = c.id;
 
     /* 1. nom du kit */
-    const l1 = await chercher(p, 'COFFRET RHUME ' + suf);
+    const l1 = await chercher(p, 'COFFRET <RHUME> ' + suf);
     const ligneKit = l1.find((x) => x.includes(NOM));
     ok('1. Nom du kit tapé : la liste propose le kit', !!ligneKit, JSON.stringify(l1));
     ok('1. Ligne du kit : code, « KIT », prix du kit = somme des prix × quantités, disponibles = min(stock / quantité)',

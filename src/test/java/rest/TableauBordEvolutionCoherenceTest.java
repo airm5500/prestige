@@ -73,6 +73,21 @@ public class TableauBordEvolutionCoherenceTest {
             return o;
         }
 
+        int empreintes;
+
+        /** Empreinte des ventes closes de [du, au) : nombre et somme des dates (secondes). */
+        JSONObject empreinte(LocalDate du, LocalDate au) {
+            empreintes++;
+            long n = 0, t = 0;
+            for (Vente v : ventes) {
+                if (!v.le.isBefore(du.atStartOfDay()) && v.le.isBefore(au.atStartOfDay())) {
+                    n++;
+                    t += v.le.atZone(ZONE).toEpochSecond();
+                }
+            }
+            return new JSONObject().put("nombre", n).put("dates", t);
+        }
+
         JSONObject evolution(int annee, LocalDate du, LocalDate au) {
             lectures.add(new LocalDate[] { du, au });
             if (echecMoisEnCours && du != null) {
@@ -111,6 +126,9 @@ public class TableauBordEvolutionCoherenceTest {
                     }
                     if ("evolution".equals(m.getName()) && args.length == 3) {
                         return base.evolution((Integer) args[0], (LocalDate) args[1], (LocalDate) args[2]);
+                    }
+                    if ("empreinteVentesCloses".equals(m.getName())) {
+                        return base.empreinte((LocalDate) args[0], (LocalDate) args[1]);
                     }
                     throw new UnsupportedOperationException(m.getName());
                 });
@@ -245,6 +263,53 @@ public class TableauBordEvolutionCoherenceTest {
             egal("cas " + cas + " annee " + close, base.attendu(close), lire(r, close, 0));
             assertEquals(1, base.lectures.size(), "cas " + cas + " : annee close lue d'un coup");
             assertEquals(null, base.lectures.get(0)[0], "cas " + cas + " : annee close sans coupure");
+        }
+    }
+
+    /**
+     * Contre-verification de Codex (06/12) : une vente close redatee (updateVenteDate change dt_UPDATED) ou une vente
+     * importee datee d'un mois clos changeait la courbe sans que les mois clos, en cache long, soient relus : vente
+     * comptee deux fois ou manquante jusqu'a 6 h. Apres 3 min, la courbe doit de nouveau egaler le calcul entier.
+     */
+    @Test
+    void venteRedateeOuImporteeDansLesMoisClos() throws Exception {
+        Random h = new Random(1206L);
+        for (int cas = 0; cas < 2_000; cas++) {
+            viderCache();
+            Base base = new Base();
+            TableauBordRessource r = ressource(base);
+            LocalDate jour = LocalDate.of(2024, 1, 1).plusDays(h.nextInt(4 * 365));
+            int an = jour.getYear();
+            LocalDate debutClos = LocalDate.of(an - 1, 1, 1);
+            int joursClos = (int) (jour.withDayOfMonth(1).toEpochDay() - debutClos.toEpochDay());
+            for (int i = 0; i < 1 + h.nextInt(300); i++) {
+                base.ventes.add(vente(h, debutClos, joursClos));
+            }
+            LocalDateTime t = jour.atTime(9, 30);
+            a(t);
+            lire(r, null, 0);
+            String mutation;
+            int k = h.nextInt(base.ventes.size());
+            Vente v = base.ventes.get(k);
+            switch (h.nextInt(4)) {
+            case 0: /* redatee a aujourd'hui (vente d'assurance, retour du 29/11 au 06/12) */
+                base.ventes.set(k, new Vente(t.minusMinutes(1), v.montant));
+                mutation = "redatee au jour";
+                break;
+            case 1: /* redatee d'un mois clos a un autre mois clos */
+                base.ventes.set(k, vente(h, debutClos, joursClos));
+                mutation = "redatee entre mois clos";
+                break;
+            case 2: /* importee, datee d'un mois clos */
+                base.ventes.add(vente(h, debutClos, joursClos));
+                mutation = "importee";
+                break;
+            default: /* supprimee */
+                base.ventes.remove(k);
+                mutation = "supprimee";
+            }
+            a(t.plusMinutes(3).plusSeconds(1));
+            egal("cas " + cas + " (" + t + ", vente " + mutation + ")", base.attendu(an), lire(r, null, 0));
         }
     }
 

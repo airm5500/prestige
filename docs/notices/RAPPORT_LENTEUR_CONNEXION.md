@@ -1264,12 +1264,14 @@ d'affaires » de l'année en cours relisait deux années de ventes (0,8 s sur la
 cours exclu) sont maintenant gardés en cache long, comme une année close ; seul le mois en cours est relu (26 ms
 sur la base). Même résultat : les deux parties sont disjointes et se somment. L'annulation d'une vente ne change pas
 les mois clos (la vente d'origine garde sa date, la contre-vente négative est exclue par `int_PRICE > 0`).
-« Actualiser » relit tout. Seule une retouche d'une vente close d'un mois passé sans changement de sa date
-apparaîtrait avec jusqu'à 6 h de retard, comme pour les années closes ; « Actualiser » la montre aussitôt.
+« Actualiser » relit tout. Contre-vérification de Codex : une vente close redatée (`updateVenteDate`), importée ou
+supprimée dans un mois clos aurait été comptée deux fois ou manquée jusqu'à 6 h. L'empreinte des ventes closes des
+mois clos (nombre et somme des dates, lus sur l'index `idx_preenr_statut_date` seul : 85 ms) est donc relue avec le
+mois en cours ; si elle change, les mois clos sont relus.
 
 | 2e connexion, 3 min après (cache court expiré) | Ancien code | Nouveau |
 |---|---:|---:|
-| `tableau-bord/evolution` (attente serveur) | 923 ms | moins de 250 ms |
+| `tableau-bord/evolution` (attente serveur) | 923 ms | 176 ms (empreinte comprise) |
 
 **Pistes écartées** : un index couvrant pour la courbe (la table `t_preenregistrement` porte déjà 35 index, mis à
 jour à chaque vente) ; la précompilation des JSP au déploiement (allonge chaque déploiement pour gagner moins d'une
@@ -1278,7 +1280,8 @@ seconde une fois).
 **Tests** : `TableauBordEvolutionCoherenceTest` (2 500 jeux tirés au hasard, graine fixe : courbe = calcul entier
 mois par mois, ventes à minuit pile et à 23:59:59 autour de la coupure, seul le mois en cours relu après 3 min,
 cache court respecté, « Actualiser » relit tout, changement de mois et d'année, année close sur l'ancien chemin,
-partie en échec non gardée) : 3/3, et 3 échecs sur l'ancienne logique ; `perf/test-evolution-connexion-0612.js`
+partie en échec non gardée ; 2 000 ventes redatées, importées ou supprimées dans les mois clos) : 4/4 ; sur
+l'ancienne logique, 3 échecs ; sans l'empreinte, échec du cas « vente supprimée » ; `perf/test-evolution-connexion-0612.js`
 (rapprochement écran = base aux deux connexions et après « Actualiser », somme des mois = total de l'année, délai à
 la 2e connexion, carte entière à 1280×600, 1366×768 et 1920×1080) : 11/12 sur l'ancien code (délai 923 ms), 12/12
 sur le nouveau.

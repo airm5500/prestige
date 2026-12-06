@@ -163,7 +163,8 @@ async function ajouter(p, produit, qte, url) {
     if (sess) { await sess.b.close().catch(() => {}); }
     try {
       if (commande) { exec(`DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'; DELETE FROM t_order WHERE lg_ORDER_ID = '${commande}'`); }
-      exec(`DELETE FROM t_order WHERE dt_CREATED >= '${debut}' AND lg_ORDER_ID NOT IN (SELECT lg_ORDER_ID FROM t_order_detail)`);
+      /* contre-verification de Codex : seulement les en-tetes vides crees par le compte du test pendant le test */
+      exec(`DELETE FROM t_order WHERE dt_CREATED >= '${debut}' AND lg_USER_ID = (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${require('../outils/poste').LOGIN}') AND lg_ORDER_ID NOT IN (SELECT lg_ORDER_ID FROM t_order_detail)`);
       exec(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'; DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'`);
       A.nettoyer();
     } catch (e) { console.log('nettoyage : ' + e.message); }

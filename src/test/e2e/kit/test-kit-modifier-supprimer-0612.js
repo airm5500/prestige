@@ -201,7 +201,7 @@ async function creerKit(p, code, nom, P) {
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
     try {
-      exec("DELETE FROM t_event_log WHERE str_TYPE_LOG LIKE 'ZZK%'");
+      exec("DELETE FROM t_event_log WHERE typeLog = 37 AND str_TYPE_LOG LIKE 'ZZK%'");
       K.nettoyerKits();
       remettre();
       A.nettoyer();
