@@ -55,6 +55,13 @@
   - parts des organismes et caisse : identiques sur le ticket, la facture, le relevé, le ticket Z et en base.
 - Un défaut est « confirmé » s'il est prouvé par un test qui échoue ou reproduit par Codex ; sinon il est « suspecté ».
   Claude Code produit (exploration, tests, corrections) ; Codex contre-vérifie.
+- **Contre-vérification par Codex, obligatoire** pour toute modification ou nouvelle fonctionnalité terminée, dans la
+  session principale comme dans un worktree, avant de dire « fini » et avant toute fusion :
+  - Codex relit en lecture seule (consignes `CONSIGNES_CODEX.md`, retour `RETOUR_CODEX.md`, dans `docs/notices/`) ;
+  - Claude Code reconfirme chaque point avant d'agir : code relu à l'endroit cité, défaut préexistant ou introduit,
+    gravité réelle, faux positifs écartés ;
+  - seul un point prouvé par un test qui échoue est corrigé, pour ne pas créer de régression inutile en production ;
+  - le compte rendu donne, pour chaque point : l'avis de Codex, la reconfirmation, le test et la correction.
 - Avant de dire « fini », le compte rendu liste : les endroits où la donnée apparaît, et le test de rapprochement qui
   les compare ; les règles de calcul, et le test de cohérence qui les vérifie ; les traces attendues (stock,
   mouvements, solde), et le test de bilan ; les cas variés couverts.
