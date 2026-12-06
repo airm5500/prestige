@@ -6,7 +6,8 @@
  * « Enregistrer ».
  *  0. sur la ligne d'un produit detail, « Créer le détail » n'est proposee ni en icone ni dans le menu « ... » (un
  *     detail n'a pas de detail : le serveur le refusait seulement a l'enregistrement, 05/12) ;
- *  1. contenance 1 : refusee a l'ecran (champ en erreur), aucune requete de creation, aucune fiche ;
+ *  1. contenance 1 : refusee a l'ecran (champ en erreur, cause ecrite sous le champ), aucune requete de creation,
+ *     aucune fiche, aucune boite de message (option a, 06/12 : l'alerte « champs obligatoires » s'ouvrait) ;
  *  2. contenance 7 : le prix d'achat affiche est la partie entiere de PAF boite / 7 (la boite est choisie pour que
  *     l'arrondi au plus proche donne un autre nombre) ; « Enregistrer » cree le detail ; rapprochement ecran = fiche en
  *     base = code grossiste = liste des produits detailles (contenance 7) ; bilan : une fiche, un code, un stock a 0,
@@ -174,9 +175,18 @@ function nettoyer(avant) {
       JSON.stringify({ r1, f1, creations }));
     ok('1. Aucune fiche détail créée', details(IDX).length === 0, details(IDX).join(','));
     const msg1 = await messageAffiche();
-    ok("1. Message de l'écran affiché", !!msg1 && /obligatoires|contenance/i.test(msg1), msg1);
-    await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click();
-    await p.waitForTimeout(500);
+    /* texte reellement affiche sous le champ (errorEl visible), pas seulement l'etat du champ */
+    const sous1 = await p.evaluate(() => {
+      const f = window.winModifArticleOuverte.down('#int_NUMBERDETAIL');
+      const el = f.errorEl || (f.getEl() && f.getEl().down('.x-form-error-msg'));
+      const vu = el && el.isVisible(true) && el.dom.getBoundingClientRect().height > 0 ? el.dom.textContent.trim() : '';
+      return vu + (vu ? '' : ' [non affiché ; msgTarget ' + f.msgTarget + ', erreur active : ' + f.getActiveError() + ']');
+    });
+    ok('1. Cause écrite sous le champ « ' + sous1 + ' », aucune boîte de message (option a, 06/12)', !msg1 && /contenance/i.test(sous1) && /2 à 5000/.test(sous1), 'boîte : ' + msg1 + ' / champ : ' + sous1);
+    if (msg1) {
+      await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click();
+      await p.waitForTimeout(500);
+    }
 
     /* 2. contenance 7 : prix d'achat en partie entiere, creation, rapprochement */
     await taperContenance('7');

@@ -2,6 +2,9 @@
  *
  * Par l'ecran, a 1280×600 : Fiche article > recherche du CIP de la boite > « ... » > « Déconditionner l'article » >
  * nombre de boites tape > « Enregistrer ». Concurrence et relance : deux envois par la page (meme session).
+ * Option a (decision du 06/12) : la reponse, reussite ou refus, s'affiche DANS la fenetre (#decoMessage) ; aucune boite
+ * de message ne s'ouvre apres « Enregistrer » (verifie a chaque envoi et en fin de parcours) ; apres une reussite, la
+ * fenetre reste ouverte, « Enregistrer » desactive.
  *  1. cas normal, 3 boites : message « 3 boîte(s) → +N », bilan exact (stocks, 2 t_deconditionnement, 2 hmvtproduit
  *     05/06 sur l'emplacement 1, mouvements du jour, journal, une operation tracee « fiche ») ;
  *  2. D1 : 5 boites pour 2 en stock : refus en clair (« 2 disponible(s), 5 demandée(s) »), fenetre restee ouverte,
@@ -82,6 +85,7 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     await rep;
     await p.waitForTimeout(1200);
   };
+  const boitesOuvertes = [];
   const messageAffiche = () => p.evaluate(() => {
     const m = Ext.ComponentQuery.query('messagebox').filter((x) => x.isVisible())[0];
     return m ? m.msg.getEl().dom.textContent.trim() : null;
@@ -131,13 +135,18 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     p.on('response', ecoute);
     const t = Date.now();
     if (double) { await p.dblclick('#' + id); } else { await p.click('#' + id); }
-    await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox').some((x) => x.isVisible()), null, { timeout: 15000 }).catch(() => {});
+    /* option a (06/12) : la reponse s'affiche dans la fenetre (#decoMessage), jamais dans une boite de message */
+    await p.waitForFunction(() => { const m = Ext.getCmp('decoMessage'); return (m && m.isVisible() && m.getValue()) || Ext.ComponentQuery.query('messagebox').some((x) => x.isVisible()); },
+      null, { timeout: 15000 }).catch(() => {});
     const delai = Date.now() - t;
     await p.waitForTimeout(1500);
     p.off('response', ecoute);
     const corps = [];
     for (const r of reponses) { corps.push({ statut: r.status(), texte: await r.text().catch(() => '') }); }
-    return { reponses: corps, message: await messageAffiche(), delai };
+    const boite = await messageAffiche();
+    if (boite) { boitesOuvertes.push(boite); }
+    const message = await p.evaluate(() => { const m = Ext.getCmp('decoMessage'); return m && !m.isDestroyed && m.isVisible() ? String(m.getValue() || '').replace(/<[^>]*>/g, '') : null; });
+    return { reponses: corps, message, boite, delai };
   };
   const poster = (corps) => p.evaluate(async (liste) => Promise.all(liste.map((c) => fetch('../api/v1/decondition/deconditionner', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) }).then(async (r) => ({ statut: r.status, texte: await r.text() })))), corps);
@@ -154,10 +163,12 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     await taper('3');
     let e = await enregistrer(false);
     let lu = D.releve(N), ec = D.ecarts(lu, D.attendu(N, av, 3, 'fiche'));
-    ok('1. 3 boîtes (contenance ' + N.c + ') : message « 3 boîte(s) → +' + 3 * N.c + ' » en ' + e.delai + ' ms (plafond 5 s), fenêtre fermée',
-      e.message && e.message.includes('3 boîte(s) → +' + 3 * N.c) && !(await fenetre()) && e.delai < 5000, e.message);
+    ok('1. 3 boîtes (contenance ' + N.c + ') : message « 3 boîte(s) → +' + 3 * N.c + ' » dans la fenêtre en ' + e.delai + ' ms (plafond 5 s), aucune boîte de message, « Enregistrer » désactivé',
+      e.message && e.message.includes('3 boîte(s) → +' + 3 * N.c) && !e.boite && (await fenetre()) && e.delai < 5000
+      && await p.evaluate(() => window.winDeconditionOuverte.query('button').filter((b) => b.text === 'Enregistrer')[0].disabled), e.message + ' / boîte : ' + e.boite);
     ok('1. Bilan : boîte −3, détail +' + 3 * N.c + ', 2 déconditionnements, hmvtproduit 06 / 05, mouvements du jour, journal, opération « fiche »', ec.length === 0, ec.join(' ; '));
     await fermerMessage();
+    await fermerFenetre();
 
     /* ---- 2. D1 : stock insuffisant ---- */
     av = D.releve(D1);
@@ -165,7 +176,7 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     await taper('5');
     e = await enregistrer(false);
     ec = D.ecarts(D.releve(D1), av);
-    ok('2. D1 : 5 boîtes pour 2 en stock : refus « 2 disponible(s), 5 demandée(s) », jamais « détaillé »', e.message && /insuffisant : 2 disponible\(s\), 5 demandée\(s\)/.test(e.message) && !/a été détaillé/.test(e.message), e.message);
+    ok('2. D1 : 5 boîtes pour 2 en stock : refus « 2 disponible(s), 5 demandée(s) » dans la fenêtre, jamais « détaillé », aucune boîte de message', !e.boite && e.message && /insuffisant : 2 disponible\(s\), 5 demandée\(s\)/.test(e.message) && !/a été détaillé/.test(e.message), e.message);
     await fermerMessage();
     ok('2. D1 : fenêtre restée ouverte, bouton actif (on peut corriger), rien d\'écrit', (await fenetre()) && ec.length === 0
       && await p.evaluate(() => !window.winDeconditionOuverte.query('button').filter((b) => b.text === 'Enregistrer')[0].disabled), ec.join(' ; '));
@@ -177,7 +188,7 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     await taper('2');
     e = await enregistrer(false);
     ec = D.ecarts(D.releve(D2), av);
-    ok('3. D2 : contenance de la boîte à 0 : refus « Contenance de la boîte invalide (0) », rien d\'écrit (ni boîte sortie, ni trace)', e.message && /Contenance de la boîte invalide \(0\)/.test(e.message) && ec.length === 0, (e.message || '') + ' ' + ec.join(' ; '));
+    ok('3. D2 : contenance de la boîte à 0 : refus « Contenance de la boîte invalide (0) », rien d\'écrit (ni boîte sortie, ni trace), aucune boîte de message', !e.boite && e.message && /Contenance de la boîte invalide \(0\)/.test(e.message) && ec.length === 0, (e.message || '') + ' ' + ec.join(' ; '));
     await fermerMessage();
     await fermerFenetre();
 
@@ -187,13 +198,13 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     await taper('0');
     e = await enregistrer(false);
     ec = D.ecarts(D.releve(Z), av);
-    ok('4. 0 boîte : refus « Nombre de boîtes invalide (0) », aucune trace', e.message && /Nombre de boîtes invalide \(0\)/.test(e.message) && ec.length === 0, (e.message || '') + ' ' + ec.join(' ; '));
+    ok('4. 0 boîte : refus « Nombre de boîtes invalide (0) » dans la fenêtre, aucune trace, aucune boîte de message', !e.boite && e.message && /Nombre de boîtes invalide \(0\)/.test(e.message) && ec.length === 0, (e.message || '') + ' ' + ec.join(' ; '));
     await fermerMessage();
     if (!(await fenetre())) { await ouvrir(Z); }
     await taper('-2');
     e = await enregistrer(false);
     ec = D.ecarts(D.releve(Z), av);
-    ok('4. −2 boîtes : refus, la boîte ne reprend rien et le détail ne perd rien', e.message && /Nombre de boîtes invalide \(-2\)/.test(e.message) && ec.length === 0, (e.message || '') + ' ' + ec.join(' ; '));
+    ok('4. −2 boîtes : refus dans la fenêtre, la boîte ne reprend rien et le détail ne perd rien, aucune boîte de message', !e.boite && e.message && /Nombre de boîtes invalide \(-2\)/.test(e.message) && ec.length === 0, (e.message || '') + ' ' + ec.join(' ; '));
     await fermerMessage();
     await fermerFenetre();
 
@@ -309,6 +320,7 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
       await taper(String(k));
       const e9 = await enregistrer(false);
       await fermerMessage();
+      await fermerFenetre();
       const u = k * x.c, apD = lignesJour(x.d), apB = lignesJour(x.b);
       const attD = cote === 'détail' ? 'ADD/' + (5 + u) + '/4' : 'ADD/' + u + '/1';
       const attB = cote === 'boîte' ? 'REMOVE/' + (3 + k) + '/3' : 'REMOVE/' + k + '/1';
@@ -340,6 +352,7 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
         await taper(String(k));
         const e10 = await enregistrer(false);
         await fermerMessage();
+        await fermerFenetre();
         tr = tr === 0 ? 1 : tr + 1;
         const attB = stockDe(x.b) + '/' + tr, attD = stockDe(x.d) + '/' + tr, luB = instant(x.b), luD = instant(x.d);
         ok('10. ' + x.bcip + (pose ? ' (instantané posé avant)' : " (instantané créé par l'opération)") + ', après ' + k + ' boîte(s) : stock du jour = stock courant, boîte ' + attB + ', détail ' + attD + ' (stock/transactions)',
@@ -348,6 +361,7 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     }
 
     ok('11. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+    ok('11. Aucune boîte de message ouverte après « Enregistrer », sur tout le parcours (option a, 06/12)', boitesOuvertes.length === 0, boitesOuvertes.join(' | '));
   } catch (err) {
     ok('Déroulement sans exception', false, err.stack);
   } finally {

@@ -120,6 +120,25 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
         }
     },
 
+    /**
+     * Option a (decision du 06/12) : creation du detail, contenance absente, decimale ou hors 2 a 5 000 : la cause est
+     * ecrite sous le champ, qui prend le focus ; aucune boite de message. Rend true si la creation doit s'arreter.
+     */
+    refusContenance: function () {
+        var g = this._g || function () { return null; };
+        var f = g('int_NUMBERDETAIL');
+        if (!f) {
+            return false;
+        }
+        var v = f.getValue();
+        if (v !== null && v !== '' && v >= 2 && v <= 5000 && Math.floor(v) === v) {
+            return false;
+        }
+        f.markInvalid('La contenance doit être un nombre entier de 2 à 5000 unités par boîte.');
+        f.focus(true, 10);
+        return true;
+    },
+
     initComponent: function () {
         Oview = this.getParentview();
         ref = (this.getOdatasource() || {}).lg_FAMILLE_ID;
@@ -315,6 +334,11 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                     minValue: 2,
                                     maxValue: 5000,
                                     allowDecimals: false,
+                                    /* option a (06/12) : cause ecrite sous le champ, sans boite de message */
+                                    msgTarget: 'under',
+                                    minText: 'La contenance doit être un nombre entier de 2 à 5000 unités par boîte.',
+                                    maxText: 'La contenance doit être un nombre entier de 2 à 5000 unités par boîte.',
+                                    blankText: 'La contenance doit être un nombre entier de 2 à 5000 unités par boîte.',
                                     emptyText: 'Quantite.Detail/Article',
                                     name: 'int_NUMBERDETAIL',
                                     itemId: 'int_NUMBERDETAIL',
@@ -1000,6 +1024,12 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             this.setQtyDetailState('off');
         }
 
+        /* option a (decision du 06/12) : creation du detail, contenance absente ou hors 2 a 5 000 : la cause s'ecrit sous
+           le champ, sans boite de message (avant : « Veuillez renseignez les champs obligatoires ») */
+        if (isDeconditionCreate && this.refusContenance()) {
+            return;
+        }
+
         if (form.isValid()) {
             let internal_url = '';
             let int_DECONDITIONNE = 0;
@@ -1016,12 +1046,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
             // int_NUMBERDETAIL requis uniquement en création de détail
             if (isDeconditionCreate) {
                 int_DECONDITIONNE = 1;
-                if (!qtyVal || qtyVal <= 0) {
-                    Ext.MessageBox.alert('Impossible', 'Veuillez renseigner la quantité détail de l\'article');
-                    return;
-                }
-                if (qtyVal < 2 || qtyVal > 5000 || Math.floor(qtyVal) !== qtyVal) {
-                    Ext.MessageBox.alert('Impossible', 'La contenance doit être un nombre entier de 2 à 5000 unités par boîte');
+                if (this.refusContenance()) {
                     return;
                 }
             }
