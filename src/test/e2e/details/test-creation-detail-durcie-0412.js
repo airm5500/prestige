@@ -225,7 +225,9 @@ function nettoyer(avant) {
     const c4 = 3, paf1 = Math.floor(Number(Z1[2]) / c4), paf2 = Math.floor(Number(Z2[2]) / c4);
     for (const prix of [0, 10000001]) {
       const r = await creer(sess.api, corps(Z1, c4, prix, paf1));
-      ok('4. Appel direct, prix ' + prix + ' : refus (1 à 10 000 000 F), aucune fiche', r.success === false && /refusé/.test(r.errors || '') && details(Z1[0]).length === 0, JSON.stringify(r).slice(0, 200));
+      /* Codex 06/12 (2e passage) : motif exact de la borne, un refus generique ne suffit plus */
+      const motifPrix = 'Prix de vente du détail ' + prix + ' refusé : de 1 à 10000000 F.';
+      ok('4. Appel direct, prix ' + prix + ' : refus « ' + motifPrix + ' », aucune fiche', r.success === false && (r.errors || '').includes(motifPrix) && details(Z1[0]).length === 0, JSON.stringify(r).slice(0, 200));
       /* ancien code : la fiche creee a tort est retiree, pour juger le cas suivant seul */
       if (details(Z1[0]).length) { nettoyer(avant); }
     }
@@ -233,7 +235,13 @@ function nettoyer(avant) {
       + " WHERE p.str_NAME = 'P_UPDATE_PAF' AND rp.lg_ROLE_ID = (SELECT lg_ROLE_ID FROM t_role_user WHERE lg_USER_ID = (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e') LIMIT 1)").split('|');
     ok('4. Préparation : le compte d\'essai a le droit P_UPDATE_PAF par son profil', droitPaf.length === 2, droitPaf.join('|'));
     if (droitPaf.length === 2) {
-      const role = q("SELECT lg_ROLE_ID FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + droitPaf[0] + "'");
+      /* Codex 06/12 (2e passage) : la ligne de droit est remise a l'identique, colonne par colonne (avant : dates NOW()) */
+      const ligneDroit = () => q("SELECT CONCAT_WS('|', lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, IFNULL(dt_CREATED, 'NULL'), IFNULL(str_CREATED_BY, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), IFNULL(str_UPDATED_BY, 'NULL'))"
+        + " FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + droitPaf[0] + "'");
+      const droitAvant = ligneDroit();
+      const v = droitAvant.split('|');
+      const val = (x) => (x === 'NULL' ? 'NULL' : "'" + String(x).replace(/'/g, "''") + "'");
+      const role = v[1];
       exec("DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + droitPaf[0] + "'");
       try {
         const s4 = await A.connecter();
@@ -250,9 +258,11 @@ function nettoyer(avant) {
           await s4.b.close();
         }
       } finally {
-        exec("INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES ('" + droitPaf[0] + "', '" + role + "', '" + droitPaf[1] + "', NOW(), NOW())");
+        exec('INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, str_CREATED_BY, dt_UPDATED, str_UPDATED_BY) VALUES ('
+          + v.map(val).join(', ') + ')');
       }
-      ok('4. Droit P_UPDATE_PAF remis au profil', q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '" + droitPaf[0] + "'") === '1');
+      const droitApres = ligneDroit();
+      ok('4. Droit P_UPDATE_PAF remis au profil à l\'identique (ligne complète, dates comprises)', droitApres === droitAvant,droitApres + ' / avant ' + droitAvant);
     }
     const modifie = await creer(sess.api, corps(Z2, c4, Number(Z2[3]), paf2 + 3));
     const dz2 = details(Z2[0]);
