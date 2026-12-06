@@ -47,6 +47,13 @@ tr:nth-child(even) td{background:#fafafa}
 <tr><td>Ajustement en rayon pouvant rendre le stock negatif (10 -&gt; -999989)</td><td>MvtProduitServiceImpl.cloreAjustement : ligne refusee et nommee ; AjustementCtr.js : refus avant envoi</td><td>validateur/test-rudes-stock.js (A8 a A10)</td><td>16/22</td><td>22/22</td><td>11fbda096</td></tr>
 <tr><td>Ajustement de quantite 0 ou de lettres : aucun message a l'ecran</td><td>MvtProduitServiceImpl (quantite nulle refusee) ; AjustementCtr.js (« Quantite invalide »)</td><td>validateur/test-rudes-stock.js (A3, A5)</td><td>16/22</td><td>22/22</td><td>11fbda096</td></tr>
 <tr><td>Liste de caisse : apres avoir feuillete, une nouvelle recherche plus courte affiche une grille vide sous un total juste</td><td>ListeCaisseCtr.doSearch : nouvelle recherche en page 1 (loadPage) au lieu de garder la page courante</td><td>caisse/test-liste-caisse-export-1911.js (jeu B joue apres le jeu A)</td><td>60/63</td><td>63/63</td><td>11fbda096</td></tr>
+<tr><td>Retour Codex : cloture d'ajustement controlee sur le stock memorise a la saisie ; une vente entre la saisie et la cloture faisait passer le stock de 5 a -3</td><td>MvtProduitServiceImpl.cloreAjustement : controle sur stock courant + quantite</td><td>validateur/test-rudes-stock.js (A10b)</td><td>23/26</td><td>26/26</td><td>c402b8d43</td></tr>
+<tr><td>Retour Codex : quantite signee « +2 » refusee par l'ecran d'ajustement (regression du premier correctif)</td><td>AjustementCtr.js : entier signe accepte</td><td>validateur/test-rudes-stock.js (A5b, A10c)</td><td>23/26</td><td>26/26</td><td>c402b8d43</td></tr>
+<tr><td>Refus de cloture jamais lus : l'alerte « Cloture partielle » etait remplacee aussitot par « Voulez-vous imprimer ? »</td><td>AjustementCtr.js : impression proposee apres fermeture de l'alerte</td><td>validateur/test-rudes-stock.js (A10b)</td><td>23/26</td><td>26/26</td><td>c402b8d43</td></tr>
+<tr><td>Retour Codex (validateur) : un test muet ou une classe Java entierement sautee passait pour vert</td><td>validateur/jugement.js partage par le lanceur ; rapports.js : classe Java sans resultat = non jouee</td><td>validateur/test-jugement.js</td><td>12/14</td><td>14/14</td><td>c402b8d43</td></tr>
+</table>
+<table><tr><th>Point suspecte, non corrige</th><th>Statut</th></tr>
+<tr><td>doDecondition.js : une reponse vide du serveur serait annoncee comme un succes (releve par Codex a la lecture)</td><td>suspecte : aucun test ne le reproduit, non corrige</td></tr>
 </table>
 <p class="petit">Detail de chaque cas, avec sa preuve : CAHIER_RECETTE.md. Rouge : echec critique (argent, stock, droits). Orange : echec non critique, test interrompu ou non joue. Vert : tout passe.</p>
 </body></html>

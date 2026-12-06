@@ -49,7 +49,42 @@
       "avant": "60/63",
       "apres": "63/63",
       "commit": "11fbda096"
+    },
+    {
+      "defaut": "Retour Codex : cloture d'ajustement controlee sur le stock memorise a la saisie ; une vente entre la saisie et la cloture faisait passer le stock de 5 a -3",
+      "correction": "MvtProduitServiceImpl.cloreAjustement : controle sur stock courant + quantite",
+      "test": "validateur/test-rudes-stock.js (A10b)",
+      "avant": "23/26",
+      "apres": "26/26",
+      "commit": "c402b8d43"
+    },
+    {
+      "defaut": "Retour Codex : quantite signee « +2 » refusee par l'ecran d'ajustement (regression du premier correctif)",
+      "correction": "AjustementCtr.js : entier signe accepte",
+      "test": "validateur/test-rudes-stock.js (A5b, A10c)",
+      "avant": "23/26",
+      "apres": "26/26",
+      "commit": "c402b8d43"
+    },
+    {
+      "defaut": "Refus de cloture jamais lus : l'alerte « Cloture partielle » etait remplacee aussitot par « Voulez-vous imprimer ? »",
+      "correction": "AjustementCtr.js : impression proposee apres fermeture de l'alerte",
+      "test": "validateur/test-rudes-stock.js (A10b)",
+      "avant": "23/26",
+      "apres": "26/26",
+      "commit": "c402b8d43"
+    },
+    {
+      "defaut": "Retour Codex (validateur) : un test muet ou une classe Java entierement sautee passait pour vert",
+      "correction": "validateur/jugement.js partage par le lanceur ; rapports.js : classe Java sans resultat = non jouee",
+      "test": "validateur/test-jugement.js",
+      "avant": "12/14",
+      "apres": "14/14",
+      "commit": "c402b8d43"
     }
+  ],
+  "suspectes_non_corriges": [
+    { "point": "doDecondition.js : une reponse vide du serveur serait annoncee comme un succes (releve par Codex a la lecture)", "statut": "suspecte : aucun test ne le reproduit, non corrige" }
   ],
   "tests_adaptes": [
     { "test": "retours/test-fiche-article-0911.js", "motif": "zone « Ordonnancier » placee volontairement entre « Code tableau » et la reserve (plans du 14/11 et du 19/11)" },
