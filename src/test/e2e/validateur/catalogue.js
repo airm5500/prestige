@@ -76,8 +76,10 @@ const MODULES = [
     ['Gs1Test', 'Gs1ChampsInconnusTest', 'LectureGs1ControleLotTest']),
   M('deconditionnement', 'Ventes', 'Deconditionnement (a la vente et depuis la fiche article)',
     'Boites ouvertes en trop, stock detail faux, historique des mouvements gonfle.',
-    [t('ui-caisse-deconditionnement.js', 'ecran', ['bilan']),
-      t('vente/test-historique-deconditionnement.js', 'api', ['bilan', 'rapprochement']),
+    /* ui-caisse-deconditionnement.js n'est pas autonome (stocks a poser par l'appelant, LOGIN / PASSWORD / CIP a
+       fournir, stocks non remis) : hors du validateur ; la vente avec deconditionnement est jouee par la nouvelle
+       officine et par test-historique-deconditionnement.js */
+    [t('vente/test-historique-deconditionnement.js', 'api', ['bilan', 'rapprochement']),
       t('validateur/test-deconditionnement-fiche.js', 'ecran', ['bilan', 'rude'])],
     ['DeconditionnementCalculTest', 'DeconditionnementCoherenceTest']),
   M('operateurs', 'Ventes', 'Ventes avec operateurs et statistiques par operateur',
