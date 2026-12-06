@@ -49,10 +49,10 @@ const CANDIDATS = " FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID =
   + ' AND NOT EXISTS (SELECT 1 FROM t_promotion_product pp WHERE pp.lg_FAMILLE_ID = f.lg_FAMILLE_ID)'
   + " AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = '1') = 1";
 const G = q('SELECT f.lg_GROSSISTE_ID' + CANDIDATS + ' AND f.lg_GROSSISTE_ID IS NOT NULL GROUP BY f.lg_GROSSISTE_ID ORDER BY COUNT(*) DESC LIMIT 1');
-const MODELES = q('SELECT f.lg_FAMILLE_ID' + CANDIDATS + " AND f.lg_GROSSISTE_ID = '" + G + "' ORDER BY f.lg_FAMILLE_ID LIMIT " + NB_ART).split('\n').filter(Boolean);
+const MODELES = q('SELECT f.lg_FAMILLE_ID' + CANDIDATS + " AND f.lg_GROSSISTE_ID = '" + G + "' ORDER BY f.lg_FAMILLE_ID LIMIT " + NB_ART).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 const ART = [];
 function ouvrir() {
-  const cipsPris = new Set(q("SELECT int_CIP FROM t_famille WHERE int_CIP LIKE '98_____'").split('\n'));
+  const cipsPris = new Set(q("SELECT int_CIP FROM t_famille WHERE int_CIP LIKE '98_____'").split(/\r?\n/).map((x) => x.trim()));
   MODELES.forEach((m, i) => {
     let cip;
     do { cip = '98' + String(entre(0, 99999)).padStart(5, '0'); } while (cipsPris.has(cip));
@@ -159,7 +159,7 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
     sess = await L.connecterEtOuvrirVente();
     const { p, api } = sess;
     const V = A.venteComptant(api);
-    const VENDEURS = q("SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enable' ORDER BY lg_USER_ID LIMIT 3").split('\n').filter(Boolean);
+    const VENDEURS = q("SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enable' ORDER BY lg_USER_ID LIMIT 3").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
     await livrer(p, 1);
     /* tiers payant et client assure d'essai (marque ZZAUDIT, retires par A.nettoyer) */
     const TP = A.tiersPayant('NO' + SUF, '1');
@@ -254,8 +254,8 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
         + ' - retours ' + l.retours + ' - perimes ' + l.perimes + ' = ' + l.stock);
       ok('Stock de ' + a.cip + ' en base = grand livre (' + l.stock + ')', stockBase(a) === l.stock, 'base ' + stockBase(a));
       const parType = {};
-      q(`SELECT typeMvt, COUNT(*), SUM(ABS(qteMvt)) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${a.id}' GROUP BY typeMvt`).split('\n').filter(Boolean)
-        .forEach((x) => { const [t, n, s] = x.split('\t'); parType[t] = { n: nb(n), q: nb(s) }; });
+      q(`SELECT typeMvt, COUNT(*), SUM(ABS(qteMvt)) FROM hmvtproduit WHERE lg_FAMILLE_ID = '${a.id}' GROUP BY typeMvt`).split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+        .forEach((x) => { const [t, n, s] = x.split('\t').map((y) => y.trim()); parType[t] = { n: nb(n), q: nb(s) }; });
       const attendu = Object.keys(a.mvts).sort().map((t) => t + ':' + a.mvts[t].n + 'x' + a.mvts[t].q).join(' ');
       const lu = Object.keys(parType).sort().map((t) => t + ':' + parType[t].n + 'x' + parType[t].q).join(' ');
       ok('Mouvements de ' + a.cip + ' : nombre et quantite par type = grand livre', attendu === lu, 'attendu ' + attendu + ' ; base ' + lu);
@@ -348,7 +348,7 @@ function retirer() {
      les articles une fois leurs ventes parties */
   const sortie = require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--force', ENV_E2E.BASE],
     { input: etapes.join(';\n') + ';', encoding: 'utf8' });
-  (sortie.stderr || '').split('\n').filter((l) => /ERROR/.test(l) && !/doesn't exist|Unknown column/.test(l)).forEach((l) => console.log('  (retrait) ' + l.slice(0, 250)));
+  (sortie.stderr || '').split(/\r?\n/).map((x) => x.trim()).filter((l) => /ERROR/.test(l) && !/doesn't exist|Unknown column/.test(l)).forEach((l) => console.log('  (retrait) ' + l.slice(0, 250)));
   const fin = () => require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--force', ENV_E2E.BASE],
     { input: `DELETE FROM t_preenregistrement_detail WHERE lg_FAMILLE_ID IN ${f}; DELETE FROM hmvtproduit WHERE lg_FAMILLE_ID IN ${f};`
       + ` DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN ${f}; DELETE FROM t_famille WHERE lg_FAMILLE_ID LIKE '${MQ}-%';`, encoding: 'utf8' });

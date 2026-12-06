@@ -105,6 +105,13 @@ if (nbVentes) {
     + " LEFT JOIN hmvtproduit h ON h.lg_PREENREGISTREMENT_DETAIL_ID = d.lg_PREENREGISTREMENT_DETAIL_ID AND h.typeMvt IN ('02', '12')"
     + ' WHERE ' + vf + ' AND (h.uuid IS NULL OR h.qteMvt <> d.int_QUANTITY) LIMIT 200) z');
   ok('Ventes closes : chaque ligne vendue a son mouvement de stock (vente) de la meme quantite', stock[0] === '0', stock[0] + ' en ecart ' + stock[1].slice(0, 300));
+  /* regle relevee sur capitale (06/12, 20 072 ventes, comptant, assurance, carnet, aucune exception) : la somme des
+     reglements d'une vente = montant paye de sa transaction de caisse */
+  const regl = paire("SELECT COUNT(*), IFNULL(GROUP_CONCAT(x SEPARATOR ' ; '), '') FROM (SELECT CONCAT(p.lg_PREENREGISTREMENT_ID, ' reglements ', s.t, ' paye ', m.montantPaye) x"
+    + ' FROM t_preenregistrement p JOIN mvttransaction m ON m.pkey = p.lg_PREENREGISTREMENT_ID'
+    + ' JOIN (SELECT vente_id, SUM(montant) t FROM vente_reglement GROUP BY vente_id) s ON s.vente_id = p.lg_PREENREGISTREMENT_ID'
+    + ' WHERE ' + vf + ' AND s.t <> m.montantPaye LIMIT 200) z');
+  ok('Ventes closes : somme des reglements = montant paye de la transaction de caisse', regl[0] === '0', regl[0] + ' en ecart ' + regl[1].slice(0, 300));
 } else {
   console.log('  (aucune vente close dans la periode)');
 }
