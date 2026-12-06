@@ -80,8 +80,12 @@ const PREF = () => q(`SELECT IFNULL((SELECT txt_VALEUR FROM t_preference_utilisa
     await p.fill('.mp-filtre input', 'périm');
     await p.waitForTimeout(300);
     const filtre = await p.evaluate(() => Array.from(document.querySelectorAll('.mp-corps .mp-ent')).map((e) => e.textContent.trim()));
-    const attenduFiltre = await p.evaluate(() => { const l = []; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.isLeaf() && /périm/i.test(n.get('text'))) { l.push(n.get('text')); } }); return l; });
-    ok('Filtre « périm » : exactement les écrans dont le nom le contient', filtre.length === attenduFiltre.length && filtre.length > 0 && filtre.every((t) => /périm/i.test(t)), filtre.join(' ; '));
+    /* le filtre ignore les accents (menu-prestige.js, sansAccent) : « périm » trouve aussi « Recherche produits perimes »,
+       libelle d'origine rendu par V8.3.1 ; l'attendu applique la meme regle */
+    const attenduFiltre = await p.evaluate(() => { const sa = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); const l = []; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (n.isLeaf() && sa(n.get('text')).includes('perim')) { l.push(n.get('text')); } }); return l; });
+    const sansAcc = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    ok('Filtre « périm » : exactement les écrans dont le nom le contient, accents ignorés', filtre.length === attenduFiltre.length && filtre.length > 0 && filtre.every((t) => sansAcc(t).includes('perim'))
+      && JSON.stringify(filtre.slice().sort()) === JSON.stringify(attenduFiltre.slice().sort()), filtre.join(' ; ') + ' // ' + attenduFiltre.join(' ; '));
     await p.fill('.mp-filtre input', '');
     await p.keyboard.press('Escape');
     await p.waitForTimeout(300);
