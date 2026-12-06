@@ -5,8 +5,9 @@
 #   ... -Modules vente-comptant,caisse      (quelques modules seulement)
 #
 # A lancer apres chaque grosse mise a jour, sur une COPIE de travail (jamais la base d'une officine). Le lanceur prend
-# le verrou des tests d'ecran (D:\projet\p3\verrou-tests-ecran), joue les tests unitaires puis les tests d'ecran un par
-# un, et ecrit le cahier de recette et le tableau de bord dans docs\validateur\<date>.
+# test par test le verrou de son domaine (D:\projet\p3\verrou-tests-ecran-<domaine>), ou le verrou global pour une
+# mesure de temps, joue les tests unitaires puis les tests d'ecran un par un, et ecrit le cahier de recette et le
+# tableau de bord dans docs\validateur\<date>.
 param(
   [string]$Url = 'http://localhost:18090/prestige',
   [string]$Base = 'capitale_propre',

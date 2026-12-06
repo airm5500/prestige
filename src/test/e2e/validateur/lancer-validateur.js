@@ -4,8 +4,9 @@
  *   (ou outils/validateur/lancer-validateur.ps1, qui pose les variables du poste)
  *
  * Deroule :
- *   1. verrou des tests d'ecran (VERROU, defaut D:/projet/p3/verrou-tests-ecran) : attend qu'il soit libre, le prend
- *      (dossier + fichier « qui »), le rend a la fin, meme en cas d'erreur ou d'interruption ;
+ *   1. verrous des tests d'ecran, pris et rendus test par test (dossier + fichier « qui ») : verrou du domaine
+ *      (VERROU-<domaine>) pour un test ordinaire, verrou global (VERROU, defaut D:/projet/p3/verrou-tests-ecran) pour
+ *      une mesure de temps ; un echec obtenu pendant que d'autres domaines testaient se rejoue seul ;
  *   2. controle de l'environnement : Prestige repond a BASE, la base DB_TEST est celle du pool de Payara
  *      (PAYARA_DOMAINE), version Flyway de la base = derniere migration du depot ;
  *   3. tests unitaires Java du catalogue (un seul appel Maven, JDK 11), resultats lus dans les rapports surefire ;
@@ -39,33 +40,51 @@ const R = process.env.REPRISE === '1' && fs.existsSync(FICHIER) ? JSON.parse(fs.
 const sauver = () => fs.writeFileSync(FICHIER, JSON.stringify(R, null, 1));
 const log = (m) => console.log(new Date().toTimeString().slice(0, 8) + '  ' + m);
 
-/* ---------- 1. verrou ---------- */
-let verrouPris = false;
+/* ---------- 1. verrous (regle du 06/12) ----------
+ * - test ordinaire : verrou du domaine (VERROU-<domaine>, ex. verrou-tests-ecran-domain11), un seul test a la fois par
+ *   domaine ; il n'en prend pas tant que le verrou global existe ;
+ * - mesure de temps (delais, charge, lenteur) : verrou global VERROU, puis attente qu'aucun verrou de domaine n'existe ;
+ * - un test ordinaire en echec alors que d'autres domaines testaient se rejoue seul, sous le verrou global, avant
+ *   d'etre compte : seul ce second resultat est retenu. */
+const DOMAINE = path.basename(process.env.PAYARA_DOMAINE || 'domaine');
+const VERROU_DOMAINE = VERROU + '-' + DOMAINE;
+const estMesure = (t) => t.mesure === true || /delais|activite-officine|charge|lenteur|perf\//.test(t.fichier);
+let tenus = [];
+const pause = (ms) => spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},' + ms + ')']);
+const quiTient = (v) => { try { return fs.readFileSync(path.join(v, 'qui'), 'utf8').trim(); } catch (x) { return '?'; } };
+/* verrous de domaine poses par d'autres que nous */
+const autresDomaines = () => { const dir = path.dirname(VERROU), base = path.basename(VERROU) + '-';
+  try { return fs.readdirSync(dir).filter((n) => n.startsWith(base)).map((n) => path.join(dir, n)).filter((v) => !tenus.includes(v.replace(/\\/g, '/')) && !tenus.includes(v)); } catch (e) { return []; } };
+function poser(v) {
+  try {
+    fs.mkdirSync(v);
+    fs.writeFileSync(path.join(v, 'qui'), 'validateur de production (' + DOMAINE + '), ' + os.hostname() + ', pid ' + process.pid + ', ' + new Date().toISOString() + '\n');
+    tenus.push(v);
+    return true;
+  } catch (e) { if (e.code !== 'EEXIST') { throw e; } return false; }
+}
 function rendreVerrou() {
-  if (!verrouPris) { return; }
-  try { fs.rmSync(VERROU, { recursive: true, force: true }); } catch (e) { /* deja rendu */ }
-  verrouPris = false;
-  log('verrou rendu');
+  tenus.forEach((v) => { try { fs.rmSync(v, { recursive: true, force: true }); } catch (e) { /* deja rendu */ } });
+  tenus = [];
 }
 process.on('exit', rendreVerrou);
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) { process.on(s, () => { rendreVerrou(); process.exit(130); }); }
-function prendreVerrou() {
+function prendreVerrou(mesure) {
   for (let i = 0; ; i++) {
-    try {
-      fs.mkdirSync(VERROU);
-      fs.writeFileSync(path.join(VERROU, 'qui'), 'validateur de production, ' + os.hostname() + ', pid ' + process.pid + ', ' + new Date().toISOString() + '\n');
-      verrouPris = true;
-      log('verrou pris : ' + VERROU);
-      return;
-    } catch (e) {
-      if (e.code !== 'EEXIST') { throw e; }
-      if (i % 10 === 0) {
-        let qui = '?';
-        try { qui = fs.readFileSync(path.join(VERROU, 'qui'), 'utf8').trim(); } catch (x) { /* illisible */ }
-        log('verrou occupe (' + qui + '), attente...');
+    if (mesure) {
+      if (poser(VERROU)) {
+        for (let j = 0; autresDomaines().length; j++) {
+          if (j % 10 === 0) { log('verrou global pris, attente de la fin des tests de domaine : ' + autresDomaines().map(quiTient).join(' ; ')); }
+          pause(15000);
+        }
+        return;
       }
-      spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},30000)']);
+    } else if (!fs.existsSync(VERROU) && poser(VERROU_DOMAINE)) {
+      if (!fs.existsSync(VERROU)) { return; }
+      rendreVerrou(); /* une mesure de temps vient de prendre le verrou global : on lui laisse le poste */
     }
+    if (i % 10 === 0) { log('verrou occupe (' + quiTient(fs.existsSync(VERROU) ? VERROU : VERROU_DOMAINE) + '), attente...'); }
+    pause(15000);
   }
 }
 
@@ -126,6 +145,23 @@ const cle = (t) => t.fichier + (Object.keys(t.env).length ? ' ' + Object.entries
 function lancerTest(t) {
   const k = cle(t);
   if (process.env.REPRISE === '1' && R.e2e[k] && R.e2e[k].ok) { log('deja passe : ' + k); return; }
+  const mesure = estMesure(t);
+  prendreVerrou(mesure);
+  let concurrence = [];
+  try {
+    if (!mesure) { concurrence = autresDomaines().map(quiTient); }
+    jouer(t, k);
+    if (!mesure) { concurrence = concurrence.concat(autresDomaines().map(quiTient)); }
+  } finally { rendreVerrou(); }
+  if (!mesure && !R.e2e[k].ok && concurrence.length) {
+    log('echec obtenu pendant d\'autres tests (' + [...new Set(concurrence)].join(' ; ') + ') : rejoue seul');
+    prendreVerrou(true);
+    try { jouer(t, k); } finally { rendreVerrou(); }
+    R.e2e[k].rejoueSeul = true;
+    sauver();
+  }
+}
+function jouer(t, k) {
   const env = Object.assign({}, process.env, t.env, { VALIDATEUR_DEBUT: R.debut, E2E_CAPTURES: process.env.E2E_CAPTURES || '0' });
   delete env.SORTIE;
   const t0 = Date.now();
@@ -150,7 +186,6 @@ function lancerTest(t) {
 
 /* ---------- deroule ---------- */
 (async () => {
-  prendreVerrou();
   try {
     R.environnement = controlerEnvironnement();
     log('environnement : ' + JSON.stringify(R.environnement));
