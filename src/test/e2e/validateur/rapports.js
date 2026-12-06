@@ -7,6 +7,10 @@
  *                         le resultat obtenu (PASS / FAIL) et la preuve (mesure entre crochets : requete, valeurs) ;
  *   TABLEAU_DE_BORD.html : une ligne par module, sa couleur (vert / orange / rouge), son rapport et ses risques.
  *                         Presentation sobre, en tableau, comme les grilles de Prestige.
+ * Lit aussi, s'il existe, constats.json dans le dossier : le classement de chaque echec (confirme, suspecte,
+ * precondition, defaut du test), les corrections faites (defaut, correction, test, avant / apres, commit), les tests
+ * remis a jour et les notes d'environnement. Un echec n'est « confirme » que prouve par un test qui echoue ou reproduit
+ * par Codex.
  * Regles de couleur : voir catalogue.js.
  */
 const fs = require('fs');
@@ -17,6 +21,33 @@ const DOSSIER = process.argv[2] || path.resolve(__dirname, '../../../../docs/val
 const R = JSON.parse(fs.readFileSync(path.join(DOSSIER, 'resultats.json'), 'utf8'));
 const cle = (t) => t.fichier + (Object.keys(t.env).length ? ' ' + Object.entries(t.env).map(([k, v]) => k + '=' + v).join(' ') : '');
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const CONSTATS = fs.existsSync(path.join(DOSSIER, 'constats.json')) ? JSON.parse(fs.readFileSync(path.join(DOSSIER, 'constats.json'), 'utf8')) : {};
+const classement = (fichier) => (CONSTATS.tests || {})[fichier];
+
+/* Les rapports vont dans Git : les noms des utilisateurs de la copie d'officine (vendeurs, caissiers, auteurs) sont
+   masques. Ils sont lus dans t_user de la base de test (DB_TEST), sans etre affiches ; les journaux complets restent
+   hors du depot. Sans acces a la base, les rapports ne sont pas ecrits. */
+const NOMS = (() => {
+  const { execFileSync } = require('child_process');
+  const ENV_E2E = require('../outils/poste');
+  const sortie = execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e',
+    "SELECT TRIM(CONCAT_WS(' ', str_FIRST_NAME, str_LAST_NAME)), TRIM(CONCAT_WS(' ', str_LAST_NAME, str_FIRST_NAME)) FROM t_user"],
+  { encoding: 'utf8' });
+  const n = new Set();
+  sortie.split(/\r?\n/).forEach((l) => l.split('\t').map((x) => x.trim()).filter((x) => x.length >= 5 && /\s/.test(x)).forEach((x) => n.add(x)));
+  return [...n].sort((a, b) => b.length - a.length);
+})();
+const masquer = (s) => {
+  let t = String(s);
+  for (const n of NOMS) { t = t.split(n).join('[nom masque]').split(n.toUpperCase()).join('[nom masque]'); }
+  return t;
+};
+for (const groupe of [R.e2e || {}]) {
+  Object.values(groupe).forEach((r) => {
+    (r.cas || []).forEach((k) => { k.texte = masquer(k.texte); });
+    if (r.erreur) { r.erreur = masquer(r.erreur); }
+  });
+}
 const md = (s) => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 
 /* ---------- jugement par module ---------- */
@@ -31,7 +62,8 @@ function juger(m) {
     if (r.ok) { continue; }
     if (r.interrompu) { pire('orange'); raisons.push(t.fichier + ' : interrompu (' + r.bilan + ')'); continue; }
     pire(t.critique ? 'rouge' : 'orange');
-    raisons.push(t.fichier + ' : ' + r.bilan + (r.cas.filter((c) => !c.ok).length ? ' ; ' + r.cas.filter((c) => !c.ok).slice(0, 3).map((c) => c.texte.slice(0, 200)).join(' ; ') : (r.erreur ? ' ; ' + r.erreur : '')));
+    const k = classement(t.fichier);
+    raisons.push((k ? '[' + k.classement + '] ' : '') + t.fichier + ' : ' + r.bilan + (r.cas.filter((c) => !c.ok).length ? ' ; ' + r.cas.filter((c) => !c.ok).slice(0, 3).map((c) => c.texte.slice(0, 200)).join(' ; ') : (r.erreur ? ' ; ' + r.erreur : '')));
   }
   for (const { c, r } of java) {
     if (!r) { continue; }
@@ -64,8 +96,20 @@ c += '| Prestige | ' + md(env.url || '?') + ' |\n';
 c += '| Debut de la campagne | ' + md(R.debut || '?') + ' |\n| Fin | ' + md(R.fin || 'non terminee') + ' |\n';
 c += '| Decision | **' + LIB[decision] + '** : ' + DECISION[decision] + ' |\n\n';
 c += 'Lecture : chaque ligne PASS ou FAIL est un cas. Le libelle donne la donnee et le resultat attendu ; la preuve (valeurs '
-  + 'relues en base, a l\'ecran, sur le ticket ou le PDF) est entre crochets. Un FAIL est un defaut **confirme** : il est '
-  + 'prouve par un test qui echoue (voir le journal complet du test pour le rejouer).\n\n';
+  + 'relues en base, a l\'ecran, sur le ticket ou le PDF) est entre crochets. Chaque test en echec porte son classement : '
+  + '**confirme** (prouve par un test qui echoue ou reproduit par Codex), **suspecte**, **precondition** (donnee ou '
+  + 'reglage absent de l\'environnement) ou **defaut du test**. Le journal complet de chaque test permet de le rejouer.\n\n';
+if ((CONSTATS.corrections || []).length) {
+  c += '## Defauts confirmes et corrections\n\n| Defaut | Correction | Test qui le prouve | Avant | Apres | Commit |\n|---|---|---|---|---|---|\n';
+  for (const k of CONSTATS.corrections) { c += '| ' + [k.defaut, k.correction, k.test, k.avant, k.apres, k.commit].map(md).join(' | ') + ' |\n'; }
+  c += '\n';
+}
+if ((CONSTATS.tests_adaptes || []).length) {
+  c += '## Tests remis a jour (evolution voulue ou donnee d\'une copie reelle, pas un defaut de Prestige)\n\n| Test | Motif |\n|---|---|\n';
+  for (const k of CONSTATS.tests_adaptes) { c += '| ' + md(k.test) + ' | ' + md(k.motif) + ' |\n'; }
+  c += '\n';
+}
+if ((CONSTATS.environnement || []).length) { c += '## Environnement\n\n' + CONSTATS.environnement.map((x) => '- ' + md(x)).join('\n') + '\n\n'; }
 for (const camp of [...new Set(MODULES.map((m) => m.campagne))]) {
   c += '## Campagne : ' + camp + '\n\n';
   for (const x of J.filter((y) => y.m.campagne === camp)) {
@@ -76,6 +120,8 @@ for (const camp of [...new Set(MODULES.map((m) => m.campagne))]) {
       c += '#### `' + t.fichier + '`' + (Object.keys(t.env).length ? ' (' + Object.entries(t.env).map(([k, v]) => k + '=' + v).join(', ') + ')' : '') + '\n\n';
       c += 'Nature : ' + t.nature + ' ; familles : ' + t.familles.join(', ') + ' ; ' + (t.critique ? 'critique' : 'non critique') + '.\n\n';
       if (!r) { c += '_Non joue._\n\n'; continue; }
+      const kl = !r.ok && classement(t.fichier);
+      if (kl) { c += 'Classement : **' + kl.classement + '**. ' + md(kl.note || '') + '\n\n'; }
       c += 'Resultat : **' + (r.ok ? 'PASS' : 'FAIL') + '**, bilan ' + md(r.bilan) + ', ' + r.secondes + ' s, le ' + r.date.slice(0, 16).replace('T', ' ') + '.'
         + (r.erreur && !r.ok ? ' Erreur : ' + md(r.erreur) : '') + '\n\n';
       if (r.cas.length) {
@@ -117,7 +163,13 @@ for (const x of J) {
     + (x.raisons.length ? '<ul class="pts">' + x.raisons.map((r) => '<li>' + esc(r.slice(0, 400)) + '</li>').join('') + '</ul>' : 'Tous les cas passent.')
     + '</td><td class="petit">' + esc(x.m.risques) + '</td></tr>\n';
 }
-h += '</table>\n<p class="petit">Detail de chaque cas, avec sa preuve : CAHIER_RECETTE.md. Rouge : echec critique (argent, stock, droits). '
+h += '</table>\n';
+if ((CONSTATS.corrections || []).length) {
+  h += '<table><tr><th>Defaut confirme</th><th>Correction</th><th>Test qui le prouve</th><th>Avant</th><th>Apres</th><th>Commit</th></tr>\n';
+  for (const k of CONSTATS.corrections) { h += '<tr>' + [k.defaut, k.correction, k.test, k.avant, k.apres, k.commit].map((v) => '<td>' + esc(v || '') + '</td>').join('') + '</tr>\n'; }
+  h += '</table>\n';
+}
+h += '<p class="petit">Detail de chaque cas, avec sa preuve : CAHIER_RECETTE.md. Rouge : echec critique (argent, stock, droits). '
   + 'Orange : echec non critique, test interrompu ou non joue. Vert : tout passe.</p>\n</body></html>\n';
 fs.writeFileSync(path.join(DOSSIER, 'TABLEAU_DE_BORD.html'), h);
 console.log('Rapports : ' + DOSSIER + ' ; decision ' + LIB[decision] + ' ; ' + J.map((x) => x.m.id + '=' + x.couleur).join(' '));

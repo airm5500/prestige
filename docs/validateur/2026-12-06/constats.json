@@ -1,0 +1,68 @@
+{
+  "tests": {
+    "validateur/invariants-base.js": {
+      "classement": "suspecte",
+      "note": "Invariants relus sur l'historique de 60 jours de la copie de capitale (donnees anterieures a la campagne) : 2 ecarts du sens du type 05 dus au defaut de deconditionnement par la fiche (confirme et corrige ce jour), ruptures de chaine et stocks negatifs a examiner avec l'officine. La portee « campagne » (mouvements ecrits par les tests du jour) passe."
+    },
+    "recette/recette-ecrans.js": {
+      "classement": "suspecte",
+      "note": "27 entrees du menu propre a l'officine (table des sous-menus de la copie) pointent vers des vues inconnues de l'application ; les 246 autres ecrans s'ouvrent. Non critique : donnee de menu de l'officine, pas un ecran de Prestige en panne."
+    }
+  },
+  "corrections": [
+    {
+      "defaut": "Deconditionnement par la fiche : le mouvement 05 du detail porte le nombre de boites au lieu du nombre de details entres en stock",
+      "correction": "DeconditionServiceImpl.doDeconditionnementStock : quantite du mouvement = boites x details par boite",
+      "test": "validateur/test-deconditionnement-fiche.js (D1, D2, D6) ; DeconditionnementCoherenceTest (20 000 cas)",
+      "avant": "22/29",
+      "apres": "29/29",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Deconditionnement de 0 boite accepte ; stock insuffisant annonce « Le produit a ete detaille »",
+      "correction": "DeconditionnementRefuseException, DeconditionRessource, doDecondition.js : refus et motif a l'ecran, fenetre laissee ouverte",
+      "test": "validateur/test-deconditionnement-fiche.js (D3, D5)",
+      "avant": "22/29",
+      "apres": "29/29",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Ajustement en rayon pouvant rendre le stock negatif (10 -> -999989)",
+      "correction": "MvtProduitServiceImpl.cloreAjustement : ligne refusee et nommee ; AjustementCtr.js : refus avant envoi",
+      "test": "validateur/test-rudes-stock.js (A8 a A10)",
+      "avant": "16/22",
+      "apres": "22/22",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Ajustement de quantite 0 ou de lettres : aucun message a l'ecran",
+      "correction": "MvtProduitServiceImpl (quantite nulle refusee) ; AjustementCtr.js (« Quantite invalide »)",
+      "test": "validateur/test-rudes-stock.js (A3, A5)",
+      "avant": "16/22",
+      "apres": "22/22",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Liste de caisse : apres avoir feuillete, une nouvelle recherche plus courte affiche une grille vide sous un total juste",
+      "correction": "ListeCaisseCtr.doSearch : nouvelle recherche en page 1 (loadPage) au lieu de garder la page courante",
+      "test": "caisse/test-liste-caisse-export-1911.js (jeu B joue apres le jeu A)",
+      "avant": "60/63",
+      "apres": "63/63",
+      "commit": "11fbda096"
+    }
+  ],
+  "tests_adaptes": [
+    { "test": "retours/test-fiche-article-0911.js", "motif": "zone « Ordonnancier » placee volontairement entre « Code tableau » et la reserve (plans du 14/11 et du 19/11)" },
+    { "test": "stock/test-traces-lot-2311.js", "motif": "historique de la fiche ouvert par le bouton de la ligne, plus par un onglet (demande du 02/12)" },
+    { "test": "achats/test-annulation-bl-ressaisie.js", "motif": "droit ACTION_RETURN_FULL_BL absent du role du compte d'essai sur la copie de capitale : pose et retire par le test" },
+    { "test": "retours/test-perimes-analyse.js", "motif": "septembre 2026 porte deja des perimes sur la copie : le test choisit un mois sans perimes, avec des ventes" },
+    { "test": "retours/test-gs1-separateur-perdu.js", "motif": "fenetre « Quitter la vente en cours ? » des retours du 25/11 ; ventes retirees une fois le poste ferme (cahier du 24/11)" },
+    { "test": "validateur/test-nouvelle-officine.js", "motif": "grille de la fiche article : l'ecran famillemanager est lui-meme la grille" },
+    { "test": "ui-suivi-mvt-article.js", "motif": "reference unique par mouvement (pkey unique depuis V8.0.1) ; attente de l'article du test, la page d'ouverture etait prise a sa place" }
+  ],
+  "environnement": [
+    "Base capitale_propre : sauvegarde de capitale du 02/12 chargee a cote, sans donnees de test ; Prestige de la branche sur domain11 (http://localhost:18090/prestige).",
+    "Pool HTTP de domain11 porte au reglage d'officine documente (outils/payara/regler-fils.sh : 32 fils au plus, 8 au moins) ; avec le pool par defaut (5 fils), la precondition du test de deconnexion avec requetes bloquees echouait.",
+    "Echecs passagers ecartes apres rejeu seul : Ticket Z sur 24 jours (5,2 s puis 5,9 s pour 5 s, juste apres redemarrage ou sous charge ; 18/18 seul, deux fois)."
+  ]
+}
