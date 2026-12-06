@@ -17,7 +17,7 @@ const ENV_E2E = require('../outils/poste');
 const { BASE } = require('../outils/vues');
 
 const PASSES = Number(process.env.PASSES || 3);
-const SUIVIES = ['/general/', 'ws_tree_menu.jsp', 'tableau-bord/tuiles', 'tableau-bord/evolution', 'tableau-bord/valorisation',
+const SUIVIES = ['/general/', 'ws_tree_menu.jsp', 'menu-navigation', 'tableau-bord/tuiles', 'tableau-bord/evolution', 'tableau-bord/valorisation',
   'tableau-bord/alertes', 'preferences/tableau-bord', 'ecrans/scripts.js', 'user/auth', 'user/account'];
 const mediane = (t) => { const s = t.filter((x) => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; };
 

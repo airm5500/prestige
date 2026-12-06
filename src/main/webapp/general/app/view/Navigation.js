@@ -100,7 +100,8 @@ Ext.define('testextjs.view.Navigation', {
             store: new Ext.data.TreeStore({
                 proxy: {
                     type: 'ajax',
-                    url: '../webservices/menumanagement/ws_tree_menu.jsp',
+                    /* retours du 06/12 : le menu passe par l'API REST (meme reponse que ws_tree_menu.jsp, gardee pour les anciens appels) */
+                    url: '../api/v1/menu-navigation',
                     timeout: 30000
                 },
                 listeners: {
