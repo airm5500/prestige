@@ -9,7 +9,7 @@
 # un, et ecrit le cahier de recette et le tableau de bord dans docs\validateur\<date>.
 param(
   [string]$Url = 'http://localhost:18090/prestige',
-  [string]$Base = 'capitale',
+  [string]$Base = 'capitale_propre',
   [string]$Domaine = 'domain11',
   [string]$Modules = '',
   [switch]$SansJava,

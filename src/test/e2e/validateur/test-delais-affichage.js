@@ -55,18 +55,20 @@ const PERIODES = [
   { lib: '3 mois', du: debutAvant(3, 0), plafond: PLAFOND.long },
   { lib: '1 an', du: debutAvant(0, 1), plafond: PLAFOND.an }
 ];
-/* article suivi : le plus vendu le jour de fin (designation et CIP du produit, aucune donnee de patient) */
+/* article suivi : l'ecran « Suivi mouvement article » lit t_mouvement (table journaliere ancienne) ; on prend l'article
+   le plus present dans cette table sur l'annee mesuree, pour que la recherche d'un an ramene de vraies lignes (CIP du
+   produit, aucune donnee de patient) */
 const ARTICLE = (() => {
   const [j, m, a] = FIN.split('/');
-  return q('SELECT f.int_CIP FROM t_preenregistrement_detail d JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID'
-    + ' JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE p.str_STATUT = \'is_Closed\''
-    + ` AND p.dt_UPDATED >= '${a}-${m}-${j}' AND p.dt_UPDATED < '${a}-${m}-${j}' + INTERVAL 1 DAY GROUP BY f.lg_FAMILLE_ID ORDER BY COUNT(*) DESC LIMIT 1`);
+  return q('SELECT f.int_CIP FROM t_mouvement t JOIN t_famille f ON f.lg_FAMILLE_ID = t.lg_FAMILLE_ID'
+    + ` WHERE t.dt_DAY > '${a}-${m}-${j}' - INTERVAL 1 YEAR AND t.dt_DAY <= '${a}-${m}-${j}' AND f.int_CIP REGEXP '^[0-9]{7}$'`
+    + ' GROUP BY f.lg_FAMILLE_ID ORDER BY COUNT(*) DESC LIMIT 1');
 })();
 
 /* ---------- ecritures interceptees (meme regle que recette/recette-ecrans.js) ---------- */
 const ecriture = (req) => {
   const u = req.url().replace(/^.*\/prestige\//, '');
-  if (/user\/(auth|logout)\b|security\/|action=logout/i.test(u)) { return false; }
+  if (/user\/(auth|logout)\b|security\/|action=logout|caisse\/fetch-tickez/i.test(u)) { return false; }
   if (req.method() !== 'GET') { return true; }
   if (!/^(api\/|webservices\/|.*\.jsp)/.test(u)) { return false; }
   return /transaction|[?&]mode=(create|update|delete)|create|update|delete|merge|ponction|recalcul|valider|clotur|import|envoy|annul|supprim|generer|maintenance|correction|suggerer|synchroniser/i
@@ -119,6 +121,14 @@ const ecriture = (req) => {
     throw new Error('pas de repos apres ' + (limite || 120000) + ' ms (' + nbEnVol() + ' requete(s) en cours)');
   }
   const duree = (t0, tFin) => Math.max(0, tFin - t0);
+  /* cause d'un echec : la ligne de Playwright qui dit ce qui bloque le clic, et une capture de l'ecran */
+  const cause = async (e, nom) => {
+    const m = String(e.message).split('\n');
+    const bloque = m.filter((l) => /intercepts|not visible|not stable|outside of the viewport/i.test(l)).slice(-2).map((l) => l.trim()).join(' / ');
+    const img = require('path').join(require('os').tmpdir(), 'delais-' + nom.replace(/[^a-z0-9]+/gi, '-').slice(0, 50) + '.png');
+    await p.screenshot({ path: img }).catch(() => {});
+    return m[0] + (bloque ? ' ; ' + bloque : '') + ' ; capture ' + img;
+  };
   const s = (ms) => ms === null || ms === undefined ? '—' : (ms / 1000).toFixed(2) + ' s';
 
   /* ---------- connexion et deconnexion par le formulaire et le bouton de l'en-tete ---------- */
@@ -181,7 +191,11 @@ const ecriture = (req) => {
      il couvre les champs de l'ecran */
   async function replierMenu() {
     if (await p.locator('.prestige-nav .x-grid-row').filter({ visible: true }).count() > 0) {
-      await p.mouse.click(1000, 33);
+      /* zone vide de l'en-tete, entre le nom de l'officine et le panier (en 1000 x 33, la cloche ouvrait le centre des
+         notifications, qui couvrait ensuite les champs) */
+      const zone = await p.evaluate(() => { const t = document.querySelector('.hdr-bell'); const r = t ? t.getBoundingClientRect() : null;
+        return r ? { x: Math.max(10, r.left - 90), y: r.top + r.height / 2 } : { x: 920, y: 33 }; });
+      await p.mouse.click(zone.x, zone.y);
       await p.locator('.prestige-nav .x-grid-row').filter({ visible: true }).first().waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
     }
   }
@@ -247,7 +261,7 @@ const ecriture = (req) => {
         ok(`Ouverture par le menu : ${nom} (${libelleMenu}) ≤ ${PLAFOND.menu / 1000} s`, m.second <= PLAFOND.menu,
           `2e passage ${s(m.second)} (1er ${s(m.premier)}) ; ${texteLignes(m.lignes)}` + (m.ecritures ? ` ; ${m.ecritures} écriture(s) interceptée(s)` : ''));
       } catch (e) {
-        ok(`Ouverture par le menu : ${nom}`, false, 'parcours interrompu : ' + String(e.message).split('\n')[0]);
+        ok(`Ouverture par le menu : ${nom}`, false, 'parcours interrompu : ' + await cause(e, 'menu-' + nom));
         await p.keyboard.press('Escape').catch(() => {});
       }
     }
@@ -264,13 +278,13 @@ const ecriture = (req) => {
         if (await sortie.waitFor({ state: 'visible', timeout: 1500 }).then(() => true).catch(() => false)) {
           throw new Error('fenêtre « Quitter la vente en cours ? » inattendue : une vente était en saisie');
         }
-        await ecranVisible('cloturerventemanager #addBtn');
+        await p.waitForFunction(() => Ext.ComponentQuery.query('cloturerventemanager #addBtn').some((c) => c.isVisible(true)), null, { timeout: 60000, polling: 50 });
         await repos();
       }, () => vues.cliquer(p, 'cloturerventemanager #addBtn'), async () => { await ecranVisible('doventemanager'); });
       ok(`Ouverture par le menu : Ventes > Nouvelle vente (écran de saisie) ≤ ${PLAFOND.menu / 1000} s`, m.second <= PLAFOND.menu,
         `2e passage ${s(m.second)} (1er ${s(m.premier)})` + (m.ecritures ? ` ; ${m.ecritures} écriture(s) interceptée(s)` : ''));
     } catch (e) {
-      ok('Ouverture par le menu : Ventes > Nouvelle vente', false, 'parcours interrompu : ' + String(e.message).split('\n')[0]);
+      ok('Ouverture par le menu : Ventes > Nouvelle vente', false, 'parcours interrompu : ' + await cause(e, 'nouvelle-vente'));
     }
 
     /* ---------- 3. recherches sur 1 jour, 3 mois, 1 an ---------- */
@@ -304,7 +318,7 @@ const ecriture = (req) => {
         await replierMenu();
         if (r.avant) { await r.avant(); }
       } catch (e) {
-        ok(`Recherche : ${r.nom}`, false, 'ouverture interrompue : ' + String(e.message).split('\n')[0]);
+        ok(`Recherche : ${r.nom}`, false, 'ouverture interrompue : ' + await cause(e, 'ouverture-' + r.nom));
         continue;
       }
       for (const per of PERIODES) {
@@ -312,10 +326,12 @@ const ecriture = (req) => {
           const attendre = async () => {};
           attendre.lignes = r.lignes;
           const m = await deuxPassages(() => periode(r.du, r.au, per.du, FIN), r.lancer, attendre);
-          ok(`Recherche ${per.lib} : ${r.nom} ≤ ${per.plafond / 1000} s`, m.second <= per.plafond,
+          /* la recherche d'un an doit ramener de vraies lignes : un delai mesure sur un resultat vide ne prouve rien */
+          const garnie = per.lib !== '1 an' || (m.lignes && (typeof m.lignes === 'string' ? /^[1-9]/.test(m.lignes) : m.lignes.total > 0));
+          ok(`Recherche ${per.lib} : ${r.nom} ≤ ${per.plafond / 1000} s` + (per.lib === '1 an' ? ', avec des lignes' : ''), m.second <= per.plafond && garnie,
             `${per.du} → ${FIN} ; 2e passage ${s(m.second)} (1er ${s(m.premier)}) ; ${texteLignes(m.lignes)}` + (m.ecritures ? ` ; ${m.ecritures} écriture(s) interceptée(s)` : ''));
         } catch (e) {
-          ok(`Recherche ${per.lib} : ${r.nom}`, false, 'parcours interrompu : ' + String(e.message).split('\n')[0]);
+          ok(`Recherche ${per.lib} : ${r.nom}`, false, 'parcours interrompu : ' + await cause(e, 'recherche-' + per.lib + '-' + r.nom));
           await p.keyboard.press('Escape').catch(() => {});
         }
       }
