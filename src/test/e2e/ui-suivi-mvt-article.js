@@ -60,10 +60,12 @@ function ok(name, cond, detail) {
         Ext.ComponentQuery.query('monitoringproduct #query')[0].setValue(cip);
         testextjs.app.getController('MvtArticleCtr').doSearch();
     }, { AN, cip: CIP });
-    const rowOk = await page.waitForFunction(() => {
+    /* l'ecran charge une premiere page a l'ouverture : attendre la reponse de la recherche, c'est-a-dire l'article du test
+       dans la grille, sans quoi la premiere ligne de la page d'ouverture etait prise a sa place (echec intermittent) */
+    const rowOk = await page.waitForFunction((fid) => {
         const g = Ext.ComponentQuery.query('monitoringproduct gridpanel')[0];
-        return g && g.getStore().getCount() > 0;
-    }, null, { timeout: 15000 }).then(() => true).catch(() => false);
+        return g && !g.getStore().isLoading() && g.getStore().findExact('produitId', fid) >= 0;
+    }, FID, { timeout: 15000 }).then(() => true).catch(() => false);
     ok('produit trouve dans la grille principale', rowOk);
 
     // ouvrir la fiche detail de l'article (fenetre "Detail de l'article")
