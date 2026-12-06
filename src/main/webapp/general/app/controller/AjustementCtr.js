@@ -289,7 +289,9 @@ Ext.define('testextjs.controller.AjustementCtr', {
                     var qte = parseInt(field.getValue(), 10);
                     // Validateur du 06/12 (A3, A5) : le champ est un texte, « 0 » ou des lettres partaient au
                     // serveur sans rien dire a l'ecran. Une quantite non nulle est exigee.
-                    if (isNaN(qte) || qte === 0 || String(qte) !== String(field.getValue()).trim()) {
+                    // Retour Codex du 06/12 : un entier avec son signe ou des zeros en tete (« +2 », « 05 ») reste
+                    // accepte, comme avant ; seuls 0, le vide et ce qui n'est pas un entier sont refuses.
+                    if (!/^[+-]?\d+$/.test(String(field.getValue() === null ? '' : field.getValue()).trim()) || isNaN(qte) || qte === 0) {
                         Ext.MessageBox.show({
                             title: 'Quantité invalide',
                             msg: 'Saisissez une quantité entière différente de 0 : positive pour ajouter au stock,'
@@ -619,9 +621,10 @@ Ext.define('testextjs.controller.AjustementCtr', {
                     if (result.success) {
                         // Des lignes ont pu etre refusees faute de stock : on le dit AVANT de
                         // proposer l'impression, sinon la cloture passerait pour un succes complet.
-                        if (result.avecRefus) {
-                            Ext.MessageBox.alert('Cloture partielle', result.msg);
-                        }
+                        // Validateur du 06/12 (A10b) : Ext.MessageBox est une boite unique ; l'alerte etait
+                        // aussitot remplacee par la question d'impression et les refus n'etaient jamais lus.
+                        // La question d'impression vient donc apres la fermeture de l'alerte.
+                        var proposerImpression = function () {
                         Ext.MessageBox.show({
                             title: 'Impression',
                             msg: 'Voulez-vous imprimer ?',
@@ -638,6 +641,19 @@ Ext.define('testextjs.controller.AjustementCtr', {
                             },
                             icon: Ext.MessageBox.QUESTION
                         });
+                        };
+                        if (result.avecRefus) {
+                            Ext.MessageBox.show({
+                                title: 'Cloture partielle',
+                                msg: result.msg,
+                                width: 520,
+                                buttons: Ext.MessageBox.OK,
+                                icon: Ext.MessageBox.WARNING,
+                                fn: proposerImpression
+                            });
+                        } else {
+                            proposerImpression();
+                        }
                     } else {
                         Ext.MessageBox.show({
                             title: 'Message d\'erreur',

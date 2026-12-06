@@ -54,7 +54,11 @@ function produit(rang, filtre) {
 const PA = produit(41), PB = produit(42), PC = produit(43);
 const PR = produit(17, 'AND f.int_PAF > 0 AND f.lg_GROSSISTE_ID IS NOT NULL'), PS = produit(18, 'AND f.int_PAF > 0 AND f.lg_GROSSISTE_ID IS NOT NULL');
 const PP = produit(47);
-const TOUS = [PA, PB, PC, PR, PS, PP];
+/* PD : retrait accepte a la saisie, puis le stock baisse avant la cloture (vente d'un autre poste) ; retour Codex du 06/12 */
+const PD = produit(44);
+/* PE : quantite saisie avec son signe, « +2 » (retour Codex du 06/12 : refusee a tort par le controle de l'ecran) */
+const PE = produit(45);
+const TOUS = [PA, PB, PC, PR, PS, PP, PD, PE];
 const G1 = q(`SELECT lg_GROSSISTE_ID FROM t_famille WHERE lg_FAMILLE_ID = '${PR.id}'`);
 const REF_BL = 'ZZRUDE' + String(Date.now()).slice(-5);
 const BL = M + 'BL', CMD = M + 'CMD';
@@ -113,9 +117,9 @@ function poserBl() {
 
 (async () => {
   retirer();
-  ok('Précondition : six produits distincts sans lot ni saisie en cours, un grossiste', TOUS.every((p) => p.id && p.cip) && new Set(TOUS.map((p) => p.id)).size === 6 && !!G1,
+  ok('Précondition : huit produits distincts sans lot ni saisie en cours, un grossiste', TOUS.every((p) => p.id && p.cip) && new Set(TOUS.map((p) => p.id)).size === TOUS.length && !!G1,
     TOUS.map((p) => p.cip).join(' '));
-  [PA, PB, PC, PP].forEach((p) => poserStock(p, 10));
+  [PA, PB, PC, PP, PD, PE].forEach((p) => poserStock(p, 10));
   poserStock(PR, 3);
   poserStock(PS, 20);
   poserBl();
@@ -207,8 +211,14 @@ function poserBl() {
     const ajoutA = refuseAjout(la, PA), ajoutB = refuseAjout(lb, PB);
     console.log('       (ajout PA −999999 : ' + (ajoutA ? 'refusé' : 'accepté') + ' ' + JSON.stringify(la.corps).slice(0, 100) + ' « ' + la.msg + ' » ;'
       + ' ajout PB −15 : ' + (ajoutB ? 'refusé' : 'accepté') + ' ' + JSON.stringify(lb.corps).slice(0, 100) + ' « ' + lb.msg + ' »)');
+    const le = await ligne(PE, '+2');
+    ok('A5b. « +2 » sur PE : quantité acceptée (ligne PE +2)', lignesAj().includes(PE.id + '/2/'), 'message « ' + le.msg + ' » ; ' + lignesAj());
+    const ld = await ligne(PD, -8);
+    ok('A6b. PD −8 (stock 10) : ligne acceptée à la saisie', lignesAj().includes(PD.id + '/-8/'), JSON.stringify(ld.corps).slice(0, 120) + ' ; ' + lignesAj());
     ok('A6. Stock inchangé avant la clôture', stock(PA) === 10 && stock(PB) === 10 && stock(PC) === 10, [stock(PA), stock(PB), stock(PC)].join('/'));
 
+    /* entre la saisie et la cloture, un autre poste vend 5 boites de PD : le stock passe de 10 a 5 */
+    poserStock(PD, 5);
     /* cloture : DOUBLE CLIC sur « Clôturer » ; on compte les PUT envoyes */
     let puts = 0;
     const compteur = (r) => { if (r.method() === 'PUT' && /api\/v1\/ajustement\/[^/]+$/.test(r.url())) { puts++; } };
@@ -229,6 +239,10 @@ function poserBl() {
     ok('A9. PB −15 (stock 10) : stock jamais négatif', sB >= 0, 'stock PB ' + stocks0.b + ' → ' + sB);
     ok('A10. PA et PB refusés clairement (message à l\'ajout ou à la clôture)', (ajoutA && !!la.msg || /ligne|stock|insuffisant/i.test(msgCloture))
       && (ajoutB && !!lb.msg || /ligne|stock|insuffisant/i.test(msgCloture)), 'ajout PA « ' + la.msg + ' » ; ajout PB « ' + lb.msg + ' » ; clôture « ' + msgCloture + ' »');
+    const sD = stock(PD);
+    ok('A10b. PD −8 saisi sur un stock de 10 tombé à 5 avant la clôture : stock jamais négatif, ligne refusée et nommée, aucun mouvement',
+      sD === 5 && mvts(PD) === 'aucun' && msgCloture.includes(PD.cip), 'stock PD 10 → 5 → ' + sD + ' ; ' + mvts(PD) + ' ; clôture « ' + msgCloture + ' »');
+    ok('A10c. BILAN PE : stock 10 → 12, un seul mouvement de +2', stock(PE) === 12 && mvts(PE).endsWith('/2/10/12') && !mvts(PE).includes(';'), 'stock PE ' + stock(PE) + ' ; ' + mvts(PE));
     ok('A11. BILAN PC : stock 10 → 7 (une seule application)', sC === 7, 'stock PC ' + stocks0.c + ' → ' + sC);
     ok('A12. BILAN PC : un seul mouvement 07, −3, 10 → 7', mvts(PC) === '07/-3/10/7', mvts(PC));
     ok('A13. BILAN PA / PB : aucun mouvement de stock', mvts(PA) === 'aucun' && mvts(PB) === 'aucun', 'PA ' + mvts(PA) + ' ; PB ' + mvts(PB));

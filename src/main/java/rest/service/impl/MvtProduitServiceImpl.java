@@ -868,9 +868,12 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                 /*
                  * Validateur du 06/12 (A8 a A10) : le rayon appliquait le stock final sans controle, un retrait
                  * superieur au stock le rendait negatif (10 -> -999989). Comme pour la reserve, la ligne est refusee,
-                 * reste non validee et est nommee a l'ecran ; les autres lignes s'appliquent.
+                 * reste non validee et est nommee a l'ecran ; les autres lignes s'appliquent. Retour Codex du 06/12 :
+                 * le controle porte sur le stock final reellement applique (stock courant + quantite, recalcule par
+                 * updateFinalyseItem), pas sur celui memorise a la saisie : une vente entre la saisie et la cloture
+                 * faisait encore passer 5 - 8 = -3.
                  */
-                if (it.getIntNUMBERAFTERSTOCK() == null || it.getIntNUMBERAFTERSTOCK() < 0) {
+                if (it.getIntNUMBER() == null || initStock == null || initStock + it.getIntNUMBER() < 0) {
                     refus.add(texteCourt(famille) + " : stock insuffisant (" + initStock + " en stock, ajustement de "
                             + it.getIntNUMBER() + ")");
                     return;

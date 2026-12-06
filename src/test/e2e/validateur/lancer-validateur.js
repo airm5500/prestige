@@ -24,6 +24,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 const { MODULES } = require('./catalogue');
+const { etatE2e, etatJava } = require('./jugement');
 
 const RACINE = path.resolve(__dirname, '../../../..');
 const E2E = path.join(RACINE, 'src/test/e2e');
@@ -129,10 +130,7 @@ function lancerJava() {
     const f = fs.existsSync(rapports) ? fs.readdirSync(rapports).find((x) => new RegExp('^TEST-(.+\\.)?' + c + '\\.xml$').test(x)) : null;
     if (!f) { R.java[c] = { ok: false, bilan: 'non joue (classe introuvable ou compilation en echec, code Maven ' + r.status + ')', echecs: [] }; continue; }
     const x = fs.readFileSync(path.join(rapports, f), 'utf8');
-    const a = (n) => Number((x.match(new RegExp('<testsuite[^>]*\\s' + n + '="(\\d+)"')) || [])[1] || 0);
-    const tests = a('tests'), echecs = a('failures') + a('errors'), sautes = a('skipped');
-    const details = [...x.matchAll(/<testcase[^>]*name="([^"]+)"[^>]*>\s*<(failure|error)[^>]*message="([^"]*)"/g)].map((m) => m[1] + ' : ' + m[3].slice(0, 300));
-    R.java[c] = { ok: echecs === 0 && tests > 0, bilan: (tests - echecs - sautes) + '/' + tests + (sautes ? ' (' + sautes + ' sautes)' : ''), echecs: details };
+    R.java[c] = etatJava(x);
   }
   R.javaSecondes = Math.round((Date.now() - t0) / 1000);
   sauver();
@@ -170,16 +168,11 @@ function jouer(t, k) {
   const sortie = (r.stdout || '') + (r.stderr || '');
   const journal = path.join(JOURNAUX, k.replace(/[\\/ =]/g, '_') + '.log');
   fs.writeFileSync(journal, sortie);
-  const lignes = sortie.split(/\r?\n/);
-  const bilans = sortie.match(/^[\s=]*\d+\/\d+\b.*$/gm) || [];
-  const bilan = bilans.length ? bilans[bilans.length - 1].replace(/=+/g, '').trim() : null;
-  const n = bilan ? bilan.match(/(\d+)\/(\d+)/) : null;
-  const cas = lignes.filter((l) => /^(PASS|FAIL|OK|KO|ECHEC)\b/.test(l)).map((l) => ({ ok: /^(PASS|OK)\b/.test(l), texte: l.replace(/^(PASS|FAIL|OK|KO|ECHEC)\s*[:-]?\s*/, '').slice(0, 1500) }));
-  const echecs = cas.filter((c) => !c.ok);
-  const erreur = r.error ? 'interrompu : ' + r.error.code : (!bilan && r.status !== 0 ? (lignes.filter((l) => /Error|erreur/i.test(l)).slice(0, 3).join(' | ').slice(0, 600) || 'code ' + r.status) : null);
-  R.e2e[k] = { fichier: t.fichier, env: t.env, ok: r.status === 0 && echecs.length === 0 && (!n || n[1] === n[2]) && !r.error,
-    interrompu: !bilan && !cas.length, bilan: bilan || (r.error ? 'interrompu : ' + r.error.code : 'pas de bilan (code ' + r.status + ')'),
-    code: r.status, cas, erreur, secondes: Math.round((Date.now() - t0) / 1000), date: new Date().toISOString(), journal };
+  /* regles de jugement communes, verifiees par test-jugement.js */
+  const e = etatE2e(r, sortie);
+  const echecs = e.echecs;
+  R.e2e[k] = { fichier: t.fichier, env: t.env, ok: e.ok, interrompu: e.interrompu, bilan: e.bilan,
+    code: r.status, cas: e.cas, erreur: e.erreur, secondes: Math.round((Date.now() - t0) / 1000), date: new Date().toISOString(), journal };
   sauver();
   log((R.e2e[k].ok ? 'PASS ' : 'FAIL ') + k + '  [' + R.e2e[k].bilan + ', ' + R.e2e[k].secondes + ' s]' + (echecs.length ? '  ' + echecs.slice(0, 2).map((c) => c.texte.slice(0, 160)).join(' | ') : ''));
 }

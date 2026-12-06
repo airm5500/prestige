@@ -66,7 +66,8 @@ function juger(m) {
     raisons.push((k ? '[' + k.classement + '] ' : '') + t.fichier + ' : ' + r.bilan + (r.cas.filter((c) => !c.ok).length ? ' ; ' + r.cas.filter((c) => !c.ok).slice(0, 3).map((c) => c.texte.slice(0, 200)).join(' ; ') : (r.erreur ? ' ; ' + r.erreur : '')));
   }
   for (const { c, r } of java) {
-    if (!r) { continue; }
+    /* retour Codex du 06/12 : une classe sans resultat n'a rien prouve, le module ne peut pas etre vert */
+    if (!r) { pire('orange'); raisons.push(c + ' : non joue'); continue; }
     if (!r.ok) { pire(/non joue/.test(r.bilan) ? 'orange' : 'rouge'); raisons.push(c + ' : ' + r.bilan + (r.echecs.length ? ' ; ' + r.echecs.slice(0, 2).join(' ; ') : '')); }
   }
   const nonJoues = tests.filter((x) => !x.r).map((x) => x.t.fichier);
