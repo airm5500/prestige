@@ -19,19 +19,23 @@
  *     DECONDITIONNEMENT du jour et pas la boite (2 boites) ; T, l'inverse (4 boites). Apres l'operation, une seule
  *     ligne du jour par produit, cumul = avant + variation (detail : unites, boite : boites), une transaction de plus ;
  *     avant : la ligne existante etait mise a jour PUIS les deux lignes recreees (entree comptee deux fois) ;
- * 10. aucune erreur JavaScript ; nettoyage : tout remis a l'identique.
+ * 10. instantane du jour t_mouvement_snapshot (Codex 06/12, defaut n° 2, present depuis 2024) : deux operations de
+ *     suite (1 puis 2 boites) ; U : instantanes du jour poses avant ; V : crees par la premiere operation. Apres chaque
+ *     operation, stock du jour de l'instantane = stock courant en base, pour la boite et le detail ; avant : la boite
+ *     AJOUTAIT les boites sorties a son stock du jour ;
+ * 11. aucune erreur JavaScript ; nettoyage : tout remis a l'identique.
  * Lancement seul : node src/test/e2e/details/test-deconditionnement-fiche-0512.js
  */
 const C = require('../prix-reference/commun');
 const { ok, A } = C;
 const D = require('./commun-deconditionnement');
 
-const P = D.paires(9, 'DESC');
-const [N, D1, D2, Z, W, K, R, S, T] = P;
+const P = D.paires(11, 'DESC');
+const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
 
 (async () => {
-  if (P.length < 9) {
-    ok('Préparation : 9 paires boîte / détail', false, P.length);
+  if (P.length < 11) {
+    ok('Préparation : 11 paires boîte / détail', false, P.length);
     process.exit(1);
   }
   const sauve = new D.Sauvegarde(P);
@@ -48,6 +52,8 @@ const [N, D1, D2, Z, W, K, R, S, T] = P;
     stock(R.b, R.seuilMin + 30); stock(R.d, 1);
     stock(S.b, S.seuilMin + 30); stock(S.d, 2);
     stock(T.b, T.seuilMin + 30); stock(T.d, 0);
+    stock(U.b, U.seuilMin + 30); stock(U.d, 3);
+    stock(V.b, V.seuilMin + 30); stock(V.d, 1);
   } catch (err) {
     sauve.remettre();
     throw err;
@@ -296,7 +302,34 @@ const [N, D1, D2, Z, W, K, R, S, T] = P;
         st === (x.seuilMin + 30 - k) + '/' + ((cote === 'détail' ? 2 : 0) + u), st);
     }
 
-    ok('10. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+    /* ---- 10. instantane du jour : stock du jour = stock courant apres chaque operation ---- */
+    const instant = (id) => C.q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', int_STOCK_JOUR, int_NUMBERTRANSACTION) ORDER BY dt_CREATED), '') FROM t_mouvement_snapshot"
+      + " WHERE lg_FAMILLE_ID = '" + id + "' AND dt_DAY = CURDATE() AND str_STATUT = 'enable' AND lg_EMPLACEMENT_ID = '1'");
+    const stockDe = (id) => Number(C.q("SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "'"));
+    for (const [x, pose] of [[U, true], [V, false]]) {
+      const vide = [x.d, x.b].every((id) => instant(id) === '');
+      ok('10. Préparation ' + x.bcip + ' : aucun instantané du jour' + (pose ? ', puis un posé pour la boîte et le détail au stock courant' : ''), vide);
+      if (!vide) { continue; }
+      if (pose) {
+        for (const id of [x.b, x.d]) {
+          C.exec("INSERT INTO t_mouvement_snapshot (lg_MOUVEMENT_SNAPSHOT_ID, lg_FAMILLE_ID, dt_DAY, dt_CREATED, dt_UPDATED, str_STATUT, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION, lg_EMPLACEMENT_ID)"
+            + " VALUES (CONCAT('E2E-SNP-', REPLACE(UUID(), '-', '')), '" + id + "', CURDATE(), NOW(), NOW(), 'enable', " + stockDe(id) + ', ' + stockDe(id) + ", 2, '1');");
+        }
+      }
+      let tr = pose ? 2 : 0;
+      for (const k of [1, 2]) {
+        await ouvrir(x);
+        await taper(String(k));
+        const e10 = await enregistrer(false);
+        await fermerMessage();
+        tr = tr === 0 ? 1 : tr + 1;
+        const attB = stockDe(x.b) + '/' + tr, attD = stockDe(x.d) + '/' + tr, luB = instant(x.b), luD = instant(x.d);
+        ok('10. ' + x.bcip + (pose ? ' (instantané posé avant)' : " (instantané créé par l'opération)") + ', après ' + k + ' boîte(s) : stock du jour = stock courant, boîte ' + attB + ', détail ' + attD + ' (stock/transactions)',
+          e10.message && e10.message.includes(k + ' boîte(s)') && luB === attB && luD === attD, 'boîte [' + luB + '] détail [' + luD + '] / ' + e10.message);
+      }
+    }
+
+    ok('11. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (err) {
     ok('Déroulement sans exception', false, err.stack);
   } finally {

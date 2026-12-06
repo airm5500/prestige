@@ -455,7 +455,11 @@ public class DeconditionServiceImpl implements DeconditionService {
             try {
                 TMouvementSnapshot mouvementSnapshot = findMouvementSnapshotByDay(oTFamilleParent,
                         oEmplacement.getLgEMPLACEMENTID()).get();
-                updateSnapshotMouvementArticle(mouvementSnapshot, quantity);
+                /*
+                 * defaut n° 2 (Codex 06/12, present depuis 2024) : les boites SORTENT, le stock du jour de la boite
+                 * baisse (comme une vente, un BL ou un depot : entree +, sortie -) ; il augmentait de la quantite.
+                 */
+                updateSnapshotMouvementArticle(mouvementSnapshot, -quantity);
             } catch (Exception e) {
                 createSnapshotMouvementArticle(oTFamilleParent, oTFamilleStockParent.getIntNUMBERAVAILABLE(), stockInit,
                         oEmplacement);
