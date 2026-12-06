@@ -86,6 +86,20 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     await p.waitForTimeout(1200);
   };
   const boitesOuvertes = [];
+  /* Codex 06/12 : compteur pose sur Ext.window.MessageBox.show et window.alert ; une boite ouverte puis refermee
+     entre deux regards, ou ouverte en differe, est comptee quand meme (le regard seul la manquait). Le masque
+     d'attente de l'application (ShowWaitingProcess = Ext.MessageBox.wait, cfg.wait) n'est pas une boite de message. */
+  const poserCompteur = () => p.evaluate(() => {
+    if (window.e2eBoites) { return; }
+    window.e2eBoites = [];
+    const noter = (t) => window.e2eBoites.push(String(t || '?').replace(/<[^>]*>/g, '').slice(0, 120));
+    const proto = Ext.window.MessageBox.prototype, show = proto.show;
+    proto.show = function (cfg) { if (!(cfg && cfg.wait)) { noter(cfg && (cfg.msg || cfg.title)); } return show.apply(this, arguments); };
+    if (Ext.Msg && Ext.Msg.hasOwnProperty('show')) { const s2 = Ext.Msg.show; Ext.Msg.show = function (cfg) { if (!(cfg && cfg.wait)) { noter(cfg && (cfg.msg || cfg.title)); } return s2.apply(this, arguments); }; }
+    const alerte = window.alert;
+    window.alert = function (t) { noter('alert: ' + t); return alerte.apply(this, arguments); };
+  });
+  const boitesComptees = () => p.evaluate(() => (window.e2eBoites || []).slice());
   const messageAffiche = () => p.evaluate(() => {
     const m = Ext.ComponentQuery.query('messagebox').filter((x) => x.isVisible())[0];
     return m ? m.msg.getEl().dom.textContent.trim() : null;
@@ -133,6 +147,8 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     const reponses = [];
     const ecoute = (r) => { if (/decondition\/deconditionner/.test(r.url())) { reponses.push(r); } };
     p.on('response', ecoute);
+    await poserCompteur();
+    const n0 = (await boitesComptees()).length;
     const t = Date.now();
     if (double) { await p.dblclick('#' + id); } else { await p.click('#' + id); }
     /* option a (06/12) : la reponse s'affiche dans la fenetre (#decoMessage), jamais dans une boite de message */
@@ -143,7 +159,8 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     p.off('response', ecoute);
     const corps = [];
     for (const r of reponses) { corps.push({ statut: r.status(), texte: await r.text().catch(() => '') }); }
-    const boite = await messageAffiche();
+    const vues = (await boitesComptees()).slice(n0);
+    const boite = (await messageAffiche()) || (vues.length ? vues.join(' | ') : null);
     if (boite) { boitesOuvertes.push(boite); }
     const message = await p.evaluate(() => { const m = Ext.getCmp('decoMessage'); return m && !m.isDestroyed && m.isVisible() ? String(m.getValue() || '').replace(/<[^>]*>/g, '') : null; });
     return { reponses: corps, message, boite, delai };
@@ -361,7 +378,10 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
     }
 
     ok('11. Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
-    ok('11. Aucune boîte de message ouverte après « Enregistrer », sur tout le parcours (option a, 06/12)', boitesOuvertes.length === 0, boitesOuvertes.join(' | '));
+    await p.waitForTimeout(2500);
+    const toutes = await boitesComptees();
+    ok('11. Aucune boîte de message ouverte après « Enregistrer », sur tout le parcours, même refermée aussitôt ou ouverte en différé (option a, 06/12 ; compteur sur Ext.window.MessageBox.show et window.alert)',
+      boitesOuvertes.length === 0 && toutes.length === 0, boitesOuvertes.concat(toutes).join(' | '));
   } catch (err) {
     ok('Déroulement sans exception', false, err.stack);
   } finally {

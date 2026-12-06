@@ -99,6 +99,83 @@ class ControleDeconditionnementVenteCoherenceTest {
         assertNotNull(ControleDeconditionnement.refusVente(12, 10, 1, 5));
     }
 
+    /**
+     * Codex 06/12 (2e passage) : plusieurs entrees invalides a la fois, le motif est celui de la premiere cause dans
+     * l'ordre quantite, contenance, stock boite, stock detail, capacite. Avant, un controle qui verifiait la contenance
+     * en premier passait (seule la presence d'un refus etait exigee).
+     */
+    @Test
+    void motifDeLaPremiereCause() {
+        Random r = new Random(20261207L);
+        int vus = 0;
+        for (int i = 0; i < 50_000; i++) {
+            Integer qte = r.nextInt(3) == 0 ? (r.nextBoolean() ? null : Integer.valueOf(-r.nextInt(5)))
+                    : Integer.valueOf(1 + r.nextInt(500));
+            Integer c = r.nextInt(3) == 0 ? (r.nextBoolean() ? null : Integer.valueOf(r.nextInt(2)))
+                    : Integer.valueOf(2 + r.nextInt(50));
+            Integer sb = r.nextInt(4) == 0 ? null : Integer.valueOf(r.nextInt(20));
+            Integer sd = r.nextInt(4) == 0 ? null : Integer.valueOf(r.nextInt(40) - 10);
+            String cas = "qte " + qte + ", contenance " + c + ", stock boite " + sb + ", stock detail " + sd;
+            String refus = ControleDeconditionnement.refusVente(qte, c, sb, sd);
+            String debut;
+            if (qte == null || qte < 1) {
+                debut = "Quantité vendue invalide (";
+            } else if (c == null || c <= 1) {
+                debut = "Contenance de la boîte invalide (";
+            } else if (sb == null) {
+                debut = "Boîte sans stock";
+            } else if (sd == null) {
+                debut = "Détail sans stock";
+            } else if (qte > (long) sb * c) {
+                debut = "L'opération a échoué: Le stock est insuffisant";
+            } else {
+                continue;
+            }
+            vus++;
+            assertNotNull(refus, cas);
+            assertTrue(refus.startsWith(debut), cas + " : « " + refus + " » au lieu de « " + debut + "… »");
+        }
+        assertTrue(vus > 20_000, "" + vus);
+    }
+
+    /**
+     * Codex 06/12 (2e passage) : grandes valeurs, jusqu'au maximum d'un entier (le tirage de centMilleCas s'arrete a
+     * 600 unites). Une operation acceptee sert la quantite, ne rend ni la boite ni le detail negatifs, ne deborde pas
+     * et ouvre au plus BOITES_MAX boites ; aucune exception.
+     */
+    @Test
+    void grandesValeurs() {
+        Random r = new Random(20261208L);
+        int acceptes = 0, grandes = 0;
+        for (int i = 0; i < 100_000; i++) {
+            int qte = 1 + r.nextInt(r.nextBoolean() ? Integer.MAX_VALUE - 1 : 5_000_000);
+            int c = 2 + r.nextInt(r.nextBoolean() ? Integer.MAX_VALUE - 2 : 5_000);
+            int sb = r.nextInt(r.nextBoolean() ? Integer.MAX_VALUE : 200_000);
+            int sd = r.nextBoolean() ? r.nextInt() : r.nextInt(2_000_000) - 1_000_000;
+            String cas = "qte " + qte + ", contenance " + c + ", stock boite " + sb + ", stock detail " + sd;
+            String refus = ControleDeconditionnement.refusVente(qte, c, sb, sd);
+            if (refus != null) {
+                continue;
+            }
+            long n = ControleDeconditionnement.boitesVente(qte, c, sd);
+            acceptes++;
+            if (qte > 600) {
+                grandes++;
+            }
+            assertTrue(n >= 1 && n <= ControleDeconditionnement.BOITES_MAX, cas + " : " + n + " boite(s)");
+            assertTrue(n == 1 || (long) sd + (n - 1) * c < qte, cas + " : " + n + " boite(s), une de trop");
+            assertTrue(sb - n >= 0, cas + " : boite negative");
+            assertTrue((long) sd + n * c - qte >= 0, cas + " : detail negatif apres la vente (" + n + " boite(s))");
+            assertTrue((long) sd + n * c <= Integer.MAX_VALUE, cas + " : stock detail deborde");
+        }
+        assertTrue(acceptes > 5_000 && grandes > 5_000, acceptes + " / " + grandes);
+        /* frontieres exactes : manque = n x contenance, puis + 1 */
+        assertEquals(1, ControleDeconditionnement.boitesVente(10, 10, 0));
+        assertEquals(2, ControleDeconditionnement.boitesVente(11, 10, 0));
+        assertEquals(500, ControleDeconditionnement.boitesVente(5_000, 10, 0));
+        assertEquals(501, ControleDeconditionnement.boitesVente(5_001, 10, 0));
+    }
+
     /** Defaut n° 6 : boites x contenance deborde l'entier alors que stock detail + unites tient. */
     @Test
     void debordementDesUnites() {

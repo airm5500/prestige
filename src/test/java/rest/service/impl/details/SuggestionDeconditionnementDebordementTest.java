@@ -58,6 +58,68 @@ class SuggestionDeconditionnementDebordementTest {
         assertTrue(propositions > 5_000 && anomaliesDebordement > 1_000, propositions + " / " + anomaliesDebordement);
     }
 
+    /**
+     * Codex 06/12 (2e passage) : chaque champ de la proposition (etat, besoin, necessaires, proposees, unites, stock
+     * apres) est compare a un oracle ecrit a part, y compris stock == seuil et aucune boite. Avant, retourner proposees
+     * + 1 dans « boîtes insuffisantes » en gardant les bonnes unites passait.
+     */
+    @Test
+    void chaqueChampEgalAlOracle() {
+        Random r = new Random(20261207L);
+        int insuffisantes = 0, egalSeuil = 0, sansBoite = 0, aDeconditionner = 0;
+        for (int i = 0; i < 60_000; i++) {
+            int seuil = 1 + r.nextInt(r.nextInt(4) == 0 ? Integer.MAX_VALUE - 1 : 500);
+            int contenance = 2 + r.nextInt(r.nextInt(4) == 0 ? Integer.MAX_VALUE - 2 : 60);
+            int tirage = r.nextInt(10);
+            int stock = tirage == 0 ? seuil : tirage == 1 ? seuil + 1 + r.nextInt(50) : r.nextInt(seuil);
+            int boites = r.nextInt(8) == 0 ? 0 : r.nextInt(r.nextBoolean() ? 6 : 1_000);
+            Resultat res = SuggestionDeconditionnement.calculer(
+                    new SuggestionDeconditionnement.Donnees(true, true, seuil, contenance, stock, 1, boites, 1));
+            String cas = "cas " + i + " : seuil " + seuil + ", contenance " + contenance + ", stock " + stock
+                    + ", boites " + boites + " -> " + res.etat + " " + res.besoin + "/" + res.necessaires + "/"
+                    + res.proposees + "/" + res.unites + "/" + res.stockApres;
+            /* oracle : plus petit n tel que stock + n x contenance > seuil, par division reelle */
+            if (stock > seuil) {
+                assertEquals(Etat.SANS_SUGGESTION, res.etat, cas);
+                continue;
+            }
+            long besoin = (long) seuil - stock;
+            long n = (long) Math.floor((double) besoin / contenance) + 1;
+            while (stock + (n - 1) * (long) contenance > seuil && n > 1) {
+                n--;
+            }
+            while (stock + n * (long) contenance <= seuil) {
+                n++;
+            }
+            long p = Math.min(n, boites);
+            long u = p * contenance;
+            if (u > Integer.MAX_VALUE || stock + u > Integer.MAX_VALUE) {
+                assertEquals(Etat.ANOMALIE, res.etat, cas);
+                continue;
+            }
+            Etat attendu = boites == 0 ? Etat.AUCUNE_BOITE : p < n ? Etat.BOITES_INSUFFISANTES : Etat.A_DECONDITIONNER;
+            assertEquals(attendu, res.etat, cas);
+            assertEquals(besoin, (long) res.besoin, cas);
+            assertEquals(n, (long) res.necessaires, cas);
+            assertEquals(p, (long) res.proposees, cas);
+            assertEquals(u, (long) res.unites, cas);
+            assertEquals(stock + u, (long) res.stockApres, cas);
+            if (stock == seuil) {
+                egalSeuil++;
+            }
+            if (attendu == Etat.BOITES_INSUFFISANTES) {
+                insuffisantes++;
+                assertTrue(res.alerte.contains(n + " nécessaire(s), " + boites + " disponible(s)"), cas);
+            } else if (attendu == Etat.AUCUNE_BOITE) {
+                sansBoite++;
+            } else {
+                aDeconditionner++;
+            }
+        }
+        assertTrue(insuffisantes > 1_000 && egalSeuil > 1_000 && sansBoite > 1_000 && aDeconditionner > 1_000,
+                insuffisantes + " / " + egalSeuil + " / " + sansBoite + " / " + aDeconditionner);
+    }
+
     @Test
     void casDuCahier() {
         /* besoin + contenance deborde : avant, 0 boite necessaire et « à déconditionner » */

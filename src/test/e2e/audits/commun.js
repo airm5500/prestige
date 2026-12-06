@@ -21,7 +21,9 @@ const sql = (s, args) => {
       return execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
         { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     } catch (e) {
-      if (essai > 3 || !/ERROR 2002 /.test(String(e.stderr || ''))) { throw e; }
+      /* Codex 06/12 : seule une connexion refusee avant tout envoi (premiere ligne d'erreur) est relancee ; une erreur
+         survenue en cours de lot, meme si son texte cite « ERROR 2002 », remonte : un lot entame n'est jamais rejoue */
+      if (essai > 3 || !/^ERROR 2002 \(HY000\): Can't connect/.test(String(e.stderr || '').trimStart())) { throw e; }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000 * essai);
     }
   }

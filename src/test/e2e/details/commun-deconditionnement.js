@@ -117,7 +117,17 @@ class Sauvegarde {
     for (const r of this.ordres) {
       essayer(() => exec('UPDATE t_suggestion_order SET dt_UPDATED = ' + date(r[1]) + " WHERE lg_SUGGESTION_ORDER_ID = '" + r[0] + "';"));
     }
-    exec('DELETE FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN ' + L + ' AND lg_MOUVEMENT_ID NOT IN ' + garde(this.mvt) + ';'
+    /* 06/12 : ce lot ne fait que supprimer (rejouable sans effet de bord) ; un verrou mortel (1213) avec une ecriture
+       concurrente l'avait interrompu et laisse les traces du test : il est relance, trois fois au plus */
+    const supprimer = (s) => {
+      for (let essai = 1; ; essai++) {
+        try { return exec(s); } catch (e) {
+          if (essai >= 3 || !/^ERROR 1213 /.test(String(e.stderr || '').trimStart())) { throw e; }
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * essai);
+        }
+      }
+    };
+    supprimer('DELETE FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN ' + L + ' AND lg_MOUVEMENT_ID NOT IN ' + garde(this.mvt) + ';'
       + ' DELETE FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN ' + L + ' AND lg_MOUVEMENT_SNAPSHOT_ID NOT IN ' + garde(this.snap) + ';'
       + ' DELETE FROM t_deconditionnement WHERE lg_FAMILLE_ID IN ' + L + " AND dt_CREATED >= '" + DEBUT + "';"
       + ' DELETE FROM hmvtproduit WHERE lg_FAMILLE_ID IN ' + L + " AND createdAt >= '" + DEBUT + "';"
