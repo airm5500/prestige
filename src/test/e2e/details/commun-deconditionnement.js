@@ -8,7 +8,9 @@
  *    hmvtproduit, operations, journal, notifications, lignes et suggestions creees par la suggestion automatique,
  *    codes grossiste qu'elle a crees). Codex 06/12 : un stock NULL n'etait pas remis, une suggestion creee pendant
  *    l'essai restait ;
- *  - releve(paire) : stocks et traces d'une paire, pour les bilans avant / apres.
+ *  - releve(paire) : stocks et traces d'une paire, pour les bilans avant / apres, y compris l'instantane du jour
+ *    (t_mouvement_snapshot) de la boite et du detail et les notifications de la boite (Codex 06/12 : ils manquaient
+ *    au bilan, un code qui ne mettait plus l'instantane a jour restait vert).
  */
 const C = require('../prix-reference/commun');
 const { q, exec } = C;
@@ -142,11 +144,14 @@ function releve(x) {
     + " (SELECT IFNULL(SUM(int_NUMBER), 0) FROM t_mouvement WHERE lg_FAMILLE_ID = '" + x.b + "' AND dt_DAY = CURDATE() AND str_ACTION = 'DECONDITIONNEMENT'),"
     + " (SELECT IFNULL(SUM(int_NUMBER), 0) FROM t_mouvement WHERE lg_FAMILLE_ID = '" + x.d + "' AND dt_DAY = CURDATE() AND str_ACTION = 'DECONDITIONNEMENT'),"
     + " (SELECT COUNT(*) FROM t_event_log WHERE str_TYPE_LOG = '" + x.bcip + "' AND dt_CREATED >= '" + DEBUT + "'),"
-    + " (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN ('" + x.b + "', '" + x.d + "') AND dt_CREATED >= '" + DEBUT + "'))").split('|');
+    + " (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN ('" + x.b + "', '" + x.d + "') AND dt_CREATED >= '" + DEBUT + "'),"
+    + " (SELECT IFNULL(GROUP_CONCAT(int_STOCK_JOUR ORDER BY lg_MOUVEMENT_SNAPSHOT_ID), '') FROM t_mouvement_snapshot WHERE lg_FAMILLE_ID = '" + x.b + "' AND dt_DAY = CURDATE()),"
+    + " (SELECT IFNULL(GROUP_CONCAT(int_STOCK_JOUR ORDER BY lg_MOUVEMENT_SNAPSHOT_ID), '') FROM t_mouvement_snapshot WHERE lg_FAMILLE_ID = '" + x.d + "' AND dt_DAY = CURDATE()),"
+    + " (SELECT COUNT(*) FROM notification WHERE entity_ref = '" + x.b + "' AND created_at >= '" + DEBUT + "'))").split('|');
   const ops = tableOperation()
     ? q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', source, boites, contenance, unites, stock_boite_avant, stock_boite_apres, stock_detail_avant, stock_detail_apres, lg_EMPLACEMENT_ID) ORDER BY id), '') FROM t_deconditionnement_operation WHERE lg_FAMILLE_ID = '" + x.d + "' AND dt_CREATED >= '" + DEBUT + "'")
     : 'table absente';
-  return { sb: Number(r[0]), sd: Number(r[1]), nb: Number(r[2]), nd: Number(r[3]), decoB: r[4], decoD: r[5], hB: r[6], hD: r[7], mvtB: Number(r[8]), mvtD: Number(r[9]), journal: Number(r[10]), sugg: Number(r[11]), ops };
+  return { sb: Number(r[0]), sd: Number(r[1]), nb: Number(r[2]), nd: Number(r[3]), decoB: r[4], decoD: r[5], hB: r[6], hD: r[7], mvtB: Number(r[8]), mvtD: Number(r[9]), journal: Number(r[10]), sugg: Number(r[11]), snapB: r[12], snapD: r[13], notif: Number(r[14]), ops };
 }
 
 /** Traces attendues d'un deconditionnement reussi de k boites (aucun autre ecrit).
@@ -157,7 +162,10 @@ function attendu(x, av, k, source) {
   const plus = (a, s) => (a ? a + ',' + s : s);
   return { sb: av.sb - k, sd: av.sd + u, nb: av.sb - k, nd: av.sd + u, decoB: plus(av.decoB, String(k)), decoD: plus(av.decoD, String(u)),
     hB: plus(av.hB, '06/' + k + '/' + av.sb + '/' + (av.sb - k) + '/1'), hD: plus(av.hD, '05/' + u + '/' + av.sd + '/' + (av.sd + u) + '/1'),
-    mvtB: av.mvtB + k, mvtD: av.mvtD + u, journal: av.journal + 1, sugg: av.sugg,
+    mvtB: av.mvtB + k, mvtD: av.mvtD + u, journal: av.journal + 1, sugg: av.sugg, notif: av.notif + 1,
+    /* instantane du jour : cree au stock apres l'operation, ou deplace de la variation (boite : sortie, detail : entree) */
+    snapB: av.snapB === '' ? String(av.sb - k) : /^-?[0-9]+$/.test(av.snapB) ? String(Number(av.snapB) - k) : av.snapB + ' (plusieurs)',
+    snapD: av.snapD === '' ? String(av.sd + u) : /^-?[0-9]+$/.test(av.snapD) ? String(Number(av.snapD) + u) : av.snapD + ' (plusieurs)',
     ops: plus(av.ops === 'table absente' ? '' : av.ops, [source, k, x.c, u, av.sb, av.sb - k, av.sd, av.sd + u, '1'].join('/')) };
 }
 

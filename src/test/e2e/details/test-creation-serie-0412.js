@@ -298,6 +298,34 @@ function nettoyer(ids, avant) {
     const k50 = await api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-50', lignes: cinquante });
     const dk = Date.now() - t0;
     ok('7. Création de 50 lignes sous 30 s (' + dk + ' ms)', k50.statut === 'cree' && traces(BOITES.slice(20, 70)).details === 50 && dk < 30000, dk + ' ms ' + k50.statut + ' ' + k50.msg);
+
+    /* ---- 8. panne au milieu d'un lot (Codex 06/12) : la 2e fiche refusee par la base, apres l'ecriture de la 1re ---- */
+    const trio8 = [B[12], B[13], B[14]];
+    const ids8 = trio8.map((b) => b.id);
+    const reste8 = resteBoites(ids8), traces8 = JSON.stringify(traces(ids8));
+    const DECL = 'zze2e_panne_lot_serie';
+    exec('DROP TRIGGER IF EXISTS ' + DECL + ';');
+    /* une seule instruction (le client coupe aux points-virgules) : cle de la 2e fiche mise a NULL, refusee par la base */
+    exec('CREATE TRIGGER ' + DECL + " BEFORE INSERT ON t_famille FOR EACH ROW FOLLOWS t_famille_before_ins_tr"
+      + " SET NEW.lg_FAMILLE_ID = IF(NEW.int_CIP = '" + B[13].cip + "D', NULL, NEW.lg_FAMILLE_ID)");
+    let k8;
+    try {
+      k8 = await api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-panne', lignes: trio8.map((b, i) => ({ boiteId: b.id, contenance: 3 + i })) });
+    } finally {
+      exec('DROP TRIGGER IF EXISTS ' + DECL + ';');
+    }
+    ok('8. Déclencheur de panne retiré', q("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = '" + DECL + "'") === '0');
+    const etats8 = (k8.lignes || []).map((l) => l.etat).join(',');
+    ok('8. Réponse : lot en échec, ligne 2 en échec nommée, lignes 1 et 3 « Non créée » (' + etats8 + ')', k8.success === false && k8.statut === 'echec' && etats8 === 'NON_CREE,ECHEC,NON_CREE'
+      && /ligne 2/.test(k8.msg || '') && (k8.lignes || []).every((l) => !l.detailId), JSON.stringify(k8).slice(0, 300));
+    ok('8. Bilan : la 1re fiche, déjà écrite, est annulée ; aucune fiche, code, stock, type de stock, trace, notification ni mouvement ; boîtes inchangées',
+      JSON.stringify(traces(ids8)) === traces8 && resteBoites(ids8) === reste8, JSON.stringify(traces(ids8)) + ' / avant ' + traces8);
+    const relu8 = await api('GET', '../api/v1/details/createur/lot/' + MARQUE + '-panne');
+    ok('8. Historique relu = réponse (statut, états, messages)', relu8.statut === 'echec' && (relu8.lignes || []).map((l) => l.etat + ':' + l.message).join('|') === (k8.lignes || []).map((l) => l.etat + ':' + l.message).join('|'),
+      JSON.stringify(relu8).slice(0, 300));
+    ok('8. Base : un lot en échec, sans clé de succès, 3 lignes dont la 2e ECHEC, aucune fiche liée', q("SELECT CONCAT_WS('|', statut, IFNULL(cle_succes, 'NULL'), nb_lignes,"
+      + " (SELECT GROUP_CONCAT(g.etat ORDER BY g.rang) FROM t_detail_creation_ligne g WHERE g.lot_id = l.id), (SELECT COUNT(*) FROM t_detail_creation_ligne g WHERE g.lot_id = l.id AND g.lg_FAMILLE_DETAIL_ID IS NOT NULL))"
+      + " FROM t_detail_creation_lot l WHERE cle = '" + MARQUE + "-panne'") === 'echec|NULL|3|NON_CREE,ECHEC,NON_CREE|0');
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {
     ok('Déroulement sans exception', false, e.stack);
