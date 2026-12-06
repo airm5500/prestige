@@ -231,7 +231,7 @@ Décision du 05/12 :
 |---|---|---|
 | Q12 | **Le stock après déconditionnement dépasse strictement le seuil** | `boitesNecessaires = plafond((seuil − stock + 1) / contenance)`, au moins 1. Seuil 20, stock 0, contenance 10 : 3 boîtes (30 u) et non 2 (20 u), sinon la ligne serait aussitôt proposée de nouveau. Boîtes insuffisantes : l'alerte dit « seuil non dépassé ». Cas du cahier inchangés (20/3/10/5 → 2 boîtes, 23 u) |
 
-Reste ouvert : Q9 (nom semblable). D3 est tranché (option 2, 05/12), Q5 aussi (option a, 06/12). Les propositions du tableau 4.2 s'appliquent tant
+Toutes les questions sont tranchées : D3 (option 2, 05/12), Q5 (option a, 06/12), Q9 (option b, 06/12). Les propositions du tableau 4.2 s'appliquent tant
 qu'ils ne sont pas tranchés.
 
 ### 4.2 Questions posées le 02/12 et propositions
@@ -248,7 +248,7 @@ Chaque question est accompagnée d'une proposition.
 | Q6 | Durcir la création **individuelle** (contenance > 1, CIP « D » libre, droit) ? | a) oui ; b) non, seulement la série | **a)** pour le CIP libre et la contenance > 1 (les deux sont sans risque) ; le droit, en même temps que Q7 |
 | Q7 | Droits : en créer de nouveaux ? | `P_DETAIL_CREER_SERIE`, `P_DETAIL_SEUIL`, `P_DETAIL_DECONDITIONNER` ; la consultation reste l'accès au menu | Trois droits donnés au profil super-administrateur dans la migration. Les rôles existants ne les reçoivent pas : à distribuer par l'officine |
 | Q8 | Emplacement | a) seulement l'emplacement 1 (comme `CREER_DETAIL`) ; b) l'emplacement de l'utilisateur | Création : **a)**. Suggestions et déconditionnement : **b)**, comme `deconditionner` |
-| Q9 | Nom semblable en série | a) état « semblable », coche « créer quand même » sur la ligne ; b) ignoré, le nom étant dérivé de la boîte | **b)** : le nom « X DET » vient de la boîte, et le CIP « D » est déjà contrôlé |
+| Q9 | Nom semblable en série | a) état « semblable », coche « créer quand même » sur la ligne ; b) ignoré, le nom étant dérivé de la boîte | **b)** : le nom « X DET » vient de la boîte, et le CIP « D » est déjà contrôlé. **Confirmé le 06/12 (option b)** |
 | Q10 | Bornes | contenance 2 à 1 000 ; seuil 0 à 100 000 ; prix 1 à 10 000 000 F ; panier ≤ 200 lignes | Les valeurs proposées ici, sauf la contenance : la base locale monte jusqu'à 3 480 (à vérifier), donc borne haute à fixer au-dessus, par exemple 5 000 |
 | Q11 | Défauts D1, D2, D4 du déconditionnement existant | corriger dans ce chantier, ou plus tard | Les confirmer par un test qui échoue au lot 5, et les corriger avec accord (le changement de comportement est visible) |
 
@@ -717,3 +717,15 @@ Décision de l'utilisateur : un stock négatif est **signalé comme anomalie**, 
     −1 affiché tel quel, aucune proposition, compteurs et rapprochement écran = base sur toutes les pages ;
   - essai sur un WAR modifié selon l'option b (négatif compté comme 0) : 20/25, la boîte à −1 devient « Aucune boîte
     disponible » et sort des anomalies ; sur le WAR de la branche : 25/25.
+
+## Q9 : confirmé le 06/12 (option b)
+
+Décision de l'utilisateur : en série (« Créateur massif »), le nom semblable n'est **pas contrôlé**.
+
+- **Code inchangé** : c'était déjà la proposition appliquée depuis le lot 2. Le nom « X DET » est dérivé de la boîte
+  et lui ressemble par construction ; le doublon réel reste bloqué par le contrôle du CIP « D » (états « existant » et
+  « conflit de CIP », tout ou rien).
+- **Création individuelle** (« Créer le détail » de la fiche article) : inchangée, elle garde le contrôle d'article
+  semblable (« Créer quand même ? »).
+- **Tests** : `test-creation-serie-0412` (33/33) et `test-createur-massif-0512` (34/34), relancés le 06/12, créent
+  des détails « X DET » sans état « semblable » et vérifient le refus d'un CIP « D » déjà pris.
