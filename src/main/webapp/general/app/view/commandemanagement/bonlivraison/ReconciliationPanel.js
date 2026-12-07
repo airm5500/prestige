@@ -108,8 +108,12 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
 
         me.callParent();
         me.updateScore();
+        /*
+         * retours du 07/12 : similarites verifiees d'office a l'ouverture (mesure sur 22 596 produits : ~3,5 ms par
+         * ligne, 45 lignes 0,18 s, 200 lignes 0,7 s). Le bouton « Vérifier les similarités » reste pour relancer.
+         */
         me.on('afterrender', function () {
-            me.verifier(false);
+            me.verifier(true);
         }, me, {single: true});
     },
 

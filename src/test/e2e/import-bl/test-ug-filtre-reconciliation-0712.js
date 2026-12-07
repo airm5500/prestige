@@ -149,10 +149,21 @@ const dpci = (L, bl) => L.map((l, i) => [i + 1, l.des, l.code, l.pa.toFixed(1), 
         r.length === 1 && r[0].qte === String(P[k].payees) && r[0].ug === String(P[k].ug) && /En attente/.test(r[0].statut) && r[0].inc === P[k].inc, JSON.stringify(r));
     }
 
-    /* ---------- point 2 : filtres, lignes affichees ---------- */
-    await bouton('Vérifier les similarités').click();
-    await p.waitForFunction((id) => Ext.getCmp(id).verifie === true, fenetre_id, { timeout: 60000 });
+    /* ---------- retours du 07/12 : similarites verifiees d'office a l'ouverture, sans clic ---------- */
+    const t0 = Date.now();
+    const verifieSeul = await p.waitForFunction((id) => Ext.getCmp(id).verifie === true, fenetre_id, { timeout: 5000 }).then(() => true).catch(() => false);
+    ok(`Ouverture : similarités vérifiées sans clic, en moins de 5 s (${Date.now() - t0} ms après l'affichage)`, verifieSeul);
     await p.waitForTimeout(500);
+    g = await affichees();
+    for (const k of ['A', 'B', 'C', 'E']) {
+      const r = g.find((x) => x.cip === P[k].code) || {};
+      ok(`Ouverture sans clic, ${k} : badge vert affiché`, r.vert === true, JSON.stringify(r));
+    }
+    ok('Ouverture sans clic : « Cocher les conformes » actif', await p.evaluate((id) => !Ext.getCmp(id).down('#btnCocher').isDisabled(), fenetre_id));
+
+    /* ---------- point 2 : filtres, lignes affichees ---------- */
+    /* contre-verification Codex du 07/12, point 5 : plus de clic sur « Vérifier les similarités » ; filtres, « Cocher
+       les conformes » et creation en masse partent du seul resultat de la verification d'office */
     const corrects = ['A', 'B', 'C', 'E'];
     const sequences = [
       ['Produits avec « ! »', ['D']], ['Produits corrects', corrects], [/^\s*Tous\s*$/, ORDRE],
