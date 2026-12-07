@@ -332,6 +332,24 @@
       "avis": "Suspecte (simulation Codex)",
       "reconfirmation": "Articles reserves au test ; aucune occurrence reelle",
       "suite": "Non corrige"
+    },
+    {
+      "point": "Passage 10 de Codex (07/12) : test-chaine 43/43 et test-sens-neuf 21/21 reproduits ; elimination des symetries jugee sure (05 de meme classe interchangeables, ordre croissant des ventes identiques sans perte de solution) ; format des comptes du producteur bien controle",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712h",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Groupe synthetique de 18 ventes disputees aux 05 de classes distinctes : recherche epuisee (environ 4,6 s), chaine valide en echec marquee « rupture non demontree »",
+      "avis": "Defaut du test selon Codex (majeur)",
+      "reconfirmation": "Exact sur ce temoin. Le rapprochement 05 / vente sous contrainte de chaine est combinatoire : un temoin construit pour cela depassera toujours une borne. Donnees reelles : ecart 05 / vente de 0 ou 1 s, aucun groupe dispute de cette taille vu. Le controle echoue en signalant l'incertitude plutot que de passer en masquant une rupture",
+      "suite": "Limite admise par Claude, laissee a la decision de l'utilisateur (garder l'echec marque, ou classer « non demontree » a part)"
+    },
+    {
+      "point": "verifierSens : texte ajoute apres un compte de sens, ou seconde ligne de chaine, encore acceptes",
+      "avis": "Defaut du test selon Codex (mineur)",
+      "reconfirmation": "Exact sur sorties synthetiques ; le producteur actuel n'emet pas ces formats",
+      "suite": "Non corrige (correction simple possible, a relire par Codex)"
     }
   ],
   "tests_adaptes": [
