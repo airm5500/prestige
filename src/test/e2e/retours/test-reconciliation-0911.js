@@ -198,8 +198,10 @@ const separer = (v) => String(Math.round(Number(v))).replace(/\B(?=(\d{3})+(?!\d
     const apres = etatProduit().split('|');
     ok('Second clic : produit réactivé en base (fiche, stock, grossiste)', apres[0] === 'enable' && !/disable/.test(apres[3]) && !/disable/.test(apres[4]), apres.join('|'));
     const suite = await p.evaluate(() => ({ boite: Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.innerText : '',
-      icone: Array.from(document.querySelectorAll('*')).some((e) => e.offsetWidth > 0 && /^Confirmer \?$/.test((e.innerText || '').trim())) }));
-    ok('L\'association se poursuit : confirmation du code demandée', /code CIP/.test(suite.boite) || suite.icone, JSON.stringify(suite));
+      icone: Array.from(document.querySelectorAll('*')).some((e) => e.offsetWidth > 0 && /^Confirmer \?$/.test((e.innerText || '').trim())),
+      /* retours du 07/12, point 1 : la confirmation du code se fait dans le bouton « Associer », sans fenetre */
+      bouton: (Ext.ComponentQuery.query('#btnAssocier')[0] || { getText: () => '' }).getText() }));
+    ok('L\'association se poursuit : confirmation du code demandée', /code CIP/.test(suite.boite) || suite.icone || /^Confirmer : (ajouter le code|associer)/.test(suite.bouton), JSON.stringify(suite));
     /* l'association n'est pas confirmee : attente du retour du bouton, ou « Non » */
     if (suite.boite) {
       await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: /^\s*Non\s*$|^\s*No\s*$/ }).first().click();

@@ -24,6 +24,8 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sNr', '-e', s], { encoding: 'utf8' }).trim();
 const CLES = ['KEY_HORLOGE_ESSAI_MURALE_MIN', 'KEY_HORLOGE_ESSAI_SANS_INTERNET', 'KEY_HORLOGE_ESSAI_DECALAGE'];
 const BASE = process.env.BASE || 'http://localhost:8080/prestige';
+/* nom court de la machine des essais (Payara et le navigateur sont sur le meme poste) */
+const NOM_POSTE = (process.env.COMPUTERNAME || require('os').hostname()).split('.')[0].toUpperCase();
 const ADMIN = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
 
 const nettoyerParametres = () => q("DELETE FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')");
@@ -38,7 +40,8 @@ const etat = (p) => p.evaluate(async () => (await fetch('../api/v1/horloge/etat'
 const voile = (p) => p.evaluate(() => { const v = document.getElementById('phb-voile');
   if (!v) { return null; }
   const s = v.querySelector('[data-phb="serveur"]'), r = v.querySelector('[data-phb="reelle"]'), rect = v.getBoundingClientRect();
-  return { texte: v.innerText, serveur: s && s.textContent, reelle: r && r.textContent, raison: (v.querySelector('[data-phb="raison"]') || {}).textContent || '',
+  const t = v.querySelector('#phb-titre'), lib = s && s.previousElementSibling;
+  return { texte: v.innerText, titre: t && t.textContent.trim(), libelle: lib && lib.textContent.trim(), serveur: s && s.textContent, reelle: r && r.textContent, raison: (v.querySelector('[data-phb="raison"]') || {}).textContent || '',
     couvre: rect.width >= innerWidth - 1 && rect.height >= innerHeight - 1, croix: !!v.querySelector('.x-tool-close, [data-phb="fermer"]') }; });
 const verifier = (p) => p.evaluate(() => window.PrestigeAlerteHorloge.verifier());
 /* la decision relit les parametres au plus toutes les 5 s */
@@ -70,6 +73,14 @@ async function cas(b, p, nom, reglages, attendu) {
   const delai = Date.now() - t0;
   let v = await voile(p);
   ok(nom + ' : fenêtre de blocage affichée sur toute la page, sans croix (' + delai + ' ms, plafond 3 000)', v && v.couvre && !v.croix && delai < 3000, v && v.texte);
+  /* retours du 07/12, point 4 : chaque caisse a son Payara ; la fenetre nomme le poste qui l'heberge (nom de la
+     machine, ici le poste des essais), jamais « serveur » ; ni adresse ni domaine */
+  const poste = NOM_POSTE;
+  ok(nom + ' : API = nom du poste qui héberge Payara (' + poste + '), nom court, sans adresse', !!e.blocage && String(e.blocage.poste || '').toUpperCase() === poste
+    && /^[A-Za-z0-9_-]{1,63}$/.test(e.blocage.poste || ''), JSON.stringify(e.blocage && e.blocage.poste));
+  ok(nom + " : titre « Prestige est bloqué : la date ou l'heure du poste " + poste + ' est fausse »', v && v.titre.toUpperCase() === ("Prestige est bloqué : la date ou l'heure du poste " + poste + ' est fausse').toUpperCase()
+    && !/serveur/i.test(v.titre), v && v.titre);
+  ok(nom + ' : ligne « Heure du poste ' + poste + " » devant l'heure de ce poste", v && v.libelle.toUpperCase() === ('Heure du poste ' + poste).toUpperCase(), v && v.libelle);
   ok(nom + ' : fenêtre = API (heure du serveur, heure réelle, messages)', v && v.serveur === e.blocage.serveur && v.reelle === e.blocage.heureReelle
     && e.blocage.messages.every((m) => v.texte.includes(m)), v && JSON.stringify({ v: [v.serveur, v.reelle], api: [e.blocage.serveur, e.blocage.heureReelle] }));
 

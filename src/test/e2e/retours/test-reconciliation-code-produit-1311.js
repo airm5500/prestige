@@ -165,7 +165,8 @@ function retirer() {
       });
     };
     const utiliserCodeProduit = async () => {
-      const bouton = p.locator('.x-window .x-btn').filter({ visible: true, hasText: /Utiliser le code du produit retrouvé/ }).first();
+      /* retours du 07/12, point 1 : libelle « Ajouter le code … pour ce grossiste (CIP … conservé) » */
+      const bouton = p.locator('.x-window .x-btn').filter({ visible: true, hasText: /Utiliser le code du produit retrouvé|^\s*Ajouter le code/ }).first();
       await bouton.click({ timeout: 5000 });
     };
 
@@ -174,7 +175,7 @@ function retirer() {
       const boutons = await choisir(l, P);
       const nom = `${l.code} -> ${P.nom}`;
       ok(`${nom} : bouton « Utiliser le code du produit retrouvé (CIP ${P.cip}) » en premier`, boutons.length > 0
-        && /^Utiliser le code du produit retrouvé/.test(boutons[0].texte) && boutons[0].texte.indexOf(P.cip) >= 0, JSON.stringify(boutons.map((x) => x.texte)));
+        && /^(Utiliser le code du produit retrouvé|Ajouter le code)/.test(boutons[0].texte) && boutons[0].texte.indexOf(P.cip) >= 0, JSON.stringify(boutons.map((x) => x.texte)));
       ok(`${nom} : tous les boutons tiennent dans la fenêtre, libellés entiers, sans chevauchement`, boutons.every((x) => x.dedans && x.entier)
         && boutons.every((x, i) => boutons.every((y, j) => i === j || x.haut !== y.haut || x.gauche + x.larg <= y.gauche || y.gauche + y.larg <= x.gauche)),
         JSON.stringify(boutons));

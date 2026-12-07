@@ -183,6 +183,10 @@ public class ImportBlMasseService {
             count++;
         }
         em.flush();
+        if (NumeroBlImport.DPCI.equals(modele)) {
+            /* retours du 07/12, point 3 : un produit inconnu ne sort qu'une fois, ses UG sur sa ligne payee */
+            nonReconnus = fileupload.FusionUgReconciliation.dpci(nonReconnus);
+        }
         /* lot C : HT et TVA du BL lus dans le fichier, pour la creation des BL en lot */
         fileupload.MontantsBl.enregistrer(em, orderId, bl.getMontants());
         return new JSONObject().put("resultat", CreationBlEnMasse.IMPORTE).put("orderId", orderId)
@@ -303,8 +307,12 @@ public class ImportBlMasseService {
                 .put("libelle", l.getDesignation() == null ? "" : l.getDesignation()).put("prixAchat", l.getPrixAchat())
                 .put("prixUn", l.getPrixVente()).put("ug", l.getUg());
         if (NumeroBlImport.DPCI.equals(modele)) {
-            o.put("cmde", entier(c, 7)).put("cmdeL", l.getQuantite() + l.getUg()).put("tva", tva(l)).put("facture", "")
-                    .put("ligne", entier(c, 0));
+            /*
+             * retours du 07/12, point 3 : « Qte liv. » = boites payees ; les UG restent dans « ug » (avant : comptees
+             * dans les deux, et la reconciliation les ajoutait a la commande comme payees ET comme gratuites)
+             */
+            o.put("cmde", entier(c, 7)).put("cmdeL", l.getQuantite()).put("tva", tva(l)).put("facture", "").put("ligne",
+                    entier(c, 0));
         } else {
             o.put("cmde", entier(c, 5)).put("cmdeL", l.getQuantite()).put("tva", tva(l))
                     .put("facture", c.size() > 1 ? c.get(1) : "").put("ligne", entier(c, 2));

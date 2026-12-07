@@ -154,6 +154,10 @@ public class FileFormaManager extends HttpServlet {
                                 + " \" style=\"color:red !important;\">Cliquez ici pour voir les " + nbNonReconnus
                                 + " produits non pris en compte</a>" + messageNumerosBl(responseJson));
                 javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items);
+                if (Format.valueOf(modeBL) == Format.DPCI) {
+                    /* retours du 07/12, point 3 : la ligne d'UG d'un produit inconnu rejoint sa ligne payee */
+                    nonReconnusArray = fusionUgDpci(nonReconnusArray);
+                }
                 json.add("nonReconnus", nonReconnusArray);
                 json.add("csvFile", finalFile);
                 json.add("nbReconnus", responseJson.getInt("count"));
@@ -694,6 +698,14 @@ public class FileFormaManager extends HttpServlet {
                 Integer.valueOf(cSVRecord.get(7)), Double.valueOf(cSVRecord.get(8)), Double.valueOf(cSVRecord.get(9)),
                 cSVRecord.get(10), TvaImport.taux(tauxLaborex)).prixAchat(Double.valueOf(cSVRecord.get(8)).intValue())
                         .tauxBrut(tauxLaborex));
+    }
+
+    /** Liste DPCI des produits non reconnus, lignes d'unites gratuites fusionnees ({@link FusionUgReconciliation}). */
+    static javax.json.JsonArray fusionUgDpci(javax.json.JsonArray lignes) {
+        JSONArray fusion = FusionUgReconciliation.dpci(new JSONArray(lignes.toString()));
+        try (javax.json.JsonReader r = Json.createReader(new java.io.StringReader(fusion.toString()))) {
+            return r.readArray();
+        }
     }
 
     private javax.json.JsonArray buildItemsJsonArray(List<OrderItem> list) {

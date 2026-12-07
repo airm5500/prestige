@@ -286,6 +286,13 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         me.filtre = valeur;
         var store = me.gridStore;
+        /* retours du 07/12, point 2 : « Tous » vidait les filtres en silence (clearFilter(true)), puis le second
+           clearFilter ne trouvait plus rien a vider et ne rafraichissait pas la grille : les lignes du filtre
+           precedent restaient affichees. Le retrait silencieux ne sert plus qu'avant un nouveau filtre. */
+        if (valeur !== 'corrects' && valeur !== 'incomplets') {
+            store.clearFilter();
+            return;
+        }
         store.clearFilter(true);
         if (valeur === 'corrects') {
             store.filterBy(function (rec) {
@@ -297,8 +304,6 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                 var a = rec.get('anomalies');
                 return !!a && a.length > 0;
             });
-        } else {
-            store.clearFilter();
         }
     },
 
@@ -365,6 +370,21 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                 }
             }
         });
+    },
+
+    /**
+     * Retours du 07/12, point 3 : boites payees d'une ligne. Une ligne qui porte des unites gratuites (UG) a sa
+     * quantite payee dans « Qte liv. », meme 0 : les UG ne sont jamais ajoutees comme payees. Sans UG : comme avant
+     * (quantite livree, sinon commandee).
+     */
+    quantitePayee: function (r) {
+        var get = function (k) {
+            return r && r.get ? r.get(k) : (r ? r[k] : null);
+        };
+        if ((get('ug') || 0) > 0) {
+            return get('cmdeL') || 0;
+        }
+        return get('cmdeL') || get('cmde') || 0;
     },
 
     afficherRapport: function (html) {
@@ -774,7 +794,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                 jsonData: {
                     orderId: me.getOrderId(),
                     familleId: familleId,
-                    qty: r.cmdeL || r.cmde || 0,
+                    qty: me.quantitePayee(r),
                     prixAchat: r.prixAchat || 0,
                     ug: r.ug || 0
                 },
@@ -1000,14 +1020,19 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var len = codeImporte.replace(/\s/g, '').length;
         var nomProduit = produitRecord.get('strNAME');
 
+        var cipActuel = String(produitRecord.get('intCIP') || '').trim();
         // Détermine le type du code pour orienter la question
         if (len >= 6 && len <= 7) {
-            // Code CIP clair — demander confirmation de remplacement
-            PrestigeConfirmation.ligne('Mise à jour du code CIP', 'Le code importé <b>' + codeImporte + '</b> (CIP, ' + len + ' car.) '
-                + 'va remplacer le code CIP actuel du produit <b>' + nomProduit + '</b>.<br><br>'
-                + 'Confirmer la mise à jour ?', function () {
-                        me.appliquerAssociation(blRecord, rowIndex, produitRecord, dialog, 'CIP');
-                    });
+            /* retours du 07/12, point 1 : un code de CIP d'un autre grossiste (produit connu chez Ubipharm, BL DPCI)
+               remplacait le CIP du produit. Il s'AJOUTE desormais comme code du produit chez le grossiste du BL : le
+               produit garde son CIP et ses codes chez les autres grossistes ; les BL des deux grossistes le
+               reconnaissent. Seul un produit sans CIP (ou deja a ce code) recoit le code comme CIP, comme avant.
+               Confirmation dans le bouton « Associer », sans fenetre. */
+            var ajout = !!cipActuel && cipActuel !== codeImporte.trim();
+            PrestigeConfirmation.bouton(dialog.down('#btnAssocier'),
+                ajout ? 'Confirmer : ajouter le code ' + codeImporte + ' ?' : 'Confirmer : associer ?', function () {
+                    me.appliquerAssociation(blRecord, rowIndex, produitRecord, dialog, ajout ? 'PRODUIT' : 'CIP');
+                });
         } else {
             // Code EAN (13 car.) ou longueur inconnue — proposer le choix via
             // une fenêtre dédiée (Ext.Msg avec libellés longs masque les boutons).
@@ -1015,7 +1040,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
             /* plan du 12/11 : premier choix, « Utiliser le code du produit retrouvé » : le produit garde son CIP et
                son EAN13, le code du BL devient son code article chez ce grossiste (le prochain BL le reconnait).
                Les choix sont empiles, pleine largeur : les libelles longs restent lisibles sur un petit ecran. */
-            var cipProduit = produitRecord.get('intCIP') || '';
+            var cipProduit = cipActuel;
             var choisir = function (champ) {
                 choix.destroy();
                 me.appliquerAssociation(blRecord, rowIndex, produitRecord, dialog, champ);
@@ -1040,8 +1065,10 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                         xtype: 'button',
                         itemId: 'codeProduit',
                         scale: 'medium',
-                        text: 'Utiliser le code du produit retrouvé' + (cipProduit ? ' (CIP ' + Ext.String.htmlEncode(cipProduit) + ')' : ''),
-                        tooltip: 'Le produit garde son code ; le code du BL est retenu pour ce grossiste.',
+                        /* retours du 07/12, point 1 : libelle explicite, le code du BL s'ajoute */
+                        text: 'Ajouter le code ' + Ext.String.htmlEncode(codeImporte) + ' pour ce grossiste'
+                            + (cipProduit ? ' (CIP ' + Ext.String.htmlEncode(cipProduit) + ' conservé)' : ''),
+                        tooltip: 'Le produit garde son code et ses codes chez les autres grossistes ; le code du BL est ajouté pour ce grossiste.',
                         handler: function () { choisir('PRODUIT'); }
                     },
                     {
@@ -1053,7 +1080,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     {
                         xtype: 'button',
                         scale: 'medium',
-                        text: 'Remplacer le code CIP',
+                        text: 'Remplacer le code CIP' + (cipProduit ? ' (' + Ext.String.htmlEncode(cipProduit) + ' remplacé)' : ''),
                         handler: function () { choisir('CIP'); }
                     }
                 ],
@@ -1072,7 +1099,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
         var me = this;
         var familleId = produitRecord.get('lgFAMILLEID');
         var codeImporte = blRecord.get('cip');
-        var qty = blRecord.get('cmdeL') || blRecord.get('cmde') || 0;
+        var qty = me.quantitePayee(blRecord);
         var prixAchat = blRecord.get('prixAchat') || 0;
         var ug = blRecord.get('ug') || 0;
 
@@ -1348,7 +1375,7 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ReconciliationPanel',
                     // service de création — on l'utilise pour ajouter la ligne à la
                     // commande en cours sans dépendre d'une recherche.
                     var ajouterAvecFamille = function (familleId, familleName) {
-                        var qty = blRecord.get('cmdeL') || blRecord.get('cmde') || 0;
+                        var qty = me.quantitePayee(blRecord);
                         var prixAchat = blRecord.get('prixAchat') || 0;
                         var ug = blRecord.get('ug') || 0;
                         me.ajouterLigneCommande(familleId, qty, prixAchat, ug, function () {
