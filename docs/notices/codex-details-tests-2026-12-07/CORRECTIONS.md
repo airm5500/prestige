@@ -95,3 +95,29 @@ Codex a relu en lecture seule. Chaque point est reconfirmé ci-dessous. Aucun ne
 | Nettoyage : lots, plusieurs emplacements | Le détail du test n'a aucun lot. `paires()` exige une seule ligne de stock, sur l'emplacement 1. | Faux positifs pour ce test |
 | Nettoyage : l'aide d'audit retire les ventes récentes du compte de test | Aide commune préexistante, déjà utilisée par les tests de vente | Suspecté, préexistant |
 | Refus à tort sur un rayon périmé : le détail est choisi à 2, un autre poste le passe à 5, on demande 13 avec 1 boîte de 10 | Lu dans `VenteCtr` : après « Oui », le calcul garde le stock détail chargé à la sélection. Défaut préexistant, cas concurrent, non reproduit. | Suspecté, à décider |
+
+### PAT = PAF sur les entrées directes (d812e09c7) et contre-vérification Codex (`RETOUR_CODEX_PAT2.md`)
+
+Demande de l'utilisateur (07/12) : appliquer la règle PAT = PAF aux deux entrées directes, et passer par l'API REST si besoin.
+
+| Entrée | Avant | Correction | Test |
+|---|---|---|---|
+| `ws_transaction.jsp?mode=decondition` (ancienne création du détail) | Fiche détail écrite avec le PAT reçu (PAF 250, PAT 999) | `familleManagement.createProductDecondition` pose PAT = PAF. La création reste dans le Java existant : un passage par l'API REST n'était pas nécessaire. | `test-pat-entrees-directes-0712.js`, J1 : échec avant, réussite après |
+| `POST v1/produit/create`, fiche marquée détail | La route échoue pour **tout** article sur cette base. Le déclencheur d'insertion de `t_famille` écrit dans `t_famille_history`, dont `lg_FAMILLE_ID` fait 30 caractères, alors que la route génère un identifiant de 36 (UUID). Défaut préexistant, confirmé par Codex ; aucun écran n'appelle la route. | `ProduitServiceImpl.create` : une fiche détail prend PAT = PAF (garde) | R1 à R3 : aucune fiche à PAT ≠ PAF, et la réponse doit être un échec HTTP. Cette correction n'est pas prouvable de bout en bout tant que la route échoue. |
+
+Non-régression : durci 53/53, série 42/42, créateur massif 34/34.
+
+Reconfirmation des points de Codex :
+
+| Point Codex | Reconfirmation | Suite |
+|---|---|---|
+| Les deux corrections sont justes ; pas de régression | Confirmé | Aucune |
+| Le test acceptait toute réponse différente de `true`, alors que `produit/create` répond `"1"` en cas de succès | Confirmé dans le code | Test : une réponse sans fiche doit être un échec HTTP (≥ 400) et sans succès `"1"`. J1 exige le résultat `success:"1"` de la JSP. |
+| Nettoyage : l'historique des boîtes était effacé **avant** leur remise, et la remise en écrit une ligne | **Confirmé en base** : deux lignes laissées sur la boîte 0000108 par mes deux passages (15:09:13, 15:13:43), retirées | Ordre corrigé ; le test exige 0 ligne d'historique sur les boîtes (9/9) |
+| Une suppression de fiche écrit une ligne `*` dans `t_journal_mois_modifie` | Confirmé : déclencheur `AFTER DELETE` de `t_famille`, commun à tout nettoyage de fiche | Remarque, préexistant |
+| Import de migration (`MergeMasseFamilleBasculement`) : crée un détail avec deux prix distincts | Lu ; données importées d'un autre logiciel | Suspecté, à décider : appliquer ou non la règle à l'import |
+| `fichearticle/enregistrer?mode=create` et `ws_transaction.jsp?mode=create` : fiche marquée détail, sans boîte, PAT ≠ PAF | Lu ; aucun écran n'envoie ce marqueur sans boîte | Suspecté, à décider |
+| `produit/create` : parent fourni avec le marqueur à 0 | Latent tant que la route échoue | Suspecté |
+| J1 : un seul PAF, codes grossistes comparés par prix seulement | Juste sur la forme ; pas de faux code démontré | Remarque |
+
+À signaler : des lignes d'historique datées 15:17:22 restent sur les boîtes 0000108, 0000123 et 0000124. Elles viennent d'un des tests relancés pour la non-régression (série ou créateur massif), pas de ce test. À vérifier.

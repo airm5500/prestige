@@ -59,14 +59,18 @@ function nettoyer(avant) {
     exec('DELETE FROM notification WHERE entity_ref IN ' + liste(ids) + '; DELETE FROM t_event_log WHERE str_TYPE_LOG IN ' + liste(ids) + ';'
       + ' DELETE FROM t_famille WHERE lg_FAMILLE_ID IN ' + liste(ids) + ';');
   }
-  exec("DELETE FROM t_event_log WHERE dt_CREATED >= '" + DEBUT + "' AND str_TYPE_LOG IN " + liste(cips.concat(B.map((b) => b.cip + 'D'))) + ';'
-    + ' DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(BOITES) + " AND dt_CREATED >= '" + DEBUT + "';");
+  exec("DELETE FROM t_event_log WHERE dt_CREATED >= '" + DEBUT + "' AND str_TYPE_LOG IN " + liste(cips.concat(B.map((b) => b.cip + 'D'))) + ';');
   for (const [id, v] of Object.entries(avant)) {
     if (!/^(0|1|NULL)$/.test(v.exist) || !/^(-?[0-9]+|NULL)$/.test(v.nb)) { continue; }
     exec('UPDATE t_famille SET bool_DECONDITIONNE_EXIST = ' + v.exist + ', int_NUMBERDETAIL = ' + v.nb + " WHERE lg_FAMILLE_ID = '" + id + "'"
       + ' AND (bool_DECONDITIONNE_EXIST <=> ' + v.exist + ' AND int_NUMBERDETAIL <=> ' + v.nb + ') = 0;');
   }
+  /* Codex (07/12) : l'historique des boites est retire APRES leur remise (la remise elle-meme en ecrit une ligne) */
+  exec('DELETE FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(BOITES) + " AND dt_CREATED >= '" + DEBUT + "';");
 }
+const historiqueBoites = () => q('SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(BOITES) + " AND dt_CREATED >= '" + DEBUT + "'");
+/* reponse de succes de produit/create : la route rend success « 1 » (chaine) ; une erreur doit avoir un statut HTTP d'erreur */
+const echec = (r) => r.success !== true && r.success !== '1' && r.success !== 1 && r.http >= 400;
 
 (async () => {
   if (B.length < 3 || B.some((b) => !b.id || !b.gros)) {
@@ -94,7 +98,7 @@ function nettoyer(avant) {
     const fj1 = fiche("lg_FAMILLE_PARENT_ID = '" + BA.id + "'");
     const gj1 = q("SELECT IFNULL(GROUP_CONCAT(DISTINCT int_PAF), '') FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN (SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_PARENT_ID = '" + BA.id + "' AND dt_CREATED >= '" + DEBUT + "')");
     ok('J1. JSP mode=decondition, PAF 250, PAT envoyé 999 : fiche détail ' + BA.cip + 'D, PAT = PAF = 250, codes grossistes à 250',
-      fj1 === [BA.cip + 'D', 250, 250, 1, BA.id].join('|') && gj1 === '250', 'HTTP ' + j1.http + ' / fiche ' + fj1 + ' / codes ' + gj1 + ' / ' + j1.texte.replace(/\s+/g, ' ').slice(0, 160));
+      /success:"1"/.test(j1.texte) && fj1 === [BA.cip + 'D', 250, 250, 1, BA.id].join('|') && gj1 === '250', 'HTTP ' + j1.http + ' / fiche ' + fj1 + ' / codes ' + gj1 + ' / ' + j1.texte.replace(/\s+/g, ' ').slice(0, 160));
 
     /* R1, R2, R3 : v1/produit/create */
     const creer = (corps) => sess.api('POST', '../api/v1/produit/create', corps);
@@ -109,13 +113,13 @@ function nettoyer(avant) {
        a 30) : l'exigence porte sur toute fiche detail qu'elle ecrirait */
     const etat = (r) => (r.http === 500 ? 'route en échec (500, préexistant), aucune fiche' : 'réponse ' + r.http);
     console.log('produit/create : ' + etat(r1));
-    ok('R1. produit/create, détail (parent ' + BB.cip + '), PAF 130, PAT envoyé 777 : aucune fiche détail à PAT ≠ PAF (PAT = PAF = 130 si créée)', f1 === '' ? r1.success !== true : /\|130\|130\|1\|/.test(f1) && f1.split('#').length === 1, JSON.stringify(r1).slice(0, 120) + ' / ' + f1);
+    ok('R1. produit/create, détail (parent ' + BB.cip + '), PAF 130, PAT envoyé 777 : aucune fiche détail à PAT ≠ PAF (PAT = PAF = 130 si créée)', f1 === '' ? echec(r1) : /\|130\|130\|1\|/.test(f1) && f1.split('#').length === 1, JSON.stringify(r1).slice(0, 120) + ' / ' + f1);
     const r2 = await creer(Object.assign(base(c2, 'ZZE2E PAT R2 DET'), { intPaf: 95, boolDeconditionne: 1, lgFamilleParentId: BC.id }));
     const f2 = fiche("int_CIP LIKE '" + c2 + "%'");
-    ok('R2. produit/create, détail (parent ' + BC.cip + '), PAF 95, sans PAT : aucune fiche détail à PAT ≠ PAF (PAT = PAF = 95 si créée)', f2 === '' ? r2.success !== true : /\|95\|95\|1\|/.test(f2) && f2.split('#').length === 1, JSON.stringify(r2).slice(0, 120) + ' / ' + f2);
+    ok('R2. produit/create, détail (parent ' + BC.cip + '), PAF 95, sans PAT : aucune fiche détail à PAT ≠ PAF (PAT = PAF = 95 si créée)', f2 === '' ? echec(r2) : /\|95\|95\|1\|/.test(f2) && f2.split('#').length === 1, JSON.stringify(r2).slice(0, 120) + ' / ' + f2);
     const r3 = await creer(Object.assign(base(c3, 'ZZE2E PAT R3'), { intPaf: 400, intPat: 450, boolDeconditionne: 0 }));
     const f3 = fiche("int_CIP LIKE '" + c3 + "%'");
-    ok('R3. produit/create, article ordinaire, PAF 400, PAT 450 : PAT 450 gardé si créé (la règle ne vise que les détails)', f3 === '' ? r3.success !== true : /\|400\|450\|0\|NULL$/.test(f3) && f3.split('#').length === 1, JSON.stringify(r3).slice(0, 120) + ' / ' + f3);
+    ok('R3. produit/create, article ordinaire, PAF 400, PAT 450 : PAT 450 gardé si créé (la règle ne vise que les détails)', f3 === '' ? echec(r3) : /\|400\|450\|0\|NULL$/.test(f3) && f3.split('#').length === 1, JSON.stringify(r3).slice(0, 120) + ' / ' + f3);
 
     /* bilan : rien en dehors des fiches creees et de leurs dependances */
     const ids = creees();
@@ -131,7 +135,7 @@ function nettoyer(avant) {
     const reste = creees();
     const restes = traces(faites), autres = autresTraces(faites);
     ok('Nettoyage : fiches et dépendances retirées (toutes les tables à lg_FAMILLE_ID, notifications, journal), boîtes remises à l\'identique',
-      reste.length === 0 && restes.length === 0 && autres === 0 && etatBoites() === boitesAvant, 'fiches ' + reste.join(',') + ' / ' + JSON.stringify(restes) + ' / autres ' + autres);
+      reste.length === 0 && restes.length === 0 && autres === 0 && etatBoites() === boitesAvant && historiqueBoites() === '0', 'fiches ' + reste.join(',') + ' / ' + JSON.stringify(restes) + ' / autres ' + autres + ' / historique boîtes ' + historiqueBoites());
     A.bilan();
   }
 })();
