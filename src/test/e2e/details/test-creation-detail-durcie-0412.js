@@ -215,8 +215,12 @@ function nettoyer(avant) {
     await rechercher(CIPX);
     await ouvrirCreation(CIPX);
     await taperContenance('1');
+    /* 3e passage Codex (point 5) : compteur pose avant le 1er clic, une boite ouverte puis refermee est comptee */
+    await poserCompteur();
+    const b1 = (await boitesComptees()).length;
     const r1 = await enregistrer();
     const f1 = await lireFenetre();
+    const boites1 = (await boitesComptees()).slice(b1);
     ok('1. Contenance 1 : aucune requête de création, champ en erreur, fenêtre ouverte', r1 === null && creations.length === 0 && f1.ouverte && f1.valide === false,
       JSON.stringify({ r1, f1, creations }));
     ok('1. Aucune fiche détail créée', details(IDX).length === 0, details(IDX).join(','));
@@ -228,7 +232,7 @@ function nettoyer(avant) {
       const vu = el && el.isVisible(true) && el.dom.getBoundingClientRect().height > 0 ? el.dom.textContent.trim() : '';
       return vu + (vu ? '' : ' [non affiché ; msgTarget ' + f.msgTarget + ', erreur active : ' + f.getActiveError() + ']');
     });
-    ok('1. Cause écrite sous le champ « ' + sous1 + ' », aucune boîte de message (option a, 06/12)', !msg1 && /contenance/i.test(sous1) && /2 à 5000/.test(sous1), 'boîte : ' + msg1 + ' / champ : ' + sous1);
+    ok('1. Cause écrite sous le champ « ' + sous1 + ' », aucune boîte de message (option a, 06/12)', !msg1 && boites1.length === 0 && /contenance/i.test(sous1) && /2 à 5000/.test(sous1), 'boîte : ' + msg1 + ' / comptées : ' + boites1.join(' | ') + ' / champ : ' + sous1);
     if (msg1) {
       await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click();
       await p.waitForTimeout(500);
@@ -292,7 +296,8 @@ function nettoyer(avant) {
       && q("SELECT CONCAT_WS('|', IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + IDY + "'") === avant[IDY].exist + '|' + avant[IDY].nb);
 
     /* 3b. echec HTTP (reponse 500 avec une page HTML) : cause dans la fenetre, la page HTML n'est pas affichee */
-    await p.route('**/produit/create-detail', (rt) => rt.fulfill({ status: 500, contentType: 'text/html', body: '<html><body><h1>Erreur interne ZZ</h1><script>window.e2eInjecte=1</script></body></html>' }));
+    let appels3b = 0;
+    await p.route('**/produit/create-detail', (rt) => { appels3b++; return rt.fulfill({ status: 500, contentType: 'text/html', body: '<html><body><h1>Erreur interne ZZ</h1><script>window.e2eInjecte=1</script></body></html>' }); });
     let msg3b, boites3b;
     try {
       const b = (await boitesComptees()).length;
@@ -303,9 +308,30 @@ function nettoyer(avant) {
     } finally {
       await p.unroute('**/produit/create-detail');
     }
-    ok('3b. Échec HTTP 500 : cause écrite dans la fenêtre, à l\'écran (« ' + msg3b.texte + ' »), sans la page HTML', msg3b.aLEcran && /500/.test(msg3b.texte)
+    /* 3e passage Codex (point 5) : la route simulee a bien ete appelee, et le message entier est compare */
+    ok('3b. Échec HTTP 500 : cause écrite dans la fenêtre, à l\'écran (« ' + msg3b.texte + ' »), sans la page HTML', appels3b === 1 && msg3b.aLEcran
+      && /^Le détail n'a pas été créé : le serveur a répondu 500( \([^()<>]+\))?\.$/.test(msg3b.texte)
       && !/Erreur interne ZZ|<h1|déjà utilisé/.test(msg3b.html) && !(await p.evaluate(() => window.e2eInjecte)), JSON.stringify(msg3b));
     ok('3b. Aucune boîte de message, aucune fiche, fenêtre ouverte', boites3b.length === 0 && details(IDY).length === 0 && (await lireFenetre()).ouverte, boites3b.join(' | '));
+    await fermerBoites();
+
+    /* 3f (3e passage Codex, points 4 et 5) : refus JSON contenant des balises et une entite, rendu a la lettre */
+    const motif3f = 'Refus <b>ZZ</b> &amp; <i>fin</i>';
+    let appels3f = 0;
+    await p.route('**/produit/create-detail', (rt) => { appels3f++; return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: false, errors: motif3f }) }); });
+    let msg3f, boites3f, balises3f;
+    try {
+      const b = (await boitesComptees()).length;
+      await enregistrer();
+      await p.waitForTimeout(800);
+      msg3f = await messageFenetre();
+      boites3f = (await boitesComptees()).slice(b);
+      balises3f = await p.evaluate(() => { const z = window.winModifArticleOuverte.down('#messageCreationDetail'); return z && z.getEl() ? z.getEl().dom.querySelectorAll('b, i').length : -1; });
+    } finally {
+      await p.unroute('**/produit/create-detail');
+    }
+    ok('3f. Refus avec balises écrit à la lettre (« ' + msg3f.texte + ' »), aucune balise interprétée, aucune boîte', appels3f === 1 && msg3f.aLEcran
+      && msg3f.texte === motif3f && balises3f === 0 && boites3f.length === 0, JSON.stringify({ msg3f, balises3f, boites3f }));
     await fermerBoites();
 
     /* 3c. prix d'achat superieur au prix de vente, puis 3d. prix de vente vide : refus a l'ecran, sans requete */
@@ -320,6 +346,25 @@ function nettoyer(avant) {
       ok(cas + '. Prix d\'achat ' + paf + ', prix de vente « ' + prix + ' » : refus dans la fenêtre, à l\'écran (« ' + m.texte + ' »), aucune requête, aucune boîte',
         r === null && creations.length === n && m.aLEcran && motif.test(m.texte) && bx.length === 0 && details(IDY).length === 0 && (await lireFenetre()).ouverte,
         JSON.stringify({ avantClic, r, m, bx }));
+      await fermerBoites();
+    }
+    /* 3e (3e passage Codex, point 3) : un refus ancien ne reste pas affiche quand la contenance est refusee ensuite,
+       au clic comme par Entree (la zone porte encore le refus du cas 3d) */
+    for (const voie of ['clic', 'Entrée']) {
+      if (voie === 'Entrée') {
+        await taperContenance('5');
+        await enregistrer();
+        const prep = await messageFenetre();
+        ok('3e. Préparation : un refus est affiché dans la fenêtre (« ' + prep.texte + ' »)', prep.texte !== '' && details(IDY).length === 0);
+      }
+      await taperContenance('1');
+      const b = (await boitesComptees()).length, n = creations.length;
+      if (voie === 'clic') { await enregistrer(); } else { await p.keyboard.press('Enter'); await p.waitForTimeout(800); }
+      const m = await messageFenetre();
+      const sous = await p.evaluate(() => { const f = window.winModifArticleOuverte.down('#int_NUMBERDETAIL'); return f.errorEl && f.errorEl.isVisible(true) ? f.errorEl.dom.textContent.trim() : ''; });
+      const bx = (await boitesComptees()).slice(b);
+      ok('3e. Contenance 1 (' + voie + ') après un autre refus : seule la cause de la contenance est affichée (zone : « ' + m.texte + ' », champ : « ' + sous + ' »)',
+        m.texte === '' && /2 à 5000/.test(sous) && bx.length === 0 && creations.length === n, JSON.stringify({ m, sous, bx }));
       await fermerBoites();
     }
     /* ---- 4. appels directs (defaut n° 4) ---- */

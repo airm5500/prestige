@@ -385,7 +385,13 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
                                                     }, 250);
                                                 } else if (field.getValue() <= 1) {
                                                     /* decision du 06/12 (« Oui, sans boîte ») : cause sous le champ,
-                                                       le curseur y reste (avant : boite « Valeur incorrecte ») */
+                                                       le curseur y reste (avant : boite « Valeur incorrecte ») ; un refus
+                                                       precedent ne reste pas affiche (3e passage Codex, point 3) */
+                                                    var zoneRefus = form.down('#messageCreationDetail');
+                                                    if (zoneRefus) {
+                                                        zoneRefus.setValue('');
+                                                        zoneRefus.hide();
+                                                    }
                                                     field.markInvalid('La contenance doit être un nombre entier de 2 à 5000 unités par boîte.');
                                                     field.focus(true, 10);
                                                 }
@@ -1050,13 +1056,14 @@ Ext.define('testextjs.view.configmanagement.famille.action.add', {
 
         /* option a (decision du 06/12) : creation du detail, contenance absente ou hors 2 a 5 000 : la cause s'ecrit sous
            le champ, sans boite de message (avant : « Veuillez renseignez les champs obligatoires ») */
-        if (isDeconditionCreate && this.refusContenance()) {
-            return;
-        }
         /* decision du 06/12 (« Oui, sans boîte ») : en creation du detail, chaque refus s'ecrit dans la fenetre ; ailleurs,
-           la boite d'origine est gardee */
+           la boite d'origine est gardee. La zone est videe avant tout controle, contenance comprise : un refus precedent
+           ne reste pas affiche (3e passage Codex, point 3) */
         if (isDeconditionCreate) {
             me.messageCreationDetail(null);
+        }
+        if (isDeconditionCreate && this.refusContenance()) {
+            return;
         }
         var refuser = function (titre, texte, apres) {
             if (isDeconditionCreate && me.messageCreationDetail(texte)) {
