@@ -206,6 +206,25 @@ const fiche = (id) => q(`SELECT CONCAT_WS('|', f.int_CIP, IFNULL(f.int_EAN13, ''
     const u2 = await importer(ecrire('ubi2', csvUbi([{ code: P1.x, des: P1.des, qte: 1, pa: P1.pa, pv: P1.pv }, { code: P2.x, des: P2.des, qte: 1, pa: P2.pa, pv: P2.pv }])), 'UBIPHARM', 'LABOREX-CI YOP', false);
     const lu3 = q(`SELECT IFNULL(GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID), '') FROM t_order_detail WHERE lg_ORDER_ID = '${u2.orderId}'`);
     ok('Nouveau BL Ubipharm : les codes Ubipharm sont toujours reconnus', (u2.nonReconnus || []).length === 0 && lu3 === [P1.id, P2.id].sort().join(','), JSON.stringify({ nr: u2.nonReconnus, lu3 }));
+    /* contre-verification Codex, point 4 : le produit est deja dans la commande (ligne reconnue par son CIP) et une
+       ligne inconnue du meme produit apporte des boites payees ET des UG (ligne d'UG DPCI fusionnee) : les UG
+       s'ajoutent a la ligne de commande existante, les boites payees aussi. Code W : 8 chiffres, « Stocker comme
+       EAN13 » (le code DPCI Y1 du produit reste en place). */
+    const W = codeLibre(8);
+    const L3 = [{ code: P1.x, des: P1.des, qte: 2, pa: P1.pa, pv: P1.pv }, { code: W, des: 'DOLIPRANE 500 MG CPR BT16 NOUVEAU CODE', qte: 3, pa: P1.pa + 7, pv: P1.pv },
+      { code: W, des: 'DOLIPRANE 500 MG CPR BT16 NOUVEAU CODE', qte: 1, pa: 0, pv: 0 }];
+    const d3 = await importer(ecrire('dpci3', csvDpci(L3, 'BLZZE2EASSOC3')), 'DPCI', 'DPCI', true);
+    fenetreId = await fenetre();
+    const nr3 = (d3.nonReconnus || []).map((x) => [x.cip, Number(x.cmdeL), Number(x.ug)]);
+    ok('BL DPCI 3 : produit déjà dans la commande par son CIP ; le nouveau code sort une fois, 3 payées et 1 UG', JSON.stringify(nr3) === JSON.stringify([[W, 3, 1]]), JSON.stringify(nr3));
+    const a3 = await ouvrirAssocier({ code: W }, P1.x);
+    await boutonAssocier(a3.dlg).click();
+    await p.waitForFunction(() => Ext.ComponentQuery.query('window').some((w) => /Type de code/.test(w.title || '') && w.isVisible()), null, { timeout: 10000 });
+    await p.locator('.x-window .x-btn').filter({ visible: true, hasText: /Stocker comme EAN13/ }).first().click();
+    ok(`Ligne ${W} : statut « Associé »`, await associe(W), await statut(W));
+    const l3 = q(`SELECT CONCAT_WS('|', COUNT(*), SUM(int_NUMBER), SUM(ug), SUM(int_PRICE)) FROM t_order_detail WHERE lg_ORDER_ID = '${d3.orderId}' AND lg_FAMILLE_ID = '${P1.id}'`);
+    ok(`Ligne de commande existante de ${P1.des} : 2 + 3 = 5 payées, 1 UG (non facturée), montant 5 × ${P1.pa}`, l3 === `1|5|1|${5 * P1.pa}`, l3);
+    await fermer();
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);
