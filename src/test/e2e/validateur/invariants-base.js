@@ -88,23 +88,16 @@ for (const [nom, types, signe] of [['stockage', HAUSSE, '+'], ['destockage', BAI
    sans defaut du logiciel */
 const filtreChaine = PORTEE === 'campagne' ? " AND NOT EXISTS (SELECT 1 FROM hmvtproduit z2 JOIN t_user u2 ON u2.lg_USER_ID = z2.lg_USER_ID WHERE z2.lg_FAMILLE_ID = h.lg_FAMILLE_ID"
   + " AND z2.createdAt >= '" + DEBUT + "' AND u2.str_LOGIN NOT LIKE 'e2e-c%')" : '';
-/* createdAt est a la seconde : l'ordre de deux mouvements d'une meme seconde n'est pas connu (l'ancien depart par
-   uuid donnait de fausses ruptures, retour Codex du 06/12, reproduit sur les donnees neuves de la nouvelle officine).
-   Un mouvement est rompu si son stock de debut n'est la fin d'AUCUN mouvement de la seconde precedente du produit, ni
-   d'un autre mouvement de sa propre seconde. */
-const meme = 'p.lg_FAMILLE_ID = c.lg_FAMILLE_ID AND p.lg_EMPLACEMENT_ID = c.lg_EMPLACEMENT_ID';
-const fenP = fen.replace(/\bh\./g, 'p.');
-const chaine = paire('SELECT COUNT(*), IFNULL(GROUP_CONCAT(x SEPARATOR \' ; \'), \'\') FROM (SELECT CONCAT(c.lg_FAMILLE_ID, \' : fin(s) \', (SELECT GROUP_CONCAT(p.qteFinale) FROM hmvtproduit p WHERE ' + meme + ' AND p.createdAt = c.prec_date), \' (\', c.prec_date, \') puis debut \', c.qteDebut, \' (\', c.typeMvt, \' \', c.createdAt, \')\') x FROM ('
-  + ' SELECT h.lg_FAMILLE_ID, h.lg_EMPLACEMENT_ID, h.uuid, h.qteDebut, h.typeMvt, h.createdAt,'
-  + '  (SELECT MAX(p.createdAt) FROM hmvtproduit p WHERE p.lg_FAMILLE_ID = h.lg_FAMILLE_ID AND p.lg_EMPLACEMENT_ID = h.lg_EMPLACEMENT_ID AND p.createdAt < h.createdAt AND ' + fenP + ') prec_date,'
-  + '  NULL x0'
-  + ' FROM hmvtproduit h WHERE ' + fen + filtreChaine + ') c'
-  + ' WHERE c.prec_date IS NOT NULL'
-  + '  AND NOT EXISTS (SELECT 1 FROM hmvtproduit p WHERE ' + meme + ' AND p.createdAt = c.prec_date AND p.qteFinale = c.qteDebut)'
-  + '  AND NOT EXISTS (SELECT 1 FROM hmvtproduit p WHERE ' + meme + ' AND p.createdAt = c.createdAt AND p.uuid <> c.uuid AND p.qteFinale = c.qteDebut)'
-  + ' ORDER BY c.createdAt DESC LIMIT 1000) z');
-ok('Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit',
-  Number(chaine[0]) === 0, Number(chaine[0]) ? chaine[0] + ' rupture(s) ; exemples ' + chaine[1].split(' ; ').slice(0, 5).join(' ; ') : 'aucune rupture');
+/* createdAt est a la seconde : l'ordre des mouvements d'une meme seconde n'est pas connu. La regle (validateur/chaine.js,
+   verifiee par test-chaine.js) cherche, seconde par seconde, un ordre qui forme une chaine continue depuis une fin
+   possible de la seconde precedente (retours Codex du 06/12 et du 07/12 : ni depart par uuid, ni mouvement juge seul) */
+const lignesChaine = q("SELECT CONCAT_WS('|', h.lg_FAMILLE_ID, h.lg_EMPLACEMENT_ID, DATE_FORMAT(h.createdAt, '%Y-%m-%d %H:%i:%s'), h.typeMvt, h.qteMvt, h.qteDebut, h.qteFinale, h.uuid)"
+  + ' FROM hmvtproduit h WHERE ' + fen + filtreChaine).split('\n').filter(Boolean)
+  .map((l) => { const [f, e, t, type, qm, debut, fin, id] = l.split('|'); return { f, e, t, type, q: Number(qm), debut: Number(debut), fin: Number(fin), id }; });
+const rompues = require('./chaine').ruptures(lignesChaine);
+ok('Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (' + lignesChaine.length + ' mouvements)',
+  rompues.length === 0, rompues.length ? rompues.length + ' rupture(s) ; exemples ' + rompues.slice(-5).map((r) => r.f + ' le ' + r.t + ' : fin(s) possible(s) '
+    + (r.attendu.join('/') || 'premiere seconde') + ' puis ' + r.mouvements.join(', ')).join(' ; ') : 'aucune rupture');
 
 /* 3. ventes closes de la periode */
 const vf = "p.str_STATUT = 'is_Closed' AND p.dt_CREATED >= '" + DEBUT + "' AND p.int_PRICE > 0"

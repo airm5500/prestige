@@ -173,7 +173,9 @@ const MODULES = [
        sont confirmes sur des mouvements neufs, ecrits par l'ecran ou l'API de l'ecran sur les articles des tests et
        relus avant leur retrait (validateur/sens-neuf.js) : 01, 02, 03, 07, 08, 09, 11 (nouvelle officine), 05 et 06
        (deconditionnement), 12 (vente en depot) */
-    [t('validateur/invariants-base.js', 'base', ['coherence', 'bilan'], true, { PORTEE: 'campagne' }),
+    [t('validateur/test-chaine.js', 'unite', ['coherence']),
+      t('validateur/test-sens-neuf.js', 'unite', ['coherence']),
+      t('validateur/invariants-base.js', 'base', ['coherence', 'bilan'], true, { PORTEE: 'campagne' }),
       t('validateur/test-nouvelle-officine.js', 'ecran', ['coherence', 'bilan'], true, { SENS: '1' }),
       t('validateur/test-deconditionnement-fiche.js', 'ecran', ['coherence', 'bilan'], true, { SENS: '1' }),
       t('securite/test-vente-depot-cloture.js', 'ecran', ['coherence', 'bilan'], true, { SENS: '1' })]),

@@ -10,8 +10,8 @@
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-function verifierSens(ok, debut, articles, typesAttendus) {
-  const r = spawnSync(process.execPath, [path.join(__dirname, 'invariants-base.js')], {
+function verifierSens(ok, debut, articles, typesAttendus, script) {
+  const r = spawnSync(process.execPath, [script || path.join(__dirname, 'invariants-base.js')], {
     encoding: 'utf8',
     env: { ...process.env, PORTEE: 'articles', DEBUT: debut, ARTICLES: articles.join(','), TYPES_ATTENDUS: (typesAttendus || []).join(',') },
     maxBuffer: 64 * 1024 * 1024
@@ -22,7 +22,11 @@ function verifierSens(ok, debut, articles, typesAttendus) {
     const m = /^(PASS|FAIL)\s+(.*?)(?:\s{2}\[(.*)\])?$/.exec(l);
     ok('Sens des mouvements (donnees neuves) : ' + (m ? m[2] : l), /^PASS/.test(l), m && m[3] !== undefined ? m[3] : undefined);
   });
-  if (!regles.length) { ok('Sens des mouvements (donnees neuves) : regles jouees', false, (r.stderr || r.stdout || 'aucune sortie').slice(0, 400)); }
+  if (!regles.length) { ok('Sens des mouvements (donnees neuves) : regles jouees', false, (r.stderr || r.stdout || 'aucune sortie').slice(0, 400)); return; }
+  /* retour Codex du 07/12 : un controle qui sort en erreur sans FAIL ecrit (interrompu apres un PASS) n'a pas tout prouve */
+  if ((r.status !== 0 || r.error) && regles.every((l) => /^PASS/.test(l))) {
+    ok('Sens des mouvements (donnees neuves) : controle termine sans erreur', false, 'code ' + (r.error ? r.error.code : r.status) + ' ; ' + String(r.stderr || '').slice(0, 300));
+  }
 }
 
 module.exports = { verifierSens };

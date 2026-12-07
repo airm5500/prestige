@@ -128,6 +128,48 @@
       "avis": "Signale par Codex (second passage)",
       "reconfirmation": "Reproduit le 07/12 sur les donnees neuves de la nouvelle officine : 8 ruptures alors que la chaine exacte reconstituee par le test passe pour les 12 articles",
       "suite": "Corrige : debut = fin d'un mouvement de la seconde precedente ou de la meme seconde ; nouvelle officine 73/74 puis 74/74 ; contre-epreuve : les deux mouvements 05 de sens faux de l'historique restent detectes"
+    },
+    {
+      "point": "Passage 3 de Codex (07/12) : nouvelle officine 74/74, deconditionnement 35/35, vente en depot 16/16, parcours 246/246 (27 composants exclus = les 27 vues introuvables), contre-epreuve historique 10/11",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux isole-* de Codex",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Regle de chaine (passage 3) : deux mouvements 10 -> 11 et 10 -> 12 dans la meme seconde passaient ; la premiere seconde n'etait pas jugee",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "validateur/test-chaine.js : le predicat precedent ne voit pas la rupture du temoin (reproduit)",
+      "suite": "Corrige : validateur/chaine.js cherche un ordre continu seconde par seconde, deconditionnement automatique compris ; test-chaine 8/8 (5 000 chaines continues sans fausse rupture, 5 000 chaines faussees toutes vues) ; historique 60 jours : 5 044 ruptures reelles toujours vues"
+    },
+    {
+      "point": "sens-neuf.js : un sous-processus qui sort en erreur apres un PASS donnait une assertion verte",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "validateur/test-sens-neuf.js 3/4 sur l'ancien code",
+      "suite": "Corrige : sortie en erreur sans FAIL = echec ; 4/4"
+    },
+    {
+      "point": "Ticket Z de la veille : 4 cartes a l'ecran pour 2 attendues (17/18), reproduit par Codex",
+      "avis": "Ecart reproductible, origine suspectee",
+      "reconfirmation": "Reproduit seul 17/18. Cause : caisse/test-ticketz.js appelait l'API en dur sur le port 8080 (domain1, autre base) alors que l'ecran est celui du domaine teste ; le bilan affichait aussi OK malgre un echec",
+      "suite": "Defaut du test corrige (API du Prestige teste, bilan ECHEC) : 18/18, 4 cartes / 4. Pas un defaut de Prestige. La mesure Ticket Z 24 jours de la campagne etait donc prise sur domain1 ; sur domain11 : 525 ms"
+    },
+    {
+      "point": "Invariants de campagne 2/3 chez Codex",
+      "avis": "Precondition de preuve",
+      "reconfirmation": "Lancement cible de Codex sans donnees conservees dans sa fenetre ; dans la campagne complete, 9/9",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Test de la liste de caisse : Python decode la colonne Client avant de la vider ; non rejoue par Codex (bloque par lui pour confidentialite, et Python refuse par son bac a sable)",
+      "avis": "Defaut du test selon Codex (confidentialite)",
+      "reconfirmation": "Exact au sens du decodage : un lecteur de classeur ou de CSV lit toute la ligne. Les valeurs ne sortent pas du lecteur, ne sont ni comparees, ni journalisees, ni affichees",
+      "suite": "Laisse a la decision de l'utilisateur"
+    },
+    {
+      "point": "PDF de la balance 27/29 chez Codex (ESP?CES)",
+      "avis": "Defaut du test sur son poste",
+      "reconfirmation": "Deja reconfirme au passage 2 ; 29/29 chez Claude",
+      "suite": "Aucune"
     }
   ],
   "tests_adaptes": [
@@ -179,7 +221,7 @@
   "environnement": [
     "Base capitale_propre : sauvegarde de capitale du 02/12 chargee a cote, sans donnees de test ; Prestige de la branche sur domain11 (http://localhost:18090/prestige).",
     "Pool HTTP de domain11 porte au reglage d'officine documente (outils/payara/regler-fils.sh : 32 fils au plus, 8 au moins) ; avec le pool par defaut (5 fils), la precondition du test de deconnexion avec requetes bloquees echouait.",
-    "Echecs passagers ecartes apres rejeu seul : Ticket Z sur 24 jours (5,2 s puis 5,9 s pour 5 s, juste apres redemarrage ou sous charge ; 18/18 seul, deux fois).",
+    "Ticket Z sur 24 jours : les lenteurs notees le 06/12 (5,2 s et 5,9 s) etaient mesurees sur domain1 (port 8080 fixe dans caisse/test-ticketz.js, corrige le 07/12) ; sur domain11 : 525 ms.",
     "Sens des mouvements : l'historique de 60 jours de la copie (2 ecarts du type 05, ruptures de chaine, 11 stocks negatifs) n'est plus juge, sur decision de l'utilisateur du 06/12 ; types 04 (inventaire), 10, 13 sans sens fixe, 14 (annulation de vente en depot) non joue par un test."
   ]
 }
