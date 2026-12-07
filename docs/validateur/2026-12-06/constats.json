@@ -163,7 +163,7 @@
       "point": "Test de la liste de caisse : Python decode la colonne Client avant de la vider ; non rejoue par Codex (bloque par lui pour confidentialite, et Python refuse par son bac a sable)",
       "avis": "Defaut du test selon Codex (confidentialite)",
       "reconfirmation": "Exact au sens du decodage : un lecteur de classeur ou de CSV lit toute la ligne. Les valeurs ne sortent pas du lecteur, ne sont ni comparees, ni journalisees, ni affichees",
-      "suite": "Laisse a la decision de l'utilisateur"
+      "suite": "Decision de l'utilisateur (07/12) : le decodage dans le lecteur suffit, test garde tel quel"
     },
     {
       "point": "PDF de la balance 27/29 chez Codex (ESP?CES)",
