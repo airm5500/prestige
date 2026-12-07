@@ -23,6 +23,11 @@
  *  6. concurrence : deux lots de cles differentes sur les memes boites, lances ensemble : un seul cree, l'autre refuse
  *     (detail existant) ; deux appels simultanes de meme cle : un seul lot, memes fiches ;
  *  7. delais : controle de 50 lignes sous 3 s, creation de 50 lignes sous 30 s.
+ *  8. panne au milieu d'un lot (2e fiche refusee par la base) : tout est annule ; 07/12 (Codex) : un journal hors
+ *     transaction (MyISAM) prouve que la 1re fiche a bien ete ecrite avant l'erreur et que la 3e n'a jamais ete tentee
+ *     (un code qui fabriquait l'echec sans ecrire, ou dans un autre ordre, passait) ;
+ * 07/12 (Codex) : stocks des boites compares en valeur aux etapes 4 et 8 (stocks rendus tous differents a l'etape 4 ;
+ * un stock de boite modifie en place passait le bilan, qui comptait les lignes) et remis a l'identique au nettoyage.
  * Nettoyage : fiches creees par le test (relevees par boite et par date), leurs codes, stocks, traces, historique des
  * prix ; boites remises a l'identique ; lots de cle ZZE2E.
  * Lancement seul : node src/test/e2e/details/test-creation-serie-0412.js
@@ -77,6 +82,27 @@ const traces = (ids) => {
       + ') + (SELECT COUNT(*) FROM t_mouvement_snapshot WHERE lg_FAMILLE_ID IN ' + liste(tous) + ') + (SELECT COUNT(*) FROM t_deconditionnement WHERE lg_FAMILLE_ID IN ' + liste(tous) + ')'))
   };
 };
+/* 07/12 (Codex, 2e passage) : stocks des boites compares en valeur (un stock de boite modifie en place passait : le
+   bilan comptait les lignes), et remis a l'identique au nettoyage */
+const COL_STOCK = ['lg_FAMILLE_STOCK_ID', 'lg_FAMILLE_ID', 'lg_EMPLACEMENT_ID', 'int_NUMBER', 'int_NUMBER_AVAILABLE', 'int_UG', 'str_STATUT'];
+const stocksBoites = (ids) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', " + COL_STOCK.map((c) => "IFNULL(" + c + ", 'NULL')").join(', ')
+  + ") ORDER BY lg_FAMILLE_STOCK_ID SEPARATOR '#'), '') FROM t_famille_stock WHERE lg_FAMILLE_ID IN " + liste(ids))
+  + ' ## ' + q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', lg_TYPE_STOCK_FAMILLE_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(str_STATUT, 'NULL')) ORDER BY lg_TYPE_STOCK_FAMILLE_ID SEPARATOR '#'), '')"
+  + ' FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN ' + liste(ids));
+function remettreStocks(sauve) {
+  for (const l of sauve.split(' ## ')[0].split('#').filter(Boolean)) {
+    const v = l.split('|');
+    if (!/^(NULL|-?[0-9]+)$/.test(v[3]) || !/^(NULL|-?[0-9]+)$/.test(v[4]) || !/^(NULL|-?[0-9]+)$/.test(v[5])) { continue; }
+    exec('UPDATE t_famille_stock SET int_NUMBER = ' + v[3] + ', int_NUMBER_AVAILABLE = ' + v[4] + ', int_UG = ' + v[5] + " WHERE lg_FAMILLE_STOCK_ID = '" + v[0] + "'"
+      + ' AND (int_NUMBER <=> ' + v[3] + ' AND int_NUMBER_AVAILABLE <=> ' + v[4] + ' AND int_UG <=> ' + v[5] + ') = 0;');
+  }
+}
+/* journal hors transaction (MyISAM : survit a l'annulation) des fiches reellement inserees, pour l'etape 8 */
+/* 07/12 : un verrou sur t_famille (autre session) faisait attendre la creation du declencheur jusqu'a l'arret du test,
+   sans nettoyage ; l'attente est bornee a 30 s, l'erreur arrive et le nettoyage s'execute */
+const DDL = 'SET SESSION lock_wait_timeout = 30; ';
+const JOURNAL = 'zze2e_serie_journal', DECL_JOURNAL = 'zze2e_serie_apres_insert';
+const retirerJournal = () => exec(DDL + 'DROP TRIGGER IF EXISTS ' + DECL_JOURNAL + '; DROP TABLE IF EXISTS ' + JOURNAL + ';');
 const lots = () => n(q("SELECT COUNT(*) FROM t_detail_creation_lot WHERE cle LIKE '" + MARQUE + "%'"));
 
 function nettoyer(ids, avant) {
@@ -112,6 +138,7 @@ function nettoyer(ids, avant) {
     avant[id] = { exist: r[0], nb: r[1] };
   }
   const resteAvant = resteBoites(BOITES);
+  const stocksAvant = stocksBoites(BOITES);
   const resteAutresAvant = resteBoites(BOITES.filter((id) => ![0, 1, 2, 3, 4, 5].map((i) => B[i].id).includes(id)));
   const tracesAvant = JSON.stringify(traces(BOITES));
   const privilege = q("SELECT CONCAT_WS('|', rp.lg_ROLE_PRIVILEGE, p.lg_PRIVELEGE_ID) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
@@ -211,6 +238,11 @@ function nettoyer(ids, avant) {
     const ids6 = propre.map((l) => l.boiteId);
     const cle1 = MARQUE + '-propre';
     const mvt6Avant = traces(ids6).mouvements;
+    /* stocks des boites tous differents et non nuls le temps de l'etape (remis au nettoyage) : une remise a zero ou un
+       echange se verrait */
+    ids6.forEach((id, i) => exec('UPDATE t_famille_stock SET int_NUMBER = ' + (11 + 3 * i) + ', int_NUMBER_AVAILABLE = ' + (7 + 2 * i) + ", int_UG = " + i
+      + " WHERE lg_FAMILLE_ID = '" + id + "' AND lg_EMPLACEMENT_ID = '1'"));
+    const stocks6Avant = stocksBoites(ids6);
     const cr = await api('POST', '../api/v1/details/createur/creer', { cle: cle1, lignes: propre });
     ok('4. Lot créé', cr.success === true && cr.statut === 'cree' && cr.lignes.length === 6 && cr.lignes.every((l) => l.etat === 'CREE' && l.detailId),
       JSON.stringify(cr).slice(0, 400));
@@ -248,6 +280,8 @@ function nettoyer(ids, avant) {
       && t6.grossiste === 6 + n(q('SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN ' + liste(ids6)))
       && t6.stock === 6 + n(q('SELECT COUNT(*) FROM t_famille_stock WHERE lg_FAMILLE_ID IN ' + liste(ids6)))
       && t6.typeStock === 6 + n(q('SELECT COUNT(*) FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN ' + liste(ids6))), JSON.stringify(t6));
+    ok('4. Stocks des 6 boîtes inchangés, valeur par valeur (quantités, disponible, UG, statut, types de stock)', stocksBoites(ids6) === stocks6Avant,
+      stocksBoites(ids6) + ' / avant ' + stocks6Avant);
     ok("4. Les autres boîtes n'ont pas bougé", resteBoites(BOITES.filter((id) => !ids6.includes(id))) === resteAutresAvant);
     ok('4. Base : lot créé, clé de succès posée, 6 lignes CREE avec leur fiche', q("SELECT CONCAT_WS('|', statut, cle_succes = cle, nb_lignes,"
       + " (SELECT COUNT(*) FROM t_detail_creation_ligne g WHERE g.lot_id = l.id AND g.etat = 'CREE' AND g.lg_FAMILLE_DETAIL_ID IS NOT NULL)) FROM t_detail_creation_lot l WHERE cle = '" + cle1 + "'") === 'cree|1|6|6');
@@ -302,24 +336,32 @@ function nettoyer(ids, avant) {
     /* ---- 8. panne au milieu d'un lot (Codex 06/12) : la 2e fiche refusee par la base, apres l'ecriture de la 1re ---- */
     const trio8 = [B[12], B[13], B[14]];
     const ids8 = trio8.map((b) => b.id);
-    const reste8 = resteBoites(ids8), traces8 = JSON.stringify(traces(ids8));
+    const reste8 = resteBoites(ids8), traces8 = JSON.stringify(traces(ids8)), stocks8 = stocksBoites(ids8);
     const DECL = 'zze2e_panne_lot_serie';
-    exec('DROP TRIGGER IF EXISTS ' + DECL + ';');
+    exec(DDL + 'DROP TRIGGER IF EXISTS ' + DECL + ';');
+    /* 07/12 (Codex) : preuve que la 1re fiche a bien ete ecrite avant la panne de la 2e, et la 3e jamais tentee */
+    retirerJournal();
+    exec(DDL + 'CREATE TABLE ' + JOURNAL + ' (n INT AUTO_INCREMENT PRIMARY KEY, cip VARCHAR(20)) ENGINE=MyISAM;'
+      + ' CREATE TRIGGER ' + DECL_JOURNAL + ' AFTER INSERT ON t_famille FOR EACH ROW INSERT INTO ' + JOURNAL + " (cip) SELECT NEW.int_CIP FROM DUAL WHERE NEW.int_CIP IN ('"
+      + trio8.map((b) => b.cip + 'D').join("','") + "');");
     /* une seule instruction (le client coupe aux points-virgules) : cle de la 2e fiche mise a NULL, refusee par la base */
-    exec('CREATE TRIGGER ' + DECL + " BEFORE INSERT ON t_famille FOR EACH ROW FOLLOWS t_famille_before_ins_tr"
+    exec(DDL + 'CREATE TRIGGER ' + DECL + " BEFORE INSERT ON t_famille FOR EACH ROW FOLLOWS t_famille_before_ins_tr"
       + " SET NEW.lg_FAMILLE_ID = IF(NEW.int_CIP = '" + B[13].cip + "D', NULL, NEW.lg_FAMILLE_ID)");
     let k8;
     try {
       k8 = await api('POST', '../api/v1/details/createur/creer', { cle: MARQUE + '-panne', lignes: trio8.map((b, i) => ({ boiteId: b.id, contenance: 3 + i })) });
     } finally {
-      exec('DROP TRIGGER IF EXISTS ' + DECL + ';');
+      exec(DDL + 'DROP TRIGGER IF EXISTS ' + DECL + '; DROP TRIGGER IF EXISTS ' + DECL_JOURNAL + ';');
     }
+    const ecrites8 = q("SELECT IFNULL(GROUP_CONCAT(cip ORDER BY n), '') FROM " + JOURNAL);
+    retirerJournal();
+    ok("8. La 1re fiche (" + B[12].cip + "D) a été écrite avant l'erreur de la 2e, la 3e jamais tentée (fiches insérées : « " + ecrites8 + " »)", ecrites8 === B[12].cip + 'D');
     ok('8. Déclencheur de panne retiré', q("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME = '" + DECL + "'") === '0');
     const etats8 = (k8.lignes || []).map((l) => l.etat).join(',');
     ok('8. Réponse : lot en échec, ligne 2 en échec nommée, lignes 1 et 3 « Non créée » (' + etats8 + ')', k8.success === false && k8.statut === 'echec' && etats8 === 'NON_CREE,ECHEC,NON_CREE'
       && /ligne 2/.test(k8.msg || '') && (k8.lignes || []).every((l) => !l.detailId), JSON.stringify(k8).slice(0, 300));
     ok('8. Bilan : la 1re fiche, déjà écrite, est annulée ; aucune fiche, code, stock, type de stock, trace, notification ni mouvement ; boîtes inchangées',
-      JSON.stringify(traces(ids8)) === traces8 && resteBoites(ids8) === reste8, JSON.stringify(traces(ids8)) + ' / avant ' + traces8);
+      JSON.stringify(traces(ids8)) === traces8 && resteBoites(ids8) === reste8 && stocksBoites(ids8) === stocks8, JSON.stringify(traces(ids8)) + ' / avant ' + traces8);
     const relu8 = await api('GET', '../api/v1/details/createur/lot/' + MARQUE + '-panne');
     ok('8. Historique relu = réponse (statut, états, messages)', relu8.statut === 'echec' && (relu8.lignes || []).map((l) => l.etat + ':' + l.message).join('|') === (k8.lignes || []).map((l) => l.etat + ':' + l.message).join('|'),
       JSON.stringify(relu8).slice(0, 300));
@@ -330,9 +372,11 @@ function nettoyer(ids, avant) {
   } catch (e) {
     ok('Déroulement sans exception', false, e.stack);
   } finally {
-    if (sess) { await sess.b.close(); }
+    if (sess) { await require('./commun-deconditionnement').fermer(sess.b); } /* 07/12 (Codex) : une fermeture en echec n'empeche plus le nettoyage */
+    retirerJournal();
     nettoyer(BOITES, avant);
-    ok('Nettoyage : boîtes remises à l\'identique, fiches, codes, stocks, traces et lots du test retirés', resteBoites(BOITES) === resteAvant
+    remettreStocks(stocksAvant);
+    ok('Nettoyage : boîtes remises à l\'identique, fiches, codes, stocks, traces et lots du test retirés', resteBoites(BOITES) === resteAvant && stocksBoites(BOITES) === stocksAvant
       && JSON.stringify(traces(BOITES)) === tracesAvant && lots() === 0, JSON.stringify(traces(BOITES)));
     A.bilan();
   }

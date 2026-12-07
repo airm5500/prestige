@@ -179,9 +179,11 @@ function releve(x) {
      (une notification au mauvais contenu passait avec le bon compte) */
   const suggC = q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), IFNULL(str_STATUT, 'NULL'))"
     + " ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID SEPARATOR ' ; '), '') FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN ('" + x.b + "', '" + x.d + "')");
-  const brutes = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(type_notification, '~', IFNULL(donnees, '')) ORDER BY created_at, id SEPARATOR '#~#'), '') FROM notification WHERE entity_ref = '"
+  const brutes = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(created_at, '~', type_notification, '~', IFNULL(donnees, '')) ORDER BY created_at, id SEPARATOR '#~#'), '') FROM notification WHERE entity_ref = '"
     + x.b + "' AND created_at >= '" + DEBUT + "'");
-  const notifC = brutes === '' ? '' : brutes.split('#~#').map(contenuNotification).join(',');
+  /* deux operations dans la meme seconde : rangees comme les mouvements, la boite qui descend (stock avant decroissant) */
+  const notifC = brutes === '' ? '' : brutes.split('#~#').map((b) => { const i = b.indexOf('~'); const c = contenuNotification(b.slice(i + 1)); return { t: b.slice(0, i), c, init: Number(c.split('/')[2]) }; })
+    .sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : b.init - a.init)).map((n) => n.c).join(',');
   const nb = (v) => (v === 'NULL' ? null : Number(v));
   return { sb: nb(r[0]), sd: nb(r[1]), nb: nb(r[2]), nd: nb(r[3]), decoB: r[4], decoD: r[5], hB: r[6], hD: r[7], mvtB: Number(r[8]), mvtD: Number(r[9]), journal: Number(r[10]), sugg: Number(r[11]), snapB: r[12], snapD: r[13], notif: Number(r[14]), ops, suggC, notifC };
 }
