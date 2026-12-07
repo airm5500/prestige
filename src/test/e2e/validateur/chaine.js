@@ -116,6 +116,11 @@ function rupturesDesPas(liste) {
    Seules les ventes disputees (plusieurs 05 possibles, ou un 05 possible pour une autre vente) sont essayees ; une vente
    au 05 unique et non dispute le garde (retour Codex du 07/12, 7e passage : en essayant aussi les couples isoles, la
    borne d'essais etait atteinte des 13 couples isoles et une chaine valide etait rejetee). */
+/* Retour Codex du 07/12 (8e passage) : des groupes disputes successifs faisaient exploser la recherche globale (borne
+   atteinte, chaine valide rejetee). Les ventes disputees sont regroupees (05 partages ou periodes qui se chevauchent) et
+   les groupes sont traites dans l'ordre du temps : les choix d'un groupe ne touchent que les pas a partir de son debut,
+   donc un choix n'est garde que si la chaine reste continue jusqu'au groupe suivant (retour en arriere sinon). Une
+   recherche epuisee rend ses ruptures marquees « epuisee » (rupture non demontree). */
 const MAX_ESSAIS = 100000;
 function rupturesArticle(ms) {
   const { ventes, cands } = candidats(ms);
@@ -127,23 +132,42 @@ function rupturesArticle(ms) {
   for (const v of ventes) { for (const d of cands.get(v)) { usage.set(d, (usage.get(d) || 0) + 1); } }
   const disputees = ventes.filter((v) => cands.get(v).length > 1 || cands.get(v).some((d) => usage.get(d) > 1));
   if (!base.length || !disputees.length) { return base; }
+  /* groupes : periode [debut, fin] en secondes de chaque vente disputee et de ses 05 ; reunion si 05 partage ou si
+     les periodes se chevauchent */
+  const periode = (v) => { const ts = [v].concat(cands.get(v)).map((x) => secondes(x.t)); return [Math.min(...ts), Math.max(...ts)]; };
+  const tries = disputees.map((v) => ({ v, p: periode(v) })).sort((a, b) => a.p[0] - b.p[0] || parId(a.v, b.v));
+  const lots = [];
+  for (const x of tries) {
+    const dernier = lots[lots.length - 1];
+    const partage = dernier && dernier.ventes.some((w) => cands.get(w).some((d) => cands.get(x.v).includes(d)));
+    if (dernier && (x.p[0] <= dernier.fin || partage)) { dernier.ventes.push(x.v); dernier.fin = Math.max(dernier.fin, x.p[1]); } else { lots.push({ debut: x.p[0], fin: x.p[1], ventes: [x.v] }); }
+  }
   const choix = new Map();
   const utilises = new Set();
   for (const v of ventes) { if (!disputees.includes(v)) { choix.set(v, cands.get(v)[0]); utilises.add(cands.get(v)[0]); } }
   let essais = 0;
-  const chercher = (i) => {
-    if (essais >= MAX_ESSAIS) { return false; }
-    if (i === disputees.length) { essais++; return rupturesDesPas(pasAvec(ms, choix)).length === 0; }
-    const v = disputees[i];
-    for (const d of cands.get(v)) {
-      if (utilises.has(d)) { continue; }
-      utilises.add(d); choix.set(v, d);
-      if (chercher(i + 1)) { return true; }
-      utilises.delete(d); choix.delete(v);
-    }
-    return chercher(i + 1);
+  /* chaine continue pour les pas strictement avant la limite (en secondes) */
+  const continueAvant = (limite) => { essais++; return rupturesDesPas(pasAvec(ms, choix).filter((p) => secondes(p.t) < limite)).length === 0; };
+  const chercherLot = (i) => {
+    if (i === lots.length) { return continueAvant(Infinity); }
+    const lot = lots[i];
+    const limite = i + 1 < lots.length ? lots[i + 1].debut : Infinity;
+    const essayer = (j) => {
+      if (essais >= MAX_ESSAIS) { return false; }
+      if (j === lot.ventes.length) { return continueAvant(limite) && chercherLot(i + 1); }
+      const v = lot.ventes[j];
+      for (const d of cands.get(v)) {
+        if (utilises.has(d)) { continue; }
+        utilises.add(d); choix.set(v, d);
+        if (essayer(j + 1)) { return true; }
+        utilises.delete(d); choix.delete(v);
+      }
+      return essayer(j + 1);
+    };
+    return essayer(0);
   };
-  return chercher(0) ? [] : base;
+  if (chercherLot(0)) { return []; }
+  return essais >= MAX_ESSAIS ? base.map((r) => ({ ...r, epuisee: true })) : base;
 }
 
 function ruptures(mouvements) {

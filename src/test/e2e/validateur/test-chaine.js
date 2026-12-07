@@ -162,6 +162,32 @@ for (const n of [12, 13, 40]) {
     ruptures(jeu).length + ' / ' + ruptures(jeu.slice().reverse()).length);
 }
 
+/* temoin Codex du 07/12 (8e passage) : groupes disputes successifs (dans chacun, deux 05 et deux ventes qui peuvent
+   prendre l'un ou l'autre), toutes les 5 s : la recherche globale epuisait ses 100 000 essais (9 fausses ruptures) */
+const groupes = (n) => {
+  const r = [m(0, '01', 0, 10)];
+  for (let i = 0; i < n; i++) {
+    const t = 2 + i * 5, s = 10 + 8 * i;
+    r.push(m(t, '05', s, s + 10, 10), m(t + 1, '02', s, s + 7, 3), m(t + 1, '07', s + 7, s, 7), m(t + 1, '05', s, s + 10, 10), m(t + 2, '12', s, s + 8, 2));
+  }
+  return r;
+};
+for (const n of [9, 30]) {
+  const g = groupes(n);
+  ok(n + ' groupes disputes successifs : aucune rupture, dans les deux ordres', ruptures(g).length === 0 && ruptures(g.slice().reverse()).length === 0, ruptures(g).length + ' / ' + ruptures(g.slice().reverse()).length);
+  const faux = g.map((x, j) => (j === g.length - 1 ? { ...x, debut: x.debut + 1000, fin: x.fin + 1000 } : x));
+  ok(n + ' groupes disputes, derniere vente faussee : rupture vue', ruptures(faux).length >= 1);
+}
+
+/* recherche epuisee : un seul groupe de 12 ventes disputees, puis une vraie rupture ; aucune affectation ne la comble,
+   la borne est atteinte : la rupture est rendue et marquee « epuisee » (non demontree), pas rendue comme prouvee */
+const enorme = [m(1, '01', 0, 10)];
+for (let i = 0; i < 12; i++) { enorme.push(m(2, '05', 10, 20, 10), m(2, '02', 10, 17, 3)); }
+enorme.push(m(3, '01', 999, 1000));
+const rEnorme = ruptures(enorme);
+ok('Recherche epuisee : rupture rendue et marquee « epuisee »', rEnorme.length >= 1 && rEnorme.every((r) => r.epuisee === true), JSON.stringify(rEnorme).slice(0, 200));
+ok('Rupture demontree (sans recherche) : non marquee « epuisee »', ruptures(saut).every((r) => !r.epuisee));
+
 /* deconditionnements automatiques tires au hasard (05 puis vente a 0 ou 1 s, debut de la vente releve avant
    l'ouverture), meles a des mouvements ordinaires et lus dans un ordre melange : aucune fausse rupture ; un debut
    fausse de 1000 : rupture vue */

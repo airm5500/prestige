@@ -29,10 +29,12 @@ const jouer = (script, types, options) => { const vu = []; verifierSens((n, c, d
 const VENTES = ['Ventes closes (1) : une et une seule transaction de caisse chacune', 'Ventes closes : montant de la transaction de caisse = prix de la vente',
   'Ventes closes : prix de la vente = somme de ses lignes', 'Ventes closes : chaque ligne vendue a son mouvement de stock (vente) de la meme quantite',
   'Ventes closes : somme des reglements = montant paye de la transaction de caisse'];
+/* comme le producteur : la ligne des types joues reprend le detail de la periode, la chaine compte autant de
+   mouvements que ce detail, chaque regle de sens le compte de son type */
 const regles = (types, ventes, present) => ['PASS  La periode contient des mouvements de stock a juger  [' + (present || types).map((t) => t + '=1').join(' ') + ']',
-  'PASS  Tous les sens joues par le test sont en base (' + types.join(', ') + ')']
+  'PASS  Tous les sens joues par le test sont en base (' + types.join(', ') + ')  [' + (present || types).map((t) => t + '=1').join(' ') + ']']
   .concat(types.map((t) => 'PASS  Sens destockage type ' + t + ' : fin = debut - |quantite| sur 1 mouvement(s)'))
-  .concat(['PASS  Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (3 mouvements)'])
+  .concat(['PASS  Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (' + (present || types).length + ' mouvements)'])
   .concat(ventes ? VENTES.slice(0, ventes === true ? 5 : ventes).map((v) => 'PASS  ' + v) : [])
   .concat(['PASS  Aucun stock negatif parmi les produits mouvementes']);
 const avecBilan = (ls) => ls.concat(['', ls.length + '/' + ls.length + ' OK']);
@@ -83,6 +85,13 @@ try {
   const deux = avecBilan(['PASS  La periode contient des mouvements de stock a juger  [12=1]'].concat(rp.map((l, i) => (i === 0 ? l.replace(/\[12=1\]$/, '[01:1 12:1]') : l))));
   const n3 = jouer(temoin('deux-lignes-periode', deux, 0), ['12'], { ventes: true });
   ok('Deux lignes de periode (la seconde mal formee) : un echec est transmis', n3.some((x) => !x.c && /periode|detail/i.test(x.n + x.d)), JSON.stringify(n3.filter((x) => !x.c)));
+  /* temoins Codex du 07/12 (8e passage) : inventaires contradictoires dans une meme sortie */
+  const rc = avecBilan(regles(['12'], true, ['01', '12'])).map((l) => l.replace('a juger  [01=1 12=1]', 'a juger  [01=1]'));
+  const c1 = jouer(temoin('inventaires-differents', rc, 0), ['12'], { ventes: true });
+  ok('Periode [01=1] mais types joues [01=1 12=1] : un echec est transmis', c1.some((x) => !x.c && /inventaire|detail/i.test(x.n + x.d)), JSON.stringify(c1.filter((x) => !x.c)));
+  const rn = avecBilan(regles(['12'], true)).map((l) => l.replace('a juger  [12=1]', 'a juger  [12=9]'));
+  const c2 = jouer(temoin('compte-chaine-different', rn, 0), ['12'], { ventes: true });
+  ok('Periode [12=9] mais regle de sens « sur 1 mouvement(s) » et chaine sur 3 : un echec est transmis', c2.some((x) => !x.c && /inventaire|compte/i.test(x.n + x.d)), JSON.stringify(c2.filter((x) => !x.c)));
   const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
   ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {

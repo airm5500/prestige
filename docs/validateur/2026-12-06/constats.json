@@ -290,6 +290,24 @@
       "avis": "Limites du controle",
       "reconfirmation": "Exact : aucun lien en base entre le 05 et la vente ; une omission conjointe demande une source independante ; aucun ecart reel montre",
       "suite": "Suspectes, non corrigees"
+    },
+    {
+      "point": "Passage 8 de Codex (07/12) : test-chaine 32/32 et test-sens-neuf 18/18 reproduits ; trois corrections du passage 7 acceptables ; trois limites admises jugees recevables",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712f",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Neuf groupes disputes successifs : la recherche globale epuisait ses 100 000 essais et rendait 9 fausses ruptures sur une chaine continue",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : 9 et 30 groupes, 9 et 30 fausses ruptures, 38 s ; test-chaine 34/36",
+      "suite": "Corrige : groupes de ventes disputees traites dans l'ordre du temps, un choix garde seulement si la chaine reste continue jusqu'au groupe suivant, retour en arriere sinon ; recherche epuisee = rupture marquee « non demontree » (aussi dans le message d'invariants-base) ; 38/38 en 0,4 a 2 s"
+    },
+    {
+      "point": "verifierSens : inventaires contradictoires d'une meme sortie acceptes (periode et types joues differents ; comptes des regles de sens ou de la chaine differents du detail)",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 18/20 ; les trois vraies sorties du module sont concordantes (nouvelle officine 114 = 24 + 77 + 10 + 1 + 1 + 1)",
+      "suite": "Corrige : detail des types joues = detail de la periode, compte de chaque regle de sens = detail, chaine = somme ; 20/20 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
     }
   ],
   "tests_adaptes": [

@@ -61,6 +61,24 @@ function verifierSens(ok, debut, articles, typesAttendus, script, options) {
     || new Set(presents).size !== presents.length || comptes.some(([, n]) => !(Number(n) > 0))))) {
     ok('Sens des mouvements (donnees neuves) : detail des types en base lisible', false, nbPeriodes > 1 ? nbPeriodes + ' lignes de periode' : 'detail : ' + (detail || 'absent'));
   }
+  /* retour Codex du 07/12 (8e passage) : les inventaires d'une meme sortie doivent concorder. invariants-base.js, en
+     portee articles, compte les memes mouvements partout : la ligne des types joues reprend le detail de la periode,
+     chaque regle de sens porte le compte de son type, la chaine compte la somme */
+  if (/^PASS/.test(periode) && comptes.length) {
+    const ecarts = [];
+    const compte = new Map(comptes.map(([t, n]) => [t, Number(n)]));
+    const joues = regles.find((l) => /Tous les sens joues/.test(l));
+    const detailJoues = joues && ((/\[(.*)\]\s*$/.exec(joues) || [])[1] || '').trim();
+    if (joues && detailJoues !== detail) { ecarts.push('types joues [' + detailJoues + '] / periode [' + detail + ']'); }
+    regles.forEach((l) => {
+      const s = /Sens \S+ type (\d{2}) : .* sur (\d+) mouvement/.exec(l);
+      if (s && compte.get(s[1]) !== Number(s[2])) { ecarts.push('type ' + s[1] + ' : ' + s[2] + ' / periode ' + (compte.get(s[1]) || 0)); }
+    });
+    const ch = regles.map((l) => /Chaine : .*\((\d+) mouvements\)/.exec(l)).filter(Boolean)[0];
+    const somme = [...compte.values()].reduce((a, b) => a + b, 0);
+    if (ch && Number(ch[1]) !== somme) { ecarts.push('chaine ' + ch[1] + ' / periode ' + somme); }
+    if (ecarts.length) { ok('Sens des mouvements (donnees neuves) : inventaires concordants dans la sortie', false, ecarts.join(' ; ')); }
+  }
   [...new Set((typesAttendus || []).concat(presents))].filter((t) => SENS_FIXE.includes(t)).sort()
     .forEach((t) => attendues.push(['sens du type ' + t, new RegExp('^(PASS|FAIL)\\s+Sens \\S+ type ' + t + ' :')]));
   /* les cinq regles des ventes closes (invariants-base.js), pas une seule */

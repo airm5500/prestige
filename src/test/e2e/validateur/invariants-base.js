@@ -97,7 +97,7 @@ const lignesChaine = q("SELECT CONCAT_WS('|', h.lg_FAMILLE_ID, h.lg_EMPLACEMENT_
 const rompues = require('./chaine').ruptures(lignesChaine);
 ok('Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (' + lignesChaine.length + ' mouvements)',
   rompues.length === 0, rompues.length ? rompues.length + ' rupture(s) ; exemples ' + rompues.slice(-5).map((r) => r.f + ' le ' + r.t + ' : fin(s) possible(s) '
-    + (r.attendu.join('/') || 'premiere seconde') + ' puis ' + r.mouvements.join(', ')).join(' ; ') : 'aucune rupture');
+    + (r.attendu.join('/') || 'premiere seconde') + ' puis ' + r.mouvements.join(', ') + (r.epuisee ? ' (recherche d\'appariement epuisee : rupture non demontree)' : '')).join(' ; ') : 'aucune rupture');
 
 /* 3. ventes closes de la periode */
 const vf = "p.str_STATUT = 'is_Closed' AND p.dt_CREATED >= '" + DEBUT + "' AND p.int_PRICE > 0"
