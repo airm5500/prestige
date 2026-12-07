@@ -80,3 +80,18 @@ Sur l'`add.js` faux réunissant les trois défauts : l'ancien test donne 44/45, 
   - créateur massif : 34/34.
 - **La modification d'un détail existant n'est pas touchée.**
 - **Données :** 18 fiches détail de `laborex_v1_db` ont un PAT égal au PAF de leur boîte (dernière le 20/10). Elles ne sont pas modifiées : décision à prendre.
+
+### Contre-vérification Codex de aeae95be5 (`RETOUR_CODEX_PAT.md`)
+
+Codex a relu en lecture seule. Chaque point est reconfirmé ci-dessous. Aucun ne s'appuie sur un test qui échoue : aucune nouvelle correction.
+
+| Point Codex | Reconfirmation | Suite |
+|---|---|---|
+| Correction juste pour la création individuelle, la série et le créateur massif ; aucun parcours n'attend un PAT différent | Confirmé (durci 53/53, série 42/42, créateur massif 34/34) | Aucune |
+| Le JSP `ws_transaction.jsp?mode=decondition` et `POST produit/create` avec `boolDeconditionne=1` peuvent encore créer un détail avec PAT ≠ PAF | Aucun écran n'appelle ce mode du JSP : les appels sont commentés (`maxVente.js:209`, `parametreGeneraux/action/maxVente.js:202`). Aucun écran n'envoie de détail à `produit/create`. Il ne reste que l'appel direct. | Suspecté, à décider : fermer ces entrées ou y appliquer la règle |
+| Cas 2 : le contenu du POST n'est pas contrôlé ; cas 4 : le nombre de codes grossistes n'est pas compté | Le cas 2 lit la fiche enregistrée, ce qu'exige la règle. Un faux code qui ne corrigerait que PAT = PAF boîte est très peu vraisemblable. | Remarque |
+| Test de vente : succès de l'ajout non exigé, stocks avant la clôture non relus | Juste sur la forme. Le test relit la ligne de 12 en base, la clôture et l'état final. Pas de faux code démontré. | Suspecté, couverture |
+| Nettoyage du test de vente : `dt_UPDATED` du stock non rendu | **Confirmé en base** : les deux stocks de la paire restent datés du test. Le déclencheur `t_famille_stock_before_upd_tr` force `NOW()` à chaque mise à jour, donc aucune remise par UPDATE ne peut rendre la date. La limite est commune à tous les tests qui touchent un stock. | Non corrigé : il faudrait réécrire la ligne de stock (suppression puis insertion). À décider. |
+| Nettoyage : lots, plusieurs emplacements | Le détail du test n'a aucun lot. `paires()` exige une seule ligne de stock, sur l'emplacement 1. | Faux positifs pour ce test |
+| Nettoyage : l'aide d'audit retire les ventes récentes du compte de test | Aide commune préexistante, déjà utilisée par les tests de vente | Suspecté, préexistant |
+| Refus à tort sur un rayon périmé : le détail est choisi à 2, un autre poste le passe à 5, on demande 13 avec 1 boîte de 10 | Lu dans `VenteCtr` : après « Oui », le calcul garde le stock détail chargé à la sélection. Défaut préexistant, cas concurrent, non reproduit. | Suspecté, à décider |
