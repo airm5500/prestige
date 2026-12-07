@@ -343,7 +343,7 @@
       "point": "Groupe synthetique de 18 ventes disputees aux 05 de classes distinctes : recherche epuisee (environ 4,6 s), chaine valide en echec marquee « rupture non demontree »",
       "avis": "Defaut du test selon Codex (majeur)",
       "reconfirmation": "Exact sur ce temoin. Le rapprochement 05 / vente sous contrainte de chaine est combinatoire : un temoin construit pour cela depassera toujours une borne. Donnees reelles : ecart 05 / vente de 0 ou 1 s, aucun groupe dispute de cette taille vu. Le controle echoue en signalant l'incertitude plutot que de passer en masquant une rupture",
-      "suite": "Decision de l'utilisateur (07/12) : garder l'echec marque « rupture non demontree » ; une recherche epuisee fait echouer la regle de chaine en signalant l'incertitude, a verifier a la main"
+      "suite": "Limite admise, decision de l'utilisateur (07/12) : regle inchangee, l'echec marque « rupture non demontree » est garde (cas construit, absent des vraies donnees) ; boucle de relecture Codex arretee sur ce point"
     },
     {
       "point": "verifierSens : texte ajoute apres un compte de sens, ou seconde ligne de chaine, encore acceptes",
