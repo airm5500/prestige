@@ -275,6 +275,9 @@ function nettoyer(avant) {
     const d2 = details(IDX);
     const fiche = d2.length === 1 ? q("SELECT CONCAT_WS('|', int_CIP, int_PAF, int_PRICE, int_NUMBERDETAIL) FROM t_famille WHERE lg_FAMILLE_ID = '" + d2[0] + "'") : '';
     ok('2. Fiche en base = écran (CIP + D, prix d\'achat ' + pafAttendu + ', prix ' + f2.prix + ', quantité 1)', fiche === [CIPX + 'D', pafAttendu, f2.prix, 1].join('|'), fiche);
+    /* 07/12, decision de l'utilisateur : PAF et PAT ne sont pas independants ; le detail cree porte un PAT egal a son PAF */
+    const pat2 = d2.length === 1 ? q("SELECT CONCAT_WS('|', int_PAF, int_PAT) FROM t_famille WHERE lg_FAMILLE_ID = '" + d2[0] + "'") : '';
+    ok('2. PAT lié au PAF : fiche détail, PAT = PAF = ' + pafAttendu + ' (PAF boîte ' + PAFX + ')', pat2 === pafAttendu + '|' + pafAttendu, pat2);
     ok('2. Boîte marquée, contenance 7', q("SELECT CONCAT_WS('|', bool_DECONDITIONNE_EXIST, int_NUMBERDETAIL) FROM t_famille WHERE lg_FAMILLE_ID = '" + IDX + "'") === '1|7');
     const gros = d2.length ? q("SELECT CONCAT_WS('|', COUNT(*), MAX(str_CODE_ARTICLE), MAX(int_PAF)) FROM t_famille_grossiste WHERE lg_FAMILLE_ID = '" + d2[0] + "'") : '';
     const stock = d2.length ? q("SELECT CONCAT_WS('|', COUNT(*), MAX(lg_EMPLACEMENT_ID), MAX(int_NUMBER_AVAILABLE)) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + d2[0] + "'") : '';
@@ -572,10 +575,12 @@ function nettoyer(avant) {
       const droitApres = ligneDroit();
       ok('4. Droit P_UPDATE_PAF remis au profil à l\'identique (ligne complète, dates comprises)', droitApres === droitAvant,droitApres + ' / avant ' + droitAvant);
     }
-    const modifie = await creer(sess.api, corps(Z2, c4, Number(Z2[3]), paf2 + 3));
+    /* 07/12 (PAF et PAT lies, decision de l'utilisateur) : le corps porte le PAT que l'ecran envoyait (PAF de la boite) ;
+       la fiche doit porter PAT = PAF */
+    const modifie = await creer(sess.api, Object.assign(corps(Z2, c4, Number(Z2[3]), paf2 + 3), { intPat: Number(Z2[2]) }));
     const dz2 = details(Z2[0]);
-    const fiche2 = dz2.length ? q("SELECT CONCAT_WS('|', f.int_PAF, (SELECT MAX(g.int_PAF) FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID)) FROM t_famille f WHERE f.lg_FAMILLE_ID = '" + dz2[0] + "'") : '';
-    ok('4. Avec le droit P_UPDATE_PAF, prix d\'achat modifié ' + (paf2 + 3) + ' : accepté comme avant, fiche = code grossiste', modifie.success === true && dz2.length === 1 && fiche2 === (paf2 + 3) + '|' + (paf2 + 3),
+    const fiche2 = dz2.length ? q("SELECT CONCAT_WS('|', f.int_PAF, (SELECT MAX(g.int_PAF) FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID), f.int_PAT) FROM t_famille f WHERE f.lg_FAMILLE_ID = '" + dz2[0] + "'") : '';
+    ok('4. Avec le droit P_UPDATE_PAF, prix d\'achat modifié ' + (paf2 + 3) + ' : accepté comme avant, fiche = code grossiste ; PAT envoyé ' + Z2[2] + ' (PAF boîte), PAT en base = PAF', modifie.success === true && dz2.length === 1 && fiche2 === [paf2 + 3, paf2 + 3, paf2 + 3].join('|'),
       JSON.stringify(modifie).slice(0, 150) + ' / ' + fiche2);
 
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));

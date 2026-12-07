@@ -3910,6 +3910,11 @@ public class ProduitServiceImpl implements ProduitService {
         famille.setIntCIP(creationProduit.getIntCip() + "D");
         famille.setIntNUMBERDETAIL(1);
         intProduitDetailCommon(creationProduit, famille, familleParent);
+        /*
+         * 07/12, decision de l'utilisateur : PAF et PAT ne sont pas independants. A la creation du detail, le PAT est
+         * celui du detail (egal a son PAF), jamais le PAT recu : l'ecran individuel envoyait le PAF de la boite.
+         */
+        famille.setIntPAT(famille.getIntPAF());
         if (seuilDetail != null) {
             famille.setIntSEUILDETAIL(seuilDetail); // le seuil est porte par la fiche detail (lot 1)
         }

@@ -46,7 +46,37 @@ Sur l'`add.js` faux réunissant les trois défauts : l'ancien test donne 44/45, 
 | 4. 4a : même compte, seul l'emplacement changé | Le compte d'essai est une copie du compte e2e (même profil, mêmes droits). Le WAR faux à l'emplacement forcé a été pris en défaut (2 fiches créées). Un code qui refuserait selon le nom du compte avec le même motif est très peu vraisemblable. | Remarque |
 | 4. GET qui écrirait, POST retardé, `OPTIONS` | Aucun GET d'écriture connu sur ces routes ; aucun `OPTIONS` (même origine) | Remarque |
 
-## Questions métier (non tranchées, en attente de l'utilisateur)
+## Questions métier : réponses de l'utilisateur (07/12) et vérification
 
-- À la vente, faut-il compter le stock de détail déjà en rayon ?
-- Le PAF et le PAT doivent-ils être indépendants à la création du détail ?
+### 1. Le détail déjà en rayon compte à la vente : oui. Constat « aujourd'hui refusé » : faux positif
+
+- **Origine de l'erreur.**
+  - Le constat venait du 2e passage Codex du 06/12, qui lisait `ControleDeconditionnement.refusVente` (contrôle « quantité > boîtes × contenance », 12 > 1 × 10).
+  - Ce contrôle ne sert que la route `v1/decondition/vente`, et aucun écran n'appelle cette route : le test `test-deconditionnement-vente-0612.js` l'écrit lui-même.
+  - La conclusion a été tirée de la lecture du code et des tests unitaires de cette route, sans rejeu par l'écran.
+- **Le vrai chemin de l'écran de vente :**
+  - `VenteCtr` demande « Stock insuffisant. Voulez-vous faire un déconditionnement ? » ; sur Oui, il contrôle quantité ≤ boîtes × contenance + rayon ;
+  - le serveur contrôle le stock vendable, rayon compris (`SalesServiceImpl.stockVendable`) ;
+  - la boîte est ouverte à la clôture (`updateVenteStock`).
+  - Sur ce chemin, la branche d'intégration ne diffère que par l'emplacement de dépôt.
+- **Rejeu** (`test-vente-detail-rayon-0712.js`, domain9, `laborex_v1_db`, verrou du domaine, FORCER_STOCK_VENTE = 0, le réglage le plus strict) :
+  - 12 détails vendus, 5 au rayon, 1 boîte de 10 ;
+  - après Oui, ligne de 12 et clôture acceptée ;
+  - boîte 1 → 0, détail 5 → 3 ;
+  - un déconditionnement de 1 boîte et un de 10 détails.
+  - Résultat : **8/8**. Le cas de l'utilisateur passe.
+- **Conclusion :** point retiré, code inchangé. La route `v1/decondition/vente`, sans écran, garde son ancien contrôle.
+
+### 2. PAF et PAT liés à la création du détail : défaut confirmé et corrigé
+
+| Point | Reconfirmation | Test, avant / après | Correction |
+|---|---|---|---|
+| Création individuelle par l'écran : PAT du détail = PAF de la boîte | `add.js` charge `int_PAT` avec le PAF de la boîte et ne le divise pas par la contenance ; le serveur enregistrait le PAT reçu. La série était juste (`EcritureLotDetail` : PAT = PAF détail). | `test-creation-detail-durcie-0412.js`, cas 2 : fiche à PAF 428 et PAT 3000 (boîte 3000, contenance 7). Échec avant, réussite après. | `creerFicheDetail` : PAT = PAF de la fiche détail, quel que soit le PAT reçu |
+| Appel direct de `produit/create-detail` avec le PAT de la boîte | Même écriture | Cas 4, PAT envoyé 20000 : PAT en base 20000 avant, 6669 = PAF après | Même correction |
+
+- **Résultats après la correction :**
+  - création durcie : 53/53 (51/53 avant) ;
+  - série : 42/42 ;
+  - créateur massif : 34/34.
+- **La modification d'un détail existant n'est pas touchée.**
+- **Données :** 18 fiches détail de `laborex_v1_db` ont un PAT égal au PAF de leur boîte (dernière le 20/10). Elles ne sont pas modifiées : décision à prendre.
