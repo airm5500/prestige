@@ -73,6 +73,16 @@ try {
   ok('Bilan place avant la derniere regle : un echec est transmis', l3.some((x) => !x.c && /bilan/i.test(x.n)), JSON.stringify(l3.filter((x) => !x.c)));
   const l4 = jouer(temoin('bilan-puis-texte', avecBilan(rg).concat(['verdict ???']), 0), ['12'], { ventes: true });
   ok('Bilan suivi d\'un texte illisible : un echec est transmis', l4.some((x) => !x.c && /bilan/i.test(x.n)), JSON.stringify(l4.filter((x) => !x.c)));
+  /* temoins Codex du 07/12 (7e passage) */
+  const avecDetail = (d) => avecBilan(regles(['12'], true)).map((l) => l.replace(/\[12=1\]$/, '[' + d + ']'));
+  const n1 = jouer(temoin('detail-duplique', avecDetail('12=1 12=1'), 0), ['12'], { ventes: true });
+  ok('Detail des types avec un type en double : un echec est transmis', n1.some((x) => !x.c && /detail/i.test(x.n + x.d)), JSON.stringify(n1.filter((x) => !x.c)));
+  const n2 = jouer(temoin('detail-compte-nul', avecDetail('01=0 12=1'), 0), ['12'], { ventes: true });
+  ok('Detail des types avec un compte nul : un echec est transmis', n2.some((x) => !x.c && /detail/i.test(x.n + x.d)), JSON.stringify(n2.filter((x) => !x.c)));
+  const rp = regles(['12'], true);
+  const deux = avecBilan(['PASS  La periode contient des mouvements de stock a juger  [12=1]'].concat(rp.map((l, i) => (i === 0 ? l.replace(/\[12=1\]$/, '[01:1 12:1]') : l))));
+  const n3 = jouer(temoin('deux-lignes-periode', deux, 0), ['12'], { ventes: true });
+  ok('Deux lignes de periode (la seconde mal formee) : un echec est transmis', n3.some((x) => !x.c && /periode|detail/i.test(x.n + x.d)), JSON.stringify(n3.filter((x) => !x.c)));
   const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
   ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {

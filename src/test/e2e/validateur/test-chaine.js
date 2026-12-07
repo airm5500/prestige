@@ -144,9 +144,23 @@ ok('2 000 chaines denses avec un debut fausse : la rupture est toujours vue', de
 const concurrents = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(3, '02', 10, 17, 3), m(3, '07', 17, 10, 7), m(3, '05', 10, 20, 10), m(4, '12', 10, 18, 2)];
 ok('Deux deconditionnements concurrents (le 02 de la seconde 3 lie au 05 de la seconde 2, le 12 au 05 de la seconde 3) : aucune rupture', ruptures(concurrents).length === 0, JSON.stringify(ruptures(concurrents)));
 ok('Les memes, lus dans l\'ordre inverse : aucune rupture', ruptures(concurrents.slice().reverse()).length === 0);
-const disjoints = [m(1, '01', 0, 1), m(1, '01', 10, 11), m(2, '01', 1, 2)];
-ok('Seconde sans ordre possible (0 > 1 et 10 > 11) puis 1 > 2 : meme nombre de ruptures dans les deux ordres de lecture', ruptures(disjoints).length === ruptures(disjoints.slice().reverse()).length,
-  ruptures(disjoints).length + ' / ' + ruptures(disjoints.slice().reverse()).length);
+/* reprise apres une seconde impossible : compte exact dans chaque ordre, attendus affiches dans un ordre stable
+   (temoin Codex du 07/12, 7e passage : la suite part de 1, de 11 ou de 42) */
+for (const [suite, attendu] of [[1, 1], [11, 1], [42, 2]]) {
+  const dj = [m(1, '01', 0, 1), m(1, '01', 10, 11), m(2, '01', suite, suite + 1)];
+  const r1 = ruptures(dj), r2 = ruptures(dj.slice().reverse());
+  ok('Seconde sans ordre possible (0 > 1 et 10 > 11) puis ' + suite + ' > ' + (suite + 1) + ' : ' + attendu + ' rupture(s) dans les deux ordres, memes attendus affiches',
+    r1.length === attendu && r2.length === attendu && JSON.stringify(r1) === JSON.stringify(r2), JSON.stringify(r1) + ' / ' + JSON.stringify(r2));
+}
+
+/* temoin Codex du 07/12 (7e passage) : le couple concurrent suivi de 13 couples isoles (une ouverture de 10 puis une
+   vente de 3 une seconde apres, toutes les 5 s) : la recherche bornee a 5 000 essais rendait une rupture */
+const isoles = (n) => { const r = []; let s = 18; for (let i = 0; i < n; i++) { const t = 10 + 5 * i; r.push(m(t, '05', s, s + 10, 10), m(t + 1, '12', s, s + 7, 3)); s += 7; } return r; };
+for (const n of [12, 13, 40]) {
+  const jeu = concurrents.concat(isoles(n));
+  ok('Couple concurrent puis ' + n + ' couples isoles : aucune rupture, dans les deux ordres', ruptures(jeu).length === 0 && ruptures(jeu.slice().reverse()).length === 0,
+    ruptures(jeu).length + ' / ' + ruptures(jeu.slice().reverse()).length);
+}
 
 /* deconditionnements automatiques tires au hasard (05 puis vente a 0 ou 1 s, debut de la vente releve avant
    l'ouverture), meles a des mouvements ordinaires et lus dans un ordre melange : aucune fausse rupture ; un debut

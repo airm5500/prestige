@@ -266,6 +266,30 @@
       "avis": "Suspecte (coherence)",
       "reconfirmation": "Exact a la lecture ; aucun test ne montre d'ecart reel ; la chaine reste le controle le plus strict",
       "suite": "Non corrige"
+    },
+    {
+      "point": "Passage 7 de Codex (07/12) : test-chaine 24/27 puis 27/27 et test-sens-neuf 11/15 puis 15/15 reproduits ; criteres d'appariement inchanges (meme debut, fin = debut + n - q, 1 s, meme emplacement)",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712e",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Plafond de 5 000 essais : couple concurrent suivi de 13 couples isoles rejete a tort ; fins attendues affichees dans l'ordre de lecture",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-chaine 29/32",
+      "suite": "Corrige : seules les ventes disputees sont essayees (une vente au 05 unique non dispute le garde) ; fins triees ; compte exact verifie dans les deux ordres ; 40 couples isoles sans rupture ; 32/32"
+    },
+    {
+      "point": "verifierSens : type en double, compte nul ou deux lignes de periode acceptes",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 15/18",
+      "suite": "Corrige : une seule ligne de periode, types sans doublon, comptes non nuls ; 18/18 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Appariement ambigu : la recherche peut retenir un couple compatible mais faux et masquer une rupture ; omission conjointe d'un type et de sa regle ; regle de sens a +/- 3 s contre chaine a +/- 1 s",
+      "avis": "Limites du controle",
+      "reconfirmation": "Exact : aucun lien en base entre le 05 et la vente ; une omission conjointe demande une source independante ; aucun ecart reel montre",
+      "suite": "Suspectes, non corrigees"
     }
   ],
   "tests_adaptes": [

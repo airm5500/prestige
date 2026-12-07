@@ -54,8 +54,12 @@ function verifierSens(ok, debut, articles, typesAttendus, script, options) {
   const detail = ((/\[(.*)\]\s*$/.exec(periode) || [])[1] || '').trim();
   const presents = detail.split(/\s+/).map((x) => x.split('=')[0]).filter((x) => /^\d{2}$/.test(x));
   /* retour Codex du 07/12 (6e passage) : une periode annoncee a juger doit donner un detail lisible « 01=24 02=77 » */
-  if (/^PASS/.test(periode) && !/^(\d{2}=\d+)(\s+\d{2}=\d+)*$/.test(detail)) {
-    ok('Sens des mouvements (donnees neuves) : detail des types en base lisible', false, 'detail : ' + (detail || 'absent'));
+  /* retour Codex du 07/12 (7e passage) : une seule ligne de periode ; types sans doublon, comptes non nuls */
+  const nbPeriodes = regles.filter((l) => /La periode contient des mouvements/.test(l)).length;
+  const comptes = detail.split(/\s+/).map((x) => x.split('='));
+  if (nbPeriodes > 1 || (/^PASS/.test(periode) && (!/^(\d{2}=\d+)(\s+\d{2}=\d+)*$/.test(detail)
+    || new Set(presents).size !== presents.length || comptes.some(([, n]) => !(Number(n) > 0))))) {
+    ok('Sens des mouvements (donnees neuves) : detail des types en base lisible', false, nbPeriodes > 1 ? nbPeriodes + ' lignes de periode' : 'detail : ' + (detail || 'absent'));
   }
   [...new Set((typesAttendus || []).concat(presents))].filter((t) => SENS_FIXE.includes(t)).sort()
     .forEach((t) => attendues.push(['sens du type ' + t, new RegExp('^(PASS|FAIL)\\s+Sens \\S+ type ' + t + ' :')]));

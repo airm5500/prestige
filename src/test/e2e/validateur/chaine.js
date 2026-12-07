@@ -99,7 +99,7 @@ function rupturesDesPas(liste) {
     const pas = parSeconde.get(t);
     let fins = ordres(pas, possibles);
     if (!fins.size) {
-      res.push({ f: pas[0].f, e: pas[0].e, t, attendu: possibles.filter((x) => x !== null), mouvements: pas.map((p) => p.libelle).sort() });
+      res.push({ f: pas[0].f, e: pas[0].e, t, attendu: possibles.filter((x) => x !== null).sort((a, b) => a - b), mouvements: pas.map((p) => p.libelle).sort() });
       /* on repart de ce que la seconde laisse si on la prend sans depart impose ; sinon de toutes les fins de ses pas
          (retour Codex du 07/12, 6e passage : la derniere fin lue rendait le compte dependant de l'ordre de lecture) */
       fins = ordres(pas, [null]);
@@ -112,23 +112,29 @@ function rupturesDesPas(liste) {
 
 /* appariement des 05 aux ventes : d'abord le plus proche ; s'il laisse une rupture et que des 05 sont disputes,
    les autres appariements possibles (un 05 par vente au plus, ou aucun) sont essayes et le premier qui donne une
-   chaine continue est retenu (retour Codex du 07/12, 6e passage : deux deconditionnements concurrents). */
-const MAX_ESSAIS = 5000;
+   chaine continue est retenu (retour Codex du 07/12, 6e passage : deux deconditionnements concurrents).
+   Seules les ventes disputees (plusieurs 05 possibles, ou un 05 possible pour une autre vente) sont essayees ; une vente
+   au 05 unique et non dispute le garde (retour Codex du 07/12, 7e passage : en essayant aussi les couples isoles, la
+   borne d'essais etait atteinte des 13 couples isoles et une chaine valide etait rejetee). */
+const MAX_ESSAIS = 100000;
 function rupturesArticle(ms) {
   const { ventes, cands } = candidats(ms);
   const glouton = new Map();
   const pris = new Set();
   for (const v of ventes) { const d = cands.get(v).find((x) => !pris.has(x)); if (d) { pris.add(d); glouton.set(v, d); } }
   const base = rupturesDesPas(pasAvec(ms, glouton));
-  const dispute = ventes.some((v) => cands.get(v).length > 1) || new Set(ventes.flatMap((v) => cands.get(v))).size < ventes.reduce((n, v) => n + cands.get(v).length, 0);
-  if (!base.length || !dispute) { return base; }
-  let essais = 0;
+  const usage = new Map();
+  for (const v of ventes) { for (const d of cands.get(v)) { usage.set(d, (usage.get(d) || 0) + 1); } }
+  const disputees = ventes.filter((v) => cands.get(v).length > 1 || cands.get(v).some((d) => usage.get(d) > 1));
+  if (!base.length || !disputees.length) { return base; }
   const choix = new Map();
   const utilises = new Set();
+  for (const v of ventes) { if (!disputees.includes(v)) { choix.set(v, cands.get(v)[0]); utilises.add(cands.get(v)[0]); } }
+  let essais = 0;
   const chercher = (i) => {
     if (essais >= MAX_ESSAIS) { return false; }
-    if (i === ventes.length) { essais++; return rupturesDesPas(pasAvec(ms, choix)).length === 0; }
-    const v = ventes[i];
+    if (i === disputees.length) { essais++; return rupturesDesPas(pasAvec(ms, choix)).length === 0; }
+    const v = disputees[i];
     for (const d of cands.get(v)) {
       if (utilises.has(d)) { continue; }
       utilises.add(d); choix.set(v, d);
