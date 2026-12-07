@@ -7,7 +7,7 @@
  * rupture ; la meme avec un debut fausse = au moins une rupture.
  * « ancienneRegle » reproduit le predicat SQL du 07/12 (commit c874dd17e) pour montrer ce qu'il laissait passer.
  */
-const { ruptures } = require('./chaine');
+const { ruptures, ordres } = require('./chaine');
 
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
@@ -45,6 +45,28 @@ ok('Vente avec deconditionnement automatique (02 releve avant le 05) : aucune ru
 const saut = [m(1, '01', 0, 10), m(2, '02', 8, 5, 3)];
 ok('Rupture d\'une seconde a l\'autre : vue', ruptures(saut).length === 1);
 
+/* temoin Codex du 07/12 (4e passage) : dix mouvements dans une seconde (au-dela de 9, l'ancienne recherche etait
+   gloutonne). Fin 0 ; puis la boucle 0 > 1 > ... > 8 > 0 et la sortie 0 > 10 : chaine continue si la boucle passe
+   d'abord. Le resultat ne doit pas dependre de l'ordre de lecture. */
+const boucle = [];
+for (let i = 0; i < 8; i++) { boucle.push(m(2, '01', i, i + 1)); }
+boucle.push(m(2, '02', 8, 0, 8));
+const sortie = m(2, '01', 0, 10);
+const debutZero = m(1, '02', 3, 0, 3);
+ok('Dix mouvements dans une seconde, sortie lue en tete : aucune rupture', ruptures([debutZero, sortie].concat(boucle)).length === 0, JSON.stringify(ruptures([debutZero, sortie].concat(boucle))));
+ok('Dix mouvements dans une seconde, sortie lue en dernier : aucune rupture', ruptures([debutZero].concat(boucle, [sortie])).length === 0);
+const boucleRompue = boucle.slice(0, 7).concat([m(2, '02', 9, 0, 9)]);
+ok('Dix mouvements dans une seconde avec un trou (7 > 8 absent, 9 > 0) : rupture vue', ruptures([debutZero, sortie].concat(boucleRompue)).length === 1);
+
+/* temoin Codex du 07/12 : deconditionnement automatique a cheval sur deux secondes (le controle arithmetique admet
+   +/- 3 s) : 05 10 > 20 a la seconde 2, 02 releve avant l'ouverture 10 > 17 (q 3) a la seconde 3, puis 17 > 15 */
+const cheval = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(3, '02', 10, 17, 3), m(4, '02', 17, 15, 2)];
+ok('Deconditionnement automatique a cheval sur deux secondes : aucune rupture', ruptures(cheval).length === 0, JSON.stringify(ruptures(cheval)));
+const chevalInverse = [m(1, '01', 0, 10), m(2, '02', 10, 17, 3), m(3, '05', 10, 20, 10), m(4, '02', 17, 15, 2)];
+ok('Deconditionnement automatique a cheval, 02 ecrit la seconde d\'avant : aucune rupture', ruptures(chevalInverse).length === 0, JSON.stringify(ruptures(chevalInverse)));
+const tropLoin = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(6, '02', 10, 17, 3)];
+ok('05 et 02 a plus de 3 secondes l\'un de l\'autre : rupture vue', ruptures(tropLoin).length >= 1);
+
 /* coherence : chaines tirees au hasard */
 let graine = 20261207;
 const alea = () => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; };
@@ -79,6 +101,57 @@ for (let k = 0; k < 5000; k++) {
 }
 ok('5 000 chaines continues (secondes partagees, ordre melange) : aucune fausse rupture', fauxPositifs === 0, fauxPositifs + ' ; ' + exemples.join(' | '));
 ok('5 000 chaines avec un debut fausse : la rupture est toujours vue', manques === 0, manques + ' ; ' + exemples.join(' | '));
+
+/* secondes tres chargees (retour Codex du 07/12 : la serie precedente n'avait jamais plus de 7 mouvements dans une
+   seconde) : 2 000 chaines de 10 a 25 mouvements sur 1 ou 2 secondes, quantites de 0 a 3 (boucles et embranchements
+   frequents), lues dans un ordre melange */
+let densesFaux = 0, densesManques = 0, plusDense = 0;
+const exDenses = [];
+for (let k = 0; k < 2000; k++) {
+  const ms = [];
+  let stock = entre(0, 6);
+  const n = entre(10, 25);
+  const coupe = entre(0, n);
+  for (let i = 0; i < n; i++) {
+    const [type, s] = TYPES[entre(0, TYPES.length - 1)];
+    const q = s < 0 ? Math.min(stock, entre(0, 3)) : entre(0, 3);
+    ms.push({ f: 'D' + k, e: '1', t: i < coupe ? '000001' : '000002', type, q, debut: stock, fin: stock + s * q, id: ++id });
+    stock += s * q;
+  }
+  plusDense = Math.max(plusDense, coupe, n - coupe);
+  if (ruptures(ms.slice().sort(() => alea() - 0.5)).length) { densesFaux++; if (exDenses.length < 2) { exDenses.push(JSON.stringify(ms.map((x) => x.t.slice(-1) + ':' + x.debut + '>' + x.fin))); } }
+  const i = entre(1, n - 1);
+  const fausse = ms.map((x, j) => (j >= i ? { ...x, debut: x.debut + 1000, fin: x.fin + 1000 } : x));
+  if (!ruptures(fausse.slice().sort(() => alea() - 0.5)).length) { densesManques++; }
+}
+ok('2 000 chaines denses (jusqu\'a ' + plusDense + ' mouvements dans une seconde, ordre melange) : aucune fausse rupture', densesFaux === 0, densesFaux + ' ; ' + exDenses.join(' | '));
+ok('2 000 chaines denses avec un debut fausse : la rupture est toujours vue', densesManques === 0, densesManques);
+
+/* exactitude : sur 5 000 secondes de 1 a 7 pas tires au hasard (niveaux 0 a 4, continus ou non, depart impose ou
+   libre), les fins possibles de la regle = celles de la recherche exhaustive de tous les ordres */
+function exhaustif(pas, departs) {
+  const fins = new Set();
+  const pris = new Array(pas.length).fill(false);
+  const aller = (cour, n) => {
+    if (n === pas.length) { fins.add(cour); return; }
+    for (let i = 0; i < pas.length; i++) {
+      if (!pris[i] && (cour === null || pas[i].debut === cour)) { pris[i] = true; aller(pas[i].fin, n + 1); pris[i] = false; }
+    }
+  };
+  departs.forEach((d) => aller(d, 0));
+  return fins;
+}
+let differents = 0;
+const exDiff = [];
+for (let k = 0; k < 5000; k++) {
+  const pas = [];
+  for (let i = entre(1, 7); i > 0; i--) { pas.push({ debut: entre(0, 4), fin: entre(0, 4) }); }
+  const departs = alea() < 0.3 ? [null] : [entre(0, 4), entre(0, 4)];
+  const a = [...ordres(pas, departs)].sort().join(',');
+  const b = [...exhaustif(pas, departs)].sort().join(',');
+  if (a !== b) { differents++; if (exDiff.length < 2) { exDiff.push(JSON.stringify({ pas, departs, regle: a, exhaustif: b })); } }
+}
+ok('5 000 secondes tirees au hasard : fins possibles de la regle = recherche exhaustive', differents === 0, differents + ' ; ' + exDiff.join(' | '));
 
 const ko = res.filter((x) => !x).length;
 console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));

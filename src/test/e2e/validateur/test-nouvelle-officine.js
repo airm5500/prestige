@@ -281,7 +281,7 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
         chaine.join(' '));
     }
     /* sens de chaque mouvement neuf (entree, vente, annulation, ajustements, retour, perimes), avant le retrait */
-    require('./sens-neuf').verifierSens(ok, debut, ART.map((a) => a.id), [...new Set(ART.flatMap((a) => Object.keys(a.mvts)))].sort());
+    require('./sens-neuf').verifierSens(ok, debut, ART.map((a) => a.id), [...new Set(ART.flatMap((a) => Object.keys(a.mvts)))].sort(), undefined, { ventes: true });
     /* fiche article a l'ecran : stock affiche */
     await L.ouvrirEcran(p, 'famillemanager');
     await p.waitForTimeout(2000);

@@ -170,6 +170,54 @@
       "avis": "Defaut du test sur son poste",
       "reconfirmation": "Deja reconfirme au passage 2 ; 29/29 chez Claude",
       "suite": "Aucune"
+    },
+    {
+      "point": "Passage 4 de Codex (07/12) : Ticket Z 18/18 (4 cartes / 4), test-chaine 8/8, test-sens-neuf 4/4, nouvelle officine, deconditionnement et vente en depot concordants sur les mouvements neufs",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux isole-* et *_SENS_1 de Codex",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Regle de chaine (passage 4) : au-dela de 9 mouvements dans une seconde, la recherche gloutonne dependait de l'ordre des lignes (boucle 0 > ... > 0 puis sortie 0 > 10 : rupture si la sortie est lue en tete)",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : test-chaine 12/16 sur l'ancien code ; une serie dense ajoutee (2 000 chaines, jusqu'a 25 mouvements dans une seconde) donnait 1 410 fausses ruptures",
+      "suite": "Corrige : la chaine d'une seconde est decidee comme un chemin eulerien (un seul morceau, entrees = sorties sauf un depart et une arrivee), exacte quel que soit le nombre de mouvements et leur ordre ; identique a la recherche exhaustive sur 5 000 secondes tirees au hasard ; test-chaine 17/17"
+    },
+    {
+      "point": "Deconditionnement automatique a cheval sur deux secondes (05 et 02 a une seconde d'ecart) : fausse rupture, alors que le controle arithmetique admet +/- 3 s",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit dans test-chaine (deux sens d'ecriture)",
+      "suite": "Corrige : 05 et 02/12 rapproches dans une fenetre de 3 s, places a la premiere des deux secondes ; au-dela de 3 s la rupture reste vue"
+    },
+    {
+      "point": "Fusion 05 + 02 : deux ecritures independantes avec les memes quantites dans la meme seconde seraient prises pour un deconditionnement automatique",
+      "avis": "Limite du controle (synthetique)",
+      "reconfirmation": "Exact : les mouvements ne portent aucun lien entre le 05 et le 02 ; le motif est identique a celui, legitime, de Prestige. Aucune collision constatee sur les donnees neuves",
+      "suite": "Suspecte, non corrige : indiscernable sans un lien en base"
+    },
+    {
+      "point": "sens-neuf.js : un seul PASS et le code 0 donnaient vert alors que deux types etaient attendus ; ni bilan final ni regles attendues verifies",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : test-sens-neuf 4/8 sur l'ancien code (temoin Codex, regle de sens d'un type absente, bilan faux, ventes closes absentes)",
+      "suite": "Corrige : bilan final = regles affichees ; regles exigees (periode, chaine, stock negatif, types en base, sens de chaque type attendu, ventes closes pour la nouvelle officine et la vente en depot) ; 8/8 ; module rejoue : 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Cinq tests appellent encore le port 8080 (charge-connexions, charge-fiche-article, test-borne-pointage, test-droits-super-admin, test-set-valorisation-super-admin)",
+      "avis": "Defaut du test (si joue sur un autre domaine)",
+      "reconfirmation": "Exact ; aucun n'est dans le catalogue du validateur : la decision n'en depend pas",
+      "suite": "Hors campagne, signale en suite"
+    },
+    {
+      "point": "PDF de la balance 27/29 chez Codex (ESP?CES)",
+      "avis": "Defaut du controle PDF selon Codex (encodage)",
+      "reconfirmation": "Non reproduit : 29/29 avec Poppler (PowerShell) et avec le Xpdf 4.06 de Git en tete (PowerShell et Git Bash). Dans la sortie de Codex, la ligne TOTAL ESPECES ne porte pas son montant : c'est la mise en page du texte extrait dans son environnement, pas l'encodage (le motif ESP.CES accepte le caractere)",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Campagne ciblee de Codex : invariants 2/3, deux scenarios de droits non joues, liste de caisse interrompue, billetage PDF EPERM",
+      "avis": "Environnement et choix de Codex",
+      "reconfirmation": "Invariants : fenetre vide dans un lancement cible (9/9 en campagne et en reprise) ; droits : exclus par son garde ; Python et pdftotext refuses par son bac a sable (billetage 38/38 en reprise chez lui)",
+      "suite": "Aucune"
     }
   ],
   "tests_adaptes": [

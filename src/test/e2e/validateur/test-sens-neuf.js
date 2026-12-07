@@ -1,9 +1,15 @@
-/* VALIDATEUR : test de sens-neuf.js sans base (retour Codex du 07/12 : un sous-processus qui sort en erreur apres un
- * PASS donnait une assertion verte). Des scripts temoins remplacent invariants-base.js :
- *  - PASS puis code 1 (controle interrompu) : le test appelant doit recevoir un echec ;
+/* VALIDATEUR : test de sens-neuf.js sans base. Des scripts temoins remplacent invariants-base.js.
+ * Retour Codex du 07/12 (3e passage) : un sous-processus qui sort en erreur apres un PASS donnait une assertion verte.
+ * Retour Codex du 07/12 (4e passage) : un seul PASS et le code 0 donnaient vert alors que deux types etaient attendus ;
+ * le parent ne verifiait ni les regles attendues ni le bilan final.
+ *  - PASS puis code 1 (controle interrompu) : echec ;
  *  - aucune regle et code 0 : echec ;
  *  - PASS et FAIL, code 1 : le FAIL est transmis ;
- *  - deux PASS, code 0 : deux assertions vertes, rien d'autre.
+ *  - un seul PASS, code 0, sans bilan (temoin Codex) : echec ;
+ *  - sortie complete mais sans la regle de sens d'un type attendu : echec ;
+ *  - bilan qui ne compte pas les regles affichees : echec ;
+ *  - ventes demandees mais aucune regle « Ventes closes » : echec ;
+ *  - sortie complete, code 0 : toutes les assertions vertes.
  */
 const fs = require('fs');
 const os = require('os');
@@ -13,18 +19,36 @@ const { verifierSens } = require('./sens-neuf');
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'sens-neuf-'));
-const temoin = (nom, corps) => { const f = path.join(dossier, nom + '.js'); fs.writeFileSync(f, corps); return f; };
-const jouer = (script) => { const vu = []; verifierSens((n, c, d) => vu.push({ n, c: !!c, d }), '2026-12-07', ['A'], ['02'], script); return vu; };
+const temoin = (nom, lignes, code) => {
+  const f = path.join(dossier, nom + '.js');
+  fs.writeFileSync(f, lignes.map((l) => 'console.log(' + JSON.stringify(l) + ');').join('\n') + '\nprocess.exit(' + code + ');\n');
+  return f;
+};
+const jouer = (script, types, options) => { const vu = []; verifierSens((n, c, d) => vu.push({ n, c: !!c, d }), '2026-12-07', ['A'], types || ['02'], script, options); return vu; };
+const regles = (types, ventes) => ['PASS  La periode contient des mouvements de stock a juger', 'PASS  Tous les sens joues par le test sont en base (' + types.join(', ') + ')']
+  .concat(types.map((t) => 'PASS  Sens destockage type ' + t + ' : fin = debut - |quantite| sur 1 mouvement(s)'))
+  .concat(['PASS  Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (3 mouvements)'])
+  .concat(ventes ? ['PASS  Ventes closes (1) : une et une seule transaction de caisse chacune'] : [])
+  .concat(['PASS  Aucun stock negatif parmi les produits mouvementes']);
+const avecBilan = (ls) => ls.concat(['', ls.length + '/' + ls.length + ' OK']);
 
 try {
-  const a = jouer(temoin('pass-code1', "console.log('PASS  Regle une  [ok]'); process.exit(1);"));
+  const a = jouer(temoin('pass-code1', ['PASS  Regle une  [ok]'], 1));
   ok('PASS puis code 1 : un echec est transmis', a.some((x) => !x.c), JSON.stringify(a));
-  const b = jouer(temoin('muet', 'process.exit(0);'));
+  const b = jouer(temoin('muet', [], 0));
   ok('Aucune regle, code 0 : un echec est transmis', b.length > 0 && b.every((x) => !x.c), JSON.stringify(b));
-  const c = jouer(temoin('pass-fail', "console.log('PASS  Regle une'); console.log('FAIL  Regle deux  [ecart]'); process.exit(1);"));
-  ok('PASS et FAIL, code 1 : le FAIL est transmis', c.filter((x) => !x.c).length >= 1 && c.some((x) => /Regle deux/.test(x.n) && !x.c), JSON.stringify(c));
-  const d = jouer(temoin('deux-pass', "console.log('PASS  Regle une'); console.log('PASS  Regle deux'); process.exit(0);"));
-  ok('Deux PASS, code 0 : deux assertions vertes, rien d\'autre', d.length === 2 && d.every((x) => x.c), JSON.stringify(d));
+  const c = jouer(temoin('pass-fail', ['PASS  Regle une', 'FAIL  Regle deux  [ecart]'], 1));
+  ok('PASS et FAIL, code 1 : le FAIL est transmis', c.some((x) => /Regle deux/.test(x.n) && !x.c), JSON.stringify(c));
+  const d = jouer(temoin('un-pass', ['PASS  Une seule regle'], 0), ['02', '12']);
+  ok('Un seul PASS, code 0, deux types attendus (temoin Codex) : un echec est transmis', d.some((x) => !x.c), JSON.stringify(d));
+  const e = jouer(temoin('sans-type', avecBilan(regles(['02'])), 0), ['02', '12']);
+  ok('Sortie complete sans la regle de sens du type 12 attendu : un echec est transmis', e.some((x) => !x.c && /12/.test(x.n + x.d)), JSON.stringify(e.filter((x) => !x.c)));
+  const f = jouer(temoin('bilan-faux', regles(['02']).concat(['', '9/9 OK']), 0));
+  ok('Bilan qui ne compte pas les regles affichees : un echec est transmis', f.some((x) => !x.c), JSON.stringify(f.filter((x) => !x.c)));
+  const g = jouer(temoin('sans-ventes', avecBilan(regles(['02'])), 0), ['02'], { ventes: true });
+  ok('Ventes demandees sans regle « Ventes closes » : un echec est transmis', g.some((x) => !x.c && /ventes/i.test(x.n + x.d)), JSON.stringify(g.filter((x) => !x.c)));
+  const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
+  ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {
   fs.rmSync(dossier, { recursive: true, force: true });
 }

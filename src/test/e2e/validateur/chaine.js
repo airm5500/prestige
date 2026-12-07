@@ -14,54 +14,68 @@
  * quel ordre.
  * Sortie : liste des ruptures { f, e, t, attendu (fins possibles), mouvements }.
  */
-const MAX_PERMUTE = 9;
+/* ecart admis entre le 05 et le 02/12 d'un deconditionnement automatique (meme fenetre que le controle arithmetique
+   d'invariants-base.js) */
+const FENETRE_DECOND = 3;
 
 function ordres(pas, departs) {
-  /* fins possibles d'une chaine qui utilise tous les pas, en partant d'un des departs (null = depart libre) */
-  const fins = new Set();
-  if (pas.length > MAX_PERMUTE) {
-    /* seconde tres chargee : recherche gloutonne (une seule chaine essayee par depart) */
-    for (const d of departs) {
-      const reste = pas.slice(); let cour = d; let ok = true;
-      while (reste.length) {
-        const k = reste.findIndex((m) => cour === null || m.debut === cour);
-        if (k < 0) { ok = false; break; }
-        cour = reste.splice(k, 1)[0].fin;
-      }
-      if (ok) { fins.add(cour); }
-    }
-    return fins;
+  /* fins possibles d'une chaine qui utilise tous les pas une fois, en partant d'un des departs (null = depart libre).
+     Chaque pas est un arc debut -> fin entre niveaux de stock : une chaine qui les prend tous est un chemin eulerien.
+     Il existe si les arcs se tiennent (un seul morceau) et si chaque niveau a autant d'entrees que de sorties, sauf
+     au plus un depart (une sortie de plus) et une arrivee (une entree de plus). Decision exacte, quel que soit le
+     nombre de pas et leur ordre de lecture (retour Codex du 07/12 : la recherche gloutonne au-dela de 9 pas dependait
+     de l'ordre des lignes). */
+  if (!pas.length) { return new Set(departs); }
+  const ecart = new Map();
+  const parent = new Map();
+  const racine = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  for (const p of pas) {
+    for (const n of [p.debut, p.fin]) { if (!parent.has(n)) { parent.set(n, n); ecart.set(n, 0); } }
+    ecart.set(p.debut, ecart.get(p.debut) + 1);
+    ecart.set(p.fin, ecart.get(p.fin) - 1);
+    parent.set(racine(p.debut), racine(p.fin));
   }
-  const utilise = new Array(pas.length).fill(false);
-  const chercher = (cour, n) => {
-    if (n === pas.length) { fins.add(cour); return; }
-    const vus = new Set();
-    for (let i = 0; i < pas.length; i++) {
-      if (utilise[i] || (cour !== null && pas[i].debut !== cour)) { continue; }
-      const cle = pas[i].debut + '>' + pas[i].fin;
-      if (vus.has(cle)) { continue; }
-      vus.add(cle);
-      utilise[i] = true; chercher(pas[i].fin, n + 1); utilise[i] = false;
-    }
-  };
-  for (const d of departs) { chercher(d, 0); }
+  const fins = new Set();
+  const morceaux = new Set([...parent.keys()].map(racine));
+  if (morceaux.size !== 1) { return fins; }
+  const plus = [...ecart].filter(([, v]) => v !== 0);
+  const debutFin = new Map();
+  if (!plus.length) {
+    /* boucle : on finit ou l'on a commence */
+    for (const n of ecart.keys()) { debutFin.set(n, n); }
+  } else if (plus.length === 2) {
+    const d = plus.find(([, v]) => v === 1);
+    const a = plus.find(([, v]) => v === -1);
+    if (d && a) { debutFin.set(d[0], a[0]); }
+  }
+  for (const d of departs) {
+    if (d === null) { for (const f of debutFin.values()) { fins.add(f); } } else if (debutFin.has(d)) { fins.add(debutFin.get(d)); }
+  }
   return fins;
 }
 
-/* une seconde : 02/12 + 05 de deconditionnement automatique fusionnes en un seul pas */
-function pasDeLaSeconde(ms) {
-  const reste = ms.slice();
+function secondes(t) { return /^\d+$/.test(t) ? Number(t) : Date.parse(String(t).replace(' ', 'T') + 'Z') / 1000; }
+
+/* un article et un emplacement : 02/12 + 05 de deconditionnement automatique fusionnes en un seul pas, place a la
+   premiere des deux secondes (ils peuvent etre ecrits a cheval sur deux secondes : retour Codex du 07/12) */
+function pasFusionnes(ms) {
+  const reste = new Set(ms);
   const pas = [];
-  for (const v of ms.filter((m) => m.type === '02' || m.type === '12')) {
+  const ventes = ms.filter((m) => m.type === '02' || m.type === '12').sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+  for (const v of ventes) {
     /* fin du 02 = debut + details ouverts (fin - debut du 05) - quantite vendue : 02 releve avant l'ouverture */
-    const d = reste.find((x) => x.type === '05' && x.debut === v.debut && v.fin === v.debut + (x.fin - x.debut) - Math.abs(v.q));
+    const sv = secondes(v.t);
+    const d = ms.filter((x) => reste.has(x) && x.type === '05' && x.debut === v.debut && v.fin === v.debut + (x.fin - x.debut) - Math.abs(v.q)
+      && Math.abs(secondes(x.t) - sv) <= FENETRE_DECOND)
+      .sort((a, b) => Math.abs(secondes(a.t) - sv) - Math.abs(secondes(b.t) - sv))[0];
     if (d) {
-      reste.splice(reste.indexOf(d), 1);
-      reste.splice(reste.indexOf(v), 1);
-      pas.push({ debut: v.debut, fin: v.fin, ids: [d.id, v.id] });
+      reste.delete(d);
+      reste.delete(v);
+      pas.push({ f: v.f, e: v.e, t: d.t < v.t ? d.t : v.t, debut: v.debut, fin: v.fin, ids: [d.id, v.id], libelle: d.type + '+' + v.type + ' ' + v.debut + '>' + v.fin });
     }
   }
-  return pas.concat(reste.map((m) => ({ debut: m.debut, fin: m.fin, ids: [m.id] })));
+  for (const m of reste) { pas.push({ f: m.f, e: m.e, t: m.t, debut: m.debut, fin: m.fin, ids: [m.id], libelle: m.type + ' ' + m.debut + '>' + m.fin }); }
+  return pas;
 }
 
 function ruptures(mouvements) {
@@ -73,18 +87,17 @@ function ruptures(mouvements) {
   }
   const res = [];
   for (const ms of parArticle.values()) {
-    const secondes = new Map();
-    for (const m of ms) { if (!secondes.has(m.t)) { secondes.set(m.t, []); } secondes.get(m.t).push(m); }
+    const parSeconde = new Map();
+    for (const p of pasFusionnes(ms)) { if (!parSeconde.has(p.t)) { parSeconde.set(p.t, []); } parSeconde.get(p.t).push(p); }
     let possibles = [null];
-    for (const t of [...secondes.keys()].sort()) {
-      const groupe = secondes.get(t);
-      const pas = pasDeLaSeconde(groupe);
+    for (const t of [...parSeconde.keys()].sort()) {
+      const pas = parSeconde.get(t);
       let fins = ordres(pas, possibles);
       if (!fins.size) {
-        res.push({ f: groupe[0].f, e: groupe[0].e, t, attendu: possibles.filter((x) => x !== null), mouvements: groupe.map((m) => m.type + ' ' + m.debut + '>' + m.fin) });
+        res.push({ f: pas[0].f, e: pas[0].e, t, attendu: possibles.filter((x) => x !== null), mouvements: pas.map((p) => p.libelle) });
         /* on repart de ce que la seconde laisse si on la prend sans depart impose */
         fins = ordres(pas, [null]);
-        if (!fins.size) { fins = new Set([groupe[groupe.length - 1].fin]); }
+        if (!fins.size) { fins = new Set([pas[pas.length - 1].fin]); }
       }
       possibles = [...fins];
     }
@@ -92,4 +105,4 @@ function ruptures(mouvements) {
   return res;
 }
 
-module.exports = { ruptures };
+module.exports = { ruptures, ordres };
