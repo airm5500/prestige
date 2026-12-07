@@ -19,7 +19,7 @@ function poser() {
     retirer();
     const usr = "(SELECT lg_USER_ID FROM t_user WHERE str_LOGIN='" + (ENV_E2E.LOGIN) + "')";
     const ligne = (id, quand, jour, debut, fin, qte, type) => "('E2E-204-" + id + "', b'1', '" + AN + "-08-" + quand + "', '" + AN + "-08-" + jour
-        + "', 'E2E204', 100, 200, " + debut + ", " + fin + ", " + qte + ", 0, '1', '" + FID + "', " + usr + ", '" + type + "', 0)";
+        + "', 'E2E204-" + id + "', 100, 200, " + debut + ", " + fin + ", " + qte + ", 0, '1', '" + FID + "', " + usr + ", '" + type + "', 0)";
     sql("INSERT INTO hmvtproduit (uuid, checked, createdAt, mvtdate, pkey, prixAchat, prixUn, qteDebut, qteFinale, qteMvt, valeurTva,"
         + " lg_EMPLACEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, typeMvt, ug) VALUES "
         + [ligne('19-V1', '19 10:00:00', '19', 18, 11, 7, '02'), ligne('20-V1', '20 09:12:33', '20', 11, 4, 7, '02'),
@@ -60,10 +60,12 @@ function ok(name, cond, detail) {
         Ext.ComponentQuery.query('monitoringproduct #query')[0].setValue(cip);
         testextjs.app.getController('MvtArticleCtr').doSearch();
     }, { AN, cip: CIP });
-    const rowOk = await page.waitForFunction(() => {
+    /* l'ecran charge une premiere page a l'ouverture : attendre la reponse de la recherche, c'est-a-dire l'article du test
+       dans la grille, sans quoi la premiere ligne de la page d'ouverture etait prise a sa place (echec intermittent) */
+    const rowOk = await page.waitForFunction((fid) => {
         const g = Ext.ComponentQuery.query('monitoringproduct gridpanel')[0];
-        return g && g.getStore().getCount() > 0;
-    }, null, { timeout: 15000 }).then(() => true).catch(() => false);
+        return g && !g.getStore().isLoading() && g.getStore().findExact('produitId', fid) >= 0;
+    }, FID, { timeout: 15000 }).then(() => true).catch(() => false);
     ok('produit trouve dans la grille principale', rowOk);
 
     // ouvrir la fiche detail de l'article (fenetre "Detail de l'article")

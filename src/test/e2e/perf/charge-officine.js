@@ -59,7 +59,8 @@ const path = require('path');
 const { execFileSync, execFile } = require('child_process');
 
 const DB = ENV_E2E.BASE;
-if (!/_perf$/.test(DB)) { throw new Error('Essai de charge : copie de mesure (nom en _perf) obligatoire, pas ' + DB); }
+/* CHARGE_COPIE=1 : autre copie de travail du poste (validateur de production, simulation de l'activite d'une officine) */
+if (!/_perf$/.test(DB) && process.env.CHARGE_COPIE !== '1') { throw new Error('Essai de charge : copie de mesure (nom en _perf) obligatoire, pas ' + DB); }
 const PALIERS = (process.env.PALIERS || '1,2,4,8,15').split(',').map(Number);
 const DUREE = Number(process.env.DUREE_PALIER || 300) * 1000;
 const PAUSE_CAISSE = Number(process.env.PAUSE_CAISSE || 8) * 1000;

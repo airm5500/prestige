@@ -17,6 +17,22 @@ instantané, date du dernier inventaire et stock par type. Détail en tête du s
 - **Vérifier** : `SELECT * FROM rattrapage_cloture_inventaire ORDER BY dt_RATTRAPAGE DESC;` — une ligne par
   inventaire rattrapé, avec le nombre de mouvements, d'instantanés, de dates produit et de stocks par type écrits.
 
+## desactiver_menus_plus_utilises.sql (décision du 06/12/2026)
+
+Désactive les 27 entrées de menu qui pointent vers des écrans retirés de Prestige (constat du validateur de
+production : un clic ouvre une vue inconnue). Liste en tête du script, reconnue par le composant de l'entrée.
+
+- **Quand le lancer** : une fois par officine, à la main ; ce n'est pas une migration Flyway.
+- **Avant** : sauvegarde de la base.
+- **Lancer** : `mariadb <base> < desactiver_menus_plus_utilises.sql`. Les menus se rechargent à la connexion suivante.
+- **Ce qu'il fait** : statut `enable` → `disable` dans `t_sous_menu`, rien d'autre. Rien n'est supprimé (ni l'entrée,
+  ni les droits des profils).
+- **Rejouable** : une deuxième exécution ne change rien.
+- **Vérifier** : le script affiche `encore_actives = 0`, puis la liste des entrées désactivées
+  (`desactivation_menu_plus_utilise`).
+- **Retour arrière** : `mariadb <base> < retablir_menus_plus_utilises.sql` remet le statut d'avant aux seules
+  entrées tracées.
+
 ## Autres scripts lourds encore dans Flyway
 
 Gardés dans les mises à jour automatiques (choix du 08/11) ; à sortir de la même façon si un poste bloque :

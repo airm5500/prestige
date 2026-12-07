@@ -1,0 +1,449 @@
+{
+  "tests": {},
+  "corrections": [
+    {
+      "defaut": "Deconditionnement par la fiche : le mouvement 05 du detail porte le nombre de boites au lieu du nombre de details entres en stock",
+      "correction": "DeconditionServiceImpl.doDeconditionnementStock : quantite du mouvement = boites x details par boite",
+      "test": "validateur/test-deconditionnement-fiche.js (D1, D2, D6) ; DeconditionnementCoherenceTest (20 000 cas)",
+      "avant": "22/29",
+      "apres": "29/29",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Deconditionnement de 0 boite accepte ; stock insuffisant annonce « Le produit a ete detaille »",
+      "correction": "DeconditionnementRefuseException, DeconditionRessource, doDecondition.js : refus et motif a l'ecran, fenetre laissee ouverte",
+      "test": "validateur/test-deconditionnement-fiche.js (D3, D5)",
+      "avant": "22/29",
+      "apres": "29/29",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Ajustement en rayon pouvant rendre le stock negatif (10 -> -999989)",
+      "correction": "MvtProduitServiceImpl.cloreAjustement : ligne refusee et nommee ; AjustementCtr.js : refus avant envoi",
+      "test": "validateur/test-rudes-stock.js (A8 a A10)",
+      "avant": "16/22",
+      "apres": "22/22",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Ajustement de quantite 0 ou de lettres : aucun message a l'ecran",
+      "correction": "MvtProduitServiceImpl (quantite nulle refusee) ; AjustementCtr.js (« Quantite invalide »)",
+      "test": "validateur/test-rudes-stock.js (A3, A5)",
+      "avant": "16/22",
+      "apres": "22/22",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Liste de caisse : apres avoir feuillete, une nouvelle recherche plus courte affiche une grille vide sous un total juste",
+      "correction": "ListeCaisseCtr.doSearch : nouvelle recherche en page 1 (loadPage) au lieu de garder la page courante",
+      "test": "caisse/test-liste-caisse-export-1911.js (jeu B joue apres le jeu A)",
+      "avant": "60/63",
+      "apres": "63/63",
+      "commit": "11fbda096"
+    },
+    {
+      "defaut": "Retour Codex : cloture d'ajustement controlee sur le stock memorise a la saisie ; une vente entre la saisie et la cloture faisait passer le stock de 5 a -3",
+      "correction": "MvtProduitServiceImpl.cloreAjustement : controle sur stock courant + quantite",
+      "test": "validateur/test-rudes-stock.js (A10b)",
+      "avant": "23/26",
+      "apres": "26/26",
+      "commit": "c402b8d43"
+    },
+    {
+      "defaut": "Retour Codex : quantite signee « +2 » refusee par l'ecran d'ajustement (regression du premier correctif)",
+      "correction": "AjustementCtr.js : entier signe accepte",
+      "test": "validateur/test-rudes-stock.js (A5b, A10c)",
+      "avant": "23/26",
+      "apres": "26/26",
+      "commit": "c402b8d43"
+    },
+    {
+      "defaut": "Refus de cloture jamais lus : l'alerte « Cloture partielle » etait remplacee aussitot par « Voulez-vous imprimer ? »",
+      "correction": "AjustementCtr.js : impression proposee apres fermeture de l'alerte",
+      "test": "validateur/test-rudes-stock.js (A10b)",
+      "avant": "23/26",
+      "apres": "26/26",
+      "commit": "c402b8d43"
+    },
+    {
+      "defaut": "Retour Codex (validateur) : un test muet ou une classe Java entierement sautee passait pour vert",
+      "correction": "validateur/jugement.js partage par le lanceur ; rapports.js : classe Java sans resultat = non jouee",
+      "test": "validateur/test-jugement.js",
+      "avant": "12/14",
+      "apres": "14/14",
+      "commit": "c402b8d43"
+    }
+  ],
+  "suspectes_non_corriges": [
+    {
+      "point": "doDecondition.js : une reponse vide du serveur serait annoncee comme un succes (releve par Codex a la lecture)",
+      "statut": "suspecte : aucun test ne le reproduit, non corrige"
+    }
+  ],
+  "contre_verification": [
+    {
+      "point": "Second passage Codex : 80 executions node, 75 vertes ; 219 cas Java verts ; memes resultats que Claude sur tous les tests sauf 3",
+      "avis": "Concordant",
+      "reconfirmation": "Bilans par test relus dans le retour de Codex",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Corrections c402b8d43 et 11fbda096 (ajustement sur stock courant, « +2 », alerte de cloture partielle, deconditionnement, jugement)",
+      "avis": "Confirmees par Codex en isole et en campagne (26/26, 29/29, 14/14)",
+      "reconfirmation": "Journaux isole-*.log de Codex",
+      "suite": "Aucune"
+    },
+    {
+      "point": "caisse/test-liste-caisse-export-1911.js 4/5 et stock/test-historique-fiche-0212.js 15/16 chez Codex : spawnSync python EPERM",
+      "avis": "Defaut d'environnement du test",
+      "reconfirmation": "Python est installe et dans le PATH du poste ; EPERM vient du bac a sable de Codex, qui refuse de lancer un processus. Chez Claude : 63/63 et 22/22. Jeu B de caisse non rejoue par Codex.",
+      "suite": "Pas un defaut de Prestige ; pas de correction"
+    },
+    {
+      "point": "plan0512/test-ticketz-balance-especes-0512.js 27/29 chez Codex : « ESP?CES » dans le texte du PDF",
+      "avis": "Defaut du test (Codex)",
+      "reconfirmation": "Le test appelle pdftotext sans -enc UTF-8 et decode en UTF-8 ; le resultat depend du pdftotext trouve en premier (celui du poste sort de l'UTF-8 : 29/29 chez Claude). Montants du Z et de la balance concordants chez Codex.",
+      "suite": "Fragilite du test, suspecte ; pas de correction (demande du 06/12 : rapports seuls)"
+    },
+    {
+      "point": "Jugement : une classe Java entierement sautee donne rouge au lieu d'orange ; un bilan « 0/0 » sans assertion passe vert ; un ETIMEDOUT apres une assertion donne rouge au lieu d'orange (interrompu)",
+      "avis": "Confirme (reproduit par Codex)",
+      "reconfirmation": "Relu : rapports.js ligne 71 ne range en orange que les bilans « non joue » ; jugement.js accepte n[1] === n[2] avec 0/0 ; interrompu exige l'absence de toute assertion",
+      "suite": "Confirme, non corrige (demande du 06/12 : rapports seuls). N'a pas joue sur la campagne de Claude : aucune classe sautee, aucun 0/0, aucun ETIMEDOUT"
+    },
+    {
+      "point": "caisse/test-liste-caisse-export-1911.js lit la colonne client de la liste et du classeur",
+      "avis": "Signale par Codex (confidentialite)",
+      "reconfirmation": "Test anterieur au validateur",
+      "suite": "Regle le 06/12 sur decision de l'utilisateur : colonne Client videe dans le lecteur et ignoree a l'ecran ; test rejoue seul 63/63"
+    },
+    {
+      "point": "Couverture restante selon Codex : jeu B de caisse sans lecture nominative, saisie « 05 » a l'ecran, vente reelle concurrente a la cloture d'ajustement, reponse vide de doDecondition.js, refus serveur sans droit ACTION_RETURN_FULL_BL, nouvelle officine complete (roles, caisses, fournisseurs, organismes), acces au menu par role",
+      "avis": "Manques de couverture",
+      "reconfirmation": "Aucun de ces cas n'est joue par le validateur",
+      "suite": "A couvrir"
+    },
+    {
+      "point": "Regle de chaine des invariants : ordre par uuid dans une meme seconde, fausses ruptures possibles",
+      "avis": "Signale par Codex (second passage)",
+      "reconfirmation": "Reproduit le 07/12 sur les donnees neuves de la nouvelle officine : 8 ruptures alors que la chaine exacte reconstituee par le test passe pour les 12 articles",
+      "suite": "Corrige : debut = fin d'un mouvement de la seconde precedente ou de la meme seconde ; nouvelle officine 73/74 puis 74/74 ; contre-epreuve : les deux mouvements 05 de sens faux de l'historique restent detectes"
+    },
+    {
+      "point": "Passage 3 de Codex (07/12) : nouvelle officine 74/74, deconditionnement 35/35, vente en depot 16/16, parcours 246/246 (27 composants exclus = les 27 vues introuvables), contre-epreuve historique 10/11",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux isole-* de Codex",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Regle de chaine (passage 3) : deux mouvements 10 -> 11 et 10 -> 12 dans la meme seconde passaient ; la premiere seconde n'etait pas jugee",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "validateur/test-chaine.js : le predicat precedent ne voit pas la rupture du temoin (reproduit)",
+      "suite": "Corrige : validateur/chaine.js cherche un ordre continu seconde par seconde, deconditionnement automatique compris ; test-chaine 8/8 (5 000 chaines continues sans fausse rupture, 5 000 chaines faussees toutes vues) ; historique 60 jours : 5 044 ruptures reelles toujours vues"
+    },
+    {
+      "point": "sens-neuf.js : un sous-processus qui sort en erreur apres un PASS donnait une assertion verte",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "validateur/test-sens-neuf.js 3/4 sur l'ancien code",
+      "suite": "Corrige : sortie en erreur sans FAIL = echec ; 4/4"
+    },
+    {
+      "point": "Ticket Z de la veille : 4 cartes a l'ecran pour 2 attendues (17/18), reproduit par Codex",
+      "avis": "Ecart reproductible, origine suspectee",
+      "reconfirmation": "Reproduit seul 17/18. Cause : caisse/test-ticketz.js appelait l'API en dur sur le port 8080 (domain1, autre base) alors que l'ecran est celui du domaine teste ; le bilan affichait aussi OK malgre un echec",
+      "suite": "Defaut du test corrige (API du Prestige teste, bilan ECHEC) : 18/18, 4 cartes / 4. Pas un defaut de Prestige. La mesure Ticket Z 24 jours de la campagne etait donc prise sur domain1 ; sur domain11 : 525 ms"
+    },
+    {
+      "point": "Invariants de campagne 2/3 chez Codex",
+      "avis": "Precondition de preuve",
+      "reconfirmation": "Lancement cible de Codex sans donnees conservees dans sa fenetre ; dans la campagne complete, 9/9",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Test de la liste de caisse : Python decode la colonne Client avant de la vider ; non rejoue par Codex (bloque par lui pour confidentialite, et Python refuse par son bac a sable)",
+      "avis": "Defaut du test selon Codex (confidentialite)",
+      "reconfirmation": "Exact au sens du decodage : un lecteur de classeur ou de CSV lit toute la ligne. Les valeurs ne sortent pas du lecteur, ne sont ni comparees, ni journalisees, ni affichees",
+      "suite": "Decision de l'utilisateur (07/12) : le decodage dans le lecteur suffit, test garde tel quel"
+    },
+    {
+      "point": "PDF de la balance 27/29 chez Codex (ESP?CES)",
+      "avis": "Defaut du test sur son poste",
+      "reconfirmation": "Deja reconfirme au passage 2 ; 29/29 chez Claude",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Passage 4 de Codex (07/12) : Ticket Z 18/18 (4 cartes / 4), test-chaine 8/8, test-sens-neuf 4/4, nouvelle officine, deconditionnement et vente en depot concordants sur les mouvements neufs",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux isole-* et *_SENS_1 de Codex",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Regle de chaine (passage 4) : au-dela de 9 mouvements dans une seconde, la recherche gloutonne dependait de l'ordre des lignes (boucle 0 > ... > 0 puis sortie 0 > 10 : rupture si la sortie est lue en tete)",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : test-chaine 12/16 sur l'ancien code ; une serie dense ajoutee (2 000 chaines, jusqu'a 25 mouvements dans une seconde) donnait 1 410 fausses ruptures",
+      "suite": "Corrige : la chaine d'une seconde est decidee comme un chemin eulerien (un seul morceau, entrees = sorties sauf un depart et une arrivee), exacte quel que soit le nombre de mouvements et leur ordre ; identique a la recherche exhaustive sur 5 000 secondes tirees au hasard ; test-chaine 17/17"
+    },
+    {
+      "point": "Deconditionnement automatique a cheval sur deux secondes (05 et 02 a une seconde d'ecart) : fausse rupture, alors que le controle arithmetique admet +/- 3 s",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit dans test-chaine (deux sens d'ecriture)",
+      "suite": "Corrige : 05 et 02/12 rapproches dans une fenetre de 3 s, places a la premiere des deux secondes ; au-dela de 3 s la rupture reste vue"
+    },
+    {
+      "point": "Fusion 05 + 02 : deux ecritures independantes avec les memes quantites dans la meme seconde seraient prises pour un deconditionnement automatique",
+      "avis": "Limite du controle (synthetique)",
+      "reconfirmation": "Exact : les mouvements ne portent aucun lien entre le 05 et le 02 ; le motif est identique a celui, legitime, de Prestige. Aucune collision constatee sur les donnees neuves",
+      "suite": "Suspecte, non corrige : indiscernable sans un lien en base"
+    },
+    {
+      "point": "sens-neuf.js : un seul PASS et le code 0 donnaient vert alors que deux types etaient attendus ; ni bilan final ni regles attendues verifies",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : test-sens-neuf 4/8 sur l'ancien code (temoin Codex, regle de sens d'un type absente, bilan faux, ventes closes absentes)",
+      "suite": "Corrige : bilan final = regles affichees ; regles exigees (periode, chaine, stock negatif, types en base, sens de chaque type attendu, ventes closes pour la nouvelle officine et la vente en depot) ; 8/8 ; module rejoue : 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Cinq tests appellent encore le port 8080 (charge-connexions, charge-fiche-article, test-borne-pointage, test-droits-super-admin, test-set-valorisation-super-admin)",
+      "avis": "Defaut du test (si joue sur un autre domaine)",
+      "reconfirmation": "Exact ; aucun n'est dans le catalogue du validateur : la decision n'en depend pas",
+      "suite": "Hors campagne, signale en suite"
+    },
+    {
+      "point": "PDF de la balance 27/29 chez Codex (ESP?CES)",
+      "avis": "Defaut du controle PDF selon Codex (encodage)",
+      "reconfirmation": "Non reproduit : 29/29 avec Poppler (PowerShell) et avec le Xpdf 4.06 de Git en tete (PowerShell et Git Bash). Dans la sortie de Codex, la ligne TOTAL ESPECES ne porte pas son montant : c'est la mise en page du texte extrait dans son environnement, pas l'encodage (le motif ESP.CES accepte le caractere)",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Campagne ciblee de Codex : invariants 2/3, deux scenarios de droits non joues, liste de caisse interrompue, billetage PDF EPERM",
+      "avis": "Environnement et choix de Codex",
+      "reconfirmation": "Invariants : fenetre vide dans un lancement cible (9/9 en campagne et en reprise) ; droits : exclus par son garde ; Python et pdftotext refuses par son bac a sable (billetage 38/38 en reprise chez lui)",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Passage 5 de Codex (07/12) : decision eulerienne exacte (50 050 comparaisons avec une recherche exhaustive, aucun ecart) ; test-chaine 17/17 et test-sens-neuf 8/8 rejoues",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712c",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Deconditionnement : appariement de deux 05 a egale distance dependant de l'ordre de lecture ; 05 independant a 3 s masquant une rupture ; pas fusionne place a la premiere seconde cassant les mouvements intercales",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-chaine 20/24 sur la regle de 3047070ac. Ecart reel mesure entre le 05 et la vente : 0 s (883 fois) ou 1 s (7 fois), jamais plus, sur capitale et capitale_propre",
+      "suite": "Corrige : fenetre ramenee a 1 s ; le 05 reste un pas a sa seconde, la vente part de la fin du 05 a la plus tardive des deux secondes ; appariement en ordre fixe (distance, seconde, identifiant) ; 2 000 chaines aleatoires avec deconditionnements a 0 ou 1 s sans fausse rupture ; test-chaine 24/24"
+    },
+    {
+      "point": "Deconditionnement : un 05 independant a 1 s d'une vente avec les memes quantites reste indiscernable",
+      "avis": "Limite du controle",
+      "reconfirmation": "Aucun lien en base entre le 05 et la vente",
+      "suite": "Suspecte, non corrige"
+    },
+    {
+      "point": "sens-neuf.js : une seule des cinq regles de vente suffisait ; un type a sens fixe present mais non attendu pouvait perdre sa regle ; bilan ECHEC sans FAIL accepte",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 8/11",
+      "suite": "Corrige : les cinq regles de vente exigees, sens exige pour chaque type present en base, verdict du bilan coherent ; 11/11 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Passage 6 de Codex (07/12) : test-chaine 24/24 et test-sens-neuf 11/11 reproduits ; mouvements intercales et cinq regles de vente acceptes",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712d",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Deux deconditionnements concurrents : l'appariement au plus proche donnait a la premiere vente le 05 de la seconde (fausse rupture) ; compte des ruptures apres une seconde impossible dependant de l'ordre de lecture",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-chaine 24/27",
+      "suite": "Corrige : si l'appariement au plus proche laisse une rupture et que des 05 sont disputes, les autres appariements sont essayes (5 000 au plus) ; reprise apres rupture depuis toutes les fins de la seconde ; 27/27"
+    },
+    {
+      "point": "verifierSens : detail des types absent ou illisible accepte ; bilan place avant la derniere regle ou suivi d'un texte accepte",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 11/15",
+      "suite": "Corrige : detail « 01=24 02=77 » exige quand la periode est annoncee ; bilan unique et derniere ligne ; 15/15 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "La regle de sens d'invariants-base somme les 05 du produit a +/- 3 s, la chaine apparie un seul 05 du meme emplacement a +/- 1 s",
+      "avis": "Suspecte (coherence)",
+      "reconfirmation": "Exact a la lecture ; aucun test ne montre d'ecart reel ; la chaine reste le controle le plus strict",
+      "suite": "Non corrige"
+    },
+    {
+      "point": "Passage 7 de Codex (07/12) : test-chaine 24/27 puis 27/27 et test-sens-neuf 11/15 puis 15/15 reproduits ; criteres d'appariement inchanges (meme debut, fin = debut + n - q, 1 s, meme emplacement)",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712e",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Plafond de 5 000 essais : couple concurrent suivi de 13 couples isoles rejete a tort ; fins attendues affichees dans l'ordre de lecture",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-chaine 29/32",
+      "suite": "Corrige : seules les ventes disputees sont essayees (une vente au 05 unique non dispute le garde) ; fins triees ; compte exact verifie dans les deux ordres ; 40 couples isoles sans rupture ; 32/32"
+    },
+    {
+      "point": "verifierSens : type en double, compte nul ou deux lignes de periode acceptes",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 15/18",
+      "suite": "Corrige : une seule ligne de periode, types sans doublon, comptes non nuls ; 18/18 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Appariement ambigu : la recherche peut retenir un couple compatible mais faux et masquer une rupture ; omission conjointe d'un type et de sa regle ; regle de sens a +/- 3 s contre chaine a +/- 1 s",
+      "avis": "Limites du controle",
+      "reconfirmation": "Exact : aucun lien en base entre le 05 et la vente ; une omission conjointe demande une source independante ; aucun ecart reel montre",
+      "suite": "Suspectes, non corrigees"
+    },
+    {
+      "point": "Passage 8 de Codex (07/12) : test-chaine 32/32 et test-sens-neuf 18/18 reproduits ; trois corrections du passage 7 acceptables ; trois limites admises jugees recevables",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712f",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Neuf groupes disputes successifs : la recherche globale epuisait ses 100 000 essais et rendait 9 fausses ruptures sur une chaine continue",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : 9 et 30 groupes, 9 et 30 fausses ruptures, 38 s ; test-chaine 34/36",
+      "suite": "Corrige : groupes de ventes disputees traites dans l'ordre du temps, un choix garde seulement si la chaine reste continue jusqu'au groupe suivant, retour en arriere sinon ; recherche epuisee = rupture marquee « non demontree » (aussi dans le message d'invariants-base) ; 38/38 en 0,4 a 2 s"
+    },
+    {
+      "point": "verifierSens : inventaires contradictoires d'une meme sortie acceptes (periode et types joues differents ; comptes des regles de sens ou de la chaine differents du detail)",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 18/20 ; les trois vraies sorties du module sont concordantes (nouvelle officine 114 = 24 + 77 + 10 + 1 + 1 + 1)",
+      "suite": "Corrige : detail des types joues = detail de la periode, compte de chaque regle de sens = detail, chaine = somme ; 20/20 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Passage 9 de Codex (07/12) : test-chaine 38/38 et test-sens-neuf 20/20 reproduits ; coupure par groupes sure pour les horodatages du producteur ; aucun faux rejet d'inventaire sur une sortie reelle",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712g",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Dix couples concurrents identiques dans une seconde : recherche epuisee, chaine valide en echec (marquee non demontree)",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : 10 et 25 couples, test-chaine 39/41, 9 s",
+      "suite": "Corrige : symetries eliminees (un 05 essaye par classe seconde-debut-fin, ventes identiques en ordre croissant) ; 6, 10 et 25 couples sans rupture en 0,4 s ; 3 000 jeux tires au hasard (1 194 avec chaine possible) : verdict = essai de tous les appariements ; borne reglable par option pour tester le marquage ; 43/43"
+    },
+    {
+      "point": "verifierSens : compte de sens ou de chaine a un format inattendu non lu",
+      "avis": "Defaut du test (temoin Codex, mineur)",
+      "reconfirmation": "Reproduit : test-sens-neuf 20/21",
+      "suite": "Corrige : format exact du producteur exige ; 21/21 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Ecriture concurrente sur les articles du test pendant les lectures du controle : faux echec d'inventaire possible",
+      "avis": "Suspecte (simulation Codex)",
+      "reconfirmation": "Articles reserves au test ; aucune occurrence reelle",
+      "suite": "Non corrige"
+    },
+    {
+      "point": "Passage 10 de Codex (07/12) : test-chaine 43/43 et test-sens-neuf 21/21 reproduits ; elimination des symetries jugee sure (05 de meme classe interchangeables, ordre croissant des ventes identiques sans perte de solution) ; format des comptes du producteur bien controle",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712h",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Groupe synthetique de 18 ventes disputees aux 05 de classes distinctes : recherche epuisee (environ 4,6 s), chaine valide en echec marquee « rupture non demontree »",
+      "avis": "Defaut du test selon Codex (majeur)",
+      "reconfirmation": "Exact sur ce temoin. Le rapprochement 05 / vente sous contrainte de chaine est combinatoire : un temoin construit pour cela depassera toujours une borne. Donnees reelles : ecart 05 / vente de 0 ou 1 s, aucun groupe dispute de cette taille vu. Le controle echoue en signalant l'incertitude plutot que de passer en masquant une rupture",
+      "suite": "Limite admise, decision de l'utilisateur (07/12) : regle inchangee, l'echec marque « rupture non demontree » est garde (cas construit, absent des vraies donnees) ; boucle de relecture Codex arretee sur ce point"
+    },
+    {
+      "point": "verifierSens : texte ajoute apres un compte de sens, ou seconde ligne de chaine, encore acceptes",
+      "avis": "Defaut du test selon Codex (mineur)",
+      "reconfirmation": "Exact sur sorties synthetiques ; le producteur actuel n'emet pas ces formats",
+      "suite": "Non corrige (correction simple possible, a relire par Codex)"
+    },
+    {
+      "point": "Correction des formats (36dc53ecb) : texte ajoute apres un compte de sens, seconde ligne de chaine",
+      "avis": "Defaut du test (Codex passage 10, mineur)",
+      "reconfirmation": "Reproduit : test-sens-neuf 21/23 sur ad214a63a",
+      "suite": "Corrige : ligne de sens et de chaine lues entieres, une seule ligne de chaine ; 23/23 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9. Codex passage 11 : correction acceptable, sorties reelles du producteur (avec et sans detail) non rejetees, Vert maintenu"
+    },
+    {
+      "point": "Cinq formats synthetiques encore acceptes : nom de sens inconnu ou signe contraire, texte entre deux paires de crochets, regle de sens repetee, libelle de chaine change, compte de chaine masque derriere un second",
+      "avis": "Defaut du test selon Codex (passage 11, mineur)",
+      "reconfirmation": "Reproduit : sept temoins isoles a bilan coherent, test-sens-neuf 23/30",
+      "suite": "Corrige : libelle exact du producteur exige (nom, signe et type accordes, un seul detail sans crochet interne, une regle par type, libelle de chaine exact) ; 30/30"
+    },
+    {
+      "point": "Passage 12 de Codex (07/12) : libelle exact (13f4abfb5) juge acceptable, 30/30 et 43/43 reproduits, sorties du producteur (succes, echecs, sans detail) non rejetees, Vert maintenu",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712j",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Regle de sens PASS au detail contradictoire « 99 en ecart » ; compte de chaine non canonique « 002 mouvements »",
+      "avis": "Defaut du test selon Codex (passage 12, mineur)",
+      "reconfirmation": "Reproduit, plus le cas symetrique d'une chaine PASS au detail « rupture(s) » : test-sens-neuf 30/33",
+      "suite": "Corrige : detail exige et accorde au verdict (« N conformes » / « N en ecart ; exemples », « aucune rupture » / « N rupture(s) ; exemples »), comptes sans zero en tete ; temoins alignes sur la sortie reelle du producteur ; 33/33"
+    },
+    {
+      "point": "Identifiant de mouvement atypique contenant des crochets dans les exemples d'un FAIL de sens : diagnostic « compte de sens illisible » ajoute",
+      "avis": "Suspecte (SQL simule, Codex)",
+      "reconfirmation": "Verdict deja en echec ; identifiants generes en UUID par HMvtProduit",
+      "suite": "Non corrige (diagnostic redondant sur un echec deja detecte)"
+    },
+    {
+      "point": "Passage 13 de Codex (07/12) : detail accorde au verdict (83df29c54) juge acceptable ; 33/33 et 43/43 reproduits ; sorties reelles du producteur (normale, rupture, detail tronque a 900 caracteres, plus de 1 000 ecarts, recherche epuisee) gardent leur verdict ; Vert maintenu",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712k",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Formes synthetiques residuelles : details de FAIL laches (prefixe seul), zeros en tete dans le detail de periode et le bilan, regle de stock repetee, ligne parasite, regle « Aucun stock negatif » remplacee par un PASS au libelle libre avec bilan et code ajustes",
+      "avis": "Defaut du test selon Codex (passage 13, mineur)",
+      "reconfirmation": "Exact sur sorties falsifiees a la main ; le producteur reel signale bien le stock negatif simule. Un controle de texte ne peut pas se garder d'un producteur reecrit volontairement",
+      "suite": "Non corrige : limite admise (seule correction possible : liste exacte des libelles de toutes les regles, a la decision de l'utilisateur)"
+    }
+  ],
+  "tests_adaptes": [
+    {
+      "test": "retours/test-fiche-article-0911.js",
+      "motif": "zone « Ordonnancier » placee volontairement entre « Code tableau » et la reserve (plans du 14/11 et du 19/11)"
+    },
+    {
+      "test": "stock/test-traces-lot-2311.js",
+      "motif": "historique de la fiche ouvert par le bouton de la ligne, plus par un onglet (demande du 02/12)"
+    },
+    {
+      "test": "achats/test-annulation-bl-ressaisie.js",
+      "motif": "droit ACTION_RETURN_FULL_BL absent du role du compte d'essai sur la copie de capitale : pose et retire par le test"
+    },
+    {
+      "test": "retours/test-perimes-analyse.js",
+      "motif": "septembre 2026 porte deja des perimes sur la copie : le test choisit un mois sans perimes, avec des ventes"
+    },
+    {
+      "test": "retours/test-gs1-separateur-perdu.js",
+      "motif": "fenetre « Quitter la vente en cours ? » des retours du 25/11 ; ventes retirees une fois le poste ferme (cahier du 24/11)"
+    },
+    {
+      "test": "validateur/test-nouvelle-officine.js",
+      "motif": "grille de la fiche article : l'ecran famillemanager est lui-meme la grille"
+    },
+    {
+      "test": "ui-suivi-mvt-article.js",
+      "motif": "reference unique par mouvement (pkey unique depuis V8.0.1) ; attente de l'article du test, la page d'ouverture etait prise a sa place"
+    },
+    {
+      "test": "caisse/test-liste-caisse-export-1911.js",
+      "motif": "colonne Client nominative retiree de la collecte et du rapprochement (decision de l'utilisateur du 06/12, signalement de Codex) ; rejoue seul : 63/63"
+    },
+    {
+      "test": "recette/recette-ecrans.js",
+      "motif": "27 entrees du menu de l'officine vers des vues retirees de l'application : menus plus utilises (decision de l'utilisateur du 06/12), plus ouvertes ; toute autre vue introuvable reste une erreur"
+    },
+    {
+      "test": "validateur/invariants-base.js",
+      "motif": "historique de la base plus juge (decision du 06/12 : donnees passees laissees) ; nouvelle portee articles, rejouee sur les mouvements neufs des tests avant leur retrait ; contre-epreuve : echoue sur les deux mouvements 05 de sens faux de l'historique (8/11)"
+    },
+    {
+      "test": "validateur/test-nouvelle-officine.js, validateur/test-deconditionnement-fiche.js, securite/test-vente-depot-cloture.js",
+      "motif": "regles de sens rejouees sur leurs mouvements neufs avant retrait (validateur/sens-neuf.js) : 01, 02, 03, 07, 08, 09, 11 ; 05, 06 ; 12"
+    }
+  ],
+  "environnement": [
+    "Base capitale_propre : sauvegarde de capitale du 02/12 chargee a cote, sans donnees de test ; Prestige de la branche sur domain11 (http://localhost:18090/prestige).",
+    "Pool HTTP de domain11 porte au reglage d'officine documente (outils/payara/regler-fils.sh : 32 fils au plus, 8 au moins) ; avec le pool par defaut (5 fils), la precondition du test de deconnexion avec requetes bloquees echouait.",
+    "Ticket Z sur 24 jours : les lenteurs notees le 06/12 (5,2 s et 5,9 s) etaient mesurees sur domain1 (port 8080 fixe dans caisse/test-ticketz.js, corrige le 07/12) ; sur domain11 : 525 ms.",
+    "Sens des mouvements : l'historique de 60 jours de la copie (2 ecarts du type 05, ruptures de chaine, 11 stocks negatifs) n'est plus juge, sur decision de l'utilisateur du 06/12 ; types 04 (inventaire), 10, 13 sans sens fixe, 14 (annulation de vente en depot) non joue par un test."
+  ]
+}

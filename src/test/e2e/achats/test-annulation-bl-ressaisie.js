@@ -130,6 +130,15 @@ function mouvements(p) {
   remettre();
   ok('Précondition : deux produits sans mouvement récent, avec grossiste', !!P1 && !!P2 && !!G, PRODUITS.join(', '));
   if (!P1 || !P2) { process.exit(1); }
+  /* l'icone « RETOUR COMPLET DU BL » n'apparait qu'avec le droit ACTION_RETURN_FULL_BL : sur la copie d'une officine dont
+     le role du compte d'essai ne l'a pas (capitale, validateur du 06/12), le test le pose sous sa marque et le retire a la fin */
+  q(`INSERT IGNORE INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, str_CREATED_BY)
+     SELECT CONCAT('ZZE2E-ABL-', LEFT(ru.lg_ROLE_ID, 30)), ru.lg_ROLE_ID, p.lg_PRIVELEGE_ID, NOW(), 'e2e'
+     FROM t_role_user ru JOIN t_user u ON u.lg_USER_ID = ru.lg_USER_ID JOIN t_privilege p ON p.str_NAME = 'ACTION_RETURN_FULL_BL'
+     WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}'`);
+  ok('Précondition : le compte d\'essai a le droit « retour complet du BL »', q(`SELECT COUNT(*) FROM t_role_privelege rp
+     JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID JOIN t_role_user ru ON ru.lg_ROLE_ID = rp.lg_ROLE_ID
+     JOIN t_user u ON u.lg_USER_ID = ru.lg_USER_ID WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND p.str_NAME = 'ACTION_RETURN_FULL_BL'`) !== '0');
   sauver();
   const S0 = [stock(P1), stock(P2)];
   const attendu = S0.slice();
@@ -335,9 +344,11 @@ function mouvements(p) {
   } finally {
     await b.close();
     remettre();
+    q("DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE 'ZZE2E-ABL-%'");
     ok('Données d\'essai retirées, produits remis', q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_ORDER_ID LIKE '${PFX}%'`) === '0'
       && q(`SELECT COUNT(*) FROM t_lot WHERE str_REF_LIVRAISON IN (${liste([R, R + '-', S])})`) === '0'
       && stock(P1) === S0[0] && stock(P2) === S0[1]
+      && q("SELECT COUNT(*) FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE LIKE 'ZZE2E-ABL-%'") === '0'
       && q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE 'e2e\\_abl\\_%'") === '0');
   }
   const ko = res.filter((x) => !x.c).length;

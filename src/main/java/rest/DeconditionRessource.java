@@ -58,7 +58,12 @@ public class DeconditionRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        deconditionService.deconditionner(params, tu);
-        return Response.ok().build();
+        try {
+            deconditionService.deconditionner(params, tu);
+        } catch (rest.service.exception.DeconditionnementRefuseException e) {
+            /* validateur du 06/12 (D3, D5) : le motif du refus remonte a l'ecran */
+            return Response.ok().entity(ResultFactory.getFailResult(e.getMessage())).build();
+        }
+        return Response.ok().entity(ResultFactory.getSuccessResultMsg("Le produit a été détaillé")).build();
     }
 }

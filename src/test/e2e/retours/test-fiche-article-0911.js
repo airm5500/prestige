@@ -102,7 +102,10 @@ const fiche = () => q(`SELECT ${FICHE} FROM t_famille WHERE lg_FAMILLE_ID = '${P
         const form = win.down('form');
         const corps = form.body.dom;
         const lib = (id) => { const c = win.down('#' + id); return c ? c.fieldLabel : null; };
-        const rT = codeT.getEl().dom.getBoundingClientRect(), rR = reserve.getEl().dom.getBoundingClientRect();
+        /* plans du 14/11 et du 19/11 : la zone « Ordonnancier » s'intercale volontairement entre « Code tableau » et la reserve ;
+           la reserve suit alors cette zone */
+        const ordo = win.down('#ordo_container');
+        const rT = (ordo && ordo.isVisible(true) ? ordo : codeT).getEl().dom.getBoundingClientRect(), rR = reserve.getEl().dom.getBoundingClientRect();
         /* rien de visible entre « Code tableau » et la zone reserve */
         const entre = visibles(prix).filter((c) => c.up('#info_reserve') == null && c !== codeT).filter((c) => { const r = c.getEl().dom.getBoundingClientRect(); return r.top >= rT.bottom - 1 && r.bottom <= rR.top + 1; });
         return {
@@ -115,7 +118,7 @@ const fiche = () => q(`SELECT ${FICHE} FROM t_famille WHERE lg_FAMILLE_ID = '${P
         };
       });
       const tag = w + ' x ' + h;
-      ok(tag + ' : zone réserve dans PRIX & STOCK, juste sous « Code tableau »', m.reserveDansPrix && m.sousCodeT, JSON.stringify({ dans: m.reserveDansPrix, ecart: m.ecart }));
+      ok(tag + ' : zone réserve dans PRIX & STOCK, juste sous « Code tableau » (ou sa zone « Ordonnancier »)', m.reserveDansPrix && m.sousCodeT, JSON.stringify({ dans: m.reserveDansPrix, ecart: m.ecart }));
       ok(tag + ' : libellés « Quantité en réserve », « Contenance CH », « PSCODE »',
         /^Quantité en réserve/.test(m.libReserve || '') && /^Contenance CH/.test(m.libCh || '') && m.libPs === 'PSCODE', JSON.stringify([m.libReserve, m.libCh, m.libPs]));
       ok(tag + ' : une seule largeur de libellé dans les trois blocs', m.largeursLib.length === 1, JSON.stringify(m.largeursLib));

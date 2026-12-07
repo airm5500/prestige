@@ -262,6 +262,11 @@ public class DeconditionServiceImpl implements DeconditionService {
         String produitId = params.getProduitId();
         int quantity = params.getQuantity();
         TEmplacement oEmplacement = user.getLgEMPLACEMENTID();
+        /* validateur du 06/12 (D3) : 0 boite ecrivait des mouvements et des lignes a 0 */
+        if (quantity <= 0) {
+            throw new rest.service.exception.DeconditionnementRefuseException(
+                    "Le nombre de boîtes à déconditionner doit être supérieur à 0.");
+        }
         try {
 
             TFamille oTFamilleChild = em.find(TFamille.class, produitId);
@@ -270,7 +275,10 @@ public class DeconditionServiceImpl implements DeconditionService {
             TFamilleStock oTFamilleStockParent = getTProductItemStock(oTFamilleParent.getLgFAMILLEID(),
                     oEmplacement.getLgEMPLACEMENTID());
             if (oTFamilleStockParent.getIntNUMBERAVAILABLE() < quantity) {
-                return;
+                /* validateur du 06/12 (D5) : sortie silencieuse, l'ecran annoncait un succes */
+                throw new rest.service.exception.DeconditionnementRefuseException(
+                        "Stock insuffisant : " + oTFamilleStockParent.getIntNUMBERAVAILABLE() + " boîte(s) en stock, "
+                                + quantity + " à déconditionner.");
             }
 
             TFamilleStock oTFamilleStockChild = getTProductItemStock(oTFamilleChild.getLgFAMILLEID(),
@@ -292,8 +300,12 @@ public class DeconditionServiceImpl implements DeconditionService {
             TDeconditionnement child = createDecondtionne(oTFamilleChild, (quantity * qtyDetail), user);
             mouvementProduitService.saveMvtProduit(p.getLgDECONDITIONNEMENTID(), Constant.DECONDTIONNEMENT_NEGATIF,
                     oTFamilleParent, user, oEmplacement, quantity, stockInit, stockInit - quantity, 0);
+            /*
+             * validateur du 06/12 (D1, D2, D6, R5) : le mouvement du detail portait le nombre de boites, pas le nombre
+             * de details entres en stock (le chemin de la vente passait deja la bonne quantite)
+             */
             mouvementProduitService.saveMvtProduit(child.getLgDECONDITIONNEMENTID(), Constant.DECONDTIONNEMENT_POSITIF,
-                    oTFamilleChild, user, oEmplacement, quantity, stockInitDetail,
+                    oTFamilleChild, user, oEmplacement, quantity * qtyDetail, stockInitDetail,
                     stockInitDetail + (quantity * qtyDetail), 0);
             String desc = "Déconditionnement du produit " + oTFamilleParent.getIntCIP() + " "
                     + oTFamilleParent.getStrNAME() + " nombre de boîtes = " + quantity + " nombre de détails ="
@@ -366,6 +378,8 @@ public class DeconditionServiceImpl implements DeconditionService {
                 this.suggestionService.makeSuggestionAuto(oTFamilleStockParent, oTFamilleParent);
             }
 
+        } catch (rest.service.exception.DeconditionnementRefuseException e) {
+            throw e;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             throw e;

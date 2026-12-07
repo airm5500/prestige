@@ -22,7 +22,9 @@ const LIMITE_MS = 5000;
 function appel(chemin, corps, cookie) {
   return new Promise((ok_, ko) => {
     const donnees = JSON.stringify(corps);
-    const r = http.request({ host: 'localhost', port: 8080, path: '/prestige/api/v1/' + chemin, method: 'POST',
+    /* l'API du Prestige teste (BASE), pas un port fixe : le 8080 est un autre domaine, sur une autre base (validateur, 07/12) */
+    const u = new URL((process.env.BASE || 'http://localhost:8080/prestige').replace(/\/$/, '') + '/api/v1/' + chemin);
+    const r = http.request({ host: u.hostname, port: u.port || 80, path: u.pathname, method: 'POST',
       headers: Object.assign({ 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(donnees) }, cookie ? { Cookie: cookie } : {}) },
     (rep) => { let t = ''; rep.on('data', (c) => { t += c; }); rep.on('end', () => ok_({ corps: t, cookie: (rep.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ') })); });
     r.on('error', ko); r.end(donnees);
@@ -154,6 +156,6 @@ const cartes = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.ti
     ok('Paramètre du tableau de bord remis', q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_TABLEAU_BORD_VERSION'") === VERSION);
   }
   const ko = res.filter((x) => !x.c).length;
-  console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
+  console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
   process.exit(ko ? 1 : 0);
 })();

@@ -26,6 +26,14 @@ const ecriture = (req) => {
   return /transaction|[?&]mode=(create|update|delete)|create|update|delete|merge|ponction|recalcul|valider|clotur|import|envoy|annul|supprim|generer|maintenance|correction|suggerer|synchroniser/i
     .test(u.replace(/[?].*$/, '') + (u.includes('mode=') ? u.replace(/^[^?]*/, '') : ''));
 };
+/* entrees du menu de l'officine qui pointent vers des vues que l'application ne connait plus : menus plus utilises
+   (decision de l'utilisateur du 06/12, sur la campagne du validateur). Elles ne sont plus ouvertes ; toute AUTRE vue
+   introuvable reste une erreur. */
+const MENUS_PLUS_UTILISES = new Set(['vendeurcaissiermanager', 'ventemanagerbis', 'corbeillevente', 'journalventemanager', 'ventecaissemanager',
+  'mvtcaissebismanager', 'commandemanager', 'traitementcommandemanager', 'registerordermanager', 'historiquemanager', 'clientaccountmanager',
+  'suivistockvente', 'articlevendu', 'journalmanager', 'statistiquefamillearticlemanager', 'facturepaidmanager', 'recaptableaupharma',
+  'reportdynamiquemanager', 'venteproduitmanager', 'journalrecettemanager', 'tablemanager', 'productitemmanager', 'tvamanager',
+  'typedepensemanager', 'typerecettemanager', 'typecontenancemanager', 'produitcontenancemanager']);
 const ECRANS = q("SELECT m.str_DESCRIPTION, s.str_DESCRIPTION, s.str_COMPOSANT FROM t_sous_menu s JOIN t_menu m ON m.lg_MENU_ID = s.lg_MENU_ID"
   + " WHERE s.str_Status = 'enable' AND m.str_Status = 'enable' ORDER BY m.int_PRIORITY, m.str_DESCRIPTION, s.int_PRIORITY").split(/\r?\n/).map((l) => l.split('\t'));
 
@@ -58,6 +66,11 @@ const ECRANS = q("SELECT m.str_DESCRIPTION, s.str_DESCRIPTION, s.str_COMPOSANT F
     courant = { menu, ecran, comp, js: [], http: [], ecrituresInterceptees: 0, par: 'menu', ms: null, hauteur: 0, resultat: '', detail: '' };
     if (/^d[ée]connexion$/i.test(ecran)) {
       courant.resultat = 'NON EXECUTE'; courant.detail = 'Fermerait la session : testé à part (cas Transversal « Déconnexion »)';
+      resultats.push(courant); continue;
+    }
+    if (MENUS_PLUS_UTILISES.has(String(comp || '').trim().toLowerCase())) {
+      courant.resultat = 'NON EXECUTE'; courant.detail = 'menu plus utilisé (décision du 06/12) : vue « ' + comp + ' » retirée de l\'application';
+      console.log('       ' + menu + ' > ' + ecran + '  [' + courant.detail + ']');
       resultats.push(courant); continue;
     }
     const t0 = Date.now();
@@ -96,6 +109,9 @@ const ECRANS = q("SELECT m.str_DESCRIPTION, s.str_DESCRIPTION, s.str_COMPOSANT F
   }
   await b.close();
   const ko = resultats.filter((r) => r.resultat === 'KO').length;
-  console.log('\n' + (resultats.length - ko) + '/' + resultats.length + (ko ? ' ECHEC' : ' OK'));
+  const retires = resultats.filter((r) => /menu plus utilis/.test(r.detail)).length;
+  const juges = resultats.length - retires;
+  if (retires) { console.log('\n' + retires + ' entrée(s) de menu plus utilisée(s), non ouvertes (décision du 06/12)'); }
+  console.log('\n' + (juges - ko) + '/' + juges + (ko ? ' ECHEC' : ' OK'));
   process.exit(0);
 })();
