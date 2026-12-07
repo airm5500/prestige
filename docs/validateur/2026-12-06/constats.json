@@ -362,6 +362,24 @@
       "avis": "Defaut du test selon Codex (passage 11, mineur)",
       "reconfirmation": "Reproduit : sept temoins isoles a bilan coherent, test-sens-neuf 23/30",
       "suite": "Corrige : libelle exact du producteur exige (nom, signe et type accordes, un seul detail sans crochet interne, une regle par type, libelle de chaine exact) ; 30/30"
+    },
+    {
+      "point": "Passage 12 de Codex (07/12) : libelle exact (13f4abfb5) juge acceptable, 30/30 et 43/43 reproduits, sorties du producteur (succes, echecs, sans detail) non rejetees, Vert maintenu",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712j",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Regle de sens PASS au detail contradictoire « 99 en ecart » ; compte de chaine non canonique « 002 mouvements »",
+      "avis": "Defaut du test selon Codex (passage 12, mineur)",
+      "reconfirmation": "Reproduit, plus le cas symetrique d'une chaine PASS au detail « rupture(s) » : test-sens-neuf 30/33",
+      "suite": "Corrige : detail exige et accorde au verdict (« N conformes » / « N en ecart ; exemples », « aucune rupture » / « N rupture(s) ; exemples »), comptes sans zero en tete ; temoins alignes sur la sortie reelle du producteur ; 33/33"
+    },
+    {
+      "point": "Identifiant de mouvement atypique contenant des crochets dans les exemples d'un FAIL de sens : diagnostic « compte de sens illisible » ajoute",
+      "avis": "Suspecte (SQL simule, Codex)",
+      "reconfirmation": "Verdict deja en echec ; identifiants generes en UUID par HMvtProduit",
+      "suite": "Non corrige (diagnostic redondant sur un echec deja detecte)"
     }
   ],
   "tests_adaptes": [

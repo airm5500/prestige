@@ -33,8 +33,8 @@ const VENTES = ['Ventes closes (1) : une et une seule transaction de caisse chac
    mouvements que ce detail, chaque regle de sens le compte de son type */
 const regles = (types, ventes, present) => ['PASS  La periode contient des mouvements de stock a juger  [' + (present || types).map((t) => t + '=1').join(' ') + ']',
   'PASS  Tous les sens joues par le test sont en base (' + types.join(', ') + ')  [' + (present || types).map((t) => t + '=1').join(' ') + ']']
-  .concat(types.map((t) => 'PASS  Sens destockage type ' + t + ' : fin = debut - |quantite| sur 1 mouvement(s)'))
-  .concat(['PASS  Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (' + (present || types).length + ' mouvements)'])
+  .concat(types.map((t) => 'PASS  Sens destockage type ' + t + ' : fin = debut - |quantite| sur 1 mouvement(s)  [1 conformes]'))
+  .concat(['PASS  Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (' + (present || types).length + ' mouvements)  [aucune rupture]'])
   .concat(ventes ? VENTES.slice(0, ventes === true ? 5 : ventes).map((v) => 'PASS  ' + v) : [])
   .concat(['PASS  Aucun stock negatif parmi les produits mouvementes']);
 const avecBilan = (ls) => ls.concat(['', ls.length + '/' + ls.length + ' OK']);
@@ -114,7 +114,11 @@ try {
     ['texte entre deux paires de crochets', (ls) => ls.map((l) => (/type 12 :/.test(l) ? l + '  [1 conformes] texte [x]' : l))],
     ['regle de sens repetee', (ls) => { const i = ls.findIndex((l) => /type 12 :/.test(l)); return ls.slice(0, i + 1).concat([ls[i]], ls.slice(i + 1)); }],
     ['libelle de chaine change', (ls) => ls.map((l) => l.replace(/Chaine : .* \((\d+) mouvements\)/, 'Chaine : controle omis ($1 mouvements)'))],
-    ['compte de chaine masque', (ls) => ls.map((l) => l.replace(/\((\d+) mouvements\)$/, '(9 mouvements)  [texte] ($1 mouvements)  [fin]'))]
+    ['compte de chaine masque', (ls) => ls.map((l) => l.replace(/\((\d+) mouvements\) {2}\[aucune rupture\]$/, '(9 mouvements)  [texte] ($1 mouvements)  [aucune rupture]'))],
+    /* temoins Codex du 07/12 (12e passage) : detail contraire au verdict, compte non canonique */
+    ['PASS de sens au detail « en ecart »', (ls) => ls.map((l) => l.replace('type 12 : fin = debut - |quantite| sur 1 mouvement(s)  [1 conformes]', 'type 12 : fin = debut - |quantite| sur 1 mouvement(s)  [99 en ecart]'))],
+    ['compte de chaine a zero en tete', (ls) => ls.map((l) => l.replace(/\((\d+) mouvements\)/, '(00$1 mouvements)'))],
+    ['PASS de chaine au detail « rupture »', (ls) => ls.map((l) => l.replace('[aucune rupture]', '[3 rupture(s) ; exemples x]'))]
   ];
   formats.forEach(([nom, alterer, types], i) => {
     const ls = alterer(base11());

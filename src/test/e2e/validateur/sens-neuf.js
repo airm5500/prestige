@@ -77,16 +77,22 @@ function verifierSens(ok, debut, articles, typesAttendus, script, options) {
        detail entre crochets apres le compte, une seule regle par type (retours Codex du 07/12, 10e et 11e passages) */
     const vus = new Set();
     regles.filter((l) => /Sens \S+ type \d{2} :/.test(l)).forEach((l) => {
-      const s = /^(?:PASS|FAIL) {2}Sens (stockage|destockage) type (\d{2}) : fin = debut ([+-]) \|quantite\| sur (\d+) mouvement\(s\)(?: {2}\[[^[\]]*\])?$/.exec(l);
-      if (!s || (s[1] === 'stockage') !== (s[3] === '+') || !(s[1] === 'stockage' ? HAUSSE : BAISSE).includes(s[2])) { ecarts.push('compte de sens illisible : ' + l.slice(0, 120)); return; }
-      if (vus.has(s[2])) { ecarts.push('regle de sens du type ' + s[2] + ' en double'); }
-      vus.add(s[2]);
-      if (compte.get(s[2]) !== Number(s[4])) { ecarts.push('type ' + s[2] + ' : ' + s[4] + ' / periode ' + (compte.get(s[2]) || 0)); }
+      /* detail accorde au verdict, comptes sans zero en tete (retour Codex du 07/12, 12e passage) : le producteur ecrit
+         « N conformes » sur un PASS, « N en ecart ; exemples ... » sur un FAIL */
+      const s = /^(PASS|FAIL) {2}Sens (stockage|destockage) type (\d{2}) : fin = debut ([+-]) \|quantite\| sur ([1-9]\d*) mouvement\(s\) {2}\[([^[\]]*)\]$/.exec(l);
+      const [, verdict, nom, type, signe, n, det] = s || [];
+      const detailOk = s && (verdict === 'PASS' ? det === n + ' conformes' : /^([1-9]\d*|1000 ou plus) en ecart ; exemples/.test(det));
+      if (!detailOk || (nom === 'stockage') !== (signe === '+') || !(nom === 'stockage' ? HAUSSE : BAISSE).includes(type)) { ecarts.push('compte de sens illisible : ' + l.slice(0, 120)); return; }
+      if (vus.has(type)) { ecarts.push('regle de sens du type ' + type + ' en double'); }
+      vus.add(type);
+      if (compte.get(type) !== Number(n)) { ecarts.push('type ' + type + ' : ' + n + ' / periode ' + (compte.get(type) || 0)); }
     });
-    /* une seule ligne de chaine, au libelle exact (retours Codex du 07/12, 10e et 11e passages) */
+    /* une seule ligne de chaine, au libelle exact (retours Codex du 07/12, 10e et 11e passages) ; detail accorde au
+       verdict, « aucune rupture » ou « N rupture(s) ; exemples ... », compte sans zero en tete (12e passage) */
     const lignesChaine = regles.filter((l) => /Chaine :/.test(l));
     const ligneChaine = lignesChaine[0];
-    const ch = ligneChaine && /^(?:PASS|FAIL) {2}Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit \((\d+) mouvements\)(?: {2}\[[^[\]]*\])?$/.exec(ligneChaine);
+    const lu = ligneChaine && /^(PASS|FAIL) {2}Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit \((0|[1-9]\d*) mouvements\) {2}\[([^[\]]*)\]$/.exec(ligneChaine);
+    const ch = lu && (lu[1] === 'PASS' ? lu[3] === 'aucune rupture' : /^[1-9]\d* rupture\(s\) ; exemples /.test(lu[3])) ? [lu[0], lu[2]] : null;
     const somme = [...compte.values()].reduce((a, b) => a + b, 0);
     if (lignesChaine.length > 1) { ecarts.push(lignesChaine.length + ' lignes de chaine'); }
     if (ligneChaine && !ch) { ecarts.push('compte de la chaine illisible'); } else if (ch && Number(ch[1]) !== somme) { ecarts.push('chaine ' + ch[1] + ' / periode ' + somme); }
