@@ -57,7 +57,7 @@ class Sauvegarde {
     /* 07/12 (Codex, 2e passage) : la ligne entiere, dt_UPDATED compris ; un test qui le changeait laissait sa trace */
     this.mvt = this.lignes('SELECT ' + LIGNE_MVT + ' FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN ' + liste(this.ids));
     this.snap = this.lignes("SELECT CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION, IFNULL(dt_UPDATED, 'NULL')) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + liste(this.ids));
-    this.sugg = this.lignes("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL')) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + liste(this.ids));
+    this.sugg = this.lignes("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), lg_SUGGESTION_ORDER_ID, IFNULL(str_STATUT, 'NULL')) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + liste(this.ids));
     this.ordres = this.lignes("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_ID, IFNULL(dt_UPDATED, 'NULL')) FROM t_suggestion_order WHERE " + this.grossistes());
     this.empreinte0 = this.empreinte();
   }
@@ -82,7 +82,7 @@ class Sauvegarde {
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION, IFNULL(dt_UPDATED, 'NULL')) ORDER BY lg_MOUVEMENT_SNAPSHOT_ID) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT COUNT(*) FROM t_deconditionnement WHERE lg_FAMILLE_ID IN " + L + " AND dt_CREATED >= '" + DEBUT + "'),"
       + " (SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN " + L + " AND createdAt >= '" + DEBUT + "'),"
-      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL')) ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + L + '),'
+      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), lg_SUGGESTION_ORDER_ID, IFNULL(str_STATUT, 'NULL')) ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_SUGGESTION_ORDER_ID, IFNULL(dt_UPDATED, 'NULL')) ORDER BY lg_SUGGESTION_ORDER_ID) FROM t_suggestion_order WHERE " + this.grossistes() + '),'
       + " (SELECT COUNT(*) FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT COUNT(*) FROM notification WHERE entity_ref IN " + L + " AND created_at >= '" + DEBUT + "'),"
@@ -118,9 +118,11 @@ class Sauvegarde {
     }
     /* suggestion automatique : lignes remises ou retirees, suggestions creees pendant l'essai retirees si vides */
     const nombre = (v) => (/^-?[0-9]+$/.test(v) ? v : 'NULL');
+    /* 4e passage Codex (07/12) : suggestion et statut de la ligne remis aussi (une ligne deplacee ou fermee restait) */
+    const texte = (v) => (v === 'NULL' ? 'NULL' : "'" + String(v).replace(/'/g, "''") + "'");
     for (const r of this.sugg) {
       essayer(() => exec('UPDATE t_suggestion_order_details SET int_NUMBER = ' + nombre(r[1]) + ', int_PRICE = ' + nombre(r[2]) + ', dt_UPDATED = ' + date(r[3])
-        + " WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + r[0] + "';"));
+        + ', lg_SUGGESTION_ORDER_ID = ' + texte(r[4]) + ', str_STATUT = ' + texte(r[5]) + " WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + r[0] + "';"));
     }
     essayer(() => exec('DELETE FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN ' + L + ' AND lg_SUGGESTION_ORDER_DETAILS_ID NOT IN ' + garde(this.sugg) + ';'
       + ' DELETE FROM t_suggestion_order WHERE ' + this.grossistes() + " AND dt_CREATED >= '" + DEBUT + "' AND lg_SUGGESTION_ORDER_ID NOT IN " + garde(this.ordres)
@@ -177,7 +179,7 @@ function releve(x) {
   /* 07/12 (Codex, 2e passage) : les lignes de suggestion deja presentes, en entier (une quantite changee sur une
      ligne existante passait : seules les lignes creees etaient comptees), et le contenu des notifications de la boite
      (une notification au mauvais contenu passait avec le bon compte) */
-  const suggC = q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), IFNULL(str_STATUT, 'NULL'))"
+  const suggC = q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), IFNULL(str_STATUT, 'NULL'))"
     + " ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID SEPARATOR ' ; '), '') FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN ('" + x.b + "', '" + x.d + "')");
   const brutes = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(created_at, '~', type_notification, '~', IFNULL(donnees, '')) ORDER BY created_at, id SEPARATOR '#~#'), '') FROM notification WHERE entity_ref = '"
     + x.b + "' AND created_at >= '" + DEBUT + "'");
@@ -194,8 +196,10 @@ function contenuNotification(brute) {
   const i = brute.indexOf('~');
   let j;
   try { j = JSON.parse(brute.slice(i + 1)); } catch (e) { return 'illisible:' + brute.slice(0, 80); }
-  const b = ((j && j.detail) || [])[0] || {}, d = (b.detail || [])[0] || {};
-  return 'type ' + brute.slice(0, i) + ' ' + [b.code, b.quantite, b.quantiteInit, b.quantiteFinale].join('/') + '>' + [d.code, d.quantite, d.quantiteInit, d.quantiteFinale].join('/');
+  /* 4e passage Codex (07/12) : tous les elements (boites et details), un element en trop se voit */
+  const boites = (j && j.detail) || [];
+  return 'type ' + brute.slice(0, i) + ' ' + (boites.length ? boites : [{}]).map((b) => [b.code, b.quantite, b.quantiteInit, b.quantiteFinale].join('/') + '>'
+    + ((b.detail && b.detail.length) ? b.detail : [{}]).map((d) => [d.code, d.quantite, d.quantiteInit, d.quantiteFinale].join('/')).join('+')).join(' ; ');
 }
 
 /** Fermeture du navigateur sans lever : une erreur de fermeture ne doit pas empecher le nettoyage qui suit (Codex). */

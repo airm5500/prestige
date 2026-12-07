@@ -88,17 +88,17 @@ Il passe ensuite sur le vrai code. Tests d'écran sur domain9 (`laborex_v1_db`),
 | Manque | Test | Preuve (échec d'abord) | Vrai code |
 |---|---|---|---|
 | Série : première fiche réellement écrite avant la panne | `test-creation-serie-0412.js`, étape 8 : journal hors transaction (MyISAM) des fiches insérées ; il doit valoir exactement la 1re fiche | WAR faux, lignes écrites en ordre inverse : les anciens contrôles de l'étape 8 restent verts ; le journal donne la 3e fiche au lieu de la 1re (41/42) | 42/42 |
-| Série : stocks des boîtes comparés en valeur | Étapes 4 et 8 : ligne de stock complète (quantité, disponible, UG, statut) et types de stock ; stocks des 6 boîtes rendus tous différents le temps de l'étape 4, remis au nettoyage | Déclencheur posé à l'essai, qui retire une unité au stock de la boîte à chaque création de détail : étape 4 en échec (41/42), stocks remis par le nettoyage | 42/42 |
+| Série : stocks des boîtes comparés en valeur | Étapes 4 et 8 : ligne de stock (identifiant, produit, emplacement, quantité, disponible, UG, statut ; sans les dates) et types de stock (identifiant, quantité, statut) ; seuls quantité, disponible et UG sont remis au nettoyage ; stocks des 6 boîtes rendus tous différents le temps de l'étape 4, remis au nettoyage | Déclencheur posé à l'essai, qui retire une unité au stock de la boîte à chaque création de détail : étape 4 en échec (41/42), stocks remis par le nettoyage | 42/42 |
 | Bilan commun : `CONCAT_WS` et `NULL` | `test-bilan-commun-0712.js` (nouveau), cas 1 : boîte à `int_NUMBER` NULL, puis à `int_NUMBER_AVAILABLE` NULL | Anciennes aides : champs décalés (`nd` lu à 0, `sd` lu à 14) | 12/12 |
 | Bilan commun : suggestion existante modifiée | Cas 2 : quantité, puis date seule, d'une ligne existante | Anciennes aides : aucun écart vu | 12/12 |
 | Bilan commun : contenu des notifications | Cas 3 : `attendu()` décrit le contenu exact (boîte : code, boîtes, stock avant / après ; détail : code, unités, stock avant / après) ; une notification au mauvais nombre de boîtes ou d'unités est vue | Anciennes aides : seul le nombre était compté | 12/12 ; fiche 36/36, suggestion 22/22, vente 17/17 avec ce contrôle |
 | Bilan commun : `dt_UPDATED` d'un mouvement existant | Cas 4 : `remettre()` rend quantité, transactions et date | Anciennes aides : la date restait changée. Le déclencheur `t_mouvement_before_update` force `NOW()` : une ligne changée est réécrite à l'identique, une ligne intacte n'est plus touchée (avant, chaque remise datait toutes les lignes du jour) | 12/12 |
 | Fermeture du navigateur avant le nettoyage | Cas 5 ; `fermer()` utilisé par les six tests des détails | Ancienne fermeture : l'exception sautait le nettoyage | 12/12 |
-| Création depuis un emplacement secondaire (test d'écran) | `test-creation-detail-durcie-0412.js`, cas 4a :<br>• dépôt et utilisateur d'essai (copie du compte e2e, même profil) ;<br>• connexion par l'écran : « Créer le détail » n'est pas proposé ;<br>• corps de l'écran envoyé depuis le dépôt (contenances 3 et 12) : refus, motif exact, aucune fiche, aucun code, aucun stock ;<br>• dépôt, utilisateur et traces de connexion retirés (118 colonnes utilisateur contrôlées) | WAR faux, emplacement forcé à « 1 » : deux fiches créées depuis le dépôt (46/49) | 49/49 |
+| Création depuis un emplacement secondaire (test d'écran) | `test-creation-detail-durcie-0412.js`, cas 4a :<br>• dépôt et utilisateur d'essai (copie du compte e2e, même profil) ;<br>• connexion par l'écran : « Créer le détail » n'est pas proposé ;<br>• corps de l'écran envoyé depuis le dépôt (avec `parentFamilleId`) (contenances 3 et 12) : refus, motif exact, aucune fiche, aucun code, aucun stock ;<br>• dépôt, utilisateur et traces de connexion retirés (118 colonnes utilisateur contrôlées) | WAR faux, emplacement forcé à « 1 » : deux fiches créées depuis le dépôt (46/49) | 49/49 |
 | Refus de seuils de réserve (3e passage) | Cas 3g : réserve cochée par un vrai clic, puis trois combinaisons de seuils, refus dans la fenêtre | `add.js` faux où ces refus rouvrent une boîte : 3 échecs (46/49) | 49/49 |
 | Désignation faite d'espaces (3e passage) | Cas 3g : le champ n'est pas modifiable à la création du détail (repris de la boîte) ; constat vérifié, aucun refus possible à l'écran | — | 49/49 |
 | Écriture envoyée vers une autre route pendant un refus (3e passage) | Cas 3c, 3d, 3e et 3g : toute requête autre que GET est comptée, la mesure d'audience `support/rum` exceptée | `add.js` faux qui envoie un POST à une route inexistante à chaque refus : 4 échecs (45/49) | 49/49 |
-| Absence de fiche contrôlée par le CIP (3e passage) | Cas 3c à 3g : aucune fiche `CIP + D`, quel que soit le parent | Pas de mutant dédié : contrôle ajouté aux cas déjà éprouvés | 49/49 |
+| Absence de fiche contrôlée par le CIP (3e passage) | Cas 3c, 3d, 3e et 3g (pas 3f) : aucune fiche `CIP + D`, quel que soit le parent | Pas de mutant dédié : contrôle ajouté aux cas déjà éprouvés | 49/49 |
 
 L'ancien `add.js` (`8776690c6`) échoue aussi sur les cas 1b, 3, 3b, 3c, 3d, 3e et 3f du test durci (17/28, arrêt sur une boîte restée ouverte).
 
@@ -114,7 +114,7 @@ Nettoyage fait à la main, limité à ce que le test avait créé :
 - boîtes remises à 0/0, valeur commune aux 10 467 boîtes libres de la base ;
 - stocks des six boîtes remis aux valeurs relevées par le passage précédent.
 
-Le test borne désormais l'attente de ces commandes à 30 s (`lock_wait_timeout`), pour que le nettoyage s'exécute toujours.
+Le test borne désormais l'attente de ces commandes à 30 s (`lock_wait_timeout`), pour ne plus rester bloqué jusqu'à l'arrêt du test ; cela ne garantit pas que les étapes suivantes du nettoyage s'exécutent après une erreur (4e passage Codex, point 3 : suspecté, non prouvé).
 
 Autre constat : Payara sert un `add.js` remplacé à chaud avec un délai. Les preuves attendent maintenant que le fichier servi, compressé compris, soit le bon.
 

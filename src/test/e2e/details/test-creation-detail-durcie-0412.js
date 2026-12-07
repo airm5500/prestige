@@ -101,7 +101,8 @@ function nettoyer(avant) {
   p.on('request', (r) => { if (/produit\/create-detail/.test(r.url())) { creations.push(r.url()); } });
   /* 07/12 (Codex, 3e passage) : toute ecriture envoyee au serveur (methode autre que GET), quelle que soit la route */
   const ecritures = [];
-  p.on('request', (r) => { if (r.method() !== 'GET' && !/support\/rum/.test(r.url())) { ecritures.push(r.method() + ' ' + r.url().replace(/^.*\/prestige\//, '')); } });
+  /* 4e passage Codex (07/12) : seule la mesure d'audience elle-meme est exceptee (chemin exact, pas un parametre) */
+  p.on('request', (r) => { if (r.method() !== 'GET' && !/\/api\/v1\/support\/rum$/.test(new URL(r.url()).pathname)) { ecritures.push(r.method() + ' ' + r.url().replace(/^.*\/prestige\//, '')); } });
   const fichesCip = (cip) => q("SELECT COUNT(*) FROM t_famille WHERE int_CIP = '" + cip + "D'");
   const rechercher = async (texte) => {
     await C.vues.cliquer(p, '#rechecher');
@@ -301,25 +302,31 @@ function nettoyer(avant) {
     ok('3. Aucune fiche détail pour cette boîte, boîte inchangée, fenêtre ouverte', details(IDY).length === 0 && (await lireFenetre()).ouverte
       && q("SELECT CONCAT_WS('|', IFNULL(bool_DECONDITIONNE_EXIST, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '" + IDY + "'") === avant[IDY].exist + '|' + avant[IDY].nb);
 
-    /* 3b. echec HTTP (reponse 500 avec une page HTML) : cause dans la fenetre, la page HTML n'est pas affichee */
-    let appels3b = 0;
-    await p.route('**/produit/create-detail', (rt) => { appels3b++; return rt.fulfill({ status: 500, contentType: 'text/html', body: '<html><body><h1>Erreur interne ZZ</h1><script>window.e2eInjecte=1</script></body></html>' }); });
-    let msg3b, boites3b;
-    try {
-      const b = (await boitesComptees()).length;
-      await enregistrer();
-      await p.waitForTimeout(1000);
-      msg3b = await messageFenetre();
-      boites3b = (await boitesComptees()).slice(b);
-    } finally {
-      await p.unroute('**/produit/create-detail');
+    /* 3b. echec HTTP (page HTML renvoyee) : cause dans la fenetre, la page HTML n'est pas affichee. 4e passage Codex
+       (07/12) : deux codes, 500 puis 503, et la phrase entiere comparee a la ligne d'etat recue par le navigateur (un
+       message constant passait) */
+    for (const code of [500, 503]) {
+      let appels3b = 0;
+      await p.route('**/produit/create-detail', (rt) => { appels3b++; return rt.fulfill({ status: code, contentType: 'text/html', body: '<html><body><h1>Erreur interne ZZ</h1><script>window.e2eInjecte=1</script></body></html>' }); });
+      let msg3b, boites3b, etat3b = '';
+      try {
+        const b = (await boitesComptees()).length;
+        const rep = p.waitForResponse((r) => /produit\/create-detail/.test(r.url()), { timeout: 8000 }).catch(() => null);
+        await enregistrer();
+        const r3b = await rep;
+        etat3b = r3b ? r3b.statusText() : '';
+        await p.waitForTimeout(1000);
+        msg3b = await messageFenetre();
+        boites3b = (await boitesComptees()).slice(b);
+      } finally {
+        await p.unroute('**/produit/create-detail');
+      }
+      const attendu3b = "Le détail n'a pas été créé : le serveur a répondu " + code + (etat3b ? ' (' + etat3b + ')' : '') + '.';
+      ok('3b. Échec HTTP ' + code + " : cause écrite dans la fenêtre, à l'écran, mot pour mot (« " + msg3b.texte + ' »), sans la page HTML', appels3b === 1 && msg3b.aLEcran
+        && msg3b.texte === attendu3b && !/Erreur interne ZZ|<h1|déjà utilisé/.test(msg3b.html) && !(await p.evaluate(() => window.e2eInjecte)), JSON.stringify(msg3b) + ' / attendu ' + attendu3b);
+      ok('3b. ' + code + ' : aucune boîte de message, aucune fiche, fenêtre ouverte', boites3b.length === 0 && details(IDY).length === 0 && (await lireFenetre()).ouverte, boites3b.join(' | '));
+      await fermerBoites();
     }
-    /* 3e passage Codex (point 5) : la route simulee a bien ete appelee, et le message entier est compare */
-    ok('3b. Échec HTTP 500 : cause écrite dans la fenêtre, à l\'écran (« ' + msg3b.texte + ' »), sans la page HTML', appels3b === 1 && msg3b.aLEcran
-      && /^Le détail n'a pas été créé : le serveur a répondu 500( \([^()<>]+\))?\.$/.test(msg3b.texte)
-      && !/Erreur interne ZZ|<h1|déjà utilisé/.test(msg3b.html) && !(await p.evaluate(() => window.e2eInjecte)), JSON.stringify(msg3b));
-    ok('3b. Aucune boîte de message, aucune fiche, fenêtre ouverte', boites3b.length === 0 && details(IDY).length === 0 && (await lireFenetre()).ouverte, boites3b.join(' | '));
-    await fermerBoites();
 
     /* 3f (3e passage Codex, points 4 et 5) : refus JSON contenant des balises et une entite, rendu a la lettre */
     const motif3f = 'Refus <b>ZZ</b> &amp; <i>fin</i>';
@@ -402,6 +409,9 @@ function nettoyer(avant) {
     } else {
       ok("3g. Désignation non modifiable à la création du détail (reprise de la boîte) : aucun refus possible à l'écran", true, JSON.stringify(acces));
     }
+    /* 4e passage Codex (07/12) : la case est proposee a la creation du detail ; sans elle, les refus de seuil ne seraient
+       pas joues et le cas passerait */
+    ok('3g. Préparation : la case « réserve » est proposée à la création du détail', acces.reserve, JSON.stringify(acces));
     if (acces.reserve) {
       /* case cochee par un vrai clic, comme l'utilisateur ; les seuils apparaissent alors */
       const idRes = await p.evaluate(() => { const c = window.winModifArticleOuverte.down('#bool_RESERVE'); return (c.inputEl || c.getEl()).dom.id; });
@@ -445,8 +455,9 @@ function nettoyer(avant) {
        le test unitaire vert). Un depot et un utilisateur d'essai (copie du compte e2e, meme profil, rattache au depot),
        retires a la fin. Par l'ecran : connexion, Fiche article, recherche de la boite : « Créer le détail » n'est pas
        proposee. Puis le corps que l'ecran enverrait, depuis cette session, pour deux boites (contenances 3 et 12) :
-       refus « emplacement principal », aucune fiche, aucun code, aucun stock, boite inchangee. Le meme corps, depuis
-       l'emplacement principal, est accepte plus bas (Z1, prix d'achat juste) : le refus tient bien a l'emplacement. */
+       refus « emplacement principal », aucune fiche, aucun code, aucun stock, boite inchangee. Un corps semblable (sans parentFamilleId), depuis
+       l'emplacement principal, est accepte plus bas (Z1, prix d'achat juste, droit P_UPDATE_PAF retire le temps de l'appel) :
+       le refus tient a l'emplacement (le meme compte n'est pas rejoue depuis le principal). */
     {
       const sfx = String(Date.now()).slice(-9);
       const DEP = 'ZZE2E-DEP-' + sfx, UDEP = 'ZZE2E-U-' + sfx, LDEP = 'zze2e_dep_' + sfx;

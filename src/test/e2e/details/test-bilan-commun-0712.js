@@ -73,6 +73,19 @@ const ancienne = '2026-01-02 03:04:05';
     exec("UPDATE t_suggestion_order_details SET dt_UPDATED = NOW() WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + M + "-SD'");
     ec = D.ecarts(D.releve(P), av);
     ok('2. Date seule d\'une ligne existante changée : vue par le relevé (' + ec.join(' ; ') + ')', ec.length > 0);
+    /* 4e passage Codex (07/12) : ligne deplacee vers une autre suggestion, champs projetes inchanges ; statut change */
+    exec("INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, int_NUMBER, dt_CREATED, dt_UPDATED, str_STATUT)"
+      + " VALUES ('" + M + "-SO2', 'ZZE2E', '" + gros + "', 1, '" + ancienne + "', '" + ancienne + "', 'is_Process')");
+    av = D.releve(P);
+    exec("UPDATE t_suggestion_order_details SET lg_SUGGESTION_ORDER_ID = '" + M + "-SO2', dt_UPDATED = (SELECT x.d FROM (SELECT dt_UPDATED d FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + M + "-SD') x)"
+      + " WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + M + "-SD'");
+    ec = D.ecarts(D.releve(P), av);
+    ok('2. Ligne existante déplacée vers une autre suggestion (quantité, prix, date, statut inchangés) : vue par le relevé (' + ec.join(' ; ') + ')', ec.length > 0);
+    const S2 = new D.Sauvegarde([P]);
+    exec("UPDATE t_suggestion_order_details SET str_STATUT = 'is_Closed', lg_SUGGESTION_ORDER_ID = '" + M + "-SO' WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + M + "-SD'");
+    const rendu2 = S2.remettre();
+    const ligne2 = q("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_ID, str_STATUT) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID = '" + M + "-SD'");
+    ok("2. remettre() rend le statut et la suggestion d'une ligne existante (" + ligne2 + ')', rendu2 === true && ligne2 === M + '-SO2|is_Process', 'remettre ' + rendu2 + ' / ' + ligne2);
 
     /* ---- 3. contenu des notifications ---- */
     const donnees = (k, sb, u, sd) => JSON.stringify({ detail: [{ code: P.bcip, description: 'ZZE2E', quantite: k, quantiteInit: sb, quantiteFinale: sb - k,
@@ -90,6 +103,29 @@ const ancienne = '2026-01-02 03:04:05';
     exec("UPDATE notification SET donnees = '" + donnees(2, sb0, 2 * P.c + 1, sd0).replace(/'/g, "''") + "' WHERE id = '" + M + "-N1'");
     ec = D.ecarts(D.releve(P), av);
     ok('3. Notification aux unités du détail fausses : vue par le relevé (' + ec.join(' ; ') + ')', ec.length > 0);
+    /* 4e passage Codex (07/12) : element en trop (2e detail) et libelle faux, premiers elements intacts */
+    const juste3 = JSON.parse(donnees(2, sb0, 2 * P.c, sd0));
+    exec("UPDATE notification SET donnees = '" + JSON.stringify(juste3).replace(/'/g, "''") + "' WHERE id = '" + M + "-N1'");
+    av = D.releve(P);
+    const enTrop = JSON.parse(JSON.stringify(juste3));
+    enTrop.detail[0].detail.push({ code: 'ZZE2E', description: 'en trop', quantite: 1, quantiteInit: 0, quantiteFinale: 1 });
+    exec("UPDATE notification SET donnees = '" + JSON.stringify(enTrop).replace(/'/g, "''") + "' WHERE id = '" + M + "-N1'");
+    ec = D.ecarts(D.releve(P), av);
+    ok('3. Notification avec un 2e détail en trop, premiers éléments intacts : vue par le relevé (' + ec.join(' ; ') + ')', ec.length > 0);
+    const autreBoite = JSON.parse(JSON.stringify(juste3));
+    autreBoite.detail.push({ code: 'ZZE2E', description: 'en trop', quantite: 1, quantiteInit: 1, quantiteFinale: 0, detail: [] });
+    exec("UPDATE notification SET donnees = '" + JSON.stringify(autreBoite).replace(/'/g, "''") + "' WHERE id = '" + M + "-N1'");
+    ec = D.ecarts(D.releve(P), av);
+    ok('3. Notification avec une 2e boîte en trop : vue par le relevé (' + ec.join(' ; ') + ')', ec.length > 0);
+    /* 4e passage Codex (07/12) : deux deconditionnements dans la meme seconde, identifiants en ordre inverse des stocks :
+       le releve les range comme les mouvements (la boite qui descend : stock avant decroissant) */
+    exec("DELETE FROM notification WHERE id LIKE '" + M + "-N%';"
+      + " INSERT INTO notification (id, created_at, modfied_at, user_id, message, statut, type_notification, entity_ref, donnees) VALUES"
+      + " ('" + M + "-NA', '2026-12-07 10:00:00', NOW(), '" + user + "', 'ZZE2E', 'NOT_SEND', " + typeDeco + ", '" + P.b + "', '" + donnees(1, sb0 - 1, P.c, sd0 + P.c).replace(/'/g, "''") + "'),"
+      + " ('" + M + "-NB', '2026-12-07 10:00:00', NOW(), '" + user + "', 'ZZE2E', 'NOT_SEND', " + typeDeco + ", '" + P.b + "', '" + donnees(1, sb0, P.c, sd0).replace(/'/g, "''") + "')");
+    const tri = D.releve(P).notifC.split(',').map((c) => c.split('/')[2]);
+    ok('3. Deux notifications de la même seconde rangées par stock de boîte décroissant (' + tri.join(', ') + '), quel que soit l\u2019identifiant',
+      tri.join(',') === [sb0, sb0 - 1].join(','), tri.join(','));
 
     exec("DELETE FROM notification WHERE id LIKE '" + M + "%'; DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID LIKE '" + M + "%';"
       + " DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID LIKE '" + M + "%'");

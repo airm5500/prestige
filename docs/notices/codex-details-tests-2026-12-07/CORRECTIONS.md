@@ -1,0 +1,52 @@
+# 4e passage Codex : correction 50a0838a0 et nouveaux tests des détails, traitement point par point (07/12/2026)
+
+Codex a relu en lecture seule (`RETOUR_CODEX.md`). Chaque point est reconfirmé sur le code et en base. Seul un point
+prouvé par un test qui échoue est corrigé. La preuve vient :
+- soit de l'ancien code ;
+- soit d'un défaut remis à l'essai : écriture SQL marquée ZZE2E, `add.js` faux servi à la place du vrai ;
+- soit de l'ancienne aide commune (`6ff66f2e7`).
+
+Tests sur domain9 (`laborex_v1_db`), un par un, sous le verrou du domaine.
+
+## Corrigés (prouvés par un test qui échouait)
+
+| Point Codex | Reconfirmation | Test, avant / après | Correction |
+|---|---|---|---|
+| 2. Ligne de suggestion déplacée vers une autre suggestion, champs projetés inchangés : non vue | Confirmé : `releve()` ne lisait pas `lg_SUGGESTION_ORDER_ID` | `test-bilan-commun-0712.js`, cas 2 : échec sur l'aide actuelle, réussite après | Suggestion de la ligne lue par `releve()` et par l'empreinte |
+| 2. Statut d'une ligne existante ni remis ni comparé par l'empreinte | Confirmé : `remettre()` répondait « remis » avec un statut `is_Closed` resté | Cas 2 : échec (`remettre true`, statut resté), réussite après | Suggestion et statut gardés, remis et comparés |
+| 2. Notification avec un élément en trop (2e détail, 2e boîte) : non vue | Confirmé : seuls les premiers éléments étaient lus | Cas 3 : deux échecs, réussite après | Tous les éléments (boîtes et détails) entrent dans le contenu comparé ; une notification à un élément garde la même forme |
+| 4. Tri des notifications non éprouvé | Confirmé : le test n'en insérait qu'une | Cas 3 : deux notifications de la même seconde, identifiants en ordre inverse des stocks. Aide de `6ff66f2e7` : ordre 12, 13 (échec, 12/17) ; actuelle : 13, 12 (17/17) | Aucune (le tri du `4bfda7100` était juste) ; test ajouté |
+| 4. 3b : un message constant passait (parenthèse libre) | Confirmé | `add.js` faux au message constant « …répondu 500. » : l'ancien test passe 3b ; le nouveau échoue en 500 et en 503 | Test : codes 500 puis 503, phrase entière comparée à la ligne d'état reçue par le navigateur |
+| 4. 3g : sans case « réserve », les trois refus étaient sautés et le cas passait | Confirmé | `add.js` faux qui masque la case : l'ancien test passe 3g ; le nouveau échoue (« case réserve proposée ») | Test : la case doit être proposée |
+| 4. Compteur d'écritures : toute adresse contenant `support/rum` exceptée, même en paramètre | Confirmé | `add.js` faux qui envoie à chaque refus un POST vers `zze2e-mutant?x=support/rum` : l'ancien test l'ignore. Il échoue seulement en 3c, par ricochet, sur le rapport d'erreur `support/events` qui suit le 404. Le nouveau compte le POST lui-même | Test : seul le chemin exact `/api/v1/support/rum` est excepté |
+| 5. Compte rendu du 07/12 inexact sur 4 points | Confirmé :<br>• le corps de 4a porte `parentFamilleId` ;<br>• le contrôle par CIP ne couvre pas 3f ;<br>• les stocks sont comparés sans les dates et remis sur 3 colonnes ;<br>• les 30 s ne garantissent pas la suite du nettoyage | Relecture | `CORRECTIONS.md` du 06/12 et commentaire du cas 4a corrigés |
+
+Résultats sur le vrai code, un par un :
+- `test-bilan-commun-0712.js` : 17/17 ;
+- `test-creation-detail-durcie-0412.js` : 52/52 ;
+- fiche 36/36, suggestion 22/22, vente 17/17 (relancés avec l'aide commune mise à jour).
+
+Sur l'`add.js` faux réunissant les trois défauts : l'ancien test donne 44/45, avec 3c seulement, par ricochet ; le nouveau donne 44/48 (3b 500, 3b 503, 3c, 3g).
+
+## Non corrigés : faux positifs, ou suspectés sans test qui échoue
+
+| Point Codex | Reconfirmation | Suite |
+|---|---|---|
+| 1. Entrée sur 5001 laisse l'ancien motif et passe au prix | Le passage au prix sur Entrée quand la valeur dépasse 1 est préexistant (`add.js`, `> 1`). Le champ se marque seul en erreur (borne haute). La zone porte le motif de la dernière soumission, comme après toute autre saisie, et elle est vidée à la soumission suivante. Pas de cumul de deux motifs dans la zone. | Aucune. Remarque : Entrée sur une contenance hors borne passe au prix (préexistant). |
+| 1. Rien d'autre ne change hors création du détail | Confirmé par Codex ; la zone y est masquée | Aucune |
+| 2. `attendu()` avec un stock `NULL` | Aucune paire des tests n'a de stock `NULL` (`paires()` exige une ligne de stock active). Le relevé ne décale plus. | Suspecté, sans cas réel |
+| 2. Réécriture d'un mouvement : colonnes oubliées, clés étrangères entrantes, déclencheur à l'insertion | Vérifié en base : 13 colonnes, toutes reprises ; aucune clé étrangère entrante ; un seul déclencheur, `BEFORE UPDATE` | Faux positifs |
+| 2. Réécriture non atomique (suppression puis insertion) | L'insertion reprend les valeurs lues juste avant, qui respectaient les clés sortantes. Une perte supposerait la suppression concurrente de l'utilisateur, du produit ou de l'emplacement. | Suspecté, faible, non prouvé |
+| 2. Écriture concurrente, changement de jour, traces dans la seconde de `DEBUT` | Risques de tout bilan par fenêtre de temps ; les tests se lancent un par un sous verrou | Suspecté, non prouvé |
+| 3. Série : un `DROP` en échec dans le `finally` saute le reste du nettoyage ; noms fixes | Plausible. L'incident du 07/12 venait d'un arrêt au bout de 10 minutes, pas d'une exception. Aucun test ne le reproduit de façon sûre. | Suspecté |
+| 3. Stocks de la série : ligne manquante non recréée, dates ignorées | Le code de création n'écrit pas les stocks des boîtes ; un défaut qui le ferait est vu (étape 4, échec prouvé le 07/12) | Suspecté pour la remise seule |
+| 3. Test durci : code grossiste d'essai posé avant le `try` ; échec du nettoyage 4a ; balayage par 4 noms de colonnes | Plausible ; pas de test qui échoue. Le contrôle final 4a a relevé 0 trace sur ces colonnes. | Suspecté |
+| 3. Bilan commun : une erreur au début du `finally` empêche les remises suivantes | Plausible, non reproduit | Suspecté |
+| 4. Étape 8 : les tentatives refusées ne sont pas journalisées | Le journal prouve l'insertion de la 1re fiche et l'absence d'insertion des autres. Le refus de la 2e est prouvé par la réponse et par l'historique. Le faux code décrit (insérer la 1re puis fabriquer l'échec de la 2e) laisse le même état que le vrai code. | Remarque |
+| 4. 4a : même compte, seul l'emplacement changé | Le compte d'essai est une copie du compte e2e (même profil, mêmes droits). Le WAR faux à l'emplacement forcé a été pris en défaut (2 fiches créées). Un code qui refuserait selon le nom du compte avec le même motif est très peu vraisemblable. | Remarque |
+| 4. GET qui écrirait, POST retardé, `OPTIONS` | Aucun GET d'écriture connu sur ces routes ; aucun `OPTIONS` (même origine) | Remarque |
+
+## Questions métier (non tranchées, en attente de l'utilisateur)
+
+- À la vente, faut-il compter le stock de détail déjà en rayon ?
+- Le PAF et le PAT doivent-ils être indépendants à la création du détail ?
