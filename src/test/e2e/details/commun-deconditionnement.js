@@ -17,6 +17,10 @@ const { q, exec } = C;
 
 const liste = (ids) => "('" + ids.join("','") + "')";
 const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
+const COLONNES_MVT = ['lg_MOUVEMENT_ID', 'lg_FAMILLE_ID', 'lg_USER_ID', 'P_KEY', 'str_TYPE_ACTION', 'str_ACTION', 'dt_DAY', 'dt_CREATED', 'dt_UPDATED', 'str_STATUT',
+  'int_NUMBER', 'int_NUMBERTRANSACTION', 'lg_EMPLACEMENT_ID'];
+const LIGNE_MVT = "CONCAT_WS('|', " + COLONNES_MVT.map((c) => "IFNULL(" + c + ", 'NULL')").join(', ') + ')';
+const TYPE_NOTIF_DECO = q("SELECT IFNULL((SELECT id FROM categorie_notification WHERE name = 'DECONDITIONNEMENT' LIMIT 1), 'absent')");
 const tableOperation = () => q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_deconditionnement_operation'") === '1';
 
 function paires(n, ordre, exclure) {
@@ -50,8 +54,9 @@ class Sauvegarde {
       const s = q("SELECT CONCAT_WS('|', IFNULL(int_NUMBER_AVAILABLE, 'NULL'), IFNULL(int_NUMBER, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + id + "'").split('|');
       this.fiche[id] = { seuil: f[0], nb: f[1], statut: f[2], sugg: f[3], dispo: s[0], nombre: s[1] };
     }
-    this.mvt = this.lignes("SELECT CONCAT_WS('|', lg_MOUVEMENT_ID, int_NUMBER, int_NUMBERTRANSACTION) FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + liste(this.ids));
-    this.snap = this.lignes("SELECT CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + liste(this.ids));
+    /* 07/12 (Codex, 2e passage) : la ligne entiere, dt_UPDATED compris ; un test qui le changeait laissait sa trace */
+    this.mvt = this.lignes('SELECT ' + LIGNE_MVT + ' FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN ' + liste(this.ids));
+    this.snap = this.lignes("SELECT CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION, IFNULL(dt_UPDATED, 'NULL')) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + liste(this.ids));
     this.sugg = this.lignes("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL')) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + liste(this.ids));
     this.ordres = this.lignes("SELECT CONCAT_WS('|', lg_SUGGESTION_ORDER_ID, IFNULL(dt_UPDATED, 'NULL')) FROM t_suggestion_order WHERE " + this.grossistes());
     this.empreinte0 = this.empreinte();
@@ -73,8 +78,8 @@ class Sauvegarde {
     return q("SELECT CONCAT_WS(' ## ',"
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_FAMILLE_ID, IFNULL(int_SEUILDETAIL, 'NULL'), IFNULL(int_NUMBERDETAIL, 'NULL'), str_STATUT, IFNULL(bool_SUGGERABLE + 0, 'NULL')) ORDER BY lg_FAMILLE_ID) FROM t_famille WHERE lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_FAMILLE_STOCK_ID, IFNULL(int_NUMBER_AVAILABLE, 'NULL'), IFNULL(int_NUMBER, 'NULL')) ORDER BY lg_FAMILLE_STOCK_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN " + L + '),'
-      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_MOUVEMENT_ID, int_NUMBER, int_NUMBERTRANSACTION) ORDER BY lg_MOUVEMENT_ID) FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + L + '),'
-      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION) ORDER BY lg_MOUVEMENT_SNAPSHOT_ID) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + L + '),'
+      + " (SELECT GROUP_CONCAT(" + LIGNE_MVT + " ORDER BY lg_MOUVEMENT_ID) FROM t_mouvement WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + L + '),'
+      + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_MOUVEMENT_SNAPSHOT_ID, int_STOCK_JOUR, int_STOCK_DEBUT, int_NUMBERTRANSACTION, IFNULL(dt_UPDATED, 'NULL')) ORDER BY lg_MOUVEMENT_SNAPSHOT_ID) FROM t_mouvement_snapshot WHERE dt_DAY = CURDATE() AND lg_FAMILLE_ID IN " + L + '),'
       + " (SELECT COUNT(*) FROM t_deconditionnement WHERE lg_FAMILLE_ID IN " + L + " AND dt_CREATED >= '" + DEBUT + "'),"
       + " (SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN " + L + " AND createdAt >= '" + DEBUT + "'),"
       + " (SELECT GROUP_CONCAT(CONCAT_WS('|', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL')) ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID) FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN " + L + '),'
@@ -97,14 +102,21 @@ class Sauvegarde {
     const garde = (rows) => (rows.length ? liste(rows.map((r) => r[0])) : "('')");
     /* chaque remise est independante : un echec n'empeche pas les suivantes */
     const essayer = (f) => { try { f(); } catch (e) { console.log('remise en echec : ' + String(e.message).slice(0, 200)); } };
+    const date = (v) => (/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+$/.test(v) ? "'" + v + "'" : 'NULL');
+    /* t_mouvement_before_update force dt_UPDATED = NOW() : une ligne changee est reecrite a l'identique (suppression puis
+       insertion, sans declencheur), une ligne intacte n'est pas touchee (avant : chaque ligne du jour etait mise a jour,
+       donc datee de la remise) */
+    const valeur = (v) => (v === 'NULL' ? 'NULL' : "'" + String(v).replace(/'/g, "''") + "'");
     for (const r of this.mvt) {
-      essayer(() => exec('UPDATE t_mouvement SET int_NUMBER = ' + Number(r[1]) + ', int_NUMBERTRANSACTION = ' + Number(r[2]) + " WHERE lg_MOUVEMENT_ID = '" + r[0] + "';"));
+      const actuel = q('SELECT ' + LIGNE_MVT + " FROM t_mouvement WHERE lg_MOUVEMENT_ID = '" + r[0] + "'");
+      if (actuel === r.join('|')) { continue; }
+      essayer(() => exec("DELETE FROM t_mouvement WHERE lg_MOUVEMENT_ID = '" + r[0] + "'; INSERT INTO t_mouvement (" + COLONNES_MVT.join(', ') + ') VALUES (' + r.map(valeur).join(', ') + ');'));
     }
     for (const r of this.snap) {
-      essayer(() => exec('UPDATE t_mouvement_snapshot SET int_STOCK_JOUR = ' + Number(r[1]) + ', int_STOCK_DEBUT = ' + Number(r[2]) + ', int_NUMBERTRANSACTION = ' + Number(r[3]) + " WHERE lg_MOUVEMENT_SNAPSHOT_ID = '" + r[0] + "';"));
+      essayer(() => exec('UPDATE t_mouvement_snapshot SET int_STOCK_JOUR = ' + Number(r[1]) + ', int_STOCK_DEBUT = ' + Number(r[2]) + ', int_NUMBERTRANSACTION = ' + Number(r[3]) + ', dt_UPDATED = ' + date(r[4])
+        + " WHERE lg_MOUVEMENT_SNAPSHOT_ID = '" + r[0] + "';"));
     }
     /* suggestion automatique : lignes remises ou retirees, suggestions creees pendant l'essai retirees si vides */
-    const date = (v) => (/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+$/.test(v) ? "'" + v + "'" : 'NULL');
     const nombre = (v) => (/^-?[0-9]+$/.test(v) ? v : 'NULL');
     for (const r of this.sugg) {
       essayer(() => exec('UPDATE t_suggestion_order_details SET int_NUMBER = ' + nombre(r[1]) + ', int_PRICE = ' + nombre(r[2]) + ', dt_UPDATED = ' + date(r[3])
@@ -142,11 +154,12 @@ class Sauvegarde {
 /** Stocks et traces d'une paire depuis DEBUT (deux operations dans la meme seconde : rangees par stock, boite qui
  * descend, detail qui monte). */
 function releve(x) {
+  /* 07/12 (Codex, 2e passage) : CONCAT_WS saute les NULL et decalait les champs suivants : chaque stock vaut 'NULL' */
   const r = q("SELECT CONCAT_WS('|',"
-    + " (SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.b + "'),"
-    + " (SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.d + "'),"
-    + " (SELECT int_NUMBER FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.b + "'),"
-    + " (SELECT int_NUMBER FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.d + "'),"
+    + " IFNULL((SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.b + "'), 'NULL'),"
+    + " IFNULL((SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.d + "'), 'NULL'),"
+    + " IFNULL((SELECT int_NUMBER FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.b + "'), 'NULL'),"
+    + " IFNULL((SELECT int_NUMBER FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + x.d + "'), 'NULL'),"
     + " (SELECT IFNULL(GROUP_CONCAT(int_NUMBER ORDER BY dt_CREATED, int_NUMBER), '') FROM t_deconditionnement WHERE lg_FAMILLE_ID = '" + x.b + "' AND dt_CREATED >= '" + DEBUT + "'),"
     + " (SELECT IFNULL(GROUP_CONCAT(int_NUMBER ORDER BY dt_CREATED, int_NUMBER), '') FROM t_deconditionnement WHERE lg_FAMILLE_ID = '" + x.d + "' AND dt_CREATED >= '" + DEBUT + "'),"
     + " (SELECT IFNULL(GROUP_CONCAT(CONCAT(typeMvt, '/', qteMvt, '/', qteDebut, '/', qteFinale, '/', lg_EMPLACEMENT_ID) ORDER BY createdAt, qteDebut DESC), '') FROM hmvtproduit WHERE lg_FAMILLE_ID = '" + x.b + "' AND createdAt >= '" + DEBUT + "'),"
@@ -161,7 +174,31 @@ function releve(x) {
   const ops = tableOperation()
     ? q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', source, boites, contenance, unites, stock_boite_avant, stock_boite_apres, stock_detail_avant, stock_detail_apres, lg_EMPLACEMENT_ID) ORDER BY id), '') FROM t_deconditionnement_operation WHERE lg_FAMILLE_ID = '" + x.d + "' AND dt_CREATED >= '" + DEBUT + "'")
     : 'table absente';
-  return { sb: Number(r[0]), sd: Number(r[1]), nb: Number(r[2]), nd: Number(r[3]), decoB: r[4], decoD: r[5], hB: r[6], hD: r[7], mvtB: Number(r[8]), mvtD: Number(r[9]), journal: Number(r[10]), sugg: Number(r[11]), snapB: r[12], snapD: r[13], notif: Number(r[14]), ops };
+  /* 07/12 (Codex, 2e passage) : les lignes de suggestion deja presentes, en entier (une quantite changee sur une
+     ligne existante passait : seules les lignes creees etaient comptees), et le contenu des notifications de la boite
+     (une notification au mauvais contenu passait avec le bon compte) */
+  const suggC = q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('/', lg_SUGGESTION_ORDER_DETAILS_ID, IFNULL(int_NUMBER, 'NULL'), IFNULL(int_PRICE, 'NULL'), IFNULL(dt_UPDATED, 'NULL'), IFNULL(str_STATUT, 'NULL'))"
+    + " ORDER BY lg_SUGGESTION_ORDER_DETAILS_ID SEPARATOR ' ; '), '') FROM t_suggestion_order_details WHERE lg_FAMILLE_ID IN ('" + x.b + "', '" + x.d + "')");
+  const brutes = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(type_notification, '~', IFNULL(donnees, '')) ORDER BY created_at, id SEPARATOR '#~#'), '') FROM notification WHERE entity_ref = '"
+    + x.b + "' AND created_at >= '" + DEBUT + "'");
+  const notifC = brutes === '' ? '' : brutes.split('#~#').map(contenuNotification).join(',');
+  const nb = (v) => (v === 'NULL' ? null : Number(v));
+  return { sb: nb(r[0]), sd: nb(r[1]), nb: nb(r[2]), nd: nb(r[3]), decoB: r[4], decoD: r[5], hB: r[6], hD: r[7], mvtB: Number(r[8]), mvtD: Number(r[9]), journal: Number(r[10]), sugg: Number(r[11]), snapB: r[12], snapD: r[13], notif: Number(r[14]), ops, suggC, notifC };
+}
+
+/** Contenu d'une notification de deconditionnement : boite (code / boites / stock avant / apres) > detail (code /
+ * unites / stock avant / apres). */
+function contenuNotification(brute) {
+  const i = brute.indexOf('~');
+  let j;
+  try { j = JSON.parse(brute.slice(i + 1)); } catch (e) { return 'illisible:' + brute.slice(0, 80); }
+  const b = ((j && j.detail) || [])[0] || {}, d = (b.detail || [])[0] || {};
+  return 'type ' + brute.slice(0, i) + ' ' + [b.code, b.quantite, b.quantiteInit, b.quantiteFinale].join('/') + '>' + [d.code, d.quantite, d.quantiteInit, d.quantiteFinale].join('/');
+}
+
+/** Fermeture du navigateur sans lever : une erreur de fermeture ne doit pas empecher le nettoyage qui suit (Codex). */
+async function fermer(b) {
+  try { await b.close(); } catch (e) { console.log('fermeture du navigateur en échec : ' + String(e.message).slice(0, 200)); }
 }
 
 /** Traces attendues d'un deconditionnement reussi de k boites (aucun autre ecrit).
@@ -173,6 +210,8 @@ function attendu(x, av, k, source) {
   return { sb: av.sb - k, sd: av.sd + u, nb: av.sb - k, nd: av.sd + u, decoB: plus(av.decoB, String(k)), decoD: plus(av.decoD, String(u)),
     hB: plus(av.hB, '06/' + k + '/' + av.sb + '/' + (av.sb - k) + '/1'), hD: plus(av.hD, '05/' + u + '/' + av.sd + '/' + (av.sd + u) + '/1'),
     mvtB: av.mvtB + k, mvtD: av.mvtD + u, journal: av.journal + 1, sugg: av.sugg, notif: av.notif + 1,
+    /* 07/12 : contenu de la notification et lignes de suggestion existantes inchangees */
+    notifC: plus(av.notifC, 'type ' + TYPE_NOTIF_DECO + ' ' + [x.bcip, k, av.sb, av.sb - k].join('/') + '>' + [x.dcip, u, av.sd, av.sd + u].join('/')), suggC: av.suggC,
     /* instantane du jour : cree au stock apres l'operation, ou deplace de la variation (boite : sortie, detail : entree) */
     snapB: av.snapB === '' ? String(av.sb - k) : /^-?[0-9]+$/.test(av.snapB) ? String(Number(av.snapB) - k) : av.snapB + ' (plusieurs)',
     snapD: av.snapD === '' ? String(av.sd + u) : /^-?[0-9]+$/.test(av.snapD) ? String(Number(av.snapD) + u) : av.snapD + ' (plusieurs)',
@@ -181,4 +220,4 @@ function attendu(x, av, k, source) {
 
 const ecarts = (lu, att) => Object.keys(att).filter((k) => String(lu[k]) !== String(att[k])).map((k) => k + ' : ' + lu[k] + ' / attendu ' + att[k]);
 
-module.exports = { DEBUT, liste, paires, Sauvegarde, releve, attendu, ecarts, tableOperation };
+module.exports = { DEBUT, liste, paires, Sauvegarde, releve, attendu, ecarts, tableOperation, fermer };

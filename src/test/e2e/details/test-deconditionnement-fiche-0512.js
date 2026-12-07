@@ -385,7 +385,7 @@ const [N, D1, D2, Z, W, K, R, S, T, U, V] = P;
   } catch (err) {
     ok('Déroulement sans exception', false, err.stack);
   } finally {
-    await sess.b.close();
+    await D.fermer(sess.b); /* 07/12 (Codex) : une fermeture en echec n'empeche plus le nettoyage */
     ok('Nettoyage : fiches, stocks, mouvements du jour remis à l\'identique, traces du test retirées', sauve.remettre());
     A.bilan();
   }

@@ -321,7 +321,7 @@ function baseEmplacement() {
   } catch (err) {
     ok('Déroulement sans exception', false, err.stack);
   } finally {
-    await sess.b.close();
+    await require("./commun-deconditionnement").fermer(sess.b); /* 07/12 (Codex) : une fermeture en echec n'empeche plus le nettoyage */
     remettre();
     ok('Nettoyage : fiches et stocks remis à l\'identique, traces de fiche du test retirées', fiches() === fichesAvant && stocks() === stocksAvant
       && q('SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID IN ' + liste(TOUS) + " AND dt_CREATED >= '" + DEBUT + "'") === '0', (fiches() === fichesAvant ? '' : 'fiches différentes : ' + fiches().split('#').filter((l) => !fichesAvant.split('#').includes(l)).join(' ; ')
