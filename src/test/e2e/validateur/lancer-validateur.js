@@ -8,7 +8,7 @@
  *      (VERROU-<domaine>) pour un test ordinaire, verrou global (VERROU, defaut D:/projet/p3/verrou-tests-ecran) pour
  *      une mesure de temps ; un echec obtenu pendant que d'autres domaines testaient se rejoue seul ;
  *   2. controle de l'environnement : Prestige repond a BASE, la base DB_TEST est celle du pool de Payara
- *      (PAYARA_DOMAINE), version Flyway de la base = derniere migration du depot ;
+ *      (PAYARA_DOMAINE), toutes les migrations Flyway du depot passees sur la base (meme appliquees hors ordre) ;
  *   3. tests unitaires Java du catalogue (un seul appel Maven, JDK 11), resultats lus dans les rapports surefire ;
  *   4. tests node du catalogue, UN PAR UN (jamais deux en meme temps), le module « sens des mouvements » en dernier :
  *      il juge toute l'activite creee depuis le debut de la campagne (VALIDATEUR_DEBUT) ;
@@ -96,17 +96,22 @@ function controlerEnvironnement() {
   const env = { base: ENV_E2E.BASE, url: process.env.BASE || 'http://localhost:8080/prestige', poste: os.hostname() };
   const code = spawnSync('curl', ['-s', '-o', os.devNull, '-w', '%{http_code}', env.url + '/security/index.jsp?content=panelInfos.jsp&lng=fr'], { encoding: 'utf8' }).stdout;
   env.httpConnexion = code;
-  env.flywayBase = q('SELECT version FROM flyway_schema_history WHERE success = 1 ORDER BY installed_rank DESC LIMIT 1');
   const migrations = fs.readdirSync(path.join(RACINE, 'src/main/resources/db/migration')).map((f) => (f.match(/^V([\d.]+)__/) || [])[1]).filter(Boolean)
     .sort((a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) { return (x[i] || 0) - (y[i] || 0); } } return 0; });
   env.flywayDepot = migrations[migrations.length - 1];
+  /* migrations hors ordre (Flyway outOfOrder) : une branche fusionnee apres d'autres peut appliquer V8.2.5 apres V8.3.2 ;
+     la derniere appliquee n'est donc pas la plus haute. On exige que CHAQUE migration du depot soit passee avec succes
+     et on rend la plus haute version appliquee (rang Flyway ignore). */
+  const appliquees = q('SELECT version FROM flyway_schema_history WHERE success = 1 AND version IS NOT NULL').split(String.fromCharCode(10)).map((v) => v.trim()).filter(Boolean);
+  env.flywayManquantes = migrations.filter((v) => !appliquees.includes(v));
+  env.flywayBase = appliquees.filter((v) => migrations.includes(v)).sort((a, b) => migrations.indexOf(a) - migrations.indexOf(b)).pop() || '';
   if (process.env.PAYARA_DOMAINE) {
     const xml = fs.readFileSync(path.join(process.env.PAYARA_DOMAINE, 'config/domain.xml'), 'utf8');
     env.basePayara = (xml.match(/name="databaseName" value="([^"]+)"/) || [])[1];
   }
   try { env.commit = execFileSync('git', ['-C', RACINE, 'log', '-1', '--format=%h %s'], { encoding: 'utf8' }).trim(); } catch (e) { env.commit = '?'; }
   try { env.branche = execFileSync('git', ['-C', RACINE, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(); } catch (e) { env.branche = '?'; }
-  env.ok = code !== '000' && code !== '404' && env.flywayBase === env.flywayDepot && (!env.basePayara || env.basePayara === env.base);
+  env.ok = code !== '000' && code !== '404' && env.flywayBase === env.flywayDepot && env.flywayManquantes.length === 0 && (!env.basePayara || env.basePayara === env.base);
   return env;
 }
 
