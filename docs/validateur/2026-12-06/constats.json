@@ -380,6 +380,18 @@
       "avis": "Suspecte (SQL simule, Codex)",
       "reconfirmation": "Verdict deja en echec ; identifiants generes en UUID par HMvtProduit",
       "suite": "Non corrige (diagnostic redondant sur un echec deja detecte)"
+    },
+    {
+      "point": "Passage 13 de Codex (07/12) : detail accorde au verdict (83df29c54) juge acceptable ; 33/33 et 43/43 reproduits ; sorties reelles du producteur (normale, rupture, detail tronque a 900 caracteres, plus de 1 000 ecarts, recherche epuisee) gardent leur verdict ; Vert maintenu",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712k",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Formes synthetiques residuelles : details de FAIL laches (prefixe seul), zeros en tete dans le detail de periode et le bilan, regle de stock repetee, ligne parasite, regle « Aucun stock negatif » remplacee par un PASS au libelle libre avec bilan et code ajustes",
+      "avis": "Defaut du test selon Codex (passage 13, mineur)",
+      "reconfirmation": "Exact sur sorties falsifiees a la main ; le producteur reel signale bien le stock negatif simule. Un controle de texte ne peut pas se garder d'un producteur reecrit volontairement",
+      "suite": "Non corrige : limite admise (seule correction possible : liste exacte des libelles de toutes les regles, a la decision de l'utilisateur)"
     }
   ],
   "tests_adaptes": [
