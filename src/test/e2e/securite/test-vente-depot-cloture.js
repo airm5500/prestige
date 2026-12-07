@@ -117,6 +117,8 @@ if (q("SELECT COUNT(*) FROM t_resume_caisse WHERE lg_USER_ID = '" + UTILISATEUR 
     }
     ok('« Terminer la vente » : vente en dépôt terminée par l\'utilisateur connecté, aucun refus du serveur', etat === 'is_Closed|' + ENV_E2E.LOGIN && refus.every((s) => s === 200),
       etat + ' | réponses ' + refus.join(',') + ' | ' + (await texteMessage(p)).slice(0, 150));
+    /* sens du mouvement neuf de la vente en depot (12, destockage), avant le retrait (validateur, demande du 06/12) */
+    require('../validateur/sens-neuf').verifierSens(ok, DEBUT, [PRODUIT], ['12']);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);

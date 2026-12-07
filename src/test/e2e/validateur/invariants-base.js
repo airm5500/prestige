@@ -34,8 +34,13 @@ const JOURS = Number(process.env.JOURS || 60);
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', DB, '-sN'],
   { input: s, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }).replace(/\r/g, '').trim();
 
-const DEBUT = PORTEE === 'campagne' ? (process.env.VALIDATEUR_DEBUT || '') : q('SELECT NOW() - INTERVAL ' + JOURS + ' DAY');
-if (!DEBUT) { console.log('FAIL  VALIDATEUR_DEBUT absent : lancer par lancer-validateur.js, ou PORTEE=historique'); console.log('\n0/1'); process.exit(1); }
+/* articles : mouvements NEUFS d'un test, sur ses propres articles (ARTICLES = identifiants separes par des virgules,
+   depuis DEBUT), relus avant qu'il ne les retire ; TYPES_ATTENDUS : chaque sens que le test a joue doit y figurer
+   (demande du 06/12 : laisser l'historique, confirmer les sens sur des donnees nouvelles) */
+const ARTICLES = (process.env.ARTICLES || '').split(',').map((x) => x.trim()).filter((x) => /^[\w.-]+$/.test(x));
+const DEBUT = PORTEE === 'campagne' ? (process.env.VALIDATEUR_DEBUT || '') : PORTEE === 'articles' ? (process.env.DEBUT || '') : q('SELECT NOW() - INTERVAL ' + JOURS + ' DAY');
+if (!DEBUT || (PORTEE === 'articles' && !ARTICLES.length)) { console.log('FAIL  ' + (PORTEE === 'articles' ? 'DEBUT ou ARTICLES absent' : 'VALIDATEUR_DEBUT absent : lancer par lancer-validateur.js, ou PORTEE=historique')); console.log('\n0/1'); process.exit(1); }
+const SUR_ARTICLES = PORTEE === 'articles' ? ' AND h.lg_FAMILLE_ID IN (' + ARTICLES.map((x) => "'" + x + "'").join(',') + ')' : '';
 
 const res = [];
 /* « nombre	exemples » ; GROUP_CONCAT vide : exemples '' */
@@ -45,13 +50,19 @@ function ok(n, c, d) { res.push(c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n
 const HAUSSE = ['01', '03', '05', '08', '14'];
 const BAISSE = ['02', '06', '07', '09', '11', '12'];
 const liste = (t) => t.map((x) => "'" + x + "'").join(',');
-const fen = "h.createdAt >= '" + DEBUT + "'";
+const fen = "h.createdAt >= '" + DEBUT + "'" + SUR_ARTICLES;
 
 console.log('Base ' + DB + ', portee ' + PORTEE + ', depuis ' + DEBUT);
 const parType = q('SELECT h.typeMvt, COUNT(*) FROM hmvtproduit h WHERE ' + fen + ' GROUP BY h.typeMvt ORDER BY h.typeMvt').split('\n').filter(Boolean)
   .map((l) => l.split('\t').join('=')).join(' ');
 console.log('Mouvements de la periode par type : ' + (parType || 'aucun'));
 ok('La periode contient des mouvements de stock a juger', parType !== '', parType);
+const ATTENDUS = (process.env.TYPES_ATTENDUS || '').split(',').map((x) => x.trim()).filter(Boolean);
+if (ATTENDUS.length) {
+  const presents = parType.split(' ').map((x) => x.split('=')[0]);
+  const manquants = ATTENDUS.filter((t) => !presents.includes(t));
+  ok('Tous les sens joues par le test sont en base (' + ATTENDUS.join(', ') + ')', !manquants.length, manquants.length ? 'absents : ' + manquants.join(', ') : parType);
+}
 
 /* 1. sens de chaque type */
 for (const [nom, types, signe] of [['stockage', HAUSSE, '+'], ['destockage', BAISSE, '-']]) {
@@ -77,17 +88,28 @@ for (const [nom, types, signe] of [['stockage', HAUSSE, '+'], ['destockage', BAI
    sans defaut du logiciel */
 const filtreChaine = PORTEE === 'campagne' ? " AND NOT EXISTS (SELECT 1 FROM hmvtproduit z2 JOIN t_user u2 ON u2.lg_USER_ID = z2.lg_USER_ID WHERE z2.lg_FAMILLE_ID = h.lg_FAMILLE_ID"
   + " AND z2.createdAt >= '" + DEBUT + "' AND u2.str_LOGIN NOT LIKE 'e2e-c%')" : '';
-const chaine = paire('SELECT COUNT(*), IFNULL(GROUP_CONCAT(x SEPARATOR \' ; \'), \'\') FROM (SELECT CONCAT(f, \' : fin \', prec_fin, \' (\', prec_type, \' \', prec_date, \') puis debut \', qteDebut, \' (\', typeMvt, \' \', createdAt, \')\') x FROM ('
-  + ' SELECT h.lg_FAMILLE_ID f, h.qteDebut, h.typeMvt, h.createdAt,'
-  + '  LAG(h.qteFinale) OVER w prec_fin, LAG(h.typeMvt) OVER w prec_type, LAG(h.createdAt) OVER w prec_date'
-  + ' FROM hmvtproduit h WHERE ' + fen + filtreChaine
-  + ' WINDOW w AS (PARTITION BY h.lg_FAMILLE_ID, h.lg_EMPLACEMENT_ID ORDER BY h.createdAt, h.uuid)) c'
-  + ' WHERE prec_fin IS NOT NULL AND prec_date < createdAt AND prec_fin <> qteDebut ORDER BY createdAt DESC LIMIT 1000) z');
+/* createdAt est a la seconde : l'ordre de deux mouvements d'une meme seconde n'est pas connu (l'ancien depart par
+   uuid donnait de fausses ruptures, retour Codex du 06/12, reproduit sur les donnees neuves de la nouvelle officine).
+   Un mouvement est rompu si son stock de debut n'est la fin d'AUCUN mouvement de la seconde precedente du produit, ni
+   d'un autre mouvement de sa propre seconde. */
+const meme = 'p.lg_FAMILLE_ID = c.lg_FAMILLE_ID AND p.lg_EMPLACEMENT_ID = c.lg_EMPLACEMENT_ID';
+const fenP = fen.replace(/\bh\./g, 'p.');
+const chaine = paire('SELECT COUNT(*), IFNULL(GROUP_CONCAT(x SEPARATOR \' ; \'), \'\') FROM (SELECT CONCAT(c.lg_FAMILLE_ID, \' : fin(s) \', (SELECT GROUP_CONCAT(p.qteFinale) FROM hmvtproduit p WHERE ' + meme + ' AND p.createdAt = c.prec_date), \' (\', c.prec_date, \') puis debut \', c.qteDebut, \' (\', c.typeMvt, \' \', c.createdAt, \')\') x FROM ('
+  + ' SELECT h.lg_FAMILLE_ID, h.lg_EMPLACEMENT_ID, h.uuid, h.qteDebut, h.typeMvt, h.createdAt,'
+  + '  (SELECT MAX(p.createdAt) FROM hmvtproduit p WHERE p.lg_FAMILLE_ID = h.lg_FAMILLE_ID AND p.lg_EMPLACEMENT_ID = h.lg_EMPLACEMENT_ID AND p.createdAt < h.createdAt AND ' + fenP + ') prec_date,'
+  + '  NULL x0'
+  + ' FROM hmvtproduit h WHERE ' + fen + filtreChaine + ') c'
+  + ' WHERE c.prec_date IS NOT NULL'
+  + '  AND NOT EXISTS (SELECT 1 FROM hmvtproduit p WHERE ' + meme + ' AND p.createdAt = c.prec_date AND p.qteFinale = c.qteDebut)'
+  + '  AND NOT EXISTS (SELECT 1 FROM hmvtproduit p WHERE ' + meme + ' AND p.createdAt = c.createdAt AND p.uuid <> c.uuid AND p.qteFinale = c.qteDebut)'
+  + ' ORDER BY c.createdAt DESC LIMIT 1000) z');
 ok('Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit',
   Number(chaine[0]) === 0, Number(chaine[0]) ? chaine[0] + ' rupture(s) ; exemples ' + chaine[1].split(' ; ').slice(0, 5).join(' ; ') : 'aucune rupture');
 
 /* 3. ventes closes de la periode */
-const vf = "p.str_STATUT = 'is_Closed' AND p.dt_CREATED >= '" + DEBUT + "' AND p.int_PRICE > 0";
+const vf = "p.str_STATUT = 'is_Closed' AND p.dt_CREATED >= '" + DEBUT + "' AND p.int_PRICE > 0"
+  + (PORTEE === 'articles' ? ' AND EXISTS (SELECT 1 FROM t_preenregistrement_detail dd WHERE dd.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID AND dd.lg_FAMILLE_ID IN ('
+    + ARTICLES.map((x) => "'" + x + "'").join(',') + '))' : '');
 const nbVentes = Number(q('SELECT COUNT(*) FROM t_preenregistrement p WHERE ' + vf));
 if (nbVentes) {
   const unMvt = paire("SELECT COUNT(*), IFNULL(GROUP_CONCAT(id SEPARATOR ' ; '), '') FROM (SELECT p.lg_PREENREGISTREMENT_ID id FROM t_preenregistrement p WHERE " + vf
@@ -119,8 +141,8 @@ if (nbVentes) {
 /* 4. stock jamais negatif (etat actuel ; en portee campagne, seulement les produits mouvementes dans la periode) */
 const neg = paire("SELECT COUNT(*), IFNULL(GROUP_CONCAT(x SEPARATOR ' ; '), '') FROM (SELECT CONCAT(s.lg_FAMILLE_ID, '@', s.lg_EMPLACEMENT_ID, '=', s.int_NUMBER_AVAILABLE) x"
   + ' FROM t_famille_stock s WHERE s.int_NUMBER_AVAILABLE < 0'
-  + (PORTEE === 'campagne' ? ' AND EXISTS (SELECT 1 FROM hmvtproduit h WHERE h.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND ' + fen + ')' : '') + ' LIMIT 200) z');
-ok('Aucun stock negatif' + (PORTEE === 'campagne' ? ' parmi les produits mouvementes' : ''), neg[0] === '0', neg[0] + ' ' + neg[1].slice(0, 400));
+  + (PORTEE !== 'historique' ? ' AND EXISTS (SELECT 1 FROM hmvtproduit h WHERE h.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND ' + fen + ')' : '') + ' LIMIT 200) z');
+ok('Aucun stock negatif' + (PORTEE !== 'historique' ? ' parmi les produits mouvementes' : ''), neg[0] === '0', neg[0] + ' ' + neg[1].slice(0, 400));
 
 const ko = res.filter((x) => !x).length;
 console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));

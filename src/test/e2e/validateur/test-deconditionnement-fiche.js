@@ -242,6 +242,8 @@ process.on('exit', () => { if (!nettoye && P) { try { retirer(); } catch (e) { /
     ok('R5. Suivi du détail (jour) : stock final = base, « Décond. Detail » = détails entrés (' + entreesDetail + ')',
       !!sD && dernierD.fin === total.d && sD.decondEntrant === entreesDetail, JSON.stringify(sD).slice(0, 300) + ' base ' + total.d);
     ok('R6. Suivi du détail : stock de début du jour = 2 (avant le test)', !!sD && sD.lignes.length >= 1 && sD.lignes[0].debut === 2, JSON.stringify(sD && sD.lignes).slice(0, 200));
+    /* sens des mouvements neufs : 06 sur la boite (destockage), 05 sur le detail (stockage), avant le retrait */
+    require('./sens-neuf').verifierSens(ok, DEBUT, [P, D], ['05', '06']);
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (x) {
     ok('Déroulé sans erreur', false, x.stack + ' ' + err.join(' | '));

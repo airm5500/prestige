@@ -167,10 +167,16 @@ const MODULES = [
     [t('validateur/test-rudes-stock.js', 'ecran', ['rude', 'bilan'])]),
 
   /* ---------------- TRANSVERSES ---------------- */
-  M('sens-mouvements', 'Transverse', 'Sens des mouvements de stock (toute la base)',
+  M('sens-mouvements', 'Transverse', 'Sens des mouvements de stock (donnees neuves, tous les sens)',
     'Un destockage qui incremente, un stockage qui decremente, une chaine de mouvements rompue.',
+    /* demande du 06/12 : l'historique de la base n'est plus juge (PORTEE=historique reste jouable a la main) ; les sens
+       sont confirmes sur des mouvements neufs, ecrits par l'ecran ou l'API de l'ecran sur les articles des tests et
+       relus avant leur retrait (validateur/sens-neuf.js) : 01, 02, 03, 07, 08, 09, 11 (nouvelle officine), 05 et 06
+       (deconditionnement), 12 (vente en depot) */
     [t('validateur/invariants-base.js', 'base', ['coherence', 'bilan'], true, { PORTEE: 'campagne' }),
-      t('validateur/invariants-base.js', 'base', ['coherence'], false, { PORTEE: 'historique', JOURS: '60' })]),
+      t('validateur/test-nouvelle-officine.js', 'ecran', ['coherence', 'bilan'], true, { SENS: '1' }),
+      t('validateur/test-deconditionnement-fiche.js', 'ecran', ['coherence', 'bilan'], true, { SENS: '1' }),
+      t('securite/test-vente-depot-cloture.js', 'ecran', ['coherence', 'bilan'], true, { SENS: '1' })]),
   M('activite', 'Transverse', 'Activite globale d\'une officine (plusieurs postes en meme temps)',
     'Erreur serveur ou blocage quand plusieurs caisses vendent les memes articles, ventes perdues.',
     [t('validateur/test-activite-officine.js', 'ecran', ['rude', 'delai'], true, { PALIERS: '1,4', DUREE_PALIER: '240' })]),

@@ -280,6 +280,8 @@ const sortir = (lignes) => lignes.forEach((l) => { l.a.livre.stock -= l.q; l.a.l
       ok('Chaine des mouvements de ' + a.cip + ' : debut de chaque mouvement = fin du precedent, de 0 au stock final', chaine.length && chaine[0].split('>')[0] === '0' && !rompue && dernier === l.stock,
         chaine.join(' '));
     }
+    /* sens de chaque mouvement neuf (entree, vente, annulation, ajustements, retour, perimes), avant le retrait */
+    require('./sens-neuf').verifierSens(ok, debut, ART.map((a) => a.id), [...new Set(ART.flatMap((a) => Object.keys(a.mvts)))].sort());
     /* fiche article a l'ecran : stock affiche */
     await L.ouvrirEcran(p, 'famillemanager');
     await p.waitForTimeout(2000);

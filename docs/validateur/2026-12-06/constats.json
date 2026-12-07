@@ -1,14 +1,5 @@
 {
-  "tests": {
-    "validateur/invariants-base.js": {
-      "classement": "suspecte",
-      "note": "Invariants relus sur l'historique de 60 jours de la copie de capitale (donnees anterieures a la campagne) : 2 ecarts du sens du type 05 dus au defaut de deconditionnement par la fiche (confirme et corrige ce jour), ruptures de chaine et stocks negatifs a examiner avec l'officine. La portee « campagne » (mouvements ecrits par les tests du jour) passe."
-    },
-    "recette/recette-ecrans.js": {
-      "classement": "suspecte",
-      "note": "27 entrees du menu propre a l'officine (table des sous-menus de la copie) pointent vers des vues inconnues de l'application ; les 246 autres ecrans s'ouvrent. Non critique : donnee de menu de l'officine, pas un ecran de Prestige en panne."
-    }
-  },
+  "tests": {},
   "corrections": [
     {
       "defaut": "Deconditionnement par la fiche : le mouvement 05 du detail porte le nombre de boites au lieu du nombre de details entres en stock",
@@ -131,6 +122,12 @@
       "avis": "Manques de couverture",
       "reconfirmation": "Aucun de ces cas n'est joue par le validateur",
       "suite": "A couvrir"
+    },
+    {
+      "point": "Regle de chaine des invariants : ordre par uuid dans une meme seconde, fausses ruptures possibles",
+      "avis": "Signale par Codex (second passage)",
+      "reconfirmation": "Reproduit le 07/12 sur les donnees neuves de la nouvelle officine : 8 ruptures alors que la chaine exacte reconstituee par le test passe pour les 12 articles",
+      "suite": "Corrige : debut = fin d'un mouvement de la seconde precedente ou de la meme seconde ; nouvelle officine 73/74 puis 74/74 ; contre-epreuve : les deux mouvements 05 de sens faux de l'historique restent detectes"
     }
   ],
   "tests_adaptes": [
@@ -165,11 +162,24 @@
     {
       "test": "caisse/test-liste-caisse-export-1911.js",
       "motif": "colonne Client nominative retiree de la collecte et du rapprochement (decision de l'utilisateur du 06/12, signalement de Codex) ; rejoue seul : 63/63"
+    },
+    {
+      "test": "recette/recette-ecrans.js",
+      "motif": "27 entrees du menu de l'officine vers des vues retirees de l'application : menus plus utilises (decision de l'utilisateur du 06/12), plus ouvertes ; toute autre vue introuvable reste une erreur"
+    },
+    {
+      "test": "validateur/invariants-base.js",
+      "motif": "historique de la base plus juge (decision du 06/12 : donnees passees laissees) ; nouvelle portee articles, rejouee sur les mouvements neufs des tests avant leur retrait ; contre-epreuve : echoue sur les deux mouvements 05 de sens faux de l'historique (8/11)"
+    },
+    {
+      "test": "validateur/test-nouvelle-officine.js, validateur/test-deconditionnement-fiche.js, securite/test-vente-depot-cloture.js",
+      "motif": "regles de sens rejouees sur leurs mouvements neufs avant retrait (validateur/sens-neuf.js) : 01, 02, 03, 07, 08, 09, 11 ; 05, 06 ; 12"
     }
   ],
   "environnement": [
     "Base capitale_propre : sauvegarde de capitale du 02/12 chargee a cote, sans donnees de test ; Prestige de la branche sur domain11 (http://localhost:18090/prestige).",
     "Pool HTTP de domain11 porte au reglage d'officine documente (outils/payara/regler-fils.sh : 32 fils au plus, 8 au moins) ; avec le pool par defaut (5 fils), la precondition du test de deconnexion avec requetes bloquees echouait.",
-    "Echecs passagers ecartes apres rejeu seul : Ticket Z sur 24 jours (5,2 s puis 5,9 s pour 5 s, juste apres redemarrage ou sous charge ; 18/18 seul, deux fois)."
+    "Echecs passagers ecartes apres rejeu seul : Ticket Z sur 24 jours (5,2 s puis 5,9 s pour 5 s, juste apres redemarrage ou sous charge ; 18/18 seul, deux fois).",
+    "Sens des mouvements : l'historique de 60 jours de la copie (2 ecarts du type 05, ruptures de chaine, 11 stocks negatifs) n'est plus juge, sur decision de l'utilisateur du 06/12 ; types 04 (inventaire), 10, 13 sans sens fixe, 14 (annulation de vente en depot) non joue par un test."
   ]
 }
