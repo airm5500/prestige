@@ -157,11 +157,14 @@ process.on('exit', () => { if (!nettoye && P) { try { retirer(); } catch (e) { /
         rep = { http: x.status(), corps: (await x.text().catch(() => '')).slice(0, 150) };
         await p.waitForTimeout(1500);
       }
-      msg = await messages();
+      /* message lu dans la fenetre (zone decoMessage, decision du 06/12 : ni reussite ni refus en boite de message) et,
+         s'il y en a une, dans une boite de message */
+      const dansFenetre = await p.evaluate(() => { const m = Ext.getCmp('decoMessage'); return m && !m.isDestroyed && m.isVisible(true) ? String(m.getValue() || '') : ''; });
+      msg = [dansFenetre, await messages()].filter(Boolean).join(' | ').replace(/\s+/g, ' ').trim();
       await fermerMessages();
-      /* fenetre restee ouverte (refus) : « Annuler » */
+      /* fenetre restee ouverte (refus : « Annuler » ; reussite : « Fermer ») */
       const ouverte = await p.evaluate(() => !!Ext.getCmp('int_NUMBER_AVAILABLE') && Ext.getCmp('int_NUMBER_AVAILABLE').isVisible(true));
-      if (ouverte) { await p.locator('.x-window').filter({ visible: true, has: p.locator('#int_NUMBER_AVAILABLE') }).getByText('Annuler', { exact: true }).click(); await p.waitForTimeout(600); }
+      if (ouverte) { await p.locator('.x-window').filter({ visible: true, has: p.locator('#int_NUMBER_AVAILABLE') }).getByText(/^(Annuler|Fermer)$/).first().click(); await p.waitForTimeout(600); }
       await p.waitForTimeout(1200);
       return { t, av, ap: { p: stock(P), d: stock(D) }, rep, msg, voie, alerte, mp: mvts(P, t), md: mvts(D, t), dec: decs(t) };
     };
