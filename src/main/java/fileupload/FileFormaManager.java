@@ -146,18 +146,23 @@ public class FileFormaManager extends HttpServlet {
                 String finalFile = fichierReponse(request.getServletContext(),
                         fileName.substring(0, fileName.indexOf('.')), Format.valueOf(modeBL), items);
                 jdom.InitRessource();
-                int nbNonReconnus = items.size();
-                json.add("success",
-                        "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
-                                + responseJson.getInt("ligne")
-                                + "\n</span> produits mis à jour <a href=\"../VericationCommande?fileName=" + finalFile
-                                + " \" style=\"color:red !important;\">Cliquez ici pour voir les " + nbNonReconnus
-                                + " produits non pris en compte</a>" + messageNumerosBl(responseJson));
                 javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items);
                 if (Format.valueOf(modeBL) == Format.DPCI) {
                     /* retours du 07/12, point 3 : la ligne d'UG d'un produit inconnu rejoint sa ligne payee */
                     nonReconnusArray = fusionUgDpci(nonReconnusArray);
                 }
+                /*
+                 * contre-verification du 07/12, point 5 : le lien annonce le nombre de produits de la grille de
+                 * reconciliation (lignes d'UG fusionnees), plus le nombre de lignes du BL qu'il ouvre s'il differe
+                 * (avant : 9 « produits » pour 5 produits affiches).
+                 */
+                json.add("success",
+                        "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
+                                + responseJson.getInt("ligne")
+                                + "\n</span> produits mis à jour <a href=\"../VericationCommande?fileName=" + finalFile
+                                + " \" style=\"color:red !important;\">Cliquez ici pour voir "
+                                + FusionUgReconciliation.libelleNonPrisEnCompte(nonReconnusArray.size(), items.size())
+                                + "</a>" + messageNumerosBl(responseJson));
                 json.add("nonReconnus", nonReconnusArray);
                 json.add("csvFile", finalFile);
                 json.add("nbReconnus", responseJson.getInt("count"));

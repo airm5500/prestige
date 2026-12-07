@@ -85,6 +85,7 @@ const dpci = (L, bl) => L.map((l, i) => [i + 1, l.des, l.code, l.pa.toFixed(1), 
   const { b, p, erreurs } = await C.connecter();
   const fenetre = () => p.evaluate(() => { const w = Ext.ComponentQuery.query('window').filter((x) => /Réconciliation/.test(x.title || '') && x.isVisible())[0]; return w ? w.id : null; });
   const bouton = (texte) => p.locator('.x-window .x-btn').filter({ visible: true, hasText: texte }).first();
+  let lien = null;
   const importer = async () => {
     await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponentWithDataSource('i_order_manager', '', '', ''));
     await p.locator('text=IMPORTER UNE COMMANDE').first().click({ timeout: 30000 });
@@ -104,6 +105,9 @@ const dpci = (L, bl) => L.map((l, i) => [i + 1, l.des, l.code, l.pa.toFixed(1), 
     ]);
     const corps = JSON.parse(await reponse.text());
     if (corps.orderId) { commandes.push(corps.orderId); }
+    /* message affiche apres l'import : texte et adresse du lien « produits non pris en compte » */
+    await p.waitForFunction(() => Ext.MessageBox.isVisible() && Ext.MessageBox.msg.getEl().dom.querySelector('a'), null, { timeout: 20000 }).catch(() => {});
+    lien = await p.evaluate(() => { const a = Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.querySelector('a') : null; return a ? { texte: a.innerText.trim(), href: a.href } : null; });
     await p.locator('.x-message-box .x-btn').filter({ visible: true, hasText: 'OK' }).first().click({ timeout: 20000 });
     await p.waitForFunction(() => Ext.ComponentQuery.query('window').some((w) => /Réconciliation/.test(w.title || '') && w.isVisible()), null, { timeout: 20000 });
     await p.waitForLoadState('networkidle').catch(() => {});
@@ -142,7 +146,20 @@ const dpci = (L, bl) => L.map((l, i) => [i + 1, l.des, l.code, l.pa.toFixed(1), 
         r.length === 1 && Number(r[0].cmdeL) === P[k].payees && Number(r[0].ug) === P[k].ug && Number(r[0].prixAchat) === P[k].pa && Number(r[0].prixUn) === P[k].pv,
         JSON.stringify(r));
     }
+    /* contre-verification Codex du 07/12, point 5 : le lien annonce autant de produits que la grille ; le fichier qu'il
+       ouvre garde les lignes du BL (la ligne d'UG a prix nuls reste une ligne, comme dans le fichier DPCI) */
     let g = await affichees();
+    ok(`Lien « produits non pris en compte » : ${ORDRE.length} produits, comme la grille (${g.length} lignes), et ${LIGNES.length} lignes du BL`,
+      !!lien && new RegExp(`les ${ORDRE.length} produits non pris en compte [(]${LIGNES.length} lignes du BL[)]`).test(lien.texte) && g.length === ORDRE.length, JSON.stringify({ lien, grille: g.length }));
+    const contenu = lien ? await p.evaluate(async (h) => (await fetch(h)).text(), lien.href) : '';
+    const rangs = contenu.split(/\r?\n/).filter(Boolean).map((x) => x.split(';'));
+    ok(`Fichier du lien : les ${LIGNES.length} lignes du BL, dans l'ordre (code, PA, PV, quantité), UG à prix nuls comprises`,
+      rangs.length === LIGNES.length && LIGNES.every((l, i) => rangs[i][2] === l.code && Number(rangs[i][3]) === l.pa && Number(rangs[i][4]) === l.pv && Number(rangs[i][6]) === l.qte),
+      JSON.stringify(rangs.map((r) => [r[2], r[3], r[4], r[6]])));
+    /* contre-verification Codex du 07/12 (lien, point 2) : designation, TVA et numero de BL de chaque ligne aussi */
+    ok('Fichier du lien : désignation, TVA et numéro de BL de chaque ligne = BL importé',
+      rangs.length === LIGNES.length && LIGNES.every((l, i) => rangs[i][1] === l.des && Number(rangs[i][5]) === Number(l.tva) && rangs[i][8] === 'BLZZE2E0712'),
+      JSON.stringify(rangs.map((r) => [r[1], r[5], r[8]])));
     for (const k of ORDRE) {
       const r = g.filter((x) => x.cip === P[k].code);
       ok(`Écran à l'ouverture, ${k} : une ligne, « Qté liv. » ${P[k].payees}, UG ${P[k].ug}, « En attente »${P[k].inc ? ', « ! »' : ''}`,

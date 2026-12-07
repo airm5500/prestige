@@ -86,4 +86,15 @@ public final class FusionUgReconciliation {
         }
         return sortie;
     }
+
+    /**
+     * Libelle du lien vers les lignes non reconnues : nombre de produits (comme la grille de reconciliation), et nombre
+     * de lignes du BL quand il differe (ligne d'UG d'un produit deja compte).
+     */
+    static String libelleNonPrisEnCompte(int produits, int lignes) {
+        /* contre-verification Codex : « le produit » pour un seul, jamais « les 1 produit » */
+        String texte = produits > 1 ? "les " + produits + " produits non pris en compte"
+                : "le produit non pris en compte";
+        return lignes == produits ? texte : texte + " (" + lignes + " lignes du BL)";
+    }
 }
