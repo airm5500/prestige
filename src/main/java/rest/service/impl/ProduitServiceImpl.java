@@ -3508,6 +3508,10 @@ public class ProduitServiceImpl implements ProduitService {
         famille.setLgGROSSISTEID(grossiste);
         famille.setIntCIP(codeCip);
         updateProduitCommon(famille, creationProduit);
+        /* 07/12, decision de l'utilisateur : une fiche detail porte PAT = PAF, quelle que soit sa voie de creation */
+        if (famille.getBoolDECONDITIONNE() != null && famille.getBoolDECONDITIONNE() == 1) {
+            famille.setIntPAT(famille.getIntPAF());
+        }
 
         em.persist(famille);
         createFamilleGrossiste(famille);
