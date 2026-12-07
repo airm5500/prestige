@@ -53,6 +53,8 @@ public class PoolReparation {
     private SupportEventService supportEventService;
 
     private volatile int echecs;
+    /** Alertes deja notees pendant l'incident en cours (vide quand le pool sert). */
+    private final java.util.Set<Action> alertees = java.util.EnumSet.noneOf(Action.class);
     private volatile long[] reparations = new long[0];
     private volatile String dernierEtat = "Pas encore vérifié";
     private volatile long derniereVerification, derniereReparation;
@@ -63,12 +65,31 @@ public class PoolReparation {
     /** Incidents a publier dans le Centre de support : il ecrit par le pool, on attend qu'il fonctionne. */
     private final java.util.List<String[]> enAttente = new java.util.concurrent.CopyOnWriteArrayList<>();
 
-    private void noter(String code, String niveau, String message, String detail) {
+    private void noter(String code, String niveau, String message, String detailBrut) {
+        String detail = detailConstate(detailBrut, PosteLocal.nomMachine(), java.time.LocalDateTime.now());
         LOG.log(Level.WARNING, "{0} : {1}", new Object[] { message, detail });
         enAttente.add(new String[] { code, niveau, message, detail });
         if (poolOk()) {
             publierEnAttente();
         }
+    }
+
+    /**
+     * Code (et donc signature) d'un incident du pool : un par poste et par jour. Journal du support de capitale, 07/12
+     * (defaut B) : sans le poste, les incidents de toutes les caisses se fondaient en une seule ligne du journal.
+     */
+    public static String codeIncident(String type, String poste, LocalDate jour) {
+        return type + "-" + StringUtils.defaultIfBlank(poste, "poste-inconnu") + "-" + jour;
+    }
+
+    /**
+     * Detail d'un incident tel qu'il est publie. L'incident attend que le pool serve de nouveau pour etre ecrit
+     * (parfois des heures plus tard) : le detail dit quand et sur quel poste il a ete constate (defaut B du 07/12).
+     */
+    public static String detailConstate(String detail, String poste, java.time.LocalDateTime quand) {
+        return "Constaté le " + quand.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss"))
+                + " sur le poste " + StringUtils.defaultIfBlank(poste, "inconnu") + ".\n"
+                + StringUtils.defaultString(detail);
     }
 
     private void publierEnAttente() {
@@ -196,6 +217,19 @@ public class PoolReparation {
         return n;
     }
 
+    /**
+     * Journal du support de capitale, 07/12 (defaut C) : l'alerte d'une action (base injoignable, pool irreparable)
+     * n'etait notee que si le compte des echecs valait exactement {@link #ECHECS_AVANT_REPARATION}. Or on n'arrive a «
+     * trop de reparations » qu'apres plusieurs vidages, donc avec plus d'echecs : l'alerte FATAL « redemarrer le
+     * serveur » ne sortait jamais ; de meme pour une base qui devient injoignable au milieu d'un incident. L'alerte est
+     * maintenant notee la premiere fois que l'action apparait dans l'incident, une seule fois jusqu'au retour du pool.
+     */
+    static boolean premiereAlerte(Action a, java.util.Set<Action> dejaAlertees) {
+        synchronized (dejaAlertees) {
+            return dejaAlertees.add(a);
+        }
+    }
+
     @Schedule(hour = "*", minute = "*", second = "30", persistent = false)
     public void verifier() {
         try {
@@ -203,6 +237,11 @@ public class PoolReparation {
             derniereVerification = maintenant;
             boolean ok = poolOk();
             echecs = ok ? 0 : echecs + 1;
+            if (ok) {
+                synchronized (alertees) {
+                    alertees.clear();
+                }
+            }
             String[] hp = ok ? hotePort(null) : hotePortDuPool();
             boolean base = ok || baseJoignable(hp[0], Integer.parseInt(hp[1]));
             /* le parametre se lit par le pool : s'il est casse, on garde la derniere valeur lue */
@@ -223,8 +262,8 @@ public class PoolReparation {
                 break;
             case ATTENDRE_LA_BASE:
                 dernierEtat = "MariaDB ne répond pas sur " + hp[0] + ":" + hp[1] + " : attente de son retour";
-                if (echecs == ECHECS_AVANT_REPARATION) {
-                    noter("base-injoignable-" + LocalDate.now(), "ERROR",
+                if (premiereAlerte(a, alertees)) {
+                    noter(codeIncident("base-injoignable", PosteLocal.nomMachine(), LocalDate.now()), "ERROR",
                             "MariaDB ne repond pas : les ventes sont impossibles jusqu'a son retour",
                             "Hote " + hp[0] + ", port " + hp[1] + ". Verifier que le service MariaDB est demarre.");
                 }
@@ -236,8 +275,8 @@ public class PoolReparation {
             case TROP_DE_REPARATIONS:
                 dernierEtat = "Pool en échec malgré " + REPARATIONS_MAX_PAR_HEURE
                         + " réparations dans l'heure : redémarrer Payara";
-                if (echecs == ECHECS_AVANT_REPARATION) {
-                    noter("pool-irreparable-" + LocalDate.now(), "FATAL",
+                if (premiereAlerte(a, alertees)) {
+                    noter(codeIncident("pool-irreparable", PosteLocal.nomMachine(), LocalDate.now()), "FATAL",
                             "Pool de connexions irreparable : redemarrer le serveur", dernierEtat);
                 }
                 break;
@@ -254,7 +293,7 @@ public class PoolReparation {
                 dernierEtat = repare ? "Pool réparé automatiquement (connexions mortes remplacées)"
                         : "Réparation du pool échouée"
                                 + (fait ? "" : " (asadmin indisponible ou protégé par mot de passe)");
-                noter("pool-repare-" + LocalDate.now(), repare ? "WARN" : "ERROR",
+                noter(codeIncident("pool-repare", PosteLocal.nomMachine(), LocalDate.now()), repare ? "WARN" : "ERROR",
                         repare ? "Pool de connexions repare automatiquement" : "Reparation automatique du pool echouee",
                         "MariaDB repondait sur " + hp[0] + ":" + hp[1] + " mais le pool refusait de servir depuis "
                                 + ECHECS_AVANT_REPARATION + " minutes. " + raisonEchec(erreurAvant)
