@@ -92,6 +92,10 @@ try {
   const rn = avecBilan(regles(['12'], true)).map((l) => l.replace('a juger  [12=1]', 'a juger  [12=9]'));
   const c2 = jouer(temoin('compte-chaine-different', rn, 0), ['12'], { ventes: true });
   ok('Periode [12=9] mais regle de sens « sur 1 mouvement(s) » et chaine sur 3 : un echec est transmis', c2.some((x) => !x.c && /inventaire|compte/i.test(x.n + x.d)), JSON.stringify(c2.filter((x) => !x.c)));
+  /* temoin Codex du 07/12 (9e passage) : comptes a un format inattendu */
+  const rf = avecBilan(regles(['12'], true)).map((l) => l.replace('sur 1 mouvement(s)', 'pour 9 mouvement(s)').replace(/\((\d+) mouvements\)/, '(9 mouvements controles)'));
+  const c3 = jouer(temoin('comptes-format-inattendu', rf, 0), ['12'], { ventes: true });
+  ok('Comptes de sens et de chaine a un format inattendu : un echec est transmis', c3.some((x) => !x.c && /inventaire|compte|format/i.test(x.n + x.d)), JSON.stringify(c3.filter((x) => !x.c)));
   const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
   ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {

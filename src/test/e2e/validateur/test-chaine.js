@@ -179,14 +179,82 @@ for (const n of [9, 30]) {
   ok(n + ' groupes disputes, derniere vente faussee : rupture vue', ruptures(faux).length >= 1);
 }
 
-/* recherche epuisee : un seul groupe de 12 ventes disputees, puis une vraie rupture ; aucune affectation ne la comble,
-   la borne est atteinte : la rupture est rendue et marquee « epuisee » (non demontree), pas rendue comme prouvee */
+/* temoin Codex du 07/12 (9e passage) : dix couples concurrents dans la seconde centrale (dix 05 identiques 10 > 30,
+   dix ventes 10 > 10 de 20) : la recherche epuisait sa borne sur une chaine valide */
+for (const n of [6, 10, 25]) {
+  const cyc = [];
+  for (let i = 0; i < n; i++) { cyc.push(m(3, '05', 10, 30, 20), m(3, '12', 10, 10, 20)); }
+  const jeu = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(3, '02', 10, 17, 3), m(3, '07', 17, 10, 7), m(3, '05', 10, 20, 10)].concat(cyc, [m(4, '12', 10, 18, 2)]);
+  ok(n + ' couples concurrents identiques dans une seconde : aucune rupture, dans les deux ordres', ruptures(jeu).length === 0 && ruptures(jeu.slice().reverse()).length === 0,
+    JSON.stringify(ruptures(jeu)).slice(0, 200));
+}
+
+/* recherche epuisee : le couple concurrent demande une recherche ; avec une borne de 0 essai (option des tests), la
+   rupture du rapprochement au plus proche est rendue et marquee « epuisee » (non demontree) ; sans borne, aucune */
+const rBorne = ruptures(concurrents, { maxEssais: 0 });
+ok('Recherche epuisee (borne 0) : rupture rendue et marquee « epuisee »', rBorne.length >= 1 && rBorne.every((r) => r.epuisee === true), JSON.stringify(rBorne).slice(0, 200));
+ok('Rupture demontree (sans recherche) : non marquee « epuisee »', ruptures(saut).length === 1 && ruptures(saut).every((r) => !r.epuisee));
+/* douze couples identiques dans une seconde et un depart a 10 : 10 > 20 > 17 puis 10 : impossible ; la recherche
+   (symetries eliminees) se termine et la rupture est demontree, non marquee */
 const enorme = [m(1, '01', 0, 10)];
 for (let i = 0; i < 12; i++) { enorme.push(m(2, '05', 10, 20, 10), m(2, '02', 10, 17, 3)); }
-enorme.push(m(3, '01', 999, 1000));
 const rEnorme = ruptures(enorme);
-ok('Recherche epuisee : rupture rendue et marquee « epuisee »', rEnorme.length >= 1 && rEnorme.every((r) => r.epuisee === true), JSON.stringify(rEnorme).slice(0, 200));
-ok('Rupture demontree (sans recherche) : non marquee « epuisee »', ruptures(saut).every((r) => !r.epuisee));
+ok('Douze couples identiques sans chaine possible : rupture demontree, non marquee « epuisee »', rEnorme.length >= 1 && rEnorme.every((r) => !r.epuisee), JSON.stringify(rEnorme).slice(0, 200));
+
+/* completude de la recherche d'appariement : 3 000 petits jeux tires au hasard (05 et ventes compatibles sur 1 a 3
+   secondes, souvent identiques) ; la regle ne voit aucune rupture si et seulement si un appariement (un 05 par vente au
+   plus, a 1 s au plus) donne une chaine continue, cherche ici en essayant tous les appariements */
+function existeAppariement(ms) {
+  const ventes = ms.filter((x) => x.type === '02' || x.type === '12');
+  const les05 = ms.filter((x) => x.type === '05');
+  const pris = new Set();
+  const choix = new Map();
+  const essai = (i) => {
+    if (i === ventes.length) {
+      const liste = ms.map((x) => {
+        const d = choix.get(x);
+        return d ? { ...x, type: '01', debut: x.debut + (d.fin - d.debut), t: d.t > x.t ? d.t : x.t } : { ...x, type: '01' };
+      });
+      return ruptures(liste).length === 0;
+    }
+    const v = ventes[i];
+    for (const d of les05) {
+      if (pris.has(d) || d.debut !== v.debut || v.fin !== v.debut + (d.fin - d.debut) - Math.abs(v.q) || Math.abs(Number(d.t) - Number(v.t)) > 1) { continue; }
+      pris.add(d); choix.set(v, d);
+      if (essai(i + 1)) { return true; }
+      pris.delete(d); choix.delete(v);
+    }
+    return essai(i + 1);
+  };
+  return essai(0);
+}
+let ecartsAppariement = 0, avecSolution = 0;
+const exApp = [];
+for (let k = 0; k < 3000; k++) {
+  const ms = [m(0, '01', 0, 10)];
+  if (k % 2) {
+    /* jeu construit valide : couples (05 a t, vente a t ou t + 1, retour a 10 a la seconde de la vente), souvent dans
+       les memes secondes, puis parfois un mouvement fausse */
+    for (let i = entre(1, 4); i > 0; i--) {
+      const t = entre(1, 3), tv = t + (alea() < 0.4 ? 1 : 0), n = [10, 20][entre(0, 1)], q = [2, 3][entre(0, 1)];
+      ms.push(m(t, '05', 10, 10 + n, n), m(tv, alea() < 0.7 ? '02' : '12', 10, 10 + n - q, q), m(tv, '07', 10 + n - q, 10, n - q));
+    }
+    if (alea() < 0.3) { const j = entre(1, ms.length - 1); ms[j] = { ...ms[j], fin: ms[j].fin + 1 }; }
+  } else for (let i = entre(2, 7); i > 0; i--) {
+    const t = entre(1, 3);
+    const r = alea();
+    if (r < 0.35) { ms.push(m(t, '05', 10, 10 + [10, 20][entre(0, 1)], 0)); } else if (r < 0.8) {
+      const n = [10, 20][entre(0, 1)], q = [2, 3][entre(0, 1)];
+      ms.push(m(t, alea() < 0.7 ? '02' : '12', 10, 10 + n - q, q));
+    } else { const a = [10, 17, 18, 20, 27, 28, 30][entre(0, 6)], b = [10, 17, 18, 20, 27, 28, 30][entre(0, 6)]; ms.push(m(t, a > b ? '07' : '08', a, b, Math.abs(a - b))); }
+  }
+  ms.forEach((x) => { if (x.type === '05') { x.q = x.fin - x.debut; } });
+  const attendu = existeAppariement(ms);
+  if (attendu) { avecSolution++; }
+  const vu = ruptures(ms.slice().sort(() => alea() - 0.5)).length === 0;
+  if (vu !== attendu) { ecartsAppariement++; if (exApp.length < 2) { exApp.push(JSON.stringify({ attendu, vu, ms: ms.map((x) => x.t.slice(-1) + ':' + x.type + ' ' + x.debut + '>' + x.fin) })); } }
+}
+ok('3 000 jeux d\'appariement tires au hasard (' + avecSolution + ' avec une chaine possible) : verdict de la regle = essai de tous les appariements', ecartsAppariement === 0, ecartsAppariement + ' ; ' + exApp.join(' | '));
 
 /* deconditionnements automatiques tires au hasard (05 puis vente a 0 ou 1 s, debut de la vente releve avant
    l'ouverture), meles a des mouvements ordinaires et lus dans un ordre melange : aucune fausse rupture ; un debut

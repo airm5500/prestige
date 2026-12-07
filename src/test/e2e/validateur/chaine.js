@@ -122,7 +122,7 @@ function rupturesDesPas(liste) {
    donc un choix n'est garde que si la chaine reste continue jusqu'au groupe suivant (retour en arriere sinon). Une
    recherche epuisee rend ses ruptures marquees « epuisee » (rupture non demontree). */
 const MAX_ESSAIS = 100000;
-function rupturesArticle(ms) {
+function rupturesArticle(ms, maxEssais) {
   const { ventes, cands } = candidats(ms);
   const glouton = new Map();
   const pris = new Set();
@@ -148,29 +148,42 @@ function rupturesArticle(ms) {
   let essais = 0;
   /* chaine continue pour les pas strictement avant la limite (en secondes) */
   const continueAvant = (limite) => { essais++; return rupturesDesPas(pasAvec(ms, choix).filter((p) => secondes(p.t) < limite)).length === 0; };
+  /* symetries (retour Codex du 07/12, 9e passage : dix couples identiques dans une seconde epuisaient la borne) :
+     deux 05 de meme seconde, meme debut et meme fin donnent les memes pas, un seul par classe est essaye ; des ventes
+     identiques (seconde, debut, fin, quantite) recoivent des classes dans un ordre croissant (aucune = derniere) */
+  const classe05 = (d) => d.t + '|' + d.debut + '|' + d.fin;
+  const cleVente = (v) => v.t + '|' + v.debut + '|' + v.fin + '|' + Math.abs(v.q);
+  lots.forEach((lot) => lot.ventes.sort((a, b) => cmp(cleVente(a), cleVente(b)) || parId(a, b)));
   const chercherLot = (i) => {
     if (i === lots.length) { return continueAvant(Infinity); }
     const lot = lots[i];
     const limite = i + 1 < lots.length ? lots[i + 1].debut : Infinity;
+    const rangs = [];
     const essayer = (j) => {
-      if (essais >= MAX_ESSAIS) { return false; }
+      if (essais >= maxEssais) { return false; }
       if (j === lot.ventes.length) { return continueAvant(limite) && chercherLot(i + 1); }
       const v = lot.ventes[j];
-      for (const d of cands.get(v)) {
-        if (utilises.has(d)) { continue; }
-        utilises.add(d); choix.set(v, d);
+      const classes = [...new Set(cands.get(v).map(classe05))];
+      const min = j > 0 && cleVente(lot.ventes[j - 1]) === cleVente(v) ? rangs[j - 1] : 0;
+      for (let k = min; k < classes.length; k++) {
+        const d = cands.get(v).find((x) => !utilises.has(x) && classe05(x) === classes[k]);
+        if (!d) { continue; }
+        utilises.add(d); choix.set(v, d); rangs[j] = k;
         if (essayer(j + 1)) { return true; }
         utilises.delete(d); choix.delete(v);
       }
+      rangs[j] = classes.length;
       return essayer(j + 1);
     };
     return essayer(0);
   };
   if (chercherLot(0)) { return []; }
-  return essais >= MAX_ESSAIS ? base.map((r) => ({ ...r, epuisee: true })) : base;
+  return essais >= maxEssais ? base.map((r) => ({ ...r, epuisee: true })) : base;
 }
 
-function ruptures(mouvements) {
+/* options.maxEssais : borne de la recherche d'appariement (tests seulement ; par defaut MAX_ESSAIS) */
+function ruptures(mouvements, options) {
+  const maxEssais = options && options.maxEssais !== undefined ? options.maxEssais : MAX_ESSAIS;
   const parArticle = new Map();
   for (const m of mouvements) {
     const k = m.f + '\u0001' + m.e;
@@ -178,7 +191,7 @@ function ruptures(mouvements) {
     parArticle.get(k).push(m);
   }
   const res = [];
-  for (const ms of parArticle.values()) { res.push(...rupturesArticle(ms)); }
+  for (const ms of parArticle.values()) { res.push(...rupturesArticle(ms, maxEssais)); }
   return res;
 }
 

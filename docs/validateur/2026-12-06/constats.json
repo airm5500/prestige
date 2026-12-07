@@ -308,6 +308,30 @@
       "avis": "Defaut du test (temoins Codex)",
       "reconfirmation": "Reproduits : test-sens-neuf 18/20 ; les trois vraies sorties du module sont concordantes (nouvelle officine 114 = 24 + 77 + 10 + 1 + 1 + 1)",
       "suite": "Corrige : detail des types joues = detail de la periode, compte de chaque regle de sens = detail, chaine = somme ; 20/20 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Passage 9 de Codex (07/12) : test-chaine 38/38 et test-sens-neuf 20/20 reproduits ; coupure par groupes sure pour les horodatages du producteur ; aucun faux rejet d'inventaire sur une sortie reelle",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712g",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Dix couples concurrents identiques dans une seconde : recherche epuisee, chaine valide en echec (marquee non demontree)",
+      "avis": "Defaut du test (temoin Codex)",
+      "reconfirmation": "Reproduit : 10 et 25 couples, test-chaine 39/41, 9 s",
+      "suite": "Corrige : symetries eliminees (un 05 essaye par classe seconde-debut-fin, ventes identiques en ordre croissant) ; 6, 10 et 25 couples sans rupture en 0,4 s ; 3 000 jeux tires au hasard (1 194 avec chaine possible) : verdict = essai de tous les appariements ; borne reglable par option pour tester le marquage ; 43/43"
+    },
+    {
+      "point": "verifierSens : compte de sens ou de chaine a un format inattendu non lu",
+      "avis": "Defaut du test (temoin Codex, mineur)",
+      "reconfirmation": "Reproduit : test-sens-neuf 20/21",
+      "suite": "Corrige : format exact du producteur exige ; 21/21 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Ecriture concurrente sur les articles du test pendant les lectures du controle : faux echec d'inventaire possible",
+      "avis": "Suspecte (simulation Codex)",
+      "reconfirmation": "Articles reserves au test ; aucune occurrence reelle",
+      "suite": "Non corrige"
     }
   ],
   "tests_adaptes": [
