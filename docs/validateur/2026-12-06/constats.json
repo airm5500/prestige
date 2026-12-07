@@ -350,6 +350,18 @@
       "avis": "Defaut du test selon Codex (mineur)",
       "reconfirmation": "Exact sur sorties synthetiques ; le producteur actuel n'emet pas ces formats",
       "suite": "Non corrige (correction simple possible, a relire par Codex)"
+    },
+    {
+      "point": "Correction des formats (36dc53ecb) : texte ajoute apres un compte de sens, seconde ligne de chaine",
+      "avis": "Defaut du test (Codex passage 10, mineur)",
+      "reconfirmation": "Reproduit : test-sens-neuf 21/23 sur ad214a63a",
+      "suite": "Corrige : ligne de sens et de chaine lues entieres, une seule ligne de chaine ; 23/23 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9. Codex passage 11 : correction acceptable, sorties reelles du producteur (avec et sans detail) non rejetees, Vert maintenu"
+    },
+    {
+      "point": "Cinq formats synthetiques encore acceptes : nom de sens inconnu ou signe contraire, texte entre deux paires de crochets, regle de sens repetee, libelle de chaine change, compte de chaine masque derriere un second",
+      "avis": "Defaut du test selon Codex (passage 11, mineur)",
+      "reconfirmation": "Reproduit : sept temoins isoles a bilan coherent, test-sens-neuf 23/30",
+      "suite": "Corrige : libelle exact du producteur exige (nom, signe et type accordes, un seul detail sans crochet interne, une regle par type, libelle de chaine exact) ; 30/30"
     }
   ],
   "tests_adaptes": [

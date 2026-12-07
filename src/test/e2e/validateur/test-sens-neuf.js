@@ -105,6 +105,23 @@ try {
   const deuxChaines = avecBilan(r2.slice(0, iChaine + 1).concat([r2[iChaine].replace('(1 mouvements)', '(7 mouvements)')], r2.slice(iChaine + 1)));
   const c5 = jouer(temoin('deux-lignes-chaine', deuxChaines, 0), ['12'], { ventes: true });
   ok('Seconde ligne de chaine a un autre compte : un echec est transmis', c5.some((x) => !x.c && /chaine|inventaire/i.test(x.n + x.d)), JSON.stringify(c5.filter((x) => !x.c)));
+  /* temoins Codex du 07/12 (11e passage) : formats synthetiques encore acceptes, chacun seul */
+  const base11 = () => avecBilan(regles(['02', '12'], true));
+  const formats = [
+    ['sens au nom inconnu et au signe contraire', (ls) => ls.map((l) => l.replace('Sens destockage type 12 : fin = debut -', 'Sens inconnu type 12 : fin = debut +'))],
+    ['signe contraire au nom', (ls) => ls.map((l) => l.replace('Sens destockage type 12 : fin = debut -', 'Sens destockage type 12 : fin = debut +'))],
+    ['type de hausse sous le nom destockage', (ls) => ls.map((l) => l.replace('Sens destockage type 12', 'Sens destockage type 01')).map((l) => l.replace(/12=1/g, '01=1')), ['02', '01']],
+    ['texte entre deux paires de crochets', (ls) => ls.map((l) => (/type 12 :/.test(l) ? l + '  [1 conformes] texte [x]' : l))],
+    ['regle de sens repetee', (ls) => { const i = ls.findIndex((l) => /type 12 :/.test(l)); return ls.slice(0, i + 1).concat([ls[i]], ls.slice(i + 1)); }],
+    ['libelle de chaine change', (ls) => ls.map((l) => l.replace(/Chaine : .* \((\d+) mouvements\)/, 'Chaine : controle omis ($1 mouvements)'))],
+    ['compte de chaine masque', (ls) => ls.map((l) => l.replace(/\((\d+) mouvements\)$/, '(9 mouvements)  [texte] ($1 mouvements)  [fin]'))]
+  ];
+  formats.forEach(([nom, alterer, types], i) => {
+    const ls = alterer(base11());
+    const n = ls.filter((l) => /^(PASS|FAIL)/.test(l)).length;
+    const v = jouer(temoin('format-' + i, ls.filter((l) => !/^\d+\/\d+ /.test(l)).concat([n + '/' + n + ' OK']), 0), types || ['02', '12'], { ventes: true });
+    ok('Format synthetique « ' + nom + ' », bilan coherent : un echec est transmis', v.some((x) => !x.c), JSON.stringify(v.filter((x) => !x.c)));
+  });
   const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
   ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {

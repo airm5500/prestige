@@ -11,7 +11,9 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 /* types a sens fixe (invariants-base.js) : chacun a sa regle « Sens ... type XX » ; 04, 10 et 13 n'en ont pas */
-const SENS_FIXE = ['01', '03', '05', '08', '14', '02', '06', '07', '09', '11', '12'];
+const HAUSSE = ['01', '03', '05', '08', '14'];
+const BAISSE = ['02', '06', '07', '09', '11', '12'];
+const SENS_FIXE = HAUSSE.concat(BAISSE);
 
 /* options.ventes : le test a clos des ventes, les regles « Ventes closes » doivent avoir ete jouees */
 function verifierSens(ok, debut, articles, typesAttendus, script, options) {
@@ -71,15 +73,20 @@ function verifierSens(ok, debut, articles, typesAttendus, script, options) {
     const detailJoues = joues && ((/\[(.*)\]\s*$/.exec(joues) || [])[1] || '').trim();
     if (joues && detailJoues !== detail) { ecarts.push('types joues [' + detailJoues + '] / periode [' + detail + ']'); }
     /* format exact du producteur, sinon le compte n'est pas lu (retour Codex du 07/12, 9e passage) */
+    /* ligne entiere au libelle exact du producteur : nom, signe et type accordes (stockage +, destockage -), un seul
+       detail entre crochets apres le compte, une seule regle par type (retours Codex du 07/12, 10e et 11e passages) */
+    const vus = new Set();
     regles.filter((l) => /Sens \S+ type \d{2} :/.test(l)).forEach((l) => {
-      /* ligne entiere, detail entre crochets seul permis apres le compte (retour Codex du 07/12, 10e passage) */
-      const s = /^(?:PASS|FAIL)\s+Sens \S+ type (\d{2}) : fin = debut [+-] \|quantite\| sur (\d+) mouvement\(s\)(?:\s{2}\[.*\])?$/.exec(l);
-      if (!s) { ecarts.push('compte de sens illisible : ' + l.slice(0, 120)); } else if (compte.get(s[1]) !== Number(s[2])) { ecarts.push('type ' + s[1] + ' : ' + s[2] + ' / periode ' + (compte.get(s[1]) || 0)); }
+      const s = /^(?:PASS|FAIL) {2}Sens (stockage|destockage) type (\d{2}) : fin = debut ([+-]) \|quantite\| sur (\d+) mouvement\(s\)(?: {2}\[[^[\]]*\])?$/.exec(l);
+      if (!s || (s[1] === 'stockage') !== (s[3] === '+') || !(s[1] === 'stockage' ? HAUSSE : BAISSE).includes(s[2])) { ecarts.push('compte de sens illisible : ' + l.slice(0, 120)); return; }
+      if (vus.has(s[2])) { ecarts.push('regle de sens du type ' + s[2] + ' en double'); }
+      vus.add(s[2]);
+      if (compte.get(s[2]) !== Number(s[4])) { ecarts.push('type ' + s[2] + ' : ' + s[4] + ' / periode ' + (compte.get(s[2]) || 0)); }
     });
-    /* une seule ligne de chaine (retour Codex du 07/12, 10e passage) */
+    /* une seule ligne de chaine, au libelle exact (retours Codex du 07/12, 10e et 11e passages) */
     const lignesChaine = regles.filter((l) => /Chaine :/.test(l));
     const ligneChaine = lignesChaine[0];
-    const ch = ligneChaine && /^(?:PASS|FAIL)\s+Chaine : .* \((\d+) mouvements\)(\s{2}\[.*\])?$/.exec(ligneChaine);
+    const ch = ligneChaine && /^(?:PASS|FAIL) {2}Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit \((\d+) mouvements\)(?: {2}\[[^[\]]*\])?$/.exec(ligneChaine);
     const somme = [...compte.values()].reduce((a, b) => a + b, 0);
     if (lignesChaine.length > 1) { ecarts.push(lignesChaine.length + ' lignes de chaine'); }
     if (ligneChaine && !ch) { ecarts.push('compte de la chaine illisible'); } else if (ch && Number(ch[1]) !== somme) { ecarts.push('chaine ' + ch[1] + ' / periode ' + somme); }
