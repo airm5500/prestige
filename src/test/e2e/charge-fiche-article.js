@@ -13,7 +13,9 @@
  */
 const http = require('http');
 
-const HOTE = 'localhost', PORT = 8080, BASE = '/prestige';
+/* le Prestige teste (BASE, ex. http://localhost:18090/prestige), pas un port fixe : le 8080 est un autre domaine, sur une autre base */
+const CIBLE = new URL((process.env.BASE || 'http://localhost:8080/prestige').replace(/\/$/, '') + '/');
+const HOTE = CIBLE.hostname, PORT = CIBLE.port || 80, BASE = CIBLE.pathname.replace(/\/$/, '');
 const LOGIN = process.env.LOGIN || process.env.E2E_LOGIN || 'admin';
 const MOTDEPASSE = process.env.PASSWORD || 'e2etest';
 const NB = parseInt(process.argv[2] || '10', 10);

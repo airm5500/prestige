@@ -24,10 +24,12 @@ const ID_SA = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + SA + "'");
 const PRIV_TICKETS = q("SELECT lg_PRIVELEGE_ID FROM t_privilege WHERE str_NAME = 'P_SM_SUPPORT_TICKETS'");
 const RESERVES = ['supporttickets', 'supportdiagnostic', 'supportsante', 'supportserveur', 'supporthistorique', 'supportmaintenance', 'auditrapprochements'];
 
+/* le Prestige teste (BASE, ex. http://localhost:18090/prestige), pas un port fixe : le 8080 est un autre domaine, sur une autre base */
+const CIBLE = new URL((process.env.BASE || 'http://localhost:8080/prestige').replace(/\/$/, '') + '/');
 function appel(methode, chemin, cookie, corps, forme) {
   return new Promise((ok_, ko) => {
     const donnees = corps === undefined ? '' : (forme ? new URLSearchParams(corps).toString() : JSON.stringify(corps));
-    const r = http.request({ host: 'localhost', port: 8080, path: '/prestige/' + chemin, method: methode,
+    const r = http.request({ host: CIBLE.hostname, port: CIBLE.port || 80, path: CIBLE.pathname + chemin, method: methode,
       headers: Object.assign({ 'Content-Type': forme ? 'application/x-www-form-urlencoded' : 'application/json', 'Content-Length': Buffer.byteLength(donnees) },
         cookie ? { Cookie: cookie } : {}) },
     (rep) => { let t = ''; rep.setEncoding('latin1'); rep.on('data', (c) => { t += c; }); rep.on('end', () => ok_({ statut: rep.statusCode, corps: t,

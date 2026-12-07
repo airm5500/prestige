@@ -22,7 +22,9 @@ const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 240) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sNr', '-e', s], { encoding: 'utf8' }).trim();
 const EMP = 'E2E-BORNE-EMP', VEND = 'E2E-BORNE-VEND', LOGIN_VEND = 'e2e-borne-vendeur', NOM = 'E2E Borne';
-const RACINE = '/prestige/api/';
+/* le Prestige teste (BASE, ex. http://localhost:18090/prestige), pas un port fixe : le 8080 est un autre domaine, sur une autre base */
+const CIBLE = new URL((process.env.BASE || 'http://localhost:8080/prestige').replace(/\/$/, '') + '/');
+const RACINE = CIBLE.pathname + 'api/';
 const empreinte = (graine) => crypto.createHash('sha256').update('ANDROID-' + graine + ':com.dici.prestigepointage').digest('hex');
 const PARTAGE = q("SELECT COALESCE((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_EMPREINTES_PARTAGEES'), '0')");
 /* JPEG 1 x 1 valide */
@@ -30,7 +32,7 @@ const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP////////////////////
 
 function brut(methode, chemin, entetes, corps) {
   return new Promise((ok_, ko) => {
-    const r = http.request({ host: 'localhost', port: 8080, path: chemin, method: methode, headers: Object.assign({ 'Content-Length': corps ? corps.length : 0 }, entetes) },
+    const r = http.request({ host: CIBLE.hostname, port: CIBLE.port || 80, path: chemin, method: methode, headers: Object.assign({ 'Content-Length': corps ? corps.length : 0 }, entetes) },
       (rep) => { let t = ''; rep.setEncoding('utf8'); rep.on('data', (c) => { t += c; }); rep.on('end', () => {
         let o = null; try { o = JSON.parse(t); } catch (e) { o = null; }
         ok_({ statut: rep.statusCode, o, t, cookie: (rep.headers['set-cookie'] || []).map((c) => c.split(';')[0]).join('; ') }); }); });

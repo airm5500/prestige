@@ -17,10 +17,12 @@ const ROLE_ADMIN = q("SELECT ru.lg_ROLE_ID FROM t_role_user ru JOIN t_user u ON 
 const ROLE_CAISSIERE = q("SELECT lg_ROLE_ID FROM t_role WHERE str_NAME = 'Caissiere' LIMIT 1");
 const LIEN = 'E2E-SETVALO-SA';
 
+/* le Prestige teste (BASE, ex. http://localhost:18090/prestige), pas un port fixe : le 8080 est un autre domaine, sur une autre base */
+const CIBLE = new URL((process.env.BASE || 'http://localhost:8080/prestige').replace(/\/$/, '') + '/');
 function appel(methode, chemin, cookie, corps, forme) {
   return new Promise((ok_, ko) => {
     const donnees = corps === undefined ? '' : (forme ? new URLSearchParams(corps).toString() : JSON.stringify(corps));
-    const r = http.request({ host: 'localhost', port: 8080, path: '/prestige/' + chemin, method: methode,
+    const r = http.request({ host: CIBLE.hostname, port: CIBLE.port || 80, path: CIBLE.pathname + chemin, method: methode,
       headers: Object.assign({ 'Content-Type': forme ? 'application/x-www-form-urlencoded' : 'application/json', 'Content-Length': Buffer.byteLength(donnees) },
         cookie ? { Cookie: cookie } : {}) },
     (rep) => { let t = ''; rep.setEncoding('utf8'); rep.on('data', (c) => { t += c; }); rep.on('end', () => ok_({ statut: rep.statusCode, corps: t,
