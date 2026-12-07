@@ -36,13 +36,27 @@ function verifierSens(ok, debut, articles, typesAttendus, script, options) {
      test doivent toutes y etre. */
   const bilan = lignes.map((l) => /^(\d+)\/(\d+) (OK|ECHEC)\s*$/.exec(l)).filter(Boolean).pop();
   const nbPass = regles.filter((l) => /^PASS/.test(l)).length;
-  if (!bilan || Number(bilan[2]) !== regles.length || Number(bilan[1]) !== nbPass) {
+  /* retour Codex du 07/12 (5e passage) : le verdict du bilan doit aussi suivre les regles (OK sans FAIL, ECHEC avec) */
+  const bilanCoherent = bilan && Number(bilan[2]) === regles.length && Number(bilan[1]) === nbPass && (bilan[3] === 'OK') === (nbPass === regles.length);
+  if (!bilanCoherent) {
     ok('Sens des mouvements (donnees neuves) : bilan final = regles affichees', false, bilan ? bilan[0] + ' pour ' + nbPass + '/' + regles.length + ' affichees' : 'aucun bilan final');
   }
   const attendues = [['periode a juger', /^(PASS|FAIL)\s+La periode contient des mouvements/], ['chaine', /^(PASS|FAIL)\s+Chaine :/], ['stock negatif', /^(PASS|FAIL)\s+Aucun stock negatif/]];
   if ((typesAttendus || []).length) { attendues.push(['types attendus en base', /^(PASS|FAIL)\s+Tous les sens joues/]); }
-  (typesAttendus || []).filter((t) => SENS_FIXE.includes(t)).forEach((t) => attendues.push(['sens du type ' + t, new RegExp('^(PASS|FAIL)\\s+Sens \\S+ type ' + t + ' :')]));
-  if (options && options.ventes) { attendues.push(['ventes closes', /^(PASS|FAIL)\s+Ventes closes/]); }
+  /* sens exige pour chaque type attendu, et pour chaque type a sens fixe present en base (detail de la premiere regle :
+     « 01=24 02=77 ... ») meme si le test ne l'attendait pas (retour Codex du 07/12, 5e passage) */
+  const periode = regles.find((l) => /La periode contient des mouvements/.test(l)) || '';
+  const presents = ((/\[(.*)\]\s*$/.exec(periode) || [])[1] || '').split(/\s+/).map((x) => x.split('=')[0]).filter((x) => /^\d{2}$/.test(x));
+  [...new Set((typesAttendus || []).concat(presents))].filter((t) => SENS_FIXE.includes(t)).sort()
+    .forEach((t) => attendues.push(['sens du type ' + t, new RegExp('^(PASS|FAIL)\\s+Sens \\S+ type ' + t + ' :')]));
+  /* les cinq regles des ventes closes (invariants-base.js), pas une seule */
+  if (options && options.ventes) {
+    [['ventes closes : une transaction de caisse', /^(PASS|FAIL)\s+Ventes closes \(\d+\) : une et une seule transaction/],
+      ['ventes closes : montant de la transaction', /^(PASS|FAIL)\s+Ventes closes : montant de la transaction de caisse = prix/],
+      ['ventes closes : somme des lignes', /^(PASS|FAIL)\s+Ventes closes : prix de la vente = somme de ses lignes/],
+      ['ventes closes : mouvement par ligne', /^(PASS|FAIL)\s+Ventes closes : chaque ligne vendue a son mouvement/],
+      ['ventes closes : reglements', /^(PASS|FAIL)\s+Ventes closes : somme des reglements/]].forEach((x) => attendues.push(x));
+  }
   const absentes = attendues.filter(([, re]) => !regles.some((l) => re.test(l))).map(([n]) => n);
   if (absentes.length) { ok('Sens des mouvements (donnees neuves) : toutes les regles attendues jouees', false, 'absentes : ' + absentes.join(', ')); }
 }

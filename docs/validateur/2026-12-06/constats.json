@@ -218,6 +218,30 @@
       "avis": "Environnement et choix de Codex",
       "reconfirmation": "Invariants : fenetre vide dans un lancement cible (9/9 en campagne et en reprise) ; droits : exclus par son garde ; Python et pdftotext refuses par son bac a sable (billetage 38/38 en reprise chez lui)",
       "suite": "Aucune"
+    },
+    {
+      "point": "Passage 5 de Codex (07/12) : decision eulerienne exacte (50 050 comparaisons avec une recherche exhaustive, aucun ecart) ; test-chaine 17/17 et test-sens-neuf 8/8 rejoues",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712c",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Deconditionnement : appariement de deux 05 a egale distance dependant de l'ordre de lecture ; 05 independant a 3 s masquant une rupture ; pas fusionne place a la premiere seconde cassant les mouvements intercales",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-chaine 20/24 sur la regle de 3047070ac. Ecart reel mesure entre le 05 et la vente : 0 s (883 fois) ou 1 s (7 fois), jamais plus, sur capitale et capitale_propre",
+      "suite": "Corrige : fenetre ramenee a 1 s ; le 05 reste un pas a sa seconde, la vente part de la fin du 05 a la plus tardive des deux secondes ; appariement en ordre fixe (distance, seconde, identifiant) ; 2 000 chaines aleatoires avec deconditionnements a 0 ou 1 s sans fausse rupture ; test-chaine 24/24"
+    },
+    {
+      "point": "Deconditionnement : un 05 independant a 1 s d'une vente avec les memes quantites reste indiscernable",
+      "avis": "Limite du controle",
+      "reconfirmation": "Aucun lien en base entre le 05 et la vente",
+      "suite": "Suspecte, non corrige"
+    },
+    {
+      "point": "sens-neuf.js : une seule des cinq regles de vente suffisait ; un type a sens fixe present mais non attendu pouvait perdre sa regle ; bilan ECHEC sans FAIL accepte",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 8/11",
+      "suite": "Corrige : les cinq regles de vente exigees, sens exige pour chaque type present en base, verdict du bilan coherent ; 11/11 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
     }
   ],
   "tests_adaptes": [

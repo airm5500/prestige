@@ -67,6 +67,19 @@ ok('Deconditionnement automatique a cheval, 02 ecrit la seconde d\'avant : aucun
 const tropLoin = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(6, '02', 10, 17, 3)];
 ok('05 et 02 a plus de 3 secondes l\'un de l\'autre : rupture vue', ruptures(tropLoin).length >= 1);
 
+/* temoins Codex du 07/12 (5e passage). Ecart reel mesure entre le 05 et la vente d'un deconditionnement automatique,
+   sur capitale et capitale_propre : 0 s (883 fois) ou 1 s (7 fois), jamais plus. */
+const amb05a = m(2, '05', 10, 20, 10), amb05b = m(4, '05', 10, 20, 10);
+const ambReste = [m(1, '01', 0, 10), m(3, '02', 10, 17, 3), m(3, '07', 17, 10, 7)];
+ok('Deux 05 a egale distance de la vente, 05 anterieur lu en premier : aucune rupture', ruptures([amb05a, amb05b].concat(ambReste)).length === 0, JSON.stringify(ruptures([amb05a, amb05b].concat(ambReste))));
+ok('Deux 05 a egale distance de la vente, 05 posterieur lu en premier : aucune rupture (resultat independant de l\'ordre)', ruptures([amb05b, amb05a].concat(ambReste)).length === 0, JSON.stringify(ruptures([amb05b, amb05a].concat(ambReste))));
+const masque = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(5, '12', 10, 17, 3)];
+ok('05 independant a 3 s d\'une vente en depot au debut faux : rupture vue (au-dela de l\'ecart reel de 1 s)', ruptures(masque).length === 1, JSON.stringify(ruptures(masque)));
+const intercale = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(3, '07', 20, 19, 1), m(3, '08', 19, 20, 1), m(3, '02', 10, 17, 3)];
+ok('Deconditionnement lie, aller-retour 20 > 19 > 20 avant la vente, une seconde plus tard : aucune rupture', ruptures(intercale).length === 0, JSON.stringify(ruptures(intercale)));
+const intercaleAvant = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(2, '07', 20, 19, 1), m(2, '08', 19, 20, 1), m(3, '02', 10, 17, 3), m(4, '02', 17, 15, 2)];
+ok('Deconditionnement lie, aller-retour dans la seconde du 05 : aucune rupture', ruptures(intercaleAvant).length === 0, JSON.stringify(ruptures(intercaleAvant)));
+
 /* coherence : chaines tirees au hasard */
 let graine = 20261207;
 const alea = () => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; };
@@ -126,6 +139,39 @@ for (let k = 0; k < 2000; k++) {
 }
 ok('2 000 chaines denses (jusqu\'a ' + plusDense + ' mouvements dans une seconde, ordre melange) : aucune fausse rupture', densesFaux === 0, densesFaux + ' ; ' + exDenses.join(' | '));
 ok('2 000 chaines denses avec un debut fausse : la rupture est toujours vue', densesManques === 0, densesManques);
+
+/* deconditionnements automatiques tires au hasard (05 puis vente a 0 ou 1 s, debut de la vente releve avant
+   l'ouverture), meles a des mouvements ordinaires et lus dans un ordre melange : aucune fausse rupture ; un debut
+   fausse de 1000 : rupture vue */
+let decFaux = 0, decManques = 0, nbDec = 0;
+const exDec = [];
+for (let k = 0; k < 2000; k++) {
+  const ms = [];
+  let stock = entre(0, 10), t = 0;
+  for (let i = entre(3, 12); i > 0; i--) {
+    if (alea() < 0.5) { t++; }
+    if (alea() < 0.3) {
+      const n = entre(5, 20), q = entre(1, 4);
+      ms.push({ f: 'K' + k, e: '1', t: String(t).padStart(6, '0'), type: '05', q: n, debut: stock, fin: stock + n, id: ++id });
+      if (alea() < 0.3) { t++; }
+      ms.push({ f: 'K' + k, e: '1', t: String(t).padStart(6, '0'), type: alea() < 0.8 ? '02' : '12', q, debut: stock, fin: stock + n - q, id: ++id });
+      stock += n - q; nbDec++;
+    } else {
+      const [type, s] = TYPES[entre(0, TYPES.length - 1)];
+      const q = s < 0 ? Math.min(stock, entre(1, 5)) : entre(1, 5);
+      ms.push({ f: 'K' + k, e: '1', t: String(t).padStart(6, '0'), type, q, debut: stock, fin: stock + s * q, id: ++id });
+      stock += s * q;
+    }
+  }
+  if (ruptures(ms.slice().sort(() => alea() - 0.5)).length) { decFaux++; if (exDec.length < 2) { exDec.push(JSON.stringify(ms.map((x) => x.t.slice(-2) + ':' + x.type + ' ' + x.debut + '>' + x.fin))); } }
+  if (ms.length > 1) {
+    const i = entre(1, ms.length - 1);
+    const fausse = ms.map((x, j) => (j >= i ? { ...x, debut: x.debut + 1000, fin: x.fin + 1000 } : x));
+    if (!ruptures(fausse.slice().sort(() => alea() - 0.5)).length) { decManques++; }
+  }
+}
+ok('2 000 chaines avec ' + nbDec + ' deconditionnements automatiques (0 ou 1 s), ordre melange : aucune fausse rupture', decFaux === 0, decFaux + ' ; ' + exDec.join(' | '));
+ok('Les memes avec un debut fausse : la rupture est toujours vue', decManques === 0, decManques);
 
 /* exactitude : sur 5 000 secondes de 1 a 7 pas tires au hasard (niveaux 0 a 4, continus ou non, depart impose ou
    libre), les fins possibles de la regle = celles de la recherche exhaustive de tous les ordres */

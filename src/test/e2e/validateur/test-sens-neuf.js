@@ -25,10 +25,15 @@ const temoin = (nom, lignes, code) => {
   return f;
 };
 const jouer = (script, types, options) => { const vu = []; verifierSens((n, c, d) => vu.push({ n, c: !!c, d }), '2026-12-07', ['A'], types || ['02'], script, options); return vu; };
-const regles = (types, ventes) => ['PASS  La periode contient des mouvements de stock a juger', 'PASS  Tous les sens joues par le test sont en base (' + types.join(', ') + ')']
+/* libelles reels d'invariants-base.js ; « present » = types en base (detail de la premiere regle), par defaut ceux joues */
+const VENTES = ['Ventes closes (1) : une et une seule transaction de caisse chacune', 'Ventes closes : montant de la transaction de caisse = prix de la vente',
+  'Ventes closes : prix de la vente = somme de ses lignes', 'Ventes closes : chaque ligne vendue a son mouvement de stock (vente) de la meme quantite',
+  'Ventes closes : somme des reglements = montant paye de la transaction de caisse'];
+const regles = (types, ventes, present) => ['PASS  La periode contient des mouvements de stock a juger  [' + (present || types).map((t) => t + '=1').join(' ') + ']',
+  'PASS  Tous les sens joues par le test sont en base (' + types.join(', ') + ')']
   .concat(types.map((t) => 'PASS  Sens destockage type ' + t + ' : fin = debut - |quantite| sur 1 mouvement(s)'))
   .concat(['PASS  Chaine : le stock de debut de chaque mouvement = le stock de fin du mouvement precedent du meme produit (3 mouvements)'])
-  .concat(ventes ? ['PASS  Ventes closes (1) : une et une seule transaction de caisse chacune'] : [])
+  .concat(ventes ? VENTES.slice(0, ventes === true ? 5 : ventes).map((v) => 'PASS  ' + v) : [])
   .concat(['PASS  Aucun stock negatif parmi les produits mouvementes']);
 const avecBilan = (ls) => ls.concat(['', ls.length + '/' + ls.length + ' OK']);
 
@@ -47,6 +52,14 @@ try {
   ok('Bilan qui ne compte pas les regles affichees : un echec est transmis', f.some((x) => !x.c), JSON.stringify(f.filter((x) => !x.c)));
   const g = jouer(temoin('sans-ventes', avecBilan(regles(['02'])), 0), ['02'], { ventes: true });
   ok('Ventes demandees sans regle « Ventes closes » : un echec est transmis', g.some((x) => !x.c && /ventes/i.test(x.n + x.d)), JSON.stringify(g.filter((x) => !x.c)));
+  /* temoins Codex du 07/12 (5e passage) */
+  const i = jouer(temoin('ventes-partielles', avecBilan(regles(['02'], 1)), 0), ['02'], { ventes: true });
+  ok('Ventes demandees, une seule des cinq regles de vente : un echec est transmis', i.some((x) => !x.c && /ventes/i.test(x.n + x.d)), JSON.stringify(i.filter((x) => !x.c)));
+  const j = jouer(temoin('type-present-sans-regle', avecBilan(regles(['12'], true, ['01', '12'])), 0), ['12'], { ventes: true });
+  ok('Type 01 en base, non attendu et sans sa regle de sens : un echec est transmis', j.some((x) => !x.c && /01/.test(x.n + x.d)), JSON.stringify(j.filter((x) => !x.c)));
+  const k2 = regles(['02'], true);
+  const kk = jouer(temoin('bilan-echec-sans-fail', k2.concat(['', k2.length + '/' + k2.length + ' ECHEC']), 0), ['02'], { ventes: true });
+  ok('Bilan « ECHEC » sans aucun FAIL, code 0 : un echec est transmis', kk.some((x) => !x.c), JSON.stringify(kk.filter((x) => !x.c)));
   const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
   ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {

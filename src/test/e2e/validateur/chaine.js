@@ -7,16 +7,17 @@
  * mouvements 10 -> 11 et 10 -> 12 de la meme seconde, et ne jugeait pas la premiere seconde).
  *
  * Exception documentee (invariants-base.js) : une vente (02 ou 12) avec deconditionnement automatique ecrit dans la meme
- * seconde un 05 (debut d -> d + n) et un 02 dont le debut est releve AVANT l'ouverture (debut d, fin d + n - q). Les
- * deux ensemble font passer le stock de d a la fin du 02 : ils comptent comme un seul pas d -> fin du 02.
+ * seconde (ou a une seconde d'ecart) un 05 (debut d -> d + n) et un 02 dont le debut est releve AVANT l'ouverture
+ * (debut d, fin d + n - q) : la vente est jugee depuis d + n (voir pasFusionnes).
  *
  * Entree : mouvements { f (article), e (emplacement), t (seconde), type, q (quantite), debut, fin, id }, dans n'importe
  * quel ordre.
  * Sortie : liste des ruptures { f, e, t, attendu (fins possibles), mouvements }.
  */
-/* ecart admis entre le 05 et le 02/12 d'un deconditionnement automatique (meme fenetre que le controle arithmetique
-   d'invariants-base.js) */
-const FENETRE_DECOND = 3;
+/* ecart admis entre le 05 et le 02/12 d'un deconditionnement automatique : ecart reel mesure le 07/12 sur capitale et
+   capitale_propre, 0 s (883 fois) ou 1 s (7 fois), jamais plus (retour Codex : a 3 s, un 05 independant masquait une
+   rupture) */
+const FENETRE_DECOND = 1;
 
 function ordres(pas, departs) {
   /* fins possibles d'une chaine qui utilise tous les pas une fois, en partant d'un des departs (null = depart libre).
@@ -56,26 +57,30 @@ function ordres(pas, departs) {
 
 function secondes(t) { return /^\d+$/.test(t) ? Number(t) : Date.parse(String(t).replace(' ', 'T') + 'Z') / 1000; }
 
-/* un article et un emplacement : 02/12 + 05 de deconditionnement automatique fusionnes en un seul pas, place a la
-   premiere des deux secondes (ils peuvent etre ecrits a cheval sur deux secondes : retour Codex du 07/12) */
+/* un article et un emplacement : la vente (02/12) d'un deconditionnement automatique a son debut releve AVANT
+   l'ouverture ; son vrai depart est la fin du 05 (debut + details ouverts). Le 05 reste un pas a sa seconde ; la vente
+   devient un pas (debut + n) -> fin, a la plus tardive des deux secondes (le 05 est ecrit avant ou dans la meme seconde).
+   Retour Codex du 07/12 (5e passage) : un pas fusionne place a la premiere seconde cassait les mouvements intercales ;
+   l'appariement dependait de l'ordre de lecture a distance egale (ordre fixe ici : distance, seconde, identifiant). */
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function pasFusionnes(ms) {
-  const reste = new Set(ms);
-  const pas = [];
-  const ventes = ms.filter((m) => m.type === '02' || m.type === '12').sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
+  const libre05 = new Set(ms.filter((x) => x.type === '05'));
+  const corrige = new Map();
+  const ventes = ms.filter((m) => m.type === '02' || m.type === '12').sort((a, b) => cmp(a.t, b.t) || cmp(String(a.id), String(b.id)));
   for (const v of ventes) {
-    /* fin du 02 = debut + details ouverts (fin - debut du 05) - quantite vendue : 02 releve avant l'ouverture */
+    /* fin du 02 = debut + details ouverts (fin - debut du 05) - quantite vendue */
     const sv = secondes(v.t);
-    const d = ms.filter((x) => reste.has(x) && x.type === '05' && x.debut === v.debut && v.fin === v.debut + (x.fin - x.debut) - Math.abs(v.q)
+    const d = [...libre05].filter((x) => x.debut === v.debut && v.fin === v.debut + (x.fin - x.debut) - Math.abs(v.q)
       && Math.abs(secondes(x.t) - sv) <= FENETRE_DECOND)
-      .sort((a, b) => Math.abs(secondes(a.t) - sv) - Math.abs(secondes(b.t) - sv))[0];
-    if (d) {
-      reste.delete(d);
-      reste.delete(v);
-      pas.push({ f: v.f, e: v.e, t: d.t < v.t ? d.t : v.t, debut: v.debut, fin: v.fin, ids: [d.id, v.id], libelle: d.type + '+' + v.type + ' ' + v.debut + '>' + v.fin });
-    }
+      .sort((a, b) => (Math.abs(secondes(a.t) - sv) - Math.abs(secondes(b.t) - sv)) || cmp(a.t, b.t) || cmp(String(a.id), String(b.id)))[0];
+    if (d) { libre05.delete(d); corrige.set(v, d); }
   }
-  for (const m of reste) { pas.push({ f: m.f, e: m.e, t: m.t, debut: m.debut, fin: m.fin, ids: [m.id], libelle: m.type + ' ' + m.debut + '>' + m.fin }); }
-  return pas;
+  return ms.map((m) => {
+    const d = corrige.get(m);
+    if (!d) { return { f: m.f, e: m.e, t: m.t, debut: m.debut, fin: m.fin, ids: [m.id], libelle: m.type + ' ' + m.debut + '>' + m.fin }; }
+    const debut = m.debut + (d.fin - d.debut);
+    return { f: m.f, e: m.e, t: d.t > m.t ? d.t : m.t, debut, fin: m.fin, ids: [m.id], libelle: m.type + ' ' + m.debut + '>' + m.fin + ' (apres ouverture du 05 : ' + debut + '>' + m.fin + ')' };
+  });
 }
 
 function ruptures(mouvements) {
