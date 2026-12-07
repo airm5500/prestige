@@ -124,6 +124,13 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
                                 change: function (field) {
 //                                    var int_NUMBER_AVAILABLE = (Ext.getCmp('int_NUMBER_AVAILABLE').getValue());
                                     Me.DisplayQuantity(field.getValue(), int_NUMBERDETAIL);
+                                    /* un refus affiche s'efface des que le nombre est corrige */
+                                    var w = field.up('window');
+                                    /* seulement si le nombre differe de celui envoye : ExtJS peut emettre « change »
+                                       en differe, apres la reponse, sans que l'utilisateur ait rien corrige */
+                                    if (w && !w.operationFaite && String(field.getValue()) !== String(w.valeurEnvoyee)) {
+                                        Me.afficherMessage(null);
+                                    }
                                 }
 
 
@@ -133,6 +140,14 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
                         int_QUANTITY,
                         int_NUMBER
                     ]
+                }, {
+                    /* option a (decision du 06/12) : reussite ou refus s'affichent ici, jamais dans une boite de message */
+                    xtype: 'displayfield',
+                    id: 'decoMessage',
+                    hidden: true,
+                    hideLabel: true,
+                    fieldStyle: 'font-weight:bold;white-space:normal;',
+                    margin: '4 0 0 0'
                 }
             ]
         });
@@ -171,7 +186,7 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
             modal: true,
             title: this.getTitre(),
             width: 500,
-            height: 300,
+            height: 340,
             minWidth: 300,
             minHeight: 200,
             layout: 'fit',
@@ -188,6 +203,21 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
                 }]
         });
 
+    },
+    /* option a (06/12) : message de la fenetre ; texte null = masque. Le texte serveur est echappe. */
+    afficherMessage: function (texte, reussi) {
+        var m = Ext.getCmp('decoMessage');
+        if (!m || m.isDestroyed) {
+            return;
+        }
+        if (!texte) {
+            m.setValue('');
+            m.hide();
+            return;
+        }
+        m.setFieldStyle('font-weight:bold;white-space:normal;color:' + (reussi ? '#1b7a2f' : '#c0392b') + ';');
+        m.setValue(Ext.String.htmlEncode(texte));
+        m.show();
     },
     DisplayQuantity: function (nombre, qteDetail) {
         //   alert(nombre * qteDetail);
@@ -226,6 +256,18 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
     },
     onbtnsave: function (button) {
         const win = button.up('window');
+        /* Lot 5 (05/12/2026), D4 : un seul envoi a la fois, et une cle par fenetre : un double clic ou une relance ne
+           deconditionne qu'une fois (le serveur rend l'operation deja faite). */
+        if (win.envoiEnCours || win.operationFaite) {
+            return;
+        }
+        win.envoiEnCours = true;
+        win.valeurEnvoyee = Ext.getCmp('int_NUMBER_AVAILABLE').getValue();
+        Me.afficherMessage(null);
+        button.disable();
+        if (!win.cleOperation) {
+            win.cleOperation = 'deco-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+        }
 
         testextjs.app.getController('App').ShowWaitingProcess();
 
@@ -235,19 +277,30 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
             url: '../api/v1/decondition/deconditionner',
             params: Ext.JSON.encode({
                 'produitId': ref,
-                'quantity': Ext.getCmp('int_NUMBER_AVAILABLE').getValue()
+                'quantity': Ext.getCmp('int_NUMBER_AVAILABLE').getValue(),
+                'cle': win.cleOperation
             }),
             success: function (response, options) {
                 testextjs.app.getController('App').StopWaitingProcess();
-                /* validateur du 06/12 (D3, D5) : un refus (0 boite, stock insuffisant) etait annonce comme un succes ;
-                   la fenetre reste ouverte pour corriger le nombre de boites */
-                const result = Ext.JSON.decode(response.responseText || '{}', true) || {};
-                if (result.success === false) {
-                    Ext.MessageBox.alert('Déconditionnement refusé', Ext.String.htmlEncode(result.msg || 'L\'opération a échoué.'));
+                win.envoiEnCours = false;
+                /* D1, D2 : un refus porte sa cause, il n'est plus annonce comme un succes */
+                var rep = Ext.JSON.decode(response.responseText || '{}', true) || {};
+                /* option a (06/12) : reponse dans la fenetre, jamais dans une boite de message */
+                if (rep.success !== true) {
+                    button.enable();
+                    Me.afficherMessage(rep.msg || "L'opération a échoué : rien n'a été déconditionné.", false);
                     return;
                 }
-                 win.close();
-                Ext.MessageBox.alert('Message', 'Le produit a été détaillé');
+                /* operation faite : la fenetre reste ouverte avec son resultat ; « Enregistrer » ne la refait pas */
+                win.operationFaite = true;
+                Ext.getCmp('int_NUMBER_AVAILABLE').setReadOnly(true);
+                Me.afficherMessage('Le produit a été détaillé : ' + rep.boites + ' boîte(s) → +' + rep.unites + ' unité(s).', true);
+                var annuler = win.query('button').filter(function (b) {
+                    return b.text === 'Annuler';
+                })[0];
+                if (annuler) {
+                    annuler.setText('Fermer');
+                }
                 if (type === "famillemanager") {
                     Me_Workflow = Oview;
                     Me_Workflow.onRechClick();
@@ -260,7 +313,9 @@ Ext.define('testextjs.view.configmanagement.famille.action.doDecondition', {
             },
             failure: function (response, options) {
                 testextjs.app.getController('App').StopWaitingProcess();
-                Ext.Msg.alert("Message", "L'opération a échoué " + response.status);
+                win.envoiEnCours = false;
+                button.enable();
+                Me.afficherMessage("L'opération a échoué (" + response.status + ") : rien n'a été déconditionné.", false);
             }
 
         });

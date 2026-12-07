@@ -3508,6 +3508,10 @@ public class ProduitServiceImpl implements ProduitService {
         famille.setLgGROSSISTEID(grossiste);
         famille.setIntCIP(codeCip);
         updateProduitCommon(famille, creationProduit);
+        /* 07/12, decision de l'utilisateur : une fiche detail porte PAT = PAF, quelle que soit sa voie de creation */
+        if (famille.getBoolDECONDITIONNE() != null && famille.getBoolDECONDITIONNE() == 1) {
+            famille.setIntPAT(famille.getIntPAF());
+        }
 
         em.persist(famille);
         createFamilleGrossiste(famille);
@@ -3821,18 +3825,84 @@ public class ProduitServiceImpl implements ProduitService {
     }
 
     @Override
-    public JSONObject createProduitDetail(CreationProduitDTO creationProduit) {
-        TFamille familleParent = em.find(TFamille.class, creationProduit.getLgFamilleId());
+    public JSONObject createProduitDetail(CreationProduitDTO creationProduit, TUser user, boolean peutModifierPaf) {
+        TFamille familleParent = StringUtils.isEmpty(creationProduit.getLgFamilleId()) ? null
+                : em.find(TFamille.class, creationProduit.getLgFamilleId());
         JSONObject json = new JSONObject();
-        if (familleParent.getBoolDECONDITIONNE() == 1) {
-            return json.put("message", "Désolé! Cet article n'est pas autorisé à être déconditionné").put("success",
-                    false);
+        String refus = refusCreationDetail(creationProduit, familleParent);
+        if (refus == null) {
+            refus = refusAppelDirect(creationProduit, familleParent, user, peutModifierPaf);
         }
-        if (familleParent.getBoolDECONDITIONNEEXIST() == 1) {
-            return json.put("message", "Désolé! Une version décondition de ce produit existe déjà").put("success",
-                    false);
+        if (refus != null) {
+            // gestion des details, lot 2 : l'ecran lit « errors » (il affichait « undefined »)
+            return json.put("message", refus).put("errors", refus).put("success", false);
+        }
+        creerFicheDetail(creationProduit, familleParent, null);
+        return json.put("success", true);
 
+    }
+
+    /**
+     * Gestion des details, lot 2 (04/12/2026) : controles serveur de la creation individuelle d'un detail. Contenance
+     * de 2 a 5 000 (decision du 04/12, Q10) ; le code « CIP + D » ne doit etre porte par aucun autre produit (fiche non
+     * supprimee ou code grossiste actif).
+     */
+    private String refusCreationDetail(CreationProduitDTO creationProduit, TFamille familleParent) {
+        if (familleParent == null) {
+            return "Article introuvable : le détail ne peut pas être créé.";
         }
+        if (Short.valueOf((short) 1).equals(familleParent.getBoolDECONDITIONNE())) {
+            return "Désolé! Cet article n'est pas autorisé à être déconditionné";
+        }
+        if (Short.valueOf((short) 1).equals(familleParent.getBoolDECONDITIONNEEXIST())) {
+            return "Désolé! Une version décondition de ce produit existe déjà";
+        }
+        String contenance = rest.service.impl.details.CalculPrixDetail
+                .refusContenance(creationProduit.getIntQteDetail());
+        if (contenance != null) {
+            return contenance;
+        }
+        if (StringUtils.isBlank(creationProduit.getIntCip())) {
+            return "CIP de l'article manquant : le détail ne peut pas être créé.";
+        }
+        String cipDetail = creationProduit.getIntCip().trim()
+                + rest.service.impl.details.ControleLigneDetail.SUFFIXE_CIP;
+        if (cipDetail.length() > rest.service.impl.details.ControleLigneDetail.CIP_MAX) {
+            return "CIP de l'article trop long pour lui ajouter « D ».";
+        }
+        if (cipDetailPris(cipDetail)) {
+            return "Le code " + cipDetail + " est déjà utilisé par un autre produit.";
+        }
+        return null;
+    }
+
+    /** Defaut n° 4 (Codex 06/12) : regles de {@code ControleCreationDetail}, que seul l'ecran appliquait. */
+    private static String refusAppelDirect(CreationProduitDTO c, TFamille familleParent, TUser user,
+            boolean peutModifierPaf) {
+        return rest.service.impl.details.ControleCreationDetail.refus(
+                user == null || user.getLgEMPLACEMENTID() == null ? null
+                        : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID(),
+                c.getIntPrice(), c.getIntPaf(), familleParent.getIntPAF(), c.getIntQteDetail(), peutModifierPaf);
+    }
+
+    /** Vrai si le code est porte par une fiche non supprimee ou par un code grossiste actif. */
+    private boolean cipDetailPris(String cip) {
+        return !em.createNativeQuery("SELECT 1 FROM t_famille f WHERE f.int_CIP = ?1 AND f.str_STATUT <> 'delete' "
+                + "UNION ALL SELECT 1 FROM t_famille_grossiste g WHERE g.str_CODE_ARTICLE = ?1 "
+                + "AND g.str_STATUT = 'enable' LIMIT 1").setParameter(1, cip).getResultList().isEmpty();
+    }
+
+    /**
+     * Ecriture d'une fiche detail, commune a la creation individuelle et a la creation en serie (gestion des details,
+     * lot 2) : fiche (CIP + « D », nom + « DET »), boite marquee et contenance, code grossiste, stock a 0 sur
+     * l'emplacement de l'utilisateur, types de stock, notification et journal. Aucun mouvement de stock. Les controles
+     * sont a la charge de l'appelant.
+     *
+     * @param seuilDetail
+     *            seuil de suggestion detail de la nouvelle fiche (null : valeur par defaut de la colonne, 0)
+     */
+    @Override
+    public TFamille creerFicheDetail(CreationProduitDTO creationProduit, TFamille familleParent, Integer seuilDetail) {
         TFamille famille = new TFamille(IdGenerator.getComplexId());
         famille.setBoolDECONDITIONNE(Short.valueOf("1"));
         familleParent.setBoolDECONDITIONNEEXIST(Short.valueOf("1"));
@@ -3844,6 +3914,14 @@ public class ProduitServiceImpl implements ProduitService {
         famille.setIntCIP(creationProduit.getIntCip() + "D");
         famille.setIntNUMBERDETAIL(1);
         intProduitDetailCommon(creationProduit, famille, familleParent);
+        /*
+         * 07/12, decision de l'utilisateur : PAF et PAT ne sont pas independants. A la creation du detail, le PAT est
+         * celui du detail (egal a son PAF), jamais le PAT recu : l'ecran individuel envoyait le PAF de la boite.
+         */
+        famille.setIntPAT(famille.getIntPAF());
+        if (seuilDetail != null) {
+            famille.setIntSEUILDETAIL(seuilDetail); // le seuil est porte par la fiche detail (lot 1)
+        }
         em.merge(familleParent);
         em.persist(famille);
         createFamilleGrossiste(famille);
@@ -3854,8 +3932,7 @@ public class ProduitServiceImpl implements ProduitService {
         }
         buildNotificationCreationProduit(famille, TypeNotification.AJOUT_DE_DETAIL_PRODUIT,
                 TypeLog.AJOUT_DE_DETAIL_PRODUIT);
-        return json.put("success", true);
-
+        return famille;
     }
 
     @Override

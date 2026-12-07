@@ -71,6 +71,9 @@ class ModificationFicheCoherenceTest {
         MUTATIONS.add(new Mutation("Code géo", (f, r) -> f.setStrCODEGEOARTICLE(mot(r))));
         MUTATIONS.add(new Mutation("Colisage", (f, r) -> f.setIntCOLISAGE(entier(r))));
         MUTATIONS.add(new Mutation("Quantité détail", (f, r) -> f.setIntNUMBERDETAIL(entier(r))));
+        // gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement de la fiche detail
+        MUTATIONS.add(
+                new Mutation(rest.service.impl.details.SeuilDetail.LIBELLE, (f, r) -> f.setIntSEUILDETAIL(entier(r))));
         MUTATIONS.add(new Mutation("Seuil de réapprovisionnement", (f, r) -> f.setIntSEUILMIN(entier(r))));
         MUTATIONS.add(new Mutation("Réserve", (f, r) -> f.setBoolRESERVE(booleen(r))));
         MUTATIONS.add(new Mutation("Seuil de réserve", (f, r) -> f.setIntSEUILRESERVE(entier(r))));
@@ -144,6 +147,31 @@ class ModificationFicheCoherenceTest {
         }
         // jeux varies : des modifications tracees et des enregistrements sans changement
         assertTrue(traces > 2_000 && sansChangement > 800, traces + " / " + sansChangement);
+    }
+
+    /**
+     * Gestion des details, lot 1 (04/12) : le seuil de suggestion detail est trace dans l'historique de la fiche. Une
+     * fiche jamais renseignee (NULL) et un seuil a 0 s'affichent pareil : passer de l'un a l'autre ne trace rien.
+     */
+    @Test
+    void seuilSuggestionDetailTrace() {
+        String libelle = rest.service.impl.details.SeuilDetail.LIBELLE;
+        assertTrue(ModificationFiche.libelles().contains(libelle), "champ suivi");
+        TFamille f = new TFamille();
+        Map<String, String> avant = ModificationFiche.photo(f);
+        f.setIntSEUILDETAIL(0);
+        assertTrue(ModificationFiche.ecarts(avant, ModificationFiche.photo(f)).isEmpty(), "NULL puis 0 : rien");
+        f.setIntSEUILDETAIL(20);
+        List<ModificationBl.Champ> e = ModificationFiche.ecarts(avant, ModificationFiche.photo(f));
+        assertEquals(1, e.size());
+        assertEquals(libelle, e.get(0).libelle);
+        assertEquals("0 — Suggestion désactivée", e.get(0).avant);
+        assertEquals("20", e.get(0).apres);
+        Map<String, String> a20 = ModificationFiche.photo(f);
+        f.setIntSEUILDETAIL(0);
+        e = ModificationFiche.ecarts(a20, ModificationFiche.photo(f));
+        assertEquals("20", e.get(0).avant);
+        assertEquals("0 — Suggestion désactivée", e.get(0).apres);
     }
 
     @Test

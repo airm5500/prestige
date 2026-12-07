@@ -130,7 +130,7 @@ Ext.define('testextjs.view.produits.DetailsManager', {
         var storeProduits = new Ext.data.Store({
             fields: ['cipPP', 'nomPP', 'cipPD', 'nomPD', 'familleIdPP', 'familleIdPD',
                 {name: 'stockPP', type: 'int'}, {name: 'contenance', type: 'int'}, {name: 'stockPD', type: 'int'},
-                {name: 'detailDesactive', type: 'boolean'}],
+                {name: 'detailDesactive', type: 'boolean'}, {name: 'seuilPD', type: 'int'}],
             pageSize: 50,
             autoLoad: false,
             proxy: {
@@ -205,7 +205,17 @@ Ext.define('testextjs.view.produits.DetailsManager', {
                                 }
                                 return Ext.String.htmlEncode(v || '');
                             }},
-                        {header: 'Stock Détail', dataIndex: 'stockPD', width: 90, align: 'center', renderer: entier}
+                        {header: 'Stock Détail', dataIndex: 'stockPD', width: 90, align: 'center', renderer: entier},
+                        /* Gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement du detail,
+                           en unites de detail ; 0 : suggestion desactivee. Saisi dans « Modifier » de la fiche detail. */
+                        {header: 'Seuil sugg. détail', dataIndex: 'seuilPD', width: 110, align: 'center',
+                            tooltip: 'Seuil de suggestion de déconditionnement, en unités de détail (0 : désactivée)',
+                            renderer: function (v, meta, record) {
+                                if (!record.get('cipPD')) {
+                                    return '';
+                                }
+                                return v ? entier(v) : '<span style="color:#888;font-style:italic;">0 — désactivée</span>';
+                            }}
                     ],
                     bbar: {
                         xtype: 'pagingtoolbar',
@@ -219,10 +229,23 @@ Ext.define('testextjs.view.produits.DetailsManager', {
 
         Ext.apply(me, {
             // L'ordre des onglets suit l'ecran de reference ; la liste est active a l'ouverture.
-            items: [ongletHistorique, ongletListe],
+            /* lot 4 (05/12) : « Suggestion détail » pour tous ; « Créateur massif » s'insere avant, selon le droit */
+            items: [ongletHistorique, ongletListe, Ext.create('testextjs.view.produits.SuggestionDetail')],
             activeTab: 1
         });
         me.callParent(arguments);
+        /* Gestion des details, lot 3 (05/12) : onglet « Créateur massif », ajoute seulement si le serveur confirme le
+           droit P_DETAIL_CREER_SERIE (decision du 04/12, Q7) ; sans le droit, l'onglet n'existe pas et l'API refuse. */
+        Ext.Ajax.request({
+            url: '../api/v1/details/createur/autorisation',
+            method: 'GET',
+            success: function (rep) {
+                var j = Ext.JSON.decode(rep.responseText, true);
+                if (j && j.authorize === true && !me.isDestroyed && !me.down('#ongletCreateur')) {
+                    me.insert(2, Ext.create('testextjs.view.produits.CreateurMassifDetail'));
+                }
+            }
+        });
     },
 
     /** Filtres de l'onglet liste, tels qu'affiches : la meme source sert l'ecran, le PDF, l'Excel et l'inventaire. */

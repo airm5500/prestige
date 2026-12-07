@@ -66,7 +66,9 @@ var FA_ACTIONS = {
         icon: 'resources/images/icons/fam/connect.png',
         classe: 'fa-action-detail',
         visible: function (rec) {
-            return rec.get('bool_DECONDITIONNE_EXIST') == "0" && rec.get('lg_EMPLACEMENT_ID') == "1";
+            // gestion des details (05/12) : un produit detail n'a jamais de detail (un seul niveau)
+            return String(rec.get('bool_DECONDITIONNE')) !== "1"
+                && rec.get('bool_DECONDITIONNE_EXIST') == "0" && rec.get('lg_EMPLACEMENT_ID') == "1";
         },
         lancer: function (grid, rowIndex) {
             Me_Workflow.onCreateDeconditionClick(grid, rowIndex);

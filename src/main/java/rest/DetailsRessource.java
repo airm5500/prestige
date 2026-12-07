@@ -55,6 +55,14 @@ public class DetailsRessource {
     private ReportUtil reportUtil;
     @EJB
     private ReportExcelExportService reportExcelExportService;
+    @EJB
+    private rest.service.impl.details.CreateurMassifDetail createurMassif;
+    @EJB
+    private rest.service.impl.details.SuggestionDetail suggestionDetail;
+    @EJB
+    private rest.service.impl.details.DeconditionnementSuggestion deconditionnementSuggestion;
+    @EJB
+    private rest.service.DeconditionService deconditionService;
 
     private TUser utilisateur() {
         return (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
@@ -83,6 +91,8 @@ public class DetailsRessource {
                     .put("stockPP", l.getStockPP()).put("cipPD", l.getCipPD()).put("nomPD", l.getNomPD())
                     .put("contenance", l.getContenance()).put("stockPD", l.getStockPD())
                     .put("detailDesactive", l.isDetailDesactive())
+                    // gestion des details, lot 1 (04/12) : seuil de suggestion detail
+                    .put("seuilPD", l.getSeuilPD())
                     // Identifiants internes : ils servent de cle au cochage, qui doit survivre au
                     // changement de page. Le CIP ne suffirait pas, il peut manquer.
                     .put("familleIdPP", StringUtils.defaultString(l.getFamilleIdPP()))
@@ -336,5 +346,149 @@ public class DetailsRessource {
         }
         sb.append(sb.length() > 0 ? " — " : "").append(nb).append(" mouvement(s)");
         return sb.toString();
+    }
+
+    /*
+     * Gestion des details, lot 2 (04/12/2026) : creation des fiches detail en serie (onglet « Créateur massif »). Droit
+     * P_DETAIL_CREER_SERIE verifie par le serveur sur chaque route ; sans session : 401, sans droit : 403.
+     */
+
+    /**
+     * Gestion des details, lot 4 (05/12/2026) : onglet « Suggestion détail », lecture seule, sur l'emplacement de
+     * l'utilisateur. filtre = suggestions (defaut) ou anomalies. Aucun droit propre (decision du 04/12, Q7) : etre
+     * connecte suffit, comme pour le reste du menu.
+     */
+    @GET
+    @Path("suggestions")
+    public Response suggestions(@QueryParam("filtre") String filtre, @QueryParam("rech") String rech,
+            @DefaultValue("0") @QueryParam("start") int start, @DefaultValue("25") @QueryParam("limit") int limit) {
+        TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Veuillez vous connecter").toString())
+                    .build();
+        }
+        return Response.ok().entity(suggestionDetail.page(u, filtre, rech, start, limit).toString()).build();
+    }
+
+    /**
+     * Gestion des details, lot 5 (05/12/2026) : deconditionner une ligne de l'onglet « Suggestion détail » ({cle,
+     * detailId, boites, stockBoiteVu, stockDetailVu}). Reponse : {success, msg, stocks avant et apres} ; un refus porte
+     * sa cause ; la meme cle rend l'operation deja faite (rejoue = true). Aucun droit propre (Q7).
+     */
+    @POST
+    @Path("suggestions/deconditionner")
+    public Response deconditionnerSuggestion(String corps) {
+        TUser u = Droits.utilisateur(servletRequest);
+        if (u == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("msg", "Veuillez vous connecter").toString())
+                    .build();
+        }
+        JSONObject o = lireCorps(corps);
+        if (o == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        String cle = o.optString("cle", null);
+        JSONObject r;
+        try {
+            r = deconditionnementSuggestion.deconditionner(u, cle, o.optString("detailId", null),
+                    rest.service.impl.details.CreateurMassifDetail.entier(o, "boites"),
+                    rest.service.impl.details.CreateurMassifDetail.entier(o, "stockBoiteVu"),
+                    rest.service.impl.details.CreateurMassifDetail.entier(o, "stockDetailVu"));
+        } catch (rest.service.impl.details.DeconditionnementRefuse e) {
+            JSONObject deja = deconditionService.operation(cle, u, o.optString("detailId", null));
+            r = deja != null ? deja.put("rejoue", true)
+                    : new JSONObject().put("success", false).put("msg", e.getMessage());
+        } catch (Exception e) {
+            JSONObject deja = deconditionService.operation(cle, u, o.optString("detailId", null));
+            if (deja != null) {
+                r = deja.put("rejoue", true);
+            } else {
+                java.util.logging.Logger.getLogger(DetailsRessource.class.getName()).log(java.util.logging.Level.SEVERE,
+                        "deconditionnement depuis les suggestions", e);
+                r = new JSONObject().put("success", false).put("msg",
+                        "L'opération a échoué : rien n'a été déconditionné. Réessayez.");
+            }
+        }
+        return Response.ok().entity(r.toString()).build();
+    }
+
+    /** L'onglet n'est affiche qu'avec le droit. */
+    @GET
+    @Path("createur/autorisation")
+    public Response createurAutorisation() {
+        return Response.ok()
+                .entity(new JSONObject()
+                        .put("authorize",
+                                Droits.a(servletRequest, rest.service.impl.details.CreateurMassifDetail.PRIVILEGE))
+                        .toString())
+                .build();
+    }
+
+    /**
+     * Controle du panier ({lignes:[{boiteId, contenance, prixVente, seuil, pafBoiteVu, prixBoiteVu}]}) : rien n'est
+     * ecrit.
+     */
+    @POST
+    @Path("createur/controle")
+    public Response createurControle(String corps) {
+        Response refus = refusCreateur();
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject o = lireCorps(corps);
+        if (o == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        return Response.ok().entity(
+                createurMassif.controler(Droits.utilisateur(servletRequest), o.optJSONArray("lignes")).toString())
+                .build();
+    }
+
+    /** Creation du lot ({cle, lignes}) : tout ou rien ; la meme cle rend le meme lot. */
+    @POST
+    @Path("createur/creer")
+    public Response createurCreer(String corps) {
+        Response refus = refusCreateur();
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject o = lireCorps(corps);
+        if (o == null) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Requête illisible.").toString()).build();
+        }
+        return Response.ok()
+                .entity(createurMassif
+                        .creer(Droits.utilisateur(servletRequest), o.optString("cle", null), o.optJSONArray("lignes"))
+                        .toString())
+                .build();
+    }
+
+    /** Relecture d'un lot (cree, refuse ou en echec) depuis l'historique. */
+    @GET
+    @Path("createur/lot/{cle}")
+    public Response createurLot(@javax.ws.rs.PathParam("cle") String cle) {
+        Response refus = refusCreateur();
+        if (refus != null) {
+            return refus;
+        }
+        return Response.ok().entity(createurMassif.lot(cle, Droits.utilisateur(servletRequest)).toString()).build();
+    }
+
+    private Response refusCreateur() {
+        return Droits.refus(servletRequest, rest.service.impl.details.CreateurMassifDetail.LIBELLE_DROIT,
+                rest.service.impl.details.CreateurMassifDetail.PRIVILEGE);
+    }
+
+    private static JSONObject lireCorps(String corps) {
+        try {
+            return corps == null || corps.trim().isEmpty() ? null : new JSONObject(corps);
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 }

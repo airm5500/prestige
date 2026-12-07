@@ -58,12 +58,33 @@ public class DeconditionRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
+        return Response.ok().entity(executer(deconditionService, params, tu).toString()).build();
+    }
+
+    /**
+     * Gestion des details, lot 5 : resultat en JSON ({success, msg, stocks avant et apres}). D1, D2 : un refus est
+     * rendu avec sa cause, plus jamais une reponse vide prise pour un succes. D4 : un echec avec une cle deja
+     * enregistree (double clic ou relance concurrente) rend l'operation faite par l'autre envoi. Partage avec l'onglet
+     * « Suggestion détail ».
+     */
+    public static JSONObject executer(DeconditionService service, DeconditionnementParamsDTO params, TUser tu) {
         try {
-            deconditionService.deconditionner(params, tu);
-        } catch (rest.service.exception.DeconditionnementRefuseException e) {
-            /* validateur du 06/12 (D3, D5) : le motif du refus remonte a l'ecran */
-            return Response.ok().entity(ResultFactory.getFailResult(e.getMessage())).build();
+            return service.deconditionner(params, tu);
+        } catch (rest.service.impl.details.DeconditionnementRefuse e) {
+            JSONObject deja = service.operation(params.getCle(), tu, params.getProduitId());
+            if (deja != null) {
+                return deja.put("rejoue", true);
+            }
+            return new JSONObject().put("success", false).put("msg", e.getMessage());
+        } catch (Exception e) {
+            JSONObject deja = service.operation(params.getCle(), tu, params.getProduitId());
+            if (deja != null) {
+                return deja.put("rejoue", true);
+            }
+            java.util.logging.Logger.getLogger(DeconditionRessource.class.getName()).log(java.util.logging.Level.SEVERE,
+                    "deconditionnement", e);
+            return new JSONObject().put("success", false).put("msg",
+                    "L'opération a échoué : rien n'a été déconditionné. Réessayez.");
         }
-        return Response.ok().entity(ResultFactory.getSuccessResultMsg("Le produit a été détaillé")).build();
     }
 }

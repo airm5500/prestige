@@ -1,0 +1,37 @@
+PASS  Préparation : le droit P_DETAIL_CREER_SERIE est donné au profil Administrateur (migration V8.2.2)  [651c4a74-efc5-11f1-97e4-88aeddbb5c67|651b1a61-efc5-11f1-97e4-88aeddbb5c67]
+PASS  1. Sans session : 401  [401]
+PASS  1. Sans le droit : onglet non autorisé, 403 sur contrôle, création et relecture  [false / 403 / 403 / 403]
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-creation-serie-0412\2026-12-06_02h45m34s
+PASS  1. Droit remis au profil à l'identique
+PASS  1. Rien écrit sans le droit  [{"details":0,"grossiste":100,"stock":70,"typeStock":71,"journal":0,"notification":0,"mouvements":1055}]
+PASS  1. Avec le droit : onglet autorisé  [{"authorize":true,"http":200}]
+PASS  1. Panier vide refusé  [Le panier est vide.]
+PASS  1. Panier de 201 lignes refusé  [Au plus 200 lignes par création (201 dans le panier).]
+PASS  2. Contrôle : 12 lignes, 8 bloquées  [{"msg":"8 ligne(s) bloquée(s) sur 12.","lignes":[{"cipDetail":"0000012D","prixPropose":3700,"boiteId":"14424100409623858998","seuil":0,"seuilDemande":null,"libelle":"Prêt","prixSaisi":false,"detailId":null,"nomBoite":"MANIX SKYN VIBES","pafDetail":2500,"message":"","etat":"PRET","prixFinal":3700,"ci]
+PASS  2. État de chaque ligne  [PRET,PRET,PRET,PRET,DOUBLON,CONTENANCE_INVALIDE,PRIX_INVALIDE,SEUIL_INVALIDE,PRIX_SOURCE_CHANGE,BOITE_INTROUVABLE,DEJA_DETAIL,EXISTANT]
+PASS  2. Chaque ligne bloquée porte un message, aucune valeur à écrire  []
+PASS  2. Prix recalculés indépendamment (partie entière, 5 F supérieurs, théorique à 4 décimales), CIP et nom  [[{"cipDetail":"0000012D","prixPropose":3700,"boiteId":"14424100409623858998","seuil":0,"seuilDemande":null,"libelle":"Prêt","prixSaisi":false,"detailId":null,"nomBoite":"MANIX SKYN VIBES","pafDetail":2500,"message":"","etat":"PRET","prixFinal":3700,"cipBoite":"0000012","alerteMultipleDeCinq":false,"prixTheorique":"3700.0000","contenance":10,"pafBoite":25000,"prixBoite":37000,"rang":1,"nomDetail":"MANIX SKYN VIBES DET"},{"cipDetail":"0000013D","prixPropose":6000,"boiteId":"14424101282439555477","]
+PASS  2. Prix saisi 6003 : alerte « multiple de 5 », ligne prête
+PASS  2. Contrôle : rien écrit
+PASS  3. Création refusée  [refuse 8 ligne(s) bloquée(s) : aucune fiche n'a été créée.]
+PASS  3. Lignes prêtes « Non créée », bloquées par la ligne 5 (première bloquée)  [NON_CREE:Non créée : le lot est bloqué par la ligne 5. | NON_CREE:Non créée : le lot est bloqué par la ligne 5. | NON_CREE:Non créée : le lot est bloqué par la ligne 5. | NON_CREE:Non créée : le lot est bloqué par la ligne 5.]
+PASS  3. Causes des lignes bloquées gardées
+PASS  3. Rien écrit (fiches, codes, stocks, traces, boîtes)
+PASS  3. Historique relu = réponse (statut, état et message de chaque ligne)  [{"lot":42,"msg":"8 ligne(s) bloquée(s) : aucune fiche n'a été créée.","date":"2026-12-06 02:45:37.0","emplacement":"1","lignes":[{"cipDetail":"0000012D","prixPropose":3700,"boiteId":"14424100409623858998","seuil":0,"libelle":"Non créé","detailId":null,"prixSaisi":false,"nomBoite":"MANIX SKYN VIBES",]
+PASS  3. Base : un lot refusé, sans clé de succès, 12 lignes
+PASS  4. Lot créé  [{"lot":43,"msg":"6 fiche(s) détail créée(s).","date":"2026-12-06 02:45:38.0","emplacement":"1","lignes":[{"cipDetail":"0000012D","prixPropose":3700,"boiteId":"14424100409623858998","seuil":0,"libelle":"Créé","detailId":"4538700919006722","prixSaisi":false,"nomBoite":"MANIX SKYN VIBES","pafDetail":2500,"message":"","etat":"CREE","prixFinal":3700,"cipBoite":"0000012","alerteMultipleDeCinq":false,"pr]
+PASS  4. Rapprochement réponse = historique relu = fiche = code grossiste = stock = liste des produits détaillés (6 lignes)  []
+PASS  4. Bilan : 6 fiches, 6 codes, 6 stocks, 6 types de stock, 6 traces, 6 notifications, aucun mouvement de plus  [{"details":6,"grossiste":13,"stock":12,"typeStock":12,"journal":6,"notification":6,"mouvements":38}]
+PASS  4. Les autres boîtes n'ont pas bougé
+PASS  4. Base : lot créé, clé de succès posée, 6 lignes CREE avec leur fiche
+PASS  5. Même clé rejouée : même lot, aucune fiche de plus  [43 / 43 / 6]
+PASS  6. Deux lots concurrents sur les mêmes boîtes : un créé, l'autre refusé (détail existant)  [cree / refuse {"msg":"2 ligne(s) bloquée(s) : aucune fiche n'a été créée.","lignes":[{"cipDetail":"0000099D","prixPropose":null,"boiteId":"14124135647720938228","seuil":null,"seuilDemande":null,"libelle":"Détail déjà existant","prixSaisi":false,"detailId":null,"nomBoite":"POLIDENT CR ADHES PROTECT GENC T/40G","pa]
+PASS  6. Exactement 2 fiches pour ces 2 boîtes  [2]
+PASS  6. Deux appels simultanés de même clé : un seul lot, les mêmes fiches  [cree / cree / 46 / 46]
+PASS  7. Contrôle de 50 lignes sous 3 s (20 ms)  [20 ms, 0 bloquées]
+PASS  7. Création de 50 lignes sous 30 s (1035 ms)  [1035 ms cree 50 fiche(s) détail créée(s).]
+PASS  Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-creation-serie-0412\2026-12-06_02h45m34s
+PASS  Nettoyage : boîtes remises à l'identique, fiches, codes, stocks, traces et lots du test retirés  [{"details":0,"grossiste":100,"stock":70,"typeStock":71,"journal":0,"notification":0,"mouvements":1055}]
+
+33/33 OK

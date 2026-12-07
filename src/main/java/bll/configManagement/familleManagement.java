@@ -676,8 +676,12 @@ public class familleManagement extends bllBase implements Famillemanagerinterfac
                     if (OTFamilleInit.getLgCODETVAID() != null) {
                         lg_CODE_TVA_ID = OTFamilleInit.getLgCODETVAID().getLgCODETVAID();
                     }
+                    /*
+                     * 07/12, decision de l'utilisateur : PAF et PAT ne sont pas independants. Le detail cree porte PAT
+                     * = PAF, comme la creation par l'ecran (create-detail) ; le PAT recu n'est plus ecrit.
+                     */
                     TFamille OTFamilleDeconditionne = this.create(str_NAME, str_DESCRIPTION, int_PRICE, int_PRICE_TIPS,
-                            int_TAUX_MARQUE, int_PAF, int_PAT, int_S, int_T, int_CIP, int_EAN13, lg_GROSSISTE_ID,
+                            int_TAUX_MARQUE, int_PAF, int_PAF, int_S, int_T, int_CIP, int_EAN13, lg_GROSSISTE_ID,
                             lg_FAMILLEARTICLE_ID, lg_CODE_ACTE_ID, lg_CODE_GESTION_ID, str_CODE_REMISE,
                             str_CODE_TAUX_REMBOURSEMENT, lg_ZONE_GEO_ID, 0, 1, lg_FORME_ARTICLE_ID, lg_FABRIQUANT_ID,
                             bool_DECONDITIONNE, lg_TYPEETIQUETTE_ID, lg_REMISE_ID, lg_CODE_TVA_ID, bool_RESERVE,

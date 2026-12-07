@@ -24,6 +24,8 @@ public class ProduitDetailleDTO implements Serializable {
      * porte la mention « Détail désactivé ». Faux quand le detail n'a simplement jamais ete cree.
      */
     private boolean detailDesactive;
+    /** Gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement du detail (0 : desactive). */
+    private long seuilPD;
 
     public String getFamilleIdPP() {
         return familleIdPP;
@@ -111,5 +113,13 @@ public class ProduitDetailleDTO implements Serializable {
             return "Détail désactivé";
         }
         return nomPD;
+    }
+
+    public long getSeuilPD() {
+        return seuilPD;
+    }
+
+    public void setSeuilPD(long seuilPD) {
+        this.seuilPD = seuilPD;
     }
 }

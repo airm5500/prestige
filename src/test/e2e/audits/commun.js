@@ -14,13 +14,26 @@ const BASE = ENV_E2E.BASE;
 const MARQUE = 'ZZAUDIT';
 const res = [];
 /* requete longue (nettoyage d'un millier de ventes) : passee par l'entree standard, la ligne de commande Windows etant
-   limitee a 32 767 caracteres (ENAMETOOLONG) ; les autres gardent -e, comme avant */
+   limitee a 32 767 caracteres (ENAMETOOLONG) ; les autres gardent -e, comme avant.
+   Connexion refusee (ERROR 2002, ports du poste epuises par les appels en rafale, 10048) : rien n'a ete execute, la
+   requete est relancee apres une pause, trois fois au plus ; toute autre erreur remonte telle quelle */
 const SQL_LONG = 8000;
-const sql = (s, args) => (s.length > SQL_LONG
-  ? execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, input: s })
-  : execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+const sql = (s, args) => {
+  for (let essai = 1; ; essai++) {
+    try {
+      return s.length > SQL_LONG
+        ? execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE],
+          { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, input: s })
+        : execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ...(args || []), BASE, '-e', s],
+          { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    } catch (e) {
+      /* Codex 06/12 : seule une connexion refusee avant tout envoi (premiere ligne d'erreur) est relancee ; une erreur
+         survenue en cours de lot, meme si son texte cite « ERROR 2002 », remonte : un lot entame n'est jamais rejoue */
+      if (essai > 3 || !/^ERROR 2002 \(HY000\): Can't connect/.test(String(e.stderr || '').trimStart())) { throw e; }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000 * essai);
+    }
+  }
+};
 const exec = (s) => sql(s);
 const q = (s) => sql(s, ['-sN']).trim();
 const liste = (v) => (v && v.length ? v.map((x) => "'" + x + "'").join(',') : "'-'");
@@ -225,12 +238,13 @@ function nettoyer() {
 }
 
 /* navigateur connecte avec le compte de test ; api() passe par la session de l'ecran */
-async function connecter() {
+/* login : compte a utiliser (par defaut le compte d'essai) ; une seconde session sert aux essais entre utilisateurs */
+async function connecter(login) {
   const b = await ENV_E2E.lancer(chromium);
   const p = await (await b.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
   const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
   await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
-  await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
+  await p.fill('#str_login', login || ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
   await p.waitForURL('**/general/**', { timeout: 40000 });
   await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
   const api = (methode, url, corps, entetes) => p.evaluate(async ([m, u, c, h]) => {

@@ -972,7 +972,8 @@ public class FicheArticleRessource {
             @FormParam("bool_SUGGERABLE") String boolSuggerable, @FormParam("bool_REMISE") String boolRemise,
             @FormParam("int_Q1_SEUIL_REAPPRO") String q1SeuilReappro,
             @FormParam("int_Q2_QTE_REAPPRO") String q2QteReappro,
-            @FormParam("code_EAN_FABRIQUANT") String codeEanFabriquant, @FormParam("str_PSCODE") String psCode) {
+            @FormParam("code_EAN_FABRIQUANT") String codeEanFabriquant, @FormParam("str_PSCODE") String psCode,
+            @FormParam("int_SEUILDETAIL") String seuilDetail) {
         HttpSession hs = servletRequest.getSession();
         TUser sessionUser = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
         if (sessionUser == null) {
@@ -1001,7 +1002,9 @@ public class FicheArticleRessource {
                 util.ControleSaisie.montant("Le prix d'achat tarif", intPat),
                 util.ControleSaisie.montant("Le prix conseillé", intPriceTips),
                 util.ControleSaisie.montant("Le prix CMU", cmuPrice),
-                util.ControleSaisie.montant("Le prix au détail", priceDetail));
+                util.ControleSaisie.montant("Le prix au détail", priceDetail),
+                // gestion des details, lot 1 (04/12) : seuil de suggestion detail, entier de 0 a la borne
+                rest.service.impl.details.SeuilDetail.refus(seuilDetail));
         if (refus != null && ("create".equals(mode) || "update".equals(mode))) {
             return reponseEnregistrement(commonparameter.PROCESS_FAILED, familleId, refus);
         }
@@ -1050,13 +1053,26 @@ public class FicheArticleRessource {
                 return reponseEnregistrement(ofm.getMessage(), ref, ofm.getDetailmessage());
             }
             if ("update".equals(mode)) {
+                /*
+                 * Gestion des details, lot 1 (04/12) : la fenetre n'envoie pas la quantite detail de la fiche d'un
+                 * DETAIL ; elle valait alors 0 et chaque « Enregistrer » remettait la fiche detail a 0 (constate par
+                 * test-seuil-detail-0412). Pour une fiche detail, un champ absent garde la valeur en place.
+                 */
+                String qteDetailRetenue = qteDetail;
+                if (qteDetail == null || qteDetail.trim().isEmpty()) {
+                    dal.TFamille actuelle = odm.getEm().find(dal.TFamille.class, familleId);
+                    if (actuelle != null && actuelle.getBoolDECONDITIONNE() != null
+                            && actuelle.getBoolDECONDITIONNE() == 1 && actuelle.getIntNUMBERDETAIL() != null) {
+                        qteDetailRetenue = String.valueOf(actuelle.getIntNUMBERDETAIL());
+                    }
+                }
                 ofm.setDifferJournalFiche(true); // retours du 23/11 : une trace pour tout l'enregistrement
                 ofm.update(familleId, description, "", "", "", description, entier(intPrice, 0),
                         entier(intPriceTips, 0), entier(tauxMarque, 0), entier(intPaf, 0), entier(intPat, 0),
                         entier(intS, 0), texte(intT, ""), texte(intCip, ""), texte(intEan13, ""),
                         texte(grossisteId, ""), texte(familleArticleId, ""), texte(codeActeId, "0"),
                         texte(codeGestionId, ""), texte(codeRemise, ""), texte(codeTauxRemboursement, "0"),
-                        texte(zoneGeoId, bll.common.Parameter.DEFAUL_ZONE_GEOGRAPHIQUE), entier(qteDetail, 0),
+                        texte(zoneGeoId, bll.common.Parameter.DEFAUL_ZONE_GEOGRAPHIQUE), entier(qteDetailRetenue, 0),
                         entier(priceDetail, 0), texte(typeEtiquetteId, "2"), texte(remiseId, ""), texte(codeTvaId, ""),
                         Boolean.parseBoolean(texte(boolReserve, "false")), entier(seuilReserve, 0),
                         entier(stockReappro, 0), entier(qteReappro, 0), texte(dtPeremtion, ""), texte(gammeId, ""),
@@ -1065,6 +1081,7 @@ public class FicheArticleRessource {
                         entierOuNull(q1SeuilReappro), entierOuNull(q2QteReappro));
                 enregistrerEanFabricant(odm, ofm.getMessage(), familleId, codeEanFabriquant);
                 enregistrerPsCode(odm, ofm.getMessage(), familleId, psCode);
+                enregistrerSeuilDetail(odm, ofm.getMessage(), familleId, seuilDetail);
                 ofm.journaliserFicheDifferee(familleId);
                 return reponseEnregistrement(ofm.getMessage(), familleId, ofm.getDetailmessage());
             }
@@ -1161,6 +1178,29 @@ public class FicheArticleRessource {
         }
         odm.beginTransaction();
         famille.setStrPSCODE(code.isEmpty() ? null : code);
+        odm.closeTransaction();
+        odm.getEm().getEntityManagerFactory().getCache().evict(dal.TFamille.class, familleId);
+    }
+
+    /**
+     * Gestion des details, lot 1 (04/12) : seuil de suggestion de deconditionnement, sur la fiche d'un produit detail
+     * seulement. Ecrit apres la modification reussie et avant la trace differee : le changement figure dans
+     * l'historique de la fiche. Une fiche jamais renseignee (NULL) laissee a 0 n'est pas reecrite (rien a tracer).
+     */
+    private static void enregistrerSeuilDetail(dal.dataManager odm, String resultat, String familleId,
+            String seuilDetail) {
+        Integer seuil = rest.service.impl.details.SeuilDetail.lire(seuilDetail);
+        if (seuil == null || !commonparameter.PROCESS_SUCCESS.equals(resultat) || familleId == null
+                || familleId.isEmpty()) {
+            return;
+        }
+        dal.TFamille famille = odm.getEm().find(dal.TFamille.class, familleId);
+        if (famille == null || famille.getBoolDECONDITIONNE() == null || famille.getBoolDECONDITIONNE() != 1
+                || rest.service.impl.details.SeuilDetail.valeur(famille.getIntSEUILDETAIL()) == seuil) {
+            return;
+        }
+        odm.beginTransaction();
+        famille.setIntSEUILDETAIL(seuil);
         odm.closeTransaction();
         odm.getEm().getEntityManagerFactory().getCache().evict(dal.TFamille.class, familleId);
     }

@@ -150,26 +150,36 @@ public class DeconditionServiceImpl implements DeconditionService {
         try {
             TUser tu = params.getUserId();
             TEmplacement te = tu.getLgEMPLACEMENTID();
-            TFamille oTFamilleChild = getEntityManager().find(TFamille.class, params.getProduitId());
-            TFamille oTFamilleParent = getEntityManager().find(TFamille.class, oTFamilleChild.getLgFAMILLEPARENTID());
+            TFamille oTFamilleChild = params.getProduitId() == null ? null
+                    : getEntityManager().find(TFamille.class, params.getProduitId());
+            TFamille oTFamilleParent = oTFamilleChild == null || oTFamilleChild.getLgFAMILLEPARENTID() == null ? null
+                    : getEntityManager().find(TFamille.class, oTFamilleChild.getLgFAMILLEPARENTID());
+            if (oTFamilleParent == null) {
+                json.put("success", false);
+                json.put("msg", "Boîte introuvable : le lien boîte / détail est rompu.");
+                return json;
+            }
             Integer qtyDetail = oTFamilleParent.getIntNUMBERDETAIL();
             TFamilleStock oTFamilleStockParent = getTProductItemStock(oTFamilleParent.getLgFAMILLEID(),
                     te.getLgEMPLACEMENTID());
             TFamilleStock oTFamilleStockChild = getTProductItemStock(oTFamilleChild.getLgFAMILLEID(),
                     te.getLgEMPLACEMENTID());
-            Integer stockInitDetail = oTFamilleStockChild.getIntNUMBERAVAILABLE();
-            Integer stockInit = oTFamilleStockParent.getIntNUMBERAVAILABLE();
-            Integer stockInitItem = stockInit * qtyDetail;
-            if (params.getQte() > stockInitItem) {
+            Integer stockInitDetail = oTFamilleStockChild == null ? null : oTFamilleStockChild.getIntNUMBERAVAILABLE();
+            Integer stockInit = oTFamilleStockParent == null ? null : oTFamilleStockParent.getIntNUMBERAVAILABLE();
+            /*
+             * Defaut n° 5 (Codex 06/12) : contenance vide, 0 ou 1, quantite nulle ou negative, stock detail negatif
+             * (boites sorties au-dela du stock, ou boucle sans fin si la contenance vaut 0) : refus avant toute
+             * ecriture. Le nombre de boites est celui de l'ancienne boucle, calcule sans boucle.
+             */
+            String refus = rest.service.impl.details.ControleDeconditionnement.refusVente(params.getQte(), qtyDetail,
+                    stockInit, stockInitDetail);
+            if (refus != null) {
                 json.put("success", false);
-                json.put("msg", "L'opération a échoué: Le stock est insuffisant");
+                json.put("msg", refus);
                 return json;
             }
-            Integer x = stockInitDetail + qtyDetail;
-            while (params.getQte() > x) {
-                numberToDecondition++;
-                x += qtyDetail;
-            }
+            numberToDecondition = (int) rest.service.impl.details.ControleDeconditionnement.boitesVente(params.getQte(),
+                    qtyDetail, stockInitDetail);
             oTFamilleStockParent
                     .setIntNUMBERAVAILABLE(oTFamilleStockParent.getIntNUMBERAVAILABLE() - numberToDecondition);
             oTFamilleStockParent.setIntNUMBER(oTFamilleStockParent.getIntNUMBERAVAILABLE());
@@ -206,7 +216,8 @@ public class DeconditionServiceImpl implements DeconditionService {
             Optional<TMouvementSnapshot> mvtparent = findMouvementSnapshotByDay(oTFamilleParent,
                     te.getLgEMPLACEMENTID());
             if (mvtparent.isPresent()) {
-                updateSnapshotMouvementArticle(mvtparent.get(), numberToDecondition);
+                /* defaut n° 2 (Codex 06/12), meme correction que doDeconditionnementStock : la boite SORT */
+                updateSnapshotMouvementArticle(mvtparent.get(), -numberToDecondition);
             } else {
                 createSnapshotMouvementArticle(oTFamilleParent, oTFamilleStockParent.getIntNUMBERAVAILABLE(), stockInit,
                         te);
@@ -254,37 +265,125 @@ public class DeconditionServiceImpl implements DeconditionService {
     }
 
     @Override
-    public void deconditionner(DeconditionnementParamsDTO paramsDTO, TUser user) throws Exception {
-        doDeconditionnementStock(paramsDTO, user);
+    public JSONObject deconditionner(DeconditionnementParamsDTO paramsDTO, TUser user) throws Exception {
+        return doDeconditionnementStock(paramsDTO, user);
     }
 
-    private void doDeconditionnementStock(DeconditionnementParamsDTO params, TUser user) throws Exception {
+    /** Cle d'idempotence : celle des ecrans (UUID), comme le lot de creation en serie. */
+    private static final java.util.regex.Pattern CLE = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{8,64}");
+
+    /**
+     * Stock du produit sur l'emplacement, verrouille jusqu'a la fin de la transaction (SELECT ... FOR UPDATE) : deux
+     * deconditionnements de la meme boite passent l'un apres l'autre, le second lit le stock deja diminue. Toujours la
+     * boite d'abord, puis le detail : pas d'interblocage entre deux deconditionnements. Null si aucun stock.
+     */
+    private TFamilleStock stockVerrouille(String produitId, String empl) {
+        java.util.List<TFamilleStock> l = em.createQuery(
+                "SELECT t FROM TFamilleStock t WHERE t.lgFAMILLEID.lgFAMILLEID = ?1 AND t.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND t.strSTATUT='enable'",
+                TFamilleStock.class).setParameter(1, produitId).setParameter(2, empl)
+                .setLockMode(javax.persistence.LockModeType.PESSIMISTIC_WRITE).setFirstResult(0).setMaxResults(1)
+                .getResultList();
+        if (l.isEmpty()) {
+            return null;
+        }
+        TFamilleStock st = l.get(0);
+        /*
+         * relecture VERROUILLEE (SELECT ... FOR UPDATE) : une relecture simple rendrait l'instantane de la transaction
+         * (REPEATABLE READ), pris avant l'attente du verrou, donc le stock d'avant l'operation concurrente (constate
+         * par le test de concurrence : 23 lu au lieu de 11)
+         */
+        em.refresh(st, javax.persistence.LockModeType.PESSIMISTIC_WRITE);
+        return st;
+    }
+
+    @Override
+    public JSONObject operation(String cle, TUser user, String detailId) {
+        if (cle == null || !CLE.matcher(cle.trim()).matches() || user == null || user.getLgEMPLACEMENTID() == null) {
+            return null;
+        }
+        java.util.List<?> l = em
+                .createNativeQuery("SELECT o.boites AS boites, o.contenance AS contenance, o.unites AS unites,"
+                        + " o.stock_boite_avant AS sba, o.stock_boite_apres AS sbp, o.stock_detail_avant AS sda,"
+                        + " o.stock_detail_apres AS sdp, o.lg_FAMILLE_ID AS did, o.lg_FAMILLE_PARENT_ID AS bid, o.source AS src"
+                        + " FROM t_deconditionnement_operation o WHERE o.cle = ?1 AND o.lg_USER_ID = ?2"
+                        + " AND o.lg_EMPLACEMENT_ID = ?3 AND (?4 IS NULL OR o.lg_FAMILLE_ID = ?4)")
+                .setParameter(1, cle.trim()).setParameter(2, user.getLgUSERID())
+                .setParameter(3, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).setParameter(4, detailId)
+                .getResultList();
+        if (l.isEmpty()) {
+            return null;
+        }
+        Object[] r = (Object[]) l.get(0);
+        return resultat(cle.trim(), (String) r[7], (String) r[8], ((Number) r[0]).intValue(),
+                ((Number) r[1]).intValue(), ((Number) r[3]).intValue(), ((Number) r[4]).intValue(),
+                ((Number) r[5]).intValue(), ((Number) r[6]).intValue()).put("source", r[9]);
+    }
+
+    static JSONObject resultat(String cle, String detailId, String boiteId, int boites, int contenance,
+            int stockBoiteAvant, int stockBoiteApres, int stockDetailAvant, int stockDetailApres) {
+        int unites = boites * contenance;
+        return new JSONObject().put("success", true).put("cle", cle == null ? JSONObject.NULL : cle)
+                .put("detailId", detailId).put("boiteId", boiteId).put("boites", boites).put("contenance", contenance)
+                .put("unites", unites).put("stockBoiteAvant", stockBoiteAvant).put("stockBoiteApres", stockBoiteApres)
+                .put("stockDetailAvant", stockDetailAvant).put("stockDetailApres", stockDetailApres).put("msg",
+                        "Déconditionnement effectué : " + boites + " boîte(s) → +" + unites + " unité(s) ; stock boîte "
+                                + stockBoiteAvant + " → " + stockBoiteApres + ", stock détail " + stockDetailAvant
+                                + " → " + stockDetailApres + ".");
+    }
+
+    private JSONObject doDeconditionnementStock(DeconditionnementParamsDTO params, TUser user) throws Exception {
+        String cle = params.getCle() == null || params.getCle().trim().isEmpty() ? null : params.getCle().trim();
+        if (cle != null) {
+            if (!CLE.matcher(cle).matches()) {
+                throw new rest.service.impl.details.DeconditionnementRefuse("Clé d'opération invalide.");
+            }
+            /* D4 : la meme cle (double clic, relance) rend l'operation deja faite, sans rien ecrire */
+            JSONObject deja = operation(cle, user, params.getProduitId());
+            if (deja != null) {
+                return deja.put("rejoue", true);
+            }
+            /* defaut n° 3 : cle deja prise par une autre operation (autre utilisateur, emplacement ou produit) */
+            if (!em.createNativeQuery("SELECT 1 FROM t_deconditionnement_operation WHERE cle = ?1").setParameter(1, cle)
+                    .getResultList().isEmpty()) {
+                throw new rest.service.impl.details.DeconditionnementRefuse(
+                        "Cette clé d'opération a déjà servi à une autre opération : rien n'a été déconditionné.");
+            }
+        }
         String produitId = params.getProduitId();
         int quantity = params.getQuantity();
         TEmplacement oEmplacement = user.getLgEMPLACEMENTID();
-        /* validateur du 06/12 (D3) : 0 boite ecrivait des mouvements et des lignes a 0 */
-        if (quantity <= 0) {
-            throw new rest.service.exception.DeconditionnementRefuseException(
-                    "Le nombre de boîtes à déconditionner doit être supérieur à 0.");
+        /*
+         * Lot 5 (Q11) : controles avant toute ecriture, sous verrou des deux stocks. D1 : stock insuffisant,
+         * l'operation sortait sans rien dire (reponse vide, l'ecran annoncait un succes) ; D2 : contenance vide, 0 ou 1
+         * (boites sorties sans unite en entree) ; nombre de boites nul ou negatif. Chaque refus porte sa cause.
+         */
+        TFamille oTFamilleChild = produitId == null ? null : em.find(TFamille.class, produitId);
+        String parentId = oTFamilleChild == null ? null : oTFamilleChild.getLgFAMILLEPARENTID();
+        TFamille oTFamilleParent = parentId == null || parentId.isEmpty() ? null : em.find(TFamille.class, parentId);
+        boolean estDetail = oTFamilleChild != null && oTFamilleChild.getBoolDECONDITIONNE() != null
+                && oTFamilleChild.getBoolDECONDITIONNE() == 1;
+        TFamilleStock oTFamilleStockParent = oTFamilleParent == null || !estDetail ? null
+                : stockVerrouille(oTFamilleParent.getLgFAMILLEID(), oEmplacement.getLgEMPLACEMENTID());
+        TFamilleStock oTFamilleStockChild = oTFamilleParent == null || !estDetail ? null
+                : stockVerrouille(oTFamilleChild.getLgFAMILLEID(), oEmplacement.getLgEMPLACEMENTID());
+        if (oTFamilleParent != null) {
+            em.refresh(oTFamilleParent);
         }
+        rest.service.impl.details.ControleDeconditionnement.Donnees controle = new rest.service.impl.details.ControleDeconditionnement.Donnees(
+                quantity, oTFamilleChild != null, estDetail, oTFamilleParent != null,
+                oTFamilleParent == null ? null : oTFamilleParent.getIntNUMBERDETAIL(),
+                oTFamilleStockParent == null ? null : oTFamilleStockParent.getIntNUMBERAVAILABLE(),
+                oTFamilleStockChild == null ? null : oTFamilleStockChild.getIntNUMBERAVAILABLE());
+        String refus = rest.service.impl.details.ControleDeconditionnement.refus(controle);
+        if (refus != null) {
+            throw new rest.service.impl.details.DeconditionnementRefuse(refus);
+        }
+        Integer qtyDetail = oTFamilleParent.getIntNUMBERDETAIL();
+        Integer stockInitDetail = oTFamilleStockChild.getIntNUMBERAVAILABLE();
+        Integer stockInit = oTFamilleStockParent.getIntNUMBERAVAILABLE();
+        TDeconditionnement p;
+        TDeconditionnement child;
         try {
-
-            TFamille oTFamilleChild = em.find(TFamille.class, produitId);
-            TFamille oTFamilleParent = em.find(TFamille.class, oTFamilleChild.getLgFAMILLEPARENTID());
-            Integer qtyDetail = oTFamilleParent.getIntNUMBERDETAIL();
-            TFamilleStock oTFamilleStockParent = getTProductItemStock(oTFamilleParent.getLgFAMILLEID(),
-                    oEmplacement.getLgEMPLACEMENTID());
-            if (oTFamilleStockParent.getIntNUMBERAVAILABLE() < quantity) {
-                /* validateur du 06/12 (D5) : sortie silencieuse, l'ecran annoncait un succes */
-                throw new rest.service.exception.DeconditionnementRefuseException(
-                        "Stock insuffisant : " + oTFamilleStockParent.getIntNUMBERAVAILABLE() + " boîte(s) en stock, "
-                                + quantity + " à déconditionner.");
-            }
-
-            TFamilleStock oTFamilleStockChild = getTProductItemStock(oTFamilleChild.getLgFAMILLEID(),
-                    oEmplacement.getLgEMPLACEMENTID());
-            Integer stockInitDetail = oTFamilleStockChild.getIntNUMBERAVAILABLE();
-            Integer stockInit = oTFamilleStockParent.getIntNUMBERAVAILABLE();
 
             oTFamilleStockParent.setIntNUMBERAVAILABLE(oTFamilleStockParent.getIntNUMBERAVAILABLE() - quantity);
             oTFamilleStockParent.setIntNUMBER(oTFamilleStockParent.getIntNUMBERAVAILABLE());
@@ -296,13 +395,15 @@ public class DeconditionServiceImpl implements DeconditionService {
             oTFamilleStockChild.setDtUPDATED(new Date());
             em.merge(oTFamilleStockParent);
             em.merge(oTFamilleStockChild);
-            TDeconditionnement p = createDecondtionne(oTFamilleParent, quantity, user);
-            TDeconditionnement child = createDecondtionne(oTFamilleChild, (quantity * qtyDetail), user);
+            p = createDecondtionne(oTFamilleParent, quantity, user);
+            child = createDecondtionne(oTFamilleChild, (quantity * qtyDetail), user);
             mouvementProduitService.saveMvtProduit(p.getLgDECONDITIONNEMENTID(), Constant.DECONDTIONNEMENT_NEGATIF,
                     oTFamilleParent, user, oEmplacement, quantity, stockInit, stockInit - quantity, 0);
             /*
-             * validateur du 06/12 (D1, D2, D6, R5) : le mouvement du detail portait le nombre de boites, pas le nombre
-             * de details entres en stock (le chemin de la vente passait deja la bonne quantite)
+             * D3 (decision du 05/12, option 2) : le mouvement du detail porte les unites entrees (boites x contenance),
+             * comme le deconditionnement automatique a la vente ; il portait le nombre de boites, et le suivi des
+             * mouvements affichait alors une entree qui ne valait pas la variation du stock. Les mouvements deja ecrits
+             * ne changent pas.
              */
             mouvementProduitService.saveMvtProduit(child.getLgDECONDITIONNEMENTID(), Constant.DECONDTIONNEMENT_POSITIF,
                     oTFamilleChild, user, oEmplacement, quantity * qtyDetail, stockInitDetail,
@@ -342,17 +443,25 @@ public class DeconditionServiceImpl implements DeconditionService {
             createNotification(desc, TypeNotification.DECONDITIONNEMENT, user, donnee,
                     oTFamilleParent.getLgFAMILLEID());
 
-            try {
-                TMouvement mouvement = findByDay(oTFamilleChild, oEmplacement.getLgEMPLACEMENTID()).get();
-                updateTMouvement(mouvement, (quantity * qtyDetail));
-                mouvement = findByDay(oTFamilleParent, oEmplacement.getLgEMPLACEMENTID()).get();
-                updateTMouvement(mouvement, quantity);
-            } catch (Exception e) {
+            /*
+             * Cumuls du jour, detail et boite traites chacun a part, comme deconditionnementVente (defaut n° 1 releve
+             * par Codex le 06/12, present depuis 2024) : un seul try pour les deux mettait a jour la ligne du detail,
+             * echouait sur la boite sans ligne du jour, puis recreait les DEUX lignes ; l'entree du detail etait
+             * comptee deux fois, et une boite deja suivie recevait une seconde ligne.
+             */
+            Optional<TMouvement> mvtDetail = findByDay(oTFamilleChild, oEmplacement.getLgEMPLACEMENTID());
+            if (mvtDetail.isPresent()) {
+                updateTMouvement(mvtDetail.get(), (quantity * qtyDetail));
+            } else {
                 createTMouvement(oTFamilleChild, oEmplacement, Constant.ADD, Constant.ACTION_DECONDITIONNEMENT,
                         (quantity * qtyDetail), user);
+            }
+            Optional<TMouvement> mvtBoite = findByDay(oTFamilleParent, oEmplacement.getLgEMPLACEMENTID());
+            if (mvtBoite.isPresent()) {
+                updateTMouvement(mvtBoite.get(), quantity);
+            } else {
                 createTMouvement(oTFamilleParent, oEmplacement, Constant.REMOVE, Constant.ACTION_DECONDITIONNEMENT,
                         quantity, user);
-                LOG.log(Level.INFO, null, e);
             }
             try {
                 TMouvementSnapshot mouvementSnapshot = findMouvementSnapshotByDay(oTFamilleChild,
@@ -366,7 +475,11 @@ public class DeconditionServiceImpl implements DeconditionService {
             try {
                 TMouvementSnapshot mouvementSnapshot = findMouvementSnapshotByDay(oTFamilleParent,
                         oEmplacement.getLgEMPLACEMENTID()).get();
-                updateSnapshotMouvementArticle(mouvementSnapshot, quantity);
+                /*
+                 * defaut n° 2 (Codex 06/12, present depuis 2024) : les boites SORTENT, le stock du jour de la boite
+                 * baisse (comme une vente, un BL ou un depot : entree +, sortie -) ; il augmentait de la quantite.
+                 */
+                updateSnapshotMouvementArticle(mouvementSnapshot, -quantity);
             } catch (Exception e) {
                 createSnapshotMouvementArticle(oTFamilleParent, oTFamilleStockParent.getIntNUMBERAVAILABLE(), stockInit,
                         oEmplacement);
@@ -378,14 +491,33 @@ public class DeconditionServiceImpl implements DeconditionService {
                 this.suggestionService.makeSuggestionAuto(oTFamilleStockParent, oTFamilleParent);
             }
 
-        } catch (rest.service.exception.DeconditionnementRefuseException e) {
-            throw e;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             throw e;
 
         }
-
+        if (cle != null) {
+            /*
+             * D4 : trace de l'operation, cle unique. Deux envois simultanes de la meme cle : le second attend le verrou
+             * des stocks, puis echoue ici sur la cle (transaction annulee) ; la ressource relit alors l'operation du
+             * premier et la rend.
+             */
+            em.createNativeQuery("INSERT INTO t_deconditionnement_operation (cle, source, lg_FAMILLE_ID,"
+                    + " lg_FAMILLE_PARENT_ID, lg_EMPLACEMENT_ID, lg_USER_ID, boites, contenance, unites,"
+                    + " stock_boite_avant, stock_boite_apres, stock_detail_avant, stock_detail_apres,"
+                    + " lg_DECONDITIONNEMENT_BOITE_ID, lg_DECONDITIONNEMENT_DETAIL_ID, dt_CREATED)"
+                    + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, NOW())")
+                    .setParameter(1, cle).setParameter(2, params.getSource() == null ? "fiche" : params.getSource())
+                    .setParameter(3, oTFamilleChild.getLgFAMILLEID()).setParameter(4, oTFamilleParent.getLgFAMILLEID())
+                    .setParameter(5, oEmplacement.getLgEMPLACEMENTID()).setParameter(6, user.getLgUSERID())
+                    .setParameter(7, quantity).setParameter(8, qtyDetail).setParameter(9, quantity * qtyDetail)
+                    .setParameter(10, stockInit).setParameter(11, stockInit - quantity)
+                    .setParameter(12, stockInitDetail).setParameter(13, stockInitDetail + quantity * qtyDetail)
+                    .setParameter(14, p.getLgDECONDITIONNEMENTID()).setParameter(15, child.getLgDECONDITIONNEMENTID())
+                    .executeUpdate();
+        }
+        return resultat(cle, oTFamilleChild.getLgFAMILLEID(), oTFamilleParent.getLgFAMILLEID(), quantity, qtyDetail,
+                stockInit, stockInit - quantity, stockInitDetail, stockInitDetail + quantity * qtyDetail);
     }
 
     private void createNotification(String msg, TypeNotification typeNotification, TUser user,

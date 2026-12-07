@@ -1,0 +1,38 @@
+PASS  Préparation : droit P_DETAIL_CREER_SERIE au profil Administrateur
+PASS  1. Sans le droit : pas d'onglet « Créateur massif »  [Historique des déconditionnements / Liste des Produits détaillés / Suggestion détail]
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-createur-massif-0512\2026-12-06_02h45m49s
+PASS  1. Droit remis au profil à l'identique
+PASS  2. Avec le droit : onglet « Créateur massif » présent (1460 ms, plafond 8 s)  [1460]
+PASS  3. Ajout par la désignation : 1 ligne, contenance 1 « à corriger », curseur dans la contenance, contenu sélectionné  [{"lignes":[{"boiteId":"14424100409623858998","cip":"0000012","contenance":1,"pafDetail":null,"prixVente":null,"prixManuel":false,"nouveauCalcul":null,"seuil":0,"etat":"","libelle":"Contenance à corriger","detailId":""}],"edition":{"rang":0,"champ":"contenance","valeur":"1","toutSelectionne":true,"focus":true},"message":"0000012 MANIX SKYN VIBES ajouté : saisissez sa contenance.","bouton":"Créer le]
+PASS  3. 10 + Entrée : prix d'achat détail 2500, prix proposé 3700, curseur dans le prix de vente  [{"boiteId":"14424100409623858998","cip":"0000012","contenance":10,"pafDetail":2500,"prixVente":3700,"prixManuel":false,"nouveauCalcul":null,"seuil":0,"etat":"","libelle":"À contrôler","detailId":""} {"rang":0,"champ":"prixVente","valeur":"3700","toutSelectionne":true,"focus":true}]
+PASS  3. Entrée sur la dernière ligne : rien n'est créé ni contrôlé  [{"controle":0,"creer":0} Dernière ligne : vérifiez le panier puis cliquez « Créer les fiches détail ».]
+PASS  4. Même boîte une seconde fois : grisée « Déjà dans le panier », pas d'ajout  [0000012 MANIX SKYN VIBES : Déjà dans le panier.]
+PASS  4. Produit détail : grisé avec sa raison, pas d'ajout  [[{"cip":"0000542D","raison":"Produit détail : pas de détail de détail"}]]
+PASS  4. Boîte qui a déjà son détail : grisée avec sa raison, pas d'ajout  [[{"cip":"0000542","raison":"A déjà un détail (actif ou désactivé)"},{"cip":"0000542D","raison":"Produit détail : pas de détail de détail"}]]
+PASS  5. 30 lignes au panier, contenances saisies  [10,9,16,23,30,37,44,51,58,5,12,19,26,33,40,47,54,61,8,15,22,29,36,43,50,57,4,11,18,1]
+PASS  5. Prix saisi à la main ligne 4 : gardé, marqué manuel  [{"boiteId":"14432026323630888798","cip":"0000028","contenance":23,"pafDetail":754,"prixVente":1143,"prixManuel":true,"nouveauCalcul":null,"seuil":0,"etat":"","libelle":"À contrôler","detailId":""}]
+PASS  5. Ajout par CIP + Entrée sans passer par la grille, ajout aux flèches + Entrée par la désignation
+PASS  5. Aucun contrôle ni création pendant la saisie  [{"controle":0,"creer":0}]
+PASS  6. Entrée : contenance ligne 6 -> prix ligne 6 -> contenance ligne 7  [[{"rang":5,"champ":"prixVente","valeur":"1460","toutSelectionne":true,"focus":true},{"rang":6,"champ":"contenance","valeur":"44","toutSelectionne":true,"focus":true}]]
+PASS  7. Contenance changée après un prix manuel : prix gardé, « nouveau calcul : 6555 F » affiché  [✎ ⚠ 1.143prix manuel, nouveau calcul : 6.555 F {"boiteId":"14432026323630888798","cip":"0000028","contenance":4,"pafDetail":4340,"prixVente":1143,"prixManuel":true,"nouveauCalcul":6555,"seuil":0,"etat":"","libelle":"À contrôler","detailId":""}]
+PASS  7. « Appliquer » : prix = nouveau calcul, marque retirée  [{"boiteId":"14432026323630888798","cip":"0000028","contenance":4,"pafDetail":4340,"prixVente":6555,"prixManuel":false,"nouveauCalcul":null,"seuil":0,"etat":"","libelle":"À contrôler","detailId":""}]
+PASS  8. Seuil 20 saisi au clic ligne 3 ; les autres à 0 « désactivée »  [0,0,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+PASS  9. Contenance 1 : rien envoyé au serveur  [{"controle":0,"creer":0}]
+PASS  9. Message avec le CIP et la désignation de la ligne en cause  [Aucune fiche créée : contenance à corriger pour 0000331 CB 12 WHITE BAIN BCH FL/250ML (Contenance à corriger)]
+PASS  9. Curseur sur la contenance à corriger, saisies gardées  [{"rang":29,"champ":"contenance","valeur":"1","toutSelectionne":true,"focus":true}]
+PASS  10. Dernière cellule prise sans Entrée (contenance 6)  [{"boiteId":"16327113659939583083","cip":"0000331","contenance":6,"pafDetail":1136,"prixVente":2065,"prixManuel":false,"nouveauCalcul":null,"seuil":0,"etat":"PRET","libelle":"Prêt","detailId":""}]
+PASS  10. Contrôle (302 ms, plafond 5 s), puis « Créer 30 fiches ? » dans le bouton, aucune fenêtre  [Créer 30 fiches ? 30 ligne(s) prête(s). Cliquez de nouveau le bouton pour confirmer.]
+PASS  10. Toutes les lignes « Prêt » avec le prix du serveur  [PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET,PRET]
+PASS  10. Double clic : une seule création (863 ms, plafond 20 s)  [{"controle":1,"creer":1} 30 fiche(s) détail créée(s). Elles apparaissent dans « Liste des Produits détaillés ».]
+PASS  10. Toutes les lignes « Créé : CIP détail »  [Créé : 0000012D | Créé : 0000013D | Créé : 0000014D | Créé : 0000028D | Créé : 0000046D | Créé : 0000088D | Créé : 0000097D | Créé : 0000098D | Créé : 0000099D | Créé : 0000104D | Créé : 0000105D | Créé : 0000108D | Créé : 0000123D | Créé : 0000124D | Créé : 0000125D | Créé : 0000127D | Créé : 0000134D | Créé : 0000135D | Créé : 0000148D | Créé : 0000194D | Créé : 0000199D | Créé : 0000200D | Créé : 0000201D | Créé : 0000211D | Créé : 0000216D | Créé : 0000227D | Créé : 0000296D | Créé : 0000299]
+PASS  11. Rapprochement écran = fiche détail = boîte = historique du lot (30 lignes)  []
+PASS  11. Rapprochement écran = liste des produits (recherche de fiche) : PA, PV, détail, stock 0  []
+PASS  11. Bilan : 30 fiches, 30 codes grossiste, 30 stocks à 0, aucun mouvement de plus  [30]
+PASS  11. Un seul lot créé
+PASS  11. Boîtes hors panier inchangées
+PASS  12. 1280×600 : bouton « Créer » visible, panier qui défile, dernière ligne atteinte  [{"bouton":true,"defile":true,"derniere":true,"hauteurPanier":164}]
+PASS  Aucune erreur JavaScript  []
+Videos et captures : D:\projet\p3\prestige-gestion-details\captures\test-createur-massif-0512\2026-12-06_02h45m49s
+PASS  Nettoyage : boîtes remises à l'identique, fiches, codes, stocks, traces et lots du test retirés
+
+34/34 OK

@@ -21,5 +21,16 @@ public interface DeconditionService {
 
     JSONObject deconditionnementVente(SalesParams params) throws JSONException;
 
-    void deconditionner(DeconditionnementParamsDTO paramsDTO, TUser user) throws Exception;
+    /**
+     * Deconditionnement de boites en detail, sur l'emplacement de l'utilisateur. Refus en clair
+     * ({@code DeconditionnementRefuse}) ; avec une cle deja connue, rend l'operation enregistree sans rien ecrire.
+     */
+    JSONObject deconditionner(DeconditionnementParamsDTO paramsDTO, TUser user) throws Exception;
+
+    /**
+     * Deconditionnement deja fait avec cette cle par CET utilisateur, sur son emplacement et (si detailId n'est pas
+     * null) pour ce detail, relu en base ; null sinon (defaut n° 3, Codex 06/12 : la cle seule rendait l'operation, et
+     * ses stocks, a toute session qui la presentait).
+     */
+    JSONObject operation(String cle, TUser user, String detailId);
 }
