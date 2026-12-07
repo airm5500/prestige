@@ -96,6 +96,15 @@ try {
   const rf = avecBilan(regles(['12'], true)).map((l) => l.replace('sur 1 mouvement(s)', 'pour 9 mouvement(s)').replace(/\((\d+) mouvements\)/, '(9 mouvements controles)'));
   const c3 = jouer(temoin('comptes-format-inattendu', rf, 0), ['12'], { ventes: true });
   ok('Comptes de sens et de chaine a un format inattendu : un echec est transmis', c3.some((x) => !x.c && /inventaire|compte|format/i.test(x.n + x.d)), JSON.stringify(c3.filter((x) => !x.c)));
+  /* temoins Codex du 07/12 (10e passage) : texte ajoute apres un compte de sens, seconde ligne de chaine */
+  const rt = avecBilan(regles(['12'], true)).map((l) => l.replace('sur 1 mouvement(s)', 'sur 1 mouvement(s) et 9 autres non controles'));
+  const c4 = jouer(temoin('texte-apres-compte', rt, 0), ['12'], { ventes: true });
+  ok('Texte ajoute apres le compte de sens : un echec est transmis', c4.some((x) => !x.c && /inventaire|compte|format/i.test(x.n + x.d)), JSON.stringify(c4.filter((x) => !x.c)));
+  const r2 = regles(['12'], true);
+  const iChaine = r2.findIndex((l) => /Chaine :/.test(l));
+  const deuxChaines = avecBilan(r2.slice(0, iChaine + 1).concat([r2[iChaine].replace('(1 mouvements)', '(7 mouvements)')], r2.slice(iChaine + 1)));
+  const c5 = jouer(temoin('deux-lignes-chaine', deuxChaines, 0), ['12'], { ventes: true });
+  ok('Seconde ligne de chaine a un autre compte : un echec est transmis', c5.some((x) => !x.c && /chaine|inventaire/i.test(x.n + x.d)), JSON.stringify(c5.filter((x) => !x.c)));
   const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
   ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {
