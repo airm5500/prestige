@@ -315,7 +315,7 @@ coupure du 06/12 à 21:54 (onduleur, ou autre circuit).
 | Signature du 04/12 | Le 07/12 | Lecture |
 |---|---|---|
 | Arrêts du soir de CAISSE2 (« arrêt forcé ») | **persiste** (#2, #29) | même usage |
-| `SUPPORT_EMAIL` vide | **persiste**, 5 postes | toujours pas rempli |
+| `SUPPORT_EMAIL` vide | **persiste** : un seul paramètre de la base commune, signalé par chacun des 5 postes à son démarrage | toujours pas rempli (une seule saisie suffit) |
 | Pool de CAISSE5 non réglé | **persiste** (#25) | toujours pas fait |
 | Orange `POL0001` (administration) | **persiste** (#4) | contrat |
 | Orange : SMS aux clients refusés | disparu | aucun envoi refusé ce jour |
