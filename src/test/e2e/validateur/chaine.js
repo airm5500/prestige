@@ -63,24 +63,81 @@ function secondes(t) { return /^\d+$/.test(t) ? Number(t) : Date.parse(String(t)
    Retour Codex du 07/12 (5e passage) : un pas fusionne place a la premiere seconde cassait les mouvements intercales ;
    l'appariement dependait de l'ordre de lecture a distance egale (ordre fixe ici : distance, seconde, identifiant). */
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-function pasFusionnes(ms) {
-  const libre05 = new Set(ms.filter((x) => x.type === '05'));
-  const corrige = new Map();
-  const ventes = ms.filter((m) => m.type === '02' || m.type === '12').sort((a, b) => cmp(a.t, b.t) || cmp(String(a.id), String(b.id)));
+const parId = (a, b) => cmp(a.t, b.t) || cmp(String(a.id), String(b.id));
+
+/* ventes de l'article et, pour chacune, ses 05 compatibles dans la fenetre (du plus proche au plus lointain) */
+function candidats(ms) {
+  const les05 = ms.filter((x) => x.type === '05');
+  const ventes = ms.filter((m) => m.type === '02' || m.type === '12').sort(parId);
+  const cands = new Map();
   for (const v of ventes) {
     /* fin du 02 = debut + details ouverts (fin - debut du 05) - quantite vendue */
     const sv = secondes(v.t);
-    const d = [...libre05].filter((x) => x.debut === v.debut && v.fin === v.debut + (x.fin - x.debut) - Math.abs(v.q)
+    cands.set(v, les05.filter((x) => x.debut === v.debut && v.fin === v.debut + (x.fin - x.debut) - Math.abs(v.q)
       && Math.abs(secondes(x.t) - sv) <= FENETRE_DECOND)
-      .sort((a, b) => (Math.abs(secondes(a.t) - sv) - Math.abs(secondes(b.t) - sv)) || cmp(a.t, b.t) || cmp(String(a.id), String(b.id)))[0];
-    if (d) { libre05.delete(d); corrige.set(v, d); }
+      .sort((a, b) => (Math.abs(secondes(a.t) - sv) - Math.abs(secondes(b.t) - sv)) || parId(a, b)));
   }
+  return { ventes: ventes.filter((v) => cands.get(v).length), cands };
+}
+
+function pasAvec(ms, corrige) {
   return ms.map((m) => {
     const d = corrige.get(m);
     if (!d) { return { f: m.f, e: m.e, t: m.t, debut: m.debut, fin: m.fin, ids: [m.id], libelle: m.type + ' ' + m.debut + '>' + m.fin }; }
     const debut = m.debut + (d.fin - d.debut);
     return { f: m.f, e: m.e, t: d.t > m.t ? d.t : m.t, debut, fin: m.fin, ids: [m.id], libelle: m.type + ' ' + m.debut + '>' + m.fin + ' (apres ouverture du 05 : ' + debut + '>' + m.fin + ')' };
   });
+}
+
+/* chaine d'un article deja transforme en pas */
+function rupturesDesPas(liste) {
+  const res = [];
+  const parSeconde = new Map();
+  for (const p of liste) { if (!parSeconde.has(p.t)) { parSeconde.set(p.t, []); } parSeconde.get(p.t).push(p); }
+  let possibles = [null];
+  for (const t of [...parSeconde.keys()].sort()) {
+    const pas = parSeconde.get(t);
+    let fins = ordres(pas, possibles);
+    if (!fins.size) {
+      res.push({ f: pas[0].f, e: pas[0].e, t, attendu: possibles.filter((x) => x !== null), mouvements: pas.map((p) => p.libelle).sort() });
+      /* on repart de ce que la seconde laisse si on la prend sans depart impose ; sinon de toutes les fins de ses pas
+         (retour Codex du 07/12, 6e passage : la derniere fin lue rendait le compte dependant de l'ordre de lecture) */
+      fins = ordres(pas, [null]);
+      if (!fins.size) { fins = new Set(pas.map((p) => p.fin)); }
+    }
+    possibles = [...fins];
+  }
+  return res;
+}
+
+/* appariement des 05 aux ventes : d'abord le plus proche ; s'il laisse une rupture et que des 05 sont disputes,
+   les autres appariements possibles (un 05 par vente au plus, ou aucun) sont essayes et le premier qui donne une
+   chaine continue est retenu (retour Codex du 07/12, 6e passage : deux deconditionnements concurrents). */
+const MAX_ESSAIS = 5000;
+function rupturesArticle(ms) {
+  const { ventes, cands } = candidats(ms);
+  const glouton = new Map();
+  const pris = new Set();
+  for (const v of ventes) { const d = cands.get(v).find((x) => !pris.has(x)); if (d) { pris.add(d); glouton.set(v, d); } }
+  const base = rupturesDesPas(pasAvec(ms, glouton));
+  const dispute = ventes.some((v) => cands.get(v).length > 1) || new Set(ventes.flatMap((v) => cands.get(v))).size < ventes.reduce((n, v) => n + cands.get(v).length, 0);
+  if (!base.length || !dispute) { return base; }
+  let essais = 0;
+  const choix = new Map();
+  const utilises = new Set();
+  const chercher = (i) => {
+    if (essais >= MAX_ESSAIS) { return false; }
+    if (i === ventes.length) { essais++; return rupturesDesPas(pasAvec(ms, choix)).length === 0; }
+    const v = ventes[i];
+    for (const d of cands.get(v)) {
+      if (utilises.has(d)) { continue; }
+      utilises.add(d); choix.set(v, d);
+      if (chercher(i + 1)) { return true; }
+      utilises.delete(d); choix.delete(v);
+    }
+    return chercher(i + 1);
+  };
+  return chercher(0) ? [] : base;
 }
 
 function ruptures(mouvements) {
@@ -91,22 +148,7 @@ function ruptures(mouvements) {
     parArticle.get(k).push(m);
   }
   const res = [];
-  for (const ms of parArticle.values()) {
-    const parSeconde = new Map();
-    for (const p of pasFusionnes(ms)) { if (!parSeconde.has(p.t)) { parSeconde.set(p.t, []); } parSeconde.get(p.t).push(p); }
-    let possibles = [null];
-    for (const t of [...parSeconde.keys()].sort()) {
-      const pas = parSeconde.get(t);
-      let fins = ordres(pas, possibles);
-      if (!fins.size) {
-        res.push({ f: pas[0].f, e: pas[0].e, t, attendu: possibles.filter((x) => x !== null), mouvements: pas.map((p) => p.libelle) });
-        /* on repart de ce que la seconde laisse si on la prend sans depart impose */
-        fins = ordres(pas, [null]);
-        if (!fins.size) { fins = new Set([pas[pas.length - 1].fin]); }
-      }
-      possibles = [...fins];
-    }
-  }
+  for (const ms of parArticle.values()) { res.push(...rupturesArticle(ms)); }
   return res;
 }
 

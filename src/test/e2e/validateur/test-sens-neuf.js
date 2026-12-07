@@ -60,6 +60,19 @@ try {
   const k2 = regles(['02'], true);
   const kk = jouer(temoin('bilan-echec-sans-fail', k2.concat(['', k2.length + '/' + k2.length + ' ECHEC']), 0), ['02'], { ventes: true });
   ok('Bilan « ECHEC » sans aucun FAIL, code 0 : un echec est transmis', kk.some((x) => !x.c), JSON.stringify(kk.filter((x) => !x.c)));
+  /* temoins Codex du 07/12 (6e passage) */
+  const sansDetail = avecBilan(regles(['12'], true)).map((l) => l.replace(/\s+\[[^\]]*\]$/, ''));
+  const l1 = jouer(temoin('detail-absent', sansDetail, 0), ['12'], { ventes: true });
+  ok('Periode annoncee sans le detail des types en base : un echec est transmis', l1.some((x) => !x.c && /detail/i.test(x.n + x.d)), JSON.stringify(l1.filter((x) => !x.c)));
+  const illisible = avecBilan(regles(['12'], true)).map((l) => l.replace(/\[[^\]]*\]$/, '[??]'));
+  const l2 = jouer(temoin('detail-illisible', illisible, 0), ['12'], { ventes: true });
+  ok('Detail des types illisible : un echec est transmis', l2.some((x) => !x.c && /detail/i.test(x.n + x.d)), JSON.stringify(l2.filter((x) => !x.c)));
+  const rg = regles(['12'], true);
+  const avant = rg.slice(0, -1).concat(['', rg.length + '/' + rg.length + ' OK', rg[rg.length - 1]]);
+  const l3 = jouer(temoin('bilan-avant-derniere-regle', avant, 0), ['12'], { ventes: true });
+  ok('Bilan place avant la derniere regle : un echec est transmis', l3.some((x) => !x.c && /bilan/i.test(x.n)), JSON.stringify(l3.filter((x) => !x.c)));
+  const l4 = jouer(temoin('bilan-puis-texte', avecBilan(rg).concat(['verdict ???']), 0), ['12'], { ventes: true });
+  ok('Bilan suivi d\'un texte illisible : un echec est transmis', l4.some((x) => !x.c && /bilan/i.test(x.n)), JSON.stringify(l4.filter((x) => !x.c)));
   const h = jouer(temoin('complet', avecBilan(regles(['02', '12'], true)), 0), ['02', '12'], { ventes: true });
   ok('Sortie complete, code 0 : toutes les assertions vertes, une par regle', h.length === regles(['02', '12'], true).length && h.every((x) => x.c), JSON.stringify(h.filter((x) => !x.c)));
 } finally {

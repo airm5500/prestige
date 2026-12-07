@@ -140,6 +140,14 @@ for (let k = 0; k < 2000; k++) {
 ok('2 000 chaines denses (jusqu\'a ' + plusDense + ' mouvements dans une seconde, ordre melange) : aucune fausse rupture', densesFaux === 0, densesFaux + ' ; ' + exDenses.join(' | '));
 ok('2 000 chaines denses avec un debut fausse : la rupture est toujours vue', densesManques === 0, densesManques);
 
+/* temoins Codex du 07/12 (6e passage) */
+const concurrents = [m(1, '01', 0, 10), m(2, '05', 10, 20, 10), m(3, '02', 10, 17, 3), m(3, '07', 17, 10, 7), m(3, '05', 10, 20, 10), m(4, '12', 10, 18, 2)];
+ok('Deux deconditionnements concurrents (le 02 de la seconde 3 lie au 05 de la seconde 2, le 12 au 05 de la seconde 3) : aucune rupture', ruptures(concurrents).length === 0, JSON.stringify(ruptures(concurrents)));
+ok('Les memes, lus dans l\'ordre inverse : aucune rupture', ruptures(concurrents.slice().reverse()).length === 0);
+const disjoints = [m(1, '01', 0, 1), m(1, '01', 10, 11), m(2, '01', 1, 2)];
+ok('Seconde sans ordre possible (0 > 1 et 10 > 11) puis 1 > 2 : meme nombre de ruptures dans les deux ordres de lecture', ruptures(disjoints).length === ruptures(disjoints.slice().reverse()).length,
+  ruptures(disjoints).length + ' / ' + ruptures(disjoints.slice().reverse()).length);
+
 /* deconditionnements automatiques tires au hasard (05 puis vente a 0 ou 1 s, debut de la vente releve avant
    l'ouverture), meles a des mouvements ordinaires et lus dans un ordre melange : aucune fausse rupture ; un debut
    fausse de 1000 : rupture vue */

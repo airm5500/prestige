@@ -34,7 +34,12 @@ function verifierSens(ok, debut, articles, typesAttendus, script, options) {
   /* retour Codex du 07/12 (4e passage) : un controle qui sort avec le code 0 apres une partie seulement de ses regles
      n'a pas tout prouve. Le bilan final doit compter exactement les regles affichees, et les regles attendues pour ce
      test doivent toutes y etre. */
-  const bilan = lignes.map((l) => /^(\d+)\/(\d+) (OK|ECHEC)\s*$/.exec(l)).filter(Boolean).pop();
+  /* retour Codex du 07/12 (6e passage) : le bilan doit etre unique et la derniere ligne non vide (invariants-base.js
+     l'ecrit en dernier), sinon une sortie tronquee ou suivie d'autre chose passerait */
+  const nonVides = lignes.filter((l) => l.trim());
+  const bilans = nonVides.filter((l) => /^\d+\/\d+\b/.test(l.trim()));
+  const derniere = /^(\d+)\/(\d+) (OK|ECHEC)$/.exec((nonVides[nonVides.length - 1] || '').trim());
+  const bilan = bilans.length === 1 ? derniere : null;
   const nbPass = regles.filter((l) => /^PASS/.test(l)).length;
   /* retour Codex du 07/12 (5e passage) : le verdict du bilan doit aussi suivre les regles (OK sans FAIL, ECHEC avec) */
   const bilanCoherent = bilan && Number(bilan[2]) === regles.length && Number(bilan[1]) === nbPass && (bilan[3] === 'OK') === (nbPass === regles.length);
@@ -46,7 +51,12 @@ function verifierSens(ok, debut, articles, typesAttendus, script, options) {
   /* sens exige pour chaque type attendu, et pour chaque type a sens fixe present en base (detail de la premiere regle :
      « 01=24 02=77 ... ») meme si le test ne l'attendait pas (retour Codex du 07/12, 5e passage) */
   const periode = regles.find((l) => /La periode contient des mouvements/.test(l)) || '';
-  const presents = ((/\[(.*)\]\s*$/.exec(periode) || [])[1] || '').split(/\s+/).map((x) => x.split('=')[0]).filter((x) => /^\d{2}$/.test(x));
+  const detail = ((/\[(.*)\]\s*$/.exec(periode) || [])[1] || '').trim();
+  const presents = detail.split(/\s+/).map((x) => x.split('=')[0]).filter((x) => /^\d{2}$/.test(x));
+  /* retour Codex du 07/12 (6e passage) : une periode annoncee a juger doit donner un detail lisible « 01=24 02=77 » */
+  if (/^PASS/.test(periode) && !/^(\d{2}=\d+)(\s+\d{2}=\d+)*$/.test(detail)) {
+    ok('Sens des mouvements (donnees neuves) : detail des types en base lisible', false, 'detail : ' + (detail || 'absent'));
+  }
   [...new Set((typesAttendus || []).concat(presents))].filter((t) => SENS_FIXE.includes(t)).sort()
     .forEach((t) => attendues.push(['sens du type ' + t, new RegExp('^(PASS|FAIL)\\s+Sens \\S+ type ' + t + ' :')]));
   /* les cinq regles des ventes closes (invariants-base.js), pas une seule */

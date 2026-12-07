@@ -242,6 +242,30 @@
       "avis": "Defaut du test (temoins Codex)",
       "reconfirmation": "Reproduits : test-sens-neuf 8/11",
       "suite": "Corrige : les cinq regles de vente exigees, sens exige pour chaque type present en base, verdict du bilan coherent ; 11/11 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "Passage 6 de Codex (07/12) : test-chaine 24/24 et test-sens-neuf 11/11 reproduits ; mouvements intercales et cinq regles de vente acceptes",
+      "avis": "Concordant",
+      "reconfirmation": "Journaux codex-0712d",
+      "suite": "Aucune"
+    },
+    {
+      "point": "Deux deconditionnements concurrents : l'appariement au plus proche donnait a la premiere vente le 05 de la seconde (fausse rupture) ; compte des ruptures apres une seconde impossible dependant de l'ordre de lecture",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-chaine 24/27",
+      "suite": "Corrige : si l'appariement au plus proche laisse une rupture et que des 05 sont disputes, les autres appariements sont essayes (5 000 au plus) ; reprise apres rupture depuis toutes les fins de la seconde ; 27/27"
+    },
+    {
+      "point": "verifierSens : detail des types absent ou illisible accepte ; bilan place avant la derniere regle ou suivi d'un texte accepte",
+      "avis": "Defaut du test (temoins Codex)",
+      "reconfirmation": "Reproduits : test-sens-neuf 11/15",
+      "suite": "Corrige : detail « 01=24 02=77 » exige quand la periode est annoncee ; bilan unique et derniere ligne ; 15/15 ; module rejoue 74/74, 35/35, 16/16, invariants 9/9"
+    },
+    {
+      "point": "La regle de sens d'invariants-base somme les 05 du produit a +/- 3 s, la chaine apparie un seul 05 du meme emplacement a +/- 1 s",
+      "avis": "Suspecte (coherence)",
+      "reconfirmation": "Exact a la lecture ; aucun test ne montre d'ecart reel ; la chaine reste le controle le plus strict",
+      "suite": "Non corrige"
     }
   ],
   "tests_adaptes": [
