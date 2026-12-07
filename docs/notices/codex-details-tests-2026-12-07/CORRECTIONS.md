@@ -121,3 +121,39 @@ Reconfirmation des points de Codex :
 | J1 : un seul PAF, codes grossistes comparés par prix seulement | Juste sur la forme ; pas de faux code démontré | Remarque |
 
 À signaler : des lignes d'historique datées 15:17:22 restent sur les boîtes 0000108, 0000123 et 0000124. Elles viennent d'un des tests relancés pour la non-régression (série ou créateur massif), pas de ce test. À vérifier.
+
+### Script manuel de correction du PAT des 18 fiches détail (demande de l'utilisateur, 07/12)
+
+- **Scripts** :
+  - correction : `outils/scripts-manuels/correction_pat_detail_2026-12-07.sql` ;
+  - retour arrière : `outils/scripts-manuels/retour_correction_pat_detail_2026-12-07.sql` ;
+  - mode d'emploi : entrée dans `LISEZMOI.md`.
+- **Critère** (strict) : fiche détail active, rattachée à sa boîte, PAT égal au PAF actuel de la boîte et différent de son propre PAF. Correction : PAT = PAF.
+- **Fiches visées sur `laborex_v1_db`** : 18. Toutes portent la signature du défaut, PAT ÷ contenance ≈ PAF à moins de 1 près.
+- **Écart avec mon compte de 22** :
+  - Les 22 étaient tous les détails actifs avec PAT ≠ PAF : les 18, plus 4 autres. Il y a aussi un détail désactivé, 9500232D.
+  - Sur ces 4, 8537521D a été créé le 13/08 avec un PAT de 8208, le PAF de sa boîte à ce moment-là ; ce PAF est passé à 8210 le 30/09. C'est le même défaut, mais le critère strict ne le retient pas : **faux négatif, à décider**.
+  - 2025694D, 3111243D et 9605414D, créés en 2024 et 2025, ont un PAT qui ne vaut aucun PAF passé de leur boîte. Leur origine est autre.
+- **Test** `test-correction-pat-detail-0712.js` : 20/20 sur `laborex_v1_db`, code de sortie 0. Il lance les scripts comme l'utilisateur, avec le client mariadb et le fichier en entrée.
+  - L'aperçu correspond à l'attendu calculé dans le test.
+  - Bilan : seules les 18 fiches changent, et seulement leur PAT. Toutes les colonnes de `t_famille` sont comparées, sauf `dt_UPDATED`.
+  - Une ligne d'historique par fiche, et une sauvegarde de 18 lignes.
+  - À l'écran (« Détail sur l'article »), le PAT affiché égale le PAF pour les 18 fiches.
+  - Une deuxième exécution n'a aucun effet.
+  - Le retour arrière rend toutes les fiches identiques à l'avant ; rejoué, il n'a aucun effet.
+  - Fin : la copie est rendue dans son état d'origine. Seul `dt_UPDATED` des 18 fiches reste à la date du test, parce que le déclencheur l'impose.
+- **Preuve sur un script fautif** (critère élargi à tous les écarts) : 15/20 et code de sortie 1. Les traces laissées par ce passage sur 4 fiches hors périmètre ont été retirées.
+
+Contre-vérification Codex (`RETOUR_CODEX_SCRIPT_PAT.md`), reconfirmée point par point :
+
+| Point Codex | Reconfirmation | Suite |
+|---|---|---|
+| Faux négatif quand la boîte a changé de PAF | **Confirmé en base** : 8537521D | Commentaire du script et LISEZMOI corrigés. Inclure ou non cette fiche reste à décider. |
+| Faux positif possible : un PAT ancien qui égale par hasard le PAF de la boîte | Les 18 fiches ont la signature du défaut ; aucune n'est un faux positif sur cette base | Remarque |
+| Le test sortait avec le code 0 même en échec | **Confirmé** : le résultat de `bilan()` était ignoré | Corrigé. Script fautif : sortie 1 ; vrai script : sortie 0. |
+| Une table de sauvegarde déjà présente serait consommée par le test | Confirmé dans le code | Le test s'arrête dès la préparation |
+| Le retour ne contrôle que le PAT et le PAF, alors que le LISEZMOI promettait plus | Confirmé | LISEZMOI corrigé |
+| Atomicité : le `CREATE TABLE` est placé avant la transaction ; risque avec `--force` | Juste ; le lancement prévu n'utilise pas `--force` | Remarque |
+| Même seconde de correction réutilisée, écritures concurrentes entre aperçu et correction | Cas théoriques : le script se lance hors ventes, une fois par officine | Suspecté |
+| Le retour retire la sauvegarde d'une fiche déjà remise à la main | Juste : la fiche est déjà dans l'état d'origine, il n'y a rien à remettre | Remarque |
+| Empreintes, `GROUP_CONCAT`, filtre `D` de l'aperçu, nettoyage par fenêtre de temps | Pas de faux script démontré qui passerait | Remarque |
