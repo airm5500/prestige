@@ -17,6 +17,25 @@
     'use strict';
 
     var API = '../api/v1/vente-saisie/';
+    /*
+     * Plan du 08/12, point 9 : identifiant de CET onglet (tiré à chaque chargement de la page), envoyé avec chaque
+     * requête. Deux onglets du même navigateur partagent la session : le serveur les distingue par cet identifiant,
+     * pour qu'une vente ne soit tenue que par un seul écran.
+     */
+    var ONGLET = (function () {
+        var t = '';
+        try {
+            var a = new Uint32Array(2);
+            window.crypto.getRandomValues(a);
+            t = a[0].toString(36) + a[1].toString(36);
+        } catch (e) {
+            t = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        }
+        return t.replace(/[^a-z0-9]/g, '').slice(0, 16) || 'o' + Date.now().toString(36);
+    }());
+    if (window.Ext && Ext.Ajax) {
+        Ext.Ajax.defaultHeaders = Ext.apply(Ext.Ajax.defaultHeaders || {}, {'X-Prestige-Onglet': ONGLET});
+    }
     var SIGNAL_MS = 30000;
     /* décompte du bandeau « Saisie interrompue » (retours du 25/11, 1.2) */
     var DECOMPTE_S = 30;
@@ -105,6 +124,26 @@
         b.style.display = 'block';
     }
 
+    /*
+     * Plan du 08/12, point 9 : vente en cours de saisie sur un autre poste ou un autre onglet, et le droit
+     * P_VENTE_REPRENDRE_ICI. Le message du refus porte le bouton « Reprendre ici » ; la confirmation se fait dans le
+     * bouton (second clic). ouvrir() ouvre la vente une fois reprise ; l'écran qui la tenait ne peut plus y écrire.
+     */
+    function reprendreIci(id, msg, ouvrir) {
+        bandeau((msg || 'Cette vente est en cours de saisie sur un autre poste.'), {
+            texte: 'Reprendre ici',
+            confirmer: 'Confirmer la reprise ?',
+            faire: function () {
+                poster(encodeURIComponent(id) + '/reprendre-ici', function (d) {
+                    bandeau(null);
+                    ouvrir(d);
+                }, function (x) {
+                    bandeau(x.msg || 'Reprise refusée.');
+                });
+            }
+        });
+    }
+
     /* saisies interrompues de l'utilisateur lui-même, aujourd'hui : proposées à l'ouverture de l'écran de vente */
     function proposerReprise(e) {
         Ext.Ajax.request({
@@ -186,7 +225,8 @@
         if (!id || regles[id]) {
             return;
         }
-        var url = API + encodeURIComponent(id) + '/interrompre?cause=' + cause;
+        /* navigator.sendBeacon ne porte pas d'en-tête : l'onglet passe dans l'adresse */
+        var url = API + encodeURIComponent(id) + '/interrompre?cause=' + cause + '&onglet=' + ONGLET;
         try {
             if (navigator.sendBeacon && navigator.sendBeacon(url, '')) {
                 return;
@@ -614,6 +654,8 @@
                     var d = decoder(r);
                     if (d.success) {
                         ok(d);
+                    } else if (d.reprendreIci) {
+                        reprendreIci(id, d.msg, ok);
                     } else {
                         ko(d.msg || 'Rappel refusé.');
                     }
@@ -624,6 +666,8 @@
                 }
             });
         },
+        onglet: ONGLET,
+        reprendreIci: reprendreIci,
         choixRetour: fenetreRetour,
         choixRappel: fenetreRappel,
         choisir: choisir,

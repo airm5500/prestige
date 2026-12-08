@@ -225,6 +225,16 @@ Ext.define('testextjs.controller.PendingCtr', {
             url: '../api/v1/vente/rappel/' + venteId,
             success: function (response) {
                 var result = Ext.JSON.decode(response.responseText, true) || {};
+                if (!result.success && result.reprendreIci && window.PrestigeSaisieVente
+                        && window.PrestigeSaisieVente.reprendreIci) {
+                    /* plan du 08/12, point 9 : vente en cours ailleurs, et le droit : « Reprendre ici » dans le
+                     * message (confirmation dans le bouton), sans fenetre */
+                    window.PrestigeSaisieVente.reprendreIci(venteId, result.msg, function () {
+                        var repris = {'isEdit': true, 'record': rec.data, 'isDevis': false, 'categorie': 'VENTE'};
+                        testextjs.app.getController('App').onRedirectTo("doventemanager", repris);
+                    });
+                    return;
+                }
                 if (!result.success) {
                     Ext.MessageBox.show({
                         title: 'Vente déjà rappelée',

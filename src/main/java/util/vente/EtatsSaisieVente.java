@@ -48,7 +48,9 @@ public final class EtatsSaisieVente {
         /** P_VENTE_VOIR_EN_COURS */
         VOIR_EN_COURS("Voir les ventes en cours de saisie"),
         /** P_VENTE_REPRENDRE_INTERROMPUE_AUTRUI */
-        REPRENDRE_INTERROMPUE_AUTRUI("Reprendre une saisie interrompue d'un autre utilisateur");
+        REPRENDRE_INTERROMPUE_AUTRUI("Reprendre une saisie interrompue d'un autre utilisateur"),
+        /** P_VENTE_REPRENDRE_ICI (plan du 08/12, point 9) */
+        REPRENDRE_ICI("Reprendre ici une vente ouverte sur un autre poste ou un autre onglet");
 
         public final String libelle;
 
@@ -66,7 +68,12 @@ public final class EtatsSaisieVente {
          * retour du 01/12 : une vente reprise de la file (prévente scannée, vente en attente rappelée) dont la saisie
          * est coupée retourne en attente ; elle n'est jamais abandonnée et se rappelle d'un autre poste.
          */
-        RETOUR_EN_ATTENTE(true);
+        RETOUR_EN_ATTENTE(true),
+        /**
+         * plan du 08/12, point 9 : « Reprendre ici » une vente en cours de saisie sur un autre poste ou un autre onglet
+         * (poste figé, onglet oublié). Le jour même, avec le droit ; l'écran qui la tenait ne peut plus rien y écrire.
+         */
+        REPRENDRE_ICI(false);
 
         /** geste du serveur lui-même (jamais demandé par un utilisateur) */
         public final boolean systeme;
@@ -91,6 +98,7 @@ public final class EtatsSaisieVente {
         m.put(Geste.CLOTURER, Etat.CLOTUREE);
         m.put(Geste.ABANDONNER_INTERROMPUE, Etat.ABANDONNEE);
         m.put(Geste.RETOUR_EN_ATTENTE, Etat.EN_ATTENTE);
+        m.put(Geste.REPRENDRE_ICI, Etat.EN_COURS);
         CIBLE = Collections.unmodifiableMap(m);
     }
 
@@ -274,6 +282,21 @@ public final class EtatsSaisieVente {
         case RETOUR_EN_ATTENTE:
             if (e != Etat.EN_COURS) {
                 return refus(e, "Seule une saisie en cours peut retourner en attente.");
+            }
+            break;
+        case REPRENDRE_ICI:
+            if (e != Etat.EN_COURS) {
+                return refus(e, e == Etat.EN_ATTENTE ? "Cette vente est en attente : rappelez-la depuis la liste."
+                        : "Seule une vente en cours de saisie sur un autre poste se reprend ici.");
+            }
+            if (c.tenueParCePoste) {
+                return refus(e, "Cette vente est déjà ouverte ici.");
+            }
+            if (!c.droits.contains(Droit.REPRENDRE_ICI)) {
+                return droitManquant(e, Droit.REPRENDRE_ICI);
+            }
+            if (!c.memeJour) {
+                return refus(e, "Une vente en cours se reprend le jour même seulement.");
             }
             break;
         case EXPIRER:

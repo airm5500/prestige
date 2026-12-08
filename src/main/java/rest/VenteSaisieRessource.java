@@ -40,6 +40,14 @@ public class VenteSaisieRessource {
     public static final String P_VOIR = "P_VENTE_VOIR_EN_COURS";
     public static final String P_AUTRUI = "P_VENTE_REPRENDRE_INTERROMPUE_AUTRUI";
     public static final String P_JOURNAL = "P_SM_JOURNAL_SAISIE_VENTE";
+    /** plan du 08/12, point 9 : reprendre ici une vente ouverte sur un autre poste ou un autre onglet */
+    public static final String P_REPRENDRE_ICI = "P_VENTE_REPRENDRE_ICI";
+    /**
+     * Plan du 08/12, point 9 : chaque chargement de page tire son identifiant d'onglet et l'envoie avec chaque requête
+     * (en-tête, ou paramètre pour navigator.sendBeacon qui ne porte pas d'en-tête). Deux onglets du même navigateur
+     * partagent la session : sans cet identifiant, ils tiendraient la même vente ensemble.
+     */
+    public static final String EN_TETE_ONGLET = "X-Prestige-Onglet";
 
     @javax.inject.Inject
     private HttpServletRequest servletRequest;
@@ -49,6 +57,15 @@ public class VenteSaisieRessource {
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
+
+    /** Identifiant d'onglet envoyé par l'écran : lettres et chiffres, 16 au plus ; sinon null (ancien écran). */
+    static String onglet(HttpServletRequest req) {
+        String o = req.getHeader(EN_TETE_ONGLET);
+        if (o == null || o.isEmpty()) {
+            o = req.getParameter("onglet");
+        }
+        return o != null && o.matches("[A-Za-z0-9]{1,16}") ? o : null;
+    }
 
     /** Acteur du geste, depuis la session ; null si personne n'est connecté. */
     static VenteSaisieService.Acteur acteur(HttpServletRequest req) {
@@ -69,9 +86,12 @@ public class VenteSaisieRessource {
         if (Droits.a(req, P_AUTRUI)) {
             d.add(Droit.REPRENDRE_INTERROMPUE_AUTRUI);
         }
+        if (Droits.a(req, P_REPRENDRE_ICI)) {
+            d.add(Droit.REPRENDRE_ICI);
+        }
         HttpSession s = req.getSession(false);
         return new VenteSaisieService.Acteur(u.getLgUSERID(), ContexteRequete.poste(req), s == null ? null : s.getId(),
-                d);
+                onglet(req), d);
     }
 
     static JSONObject json(VenteSaisieService.Reponse r) {
@@ -120,6 +140,16 @@ public class VenteSaisieRessource {
         return geste(id, service::retirerVide);
     }
 
+    /**
+     * Plan du 08/12, point 9 : « Reprendre ici » une vente en cours de saisie sur un autre poste ou un autre onglet,
+     * avec le droit P_VENTE_REPRENDRE_ICI. L'écran qui la tenait ne peut plus rien y écrire.
+     */
+    @POST
+    @Path("{id}/reprendre-ici")
+    public Response reprendreIci(@PathParam("id") String id) {
+        return geste(id, service::reprendreIci);
+    }
+
     @POST
     @Path("{id}/reprendre")
     public Response reprendre(@PathParam("id") String id) {
@@ -148,7 +178,7 @@ public class VenteSaisieRessource {
             + "   WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID),"
             + " CONCAT(u.str_FIRST_NAME, ' ', u.str_LAST_NAME), p.lg_USER_ID, p.lg_NATURE_VENTE_ID,"
             + " DATE_FORMAT(p.dt_CREATED, '%H:%i:%s'), p.saisie_avant_maj, p.lg_EMPLACEMENT_VENTE_ID,"
-            + " p.str_TYPE_VENTE, p.lg_TYPE_VENTE_ID, DATE_FORMAT(p.dt_UPDATED, '%d/%m/%Y')"
+            + " p.str_TYPE_VENTE, p.lg_TYPE_VENTE_ID, DATE_FORMAT(p.dt_UPDATED, '%d/%m/%Y'), p.saisie_session"
             + " FROM t_preenregistrement p LEFT JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID"
             + " WHERE p.etat_saisie IN ('EN_COURS', 'INTERROMPUE') AND p.str_STATUT IN ('is_Process', 'pending')"
             + " AND p.dt_UPDATED >= CURDATE() ORDER BY p.etat_saisie, p.dt_CREATED";
@@ -248,8 +278,11 @@ public class VenteSaisieRessource {
                     .put("lignes", ((Number) r[7]).intValue()).put("utilisateur", s(r[8])).put("auteur", auteur)
                     .put("depot", "3".equals(s(r[10]))).put("ecran", ecranDepot ? "depot" : "vente")
                     .put("depotId", ecranDepot ? depotId : "").put("commencee", s(r[11])).put("typeVente", s(r[14]))
-                    .put("typeVenteId", s(r[15])).put("reprenable",
-                            interrompue && (auteur || a.droits.contains(Droit.REPRENDRE_INTERROMPUE_AUTRUI))));
+                    .put("typeVenteId", s(r[15]))
+                    .put("reprenable", interrompue && (auteur || a.droits.contains(Droit.REPRENDRE_INTERROMPUE_AUTRUI)))
+                    /* plan du 08/12, point 9 : vente en cours sur un autre poste ou un autre onglet, avec le droit */
+                    .put("reprendreIci", "EN_COURS".equals(r[2]) && a.droits.contains(Droit.REPRENDRE_ICI)
+                            && !VenteSaisieService.tenue(r[17] == null ? null : String.valueOf(r[17]), a)));
         }
         return Response.ok(new JSONObject().put("success", true).put("data", data).put("total", data.length())
                 .put("tout", tout).toString()).build();

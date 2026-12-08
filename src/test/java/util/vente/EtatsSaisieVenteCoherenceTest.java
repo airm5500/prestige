@@ -26,8 +26,8 @@ import util.vente.EtatsSaisieVente.Geste;
  * sont distincts ; une vente en cours n'est jamais rappelable ; chaque geste a son droit ; toute transition passe par
  * une seule décision.
  * <p>
- * Toutes les combinaisons sont parcourues (5 états, 8 gestes, 16 combinaisons des 4 droits, auteur ou non, même jour ou
- * non, vente tenue ou non, geste du système ou d'un utilisateur), puis 1 000 ventes de suite tirées au hasard.
+ * Toutes les combinaisons sont parcourues (5 états, tous les gestes, 32 combinaisons des 5 droits, auteur ou non, même
+ * jour ou non, vente tenue ou non, geste du système ou d'un utilisateur), puis 1 000 ventes de suite tirées au hasard.
  */
 class EtatsSaisieVenteCoherenceTest {
 
@@ -48,12 +48,12 @@ class EtatsSaisieVenteCoherenceTest {
 
     @Test
     void toutesLesCombinaisons() {
-        assertEquals(4, Droit.values().length);
+        assertEquals(5, Droit.values().length);
         Map<Etat, Integer> atteints = new EnumMap<>(Etat.class);
         int cas = 0;
         for (Etat e : Etat.values()) {
             for (Geste g : Geste.values()) {
-                for (int m = 0; m < 16; m++) {
+                for (int m = 0; m < 32; m++) {
                     for (int bits = 0; bits < 16; bits++) {
                         Contexte c = new Contexte(droits(m), (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0,
                                 (bits & 8) != 0);
@@ -109,6 +109,11 @@ class EtatsSaisieVenteCoherenceTest {
                             assertEquals(Etat.EN_COURS, e, k);
                             assertTrue(c.systeme, k);
                             break;
+                        case REPRENDRE_ICI:
+                            // plan du 08/12, point 9 : une vente en cours ailleurs, le jour même, avec le droit
+                            assertEquals(Etat.EN_COURS, e, k);
+                            assertTrue(c.droits.contains(Droit.REPRENDRE_ICI) && c.memeJour && !c.tenueParCePoste, k);
+                            break;
                         case EXPIRER:
                             assertFalse(c.memeJour, k);
                             assertTrue(e == Etat.EN_COURS || e == Etat.EN_ATTENTE || e == Etat.INTERROMPUE, k);
@@ -120,7 +125,7 @@ class EtatsSaisieVenteCoherenceTest {
                 }
             }
         }
-        assertEquals(5 * Geste.values().length * 16 * 16, cas);
+        assertEquals(5 * Geste.values().length * 32 * 16, cas);
         // chaque état d'arrivée est atteint par au moins un geste admis
         for (Etat e : EnumSet.of(Etat.EN_COURS, Etat.EN_ATTENTE, Etat.INTERROMPUE, Etat.ABANDONNEE, Etat.CLOTUREE)) {
             assertTrue(atteints.getOrDefault(e, 0) > 0, "jamais atteint : " + e);
@@ -129,7 +134,7 @@ class EtatsSaisieVenteCoherenceTest {
 
     @Test
     void uneVenteEnCoursNEstJamaisRappelable() {
-        for (int m = 0; m < 16; m++) {
+        for (int m = 0; m < 32; m++) {
             for (int bits = 0; bits < 16; bits++) {
                 Contexte c = new Contexte(droits(m), (bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0,
                         (bits & 8) != 0);
@@ -173,6 +178,36 @@ class EtatsSaisieVenteCoherenceTest {
      * Seul l'auteur, le jour même ; jamais une autre caissière, même avec le droit de reprendre la saisie d'un autre
      * (l'écran d'administration ne supprime rien tout seul) ; jamais une vente en cours, en attente ou close.
      */
+    /**
+     * Plan du 08/12, point 9 : « Reprendre ici ». Seule une vente en cours de saisie AILLEURS se reprend ici, le jour
+     * même, avec le droit ; sans lui, ou déjà ouverte ici, ou dans un autre état : refus motivé, rien ne change. Une
+     * vente en cours reste non rappelable par la liste : la reprise forcée est un geste à part, tracé.
+     */
+    @Test
+    void reprendreIciEstReserveAuDroitEtAUneVenteEnCoursAilleurs() {
+        Contexte ailleurs = new Contexte(EnumSet.of(Droit.REPRENDRE_ICI), false, true, false, false);
+        Decision d = EtatsSaisieVente.decider(Etat.EN_COURS, Geste.REPRENDRE_ICI, ailleurs);
+        assertTrue(d.admis);
+        assertEquals(Etat.EN_COURS, d.etat);
+        Decision sans = EtatsSaisieVente.decider(Etat.EN_COURS, Geste.REPRENDRE_ICI,
+                new Contexte(EnumSet.complementOf(EnumSet.of(Droit.REPRENDRE_ICI)), true, true, false, false));
+        assertFalse(sans.admis);
+        assertTrue(sans.motif.contains(Droit.REPRENDRE_ICI.libelle), sans.motif);
+        assertFalse(EtatsSaisieVente.decider(Etat.EN_COURS, Geste.REPRENDRE_ICI,
+                new Contexte(EnumSet.allOf(Droit.class), true, true, true, false)).admis);
+        assertFalse(EtatsSaisieVente.decider(Etat.EN_COURS, Geste.REPRENDRE_ICI,
+                new Contexte(EnumSet.allOf(Droit.class), true, false, false, false)).admis);
+        assertFalse(EtatsSaisieVente.decider(Etat.EN_COURS, Geste.REPRENDRE_ICI,
+                new Contexte(EnumSet.allOf(Droit.class), true, true, false, true)).admis);
+        for (Etat e : EnumSet.complementOf(EnumSet.of(Etat.EN_COURS))) {
+            Decision x = EtatsSaisieVente.decider(e, Geste.REPRENDRE_ICI, ailleurs);
+            assertFalse(x.admis, e.name());
+            assertEquals(e, x.etat, e.name());
+        }
+        assertFalse(Geste.REPRENDRE_ICI.systeme);
+        assertFalse(EtatsSaisieVente.rappelable(Etat.EN_COURS));
+    }
+
     @Test
     void finDuDecompteAbandonneLaSaisieInterrompueDeLAuteur() {
         Contexte auteur = new Contexte(EnumSet.noneOf(Droit.class), true, true, false, false);
@@ -211,14 +246,14 @@ class EtatsSaisieVenteCoherenceTest {
         Random r = new Random(20261201L);
         int admis = 0;
         for (int i = 0; i < 5000; i++) {
-            Contexte systeme = new Contexte(droits(r.nextInt(16)), r.nextBoolean(), r.nextBoolean(), r.nextBoolean(),
+            Contexte systeme = new Contexte(droits(r.nextInt(32)), r.nextBoolean(), r.nextBoolean(), r.nextBoolean(),
                     true);
             Decision d = EtatsSaisieVente.decider(Etat.EN_COURS, Geste.RETOUR_EN_ATTENTE, systeme);
             assertTrue(d.admis, d.motif);
             assertEquals(Etat.EN_ATTENTE, d.etat);
             assertTrue(EtatsSaisieVente.rappelable(d.etat));
             // le bandeau ne l'abandonne jamais : elle n'est pas « interrompue »
-            Contexte auteur = new Contexte(droits(r.nextInt(16)), true, true, r.nextBoolean(), false);
+            Contexte auteur = new Contexte(droits(r.nextInt(32)), true, true, r.nextBoolean(), false);
             assertFalse(EtatsSaisieVente.decider(d.etat, Geste.ABANDONNER_INTERROMPUE, auteur).admis);
             // un autre poste la rappelle, droit et jour même
             Contexte autrePoste = new Contexte(EnumSet.of(Droit.REPRENDRE_ATTENTE), r.nextBoolean(), true, false,
@@ -295,7 +330,7 @@ class EtatsSaisieVenteCoherenceTest {
             boolean vueEnAttente = false;
             for (int pas = 0; pas < 40 && e != Etat.CLOTUREE && e != Etat.ABANDONNEE; pas++) {
                 Geste g = gestes[r.nextInt(gestes.length)];
-                Contexte c = new Contexte(droits(r.nextInt(16)), r.nextBoolean(), r.nextInt(10) != 0, r.nextBoolean(),
+                Contexte c = new Contexte(droits(r.nextInt(32)), r.nextBoolean(), r.nextInt(10) != 0, r.nextBoolean(),
                         g.systeme);
                 Decision d = EtatsSaisieVente.decider(e, g, c);
                 if (d.admis) {

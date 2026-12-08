@@ -24,7 +24,8 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
         me.armes = {};
         me.ventes = Ext.create('Ext.data.Store', {
             fields: ['id', 'numero', 'etat', 'libelle', 'poste', 'dernierSignal', 'cause', 'montant', 'lignes',
-                'utilisateur', 'depot', 'ecran', 'depotId', 'commencee', 'reprenable', 'typeVente', 'typeVenteId'],
+                'utilisateur', 'depot', 'ecran', 'depotId', 'commencee', 'reprenable', 'typeVente', 'typeVenteId',
+                'reprendreIci'],
             proxy: {type: 'ajax', url: '../api/v1/vente-saisie/en-cours', reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             /* retours du 25/11 (1.4) : en onglet du menu « Ventes », chargee a la premiere ouverture de l'onglet */
             autoLoad: !me.chargerALaDemande
@@ -75,10 +76,16 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
                                 return '<span class="va-pill ' + cls + '">' + e(libelles[id] || r.get('typeVente')) + '</span>';
                             }},
                         {header: '', itemId: 'vcsColReprendre', width: 195, tdCls: 'vcs-retour', menuDisabled: true, renderer: function (v, m, r) {
+                                var arme = me.armes[r.get('id')];
+                                /* plan du 08/12, point 9 : vente en cours sur un autre poste ou un autre onglet, avec
+                                 * le droit P_VENTE_REPRENDRE_ICI ; second clic pour confirmer */
+                                if (r.get('reprendreIci')) {
+                                    return '<button type="button" class="vcs-reprendre-ici' + (arme ? ' psv-arme' : '') + '" data-id="' + e(r.get('id'))
+                                            + '">' + (arme ? 'Confirmer la reprise ?' : 'Reprendre ici') + '</button>';
+                                }
                                 if (!r.get('reprenable')) {
                                     return '';
                                 }
-                                var arme = me.armes[r.get('id')];
                                 return '<button type="button" class="vcs-reprendre' + (arme ? ' psv-arme' : '') + '" data-id="' + e(r.get('id'))
                                         + '">' + (arme ? 'Confirmer la reprise ?' : 'Reprendre la vente interrompue') + '</button>';
                             }}
@@ -87,6 +94,9 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
                             g.getEl().on('click', function (ev, t) {
                                 me.reprendre(t.getAttribute('data-id'));
                             }, null, {delegate: '.vcs-reprendre'});
+                            g.getEl().on('click', function (ev, t) {
+                                me.reprendre(t.getAttribute('data-id'), 'reprendre-ici');
+                            }, null, {delegate: '.vcs-reprendre-ici'});
                         }}
                 }]
         });
@@ -111,7 +121,8 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
         });
     },
 
-    reprendre: function (id) {
+    /* route : « reprendre » (saisie interrompue) ou « reprendre-ici » (vente en cours ailleurs, plan du 08/12) */
+    reprendre: function (id, route) {
         var me = this, r = me.ventes.findRecord('id', id, 0, false, true, true);
         if (!r) {
             return;
@@ -131,7 +142,7 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
         delete me.armes[id];
         Ext.Ajax.request({
             method: 'POST',
-            url: '../api/v1/vente-saisie/' + encodeURIComponent(id) + '/reprendre',
+            url: '../api/v1/vente-saisie/' + encodeURIComponent(id) + '/' + (route || 'reprendre'),
             success: function (rep) {
                 var d = Ext.JSON.decode(rep.responseText, true) || {};
                 if (!d.success) {

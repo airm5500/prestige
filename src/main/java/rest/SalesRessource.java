@@ -440,6 +440,10 @@ public class SalesRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         return Response.ok().entity(salesService.addRemise(params).toString()).build();
 
     }
@@ -470,6 +474,10 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
         }
         /*
          * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
@@ -511,8 +519,15 @@ public class SalesRessource {
         if (acteur != null) {
             rest.service.impl.VenteSaisieService.Reponse r = venteSaisie.reprendreAttente(id, acteur);
             if (!r.admis) {
+                /*
+                 * plan du 08/12, point 9 : vente en cours ailleurs, et le droit « Reprendre ici » : l'écran le propose
+                 */
                 return Response.ok().entity(VenteSaisieRessource.json(r).put("verrouillee", "EN_COURS".equals(r.etat))
-                        .put("cloturee", "CLOTUREE".equals(r.etat)).toString()).build();
+                        .put("cloturee", "CLOTUREE".equals(r.etat))
+                        .put("reprendreIci",
+                                "EN_COURS".equals(r.etat)
+                                        && acteur.droits.contains(util.vente.EtatsSaisieVente.Droit.REPRENDRE_ICI))
+                        .toString()).build();
             }
         }
         return Response.ok().entity(salesService.rappelerVenteEnAttente(id, tu).toString()).build();
@@ -555,6 +570,10 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
         }
         /*
          * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
@@ -780,6 +799,10 @@ public class SalesRessource {
             @QueryParam("start") int start, @QueryParam("limit") int limit, @QueryParam("query") String query) {
         // Vente disparue ou deja cloturee, produit absent : le motif remonte a l'ecran au lieu d'une erreur 500
         // levee au fond du traitement (l'identifiant manquant partait chercher une vente inexistante).
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         String motif = salesService.controleAjoutProduit(params);
         if (motif != null) {
             return Response.ok().entity(ResultFactory.getFailResult(motif)).build();
@@ -821,6 +844,10 @@ public class SalesRessource {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
         params.setUserId(tu);
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         String json;
         if (org.apache.commons.lang3.StringUtils.isBlank(params.getVenteId())) {
             params.setStatut(params.isPrevente() ? Constant.STATUT_PENDING : Constant.STATUT_IS_PROGRESS);
@@ -872,7 +899,33 @@ public class SalesRessource {
      * Retrait d'un produit refuse : la vente n'est plus en cours (cloturee entre-temps par une autre caisse) ou la
      * ligne n'existe plus. Le motif remonte a l'ecran au lieu d'une erreur 500 laissee par la contrainte de base.
      */
+    /**
+     * Plan du 08/12, point 9 : une vente reprise sur un autre poste ou un autre onglet (« Reprendre ici », ou rappelée
+     * ailleurs après 2 minutes sans signal) ne s'écrit plus depuis l'écran qui la tenait. Null : rien ne s'y oppose.
+     */
+    private Response refusTenueAilleurs(String venteId) {
+        if (venteId == null || venteId.trim().isEmpty()) {
+            return null;
+        }
+        rest.service.impl.VenteSaisieService.Acteur a = VenteSaisieRessource.acteur(servletRequest);
+        String motif = a == null ? null : venteSaisie.tenueAilleurs(venteId, a);
+        if (motif == null) {
+            return null;
+        }
+        return Response.ok()
+                .entity(new JSONObject().put("success", false).put("msg", motif).put("tenueAilleurs", true).toString())
+                .build();
+    }
+
+    private Response refusTenueAilleursLigne(String itemId) {
+        return refusTenueAilleurs(venteSaisie.venteDeLaLigne(itemId));
+    }
+
     private Response refusRetraitLigne(String itemId) {
+        Response ailleurs = refusTenueAilleursLigne(itemId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         String motif = salesService.controleRetraitLigne(itemId);
         if (motif == null) {
             return null;
@@ -912,6 +965,11 @@ public class SalesRessource {
     @POST
     @Path("update/item/vno")
     public Response updateItemVente(SalesParams params) {
+        Response ailleurs = params.getVenteId() != null && !params.getVenteId().isEmpty()
+                ? refusTenueAilleurs(params.getVenteId()) : refusTenueAilleursLigne(params.getItemId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         JSONObject json;
         try {
             json = salesService.updateTPreenregistrementDetail(params);
@@ -979,6 +1037,10 @@ public class SalesRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
 
@@ -994,6 +1056,10 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE_DEPOT);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
         }
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
