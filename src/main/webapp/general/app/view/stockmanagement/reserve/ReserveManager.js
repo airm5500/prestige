@@ -61,8 +61,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                 '.tab-liste-reserve.x-tab .x-tab-inner, .tab-liste-reserve.x-tab .x-tab-text { color: #fff !important; font-weight: bold !important; }',
                 '.tab-liste-reserve.x-tab-active { background-color: #2b5287 !important; border-top: 3px solid #fff !important; }',
                 // Boutons inactifs de l'onglet LISTE RESERVE (rien a enregistrer) : grises mais lisibles (contraste >= 4,5)
-                '.lr-grille .x-btn-disabled.x-btn-disabled { opacity: 1 !important; }',
-                '.lr-grille .x-btn-disabled.x-btn-disabled .x-btn-inner { color: #4a5868 !important; }',
+                '.lr-grille .x-btn-disabled.x-btn-disabled, .mr-grille .x-btn-disabled.x-btn-disabled { opacity: 1 !important; }',
+                '.lr-grille .x-btn-disabled.x-btn-disabled .x-btn-inner, .mr-grille .x-btn-disabled.x-btn-disabled .x-btn-inner { color: #4a5868 !important; }',
                 // Onglet MAJ RAPIDES (plan du 08/12, point 4) : brun
                 '.tab-maj-rapide.x-tab { background-color: #6d4c41 !important; border-color: #4e342e !important; }',
                 '.tab-maj-rapide.x-tab .x-tab-inner, .tab-maj-rapide.x-tab .x-tab-text { color: #fff !important; font-weight: bold !important; }',

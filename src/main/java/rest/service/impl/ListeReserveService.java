@@ -267,6 +267,7 @@ public class ListeReserveService {
             List<Object> p = new ArrayList<>();
             String from = depuis(Filtres.de(null, null, null, null, null), p);
             String in = marques(lot.size());
+            /* COLONNES compte 14 colonnes (0 a 13, refus compris depuis le point 5 du 08/12) : cipn et eann suivent */
             Query q = em.createNativeQuery("SELECT " + COLONNES + ", " + cip + " AS cipn, " + ean + " AS eann" + from
                     + " AND (" + cip + " IN (" + in + ") OR " + ean + " IN (" + in + "))");
             q.setParameter(1, empl);
@@ -277,8 +278,8 @@ public class ListeReserveService {
                 String id = String.valueOf(r[0]);
                 if (lignes.put(id, r) == null) {
                     produits.add(new ImportCodesReserve.Produit(id,
-                            ImportCodesReserve.normaliser(r[12] == null ? null : String.valueOf(r[12])),
-                            ImportCodesReserve.normaliser(r[13] == null ? null : String.valueOf(r[13]))));
+                            ImportCodesReserve.normaliser(r[14] == null ? null : String.valueOf(r[14])),
+                            ImportCodesReserve.normaliser(r[15] == null ? null : String.valueOf(r[15]))));
                 }
             }
         }
