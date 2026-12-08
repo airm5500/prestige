@@ -72,4 +72,36 @@ class NomFichierExportCsvTest {
             Files.delete(f.toPath());
         }
     }
+
+    /**
+     * Le dossier d'export (data/reports/csv) n'est pas dans le WAR : il manque apres chaque deploiement. Il est cree
+     * avant l'ecriture, a toute profondeur ; un dossier deja present et son contenu sont gardes.
+     */
+    @Test
+    void leDossierDExportManquantEstCreeAvantLEcriture(@TempDir Path racine) throws Exception {
+        Random r = new Random(GRAINE + 2);
+        for (int i = 0; i < 200; i++) {
+            Path dossier = racine.resolve("app" + i);
+            for (int k = r.nextInt(4); k >= 0; k--) {
+                dossier = dossier.resolve(k == 0 ? "csv" : "n" + r.nextInt(100));
+            }
+            boolean present = r.nextInt(3) == 0;
+            Path temoin = dossier.resolve("ancien.csv");
+            if (present) {
+                Files.createDirectories(dossier);
+                Files.write(temoin, Collections.singletonList("ancien"), StandardCharsets.UTF_8);
+            }
+            String nom = "LIVRAISON_"
+                    + orderManagement.nomDeFichier(i % 2 == 0 ? "ABJ/" + r.nextInt(999999) : auHasard(r)) + ".csv";
+            String chemin = dossier.toString() + File.separator + nom;
+            orderManagement.preparerDossier(chemin);
+            assertTrue(Files.isDirectory(dossier), "cas " + i + " : " + dossier);
+            Files.write(new File(chemin).toPath(), Collections.singletonList("123;ligne;1000;2"),
+                    StandardCharsets.UTF_8);
+            assertTrue(new File(chemin).isFile(), "cas " + i);
+            assertEquals(present, Files.exists(temoin), "cas " + i + " : contenu garde");
+        }
+        orderManagement.preparerDossier(null);
+        orderManagement.preparerDossier("seul.csv");
+    }
 }

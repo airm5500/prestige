@@ -42,6 +42,7 @@ import java.util.List;
 import toolkits.filesmanagers.FilesType.CsvFiles;
 import toolkits.utils.date;
 import toolkits.utils.jdom;
+import java.io.File;
 import java.io.FileReader;
 import java.io.BufferedReader;
 import java.util.Calendar;
@@ -177,6 +178,17 @@ public class orderManagement extends bllBase {
         return b.toString();
     }
 
+    /**
+     * Support d'appaul du 07/12 : le dossier d'export des CSV (data/reports/csv) n'est pas dans le WAR et manque apres
+     * chaque deploiement ; il est cree avant l'ecriture. Un echec laisse l'ecriture signaler l'erreur, comme avant.
+     */
+    public static void preparerDossier(String filepath) {
+        File parent = filepath == null ? null : new File(filepath).getAbsoluteFile().getParentFile();
+        if (parent != null && !parent.isDirectory()) {
+            parent.mkdirs();
+        }
+    }
+
     public String ExportEtatCommandeByOrderCSV(String lg_ORDER_ID) {
 
         String FILEPATH = "", title = "";
@@ -226,6 +238,7 @@ public class orderManagement extends bllBase {
 
             filepath = jdom.path_export_csv + str_NAMEFILE;
 
+            preparerDossier(filepath);
             CsvFiles OCsvFiles = new CsvFiles();
             OCsvFiles.setPath_outut(filepath);
             OCsvFiles.SaveToFile(lstData);
