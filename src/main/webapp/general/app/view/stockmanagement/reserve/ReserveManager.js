@@ -157,7 +157,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                 tabConfig: {
                     cls: 'tab-maj-rapide',
                     tooltip: tip('Corriger le rayon et la réserve de quelques produits.<br>'
-                            + 'On saisit le rayon OU la réserve, l'autre se calcule :<br>'
+                            + 'On saisit le rayon OU la réserve, l\'autre se calcule :<br>'
                             + 'le total ne change jamais. Motif obligatoire, tout est tracé.')
                 }
             }
@@ -176,12 +176,18 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                 return it.itemId !== 'ongletListe';
             });
         }
-        /* plan du 08/12, point 4 : sans le droit « MAJ rapides de la réserve », pas d'onglet MAJ RAPIDES. Droits
-           inconnus : l'onglet est retire des leur arrivee (afterrender). */
-        if (!droitsReserve || droitsReserve.majRapide === undefined || droitsReserve.majRapide() === false) {
+        /* plan du 08/12, point 4 : l'onglet MAJ RAPIDES n'apparait qu'avec le droit « MAJ rapides de la réserve »
+           confirme. Droits inconnus ou non lus (requete en echec) : pas d'onglet ; il est ajoute des que le droit est
+           confirme (afterrender). Contre-verification Codex, point 5. */
+        var aMajRapide = function () {
+            return !!(droitsReserve && droitsReserve.majRapide && droitsReserve.majRapide() === true);
+        };
+        var configMajRapide = Ext.Array.findBy(this.items, function (it) {
+            return it.itemId === 'ongletMajRapide';
+        });
+        if (!aMajRapide()) {
             this.items = Ext.Array.filter(this.items, function (it) {
-                return it.itemId !== 'ongletMajRapide' || (droitsReserve && droitsReserve.majRapide
-                        && droitsReserve.majRapide() === null);
+                return it.itemId !== 'ongletMajRapide';
             });
         }
         // Chargement pilote UNIQUEMENT ici. Les grilles ne se chargent plus d'elles-memes a
@@ -220,8 +226,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                 if (droitsReserve && droitsReserve.voirSuggestions() === null) {
                     droitsReserve.charger(function () {
                         Ext.each([['#ongletSuggestions', droitsReserve.voirSuggestions()],
-                            ['#ongletListe', droitsReserve.voirListe ? droitsReserve.voirListe() : null],
-                            ['#ongletMajRapide', droitsReserve.majRapide ? droitsReserve.majRapide() : false]], function (c) {
+                            ['#ongletListe', droitsReserve.voirListe ? droitsReserve.voirListe() : null]], function (c) {
                             var onglet = tabPanel.isDestroyed ? null : tabPanel.down(c[0]);
                             if (onglet && c[1] === false) {
                                 if (tabPanel.getActiveTab() === onglet) {
@@ -230,6 +235,14 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                                 tabPanel.remove(onglet);
                             }
                         });
+                    });
+                }
+                if (droitsReserve && droitsReserve.charger && !aMajRapide()) {
+                    droitsReserve.charger(function () {
+                        if (aMajRapide() && !tabPanel.isDestroyed && !tabPanel.down('#ongletMajRapide')) {
+                            tabPanel.add(configMajRapide);
+                            updateReservePastille(tabPanel);
+                        }
                     });
                 }
                 // Le premier onglet affiche n'a pas recu d'evenement de changement : on le charge ici.

@@ -20,10 +20,6 @@ class MajRapideReserveCoherenceTest {
     private static final long GRAINE = 20261208L;
     private static final int CAS = 50000;
 
-    private static Integer peutEtre(Random r, int valeur) {
-        return r.nextInt(4) == 0 ? null : valeur;
-    }
-
     @Test
     void casConnus() {
         MajRapideReserve.Resultat r = MajRapideReserve.calculer(4, 10, 4, 10, 9, null);
@@ -39,7 +35,7 @@ class MajRapideReserveCoherenceTest {
         assertEquals(4, r.quantite);
         assertEquals(0, r.rayonApres);
 
-        r = MajRapideReserve.calculer(null, null, 4, 10, 7, 7);
+        r = MajRapideReserve.calculer(4, 10, 4, 10, 7, 7);
         assertTrue(r.accepte());
         assertEquals(3, r.quantite);
 
@@ -76,8 +72,8 @@ class MajRapideReserveCoherenceTest {
             if (rayonCible != null && reserveCible != null && r.nextBoolean()) {
                 reserveCible = total - rayonCible; // les deux saisis, coherents
             }
-            MajRapideReserve.Resultat res = MajRapideReserve.calculer(peutEtre(r, rayonVu), reserve, rayon, reserve,
-                    rayonCible, reserveCible);
+            MajRapideReserve.Resultat res = MajRapideReserve.calculer(rayonVu, reserve, rayon, reserve, rayonCible,
+                    reserveCible);
             String cas = "cas " + i + " rayon=" + rayon + " reserve=" + reserve + " vu=" + rayonVu + " cible="
                     + rayonCible + "/" + reserveCible;
             if (!res.accepte()) {
@@ -112,6 +108,14 @@ class MajRapideReserveCoherenceTest {
         }
         assertTrue(acceptes > CAS / 5, "assez de cas acceptes : " + acceptes);
         assertTrue(refuses > CAS / 10, "assez de cas refuses : " + refuses);
+    }
+
+    /** Contre-verification Codex, point 3 : sans les valeurs vues, le controle du stock bouge serait contourne. */
+    @Test
+    void lesValeursVuesSontObligatoires() {
+        assertNotNull(MajRapideReserve.calculer(null, 10, 3, 10, 9, null).refus);
+        assertNotNull(MajRapideReserve.calculer(4, null, 4, 9, 9, null).refus);
+        assertNotNull(MajRapideReserve.calculer(null, null, 4, 10, 7, 7).refus);
     }
 
     @Test

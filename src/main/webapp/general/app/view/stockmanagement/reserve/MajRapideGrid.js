@@ -160,19 +160,25 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                     return '<span class="mr-etat-' + (r.get('etatType') || 'info') + '" style="color:' + couleur
                             + ';font-weight:bold">' + Ext.String.htmlEncode(v) + '</span>';
                 }},
-            {xtype: 'actioncolumn', width: 52, align: 'center', items: [{
-                        iconCls: 'mr-valider-ligne', tooltip: 'Valider ce produit seul',
-                        handler: function (g, i) {
-                            me.valider(null, me.store.getAt(i));
-                        }
-                    }, {
-                        iconCls: 'mr-retirer-ligne', tooltip: 'Retirer du panier',
-                        handler: function (g, i) {
-                            me.store.removeAt(i);
-                            me.majBandeau();
-                        }
-                    }]}
+            {
+                /* texte et non icones : une icone d'actioncolumn est une image, un ✓ dessine en CSS n'y apparait pas */
+                header: '', width: 58, align: 'center', sortable: false, menuDisabled: true,
+                renderer: function () {
+                    return '<span class="mr-valider-ligne" data-qtip="Valider ce produit seul">&#10003;</span>'
+                            + '<span class="mr-retirer-ligne" data-qtip="Retirer du panier">&#10005;</span>';
+                }
+            }
         ];
+        me.listeners = {
+            cellclick: function (v, td, col, rec, tr, row, e) {
+                if (e.getTarget('.mr-valider-ligne')) {
+                    me.valider(null, rec);
+                } else if (e.getTarget('.mr-retirer-ligne')) {
+                    me.store.remove(rec);
+                    me.majBandeau();
+                }
+            }
+        };
 
         me.plugins = [Ext.create('Ext.grid.plugin.CellEditing', {
                 clicksToEdit: 1, pluginId: 'mrEdition',
@@ -189,9 +195,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
             var s = document.createElement('style');
             s.id = 'mr-style';
             s.textContent = '.mr-grille .mr-saisie{background:#f3f7fc}'
-                    + '.mr-valider-ligne,.mr-retirer-ligne{display:inline-block;width:16px;height:16px;cursor:pointer;margin:0 3px}'
-                    + '.mr-valider-ligne:before{content:"\\2713";color:#17987e;font-weight:bold;font-size:15px}'
-                    + '.mr-retirer-ligne:before{content:"\\2715";color:#b42318;font-weight:bold;font-size:14px}'
+                    + '.mr-valider-ligne,.mr-retirer-ligne{display:inline-block;padding:0 5px;cursor:pointer;font-weight:bold;font-size:15px}'
+                    + '.mr-valider-ligne{color:#17987e}.mr-retirer-ligne{color:#b42318}'
                     + '.x-btn.mr-valider.mr-valider .x-btn-inner{font-weight:bold}';
             document.head.appendChild(s);
         }

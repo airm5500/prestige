@@ -90,6 +90,8 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
       + ` UPDATE tmp_f SET lg_FAMILLE_ID = '${ID(x.k)}', int_CIP = 'ZZMJR${x.k}', int_EAN13 = NULL, str_NAME = 'ZZAUDIT MJR ${x.k}', str_DESCRIPTION = 'ZZAUDIT MJR ${x.k} PRODUIT ESSAI',`
       + ` bool_RESERVE = 1, int_SEUIL_RESERVE = 20, int_SEUIL_MINI_RAYON = 3, int_NOMBRE_VENTES = ${x.ventes}, lg_FAMILLE_PARENT_ID = '${ID(x.k)}', str_STATUT = 'enable';`
       + ` INSERT INTO t_famille SELECT * FROM tmp_f; DROP TEMPORARY TABLE tmp_f;`
+      /* le declencheur d'insertion remet le compteur de ventes a 0 : il est pose apres */
+      + ` UPDATE t_famille SET int_NOMBRE_VENTES = ${x.ventes} WHERE lg_FAMILLE_ID = '${ID(x.k)}';`
       + ` CREATE TEMPORARY TABLE tmp_s SELECT * FROM t_famille_stock WHERE lg_FAMILLE_ID = '${modeles[i]}' AND lg_EMPLACEMENT_ID = '${EMPL}' LIMIT 1;`
       + ` UPDATE tmp_s SET lg_FAMILLE_STOCK_ID = '${ID(x.k)}-S', lg_FAMILLE_ID = '${ID(x.k)}', int_NUMBER = ${x.rayon}, int_NUMBER_AVAILABLE = ${x.rayon}, str_STATUT = 'enable';`
       + ` INSERT INTO t_famille_stock SELECT * FROM tmp_s; DROP TEMPORARY TABLE tmp_s;`
@@ -176,8 +178,8 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
       const d = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), v = g.getView().getEl().dom;
       const cols = g.headerCt.getGridColumns().map((c) => { const e = c.getEl().dom.getBoundingClientRect(); return e.right <= window.innerWidth + 1 && e.width > 20; });
       return { visible: r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth, cliquable: !!d && b.getEl().dom.contains(d),
-        horizontal: v.scrollWidth > v.clientWidth + 1, colonnes: cols.every(Boolean), texte: b.getText() }; }, G);
-    ok('9. À 1280 × 600 : « Valider le panier » visible et cliquable, toutes les colonnes visibles, aucune barre horizontale', ergo.visible && ergo.cliquable && ergo.colonnes && !ergo.horizontal, JSON.stringify(ergo));
+        horizontal: v.scrollWidth > v.clientWidth + 1, vertical: v.scrollHeight > v.clientHeight + 1, colonnes: cols.every(Boolean), texte: b.getText() }; }, G);
+    ok('9. À 1280 × 600 : « Valider le panier » visible et cliquable, toutes les colonnes visibles, aucune barre de défilement', ergo.visible && ergo.cliquable && ergo.colonnes && !ergo.horizontal && !ergo.vertical, JSON.stringify(ergo));
 
     /* ---- 3. un seul clic ---- */
     const reqs = [];
@@ -216,8 +218,16 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     /* ---- 7. gardes serveur ---- */
     const sansMotif = await api('POST', '../api/v1/reserve/maj-rapide', { lignes: [{ lg_FAMILLE_ID: ID(4), rayonVu: 2, reserveVu: 2, rayon: 3, reserve: 1, motifId: 0 }] });
     const depasse = await api('POST', '../api/v1/reserve/maj-rapide', { lignes: [{ lg_FAMILLE_ID: ID(4), rayonVu: 2, reserveVu: 2, rayon: 3, reserve: 2, motifId: 1 }] });
-    ok('7. Serveur : sans motif refusé, rayon + réserve au-delà du total refusé ; P4 intact, aucun mouvement', sansMotif.traites === 0 && /motif/i.test(JSON.stringify(sansMotif.details))
-      && depasse.traites === 0 && /doit faire 4/.test(JSON.stringify(depasse.details)) && stocks()[ID(4)] === '2|2|2|2|4' && mouvements().length === 3, JSON.stringify(sansMotif).slice(0, 200) + ' ' + JSON.stringify(depasse).slice(0, 200));
+    /* contre-verification Codex, point 3 : sans les valeurs vues, refus (le controle du stock bouge ne se contourne pas) */
+    const sansVu = await api('POST', '../api/v1/reserve/maj-rapide', { lignes: [{ lg_FAMILLE_ID: ID(4), rayon: 3, reserve: 1, motifId: 1 }] });
+    ok('7. Serveur : sans motif refusé, rayon + réserve au-delà du total refusé, valeurs vues absentes refusées ; P4 intact, aucun mouvement', sansMotif.traites === 0 && /motif/i.test(JSON.stringify(sansMotif.details))
+      && depasse.traites === 0 && /doit faire 4/.test(JSON.stringify(depasse.details)) && sansVu.traites === 0 && /manquantes/.test(JSON.stringify(sansVu.details))
+      && stocks()[ID(4)] === '2|2|2|2|4' && mouvements().length === 3, JSON.stringify(sansMotif).slice(0, 200) + ' ' + JSON.stringify(depasse).slice(0, 200) + ' ' + JSON.stringify(sansVu).slice(0, 200));
+    /* contre-verification Codex, point 4 : une entree mal formee est refusee seule, la ligne valide passe */
+    const malForme = await api('POST', '../api/v1/reserve/maj-rapide', { lignes: [null, { lg_FAMILLE_ID: ID(4), rayonVu: 2, reserveVu: 2, rayon: 3, motifId: 1 }] });
+    ok('7. Panier avec une entrée mal formée : elle seule est refusée, P4 passe à 3 / 1 (un mouvement de plus)', malForme.http === 200 && malForme.traites === 1 && malForme.total === 2
+      && stocks()[ID(4)] === '3|3|3|1|4' && mouvements().length === 4, JSON.stringify(malForme).slice(0, 300));
+    M = mouvements();
 
     /* ---- 6. historique et Excel ---- */
     await p.click('#' + await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletHistorique').tab.getId()));
@@ -226,7 +236,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     await p.keyboard.press('Control+A');
     await p.keyboard.type('ZZAUDIT MJR', { delay: 20 });
     await p.keyboard.press('Enter');
-    await p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletHistorique'); return !g.getStore().isLoading() && g.getStore().getCount() >= 3; }, null, { timeout: 30000 });
+    await p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletHistorique'); return !g.getStore().isLoading() && g.getStore().getCount() >= 4; }, null, { timeout: 30000 });
     const H = await p.evaluate(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletHistorique');
       return g.getStore().getRange().map((r) => { const tr = g.getView().getNode(r); return tr ? Array.from(tr.querySelectorAll('td')).map((td) => td.innerText.trim()) : []; }); });
     /* ecran : CIP|Mouvement|Qte|rayon avant -> apres|reserve avant -> apres|Motif */
@@ -246,6 +256,20 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
       return ['ZZMJR' + String(l[1]).slice(-1), c('Mouvement'), c('Quantite'), c('Rayon avant') + '→' + c('Rayon apres'), c('Reserve avant') + '→' + c('Reserve apres'),
         c('Motif MAJ rapide') + (c('Commentaire') ? ' — ' + c('Commentaire') : '')].join('|'); }).sort();
     ok('6. Excel de l\'historique = base : colonnes « Motif MAJ rapide » et « Commentaire »', JSON.stringify(ex) === JSON.stringify(hb), JSON.stringify(ex) + ' / ' + (X[iEntete] || X[0] || []).join(','));
+
+    /* ---- 8. droits non lus (requete en echec) : pas d'onglet, meme avec le droit (contre-verification Codex, point 5) ---- */
+    const ctxE = await b.newContext({ viewport: { width: 1280, height: 600 } });
+    await ctxE.route('**/api/v1/reserve/droits*', (r) => r.fulfill({ status: 500, body: 'essai' }));
+    const E = await ctxE.newPage();
+    await E.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await E.fill('#str_login', ENV_E2E.LOGIN); await E.fill('#str_password', 'e2etest'); await E.click('#login');
+    await E.waitForURL('**/general/**', { timeout: 40000 });
+    await E.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
+    await ouvrirGestion(E);
+    await pause(1500);
+    const sansDroitsLus = await E.evaluate(() => ({ onglet: !!Ext.getCmp('reservemanagerID').down('#ongletMajRapide'), onglets: Ext.getCmp('reservemanagerID').items.getCount() }));
+    ok('8. Droits non lus (requête en échec) : pas d\'onglet MAJ RAPIDES, les autres restent', !sansDroitsLus.onglet && sansDroitsLus.onglets >= 5, JSON.stringify(sansDroitsLus));
+    await ctxE.close();
 
     /* ---- 8. sans le droit ---- */
     droitBrut.reprendre();
@@ -267,7 +291,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     });
     ok('8. Sans le droit : pas d\'onglet MAJ RAPIDES (les autres restent), routes refusées (403)', !sans.onglet && sans.onglets >= 5 && sans.post === 403 && sans.motifs === 403, JSON.stringify(sans));
     await ctxD.close();
-    ok('Bilan final : 3 mouvements, P4 jamais touché, compteurs de ventes inchangés', mouvements().length === 3 && stocks()[ID(4)] === '2|2|2|2|4'
+    ok('Bilan final : 4 mouvements, P4 à 3 / 1, compteurs de ventes inchangés', mouvements().length === 4 && stocks()[ID(4)] === '3|3|3|1|4'
       && Object.values(stocks()).map((v) => v.split('|')[4]).join() === '7,5,9,4');
     ok('9. Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {

@@ -44,9 +44,9 @@ public final class MajRapideReserve {
 
     /**
      * @param rayonVu
-     *            stock rayon affiche a l'ecran (null : pas de controle)
+     *            stock rayon affiche a l'ecran (obligatoire)
      * @param reserveVu
-     *            stock reserve affiche a l'ecran (null : pas de controle)
+     *            stock reserve affiche a l'ecran (obligatoire)
      * @param rayonActuel
      *            stock rayon en base, lu sous verrou
      * @param reserveActuel
@@ -62,7 +62,11 @@ public final class MajRapideReserve {
             return Resultat.refus("Stock négatif en base (rayon " + rayonActuel + ", réserve " + reserveActuel
                     + ") : à corriger par un inventaire.");
         }
-        if ((rayonVu != null && rayonVu != rayonActuel) || (reserveVu != null && reserveVu != reserveActuel)) {
+        // Contre-verification Codex, point 3 : les valeurs vues sont obligatoires, sinon le controle serait contourne.
+        if (rayonVu == null || reserveVu == null) {
+            return Resultat.refus("Valeurs affichées manquantes : rechargez le produit puis validez de nouveau.");
+        }
+        if (rayonVu != rayonActuel || reserveVu != reserveActuel) {
             return Resultat.refus("Le stock a changé depuis l'affichage (rayon " + rayonActuel + ", réserve "
                     + reserveActuel + ") : vérifiez puis validez de nouveau.");
         }

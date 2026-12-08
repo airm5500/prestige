@@ -463,7 +463,9 @@ public class ReserveRessource {
         List<JSONObject> lignes = new ArrayList<>();
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) {
-                lignes.add(arr.getJSONObject(i));
+                // Contre-verification Codex, point 4 : une entree mal formee est refusee seule, le reste est traite.
+                JSONObject l = arr.optJSONObject(i);
+                lignes.add(l == null ? new JSONObject() : l);
             }
         }
         return Response.ok().entity(reserveService.majRapideLot(user, lignes).toString()).build();
