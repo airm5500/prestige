@@ -40,6 +40,27 @@ class NonReconnuUgTest {
     }
 
     @Test
+    @DisplayName("Prix décimaux 0,5 : ligne payée (tronquée à 0 pour l'affichage), sa ligne d'UG la rejoint")
+    void prixDecimaux() {
+        /*
+         * contre-verification Codex du 07/12 : PA et PV a 0.5, tronques a 0 dans la liste ; la fusion reclassait la
+         * ligne payee en ligne d'UG (4 payees devenaient 4 UG, puis 6 UG avec la vraie ligne d'UG)
+         */
+        JSONObject payee = dpci("8530141", "0.5", "0.5", "4");
+        assertEquals(4, payee.getInt("cmdeL"));
+        assertEquals(0, payee.getInt("ug"));
+        assertEquals(false, payee.getBoolean("ligneUg"));
+        assertEquals(true, dpci("8530141", "0.0", "0.0", "2").getBoolean("ligneUg"));
+        JSONArray s = FusionUgReconciliation.dpci(new JSONArray().put(payee).put(dpci("8530141", "0.0", "0.0", "2"))
+                .put(dpci("8530142", "0.5", "0.9", "3")));
+        assertEquals(2, s.length(), s.toString());
+        assertEquals(4, s.getJSONObject(0).getInt("cmdeL"), s.toString());
+        assertEquals(2, s.getJSONObject(0).getInt("ug"), s.toString());
+        assertEquals(3, s.getJSONObject(1).getInt("cmdeL"), s.toString());
+        assertEquals(0, s.getJSONObject(1).getInt("ug"), s.toString());
+    }
+
+    @Test
     @DisplayName("Cas de l'officine : une seule ligne à créer, 10 payées et 1 UG")
     void fusion() {
         JSONArray s = FusionUgReconciliation.dpci(

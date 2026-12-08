@@ -405,7 +405,9 @@ public class FileFormaManager extends HttpServlet {
                                 .prixUn(Double.valueOf(cSVRecord.get(4)).intValue())
                                 .cmde(Integer.valueOf(cSVRecord.get(7)))// c'est valeur n'est pas explique a cette
                                 // date19/12/2020
-                                .prixAchat(Double.valueOf(cSVRecord.get(3)).intValue());
+                                .prixAchat(Double.valueOf(cSVRecord.get(3)).intValue())
+                                /* contre-verification du 07/12 : classement sur les prix decimaux (0.5 : payee) */
+                                .ligneUg(ligneUg);
                         items.add(orderItem);
                     }
                     if ((count % 20) == 0) {
@@ -742,6 +744,9 @@ public class FileFormaManager extends HttpServlet {
             }
             obj.add("facture", item.getFacture() != null ? item.getFacture() : "");
             obj.add("ligne", item.getLigne() != null ? item.getLigne() : 0);
+            if (item.getLigneUg() != null) {
+                obj.add(FusionUgReconciliation.MARQUEUR_UG, item.getLigneUg());
+            }
             arrayBuilder.add(obj);
         }
         return arrayBuilder.build();

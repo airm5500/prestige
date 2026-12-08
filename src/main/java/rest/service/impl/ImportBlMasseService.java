@@ -313,6 +313,12 @@ public class ImportBlMasseService {
              */
             o.put("cmde", entier(c, 7)).put("cmdeL", l.getQuantite()).put("tva", tva(l)).put("facture", "").put("ligne",
                     entier(c, 0));
+            /*
+             * contre-verification du 07/12 : classement sur les prix DECIMAUX du fichier (colonnes D et E) ; les prix
+             * de la liste sont tronques (0.5 devient 0) et une ligne payee a 0.5 passait pour une ligne d'UG
+             */
+            o.put(fileupload.FusionUgReconciliation.MARQUEUR_UG,
+                    fileupload.CumulLigneImport.estLigneUgDpci(decimal(c, 3), decimal(c, 4)));
         } else {
             o.put("cmde", entier(c, 5)).put("cmdeL", l.getQuantite()).put("tva", tva(l))
                     .put("facture", c.size() > 1 ? c.get(1) : "").put("ligne", entier(c, 2));
@@ -321,6 +327,15 @@ public class ImportBlMasseService {
     }
 
     /** Plan du 03/12, point 4 : taux du fichier tel que lu ; null (et non plus 0) s'il est illisible. */
+    /** Valeur decimale de la colonne {@code i}, 0 si absente ou illisible (ligne deja controlee au decoupage). */
+    private static double decimal(List<String> c, int i) {
+        try {
+            return c.size() > i ? Double.parseDouble(c.get(i).trim()) : 0d;
+        } catch (RuntimeException e) {
+            return 0d;
+        }
+    }
+
     private static Object tva(DecoupageBl.Ligne l) {
         Double t = fileupload.TvaImport.taux(l.getTaux());
         return t == null ? JSONObject.NULL : t;

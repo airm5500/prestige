@@ -28,10 +28,22 @@ public final class FusionUgReconciliation {
     private FusionUgReconciliation() {
     }
 
-    /** Ligne d'unites gratuites du modele DPCI : prix d'achat et prix de vente a 0. */
+    /**
+     * Ligne d'unites gratuites du modele DPCI : prix d'achat et prix de vente a 0.
+     * <p>
+     * Contre-verification du 07/12 : la liste porte des prix tronques en entiers ; une ligne payee a 0.5 / 0.5 y vaut 0
+     * / 0 et passait pour une ligne d'UG. Le classement fait a la lecture du fichier, sur les prix decimaux, est donc
+     * transmis dans {@code ligneUg} et prime ; sans lui (reconciliation enregistree avant), regle des prix nuls.
+     */
     static boolean ligneUg(JSONObject l) {
+        if (l.has(MARQUEUR_UG) && !l.isNull(MARQUEUR_UG)) {
+            return l.optBoolean(MARQUEUR_UG, false);
+        }
         return CumulLigneImport.estLigneUgDpci(l.optDouble("prixAchat", 0d), l.optDouble("prixUn", 0d));
     }
+
+    /** Champ de la liste : ligne d'unites gratuites selon les prix decimaux du fichier. */
+    public static final String MARQUEUR_UG = "ligneUg";
 
     private static String code(JSONObject l) {
         return l.optString("cip", "").trim();

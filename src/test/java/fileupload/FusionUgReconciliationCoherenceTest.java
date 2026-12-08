@@ -75,6 +75,26 @@ class FusionUgReconciliationCoherenceTest {
     }
 
     @Test
+    @DisplayName("Marqueur « ligneUg » de la lecture du fichier : il prime sur les prix tronqués (0,5 lu, 0 affiché)")
+    void marqueurLigneUg() {
+        /* contre-verification Codex du 07/12 : ligne payee a 0.5 / 0.5, prix tronques a 0 dans la liste */
+        JSONObject payee = ligne("444", 4, 0, 0, 0).put("ligneUg", false);
+        JSONObject ug = ligne("444", 2, 0, 0, 0).put("ligneUg", true);
+        JSONArray s = FusionUgReconciliation.dpci(new JSONArray().put(payee).put(ug));
+        assertEquals(1, s.length(), s.toString());
+        assertEquals(4, s.getJSONObject(0).getInt("cmdeL"));
+        assertEquals(2, s.getJSONObject(0).getInt("ug"));
+        /* sans marqueur (reconciliation enregistree avant), la regle des prix nuls s'applique comme avant */
+        JSONArray t = FusionUgReconciliation.dpci(new JSONArray().put(ligne("555", 3, 0, 0, 0)));
+        assertEquals(0, t.getJSONObject(0).getInt("cmdeL"));
+        assertEquals(3, t.getJSONObject(0).getInt("ug"));
+        /* marqueur faux sur une ligne a prix non nuls, vrai sur une ligne a prix non nuls : le marqueur decide */
+        JSONArray u = FusionUgReconciliation.dpci(new JSONArray().put(ligne("666", 5, 0, 7, 9).put("ligneUg", true)));
+        assertEquals(0, u.getJSONObject(0).getInt("cmdeL"));
+        assertEquals(5, u.getJSONObject(0).getInt("ug"));
+    }
+
+    @Test
     @DisplayName("Liste vide ou absente")
     void vide() {
         assertEquals(0, FusionUgReconciliation.dpci(new JSONArray()).length());
