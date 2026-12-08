@@ -43,6 +43,15 @@ async function imprimer(ctx, p) {
   return { entete: r.headers()['x-donnees-ecran'], type: r.headers()['content-type'] || '', taille: Number(r.headers()['content-length'] || 0), ms: Date.now() - t0 };
 }
 
+/* garde-fou : le 08/12 un passage est reste fige plus de 3 h (PDF jamais recu, fermeture du navigateur bloquee) en
+   gardant le verrou global ; au-dela de DUREE_MAX_MS le test s'arrete en echec */
+const DUREE_MAX_MS = Number(process.env.DUREE_MAX_MS || 20 * 60000);
+setTimeout(() => {
+  ok('Test terminé en moins de ' + Math.round(DUREE_MAX_MS / 60000) + ' min (sinon : figé)', false);
+  console.log('\n' + res.filter(Boolean).length + '/' + res.length + ' ECHEC (arrêt forcé)');
+  process.exit(2);
+}, DUREE_MAX_MS).unref();
+
 (async () => {
   const b = await ENV_E2E.lancer(chromium);
   const err = [];
