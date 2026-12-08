@@ -1484,6 +1484,10 @@ public class CommandeServiceImpl implements CommandeService {
             q.setParameter("lgFAMILLEID", famille);
             q.setMaxResults(1);
             return q.getSingleResult();
+        } catch (javax.persistence.NoResultException e) {
+            // Support d'appaul du 07/12 : produit du BL absent de la commande, cas normal de la reconciliation (la
+            // ligne est alors creee). Ce n'est pas une erreur : rien au journal.
+            return null;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
             return null;

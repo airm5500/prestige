@@ -22,21 +22,45 @@ public class AppInfoRessource {
     @Inject
     private HttpServletRequest requete;
 
-    @GET
-    @Path("info")
-    public Response info() {
+    /**
+     * Support d'appaul du 07/12 (demarrage du matin) : chaque appel relisait et analysait les fichiers XML de
+     * configuration du poste, alors que le nom et la version ne changent qu'avec un nouveau paquet (donc un
+     * redeploiement, qui recharge cette classe). Ils sont lus une fois ; une lecture en echec est retentee a l'appel
+     * suivant.
+     */
+    static java.util.function.Supplier<String[]> lecteur = () -> {
+        toolkits.utils.jdom.InitRessource();
+        toolkits.utils.jdom.LoadRessource();
+        return new String[] { toolkits.utils.jdom.APP_NAME, toolkits.utils.jdom.APP_VERSION };
+    };
+    static volatile String[] nomVersion;
+
+    static String[] nomVersion() {
+        String[] lu = nomVersion;
+        if (lu != null) {
+            return lu;
+        }
         String nom = "Prestige";
         String version = "";
         try {
-            toolkits.utils.jdom.InitRessource();
-            toolkits.utils.jdom.LoadRessource();
-            if (toolkits.utils.jdom.APP_NAME != null && !toolkits.utils.jdom.APP_NAME.trim().isEmpty()) {
-                nom = toolkits.utils.jdom.APP_NAME.trim();
+            String[] brut = lecteur.get();
+            if (brut[0] != null && !brut[0].trim().isEmpty()) {
+                nom = brut[0].trim();
             }
-            version = toolkits.utils.jdom.APP_VERSION == null ? "" : toolkits.utils.jdom.APP_VERSION.trim();
+            version = brut[1] == null ? "" : brut[1].trim();
+            nomVersion = new String[] { nom, version };
         } catch (RuntimeException e) {
-            // ressources illisibles : la page garde « Prestige » sans version
+            // ressources illisibles : la page garde « Prestige » sans version, et relira au prochain appel
         }
+        return new String[] { nom, version };
+    }
+
+    @GET
+    @Path("info")
+    public Response info() {
+        String[] nv = nomVersion();
+        String nom = nv[0];
+        String version = nv[1];
         HttpSession s = requete.getSession(false);
         boolean connecte = s != null && s.getAttribute(Constant.AIRTIME_USER) instanceof TUser;
         // Rapport du 13/11, point 4 : tant que le prechauffage n'est pas fini, la page affiche « Demarrage en cours »
