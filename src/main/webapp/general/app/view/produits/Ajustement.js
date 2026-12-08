@@ -81,6 +81,16 @@ Ext.define('testextjs.view.produits.Ajustement', {
         });
 
         var me = this;
+        /* plan du 08/12, point 10 : l'icone « Annuler » n'apparait qu'avec le droit P_ANNULER_AJUSTEMENT */
+        me.droitsAnnulation = {};
+        Ext.Ajax.request({url: '../api/v1/annulation-stock/droits', method: 'GET',
+            success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {}, g = me.down('gridpanel');
+                me.droitsAnnulation = o.success ? o : {};
+                if (g && !g.isDestroyed && g.getView()) {
+                    g.getView().refresh();
+                }
+            }});
         Ext.applyIf(me, {
             dockedItems: [
 
@@ -236,7 +246,22 @@ Ext.define('testextjs.view.produits.Ajustement', {
                             dataIndex: 'description',
                             flex: 1.5,
                             sortable: false,
-                            menuDisabled: true
+                            menuDisabled: true,
+                            /* plan du 08/12, point 10 : ajustement annule (barre, qui, quand, pourquoi) et annulation */
+                            renderer: function (v, m, r) {
+                                var t = Ext.String.htmlEncode(v || '');
+                                if (r.get('annule')) {
+                                    m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode('Annulé'
+                                            + (r.get('annuleLe') ? ' le ' + r.get('annuleLe') : '') + (r.get('annulePar') ? ' par ' + r.get('annulePar') : '')
+                                            + (r.get('motifAnnulation') ? ' : ' + r.get('motifAnnulation') : '') + ' · stock rendu')) + '"';
+                                    return '<span class="ajustement-annule" style="text-decoration:line-through;color:#6b7785">' + t + '</span>'
+                                            + ' <span style="color:#8a1c12;font-weight:600">Annulé</span>';
+                                }
+                                if (r.get('estAnnulation')) {
+                                    return '<span class="ajustement-annulation" style="color:#8a1c12">' + t + '</span>';
+                                }
+                                return t;
+                            }
                         }, {
                             header: 'Commentaire',
                             dataIndex: 'commentaire',
@@ -381,6 +406,26 @@ Ext.define('testextjs.view.produits.Ajustement', {
                         },
 
                         {
+                            /* plan du 08/12, point 10 : annuler un ajustement cloture par le mouvement inverse */
+                            xtype: 'actioncolumn',
+                            width: 30,
+                            sortable: false,
+                            menuDisabled: true,
+                            items: [
+                                {
+                                    icon: 'resources/images/icons/fam/annuler_mouvement.svg',
+                                    tooltip: 'Annuler cet ajustement (mouvement inverse ; motif obligatoire)',
+                                    getClass: function (value, metadata, record) {
+                                        return me.droitsAnnulation.ajustement && !record.get('annule') && !record.get('estAnnulation')
+                                                ? 'ajustement-annuler' : 'x-hide-display';
+                                    },
+                                    handler: function (view, rowIndex, colIndex, item, e, record) {
+                                        me.annuler(view, record, e);
+                                    }
+                                }
+                            ]
+                        },
+                        {
                             xtype: 'actioncolumn',
                             width: 30,
                             sortable: false,
@@ -414,6 +459,34 @@ Ext.define('testextjs.view.produits.Ajustement', {
 
         });
         me.callParent(arguments);
+    },
+    /* plan du 08/12, point 10 : motif choisi puis confirme dans le menu (pas de fenetre), une seule requete */
+    annuler: function (view, rec, e) {
+        var me = this;
+        if (!rec || rec.get('annule') || rec.get('estAnnulation') || rec.prestigeEnCours) {
+            return;
+        }
+        PrestigeMotifVente.choisir(e && e.getTarget ? e.getTarget() : null, {url: '../api/v1/annulation-stock/motifs',
+            titre: 'Annuler l\'ajustement : motif', confirmer: 'Annuler l\'ajustement'}, function (motif) {
+            if (rec.prestigeEnCours) {
+                return;
+            }
+            rec.prestigeEnCours = true;
+            Ext.Ajax.request({
+                url: '../api/v1/annulation-stock/ajustement/' + encodeURIComponent(rec.get('lgAJUSTEMENTID')),
+                method: 'POST',
+                jsonData: {motifId: motif.motifId, commentaire: motif.commentaire},
+                callback: function (opt, ok, reponse) {
+                    var o = Ext.decode(reponse.responseText, true) || {};
+                    rec.prestigeEnCours = false;
+                    PrestigeToast.afficher(o.msg || (reponse.status === 403 ? 'Droit insuffisant.' : 'Échec : réessayez.'),
+                            {niveau: o.success ? 'ok' : 'erreur', multiligne: true});
+                    if (o.success && !view.isDestroyed) {
+                        view.getStore().reload();
+                    }
+                }
+            });
+        });
     }
 });
 

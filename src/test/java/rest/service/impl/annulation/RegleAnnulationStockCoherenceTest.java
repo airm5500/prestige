@@ -163,7 +163,7 @@ class RegleAnnulationStockCoherenceTest {
         assertFalse(RegleAnnulationStock.refusAjustement("enable", true, false).isEmpty());
         assertFalse(RegleAnnulationStock.refusAjustement("enable", false, true).isEmpty());
         assertTrue(RegleAnnulationStock.message(List.of("a")).endsWith("Rien n'a été modifié."));
-        assertTrue(RegleAnnulationStock.message(List.of("a", "b")).contains("<br>- b"));
+        assertTrue(RegleAnnulationStock.message(List.of("a", "b")).contains("\n- b"));
         assertNull(RegleAnnulationStock.commentaire("   "));
         assertEquals(255, RegleAnnulationStock.commentaire("x".repeat(400)).length());
     }

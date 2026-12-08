@@ -47,6 +47,16 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
         url_services_data_retourfournisseur_list = '../webservices/commandemanagement/retourfournisseur/ws_data.jsp';
 
         Me = this;
+        /* plan du 08/12, point 10 : l'icone « Annuler » n'apparait qu'avec le droit P_ANNULER_RETOUR_FRS */
+        Me.droitsAnnulation = {};
+        Ext.Ajax.request({url: '../api/v1/annulation-stock/droits', method: 'GET',
+            success: function (r) {
+                var o = Ext.decode(r.responseText, true) || {};
+                Me.droitsAnnulation = o.success ? o : {};
+                if (!Me.isDestroyed && Me.getView()) {
+                    Me.getView().refresh();
+                }
+            }});
 
         var itemsPerPage = 20;
         var store_grossiste = new Ext.data.Store({
@@ -160,6 +170,13 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                             m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(libelle + (r.get('dateEtat') ? ' le ' + r.get('dateEtat') : '')
                                     + (r.get('auteur') ? ' par ' + r.get('auteur') : '') + (r.get('motifRefus') ? ' : ' + r.get('motifRefus') : ''))) + '"';
                         };
+                        /* plan du 08/12, point 10 : retour valide puis annule (stock rendu) : qui, quand, pourquoi */
+                        if (v === 'cancel') {
+                            m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode('Annulé' + (r.get('dateEtat') ? ' le ' + r.get('dateEtat') : '')
+                                    + (r.get('auteur') ? ' par ' + r.get('auteur') : '') + (r.get('motifAnnulation') ? ' : ' + r.get('motifAnnulation') : '')
+                                    + ' · stock rendu')) + '"';
+                            return '<span class="retour-annule" style="color:#8a1c12;text-decoration:line-through">Annulé</span>' + manquants;
+                        }
                         if (v === 'is_Abandoned') {
                             tipEtat('Abandonné');
                             return '<span class="retour-abandonne" style="color:#6b7785">Abandonné</span>' + manquants;
@@ -251,7 +268,9 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                             getClass: function (value, metadata, record) {
 
                                 /* retours du 10/10 : sans le droit de suppression, l'icone est masquee (plus de cadenas) */
-                                return record.get('BTNDELETE') ? 'unpaid' : 'x-hide-display';
+                                /* plan du 08/12, point 10 : seul un retour pas encore sorti du stock se supprime ; un
+                                   retour valide s'annule (icone suivante), un retour annule ou abandonne ne bouge plus */
+                                return record.get('BTNDELETE') && Me.retourSupprimable(record) ? 'unpaid' : 'x-hide-display';
                             }, getTip: function (v, meta, rec) {
 
                                 if (rec.get('BTNDELETE')) {
@@ -262,6 +281,17 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                                 }
                             },
                             handler: this.onRemoveClick
+                        }, '-',
+                        {
+                            /* plan du 08/12, point 10 : annuler un retour valide rend le stock (mouvement inverse) */
+                            icon: 'resources/images/icons/fam/annuler_mouvement.svg',
+                            tooltip: 'Annuler le retour (le stock est rendu ; motif obligatoire)',
+                            scope: this,
+                            handler: this.onAnnulerRetourClick,
+                            getClass: function (value, metadata, record) {
+                                return record.get('str_STATUT') === 'enable' && Me.droitsAnnulation.retour
+                                        ? 'retour-annuler' : 'x-hide-display';
+                            }
                         }, '-',
                         {
                             icon: 'resources/images/icons/fam/printer.png',
@@ -384,7 +414,8 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                     store: Ext.create('Ext.data.Store', {
                         fields: ['ID', 'VALUE'],
                         data: [{ID: '', VALUE: 'Tous les états'}, {ID: 'ATTENTE', VALUE: 'En attente de validation'},
-                            {ID: 'REFUSE', VALUE: 'Refusés'}, {ID: 'VALIDE', VALUE: 'Validés'}, {ID: 'ABANDONNE', VALUE: 'Abandonnés'}]
+                            {ID: 'REFUSE', VALUE: 'Refusés'}, {ID: 'VALIDE', VALUE: 'Validés'}, {ID: 'ABANDONNE', VALUE: 'Abandonnés'},
+                            {ID: 'ANNULE', VALUE: 'Annulés'}]
                     }),
                     listeners: {
                         select: function () {
@@ -576,41 +607,63 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
 
 
     },
-    onRemoveClick: function (grid, rowIndex) {
+    /* plan du 08/12, point 10 : un retour qui n'est pas encore sorti du stock (en saisie, en attente, refuse) */
+    retourSupprimable: function (rec) {
+        var st = rec.get('str_STATUT');
+        return st === 'is_Process' || st === 'is_Waiting' || st === 'is_Refused';
+    },
+    /* resultat d'une suppression ou d'une annulation : avis, puis liste rechargee si c'est fait */
+    finAnnulation: function (grid, rec, reponse) {
+        var o = Ext.decode(reponse.responseText, true) || {};
+        rec.prestigeEnCours = false;
+        PrestigeToast.afficher(o.msg || (reponse.status === 403 ? 'Droit insuffisant.' : 'Échec : réessayez.'),
+                {niveau: o.success ? 'ok' : 'erreur', multiligne: true});
+        if (o.success) {
+            grid.getStore().reload();
+        }
+    },
+    /* plan du 08/12, point 10 : la suppression passe par l'API REST (plus par la JSP) ; confirmation dans l'icone */
+    onRemoveClick: function (grid, rowIndex, colIndex, item, e) {
         var rec = grid.getStore().getAt(rowIndex);
-        if (rec.get('BTNDELETE') === false) {
+        if (rec.get('BTNDELETE') === false || !Me.retourSupprimable(rec) || rec.prestigeEnCours) {
             return;
         }
-        PrestigeConfirmation.ligne('Message', 'confirm la suppresssion', function () {
-
-                        Ext.Ajax.request({
-                            url: url_services_transaction_retourfournisseur + 'delete',
-                            params: {
-                                lg_RETOUR_FRS_ID: rec.get('lg_RETOUR_FRS_ID')
-                            },
-                            success: function (response)
-                            {
-                                var object = Ext.JSON.decode(response.responseText, false);
-                                if (object.success === 0) {
-                                    Ext.MessageBox.alert('Error Message', object.errors);
-                                    return;
-                                }
-                                grid.getStore().reload();
-                            },
-                            failure: function (response)
-                            {
-
-                                var object = Ext.JSON.decode(response.responseText, false);
-                                //  alert(object);
-
-                                console.log("Bug " + response.responseText);
-                                Ext.MessageBox.alert('Error Message', response.responseText);
-
-                            }
-                        });
+        PrestigeConfirmation.icone(e && e.getTarget ? e.getTarget() : null, 'Supprimer ?', function () {
+            if (rec.prestigeEnCours) {
+                return;
+            }
+            rec.prestigeEnCours = true;
+            Ext.Ajax.request({
+                url: '../api/v1/annulation-stock/retour/' + encodeURIComponent(rec.get('lg_RETOUR_FRS_ID')),
+                method: 'DELETE',
+                callback: function (opt, ok, reponse) {
+                    Me.finAnnulation(grid, rec, reponse);
+                }
+            });
+        });
+    },
+    /* plan du 08/12, point 10 : annuler un retour valide ; motif choisi puis confirme dans le menu (pas de fenetre) */
+    onAnnulerRetourClick: function (grid, rowIndex, colIndex, item, e) {
+        var rec = grid.getStore().getAt(rowIndex);
+        if (rec.get('str_STATUT') !== 'enable' || rec.prestigeEnCours) {
+            return;
+        }
+        PrestigeMotifVente.choisir(e && e.getTarget ? e.getTarget() : null, {url: '../api/v1/annulation-stock/motifs',
+            titre: 'Annuler le retour ' + (rec.get('str_REF_RETOUR_FRS') || '') + ' : motif', confirmer: 'Annuler le retour'},
+                function (motif) {
+                    if (rec.prestigeEnCours) {
                         return;
+                    }
+                    rec.prestigeEnCours = true;
+                    Ext.Ajax.request({
+                        url: '../api/v1/annulation-stock/retour/' + encodeURIComponent(rec.get('lg_RETOUR_FRS_ID')),
+                        method: 'POST',
+                        jsonData: {motifId: motif.motifId, commentaire: motif.commentaire},
+                        callback: function (opt, ok, reponse) {
+                            Me.finAnnulation(grid, rec, reponse);
+                        }
                     });
-
+                });
     },
     printLitToPDF: function () {
 

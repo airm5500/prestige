@@ -156,6 +156,7 @@ public final class RegleAnnulationStock {
         if (raisons.size() == 1) {
             return raisons.get(0) + " Rien n'a été modifié.";
         }
-        return "Annulation refusée, rien n'a été modifié :<br>- " + String.join("<br>- ", raisons);
+        /* texte brut : les ecrans l'affichent ligne a ligne (jamais comme du HTML) */
+        return "Annulation refusée, rien n'a été modifié :\n- " + String.join("\n- ", raisons);
     }
 }
