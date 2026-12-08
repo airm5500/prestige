@@ -106,16 +106,23 @@ async function remettre() {
       minutes >= Math.floor(auPlusTot) - 1 && minutes <= Math.ceil(auPlusTard) + 1 && minutes < Math.floor(jusquAuRetour) - 1, minutes + ' min');
     const ev = q(`SELECT IFNULL(GROUP_CONCAT(message_court SEPARATOR ' | '), '') FROM t_application_event WHERE url_ou_ecran LIKE 'serveur:crash-%' AND last_seen_at >= '${DEBUT}'${EXISTANTS ? ` AND id NOT IN (${EXISTANTS})` : ''}`);
     /* retour de Codex (point 4) : rapprochement obligatoire, l'arret simule n'est pas une mise a jour (niveau INFO) */
+    /* retour de Codex (2e relecture, point 4) : un seul evenement ET une seule occurrence (pas de crash compte deux fois) */
+    const occ = q(`SELECT IFNULL(SUM(occurrences), 0) FROM t_application_event WHERE url_ou_ecran LIKE 'serveur:crash-%' AND last_seen_at >= '${DEBUT}'${EXISTANTS ? ` AND id NOT IN (${EXISTANTS})` : ''}`);
+    ok('RAPPROCHEMENT : une seule occurrence de « arrêt brutal » au support (une ligne au server.log)', occ === '1', occ);
     ok('RAPPROCHEMENT : journal du support = server.log (même durée)', !!ev && ev.includes('~' + minutes + ' min'), (ev || 'aucune ligne au journal du support').slice(0, 200));
     /* 5. redemarrage propre : pas de faux arret */
     const tRedemarrage = Date.now();
+    const pidAvant = D.pidDomaine();
     D.asadmin('restart-domain', D.DOMAINE);
-    ok('Redémarrage propre', await D.repond(vues.BASE));
+    /* retour de Codex (2e relecture, point 6) : la page doit venir de la nouvelle JVM, pas de l'ancienne encore en marche */
+    let pidApres = D.pidDomaine();
+    for (let i = 0; i < 120 && (!pidApres || pidApres === pidAvant); i++) { await D.attendre(5000); pidApres = D.pidDomaine(); }
+    ok('Redémarrage propre (nouvelle JVM)', !!pidApres && pidApres !== pidAvant && await D.repond(vues.BASE), pidAvant + ' -> ' + pidApres);
     await D.attendre(30000);
     const c2 = crashs(tRedemarrage, Date.now());
     ok('BILAN : aucun faux « arrêt brutal » au redémarrage propre qui suit', c2.length === 0, c2.map((r) => (/indisponibilite ~\d+ min/.exec(r.texte) || [''])[0]).join(', '));
     const h2 = heureTemoin(lireTemoin());
-    ok('Témoin réécrit après le redémarrage', !!h2 && h2.getTime() >= tRedemarrage - 60000, (lireTemoin() || '').split('\n')[0]);
+    ok('Témoin réécrit après le redémarrage', !!h2 && h2.getTime() >= Math.floor(tRedemarrage / 1000) * 1000, (lireTemoin() || '').split('\n')[0]);
   } catch (e) {
     ok('Déroulement sans erreur', false, e.message);
   } finally {

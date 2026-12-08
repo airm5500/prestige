@@ -37,6 +37,9 @@ class SupportWatchdogRepriseTest {
         volatile RuntimeException demarrerEnPanne;
         final AtomicInteger clotures = new AtomicInteger();
         final AtomicInteger inscriptions = new AtomicInteger();
+        /** arret propre de la session courante (pas de la session tombee) : permis a la fin de l'essai */
+        volatile long arretPropreDe = -1;
+        final AtomicInteger arretsPropres = new AtomicInteger();
 
         @Override
         public long demarrer(String hote, long pid, String java, long memoireMaxMo, String options) {
@@ -62,6 +65,10 @@ class SupportWatchdogRepriseTest {
 
         @Override
         public void arretPropre(long id) {
+            if (id == arretPropreDe) {
+                arretsPropres.incrementAndGet();
+                return;
+            }
             throw new AssertionError("arret brutal pris pour un redeploiement (session close comme un arret propre)");
         }
     }
@@ -216,6 +223,48 @@ class SupportWatchdogRepriseTest {
             w.battement();
             assertEquals(1, incidents.get(), "pas de second signalement");
         }
+    }
+
+    /*
+     * Retour de Codex (08/12, 2e relecture, point 2) : la JVM A tombe ; B demarre sans base et attend ; on redemarre
+     * Payara avant le retour de la base (geste courant en caisse). L'arret de B effacait le temoin de A : au demarrage
+     * de C, la session de A, encore « en cours » sans temoin, etait close comme un arret propre. Crash perdu. Tant que
+     * le demarrage n'a pas abouti, l'arret ne touche pas au temoin.
+     */
+    @Test
+    void arretPendantLAttenteGardeLeTemoinDuCrash() throws Exception {
+        Path stockage = dossier.resolve("support-arret-attente");
+        AtomicInteger incidents = new AtomicInteger();
+        Vie vie = new Vie();
+        vie.clotureEnPanne = false;
+        String contenu = "horodatage=2026-12-07 07:00:00\nversion=essai\n";
+        Path temoin = temoinTombe(stockage, contenu);
+
+        vie.demarrerEnPanne = new RuntimeException(new java.sql.SQLException("Communications link failure"));
+        SupportWatchdog b = new SupportWatchdog();
+        poser(b, "supportEventService", support(stockage, incidents));
+        poser(b, "vie", vie);
+        b.demarrage();
+        b.battement();
+        assertFalse(b.estDemarre(), "B attend la base");
+        b.arret();
+        assertTrue(Files.isRegularFile(temoin), "l'arret de B a efface le temoin du crash de A");
+        assertEquals(contenu, new String(Files.readAllBytes(temoin), StandardCharsets.UTF_8));
+
+        /* C demarre, la base est revenue : le crash de A est signale une fois, pas pris pour un arret propre */
+        vie.demarrerEnPanne = null;
+        SupportWatchdog c = new SupportWatchdog();
+        poser(c, "supportEventService", support(stockage, incidents));
+        poser(c, "vie", vie);
+        c.demarrage();
+        assertTrue(c.estDemarre());
+        assertEquals(1, incidents.get(), "crash de A signale une fois");
+        assertEquals(1, vie.clotures.get(), "session de A close comme un arret brutal");
+        /* arret propre de C, demarrage abouti : le temoin est efface (pas de fausse alerte ensuite) */
+        vie.arretPropreDe = 2L;
+        c.arret();
+        assertEquals(1, vie.arretsPropres.get(), "session de C close comme un arret propre");
+        assertFalse(Files.exists(temoin), "arret propre apres demarrage : temoin efface");
     }
 
     /* une erreur d'inscription qui n'est pas une coupure (colonne, contrainte) ne bloque pas le surveillant */

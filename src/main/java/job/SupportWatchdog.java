@@ -280,7 +280,12 @@ public class SupportWatchdog {
     public void arret() {
         // Arret propre : on supprime le temoin pour ne PAS declencher de fausse alerte au prochain demarrage.
         try {
-            if (heartbeatFile != null) {
+            /*
+             * retour de Codex (08/12, 2e relecture, point 2) : demarrage pas abouti (base absente), le temoin est
+             * encore celui de la session tombee ; l'effacer ferait prendre ce crash pour un arret propre au demarrage
+             * suivant
+             */
+            if (heartbeatFile != null && demarre) {
                 Files.deleteIfExists(heartbeatFile);
             }
         } catch (Exception e) {

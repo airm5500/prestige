@@ -132,4 +132,4 @@ function journal(depuisMs, jusquaMs) {
 }
 
 module.exports = { ADMIN, DOMAINE, POOL, DOSSIER_DOMAINE, CLES, CAPITALE, attendre, asadmin, asadminSansPort, lirePool, poser,
-  vider, remettreDepuis, ecarts, repond, enMarche, journal, relais, arreterDomaine, demarrerDomaine };
+  vider, remettreDepuis, ecarts, repond, enMarche, journal, relais, arreterDomaine, demarrerDomaine, pidDomaine };
