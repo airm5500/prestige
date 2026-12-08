@@ -91,6 +91,11 @@ const montants = (a, b, c) => ' ' + fmt(a) + ' ' + fmt(b) + ' ' + fmt(c);
       const present = !!fichier && fs.existsSync(fichier);
       const page = present ? '' : await onglet.evaluate(() => document.body ? document.body.innerText : '').catch(() => '');
       ok(nom + ' : l\'onglet s\'ouvre sur le PDF écrit', present, JSON.stringify({ adresse: adresse.replace(/^.*\/prestige/, ''), statut, page: page.slice(0, 160) }));
+      if (!present) {
+        /* sans PDF : un message lisible dans l'onglet (accents justes), jamais une page blanche ou un fichier absent */
+        ok(nom + ' : sans PDF, l\'onglet dit lisiblement que le récapitulatif n\'a pas pu être édité',
+          /Le récapitulatif du règlement n'a pas pu être édité/.test(page) && !/Ã/.test(page), page.slice(0, 160));
+      }
       await onglet.close().catch(() => {});
       if (sansModele) { remettre(); }
       if (!present) { continue; }

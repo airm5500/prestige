@@ -1,0 +1,93 @@
+/* SUPPORT D'APPAUL DU 07/12, POINT 3 : le PDF de la balance (« Balance Vente/Caisse2 », « imprimer ») sur 11 mois
+ * aurait mis 43 s chez l'officine (suspecte).
+ *
+ * MESURE DE TEMPS : a lancer seul sur le poste (verrou global D:/projet/p3/verrou-tests-ecran, aucun autre test).
+ *
+ * Parcours a la souris et au clavier (1366 x 768), periode de 11 mois finissant hier (MOIS pour en changer) :
+ *  - « rechercher » : delai d'affichage de l'ecran ;
+ *  - « imprimer » juste apres : PDF des donnees de l'ecran (en-tete X-Donnees-Ecran = 1) ;
+ *  - debut change d'un jour sans relancer la recherche, « imprimer » : PDF recalcule (en-tete 0), le cas d'une
+ *    impression sans recherche prealable ;
+ *  - une autre session, menu ouvert, dates tapees, « imprimer » sans rechercher : recalcule, a froid pour la session.
+ * Plafonds : ecran PLAFOND_ECRAN_MS (defaut 15 000 ms), chaque PDF PLAFOND_PDF_MS (defaut 15 000 ms, regle du 15/11 sur
+ * les impressions).
+ * Lecture seule : aucune donnee posee.
+ * Lancement seul : node src/test/e2e/retours/test-balance-11-mois-delai-0712.js
+ */
+const { chromium } = require('playwright-core');
+const ENV_E2E = require('../outils/poste');
+const { connexion, ouvrirMenu, cliquer, saisir } = require('../outils/vues');
+
+const MOIS = Number(process.env.MOIS || 11);
+const PLAFOND_ECRAN_MS = Number(process.env.PLAFOND_ECRAN_MS || 15000), PLAFOND_PDF_MS = Number(process.env.PLAFOND_PDF_MS || 15000);
+const res = [];
+function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+const sansMasque = (p) => p.waitForFunction(() => !Array.from(document.querySelectorAll('.x-mask')).some((m) => m.offsetParent !== null), null, { timeout: 120000 });
+const jj = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+
+async function ouvrir(ctx) {
+  const p = await ctx.newPage();
+  await connexion(p, ENV_E2E.LOGIN, 'e2etest');
+  await ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+  await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 20000 });
+  await p.waitForFunction(() => !Ext.ComponentQuery.query('balancesalecahs #balanceGrid')[0].getStore().isLoading(), null, { timeout: 120000 });
+  await sansMasque(p);
+  return p;
+}
+async function imprimer(ctx, p) {
+  const t0 = Date.now();
+  const reponse = ctx.waitForEvent('response', { predicate: (r) => r.url().includes('/balancesalecash/pdf'), timeout: 300000 });
+  await cliquer(p, 'balancesalecahs #imprimer');
+  const r = await reponse;
+  await r.finished().catch(() => {});
+  return { entete: r.headers()['x-donnees-ecran'], type: r.headers()['content-type'] || '', taille: Number(r.headers()['content-length'] || 0), ms: Date.now() - t0 };
+}
+
+(async () => {
+  const b = await ENV_E2E.lancer(chromium);
+  const err = [];
+  try {
+    const hier = new Date(Date.now() - 86400000);
+    const debut = new Date(hier.getFullYear(), hier.getMonth() - MOIS + 1, 1);
+    const periode = jj(debut) + ' → ' + jj(hier);
+    const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
+    const p = await ouvrir(ctx);
+    p.on('pageerror', (e) => err.push(String(e.message)));
+    await saisir(p, 'balancesalecahs #dtStart', jj(debut));
+    await saisir(p, 'balancesalecahs #dtEnd', jj(hier));
+    const t0 = Date.now();
+    const chargement = p.waitForResponse((r) => /\/balancesalecash\?/.test(r.url()), { timeout: 300000 });
+    await cliquer(p, 'balancesalecahs #rechercher');
+    await chargement;
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('balancesalecahs #balanceGrid')[0].getStore().isLoading(), null, { timeout: 300000 });
+    const ecranMs = Date.now() - t0;
+    const lignes = await p.evaluate(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid')[0].getStore().getCount());
+    ok('Écran, ' + MOIS + ' mois (' + periode + ') : affiché en ' + ecranMs + ' ms (plafond ' + PLAFOND_ECRAN_MS + ')', ecranMs <= PLAFOND_ECRAN_MS && lignes > 0, lignes + ' lignes');
+
+    const a = await imprimer(ctx, p);
+    ok('PDF après « rechercher » (données de l\'écran) : ' + a.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', a.entete === '1' && a.type.includes('pdf') && a.ms <= PLAFOND_PDF_MS,
+      JSON.stringify(a));
+    const lendemain = new Date(debut.getTime() + 86400000);
+    await saisir(p, 'balancesalecahs #dtStart', jj(lendemain));
+    const c = await imprimer(ctx, p);
+    ok('PDF sans nouvelle recherche (recalculé) : ' + c.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', c.entete === '0' && c.type.includes('pdf') && c.ms <= PLAFOND_PDF_MS,
+      JSON.stringify(c));
+
+    const ctx2 = await b.newContext({ viewport: { width: 1366, height: 768 } });
+    const p2 = await ouvrir(ctx2);
+    await saisir(p2, 'balancesalecahs #dtStart', jj(debut));
+    await saisir(p2, 'balancesalecahs #dtEnd', jj(hier));
+    const d = await imprimer(ctx2, p2);
+    ok('Autre session, « imprimer » sans rechercher : ' + d.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', d.entete === '0' && d.type.includes('pdf') && d.ms <= PLAFOND_PDF_MS,
+      JSON.stringify(d));
+    console.log('Durées : écran ' + ecranMs + ' ms ; PDF repris ' + a.ms + ' ms ; recalculé ' + c.ms + ' ms ; autre session ' + d.ms + ' ms');
+    ok('Aucune erreur de page', err.length === 0, err.join(' | '));
+  } catch (e) {
+    ok('Parcours sans exception', false, e.stack);
+  } finally {
+    await b.close();
+    const ko = res.filter((x) => !x).length;
+    console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
+    process.exit(ko ? 1 : 0);
+  }
+})();
