@@ -22,6 +22,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import rest.service.MonographieService;
 import util.monographie.FichePharmagora;
+import util.interactions.InteractionsLocales;
 import util.monographie.InteractionsProduits;
 
 /**
@@ -47,7 +48,7 @@ public class MonographieServiceImpl implements MonographieService {
             rub.put(new JSONObject().put("numero", e.getKey()).put("libelle", e.getValue()));
         }
         return new JSONObject().put("success", true).put("actif", actif())
-                .put("interactionsVente", actif() && "1".equals(parametre(INTERACTIONS_VENTE, "0")))
+                .put("interactionsVente", "1".equals(StringUtils.trim(parametre(INTERACTIONS_VENTE, "0"))))
                 .put("rubriques", rub);
     }
 
@@ -130,18 +131,115 @@ public class MonographieServiceImpl implements MonographieService {
     @Override
     @SuppressWarnings("unchecked")
     public JSONObject interactionsVente(String venteId) {
-        if (!actif() || !"1".equals(StringUtils.trim(parametre(INTERACTIONS_VENTE, "0")))) {
+        if (!"1".equals(StringUtils.trim(parametre(INTERACTIONS_VENTE, "0")))) {
             return new JSONObject().put("success", true).put("active", false);
         }
         List<String> ids = StringUtils.isBlank(venteId) ? List.of()
                 : em.createNativeQuery("SELECT d.lg_FAMILLE_ID FROM t_preenregistrement_detail d"
                         + " WHERE d.lg_PREENREGISTREMENT_ID = ?1 GROUP BY d.lg_FAMILLE_ID ORDER BY MIN(d.dt_CREATED)")
                         .setParameter(1, venteId).getResultList();
+        JSONObject r = new JSONObject().put("success", true).put("active", true).put("sansFiche", new JSONArray())
+                .put("indisponible", false);
         if (ids.size() < 2) {
-            return new JSONObject().put("success", true).put("active", true).put("alertes", new JSONArray())
-                    .put("sansFiche", new JSONArray()).put("indisponible", false);
+            return r.put("alertes", new JSONArray());
         }
-        return interactions(ids, true).put("active", true);
+        return r.put("alertes",
+                interactionsLocales(ids.size() > MAX_INTERACTIONS ? ids.subList(0, MAX_INTERACTIONS) : ids));
+    }
+
+    /**
+     * Decisions du 08/12 : la vente lit la seule table locale t_interaction (jamais le site, jamais d'ecriture).
+     * Articles -> DCI (t_famille_dci) -> substances et classes (t_interaction_classe) -> couples actifs. Trois requetes
+     * au plus, quel que soit le nombre de lignes.
+     */
+    @SuppressWarnings("unchecked")
+    JSONArray interactionsLocales(List<String> familleIds) {
+        String in = marques(familleIds.size());
+        javax.persistence.Query q = em
+                .createNativeQuery("SELECT f.lg_FAMILLE_ID, f.str_NAME, d.str_NAME FROM t_famille f"
+                        + " LEFT JOIN t_famille_dci fd ON fd.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+                        + " AND (fd.str_STATUT IS NULL OR fd.str_STATUT = 'enable')"
+                        + " LEFT JOIN t_dci d ON d.lg_DCI_ID = fd.lg_DCI_ID AND (d.str_STATUT IS NULL OR d.str_STATUT = 'enable')"
+                        + " WHERE f.lg_FAMILLE_ID IN (" + in + ")");
+        for (int i = 0; i < familleIds.size(); i++) {
+            q.setParameter(i + 1, familleIds.get(i));
+        }
+        Map<String, String> noms = new java.util.HashMap<>();
+        Map<String, List<String>> dcis = new java.util.HashMap<>();
+        for (Object[] l : (List<Object[]>) q.getResultList()) {
+            String id = String.valueOf(l[0]);
+            noms.put(id, l[1] == null ? "" : String.valueOf(l[1]));
+            List<String> d = dcis.computeIfAbsent(id, k -> new ArrayList<>());
+            if (l[2] != null && !String.valueOf(l[2]).isBlank()) {
+                d.add(String.valueOf(l[2]));
+            }
+        }
+        List<String> tous = new ArrayList<>();
+        dcis.values().forEach(tous::addAll);
+        java.util.Set<String> substances = InteractionsLocales.clesSubstances(tous);
+        if (substances.isEmpty()) {
+            return new JSONArray();
+        }
+        Map<String, List<String[]>> classes = new java.util.HashMap<>();
+        List<String> lc = new ArrayList<>(substances);
+        javax.persistence.Query qc = em.createNativeQuery(
+                "SELECT DISTINCT str_CLE_DCI, str_CLE_CLASSE, str_LIBELLE_CLASSE FROM t_interaction_classe"
+                        + " WHERE str_CLE_DCI IN (" + marques(lc.size()) + ") ORDER BY str_CLE_DCI, str_CLE_CLASSE");
+        for (int i = 0; i < lc.size(); i++) {
+            qc.setParameter(i + 1, lc.get(i));
+        }
+        java.util.Set<String> cles = new LinkedHashSet<>(substances);
+        for (Object[] l : (List<Object[]>) qc.getResultList()) {
+            List<String[]> c = classes.computeIfAbsent(String.valueOf(l[0]), k -> new ArrayList<>());
+            if (c.stream().noneMatch(x -> x[0].equals(String.valueOf(l[1])))) {
+                c.add(new String[] { String.valueOf(l[1]), String.valueOf(l[2]) });
+            }
+            cles.add(String.valueOf(l[1]));
+        }
+        List<InteractionsLocales.Produit> produits = new ArrayList<>();
+        for (String id : familleIds) {
+            if (!noms.containsKey(id)) {
+                continue;
+            }
+            InteractionsLocales.Produit p = new InteractionsLocales.Produit(id, noms.get(id));
+            InteractionsLocales.completer(p, dcis.get(id), classes);
+            produits.add(p);
+        }
+        List<String> lk = new ArrayList<>(cles);
+        String ink = marques(lk.size());
+        int n = lk.size();
+        javax.persistence.Query qi = em.createNativeQuery("SELECT lg_INTERACTION_ID, str_TYPE_A, str_CLE_A,"
+                + " str_LIBELLE_A, str_TYPE_B, str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_ANALYSE, str_CONSEIL,"
+                + " str_SOURCE, bool_A_RELIRE FROM t_interaction WHERE bool_ACTIF = 1 AND str_CLE_A IN (" + ink
+                + ") AND str_CLE_B IN (" + marques(n, n) + ")");
+        for (int i = 0; i < n; i++) {
+            qi.setParameter(i + 1, lk.get(i));
+            qi.setParameter(n + i + 1, lk.get(i));
+        }
+        List<InteractionsLocales.Couple> couples = new ArrayList<>();
+        for (Object[] l : (List<Object[]>) qi.getResultList()) {
+            couples.add(new InteractionsLocales.Couple(s(l[0]), s(l[1]), s(l[2]), s(l[3]), s(l[4]), s(l[5]), s(l[6]),
+                    l[7] == null ? 1 : ((Number) l[7]).intValue(), s(l[8]), s(l[9]), s(l[10]),
+                    l[11] != null && ((Number) l[11]).intValue() == 1));
+        }
+        return InteractionsLocales.alertes(produits, couples);
+    }
+
+    private static String s(Object o) {
+        return o == null ? "" : String.valueOf(o);
+    }
+
+    private static String marques(int n) {
+        return marques(n, 0);
+    }
+
+    /** « ?k+1, ?k+2, ... » : n parametres numerotes a partir de k + 1. */
+    private static String marques(int n, int k) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 1; i <= n; i++) {
+            sb.append(i > 1 ? ", " : "").append('?').append(k + i);
+        }
+        return sb.toString();
     }
 
     /** Produit du site deja connu pour cet article (meme CIP), sans interroger le site. */
