@@ -25,7 +25,7 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
         me.ventes = Ext.create('Ext.data.Store', {
             fields: ['id', 'numero', 'etat', 'libelle', 'poste', 'dernierSignal', 'cause', 'montant', 'lignes',
                 'utilisateur', 'depot', 'ecran', 'depotId', 'commencee', 'reprenable', 'typeVente', 'typeVenteId',
-                'reprendreIci'],
+                'reprendreIci', 'tenueVue'],
             proxy: {type: 'ajax', url: '../api/v1/vente-saisie/en-cours', reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             /* retours du 25/11 (1.4) : en onglet du menu « Ventes », chargee a la premiere ouverture de l'onglet */
             autoLoad: !me.chargerALaDemande
@@ -106,8 +106,13 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
                 n[r.get('etat')] = (n[r.get('etat')] || 0) + 1;
             });
             if (c) {
-                c.update(ok ? '<b>' + n.EN_COURS + '</b> en cours de saisie, <b>' + n.INTERROMPUE + '</b> interrompue(s)'
-                        : '<span style="color:#b91c1c">Liste indisponible (droit ou connexion).</span>');
+                /* contre-verification Codex du point 9 : le motif d'un refus reste lisible apres le rechargement qui
+                 * le suit (il etait aussitot remplace par le resume) */
+                var motif = me.motifRefus;
+                me.motifRefus = null;
+                c.update((motif ? '<span style="color:#b91c1c">' + Ext.String.htmlEncode(motif) + '</span> · ' : '')
+                        + (ok ? '<b>' + n.EN_COURS + '</b> en cours de saisie, <b>' + n.INTERROMPUE + '</b> interrompue(s)'
+                        : '<span style="color:#b91c1c">Liste indisponible (droit ou connexion).</span>'));
             }
         });
         me.callParent(arguments);
@@ -142,11 +147,14 @@ Ext.define('testextjs.view.vente.VentesEnCoursSaisie', {
         delete me.armes[id];
         Ext.Ajax.request({
             method: 'POST',
-            url: '../api/v1/vente-saisie/' + encodeURIComponent(id) + '/' + (route || 'reprendre'),
+            url: '../api/v1/vente-saisie/' + encodeURIComponent(id) + '/' + (route || 'reprendre')
+                    /* contre-verification Codex (3) : « Reprendre ici » dit quel titulaire l'ecran a vu */
+                    + (route === 'reprendre-ici' ? '?tenue=' + encodeURIComponent(r.get('tenueVue') || '') : ''),
             success: function (rep) {
                 var d = Ext.JSON.decode(rep.responseText, true) || {};
                 if (!d.success) {
                     me.down('#vcsResume').update('<span style="color:#b91c1c">' + Ext.String.htmlEncode(d.msg || 'Reprise refusée.') + '</span>');
+                    me.motifRefus = d.msg || 'Reprise refusée.';
                     me.ventes.load();
                     return;
                 }

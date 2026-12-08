@@ -146,8 +146,8 @@ public class VenteSaisieRessource {
      */
     @POST
     @Path("{id}/reprendre-ici")
-    public Response reprendreIci(@PathParam("id") String id) {
-        return geste(id, service::reprendreIci);
+    public Response reprendreIci(@PathParam("id") String id, @javax.ws.rs.QueryParam("tenue") String tenue) {
+        return geste(id, (v, a) -> service.reprendreIci(v, a, tenue));
     }
 
     @POST
@@ -281,6 +281,8 @@ public class VenteSaisieRessource {
                     .put("typeVenteId", s(r[15]))
                     .put("reprenable", interrompue && (auteur || a.droits.contains(Droit.REPRENDRE_INTERROMPUE_AUTRUI)))
                     /* plan du 08/12, point 9 : vente en cours sur un autre poste ou un autre onglet, avec le droit */
+                    /* contre-verification Codex (3) : titulaire vu, renvoye par « Reprendre ici » */
+                    .put("tenueVue", VenteSaisieService.empreinte(r[17] == null ? null : String.valueOf(r[17])))
                     .put("reprendreIci", "EN_COURS".equals(r[2]) && a.droits.contains(Droit.REPRENDRE_ICI)
                             && !VenteSaisieService.tenue(r[17] == null ? null : String.valueOf(r[17]), a)));
         }
@@ -386,6 +388,7 @@ public class VenteSaisieRessource {
         GESTES.put("EXPIRER", "Abandon au changement de jour");
         GESTES.put("SUPPRIMER_ATTENTE", "Suppression d'une vente en attente");
         GESTES.put("CLOTURER", "Clôture");
+        GESTES.put("REPRENDRE_ICI", "Reprise ici (vente ouverte ailleurs)");
     }
 
     private static final java.util.Map<String, String> ETATS = new java.util.HashMap<>();

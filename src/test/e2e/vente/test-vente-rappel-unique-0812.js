@@ -178,6 +178,38 @@ const fermerFenetre = (p) => p.evaluate(() => { Ext.ComponentQuery.query('messag
     const clo = await api(A1, 'POST', '../api/v1/vente/cloturer/vno', { venteId: X, montantRecu: +montant, montantPaye: +montant, typeRegleId: '1' });
     ok('4. A1 : clôture refusée (vente tenue par A2), la vente reste en cours', clo.success !== true && /autre poste|autre onglet|reprise/i.test(clo.msg || clo.message || '') && etat(X)[2] === 'is_Process', JSON.stringify(clo).slice(0, 200));
 
+    /* ---- 4b. contre-verification Codex (2, 8) : les autres ecritures de l'ecran depossede sont refusees ---- */
+    const photoVente = () => q("SELECT CONCAT_WS('|', IFNULL(p.lg_CLIENT_ID, '-'), p.lg_TYPE_VENTE_ID, p.int_PRICE, IFNULL(p.medecin_id, '-'),"
+      + " (SELECT COUNT(*) FROM t_preenregistrement_compte_client_tiers_payent t WHERE t.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID),"
+      + " (SELECT GROUP_CONCAT(CONCAT(d.int_QUANTITY, ':', IFNULL(d.comptant, '-')) ORDER BY d.int_QUANTITY) FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID))"
+      + " FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID = '" + X + "'");
+    const photo4 = photoVente();
+    const ligneX = q("SELECT lg_PREENREGISTREMENT_DETAIL_ID FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + X + "' ORDER BY int_QUANTITY LIMIT 1");
+    const ecritures = {
+      client: await api(A1, 'POST', '../api/v1/vente/update/client', { venteId: X, clientId: 'ZZ-CLIENT-ESSAI' }),
+      net: await api(A1, 'POST', '../api/v1/vente/net/vno', { venteId: X, remiseId: '', checkUg: false }),
+      type: await api(A1, 'POST', '../api/v1/vente/updatetypevente', { venteId: X, typeVenteId: '2' }),
+      tp: await api(A1, 'POST', '../api/v1/vente/addtp/' + X, { compteClientId: 'ZZ', taux: 80 }),
+      comptant: await api(A1, 'PUT', '../api/v1/vente/item/' + ligneX + '/comptant', { comptant: true }),
+      medecin: await api(A1, 'POST', '../api/v1/vente/update/medecin', { venteId: X, medecinId: 'ZZ-MEDECIN' }),
+      sansClient: await api(A1, 'PUT', '../api/v1/vente/retmoveClient/' + X),
+      /* la ligne de la vente reprise, annoncee avec une autre vente : la garde porte sur la vente de la ligne */
+      ligneAutreVente: await api(A1, 'POST', '../api/v1/vente/update/item/vno', { itemId: ligneX, venteId: 'ZZ-AUTRE-VENTE', qte: 7, qteServie: 7 })
+    };
+    const refusees = Object.entries(ecritures).filter(([, r]) => r.success === false && r.tenueAilleurs === true).map(([k]) => k);
+    ok('4b. A1 dépossédé : client, net, type de vente, tiers payant, ligne comptant, médecin, retrait du client et ligne annoncée avec une autre vente : tous refusés',
+      refusees.length === Object.keys(ecritures).length, 'refusées : ' + refusees.join(',') + ' ; ' + JSON.stringify(Object.fromEntries(Object.entries(ecritures).map(([k, r]) => [k, (r.msg || r.message || r.success)]))).slice(0, 400));
+    ok('4b. Bilan : la vente est intacte (client, type, montant, médecin, tiers payants, lignes)', photoVente() === photo4, photoVente() + ' / ' + photo4);
+
+    /* ---- 4c. contre-verification Codex (4, 7) : les signaux de l'ecran depossede ne font plus avancer saisie_signal ---- */
+    await A2.route('**/vente-saisie/**/signal', (r) => r.abort());
+    q("UPDATE t_preenregistrement SET saisie_signal = NOW() - INTERVAL 60 SECOND WHERE lg_PREENREGISTREMENT_ID = '" + X + "'");
+    const sig0 = q("SELECT saisie_signal FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + X + "'");
+    await pause(40000);
+    const sig1 = q("SELECT saisie_signal FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + X + "'");
+    ok('4c. A2 muet, A1 dépossédé continue d\'envoyer : le dernier signal n\'avance pas (40 s), la vente reste en cours (seuil non atteint)', sig0 === sig1 && etat(X)[0] === 'EN_COURS', sig0 + ' / ' + sig1 + ' / ' + etat(X).join('|'));
+    await A2.unroute('**/vente-saisie/**/signal');
+
     /* ---- 5. onglet « Ventes en cours et interrompues » (B) ---- */
     await ouvrirMenu(B, 'SERVICE CLIENT', 'Ventes');
     await B.waitForFunction(() => Ext.ComponentQuery.query('cloturerventemanager #ongletsVentes').length > 0, null, { timeout: 60000 });
@@ -190,6 +222,14 @@ const fermerFenetre = (p) => p.evaluate(() => { Ext.ComponentQuery.query('messag
     ok('5. Rapprochement : la ligne de l\'onglet = base (en cours, poste, utilisateur, 2 lignes, montant)', ligneB.etat === 'EN_COURS' && ligneB.poste === baseB[0]
       && ligneB.utilisateur === baseB[1] && ligneB.lignes === 2 && String(ligneB.montant) === baseB[2], JSON.stringify(ligneB) + ' / ' + baseB.join('|'));
     ok('5. Bouton « Reprendre ici » sur la vente en cours', /Reprendre ici/.test(ligneB.bouton), JSON.stringify(ligneB));
+    /* contre-verification Codex (3) : C (autre navigateur, avec le droit) voit la meme liste que B avant la reprise */
+    const ctxC = await b.newContext({ viewport: { width: 1280, height: 600 } });
+    const Cx = await page(ctxC, erreurs);
+    await connexion(Cx, ENV_E2E.LOGIN, 'e2etest');
+    await ouvrirMenu(Cx, 'SERVICE CLIENT', 'Ventes');
+    await Cx.waitForFunction(() => Ext.ComponentQuery.query('cloturerventemanager #ongletsVentes').length > 0, null, { timeout: 60000 });
+    await Cx.evaluate(() => { const t = Ext.ComponentQuery.query('cloturerventemanager #ongletsVentes')[0]; t.setActiveTab(t.down('#ongletEnCours')); });
+    await Cx.waitForFunction((id) => { const v = Ext.ComponentQuery.query('ventesencourssaisie')[0]; return v && v.ventes.findRecord('id', id, 0, false, true, true); }, X, { timeout: 30000 });
     let reprisB = false;
     if (/Reprendre ici/.test(ligneB.bouton)) {
       await B.locator('.vcs-reprendre-ici').first().click();
@@ -201,11 +241,24 @@ const fermerFenetre = (p) => p.evaluate(() => { Ext.ComponentQuery.query('messag
     }
     const e5 = etat(X);
     ok('5. B reprend la vente depuis l\'onglet : elle s\'ouvre dans B, tenue par B', reprisB && e5[0] === 'EN_COURS' && e5[1] !== e3[1] && journal(X, 'REPRENDRE_ICI')[1] === 2, e5.join('|'));
+    /* C confirme a son tour depuis sa liste d'avant : refus, rien ne change, un seul ecran a recu un succes */
+    await Cx.locator('.vcs-reprendre-ici').first().click();
+    await pause(400);
+    await Cx.locator('.vcs-reprendre-ici').first().click();
+    await Cx.waitForFunction(() => /changé|refus/i.test((Ext.ComponentQuery.query('ventesencourssaisie #vcsResume')[0] || { getEl: () => null }).getEl()?.dom.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+    const resumeC = await Cx.evaluate(() => { const c = Ext.ComponentQuery.query('ventesencourssaisie #vcsResume')[0]; return c && c.getEl() ? c.getEl().dom.textContent : ''; });
+    ok('5. C confirme depuis la même liste après B : refusé (« a changé »), C n\'ouvre pas la vente, B la tient toujours', /changé/.test(resumeC) && (await courante(Cx)) !== X
+      && etat(X)[1] === e5[1] && journal(X, 'REPRENDRE_ICI').join('|') === '3|2', resumeC + ' / ' + etat(X).join('|') + ' / ' + journal(X, 'REPRENDRE_ICI').join('|'));
+    await ctxC.close();
 
     /* ---- 6. B plante ---- */
     await B.route('**/vente-saisie/**', (r) => r.abort());
     await ctxB.close();
     B = null;
+    /* contre-verification Codex (7) : temoin avant le seuil : 90 s sans signal, une veille passe, la vente reste en cours */
+    q("UPDATE t_preenregistrement SET saisie_signal = NOW() - INTERVAL 30 SECOND WHERE lg_PREENREGISTREMENT_ID = '" + X + "'");
+    await pause(65000);
+    ok('6. Témoin : moins de 2 minutes sans signal (≈ 95 s), au moins une veille passée : la vente reste en cours', etat(X)[0] === 'EN_COURS', etat(X).join('|'));
     /* 2 minutes sans signal : le dernier signal est recule de 3 minutes, la veille du serveur (toutes les minutes) agit */
     q("UPDATE t_preenregistrement SET saisie_signal = NOW() - INTERVAL 3 MINUTE WHERE lg_PREENREGISTREMENT_ID = '" + X + "'");
     let e6 = etat(X);
@@ -247,7 +300,7 @@ const fermerFenetre = (p) => p.evaluate(() => { Ext.ComponentQuery.query('messag
       && q("SELECT int_PRICE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + X + "'") === montant && etat(X)[2] === 'is_Process', lignes(X));
     const autres = q("SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED > '" + V0 + "' AND lg_USER_ID = '" + ADMIN + "' AND lg_PREENREGISTREMENT_ID <> '" + X + "'");
     ok('8. Bilan : aucune autre vente créée par le parcours', autres === '0', autres);
-    ok('8. Bilan : deux reprises « Reprendre ici » admises, une refusée (sans le droit)', journal(X, 'REPRENDRE_ICI').join('|') === '3|2', journal(X, 'REPRENDRE_ICI').join('|'));
+    ok('8. Bilan : deux reprises « Reprendre ici » admises, deux refusées (C après B, sans le droit)', journal(X, 'REPRENDRE_ICI').join('|') === '4|2', journal(X, 'REPRENDRE_ICI').join('|'));
     ok('Aucune erreur JavaScript, aucune fenêtre du navigateur', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);

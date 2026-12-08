@@ -71,7 +71,8 @@ class TenueSaisieCoherenceTest {
                 if (o2.equals(o1)) {
                     continue;
                 }
-                boolean attendu = o1 == null && s1.length() <= 64;
+                // contre-verification Codex (1) : une session tronquee se compare sur sa partie gardee
+                boolean attendu = o1 == null;
                 assertEquals(attendu, VenteSaisieService.tenue(ecrit, acteur(s1, o2)), ecrit + " / " + o2);
                 autreOnglet++;
             } else if (cas == 1) {
@@ -85,11 +86,9 @@ class TenueSaisieCoherenceTest {
                 assertFalse(VenteSaisieService.tenue(ecrit, acteur(s2, null)), ecrit + " / " + s2);
                 autreSession++;
             } else if (cas == 2) {
-                // appel sans onglet (ancien écran) de la même session : comme avant, tenue (session courte)
-                // (une session tronquée pour loger l'onglet ne se compare plus : les sessions réelles font ~30
-                // caractères)
-                assertEquals(o1 == null || s1.length() <= 63 - o1.length(),
-                        VenteSaisieService.tenue(ecrit, acteur(s1, null)), ecrit);
+                // appel sans onglet (ancien écran) de la même session : comme avant, tenue, même quand la session a
+                // été tronquée pour loger l'onglet (contre-verification Codex, point 1)
+                assertTrue(VenteSaisieService.tenue(ecrit, acteur(s1, null)), ecrit);
                 compat++;
             } else {
                 assertTrue(VenteSaisieService.tenue(ecrit, acteur(s1, o1)), ecrit);
@@ -98,6 +97,34 @@ class TenueSaisieCoherenceTest {
         }
         assertTrue(memeOnglet > 4000 && autreOnglet > 4000 && autreSession > 4000 && compat > 4000,
                 memeOnglet + "/" + autreOnglet + "/" + autreSession + "/" + compat);
+    }
+
+    /** Contre-verification Codex (1) : longueurs juste avant et après la troncature, appel sans onglet du titulaire. */
+    @Test
+    void sessionsAuxLimitesDeLaTroncature() {
+        String onglet = "abcdefghijklmnop";
+        for (int n = 40; n <= 70; n++) {
+            String s = tirer(new Random(n), n, n);
+            VenteSaisieService.Acteur tenant = acteur(s, onglet);
+            assertTrue(tenant.session.length() <= 64, s);
+            assertTrue(VenteSaisieService.tenue(tenant.session, tenant), "titulaire, longueur " + n);
+            assertTrue(VenteSaisieService.tenue(tenant.session, acteur(s, null)), "sans onglet, longueur " + n);
+            assertFalse(VenteSaisieService.tenue(tenant.session, acteur(s, "zzz")), "autre onglet, longueur " + n);
+            assertFalse(VenteSaisieService.tenue(tenant.session, acteur("X" + s, null)),
+                    "autre session, longueur " + n);
+        }
+    }
+
+    /** Contre-verification Codex (3) : l'empreinte de la tenue, donnée à l'écran, ne révèle pas la session. */
+    @Test
+    void empreinteDeLaTenue() {
+        String e = VenteSaisieService.empreinte("S1#o1");
+        assertEquals(16, e.length());
+        assertTrue(e.matches("[0-9a-f]{16}"), e);
+        assertEquals(e, VenteSaisieService.empreinte("S1#o1"));
+        assertFalse(e.equals(VenteSaisieService.empreinte("S1#o2")));
+        assertFalse(e.contains("S1"));
+        assertEquals(VenteSaisieService.empreinte(null), VenteSaisieService.empreinte(""));
     }
 
     /** Le message de l'écran dépossédé nomme le poste quand il est connu, et dit qu'on ne peut plus rien y écrire. */

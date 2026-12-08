@@ -129,12 +129,13 @@
      * P_VENTE_REPRENDRE_ICI. Le message du refus porte le bouton « Reprendre ici » ; la confirmation se fait dans le
      * bouton (second clic). ouvrir() ouvre la vente une fois reprise ; l'écran qui la tenait ne peut plus y écrire.
      */
-    function reprendreIci(id, msg, ouvrir) {
+    function reprendreIci(id, msg, ouvrir, tenueVue) {
         bandeau((msg || 'Cette vente est en cours de saisie sur un autre poste.'), {
             texte: 'Reprendre ici',
             confirmer: 'Confirmer la reprise ?',
             faire: function () {
-                poster(encodeURIComponent(id) + '/reprendre-ici', function (d) {
+                /* contre-verification Codex (3) : le titulaire vu ; s'il a change, le serveur refuse */
+                poster(encodeURIComponent(id) + '/reprendre-ici?tenue=' + encodeURIComponent(tenueVue || ''), function (d) {
                     bandeau(null);
                     ouvrir(d);
                 }, function (x) {
@@ -655,7 +656,7 @@
                     if (d.success) {
                         ok(d);
                     } else if (d.reprendreIci) {
-                        reprendreIci(id, d.msg, ok);
+                        reprendreIci(id, d.msg, ok, d.tenueVue);
                     } else {
                         ko(d.msg || 'Rappel refusé.');
                     }

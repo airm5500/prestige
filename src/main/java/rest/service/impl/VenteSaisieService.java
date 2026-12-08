@@ -261,7 +261,11 @@ public class VenteSaisieService {
         }
         int i = tenant.indexOf('#');
         String http = i < 0 ? tenant : tenant.substring(0, i);
-        return (a.onglet == null || i < 0) && http.equals(a.sessionHttp);
+        // contre-verification Codex (1) : une valeur a la longueur de la colonne a pu etre tronquee ; sa session se
+        // compare alors sur la partie gardee.
+        boolean memeHttp = http.equals(a.sessionHttp) || (tenant.length() == 64 && a.sessionHttp != null
+                && a.sessionHttp.length() > http.length() && a.sessionHttp.startsWith(http));
+        return (a.onglet == null || i < 0) && memeHttp;
     }
 
     /** Message de l'écran qui ne tient plus la vente (plan du 08/12, point 9). */
@@ -318,14 +322,67 @@ public class VenteSaisieService {
     }
 
     /**
+     * Contre-verification Codex du point 9 (3) : empreinte de la tenue (session et onglet), donnee a l'ecran a la place
+     * de la session elle-meme. Une vente sans tenue a l'empreinte de la chaine vide.
+     */
+    public static String empreinte(String session) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((session == null ? "" : session).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                b.append(String.format("%02x", h[i]));
+            }
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Empreinte de la tenue actuelle d'une vente (refus de rappel avec « Reprendre ici »). */
+    @Lock(LockType.READ)
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public String empreinteTenue(String venteId) {
+        @SuppressWarnings("unchecked")
+        List<Object> l = em
+                .createNativeQuery(
+                        "SELECT saisie_session FROM t_preenregistrement" + " WHERE lg_PREENREGISTREMENT_ID = ?1")
+                .setParameter(1, venteId).getResultList();
+        return empreinte(l.isEmpty() || l.get(0) == null ? null : String.valueOf(l.get(0)));
+    }
+
+    /** Contre-verification Codex du point 9 : vente d'un kit de vente (garde des routes de kit). */
+    @Lock(LockType.READ)
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public String venteDuKit(String kitVenteId) {
+        if (kitVenteId == null || kitVenteId.isEmpty()) {
+            return null;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> l = em.createNativeQuery("SELECT lg_PREENREGISTREMENT_ID FROM kit_vente WHERE id = ?1")
+                .setParameter(1, kitVenteId).getResultList();
+        return l.isEmpty() || l.get(0) == null ? null : String.valueOf(l.get(0));
+    }
+
+    /**
      * Plan du 08/12, point 9 : « Reprendre ici » une vente en cours de saisie sur un autre poste ou un autre onglet,
      * avec le droit, le jour même. La vente reste en cours, tenue désormais par cet écran ; le verrou de rappel
      * historique passe à cet utilisateur. Le geste est au journal, avec le poste qui la tenait.
      */
-    public Reponse reprendreIci(String venteId, Acteur a) {
+    public Reponse reprendreIci(String venteId, Acteur a, String tenueVue) {
         Vente v = lire(venteId);
         if (v == null) {
             return introuvable();
+        }
+        /*
+         * Contre-verification Codex du point 9 (3) : l'ecran dit quel titulaire il a vu. Si la vente a change de mains
+         * depuis (autre reprise), rien n'est fait : deux ecrans ne recoivent jamais tous deux un succes.
+         */
+        if (v.etat == Etat.EN_COURS && (tenueVue == null || !tenueVue.equals(empreinte(v.session)))) {
+            String motif = "Cette vente a changé de poste ou d'onglet depuis l'affichage : rien n'est fait."
+                    + " Rechargez la liste puis recommencez.";
+            journaliser(v, Geste.REPRENDRE_ICI.name(), v.etat, v.etat, false, motif, null, a);
+            return new Reponse(false, v.etat, motif, false);
         }
         String avant = v.poste == null ? null : ("AVANT " + v.poste);
         Reponse r = appliquer(v, Geste.REPRENDRE_ICI, a, tenue(v, a),

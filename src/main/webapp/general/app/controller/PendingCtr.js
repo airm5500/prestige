@@ -232,7 +232,7 @@ Ext.define('testextjs.controller.PendingCtr', {
                     window.PrestigeSaisieVente.reprendreIci(venteId, result.msg, function () {
                         var repris = {'isEdit': true, 'record': rec.data, 'isDevis': false, 'categorie': 'VENTE'};
                         testextjs.app.getController('App').onRedirectTo("doventemanager", repris);
-                    });
+                    }, result.tenueVue);
                     return;
                 }
                 if (!result.success) {

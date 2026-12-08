@@ -18,7 +18,8 @@ Ext.define('testextjs.view.vente.JournalSaisieVente', {
     GESTES: {DEBUT_SAISIE: 'Début de saisie', METTRE_EN_ATTENTE: 'Mise en attente', REPRENDRE_ATTENTE: 'Rappel d\'une vente en attente',
         RETOUR_SUPPRIMER: 'Retour : vente abandonnée', INTERROMPRE: 'Saisie interrompue', SIGNAL_RETROUVE: 'Signal retrouvé',
         REPRENDRE_INTERROMPUE: 'Reprise d\'une saisie interrompue', ABANDONNER_INTERROMPUE: 'Abandon en fin de décompte', RETOUR_EN_ATTENTE: 'Retour en attente (saisie coupée)',
-        EXPIRER: 'Abandon au changement de jour', SUPPRIMER_ATTENTE: 'Suppression d\'une vente en attente', CLOTURER: 'Clôture'},
+        EXPIRER: 'Abandon au changement de jour', SUPPRIMER_ATTENTE: 'Suppression d\'une vente en attente', CLOTURER: 'Clôture',
+        REPRENDRE_ICI: 'Reprise ici (vente ouverte ailleurs)'},
     requires: ['testextjs.view.commun.ChampPeriode'],
     ETATS: {EN_COURS: 'En cours', EN_ATTENTE: 'En attente', INTERROMPUE: 'Interrompue', ABANDONNEE: 'Abandonnée', CLOTUREE: 'Clôturée'},
 
