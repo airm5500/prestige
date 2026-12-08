@@ -156,6 +156,36 @@ class RegleAnnulationStockCoherenceTest {
         assertFalse(RegleAnnulationStock.reponseFournisseur("ENVOYE", 0));
     }
 
+    /**
+     * Defaut trouve par le test d'ecran : le mouvement inverse reprenait la cle de la ligne de retour, deja portee par
+     * le mouvement d'origine ; la cle est unique (pkey_unq) : l'annulation echouait. Cle distincte, 100 car. au plus.
+     */
+    @Test
+    void cleDuMouvementInverseDistincteEtCourte() {
+        Random r = new Random(GRAINE + 2);
+        for (int i = 0; i < 2000; i++) {
+            String ligne = r.nextBoolean() ? java.util.UUID.randomUUID().toString() : String.valueOf(r.nextLong());
+            String cle = RegleAnnulationStock.cleMouvementInverse(ligne);
+            assertFalse(cle.equals(ligne));
+            assertTrue(cle.endsWith(ligne) && cle.length() <= 100, cle);
+            assertEquals(cle, RegleAnnulationStock.cleMouvementInverse(ligne));
+        }
+        assertThrows(IllegalArgumentException.class, () -> RegleAnnulationStock.cleMouvementInverse(" "));
+    }
+
+    /** Defaut trouve par le test d'ecran : tinyint(1) lu en Boolean faisait echouer la liste des motifs (500). */
+    @Test
+    void indicateurBooleenOuNombre() {
+        assertTrue(RegleAnnulationStock.vrai(Boolean.TRUE));
+        assertFalse(RegleAnnulationStock.vrai(Boolean.FALSE));
+        assertTrue(RegleAnnulationStock.vrai(1));
+        assertTrue(RegleAnnulationStock.vrai(1L));
+        assertFalse(RegleAnnulationStock.vrai(0));
+        assertFalse(RegleAnnulationStock.vrai(0L));
+        assertFalse(RegleAnnulationStock.vrai(null));
+        assertFalse(RegleAnnulationStock.vrai("1"));
+    }
+
     @Test
     void refusDeLAjustement() {
         assertTrue(RegleAnnulationStock.refusAjustement("enable", false, false).isEmpty());

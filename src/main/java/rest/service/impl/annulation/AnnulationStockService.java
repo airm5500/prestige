@@ -77,7 +77,7 @@ public class AnnulationStockService {
                 + " WHERE statut = 'enable' ORDER BY priorite, libelle").getResultList();
         for (Object[] m : l) {
             data.put(new JSONObject().put("id", m[0]).put("libelle", m[1]).put("texteLibre",
-                    m[2] != null && ((Number) m[2]).intValue() == 1));
+                    RegleAnnulationStock.vrai(m[2])));
         }
         return data;
     }
@@ -117,7 +117,7 @@ public class AnnulationStockService {
             return null;
         }
         Object[] m = l.get(0);
-        boolean texteLibre = m[2] != null && ((Number) m[2]).intValue() == 1;
+        boolean texteLibre = RegleAnnulationStock.vrai(m[2]);
         if (texteLibre && RegleAnnulationStock.commentaire(commentaire) == null) {
             return null;
         }
@@ -447,7 +447,7 @@ public class AnnulationStockService {
                 .setParameter(1, retourId).getSingleResult();
         boolean avoir = RegleAnnulationStock.avoirRecu((String) e[0], (Number) e[1], e[2], e[3]);
         boolean reponse = RegleAnnulationStock.reponseFournisseur((String) e[4], ((Number) e[6]).longValue());
-        boolean sansSortie = ((Number) e[5]).intValue() == 1;
+        boolean sansSortie = RegleAnnulationStock.vrai(e[5]);
         boolean blRetire = "delete".equals(e[7]);
         List<String> raisons = RegleAnnulationStock.refusRetour(retour.getStrSTATUT(),
                 dejaAnnule(RegleAnnulationStock.RETOUR_FRS, retourId), avoir, reponse, blRetire);
@@ -524,7 +524,9 @@ public class AnnulationStockService {
                 } else {
                     lotService.pickLot(f.getLgFAMILLEID(), -l.quantite);
                 }
-                mouvementProduitService.saveMvtProduit(0, l.detail.getIntPAF(), l.detail.getLgRETOURFRSDETAIL(),
+                // la cle des mouvements est unique (pkey_unq) : le mouvement inverse porte la cle prefixee de la ligne
+                mouvementProduitService.saveMvtProduit(0, l.detail.getIntPAF(),
+                        RegleAnnulationStock.cleMouvementInverse(l.detail.getLgRETOURFRSDETAIL()),
                         RegleAnnulationStock.TYPE_RETOUR_FOURNISSEUR, f, operateur, l.emplacement, RegleAnnulationStock
                                 .quantiteMouvementInverse(RegleAnnulationStock.TYPE_RETOUR_FOURNISSEUR, l.quantite),
                         l.avant, l.apres, 0);

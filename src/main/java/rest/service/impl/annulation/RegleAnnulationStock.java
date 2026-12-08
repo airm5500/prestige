@@ -83,6 +83,31 @@ public final class RegleAnnulationStock {
         return apres < 0 || apres > Integer.MAX_VALUE ? null : (int) apres;
     }
 
+    /**
+     * Indicateur lu en base (tinyint(1)) : le pilote le rend en Boolean ou en nombre selon la requete ; null = faux.
+     */
+    public static boolean vrai(Object indicateur) {
+        if (indicateur instanceof Boolean) {
+            return (Boolean) indicateur;
+        }
+        return indicateur instanceof Number && ((Number) indicateur).intValue() != 0;
+    }
+
+    /** Prefixe de la cle du mouvement inverse d'une ligne de retour. */
+    public static final String PREFIXE_CLE_INVERSE = "ANNUL-";
+
+    /**
+     * Cle du mouvement inverse d'une ligne de retour. La cle des mouvements (hmvtproduit.pkey, 100 caracteres) est
+     * unique dans la plupart des bases (pkey_unq) et la ligne porte deja le mouvement d'origine : la cle est prefixee,
+     * comme pour les retours carnet (« RC- »). Elle reste lisible : prefixe + identifiant de la ligne.
+     */
+    public static String cleMouvementInverse(String ligneId) {
+        if (StringUtils.isBlank(ligneId)) {
+            throw new IllegalArgumentException("Ligne de retour sans identifiant");
+        }
+        return PREFIXE_CLE_INVERSE + ligneId;
+    }
+
     /** Motif nettoye (null s'il manque) ; « Autre » exige un texte. */
     public static String commentaire(String brut) {
         String c = StringUtils.trimToNull(brut);
