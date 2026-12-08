@@ -182,11 +182,59 @@ public class HorlogeService {
         }
         JSONObject b = new JSONObject().put("bloque", res.bloque).put("causes", causes).put("messages", messages)
                 .put("serveur", serveur.format(FR)).put("regularisation", res.regularisationEnCours);
+        String poste = nomPoste();
+        if (poste != null) {
+            b.put("poste", poste);
+        }
         if (reelle != null) {
             b.put("heureReelle",
                     LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(reelle), ZoneId.systemDefault()).format(FR));
         }
         return b;
+    }
+
+    private static volatile String nomPosteConnu;
+
+    /**
+     * Retours du 07/12, point 4 : chaque caisse a son propre Payara. La fenêtre de blocage nomme le poste qui héberge
+     * ce Payara (nom de la machine) au lieu de « serveur », pour trouver tout de suite la caisse en cause. Lu une fois
+     * : variable COMPUTERNAME sous Windows, sinon le nom d'hôte. Ni adresse ni domaine : le nom court seulement.
+     */
+    static String nomPoste() {
+        String n = nomPosteConnu;
+        if (n == null) {
+            n = nomPoste(System.getenv("COMPUTERNAME"), () -> {
+                try {
+                    return java.net.InetAddress.getLocalHost().getHostName();
+                } catch (IOException | RuntimeException e) {
+                    return null;
+                }
+            });
+            nomPosteConnu = n == null ? "" : n;
+        }
+        return n == null || n.isEmpty() ? null : n;
+    }
+
+    /** Nom court lisible : avant le premier point, lettres, chiffres, tiret et souligné, 63 caractères au plus. */
+    static String nomPoste(String variable, java.util.function.Supplier<String> hote) {
+        String n = nettoyerNomPoste(variable);
+        return n != null ? n : nettoyerNomPoste(hote.get());
+    }
+
+    private static String nettoyerNomPoste(String brut) {
+        if (brut == null) {
+            return null;
+        }
+        String n = brut.trim();
+        int point = n.indexOf('.');
+        if (point >= 0) {
+            n = n.substring(0, point);
+        }
+        n = n.replaceAll("[^A-Za-z0-9_-]", "");
+        if (n.length() > 63) {
+            n = n.substring(0, 63);
+        }
+        return n.isEmpty() || n.matches("[0-9]+") ? null : n;
     }
 
     /** Page de connexion (sans session) : la date du serveur et l'état, rien d'autre. */

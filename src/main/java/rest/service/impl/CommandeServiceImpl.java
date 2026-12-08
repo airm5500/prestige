@@ -1898,6 +1898,11 @@ public class CommandeServiceImpl implements CommandeService {
                 getEm().persist(detail);
             } else {
                 existing.setIntNUMBER(existing.getIntNUMBER() + dto.getQty());
+                /*
+                 * contre-verification du 07/12 (point 4) : les UG de la ligne rapprochee s'ajoutent aussi (avant :
+                 * perdues quand le produit etait deja dans la commande) ; elles ne sont jamais facturees.
+                 */
+                existing.setUg(existing.getUg() + Math.max(dto.getUg(), 0));
                 existing.setIntQTEMANQUANT(0);
                 existing.setIntQTEREPGROSSISTE(existing.getIntNUMBER());
                 existing.setIntPRICE(existing.getIntNUMBER() * existing.getIntPAFDETAIL());

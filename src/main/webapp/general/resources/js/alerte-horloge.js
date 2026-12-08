@@ -224,12 +224,14 @@
     function afficherBlocage(b) {
         stylesBlocage();
         var v = document.getElementById('phb-voile');
+        /* retours du 07/12 : chaque caisse a son Payara ; le nom du poste qui l'heberge remplace « serveur » */
+        var poste = b.poste ? 'du poste ' + b.poste : 'du serveur';
         var contenu = '<div class="phb-cadre" role="alertdialog" aria-modal="true" aria-labelledby="phb-titre">'
-                + '<div class="phb-titre" id="phb-titre"><i class="fa fa-clock-o"></i>Prestige est bloqué : la date ou l\'heure du serveur est fausse</div>'
+                + '<div class="phb-titre" id="phb-titre"><i class="fa fa-clock-o"></i>Prestige est bloqué : la date ou l\'heure ' + esc(poste) + ' est fausse</div>'
                 + '<div class="phb-corps"><ul>' + (b.messages || []).map(function (m) {
                     return '<li>' + esc(m) + '</li>';
                 }).join('') + '</ul>'
-                + '<div class="phb-heures"><span>Heure du serveur</span><b data-phb="serveur">' + esc(b.serveur) + '</b>'
+                + '<div class="phb-heures"><span data-phb="libelle-heure">Heure ' + esc(poste) + '</span><b data-phb="serveur">' + esc(b.serveur) + '</b>'
                 + (b.heureReelle ? '<span>Heure réelle</span><b data-phb="reelle">' + esc(b.heureReelle) + '</b>' : '') + '</div>'
                 + '<div class="phb-aide">Aucune opération n\'est possible tant que l\'heure n\'est pas juste. Faites « Mettre à jour ». '
                 + 'Sans Internet, appelez l\'administrateur : il remet la date et l\'heure dans Windows. '

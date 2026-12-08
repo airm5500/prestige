@@ -8,7 +8,7 @@
  * Rapprochement fichier / reponse de l'import / colonne TVA de l'ecran, ligne par ligne.
  * Ecran DPCI :
  *  - a l'ouverture : point d'exclamation sur les lignes incompletes (TVA inconnue, prix nuls) ;
- *  - « Vérifier les similarités » : vert / « À vérifier » selon le cas attendu de chaque ligne ;
+ *  - similarites verifiees d'office a l'ouverture (07/12), puis « Vérifier les similarités » : vert / « À vérifier » ;
  *  - filtre « Produits corrects » / « Produits avec « ! » » ;
  *  - « Créer » d'une ligne : la TVA du fichier est proposee (TVA 9), le produit est cree (reference) ;
  *  - TVA choisie dans la ligne (liste) : le point d'exclamation disparait, la case apparait ;
@@ -199,15 +199,20 @@ function dpci(L, bl) {
     const corps = await importer(ecrire('dpci', dpci(L, 'BLZZE2E0312')), 'DPCI', 'DPCI');
     const commande = corps.orderId;
     ok('Import DPCI : 8 lignes non reconnues', (corps.nonReconnus || []).length === 8, JSON.stringify(corps).slice(0, 300));
+    /* retours du 07/12 : les similarites sont verifiees d'office a l'ouverture, sans clic */
+    ok('Ouverture : similarités vérifiées sans clic (moins de 5 s)',
+      await p.waitForFunction((id) => Ext.getCmp(id).verifie === true, await fenetre(), { timeout: 5000 }).then(() => true).catch(() => false));
+    await p.waitForTimeout(500);
     let g = await etatGrille();
     for (const [i, l] of L.entries()) {
       const e = g[i] || {};
-      ok(`Ouverture, ligne ${i + 1} (${l.code}) : fichier = écran (code, prix, TVA « ${l.tva} »), « ! » ${l.inc ? 'affiché' : 'absent'}`,
-        e.cip === l.code && Number(e.pa) === l.pa && Number(e.pv) === l.pv && (e.tvaId || null) === l.tvaId && e.inc === l.inc && !e.caseVisible && !e.vert && !e.rouge,
+      ok(`Ouverture, ligne ${i + 1} (${l.code}) : fichier = écran (code, prix, TVA « ${l.tva} »), « ! » ${l.inc ? 'affiché' : 'absent'}, ${l.sim === 'vert' ? 'badge vert' : 'badge « À vérifier »'} sans clic`,
+        e.cip === l.code && Number(e.pa) === l.pa && Number(e.pv) === l.pv && (e.tvaId || null) === l.tvaId && e.inc === l.inc
+          && e.vert === (l.sim === 'vert') && e.rouge === (l.sim === 'rouge') && e.caseVisible === !l.inc && !e.coche,
         JSON.stringify(e));
     }
-    ok('Avant la vérification : « Cocher les conformes » et « Créer les produits cochés » inactifs',
-      await p.evaluate((id) => Ext.getCmp(id).down('#btnCocher').isDisabled() && Ext.getCmp(id).down('#btnCreerMasse').isDisabled(), await fenetre()));
+    ok('Ouverture : « Cocher les conformes » actif, « Créer les produits cochés » inactif (rien de coché)',
+      await p.evaluate((id) => !Ext.getCmp(id).down('#btnCocher').isDisabled() && Ext.getCmp(id).down('#btnCreerMasse').isDisabled(), await fenetre()));
 
     /* bouton « Vérifier les similarites » */
     await bouton('Vérifier les similarités').click();
@@ -331,8 +336,11 @@ function dpci(L, bl) {
       await p.waitForFunction(() => Ext.ComponentQuery.query('window').some((x) => /Réconciliation/.test(x.title || '') && x.isVisible()), null, { timeout: 20000 });
       await p.waitForTimeout(1500);
       fenetre_id = await fenetre();
-      await bouton('Vérifier les similarités').click();
-      await p.waitForFunction((id) => Ext.getCmp(id).verifie === true, fenetre_id, { timeout: 60000 });
+      /* contre-verification Codex du 07/12, point 5 : la reouverture verifie aussi d'office les similarites (45 lignes) */
+      const reverifie = await p.waitForFunction((id) => Ext.getCmp(id).verifie === true && !(Ext.getCmp(id).getGrid().loadMask && Ext.getCmp(id).getGrid().loadMask.isVisible()),
+        fenetre_id, { timeout: 5000 }).then(() => true).catch(() => false);
+      const badges = await p.evaluate((id) => Ext.getCmp(id).getEl().dom.querySelectorAll('.reconcile-badge-vert, .reconcile-badge-rouge').length, fenetre_id);
+      ok(`Réouverture par la liste des commandes (${w} x ${h}) : 45 lignes vérifiées sans clic, en moins de 5 s, badges affichés`, reverifie && badges > 0, JSON.stringify({ reverifie, badges }));
       await p.waitForTimeout(500);
       const mesure = await p.evaluate((id) => {
         const win = Ext.getCmp(id), g = win.getGrid(), v = g.getView().getEl().dom, r = win.getEl().dom.getBoundingClientRect();

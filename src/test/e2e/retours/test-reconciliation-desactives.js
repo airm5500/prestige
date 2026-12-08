@@ -62,11 +62,15 @@ const remettre = () => q(`UPDATE t_famille SET str_STATUT = 'enable' WHERE lg_FA
     ok('Associer : le bouton propose d\'activer le produit (sans fenêtre)', /activer/.test(arme.texte) && !arme.boite, JSON.stringify(arme));
     await p.waitForTimeout(600);
     await p.locator('.x-window .x-btn').filter({ visible: true, hasText: /activer/ }).first().click();
-    await p.waitForFunction(() => Ext.MessageBox.isVisible() && /code CIP/.test(Ext.MessageBox.msg.getEl().dom.innerHTML), null, { timeout: 10000 }).catch(() => {});
+    /* retours du 07/12, point 1 : le code du BL (7 caracteres) s'AJOUTE au produit, qui a deja un autre CIP ; la
+       confirmation se fait dans le bouton « Associer » (plus de fenetre « code CIP »). Le test ne confirme pas. */
+    await p.waitForFunction(() => /ajouter le code/.test(Ext.ComponentQuery.query('#btnAssocier')[0].getText()), null, { timeout: 10000 }).catch(() => {});
     ok('Produit activé en base', q(`SELECT str_STATUT FROM t_famille WHERE lg_FAMILLE_ID = '${ID}'`) === 'enable');
-    ok('L\'association se poursuit (confirmation du code)', await p.evaluate(() => Ext.MessageBox.isVisible() && /code CIP/.test(Ext.MessageBox.msg.getEl().dom.innerHTML)));
-    await p.evaluate(() => Ext.MessageBox.down('button[itemId=no]').btnEl.dom.click());
-    ok('CIP du produit inchangé (association refusée)', q(`SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '${ID}'`) === CIP);
+    const suite = await p.evaluate(() => ({ texte: Ext.ComponentQuery.query('#btnAssocier')[0].getText(), boite: Ext.MessageBox.isVisible() }));
+    ok('L\'association se poursuit : le bouton demande d\'ajouter le code 9999999 (sans fenêtre)', /^Confirmer : ajouter le code 9999999 \?$/.test(suite.texte) && !suite.boite, JSON.stringify(suite));
+    await p.waitForTimeout(3500);
+    ok('Sans second clic : CIP du produit inchangé', q(`SELECT int_CIP FROM t_famille WHERE lg_FAMILLE_ID = '${ID}'`) === CIP);
+    ok('Sans second clic : aucun code 9999999 chez un grossiste', q("SELECT COUNT(*) FROM t_famille_grossiste WHERE str_CODE_ARTICLE = '9999999'") === '0');
     ok('Aucune erreur de page', err.length === 0, err.join(' | '));
   } catch (e) {
     ok('deroulement', false, e.stack);

@@ -146,14 +146,23 @@ public class FileFormaManager extends HttpServlet {
                 String finalFile = fichierReponse(request.getServletContext(),
                         fileName.substring(0, fileName.indexOf('.')), Format.valueOf(modeBL), items);
                 jdom.InitRessource();
-                int nbNonReconnus = items.size();
+                javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items);
+                if (Format.valueOf(modeBL) == Format.DPCI) {
+                    /* retours du 07/12, point 3 : la ligne d'UG d'un produit inconnu rejoint sa ligne payee */
+                    nonReconnusArray = fusionUgDpci(nonReconnusArray);
+                }
+                /*
+                 * contre-verification du 07/12, point 5 : le lien annonce le nombre de produits de la grille de
+                 * reconciliation (lignes d'UG fusionnees), plus le nombre de lignes du BL qu'il ouvre s'il differe
+                 * (avant : 9 « produits » pour 5 produits affiches).
+                 */
                 json.add("success",
                         "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
                                 + responseJson.getInt("ligne")
                                 + "\n</span> produits mis à jour <a href=\"../VericationCommande?fileName=" + finalFile
-                                + " \" style=\"color:red !important;\">Cliquez ici pour voir les " + nbNonReconnus
-                                + " produits non pris en compte</a>" + messageNumerosBl(responseJson));
-                javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items);
+                                + " \" style=\"color:red !important;\">Cliquez ici pour voir "
+                                + FusionUgReconciliation.libelleNonPrisEnCompte(nonReconnusArray.size(), items.size())
+                                + "</a>" + messageNumerosBl(responseJson));
                 json.add("nonReconnus", nonReconnusArray);
                 json.add("csvFile", finalFile);
                 json.add("nbReconnus", responseJson.getInt("count"));
@@ -396,7 +405,9 @@ public class FileFormaManager extends HttpServlet {
                                 .prixUn(Double.valueOf(cSVRecord.get(4)).intValue())
                                 .cmde(Integer.valueOf(cSVRecord.get(7)))// c'est valeur n'est pas explique a cette
                                 // date19/12/2020
-                                .prixAchat(Double.valueOf(cSVRecord.get(3)).intValue());
+                                .prixAchat(Double.valueOf(cSVRecord.get(3)).intValue())
+                                /* contre-verification du 07/12 : classement sur les prix decimaux (0.5 : payee) */
+                                .ligneUg(ligneUg);
                         items.add(orderItem);
                     }
                     if ((count % 20) == 0) {
@@ -696,6 +707,14 @@ public class FileFormaManager extends HttpServlet {
                         .tauxBrut(tauxLaborex));
     }
 
+    /** Liste DPCI des produits non reconnus, lignes d'unites gratuites fusionnees ({@link FusionUgReconciliation}). */
+    static javax.json.JsonArray fusionUgDpci(javax.json.JsonArray lignes) {
+        JSONArray fusion = FusionUgReconciliation.dpci(new JSONArray(lignes.toString()));
+        try (javax.json.JsonReader r = Json.createReader(new java.io.StringReader(fusion.toString()))) {
+            return r.readArray();
+        }
+    }
+
     private javax.json.JsonArray buildItemsJsonArray(List<OrderItem> list) {
         JsonArrayBuilder arrayBuilder = Json.createArrayBuilder();
         java.util.Map<Integer, String> tableTva = TvaImport.table(em);
@@ -725,6 +744,9 @@ public class FileFormaManager extends HttpServlet {
             }
             obj.add("facture", item.getFacture() != null ? item.getFacture() : "");
             obj.add("ligne", item.getLigne() != null ? item.getLigne() : 0);
+            if (item.getLigneUg() != null) {
+                obj.add(FusionUgReconciliation.MARQUEUR_UG, item.getLigneUg());
+            }
             arrayBuilder.add(obj);
         }
         return arrayBuilder.build();

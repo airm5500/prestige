@@ -105,6 +105,21 @@ public class OrderItem implements Serializable {
         return this;
     }
 
+    /**
+     * Contre-verification du 07/12 : ligne d'unites gratuites DPCI selon les prix DECIMAUX du fichier (les prix gardes
+     * ici sont tronques : 0.5 devient 0) ; null hors DPCI.
+     */
+    private Boolean ligneUg;
+
+    public Boolean getLigneUg() {
+        return ligneUg;
+    }
+
+    public OrderItem ligneUg(Boolean ligneUg) {
+        this.ligneUg = ligneUg;
+        return this;
+    }
+
     public OrderItem prixUn(Integer prixUn) {
         this.prixUn = prixUn;
         return this;
