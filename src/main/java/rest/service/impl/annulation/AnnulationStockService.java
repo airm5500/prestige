@@ -275,6 +275,9 @@ public class AnnulationStockService {
             return annulerAjustementReserve(operateur, ajustement, details, motif, commentaire);
         }
         List<LigneAjustement> lignes = new ArrayList<>();
+        // retour Codex du 08/12 (point 1) : plusieurs lignes du meme produit (une par lot) s'enchainent sur le meme
+        // stock
+        java.util.Map<String, Integer> courants = new java.util.HashMap<>();
         for (TAjustementDetail d : details) {
             TFamille f = d.getLgFAMILLEID();
             List<HMvtProduit> mvts = mouvements(d.getLgAJUSTEMENTDETAILID(),
@@ -299,7 +302,8 @@ public class AnnulationStockService {
                 raisons.add(texteCourt(f) + " : stock introuvable à l'emplacement de l'ajustement.");
                 continue;
             }
-            l.avant = l.stock.getIntNUMBERAVAILABLE() == null ? 0 : l.stock.getIntNUMBERAVAILABLE();
+            l.avant = courants.getOrDefault(l.stock.getLgFAMILLESTOCKID(),
+                    l.stock.getIntNUMBERAVAILABLE() == null ? 0 : l.stock.getIntNUMBERAVAILABLE());
             Integer apres = RegleAnnulationStock.stockApres(l.avant, type, q);
             if (apres == null) {
                 raisons.add(RegleAnnulationStock.refusStock(texteCourt(f), l.avant,
@@ -307,6 +311,7 @@ public class AnnulationStockService {
                 continue;
             }
             l.apres = apres;
+            courants.put(l.stock.getLgFAMILLESTOCKID(), apres);
             lignes.add(l);
         }
         if (!raisons.isEmpty()) {
@@ -509,6 +514,7 @@ public class AnnulationStockService {
                         TRetourFournisseurDetail.class)
                 .setParameter(1, retourId).getResultList();
         List<LigneRetour> lignes = new ArrayList<>();
+        java.util.Map<String, Integer> courants = new java.util.HashMap<>();
         if (!sansSortie) {
             for (TRetourFournisseurDetail d : details) {
                 if (!"enable".equals(d.getStrSTATUT())) {
@@ -542,7 +548,8 @@ public class AnnulationStockService {
                     raisons.add(texteCourt(f) + " : stock introuvable à l'emplacement du retour.");
                     continue;
                 }
-                l.avant = l.stock.getIntNUMBERAVAILABLE() == null ? 0 : l.stock.getIntNUMBERAVAILABLE();
+                l.avant = courants.getOrDefault(l.stock.getLgFAMILLESTOCKID(),
+                        l.stock.getIntNUMBERAVAILABLE() == null ? 0 : l.stock.getIntNUMBERAVAILABLE());
                 Integer apres = RegleAnnulationStock.stockApres(l.avant, RegleAnnulationStock.TYPE_RETOUR_FOURNISSEUR,
                         l.quantite);
                 if (apres == null) {
@@ -550,6 +557,7 @@ public class AnnulationStockService {
                     continue;
                 }
                 l.apres = apres;
+                courants.put(l.stock.getLgFAMILLESTOCKID(), apres);
                 lignes.add(l);
             }
         }

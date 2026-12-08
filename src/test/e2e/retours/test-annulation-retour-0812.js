@@ -269,6 +269,14 @@ function remettreStocks() {
     const supValide = await api(p, '../api/v1/annulation-stock/retour/' + r2, 'DELETE');
     ok('Suppression d\'un retour validé refusée par le serveur (il faut l\'annuler)', supValide.success === false && /Annulez-le/.test(supValide.msg) && statut(r2) === 'enable', JSON.stringify(supValide));
 
+    /* ----- 5b. retour Codex du 08/12 (point 9) : un retour des manquants annule ne compte plus comme « existant » ----- */
+    const r4 = await creerRetour(p, [[P3, 1]], false);
+    exec(`UPDATE t_retour_fournisseur SET str_STATUT = 'cancel', bool_SANS_SORTIE_STOCK = 1 WHERE lg_RETOUR_FRS_ID = '${r4}'`);
+    const manq = await api(p, '../api/v1/reception/' + encodeURIComponent(BL_ID) + '/retour-manquants', 'POST');
+    if (manq.retourId && manq.retourId !== r4) { fs.appendFileSync(FICHIER_IDS, manq.retourId + ' '); }
+    ok('Retour des manquants annulé : il ne bloque plus un nouveau retour des manquants (pas « existe déjà »)',
+      manq.deja !== true && manq.retourId !== r4, JSON.stringify(manq).slice(0, 250));
+
     /* ----- 6. droits et ancienne JSP ----- */
     const jsp = await p.evaluate(async (id) => (await fetch('../webservices/commandemanagement/retourfournisseur/ws_transaction.jsp?mode=delete', { method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'lg_RETOUR_FRS_ID=' + encodeURIComponent(id) })).text(), r2);

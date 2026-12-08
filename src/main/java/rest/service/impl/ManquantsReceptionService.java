@@ -113,9 +113,10 @@ public class ManquantsReceptionService {
     }
 
     /**
-     * Retour des manquants du BL qui compte encore : ni supprime, ni abandonne (demande 61 : un retour abandonne est
-     * clos sans suite, les manquants peuvent etre reclames a nouveau ; un retour refuse, lui, se corrige et compte). Le
-     * plus recent s'il y en a plusieurs. Meme forme que la creation : lignes et boites du retour.
+     * Retour des manquants du BL qui compte encore : ni supprime, ni abandonne, ni annule (plan du 08/12, point 10 ;
+     * demande 61 : un retour abandonne est clos sans suite, les manquants peuvent etre reclames a nouveau ; un retour
+     * refuse, lui, se corrige et compte). Le plus recent s'il y en a plusieurs. Meme forme que la creation : lignes et
+     * boites du retour.
      */
     @SuppressWarnings("unchecked")
     private JSONObject retourExistant(String blId) {
@@ -124,8 +125,9 @@ public class ManquantsReceptionService {
                 + " (SELECT COALESCE(SUM(d.int_NUMBER_RETURN), 0) FROM t_retour_fournisseur_detail d"
                 + " WHERE d.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID)"
                 + " FROM t_retour_fournisseur r WHERE r.lg_BON_LIVRAISON_ID = ?1 AND r.bool_SANS_SORTIE_STOCK = 1"
-                + " AND r.str_STATUT NOT IN ('delete', ?2) ORDER BY r.dt_CREATED DESC LIMIT 1").setParameter(1, blId)
-                .setParameter(2, RetourEtats.ABANDONNE).getResultList();
+                + " AND r.str_STATUT NOT IN ('delete', ?2, ?3) ORDER BY r.dt_CREATED DESC LIMIT 1")
+                .setParameter(1, blId).setParameter(2, RetourEtats.ABANDONNE).setParameter(3, RetourEtats.ANNULE)
+                .getResultList();
         if (l.isEmpty()) {
             return null;
         }

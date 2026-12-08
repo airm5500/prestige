@@ -51,7 +51,14 @@ const PR = q(`SELECT r.lg_FAMILLE_ID FROM t_type_stock_famille r JOIN t_famille 
   WHERE r.lg_TYPE_STOCK_ID = '2' AND r.lg_EMPLACEMENT_ID = '${EMPL}' AND r.int_NUMBER BETWEEN 1 AND 200
   AND (SELECT COUNT(*) FROM t_type_stock_famille x WHERE x.lg_FAMILLE_ID = r.lg_FAMILLE_ID AND x.lg_TYPE_STOCK_ID = '2' AND x.lg_EMPLACEMENT_ID = r.lg_EMPLACEMENT_ID) = 1
   AND r.lg_FAMILLE_ID NOT IN (${listeIds(PRODUITS)}) ORDER BY r.lg_FAMILLE_ID LIMIT 1`);
-const TOUS = PRODUITS.concat(PR ? [PR] : []);
+/* retour Codex du 08/12 (point 1) : un produit avec au moins 2 lots, pour un ajustement de 2 lignes du meme produit */
+const PL = q(`SELECT s.lg_FAMILLE_ID FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND f.str_STATUT = 'enable'
+  WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.int_NUMBER_AVAILABLE BETWEEN 11 AND 400 AND s.int_NUMBER_AVAILABLE = s.int_NUMBER
+  AND (SELECT COUNT(*) FROM t_famille_stock x WHERE x.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND x.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID) = 1
+  AND (SELECT COUNT(*) FROM t_lot l WHERE l.lg_FAMILLE_ID = s.lg_FAMILLE_ID) >= 2
+  AND s.lg_FAMILLE_ID NOT IN (${listeIds(PRODUITS.concat(PR ? [PR] : []))}) ORDER BY s.lg_FAMILLE_ID LIMIT 1`);
+const LOTS_PL = PL ? lignes(q(`SELECT lg_LOT_ID FROM t_lot WHERE lg_FAMILLE_ID = '${PL}' ORDER BY lg_LOT_ID LIMIT 2`)) : [];
+const TOUS = PRODUITS.concat(PR ? [PR] : []).concat(PL ? [PL] : []);
 const stock = (f) => Number(q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '${f}' AND lg_EMPLACEMENT_ID = '${EMPL}'`));
 const reserve = (f) => Number(q(`SELECT COALESCE(SUM(int_NUMBER), 0) FROM t_type_stock_famille WHERE lg_FAMILLE_ID = '${f}' AND lg_TYPE_STOCK_ID = '2' AND lg_EMPLACEMENT_ID = '${EMPL}'`));
 const lots = (f) => Number(q(`SELECT COALESCE(SUM(current_stock), 0) FROM t_lot WHERE lg_FAMILLE_ID = '${f}'`));
@@ -109,9 +116,9 @@ function remettreStocks() {
   /* preparation (hors du chemin teste) : ajustement saisi puis cloture comme le fait l'ecran de saisie */
   const creerAjustement = async (p, lignesAj, zone, clore) => {
     let id = null;
-    for (const [f, n] of lignesAj) {
+    for (const [f, n, lot] of lignesAj) {
       const r = await api(p, id ? '../api/v1/ajustement/add/item' : '../api/v1/ajustement/creeation', 'POST',
-        { refParent: id, value: n, description: NOTE, refTwo: f, valueTwo: stock(f), valueFour: TYPE, lotId: null, zone });
+        { refParent: id, value: n, description: NOTE, refTwo: f, valueTwo: stock(f), valueFour: TYPE, lotId: lot || null, zone });
       if (!id) {
         id = r.data && r.data.lgAJUSTEMENTID;
         if (id) { fs.appendFileSync(FICHIER_IDS, id + ' '); } else { console.log('Création refusée : ' + JSON.stringify(r).slice(0, 300)); return null; }
@@ -249,6 +256,25 @@ function remettreStocks() {
       ok('Réserve : annulation par l\'écran, la réserve revient, le rayon ne bouge pas', r4.avis.niveau === 'ok' && reserve(PR) === rs0 && stock(PR) === ry0 && traces(a4) === 1, JSON.stringify(r4.avis) + ' ' + reserve(PR));
     } else {
       ok('Réserve : aucun produit avec réserve à cet emplacement (cas non joué)', true);
+    }
+
+    /* ----- 5b. retour Codex du 08/12 (point 1) : deux lignes du meme produit (une par lot) ----- */
+    if (PL && LOTS_PL.length === 2) {
+      const sl0 = stock(PL);
+      const a6 = await creerAjustement(p, [[PL, -2, LOTS_PL[0]], [PL, -3, LOTS_PL[1]]], 'RAYON', true);
+      const nl = q(`SELECT COUNT(*) FROM t_ajustement_detail WHERE lg_AJUSTEMENT_ID = '${a6}'`);
+      ok('Préparation : ajustement de 2 lignes du même produit (−2 et −3, deux lots)', nl === '2' && stock(PL) === sl0 - 5, nl + ' lignes, ' + sl0 + '→' + stock(PL));
+      await ouvrirListe(p, a6);
+      const r6 = await annulerParLEcran(p, a6, 'Erreur de saisie');
+      const inv6 = inverseDe(a6);
+      const chaine = lignes(q(`SELECT CONCAT_WS(':', h.qteMvt, h.qteDebut, h.qteFinale) FROM hmvtproduit h JOIN t_ajustement_detail d ON d.lg_AJUSTEMENTDETAIL_ID = h.pkey
+        WHERE d.lg_AJUSTEMENT_ID = '${inv6}' ORDER BY h.qteDebut`));
+      const attendu = [[2, 3], [3, 2]].map(([x, y]) => [`${x}:${sl0 - 5}:${sl0 - 5 + x}`, `${y}:${sl0 - 5 + x}:${sl0}`]);
+      ok('Même produit sur 2 lignes : stock revenu (somme des deux lignes), mouvements chaînés (avant = après de la ligne précédente)',
+        r6.avis.niveau === 'ok' && stock(PL) === sl0 && attendu.some((a) => a.join(' ') === chaine.join(' ')),
+        sl0 + '→' + (sl0 - 5) + '→' + stock(PL) + ' ; ' + chaine.join(' ') + ' ; ' + JSON.stringify(r6.avis));
+    } else {
+      ok('Même produit sur 2 lignes : aucun produit avec 2 lots (cas non joué)', true);
     }
 
     /* ----- 6. sans le droit ----- */
