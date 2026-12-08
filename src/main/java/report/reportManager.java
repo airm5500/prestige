@@ -39,6 +39,25 @@ public class reportManager {
 
     }
 
+    /**
+     * Support d'appaul du 07/12 : modele d'edition lu dans le dossier REPORTS de l'officine (prioritaire) ; absent,
+     * dans le WAR ({@code /reports/}). Absent des deux : une erreur qui nomme le modele, au lieu d'un PDF jamais ecrit.
+     */
+    public static JasperDesign chargerModele(String chemin) throws JRException {
+        File fichier = new File(chemin);
+        if (fichier.isFile()) {
+            return JRXmlLoader.load(fichier);
+        }
+        try (java.io.InputStream war = reportManager.class.getResourceAsStream("/reports/" + fichier.getName())) {
+            if (war != null) {
+                return JRXmlLoader.load(war);
+            }
+        } catch (java.io.IOException e) {
+            throw new JRException("Modele d'edition illisible : " + fichier.getName(), e);
+        }
+        throw new JRException("Modele d'edition introuvable : " + fichier.getName());
+    }
+
     public reportManager() {
         if (ojconnexion == null) {
             ojconnexion = new jconnexion();
@@ -51,7 +70,7 @@ public class reportManager {
             getOjconnexion().initConnexion();
             getOjconnexion().OpenConnexion();
 
-            JasperDesign jasperDesign = JRXmlLoader.load(this.getPath_report_src());
+            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
             JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
             //
 
@@ -72,7 +91,7 @@ public class reportManager {
     public void BuildReport(Map parameters, jconnexion Ojconnexion) {
         try {
 
-            JasperDesign jasperDesign = JRXmlLoader.load(this.getPath_report_src());
+            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
             JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
             // - Paramètres à envoyer au rapport
 
@@ -117,7 +136,7 @@ public class reportManager {
             getOjconnexion().initConnexion();
             getOjconnexion().OpenConnexion();
 
-            JasperDesign jasperDesign = JRXmlLoader.load(this.getPath_report_src());
+            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
             JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
             // - Paramètres à envoyer au rapport
 
@@ -138,7 +157,7 @@ public class reportManager {
     public void BuildReportPDF(Map parameters, jconnexion Ojconnexion) {
         try {
 
-            JasperDesign jasperDesign = JRXmlLoader.load(this.getPath_report_src());
+            JasperDesign jasperDesign = chargerModele(this.getPath_report_src());
             JasperReport jasperReport = JasperCompileManager.compileReport(jasperDesign);
             // - Paramètres à envoyer au rapport
 

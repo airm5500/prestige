@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd" name="rp_recap_reglement_groupe" language="groovy" pageWidth="595" pageHeight="842" whenNoDataType="AllSectionsNoDetail" columnWidth="545" leftMargin="25" rightMargin="25" topMargin="20" bottomMargin="20" isSummaryWithPageHeaderAndFooter="true" isFloatColumnFooter="true" uuid="a1b2c3d4-1111-2222-3333-444455556666">
+	<parameter name="P_H_INSTITUTION" class="java.lang.String"/>
+	<parameter name="P_AUTRE_DESC" class="java.lang.String"/>
+	<parameter name="P_INSTITUTION_ADRESSE" class="java.lang.String"/>
+	<parameter name="P_H_LOGO" class="java.lang.String"/>
+	<parameter name="P_H_CLT_INFOS" class="java.lang.String"/>
+	<parameter name="P_PRINTED_BY" class="java.lang.String"/>
+	<parameter name="P_CODEREGROUPEMENT" class="java.lang.String"/>
+	<parameter name="P_ADRESSE" class="java.lang.String"/>
+	<parameter name="P_GROUPETELEPHONE" class="java.lang.String"/>
+	<parameter name="P_FOOTER_RC" class="java.lang.String"/>
+	<parameter name="P_TOTAL_INGROUPE_LETTERS" class="java.lang.String"/>
+	<parameter name="P_CODEGRPUPEFACTURE" class="java.lang.String">
+		<defaultValueExpression><![CDATA[]]></defaultValueExpression>
+	</parameter>
+	<parameter name="lg_GROUPE" class="java.lang.Integer">
+		<defaultValueExpression><![CDATA[]]></defaultValueExpression>
+	</parameter>
+	<queryString>
+		<![CDATA[SELECT
+  `t_tiers_payant`.`str_FULLNAME`,
+  `t_facture`.`str_CODE_FACTURE`,
+  `t_facture`.`int_NB_DOSSIER`,
+  `t_facture`.`dbl_MONTANT_CMDE`,
+  `t_facture`.`dbl_MONTANT_PAYE`,
+  `t_facture`.`dbl_MONTANT_RESTANT`,
+  `t_groupe_factures`.str_CODE_FACTURE as grpcodefact
+FROM
+  `t_tiers_payant`
+  INNER JOIN `t_facture` ON (`t_tiers_payant`.`lg_TIERS_PAYANT_ID` = `t_facture`.`str_CUSTOMER`)
+  INNER JOIN `t_groupe_factures` ON (`t_groupe_factures`.`lg_FACTURES_ID` = `t_facture`.`lg_FACTURE_ID`)
+  INNER JOIN `t_groupe_tierspayant` ON (`t_groupe_tierspayant`.`lg_GROUPE_ID` = `t_groupe_factures`.`lg_GROUPE_ID`)
+WHERE
+  `t_groupe_tierspayant`.`lg_GROUPE_ID` = $P{lg_GROUPE} AND
+  `t_groupe_factures`.`str_CODE_FACTURE`=$P{P_CODEGRPUPEFACTURE} AND
+  `t_facture`.`dbl_MONTANT_PAYE` > 0
+ORDER BY `t_tiers_payant`.`str_FULLNAME` ASC]]>
+	</queryString>
+	<field name="str_FULLNAME" class="java.lang.String"/>
+	<field name="str_CODE_FACTURE" class="java.lang.String"/>
+	<field name="int_NB_DOSSIER" class="java.lang.Integer"/>
+	<field name="dbl_MONTANT_CMDE" class="java.lang.Double"/>
+	<field name="dbl_MONTANT_PAYE" class="java.lang.Double"/>
+	<field name="dbl_MONTANT_RESTANT" class="java.lang.Double"/>
+	<field name="grpcodefact" class="java.lang.String"/>
+	<variable name="t_totalmontant" class="java.lang.Long" calculation="Sum">
+		<variableExpression><![CDATA[$F{dbl_MONTANT_CMDE}]]></variableExpression>
+	</variable>
+	<variable name="t_totalverse" class="java.lang.Long" calculation="Sum">
+		<variableExpression><![CDATA[$F{dbl_MONTANT_PAYE}]]></variableExpression>
+	</variable>
+	<variable name="t_totalrestant" class="java.lang.Long" calculation="Sum">
+		<variableExpression><![CDATA[$F{dbl_MONTANT_RESTANT}]]></variableExpression>
+	</variable>
+	<background>
+		<band splitType="Stretch"/>
+	</background>
+	<pageHeader>
+		<band height="151">
+			<image onErrorType="Blank">
+				<reportElement x="2" y="0" width="79" height="47" uuid="a5e6d58b-ea76-4198-a026-00595b538ea6"/>
+				<imageExpression><![CDATA[$P{P_H_LOGO}]]></imageExpression>
+			</image>
+			<textField>
+				<reportElement x="91" y="0" width="453" height="31" isRemoveLineWhenBlank="true" uuid="033093f5-5bf4-4291-b18b-d86feb8aa4d5"/>
+				<textElement textAlignment="Center">
+					<font fontName="Century Gothic" size="20" isBold="true" isItalic="true" isPdfEmbedded="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[($P{P_H_INSTITUTION} != null ? $P{P_H_INSTITUTION} : "")]]></textFieldExpression>
+			</textField>
+			<textField>
+				<reportElement x="91" y="30" width="453" height="17" isRemoveLineWhenBlank="true" uuid="d4cafead-545d-4bda-93b7-3acc74b668eb"/>
+				<textElement textAlignment="Center" verticalAlignment="Top">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<textFieldExpression><![CDATA[($P{P_AUTRE_DESC} != null ? $P{P_AUTRE_DESC} : "")]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement mode="Opaque" x="2" y="54" width="542" height="2" backcolor="#CCCCCC" uuid="d63da2d9-ef36-4f80-8509-77374ddb3b9a"/>
+				<text><![CDATA[]]></text>
+			</staticText>
+			<staticText>
+				<reportElement mode="Opaque" x="15" y="58" width="180" height="15" backcolor="#CCCCCC" uuid="ef5959c2-79e3-4110-92e3-70fb4e8d1e71"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[RECAPITULATIF DE REGLEMENT - FACTURE:]]></text>
+			</staticText>
+			<textField>
+				<reportElement key="textField" x="195" y="58" width="123" height="14" forecolor="#000000" backcolor="#FFFFFF" uuid="8896e42f-cf2c-4e6c-8e49-de23995edbe1"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{grpcodefact}]]></textFieldExpression>
+			</textField>
+			<textField pattern="EEEEE dd MMMMM yyyy HH:mm" isBlankWhenNull="false">
+				<reportElement key="textField" x="380" y="58" width="160" height="14" forecolor="#000000" backcolor="#FFFFFF" uuid="72357619-0e51-425d-996e-3cf3697c749f"/>
+				<textElement textAlignment="Right" verticalAlignment="Bottom">
+					<font size="8"/>
+				</textElement>
+				<textFieldExpression><![CDATA[new java.util.Date()]]></textFieldExpression>
+			</textField>
+			<textField>
+				<reportElement mode="Opaque" x="44" y="89" width="295" height="44" backcolor="#CCCCCC" uuid="47396e82-cf3a-4629-be2f-5ec540792b21"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="10" isBold="true" isUnderline="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_H_CLT_INFOS}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement mode="Opaque" x="382" y="72" width="148" height="15" backcolor="#CCCCCC" uuid="d16fd90f-cc52-4b55-b045-351280390015"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[INFORMATIONS DU GROUPE]]></text>
+			</staticText>
+			<staticText>
+				<reportElement x="360" y="92" width="82" height="15" uuid="ecb26923-5048-42f5-8dc2-b08bf3247fce"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph rightIndent="10"/>
+				</textElement>
+				<text><![CDATA[Nom Groupe:]]></text>
+			</staticText>
+			<textField>
+				<reportElement x="442" y="92" width="100" height="15" uuid="2218e884-becb-49e5-a37a-1bb0983e40e1"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph leftIndent="3"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_CODEREGROUPEMENT}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="360" y="107" width="82" height="15" uuid="d78ed2b9-18e9-4dc4-933a-0be6d72f0563"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph rightIndent="10"/>
+				</textElement>
+				<text><![CDATA[Adresse:]]></text>
+			</staticText>
+			<textField>
+				<reportElement x="442" y="107" width="100" height="15" uuid="a0a28241-7924-4658-97ad-89420b7533b2"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph leftIndent="3"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_ADRESSE}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="360" y="121" width="82" height="15" uuid="1763c553-8bc4-4415-b5d0-76f16c76c123"/>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph rightIndent="10"/>
+				</textElement>
+				<text><![CDATA[Téléphone:]]></text>
+			</staticText>
+			<textField>
+				<reportElement x="442" y="121" width="100" height="15" uuid="eecb7f50-d9c0-4596-9dd3-726a67f28d46"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph leftIndent="3"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_GROUPETELEPHONE}]]></textFieldExpression>
+			</textField>
+		</band>
+	</pageHeader>
+	<columnHeader>
+		<band height="36">
+			<staticText>
+				<reportElement mode="Opaque" x="1" y="1" width="83" height="35" backcolor="#CCCCCC" uuid="755cfa27-07db-4d42-af2b-a4edc526eabd"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[NUMERO FACTURE]]></text>
+			</staticText>
+			<staticText>
+				<reportElement mode="Opaque" x="84" y="1" width="186" height="35" backcolor="#CCCCCC" uuid="0ee878b6-fbcc-4c65-bb48-428377cb0ed6"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[ORGANISME]]></text>
+			</staticText>
+			<staticText>
+				<reportElement mode="Opaque" x="270" y="1" width="91" height="35" backcolor="#CCCCCC" uuid="1da02ef4-877d-4318-a891-746dc8040119"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[MONTANT FACTURE]]></text>
+			</staticText>
+			<staticText>
+				<reportElement mode="Opaque" x="361" y="1" width="91" height="35" backcolor="#CCCCCC" uuid="cd874c14-167e-4a60-99aa-2d4faaf8c91b"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[MONTANT VERSE]]></text>
+			</staticText>
+			<staticText>
+				<reportElement mode="Opaque" x="452" y="1" width="91" height="35" backcolor="#CCCCCC" uuid="cd874c14-167e-4a60-99aa-2d4faaf8c91c"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+				</textElement>
+				<text><![CDATA[MONTANT RESTANT]]></text>
+			</staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="20" splitType="Stretch">
+			<textField>
+				<reportElement x="1" y="0" width="83" height="20" uuid="2adb7142-5f56-4de4-a77b-ae583768dc90"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph leftIndent="3"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{str_CODE_FACTURE}]]></textFieldExpression>
+			</textField>
+			<textField>
+				<reportElement x="84" y="0" width="186" height="20" uuid="df4f4d54-9062-4e92-ae8c-548705fd1ac8"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph leftIndent="3"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{str_FULLNAME}]]></textFieldExpression>
+			</textField>
+			<textField pattern="#,##0" isBlankWhenNull="true">
+				<reportElement x="270" y="0" width="91" height="20" uuid="65e3a8fe-35c2-4419-9765-a970bdc8cd18"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph rightIndent="2"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{dbl_MONTANT_CMDE}]]></textFieldExpression>
+			</textField>
+			<textField pattern="#,##0" isBlankWhenNull="true">
+				<reportElement x="361" y="0" width="91" height="20" uuid="65e3a8fe-35c2-4419-9765-a970bdc8cd19"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8" isBold="true"/>
+					<paragraph rightIndent="2"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{dbl_MONTANT_PAYE}]]></textFieldExpression>
+			</textField>
+			<textField pattern="#,##0" isBlankWhenNull="true">
+				<reportElement x="452" y="0" width="91" height="20" uuid="65e3a8fe-35c2-4419-9765-a970bdc8cd20"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph rightIndent="2"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$F{dbl_MONTANT_RESTANT}]]></textFieldExpression>
+			</textField>
+		</band>
+	</detail>
+	<pageFooter>
+		<band height="73">
+			<textField>
+				<reportElement x="1" y="56" width="543" height="15" uuid="0ced02cc-eba3-49e2-b8c3-8a9ed371d102"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_FOOTER_RC}]]></textFieldExpression>
+			</textField>
+			<textField>
+				<reportElement x="1" y="40" width="543" height="15" uuid="9e4019fd-83fa-4a61-b0e2-546c28943d22"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle">
+					<font size="7" isBold="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_INSTITUTION_ADRESSE}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement mode="Opaque" x="-1" y="36" width="545" height="2" backcolor="#CCCCCC" uuid="59321c91-9827-4fc1-b8c6-850993468a71"/>
+				<text><![CDATA[]]></text>
+			</staticText>
+			<textField>
+				<reportElement x="228" y="7" width="80" height="15" uuid="2e13c8dc-f90f-435e-a279-c158c4fde9e2"/>
+				<textElement textAlignment="Right" verticalAlignment="Bottom">
+					<font size="8"/>
+				</textElement>
+				<textFieldExpression><![CDATA["Page "+$V{PAGE_NUMBER}+" sur"]]></textFieldExpression>
+			</textField>
+			<textField evaluationTime="Report">
+				<reportElement x="308" y="7" width="40" height="15" uuid="247f73f7-9ee0-4c5a-81c0-e6348024ad33"/>
+				<textElement textAlignment="Left" verticalAlignment="Bottom">
+					<font size="8"/>
+				</textElement>
+				<textFieldExpression><![CDATA[" " + $V{PAGE_NUMBER}]]></textFieldExpression>
+			</textField>
+		</band>
+	</pageFooter>
+	<summary>
+		<band height="100">
+			<staticText>
+				<reportElement mode="Opaque" x="1" y="0" width="269" height="20" backcolor="#CCCCCC" uuid="48f99c62-bbc7-4636-9991-4b0aa9e4d3d0"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
+				<textElement verticalAlignment="Middle">
+					<font fontName="Bodoni MT Black" isBold="true"/>
+				</textElement>
+				<text><![CDATA[TOTAL]]></text>
+			</staticText>
+			<textField pattern="#,##0" isBlankWhenNull="true">
+				<reportElement mode="Opaque" x="270" y="0" width="91" height="20" backcolor="#CCCCCC" uuid="120bceec-857c-4193-a331-0e324839f9f4"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font fontName="Bodoni MT Black" size="8" isBold="true"/>
+					<paragraph rightIndent="2"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{t_totalmontant}]]></textFieldExpression>
+			</textField>
+			<textField pattern="#,##0" isBlankWhenNull="true">
+				<reportElement mode="Opaque" x="361" y="0" width="91" height="20" backcolor="#CCCCCC" uuid="120bceec-857c-4193-a331-0e324839f9f5"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font fontName="Bodoni MT Black" size="8" isBold="true"/>
+					<paragraph rightIndent="2"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{t_totalverse}]]></textFieldExpression>
+			</textField>
+			<textField pattern="#,##0" isBlankWhenNull="true">
+				<reportElement mode="Opaque" x="452" y="0" width="91" height="20" backcolor="#CCCCCC" uuid="120bceec-857c-4193-a331-0e324839f9f6"/>
+				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
+				<textElement textAlignment="Right" verticalAlignment="Middle">
+					<font fontName="Bodoni MT Black" size="8" isBold="true"/>
+					<paragraph rightIndent="2"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$V{t_totalrestant}]]></textFieldExpression>
+			</textField>
+			<staticText>
+				<reportElement x="-1" y="25" width="340" height="15" uuid="ec35705b-6842-4cc7-bdfa-41eb947659b6"/>
+				<textElement verticalAlignment="Middle">
+					<font size="8"/>
+					<paragraph leftIndent="3"/>
+				</textElement>
+				<text><![CDATA[ARRETE LE PRESENT REGLEMENT A LA SOMME DE (en lettres) :]]></text>
+			</staticText>
+			<textField>
+				<reportElement x="-1" y="40" width="531" height="15" uuid="ff52ed25-20d9-47b0-a82d-cde4d7f139c0"/>
+				<textElement verticalAlignment="Top">
+					<font size="8"/>
+					<paragraph leftIndent="3"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_TOTAL_INGROUPE_LETTERS}]]></textFieldExpression>
+			</textField>
+			<textField isBlankWhenNull="true">
+				<reportElement x="348" y="61" width="196" height="15" uuid="135952aa-7d53-43ab-bc86-dde59f283014"/>
+				<textElement textAlignment="Center" verticalAlignment="Middle" rotation="None">
+					<font fontName="Monospaced" size="8" isBold="true" isItalic="true" isUnderline="true" isStrikeThrough="false"/>
+				</textElement>
+				<textFieldExpression><![CDATA[$P{P_PRINTED_BY}]]></textFieldExpression>
+			</textField>
+		</band>
+	</summary>
+</jasperReport>

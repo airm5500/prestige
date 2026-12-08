@@ -104,5 +104,14 @@
     Ojconnexion.CloseConnexion();
     OdataManager.closeEntityManager();
 
+    // Support d'appaul du 07/12 : PDF non ecrit (modele ou donnees en defaut) = message lisible, pas une
+    // redirection vers un fichier absent.
+    if (!new java.io.File(Ojdom.scr_report_pdf + str_file).isFile()) {
+        response.setStatus(500);
+        response.setContentType("text/html;charset=UTF-8");
+        out.print("<p style=\"font-family:sans-serif\">Le récapitulatif du règlement n'a pas pu être édité."
+                + " Réessayez ; si l'erreur revient, prévenez le support.</p>");
+        return;
+    }
     response.sendRedirect("../../../data/reports/pdf/" + str_file);
 %>
