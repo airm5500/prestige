@@ -81,6 +81,14 @@ public class MonographieServiceImpl implements MonographieService {
 
     @Override
     public JSONObject interactions(List<String> familleIds) {
+        return interactions(familleIds, false);
+    }
+
+    /**
+     * {@code enBase} : fiches deja gardees en base seulement, sans jamais interroger le site ni ecrire dans le cache
+     * (ecran de vente, support du 08/12 : 2 400 demandes de plus de 5 s, le site ne repondant pas).
+     */
+    JSONObject interactions(List<String> familleIds, boolean enBase) {
         if (!actif()) {
             return refus("Les monographies sont coupées (paramètre " + ACTIF + ").");
         }
@@ -98,7 +106,10 @@ public class MonographieServiceImpl implements MonographieService {
             }
             String nom = (String) art[0];
             JSONObject fiche = null;
-            if (!indisponible) {
+            if (enBase) {
+                String produit = produitEnBase(id, StringUtils.trimToEmpty((String) art[1]));
+                fiche = produit == null ? null : ficheEnBase(produit, 3);
+            } else if (!indisponible) {
                 try {
                     String produit = produit(id, StringUtils.trimToEmpty((String) art[1]), false);
                     fiche = produit == null ? null : ficheProduit(produit, 3, false);
@@ -130,7 +141,26 @@ public class MonographieServiceImpl implements MonographieService {
             return new JSONObject().put("success", true).put("active", true).put("alertes", new JSONArray())
                     .put("sansFiche", new JSONArray()).put("indisponible", false);
         }
-        return interactions(ids).put("active", true);
+        return interactions(ids, true).put("active", true);
+    }
+
+    /** Produit du site deja connu pour cet article (meme CIP), sans interroger le site. */
+    @SuppressWarnings("unchecked")
+    String produitEnBase(String familleId, String cip) {
+        List<Object[]> r = em.createNativeQuery(
+                "SELECT str_PRODUIT, str_STATUT, str_CIP FROM t_monographie_produit" + " WHERE lg_FAMILLE_ID = ?1")
+                .setParameter(1, familleId).getResultList();
+        return !r.isEmpty() && cip.equals(r.get(0)[2]) && TROUVE.equals(r.get(0)[1]) ? (String) r.get(0)[0] : null;
+    }
+
+    /** Fiche gardee en base pour cette rubrique, meme ancienne (aucune relecture du site), ou null. */
+    @SuppressWarnings("unchecked")
+    JSONObject ficheEnBase(String produit, int rubrique) {
+        List<Object> r = em
+                .createNativeQuery(
+                        "SELECT txt_CONTENU FROM t_monographie WHERE str_PRODUIT = ?1" + " AND int_RUBRIQUE = ?2")
+                .setParameter(1, produit).setParameter(2, rubrique).getResultList();
+        return r.isEmpty() || r.get(0) == null ? null : new JSONObject(String.valueOf(r.get(0)));
     }
 
     /* ------------------------------------------------------------------ produit du site */
