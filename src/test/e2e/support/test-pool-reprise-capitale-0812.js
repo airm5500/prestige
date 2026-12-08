@@ -23,6 +23,7 @@ const ENV_E2E = require('../outils/poste');
 const vues = require('../outils/vues');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const JOURNAL = require('./coupure-domaine-0812').journal;
 
 const ADMIN = process.env.DOMAINE_ADMIN || '17048';
 const DOMAINE = process.env.DOMAINE || 'domain10';
@@ -165,6 +166,7 @@ process.on('exit', remettre);
     ok('Réglage de capitale : une coupure fige la requête plus de 30 s', m1.ms > 30000, m1.ms + ' ms, http ' + m1.http);
     /* 4. script des postes, tel que conseille */
     const R2 = q('SELECT DATE_ADD(NOW(), INTERVAL 1 SECOND)');
+    const tScript = Date.now();
     let sortie = '';
     try {
       sortie = execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCRIPT, '-Asadmin', ASADMIN_BAT,
@@ -178,6 +180,9 @@ process.on('exit', remettre);
     /* 5. plus d'anomalie du pool */
     await attendre(20000);
     const c2 = (await controleDemarrage(R2)).find((x) => /POOL/.test(x.url));
+    /* retour de Codex (point 10) : « plus d'anomalie » ne vaut que si le controle du demarrage a bien tourne */
+    const diag = JOURNAL(tScript, Date.now()).filter((r) => /Auto-diagnostic du support/.test(r.texte));
+    ok('Précondition : le contrôle du démarrage a tourné après le script (server.log)', diag.length >= 1, diag.length);
     ok("Journal : plus d'anomalie du pool au démarrage", !c2, c2 && c2.detail.slice(0, 200));
     await vues.connexion(ps, ENV_E2E.LOGIN_SUPPORT, 'e2etest');
     const e2 = await reglagesEcran(ps);
@@ -185,7 +190,7 @@ process.on('exit', remettre);
     ok('RAPPROCHEMENT : onglet Réglages OK, comme le journal', e2.niveau === 'OK', JSON.stringify(e2));
     /* 6. meme coupure : echec rapide, puis reprise */
     const m2 = await couperEtMesurer(p);
-    ok('Réglage corrigé : la requête échoue en moins de 5 s pendant la coupure', m2.ms < 5000, m2.ms + ' ms, http ' + m2.http);
+    ok('Réglage corrigé : la requête échoue en moins de 5 s pendant la coupure', m2.ms < 5000 && (m2.http >= 500 || m2.http === -1), m2.ms + ' ms, http ' + m2.http);
     await attendre(2000);
     const m3 = await dureeRequete(p);
     ok('Retour de la base : la requête suivante repasse, sans redémarrage', m3.http === 200 && m3.ms < 5000, m3.ms + ' ms, http ' + m3.http);

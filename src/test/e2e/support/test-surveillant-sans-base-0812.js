@@ -7,11 +7,14 @@
  * Parcours reel, sur un domaine d'essai :
  *  1. arret propre du domaine : le temoin est efface ;
  *  2. un temoin d'il y a 10 min est remis (le domaine s'est arrete brutalement a cette heure-la) ;
- *  3. le domaine demarre sans base (port du pool coupe), puis la base revient ;
+ *  3. le domaine demarre sans base (le pool passe par un relais local ferme, comme un cable debranche), puis la base
+ *     revient (relais ouvert ; le pool n'est pas touche pendant la marche : un reglage change a chaud lui ferait perdre
+ *     son mot de passe et la base ne reviendrait jamais) ;
  *  4. attendu : au retour de la base, le surveillant reprend (temoin reecrit en moins de 5 min) et signale l'arret
  *     brutal, compte jusqu'au demarrage (une dizaine de minutes) et non jusqu'au retour de la base ;
  *  5. redemarrage propre : aucun nouvel « arret brutal » (BILAN : un seul signalement pour un seul arret).
- * Retires a la fin : port du pool d'origine (relu), lignes « crash » du journal du support creees par le test.
+ * Retires a la fin : port du pool d'origine (relu, domaine redemarre dessus), relais ferme, lignes « crash » du journal
+ * du support creees par le test.
  * Lancement : BASE=http://localhost:17090/prestige DOMAINE_ADMIN=17048 DOMAINE=domain10 node src/test/e2e/support/test-surveillant-sans-base-0812.js
  */
 const ENV_E2E = require('../outils/poste');
@@ -31,36 +34,49 @@ const heureTemoin = (t) => { const m = /horodatage=(\d{4})-(\d\d)-(\d\d) (\d\d):
 const crashs = (depuis, jusqua) => D.journal(depuis, jusqua).filter((r) => /Crash serveur detecte/.test(r.texte));
 
 let PORT = '';
+let TEMOIN_INITIAL = '';
+let RELAIS = null;
 async function remettre() {
   if (!PORT) { return; }
   try {
-    if (!D.enMarche()) { D.asadminSansPort('start-domain', D.DOMAINE); }
-    if (D.lirePool()['property.portNumber'] !== PORT) { D.poser({ 'property.portNumber': PORT }); D.vider(); }
+    if (RELAIS) { RELAIS.ouvrir(); }
+    if (!D.enMarche()) { await D.demarrerDomaine(); }
+    if (D.lirePool()['property.portNumber'] !== PORT) {
+      D.poser({ 'property.portNumber': PORT });
+      D.asadmin('restart-domain', D.DOMAINE); /* reglage du pool change : redemarrage, jamais a chaud */
+    }
   } catch (e) { console.log('REMISE DU POOL A FAIRE A LA MAIN : ' + e.message); }
+  if (RELAIS) { await RELAIS.arreter(); RELAIS = null; }
 }
 
 (async () => {
   const DEBUT = q('SELECT NOW()');
   const EXISTANTS = q("SELECT IFNULL(GROUP_CONCAT(QUOTE(id)), '') FROM t_application_event WHERE url_ou_ecran LIKE 'serveur:crash-%'");
   PORT = D.lirePool()['property.portNumber'];
+  TEMOIN_INITIAL = lireTemoin() || '';
   ok('Précondition : port du pool lu, domaine en marche, témoin présent', /^[0-9]+$/.test(PORT || '') && !!lireTemoin(), PORT + ' / ' + TEMOIN);
   try {
-    /* 1. arret propre */
-    D.poser({ 'property.portNumber': '1' }); /* pris en compte au prochain demarrage */
-    D.asadminSansPort('stop-domain', D.DOMAINE);
+    /* 1. arret propre ; le pool passera par le relais (ferme) au prochain demarrage */
+    RELAIS = D.relais(PORT, D.lirePool()['property.serverName']);
+    await RELAIS.demarrer();
+    D.poser({ 'property.portNumber': String(RELAIS.port) });
+    await D.arreterDomaine();
     ok('Arrêt propre : le témoin est effacé', lireTemoin() === null);
     /* 2. arret brutal simule il y a 10 min */
     const arret = new Date(Date.now() - 10 * 60000);
-    fs.writeFileSync(TEMOIN, `horodatage=${horodatage(arret)}\nmemoireUtiliseeMo=400\nmemoireMaxMo=2048\ndisqueLibreMo=14000\nrequetesEnCours=0\nversion=essai e2e 0812\n`);
+    /* meme contenu que le dernier battement (meme version : un vrai arret brutal, pas une mise a jour), heure reculee */
+    fs.writeFileSync(TEMOIN, TEMOIN_INITIAL.replace(/^horodatage=.*$/m, `horodatage=${horodatage(arret)}`));
     /* 3. demarrage sans base */
     const tDemarrage = Date.now();
-    D.asadminSansPort('start-domain', D.DOMAINE);
+    await D.demarrerDomaine();
     ok('Le domaine démarre sans base', await D.repond(vues.BASE));
-    await D.attendre(30000);
+    /* l'application repond : demarrage effectif ; sans base, il prend plusieurs minutes apres la commande */
+    const tPret = Date.now();
+    /* la base revient 3 min apres : une indisponibilite comptee jusqu'a son retour se distingue nettement */
+    await D.attendre(180000);
     ok('Sans base : aucun « arret brutal » ne peut encore être écrit, le témoin n\'est pas relu', crashs(tDemarrage, Date.now()).length === 0
       && heureTemoin(lireTemoin()) && heureTemoin(lireTemoin()).getTime() === Math.floor(arret.getTime() / 1000) * 1000, (lireTemoin() || '').split('\n')[0]);
-    D.poser({ 'property.portNumber': PORT });
-    D.vider();
+    RELAIS.ouvrir();
     const tRetour = Date.now();
     /* 4. reprise du surveillant au retour de la base */
     let reecrit = null;
@@ -69,14 +85,28 @@ async function remettre() {
       const h = heureTemoin(lireTemoin());
       if (h && h.getTime() >= tRetour - 60000) { reecrit = h; }
     }
+    if (!reecrit) {
+      /* diagnostic : etat des fils de Payara (ou attend le battement ?) */
+      try {
+        const pid = fs.readFileSync(D.DOSSIER_DOMAINE + '/config/pid', 'utf8').trim();
+        const jstack = (process.env.AS_JAVA || 'C:/Program Files/Eclipse Adoptium/jdk-17.0.20.101-hotspot') + '/bin/jstack';
+        const sortie = 'D:/projet/p3/fgh-fils-' + D.DOMAINE + '-' + Date.now() + '.txt';
+        fs.writeFileSync(sortie, execFileSync(jstack, [pid], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+        console.log('INFO  fils de Payara : ' + sortie);
+      } catch (e) { console.log('INFO  fils de Payara non releves : ' + e.message.split('\n')[0]); }
+    }
     ok('Retour de la base : le surveillant reprend, le témoin est réécrit en moins de 5 min', !!reecrit, reecrit ? Math.round((Date.now() - tRetour) / 1000) + ' s' : 'témoin : ' + (lireTemoin() || '').split('\n')[0]);
     const c1 = crashs(tDemarrage, Date.now());
     const minutes = c1.length ? +((/indisponibilite ~(\d+) min/.exec(c1[0].texte) || [])[1]) : NaN;
-    const attendu = (tDemarrage - arret.getTime()) / 60000;
+    const auPlusTot = (tDemarrage - arret.getTime()) / 60000;
+    const auPlusTard = (tPret - arret.getTime()) / 60000;
+    const jusquAuRetour = (tRetour - arret.getTime()) / 60000;
     ok('L\'arrêt brutal est signalé une fois, au retour de la base', c1.length === 1, c1.length);
-    ok('Indisponibilité comptée jusqu\'au démarrage (' + attendu.toFixed(0) + ' min), pas jusqu\'au retour de la base', minutes >= attendu - 1 && minutes <= attendu + 2, minutes + ' min');
+    ok('Indisponibilité comptée jusqu\'au démarrage (' + auPlusTot.toFixed(0) + ' à ' + auPlusTard.toFixed(0) + ' min), pas jusqu\'au retour de la base (' + jusquAuRetour.toFixed(0) + ' min)',
+      minutes >= Math.floor(auPlusTot) - 1 && minutes <= Math.ceil(auPlusTard) + 1 && minutes < Math.floor(jusquAuRetour) - 1, minutes + ' min');
     const ev = q(`SELECT IFNULL(GROUP_CONCAT(message_court SEPARATOR ' | '), '') FROM t_application_event WHERE url_ou_ecran LIKE 'serveur:crash-%' AND last_seen_at >= '${DEBUT}'${EXISTANTS ? ` AND id NOT IN (${EXISTANTS})` : ''}`);
-    if (ev) { ok('RAPPROCHEMENT : journal du support = server.log (même durée)', ev.includes('~' + minutes + ' min'), ev.slice(0, 200)); }
+    /* retour de Codex (point 4) : rapprochement obligatoire, l'arret simule n'est pas une mise a jour (niveau INFO) */
+    ok('RAPPROCHEMENT : journal du support = server.log (même durée)', !!ev && ev.includes('~' + minutes + ' min'), (ev || 'aucune ligne au journal du support').slice(0, 200));
     /* 5. redemarrage propre : pas de faux arret */
     const tRedemarrage = Date.now();
     D.asadmin('restart-domain', D.DOMAINE);

@@ -59,6 +59,61 @@ function enMarche() {
   try { return new RegExp(DOMAINE + '\\s+running').test(asadminSansPort('list-domains')); } catch (e) { return false; }
 }
 
+/* Relais TCP local vers MariaDB, ferme ou ouvert a volonte : coupe la base comme un cable debranche, sans toucher au
+ * pool pendant que le domaine tourne (un reglage du pool change a chaud lui fait perdre son mot de passe, « No password
+ * credential found », et la base ne revient plus avant un redemarrage). */
+/* relais TCP coupable de la base, dans un processus a part (voir relais-tcp-0812.js) */
+function relais(portCible, hoteCible) {
+  const { spawn } = require('child_process');
+  const etat = path.join(require('os').tmpdir(), 'relais-e2e0812-' + process.pid + '.etat');
+  const ecrire = (e) => fs.writeFileSync(etat, e);
+  const r = { port: 0, enfant: null };
+  r.demarrer = () => new Promise((ok, ko) => {
+    ecrire('coupe');
+    r.enfant = spawn(process.execPath, [path.join(__dirname, 'relais-tcp-0812.js'), String(portCible), hoteCible || '127.0.0.1', etat],
+      { stdio: ['pipe', 'pipe', 'inherit'] });
+    let tampon = '';
+    r.enfant.stdout.on('data', (d) => { tampon += d; const m = /(\d+)\n/.exec(tampon); if (m && !r.port) { r.port = +m[1]; ok(r.port); } });
+    r.enfant.on('error', ko);
+    r.enfant.on('exit', () => { if (!r.port) { ko(new Error('relais arrete avant d\'ecouter')); } });
+  });
+  /* le relais relit l'etat toutes les 200 ms */
+  r.ouvrir = () => ecrire('ouvert');
+  r.couper = () => ecrire('coupe');
+  r.arreter = () => new Promise((ok) => {
+    if (!r.enfant || r.enfant.exitCode !== null) { ok(); return; }
+    r.enfant.on('exit', () => { try { fs.unlinkSync(etat); } catch (e) { /* deja retire */ } ok(); });
+    r.enfant.kill();
+  });
+  return r;
+}
+
+/* arret propre du domaine : sur une machine chargee, asadmin rend la main au bout de 60 s alors que l'arret se
+ * poursuit ; on attend alors sa fin reelle (5 min au plus) */
+/* processus Java du domaine (fichier config/pid), ou null */
+function pidDomaine() {
+  try { return fs.readFileSync(path.join(DOSSIER_DOMAINE, 'config', 'pid'), 'utf8').trim() || null; } catch (e) { return null; }
+}
+function processusVivant(pid) {
+  if (!pid) { return false; }
+  try { return new RegExp('\\b' + pid + '\\b').test(execFileSync('tasklist', ['/FI', 'PID eq ' + pid, '/NH'], { encoding: 'latin1' })); } catch (e) { return false; }
+}
+/* 08/12 : stop-domain peut rendre la main (succes) alors que la JVM s'arrete encore plusieurs minutes ; le demarrage
+ * suivant trouvait l'ancien serveur, puis le domaine s'eteignait. On attend la fin reelle du processus. */
+async function arreterDomaine() {
+  const pid = pidDomaine();
+  try { asadminSansPort('stop-domain', DOMAINE); } catch (e) { /* arret plus long que le delai d'asadmin */ }
+  for (let i = 0; i < 120 && (enMarche() || processusVivant(pid)); i++) { await attendre(5000); }
+  if (enMarche() || processusVivant(pid)) { throw new Error('domaine ' + DOMAINE + ' toujours en marche 10 min apres stop-domain'); }
+}
+/* demarrage : idem, asadmin peut rendre la main en erreur pendant que le domaine finit de demarrer */
+async function demarrerDomaine() {
+  if (enMarche() || processusVivant(pidDomaine())) { throw new Error('domaine ' + DOMAINE + ' encore en marche avant start-domain'); }
+  try { asadminSansPort('start-domain', DOMAINE); return; } catch (e) { /* demarrage plus long que le delai d'asadmin */ }
+  for (let i = 0; i < 60 && !enMarche(); i++) { await attendre(5000); }
+  if (!enMarche()) { throw new Error('domaine ' + DOMAINE + ' toujours arrete 5 min apres start-domain'); }
+}
+
 /* enregistrements du server.log (et des fichiers tournes) entre deux instants (ms) */
 function journal(depuisMs, jusquaMs) {
   const dossier = path.join(DOSSIER_DOMAINE, 'logs');
@@ -77,4 +132,4 @@ function journal(depuisMs, jusquaMs) {
 }
 
 module.exports = { ADMIN, DOMAINE, POOL, DOSSIER_DOMAINE, CLES, CAPITALE, attendre, asadmin, asadminSansPort, lirePool, poser,
-  vider, remettreDepuis, ecarts, repond, enMarche, journal };
+  vider, remettreDepuis, ecarts, repond, enMarche, journal, relais, arreterDomaine, demarrerDomaine };

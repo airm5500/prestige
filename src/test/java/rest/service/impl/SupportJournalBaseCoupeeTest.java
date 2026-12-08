@@ -158,4 +158,24 @@ class SupportJournalBaseCoupeeTest {
         long graves = lignes.stream().filter(l -> l.getLevel() == Level.SEVERE && l.getThrown() != null).count();
         assertEquals(erreurs, graves, "une ligne GRAVE avec sa pile par erreur, comme avant");
     }
+
+    /**
+     * Retour de Codex (point 8) : les incidents du serveur ont des codes horodates (« crash-CAISSE6-20261207070000 », «
+     * preflight-RM-POOL »...). Pendant la coupure, chaque code distinct ouvrait sa propre ligne et sa propre entree en
+     * memoire : une ligne par minute au plus pour l'endroit, quel que soit le code.
+     */
+    @Test
+    void incidentsDuServeurAuxCodesVariesUneLigneParMinute() throws Exception {
+        Random r = new Random(20261209L);
+        for (int n = 0; n < 500; n++) {
+            SupportEventServiceImpl s = service(COUPURES.get(r.nextInt(COUPURES.size())));
+            String code = r.nextBoolean() ? "crash-CAISSE" + (1 + r.nextInt(6)) + "-2026120" + r.nextInt(10) + n
+                    : "preflight-CAISSE" + r.nextInt(6) + "-POOL" + n;
+            s.recordServerIncident(code, "ERROR", "Incident " + n, "detail " + n);
+        }
+        long incidents = lignes.stream().filter(l -> l.getMessage().startsWith("recordServerIncident")).count();
+        assertEquals(0, lignes.stream().filter(l -> l.getThrown() != null).count(), "piles");
+        assertTrue(incidents == 1,
+                incidents + " lignes « recordServerIncident » en moins d'une minute pour 500 echecs");
+    }
 }

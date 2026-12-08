@@ -83,6 +83,7 @@ process.on('exit', remettre);
     ok('Une seule photographie des fils pour l\'incident (' + minutes.toFixed(0) + ' min de coupure)', photos.length === 1, photos.length);
     ok('Les blocages suivants du même incident restent signalés, une ligne chacun, sans photographie', suites.length >= 1 && suites.every((r) => r.texte.length < 1500), suites.length);
     ok('Aucune pile du support pendant la coupure', piles.length === 0, piles.length + ' piles sur ' + support.length + ' lignes du support');
+    if (piles.length) { console.log('INFO  premiere pile : ' + piles[0].texte.split('\n').slice(0, 14).join(' | ').slice(0, 1500)); }
     ok('« base injoignable » : au moins une ligne, au plus une par endroit et par minute', base.length >= 1 && maxParMinute <= 1, base.length + ' lignes, max ' + maxParMinute + ' par minute');
   } catch (e) {
     ok('Déroulement sans erreur', false, e.message);

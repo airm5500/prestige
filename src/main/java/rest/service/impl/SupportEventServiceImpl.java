@@ -392,7 +392,8 @@ public class SupportEventServiceImpl implements SupportEventService {
             addOccurrence(event);
             applyAutoTicket(event);
         } catch (Exception e) {
-            JOURNAL_BASE.journaliser(LOG, "recordServerIncident " + code, e);
+            /* retour de Codex (08/12, point 8) : un seul endroit, quel que soit le code (codes horodates) */
+            JOURNAL_BASE.journaliser(LOG, "recordServerIncident", e);
         }
     }
 

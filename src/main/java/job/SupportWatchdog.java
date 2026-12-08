@@ -46,6 +46,14 @@ import util.BoiteNoire;
 @Startup
 @PermitAll
 @javax.ejb.DependsOn({ "FlywayStartupBean" })
+/*
+ * Journaux des postes de capitale (08/12, F) : sans base, un appel en echec marquait la transaction du conteneur pour
+ * annulation ; le battement finissait sur « Client's transaction aborted », Payara le rejouait une fois puis ne le
+ * declenchait plus. Le surveillant restait mort jusqu'au redemarrage. Hors transaction, chaque service ouvre la sienne.
+ * NOT_SUPPORTED (classe et methodes) ne suffisait pas : le battement tournait encore dans une transaction du conteneur
+ * (essai du 08/12, domain10). Le bean gere donc lui-meme ses transactions et n'en ouvre aucune.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class SupportWatchdog {
 
     private static final Logger LOG = Logger.getLogger(SupportWatchdog.class.getName());
@@ -200,6 +208,14 @@ public class SupportWatchdog {
         }
         if (!demarre) {
             demarrage();
+            if (!demarre) {
+                /*
+                 * retour de Codex (08/12, point 1) : demarrage pas abouti, le temoin de la session precedente n'est pas
+                 * encore traite ; le reecrire lui donnerait la date de cette JVM, et l'arret brutal passerait pour un
+                 * redeploiement
+                 */
+                return;
+            }
         }
         if (!enabled || heartbeatFile == null) {
             return;
@@ -335,6 +351,13 @@ public class SupportWatchdog {
                     Runtime.getRuntime().maxMemory() / (1024L * 1024L), String.join(" ",
                             rest.service.impl.serveur.ServeurVieService.optionsUtiles(rt.getInputArguments())));
         } catch (Exception e) {
+            /*
+             * essai du 08/12 (domain10) : base injoignable, le demarrage continuait ; l'arret brutal partait vers une
+             * base absente (perdu) et le temoin etait reecrit. On s'arrete : le battement suivant reessaie.
+             */
+            if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+                throw new IllegalStateException("base injoignable : session du serveur non inscrite", e);
+            }
             LOG.log(Level.WARNING, "historique du serveur non enregistre : {0}", e.getClass().getSimpleName());
         }
     }
