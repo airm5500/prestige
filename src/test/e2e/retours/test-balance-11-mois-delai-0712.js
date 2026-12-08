@@ -20,6 +20,7 @@ const { connexion, ouvrirMenu, cliquer, saisir } = require('../outils/vues');
 
 const MOIS = Number(process.env.MOIS || 11);
 const PLAFOND_ECRAN_MS = Number(process.env.PLAFOND_ECRAN_MS || 15000), PLAFOND_PDF_MS = Number(process.env.PLAFOND_PDF_MS || 15000);
+const TAILLE_MIN_PDF = Number(process.env.TAILLE_MIN_PDF || 3000);
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const sansMasque = (p) => p.waitForFunction(() => !Array.from(document.querySelectorAll('.x-mask')).some((m) => m.offsetParent !== null), null, { timeout: 120000 });
@@ -37,11 +38,39 @@ async function ouvrir(ctx) {
 async function imprimer(ctx, p) {
   const t0 = Date.now();
   const reponse = ctx.waitForEvent('response', { predicate: (r) => r.url().includes('/balancesalecash/pdf'), timeout: 300000 });
+  /* l'ecoute est posee avant le clic, sur l'ecran et sur l'onglet qui s'ouvre (Chromium rattache le telechargement a
+     l'un ou a l'autre) : il part avec la reponse, avant tout await */
+  const telechargement = new Promise((ok) => {
+    p.once('download', ok);
+    const onglet = (pg) => { ctx.off('page', onglet); pg.once('download', ok); };
+    ctx.on('page', onglet);
+  });
   await cliquer(p, 'balancesalecahs #imprimer');
   const r = await reponse;
-  await r.finished().catch(() => {});
-  return { entete: r.headers()['x-donnees-ecran'], type: r.headers()['content-type'] || '', taille: Number(r.headers()['content-length'] || 0), ms: Date.now() - t0 };
+  /* le serveur repond une fois le PDF ecrit (fichier en flux, longueur connue) : le delai est pris a la reponse.
+     Chromium sans affichage fait du PDF un telechargement et annule la requete (ERR_ABORTED) : r.finished() ne se
+     resout alors jamais, le test du 08/12 est reste fige plus de 3 h sur cette ligne. Le telechargement ouvert dans
+     l'onglet, nomme en .pdf et sans echec, confirme que le fichier arrive. Chaque attente est bornee. */
+  const ms = Date.now() - t0;
+  const borne = (promesse, valeur) => Promise.race([promesse, new Promise((ok) => setTimeout(() => ok(valeur), 30000))]);
+  const d = await borne(telechargement, null);
+  const echec = d ? await borne(d.failure().catch((e) => String(e)), 'délai') : 'aucun téléchargement';
+  const nom = d ? d.suggestedFilename() : '';
+  const taille = Number(r.headers()['content-length'] || 0);
+  /* retour de Codex : un PDF vide passait. La balance editee fait environ 6,6 Ko (en-tete, indicateurs, lignes) ; sous
+     TAILLE_MIN_PDF octets ce n'est pas une balance */
+  return { statut: r.status(), entete: r.headers()['x-donnees-ecran'], type: r.headers()['content-type'] || '', taille, ms,
+    recu: r.status() === 200 && taille >= TAILLE_MIN_PDF && /\.pdf$/i.test(nom) && echec === null, nom, echec };
 }
+
+/* garde-fou : le 08/12 un passage est reste fige plus de 3 h (PDF jamais recu, fermeture du navigateur bloquee) en
+   gardant le verrou global ; au-dela de DUREE_MAX_MS le test s'arrete en echec */
+const DUREE_MAX_MS = Number(process.env.DUREE_MAX_MS || 20 * 60000);
+setTimeout(() => {
+  ok('Test terminé en moins de ' + Math.round(DUREE_MAX_MS / 60000) + ' min (sinon : figé)', false);
+  console.log('\n' + res.filter(Boolean).length + '/' + res.length + ' ECHEC (arrêt forcé)');
+  process.exit(2);
+}, DUREE_MAX_MS).unref();
 
 (async () => {
   const b = await ENV_E2E.lancer(chromium);
@@ -65,12 +94,12 @@ async function imprimer(ctx, p) {
     ok('Écran, ' + MOIS + ' mois (' + periode + ') : affiché en ' + ecranMs + ' ms (plafond ' + PLAFOND_ECRAN_MS + ')', ecranMs <= PLAFOND_ECRAN_MS && lignes > 0, lignes + ' lignes');
 
     const a = await imprimer(ctx, p);
-    ok('PDF après « rechercher » (données de l\'écran) : ' + a.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', a.entete === '1' && a.type.includes('pdf') && a.ms <= PLAFOND_PDF_MS,
+    ok('PDF après « rechercher » (données de l\'écran) : ' + a.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', a.entete === '1' && a.recu && a.type.includes('pdf') && a.ms <= PLAFOND_PDF_MS,
       JSON.stringify(a));
     const lendemain = new Date(debut.getTime() + 86400000);
     await saisir(p, 'balancesalecahs #dtStart', jj(lendemain));
     const c = await imprimer(ctx, p);
-    ok('PDF sans nouvelle recherche (recalculé) : ' + c.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', c.entete === '0' && c.type.includes('pdf') && c.ms <= PLAFOND_PDF_MS,
+    ok('PDF sans nouvelle recherche (recalculé) : ' + c.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', c.entete === '0' && c.recu && c.type.includes('pdf') && c.ms <= PLAFOND_PDF_MS,
       JSON.stringify(c));
 
     const ctx2 = await b.newContext({ viewport: { width: 1366, height: 768 } });
@@ -78,7 +107,7 @@ async function imprimer(ctx, p) {
     await saisir(p2, 'balancesalecahs #dtStart', jj(debut));
     await saisir(p2, 'balancesalecahs #dtEnd', jj(hier));
     const d = await imprimer(ctx2, p2);
-    ok('Autre session, « imprimer » sans rechercher : ' + d.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', d.entete === '0' && d.type.includes('pdf') && d.ms <= PLAFOND_PDF_MS,
+    ok('Autre session, « imprimer » sans rechercher : ' + d.ms + ' ms (plafond ' + PLAFOND_PDF_MS + ')', d.entete === '0' && d.recu && d.type.includes('pdf') && d.ms <= PLAFOND_PDF_MS,
       JSON.stringify(d));
     console.log('Durées : écran ' + ecranMs + ' ms ; PDF repris ' + a.ms + ' ms ; recalculé ' + c.ms + ' ms ; autre session ' + d.ms + ' ms');
     ok('Aucune erreur de page', err.length === 0, err.join(' | '));
