@@ -19,7 +19,7 @@ const { execFileSync } = require('child_process');
 
 const ADMIN = process.env.DOMAINE_ADMIN || '17048';
 const POOL = process.env.POOL || 'laborex_pool';
-const PORT_BASE = process.env.PORT_BASE || '3306';
+let PORT_BASE = process.env.PORT_BASE || '';
 if (ADMIN === '4848') { console.log('Refus : jamais sur domain1 (port 4848)'); process.exit(2); }
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).replace(/\s+/g, ' ').slice(0, 300) + ']' : '')); }
@@ -28,22 +28,34 @@ const asadmin = (...a) => execFileSync('asadmin', ['--port', ADMIN, ...a], { enc
 const portDuPool = (p) => asadmin('set', `resources.jdbc-connection-pool.${POOL}.property.portNumber=${p}`);
 const vider = () => asadmin('flush-connection-pool', POOL);
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+/* port initial lu sur le domaine (contre-verification Codex 08/12, point 13) */
+function lirePort() {
+  const m = /portNumber=([0-9]+)/.exec(asadmin('get', `resources.jdbc-connection-pool.${POOL}.property.portNumber`));
+  return m ? m[1] : '';
+}
 let coupe = false;
 function remettre() {
   if (!coupe) { return; }
-  try { portDuPool(PORT_BASE); vider(); coupe = false; } catch (e) { console.log('REMISE DU POOL A FAIRE A LA MAIN : ' + e.message); }
+  try { portDuPool(PORT_BASE); vider(); coupe = false; if (lirePort() !== PORT_BASE) { throw new Error('port du pool non remis a ' + PORT_BASE); } } catch (e) { console.log('REMISE DU POOL A FAIRE A LA MAIN : ' + e.message); }
 }
 process.on('exit', remettre);
 
 const POSTE = (process.env.COMPUTERNAME || os.hostname()).trim();
 const JOUR = q('SELECT CURDATE()');
-const LIKE = `serveur:base-injoignable-%${JOUR}`;
+/* ce poste seulement ; le nettoyage ne retire que les lignes creees par le test (Codex 08/12, point 11) */
+const LIKE = `serveur:base-injoignable-${POSTE}-${JOUR}`;
+let EXISTANTS = '';
+let NOUVEAUX = '';
 let DEBUT;
 
 (async () => {
   DEBUT = q('SELECT NOW()');
-  const avant = Number(q(`SELECT COUNT(*) FROM t_application_event WHERE url_ou_ecran LIKE '${LIKE}'`));
-  ok('Précondition : aucun incident « base injoignable » du jour sur cette base', avant === 0, avant);
+  EXISTANTS = q(`SELECT IFNULL(GROUP_CONCAT(QUOTE(id) ORDER BY id), '') FROM t_application_event WHERE url_ou_ecran LIKE 'serveur:base-injoignable-%'`);
+  const avant = Number(q(`SELECT COUNT(*) FROM t_application_event WHERE url_ou_ecran = '${LIKE}'`));
+  ok('Précondition : aucun incident « base injoignable » du jour pour ce poste', avant === 0, avant);
+  if (avant !== 0) { console.log(`0/${res.length} OK`); process.exit(1); }
+  PORT_BASE = PORT_BASE || lirePort();
+  ok('Port initial du pool lu sur le domaine', /^[0-9]+$/.test(PORT_BASE), PORT_BASE);
   const b = await ENV_E2E.lancer(chromium);
   try {
     /* coupure de 3 minutes : au moins deux passages de la surveillance */
@@ -57,12 +69,19 @@ let DEBUT;
     let ids = '';
     for (let i = 0; i < 30 && !ids; i++) {
       await attendre(5000);
-      ids = q(`SELECT IFNULL(GROUP_CONCAT(id), '') FROM t_application_event WHERE url_ou_ecran LIKE '${LIKE}' AND last_seen_at >= '${DEBUT}'`);
+      ids = q(`SELECT IFNULL(GROUP_CONCAT(id), '') FROM t_application_event WHERE url_ou_ecran = '${LIKE}' AND last_seen_at >= '${DEBUT}'`);
     }
+    NOUVEAUX = ids ? ids.split(',').map((i) => "'" + i + "'").join(',') : '';
+    /* plusieurs passages de la surveillance pendant la coupure, puis plusieurs apres la reprise : une seule alerte */
+    await attendre(65000);
+    const autres = q(`SELECT IFNULL(GROUP_CONCAT(id), '') FROM t_application_event WHERE url_ou_ecran LIKE 'serveur:base-injoignable-%' AND last_seen_at >= '${DEBUT}' AND url_ou_ecran <> '${LIKE}'`);
+    ok('BILAN : aucune autre ligne « base injoignable » créée', autres === '', autres);
     const n = ids ? ids.split(',').length : 0;
     ok('BILAN : une seule ligne « MariaDB ne répond pas » pour ce poste et ce jour', n === 1, ids);
     if (n >= 1) {
       const id = ids.split(',')[0];
+      const occ = q(`SELECT occurrences FROM t_application_event WHERE id = '${id}'`);
+      ok('BILAN : une seule alerte notée pendant la coupure (occurrences = 1)', occ === '1', occ);
       const [url, util, stack, niveau] = q(`SELECT CONCAT_WS('§', url_ou_ecran, utilisateur, REPLACE(IFNULL(stack_extrait, ''), '\n', ' '), niveau) FROM t_application_event WHERE id = '${id}'`).split('§');
       ok('Le code de l\'incident porte le poste', url.includes(POSTE), url);
       ok('La colonne Utilisateur porte le poste', util.includes(POSTE), util);
@@ -102,7 +121,11 @@ let DEBUT;
   } finally {
     remettre();
     await b.close();
-    q(`DELETE FROM t_application_event_occurrence WHERE event_id IN (SELECT id FROM t_application_event WHERE url_ou_ecran LIKE '${LIKE}' AND last_seen_at >= '${DEBUT}'); DELETE FROM t_application_event WHERE url_ou_ecran LIKE '${LIKE}' AND last_seen_at >= '${DEBUT}'`);
+    if (NOUVEAUX) {
+      q(`DELETE FROM t_application_event_occurrence WHERE event_id IN (${NOUVEAUX}); DELETE FROM t_application_event WHERE id IN (${NOUVEAUX})`);
+    }
+    const restants = q(`SELECT IFNULL(GROUP_CONCAT(QUOTE(id) ORDER BY id), '') FROM t_application_event WHERE url_ou_ecran LIKE 'serveur:base-injoignable-%'`);
+    ok('Nettoyage : seules les lignes du test sont retirées (les autres restent)', restants === EXISTANTS, restants + ' / ' + EXISTANTS);
   }
   const n = res.filter(Boolean).length;
   console.log(`${n}/${res.length} OK`);

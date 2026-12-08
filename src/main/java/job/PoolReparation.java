@@ -230,6 +230,15 @@ public class PoolReparation {
         }
     }
 
+    /**
+     * Alerte d'une action pendant un incident : une seule fois, et seulement a partir du 2e echec consecutif (une
+     * minute sans base, le temps que MariaDB redemarre, n'annonce pas « ventes impossibles »). Contre-verification
+     * Codex du 08/12, point 1.
+     */
+    static boolean alerter(Action a, int echecsConsecutifs, java.util.Set<Action> dejaAlertees) {
+        return echecsConsecutifs >= ECHECS_AVANT_REPARATION && premiereAlerte(a, dejaAlertees);
+    }
+
     @Schedule(hour = "*", minute = "*", second = "30", persistent = false)
     public void verifier() {
         try {
@@ -262,7 +271,7 @@ public class PoolReparation {
                 break;
             case ATTENDRE_LA_BASE:
                 dernierEtat = "MariaDB ne répond pas sur " + hp[0] + ":" + hp[1] + " : attente de son retour";
-                if (premiereAlerte(a, alertees)) {
+                if (alerter(a, echecs, alertees)) {
                     noter(codeIncident("base-injoignable", PosteLocal.nomMachine(), LocalDate.now()), "ERROR",
                             "MariaDB ne repond pas : les ventes sont impossibles jusqu'a son retour",
                             "Hote " + hp[0] + ", port " + hp[1] + ". Verifier que le service MariaDB est demarre.");
@@ -275,7 +284,7 @@ public class PoolReparation {
             case TROP_DE_REPARATIONS:
                 dernierEtat = "Pool en échec malgré " + REPARATIONS_MAX_PAR_HEURE
                         + " réparations dans l'heure : redémarrer Payara";
-                if (premiereAlerte(a, alertees)) {
+                if (alerter(a, echecs, alertees)) {
                     noter(codeIncident("pool-irreparable", PosteLocal.nomMachine(), LocalDate.now()), "FATAL",
                             "Pool de connexions irreparable : redemarrer le serveur", dernierEtat);
                 }

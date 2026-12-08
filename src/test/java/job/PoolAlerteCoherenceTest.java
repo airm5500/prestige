@@ -36,7 +36,7 @@ class PoolAlerteCoherenceTest {
     }
 
     /** Regle actuelle du code. */
-    static final Regle ACTUELLE = (a, echecs, deja) -> PoolReparation.premiereAlerte(a, deja);
+    static final Regle ACTUELLE = PoolReparation::alerter;
     /** Regle d'avant le 07/12 : seulement quand le compte des echecs vaut exactement 2. */
     static final Regle ANCIENNE = (a, echecs, deja) -> echecs == PoolReparation.ECHECS_AVANT_REPARATION;
 
@@ -110,6 +110,46 @@ class PoolAlerteCoherenceTest {
         assertEquals(List.of(), rejouer(incident(1, 2, 0, 2), ACTUELLE));
     }
 
+    /** Minutes (index) ou une alerte est notee. */
+    static List<Integer> minutesDAlerte(List<Minute> minutes, Regle regle) {
+        List<Integer> l = new ArrayList<>();
+        Set<Action> deja = EnumSet.noneOf(Action.class);
+        List<Integer> reparations = new ArrayList<>();
+        int echecs = 0;
+        for (int m = 0; m < minutes.size(); m++) {
+            Minute x = minutes.get(m);
+            echecs = x.poolOk ? 0 : echecs + 1;
+            if (x.poolOk) {
+                deja.clear();
+            }
+            final int maintenant = m;
+            reparations.removeIf(t -> maintenant - t >= 60);
+            Action a = PoolReparation.decider(x.poolOk, x.poolOk || x.base, echecs, reparations.size(), true);
+            if ((a == Action.ATTENDRE_LA_BASE || a == Action.TROP_DE_REPARATIONS) && regle.alerter(a, echecs, deja)) {
+                l.add(m);
+            }
+            if (a == Action.VIDER_LE_POOL) {
+                reparations.add(m);
+            }
+        }
+        return l;
+    }
+
+    /**
+     * Contre-verification Codex du 08/12 (point 1) : une seule minute sans base (MariaDB qui redemarre) ne doit pas
+     * annoncer « ventes impossibles » ; l'alerte sort au 2e echec consecutif, comme avant le 07/12.
+     */
+    @Test
+    void baseInjoignableUneSeuleMinuteSansAlerte() {
+        assertEquals(List.of(), rejouer(incident(1, 0, 1, 2), ACTUELLE));
+        assertEquals(List.of(), rejouer(incident(1, 0, 1, 2), ANCIENNE));
+        /* deux minutes sans base : alerte a la 2e minute (index 2), pas a la 1re */
+        assertEquals(List.of(2), minutesDAlerte(incident(1, 0, 3, 1), ACTUELLE));
+        assertEquals(minutesDAlerte(incident(1, 0, 3, 1), ANCIENNE), minutesDAlerte(incident(1, 0, 3, 1), ACTUELLE));
+        /* la base tombe apres plusieurs echecs du pool : alerte des la transition (minute 4) */
+        assertEquals(List.of(4), minutesDAlerte(incident(1, 3, 2, 1), ACTUELLE));
+    }
+
     @Test
     void deuxIncidentsSepares() {
         List<Minute> l = incident(1, 8, 0, 2);
@@ -148,7 +188,8 @@ class PoolAlerteCoherenceTest {
                     continue;
                 }
                 Action a = actions.get(i);
-                if ((a == Action.ATTENDRE_LA_BASE || a == Action.TROP_DE_REPARATIONS) && incident.add(a)) {
+                if ((a == Action.ATTENDRE_LA_BASE || a == Action.TROP_DE_REPARATIONS)
+                        && echecsAvant(l, i) >= PoolReparation.ECHECS_AVANT_REPARATION && incident.add(a)) {
                     attendu.add(a);
                 }
             }
@@ -166,6 +207,15 @@ class PoolAlerteCoherenceTest {
         org.junit.jupiter.api.Assertions.assertTrue(avecIrreparable > 1000, "incidents longs : " + avecIrreparable);
         org.junit.jupiter.api.Assertions.assertTrue(ancienneMuette > 1000,
                 "ancienne regle muette sur " + ancienneMuette + " / " + avecIrreparable);
+    }
+
+    /** Echecs consecutifs du pool a la minute i (incluse). */
+    static int echecsAvant(List<Minute> l, int i) {
+        int n = 0;
+        for (int k = i; k >= 0 && !l.get(k).poolOk; k--) {
+            n++;
+        }
+        return n;
     }
 
     /** Action de decider() pour chaque minute (meme suite d'echecs et de vidages que verifier()). */
