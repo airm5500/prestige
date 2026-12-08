@@ -4,7 +4,8 @@
  *   UV_parCode.php3?Chercher=<cip>  : CIP_A -> lien qUV (presentation), CIP_B -> lien qPX direct, autre -> rien
  *   qUV.php3?cbCuvSemp=506504001I   : lien qPX du produit 506504
  *   qPX.php3?cbCprod=..&curRub=..    : fiche (latin-1) ; les autres rubriques reprennent la rubrique 1
- * etat.panne = true : toutes les reponses en 503. etat.appels compte les requetes recues.
+ * etat.panne = true : toutes les reponses en 503. etat.muet = true : la connexion est acceptee mais rien n'est repondu
+ * (site injoignable ou fige, support du 08/12). etat.appels compte les requetes recues.
  */
 const http = require('http');
 const fs = require('fs');
@@ -12,13 +13,15 @@ const path = require('path');
 const DOSSIER = path.join(__dirname, '../../resources/monographie');
 
 function demarrer(cipA, cipB) {
-  const etat = { panne: false, appels: 0, port: 0 };
+  const etat = { panne: false, muet: false, appels: 0, port: 0 };
+  const figees = new Set();
   const lire = (f) => fs.readFileSync(path.join(DOSSIER, f));
   const page = (corps) => Buffer.from('<html><body>' + corps + '</body></html>', 'latin1');
   const serveur = http.createServer((req, rep) => {
     etat.appels++;
     const u = new URL(req.url, 'http://x');
     const fin = (code, buf) => { rep.writeHead(code, { 'Content-Type': 'text/html; charset=iso-8859-1' }); rep.end(buf); };
+    if (etat.muet) { figees.add(rep); rep.on('close', () => figees.delete(rep)); return; }
     if (etat.panne) return fin(503, page('indisponible'));
     const n = path.basename(u.pathname);
     if (n === 'UV_parCode.php3') {
@@ -43,7 +46,7 @@ function demarrer(cipA, cipB) {
   });
   return new Promise((ok) => serveur.listen(0, '127.0.0.1', () => {
     etat.port = serveur.address().port;
-    etat.fermer = () => new Promise((f) => serveur.close(f));
+    etat.fermer = () => new Promise((f) => { figees.forEach((r) => r.destroy()); serveur.close(f); });
     ok(etat);
   }));
 }

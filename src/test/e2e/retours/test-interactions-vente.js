@@ -4,6 +4,7 @@
  *    bloquant « précaution d'emploi » A <-> B avec le conseil, aucune fenetre, la grille reste visible ;
  *  - parametre a 0 (defaut) : le serveur ne calcule rien (active = false) ;
  *  - vente d'essai, cache et parametres retires / remis a la fin ; aucune erreur JavaScript.
+ * Support du 08/12 : la vente n'interroge jamais le site ; la fiche « interactions » de A et B est consultee avant.
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -46,6 +47,13 @@ function nettoyer() {
     await p.waitForURL('**/general/**', { timeout: 60000 });
     await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 120000 });
     await p.waitForTimeout(2500);
+    /* support du 08/12 : la vente n'interroge plus le site ; la fiche « interactions » de A et B est consultee avant,
+       comme depuis la fiche article */
+    for (const art of [A, B]) {
+      const f = await p.evaluate(async (id) => JSON.parse(await (await fetch('../api/v1/monographie/fiche/' + id + '?rubrique=3')).text()), art[0]);
+      ok('Fiche « interactions » consultée avant la vente : ' + art[2], f.success && f.trouve, JSON.stringify(f).slice(0, 200));
+    }
+    const appelsAvantVente = site.appels;
     await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('doventemanager', { isEdit: false, record: {} }));
     await p.waitForFunction(() => Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #produit').length > 0, null, { timeout: 30000 });
     await p.waitForTimeout(1500);
@@ -78,6 +86,7 @@ function nettoyer() {
     ok('Deuxième produit (AVK) : bandeau « précaution d\'emploi » avec les deux articles et le conseil', v.visible && v.grille === 2 && v.lignes === 1
       && v.txt.includes(A[2]) && v.txt.includes(B[2]) && /INR/.test(v.txt) && /Précaution/.test(v.txt), JSON.stringify(v));
     ok('Alerte non bloquante : aucune fenêtre, la grille reste visible (≥ 200 px)', v.boite === 0 && v.grilleH >= 200, JSON.stringify(v));
+    ok('La vente n\'a pas interrogé le site (fiches en base seulement)', site.appels === appelsAvantVente, site.appels - appelsAvantVente);
     const tronque = await p.evaluate(() => { const l = document.querySelector('.inter-ligne'); const t = document.querySelector('.inter-tete'); return { l: !!(l && l.getAttribute('data-qtip')), tete: t.scrollWidth <= t.clientWidth + 1 }; });
     ok('Ligne longue : texte complet en infobulle, titre non tronqué', tronque.l && tronque.tete, JSON.stringify(tronque));
     await p.screenshot({ path: SORTIE + '/interactions-vente.png' });

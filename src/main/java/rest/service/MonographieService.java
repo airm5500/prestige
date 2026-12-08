@@ -29,7 +29,8 @@ public interface MonographieService {
 
     /**
      * Interactions entre les articles d'une vente en cours, seulement si l'alerte a la vente est activee
-     * ({@value #INTERACTIONS_VENTE}) : sinon {success, active: false}.
+     * ({@value #INTERACTIONS_VENTE}) : sinon {success, active: false}. Support du 08/12 : la vente ne depend jamais
+     * d'un site internet ; seules les fiches deja gardees en base servent, le site n'est jamais interroge ici.
      */
     JSONObject interactionsVente(String venteId);
 }
