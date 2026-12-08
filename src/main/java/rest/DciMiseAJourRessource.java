@@ -47,12 +47,15 @@ public class DciMiseAJourRessource {
     static final String DROIT = "P_SM_GESTION_DCI";
     static final long TAILLE_MAX = 20L * 1024 * 1024;
     static final String SESSION = "prestige.dciMiseAJour";
+    static final String FICHIER_MAYITE = "Propositions Mayité";
     private static final Logger LOG = Logger.getLogger(DciMiseAJourRessource.class.getName());
 
     @Inject
     private HttpServletRequest servletRequest;
     @EJB
     private MiseAJourDciService service;
+    @EJB
+    private rest.service.impl.interactions.InteractionsService interactions;
 
     /** Fichier analyse, garde en session entre l'apercu et l'application. */
     static final class Analyse implements java.io.Serializable {
@@ -151,6 +154,31 @@ public class DciMiseAJourRessource {
             return json(echec("Lecture du fichier impossible : "
                     + StringUtils.defaultString(e.getMessage(), e.getClass().getSimpleName())));
         }
+    }
+
+    /**
+     * Interactions en local (decisions du 08/12/2026) : les DCI trouvees par la mise a jour Mayite pour des articles
+     * sans DCI passent par le meme apercu que un fichier, puis par « appliquer » ; jamais d'office.
+     */
+    @POST
+    @Path("apercu-mayite")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response apercuMayite() {
+        JSONObject r = refus();
+        if (r != null) {
+            return json(r);
+        }
+        List<MiseAJourDci.Ligne> lignes = new java.util.ArrayList<>();
+        for (String[] p : interactions.propositionsDci()) {
+            lignes.add(new MiseAJourDci.Ligne(lignes.size() + 1, "", p[0], p[1], "", p[2]));
+        }
+        if (lignes.isEmpty()) {
+            return json(echec("Aucune proposition de Mayité en attente."));
+        }
+        JSONObject o = service.apercu(lignes, false);
+        String jeton = UUID.randomUUID().toString();
+        servletRequest.getSession().setAttribute(SESSION, new Analyse(jeton, FICHIER_MAYITE, lignes, false));
+        return json(o.put("jeton", jeton).put("fichier", FICHIER_MAYITE).put("colonnes", new JSONObject()));
     }
 
     private Analyse analyse(JSONObject c) {

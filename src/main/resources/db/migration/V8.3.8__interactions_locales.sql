@@ -9,6 +9,7 @@
 --    Gravite : 4 contre-indication, 3 association deconseillee,
 --    2 precaution d'emploi, 1 a prendre en compte. Un couple tire d'un
 --    texte libre (Mayite) est A RELIRE ; il s'affiche avec cette mention.
+--    str_ORIGINE : cle de la DCI dont la page Mayite a donne le couple.
 -- 2. t_interaction_classe : classe -> substance (« AINS » -> ibuprofene),
 --    les textes citant souvent une classe.
 -- 3. t_interaction_maj : journal des mises a jour (lu par le menu).
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS t_interaction (
     str_CONSEIL       VARCHAR(1000) NULL,
     str_SOURCE        VARCHAR(10)   NOT NULL,
     str_REF_SOURCE    VARCHAR(60)   NULL,
+    str_ORIGINE       VARCHAR(120)  NULL,
     str_EXTRAIT       VARCHAR(500)  NULL,
     str_EMPREINTE     VARCHAR(64)   NULL,
     bool_ACTIF        TINYINT(1)    NOT NULL DEFAULT 1,
@@ -44,7 +46,8 @@ CREATE TABLE IF NOT EXISTS t_interaction (
     dt_UPDATED        DATETIME      NULL,
     PRIMARY KEY (lg_INTERACTION_ID),
     UNIQUE KEY t_interaction_uk (str_CLE_A, str_CLE_B, str_SOURCE),
-    KEY t_interaction_ix_b (str_CLE_B, bool_ACTIF)
+    KEY t_interaction_ix_b (str_CLE_B, bool_ACTIF),
+    KEY t_interaction_ix_origine (str_SOURCE, str_ORIGINE)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci;
 
 CREATE TABLE IF NOT EXISTS t_interaction_classe (
