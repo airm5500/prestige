@@ -106,7 +106,10 @@ const empreinte = (id) => q("SELECT CONCAT_WS('|', (SELECT CONCAT_WS(',', str_RE
       let texte = brut.toString('utf8'); if (texte.indexOf('�') >= 0) { texte = brut.toString('latin1'); }
       const csv = texte.split(/\r?\n/).filter((l) => l.trim()).map((l) => cle(l.split(';')));
       const base = lignesBase(bl.id).map(cle);
-      const manquants = base.filter((x) => csv.indexOf(x) < 0), enTrop = csv.filter((x) => base.indexOf(x) < 0);
+      /* comparaison en multiensemble (retour de Codex) : une ligne repetee doit l'etre autant de fois des deux cotes */
+      const reste = csv.slice(), manquants = [];
+      base.forEach((x) => { const i = reste.indexOf(x); if (i < 0) { manquants.push(x); } else { reste.splice(i, 1); } });
+      const enTrop = reste;
       ok(nom + ' : rapprochement CSV = base, ligne par ligne (' + base.length + ' lignes, quantités > 1 comprises)',
         csv.length === base.length && manquants.length === 0 && enTrop.length === 0 && base.some((x) => Number(x.split(';')[3]) > 1),
         JSON.stringify({ csv: csv.length, base: base.length, manquants, enTrop }));
