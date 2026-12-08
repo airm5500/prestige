@@ -35,7 +35,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.HistoriqueGrid', {
                 {name: 'int_STOCK_RESERVE_APRES', type: 'int'},
                 'str_USER', 'lg_MOUVEMENT_ID', 'str_MOTIF_ANNULATION',
                 {name: 'bl_EST_ANNULATION', type: 'boolean'},
-                {name: 'bl_ANNULE', type: 'boolean'}
+                {name: 'bl_ANNULE', type: 'boolean'},
+                /* plan du 08/12, point 4 : MAJ rapide, motif et commentaire */
+                {name: 'bl_MAJ_RAPIDE', type: 'boolean'}, 'str_MOTIF_MAJ', 'str_COMMENTAIRE'
             ],
             proxy: {
                 type: 'ajax',
@@ -239,7 +241,20 @@ Ext.define('testextjs.view.stockmanagement.reserve.HistoriqueGrid', {
                         return avecInfobulle(v + ' &rarr; ' + rec.get('int_STOCK_RESERVE_APRES'), m, rec);
                     }
                 },
-                {header: 'Utilisateur', dataIndex: 'str_USER', flex: 1, minWidth: 130}
+                {header: 'Utilisateur', dataIndex: 'str_USER', flex: 1, minWidth: 130},
+                {
+                    /* plan du 08/12, point 4 : motif de la MAJ rapide, commentaire a la suite */
+                    header: 'Motif', dataIndex: 'str_MOTIF_MAJ', flex: 1, minWidth: 140,
+                    renderer: function (v, m, rec) {
+                        var c = rec.get('str_COMMENTAIRE');
+                        if (!v && !c) {
+                            return '';
+                        }
+                        var t = (v || '') + (c ? ' — ' + c : '');
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(t)) + '"';
+                        return Ext.String.htmlEncode(t);
+                    }
+                }
             ],
             dockedItems: [
                 {xtype: 'toolbar', dock: 'top', items: filtres},

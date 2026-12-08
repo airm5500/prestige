@@ -12,7 +12,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
         'testextjs.view.stockmanagement.reserve.ReserveGrid',
         'testextjs.view.stockmanagement.reserve.SuggestionsGrid',
         'testextjs.view.stockmanagement.reserve.HistoriqueGrid',
-        'testextjs.view.stockmanagement.reserve.ListeReserveGrid'
+        'testextjs.view.stockmanagement.reserve.ListeReserveGrid',
+        'testextjs.view.stockmanagement.reserve.MajRapideGrid'
     ],
     title: 'Gestion des reserves',
     width: '98%',
@@ -61,7 +62,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                 '.tab-liste-reserve.x-tab-active { background-color: #2b5287 !important; border-top: 3px solid #fff !important; }',
                 // Boutons inactifs de l'onglet LISTE RESERVE (rien a enregistrer) : grises mais lisibles (contraste >= 4,5)
                 '.lr-grille .x-btn-disabled.x-btn-disabled { opacity: 1 !important; }',
-                '.lr-grille .x-btn-disabled.x-btn-disabled .x-btn-inner { color: #4a5868 !important; }'
+                '.lr-grille .x-btn-disabled.x-btn-disabled .x-btn-inner { color: #4a5868 !important; }',
+                // Onglet MAJ RAPIDES (plan du 08/12, point 4) : brun
+                '.tab-maj-rapide.x-tab { background-color: #6d4c41 !important; border-color: #4e342e !important; }',
+                '.tab-maj-rapide.x-tab .x-tab-inner, .tab-maj-rapide.x-tab .x-tab-text { color: #fff !important; font-weight: bold !important; }',
+                '.tab-maj-rapide.x-tab-active { background-color: #8d6e63 !important; border-top: 3px solid #fff !important; }'
             ].join('\n');
             document.head.appendChild(s);
         }
@@ -144,6 +149,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                             + 'On coche, la capacité et le seuil sont proposés (VMJ),<br>'
                             + 'on enregistre une seule fois.')
                 }
+            },
+            {
+                /* plan du 08/12, point 4 : corriger vite le rayon et la reserve de quelques produits */
+                xtype: 'reservemajrapidegrid', itemId: 'ongletMajRapide',
+                title: 'MAJ RAPIDES', baseTitle: 'MAJ RAPIDES',
+                tabConfig: {
+                    cls: 'tab-maj-rapide',
+                    tooltip: tip('Corriger le rayon et la réserve de quelques produits.<br>'
+                            + 'On saisit le rayon OU la réserve, l'autre se calcule :<br>'
+                            + 'le total ne change jamais. Motif obligatoire, tout est tracé.')
+                }
             }
         ];
         /* demande 60 : sans le droit « Voir les suggestions de reserve », pas d'onglet SUGGESTIONS. Droits pas encore
@@ -158,6 +174,14 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
         if (droitsReserve && droitsReserve.voirListe && droitsReserve.voirListe() === false) {
             this.items = Ext.Array.filter(this.items, function (it) {
                 return it.itemId !== 'ongletListe';
+            });
+        }
+        /* plan du 08/12, point 4 : sans le droit « MAJ rapides de la réserve », pas d'onglet MAJ RAPIDES. Droits
+           inconnus : l'onglet est retire des leur arrivee (afterrender). */
+        if (!droitsReserve || droitsReserve.majRapide === undefined || droitsReserve.majRapide() === false) {
+            this.items = Ext.Array.filter(this.items, function (it) {
+                return it.itemId !== 'ongletMajRapide' || (droitsReserve && droitsReserve.majRapide
+                        && droitsReserve.majRapide() === null);
             });
         }
         // Chargement pilote UNIQUEMENT ici. Les grilles ne se chargent plus d'elles-memes a
@@ -196,7 +220,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                 if (droitsReserve && droitsReserve.voirSuggestions() === null) {
                     droitsReserve.charger(function () {
                         Ext.each([['#ongletSuggestions', droitsReserve.voirSuggestions()],
-                            ['#ongletListe', droitsReserve.voirListe ? droitsReserve.voirListe() : null]], function (c) {
+                            ['#ongletListe', droitsReserve.voirListe ? droitsReserve.voirListe() : null],
+                            ['#ongletMajRapide', droitsReserve.majRapide ? droitsReserve.majRapide() : false]], function (c) {
                             var onglet = tabPanel.isDestroyed ? null : tabPanel.down(c[0]);
                             if (onglet && c[1] === false) {
                                 if (tabPanel.getActiveTab() === onglet) {

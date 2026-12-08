@@ -56,7 +56,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
             fields: ['id', 'cip', 'designation', 'emplacement', 'famille', 'grossiste',
                 {name: 'stockRayon', type: 'int'}, {name: 'stockReserve', type: 'int'},
                 {name: 'vmj', useNull: true}, {name: 'enReserve', type: 'boolean'},
-                {name: 'capacite', useNull: true}, {name: 'seuilMini', useNull: true}],
+                {name: 'capacite', useNull: true}, {name: 'seuilMini', useNull: true},
+                /* plan du 08/12, point 5 : dernier refus garde en base */
+                {name: 'refus', useNull: true}, 'refusLe'],
             proxy: {type: 'ajax', url: base + 'liste', reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {
                 beforeload: function (st) {
@@ -126,7 +128,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                     combo('lrFamille', '../api/v1/common/famillearticles', 'Famille'),
                     combo('lrGrossiste', '../api/v1/common/grossiste', 'Grossiste'),
                     boutons('lrEtat', [['TOUS', 'Tous'], ['EN_RESERVE', 'En réserve'], ['HORS_RESERVE', 'Hors réserve'],
-                        ['AVEC_STOCK', 'Avec stock réserve'], ['SANS_VENTE', 'Aucune vente', 'Produits sans VMJ : capacité et seuil à saisir']],
+                        ['AVEC_STOCK', 'Avec stock réserve'], ['SANS_VENTE', 'Aucune vente', 'Produits sans VMJ : capacité et seuil à saisir'],
+                        ['REFUSES', 'Refusés', 'Produits refusés au dernier enregistrement (le refus disparaît quand le produit est enregistré)']],
                             'TOUS', function (v) {
                                 me.etat = v;
                                 me.chercher();
@@ -382,6 +385,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
         if (refus) {
             return '<span style="color:#b42318;font-weight:bold" title="' + Ext.String.htmlEncode(refus.motif) + '">Refusé : ' + Ext.String.htmlEncode(refus.motif) + '</span>';
         }
+        /* plan du 08/12, point 5 : refus garde en base (enregistrement precedent), tant que rien n'est change ici */
+        if (!c && rec.get('refus')) {
+            var quand = rec.get('refusLe') ? 'Refusé le ' + rec.get('refusLe') + ' : ' : 'Refusé : ';
+            return '<span style="color:#b42318;font-weight:bold" title="' + Ext.String.htmlEncode(quand + rec.get('refus')) + '">Refusé : '
+                    + Ext.String.htmlEncode(rec.get('refus')) + '</span>';
+        }
         if (l.verrou) {
             return '<span style="color:#5b6b7c">En réserve, verrouillé</span>';
         }
@@ -529,7 +538,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
             t += ' : ' + n.nouveaux + ' nouveau(x), ' + n.retires + ' retiré(s), ' + n.reglages + ' réglage(s) modifié(s)';
         }
         if (me.refus.length) {
-            t += ' · <b style="color:#b42318">' + me.refus.length + ' refus</b> (voir la colonne État)';
+            t += ' · <b style="color:#b42318">' + me.refus.length + ' refus</b> (colonne État, filtre « Refusés »)';
         }
         var cpt = me.down('#lrCompteur');
         if (cpt) {

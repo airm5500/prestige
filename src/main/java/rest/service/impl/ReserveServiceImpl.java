@@ -370,7 +370,7 @@ public class ReserveServiceImpl implements ReserveService {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public JSONObject assort(TUser user, String familleId, int qte) {
         LOG.log(Level.INFO, "assort famille={0} qte={1} user={2}", new Object[] { familleId, qte, user.getLgUSERID() });
-        return doMove(user, familleId, qte, TMouvementReserve.TYPE_ASSORT);
+        return doMove(user, familleId, qte, TMouvementReserve.TYPE_ASSORT, true);
     }
 
     @Override
@@ -453,6 +453,14 @@ public class ReserveServiceImpl implements ReserveService {
      * rollback : aucune ecriture partielle ne peut etre validee.
      */
     private JSONObject doMove(TUser user, String familleId, int qte, String typeMouvement) {
+        return doMove(user, familleId, qte, typeMouvement, true);
+    }
+
+    /**
+     * @param remettreCompteur
+     *            false pour une MAJ rapide (plan du 08/12, point 4) : le compteur de ventes n'est jamais touche
+     */
+    private JSONObject doMove(TUser user, String familleId, int qte, String typeMouvement, boolean remettreCompteur) {
         LOG.log(Level.INFO, "doMove type={0} famille={1} qte={2} user={3}",
                 new Object[] { typeMouvement, familleId, qte, user.getLgUSERID() });
         if (familleId == null || familleId.trim().isEmpty()) {
@@ -514,9 +522,11 @@ public class ReserveServiceImpl implements ReserveService {
                 stockRayon.setIntNUMBER(nz(stockRayon.getIntNUMBER()) + qte);
                 typeRayon.setIntNUMBER(stockRayon.getIntNUMBERAVAILABLE());
                 typeReserve.setIntNUMBER(reserveAvant - qte);
-                // un reassort remet le compteur de ventes a zero (comportement existant)
-                famille.setIntNOMBREVENTES(0);
-                em.merge(famille);
+                // un reassort remet le compteur de ventes a zero (comportement existant), sauf la MAJ rapide
+                if (remettreCompteur) {
+                    famille.setIntNOMBREVENTES(0);
+                    em.merge(famille);
+                }
             }
 
             Date now = new Date();
@@ -818,6 +828,199 @@ public class ReserveServiceImpl implements ReserveService {
         }
     }
 
+    // ------------------------------------------------- MAJ RAPIDES (plan du 08/12, point 4)
+
+    static final String ORIGINE_MAJ_RAPIDE = "MAJ_RAPIDE";
+    static final String CODE_MAJ_RAPIDE_NON_ANNULABLE = "MAJ_RAPIDE_NON_ANNULABLE";
+    static final String CODE_MAJ_RAPIDE_REFUS = "MAJ_RAPIDE_REFUS";
+    static final int COMMENTAIRE_MAX = 255;
+
+    private String origineMouvement(String mouvementId) {
+        try {
+            List<?> r = em.createNativeQuery("SELECT str_ORIGINE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_ID = ?1")
+                    .setParameter(1, mouvementId).getResultList();
+            return r.isEmpty() || r.get(0) == null ? null : String.valueOf(r.get(0));
+        } catch (Exception e) {
+            // Colonne absente (base sans V8.3.6) : aucun mouvement ne vient d'une MAJ rapide.
+            LOG.log(Level.FINE, "origineMouvement " + mouvementId, e);
+            return null;
+        }
+    }
+
+    @Override
+    public JSONArray motifsMajRapide() {
+        JSONArray out = new JSONArray();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em
+                .createNativeQuery(
+                        "SELECT id, libelle FROM motif_maj_rapide_reserve WHERE actif = 1 ORDER BY ordre, libelle")
+                .getResultList();
+        for (Object[] r : rows) {
+            out.put(new JSONObject().put("id", nombre(r[0])).put("libelle", String.valueOf(r[1])));
+        }
+        return out;
+    }
+
+    @Override
+    public JSONObject produitsMajRapide(TUser user, String query, int limit) {
+        JSONObject data = listArticles(user, query, "ALL", 0, Math.max(1, Math.min(limit, 50)));
+        JSONArray source = data.optJSONArray("results");
+        JSONArray out = new JSONArray();
+        if (source != null) {
+            for (int i = 0; i < source.length(); i++) {
+                JSONObject a = source.getJSONObject(i);
+                out.put(new JSONObject().put("id", a.optString("lg_FAMILLE_ID", ""))
+                        .put("cip", a.optString("int_CIP", "")).put("designation", a.optString("str_NAME", ""))
+                        .put("rayon", a.optInt("int_STOCK_RAYON", 0)).put("reserve", a.optInt("int_STOCK_RESERVE", 0)));
+            }
+        }
+        return new JSONObject().put("total", data.optLong("total", 0)).put("data", out);
+    }
+
+    private static Integer entierOuNull(JSONObject o, String cle) {
+        if (o == null || !o.has(cle) || o.isNull(cle)) {
+            return null;
+        }
+        Object v = o.get(cle);
+        if (v instanceof Number) {
+            return ((Number) v).intValue();
+        }
+        String t = String.valueOf(v).trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(t);
+        } catch (NumberFormatException e) {
+            return Integer.MIN_VALUE;
+        }
+    }
+
+    private JSONObject refusMaj(String familleId, String message, Integer rayon, Integer reserve) {
+        JSONObject r = fail(CODE_MAJ_RAPIDE_REFUS, message).put("lg_FAMILLE_ID", familleId);
+        if (rayon != null) {
+            r.put("int_RAYON", rayon);
+        }
+        if (reserve != null) {
+            r.put("int_RESERVE", reserve);
+        }
+        return r;
+    }
+
+    /**
+     * Une ligne du panier, dans sa propre transaction : verrou sur la reserve, controle des valeurs vues, calcul
+     * (MajRapideReserve), mouvement ASSORT ou REASSORT sans toucher au compteur de ventes, puis trace de l'origine, du
+     * motif (libelle fige) et du commentaire.
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public JSONObject majRapide(TUser user, JSONObject ligne) {
+        String familleId = ligne == null ? null : ligne.optString("lg_FAMILLE_ID", null);
+        if (familleId == null || familleId.trim().isEmpty()) {
+            return fail(CODE_ARTICLE_INTROUVABLE, "Article introuvable.");
+        }
+        int motifId = ligne.optInt("motifId", 0);
+        String commentaire = ligne.optString("commentaire", "").trim();
+        if (commentaire.length() > COMMENTAIRE_MAX) {
+            return refusMaj(familleId, "Commentaire trop long (" + COMMENTAIRE_MAX + " caractères au plus).", null,
+                    null);
+        }
+        Integer rayonCible = entierOuNull(ligne, "rayon");
+        Integer reserveCible = entierOuNull(ligne, "reserve");
+        Integer rayonVu = entierOuNull(ligne, "rayonVu");
+        Integer reserveVu = entierOuNull(ligne, "reserveVu");
+        if (Integer.valueOf(Integer.MIN_VALUE).equals(rayonCible)
+                || Integer.valueOf(Integer.MIN_VALUE).equals(reserveCible)
+                || Integer.valueOf(Integer.MIN_VALUE).equals(rayonVu)
+                || Integer.valueOf(Integer.MIN_VALUE).equals(reserveVu)) {
+            return refusMaj(familleId, "Quantité invalide : nombre entier attendu.", null, null);
+        }
+        try {
+            String motif = null;
+            if (motifId > 0) {
+                List<?> m = em
+                        .createNativeQuery("SELECT libelle FROM motif_maj_rapide_reserve WHERE id = ?1 AND actif = 1")
+                        .setParameter(1, motifId).getResultList();
+                motif = m.isEmpty() ? null : String.valueOf(m.get(0));
+            }
+            if (motif == null) {
+                return refusMaj(familleId, "Choisissez un motif.", null, null);
+            }
+            String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+            TTypeStockFamille typeReserve = findTypeStockForUpdate(TYPE_STOCK_RESERVE, familleId, empl);
+            TFamilleStock stockRayon = findFamilleStock(familleId, empl);
+            if (typeReserve == null || stockRayon == null) {
+                return fail(CODE_CONFIG_INCOMPLETE, "Ce produit n'a pas de stock réserve configuré.")
+                        .put("lg_FAMILLE_ID", familleId);
+            }
+            int rayonActuel = nz(stockRayon.getIntNUMBERAVAILABLE());
+            int reserveActuel = nz(typeReserve.getIntNUMBER());
+            MajRapideReserve.Resultat calc = MajRapideReserve.calculer(rayonVu, reserveVu, rayonActuel, reserveActuel,
+                    rayonCible, reserveCible);
+            if (!calc.accepte()) {
+                return refusMaj(familleId, calc.refus, rayonActuel, reserveActuel);
+            }
+            JSONObject r = doMove(user, familleId, calc.quantite,
+                    calc.versRayon ? TMouvementReserve.TYPE_REASSORT : TMouvementReserve.TYPE_ASSORT, false);
+            if (!r.optBoolean("success", false)) {
+                return r.put("int_RAYON", rayonActuel).put("int_RESERVE", reserveActuel);
+            }
+            String mouvementId = r.optString("lg_MOUVEMENT_ID", null);
+            em.flush();
+            em.createNativeQuery("UPDATE t_mouvement_reserve SET str_ORIGINE = ?1, int_MOTIF_MAJ_ID = ?2, "
+                    + "str_MOTIF_MAJ = ?3, str_COMMENTAIRE = ?4 WHERE lg_MOUVEMENT_ID = ?5")
+                    .setParameter(1, ORIGINE_MAJ_RAPIDE).setParameter(2, motifId).setParameter(3, motif)
+                    .setParameter(4, commentaire.isEmpty() ? null : commentaire).setParameter(5, mouvementId)
+                    .executeUpdate();
+            LOG.log(Level.INFO, "majRapide famille={0} rayon {1}->{2} reserve {3}->{4} motif={5} user={6}",
+                    new Object[] { familleId, rayonActuel, calc.rayonApres, reserveActuel, calc.reserveApres, motifId,
+                            user.getLgUSERID() });
+            return new JSONObject().put("success", true).put("lg_FAMILLE_ID", familleId)
+                    .put("int_RAYON", r.optInt("int_NUMBER")).put("int_RESERVE", r.optInt("int_STOCK_RESERVE"))
+                    .put("lg_MOUVEMENT_ID", mouvementId).put("int_QTE", calc.quantite)
+                    .put("str_SENS", calc.versRayon ? "RAYON" : "RESERVE");
+        } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+            LOG.log(Level.WARNING, "majRapide CONFLIT famille=" + familleId, e);
+            markRollback();
+            return fail(CODE_CONFLIT_CONCURRENCE,
+                    "Ce produit est en cours de modification par un autre traitement. Validez de nouveau.")
+                            .put("lg_FAMILLE_ID", familleId);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "majRapide ECHEC famille=" + familleId, e);
+            markRollback();
+            return fail(CODE_ERREUR_TECHNIQUE, "Échec de la mise à jour.").put("lg_FAMILLE_ID", familleId);
+        }
+    }
+
+    /** Le panier : chaque produit dans sa propre transaction, refus ligne par ligne, ordre deterministe des verrous. */
+    @Override
+    public JSONObject majRapideLot(TUser user, List<JSONObject> lignes) {
+        JSONArray details = new JSONArray();
+        int total = lignes == null ? 0 : lignes.size();
+        int ok = 0;
+        if (total > 0) {
+            List<JSONObject> ordonnes = new ArrayList<>(lignes);
+            ordonnes.sort(Comparator.comparing((JSONObject i) -> i.optString("lg_FAMILLE_ID", "")));
+            ReserveService self = sessionContext.getBusinessObject(ReserveService.class);
+            for (JSONObject l : ordonnes) {
+                JSONObject r;
+                try {
+                    r = self.majRapide(user, l);
+                } catch (Exception e) {
+                    LOG.log(Level.SEVERE, "majRapideLot echec commit famille=" + l.optString("lg_FAMILLE_ID"), e);
+                    r = fail(CODE_ERREUR_TECHNIQUE, "Échec technique sur ce produit.").put("lg_FAMILLE_ID",
+                            l.optString("lg_FAMILLE_ID", ""));
+                }
+                if (r.optBoolean("success", false)) {
+                    ok++;
+                }
+                details.put(r);
+            }
+        }
+        return new JSONObject().put("success", ok == total).put("traites", ok).put("total", total)
+                .put("refus", total - ok).put("details", details);
+    }
+
     // ----------------------------------------------------------- ANNULATION
 
     @Override
@@ -866,6 +1069,12 @@ public class ReserveServiceImpl implements ReserveService {
         }
         if (dejaAnnule(source.getLgMOUVEMENTID())) {
             return fail(CODE_DEJA_ANNULE, "Ce mouvement a deja ete annule.").put("lg_MOUVEMENT_ID", mouvementId);
+        }
+        // Plan du 08/12, point 4 : une MAJ rapide ne s'annule pas, on refait le mouvement contraire.
+        if (ORIGINE_MAJ_RAPIDE.equals(origineMouvement(source.getLgMOUVEMENTID()))) {
+            return fail(CODE_MAJ_RAPIDE_NON_ANNULABLE,
+                    "Une MAJ rapide ne s'annule pas : refaites le mouvement contraire dans l'onglet MAJ RAPIDES.")
+                            .put("lg_MOUVEMENT_ID", mouvementId);
         }
 
         String familleId = source.getLgFAMILLEID() != null ? source.getLgFAMILLEID().getLgFAMILLEID() : null;
@@ -994,7 +1203,9 @@ public class ReserveServiceImpl implements ReserveService {
             + "TRIM(CONCAT(COALESCE(u.str_FIRST_NAME,''),' ',COALESCE(u.str_LAST_NAME,''))), "
             + "m.lg_MOUVEMENT_ID, m.lg_MOUVEMENT_SOURCE_ID, m.str_MOTIF_ANNULATION, "
             + "EXISTS (SELECT 1 FROM t_mouvement_reserve a"
-            + "        WHERE a.lg_MOUVEMENT_SOURCE_ID = m.lg_MOUVEMENT_ID)";
+            + "        WHERE a.lg_MOUVEMENT_SOURCE_ID = m.lg_MOUVEMENT_ID), "
+            /* plan du 08/12, point 4 : origine, motif et commentaire d'une MAJ rapide */
+            + "m.str_ORIGINE, m.str_MOTIF_MAJ, m.str_COMMENTAIRE";
 
     /**
      * Transforme les lignes de HISTORIQUE_SELECT en JSON, libelles metier et drapeaux d'annulation compris. Visibilite
@@ -1005,12 +1216,17 @@ public class ReserveServiceImpl implements ReserveService {
         java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm");
         for (Object[] r : rows) {
             String typeTechnique = r[3] == null ? "" : String.valueOf(r[3]);
+            boolean majRapide = r.length > 14 && ORIGINE_MAJ_RAPIDE.equals(r[14]);
+            String motifMaj = r.length > 15 && r[15] != null ? String.valueOf(r[15]) : "";
+            String commentaire = r.length > 16 && r[16] != null ? String.valueOf(r[16]) : "";
             results.put(new JSONObject().put("dt_CREATED", r[0] == null ? "" : fmt.format((java.util.Date) r[0]))
+                    .put("bl_MAJ_RAPIDE", majRapide).put("str_MOTIF_MAJ", motifMaj).put("str_COMMENTAIRE", commentaire)
                     .put("int_CIP", r[1] == null ? "" : String.valueOf(r[1]))
                     .put("str_NAME", r[2] == null ? "" : String.valueOf(r[2])).put("str_TYPE", typeTechnique)
-                    .put("str_MOUVEMENT", libelleMouvement(typeTechnique)).put("int_QTE", nombre(r[4]))
-                    .put("int_STOCK_RAYON_AVANT", nombre(r[5])).put("int_STOCK_RAYON_APRES", nombre(r[6]))
-                    .put("int_STOCK_RESERVE_AVANT", nombre(r[7])).put("int_STOCK_RESERVE_APRES", nombre(r[8]))
+                    .put("str_MOUVEMENT", libelleMouvement(typeTechnique) + (majRapide ? " (MAJ rapide)" : ""))
+                    .put("int_QTE", nombre(r[4])).put("int_STOCK_RAYON_AVANT", nombre(r[5]))
+                    .put("int_STOCK_RAYON_APRES", nombre(r[6])).put("int_STOCK_RESERVE_AVANT", nombre(r[7]))
+                    .put("int_STOCK_RESERVE_APRES", nombre(r[8]))
                     .put("str_USER", r[9] == null ? "" : String.valueOf(r[9]))
                     .put("lg_MOUVEMENT_ID", r[10] == null ? "" : String.valueOf(r[10]))
                     // Deux informations distinctes : cette ligne DEFAIT un mouvement anterieur,
@@ -1103,7 +1319,8 @@ public class ReserveServiceImpl implements ReserveService {
             return new byte[0];
         }
         String[] entetes = { "Date", "CIP", "Designation", "Mouvement", "Quantite", "Rayon avant", "Rayon apres",
-                "Reserve avant", "Reserve apres", "Utilisateur", "Annulation", "Motif de l'annulation" };
+                "Reserve avant", "Reserve apres", "Utilisateur", "Annulation", "Motif de l'annulation",
+                "Motif MAJ rapide", "Commentaire" };
         return reportExcelExportService.createExcelReport("Historique des mouvements de reserve", entetes, lignes,
                 (row, o) -> {
                     int col = 0;
@@ -1118,7 +1335,9 @@ public class ReserveServiceImpl implements ReserveService {
                     row.createCell(col++).setCellValue(o.optInt("int_STOCK_RESERVE_APRES", 0));
                     row.createCell(col++).setCellValue(o.optString("str_USER", ""));
                     row.createCell(col++).setCellValue(libelleAnnulation(o));
-                    row.createCell(col).setCellValue(o.optString("str_MOTIF_ANNULATION", ""));
+                    row.createCell(col++).setCellValue(o.optString("str_MOTIF_ANNULATION", ""));
+                    row.createCell(col++).setCellValue(o.optString("str_MOTIF_MAJ", ""));
+                    row.createCell(col).setCellValue(o.optString("str_COMMENTAIRE", ""));
                 });
     }
 

@@ -25,7 +25,7 @@ public final class ListeReserveExcel {
 
     public static final int LIGNE_ENTETES = 3;
     public static final String[] ENTETES = { "CIP", "Désignation", "Emplacement", "Famille", "Grossiste", "Stock rayon",
-            "Stock réserve", "VMJ", "En réserve", "Capacité maxi rayon", "Seuil mini rayon" };
+            "Stock réserve", "VMJ", "En réserve", "Capacité maxi rayon", "Seuil mini rayon", "Refus" };
 
     private ListeReserveExcel() {
     }
@@ -76,6 +76,10 @@ public final class ListeReserveExcel {
                 r.createCell(8).setCellValue(l.optBoolean("enReserve") ? "Oui" : "Non");
                 nombre(r, 9, l, "capacite", entierStyle);
                 nombre(r, 10, l, "seuilMini", entierStyle);
+                /* plan du 08/12, point 5 : dernier refus de l'enregistrement, garde en base */
+                if (!l.isNull("refus") && l.has("refus")) {
+                    r.createCell(11).setCellValue(l.optString("refus"));
+                }
             }
             f.createFreezePane(0, LIGNE_ENTETES + 1);
             f.setAutoFilter(new CellRangeAddress(LIGNE_ENTETES, LIGNE_ENTETES + Math.max(1, data.length()), 0,

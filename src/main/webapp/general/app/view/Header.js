@@ -670,6 +670,11 @@ var PrestigeDroitsReserve = window.PrestigeDroitsReserve = (function () {
         return droits === null || typeof droits.voirListe !== 'boolean' ? null : droits.voirListe;
     }
 
+    /* plan du 08/12, point 4 : onglet MAJ RAPIDES (droit P_RESERVE_MAJ_RAPIDE). null tant que inconnu. */
+    function majRapide() {
+        return droits === null || typeof droits.majRapide !== 'boolean' ? null : droits.majRapide;
+    }
+
     /**
      * Apres la creation d'une suggestion : sans le droit de voir les suggestions, on ne l'ouvre pas, on dit qu'elle
      * sera traitee par une personne habilitee. Rend true si le message a ete affiche (l'appelant s'arrete alors).
@@ -683,7 +688,8 @@ var PrestigeDroitsReserve = window.PrestigeDroitsReserve = (function () {
         return true;
     }
 
-    return {charger: charger, voirSuggestions: voirSuggestions, voirListe: voirListe, demandeCreee: demandeCreee};
+    return {charger: charger, voirSuggestions: voirSuggestions, voirListe: voirListe, majRapide: majRapide,
+        demandeCreee: demandeCreee};
 })();
 
 // ===================================================================

@@ -46,7 +46,7 @@ public class ListeReserveService {
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
 
-    /** Filtres de l'ecran ; etat : TOUS, EN_RESERVE, HORS_RESERVE, AVEC_STOCK, SANS_VENTE. */
+    /** Filtres de l'ecran ; etat : TOUS, EN_RESERVE, HORS_RESERVE, AVEC_STOCK, SANS_VENTE, REFUSES (plan du 08/12). */
     public static final class Filtres {
         public String recherche;
         public String zoneId;
@@ -84,6 +84,9 @@ public class ListeReserveService {
             case "SANS_VENTE":
                 l.add("Aucune vente");
                 break;
+            case "REFUSES":
+                l.add("Refusés");
+                break;
             default:
                 break;
             }
@@ -102,7 +105,9 @@ public class ListeReserveService {
             + "   AND t.lg_TYPE_STOCK_ID = '" + TYPE_STOCK_RESERVE + "' AND t.lg_EMPLACEMENT_ID = ?1"
             + "   AND t.str_STATUT = 'enable'), 0) AS reserve,"
             + " pp.prevu_mois AS prevu, COALESCE(f.bool_RESERVE, 0) AS en_reserve, f.int_SEUIL_RESERVE AS capacite,"
-            + " f.int_SEUIL_MINI_RAYON AS seuil";
+            + " f.int_SEUIL_MINI_RAYON AS seuil,"
+            /* plan du 08/12, point 5 : dernier refus de l'enregistrement, conserve en base */
+            + " rr.motif AS refus, DATE_FORMAT(rr.dt_CREATED, '%d/%m/%Y %H:%i') AS refus_le";
 
     private static String depuis(Filtres f, List<Object> p) {
         StringBuilder w = new StringBuilder(" FROM t_famille f")
@@ -112,6 +117,8 @@ public class ListeReserveService {
                 .append(" LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID")
                 .append(" LEFT JOIN t_famillearticle fa ON fa.lg_FAMILLEARTICLE_ID = f.lg_FAMILLEARTICLE_ID")
                 .append(" LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID")
+                .append(" LEFT JOIN t_liste_reserve_refus rr ON rr.lg_FAMILLE_ID = f.lg_FAMILLE_ID")
+                .append("   AND rr.lg_EMPLACEMENT_ID = ?1")
                 .append(" WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0");
         if (f.recherche != null) {
             p.add("%" + f.recherche + "%");
@@ -146,6 +153,9 @@ public class ListeReserveService {
             break;
         case "SANS_VENTE":
             w.append(" AND COALESCE(pp.prevu_mois, 0) <= 0");
+            break;
+        case "REFUSES":
+            w.append(" AND rr.lg_FAMILLE_ID IS NOT NULL");
             break;
         default:
             break;
@@ -183,7 +193,9 @@ public class ListeReserveService {
                 .put("stockRayon", ((Number) r[6]).intValue()).put("stockReserve", ((Number) r[7]).intValue())
                 .put("vmj", v == null ? JSONObject.NULL : v).put("enReserve", enReserve)
                 .put("capacite", r[10] == null ? JSONObject.NULL : entier(r[10]))
-                .put("seuilMini", r[11] == null ? JSONObject.NULL : entier(r[11]));
+                .put("seuilMini", r[11] == null ? JSONObject.NULL : entier(r[11]))
+                .put("refus", r[12] == null ? JSONObject.NULL : String.valueOf(r[12]))
+                .put("refusLe", r[13] == null ? "" : String.valueOf(r[13]));
     }
 
     /** Une page de la liste ; limit &lt;= 0 : toute la recherche (editions). */
@@ -373,6 +385,12 @@ public class ListeReserveService {
             RegleListeReserve.Etat e = new RegleListeReserve.Etat(enReserve, ((Number) r[2]).intValue(), entier(r[3]),
                     entier(r[4]));
             RegleListeReserve.Decision d = RegleListeReserve.decider(l, e);
+            /* plan du 08/12, point 5 : le refus est garde en base ; tout autre resultat l'efface */
+            if (d.action == RegleListeReserve.Action.REFUS) {
+                noterRefus(id, empl, user, d.motif);
+            } else {
+                oublierRefus(id, empl);
+            }
             switch (d.action) {
             case REFUS:
                 refus.put(new JSONObject().put("id", id).put("cip", r[5] == null ? "" : r[5])
@@ -408,6 +426,20 @@ public class ListeReserveService {
                 new Object[] { mis, retires, reglages, refus.length(), inchanges });
         return new JSONObject().put("success", true).put("misEnReserve", mis).put("retires", retires)
                 .put("reglages", reglages).put("inchanges", inchanges).put("refus", refus);
+    }
+
+    /** Refus garde en base : un par produit et par emplacement, le dernier remplace le precedent. */
+    private void noterRefus(String id, String empl, TUser user, String motif) {
+        String m = motif == null ? "Refusé." : (motif.length() > 255 ? motif.substring(0, 255) : motif);
+        em.createNativeQuery("INSERT INTO t_liste_reserve_refus (lg_FAMILLE_ID, lg_EMPLACEMENT_ID, motif, lg_USER_ID,"
+                + " dt_CREATED) VALUES (?1, ?2, ?3, ?4, NOW()) ON DUPLICATE KEY UPDATE motif = VALUES(motif),"
+                + " lg_USER_ID = VALUES(lg_USER_ID), dt_CREATED = VALUES(dt_CREATED)").setParameter(1, id)
+                .setParameter(2, empl).setParameter(3, m).setParameter(4, user.getLgUSERID()).executeUpdate();
+    }
+
+    private void oublierRefus(String id, String empl) {
+        em.createNativeQuery("DELETE FROM t_liste_reserve_refus WHERE lg_FAMILLE_ID = ?1 AND lg_EMPLACEMENT_ID = ?2")
+                .setParameter(1, id).setParameter(2, empl).executeUpdate();
     }
 
     private void ecrireReglage(String id, boolean reserve, RegleListeReserve.Decision d) {
