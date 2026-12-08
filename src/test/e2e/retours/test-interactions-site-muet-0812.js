@@ -41,6 +41,8 @@ const PRODUITS_SITE = "('506504', '900001')";
     const ids = "('" + produits.map((x) => x.id).join("','") + "')";
     ok('Jeu d\'essai : 6 articles différents, sans correspondance en cache ; fiches du site absentes de la base',
       new Set(produits.map((x) => x.id)).size === 6 && q('SELECT COUNT(*) FROM t_monographie_produit WHERE lg_FAMILLE_ID IN ' + ids) === '0' && monoAvant === '0', monoAvant);
+    /* retour de Codex : des fiches 506504 / 900001 deja en base seraient ecrasees par le faux site ; on s'arrete avant */
+    if (monoAvant !== '0') { throw new Error('fiches ' + PRODUITS_SITE + ' deja en base : test arrete sans rien ecrire'); }
 
     /* migration V8.3.7 (demande du 08/12) : monographies et alerte coupees en attendant une source locale */
     const coupe = q("SELECT CONCAT((SELECT COUNT(*) FROM flyway_schema_history WHERE version = '8.3.7' AND success = 1), '|',"

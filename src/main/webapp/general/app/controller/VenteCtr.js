@@ -1739,6 +1739,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.kitEnCours = false;
                 attente.hide();
                 const r = Ext.JSON.decode(response.responseText, true) || {};
+                if (r.success && me.venteFermee()) {
+                    return; // support du 08/12 : ecran quitte avant la reponse, le kit est enregistre
+                }
                 if (r.success) {
                     me.current = Ext.apply(me.getCurrent() || {}, r.data);
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
@@ -2733,8 +2736,17 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         me.refresh();
     },
+    /* Support d'appaul du 08/12 : une reponse du serveur (modification ou ajout de ligne) peut arriver apres la sortie de
+       l'ecran (clic sur « Accueil » la meme seconde) ; il n'y a plus de grille ni de champ a rafraichir. */
+    venteFermee: function () {
+        const v = Ext.ComponentQuery.query('doventemanager')[0];
+        return !v || v.isDestroyed || v.destroyed;
+    },
     refresh: function () {
         const me = this;
+        if (me.venteFermee()) {
+            return;
+        }
         let vente = me.getCurrent();
         let venteId = null;
         if (vente) {
@@ -3101,6 +3113,16 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
+                if (result && result.success && me.venteFermee()) {
+                    /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
+                    if (creation) {
+                        me.finCreationVente(false);
+                    }
+                    if (ajoutSeul) {
+                        me.finAjout();
+                    }
+                    return;
+                }
                 if (result.success) {
                     me.updateStockField(0);
                     me.getVnoemplacementField().setValue('');
@@ -3292,6 +3314,9 @@ Ext.define('testextjs.controller.VenteCtr', {
      */
     autoComputeNetAfterChange: function () {
         const me = this;
+        if (me.venteFermee()) {
+            return;
+        }
         const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
         if (typeVente === '1') {
             me.autoComputeNetVno();
@@ -5450,6 +5475,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 success: function (response, options) {
                     progress.hide();
                     let result = Ext.JSON.decode(response.responseText, true);
+                    if (result && result.success && me.venteFermee()) {
+                        return; // support du 08/12 : ecran quitte avant la reponse, la modification est enregistree
+                    }
                     if (result.success) {
                         e.record.commit();
                         me.current = result.data;
@@ -9374,6 +9402,16 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
+                if (result && result.success && me.venteFermee()) {
+                    /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
+                    if (creation) {
+                        me.finCreationVente(false);
+                    }
+                    if (ajoutSeul) {
+                        me.finAjout();
+                    }
+                    return;
+                }
                 if (result.success) {
                     me.updateStockField(0);
                     me.getVnoemplacementField().setValue('');
