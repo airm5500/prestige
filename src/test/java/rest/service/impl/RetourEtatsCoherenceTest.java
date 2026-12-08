@@ -62,6 +62,13 @@ class RetourEtatsCoherenceTest {
         assertTrue(RetourEtats.peutModifierLignes("is_Refused"), "correction apres refus");
         assertFalse(RetourEtats.peutModifierLignes("enable"), "le stock est deja sorti");
         assertFalse(RetourEtats.peutModifierLignes("is_Abandoned"), "clos sans suite");
+        // plan du 08/12, point 10 : retour annule (stock rendu), ni modifiable ni supprimable, auteur = qui a annule
+        assertEquals("Annulé", RetourEtats.libelle("cancel"));
+        assertFalse(RetourEtats.peutModifierLignes("cancel"), "annule : le stock a ete rendu");
+        assertEquals("Annuleur", RetourEtats.auteur("cancel", "R", "A", "B", "V", "Annuleur", "Op"));
+        assertEquals("Op", RetourEtats.auteur("cancel", "R", "A", "B", "V", null, "Op"));
+        assertEquals("V", RetourEtats.auteur("enable", "R", "A", "B", "V", "Annuleur", "Op"));
+        assertEquals("V", RetourEtats.auteur("enable", "R", "A", "B", "V", "Op"));
     }
 
     /** Un retour simule : etat, quantite, auteur, nombre de validations. */
@@ -133,8 +140,8 @@ class RetourEtatsCoherenceTest {
                     }
                     break;
                 case 4: // abandonner
-                    if (RetourEtats.peutAbandonner(x.etat) && RetourEtats.peutCorriger(qui, x.auteur, x.auteur,
-                            valideur)) {
+                    if (RetourEtats.peutAbandonner(x.etat)
+                            && RetourEtats.peutCorriger(qui, x.auteur, x.auteur, valideur)) {
                         x.etat = RetourEtats.ABANDONNE;
                         abandons++;
                     }
@@ -175,11 +182,13 @@ class RetourEtatsCoherenceTest {
                         "compteur = retours en attente");
             }
         }
-        assertTrue(validations > 1000 && refus > 1000 && remises > 300 && abandons > 100 && refusSansMotif > 100
-                && refusDoubles > 30 && interditsTiers > 50 && stockInsuffisant > 50 && lignesModifiees > 1000
-                && lignesRefusees > 1000, lignesModifiees + " " + lignesRefusees + " " + validations + " " + refus + " "
-                        + remises + " " + abandons + " " + refusSansMotif + " " + refusDoubles + " " + interditsTiers
-                        + " " + stockInsuffisant);
+        assertTrue(
+                validations > 1000 && refus > 1000 && remises > 300 && abandons > 100 && refusSansMotif > 100
+                        && refusDoubles > 30 && interditsTiers > 50 && stockInsuffisant > 50 && lignesModifiees > 1000
+                        && lignesRefusees > 1000,
+                lignesModifiees + " " + lignesRefusees + " " + validations + " " + refus + " " + remises + " "
+                        + abandons + " " + refusSansMotif + " " + refusDoubles + " " + interditsTiers + " "
+                        + stockInsuffisant);
     }
 
     @Test
@@ -198,9 +207,8 @@ class RetourEtatsCoherenceTest {
             String operateur = noms[r.nextInt(noms.length)];
             String a = RetourEtats.auteur(statut, refusPar, attentePar, abandonPar, validePar, operateur);
             String attendu = RetourEtats.REFUSE.equals(statut) ? refusPar
-                    : RetourEtats.EN_ATTENTE.equals(statut) ? attentePar
-                    : RetourEtats.ABANDONNE.equals(statut) ? abandonPar
-                    : RetourEtats.VALIDE.equals(statut) ? validePar : null;
+                    : RetourEtats.EN_ATTENTE.equals(statut) ? attentePar : RetourEtats.ABANDONNE.equals(statut)
+                            ? abandonPar : RetourEtats.VALIDE.equals(statut) ? validePar : null;
             String repli = operateur == null ? "" : operateur.trim();
             assertEquals(attendu != null && !attendu.trim().isEmpty() ? attendu.trim() : repli, a, statut);
             assertTrue(a != null && a.equals(a.trim()), "jamais null, jamais d'espace autour");
@@ -208,7 +216,8 @@ class RetourEtatsCoherenceTest {
                 String cle = RetourFournisseurServiceImpl.cleEtat(statut);
                 parCle.merge(cle, 1, Integer::sum);
                 if ("valide".equals(cle)) {
-                    assertEquals(RetourEtats.VALIDE, statut, "un retour refuse ou abandonne n'est jamais compte valide");
+                    assertEquals(RetourEtats.VALIDE, statut,
+                            "un retour refuse ou abandonne n'est jamais compte valide");
                 }
                 valides += RetourEtats.VALIDE.equals(statut) ? 1 : 0;
             }

@@ -122,6 +122,13 @@ public class AjustementManagement extends bllBase {
         try {
 
             TAjustement OTAjustement = this.getAjustement(lg_AJUSTEMENT_ID);
+            /*
+             * Plan du 08/12, point 10 : un ajustement cloture a deja corrige le stock ; le passer a delete effacait
+             * l'operation sans rendre le stock. Il s'annule par le mouvement inverse (ecran des ajustements).
+             */
+            if (refusSuppressionCloture(OTAjustement)) {
+                return false;
+            }
 
             lstTAjustementDetail = this.SearchAllOrOneAjustementDetail("", OTAjustement.getLgAJUSTEMENTID(), "%%",
                     "%%");
@@ -224,6 +231,9 @@ public class AjustementManagement extends bllBase {
     public boolean RemoveAjustementDetail(TAjustementDetail OTAjustementDetail) {
         boolean result = false;
         try {
+            if (OTAjustementDetail == null || refusSuppressionCloture(OTAjustementDetail.getLgAJUSTEMENTID())) {
+                return false;
+            }
             OTAjustementDetail.setDtUPDATED(new Date());
             OTAjustementDetail.setStrSTATUT(commonparameter.statut_delete);
             this.persiste(OTAjustementDetail);
@@ -235,6 +245,16 @@ public class AjustementManagement extends bllBase {
         return result;
     }
     // fin suppression d'un ajustement detail
+
+    /** Plan du 08/12, point 10 : seul un ajustement en cours se supprime ; message d'erreur sinon. */
+    private boolean refusSuppressionCloture(TAjustement ajustement) {
+        if (ajustement != null && !"is_Process".equals(ajustement.getStrSTATUT())) {
+            this.buildErrorTraceMessage("Ajustement clôturé : il ne se supprime pas. Annulez-le depuis la liste des"
+                    + " ajustements (le stock sera rendu par un ajustement inverse).");
+            return true;
+        }
+        return false;
+    }
 
     // recuperation d'un ajustement
     public TAjustement getAjustement(String lg_AJUSTEMENT_ID) {

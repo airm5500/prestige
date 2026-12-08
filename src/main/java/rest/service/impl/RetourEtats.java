@@ -21,12 +21,15 @@ public final class RetourEtats {
     public static final String REFUSE = "is_Refused";
     public static final String ABANDONNE = "is_Abandoned";
     public static final String VALIDE = "enable";
+    /** Plan du 08/12, point 10 : retour valide puis annule, stock rendu par le mouvement inverse. */
+    public static final String ANNULE = "cancel";
 
     public static final String MISE_EN_ATTENTE = "MISE_EN_ATTENTE";
     public static final String REFUS = "REFUS";
     public static final String REMISE_EN_ATTENTE = "REMISE_EN_ATTENTE";
     public static final String ABANDON = "ABANDON";
     public static final String VALIDATION = "VALIDATION";
+    public static final String ANNULATION = "ANNULATION";
 
     /** Longueur maximale du motif de refus (colonne str_MOTIF_REFUS). */
     public static final int MOTIF_MAX = 500;
@@ -56,7 +59,7 @@ public final class RetourEtats {
      * ni abandonne (clos sans suite). En saisie, en attente et refuse (correction) : comme avant.
      */
     public static boolean peutModifierLignes(String statut) {
-        return !VALIDE.equals(statut) && !ABANDONNE.equals(statut);
+        return !VALIDE.equals(statut) && !ABANDONNE.equals(statut) && !ANNULE.equals(statut);
     }
 
     /** Un retour refuse est corrige par son auteur, ou par un profil qui a le droit de validation (choix 1). */
@@ -86,16 +89,26 @@ public final class RetourEtats {
         if (SAISIE.equals(statut)) {
             return "En saisie";
         }
+        if (ANNULE.equals(statut)) {
+            return "Annulé";
+        }
         return VALIDE.equals(statut) ? "Validé" : StringUtils.defaultString(statut);
     }
 
     /**
-     * Partie 2 de la demande 59 : auteur de l'etat actuel, le meme dans la liste, l'infobulle, le tableau de bord, l'export
-     * Excel et la reponse mobile. Refuse : le valideur qui a refuse ; en attente : qui l'a mis (ou remis) en attente ;
-     * abandonne : qui l'a abandonne (historique) ; valide : qui l'a valide (historique). A defaut, l'operateur du retour.
+     * Partie 2 de la demande 59 : auteur de l'etat actuel, le meme dans la liste, l'infobulle, le tableau de bord,
+     * l'export Excel et la reponse mobile. Refuse : le valideur qui a refuse ; en attente : qui l'a mis (ou remis) en
+     * attente ; abandonne : qui l'a abandonne (historique) ; valide : qui l'a valide (historique). A defaut,
+     * l'operateur du retour.
      */
     public static String auteur(String statut, String refusPar, String attentePar, String abandonPar, String validePar,
             String operateur) {
+        return auteur(statut, refusPar, attentePar, abandonPar, validePar, null, operateur);
+    }
+
+    /** Plan du 08/12, point 10 : annule, l'auteur est celui qui a annule (historique). */
+    public static String auteur(String statut, String refusPar, String attentePar, String abandonPar, String validePar,
+            String annulePar, String operateur) {
         String a = null;
         if (REFUSE.equals(statut)) {
             a = refusPar;
@@ -105,6 +118,8 @@ public final class RetourEtats {
             a = abandonPar;
         } else if (VALIDE.equals(statut)) {
             a = validePar;
+        } else if (ANNULE.equals(statut)) {
+            a = annulePar;
         }
         return StringUtils.isNotBlank(a) ? a.trim() : StringUtils.trimToEmpty(operateur);
     }
@@ -112,9 +127,8 @@ public final class RetourEtats {
     /** Une ligne d'historique, dans la transaction en cours. */
     public static void tracer(EntityManager em, String retourId, String action, String motif, String userId) {
         em.createNativeQuery("INSERT INTO t_retour_fournisseur_historique (id, lg_RETOUR_FRS_ID, action, motif,"
-                + " lg_USER_ID, dt_ACTION) VALUES (?1, ?2, ?3, ?4, ?5, NOW())").setParameter(1,
-                        UUID.randomUUID().toString())
-                .setParameter(2, retourId).setParameter(3, action).setParameter(4, motif).setParameter(5, userId)
-                .executeUpdate();
+                + " lg_USER_ID, dt_ACTION) VALUES (?1, ?2, ?3, ?4, ?5, NOW())")
+                .setParameter(1, UUID.randomUUID().toString()).setParameter(2, retourId).setParameter(3, action)
+                .setParameter(4, motif).setParameter(5, userId).executeUpdate();
     }
 }

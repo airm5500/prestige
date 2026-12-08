@@ -183,6 +183,10 @@ public class retourFournisseurManagement extends bllBase implements Bonlivraison
         try {
             TRetourFournisseurDetail OTRetourFournisseurDetail = this
                     .FindTRetourFournisseurDetail(lg_RETOUR_FRS_DETAIL);
+            if (OTRetourFournisseurDetail == null
+                    || refusSuppressionValide(OTRetourFournisseurDetail.getLgRETOURFRSID())) {
+                return false;
+            }
 
             OTRetourFournisseurDetail.setStrSTATUT(commonparameter.statut_delete);
             this.delete(OTRetourFournisseurDetail);
@@ -212,11 +216,30 @@ public class retourFournisseurManagement extends bllBase implements Bonlivraison
         return result;
     }
 
+    /** Plan du 08/12, point 10 : ni un retour valide, ni annule, ni abandonne ne se supprime ; message sinon. */
+    private boolean refusSuppressionValide(TRetourFournisseur retour) {
+        if (retour != null && !rest.service.impl.RetourEtats.peutModifierLignes(retour.getStrSTATUT())) {
+            this.buildErrorTraceMessage("enable".equals(retour.getStrSTATUT())
+                    ? "Retour validé : le stock est déjà sorti. Annulez-le depuis la liste des retours (le stock sera rendu)."
+                    : "Ce retour ne se supprime plus (" + rest.service.impl.RetourEtats.libelle(retour.getStrSTATUT())
+                            + ").");
+            return true;
+        }
+        return false;
+    }
+
     public boolean DeleteTRetourFournisseur(String lg_RETOUR_FRS_ID) {
         boolean result = false;
         int i = 0;
         try {
             TRetourFournisseur OTRetourFournisseur = this.FindTRetourFournisseur(lg_RETOUR_FRS_ID);
+            /*
+             * Plan du 08/12, point 10 : un retour valide est deja sorti du stock ; le passer a delete le laissait
+             * sorti, sans retour ni avoir visibles. Il s'annule (stock rendu) depuis la liste des retours.
+             */
+            if (refusSuppressionValide(OTRetourFournisseur)) {
+                return false;
+            }
             List<TRetourFournisseurDetail> lstT = this.getTRetourFournisseurDetail(lg_RETOUR_FRS_ID);
             for (TRetourFournisseurDetail OTRetourFournisseurDetail : lstT) {
                 if (this.DeleteTRetourFournisseurDetail(OTRetourFournisseurDetail)) {
