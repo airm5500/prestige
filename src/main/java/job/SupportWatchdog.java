@@ -83,13 +83,33 @@ public class SupportWatchdog {
      */
     private volatile BoiteNoire.Instantane avantCrash;
 
+    /**
+     * Journaux des postes de capitale (08/12, F) : CAISSE6 a demarre le 07/12 sans base ; la lecture d'un parametre a
+     * echoue avant que le temoin soit fixe, et le surveillant est reste muet toute la journee (aucun battement, temoin
+     * jamais efface a l'arret), d'ou un faux « arret brutal ~2002 min » le 08/12. Tant que le demarrage n'a pas abouti,
+     * chaque battement le refait ; l'indisponibilite se compte jusqu'au premier essai, pas jusqu'au retour de la base.
+     */
+    private volatile boolean demarre;
+    private volatile LocalDateTime premierEssai;
+    private volatile int echecsDemarrage;
+    private static final rest.service.impl.JournalBaseInjoignable JOURNAL_BASE = new rest.service.impl.JournalBaseInjoignable();
+
+    /** Vrai quand le demarrage du surveillant a abouti (ou qu'il est desactive). */
+    boolean estDemarre() {
+        return demarre;
+    }
+
     @PostConstruct
     public void demarrage() {
+        if (premierEssai == null) {
+            premierEssai = LocalDateTime.now();
+        }
         try {
             enabled = !"0"
                     .equals(StringUtils.trimToEmpty(supportEventService.getParameter("SUPPORT_WATCHDOG_ENABLED")));
             if (!enabled) {
                 LOG.info("Watchdog serveur desactive (SUPPORT_WATCHDOG_ENABLED=0)");
+                demarre = true;
                 return;
             }
             serverLogDir = StringUtils.trimToEmpty(supportEventService.getParameter("SUPPORT_SERVER_LOG_PATH"));
@@ -97,7 +117,9 @@ public class SupportWatchdog {
             heartbeatFile = storageBase.resolve("watchdog")
                     .resolve(nomTemoin(System.getProperty("com.sun.aas.instanceRoot")));
             LocalDateTime now = LocalDateTime.now();
-            enregistrerSession();
+            if (vieId < 0) {
+                enregistrerSession();
+            }
             Object[] precedente = precedenteEnCours();
             if (Files.isRegularFile(heartbeatFile) && redeploiement(demarrageJvm(), dateDeModification(null))) {
                 // Rapport du 26/10, § 21, S7 : la JVM tournait deja au dernier battement, seule l'application a ete
@@ -115,7 +137,7 @@ public class SupportWatchdog {
                 // de reecrire le temoin : c'est le dernier etat connu du serveur, il serait perdu sinon.
                 BoiteNoire.Instantane dernier = lireBattement(now);
                 avantCrash = dernier;
-                long downMin = Math.max(0, ChronoUnit.MINUTES.between(dernier.horodatage, now));
+                long downMin = Math.max(0, ChronoUnit.MINUTES.between(dernier.horodatage, premierEssai));
                 rest.service.impl.serveur.CauseArret.Diagnostic d = diagnostiquer(dernier);
                 derniereCause = d;
                 String message = "Arret brutal du serveur : " + d.code.libelle + " - indisponibilite ~" + downMin
@@ -141,8 +163,19 @@ public class SupportWatchdog {
                 }
             }
             ecrireBattement(now);
+            demarre = true;
+            if (now.isAfter(premierEssai.plusMinutes(1))) {
+                LOG.info("Watchdog : demarrage abouti au retour de la base (premier essai " + premierEssai + ")");
+            }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "watchdog demarrage", e);
+            /* la pile une fois ; ensuite, une ligne toutes les 30 min tant que la base manque (pas d'inondation) */
+            int n = ++echecsDemarrage;
+            if (n == 1) {
+                JOURNAL_BASE.journaliser(LOG, "watchdog demarrage", e);
+                LOG.warning("Watchdog : demarrage reporte, nouvel essai a chaque battement (2 min)");
+            } else if (n % 15 == 0) {
+                LOG.warning("Watchdog : demarrage toujours en attente (" + n + " essais depuis " + premierEssai + ")");
+            }
         }
     }
 
@@ -164,6 +197,9 @@ public class SupportWatchdog {
     public void battement() {
         if (rest.service.impl.serveur.PostesReglages.aRelever(posteReleveMs, System.currentTimeMillis())) {
             releverPoste();
+        }
+        if (!demarre) {
+            demarrage();
         }
         if (!enabled || heartbeatFile == null) {
             return;
