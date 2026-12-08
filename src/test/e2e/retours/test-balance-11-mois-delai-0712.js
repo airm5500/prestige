@@ -20,6 +20,7 @@ const { connexion, ouvrirMenu, cliquer, saisir } = require('../outils/vues');
 
 const MOIS = Number(process.env.MOIS || 11);
 const PLAFOND_ECRAN_MS = Number(process.env.PLAFOND_ECRAN_MS || 15000), PLAFOND_PDF_MS = Number(process.env.PLAFOND_PDF_MS || 15000);
+const TAILLE_MIN_PDF = Number(process.env.TAILLE_MIN_PDF || 3000);
 const res = [];
 function ok(n, c, d) { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const sansMasque = (p) => p.waitForFunction(() => !Array.from(document.querySelectorAll('.x-mask')).some((m) => m.offsetParent !== null), null, { timeout: 120000 });
@@ -55,8 +56,11 @@ async function imprimer(ctx, p) {
   const d = await borne(telechargement, null);
   const echec = d ? await borne(d.failure().catch((e) => String(e)), 'délai') : 'aucun téléchargement';
   const nom = d ? d.suggestedFilename() : '';
-  return { entete: r.headers()['x-donnees-ecran'], type: r.headers()['content-type'] || '', taille: Number(r.headers()['content-length'] || 0), ms,
-    recu: /\.pdf$/i.test(nom) && echec === null, nom, echec };
+  const taille = Number(r.headers()['content-length'] || 0);
+  /* retour de Codex : un PDF vide passait. La balance editee fait environ 6,6 Ko (en-tete, indicateurs, lignes) ; sous
+     TAILLE_MIN_PDF octets ce n'est pas une balance */
+  return { statut: r.status(), entete: r.headers()['x-donnees-ecran'], type: r.headers()['content-type'] || '', taille, ms,
+    recu: r.status() === 200 && taille >= TAILLE_MIN_PDF && /\.pdf$/i.test(nom) && echec === null, nom, echec };
 }
 
 /* garde-fou : le 08/12 un passage est reste fige plus de 3 h (PDF jamais recu, fermeture du navigateur bloquee) en
