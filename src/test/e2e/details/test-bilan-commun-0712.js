@@ -119,10 +119,12 @@ const ancienne = '2026-01-02 03:04:05';
     ok('3. Notification avec une 2e boîte en trop : vue par le relevé (' + ec.join(' ; ') + ')', ec.length > 0);
     /* 4e passage Codex (07/12) : deux deconditionnements dans la meme seconde, identifiants en ordre inverse des stocks :
        le releve les range comme les mouvements (la boite qui descend : stock avant decroissant) */
+    /* meme seconde, prise maintenant : une date fixe (07/12) sortait du releve, qui ne lit que depuis le debut du test */
+    const memeSeconde = q('SELECT NOW()');
     exec("DELETE FROM notification WHERE id LIKE '" + M + "-N%';"
       + " INSERT INTO notification (id, created_at, modfied_at, user_id, message, statut, type_notification, entity_ref, donnees) VALUES"
-      + " ('" + M + "-NA', '2026-12-07 10:00:00', NOW(), '" + user + "', 'ZZE2E', 'NOT_SEND', " + typeDeco + ", '" + P.b + "', '" + donnees(1, sb0 - 1, P.c, sd0 + P.c).replace(/'/g, "''") + "'),"
-      + " ('" + M + "-NB', '2026-12-07 10:00:00', NOW(), '" + user + "', 'ZZE2E', 'NOT_SEND', " + typeDeco + ", '" + P.b + "', '" + donnees(1, sb0, P.c, sd0).replace(/'/g, "''") + "')");
+      + " ('" + M + "-NA', '" + memeSeconde + "', NOW(), '" + user + "', 'ZZE2E', 'NOT_SEND', " + typeDeco + ", '" + P.b + "', '" + donnees(1, sb0 - 1, P.c, sd0 + P.c).replace(/'/g, "''") + "'),"
+      + " ('" + M + "-NB', '" + memeSeconde + "', NOW(), '" + user + "', 'ZZE2E', 'NOT_SEND', " + typeDeco + ", '" + P.b + "', '" + donnees(1, sb0, P.c, sd0).replace(/'/g, "''") + "')");
     const tri = D.releve(P).notifC.split(',').map((c) => c.split('/')[2]);
     ok('3. Deux notifications de la même seconde rangées par stock de boîte décroissant (' + tri.join(', ') + '), quel que soit l\u2019identifiant',
       tri.join(',') === [sb0, sb0 - 1].join(','), tri.join(','));
