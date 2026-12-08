@@ -804,6 +804,7 @@ Ext.application({
         'testextjs.view.vente.JournalSaisieVente',
         'testextjs.view.caisseManager.TicketsMonnaie',
         'testextjs.view.serviceclient.ContreIndications',
+        'testextjs.view.serviceclient.InteractionsMedicaments',
         'testextjs.view.terminaux.SynchroTerminaux',
         'testextjs.view.vente.kit.KitsManager',
         'testextjs.view.receptionmobile.PeremptionsCourtes',

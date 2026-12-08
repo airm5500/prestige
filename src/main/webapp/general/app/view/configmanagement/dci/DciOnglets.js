@@ -105,6 +105,12 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                                         me.analyser();
                                     }
                                 }}},
+                        // interactions en local (08/12/2026) : DCI trouvees par la mise a jour Mayite, meme apercu qu'un fichier
+                        {xtype: 'button', itemId: 'propositionsMayiteDci', text: 'Propositions Mayité', margin: '0 0 0 8',
+                            tooltip: 'DCI trouvées par la mise à jour Mayité pour les articles sans DCI (l'analyse ne modifie rien)',
+                            handler: function () {
+                                me.analyserMayite();
+                            }},
                         {xtype: 'tbtext', itemId: 'nomFichierDci', text: ''},
                         {xtype: 'checkbox', itemId: 'viderDci', boxLabel: 'Vider les DCI existantes avant la mise à jour',
                             checked: false, margin: '0 0 0 12', listeners: {change: function () {
@@ -221,6 +227,37 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
         me.maj.setLoading('Analyse du fichier...');
         x.send(donnees);
         champ.reset();
+    },
+
+    /* propositions de la mise a jour Mayite (interactions en local, 08/12/2026) : meme apercu, meme application */
+    analyserMayite: function () {
+        var me = this, vider = me.down('#viderDci');
+        vider.suspendEvents(false);
+        vider.setValue(false);
+        vider.resumeEvents();
+        me.analyse = null;
+        me.down('#appliquerDci').disable();
+        me.down('#nomFichierDci').setText('Propositions Mayité');
+        me.maj.setLoading('Analyse des propositions...');
+        Ext.Ajax.request({
+            method: 'POST', url: me.URL + 'apercu-mayite', timeout: 600000,
+            success: function (response) {
+                me.maj.setLoading(false);
+                var o = Ext.JSON.decode(response.responseText, true) || {};
+                if (!o.success) {
+                    me.jeton = null;
+                    me.vider();
+                    me.etat(o.msg || 'Analyse impossible.', true);
+                    return;
+                }
+                me.jeton = o.jeton;
+                me.afficherAnalyse(o);
+            },
+            failure: function () {
+                me.maj.setLoading(false);
+                me.etat('Le serveur ne répond pas.', true);
+            }
+        });
     },
 
     /* case « Vider les DCI existantes » : nouvel apercu du fichier deja lu, sans le renvoyer */

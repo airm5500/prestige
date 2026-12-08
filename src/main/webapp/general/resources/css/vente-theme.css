@@ -3186,6 +3186,11 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .ci-gestion .ci-pastille.g2 { background: #d9661f; color: #fff; }
 .ci-gestion .ci-mode { font-weight: bold; color: #1e3a5f; }
 .ci-gestion .ci-mode.b { color: #8d1c2c; }
+.it-gestion .it-pastille { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 11px; background: #e3e8ed; color: #24323f; }
+.it-gestion .it-pastille.g4 { background: #b0263a; color: #fff; }
+.it-gestion .it-pastille.g3 { background: #d9661f; color: #fff; }
+.it-gestion .it-pastille.g2 { background: #f6e3a1; color: #5a4300; }
+.inter-ligne .inter-relire { display: inline-block; border-radius: 8px; padding: 0 6px; margin-right: 6px; font-size: 10px; background: #fff1c2; color: #6b4e00; }
 .ci-gestion .ci-apercu { margin: 6px 0 0 125px; font-size: 12px; color: #4a5866; }
 
 /* Retours du 08/10 : icones d'action et lignes moins « plates ».
