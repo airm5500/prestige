@@ -105,6 +105,14 @@ public class BilletageServiceImpl implements BilletageService {
 
     }
 
+    /**
+     * Support d'appaul (03/12, revu le 07/12) : une caisse au solde vide (ancienne donnee) faisait echouer l'ouverture
+     * de « Ouverture / cloture caisse » (NullPointerException). Un solde vide vaut 0, comme une caisse neuve.
+     */
+    static long solde(TCaisse caisse) {
+        return caisse == null || caisse.getIntSOLDE() == null ? 0 : caisse.getIntSOLDE().longValue();
+    }
+
     private TCaisse createCaisse(TUser user, double amount) {
         TCaisse oCaisse = new TCaisse();
         oCaisse.setLgUSERID(user);
@@ -170,7 +178,7 @@ public class BilletageServiceImpl implements BilletageService {
         }
         TResumeCaisse resumeCaisse = o.get();
         return UserCaisseDataDTO.builder().userId(user.getLgUSERID()).caisseId(caisse.getLgCAISSEID())
-                .solde(caisse.getIntSOLDE().longValue())
+                .solde(solde(caisse))
                 .cashFund(Objects.nonNull(resumeCaisse.getIntSOLDEMATIN()) ? resumeCaisse.getIntSOLDEMATIN() : 0)
                 .display(true).userFullName(user.getStrFIRSTNAME() + " " + user.getStrLASTNAME())
                 // La date attendue est celle de l'ouverture EN COURS, donc celle du resume de caisse.

@@ -104,5 +104,15 @@
     Ojconnexion.CloseConnexion();
     OdataManager.closeEntityManager();
 
+    // Support d'appaul du 07/12 : PDF non ecrit (modele ou donnees en defaut) = message lisible, pas une
+    // redirection vers un fichier absent.
+    if (!new java.io.File(Ojdom.scr_report_pdf + str_file).isFile()) {
+        response.setStatus(500);
+        response.setContentType("text/html;charset=UTF-8");
+        // entites HTML : la page JSP a deja choisi son encodage, les accents ne doivent pas en dependre
+        out.print("<p style=\"font-family:sans-serif\">Le r&eacute;capitulatif du r&egrave;glement n'a pas pu &ecirc;tre"
+                + " &eacute;dit&eacute;. R&eacute;essayez ; si l'erreur revient, pr&eacute;venez le support.</p>");
+        return;
+    }
     response.sendRedirect("../../../data/reports/pdf/" + str_file);
 %>
