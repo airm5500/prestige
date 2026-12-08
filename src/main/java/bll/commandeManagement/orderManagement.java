@@ -160,6 +160,23 @@ public class orderManagement extends bllBase {
         return FILEPATH;
     }
 
+    /**
+     * Support d'appaul du 07/12 : un numero de BL de la forme « GNA/123456 » faisait du numero un sous-dossier
+     * inexistant ; le CSV n'etait pas ecrit et l'utilisateur recevait une erreur 500. Les caracteres interdits dans un
+     * nom de fichier Windows (et les caracteres de controle) deviennent « _ », le reste est garde.
+     */
+    public static String nomDeFichier(String texte) {
+        if (texte == null) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder(texte.length());
+        for (int i = 0; i < texte.length(); i++) {
+            char c = texte.charAt(i);
+            b.append(c < 32 || "\\/:*?\"<>|".indexOf(c) >= 0 ? '_' : c);
+        }
+        return b.toString();
+    }
+
     public String ExportEtatCommandeByOrderCSV(String lg_ORDER_ID) {
 
         String FILEPATH = "", title = "";
@@ -170,7 +187,8 @@ public class orderManagement extends bllBase {
             lstTBonLivraisonDetail = ObonLivraisonManagement.getTBonLivraisonDetail(lg_ORDER_ID,
                     commonparameter.statut_is_Closed);
             if (lstTBonLivraisonDetail.size() > 0) {
-                title = "LIVRAISON_" + lstTBonLivraisonDetail.get(0).getLgBONLIVRAISONID().getStrREFLIVRAISON();
+                title = "LIVRAISON_"
+                        + nomDeFichier(lstTBonLivraisonDetail.get(0).getLgBONLIVRAISONID().getStrREFLIVRAISON());
 
             }
             List<String> lstData = new ArrayList<>();
