@@ -87,6 +87,14 @@ public class HorlogeService {
         return s.toString().trim();
     }
 
+    /*
+     * Journal du support de capitale, 07/12 (defaut A) : pendant une coupure de la base, la lecture des parametres et
+     * le compte des operations futures echouaient DANS la transaction de cette methode ; l'erreur etait attrapee, mais
+     * la transaction, condamnee sur une connexion morte, ne pouvait plus etre annulee proprement (XAException a la fin
+     * de l'appel) et la route repondait 500. Lecture seule : elle se fait hors transaction, chaque lecture garde sa
+     * valeur par defaut en cas d'echec, et l'etat du blocage (HorlogeVeille, sa propre transaction) reste rendu.
+     */
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.NOT_SUPPORTED)
     public JSONObject etat() {
         LocalDateTime maintenant = LocalDateTime.now();
         ZoneOffset decalage = ZoneId.systemDefault().getRules().getOffset(java.time.Instant.now());

@@ -376,23 +376,10 @@ public class SupportEventServiceImpl implements SupportEventService {
                 addOccurrence(connu);
                 return;
             }
-            SupportEventDTO dto = new SupportEventDTO();
-            dto.setType("SERVEUR");
-            dto.setModule("SERVEUR");
-            dto.setUrlOuEcran("serveur:" + StringUtils.abbreviate(code, 240));
-            dto.setMessageCourt(message);
-            dto.setStack(detail);
-            ApplicationEvent event = new ApplicationEvent();
-            event.setSignature(signature);
-            event.setType("SERVEUR");
-            event.setNiveau(normalizeNiveau(niveau));
-            event.setModule("SERVEUR");
-            event.setMessageCourt(StringUtils.abbreviate(StringUtils.defaultIfBlank(message, "Incident serveur"), 500));
-            event.setUrlOuEcran(StringUtils.abbreviate(dto.getUrlOuEcran(), 255));
-            event.setUtilisateur("WATCHDOG");
-            event.setOccurrences(1);
-            event.setLastSeenAt(LocalDateTime.now());
-            event.setLogRef(writeLogFile(event.getId(), dto, "WATCHDOG"));
+            SupportEventDTO dto = dtoServeur(code, message, detail);
+            ApplicationEvent event = evenementServeur(signature, code, niveau, message, detail,
+                    job.PosteLocal.nomMachine(), LocalDateTime.now());
+            event.setLogRef(writeLogFile(event.getId(), dto, event.getUtilisateur()));
             event = insererOuCompter(event);
             if (event == null) {
                 return;
@@ -402,6 +389,42 @@ public class SupportEventServiceImpl implements SupportEventService {
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "recordServerIncident " + code, e);
         }
+    }
+
+    static SupportEventDTO dtoServeur(String code, String message, String detail) {
+        SupportEventDTO dto = new SupportEventDTO();
+        dto.setType("SERVEUR");
+        dto.setModule("SERVEUR");
+        dto.setUrlOuEcran("serveur:" + StringUtils.abbreviate(code, 240));
+        dto.setMessageCourt(message);
+        dto.setStack(detail);
+        return dto;
+    }
+
+    /** Evenement d'un incident du serveur (sans le fichier de detail, ecrit par l'appelant). */
+    static ApplicationEvent evenementServeur(String signature, String code, String niveau, String message,
+            String detail, String poste, LocalDateTime date) {
+        SupportEventDTO dto = dtoServeur(code, message, detail);
+        ApplicationEvent event = new ApplicationEvent();
+        event.setSignature(signature);
+        event.setType("SERVEUR");
+        event.setNiveau(normalizeNiveau(niveau));
+        event.setModule("SERVEUR");
+        event.setMessageCourt(StringUtils.abbreviate(StringUtils.defaultIfBlank(message, "Incident serveur"), 500));
+        event.setUrlOuEcran(StringUtils.abbreviate(dto.getUrlOuEcran(), 255));
+        /*
+         * Journal du support de capitale, 07/12 (defaut B) : le poste qui a constate l'incident est lu dans la colonne
+         * Utilisateur, comme pour les evenements des caisses ; le detail est garde en base (rapport du 13/11, point 7),
+         * sinon il n'etait lisible que dans un fichier sur le disque de ce poste.
+         */
+        String utilisateur = StringUtils.isBlank(poste) ? "WATCHDOG" : "WATCHDOG [" + poste.trim() + "]";
+        event.setUtilisateur(StringUtils.abbreviate(utilisateur, 255));
+        event.setOccurrences(1);
+        event.setLastSeenAt(date);
+        if (StringUtils.isNotBlank(detail)) {
+            event.setStackExtrait(detailEnBase(contenuDetail(dto, utilisateur, date)));
+        }
+        return event;
     }
 
     @Override
@@ -850,7 +873,7 @@ public class SupportEventServiceImpl implements SupportEventService {
         return ApplicationEvent.NIVEAU_FATAL.equals(niveau) ? "CRITIQUE" : "HAUTE";
     }
 
-    private String normalizeNiveau(String niveau) {
+    static String normalizeNiveau(String niveau) {
         String value = StringUtils.upperCase(StringUtils.trimToEmpty(niveau));
         switch (value) {
         case ApplicationEvent.NIVEAU_INFO:
