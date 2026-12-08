@@ -28,7 +28,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import rest.service.LogService;
-import rest.service.LotService;
 import rest.service.MouvementProduitService;
 import rest.service.ReserveService;
 import rest.service.SuggestionService;
@@ -60,8 +59,6 @@ public class AnnulationStockService {
     private SessionContext contexte;
     @EJB
     private MouvementProduitService mouvementProduitService;
-    @EJB
-    private LotService lotService;
     @EJB
     private SuggestionService suggestionService;
     @EJB
@@ -133,6 +130,57 @@ public class AnnulationStockService {
     }
 
     /** Derniere date d'inventaire cloture du produit a l'emplacement apres la date donnee (null : aucun). */
+    /**
+     * Rend aux lots ce que l'operation d'origine a pu en sortir, dans l'ordre ou elle l'a sorti : le lot choisi, puis
+     * les lots recus avec le BL (retour), puis les lots numerotes et dates (ceux que la sortie generale debite, non
+     * perimes d'abord). Chaque lot est plafonne a sa quantite recue ; ce qui ne trouve pas de place n'est pas invente
+     * (aucun lot sans numero n'est credite d'une boite qu'on ne lui a pas prise).
+     *
+     * @return quantite effectivement rendue aux lots
+     */
+    @SuppressWarnings("unchecked")
+    private int rendreAuxLotsSortis(String produitId, String lotChoisiId, String refBl, String grossisteId,
+            boolean suiteNumerotes, int quantite) {
+        java.util.Map<String, int[]> lots = new java.util.LinkedHashMap<>();
+        java.util.function.Consumer<List<Object[]>> ajouter = l -> l.forEach(r -> lots.putIfAbsent((String) r[0],
+                new int[] { ((Number) r[1]).intValue(), ((Number) r[2]).intValue() }));
+        String colonnes = "SELECT lg_LOT_ID, COALESCE(current_stock, 0), COALESCE(int_NUMBER, 0) FROM t_lot";
+        if (StringUtils.isNotBlank(lotChoisiId)) {
+            ajouter.accept(em.createNativeQuery(colonnes + " WHERE lg_LOT_ID = ?1").setParameter(1, lotChoisiId)
+                    .getResultList());
+        }
+        if (StringUtils.isNotBlank(refBl)) {
+            ajouter.accept(em
+                    .createNativeQuery(colonnes + " WHERE lg_FAMILLE_ID = ?1 AND str_REF_LIVRAISON = ?2"
+                            + " AND (?3 IS NULL OR lg_GROSSISTE_ID IS NULL OR lg_GROSSISTE_ID = ?3)"
+                            + " ORDER BY dt_PEREMPTION, dt_CREATED")
+                    .setParameter(1, produitId).setParameter(2, refBl).setParameter(3, grossisteId).getResultList());
+        }
+        if (suiteNumerotes) {
+            ajouter.accept(em
+                    .createNativeQuery(colonnes + " WHERE lg_FAMILLE_ID = ?1 AND dt_PEREMPTION IS NOT NULL"
+                            + " AND int_NUM_LOT IS NOT NULL ORDER BY dt_PEREMPTION <= NOW(), dt_PEREMPTION")
+                    .setParameter(1, produitId).getResultList());
+        }
+        List<String> ids = new ArrayList<>(lots.keySet());
+        int[] courants = new int[ids.size()], recus = new int[ids.size()];
+        for (int i = 0; i < ids.size(); i++) {
+            courants[i] = lots.get(ids.get(i))[0];
+            recus[i] = lots.get(ids.get(i))[1];
+        }
+        int[] rendus = RegleAnnulationStock.remiseAuxLots(quantite, courants, recus);
+        int total = 0;
+        for (int i = 0; i < ids.size(); i++) {
+            if (rendus[i] > 0) {
+                em.createNativeQuery("UPDATE t_lot SET current_stock = COALESCE(current_stock, 0) + ?1,"
+                        + " dt_UPDATED = NOW() WHERE lg_LOT_ID = ?2").setParameter(1, rendus[i])
+                        .setParameter(2, ids.get(i)).executeUpdate();
+                total += rendus[i];
+            }
+        }
+        return total;
+    }
+
     private String inventaireApres(String familleId, String emplacementId, LocalDateTime depuis) {
         Object d = em
                 .createNativeQuery("SELECT DATE_FORMAT(MAX(createdAt), '%d/%m/%Y') FROM hmvtproduit"
@@ -300,8 +348,10 @@ public class AnnulationStockService {
                 l.stock.setDtUPDATED(maintenant);
                 em.merge(l.stock);
                 if (effet > 0 && RegleAnnulationStock.TYPE_AJUSTEMENT_NEGATIF.equals(type)) {
-                    // l'ajustement negatif etait sorti des lots : les boites y reviennent (regle d'annulation de vente)
-                    lotService.pickLot(f.getLgFAMILLEID(), -effet);
+                    // l'ajustement negatif etait sorti du lot choisi puis des lots numerotes et dates (sortirLots) :
+                    // les boites reviennent a ces lots seulement, jamais a un lot que la sortie n'a pas pu debiter
+                    rendreAuxLotsSortis(f.getLgFAMILLEID(),
+                            l.detail.getLot() == null ? null : l.detail.getLot().getLgLOTID(), null, null, true, effet);
                 }
                 // un ajustement positif n'avait ajoute a aucun lot : son inverse n'en retire a aucun
                 TEmplacement empl = l.mouvement.getEmplacement();
@@ -506,6 +556,8 @@ public class AnnulationStockService {
         if (!raisons.isEmpty()) {
             return refus("REFUS", RegleAnnulationStock.message(raisons));
         }
+        String refBl = retour.getLgBONLIVRAISONID() == null ? null : retour.getLgBONLIVRAISONID().getStrREFLIVRAISON();
+        String grossisteId = retour.getLgGROSSISTEID() == null ? null : retour.getLgGROSSISTEID().getLgGROSSISTEID();
         try {
             Date maintenant = new Date();
             int quantite = 0;
@@ -516,13 +568,11 @@ public class AnnulationStockService {
                 l.stock.setDtUPDATED(maintenant);
                 em.merge(l.stock);
                 if (l.detail.getLgLOTID() != null) {
-                    // lot indique sur la ligne : les boites y reviennent, sans depasser la quantite recue du lot
-                    em.createNativeQuery(
-                            "UPDATE t_lot SET current_stock = LEAST(COALESCE(int_NUMBER, current_stock + ?1),"
-                                    + " COALESCE(current_stock, 0) + ?1), dt_UPDATED = NOW() WHERE lg_LOT_ID = ?2")
-                            .setParameter(1, l.quantite).setParameter(2, l.detail.getLgLOTID()).executeUpdate();
+                    // lot indique sur la ligne : la validation n'a debite que ce lot, les boites n'y reviennent que la
+                    rendreAuxLotsSortis(f.getLgFAMILLEID(), l.detail.getLgLOTID(), null, null, false, l.quantite);
                 } else {
-                    lotService.pickLot(f.getLgFAMILLEID(), -l.quantite);
+                    // sans lot : la validation a debite les lots recus avec le BL, puis les lots numerotes et dates
+                    rendreAuxLotsSortis(f.getLgFAMILLEID(), null, refBl, grossisteId, true, l.quantite);
                 }
                 // la cle des mouvements est unique (pkey_unq) : le mouvement inverse porte la cle prefixee de la ligne
                 mouvementProduitService.saveMvtProduit(0, l.detail.getIntPAF(),

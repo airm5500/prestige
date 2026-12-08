@@ -93,6 +93,22 @@ public final class RegleAnnulationStock {
         return indicateur instanceof Number && ((Number) indicateur).intValue() != 0;
     }
 
+    /**
+     * Repartition de la quantite rendue aux lots, dans l'ordre donne : chaque lot recoit au plus ce qui lui manque pour
+     * revenir a sa quantite recue (jamais au-dela, jamais negatif) ; le reste, s'il n'a pas de place, n'est pas
+     * reparti. Somme des parts = min(quantite, places libres).
+     */
+    public static int[] remiseAuxLots(int quantite, int[] courants, int[] recus) {
+        int[] rendus = new int[courants.length];
+        int reste = Math.max(0, quantite);
+        for (int i = 0; i < courants.length && reste > 0; i++) {
+            int place = Math.max(0, recus[i] - Math.max(0, courants[i]));
+            rendus[i] = Math.min(reste, place);
+            reste -= rendus[i];
+        }
+        return rendus;
+    }
+
     /** Prefixe de la cle du mouvement inverse d'une ligne de retour. */
     public static final String PREFIXE_CLE_INVERSE = "ANNUL-";
 

@@ -173,6 +173,59 @@ class RegleAnnulationStockCoherenceTest {
         assertThrows(IllegalArgumentException.class, () -> RegleAnnulationStock.cleMouvementInverse(" "));
     }
 
+    /**
+     * Defaut trouve par le test d'ecran : l'annulation d'un ajustement negatif rendait les boites a des lots sans
+     * numero que la sortie n'avait pas debites (lots 20 -> 20 -> 22). Regles : chaque part entre 0 et la place libre du
+     * lot, somme = min(quantite, places libres), ordre respecte (un lot n'est servi que si les precedents sont pleins),
+     * et une sortie puis sa remise sur les memes lots redonnent exactement le total des lots d'avant.
+     */
+    @Test
+    void remiseAuxLotsBorneeEtExacte() {
+        Random r = new Random(GRAINE + 3);
+        for (int k = 0; k < 20000; k++) {
+            int n = r.nextInt(5);
+            int[] recus = new int[n], courants = new int[n];
+            int places = 0;
+            for (int i = 0; i < n; i++) {
+                recus[i] = r.nextInt(4) == 0 ? 0 : 1 + r.nextInt(r.nextBoolean() ? 5 : 200);
+                courants[i] = r.nextInt(6) == 0 ? recus[i] : r.nextInt(recus[i] + 1);
+                places += recus[i] - courants[i];
+            }
+            int quantite = r.nextInt(5) == 0 ? 0 : 1 + r.nextInt(r.nextBoolean() ? 3 : 300);
+            int[] rendus = RegleAnnulationStock.remiseAuxLots(quantite, courants, recus);
+            int somme = 0;
+            boolean plein = true;
+            for (int i = 0; i < n; i++) {
+                assertTrue(rendus[i] >= 0 && courants[i] + rendus[i] <= recus[i], "cas " + k + " lot " + i);
+                if (rendus[i] > 0) {
+                    assertTrue(plein, "cas " + k + " : ordre non respecte au lot " + i);
+                }
+                plein = plein && courants[i] + rendus[i] == recus[i];
+                somme += rendus[i];
+            }
+            assertEquals(Math.min(quantite, places), somme, "cas " + k);
+            // sortie de q dans l'ordre inverse de remplissage (premiers lots d'abord), puis remise : lots identiques
+            int[] apresSortie = courants.clone();
+            int aSortir = Math.min(quantite, java.util.Arrays.stream(courants).sum()), reste = aSortir;
+            for (int i = 0; i < n && reste > 0; i++) {
+                int pris = Math.min(reste, apresSortie[i]);
+                apresSortie[i] -= pris;
+                reste -= pris;
+            }
+            int[] remis = RegleAnnulationStock.remiseAuxLots(aSortir, apresSortie, recus);
+            int avant = 0, apres = 0;
+            for (int i = 0; i < n; i++) {
+                avant += courants[i];
+                apres += apresSortie[i] + remis[i];
+                assertTrue(apresSortie[i] + remis[i] <= recus[i], "cas " + k + " : lot " + i + " au-dela du recu");
+            }
+            // la repartition par lot n'est pas connue apres coup ; le total des lots, lui, revient exactement
+            assertEquals(avant, apres, "cas " + k + " : total des lots apres sortie puis remise");
+        }
+        assertEquals(0, RegleAnnulationStock.remiseAuxLots(5, new int[0], new int[0]).length);
+        assertEquals(0, RegleAnnulationStock.remiseAuxLots(-3, new int[] { 0 }, new int[] { 4 })[0]);
+    }
+
     /** Defaut trouve par le test d'ecran : tinyint(1) lu en Boolean faisait echouer la liste des motifs (500). */
     @Test
     void indicateurBooleenOuNombre() {
