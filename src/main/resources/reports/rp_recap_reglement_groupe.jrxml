@@ -300,7 +300,7 @@ ORDER BY `t_tiers_payant`.`str_FULLNAME` ASC]]>
 				<reportElement mode="Opaque" x="1" y="0" width="269" height="20" backcolor="#CCCCCC" uuid="48f99c62-bbc7-4636-9991-4b0aa9e4d3d0"/>
 				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
 				<textElement verticalAlignment="Middle">
-					<font fontName="Bodoni MT Black" isBold="true"/>
+					<font fontName="Times New Roman" isBold="true"/>
 				</textElement>
 				<text><![CDATA[TOTAL]]></text>
 			</staticText>
@@ -308,7 +308,7 @@ ORDER BY `t_tiers_payant`.`str_FULLNAME` ASC]]>
 				<reportElement mode="Opaque" x="270" y="0" width="91" height="20" backcolor="#CCCCCC" uuid="120bceec-857c-4193-a331-0e324839f9f4"/>
 				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
 				<textElement textAlignment="Right" verticalAlignment="Middle">
-					<font fontName="Bodoni MT Black" size="8" isBold="true"/>
+					<font fontName="Times New Roman" size="8" isBold="true"/>
 					<paragraph rightIndent="2"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$V{t_totalmontant}]]></textFieldExpression>
@@ -317,7 +317,7 @@ ORDER BY `t_tiers_payant`.`str_FULLNAME` ASC]]>
 				<reportElement mode="Opaque" x="361" y="0" width="91" height="20" backcolor="#CCCCCC" uuid="120bceec-857c-4193-a331-0e324839f9f5"/>
 				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
 				<textElement textAlignment="Right" verticalAlignment="Middle">
-					<font fontName="Bodoni MT Black" size="8" isBold="true"/>
+					<font fontName="Times New Roman" size="8" isBold="true"/>
 					<paragraph rightIndent="2"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$V{t_totalverse}]]></textFieldExpression>
@@ -326,7 +326,7 @@ ORDER BY `t_tiers_payant`.`str_FULLNAME` ASC]]>
 				<reportElement mode="Opaque" x="452" y="0" width="91" height="20" backcolor="#CCCCCC" uuid="120bceec-857c-4193-a331-0e324839f9f6"/>
 				<box><topPen lineWidth="0.25"/><leftPen lineWidth="0.25"/><bottomPen lineWidth="0.25"/><rightPen lineWidth="0.25"/></box>
 				<textElement textAlignment="Right" verticalAlignment="Middle">
-					<font fontName="Bodoni MT Black" size="8" isBold="true"/>
+					<font fontName="Times New Roman" size="8" isBold="true"/>
 					<paragraph rightIndent="2"/>
 				</textElement>
 				<textFieldExpression><![CDATA[$V{t_totalrestant}]]></textFieldExpression>
