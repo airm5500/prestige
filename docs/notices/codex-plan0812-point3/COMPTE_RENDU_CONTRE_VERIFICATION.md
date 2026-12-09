@@ -13,7 +13,7 @@ Branche `PRES-/plan0812-point3-pointages-retards` (non fusionnée). Deux relectu
   - La première saisie vaut pour le passé.
   - Une modification vaut à partir du jour où elle est enregistrée : les rapports passés ne changent pas.
   - Deux saisies le même jour : la dernière remplace l'autre.
-  - **Règle choisie par défaut, à valider par l'utilisateur.**
+  - **Règle validée par l'utilisateur le 09/12.**
 - **Tableau RH.** Colonnes Rang, Jours contrôlés, Taux de retard et Retard moyen.
   - Les employés sont classés du plus en retard au moins en retard.
   - Taux = retards ÷ jours contrôlés.
