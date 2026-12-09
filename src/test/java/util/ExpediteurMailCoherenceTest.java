@@ -53,21 +53,98 @@ class ExpediteurMailCoherenceTest {
     }
 
     @Test
-    void modeService_clesDansDocumentsDUnProfil_trouvees_leplusRecentDabord() throws IOException {
+    void modeService_clesDansDocumentsDUnProfil_trouvees() throws IOException {
         Path systeme = tmp.resolve("Windows/systemprofile");
         Files.createDirectories(systeme);
         Path config = tmp.resolve("prestige/config");
         Path lu = ecrire(config.resolve("dicisms.properties"), "email=\npassword=\n");
         Path users = tmp.resolve("Users");
-        Path ancien = ecrire(users.resolve("ancien/Documents/dicisms.properties"),
-                "email=ancien@exemple.invalid\npassword=a\n");
-        Path recent = ecrire(users.resolve("pharma/Documents/dicisms.properties"),
-                "email=pharma@exemple.invalid\npassword=b\n");
-        Files.setLastModifiedTime(ancien, FileTime.fromMillis(1_000_000L));
-        Files.setLastModifiedTime(recent, FileTime.fromMillis(2_000_000L));
-        ExpediteurMail e = ExpediteurMail.trouver(ExpediteurMail.candidats(lu, systeme, config, users));
+        ecrire(users.resolve("ancien/Documents/dicisms.properties"), "application.mode=client\nemail=\n");
+        ecrire(users.resolve("pharma/Documents/dicisms.properties"), "email=pharma@exemple.invalid\npassword=b\n");
+        ExpediteurMail e = ExpediteurMail.trouver(
+                ExpediteurMail.prioritaires(lu, ExpediteurMail.historique(systeme), config),
+                ExpediteurMail.profils(users));
         assertNotNull(e);
         assertEquals("pharma@exemple.invalid", e.getEmail());
+    }
+
+    /** Retour de Codex n° 2 : deux profils, deux comptes differents : aucun n'est choisi au hasard de la date. */
+    @Test
+    void profilsAvecComptesDifferents_aucunChoisi_etSignales() throws IOException {
+        Path systeme = tmp.resolve("Windows/systemprofile");
+        Path config = tmp.resolve("prestige/config");
+        Path lu = ecrire(config.resolve("dicisms.properties"), "email=\npassword=\n");
+        Path users = tmp.resolve("Users");
+        Path a = ecrire(users.resolve("ancien/Documents/dicisms.properties"),
+                "email=ancien@exemple.invalid\npassword=a\n");
+        Path b = ecrire(users.resolve("pharma/Documents/dicisms.properties"),
+                "email=pharma@exemple.invalid\npassword=b\n");
+        Files.setLastModifiedTime(a, FileTime.fromMillis(3_000_000L));
+        Files.setLastModifiedTime(b, FileTime.fromMillis(2_000_000L));
+        List<Path> prioritaires = ExpediteurMail.prioritaires(lu, lu.getParent().resolve("x/dicisms.properties"),
+                config);
+        assertNull(ExpediteurMail.trouver(prioritaires, ExpediteurMail.profils(users)));
+        assertEquals(2, ExpediteurMail.comptesAmbigus(ExpediteurMail.profils(users)).size());
+    }
+
+    /** Le meme compte dans deux profils n'est pas ambigu : le plus recent. */
+    @Test
+    void memeCompteDansDeuxProfils_lePlusRecent() throws IOException {
+        Path users = tmp.resolve("Users");
+        Path a = ecrire(users.resolve("a/Documents/dicisms.properties"),
+                "email=Pharma@exemple.invalid\npassword=ancien\n");
+        Path b = ecrire(users.resolve("b/Documents/dicisms.properties"),
+                "email=pharma@exemple.invalid\npassword=nouveau\n");
+        Files.setLastModifiedTime(a, FileTime.fromMillis(1_000_000L));
+        Files.setLastModifiedTime(b, FileTime.fromMillis(2_000_000L));
+        ExpediteurMail e = ExpediteurMail.trouver(new ArrayList<>(), ExpediteurMail.profils(users));
+        assertEquals("nouveau", e.getPassword());
+        assertTrue(ExpediteurMail.comptesAmbigus(ExpediteurMail.profils(users)).isEmpty());
+    }
+
+    /** Un fichier prioritaire complet : les profils ne sont pas lus du tout. */
+    @Test
+    void fichierPrioritaireComplet_profilsIgnores() throws IOException {
+        Path lu = ecrire(tmp.resolve("lu/dicisms.properties"), "email=lu@exemple.invalid\npassword=x\n");
+        Path users = tmp.resolve("Users");
+        ecrire(users.resolve("a/Documents/dicisms.properties"), "email=a@exemple.invalid\npassword=a\n");
+        ecrire(users.resolve("b/Documents/dicisms.properties"), "email=b@exemple.invalid\npassword=b\n");
+        List<Path> l = new ArrayList<>();
+        l.add(lu);
+        assertEquals("lu@exemple.invalid", ExpediteurMail.trouver(l, ExpediteurMail.profils(users)).getEmail());
+    }
+
+    /** Serveur SMTP absent du fichier retenu : valeurs par defaut, jamais celles d'un autre fichier. */
+    @Test
+    void smtpAbsentDuFichier_valeursParDefaut() throws IOException {
+        Path f = ecrire(tmp.resolve("x/dicisms.properties"), "email=e@exemple.invalid\npassword=p\nprotocol=smtp\n");
+        List<Path> l = new ArrayList<>();
+        l.add(f);
+        ExpediteurMail e = ExpediteurMail.trouver(l);
+        assertEquals("smtp.gmail.com", e.smtpHostOuDefaut());
+        assertEquals("smtp", e.protocolOuDefaut());
+        Path g = ecrire(tmp.resolve("y/dicisms.properties"),
+                "email=e@exemple.invalid\npassword=p\nsmtphost=relais.invalid\n");
+        l.set(0, g);
+        e = ExpediteurMail.trouver(l);
+        assertEquals("relais.invalid", e.smtpHostOuDefaut());
+        assertEquals("smtps", e.protocolOuDefaut());
+    }
+
+    /** Hors Windows, l'emplacement historique est ~/Home (comme AppParameters), pas ~/Documents. */
+    @Test
+    void horsWindows_emplacementHistorique_Home() {
+        String os = System.getProperty("os.name");
+        try {
+            System.setProperty("os.name", "Linux");
+            assertEquals(tmp.resolve("Home").resolve("dicisms.properties").toAbsolutePath().normalize(),
+                    ExpediteurMail.historique(tmp));
+            System.setProperty("os.name", "Windows 11");
+            assertEquals(tmp.resolve("Documents").resolve("dicisms.properties").toAbsolutePath().normalize(),
+                    ExpediteurMail.historique(tmp));
+        } finally {
+            System.setProperty("os.name", os);
+        }
     }
 
     @Test

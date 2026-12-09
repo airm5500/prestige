@@ -28,7 +28,10 @@ const CLE = 'KEY_SAUVEGARDE_ACTIVE';
 /* tout ce que « Enregistrer » ecrit : remis a l'identique a la fin (valeur, ou ligne absente) */
 const CLES = ['KEY_SAUVEGARDE_DOSSIER', 'KEY_SAUVEGARDE_COPIE', 'KEY_SAUVEGARDE_ACTIVE', 'KEY_SAUVEGARDE_GARDER_HEURES', 'KEY_SAUVEGARDE_GARDER_JOURS',
   'KEY_SAUVEGARDE_HORAIRES', 'KEY_SAUVEGARDE_POSTE'];
-const photo = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('=', str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT) ORDER BY str_KEY SEPARATOR '|'), '') FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')");
+/* lignes entieres (toutes les colonnes : section, dates...), sans troncature (retour de Codex n° 2) */
+const COLONNES = q("SELECT GROUP_CONCAT(CONCAT('IFNULL(HEX(', column_name, \"), '~')\") ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 't_parameters'");
+const photo = () => q("SET SESSION group_concat_max_len = 16777216; SELECT IFNULL(GROUP_CONCAT(CONCAT_WS('|', " + COLONNES + ") ORDER BY str_KEY SEPARATOR '\n'), '') FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')");
+const COPIE = 'e2e_sauvegarde_defaut_0912';
 const valeur = () => q(`SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = '${CLE}'), 'ABSENT')`);
 const sauvegardes = () => q("SELECT COUNT(*) FROM t_sauvegarde");
 
@@ -39,9 +42,10 @@ const sauvegardes = () => q("SELECT COUNT(*) FROM t_sauvegarde");
     process.exit(1);
   }
   droit.remettre();
-  const lignesAvant = q("SELECT IFNULL(GROUP_CONCAT(str_KEY ORDER BY str_KEY), '') FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')").split(',').filter(Boolean);
-  const sauve = q("SELECT CONCAT('INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT) VALUES ', IFNULL(GROUP_CONCAT(CONCAT('(', QUOTE(str_KEY), ', ', QUOTE(str_VALUE), ', ', QUOTE(str_DESCRIPTION), ', ', QUOTE(str_TYPE), ', ', QUOTE(str_STATUT), ')') SEPARATOR ', '), ''))"
-    + " FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')");
+  /* copie des lignes entieres, remises telles quelles ; un test interrompu est repare au lancement suivant */
+  exec(`CREATE TABLE IF NOT EXISTS ${COPIE} AS SELECT * FROM t_parameters WHERE 1 = 0;`
+    + ` INSERT IGNORE INTO t_parameters SELECT * FROM ${COPIE}; DROP TABLE ${COPIE};`
+    + ` CREATE TABLE ${COPIE} AS SELECT * FROM t_parameters WHERE str_KEY IN ('` + CLES.join("','") + "')");
   const photoAvant = photo(), nSauv = sauvegardes();
   /* base partagee : un autre Payara d'une version precedente lit « absent » comme « active » et sauvegarderait a son
      passage de hh:05 (horaires vides). Le reglage n'est retire qu'entre hh:10 et hh:50, horaires vides seulement. */
@@ -117,9 +121,9 @@ const sauvegardes = () => q("SELECT COUNT(*) FROM t_sauvegarde");
   } catch (x) {
     ok('Déroulement sans exception', false, x.stack || x.message);
   } finally {
-    if (b) { await b.close(); }
+    if (b) { await b.close().catch(() => {}); }
     exec("DELETE FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')");
-    if (lignesAvant.length) { exec(sauve); }
+    exec(`INSERT INTO t_parameters SELECT * FROM ${COPIE}; DROP TABLE ${COPIE};`);
     droit.reprendre();
     droit.remettre();
     ok('5. Bilan : réglages de sauvegarde remis exactement comme avant', photo() === photoAvant, photo() + ' / ' + photoAvant);

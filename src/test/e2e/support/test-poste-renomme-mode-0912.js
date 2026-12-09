@@ -46,11 +46,13 @@ const jour = (d) => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) +
 
 (async () => {
   droit.remettre();
-  droit.accorder();
-  retirer();
-  const b = await ENV_E2E.lancer(chromium);
   const dialogues = [], err = [];
+  let b = null;
   try {
+    /* droit, donnees et navigateur DANS le bloc protege : un echec au lancement remet tout (retour de Codex n° 2) */
+    droit.accorder();
+    retirer();
+    b = await ENV_E2E.lancer(chromium);
     const p = await (await b.newContext({ viewport: { width: 1280, height: 600 } })).newPage();
     p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
     p.on('pageerror', (e) => err.push(String(e.message)));
@@ -108,8 +110,11 @@ const jour = (d) => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) +
 
     /* rapprochement : fichier de ce poste, ecran = base = fichier lu par Payara */
     const lu = essai(`SELECT IFNULL(fichier_config, '') FROM t_serveur_poste WHERE hote = '${hote}' AND domaine = '${DOMAINE}'`);
-    const documents = path.join(os.homedir(), 'Documents', 'dicisms.properties');
-    const attendu = fs.existsSync(documents) ? documents : null;
+    /* profil de Payara : option -Duser.home du domaine si elle est posee (profil d'essai), sinon celui du poste ;
+       sans Documents (service Windows), le dossier de configuration */
+    const optHome = (fs.readFileSync(ENV_E2E.PAYARA_DOMAINE + '/config/domain.xml', 'utf8').match(/<jvm-options>-Duser\.home=([^<]+)<\/jvm-options>/) || [])[1];
+    const documents = path.join(optHome ? path.resolve(optHome) : os.homedir(), 'Documents', 'dicisms.properties');
+    const attendu = fs.existsSync(documents) ? documents : 'D:\\prestige\\config\\dicisms.properties';
     const bulle = await p.evaluate(() => { const g = Ext.ComponentQuery.query('supportserveur #postesPayara')[0], v = g.getView();
       const i = g.getStore().findBy((r) => r.get('courant')), col = g.columns.find((c) => c.dataIndex === 'serveur'), n = v.getNode(i);
       const s = n && n.querySelector('.x-grid-cell-' + col.getItemId() + ' [data-qtip]'); return s ? s.getAttribute('data-qtip') : null; });
@@ -128,7 +133,7 @@ const jour = (d) => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) +
   } catch (e) {
     ok('Déroulement sans exception', false, e.stack || e.message);
   } finally {
-    await b.close();
+    if (b) { await b.close().catch(() => {}); }
     retirer();
     droit.reprendre();
     droit.remettre();

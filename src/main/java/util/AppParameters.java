@@ -180,13 +180,14 @@ public final class AppParameters {
     }
 
     /**
-     * Vrai si le compte expediteur est connu. Sinon, cherche les cles dans tous les dicisms.properties du poste (voir
+     * Vrai si le compte expediteur est connu. Sinon, cherche les cles dans les dicisms.properties du poste (voir
      * {@link ExpediteurMail}) : celui que Payara lit depend de son mode de lancement (session ou service Windows), et
-     * des cles posees apres le demarrage sont vues sans redemarrer. Au plus une recherche toutes les
-     * {@value #ATTENTE_RECHERCHE_MS} ms.
+     * des cles posees apres le demarrage sont vues sans redemarrer. Un compte trouve ainsi est revu a chaque appel :
+     * cles posees ensuite dans un fichier prioritaire, ou fichier retire (compte oublie, valeurs du demarrage remises).
+     * Au plus une recherche toutes les {@value #ATTENTE_RECHERCHE_MS} ms. Un compte lu au demarrage ne change jamais.
      */
     public synchronized boolean expediteurConfigure() {
-        if (!expediteurConfigure(email, password)) {
+        if (repli || !expediteurConfigure(email, password)) {
             chercherExpediteur();
         }
         return expediteurConfigure(email, password);
@@ -194,8 +195,13 @@ public final class AppParameters {
 
     static final long ATTENTE_RECHERCHE_MS = 5000L;
     private long derniereRecherche;
-    private List<java.nio.file.Path> fichiersLus = new ArrayList<>();
+    /** compte expediteur venu de la recherche (et non du fichier lu au demarrage) */
+    private boolean repli;
     private String fichierExpediteur;
+    private List<java.nio.file.Path> ambigus = new ArrayList<>();
+    /** valeurs lues au demarrage, remises si le compte trouve ensuite disparait */
+    private String emailDemarrage, passwordDemarrage, smtpDemarrage, protocoleDemarrage;
+    private boolean demarrageMemorise;
 
     private void chercherExpediteur() {
         long maintenant = System.currentTimeMillis();
@@ -203,23 +209,41 @@ public final class AppParameters {
             return;
         }
         derniereRecherche = maintenant;
-        List<java.nio.file.Path> candidats = ExpediteurMail.candidatsDuPoste(path);
-        fichiersLus = candidats;
-        ExpediteurMail e = ExpediteurMail.trouver(candidats);
+        if (!demarrageMemorise) {
+            emailDemarrage = email;
+            passwordDemarrage = password;
+            smtpDemarrage = smtpHost;
+            protocoleDemarrage = protocol;
+            demarrageMemorise = true;
+        }
+        List<java.nio.file.Path> profils = ExpediteurMail.profilsDuPoste();
+        ExpediteurMail e = ExpediteurMail.trouver(ExpediteurMail.prioritairesDuPoste(path), profils);
+        ambigus = e == null ? ExpediteurMail.comptesAmbigus(profils) : new ArrayList<>();
         if (e == null) {
+            if (repli) {
+                email = emailDemarrage;
+                password = passwordDemarrage;
+                smtpHost = smtpDemarrage;
+                protocol = protocoleDemarrage;
+                repli = false;
+                LOG.log(Level.INFO, "Expediteur des e-mails : {0} ne porte plus les cles, compte oublie",
+                        fichierExpediteur);
+                fichierExpediteur = null;
+            }
             return;
         }
+        String avant = fichierExpediteur;
         email = e.getEmail();
         password = e.getPassword();
-        if (e.getSmtpHost() != null) {
-            smtpHost = e.getSmtpHost();
-        }
-        if (e.getProtocol() != null) {
-            protocol = e.getProtocol();
-        }
+        // le serveur du fichier retenu, ou ses valeurs par defaut : jamais celui d'un autre fichier
+        smtpHost = e.smtpHostOuDefaut();
+        protocol = e.protocolOuDefaut();
+        repli = true;
         fichierExpediteur = e.getFichier().toString();
-        // le chemin seulement : ni l'adresse, ni le mot de passe
-        LOG.log(Level.INFO, "Expediteur des e-mails lu dans {0}", fichierExpediteur);
+        if (!fichierExpediteur.equals(avant)) {
+            // le chemin seulement : ni l'adresse, ni le mot de passe
+            LOG.log(Level.INFO, "Expediteur des e-mails lu dans {0}", fichierExpediteur);
+        }
     }
 
     /**
@@ -227,7 +251,7 @@ public final class AppParameters {
      * une valeur).
      */
     public synchronized String messageExpediteurNonConfigure() {
-        List<java.nio.file.Path> lus = fichiersLus.isEmpty() ? ExpediteurMail.candidatsDuPoste(path) : fichiersLus;
+        List<java.nio.file.Path> lus = ExpediteurMail.prioritairesDuPoste(path);
         StringBuilder sb = new StringBuilder(Constant.MSG_EXPEDITEUR_MAIL_NON_CONFIGURE).append(" Fichiers lus : ");
         for (int i = 0; i < lus.size(); i++) {
             sb.append(i == 0 ? "" : " ; ").append(lus.get(i))
@@ -236,6 +260,13 @@ public final class AppParameters {
         java.nio.file.Path profils = ExpediteurMail.dossierProfils();
         if (profils != null) {
             sb.append(" ; et Documents\\dicisms.properties de chaque profil de ").append(profils);
+        }
+        if (!ambigus.isEmpty()) {
+            sb.append(". Plusieurs profils portent des comptes différents (");
+            for (int i = 0; i < ambigus.size(); i++) {
+                sb.append(i == 0 ? "" : " ; ").append(ambigus.get(i));
+            }
+            sb.append(") : posez les clés dans ").append(lus.isEmpty() ? "le fichier lu au démarrage" : lus.get(0));
         }
         return sb.append('.').toString();
     }

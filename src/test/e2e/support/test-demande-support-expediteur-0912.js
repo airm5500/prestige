@@ -9,9 +9,10 @@
  *     D:\prestige\config ; mode « service » : Documents d'un profil d'utilisateur) : la demande n'est plus refusée
  *     pour « expéditeur non configuré » ; l'envoi est tenté avec le serveur SMTP de ce même fichier (127.0.0.1, port
  *     fermé : aucun message ne sort du poste) ;
+ *     2 bis. fichier retiré, toujours sans redémarrer : le compte est oublié (de nouveau « non configuré ») ;
  *  3. rapprochement : statut et erreur identiques en base, dans la liste « Mes demandes » et dans le détail ;
  *  4. le mot de passe d'essai n'apparaît ni dans le journal du serveur, ni en base, ni à l'écran ;
- *  5. bilan : exactement deux demandes créées (marque ZZE2E), retirées ; fichier d'essai retiré ; SUPPORT_EMAIL remis.
+ *  5. bilan : exactement trois demandes créées (marque ZZE2E), retirées ; fichier d'essai retiré ; SUPPORT_EMAIL remis.
  * Le domaine tourne sur des profils d'essai, jamais sur le vrai profil du poste (ses clés réelles ne doivent servir à
  * aucun envoi) : variable PUBLIC=<E2E_PROFILS>\Public au démarrage, et option -Duser.home :
  *   mode « session » (par défaut) : <E2E_PROFILS>\E2ESESSION (Documents\dicisms.properties sans clés email/password) ;
@@ -61,7 +62,8 @@ const demande = (objet) => q(`SELECT CONCAT_WS('|', statut_envoi, IFNULL(erreur_
     ok('Préparation : le domaine tourne sur le profil d\'essai ' + profil + ' (outils/poste-local/profil-essai-domaine.sh)', false);
     process.exit(1);
   }
-  if (clesRemplies(documentsLu) || clesRemplies(FICHIER_CLES) || (MODE === 'session' && fs.existsSync(CONFIG))) {
+  /* le fichier ou le test pose les cles ne doit pas exister du tout : il est cree puis retire par le test seul */
+  if (clesRemplies(documentsLu) || fs.existsSync(FICHIER_CLES) || (MODE === 'session' && fs.existsSync(CONFIG))) {
     ok('Préparation : aucun fichier de ce poste ne porte déjà les clés email et password (' + MODE + ')', false, documentsLu + ' ; ' + FICHIER_CLES);
     process.exit(1);
   }
@@ -69,12 +71,12 @@ const demande = (objet) => q(`SELECT CONCAT_WS('|', statut_envoi, IFNULL(erreur_
   const lireSupport = () => q("SELECT IFNULL((SELECT QUOTE(str_VALUE) FROM t_parameters WHERE str_KEY = 'SUPPORT_EMAIL'), 'ABSENT')");
   const supportAvant = lireSupport();
   if (supportAvant === 'ABSENT') { ok('Préparation : paramètre SUPPORT_EMAIL présent', false); process.exit(1); }
-  exec("UPDATE t_parameters SET str_VALUE = 'e2e-support@exemple.invalid' WHERE str_KEY = 'SUPPORT_EMAIL'");
   const nAvant = Number(q('SELECT COUNT(*) FROM t_support_demande'));
   const journalAvant = fs.existsSync(ENV_E2E.JOURNAL_SERVEUR) ? fs.statSync(ENV_E2E.JOURNAL_SERVEUR).size : 0;
   const dialogues = [], err = [];
-  let b = null;
+  let b = null, ecrit = false;
   try {
+    exec("UPDATE t_parameters SET str_VALUE = 'e2e-support@exemple.invalid' WHERE str_KEY = 'SUPPORT_EMAIL'");
     droit.accorder();
     b = await ENV_E2E.lancer(chromium);
     const p = await (await b.newContext({ viewport: { width: 1280, height: 600 } })).newPage();
@@ -123,15 +125,23 @@ const demande = (objet) => q(`SELECT CONCAT_WS('|', statut_envoi, IFNULL(erreur_
 
     /* 2. cles posees dans l'autre fichier, sans redemarrer */
     fs.mkdirSync(path.dirname(FICHIER_CLES), { recursive: true });
+    ecrit = true;
     fs.writeFileSync(FICHIER_CLES, 'email=e2e-expediteur@exemple.invalid\r\npassword=' + MOT_DE_PASSE + '\r\nsmtphost=127.0.0.1\r\nprotocol=smtp\r\n');
     await p.waitForTimeout(6000);
     const objetB = MARQUE + '-B';
     const bb = (await envoyer(objetB)).split('|');
     ok('2. Clés dans ' + FICHIER_CLES + ' (mode ' + MODE + ', sans redémarrage) : plus « expéditeur non configuré »', bb[0] !== 'EN_COURS' && !NON_CONFIGURE.test(bb[1]), bb.join(' | '));
-    ok('2. Envoi tenté avec le serveur SMTP du même fichier (127.0.0.1, port fermé : échec de connexion, rien ne sort)', bb[0] === 'ECHOUEE' && /127\.0\.0\.1|connect/i.test(bb[1]), bb[1]);
+    ok('2. Envoi tenté avec le serveur SMTP du même fichier (127.0.0.1, port fermé : échec de connexion, rien ne sort)', bb[0] === 'ECHOUEE' && /127\.0\.0\.1/.test(bb[1]), bb[1]);
+
+    /* 2 bis. fichier retire : le compte d'essai est oublie (retour de Codex n° 2), sans redemarrer */
+    fs.unlinkSync(FICHIER_CLES);
+    await p.waitForTimeout(6000);
+    const objetC = MARQUE + '-C';
+    const cc = (await envoyer(objetC)).split('|');
+    ok('2 bis. Fichier retiré (sans redémarrage) : compte oublié, de nouveau « expéditeur non configuré »', cc[0] === 'ECHOUEE' && NON_CONFIGURE.test(cc[1]), cc.join(' | '));
 
     /* 3. rapprochement base / liste / detail */
-    for (const [objet, d] of [[objetA, a], [objetB, bb]]) {
+    for (const [objet, d] of [[objetA, a], [objetB, bb], [objetC, cc]]) {
       const e = await ecran(objet);
       ok('3. ' + objet.slice(-1) + ' : statut de la liste = base (Échouée)', d[0] === 'ECHOUEE' && e.statut === 'Échouée', e.statut + ' / ' + d[0]);
       ok('3. ' + objet.slice(-1) + ' : erreur du détail = base', e.detail.replace(/\s+/g, ' ').includes(d[1].replace(/\s+/g, ' ').slice(0, 120)), e.detail.slice(0, 300));
@@ -144,15 +154,16 @@ const demande = (objet) => q(`SELECT CONCAT_WS('|', statut_envoi, IFNULL(erreur_
     ok('Déroulement sans exception', false, x.stack || x.message);
   } finally {
     if (b) { await b.close(); }
-    const journal = fs.existsSync(ENV_E2E.JOURNAL_SERVEUR) ? fs.readFileSync(ENV_E2E.JOURNAL_SERVEUR, 'utf8').slice(journalAvant) : '';
+    /* tranche en octets (taille mesuree en octets), decodee ensuite */
+    const journal = fs.existsSync(ENV_E2E.JOURNAL_SERVEUR) ? fs.readFileSync(ENV_E2E.JOURNAL_SERVEUR).subarray(journalAvant).toString('utf8') : '';
     ok('4. Mot de passe d\'essai absent du journal du serveur', !journal.includes(MOT_DE_PASSE));
     const crees = Number(q(`SELECT COUNT(*) FROM t_support_demande WHERE objet LIKE '${MARQUE}%'`));
     exec(`DELETE FROM t_support_demande WHERE objet LIKE '${MARQUE}%'`);
-    if (fs.existsSync(FICHIER_CLES)) { fs.unlinkSync(FICHIER_CLES); }
+    if (ecrit && fs.existsSync(FICHIER_CLES)) { fs.unlinkSync(FICHIER_CLES); }
     if (supportAvant !== 'ABSENT') { exec(`UPDATE t_parameters SET str_VALUE = ${supportAvant} WHERE str_KEY = 'SUPPORT_EMAIL'`); }
     droit.reprendre();
     droit.remettre();
-    ok('5. Bilan : exactement deux demandes créées par le test, retirées', crees === 2 && Number(q('SELECT COUNT(*) FROM t_support_demande')) === nAvant, crees + ' ; ' + q('SELECT COUNT(*) FROM t_support_demande') + ' / ' + nAvant);
+    ok('5. Bilan : exactement trois demandes créées par le test, retirées', crees === 3 && Number(q('SELECT COUNT(*) FROM t_support_demande')) === nAvant, crees + ' ; ' + q('SELECT COUNT(*) FROM t_support_demande') + ' / ' + nAvant);
     ok('5. Bilan : SUPPORT_EMAIL remis, fichier d\'essai retiré', lireSupport() === supportAvant && !fs.existsSync(FICHIER_CLES));
   }
   const nOk = res.filter((r) => r.c).length;

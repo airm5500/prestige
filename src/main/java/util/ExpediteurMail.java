@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
@@ -24,13 +25,19 @@ import org.apache.commons.lang3.StringUtils;
  * celui du systeme, sans Documents, donc le dossier de configuration. Des cles posees dans l'autre fichier n'etaient
  * jamais vues : « Expediteur des e-mails non configure ».
  * <p>
- * Ordre des candidats (le premier qui porte les deux cles l'emporte, aucune regression la ou cela marchait deja) : le
- * fichier lu au demarrage, Documents du profil de Payara, le dossier de configuration, puis Documents des autres
- * profils du poste (le plus recemment modifie d'abord). Le mot de passe n'est jamais journalise ni affiche.
+ * Ordre : d'abord les fichiers prioritaires (le fichier lu au demarrage, l'emplacement historique du profil de Payara,
+ * le dossier de configuration) : le premier qui porte les deux cles l'emporte, aucune regression la ou cela marchait
+ * deja. Sinon seulement, Documents des autres profils du poste : un seul compte (le meme e-mail partout) est retenu,
+ * dans le fichier le plus recent ; deux comptes differents ne sont jamais departages au hasard d'une date, ils sont
+ * signales. Le serveur SMTP vient du fichier retenu (ou ses valeurs par defaut), jamais d'un autre fichier. Le mot de
+ * passe n'est jamais journalise ni affiche.
  */
 public final class ExpediteurMail {
 
     static final String FICHIER = "dicisms.properties";
+    /** Valeurs par defaut d'AppParameters, celles qu'aurait le fichier retenu s'il avait ete lu au demarrage. */
+    static final String SMTP_DEFAUT = "smtp.gmail.com";
+    static final String PROTOCOLE_DEFAUT = "smtps";
 
     private final String email;
     private final String password;
@@ -54,13 +61,22 @@ public final class ExpediteurMail {
         return password;
     }
 
-    /** Serveur SMTP du meme fichier, ou null s'il n'y est pas : le compte et son serveur vont ensemble. */
+    /** Serveur SMTP du fichier retenu, ou null s'il n'y est pas. */
     public String getSmtpHost() {
         return smtpHost;
     }
 
     public String getProtocol() {
         return protocol;
+    }
+
+    /** Serveur SMTP du fichier retenu, ou celui par defaut : le compte et son serveur vont ensemble. */
+    public String smtpHostOuDefaut() {
+        return smtpHost != null ? smtpHost : SMTP_DEFAUT;
+    }
+
+    public String protocolOuDefaut() {
+        return protocol != null ? protocol : PROTOCOLE_DEFAUT;
     }
 
     public Path getFichier() {
@@ -74,29 +90,34 @@ public final class ExpediteurMail {
     }
 
     /**
-     * Fichiers candidats, dans l'ordre, sans doublon.
-     *
-     * @param lu
-     *            fichier lu au demarrage (peut etre null)
-     * @param userHome
-     *            profil de Payara (user.home)
-     * @param dossierConfig
-     *            dossier de configuration (D:\prestige\config)
-     * @param dossierProfils
-     *            dossier des profils du poste (C:\Users), ou null
+     * Emplacement historique du fichier dans un profil : Documents sous Windows, Home ailleurs (comme AppParameters).
      */
-    public static List<Path> candidats(Path lu, Path userHome, Path dossierConfig, Path dossierProfils) {
+    public static Path historique(Path userHome) {
+        String os = System.getProperty("os.name");
+        boolean windows = os != null && os.toLowerCase(Locale.ROOT).contains("windows");
+        return norme(userHome.resolve(windows ? "Documents" : "Home").resolve(FICHIER));
+    }
+
+    /** Fichiers prioritaires, dans l'ordre, sans doublon (chacun peut etre null). */
+    public static List<Path> prioritaires(Path lu, Path historique, Path dossierConfig) {
         Set<Path> c = new LinkedHashSet<>();
         if (lu != null) {
             c.add(norme(lu));
         }
-        if (userHome != null) {
-            c.add(norme(userHome.resolve("Documents").resolve(FICHIER)));
+        if (historique != null) {
+            c.add(norme(historique));
         }
         if (dossierConfig != null) {
             c.add(norme(dossierConfig.resolve(FICHIER)));
         }
-        c.addAll(autresProfils(dossierProfils));
+        return new ArrayList<>(c);
+    }
+
+    /** Tous les candidats a la suite : prioritaires, puis profils (diagnostic et tirages de coherence). */
+    public static List<Path> candidats(Path lu, Path userHome, Path dossierConfig, Path dossierProfils) {
+        Set<Path> c = new LinkedHashSet<>(
+                prioritaires(lu, userHome == null ? null : historique(userHome), dossierConfig));
+        c.addAll(profils(dossierProfils));
         return new ArrayList<>(c);
     }
 
@@ -105,7 +126,7 @@ public final class ExpediteurMail {
     }
 
     /** Documents/dicisms.properties de chaque profil du poste, le plus recemment modifie d'abord. */
-    private static List<Path> autresProfils(Path dossierProfils) {
+    public static List<Path> profils(Path dossierProfils) {
         List<Path> l = new ArrayList<>();
         if (dossierProfils == null || !Files.isDirectory(dossierProfils)) {
             return l;
@@ -135,31 +156,71 @@ public final class ExpediteurMail {
     /** Premier candidat qui porte les deux cles email et password, ou null. */
     public static ExpediteurMail trouver(List<Path> candidats) {
         for (Path f : candidats == null ? Collections.<Path> emptyList() : candidats) {
-            Properties p = lire(f);
-            if (p == null) {
-                continue;
-            }
-            String email = StringUtils.trimToEmpty(p.getProperty("email"));
-            String password = StringUtils.defaultString(p.getProperty("password"));
-            if (AppParameters.expediteurConfigure(email, password)) {
-                return new ExpediteurMail(email, password, StringUtils.trimToNull(p.getProperty("smtphost")),
-                        StringUtils.trimToNull(p.getProperty("protocol")), f);
+            ExpediteurMail e = lire(f);
+            if (e != null) {
+                return e;
             }
         }
         return null;
     }
 
-    private static Properties lire(Path f) {
+    /**
+     * Premier prioritaire complet ; sinon, parmi les profils, le compte s'il est unique (fichier le plus recent), null
+     * si aucun ou si plusieurs comptes differents (voir {@link #comptesAmbigus}).
+     */
+    public static ExpediteurMail trouver(List<Path> prioritaires, List<Path> profils) {
+        ExpediteurMail e = trouver(prioritaires);
+        if (e != null) {
+            return e;
+        }
+        List<ExpediteurMail> complets = complets(profils);
+        return complets.isEmpty() || comptes(complets) > 1 ? null : complets.get(0);
+    }
+
+    /** Fichiers des profils qui portent des comptes differents (vide si un seul compte ou aucun). */
+    public static List<Path> comptesAmbigus(List<Path> profils) {
+        List<ExpediteurMail> complets = complets(profils);
+        List<Path> l = new ArrayList<>();
+        if (comptes(complets) > 1) {
+            for (ExpediteurMail e : complets) {
+                l.add(e.fichier);
+            }
+        }
+        return l;
+    }
+
+    private static List<ExpediteurMail> complets(List<Path> fichiers) {
+        List<ExpediteurMail> l = new ArrayList<>();
+        for (Path f : fichiers == null ? Collections.<Path> emptyList() : fichiers) {
+            ExpediteurMail e = lire(f);
+            if (e != null) {
+                l.add(e);
+            }
+        }
+        return l;
+    }
+
+    private static long comptes(List<ExpediteurMail> l) {
+        return l.stream().map(e -> e.email.toLowerCase(Locale.ROOT)).distinct().count();
+    }
+
+    private static ExpediteurMail lire(Path f) {
         if (f == null || !Files.isRegularFile(f) || !Files.isReadable(f)) {
             return null;
         }
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(f)) {
             p.load(in);
-            return p;
         } catch (IOException | RuntimeException e) {
             return null;
         }
+        String email = StringUtils.trimToEmpty(p.getProperty("email"));
+        String password = StringUtils.defaultString(p.getProperty("password"));
+        if (!AppParameters.expediteurConfigure(email, password)) {
+            return null;
+        }
+        return new ExpediteurMail(email, password, StringUtils.trimToNull(p.getProperty("smtphost")),
+                StringUtils.trimToNull(p.getProperty("protocol")), f);
     }
 
     /**
@@ -168,7 +229,7 @@ public final class ExpediteurMail {
      */
     public static Path dossierProfils() {
         String os = System.getProperty("os.name");
-        if (os == null || !os.toLowerCase().contains("windows")) {
+        if (os == null || !os.toLowerCase(Locale.ROOT).contains("windows")) {
             return null;
         }
         String pub = System.getenv("PUBLIC");
@@ -182,9 +243,14 @@ public final class ExpediteurMail {
         return Paths.get(disque + "\\Users");
     }
 
-    /** Candidats de ce poste, calcules comme au demarrage. */
-    public static List<Path> candidatsDuPoste(String lu) {
-        return candidats(StringUtils.isBlank(lu) ? null : Paths.get(lu), Paths.get(System.getProperty("user.home")),
-                StockageDisque.sousDossier("config"), dossierProfils());
+    /** Fichiers prioritaires de ce poste, calcules comme au demarrage. */
+    public static List<Path> prioritairesDuPoste(String lu) {
+        return prioritaires(StringUtils.isBlank(lu) ? null : Paths.get(lu),
+                historique(Paths.get(System.getProperty("user.home"))), StockageDisque.sousDossier("config"));
+    }
+
+    /** Documents/dicisms.properties des profils de ce poste. */
+    public static List<Path> profilsDuPoste() {
+        return profils(dossierProfils());
     }
 }
