@@ -220,7 +220,7 @@ public class MonographieServiceImpl implements MonographieService {
         for (Object[] l : (List<Object[]>) qi.getResultList()) {
             couples.add(new InteractionsLocales.Couple(s(l[0]), s(l[1]), s(l[2]), s(l[3]), s(l[4]), s(l[5]), s(l[6]),
                     l[7] == null ? 1 : ((Number) l[7]).intValue(), s(l[8]), s(l[9]), s(l[10]),
-                    l[11] != null && ((Number) l[11]).intValue() == 1));
+                    InteractionsLocales.vrai(l[11])));
         }
         return InteractionsLocales.alertes(produits, couples);
     }

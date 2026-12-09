@@ -90,6 +90,11 @@ public final class InteractionsLocales {
     private InteractionsLocales() {
     }
 
+    /** Booleen lu en base : TINYINT(1) arrive en Boolean par le pilote MariaDB, TINYINT en nombre. */
+    public static boolean vrai(Object v) {
+        return v instanceof Boolean ? (Boolean) v : v instanceof Number && ((Number) v).intValue() != 0;
+    }
+
     /** Cle d'un libelle : sans accents ni casse, lettres et chiffres separes par un seul espace. */
     public static String cle(String s) {
         String n = Normalizer.normalize(s == null ? "" : s, Normalizer.Form.NFD).replaceAll("\\p{M}", "");

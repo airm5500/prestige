@@ -161,7 +161,7 @@ public class InteractionsService {
             String id = s(x[0]);
             vus.add(id);
             int g = ((Number) x[1]).intValue();
-            boolean aRelire = ((Number) x[2]).intValue() == 1, actif = ((Number) x[4]).intValue() == 1;
+            boolean aRelire = InteractionsLocales.vrai(x[2]), actif = InteractionsLocales.vrai(x[4]);
             boolean memePage = cleDci.equals(s(x[3]));
             if (!aRelire) {
                 n[2]++;
@@ -315,7 +315,7 @@ public class InteractionsService {
         return new JSONObject().put("id", s(l[0])).put("typeA", s(l[1])).put("libelleA", s(l[2])).put("typeB", s(l[3]))
                 .put("libelleB", s(l[4])).put("gravite", ((Number) l[5]).intValue()).put("niveau", s(l[6]))
                 .put("analyse", s(l[7])).put("conseil", s(l[8])).put("source", s(l[9])).put("extrait", s(l[10]))
-                .put("actif", ((Number) l[11]).intValue() == 1).put("aRelire", ((Number) l[12]).intValue() == 1)
+                .put("actif", InteractionsLocales.vrai(l[11])).put("aRelire", InteractionsLocales.vrai(l[12]))
                 .put("modifie", date(l[13] != null ? l[13] : l[14])).put("cleA", s(l[15])).put("cleB", s(l[16]));
     }
 
@@ -470,7 +470,7 @@ public class InteractionsService {
                 }
                 Object[] a = av.get(0);
                 if (((Number) a[1]).intValue() == c.gravite && StringUtils.equals(s(a[2]), s(c.analyse))
-                        && StringUtils.equals(s(a[3]), s(c.conseil)) && ((Number) a[4]).intValue() == 1) {
+                        && StringUtils.equals(s(a[3]), s(c.conseil)) && InteractionsLocales.vrai(a[4])) {
                     n[2]++;
                     continue;
                 }

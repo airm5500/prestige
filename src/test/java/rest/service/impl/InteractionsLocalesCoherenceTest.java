@@ -60,6 +60,7 @@ class InteractionsLocalesCoherenceTest {
         final Map<String, List<String[]>> dcis = new HashMap<>(); // famille -> {nom DCI, statut}
         final List<Object[]> couples = new ArrayList<>();
         int requetes, ecritures;
+        boolean booleens;
 
         EntityManager em() {
             return (EntityManager) Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -129,8 +130,11 @@ class InteractionsLocalesCoherenceTest {
                 Set<Object> cles = new LinkedHashSet<>(p.values());
                 for (Object[] c : couples) {
                     if ((!actifs || (Integer) c[12] == 1) && cles.contains(c[2]) && cles.contains(c[5])) {
+                        // le pilote MariaDB rend TINYINT(1) en Boolean, TINYINT en Integer : les deux formes sont
+                        // servies
+                        Object relire = booleens ? (Object) ((Integer) c[11] == 1) : c[11];
                         r.add(new Object[] { c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10],
-                                c[11] });
+                                relire });
                     }
                 }
             } else {
@@ -170,6 +174,7 @@ class InteractionsLocalesCoherenceTest {
         int alertes = 0, coupees = 0, doublonsSource = 0, aRelire = 0, composees = 0, plusDe30 = 0;
         for (int v = 0; v < VENTES; v++) {
             Base b = new Base();
+            b.booleens = h.nextBoolean();
             b.parametres.put("KEY_MONOGRAPHIE_ACTIF", h.nextBoolean() ? "1" : "0");
             b.parametres.put("KEY_INTERACTIONS_VENTE", h.nextInt(20) == 0 ? "0" : "1");
             b.parametres.put("KEY_MONOGRAPHIE_URL", "http://127.0.0.1:1/");
