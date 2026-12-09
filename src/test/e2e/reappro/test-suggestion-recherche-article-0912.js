@@ -107,6 +107,32 @@ function retirer() {
     await p.waitForTimeout(1200);
     await essayer('C. Après une quantité saisie (Entrée), frappe lente', 'ZZQ', 120);
 
+    /* D et E (retour de Codex, point 13) : les gestes internes a la grille ne doivent pas perdre le curseur */
+    const dansEditeur = () => p.evaluate(() => { const g = Ext.getCmp('gridpanelSuggestionID'); const pl = g.getPlugin('cellplugin');
+      const a = document.activeElement; const ctx = pl.context || {};
+      return { champ: !!a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && g.el.dom.contains(a), editeur: !!pl.activeEditor,
+        ligne: ctx.rowIdx, colonne: ctx.field, actif: a ? a.tagName + '#' + a.id : '' }; });
+    await p.evaluate(() => Me_Window.saisirPremiereQuantite());
+    await p.waitForTimeout(800);
+    await p.keyboard.press('Shift+Tab');
+    await p.waitForTimeout(800);
+    const d = await dansEditeur();
+    ok('D. Maj+Tab depuis la quantité : le curseur est dans l’éditeur de la cellule précédente', d.champ && d.editeur, JSON.stringify(d));
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(500);
+
+    await p.evaluate(() => Me_Window.saisirPremiereQuantite());
+    await p.waitForTimeout(800);
+    const cellule = await p.evaluate(() => { const g = Ext.getCmp('gridpanelSuggestionID'); const col = g.down('gridcolumn[dataIndex=int_NUMBER]');
+      const td = g.getView().getNode(1).querySelector('.x-grid-cell-' + col.id); const r = td.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await p.mouse.click(cellule.x, cellule.y);
+    await p.waitForTimeout(800);
+    const e2 = await dansEditeur();
+    ok('E. Clic sur la quantité de la 2e ligne : curseur dans son éditeur', e2.champ && e2.editeur && e2.ligne === 1 && e2.colonne === 'int_NUMBER', JSON.stringify(e2));
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(500);
+
     const base = lignesBase();
     ok('Bilan : quantités en base 4 et 5, aucune autre modification', base === [`${P1}:4`, `${P2}:5`].sort().join(','), base);
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));

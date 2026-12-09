@@ -673,18 +673,36 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         }
         plugin.prestigeCurseur = true;
         const fin = plugin.onEditComplete;
+        let attente = null;
+        const vueGrille = grid.getView();
+        /* retour de Codex (point 13) : ExtJS annule son propre retour differe (cancelFocus) quand une autre cellule
+           passe en edition (Tab, Maj+Tab, clic de cellule a cellule) ; le notre doit l'etre aussi */
+        const annulerVue = vueGrille.cancelFocus;
+        vueGrille.cancelFocus = function () {
+            if (attente) {
+                clearTimeout(attente);
+                attente = null;
+            }
+            return annulerVue ? annulerVue.apply(this, arguments) : undefined;
+        };
         plugin.onEditComplete = function () {
             const vue = grid.getView();
             const focusVue = vue.focus;
             vue.focus = function (selectText) {
                 vue.focus = focusVue;
-                Ext.defer(function () {
+                if (attente) {
+                    clearTimeout(attente);
+                }
+                attente = setTimeout(function () {
+                    attente = null;
                     if (vue.isDestroyed) {
                         return;
                     }
+                    /* une cellule est de nouveau en edition, ou le curseur est deja dans un champ de saisie (de la
+                       grille ou d'ailleurs) : on ne le deplace pas */
                     const actif = document.activeElement;
-                    const ailleurs = actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName) && !(grid.el && grid.el.dom.contains(actif));
-                    if (!ailleurs) {
+                    const champ = actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName);
+                    if (!champ && !plugin.activeEditor) {
                         focusVue.call(vue, selectText, false);
                     }
                 }, 10);
