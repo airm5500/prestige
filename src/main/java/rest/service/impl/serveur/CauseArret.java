@@ -340,15 +340,6 @@ public final class CauseArret {
                                     ? "version d'avant le 22/11, qui ne notait pas la sienne" : x.versionAvant.trim())
                             + " → " + x.versionApres.trim() + ") : mise à jour.",
                     "Aucune action : arrêt dû à la mise à jour.");
-        } else if (redeploiementRecent(x)) {
-            long ecart = java.time.Duration.between(x.applicationDemarreeAvant, x.dernierSigne).toMinutes();
-            fixer(r, Code.MISE_A_JOUR,
-                    "Prestige avait été redéployé à "
-                            + x.applicationDemarreeAvant.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                            + " ; le serveur a été arrêté de force " + ecart
-                            + " min plus tard, puis relancé : redémarrage de la mise à jour.",
-                    "Aucune action : arrêt dû à la mise à jour. Pour qu'il soit propre, arrêter le serveur par sa"
-                            + " commande plutôt qu'en fermant sa fenêtre.");
         } else if (serviceServeur) {
             fixer(r, Code.ARRET_SERVICE,
                     "Windows signale l'arrêt inattendu du service du serveur (événement 7031/7034).",
@@ -381,6 +372,15 @@ public final class CauseArret {
                             + " sans signe de saturation.",
                     "Vérifier que MariaDB tourne et que la machine de la base est joignable depuis ce poste (réseau,"
                             + " pare-feu, adresse du pool).");
+        } else if (redeploiementRecent(x)) {
+            long ecart = java.time.Duration.between(x.applicationDemarreeAvant, x.dernierSigne).toMinutes();
+            fixer(r, Code.MISE_A_JOUR,
+                    "Prestige avait été redéployé à "
+                            + x.applicationDemarreeAvant.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                            + " ; le serveur a été arrêté de force " + ecart
+                            + " min plus tard, puis relancé : redémarrage de la mise à jour.",
+                    "Aucune action : arrêt dû à la mise à jour. Pour qu'il soit propre, arrêter le serveur par sa"
+                            + " commande plutôt qu'en fermant sa fenêtre.");
         } else {
             fixer(r, Code.ARRET_FORCE, "Le serveur s'est arrêté sans erreur visible et la machine n'a pas redémarré.",
                     "Fermeture de la fenêtre du serveur, gestionnaire des tâches ou arrêt du service trop long : arrêter le serveur par sa commande.");

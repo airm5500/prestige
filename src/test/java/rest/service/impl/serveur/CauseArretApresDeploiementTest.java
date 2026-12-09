@@ -34,9 +34,11 @@ class CauseArretApresDeploiementTest {
     private static final LocalDateTime JVM = LocalDateTime.of(2026, 12, 7, 7, 15);
     private static final String V06 = "2026-12-06 23:46 UTC";
 
-    private static final Set<Code> REMPLACABLES = EnumSet.of(Code.ARRET_SERVICE, Code.MEMOIRE_PROBABLE,
-            Code.BASE_SATUREE, Code.MARIADB_ARRETEE, Code.ARRET_FORCE, Code.POOL_SANS_MOT_DE_PASSE, Code.BASE_BLOQUEE,
-            Code.BASE_INJOIGNABLE);
+    /**
+     * Retour de Codex du 09/12 : seul l'arret force sans aucun indice est remplace. Un arret inattendu du service
+     * (7031/7034), une memoire a 90 % ou un defaut de la base restent des pannes, meme juste apres un deploiement.
+     */
+    private static final Set<Code> REMPLACABLES = EnumSet.of(Code.ARRET_FORCE);
 
     private static Indices caisse44() {
         Indices x = new Indices();
@@ -113,6 +115,22 @@ class CauseArretApresDeploiementTest {
         x.applicationDemarreeAvant = SIGNE.minusMinutes(5);
         x.rapportJvm = true;
         assertEquals(Code.PLANTAGE_JVM, CauseArret.diagnostiquer(x).code);
+        x = caisse44();
+        x.jvmDemarreeAvant = JVM;
+        x.applicationDemarreeAvant = SIGNE.minusMinutes(5);
+        x.windows.add(
+                new EvenementWindows(7031, "Service Control Manager", SIGNE.plusMinutes(1), "Payara Server domain1"));
+        assertEquals(Code.ARRET_SERVICE, CauseArret.diagnostiquer(x).code, "service arrete de facon inattendue");
+        x = caisse44();
+        x.jvmDemarreeAvant = JVM;
+        x.applicationDemarreeAvant = SIGNE.minusMinutes(5);
+        x.memoirePct = 92;
+        assertEquals(Code.MEMOIRE_PROBABLE, CauseArret.diagnostiquer(x).code, "memoire a 92 %");
+        x = caisse44();
+        x.jvmDemarreeAvant = JVM;
+        x.applicationDemarreeAvant = SIGNE.minusMinutes(5);
+        x.extraitLog = "Too many connections";
+        assertEquals(Code.BASE_SATUREE, CauseArret.diagnostiquer(x).code, "base saturee");
     }
 
     /**
