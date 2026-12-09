@@ -128,3 +128,55 @@ Sur un serveur de pharmacie, avec une seule base, l'effet dépend de la mémoire
 - Si la lenteur dépasse quelques secondes : le verrou pris sur la vente et sur les lignes de stock. Une annulation
   attend la fin d'une vente en cours sur les mêmes produits, et inversement. La route d'annulation attend jusqu'à
   240 s côté écran. Une mesure sous charge (plusieurs caisses en même temps) le dirait.
+
+## 5. Suite donnée : migration V8.4.6 (09/12)
+
+`V8.4.6__preenregistrement_index_en_double.sql` retire les trois copies de `t_preenregistrement` :
+`t_preenregistrement_dtUPDATE`, `t_preenregistrement_lgREGLEMENT_ID` et l'index unique `lg_PREENREGISTREMENT_ID`.
+
+**Ce qui est gardé** : `idx_preenregistrement_dt_updated` (déclaré par l'entité), `lg_REGLEMENT_ID` (clé étrangère
+`t_preenregistrement_fk5`) et la clé primaire.
+
+**Garde-fous** : un index n'est retiré que si un autre index en est la copie exacte dans la base :
+- mêmes colonnes, dans le même ordre ;
+- même préfixe, même sens, même type (BTREE) ;
+- au moins aussi unique que l'index retiré.
+
+Les retraits passent dans un seul `ALTER` : un seul verrou, et tout ou rien. Durée : 40 à 53 ms sur la copie locale.
+Aucun de ces noms n'apparaît dans une requête (`FORCE INDEX`), ni dans l'entité, ni dans les autres migrations.
+
+**Test** : `src/test/e2e/perf/test-index-double-preenregistrement-0912.js`. La migration est jouée sur des copies de
+structure, puis contrôlée sur la base réelle après déploiement.
+- Cas couverts : bilan exact des index, rejeu, copie absente, table sans clé primaire, unique doublé par un non
+  unique, préfixe différent, index visé unique, copie FULLTEXT, base réelle.
+- Ce qui a échoué avant correction :
+  - le cas « base réelle » sur l'ancien code ;
+  - les cas « index visé unique » et « copie FULLTEXT » sur la première version de la migration.
+
+**Non-régression** : sept tests passent par l'écran après déploiement sur domain10. Ils couvrent l'annulation et son
+journal, l'annulation d'un kit, l'annulation d'un ticket monnaie, le bilan d'une vente au comptant, le paiement
+mixte, le classement des annulations par caissière et le rapprochement du ticket.
+
+**Mesure** (même script, avant et après, sous le verrou global) :
+
+| Annulation | Avant | Après |
+|---|---|---|
+| 1 ligne (médiane de 10) | 462 ms | 452 ms |
+| 40 lignes (2e et 3e essais) | 1 547 à 1 554 ms | 1 428 à 1 480 ms |
+
+Le gain est modeste, environ 5 à 8 % sur les grosses ventes. Le levier principal reste la mémoire tampon du serveur
+(piste 1).
+
+**Contre-vérification Codex** (relecture seule ; test non rejoué, car son bac à sable est en lecture seule) :
+- **Unicité non comparée sur les deux premiers index** : confirmée par un test qui échouait ; corrigée.
+- **Type, sens et statut « ignoré » absents de la signature**
+  - Le type est confirmé : une copie FULLTEXT faisait échouer la migration. Le type et le sens sont maintenant
+    comparés.
+  - Le statut « ignoré » est écarté : aucune migration n'en crée, et lire cette colonne casserait la migration sur
+    un MariaDB antérieur à 10.6.
+- **Trois `ALTER`, donc trois prises de verrou, et un échec partiel possible** : regroupés en un seul `ALTER`.
+- **Réplication d'un schéma divergent** : non corrigé. Le journal binaire est coupé sur le poste, et ce risque vaut
+  pour toutes les migrations conditionnelles déjà livrées (V8.0.1 comprise). Reste à vérifier : la topologie des
+  serveurs des pharmacies.
+- **Base d'essai au nom fixe supprimée sans contrôle** : le test s'arrête maintenant si elle existe déjà, et ne
+  supprime que celle qu'il a créée.
