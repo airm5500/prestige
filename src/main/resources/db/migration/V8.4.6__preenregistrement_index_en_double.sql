@@ -10,62 +10,66 @@
 --                                                                   etrangere t_preenregistrement_fk5 ;
 --   lg_PREENREGISTREMENT_ID unique      (lg_PREENREGISTREMENT_ID) : copie de la cle primaire.
 --
--- Chaque index n'est retire que si, dans CETTE base, un autre index porte exactement les memes colonnes (et, pour
--- l'index unique, que cet autre index est unique lui aussi) : sinon il reste. Aucun index retire n'est nomme dans une
--- requete (FORCE INDEX / USE INDEX). Aucun changement de requete ni de resultat : l'optimiseur prend la copie
--- restante, identique. Retrait sur place, sans copie de la table. Rejouable.
+-- Chaque index n'est retire que si, dans CETTE base, un autre index en est la copie exacte : memes colonnes, dans le
+-- meme ordre, meme prefixe, meme sens, meme type (BTREE), et unique si l'index retire l'est. Sinon il reste. Aucun
+-- index retire n'est nomme dans une requete (FORCE INDEX / USE INDEX). Aucun changement de requete ni de resultat :
+-- l'optimiseur prend la copie restante, identique.
+-- Les retraits passent dans UN SEUL ALTER : une seule prise de verrou de la table, et tout ou rien. Retrait sur place,
+-- sans copie de la table (53 ms sur la copie locale). Rejouable.
 -- =====================================================================
 
+-- Pour chaque index vise : @sig = unicite (0 = unique) | type | colonnes:prefixe:sens ; @copie = nombre d'autres index
+-- de meme type, aux memes colonnes, et au moins aussi uniques.
+
 -- 1. t_preenregistrement_dtUPDATE
-SET @cols := (SELECT GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, '') ORDER BY SEQ_IN_INDEX)
-              FROM information_schema.STATISTICS
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement'
-                AND INDEX_NAME = 't_preenregistrement_dtUPDATE');
-SET @couvert := (SELECT COUNT(*) FROM (
-                    SELECT INDEX_NAME FROM information_schema.STATISTICS
-                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement'
-                      AND INDEX_NAME <> 't_preenregistrement_dtUPDATE'
-                    GROUP BY INDEX_NAME
-                    HAVING GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, '') ORDER BY SEQ_IN_INDEX) = @cols) x);
-SET @sql := IF(@cols IS NOT NULL AND @couvert > 0,
-    'ALTER TABLE t_preenregistrement DROP INDEX t_preenregistrement_dtUPDATE',
-    'SELECT ''t_preenregistrement_dtUPDATE garde (absent, ou sans copie)''');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
+SET @sig := (SELECT CONCAT(MIN(NON_UNIQUE), '|', MIN(INDEX_TYPE), '|',
+                      GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, ''), ':', IFNULL(COLLATION, '') ORDER BY SEQ_IN_INDEX))
+             FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement' AND INDEX_NAME = 't_preenregistrement_dtUPDATE');
+SET @copie := (SELECT COUNT(*) FROM (
+                  SELECT INDEX_NAME FROM information_schema.STATISTICS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement' AND INDEX_NAME <> 't_preenregistrement_dtUPDATE'
+                  GROUP BY INDEX_NAME
+                  HAVING MIN(INDEX_TYPE) = SUBSTRING_INDEX(SUBSTRING_INDEX(@sig, '|', 2), '|', -1)
+                     AND MIN(NON_UNIQUE) <= CAST(SUBSTRING_INDEX(@sig, '|', 1) AS UNSIGNED)
+                     AND GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, ''), ':', IFNULL(COLLATION, '')
+                                      ORDER BY SEQ_IN_INDEX) = SUBSTRING_INDEX(@sig, '|', -1)) x);
+SET @d1 := IF(@sig IS NOT NULL AND @sig LIKE '%|BTREE|%' AND @copie > 0, 'DROP INDEX t_preenregistrement_dtUPDATE', NULL);
 
 -- 2. t_preenregistrement_lgREGLEMENT_ID
-SET @cols := (SELECT GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, '') ORDER BY SEQ_IN_INDEX)
-              FROM information_schema.STATISTICS
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement'
-                AND INDEX_NAME = 't_preenregistrement_lgREGLEMENT_ID');
-SET @couvert := (SELECT COUNT(*) FROM (
-                    SELECT INDEX_NAME FROM information_schema.STATISTICS
-                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement'
-                      AND INDEX_NAME <> 't_preenregistrement_lgREGLEMENT_ID'
-                    GROUP BY INDEX_NAME
-                    HAVING GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, '') ORDER BY SEQ_IN_INDEX) = @cols) x);
-SET @sql := IF(@cols IS NOT NULL AND @couvert > 0,
-    'ALTER TABLE t_preenregistrement DROP INDEX t_preenregistrement_lgREGLEMENT_ID',
-    'SELECT ''t_preenregistrement_lgREGLEMENT_ID garde (absent, ou sans copie)''');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
+SET @sig := (SELECT CONCAT(MIN(NON_UNIQUE), '|', MIN(INDEX_TYPE), '|',
+                      GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, ''), ':', IFNULL(COLLATION, '') ORDER BY SEQ_IN_INDEX))
+             FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement' AND INDEX_NAME = 't_preenregistrement_lgREGLEMENT_ID');
+SET @copie := (SELECT COUNT(*) FROM (
+                  SELECT INDEX_NAME FROM information_schema.STATISTICS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement' AND INDEX_NAME <> 't_preenregistrement_lgREGLEMENT_ID'
+                  GROUP BY INDEX_NAME
+                  HAVING MIN(INDEX_TYPE) = SUBSTRING_INDEX(SUBSTRING_INDEX(@sig, '|', 2), '|', -1)
+                     AND MIN(NON_UNIQUE) <= CAST(SUBSTRING_INDEX(@sig, '|', 1) AS UNSIGNED)
+                     AND GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, ''), ':', IFNULL(COLLATION, '')
+                                      ORDER BY SEQ_IN_INDEX) = SUBSTRING_INDEX(@sig, '|', -1)) x);
+SET @d2 := IF(@sig IS NOT NULL AND @sig LIKE '%|BTREE|%' AND @copie > 0, 'DROP INDEX t_preenregistrement_lgREGLEMENT_ID', NULL);
 
--- 3. lg_PREENREGISTREMENT_ID (unique) : retire seulement si un autre index UNIQUE (la cle primaire) a les memes colonnes
-SET @cols := (SELECT GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, '') ORDER BY SEQ_IN_INDEX)
-              FROM information_schema.STATISTICS
-              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement'
-                AND INDEX_NAME = 'lg_PREENREGISTREMENT_ID');
-SET @couvert := (SELECT COUNT(*) FROM (
-                    SELECT INDEX_NAME FROM information_schema.STATISTICS
-                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement'
-                      AND INDEX_NAME <> 'lg_PREENREGISTREMENT_ID' AND NON_UNIQUE = 0
-                    GROUP BY INDEX_NAME
-                    HAVING GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, '') ORDER BY SEQ_IN_INDEX) = @cols) x);
-SET @sql := IF(@cols IS NOT NULL AND @couvert > 0,
-    'ALTER TABLE t_preenregistrement DROP INDEX lg_PREENREGISTREMENT_ID',
-    'SELECT ''lg_PREENREGISTREMENT_ID garde (absent, ou sans index unique identique)''');
+-- 3. lg_PREENREGISTREMENT_ID (unique) : la copie doit etre unique elle aussi (la cle primaire)
+SET @sig := (SELECT CONCAT(MIN(NON_UNIQUE), '|', MIN(INDEX_TYPE), '|',
+                      GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, ''), ':', IFNULL(COLLATION, '') ORDER BY SEQ_IN_INDEX))
+             FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement' AND INDEX_NAME = 'lg_PREENREGISTREMENT_ID');
+SET @copie := (SELECT COUNT(*) FROM (
+                  SELECT INDEX_NAME FROM information_schema.STATISTICS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_preenregistrement' AND INDEX_NAME <> 'lg_PREENREGISTREMENT_ID'
+                  GROUP BY INDEX_NAME
+                  HAVING MIN(INDEX_TYPE) = SUBSTRING_INDEX(SUBSTRING_INDEX(@sig, '|', 2), '|', -1)
+                     AND MIN(NON_UNIQUE) <= CAST(SUBSTRING_INDEX(@sig, '|', 1) AS UNSIGNED)
+                     AND GROUP_CONCAT(COLUMN_NAME, ':', IFNULL(SUB_PART, ''), ':', IFNULL(COLLATION, '')
+                                      ORDER BY SEQ_IN_INDEX) = SUBSTRING_INDEX(@sig, '|', -1)) x);
+SET @d3 := IF(@sig IS NOT NULL AND @sig LIKE '%|BTREE|%' AND @copie > 0, 'DROP INDEX lg_PREENREGISTREMENT_ID', NULL);
+
+SET @drops := CONCAT_WS(', ', @d1, @d2, @d3);
+SET @sql := IF(@drops <> '',
+    CONCAT('ALTER TABLE t_preenregistrement ', @drops),
+    'SELECT ''aucun index en double a retirer''');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;

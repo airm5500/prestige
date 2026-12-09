@@ -6,12 +6,16 @@
  * dans une base d'essai creee puis supprimee par le test (aucune ligne de vente copiee). Cas couverts :
  *   1. structure de la base : les trois copies partent, tout le reste demeure (bilan exact des index) ;
  *   2. rejouee une seconde fois : rien ne bouge ;
- *   3. une seule des deux (lg_REGLEMENT_ID seul, cle etrangere posee) : il reste, la cle etrangere aussi ;
+ *   3. index vise seul sur lg_REGLEMENT_ID (lg_REGLEMENT_ID retire avant) : garde, la cle etrangere aussi ;
  *   4. sans cle primaire : l'index unique lg_PREENREGISTREMENT_ID reste (c'est lui qui garantit l'unicite) ;
  *   5. index unique double d'un index NON unique : garde ;
  *   6. copie sur un prefixe (SUB_PART) differente : gardee ;
- *   7. base reelle (laborex_v1_db), apres deploiement : plus aucun index en double sur la table.
- * Le cas 7 echoue sur l'ancien code (trois paires en double).
+ *   7. base reelle (laborex_v1_db), apres deploiement : plus aucun index en double sur la table ;
+ *   8. index vise unique dont la copie ne l'est pas : garde ;
+ *   9. copie d'un autre type (FULLTEXT) : l'index vise reste, la migration passe, la cle etrangere aussi.
+ * Le cas 7 echoue sur l'ancien code (trois paires en double) ; les cas 8 et 9 echouaient sur la premiere version de
+ * la migration (contre-verification Codex du 09/12).
+ * La base d'essai n'est creee que si elle n'existe pas, et n'est supprimee que par l'execution qui l'a creee.
  *
  * Usage : node src/test/e2e/perf/test-index-double-preenregistrement-0912.js
  */
@@ -53,8 +57,16 @@ function fkReglement() {
       AND REFERENCED_TABLE_NAME = 't_reglement'`));
 }
 // Table d'essai : structure de la base reelle (index compris), aucune ligne ; cle etrangere vers t_reglement.
+let creee = false;
 function preparer() {
-  sql(BASE, `DROP DATABASE IF EXISTS ${ESSAI}; CREATE DATABASE ${ESSAI}`);
+  if (!creee) {
+    // Base d'essai propre au test : si elle existe deja (autre execution en cours, ou base etrangere), on s'arrete.
+    if (sql(BASE, `SHOW DATABASES LIKE '${ESSAI}'`)) throw new Error(`${ESSAI} existe deja : test arrete, rien supprime`);
+    sql(BASE, `CREATE DATABASE ${ESSAI}`);
+    creee = true;
+  } else {
+    sql(ESSAI, 'DROP TABLE IF EXISTS t_preenregistrement, t_reglement');
+  }
   sql(ESSAI, `CREATE TABLE t_reglement LIKE ${BASE}.t_reglement;
       CREATE TABLE t_preenregistrement LIKE ${BASE}.t_preenregistrement;
       ALTER TABLE t_preenregistrement ADD CONSTRAINT zz_fk_reglement FOREIGN KEY (lg_REGLEMENT_ID)
@@ -126,8 +138,26 @@ try {
   sql(ESSAI, `ALTER TABLE t_preenregistrement DROP INDEX lg_REGLEMENT_ID, ADD INDEX lg_REGLEMENT_ID (lg_REGLEMENT_ID(10))`);
   jouerMigration();
   verifier(index(ESSAI).has('t_preenregistrement_lgREGLEMENT_ID'), '6. copie sur un prefixe different : gardee');
+
+  // --- 8. Index vise UNIQUE, sa copie non unique : garde (l'unicite ne repose que sur lui)
+  preparer();
+  sql(ESSAI, `ALTER TABLE t_preenregistrement DROP INDEX t_preenregistrement_lgREGLEMENT_ID,
+      ADD UNIQUE INDEX t_preenregistrement_lgREGLEMENT_ID (lg_REGLEMENT_ID)`);
+  jouerMigration();
+  const m8 = index(ESSAI);
+  verifier(m8.has('t_preenregistrement_lgREGLEMENT_ID') && m8.get('t_preenregistrement_lgREGLEMENT_ID').unique,
+    '8. index vise unique, copie non unique : garde');
+
+  // --- 9. Copie d'un autre type (FULLTEXT) : pas une copie, l'index vise reste et la migration passe
+  preparer();
+  sql(ESSAI, 'ALTER TABLE t_preenregistrement DROP INDEX lg_REGLEMENT_ID, ADD FULLTEXT INDEX lg_REGLEMENT_ID (lg_REGLEMENT_ID)');
+  let passe9 = true;
+  try { jouerMigration(); } catch (e) { passe9 = false; }
+  verifier(passe9, '9. copie FULLTEXT : la migration passe');
+  verifier(index(ESSAI).has('t_preenregistrement_lgREGLEMENT_ID'), '9. copie FULLTEXT : index vise garde');
+  verifier(fkReglement() === 1, '9. cle etrangere intacte');
 } finally {
-  sql(BASE, `DROP DATABASE IF EXISTS ${ESSAI}`);
+  if (creee) sql(BASE, `DROP DATABASE IF EXISTS ${ESSAI}`);
 }
 
 // --- 7. Base reelle, apres deploiement (Flyway) : plus aucun double, migration passee
