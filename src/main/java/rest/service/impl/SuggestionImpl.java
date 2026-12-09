@@ -8,6 +8,7 @@ package rest.service.impl;
 import commonTasks.dto.ArticleDTO;
 import commonTasks.dto.VenteDetailsDTO;
 import dal.*;
+import dal.enumeration.TypeLog;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
@@ -73,6 +74,8 @@ public class SuggestionImpl implements SuggestionService {
     private ProductStateService productStateService;
     @EJB
     private SessionHelperService sessionHelperService;
+    @EJB
+    private rest.service.LogService logService;
 
     public EntityManager getEmg() {
         return em;
@@ -1088,8 +1091,22 @@ public class SuggestionImpl implements SuggestionService {
      * Appele dans la transaction de la suppression : si l'une echoue, l'autre est annulee.
      */
     private void journaliserRetrait(List<String> itemIds, String motif, String userId, String reliquatId) {
+        journaliserRetrait(itemIds, motif, userId, reliquatId, true);
+    }
+
+    /**
+     * @param journal
+     *            09/12 (produits sous seuil non suggeres, point 3) : ecrit aussi le retrait dans le journal
+     *            (t_event_log, une ligne par suggestion touchee : qui, quand, quels produits). false pour un appelant
+     *            qui ecrit deja sa propre ligne de journal (suppression d'une suggestion entiere).
+     */
+    private void journaliserRetrait(List<String> itemIds, String motif, String userId, String reliquatId,
+            boolean journal) {
         if (CollectionUtils.isEmpty(itemIds)) {
             return;
+        }
+        if (journal) {
+            journaliserRetraitAuJournal(itemIds, motif, userId);
         }
         getEmg().createNativeQuery("INSERT INTO t_suggestion_ligne_retiree (lg_ID, lg_SUGGESTION_ORDER_ID,"
                 + " lg_FAMILLE_ID, int_NUMBER, int_PAF_DETAIL, int_PRICE_DETAIL, str_MOTIF, lg_USER_ID,"
@@ -2163,9 +2180,161 @@ public class SuggestionImpl implements SuggestionService {
                     + " WHERE d.lg_SUGGESTION_ORDER_ID = :id")
                     .setParameter("motif", rest.service.suggestion.SousSeuilADecider.MOTIF_SUGGESTION_SUPPRIMEE)
                     .setParameter("user", utilisateurCourant()).setParameter("id", suggestionId).executeUpdate();
+            // 09/12 (produits sous seuil non suggeres, point 3) : la suppression laisse une trace dans le journal,
+            // ecrite avant la suppression pour lire encore les produits
+            journaliserSuppression(suggestionOrder);
             em.remove(suggestionOrder);
         }
 
+    }
+
+    /**
+     * 09/12 (point 3) : retrait de produits d'une suggestion (0 + Entree, corbeille de la ligne, nettoyage, equivalence
+     * DCI) ecrit dans le journal, une ligne par suggestion : utilisateur, reference, grossiste, statut, motif et
+     * produits. Lu par l'ecran « Fichier Journal ». Un incident ici ne doit pas empecher le retrait : il est journalise
+     * en avertissement.
+     */
+    private void journaliserRetraitAuJournal(List<String> itemIds, String motif, String userId) {
+        try {
+            TUser user = userId == null ? null : em.find(TUser.class, userId);
+            if (user == null) {
+                user = sessionHelperService.getCurrentUser();
+            }
+            if (user == null) {
+                LOG.log(Level.WARNING, "Retrait de {0} ligne(s) de suggestion sans utilisateur : non journalise",
+                        itemIds.size());
+                return;
+            }
+            @SuppressWarnings("unchecked")
+            List<Object[]> lignes = em
+                    .createNativeQuery("SELECT o.str_REF, o.str_STATUT, g.str_LIBELLE, f.int_CIP,"
+                            + " f.str_NAME, COALESCE(d.int_NUMBER, 0) FROM t_suggestion_order_details d"
+                            + " JOIN t_suggestion_order o ON o.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
+                            + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID"
+                            + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID"
+                            + " WHERE d.lg_SUGGESTION_ORDER_DETAILS_ID IN (:ids) ORDER BY o.str_REF, f.str_NAME")
+                    .setParameter("ids", itemIds).getResultList();
+            Map<String, List<Object[]>> parSuggestion = new LinkedHashMap<>();
+            for (Object[] l : lignes) {
+                parSuggestion.computeIfAbsent(String.valueOf(l[0]), k -> new ArrayList<>()).add(l);
+            }
+            for (Map.Entry<String, List<Object[]>> e : parSuggestion.entrySet()) {
+                Object[] premiere = e.getValue().get(0);
+                List<String> produits = e.getValue().stream()
+                        .map(l -> StringUtils.defaultString((String) l[3]) + " "
+                                + StringUtils.defaultString((String) l[4]) + " x" + ((Number) l[5]).intValue())
+                        .collect(Collectors.toList());
+                logService.journaliser(user, e.getKey(), descriptionRetrait(e.getKey(), (String) premiere[2],
+                        (String) premiere[1], motif, user, produits), TypeLog.SUGGESTION, new TSuggestionOrder(), null);
+            }
+        } catch (RuntimeException ex) {
+            LOG.log(Level.WARNING, "Retrait de lignes de suggestion non journalise", ex);
+        }
+    }
+
+    static String descriptionRetrait(String ref, String grossiste, String statut, String motif, TUser user,
+            List<String> produits) {
+        StringBuilder sb = new StringBuilder("Retrait de ").append(produits.size())
+                .append(produits.size() > 1 ? " produits" : " produit").append(" de la suggestion ").append(ref)
+                .append(" (");
+        if (grossiste != null) {
+            sb.append(grossiste).append(", ");
+        }
+        sb.append("statut ").append(statut).append(", motif ").append(libelleMotif(motif)).append(") par ")
+                .append(StringUtils.defaultString(user.getStrFIRSTNAME())).append(' ')
+                .append(StringUtils.defaultString(user.getStrLASTNAME())).append(" : ");
+        return ajouterProduits(sb, produits);
+    }
+
+    private static String libelleMotif(String motif) {
+        if (MOTIF_SUPPRESSION_USER.equals(motif)) {
+            return "retire par l'utilisateur";
+        }
+        if (MOTIF_SUPPRESSION_EQUIVALENCE_DCI.equals(motif)) {
+            return "equivalence DCI";
+        }
+        return StringUtils.defaultString(motif);
+    }
+
+    /** Ajoute les produits « CIP NOM xQTE » separes par « ; », coupes a LONGUEUR_TRACE_SUPPRESSION. */
+    private static String ajouterProduits(StringBuilder sb, List<String> produits) {
+        int ecrits = 0;
+        for (String morceau : produits) {
+            String reste = " ... et " + (produits.size() - ecrits) + " autres produits";
+            if (sb.length() + morceau.length() + 3 + reste.length() > LONGUEUR_TRACE_SUPPRESSION) {
+                sb.append(reste);
+                return sb.toString();
+            }
+            if (ecrits > 0) {
+                sb.append(" ; ");
+            }
+            sb.append(morceau);
+            ecrits++;
+        }
+        return sb.toString();
+    }
+
+    /** Longueur gardee pour la description du journal (colonne de 2000, la reference y est ajoutee). */
+    private static final int LONGUEUR_TRACE_SUPPRESSION = 1800;
+
+    private void journaliserSuppression(TSuggestionOrder suggestionOrder) {
+        TUser user = sessionHelperService.getCurrentUser();
+        if (user == null) {
+            LOG.log(Level.WARNING, "Suppression de la suggestion {0} sans utilisateur de session : non journalisee",
+                    suggestionOrder.getStrREF());
+            return;
+        }
+        logService.journaliser(user, suggestionOrder.getStrREF(), descriptionSuppression(suggestionOrder, user),
+                TypeLog.SUGGESTION, suggestionOrder, null);
+    }
+
+    static String descriptionSuppression(TSuggestionOrder suggestionOrder, TUser user) {
+        List<TSuggestionOrderDetails> lignes = suggestionOrder.getTSuggestionOrderDetailsCollection() == null
+                ? Collections.emptyList() : new ArrayList<>(suggestionOrder.getTSuggestionOrderDetailsCollection());
+        StringBuilder sb = new StringBuilder("Suppression de la suggestion ").append(suggestionOrder.getStrREF());
+        sb.append(" (");
+        if (suggestionOrder.getLgGROSSISTEID() != null) {
+            sb.append(suggestionOrder.getLgGROSSISTEID().getStrLIBELLE()).append(", ");
+        }
+        sb.append("statut ").append(suggestionOrder.getStrSTATUT()).append(", ").append(lignes.size())
+                .append(lignes.size() > 1 ? " produits)" : " produit)");
+        sb.append(" par ").append(StringUtils.defaultString(user.getStrFIRSTNAME())).append(' ')
+                .append(StringUtils.defaultString(user.getStrLASTNAME())).append(" : ");
+        List<String> produits = new ArrayList<>();
+        for (TSuggestionOrderDetails ligne : lignes) {
+            TFamille famille = ligne.getLgFAMILLEID();
+            produits.add((famille == null ? "?" : StringUtils.defaultString(famille.getIntCIP()) + " "
+                    + StringUtils.defaultString(famille.getStrNAME())) + " x" + ligne.getIntNUMBER());
+        }
+        return ajouterProduits(sb, produits);
+    }
+
+    @Override
+    public int recalculerProduits(Collection<String> famillesIds, TEmplacement emplacement) {
+        if (famillesIds == null || famillesIds.isEmpty() || emplacement == null) {
+            return 0;
+        }
+        int suggeres = 0;
+        for (String id : famillesIds) {
+            try {
+                TFamille famille = em.find(TFamille.class, id);
+                if (famille == null) {
+                    continue;
+                }
+                proccessSuggetion(famille, emplacement);
+                Number n = (Number) em
+                        .createNativeQuery("SELECT COUNT(*) FROM t_suggestion_order_details d"
+                                + " JOIN t_suggestion_order o ON o.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
+                                + " WHERE d.lg_FAMILLE_ID = ?1 AND o.str_STATUT = 'auto'")
+                        .setParameter(1, id).getSingleResult();
+                if (n != null && n.intValue() > 0) {
+                    suggeres++;
+                }
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Recalcul de la suggestion du produit " + id, e);
+            }
+        }
+        return suggeres;
     }
 
     @Override
