@@ -29,8 +29,8 @@ const majLe = () => { const v = q('SELECT UNIX_TIMESTAMP(maj_le) * 1000 FROM hor
 
 /* planificateurs observes par leurs plaintes au server.log pendant une coupure (nom du journal Java, message) */
 const PLANIFICATEURS = [
-  ['veille de l\'horloge (HorlogeVeille, toutes les minutes)', /\[rest\.service\.impl\.HorlogeVeille\][\s\S]*veille de l'horloge/],
-  ['veille des ventes en saisie (VenteSaisieService, toutes les minutes)', /\[rest\.service\.impl\.VenteSaisieService\][\s\S]*veille des ventes en saisie/],
+  ['veille de l\'horloge (HorlogeVeille, toutes les minutes)', /\[(?:rest\.service\.impl\.HorlogeVeille|job\.MinuteurVeilleHorloge)\][\s\S]*veille de l'horloge/],
+  ['veille des ventes en saisie (VenteSaisieService, toutes les minutes)', /\[(?:rest\.service\.impl\.VenteSaisieService|job\.MinuteurVeilleVentesSaisie)\][\s\S]*veille des ventes en saisie/],
   ['indicatif du pays (PaysOfficineBootstrap, toutes les 5 min)', /\[job\.PaysOfficineBootstrap\][\s\S]*indicatif du pays/],
   ['sauvegarde automatique (SauvegardeScheduler, toutes les 5 min)', /\[job\.SauvegardeScheduler\][\s\S]*Sauvegarde automatique/],
   ['vidage PharmaML (PharmaMlVidageScheduler, NOT_SUPPORTED, toutes les 5 min)', /\[job\.PharmaMlVidageScheduler\][\s\S]*PharmaML : recuperation automatique/],
@@ -63,7 +63,11 @@ async function remettre() {
       D.asadmin('restart-domain', D.DOMAINE); /* reglage du pool change : redemarrage, jamais a chaud */
     }
   } catch (e) { console.log('REMISE DU POOL A FAIRE A LA MAIN : ' + e.message); }
-  if (RELAIS) { await RELAIS.arreter(); RELAIS = null; }
+  /* retour de Codex (point 8) : le relais reste ouvert tant que le pool n'est pas revenu sur son port d'origine */
+  let remis = false;
+  try { remis = D.lirePool()['property.portNumber'] === PORT; } catch (e) { /* domaine injoignable */ }
+  if (RELAIS && remis) { await RELAIS.arreter(); RELAIS = null; }
+  if (RELAIS) { console.log('RELAIS LAISSE OUVERT (port ' + RELAIS.port + ') : pool non remis sur ' + PORT + ', a remettre a la main'); }
 }
 
 (async () => {
@@ -86,10 +90,12 @@ async function remettre() {
     await D.attendre(COUPURE_MS);
     RELAIS.ouvrir();
     const tRetour1 = Date.now();
-    const p1 = plaintes(tCoupure1, tRetour1 + 30000);
-    console.log('INFO  plaintes pendant la coupure 1 : ' + p1.map(([n, c]) => n.split(' (')[0] + '=' + c).join(', '));
     /* 3. reprise */
     const m1 = await majApres(tRetour1, 240000);
+    /* retour de Codex (point 7) : journal relu apres l'attente, un message ecrit juste apres la reouverture compte */
+    await D.attendre(Math.max(0, tRetour1 + 30000 - Date.now()));
+    const p1 = plaintes(tCoupure1, tRetour1 + 30000);
+    console.log('INFO  plaintes pendant la coupure 1 : ' + p1.map(([n, c]) => n.split(' (')[0] + '=' + c).join(', '));
     ok('Retour de la base : la veille de l\'horloge reprend (maj_le réécrit en moins de 4 min)', !!m1, m1 ? Math.round((m1 - tRetour1) / 1000) + ' s' : 'maj_le ' + new Date(majLe()).toISOString());
     /* 4. coupure 2 : les planificateurs vivants se plaignent de nouveau */
     await D.attendre(30000);
@@ -98,6 +104,7 @@ async function remettre() {
     await D.attendre(COUPURE_MS);
     RELAIS.ouvrir();
     const tRetour2 = Date.now();
+    await D.attendre(30000);
     const p2 = plaintes(tCoupure2, tRetour2 + 30000);
     console.log('INFO  plaintes pendant la coupure 2 : ' + p2.map(([n, c]) => n.split(' (')[0] + '=' + c).join(', '));
     let observes = 0;

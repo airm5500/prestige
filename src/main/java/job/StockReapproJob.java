@@ -40,8 +40,17 @@ public class StockReapproJob {
     }
 
     private void execute() {
-        if (appConfig.isServerMode() && appConfig.isDefaultReapproMode()) {
-            stockReapproService.execute();
+        /*
+         * retour de Codex (09/12, point 10) : une exception qui sort de cette tache (base coupee) supprimait toutes les
+         * executions suivantes de l'executeur planifie, jusqu'au redemarrage
+         */
+        try {
+            if (appConfig.isServerMode() && appConfig.isDefaultReapproMode()) {
+                stockReapproService.execute();
+            }
+        } catch (Exception e) {
+            java.util.logging.Logger.getLogger(StockReapproJob.class.getName()).log(java.util.logging.Level.SEVERE,
+                    "reapprovisionnement automatique", e);
         }
     }
 

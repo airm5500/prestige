@@ -123,7 +123,16 @@ class MinuteursApresCoupureTest {
                 assertNull(m.getAnnotation(TransactionAttribute.class), c.getName() + "." + m.getName());
             }
             for (Method m : battements(c)) {
-                assertFalse(m.getAnnotation(Schedule.class).persistent(), c.getName() + "." + m.getName());
+                List<Schedule> l = new ArrayList<>();
+                if (m.getAnnotation(Schedule.class) != null) {
+                    l.add(m.getAnnotation(Schedule.class));
+                }
+                if (m.getAnnotation(javax.ejb.Schedules.class) != null) {
+                    l.addAll(Arrays.asList(m.getAnnotation(javax.ejb.Schedules.class).value()));
+                }
+                for (Schedule sc : l) {
+                    assertFalse(sc.persistent(), c.getName() + "." + m.getName());
+                }
             }
         }));
     }
@@ -158,67 +167,111 @@ class MinuteursApresCoupureTest {
         }));
     }
 
-    /** Le minuteur appelle bien le service, et un service en echec ne fait pas echouer le battement. */
+    /** Compteur propre a un minuteur ; peut faire echouer son service. */
+    private static final class Service {
+        final AtomicInteger appels = new AtomicInteger();
+        RuntimeException echec;
+
+        void appel() {
+            appels.incrementAndGet();
+            if (echec != null) {
+                throw echec;
+            }
+        }
+    }
+
+    /**
+     * Chaque minuteur appelle son service, une fois par battement ; un service en echec (transaction annulee, base
+     * injoignable, erreur quelconque) ne fait pas echouer le battement, et le battement suivant l'appelle de nouveau.
+     */
     @Test
     void minuteursAppellentLeServiceEtAvalentSonEchec() throws Exception {
-        AtomicInteger appels = new AtomicInteger();
-        boolean[] echouer = { false };
-        Runnable r = () -> {
-            appels.incrementAndGet();
-            if (echouer[0]) {
-                throw new javax.ejb.EJBTransactionRolledbackException("Client's transaction aborted");
-            }
-        };
+        Map<String, Service> services = new LinkedHashMap<>();
+        Map<String, Runnable> battements = new LinkedHashMap<>();
+        Service sh = new Service();
         MinuteurVeilleHorloge h = new MinuteurVeilleHorloge();
         poser(h, "horloge", new rest.service.impl.HorlogeVeille() {
             @Override
             public void veiller() {
-                r.run();
+                sh.appel();
             }
         });
+        services.put("horloge", sh);
+        battements.put("horloge", h::battement);
+        Service sv = new Service();
         MinuteurVeilleVentesSaisie v = new MinuteurVeilleVentesSaisie();
         poser(v, "ventes", new rest.service.impl.VenteSaisieService() {
             @Override
             public void veiller() {
-                r.run();
+                sv.appel();
             }
         });
+        services.put("ventes", sv);
+        battements.put("ventes", v::battement);
+        Service sp = new Service();
         MinuteurExpirationPaiementsMobile p = new MinuteurExpirationPaiementsMobile();
         poser(p, "paiements", new rest.service.paiements.PaiementsMobileService() {
             @Override
             public void expirer() {
-                r.run();
+                sp.appel();
             }
         });
+        services.put("paiements", sp);
+        battements.put("paiements", p::battement);
+        Service sc = new Service();
         MinuteurCalendrier c = new MinuteurCalendrier();
         poser(c, "calendrier", new JobCalendar() {
             @Override
             public void execute() {
-                r.run();
+                sc.appel();
             }
         });
+        services.put("calendrier", sc);
+        battements.put("calendrier", c::battement);
+        Service ss = new Service();
         MinuteurSurveillanceJobs s = new MinuteurSurveillanceJobs();
         poser(s, "surveillance", new SupportJobMonitor() {
             @Override
             public void verifier() {
-                r.run();
+                ss.appel();
             }
         });
-        Runnable tous = () -> {
-            h.battement();
-            v.battement();
-            p.battement();
-            c.battement();
-            s.battement();
-        };
-        tous.run();
-        assertEquals(5, appels.get(), "chaque minuteur appelle son service");
-        echouer[0] = true;
-        tous.run();
-        assertEquals(10, appels.get(), "service en echec : appele, l'echec reste dans le minuteur");
-        echouer[0] = false;
-        tous.run();
-        assertEquals(15, appels.get(), "battement suivant : appele de nouveau");
+        services.put("surveillance", ss);
+        battements.put("surveillance", s::battement);
+        RuntimeException[] echecs = { null,
+                new javax.ejb.EJBTransactionRolledbackException("Client's transaction aborted"),
+                new javax.persistence.PersistenceException("Unable to acquire JDBC Connection",
+                        new java.sql.SQLTransientConnectionException("Connection refused")),
+                new IllegalStateException("erreur quelconque"), null };
+        for (String nom : battements.keySet()) {
+            Service sv1 = services.get(nom);
+            for (int i = 0; i < echecs.length; i++) {
+                sv1.echec = echecs[i];
+                battements.get(nom).run();
+                assertEquals(i + 1, sv1.appels.get(), nom + " : un appel par battement (battement " + (i + 1) + ")");
+            }
+            for (Map.Entry<String, Service> autre : services.entrySet()) {
+                if (!autre.getKey().equals(nom) && autre.getValue().appels.get() % echecs.length != 0) {
+                    fail(nom + " a appele le service de " + autre.getKey());
+                }
+            }
+        }
+    }
+
+    /**
+     * Reapprovisionnement automatique (StockReapproJob, executeur planifie, retour de Codex du 09/12, point 10) : une
+     * exception qui sort de la tache supprime toutes les executions suivantes (ScheduledExecutorService). Services
+     * absents : rien ne doit sortir.
+     */
+    @Test
+    void reapprovisionnementNeLaissePasSortirUneException() throws Exception {
+        Method m = StockReapproJob.class.getDeclaredMethod("execute");
+        m.setAccessible(true);
+        try {
+            m.invoke(new StockReapproJob());
+        } catch (InvocationTargetException e) {
+            fail("StockReapproJob.execute laisse sortir " + e.getCause(), e.getCause());
+        }
     }
 
     private static void poser(Object cible, String champ, Object valeur) throws Exception {
