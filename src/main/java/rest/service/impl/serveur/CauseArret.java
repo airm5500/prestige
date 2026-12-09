@@ -256,6 +256,35 @@ public final class CauseArret {
     }
 
     /** Cause probable d'un arret brutal. */
+    private static final Pattern DUREE_JVM = Pattern.compile("elapsed time: ([0-9]+(?:\\.[0-9]+)?) seconds");
+
+    /** Duree de vie de la JVM notee dans un hs_err_pid (« elapsed time: N seconds »), ou null si absente. */
+    public static Double dureeDeVieJvm(String rapport) {
+        if (rapport == null) {
+            return null;
+        }
+        Matcher m = DUREE_JVM.matcher(rapport);
+        return m.find() ? Double.valueOf(m.group(1)) : null;
+    }
+
+    /**
+     * Support du 08/12 : un hs_err_pid n'est le rapport de la session tombee que s'il a ete ecrit apres le dernier
+     * signe de vie moins 5 min (regle d'avant) ET que la JVM qui l'a ecrit vivait deja a ce dernier signe de vie (date
+     * du rapport - duree de vie). Une relance ratee ensuite (manque de memoire de la machine) n'est plus rattachee.
+     * Sans duree lisible, la regle d'avant s'applique.
+     */
+    public static boolean rapportJvmDeLaSession(LocalDateTime modifie, String rapport, LocalDateTime dernierSigne) {
+        if (modifie == null || dernierSigne == null || modifie.isBefore(dernierSigne.minusMinutes(5))) {
+            return false;
+        }
+        Double vie = dureeDeVieJvm(rapport);
+        if (vie == null) {
+            return true;
+        }
+        LocalDateTime demarrage = modifie.minusNanos(Math.round(vie * 1_000_000_000d));
+        return !demarrage.isAfter(dernierSigne);
+    }
+
     public static Diagnostic diagnostiquer(Indices x) {
         Diagnostic r = new Diagnostic();
         String log = x.extraitLog == null ? "" : x.extraitLog;

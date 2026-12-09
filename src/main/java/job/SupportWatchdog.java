@@ -388,6 +388,47 @@ public class SupportWatchdog {
         return false;
     }
 
+    /**
+     * Un hs_err_pid*.log de l'un des dossiers est-il le rapport de la session tombee ?
+     * (CauseArret.rapportJvmDeLaSession)
+     */
+    static boolean rapportJvmDeLaSession(List<Path> dossiers, LocalDateTime dernierSigne) {
+        for (Path d : dossiers) {
+            if (d == null || !Files.isDirectory(d)) {
+                continue;
+            }
+            List<Path> rapports;
+            try (Stream<Path> flux = Files.list(d)) {
+                rapports = flux
+                        .filter(p -> p.getFileName().toString().startsWith("hs_err_pid")
+                                && p.getFileName().toString().endsWith(".log"))
+                        .collect(java.util.stream.Collectors.toList());
+            } catch (IOException e) {
+                LOG.log(Level.FINE, "recherche hs_err", e);
+                continue;
+            }
+            for (Path r : rapports) {
+                LocalDateTime modifie = LocalDateTime
+                        .ofInstant(java.time.Instant.ofEpochMilli(r.toFile().lastModified()), ZoneId.systemDefault());
+                if (modifie.isBefore(dernierSigne.minusMinutes(5))) {
+                    continue;
+                }
+                String contenu = null;
+                try {
+                    if (Files.size(r) <= 8L * 1024 * 1024) {
+                        contenu = new String(Files.readAllBytes(r), java.nio.charset.StandardCharsets.ISO_8859_1);
+                    }
+                } catch (IOException e) {
+                    LOG.log(Level.FINE, "lecture hs_err", e);
+                }
+                if (rest.service.impl.serveur.CauseArret.rapportJvmDeLaSession(modifie, contenu, dernierSigne)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private rest.service.impl.serveur.CauseArret.Diagnostic diagnostiquer(BoiteNoire.Instantane dernier) {
         rest.service.impl.serveur.CauseArret.Indices x = new rest.service.impl.serveur.CauseArret.Indices();
         x.dernierSigne = dernier.horodatage;
@@ -408,7 +449,11 @@ public class SupportWatchdog {
         dossiers.add(dossierLogs() == null ? null : dossierLogs().getParent());
         dossiers.add(Paths.get(System.getProperty("user.dir", ".")));
         dossiers.add(storageBase == null ? null : storageBase.resolve("dumps"));
-        x.rapportJvm = fichierRecent(dossiers, "hs_err_pid", ".log", dernier.horodatage.minusMinutes(5));
+        /*
+         * support du 08/12 : le hs_err d'une relance ratee (ecrit par une JVM demarree apres la session) n'est plus
+         * rattache a la session tombee
+         */
+        x.rapportJvm = rapportJvmDeLaSession(dossiers, dernier.horodatage);
         x.vidageMemoire = fichierRecent(dossiers, "java_pid", ".hprof", dernier.horodatage.minusMinutes(5));
         x.windows = rest.service.impl.serveur.MesureServeur.journalWindows(storageBase.resolve("watchdog"));
         dernierWindows = x.windows;
