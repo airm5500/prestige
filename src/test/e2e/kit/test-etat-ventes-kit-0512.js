@@ -85,9 +85,31 @@ async function paires(p) {
   const l = await p.evaluate(() => Ext.ComponentQuery.query('kitsmanager')[0].paires.getRange().map((r) => r.getData()));
   const m = {};
   for (const x of l) { m[[x.produit1Id, x.produit2Id].sort().join('|')] = x.tickets; }
-  return { m, n: l.length };
+  return { m, n: l.length, plancher: l.length ? Math.min(...l.map((x) => x.tickets)) : 0 };
 }
-const paire = (m, a, b) => m[[a.id, b.id].sort().join('|')] || 0;
+/* Base (09/12) : tickets communs d'UNE paire, du jour, emplacement 1, avec les regles de l'ecran (ventes closes, non
+ * annulees, hors depot et hors exclues ; deux produits d'un meme kit ne comptent pas). L'ecran rend au plus 100 paires :
+ * sur une base d'essai chargee par les campagnes du jour, les paires du test peuvent tomber hors de la liste. */
+function paireBase(a, b) {
+  return Number(q(`SELECT COUNT(DISTINCT p.lg_PREENREGISTREMENT_ID) FROM t_preenregistrement p
+    JOIN t_user up ON up.lg_USER_ID = p.lg_USER_ID
+    JOIN t_preenregistrement_detail a ON a.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID AND a.lg_FAMILLE_ID = '${a.id}'
+    JOIN t_preenregistrement_detail b ON b.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID AND b.lg_FAMILLE_ID = '${b.id}'
+    WHERE p.dt_UPDATED >= CURDATE() AND p.dt_UPDATED < CURDATE() + INTERVAL 1 DAY
+      AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0 AND p.int_PRICE > 0 AND p.lg_TYPE_VENTE_ID <> '5'
+      AND up.lg_EMPLACEMENT_ID = '1' AND p.imported = 0
+      AND p.lg_PREENREGISTREMENT_ID NOT IN (SELECT v.preenregistrement_id FROM vente_exclu v)
+      AND NOT EXISTS (SELECT 1 FROM kit_vente_ligne ka JOIN kit_vente_ligne kb ON kb.kit_vente_id = ka.kit_vente_id
+        AND kb.lg_PREENREGISTREMENT_DETAIL_ID = b.lg_PREENREGISTREMENT_DETAIL_ID
+        WHERE ka.lg_PREENREGISTREMENT_DETAIL_ID = a.lg_PREENREGISTREMENT_DETAIL_ID)`)) || 0;
+}
+/* Ecran = base pour une paire : presente, elle porte le compte de la base ; absente, la base est a 0, ou la liste est
+ * pleine (100) et la paire n'a pas plus de tickets que la derniere ligne affichee (tri par tickets decroissants). */
+function paireEcranConforme(pa, a, b, base) {
+  const cle = [a.id, b.id].sort().join('|');
+  if (cle in pa.m) return pa.m[cle] === base;
+  return base === 0 || (pa.n >= 100 && base <= pa.plancher);
+}
 
 /* base : une ligne de l'etat telle que l'ecran doit la montrer */
 const nomUser = (col) => `IFNULL((SELECT TRIM(CONCAT(IFNULL(u.str_FIRST_NAME, ''), ' ', IFNULL(u.str_LAST_NAME, ''))) FROM t_user u WHERE u.lg_USER_ID = kv.${col}), '')`;
@@ -137,6 +159,8 @@ const partsEcran = (parts) => parts.map((x) => [x.produitId, x.quantite, x.prixU
     /* « Achetés ensemble » avant les ventes */
     await ouvrirKits(p);
     const pa0 = await paires(p);
+    const COUPLES = [[P[0], P[1]], [P[1], P[2]], [P[0], P[2]]];
+    const base0 = COUPLES.map(([a, b]) => paireBase(a, b));
 
     /* ---------------- ventes a l'ecran ---------------- */
     const v1 = await V.vendre(p, [{ code: K1, kit: true }, { code: K1, kit: true }, { code: K2, kit: true }, { code: CIP[2] }]);
@@ -243,10 +267,16 @@ const partsEcran = (parts) => parts.map((x) => [x.produitId, x.quantite, x.prixU
 
     /* ---------------- « Achetés ensemble » apres ---------------- */
     const pa1 = await paires(p);
-    const delta = (a, b) => paire(pa1.m, a, b) - paire(pa0.m, a, b);
-    ok('E11. « Achetés ensemble » : P0-P1 +1 (V6 seule, le kit K1 ne compte pas), P1-P2 +0 (K2), P0-P2 +1 (V1, kits différents)',
-      delta(P[0], P[1]) === 1 && delta(P[1], P[2]) === 0 && delta(P[0], P[2]) === 1 && pa1.n < 100,
-      `P0-P1 ${delta(P[0], P[1])}, P1-P2 ${delta(P[1], P[2])}, P0-P2 ${delta(P[0], P[2])} (paires ${pa0.n} -> ${pa1.n})`);
+    /* 09/12 : le controle « moins de 100 paires » echouait sur une base chargee par les campagnes du jour (100 -> 100)
+     * alors que les ecarts etaient justes. Chaque paire du test est desormais comparee a la base, avant et apres. */
+    const base1 = COUPLES.map(([a, b]) => paireBase(a, b));
+    const ecarts = base1.map((x, i) => x - base0[i]);
+    const conformes = COUPLES.map(([a, b], i) => paireEcranConforme(pa0, a, b, base0[i]) && paireEcranConforme(pa1, a, b, base1[i]));
+    const vu = (pa, [a, b]) => { const c = [a.id, b.id].sort().join('|'); return c in pa.m ? pa.m[c] : '-'; };
+    ok('E11. « Achetés ensemble » : P0-P1 +1 (V6 seule, le kit K1 ne compte pas), P1-P2 +0 (K2), P0-P2 +1 (V1, kits différents) ; écran = base pour chaque paire',
+      ecarts[0] === 1 && ecarts[1] === 0 && ecarts[2] === 1 && conformes.every(Boolean),
+      `base ${base0.join('/')} -> ${base1.join('/')}, écran ${COUPLES.map((c) => vu(pa0, c)).join('/')} -> ${COUPLES.map((c) => vu(pa1, c)).join('/')}`
+      + ` (paires ${pa0.n} -> ${pa1.n}, plancher ${pa1.plancher}, conformes ${conformes.join('/')})`);
 
     /* ---------------- ergonomie : 118 kits ---------------- */
     exec(`INSERT INTO kit_vente (id, lg_PREENREGISTREMENT_ID, kit_id, nombre, montant, statut, ajoute_par, ajoute_le, vendu_par, vendu_le)
