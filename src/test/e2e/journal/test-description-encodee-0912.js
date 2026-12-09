@@ -65,6 +65,10 @@ const sql = (t) => t.replace(/'/g, "''");
         gras: racine.querySelectorAll('.x-grid-rowbody b').length, injecte: window.e2eInjecte === undefined ? 0 : 1,
         cellules: [...racine.querySelectorAll('.x-grid-cell')].map((x) => x.textContent.trim()).filter((x) => /ZZE2E/.test(x)), imagesCellules: racine.querySelectorAll('.x-grid-cell img').length,
         injecteU: window.e2eInjecteU === undefined ? 0 : 1, injecteA: window.e2eInjecteA === undefined ? 0 : 1,
+        /* par ligne : description en base, puis texte des colonnes ACTION (1re) et Opérateur (4e) */
+        parLigne: (() => { const cols = g.headerCt.getGridColumns(), de = (t) => [...racine.querySelectorAll('tr.x-grid-row td.x-grid-cell-' + cols.find((c) => c.text === t).getId())].map((x) => x.textContent.trim());
+          const a = de('ACTION'), o = de('Opérateur');
+          return g.getStore().getRange().map((r, i) => ({ desc: r.get('strDESCRIPTION'), action: a[i], operateur: o[i] })); })(),
         visible: corps.length > 0 && corps[0].getBoundingClientRect().height > 0 };
     });
     ok('Écran : les 3 lignes d\'essai, et elles seules, après « Rechercher » (1280 × 600)', vu.lignes === 3 && vu.textes.length === 3 && vu.visible, JSON.stringify(vu));
@@ -74,10 +78,11 @@ const sql = (t) => t.replace(/'/g, "''");
     ok('Rapprochement : texte affiché = texte en base, pour les 2 lignes',
       q("SELECT GROUP_CONCAT(str_DESCRIPTION ORDER BY lg_EVENT_LOG_ID SEPARATOR '||') FROM t_event_log WHERE lg_EVENT_LOG_ID IN ('" + MARQUE + "-1', '" + MARQUE + "-2')") === [PIEGE, SIMPLE].join('||')
       && [PIEGE, SIMPLE].every((t) => vu.textes.indexOf(t) >= 0));
-    ok('Colonne « Opérateur » : un nom avec balisage s’affiche mot pour mot, sans balise ni script', vu.cellules.indexOf(PRENOM + ' ' + NOM) >= 0 && vu.imagesCellules === 0 && vu.injecteU === 0,
-      JSON.stringify({ cellules: vu.cellules, images: vu.imagesCellules, injecte: vu.injecteU }));
-    ok('Ligne sans type : la colonne « ACTION » affiche son libellé mot pour mot, sans balise ni script', vu.cellules.indexOf(ACTION) >= 0 && vu.imagesCellules === 0 && vu.injecteA === 0,
-      JSON.stringify({ cellules: vu.cellules, images: vu.imagesCellules, injecte: vu.injecteA }));
+    ok('Colonne « Opérateur » : un nom avec balisage s’affiche mot pour mot, sans balise ni script', vu.parLigne.some((l) => l.desc === SIMPLE && l.operateur === PRENOM + ' ' + NOM) && vu.imagesCellules === 0 && vu.injecteU === 0,
+      JSON.stringify({ lignes: vu.parLigne, images: vu.imagesCellules, injecte: vu.injecteU }));
+    ok('Ligne sans type : la colonne « ACTION » affiche son libellé mot pour mot, sans balise ni script', vu.parLigne.some((l) => l.desc === 'ZZE2E ligne sans type' && l.action === ACTION) && vu.imagesCellules === 0 && vu.injecteA === 0,
+      JSON.stringify({ lignes: vu.parLigne, images: vu.imagesCellules, injecte: vu.injecteA }));
+    ok('Non-régression : une ligne typée garde le libellé de son type dans « ACTION »', vu.parLigne.filter((l) => l.action === 'Ajustement de produit').length === 2, JSON.stringify(vu.parLigne.map((l) => l.action)));
     /* liste des utilisateurs : ouverte au clic sur sa fleche */
     await p.evaluate(() => { Ext.getCmp('cmbousers').triggerEl.first().dom.setAttribute('data-e2e', 'flecheU'); });
     await p.click('[data-e2e=flecheU]');
@@ -86,7 +91,7 @@ const sql = (t) => t.replace(/'/g, "''");
     const listeU = await p.evaluate(() => { const d = Ext.getCmp('cmbousers').getPicker().getEl().dom;
       return { textes: [...d.querySelectorAll('.x-boundlist-item')].map((x) => x.textContent.trim()).filter((x) => /ZZE2E/.test(x)), nombre: d.querySelectorAll('.x-boundlist-item').length,
         images: d.querySelectorAll('img').length, injecte: window.e2eInjecteU === undefined ? 0 : 1 }; });
-    ok('Liste des utilisateurs : un nom avec balisage s’affiche mot pour mot, sans balise ni script', listeU.textes.length === 1 && listeU.textes[0].indexOf(PRENOM) >= 0 && listeU.images === 0 && listeU.injecte === 0,
+    ok('Liste des utilisateurs : un nom avec balisage s’affiche mot pour mot, sans balise ni script', listeU.textes.length === 1 && listeU.textes[0].replace(/\s+/g, ' ') === PRENOM + ' ' + NOM && listeU.images === 0 && listeU.injecte === 0,
       JSON.stringify(listeU));
     await p.keyboard.press('Escape');
     /* liste des postes : ouverte au clic sur sa fleche, comme l'utilisateur */

@@ -153,3 +153,11 @@ après la première).
     fermé ; contrôle final « ni ligne ni compte d'essai ne restent » ;
   - nettoyage par identifiants `E2E-ENC-` : propres à ce test, lancé seul sur son domaine. Non retenu.
 - Non-régression après la dernière correction : journal complet 18/18, export 10/10, hauteur 21/21.
+
+### Relecture Codex de l'état final de l'écran (09/12)
+
+Relecture de `logGrid.js` après les quatre commits (`1e5c1aa76`, `21ca67693`, `678f88737`, `7eea91d79`) : aucune
+régression de la colonne « ACTION » (tri, filtre par type, libellés accentués, export, alertes), aucun double encodage,
+aucun texte libre venu du serveur encore affiché sans encodage. Seule remarque, sur le test : colonnes contrôlées de
+façon trop lâche. Corrigé : chaque contrôle lit la cellule de sa colonne sur la ligne voulue, le nom de la liste des
+utilisateurs est comparé en entier, et un contrôle vérifie qu'une ligne typée garde le libellé de son type. Test 13/13.
