@@ -35,7 +35,9 @@ public final class HistoriqueFiche {
             TypeLog.AJOUT_DE_DETAIL_PRODUIT, TypeLog.MODIFICATION_FICHE_PRODUIT, TypeLog.DESACTIVATION_DE_PRODUIT,
             TypeLog.SUPPRESSION_DE_PRODUIT, TypeLog.ACTIVATION_DE_PRODUIT, TypeLog.MODIFICATION_PRIX_VENTE_PRODUIT,
             TypeLog.MODIFICATION_INFO_PRODUIT_COMMANDE, TypeLog.AJUSTEMENT_DE_PRODUIT, TypeLog.DECONDITIONNEMENT,
-            TypeLog.SAISIS_PERIMES, TypeLog.RETOUR_FOURNISSEUR, TypeLog.ORDONNANCIER_PRODUIT));
+            TypeLog.SAISIS_PERIMES, TypeLog.RETOUR_FOURNISSEUR, TypeLog.ORDONNANCIER_PRODUIT,
+            /* plan du 08/12, point 1 : cloture d'inventaire (JournalInventaireService) */
+            TypeLog.IVENTAIRE));
 
     /** Nombre de lignes rendues au plus. */
     public static final int MAXI = 500;
@@ -97,6 +99,8 @@ public final class HistoriqueFiche {
             return "Retour fournisseur";
         case ORDONNANCIER_PRODUIT:
             return "Ordonnancier / sensible";
+        case IVENTAIRE:
+            return "Inventaire";
         default:
             return t.getValue();
         }
@@ -170,7 +174,11 @@ public final class HistoriqueFiche {
             }
             a.put(new JSONObject().put("le", f.format(g.le)).put("action", action(g.type, g.description))
                     .put("auteur", StringUtils.trimToEmpty(g.auteur)).put("quoi", sansReference(g.description))
-                    .put("champs", champs).put("fiche", fiche(id, creeLe, fichesParCip, g)));
+                    .put("champs", champs).put("fiche", fiche(id, creeLe, fichesParCip, g))
+                    /*
+                     * plan du 08/12, point 1 : la description d'un inventaire (numero, ecart) s'affiche avec son champ
+                     */
+                    .put("avecQuoi", g.type == TypeLog.IVENTAIRE));
         }
         return a;
     }

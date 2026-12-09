@@ -139,7 +139,13 @@ class HistoriqueFichePeriodeExportCoherenceTest {
                             ecran.get(k)[2]);
                     JSONArray ch = o.getJSONArray("champs");
                     if (ch.length() > 0) {
-                        assertEquals(ch.length(), ecran.get(k)[3].split(" ; ").length, "un champ par segment");
+                        /* plan du 08/12, point 1 : un inventaire ecrit d'abord sa description, puis ses champs */
+                        boolean avecQuoi = o.optBoolean("avecQuoi");
+                        assertEquals(ch.length() + (avecQuoi ? 1 : 0), ecran.get(k)[3].split(" ; ").length,
+                                "un champ par segment");
+                        if (avecQuoi) {
+                            assertTrue(ecran.get(k)[3].startsWith(o.getString("quoi") + " ; "), "description en tete");
+                        }
                     }
                 }
                 byte[] pdf = HistoriqueFicheExport.pdf(res, "OFFICINE", "Titre", "Periode", "Moi");

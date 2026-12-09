@@ -148,6 +148,9 @@ public class CommandeServiceImpl implements CommandeService {
     private rest.service.WhatsAppService whatsAppService;
     @EJB
     private SessionHelperService sessionHelperService;
+    /* plan du 08/12, point 1 : inventaire cloture dans l'historique des fiches, ecrit en differe */
+    @EJB
+    private rest.service.impl.journal.JournalInventaireService journalInventaireService;
     @EJB
     private ReportExcelExportService reportExcelExportService;
 
@@ -1239,6 +1242,13 @@ public class CommandeServiceImpl implements CommandeService {
             transactionOuverte = false;
             suivi.etapeFinie(1);
             suivi.terminer(true);
+            // Plan du 08/12, point 1 : l'historique des fiches est ecrit apres la cloture validee, a part : la
+            // cloture n'en est ni ralentie ni annulee.
+            try {
+                journalInventaireService.journaliserApresCloture(inventaireId, userId, user.getStrLOGIN());
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "historique des fiches de l'inventaire " + inventaireId, e);
+            }
             json.put("success", true).put("msg", "Inventaire cloturé; " + count + " Article(s) mis à jour");
             long lignesRetenues = entier(chiffres[0]), lignesEnEcart = entier(chiffres[1]);
             // Retour du 13/09 : le recapitulatif annonce la PART des articles en ecart, pas les unites ajoutees
