@@ -52,17 +52,26 @@ public final class PostesReglages {
         public int processeurs, pool, filsHttp, aAjuster, critiques;
         /** Reglages de Payara du poste, en JSON (cle, libelle, actuel, conseille, niveau). */
         public String reglages = "[]";
+        /**
+         * Demande du 09/12, point 4 : dicisms.properties lu par ce Payara (vide si inconnu : ancienne version),
+         * empreinte de la machine (vide si inconnue) et premiere apparition de la ligne (null si inconnue).
+         */
+        public String fichier = "", machine = "";
+        public LocalDateTime premierReleve;
+        /** Nouveau nom de la machine, si cette ligne est celle d'un ancien nom ({@link #renommes}) ; vide sinon. */
+        public String renommeEn = "";
 
         public JSONObject json() {
             return json(LocalDateTime.now());
         }
 
         public JSONObject json(LocalDateTime maintenant) {
-            return new JSONObject().put("ancien", ancien(this, maintenant)).put("hote", hote).put("domaine", domaine)
-                    .put("serveur", serveur).put("mariadbLocale", mariadbLocale)
-                    .put("releve", releve == null ? "" : releve.toString()).put("ramMo", ramMo).put("heapMo", heapMo)
-                    .put("processeurs", processeurs).put("pool", pool).put("filsHttp", filsHttp)
-                    .put("aAjuster", aAjuster).put("critiques", critiques).put("reglages", new JSONArray(reglages));
+            return new JSONObject().put("ancien", ancien(this, maintenant)).put("renommeEn", renommeEn)
+                    .put("fichier", fichier).put("hote", hote).put("domaine", domaine).put("serveur", serveur)
+                    .put("mariadbLocale", mariadbLocale).put("releve", releve == null ? "" : releve.toString())
+                    .put("ramMo", ramMo).put("heapMo", heapMo).put("processeurs", processeurs).put("pool", pool)
+                    .put("filsHttp", filsHttp).put("aAjuster", aAjuster).put("critiques", critiques)
+                    .put("reglages", new JSONArray(reglages));
         }
     }
 
@@ -72,6 +81,52 @@ public final class PostesReglages {
     /** Poste sans releve depuis {@link #SANS_NOUVELLES} (renomme, eteint ou retire). */
     public static boolean ancien(Poste p, LocalDateTime maintenant) {
         return p.releve != null && Duration.between(p.releve, maintenant).compareTo(SANS_NOUVELLES) > 0;
+    }
+
+    /**
+     * Demande du 09/12, point 4 : lignes d'un ancien nom de machine. Une ligne A est un ancien nom de B quand les deux
+     * ont la meme empreinte de machine (non vide) et le meme domaine, et que A n'a plus ete relevee depuis la premiere
+     * apparition de B (la machine a ete renommee, puis Payara redemarre sous le nouveau nom). Deux machines clonees
+     * (meme empreinte) qui tournent toutes les deux se relevent l'une apres l'autre : aucune n'est un ancien nom.
+     * Renseigne {@link Poste#renommeEn} (le plus recent des nouveaux noms) ; rend les lignes d'anciens noms.
+     */
+    public static List<Poste> renommes(List<Poste> postes) {
+        List<Poste> anciens = new ArrayList<>();
+        for (Poste a : postes) {
+            a.renommeEn = "";
+            if (a.machine == null || a.machine.isEmpty() || a.releve == null) {
+                continue;
+            }
+            Poste nouveau = null;
+            for (Poste b : postes) {
+                if (b != a && a.machine.equals(b.machine) && a.domaine.equals(b.domaine) && !a.hote.equals(b.hote)
+                        && b.premierReleve != null && b.premierReleve.isAfter(a.releve)
+                        && (nouveau == null || b.premierReleve.isAfter(nouveau.premierReleve))) {
+                    nouveau = b;
+                }
+            }
+            if (nouveau != null) {
+                a.renommeEn = nouveau.hote;
+                anciens.add(a);
+            }
+        }
+        return anciens;
+    }
+
+    private static final DateTimeFormatter JOUR_HEURE = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH:mm");
+
+    /** Fichier lu et date du releve : ou corriger, et si la correction a deja ete prise en compte. */
+    static String precisions(Poste p) {
+        StringBuilder b = new StringBuilder();
+        if (p.fichier != null && !p.fichier.isEmpty()) {
+            b.append(" (fichier lu : ").append(p.fichier).append(')');
+        }
+        b.append(", puis redémarrez son Payara");
+        if (p.releve != null) {
+            b.append(" ; relevé du ").append(p.releve.format(JOUR_HEURE))
+                    .append(", l'alerte s'en va au relevé suivant");
+        }
+        return b.toString();
     }
 
     /** Le poste doit-il se relever de nouveau ? (jamais releve, ou dernier releve il y a une heure ou plus) */
@@ -132,8 +187,13 @@ public final class PostesReglages {
         Set<String> machines = new LinkedHashSet<>(), configuresServeur = new LinkedHashSet<>(),
                 machinesDeLaBase = new LinkedHashSet<>();
         List<Poste> actifs = new ArrayList<>();
+        List<Poste> renommes = renommes(postes);
         for (Poste p : postes) {
-            if (ancien(p, maintenant)) {
+            if (renommes.contains(p)) {
+                /* demande du 09/12, point 4 : l'ancien nom d'une machine renommee n'est plus compte */
+                l.add("« " + p.hote + " » (" + p.domaine + ") porte maintenant le nom « " + p.renommeEn
+                        + " » (même machine) : son ancienne ligne n'est plus comptée ; « Retirer » l'enlève de la liste.");
+            } else if (ancien(p, maintenant)) {
                 l.add("Pas de relevé de « " + p.hote + " » (" + p.domaine + ") depuis le " + p.releve.format(JOUR)
                         + " : poste renommé, éteint ou retiré. Il n'est plus compté ; « Retirer » l'enlève de la liste.");
             } else {
@@ -162,14 +222,14 @@ public final class PostesReglages {
             for (Poste p : actifs) {
                 if (p.serveur && !machinesDeLaBase.contains(p.hote) && dits.add(p.hote)) {
                     l.add("« " + p.hote + " » est configuré en serveur alors que la base est sur « " + serveur
-                            + " » : c'est une caisse. Mettez application.mode=client dans son dicisms.properties,"
-                            + " sinon il lance aussi les tâches du serveur (stock du jour, notifications, campagnes,"
-                            + " réapprovisionnement) en double.");
+                            + " » : c'est une caisse. Mettez application.mode=client dans son dicisms.properties"
+                            + precisions(p) + ". Sinon il lance aussi les tâches du serveur (stock du jour,"
+                            + " notifications, campagnes, réapprovisionnement) en double.");
                 }
                 if (!p.serveur && machinesDeLaBase.contains(p.hote) && dits.add(p.hote)) {
                     l.add("« " + p.hote + " » héberge la base mais est configuré en client : mettez"
-                            + " application.mode=server dans son dicisms.properties, sinon les tâches planifiées ne"
-                            + " tournent sur aucun poste.");
+                            + " application.mode=server dans son dicisms.properties" + precisions(p)
+                            + ". Sinon les tâches planifiées ne tournent sur aucun poste.");
                 }
             }
             if (machinesDeLaBase.size() > 1) {

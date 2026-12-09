@@ -266,11 +266,10 @@ public class SupportWatchdog {
             }
             Path logs = dossierLogs();
             rest.service.impl.serveur.CalculReglages c = rest.service.impl.serveur.CalculReglages.calculer(postes,
-                    vie.variablesMariadb(), appConfig == null || appConfig.estDeclareServeur(), hote,
+                    vie.variablesMariadb(), appConfig == null || appConfig.estDeclareServeur(), getHote(),
                     getStorageBase().resolve("dumps").toAbsolutePath().toString().replace('\\', '/'),
                     logs == null ? "" : logs.toAbsolutePath().toString().replace('\\', '/'));
-            vie.enregistrerPoste(rest.service.impl.serveur.PostesReglages.depuis(hote, c,
-                    Runtime.getRuntime().availableProcessors(), Runtime.getRuntime().maxMemory(), LocalDateTime.now()));
+            vie.enregistrerPoste(ligneDuPoste(c));
         } catch (Exception e) {
             LOG.log(Level.WARNING, "reglages du poste non releves : {0}", e.getClass().getSimpleName());
         }
@@ -334,9 +333,31 @@ public class SupportWatchdog {
         return derniereCause;
     }
 
-    /** Nom de la machine (cle de l'historique : une base peut servir plusieurs postes serveurs successifs). */
+    /**
+     * Nom de la machine (cle de l'historique : une base peut servir plusieurs postes serveurs successifs). Demande du
+     * 09/12, point 4 : jamais « ? », meme avant la fin du demarrage (base absente, surveillant desactive) ; le releve
+     * du poste ecrivait sinon une ligne « ? », et la vraie ligne du poste restait sur son ancien etat.
+     */
     public String getHote() {
-        return hote;
+        String h = hote;
+        if ("?".equals(h)) {
+            h = PosteLocal.nomReseau();
+            hote = h;
+        }
+        return h;
+    }
+
+    /**
+     * Ligne de ce poste dans la liste des postes : reglages calcules, plus (demande du 09/12, point 4) le
+     * dicisms.properties lu par ce Payara et l'empreinte de la machine, qui ne change pas quand on la renomme.
+     */
+    public rest.service.impl.serveur.PostesReglages.Poste ligneDuPoste(rest.service.impl.serveur.CalculReglages c) {
+        rest.service.impl.serveur.PostesReglages.Poste p = rest.service.impl.serveur.PostesReglages.depuis(getHote(), c,
+                Runtime.getRuntime().availableProcessors(), Runtime.getRuntime().maxMemory(), LocalDateTime.now());
+        java.io.File lu = appConfig == null ? null : appConfig.getFichierLu();
+        p.fichier = lu == null ? "" : lu.getAbsolutePath();
+        p.machine = PosteLocal.empreinteMachine();
+        return p;
     }
 
     /** Dossier du support (vidages memoire, rapports de plantage : sous-dossier « dumps »). */
@@ -349,6 +370,9 @@ public class SupportWatchdog {
             hote = java.net.InetAddress.getLocalHost().getHostName();
         } catch (Exception e) {
             hote = StringUtils.defaultIfBlank(System.getenv("COMPUTERNAME"), "serveur");
+        }
+        if (StringUtils.isBlank(hote) || "?".equals(hote)) {
+            hote = PosteLocal.nomReseau();
         }
         try {
             java.lang.management.RuntimeMXBean rt = java.lang.management.ManagementFactory.getRuntimeMXBean();

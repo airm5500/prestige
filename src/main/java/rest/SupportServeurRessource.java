@@ -266,9 +266,7 @@ public class SupportServeurRessource {
     /** Ligne de ce poste dans la liste des postes (demande du 02/11) ; un echec n'empeche pas l'ecran. */
     private void relever(CalculReglages c) {
         try {
-            vie.enregistrerPoste(
-                    PostesReglages.depuis(watchdog.getHote(), c, Runtime.getRuntime().availableProcessors(),
-                            Runtime.getRuntime().maxMemory(), java.time.LocalDateTime.now()));
+            vie.enregistrerPoste(watchdog.ligneDuPoste(c));
         } catch (RuntimeException e) {
             LOG.log(Level.FINE, "releve du poste", e);
         }
@@ -288,6 +286,7 @@ public class SupportServeurRessource {
         try {
             List<PostesReglages.Poste> postes = vie.postes();
             java.time.LocalDateTime maintenant = java.time.LocalDateTime.now();
+            PostesReglages.renommes(postes); /* demande du 09/12, point 4 : « Renommé en ... » sur l'ancienne ligne */
             JSONArray a = new JSONArray();
             for (PostesReglages.Poste p : postes) {
                 a.put(p.json(maintenant).put("superAdmin", superAdmin()).put("courant",

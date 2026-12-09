@@ -1511,8 +1511,24 @@ onRemoveClick: function (grid, rowIndex) {
             m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode('LIBELLE : ' + v + ' (classe ' + c + ')')) + '"';
         }
         var t = Me_Window.columnRenderer(v, m, r, ligne, col, store, vue);
-        return c ? t + ' <span class="classe-abc" data-classe-abc="' + Ext.String.htmlEncode(c)
+        t = c ? t + ' <span class="classe-abc" data-classe-abc="' + Ext.String.htmlEncode(c)
                 + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>' : t;
+        var badge = Me_Window.badgeReserve(r);
+        /* nom long : il se coupe (« … »), le badge reste entier et visible au bout de la cellule */
+        return badge ? '<div style="display:flex;align-items:center;min-width:0"><span style="overflow:hidden;text-overflow:ellipsis;'
+                + 'white-space:nowrap;min-width:0">' + t + '</span>' + badge + '</div>' : t;
+    },
+
+    /** Demande du 09/12, point 2 : badge « Réserve » apres le nom (et la classe) d'un produit qui a du stock en
+     *  reserve (meme valeur que la colonne RES) ; rien sans reserve. */
+    badgeReserve: function (r) {
+        var n = Number(r.get('int_STOCK_RESERVE')) || 0;
+        if (n <= 0) {
+            return '';
+        }
+        return ' <span class="badge-reserve" data-reserve="' + n + '" data-qtip="' + Ext.String.htmlEncode('En réserve : ' + amountformat(n))
+                + '" style="flex:none;margin-left:4px;display:inline-block;background:#2E7D32;color:#fff;border-radius:8px;padding:0 6px;font-size:11px;'
+                + 'line-height:15px;font-weight:600;vertical-align:middle">Réserve</span>';
     },
 
     columnRenderer: function (v, m, r, ligne, col, store, vue) {

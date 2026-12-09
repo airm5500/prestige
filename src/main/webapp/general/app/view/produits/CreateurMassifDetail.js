@@ -11,8 +11,9 @@
  *  - prix d'achat detail = partie entiere (decision du 04/12) ; prix de vente propose aux 5 F superieurs ; un prix
  *    saisi a la main n'est jamais remplace sans le dire : apres un changement de contenance, la ligne affiche
  *    « nouveau calcul : X F » et l'action « Appliquer » ;
- *  - Entree : contenance -> prix de vente -> contenance de la ligne suivante ; sur la derniere ligne, Entree ne cree
- *    rien. Le seuil reste au clic et a la tabulation ;
+ *  - Entree : contenance -> prix de vente -> champ de recherche, contenu selectionne (demande du 09/12 : la boite
+ *    suivante se tape sans revenir a la souris) ; Entree ne cree jamais rien. Le seuil reste au clic et a la
+ *    tabulation ;
  *  - « Créer les fiches détail » : la cellule en cours est validee, le panier controle par le serveur, puis le bouton
  *    demande « Créer N fiches ? » (aucune fenetre) ; une cle par panier, gardee jusqu'au succes, evite tout doublon
  *    (double clic, reponse perdue : le resultat est relu par sa cle avant toute nouvelle tentative).
@@ -336,7 +337,7 @@ Ext.define('testextjs.view.produits.CreateurMassifDetail', {
         }, 30);
     },
 
-    /** Entree : contenance -> prix de vente -> contenance suivante ; derniere ligne : on s'arrete, rien n'est cree. */
+    /** Entree : contenance -> prix de vente -> recherche de la boite suivante ; rien n'est cree. */
     suivanteParEntree: function () {
         var me = this, ctx = me.editeur.context;
         if (!ctx) {
@@ -348,12 +349,18 @@ Ext.define('testextjs.view.produits.CreateurMassifDetail', {
             me.editer(r, 'prixVente');
             return;
         }
-        var i = me.storePanier.indexOf(r);
-        if (i >= 0 && i < me.storePanier.getCount() - 1) {
-            me.editer(me.storePanier.getAt(i + 1), 'contenance');
-        } else {
-            me.message('Dernière ligne : vérifiez le panier puis cliquez « Créer les fiches détail ».');
-        }
+        me.message('Boîte suivante : tapez son CIP ou sa désignation, ou cliquez « Créer les fiches détail ».');
+        me.allerRecherche();
+    },
+
+    /** Curseur dans la recherche, contenu selectionne : la frappe suivante le remplace. */
+    allerRecherche: function () {
+        var champ = this.down('#cmRech');
+        Ext.defer(function () {
+            if (!champ.isDestroyed) {
+                champ.focus(true);
+            }
+        }, 30);
     },
 
     apresEdition: function (r, champ, valeur, avant) {

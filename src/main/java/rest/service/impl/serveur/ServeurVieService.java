@@ -446,15 +446,27 @@ public class ServeurVieService {
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public void enregistrerPoste(PostesReglages.Poste p) {
-        em.createNativeQuery("REPLACE INTO t_serveur_poste (hote, domaine, serveur, mariadb_locale, releve_at, ram_mo,"
-                + " heap_mo, processeurs, pool_max, fils_http, a_ajuster, critiques, reglages)"
-                + " VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)")
+        /*
+         * demande du 09/12, point 4 : premier_releve garde la premiere apparition de la ligne (un REPLACE l'effacerait)
+         * ; fichier lu et empreinte de la machine remplaces a chaque releve
+         */
+        em.createNativeQuery("INSERT INTO t_serveur_poste (hote, domaine, serveur, mariadb_locale, releve_at, ram_mo,"
+                + " heap_mo, processeurs, pool_max, fils_http, a_ajuster, critiques, reglages, fichier_config, machine,"
+                + " premier_releve) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)"
+                + " ON DUPLICATE KEY UPDATE serveur = VALUES(serveur), mariadb_locale = VALUES(mariadb_locale),"
+                + " releve_at = VALUES(releve_at), ram_mo = VALUES(ram_mo), heap_mo = VALUES(heap_mo),"
+                + " processeurs = VALUES(processeurs), pool_max = VALUES(pool_max), fils_http = VALUES(fils_http),"
+                + " a_ajuster = VALUES(a_ajuster), critiques = VALUES(critiques), reglages = VALUES(reglages),"
+                + " fichier_config = VALUES(fichier_config), machine = VALUES(machine),"
+                + " premier_releve = COALESCE(premier_releve, VALUES(premier_releve))")
                 .setParameter(1, StringUtils.left(p.hote, 80)).setParameter(2, StringUtils.left(p.domaine, 60))
                 .setParameter(3, p.serveur ? 1 : 0).setParameter(4, p.mariadbLocale ? 1 : 0)
                 .setParameter(5, Timestamp.valueOf(p.releve)).setParameter(6, p.ramMo).setParameter(7, p.heapMo)
                 .setParameter(8, p.processeurs).setParameter(9, p.pool).setParameter(10, p.filsHttp)
                 .setParameter(11, p.aAjuster).setParameter(12, p.critiques).setParameter(13, p.reglages)
-                .executeUpdate();
+                .setParameter(14, StringUtils.left(StringUtils.trimToEmpty(p.fichier), 255))
+                .setParameter(15, StringUtils.left(StringUtils.trimToEmpty(p.machine), 64))
+                .setParameter(16, Timestamp.valueOf(p.releve)).executeUpdate();
         em.createNativeQuery("DELETE FROM t_serveur_poste WHERE releve_at < NOW() - INTERVAL 180 DAY").executeUpdate();
     }
 
@@ -470,7 +482,8 @@ public class ServeurVieService {
     public List<PostesReglages.Poste> postes() {
         List<PostesReglages.Poste> l = new ArrayList<>();
         for (Object[] r : (List<Object[]>) em.createNativeQuery("SELECT hote, domaine, serveur, mariadb_locale,"
-                + " releve_at, ram_mo, heap_mo, processeurs, pool_max, fils_http, a_ajuster, critiques, reglages"
+                + " releve_at, ram_mo, heap_mo, processeurs, pool_max, fils_http, a_ajuster, critiques, reglages,"
+                + " fichier_config, machine, premier_releve"
                 + " FROM t_serveur_poste ORDER BY serveur DESC, hote, domaine").getResultList()) {
             PostesReglages.Poste p = new PostesReglages.Poste();
             p.hote = String.valueOf(r[0]);
@@ -486,6 +499,9 @@ public class ServeurVieService {
             p.aAjuster = (int) entier(r[10]);
             p.critiques = (int) entier(r[11]);
             p.reglages = r[12] == null ? "[]" : String.valueOf(r[12]);
+            p.fichier = r[13] == null ? "" : String.valueOf(r[13]);
+            p.machine = r[14] == null ? "" : String.valueOf(r[14]);
+            p.premierReleve = r[15] instanceof Timestamp ? ((Timestamp) r[15]).toLocalDateTime() : null;
             l.add(p);
         }
         return l;

@@ -98,7 +98,15 @@ public class SauvegardeService {
     }
 
     public boolean active() {
-        return !"0".equals(parametre(CLE_ACTIVE));
+        return estActive(parametre(CLE_ACTIVE));
+    }
+
+    /**
+     * Demande du 09/12, point 5 : sauvegarde automatique desactivee par defaut. Seule la valeur 1 l'active ; absente, 0
+     * ou toute autre valeur la coupe (avant : seule la valeur 0 la coupait).
+     */
+    public static boolean estActive(String valeur) {
+        return "1".equals(StringUtils.trimToEmpty(valeur));
     }
 
     public HorairesSauvegarde horaires() {
@@ -190,8 +198,11 @@ public class SauvegardeService {
         }
         ecrireParametre(CLE_DOSSIER, dossier, "Sauvegardes : dossier");
         ecrireParametre(CLE_COPIE, copie, "Sauvegardes : copie sur un second dossier (vide : aucune)");
-        ecrireParametre(CLE_ACTIVE, Boolean.FALSE.equals(active) ? "0" : "1",
-                "Sauvegardes : automatique (1) ou non (0), aux horaires de KEY_SAUVEGARDE_HORAIRES");
+        /* demande du 09/12, point 5 : une demande sans la case ne change rien (elle activait la sauvegarde) */
+        if (active != null) {
+            ecrireParametre(CLE_ACTIVE, active ? "1" : "0",
+                    "Sauvegardes : automatique (1) ou non (0, ou absent), aux horaires de KEY_SAUVEGARDE_HORAIRES");
+        }
         if (horaires != null) {
             ecrireParametre(CLE_HORAIRES, HorairesSauvegarde.lire(horaires).texte(),
                     "Sauvegardes : horaires (ex. 12:00, 20:00 ; vide : toutes les heures a hh:05)");

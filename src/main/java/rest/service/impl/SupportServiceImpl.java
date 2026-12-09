@@ -97,7 +97,8 @@ public class SupportServiceImpl implements SupportService {
         }
         if (!AppParameters.getInstance().expediteurConfigure()) {
             demande.setStatutEnvoi(SupportDemande.STATUT_ENVOI_ECHOUEE);
-            demande.setErreurEnvoi(util.Constant.MSG_EXPEDITEUR_MAIL_NON_CONFIGURE);
+            demande.setErreurEnvoi(
+                    StringUtils.abbreviate(AppParameters.getInstance().messageExpediteurNonConfigure(), 1000));
             return;
         }
         try {
