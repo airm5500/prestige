@@ -40,6 +40,16 @@
     .ep-dci button { font-size: 13px; padding: 6px 10px; border: 1px solid #D3DBE5; border-radius: 6px;
                      background: #FFFFFF; color: #1E5FA8; cursor: pointer; }
     .ep-dci button:hover { background: #EEF3FA; }
+    /* Plan du 08/12, point 2 : laboratoire OU gamme, au choix par l'interrupteur, et un seul selecteur (comme la DCI) */
+    .ep-interrupteur { display: inline-flex; border: 1px solid #1E5FA8; border-radius: 6px; overflow: hidden; }
+    .ep-interrupteur button { border: 0; border-radius: 0; background: #FFFFFF; color: #1E5FA8; font-size: 13px;
+                              padding: 6px 12px; cursor: pointer; }
+    .ep-interrupteur button + button { border-left: 1px solid #1E5FA8; }
+    .ep-interrupteur button.ep-on { background: #1E5FA8; color: #FFFFFF; font-weight: 600; }
+    .ep-recap { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+    .ep-suggestion { margin: -4px 0 10px 0; font-size: 14px; }
+    .ep-suggestion a { color: #1E5FA8; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .ep-suggestion a:hover { text-decoration: underline; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     thead th { background: #4C9A46; color: #FFFFFF; text-align: left; padding: 8px 10px; white-space: nowrap; }
     tbody td { border-bottom: 1px solid #E4E9F0; padding: 7px 10px; }
@@ -109,8 +119,20 @@
       </div>
       <button type="button" id="ep-dci-effacer" title="Revenir à la recherche par texte">✕ Effacer</button>
     </div>
-    <div class="ep-note">La recherche trouve le texte n'importe où dans le nom, ou tous les produits d'une DCI.
-      Consultation seule.</div>
+    <div class="ep-dci ep-groupe">
+      <span class="ep-interrupteur" id="ep-type" role="group" aria-label="Filtrer par">
+        <button type="button" data-type="labo" class="ep-on">Laboratoire</button><button type="button" data-type="gamme">Gamme</button>
+      </span>
+      <div class="ep-dci-zone">
+        <input id="ep-groupe" type="text" autocomplete="off" placeholder="Tapez ou choisissez un laboratoire…">
+        <input id="ep-groupe-id" type="hidden" value="">
+        <div id="ep-groupe-liste" class="ep-dci-liste"></div>
+      </div>
+      <button type="button" id="ep-groupe-effacer" title="Retirer le filtre">✕ Effacer</button>
+    </div>
+    <div class="ep-suggestion" id="ep-suggestion"></div>
+    <div class="ep-note">La recherche trouve le texte n'importe où dans le nom, ou tous les produits d'une DCI, d'un
+      laboratoire ou d'une gamme. Consultation seule.</div>
     <table>
       <thead>
         <tr>
@@ -170,7 +192,7 @@
         x.send();
       })();
 
-      function afficher(lignes, texte) {
+      function afficher(lignes, texte, recap) {
         if (!lignes.length) {
           corps.innerHTML = '<tr><td colspan="8" class="ep-vide">Aucun produit ne correspond à «&nbsp;'
               + echapper(texte) + '&nbsp;».</td></tr>';
@@ -195,7 +217,7 @@
               + '</td></tr>';
         }
         corps.innerHTML = html;
-        total.textContent = lignes.length + ' produit(s)' + (lignes.length >= 50 ? ' — liste limitée à 50, précisez la recherche' : '');
+        total.textContent = recap || (lignes.length + ' produit(s)' + (lignes.length >= 50 ? ' — liste limitée à 50, précisez la recherche' : ''));
       }
 
       var champDci = document.getElementById('ep-dci');
@@ -203,34 +225,47 @@
       var listeDci = document.getElementById('ep-dci-liste');
       var effacerDci = document.getElementById('ep-dci-effacer');
       var nomDci = '';
+      var champGroupe = document.getElementById('ep-groupe');
+      var idGroupe = document.getElementById('ep-groupe-id');
+      var listeGroupe = document.getElementById('ep-groupe-liste');
+      var suggestion = document.getElementById('ep-suggestion');
+      var typeGroupe = 'labo', nomGroupe = '';
 
       function chercher() {
         var texte = champ.value.trim();
         var dci = idDci.value;
-        // Une DCI choisie suffit a chercher : on n'exige les deux caracteres que sans DCI.
-        if (texte.length < 2 && !dci) {
-          corps.innerHTML = '<tr><td colspan="8" class="ep-vide">Saisissez au moins 2 caractères, ou choisissez une DCI.</td></tr>';
+        var groupe = idGroupe.value;
+        // Une DCI, un laboratoire ou une gamme choisis suffisent a chercher : sinon, deux caracteres.
+        if (texte.length < 2 && !dci && !groupe) {
+          corps.innerHTML = '<tr><td colspan="8" class="ep-vide">Saisissez au moins 2 caractères, ou choisissez une DCI, un laboratoire ou une gamme.</td></tr>';
           total.textContent = '';
+          suggestion.innerHTML = '';
           return;
         }
         var numero = ++derniereRequete;
         var x = new XMLHttpRequest();
         x.open('GET', '../api/v1/espace-produit/recherche?q=' + encodeURIComponent(texte)
-            + (dci ? '&dci=' + encodeURIComponent(dci) : ''), true);
+            + (dci ? '&dci=' + encodeURIComponent(dci) : '')
+            + (groupe ? '&' + typeGroupe + '=' + encodeURIComponent(groupe) : '') + '&mode=' + typeGroupe, true);
         var libelle = texte.length >= 2 ? texte : '';
         if (dci) { libelle += (libelle ? ' + ' : '') + 'DCI ' + nomDci; }
+        if (groupe) { libelle += (libelle ? ' + ' : '') + (typeGroupe === 'gamme' ? 'gamme ' : 'laboratoire ') + nomGroupe; }
         x.onload = function () {
           if (numero !== derniereRequete) { return; } // une frappe plus recente a pris la main
           try {
-            var lignes = JSON.parse(x.responseText).data || [];
-            if (!lignes.length && dci && texte.length < 2) {
-              // « s'il n'y a pas de produit selon la DCI selectionnee alors on informe »
-              corps.innerHTML = '<tr><td colspan="8" class="ep-vide">Aucun produit trouvé pour la DCI «&nbsp;'
-                  + echapper(nomDci) + '&nbsp;».</td></tr>';
+            var o = JSON.parse(x.responseText), lignes = o.data || [];
+            montrerSuggestion(o.suggestion);
+            if (!lignes.length && (dci || groupe) && texte.length < 2) {
+              // « s'il n'y a pas de produit selon la DCI selectionnee alors on informe » (de meme pour le laboratoire
+              // ou la gamme) ; le message de la DCI seule reste celui d'avant
+              var quoi = [];
+              if (dci) { quoi.push('la DCI «&nbsp;' + echapper(nomDci) + '&nbsp;»'); }
+              if (groupe) { quoi.push((typeGroupe === 'gamme' ? 'la gamme' : 'le laboratoire') + ' «&nbsp;' + echapper(nomGroupe) + '&nbsp;»'); }
+              corps.innerHTML = '<tr><td colspan="8" class="ep-vide">Aucun produit trouvé pour ' + quoi.join(' et ') + '.</td></tr>';
               total.textContent = '';
               return;
             }
-            afficher(lignes, libelle);
+            afficher(lignes, libelle, o.recap);
           } catch (e) { corps.innerHTML = '<tr><td colspan="8" class="ep-vide">Erreur de lecture.</td></tr>'; }
         };
         x.send();
@@ -301,6 +336,110 @@
       effacerDci.addEventListener('click', function () {
         idDci.value = ''; nomDci = ''; champDci.value = ''; champDci.className = '';
         fermerListe(); champ.focus(); chercher();
+      });
+
+      // ---------------- Laboratoire OU gamme (plan du 08/12, point 2) ----------------
+      // L'interrupteur choisit ce que filtre le selecteur ; on tape (ou on clique) et la liste s'ouvre, avec le nombre
+      // de produits ; un choix suffit a chercher, et se combine au texte et a la DCI.
+      var tamponGroupe = null, dernierGroupe = 0, actifGroupe = -1;
+      function libelleType(t) { return t === 'gamme' ? 'une gamme' : 'un laboratoire'; }
+      function fermerGroupes() { listeGroupe.style.display = 'none'; listeGroupe.innerHTML = ''; actifGroupe = -1; }
+      function choisirGroupe(id, nom) {
+        idGroupe.value = id; nomGroupe = nom;
+        champGroupe.value = nom; champGroupe.className = 'ep-dci-choisie';
+        fermerGroupes(); suggestion.innerHTML = ''; chercher();
+      }
+      function changerType(t) {
+        typeGroupe = t === 'gamme' ? 'gamme' : 'labo';
+        var b = document.querySelectorAll('#ep-type button');
+        for (var i = 0; i < b.length; i++) { b[i].className = b[i].getAttribute('data-type') === typeGroupe ? 'ep-on' : ''; }
+        champGroupe.placeholder = 'Tapez ou choisissez ' + libelleType(typeGroupe) + '…';
+        var avait = !!idGroupe.value;
+        idGroupe.value = ''; nomGroupe = ''; champGroupe.value = ''; champGroupe.className = '';
+        fermerGroupes();
+        if (avait || champ.value.trim().length >= 2 || idDci.value) { chercher(); }
+      }
+      function proposerGroupes() {
+        var texte = champGroupe.value.trim();
+        var numero = ++dernierGroupe;
+        var x = new XMLHttpRequest();
+        x.open('GET', '../api/v1/espace-produit/groupes?type=' + typeGroupe + '&q=' + encodeURIComponent(texte), true);
+        x.onload = function () {
+          if (numero !== dernierGroupe) { return; }
+          var o = {};
+          try { o = JSON.parse(x.responseText); } catch (e) { o = {}; }
+          var lignes = o.data || [];
+          if (!lignes.length) {
+            listeGroupe.innerHTML = '<div class="ep-dci-rien">' + (texte ? 'Aucun ' + (typeGroupe === 'gamme' ? 'nom de gamme' : 'laboratoire')
+                + ' ne contient «&nbsp;' + echapper(texte) + '&nbsp;»' : 'Aucun ' + (typeGroupe === 'gamme' ? 'gamme' : 'laboratoire') + ' enregistré') + '</div>';
+          } else {
+            var html = '';
+            for (var i = 0; i < lignes.length; i++) {
+              html += '<div data-id="' + echapper(lignes[i].id) + '" data-nom="' + echapper(lignes[i].nom) + '">'
+                  + echapper(lignes[i].nom) + '<span>' + lignes[i].produits + ' produit(s)</span></div>';
+            }
+            if (o.total > lignes.length) {
+              html += '<div class="ep-dci-rien">' + lignes.length + ' sur ' + o.total + ' : tapez pour préciser</div>';
+            }
+            listeGroupe.innerHTML = html;
+          }
+          actifGroupe = -1;
+          listeGroupe.style.display = 'block';
+        };
+        x.send();
+      }
+      function montrerSuggestion(s) {
+        if (!s || idGroupe.value) { suggestion.innerHTML = ''; return; }
+        suggestion.innerHTML = '<a data-sugg-type="' + echapper(s.type) + '" data-id="' + echapper(s.id) + '" data-nom="' + echapper(s.nom) + '">'
+            + 'Voir tous les produits ' + (s.type === 'gamme' ? 'de la gamme ' : 'du laboratoire ') + echapper(s.nom)
+            + ' (' + s.produits + ')</a>';
+      }
+      suggestion.addEventListener('click', function (e) {
+        var a = e.target.closest ? e.target.closest('a[data-id]') : null;
+        if (!a) { return; }
+        var t = a.getAttribute('data-sugg-type'), id = a.getAttribute('data-id'), nom = a.getAttribute('data-nom');
+        if (t !== typeGroupe) { changerType(t); }
+        champ.value = '';
+        choisirGroupe(id, nom);
+      });
+      document.getElementById('ep-type').addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('button[data-type]') : null;
+        if (b && b.getAttribute('data-type') !== typeGroupe) { changerType(b.getAttribute('data-type')); }
+      });
+      champGroupe.addEventListener('input', function () {
+        if (idGroupe.value) { idGroupe.value = ''; nomGroupe = ''; champGroupe.className = ''; }
+        if (tamponGroupe) { clearTimeout(tamponGroupe); }
+        tamponGroupe = setTimeout(proposerGroupes, 300);
+      });
+      champGroupe.addEventListener('focus', function () {
+        if (!idGroupe.value && listeGroupe.style.display !== 'block') { proposerGroupes(); }
+      });
+      champGroupe.addEventListener('keydown', function (e) {
+        var lignes = listeGroupe.querySelectorAll('div[data-id]');
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          if (!lignes.length) { return; }
+          e.preventDefault();
+          actifGroupe = e.key === 'ArrowDown' ? Math.min(lignes.length - 1, actifGroupe + 1) : Math.max(0, actifGroupe - 1);
+          for (var i = 0; i < lignes.length; i++) { lignes[i].className = i === actifGroupe ? 'ep-actif' : ''; }
+          lignes[actifGroupe].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          var cible = actifGroupe >= 0 ? lignes[actifGroupe] : lignes[0];
+          if (cible) { choisirGroupe(cible.getAttribute('data-id'), cible.getAttribute('data-nom')); }
+        } else if (e.key === 'Escape') {
+          fermerGroupes();
+        }
+      });
+      listeGroupe.addEventListener('mousedown', function (e) {
+        var cible = e.target.closest ? e.target.closest('div[data-id]') : null;
+        if (cible) { e.preventDefault(); choisirGroupe(cible.getAttribute('data-id'), cible.getAttribute('data-nom')); }
+      });
+      document.addEventListener('mousedown', function (e) {
+        if (!e.target.closest || !e.target.closest('.ep-groupe .ep-dci-zone')) { fermerGroupes(); }
+      });
+      document.getElementById('ep-groupe-effacer').addEventListener('click', function () {
+        idGroupe.value = ''; nomGroupe = ''; champGroupe.value = ''; champGroupe.className = '';
+        fermerGroupes(); champ.focus(); chercher();
       });
 
       champ.addEventListener('input', function () {

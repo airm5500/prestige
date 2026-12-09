@@ -67,6 +67,9 @@ public class AuthenticationFilter implements ContainerRequestFilter, ContainerRe
             // Liste des DCI ayant des produits (nom de molecule et nombre de produits, rien d'autre) :
             // le selecteur de l'espace produit, demande du 21/09
             "v1/espace-produit/dci",
+            // Plan du 08/12, point 2 : laboratoires ou gammes de l'espace produit (nom et nombre de produits, rien
+            // d'autre, comme la liste des DCI)
+            "v1/espace-produit/groupes",
             // Page publique des avis clients : jeton du QR code verifie a chaque appel, saisies controlees, envois
             // limites - voir rest.AvisPublicRessource et filter.PortPublicAvisFilter
             "v1/avis-public/contexte", "v1/avis-public/envoyer",

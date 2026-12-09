@@ -21,7 +21,8 @@ import org.json.JSONObject;
  * assume de l'officine. Le perimetre est donc reduit au strict necessaire du comptoir :
  *
  * <ul>
- * <li>recherche par CIP, nom (mode « contient ») ou code EAN, a partir de deux caracteres ;</li>
+ * <li>recherche par CIP, nom (mode « contient ») ou code EAN, a partir de deux caracteres ; par DCI, laboratoire ou
+ * gamme ;</li>
  * <li>colonnes : CIP, designation, emplacement, prix de vente, stock rayon, stock reserve, stock total ;</li>
  * <li>au plus {@value #MAX_RESULTATS} resultats - pas d'export de tout le catalogue ;</li>
  * <li>AUCUNE donnee d'achat, de marge ou de gestion.</li>
@@ -42,52 +43,76 @@ public class EspaceProduitRessource {
     private EntityManager em;
 
     /**
-     * Recherche par texte, par DCI, ou les deux.
+     * Recherche par texte, par DCI, par laboratoire ou par gamme, seuls ou combines.
      *
      * <p>
      * Le selecteur de DCI (21/09) : « afficher les produits concernes par la DCI selectionnee ». Une DCI seule suffit a
      * chercher - on n'exige pas les deux caracteres du texte, puisque le choix dans la liste est deja precis. Un texte
      * ET une DCI restreignent l'un l'autre : les produits de cette DCI dont le nom contient le texte.
      *
+     * <p>
+     * Plan du 08/12, point 2 : meme regle pour un laboratoire ou une gamme (un seul selecteur, au choix). La reponse
+     * porte le VRAI nombre de produits trouves ({@code total}), pas seulement les {@value #MAX_RESULTATS} affiches, et
+     * un rappel ({@code recap}) ; quand le texte seul correspond a un laboratoire (ou a une gamme), {@code suggestion}
+     * propose d'en voir tous les produits.
+     *
      * @param q
-     *            texte cherche dans le CIP, le nom ou l'EAN ; facultatif si une DCI est donnee
+     *            texte cherche dans le CIP, le nom ou l'EAN ; facultatif si une DCI, un laboratoire ou une gamme est
+     *            donne
      * @param dci
-     *            identifiant d'une DCI de {@link #dci()} ; facultatif
+     *            identifiant d'une DCI de {@link #dci(String)} ; facultatif
+     * @param labo
+     *            identifiant d'un laboratoire de {@link #groupes(String, String)} ; facultatif
+     * @param gamme
+     *            identifiant d'une gamme ; facultatif
+     * @param mode
+     *            « labo » (par defaut) ou « gamme » : le choix de l'interrupteur, pour la suggestion
      */
     @GET
     @Path("recherche")
-    public Response rechercher(@QueryParam("q") String q, @QueryParam("dci") String dci) {
+    public Response rechercher(@QueryParam("q") String q, @QueryParam("dci") String dci,
+            @QueryParam("labo") String labo, @QueryParam("gamme") String gamme, @QueryParam("mode") String mode) {
         JSONObject reponse = new JSONObject();
         JSONArray lignes = new JSONArray();
         String texte = StringUtils.trimToEmpty(q);
         String dciChoisie = StringUtils.trimToEmpty(dci);
+        String laboChoisi = StringUtils.trimToEmpty(labo);
+        String gammeChoisie = StringUtils.trimToEmpty(gamme);
         boolean parTexte = texte.length() >= LONGUEUR_MINIMALE;
-        if (!parTexte && dciChoisie.isEmpty()) {
+        if (!parTexte && dciChoisie.isEmpty() && laboChoisi.isEmpty() && gammeChoisie.isEmpty()) {
             return Response.ok().entity(reponse.put("total", 0).put("data", lignes).toString()).build();
         }
         String motif = "%" + texte + "%";
+        /* parametres numerotes a la suite : Hibernate refuse un trou (?1 puis ?3) */
+        java.util.List<String> valeurs = new java.util.ArrayList<>();
+        String pTexte = parTexte ? parametre(valeurs, motif) : null;
+        String pDci = dciChoisie.isEmpty() ? null : parametre(valeurs, dciChoisie);
+        String pLabo = laboChoisi.isEmpty() ? null : parametre(valeurs, laboChoisi);
+        String pGamme = gammeChoisie.isEmpty() ? null : parametre(valeurs, gammeChoisie);
         // t_famille_stock.int_NUMBER_AVAILABLE est le stock RAYON : un assort vers la reserve l'en retire
         // (ReserveServiceImpl.doMove). Le stock total est donc rayon + reserve, comme dans ArticleDTO.
-        String sql = "SELECT f.int_CIP, f.str_NAME, z.str_LIBELLEE, f.int_PRICE,"
-                + " COALESCE(reserve.int_NUMBER, 0), s.int_NUMBER_AVAILABLE, f.lg_FAMILLE_ID" + " FROM t_famille f"
+        String depuis = " FROM t_famille f"
                 + " INNER JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.str_STATUT = 'enable'"
                 + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
                 + " LEFT JOIN t_type_stock_famille reserve ON reserve.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
                 + "   AND reserve.lg_TYPE_STOCK_ID = '2' AND reserve.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID"
-                + " WHERE f.str_STATUT = 'enable'"
-                + (parTexte ? " AND (f.int_CIP LIKE ?1 OR f.str_NAME LIKE ?1 OR f.int_EAN13 LIKE ?1)" : "")
+                + " WHERE f.str_STATUT = 'enable'" + (parTexte ? " AND (f.int_CIP LIKE " + pTexte
+                        + " OR f.str_NAME LIKE " + pTexte + " OR f.int_EAN13 LIKE " + pTexte + ")" : "")
                 /* La DCI est portee par la table de liaison : un produit peut en avoir plusieurs. */
                 + (dciChoisie.isEmpty() ? ""
                         : " AND EXISTS (SELECT 1 FROM t_famille_dci fd"
-                                + " WHERE fd.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND fd.lg_DCI_ID = ?2"
+                                + " WHERE fd.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND fd.lg_DCI_ID = " + pDci
                                 + " AND fd.str_STATUT = 'enable')")
-                + " ORDER BY f.str_NAME";
-        javax.persistence.Query requete = em.createNativeQuery(sql);
-        if (parTexte) {
-            requete.setParameter(1, motif);
-        }
-        if (!dciChoisie.isEmpty()) {
-            requete.setParameter(2, dciChoisie);
+                + (pLabo == null ? "" : " AND f.laboratoire_id = " + pLabo)
+                + (pGamme == null ? "" : " AND f.gamme_id = " + pGamme);
+        javax.persistence.Query requete = em.createNativeQuery("SELECT f.int_CIP, f.str_NAME, z.str_LIBELLEE,"
+                + " f.int_PRICE, COALESCE(reserve.int_NUMBER, 0), s.int_NUMBER_AVAILABLE, f.lg_FAMILLE_ID" + depuis
+                + " ORDER BY f.str_NAME");
+        javax.persistence.Query compte = em.createNativeQuery("SELECT COUNT(*)" + depuis);
+        for (javax.persistence.Query r : new javax.persistence.Query[] { requete, compte }) {
+            for (int i = 0; i < valeurs.size(); i++) {
+                r.setParameter(i + 1, valeurs.get(i));
+            }
         }
         @SuppressWarnings("unchecked")
         List<Object[]> resultats = requete.setMaxResults(MAX_RESULTATS).getResultList();
@@ -102,8 +127,121 @@ public class EspaceProduitRessource {
                     .put("stockReserve", reserve).put("stockTotal", stockTotal(rayon, reserve))
                     .put("id", texteDe(r[6])));
         }
-        return Response.ok().entity(reponse.put("total", lignes.length()).put("data", lignes).toString()).build();
+        long total = resultats.size() < MAX_RESULTATS ? resultats.size() : nombreDe(compte.getSingleResult());
+        String groupe = laboChoisi.isEmpty() ? (gammeChoisie.isEmpty() ? null : "gamme") : "labo";
+        String nomGroupe = groupe == null ? null : nomGroupe(groupe, "labo".equals(groupe) ? laboChoisi : gammeChoisie);
+        reponse.put("total", total).put("affiches", lignes.length()).put("data", lignes).put("recap",
+                recapitulatif(total, lignes.length(), groupe, nomGroupe, parTexte ? texte : null));
+        if (parTexte && groupe == null && texte.length() >= LONGUEUR_SUGGESTION) {
+            JSONObject s = suggestion("gamme".equals(mode) ? "gamme" : "labo", texte);
+            if (s != null) {
+                reponse.put("suggestion", s);
+            }
+        }
+        return Response.ok().entity(reponse.toString()).build();
     }
+
+    /** Ajoute une valeur et rend son marqueur, numerote a la suite des precedents (?1, ?2...). Regle pure, testee. */
+    static String parametre(java.util.List<String> valeurs, String valeur) {
+        valeurs.add(valeur);
+        return "?" + valeurs.size();
+    }
+
+    /** A partir de trois lettres, un texte qui correspond a un laboratoire (ou une gamme) le fait proposer. */
+    static final int LONGUEUR_SUGGESTION = 3;
+
+    /**
+     * Rappel affiche sous la liste (regle pure, testee) : « 312 produits du laboratoire Sanofi, 50 premiers affiches »
+     * ; sans laboratoire ni gamme, « 312 produits, 50 premiers affiches : precisez la recherche ».
+     *
+     * @param groupe
+     *            « labo », « gamme » ou null
+     * @param texte
+     *            le texte cherche avec le groupe, ou null
+     */
+    static String recapitulatif(long total, int affiches, String groupe, String nomGroupe, String texte) {
+        StringBuilder b = new StringBuilder().append(total).append(total > 1 ? " produits" : " produit");
+        if (groupe != null) {
+            b.append("labo".equals(groupe) ? " du laboratoire " : " de la gamme ").append(nomGroupe);
+            if (texte != null) {
+                b.append(" contenant « ").append(texte).append(" »");
+            }
+        }
+        if (total > affiches) {
+            b.append(", ").append(affiches).append(" premiers affichés");
+            if (groupe == null) {
+                b.append(" : précisez la recherche");
+            }
+        }
+        return b.toString();
+    }
+
+    /** Table et libelle d'un groupe : laboratoire ou gamme, jamais une table venue de la requete. */
+    private static String table(String type) {
+        return "gamme".equals(type) ? "gamme_produit" : "laboratoire";
+    }
+
+    private static String colonne(String type) {
+        return "gamme".equals(type) ? "gamme_id" : "laboratoire_id";
+    }
+
+    private String nomGroupe(String type, String id) {
+        @SuppressWarnings("unchecked")
+        List<Object> r = em.createNativeQuery("SELECT libelle FROM " + table(type) + " WHERE id = ?1")
+                .setParameter(1, id).setMaxResults(1).getResultList();
+        return r.isEmpty() ? "?" : texteDe(r.get(0));
+    }
+
+    /**
+     * Le laboratoire (ou la gamme) dont le nom contient le texte et qui a des produits : celui dont le nom commence par
+     * le texte d'abord, puis le plus court. Null si aucun.
+     */
+    private JSONObject suggestion(String type, String texte) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> r = em
+                .createNativeQuery("SELECT g.id, g.libelle, (SELECT COUNT(*) FROM t_famille f"
+                        + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.str_STATUT = 'enable'"
+                        + " WHERE f." + colonne(type) + " = g.id AND f.str_STATUT = 'enable') AS n FROM " + table(type)
+                        + " g" + " WHERE UPPER(g.status) = 'ENABLE' AND g.libelle LIKE ?1"
+                        + " HAVING n > 0 ORDER BY g.libelle LIKE ?2 DESC, CHAR_LENGTH(g.libelle), g.libelle")
+                .setParameter(1, "%" + texte + "%").setParameter(2, texte + "%").setMaxResults(1).getResultList();
+        if (r.isEmpty()) {
+            return null;
+        }
+        return new JSONObject().put("type", type).put("id", texteDe(r.get(0)[0])).put("nom", texteDe(r.get(0)[1]))
+                .put("produits", nombreDe(r.get(0)[2]));
+    }
+
+    /**
+     * Plan du 08/12, point 2 : les laboratoires (type=labo) ou les gammes (type=gamme) dont le nom contient le texte,
+     * TOUS ceux qui sont actifs, avec leur nombre de produits (comme la liste des DCI) ; sans texte, les premiers par
+     * ordre alphabetique. Au plus {@value #MAX_GROUPES}, et le vrai nombre dans {@code total}. Un nom et un nombre,
+     * rien d'autre.
+     */
+    @GET
+    @Path("groupes")
+    public Response groupes(@QueryParam("type") String type, @QueryParam("q") String q) {
+        String t = "gamme".equals(type) ? "gamme" : "labo";
+        String texte = StringUtils.trimToEmpty(q);
+        String depuis = " FROM " + table(t) + " g WHERE UPPER(g.status) = 'ENABLE' AND g.libelle LIKE ?1";
+        @SuppressWarnings("unchecked")
+        List<Object[]> resultats = em.createNativeQuery("SELECT g.id, g.libelle, (SELECT COUNT(*) FROM t_famille f"
+                + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.str_STATUT = 'enable'"
+                + " WHERE f." + colonne(t) + " = g.id AND f.str_STATUT = 'enable')" + depuis + " ORDER BY g.libelle")
+                .setParameter(1, "%" + texte + "%").setMaxResults(MAX_GROUPES).getResultList();
+        JSONArray lignes = new JSONArray();
+        for (Object[] r : resultats) {
+            lignes.put(new JSONObject().put("id", texteDe(r[0])).put("nom", texteDe(r[1])).put("produits",
+                    nombreDe(r[2])));
+        }
+        long total = resultats.size() < MAX_GROUPES ? resultats.size() : nombreDe(
+                em.createNativeQuery("SELECT COUNT(*)" + depuis).setParameter(1, "%" + texte + "%").getSingleResult());
+        return Response.ok().entity(new JSONObject().put("type", t).put("total", total).put("data", lignes).toString())
+                .build();
+    }
+
+    /** Nombre maximum de laboratoires ou de gammes proposes : on tape pour preciser. */
+    static final int MAX_GROUPES = 40;
 
     /**
      * Les DCI qui contiennent le texte saisi (nom ou code), TOUTES les DCI actives - pas seulement celles qui ont des
