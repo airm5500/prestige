@@ -164,6 +164,14 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                     totalProperty: 'total'
                 },
                 timeout: 180000
+            },
+            listeners: {
+                /* plan du 08/12, point 6 : evolution de la classe ABC des produits de la page */
+                load: function (s, recs, ok) {
+                    if (ok && window.PrestigeAbc) {
+                        window.PrestigeAbc.charger(s, 'lg_FAMILLE_ID');
+                    }
+                }
             }
 
         });
@@ -640,7 +648,9 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                         /* plan du 21/11, point 4.5 : classe ABC de la fiche apres le nom ; rien sans classe */
                                         if (c) {
                                             t += ' <span class="classe-abc" data-classe-abc="' + Ext.String.htmlEncode(c)
-                                                    + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>';
+                                                    + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>'
+                                                    /* plan du 08/12, point 6 : evolution de la classe (signe, detail en info-bulle) */
+                                                    + (window.PrestigeAbc ? ' ' + window.PrestigeAbc.marque(store_details_order, r.get('lg_FAMILLE_ID'), true) : '');
                                         }
                                         if (!s) {
                                             /* retours du 22/11 (lot 10, point 2) : nom complet et classe en info-bulle (noms trop longs pour la colonne) */

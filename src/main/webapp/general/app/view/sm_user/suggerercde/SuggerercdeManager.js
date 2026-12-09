@@ -121,6 +121,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     if (!successful) {
                         return;
                     }
+                    if (window.PrestigeAbc) {
+                        window.PrestigeAbc.charger(store, 'lg_FAMILLE_ID');
+                    }
 
                     var grid = Ext.getCmp('gridpanelSuggestionID');
                     Me_Window.getSuggestionAmount(orderIdRef);
@@ -1511,8 +1514,10 @@ onRemoveClick: function (grid, rowIndex) {
             m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode('LIBELLE : ' + v + ' (classe ' + c + ')')) + '"';
         }
         var t = Me_Window.columnRenderer(v, m, r, ligne, col, store, vue);
+        /* plan du 08/12, point 6 : evolution de la classe (signe seul, detail en info-bulle) */
         return c ? t + ' <span class="classe-abc" data-classe-abc="' + Ext.String.htmlEncode(c)
-                + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>' : t;
+                + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>'
+                + (window.PrestigeAbc ? ' ' + window.PrestigeAbc.marque(store, r.get('lg_FAMILLE_ID'), true) : '') : t;
     },
 
     columnRenderer: function (v, m, r, ligne, col, store, vue) {
