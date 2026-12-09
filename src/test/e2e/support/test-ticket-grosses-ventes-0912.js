@@ -5,6 +5,7 @@
  * sont relues par l'apercu du ticket (meme chemin que la reimpression, rien n'est envoye a l'imprimante). Controles,
  * vente par vente :
  *  - le ticket est decoupe en pages de 40 articles au plus, et seule la derniere peut en avoir moins ;
+ *  - chaque ticket d'un ticket decoupe porte « Page k/N » sous son titre (N = nombre de tickets) ;
  *  - les articles de toutes les pages, mis bout a bout, sont exactement les lignes de la vente en base : meme nombre,
  *    meme designation, meme ordre (ordre de saisie), ni perte ni doublon.
  * La perte a l'impression elle-meme (bande de 70 points en haut des pages 2 et suivantes) est verifiee par
@@ -33,6 +34,10 @@ const ok = (nom, c, d) => { total++; if (c) { reussis++; } console.log((c ? 'PAS
       const nom = type + ' de ' + n + ' lignes';
       ok(nom + ' : aperçu du ticket produit', r.s === 200 && tickets.length > 0, 'http ' + r.s + ', ' + tickets.length + ' ticket(s) ' + tickets.map((t) => t.modele).join(','));
       ok(nom + ' : pages de 40 articles au plus, seule la dernière en a moins', pages.every((pg, i) => pg.length <= 40 && (i === pages.length - 1 || pg.length === 40)), pages.map((pg) => pg.length).join('+'));
+      /* demande du 09/12 : « Page 1/3 », « 2/3 », « 3/3 » sous le titre d'un ticket decoupe ; rien sur un ticket seul */
+      const numeros = tickets.map((tk) => tk.blocs.filter((bl) => bl.id === 'TITRE').flatMap((bl) => bl.elements.map((e) => String(e.a || ''))).filter((x) => /^Page /.test(x)));
+      const attendus = tickets.length > 1 ? tickets.map((tk, i) => ['Page ' + (i + 1) + '/' + tickets.length]) : [[]];
+      ok(nom + ' : numéro de page sous le titre de chaque ticket (1/' + tickets.length + ' … ' + tickets.length + '/' + tickets.length + ')', JSON.stringify(numeros) === JSON.stringify(attendus), JSON.stringify(numeros));
       const ecart = base.findIndex((d, i) => ticket[i] !== d);
       ok(nom + ' : rapprochement base / ticket, mêmes articles dans le même ordre, ni perte ni doublon', ticket.length === base.length && ecart === -1,
         'base ' + base.length + ', ticket ' + ticket.length + (ecart >= 0 ? ', premier écart au rang ' + (ecart + 1) + ' : base « ' + base.slice(ecart, ecart + 3).join(' / ') + ' », ticket « ' + ticket.slice(ecart, ecart + 3).join(' / ') + ' »' + ', même ensemble : ' + (JSON.stringify([...base].sort()) === JSON.stringify([...ticket].sort())) : ''));

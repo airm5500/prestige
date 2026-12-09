@@ -560,6 +560,9 @@ public class ImpressionServiceImpl implements Printable {
             articlesPage = new ArrayList<>(articlesTicket.subList(Math.min(curseurArticles, fin), fin));
             curseurArticles = fin;
         }
+        if (nbPagesTicket > 0) {
+            pageTicketEnCours++;
+        }
         documentEnCours = null;
         this.codeBar = codeBar;
         this.infoSellers = infoSellers;
@@ -603,6 +606,24 @@ public class ImpressionServiceImpl implements Printable {
         this.modeleTicket = ticket;
         this.papierMm = papierMm;
         this.reglagesTicket = reglages;
+    }
+
+    /*
+     * support du 09/12 : ticket decoupe en plusieurs (40 lignes par ticket) : « Page 1/3 », « Page 2/3 »... sous le
+     * titre de chaque ticket. Rien sur un ticket seul.
+     */
+    private int nbPagesTicket = 0;
+    private int pageTicketEnCours = 0;
+
+    /** Annonce un ticket decoupe en {@code nbPages} tickets ; chaque buildTicket suivant en prend le numero suivant. */
+    public void numeroterPages(int nbPages) {
+        this.nbPagesTicket = nbPages;
+        this.pageTicketEnCours = 0;
+    }
+
+    /** « 2/3 » pour le ticket en cours d'un ticket decoupe ; vide sinon. */
+    public String pageTicket() {
+        return nbPagesTicket > 1 && pageTicketEnCours > 0 ? pageTicketEnCours + "/" + nbPagesTicket : "";
     }
 
     public void setArticlesTicket(List<ConversionTicket.Article> articles) {
@@ -654,6 +675,7 @@ public class ImpressionServiceImpl implements Printable {
             s.commentaire2 = nonNul(o.getStrCOMMENTAIRE2());
         }
         s.titre = nonNul(this.getTitle());
+        s.page = pageTicket();
         s.operation = this.getOperation();
         s.imageCode = this.isShowCodeBar() ? nonNul(this.getCodeBar()) : "";
         s.referencePied = referencePied;
@@ -838,6 +860,9 @@ public class ImpressionServiceImpl implements Printable {
             graphics.setFont(font);
         } else {
             graphics.drawString(this.getTitle(), 0, start + (scaleTexte * ++i));
+        }
+        if (!prevente && !pageTicket().isEmpty()) {
+            graphics.drawString("Page " + pageTicket(), 0, start + (scaleTexte * ++i));
         }
         limit = start + (scaleTexte * ++i);
 
