@@ -52,6 +52,7 @@ const temoin = () => { try { return fs.readFileSync((process.env.TEMOINS || 'D:/
     const pid0 = pidDomaine();
     const ageJvm = Number(ps('[int]((Get-Date) - (Get-Process -Id ' + pid0 + ').StartTime).TotalMinutes'));
     ok('Préalable : le domaine ' + DOMAINE + ' tourne depuis plus de 5 min (JVM ' + pid0 + ', ' + ageJvm + ' min)', !!pid0 && ageJvm > 5, ageJvm);
+    if (!(pid0 && ageJvm > 5)) { throw new Error('Préalable non rempli : relancer quand la JVM aura plus de 5 min'); }
 
     /* 1. redeploiement a chaud */
     asadmin(['--port', PORT_ADMIN, 'redeploy', '--name', 'prestige', '--contextroot', 'prestige', WAR]);
