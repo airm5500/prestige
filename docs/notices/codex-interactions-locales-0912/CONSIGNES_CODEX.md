@@ -38,6 +38,8 @@ interrogeant le site Pharmagora. Règle de l'utilisateur : la vente ne dépend j
 | Un couple « à relire » désactivé par l'officine était réactivé par la mise à jour Mayité suivante | `InteractionsServiceBaseTest.desactivationParLOfficineRespecteeParLaMiseAJour` | activer/désactiver vaut relecture |
 | Apostrophe non échappée dans `DciOnglets.js` : toute l'application ne se chargeait plus | `retours/test-interactions-locales-0812.js` (connexion) | `l\'analyse` |
 | Requête de la vente avec deux colonnes `str_NAME` : Hibernate refuse (500 à chaque ligne) | `test-interactions-locales-0812.js` (réponse 500), reproduit par `InteractionsServiceBaseTest` (adaptateur JDBC qui refuse les noms en double comme Hibernate) | alias `nom_article`, `nom_dci` |
+| À 1280×600, un bandeau de 7 alertes chassait toutes les lignes de la vente | `test-interactions-locales-0812.js` (ergonomie) | `.inter-bandeau` plafonné (`max(88px, 18vh)`), défilant, titre collé |
+| « Propositions Mayité » : lignes sans code DCI, ignorées par `MiseAJourDci.calculer` (aperçu toujours vide) | `PropositionsMayiteDciTest` (2 000 cas) et `test-interactions-locales-0812.js` | `MiseAJourDci.lignesPropositions` : code stable « MAYITE-… » tiré du nom |
 
 ## Tests
 
