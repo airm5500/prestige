@@ -235,14 +235,18 @@ public class SalesRessource {
                     .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
                     .build();
         }
-        /* plan du 19/11, point 8 : « modifiee », le ticket de la vente modifiee */
-        if (!"vno".equals(type) && !"vo".equals(type) && !"prevente".equals(type) && !"modifiee".equals(type)) {
+        /*
+         * plan du 19/11, point 8 : « modifiee », le ticket de la vente modifiee ; plan du 08/12, point 7 : « reedition
+         * » et « depot », l'apercu de « Ventes terminees »
+         */
+        if (!TYPES_IMAGE.contains(type)) {
             return Response.status(Response.Status.BAD_REQUEST).type("application/json")
                     .entity(new JSONObject().put("success", false)
-                            .put("msg", "Type de ticket inconnu : vno, vo, prevente ou modifiee.").toString())
+                            .put("msg", "Type de ticket inconnu : vno, vo, prevente, modifiee, reedition ou depot.")
+                            .toString())
                     .build();
         }
-        int mm = rest.service.ticket.ModeleTicketService.largeurValide(largeur == null ? 80 : largeur);
+        int mm = largeurImage(type, largeur);
         int resolution = dpi == null || dpi < 100 || dpi > 600 ? 203 : dpi;
         JSONObject json = new JSONObject();
         try {
@@ -281,8 +285,32 @@ public class SalesRessource {
                     .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
                     .build();
         }
-        int mm = rest.service.ticket.ModeleTicketService.largeurValide(largeur == null ? 80 : largeur);
+        int mm = largeurImage(type, largeur);
         return apercuTickets(() -> generateTicketService.documentsTicket(type, id, mm));
+    }
+
+    private static final java.util.Set<String> TYPES_IMAGE = new java.util.HashSet<>(
+            java.util.Arrays.asList("vno", "vo", "prevente", "modifiee", "reedition", "depot"));
+
+    /**
+     * Largeur demandee ; sans largeur, 80 mm (applications mobiles), sauf l'apercu du poste (« reedition », « depot »)
+     * dessine a la largeur de son imprimante, comme le ticket qui sortira.
+     */
+    private int largeurImage(String type, Integer largeur) {
+        return largeurImage(type, largeur, () -> generateTicketService.largeurPapierPoste());
+    }
+
+    static boolean apercuDuPoste(String type) {
+        return "reedition".equals(type) || "depot".equals(type);
+    }
+
+    /** Regle pure (testee) : largeur demandee, sinon celle du poste pour son apercu, sinon 80 mm ; toujours valide. */
+    static int largeurImage(String type, Integer largeur, java.util.function.IntSupplier largeurPoste) {
+        if (largeur != null) {
+            return rest.service.ticket.ModeleTicketService.largeurValide(largeur);
+        }
+        return rest.service.ticket.ModeleTicketService
+                .largeurValide(apercuDuPoste(type) ? largeurPoste.getAsInt() : 80);
     }
 
     interface Documents {

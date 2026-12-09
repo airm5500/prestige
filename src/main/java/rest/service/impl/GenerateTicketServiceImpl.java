@@ -748,6 +748,11 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             r = () -> imprimerTicketPrevente(id);
         } else if ("modifiee".equals(type)) {
             r = () -> imprimerTicketVenteModifiee(id);
+        } else if ("reedition".equals(type)) {
+            /* plan du 08/12, point 7 : l'apercu de « Ventes terminees » montre le ticket que l'icone reimprime */
+            r = () -> reeditionVentesTerminees(id);
+        } else if ("depot".equals(type)) {
+            r = () -> lunchPrinterForTicketDepot(id);
         } else {
             return new ArrayList<>();
         }
@@ -756,6 +761,18 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             return apercu(r);
         } finally {
             PAPIER_IMAGE.remove();
+        }
+    }
+
+    /** Plan du 08/12, point 7 : largeur du rouleau de l'imprimante du poste (80 mm si aucune). */
+    @Override
+    public int largeurPapierPoste() {
+        try {
+            PrintService ps = findPrintService();
+            return modeleTicketService.largeurImprimante(ps != null ? ps.getName() : null);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Largeur du papier du poste : 80 mm par défaut", e);
+            return 80;
         }
     }
 

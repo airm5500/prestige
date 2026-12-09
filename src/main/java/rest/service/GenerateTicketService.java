@@ -123,6 +123,9 @@ public interface GenerateTicketService {
      */
     List<rest.service.ticket.TicketDocument> documentsTicket(String type, String id, int papierMm) throws JSONException;
 
+    /** Plan du 08/12, point 7 : largeur du rouleau de l'imprimante du poste, 80 mm si aucune. */
+    int largeurPapierPoste();
+
     /** Reglages appliques par {@link #documentsTicket} a ce modele et cette largeur (toujours le nouveau modele). */
     rest.service.ticket.ReglagesTicket reglagesImage(rest.service.ticket.ModeleTicket modele, int papierMm);
 

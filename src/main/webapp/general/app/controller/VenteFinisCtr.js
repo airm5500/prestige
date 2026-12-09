@@ -107,6 +107,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             },
             "ventemanager gridpanel actioncolumn": {
                 printTicket: this.printTicket,
+                apercuTicket: this.apercuTicket,
                 remove: this.testSuppression,
                 facture: this.onFacture,
                 toEdit: this.onEdite,
@@ -408,6 +409,71 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
             },
             failure: function () {
                 progress.hide();
+            }
+        });
+    },
+    /*
+     * Plan du 08/12, point 7 : aperçu du ticket que « Réimprimer le ticket » sortirait (même construction côté serveur,
+     * dessinée à la largeur de l'imprimante du poste), lecture seule ; « Imprimer » passe par la même réimpression.
+     */
+    apercuTicket: function (view, rowIndex, colIndex, item, e, rec) {
+        const me = this;
+        const id = rec.get('lgPREENREGISTREMENTID');
+        const type = rec.get('lgTYPEVENTEID') === '5' ? 'depot' : 'reedition';
+        const ancienne = Ext.ComponentQuery.query('window[itemId=apercuTicketVente]')[0];
+        if (ancienne) {
+            ancienne.close();
+        }
+        const fenetre = Ext.create('Ext.window.Window', {
+            itemId: 'apercuTicketVente',
+            title: 'Aperçu du ticket ' + Ext.String.htmlEncode(rec.get('strREF') || ''),
+            modal: true,
+            width: 460,
+            height: Math.min(720, Ext.getBody().getViewSize().height - 40),
+            layout: 'fit',
+            items: [{xtype: 'component', itemId: 'apercuTicketContenu', autoScroll: true, cls: 'apercu-ticket-vente',
+                    style: 'background:#e9e9e9;text-align:center;padding:10px',
+                    html: '<div style="padding:30px;color:#555">Chargement du ticket…</div>'}],
+            buttons: [{text: 'Imprimer', itemId: 'apercuTicketImprimer', iconCls: 'fa fa-print', disabled: true,
+                    handler: function () {
+                        fenetre.close();
+                        me.printTicket(view, rowIndex, colIndex, item, e, rec);
+                    }},
+                {text: 'Fermer', itemId: 'apercuTicketFermer', handler: function () {
+                        fenetre.close();
+                    }}]
+        });
+        fenetre.show();
+        const contenu = fenetre.down('#apercuTicketContenu');
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/vente/ticket/' + type + '/' + encodeURIComponent(id) + '/image',
+            timeout: 60000,
+            success: function (response) {
+                if (fenetre.isDestroyed) {
+                    return;
+                }
+                const r = Ext.JSON.decode(response.responseText, true);
+                if (!r || r.success !== true || !r.tickets || !r.tickets.length) {
+                    contenu.update('<div class="apercu-ticket-erreur" style="padding:30px;color:#c62828">Aperçu indisponible : '
+                            + Ext.String.htmlEncode((r && r.msg) || 'réponse invalide') + '</div>');
+                    return;
+                }
+                /* image a 203 dpi (576 points pour 80 mm) : affichee aux deux tiers, le ticket tient dans la fenetre */
+                contenu.update(r.tickets.map(function (t) {
+                    const l = Math.round(t.largeurPoints / 1.5);
+                    const h = Math.round(t.hauteurPoints / 1.5);
+                    return '<img class="apercu-ticket-image" alt="Ticket" data-modele="' + Ext.String.htmlEncode(t.modele)
+                            + '" style="display:block;margin:0 auto 12px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25)"'
+                            + ' width="' + l + '" height="' + h + '" src="data:image/png;base64,' + t.png + '">';
+                }).join(''));
+                fenetre.down('#apercuTicketImprimer').enable();
+            },
+            failure: function (response) {
+                if (!fenetre.isDestroyed) {
+                    contenu.update('<div class="apercu-ticket-erreur" style="padding:30px;color:#c62828">Aperçu indisponible (erreur '
+                            + response.status + ').</div>');
+                }
             }
         });
     },
