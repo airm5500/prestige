@@ -103,7 +103,8 @@ Ext.define('testextjs.controller.LaboratoireCtr', {
                         me.closeWindows();
                         me.doSearch(true);
                     } else {
-                        Ext.Msg.alert("Message", (result && result.msg) || "L'opération a échoué");
+                        /* le message reprend le libellé saisi : affiché en texte, jamais en HTML */
+                        Ext.Msg.alert("Message", Ext.String.htmlEncode((result && result.msg) || "L'opération a échoué"));
                     }
 
                 },

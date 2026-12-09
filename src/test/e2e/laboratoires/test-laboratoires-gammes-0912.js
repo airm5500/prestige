@@ -106,9 +106,12 @@ const ECRANS = [
       const fermerMessage = async () => { if ((await texteMessage(p)).trim()) { await repondre(p, 'ok').catch(() => {}); await p.waitForTimeout(300); } };
       const annulerSaisie = async () => { await fermerMessage(); if (await fenetreOuverte()) { await cliquer(p, E.form + ' #btnCancel'); await p.waitForTimeout(400); } };
       const creer = async (libelle, code) => { await cliquer(p, E.xtype + ' #addBtn'); return remplirEtEnregistrer(libelle, code); };
+      /* ligne trouvee par son enregistrement (libelle), puis vrai clic sur son icone */
       const icone = async (libelle, rang) => {
-        const ligne = p.locator('#' + grille + ' .x-grid-row').filter({ has: p.locator('td', { hasText: new RegExp('^\\s*' + libelle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') }) }).first();
-        await ligne.locator('.x-action-col-icon').nth(rang).click();
+        const id = await p.evaluate(([x, lib]) => { const g = Ext.ComponentQuery.query(x + ' gridpanel')[0]; const i = g.getStore().findExact('libelle', lib);
+          const n = i >= 0 ? g.getView().getNode(i) : null; return n ? n.id : null; }, [E.xtype, libelle]);
+        if (!id) { throw new Error('Ligne absente de la grille : ' + libelle); }
+        await p.locator('#' + id + ' .x-action-col-icon').nth(rang).click();
       };
 
       /* ---------------------------------------------------------------- 1. creations, cas varies */
@@ -159,10 +162,57 @@ const ECRANS = [
       await rechercher('');
       await rapprocher('recherche vide (toutes les lignes actives, page 1)', '');
 
+      /* ---------------------------------------------------------------- 2 bis. ergonomie de l'ecran entier (CLAUDE.md) :
+         1280 x 600, 1366 x 768, 1920 x 1080 ; molette jusqu'a la derniere ligne, page suivante et precedente, boutons
+         du bas visibles et non recouverts (ils recoivent le clic), fenetre de saisie entiere */
+      const recoitClic = (requete) => p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; if (!c) { return 'absent'; }
+        const b = c.el.dom.getBoundingClientRect(); if (b.bottom > innerHeight || b.right > innerWidth || b.height === 0) { return 'hors écran ' + JSON.stringify(b); }
+        const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return c.el.dom.contains(e) ? 'ok' : 'recouvert par ' + (e && (e.id || e.className)); }, requete);
+      for (const [l, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+        await p.setViewportSize({ width: l, height: h });
+        await p.waitForTimeout(600);
+        await rechercher(M + T.toUpperCase());
+        const corps = '#' + grille + ' .x-grid-view';
+        const boite = await p.locator(corps).boundingBox();
+        await p.mouse.move(boite.x + boite.width / 2, boite.y + boite.height / 2);
+        for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 400); await p.waitForTimeout(100); }
+        const derniere = await p.evaluate((g) => { const v = document.querySelector('#' + g + ' .x-grid-view'); const rows = v.querySelectorAll('.x-grid-row');
+          const r = rows[rows.length - 1].getBoundingClientRect(), c = v.getBoundingClientRect(); return rows.length === 15 && r.bottom <= c.bottom + 1 && r.top >= c.top - 1; }, grille);
+        const suivant = await recoitClic(E.xtype + ' pagingtoolbar #next');
+        await cliquer(p, E.xtype + ' pagingtoolbar #next'); await attendreChargement();
+        const page2 = (await lireEcran()).page;
+        const precedent = await recoitClic(E.xtype + ' pagingtoolbar #prev');
+        await cliquer(p, E.xtype + ' pagingtoolbar #prev'); await attendreChargement();
+        const page1 = await lireEcran();
+        await cliquer(p, E.xtype + ' #addBtn');
+        await p.waitForFunction((f) => Ext.ComponentQuery.query(f).some((x) => x.isVisible()), E.form, { timeout: 10000 });
+        await p.waitForTimeout(400);
+        const enregistrer = await recoitClic(E.form + ' #btnsave'), annuler = await recoitClic(E.form + ' #btnCancel');
+        await annulerSaisie();
+        ok(`${T} : ergonomie ${l} × ${h} : molette jusqu'à la 15e ligne, « page suivante » puis « précédente » visibles et cliquables, « Enregistrer » et « Annuler » de la fenêtre non recouverts`,
+          derniere && suivant === 'ok' && page2 === 2 && precedent === 'ok' && page1.page === 1 && page1.lignes.length === 15 && enregistrer === 'ok' && annuler === 'ok',
+          JSON.stringify({ derniere, suivant, page2, precedent, page1: page1.page, enregistrer, annuler }));
+      }
+      await p.setViewportSize({ width: 1280, height: 600 });
+      await p.waitForTimeout(600);
+
       /* ---------------------------------------------------------------- 3. doublons refuses, message a l'ecran */
       await rechercher(M + T.toUpperCase());
       const doublons = [[('  ' + M + T.toUpperCase() + ' alpha ').toLowerCase(), E.code ? 'ZZE2ELG' + T[0].toUpperCase() + 'X' : undefined, 'libellé d\'une autre ligne (casse, espaces)']];
       if (E.code) { doublons.push([M + T.toUpperCase() + ' NEUF', 'zze2elg' + T[0].toLowerCase() + 'a', 'code d\'une autre ligne (casse)']); }
+      /* retour Codex point 4 : le libelle saisi revient dans le message de refus ; il doit s'afficher tel quel, sans
+         devenir du HTML (chevrons inertes) */
+      const chevrons = M + T.toUpperCase() + ' <i>CHEVRON</i>';
+      await creer(chevrons, E.code ? 'ZZE2ELG' + T[0].toUpperCase() + 'H' : undefined);
+      await annulerSaisie();
+      {
+        const n0 = compter();
+        const r = await creer(chevrons.toLowerCase(), E.code ? 'ZZE2ELG' + T[0].toUpperCase() + 'Y' : undefined);
+        const boite = await p.evaluate(() => { const b = Ext.ComponentQuery.query('messagebox{isVisible()}')[0]; return b ? { texte: b.el.dom.textContent, balises: b.el.dom.querySelectorAll('i').length } : null; });
+        ok(`${T} : doublon d'un libellé à chevrons : refusé, message affiché en texte (aucune balise créée)`, r.corps && r.corps.success === false && compter() === n0
+          && boite && boite.balises === 0 && boite.texte.includes('<i>chevron</i>'), JSON.stringify(boite));
+        await annulerSaisie();
+      }
       for (const [lib, code, quoi] of doublons) {
         const n0 = compter();
         const r = await creer(lib, code);
@@ -186,8 +236,12 @@ const ECRANS = [
       await attendreChargement();
       await rapprocher('liste après la modification', M + T.toUpperCase());
       await icone(beta, 0);
+      const avantBeta = ligneBase(beta).split('|');
       const r2 = await remplirEtEnregistrer(beta, E.code ? NOMS[2].code : undefined);
-      ok(`${T} : modification qui garde son libellé : acceptée, ligne inchangée hors date de modification`, r2.corps && r2.corps.success === true && ligneBase(beta).split('|')[0] !== '' && compter() === n0, JSON.stringify(r2.corps));
+      const apresBeta = ligneBase(beta).split('|');
+      ok(`${T} : modification qui garde son libellé : acceptée, ligne inchangée hors date de modification (identifiant, libellé, code, état, date de création)`,
+        r2.corps && r2.corps.success === true && JSON.stringify(apresBeta.slice(0, 5)) === JSON.stringify(avantBeta.slice(0, 5)) && apresBeta[5] >= avantBeta[5] && compter() === n0,
+        JSON.stringify(r2.corps) + ' ; ' + avantBeta.join('|') + ' -> ' + apresBeta.join('|'));
       await annulerSaisie();
       await icone(beta, 0);
       const r3 = await remplirEtEnregistrer((alpha + ' modifie').toLowerCase(), E.code ? NOMS[2].code : undefined);
