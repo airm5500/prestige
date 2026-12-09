@@ -125,6 +125,15 @@ final class BaseJdbc {
         List<Object> r = new ArrayList<>();
         try (PreparedStatement ps = preparer(cx, sql, p, borne); ResultSet rs = ps.executeQuery()) {
             int n = rs.getMetaData().getColumnCount();
+            // Comme Hibernate sur le serveur (NonUniqueDiscoveredSqlAliasException) : deux colonnes de meme nom
+            // refusees
+            java.util.Set<String> noms = new java.util.HashSet<>();
+            for (int i = 1; i <= n; i++) {
+                if (!noms.add(rs.getMetaData().getColumnLabel(i).toLowerCase())) {
+                    throw new IllegalStateException(
+                            "Colonne en double dans une requete native : " + rs.getMetaData().getColumnLabel(i));
+                }
+            }
             while (rs.next()) {
                 if (n == 1) {
                     r.add(rs.getObject(1));

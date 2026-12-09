@@ -89,3 +89,44 @@ gravité). Aucune lecture du site, aucun appel extérieur, même réponse JSON. 
 - Liens article → DCI trouvés par Mayité : **proposés dans l'onglet « Gestion DCI »** (aperçu, application,
   annulation), jamais d'office.
 - `KEY_INTERACTIONS_VENTE` reste à 0 jusqu'à l'accord de l'utilisateur, une fois le travail contre-vérifié.
+
+## Réalisation et tests (09/12)
+
+Branche `PRES-/interactions-locales`. Où la donnée apparaît et quel test la compare :
+
+| Donnée | Endroits | Test |
+|---|---|---|
+| Couples d'interactions | base `t_interaction`, liste et en-tête du menu « Interactions », réponse `interactions/vente`, bandeau de vente | `retours/test-interactions-locales-0812.js` (base = menu = en-tête ; oracle = serveur = bandeau, ligne par ligne, « à relire ») |
+| Mise à jour Mayité | `t_interaction`, `t_interaction_maj` (journal du menu), `t_interaction_proposition_dci` | `InteractionsServiceBaseTest` (copie locale, faux Mayité, bilan avant / après, journal relu, reprise partielle = une seule passe) |
+| DCI proposées | `t_interaction_proposition_dci`, aperçu « Propositions Mayité » de Gestion DCI | `PropositionsMayiteDciTest` (2 000 cas), `test-interactions-locales-0812.js` (aperçu = serveur, rien d'écrit) |
+
+Règles de calcul et tests de cohérence : `InteractionsLocalesCoherenceTest` (5 000 ventes, graine 20261208, calcul
+indépendant), `TexteInteractionsTest` (3 000 textes), `MiseAJourMayiteTest` (300 jeux avec coupures et limites de
+pages contre une passe unique), `ImportInteractionsTest` (5 000 lignes), `PropositionsMayiteDciTest`.
+
+Traces attendues (bilan) : saisie du menu +1 couple ; import +N couples, +1 classe, +1 ligne de journal par import ;
+réimport identique : rien ; désactivation : un couple inactif et relu ; mise à jour Mayité : couples créés, une ligne
+de journal, rien de réécrit si Mayité n'a pas changé ; la vente et l'aperçu Gestion DCI n'écrivent rien.
+
+Cas variés : quantité 3, deux articles de même DCI, DCI composée (« A + B »), classe, couple relu, couple désactivé,
+couple de même clé dans deux sources (la plus grave l'emporte), ligne d'import illisible, plus de 30 lignes, article
+sans DCI, DCI désactivée.
+
+Défauts trouvés par ces tests et corrigés (chacun prouvé d'abord par un test qui échouait) :
+
+1. TINYINT(1) rendu en `Boolean` par le pilote : `ClassCastException` à la vente et au menu.
+2. Un couple « à relire » désactivé par l'officine était réactivé par la mise à jour suivante : activer ou
+   désactiver vaut désormais relecture.
+3. Apostrophe non échappée dans `DciOnglets.js` : l'application entière ne se chargeait plus.
+4. Requête de la vente avec deux colonnes `str_NAME` : Hibernate la refuse, 500 à chaque ligne (l'adaptateur JDBC des
+   tests refuse maintenant les noms en double, comme Hibernate).
+5. Bandeau de 7 alertes à 1280 × 600 : la grille de la vente disparaissait ; hauteur plafonnée (18 % de l'écran,
+   88 px au moins), le reste défile dans le bandeau, titre toujours visible.
+6. « Propositions Mayité » : lignes sans code DCI, ignorées par le calcul de Gestion DCI (aperçu toujours vide) ;
+   chaque DCI proposée reçoit un code stable « MAYITE-… » tiré de son nom (DCI existante reprise par son nom, sinon
+   créée avec ce code).
+
+Délai : chaque demande d'interactions répond en 45 à 205 ms (6 lignes), contre l'attente du site (jusqu'à
+`KEY_MONOGRAPHIE_DELAI_SEC`, « Requête lente > 5 s » au support du 08/12) avant le changement. La mise à jour Mayité
+n'a pas été lancée contre le vrai site depuis les tests (comptes grossistes réels sur la copie) : sa partie écriture
+est testée avec un faux Mayité.

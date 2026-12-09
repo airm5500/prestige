@@ -107,7 +107,7 @@ Ext.define('testextjs.view.configmanagement.dci.DciOnglets', {
                                 }}},
                         // interactions en local (08/12/2026) : DCI trouvees par la mise a jour Mayite, meme apercu qu'un fichier
                         {xtype: 'button', itemId: 'propositionsMayiteDci', text: 'Propositions Mayité', margin: '0 0 0 8',
-                            tooltip: 'DCI trouvées par la mise à jour Mayité pour les articles sans DCI (l'analyse ne modifie rien)',
+                            tooltip: 'DCI trouvées par la mise à jour Mayité pour les articles sans DCI (l\'analyse ne modifie rien)',
                             handler: function () {
                                 me.analyserMayite();
                             }},

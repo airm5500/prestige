@@ -168,10 +168,7 @@ public class DciMiseAJourRessource {
         if (r != null) {
             return json(r);
         }
-        List<MiseAJourDci.Ligne> lignes = new java.util.ArrayList<>();
-        for (String[] p : interactions.propositionsDci()) {
-            lignes.add(new MiseAJourDci.Ligne(lignes.size() + 1, "", p[0], p[1], "", p[2]));
-        }
+        List<MiseAJourDci.Ligne> lignes = MiseAJourDci.lignesPropositions(interactions.propositionsDci());
         if (lignes.isEmpty()) {
             return json(echec("Aucune proposition de Mayité en attente."));
         }

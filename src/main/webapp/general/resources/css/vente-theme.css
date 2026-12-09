@@ -3151,6 +3151,10 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .mono-inter.g2 .mono-niveau { background: #f6e3a1; color: #5a4300; }
 /* Ecran de vente : interactions entre les lignes (KEY_INTERACTIONS_VENTE) */
 .inter-bandeau { background: #fff8ec; border: 1px solid #f0c98a; border-radius: 6px; padding: 6px 10px; font: 12px/1.5 Arial, sans-serif; color: #24323f; }
+/* interactions en local (09/12) : beaucoup d'alertes ne doivent pas chasser les lignes de la vente (1280x600) :
+   hauteur plafonnee, le reste defile dans le bandeau, titre toujours visible */
+.inter-bandeau { max-height: max(88px, 18vh); overflow-y: auto; }
+.inter-bandeau .inter-tete { position: sticky; top: -6px; background: #fff8ec; z-index: 1; }
 .inter-tete { font-weight: bold; color: #9a4a00; margin-bottom: 2px; }
 .inter-ligne { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; margin: 2px 0; }
 .inter-ligne .mono-niveau { display: inline-block; border-radius: 10px; padding: 0 8px; margin-right: 8px; font-size: 11px; background: #e3e8ed; }

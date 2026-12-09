@@ -5,6 +5,9 @@
  *  - parametre a 0 (defaut) : le serveur ne calcule rien (active = false) ;
  *  - vente d'essai, cache et parametres retires / remis a la fin ; aucune erreur JavaScript.
  * Support du 08/12 : la vente n'interroge jamais le site ; la fiche « interactions » de A et B est consultee avant.
+ * Interactions en local (decisions du 08/12) : la vente ne lit plus que la table t_interaction. Les fiches du site en
+ * cache ne donnent plus d'alerte : A et B (sans DCI) n'en ont aucune et le bandeau reste masque. Le calcul local, le
+ * bandeau et la mention « a relire » sont verifies par test-interactions-locales-0812.
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -22,7 +25,8 @@ CLES.forEach((k) => { avant[k] = q("SELECT IFNULL(MAX(str_VALUE), '') FROM t_par
 const param = (k, v) => exec("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = '" + k + "'");
 const [A, B] = q("SELECT CONCAT(f.lg_FAMILLE_ID, '|', f.int_CIP, '|', TRIM(f.str_NAME)) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
   + " WHERE f.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE > 5 AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND f.int_CIP REGEXP '^[0-9]{7}$'"
-  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1 ORDER BY f.str_NAME LIMIT 2 OFFSET 20").split(/\r?\n/).map((l) => l.split('|'));
+  + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1"
+  + " AND NOT EXISTS (SELECT 1 FROM t_famille_dci fd WHERE fd.lg_FAMILLE_ID = f.lg_FAMILLE_ID) ORDER BY f.str_NAME LIMIT 2 OFFSET 20").split(/\r?\n/).map((l) => l.split('|'));
 let venteId = null;
 function nettoyer() {
   if (venteId) {
@@ -81,14 +85,12 @@ function nettoyer() {
     venteId = v.venteId;
     ok('Un seul produit : pas de bandeau', venteId && v.grille === 1 && !v.visible, JSON.stringify(v));
     await saisir(B);
-    await p.waitForFunction(() => { const c = Ext.ComponentQuery.query('doventemanager #bandeauInteractions')[0]; return c && c.isVisible(); }, null, { timeout: 30000 }).catch(() => {});
     v = await bandeau();
-    ok('Deuxième produit (AVK) : bandeau « précaution d\'emploi » avec les deux articles et le conseil', v.visible && v.grille === 2 && v.lignes === 1
-      && v.txt.includes(A[2]) && v.txt.includes(B[2]) && /INR/.test(v.txt) && /Précaution/.test(v.txt), JSON.stringify(v));
-    ok('Alerte non bloquante : aucune fenêtre, la grille reste visible (≥ 200 px)', v.boite === 0 && v.grilleH >= 200, JSON.stringify(v));
-    ok('La vente n\'a pas interrogé le site (fiches en base seulement)', site.appels === appelsAvantVente, site.appels - appelsAvantVente);
-    const tronque = await p.evaluate(() => { const l = document.querySelector('.inter-ligne'); const t = document.querySelector('.inter-tete'); return { l: !!(l && l.getAttribute('data-qtip')), tete: t.scrollWidth <= t.clientWidth + 1 }; });
-    ok('Ligne longue : texte complet en infobulle, titre non tronqué', tronque.l && tronque.tete, JSON.stringify(tronque));
+    const r1 = await p.evaluate(async (id) => JSON.parse(await (await fetch('../api/v1/monographie/interactions/vente/' + id)).text()), venteId);
+    ok('Deuxième produit (AVK) : les fiches du site en cache ne donnent plus d\'alerte (base locale seule)', r1.success && r1.active
+      && r1.alertes.length === 0 && r1.sansFiche.length === 0 && !v.visible && v.grille === 2, JSON.stringify({ r1, v }).slice(0, 400));
+    ok('Aucune fenêtre, la grille reste visible (≥ 200 px)', v.boite === 0 && v.grilleH >= 200, JSON.stringify(v));
+    ok('La vente n\'a pas interrogé le site', site.appels === appelsAvantVente, site.appels - appelsAvantVente);
     await p.screenshot({ path: SORTIE + '/interactions-vente.png' });
     param('KEY_INTERACTIONS_VENTE', '0');
     const r0 = await p.evaluate(async (id) => JSON.parse(await (await fetch('../api/v1/monographie/interactions/vente/' + id)).text()), venteId);

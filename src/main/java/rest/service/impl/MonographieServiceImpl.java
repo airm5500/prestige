@@ -155,8 +155,8 @@ public class MonographieServiceImpl implements MonographieService {
     @SuppressWarnings("unchecked")
     JSONArray interactionsLocales(List<String> familleIds) {
         String in = marques(familleIds.size());
-        javax.persistence.Query q = em
-                .createNativeQuery("SELECT f.lg_FAMILLE_ID, f.str_NAME, d.str_NAME FROM t_famille f"
+        javax.persistence.Query q = em.createNativeQuery(
+                "SELECT f.lg_FAMILLE_ID, f.str_NAME AS nom_article, d.str_NAME AS nom_dci FROM t_famille f"
                         + " LEFT JOIN t_famille_dci fd ON fd.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
                         + " AND (fd.str_STATUT IS NULL OR fd.str_STATUT = 'enable')"
                         + " LEFT JOIN t_dci d ON d.lg_DCI_ID = fd.lg_DCI_ID AND (d.str_STATUT IS NULL OR d.str_STATUT = 'enable')"

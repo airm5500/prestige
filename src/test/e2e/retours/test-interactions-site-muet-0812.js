@@ -15,6 +15,9 @@
  *  - chaque demande d'interactions repond en moins de 1 s, et le site n'est JAMAIS interroge par la vente, muet ou non ;
  *  - des B ajoute : bandeau « precaution d'emploi » A <-> B (fiches en base), C1..C4 « sans fiche » ;
  *  - l'ajout de ligne n'est jamais ralenti, aucune fenetre, aucune erreur JavaScript.
+ * Interactions en local (decisions du 08/12) : la vente ne lit plus que la table t_interaction ; les fiches du site
+ * gardees en cache ne produisent plus d'alerte et aucun article n'est « sans fiche ». A, B et C1..C4 n'ont pas de DCI :
+ * aucune alerte, bandeau masque (le calcul local est couvert par test-interactions-locales-0812).
  * Bilan : la vente n'ecrit rien dans le cache (t_monographie et t_monographie_produit inchanges par la vente) ; le test
  * retire sa vente, ses parametres et le cache qu'il a cree.
  * Lancement seul : node src/test/e2e/retours/test-interactions-site-muet-0812.js
@@ -27,7 +30,8 @@ const DELAI_S = 3;
 const FILTRE = " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0-9]{7}$'"
   + ' AND NOT EXISTS (SELECT 1 FROM t_promotion_product pp WHERE pp.lg_FAMILLE_ID = f.lg_FAMILLE_ID)'
   + ' AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1 AND COALESCE(f.is_scheduled, 0) = 0'
-  + ' AND NOT EXISTS (SELECT 1 FROM t_monographie_produit m WHERE m.lg_FAMILLE_ID = f.lg_FAMILLE_ID)';
+  + ' AND NOT EXISTS (SELECT 1 FROM t_monographie_produit m WHERE m.lg_FAMILLE_ID = f.lg_FAMILLE_ID)'
+  + ' AND NOT EXISTS (SELECT 1 FROM t_famille_dci fd WHERE fd.lg_FAMILLE_ID = f.lg_FAMILLE_ID)';
 const PRODUITS_SITE = "('506504', '900001')";
 
 (async () => {
@@ -100,10 +104,10 @@ const PRODUITS_SITE = "('506504', '900001')";
     ok('Site muet : la vente n\'interroge jamais le site', site.appels === appels0, (site.appels - appels0) + ' appel(s)');
     const fin1 = muet[muet.length - 1].d && muet[muet.length - 1].d.corps;
     const nomA = q("SELECT TRIM(str_NAME) FROM t_famille WHERE lg_FAMILLE_ID = '" + pA.id + "'"), nomB = q("SELECT TRIM(str_NAME) FROM t_famille WHERE lg_FAMILLE_ID = '" + pB.id + "'");
-    ok('Interaction A <-> B trouvée avec les fiches en base ; C1..C3 « sans fiche »', fin1 && fin1.success && fin1.alertes.length === 1
-      && fin1.sansFiche.length === 3 && fin1.sansFiche.every((s) => [c1.id, c2.id, c3.id].includes(s.id)), JSON.stringify(fin1).slice(0, 400));
+    ok('Base locale seule : les fiches du site en cache ne donnent aucune alerte, aucun article « sans fiche »', fin1 && fin1.success && fin1.active
+      && fin1.alertes.length === 0 && fin1.sansFiche.length === 0 && fin1.indisponible === false, JSON.stringify(fin1).slice(0, 400));
     let v = await bandeau();
-    ok('Bandeau « précaution d\'emploi » A <-> B, sans fenêtre', v.visible && v.lignes === 1 && v.txt.includes(nomA) && v.txt.includes(nomB) && /Précaution/.test(v.txt) && v.fenetres === 0, JSON.stringify(v));
+    ok('Bandeau masqué (' + nomA + ', ' + nomB + ' sans DCI), sans fenêtre', !v.visible && v.lignes === 0 && v.fenetres === 0, JSON.stringify(v));
     /* la 1re ligne cree la vente et ne demande pas d'interactions : les lignes suivantes, qui en demandent, comptent */
     ok('L\'ajout de ligne n\'est jamais ralenti par les interactions (lignes 2 à 5, moins de ' + DELAI_S + ' s)', muet.slice(1).every((x) => x.ajoutMs < DELAI_S * 1000),
       muet.map((x) => x.ajoutMs).join(', '));
@@ -113,7 +117,7 @@ const PRODUITS_SITE = "('506504', '900001')";
     const appels1 = site.appels;
     const c4r = await ajouter(c4);
     ok('Site joignable : la vente ne l\'interroge pas non plus, réponse en moins de 1 s', site.appels === appels1 && c4r.d && c4r.d.ms < 1000
-      && c4r.d.corps.alertes.length === 1 && c4r.d.corps.sansFiche.length === 4, JSON.stringify({ appels: site.appels - appels1, d: c4r.d }).slice(0, 400));
+      && c4r.d.corps.alertes.length === 0 && c4r.d.corps.sansFiche.length === 0, JSON.stringify({ appels: site.appels - appels1, d: c4r.d }).slice(0, 400));
 
     const grille = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #gridContainer #venteGrid')[0].getStore().getTotalCount());
     ok('Écran : 6 lignes dans la grille', grille === 6, grille);
