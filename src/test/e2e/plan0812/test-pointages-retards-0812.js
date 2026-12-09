@@ -84,7 +84,8 @@ function pointer(id, jour, entree, sortie) {
   exec("INSERT INTO t_employe (id, matricule, nom, prenoms, statut, created_at) VALUES"
     + " ('ZZE2E-RT-A', 'ZZE2E-RT-A', 'ZZE2E RETARD', 'Awa', 'ACTIF', NOW()), ('ZZE2E-RT-B', 'ZZE2E-RT-B', 'ZZE2E RETARD', 'Bakary', 'ACTIF', NOW()),"
     + " ('ZZE2E-RT-C', 'ZZE2E-RT-C', 'ZZE2E RETARD', 'Chloé', 'ACTIF', NOW()), ('ZZE2E-RT-D', 'ZZE2E-RT-D', 'ZZE2E RETARD', 'David', 'ACTIF', NOW()),"
-    + " ('ZZE2E-RT-E', 'ZZE2E-RT-E', 'ZZE2E RETARD', 'Ernest', 'ACTIF', NOW()), ('ZZE2E-RT-F', 'ZZE2E-RT-F', 'ZZE2E RETARD', 'Fanta', 'ACTIF', NOW());"
+    + " ('ZZE2E-RT-E', 'ZZE2E-RT-E', 'ZZE2E RETARD', 'Ernest', 'ACTIF', NOW()), ('ZZE2E-RT-F', 'ZZE2E-RT-F', 'ZZE2E RETARD', 'Fanta', 'ACTIF', NOW()),"
+    + " ('ZZE2E-RT-G', 'ZZE2E-RT-G', 'ZZE2E RETARD', 'Gédéon', 'ACTIF', NOW());"
     + "INSERT INTO t_planning (id, employe_id, jour, type, debut, fin, pause_minutes) VALUES ('ZZE2E-RT-PL1', 'ZZE2E-RT-B', '2026-11-02', 'TRAVAIL', '09:00', '18:00', 60);"
     + "INSERT INTO t_horaire_habituel (employe_id, depuis, jour_semaine, debut, fin, pause_minutes) VALUES"
     + " ('ZZE2E-RT-B', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-B', '2000-01-01', 1, '08:00', '17:00', 60), ('ZZE2E-RT-B', '2000-01-01', 2, '08:00', '17:00', 60),"
@@ -92,12 +93,15 @@ function pointer(id, jour, entree, sortie) {
     + " ('ZZE2E-RT-C', '2000-01-01', 3, '07:30', '16:30', 60), ('ZZE2E-RT-C', '2000-01-01', 4, '07:30', '16:30', 60), ('ZZE2E-RT-C', '2000-01-01', 5, '07:30', '16:30', 60),"
     /* gardes de nuit habituelles du lundi (22:00-06:00) : E ne l'a pas faite, F l'a faite */
     + " ('ZZE2E-RT-E', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-E', '2000-01-01', 1, '22:00', '06:00', 0), ('ZZE2E-RT-E', '2000-01-01', 2, '08:00', '17:00', 60),"
-    + " ('ZZE2E-RT-F', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-F', '2000-01-01', 1, '22:00', '06:00', 0);"
+    + " ('ZZE2E-RT-F', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-F', '2000-01-01', 1, '22:00', '06:00', 0),"
+    /* G : garde habituelle du lundi non faite, mais une simple sortie le lundi a 18:30 (apres le seuil de 18:00) */
+    + " ('ZZE2E-RT-G', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-G', '2000-01-01', 1, '22:00', '06:00', 0);"
     + pointer('ZZE2E-RT-A', '2026-11-02', '08:20', '17:00') + pointer('ZZE2E-RT-A', '2026-11-03', '07:55', '17:00') + pointer('ZZE2E-RT-A', '2026-11-04', '08:03', '17:00')
     + pointer('ZZE2E-RT-A', '2026-11-05', '08:45', '17:00') + pointer('ZZE2E-RT-A', '2026-11-07', '09:00', '12:00')
     + pointer('ZZE2E-RT-B', '2026-11-02', '09:10', '18:00') + pointer('ZZE2E-RT-B', '2026-11-03', '08:00', '17:00')
     + pointer('ZZE2E-RT-C', '2026-11-02', '07:30', '16:30') + pointer('ZZE2E-RT-D', '2026-11-02', '08:00', '17:00')
-    + pointer('ZZE2E-RT-E', '2026-11-03', '08:10', '17:00') + pointer('ZZE2E-RT-F', '2026-11-02', '22:00', null) + pointer('ZZE2E-RT-F', '2026-11-03', null, '06:00'));
+    + pointer('ZZE2E-RT-E', '2026-11-03', '08:10', '17:00') + pointer('ZZE2E-RT-F', '2026-11-02', '22:00', null) + pointer('ZZE2E-RT-F', '2026-11-03', null, '06:00')
+    + pointer('ZZE2E-RT-G', '2026-11-02', null, '18:30') + pointer('ZZE2E-RT-G', '2026-11-03', '08:00', '17:00'));
   const avantSaisie = bilan();
     b = await ENV_E2E.lancer(chromium);
     ctx = await b.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
@@ -190,6 +194,8 @@ function pointer(id, jour, entree, sortie) {
     const mar = await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #ongletPresence')[0].getStore().getRange().filter((r) => /ZZE2E RETARD/.test(r.get('employe'))).map((r) => r.data));
     const me2 = mar.find((x) => /Ernest/.test(x.employe)) || {};
     ok('Garde habituelle non faite (E) : l\'entrée du mardi 08:10 reste au mardi, retard 10 min', me2.entree === '08:10' && me2.sortie === '17:00' && me2.retard === 10, JSON.stringify(me2));
+    const mg = mar.find((x) => /Gédéon/.test(x.employe)) || {};
+    ok('Simple sortie la veille (G, 18:30) : la garde n\'a pas commencé, l\'entrée du mardi 08:00 reste au mardi', mg.entree === '08:00' && mg.sortie === '17:00', JSON.stringify(mg));
     const lf = lun.find((x) => /Fanta/.test(x.employe)) || {}, le = lun.find((x) => /Ernest/.test(x.employe));
     ok('Garde habituelle faite (F) : 22:00 → 06:00 rattachée au lundi, 8 h, pas de retard', lf.entree === '22:00' && lf.sortie === '06:00' && lf.minutesPresence === 480 && lf.retard === 0, JSON.stringify(lf));
     ok('Lundi de E : aucune ligne (pas de pointage, garde non faite)', !le, JSON.stringify(le));
@@ -227,7 +233,7 @@ function pointer(id, jour, entree, sortie) {
       && Number(l[col('Retard moyen (min)')]) === x.retardMoyen;
     ok('Excel du tableau : colonnes rang, jours contrôlés, taux, retard moyen', entete >= 0 && col('Rang (retards)') >= 0 && col('Retard moyen (min)') >= 0, JSON.stringify(xl[entete]));
     const nos = t.lignes.slice().sort((x, y) => x.ordre - y.ordre);
-    ok('Excel du tableau = écran, ligne par ligne, dans l\'ordre du classement (6 employés d\'essai)', xlLignes.length === 6 && nos.length === 6 && nos.every((x, i) => (xlLignes[i][col('Employé')] || '') === x.employe && comparer(x, xlLignes[i])),
+    ok('Excel du tableau = écran, ligne par ligne, dans l\'ordre du classement (7 employés d\'essai)', xlLignes.length === 7 && nos.length === 7 && nos.every((x, i) => (xlLignes[i][col('Employé')] || '') === x.employe && comparer(x, xlLignes[i])),
       JSON.stringify(xlLignes));
     /* PDF du tableau */
     const pdfT = pdfTexte(await telecharger(`../api/v1/rh/tableau/pdf?du=${DU}&au=${AU}`, 'tableau.pdf'));

@@ -609,10 +609,11 @@ public class RhPointageServiceImpl implements RhPointageService {
                         + " WHERE horodatage >= ?1 AND horodatage < ?2")
                 .setParameter(1, Timestamp.valueOf(du.minusDays(1).atStartOfDay()))
                 .setParameter(2, Timestamp.valueOf(au.plusDays(1).atTime(12, 0))).getResultList();
-        Map<String, List<LocalDateTime>> parDate = new HashMap<>();
+        Map<String, List<AnalysePresence.Pointage>> parDate = new HashMap<>();
         for (Object[] p : bruts) {
             LocalDateTime t = ((Timestamp) p[1]).toLocalDateTime();
-            parDate.computeIfAbsent(p[0] + "|" + t.toLocalDate(), k -> new ArrayList<>()).add(t);
+            parDate.computeIfAbsent(p[0] + "|" + t.toLocalDate(), k -> new ArrayList<>())
+                    .add(new AnalysePresence.Pointage(t, (String) p[2]));
         }
         for (Object[] p : bruts) {
             LocalDateTime t = ((Timestamp) p[1]).toLocalDateTime();

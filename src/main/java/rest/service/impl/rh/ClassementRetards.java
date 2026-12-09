@@ -95,18 +95,18 @@ public final class ClassementRetards {
     public static final int MARGE_DEBUT_GARDE_H = 4;
 
     /**
-     * Garde de nuit habituelle de la veille : elle n'attire les pointages du matin que si l'employe a pointe la veille
-     * au soir (au plus 4 h avant son debut). Sans cela, une garde habituelle non effectuee absorberait l'entree du
-     * lendemain matin.
+     * Garde de nuit habituelle de la veille : elle n'attire les pointages du matin que si l'employe a pointe une ENTREE
+     * (ou un pointage sans sens) la veille au soir, au plus 4 h avant son debut. Une simple sortie de journee ne suffit
+     * pas ; sans cela, une garde habituelle non effectuee absorberait l'entree du lendemain matin.
      */
-    public static boolean gardeCommencee(AnalysePresence.Prevu veille, List<java.time.LocalDateTime> pointagesVeille) {
+    public static boolean gardeCommencee(AnalysePresence.Prevu veille, List<AnalysePresence.Pointage> pointagesVeille) {
         if (veille == null || !veille.deNuit() || pointagesVeille == null) {
             return false;
         }
         java.time.LocalTime seuil = veille.debut.minusHours(MARGE_DEBUT_GARDE_H);
         boolean tourne = seuil.isAfter(veille.debut);
-        for (java.time.LocalDateTime t : pointagesVeille) {
-            if (tourne || !t.toLocalTime().isBefore(seuil)) {
+        for (AnalysePresence.Pointage p : pointagesVeille) {
+            if (!AnalysePresence.SORTIE.equals(p.sens) && (tourne || !p.t.toLocalTime().isBefore(seuil))) {
                 return true;
             }
         }

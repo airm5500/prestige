@@ -77,7 +77,7 @@ const autres = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(id, ':', statut) ORDER
     await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #ongletMobile')[0].tab.getId()));
     await p.waitForTimeout(2500);
     const grille = await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].getId());
-    const actualiser = async () => { await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].getStore().load()); await p.waitForTimeout(1500); };
+    const actualiser = async () => { await p.evaluate(() => { Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0].getStore().load(); }); await p.waitForTimeout(1500); };
     const ligne = (login) => p.evaluate((l) => { const g = Ext.ComponentQuery.query('rhmanager #grilleTerminaux')[0]; const r = g.getStore().findRecord('login', l, 0, false, true, true);
       return r ? { data: r.data, texte: g.getView().getNode(r).textContent, cellules: [...g.getView().getNode(r).querySelectorAll('td')].map((c) => c.textContent.trim()) } : null; }, login);
 

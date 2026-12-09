@@ -183,21 +183,34 @@ public class ClassementRetardsCoherenceTest {
                 .put(new JSONObject().put("jour", 1).put("debut", "08:00").put("fin", "1700").put("pause", 60))));
     }
 
-    /** Garde de nuit habituelle : n'attire le matin que si l'employe a pointe la veille au soir (4 h avant). */
+    private static List<AnalysePresence.Pointage> pts(Object... x) {
+        List<AnalysePresence.Pointage> l = new ArrayList<>();
+        for (int i = 0; i < x.length; i += 2) {
+            l.add(new AnalysePresence.Pointage((java.time.LocalDateTime) x[i], (String) x[i + 1]));
+        }
+        return l;
+    }
+
+    /** Garde de nuit habituelle : n'attire le matin que si l'employe a pointe une entree la veille au soir. */
     @Test
     public void gardeHabituelleCommencee() {
         AnalysePresence.Prevu garde = new AnalysePresence.Prevu("TRAVAIL", LocalTime.of(22, 0), LocalTime.of(6, 0), 0);
         AnalysePresence.Prevu jour = new AnalysePresence.Prevu("TRAVAIL", LocalTime.of(8, 0), LocalTime.of(17, 0), 0);
         LocalDate lun = LocalDate.of(2026, 12, 7);
-        assertTrue(ClassementRetards.gardeCommencee(garde, Arrays.asList(lun.atTime(21, 55))));
-        assertTrue(ClassementRetards.gardeCommencee(garde, Arrays.asList(lun.atTime(18, 0))), "4 h avant : commencee");
-        assertTrue(!ClassementRetards.gardeCommencee(garde, Arrays.asList(lun.atTime(17, 59))));
-        assertTrue(!ClassementRetards.gardeCommencee(garde, Arrays.asList(lun.atTime(8, 0), lun.atTime(12, 0))),
-                "journee de jour la veille : pas de garde");
+        String E = AnalysePresence.ENTREE, S = AnalysePresence.SORTIE, I = AnalysePresence.INCONNU;
+        assertTrue(ClassementRetards.gardeCommencee(garde, pts(lun.atTime(21, 55), E)));
+        assertTrue(ClassementRetards.gardeCommencee(garde, pts(lun.atTime(18, 0), E)), "4 h avant : commencee");
+        assertTrue(ClassementRetards.gardeCommencee(garde, pts(lun.atTime(22, 5), I)),
+                "pointage sans sens : commencee");
+        assertTrue(!ClassementRetards.gardeCommencee(garde, pts(lun.atTime(17, 59), E)));
+        assertTrue(!ClassementRetards.gardeCommencee(garde, pts(lun.atTime(18, 30), S)),
+                "une simple sortie de journee ne commence pas la garde");
+        assertTrue(!ClassementRetards.gardeCommencee(garde, pts(lun.atTime(8, 0), E, lun.atTime(18, 30), S)),
+                "journee de jour la veille, sortie apres le seuil : pas de garde");
         assertTrue(!ClassementRetards.gardeCommencee(garde, null), "aucun pointage la veille");
         assertTrue(!ClassementRetards.gardeCommencee(garde, new ArrayList<>()));
-        assertTrue(!ClassementRetards.gardeCommencee(jour, Arrays.asList(lun.atTime(23, 0))), "pas une garde de nuit");
-        assertTrue(!ClassementRetards.gardeCommencee(null, Arrays.asList(lun.atTime(23, 0))));
+        assertTrue(!ClassementRetards.gardeCommencee(jour, pts(lun.atTime(23, 0), E)), "pas une garde de nuit");
+        assertTrue(!ClassementRetards.gardeCommencee(null, pts(lun.atTime(23, 0), E)));
         /* garde commencee : la sortie du matin est rattachee a la veille ; sinon elle reste au jour meme */
         assertEquals(lun, AnalysePresence.rattachement(lun.plusDays(1).atTime(6, 0), garde));
         assertEquals(lun.plusDays(1), AnalysePresence.rattachement(lun.plusDays(1).atTime(8, 0), null));
