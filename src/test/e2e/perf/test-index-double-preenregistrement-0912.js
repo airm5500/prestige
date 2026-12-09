@@ -59,6 +59,13 @@ function preparer() {
       CREATE TABLE t_preenregistrement LIKE ${BASE}.t_preenregistrement;
       ALTER TABLE t_preenregistrement ADD CONSTRAINT zz_fk_reglement FOREIGN KEY (lg_REGLEMENT_ID)
         REFERENCES t_reglement (lg_REGLEMENT_ID)`);
+  // Structure d'avant V8.4.6 (la base reelle a pu deja passer la migration) : les trois copies sont remises.
+  sql(ESSAI, `ALTER TABLE t_preenregistrement
+      ADD INDEX IF NOT EXISTS idx_preenregistrement_dt_updated (dt_UPDATED),
+      ADD INDEX IF NOT EXISTS t_preenregistrement_dtUPDATE (dt_UPDATED),
+      ADD INDEX IF NOT EXISTS lg_REGLEMENT_ID (lg_REGLEMENT_ID),
+      ADD INDEX IF NOT EXISTS t_preenregistrement_lgREGLEMENT_ID (lg_REGLEMENT_ID),
+      ADD UNIQUE INDEX IF NOT EXISTS lg_PREENREGISTREMENT_ID (lg_PREENREGISTREMENT_ID)`);
 }
 
 const echecs = [];
@@ -75,7 +82,7 @@ try {
   jouerMigration();
   const apres = index(ESSAI);
   const attendus = [...avant.keys()].filter((n) => !RETIRES.includes(n)).sort();
-  for (const n of RETIRES) if (avant.has(n)) verifier(!apres.has(n), `1. ${n} retire`);
+  for (const n of RETIRES) verifier(avant.has(n) && !apres.has(n), `1. ${n} present avant, retire apres`);
   verifier(JSON.stringify([...apres.keys()].sort()) === JSON.stringify(attendus),
     `1. tous les autres index demeurent (${attendus.length}), aucun autre retire`);
   for (const n of attendus) {
