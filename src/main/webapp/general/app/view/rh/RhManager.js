@@ -288,7 +288,15 @@ Ext.define('testextjs.view.rh.RhManager', {
             var haut = Ext.getBody().getViewSize().height - 40;
             w = me.fenetres[cle] = Ext.create('Ext.window.Window', {itemId: cle, title: titre, modal: true, width: largeur,
                 height: hauteur ? Math.min(hauteur, haut) : undefined, maxHeight: haut, layout: 'fit', closeAction: 'hide',
-                cls: 'fen-rh', items: [contenu]});
+                cls: 'fen-rh', items: [contenu],
+                /* plan du 08/12, point 3 : la hauteur suit l'ecran a chaque ouverture (fenetre redimensionnee entre-temps) */
+                listeners: {beforeshow: function (f) {
+                        var h = Ext.getBody().getViewSize().height - 40;
+                        f.maxHeight = h;
+                        if (hauteur) {
+                            f.setHeight(Math.min(hauteur, h));
+                        }
+                    }}});
             me.on('destroy', function () {
                 if (!w.isDestroyed) {
                     w.destroy();
@@ -896,8 +904,8 @@ Ext.define('testextjs.view.rh.RhManager', {
         }
         return {xtype: 'fieldset', itemId: 'horaireHabituel', title: 'Horaire habituel', margin: '10 0 0 0', anchor: '100%',
             defaults: {anchor: '100%'}, items: [{xtype: 'component', margin: '0 0 6 0', style: 'color:#566573;font-size:11px',
-                    html: 'Sert à mesurer les retards les jours où le planning n'est pas saisi. Ex. : 08:00 à 17:00, pause 60. Jour vide = pas d'horaire.'
-                            + ' Une modification vaut à partir d'aujourd'hui : les jours passés gardent l'horaire d'alors.'},
+                    html: "Sert à mesurer les retards les jours où le planning n’est pas saisi. Ex. : 08:00 à 17:00, pause 60. Jour vide = pas d’horaire."
+                            + " Une modification vaut à partir d’aujourd’hui : les jours passés gardent l’horaire d’alors."},
                 {xtype: 'component', itemId: 'horaireDepuis', margin: '0 0 6 0', style: 'color:#566573;font-size:11px', html: ''}]
                     .concat(lignes)};
     },
@@ -1948,8 +1956,8 @@ Ext.define('testextjs.view.rh.RhManager', {
                 }
             },
             columns: [
-                {text: 'Rang', dataIndex: 'rang', width: 55, align: 'right', tooltip: 'Classement des retards : taux, puis durée des retards'},
-                {text: 'Employé', dataIndex: 'employe', flex: 1, renderer: function (v, m, r) {
+                {text: 'Rang', dataIndex: 'rang', width: 62, align: 'right', tooltip: 'Classement des retards : taux, puis durée des retards'},
+                {text: 'Employé', dataIndex: 'employe', flex: 1, minWidth: 190, renderer: function (v, m, r) {
                         return '<b>' + me.esc(v) + '</b> <span style="color:#7f8c8d">' + me.esc(r.get('matricule')) + '</span>';
                     }},
                 {text: 'Jours prévus', dataIndex: 'joursPrevus', width: 85, align: 'right'},
@@ -1964,7 +1972,7 @@ Ext.define('testextjs.view.rh.RhManager', {
                 {text: 'Durée des retards', dataIndex: 'minutesRetard', width: 110, align: 'right', renderer: function (v) {
                         return v ? me.heures(v) : '';
                     }},
-                {text: 'Taux de retard', dataIndex: 'tauxRetard', width: 95, align: 'right',
+                {text: 'Taux de retard', dataIndex: 'tauxRetard', width: 112, align: 'right',
                     tooltip: 'Retards ÷ jours contrôlés (présent avec un horaire prévu : planning ou horaire habituel)', renderer: function (v, m, r) {
                         if (v === null || v === undefined || v === '') {
                             return '<span style="color:#95a5a6" title="Aucun jour contrôlé">—</span>';
@@ -1973,7 +1981,7 @@ Ext.define('testextjs.view.rh.RhManager', {
                         return '<span title="' + r.get('retards') + ' sur ' + r.get('joursControles') + ' jour(s) contrôlé(s)">'
                                 + (v > 0 ? '<b style="color:#c0392b">' + t + '</b>' : t) + '</span>';
                     }},
-                {text: 'Retard moyen', dataIndex: 'retardMoyen', width: 90, align: 'right', renderer: function (v) {
+                {text: 'Retard moyen', dataIndex: 'retardMoyen', width: 104, align: 'right', renderer: function (v) {
                         return v ? v + ' min' : '';
                     }},
                 {text: 'Départs anticipés', dataIndex: 'departsAnticipes', width: 110, align: 'right'},

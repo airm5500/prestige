@@ -142,7 +142,7 @@ public class MobileServiceImpl implements MobileService {
         String herite = statutHerite(statutsAppareil(app));
         String autorisePar = ACTIF.equals(herite)
                 ? premier("SELECT autorise_par FROM t_mobile_terminal WHERE appareil = ?1"
-                        + " AND statut = 'ACTIF' ORDER BY autorise_le DESC LIMIT 1", app)
+                        + " AND statut = 'ACTIF' ORDER BY autorise_le DESC", app)
                 : null;
         if (terminal == null) {
             terminal = UUID.randomUUID().toString();

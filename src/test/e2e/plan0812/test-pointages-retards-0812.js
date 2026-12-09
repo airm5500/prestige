@@ -68,7 +68,9 @@ function pointer(id, jour, entree, sortie) {
   const tolAvant = q(`SELECT str_VALUE FROM t_parameters WHERE str_KEY = '${PARAM}'`);
   const tolerance = (v) => exec(tolAvant !== '' ? `UPDATE t_parameters SET str_VALUE = '${v}' WHERE str_KEY = '${PARAM}'`
     : `INSERT INTO t_parameters (str_KEY, str_VALUE) VALUES ('${PARAM}', '${v}') ON DUPLICATE KEY UPDATE str_VALUE = '${v}'`);
-  const bilan = () => ({ horaires: q('SELECT COUNT(*) FROM t_horaire_habituel'), employes: q('SELECT COUNT(*) FROM t_employe'),
+  /* employes : sans ceux que l'ouverture du menu RH rattache aux utilisateurs (synchronisation existante, voulue) */
+  const DEBUT = q('SELECT NOW()');
+  const bilan = () => ({ horaires: q('SELECT COUNT(*) FROM t_horaire_habituel'), employes: q(`SELECT COUNT(*) FROM t_employe WHERE NOT (created_at >= '${DEBUT}' AND lg_USER_ID IS NOT NULL)`),
     planning: q('SELECT COUNT(*) FROM t_planning'), pointages: q('SELECT COUNT(*) FROM t_pointage'), absences: q('SELECT COUNT(*) FROM t_absence') });
   const avantTout = bilan();
   let b = null, p = null, ctx = null;
@@ -157,10 +159,18 @@ function pointer(id, jour, entree, sortie) {
       return [1, 2, 3, 4, 5, 6, 7].map((i) => { const c = f.down('#horaire' + i); return (c.down('#hDebut').getValue() || '') + '-' + (c.down('#hFin').getValue() || '') + '/' + (c.down('#hPause').getValue() || 0); }).join(' '); });
     ok('Fiche rouverte : l\'horaire enregistré est relu (samedi et dimanche vides)', relu === '08:00-17:00/60 08:00-17:00/60 08:00-17:00/60 08:00-17:00/60 08:00-17:00/60 -/0 -/0', relu);
     /* ergonomie de la fiche a 1280x600 : le bouton Enregistrer reste visible, le cadre se fait defiler */
+    await clic('#ficheEmploye #btnFermerEmploye', 600);
     await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(800);
-    const fen = await p.evaluate(() => { const w = Ext.ComponentQuery.query('#fenetreEmploye')[0]; w.center(); const r = w.getEl().dom.getBoundingClientRect();
+    await p.dblclick('#' + await p.evaluate(() => { const g = Ext.ComponentQuery.query('rhmanager #ongletEmployes')[0]; return g.getView().getNode(g.getStore().findRecord('matricule', 'ZZE2E-RT-A')).id; }));
+    await p.waitForTimeout(1500);
+    const fen = await p.evaluate(() => { const w = Ext.ComponentQuery.query('#fenetreEmploye')[0]; const r = w.getEl().dom.getBoundingClientRect();
       const bt = Ext.ComponentQuery.query('#btnEnregistrerEmploye')[0].getEl().dom.getBoundingClientRect(); return { haut: r.top, bas: r.bottom, btn: bt.bottom, vh: innerHeight }; });
     ok('Ergonomie 1280×600 : fiche dans l\'écran, bouton Enregistrer visible', fen.haut >= 0 && fen.bas <= fen.vh && fen.btn <= fen.vh, JSON.stringify(fen));
+    /* le cadre se fait defiler a la molette jusqu'a dimanche */
+    const dim = await p.evaluate(() => { const f = Ext.ComponentQuery.query('#ficheEmploye')[0]; const r = f.body.dom.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await p.mouse.move(dim.x, dim.y); for (let i = 0; i < 12; i++) { await p.mouse.wheel(0, 200); await p.waitForTimeout(80); }
+    const dimVisible = await p.evaluate(() => { const c = Ext.ComponentQuery.query('#ficheEmploye #horaire7')[0].getEl().dom.getBoundingClientRect(); const f = Ext.ComponentQuery.query('#ficheEmploye')[0].body.dom.getBoundingClientRect(); return c.top >= f.top && c.bottom <= f.bottom + 1; });
+    ok('Ergonomie 1280×600 : dimanche atteint à la molette dans la fiche', dimVisible);
     await p.setViewportSize({ width: 1366, height: 768 }); await p.waitForTimeout(500);
     await clic('#ficheEmploye #btnFermerEmploye', 800);
 
@@ -323,10 +333,14 @@ function pointer(id, jour, entree, sortie) {
     for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
       await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(900);
       const e = await p.evaluate(() => { const g = Ext.ComponentQuery.query('rhmanager #ongletTableau')[0];
-        const tronques = [...g.getEl().dom.querySelectorAll('.x-column-header-inner')].filter((x) => /Rang|Taux de retard|Retard moyen/.test(x.textContent) && x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent);
+        /* texte du titre plus large que la place dans l'en-tete = titre coupe */
+        const coupe = (x) => { const t = x.querySelector('.x-column-header-text'); return t && t.scrollWidth > x.clientWidth; };
+        const tronques = [...g.getEl().dom.querySelectorAll('.x-column-header-inner')].filter((x) => /^(Rang|Taux de retard|Retard moyen|Employé)$/.test(x.textContent.trim()) && coupe(x)).map((x) => x.textContent);
+        const emp = g.down('gridcolumn[dataIndex=employe]').getWidth();
+        const nom = (() => { const n = g.getView().getNode(g.getStore().findRecord('employeId', 'ZZE2E-RT-A')); const c = n && n.querySelector('td'); return c ? { w: c.clientWidth } : null; })();
         const b = Ext.ComponentQuery.query('rhmanager #btnRapportEmploye')[0]; const r = b.getEl().dom.getBoundingClientRect();
-        return { tronques, btn: b.isVisible() && r.right <= innerWidth && r.width > 0 }; });
-      ok(`Ergonomie ${w}×${h} : titres des nouvelles colonnes lisibles, bouton du rapport visible`, e.tronques.length === 0 && e.btn, JSON.stringify(e));
+        return { tronques, emp, btn: b.isVisible() && r.right <= innerWidth && r.width > 0 }; });
+      ok(`Ergonomie ${w}×${h} : titres lisibles (dont Employé, au moins 190 px), bouton du rapport visible`, e.tronques.length === 0 && e.emp >= 190 && e.btn, JSON.stringify(e));
     }
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) {
