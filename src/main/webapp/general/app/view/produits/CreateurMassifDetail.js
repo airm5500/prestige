@@ -57,7 +57,10 @@ Ext.define('testextjs.view.produits.CreateurMassifDetail', {
         me.storeResultats = Ext.create('Ext.data.Store', {
             fields: ['lg_FAMILLE_ID', 'int_CIP', 'str_NAME', 'bool_DECONDITIONNE', 'bool_DECONDITIONNE_EXIST',
                 {name: 'int_PRICE', type: 'int'}, {name: 'int_PAF', type: 'int'}],
-            proxy: {type: 'ajax', url: '../api/v1/produit-search/fiche', reader: {type: 'json', root: 'results', totalProperty: 'total'}}
+            proxy: {type: 'ajax', url: '../api/v1/produit-search/fiche', reader: {type: 'json', root: 'results', totalProperty: 'total'},
+                listeners: {exception: function (proxy, response) {
+                        me.motifRefus = window.prestigeMotifRefus ? window.prestigeMotifRefus(response) : null;
+                    }}}
         });
         me.storePanier = Ext.create('Ext.data.Store', {
             fields: ['boiteId', 'cip', 'nom', 'etat', 'libelleEtat', 'message', 'detailId', 'cipDetail',
@@ -287,8 +290,25 @@ Ext.define('testextjs.view.produits.CreateurMassifDetail', {
         if (!texte) {
             return;
         }
-        me.storeResultats.load({params: {search_value: texte, start: 0, limit: 30}, callback: function (recs) {
+        me.motifRefus = null;
+        me.storeResultats.load({params: {search_value: texte, start: 0, limit: 30}, callback: function (recs, operation, reussi) {
                 var g = me.down('#cmResultats'), exact = null;
+                if (me.isDestroyed || !g) {
+                    return;
+                }
+                /* support d'appaul du 08/12 : recherche refusee (emoji, symbole) : liste videe et motif affiche */
+                if (reussi === false) {
+                    me.storeResultats.removeAll();
+                    if (me.motifRefus) {
+                        me.message(Ext.String.htmlEncode(me.motifRefus), 'erreur');
+                        me.refusAffiche = true;
+                    }
+                    return;
+                }
+                if (me.refusAffiche) {
+                    me.refusAffiche = false;
+                    me.message('');
+                }
                 Ext.each(recs || [], function (r) {
                     if (String(r.get('int_CIP')) === texte) {
                         exact = r;

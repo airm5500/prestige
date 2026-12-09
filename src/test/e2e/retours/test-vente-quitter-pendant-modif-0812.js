@@ -155,9 +155,45 @@ const { A, vues, ok, q } = L;
     const grilleNouvelle = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #gridContainer #venteGrid')[0].getStore().getTotalCount());
     ok('Cas 4 : la grille montre la nouvelle vente (2 lignes), sans erreur JavaScript', grilleNouvelle === 2 && err.length === erreurs3, grilleNouvelle + ' ' + err.slice(erreurs3).join(' | '));
 
+    /* 5. retour de Codex (2e passage) : « Attente » dans la meme vue, puis reponse tardive de la vente mise en attente */
+    const erreurs4 = err.length;
+    await L.nouvelleVente(p);
+    await L.taperArticle(p, L.cip(p3));
+    const vente6 = await L.venteCourante(p);
+    L.noterVente(vente6);
+    await retenir('**/api/v1/vente/update/item/vno');
+    const partie5 = new Promise((ok2) => { retenue = ok2; });
+    const id5 = await p.evaluate(() => { const g = Ext.ComponentQuery.query('doventemanager #contenu #gridContainer #venteGrid')[0];
+      const col = g.columns.filter((c) => c.dataIndex === 'intQUANTITY')[0]; const cell = g.getView().getCell(g.getStore().getAt(0), col);
+      cell.dom.id = 'e2e-qd5'; return cell.dom.id; });
+    await p.click('#' + id5);
+    await p.waitForTimeout(400);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type('2', { delay: 40 });
+    await p.keyboard.press('Enter');
+    await partie5;
+    const vueAvant = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager')[0].id);
+    await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #btnStandBy');
+    await p.waitForTimeout(2500);
+    if (await vues.texteMessage(p)) { await vues.repondre(p, 'yes').catch(() => vues.repondre(p, 'ok').catch(() => {})); }
+    await p.waitForFunction(() => { const c = Ext.ComponentQuery.query('doventemanager')[0]; return !!c; }, null, { timeout: 10000 });
+    const apresAttente = await L.venteCourante(p);
+    const vueApres = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager')[0].id);
+    const reponse5 = p.waitForResponse((r) => /vente\/update\/item\/vno/.test(r.url()), { timeout: 30000 });
+    relacher();
+    await reponse5;
+    await p.waitForTimeout(2500);
+    await p.unroute('**/api/v1/vente/update/item/vno');
+    const courante5 = await L.venteCourante(p);
+    const grille5 = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #gridContainer #venteGrid')[0].getStore().getCount());
+    ok('Cas 5, préalable : « Attente » dans la même vue, plus de vente courante', apresAttente === null && vueAvant === vueApres, JSON.stringify({ apresAttente, vueAvant, vueApres }));
+    ok('Cas 5 : la réponse tardive ne remet pas la vente mise en attente à l\'écran (aucune vente courante, grille vide)', courante5 === null && grille5 === 0, JSON.stringify({ courante5, grille5, vente6 }));
+    const qte5 = q("SELECT GROUP_CONCAT(int_QUANTITY) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + vente6 + "'");
+    ok('Cas 5 : la modification est enregistrée (quantité 2 en base), sans erreur JavaScript', qte5 === '2' && err.length === erreurs4, qte5 + ' ' + err.slice(erreurs4).join(' | '));
+
     /* bilan */
-    const statut = q("SELECT GROUP_CONCAT(str_STATUT) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN ('" + [vente, vente2, vente3, vente4, vente5].join("', '") + "')");
-    ok('Bilan : les cinq ventes restent en cours (non clôturées), stocks inchangés', !/is_Closed/.test(statut) && stocks() === stocksAvant, statut + ' ' + stocksAvant + ' -> ' + stocks());
+    const statut = q("SELECT GROUP_CONCAT(str_STATUT) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN ('" + [vente, vente2, vente3, vente4, vente5, vente6].join("', '") + "')");
+    ok('Bilan : les six ventes restent en cours (non clôturées), stocks inchangés', !/is_Closed/.test(statut) && stocks() === stocksAvant, statut + ' ' + stocksAvant + ' -> ' + stocks());
   } catch (e) {
     ok('Déroulé sans exception', false, e.stack);
   } finally {

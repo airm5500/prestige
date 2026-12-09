@@ -2756,7 +2756,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             return true;
         }
         const vente = me.getCurrent(), id = vente ? vente.lgPREENREGISTREMENTID : null;
-        return !!(envoi.venteId && id && id !== envoi.venteId);
+        /* 2e retour de Codex : vente mise en attente (ou cloturee) dans la meme vue, il n'y a plus de vente courante ;
+           la reponse de l'ancienne vente ne doit pas la remettre a l'ecran */
+        return !!(envoi.venteId && id !== envoi.venteId);
     },
     refresh: function () {
         const me = this;
