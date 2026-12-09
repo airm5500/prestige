@@ -59,27 +59,71 @@ public class RhServiceImpl implements RhService {
             q.setParameter(1, "%" + recherche.trim() + "%");
         }
         /* plan du 08/12, point 3 : horaire habituel de chaque employe (jours travailles) */
+        /* version en vigueur aujourd'hui (date d'effet la plus recente, au plus aujourd'hui) */
         java.util.Map<Object, JSONArray> horaires = new java.util.HashMap<>();
-        for (Object[] h : (List<Object[]>) em.createNativeQuery("SELECT employe_id, jour_semaine,"
-                + " TIME_FORMAT(debut, '%H:%i'), TIME_FORMAT(fin, '%H:%i'), pause_minutes FROM t_horaire_habituel"
-                + " ORDER BY jour_semaine").getResultList()) {
-            horaires.computeIfAbsent(h[0], k -> new JSONArray())
-                    .put(new JSONObject().put("jour", ((Number) h[1]).intValue()).put("debut", h[2]).put("fin", h[3])
-                            .put("pause", ((Number) h[4]).intValue()));
+        java.util.Map<Object, String> depuis = new java.util.HashMap<>();
+        for (Object[] h : (List<Object[]>) em.createNativeQuery("SELECT h.employe_id, h.jour_semaine,"
+                + " TIME_FORMAT(h.debut, '%H:%i'), TIME_FORMAT(h.fin, '%H:%i'), h.pause_minutes,"
+                + " DATE_FORMAT(h.depuis, '%Y-%m-%d') FROM t_horaire_habituel h"
+                + " WHERE h.depuis = (SELECT MAX(v.depuis) FROM t_horaire_habituel v WHERE v.employe_id = h.employe_id"
+                + " AND v.depuis <= CURDATE()) ORDER BY h.jour_semaine").getResultList()) {
+            depuis.put(h[0], (String) h[5]);
+            if (((Number) h[1]).intValue() > 0) {
+                horaires.computeIfAbsent(h[0], k -> new JSONArray())
+                        .put(new JSONObject().put("jour", ((Number) h[1]).intValue()).put("debut", h[2])
+                                .put("fin", h[3]).put("pause", ((Number) h[4]).intValue()));
+            }
         }
         JSONArray a = new JSONArray();
         for (Object[] l : (List<Object[]>) q.getResultList()) {
-            a.put(new JSONObject().put("horaires", horaires.getOrDefault(l[0], new JSONArray())).put("id", l[0])
-                    .put("matricule", l[1]).put("badge", t(l[2])).put("nom", l[3]).put("prenoms", t(l[4]))
-                    .put("poste", t(l[5])).put("telephone", t(l[6])).put("dtEntree", jour(l[7]))
+            a.put(new JSONObject().put("horaires", horaires.getOrDefault(l[0], new JSONArray()))
+                    .put("horairesDepuis", "2000-01-01".equals(depuis.get(l[0])) ? "" : depuis.getOrDefault(l[0], ""))
+                    .put("id", l[0]).put("matricule", l[1]).put("badge", t(l[2])).put("nom", l[3])
+                    .put("prenoms", t(l[4])).put("poste", t(l[5])).put("telephone", t(l[6])).put("dtEntree", jour(l[7]))
                     .put("dtSortie", jour(l[8])).put("statut", l[9]).put("userId", t(l[10])).put("login", t(l[11])));
         }
         return ok().put("data", a).put("total", a.length());
     }
 
-    /** Remplace l'horaire habituel de l'employe par les jours remplis (deja controles). */
+    /**
+     * Plan du 08/12, point 3 : enregistre l'horaire habituel (deja controle) comme nouvelle version si le contenu a
+     * change. Premiere version : valable aussi pour le passe ; modification : a partir d'aujourd'hui (les jours passes
+     * gardent l'horaire d'alors) ; deux modifications le meme jour : la derniere remplace la precedente.
+     */
+    @SuppressWarnings("unchecked")
     private void enregistrerHoraires(String id, org.json.JSONArray horaires, TUser operateur) {
-        em.createNativeQuery("DELETE FROM t_horaire_habituel WHERE employe_id = ?1").setParameter(1, id)
+        String nouveau = rest.service.impl.rh.RegleRh.contenuHoraires(horaires);
+        String derniere = premier(
+                "SELECT DATE_FORMAT(MAX(depuis), '%Y-%m-%d') FROM t_horaire_habituel WHERE employe_id = ?1", id);
+        String actuel = null, creeLe = null;
+        if (derniere != null) {
+            org.json.JSONArray a = new org.json.JSONArray();
+            for (Object[] h : (List<Object[]>) em.createNativeQuery("SELECT jour_semaine, TIME_FORMAT(debut, '%H:%i'),"
+                    + " TIME_FORMAT(fin, '%H:%i'), pause_minutes, DATE_FORMAT(updated_at, '%Y-%m-%d') FROM t_horaire_habituel"
+                    + " WHERE employe_id = ?1 AND depuis = ?2").setParameter(1, id).setParameter(2, derniere)
+                    .getResultList()) {
+                int j = ((Number) h[0]).intValue();
+                if (j == 0) {
+                    creeLe = (String) h[4];
+                } else {
+                    a.put(new JSONObject().put("jour", j).put("debut", h[1]).put("fin", h[2]).put("pause",
+                            ((Number) h[3]).intValue()));
+                }
+            }
+            actuel = rest.service.impl.rh.RegleRh.contenuHoraires(a);
+        }
+        LocalDate effet = rest.service.impl.rh.RegleRh.dateEffetHoraires(
+                derniere == null ? null : LocalDate.parse(derniere), creeLe == null ? null : LocalDate.parse(creeLe),
+                actuel, nouveau, LocalDate.now());
+        if (effet == null) {
+            return;
+        }
+        java.sql.Date depuis = java.sql.Date.valueOf(effet);
+        String op = operateur == null ? null : operateur.getLgUSERID();
+        em.createNativeQuery("DELETE FROM t_horaire_habituel WHERE employe_id = ?1 AND depuis = ?2").setParameter(1, id)
+                .setParameter(2, depuis).executeUpdate();
+        em.createNativeQuery("INSERT INTO t_horaire_habituel (employe_id, depuis, jour_semaine, updated_at, updated_by)"
+                + " VALUES (?1, ?2, 0, NOW(), ?3)").setParameter(1, id).setParameter(2, depuis).setParameter(3, op)
                 .executeUpdate();
         for (int i = 0; i < horaires.length(); i++) {
             JSONObject h = horaires.getJSONObject(i);
@@ -87,13 +131,12 @@ public class RhServiceImpl implements RhService {
             if (d.isEmpty() && f.isEmpty()) {
                 continue;
             }
-            em.createNativeQuery("INSERT INTO t_horaire_habituel (employe_id, jour_semaine, debut, fin, pause_minutes,"
-                    + " updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, NOW(), ?6)").setParameter(1, id)
-                    .setParameter(2, h.getInt("jour"))
-                    .setParameter(3, java.sql.Time.valueOf(rest.service.impl.rh.RegleRh.heure(d)))
-                    .setParameter(4, java.sql.Time.valueOf(rest.service.impl.rh.RegleRh.heure(f)))
-                    .setParameter(5, Math.max(0, h.optInt("pause", 0)))
-                    .setParameter(6, operateur == null ? null : operateur.getLgUSERID()).executeUpdate();
+            em.createNativeQuery("INSERT INTO t_horaire_habituel (employe_id, depuis, jour_semaine, debut, fin,"
+                    + " pause_minutes, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NOW(), ?7)")
+                    .setParameter(1, id).setParameter(2, depuis).setParameter(3, h.getInt("jour"))
+                    .setParameter(4, java.sql.Time.valueOf(rest.service.impl.rh.RegleRh.heure(d)))
+                    .setParameter(5, java.sql.Time.valueOf(rest.service.impl.rh.RegleRh.heure(f)))
+                    .setParameter(6, Math.max(0, h.optInt("pause", 0))).setParameter(7, op).executeUpdate();
         }
     }
 

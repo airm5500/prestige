@@ -71,27 +71,36 @@ function pointer(id, jour, entree, sortie) {
   const bilan = () => ({ horaires: q('SELECT COUNT(*) FROM t_horaire_habituel'), employes: q('SELECT COUNT(*) FROM t_employe'),
     planning: q('SELECT COUNT(*) FROM t_planning'), pointages: q('SELECT COUNT(*) FROM t_pointage'), absences: q('SELECT COUNT(*) FROM t_absence') });
   const avantTout = bilan();
-  exec("INSERT INTO t_employe (id, matricule, nom, prenoms, statut, created_at) VALUES"
-    + " ('ZZE2E-RT-A', 'ZZE2E-RT-A', 'ZZE2E RETARD', 'Awa', 'ACTIF', NOW()), ('ZZE2E-RT-B', 'ZZE2E-RT-B', 'ZZE2E RETARD', 'Bakary', 'ACTIF', NOW()),"
-    + " ('ZZE2E-RT-C', 'ZZE2E-RT-C', 'ZZE2E RETARD', 'Chloé', 'ACTIF', NOW()), ('ZZE2E-RT-D', 'ZZE2E-RT-D', 'ZZE2E RETARD', 'David', 'ACTIF', NOW());"
-    + "INSERT INTO t_planning (id, employe_id, jour, type, debut, fin, pause_minutes) VALUES ('ZZE2E-RT-PL1', 'ZZE2E-RT-B', '2026-11-02', 'TRAVAIL', '09:00', '18:00', 60);"
-    + "INSERT INTO t_horaire_habituel (employe_id, jour_semaine, debut, fin, pause_minutes) VALUES ('ZZE2E-RT-B', 1, '08:00', '17:00', 60), ('ZZE2E-RT-B', 2, '08:00', '17:00', 60),"
-    + " ('ZZE2E-RT-C', 1, '07:30', '16:30', 60), ('ZZE2E-RT-C', 2, '07:30', '16:30', 60), ('ZZE2E-RT-C', 3, '07:30', '16:30', 60), ('ZZE2E-RT-C', 4, '07:30', '16:30', 60), ('ZZE2E-RT-C', 5, '07:30', '16:30', 60);"
-    + pointer('ZZE2E-RT-A', '2026-11-02', '08:20', '17:00') + pointer('ZZE2E-RT-A', '2026-11-03', '07:55', '17:00') + pointer('ZZE2E-RT-A', '2026-11-04', '08:03', '17:00')
-    + pointer('ZZE2E-RT-A', '2026-11-05', '08:45', '17:00') + pointer('ZZE2E-RT-A', '2026-11-07', '09:00', '12:00')
-    + pointer('ZZE2E-RT-B', '2026-11-02', '09:10', '18:00') + pointer('ZZE2E-RT-B', '2026-11-03', '08:00', '17:00')
-    + pointer('ZZE2E-RT-C', '2026-11-02', '07:30', '16:30') + pointer('ZZE2E-RT-D', '2026-11-02', '08:00', '17:00'));
-  const avantSaisie = bilan();
-
-  const b = await ENV_E2E.lancer(chromium);
-  const ctx = await b.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
-  const p = await ctx.newPage();
-  const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
+  let b = null, p = null, ctx = null;
+  const err = [];
   const telecharger = async (u, nom) => {
     const b64 = await p.evaluate(async (u) => { const r = await fetch(u); const t = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < t.length; i++) { s += String.fromCharCode(t[i]); } return btoa(s); }, u);
     const f = path.join(TMP, nom); fs.writeFileSync(f, Buffer.from(b64, 'base64')); return f;
   };
   try {
+  /* donnees d'essai dans le try : retirees meme si la suite echoue */
+  exec("INSERT INTO t_employe (id, matricule, nom, prenoms, statut, created_at) VALUES"
+    + " ('ZZE2E-RT-A', 'ZZE2E-RT-A', 'ZZE2E RETARD', 'Awa', 'ACTIF', NOW()), ('ZZE2E-RT-B', 'ZZE2E-RT-B', 'ZZE2E RETARD', 'Bakary', 'ACTIF', NOW()),"
+    + " ('ZZE2E-RT-C', 'ZZE2E-RT-C', 'ZZE2E RETARD', 'Chloé', 'ACTIF', NOW()), ('ZZE2E-RT-D', 'ZZE2E-RT-D', 'ZZE2E RETARD', 'David', 'ACTIF', NOW()),"
+    + " ('ZZE2E-RT-E', 'ZZE2E-RT-E', 'ZZE2E RETARD', 'Ernest', 'ACTIF', NOW()), ('ZZE2E-RT-F', 'ZZE2E-RT-F', 'ZZE2E RETARD', 'Fanta', 'ACTIF', NOW());"
+    + "INSERT INTO t_planning (id, employe_id, jour, type, debut, fin, pause_minutes) VALUES ('ZZE2E-RT-PL1', 'ZZE2E-RT-B', '2026-11-02', 'TRAVAIL', '09:00', '18:00', 60);"
+    + "INSERT INTO t_horaire_habituel (employe_id, depuis, jour_semaine, debut, fin, pause_minutes) VALUES"
+    + " ('ZZE2E-RT-B', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-B', '2000-01-01', 1, '08:00', '17:00', 60), ('ZZE2E-RT-B', '2000-01-01', 2, '08:00', '17:00', 60),"
+    + " ('ZZE2E-RT-C', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-C', '2000-01-01', 1, '07:30', '16:30', 60), ('ZZE2E-RT-C', '2000-01-01', 2, '07:30', '16:30', 60),"
+    + " ('ZZE2E-RT-C', '2000-01-01', 3, '07:30', '16:30', 60), ('ZZE2E-RT-C', '2000-01-01', 4, '07:30', '16:30', 60), ('ZZE2E-RT-C', '2000-01-01', 5, '07:30', '16:30', 60),"
+    /* gardes de nuit habituelles du lundi (22:00-06:00) : E ne l'a pas faite, F l'a faite */
+    + " ('ZZE2E-RT-E', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-E', '2000-01-01', 1, '22:00', '06:00', 0), ('ZZE2E-RT-E', '2000-01-01', 2, '08:00', '17:00', 60),"
+    + " ('ZZE2E-RT-F', '2000-01-01', 0, NULL, NULL, 0), ('ZZE2E-RT-F', '2000-01-01', 1, '22:00', '06:00', 0);"
+    + pointer('ZZE2E-RT-A', '2026-11-02', '08:20', '17:00') + pointer('ZZE2E-RT-A', '2026-11-03', '07:55', '17:00') + pointer('ZZE2E-RT-A', '2026-11-04', '08:03', '17:00')
+    + pointer('ZZE2E-RT-A', '2026-11-05', '08:45', '17:00') + pointer('ZZE2E-RT-A', '2026-11-07', '09:00', '12:00')
+    + pointer('ZZE2E-RT-B', '2026-11-02', '09:10', '18:00') + pointer('ZZE2E-RT-B', '2026-11-03', '08:00', '17:00')
+    + pointer('ZZE2E-RT-C', '2026-11-02', '07:30', '16:30') + pointer('ZZE2E-RT-D', '2026-11-02', '08:00', '17:00')
+    + pointer('ZZE2E-RT-E', '2026-11-03', '08:10', '17:00') + pointer('ZZE2E-RT-F', '2026-11-02', '22:00', null) + pointer('ZZE2E-RT-F', '2026-11-03', null, '06:00'));
+  const avantSaisie = bilan();
+    b = await ENV_E2E.lancer(chromium);
+    ctx = await b.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
+    p = await ctx.newPage();
+    p.on('pageerror', (e) => err.push(String(e.message)));
     tolerance(5);
     await p.goto(URL + '/security/index.html', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
@@ -135,10 +144,10 @@ function pointer(id, jour, entree, sortie) {
       await saisir(`#ficheEmploye #horaire${i} #hPause`, '60');
     }
     await clic('#ficheEmploye #btnEnregistrerEmploye', 2000);
-    const enBase = q("SELECT GROUP_CONCAT(CONCAT(jour_semaine, ' ', TIME_FORMAT(debut, '%H:%i'), '-', TIME_FORMAT(fin, '%H:%i'), ' ', pause_minutes) ORDER BY jour_semaine SEPARATOR ' | ') FROM t_horaire_habituel WHERE employe_id = 'ZZE2E-RT-A'");
-    ok('Enregistrer : 5 jours écrits en base (lundi à vendredi 08:00-17:00, pause 60)', enBase === '1 08:00-17:00 60 | 2 08:00-17:00 60 | 3 08:00-17:00 60 | 4 08:00-17:00 60 | 5 08:00-17:00 60', enBase);
+    const enBase = q("SELECT GROUP_CONCAT(CONCAT(depuis, ' ', jour_semaine, ' ', COALESCE(TIME_FORMAT(debut, '%H:%i'), ''), '-', COALESCE(TIME_FORMAT(fin, '%H:%i'), ''), ' ', pause_minutes) ORDER BY jour_semaine SEPARATOR ' | ') FROM t_horaire_habituel WHERE employe_id = 'ZZE2E-RT-A'");
+    ok('Enregistrer : première version (vaut pour le passé), lundi à vendredi 08:00-17:00, pause 60', enBase === '2000-01-01 0 - 0 | 2000-01-01 1 08:00-17:00 60 | 2000-01-01 2 08:00-17:00 60 | 2000-01-01 3 08:00-17:00 60 | 2000-01-01 4 08:00-17:00 60 | 2000-01-01 5 08:00-17:00 60', enBase);
     const apresSaisie = bilan();
-    ok('Bilan de l\'enregistrement : +5 lignes d\'horaire, rien d\'autre', Number(apresSaisie.horaires) === Number(avantSaisie.horaires) + 5
+    ok('Bilan de l\'enregistrement : +6 lignes d\'horaire (version et 5 jours), rien d\'autre', Number(apresSaisie.horaires) === Number(avantSaisie.horaires) + 6
       && apresSaisie.employes === avantSaisie.employes && apresSaisie.planning === avantSaisie.planning && apresSaisie.pointages === avantSaisie.pointages
       && apresSaisie.absences === avantSaisie.absences, JSON.stringify([avantSaisie, apresSaisie]));
     /* relecture : reouvrir la fiche */
@@ -164,6 +173,16 @@ function pointer(id, jour, entree, sortie) {
     ok('Présence du lundi, A : prévu « 08:00-17:00 (habituel) », retard 20 min', la.prevu === '08:00-17:00 (habituel)' && la.retard === 20 && la.minutesPrevues === 480, JSON.stringify(la));
     ok('Présence du lundi, B : le planning du jour prime (09:00-18:00, retard 10 et non 70)', lb.prevu === '09:00-18:00' && lb.retard === 10, JSON.stringify(lb));
     ok('Présence du lundi, D (ni planning ni horaire) : aucun prévu, aucun retard', ld.prevu === '' && ld.retard === 0, JSON.stringify(ld));
+
+    /* garde de nuit habituelle : E ne l'a pas faite (l'entree du mardi 08:10 reste au mardi), F l'a faite (sortie 06:00 au lundi) */
+    await p.evaluate(() => { const g = Ext.ComponentQuery.query('rhmanager #ongletPresence')[0]; g.down('#jourPresence').setValue(new Date(2026, 10, 3)); Ext.ComponentQuery.query('rhmanager')[0].chargerPresence(); });
+    await p.waitForTimeout(2000);
+    const mar = await p.evaluate(() => Ext.ComponentQuery.query('rhmanager #ongletPresence')[0].getStore().getRange().filter((r) => /ZZE2E RETARD/.test(r.get('employe'))).map((r) => r.data));
+    const me2 = mar.find((x) => /Ernest/.test(x.employe)) || {};
+    ok('Garde habituelle non faite (E) : l\'entrée du mardi 08:10 reste au mardi, retard 10 min', me2.entree === '08:10' && me2.sortie === '17:00' && me2.retard === 10, JSON.stringify(me2));
+    const lf = lun.find((x) => /Fanta/.test(x.employe)) || {}, le = lun.find((x) => /Ernest/.test(x.employe));
+    ok('Garde habituelle faite (F) : 22:00 → 06:00 rattachée au lundi, 8 h, pas de retard', lf.entree === '22:00' && lf.sortie === '06:00' && lf.minutesPresence === 480 && lf.retard === 0, JSON.stringify(lf));
+    ok('Lundi de E : aucune ligne (pas de pointage, garde non faite)', !le, JSON.stringify(le));
 
     /* ------------------------------------------------ tableau et classement */
     await onglet('ongletTableau');
@@ -197,7 +216,8 @@ function pointer(id, jour, entree, sortie) {
       && Number(l[col('Jours contrôlés')]) === x.joursControles && esp(l[col('Taux de retard')]) === (x.tauxRetard === null || x.tauxRetard === undefined || x.tauxRetard === '' ? '' : String(x.tauxRetard.toFixed ? x.tauxRetard.toFixed(1) : x.tauxRetard).replace('.', ',') + ' %')
       && Number(l[col('Retard moyen (min)')]) === x.retardMoyen;
     ok('Excel du tableau : colonnes rang, jours contrôlés, taux, retard moyen', entete >= 0 && col('Rang (retards)') >= 0 && col('Retard moyen (min)') >= 0, JSON.stringify(xl[entete]));
-    ok('Excel du tableau = écran, ligne par ligne, dans l\'ordre du classement', xlLignes.length === 4 && [A, B, C, D].every((x, i) => (xlLignes[i][col('Employé')] || '').includes(x.employe.split(' ').pop()) && comparer(x, xlLignes[i])),
+    const nos = t.lignes.slice().sort((x, y) => x.ordre - y.ordre);
+    ok('Excel du tableau = écran, ligne par ligne, dans l\'ordre du classement (6 employés d\'essai)', xlLignes.length === 6 && nos.length === 6 && nos.every((x, i) => (xlLignes[i][col('Employé')] || '') === x.employe && comparer(x, xlLignes[i])),
       JSON.stringify(xlLignes));
     /* PDF du tableau */
     const pdfT = pdfTexte(await telecharger(`../api/v1/rh/tableau/pdf?du=${DU}&au=${AU}`, 'tableau.pdf'));
@@ -248,6 +268,47 @@ function pointer(id, jour, entree, sortie) {
     ok('Double-clic sur B : rapport de B (lundi planning 09:00-18:00 retard 10, mardi habituel)', /Bakary/.test(rapB.titre) && rapB.jours.join(' ') === '2026-11-02:09:00-18:00:10 2026-11-03:08:00-17:00 (habituel):0', JSON.stringify(rapB));
     await clic('#fenetreRapport #btnFermerRapport', 600);
 
+    /* dates changees sans « Rechercher » : le rapport garde la periode du tableau charge (titre, detail, exports) */
+    await p.evaluate(() => { const t = Ext.ComponentQuery.query('rhmanager #ongletTableau')[0]; t.down('#tabDu').setValue(new Date(2026, 10, 9)); t.down('#tabAu').setValue(new Date(2026, 10, 15)); });
+    await p.click('#' + noeudA); await p.waitForTimeout(400);
+    await clic('rhmanager #btnRapportEmploye', 2500);
+    const perime = await p.evaluate(() => { const w = Ext.ComponentQuery.query('#fenetreRapport')[0]; return { titre: w.title, n: w.down('#rapportJours').getStore().getCount(), q: w.rapport }; });
+    ok('Dates changées sans recharger : rapport sur la période chargée (titre, détail et exports)', /02\/11\/2026 au 08\/11\/2026/.test(perime.titre) && perime.n === rap.jours.length && /du=2026-11-02&au=2026-11-08/.test(perime.q), JSON.stringify(perime));
+    await clic('#fenetreRapport #btnFermerRapport', 600);
+    /* reponse tardive : rapport de A retarde, ferme, puis rapport de B : la fenetre garde B */
+    await p.route('**/api/v1/rh/presences?*employeId=ZZE2E-RT-A*', async (route) => { await new Promise((r) => setTimeout(r, 3500)); await route.continue(); });
+    await p.click('#' + noeudA); await p.waitForTimeout(300);
+    await p.evaluate(() => { const m = Ext.ComponentQuery.query('rhmanager')[0]; m.ouvrirRapport(Ext.ComponentQuery.query('rhmanager #ongletTableau')[0].getSelectionModel().getSelection()[0]); });
+    await p.waitForTimeout(300);
+    await p.evaluate(() => { Ext.ComponentQuery.query('rhmanager')[0].setLoading(false); Ext.ComponentQuery.query('#fenetreRapport')[0].hide(); });
+    await p.dblclick('#' + noeudB); await p.waitForTimeout(5000);
+    const course = await p.evaluate(() => { const w = Ext.ComponentQuery.query('#fenetreRapport')[0]; return { titre: w.title, jours: w.down('#rapportJours').getStore().getRange().map((r) => r.get('employe') || r.get('jour') + ':' + r.get('retard')) }; });
+    ok('Réponse tardive du rapport de A ignorée : la fenêtre montre B', /Bakary/.test(course.titre) && course.jours.length === 2 && course.jours.join(' ') === '2026-11-02:10 2026-11-03:0', JSON.stringify(course));
+    await p.unroute('**/api/v1/rh/presences?*employeId=ZZE2E-RT-A*');
+    await clic('#fenetreRapport #btnFermerRapport', 600);
+    await charger();
+
+    /* modification de l'horaire : vaut a partir d'aujourd'hui, la semaine passee garde l'ancien (version ecrite il y a 30 jours) */
+    exec("UPDATE t_horaire_habituel SET updated_at = NOW() - INTERVAL 30 DAY WHERE employe_id = 'ZZE2E-RT-A'");
+    await onglet('ongletEmployes');
+    const ligneA3 = await p.evaluate(() => { const g = Ext.ComponentQuery.query('rhmanager #ongletEmployes')[0]; const r = g.getStore().findRecord('matricule', 'ZZE2E-RT-A'); return r ? g.getView().getNode(r).id : null; });
+    await p.dblclick('#' + ligneA3); await p.waitForTimeout(1800);
+    await saisir('#ficheEmploye #horaire1 #hDebut', '09:00');
+    await saisir('#ficheEmploye #horaire1 #hFin', '18:00');
+    await clic('#ficheEmploye #btnEnregistrerEmploye', 2000);
+    const auj = q('SELECT CURDATE()');
+    const versions = q("SELECT GROUP_CONCAT(DISTINCT depuis ORDER BY depuis) FROM t_horaire_habituel WHERE employe_id = 'ZZE2E-RT-A'");
+    ok('Horaire modifié : nouvelle version datée d\'aujourd\'hui, l\'ancienne gardée', versions === '2000-01-01,' + auj
+      && q("SELECT CONCAT(TIME_FORMAT(debut, '%H:%i'), '-', TIME_FORMAT(fin, '%H:%i')) FROM t_horaire_habituel WHERE employe_id = 'ZZE2E-RT-A' AND depuis = CURDATE() AND jour_semaine = 1") === '09:00-18:00', versions);
+    await p.dblclick('#' + ligneA3); await p.waitForTimeout(1800);
+    const vig = await p.evaluate(() => { const f = Ext.ComponentQuery.query('#ficheEmploye')[0]; return { lundi: f.down('#horaire1 #hDebut').getValue(), depuis: f.down('#horaireDepuis').getEl().dom.textContent }; });
+    ok('Fiche rouverte : nouvel horaire du lundi, « en vigueur depuis » aujourd\'hui', vig.lundi === '09:00' && vig.depuis.includes(auj.split('-').reverse().join('/')), JSON.stringify(vig));
+    await clic('#ficheEmploye #btnFermerEmploye', 600);
+    await onglet('ongletTableau');
+    t = await charger();
+    A = t.lignes.find((x) => /Awa/.test(x.employe)) || {};
+    ok('Semaine passée inchangée après la modification (A : lundi 20 min, 2 retards, 65 min)', A.retards === 2 && A.minutesRetard === 65 && A.tauxRetard === 50, JSON.stringify(A));
+
     /* ------------------------------------------------ tolerance a 0 et a 1 (A mercredi 08:03) */
     for (const v of [0, 1]) {
       tolerance(v);
@@ -276,7 +337,7 @@ function pointer(id, jour, entree, sortie) {
     const apres = bilan();
     ok('Bilan final : base revenue à l\'état de départ (horaires, employés, planning, pointages, absences)', JSON.stringify(apres) === JSON.stringify(avantTout), JSON.stringify([avantTout, apres]));
     ok('Tolérance restaurée', q(`SELECT str_VALUE FROM t_parameters WHERE str_KEY = '${PARAM}'`) === tolAvant);
-    await b.close();
+    if (b) { await b.close(); }
     fs.rmSync(TMP, { recursive: true, force: true });
   }
   const ko = res.filter((r) => !r.c).length;

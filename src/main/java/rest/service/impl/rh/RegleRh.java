@@ -111,6 +111,51 @@ public final class RegleRh {
         return null;
     }
 
+    /** Date d'effet de la premiere version de l'horaire habituel : elle vaut aussi pour le passe. */
+    public static final LocalDate ORIGINE_HORAIRES = LocalDate.of(2000, 1, 1);
+
+    /** Contenu comparable d'un horaire habituel : jours remplis, tries (« 1 08:00-17:00 60;... »). */
+    public static String contenuHoraires(org.json.JSONArray horaires) {
+        java.util.TreeMap<Integer, String> m = new java.util.TreeMap<>();
+        for (int i = 0; horaires != null && i < horaires.length(); i++) {
+            org.json.JSONObject h = horaires.optJSONObject(i);
+            String d = h == null ? "" : h.optString("debut", "").trim(),
+                    f = h == null ? "" : h.optString("fin", "").trim();
+            if (d.isEmpty() && f.isEmpty()) {
+                continue;
+            }
+            LocalTime td = heure(d), tf = heure(f);
+            m.put(h.optInt("jour"), (td == null ? d : td.toString()) + "-" + (tf == null ? f : tf.toString()) + " "
+                    + Math.max(0, h.optInt("pause", 0)));
+        }
+        StringBuilder sb = new StringBuilder();
+        m.forEach((j, v) -> sb.append(sb.length() == 0 ? "" : ";").append(j).append(' ').append(v));
+        return sb.toString();
+    }
+
+    /**
+     * Date d'effet d'un horaire habituel enregistre, ou null s'il n'y a rien a ecrire.
+     *
+     * @param derniere
+     *            date d'effet de la derniere version (null : aucune)
+     * @param derniereEcriteLe
+     *            jour ou cette version a ete ecrite
+     */
+    public static LocalDate dateEffetHoraires(LocalDate derniere, LocalDate derniereEcriteLe, String actuel,
+            String nouveau, LocalDate aujourdhui) {
+        if (derniere == null) {
+            return nouveau == null || nouveau.isEmpty() ? null : ORIGINE_HORAIRES;
+        }
+        if (java.util.Objects.equals(actuel, nouveau)) {
+            return null;
+        }
+        /* deja modifie aujourd'hui (ou version future) : la nouvelle saisie remplace cette version */
+        if (!derniere.isBefore(aujourdhui) || aujourdhui.equals(derniereEcriteLe)) {
+            return derniere;
+        }
+        return aujourdhui;
+    }
+
     /** Controle d'une absence : message d'erreur, ou null. */
     public static String controlerAbsence(String type, LocalDate debut, LocalDate fin, String demiJournee) {
         if (!TYPES_ABSENCE.contains(type)) {

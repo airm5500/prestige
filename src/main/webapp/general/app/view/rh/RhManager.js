@@ -770,7 +770,7 @@ Ext.define('testextjs.view.rh.RhManager', {
     ongletEmployes: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {
-            fields: ['id', 'matricule', 'badge', 'nom', 'prenoms', 'poste', 'telephone', 'dtEntree', 'dtSortie', 'statut', 'userId', 'login', 'horaires'],
+            fields: ['id', 'matricule', 'badge', 'nom', 'prenoms', 'poste', 'telephone', 'dtEntree', 'dtSortie', 'statut', 'userId', 'login', 'horaires', 'horairesDepuis'],
             proxy: {type: 'ajax', url: '../api/v1/rh/employes', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
         });
         store.on('beforeload', function (s) {
@@ -896,7 +896,9 @@ Ext.define('testextjs.view.rh.RhManager', {
         }
         return {xtype: 'fieldset', itemId: 'horaireHabituel', title: 'Horaire habituel', margin: '10 0 0 0', anchor: '100%',
             defaults: {anchor: '100%'}, items: [{xtype: 'component', margin: '0 0 6 0', style: 'color:#566573;font-size:11px',
-                    html: 'Sert à mesurer les retards les jours où le planning n'est pas saisi. Ex. : 08:00 à 17:00, pause 60. Jour vide = pas d'horaire.'}]
+                    html: 'Sert à mesurer les retards les jours où le planning n'est pas saisi. Ex. : 08:00 à 17:00, pause 60. Jour vide = pas d'horaire.'
+                            + ' Une modification vaut à partir d'aujourd'hui : les jours passés gardent l'horaire d'alors.'},
+                {xtype: 'component', itemId: 'horaireDepuis', margin: '0 0 6 0', style: 'color:#566573;font-size:11px', html: ''}]
                     .concat(lignes)};
     },
 
@@ -941,6 +943,7 @@ Ext.define('testextjs.view.rh.RhManager', {
         f.getForm().setValues({id: d.id || '', matricule: d.matricule || '', nom: d.nom || '', prenoms: d.prenoms || '', poste: d.poste || '',
             badge: d.badge || '', telephone: d.telephone || '', dtEntree: date(d.dtEntree), dtSortie: date(d.dtSortie), statut: d.statut || 'ACTIF'});
         me.remplirHoraires(f, d.horaires);
+        f.down('#horaireDepuis').update(d.horairesDepuis ? 'Horaire en vigueur depuis le <b>' + me.fr(d.horairesDepuis) + '</b>.' : '');
         f.up('window').show();
         (rec ? f.getForm().findField('matricule') : u).focus(false, 200);
     },
@@ -1481,6 +1484,10 @@ Ext.define('testextjs.view.rh.RhManager', {
                         {text: 'Appareil', dataIndex: 'appareil', flex: 1, renderer: function (v) {
                                 return me.esc(v);
                             }},
+                        /* plan du 08/12, point 3 (retour du 09/12) : adresse IP de la derniere connexion */
+                        {text: 'Adresse IP', dataIndex: 'adresse', width: 125, renderer: function (v) {
+                                return me.esc(v);
+                            }},
                         {text: 'Enregistré le', dataIndex: 'creeLe', width: 125},
                         {text: 'Dernière activité', dataIndex: 'derniereActivite', width: 145},
                         {text: 'Statut', dataIndex: 'statut', width: 100, renderer: function (v) {
@@ -1993,7 +2000,8 @@ Ext.define('testextjs.view.rh.RhManager', {
      * en Excel et en PDF. Lecture seule.
      */
     ouvrirRapport: function (rec) {
-        var me = this, t = me.down('#ongletTableau'), du = me.iso(t.down('#tabDu').getValue()), au = me.iso(t.down('#tabAu').getValue());
+        /* periode du tableau CHARGE (celle de la ligne et de sa synthese), pas les dates saisies depuis */
+        var me = this, t = me.down('#ongletTableau'), per = me.periodeTableau || {}, du = per.du, au = per.au;
         var id = rec.get('employeId'), q = 'du=' + du + '&au=' + au + '&employeId=' + encodeURIComponent(id);
         var w = me.fenetreRh('fenetreRapport', 'Rapport', me.rapportEmploye(), 1000, 640), g = w.down('#rapportJours');
         w.rapport = q;
@@ -2012,7 +2020,10 @@ Ext.define('testextjs.view.rh.RhManager', {
         g.getStore().removeAll();
         w.show();
         me.appel('GET', '../api/v1/rh/presences?' + q, null, function (r) {
-            g.getStore().loadData(r.data);
+            /* reponse tardive d'un rapport precedent : ignoree */
+            if (w.rapport === q && w.isVisible()) {
+                g.getStore().loadData(r.data);
+            }
         });
     },
 
@@ -2077,6 +2088,7 @@ Ext.define('testextjs.view.rh.RhManager', {
     chargerTableau: function () {
         var me = this, t = me.down('#ongletTableau');
         me.appel('GET', '../api/v1/rh/tableau?du=' + me.iso(t.down('#tabDu').getValue()) + '&au=' + me.iso(t.down('#tabAu').getValue()), null, function (r) {
+            me.periodeTableau = {du: r.du, au: r.au};
             t.getStore().loadData(r.data);
         });
     }

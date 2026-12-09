@@ -587,7 +587,7 @@ public class RhPointageServiceImpl implements RhPointageService {
         /*
          * plan du 08/12, point 3 : horaire habituel par jour de la semaine, reference quand le planning du jour manque
          */
-        Map<String, Map<java.time.DayOfWeek, AnalysePresence.Prevu>> habituels = horairesHabituels();
+        Map<String, java.util.NavigableMap<LocalDate, Map<java.time.DayOfWeek, AnalysePresence.Prevu>>> habituels = horairesHabituels();
         /* absences validees */
         Map<String, String> absences = new HashMap<>();
         for (Object[] a : (List<Object[]>) em
@@ -603,16 +603,26 @@ public class RhPointageServiceImpl implements RhPointageService {
         }
         /* pointages, rattaches a leur journee */
         Map<String, List<AnalysePresence.Pointage>> pts = new HashMap<>();
-        for (Object[] p : (List<Object[]>) em
+        /* plan du 08/12, point 3 : la veille du premier jour est lue pour savoir si une garde habituelle a commence */
+        List<Object[]> bruts = em
                 .createNativeQuery("SELECT employe_id, horodatage, sens FROM t_pointage"
                         + " WHERE horodatage >= ?1 AND horodatage < ?2")
-                .setParameter(1, Timestamp.valueOf(du.atStartOfDay()))
-                .setParameter(2, Timestamp.valueOf(au.plusDays(1).atTime(12, 0))).getResultList()) {
+                .setParameter(1, Timestamp.valueOf(du.minusDays(1).atStartOfDay()))
+                .setParameter(2, Timestamp.valueOf(au.plusDays(1).atTime(12, 0))).getResultList();
+        Map<String, List<LocalDateTime>> parDate = new HashMap<>();
+        for (Object[] p : bruts) {
+            LocalDateTime t = ((Timestamp) p[1]).toLocalDateTime();
+            parDate.computeIfAbsent(p[0] + "|" + t.toLocalDate(), k -> new ArrayList<>()).add(t);
+        }
+        for (Object[] p : bruts) {
             LocalDateTime t = ((Timestamp) p[1]).toLocalDateTime();
             LocalDate veille = t.toLocalDate().minusDays(1);
             AnalysePresence.Prevu pv = plan.get(p[0] + "|" + veille);
-            if (pv == null && habituels.containsKey(p[0])) {
-                pv = habituels.get(p[0]).get(veille.getDayOfWeek());
+            if (pv == null) {
+                AnalysePresence.Prevu h = rest.service.impl.rh.ClassementRetards.habituelDu(habituels.get(p[0]),
+                        veille);
+                pv = rest.service.impl.rh.ClassementRetards.gardeCommencee(h, parDate.get(p[0] + "|" + veille)) ? h
+                        : null;
             }
             LocalDate j = AnalysePresence.rattachement(t, pv);
             if (j.isBefore(du) || j.isAfter(au)) {
@@ -633,7 +643,7 @@ public class RhPointageServiceImpl implements RhPointageService {
                 AnalysePresence.Prevu planifie = plan.get(cle);
                 List<AnalysePresence.Pointage> lp = pts.get(cle);
                 AnalysePresence.Prevu prevu = rest.service.impl.rh.ClassementRetards.reference(planifie,
-                        habituels.get(e[0]), d, lp != null);
+                        rest.service.impl.rh.ClassementRetards.habituelDu(habituels.get(e[0]), d), lp != null);
                 boolean habituel = planifie == null && prevu != null;
                 String absence = absences.get(cle);
                 if (prevu == null && lp == null && absence == null) {
@@ -716,16 +726,22 @@ public class RhPointageServiceImpl implements RhPointageService {
         return l;
     }
 
-    /** Horaires habituels de tous les employes : employe -> jour de la semaine -> horaire. */
+    /** Horaires habituels de tous les employes : employe -> date d'effet -> jour de la semaine -> horaire. */
     @SuppressWarnings("unchecked")
-    private Map<String, Map<java.time.DayOfWeek, AnalysePresence.Prevu>> horairesHabituels() {
-        Map<String, Map<java.time.DayOfWeek, AnalysePresence.Prevu>> m = new HashMap<>();
+    private Map<String, java.util.NavigableMap<LocalDate, Map<java.time.DayOfWeek, AnalysePresence.Prevu>>> horairesHabituels() {
+        Map<String, java.util.NavigableMap<LocalDate, Map<java.time.DayOfWeek, AnalysePresence.Prevu>>> m = new HashMap<>();
         for (Object[] h : (List<Object[]>) em
-                .createNativeQuery("SELECT employe_id, jour_semaine, debut, fin, pause_minutes FROM t_horaire_habituel")
+                .createNativeQuery(
+                        "SELECT employe_id, depuis, jour_semaine, debut, fin, pause_minutes FROM t_horaire_habituel")
                 .getResultList()) {
-            m.computeIfAbsent((String) h[0], k -> new java.util.EnumMap<>(java.time.DayOfWeek.class)).put(
-                    java.time.DayOfWeek.of((int) n(h[1])),
-                    new AnalysePresence.Prevu("TRAVAIL", heure(h[2]), heure(h[3]), (int) n(h[4])));
+            Map<java.time.DayOfWeek, AnalysePresence.Prevu> v = m
+                    .computeIfAbsent((String) h[0], k -> new java.util.TreeMap<>()).computeIfAbsent(
+                            LocalDate.parse(jour(h[1])), k -> new java.util.EnumMap<>(java.time.DayOfWeek.class));
+            int j = (int) n(h[2]);
+            if (j >= 1 && j <= 7 && h[3] != null && h[4] != null) {
+                v.put(java.time.DayOfWeek.of(j),
+                        new AnalysePresence.Prevu("TRAVAIL", heure(h[3]), heure(h[4]), (int) n(h[5])));
+            }
         }
         return m;
     }

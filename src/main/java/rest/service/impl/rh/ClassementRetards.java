@@ -63,15 +63,53 @@ public final class ClassementRetards {
             .thenComparing(x -> -x.getMinutesRetard()).thenComparing(x -> x.getEmploye() == null ? "" : x.getEmploye());
 
     /**
-     * Horaire de reference d'un jour : le planning du jour s'il est saisi, sinon l'horaire habituel du jour de la
-     * semaine (seulement si l'employe a pointe ce jour-la : un jour sans pointage ni planning ne devient pas une
-     * absence). Null si aucun.
+     * Horaire de reference d'un jour : le planning du jour s'il est saisi, sinon l'horaire habituel du jour (version en
+     * vigueur), seulement si l'employe a pointe ce jour-la : un jour sans pointage ni planning ne devient pas une
+     * absence. Null si aucun.
      */
-    public static AnalysePresence.Prevu reference(AnalysePresence.Prevu planning,
-            Map<DayOfWeek, AnalysePresence.Prevu> habituel, LocalDate jour, boolean pointe) {
+    public static AnalysePresence.Prevu reference(AnalysePresence.Prevu planning, AnalysePresence.Prevu habituel,
+            boolean pointe) {
         if (planning != null) {
             return planning;
         }
-        return pointe && habituel != null ? habituel.get(jour.getDayOfWeek()) : null;
+        return pointe ? habituel : null;
+    }
+
+    /** Version de l'horaire habituel en vigueur un jour donne (date d'effet la plus recente, au plus ce jour). */
+    public static <T> T versionDu(java.util.NavigableMap<LocalDate, T> versions, LocalDate jour) {
+        if (versions == null) {
+            return null;
+        }
+        Map.Entry<LocalDate, T> e = versions.floorEntry(jour);
+        return e == null ? null : e.getValue();
+    }
+
+    /** Horaire habituel d'un jour : version en vigueur, puis jour de la semaine. Null si aucun. */
+    public static AnalysePresence.Prevu habituelDu(
+            java.util.NavigableMap<LocalDate, Map<DayOfWeek, AnalysePresence.Prevu>> versions, LocalDate jour) {
+        Map<DayOfWeek, AnalysePresence.Prevu> v = versionDu(versions, jour);
+        return v == null ? null : v.get(jour.getDayOfWeek());
+    }
+
+    /** Marge avant le debut d'une garde de nuit habituelle pour la considerer commencee (heures). */
+    public static final int MARGE_DEBUT_GARDE_H = 4;
+
+    /**
+     * Garde de nuit habituelle de la veille : elle n'attire les pointages du matin que si l'employe a pointe la veille
+     * au soir (au plus 4 h avant son debut). Sans cela, une garde habituelle non effectuee absorberait l'entree du
+     * lendemain matin.
+     */
+    public static boolean gardeCommencee(AnalysePresence.Prevu veille, List<java.time.LocalDateTime> pointagesVeille) {
+        if (veille == null || !veille.deNuit() || pointagesVeille == null) {
+            return false;
+        }
+        java.time.LocalTime seuil = veille.debut.minusHours(MARGE_DEBUT_GARDE_H);
+        boolean tourne = seuil.isAfter(veille.debut);
+        for (java.time.LocalDateTime t : pointagesVeille) {
+            if (tourne || !t.toLocalTime().isBefore(seuil)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
