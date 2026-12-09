@@ -240,13 +240,13 @@ public class AnalyseMargesService {
     }
 
     /**
-     * Regle pure (testee) : stock total, VMJ a deux decimales, couverture en jours (-1 sans vente, null sans
-     * prevision).
+     * Regle pure (testee) : stock total = rayon + reserve, comme l'Espace Produit (un rayon negatif reste visible) ;
+     * VMJ a deux decimales ; couverture en jours, regle de la commande (-1 sans vente, null sans prevision).
      */
     static JSONObject indicateursStock(JSONObject p, long rayon, long reserve, Double prevuMois) {
         Double vmj = prevuMois == null ? null : prevuMois / 30.0;
         Integer couv = OrderServiceImpl.couvertureReappro((int) rayon, (int) reserve, vmj);
-        return p.put("stock", Math.max(0, rayon) + Math.max(0, reserve))
+        return p.put("stock", rayon + reserve)
                 .put("vmj", vmj == null ? JSONObject.NULL : OrderServiceImpl.vmjAffichee(vmj))
                 .put("couverture", couv == null ? JSONObject.NULL : couv);
     }

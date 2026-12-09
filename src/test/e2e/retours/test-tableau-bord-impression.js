@@ -46,6 +46,9 @@ const mesurer = (sel) => {
     await p.click('[data-seg="empl"] [data-v="famille"]');
     await p.waitForFunction(() => /on/.test(document.querySelector('[data-seg="empl"] [data-v="famille"]').className), null, { timeout: 15000 });
     await p.waitForTimeout(1500);
+    /* la carte survolee remonte de 2 px (effet de survol) : souris hors des cartes avant de mesurer */
+    await p.mouse.move(1, 1);
+    await p.waitForTimeout(300);
     const ecran = await p.evaluate(mesurer, '.tb');
     const etatEcran = await p.evaluate(() => ({ segs: [...document.querySelectorAll('.tb .tb-seg button.on')].map((x) => x.textContent),
       selects: [...document.querySelectorAll('.tb select')].map((s) => s.options[s.selectedIndex] && s.options[s.selectedIndex].text), svg: document.querySelectorAll('.tb svg').length }));

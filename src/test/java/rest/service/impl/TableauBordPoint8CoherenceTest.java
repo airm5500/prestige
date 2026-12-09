@@ -64,8 +64,11 @@ class TableauBordPoint8CoherenceTest {
             Double prevu = R.nextInt(6) == 0 ? null : (R.nextInt(5) == 0 ? 0.0 : R.nextInt(3000) / 10.0);
             JSONObject p = AnalyseMargesService.indicateursStock(new JSONObject(), rayon, reserve, prevu);
             String cas = rayon + " / " + reserve + " / " + prevu;
+            /*
+             * stock affiche = celui de l'Espace Produit : rayon + reserve, signes (contre-verification Codex, point 1)
+             */
+            assertEquals(rayon + reserve, p.getLong("stock"), cas);
             long stock = Math.max(0, rayon) + Math.max(0, reserve);
-            assertEquals(stock, p.getLong("stock"), cas);
             if (prevu == null) {
                 assertTrue(p.isNull("vmj") && p.isNull("couverture"), cas);
                 continue;
@@ -80,6 +83,13 @@ class TableauBordPoint8CoherenceTest {
                 assertTrue(couv >= 0, cas);
             }
         }
+    }
+
+    @Test
+    void stockCommeEspaceProduit() {
+        assertEquals(7, AnalyseMargesService.indicateursStock(new JSONObject(), -3, 10, 30.0).getLong("stock"));
+        /* la couverture garde la regle de la commande : rayon negatif compte pour 0 -> 10 / 1 = 10 jours */
+        assertEquals(10, AnalyseMargesService.indicateursStock(new JSONObject(), -3, 10, 30.0).getInt("couverture"));
     }
 
     @Test

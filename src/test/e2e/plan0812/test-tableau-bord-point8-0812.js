@@ -36,7 +36,7 @@ const topSql = (d, f, n) => q(`SELECT CONCAT_WS('#', x.lg_FAMILLE_ID, x.qte, x.t
     const [id, qte, ht, marge, rayon, reserve, prevu, nom] = l.split('#');
     const stock = Math.max(0, +rayon) + Math.max(0, +reserve);
     const vmj = prevu === 'NULL' ? null : +prevu / 30;
-    return { id, nom: nom.replace(/\s+/g, ' '), qte: +qte, ht: +ht, marge: +marge, stock,
+    return { id, nom: nom.replace(/\s+/g, ' '), qte: +qte, ht: +ht, marge: +marge, stock: +rayon + +reserve,
       vmj: vmj === null ? '—' : String(Math.round(vmj * 100) / 100).replace('.', ','),
       couv: vmj === null ? '—' : vmj <= 0 ? '∞' : String(Math.floor(stock / vmj)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' j' };
   });
@@ -96,6 +96,8 @@ const esp = (t) => String(t).replace(/[\s\u00a0\u202f]+/g, ' ');
       const note = await p.evaluate(() => document.querySelector('[data-corps="topmarges"] .tb-note').innerText);
       ok('A. ' + per.libelle + ' : top 10 = base, ligne par ligne (produit, marge, CA HT, qté, stock, VMJ, couv)', sql.length > 0 && egal(carte, sql), carte.length + ' / ' + sql.length + ' ' + ecart(carte, sql));
       ok('A. ' + per.libelle + ' : période rappelée du ' + fr(per.note[0]) + ' au ' + fr(per.note[1]), note.indexOf('du ' + fr(per.note[0]) + ' au ' + fr(per.note[1])) >= 0, note);
+      const titreCarte = await p.evaluate(() => document.querySelector('[data-carte="topmarges"] .tb-tete').innerText);
+      ok('A. ' + per.libelle + ' : titre de la carte = période choisie', titreCarte.indexOf({ mois: 'Top 10 des marges du mois', '2mois': 'Top 10 des marges des 2 derniers mois', '3mois': 'Top 10 des marges des 3 derniers mois' }[per.v]) >= 0, titreCarte);
       if (per.v === '3mois') {
         await p.click('[data-carte="topmarges"] [data-plus="topmarges"]');
         await p.waitForFunction(() => document.querySelectorAll('.tb-fenetre table.tb-marges tr').length > 11, null, { timeout: 60000 });
@@ -168,7 +170,7 @@ const esp = (t) => String(t).replace(/[\s\u00a0\u202f]+/g, ' ');
     ok('B. « Cette semaine » : retour à la semaine du jour', (await lireSemaine()).valeur === JOUR);
 
     /* ------------------------------------------------ ergonomie */
-    for (const [w, h] of [[1280, 600], [1366, 768]]) {
+    for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
       await p.setViewportSize({ width: w, height: h });
       await p.waitForTimeout(800);
       const g = await p.evaluate(() => {

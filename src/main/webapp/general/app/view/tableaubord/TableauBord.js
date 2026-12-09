@@ -1681,6 +1681,11 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         var out = me.outils('topmarges'), l = o.data || [];
         if (out) {
             out.innerHTML = me.selecteurMarges() + '<span class="tb-lien" data-plus="topmarges">Voir plus →</span>';
+            /* le titre suit la période choisie (contre-vérification Codex, point 6) */
+            var titre = out.previousSibling;
+            if (titre && titre.nodeType === 3) {
+                titre.nodeValue = {mois: 'Top 10 des marges du mois', '2mois': 'Top 10 des marges des 2 derniers mois', '3mois': 'Top 10 des marges des 3 derniers mois'}[me.periodeMarges()];
+            }
         }
         if (!l.length) {
             c.innerHTML = '<div class="tb-attente">Aucune vente sur la période.</div>';
