@@ -18,6 +18,13 @@ import rest.service.extranet.ExtranetService;
  * dans sa transaction ; un echec garde le cache precedent. Journal : code de la liste et resultat, jamais de donnee.
  */
 @Singleton
+/*
+ * Suite du defaut F des postes de capitale (09/12) : un battement @Schedule dont la transaction du conteneur est
+ * marquee en echec (service en echec, base coupee) est rejoue une fois puis abandonne par Payara jusqu'au redemarrage ;
+ * NOT_SUPPORTED ne suffisait pas. Le bean gere ses transactions et n'en ouvre aucune : chaque service appele ouvre la
+ * sienne. Voir MinuteursApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class RafraichissementExtranetsScheduler {
 
     private static final Logger LOG = Logger.getLogger(RafraichissementExtranetsScheduler.class.getName());
@@ -29,11 +36,11 @@ public class RafraichissementExtranetsScheduler {
 
     @Schedule(hour = "*", minute = "*/10", second = "40", persistent = false)
     public void rafraichir() {
-        if (!appConfig.isServerMode()) {
-            return; // retour du 18/11 : travail sur toute la base, fait une seule fois, sur le poste serveur
-        }
         List<String[]> dues;
         try {
+            if (!appConfig.isServerMode()) {
+                return; // retour du 18/11 : travail sur toute la base, fait une seule fois, sur le poste serveur
+            }
             dues = service.listesARafraichir();
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Rafraîchissement des extranets : lecture des réglages impossible", e);

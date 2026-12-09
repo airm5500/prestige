@@ -16,7 +16,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.annotation.security.PermitAll;
 import javax.ejb.EJB;
-import javax.ejb.Schedule;
 import javax.ejb.Singleton;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -44,7 +43,7 @@ public class SupportJobMonitor {
     @Inject
     private AppConfig appConfig;
 
-    @Schedule(hour = "*", minute = "10", persistent = false)
+    /* battement porte par job.MinuteurSurveillanceJobs (09/12) : ce service garde ses transactions du conteneur */
     public void verifier() {
         if (!appConfig.isServerMode()) {
             return; // retour du 18/11 : travail sur toute la base, fait une seule fois, sur le poste serveur

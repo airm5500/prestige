@@ -8,8 +8,6 @@ import java.util.logging.Logger;
 import javax.annotation.Resource;
 import javax.ejb.Schedule;
 import javax.ejb.Singleton;
-import javax.ejb.TransactionAttribute;
-import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
 import config.AppConfig;
 import rest.service.impl.PilotageAgregats;
@@ -32,6 +30,13 @@ import rest.service.impl.PilotageSuiviService;
  * Il passe APRES la valorisation quotidienne (00h05), parce que l'onglet Stock lit ce releve-la.
  */
 @Singleton
+/*
+ * Suite du defaut F des postes de capitale (09/12) : un battement @Schedule dont la transaction du conteneur est
+ * marquee en echec (service en echec, base coupee) est rejoue une fois puis abandonne par Payara jusqu'au redemarrage ;
+ * NOT_SUPPORTED ne suffisait pas. Le bean gere ses transactions et n'en ouvre aucune : chaque service appele ouvre la
+ * sienne. Voir MinuteursApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class PilotageAgregatScheduler {
 
     @Inject
@@ -54,7 +59,6 @@ public class PilotageAgregatScheduler {
 
     private static final Logger LOG = Logger.getLogger(PilotageAgregatScheduler.class.getName());
 
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void runOnStartup() {
         agregats.prechauffer();
         Runnable courbes = () -> {
@@ -75,14 +79,17 @@ public class PilotageAgregatScheduler {
     }
 
     @Schedule(hour = "0", minute = "25", second = "0", persistent = false)
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void run() {
-        if (!appConfig.isServerMode()) {
-            return;
+        try {
+            if (!appConfig.isServerMode()) {
+                return;
+            }
+            /* Le mois qui vient de finir est clos : on le calcule cette nuit, pour que personne ne l'attende demain. */
+            agregats.prechauffer();
+            /* nouvelle journee : le cache des courbes repart de zero, on le remplit avant l'ouverture */
+            suivi.prechauffer();
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "agregats du pilotage de la nuit", e);
         }
-        /* Le mois qui vient de finir est clos : on le calcule cette nuit, pour que personne ne l'attende demain. */
-        agregats.prechauffer();
-        /* nouvelle journee : le cache des courbes repart de zero, on le remplit avant l'ouverture */
-        suivi.prechauffer();
     }
 }

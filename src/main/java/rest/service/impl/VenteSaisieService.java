@@ -14,7 +14,6 @@ import javax.ejb.ConcurrencyManagementType;
 import javax.ejb.EJB;
 import javax.ejb.Lock;
 import javax.ejb.LockType;
-import javax.ejb.Schedule;
 import javax.ejb.Singleton;
 import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
@@ -442,7 +441,7 @@ public class VenteSaisieService {
     }
 
     /** Chaque minute : saisies sans signal depuis 2 minutes (poste éteint, réseau coupé) marquées interrompues. */
-    @Schedule(hour = "*", minute = "*", second = "30", persistent = false)
+    /* battement porte par job.MinuteurVeilleVentesSaisie (09/12) : ce service garde ses transactions du conteneur */
     public void veiller() {
         try {
             LocalDateTime limite = maintenant().minusSeconds(SIGNAL_PERDU_SECONDES);

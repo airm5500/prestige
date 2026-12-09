@@ -7,8 +7,6 @@ import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.ejb.Schedule;
 import javax.ejb.Singleton;
-import javax.ejb.TransactionAttribute;
-import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -20,6 +18,13 @@ import rest.service.PharmaMlService;
  * KEY_PHARMAML_VIDAGE_AUTO vaut 1. Rien n'est envoye s'il n'y a aucun envoi en attente.
  */
 @Singleton
+/*
+ * Suite du defaut F des postes de capitale (09/12) : un battement @Schedule dont la transaction du conteneur est
+ * marquee en echec (service en echec, base coupee) est rejoue une fois puis abandonne par Payara jusqu'au redemarrage ;
+ * NOT_SUPPORTED ne suffisait pas. Le bean gere ses transactions et n'en ouvre aucune : chaque service appele ouvre la
+ * sienne. Voir MinuteursApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class PharmaMlVidageScheduler {
 
     private static final Logger LOG = Logger.getLogger(PharmaMlVidageScheduler.class.getName());
@@ -49,13 +54,12 @@ public class PharmaMlVidageScheduler {
     }
 
     @Schedule(hour = "*", minute = "*/5", second = "20", persistent = false)
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     @SuppressWarnings("unchecked")
     public void run() {
-        if (!appConfig.isServerMode()) {
-            return;
-        }
         try {
+            if (!appConfig.isServerMode()) {
+                return;
+            }
             List<Object> p = em
                     .createNativeQuery(
                             "SELECT str_VALUE FROM t_parameters" + " WHERE str_KEY = 'KEY_PHARMAML_VIDAGE_AUTO'")
