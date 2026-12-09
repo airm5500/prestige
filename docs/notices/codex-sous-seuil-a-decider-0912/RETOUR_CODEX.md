@@ -136,9 +136,20 @@ menu « Fichier Journal », période, poste, « Rechercher », liste des postes 
 |---|---|---|
 | Description ancienne qui comptait sur du balisage ou une entité | 0 ligne sur les cinq copies locales (670 000 lignes de journal environ) ; aucun écrivain de ce genre dans le code. | Sans régression. |
 | Liste des postes : nom de poste interprété | Exact : le script partait à l'ouverture de la liste (contrôle en échec). Le nom du poste est saisi librement par chacun dans « Ce poste ». | Corrigé (gabarit de la liste encodé). Test 9/9. |
-| Colonne « ACTION » d'une ligne sans type | Non atteignable : l'écran ne remonte pas les lignes sans type (essai : la ligne posée n'apparaît pas). | Non retenu. |
-| Colonne « Opérateur » et liste des utilisateurs | Vrai à la lecture du code ; le nom d'un utilisateur n'est saisi que par l'administrateur. Pas de test en échec écrit (il faudrait créer un compte). | Laissé en l'état, signalé. |
+| Colonne « ACTION » d'une ligne sans type | D'abord écarté à tort : l'essai était faussé (la ligne d'essai, mise à jour après son insertion, sortait de la période). Refait avec une ligne sans type posée dès l'insertion : elle s'affiche et son libellé piégé s'exécutait. 1 899 lignes sans type sur `clementine`. | Corrigé (voir plus bas). |
+| Colonne « Opérateur » et liste des utilisateurs | Exact : prouvé avec un compte d'essai sans mot de passe au prénom piégé (contrôles en échec, 9/11). | Corrigé à la demande du 09/12 (voir plus bas). |
 | Nettoyage du test par préfixe `E2E-ENC-` | Préfixe propre à ce test ; tests lancés un par un. | Non retenu. |
 
 Non-régression du journal après les deux corrections : journal complet 18/18, hauteur 21/21 ; export 10/10 (rejoué
 après la première).
+
+### Colonnes « Opérateur » et « ACTION », liste des utilisateurs (09/12)
+
+- Colonne « Opérateur » et liste des utilisateurs : test 9/11 avant, 11/11 après (commit `678f88737`).
+- Relecture Codex de ce commit : aucune régression relevée (sélection, filtre par utilisateur, valeur du champ après
+  choix, tri, export inchangés). Points reconfirmés :
+  - colonne « ACTION » d'une ligne sans type : prouvé (10/12), corrigé, 12/12 ;
+  - compte d'essai : sans mot de passe (colonne à `NULL` par défaut), retiré à la fin même si le navigateur est déjà
+    fermé ; contrôle final « ni ligne ni compte d'essai ne restent » ;
+  - nettoyage par identifiants `E2E-ENC-` : propres à ce test, lancé seul sur son domaine. Non retenu.
+- Non-régression après la dernière correction : journal complet 18/18, export 10/10, hauteur 21/21.

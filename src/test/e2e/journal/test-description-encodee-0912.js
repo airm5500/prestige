@@ -22,6 +22,8 @@ const COMPTE = 'E2E-ENC-U', PRENOM = 'ZZE2E <img src=x onerror=window.e2eInjecte
 const nettoyer = () => q("DELETE FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'; DELETE FROM t_user WHERE lg_USER_ID = '" + COMPTE + "' AND str_LOGIN = '" + COMPTE + "'");
 /* nom de poste portant du balisage (le nom du poste est saisi librement dans « Ce poste ») */
 const POSTE_PIEGE = 'E2E-ENC <img src=x onerror=window.e2eInjecteP=1> poste';
+/* ligne ancienne sans type : la colonne ACTION affiche alors le libelle libre de la ligne */
+const ACTION = 'ZZE2E <img src=x onerror=window.e2eInjecteA=1> action';
 const sql = (t) => t.replace(/'/g, "''");
 
 (async () => {
@@ -41,9 +43,9 @@ const sql = (t) => t.replace(/'/g, "''");
     ok('Mise en place : type de journal lu dans les filtres de l\'écran', ordinal !== undefined && ordinal !== null && /^\d+$/.test(String(ordinal)), JSON.stringify(type));
     q("INSERT INTO t_user (lg_USER_ID, lg_EMPLACEMENT_ID, str_LOGIN, str_TYPE, str_FIRST_NAME, str_LAST_NAME, str_STATUT, dt_CREATED, dt_UPDATED) SELECT '" + COMPTE + "', lg_EMPLACEMENT_ID, '" + COMPTE
       + "', str_TYPE, '" + sql(PRENOM) + "', '" + NOM + "', 'enable', NOW(), NOW() FROM t_user WHERE lg_USER_ID = '" + ADMIN + "'");
-    const ligne = (id, desc, qui) => `('${MARQUE}-${id}', '${JOUR} 10:0${id}:00', '${JOUR} 10:0${id}:00', '${sql(desc)}', '${ENV_E2E.LOGIN}', 'enable', '${qui || ADMIN}', ${ordinal}, '${MARQUE}', '${POSTE}', '10.9.9.8', 'Chrome 120 · Windows')`;
+    const ligne = (id, desc, qui, sansType) => `('${MARQUE}-${id}', '${JOUR} 10:0${id}:00', '${JOUR} 10:0${id}:00', '${sql(desc)}', '${ENV_E2E.LOGIN}', 'enable', '${qui || ADMIN}', ${sansType ? 'NULL' : ordinal}, '${sansType ? sql(ACTION) : MARQUE}', '${POSTE}', '10.9.9.8', 'Chrome 120 · Windows')`;
     q("INSERT INTO t_event_log (lg_EVENT_LOG_ID, dt_CREATED, dt_UPDATED, str_DESCRIPTION, str_CREATED_BY, str_STATUT, lg_USER_ID, typeLog, str_TYPE_LOG, remote_host, remote_addr, str_APPLICATION) VALUES "
-      + [ligne(1, PIEGE), ligne(2, SIMPLE, COMPTE), ligne(4, 'ZZE2E ligne du poste au nom balisé')].join(','));
+      + [ligne(1, PIEGE), ligne(2, SIMPLE, COMPTE), ligne(3, 'ZZE2E ligne sans type', null, true), ligne(4, 'ZZE2E ligne du poste au nom balisé')].join(','));
     q("UPDATE t_event_log SET remote_host = '" + sql(POSTE_PIEGE) + "' WHERE lg_EVENT_LOG_ID = '" + MARQUE + "-4'");
     /* le declencheur d'insertion impose dt_CREATED = NOW() : la date d'essai est posee ensuite */
     q("UPDATE t_event_log SET dt_CREATED = dt_UPDATED WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'");
@@ -62,10 +64,10 @@ const sql = (t) => t.replace(/'/g, "''");
       return { lignes: g.getStore().getCount(), textes: corps.map((x) => x.textContent), images: racine.querySelectorAll('.x-grid-rowbody img').length,
         gras: racine.querySelectorAll('.x-grid-rowbody b').length, injecte: window.e2eInjecte === undefined ? 0 : 1,
         cellules: [...racine.querySelectorAll('.x-grid-cell')].map((x) => x.textContent.trim()).filter((x) => /ZZE2E/.test(x)), imagesCellules: racine.querySelectorAll('.x-grid-cell img').length,
-        injecteU: window.e2eInjecteU === undefined ? 0 : 1,
+        injecteU: window.e2eInjecteU === undefined ? 0 : 1, injecteA: window.e2eInjecteA === undefined ? 0 : 1,
         visible: corps.length > 0 && corps[0].getBoundingClientRect().height > 0 };
     });
-    ok('Écran : les 2 lignes d\'essai, et elles seules, après « Rechercher » (1280 × 600)', vu.lignes === 2 && vu.textes.length === 2 && vu.visible, JSON.stringify(vu));
+    ok('Écran : les 3 lignes d\'essai, et elles seules, après « Rechercher » (1280 × 600)', vu.lignes === 3 && vu.textes.length === 3 && vu.visible, JSON.stringify(vu));
     ok('Description avec balisage : affichée mot pour mot', vu.textes.indexOf(PIEGE) >= 0, JSON.stringify(vu.textes));
     ok('Description avec balisage : aucune balise créée dans la ligne, aucun script parti', vu.images === 0 && vu.gras === 0 && vu.injecte === 0, JSON.stringify({ images: vu.images, gras: vu.gras, injecte: vu.injecte }));
     ok('Non-régression : une description ordinaire (accents, « & », « > ») s\'affiche à l\'identique', vu.textes.indexOf(SIMPLE) >= 0, JSON.stringify(vu.textes));
@@ -74,6 +76,8 @@ const sql = (t) => t.replace(/'/g, "''");
       && [PIEGE, SIMPLE].every((t) => vu.textes.indexOf(t) >= 0));
     ok('Colonne « Opérateur » : un nom avec balisage s’affiche mot pour mot, sans balise ni script', vu.cellules.indexOf(PRENOM + ' ' + NOM) >= 0 && vu.imagesCellules === 0 && vu.injecteU === 0,
       JSON.stringify({ cellules: vu.cellules, images: vu.imagesCellules, injecte: vu.injecteU }));
+    ok('Ligne sans type : la colonne « ACTION » affiche son libellé mot pour mot, sans balise ni script', vu.cellules.indexOf(ACTION) >= 0 && vu.imagesCellules === 0 && vu.injecteA === 0,
+      JSON.stringify({ cellules: vu.cellules, images: vu.imagesCellules, injecte: vu.injecteA }));
     /* liste des utilisateurs : ouverte au clic sur sa fleche */
     await p.evaluate(() => { Ext.getCmp('cmbousers').triggerEl.first().dom.setAttribute('data-e2e', 'flecheU'); });
     await p.click('[data-e2e=flecheU]');
@@ -98,7 +102,7 @@ const sql = (t) => t.replace(/'/g, "''");
     await p.keyboard.press('Escape');
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) { ok('Test mené jusqu\'au bout', false, String(e.message).split('\n')[0]); }
-  await b.close();
+  try { await b.close(); } catch (e) { console.log('INFO  navigateur déjà fermé'); }
   nettoyer();
   ok('Jeu d\'essai retiré', q("SELECT (SELECT COUNT(*) FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%') + (SELECT COUNT(*) FROM t_user WHERE lg_USER_ID = '" + COMPTE + "')") === '0');
   const ko = res.filter((r) => !r.c).length;

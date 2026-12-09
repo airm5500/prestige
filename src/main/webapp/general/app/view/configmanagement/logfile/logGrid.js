@@ -133,7 +133,11 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                 {
                     header: 'ACTION',
                     dataIndex: 'typeLog',
-                    flex: 1
+                    flex: 1,
+                    /* 09/12 : une ligne ancienne sans type affiche son libelle libre : mot pour mot */
+                    renderer: function (v) {
+                        return Ext.String.htmlEncode(v || '');
+                    }
 
                 },
 
