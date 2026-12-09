@@ -89,3 +89,31 @@ Laissés tels quels : `SupportNightlyCatchUp` (minuteur unique, pas de battement
 10. `StockReapproJob` : confirmé par un test rouge (exception qui sort de la tâche planifiée), corrigé.
 11. `SupportNightlyCatchUp` : rattrapage unique consommé pendant une coupure, préexistant. Suite possible.
 12. `AppConfig.revoir()` : `true` mis en cache après une lecture en échec, préexistant, hors sujet. Suite possible.
+
+## 2e lot : NotificationJob et SupportNightlyCatchUp (points 9 et 11)
+
+Corrections : les deux beans en transactions gérées par le bean.
+- `SupportNightlyCatchUp` : une lecture ou un travail en échec faute de base reprogramme le rattrapage 5 min plus
+  tard, tant que la base manque ; une autre erreur (table absente) garde l'ancien comportement. Tolérance illisible
+  faute de base : plus de 24 h par défaut, le job attend la reprise (point 3 du 2e retour).
+- `NotificationJob` : `@Timeout` protégé ; démarré sans base, l'heure réglée est relue toutes les 5 min et le
+  calendrier de secours (18,19) remplacé une fois lue (point 5 du 2e retour).
+
+Tests : `MinuteursProgrammesApresCoupureTest` (rouge puis vert, deux fois : lot initial, puis points 3 et 5) ;
+e2e `test-rattrapage-apres-coupure-0912.js` : démarrage sans base, rattrapage pendant la coupure, retour de la base ;
+ancien code 5/9 (la purge n'est jamais rattrapée).
+
+Points du 2e retour (`RETOUR_CODEX_2.md`) :
+1. Échecs de travaux absorbés par les services appelés (ventes, archivage PDF, purge asynchrone) : reconfirmé,
+   préexistant dans ces services ; la correction couvre le cas constaté (base absente au passage du rattrapage). Pas de
+   correction sans test d'un défaut introduit ; suite possible.
+2. Témoin écrit malgré un travail partiel (veilleur, purge, expiration) : préexistant, dans les services. Suite possible.
+3. Tolérance illisible remplacée par 24 h : confirmé par un test rouge (purge mensuelle lancée trop tôt), corrigé.
+4. Remarque : verrou du singleton, une reprise par passage ; vérifié par le test enchaîné sur la même instance.
+5. Heures de secours gardées jusqu'au redémarrage : confirmé par un test rouge, corrigé (relecture toutes les 5 min).
+6. Remplacement du calendrier qui échoue après l'annulation : suspecté, ordre préexistant, non prouvé.
+7. Remarque : `sendPointActivite` garde sa transaction REQUIRED. Reconfirmé.
+8. Tests Java : délai exact (300 000 ms) et scénario enchaîné sur la même instance ajoutés.
+9. e2e : témoin exigé après la ligne du server.log ; d'autres domaines du poste (domain7, domain9) partagent la base :
+   la purge est remise en retard juste avant le retour de la base, et une écriture venue d'ailleurs est signalée.
+10. e2e : précondition en échec, rien n'est touché ; témoin remis seulement s'il vaut encore la date reculée.

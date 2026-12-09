@@ -54,6 +54,9 @@ class MinuteursProgrammesApresCoupureTest {
         final List<String> appels = Collections.synchronizedList(new ArrayList<>());
         final List<Long> rattrapagesProgrammes = new ArrayList<>();
         final List<ScheduleExpression> calendriers = new ArrayList<>();
+        /** minuteurs en vie (crees, non annules) : info */
+        final List<Object> actifs = new ArrayList<>();
+        final List<Long> relecturesProgrammees = new ArrayList<>();
     }
 
     @SuppressWarnings("unchecked")
@@ -78,14 +81,32 @@ class MinuteursProgrammesApresCoupureTest {
     static TimerService minuterie(Traces t) {
         return doublure(TimerService.class, (n, a) -> {
             if ("createSingleActionTimer".equals(n)) {
-                assertEquals("support-rattrapage-nocturne", ((TimerConfig) a[1]).getInfo());
                 assertTrue(!((TimerConfig) a[1]).isPersistent(), "minuteur non persistant");
-                t.rattrapagesProgrammes.add((Long) a[0]);
+                Object info = ((TimerConfig) a[1]).getInfo();
+                if ("support-rattrapage-nocturne".equals(info)) {
+                    t.rattrapagesProgrammes.add((Long) a[0]);
+                } else {
+                    assertEquals(NotificationJob.RELIRE_HEURE, info);
+                    t.relecturesProgrammees.add((Long) a[0]);
+                }
             } else if ("createCalendarTimer".equals(n)) {
                 assertTrue(!((TimerConfig) a[1]).isPersistent(), "minuteur non persistant");
                 t.calendriers.add((ScheduleExpression) a[0]);
+                t.actifs.add(((TimerConfig) a[1]).getInfo());
             } else if ("getTimers".equals(n)) {
-                return Collections.emptyList();
+                List<Timer> l = new ArrayList<>();
+                for (Object info : new ArrayList<>(t.actifs)) {
+                    l.add(doublure(Timer.class, (tn, ta) -> {
+                        if ("getInfo".equals(tn)) {
+                            return info;
+                        }
+                        if ("cancel".equals(tn)) {
+                            t.actifs.remove(info);
+                        }
+                        return null;
+                    }));
+                }
+                return l;
             }
             return null;
         });
@@ -96,11 +117,22 @@ class MinuteursProgrammesApresCoupureTest {
      * derniers passages donnes (code absent : jamais passe).
      */
     static EntityManager base(String etat, Map<String, Timestamp> derniersPassages) {
+        return base(() -> etat, derniersPassages);
+    }
+
+    static EntityManager base(java.util.function.Supplier<String> etatCourant,
+            Map<String, Timestamp> derniersPassages) {
         return doublure(EntityManager.class, (n, a) -> {
+            String etat = etatCourant.get();
             if ("find".equals(n) || "createNativeQuery".equals(n) && "coupee".equals(etat)) {
                 if ("coupee".equals(etat)) {
                     return BASE_COUPEE;
                 }
+            }
+            if ("find".equals(n) && etat.startsWith("heure-")) {
+                dal.TParameters tp = new dal.TParameters();
+                tp.setStrVALUE(etat.substring("heure-".length()));
+                return tp;
             }
             if (!"createNativeQuery".equals(n)) {
                 return null;
@@ -122,7 +154,7 @@ class MinuteursProgrammesApresCoupureTest {
                 }
                 if ("getResultList".equals(qn)) {
                     if (sql.contains("max_age_minutes")) {
-                        return Collections.singletonList(1800);
+                        return "tolerance-coupee".equals(etat) ? BASE_COUPEE : Collections.singletonList(1800);
                     }
                     Timestamp ts = derniersPassages.get(String.valueOf(code[0]));
                     return ts == null ? Collections.emptyList() : Collections.singletonList(ts);
@@ -195,7 +227,7 @@ class MinuteursProgrammesApresCoupureTest {
         r.rattraper();
         assertEquals(1, t.rattrapagesProgrammes.size(), "rattrapage reprogramme une fois");
         long delai = t.rattrapagesProgrammes.get(0);
-        assertTrue(delai >= 60_000L && delai <= 10 * 60_000L, "delai raisonnable : " + delai);
+        assertEquals(300_000L, delai, "repris 5 min plus tard");
         assertTrue(t.appels.isEmpty(), "rien n'est lance sans base : " + t.appels);
         /* la base manque toujours au passage suivant : reprogramme encore */
         r.rattraper();
@@ -219,6 +251,53 @@ class MinuteursProgrammesApresCoupureTest {
         rattrapage(t, base("en-service", tousPasses()), null).rattraper();
         assertTrue(t.appels.isEmpty(), t.appels.toString());
         assertTrue(t.rattrapagesProgrammes.isEmpty());
+    }
+
+    /**
+     * Meme instance, comme sous le conteneur : coupure au premier passage, encore coupee a la reprise, base revenue au
+     * troisieme (purge due rattrapee), puis un quatrieme passage eventuel ne refait rien (temoin ecrit).
+     */
+    @Test
+    void chaineCoupureRepriseRetourPuisPlusRien() throws Exception {
+        Traces t = new Traces();
+        Map<String, Timestamp> passages = tousPasses();
+        passages.remove("PURGE_SUPPORT");
+        String[] etat = { "coupee" };
+        EntityManager aiguillage = base(() -> etat[0], passages);
+        SupportNightlyCatchUp r = rattrapage(t, aiguillage, null);
+        r.rattraper();
+        r.rattraper();
+        assertEquals(List.of(300_000L, 300_000L), t.rattrapagesProgrammes, "repris tant que la base manque");
+        assertTrue(t.appels.isEmpty());
+        etat[0] = "en-service";
+        r.rattraper();
+        assertEquals(List.of("purgeOldEvents", "recordJobRun:PURGE_SUPPORT"), t.appels);
+        assertEquals(2, t.rattrapagesProgrammes.size(), "base revenue : plus de reprise");
+        passages.put("PURGE_SUPPORT", Timestamp.valueOf(LocalDateTime.now()));
+        r.rattraper();
+        assertEquals(2, t.appels.size(), "temoin ecrit : la purge n'est pas refaite");
+        assertEquals(2, t.rattrapagesProgrammes.size());
+    }
+
+    /**
+     * Retour de Codex (2e lot, point 3) : la tolerance illisible faute de base valait 24 h ; la purge mensuelle passee
+     * il y a deux jours (tolerance de 45 jours) partait alors trop tot. Base injoignable : rien n'est lance, reprise.
+     */
+    @Test
+    void toleranceIllisibleFauteDeBaseRienNestLanceTropTot() throws Exception {
+        Traces t = new Traces();
+        Map<String, Timestamp> passages = tousPasses();
+        passages.put("PURGE_VALORISATION", Timestamp.valueOf(LocalDateTime.now().minusDays(2)));
+        SupportNightlyCatchUp r = rattrapage(t, base("tolerance-coupee", passages), null);
+        poser(r, "stockSnapshotPurgeScheduler", new StockSnapshotPurgeScheduler() {
+            @Override
+            public void purger() {
+                t.appels.add("purgeValorisation");
+            }
+        });
+        r.rattraper();
+        assertTrue(t.appels.isEmpty(), "aucun travail lance sur une tolerance inconnue : " + t.appels);
+        assertEquals(1, t.rattrapagesProgrammes.size(), "repris plus tard");
     }
 
     /** Autre erreur que la connexion (table absente) : comme avant, pas de rattrapage force ni de boucle. */
@@ -302,5 +381,44 @@ class MinuteursProgrammesApresCoupureTest {
         j.init();
         assertEquals(1, t.calendriers.size());
         assertEquals("18,19", t.calendriers.get(0).getHour());
+    }
+
+    /**
+     * Retour de Codex (2e lot, point 5) : demarre sans base, le recapitulatif gardait les heures par defaut jusqu'au
+     * redemarrage (une officine reglee a 20 h l'aurait recu a 18 h et 19 h). L'heure est relue toutes les 5 min tant
+     * que la base manque, puis le calendrier est remplace par l'heure reglee, une seule fois.
+     */
+    @Test
+    void recapitulatifHeureRelueAuRetourDeLaBase() throws Exception {
+        Traces t = new Traces();
+        NotificationJob j = new NotificationJob();
+        poser(j, "em", base("coupee", null));
+        poser(j, "timerService", minuterie(t));
+        j.init();
+        assertEquals(List.of(300_000L), t.relecturesProgrammees, "heure relue plus tard");
+        Timer relire = doublure(Timer.class, (n, a) -> "getInfo".equals(n) ? NotificationJob.RELIRE_HEURE : null);
+        /* toujours sans base : relu encore plus tard, calendrier de secours garde */
+        j.timeout(relire);
+        assertEquals(List.of(300_000L, 300_000L), t.relecturesProgrammees);
+        assertEquals(List.of("recapActivity"), t.actifs);
+        /* base revenue, heure reglee a 20 */
+        poser(j, "em", base("heure-20", null));
+        j.timeout(relire);
+        assertEquals(2, t.relecturesProgrammees.size(), "plus de relecture");
+        assertEquals(2, t.calendriers.size());
+        assertEquals("20", t.calendriers.get(1).getHour());
+        assertEquals(List.of("recapActivity"), t.actifs, "un seul calendrier actif, l'ancien annule");
+    }
+
+    /** Base presente au demarrage : aucune relecture programmee. */
+    @Test
+    void recapitulatifAvecBasePasDeRelecture() throws Exception {
+        Traces t = new Traces();
+        NotificationJob j = new NotificationJob();
+        poser(j, "em", base("heure-20", null));
+        poser(j, "timerService", minuterie(t));
+        j.init();
+        assertEquals("20", t.calendriers.get(0).getHour());
+        assertTrue(t.relecturesProgrammees.isEmpty());
     }
 }

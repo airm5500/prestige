@@ -278,6 +278,13 @@ public class SupportNightlyCatchUp {
                 }
             }
         } catch (Exception e) {
+            /*
+             * retour de Codex (2e lot, point 3) : base injoignable, la tolerance n'est pas connue ; 24 h a sa place
+             * lancait trop tot un job mensuel. Le rattrapage de ce job est repris plus tard (aBesoinDeRattrapage).
+             */
+            if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+                throw new IllegalStateException("tolerance de " + code + " illisible", e);
+            }
             LOG.log(Level.FINE, "ageMaxMinutes " + code, e);
         }
         return AGE_MAX_MINUTES;
