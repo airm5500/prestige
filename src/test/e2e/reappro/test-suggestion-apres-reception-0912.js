@@ -157,7 +157,7 @@ function nettoyer() {
   } finally {
     await b.close();
     nettoyer();
-    ok('Jeu d\'essai retiré, produits remis à l\'identique', q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${ORDRE}'`) === '0'
+    ok('Jeu d\'essai retiré, produits remis à l\'identique', C.ecartRemise() === 0 && q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${ORDRE}'`) === '0'
       && C.stock(P.id) === P.stock && C.stock(Q.id) === Q.stock && C.enSuggestion(P.id).length === 0 && C.enSuggestion(Q.id).length === 0);
   }
   process.exit(C.bilan() ? 1 : 0);

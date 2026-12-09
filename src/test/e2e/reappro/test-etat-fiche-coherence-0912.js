@@ -188,7 +188,7 @@ const TIRAGE = ['creerSuggestion', 'ligneSuggestion', 'ligneSuggestion', 'ligneS
   const etatsAvantNettoyage = etats(ids);
   nettoyer();
   const apres = etats(ids);
-  ok('Jeu d\'essai retiré, fiches remises à l\'identique', q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID LIKE '${M}%'`) === '0'
+  ok('Jeu d\'essai retiré, fiches remises à l\'identique', C.ecartRemise() === 0 && q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID LIKE '${M}%'`) === '0'
     && q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID LIKE '${M}%'`) === '0', JSON.stringify(apres).slice(0, 100) + ' / ' + Object.keys(etatsAvantNettoyage).length);
   process.exit(C.bilan() ? 1 : 0);
 })();

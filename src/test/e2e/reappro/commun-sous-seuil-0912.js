@@ -39,13 +39,38 @@ const SAUVE = ['t_famille', 't_famille_stock', 't_famille_grossiste'];
 function sauver(prefixe, ids) {
   SAUVE.forEach((t) => exec(`DROP TABLE IF EXISTS ${prefixe}_${t}; CREATE TABLE ${prefixe}_${t} AS SELECT * FROM ${t} WHERE lg_FAMILLE_ID IN (${liste(ids)});`));
 }
+/*
+ * Remise a l'identique, puis controle : chaque ligne sauvegardee doit se retrouver telle quelle, colonne par colonne
+ * (comparaison <=>, NULL compris), hors dt_UPDATED que le declencheur de t_famille reecrit a chaque mise a jour.
+ * ecartRemise() rend le nombre de lignes qui different (0 attendu) ; -1 tant que rien n'a ete remis.
+ */
+let ECART_REMISE = -1;
 function remettre(prefixe) {
   if (q(`SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${prefixe}_t_famille'`) !== '1') { return; }
+  ECART_REMISE = 0;
   SAUVE.forEach((t) => {
-    const cols = q(`SELECT GROUP_CONCAT(CONCAT('\`', COLUMN_NAME, '\` = VALUES(\`', COLUMN_NAME, '\`)')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}'`);
-    exec(`INSERT INTO ${t} SELECT * FROM ${prefixe}_${t} ON DUPLICATE KEY UPDATE ${cols}; DROP TABLE ${prefixe}_${t};`);
+    /*
+     * UPDATE ... JOIN et non INSERT ... ON DUPLICATE KEY UPDATE : ce dernier passe par les declencheurs BEFORE INSERT,
+     * qui remplacent dt_LAST_MOUVEMENT (t_famille) et dt_CREATED (t_famille_stock) par l'heure courante.
+     */
+    const cle = q(`SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND CONSTRAINT_NAME = 'PRIMARY' LIMIT 1`);
+    const cols = q(`SELECT GROUP_CONCAT(CONCAT('x.\`', COLUMN_NAME, '\` = s.\`', COLUMN_NAME, '\`')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND COLUMN_NAME <> '${cle}'`);
+    const egal = q(`SELECT GROUP_CONCAT(CONCAT('x.\`', COLUMN_NAME, '\` <=> s.\`', COLUMN_NAME, '\`') SEPARATOR ' AND ') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND COLUMN_NAME <> 'dt_UPDATED'`);
+    exec(`UPDATE ${t} x JOIN ${prefixe}_${t} s ON s.\`${cle}\` = x.\`${cle}\` SET ${cols};`
+      + `INSERT INTO ${t} SELECT s.* FROM ${prefixe}_${t} s WHERE NOT EXISTS (SELECT 1 FROM ${t} x WHERE x.\`${cle}\` = s.\`${cle}\`);`);
+    const ecart = Number(q(`SELECT COUNT(*) FROM ${prefixe}_${t} s WHERE NOT EXISTS (SELECT 1 FROM ${t} x WHERE ${egal})`));
+    if (ecart > 0) {
+      /* colonnes qui different, pour le compte rendu (cle : premiere colonne de la table) */
+      const noms = q(`SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION SEPARATOR ',') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '${t}' AND COLUMN_NAME <> 'dt_UPDATED'`).split(',');
+      const diff = noms.filter((c) => q(`SELECT COUNT(*) FROM ${prefixe}_${t} s JOIN ${t} x ON x.\`${noms[0]}\` = s.\`${noms[0]}\` WHERE NOT (x.\`${c}\` <=> s.\`${c}\`)`) !== '0')
+        .map((c) => c + ' : ' + q(`SELECT GROUP_CONCAT(CONCAT(IFNULL(s.\`${c}\`, 'NULL'), ' -> ', IFNULL(x.\`${c}\`, 'NULL'))) FROM ${prefixe}_${t} s JOIN ${t} x ON x.\`${noms[0]}\` = s.\`${noms[0]}\` WHERE NOT (x.\`${c}\` <=> s.\`${c}\`)`));
+      console.log(`Remise de ${t} : ${ecart} ligne(s) differente(s) : ${diff.join(' | ')}`);
+    }
+    ECART_REMISE += ecart;
+    exec(`DROP TABLE ${prefixe}_${t};`);
   });
 }
+const ecartRemise = () => ECART_REMISE;
 const etat = (id) => q(`SELECT CONCAT(IFNULL(int_ORERSTATUS, 'NULL'), '/', IFNULL(b_CODEINDICATEUR, 'NULL')) FROM t_famille WHERE lg_FAMILLE_ID = '${id}'`);
 const stock = (id) => Number(q(`SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '${id}' AND lg_EMPLACEMENT_ID = '1'`));
 /* lignes de suggestion ouvertes du produit : suggestion|statut|quantite */
@@ -129,5 +154,5 @@ async function diagnostic(p, cip) {
   return lignes[0] || null;
 }
 
-module.exports = { chromium, ENV_E2E, URL, DB, ok, q, exec, liste, bilan, produitsLibres, sauver, remettre, etat, stock, enSuggestion,
+module.exports = { chromium, ENV_E2E, URL, DB, ok, q, exec, liste, bilan, produitsLibres, sauver, remettre, ecartRemise, etat, stock, enSuggestion,
   page, repondre, ouvrirSuggestions, chercherSuggestion, lignesListe, voirContenu, diagnostic };

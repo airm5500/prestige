@@ -174,7 +174,7 @@ const ligneAttendue = (l, ref, lp, qte) => !!l && l.startsWith(ADMIN[0] + '|') &
   } finally {
     await b.close();
     nettoyer();
-    ok('Jeu d\'essai retiré, fiches et paramètre remis', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${S}', '${T}')`) === '0' && journal().length === 0
+    ok('Jeu d\'essai retiré, fiches et paramètre remis', C.ecartRemise() === 0 && q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${S}', '${T}')`) === '0' && journal().length === 0
       && q(`SELECT IFNULL(MAX(str_VALUE), 'ABSENT') FROM t_parameters WHERE str_KEY = '${PARAM}'`) === PARAM_AVANT);
   }
   process.exit(C.bilan() ? 1 : 0);
