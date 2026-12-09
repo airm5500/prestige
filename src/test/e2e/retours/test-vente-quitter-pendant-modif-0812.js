@@ -21,8 +21,9 @@ const { A, vues, ok, q } = L;
   let sess = null;
   try {
     A.ouvrirCaisse();
-    const p1 = L.produitSimple(90), p2 = L.produitSimple(91), p3 = L.produitSimple(92);
-    const stocks = () => q("SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '1' AND lg_FAMILLE_ID IN ('" + p1.id + "', '" + p2.id + "', '" + p3.id + "')");
+    const [p1, p2, p3, p4, p5, p6] = [90, 91, 92, 93, 94, 95].map((r) => L.produitSimple(r));
+    const stocks = () => q("SELECT GROUP_CONCAT(int_NUMBER_AVAILABLE ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '1' AND lg_FAMILLE_ID IN ('"
+      + [p1, p2, p3, p4, p5, p6].map((x) => x.id).join("', '") + "')");
     const stocksAvant = stocks();
     sess = await L.connecterEtOuvrirVente();
     const p = sess.p;
@@ -94,9 +95,69 @@ const { A, vues, ok, q } = L;
     ok('Cas 2, article tapé puis « Accueil » avant la réponse : aucune erreur JavaScript', err.length === erreurs1, err.slice(erreurs1).join(' | '));
     ok('Cas 2 : l\'article est ajouté (2 lignes en base)', lignes === '2', lignes);
 
+    /* 3. retour de Codex : suppression d'une ligne puis Accueil */
+    const erreurs2 = err.length;
+    await L.nouvelleVente(p);
+    await L.taperArticle(p, L.cip(p4));
+    const vente3 = await L.venteCourante(p);
+    L.noterVente(vente3);
+    await L.taperArticle(p, L.cip(p5));
+    await retenir('**/api/v1/vente/remove/vno/item/**');
+    const partie3 = new Promise((ok2) => { retenue = ok2; });
+    const icone = await p.evaluate(() => { const g = Ext.ComponentQuery.query('doventemanager #contenu #gridContainer #venteGrid')[0];
+      const i = g.getView().getEl().dom.querySelector('.x-grid-row .x-action-col-icon'); i.id = i.id || 'e2e-suppr'; return i.id; });
+    await p.click('#' + icone);
+    await partie3;
+    await accueil();
+    const reponse3 = p.waitForResponse((r) => /vente\/remove\/vno\/item/.test(r.url()), { timeout: 30000 });
+    relacher();
+    await reponse3;
+    await p.waitForTimeout(2500);
+    await p.unroute('**/api/v1/vente/remove/vno/item/**');
+    const restantes = q("SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + vente3 + "'");
+    ok('Cas 3, ligne supprimée puis « Accueil » avant la réponse : aucune erreur JavaScript', err.length === erreurs2, err.slice(erreurs2).join(' | '));
+    ok('Cas 3 : la ligne est retirée (1 ligne en base sur 2)', restantes === '1', restantes);
+
+    /* 4. retour de Codex : la reponse tardive d'une vente quittee ne doit pas prendre la place de la nouvelle vente */
+    const erreurs3 = err.length;
+    await L.nouvelleVente(p);
+    await L.taperArticle(p, L.cip(p6));
+    const vente4 = await L.venteCourante(p);
+    L.noterVente(vente4);
+    await retenir('**/api/v1/vente/update/item/vno');
+    const partie4 = new Promise((ok2) => { retenue = ok2; });
+    const id4 = await p.evaluate(() => { const g = Ext.ComponentQuery.query('doventemanager #contenu #gridContainer #venteGrid')[0];
+      const col = g.columns.filter((c) => c.dataIndex === 'intQUANTITY')[0]; const cell = g.getView().getCell(g.getStore().getAt(0), col);
+      cell.dom.id = 'e2e-qd4'; return cell.dom.id; });
+    await p.click('#' + id4);
+    await p.waitForTimeout(400);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type('2', { delay: 40 });
+    await p.keyboard.press('Enter');
+    await partie4;
+    await accueil();
+    await L.nouvelleVente(p);
+    await L.taperArticle(p, L.cip(p1));
+    const vente5 = await L.venteCourante(p);
+    L.noterVente(vente5);
+    const reponse4 = p.waitForResponse((r) => /vente\/update\/item\/vno/.test(r.url()), { timeout: 30000 });
+    relacher();
+    await reponse4;
+    await p.waitForTimeout(2500);
+    await p.unroute('**/api/v1/vente/update/item/vno');
+    const courante = await L.venteCourante(p);
+    ok('Cas 4, réponse tardive de la vente quittée : la nouvelle vente reste la vente courante', courante === vente5, JSON.stringify({ courante, vente4, vente5 }));
+    await L.taperArticle(p, L.cip(p2));
+    const repartition = q("SELECT CONCAT((SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + vente4 + "'), '/',"
+      + " (SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + vente5 + "'), '/',"
+      + " (SELECT GROUP_CONCAT(int_QUANTITY) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + vente4 + "'))");
+    ok('Cas 4 : l\'article suivant va dans la nouvelle vente (ancienne : 1 ligne, quantité 2 ; nouvelle : 2 lignes)', repartition === '1/2/2', repartition);
+    const grilleNouvelle = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #contenu #gridContainer #venteGrid')[0].getStore().getTotalCount());
+    ok('Cas 4 : la grille montre la nouvelle vente (2 lignes), sans erreur JavaScript', grilleNouvelle === 2 && err.length === erreurs3, grilleNouvelle + ' ' + err.slice(erreurs3).join(' | '));
+
     /* bilan */
-    const statut = q("SELECT GROUP_CONCAT(str_STATUT) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN ('" + vente + "', '" + vente2 + "')");
-    ok('Bilan : les deux ventes restent en cours (non clôturées), stocks inchangés', !/is_Closed/.test(statut) && stocks() === stocksAvant, statut + ' ' + stocksAvant + ' -> ' + stocks());
+    const statut = q("SELECT GROUP_CONCAT(str_STATUT) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN ('" + [vente, vente2, vente3, vente4, vente5].join("', '") + "')");
+    ok('Bilan : les cinq ventes restent en cours (non clôturées), stocks inchangés', !/is_Closed/.test(statut) && stocks() === stocksAvant, statut + ' ' + stocksAvant + ' -> ' + stocks());
   } catch (e) {
     ok('Déroulé sans exception', false, e.stack);
   } finally {

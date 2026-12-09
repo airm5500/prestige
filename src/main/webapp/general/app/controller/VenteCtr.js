@@ -1731,6 +1731,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.toRecalculate = true;
         me.netAmountToPay = null;
         const attente = me.attenteEcran([me.getVnogrid()]);
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -1739,7 +1740,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.kitEnCours = false;
                 attente.hide();
                 const r = Ext.JSON.decode(response.responseText, true) || {};
-                if (r.success && me.venteFermee()) {
+                if (r.success && me.reponsePerimee(envoi)) {
                     return; // support du 08/12 : ecran quitte avant la reponse, le kit est enregistre
                 }
                 if (r.success) {
@@ -2742,6 +2743,21 @@ Ext.define('testextjs.controller.VenteCtr', {
         const v = Ext.ComponentQuery.query('doventemanager')[0];
         return !v || v.isDestroyed || v.destroyed;
     },
+    /* Retour de Codex (08/12) : l'ecran et la vente au depart d'un envoi. Une reponse arrivee apres la sortie de l'ecran,
+       ou apres l'ouverture d'une autre vente, ne touche plus ni a l'ecran ni a la vente courante : sinon elle remettait
+       l'ancienne vente (mise en attente) en vente courante, et l'article suivant partait dans cette vente. */
+    envoiVente: function () {
+        const vente = this.getCurrent();
+        return {vue: Ext.ComponentQuery.query('doventemanager')[0] || null, venteId: vente ? vente.lgPREENREGISTREMENTID : null};
+    },
+    reponsePerimee: function (envoi) {
+        const me = this;
+        if (me.venteFermee() || !envoi || Ext.ComponentQuery.query('doventemanager')[0] !== envoi.vue) {
+            return true;
+        }
+        const vente = me.getCurrent(), id = vente ? vente.lgPREENREGISTREMENTID : null;
+        return !!(envoi.venteId && id && id !== envoi.venteId);
+    },
     refresh: function () {
         const me = this;
         if (me.venteFermee()) {
@@ -3105,6 +3121,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
@@ -3113,7 +3130,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
-                if (result && result.success && me.venteFermee()) {
+                if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
                     if (creation) {
                         me.finCreationVente(false);
@@ -3780,6 +3797,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.retraitEnCours = false;
             attente.hide();
         }};
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -3789,6 +3807,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (!result || !result.success) {
                     delete me.lignesRetirees[idLigne];
+                }
+                if (result && result.success && me.reponsePerimee(envoi)) {
+                    return; // retour de Codex (08/12) : ecran quitte ou autre vente ouverte, le retrait est enregistre
                 }
                 if (result.success) {
                     me.netAmountToPay = result.data;
@@ -5467,6 +5488,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         } else {
             me.toRecalculate = true;
             const progress = me.attenteEcran([me.getVnogrid()]);
+            const envoi = me.envoiVente();
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -5475,7 +5497,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 success: function (response, options) {
                     progress.hide();
                     let result = Ext.JSON.decode(response.responseText, true);
-                    if (result && result.success && me.venteFermee()) {
+                    if (result && result.success && me.reponsePerimee(envoi)) {
                         return; // support du 08/12 : ecran quitte avant la reponse, la modification est enregistree
                     }
                     if (result.success) {
@@ -9394,6 +9416,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
@@ -9402,7 +9425,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
-                if (result && result.success && me.venteFermee()) {
+                if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
                     if (creation) {
                         me.finCreationVente(false);
