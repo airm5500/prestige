@@ -81,7 +81,7 @@ Non-régression unitaire : AnalysePresenceTest 5/5, RegleRhTest 4/4.
 
 ## Résultats sur le nouveau code
 - Test des retards : 52/52 sur domain2 (base capitale) et 53/53 sur domain9 (base laborex_v1_db, avec le cas G).
-- Test du pointage mobile : 21/21 sur domain2 (capitale). Sur domain9 : 11/12, à cause d'un défaut du test lui-même, qui renvoyait le magasin de données. Le test est corrigé ; nouveau passage : voir plus bas.
+- Test du pointage mobile : 21/21 sur domain2 (capitale). Sur domain9 : 11/12, à cause d'un défaut du test lui-même, qui renvoyait le magasin de données. Le test est corrigé ; nouveau passage sur domain9 : 21/21.
 - Non-régression RH et mobile (16 tests d'écran) : aucune régression. Trois échecs sont expliqués :
   - `retours/test-rh.js` : le test attend une ligne « admin » écrite en dur, alors qu'il se connecte avec le compte d'essai. Sur capitale, la ligne en cours est `e2e|true`, ce qui est correct. Sur domain9 (laborex_v1_db), le test passe.
   - `support/test-dossier-pdf-demarrage.js` : le port d'administration 4848 était fixé. Relancé avec le port de domain9, il passe.
