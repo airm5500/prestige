@@ -154,7 +154,9 @@ class MinuteursProgrammesApresCoupureTest {
                 }
                 if ("getResultList".equals(qn)) {
                     if (sql.contains("max_age_minutes")) {
-                        return "tolerance-coupee".equals(etat) ? BASE_COUPEE : Collections.singletonList(1800);
+                        /* panne limitee a la tolerance de PURGE_VALORISATION : la reprise ne vient que d'elle */
+                        return "tolerance-coupee".equals(etat) && "PURGE_VALORISATION".equals(String.valueOf(code[0]))
+                                ? BASE_COUPEE : Collections.singletonList(1800);
                     }
                     Timestamp ts = derniersPassages.get(String.valueOf(code[0]));
                     return ts == null ? Collections.emptyList() : Collections.singletonList(ts);

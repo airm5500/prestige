@@ -30,8 +30,10 @@ const REPRIS = /base injoignable, repris dans/;
 let PORT = '';
 let RELAIS = null;
 let ORIGINE = null;
+let TOUCHE = false;
 async function remettre() {
-  if (!PORT) { return; }
+  /* retour de Codex (3e relecture, point 5) : rien n'a ete touche, rien n'est remis (pas de demarrage force) */
+  if (!PORT || !TOUCHE) { return; }
   try {
     if (RELAIS) { RELAIS.ouvrir(); }
     if (!D.enMarche()) { await D.demarrerDomaine(); }
@@ -51,17 +53,18 @@ async function remettre() {
   ORIGINE = q("SELECT IFNULL(last_run_at, '') FROM t_support_job_run WHERE code = 'PURGE_SUPPORT'");
   ok('Précondition : port du pool lu, domaine en marche, dernier passage de la purge lu', /^[0-9]+$/.test(PORT || '') && D.enMarche() && !!ORIGINE, PORT + ' / ' + ORIGINE);
   let rattrapee = false;
-  let vieilli = false;
+  let injecte = null; /* valeur exacte posee par le test : seule celle-la est remise a l'origine */
   try {
     /* retour de Codex (2e lot, point 10) : precondition en echec, rien n'est touche */
     if (!res.every(Boolean)) { throw new Error('précondition en échec : pool et témoin non touchés'); }
     /* 1. relais ferme ; le domaine redemarrera sans base */
+    TOUCHE = true;
     RELAIS = D.relais(PORT, D.lirePool()['property.serverName']);
     await RELAIS.demarrer();
     D.poser({ 'property.portNumber': String(RELAIS.port) });
     await D.arreterDomaine();
     q("UPDATE t_support_job_run SET last_run_at = NOW() - INTERVAL 3 DAY WHERE code = 'PURGE_SUPPORT'");
-    vieilli = true;
+    injecte = q("SELECT last_run_at FROM t_support_job_run WHERE code = 'PURGE_SUPPORT'");
     /* 2. demarrage sans base */
     const tDemarrage = Date.now();
     await D.demarrerDomaine();
@@ -72,16 +75,19 @@ async function remettre() {
     ok('Sans base : la purge n\'est pas rattrapée', lignes(tDemarrage, PURGE_RATTRAPEE).length === 0);
     /* 3. retour de la base ; d'autres domaines du poste (domain7, domain9) partagent la base et font aussi leur
      * rattrapage : la purge est remise en retard juste avant, et une ecriture venue d'ailleurs est signalee */
-    const vieillie = q("SELECT COUNT(*) FROM t_support_job_run WHERE code = 'PURGE_SUPPORT' AND last_run_at < NOW() - INTERVAL 2 DAY");
-    if (vieillie !== '1') { console.log('INFO  la purge a été rattrapée entre-temps par un autre domaine sur la même base : remise en retard'); }
+    const courant = q("SELECT last_run_at FROM t_support_job_run WHERE code = 'PURGE_SUPPORT'");
+    if (courant !== injecte) { console.log('INFO  témoin changé entre-temps (' + courant + ') par un autre domaine sur la même base : remis en retard'); }
     q("UPDATE t_support_job_run SET last_run_at = NOW() - INTERVAL 3 DAY WHERE code = 'PURGE_SUPPORT'");
+    injecte = q("SELECT last_run_at FROM t_support_job_run WHERE code = 'PURGE_SUPPORT'");
     RELAIS.ouvrir();
     const tRetour = Date.now();
     let fait = [];
     for (let i = 0; i < 54 && !fait.length; i++) { await D.attendre(10000); fait = lignes(tRetour, PURGE_RATTRAPEE); }
     rattrapee = fait.length > 0;
     ok('Retour de la base : la purge du support est rattrapée en moins de 9 min', rattrapee, rattrapee ? Math.round((fait[0].t - tRetour) / 1000) + ' s' : 'aucun rattrapage au server.log');
-    const p = passagePurge();
+    /* le journal annonce la purge avant de la faire : le temoin est attendu jusqu'a 2 min apres l'annonce */
+    let p = passagePurge();
+    for (let i = 0; i < 12 && rattrapee && p < fait[0].t - 1000; i++) { await D.attendre(10000); p = passagePurge(); }
     /* retour de Codex (2e lot, point 9) : la ligne du server.log precede le travail ; le temoin est ecrit apres elle */
     ok('RAPPROCHEMENT : t_support_job_run.PURGE_SUPPORT daté du rattrapage (server.log = base)', rattrapee && p >= Math.floor(fait[0].t / 1000) * 1000 && p - fait[0].t < 120000, new Date(p).toISOString());
     /* 4. bilan : un seul rattrapage, plus de reprogrammation ensuite */
@@ -93,8 +99,8 @@ async function remettre() {
   } finally {
     await remettre();
     /* remis seulement si le temoin vaut encore la date reculee par le test (un passage reel n'est pas ecrase) */
-    if (vieilli && !rattrapee && ORIGINE) {
-      const n = q(`UPDATE t_support_job_run SET last_run_at = '${ORIGINE}' WHERE code = 'PURGE_SUPPORT' AND last_run_at < NOW() - INTERVAL 2 DAY; SELECT ROW_COUNT()`);
+    if (injecte && ORIGINE) {
+      const n = q(`UPDATE t_support_job_run SET last_run_at = '${ORIGINE}' WHERE code = 'PURGE_SUPPORT' AND last_run_at = '${injecte}'; SELECT ROW_COUNT()`);
       console.log('INFO  dernier passage de la purge ' + (n === '1' ? 'remis à ' + ORIGINE : 'non remis (écrit entre-temps par un passage réel)'));
     }
     ok('Domaine en marche, port du pool d\'origine (relu)', D.enMarche() && D.lirePool()['property.portNumber'] === PORT && await D.repond(vues.BASE), PORT);

@@ -117,3 +117,21 @@ Points du 2e retour (`RETOUR_CODEX_2.md`) :
 9. e2e : témoin exigé après la ligne du server.log ; d'autres domaines du poste (domain7, domain9) partagent la base :
    la purge est remise en retard juste avant le retour de la base, et une écriture venue d'ailleurs est signalée.
 10. e2e : précondition en échec, rien n'est touché ; témoin remis seulement s'il vaut encore la date reculée.
+
+## 3e relecture de Codex (corrections des points 3 et 5, `RETOUR_CODEX_3.md`)
+
+1. Point 3 : correction confirmée par Codex (l'exception arrive dans `aBesoinDeRattrapage`, une seule reprise à 300 000 ms).
+2. Point 5 : correction confirmée sur le chemin nominal, pas de doublon de calendrier.
+3. Échec de création après annulation, ou de l'armement de la relecture : suspecté, ordre préexistant, non prouvé ;
+   un seul appel à `createTimer()` (depuis `init()`). Non corrigé.
+4. e2e : le témoin est désormais attendu jusqu'à 2 min après l'annonce du journal (l'annonce précède la purge).
+   Attribution du témoin au domaine testé : impossible sans isoler la base ; le journal du domaine testé fait foi.
+5. e2e : précondition en échec, plus de remise en état (aucun démarrage forcé).
+6. e2e : le témoin n'est remis à l'origine que s'il vaut exactement la valeur posée par le test ; un changement venu
+   d'un autre domaine est signalé avant la remise en retard.
+7. Test unitaire de tolérance : panne limitée à `PURGE_VALORISATION` (la reprise ne peut venir que d'elle) ; il reste
+   rouge sur l'ancien code (repli à 24 h, purge lancée).
+
+e2e avec le WAR final, 1er passage : 5/9, perturbé par domain7 (même base `laborex_v1_db`), redémarré à 03:52 et
+qui a fait lui-même le rattrapage de la purge à 03:53:20 (son server.log) ; domain10 a trouvé la purge faite et n'a
+rien refait. Rejoué (règle du 06/12).
