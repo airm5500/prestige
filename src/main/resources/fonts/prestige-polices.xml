@@ -23,4 +23,13 @@
 		<pdfEncoding>Identity-H</pdfEncoding>
 		<pdfEmbedded>true</pdfEmbedded>
 	</fontFamily>
+	<!-- support appaul 07/12 : recapitulatif de reglement de groupe ; police d'Office absente de certains postes -->
+	<fontFamily name="Bodoni MT Black">
+		<normal>net/sf/jasperreports/fonts/dejavu/DejaVuSerif-Bold.ttf</normal>
+		<bold>net/sf/jasperreports/fonts/dejavu/DejaVuSerif-Bold.ttf</bold>
+		<italic>net/sf/jasperreports/fonts/dejavu/DejaVuSerif-BoldItalic.ttf</italic>
+		<boldItalic>net/sf/jasperreports/fonts/dejavu/DejaVuSerif-BoldItalic.ttf</boldItalic>
+		<pdfEncoding>Identity-H</pdfEncoding>
+		<pdfEmbedded>true</pdfEmbedded>
+	</fontFamily>
 </fontFamilies>

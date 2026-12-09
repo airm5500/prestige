@@ -100,6 +100,19 @@ const montants = (a, b, c) => ' ' + fmt(a) + ' ' + fmt(b) + ' ' + fmt(c);
       if (sansModele) { remettre(); }
       if (!present) { continue; }
       const texte = execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', fichier, '-'], { encoding: 'utf8' });
+      /* fusion du 09/12 : « Bodoni MT Black » (police d'Office) manque sur certains postes ; le PDF ne doit dependre d'aucune police du poste */
+      const polices = execFileSync('pdffonts', [fichier], { encoding: 'utf8' }).split(/\r?\n/).slice(2).filter(Boolean)
+        .map((l) => { const x = l.trim().split(/\s+/); return { nom: x[0].replace(/^[A-Z]{6}\+/, ''), integree: x[x.length - 5] === 'yes' }; });
+      /* polices standard du PDF (Courier pour Monospaced...) : toujours disponibles au lecteur, jamais integrees */
+      const standard = (p) => /^(Courier|Helvetica|Times-|Symbol|ZapfDingbats)/.test(p.nom);
+      /*
+       * sur ce poste Bodoni est installee : sans famille livree, Jasper ecrit ces textes en Helvetica sans echouer ; sur
+       * une caisse sans Bodoni, il refuse le PDF (« Font is not available to the JVM »). Les textes en Bodoni doivent
+       * sortir dans la police livree par le WAR (DejaVuSerif-Bold), integree au PDF.
+       */
+      ok(nom + ' : polices du PDF intégrées, textes « Bodoni MT Black » en DejaVuSerif-Bold livrée dans le WAR',
+        polices.some((p) => p.nom === 'DejaVuSerif-Bold' && p.integree)
+        && polices.every((p) => (p.integree || standard(p)) && !/Bodoni/i.test(p.nom)), polices.map((p) => p.nom + (p.integree ? '' : ' (non intégrée)')).join(', '));
       const lignesPdf = texte.split(/\r?\n/).map(espaces).filter(Boolean);
       const base = lignes(c);
       const reglees = base.filter((x) => x.reglee), autres = base.filter((x) => !x.reglee);
