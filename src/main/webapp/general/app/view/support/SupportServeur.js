@@ -387,10 +387,10 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 {xtype: 'component', itemId: 'alertesPostes', html: '', padding: '4 8'},
                 {xtype: 'gridpanel', itemId: 'postesPayara', flex: 3, columnLines: true,
                     store: Ext.create('Ext.data.Store', {fields: ['hote', 'domaine', 'serveur', 'mariadbLocale', 'releve', 'ramMo', 'heapMo', 'processeurs',
-                            'pool', 'filsHttp', 'aAjuster', 'critiques', 'reglages', 'courant', 'ancien', 'superAdmin', 'arme'], data: []}),
+                            'pool', 'filsHttp', 'aAjuster', 'critiques', 'reglages', 'courant', 'ancien', 'superAdmin', 'arme', 'renommeEn', 'fichier'], data: []}),
                     /* retour du 30/11 : un poste renomme garde sa ligne sous l'ancien nom ; sans releve depuis 2 jours, il est grise */
                     viewConfig: {getRowClass: function (rec) {
-                            return rec.get('ancien') ? 'srv-ancien' : '';
+                            return rec.get('ancien') || rec.get('renommeEn') ? 'srv-ancien' : '';
                         }},
                     listeners: {cellclick: function (v, td, col, rec, tr, ligne, e) {
                             if (e.getTarget('.srv-ligne-btn')) {
@@ -406,8 +406,10 @@ Ext.define('testextjs.view.support.SupportServeur', {
                                 return me.esc(v) + (rec.get('courant') ? ' <span class="srv-ok">(ce poste)</span>' : '');
                             }},
                         {text: 'Domaine', dataIndex: 'domaine', width: 90},
-                        {text: 'Rôle', dataIndex: 'serveur', width: 80, renderer: function (v) {
-                                return v ? 'Serveur' : 'Caisse';
+                        /* demande du 09/12, point 4 : le fichier de configuration lu par ce poste, au survol du role */
+                        {text: 'Rôle', dataIndex: 'serveur', width: 80, renderer: function (v, m, rec) {
+                                var t = v ? 'Serveur' : 'Caisse', f = rec.get('fichier');
+                                return f ? '<span data-qtip="' + me.esc(me.esc('application.mode lu dans ' + f)) + '">' + t + '</span>' : t;
                             }},
                         {text: 'Base', dataIndex: 'mariadbLocale', width: 100, renderer: function (v) {
                                 return v ? 'sur ce poste' : 'à distance';
@@ -426,6 +428,9 @@ Ext.define('testextjs.view.support.SupportServeur', {
                             }},
                         {text: 'État', dataIndex: 'aAjuster', flex: 1, minWidth: 170, renderer: function (v, m, rec) {
                                 var c = rec.get('critiques');
+                                if (rec.get('renommeEn')) {
+                                    return 'Renommé en « ' + me.esc(rec.get('renommeEn')) + ' »';
+                                }
                                 if (rec.get('ancien')) {
                                     return 'Plus de relevé (renommé, éteint ou retiré ?)';
                                 }

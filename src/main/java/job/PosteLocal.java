@@ -1,6 +1,11 @@
 package job;
 
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.apache.commons.lang3.StringUtils;
@@ -58,6 +63,97 @@ public final class PosteLocal {
             LOG.log(Level.FINE, "nomMachine", e);
             return "poste-inconnu";
         }
+    }
+
+    /**
+     * Nom reseau de la machine (celui des lignes de postes et de l'historique du serveur), jamais vide ni « ? » :
+     * InetAddress, sinon {@link #nomMachine()}.
+     */
+    public static String nomReseau() {
+        try {
+            String h = StringUtils.trimToEmpty(InetAddress.getLocalHost().getHostName());
+            if (!h.isEmpty() && !"?".equals(h)) {
+                return h;
+            }
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "nomReseau", e);
+        }
+        return nomMachine();
+    }
+
+    private static volatile String empreinte;
+
+    /**
+     * Demande du 09/12, point 4 : empreinte de la machine, qui ne change pas quand on la renomme (hachage SHA-256 de
+     * l'identifiant de Windows, MachineGuid, ou de /etc/machine-id ; l'identifiant brut n'est jamais garde). Vide si le
+     * systeme ne le donne pas : le poste est alors traite comme avant (pas de detection de renommage).
+     */
+    public static String empreinteMachine() {
+        String e = empreinte;
+        if (e == null) {
+            e = empreinte(lireIdentifiantMachine());
+            empreinte = e;
+        }
+        return e;
+    }
+
+    /** Hachage d'un identifiant de machine : 32 caracteres hexadecimaux, vide si l'identifiant est vide. */
+    static String empreinte(String identifiant) {
+        String id = StringUtils.trimToEmpty(identifiant).toLowerCase(java.util.Locale.ROOT);
+        if (id.isEmpty()) {
+            return "";
+        }
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256")
+                    .digest(("prestige-poste:" + id).getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 16; i++) {
+                b.append(String.format("%02x", h[i]));
+            }
+            return b.toString();
+        } catch (Exception ex) {
+            return "";
+        }
+    }
+
+    /** MachineGuid de Windows (lisible sans droits d'administrateur), sinon /etc/machine-id ; vide sinon. */
+    private static String lireIdentifiantMachine() {
+        if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("windows")) {
+            Process pr = null;
+            try {
+                pr = new ProcessBuilder("reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid")
+                        .redirectErrorStream(true).start();
+                /* sortie de quelques lignes : lue apres la fin, jamais d'attente sans limite */
+                if (pr.waitFor(5, TimeUnit.SECONDS)) {
+                    return guid(new String(pr.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1));
+                }
+            } catch (Exception e) {
+                LOG.log(Level.FINE, "MachineGuid", e);
+            } finally {
+                if (pr != null) {
+                    pr.destroy();
+                }
+            }
+            return "";
+        }
+        for (String f : new String[] { "/etc/machine-id", "/var/lib/dbus/machine-id" }) {
+            try {
+                String v = new String(Files.readAllBytes(Paths.get(f)), StandardCharsets.UTF_8).trim();
+                if (!v.isEmpty()) {
+                    return v;
+                }
+            } catch (Exception e) {
+                LOG.log(Level.FINE, "machine-id", e);
+            }
+        }
+        return "";
+    }
+
+    /** Identifiant lu dans la sortie de « reg query ... /v MachineGuid » ; vide s'il n'y est pas. */
+    static String guid(String sortieReg) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("MachineGuid\\s+REG_SZ\\s+([0-9A-Fa-f-]{32,36})")
+                .matcher(StringUtils.defaultString(sortieReg));
+        return m.find() ? m.group(1) : "";
     }
 
     /**
