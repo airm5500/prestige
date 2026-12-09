@@ -3967,3 +3967,14 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
         opacity: .7;
     }
 }
+
+/* ===== Produits sous leur seuil, a decider (09/12) : meme dessin que les produits retires ===== */
+.ss-fenetre .eq-filtres { flex-wrap: nowrap; }
+.ss-fenetre .ss-pages { margin-left: auto; display: flex; gap: 8px; align-items: center; color: #6b7b8c; font-size: 12px; white-space: nowrap; }
+.ss-fenetre .ss-petit { padding: 5px 12px; }
+.ss-fenetre .vc-bouton[disabled] { opacity: .45; cursor: default; }
+.ss-fenetre .vc-tableau td { vertical-align: middle; }
+.ss-fenetre .ss-etat { display: flex; flex-direction: column; gap: 2px; white-space: normal !important; min-width: 0; }
+.ss-fenetre .vc-pied .vc-bouton { padding: 8px 14px; white-space: nowrap; }
+.ss-fenetre .vc-bouton.ss-arme, .ss-fenetre .vc-bouton-second.ss-arme { background: #b45309; border-color: #b45309; color: #fff; }
+.x-btn.ss-ouvrir-alerte .x-btn-inner { color: #b45309 !important; font-weight: bold; }

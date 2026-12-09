@@ -52,6 +52,12 @@ public interface SuggestionService {
 
     void proccessSuggetion(TFamille famille, TEmplacement emplacementId);
 
+    /**
+     * Quantite que la suggestion automatique proposerait pour ce produit aujourd'hui (liste « sous seuil, a decider »).
+     * 0 si le produit n'a pas de stock a cet emplacement.
+     */
+    int quantiteProposee(String familleId, TEmplacement emplacement);
+
     /** Motifs des produits retires d'une suggestion (t_suggestion_ligne_retiree). */
     String MOTIF_SUPPRESSION_USER = "SUPPRESSION_USER";
 

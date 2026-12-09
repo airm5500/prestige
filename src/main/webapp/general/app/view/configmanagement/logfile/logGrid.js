@@ -117,8 +117,10 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                 {
                     ftype: 'rowbody',
                     getAdditionalData: function (data) {
+                        /* 09/12 : la description est un texte (nom de produit, libelle saisi), jamais du balisage : elle
+                         s'affiche mot pour mot, comme le detail */
                         return {
-                            rowBody: "<p style='margin-left:5%;font-size:14px;font-weight:700;'>" + data.strDESCRIPTION + "</p>"
+                            rowBody: "<p style='margin-left:5%;font-size:14px;font-weight:700;'>" + Ext.String.htmlEncode(data.strDESCRIPTION || '') + "</p>"
                                     + (data.detail ? "<p class='journal-detail' style='margin:-6px 0 6px 5%;color:#1f5f9e;font-size:12px'>Avant / après : "
                                             + Ext.String.htmlEncode(data.detail) + "</p>" : ''),
                             rowBodyColspan: 6
@@ -131,7 +133,11 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                 {
                     header: 'ACTION',
                     dataIndex: 'typeLog',
-                    flex: 1
+                    flex: 1,
+                    /* 09/12 : une ligne ancienne sans type affiche son libelle libre : mot pour mot */
+                    renderer: function (v) {
+                        return Ext.String.htmlEncode(v || '');
+                    }
 
                 },
 
@@ -151,7 +157,11 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                 {
                     header: 'Opérateur',
                     dataIndex: 'userFullName',
-                    flex: 1
+                    flex: 1,
+                    /* 09/12 : un nom est un texte, il s'affiche mot pour mot */
+                    renderer: function (v) {
+                        return Ext.String.htmlEncode(v || '');
+                    }
 
                 },
                 /* retours du 10/10 : d'ou vient l'operation */
@@ -280,6 +290,10 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                             displayField: 'fullName',
                             pageSize: null,
                             store: storeUser,
+                            /* 09/12 : un nom est un texte, il s'affiche mot pour mot dans la liste */
+                            listConfig: {getInnerTpl: function () {
+                                    return '{fullName:htmlEncode}';
+                                }},
 
                             listeners: {
                                 select: function (cmp) {
@@ -416,6 +430,10 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                     items: [
                         {xtype: 'combobox', id: 'cmbposte', itemId: 'cmbposte', width: 230, emptyText: 'Tous les postes', store: postes,
                             displayField: 'poste', valueField: 'poste', queryMode: 'local', typeAhead: false, anyMatch: true, autoSelect: false,
+                            /* 09/12 : le nom d'un poste est saisi librement : il s'affiche mot pour mot dans la liste */
+                            listConfig: {getInnerTpl: function () {
+                                    return '{poste:htmlEncode}';
+                                }},
                             tooltip: 'Opérations faites depuis ce poste (nom ou adresse IP)',
                             listeners: {select: rechercher, specialkey: function (f, e) {
                                     if (e.getKey() === e.ENTER) {

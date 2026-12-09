@@ -374,6 +374,23 @@ public class SuggestionImpl implements SuggestionService {
 
     }
 
+    @Override
+    public int quantiteProposee(String familleId, TEmplacement emplacement) {
+        TFamille famille = getEmg().find(TFamille.class, familleId);
+        TFamilleStock stock = famille == null ? null : findStock(familleId, emplacement);
+        return stock == null ? 0 : calcQteReappro(stock, famille);
+    }
+
+    /** Utilisateur de la session, ou null hors session (tache de fond). */
+    private String utilisateurCourant() {
+        try {
+            TUser u = sessionHelperService.getCurrentUser();
+            return u == null ? null : u.getLgUSERID();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void update(TSuggestionOrder oSuggestionOrder) {
         oSuggestionOrder.setDtUPDATED(new Date());
         getEmg().merge(oSuggestionOrder);
@@ -1539,12 +1556,8 @@ public class SuggestionImpl implements SuggestionService {
         // les produits disable/delete sont exclus de la LISTE (on sait exactement pourquoi ils ne sont pas
         // suggérés) ; ils restent trouvables via la recherche manuelle (diagnosticProduit, tous statuts)
         String base = " FROM TFamilleStock s JOIN s.lgFAMILLEID f WHERE s.strSTATUT = ?1"
-                + " AND s.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND f.intSEUILMIN IS NOT NULL"
-                + " AND s.intNUMBERAVAILABLE <= f.intSEUILMIN" + " AND f.strSTATUT NOT IN (?5, ?6)"
-                // produit gere en reserve et couvert par elle : un reassort, pas un manque (retours du 13/10)
-                + " AND NOT (f.boolRESERVE = TRUE AND s.intNUMBERAVAILABLE + COALESCE((SELECT SUM(r.intNUMBER)"
-                + " FROM TTypeStockFamille r WHERE r.lgFAMILLEID = f AND r.lgEMPLACEMENTID = s.lgEMPLACEMENTID"
-                + " AND r.lgTYPESTOCKID.lgTYPESTOCKID = '2' AND r.strSTATUT = ?1), 0) > f.intSEUILMIN)"
+                + " AND s.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND f.intSEUILMIN IS NOT NULL" + seuilAtteintJpql()
+                + " AND f.strSTATUT NOT IN (?5, ?6)"
                 + " AND NOT EXISTS (SELECT d FROM TSuggestionOrderDetails d WHERE d.lgFAMILLEID = f"
                 + " AND (d.strSTATUT = ?3 OR d.strSTATUT = ?4) AND d.lgSUGGESTIONORDERID.strSTATUT = ?3)";
         TypedQuery<TFamille> q = getEmg().createQuery("SELECT f" + base + " ORDER BY f.strNAME", TFamille.class);
@@ -1585,8 +1598,7 @@ public class SuggestionImpl implements SuggestionService {
         } else {
             TypedQuery<TFamille> q = getEmg().createQuery("SELECT f FROM TFamilleStock s JOIN s.lgFAMILLEID f"
                     + " WHERE s.strSTATUT = ?1 AND s.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2"
-                    + " AND f.intSEUILMIN IS NOT NULL AND s.intNUMBERAVAILABLE <= f.intSEUILMIN"
-                    + " AND f.strSTATUT NOT IN (?5, ?6)"
+                    + " AND f.intSEUILMIN IS NOT NULL" + seuilAtteintJpql() + " AND f.strSTATUT NOT IN (?5, ?6)"
                     + " AND NOT EXISTS (SELECT d FROM TSuggestionOrderDetails d WHERE d.lgFAMILLEID = f"
                     + " AND (d.strSTATUT = ?3 OR d.strSTATUT = ?4) AND d.lgSUGGESTIONORDERID.strSTATUT = ?3)"
                     + " ORDER BY f.strNAME", TFamille.class);
@@ -2139,7 +2151,18 @@ public class SuggestionImpl implements SuggestionService {
     public void deleteSuggestion(String suggestionId) {
         TSuggestionOrder suggestionOrder = em.find(TSuggestionOrder.class, suggestionId);
         if (Objects.nonNull(suggestionOrder)) {
-
+            /*
+             * 09/12 : les lignes d'une suggestion supprimee en entier sont tracees comme les lignes retirees une a une,
+             * dans la meme transaction. Sans cela, ses produits sous seuil disparaissaient sans laisser de raison
+             * (liste « sous seuil, a decider »).
+             */
+            em.createNativeQuery("INSERT INTO t_suggestion_ligne_retiree (lg_ID, lg_SUGGESTION_ORDER_ID,"
+                    + " lg_FAMILLE_ID, int_NUMBER, int_PAF_DETAIL, int_PRICE_DETAIL, str_MOTIF, lg_USER_ID, dt_RETRAIT)"
+                    + " SELECT UUID(), d.lg_SUGGESTION_ORDER_ID, d.lg_FAMILLE_ID, COALESCE(d.int_NUMBER, 0),"
+                    + " d.int_PAF_DETAIL, d.int_PRICE_DETAIL, :motif, :user, NOW() FROM t_suggestion_order_details d"
+                    + " WHERE d.lg_SUGGESTION_ORDER_ID = :id")
+                    .setParameter("motif", rest.service.suggestion.SousSeuilADecider.MOTIF_SUGGESTION_SUPPRIMEE)
+                    .setParameter("user", utilisateurCourant()).setParameter("id", suggestionId).executeUpdate();
             em.remove(suggestionOrder);
         }
 
@@ -2487,6 +2510,30 @@ public class SuggestionImpl implements SuggestionService {
             LOG.log(Level.SEVERE, null, e);
             return new ArrayList<>();
         }
+    }
+
+    /**
+     * 09/12 : la liste du diagnostic suit l'option de l'officine. Avec « <= » en dur, une officine reglee sur « < »
+     * voyait aussi tous les produits au seuil exact (6 334 lignes au lieu de 1 854 sur la base essayee), tous « seuil
+     * non atteint ».
+     */
+    /**
+     * 09/12 : le stock compare au seuil est celui de la vente, rayon plus reserve si le produit y est gere (retours du
+     * 13/10). Avant, le rayon seul passait le filtre et la reserve n'ecartait que le stock strictement au-dessus du
+     * seuil : un produit au seuil exact, reserve comprise, etait liste alors que la vente ne le suggere pas (option « <
+     * »), ou manquait alors qu'elle le suggere (option « = »). Parametre attendu : ?1 = statut actif.
+     */
+    private String seuilAtteintJpql() {
+        String op = operateurSeuil();
+        return " AND ((f.boolRESERVE = TRUE AND s.intNUMBERAVAILABLE + COALESCE((SELECT SUM(r.intNUMBER)"
+                + " FROM TTypeStockFamille r WHERE r.lgFAMILLEID = f AND r.lgEMPLACEMENTID = s.lgEMPLACEMENTID"
+                + " AND r.lgTYPESTOCKID.lgTYPESTOCKID = '2' AND r.strSTATUT = ?1), 0) " + op + " f.intSEUILMIN)"
+                + " OR ((f.boolRESERVE IS NULL OR f.boolRESERVE = FALSE) AND s.intNUMBERAVAILABLE " + op
+                + " f.intSEUILMIN))";
+    }
+
+    private String operateurSeuil() {
+        return rest.service.suggestion.SousSeuilADecider.operateur(getOptionSuggestion().getValue());
     }
 
     private OptionSuggestion getOptionSuggestion() {

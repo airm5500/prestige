@@ -1402,6 +1402,13 @@ public class PilotageService {
                     peremptions.produits + " produit(s) avec un lot qui périme dans les 6 mois ("
                             + montant(peremptions.valeurAchat) + ")."));
         }
+        int sousSeuil = produitsVendusSousSeuilSansCommande();
+        if (sousSeuil > 0) {
+            alertes.put(new JSONObject().put("niveau", "alerte")
+                    .put("texte", sousSeuil
+                            + " produit(s) vendu(s) depuis 30 jours sont sous leur seuil et dans aucune commande :"
+                            + " à décider dans les suggestions."));
+        }
         if (aCommander.intValue() > 0) {
             alertes.put(new JSONObject().put("niveau", "alerte").put("texte",
                     aCommander.intValue() + " vente(s) ratée(s) pas encore commandée(s)."));
@@ -2930,6 +2937,27 @@ public class PilotageService {
     }
 
     /** Marque une tuile comme ALERTE : l'ecran la met alors en rouge et la fait clignoter. */
+    /**
+     * 09/12 : produits vendus depuis 30 jours, sous leur seuil, dans aucune suggestion ni commande en cours (liste «
+     * sous seuil, a decider » des suggestions). Une alerte ne doit jamais empecher l'onglet : 0 en cas d'echec.
+     */
+    private int produitsVendusSousSeuilSansCommande() {
+        try {
+            dal.TParameters p = em.find(dal.TParameters.class, util.Constant.KEY_OPTION_SUGGESTION);
+            String option = p == null || p.getStrVALUE() == null ? "<=" : p.getStrVALUE().trim();
+            Number n = (Number) em
+                    .createNativeQuery("SELECT COUNT(*)" + rest.service.suggestion.SousSeuilADecider.DE + " JOIN "
+                            + rest.service.suggestion.SousSeuilADecider.VENTES_30_JOURS
+                            + " v ON v.famille = f.lg_FAMILLE_ID AND v.vendus > 0 WHERE"
+                            + rest.service.suggestion.SousSeuilADecider.conditions(option))
+                    .setParameter("emplacement", PilotageSql.EMPLACEMENT_OFFICINE).getSingleResult();
+            return n == null ? 0 : n.intValue();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "pilotage : alerte des produits sous seuil illisible", e);
+            return 0;
+        }
+    }
+
     private static JSONObject alerter(JSONObject tuile, boolean alerte) {
         return alerte ? tuile.put("alerte", true) : tuile;
     }

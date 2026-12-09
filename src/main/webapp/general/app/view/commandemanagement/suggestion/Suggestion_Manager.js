@@ -20,7 +20,8 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
     extend: 'Ext.grid.Panel',
     xtype: 'i_sugg_manager',
     id: 'i_sugg_managerID',
-    requires: ['testextjs.view.commandemanagement.order.EnvoiPharmaMl'],
+    requires: ['testextjs.view.commandemanagement.order.EnvoiPharmaMl',
+        'testextjs.view.commandemanagement.suggestion.SousSeuilFenetre'],
     frame: true,
     animCollapse: false,
     title: 'Liste Suggestion',
@@ -580,6 +581,14 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     tooltip: 'Rechercher un produit (tous statuts) et voir pourquoi il n\'est pas suggéré en suggestion auto',
                     scope: this,
                     handler: this.onDiagnosticClick
+                },
+                {
+                    /* 09/12 : produits sous leur seuil absents de toute suggestion et de toute commande en cours */
+                    text: 'Sous seuil, à décider',
+                    itemId: 'btnSousSeuil',
+                    tooltip: 'Produits sous leur seuil qui ne sont dans aucune suggestion ni commande en cours (retirés, suggestion ou commande supprimée, en rupture) : les remettre en suggestion, les reporter ou ne plus les suggérer',
+                    scope: this,
+                    handler: this.onSousSeuilClick
                 }
                     ]
                 }],
@@ -602,6 +611,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         });
 
         this.callParent();
+        /* 09/12 : le compteur « Sous seuil, à décider » suit l'écran (ouverture, puis chaque rechargement de la liste) */
+        this.on('afterrender', this.majSousSeuil, this);
+        this.getStore().on('load', this.majSousSeuil, this, {buffer: 800});
 
         // Tout cocher / decocher en cliquant sur l'entete de la colonne a cocher (page courante)
         this.on('headerclick', function (ct, column) {
@@ -1212,6 +1224,45 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
         }).show();
     },
 
+    /* 09/12 : compteur du bouton « Sous seuil, à décider » (produits vendus depuis 30 jours ; le total en infobulle) */
+    majSousSeuil: function () {
+        var me = this, b = me.down('#btnSousSeuil');
+        if (!b) {
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v1/sous-seuil/compteur',
+            timeout: 120000,
+            success: function (reponse) {
+                var r = Ext.decode(reponse.responseText, true) || {};
+                if (b.isDestroyed || !r.success) {
+                    return;
+                }
+                b.sousSeuil = r;
+                b.setText('Sous seuil, à décider' + (r.vendus30 ? ' (' + r.vendus30 + ')' : ''));
+                b[r.vendus30 ? 'addCls' : 'removeCls']('ss-ouvrir-alerte');
+                b.setTooltip(r.vendus30 + ' produit(s) vendu(s) depuis 30 jours sont sous leur seuil et dans aucune suggestion ni commande en cours (' + r.total + ' en tout). Cliquer pour décider.');
+            }
+        });
+    },
+
+    onSousSeuilClick: function () {
+        var me = this;
+        Ext.create('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
+            apresAction: function (action) {
+                if (action === 'remettre') {
+                    me.getStore().reload();
+                }
+            },
+            listeners: {
+                destroy: function () {
+                    me.majSousSeuil();
+                }
+            }
+        }).show();
+    },
+
     // Diagnostic : pourquoi un produit (tous statuts confondus) n'est-il pas suggéré en suggestion auto ?
     onDiagnosticClick: function () {
         // produits cochés, conservés à travers les recherches ET les pages (même pattern que suggCheckedIds)
@@ -1268,6 +1319,8 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                 Ext.Ajax.request({
                     url: '../api/v1/suggestion/diagnostic/creer',
                     method: 'POST',
+                    /* 09/12 : sans délai, l'écran annonçait un échec au bout de 30 s alors que le serveur continuait */
+                    timeout: 2400000,
                     jsonData: ids,
                     success: function (response) {
                         const result = Ext.decode(response.responseText, true) || {};
