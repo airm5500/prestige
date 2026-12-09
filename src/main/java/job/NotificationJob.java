@@ -25,7 +25,17 @@ import util.Constant;
  */
 @Singleton
 @Startup
+/*
+ * Suite du defaut F des postes de capitale (09/12, point 9 de Codex) : le @Timeout tournait dans une transaction du
+ * conteneur (envoi en echec, base coupee : rejoue une fois puis abandonne) et la creation au demarrage lisait la base
+ * dans la transaction du demarrage, qui annule le minuteur cree si elle finit en echec. Le bean gere ses transactions :
+ * chaque service ouvre la sienne. Voir MinuteursProgrammesApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class NotificationJob {
+
+    private static final java.util.logging.Logger LOG = java.util.logging.Logger
+            .getLogger(NotificationJob.class.getName());
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
@@ -89,11 +99,20 @@ public class NotificationJob {
 
     @Timeout
     public void timeout(Timer timer) {
-        if (!appConfig.isServerMode()) {
-            return;
-        }
-        if ("recapActivity".equals(timer.getInfo())) {
-            notificationService.sendPointActivite(new ActiviteParam(LocalDate.now().toString(), Canal.SMS));
+        try {
+            if (!appConfig.isServerMode()) {
+                return;
+            }
+            if ("recapActivity".equals(timer.getInfo())) {
+                notificationService.sendPointActivite(new ActiviteParam(LocalDate.now().toString(), Canal.SMS));
+            }
+        } catch (Exception e) {
+            if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+                LOG.log(java.util.logging.Level.WARNING, "recapitulatif d''activite : base injoignable ({0})",
+                        e.getClass().getSimpleName());
+            } else {
+                LOG.log(java.util.logging.Level.SEVERE, "recapitulatif d'activite", e);
+            }
         }
     }
 }
