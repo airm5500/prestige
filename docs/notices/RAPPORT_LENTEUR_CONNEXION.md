@@ -1311,3 +1311,9 @@ courbe de connexion 12/12 ; impression 10/11 (ordre `tva`/`emplacements` sur le 
 sans nouvelle lecture) : prouvé par le test (cas 5b) et corrigé. Préexistants, non corrigés ici : une réponse tardive
 de la courbe peut écraser N−1 ou « Actualiser » ; menu au-delà de 5 s : deux constructions, donc une lecture en
 double ; une réponse d'avance non reprise reste en mémoire jusqu'à la fermeture de l'écran.
+
+## 09/12 soir : moaye (vente) et capitale (caisse1)
+
+Rapport complet : [RAPPORT_LENTEUR_MOAYE_CAPITALE_0912.md](RAPPORT_LENTEUR_MOAYE_CAPITALE_0912.md).
+- Moaye : aucune requête de plus de 5 s après 13:13 ; 5 fils HTTP (script de configuration jamais passé), pool non réglé, machine éteinte six fois dans la journée, MariaDB ouverte sur internet.
+- Capitale : aucune lenteur côté serveur le 09/12 ; le 08/12, 256 appels d'interactions de 6,2 s sur caisse1 (V8.3.7 non livré) ; le nom réseau de caisse1 est « SERVEUR ».
