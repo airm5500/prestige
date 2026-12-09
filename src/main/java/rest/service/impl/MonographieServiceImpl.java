@@ -143,8 +143,8 @@ public class MonographieServiceImpl implements MonographieService {
         if (ids.size() < 2) {
             return r.put("alertes", new JSONArray());
         }
-        return r.put("alertes",
-                interactionsLocales(ids.size() > MAX_INTERACTIONS ? ids.subList(0, MAX_INTERACTIONS) : ids));
+        // contre-verification du 09/12 : plus de plafond (herite de l'appel au site), toutes les lignes comptent
+        return r.put("alertes", interactionsLocales(ids));
     }
 
     /**

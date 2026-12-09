@@ -456,6 +456,70 @@ class InteractionsServiceBaseTest {
                 lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F2", "ZZAUDIT-F3", "ZZAUDIT-F4")));
     }
 
+    /** Contre-verification du 09/12, point 3 : le pharmacien desactive le couple pendant que Mayite le relit. */
+    @Test
+    void desactivationIntercaleePendantLaMiseAJourRespectee() throws Exception {
+        miseAJour();
+        String gid = BaseJdbc.q(cx, "SELECT lg_INTERACTION_ID FROM t_interaction WHERE str_SOURCE = 'MAYITE'"
+                + " AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit gamma'");
+        InteractionsService officine = new InteractionsService();
+        officine.em = BaseJdbc.em(cx);
+        boolean[] fait = { false };
+        svc.em = BaseJdbc.em(cx, (sql, p) -> {
+            if (!fait[0] && sql.contains("bool_A_RELIRE, str_ORIGINE") && "zzaudit gamma".equals(p.get(2))) {
+                fait[0] = true; // entre la lecture du couple et sa mise a jour par Mayite
+                officine.marquer(gid, "actif", false, USER);
+            }
+        });
+        // la page alpha change la gravite de gamma : Mayite veut mettre le couple a jour
+        textes.put("zzaudit alpha",
+                ALPHA_V1.replace("Prudence avec ZZAUDIT GAMMA", "Association déconseillée avec ZZAUDIT GAMMA"));
+        miseAJour();
+        assertTrue(fait[0], "action intercalee");
+        assertEquals("0|0|2",
+                BaseJdbc.q(cx,
+                        "SELECT CONCAT_WS('|', bool_ACTIF + 0, bool_A_RELIRE + 0, int_GRAVITE)"
+                                + " FROM t_interaction WHERE lg_INTERACTION_ID = '" + gid + "'"),
+                "la decision de l'officine (inactif, relu) n'est pas ecrasee par Mayite");
+    }
+
+    /** Point 5 : un couple cite par deux pages reste actif quand une seule des deux le retire. */
+    @Test
+    void coupleCiteParDeuxPagesResteActif() throws Exception {
+        miseAJour(); // alpha~delta : CI depuis la page alpha, aussi cite par la page delta (surveillance)
+        textes.put("zzaudit alpha", ALPHA_V1.replace("Association contre-indiquée avec ZZAUDIT DELTA. ", ""));
+        miseAJour();
+        assertEquals("1|2|zzaudit delta",
+                BaseJdbc.q(cx, "SELECT CONCAT_WS('|', bool_ACTIF + 0, int_GRAVITE, str_ORIGINE)"
+                        + " FROM t_interaction WHERE str_SOURCE = 'MAYITE' AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit delta'"),
+                "la page delta le cite encore : actif, gravite de la page delta");
+        // et si delta le retire aussi : desactive
+        textes.put("zzaudit delta", "Aucune interaction connue.");
+        miseAJour();
+        assertEquals("0", BaseJdbc.q(cx, "SELECT bool_ACTIF + 0 FROM t_interaction WHERE str_SOURCE = 'MAYITE'"
+                + " AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit delta'"));
+    }
+
+    /** Point 8 : article lie a une DCI desactivee : la proposition Mayite apparait dans Gestion DCI. */
+    @Test
+    void propositionPourArticleLieAUneDciDesactivee() throws Exception {
+        BaseJdbc.exec(cx, "INSERT INTO t_dci (lg_DCI_ID, str_NAME, str_STATUT, dt_CREATED) VALUES ('ZZAUDIT-D9',"
+                + " 'ZZAUDIT ANCIENNE', 'disable', NOW())");
+        BaseJdbc.exec(cx,
+                "INSERT INTO t_famille_dci (lg_FAMILLE_DCI_ID, lg_FAMILLE_ID, lg_DCI_ID, str_STATUT, dt_CREATED)"
+                        + " VALUES ('ZZAUDIT-F7-L', 'ZZAUDIT-F7', 'ZZAUDIT-D9', 'enable', NOW())");
+        MiseAJourMayite.Bilan b = miseAJour();
+        assertEquals(2, b.propositions, "F6 et F7 (DCI desactivee = sans DCI)");
+        List<String> p = new ArrayList<>();
+        for (String[] x : svc.propositionsDci()) {
+            if (x[1].startsWith("ZZAUDIT")) {
+                p.add(x[0]);
+            }
+        }
+        assertEquals(Arrays.asList("ZZA7", "ZZA6"), p, "les deux propositions sont visibles dans Gestion DCI");
+        assertTrue(svc.etat().getInt("propositionsDci") >= 2);
+    }
+
     @Test
     void menuSaisieImportEtVente() throws Exception {
         String avant = compte();

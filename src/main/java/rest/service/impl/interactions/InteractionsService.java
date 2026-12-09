@@ -166,24 +166,32 @@ public class InteractionsService {
             if (!aRelire) {
                 n[2]++;
             } else if (memePage && (g != t.gravite || !actif || !extrait.equals(s(x[5])))) {
-                maj(id, t.gravite, extrait, ref, maintenant);
-                n[1]++;
-            } else if (!memePage && t.gravite > g) {
-                maj(id, t.gravite, extrait, s(null), maintenant);
-                n[1]++;
+                n[maj(id, t.gravite, extrait, ref, null, maintenant) == 1 ? 1 : 2]++;
+            } else if (!memePage && (!actif || t.gravite > g)) {
+                // couple retire par sa page d'origine mais encore cite ici : cette page le reprend (contre-verification
+                // du 09/12, point 5)
+                n[maj(id, actif ? Math.max(g, t.gravite) : t.gravite, extrait, actif ? "" : ref, actif ? null : cleDci,
+                        maintenant) == 1 ? 1 : 2]++;
             } else {
                 n[2]++;
             }
         }
-        for (Object o : em
-                .createNativeQuery("SELECT lg_INTERACTION_ID FROM t_interaction WHERE str_SOURCE = 'MAYITE'"
-                        + " AND str_ORIGINE = ?1 AND bool_ACTIF = 1 AND bool_A_RELIRE = 1")
+        for (Object[] o : (List<Object[]>) em
+                .createNativeQuery("SELECT lg_INTERACTION_ID, str_CLE_A, str_CLE_B FROM t_interaction"
+                        + " WHERE str_SOURCE = 'MAYITE' AND str_ORIGINE = ?1 AND bool_ACTIF = 1 AND bool_A_RELIRE = 1")
                 .setParameter(1, cleDci).getResultList()) {
-            if (!vus.contains(s(o))) {
-                em.createNativeQuery(
-                        "UPDATE t_interaction SET bool_ACTIF = 0, dt_UPDATED = ?2" + " WHERE lg_INTERACTION_ID = ?1")
-                        .setParameter(1, s(o)).setParameter(2, maintenant).executeUpdate();
-                n[1]++;
+            if (!vus.contains(s(o[0]))) {
+                // bool_A_RELIRE = 1 dans la condition : une decision de l'officine prise entre la lecture et
+                // l'ecriture n'est pas ecrasee (point 3)
+                if (em.createNativeQuery("UPDATE t_interaction SET bool_ACTIF = 0, dt_UPDATED = ?2"
+                        + " WHERE lg_INTERACTION_ID = ?1 AND bool_A_RELIRE = 1").setParameter(1, s(o[0]))
+                        .setParameter(2, maintenant).executeUpdate() == 1) {
+                    n[1]++;
+                }
+                // l'autre membre a peut-etre sa propre page qui cite encore le couple : elle sera relue (point 5)
+                String autre = cleDci.equals(s(o[1])) ? s(o[2]) : s(o[1]);
+                em.createNativeQuery("UPDATE t_interaction SET str_EMPREINTE = NULL WHERE str_SOURCE = 'MAYITE'"
+                        + " AND str_ORIGINE = ?1").setParameter(1, autre).executeUpdate();
             }
         }
         em.createNativeQuery(
@@ -192,12 +200,14 @@ public class InteractionsService {
         return n;
     }
 
-    private void maj(String id, int gravite, String extrait, String ref, Date d) {
-        em.createNativeQuery("UPDATE t_interaction SET int_GRAVITE = ?2, str_NIVEAU = ?3, str_ANALYSE = ?4,"
+    /** Mise a jour d'un couple encore « a relire » (sinon rien : 0) ; origine non nulle : la page qui le reprend. */
+    private int maj(String id, int gravite, String extrait, String ref, String origine, Date d) {
+        return em.createNativeQuery("UPDATE t_interaction SET int_GRAVITE = ?2, str_NIVEAU = ?3, str_ANALYSE = ?4,"
                 + " str_EXTRAIT = ?4, bool_ACTIF = 1, str_REF_SOURCE = COALESCE(NULLIF(?5, ''), str_REF_SOURCE),"
-                + " dt_SOURCE = ?6, dt_UPDATED = ?6 WHERE lg_INTERACTION_ID = ?1").setParameter(1, id)
-                .setParameter(2, gravite).setParameter(3, InteractionsLocales.niveau(gravite)).setParameter(4, extrait)
-                .setParameter(5, ref).setParameter(6, d).executeUpdate();
+                + " str_ORIGINE = COALESCE(NULLIF(?7, ''), str_ORIGINE), dt_SOURCE = ?6, dt_UPDATED = ?6"
+                + " WHERE lg_INTERACTION_ID = ?1 AND bool_A_RELIRE = 1").setParameter(1, id).setParameter(2, gravite)
+                .setParameter(3, InteractionsLocales.niveau(gravite)).setParameter(4, extrait).setParameter(5, ref)
+                .setParameter(6, d).setParameter(7, origine == null ? "" : origine).executeUpdate();
     }
 
     public void proposer(String familleId, String nomDci, String ref, String nomSource) {
@@ -416,8 +426,10 @@ public class InteractionsService {
                         + " COALESCE(SUM(bool_ACTIF = 1 AND bool_A_RELIRE = 1), 0) FROM t_interaction")
                 .getSingleResult();
         Object p = em.createNativeQuery("SELECT COUNT(*) FROM t_interaction_proposition_dci p"
-                + " WHERE NOT EXISTS (SELECT 1 FROM t_famille_dci fd WHERE fd.lg_FAMILLE_ID = p.lg_FAMILLE_ID"
-                + " AND (fd.str_STATUT IS NULL OR fd.str_STATUT = 'enable'))").getSingleResult();
+                + " WHERE NOT EXISTS (SELECT 1 FROM t_famille_dci fd"
+                + " JOIN t_dci d ON d.lg_DCI_ID = fd.lg_DCI_ID AND (d.str_STATUT IS NULL OR d.str_STATUT = 'enable')"
+                + " WHERE fd.lg_FAMILLE_ID = p.lg_FAMILLE_ID AND (fd.str_STATUT IS NULL OR fd.str_STATUT = 'enable'))")
+                .getSingleResult();
         return new JSONObject().put("success", true).put("total", ((Number) l[0]).intValue())
                 .put("actifs", ((Number) l[1]).intValue()).put("aRelire", ((Number) l[2]).intValue())
                 .put("propositionsDci", ((Number) p).intValue())
@@ -510,6 +522,7 @@ public class InteractionsService {
         for (Object[] l : (List<Object[]>) em.createNativeQuery("SELECT f.int_CIP, f.str_NAME, p.str_NOM_DCI"
                 + " FROM t_interaction_proposition_dci p JOIN t_famille f ON f.lg_FAMILLE_ID = p.lg_FAMILLE_ID"
                 + " WHERE f.str_STATUT = 'enable' AND NOT EXISTS (SELECT 1 FROM t_famille_dci fd"
+                + " JOIN t_dci d ON d.lg_DCI_ID = fd.lg_DCI_ID AND (d.str_STATUT IS NULL OR d.str_STATUT = 'enable')"
                 + " WHERE fd.lg_FAMILLE_ID = p.lg_FAMILLE_ID AND (fd.str_STATUT IS NULL OR fd.str_STATUT = 'enable'))"
                 + " ORDER BY f.str_NAME").getResultList()) {
             r.add(new String[] { s(l[0]), s(l[1]), s(l[2]) });

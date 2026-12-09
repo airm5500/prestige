@@ -60,16 +60,22 @@ final class BaseJdbc {
     }
 
     static EntityManager em(Connection cx) {
+        return em(cx, null);
+    }
+
+    /** apres : appele apres chaque lecture (requete, parametres), pour intercaler une action concurrente. */
+    static EntityManager em(Connection cx, java.util.function.BiConsumer<String, Map<Integer, Object>> apres) {
         return (EntityManager) Proxy.newProxyInstance(BaseJdbc.class.getClassLoader(),
                 new Class<?>[] { EntityManager.class }, (o, m, a) -> {
                     if ("createNativeQuery".equals(m.getName()) && a.length == 1) {
-                        return requete(cx, (String) a[0]);
+                        return requete(cx, (String) a[0], apres);
                     }
                     throw new UnsupportedOperationException(m.getName());
                 });
     }
 
-    private static Query requete(Connection cx, String sql) {
+    private static Query requete(Connection cx, String sql,
+            java.util.function.BiConsumer<String, Map<Integer, Object>> apres) {
         Map<Integer, Object> p = new HashMap<>();
         int[] borne = { 0, -1 };
         return (Query) Proxy.newProxyInstance(BaseJdbc.class.getClassLoader(), new Class<?>[] { Query.class },
@@ -89,7 +95,11 @@ final class BaseJdbc {
                             return ps.executeUpdate();
                         }
                     case "getResultList":
-                        return lire(cx, sql, p, borne);
+                        List<Object> l = lire(cx, sql, p, borne);
+                        if (apres != null) {
+                            apres.accept(sql, p);
+                        }
+                        return l;
                     case "getSingleResult":
                         List<Object> r = lire(cx, sql, p, borne);
                         return r.isEmpty() ? null : r.get(0);

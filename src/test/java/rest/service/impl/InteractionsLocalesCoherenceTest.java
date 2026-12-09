@@ -246,8 +246,8 @@ class InteractionsLocalesCoherenceTest {
             }
             assertTrue(r.getBoolean("active"), "vente " + v + " : active meme si les monographies sont coupees");
             List<String> distincts = new ArrayList<>(new LinkedHashSet<>(b.lignes));
-            if (distincts.size() > MonographieServiceImpl.MAX_INTERACTIONS) {
-                distincts = distincts.subList(0, MonographieServiceImpl.MAX_INTERACTIONS);
+            // contre-verification du 09/12 (point 1) : plus de plafond a 30 articles, toutes les lignes comptent
+            if (distincts.size() > 30) {
                 plusDe30++;
             }
             List<JSONObject> attendu = attendu(distincts, b, substancesArticle);
