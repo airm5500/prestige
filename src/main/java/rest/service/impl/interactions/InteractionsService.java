@@ -390,16 +390,19 @@ public class InteractionsService {
         return new JSONObject().put("success", true).put("id", id);
     }
 
-    /** Relu (n'est plus « a relire ») ou actif / inactif. */
+    /** Relu (n'est plus « a relire ») ou actif / inactif (vaut relecture). */
     public JSONObject marquer(String id, String quoi, boolean valeur, String userId) {
         String col = "relu".equals(quoi) ? "bool_A_RELIRE" : "actif".equals(quoi) ? "bool_ACTIF" : null;
         if (col == null) {
             return refus("Demande inconnue.");
         }
         int v = "relu".equals(quoi) ? (valeur ? 0 : 1) : (valeur ? 1 : 0);
+        // Activer ou desactiver est une decision de l'officine : le couple est alors relu, une mise a jour Mayite ne
+        // le reactivera ni ne le modifiera plus.
+        String relu = "bool_ACTIF".equals(col) ? ", bool_A_RELIRE = 0" : "";
         int n = em
-                .createNativeQuery("UPDATE t_interaction SET " + col + " = ?2, lg_USER_ID = ?3, dt_UPDATED = ?4"
-                        + " WHERE lg_INTERACTION_ID = ?1")
+                .createNativeQuery("UPDATE t_interaction SET " + col + " = ?2" + relu + ", lg_USER_ID = ?3,"
+                        + " dt_UPDATED = ?4 WHERE lg_INTERACTION_ID = ?1")
                 .setParameter(1, id).setParameter(2, v).setParameter(3, userId).setParameter(4, new Date())
                 .executeUpdate();
         return n == 0 ? refus("Couple introuvable.") : new JSONObject().put("success", true);
