@@ -1,6 +1,8 @@
 /* PRODUITS SOUS SEUIL NON SUGGERES (09/12, copie clementine), POINTS 3 ET 4.
  *
- * Point 3 : supprimer une suggestion ne laissait aucune trace dans le journal (t_event_log) : sur clementine, les
+ * Point 3 (precise le 09/12 : « l'utilisateur qui supprime un produit d'une suggestion auto ou supprime une
+ * suggestion auto doit etre trace ») : retirer un produit ou supprimer une suggestion ne laissait aucune trace dans
+ * le journal (t_event_log) : sur clementine, les
  * suggestions automatiques du 08/12 ont disparu entre 19:30 et 19:45 sans qu'on puisse dire qui l'a fait. Attendu :
  * une ligne par suggestion supprimee (icone « Supprimer » ou bouton « Supprimer suggestion » sur les coches), avec
  * l'utilisateur, la date, la reference, le grossiste et les produits (CIP, nom, quantite), lue par l'ecran « Fichier
@@ -9,12 +11,12 @@
  * suggestion » (int_ORERSTATUS 1) pour toujours. Attendu : etat recalcule (0/0 : plus rien en cours).
  *
  * Jeu d'essai (retire a la fin) : suggestion S (3 produits, quantites 2, 5, 7) et suggestion T (2 produits, 1 et 4),
- * statut « pending », creees en base comme les cree l'ecran.
+ * statut « auto », creees en base comme les cree la vente.
  * Vrai chemin : « Suggestions » > recherche > « Modifier » > 0 + Entree ; liste > icone « Supprimer » et sa
  * confirmation dans la ligne ; coche + « Supprimer suggestion » et sa question ; « Fichier Journal » > recherche.
  * 1280 x 600.
  * Rapprochement : ligne du journal a l'ecran = base (utilisateur, reference, produits, quantites).
- * Bilan : exactement deux lignes de journal « Suggestions de commande », une ligne retiree, deux suggestions
+ * Bilan : exactement trois lignes de journal « Suggestions de commande » (un retrait, deux suppressions), une ligne retiree, deux suggestions
  * supprimees, etats de fiche recalcules, stocks et autres suggestions inchanges.
  * Lancement : BASE=http://localhost:12080/prestige DB_TEST=clementine_sugg E2E_BASE_LIBRE=1 node src/test/e2e/reappro/test-suppression-suggestion-trace-0912.js
  */
@@ -48,12 +50,14 @@ function nettoyer() {
 function poser() {
   const g = L[0].grossiste;
   [[S, REF_S, L.slice(0, 3), QTE.slice(0, 3)], [T, REF_T, L.slice(3), QTE.slice(3)]].forEach(([s, ref, lp, qte]) => {
-    exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED, str_ORIGINE) VALUES ('${s}', '${ref}', '${g}', 'pending', NOW(), NOW(), 'AUTO')`);
+    exec(`INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED, str_ORIGINE) VALUES ('${s}', '${ref}', '${g}', 'auto', NOW(), NOW(), 'AUTO')`);
     lp.forEach((x, i) => exec('INSERT INTO t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID, lg_SUGGESTION_ORDER_ID, lg_GROSSISTE_ID, lg_FAMILLE_ID, int_NUMBER, int_PRICE,'
       + ` int_PRICE_DETAIL, int_PAF_DETAIL, dt_CREATED, dt_UPDATED, str_STATUT, b_falg) VALUES ('${s}-L${i}', '${s}', '${g}', '${x.id}', ${qte[i]}, 100, 150, 100, NOW(), NOW(), 'is_Process', 0)`));
   });
 }
 /* ligne de journal attendue : utilisateur, reference, chaque produit avec sa quantite */
+const suppressions = () => journal().filter((l) => /^[^|]*\|[^|]*\|Suppression de la suggestion /.test(l));
+const retraits = () => journal().filter((l) => /^[^|]*\|[^|]*\|Retrait de /.test(l));
 const ligneAttendue = (l, ref, lp, qte) => !!l && l.startsWith(ADMIN[0] + '|') && l.includes(ref)
   && lp.every((x, i) => new RegExp(x.cip + '[^;]*x\\s?' + qte[i] + '\\b').test(l));
 
@@ -94,6 +98,10 @@ const ligneAttendue = (l, ref, lp, qte) => !!l && l.startsWith(ADMIN[0] + '|') &
     await p.waitForTimeout(2000);
     ok('Retrait par 0 + Entrée : la ligne quitte S (2 lignes restent)', lignes(S) === '2' && q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${S}' AND lg_FAMILLE_ID = '${premier}'`) === '0');
     ok('Point 4 : le produit retiré n\'est plus « en suggestion » (0/0)', C.etat(premier) === '0/0', C.etat(premier));
+    const jr = retraits(), lPremier = L.find((x) => x.id === premier);
+    ok('Point 3 : une ligne de journal pour le retrait du produit de la suggestion automatique S (utilisateur, référence, produit et quantité)',
+      jr.length === 1 && jr[0].includes('Retrait de 1 produit de la suggestion ' + REF_S) && jr[0].includes(' par ' + ADMIN[1] + ' ' + ADMIN[2])
+      && ligneAttendue(jr[0], REF_S, [lPremier], [QTE[L.indexOf(lPremier)]]), jr.join(' || '));
 
     /* ----- suppression de S : icone « Supprimer » et confirmation dans la ligne ----- */
     await C.ouvrirSuggestions(p);
@@ -112,7 +120,7 @@ const ligneAttendue = (l, ref, lp, qte) => !!l && l.startsWith(ADMIN[0] + '|') &
     const restantsS = L.slice(0, 3).filter((x) => x.id !== premier);
     ok('Suppression de S : suggestion et lignes supprimées', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${S}'`) === '0' && lignes(S) === '0');
     ok('Point 4 : les produits de S ne sont plus « en suggestion » (0/0)', restantsS.every((x) => C.etat(x.id) === '0/0'), restantsS.map((x) => C.etat(x.id)).join(' '));
-    const j1 = journal();
+    const j1 = suppressions();
     const qteRestantsS = restantsS.map((x) => QTE[L.indexOf(x)]);
     ok('Point 3 : une ligne de journal pour la suppression de S (utilisateur, référence, produits et quantités)', j1.length === 1 && ligneAttendue(j1[0], REF_S, restantsS, qteRestantsS), j1.join(' || '));
 
@@ -130,7 +138,7 @@ const ligneAttendue = (l, ref, lp, qte) => !!l && l.startsWith(ADMIN[0] + '|') &
     await p.evaluate(() => { const x = Ext.Msg.down('button[itemId=ok]'); if (x) { x.btnEl.dom.click(); } });
     ok('Suppression de T par les coches : suggestion supprimée', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${T}'`) === '0');
     ok('Point 4 : les produits de T ne sont plus « en suggestion » (0/0)', L.slice(3).every((x) => C.etat(x.id) === '0/0'), L.slice(3).map((x) => C.etat(x.id)).join(' '));
-    const j2 = journal();
+    const j2 = suppressions();
     ok('Point 3 : une ligne de journal pour la suppression de T', j2.length === 2 && ligneAttendue(j2[1], REF_T, L.slice(3), QTE.slice(3)), j2.join(' || '));
 
     /* ----- rapprochement : « Fichier Journal » ----- */
@@ -148,9 +156,12 @@ const ligneAttendue = (l, ref, lp, qte) => !!l && l.startsWith(ADMIN[0] + '|') &
       return p.evaluate(() => Ext.getCmp('logfileGrid').getStore().getRange().map((r) => ({ action: r.get('typeLog'), qui: r.get('userFullName'), texte: r.get('strDESCRIPTION') })));
     };
     const e1 = await lireJournal(REF_S), e2 = await lireJournal(REF_T);
-    const affiche = (e, l) => e.length === 1 && /Suggestion/i.test(e[0].action) && e[0].qui.includes(ADMIN[1]) && l.split('|').slice(2).join('|') === e[0].texte;
-    ok('Rapprochement « Fichier Journal » = base : une ligne pour S, même texte, utilisateur, action « Suggestions »', !!j2[0] && affiche(e1, j2[0]), JSON.stringify({ ecran: e1, base: j2[0] }));
-    ok('Rapprochement « Fichier Journal » = base : une ligne pour T', !!j2[1] && affiche(e2, j2[1]), JSON.stringify({ ecran: e2, base: j2[1] }));
+    /* chaque ligne de base de la suggestion a sa ligne a l'ecran (meme texte, utilisateur, action), ni plus ni moins */
+    const affiche = (e, base) => e.length === base.length && base.every((l) => e.some((x) => /Suggestion/i.test(x.action)
+      && x.qui.includes(ADMIN[1]) && l.split('|').slice(2).join('|') === x.texte));
+    const baseS = journal().filter((l) => l.includes(REF_S)), baseT = journal().filter((l) => l.includes(REF_T));
+    ok('Rapprochement « Fichier Journal » = base pour S : retrait du produit et suppression, même texte, utilisateur, action « Suggestions »', baseS.length === 2 && affiche(e1, baseS), JSON.stringify({ ecran: e1, base: baseS }));
+    ok('Rapprochement « Fichier Journal » = base pour T : suppression', baseT.length === 1 && affiche(e2, baseT), JSON.stringify({ ecran: e2, base: baseT }));
 
     /* ----- bilan ----- */
     ok('Bilan : une ligne retirée tracée (« Produits retirés »), stocks et autres suggestions inchangés',

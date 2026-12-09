@@ -78,4 +78,46 @@ class SuppressionSuggestionTraceTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("trace de retrait de produits : 3000 retraits tires au hasard (graine 913), motifs varies")
+    void coherenceRetrait() {
+        Random r = new Random(913);
+        TUser user = new TUser();
+        user.setStrFIRSTNAME("Awa");
+        user.setStrLASTNAME("Kone");
+        String[] motifs = { "SUPPRESSION_USER", "SUPPRESSION_EQUIVALENCE_DCI", "AUTRE" };
+        for (int cas = 0; cas < 3000; cas++) {
+            int n = cas % 7 == 0 ? 150 + r.nextInt(300) : 1 + r.nextInt(30);
+            List<String> produits = new ArrayList<>();
+            List<String> attendus = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                String cip = String.valueOf(1000000 + r.nextInt(8999999));
+                int qte = r.nextInt(4) == 0 ? 0 : 1 + r.nextInt(500);
+                produits.add(cip + " PRODUIT " + "Y".repeat(r.nextInt(60)) + " x" + qte);
+                attendus.add(cip + "|" + qte);
+            }
+            String motif = motifs[cas % 3];
+            String t = SuggestionImpl.descriptionRetrait("REF" + cas, cas % 4 == 0 ? null : "GROSSISTE", "auto", motif,
+                    user, produits);
+            String msg = "cas " + cas + " : " + t;
+            assertTrue(t.length() <= 1800, msg);
+            assertTrue(t.startsWith(
+                    "Retrait de " + n + (n > 1 ? " produits" : " produit") + " de la suggestion REF" + cas + " ("),
+                    msg);
+            assertTrue(t.contains(cas % 4 == 0 ? "(statut auto" : "(GROSSISTE, statut auto"), msg);
+            assertTrue(t.contains(", motif "
+                    + (cas % 3 == 0 ? "retire par l'utilisateur" : cas % 3 == 1 ? "equivalence DCI" : "AUTRE")
+                    + ") par Awa Kone : "), msg);
+            Matcher m = PRODUIT.matcher(t.substring(t.indexOf(" : ") + 3));
+            int ecrits = 0;
+            while (m.find()) {
+                assertEquals(attendus.get(ecrits), m.group(1) + "|" + m.group(2), msg);
+                ecrits++;
+            }
+            Matcher autres = AUTRES.matcher(t);
+            int reste = autres.find() ? Integer.parseInt(autres.group(1)) : 0;
+            assertEquals(n, ecrits + reste, msg);
+        }
+    }
 }
