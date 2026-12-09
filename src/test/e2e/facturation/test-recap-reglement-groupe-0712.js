@@ -100,6 +100,23 @@ const montants = (a, b, c) => ' ' + fmt(a) + ' ' + fmt(b) + ' ' + fmt(c);
       if (sansModele) { remettre(); }
       if (!present) { continue; }
       const texte = execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', fichier, '-'], { encoding: 'utf8' });
+      /* fusion du 09/12 : « Bodoni MT Black » (police d'Office) manque sur certains postes ; le PDF ne doit dependre d'aucune police du poste */
+      const polices = execFileSync('pdffonts', [fichier], { encoding: 'utf8' }).split(/\r?\n/).slice(2).filter(Boolean)
+        .map((l) => { const x = l.trim().split(/\s+/); return { nom: x[0].replace(/^[A-Z]{6}\+/, ''), integree: x[x.length - 5] === 'yes' }; });
+      /* polices standard du PDF (Courier pour Monospaced...) : toujours disponibles au lecteur, jamais integrees */
+      const standard = (p) => /^(Courier|Helvetica|Times-|Symbol|ZapfDingbats)/.test(p.nom);
+      /*
+       * modele de repli du WAR (REPORTS sans le modele) : il nommait « Bodoni MT Black », police d'Office non livree.
+       * Sur ce poste Bodoni est installee et Jasper ecrivait ces textes en Helvetica ; sur une caisse sans Bodoni, il
+       * refuse le PDF (« Font is not available to the JVM »). Ces textes sortent en Times New Roman gras, livree par le
+       * WAR (DejaVuSerif-Bold), integree au PDF. Le modele de REPORTS est celui de l'officine : hors de ce controle,
+       * comme les factures de groupe qui nomment aussi Bodoni.
+       */
+      if (sansModele) {
+        ok(nom + ' : modèle du WAR, polices du PDF intégrées, titres en DejaVuSerif-Bold livrée dans le WAR',
+          polices.some((p) => p.nom === 'DejaVuSerif-Bold' && p.integree)
+          && polices.every((p) => (p.integree || standard(p)) && !/Bodoni/i.test(p.nom)), polices.map((p) => p.nom + (p.integree ? '' : ' (non intégrée)')).join(', '));
+      }
       const lignesPdf = texte.split(/\r?\n/).map(espaces).filter(Boolean);
       const base = lignes(c);
       const reglees = base.filter((x) => x.reglee), autres = base.filter((x) => !x.reglee);
