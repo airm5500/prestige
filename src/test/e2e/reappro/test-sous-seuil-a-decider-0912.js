@@ -51,7 +51,7 @@ function restaurer(etat) {
   exec("DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "'; DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "';"
     + "DELETE FROM t_order_detail WHERE lg_ORDER_ID = '" + CMD + "'; DELETE FROM t_order WHERE lg_ORDER_ID = '" + CMD + "';");
   if (!ids) { return; }
-  exec('DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (' + ids + ');'
+  exec('DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (' + ids + ") OR (dt_CREATED >= '" + etat.debut + "' AND lg_USER_ID IN (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e'));"
     + ' DELETE FROM t_suggestion_ligne_retiree WHERE lg_FAMILLE_ID IN (' + ids + ") AND dt_RETRAIT >= '" + etat.debut + "';"
     + ' DELETE d FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID'
     + " WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (" + ids + ") AND d.dt_CREATED >= '" + etat.debut + "';"
@@ -98,7 +98,7 @@ function poser() {
       lignes: Array.from(d.querySelectorAll('tr[data-ligne]')).map((tr) => ({ id: tr.getAttribute('data-ligne'), c: Array.from(tr.children).map((td) => td.textContent.trim()) })) }; });
   /* la fenetre se redessine apres chaque lecture : on attend la reponse de la liste, puis le dessin */
   const apres = async (geste) => { const rep = p.waitForResponse((r) => /sous-seuil\/liste/.test(r.url()), { timeout: 120000 }); await geste(); await rep; await p.waitForTimeout(400); return lu(); };
-  const chercher = (cip) => apres(async () => { await p.click(F + ' input[data-recherche]'); await p.keyboard.press('Control+A'); await p.keyboard.type(cip, { delay: 20 }); await p.keyboard.press('Enter'); });
+  const chercher = (cip) => apres(async () => { await p.click(F + ' input[data-recherche]'); await p.keyboard.press('Control+A'); await p.keyboard.press('Delete'); await p.keyboard.type(cip, { delay: 20 }); await p.keyboard.press('Enter'); });
   /* premier clic : le bouton demande, rien ne part ; second clic : l'action */
   const deuxClics = async (action) => { await bouton(action).click(); await p.waitForTimeout(300); const question = (await bouton(action).textContent()).trim(); await p.waitForTimeout(400); const r = await apres(() => bouton(action).click()); return { question, r }; };
   const cocher = (id) => p.locator(F + ' input[data-produit="' + id + '"]').click();
@@ -201,6 +201,40 @@ function poser() {
     ok('Le produit retiré d\'une suggestion revient dans la liste, avec sa raison et sa date', /^Retiré d'une suggestion\s*le \d\d\/\d\d\/\d{4}/.test(raisons['Retiré d\'une suggestion']), raisons['Retiré d\'une suggestion']);
     ok('Le produit d\'une suggestion supprimée en entier revient dans la liste, avec sa raison', /^Suggestion supprimée\s*le \d\d\/\d\d\/\d{4}/.test(raisons['Suggestion supprimée']), raisons['Suggestion supprimée']);
     ok('Le produit d\'une commande non reçue supprimée revient dans la liste, avec sa raison', /^Commande supprimée\s*le \d\d\/\d\d\/\d{4}/.test(raisons['Commande supprimée']), raisons['Commande supprimée']);
+    /* ----- 8. relecture du 09/12 : quatre défauts reproduits avant correction ----- */
+    /* 8a. une requête forgée ne décide pas d'un produit qui n'est pas dans la liste (stock au-dessus du seuil) */
+    const HORS = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable' WHERE f.str_STATUT = 'enable' AND f.bool_SUGGERABLE = 1 AND IFNULL(f.bool_RESERVE, 0) = 0 AND f.int_SEUIL_MIN > 0 AND s.int_NUMBER_AVAILABLE > f.int_SEUIL_MIN + 5 AND f.lg_FAMILLE_ID NOT IN (SELECT lg_FAMILLE_ID FROM t_sous_seuil_report) ORDER BY f.lg_FAMILLE_ID LIMIT 1");
+    const forge = await p.evaluate(async (id) => { const post = (c, corps) => fetch('../api/v1/sous-seuil/' + c, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }).then((x) => x.json());
+      return [await post('ne-plus-suggerer', { ids: [id] }), await post('reporter', { ids: [id], jours: 7 })]; }, HORS);
+    const apresForge = q("SELECT CONCAT(IFNULL(f.bool_SUGGERABLE, 1), (SELECT COUNT(*) FROM t_sous_seuil_report r WHERE r.lg_FAMILLE_ID = f.lg_FAMILLE_ID)) FROM t_famille f WHERE f.lg_FAMILLE_ID = '" + HORS + "'");
+    exec("UPDATE t_famille SET bool_SUGGERABLE = 1 WHERE lg_FAMILLE_ID = '" + HORS + "' AND bool_SUGGERABLE = 0; DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID = '" + HORS + "'");
+    ok('Une requête forgée sur un produit au-dessus de son seuil ne change ni sa fiche ni ses reports', !!HORS && apresForge === '10' && forge.every((x) => x.traites === 0), apresForge + ' ' + JSON.stringify(forge));
+    /* 8b. la liste du diagnostic compare le même stock que la vente : rayon, plus la réserve si le produit y est géré */
+    const diag = await p.evaluate(() => fetch('../api/v1/suggestion/diagnostic?manques=1&start=0&limit=1').then((x) => x.json()));
+    const diagBase = Number(q("SELECT COUNT(*) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable' WHERE f.int_SEUIL_MIN IS NOT NULL AND f.str_STATUT NOT IN ('disable', 'delete')"
+      + " AND s.int_NUMBER_AVAILABLE + IF(f.bool_RESERVE = 1, IFNULL((SELECT SUM(r.int_NUMBER) FROM t_type_stock_famille r WHERE r.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND r.lg_EMPLACEMENT_ID = '1' AND r.lg_TYPE_STOCK_ID = '2' AND r.str_STATUT = 'enable'), 0), 0) " + OP + ' f.int_SEUIL_MIN'
+      + " AND NOT EXISTS (SELECT 1 FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE d.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND d.str_STATUT IN ('auto', 'is_Process') AND so.str_STATUT = 'auto')"));
+    ok('Diagnostic : la liste des produits au seuil suit la règle de la vente (réserve comprise)', diag.total === diagBase, diag.total + ' listé(s) pour ' + diagBase + ' selon la règle');
+    /* 8c. une lecture lente partie avant la dernière recherche ne remplace pas son résultat */
+    await p.route(/sous-seuil\/liste\?.*query=ZZLENT/, async (route) => { await new Promise((f) => setTimeout(f, 2500)); route.continue(); });
+    await p.click(F + ' input[data-recherche]'); await p.keyboard.press('Control+A'); await p.keyboard.type('ZZLENT', { delay: 10 }); await p.keyboard.press('Enter');
+    await p.click(F + ' input[data-recherche]'); await p.keyboard.press('Control+A'); await p.keyboard.type(P[0].cip, { delay: 10 }); await p.keyboard.press('Enter');
+    await p.waitForTimeout(5000);
+    r = await lu();
+    await p.unroute(/sous-seuil\/liste\?.*query=ZZLENT/);
+    ok('Deux recherches de suite : la fenêtre montre la dernière, même si la première répond après', r.lignes.length === 1 && r.lignes[0].id === P[0].id, r.lignes.length + ' ligne(s) ' + r.vide);
+    /* 8d. plus de 200 produits cochés : 200 traités, les autres restent cochés */
+    a = attendu();
+    if (a.total >= 260) {
+      await chercher('');
+      for (let i = 0; i < 5; i++) { await p.locator(F + ' input[data-action="tout"]').click(); if (i < 4) { await apres(() => bouton('suivant').click()); } }
+      const coches = (await lu()).compte;
+      await p.selectOption(F + ' select[data-report]', '7');
+      const reportsAvant = Number(q('SELECT COUNT(*) FROM t_sous_seuil_report'));
+      d = await deuxClics('reporter');
+      ok('250 produits cochés sur cinq pages : 200 sont reportés, les 50 autres restent cochés et le pied le dit', /^250 produit/.test(coches) && /^200 produit\(s\) reporté\(s\) de 7 jours/.test(d.r.message) && /50/.test(d.r.message) && /^50 produit/.test(d.r.compte)
+        && Number(q('SELECT COUNT(*) FROM t_sous_seuil_report')) - reportsAvant === 200, coches + ' / ' + d.r.message + ' / ' + d.r.compte);
+    }
     await p.keyboard.press('Escape');
     ok('Échap ferme la fenêtre', await p.waitForFunction(() => !document.querySelector('.ss-fenetre'), null, { timeout: 5000 }).then(() => true, () => false));
     const fen = await p.evaluate(() => window.e2eFenetres);

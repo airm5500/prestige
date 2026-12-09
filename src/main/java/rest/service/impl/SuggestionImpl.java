@@ -1556,13 +1556,8 @@ public class SuggestionImpl implements SuggestionService {
         // les produits disable/delete sont exclus de la LISTE (on sait exactement pourquoi ils ne sont pas
         // suggérés) ; ils restent trouvables via la recherche manuelle (diagnosticProduit, tous statuts)
         String base = " FROM TFamilleStock s JOIN s.lgFAMILLEID f WHERE s.strSTATUT = ?1"
-                + " AND s.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND f.intSEUILMIN IS NOT NULL"
-                + " AND s.intNUMBERAVAILABLE " + operateurSeuil() + " f.intSEUILMIN"
+                + " AND s.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2 AND f.intSEUILMIN IS NOT NULL" + seuilAtteintJpql()
                 + " AND f.strSTATUT NOT IN (?5, ?6)"
-                // produit gere en reserve et couvert par elle : un reassort, pas un manque (retours du 13/10)
-                + " AND NOT (f.boolRESERVE = TRUE AND s.intNUMBERAVAILABLE + COALESCE((SELECT SUM(r.intNUMBER)"
-                + " FROM TTypeStockFamille r WHERE r.lgFAMILLEID = f AND r.lgEMPLACEMENTID = s.lgEMPLACEMENTID"
-                + " AND r.lgTYPESTOCKID.lgTYPESTOCKID = '2' AND r.strSTATUT = ?1), 0) > f.intSEUILMIN)"
                 + " AND NOT EXISTS (SELECT d FROM TSuggestionOrderDetails d WHERE d.lgFAMILLEID = f"
                 + " AND (d.strSTATUT = ?3 OR d.strSTATUT = ?4) AND d.lgSUGGESTIONORDERID.strSTATUT = ?3)";
         TypedQuery<TFamille> q = getEmg().createQuery("SELECT f" + base + " ORDER BY f.strNAME", TFamille.class);
@@ -1603,8 +1598,7 @@ public class SuggestionImpl implements SuggestionService {
         } else {
             TypedQuery<TFamille> q = getEmg().createQuery("SELECT f FROM TFamilleStock s JOIN s.lgFAMILLEID f"
                     + " WHERE s.strSTATUT = ?1 AND s.lgEMPLACEMENTID.lgEMPLACEMENTID = ?2"
-                    + " AND f.intSEUILMIN IS NOT NULL AND s.intNUMBERAVAILABLE " + operateurSeuil() + " f.intSEUILMIN"
-                    + " AND f.strSTATUT NOT IN (?5, ?6)"
+                    + " AND f.intSEUILMIN IS NOT NULL" + seuilAtteintJpql() + " AND f.strSTATUT NOT IN (?5, ?6)"
                     + " AND NOT EXISTS (SELECT d FROM TSuggestionOrderDetails d WHERE d.lgFAMILLEID = f"
                     + " AND (d.strSTATUT = ?3 OR d.strSTATUT = ?4) AND d.lgSUGGESTIONORDERID.strSTATUT = ?3)"
                     + " ORDER BY f.strNAME", TFamille.class);
@@ -2523,6 +2517,21 @@ public class SuggestionImpl implements SuggestionService {
      * voyait aussi tous les produits au seuil exact (6 334 lignes au lieu de 1 854 sur la base essayee), tous « seuil
      * non atteint ».
      */
+    /**
+     * 09/12 : le stock compare au seuil est celui de la vente, rayon plus reserve si le produit y est gere (retours du
+     * 13/10). Avant, le rayon seul passait le filtre et la reserve n'ecartait que le stock strictement au-dessus du
+     * seuil : un produit au seuil exact, reserve comprise, etait liste alors que la vente ne le suggere pas (option « <
+     * »), ou manquait alors qu'elle le suggere (option « = »). Parametre attendu : ?1 = statut actif.
+     */
+    private String seuilAtteintJpql() {
+        String op = operateurSeuil();
+        return " AND ((f.boolRESERVE = TRUE AND s.intNUMBERAVAILABLE + COALESCE((SELECT SUM(r.intNUMBER)"
+                + " FROM TTypeStockFamille r WHERE r.lgFAMILLEID = f AND r.lgEMPLACEMENTID = s.lgEMPLACEMENTID"
+                + " AND r.lgTYPESTOCKID.lgTYPESTOCKID = '2' AND r.strSTATUT = ?1), 0) " + op + " f.intSEUILMIN)"
+                + " OR ((f.boolRESERVE IS NULL OR f.boolRESERVE = FALSE) AND s.intNUMBERAVAILABLE " + op
+                + " f.intSEUILMIN))";
+    }
+
     private String operateurSeuil() {
         return rest.service.suggestion.SousSeuilADecider.operateur(getOptionSuggestion().getValue());
     }

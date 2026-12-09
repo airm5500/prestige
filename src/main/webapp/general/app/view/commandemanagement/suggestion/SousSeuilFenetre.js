@@ -30,6 +30,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
 
     statics: {
         PAGE: 50,
+        MAX: 200,
         REPORTS: [7, 15, 30, 90],
         MOTIFS: {
             SUPPRESSION_USER: 'Retiré d\'une suggestion',
@@ -65,10 +66,11 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
     },
 
     charger: function () {
-        var me = this, attente = 2, compteur, liste;
+        /* seule la derniere lecture lancee dessine : une reponse en retard ne remplace pas une recherche plus recente */
+        var me = this, attente = 2, compteur, liste, numero = me.lecture = (me.lecture || 0) + 1;
         var fini = function () {
             attente--;
-            if (!attente && !me.isDestroyed) {
+            if (!attente && !me.isDestroyed && numero === me.lecture) {
                 me.compteur = compteur || {};
                 me.donnees = liste || {success: false, msg: 'La liste n\'a pas pu être lue.'};
                 me.dessiner();
@@ -201,8 +203,10 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
     },
 
     agir: function (action) {
-        var me = this, ids = me.ids();
+        /* 200 produits au plus par envoi : les suivants restent coches, rien n'est decoche sans avoir ete traite */
+        var me = this, tous = me.ids(), ids = tous.slice(0, me.self.MAX), reste = tous.length - ids.length;
         var chemin = {remettre: 'remettre', reporter: 'reporter', nePlusSuggerer: 'ne-plus-suggerer'}[action];
+        me.lecture = (me.lecture || 0) + 1;
         me.ecrire('Traitement en cours…');
         Ext.each(me.getEl().dom.querySelectorAll('.vc-pied button'), function (b) {
             b.disabled = true;
@@ -220,11 +224,15 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                 if (!r.success) {
                     me.message = '<span class="vc-erreur">' + Ext.String.htmlEncode(r.msg || 'L\'action n\'a pas pu être faite.') + '</span>';
                 } else {
-                    me.coches = {};
+                    Ext.each(ids, function (id) {
+                        delete me.coches[id];
+                    });
                     me.message = Ext.String.htmlEncode(action === 'remettre'
                             ? r.ajoutes + ' produit(s) remis en suggestion automatique' + me.destinations(r) + (r.refuses ? ' ; ' + r.refuses + ' non repris (grossiste manquant ou seuil plus atteint)' : '') + '.'
                             : action === 'reporter' ? r.traites + ' produit(s) reporté(s) de ' + r.jours + ' jours.'
-                            : r.traites + ' produit(s) ne seront plus suggérés (case « suggérable » de la fiche décochée).');
+                            : r.traites + ' produit(s) ne seront plus suggérés (case « suggérable » de la fiche décochée).')
+                            + (r.ecartes ? ' ' + r.ecartes + ' écarté(s) : sortis de la liste entre-temps.' : '')
+                            + (reste ? ' Les ' + reste + ' autres restent cochés : relancez pour eux.' : '');
                     if (me.apresAction) {
                         me.apresAction(action, r);
                     }

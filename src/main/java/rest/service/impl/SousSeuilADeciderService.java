@@ -182,6 +182,28 @@ public class SousSeuilADeciderService {
         return r;
     }
 
+    /**
+     * 09/12 : une decision ne porte que sur un produit qui est dans la liste au moment ou elle arrive. Un produit
+     * qu'une vente vient de resuggerer, ou un identifiant envoye hors de l'ecran, est ecarte : sa fiche, ses reports et
+     * ses suggestions ne changent pas.
+     */
+    private List<String> encoreDansLaListe(List<String> ids, TUser user) {
+        @SuppressWarnings("unchecked")
+        List<String> r = em
+                .createNativeQuery("SELECT f.lg_FAMILLE_ID" + SousSeuilADecider.DE + " WHERE"
+                        + SousSeuilADecider.conditions(option()) + " AND f.lg_FAMILLE_ID IN (:ids)")
+                .setParameter("emplacement", user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).setParameter("ids", ids)
+                .getResultList();
+        List<String> garde = new ArrayList<>(ids);
+        garde.retainAll(r);
+        return garde;
+    }
+
+    private static JSONObject rien(int ecartes) {
+        return new JSONObject().put("success", true).put("traites", 0).put("ajoutes", 0).put("refuses", 0)
+                .put("ecartes", ecartes).put("destinations", new JSONArray());
+    }
+
     private int enSuggestionAuto(List<String> ids) {
         return entier(em
                 .createNativeQuery("SELECT COUNT(DISTINCT d.lg_FAMILLE_ID) FROM t_suggestion_order_details d"
@@ -195,9 +217,14 @@ public class SousSeuilADeciderService {
      * produit bloque (sans grossiste, seuil plus atteint) n'est pas ajoute : il est compte dans « refuses ».
      */
     public JSONObject remettre(List<String> famillesIds, TUser user) {
-        List<String> ids = bornes(famillesIds);
-        if (ids.isEmpty()) {
+        List<String> soumis = bornes(famillesIds);
+        if (soumis.isEmpty()) {
             return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
+        }
+        List<String> ids = encoreDansLaListe(soumis, user);
+        int ecartes = soumis.size() - ids.size();
+        if (ids.isEmpty()) {
+            return rien(ecartes);
         }
         int avant = enSuggestionAuto(ids);
         @SuppressWarnings("unchecked")
@@ -234,14 +261,19 @@ public class SousSeuilADeciderService {
                     .put("nouvelle", !suggestionsAvant.contains(t.get("id", String.class))));
         }
         return new JSONObject().put("success", true).put("traites", ids.size()).put("ajoutes", ajoutes)
-                .put("refuses", ids.size() - ajoutes).put("destinations", destinations);
+                .put("refuses", ids.size() - ajoutes).put("ecartes", ecartes).put("destinations", destinations);
     }
 
     /** Sort les produits de la liste pendant {@code jours} jours. */
     public JSONObject reporter(List<String> famillesIds, int jours, TUser user) {
-        List<String> ids = bornes(famillesIds);
-        if (ids.isEmpty()) {
+        List<String> soumis = bornes(famillesIds);
+        if (soumis.isEmpty()) {
             return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
+        }
+        List<String> ids = encoreDansLaListe(soumis, user);
+        int ecartes = soumis.size() - ids.size();
+        if (ids.isEmpty()) {
+            return rien(ecartes);
         }
         if (jours < 1 || jours > JOURS_REPORT_MAX) {
             return new JSONObject().put("success", false).put("msg",
@@ -256,14 +288,19 @@ public class SousSeuilADeciderService {
                     .setParameter("jours", jours).setParameter("user", user.getLgUSERID()).setParameter("id", id)
                     .executeUpdate() > 0 ? 1 : 0;
         }
-        return new JSONObject().put("success", true).put("traites", n).put("jours", jours);
+        return new JSONObject().put("success", true).put("traites", n).put("jours", jours).put("ecartes", ecartes);
     }
 
     /** Decoche « suggerable » sur la fiche : le produit ne sera plus suggere, ni liste ici. */
     public JSONObject nePlusSuggerer(List<String> famillesIds, TUser user) {
-        List<String> ids = bornes(famillesIds);
-        if (ids.isEmpty()) {
+        List<String> soumis = bornes(famillesIds);
+        if (soumis.isEmpty()) {
             return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
+        }
+        List<String> ids = encoreDansLaListe(soumis, user);
+        int ecartes = soumis.size() - ids.size();
+        if (ids.isEmpty()) {
+            return rien(ecartes);
         }
         /* par l'entite, pas par une requete native : la vente lit la fiche dans le cache partage */
         int n = 0;
@@ -280,6 +317,6 @@ public class SousSeuilADeciderService {
                 .executeUpdate();
         LOG.log(Level.INFO, "Sous seuil a decider : {0} produit(s) marques non suggerables par {1}",
                 new Object[] { n, user.getLgUSERID() });
-        return new JSONObject().put("success", true).put("traites", n);
+        return new JSONObject().put("success", true).put("traites", n).put("ecartes", ecartes);
     }
 }
