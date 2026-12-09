@@ -90,6 +90,18 @@ public final class ConfigPayara {
         if (!poolMaintien) {
             l.add("tcpKeepAlive (garde vivantes les connexions au repos entre la caisse et le serveur)");
         }
+        /*
+         * Journaux des postes de capitale (08/12, H) : la reprise de l'ancien conseil (essais pendant la requete, pool
+         * jete) figeait les caisses 2 a 5 min a chaque coupure ; seul l'onglet Reglages le disait, aucun poste n'etait
+         * prevenu. Meme regle que l'onglet (pool-reprise).
+         */
+        if (poolToutJeter || poolTentatives > 0) {
+            l.add("reprise du pool (" + (poolTentatives > 0
+                    ? poolTentatives + " essai" + (poolTentatives > 1 ? "s" : "") + " toutes les " + poolIntervalle
+                            + " s, jusqu'a " + (poolTentatives * poolIntervalle) + " s de gel par requete"
+                    : "aucun essai") + (poolToutJeter ? ", tout le pool jete sur une connexion morte" : "")
+                    + " ; attendu : aucun essai, pool conserve, comme le defaut de Payara)");
+        }
         return l;
     }
 

@@ -55,6 +55,11 @@ import util.DateCommonUtils;
 public class SupportEventServiceImpl implements SupportEventService {
 
     private static final Logger LOG = Logger.getLogger(SupportEventServiceImpl.class.getName());
+    /**
+     * Journaux des postes de capitale (08/12, G) : sans base, une ligne courte par endroit et par minute au lieu d'une
+     * pile GRAVE a chaque essai ; les autres erreurs gardent leur pile.
+     */
+    private static final JournalBaseInjoignable JOURNAL_BASE = new JournalBaseInjoignable();
 
     private static final String KEY_SUPPORT_STORAGE_DIR = "SUPPORT_STORAGE_DIR";
     private static final String KEY_SUPPORT_EMAIL = "SUPPORT_EMAIL";
@@ -90,7 +95,7 @@ public class SupportEventServiceImpl implements SupportEventService {
             applyAutoTicket(event);
         } catch (Exception e) {
             // la capture d'un evenement ne doit jamais perturber l'application
-            LOG.log(Level.SEVERE, "record", e);
+            JOURNAL_BASE.journaliser(LOG, "record", e);
         }
     }
 
@@ -387,7 +392,8 @@ public class SupportEventServiceImpl implements SupportEventService {
             addOccurrence(event);
             applyAutoTicket(event);
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "recordServerIncident " + code, e);
+            /* retour de Codex (08/12, point 8) : un seul endroit, quel que soit le code (codes horodates) */
+            JOURNAL_BASE.journaliser(LOG, "recordServerIncident", e);
         }
     }
 
@@ -1097,7 +1103,7 @@ public class SupportEventServiceImpl implements SupportEventService {
             TParameters parameter = em.find(TParameters.class, key);
             return parameter != null ? parameter.getStrVALUE() : null;
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "getParameterValue", e);
+            JOURNAL_BASE.journaliser(LOG, "getParameterValue", e);
             return null;
         }
     }

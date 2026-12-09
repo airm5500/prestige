@@ -46,6 +46,14 @@ import util.BoiteNoire;
 @Startup
 @PermitAll
 @javax.ejb.DependsOn({ "FlywayStartupBean" })
+/*
+ * Journaux des postes de capitale (08/12, F) : sans base, un appel en echec marquait la transaction du conteneur pour
+ * annulation ; le battement finissait sur « Client's transaction aborted », Payara le rejouait une fois puis ne le
+ * declenchait plus. Le surveillant restait mort jusqu'au redemarrage. Hors transaction, chaque service ouvre la sienne.
+ * NOT_SUPPORTED (classe et methodes) ne suffisait pas : le battement tournait encore dans une transaction du conteneur
+ * (essai du 08/12, domain10). Le bean gere donc lui-meme ses transactions et n'en ouvre aucune.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class SupportWatchdog {
 
     private static final Logger LOG = Logger.getLogger(SupportWatchdog.class.getName());
@@ -83,13 +91,33 @@ public class SupportWatchdog {
      */
     private volatile BoiteNoire.Instantane avantCrash;
 
+    /**
+     * Journaux des postes de capitale (08/12, F) : CAISSE6 a demarre le 07/12 sans base ; la lecture d'un parametre a
+     * echoue avant que le temoin soit fixe, et le surveillant est reste muet toute la journee (aucun battement, temoin
+     * jamais efface a l'arret), d'ou un faux « arret brutal ~2002 min » le 08/12. Tant que le demarrage n'a pas abouti,
+     * chaque battement le refait ; l'indisponibilite se compte jusqu'au premier essai, pas jusqu'au retour de la base.
+     */
+    private volatile boolean demarre;
+    private volatile LocalDateTime premierEssai;
+    private volatile int echecsDemarrage;
+    private static final rest.service.impl.JournalBaseInjoignable JOURNAL_BASE = new rest.service.impl.JournalBaseInjoignable();
+
+    /** Vrai quand le demarrage du surveillant a abouti (ou qu'il est desactive). */
+    boolean estDemarre() {
+        return demarre;
+    }
+
     @PostConstruct
     public void demarrage() {
+        if (premierEssai == null) {
+            premierEssai = LocalDateTime.now();
+        }
         try {
             enabled = !"0"
                     .equals(StringUtils.trimToEmpty(supportEventService.getParameter("SUPPORT_WATCHDOG_ENABLED")));
             if (!enabled) {
                 LOG.info("Watchdog serveur desactive (SUPPORT_WATCHDOG_ENABLED=0)");
+                demarre = true;
                 return;
             }
             serverLogDir = StringUtils.trimToEmpty(supportEventService.getParameter("SUPPORT_SERVER_LOG_PATH"));
@@ -97,7 +125,9 @@ public class SupportWatchdog {
             heartbeatFile = storageBase.resolve("watchdog")
                     .resolve(nomTemoin(System.getProperty("com.sun.aas.instanceRoot")));
             LocalDateTime now = LocalDateTime.now();
-            enregistrerSession();
+            if (vieId < 0) {
+                enregistrerSession();
+            }
             Object[] precedente = precedenteEnCours();
             if (Files.isRegularFile(heartbeatFile) && redeploiement(demarrageJvm(), dateDeModification(null))) {
                 // Rapport du 26/10, § 21, S7 : la JVM tournait deja au dernier battement, seule l'application a ete
@@ -115,7 +145,7 @@ public class SupportWatchdog {
                 // de reecrire le temoin : c'est le dernier etat connu du serveur, il serait perdu sinon.
                 BoiteNoire.Instantane dernier = lireBattement(now);
                 avantCrash = dernier;
-                long downMin = Math.max(0, ChronoUnit.MINUTES.between(dernier.horodatage, now));
+                long downMin = Math.max(0, ChronoUnit.MINUTES.between(dernier.horodatage, premierEssai));
                 rest.service.impl.serveur.CauseArret.Diagnostic d = diagnostiquer(dernier);
                 derniereCause = d;
                 String message = "Arret brutal du serveur : " + d.code.libelle + " - indisponibilite ~" + downMin
@@ -141,8 +171,19 @@ public class SupportWatchdog {
                 }
             }
             ecrireBattement(now);
+            demarre = true;
+            if (now.isAfter(premierEssai.plusMinutes(1))) {
+                LOG.info("Watchdog : demarrage abouti au retour de la base (premier essai " + premierEssai + ")");
+            }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "watchdog demarrage", e);
+            /* la pile une fois ; ensuite, une ligne toutes les 30 min tant que la base manque (pas d'inondation) */
+            int n = ++echecsDemarrage;
+            if (n == 1) {
+                JOURNAL_BASE.journaliser(LOG, "watchdog demarrage", e);
+                LOG.warning("Watchdog : demarrage reporte, nouvel essai a chaque battement (2 min)");
+            } else if (n % 15 == 0) {
+                LOG.warning("Watchdog : demarrage toujours en attente (" + n + " essais depuis " + premierEssai + ")");
+            }
         }
     }
 
@@ -164,6 +205,17 @@ public class SupportWatchdog {
     public void battement() {
         if (rest.service.impl.serveur.PostesReglages.aRelever(posteReleveMs, System.currentTimeMillis())) {
             releverPoste();
+        }
+        if (!demarre) {
+            demarrage();
+            if (!demarre) {
+                /*
+                 * retour de Codex (08/12, point 1) : demarrage pas abouti, le temoin de la session precedente n'est pas
+                 * encore traite ; le reecrire lui donnerait la date de cette JVM, et l'arret brutal passerait pour un
+                 * redeploiement
+                 */
+                return;
+            }
         }
         if (!enabled || heartbeatFile == null) {
             return;
@@ -227,7 +279,12 @@ public class SupportWatchdog {
     public void arret() {
         // Arret propre : on supprime le temoin pour ne PAS declencher de fausse alerte au prochain demarrage.
         try {
-            if (heartbeatFile != null) {
+            /*
+             * retour de Codex (08/12, 2e relecture, point 2) : demarrage pas abouti (base absente), le temoin est
+             * encore celui de la session tombee ; l'effacer ferait prendre ce crash pour un arret propre au demarrage
+             * suivant
+             */
+            if (heartbeatFile != null && demarre) {
                 Files.deleteIfExists(heartbeatFile);
             }
         } catch (Exception e) {
@@ -323,6 +380,13 @@ public class SupportWatchdog {
                     Runtime.getRuntime().maxMemory() / (1024L * 1024L), String.join(" ",
                             rest.service.impl.serveur.ServeurVieService.optionsUtiles(rt.getInputArguments())));
         } catch (Exception e) {
+            /*
+             * essai du 08/12 (domain10) : base injoignable, le demarrage continuait ; l'arret brutal partait vers une
+             * base absente (perdu) et le temoin etait reecrit. On s'arrete : le battement suivant reessaie.
+             */
+            if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+                throw new IllegalStateException("base injoignable : session du serveur non inscrite", e);
+            }
             LOG.log(Level.WARNING, "historique du serveur non enregistre : {0}", e.getClass().getSimpleName());
         }
     }

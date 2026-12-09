@@ -36,11 +36,21 @@ final class SuiviBlocages {
         final SlowRequestFilter.RequeteEnCours requete;
         /** age de la requete au signal (DEBUT) ou duree totale (FIN), en ms */
         final long dureeMs;
+        /**
+         * DEBUT seulement : photographie de tous les fils a joindre (premier signal de l'incident, puis une fois par
+         * heure) ; sinon une ligne seule.
+         */
+        final boolean photo;
 
         Signal(Nature nature, SlowRequestFilter.RequeteEnCours requete, long dureeMs) {
+            this(nature, requete, dureeMs, false);
+        }
+
+        Signal(Nature nature, SlowRequestFilter.RequeteEnCours requete, long dureeMs, boolean photo) {
             this.nature = nature;
             this.requete = requete;
             this.dureeMs = dureeMs;
+            this.photo = photo;
         }
     }
 
@@ -49,6 +59,14 @@ final class SuiviBlocages {
     /** requetes signalees, encore en cours au dernier passage */
     private final Map<String, SlowRequestFilter.RequeteEnCours> signalees = new LinkedHashMap<>();
     private long dernierRapportMs = Long.MIN_VALUE / 2;
+    /**
+     * Journaux des postes de capitale (08/12, G) : un incident (passages successifs ou une requete depasse le seuil)
+     * n'a qu'une photographie des fils, a son premier signal, puis une par heure s'il dure. CAISSE6 sans base en
+     * ecrivait une toutes les 5 min (80 Ko chacune) pendant 8 h.
+     */
+    static final long RAPPEL_PHOTO_MS = 3_600_000L;
+    private boolean incidentPhotographie;
+    private long dernierePhotoMs = Long.MIN_VALUE / 2;
 
     SuiviBlocages(long seuilMs, long delaiEntreRapportsMs) {
         this.seuilMs = seuilMs;
@@ -73,6 +91,13 @@ final class SuiviBlocages {
             signaux.add(new Signal(Nature.FIN, e.getValue(), maintenant - e.getValue().debutMs));
             return true;
         });
+        boolean bloque = false;
+        for (SlowRequestFilter.RequeteEnCours r : enCours) {
+            bloque |= maintenant - r.debutMs >= seuilMs;
+        }
+        if (!bloque) {
+            incidentPhotographie = false;
+        }
         SlowRequestFilter.RequeteEnCours candidate = null;
         for (SlowRequestFilter.RequeteEnCours r : enCours) {
             if (maintenant - r.debutMs >= seuilMs && !signalees.containsKey(cle(r))
@@ -83,7 +108,12 @@ final class SuiviBlocages {
         if (candidate != null && maintenant - dernierRapportMs >= delaiEntreRapportsMs) {
             dernierRapportMs = maintenant;
             signalees.put(cle(candidate), candidate);
-            signaux.add(new Signal(Nature.DEBUT, candidate, maintenant - candidate.debutMs));
+            boolean photo = !incidentPhotographie || maintenant - dernierePhotoMs >= RAPPEL_PHOTO_MS;
+            if (photo) {
+                incidentPhotographie = true;
+                dernierePhotoMs = maintenant;
+            }
+            signaux.add(new Signal(Nature.DEBUT, candidate, maintenant - candidate.debutMs, photo));
         }
         return signaux;
     }
