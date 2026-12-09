@@ -175,7 +175,8 @@ public class FileFormaManager extends HttpServlet {
                 json.add("success", "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
                         + responseJson.getInt("ligne") + "</span> produits mis à jour" + messageNumerosBl(responseJson)
                         + (responseJson.optBoolean("aucuneCommande", false)
-                                ? "<br>Aucune ligne lue dans ce fichier : aucune commande n'a été créée." : ""));
+                                ? "<br>Aucun produit de ce fichier n'a pu être repris : aucune commande n'a été créée."
+                                : ""));
             }
             json.add("statut", 1);
 

@@ -12,6 +12,8 @@
  *  3. fichier DPCI vide                          : idem ;
  *  4. fichier CIP-QTE de codes tous inconnus     : commande gardee, vide, reconciliation proposee (inchange) ;
  *  5. fichier CIP-QTE de codes connus, qte 1 a 4 : commande gardee avec ses lignes (inchange).
+ *  6. fichier TXT de codes inconnus            : aucune commande (le TXT n'a pas de reconciliation ; avant, une
+ *     commande vide et invisible restait), message « aucune commande n'a été créée » (retour de Codex du 09/12).
  * Bilan avant / apres pour chaque import : commandes, lignes, compteur des commandes (rendu par l'annulation).
  * Ergonomie : le message de fin est entier dans la fenetre de 1280 x 600, son bouton OK visible et cliquable.
  * Tout est retire a la fin (commandes, lignes, traces, fichiers de reconciliation par la route de l'ecran, compteur).
@@ -45,12 +47,15 @@ const INCONNUS = [inconnu(), inconnu(), inconnu(), inconnu()];
 
 const DOSSIER = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-commande-vide-'));
 const fichier = (nom, texte) => { const f = path.join(DOSSIER, nom); fs.writeFileSync(f, texte, 'latin1'); return f; };
+const TAB = String.fromCharCode(9);
+const FIN = String.fromCharCode(13, 10);
 const CAS = [
   { nom: 'fichier CIP-QTE vide', f: fichier('vide.csv', ''), modele: 'MODEL CIP-QTE', garde: false },
   { nom: 'fichier CIP-QTE avec l\'en-tête seul', f: fichier('entete.csv', 'CIP;QTE\r\n'), modele: 'MODEL CIP-QTE', garde: false },
   { nom: 'fichier DPCI vide', f: fichier('dpci-vide.csv', ''), modele: 'DPCI', garde: false },
   { nom: 'fichier CIP-QTE de codes tous inconnus', f: fichier('inconnus.csv', 'CIP;QTE\r\n' + INCONNUS.map((c, i) => c + ';' + (1 + i)).join('\r\n') + '\r\n'), modele: 'MODEL CIP-QTE', garde: true, lignes: 0 },
   { nom: 'fichier CIP-QTE de codes connus, quantités 1 à 4', f: fichier('connus.csv', 'CIP;QTE\r\n' + CONNUS.map((c, i) => c + ';' + (1 + (i % 4))).join('\r\n') + '\r\n'), modele: 'MODEL CIP-QTE', garde: true, lignes: CONNUS.length },
+  { nom: 'fichier TXT de codes inconnus', f: fichier('inconnus.txt', INCONNUS.map((c, i) => [i + 1, c, 100, 1 + i, 0, 150].join(TAB)).join(FIN) + FIN), modele: 'MODEL CIP-QTE', garde: false },
 ];
 const nbCommandes = () => Number(q(`SELECT COUNT(*) FROM t_order WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ID_SA}'`));
 const compteur = () => q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_LAST_ORDER_COMMAND_NUMBER'");
