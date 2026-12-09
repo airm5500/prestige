@@ -18,6 +18,8 @@ const MARQUE = 'E2E-ENC', POSTE = 'E2E-POSTE-ENC', JOUR = '2025-06-11';
 const PIEGE = 'ZZE2E <img src=x onerror=window.e2eInjecte=1> <b>gras</b> fin';
 const SIMPLE = 'ZZE2E ajustement à l\'essai, rayon A & B, 3 > 2';
 const nettoyer = () => q("DELETE FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'");
+/* nom de poste portant du balisage (le nom du poste est saisi librement dans « Ce poste ») */
+const POSTE_PIEGE = 'E2E-ENC <img src=x onerror=window.e2eInjecteP=1> poste';
 const sql = (t) => t.replace(/'/g, "''");
 
 (async () => {
@@ -37,7 +39,8 @@ const sql = (t) => t.replace(/'/g, "''");
     ok('Mise en place : type de journal lu dans les filtres de l\'écran', ordinal !== undefined && ordinal !== null && /^\d+$/.test(String(ordinal)), JSON.stringify(type));
     const ligne = (id, desc) => `('${MARQUE}-${id}', '${JOUR} 10:0${id}:00', '${JOUR} 10:0${id}:00', '${sql(desc)}', '${ENV_E2E.LOGIN}', 'enable', '${ADMIN}', ${ordinal}, '${MARQUE}', '${POSTE}', '10.9.9.8', 'Chrome 120 · Windows')`;
     q("INSERT INTO t_event_log (lg_EVENT_LOG_ID, dt_CREATED, dt_UPDATED, str_DESCRIPTION, str_CREATED_BY, str_STATUT, lg_USER_ID, typeLog, str_TYPE_LOG, remote_host, remote_addr, str_APPLICATION) VALUES "
-      + [ligne(1, PIEGE), ligne(2, SIMPLE)].join(','));
+      + [ligne(1, PIEGE), ligne(2, SIMPLE), ligne(4, 'ZZE2E ligne du poste au nom balisé')].join(','));
+    q("UPDATE t_event_log SET remote_host = '" + sql(POSTE_PIEGE) + "' WHERE lg_EVENT_LOG_ID = '" + MARQUE + "-4'");
     /* le declencheur d'insertion impose dt_CREATED = NOW() : la date d'essai est posee ensuite */
     q("UPDATE t_event_log SET dt_CREATED = dt_UPDATED WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'");
 
@@ -61,8 +64,19 @@ const sql = (t) => t.replace(/'/g, "''");
     ok('Description avec balisage : aucune balise créée dans la ligne, aucun script parti', vu.images === 0 && vu.gras === 0 && vu.injecte === 0, JSON.stringify({ images: vu.images, gras: vu.gras, injecte: vu.injecte }));
     ok('Non-régression : une description ordinaire (accents, « & », « > ») s\'affiche à l\'identique', vu.textes.indexOf(SIMPLE) >= 0, JSON.stringify(vu.textes));
     ok('Rapprochement : texte affiché = texte en base, pour les 2 lignes',
-      q("SELECT GROUP_CONCAT(str_DESCRIPTION ORDER BY lg_EVENT_LOG_ID SEPARATOR '||') FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'") === [PIEGE, SIMPLE].join('||')
-      && vu.textes.slice().sort().join('||') === [PIEGE, SIMPLE].sort().join('||'));
+      q("SELECT GROUP_CONCAT(str_DESCRIPTION ORDER BY lg_EVENT_LOG_ID SEPARATOR '||') FROM t_event_log WHERE lg_EVENT_LOG_ID IN ('" + MARQUE + "-1', '" + MARQUE + "-2')") === [PIEGE, SIMPLE].join('||')
+      && [PIEGE, SIMPLE].every((t) => vu.textes.indexOf(t) >= 0));
+    /* liste des postes : ouverte au clic sur sa fleche, comme l'utilisateur */
+    await p.evaluate(() => { const c = Ext.getCmp('cmbposte'); c.getStore().clearFilter(); c.triggerEl.first().dom.setAttribute('data-e2e', 'fleche'); });
+    await p.evaluate(() => new Promise((r) => Ext.getCmp('cmbposte').getStore().load({ callback: () => r() })));
+    await p.click('[data-e2e=fleche]');
+    await p.waitForFunction(() => { const l = Ext.getCmp('cmbposte').getPicker(); return l && l.isVisible() && l.getEl().dom.querySelectorAll('.x-boundlist-item').length > 0; }, null, { timeout: 15000 });
+    await p.waitForTimeout(400);
+    const liste = await p.evaluate(() => { const d = Ext.getCmp('cmbposte').getPicker().getEl().dom;
+      return { textes: [...d.querySelectorAll('.x-boundlist-item')].map((x) => x.textContent).filter((x) => /E2E/.test(x)), images: d.querySelectorAll('img').length, injecte: window.e2eInjecteP === undefined ? 0 : 1 }; });
+    ok("Liste des postes : un nom de poste avec balisage s'affiche mot pour mot, sans balise ni script", liste.textes.indexOf(POSTE_PIEGE) >= 0 && liste.textes.indexOf(POSTE) >= 0
+      && liste.images === 0 && liste.injecte === 0, JSON.stringify(liste));
+    await p.keyboard.press('Escape');
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) { ok('Test mené jusqu\'au bout', false, String(e.message).split('\n')[0]); }
   await b.close();

@@ -122,3 +122,23 @@ Relecture Codex en lecture seule, puis reconfirmation point par point sur la cop
 | Balisage d'un nom de produit interprété par « Fichier Journal » | Exact dans le lecteur (`logGrid.js`, ligne 121 : description non encodée), pour tous les types de journal et depuis avant ce commit. Sur `clementine` : aucun nom de produit ne contient « < » ; 53 contiennent « & ». | Hors de ce commit : à corriger dans le lecteur du journal, avec son test. Signalé. |
 
 Non-régression rejouée sur `51b6bbdf6` : nettoyage des suggestions 18/18, suggestion et réserve 9/9, ajout en commande 11/11.
+
+## « Fichier Journal » : textes affichés mot pour mot (09/12)
+
+Suite au point signalé ci-dessus. Test d'écran `src/test/e2e/journal/test-description-encodee-0912.js` (1280 × 600,
+menu « Fichier Journal », période, poste, « Rechercher », liste des postes ouverte par sa flèche).
+
+- **Description d'une ligne** : avant, 5/8 (le script du nom piégé partait à l'affichage) ; après encodage dans
+  `logGrid.js`, 8/8. Commit `1e5c1aa76`.
+- Relecture Codex de cette correction, reconfirmée point par point :
+
+| Point relevé | Reconfirmation | Suite |
+|---|---|---|
+| Description ancienne qui comptait sur du balisage ou une entité | 0 ligne sur les cinq copies locales (670 000 lignes de journal environ) ; aucun écrivain de ce genre dans le code. | Sans régression. |
+| Liste des postes : nom de poste interprété | Exact : le script partait à l'ouverture de la liste (contrôle en échec). Le nom du poste est saisi librement par chacun dans « Ce poste ». | Corrigé (gabarit de la liste encodé). Test 9/9. |
+| Colonne « ACTION » d'une ligne sans type | Non atteignable : l'écran ne remonte pas les lignes sans type (essai : la ligne posée n'apparaît pas). | Non retenu. |
+| Colonne « Opérateur » et liste des utilisateurs | Vrai à la lecture du code ; le nom d'un utilisateur n'est saisi que par l'administrateur. Pas de test en échec écrit (il faudrait créer un compte). | Laissé en l'état, signalé. |
+| Nettoyage du test par préfixe `E2E-ENC-` | Préfixe propre à ce test ; tests lancés un par un. | Non retenu. |
+
+Non-régression du journal après les deux corrections : journal complet 18/18, hauteur 21/21 ; export 10/10 (rejoué
+après la première).

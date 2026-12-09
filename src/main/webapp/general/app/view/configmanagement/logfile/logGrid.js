@@ -418,6 +418,10 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                     items: [
                         {xtype: 'combobox', id: 'cmbposte', itemId: 'cmbposte', width: 230, emptyText: 'Tous les postes', store: postes,
                             displayField: 'poste', valueField: 'poste', queryMode: 'local', typeAhead: false, anyMatch: true, autoSelect: false,
+                            /* 09/12 : le nom d'un poste est saisi librement : il s'affiche mot pour mot dans la liste */
+                            listConfig: {getInnerTpl: function () {
+                                    return '{poste:htmlEncode}';
+                                }},
                             tooltip: 'Opérations faites depuis ce poste (nom ou adresse IP)',
                             listeners: {select: rechercher, specialkey: function (f, e) {
                                     if (e.getKey() === e.ENTER) {
