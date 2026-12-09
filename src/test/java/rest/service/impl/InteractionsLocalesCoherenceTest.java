@@ -127,14 +127,17 @@ class InteractionsLocalesCoherenceTest {
                 }
             } else if (sql.contains("FROM t_interaction")) {
                 boolean actifs = sql.contains("bool_ACTIF = 1");
+                boolean officine = sql.contains("str_SOURCE <> 'MAYITE'"); // couples de l'officine, meme inactifs
                 Set<Object> cles = new LinkedHashSet<>(p.values());
                 for (Object[] c : couples) {
-                    if ((!actifs || (Integer) c[12] == 1) && cles.contains(c[2]) && cles.contains(c[5])) {
+                    boolean lu = !actifs || (Integer) c[12] == 1 || (officine && !"MAYITE".equals(c[10]));
+                    if (lu && cles.contains(c[2]) && cles.contains(c[5])) {
                         // le pilote MariaDB rend TINYINT(1) en Boolean, TINYINT en Integer : les deux formes sont
                         // servies
                         Object relire = booleens ? (Object) ((Integer) c[11] == 1) : c[11];
-                        r.add(new Object[] { c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10],
-                                relire });
+                        Object actif = booleens ? (Object) ((Integer) c[12] == 1) : c[12];
+                        r.add(new Object[] { c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], relire,
+                                actif });
                     }
                 }
             } else {
@@ -282,6 +285,20 @@ class InteractionsLocalesCoherenceTest {
     }
 
     /** Calcul independant : toutes les paires de produits x tous les couples, la meilleure par paire et cles. */
+    /** Decision du 09/12 : une ligne Mayite est masquee par toute ligne d'une autre source du meme couple. */
+    static boolean masqueParLOfficine(Object[] c, List<Object[]> couples) {
+        if (!"MAYITE".equals(c[10])) {
+            return false;
+        }
+        for (Object[] d : couples) {
+            boolean meme = (c[2].equals(d[2]) && c[5].equals(d[5])) || (c[2].equals(d[5]) && c[5].equals(d[2]));
+            if (meme && !"MAYITE".equals(d[10])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static List<JSONObject> attendu(List<String> ids, Base b, Map<String, List<String>> substancesArticle) {
         Map<String, Set<String>> membres = new HashMap<>();
         Map<String, String> libelles = new HashMap<>();
@@ -303,7 +320,7 @@ class InteractionsLocalesCoherenceTest {
             for (int j = i + 1; j < ids.size(); j++) {
                 Set<String> mi = membres.get(ids.get(i)), mj = membres.get(ids.get(j));
                 for (Object[] c : b.couples) {
-                    if ((Integer) c[12] != 1) {
+                    if ((Integer) c[12] != 1 || masqueParLOfficine(c, b.couples)) {
                         continue;
                     }
                     boolean ab = mi.contains(c[2]) && mj.contains(c[5]);

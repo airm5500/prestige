@@ -89,6 +89,8 @@ gravité). Aucune lecture du site, aucun appel extérieur, même réponse JSON. 
 - Liens article → DCI trouvés par Mayité : **proposés dans l'onglet « Gestion DCI »** (aperçu, application,
   annulation), jamais d'office.
 - `KEY_INTERACTIONS_VENTE` reste à 0 jusqu'à l'accord de l'utilisateur, une fois le travail contre-vérifié.
+- (09/12) **L'officine prime** : une ligne saisie, importée ou de départ masque à la vente les lignes Mayité du
+  même couple, même moins grave, et même désactivée (désactiver sa ligne fait disparaître l'alerte).
 
 ## Réalisation et tests (09/12)
 

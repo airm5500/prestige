@@ -520,6 +520,43 @@ class InteractionsServiceBaseTest {
         assertTrue(svc.etat().getInt("propositionsDci") >= 2);
     }
 
+    /**
+     * Decision du 09/12 : la saisie de l'officine masque la ligne Mayite du meme couple, meme moins grave ou
+     * desactivee.
+     */
+    @Test
+    void laSaisieDeLOfficinePrimeSurMayite() throws Exception {
+        miseAJour(); // alpha~delta : contre-indication (g4) tiree de Mayite
+        List<String> avant = coupleAlphaDelta();
+        assertEquals(Arrays.asList("ZZAUDIT-F1+ZZAUDIT-F3 zzaudit alpha~zzaudit delta g4 relire MAYITE"), avant);
+        JSONObject r = svc.enregistrer(new JSONObject().put("libelleA", "ZZAUDIT ALPHA")
+                .put("libelleB", "ZZAUDIT DELTA").put("gravite", 2).put("conseil", "Espacer les prises"), USER);
+        assertTrue(r.getBoolean("success"), r.toString());
+        assertEquals(Arrays.asList("ZZAUDIT-F1+ZZAUDIT-F3 zzaudit alpha~zzaudit delta g2 OFFICINE"), coupleAlphaDelta(),
+                "moins grave, mais saisie par l'officine : elle prime");
+        miseAJour(); // une nouvelle passe Mayite ne change rien
+        assertEquals(Arrays.asList("ZZAUDIT-F1+ZZAUDIT-F3 zzaudit alpha~zzaudit delta g2 OFFICINE"),
+                coupleAlphaDelta());
+        assertTrue(svc.marquer(r.getString("id"), "actif", false, USER).getBoolean("success"));
+        assertEquals(Arrays.asList(), coupleAlphaDelta(),
+                "desactivee par l'officine : plus d'alerte, Mayite reste masque");
+        assertTrue(svc.marquer(r.getString("id"), "actif", true, USER).getBoolean("success"));
+        assertEquals(Arrays.asList("ZZAUDIT-F1+ZZAUDIT-F3 zzaudit alpha~zzaudit delta g2 OFFICINE"),
+                coupleAlphaDelta());
+        // un autre couple Mayite, sans saisie de l'officine, reste affiche
+        assertTrue(lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F2")).stream().anyMatch(x -> x.endsWith("MAYITE")));
+    }
+
+    private List<String> coupleAlphaDelta() throws Exception {
+        List<String> r = new ArrayList<>();
+        for (String l : lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F3"))) {
+            if (l.contains("zzaudit alpha~zzaudit delta")) {
+                r.add(l);
+            }
+        }
+        return r;
+    }
+
     @Test
     void menuSaisieImportEtVente() throws Exception {
         String avant = compte();
@@ -569,12 +606,12 @@ class InteractionsServiceBaseTest {
                         "ZZAUDIT-F3+ZZAUDIT-F4 zzaudit delta~zzaudit warf g3 OFFICINE"),
                 lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F2", "ZZAUDIT-F3", "ZZAUDIT-F4")));
 
-        // desactivation par le menu : le couple importe disparait de la vente, le couple relu reprend sa place
+        // desactivation par le menu : le couple importe disparait de la vente ; decision du 09/12 (l'officine prime),
+        // la ligne Mayite du meme couple reste masquee
         String fid = BaseJdbc.q(cx, "SELECT lg_INTERACTION_ID FROM t_interaction WHERE str_SOURCE = 'FICHIER'"
                 + " AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit warf'");
         assertTrue(svc.marquer(fid, "actif", false, USER).getBoolean("success"));
-        assertEquals(Arrays.asList("ZZAUDIT-F1+ZZAUDIT-F4 zzaudit alpha~zzaudit warf g1 MAYITE"),
-                lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F4")));
+        assertEquals(Arrays.asList(), lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F4")));
         assertEquals(1, svc.lister("zzaudit", 0, "", "FICHIER", "0", 0, 50).getInt("total"));
         assertFalse(svc.marquer("ZZAUDIT-INCONNU", "actif", true, USER).getBoolean("success"));
     }

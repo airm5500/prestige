@@ -210,19 +210,37 @@ public class MonographieServiceImpl implements MonographieService {
         int n = lk.size();
         javax.persistence.Query qi = em.createNativeQuery("SELECT lg_INTERACTION_ID, str_TYPE_A, str_CLE_A,"
                 + " str_LIBELLE_A, str_TYPE_B, str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_ANALYSE, str_CONSEIL,"
-                + " str_SOURCE, bool_A_RELIRE FROM t_interaction WHERE bool_ACTIF = 1 AND str_CLE_A IN (" + ink
-                + ") AND str_CLE_B IN (" + marques(n, n) + ")");
+                + " str_SOURCE, bool_A_RELIRE, bool_ACTIF FROM t_interaction"
+                + " WHERE (bool_ACTIF = 1 OR str_SOURCE <> 'MAYITE') AND str_CLE_A IN (" + ink + ") AND str_CLE_B IN ("
+                + marques(n, n) + ")");
         for (int i = 0; i < n; i++) {
             qi.setParameter(i + 1, lk.get(i));
             qi.setParameter(n + i + 1, lk.get(i));
         }
+        // decision du 09/12 : l'officine prime. Une ligne d'une autre source que Mayite (saisie, fichier, depart),
+        // active ou non, masque les lignes Mayite du meme couple.
+        List<Object[]> lues = (List<Object[]>) qi.getResultList();
+        java.util.Set<String> officine = new java.util.HashSet<>();
+        for (Object[] l : lues) {
+            if (!"MAYITE".equals(s(l[10]))) {
+                officine.add(paire(s(l[2]), s(l[5])));
+            }
+        }
         List<InteractionsLocales.Couple> couples = new ArrayList<>();
-        for (Object[] l : (List<Object[]>) qi.getResultList()) {
+        for (Object[] l : lues) {
+            if (!InteractionsLocales.vrai(l[12])
+                    || ("MAYITE".equals(s(l[10])) && officine.contains(paire(s(l[2]), s(l[5]))))) {
+                continue;
+            }
             couples.add(new InteractionsLocales.Couple(s(l[0]), s(l[1]), s(l[2]), s(l[3]), s(l[4]), s(l[5]), s(l[6]),
                     l[7] == null ? 1 : ((Number) l[7]).intValue(), s(l[8]), s(l[9]), s(l[10]),
                     InteractionsLocales.vrai(l[11])));
         }
         return InteractionsLocales.alertes(produits, couples);
+    }
+
+    private static String paire(String a, String b) {
+        return a.compareTo(b) <= 0 ? a + " " + b : b + " " + a;
     }
 
     private static String s(Object o) {

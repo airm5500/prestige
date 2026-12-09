@@ -139,13 +139,19 @@ async function importer(p, nom, contenu) {
       + " str_NIVEAU, str_ANALYSE, str_EXTRAIT, str_SOURCE, str_ORIGINE, bool_ACTIF, bool_A_RELIRE, dt_CREATED) VALUES ('ZZAUDIT-MAY', 'DCI', 'zzaudit alpha',"
       + " 'ZZAUDIT ALPHA', 'DCI', 'zzaudit gamma', 'ZZAUDIT GAMMA', 2, 'Précaution d''emploi', 'Prudence avec ZZAUDIT GAMMA.',"
       + " 'Prudence avec ZZAUDIT GAMMA.', 'MAYITE', 'zzaudit alpha', 1, 1, NOW())");
+    /* decision du 09/12 (l'officine prime) : couple Mayite CI de meme paire que le couple importe puis desactive */
+    exec("INSERT INTO t_interaction (lg_INTERACTION_ID, str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B, str_CLE_B, str_LIBELLE_B, int_GRAVITE,"
+      + " str_NIVEAU, str_ANALYSE, str_EXTRAIT, str_SOURCE, str_ORIGINE, bool_ACTIF, bool_A_RELIRE, dt_CREATED) VALUES ('ZZAUDIT-MAY2', 'DCI', 'zzaudit gamma',"
+      + " 'ZZAUDIT GAMMA', 'DCI', 'zzaudit warf', 'ZZAUDIT WARF', 4, 'Contre-indication', 'Ne pas associer avec ZZAUDIT WARF.',"
+      + " 'Ne pas associer avec ZZAUDIT WARF.', 'MAYITE', 'zzaudit gamma', 1, 1, NOW())");
 
     const apresMenu = compte();
-    ok('Bilan du menu : +5 couples (1 saisi, 3 importés, 1 Mayité), +1 classe, +3 lignes de journal (3 imports), rien d\'autre',
-      ecart(avantMenu, apresMenu) === '5,1,0,3,0,0', ecart(avantMenu, apresMenu));
+    ok('Bilan du menu : +6 couples (1 saisi, 3 importés, 2 Mayité), +1 classe, +3 lignes de journal (3 imports), rien d\'autre',
+      ecart(avantMenu, apresMenu) === '6,1,0,3,0,0', ecart(avantMenu, apresMenu));
     const base = couplesBase();
     ok('Couples en base attendus', base === 'zzaudit alpha/zzaudit classe k/FICHIER/3/1/0 ; zzaudit alpha/zzaudit gamma/MAYITE/2/1/1 ; '
-      + 'zzaudit alpha/zzaudit warf/FICHIER/4/1/0 ; zzaudit delta/zzaudit warf/OFFICINE/3/1/0 ; zzaudit gamma/zzaudit warf/FICHIER/2/0/0', base);
+      + 'zzaudit alpha/zzaudit warf/FICHIER/4/1/0 ; zzaudit delta/zzaudit warf/OFFICINE/3/1/0 ; zzaudit gamma/zzaudit warf/FICHIER/2/0/0 ; '
+      + 'zzaudit gamma/zzaudit warf/MAYITE/4/1/1', base);
 
     /* rapprochement base = liste du menu (desactives compris) */
     await vues.saisir(p, 'interactionsmedicaments #itFiltre', 'zzaudit');
@@ -156,8 +162,10 @@ async function importer(p, nom, contenu) {
     const menuCles = menu.sort().join(' ; ');
     ok('Rapprochement : liste du menu = base, ligne par ligne', menuCles === base, menuCles);
     const textesGrille = await p.locator('.it-gestion .x-grid-row').allTextContents();
-    ok('Le menu affiche « à relire » sur le seul couple Mayité', textesGrille.filter((t) => /à relire/.test(t)).length === 1
-      && textesGrille.some((t) => /ZZAUDIT GAMMA/.test(t) && /à relire/.test(t) && /MAYITE/.test(t)), textesGrille.join(' | ').slice(0, 400));
+    const relire = textesGrille.filter((t) => /à relire/.test(t));
+    ok('Le menu affiche « à relire » sur les deux seuls couples Mayité', relire.length === 2 && relire.every((t) => /MAYITE/.test(t))
+      && relire.some((t) => /ZZAUDIT ALPHA/.test(t) && /ZZAUDIT GAMMA/.test(t)) && relire.some((t) => /ZZAUDIT GAMMA/.test(t) && /ZZAUDIT WARF/.test(t)),
+      textesGrille.join(' | ').slice(0, 400));
     await vues.cliquer(p, 'interactionsmedicaments #itBtnJournal');
     await p.waitForTimeout(1200);
     const etat = await p.evaluate(() => Ext.ComponentQuery.query('interactionsmedicaments #itEtat')[0].getEl().dom.textContent);
@@ -216,7 +224,7 @@ async function importer(p, nom, contenu) {
       .map(([a, b, g, r]) => [a.nom, b.nom].sort().join(' + ') + '|' + N[g] + (r ? '|à relire' : '')).sort();
     const dern = demandes[demandes.length - 1].corps || {};
     const serveur = (dern.alertes || []).map((a) => [a.nomA.trim(), a.nomB.trim()].sort().join(' + ') + '|' + a.niveau + (a.aRelire ? '|à relire' : '')).sort();
-    ok('Rapprochement : alertes du serveur = oracle (7 paires, gamma × warf désactivé absent)', JSON.stringify(serveur) === JSON.stringify(oracle),
+    ok('Rapprochement : alertes du serveur = oracle (7 paires, gamma × warf désactivé absent, sa ligne Mayité CI masquée)', JSON.stringify(serveur) === JSON.stringify(oracle),
       JSON.stringify(serveur) + ' attendu ' + JSON.stringify(oracle));
     ok('Le serveur ne déclare ni fiche manquante ni source indisponible', dern.success && dern.active && dern.sansFiche.length === 0 && dern.indisponible === false, JSON.stringify(dern).slice(0, 200));
     const bandeau = await p.evaluate(() => { const c = Ext.ComponentQuery.query('doventemanager #bandeauInteractions')[0];
