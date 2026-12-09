@@ -22,14 +22,22 @@ const FILTRE = " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0
   let sess = null;
   try {
     A.ouvrirCaisse();
-    const produits = [0, 1, 2].map((i) => A.produit(60 + i, 50, FILTRE));
+    /* moaye : KEY_IMPRIMER_TICKET_CAISSE = 1, la question « Voulez-vous imprimer le ticket ? » suit chaque cloture
+       (la base d'essai est a 0 : le premier passage du test ne jouait pas ce cas). Remis par A.nettoyer(). */
+    const question = process.env.QUESTION_TICKET || '1';
+    A.parametre('KEY_IMPRIMER_TICKET_CAISSE', question);
+    const ecarts = [100, 300, 800, 1500];
+    const produits = ecarts.map((_, i) => A.produit(60 + i, 50, FILTRE));
     sess = await L.connecterEtOuvrirVente();
     const p = sess.p;
     const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
     const envois = [];
     p.on('request', (r) => { if (/\/vente\/cloturer\//.test(r.url()) && r.method() === 'POST') { envois.push({ t: Date.now(), url: r.url(), corps: r.postData() || '' }); } });
+    /* demande d'impression du ticket : la reponse « Oui » a la question, donnee par le second Entree */
+    const impressions = [];
+    p.on('request', (r) => { if (/\/vente\/ticket\//.test(r.url())) { impressions.push(r.url()); } });
 
-    for (const [k, ecart] of [300, 800, 1500].entries()) {
+    for (const [k, ecart] of ecarts.entries()) {
       if (k > 0) { await L.nouvelleVente(p).catch(() => {}); }
       await L.taperArticle(p, L.cip(produits[k]));
       const venteId = await L.venteCourante(p);
@@ -44,21 +52,29 @@ const FILTRE = " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0
       await p.keyboard.press('Control+A');
       await p.keyboard.type(String(montant), { delay: 40 });
       await p.waitForTimeout(400);
-      const avant = envois.length;
+      const avant = envois.length, impressionsAvant = impressions.length;
       await p.keyboard.press('Enter');
       await p.waitForTimeout(ecart);
       await p.keyboard.press('Enter');
       await p.waitForTimeout(4000);
-      for (let i = 0; i < 3 && await vues.texteMessage(p); i++) {
+      const vus = [];
+      for (let i = 0; i < 4 && await vues.texteMessage(p); i++) {
         const m = await vues.texteMessage(p);
+        vus.push(m);
         await vues.repondre(p, /imprimer le ticket/i.test(m) ? 'no' : 'ok').catch(() => {});
         await p.waitForTimeout(600);
       }
+      /* question posee : encore affichee, ou deja repondue « Oui » par le second Entree (le ticket part a l'impression) */
+      const questions = vus.filter((m) => /imprimer le ticket/i.test(m)).length;
+      const imprime = impressions.length - impressionsAvant;
+      ok(`[question ticket ${question}] Question d'impression ${question === '1' ? 'posée' : 'absente'}`,
+        question === '1' ? questions + imprime >= 1 : questions === 0,
+        questions + ' question(s) encore affichée(s), ' + imprime + ' impression(s) ; ' + vus.map((m) => m.slice(0, 40)).join(' | '));
       const miennes = envois.slice(avant).filter((e) => e.corps.includes(venteId));
-      ok(`Entrée deux fois à ${ecart} ms : une seule demande de clôture envoyée`, miennes.length === 1,
+      ok(`[question ticket ${question}] Entrée deux fois à ${ecart} ms : une seule demande de clôture envoyée`, miennes.length === 1,
         miennes.length + ' demande(s)' + (miennes.length > 1 ? ', écart ' + (miennes[1].t - miennes[0].t) + ' ms' : ''));
       const mvt = q(`SELECT COUNT(*) FROM mvttransaction WHERE vente_id = '${venteId}'`);
-      ok(`Entrée deux fois à ${ecart} ms : vente encaissée une fois`, mvt === '1', mvt + ' mouvement(s)');
+      ok(`[question ticket ${question}] Entrée deux fois à ${ecart} ms : vente encaissée une fois`, mvt === '1', mvt + ' mouvement(s)');
     }
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) {
