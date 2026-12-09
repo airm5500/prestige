@@ -713,13 +713,27 @@ public class ImpressionServiceImpl implements Printable {
             echelle = (droite - x) / largeur;
         }
         double page = pageFormat.getImageableHeight() / echelle;
-        if (page <= 0 || pageIndex * page > hauteur) {
+        /*
+         * support du 09/12 (moaye) : la zone commence au-dessus du papier (-70 points, marge haute de l'ancien ticket)
+         * ; ce qui y est dessine ne sort pas. Chaque page commence en haut du papier, au point du ticket ou la
+         * precedente s'est arretee (la premiere au point 70, avant DEPART_NOUVEAU). Avant : une bande de 70 points
+         * (trois ou quatre articles) manquait en haut de chaque page a partir de la deuxieme, et un ticket reduit a la
+         * limite du pilote perdait le haut de sa premiere page. Sans zone au-dessus du papier, rien ne change.
+         */
+        double horsPapier = Math.max(0, -pageFormat.getImageableY());
+        double cache = horsPapier / echelle;
+        double utile = page - cache;
+        if (page <= 0 || utile <= 0) {
+            return false;
+        }
+        double debut = horsPapier + pageIndex * utile;
+        if (pageIndex > 0 && debut > hauteur) {
             return false;
         }
         g2d.translate(x, pageFormat.getImageableY());
         g2d.scale(echelle, echelle);
-        g2d.translate(0, -pageIndex * page);
-        g2d.clip(new Rectangle2D.Double(0, pageIndex * page, largeur + 1, page));
+        g2d.translate(0, -(debut - cache));
+        g2d.clip(new Rectangle2D.Double(0, debut, largeur + 1, utile));
         return true;
     }
 
