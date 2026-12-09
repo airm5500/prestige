@@ -318,7 +318,7 @@ public class FileFormaManager extends HttpServlet {
                 numeroBlCommande(order, numerosBl, json);
                 validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", count - 1);
+                json.put("ligne", DecompteLignes.apresEntete(count));
                 break;
             case COPHARMED:
 
@@ -348,7 +348,7 @@ public class FileFormaManager extends HttpServlet {
                 }
                 validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", count - 1);
+                json.put("ligne", DecompteLignes.apresEntete(count));
                 break;
             case TEDIS:
                 for (CSVRecord cSVRecord : parser) {
@@ -464,7 +464,11 @@ public class FileFormaManager extends HttpServlet {
                 }
                 validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", isFirstLigne < 0 ? (count - 1) : count);
+                /*
+                 * support du 08/12 : l'en-tete n'est jamais compte (continue avant count++) ; avant, un fichier a
+                 * l'en-tete seul affichait « 0/-1 produits mis a jour »
+                 */
+                json.put("ligne", count);
                 break;
 
             case CIP_QTE_CIP_QTER_PA:
@@ -493,7 +497,11 @@ public class FileFormaManager extends HttpServlet {
                 }
                 validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", firstLigne < 0 ? (count - 1) : count);
+                /*
+                 * support du 08/12 : l'en-tete n'est jamais compte (continue avant count++) ; avant, un fichier a
+                 * l'en-tete seul affichait « 0/-1 produits mis a jour »
+                 */
+                json.put("ligne", count);
                 break;
             default:
                 break;

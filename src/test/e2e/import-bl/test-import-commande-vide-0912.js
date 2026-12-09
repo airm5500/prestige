@@ -10,6 +10,8 @@
  *  1. fichier CIP-QTE vide                      : aucune commande, message « aucune commande n'a été créée » ;
  *  2. fichier CIP-QTE avec l'en-tete seul        : idem ;
  *  3. fichier DPCI vide                          : idem ;
+ *  3b. fichier CIP-QTE-prix d'achat avec l'en-tete seul, fichier UBIPHARM vide : idem (support du 08/12 : le message
+ *     affichait « 0/-1 produits mis à jour ») ; chaque message compte « reconnus / lignes de produit du fichier ».
  *  4. fichier CIP-QTE de codes tous inconnus     : commande gardee, vide, reconciliation proposee (inchange) ;
  *  5. fichier CIP-QTE de codes connus, qte 1 a 4 : commande gardee avec ses lignes (inchange).
  *  6. fichier TXT de codes inconnus            : aucune commande (le TXT n'a pas de reconciliation ; avant, une
@@ -50,11 +52,13 @@ const fichier = (nom, texte) => { const f = path.join(DOSSIER, nom); fs.writeFil
 const TAB = String.fromCharCode(9);
 const FIN = String.fromCharCode(13, 10);
 const CAS = [
-  { nom: 'fichier CIP-QTE vide', f: fichier('vide.csv', ''), modele: 'MODEL CIP-QTE', garde: false },
-  { nom: 'fichier CIP-QTE avec l\'en-tête seul', f: fichier('entete.csv', 'CIP;QTE\r\n'), modele: 'MODEL CIP-QTE', garde: false },
-  { nom: 'fichier DPCI vide', f: fichier('dpci-vide.csv', ''), modele: 'DPCI', garde: false },
-  { nom: 'fichier CIP-QTE de codes tous inconnus', f: fichier('inconnus.csv', 'CIP;QTE\r\n' + INCONNUS.map((c, i) => c + ';' + (1 + i)).join('\r\n') + '\r\n'), modele: 'MODEL CIP-QTE', garde: true, lignes: 0 },
-  { nom: 'fichier CIP-QTE de codes connus, quantités 1 à 4', f: fichier('connus.csv', 'CIP;QTE\r\n' + CONNUS.map((c, i) => c + ';' + (1 + (i % 4))).join('\r\n') + '\r\n'), modele: 'MODEL CIP-QTE', garde: true, lignes: CONNUS.length },
+  { nom: 'fichier CIP-QTE vide', f: fichier('vide.csv', ''), modele: 'MODEL CIP-QTE', garde: false, compte: '0/0' },
+  { nom: 'fichier CIP-QTE avec l\'en-tête seul', f: fichier('entete.csv', 'CIP;QTE\r\n'), modele: 'MODEL CIP-QTE', garde: false, compte: '0/0' },
+  { nom: 'fichier CIP-QTE-prix d\'achat avec l\'en-tête seul', f: fichier('entete-pa.csv', 'CIP;QTE;CIP;QTER;PA\r\n'), modele: 'MODEL CIP_QTE_PRIX_ACHAT', garde: false, compte: '0/0' },
+  { nom: 'fichier UBIPHARM vide', f: fichier('ubipharm-vide.csv', ''), modele: 'UBIPHARM', garde: false, compte: '0/0' },
+  { nom: 'fichier DPCI vide', f: fichier('dpci-vide.csv', ''), modele: 'DPCI', garde: false, compte: '0/0' },
+  { nom: 'fichier CIP-QTE de codes tous inconnus', f: fichier('inconnus.csv', 'CIP;QTE\r\n' + INCONNUS.map((c, i) => c + ';' + (1 + i)).join('\r\n') + '\r\n'), modele: 'MODEL CIP-QTE', garde: true, lignes: 0, compte: '0/' + INCONNUS.length },
+  { nom: 'fichier CIP-QTE de codes connus, quantités 1 à 4', f: fichier('connus.csv', 'CIP;QTE\r\n' + CONNUS.map((c, i) => c + ';' + (1 + (i % 4))).join('\r\n') + '\r\n'), modele: 'MODEL CIP-QTE', garde: true, lignes: CONNUS.length, compte: CONNUS.length + '/' + CONNUS.length },
   { nom: 'fichier TXT de codes inconnus', f: fichier('inconnus.txt', INCONNUS.map((c, i) => [i + 1, c, 100, 1 + i, 0, 150].join(TAB)).join(FIN) + FIN), modele: 'MODEL CIP-QTE', garde: false },
 ];
 const nbCommandes = () => Number(q(`SELECT COUNT(*) FROM t_order WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ID_SA}'`));
@@ -97,6 +101,11 @@ const compteur = () => q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KE
       const dedans = msg.r[0] >= 0 && msg.r[1] >= 0 && msg.r[2] <= 1280 && msg.r[3] <= 600;
       const dessus = await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); const okB = Ext.Msg.down('button[itemId=ok]').getEl().dom; return !!e && okB.contains(e); }, msg.ok);
       ok(`${c.nom} : message de fin entier à 1280 × 600, bouton OK visible et non recouvert`, dedans && msg.okVisible && dessus, JSON.stringify(msg.r));
+      if (c.compte) {
+        /* support du 08/12 : « 0/-1 produits mis à jour » pour un fichier sans ligne de produit */
+        const vu = (msg.texte.replace(/\s+/g, ' ').match(/(-?\d+) ?\/ ?(-?\d+) ?produits mis à jour/) || []).slice(1, 3).join('/');
+        ok(`${c.nom} : le message compte « ${c.compte} produits mis à jour »`, vu === c.compte, vu || msg.texte.replace(/\s+/g, ' ').slice(0, 160));
+      }
       await p.mouse.click(msg.ok[0], msg.ok[1]);
       await p.waitForTimeout(800);
       for (let k = 0; k < 4; k++) {
