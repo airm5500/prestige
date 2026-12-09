@@ -334,6 +334,39 @@ public class ClotureVenteParams implements Serializable {
         this.ticketsMonnaie = ticketsMonnaie;
     }
 
+    /*
+     * Trace de l'envoi (support du 09/12, moaye) : identifiant tire par l'ecran a chaque envoi, numero d'envoi pour la
+     * vente et declencheur (evenement et chaine d'appels de l'ecran). Lus par util.TraceCloture pour dire d'ou vient
+     * une seconde demande de cloture. Rien de nominatif.
+     */
+    private String essaiCloture;
+    private Integer envoiCloture;
+    private String declencheurCloture;
+
+    public String getEssaiCloture() {
+        return essaiCloture;
+    }
+
+    public void setEssaiCloture(String essaiCloture) {
+        this.essaiCloture = essaiCloture;
+    }
+
+    public Integer getEnvoiCloture() {
+        return envoiCloture;
+    }
+
+    public void setEnvoiCloture(Integer envoiCloture) {
+        this.envoiCloture = envoiCloture;
+    }
+
+    public String getDeclencheurCloture() {
+        return declencheurCloture;
+    }
+
+    public void setDeclencheurCloture(String declencheurCloture) {
+        this.declencheurCloture = declencheurCloture;
+    }
+
     /* retours du 13/10 (point 11) : « Conseil » (facultatif) */
     private String userConseilId;
 

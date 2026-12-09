@@ -26,7 +26,7 @@ const FILTRE = " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0
        (la base d'essai est a 0 : le premier passage du test ne jouait pas ce cas). Remis par A.nettoyer(). */
     const question = process.env.QUESTION_TICKET || '1';
     A.parametre('KEY_IMPRIMER_TICKET_CAISSE', question);
-    const ecarts = [100, 300, 800, 1500];
+    const ecarts = (process.env.ECARTS || '100,300,800,1500').split(',').map(Number);
     const produits = ecarts.map((_, i) => A.produit(60 + i, 50, FILTRE));
     sess = await L.connecterEtOuvrirVente();
     const p = sess.p;
@@ -53,9 +53,13 @@ const FILTRE = " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0
       await p.keyboard.type(String(montant), { delay: 40 });
       await p.waitForTimeout(400);
       const avant = envois.length, impressionsAvant = impressions.length;
+      /* APPUIS (defaut 2) : nombre d'appuis sur Entree, espaces de `ecart` ms */
+      const appuis = Number(process.env.APPUIS || 2);
       await p.keyboard.press('Enter');
-      await p.waitForTimeout(ecart);
-      await p.keyboard.press('Enter');
+      for (let n = 1; n < appuis; n++) {
+        await p.waitForTimeout(ecart);
+        await p.keyboard.press('Enter');
+      }
       await p.waitForTimeout(4000);
       const vus = [];
       for (let i = 0; i < 4 && await vues.texteMessage(p); i++) {
@@ -71,10 +75,10 @@ const FILTRE = " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0
         question === '1' ? questions + imprime >= 1 : questions === 0,
         questions + ' question(s) encore affichée(s), ' + imprime + ' impression(s) ; ' + vus.map((m) => m.slice(0, 40)).join(' | '));
       const miennes = envois.slice(avant).filter((e) => e.corps.includes(venteId));
-      ok(`[question ticket ${question}] Entrée deux fois à ${ecart} ms : une seule demande de clôture envoyée`, miennes.length === 1,
+      ok(`[question ticket ${question}] Entrée ${process.env.APPUIS || 2} fois à ${ecart} ms : une seule demande de clôture envoyée`, miennes.length === 1,
         miennes.length + ' demande(s)' + (miennes.length > 1 ? ', écart ' + (miennes[1].t - miennes[0].t) + ' ms' : ''));
       const mvt = q(`SELECT COUNT(*) FROM mvttransaction WHERE vente_id = '${venteId}'`);
-      ok(`[question ticket ${question}] Entrée deux fois à ${ecart} ms : vente encaissée une fois`, mvt === '1', mvt + ' mouvement(s)');
+      ok(`[question ticket ${question}] Entrée ${process.env.APPUIS || 2} fois à ${ecart} ms : vente encaissée une fois`, mvt === '1', mvt + ' mouvement(s)');
     }
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) {
