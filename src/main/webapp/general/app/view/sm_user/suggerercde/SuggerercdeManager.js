@@ -608,6 +608,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             testextjs.view.commandemanagement.analyse.FenetrePrevision.actualiser('SUGGESTION', orderIdRef);
         }
 
+        Me_Window.garderCurseurHorsGrille(Ext.getCmp('gridpanelSuggestionID'));
+
         Ext.getCmp('gridpanelSuggestionID').on('edit', function (editor, e) {
             const OGrid = Ext.getCmp('gridpanelSuggestionID');
             let datas;
@@ -657,6 +659,45 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         var noms = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
         return noms[((currentMonth - indice) % 12 + 12) % 12];
     },
+    /**
+     * Support du 09/12 : a la fin d'une edition de cellule, ExtJS rend TOUJOURS le curseur a la grille
+     * (CellEditing.onEditComplete : view.focus differe). Quand l'utilisateur quitte la quantite en cliquant dans
+     * « Article » (ou tout autre champ hors de la grille), sa frappe partait donc dans la grille et etait perdue.
+     * Le curseur ne revient a la grille que s'il n'est pas deja dans un champ de saisie hors d'elle : Entree, Tab et
+     * Echap dans la quantite gardent leur comportement.
+     */
+    garderCurseurHorsGrille: function (grid) {
+        const plugin = grid && grid.getPlugin('cellplugin');
+        if (!plugin || plugin.prestigeCurseur) {
+            return;
+        }
+        plugin.prestigeCurseur = true;
+        const fin = plugin.onEditComplete;
+        plugin.onEditComplete = function () {
+            const vue = grid.getView();
+            const focusVue = vue.focus;
+            vue.focus = function (selectText) {
+                vue.focus = focusVue;
+                Ext.defer(function () {
+                    if (vue.isDestroyed) {
+                        return;
+                    }
+                    const actif = document.activeElement;
+                    const ailleurs = actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName) && !(grid.el && grid.el.dom.contains(actif));
+                    if (!ailleurs) {
+                        focusVue.call(vue, selectText, false);
+                    }
+                }, 10);
+                return vue;
+            };
+            try {
+                return fin.apply(this, arguments);
+            } finally {
+                vue.focus = focusVue;
+            }
+        };
+    },
+
     focusCell: function(grid, rowIndex) {
         var store = grid.getStore();
         if (store.getCount() > 0 && rowIndex < store.getCount() && !grid.getPlugin('cellplugin').activeEditor) {
