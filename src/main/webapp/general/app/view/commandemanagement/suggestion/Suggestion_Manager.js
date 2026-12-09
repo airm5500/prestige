@@ -262,6 +262,9 @@ Ext.define('testextjs.view.commandemanagement.suggestion.Suggestion_Manager', {
                     xtype: 'actioncolumn',
                     itemId: 'colCommanderLigne',
                     text: 'Commander',
+                    /* support du 09/12 : sans libelle de menu, une colonne d'icones s'appelle « Actions » dans le
+                       sous-menu « Colonnes » et la case « Commander » restait introuvable */
+                    menuText: 'Commander',
                     hidden: true,
                     width: 30,
                     sortable: false,
