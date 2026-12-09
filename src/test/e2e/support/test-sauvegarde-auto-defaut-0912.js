@@ -33,26 +33,29 @@ const valeur = () => q(`SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE 
 const sauvegardes = () => q("SELECT COUNT(*) FROM t_sauvegarde");
 
 (async () => {
+  /* horaires verifies AVANT toute ecriture (droit, reglage) : un arret ici ne laisse rien (retour de Codex du 09/12) */
+  if (q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_SAUVEGARDE_HORAIRES'), '')") !== '') {
+    ok('Préparation : horaires de sauvegarde vides (sinon le test pourrait déclencher une vraie sauvegarde)', false);
+    process.exit(1);
+  }
   droit.remettre();
-  droit.accorder();
   const lignesAvant = q("SELECT IFNULL(GROUP_CONCAT(str_KEY ORDER BY str_KEY), '') FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')").split(',').filter(Boolean);
   const sauve = q("SELECT CONCAT('INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT) VALUES ', IFNULL(GROUP_CONCAT(CONCAT('(', QUOTE(str_KEY), ', ', QUOTE(str_VALUE), ', ', QUOTE(str_DESCRIPTION), ', ', QUOTE(str_TYPE), ', ', QUOTE(str_STATUT), ')') SEPARATOR ', '), ''))"
     + " FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')");
   const photoAvant = photo(), nSauv = sauvegardes();
   /* base partagee : un autre Payara d'une version precedente lit « absent » comme « active » et sauvegarderait a son
      passage de hh:05 (horaires vides). Le reglage n'est retire qu'entre hh:10 et hh:50, horaires vides seulement. */
-  if (q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_SAUVEGARDE_HORAIRES'), '')") !== '') {
-    ok('Préparation : horaires de sauvegarde vides (sinon le test pourrait déclencher une vraie sauvegarde)', false);
-    process.exit(1);
-  }
   while (new Date().getMinutes() < 10 || new Date().getMinutes() > 50) {
     console.log('      attente de hh:10 (passage de la sauvegarde horaire à hh:05)');
     await new Promise((r) => setTimeout(r, 30000));
   }
-  exec(`DELETE FROM t_parameters WHERE str_KEY = '${CLE}'`); /* installation neuve : reglage jamais pose */
-  const b = await ENV_E2E.lancer(chromium);
   const dialogues = [], err = [], reponses = [];
+  let b = null;
   try {
+    /* droit, reglage retire et navigateur DANS le bloc protege : un echec au lancement remet tout */
+    droit.accorder();
+    exec(`DELETE FROM t_parameters WHERE str_KEY = '${CLE}'`); /* installation neuve : reglage jamais pose */
+    b = await ENV_E2E.lancer(chromium);
     const p = await (await b.newContext({ viewport: { width: 1280, height: 600 } })).newPage();
     p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
     p.on('pageerror', (e) => err.push(String(e.message)));
@@ -114,9 +117,10 @@ const sauvegardes = () => q("SELECT COUNT(*) FROM t_sauvegarde");
   } catch (x) {
     ok('Déroulement sans exception', false, x.stack || x.message);
   } finally {
-    await b.close();
+    if (b) { await b.close(); }
     exec("DELETE FROM t_parameters WHERE str_KEY IN ('" + CLES.join("','") + "')");
     if (lignesAvant.length) { exec(sauve); }
+    droit.reprendre();
     droit.remettre();
     ok('5. Bilan : réglages de sauvegarde remis exactement comme avant', photo() === photoAvant, photo() + ' / ' + photoAvant);
     ok('5. Bilan : aucune sauvegarde lancée par le test', sauvegardes() === nSauv, sauvegardes() + ' / ' + nSauv);

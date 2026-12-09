@@ -36,7 +36,9 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
 const essai = (s) => { try { return q(s); } catch (e) { return null; } };
 const droit = privilegeEssai(q, exec, ENV_E2E.LOGIN_SUPPORT, 'P_SM_SUPPORT_SERVEUR');
-const retirer = () => exec("DELETE FROM t_serveur_poste WHERE hote LIKE 'E2E-%'");
+/* seulement les postes de ce test : une ligne E2E- d'un autre scenario reste (retour de Codex du 09/12) */
+const NOMS = "('E2E-ANCIEN-NOM', 'E2E-CLONE', 'E2E-CAISSE-ZZ')";
+const retirer = () => exec("DELETE FROM t_serveur_poste WHERE hote IN " + NOMS);
 const lignesBase = () => q("SELECT CONCAT(hote, '/', domaine) FROM t_serveur_poste ORDER BY hote, domaine").split('\n').filter(Boolean);
 const DOMAINE = path.basename(process.env.PAYARA_DOMAINE || 'domain1');
 const FICHIER_CAISSE = 'D:\\prestige\\config\\dicisms.properties';
@@ -128,8 +130,9 @@ const jour = (d) => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) +
   } finally {
     await b.close();
     retirer();
+    droit.reprendre();
     droit.remettre();
-    ok('Données d\'essai retirées', q("SELECT COUNT(*) FROM t_serveur_poste WHERE hote LIKE 'E2E-%'") === '0');
+    ok('Données d\'essai retirées', q("SELECT COUNT(*) FROM t_serveur_poste WHERE hote IN " + NOMS) === '0');
   }
   const nOk = res.filter((r) => r.c).length;
   console.log('\n' + nOk + '/' + res.length + (nOk === res.length ? ' OK' : ' ECHEC'));
