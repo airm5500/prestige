@@ -274,15 +274,30 @@ public final class CauseArret {
      * Sans duree lisible, la regle d'avant s'applique.
      */
     public static boolean rapportJvmDeLaSession(LocalDateTime modifie, String rapport, LocalDateTime dernierSigne) {
-        if (modifie == null || dernierSigne == null || modifie.isBefore(dernierSigne.minusMinutes(5))) {
+        return modifie != null && rapportJvmDeLaSession(modifie.toInstant(java.time.ZoneOffset.UTC), rapport,
+                dernierSigne, java.time.ZoneOffset.UTC);
+    }
+
+    /**
+     * Meme regle, la date du fichier etant un instant et le dernier signe de vie une heure locale du fuseau du serveur
+     * : la comparaison se fait sur les instants (retour de Codex, point 15 : au passage a l'heure d'ete, des heures
+     * locales ecartaient un vrai rapport).
+     */
+    public static boolean rapportJvmDeLaSession(Instant modifie, String rapport, LocalDateTime dernierSigne,
+            ZoneId zone) {
+        if (modifie == null || dernierSigne == null || zone == null) {
+            return false;
+        }
+        Instant signe = dernierSigne.atZone(zone).toInstant();
+        if (modifie.isBefore(signe.minusSeconds(300))) {
             return false;
         }
         Double vie = dureeDeVieJvm(rapport);
         if (vie == null) {
             return true;
         }
-        LocalDateTime demarrage = modifie.minusNanos(Math.round(vie * 1_000_000_000d));
-        return !demarrage.isAfter(dernierSigne);
+        Instant demarrage = modifie.minusNanos(Math.round(vie * 1_000_000_000d));
+        return !demarrage.isAfter(signe);
     }
 
     public static Diagnostic diagnostiquer(Indices x) {

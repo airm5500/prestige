@@ -58,6 +58,27 @@ class RapportJvmSessionTest {
                 CauseArret.rapportJvmDeLaSession(SIGNE.minusMinutes(6), rapport("86400 seconds (1d 0h 0m 0s)"), SIGNE));
     }
 
+    /**
+     * Retour de Codex (point 15) : passage a l'heure d'ete a Paris le 29/03/2026 (02:00 -> 03:00). Dernier battement a
+     * 01:59 (heure d'hiver, 00:59 UTC), rapport ecrit a 03:01 (heure d'ete, 01:01 UTC) par une JVM vieille de 600 s :
+     * elle tournait depuis 00:51 UTC, avant le battement ; c'est bien le rapport de la session.
+     */
+    @Test
+    void passageALHeureDEteComparaisonSurLesInstants() {
+        java.time.ZoneId paris = java.time.ZoneId.of("Europe/Paris");
+        LocalDateTime signe = LocalDateTime.of(2026, 3, 29, 1, 59);
+        java.time.Instant ecrit = LocalDateTime.of(2026, 3, 29, 3, 1).atZone(paris).toInstant();
+        assertTrue(CauseArret.rapportJvmDeLaSession(ecrit, rapport("600.000000 seconds (0d 0h 10m 0s)"), signe, paris));
+        /* relance ratee a 03:01 heure d'ete, JVM vieille de 30 s : demarree apres le battement */
+        assertFalse(CauseArret.rapportJvmDeLaSession(ecrit, rapport("30.000000 seconds (0d 0h 0m 30s)"), signe, paris));
+        /* fuseau sans changement d'heure (Abidjan) : meme resultat que la regle en heures locales */
+        java.time.ZoneId abidjan = java.time.ZoneId.of("Africa/Abidjan");
+        assertFalse(CauseArret.rapportJvmDeLaSession(SIGNE.plusMinutes(21).atZone(abidjan).toInstant(),
+                rapport("2 seconds (x)"), SIGNE, abidjan));
+        assertTrue(CauseArret.rapportJvmDeLaSession(SIGNE.plusMinutes(1).atZone(abidjan).toInstant(),
+                rapport("86460 seconds (x)"), SIGNE, abidjan));
+    }
+
     /** Coherence, graine fixe : rattache si et seulement si la JVM du rapport vivait au dernier signe de vie. */
     @Test
     void coherenceSurDesMilliersDeCas() {

@@ -408,9 +408,9 @@ public class SupportWatchdog {
                 continue;
             }
             for (Path r : rapports) {
-                LocalDateTime modifie = LocalDateTime
-                        .ofInstant(java.time.Instant.ofEpochMilli(r.toFile().lastModified()), ZoneId.systemDefault());
-                if (modifie.isBefore(dernierSigne.minusMinutes(5))) {
+                /* retour de Codex (point 15) : comparaison sur les instants, juste au passage a l'heure d'ete */
+                java.time.Instant modifie = java.time.Instant.ofEpochMilli(r.toFile().lastModified());
+                if (modifie.isBefore(dernierSigne.atZone(ZoneId.systemDefault()).toInstant().minusSeconds(300))) {
                     continue;
                 }
                 String contenu = null;
@@ -421,7 +421,8 @@ public class SupportWatchdog {
                 } catch (IOException e) {
                     LOG.log(Level.FINE, "lecture hs_err", e);
                 }
-                if (rest.service.impl.serveur.CauseArret.rapportJvmDeLaSession(modifie, contenu, dernierSigne)) {
+                if (rest.service.impl.serveur.CauseArret.rapportJvmDeLaSession(modifie, contenu, dernierSigne,
+                        ZoneId.systemDefault())) {
                     return true;
                 }
             }
