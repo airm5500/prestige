@@ -10,7 +10,8 @@
  *     contenu selectionne ; 10 + Entree : prix de vente propose ; Entree sur la derniere ligne : rien n'est cree ;
  *  4. meme boite une seconde fois, produit detail, boite qui a deja son detail : grises, avec leur raison, pas d'ajout ;
  *  5. 30 boites ajoutees par CIP + Entree, contenances variees, un prix saisi a la main (non multiple de 5) ;
- *  6. Entree sur plusieurs lignes : contenance -> prix -> contenance de la ligne suivante ;
+ *  6. Entree sur plusieurs lignes : contenance -> prix -> champ de recherche, contenu selectionne (demande du 09/12 :
+ *     plus de retour a la souris apres chaque boite) ; des la 3e boite, le CIP est tape sans clic ;
  *  7. prix manuel puis contenance changee : « prix manuel, nouveau calcul : X F », prix garde ; « Appliquer » ;
  *  8. seuil saisi au clic sur une ligne ;
  *  9. une contenance laissee a 1 : rien n'est envoye, message avec CIP et designation, curseur sur la cellule, saisies
@@ -154,6 +155,11 @@ function nettoyer(avant) {
     await rep;
     await p.waitForTimeout(500);
   };
+  const rechercheActive = () => p.evaluate(() => {
+    const d = Ext.ComponentQuery.query('createurmassifdetail')[0].down('#cmRech').inputEl.dom;
+    return { focus: document.activeElement === d, valeur: d.value,
+      toutSelectionne: d.value.length > 0 && d.selectionStart === 0 && d.selectionEnd === d.value.length };
+  });
   const resultat = async (cip) => {
     const id = await p.evaluate(() => Ext.ComponentQuery.query('createurmassifdetail')[0].down('#cmResultats').getView().el.dom.id);
     return p.locator('#' + id + ' .x-grid-row').filter({ hasText: cip }).first();
@@ -207,6 +213,8 @@ function nettoyer(avant) {
     await p.waitForTimeout(500);
     e = await etat();
     ok('3. Entrée sur la dernière ligne : rien n\'est créé ni contrôlé', requetes.controle === 0 && requetes.creer === 0 && !e.edition, JSON.stringify(requetes) + ' ' + e.message);
+    const r3 = await rechercheActive();
+    ok('3. Entrée sur le prix : curseur dans la recherche, contenu sélectionné (prêt pour la boîte suivante)', r3.focus && r3.toutSelectionne, JSON.stringify(r3));
 
     /* ---- 4. refus d'ajout ---- */
     await rechercher(B[0].cip);
@@ -227,14 +235,23 @@ function nettoyer(avant) {
 
     /* ---- 5. 29 boites par CIP + Entree ---- */
     const contenances = [10];
+    const sansClic = [];
     for (let i = 1; i < N; i++) {
       if (i === 1) { /* par la designation : fleches jusqu'a la bonne ligne, puis Entree */
         await rechercher(B[1].nom);
         const rang = await p.evaluate((cip) => { const o = Ext.ComponentQuery.query('createurmassifdetail')[0]; return o.storeResultats.findExact('int_CIP', cip); }, B[1].cip);
         for (let k = 0; k < rang; k++) { await p.keyboard.press('ArrowDown'); }
         await p.keyboard.press('Enter');
-      } else { /* CIP tape (ou scanne) + Entree : ajout direct */
+      } else if (i === 2) { /* CIP tape (ou scanne) + Entree : ajout direct */
         await rechercher(B[i].cip);
+      } else { /* 09/12 : apres le prix, le curseur est dans la recherche, contenu selectionne : CIP tape sans clic */
+        const r = await rechercheActive();
+        if (!r.focus || !r.toutSelectionne) { sansClic.push(i + ':' + JSON.stringify(r)); }
+        const rep = p.waitForResponse((x) => /produit-search\/fiche/.test(x.url()), { timeout: 30000 });
+        await p.keyboard.type(B[i].cip, { delay: 10 });
+        await p.keyboard.press('Enter');
+        await rep.catch(() => {});
+        await p.waitForTimeout(500);
       }
       await p.waitForTimeout(250);
       if (i === N - 1) { /* derniere : contenance laissee a 1 */
@@ -255,8 +272,10 @@ function nettoyer(avant) {
     }
     e = await etat();
     ok('5. ' + N + ' lignes au panier, contenances saisies', e.lignes.length === N && e.lignes.every((l, i) => l.contenance === contenances[i]), e.lignes.map((l) => l.contenance).join(','));
-    ok('5. Prix saisi à la main ligne 4 : gardé, marqué manuel', e.lignes[3].prixManuel === true && e.lignes[3].prixVente === propose(B[3].prix, contenances[3]) + 3, JSON.stringify(e.lignes[3]));
+    ok('5. Prix saisi à la main ligne 4 : gardé, marqué manuel', !!e.lignes[3] && e.lignes[3].prixManuel === true && e.lignes[3].prixVente === propose(B[3].prix, contenances[3]) + 3, JSON.stringify(e.lignes[3]));
     ok('5. Ajout par CIP + Entrée sans passer par la grille, ajout aux flèches + Entrée par la désignation', e.lignes[1].cip === B[1].cip && e.lignes[2].cip === B[2].cip);
+    ok('5. Après chaque prix, curseur dans la recherche, contenu sélectionné : ' + (N - 4) + ' boîtes ajoutées au clavier seul', sansClic.length === 0
+      && e.lignes.slice(3, N).every((l, k) => l.cip === B[k + 3].cip), sansClic.slice(0, 3).join(' | '));
     ok('5. Aucun contrôle ni création pendant la saisie', requetes.controle === 0 && requetes.creer === 0, JSON.stringify(requetes));
 
     /* ---- 6. Entree sur plusieurs lignes ---- */
@@ -267,11 +286,10 @@ function nettoyer(avant) {
     const e6a = (await etat()).edition;
     await p.keyboard.press('Enter');
     await p.waitForTimeout(250);
-    const e6b = (await etat()).edition;
+    const e6b = (await etat()).edition, r6 = await rechercheActive();
     contenances[5] = 12;
-    ok('6. Entrée : contenance ligne 6 -> prix ligne 6 -> contenance ligne 7', e6a && e6a.rang === 5 && e6a.champ === 'prixVente' && e6b && e6b.rang === 6 && e6b.champ === 'contenance',
-      JSON.stringify([e6a, e6b]));
-    await p.keyboard.press('Escape');
+    ok('6. Entrée : contenance ligne 6 -> prix ligne 6 -> champ de recherche (contenu sélectionné), plus aucune cellule en saisie',
+      e6a && e6a.rang === 5 && e6a.champ === 'prixVente' && !e6b && r6.focus && r6.toutSelectionne, JSON.stringify([e6a, e6b, r6]));
 
     /* ---- 7. prix manuel puis contenance changee ---- */
     const prixManuel = propose(B[3].prix, contenances[3]) + 3;
