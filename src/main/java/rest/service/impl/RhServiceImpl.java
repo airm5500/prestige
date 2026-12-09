@@ -58,13 +58,43 @@ public class RhServiceImpl implements RhService {
         if (r) {
             q.setParameter(1, "%" + recherche.trim() + "%");
         }
+        /* plan du 08/12, point 3 : horaire habituel de chaque employe (jours travailles) */
+        java.util.Map<Object, JSONArray> horaires = new java.util.HashMap<>();
+        for (Object[] h : (List<Object[]>) em.createNativeQuery("SELECT employe_id, jour_semaine,"
+                + " TIME_FORMAT(debut, '%H:%i'), TIME_FORMAT(fin, '%H:%i'), pause_minutes FROM t_horaire_habituel"
+                + " ORDER BY jour_semaine").getResultList()) {
+            horaires.computeIfAbsent(h[0], k -> new JSONArray())
+                    .put(new JSONObject().put("jour", ((Number) h[1]).intValue()).put("debut", h[2]).put("fin", h[3])
+                            .put("pause", ((Number) h[4]).intValue()));
+        }
         JSONArray a = new JSONArray();
         for (Object[] l : (List<Object[]>) q.getResultList()) {
-            a.put(new JSONObject().put("id", l[0]).put("matricule", l[1]).put("badge", t(l[2])).put("nom", l[3])
-                    .put("prenoms", t(l[4])).put("poste", t(l[5])).put("telephone", t(l[6])).put("dtEntree", jour(l[7]))
+            a.put(new JSONObject().put("horaires", horaires.getOrDefault(l[0], new JSONArray())).put("id", l[0])
+                    .put("matricule", l[1]).put("badge", t(l[2])).put("nom", l[3]).put("prenoms", t(l[4]))
+                    .put("poste", t(l[5])).put("telephone", t(l[6])).put("dtEntree", jour(l[7]))
                     .put("dtSortie", jour(l[8])).put("statut", l[9]).put("userId", t(l[10])).put("login", t(l[11])));
         }
         return ok().put("data", a).put("total", a.length());
+    }
+
+    /** Remplace l'horaire habituel de l'employe par les jours remplis (deja controles). */
+    private void enregistrerHoraires(String id, org.json.JSONArray horaires, TUser operateur) {
+        em.createNativeQuery("DELETE FROM t_horaire_habituel WHERE employe_id = ?1").setParameter(1, id)
+                .executeUpdate();
+        for (int i = 0; i < horaires.length(); i++) {
+            JSONObject h = horaires.getJSONObject(i);
+            String d = h.optString("debut", "").trim(), f = h.optString("fin", "").trim();
+            if (d.isEmpty() && f.isEmpty()) {
+                continue;
+            }
+            em.createNativeQuery("INSERT INTO t_horaire_habituel (employe_id, jour_semaine, debut, fin, pause_minutes,"
+                    + " updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, NOW(), ?6)").setParameter(1, id)
+                    .setParameter(2, h.getInt("jour"))
+                    .setParameter(3, java.sql.Time.valueOf(rest.service.impl.rh.RegleRh.heure(d)))
+                    .setParameter(4, java.sql.Time.valueOf(rest.service.impl.rh.RegleRh.heure(f)))
+                    .setParameter(5, Math.max(0, h.optInt("pause", 0)))
+                    .setParameter(6, operateur == null ? null : operateur.getLgUSERID()).executeUpdate();
+        }
     }
 
     @Override
@@ -120,6 +150,14 @@ public class RhServiceImpl implements RhService {
         if (saisie != null) {
             return refus(saisie);
         }
+        /* plan du 08/12, point 3 : horaire habituel, controle avant toute ecriture */
+        org.json.JSONArray horaires = s.optJSONArray("horaires");
+        if (horaires != null) {
+            String e = rest.service.impl.rh.RegleRh.controlerHoraires(horaires);
+            if (e != null) {
+                return refus(e);
+            }
+        }
         LocalDate entree = date(s.optString("dtEntree", null)), sortie = date(s.optString("dtSortie", null));
         if (entree != null && sortie != null && sortie.isBefore(entree)) {
             return refus("La date de sortie est avant la date d'entrée.");
@@ -168,6 +206,9 @@ public class RhServiceImpl implements RhService {
         }
         /* retours du 13/10 (point 3) : l'historique des badges suit le numero saisi dans la fiche */
         badges.suivreFicheEmploye(id, badge, operateur);
+        if (horaires != null) {
+            enregistrerHoraires(id, horaires, operateur);
+        }
         return ok().put("id", id).put("message", nouveau ? "Employé créé." : "Employé enregistré.");
     }
 

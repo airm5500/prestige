@@ -83,6 +83,34 @@ public final class RegleRh {
         return null;
     }
 
+    /** Noms des jours de la semaine, du lundi (1) au dimanche (7). */
+    public static final List<String> JOURS_SEMAINE = Arrays.asList("lundi", "mardi", "mercredi", "jeudi", "vendredi",
+            "samedi", "dimanche");
+
+    /**
+     * Plan du 08/12, point 3 : controle de l'horaire habituel (une entree par jour travaille : jour 1 a 7, debut, fin,
+     * pause). Un jour laisse vide (ni debut ni fin) n'a pas d'horaire. Message d'erreur, ou null.
+     */
+    public static String controlerHoraires(org.json.JSONArray horaires) {
+        java.util.Set<Integer> vus = new java.util.HashSet<>();
+        for (int i = 0; i < horaires.length(); i++) {
+            org.json.JSONObject h = horaires.optJSONObject(i);
+            int jour = h == null ? 0 : h.optInt("jour", 0);
+            if (jour < 1 || jour > 7 || !vus.add(jour)) {
+                return "Jour de la semaine invalide ou en double.";
+            }
+            String d = h.optString("debut", "").trim(), f = h.optString("fin", "").trim();
+            if (d.isEmpty() && f.isEmpty()) {
+                continue;
+            }
+            String e = controlerPlanning("TRAVAIL", d, f, h.optInt("pause", 0));
+            if (e != null) {
+                return "Horaire habituel du " + JOURS_SEMAINE.get(jour - 1) + " : " + e;
+            }
+        }
+        return null;
+    }
+
     /** Controle d'une absence : message d'erreur, ou null. */
     public static String controlerAbsence(String type, LocalDate debut, LocalDate fin, String demiJournee) {
         if (!TYPES_ABSENCE.contains(type)) {

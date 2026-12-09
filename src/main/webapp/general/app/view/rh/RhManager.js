@@ -303,7 +303,7 @@ Ext.define('testextjs.view.rh.RhManager', {
     },
 
     ficheEmployeCmp: function () {
-        return this.fenetreRh('fenetreEmploye', 'Employé', this.ficheEmploye(), 460).down('#ficheEmploye');
+        return this.fenetreRh('fenetreEmploye', 'Employé', this.ficheEmploye(), 460, 720).down('#ficheEmploye');
     },
 
     afficherEquipes: function (actif) {
@@ -770,7 +770,7 @@ Ext.define('testextjs.view.rh.RhManager', {
     ongletEmployes: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {
-            fields: ['id', 'matricule', 'badge', 'nom', 'prenoms', 'poste', 'telephone', 'dtEntree', 'dtSortie', 'statut', 'userId', 'login'],
+            fields: ['id', 'matricule', 'badge', 'nom', 'prenoms', 'poste', 'telephone', 'dtEntree', 'dtSortie', 'statut', 'userId', 'login', 'horaires'],
             proxy: {type: 'ajax', url: '../api/v1/rh/employes', reader: {type: 'json', root: 'data', totalProperty: 'total'}}
         });
         store.on('beforeload', function (s) {
@@ -864,7 +864,8 @@ Ext.define('testextjs.view.rh.RhManager', {
                 {xtype: 'datefield', name: 'dtEntree', fieldLabel: 'Entrée', format: 'd/m/Y', emptyText: 'jj/mm/aaaa'},
                 {xtype: 'datefield', name: 'dtSortie', fieldLabel: 'Sortie', format: 'd/m/Y', emptyText: 'jj/mm/aaaa (si parti)'},
                 {xtype: 'combobox', name: 'statut', fieldLabel: 'Statut', editable: false, queryMode: 'local', displayField: 'l', valueField: 'v',
-                    value: 'ACTIF', store: Ext.create('Ext.data.Store', {fields: ['v', 'l'], data: [{v: 'ACTIF', l: 'Actif'}, {v: 'INACTIF', l: 'Inactif'}]})}
+                    value: 'ACTIF', store: Ext.create('Ext.data.Store', {fields: ['v', 'l'], data: [{v: 'ACTIF', l: 'Actif'}, {v: 'INACTIF', l: 'Inactif'}]})},
+                me.champsHoraire()
             ],
             buttons: [{text: 'Fermer', itemId: 'btnFermerEmploye', cls: 'fen-btn', tooltip: 'Fermer la fiche sans enregistrer', handler: function () {
                         me.ficheEmployeCmp().up('window').hide();
@@ -873,6 +874,54 @@ Ext.define('testextjs.view.rh.RhManager', {
                         me.enregistrerEmploye();
                     }}]
         };
+    },
+
+    /*
+     * Plan du 08/12, point 3 : horaire habituel (un jour par ligne). Quand le planning du jour n'est pas saisi, le
+     * retard se mesure sur cet horaire. Jour laisse vide = pas d'horaire habituel ce jour-la.
+     */
+    JOURS_LONGS: ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'],
+
+    champsHoraire: function () {
+        var me = this, lignes = [];
+        for (var i = 1; i <= 7; i++) {
+            lignes.push({xtype: 'fieldcontainer', itemId: 'horaire' + i, fieldLabel: me.JOURS_LONGS[i - 1], labelWidth: 80, layout: 'hbox',
+                margin: '0 0 3 0', items: [
+                    {xtype: 'textfield', itemId: 'hDebut', name: 'hDebut' + i, width: 70, emptyText: 'début', maxLength: 5, enforceMaxLength: true},
+                    {xtype: 'displayfield', value: 'à', margin: '0 6'},
+                    {xtype: 'textfield', itemId: 'hFin', name: 'hFin' + i, width: 70, emptyText: 'fin', maxLength: 5, enforceMaxLength: true},
+                    {xtype: 'numberfield', itemId: 'hPause', name: 'hPause' + i, width: 92, margin: '0 0 0 8', minValue: 0, maxValue: 600,
+                        allowDecimals: false, emptyText: 'pause min', hideTrigger: true}
+                ]});
+        }
+        return {xtype: 'fieldset', itemId: 'horaireHabituel', title: 'Horaire habituel', margin: '10 0 0 0', anchor: '100%',
+            defaults: {anchor: '100%'}, items: [{xtype: 'component', margin: '0 0 6 0', style: 'color:#566573;font-size:11px',
+                    html: 'Sert à mesurer les retards les jours où le planning n'est pas saisi. Ex. : 08:00 à 17:00, pause 60. Jour vide = pas d'horaire.'}]
+                    .concat(lignes)};
+    },
+
+    /** Horaire habituel saisi dans la fiche : [{jour, debut, fin, pause}] pour les 7 jours. */
+    lireHoraires: function (f) {
+        var a = [];
+        for (var i = 1; i <= 7; i++) {
+            var c = f.down('#horaire' + i);
+            a.push({jour: i, debut: Ext.String.trim(c.down('#hDebut').getValue() || ''), fin: Ext.String.trim(c.down('#hFin').getValue() || ''),
+                pause: c.down('#hPause').getValue() || 0});
+        }
+        return a;
+    },
+
+    remplirHoraires: function (f, horaires) {
+        var parJour = {};
+        Ext.Array.each(horaires || [], function (h) {
+            parJour[h.jour] = h;
+        });
+        for (var i = 1; i <= 7; i++) {
+            var c = f.down('#horaire' + i), h = parJour[i];
+            c.down('#hDebut').setValue(h ? h.debut : '');
+            c.down('#hFin').setValue(h ? h.fin : '');
+            c.down('#hPause').setValue(h && h.pause ? h.pause : null);
+        }
     },
 
     editerEmploye: function (rec) {
@@ -891,6 +940,7 @@ Ext.define('testextjs.view.rh.RhManager', {
         });
         f.getForm().setValues({id: d.id || '', matricule: d.matricule || '', nom: d.nom || '', prenoms: d.prenoms || '', poste: d.poste || '',
             badge: d.badge || '', telephone: d.telephone || '', dtEntree: date(d.dtEntree), dtSortie: date(d.dtSortie), statut: d.statut || 'ACTIF'});
+        me.remplirHoraires(f, d.horaires);
         f.up('window').show();
         (rec ? f.getForm().findField('matricule') : u).focus(false, 200);
     },
@@ -910,7 +960,7 @@ Ext.define('testextjs.view.rh.RhManager', {
         }
         me.appel('POST', '../api/v1/rh/employes', {id: id, matricule: v('matricule'), nom: v('nom'), prenoms: v('prenoms'),
             poste: v('poste'), badge: v('badge'), telephone: v('telephone'), dtEntree: v('dtEntree') ? me.iso(v('dtEntree')) : '',
-            dtSortie: v('dtSortie') ? me.iso(v('dtSortie')) : '', userId: v('userId') || '', statut: v('statut')}, function () {
+            dtSortie: v('dtSortie') ? me.iso(v('dtSortie')) : '', userId: v('userId') || '', statut: v('statut'), horaires: me.lireHoraires(f)}, function () {
             f.up('window').hide();
             me.down('#ongletEmployes').getStore().load();
         });
@@ -1847,7 +1897,10 @@ Ext.define('testextjs.view.rh.RhManager', {
     ongletTableau: function () {
         var me = this;
         var store = Ext.create('Ext.data.Store', {fields: ['employeId', 'employe', 'matricule', 'joursPrevus', 'joursPresents', 'joursAbsenceJustifiee',
-                'absencesNonJustifiees', 'retards', 'minutesRetard', 'departsAnticipes', 'minutesPrevues', 'minutesPresence', 'heuresSup', 'anomalies'], data: []});
+                'absencesNonJustifiees', 'retards', 'minutesRetard', 'departsAnticipes', 'minutesPrevues', 'minutesPresence', 'heuresSup', 'anomalies',
+                'joursControles', 'tauxRetard', 'retardMoyen', 'rang'], data: [],
+            /* plan du 08/12, point 3 : classement des retards (taux, puis minutes, puis nom) */
+            sorters: [{property: 'rang', direction: 'ASC'}, {property: 'employe', direction: 'ASC'}]});
         var params = function () {
             var t = me.down('#ongletTableau');
             return 'du=' + me.iso(t.down('#tabDu').getValue()) + '&au=' + me.iso(t.down('#tabAu').getValue());
@@ -1870,9 +1923,25 @@ Ext.define('testextjs.view.rh.RhManager', {
                     }},
                 {text: 'Imprimer', itemId: 'btnTableauPdf', iconCls: 'printable', handler: function () {
                         window.open('../api/v1/rh/tableau/pdf?' + params(), '_blank');
+                    }},
+                {text: 'Rapport de l\'employé', itemId: 'btnRapportEmploye', disabled: true,
+                    tooltip: 'Détail jour par jour de l\'employé choisi sur la période (double-clic sur la ligne)', handler: function () {
+                        var r = me.down('#ongletTableau').getSelectionModel().getSelection()[0];
+                        if (r) {
+                            me.ouvrirRapport(r);
+                        }
                     }}
             ],
+            listeners: {
+                selectionchange: function (sm, sel) {
+                    me.down('#btnRapportEmploye').setDisabled(!sel.length);
+                },
+                itemdblclick: function (v, r) {
+                    me.ouvrirRapport(r);
+                }
+            },
             columns: [
+                {text: 'Rang', dataIndex: 'rang', width: 55, align: 'right', tooltip: 'Classement des retards : taux, puis durée des retards'},
                 {text: 'Employé', dataIndex: 'employe', flex: 1, renderer: function (v, m, r) {
                         return '<b>' + me.esc(v) + '</b> <span style="color:#7f8c8d">' + me.esc(r.get('matricule')) + '</span>';
                     }},
@@ -1888,6 +1957,18 @@ Ext.define('testextjs.view.rh.RhManager', {
                 {text: 'Durée des retards', dataIndex: 'minutesRetard', width: 110, align: 'right', renderer: function (v) {
                         return v ? me.heures(v) : '';
                     }},
+                {text: 'Taux de retard', dataIndex: 'tauxRetard', width: 95, align: 'right',
+                    tooltip: 'Retards ÷ jours contrôlés (présent avec un horaire prévu : planning ou horaire habituel)', renderer: function (v, m, r) {
+                        if (v === null || v === undefined || v === '') {
+                            return '<span style="color:#95a5a6" title="Aucun jour contrôlé">—</span>';
+                        }
+                        var t = me.taux(v);
+                        return '<span title="' + r.get('retards') + ' sur ' + r.get('joursControles') + ' jour(s) contrôlé(s)">'
+                                + (v > 0 ? '<b style="color:#c0392b">' + t + '</b>' : t) + '</span>';
+                    }},
+                {text: 'Retard moyen', dataIndex: 'retardMoyen', width: 90, align: 'right', renderer: function (v) {
+                        return v ? v + ' min' : '';
+                    }},
                 {text: 'Départs anticipés', dataIndex: 'departsAnticipes', width: 110, align: 'right'},
                 {text: 'Prévu', dataIndex: 'minutesPrevues', width: 80, align: 'right', renderer: function (v) {
                         return me.heures(v);
@@ -1899,6 +1980,96 @@ Ext.define('testextjs.view.rh.RhManager', {
                         return v ? '<b style="color:#1e8449">' + me.heures(v) + '</b>' : '';
                     }},
                 {text: 'Anomalies', dataIndex: 'anomalies', width: 80, align: 'right'}
+            ]
+        };
+    },
+
+    taux: function (v) {
+        return Ext.util.Format.number(Number(v), '0.0').replace('.', ',') + ' %';
+    },
+
+    /*
+     * Plan du 08/12, point 3 : rapport d'un employe sur la periode du tableau (synthese + detail jour par jour),
+     * en Excel et en PDF. Lecture seule.
+     */
+    ouvrirRapport: function (rec) {
+        var me = this, t = me.down('#ongletTableau'), du = me.iso(t.down('#tabDu').getValue()), au = me.iso(t.down('#tabAu').getValue());
+        var id = rec.get('employeId'), q = 'du=' + du + '&au=' + au + '&employeId=' + encodeURIComponent(id);
+        var w = me.fenetreRh('fenetreRapport', 'Rapport', me.rapportEmploye(), 1000, 640), g = w.down('#rapportJours');
+        w.rapport = q;
+        w.setTitle('Rapport de ' + me.esc(rec.get('employe')) + ' — du ' + me.fr(du) + ' au ' + me.fr(au));
+        var taux = rec.get('tauxRetard');
+        w.down('#rapportSynthese').update('<div class="rh-synthese" style="padding:6px 4px;line-height:1.7">'
+                + '<b>' + rec.get('joursPresents') + '</b> jour(s) présent(s) sur <b>' + rec.get('joursPrevus') + '</b> prévu(s)'
+                + ' · <b>' + rec.get('retards') + '</b> retard(s), ' + (rec.get('minutesRetard') ? me.heures(rec.get('minutesRetard')) : '0 h')
+                + ' · taux de retard <b data-taux="1">' + (taux === null || taux === undefined || taux === '' ? '—' : me.taux(taux)) + '</b>'
+                + (rec.get('retardMoyen') ? ' (' + rec.get('retardMoyen') + ' min en moyenne)' : '')
+                + ' · rang <b>' + rec.get('rang') + '</b> sur ' + t.getStore().getCount()
+                + '<br>Absences non justifiées : <b>' + (rec.get('absencesNonJustifiees') || 0) + '</b>'
+                + ' · départs anticipés : <b>' + (rec.get('departsAnticipes') || 0) + '</b>'
+                + ' · présence ' + me.heures(rec.get('minutesPresence')) + ' pour ' + me.heures(rec.get('minutesPrevues')) + ' prévues'
+                + (rec.get('heuresSup') ? ' · heures sup. ' + me.heures(rec.get('heuresSup')) : '') + '</div>');
+        g.getStore().removeAll();
+        w.show();
+        me.appel('GET', '../api/v1/rh/presences?' + q, null, function (r) {
+            g.getStore().loadData(r.data);
+        });
+    },
+
+    rapportEmploye: function () {
+        var me = this;
+        var store = Ext.create('Ext.data.Store', {fields: ['jour', 'prevu', 'sourcePrevu', 'pointages', 'entree', 'sortie', 'minutesPrevues',
+                'minutesPresence', 'retard', 'departAnticipe', 'heuresSup', 'absence', 'anomalies'], data: [],
+            sorters: [{property: 'jour', direction: 'ASC'}]});
+        var w = function () {
+            return me.fenetres.fenetreRapport;
+        };
+        return {
+            xtype: 'panel', itemId: 'panneauRapport', layout: {type: 'vbox', align: 'stretch'}, border: false,
+            items: [
+                {xtype: 'component', itemId: 'rapportSynthese', html: ''},
+                {xtype: 'grid', itemId: 'rapportJours', flex: 1, store: store,
+                    viewConfig: {emptyText: 'Aucune journée sur la période.', deferEmptyText: false},
+                    columns: [
+                        {text: 'Jour', dataIndex: 'jour', width: 95, renderer: function (v) {
+                                return me.JOURS[(Ext.Date.parse(v, 'Y-m-d').getDay() + 6) % 7] + ' ' + me.fr(v);
+                            }},
+                        {text: 'Prévu', dataIndex: 'prevu', width: 150, renderer: function (v, m, r) {
+                                return r.get('sourcePrevu') === 'HABITUEL' ? '<span style="color:#566573" title="Planning non saisi : horaire habituel">'
+                                        + me.esc(v) + '</span>' : me.esc(v);
+                            }},
+                        {text: 'Entrée', dataIndex: 'entree', width: 60},
+                        {text: 'Sortie', dataIndex: 'sortie', width: 60},
+                        {text: 'Présence', dataIndex: 'minutesPresence', width: 75, align: 'right', renderer: function (v) {
+                                return v ? me.heures(v) : '';
+                            }},
+                        {text: 'Retard', dataIndex: 'retard', width: 70, align: 'right', renderer: function (v) {
+                                return v ? '<b style="color:#c0392b">' + v + ' min</b>' : '';
+                            }},
+                        {text: 'Départ anticipé', dataIndex: 'departAnticipe', width: 100, align: 'right', renderer: function (v) {
+                                return v ? v + ' min' : '';
+                            }},
+                        {text: 'Heures sup.', dataIndex: 'heuresSup', width: 80, align: 'right', renderer: function (v) {
+                                return v ? me.heures(v) : '';
+                            }},
+                        {text: 'Absence', dataIndex: 'absence', width: 90},
+                        {text: 'Anomalies', dataIndex: 'anomalies', flex: 1, renderer: function (v) {
+                                return v ? Ext.Array.map(v.split(','), function (a) {
+                                    return me.esc(me.ANOMALIES[a] || a);
+                                }).join(', ') : '';
+                            }}
+                    ]}
+            ],
+            buttons: [
+                {text: 'Excel', itemId: 'btnRapportExcel', iconCls: 'export_excel_icon', handler: function () {
+                        window.location = '../api/v1/rh/tableau/excel?detail=true&' + w().rapport;
+                    }},
+                {text: 'Imprimer', itemId: 'btnRapportPdf', iconCls: 'printable', handler: function () {
+                        window.open('../api/v1/rh/rapport/pdf?' + w().rapport, '_blank');
+                    }},
+                {text: 'Fermer', itemId: 'btnFermerRapport', cls: 'fen-btn', handler: function () {
+                        w().hide();
+                    }}
             ]
         };
     },
