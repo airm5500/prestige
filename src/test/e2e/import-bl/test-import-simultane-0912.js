@@ -116,6 +116,11 @@ async function lancerImport(p, f) {
       const lb = jb && jb.orderId ? Number(q(`SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDER_ID = '${jb.orderId}'`)) : 0;
       ok(`${cas.nom} : poste B, ${cas.lignes ? 'sa commande avec ses ' + cas.lignes + ' lignes' : 'aucune commande (fichier vide)'}`, cas.lignes ? lb === cas.lignes : !!jb && !jb.orderId, `${lb} ligne(s)`);
       ok(`${cas.nom} : bilan, ${cas.lignes ? 2 : 1} commande(s) créée(s)`, nbCommandes() - avant === (cas.lignes ? 2 : 1), `${nbCommandes() - avant}`);
+      /* retour de Codex du 09/12 : deux imports en meme temps lisaient le meme compteur : meme numero de commande */
+      if (ja && ja.orderId && jb && jb.orderId) {
+        const refs = [ja.orderId, jb.orderId].map((id) => q(`SELECT str_REF_ORDER FROM t_order WHERE lg_ORDER_ID = '${id}'`));
+        ok(`${cas.nom} : numéros de commande distincts pour les deux imports`, refs.every(Boolean) && refs[0] !== refs[1], refs.join(' / '));
+      }
       for (const pg of [pa, pb]) {
         await pg.waitForTimeout(800);
         for (let k = 0; k < 4; k++) {

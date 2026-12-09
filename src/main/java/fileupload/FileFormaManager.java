@@ -213,7 +213,8 @@ public class FileFormaManager extends HttpServlet {
     }
 
     private TOrder createOrder(TGrossiste grossiste, TUser user) {
-        return lignes().createOrder(grossiste, user);
+        /* retour de Codex du 09/12 : numero tire a la validation seulement (numeroterAuMomentDeValider) */
+        return lignes().createOrder(grossiste, user, false);
     }
 
     @Override
@@ -561,7 +562,43 @@ public class FileFormaManager extends HttpServlet {
             json.put("aucuneCommande", true);
             return;
         }
+        numeroterAuMomentDeValider(json.optString("orderId", ""));
         userTransaction.commit();
+    }
+
+    /**
+     * Retour de Codex du 09/12 : le numero de commande etait tire du compteur KEY_LAST_ORDER_COMMAND_NUMBER au debut de
+     * l'import, sans verrou, et ecrit aussitot ; deux imports en meme temps recevaient le meme numero (le second
+     * reecrivait sa valeur perimee apres la validation du premier). Il n'est plus tire qu'une fois, juste avant la
+     * validation, compteur relu et verrouille (SELECT ... FOR UPDATE) : le second import attend la fin de la validation
+     * du premier et prend le numero suivant.
+     */
+    private void numeroterAuMomentDeValider(String orderId) throws JSONException {
+        if (orderId == null || orderId.isEmpty()) {
+            return;
+        }
+        TOrder order = em.find(TOrder.class, orderId);
+        TParameters compteur = em.find(TParameters.class, "KEY_LAST_ORDER_COMMAND_NUMBER");
+        if (order == null || compteur == null || order.getLgGROSSISTEID() == null) {
+            return;
+        }
+        /*
+         * lecture verrouillante explicite de la derniere valeur validee (le compteur charge par em.find peut etre plus
+         * ancien)
+         */
+        Object valeur = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1 FOR UPDATE")
+                .setParameter(1, "KEY_LAST_ORDER_COMMAND_NUMBER").setFlushMode(javax.persistence.FlushModeType.COMMIT)
+                .getSingleResult();
+        compteur.setStrVALUE(valeur == null ? null : valeur.toString());
+        String numero = lignes().buildCommandeRef(java.time.LocalDate.now());
+        /*
+         * colonne seule, comme le N° BL (numeroBlCommande) : modifier l'objet faisait reecrire toute la ligne au
+         * commit, N° BL du fichier efface compris (essai du 09/12, import de BL en masse)
+         */
+        em.flush();
+        em.createNativeQuery("UPDATE t_order SET str_REF_ORDER = ?1 WHERE lg_ORDER_ID = ?2").setParameter(1, numero)
+                .setParameter(2, orderId).executeUpdate();
+        em.refresh(order);
     }
 
     /** Annule la transaction ouverte a la main si elle est encore active : elle ne doit pas survivre a la requete. */

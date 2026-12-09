@@ -111,6 +111,14 @@ public class LignesCommandeImport {
     }
 
     public TOrder createOrder(TGrossiste grossiste, TUser user) {
+        return createOrder(grossiste, user, true);
+    }
+
+    /**
+     * @param numeroter
+     *            faux : pas de numero ni d'ecriture du compteur ici (import de fichier, numero tire a la validation)
+     */
+    public TOrder createOrder(TGrossiste grossiste, TUser user, boolean numeroter) {
         TOrder order = new TOrder();
         order.setLgORDERID(RandomStringUtils.randomAlphanumeric(20));
         order.setLgUSERID(user);
@@ -118,7 +126,9 @@ public class LignesCommandeImport {
 
             if (grossiste != null) {
                 order.setLgGROSSISTEID(grossiste);
-                order.setStrREFORDER(this.buildCommandeRef(LocalDate.now()));
+                if (numeroter) {
+                    order.setStrREFORDER(this.buildCommandeRef(LocalDate.now()));
+                }
             }
         } catch (Exception e) {
             LOG.log(Level.INFO, null, e);
