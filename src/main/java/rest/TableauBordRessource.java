@@ -536,6 +536,7 @@ public class TableauBordRessource {
     @GET
     @Path("top-marges")
     public Response topMarges(@QueryParam("date") String date, @DefaultValue("10") @QueryParam("limite") int limite,
+            @DefaultValue("mois") @QueryParam("periode") String periode,
             @DefaultValue("0") @QueryParam("frais") int frais) {
         TUser u = utilisateur();
         if (u == null) {
@@ -543,8 +544,31 @@ public class TableauBordRessource {
         }
         LocalDate j = jour(date);
         String e = emplacement(u);
-        return cache("top-marges|" + j + "|" + limite + "|" + e, COURT * 3, frais == 1,
-                () -> analyseMarges.topMarges(j.withDayOfMonth(1), j, e, limite));
+        /* plan du 08/12, point 8 : mois en cours, ou les 2 / 3 derniers mois fermes */
+        String p = "2mois".equals(periode) || "3mois".equals(periode) ? periode : "mois";
+        LocalDate[] b = rest.service.impl.AnalyseMargesService.periodeTopMarges(j, p);
+        return cache("top-marges|" + p + "|" + j + "|" + limite + "|" + e, COURT * 3, frais == 1,
+                () -> analyseMarges.topMarges(b[0], b[1], e, limite).put("periode", p));
+    }
+
+    /**
+     * Plan du 08/12, point 8 : CA net par jour de la semaine (lundi a dimanche) contenant « date », et de la semaine
+     * d'avant ; memes ventes que la tuile « CA net du jour ».
+     */
+    @GET
+    @Path("ca-semaine")
+    public Response caSemaine(@QueryParam("date") String date, @QueryParam("aujourdhui") String aujourdhui,
+            @DefaultValue("0") @QueryParam("frais") int frais) {
+        if (utilisateur() == null) {
+            return deconnecte();
+        }
+        LocalDate j = jour(date);
+        LocalDate lundi = j.minusDays(j.getDayOfWeek().getValue() - 1L);
+        /* le « jour » du tableau de bord (celui de ses autres cartes), jamais apres aujourd'hui */
+        LocalDate maintenant = LocalDate.now(horloge);
+        LocalDate a = aujourdhui == null ? maintenant : jour(aujourdhui);
+        LocalDate fin = a.isAfter(maintenant) ? maintenant : a;
+        return cache("ca-semaine|" + lundi + "|" + fin, COURT, frais == 1, () -> service.caSemaine(lundi, fin));
     }
 
     /** Plan du 19/11 : carte « BFR », meme service que le menu ; reservee au droit du menu ; cache de 15 minutes. */

@@ -26,6 +26,35 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
          * zone vide. Une carte qui ne tient pas dans le reste de la ligne passe a la suivante et la derniere carte de la
          * ligne s'elargit jusqu'au bord droit ; de meme pour la derniere ligne. Fonction pure (test de coherence).
          */
+        /**
+         * Ordre des cartes : celui memorise par l'utilisateur (identifiants connus seulement) ; une carte qu'il n'a pas
+         * encore vue prend place juste apres sa voisine de la liste par defaut (plan du 08/12, point 8 : « CA par
+         * semaine » a cote de l'activite des equipes), en tete si elle est la premiere. Fonction pure (testee).
+         */
+        ordonner: function (ids, memorise) {
+            var r = [], i, x, k, pos;
+            for (i = 0; i < (memorise || []).length; i++) {
+                x = memorise[i];
+                if (ids.indexOf(x) >= 0 && r.indexOf(x) < 0) {
+                    r.push(x);
+                }
+            }
+            for (i = 0; i < ids.length; i++) {
+                x = ids[i];
+                if (r.indexOf(x) >= 0) {
+                    continue;
+                }
+                pos = 0;
+                for (k = i - 1; k >= 0; k--) {
+                    if (r.indexOf(ids[k]) >= 0) {
+                        pos = r.indexOf(ids[k]) + 1;
+                        break;
+                    }
+                }
+                r.splice(pos, 0, x);
+            }
+            return r;
+        },
         comblerLargeurs: function (initiales) {
             var largeurs = [], reste = 12, derniere = -1, i, n;
             for (i = 0; i < initiales.length; i++) {
@@ -67,7 +96,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             {id: 'alertes', titre: 'Alertes', ico: 'fa-bell', t: 't-ambre', l: 'l4'},
             /* Plan avoir du 08/11, point 1 : reperes du jour de l'activite des equipes ; reservee au droit du menu
                (droit : xtype du menu, la carte n'est pas construite s'il manque au menu de l'utilisateur) */
-            {id: 'activite', titre: 'Activité des équipes (jour)', ico: 'fa-user-clock', t: 't-violet', l: 'l12', droit: 'activiteequipes'},
+            {id: 'activite', titre: 'Activité des équipes (jour)', ico: 'fa-user-clock', t: 't-violet', l: 'l6', droit: 'activiteequipes'},
+            /* Plan du 08/12, point 8 : CA de la semaine et de la semaine d'avant, a cote de l'activite des equipes
+               (qui passe de l12 a l6 : elle laissait une zone vide) ; semaine au choix */
+            {id: 'casemaine', titre: 'CA par semaine', ico: 'fa-calendar-week', t: 't-bleu', l: 'l6'},
             /* Retours du 06/10 : frequentation par tranche de 2 h, semaine precedente et semaine en cours. */
             {id: 'frequentation', titre: 'Fréquentation par tranche horaire', ico: 'fa-clock', t: 't-cyan', l: 'l12'},
             /* Retour du 24/10 : carte d'affluence jour x heure, semaine au choix */
@@ -388,16 +420,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     },
 
     ordre: function (liste, cle) {
-        var ids = Ext.Array.pluck(liste, 'id'), mem = this.prefs[cle] || [];
-        var r = Ext.Array.filter(mem, function (x) {
-            return ids.indexOf(x) >= 0;
-        });
-        Ext.each(ids, function (x) {
-            if (r.indexOf(x) < 0) {
-                r.push(x);
-            }
-        });
-        return r;
+        return testextjs.view.tableaubord.TableauBord.ordonner(Ext.Array.pluck(liste, 'id'), this.prefs[cle] || []);
     },
 
     retire: function (id) {
@@ -740,8 +763,14 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                     me.dessinerTopMois();
                 });
             },
+            casemaine: function () {
+                lire('../api/v1/tableau-bord/ca-semaine', {date: me.semaineCa || j, aujourdhui: j, frais: fr}, function (o) {
+                    me.donneesCaSemaine = o;
+                    me.dessinerCaSemaine();
+                });
+            },
             topmarges: function () {
-                lire('../api/v1/tableau-bord/top-marges', {date: j, limite: 10, frais: fr}, function (o) {
+                lire('../api/v1/tableau-bord/top-marges', {date: j, limite: 10, periode: me.periodeMarges(), frais: fr}, function (o) {
                     me.donneesTopMarges = o;
                     me.dessinerTopMarges();
                 });
@@ -1361,6 +1390,75 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         c.innerHTML = html;
     },
 
+    /* --- CA par semaine (plan du 08/12, point 8) : semaine du lundi au dimanche, au choix (◀ ▶, calendrier, cette
+       semaine) ; jamais apres aujourd'hui. Memes ventes que la tuile « CA net du jour ». */
+
+    choisirSemaineCa: function (valeur) {
+        var me = this, auj = me.jour();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur || '') || !Ext.Date.parse(valeur, 'Y-m-d')) {
+            return;
+        }
+        me.semaineCa = valeur >= auj ? null : valeur;
+        me.chargerCarte('casemaine');
+    },
+
+    changerSemaineCa: function (sens) {
+        var me = this;
+        if (sens === 'courante') {
+            me.choisirSemaineCa(me.jour());
+            return;
+        }
+        var d = Ext.Date.parse(me.semaineCa || me.jour(), 'Y-m-d');
+        me.choisirSemaineCa(Ext.Date.format(Ext.Date.add(d, Ext.Date.DAY, sens === 'prec' ? -7 : 7), 'Y-m-d'));
+    },
+
+    dessinerCaSemaine: function () {
+        var me = this, o = me.donneesCaSemaine, c = me.corps('casemaine');
+        if (!c) {
+            return;
+        }
+        if (!o || !o.success) {
+            me.erreur('casemaine');
+            return;
+        }
+        var auj = me.jour(), choisi = me.semaineCa || auj, courante = !me.semaineCa;
+        var jj = function (iso) {
+            return String(iso).split('-').reverse().slice(0, 2).join('/');
+        };
+        var noms = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+        var out = me.outils('casemaine');
+        if (out) {
+            out.innerHTML = '<span class="tb-freq-date"><span class="tb-seg"><button data-cs="prec" title="Semaine précédente">◀</button>'
+                    + '<button data-cs="suiv" title="Semaine suivante"' + (courante ? ' disabled' : '') + '>▶</button></span> '
+                    + '<input type="date" class="tb-select" data-csjour="1" title="Un jour de la semaine voulue" value="' + choisi + '" max="' + auj + '"> '
+                    + (courante ? '<span class="tb-note">cette semaine</span>' : '<span class="tb-lien" data-cs="courante">Cette semaine</span>') + '</span>';
+        }
+        var j = o.jours || [], p = o.precedente || [];
+        var max = Math.max.apply(null, j.concat(p).map(function (x) {
+            return Math.max(0, x.ca || 0);
+        }).concat([1]));
+        var evo = o.evolution;
+        var fleche = evo === null || evo === undefined ? '' : '<span class="tb-cs-evo" style="color:' + (evo >= 0 ? '#16a34a' : '#dc2626') + ';font-weight:bold">'
+                + (evo >= 0 ? '▲ +' : '▼ ') + String(evo).replace('.', ',') + ' %</span>';
+        var lignes = j.map(function (x, i) {
+            var y = p[i] || {ca: 0};
+            return '<tr data-cs-jour="' + x.date + '" data-ca="' + x.ca + '" data-ca-prec="' + y.ca + '"><td>' + noms[i] + ' ' + jj(x.date) + '</td>'
+                    + '<td class="tb-n">' + (x.futur ? '<span class="tb-note">—</span>' : '<b>' + me.fmt(x.ca) + '</b>') + '</td>'
+                    + '<td><div class="tb-barre"><i style="width:' + (x.futur ? 0 : Math.max(0, x.ca) * 100 / max) + '%;background:#2E75B6"></i></div>'
+                    + '<div class="tb-barre" style="margin-top:2px"><i style="width:' + (Math.max(0, y.ca) * 100 / max) + '%;background:#9ca3af"></i></div></td>'
+                    + '<td class="tb-n tb-note">' + me.fmt(y.ca) + '</td></tr>';
+        }).join('');
+        c.innerHTML = '<div class="tb-cs-tete"><div class="tb-l">CA net ' + (courante ? 'de la semaine en cours' : 'de la semaine') + ' (du ' + jj(o.lundi) + ' au '
+                + jj(j.length ? j[6].date : o.lundi) + ')</div><div class="tb-v tb-cs-total" data-total="' + o.semaine + '">' + me.fmt(o.semaine) + ' ' + fleche + '</div>'
+                + '<div class="tb-note tb-cs-comparaison">Semaine précédente' + (o.joursEcoules < 7 ? ', mêmes jours (' + o.joursEcoules + ' j)' : '') + ' : <b data-a-date="'
+                + o.precedenteADate + '">' + me.fmt(o.precedenteADate) + '</b>' + (o.joursEcoules < 7 ? ' · complète : <b data-complete="' + o.precedenteComplete + '">'
+                + me.fmt(o.precedenteComplete) + '</b>' : '') + '</div></div>'
+                + '<table class="tb-fixe tb-casemaine" style="margin-top:6px"><tr><th style="width:24%">Jour</th><th class="tb-n" style="width:22%">Semaine</th>'
+                + '<th style="width:32%"></th><th class="tb-n" style="width:22%">Sem. préc.</th></tr>' + lignes + '</table>'
+                + '<div class="tb-note" style="margin-top:6px">CA net TTC (remises déduites), mêmes ventes que la tuile « CA net du jour » ; '
+                + '<span style="color:#2E75B6">■</span> semaine, <span style="color:#9ca3af">■</span> semaine précédente.</div>';
+    },
+
     /* --- frequentation : date au choix (plan du 21/11) : ◀ Veille, calendrier, Aujourd'hui. La semaine affichee va du
        lundi au jour choisi ; la semaine precedente suit. Jamais apres aujourd'hui. */
 
@@ -1534,14 +1632,41 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         var me = this, max = Ext.Array.max(Ext.Array.map(l, function (p) {
             return Math.max(0, p.marge);
         })) || 1;
-        return '<table class="tb-fixe tb-marges"><tr><th style="width:5%">#</th><th style="width:37%">Produit</th><th class="tb-n" style="width:13%">Marge</th>'
-                + '<th style="width:12%"></th><th class="tb-n" style="width:11%">Taux</th><th class="tb-n" style="width:13%">CA HT</th><th class="tb-n" style="width:9%">Qté</th></tr>'
+        /* plan du 08/12, point 8 : stock restant (rayon + réserve), VMJ et couverture (couv), mêmes règles que la commande */
+        return '<table class="tb-fixe tb-marges"><tr><th style="width:4%">#</th><th style="width:26%">Produit</th><th class="tb-n" style="width:11%">Marge</th>'
+                + '<th style="width:7%"></th><th class="tb-n" style="width:8%">Taux</th><th class="tb-n" style="width:11%">CA HT</th><th class="tb-n" style="width:7%">Qté</th>'
+                + '<th class="tb-n" style="width:8%" title="Stock restant : rayon + réserve">Stock</th><th class="tb-n" style="width:8%" title="Vente moyenne par jour (prévision du mois / 30)">VMJ</th>'
+                + '<th class="tb-n" style="width:10%" title="Couverture : jours de vente que le stock assure au rythme de la VMJ">Couv</th></tr>'
                 + l.map(function (p, i) {
-                    return '<tr><td>' + ((debut || 0) + i + 1) + '</td><td class="tb-nom1" title="' + me.esc(p.libelle + (p.cip ? ' · ' + p.cip : '')) + '">' + me.esc(p.libelle)
+                    return '<tr data-marge-id="' + me.esc(p.id) + '"><td>' + ((debut || 0) + i + 1) + '</td><td class="tb-nom1" title="' + me.esc(p.libelle + (p.cip ? ' · ' + p.cip : '')) + '">' + me.esc(p.libelle)
                             + '</td><td class="tb-n"><b>' + me.fmt(p.marge) + '</b></td><td><div class="tb-barre"><i style="width:' + (Math.max(0, p.marge) * 100 / max)
                             + '%;background:#16a34a"></i></div></td><td class="tb-n">' + String(p.tauxMarque).replace('.', ',') + ' %</td><td class="tb-n">' + me.fmt(p.ht)
-                            + '</td><td class="tb-n">' + me.fmt(p.quantite) + '</td></tr>';
+                            + '</td><td class="tb-n">' + me.fmt(p.quantite) + '</td><td class="tb-n" data-col="stock">' + (p.stock === undefined ? '' : me.fmt(p.stock))
+                            + '</td><td class="tb-n" data-col="vmj">' + (p.vmj === null || p.vmj === undefined ? '—' : String(p.vmj).replace('.', ','))
+                            + '</td><td class="tb-n" data-col="couv">' + me.couvTexte(p.couverture) + '</td></tr>';
                 }).join('') + '</table>';
+    },
+
+    /** Couverture : « — » sans prévision, « ∞ » si rien ne se vend, sinon des jours. */
+    couvTexte: function (c) {
+        if (c === null || c === undefined) {
+            return '—';
+        }
+        return c < 0 ? '<span title="Aucune vente prévue">∞</span>' : this.fmt(c) + ' j';
+    },
+
+    /** Plan du 08/12, point 8 : période du top des marges (mois en cours, 2 ou 3 derniers mois fermés). */
+    periodeMarges: function () {
+        var p = this.prefs.periodeMarges;
+        return p === '2mois' || p === '3mois' ? p : 'mois';
+    },
+
+    selecteurMarges: function () {
+        var p = this.periodeMarges();
+        return '<span class="tb-seg" data-seg="marges" title="Période : mois en cours, ou les derniers mois fermés">'
+                + '<button data-v="mois" class="' + (p === 'mois' ? 'on' : '') + '">Mois</button>'
+                + '<button data-v="2mois" class="' + (p === '2mois' ? 'on' : '') + '">2 mois</button>'
+                + '<button data-v="3mois" class="' + (p === '3mois' ? 'on' : '') + '">3 mois</button></span> ';
     },
 
     dessinerTopMarges: function () {
@@ -1555,10 +1680,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         }
         var out = me.outils('topmarges'), l = o.data || [];
         if (out) {
-            out.innerHTML = '<span class="tb-lien" data-plus="topmarges">Voir plus →</span>';
+            out.innerHTML = me.selecteurMarges() + '<span class="tb-lien" data-plus="topmarges">Voir plus →</span>';
         }
         if (!l.length) {
-            c.innerHTML = '<div class="tb-attente">Aucune vente ce mois-ci.</div>';
+            c.innerHTML = '<div class="tb-attente">Aucune vente sur la période.</div>';
             return;
         }
         c.innerHTML = me.lignesMarges(l.slice(0, 10)) + '<div class="tb-note" style="margin-top:6px">Marge = CA HT (remises et TVA déduites) − prix d\'achat '
@@ -1722,9 +1847,9 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     voirPlus: function (cle) {
         var me = this, j = me.jour();
         if (cle === 'topmarges') {
-            me.lire('../api/v1/tableau-bord/top-marges', {date: j, limite: 0}, function (o) {
+            me.lire('../api/v1/tableau-bord/top-marges', {date: j, limite: 0, periode: me.periodeMarges()}, function (o) {
                 var l = o && o.success ? o.data || [] : [];
-                me.fenetre('Produits qui apportent le plus de marge (mois)', l.length ? me.lignesMarges(l)
+                me.fenetre('Produits qui apportent le plus de marge (' + {mois: 'mois', '2mois': '2 derniers mois', '3mois': '3 derniers mois'}[me.periodeMarges()] + ')', l.length ? me.lignesMarges(l)
                         + '<div class="tb-note" style="margin-top:8px">' + l.length + ' produit(s) sur ' + me.fmt(o.nombreProduits) + ' vendu(s), du '
                         + String(o.debut).split('-').reverse().join('/') + ' au ' + String(o.fin).split('-').reverse().join('/') + '.</div>'
                         : '<div class="tb-attente">Aucune donnée.</div>', {xtype: 'margeproducts', texte: 'Ouvrir les marges'});
@@ -1952,6 +2077,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 me.choisirDateFreq(t.value);
                 return;
             }
+            if (t.hasAttribute('data-csjour')) {
+                me.choisirSemaineCa(t.value);
+                return;
+            }
             if (t.hasAttribute('data-tranche')) {
                 /* Retours du 06/10 (2) : tranche de 1 a 6 h, la vue est regroupee sans relire la base */
                 me.prefs.tranche = parseInt(t.value, 10) || 2;
@@ -2054,6 +2183,12 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 }
                 return;
             }
+            if ((x = cible('[data-cs]'))) {
+                if (!x.disabled) {
+                    me.changerSemaineCa(x.getAttribute('data-cs'));
+                }
+                return;
+            }
             if ((x = cible('[data-aff]'))) {
                 var aff = x.getAttribute('data-aff');
                 if (!x.disabled && aff !== 'libelle') {
@@ -2078,6 +2213,9 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 } else if (seg === 'empl') {
                     me.prefs.empl = v;
                     me.chargerCarte('emplacements');
+                } else if (seg === 'marges') {
+                    me.prefs.periodeMarges = v;
+                    me.chargerCarte('topmarges');
                 }
                 me.enregistrerPreferences();
                 return;
