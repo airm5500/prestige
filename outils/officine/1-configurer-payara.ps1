@@ -65,7 +65,7 @@ function Etat {
     Write-Host "--- Options Java concernees"
     Options | Where-Object { $_ -match '^-Xmx|HeapDump|ExitOnOutOfMemory|^-Xlog:gc' } | ForEach-Object { Write-Host "  $_" }
     Write-Host "--- Pool $Pool"
-    Asadmin get "$JDBC.*" | Select-String -Pattern 'statement-timeout|connection-leak|connection-validation|validation-classname|max-pool-size|connectTimeout|socketTimeout|tcpKeepAlive' |
+    Asadmin get "$JDBC.*" | Select-String -Pattern 'statement-timeout|connection-leak|connection-validation|validation-classname|max-pool-size|connectTimeout|socketTimeout|tcpKeepAlive|fail-all-connections|connection-creation-retry' |
         Where-Object { $_ -notmatch 'password' } | ForEach-Object { Write-Host "  $_" }
 }
 
@@ -154,6 +154,12 @@ if ($Annuler) {
     Asadmin set "$JDBC.property.connectTimeout=$DelaiConnexionMs" "$JDBC.property.socketTimeout=$DelaiLectureMs" `
         "$JDBC.property.tcpKeepAlive=true" | Out-Null
     Write-Host "  pool $Pool : delai de connexion $DelaiConnexionMs ms, de lecture $DelaiLectureMs ms, tcpKeepAlive"
+    # journaux des postes de capitale (08/12, H) : l'ancien conseil du 30/11 (6 essais toutes les 10 s, tout le pool
+    # jete sur une connexion morte) figeait la caisse 2 a 5 min a chaque coupure, car Payara fait ses essais pendant la
+    # requete. Retour au defaut de Payara : aucun essai, pool conserve (banc du 01/12 : echec en 9 ms, reprise des le
+    # retour de la base). Les connexions mortes sont remplacees par la verification avant emploi.
+    Asadmin set "$JDBC.fail-all-connections=false" "$JDBC.connection-creation-retry-attempts=0" | Out-Null
+    Write-Host "  pool $Pool : aucun essai de connexion pendant la requete, pool conserve sur une connexion morte"
     if ($DelaisJdbc) {
         Asadmin set "$JDBC.statement-timeout-in-seconds=$DelaiRequete" `
             "$JDBC.connection-leak-timeout-in-seconds=$DelaiConnexionOubliee" "$JDBC.connection-leak-reclaim=true" | Out-Null

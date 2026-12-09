@@ -61,7 +61,11 @@ public class BlocageWatchdog {
                 if (signal.nature == SuiviBlocages.Nature.FIN) {
                     signalerFin(signal);
                 } else {
-                    signalerDebut(signal.requete, enCours, maintenant);
+                    if (signal.photo) {
+                        signalerDebut(signal.requete, enCours, maintenant);
+                    } else {
+                        signalerSuite(signal.requete, enCours, maintenant);
+                    }
                 }
             }
         } catch (Exception e) {
@@ -84,6 +88,30 @@ public class BlocageWatchdog {
         dto.setPayloadJson(StringUtils.abbreviate("Durée totale : " + SuiviBlocages.duree(signal.dureeMs)
                 + " (à 20 s près). Début : " + new java.sql.Timestamp(r.debutMs) + ". Le blocage avait été signalé"
                 + " une fois, avec la photographie des threads.", 4000));
+        supportEventService.record(dto, "");
+    }
+
+    /**
+     * Journaux des postes de capitale (08/12, G) : un nouveau blocage pendant un incident deja photographie donne une
+     * ligne, sans nouvelle photographie de tous les fils (rappel complet une fois par heure).
+     */
+    private void signalerSuite(SlowRequestFilter.RequeteEnCours r, List<SlowRequestFilter.RequeteEnCours> enCours,
+            long maintenant) {
+        long ageS = (maintenant - r.debutMs) / 1000;
+        long bloquees = enCours.stream().filter(x -> maintenant - x.debutMs >= SEUIL_MS).count();
+        String quoi = r.methode + " " + r.uri;
+        LOG.warning("BLOCAGE (incident en cours, photographie des fils deja faite) : requete en traitement depuis "
+                + ageS + "s : " + quoi + " ; " + bloquees + " requete(s) au-dela de " + (SEUIL_MS / 1000) + "s");
+        SupportEventDTO dto = new SupportEventDTO();
+        dto.setType("JAVA");
+        dto.setNiveau("ERROR");
+        dto.setModule("BLOCAGE");
+        dto.setMessageCourt(
+                StringUtils.abbreviate("Blocage en cours : requête en traitement depuis " + ageS + "s : " + quoi, 500));
+        dto.setUrlOuEcran(StringUtils.abbreviate(quoi, 255));
+        dto.setPayloadJson(StringUtils.abbreviate("Même incident que le blocage déjà signalé avec la photographie des"
+                + " threads (une photographie par incident, puis une par heure s'il dure). Requêtes au-delà de "
+                + (SEUIL_MS / 1000) + "s : " + bloquees + ".", 4000));
         supportEventService.record(dto, "");
     }
 
