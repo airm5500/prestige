@@ -117,8 +117,10 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                 {
                     ftype: 'rowbody',
                     getAdditionalData: function (data) {
+                        /* 09/12 : la description est un texte (nom de produit, libelle saisi), jamais du balisage : elle
+                         s'affiche mot pour mot, comme le detail */
                         return {
-                            rowBody: "<p style='margin-left:5%;font-size:14px;font-weight:700;'>" + data.strDESCRIPTION + "</p>"
+                            rowBody: "<p style='margin-left:5%;font-size:14px;font-weight:700;'>" + Ext.String.htmlEncode(data.strDESCRIPTION || '') + "</p>"
                                     + (data.detail ? "<p class='journal-detail' style='margin:-6px 0 6px 5%;color:#1f5f9e;font-size:12px'>Avant / après : "
                                             + Ext.String.htmlEncode(data.detail) + "</p>" : ''),
                             rowBodyColspan: 6
