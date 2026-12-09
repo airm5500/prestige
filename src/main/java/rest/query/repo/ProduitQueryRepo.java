@@ -51,106 +51,73 @@ public class ProduitQueryRepo {
         }
     }
 
-    public Long countGammeProduit(String query) {
+    /*
+     * Ecrans « Gamme produits » et « Laboratoire produits » : liste et total d'une recherche. Defaut du 09/12 : toute
+     * recherche avec un texte echouait (« AND ORDER BY », « o.code » sur un laboratoire qui n'a pas de code) ; l'erreur
+     * etait avalee : liste vide et total 0. La liste et le total partagent maintenant le meme filtre : etat actif, et
+     * texte sans les espaces autour cherche dans le libelle (et le code pour une gamme).
+     */
+    private static boolean sansTexte(String query) {
+        return StringUtils.isBlank(query);
+    }
+
+    private static String filtre(String entite, boolean avecCode, String query) {
+        String f = " FROM " + entite + " o WHERE o.status=?1";
+        if (sansTexte(query)) {
+            return f;
+        }
+        return f + " AND (o.libelle LIKE ?2" + (avecCode ? " OR o.code LIKE ?2" : "") + ")";
+    }
+
+    private static <T> TypedQuery<T> parametres(TypedQuery<T> q, String query) {
+        q.setParameter(1, Statut.ENABLE);
+        if (!sansTexte(query)) {
+            q.setParameter(2, "%" + query.trim() + "%");
+        }
+        return q;
+    }
+
+    private Long compter(String entite, boolean avecCode, String query) {
         try {
-            TypedQuery<Long> q;
-            if (StringUtils.isEmpty(query)) {
-                q = getEntityManager().createQuery(
-                        "SELECT COUNT(o) FROM GammeProduit o WHERE o.status=?1 ORDER BY o.libelle ASC", Long.class);
-                q.setParameter(1, Statut.ENABLE);
-                return q.getSingleResult();
-            }
-            q = getEntityManager().createQuery(
-                    "SELECT COUNT(o) FROM GammeProduit o WHERE (O.libelle LIKE ?1 OR o.code LIKE ?1 )AND o.status=?2 AND  ORDER BY o.libelle ASC",
-                    Long.class);
-            q.setParameter(1, query + "%");
-            q.setParameter(2, Statut.ENABLE);
-            return q.getSingleResult();
+            return parametres(
+                    getEntityManager().createQuery("SELECT COUNT(o)" + filtre(entite, avecCode, query), Long.class),
+                    query).getSingleResult();
         } catch (Exception e) {
             e.printStackTrace(System.err);
             return 0l;
         }
+    }
+
+    private <T> List<T> lister(Class<T> classe, boolean avecCode, String query, int start, int limit, boolean all) {
+        try {
+            TypedQuery<T> q = parametres(getEntityManager().createQuery(
+                    "SELECT OBJECT(o)" + filtre(classe.getSimpleName(), avecCode, query) + " ORDER BY o.libelle ASC",
+                    classe), query);
+            if (!all) {
+                q.setFirstResult(start);
+                q.setMaxResults(limit);
+            }
+            return q.getResultList();
+        } catch (Exception e) {
+            e.printStackTrace(System.err);
+            return Collections.emptyList();
+        }
+    }
+
+    public Long countGammeProduit(String query) {
+        return compter("GammeProduit", true, query);
     }
 
     public Long countLaboratoire(String query) {
-        try {
-            TypedQuery<Long> q;
-            if (StringUtils.isEmpty(query)) {
-                q = getEntityManager().createQuery(
-                        "SELECT COUNT(o) FROM Laboratoire o WHERE o.status=?1 ORDER BY o.libelle ASC", Long.class);
-                q.setParameter(1, Statut.ENABLE);
-                return q.getSingleResult();
-            }
-            q = getEntityManager().createQuery(
-                    "SELECT COUNT(o) FROM Laboratoire o WHERE (O.libelle LIKE ?1 OR o.code LIKE ?1 )AND o.status=?2 AND  ORDER BY o.libelle ASC",
-                    Long.class);
-            q.setParameter(1, query + "%");
-            q.setParameter(2, Statut.ENABLE);
-            return q.getSingleResult();
-        } catch (Exception e) {
-            e.printStackTrace(System.err);
-            return 0l;
-        }
+        return compter("Laboratoire", false, query);
     }
 
     public List<GammeProduit> findAllGammeProduit(String query, int start, int limit, boolean all) {
-        try {
-            TypedQuery<GammeProduit> q;
-            if (StringUtils.isEmpty(query)) {
-                q = getEntityManager().createQuery(
-                        "SELECT OBJECT(o) FROM GammeProduit o WHERE o.status=?1 ORDER BY o.libelle ASC",
-                        GammeProduit.class);
-                q.setParameter(1, Statut.ENABLE);
-                if (!all) {
-                    q.setFirstResult(start);
-                    q.setMaxResults(limit);
-                }
-                return q.getResultList();
-            }
-            q = getEntityManager().createQuery(
-                    "SELECT OBJECT(o) FROM GammeProduit o WHERE (O.libelle LIKE ?1 OR o.code LIKE ?1 )AND o.status=?2 AND  ORDER BY o.libelle ASC",
-                    GammeProduit.class);
-            q.setParameter(1, query + "%");
-            q.setParameter(2, Statut.ENABLE);
-            if (!all) {
-                q.setFirstResult(start);
-                q.setMaxResults(limit);
-            }
-            return q.getResultList();
-        } catch (Exception e) {
-            e.printStackTrace(System.err);
-            return Collections.emptyList();
-        }
+        return lister(GammeProduit.class, true, query, start, limit, all);
     }
 
     public List<Laboratoire> findAllLaboratoire(String query, int start, int limit, boolean all) {
-        try {
-            TypedQuery<Laboratoire> q;
-            if (StringUtils.isEmpty(query)) {
-                q = getEntityManager().createQuery(
-                        "SELECT OBJECT(o) FROM Laboratoire o WHERE o.status=?1 ORDER BY o.libelle ASC",
-                        Laboratoire.class);
-                q.setParameter(1, Statut.ENABLE);
-                if (!all) {
-                    q.setFirstResult(start);
-                    q.setMaxResults(limit);
-                }
-                return q.getResultList();
-            }
-            q = getEntityManager().createQuery(
-                    "SELECT OBJECT(o) FROM Laboratoire o WHERE (O.libelle LIKE ?1 OR o.code LIKE ?1 )AND o.status=?2 AND  ORDER BY o.libelle ASC",
-                    Laboratoire.class);
-            q.setParameter(1, query + "%");
-            q.setParameter(2, Statut.ENABLE);
-            if (!all) {
-                q.setFirstResult(start);
-                q.setMaxResults(limit);
-            }
-            return q.getResultList();
-        } catch (Exception e) {
-            e.printStackTrace(System.err);
-            return Collections.emptyList();
-        }
+        return lister(Laboratoire.class, false, query, start, limit, all);
     }
 
 }

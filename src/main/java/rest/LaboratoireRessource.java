@@ -19,6 +19,7 @@ import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Response;
 import rest.query.repo.ProduitQueryRepo;
 import rest.repo.LaboratoireRepo;
+import rest.repo.ResultatEnregistrement;
 
 /**
  *
@@ -45,11 +46,12 @@ public class LaboratoireRessource {
     @POST
     public Response save(Laboratoire obj) {
 
-        obj = repo.saveOrUpdate(obj);
-        if (obj != null) {
+        /* defaut du 09/12 : « succes » sans rien ecrire quand « id » manquait ; refus explique (vide, deja pris) */
+        ResultatEnregistrement r = repo.enregistrer(obj);
+        if (r.isSucces()) {
             return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
         }
-        return Response.ok().entity(ResultFactory.getFailResult()).build();
+        return Response.ok().entity(ResultFactory.getFailResult(r.getMessage())).build();
     }
 
     @DELETE

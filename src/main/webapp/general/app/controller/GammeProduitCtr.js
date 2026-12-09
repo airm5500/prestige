@@ -94,9 +94,9 @@ closeWindows: function () {
                     var result = Ext.JSON.decode(response.responseText, true);
                     if (result.success) {
                         me.closeWindows();
-                        me.doSearch();
+                        me.doSearch(true);
                     } else {
-                        Ext.Msg.alert("Message", "L'opérateur a échouée");
+                        Ext.Msg.alert("Message", (result && result.msg) || "L'opération a échoué");
                     }
 
                 },
@@ -134,7 +134,7 @@ closeWindows: function () {
                 progress.hide();
                 var result = Ext.JSON.decode(response.responseText, true);
                 if (result.success) {
-                    me.doSearch();
+                    me.doSearch(true);
                 } else {
                     Ext.Msg.alert("Message", "L'opérateur a échouée");
                 }
@@ -164,15 +164,19 @@ closeWindows: function () {
         var me = this;
         me.doSearch();
     },
-    doSearch: function () {
+    doSearch: function (garderPage) {
         var me = this;
         var query = me.getQuery().getValue();
-        me.getGammeGrid().getStore().load({
-            params: {
-                query: query
-
-            }
-        });
+        /* 09/12 : la recherche repart de la page 1 (lancee depuis la page 2, elle restait en page 2 du nouveau
+           resultat) ; le texte reste en parametre pour les pages suivantes. Apres un enregistrement ou une suppression
+           (garderPage === true), la page courante est rechargee, comme avant. */
+        var store = me.getGammeGrid().getStore();
+        store.getProxy().setExtraParam('query', query);
+        if (garderPage === true) {
+            store.load();
+        } else {
+            store.loadPage(1);
+        }
     }
 
 });

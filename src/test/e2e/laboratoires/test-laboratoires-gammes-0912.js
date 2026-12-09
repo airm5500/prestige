@@ -1,0 +1,228 @@
+/* ECRANS « LABORATOIRE PRODUITS » ET « GAMME PRODUITS » (GESTION DU STOCK) : CREATION, RECHERCHE, MODIFICATION,
+ * SUPPRESSION. Defauts du 09/12 (domain9, base de code d791dc7ab) :
+ *  1. la creation repondait « succes » sans rien enregistrer quand l'identifiant n'etait pas envoye vide ;
+ *  2. toute recherche avec un texte echouait (requete mal formee) : liste vide, total 0.
+ *
+ * Par le vrai chemin de l'ecran : connexion, menu GESTION DU STOCK, boutons « Nouveau », « Enregistrer », champ de
+ * recherche + Entree, icones « Modifier » et « Supprimer » de la ligne, fleche « page suivante ».
+ *  - rapprochement : apres chaque operation, la liste affichee (libelle, et code pour une gamme) et le total de la barre
+ *    de pages = base, ligne par ligne, pour la meme recherche ;
+ *  - cas varies : libelle avec accent, apostrophe, espaces autour (enregistre sans), 19 lignes (2 pages de 15),
+ *    recherche au milieu du mot, sans accent ni casse, sans resultat, vide ; recherche lancee depuis la page 2 ;
+ *    doublon d'un autre nom (casse differente, espaces), doublon de code (gamme), modification vers le nom d'une autre
+ *    ligne, modification qui garde le nom ;
+ *  - bilan avant / apres : seules les lignes marquees ZZE2E LG sont creees, puis retirees par l'icone « Supprimer » ;
+ *    les produits (t_famille) ne bougent pas ;
+ *  - ergonomie (1280 x 600) : fenetre de saisie entiere dans l'ecran, boutons visibles ; refus explique a l'ecran.
+ */
+const { chromium } = require('playwright-core');
+const ENV_E2E = require('../outils/poste');
+const { connexion, ouvrirMenu, cliquer, texteMessage, repondre } = require('../outils/vues');
+const { execFileSync } = require('child_process');
+
+const res = [];
+function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 500) + ']' : '')); }
+const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8', maxBuffer: 1 << 26 }).replace(/\r/g, '').trim();
+const lignesSql = (s) => q(s).split('\n').filter(Boolean);
+const sql = (t) => "'" + String(t).replace(/\\/g, '\\\\').replace(/'/g, "''") + "'";
+const M = 'ZZE2E LG ';
+
+const ECRANS = [
+  { nom: 'laboratoire', menu: 'Laboratoire produits', xtype: 'laboratoireproduits', form: 'laboratoireForm', table: 'laboratoire', api: 'v1/laboratoireproduits', code: false },
+  { nom: 'gamme', menu: 'Gamme produits', xtype: 'gammeproduits', form: 'gammeProduitForm', table: 'gamme_produit', api: 'v1/gammeproduits', code: true },
+];
+
+(async () => {
+  const b = await ENV_E2E.lancer(chromium);
+  const erreursPage = [];
+  const empreinteProduits = () => q("SELECT CONCAT_WS('|', COUNT(*), MD5(GROUP_CONCAT(lg_FAMILLE_ID, IFNULL(laboratoire_id, ''), IFNULL(gamme_id, '') ORDER BY lg_FAMILLE_ID))) FROM t_famille");
+  const nettoyer = () => { q(`DELETE FROM laboratoire WHERE TRIM(libelle) LIKE 'ZZE2E LG %'`); q(`DELETE FROM gamme_produit WHERE TRIM(libelle) LIKE 'ZZE2E LG %' OR TRIM(code) LIKE 'ZZE2ELG%'`); };
+  const reste = () => +q(`SELECT (SELECT COUNT(*) FROM laboratoire WHERE TRIM(libelle) LIKE 'ZZE2E LG %') + (SELECT COUNT(*) FROM gamme_produit WHERE TRIM(libelle) LIKE 'ZZE2E LG %' OR TRIM(code) LIKE 'ZZE2ELG%')`);
+  if (reste() > 0) { nettoyer(); }
+  const avant = { labos: q('SELECT COUNT(*) FROM laboratoire'), gammes: q('SELECT COUNT(*) FROM gamme_produit'), produits: empreinteProduits() };
+  try {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => erreursPage.push(e.message));
+    await connexion(p, ENV_E2E.LOGIN, 'e2etest');
+
+    for (const E of ECRANS) {
+      const T = E.nom;
+      await ouvrirMenu(p, 'GESTION DU STOCK', E.menu);
+      await p.waitForFunction((x) => { const c = Ext.ComponentQuery.query(x + ' gridpanel')[0]; return c && c.isVisible(true) && !c.getStore().isLoading(); }, E.xtype, { timeout: 30000 });
+      const grille = await p.evaluate((x) => Ext.ComponentQuery.query(x + ' gridpanel')[0].getId(), E.xtype);
+      const colonnes = E.code ? "CONCAT(o.code, '|', o.libelle)" : 'o.libelle';
+      const compter = () => +q(`SELECT COUNT(*) FROM ${E.table}`);
+      const ligneBase = (lib) => q(`SELECT CONCAT_WS('|', id, libelle, ${E.code ? 'code' : "''"}, status, created_at, modified_at) FROM ${E.table} WHERE libelle = ${sql(lib)}`);
+
+      /* ecran = base pour une recherche : lignes de la page affichee (libelle, code) et total de la barre de pages */
+      const lireEcran = () => p.evaluate(([x, code]) => {
+        const g = Ext.ComponentQuery.query(x + ' gridpanel')[0];
+        const lignes = [...g.getView().getEl().dom.querySelectorAll('.x-grid-row')].map((tr) => {
+          const r = g.getView().getRecord(tr);
+          return code ? r.get('code') + '|' + r.get('libelle') : r.get('libelle');
+        });
+        const barre = Ext.ComponentQuery.query(x + ' pagingtoolbar')[0];
+        return { lignes, total: g.getStore().getTotalCount(), page: g.getStore().currentPage, info: barre.down('#displayItem') ? barre.down('#displayItem').el.dom.textContent : '' };
+      }, [E.xtype, E.code]);
+      const attendreChargement = () => p.waitForFunction((x) => !Ext.ComponentQuery.query(x + ' gridpanel')[0].getStore().isLoading(), E.xtype, { timeout: 20000 }).then(() => p.waitForTimeout(300));
+      const baseRecherche = (texte, debut) => {
+        const filtre = texte && texte.trim() ? ` AND (o.libelle LIKE ${sql('%' + texte.trim() + '%')}${E.code ? ` OR o.code LIKE ${sql('%' + texte.trim() + '%')}` : ''})` : '';
+        return { lignes: lignesSql(`SELECT ${colonnes} FROM ${E.table} o WHERE UPPER(o.status) = 'ENABLE'${filtre} ORDER BY o.libelle LIMIT ${debut || 0}, 15`),
+          total: +q(`SELECT COUNT(*) FROM ${E.table} o WHERE UPPER(o.status) = 'ENABLE'${filtre}`) };
+      };
+      const rechercher = async (texte) => {
+        await cliquer(p, E.xtype + ' #query');
+        await p.keyboard.press('Control+A');
+        if (texte) { await p.keyboard.type(texte, { delay: 15 }); } else { await p.keyboard.press('Delete'); }
+        const rep = p.waitForResponse((r) => r.url().includes('/api/' + E.api) && r.request().method() === 'GET', { timeout: 20000 });
+        await p.keyboard.press('Enter');
+        await rep; await attendreChargement();
+      };
+      const rapprocher = async (titre, texte, debut) => {
+        const e = await lireEcran(), s = baseRecherche(texte, debut);
+        ok(`${T} : ${titre} : liste = base ligne par ligne et total = base (${s.total})`, JSON.stringify(e.lignes) === JSON.stringify(s.lignes) && e.total === s.total
+          && (s.total === 0 || e.info.replace(/\s/g, '').includes(String(s.total))), 'écran ' + JSON.stringify(e) + ' / base ' + JSON.stringify(s));
+        return e;
+      };
+
+      /* saisie par la fenetre : « Nouveau » ou icone « Modifier », champs, « Enregistrer » ; rend la reponse du serveur */
+      const remplirEtEnregistrer = async (libelle, code) => {
+        await p.waitForFunction((f) => { const w = Ext.ComponentQuery.query(f).filter((x) => x.isVisible())[0]; return w && w.down('textareafield').isVisible(true); }, E.form, { timeout: 10000 });
+        const ergo = await p.evaluate((f) => { const w = Ext.ComponentQuery.query(f).filter((x) => x.isVisible())[0]; const r = w.el.dom.getBoundingClientRect();
+          const bt = w.down('#btnsave').el.dom.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && bt.bottom <= innerHeight && bt.height > 0; }, E.form);
+        if (code !== undefined) {
+          await cliquer(p, E.form + ' textfield[name=code]'); await p.keyboard.press('Control+A'); await p.keyboard.type(code, { delay: 10 });
+        }
+        await cliquer(p, E.form + ' textareafield[name=libelle]'); await p.keyboard.press('Control+A'); await p.keyboard.type(libelle, { delay: 10 });
+        const rep = p.waitForResponse((r) => r.url().includes('/api/' + E.api) && r.request().method() === 'POST', { timeout: 20000 });
+        await cliquer(p, E.form + ' #btnsave');
+        const r = await rep;
+        let corps = null; try { corps = await r.json(); } catch (e) { corps = { statut: r.status() }; }
+        await p.waitForTimeout(800);
+        return { corps, ergo, statut: r.status() };
+      };
+      const fenetreOuverte = () => p.evaluate((f) => Ext.ComponentQuery.query(f).some((x) => x.isVisible()), E.form);
+      const fermerMessage = async () => { if ((await texteMessage(p)).trim()) { await repondre(p, 'ok').catch(() => {}); await p.waitForTimeout(300); } };
+      const annulerSaisie = async () => { await fermerMessage(); if (await fenetreOuverte()) { await cliquer(p, E.form + ' #btnCancel'); await p.waitForTimeout(400); } };
+      const creer = async (libelle, code) => { await cliquer(p, E.xtype + ' #addBtn'); return remplirEtEnregistrer(libelle, code); };
+      const icone = async (libelle, rang) => {
+        const ligne = p.locator('#' + grille + ' .x-grid-row').filter({ has: p.locator('td', { hasText: new RegExp('^\\s*' + libelle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') }) }).first();
+        await ligne.locator('.x-action-col-icon').nth(rang).click();
+      };
+
+      /* ---------------------------------------------------------------- 1. creations, cas varies */
+      const NOMS = [
+        { saisi: M + T.toUpperCase() + ' ALPHA', code: 'ZZE2ELG' + T[0].toUpperCase() + 'A' },
+        { saisi: '  ' + M + T.toUpperCase() + ' Éléa  ', code: ' ZZE2ELG' + T[0].toUpperCase() + 'E ' },
+        { saisi: M + T.toUpperCase() + " L'BETA", code: 'ZZE2ELG' + T[0].toUpperCase() + 'B' },
+      ];
+      let ergoOk = true;
+      for (const n of NOMS) {
+        const n0 = compter();
+        const r = await creer(n.saisi, E.code ? n.code : undefined);
+        ergoOk = ergoOk && r.ergo;
+        const ligne = ligneBase(n.saisi.trim()).split('|');
+        ok(`${T} : « Nouveau » puis « Enregistrer » [${n.saisi}] : succès, une ligne en base, libellé sans espaces autour${E.code ? ', code aussi' : ''}, active`,
+          r.corps && r.corps.success === true && compter() === n0 + 1 && ligne[1] === n.saisi.trim() && (!E.code || ligne[2] === n.code.trim()) && ligne[3].toUpperCase() === 'ENABLE'
+          && ligne[4] === ligne[5] && !(await fenetreOuverte()), JSON.stringify(r.corps) + ' ; base ' + ligne.join('|') + ' ; avant ' + n0 + ' après ' + compter());
+        await annulerSaisie();
+      }
+      ok(`${T} : ergonomie 1280 × 600 : fenêtre de saisie entière dans l'écran, « Enregistrer » visible`, ergoOk);
+      /* 16 lignes de plus par l'ecran : 19 lignes marquees, 2 pages de 15 */
+      for (let i = 1; i <= 16; i++) {
+        await creer(M + T.toUpperCase() + ' LOT ' + String(i).padStart(2, '0'), E.code ? 'ZZE2ELG' + T[0].toUpperCase() + 'L' + i : undefined);
+        await annulerSaisie();
+      }
+      ok(`${T} : 19 lignes marquées créées par l'écran`, +q(`SELECT COUNT(*) FROM ${E.table} WHERE TRIM(libelle) LIKE 'ZZE2E LG %'`) === 19, q(`SELECT COUNT(*) FROM ${E.table} WHERE TRIM(libelle) LIKE 'ZZE2E LG %'`));
+
+      /* ---------------------------------------------------------------- 2. recherche */
+      await rechercher(M + T.toUpperCase());
+      await rapprocher('recherche « ' + M + T.toUpperCase() + ' » (page 1 sur 2)', M + T.toUpperCase());
+      await cliquer(p, E.xtype + ' pagingtoolbar #next');
+      await attendreChargement();
+      const p2 = await rapprocher('même recherche, page 2 (flèche « page suivante »)', M + T.toUpperCase(), 15);
+      ok(`${T} : page 2 affichée`, p2.page === 2, p2.page);
+      await rechercher('éléa');
+      const depuisP2 = await rapprocher('recherche « éléa » lancée depuis la page 2 (sans casse ni accent exacts) : revient en page 1', 'éléa');
+      ok(`${T} : la recherche repart de la page 1`, depuisP2.page === 1 && depuisP2.lignes.length >= 1, JSON.stringify(depuisP2));
+      await rechercher("L'BE");
+      await rapprocher("recherche au milieu du libellé « L'BE » (apostrophe)", "L'BE");
+      await rechercher('  lot 1');
+      await rapprocher('recherche « lot 1 » avec espaces autour', 'lot 1');
+      if (E.code) {
+        await rechercher('ZZE2ELGGL1');
+        await rapprocher('recherche par le code « ZZE2ELGGL1 »', 'ZZE2ELGGL1');
+      }
+      await rechercher('ZZE2E INTROUVABLE 0912');
+      await rapprocher('recherche sans résultat', 'ZZE2E INTROUVABLE 0912');
+      await rechercher('');
+      await rapprocher('recherche vide (toutes les lignes actives, page 1)', '');
+
+      /* ---------------------------------------------------------------- 3. doublons refuses, message a l'ecran */
+      await rechercher(M + T.toUpperCase());
+      const doublons = [[('  ' + M + T.toUpperCase() + ' alpha ').toLowerCase(), E.code ? 'ZZE2ELG' + T[0].toUpperCase() + 'X' : undefined, 'libellé d\'une autre ligne (casse, espaces)']];
+      if (E.code) { doublons.push([M + T.toUpperCase() + ' NEUF', 'zze2elg' + T[0].toLowerCase() + 'a', 'code d\'une autre ligne (casse)']); }
+      for (const [lib, code, quoi] of doublons) {
+        const n0 = compter();
+        const r = await creer(lib, code);
+        const msg = await texteMessage(p);
+        ok(`${T} : création avec le ${quoi} : refusée, rien en base, refus expliqué à l'écran`, r.corps && r.corps.success === false && compter() === n0 && /existe déjà/.test(msg) && r.statut === 200,
+          JSON.stringify(r.corps) + ' ; message ' + msg + ' ; ' + n0 + ' -> ' + compter());
+        await annulerSaisie();
+      }
+
+      /* ---------------------------------------------------------------- 4. modification par l'icone « Modifier » */
+      const alpha = NOMS[0].saisi.trim(), beta = NOMS[2].saisi.trim();
+      const avantModif = ligneBase(alpha).split('|');
+      const n0 = compter();
+      await icone(alpha, 0);
+      const r1 = await remplirEtEnregistrer(alpha + ' MODIFIE', E.code ? NOMS[0].code : undefined);
+      const apresModif = ligneBase(alpha + ' MODIFIE').split('|');
+      ok(`${T} : icône « Modifier » [${alpha}] -> [${alpha} MODIFIE] : même identifiant, date de création gardée, nombre de lignes inchangé`,
+        r1.corps && r1.corps.success === true && apresModif[0] === avantModif[0] && apresModif[4] === avantModif[4] && compter() === n0 && ligneBase(alpha) === '',
+        JSON.stringify(r1.corps) + ' ; avant ' + avantModif.join('|') + ' ; après ' + apresModif.join('|'));
+      await annulerSaisie();
+      await attendreChargement();
+      await rapprocher('liste après la modification', M + T.toUpperCase());
+      await icone(beta, 0);
+      const r2 = await remplirEtEnregistrer(beta, E.code ? NOMS[2].code : undefined);
+      ok(`${T} : modification qui garde son libellé : acceptée, ligne inchangée hors date de modification`, r2.corps && r2.corps.success === true && ligneBase(beta).split('|')[0] !== '' && compter() === n0, JSON.stringify(r2.corps));
+      await annulerSaisie();
+      await icone(beta, 0);
+      const r3 = await remplirEtEnregistrer((alpha + ' modifie').toLowerCase(), E.code ? NOMS[2].code : undefined);
+      const msg3 = await texteMessage(p);
+      ok(`${T} : modification vers le libellé d'une autre ligne : refusée, les deux lignes inchangées, refus expliqué`, r3.corps && r3.corps.success === false && ligneBase(beta) !== '' && ligneBase(alpha + ' MODIFIE') !== '' && /existe déjà/.test(msg3),
+        JSON.stringify(r3.corps) + ' ; ' + msg3);
+      await annulerSaisie();
+
+      /* ---------------------------------------------------------------- 5. suppression par l'icone, bilan */
+      await rechercher(M + T.toUpperCase());
+      let tours = 0;
+      while (+q(`SELECT COUNT(*) FROM ${E.table} WHERE TRIM(libelle) LIKE 'ZZE2E LG %'`) > 0 && tours++ < 30) {
+        const e = await lireEcran();
+        if (!e.lignes.length) { break; }
+        const lib = E.code ? e.lignes[0].split('|').slice(1).join('|') : e.lignes[0];
+        const n1 = compter();
+        const rep = p.waitForResponse((r) => r.url().includes('/api/' + E.api + '/') && r.request().method() === 'DELETE', { timeout: 20000 });
+        await icone(lib, 1);
+        await rep; await attendreChargement();
+        if (compter() !== n1 - 1 || ligneBase(lib) !== '') { ok(`${T} : icône « Supprimer » [${lib}] retire exactement sa ligne`, false, n1 + ' -> ' + compter()); break; }
+      }
+      ok(`${T} : toutes les lignes marquées retirées par l'icône « Supprimer », une par une`, +q(`SELECT COUNT(*) FROM ${E.table} WHERE TRIM(libelle) LIKE 'ZZE2E LG %'`) === 0);
+      await rapprocher('liste après les suppressions', M + T.toUpperCase());
+    }
+    ok('Aucune erreur JavaScript dans la page', erreursPage.length === 0, erreursPage.join(' | '));
+  } catch (e) {
+    ok('Déroulement sans exception', false, e.stack);
+  } finally {
+    if (reste() > 0) { nettoyer(); }
+    ok('Bilan : nombre de laboratoires et de gammes revenu à l\'état d\'avant', q('SELECT COUNT(*) FROM laboratoire') === avant.labos && q('SELECT COUNT(*) FROM gamme_produit') === avant.gammes,
+      JSON.stringify(avant) + ' -> ' + q('SELECT COUNT(*) FROM laboratoire') + '/' + q('SELECT COUNT(*) FROM gamme_produit'));
+    ok('Bilan : produits (t_famille, laboratoire et gamme de chaque produit) inchangés', empreinteProduits() === avant.produits);
+    await b.close();
+    const ko = res.filter((x) => !x.c);
+    console.log(`\n${res.length - ko.length}/${res.length} PASS`);
+    process.exit(ko.length ? 1 : 0);
+  }
+})();

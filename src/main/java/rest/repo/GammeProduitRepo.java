@@ -33,24 +33,58 @@ public class GammeProduitRepo extends AbstractRepoImpl<GammeProduit> {
         return em;
     }
 
-    public GammeProduit saveOrUpdate(GammeProduit gammeProduit) {
-        try {
-            if (StringUtils.isEmpty(gammeProduit.getId())) {
-                gammeProduit.setId(UUID.randomUUID().toString());
-                this.save(gammeProduit);
-                return gammeProduit;
-            }
-            this.findById(gammeProduit.getId()).ifPresent(x -> {
-                gammeProduit.setCreatedAt(x.getCreatedAt());
-                gammeProduit.setModifiedAt(LocalDateTime.now());
-                gammeProduit.setStatus(Statut.ENABLE);
-                this.update(gammeProduit);
-            });
-            return gammeProduit;
-        } catch (Exception e) {
-            e.printStackTrace(System.err);
-            return null;
+    /**
+     * Creation ou modification depuis l'ecran « Gamme produits » (POST v1/gammeproduits).
+     * <p>
+     * Defaut du 09/12 : la gamme recoit un identifiant tire au hasard des sa construction ; envoyee sans « id », elle
+     * etait prise pour une modification d'une ligne inexistante, rien n'etait ecrit et la reponse disait « succes ».
+     * Desormais : identifiant connu en base = modification de cette ligne, sinon creation sous un identifiant neuf.
+     * Code et libelle sans espaces autour, obligatoires, et refuses s'ils sont deja pris par une autre gamme (la base,
+     * en utf8mb3_general_ci, ignore la casse, les accents et les espaces de fin).
+     * </p>
+     */
+    public ResultatEnregistrement enregistrer(GammeProduit recue) {
+        String libelle = recue.getLibelle() == null ? "" : recue.getLibelle().trim();
+        String code = recue.getCode() == null ? "" : recue.getCode().trim();
+        if (code.isEmpty()) {
+            return ResultatEnregistrement.refus("Le code est obligatoire.");
         }
+        if (libelle.isEmpty()) {
+            return ResultatEnregistrement.refus("Le libellé est obligatoire.");
+        }
+        GammeProduit existante = StringUtils.isBlank(recue.getId()) ? null
+                : getEntityManager().find(GammeProduit.class, recue.getId());
+        String idExclu = existante == null ? "" : existante.getId();
+        if (prise("code", code, idExclu)) {
+            return ResultatEnregistrement.refus("Le code « " + code + " » existe déjà.");
+        }
+        if (prise("libelle", libelle, idExclu)) {
+            return ResultatEnregistrement.refus("La gamme « " + libelle + " » existe déjà.");
+        }
+        if (existante == null) {
+            GammeProduit neuve = new GammeProduit().code(code).libelle(libelle);
+            neuve.setId(UUID.randomUUID().toString());
+            this.save(neuve);
+            return ResultatEnregistrement.succes(neuve);
+        }
+        existante.setCode(code);
+        existante.setLibelle(libelle);
+        existante.setModifiedAt(LocalDateTime.now());
+        existante.setStatus(Statut.ENABLE);
+        return ResultatEnregistrement.succes(existante);
+    }
 
+    /** valeur deja portee par une autre gamme (comparaison de la base : casse, accents, espaces de fin ignores) */
+    private boolean prise(String champ, String valeur, String idExclu) {
+        return !getEntityManager()
+                .createQuery("SELECT o.id FROM GammeProduit o WHERE o." + champ + " = :" + champ + " AND o.id <> :id",
+                        String.class)
+                .setParameter(champ, valeur).setParameter("id", idExclu).setMaxResults(1).getResultList().isEmpty();
+    }
+
+    /** ancien point d'entree : la gamme enregistree, ou null si elle est refusee */
+    public GammeProduit saveOrUpdate(GammeProduit gammeProduit) {
+        ResultatEnregistrement r = enregistrer(gammeProduit);
+        return r.isSucces() ? (GammeProduit) r.getEntite() : null;
     }
 }
