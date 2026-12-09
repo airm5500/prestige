@@ -136,4 +136,36 @@ class TraceClotureCoherenceTest {
         }
         assertEquals("", new TraceCloture.Envoi(null, null, null, 0).getEssai());
     }
+
+    /*
+     * retour de Codex (point 11) : un premier envoi venu d'un ecran sans trace n'est pas « l'ecran a envoye deux fois »
+     */
+    @Test
+    void premierEnvoiSansTraceNommeTelQuel() {
+        Random r = new Random(GRAINE + 3);
+        for (int i = 0; i < 2000; i++) {
+            TraceCloture.Envoi premier = new TraceCloture.Envoi(r.nextBoolean() ? null : "", null, null, i);
+            TraceCloture.Envoi second = new TraceCloture.Envoi(essai(r), 1 + r.nextInt(3), "keydown:Enter", i + 5);
+            String conclusion = TraceCloture.conclure(premier, second);
+            assertTrue(conclusion.startsWith("premier envoi sans trace"), conclusion);
+            assertEquals("premier envoi sans trace", TraceCloture.categorie(premier, second));
+        }
+    }
+
+    /* retour de Codex (point 11) : la categorie entre dans le message du support, un evenement par origine */
+    @Test
+    void categorieSelonLesDeuxEnvois() {
+        Random r = new Random(GRAINE + 4);
+        for (int i = 0; i < 3000; i++) {
+            String e1 = essai(r);
+            TraceCloture.Envoi premier = new TraceCloture.Envoi(e1, 1, "keydown", i);
+            assertEquals("renvoi du navigateur",
+                    TraceCloture.categorie(premier, new TraceCloture.Envoi(e1, 1, "keydown", i + 1)));
+            assertEquals("second envoi de l'ecran",
+                    TraceCloture.categorie(premier, new TraceCloture.Envoi(e1 + "b", 2, "click", i + 1)));
+            assertEquals("premier envoi inconnu",
+                    TraceCloture.categorie(null, new TraceCloture.Envoi(e1, 1, "click", i)));
+            assertEquals("sans trace", TraceCloture.categorie(premier, new TraceCloture.Envoi(null, null, null, i)));
+        }
+    }
 }

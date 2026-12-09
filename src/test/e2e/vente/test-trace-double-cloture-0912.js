@@ -15,7 +15,7 @@
  */
 const fs = require('fs');
 const L = require('../ligne-comptant/commun');
-const { A, vues, ok, q } = L;
+const { A, vues, ok, q, exec } = L;
 const ENV = require('../outils/poste');
 
 const FILTRE = " AND f.int_PRICE BETWEEN 1000 AND 9000 AND f.int_CIP REGEXP '^[0-9]{7}$'"
@@ -26,9 +26,13 @@ const tailleJournal = () => { try { return fs.statSync(ENV.JOURNAL_SERVEUR).size
 const journalDepuis = (depuis) => { try { return fs.readFileSync(ENV.JOURNAL_SERVEUR).slice(depuis).toString('utf8'); } catch (e) { return ''; } };
 
 (async () => {
-  let sess = null;
+  let sess = null, debutTest = null;
   try {
     A.ouvrirCaisse();
+    /* evenements du support crees par le test (retires a la fin) ; ceux qui existaient deja sont seulement comptes */
+    debutTest = q('SELECT NOW(3)');
+    const evenement = (cat) => q("SELECT IFNULL(MAX(CONCAT(occurrences, '|', payload_json)), '') FROM t_application_event"
+      + " WHERE message_court = 'Double demande de cloture (" + cat + ")'");
     A.parametre('KEY_IMPRIMER_TICKET_CAISSE', '1');
     const produits = [0, 1].map((i) => A.produit(70 + i, 50, FILTRE));
     sess = await L.connecterEtOuvrirVente();
@@ -83,6 +87,8 @@ const journalDepuis = (depuis) => { try { return fs.readFileSync(ENV.JOURNAL_SER
     const lA = ligneJournal(journalDepuis(debutA), venteA);
     ok('A. Journal du serveur : « même envoi reçu deux fois », un seul identifiant',
       /meme envoi recu deux fois/.test(lA) && cA.length === 2 && lA.split(cA[0].essaiCloture || '§').length - 1 === 2, lA.slice(0, 400));
+    const evA = evenement('renvoi du navigateur');
+    ok('A. Écran du support : événement « renvoi du navigateur », origine dans son contenu', /meme envoi recu deux fois/.test(evA), evA.slice(0, 300));
     ok('A. Vente encaissée une fois', q(`SELECT COUNT(*) FROM mvttransaction WHERE vente_id = '${venteA}'`) === '1');
 
     /* B. l'ecran relance la cloture pendant la question d'impression */
@@ -106,12 +112,15 @@ const journalDepuis = (depuis) => { try { return fs.readFileSync(ENV.JOURNAL_SER
     const lB = ligneJournal(journalDepuis(debutB), venteB);
     ok('B. Journal du serveur : « l\'écran a envoyé deux fois », les deux identifiants et le déclencheur',
       /l'ecran a envoye deux fois/.test(lB) && cB.length === 2 && lB.includes(cB[0].essaiCloture) && lB.includes(cB[1].essaiCloture) && /doCloture/.test(lB), lB.slice(0, 500));
+    const evB = evenement("second envoi de l''ecran");
+    ok('B. Écran du support : événement « second envoi de l\'écran », origine dans son contenu', /l'ecran a envoye deux fois/.test(evB), evB.slice(0, 300));
     ok('B. Vente encaissée une fois', q(`SELECT COUNT(*) FROM mvttransaction WHERE vente_id = '${venteB}'`) === '1');
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (e) {
     ok('Déroulé sans exception', false, e.stack);
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
+    if (debutTest) try { exec("DELETE FROM t_application_event WHERE message_court LIKE 'Double demande de cloture (%' AND created_at >= '" + debutTest + "'"); } catch (e) { console.log('  (support) ' + e.message.split('\n')[0]); }
     A.nettoyer();
     process.exit(A.bilan() ? 1 : 0);
   }

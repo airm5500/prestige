@@ -108,6 +108,24 @@ public final class TraceCloture {
         }
     }
 
+    /**
+     * Categorie de l'origine, courte et sans identifiant : elle entre dans le message de l'evenement du support, qui
+     * regroupe les occurrences par message et garde le contenu de la PREMIERE (retour de Codex, point 11). Une
+     * categorie par evenement : chaque evenement montre une origine qui vaut pour toutes ses occurrences.
+     */
+    public static String categorie(Envoi premier, Envoi second) {
+        if (second == null || second.essai.isEmpty()) {
+            return "sans trace";
+        }
+        if (premier == null) {
+            return "premier envoi inconnu";
+        }
+        if (premier.essai.isEmpty()) {
+            return "premier envoi sans trace";
+        }
+        return premier.essai.equals(second.essai) ? "renvoi du navigateur" : "second envoi de l'ecran";
+    }
+
     /** Conclusion sur l'origine de la seconde demande. */
     public static String conclure(Envoi premier, Envoi second) {
         if (second == null || second.essai.isEmpty()) {
@@ -115,6 +133,11 @@ public final class TraceCloture {
         }
         if (premier == null) {
             return "premier envoi inconnu du serveur (redemarrage depuis la cloture ?)";
+        }
+        /* retour de Codex (point 11) : premier envoi venu d'un ecran sans trace, on ne peut rien comparer */
+        if (premier.essai.isEmpty()) {
+            return "premier envoi sans trace (ecran d'une version anterieure ?), second declenche par "
+                    + (second.declencheur.isEmpty() ? "un chemin inconnu" : second.declencheur);
         }
         if (premier.essai.equals(second.essai)) {
             return "meme envoi recu deux fois : l'ecran n'a envoye qu'une fois, la requete a ete renvoyee par le"

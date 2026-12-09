@@ -3453,7 +3453,8 @@ public class SalesServiceImpl implements SalesService {
             dto.setType("APPLICATION");
             dto.setNiveau(dal.ApplicationEvent.NIVEAU_WARN);
             dto.setModule("VENTE");
-            dto.setMessageCourt("Double demande de cloture sur une meme vente");
+            /* une categorie d origine par evenement : le support garde le contenu de la premiere occurrence */
+            dto.setMessageCourt("Double demande de cloture (" + util.TraceCloture.categorie(premier, second) + ")");
             dto.setUrlOuEcran("POST " + chemin);
             dto.setStack("Seconde demande de cloture recue sur une vente deja encaissee."
                     + " Elle a recu un succes sans rien rejouer : la vente reste encaissee une seule fois.");
