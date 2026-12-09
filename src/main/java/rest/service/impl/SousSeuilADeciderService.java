@@ -1,0 +1,262 @@
+package rest.service.impl;
+
+import dal.TEmplacement;
+import dal.TFamille;
+import dal.TParameters;
+import dal.TUser;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import javax.ejb.EJB;
+import javax.ejb.Stateless;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
+import javax.persistence.Query;
+import javax.persistence.Tuple;
+import org.apache.commons.lang3.StringUtils;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import rest.service.SuggestionService;
+import rest.service.suggestion.SousSeuilADecider;
+import util.Constant;
+
+/**
+ * PRODUITS SOUS LEUR SEUIL, A DECIDER (09/12).
+ *
+ * <p>
+ * Liste calculee a la demande (rien n'est stocke) des produits sous leur seuil qui ne sont dans aucune suggestion ni
+ * commande en cours, avec la raison connue (retire d'une suggestion, suggestion ou commande supprimee, sinon derniere
+ * vente). Trois decisions : remettre en suggestion (memes controles que la vente), reporter, ne plus suggerer.
+ */
+@Stateless
+public class SousSeuilADeciderService {
+
+    private static final Logger LOG = Logger.getLogger(SousSeuilADeciderService.class.getName());
+    /** Au plus ce nombre de produits par action : une action reste courte, l'ecran ne coche qu'une page. */
+    public static final int MAX_PAR_ACTION = 200;
+    public static final int JOURS_REPORT_MAX = 365;
+
+    @PersistenceContext(unitName = "JTA_UNIT")
+    private EntityManager em;
+
+    @EJB
+    private SuggestionService suggestionService;
+
+    private String option() {
+        try {
+            TParameters p = em.find(TParameters.class, Constant.KEY_OPTION_SUGGESTION);
+            return p == null || p.getStrVALUE() == null ? "<=" : p.getStrVALUE().trim();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "option de suggestion illisible", e);
+            return "<=";
+        }
+    }
+
+    private static int entier(Object v) {
+        return v == null ? 0 : ((Number) v).intValue();
+    }
+
+    /** Nombre de produits a decider, et parmi eux ceux qui se sont vendus depuis 30 jours. */
+    public JSONObject compteur(String emplacementId) {
+        Object[] r = (Object[]) em
+                .createNativeQuery("SELECT COUNT(*), COALESCE(SUM(v.vendus > 0), 0)" + SousSeuilADecider.DE
+                        + " LEFT JOIN " + SousSeuilADecider.VENTES_30_JOURS + " v ON v.famille = f.lg_FAMILLE_ID WHERE"
+                        + SousSeuilADecider.conditions(option()))
+                .setParameter("emplacement", emplacementId).getSingleResult();
+        return new JSONObject().put("success", true).put("total", entier(r[0])).put("vendus30", entier(r[1]));
+    }
+
+    /** Seulement le nombre de produits vendus depuis 30 jours (alerte du pilotage). */
+    public int vendusSousSeuil(String emplacementId) {
+        return compteur(emplacementId).getInt("vendus30");
+    }
+
+    /**
+     * Une page de la liste, les plus vendus d'abord.
+     *
+     * @param vendusSeuls
+     *            ne garder que les produits vendus depuis 30 jours
+     */
+    public JSONObject lister(TEmplacement emplacement, String recherche, boolean vendusSeuls, int debut, int limite) {
+        String emplacementId = emplacement.getLgEMPLACEMENTID();
+        String option = option();
+        String filtre = "";
+        boolean cherche = StringUtils.isNotBlank(recherche);
+        if (cherche) {
+            filtre += " AND (f.int_CIP LIKE :q OR f.str_NAME LIKE :q)";
+        }
+        if (vendusSeuls) {
+            filtre += " AND v.vendus > 0";
+        }
+        String source = SousSeuilADecider.DE + " LEFT JOIN " + SousSeuilADecider.VENTES_30_JOURS
+                + " v ON v.famille = f.lg_FAMILLE_ID LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
+                + " WHERE" + SousSeuilADecider.conditions(option) + filtre;
+        Query total = em.createNativeQuery("SELECT COUNT(*)" + source).setParameter("emplacement", emplacementId);
+        Query page = em
+                .createNativeQuery("SELECT f.lg_FAMILLE_ID AS id, f.int_CIP AS cip, f.str_NAME AS nom,"
+                        + " g.str_LIBELLE AS grossiste, " + SousSeuilADecider.STOCK_COMPARE + " AS stock,"
+                        + " f.int_SEUIL_MIN AS seuil, COALESCE(v.vendus, 0) AS vendus,"
+                        + " (SELECT DATE_FORMAT(MAX(x.dt_CREATED), '%d/%m/%Y') FROM t_preenregistrement_detail x"
+                        + "   WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AS derniereVente,"
+                        + " (SELECT MAX(x.dt_CREATED) FROM t_preenregistrement_detail x"
+                        + "   WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID) AS dateVente" + source
+                        + " ORDER BY COALESCE(v.vendus, 0) DESC, f.str_NAME, f.lg_FAMILLE_ID", Tuple.class)
+                .setParameter("emplacement", emplacementId).setFirstResult(Math.max(0, debut))
+                .setMaxResults(limite <= 0 || limite > MAX_PAR_ACTION ? 50 : limite);
+        if (cherche) {
+            String q = "%" + recherche.trim() + "%";
+            total.setParameter("q", q);
+            page.setParameter("q", q);
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> lignes = page.getResultList();
+        List<String> ids = new ArrayList<>();
+        for (Tuple t : lignes) {
+            ids.add(t.get("id", String.class));
+        }
+        Map<String, Tuple> retraits = derniersRetraits(ids);
+        JSONArray data = new JSONArray();
+        for (Tuple t : lignes) {
+            String id = t.get("id", String.class);
+            JSONObject l = new JSONObject().put("id", id).put("cip", String.valueOf(t.get("cip")))
+                    .put("nom", t.get("nom")).put("grossiste", StringUtils.defaultString((String) t.get("grossiste")))
+                    .put("stock", entier(t.get("stock"))).put("seuil", entier(t.get("seuil")))
+                    .put("vendus30", entier(t.get("vendus")))
+                    .put("derniereVente", StringUtils.defaultString((String) t.get("derniereVente")));
+            int quantite = 0;
+            try {
+                quantite = suggestionService.quantiteProposee(id, emplacement);
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "quantite proposee " + id, e);
+            }
+            l.put("quantite", quantite);
+            /*
+             * un retrait ne vaut raison que s'il est posterieur a la derniere vente : sinon la vente aurait resuggere
+             */
+            Tuple r = retraits.get(id);
+            java.util.Date vente = (java.util.Date) t.get("dateVente");
+            if (r != null && (vente == null || !((java.util.Date) r.get("quand")).before(vente))) {
+                l.put("motif", r.get("motif")).put("motifDate", r.get("date")).put("motifPar",
+                        StringUtils.defaultString((String) r.get("utilisateur")));
+            } else {
+                l.put("motif", t.get("grossiste") == null ? "SANS_GROSSISTE" : "JAMAIS_SUGGERE").put("motifDate", "")
+                        .put("motifPar", "");
+            }
+            data.put(l);
+        }
+        return new JSONObject().put("success", true).put("total", entier(total.getSingleResult())).put("data", data)
+                .put("option", option);
+    }
+
+    /** Dernier retrait non ramene de chaque produit de la page (une requete pour la page). */
+    private Map<String, Tuple> derniersRetraits(List<String> ids) {
+        Map<String, Tuple> r = new HashMap<>();
+        if (ids.isEmpty()) {
+            return r;
+        }
+        @SuppressWarnings("unchecked")
+        List<Tuple> lignes = em.createNativeQuery("SELECT r.lg_FAMILLE_ID AS famille, r.str_MOTIF AS motif,"
+                + " r.dt_RETRAIT AS quand, DATE_FORMAT(r.dt_RETRAIT, '%d/%m/%Y %H:%i') AS date,"
+                + " TRIM(CONCAT(COALESCE(u.str_FIRST_NAME, ''), ' ', COALESCE(u.str_LAST_NAME, ''))) AS utilisateur"
+                + " FROM t_suggestion_ligne_retiree r LEFT JOIN t_user u ON u.lg_USER_ID = r.lg_USER_ID"
+                + " WHERE r.lg_FAMILLE_ID IN (:ids) AND r.dt_RAMENE IS NULL ORDER BY r.dt_RETRAIT", Tuple.class)
+                .setParameter("ids", ids).getResultList();
+        for (Tuple t : lignes) {
+            r.put(t.get("famille", String.class), t); /* tri croissant : le dernier ecrase les precedents */
+        }
+        return r;
+    }
+
+    private static List<String> bornes(List<String> ids) {
+        List<String> r = new ArrayList<>();
+        if (ids != null) {
+            for (String id : ids) {
+                if (StringUtils.isNotBlank(id) && !r.contains(id) && r.size() < MAX_PAR_ACTION) {
+                    r.add(id);
+                }
+            }
+        }
+        return r;
+    }
+
+    private int enSuggestionAuto(List<String> ids) {
+        return entier(em
+                .createNativeQuery("SELECT COUNT(DISTINCT d.lg_FAMILLE_ID) FROM t_suggestion_order_details d"
+                        + " JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
+                        + " WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (:ids)")
+                .setParameter("ids", ids).getSingleResult());
+    }
+
+    /**
+     * Remet les produits en suggestion automatique, par le chemin de la vente (memes controles, meme quantite). Un
+     * produit bloque (sans grossiste, seuil plus atteint) n'est pas ajoute : il est compte dans « refuses ».
+     */
+    public JSONObject remettre(List<String> famillesIds, TUser user) {
+        List<String> ids = bornes(famillesIds);
+        if (ids.isEmpty()) {
+            return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
+        }
+        int avant = enSuggestionAuto(ids);
+        for (String id : ids) {
+            TFamille famille = em.find(TFamille.class, id);
+            if (famille != null) {
+                suggestionService.proccessSuggetion(famille, user.getLgEMPLACEMENTID());
+            }
+        }
+        em.flush();
+        int ajoutes = enSuggestionAuto(ids) - avant;
+        em.createNativeQuery("DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (:ids)").setParameter("ids", ids)
+                .executeUpdate();
+        return new JSONObject().put("success", true).put("traites", ids.size()).put("ajoutes", ajoutes).put("refuses",
+                ids.size() - ajoutes);
+    }
+
+    /** Sort les produits de la liste pendant {@code jours} jours. */
+    public JSONObject reporter(List<String> famillesIds, int jours, TUser user) {
+        List<String> ids = bornes(famillesIds);
+        if (ids.isEmpty()) {
+            return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
+        }
+        if (jours < 1 || jours > JOURS_REPORT_MAX) {
+            return new JSONObject().put("success", false).put("msg",
+                    "Le report va de 1 à " + JOURS_REPORT_MAX + " jours.");
+        }
+        int n = 0;
+        for (String id : ids) {
+            n += em.createNativeQuery("INSERT INTO t_sous_seuil_report (lg_FAMILLE_ID, dt_JUSQUAU, lg_USER_ID,"
+                    + " dt_CREATED) SELECT f.lg_FAMILLE_ID, CURDATE() + INTERVAL :jours DAY, :user, NOW()"
+                    + " FROM t_famille f WHERE f.lg_FAMILLE_ID = :id ON DUPLICATE KEY UPDATE"
+                    + " dt_JUSQUAU = VALUES(dt_JUSQUAU), lg_USER_ID = VALUES(lg_USER_ID), dt_CREATED = NOW()")
+                    .setParameter("jours", jours).setParameter("user", user.getLgUSERID()).setParameter("id", id)
+                    .executeUpdate() > 0 ? 1 : 0;
+        }
+        return new JSONObject().put("success", true).put("traites", n).put("jours", jours);
+    }
+
+    /** Decoche « suggerable » sur la fiche : le produit ne sera plus suggere, ni liste ici. */
+    public JSONObject nePlusSuggerer(List<String> famillesIds, TUser user) {
+        List<String> ids = bornes(famillesIds);
+        if (ids.isEmpty()) {
+            return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
+        }
+        /* par l'entite, pas par une requete native : la vente lit la fiche dans le cache partage */
+        int n = 0;
+        for (String id : ids) {
+            TFamille famille = em.find(TFamille.class, id);
+            if (famille != null && !Boolean.FALSE.equals(famille.getBoolSUGGERABLE())) {
+                famille.setBoolSUGGERABLE(false);
+                famille.setDtUPDATED(new java.util.Date());
+                em.merge(famille);
+                n++;
+            }
+        }
+        em.createNativeQuery("DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (:ids)").setParameter("ids", ids)
+                .executeUpdate();
+        LOG.log(Level.INFO, "Sous seuil a decider : {0} produit(s) marques non suggerables par {1}",
+                new Object[] { n, user.getLgUSERID() });
+        return new JSONObject().put("success", true).put("traites", n);
+    }
+}

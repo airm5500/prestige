@@ -1207,6 +1207,7 @@ public class OrderServiceImpl implements OrderService {
     public void removeItem(String itemId) {
         TOrderDetail item = getEmg().find(TOrderDetail.class, itemId);
         TOrder order = item.getLgORDERID();
+        tracerCommandeSupprimee("od.lg_ORDERDETAIL_ID", itemId);
         if (CollectionUtils.isNotEmpty(order.getTOrderDetailCollection())
                 && order.getTOrderDetailCollection().size() == 1) {
             getEmg().remove(item);
@@ -1558,7 +1559,23 @@ public class OrderServiceImpl implements OrderService {
         if (order == null) {
             return;
         }
+        tracerCommandeSupprimee("od.lg_ORDER_ID", orderId);
         em.remove(order);
+    }
+
+    /**
+     * 09/12 : les lignes d'une commande non recue que l'on supprime sont tracees avec les produits retires des
+     * suggestions. Leurs produits, s'ils sont sous leur seuil, ne sont resuggeres qu'a la prochaine vente : la liste «
+     * sous seuil, a decider » dit ainsi pourquoi ils ne sont plus couverts. La colonne est une constante du code.
+     */
+    private void tracerCommandeSupprimee(String colonne, String id) {
+        em.createNativeQuery("INSERT INTO t_suggestion_ligne_retiree (lg_ID, lg_SUGGESTION_ORDER_ID, lg_FAMILLE_ID,"
+                + " int_NUMBER, int_PAF_DETAIL, int_PRICE_DETAIL, str_MOTIF, dt_RETRAIT) SELECT UUID(), od.lg_ORDER_ID,"
+                + " od.lg_FAMILLE_ID, COALESCE(od.int_NUMBER, 0), od.int_PAF_DETAIL, od.int_PRICE_DETAIL, :motif, NOW()"
+                + " FROM t_order_detail od JOIN t_order o ON o.lg_ORDER_ID = od.lg_ORDER_ID WHERE " + colonne
+                + " = :id AND o.recu = 0")
+                .setParameter("motif", rest.service.suggestion.SousSeuilADecider.MOTIF_COMMANDE_SUPPRIMEE)
+                .setParameter("id", id).executeUpdate();
     }
 
     private String buildQuery(String search, String sql) {
