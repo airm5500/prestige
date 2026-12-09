@@ -4,6 +4,7 @@ import dal.TEmplacement;
 import dal.TFamille;
 import dal.TParameters;
 import dal.TUser;
+import dal.enumeration.TypeLog;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import javax.persistence.Tuple;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rest.service.LogService;
 import rest.service.SuggestionService;
 import rest.service.suggestion.SousSeuilADecider;
 import util.Constant;
@@ -44,6 +46,28 @@ public class SousSeuilADeciderService {
 
     @EJB
     private SuggestionService suggestionService;
+
+    @EJB
+    private LogService logService;
+
+    /**
+     * 09/12 : qui a decide. Chaque decision ecrit une ligne au journal (ecran « Fichier Journal », type « Suggestions
+     * de commande ») : l'utilisateur, la date, la decision et les produits. La liste complete des produits est dans le
+     * detail de la ligne ; un incident de journal n'annule pas la decision.
+     */
+    private void journaliser(TUser user, List<String> ids, String decision) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        @SuppressWarnings("unchecked")
+        List<String> noms = em
+                .createNativeQuery("SELECT CONCAT(f.str_NAME, ' (', f.int_CIP, ')') FROM t_famille f"
+                        + " WHERE f.lg_FAMILLE_ID IN (:ids) ORDER BY f.str_NAME")
+                .setParameter("ids", ids).getResultList();
+        String produits = String.join(", ", noms);
+        logService.journaliserSansRisque(user, "sous-seuil", "Sous seuil, à décider : " + ids.size() + " produit(s) "
+                + decision + " : " + StringUtils.abbreviate(produits, 1700), TypeLog.SUGGESTION, "t_famille", produits);
+    }
 
     private String option() {
         try {
@@ -239,6 +263,13 @@ public class SousSeuilADeciderService {
         }
         em.flush();
         int ajoutes = enSuggestionAuto(ids) - avant;
+        @SuppressWarnings("unchecked")
+        List<String> remis = em
+                .createNativeQuery("SELECT DISTINCT d.lg_FAMILLE_ID FROM t_suggestion_order_details d"
+                        + " JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
+                        + " WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (:ids)")
+                .setParameter("ids", ids).getResultList();
+        journaliser(user, remis, "remis en suggestion automatique");
         em.createNativeQuery("DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (:ids)").setParameter("ids", ids)
                 .executeUpdate();
         /*
@@ -288,6 +319,7 @@ public class SousSeuilADeciderService {
                     .setParameter("jours", jours).setParameter("user", user.getLgUSERID()).setParameter("id", id)
                     .executeUpdate() > 0 ? 1 : 0;
         }
+        journaliser(user, ids, "reporté(s) de " + jours + " jours");
         return new JSONObject().put("success", true).put("traites", n).put("jours", jours).put("ecartes", ecartes);
     }
 
@@ -304,9 +336,11 @@ public class SousSeuilADeciderService {
         }
         /* par l'entite, pas par une requete native : la vente lit la fiche dans le cache partage */
         int n = 0;
+        List<String> decoches = new ArrayList<>();
         for (String id : ids) {
             TFamille famille = em.find(TFamille.class, id);
             if (famille != null && !Boolean.FALSE.equals(famille.getBoolSUGGERABLE())) {
+                decoches.add(id);
                 famille.setBoolSUGGERABLE(false);
                 famille.setDtUPDATED(new java.util.Date());
                 em.merge(famille);
@@ -315,6 +349,7 @@ public class SousSeuilADeciderService {
         }
         em.createNativeQuery("DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (:ids)").setParameter("ids", ids)
                 .executeUpdate();
+        journaliser(user, decoches, "marqué(s) « ne plus suggérer »");
         LOG.log(Level.INFO, "Sous seuil a decider : {0} produit(s) marques non suggerables par {1}",
                 new Object[] { n, user.getLgUSERID() });
         return new JSONObject().put("success", true).put("traites", n).put("ecartes", ecartes);

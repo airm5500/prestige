@@ -51,6 +51,7 @@ function restaurer(etat) {
   exec("DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "'; DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "';"
     + "DELETE FROM t_order_detail WHERE lg_ORDER_ID = '" + CMD + "'; DELETE FROM t_order WHERE lg_ORDER_ID = '" + CMD + "';");
   if (!ids) { return; }
+  exec("DELETE FROM t_event_log WHERE dt_CREATED >= '" + etat.debut + "' AND str_DESCRIPTION LIKE 'Sous seuil, à décider : %' AND lg_USER_ID IN (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e')");
   exec('DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (' + ids + ") OR (dt_CREATED >= '" + etat.debut + "' AND lg_USER_ID IN (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = 'e2e'));"
     + ' DELETE FROM t_suggestion_ligne_retiree WHERE lg_FAMILLE_ID IN (' + ids + ") AND dt_RETRAIT >= '" + etat.debut + "';"
     + ' DELETE d FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID'
@@ -162,6 +163,11 @@ function poser() {
     d = await deuxClics('nePlusSuggerer');
     ok('Ne plus suggérer : question dans le bouton, résultat au pied, produit sorti de la liste', d.question === 'Ne plus suggérer 1 produit(s) ?' && /^1 produit\(s\) ne seront plus suggérés/.test(d.r.message) && d.r.lignes.length === 0, d.question + ' / ' + d.r.message);
     ok('En base : la case « suggérable » de la fiche est décochée', q("SELECT bool_SUGGERABLE FROM t_famille WHERE lg_FAMILLE_ID = '" + P[2].id + "'") === '0');
+    /* qui a décidé : une ligne au journal par décision, au nom de l'utilisateur, avec les produits */
+    const DEBUT = JSON.parse(fs.readFileSync(ETAT, 'utf8')).debut;
+    const journal = (mot, cip) => q("SELECT COUNT(*) FROM t_event_log e JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE u.str_LOGIN = 'e2e' AND e.dt_CREATED >= '" + DEBUT + "' AND e.str_DESCRIPTION LIKE 'Sous seuil, à décider : 1 produit(s) " + mot + "%" + cip + "%'");
+    const jl = [journal('remis en suggestion automatique', P[0].cip), journal('reporté(s) de 7 jours', P[1].cip), journal('marqué(s) « ne plus suggérer »', P[2].cip)];
+    ok('Journal : chaque décision (remettre, reporter, ne plus suggérer) laisse une ligne au nom de l\'utilisateur, avec le produit', jl.join('') === '111', jl.join(' / '));
 
     /* ----- 6. produits couverts, puis decouverts ----- */
     r = await chercher(P[3].cip);
