@@ -8,6 +8,7 @@ package rest.service.impl;
 import commonTasks.dto.ArticleDTO;
 import commonTasks.dto.VenteDetailsDTO;
 import dal.*;
+import dal.enumeration.TypeLog;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
@@ -73,6 +74,8 @@ public class SuggestionImpl implements SuggestionService {
     private ProductStateService productStateService;
     @EJB
     private SessionHelperService sessionHelperService;
+    @EJB
+    private rest.service.LogService logService;
 
     public EntityManager getEmg() {
         return em;
@@ -2139,10 +2142,85 @@ public class SuggestionImpl implements SuggestionService {
     public void deleteSuggestion(String suggestionId) {
         TSuggestionOrder suggestionOrder = em.find(TSuggestionOrder.class, suggestionId);
         if (Objects.nonNull(suggestionOrder)) {
-
+            // 09/12 (produits sous seuil non suggeres, point 3) : la suppression laisse une trace dans le journal,
+            // ecrite avant la suppression pour lire encore les produits
+            journaliserSuppression(suggestionOrder);
             em.remove(suggestionOrder);
         }
 
+    }
+
+    /** Longueur gardee pour la description du journal (colonne de 2000, la reference y est ajoutee). */
+    private static final int LONGUEUR_TRACE_SUPPRESSION = 1800;
+
+    private void journaliserSuppression(TSuggestionOrder suggestionOrder) {
+        TUser user = sessionHelperService.getCurrentUser();
+        if (user == null) {
+            LOG.log(Level.WARNING, "Suppression de la suggestion {0} sans utilisateur de session : non journalisee",
+                    suggestionOrder.getStrREF());
+            return;
+        }
+        logService.journaliser(user, suggestionOrder.getStrREF(), descriptionSuppression(suggestionOrder, user),
+                TypeLog.SUGGESTION, suggestionOrder, null);
+    }
+
+    static String descriptionSuppression(TSuggestionOrder suggestionOrder, TUser user) {
+        List<TSuggestionOrderDetails> lignes = suggestionOrder.getTSuggestionOrderDetailsCollection() == null
+                ? Collections.emptyList() : new ArrayList<>(suggestionOrder.getTSuggestionOrderDetailsCollection());
+        StringBuilder sb = new StringBuilder("Suppression de la suggestion ").append(suggestionOrder.getStrREF());
+        sb.append(" (");
+        if (suggestionOrder.getLgGROSSISTEID() != null) {
+            sb.append(suggestionOrder.getLgGROSSISTEID().getStrLIBELLE()).append(", ");
+        }
+        sb.append("statut ").append(suggestionOrder.getStrSTATUT()).append(", ").append(lignes.size())
+                .append(lignes.size() > 1 ? " produits)" : " produit)");
+        sb.append(" par ").append(StringUtils.defaultString(user.getStrFIRSTNAME())).append(' ')
+                .append(StringUtils.defaultString(user.getStrLASTNAME())).append(" : ");
+        int ecrits = 0;
+        for (TSuggestionOrderDetails ligne : lignes) {
+            TFamille famille = ligne.getLgFAMILLEID();
+            String morceau = (famille == null ? "?" : StringUtils.defaultString(famille.getIntCIP()) + " "
+                    + StringUtils.defaultString(famille.getStrNAME())) + " x" + ligne.getIntNUMBER();
+            String reste = " ... et " + (lignes.size() - ecrits) + " autres produits";
+            if (sb.length() + morceau.length() + 3 + reste.length() > LONGUEUR_TRACE_SUPPRESSION) {
+                sb.append(reste);
+                return sb.toString();
+            }
+            if (ecrits > 0) {
+                sb.append(" ; ");
+            }
+            sb.append(morceau);
+            ecrits++;
+        }
+        return sb.toString();
+    }
+
+    @Override
+    public int recalculerProduits(Collection<String> famillesIds, TEmplacement emplacement) {
+        if (famillesIds == null || famillesIds.isEmpty() || emplacement == null) {
+            return 0;
+        }
+        int suggeres = 0;
+        for (String id : famillesIds) {
+            try {
+                TFamille famille = em.find(TFamille.class, id);
+                if (famille == null) {
+                    continue;
+                }
+                proccessSuggetion(famille, emplacement);
+                Number n = (Number) em
+                        .createNativeQuery("SELECT COUNT(*) FROM t_suggestion_order_details d"
+                                + " JOIN t_suggestion_order o ON o.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID"
+                                + " WHERE d.lg_FAMILLE_ID = ?1 AND o.str_STATUT = 'auto'")
+                        .setParameter(1, id).getSingleResult();
+                if (n != null && n.intValue() > 0) {
+                    suggeres++;
+                }
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Recalcul de la suggestion du produit " + id, e);
+            }
+        }
+        return suggeres;
     }
 
     @Override

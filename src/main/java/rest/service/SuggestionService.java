@@ -154,7 +154,19 @@ public interface SuggestionService {
      */
     int compterANettoyer(String suggestionId, TUser tUser);
 
+    /**
+     * Suppression d'une suggestion entiere. 09/12 : ecrite dans le journal (t_event_log, type « Suggestions de commande
+     * ») avec l'utilisateur de la session, la reference, le grossiste et les produits (CIP, nom, quantite).
+     */
     void deleteSuggestion(String suggestionId);
+
+    /**
+     * 09/12 (produits sous seuil non suggeres, point 2) : recalcule la suggestion automatique des produits donnes, avec
+     * les memes controles que la vente (proccessSuggetion). Appele apres la cloture d'une reception : un produit livre
+     * en quantite insuffisante, ou non livre, reste sous son seuil et doit etre resuggere sans attendre sa prochaine
+     * vente. Rend le nombre de produits presents dans une suggestion automatique apres le calcul.
+     */
+    int recalculerProduits(java.util.Collection<String> famillesIds, TEmplacement emplacement);
 
     boolean changeGrossiste(String suggestionId, String grossisteId);
 

@@ -61,7 +61,10 @@ public enum TypeLog {
     MODIFICATION_FICHE_PRODUIT("Modification de fiche article", true),
     // retour du 06/12/2026 : creation, modification, nouvelle version, activation, desactivation et suppression d'un
     // kit ; ajoute a la fin : rang
-    KIT("Kits", true);
+    KIT("Kits", true),
+    // 09/12/2026 (produits sous seuil non suggeres) : suppression d'une suggestion entiere, avec ses produits ; ajoute
+    // a la fin : rang
+    SUGGESTION("Suggestions de commande", true);
 
     private final String value;
     private final boolean checked;

@@ -133,6 +133,8 @@ public class CommandeServiceImpl implements CommandeService {
     @EJB
     private rest.service.SuggestionReserveService suggestionReserveService;
     @EJB
+    private rest.service.SuggestionService suggestionService;
+    @EJB
     private rest.service.VentesRateesService ventesRateesService;
 
     @EJB
@@ -688,6 +690,23 @@ public class CommandeServiceImpl implements CommandeService {
             } catch (Exception e) {
                 LOG.log(Level.WARNING, "Ventes ratees non marquees apres cloture du BL " + id, e);
             }
+            /*
+             * 09/12 (produits sous seuil non suggeres, point 2) : la cloture d'un bon ne recalculait pas la suggestion
+             * des produits recus. Un produit livre en quantite insuffisante (ou pas livre) restait sous son seuil hors
+             * de toute suggestion jusqu'a sa prochaine vente. Apres le commit, un produit par transaction : un incident
+             * sur un produit ne remet en cause ni l'entree en stock ni les autres produits.
+             */
+            int resuggeres = 0;
+            for (String idProduit : idsProduits) {
+                try {
+                    resuggeres += suggestionService.recalculerProduits(Collections.singletonList(idProduit),
+                            user.getLgEMPLACEMENTID());
+                } catch (Exception e) {
+                    LOG.log(Level.WARNING, "Suggestion non recalculee apres cloture du BL " + id, e);
+                }
+            }
+            LOG.log(Level.FINE, "BL {0} : {1} produits dans une suggestion automatique apres cloture",
+                    new Object[] { id, resuggeres });
 
             // Envoi immédiat des SMS d'avoir (après commit pour que la notification
             // soit persistée). Asynchrone : n'impacte pas la réponse de l'entrée en
