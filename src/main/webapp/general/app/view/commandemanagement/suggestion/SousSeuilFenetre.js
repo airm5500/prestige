@@ -157,7 +157,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
         var n = this.ids().length, el = this.getEl().dom.querySelector('[data-compte]');
         this.desarmer();
         if (el) {
-            el.textContent = n ? n + ' produit(s) coché(s)' : 'Cochez les produits à traiter.';
+            el.textContent = n ? n + ' produit(s) coché(s). Remis, ils vont dans la suggestion automatique de leur grossiste (créée au besoin).' : 'Cochez les produits à traiter.';
         }
     },
 
@@ -222,7 +222,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                 } else {
                     me.coches = {};
                     me.message = Ext.String.htmlEncode(action === 'remettre'
-                            ? r.ajoutes + ' produit(s) remis en suggestion' + (r.refuses ? ' ; ' + r.refuses + ' non repris (grossiste manquant ou seuil plus atteint)' : '') + '.'
+                            ? r.ajoutes + ' produit(s) remis en suggestion automatique' + me.destinations(r) + (r.refuses ? ' ; ' + r.refuses + ' non repris (grossiste manquant ou seuil plus atteint)' : '') + '.'
                             : action === 'reporter' ? r.traites + ' produit(s) reporté(s) de ' + r.jours + ' jours.'
                             : r.traites + ' produit(s) ne seront plus suggérés (case « suggérable » de la fiche décochée).');
                     if (me.apresAction) {
@@ -232,6 +232,14 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                 me.charger();
             }
         });
+    },
+
+    /* où sont allés les produits remis : la suggestion automatique de leur grossiste, créée s'il n'en avait pas */
+    destinations: function (r) {
+        var d = r.destinations || [];
+        return d.length ? ' : ' + Ext.Array.map(d, function (x) {
+            return x.grossiste + ' (' + (x.nouvelle ? 'nouvelle suggestion ' : 'suggestion ') + x.reference + (d.length > 1 ? ', ' + x.produits + ' produit(s)' : '') + ')';
+        }).join(', ') : '';
     },
 
     ecrire: function (texte, erreur) {
@@ -287,7 +295,7 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                 + '<span data-page>Page ' + courante + ' / ' + pages + ' · ' + total + ' produit(s)</span>'
                 + '<button type="button" class="vc-bouton vc-bouton-second ss-petit" data-action="suivant"' + (courante >= pages ? ' disabled' : '') + '>Suivant</button></span>'
                 + '</div>' + corps + '</div>'
-                + '<div class="vc-pied"><span class="ss-etat"><span data-compte>' + (n ? n + ' produit(s) coché(s)' : 'Cochez les produits à traiter.') + '</span>'
+                + '<div class="vc-pied"><span class="ss-etat"><span data-compte>' + (n ? n + ' produit(s) coché(s). Remis, ils vont dans la suggestion automatique de leur grossiste (créée au besoin).' : 'Cochez les produits à traiter.') + '</span>'
                 + '<span class="vc-message" data-message>' + (me.message || '') + '</span></span><span class="va-boutons">'
                 + '<button type="button" class="vc-bouton" data-action="remettre">Remettre en suggestion</button>'
                 + '<select data-report class="eq-choix" aria-label="Durée du report">' + Ext.Array.map(me.self.REPORTS, function (j) {

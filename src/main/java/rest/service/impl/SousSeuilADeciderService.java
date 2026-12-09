@@ -200,6 +200,10 @@ public class SousSeuilADeciderService {
             return new JSONObject().put("success", false).put("msg", "Aucun produit coché.");
         }
         int avant = enSuggestionAuto(ids);
+        @SuppressWarnings("unchecked")
+        List<String> suggestionsAvant = em
+                .createNativeQuery("SELECT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order WHERE str_STATUT = 'auto'")
+                .getResultList();
         for (String id : ids) {
             TFamille famille = em.find(TFamille.class, id);
             if (famille != null) {
@@ -210,8 +214,27 @@ public class SousSeuilADeciderService {
         int ajoutes = enSuggestionAuto(ids) - avant;
         em.createNativeQuery("DELETE FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (:ids)").setParameter("ids", ids)
                 .executeUpdate();
-        return new JSONObject().put("success", true).put("traites", ids.size()).put("ajoutes", ajoutes).put("refuses",
-                ids.size() - ajoutes);
+        /*
+         * Ou sont alles les produits : la suggestion automatique du grossiste de leur fiche, creee si le grossiste n'en
+         * avait pas (celle d'origine peut avoir ete supprimee, ou prise en main par un utilisateur).
+         */
+        JSONArray destinations = new JSONArray();
+        @SuppressWarnings("unchecked")
+        List<Tuple> ou = em.createNativeQuery("SELECT so.lg_SUGGESTION_ORDER_ID AS id, so.str_REF AS ref,"
+                + " g.str_LIBELLE AS grossiste, COUNT(DISTINCT d.lg_FAMILLE_ID) AS produits"
+                + " FROM t_suggestion_order_details d JOIN t_suggestion_order so"
+                + " ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID LEFT JOIN t_grossiste g"
+                + " ON g.lg_GROSSISTE_ID = so.lg_GROSSISTE_ID WHERE so.str_STATUT = 'auto' AND d.lg_FAMILLE_ID IN (:ids)"
+                + " GROUP BY so.lg_SUGGESTION_ORDER_ID, so.str_REF, g.str_LIBELLE ORDER BY g.str_LIBELLE", Tuple.class)
+                .setParameter("ids", ids).getResultList();
+        for (Tuple t : ou) {
+            destinations.put(new JSONObject().put("reference", StringUtils.defaultString((String) t.get("ref")))
+                    .put("grossiste", StringUtils.defaultString((String) t.get("grossiste")))
+                    .put("produits", entier(t.get("produits")))
+                    .put("nouvelle", !suggestionsAvant.contains(t.get("id", String.class))));
+        }
+        return new JSONObject().put("success", true).put("traites", ids.size()).put("ajoutes", ajoutes)
+                .put("refuses", ids.size() - ajoutes).put("destinations", destinations);
     }
 
     /** Sort les produits de la liste pendant {@code jours} jours. */

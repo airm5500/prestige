@@ -141,8 +141,11 @@ function poser() {
     await cocher(P[0].id);
     let d = await deuxClics('remettre');
     const cree = ligneAuto(P[0].id).split('|');
+    const GROSSISTE1 = q("SELECT str_LIBELLE FROM t_grossiste WHERE lg_GROSSISTE_ID = '" + P[0].grossiste + "'");
+    const destination = q("SELECT CONCAT_WS('|', so.str_REF, so.str_STATUT, so.lg_GROSSISTE_ID) FROM t_suggestion_order_details d JOIN t_suggestion_order so ON so.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID WHERE d.lg_SUGGESTION_ORDER_DETAILS_ID = '" + cree[0] + "'").split('|');
     ok('Premier clic : le bouton demande « Remettre 1 produit(s) ? »', d.question === 'Remettre 1 produit(s) ?', d.question);
-    ok('Second clic : résultat écrit au pied, produit sorti de la liste', d.r.message === '1 produit(s) remis en suggestion.' && d.r.lignes.length === 0, d.r.message + ' / ' + d.r.lignes.length + ' ligne(s)');
+    ok('Second clic : résultat écrit au pied avec la suggestion de destination, produit sorti de la liste', ['', 'nouvelle '].some((n) => d.r.message === '1 produit(s) remis en suggestion automatique : ' + GROSSISTE1 + ' (' + n + 'suggestion ' + destination[0] + ').') && d.r.lignes.length === 0, d.r.message + ' / ' + d.r.lignes.length + ' ligne(s)');
+    ok('Le pied nomme la suggestion où le produit est allé : celle, automatique, du grossiste de sa fiche', destination[1] === 'auto' && destination[2] === P[0].grossiste, destination.join(' | '));
     ok('En base : une ligne en suggestion automatique, quantité = « Qté proposée » affichée (seuil − stock + réappro)', cree.length === 2 && cree[1] === l1.c[6], 'ligne ' + cree[1] + ', écran ' + l1.c[6]);
 
     /* ----- 4. reporter ----- */
