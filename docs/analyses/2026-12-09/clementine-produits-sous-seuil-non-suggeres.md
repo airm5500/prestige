@@ -2,7 +2,7 @@
 
 Analyse du 09/12/2026, en lecture seule, sur la copie locale `clementine` (dernière vente le 08/12/2026 à 20:05,
 schéma 6.9.35). Code lu à la version de l'officine (commit d'avant `75ff1d469`, 15/09/2026) et sur la tête de
-l'intégration (`d791dc7ab`). Aucun essai à l'écran : les causes sont établies par les données et par la lecture du
+l'intégration (`d791dc7ab`). Les causes sont établies par les données et par la lecture du
 code.
 
 ## Réponse courte
@@ -138,16 +138,28 @@ La fiche garde un état de commande (`int_ORERSTATUS`), montré par les écrans 
 - Aucune commande fantôme sur cette base : une seule commande est ouverte, avec une ligne, et aucune ligne de
   commande ou de suggestion n'est orpheline.
 
-## Ce qui existe déjà
+## Ce qui existe déjà : le diagnostic, essayé à l'écran
 
-L'écran des suggestions a un diagnostic (`/api/v1/suggestion/diagnostic`), présent à la version de l'officine :
+L'écran des suggestions a un bouton « Diagnostic produit », présent à la version de l'officine. Il a été essayé à
+l'écran le 09/12, sur la copie `clementine` migrée (domain4, tête de l'intégration `d791dc7ab`). Test :
+`essais/test-diagnostic-suggestion-clementine.js`.
 
-- recherche d'un produit, avec la raison pour laquelle il n'est pas suggéré ;
-- liste des produits sous seuil non suggérés (« manques ») ;
-- création des suggestions manquantes (`diagnostic/creer`).
+| Essai | Résultat |
+|---|---|
+| Recherche du CIP 8482872 | Stock 3, seuil 9, « Aucun blocage : sera suggéré à la prochaine vente » |
+| Produit coché, « Créer suggestion » | Entré dans la suggestion automatique LABOREX-CI, quantité 15 (9 − 3 + 9) |
+| « Produits au seuil non suggérés » | 6 334 produits affichés, pour 1 854 réellement sous leur seuil |
+| « Créer suggestion » sans rien cocher | « L'opération a échoué » au bout de 30 s ; le serveur continue |
 
-Je ne l'ai pas essayé à l'écran sur cette base. S'il fonctionne comme le code le dit, il permet de rattraper les
-1 843 produits sans attendre leur prochaine vente.
+- **Confirmé : produit par produit, le diagnostic fonctionne.**
+- **Confirmé : sa liste ne suit pas le réglage de l'officine.** Elle prend les stocks inférieurs ou égaux au seuil,
+  alors que `clementine` est réglée sur « strictement inférieur ». Sur la première page, 11 lignes sur 20 portent
+  « Seuil non atteint ».
+- **Confirmé : « tout créer » n'est pas utilisable.** L'écran abandonne au bout de 30 secondes, son délai par défaut.
+  Le serveur traite toujours la demande 30 minutes plus tard, dans une seule transaction, sans rien avoir enregistré.
+  Un utilisateur qui relance empile les traitements.
+
+Le compte d'essai `e2e` a été créé sur la copie `clementine` pour cet essai.
 
 ## Pistes de correction
 
@@ -162,7 +174,10 @@ Je ne l'ai pas essayé à l'écran sur cette base. S'il fonctionne comme le code
 
 ## Limites
 
-- Aucun essai à l'écran, ni à la version de l'officine, ni sur la tête de l'intégration.
+- Seul le diagnostic a été essayé à l'écran, sur la tête de l'intégration. Rien n'a été essayé à la version de
+  l'officine.
+- Depuis le 09/12 à 01:33, la copie `clementine` est migrée en 8.3.2 : les mesures de ce rapport ont été relevées
+  avant.
 - La version exacte installée en officine n'est connue que par le schéma (6.9.35) : le code lu est celui du dernier
   commit qui s'arrête à cette migration.
 - La cause de la disparition des suggestions du 08/12 n'est pas prouvée.
@@ -172,3 +187,21 @@ Je ne l'ai pas essayé à l'écran sur cette base. S'il fonctionne comme le code
 
 - `clementine-produits-sous-seuil-non-suggeres.xlsx` (non versé dans Git) : feuille « Sous seuil non suggérés »
   (1 843 produits, triés par ventes sur 30 jours) et feuille « Vendus le 08-12 sous seuil » (169 produits).
+
+## Suite donnée : la liste « Sous seuil, à décider » (09/12)
+
+Codée sur la branche `PRES-/sous-seuil-a-decider-0912` (commits `c03b550f8`, `602137d29`, `5ebb15d28`), essayée sur
+cette copie (domain4). Non fusionnée : la fusion passe par la session principale.
+
+- Écran des suggestions : bouton « Sous seuil, à décider (N) », N = produits vendus depuis 30 jours, sous leur seuil,
+  dans aucune suggestion ni commande. Sur la copie : 775 vendus depuis 30 jours, 1 776 en tout.
+- Trois décisions, confirmées dans le bouton : remettre en suggestion, reporter de 7 à 90 jours, ne plus suggérer.
+- Un produit remis va dans la suggestion automatique du grossiste de sa fiche, créée si ce grossiste n'en a pas ;
+  jamais dans la suggestion d'origine ni dans une suggestion prise en main. Le pied de la fenêtre nomme la destination.
+- La raison est affichée quand elle est connue : retiré d'une suggestion, suggestion supprimée, commande supprimée
+  (tracées depuis cette version), en rupture.
+- Carte Alertes du pilotage : une ligne avec le même nombre.
+- Diagnostic existant : la liste suit maintenant la règle de l'officine et le stock de la vente (1 823 produits au lieu
+  de 6 334).
+- Test d'écran 31/31 ; relecture Codex et reconfirmation dans
+  `docs/notices/codex-sous-seuil-a-decider-0912/RETOUR_CODEX.md` de la branche.
