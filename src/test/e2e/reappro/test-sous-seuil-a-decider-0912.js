@@ -165,7 +165,8 @@ function poser() {
     ok('En base : la case « suggérable » de la fiche est décochée', q("SELECT bool_SUGGERABLE FROM t_famille WHERE lg_FAMILLE_ID = '" + P[2].id + "'") === '0');
     /* qui a décidé : une ligne au journal par décision, au nom de l'utilisateur, avec les produits */
     const DEBUT = JSON.parse(fs.readFileSync(ETAT, 'utf8')).debut;
-    const journal = (mot, cip) => q("SELECT COUNT(*) FROM t_event_log e JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE u.str_LOGIN = 'e2e' AND e.dt_CREATED >= '" + DEBUT + "' AND e.str_DESCRIPTION LIKE 'Sous seuil, à décider : 1 produit(s) " + mot + "%" + cip + "%'");
+    const journal = (mot, cip) => q("SELECT COUNT(*) FROM t_event_log e JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE u.str_LOGIN = 'e2e' AND e.dt_CREATED >= '" + DEBUT + "' AND e.typeLog = 51 AND e.str_TABLE_CONCERN = 't_famille' AND e.str_DETAIL LIKE '%(" + cip + ")'"
+      + " AND e.str_DESCRIPTION LIKE 'Sous seuil, à décider : 1 produit(s) " + mot + " : %(" + cip + ") référence%'");
     const jl = [journal('remis en suggestion automatique', P[0].cip), journal('reporté(s) de 7 jours', P[1].cip), journal('marqué(s) « ne plus suggérer »', P[2].cip)];
     ok('Journal : chaque décision (remettre, reporter, ne plus suggérer) laisse une ligne au nom de l\'utilisateur, avec le produit', jl.join('') === '111', jl.join(' / '));
 
@@ -253,5 +254,7 @@ function poser() {
     + ' (SELECT COUNT(*) FROM t_sous_seuil_report WHERE lg_FAMILLE_ID IN (' + P.map((x) => "'" + x.id + "'").join(',') + ')),'
     + ' (SELECT COUNT(*) FROM t_famille WHERE (' + P.map((x) => "(lg_FAMILLE_ID = '" + x.id + "' AND int_SEUIL_MIN = " + x.seuil + ' AND IFNULL(bool_SUGGERABLE, 1) = 1)').join(' OR ') + ')))');
   ok('Jeu d\'essai retiré : seuils et fiches remis, ni suggestion, ni commande, ni report', reste === '0005', reste);
+  const traces = q("SELECT COUNT(*) FROM t_event_log e JOIN t_user u ON u.lg_USER_ID = e.lg_USER_ID WHERE u.str_LOGIN = 'e2e' AND e.typeLog = 51 AND e.str_DESCRIPTION LIKE 'Sous seuil, à décider : %'");
+  ok("Jeu d'essai retiré : aucune ligne de journal du test ne reste", traces === '0', traces);
   process.exit(A.bilan() ? 1 : 0);
 })();
