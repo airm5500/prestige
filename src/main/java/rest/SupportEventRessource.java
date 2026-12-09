@@ -97,6 +97,19 @@ public class SupportEventRessource {
     private static final java.time.format.DateTimeFormatter FORMAT_EXPORT = java.time.format.DateTimeFormatter
             .ofPattern("dd/MM/yyyy HH:mm");
 
+    /**
+     * Le detail est exporte pour les erreurs et, support d'appaul du 08/12, pour les refus Ajax 4xx (avertissements) :
+     * 20 « Echec Ajax HTTP 400 » sur produit-search/fiche etaient sortis sans le message du serveur ni la forme de la
+     * requete, la cause ne pouvait pas se lire dans le fichier. Les lenteurs (des milliers) restent sans detail.
+     */
+    static boolean detailExporte(ApplicationEvent e) {
+        if ("ERROR".equalsIgnoreCase(e.getNiveau()) || "FATAL".equalsIgnoreCase(e.getNiveau())) {
+            return true;
+        }
+        return "AJAX".equalsIgnoreCase(e.getType())
+                && StringUtils.defaultString(e.getMessageCourt()).matches("(?s).*HTTP 4\\d\\d\\b.*");
+    }
+
     static String[] ligneExport(ApplicationEvent e, String detail) {
         return new String[] { e.getCreatedAt() != null ? e.getCreatedAt().format(FORMAT_EXPORT) : "",
                 e.getLastSeenAt() != null ? e.getLastSeenAt().format(FORMAT_EXPORT) : "",
@@ -140,7 +153,7 @@ public class SupportEventRessource {
         int detailsLus = 0;
         for (ApplicationEvent e : data) {
             String detail = "";
-            boolean erreur = "ERROR".equalsIgnoreCase(e.getNiveau()) || "FATAL".equalsIgnoreCase(e.getNiveau());
+            boolean erreur = detailExporte(e);
             // le detail vient d'un fichier : borne a 150 lectures pour garder l'export rapide. Quand le fichier a
             // disparu, la lecture rend l'extrait conserve en base, et l'export garde donc de quoi analyser.
             if (erreur && detailsLus < 150) {
