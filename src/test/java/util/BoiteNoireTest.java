@@ -124,4 +124,35 @@ class BoiteNoireTest {
         assertFalse(
                 BoiteNoire.formater(new BoiteNoire.Instantane(t, 1L, 2L, 3L, 0L, null, 0L, "  ")).contains("version="));
     }
+
+    /** Support d'appaul du 08/12 (point 4) : demarrages de la JVM et de l'application ecrits puis relus. */
+    @Test
+    @DisplayName("Demarrages de la JVM et de l'application : ecrits, relus, absents des anciens temoins")
+    void demarragesEcritsEtRelus() {
+        LocalDateTime t = LocalDateTime.of(2026, 12, 8, 0, 22, 0), jvm = LocalDateTime.of(2026, 12, 7, 7, 15, 3),
+                appli = LocalDateTime.of(2026, 12, 8, 0, 17, 0);
+        String ecrit = BoiteNoire.formater(
+                new BoiteNoire.Instantane(t, 644L, 2048L, 39056L, 0L, null, -1L, "2026-12-06 23:46 UTC", jvm, appli));
+        assertTrue(ecrit.contains("jvmDemarree=2026-12-07 07:15:03")
+                && ecrit.contains("applicationDemarree=2026-12-08 00:17:00"), ecrit);
+        BoiteNoire.Instantane relu = BoiteNoire.lire(ecrit, REPLI);
+        assertEquals(jvm, relu.jvmDemarree);
+        assertEquals(appli, relu.applicationDemarree);
+        assertEquals("2026-12-06 23:46 UTC", relu.version);
+        assertEquals(644L, relu.memoireUtiliseeMo);
+        assertTrue(relu.enTexte().contains("demarree le 2026-12-08 00:17:00"), relu.enTexte());
+        /* anciens temoins et valeur illisible : inconnus, le reste est lu */
+        BoiteNoire.Instantane ancien = BoiteNoire.lire("horodatage=2026-12-08 00:22:00\nversion=V\n", REPLI);
+        assertNull(ancien.jvmDemarree);
+        assertNull(ancien.applicationDemarree);
+        assertNull(BoiteNoire.lire("2026-12-08 00:22:00", REPLI).applicationDemarree);
+        BoiteNoire.Instantane abime = BoiteNoire.lire("horodatage=2026-12-08 00:22:00\napplicationDemarree=hier\n",
+                REPLI);
+        assertNull(abime.applicationDemarree);
+        assertEquals(t, abime.horodatage);
+        /* sans les demarrages, rien n'est ecrit */
+        assertFalse(
+                BoiteNoire.formater(new BoiteNoire.Instantane(t, 1L, 2L, 3L, 0L, null, 0L, "V")).contains("Demarree="));
+    }
+
 }

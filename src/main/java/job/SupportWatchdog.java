@@ -97,6 +97,7 @@ public class SupportWatchdog {
             heartbeatFile = storageBase.resolve("watchdog")
                     .resolve(nomTemoin(System.getProperty("com.sun.aas.instanceRoot")));
             LocalDateTime now = LocalDateTime.now();
+            applicationDemarree = now;
             enregistrerSession();
             Object[] precedente = precedenteEnCours();
             if (Files.isRegularFile(heartbeatFile) && redeploiement(demarrageJvm(), dateDeModification(null))) {
@@ -272,6 +273,8 @@ public class SupportWatchdog {
 
     /** Derniere cause diagnostiquee au demarrage (null s'il n'y a pas eu d'arret brutal). */
     private volatile rest.service.impl.serveur.CauseArret.Diagnostic derniereCause;
+    /** Demarrage de l'application dans cette JVM (note dans le temoin, voir CauseArret.redeploiementRecent). */
+    private volatile LocalDateTime applicationDemarree;
 
     public rest.service.impl.serveur.CauseArret.Diagnostic getDerniereCause() {
         return derniereCause;
@@ -395,6 +398,9 @@ public class SupportWatchdog {
         x.versionAvant = dernier.version;
         x.versionApres = util.VersionBuild.libelle();
         x.temoinSansVersion = temoinSansVersion;
+        // support d'appaul du 08/12 (point 4) : redeploiement a chaud juste avant l'arret = redemarrage de mise a jour
+        x.jvmDemarreeAvant = dernier.jvmDemarree;
+        x.applicationDemarreeAvant = dernier.applicationDemarree;
         x.extraitLog = journalSessionTombee(dernier.horodatage, x.redemarrage);
         dernierExtrait = x.extraitLog;
         List<Path> dossiers = new ArrayList<>();
@@ -463,8 +469,14 @@ public class SupportWatchdog {
         } catch (Exception e) {
             LOG.log(Level.FINE, "releve requetes", e);
         }
+        LocalDateTime jvm = null;
+        try {
+            jvm = demarrageJvm();
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "releve demarrage JVM", e);
+        }
         return new BoiteNoire.Instantane(now, memUtiliseeMo, memMaxMo, disqueLibreMo(), requetes, plusLongue,
-                plusLongueMs, util.VersionBuild.libelle());
+                plusLongueMs, util.VersionBuild.libelle(), jvm, applicationDemarree);
     }
 
     private long disqueLibreMo() {

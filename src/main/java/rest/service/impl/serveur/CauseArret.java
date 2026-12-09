@@ -93,6 +93,29 @@ public final class CauseArret {
          * par une version anterieure au 22/11, qui ne notait pas la sienne.
          */
         public boolean temoinSansVersion;
+        /**
+         * Support d'appaul du 08/12 (point 4) : demarrage de la JVM et de l'application notes par le temoin de la
+         * session tombee ; null si inconnus (temoin ecrit par une version qui ne les notait pas).
+         */
+        public LocalDateTime jvmDemarreeAvant, applicationDemarreeAvant;
+    }
+
+    /** Ecart minimal entre la JVM et l'application pour parler de redeploiement a chaud (le lancement en prend 3). */
+    static final long REDEPLOIEMENT_APRES_JVM_MIN = 5;
+    /** Arret au plus tant de minutes apres le redeploiement : c'est le redemarrage de la mise a jour. */
+    static final long ARRET_APRES_DEPLOIEMENT_MAX_MIN = 30;
+
+    /**
+     * Support d'appaul du 08/12 (point 4) : l'application avait ete redeployee a chaud (plus de 5 min apres le
+     * demarrage de la JVM) au plus 30 min avant le dernier battement. L'arret qui suit est celui de la mise a jour.
+     */
+    static boolean redeploiementRecent(Indices x) {
+        LocalDateTime jvm = x.jvmDemarreeAvant, appli = x.applicationDemarreeAvant, signe = x.dernierSigne;
+        if (jvm == null || appli == null || signe == null || appli.isAfter(signe)) {
+            return false;
+        }
+        return appli.isAfter(jvm.plusMinutes(REDEPLOIEMENT_APRES_JVM_MIN))
+                && !appli.isBefore(signe.minusMinutes(ARRET_APRES_DEPLOIEMENT_MAX_MIN));
     }
 
     /** Cause retenue, avec l'explication et le conseil. */
@@ -317,6 +340,15 @@ public final class CauseArret {
                                     ? "version d'avant le 22/11, qui ne notait pas la sienne" : x.versionAvant.trim())
                             + " → " + x.versionApres.trim() + ") : mise à jour.",
                     "Aucune action : arrêt dû à la mise à jour.");
+        } else if (redeploiementRecent(x)) {
+            long ecart = java.time.Duration.between(x.applicationDemarreeAvant, x.dernierSigne).toMinutes();
+            fixer(r, Code.MISE_A_JOUR,
+                    "Prestige avait été redéployé à "
+                            + x.applicationDemarreeAvant.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                            + " ; le serveur a été arrêté de force " + ecart
+                            + " min plus tard, puis relancé : redémarrage de la mise à jour.",
+                    "Aucune action : arrêt dû à la mise à jour. Pour qu'il soit propre, arrêter le serveur par sa"
+                            + " commande plutôt qu'en fermant sa fenêtre.");
         } else if (serviceServeur) {
             fixer(r, Code.ARRET_SERVICE,
                     "Windows signale l'arrêt inattendu du service du serveur (événement 7031/7034).",
