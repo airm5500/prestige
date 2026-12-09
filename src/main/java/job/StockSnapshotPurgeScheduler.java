@@ -5,8 +5,6 @@ import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.ejb.Schedule;
 import javax.ejb.Singleton;
-import javax.ejb.TransactionAttribute;
-import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
 import org.apache.commons.lang3.StringUtils;
 import config.AppConfig;
@@ -30,6 +28,13 @@ import rest.service.impl.StockSnapshotPurgeService;
  * @author koben
  */
 @Singleton
+/*
+ * Suite du defaut F des postes de capitale (09/12) : un battement @Schedule dont la transaction du conteneur est
+ * marquee en echec (service en echec, base coupee) est rejoue une fois puis abandonne par Payara jusqu'au redemarrage ;
+ * NOT_SUPPORTED ne suffisait pas. Le bean gere ses transactions et n'en ouvre aucune : chaque service appele ouvre la
+ * sienne. Voir MinuteursApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class StockSnapshotPurgeScheduler {
 
     private static final Logger LOG = Logger.getLogger(StockSnapshotPurgeScheduler.class.getName());
@@ -48,12 +53,11 @@ public class StockSnapshotPurgeScheduler {
     private AppConfig appConfig;
 
     @Schedule(dayOfMonth = "2", hour = "2", minute = "30", second = "0", persistent = false)
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void purger() {
-        if (!appConfig.isServerMode()) {
-            return;
-        }
         try {
+            if (!appConfig.isServerMode()) {
+                return;
+            }
             purgeService.purgerAsync(retentionJours());
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "Declenchement de la purge du releve journalier", e);

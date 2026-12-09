@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.ejb.EJB;
-import javax.ejb.Schedule;
 import javax.ejb.Singleton;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -41,7 +40,7 @@ public class JobCalendar {
         return em;
     }
 
-    @Schedule(hour = "0", dayOfMonth = "*", persistent = false)
+    /* battement porte par job.MinuteurCalendrier (09/12) : ce service garde ses transactions du conteneur */
     public void execute() {
         if (!appConfig.isServerMode()) {
             return;

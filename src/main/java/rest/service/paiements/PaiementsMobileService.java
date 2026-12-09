@@ -16,7 +16,6 @@ import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
-import javax.ejb.Schedule;
 import javax.ejb.Stateless;
 import javax.persistence.EntityManager;
 import javax.persistence.PersistenceContext;
@@ -577,7 +576,10 @@ public class PaiementsMobileService {
     }
 
     /** Expiration automatique des paiements en attente (dernière vérification chez le fournisseur avant). */
-    @Schedule(minute = "*", hour = "*", persistent = false)
+    /*
+     * battement porte par job.MinuteurExpirationPaiementsMobile (09/12) : ce service garde ses transactions du
+     * conteneur
+     */
     public void expirer() {
         if (!appConfig.isServerMode()) {
             return; // retour du 18/11 : une seule expiration, sur le poste serveur, et non une par caisse chaque minute

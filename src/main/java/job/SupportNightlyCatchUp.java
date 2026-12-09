@@ -50,6 +50,13 @@ import rest.service.SupportEventService;
 @Singleton
 @Startup
 @PermitAll
+/*
+ * Suite du defaut F des postes de capitale (09/12, point 11 de Codex) : le minuteur du conteneur tournait dans une
+ * transaction qu'une base coupee faisait finir en echec, et la lecture des derniers passages echouait ; le rattrapage
+ * concluait « rien a faire » et ne revenait plus. Il gere ses transactions (chaque service ouvre la sienne) et se
+ * reprogramme tant que la base manque. Voir MinuteursProgrammesApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 @DependsOn("FlywayStartupBean")
 public class SupportNightlyCatchUp {
 
@@ -59,6 +66,12 @@ public class SupportNightlyCatchUp {
     private static final long DELAI_DEMARRAGE_MS = 5L * 60L * 1000L;
     /** Delai applique quand le job n'est pas decrit dans t_support_job : le cycle quotidien. */
     private static final long AGE_MAX_MINUTES = 24L * 60L;
+    /** Base injoignable pendant le rattrapage : il est repris apres ce delai (5 minutes), tant qu'elle manque. */
+    static final long DELAI_REPRISE_MS = 5L * 60L * 1000L;
+    static final String INFO = "support-rattrapage-nocturne";
+
+    /** Passage en cours : une lecture ou un travail a echoue faute de base, le rattrapage sera repris. */
+    private boolean aReprendre;
 
     @Resource
     private TimerService timerService;
@@ -81,8 +94,7 @@ public class SupportNightlyCatchUp {
     @PostConstruct
     public void planifier() {
         try {
-            timerService.createSingleActionTimer(DELAI_DEMARRAGE_MS,
-                    new TimerConfig("support-rattrapage-nocturne", false));
+            timerService.createSingleActionTimer(DELAI_DEMARRAGE_MS, new TimerConfig(INFO, false));
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "planifier", e);
         }
@@ -90,6 +102,38 @@ public class SupportNightlyCatchUp {
 
     @Timeout
     public void rattraper() {
+        aReprendre = false;
+        try {
+            rattraperLesJobs();
+        } catch (Exception e) {
+            noterEchec("rattrapage", e);
+        }
+        if (aReprendre) {
+            try {
+                timerService.createSingleActionTimer(DELAI_REPRISE_MS, new TimerConfig(INFO, false));
+                LOG.log(Level.WARNING, "Rattrapage des jobs de nuit : base injoignable, repris dans {0} min",
+                        DELAI_REPRISE_MS / 60000L);
+            } catch (Exception e) {
+                LOG.log(Level.SEVERE, "rattrapage : reprogrammation impossible", e);
+            }
+        }
+    }
+
+    /**
+     * Echec d'une etape : base injoignable, le rattrapage sera repris (une ligne sans pile, defaut G du 08/12) ; autre
+     * erreur, journalisee comme avant.
+     */
+    private void noterEchec(String etape, Exception e) {
+        if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+            aReprendre = true;
+            LOG.log(Level.WARNING, "{0} : base injoignable ({1})",
+                    new Object[] { etape, e.getClass().getSimpleName() });
+        } else {
+            LOG.log(Level.SEVERE, etape, e);
+        }
+    }
+
+    private void rattraperLesJobs() {
         try {
             /*
              * purge et veilleur du Centre de support : poste serveur seulement, comme leurs taches de nuit (rapport du
@@ -101,7 +145,7 @@ public class SupportNightlyCatchUp {
                 supportEventService.recordJobRun("PURGE_SUPPORT");
             }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "rattrapage purge", e);
+            noterEchec("rattrapage purge", e);
         }
         try {
             if (appConfig.isServerMode() && aBesoinDeRattrapage("COHERENCE_SUPPORT")) {
@@ -110,7 +154,7 @@ public class SupportNightlyCatchUp {
                 supportEventService.recordJobRun("COHERENCE_SUPPORT");
             }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "rattrapage coherence", e);
+            noterEchec("rattrapage coherence", e);
         }
         try {
             if (aBesoinDeRattrapage(VenteAttenteExpiration.CODE_JOB)) {
@@ -119,7 +163,7 @@ public class SupportNightlyCatchUp {
                 venteAttenteExpiration.executer();
             }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "rattrapage ventes en attente", e);
+            noterEchec("rattrapage ventes en attente", e);
         }
         try {
             // Archivage PDF de la valorisation : l'officine qui n'allume son serveur que dans la journee
@@ -131,7 +175,7 @@ public class SupportNightlyCatchUp {
                 valorisationPdfScheduler.rattraperAuDemarrage();
             }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "rattrapage archivage valorisation PDF", e);
+            noterEchec("rattrapage archivage valorisation PDF", e);
         }
         try {
             if (aBesoinDeRattrapage("PURGE_VALORISATION")) {
@@ -140,7 +184,7 @@ public class SupportNightlyCatchUp {
                 stockSnapshotPurgeScheduler.purger();
             }
         } catch (Exception e) {
-            LOG.log(Level.SEVERE, "rattrapage purge valorisation", e);
+            noterEchec("rattrapage purge valorisation", e);
         }
     }
 
@@ -162,8 +206,17 @@ public class SupportNightlyCatchUp {
             LocalDateTime dernier = ((Timestamp) valeur).toLocalDateTime();
             return rattrapageDu(code, dernier, LocalDateTime.now(), ageMaxMinutes(code));
         } catch (Exception e) {
-            // Table absente ou base indisponible : on ne force pas le rattrapage.
-            LOG.log(Level.WARNING, "aBesoinDeRattrapage " + code, e);
+            /*
+             * Table absente : on ne force pas le rattrapage. Base injoignable : pas maintenant, le rattrapage est
+             * repris plus tard (il concluait « rien a faire » et ne revenait plus).
+             */
+            if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+                aReprendre = true;
+                LOG.log(Level.WARNING, "aBesoinDeRattrapage {0} : base injoignable ({1})",
+                        new Object[] { code, e.getClass().getSimpleName() });
+            } else {
+                LOG.log(Level.WARNING, "aBesoinDeRattrapage " + code, e);
+            }
             return false;
         }
     }
@@ -225,6 +278,13 @@ public class SupportNightlyCatchUp {
                 }
             }
         } catch (Exception e) {
+            /*
+             * retour de Codex (2e lot, point 3) : base injoignable, la tolerance n'est pas connue ; 24 h a sa place
+             * lancait trop tot un job mensuel. Le rattrapage de ce job est repris plus tard (aBesoinDeRattrapage).
+             */
+            if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+                throw new IllegalStateException("tolerance de " + code + " illisible", e);
+            }
             LOG.log(Level.FINE, "ageMaxMinutes " + code, e);
         }
         return AGE_MAX_MINUTES;

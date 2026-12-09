@@ -1,0 +1,18 @@
+PASS  Précondition : port du pool lu, domaine en marche  [3306]
+PASS  Le domaine redémarre sur le relais ouvert
+PASS  Précondition : la veille de l'horloge écrit horloge_repere.maj_le chaque minute
+INFO  plaintes pendant la coupure 1 : veille de l'horloge=6, veille des ventes en saisie=6, indicatif du pays=1, sauvegarde automatique=0, vidage PharmaML=1, moniteur de la base=0, moniteur des ressources=0, extranets=1
+PASS  Retour de la base : la veille de l'horloge reprend (maj_le réécrit en moins de 4 min)  [58 s]
+INFO  plaintes pendant la coupure 2 : veille de l'horloge=6, veille des ventes en saisie=6, indicatif du pays=1, sauvegarde automatique=0, vidage PharmaML=1, moniteur de la base=0, moniteur des ressources=0, extranets=1
+PASS  Toujours vivant après la coupure 1 : veille de l'horloge (HorlogeVeille, toutes les minutes)  [coupure 1 : 6, coupure 2 : 6]
+PASS  Toujours vivant après la coupure 1 : veille des ventes en saisie (VenteSaisieService, toutes les minutes)  [coupure 1 : 6, coupure 2 : 6]
+PASS  Toujours vivant après la coupure 1 : indicatif du pays (PaysOfficineBootstrap, toutes les 5 min)  [coupure 1 : 1, coupure 2 : 1]
+INFO  non observé (aucune plainte à la coupure 1) : sauvegarde automatique (SauvegardeScheduler, toutes les 5 min)
+PASS  Toujours vivant après la coupure 1 : vidage PharmaML (PharmaMlVidageScheduler, NOT_SUPPORTED, toutes les 5 min)  [coupure 1 : 1, coupure 2 : 1]
+INFO  non observé (aucune plainte à la coupure 1) : moniteur de la base (SupportDatabaseMonitor, toutes les 5 min)
+INFO  non observé (aucune plainte à la coupure 1) : moniteur des ressources (SupportResourceMonitor, toutes les 5 min)
+PASS  Toujours vivant après la coupure 1 : extranets (RafraichissementExtranetsScheduler, toutes les 10 min)  [coupure 1 : 1, coupure 2 : 1]
+PASS  Au moins trois planificateurs observés  [5]
+PASS  Retour de la base (2e) : la veille de l'horloge reprend  [28 s]
+PASS  Domaine en marche, port du pool d'origine (relu)  [3306]
+12/12 OK

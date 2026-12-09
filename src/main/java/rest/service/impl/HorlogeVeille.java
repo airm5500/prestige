@@ -9,7 +9,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.ConcurrencyManagement;
 import javax.ejb.ConcurrencyManagementType;
-import javax.ejb.Schedule;
 import javax.ejb.Singleton;
 import javax.ejb.Startup;
 import javax.persistence.EntityManager;
@@ -169,7 +168,7 @@ public class HorlogeVeille {
         return e;
     }
 
-    @Schedule(hour = "*", minute = "*", persistent = false)
+    /* battement porte par job.MinuteurVeilleHorloge (09/12) : ce service garde ses transactions du conteneur */
     public void veiller() {
         try {
             Object[] r = repere();

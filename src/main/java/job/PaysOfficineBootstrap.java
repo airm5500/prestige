@@ -21,6 +21,13 @@ import util.TelephoneCi;
 @Singleton
 @Startup
 @DependsOn({ "FlywayStartupBean" })
+/*
+ * Suite du defaut F des postes de capitale (09/12) : un battement @Schedule dont la transaction du conteneur est
+ * marquee en echec (service en echec, base coupee) est rejoue une fois puis abandonne par Payara jusqu'au redemarrage ;
+ * NOT_SUPPORTED ne suffisait pas. Le bean gere ses transactions et n'en ouvre aucune : chaque service appele ouvre la
+ * sienne. Voir MinuteursApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class PaysOfficineBootstrap {
 
     public static final String CLE = "KEY_INDICATIF_PAYS";

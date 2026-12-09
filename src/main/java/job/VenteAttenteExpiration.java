@@ -41,6 +41,13 @@ import rest.service.SupportEventService;
  */
 @Singleton
 @PermitAll
+/*
+ * Suite du defaut F des postes de capitale (09/12) : un battement @Schedule dont la transaction du conteneur est
+ * marquee en echec (service en echec, base coupee) est rejoue une fois puis abandonne par Payara jusqu'au redemarrage ;
+ * NOT_SUPPORTED ne suffisait pas. Le bean gere ses transactions et n'en ouvre aucune : chaque service appele ouvre la
+ * sienne. Voir MinuteursApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class VenteAttenteExpiration {
 
     private static final Logger LOG = Logger.getLogger(VenteAttenteExpiration.class.getName());
@@ -63,7 +70,7 @@ public class VenteAttenteExpiration {
      */
     @Schedule(hour = "0", minute = "10", second = "0", persistent = false)
     public void executer() {
-        if (!appConfig.isServerMode()) {
+        if (!modeServeur()) {
             return; // retour du 18/11 : travail sur toute la base, fait une seule fois, sur le poste serveur
         }
         expirer();
@@ -86,8 +93,18 @@ public class VenteAttenteExpiration {
      */
     @Schedule(hour = "1-12", minute = "10", second = "0", persistent = false)
     public void apresLaGarde() {
-        if (appConfig.isServerMode()) {
+        if (modeServeur()) {
             expirer();
+        }
+    }
+
+    /** Mode du poste ; illisible (base coupee), le passage est saute sans faire echouer le battement. */
+    private boolean modeServeur() {
+        try {
+            return appConfig.isServerMode();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "ventes en attente de la veille : mode du poste illisible", e);
+            return false;
         }
     }
 

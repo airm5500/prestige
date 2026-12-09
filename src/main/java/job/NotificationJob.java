@@ -25,7 +25,19 @@ import util.Constant;
  */
 @Singleton
 @Startup
+/*
+ * Suite du defaut F des postes de capitale (09/12, point 9 de Codex) : le @Timeout tournait dans une transaction du
+ * conteneur (envoi en echec, base coupee : rejoue une fois puis abandonne) et la creation au demarrage lisait la base
+ * dans la transaction du demarrage, qui annule le minuteur cree si elle finit en echec. Le bean gere ses transactions :
+ * chaque service ouvre la sienne. Voir MinuteursProgrammesApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class NotificationJob {
+
+    private static final java.util.logging.Logger LOG = java.util.logging.Logger
+            .getLogger(NotificationJob.class.getName());
+    /** Relecture de l'heure d'envoi, programmee quand elle n'a pas pu etre lue faute de base. */
+    static final String RELIRE_HEURE = "recapActivity-relire";
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
@@ -43,7 +55,14 @@ public class NotificationJob {
 
     }
 
+    /** Heure d'envoi illisible faute de base au dernier essai : relue plus tard (retour de Codex, 2e lot, point 5). */
+    private boolean heureALire;
+
     public void createTimer() {
+        creerCalendrier(findHeureEnvoiSmsRecap());
+    }
+
+    private void creerCalendrier(String heures) {
         // Annule les timers persistants existants avant d'en créer un nouveau,
         // pour éviter l'accumulation de doublons à chaque redémarrage du serveur.
         for (Timer t : timerService.getTimers()) {
@@ -57,15 +76,28 @@ public class NotificationJob {
          * Celui-ci est de toute facon annule et recree a chaque demarrage : la persistance ne servait a rien.
          */
         TimerConfig recapActivity = new TimerConfig("recapActivity", false);
-        timerService.createCalendarTimer(
-                new ScheduleExpression().hour(findHeureEnvoiSmsRecap()).dayOfMonth("*").year("*"), recapActivity);
+        timerService.createCalendarTimer(new ScheduleExpression().hour(heures).dayOfMonth("*").year("*"),
+                recapActivity);
+        if (heureALire) {
+            programmerRelecture();
+        }
+    }
+
+    /**
+     * Demarrage sans base : le calendrier prend les heures par defaut ; l'heure reglee est relue toutes les 5 min, et
+     * le calendrier remplace une fois qu'elle est lue (sinon les heures par defaut restaient jusqu'au redemarrage).
+     */
+    private void programmerRelecture() {
+        timerService.createSingleActionTimer(5L * 60L * 1000L, new TimerConfig(RELIRE_HEURE, false));
     }
 
     public String findHeureEnvoiSmsRecap() {
+        heureALire = false;
         try {
             TParameters parameters = em.find(TParameters.class, Constant.KEY_HEURE_ENVOI_SMS_RECAP_ACTIVITE);
             return heuresValides(parameters.getStrVALUE(), "18,19");
         } catch (Exception e) {
+            heureALire = rest.service.impl.JournalBaseInjoignable.baseInjoignable(e);
             return "18,19";
         }
     }
@@ -89,11 +121,29 @@ public class NotificationJob {
 
     @Timeout
     public void timeout(Timer timer) {
-        if (!appConfig.isServerMode()) {
-            return;
-        }
-        if ("recapActivity".equals(timer.getInfo())) {
-            notificationService.sendPointActivite(new ActiviteParam(LocalDate.now().toString(), Canal.SMS));
+        try {
+            if (RELIRE_HEURE.equals(timer.getInfo())) {
+                String heures = findHeureEnvoiSmsRecap();
+                if (heureALire) {
+                    programmerRelecture();
+                } else {
+                    creerCalendrier(heures);
+                }
+                return;
+            }
+            if (!appConfig.isServerMode()) {
+                return;
+            }
+            if ("recapActivity".equals(timer.getInfo())) {
+                notificationService.sendPointActivite(new ActiviteParam(LocalDate.now().toString(), Canal.SMS));
+            }
+        } catch (Exception e) {
+            if (rest.service.impl.JournalBaseInjoignable.baseInjoignable(e)) {
+                LOG.log(java.util.logging.Level.WARNING, "recapitulatif d''activite : base injoignable ({0})",
+                        e.getClass().getSimpleName());
+            } else {
+                LOG.log(java.util.logging.Level.SEVERE, "recapitulatif d'activite", e);
+            }
         }
     }
 }

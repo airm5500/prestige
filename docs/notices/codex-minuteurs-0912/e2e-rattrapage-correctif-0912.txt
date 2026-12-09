@@ -1,0 +1,10 @@
+PASS  Précondition : port du pool lu, domaine en marche, dernier passage de la purge lu  [3306 / 2026-12-08 03:45:00]
+PASS  Le domaine démarre sans base
+PASS  Le rattrapage passe pendant la coupure (lecture des derniers passages en échec)  [601 s après le démarrage]
+PASS  Sans base : la purge n'est pas rattrapée
+PASS  Retour de la base : la purge du support est rattrapée en moins de 9 min  [295 s]
+PASS  RAPPROCHEMENT : t_support_job_run.PURGE_SUPPORT daté du rattrapage (server.log = base)  [2026-12-09T03:26:36.000Z]
+PASS  BILAN : la purge est rattrapée une seule fois  [1]
+PASS  BILAN : plus de reprogrammation après le rattrapage  [0]
+PASS  Domaine en marche, port du pool d'origine (relu)  [3306]
+9/9 OK

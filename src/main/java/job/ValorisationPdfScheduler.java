@@ -8,8 +8,6 @@ import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.ejb.Schedule;
 import javax.ejb.Singleton;
-import javax.ejb.TransactionAttribute;
-import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
 import rest.service.SupportEventService;
 import rest.service.impl.ValorisationPdfArchiveService;
@@ -34,6 +32,13 @@ import rest.service.impl.ValorisationPdfArchiveService;
  * </p>
  */
 @Singleton
+/*
+ * Suite du defaut F des postes de capitale (09/12) : un battement @Schedule dont la transaction du conteneur est
+ * marquee en echec (service en echec, base coupee) est rejoue une fois puis abandonne par Payara jusqu'au redemarrage ;
+ * NOT_SUPPORTED ne suffisait pas. Le bean gere ses transactions et n'en ouvre aucune : chaque service appele ouvre la
+ * sienne. Voir MinuteursApresCoupureTest.
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class ValorisationPdfScheduler {
 
     private static final Logger LOG = Logger.getLogger(ValorisationPdfScheduler.class.getName());
@@ -48,7 +53,6 @@ public class ValorisationPdfScheduler {
     private AppConfig appConfig;
 
     @Schedule(dayOfMonth = "27,28,29,30,31,1,2,3", hour = "1", minute = "20", second = "0", persistent = false)
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void archiver() {
         executer(false);
     }
@@ -57,20 +61,19 @@ public class ValorisationPdfScheduler {
      * Rattrapage au demarrage : appele par l'orchestration de demarrage, pas par un declenchement horaire. Sans effet
      * quand la nuit s'est bien passee, le fichier du jour etant alors deja present.
      */
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void rattraperAuDemarrage() {
         executer(false);
     }
 
     private void executer(boolean forcer) {
-        if (!appConfig.isServerMode()) {
-            return;
-        }
-        LocalDate jour = LocalDate.now();
-        if (!forcer && !ValorisationPdfArchiveService.jourDArchivage(jour)) {
-            return;
-        }
         try {
+            if (!appConfig.isServerMode()) {
+                return;
+            }
+            LocalDate jour = LocalDate.now();
+            if (!forcer && !ValorisationPdfArchiveService.jourDArchivage(jour)) {
+                return;
+            }
             Path archive = archiveService.archiver(jour, forcer);
             // La purge ne suit qu'un archivage reussi : si le document du jour n'a pas pu etre produit,
             // ce n'est pas le moment de retirer les anciens.
