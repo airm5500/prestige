@@ -47,7 +47,7 @@ const empreinte = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_preenre
 const lundiDe = (iso) => { const d = new Date(iso + 'T12:00:00Z'); return plus1(iso, -((d.getUTCDay() + 6) % 7)); };
 const n = (t) => +String(t).replace(/[^\d-]/g, '');
 /* espaces des milliers (insecables a l'ecran) ramenes a l'espace simple */
-const esp = (t) => String(t).replace(/[\s  ]+/g, ' ');
+const esp = (t) => String(t).replace(/[\s\u00a0\u202f]+/g, ' ');
 
 (async () => {
   const avant = empreinte();
