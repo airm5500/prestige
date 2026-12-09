@@ -172,10 +172,10 @@ public class FileFormaManager extends HttpServlet {
                         responseJson.getInt("count"), responseJson.getInt("ligne"), nonReconnusArray, finalFile);
             } else {
                 json.add("toBe", false);
-                json.add("success",
-                        "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
-                                + responseJson.getInt("ligne") + "</span> produits mis à jour"
-                                + messageNumerosBl(responseJson));
+                json.add("success", "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
+                        + responseJson.getInt("ligne") + "</span> produits mis à jour" + messageNumerosBl(responseJson)
+                        + (responseJson.optBoolean("aucuneCommande", false)
+                                ? "<br>Aucune ligne lue dans ce fichier : aucune commande n'a été créée." : ""));
             }
             json.add("statut", 1);
 
@@ -244,7 +244,7 @@ public class FileFormaManager extends HttpServlet {
                 }
                 count++;
             }
-            userTransaction.commit();
+            validerSiUtile(i, json);
             json.put("count", i);
             json.put("ligne", count);
         } catch (IOException e) {
@@ -298,7 +298,7 @@ public class FileFormaManager extends HttpServlet {
                     count++;
                 }
                 numeroBlCommande(order, numerosBl, json);
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count - 1);
                 break;
@@ -328,7 +328,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count - 1);
                 break;
@@ -352,7 +352,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count);
                 break;
@@ -377,7 +377,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count);
                 break;
@@ -417,7 +417,7 @@ public class FileFormaManager extends HttpServlet {
                     count++;
                 }
                 numeroBlCommande(order, numerosBl, json);
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count);
                 break;
@@ -444,7 +444,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", isFirstLigne < 0 ? (count - 1) : count);
                 break;
@@ -473,7 +473,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", firstLigne < 0 ? (count - 1) : count);
                 break;
@@ -526,6 +526,25 @@ public class FileFormaManager extends HttpServlet {
         }
         String numero = resultat.optString("numeroBl", "");
         return numero.isEmpty() ? "" : "<br>N° BL : " + numero;
+    }
+
+    /**
+     * Support du 08/12, point 5 (veille de coherence « Commande sans ligne de detail ») : l'import creait la commande
+     * avant de lire le fichier et la gardait meme sans aucune ligne (fichier vide, en-tete seul, lignes illisibles) :
+     * 52 commandes vides en 2026 sur la capitale. Decision du 09/12 : la commande n'est gardee que si une ligne a ete
+     * reconnue ou s'il reste des produits inconnus a rapprocher (la reconciliation s'y rattache) ; sinon l'import est
+     * annule et la reponse ne porte aucune commande.
+     */
+    private void validerSiUtile(int reconnues, JSONObject json) throws Exception {
+        if (reconnues == 0 && items.isEmpty()) {
+            annulerTransaction();
+            json.put("orderId", "");
+            json.remove("numeroBl");
+            json.put("nbNumerosBl", 0);
+            json.put("aucuneCommande", true);
+            return;
+        }
+        userTransaction.commit();
     }
 
     /** Annule la transaction ouverte a la main si elle est encore active : elle ne doit pas survivre a la requete. */
