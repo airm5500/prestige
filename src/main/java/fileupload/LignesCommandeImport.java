@@ -50,7 +50,8 @@ public class LignesCommandeImport {
 
     public String buildCommandeRef(LocalDate myDate) throws JSONException {
         DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd");
-        TParameters oParameters = em.find(TParameters.class, "KEY_LAST_ORDER_COMMAND_NUMBER");
+        // demande du 09/12 : compteur verrouille jusqu'a la fin de la transaction (deux postes, deux numeros)
+        TParameters oParameters = util.CompteurCommande.verrouiller(em);
         TParameters orderNumberParam = em.find(TParameters.class, "KEY_SIZE_ORDER_NUMBER");
         String stringDate = DateUtil.convertToString(myDate, dateTimeFormatter);
         String jsondata = oParameters.getStrVALUE();
@@ -78,7 +79,8 @@ public class LignesCommandeImport {
         // KEY_SIZE_ORDER_NUMBER
         LocalDate now = LocalDate.now();
 
-        int mois = now.getMonthValue() + 1;
+        // demande du 09/12 : getMonthValue va deja de 1 a 12 ; + 1 donnait le mois suivant (9132026 le 09/12)
+        int mois = now.getMonthValue();
         int jour = now.getDayOfMonth();
         String moisTostring = "";
 
