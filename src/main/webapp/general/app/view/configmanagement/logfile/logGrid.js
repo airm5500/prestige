@@ -153,7 +153,11 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                 {
                     header: 'Opérateur',
                     dataIndex: 'userFullName',
-                    flex: 1
+                    flex: 1,
+                    /* 09/12 : un nom est un texte, il s'affiche mot pour mot */
+                    renderer: function (v) {
+                        return Ext.String.htmlEncode(v || '');
+                    }
 
                 },
                 /* retours du 10/10 : d'ou vient l'operation */
@@ -282,6 +286,10 @@ Ext.define('testextjs.view.configmanagement.logfile.logGrid', {
                             displayField: 'fullName',
                             pageSize: null,
                             store: storeUser,
+                            /* 09/12 : un nom est un texte, il s'affiche mot pour mot dans la liste */
+                            listConfig: {getInnerTpl: function () {
+                                    return '{fullName:htmlEncode}';
+                                }},
 
                             listeners: {
                                 select: function (cmp) {

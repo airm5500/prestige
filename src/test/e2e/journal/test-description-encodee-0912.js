@@ -17,7 +17,9 @@ const ADMIN = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LO
 const MARQUE = 'E2E-ENC', POSTE = 'E2E-POSTE-ENC', JOUR = '2025-06-11';
 const PIEGE = 'ZZE2E <img src=x onerror=window.e2eInjecte=1> <b>gras</b> fin';
 const SIMPLE = 'ZZE2E ajustement à l\'essai, rayon A & B, 3 > 2';
-const nettoyer = () => q("DELETE FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'");
+/* compte d'essai sans mot de passe (personne ne peut s'y connecter), au prenom portant du balisage */
+const COMPTE = 'E2E-ENC-U', PRENOM = 'ZZE2E <img src=x onerror=window.e2eInjecteU=1>', NOM = 'Essai';
+const nettoyer = () => q("DELETE FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'; DELETE FROM t_user WHERE lg_USER_ID = '" + COMPTE + "' AND str_LOGIN = '" + COMPTE + "'");
 /* nom de poste portant du balisage (le nom du poste est saisi librement dans « Ce poste ») */
 const POSTE_PIEGE = 'E2E-ENC <img src=x onerror=window.e2eInjecteP=1> poste';
 const sql = (t) => t.replace(/'/g, "''");
@@ -37,9 +39,11 @@ const sql = (t) => t.replace(/'/g, "''");
       success: (x) => { const d = JSON.parse(x.responseText).data || []; const a = d.find((f) => /Ajustement de produit/.test(JSON.stringify(f))) || d[0]; r(a); }, failure: () => r(null) })));
     const ordinal = type && type.order;
     ok('Mise en place : type de journal lu dans les filtres de l\'écran', ordinal !== undefined && ordinal !== null && /^\d+$/.test(String(ordinal)), JSON.stringify(type));
-    const ligne = (id, desc) => `('${MARQUE}-${id}', '${JOUR} 10:0${id}:00', '${JOUR} 10:0${id}:00', '${sql(desc)}', '${ENV_E2E.LOGIN}', 'enable', '${ADMIN}', ${ordinal}, '${MARQUE}', '${POSTE}', '10.9.9.8', 'Chrome 120 · Windows')`;
+    q("INSERT INTO t_user (lg_USER_ID, lg_EMPLACEMENT_ID, str_LOGIN, str_TYPE, str_FIRST_NAME, str_LAST_NAME, str_STATUT, dt_CREATED, dt_UPDATED) SELECT '" + COMPTE + "', lg_EMPLACEMENT_ID, '" + COMPTE
+      + "', str_TYPE, '" + sql(PRENOM) + "', '" + NOM + "', 'enable', NOW(), NOW() FROM t_user WHERE lg_USER_ID = '" + ADMIN + "'");
+    const ligne = (id, desc, qui) => `('${MARQUE}-${id}', '${JOUR} 10:0${id}:00', '${JOUR} 10:0${id}:00', '${sql(desc)}', '${ENV_E2E.LOGIN}', 'enable', '${qui || ADMIN}', ${ordinal}, '${MARQUE}', '${POSTE}', '10.9.9.8', 'Chrome 120 · Windows')`;
     q("INSERT INTO t_event_log (lg_EVENT_LOG_ID, dt_CREATED, dt_UPDATED, str_DESCRIPTION, str_CREATED_BY, str_STATUT, lg_USER_ID, typeLog, str_TYPE_LOG, remote_host, remote_addr, str_APPLICATION) VALUES "
-      + [ligne(1, PIEGE), ligne(2, SIMPLE), ligne(4, 'ZZE2E ligne du poste au nom balisé')].join(','));
+      + [ligne(1, PIEGE), ligne(2, SIMPLE, COMPTE), ligne(4, 'ZZE2E ligne du poste au nom balisé')].join(','));
     q("UPDATE t_event_log SET remote_host = '" + sql(POSTE_PIEGE) + "' WHERE lg_EVENT_LOG_ID = '" + MARQUE + "-4'");
     /* le declencheur d'insertion impose dt_CREATED = NOW() : la date d'essai est posee ensuite */
     q("UPDATE t_event_log SET dt_CREATED = dt_UPDATED WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'");
@@ -57,6 +61,8 @@ const sql = (t) => t.replace(/'/g, "''");
       const corps = [...racine.querySelectorAll('.x-grid-rowbody p:first-child')];
       return { lignes: g.getStore().getCount(), textes: corps.map((x) => x.textContent), images: racine.querySelectorAll('.x-grid-rowbody img').length,
         gras: racine.querySelectorAll('.x-grid-rowbody b').length, injecte: window.e2eInjecte === undefined ? 0 : 1,
+        cellules: [...racine.querySelectorAll('.x-grid-cell')].map((x) => x.textContent.trim()).filter((x) => /ZZE2E/.test(x)), imagesCellules: racine.querySelectorAll('.x-grid-cell img').length,
+        injecteU: window.e2eInjecteU === undefined ? 0 : 1,
         visible: corps.length > 0 && corps[0].getBoundingClientRect().height > 0 };
     });
     ok('Écran : les 2 lignes d\'essai, et elles seules, après « Rechercher » (1280 × 600)', vu.lignes === 2 && vu.textes.length === 2 && vu.visible, JSON.stringify(vu));
@@ -66,6 +72,19 @@ const sql = (t) => t.replace(/'/g, "''");
     ok('Rapprochement : texte affiché = texte en base, pour les 2 lignes',
       q("SELECT GROUP_CONCAT(str_DESCRIPTION ORDER BY lg_EVENT_LOG_ID SEPARATOR '||') FROM t_event_log WHERE lg_EVENT_LOG_ID IN ('" + MARQUE + "-1', '" + MARQUE + "-2')") === [PIEGE, SIMPLE].join('||')
       && [PIEGE, SIMPLE].every((t) => vu.textes.indexOf(t) >= 0));
+    ok('Colonne « Opérateur » : un nom avec balisage s’affiche mot pour mot, sans balise ni script', vu.cellules.indexOf(PRENOM + ' ' + NOM) >= 0 && vu.imagesCellules === 0 && vu.injecteU === 0,
+      JSON.stringify({ cellules: vu.cellules, images: vu.imagesCellules, injecte: vu.injecteU }));
+    /* liste des utilisateurs : ouverte au clic sur sa fleche */
+    await p.evaluate(() => { Ext.getCmp('cmbousers').triggerEl.first().dom.setAttribute('data-e2e', 'flecheU'); });
+    await p.click('[data-e2e=flecheU]');
+    await p.waitForFunction(() => { const c = Ext.getCmp('cmbousers'), l = c.getPicker(); return l && l.isVisible() && !c.getStore().isLoading() && l.getEl().dom.querySelectorAll('.x-boundlist-item').length > 0; }, null, { timeout: 30000 });
+    await p.waitForTimeout(400);
+    const listeU = await p.evaluate(() => { const d = Ext.getCmp('cmbousers').getPicker().getEl().dom;
+      return { textes: [...d.querySelectorAll('.x-boundlist-item')].map((x) => x.textContent.trim()).filter((x) => /ZZE2E/.test(x)), nombre: d.querySelectorAll('.x-boundlist-item').length,
+        images: d.querySelectorAll('img').length, injecte: window.e2eInjecteU === undefined ? 0 : 1 }; });
+    ok('Liste des utilisateurs : un nom avec balisage s’affiche mot pour mot, sans balise ni script', listeU.textes.length === 1 && listeU.textes[0].indexOf(PRENOM) >= 0 && listeU.images === 0 && listeU.injecte === 0,
+      JSON.stringify(listeU));
+    await p.keyboard.press('Escape');
     /* liste des postes : ouverte au clic sur sa fleche, comme l'utilisateur */
     await p.evaluate(() => { const c = Ext.getCmp('cmbposte'); c.getStore().clearFilter(); c.triggerEl.first().dom.setAttribute('data-e2e', 'fleche'); });
     await p.evaluate(() => new Promise((r) => Ext.getCmp('cmbposte').getStore().load({ callback: () => r() })));
@@ -81,7 +100,7 @@ const sql = (t) => t.replace(/'/g, "''");
   } catch (e) { ok('Test mené jusqu\'au bout', false, String(e.message).split('\n')[0]); }
   await b.close();
   nettoyer();
-  ok('Jeu d\'essai retiré', q("SELECT COUNT(*) FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%'") === '0');
+  ok('Jeu d\'essai retiré', q("SELECT (SELECT COUNT(*) FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "-%') + (SELECT COUNT(*) FROM t_user WHERE lg_USER_ID = '" + COMPTE + "')") === '0');
   const ko = res.filter((r) => !r.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
   process.exit(ko ? 1 : 0);
