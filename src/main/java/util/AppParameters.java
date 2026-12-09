@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -177,8 +179,70 @@ public final class AppParameters {
         return StringUtils.isNoneBlank(email, password);
     }
 
-    public boolean expediteurConfigure() {
+    /**
+     * Vrai si le compte expediteur est connu. Sinon, cherche les cles dans tous les dicisms.properties du poste (voir
+     * {@link ExpediteurMail}) : celui que Payara lit depend de son mode de lancement (session ou service Windows), et
+     * des cles posees apres le demarrage sont vues sans redemarrer. Au plus une recherche toutes les
+     * {@value #ATTENTE_RECHERCHE_MS} ms.
+     */
+    public synchronized boolean expediteurConfigure() {
+        if (!expediteurConfigure(email, password)) {
+            chercherExpediteur();
+        }
         return expediteurConfigure(email, password);
+    }
+
+    static final long ATTENTE_RECHERCHE_MS = 5000L;
+    private long derniereRecherche;
+    private List<java.nio.file.Path> fichiersLus = new ArrayList<>();
+    private String fichierExpediteur;
+
+    private void chercherExpediteur() {
+        long maintenant = System.currentTimeMillis();
+        if (derniereRecherche != 0L && maintenant - derniereRecherche < ATTENTE_RECHERCHE_MS) {
+            return;
+        }
+        derniereRecherche = maintenant;
+        List<java.nio.file.Path> candidats = ExpediteurMail.candidatsDuPoste(path);
+        fichiersLus = candidats;
+        ExpediteurMail e = ExpediteurMail.trouver(candidats);
+        if (e == null) {
+            return;
+        }
+        email = e.getEmail();
+        password = e.getPassword();
+        if (e.getSmtpHost() != null) {
+            smtpHost = e.getSmtpHost();
+        }
+        if (e.getProtocol() != null) {
+            protocol = e.getProtocol();
+        }
+        fichierExpediteur = e.getFichier().toString();
+        // le chemin seulement : ni l'adresse, ni le mot de passe
+        LOG.log(Level.INFO, "Expediteur des e-mails lu dans {0}", fichierExpediteur);
+    }
+
+    /**
+     * Message « expediteur non configure » suivi des fichiers lus, pour savoir ou poser les cles (des chemins, jamais
+     * une valeur).
+     */
+    public synchronized String messageExpediteurNonConfigure() {
+        List<java.nio.file.Path> lus = fichiersLus.isEmpty() ? ExpediteurMail.candidatsDuPoste(path) : fichiersLus;
+        StringBuilder sb = new StringBuilder(Constant.MSG_EXPEDITEUR_MAIL_NON_CONFIGURE).append(" Fichiers lus : ");
+        for (int i = 0; i < lus.size(); i++) {
+            sb.append(i == 0 ? "" : " ; ").append(lus.get(i))
+                    .append(java.nio.file.Files.exists(lus.get(i)) ? "" : " (absent)");
+        }
+        java.nio.file.Path profils = ExpediteurMail.dossierProfils();
+        if (profils != null) {
+            sb.append(" ; et Documents\\dicisms.properties de chaque profil de ").append(profils);
+        }
+        return sb.append('.').toString();
+    }
+
+    /** Fichier d'ou vient le compte expediteur trouve apres le demarrage, ou null. */
+    public synchronized String getFichierExpediteur() {
+        return fichierExpediteur;
     }
 
     public static AppParameters getInstance() {
