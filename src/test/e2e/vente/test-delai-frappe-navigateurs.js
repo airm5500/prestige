@@ -30,8 +30,11 @@ const NAV = (process.env.NAV || 'edge').toLowerCase();
 const URL = (process.env.E2E_URL || 'http://localhost:8080/prestige').replace(/\/$/, '');
 const DOMAINE = process.env.E2E_DOMAINE || 'domain1';
 const PLAFOND_P95 = Number(process.env.PLAFOND_P95 || 200); // ms : au-dela, une frappe se ressent
+const PLAFOND_MAX = Number(process.env.PLAFOND_MAX || 300); // ms : pire frappe admise, champ par champ
+const PLAFOND_LISTE = Number(process.env.PLAFOND_LISTE || 1500); // ms : de la derniere touche du CIP a la liste du bon produit
 const FRAPPE = Number(process.env.FRAPPE || 140);          // ms entre deux touches (caissiere rapide)
 const NB_PRODUITS = Number(process.env.NB_PRODUITS || 5);
+const PRIX_MIN = 300, PRIX_MAX = 900;
 
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined && d !== '' ? '  [' + String(d).slice(0, 300) + ']' : '')); }
@@ -61,25 +64,37 @@ process.on('exit', lever);
 /* ---------- jeu d'essai ---------- */
 const USER = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
 const PRODUITS = q("SELECT CONCAT_WS('|', f.lg_FAMILLE_ID, f.int_CIP) FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
-  + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND s.int_NUMBER_AVAILABLE > 20 AND f.int_PRICE BETWEEN 300 AND 900"
+  + " WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND s.int_NUMBER_AVAILABLE > 20 AND f.int_PRICE BETWEEN " + PRIX_MIN + " AND " + PRIX_MAX + ""
   + " AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND (SELECT COUNT(*) FROM t_famille g WHERE g.int_CIP = f.int_CIP) = 1"
   + " ORDER BY f.lg_FAMILLE_ID LIMIT " + NB_PRODUITS).split('\n').filter(Boolean).map((l) => l.split('|'));
 const IDS = PRODUITS.map((p) => "'" + p[0] + "'").join(',');
 const stocks = () => q("SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE, '/', int_NUMBER) ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '1' AND lg_FAMILLE_ID IN (" + IDS + ')');
-const STOCK_AVANT = stocks();
-const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
+let STOCK_AVANT = '';
+let DEBUT = '';
 let caisseCreee = false;
 let RECU = 0;
+let VENTE = null; // identifiant de LA vente du test, lu a l'ecran des la premiere ligne : seule vente retiree
 const ventes = () => q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "' AND dt_CREATED >= '" + DEBUT + "'").split('\n').filter(Boolean);
+/* traces liees a la vente du test, table par table (bilan : toutes a 0 apres le retrait) */
+const traces = (id) => {
+  const l = "'" + id + "'";
+  return q("SELECT CONCAT_WS(' ', 'detail=', (SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = " + l + "),"
+    + " 'entete=', (SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = " + l + "),"
+    + " 'tp=', (SELECT COUNT(*) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID = " + l + "),"
+    + " 'cc=', (SELECT COUNT(*) FROM t_preenregistrement_compte_client WHERE lg_PREENREGISTREMENT_ID = " + l + "),"
+    + " 'reglement=', (SELECT COUNT(*) FROM vente_reglement WHERE vente_id = " + l + "),"
+    + " 'mvttransaction=', (SELECT COUNT(*) FROM mvttransaction WHERE vente_id = " + l + " OR pkey = " + l + "),"
+    + " 'exclu=', (SELECT COUNT(*) FROM vente_exclu WHERE preenregistrement_id = " + l + "),"
+    + " 'prixref=', (SELECT COUNT(*) FROM prix_reference_saisie WHERE vente_id = " + l + "))");
+};
 const TABLES_VENTE = ['t_preenregistrement_compte_client_tiers_payent', 't_preenregistrement_compte_client', 't_ordonnance_client_prevente',
   't_contre_indication_levee', 'notification_vente', 'kit_vente', 't_fidelite_mouvement', 't_preenregistrement_detail'];
 function retirer() {
-  const v = ventes();
-  if (v.length) {
-    const l = v.map((x) => "'" + x + "'").join(',');
-    q("DELETE FROM prix_reference_saisie WHERE vente_id IN (" + l + ');'
-      + TABLES_VENTE.map((t) => ' DELETE FROM ' + t + ' WHERE lg_PREENREGISTREMENT_ID IN (' + l + ');').join('')
-      + ' DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (' + l + ');');
+  if (VENTE) {
+    const l = "'" + VENTE + "'";
+    q('START TRANSACTION; DELETE FROM prix_reference_saisie WHERE vente_id = ' + l + ';'
+      + TABLES_VENTE.map((t) => ' DELETE FROM ' + t + ' WHERE lg_PREENREGISTREMENT_ID = ' + l + ';').join('')
+      + ' DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = ' + l + '; COMMIT;');
   }
   if (caisseCreee) { q("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = 'e2e-frappe-caisse'"); caisseCreee = false; }
 }
@@ -121,6 +136,8 @@ async function lancerNav() {
 (async () => {
   ok('jeu d essai : ' + NB_PRODUITS + ' produits au comptant avec stock', PRODUITS.length === NB_PRODUITS, PRODUITS.map((p) => p[1]).join(' '));
   prendre(VERROUS[0]); prendre(VERROUS[1]);
+  STOCK_AVANT = stocks();
+  DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
   poser();
   const navigateur = await lancerNav();
   const version = navigateur.version();
@@ -130,7 +147,8 @@ async function lancerNav() {
   const erreursJs = [], erreursConsole = [], reponses5xx = [], reponses4xx = [];
   page.on('pageerror', (e) => erreursJs.push(String(e.message).slice(0, 200)));
   page.on('console', (m) => { if (m.type() === 'error') { erreursConsole.push(m.text().slice(0, 200)); } });
-  page.on('response', (r) => { if (r.status() >= 500) { reponses5xx.push(r.status() + ' ' + r.url().slice(0, 120)); } else if (r.status() >= 400) { reponses4xx.push(r.status() + ' ' + r.url().slice(0, 120)); } });
+  let connecte = false; const reponses4xxConnecte = [];
+  page.on('response', (r) => { if (r.status() >= 500) { reponses5xx.push(r.status() + ' ' + r.url().slice(0, 120)); } else if (r.status() >= 400) { (connecte ? reponses4xxConnecte : reponses4xx).push(r.status() + ' ' + r.url().slice(0, 120)); } });
   console.log('   navigateur : ' + NAV + ' ' + version + ' ; ' + URL + ' ; base ' + ENV_E2E.BASE);
 
   /* connexion au clavier */
@@ -141,7 +159,12 @@ async function lancerNav() {
   await page.waitForURL('**/general/**', { timeout: 60000 });
   await page.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
   await page.waitForTimeout(3000);
+  connecte = true;
   await page.evaluate(SONDE);
+  /* controle du test lui-meme (mutation) : INJECTER_LENTEUR=ms bloque la page a chaque frappe dans le montant recu */
+  if (Number(process.env.INJECTER_LENTEUR || 0) > 0) {
+    await page.evaluate((ms) => document.addEventListener('keydown', () => { const a = document.activeElement; if (a && /montantRecu/.test(a.id + ' ' + (window.Ext && Ext.getCmp(a.id.replace(/-inputEl$/, '')) || {}).itemId)) { const t = performance.now(); while (performance.now() - t < ms) { /* */ } } }, true), Number(process.env.INJECTER_LENTEUR));
+  }
 
   /* ecran de vente */
   await page.evaluate(() => testextjs.app.getController('App').onRedirectTo('doventemanager', { isEdit: false, record: {} }));
@@ -160,10 +183,22 @@ async function lancerNav() {
     return 0;
   });
   const t0 = Date.now();
+  const delaisListe = [], produitsListe = [];
   for (let i = 0; i < PRODUITS.length; i++) {
     const avant = await lignesPanier();
     await page.click(await sel('doventemanager #contenu [xtype=fieldcontainer] #produit'));
-    await page.keyboard.type(PRODUITS[i][1], { delay: FRAPPE });
+    await page.keyboard.type(PRODUITS[i][1].slice(0, -1), { delay: FRAPPE });
+    await page.waitForTimeout(FRAPPE);
+    await page.evaluate(() => { window.__tListe = performance.now(); });
+    await page.keyboard.type(PRODUITS[i][1].slice(-1));
+    /* de la derniere touche a l'affichage de la liste qui montre le produit cherche (et pas celle d'une saisie precedente) */
+    const vu = await page.waitForFunction((cip) => {
+      const c = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #produit')[0];
+      if (!c.picker || !c.picker.isVisible() || c.getStore().isLoading() || !c.getStore().getCount()) { return false; }
+      const r = c.getStore().getAt(0);
+      return JSON.stringify(r.data).indexOf(cip) >= 0 ? { ms: performance.now() - window.__tListe, n: c.getStore().getCount() } : false;
+    }, PRODUITS[i][1], { timeout: 20000, polling: 'raf' }).then((h) => h.jsonValue()).catch(() => null);
+    if (vu) { delaisListe.push(vu.ms); produitsListe.push(vu.n); }
     await page.waitForSelector('.x-boundlist-item', { state: 'visible', timeout: 20000 }).catch(async (e) => {
       const d = await page.evaluate(() => { const c = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #produit')[0];
         return { saisi: c.inputEl.dom.value, raw: c.getRawValue(), focus: document.activeElement && document.activeElement.id, champ: c.inputEl.id,
@@ -182,9 +217,9 @@ async function lancerNav() {
       return false;
     }, avant, { timeout: 20000 }).catch(() => {});
     await fermerBoite();
+    if (!VENTE) { VENTE = await page.evaluate(() => { const c = testextjs.app.getController('VenteCtr'); return c.current ? c.current.lgPREENREGISTREMENTID : null; }); }
   }
-  /* montant recu, touche par touche : billet(s) arrondi(s) au millier superieur, sous 5 chiffres (a 5 chiffres ou
-     au-dela du seuil de monnaie, l'ecran demande une confirmation voulue, hors du sujet de la mesure) */
+  /* montant recu, touche par touche : billet(s) arrondi(s) au millier superieur au net */
   const venteEnCours = await page.evaluate(() => { const c = testextjs.app.getController('VenteCtr'); return c.current ? c.current.lgPREENREGISTREMENTID : null; });
   const NET = venteEnCours ? Number(q("SELECT int_PRICE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + venteEnCours + "'")) : 0;
   RECU = Math.ceil((NET + 1) / 1000) * 1000;
@@ -194,7 +229,12 @@ async function lancerNav() {
   // perdent la 1re touche : selection differee de selectOnFocus ; a 100 ms et plus, aucune perte - essais du 10/12)
   await page.keyboard.press('Control+A');
   await page.keyboard.type(String(RECU), { delay: FRAPPE });
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(800);
+  /* montant a 5 chiffres superieur a la vente : l'ecran demande confirmation (voulu) ; la caissiere confirme */
+  let confirme = false;
+  const oui = await page.evaluate(() => { const b = Ext.ComponentQuery.query('messagebox{isVisible()}')[0]; const o = b && b.down('button[itemId=yes]'); return o && o.el ? '#' + o.el.dom.id : null; });
+  if (oui) { await page.click(oui); confirme = true; await page.waitForTimeout(800); }
+  console.log('   montant recu ' + RECU + ' pour un net de ' + NET + (confirme ? ' (confirmation a 5 chiffres acceptee)' : ''));
   const dureeTotale = Date.now() - t0;
 
   const mesures = await page.evaluate(() => ({ frappes: window.__frappes, evt: window.__evt, longues: window.__longues }));
@@ -205,7 +245,8 @@ async function lancerNav() {
     return { recu: val('#montantRecu'), remis: val('#montantRemis'), net: val('#montantNet') || val('#montantField'),
       recus: Ext.ComponentQuery.query('doventemanager #montantRecu').map((c) => c.isVisible() + ':' + c.getValue() + ':' + c.inputEl.dom.value).join(' ; '),
       vente: ctrl.current ? ctrl.current.lgPREENREGISTREMENTID : null,
-      defileH: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+      defileH: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      defilePanneau: (() => { const e = v.down('#contenu'); const d = e && e.el && e.el.dom; return d ? d.scrollWidth > d.clientWidth + 1 : null; })() };
   });
   await navigateur.close();
 
@@ -220,7 +261,13 @@ async function lancerNav() {
   fs.writeFileSync(path.join(ENV_E2E.TMP, 'delai-frappe-' + NAV + '.json'), JSON.stringify({ nav: NAV, version, dureeTotale, toutes, parChamp: Object.fromEntries(Object.entries(parChamp).map(([k, v]) => [k, stat(v)])), evt: mesures.evt && stat(mesures.evt.map((e) => e.ms)), longues: mesures.longues && stat(mesures.longues), etat }, null, 1));
 
   ok('frappes mesurees (' + toutes.n + ')', toutes.n >= NB_PRODUITS * 8 + 4);
-  ok('delai de frappe p95 <= ' + PLAFOND_P95 + ' ms', toutes.p95 <= PLAFOND_P95, 'p95 ' + toutes.p95 + ' ms, max ' + toutes.max + ' ms');
+  for (const c of ['produit', 'qtyField', 'montantRecu']) {
+    const st = stat(parChamp[c]);
+    ok('delai de frappe, champ ' + c + ' : p95 <= ' + PLAFOND_P95 + ' ms et pire <= ' + PLAFOND_MAX + ' ms', st.n > 0 && st.p95 <= PLAFOND_P95 && st.max <= PLAFOND_MAX, JSON.stringify(st));
+  }
+  const sl = stat(delaisListe);
+  console.log('   liste des produits (derniere touche -> liste du bon produit) : ' + JSON.stringify(sl) + ' ; produits par liste : ' + produitsListe.join(','));
+  ok('recherche produit : la liste du bon produit s affiche ' + NB_PRODUITS + ' fois, pire <= ' + PLAFOND_LISTE + ' ms', sl.n === NB_PRODUITS && sl.max <= PLAFOND_LISTE, JSON.stringify(sl));
 
   /* compatibilite */
   const v = etat.vente;
@@ -228,20 +275,27 @@ async function lancerNav() {
   ok('compat : aucune erreur JavaScript', erreursJs.length === 0, erreursJs.join(' || '));
   ok('compat : aucune reponse 5xx', reponses5xx.length === 0, reponses5xx.join(' || '));
   ok('compat : ' + NB_PRODUITS + ' lignes en base, quantite 2 chacune', lignesBase === NB_PRODUITS + '|' + NB_PRODUITS, lignesBase);
+  const produitsBase = v ? q("SELECT GROUP_CONCAT(lg_FAMILLE_ID ORDER BY lg_FAMILLE_ID) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + v + "'") : '';
+  ok('compat : les lignes en base sont exactement les produits saisis', produitsBase === PRODUITS.map((p) => p[0]).sort().join(','), produitsBase);
+  ok('compat : la vente lue a la 1re ligne est celle de la fin', VENTE && VENTE === v, VENTE + ' / ' + v);
+  ok('compat : aucune reponse 4xx apres la connexion', reponses4xxConnecte.length === 0, reponses4xxConnecte.join(' || '));
   const net = v ? Number(q("SELECT int_PRICE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v + "'")) : NaN;
   const remis = Number(String(etat.remis).replace(/[^\d-]/g, ''));
-  ok('compat : montant recu ' + RECU + ' affiche', RECU > 0 && RECU < 10000 && Number(etat.recu) === RECU, etat.recu + ' (champs : ' + etat.recus + ')');
+  ok('compat : montant recu ' + RECU + ' affiche', RECU > 0 && Number(etat.recu) === RECU, etat.recu + ' (champs : ' + etat.recus + ')');
   ok('compat : monnaie rendue = recu - net', remis === RECU - net, 'remis ' + etat.remis + ' ; net base ' + net);
-  ok('compat : pas de defilement horizontal a 1366 x 768', !etat.defileH);
-  if (reponses4xx.length) { console.log('   (reponses 4xx, pour information : ' + reponses4xx.slice(0, 3).join(' || ') + ')'); }
+  ok('compat : pas de defilement horizontal a 1366 x 768 (page et panneau de vente)', !etat.defileH && etat.defilePanneau === false, 'page ' + etat.defileH + ', panneau ' + etat.defilePanneau);
+  if (reponses4xx.length) { console.log('   (reponses 4xx avant connexion, pour information : ' + reponses4xx.slice(0, 3).join(' || ') + ')'); }
   if (erreursConsole.length) { console.log('   (console, pour information : ' + erreursConsole.length + ' erreur(s) : ' + erreursConsole.slice(0, 3).join(' || ') + ')'); }
 
   /* bilan */
   const lignesIds = v ? q("SELECT GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_DETAIL_ID, '''')) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + v + "'") : '';
   const mvts = lignesIds && lignesIds !== 'NULL' ? q('SELECT COUNT(*) FROM hmvtproduit WHERE lg_PREENREGISTREMENT_DETAIL_ID IN (' + lignesIds + ')') : '0';
   ok('bilan : aucun mouvement de stock pour la vente non cloturee', mvts === '0', mvts);
+  const autres = ventes().filter((x) => x !== VENTE);
+  ok('bilan : aucune autre vente du compte d essai pendant le test (rien d autre ne sera retire)', autres.length === 0, autres.join(','));
   retirer();
-  ok('bilan : vente retiree (aucune vente du test en base)', ventes().length === 0);
+  const reste = VENTE ? traces(VENTE) : '';
+  ok('bilan : vente du test retiree, toutes ses traces a 0', !!VENTE && reste !== '' && !/=\s*[1-9]/.test(reste), reste);
   ok('bilan : stock des produits identique avant / apres', stocks() === STOCK_AVANT);
   lever();
   const ko = res.filter((r) => !r.c);
