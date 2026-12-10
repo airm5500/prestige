@@ -6,16 +6,21 @@
  * Une pastille en bas a gauche compte les gels (page bloquee plus de 1 s). Pour recuperer le releve :
  *   copy(sondeGels.releve())   puis coller dans un fichier texte (Ctrl+V) et l'envoyer.
  *
+ * Delai de chaque touche : temps entre l'appui et l'image suivante affichee (la touche visible a l'ecran). Les touches
+ * de plus de 300 ms sont listees (heure, delai, touche, champ) ; les 5 000 dernieres touches sont gardees avec leur delai. La touche est gardee
+ * telle quelle, lettres comprises, dans tous les champs (demande de l'utilisateur du 10/12) : le releve peut donc
+ * contenir un nom de client ; il reste dans l'onglet et n'est copie que par copy(sondeGels.releve()).
+ *
  * Pour chaque gel : heure, duree, ecran ouvert, champ actif (son identifiant seulement, jamais ce qui est tape), les
- * appels au serveur termines juste avant ou en cours (chemin sans parametres), les dernieres actions (touche Entree,
- * clic, autre touche : seulement leur nature). Aucun nom, aucun montant, aucun texte saisi.
+ * appels au serveur termines juste avant ou en cours (chemin sans parametres), les dernieres actions (touche, clic).
  */
 (function () {
     'use strict';
     if (window.sondeGels) {
         return;
     }
-    var SEUIL = 1000, gels = [], appels = [], actions = [], enCours = {}, n = 0;
+    var SEUIL = 1000, LENTE = 300, gels = [], toutes = [], appels = [], actions = [], enCours = {}, n = 0;
+    var touches = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, pireMs: 0}, lentes = [];
     var chemin = function (u) {
         return String(u || '').replace(/^https?:\/\/[^/]+/, '').split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\/\d{3,}/g, '/:n');
     };
@@ -44,10 +49,49 @@
         }
         return envoyer.apply(this, arguments);
     };
-    /* nature des actions (jamais la touche elle-meme) */
+    /* ecran ouvert (vente, bons de livraison, fiche article...) : pour savoir si cela arrive ailleurs qu'a la vente */
+    var ecranOuvert = function () {
+        try {
+            var c = window.Ext && Ext.ComponentQuery.query('#contenuCentre, [region=center]')[0];
+            var v = c && c.items && c.items.first && c.items.first();
+            return v ? (v.xtype || v.title || '') : '';
+        } catch (e) {
+            return '';
+        }
+    };
+    var parEcran = {};
+    /* touche gardee telle quelle, lettres comprises, dans tous les champs (demande de l'utilisateur du 10/12) */
+    var nomTouche = function (e) {
+        var k = e.key || '';
+        return k === ' ' ? 'Espace' : k;
+    };
     document.addEventListener('keydown', function (e) {
-        garder(actions, {t: Math.round(performance.now()), quoi: e.key === 'Enter' ? 'Entree' : (e.key && e.key.length === 1 ? 'touche' : 'touche speciale'),
+        garder(actions, {t: Math.round(performance.now()), heure: new Date().toLocaleTimeString(), touche: nomTouche(e),
             champ: (document.activeElement && document.activeElement.id) || ''}, 30);
+        /* delai de la touche : de l'appui (horodatage du systeme) a l'image qui suit son traitement */
+        var appui = e.timeStamp, champ = (document.activeElement && document.activeElement.id) || '', touche = nomTouche(e),
+                ecran = ecranOuvert();
+        requestAnimationFrame(function () {
+            setTimeout(function () {
+                var d = Math.round(performance.now() - appui);
+                if (!(d >= 0 && d < 600000)) {
+                    return;
+                }
+                touches.total++;
+                touches[d < 100 ? 'moins100' : d < 300 ? 'de100a300' : d < 1000 ? 'de300a1000' : 'plus1000']++;
+                touches.pireMs = Math.max(touches.pireMs, d);
+                var pe = parEcran[ecran || '?'] = parEcran[ecran || '?'] || {touches: 0, lentes: 0, plus1000: 0, pireMs: 0};
+                pe.touches++;
+                pe.lentes += d >= LENTE ? 1 : 0;
+                pe.plus1000 += d >= 1000 ? 1 : 0;
+                pe.pireMs = Math.max(pe.pireMs, d);
+                garder(toutes, {heure: new Date().toLocaleTimeString(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 5000);
+                if (d >= LENTE) {
+                    garder(lentes, {heure: new Date().toLocaleTimeString(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 500);
+                    majPastille();
+                }
+            }, 0);
+        });
     }, true);
     document.addEventListener('mousedown', function (e) {
         garder(actions, {t: Math.round(performance.now()), quoi: 'clic', sur: (e.target && (e.target.id || e.target.className || '').toString().slice(0, 60)) || ''}, 30);
@@ -56,18 +100,20 @@
     var pastille = document.createElement('div');
     pastille.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:99999;background:#1e3a5f;color:#fff;font:12px Arial;padding:3px 8px;border-radius:10px;opacity:.85;pointer-events:none';
     pastille.textContent = 'sonde : 0 gel';
+    var majPastille = function () {
+        pastille.textContent = 'sonde : ' + gels.length + ' gel' + (gels.length > 1 ? 's' : '') + ' ; touches lentes ' + lentes.length + '/' + touches.total
+                + (touches.pireMs ? ' (pire ' + (touches.pireMs / 1000).toFixed(1) + ' s)' : '');
+        if (gels.length || touches.plus1000) {
+            pastille.style.background = '#c0392b';
+        }
+    };
     document.body.appendChild(pastille);
     /* detecteur : minuteur de 100 ms ; un ecart > 1 s = page bloquee */
     var prec = performance.now();
     setInterval(function () {
         var t = performance.now(), ecart = t - prec;
         if (ecart > SEUIL) {
-            var ecran = '';
-            try {
-                var c = window.Ext && Ext.ComponentQuery.query('#contenuCentre, [region=center]')[0];
-                var v = c && c.items && c.items.first && c.items.first();
-                ecran = v ? (v.xtype || '') : '';
-            } catch (e) { /* sans importance */ }
+            var ecran = ecranOuvert();
             gels.push({
                 heure: new Date().toLocaleTimeString(), dureeMs: Math.round(ecart), ecran: ecran,
                 champActif: (document.activeElement && document.activeElement.id) || '',
@@ -82,16 +128,18 @@
                 }),
                 noeudsDom: document.getElementsByTagName('*').length
             });
-            pastille.textContent = 'sonde : ' + gels.length + ' gel' + (gels.length > 1 ? 's' : '') + ' (dernier ' + (ecart / 1000).toFixed(1) + ' s)';
+            majPastille();
             pastille.style.background = '#c0392b';
         }
         prec = t;
     }, 100);
     window.sondeGels = {
         releve: function () {
-            return JSON.stringify({navigateur: navigator.userAgent, debut: new Date(performance.timeOrigin).toLocaleString(), gels: gels}, null, 1);
+            return JSON.stringify({navigateur: navigator.userAgent, debut: new Date(performance.timeOrigin).toLocaleString(),
+                touches: touches, parEcran: parEcran, touchesLentes: lentes, gels: gels, toutesLesTouches: toutes}, null, 1);
         },
-        gels: gels
+        gels: gels,
+        touches: touches
     };
     console.log('Sonde des gels installee. Releve : copy(sondeGels.releve())');
 })();
