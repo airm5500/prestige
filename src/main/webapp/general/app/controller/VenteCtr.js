@@ -8696,6 +8696,14 @@ Ext.define('testextjs.controller.VenteCtr', {
         return !!(ecran && !ecran.isDestroyed && ecran.rendered);
     },
 
+    /* Retour de Codex du 10/12 : l'ecran peut etre ouvert sur une AUTRE vente (ecran quitte puis vente suivante
+     * commencee pendant l'attente). Enchainer sur la vente envoyee - question d'impression, remise a zero, reprise -
+     * agirait alors sur la vente affichee. On ne poursuit que si c'est bien la vente envoyee qui est a l'ecran. */
+    venteEnvoyeeAffichee: function (venteId) {
+        const courante = this.getCurrent();
+        return this.ecranDeVenteVivant() && !!courante && courante.lgPREENREGISTREMENTID === venteId;
+    },
+
     /**
      * Ce que fait l'ecran quand la reponse d'une cloture n'est pas revenue.
      *
@@ -8713,12 +8721,13 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.verifierSiVenteCloturee(venteId, me.essaisVerificationCloture, function (issue) {
             attente.hide();
             me.signalerReponsePerdue(chemin, venteId, issue);
-            const ecranLa = me.ecranDeVenteVivant();
+            const ecranLa = me.venteEnvoyeeAffichee(venteId);
             if (issue === 'cloturee') {
                 me.noterVenteEncaissee(venteId);
                 if (!ecranLa) {
-                    // L'ecran a ete quitte entre-temps : on ne le reinitialise pas, on informe simplement.
-                    Ext.Msg.alert('Vente enregistrée', 'La vente a bien été enregistrée.');
+                    // L'ecran a ete quitte entre-temps, ou montre une autre vente : on ne le reinitialise pas, on
+                    // informe simplement.
+                    Ext.Msg.alert('Vente enregistrée', 'La vente précédente a bien été enregistrée.');
                     return;
                 }
                 // La vente EST passee : on enchaine comme apres une cloture ordinaire.
@@ -8729,7 +8738,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (!ecranLa) {
                     // Sans l'ecran, il n'y a plus de vente a reprendre : proposer de reessayer n'aurait pas de sens.
                     Ext.Msg.alert('Vente non enregistrée',
-                            'La vente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.');
+                            'La vente précédente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.');
                     return;
                 }
                 Ext.MessageBox.show({
@@ -8741,7 +8750,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     icon: Ext.MessageBox.QUESTION,
                     fn: function (bouton) {
                         // Le temps de repondre, l'ecran a pu etre quitte : on le verifie de nouveau, pas avant.
-                        if (!me.ecranDeVenteVivant()) {
+                        if (!me.venteEnvoyeeAffichee(venteId)) {
                             return;
                         }
                         if (bouton === 'yes') {
