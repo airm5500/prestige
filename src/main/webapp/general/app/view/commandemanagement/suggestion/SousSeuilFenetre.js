@@ -290,7 +290,10 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                                 + '<td class="vc-n">' + (l.quantite || '—') + '</td><td>' + me.raison(l) + '</td></tr>';
                     }).join('') + '</tbody></table></div>';
         }
-        var n = me.ids().length;
+        var n = me.ids().length, tableau = r.success !== false && total > 0;
+        var pagination = '<span class="ss-pages"><button type="button" class="vc-bouton vc-bouton-second ss-petit" data-action="precedent"' + (courante <= 1 ? ' disabled' : '') + '>Précédent</button>'
+                + '<span data-page>Page ' + courante + ' / ' + pages + ' · ' + total + ' produit(s)</span>'
+                + '<button type="button" class="vc-bouton vc-bouton-second ss-petit" data-action="suivant"' + (courante >= pages ? ' disabled' : '') + '>Suivant</button></span>';
         me.update('<div class="vc"><div class="vc-tete"><div><div class="vc-sur">Suggestions · produits sous leur seuil</div>'
                 + '<div class="vc-nom">Sous seuil, à décider</div></div>'
                 + '<button type="button" class="vc-croix" data-action="fermer" aria-label="Fermer">&times;</button></div>'
@@ -299,10 +302,10 @@ Ext.define('testextjs.view.commandemanagement.suggestion.SousSeuilFenetre', {
                 + '<button type="button" class="vc-puce' + (me.vendusSeuls ? '' : ' vc-puce-active') + '" data-action="tous">Tous (' + (c.total === undefined ? '…' : c.total) + ')</button>'
                 + '<input type="text" data-recherche placeholder="CIP ou nom, puis Entrée" value="' + enc(me.recherche) + '">'
                 + '<button type="button" class="vc-bouton vc-bouton-second ss-petit" data-action="chercher">Chercher</button>'
-                + '<span class="ss-pages"><button type="button" class="vc-bouton vc-bouton-second ss-petit" data-action="precedent"' + (courante <= 1 ? ' disabled' : '') + '>Précédent</button>'
-                + '<span data-page>Page ' + courante + ' / ' + pages + ' · ' + total + ' produit(s)</span>'
-                + '<button type="button" class="vc-bouton vc-bouton-second ss-petit" data-action="suivant"' + (courante >= pages ? ' disabled' : '') + '>Suivant</button></span>'
-                + '</div>' + corps + '</div>'
+                + pagination
+                + '</div>' + corps
+                /* retours du 10/12 (point 4) : la meme pagination sous la liste, atteinte en fin de defilement sans remonter */
+                + (tableau ? '<div class="ss-pages-bas">' + pagination + '</div>' : '') + '</div>'
                 + '<div class="vc-pied"><span class="ss-etat"><span data-compte>' + (n ? n + ' produit(s) coché(s). Remis, ils vont dans la suggestion automatique de leur grossiste (créée au besoin).' : 'Cochez les produits à traiter.') + '</span>'
                 + '<span class="vc-message" data-message>' + (me.message || '') + '</span></span><span class="va-boutons">'
                 + '<button type="button" class="vc-bouton" data-action="remettre">Remettre en suggestion</button>'

@@ -3991,6 +3991,8 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 /* ===== Produits sous leur seuil, a decider (09/12) : meme dessin que les produits retires ===== */
 .ss-fenetre .eq-filtres { flex-wrap: nowrap; }
 .ss-fenetre .ss-pages { margin-left: auto; display: flex; gap: 8px; align-items: center; color: #6b7b8c; font-size: 12px; white-space: nowrap; }
+/* retours du 10/12 (point 4) : pagination repetee sous la liste */
+.ss-fenetre .ss-pages-bas { display: flex; margin-top: 10px; }
 .ss-fenetre .ss-petit { padding: 5px 12px; }
 .ss-fenetre .vc-bouton[disabled] { opacity: .45; cursor: default; }
 .ss-fenetre .vc-tableau td { vertical-align: middle; }
