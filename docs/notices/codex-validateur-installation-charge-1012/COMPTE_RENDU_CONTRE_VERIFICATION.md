@@ -99,6 +99,8 @@ serveur de l'officine, dira quelle part (connexion, serveur, navigateur) porte l
   mais aucun vert sur une installation correcte, puisque l'application elle-même produit des interblocages sous 15
   postes et que leur correction est abandonnée. Pour l'obtenir sans toucher au code : soit accepter un plafond
   d'interblocages non nul dans les règles du module (décision de l'utilisateur), soit le jouer avec moins de postes.
+  **Décision de l'utilisateur (10/12) : laisser ainsi.** Le module reste tel quel, sans plafond d'interblocages ; son
+  vert reste non prouvé.
 - `reveil-poste` : à lancer depuis un poste de comptoir réel vers le serveur de l'officine.
 
 ## 7. Traces laissées
