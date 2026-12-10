@@ -29,6 +29,40 @@ class RetourEtatsCoherenceTest {
     private static final long GRAINE = 20261107L;
 
     @Test
+    @DisplayName("Plafond du BL : un retour seulement commence ne reserve rien (10/12)")
+    void plafond() {
+        assertTrue(RetourEtats.compteDansPlafond("enable"));
+        assertTrue(RetourEtats.compteDansPlafond("is_Waiting"));
+        assertFalse(RetourEtats.compteDansPlafond("is_Process"), "un essai non valide n'est pas un retour fait");
+        assertFalse(RetourEtats.compteDansPlafond("is_Refused"));
+        assertFalse(RetourEtats.compteDansPlafond("is_Abandoned"));
+        assertFalse(RetourEtats.compteDansPlafond("delete"));
+        assertFalse(RetourEtats.compteDansPlafond(null));
+        assertFalse(RetourEtats.depasse(3, 0, 3), "rien ailleurs : les 3 boites recues se retournent");
+        assertTrue(RetourEtats.depasse(3, 3, 3));
+        assertTrue(RetourEtats.depasse(2, 2, 3));
+        assertFalse(RetourEtats.depasse(1, 2, 3));
+        String m = RetourEtats.messagePlafond(3, 3, 3);
+        assertTrue(m.contains("3 reçue(s), 3 déjà sur d'autres retours validés ou en attente de validation"), m);
+        assertFalse(m.contains("déjà retournée"), m);
+        assertEquals(3, RetourEtats.quantiteEngagee(3, null), "sans reponse du grossiste : quantite saisie");
+        assertEquals(1, RetourEtats.quantiteEngagee(3, 1), "le grossiste n'en accepte qu'une");
+        assertEquals(0, RetourEtats.quantiteEngagee(3, 0), "ligne refusee");
+        assertEquals(0, RetourEtats.quantiteEngagee(3, -2));
+        assertEquals(3, RetourEtats.quantiteEngagee(3, 5), "jamais plus que la quantite saisie");
+        assertFalse(RetourEtats.depasse(RetourEtats.quantiteEngagee(3, 1), 2, 3),
+                "3 demandees, 1 acceptee, 2 ailleurs");
+        assertTrue(RetourEtats.saisieRetirable("is_Process", false, null, false));
+        assertTrue(RetourEtats.saisieRetirable("is_Process", false, "", false));
+        assertFalse(RetourEtats.saisieRetirable("is_Process", true, null, false), "deja mise en attente une fois");
+        assertFalse(RetourEtats.saisieRetirable("is_Process", false, "ENVOYE", false), "envoyee au grossiste");
+        assertFalse(RetourEtats.saisieRetirable("is_Process", false, null, true), "retour des manquants");
+        for (String e : new String[] { "is_Waiting", "is_Refused", "is_Abandoned", "enable", "delete", null }) {
+            assertFalse(RetourEtats.saisieRetirable(e, false, null, false), String.valueOf(e));
+        }
+    }
+
+    @Test
     @DisplayName("Transitions nommees : refus, remise en attente, abandon, validation")
     void transitions() {
         assertTrue(RetourEtats.peutValider("is_Process"));
@@ -133,8 +167,8 @@ class RetourEtatsCoherenceTest {
                     }
                     break;
                 case 4: // abandonner
-                    if (RetourEtats.peutAbandonner(x.etat) && RetourEtats.peutCorriger(qui, x.auteur, x.auteur,
-                            valideur)) {
+                    if (RetourEtats.peutAbandonner(x.etat)
+                            && RetourEtats.peutCorriger(qui, x.auteur, x.auteur, valideur)) {
                         x.etat = RetourEtats.ABANDONNE;
                         abandons++;
                     }
@@ -175,11 +209,13 @@ class RetourEtatsCoherenceTest {
                         "compteur = retours en attente");
             }
         }
-        assertTrue(validations > 1000 && refus > 1000 && remises > 300 && abandons > 100 && refusSansMotif > 100
-                && refusDoubles > 30 && interditsTiers > 50 && stockInsuffisant > 50 && lignesModifiees > 1000
-                && lignesRefusees > 1000, lignesModifiees + " " + lignesRefusees + " " + validations + " " + refus + " "
-                        + remises + " " + abandons + " " + refusSansMotif + " " + refusDoubles + " " + interditsTiers
-                        + " " + stockInsuffisant);
+        assertTrue(
+                validations > 1000 && refus > 1000 && remises > 300 && abandons > 100 && refusSansMotif > 100
+                        && refusDoubles > 30 && interditsTiers > 50 && stockInsuffisant > 50 && lignesModifiees > 1000
+                        && lignesRefusees > 1000,
+                lignesModifiees + " " + lignesRefusees + " " + validations + " " + refus + " " + remises + " "
+                        + abandons + " " + refusSansMotif + " " + refusDoubles + " " + interditsTiers + " "
+                        + stockInsuffisant);
     }
 
     @Test
@@ -198,9 +234,8 @@ class RetourEtatsCoherenceTest {
             String operateur = noms[r.nextInt(noms.length)];
             String a = RetourEtats.auteur(statut, refusPar, attentePar, abandonPar, validePar, operateur);
             String attendu = RetourEtats.REFUSE.equals(statut) ? refusPar
-                    : RetourEtats.EN_ATTENTE.equals(statut) ? attentePar
-                    : RetourEtats.ABANDONNE.equals(statut) ? abandonPar
-                    : RetourEtats.VALIDE.equals(statut) ? validePar : null;
+                    : RetourEtats.EN_ATTENTE.equals(statut) ? attentePar : RetourEtats.ABANDONNE.equals(statut)
+                            ? abandonPar : RetourEtats.VALIDE.equals(statut) ? validePar : null;
             String repli = operateur == null ? "" : operateur.trim();
             assertEquals(attendu != null && !attendu.trim().isEmpty() ? attendu.trim() : repli, a, statut);
             assertTrue(a != null && a.equals(a.trim()), "jamais null, jamais d'espace autour");
@@ -208,7 +243,8 @@ class RetourEtatsCoherenceTest {
                 String cle = RetourFournisseurServiceImpl.cleEtat(statut);
                 parCle.merge(cle, 1, Integer::sum);
                 if ("valide".equals(cle)) {
-                    assertEquals(RetourEtats.VALIDE, statut, "un retour refuse ou abandonne n'est jamais compte valide");
+                    assertEquals(RetourEtats.VALIDE, statut,
+                            "un retour refuse ou abandonne n'est jamais compte valide");
                 }
                 valides += RetourEtats.VALIDE.equals(statut) ? 1 : 0;
             }

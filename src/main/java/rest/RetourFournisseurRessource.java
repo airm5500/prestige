@@ -132,6 +132,20 @@ public class RetourFournisseurRessource {
     }
 
     /**
+     * Retour du 10/12 : l'ecran quitte un retour commence, sans validation ni mise en attente ; la saisie est retiree
+     * de la base. POST : appelable a la fermeture de la page (sendBeacon).
+     */
+    @POST
+    @Path("retirer-saisie/{id}")
+    public Response retirerSaisie(@PathParam("id") String id) {
+        Response refus = Droits.refus(servletRequest, "Retours fournisseur", "P_SM_RETOUR_FRS", "P_VALIDER_RETOUR_FRS");
+        if (refus != null) {
+            return refus;
+        }
+        return repondre(retourAttente.retirerSaisie(id, utilisateur(), peutValider()));
+    }
+
+    /**
      * Transmission du 07/11 : nombre de retours en attente (compteur et pastille), pour le valideur seulement.
      * <p>
      * Rapport d'exploitation du 13/11, point 8 : sans le droit, la reponse est {@code {"autorise":false}} et non un
@@ -391,6 +405,8 @@ public class RetourFournisseurRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        /* retour du 10/12 : les saisies sans activite depuis 24 h ne restent pas en base (transaction a part) */
+        retourAttente.retirerSaisiesAnciennes();
         try {
             return creer(params, clientRef);
         } catch (RefusMetier e) {
@@ -589,8 +605,12 @@ public class RetourFournisseurRessource {
     @GET
     @Path("en-preparation")
     public Response enPreparation(@QueryParam("blId") String blId, @QueryParam("utilisateur") String utilisateur) {
-        return Droits.utilisateur(servletRequest) == null ? ReceptionMobileRessource.sansSession()
-                : ReceptionMobileRessource.repondre(receptionMobile.retoursEnPreparation(blId, utilisateur));
+        if (Droits.utilisateur(servletRequest) == null) {
+            return ReceptionMobileRessource.sansSession();
+        }
+        /* retour du 10/12 : une saisie sans activite depuis 24 h ne se reprend plus ; elle est retiree */
+        retourAttente.retirerSaisiesAnciennes();
+        return ReceptionMobileRessource.repondre(receptionMobile.retoursEnPreparation(blId, utilisateur));
     }
 
 }

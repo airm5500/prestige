@@ -2783,6 +2783,14 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .mv-panneau .x-btn-default-medium:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton) .x-btn-inner { color: #1e3a5f !important; font-weight: bold; text-shadow: none !important; }
 .mv-panneau .x-btn-default-small.x-btn-over:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton) { background: #e3edf7 !important; }
 
+/* Demande du 10/12 : le bouton de validation vert (btn-valider-vert) garde son vert dans un ecran habille ; sans ces
+   regles, celle des boutons du panneau (ci-dessus, plus precise) le rendait gris. Arme (confirmation dans le bouton),
+   il perd la classe et prend le rouge de la confirmation. */
+.mv-panneau .x-btn-default-small.btn-valider-vert:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) { background: #2e7d32 !important; border-color: #1b5e20 !important; }
+.mv-panneau .x-btn-default-small.btn-valider-vert:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) .x-btn-inner { color: #ffffff !important; }
+.mv-panneau .x-btn-default-small.btn-valider-vert.x-btn-over:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) { background: #388e3c !important; }
+.mv-panneau .x-btn-default-small.btn-valider-vert.x-item-disabled:not(.ordo-btn):not(.ordo-btn-primaire):not(.ordo-puce):not(.prestige-confirmer-bouton):not(.seg-bouton) { background: #9dbf9f !important; border-color: #9dbf9f !important; }
+
 /* ===== Equivalents DCI et produits retires d'une suggestion (plan d'octobre 1.1 / 1.4) ===== */
 .eq-fenetre .vc-corps { padding-top: 12px; }
 .eq-filtres { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
