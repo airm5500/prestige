@@ -1,0 +1,76 @@
+# Validateur : modules « installation », « charge-postes » et « reveil-poste » — compte rendu (10/12/2026)
+
+Branche `PRES-/validateur-installation-charge` (worktree `D:\projet\p3\validateur-installation-charge`), commits
+`01c7ae8a9`, `c6168f14f`, `873b66c7b`, `025766f5a`, `c75e039a2`, poussés. Rien de fusionné.
+
+## 1. Ce qui est ajouté
+
+| Module | Tests | Rôle |
+|---|---|---|
+| `installation` (joué en premier) | `test-installation-regles.js` (unité, 46/46), `test-installation.js` critique et conseils | Lecture seule du domaine : fils HTTP, pool JDBC (taille, délais, validation), mémoire, Java du processus et magasins PKCS12, redémarrage en attente, migrations Flyway, URL jouée servie par ce domaine. Aucun mot de passe lu ni affiché ; `D:\CONF\LABOREX\CONF` jamais ouvert. |
+| `charge-postes` | `test-charge-regles.js` (unité, 18/18), `test-charge-postes.js` | 15 postes (ventes, recherches de fiche, états du jour) + 3 états lourds ; plafonds de délai, erreurs du pool, interblocages et attentes de verrou au journal du serveur et dans `Innodb_deadlocks`. Joué seulement sur domain2, une copie `_perf` ou avec `CHARGE_AUTORISEE=1` ; ailleurs « NON JOUÉ » (orange). Verrou global. |
+| `reveil-poste` (demande du 10/12) | `test-lenteur-reveil.js` | Un poste reste 2, 3 puis 10 min sans activité ; la première recherche de la Fiche article qui suit est comparée à la même recherche à chaud (au plus 3 s et au plus +1 s). Le temps est réparti : connexion (DNS/TCP, le poste rouvre-t-il sa connexion ?), attente du premier octet (serveur), réception, navigateur du poste. Session toujours valide exigée. Verrou global (≈ 17 min). |
+
+## 2. Preuves rouge / vert
+
+| Module | Rouge sur défaut | Vert sur bonne installation |
+|---|---|---|
+| installation | domain2 à 5 fils (réglage d'origine Payara) : 21/22, « Fils HTTP au moins 32 : max 5 » (passages 01:51 et 01:55) ; réglage posé mais redémarrage en attente : rouge | domain2 remis à 32/8 fils puis redémarré : 22/22 critique, 5/5 conseils (02:19) |
+| charge-postes | 5 fils : rouge (essai figé, 199 interblocages au journal) ; garde : domain11 « NON JOUÉ » (code 2) ; URL vers un autre domaine : FAIL cible incohérente | **Non obtenu** : à 32 fils aussi, l'application produit des interblocages réels (§ 4). Le vert attend leur correction. |
+| reveil-poste | — (pas de défaut réintroduit : la lenteur reste à mesurer, § 5) | passage court (pauses de 3 s) sous verrou de domain2 : 5/5 |
+
+Constat sur le domaine du validateur lui-même : domain11 donne 19/22 (pool sans validation, sans `connectTimeout`
+ni `socketTimeout`). Non modifié sans accord.
+
+## 3. Contre-vérification Codex
+
+### 1er passage (`RETOUR_CODEX.md`, 16 points)
+
+| # | Avis de Codex | Reconfirmation | Test | Correction |
+|---|---|---|---|---|
+| 1 | config lue sans `config-ref` (leurre `default-config`) | confirmé | règles : leurre `default-config` | config par `config-ref` |
+| 2 | écouteur pris au hasard | confirmé | règles : 2 écouteurs | écouteur du port de l'URL |
+| 3 | pool pris par nom, pas par ressource JNDI | confirmé | règles : JNDI vers un autre pool | pool de `jdbc/__laborex_pool` (persistence.xml) |
+| 4 | commentaires XML lus comme réglages | confirmé | règles : réglage en commentaire | commentaires retirés |
+| 5 | chemins de domaine avec espaces | confirmé | règles `instanceRoot` | 3 formes reconnues |
+| 6 | profil caisse `-PoolSeulement` | remarque | — | plafond 30 s plus strict que le script : gardé |
+| 7 | `Infinity` accepté comme délai ; toute classe de validation acceptée | 1re partie confirmée | règles | chiffres entiers seuls ; 2e partie gardée (remarque) |
+| 8 | URL du pool (secret possible) extraite | confirmé | règles : propriété URL et paramètres | jamais extraite |
+| 9 | redémarrage inconnu pris pour bon | confirmé | règles `lireRedemarrage` | inconnu = conseil, jamais vert |
+| 10 | niveau RAR et compteur global d'interblocages | remarque | — | compteur relevé avant/après l'essai |
+| 11 | magasin inconnu ou illisible pris pour JKS | confirmé | règles | exige Java 17 |
+| 12 | rotation du journal pendant l'essai | confirmé | `test-charge-regles` | archives `server.log_*` lues |
+| 13 | libellé du code 2 | remarque | — | — |
+| 14 | appel direct sans verrou | remarque | — | lancement par le validateur documenté |
+| 15 | REPRISE ignore le domaine ; Flyway contrôlé avant le module | préexistant | — | non touché |
+| 16 | cas de défaut non exacts | confirmé | ensembles exacts | — |
+
+### 2e passage (`RETOUR_CODEX_2.md`, test de réveil et états lourds)
+
+| Avis de Codex | Reconfirmation | Test | Correction |
+|---|---|---|---|
+| Tab avant Entrée : la recherche peut ne pas partir, 0 ms et vert | **non reproduit** : l'ancien code, rejoué (domain2, 2 pauses), envoie une requête `produit-search/fiche` à chaque recherche | contrôle ajouté « la recherche est bien partie au serveur », vert | garde-fou seulement |
+| fin mesurée = dernier événement réseau, masque `vp-attente-liste` | suspecté ; écarts mesurés de 2 à 17 ms entre réponse et repos | — | non corrigé (non prouvé) |
+| phase absente (-1) comptée 0 ms ; « serveur » inclut le trajet | exact, sans effet sur le poste local | — | à préciser à l'affichage si un écart apparaît |
+| une seule référence à chaud | suspecté (166 / 220 ms à chaud, 295 / 409 ms après 3 s) | — | plafond +1 s laisse la marge ; à revoir sur mesures réelles |
+| filtre de lecture seule trop large | exact mais la fiche ne fait que des GET ; 0 écriture | — | non corrigé |
+| attente d'un état lourd bornée depuis le clic, pas depuis la fin du palier | **confirmé** par lecture (clic à 359 s : +420 s) ; essais des 10/12 tués à 1 261 s sans synthèse | — | `LOURD_FIN` : attente bornée à fin du palier + 60 s ; `LOURD_MAX` et `LOURD_FIN` ≤ 0 refusés |
+| autres usages de `charge-officine.js` | défaut inchangé (40 min) sans variable | — | aucune |
+| minuteurs ExtJS, onglet en arrière-plan, keep-alive | piste de mesure | — | le test répartit déjà connexion / serveur / navigateur |
+
+## 4. Défaut de l'application trouvé par l'essai de charge (suspecté, confié à une session)
+
+Interblocages MariaDB (erreur 1213) à la clôture des ventes : 91 à 32 fils, 199 à 5 fils, pile
+`MvtProduitServiceImpl.verrouiller` (`flush()` puis `refresh(PESSIMISTIC_WRITE)`) ← `verrouillerArticles`. Le rapport du
+29/10 n'en comptait aucun. Confié à la session `interblocages-vente` (branche `interblocages-verrouiller-articles`).
+
+## 5. Reste à jouer (verrou global, après la campagne de la session principale)
+
+- `reveil-poste` avec les vraies pauses 2, 3 et 10 min sur domain2 ;
+- `charge-postes` à 32 fils une fois les interblocages corrigés, pour le vert.
+
+## 6. Traces laissées
+
+- capitale : compte d'essai `e2e` (et `e2e-sa`) créé par `compte-essai.sql`, migrations Flyway appliquées ; ventes des
+  postes d'essai (marquées comptes `e2e-cNN`) ;
+- domain2 : WAR de l'intégration déployé, fils HTTP 32 max / 8 min, pool réglé par `1-configurer-payara.ps1`.
