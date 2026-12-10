@@ -4,7 +4,11 @@
  * (Extranets grossistes, Mon compte, RH badges, Litiges) ou le mettaient en rouge seulement (Retour fournisseur). Par
  * l'ecran (admin, vrais clics), sans jamais donner le second clic :
  *  - Mon compte > code PIN du badge : « Enregistrer le code PIN » arme ;
- *  - Extranets grossistes : « Effacer les identifiants » arme ;
+ *  - Extranets grossistes : « Effacer les identifiants » arme ; il est grise tant qu'aucun identifiant n'est enregistre
+ *    (rien a effacer). 10/12 : le test cliquait le premier bouton visible, grise sur une base sans compte d'extranet ;
+ *    il verifie desormais le bouton grise, puis enregistre un compte d'essai (marque de l'audit, mot de passe volontairement
+ *    illisible : aucune connexion possible) seulement si le domaine dirige tous les extranets vers 127.0.0.1 (garde des
+ *    extranets) et si l'extranet choisi n'a aucun compte ; ce compte est retire a la fin ;
  *  - Ressources humaines > Badges : badge d'essai selectionne, « Régénérer le QR » puis « Désactiver » armes ;
  *  - Retour fournisseur > NOUVEAU RETOUR : « Valider le retour » arme ;
  *  pour chacun : fond rouge (#c0392b) et texte blanc une fois arme ; sans second clic, le bouton revient a son
@@ -16,14 +20,20 @@
 const C = require('../audits/commun');
 const { ok, q, exec, MARQUE } = C;
 const { ouvrirMenu, cliquer } = require('../outils/vues');
+const garde = require('../extranet/garde-extranets');
+const ENV_POSTE = require('../outils/poste');
+/* extranet du compte d'essai : TEDIS (aucune passerelle) */
+const SOURCE_ESSAI = 'TEDIS';
 
 const ROUGE = 'rgb(192, 57, 43)', BLANC = 'rgb(255, 255, 255)';
 const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge), (SELECT IFNULL(MAX(updated_at), '') FROM t_rh_badge),"
-  + " (SELECT COUNT(*) FROM t_badge_pin), (SELECT COUNT(*) FROM t_retour_fournisseur))");
+  + " (SELECT COUNT(*) FROM t_badge_pin), (SELECT COUNT(*) FROM t_retour_fournisseur),"
+  + " (SELECT CONCAT(COUNT(*), ':', IFNULL(GROUP_CONCAT(source ORDER BY source), '')) FROM extranet_compte))");
 
 (async () => {
   const { b, p, erreurs } = await C.connecter();
   const BADGE = MARQUE + '-BADGE-' + String(process.pid).slice(-4);
+  let compteEssai = false;
   const employe = q("SELECT IFNULL(MIN(id), '') FROM t_employe WHERE statut = 'ACTIF' AND id NOT IN (SELECT employe_id FROM t_rh_badge WHERE statut = 'ACTIF')");
   try {
     await p.setViewportSize({ width: 1366, height: 768 });
@@ -79,12 +89,42 @@ const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge),
     ok('Mon compte : un champ modifié désarme le bouton (texte et couleur d\'origine)', pinRendu.texte === pinAvant.texte && pinRendu.fond === pinAvant.fond, JSON.stringify(pinRendu));
 
     /* Extranets grossistes */
-    await ouvrirMenu(p, 'GESTION DES COMMANDES', 'Extranets grossistes');
-    await p.locator('.x-tab').filter({ visible: true, hasText: /^\s*Sessions\s*$/ }).first().click({ timeout: 60000 });
-    await p.waitForFunction(() => Ext.ComponentQuery.query('extranetsgrossistes button').some((x) => /^exCompteEffacer/.test(x.itemId || '') && x.isVisible(true)), null, { timeout: 60000 });
-    await p.waitForTimeout(1000);
-    const effacer = await p.evaluate(() => Ext.ComponentQuery.query('extranetsgrossistes button').filter((x) => /^exCompteEffacer/.test(x.itemId || '') && x.isVisible(true))[0].itemId);
-    await verifier('Extranets, « Effacer les identifiants »', 'extranetsgrossistes #' + effacer, 6800);
+    const ouvrirSessions = async () => {
+      await ouvrirMenu(p, 'GESTION DES COMMANDES', 'Extranets grossistes');
+      await p.locator('.x-tab').filter({ visible: true, hasText: /^\s*Sessions\s*$/ }).first().click({ timeout: 60000 });
+      await p.waitForFunction(() => Ext.ComponentQuery.query('extranetsgrossistes button').some((x) => /^exCompteEffacer/.test(x.itemId || '') && x.isVisible(true)), null, { timeout: 60000 });
+      await p.waitForTimeout(1500);
+    };
+    await ouvrirSessions();
+    const etatEffacer = () => p.evaluate(() => Ext.ComponentQuery.query('extranetsgrossistes button').filter((x) => /^exCompteEffacer/.test(x.itemId || '') && x.isVisible(true))
+      .map((x) => ({ id: x.itemId, source: x.itemId.replace('exCompteEffacer', ''), grise: x.isDisabled() })));
+    const sansCompte = q("SELECT COUNT(*) FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "'") === '0';
+    const etat0 = await etatEffacer();
+    const essai0 = etat0.find((x) => x.source === SOURCE_ESSAI);
+    if (sansCompte) {
+      ok('Extranets, « Effacer les identifiants » : grisé quand aucun identifiant n\'est enregistré (rien à effacer)', !!essai0 && essai0.grise, JSON.stringify(etat0));
+    }
+    let nonLocales;
+    try { nonLocales = garde.sourcesNonLocales(ENV_POSTE.PAYARA_DOMAINE); } catch (e) { nonLocales = ['domain.xml illisible']; }
+    if (sansCompte && nonLocales.length === 0) {
+      /* compte d'essai : mot de passe volontairement illisible, extranets diriges vers 127.0.0.1 */
+      exec("INSERT INTO extranet_compte (source, identifiant, mot_de_passe_chiffre, modifie_le, modifie_par) VALUES ('"
+        + SOURCE_ESSAI + "', '" + MARQUE + "-EXTRANET', 'v1:" + MARQUE + "', NOW(), '" + MARQUE + "')");
+      compteEssai = true;
+      await ouvrirSessions();
+    }
+    const essai = (await etatEffacer()).find((x) => x.source === SOURCE_ESSAI);
+    if (essai && !essai.grise) {
+      await verifier('Extranets, « Effacer les identifiants »', 'extranetsgrossistes #' + essai.id, 6800);
+      ok('Extranets : sans second clic, les identifiants restent enregistrés', q("SELECT COUNT(*) FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "'") === '1');
+    } else {
+      console.log('SAUTE  Extranets, « Effacer les identifiants » armé : le domaine ne dirige pas tous les extranets vers 127.0.0.1 ('
+        + nonLocales.join(', ') + ') ; aucun compte d\'essai n\'est créé');
+    }
+    if (compteEssai) {
+      exec("DELETE FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "' AND identifiant = '" + MARQUE + "-EXTRANET'");
+      compteEssai = false;
+    }
 
     /* Ressources humaines : badges */
     if (employe) {
@@ -114,12 +154,15 @@ const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge),
     await p.waitForTimeout(1200);
     await verifier('Retour fournisseur, « Valider le retour »', '#btn_save', 6800);
 
-    ok('Bilan : rien n\'est écrit (badges, PIN, retours)', traces() === avant, JSON.stringify({ avant, apres: traces() }));
+    ok('Bilan : rien n\'est écrit (badges, PIN, retours, comptes d\'extranet)', traces() === avant, JSON.stringify({ avant, apres: traces() }));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);
   } finally {
     exec(`DELETE FROM t_rh_badge WHERE id = '${BADGE}'`);
+    if (compteEssai) {
+      exec("DELETE FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "' AND identifiant = '" + MARQUE + "-EXTRANET'");
+    }
     C.nettoyer();
     await b.close();
   }
