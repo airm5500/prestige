@@ -4,7 +4,6 @@ import dal.TFamille;
 import dal.TFamilleGrossiste;
 import dal.TGrossiste;
 import dal.TSuggestionOrder;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -23,9 +22,10 @@ import javax.persistence.PersistenceContext;
  * suggestion gardait le verrou exclusif de chaque fiche dont le declencheur changeait l'etat de commande, jusqu'a la
  * fin. Une caisse qui tenait le compteur de references attendait l'une de ces fiches pour inserer sa ligne de vente,
  * une autre caisse tenait sa fiche et attendait le compteur, et la suggestion attendait cette fiche : 11 interblocages
- * en 7 minutes. Chaque methode ouvre ici sa propre transaction (REQUIRES_NEW) : en-tetes, puis les lignes d'UN produit,
- * dans l'ordre croissant des produits. La suggestion ne tient ainsi jamais plus d'une fiche a la fois, et ne peut plus
- * fermer un cycle. Test : src/test/e2e/perf/interblocage-indicateur.sh, scenario 6.
+ * en 7 minutes. Ici, une transaction (REQUIRES_NEW) par produit, dans l'ordre croissant des produits : ses lignes, ses
+ * couples crees et, avec la premiere ligne validee d'un grossiste, l'en-tete de la suggestion (jamais d'en-tete sans
+ * ligne, meme apres un arret au milieu ; relecture Codex n° 2, point 5). La suggestion ne tient ainsi jamais plus d'une
+ * fiche a la fois, et ne peut plus fermer un cycle. Test : src/test/e2e/perf/interblocage-indicateur.sh, scenario 6.
  * <p>
  * Les lignes sont ecrites par les memes methodes que le reste de SuggestionImpl (couple produit-grossiste, prix).
  */
@@ -42,26 +42,24 @@ public class EcritureSuggestionLots {
      */
     public static final class Ligne {
         final String suggestionId;
+        /** en-tete deja cree par une ligne validee plus tot ; sinon il est cree ici, avec cette ligne */
+        final boolean enteteDejaCree;
+        final String statutEntete;
         final String familleId;
         final String grossisteId;
         final int quantite;
         final List<String> couplesActifs;
 
-        public Ligne(String suggestionId, String familleId, String grossisteId, int quantite,
-                List<String> couplesActifs) {
+        public Ligne(String suggestionId, boolean enteteDejaCree, String statutEntete, String familleId,
+                String grossisteId, int quantite, List<String> couplesActifs) {
             this.suggestionId = suggestionId;
+            this.enteteDejaCree = enteteDejaCree;
+            this.statutEntete = statutEntete;
             this.familleId = familleId;
             this.grossisteId = grossisteId;
             this.quantite = quantite;
             this.couplesActifs = couplesActifs;
         }
-    }
-
-    /** En-tete de suggestion valide tout de suite (les lignes, ecrites dans d'autres transactions, s'y rattachent). */
-    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
-    public String creerEntete(String grossisteId, String statut) {
-        TGrossiste grossiste = em.find(TGrossiste.class, grossisteId);
-        return SuggestionImpl.nouvelleEntete(em, grossiste, statut).getLgSUGGESTIONORDERID();
     }
 
     /**
@@ -71,9 +69,26 @@ public class EcritureSuggestionLots {
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public void ecrireLignesProduit(List<Ligne> lignes) {
         for (Ligne l : lignes) {
-            TSuggestionOrder suggestion = em.find(TSuggestionOrder.class, l.suggestionId);
-            TFamille famille = em.find(TFamille.class, l.familleId);
             TGrossiste grossiste = em.find(TGrossiste.class, l.grossisteId);
+            TSuggestionOrder suggestion = em.find(TSuggestionOrder.class, l.suggestionId);
+            if (l.enteteDejaCree) {
+                /*
+                 * relecture Codex n° 2, point 2 : suggestion close, commandee ou supprimee par un autre poste pendant
+                 * la generation : la ligne est refusee (produit signale « Erreur technique »). Verrou partage, le meme
+                 * que celui du declencheur d'insertion : une cloture attend la fin de ce produit.
+                 */
+                List<?> statut = em
+                        .createNativeQuery("SELECT str_STATUT FROM t_suggestion_order"
+                                + " WHERE lg_SUGGESTION_ORDER_ID = ? LOCK IN SHARE MODE")
+                        .setParameter(1, l.suggestionId).getResultList();
+                if (suggestion == null || statut.isEmpty() || !l.statutEntete.equals(statut.get(0))) {
+                    throw new IllegalStateException(
+                            "Suggestion " + l.suggestionId + " close ou retiree pendant sa generation");
+                }
+            } else if (suggestion == null) {
+                suggestion = SuggestionImpl.nouvelleEntete(em, l.suggestionId, grossiste, l.statutEntete);
+            }
+            TFamille famille = em.find(TFamille.class, l.familleId);
             Map<String, List<TFamilleGrossiste>> couples = null;
             if (l.couplesActifs != null) {
                 couples = Collections.singletonMap(l.familleId,
@@ -81,17 +96,6 @@ public class EcritureSuggestionLots {
                                 .filter(Objects::nonNull).collect(Collectors.toList()));
             }
             SuggestionImpl.initTSuggestionOrderDetail(em, suggestion, famille, grossiste, l.quantite, couples);
-        }
-    }
-
-    /** En-tetes restes sans ligne (toutes leurs lignes en erreur). */
-    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
-    public void retirerEntetes(Collection<String> suggestionIds) {
-        for (String id : suggestionIds) {
-            TSuggestionOrder suggestion = em.find(TSuggestionOrder.class, id);
-            if (suggestion != null) {
-                em.remove(suggestion);
-            }
         }
     }
 }

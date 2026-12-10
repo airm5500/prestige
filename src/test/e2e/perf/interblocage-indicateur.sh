@@ -208,15 +208,16 @@ cycleCompteur() {
   sql "$t2" >"$TMP/t2" 2>&1 & local p2=$!
   sql "$t1" >"$TMP/t1" 2>&1 & local p1=$!
   wait $p1 $p2 $p3
-  cat "$TMP/t1" "$TMP/t2" "$TMP/t3" | grep -c 'ERROR'
+  # erreurs, dont interblocages (1213) : un depassement de delai (1205) ne vaut pas temoin (relecture Codex n° 2, point 8)
+  echo "$(cat "$TMP/t1" "$TMP/t2" "$TMP/t3" | grep -c 'ERROR') $(cat "$TMP/t1" "$TMP/t2" "$TMP/t3" | grep -c 'ERROR 1213')"
 }
 for v in UNE_TRANSACTION PAR_PRODUIT; do
   preparer APRES
-  n=$(cycleCompteur "$v")
+  read -r n nInter <<<"$(cycleCompteur "$v")"
   lignes=$(sql "SELECT (SELECT COUNT(*) FROM t_suggestion_order_details) + (SELECT COUNT(*) FROM ligne_vente)")
   e=$(ecartsRegle)
-  echo "suggestion lourde x ligne de vente x cloture (compteur), $v : $n erreur(s), $lignes ligne(s) ecrite(s) sur 3, $e fiche(s) hors de la regle complete"
-  if [ "$v" = UNE_TRANSACTION ] && [ "$n" -eq 0 ]; then echo "   ! la suggestion en une transaction ne s'interbloque pas : essai inoperant"; echec=1; fi
+  echo "suggestion lourde x ligne de vente x cloture (compteur), $v : $n erreur(s) dont $nInter interblocage(s), $lignes ligne(s) ecrite(s) sur 3, $e fiche(s) hors de la regle complete"
+  if [ "$v" = UNE_TRANSACTION ] && [ "$nInter" -eq 0 ]; then echo "   ! la suggestion en une transaction ne s'interbloque pas : essai inoperant"; echec=1; fi
   if [ "$v" = PAR_PRODUIT ] && { [ "$n" -ne 0 ] || [ "$lignes" -ne 3 ] || [ "$e" -ne 0 ]; }; then echo "   ! cycle ou donnees fausses avec une transaction par produit"; echec=1; fi
 done
 [ $echec -eq 0 ] && echo OK || echo ECHEC

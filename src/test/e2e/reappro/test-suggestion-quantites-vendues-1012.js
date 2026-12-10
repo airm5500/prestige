@@ -26,7 +26,12 @@
  * suggestion doit rester coherente : ce seul produit manque (signale parmi les ignores), toutes les autres lignes sont
  * celles du premier cas (meme produit, grossiste, quantite), aucune ligne orpheline, aucun produit en double, aucune
  * suggestion vide ; ecran « Suggestions » : nombre de lignes, quantite et total d'achat de chaque suggestion = base.
- * Ancien code (une seule transaction) : la panne annule toute la suggestion (echec du test).
+ * Ancien code (une seule transaction) : la panne annule toute la suggestion (echec du test). La suggestion partielle
+ * est ensuite supprimee par l'ecran « Suggestions » (icone Supprimer, « Confirmer ? ») ; quatrieme cas, nouvelle
+ * generation : toutes les lignes du premier cas, chacune une seule fois.
+ * Cinquieme cas (relecture Codex n° 2, point 2) : la suggestion d'un grossiste est close (declencheur d'essai, comme un
+ * autre poste) juste apres l'ecriture d'un produit choisi au milieu ; les produits suivants de ce grossiste sont refuses
+ * (ignores annonces), ceux des autres grossistes ecrits. Ancien code : lignes ajoutees a une suggestion close.
  *
  * Base d'essai seulement (ecrit puis retire). Lancement :
  *   BASE=http://localhost:15090/prestige DB_TEST=laborex_audit E2E_BASE_LIBRE=1 node src/test/e2e/reappro/test-suggestion-quantites-vendues-1012.js
@@ -104,6 +109,16 @@ async function cas(p, nom, reappro, du, au, opts = {}) {
     const j = await r.json();
     return { total: st.getTotalCount(), data: (j.data || []).map((x) => [x.lgFAMILLEID, Number(x.intQUANTITY)]) };
   });
+  if (opts.cloture) {
+    q(`DELIMITER $$
+CREATE TRIGGER ${PANNE} AFTER INSERT ON t_suggestion_order_details FOR EACH ROW
+BEGIN
+  IF NEW.lg_FAMILLE_ID = '${opts.cloture}' THEN
+    UPDATE t_suggestion_order SET str_STATUT = 'cloturee' WHERE lg_SUGGESTION_ORDER_ID = NEW.lg_SUGGESTION_ORDER_ID;
+  END IF;
+END$$
+DELIMITER ;`);
+  }
   if (opts.panne) {
     q(`DELIMITER $$
 CREATE TRIGGER ${PANNE} BEFORE INSERT ON t_suggestion_order_details FOR EACH ROW
@@ -122,7 +137,7 @@ DELIMITER ;`);
   const annonce = Number((message.match(/produits suggérés\s*:\s*(\d+)/) || [])[1]);
   const ignoresAnnonces = Number((message.match(/ignorés\)\s*:\s*(\d+)/) || [0, 0])[1]);
   await p.evaluate(() => { Ext.MessageBox.hide(); });
-  if (opts.panne) { retirerPanne(); }
+  if (opts.panne || opts.cloture) { retirerPanne(); }
 
   const apres = photo();
   const nouvelles = [...apres.suggestions].filter((s) => !avant.suggestions.has(s));
@@ -143,7 +158,7 @@ DELIMITER ;`);
   ok(nom + ' : aucune suggestion creee sans ligne', nouvelles.every((s) => parSugg.has(s)), nouvelles.filter((s) => !parSugg.has(s)).join(','));
   const grossistes = [...parSugg.values()].map((v) => v[0][6]);
   ok(nom + ' : une suggestion « is_Process » par grossiste, ses lignes du meme grossiste',
-    new Set(grossistes).size === grossistes.length && ls.every((l) => l[7] === 'is_Process' && l[2] === l[6]), grossistes.length + ' grossiste(s)');
+    new Set(grossistes).size === grossistes.length && ls.every((l) => (l[7] === 'is_Process' || (opts.cloture && l[7] === 'cloturee' && l[2] === opts.grossisteClos)) && l[2] === l[6]), grossistes.length + ' grossiste(s)');
   const cles = ls.map((l) => l[1] + '|' + l[2]);
   ok(nom + ' : un produit une seule fois par grossiste', new Set(cles).size === cles.length);
   const modifiees = [...avant.lignesSugg].filter(([k, v]) => apres.lignesSugg.get(k) !== v);
@@ -183,15 +198,23 @@ DELIMITER ;`);
   }
   ok(nom + ' : etat de commande de chaque fiche touchee = regle complete', horsRegle.length === 0, horsRegle.slice(0, 5).map((r) => r.join(' ')).join(' ; '));
 
-  if (opts.panne) {
+  if (opts.reference) {
+    /* lignes attendues : celles du premier cas, moins le produit en panne ou les produits venus apres la cloture */
     const cle = (l) => l[1] + '|' + l[2] + '|' + l[3];
-    ok(nom + ' : produit en panne absent des lignes', !ls.some((l) => l[1] === opts.panne));
-    const attendu = opts.reference.filter((l) => l[1] !== opts.panne).map(cle).sort();
+    const retirees = opts.reference.filter((l) => (opts.panne && l[1] === opts.panne)
+      || (opts.cloture && l[2] === opts.grossisteClos && l[1] > opts.cloture));
+    const attendu = opts.reference.filter((l) => !retirees.includes(l)).map(cle).sort();
     const obtenu = ls.map(cle).sort();
-    ok(nom + ' : toutes les autres lignes ecrites, identiques au cas sans panne (produit, grossiste, quantite)',
+    ok(nom + ' : lignes ecrites = celles du premier cas' + (retirees.length ? ' moins ' + retirees.length + ' refusee(s)' : '') + ' (produit, grossiste, quantite), aucune en double',
       JSON.stringify(attendu) === JSON.stringify(obtenu), obtenu.length + ' / ' + attendu.length);
-    ok(nom + ' : produit en panne compte parmi les ignores annonces', ignoresAnnonces === opts.ignoresReference + opts.reference.filter((l) => l[1] === opts.panne).length,
-      ignoresAnnonces + ' / ' + opts.ignoresReference);
+    ok(nom + ' : lignes refusees comptees parmi les ignores annonces', ignoresAnnonces === opts.ignoresReference + retirees.length,
+      ignoresAnnonces + ' / ' + opts.ignoresReference + ' + ' + retirees.length);
+    if (opts.cloture) {
+      ok(nom + ' : la cloture a bien eu lieu au milieu (des lignes refusees, des lignes ecrites chez ce grossiste)',
+        retirees.length > 0 && ls.some((l) => l[2] === opts.grossisteClos), retirees.length);
+    }
+  }
+  if (opts.panne) {
     const orphelines = q(`SELECT COUNT(*) FROM t_suggestion_order_details d LEFT JOIN t_suggestion_order s ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID
       WHERE s.lg_SUGGESTION_ORDER_ID IS NULL`);
     ok(nom + ' : aucune ligne orpheline en base', orphelines === '0', orphelines);
@@ -214,6 +237,33 @@ DELIMITER ;`);
     ok(nom + ' : ecran Suggestions = base (lignes, quantite, total d\'achat) pour chaque suggestion creee',
       vus.length === nouvelles.length && ecarts.length === 0,
       vus.length + ' / ' + nouvelles.length + ' affichee(s) ; ecarts : ' + ecarts.slice(0, 3).map((e) => e.join(' ') + ' base ' + base.get(e[0]).join(' ')).join(' ; '));
+    /* suppression de la suggestion partielle par l'ecran : recherche de sa reference, icone Supprimer, « Confirmer ? » */
+    const refs = [];
+    for (const id of nouvelles) {
+      const ref = q(`SELECT str_REF FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id}'`);
+      refs.push(ref);
+      await vues.cliquer(p, 'i_sugg_manager #rechecher');
+      await p.keyboard.press('Control+A');
+      await p.keyboard.type(ref, { delay: 20 });
+      await vues.cliquer(p, 'i_sugg_manager button[text=rechercher]');
+      const ligne = p.locator('.x-grid-row').filter({ visible: true, hasText: ref }).first();
+      await ligne.waitFor({ timeout: 30000 });
+      await ligne.locator('img.x-action-col-icon[data-qtip^="Supprimer"]').first().click();
+      await p.locator('.prestige-confirmer-icone').click();
+      await vues.attendreMessage(p, 'Opération terminée', 60000);
+      await p.evaluate(() => { Ext.MessageBox.hide(); });
+    }
+    const restantes = q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
+    ok(nom + ' : suggestion partielle supprimee par l\'ecran Suggestions (plus aucune ligne en base)', restantes === '0', restantes);
+    /* traces de la suppression (journal, lignes retirees) : relues, puis retirees */
+    const ouRefs = `str_TYPELOG IN ('${refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%'`;
+    const journal = q(`SELECT COUNT(*) FROM t_event_log WHERE ${ouRefs}`);
+    const retireesBase = q(`SELECT COUNT(*) FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
+    ok(nom + ' : suppression tracee (une entree de journal par suggestion, une ligne retiree par ligne)',
+      journal === String(nouvelles.length) && retireesBase === String(ls.length), journal + ' / ' + nouvelles.length + ' ; ' + retireesBase + ' / ' + ls.length);
+    q(`DELETE FROM t_event_log WHERE ${ouRefs}`);
+    q(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
+    await vues.ouvrirEcran(p, opts.recap[0], opts.recap[1], 'articlevendurecapitulatif');
   }
 
   /* retrait : lignes (les declencheurs recalculent l'etat), suggestions, couples */
@@ -249,11 +299,23 @@ DELIMITER ;`);
     await p.evaluate(() => { Ext.getCmp('str_TYPE_TRANSACTION').setValue('ALL'); });
     const ref = await cas(p, 'quantites vendues', false, du, au);
     await cas(p, 'quantites de reappro', true, du, au);
-    /* produit en panne : au milieu de l'ordre d'ecriture, ecrit chez un seul grossiste dans le premier cas */
-    const uniques = [...new Set(ref.ls.map((l) => l[1]))].filter((x) => ref.ls.filter((l) => l[1] === x).length === 1).sort();
-    const panne = uniques[Math.floor(uniques.length / 2)];
-    console.log('   panne simulee sur le produit ' + panne + ' (' + uniques.length + ' produits candidats)');
-    await cas(p, 'panne au milieu', false, du, au, { panne, reference: ref.ls, ignoresReference: ref.ignoresAnnonces });
+    /* produit en panne : au milieu de l'ordre d'ecriture (un produit n'a qu'un grossiste sur ce chemin : son grossiste principal) */
+    const produits = [...new Set(ref.ls.map((l) => l[1]))].sort();
+    if (produits.length < 3) { throw new Error('jeu d\'essai trop maigre pour la panne au milieu : ' + produits.length + ' produit(s)'); }
+    const panne = produits[Math.floor(produits.length / 2)];
+    console.log('   panne simulee sur le produit ' + panne + ' (' + produits.length + ' produits)');
+    const recap = lib || ['', 'Récap articles vendus'];
+    const commun = { reference: ref.ls, ignoresReference: ref.ignoresAnnonces, recap };
+    await cas(p, 'panne au milieu', false, du, au, Object.assign({ panne }, commun));
+    await cas(p, 'nouvelle generation apres suppression de la partielle', false, du, au, commun);
+    /* cloture au milieu : produit au milieu des produits d'un grossiste qui en a au moins 3 */
+    const parG = new Map();
+    ref.ls.forEach((l) => parG.set(l[2], (parG.get(l[2]) || []).concat([l[1]])));
+    const [gClos, fs] = [...parG].sort((a, b) => b[1].length - a[1].length)[0];
+    if (fs.length < 3) { throw new Error('aucun grossiste d\'au moins 3 produits pour la cloture au milieu'); }
+    const clos = fs.sort()[Math.floor(fs.length / 2)];
+    console.log('   cloture simulee apres le produit ' + clos + ' (grossiste ' + gClos + ', ' + fs.length + ' produits)');
+    await cas(p, 'suggestion close pendant la generation', false, du, au, Object.assign({ cloture: clos, grossisteClos: gClos }, commun));
   } catch (e) {
     ok('deroulement sans erreur', false, e.message);
   } finally {

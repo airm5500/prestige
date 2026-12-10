@@ -154,9 +154,12 @@ class OrdreEcritureSuggestionTest {
                     }
                 }
             }
-            EcritureSuggestionLots.Ligne l = SuggestionImpl
-                    .ligneParIdentifiants(new SuggestionImpl.LigneAEcrire("S" + cas, famille, grossiste, qte, couples));
+            boolean dejaCree = r.nextBoolean();
+            EcritureSuggestionLots.Ligne l = SuggestionImpl.ligneParIdentifiants(
+                    new SuggestionImpl.LigneAEcrire("S" + cas, famille, grossiste, qte, couples), dejaCree);
             assertEquals("S" + cas, l.suggestionId, "cas " + cas);
+            assertEquals(dejaCree, l.enteteDejaCree, "cas " + cas);
+            assertEquals("is_Process", l.statutEntete, "cas " + cas);
             assertEquals(famille.getLgFAMILLEID(), l.familleId, "cas " + cas);
             assertEquals(grossiste.getLgGROSSISTEID(), l.grossisteId, "cas " + cas);
             assertEquals(qte, l.quantite, "cas " + cas);

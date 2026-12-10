@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -232,9 +233,13 @@ public class SuggestionImpl implements SuggestionService {
 
     /** En-tete de suggestion, dans le contexte de persistance donne (aussi celui d'EcritureSuggestionLots). */
     static TSuggestionOrder nouvelleEntete(EntityManager em, TGrossiste grossiste, String strSTATUT) {
+        return nouvelleEntete(em, UUID.randomUUID().toString(), grossiste, strSTATUT);
+    }
 
+    /** Meme en-tete, identifiant choisi par l'appelant (EcritureSuggestionLots : cree avec sa premiere ligne). */
+    static TSuggestionOrder nouvelleEntete(EntityManager em, String id, TGrossiste grossiste, String strSTATUT) {
         TSuggestionOrder suggestionOrder = new TSuggestionOrder();
-        suggestionOrder.setLgSUGGESTIONORDERID(UUID.randomUUID().toString());
+        suggestionOrder.setLgSUGGESTIONORDERID(id);
         suggestionOrder.setStrREF("REF_" + DateConverter.getShortId(7));
         suggestionOrder.setLgGROSSISTEID(grossiste);
         suggestionOrder.setStrSTATUT(strSTATUT);
@@ -855,15 +860,11 @@ public class SuggestionImpl implements SuggestionService {
             if (eligibles.isEmpty()) {
                 return;
             }
-            String suggestionId;
-            try {
-                suggestionId = ecritureLots.creerEntete(oGrossiste.getLgGROSSISTEID(), STATUT_IS_PROGRESS);
-            } catch (Exception e) {
-                LOG.log(Level.SEVERE, null, e);
-                eligibles.keySet().forEach(
-                        f -> ajouterProduitIgnore(detailIgnores, ignores, f.getLgFAMILLEID(), "Erreur technique"));
-                return;
-            }
+            /*
+             * en-tete cree avec la premiere ligne validee, dans sa transaction (EcritureSuggestionLots) : jamais
+             * d'en-tete sans ligne, meme apres un arret au milieu (relecture Codex n° 2, point 5)
+             */
+            String suggestionId = UUID.randomUUID().toString();
             eligibles.forEach(
                     (oFamille, qte) -> aEcrire.add(new LigneAEcrire(suggestionId, oFamille, oGrossiste, qte, couples)));
         });
@@ -875,8 +876,7 @@ public class SuggestionImpl implements SuggestionService {
          * (MvtProduitServiceImpl.verrouillerArticles) : interblocage. Toutes les lignes, tous grossistes confondus,
          * sont desormais ecrites dans l'ordre des identifiants de produit.
          */
-        Map<String, LongAdder> lignesParSuggestion = new LinkedHashMap<>();
-        aEcrire.forEach(l -> lignesParSuggestion.computeIfAbsent(l.suggestion, x -> new LongAdder()));
+        Set<String> entetesCreees = new HashSet<>();
         /*
          * Puis (10/12, essai de charge rejoue apres V8.4.8) : une transaction par produit (EcritureSuggestionLots),
          * pour ne jamais tenir plus d'une fiche a la fois ; un produit en erreur est annule seul et signale « Erreur
@@ -885,24 +885,16 @@ public class SuggestionImpl implements SuggestionService {
         for (List<LigneAEcrire> produit : parProduit(ordreEcriture(aEcrire))) {
             try {
                 ecritureLots.ecrireLignesProduit(
-                        produit.stream().map(SuggestionImpl::ligneParIdentifiants).collect(Collectors.toList()));
+                        produit.stream().map(l -> ligneParIdentifiants(l, entetesCreees.contains(l.suggestion)))
+                                .collect(Collectors.toList()));
                 produit.forEach(l -> {
                     count.increment();
-                    lignesParSuggestion.get(l.suggestion).increment();
+                    entetesCreees.add(l.suggestion);
                 });
             } catch (Exception e) {
                 LOG.log(Level.SEVERE, null, e);
                 produit.forEach(l -> ajouterProduitIgnore(detailIgnores, ignores, l.famille.getLgFAMILLEID(),
                         "Erreur technique"));
-            }
-        }
-        List<String> vides = lignesParSuggestion.entrySet().stream().filter(e -> e.getValue().intValue() == 0)
-                .map(Map.Entry::getKey).collect(Collectors.toList());
-        if (!vides.isEmpty()) {
-            try {
-                ecritureLots.retirerEntetes(vides);
-            } catch (Exception e) {
-                LOG.log(Level.SEVERE, null, e);
             }
         }
         return new JSONObject().put("success", true).put("count", count.intValue()).put("ignores", ignores.intValue())
@@ -913,7 +905,7 @@ public class SuggestionImpl implements SuggestionService {
      * Ligne de suggestion a ecrire (produit, grossiste, quantite), en attendant l'ecriture dans l'ordre des produits.
      */
     static final class LigneAEcrire {
-        /** identifiant de l'en-tete, deja valide (EcritureSuggestionLots.creerEntete) */
+        /** identifiant de l'en-tete (cree avec sa premiere ligne validee, par EcritureSuggestionLots) */
         final String suggestion;
         final TFamille famille;
         final TGrossiste grossiste;
@@ -947,13 +939,13 @@ public class SuggestionImpl implements SuggestionService {
     }
 
     /** Ligne par identifiants, couples actifs du produit chez le grossiste (null si la lecture groupee a echoue). */
-    static EcritureSuggestionLots.Ligne ligneParIdentifiants(LigneAEcrire l) {
+    static EcritureSuggestionLots.Ligne ligneParIdentifiants(LigneAEcrire l, boolean enteteDejaCree) {
         List<String> actifs = l.couples == null ? null
                 : l.couples.getOrDefault(l.famille.getLgFAMILLEID(), Collections.emptyList()).stream()
                         .filter(c -> STATUT_ENABLE.equals(c.getStrSTATUT()))
                         .map(TFamilleGrossiste::getLgFAMILLEGROSSISTEID).collect(Collectors.toList());
-        return new EcritureSuggestionLots.Ligne(l.suggestion, l.famille.getLgFAMILLEID(),
-                l.grossiste.getLgGROSSISTEID(), l.quantite, actifs);
+        return new EcritureSuggestionLots.Ligne(l.suggestion, enteteDejaCree, STATUT_IS_PROGRESS,
+                l.famille.getLgFAMILLEID(), l.grossiste.getLgGROSSISTEID(), l.quantite, actifs);
     }
 
     /**
