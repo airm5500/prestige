@@ -60,16 +60,17 @@ class MinuteursApresCoupureTest {
      * sources).
      */
     static final List<Class<?>> PLANIFICATEURS = Arrays.asList(filter.BlocageWatchdog.class, AbcReclassScheduler.class,
-            CampagneScheduler.class, JournalPurgeScheduler.class, MobileClientRefPurgeScheduler.class,
-            NotificationScheduler.class, PaysOfficineBootstrap.class, PharmaMlVidageScheduler.class,
-            PilotageAgregatScheduler.class, PointagePhotoPurgeScheduler.class, PoolReparation.class,
-            PrevisionCommandeScheduler.class, RafraichissementExtranetsScheduler.class, RappelHabitudeScheduler.class,
-            RappelRenouvellementScheduler.class, SauvegardeScheduler.class, StockDailyScheduler.class,
-            StockSnapshotBackfillScheduler.class, StockSnapshotPurgeScheduler.class, SupportCoherenceScheduler.class,
-            SupportDatabaseMonitor.class, SupportPoolMonitor.class, SupportPurgeScheduler.class,
-            SupportResourceMonitor.class, SupportWatchdog.class, ValorisationPdfScheduler.class,
-            VenteAttenteExpiration.class, MinuteurVeilleHorloge.class, MinuteurVeilleVentesSaisie.class,
-            MinuteurExpirationPaiementsMobile.class, MinuteurCalendrier.class, MinuteurSurveillanceJobs.class);
+            CampagneScheduler.class, InteractionsMayiteScheduler.class, JournalPurgeScheduler.class,
+            MobileClientRefPurgeScheduler.class, NotificationScheduler.class, PaysOfficineBootstrap.class,
+            PharmaMlVidageScheduler.class, PilotageAgregatScheduler.class, PointagePhotoPurgeScheduler.class,
+            PoolReparation.class, PrevisionCommandeScheduler.class, RafraichissementExtranetsScheduler.class,
+            RappelHabitudeScheduler.class, RappelRenouvellementScheduler.class, SauvegardeScheduler.class,
+            StockDailyScheduler.class, StockSnapshotBackfillScheduler.class, StockSnapshotPurgeScheduler.class,
+            SupportCoherenceScheduler.class, SupportDatabaseMonitor.class, SupportPoolMonitor.class,
+            SupportPurgeScheduler.class, SupportResourceMonitor.class, SupportWatchdog.class,
+            ValorisationPdfScheduler.class, VenteAttenteExpiration.class, MinuteurVeilleHorloge.class,
+            MinuteurVeilleVentesSaisie.class, MinuteurExpirationPaiementsMobile.class, MinuteurCalendrier.class,
+            MinuteurSurveillanceJobs.class);
 
     /**
      * Services qui ecrivent par leur EntityManager pendant le battement : plus de @Schedule chez eux (le conteneur leur

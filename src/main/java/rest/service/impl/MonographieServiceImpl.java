@@ -22,6 +22,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import rest.service.MonographieService;
 import util.monographie.FichePharmagora;
+import util.interactions.InteractionsLocales;
 import util.monographie.InteractionsProduits;
 
 /**
@@ -47,7 +48,7 @@ public class MonographieServiceImpl implements MonographieService {
             rub.put(new JSONObject().put("numero", e.getKey()).put("libelle", e.getValue()));
         }
         return new JSONObject().put("success", true).put("actif", actif())
-                .put("interactionsVente", actif() && "1".equals(parametre(INTERACTIONS_VENTE, "0")))
+                .put("interactionsVente", "1".equals(StringUtils.trim(parametre(INTERACTIONS_VENTE, "0"))))
                 .put("rubriques", rub);
     }
 
@@ -81,6 +82,14 @@ public class MonographieServiceImpl implements MonographieService {
 
     @Override
     public JSONObject interactions(List<String> familleIds) {
+        return interactions(familleIds, false);
+    }
+
+    /**
+     * {@code enBase} : fiches deja gardees en base seulement, sans jamais interroger le site ni ecrire dans le cache
+     * (ecran de vente, support du 08/12 : 2 400 demandes de plus de 5 s, le site ne repondant pas).
+     */
+    JSONObject interactions(List<String> familleIds, boolean enBase) {
         if (!actif()) {
             return refus("Les monographies sont coupées (paramètre " + ACTIF + ").");
         }
@@ -98,7 +107,10 @@ public class MonographieServiceImpl implements MonographieService {
             }
             String nom = (String) art[0];
             JSONObject fiche = null;
-            if (!indisponible) {
+            if (enBase) {
+                String produit = produitEnBase(id, StringUtils.trimToEmpty((String) art[1]));
+                fiche = produit == null ? null : ficheEnBase(produit, 3);
+            } else if (!indisponible) {
                 try {
                     String produit = produit(id, StringUtils.trimToEmpty((String) art[1]), false);
                     fiche = produit == null ? null : ficheProduit(produit, 3, false);
@@ -119,18 +131,153 @@ public class MonographieServiceImpl implements MonographieService {
     @Override
     @SuppressWarnings("unchecked")
     public JSONObject interactionsVente(String venteId) {
-        if (!actif() || !"1".equals(StringUtils.trim(parametre(INTERACTIONS_VENTE, "0")))) {
+        if (!"1".equals(StringUtils.trim(parametre(INTERACTIONS_VENTE, "0")))) {
             return new JSONObject().put("success", true).put("active", false);
         }
         List<String> ids = StringUtils.isBlank(venteId) ? List.of()
                 : em.createNativeQuery("SELECT d.lg_FAMILLE_ID FROM t_preenregistrement_detail d"
                         + " WHERE d.lg_PREENREGISTREMENT_ID = ?1 GROUP BY d.lg_FAMILLE_ID ORDER BY MIN(d.dt_CREATED)")
                         .setParameter(1, venteId).getResultList();
+        JSONObject r = new JSONObject().put("success", true).put("active", true).put("sansFiche", new JSONArray())
+                .put("indisponible", false);
         if (ids.size() < 2) {
-            return new JSONObject().put("success", true).put("active", true).put("alertes", new JSONArray())
-                    .put("sansFiche", new JSONArray()).put("indisponible", false);
+            return r.put("alertes", new JSONArray());
         }
-        return interactions(ids).put("active", true);
+        // contre-verification du 09/12 : plus de plafond (herite de l'appel au site), toutes les lignes comptent
+        return r.put("alertes", interactionsLocales(ids));
+    }
+
+    /**
+     * Decisions du 08/12 : la vente lit la seule table locale t_interaction (jamais le site, jamais d'ecriture).
+     * Articles -> DCI (t_famille_dci) -> substances et classes (t_interaction_classe) -> couples actifs. Trois requetes
+     * au plus, quel que soit le nombre de lignes.
+     */
+    @SuppressWarnings("unchecked")
+    JSONArray interactionsLocales(List<String> familleIds) {
+        String in = marques(familleIds.size());
+        javax.persistence.Query q = em.createNativeQuery(
+                "SELECT f.lg_FAMILLE_ID, f.str_NAME AS nom_article, d.str_NAME AS nom_dci FROM t_famille f"
+                        + " LEFT JOIN t_famille_dci fd ON fd.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+                        + " AND (fd.str_STATUT IS NULL OR fd.str_STATUT = 'enable')"
+                        + " LEFT JOIN t_dci d ON d.lg_DCI_ID = fd.lg_DCI_ID AND (d.str_STATUT IS NULL OR d.str_STATUT = 'enable')"
+                        + " WHERE f.lg_FAMILLE_ID IN (" + in + ")");
+        for (int i = 0; i < familleIds.size(); i++) {
+            q.setParameter(i + 1, familleIds.get(i));
+        }
+        Map<String, String> noms = new java.util.HashMap<>();
+        Map<String, List<String>> dcis = new java.util.HashMap<>();
+        for (Object[] l : (List<Object[]>) q.getResultList()) {
+            String id = String.valueOf(l[0]);
+            noms.put(id, l[1] == null ? "" : String.valueOf(l[1]));
+            List<String> d = dcis.computeIfAbsent(id, k -> new ArrayList<>());
+            if (l[2] != null && !String.valueOf(l[2]).isBlank()) {
+                d.add(String.valueOf(l[2]));
+            }
+        }
+        List<String> tous = new ArrayList<>();
+        dcis.values().forEach(tous::addAll);
+        java.util.Set<String> substances = InteractionsLocales.clesSubstances(tous);
+        if (substances.isEmpty()) {
+            return new JSONArray();
+        }
+        Map<String, List<String[]>> classes = new java.util.HashMap<>();
+        List<String> lc = new ArrayList<>(substances);
+        javax.persistence.Query qc = em.createNativeQuery(
+                "SELECT DISTINCT str_CLE_DCI, str_CLE_CLASSE, str_LIBELLE_CLASSE FROM t_interaction_classe"
+                        + " WHERE str_CLE_DCI IN (" + marques(lc.size()) + ") ORDER BY str_CLE_DCI, str_CLE_CLASSE");
+        for (int i = 0; i < lc.size(); i++) {
+            qc.setParameter(i + 1, lc.get(i));
+        }
+        java.util.Set<String> cles = new LinkedHashSet<>(substances);
+        for (Object[] l : (List<Object[]>) qc.getResultList()) {
+            List<String[]> c = classes.computeIfAbsent(String.valueOf(l[0]), k -> new ArrayList<>());
+            if (c.stream().noneMatch(x -> x[0].equals(String.valueOf(l[1])))) {
+                c.add(new String[] { String.valueOf(l[1]), String.valueOf(l[2]) });
+            }
+            cles.add(String.valueOf(l[1]));
+        }
+        List<InteractionsLocales.Produit> produits = new ArrayList<>();
+        for (String id : familleIds) {
+            if (!noms.containsKey(id)) {
+                continue;
+            }
+            InteractionsLocales.Produit p = new InteractionsLocales.Produit(id, noms.get(id));
+            InteractionsLocales.completer(p, dcis.get(id), classes);
+            produits.add(p);
+        }
+        List<String> lk = new ArrayList<>(cles);
+        String ink = marques(lk.size());
+        int n = lk.size();
+        javax.persistence.Query qi = em.createNativeQuery("SELECT lg_INTERACTION_ID, str_TYPE_A, str_CLE_A,"
+                + " str_LIBELLE_A, str_TYPE_B, str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_ANALYSE, str_CONSEIL,"
+                + " str_SOURCE, bool_A_RELIRE, bool_ACTIF FROM t_interaction"
+                + " WHERE (bool_ACTIF = 1 OR str_SOURCE <> 'MAYITE') AND str_CLE_A IN (" + ink + ") AND str_CLE_B IN ("
+                + marques(n, n) + ")");
+        for (int i = 0; i < n; i++) {
+            qi.setParameter(i + 1, lk.get(i));
+            qi.setParameter(n + i + 1, lk.get(i));
+        }
+        // decision du 09/12 : l'officine prime. Une ligne d'une autre source que Mayite (saisie, fichier, depart),
+        // active ou non, masque les lignes Mayite du meme couple.
+        List<Object[]> lues = (List<Object[]>) qi.getResultList();
+        java.util.Set<String> officine = new java.util.HashSet<>();
+        for (Object[] l : lues) {
+            if (!"MAYITE".equals(s(l[10]))) {
+                officine.add(paire(InteractionsLocales.typee(s(l[1]), s(l[2])),
+                        InteractionsLocales.typee(s(l[4]), s(l[5]))));
+            }
+        }
+        List<InteractionsLocales.Couple> couples = new ArrayList<>();
+        for (Object[] l : lues) {
+            if (!InteractionsLocales.vrai(l[12]) || ("MAYITE".equals(s(l[10])) && officine.contains(
+                    paire(InteractionsLocales.typee(s(l[1]), s(l[2])), InteractionsLocales.typee(s(l[4]), s(l[5])))))) {
+                continue;
+            }
+            couples.add(new InteractionsLocales.Couple(s(l[0]), s(l[1]), s(l[2]), s(l[3]), s(l[4]), s(l[5]), s(l[6]),
+                    l[7] == null ? 1 : ((Number) l[7]).intValue(), s(l[8]), s(l[9]), s(l[10]),
+                    InteractionsLocales.vrai(l[11])));
+        }
+        return InteractionsLocales.alertes(produits, couples);
+    }
+
+    private static String paire(String a, String b) {
+        return a.compareTo(b) <= 0 ? a + " " + b : b + " " + a;
+    }
+
+    private static String s(Object o) {
+        return o == null ? "" : String.valueOf(o);
+    }
+
+    private static String marques(int n) {
+        return marques(n, 0);
+    }
+
+    /** « ?k+1, ?k+2, ... » : n parametres numerotes a partir de k + 1. */
+    private static String marques(int n, int k) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 1; i <= n; i++) {
+            sb.append(i > 1 ? ", " : "").append('?').append(k + i);
+        }
+        return sb.toString();
+    }
+
+    /** Produit du site deja connu pour cet article (meme CIP), sans interroger le site. */
+    @SuppressWarnings("unchecked")
+    String produitEnBase(String familleId, String cip) {
+        List<Object[]> r = em.createNativeQuery(
+                "SELECT str_PRODUIT, str_STATUT, str_CIP FROM t_monographie_produit" + " WHERE lg_FAMILLE_ID = ?1")
+                .setParameter(1, familleId).getResultList();
+        return !r.isEmpty() && cip.equals(r.get(0)[2]) && TROUVE.equals(r.get(0)[1]) ? (String) r.get(0)[0] : null;
+    }
+
+    /** Fiche gardee en base pour cette rubrique, meme ancienne (aucune relecture du site), ou null. */
+    @SuppressWarnings("unchecked")
+    JSONObject ficheEnBase(String produit, int rubrique) {
+        List<Object> r = em
+                .createNativeQuery(
+                        "SELECT txt_CONTENU FROM t_monographie WHERE str_PRODUIT = ?1" + " AND int_RUBRIQUE = ?2")
+                .setParameter(1, produit).setParameter(2, rubrique).getResultList();
+        return r.isEmpty() || r.get(0) == null ? null : new JSONObject(String.valueOf(r.get(0)));
     }
 
     /* ------------------------------------------------------------------ produit du site */

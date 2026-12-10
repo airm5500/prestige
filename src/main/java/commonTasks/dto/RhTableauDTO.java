@@ -17,6 +17,15 @@ public class RhTableauDTO {
     private int minutesPresence;
     private int heuresSup;
     private int anomalies;
+    private int joursControles;
+    private Double tauxRetard;
+    private int retardMoyen;
+    private int rang;
+
+    /** Taux de retard affiche (PDF) : « 25,0 % », vide sans jour controle. */
+    public String getTauxTexte() {
+        return tauxRetard == null ? "" : String.valueOf(tauxRetard).replace('.', ',') + " %";
+    }
 
     public String getRetardTexte() {
         return RhPresenceDTO.duree(minutesRetard);
@@ -144,5 +153,37 @@ public class RhTableauDTO {
 
     public void setAnomalies(int anomalies) {
         this.anomalies = anomalies;
+    }
+
+    public int getJoursControles() {
+        return joursControles;
+    }
+
+    public void setJoursControles(int joursControles) {
+        this.joursControles = joursControles;
+    }
+
+    public Double getTauxRetard() {
+        return tauxRetard;
+    }
+
+    public void setTauxRetard(Double tauxRetard) {
+        this.tauxRetard = tauxRetard;
+    }
+
+    public int getRetardMoyen() {
+        return retardMoyen;
+    }
+
+    public void setRetardMoyen(int retardMoyen) {
+        this.retardMoyen = retardMoyen;
+    }
+
+    public int getRang() {
+        return rang;
+    }
+
+    public void setRang(int rang) {
+        this.rang = rang;
     }
 }

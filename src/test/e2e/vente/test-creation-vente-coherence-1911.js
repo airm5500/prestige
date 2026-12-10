@@ -31,7 +31,9 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const RACINE = path.join(__dirname, '..', '..', '..', 'main', 'webapp', 'general', 'app', 'controller');
 const FICHIERS = process.env.FICHIER ? [process.env.FICHIER] : [path.join(RACINE, 'VenteCtr.js'), path.join(RACINE, 'VenteEnDepotCtr.js')];
 const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente', 'finCreationVente', 'addVenteVno', 'addVenteAssuarnce',
-  'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout', 'focusProduitApresAjout', 'netVientDEtreDemande', 'messageAjoutRefuse', 'selectionnerTexteEnvoye'];
+  'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout', 'focusProduitApresAjout', 'netVientDEtreDemande', 'messageAjoutRefuse', 'selectionnerTexteEnvoye',
+  /* fusion du 10/12 : reponse perimee (support d'appaul du 08/12), vraies methodes de l'ecran */
+  'venteFermee', 'envoiVente', 'reponsePerimee'];
 const MODES = (process.env.MODES || 'actuel,simple,mieux').split(',');
 const SUITES = Number(process.env.SUITES || 3000);
 
@@ -57,6 +59,7 @@ const hasard = () => { graine = (graine * 1103515245 + 12345) % 2147483648; retu
 const entier = (n) => Math.floor(hasard() * n);
 
 function controleur(src, journal, mode) {
+  const VUE = { isDestroyed: false, destroyed: false };
   const Ext = {
     defer: (f, ms) => setTimeout(f, ms),
     Array: { from: (x) => (Array.isArray(x) ? x : x == null ? [] : [x]), filter: (l, f) => l.filter(f), map: (l, f) => l.map(f) },
@@ -68,7 +71,9 @@ function controleur(src, journal, mode) {
     JSON: { encode: (o) => JSON.stringify(o), decode: (s) => { try { return JSON.parse(s); } catch (e) { return null; } } },
     Ajax: { request: (o) => { journal.envois = (journal.envois || 0) + 1; journal.enVol.push(o); } },
     apply: (a, b) => Object.assign(a, b),
-    each: (l, f) => l.forEach(f)
+    each: (l, f) => l.forEach(f),
+    /* l'ecran de vente reste ouvert pendant toute la suite : une seule vue, toujours la meme */
+    ComponentQuery: { query: (q) => (q === 'doventemanager' ? [VUE] : []) }
   };
   const neutre = { setValue: () => {}, focus: () => {} };
   const me = {

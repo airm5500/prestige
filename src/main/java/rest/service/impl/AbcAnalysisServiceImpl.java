@@ -391,6 +391,8 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
                 .filter(d -> matchStock(d, stockFilter, stockMin, stockMax)).collect(Collectors.toList());
 
         JSONObject summary = buildSummary(filtered);
+        // plan du 08/12, point 6 : colonne « Si appliqué » (classe calculee vs enregistree) et son compteur
+        summary.put("siApplique", marquerSiApplique(filtered));
 
         // Filtre classe (n'impacte pas le resume A/B/C)
         List<AbcProduitDTO> rows = filtered;
@@ -424,6 +426,50 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
 
         return new JSONObject().put("success", true).put("total", total).put("data", new JSONArray(page)).put("summary",
                 summary);
+    }
+
+    /**
+     * Pose sur chaque ligne la classe enregistree sur la fiche et le sens du changement si la classification etait
+     * appliquee ; renvoie le compteur (monte / descend / maintien / nouveau) de l'ensemble.
+     */
+    private JSONObject marquerSiApplique(List<AbcProduitDTO> rows) {
+        long monte = 0, descend = 0, maintien = 0, nouveau = 0;
+        Map<String, String> enregistrees = classesEnregistrees();
+        for (AbcProduitDTO d : rows) {
+            String e = rest.service.dto.ClasseAbc.lettre(enregistrees.get(d.getProduitId()));
+            d.setClasseEnregistree(e);
+            String s = rest.service.impl.abc.EvolutionAbc.siApplique(e, d.getClasse());
+            d.setSiApplique(s);
+            if (rest.service.impl.abc.EvolutionAbc.MONTE.equals(s)) {
+                monte++;
+            } else if (rest.service.impl.abc.EvolutionAbc.DESCEND.equals(s)) {
+                descend++;
+            } else if (rest.service.impl.abc.EvolutionAbc.MAINTIEN.equals(s)) {
+                maintien++;
+            } else if (!rest.service.dto.ClasseAbc.lettre(d.getClasse()).isEmpty()) {
+                nouveau++;
+            }
+        }
+        return new JSONObject().put("monte", monte).put("descend", descend).put("maintien", maintien).put("nouveau",
+                nouveau);
+    }
+
+    /** Classe enregistree de chaque produit classe (une requete). En cas d'erreur : aucune (colonne vide). */
+    private Map<String, String> classesEnregistrees() {
+        Map<String, String> m = new HashMap<>();
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = em
+                    .createNativeQuery(
+                            "SELECT lg_FAMILLE_ID, lg_CLASSE_ABC_ID FROM t_famille WHERE lg_CLASSE_ABC_ID IS NOT NULL")
+                    .getResultList();
+            for (Object[] r : l) {
+                m.put(String.valueOf(r[0]), String.valueOf(r[1]));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Lecture des classes enregistrees impossible", e);
+        }
+        return m;
     }
 
     @Override
@@ -468,19 +514,22 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
             idsByClasse.computeIfAbsent(d.getClasse(), k -> new ArrayList<>()).add(d.getProduitId());
         }
 
-        Date now = new Date();
+        // plan du 08/12, point 6 : meme ecriture, precedee de l'historique des changements de classe
+        Date now = AbcReclassWriter.maintenant();
+        String userId = null;
+        try {
+            userId = sessionHelperService.getCurrentUser().getLgUSERID();
+        } catch (Exception e) {
+            userId = null;
+        }
         int count = 0;
         final int CHUNK = 500;
         for (Map.Entry<String, List<String>> e : idsByClasse.entrySet()) {
             String classeId = codeToId.get(e.getKey());
             List<String> ids = e.getValue();
             for (int i = 0; i < ids.size(); i += CHUNK) {
-                List<String> sub = ids.subList(i, Math.min(ids.size(), i + CHUNK));
-                int updated = em.createQuery(
-                        "UPDATE TFamille f SET f.lgCLASSEABCID = :cid, f.dtUPDATEDCLASSEABC = :now WHERE f.lgFAMILLEID IN :ids")
-                        .setParameter("cid", classeId).setParameter("now", now).setParameter("ids", sub)
-                        .executeUpdate();
-                count += updated;
+                List<String> sub = new ArrayList<>(ids.subList(i, Math.min(ids.size(), i + CHUNK)));
+                count += abcReclassWriter.applyChunkCourant(classeId, sub, now, userId);
             }
         }
         return count;
@@ -1220,7 +1269,7 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
         }
 
         // Application PAR PAQUET (commit independant via REQUIRES_NEW) -> libere les verrous au fur et a mesure
-        Date now = new Date();
+        Date now = AbcReclassWriter.maintenant();
         int applied = 0;
         boolean partial = false;
         final int CHUNK = 500;
@@ -1238,10 +1287,44 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
             }
         }
 
+        /*
+         * plan du 08/12, point 6 (valide le 08/12) : un produit classe sans vente sur la periode n'est pas dans le
+         * resultat de la procedure ; il passe en C (fleche rouge s'il etait au-dessus). Seulement apres une
+         * classification complete et non vide : une procedure en echec (liste vide) ne declasse jamais toute la
+         * pharmacie.
+         */
+        int sansVente = 0;
+        if (!partial && total > 0 && applied >= total && codeToId.get("C") != null) {
+            try {
+                Set<String> classes = new java.util.HashSet<>();
+                for (List<String> l : idsByClasse.values()) {
+                    classes.addAll(l);
+                }
+                @SuppressWarnings("unchecked")
+                List<Object> candidats = em.createNativeQuery("SELECT f.lg_FAMILLE_ID FROM t_famille f"
+                        + " WHERE f.str_STATUT = 'enable' AND f.lg_CLASSE_ABC_ID IS NOT NULL AND f.lg_CLASSE_ABC_ID <> ?1")
+                        .setParameter(1, codeToId.get("C")).getResultList();
+                List<String> ids = new ArrayList<>();
+                for (Object o : candidats) {
+                    String id = String.valueOf(o);
+                    if (!classes.contains(id)) {
+                        ids.add(id);
+                    }
+                }
+                for (int i = 0; i < ids.size(); i += CHUNK) {
+                    sansVente += abcReclassWriter.applyChunk(codeToId.get("C"),
+                            ids.subList(i, Math.min(ids.size(), i + CHUNK)), now);
+                }
+            } catch (Exception ex) {
+                partial = true;
+                LOG.log(Level.SEVERE, "Echec du passage en C des produits sans vente", ex);
+            }
+        }
+
         boolean complete = !partial && applied >= total;
         String statut = complete ? "OK" : "PARTIEL";
         String info = "date=" + today + ", total=" + total + ", appliques=" + applied + ", A=" + nbA + ", B=" + nbB
-                + ", C=" + nbC + ", statut=" + statut;
+                + ", C=" + nbC + ", sansVenteEnC=" + sansVente + ", statut=" + statut;
         writeParam("ABC_LAST_RECLASS_INFO", info);
         // On ne pose la date (= "fait ce mois") QUE si c'est complet -> sinon rattrapage au prochain passage
         if (complete) {
@@ -1250,7 +1333,8 @@ public class AbcAnalysisServiceImpl implements AbcAnalysisService {
         LOG.log(Level.INFO, "[ABC] Reclassification automatique: {0}", info);
 
         return new JSONObject().put("success", true).put("statut", statut).put("total", total).put("count", applied)
-                .put("A", nbA).put("B", nbB).put("C", nbC).put("dtStart", dtStart).put("dtEnd", dtEnd);
+                .put("A", nbA).put("B", nbB).put("C", nbC).put("sansVenteEnC", sansVente).put("dtStart", dtStart)
+                .put("dtEnd", dtEnd);
     }
 
     // ----------------------- Feuille de match -------------------------------

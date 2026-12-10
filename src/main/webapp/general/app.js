@@ -804,6 +804,7 @@ Ext.application({
         'testextjs.view.vente.JournalSaisieVente',
         'testextjs.view.caisseManager.TicketsMonnaie',
         'testextjs.view.serviceclient.ContreIndications',
+        'testextjs.view.serviceclient.InteractionsMedicaments',
         'testextjs.view.terminaux.SynchroTerminaux',
         'testextjs.view.vente.kit.KitsManager',
         'testextjs.view.receptionmobile.PeremptionsCourtes',
@@ -1809,6 +1810,17 @@ Ext.define('Prestige.override.GrilleLigneActive', {
                     + 'Paramètres : ' + (lignes.length ? lignes.join(', ') : 'aucun');
         }
         window.prestigeRequeteSansReponse = prestigeRequeteSansReponse;
+
+        /* Support d'appaul du 08/12 : motif d'un refus du serveur (« Les émojis et symboles spéciaux ne sont pas
+           acceptés dans la saisie. »), a afficher dans l'ecran au lieu de laisser la liste muette. Null si la requete a
+           ete annulee ou n'a pas abouti (pas de statut). */
+        window.prestigeMotifRefus = function (response) {
+            if (!response || response.aborted || !response.status) {
+                return null;
+            }
+            var corps = Ext.JSON.decode(response.responseText || '', true) || {};
+            return corps.msg || corps.message || ('La recherche n\'a pas abouti (erreur ' + response.status + ').');
+        };
 
         Ext.Ajax.on('requestexception', function (conn, response, options) {
             try {

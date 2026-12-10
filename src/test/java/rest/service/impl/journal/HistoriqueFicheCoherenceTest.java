@@ -134,6 +134,35 @@ class HistoriqueFicheCoherenceTest {
         assertEquals("", a.getJSONObject(1).getString("auteur"));
     }
 
+    /**
+     * Plan du 08/12, point 1 : une cloture d'inventaire figure dans l'historique (action « Inventaire »), avec sa
+     * description (numero, ecart) en plus du champ de stock theorique → compte ; les exports l'ecrivent aussi.
+     */
+    @Test
+    void inventaireDansLHistorique() {
+        Date creeLe = new Date(1_800_000_000_000L);
+        Map<String, Integer> parCip = new HashMap<>();
+        parCip.put(CIP, 1);
+        String desc = JournalInventaire.description("42", "Rayon A", false, 10, 13);
+        JSONArray a = HistoriqueFiche.assembler(ID, creeLe, parCip, java.util.Arrays.asList(
+                new HistoriqueFiche.Ligne(new Date(creeLe.getTime() + 60_000), TypeLog.IVENTAIRE, desc,
+                        JournalInventaire.detail(false, 10, 13), ID, "YAO BRIGITTE"),
+                new HistoriqueFiche.Ligne(new Date(creeLe.getTime() + 30_000), TypeLog.MODIFICATION_FICHE_PRODUIT,
+                        "Modification de la fiche", "Prix de vente : avant 1 000 → après 1 200", ID, "YAO BRIGITTE")),
+                "");
+        assertEquals(3, a.length());
+        JSONObject o = a.getJSONObject(0);
+        assertEquals("Inventaire", o.getString("action"));
+        assertEquals(desc, o.getString("quoi"));
+        assertTrue(o.getBoolean("avecQuoi"), "la description s'affiche avec le champ");
+        assertEquals("Stock rayon", o.getJSONArray("champs").getJSONObject(0).getString("champ"));
+        assertEquals("10", o.getJSONArray("champs").getJSONObject(0).getString("avant"));
+        assertEquals("13", o.getJSONArray("champs").getJSONObject(0).getString("apres"));
+        assertTrue(!a.getJSONObject(1).getBoolean("avecQuoi"), "une modification garde ses seuls champs");
+        assertEquals(desc + " ; Stock rayon : 10 → 13", HistoriqueFicheExport.detail(o));
+        assertEquals("Prix de vente : 1 000 → 1 200", HistoriqueFicheExport.detail(a.getJSONObject(1)));
+    }
+
     @Test
     void cipEnregistre() {
         Random r = new Random(20261127L);

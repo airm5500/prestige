@@ -51,6 +51,9 @@ public class AuthenticationFilter implements ContainerRequestFilter, ContainerRe
             // Demande du 16/10 : connexion par le QR code du badge RH (meme limite d'essais que le mot de passe) - voir
             // rest.AccountResource#authBadge.
             "v1/user/auth-badge",
+            // Demande du 10/12 : changement du mot de passe provisoire avant l'ouverture de la session (verifie le
+            // mot de passe provisoire, meme limite d'essais) - voir rest.AccountResource#changerMotDePasseProvisoire.
+            "v1/user/auth-changer-mot-de-passe",
             // Lecture de la licence par les applications mobiles AVANT connexion (ecran de lancement : l'application
             // est-elle activee pour cette officine ?). Lecture seule, cle masquee sans session - voir
             // rest.LicenceRessource. L'enregistrement (v1/licence/save) reste derriere la connexion.

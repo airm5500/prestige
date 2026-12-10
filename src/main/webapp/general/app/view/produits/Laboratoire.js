@@ -98,6 +98,8 @@ Ext.define('testextjs.view.produits.Laboratoire', {
                         {
                             header: 'Libellé',
                             dataIndex: 'libelle',
+                            /* 10/12 : affiche en texte (un libelle saisi n'est jamais interprete en HTML) */
+                            renderer: Ext.util.Format.htmlEncode,
                             flex: 1,
                             sortable: false,
                             menuDisabled: true

@@ -49,6 +49,8 @@ public class AccountResource {
     private UserService userService;
     @EJB
     private rest.service.impl.ReceptionMobileService receptionMobile;
+    @EJB
+    private rest.service.impl.MotDePasseProvisoire motDePasseProvisoire;
 
     /**
      * Objet « droits » de la connexion. Demandes des applications mobiles (10) : creerInventaire ; demande 75 B :
@@ -90,6 +92,17 @@ public class AccountResource {
         if (request.getSession(false) != null) {
             request.changeSessionId();
         }
+        /*
+         * Demande du 10/12 (compte dici) : mot de passe provisoire, la session n'est pas ouverte tant qu'il n'est pas
+         * change (la page de connexion demande le nouveau mot de passe, sans fenetre).
+         */
+        if (motDePasseProvisoire.aChanger(login, managedUser == null ? null : managedUser.getPassword())) {
+            limite.succes(login, ip);
+            return Response.ok().entity(json.put("success", false).put("changerMotDePasse", true)
+                    .put("longueurMin", rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN)
+                    .put("message", "Mot de passe provisoire : choisissez votre nouveau mot de passe.").toString())
+                    .build();
+        }
         TUser tu = userService.connexion(managedUser, request);
         if (tu == null) {
             long bloque = limite.echec(login, ip);
@@ -102,6 +115,51 @@ public class AccountResource {
                         new Object[] { bloque, ip });
             }
             return Response.ok().entity(json.toString()).build();
+        }
+        limite.succes(login, ip);
+        return sessionOuverte(tu);
+    }
+
+    /**
+     * Demande du 10/12 (compte dici) : remplace le mot de passe provisoire puis ouvre la session avec le nouveau. Meme
+     * limite d'essais que la connexion ; aucun mot de passe n'est trace.
+     */
+    @POST
+    @Path("auth-changer-mot-de-passe")
+    public Response changerMotDePasseProvisoire(rest.service.dto.ChangementMotDePasseDTO demande) {
+        JSONObject json = new JSONObject();
+        String login = demande == null ? null : demande.getLogin();
+        String ip = request.getRemoteAddr();
+        rest.securite.LimiteConnexion limite = rest.securite.LimiteConnexion.instance();
+        long attente = limite.attenteSecondes(login, ip);
+        if (attente > 0) {
+            return Response.ok().entity(json.put("success", false).put("attente", attente)
+                    .put("message", rest.securite.LimiteConnexion.message(attente)).toString()).build();
+        }
+        String refus = demande == null ? "Identifiant ou mot de passe incorrect."
+                : motDePasseProvisoire.changer(login, demande.getPassword(), demande.getNouveau());
+        if (refus != null) {
+            if (!motDePasseProvisoire.aChanger(login, demande == null ? null : demande.getPassword())) {
+                // identifiants faux : compte comme un echec de connexion (le refus d'un nouveau mot de passe trop
+                // court n'en est pas un)
+                limite.echec(login, ip);
+            }
+            return Response.ok()
+                    .entity(json.put("success", false).put("changerMotDePasse", true).put("message", refus).toString())
+                    .build();
+        }
+        LOG.log(Level.INFO, "Mot de passe provisoire remplace pour le compte {0}", login);
+        if (request.getSession(false) != null) {
+            request.changeSessionId();
+        }
+        commonTasks.dto.ManagedUserVM nouveau = new commonTasks.dto.ManagedUserVM();
+        nouveau.setLogin(login);
+        nouveau.setPassword(demande.getNouveau());
+        TUser tu = userService.connexion(nouveau, request);
+        if (tu == null) {
+            return Response.ok().entity(
+                    json.put("success", false).put("message", "Identifiant ou mot de passe incorrect.").toString())
+                    .build();
         }
         limite.succes(login, ip);
         return sessionOuverte(tu);

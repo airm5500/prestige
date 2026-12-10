@@ -584,6 +584,10 @@ public class RhPointageServiceImpl implements RhPointageService {
             plan.put(p[0] + "|" + jour(p[1]),
                     new AnalysePresence.Prevu((String) p[2], heure(p[3]), heure(p[4]), (int) n(p[5])));
         }
+        /*
+         * plan du 08/12, point 3 : horaire habituel par jour de la semaine, reference quand le planning du jour manque
+         */
+        Map<String, java.util.NavigableMap<LocalDate, Map<java.time.DayOfWeek, AnalysePresence.Prevu>>> habituels = horairesHabituels();
         /* absences validees */
         Map<String, String> absences = new HashMap<>();
         for (Object[] a : (List<Object[]>) em
@@ -599,13 +603,29 @@ public class RhPointageServiceImpl implements RhPointageService {
         }
         /* pointages, rattaches a leur journee */
         Map<String, List<AnalysePresence.Pointage>> pts = new HashMap<>();
-        for (Object[] p : (List<Object[]>) em
+        /* plan du 08/12, point 3 : la veille du premier jour est lue pour savoir si une garde habituelle a commence */
+        List<Object[]> bruts = em
                 .createNativeQuery("SELECT employe_id, horodatage, sens FROM t_pointage"
                         + " WHERE horodatage >= ?1 AND horodatage < ?2")
-                .setParameter(1, Timestamp.valueOf(du.atStartOfDay()))
-                .setParameter(2, Timestamp.valueOf(au.plusDays(1).atTime(12, 0))).getResultList()) {
+                .setParameter(1, Timestamp.valueOf(du.minusDays(1).atStartOfDay()))
+                .setParameter(2, Timestamp.valueOf(au.plusDays(1).atTime(12, 0))).getResultList();
+        Map<String, List<AnalysePresence.Pointage>> parDate = new HashMap<>();
+        for (Object[] p : bruts) {
             LocalDateTime t = ((Timestamp) p[1]).toLocalDateTime();
-            LocalDate j = AnalysePresence.rattachement(t, plan.get(p[0] + "|" + t.toLocalDate().minusDays(1)));
+            parDate.computeIfAbsent(p[0] + "|" + t.toLocalDate(), k -> new ArrayList<>())
+                    .add(new AnalysePresence.Pointage(t, (String) p[2]));
+        }
+        for (Object[] p : bruts) {
+            LocalDateTime t = ((Timestamp) p[1]).toLocalDateTime();
+            LocalDate veille = t.toLocalDate().minusDays(1);
+            AnalysePresence.Prevu pv = plan.get(p[0] + "|" + veille);
+            if (pv == null) {
+                AnalysePresence.Prevu h = rest.service.impl.rh.ClassementRetards.habituelDu(habituels.get(p[0]),
+                        veille);
+                pv = rest.service.impl.rh.ClassementRetards.gardeCommencee(h, parDate.get(p[0] + "|" + veille)) ? h
+                        : null;
+            }
+            LocalDate j = AnalysePresence.rattachement(t, pv);
             if (j.isBefore(du) || j.isAfter(au)) {
                 continue;
             }
@@ -621,8 +641,11 @@ public class RhPointageServiceImpl implements RhPointageService {
                     continue;
                 }
                 String cle = e[0] + "|" + d;
-                AnalysePresence.Prevu prevu = plan.get(cle);
+                AnalysePresence.Prevu planifie = plan.get(cle);
                 List<AnalysePresence.Pointage> lp = pts.get(cle);
+                AnalysePresence.Prevu prevu = rest.service.impl.rh.ClassementRetards.reference(planifie,
+                        rest.service.impl.rh.ClassementRetards.habituelDu(habituels.get(e[0]), d), lp != null);
+                boolean habituel = planifie == null && prevu != null;
                 String absence = absences.get(cle);
                 if (prevu == null && lp == null && absence == null) {
                     continue;
@@ -634,8 +657,10 @@ public class RhPointageServiceImpl implements RhPointageService {
                 x.setMatricule((String) e[1]);
                 x.setEmploye(t(e[2]).trim());
                 x.setJour(d.toString());
-                x.setPrevu(prevu == null ? "" : "REPOS".equals(prevu.type) ? "Repos"
-                        : ("GARDE".equals(prevu.type) ? "Garde " : "") + prevu.debut + "-" + prevu.fin);
+                x.setPrevu(prevu == null ? ""
+                        : "REPOS".equals(prevu.type) ? "Repos" : ("GARDE".equals(prevu.type) ? "Garde " : "")
+                                + prevu.debut + "-" + prevu.fin + (habituel ? " (habituel)" : ""));
+                x.setSourcePrevu(prevu == null ? "" : habituel ? "HABITUEL" : "PLANNING");
                 x.setEntree(j.entree == null ? "" : j.entree.format(HM));
                 x.setSortie(j.sortie == null ? "" : j.sortie.format(HM));
                 x.setMinutesPrevues(j.prevu);
@@ -682,6 +707,9 @@ public class RhPointageServiceImpl implements RhPointageService {
             if (an.contains("ABSENT")) {
                 x.setAbsencesNonJustifiees(x.getAbsencesNonJustifiees() + 1);
             }
+            if (p.getMinutesPrevues() > 0 && (p.getMinutesPresence() > 0 || StringUtils.isNotBlank(p.getEntree()))) {
+                x.setJoursControles(x.getJoursControles() + 1);
+            }
             if (p.getRetard() > 0) {
                 x.setRetards(x.getRetards() + 1);
                 x.setMinutesRetard(x.getMinutesRetard() + p.getRetard());
@@ -694,7 +722,29 @@ public class RhPointageServiceImpl implements RhPointageService {
             x.setHeuresSup(x.getHeuresSup() + p.getHeuresSup());
             x.setAnomalies(x.getAnomalies() + (int) an.stream().filter(a -> !"ABSENT".equals(a)).count());
         }
-        return new ArrayList<>(t.values());
+        List<RhTableauDTO> l = new ArrayList<>(t.values());
+        rest.service.impl.rh.ClassementRetards.classer(l);
+        return l;
+    }
+
+    /** Horaires habituels de tous les employes : employe -> date d'effet -> jour de la semaine -> horaire. */
+    @SuppressWarnings("unchecked")
+    private Map<String, java.util.NavigableMap<LocalDate, Map<java.time.DayOfWeek, AnalysePresence.Prevu>>> horairesHabituels() {
+        Map<String, java.util.NavigableMap<LocalDate, Map<java.time.DayOfWeek, AnalysePresence.Prevu>>> m = new HashMap<>();
+        for (Object[] h : (List<Object[]>) em
+                .createNativeQuery(
+                        "SELECT employe_id, depuis, jour_semaine, debut, fin, pause_minutes FROM t_horaire_habituel")
+                .getResultList()) {
+            Map<java.time.DayOfWeek, AnalysePresence.Prevu> v = m
+                    .computeIfAbsent((String) h[0], k -> new java.util.TreeMap<>()).computeIfAbsent(
+                            LocalDate.parse(jour(h[1])), k -> new java.util.EnumMap<>(java.time.DayOfWeek.class));
+            int j = (int) n(h[2]);
+            if (j >= 1 && j <= 7 && h[3] != null && h[4] != null) {
+                v.put(java.time.DayOfWeek.of(j),
+                        new AnalysePresence.Prevu("TRAVAIL", heure(h[3]), heure(h[4]), (int) n(h[5])));
+            }
+        }
+        return m;
     }
 
     /* ------------------------------------------------------------------ outils */

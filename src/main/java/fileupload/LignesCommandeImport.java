@@ -50,7 +50,8 @@ public class LignesCommandeImport {
 
     public String buildCommandeRef(LocalDate myDate) throws JSONException {
         DateTimeFormatter dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd");
-        TParameters oParameters = em.find(TParameters.class, "KEY_LAST_ORDER_COMMAND_NUMBER");
+        // demande du 09/12 : compteur verrouille jusqu'a la fin de la transaction (deux postes, deux numeros)
+        TParameters oParameters = util.CompteurCommande.verrouiller(em);
         TParameters orderNumberParam = em.find(TParameters.class, "KEY_SIZE_ORDER_NUMBER");
         String stringDate = DateUtil.convertToString(myDate, dateTimeFormatter);
         String jsondata = oParameters.getStrVALUE();
@@ -78,7 +79,8 @@ public class LignesCommandeImport {
         // KEY_SIZE_ORDER_NUMBER
         LocalDate now = LocalDate.now();
 
-        int mois = now.getMonthValue() + 1;
+        // demande du 09/12 : getMonthValue va deja de 1 a 12 ; + 1 donnait le mois suivant (9132026 le 09/12)
+        int mois = now.getMonthValue();
         int jour = now.getDayOfMonth();
         String moisTostring = "";
 
@@ -111,6 +113,14 @@ public class LignesCommandeImport {
     }
 
     public TOrder createOrder(TGrossiste grossiste, TUser user) {
+        return createOrder(grossiste, user, true);
+    }
+
+    /**
+     * @param numeroter
+     *            faux : pas de numero ni d'ecriture du compteur ici (import de fichier, numero tire a la validation)
+     */
+    public TOrder createOrder(TGrossiste grossiste, TUser user, boolean numeroter) {
         TOrder order = new TOrder();
         order.setLgORDERID(RandomStringUtils.randomAlphanumeric(20));
         order.setLgUSERID(user);
@@ -118,7 +128,9 @@ public class LignesCommandeImport {
 
             if (grossiste != null) {
                 order.setLgGROSSISTEID(grossiste);
-                order.setStrREFORDER(this.buildCommandeRef(LocalDate.now()));
+                if (numeroter) {
+                    order.setStrREFORDER(this.buildCommandeRef(LocalDate.now()));
+                }
             }
         } catch (Exception e) {
             LOG.log(Level.INFO, null, e);

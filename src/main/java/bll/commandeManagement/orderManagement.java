@@ -609,7 +609,16 @@ public class orderManagement extends bllBase {
     // creation de commande
     public TOrder createOrder(String lgGROSSISTE_ID, String str_STATUT) {
         TOrder OTOrder = null;
+        /*
+         * demande du 09/12 : le numero est tire sous verrou du compteur (CompteurCommande) ; numero et commande sont
+         * donc ecrits dans une meme transaction, ouverte ici si l'appelant n'en a pas deja une
+         */
+        javax.persistence.EntityTransaction transaction = this.getOdataManager().getEm().getTransaction();
+        boolean propre = !transaction.isActive();
         try {
+            if (propre) {
+                transaction.begin();
+            }
 
             OTOrder = new TOrder();
 
@@ -629,11 +638,18 @@ public class orderManagement extends bllBase {
             OTOrder.setStrSTATUT(str_STATUT);
             OTOrder.setDtCREATED(new Date());
             OTOrder.setDtUPDATED(new Date());
-            this.persiste(OTOrder);
+            this.getOdataManager().getEm().persist(OTOrder);
+            if (propre) {
+                transaction.commit();
+            }
+            this.setMessage(commonparameter.PROCESS_SUCCESS);
             this.buildSuccesTraceMessage(this.getOTranslate().getValue("SUCCES"));
 
         } catch (Exception e) {
             e.printStackTrace();
+            if (propre && transaction.isActive()) {
+                transaction.rollback();
+            }
             this.buildErrorTraceMessage("Echec de création de la commande");
         }
         return OTOrder;
@@ -1000,11 +1016,10 @@ public class orderManagement extends bllBase {
     // fin liste des commandes d'un produit sur une periode
 
     public String buildCommandeRef(Date ODate) throws JSONException {
-        TParameters OTParameters = this.getOdataManager().getEm().find(TParameters.class,
-                "KEY_LAST_ORDER_COMMAND_NUMBER");
+        // demande du 09/12 : compteur verrouille jusqu'a la fin de la transaction (deux postes, deux numeros)
+        TParameters OTParameters = util.CompteurCommande.verrouillerAncien(this.getOdataManager().getEm());
         TParameters OTParameters_KEY_SIZE_ORDER_NUMBER = this.getOdataManager().getEm().find(TParameters.class,
                 "KEY_SIZE_ORDER_NUMBER");
-        this.refresh(OTParameters);
 
         String jsondata = OTParameters.getStrVALUE();
         int int_last_code = 0;

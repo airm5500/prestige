@@ -550,6 +550,32 @@ public class RhRessource {
                 p[1].toString()));
     }
 
+    /** Plan du 08/12, point 3 : rapport d'un employe, jour par jour, sur la periode (lecture seule). */
+    @GET
+    @Path("presences")
+    public Response presences(@QueryParam("du") String du, @QueryParam("au") String au,
+            @QueryParam("employeId") String employeId) {
+        Response r = controle();
+        if (r != null) {
+            return r;
+        }
+        if (employeId == null || employeId.trim().isEmpty()) {
+            return ok(new JSONObject().put("success", false).put("msg", "Choisissez un employé."));
+        }
+        LocalDate[] p = periode(du, au);
+        JSONArray a = new JSONArray();
+        pointages.presences(p[0], p[1], employeId).forEach(x -> a.put(new JSONObject(x)));
+        return ok(new JSONObject().put("success", true).put("data", a).put("du", p[0].toString()).put("au",
+                p[1].toString()));
+    }
+
+    /** Lignes du tableau dans l'ordre du classement des retards (plan du 08/12, point 3). */
+    private static java.util.List<commonTasks.dto.RhTableauDTO> classement(
+            java.util.List<commonTasks.dto.RhTableauDTO> l) {
+        l.sort(rest.service.impl.rh.ClassementRetards.ORDRE);
+        return l;
+    }
+
     private static LocalDate[] periode(String du, String au) {
         LocalDate a = date(au, LocalDate.now());
         LocalDate d = date(du, a.withDayOfMonth(1));
@@ -598,6 +624,7 @@ public class RhRessource {
         } else {
             data = new rest.report.excel.ClasseurExcel<commonTasks.dto.RhTableauDTO>("Tableau RH")
                     .titre("RESSOURCES HUMAINES - RETARDS, ABSENCES, HEURES SUPPLÉMENTAIRES").critere("Période", titre)
+                    .nombre("Rang (retards)", commonTasks.dto.RhTableauDTO::getRang)
                     .texte("Matricule", commonTasks.dto.RhTableauDTO::getMatricule)
                     .texte("Employé", commonTasks.dto.RhTableauDTO::getEmploye)
                     .nombre("Jours prévus", commonTasks.dto.RhTableauDTO::getJoursPrevus)
@@ -606,12 +633,15 @@ public class RhRessource {
                     .nombre("Absences non justifiées", commonTasks.dto.RhTableauDTO::getAbsencesNonJustifiees)
                     .nombre("Retards", commonTasks.dto.RhTableauDTO::getRetards)
                     .nombre("Minutes de retard", commonTasks.dto.RhTableauDTO::getMinutesRetard)
+                    .nombre("Jours contrôlés", commonTasks.dto.RhTableauDTO::getJoursControles)
+                    .texte("Taux de retard", commonTasks.dto.RhTableauDTO::getTauxTexte)
+                    .nombre("Retard moyen (min)", commonTasks.dto.RhTableauDTO::getRetardMoyen)
                     .nombre("Départs anticipés", commonTasks.dto.RhTableauDTO::getDepartsAnticipes)
                     .nombre("Heures prévues (min)", commonTasks.dto.RhTableauDTO::getMinutesPrevues)
                     .nombre("Présence (min)", commonTasks.dto.RhTableauDTO::getMinutesPresence)
                     .nombre("Heures sup. (min)", commonTasks.dto.RhTableauDTO::getHeuresSup)
                     .nombre("Anomalies", commonTasks.dto.RhTableauDTO::getAnomalies)
-                    .construire(pointages.tableau(p[0], p[1], employeId));
+                    .construire(classement(pointages.tableau(p[0], p[1], employeId)));
         }
         return Response.ok(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                 .header("content-disposition", "attachment; filename=" + (detail ? "presence" : "tableau_rh") + ".xlsx")
@@ -631,7 +661,8 @@ public class RhRessource {
         java.util.Map<String, Object> parametres = reportUtil.officineData(utilisateur());
         parametres.put("P_H_CLT_INFOS",
                 "RETARDS, ABSENCES ET HEURES SUPPLÉMENTAIRES — du " + p[0].format(FR) + " au " + p[1].format(FR));
-        String url = reportUtil.buildReport(parametres, "rh_tableau", pointages.tableau(p[0], p[1], employeId));
+        String url = reportUtil.buildReport(parametres, "rh_tableau",
+                classement(pointages.tableau(p[0], p[1], employeId)));
         java.io.File fichier = reportUtil.editionEcrite(url)
                 ? new java.io.File(reportUtil.getReportDirectory(url.substring(url.lastIndexOf('/') + 1))) : null;
         if (fichier == null || !fichier.exists()) {
@@ -642,6 +673,61 @@ public class RhRessource {
         }
         return Response.ok(fichier, "application/pdf").header("Content-Disposition", "inline; filename=tableau_rh.pdf")
                 .build();
+    }
+
+    /**
+     * Plan du 08/12, point 3 : rapport d'un employe sur la periode (synthese, rang parmi tous les employes, detail jour
+     * par jour), en PDF ouvert dans l'onglet.
+     */
+    @GET
+    @Path("rapport/pdf")
+    @Produces("application/pdf")
+    public Response rapportPdf(@QueryParam("du") String du, @QueryParam("au") String au,
+            @QueryParam("employeId") String employeId) {
+        if (controle() != null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        if (employeId == null || employeId.trim().isEmpty()) {
+            return Response.status(Response.Status.BAD_REQUEST).build();
+        }
+        LocalDate[] p = periode(du, au);
+        java.util.List<commonTasks.dto.RhTableauDTO> tous = pointages.tableau(p[0], p[1], null);
+        commonTasks.dto.RhTableauDTO x = tous.stream().filter(t -> employeId.equals(t.getEmployeId())).findFirst()
+                .orElse(null);
+        java.util.List<commonTasks.dto.RhPresenceDTO> jours = pointages.presences(p[0], p[1], employeId);
+        String nom = x != null ? x.getEmploye() + " (" + x.getMatricule() + ")"
+                : jours.isEmpty() ? "" : jours.get(0).getEmploye() + " (" + jours.get(0).getMatricule() + ")";
+        java.util.Map<String, Object> parametres = reportUtil.officineData(utilisateur());
+        parametres.put("P_H_CLT_INFOS",
+                "RAPPORT DE PRÉSENCE — " + nom + " — du " + p[0].format(FR) + " au " + p[1].format(FR));
+        parametres.put("P_RESUME", resume(x, tous.size()));
+        String url = reportUtil.buildReport(parametres, "rh_rapport_employe", jours);
+        java.io.File fichier = reportUtil.editionEcrite(url)
+                ? new java.io.File(reportUtil.getReportDirectory(url.substring(url.lastIndexOf('/') + 1))) : null;
+        if (fichier == null || !fichier.exists()) {
+            return Response.ok(
+                    "<html><head><meta charset=\"UTF-8\"></head><body style=\"font-family:Arial;padding:30px;\">"
+                            + "<h3 style=\"color:#C00000;\">L'édition n'a pas pu être générée.</h3></body></html>",
+                    "text/html;charset=UTF-8").build();
+        }
+        return Response.ok(fichier, "application/pdf")
+                .header("Content-Disposition", "inline; filename=rapport_employe.pdf").build();
+    }
+
+    /** Synthese du rapport d'un employe (meme chiffres que la ligne du tableau). */
+    static String resume(commonTasks.dto.RhTableauDTO x, int effectif) {
+        if (x == null) {
+            return "Aucune donnée de présence sur la période.";
+        }
+        return x.getJoursPresents() + " jour(s) présent(s) sur " + x.getJoursPrevus() + " prévu(s) · " + x.getRetards()
+                + " retard(s), " + (x.getMinutesRetard() > 0 ? x.getRetardTexte() : "0 h") + " · taux de retard "
+                + (x.getTauxRetard() == null ? "—" : x.getTauxTexte())
+                + (x.getRetardMoyen() > 0 ? " (" + x.getRetardMoyen() + " min en moyenne)" : "") + " · rang "
+                + x.getRang() + " sur " + effectif + "\nAbsences non justifiées : " + x.getAbsencesNonJustifiees()
+                + " · départs anticipés : " + x.getDepartsAnticipes() + " · présence "
+                + StringUtils.defaultIfEmpty(x.getPresenceTexte(), "0 h") + " pour "
+                + StringUtils.defaultIfEmpty(x.getPrevuTexte(), "0 h") + " prévues"
+                + (x.getHeuresSup() > 0 ? " · heures sup. " + x.getHeuresSupTexte() : "");
     }
 
     /* ---------------------------------------------------------------- L13 : telephones */

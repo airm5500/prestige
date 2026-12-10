@@ -429,6 +429,28 @@ Ext.define('testextjs.view.analyseArticle.AnalyseArticleManager', {
                             }),
                             valueField: 'lg_FAMILLE_ID', displayField: 'str_NAME', queryMode: 'remote',
                             queryParam: 'search_value', minChars: 2, typeAhead: false, forceSelection: true,
+                            /* support d'appaul du 08/12 : recherche refusee (emoji, symbole) : le motif s'affiche sur le
+                               champ, la liste est videe ; il s'efface a la recherche suivante reussie */
+                            listeners: {
+                                afterrender: function (champ) {
+                                    const st = champ.getStore();
+                                    st.getProxy().on('exception', function (proxy, response) {
+                                        const motif = window.prestigeMotifRefus ? window.prestigeMotifRefus(response) : null;
+                                        if (motif && !champ.isDestroyed) {
+                                            st.removeAll();
+                                            champ.collapse();
+                                            champ.markInvalid(Ext.String.htmlEncode(motif));
+                                            champ.refusAffiche = true;
+                                        }
+                                    });
+                                    st.on('load', function (s, recs, reussi) {
+                                        if (reussi && champ.refusAffiche && !champ.isDestroyed) {
+                                            champ.refusAffiche = false;
+                                            champ.clearInvalid();
+                                        }
+                                    });
+                                }
+                            },
                             tpl: Ext.create('Ext.XTemplate', '<tpl for="."><div class="x-boundlist-item">'
                                     + '<b>{int_CIP}</b> {str_NAME}</div></tpl>')
                         }, {

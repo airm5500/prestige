@@ -1389,6 +1389,9 @@ body.x-body,
 
 /* Balance (retour des tests du 09/09) : les sorties de caisse en rouge dans le resume. */
 .ventilation-balance .vb-kpi-rouge .vb-kpi-val { color: #a00000; }
+.ventilation-balance .vb-kpi-total { background: #e3ecf7; }
+.ventilation-balance .vb-kpi-total .vb-kpi-lib { color: #1e293b; font-weight: bold; }
+.ventilation-balance .vb-kpi-total .vb-kpi-val { color: #0d3c7a; font-weight: bold; }
 
 /* Gardes (retour des tests du 09/09) : le resume par classe, chaque ligne entiere aux couleurs de sa classe. */
 .resume-classe-a .x-grid-cell { color: #177a17; font-weight: bold; }
@@ -3151,6 +3154,10 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .mono-inter.g2 .mono-niveau { background: #f6e3a1; color: #5a4300; }
 /* Ecran de vente : interactions entre les lignes (KEY_INTERACTIONS_VENTE) */
 .inter-bandeau { background: #fff8ec; border: 1px solid #f0c98a; border-radius: 6px; padding: 6px 10px; font: 12px/1.5 Arial, sans-serif; color: #24323f; }
+/* interactions en local (09/12) : beaucoup d'alertes ne doivent pas chasser les lignes de la vente (1280x600) :
+   hauteur plafonnee, le reste defile dans le bandeau, titre toujours visible */
+.inter-bandeau { max-height: max(88px, 18vh); overflow-y: auto; }
+.inter-bandeau .inter-tete { position: sticky; top: -6px; background: #fff8ec; z-index: 1; }
 .inter-tete { font-weight: bold; color: #9a4a00; margin-bottom: 2px; }
 .inter-ligne { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 2px; margin: 2px 0; }
 .inter-ligne .mono-niveau { display: inline-block; border-radius: 10px; padding: 0 8px; margin-right: 8px; font-size: 11px; background: #e3e8ed; }
@@ -3186,6 +3193,11 @@ a.ordo-compteur:hover { border-color: #2E75B6; }
 .ci-gestion .ci-pastille.g2 { background: #d9661f; color: #fff; }
 .ci-gestion .ci-mode { font-weight: bold; color: #1e3a5f; }
 .ci-gestion .ci-mode.b { color: #8d1c2c; }
+.it-gestion .it-pastille { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 11px; background: #e3e8ed; color: #24323f; }
+.it-gestion .it-pastille.g4 { background: #b0263a; color: #fff; }
+.it-gestion .it-pastille.g3 { background: #d9661f; color: #fff; }
+.it-gestion .it-pastille.g2 { background: #f6e3a1; color: #5a4300; }
+.inter-ligne .inter-relire { display: inline-block; border-radius: 8px; padding: 0 6px; margin-right: 6px; font-size: 10px; background: #fff1c2; color: #6b4e00; }
 .ci-gestion .ci-apercu { margin: 6px 0 0 125px; font-size: 12px; color: #4a5866; }
 
 /* Retours du 08/10 : icones d'action et lignes moins « plates ».
@@ -3978,3 +3990,9 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .ss-fenetre .vc-pied .vc-bouton { padding: 8px 14px; white-space: nowrap; }
 .ss-fenetre .vc-bouton.ss-arme, .ss-fenetre .vc-bouton-second.ss-arme { background: #b45309; border-color: #b45309; color: #fff; }
 .x-btn.ss-ouvrir-alerte .x-btn-inner { color: #b45309 !important; font-weight: bold; }
+
+/* Demande du 10/12 (point 5) : part de chaque tiers payant sous « PART ASSURANCE » (panneau REGLEMENT) */
+.vente-detail-tp { padding-left: 4px; }
+.vente-detail-tp-ligne { display: flex; justify-content: space-between; gap: 8px; color: #1f3fa6; font-size: 12px; font-weight: bold; line-height: 18px; }
+.vente-detail-tp-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vente-detail-tp-val { white-space: nowrap; }

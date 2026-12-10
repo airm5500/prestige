@@ -121,6 +121,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     if (!successful) {
                         return;
                     }
+                    if (window.PrestigeAbc) {
+                        window.PrestigeAbc.charger(store, 'lg_FAMILLE_ID');
+                    }
 
                     var grid = Ext.getCmp('gridpanelSuggestionID');
                     Me_Window.getSuggestionAmount(orderIdRef);
@@ -608,6 +611,8 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
             testextjs.view.commandemanagement.analyse.FenetrePrevision.actualiser('SUGGESTION', orderIdRef);
         }
 
+        Me_Window.garderCurseurHorsGrille(Ext.getCmp('gridpanelSuggestionID'));
+
         Ext.getCmp('gridpanelSuggestionID').on('edit', function (editor, e) {
             const OGrid = Ext.getCmp('gridpanelSuggestionID');
             let datas;
@@ -657,6 +662,63 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
         var noms = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
         return noms[((currentMonth - indice) % 12 + 12) % 12];
     },
+    /**
+     * Support du 09/12 : a la fin d'une edition de cellule, ExtJS rend TOUJOURS le curseur a la grille
+     * (CellEditing.onEditComplete : view.focus differe). Quand l'utilisateur quitte la quantite en cliquant dans
+     * « Article » (ou tout autre champ hors de la grille), sa frappe partait donc dans la grille et etait perdue.
+     * Le curseur ne revient a la grille que s'il n'est pas deja dans un champ de saisie hors d'elle : Entree, Tab et
+     * Echap dans la quantite gardent leur comportement.
+     */
+    garderCurseurHorsGrille: function (grid) {
+        const plugin = grid && grid.getPlugin('cellplugin');
+        if (!plugin || plugin.prestigeCurseur) {
+            return;
+        }
+        plugin.prestigeCurseur = true;
+        const fin = plugin.onEditComplete;
+        let attente = null;
+        const vueGrille = grid.getView();
+        /* retour de Codex (point 13) : ExtJS annule son propre retour differe (cancelFocus) quand une autre cellule
+           passe en edition (Tab, Maj+Tab, clic de cellule a cellule) ; le notre doit l'etre aussi */
+        const annulerVue = vueGrille.cancelFocus;
+        vueGrille.cancelFocus = function () {
+            if (attente) {
+                clearTimeout(attente);
+                attente = null;
+            }
+            return annulerVue ? annulerVue.apply(this, arguments) : undefined;
+        };
+        plugin.onEditComplete = function () {
+            const vue = grid.getView();
+            const focusVue = vue.focus;
+            vue.focus = function (selectText) {
+                vue.focus = focusVue;
+                if (attente) {
+                    clearTimeout(attente);
+                }
+                attente = setTimeout(function () {
+                    attente = null;
+                    if (vue.isDestroyed) {
+                        return;
+                    }
+                    /* une cellule est de nouveau en edition, ou le curseur est deja dans un champ de saisie (de la
+                       grille ou d'ailleurs) : on ne le deplace pas */
+                    const actif = document.activeElement;
+                    const champ = actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName);
+                    if (!champ && !plugin.activeEditor) {
+                        focusVue.call(vue, selectText, false);
+                    }
+                }, 10);
+                return vue;
+            };
+            try {
+                return fin.apply(this, arguments);
+            } finally {
+                vue.focus = focusVue;
+            }
+        };
+    },
+
     focusCell: function(grid, rowIndex) {
         var store = grid.getStore();
         if (store.getCount() > 0 && rowIndex < store.getCount() && !grid.getPlugin('cellplugin').activeEditor) {
@@ -1512,7 +1574,9 @@ onRemoveClick: function (grid, rowIndex) {
         }
         var t = Me_Window.columnRenderer(v, m, r, ligne, col, store, vue);
         t = c ? t + ' <span class="classe-abc" data-classe-abc="' + Ext.String.htmlEncode(c)
-                + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>' : t;
+                + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>'
+                /* plan du 08/12, point 6 : evolution de la classe (signe seul, detail en info-bulle) */
+                + (window.PrestigeAbc ? ' ' + window.PrestigeAbc.marque(store, r.get('lg_FAMILLE_ID'), true) : '') : t;
         var badge = Me_Window.badgeReserve(r);
         /* nom long : il se coupe (« … »), le badge reste entier et visible au bout de la cellule */
         return badge ? '<div style="display:flex;align-items:center;min-width:0"><span style="overflow:hidden;text-overflow:ellipsis;'

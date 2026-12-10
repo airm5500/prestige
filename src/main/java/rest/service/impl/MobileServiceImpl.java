@@ -80,6 +80,14 @@ public class MobileServiceImpl implements MobileService {
         }
         rest.securite.LimiteConnexion.instance().succes(login, adresse);
         TUser u = l.get(0);
+        /*
+         * retour Codex du 10/12 : un mot de passe provisoire (b_CHANGE_PASSWORD) se change d'abord sur la page de
+         * connexion d'un poste ; le telephone ne recoit ni jeton ni enregistrement d'appareil avant
+         */
+        if (Boolean.TRUE.equals(u.getBCHANGEPASSWORD())) {
+            return refus(
+                    "Mot de passe provisoire : changez-le d'abord sur un poste de l'officine, puis reconnectez le téléphone.");
+        }
         String terminal = enregistrerAppareil(u, app, nomAppareil, adresse);
         if (REVOQUE.equals(premier("SELECT statut FROM t_mobile_terminal WHERE id = ?1", terminal))) {
             return refus("Ce téléphone a été retiré par l'officine. Demandez au responsable de le réactiver.");
@@ -134,17 +142,53 @@ public class MobileServiceImpl implements MobileService {
         String nom = StringUtils.left(StringUtils.trimToNull(nomAppareil), 80);
         String terminal = premier("SELECT id FROM t_mobile_terminal WHERE lg_USER_ID = ?1 AND appareil = ?2",
                 u.getLgUSERID(), app);
+        /*
+         * Plan du 08/12, point 3 (retour du 09/12) : c'est l'appareil qui est autorise. Un terminal commun deja
+         * autorise (ex. Sunmi P3) ne redemande pas d'autorisation quand une autre personne s'y connecte ; un appareil
+         * retire l'est pour tous.
+         */
+        String herite = statutHerite(statutsAppareil(app));
+        String autorisePar = ACTIF.equals(herite)
+                ? premier("SELECT autorise_par FROM t_mobile_terminal WHERE appareil = ?1"
+                        + " AND statut = 'ACTIF' ORDER BY autorise_le DESC", app)
+                : null;
         if (terminal == null) {
             terminal = UUID.randomUUID().toString();
-            executer(
-                    "INSERT INTO t_mobile_terminal (id, lg_USER_ID, appareil, nom, statut, created_at,"
-                            + " derniere_activite, derniere_adresse) VALUES (?1, ?2, ?3, ?4, ?5, NOW(), NOW(), ?6)",
-                    terminal, u.getLgUSERID(), app, nom, EN_ATTENTE, StringUtils.left(adresse, 60));
+            executer("INSERT INTO t_mobile_terminal (id, lg_USER_ID, appareil, nom, statut, created_at,"
+                    + " derniere_activite, derniere_adresse, autorise_par, autorise_le) VALUES (?1, ?2, ?3, ?4, ?5,"
+                    + " NOW(), NOW(), ?6, ?7, ?8)", terminal, u.getLgUSERID(), app, nom, herite,
+                    StringUtils.left(adresse, 60), autorisePar,
+                    ACTIF.equals(herite) ? new java.sql.Timestamp(System.currentTimeMillis()) : null);
         } else {
             executer("UPDATE t_mobile_terminal SET derniere_activite = NOW(), derniere_adresse = ?2,"
                     + " nom = COALESCE(?3, nom) WHERE id = ?1", terminal, StringUtils.left(adresse, 60), nom);
+            if (ACTIF.equals(herite)) {
+                /* compte en attente sur un appareil autorise par ailleurs : autorise lui aussi */
+                executer("UPDATE t_mobile_terminal SET statut = 'ACTIF', autorise_par = ?2, autorise_le = NOW()"
+                        + " WHERE id = ?1 AND statut = 'EN_ATTENTE'", terminal, autorisePar);
+            }
         }
         return terminal;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> statutsAppareil(String appareil) {
+        return em.createNativeQuery("SELECT statut FROM t_mobile_terminal WHERE appareil = ?1")
+                .setParameter(1, appareil).getResultList();
+    }
+
+    /**
+     * Statut d'un compte sur un appareil, d'apres les autres comptes de ce meme appareil : autorise si l'appareil l'est
+     * deja pour un compte ; retire s'il a ete retire (et autorise pour aucun) ; sinon en attente.
+     */
+    static String statutHerite(List<String> statutsAppareil) {
+        if (statutsAppareil == null) {
+            return EN_ATTENTE;
+        }
+        if (statutsAppareil.contains(ACTIF)) {
+            return ACTIF;
+        }
+        return statutsAppareil.contains(REVOQUE) ? REVOQUE : EN_ATTENTE;
     }
 
     /** État de l'appareil pour l'application : enregistré, statut, autorisé à pointer, message à afficher. */
@@ -411,15 +455,26 @@ public class MobileServiceImpl implements MobileService {
     @Override
     public JSONObject changerTerminal(String id, boolean actif, TUser operateur) {
         String avant = premier("SELECT statut FROM t_mobile_terminal WHERE id = ?1", id);
+        String appareil = premier("SELECT appareil FROM t_mobile_terminal WHERE id = ?1", id);
+        if (appareil == null) {
+            return refus("Téléphone introuvable.");
+        }
         String op = operateur == null ? null : operateur.getLgUSERID();
+        /*
+         * plan du 08/12, point 3 (retour du 09/12) : autoriser ou retirer vaut pour l'appareil, tous comptes confondus
+         */
         int n = actif
-                ? executer("UPDATE t_mobile_terminal SET statut = 'ACTIF', revoque_par = NULL, revoque_le = NULL,"
-                        + " autorise_par = ?2, autorise_le = NOW() WHERE id = ?1", id, op)
+                ? executer(
+                        "UPDATE t_mobile_terminal SET statut = 'ACTIF', revoque_par = NULL, revoque_le = NULL,"
+                                + " autorise_par = ?2, autorise_le = NOW() WHERE appareil = ?1 AND statut <> 'ACTIF'",
+                        appareil, op)
                 : executer("UPDATE t_mobile_terminal SET statut = 'REVOQUE', revoque_par = ?2, revoque_le = NOW()"
-                        + " WHERE id = ?1", id, op);
-        return n == 0 ? refus("Téléphone introuvable.")
-                : ok().put("message", !actif ? "Téléphone retiré : il est déconnecté."
-                        : EN_ATTENTE.equals(avant) ? "Téléphone autorisé : il peut pointer." : "Téléphone réactivé.");
+                        + " WHERE appareil = ?1 AND statut <> 'REVOQUE'", appareil, op);
+        String comptes = n > 1 ? " (" + n + " comptes sur cet appareil)" : "";
+        return ok().put("comptes", n).put("message",
+                !actif ? "Téléphone retiré : il est déconnecté" + comptes + "."
+                        : EN_ATTENTE.equals(avant) ? "Téléphone autorisé : il peut pointer" + comptes + "."
+                                : "Téléphone réactivé" + comptes + ".");
     }
 
     @Override

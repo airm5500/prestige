@@ -1009,6 +1009,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'ticketsmonnaie',
     // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
     'contreindications',
+    // interactions en local (08/12/2026) : menu « Interactions » (SERVICE CLIENT, couples lus a la vente)
+    'interactionsmedicaments',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
     'kitsmanager',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
@@ -1083,6 +1085,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'ticketsmonnaie',
     // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
     'contreindications',
+    // interactions en local (08/12/2026) : menu « Interactions » (SERVICE CLIENT, couples lus a la vente)
+    'interactionsmedicaments',
     // menu « Synchronisations des terminaux » (MENU PHARMACIEN, 05/12/2026)
     'synchroterminaux',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
@@ -3956,3 +3960,96 @@ window.PrestigeArticleSemblable = (function () {
     }
     return {brancher: brancher};
 })();
+
+/*
+ * Plan du 08/12, point 6 : badge d'evolution de la classe ABC (fiche article, suggestion, commande, ecran ABC).
+ * Fleche verte = montee, fleche rouge = descente, tiret noir gras = maintien ; rien au depart (aucun changement connu).
+ * Les grilles demandent l'evolution de leur page en un seul appel apres chaque chargement ; la reponse remplit les
+ * emplacements deja dessines (aucun rafraichissement de la grille : une saisie en cours n'est pas interrompue).
+ */
+window.PrestigeAbc = (function () {
+    var STYLE = {
+        monte: {signe: '\u2191', couleur: '#177a17'},
+        descend: {signe: '\u2193', couleur: '#c62828'},
+        maintien: {signe: '\u2014', couleur: '#000000'}
+    };
+    var URL = '../api/v1/articles/abc/evolutions';
+    var enc = function (v) { return Ext.String.htmlEncode(v === undefined || v === null ? '' : String(v)); };
+
+    /* evo : {sens, texte, infobulle} ; court : signe seul (grilles), sinon signe + texte (fiche, colonne Evolution) */
+    function badge(evo, court) {
+        var s = evo && STYLE[evo.sens];
+        if (!s) {
+            return '';
+        }
+        return '<span class="abc-evo abc-evo-' + evo.sens + '" data-abc-sens="' + evo.sens + '" data-qtip="'
+                + enc(enc(evo.infobulle || evo.texte)) + '" style="color:' + s.couleur + ';font-weight:bold;white-space:nowrap">'
+                + '<span class="abc-evo-signe">' + s.signe + '</span>'
+                + (court ? '' : ' <span class="abc-evo-texte">' + enc(evo.texte) + '</span>') + '</span>';
+    }
+
+    /* badge connu, ou emplacement a remplir a l'arrivee de la reponse */
+    function marque(store, id, court) {
+        var m = store && store.abcEvolutions;
+        if (m && Object.prototype.hasOwnProperty.call(m, id)) {
+            return badge(m[id], court);
+        }
+        return id ? '<span class="abc-evo-place" data-abc-id="' + enc(id) + '"' + (court ? ' data-abc-court="1"' : '') + '></span>' : '';
+    }
+
+    function remplir() {
+        var places = document.querySelectorAll('.abc-evo-place');
+        for (var i = 0; i < places.length; i++) {
+            var p = places[i], id = p.getAttribute('data-abc-id'), evo = connues[id];
+            if (evo !== undefined) {
+                var t = document.createElement('span');
+                t.innerHTML = badge(evo, p.getAttribute('data-abc-court') === '1');
+                p.parentNode.replaceChild(t.firstChild || document.createTextNode(''), p);
+            }
+        }
+    }
+
+    var connues = {};
+
+    function demander(ids, rappel) {
+        if (!ids.length) {
+            if (rappel) { rappel({}); }
+            return;
+        }
+        Ext.Ajax.request({
+            url: URL, method: 'POST', jsonData: {ids: ids},
+            success: function (r) {
+                var o = Ext.JSON.decode(r.responseText, true), d = o && o.success ? o.data || {} : {};
+                for (var k = 0; k < ids.length; k++) {
+                    connues[ids[k]] = d[ids[k]] || null;
+                }
+                if (rappel) { rappel(d); }
+                remplir();
+            }
+        });
+    }
+
+    /* a l'evenement load d'un magasin : evolution des produits de la page (champ = identifiant produit) */
+    function charger(store, champ) {
+        var ids = [], vus = {};
+        /* un rechargement (apres « Appliquer aux fiches », page suivante...) redemande tout : rien de perime n'est dessine */
+        if (!store.abcOubliAuChargement) {
+            store.abcOubliAuChargement = true;
+            store.on('beforeload', function () {
+                store.abcEvolutions = {};
+            });
+        }
+        store.each(function (r) {
+            var id = r.get(champ);
+            if (id && !vus[id]) { vus[id] = true; ids.push(id); }
+        });
+        demander(ids, function (d) {
+            store.abcEvolutions = store.abcEvolutions || {};
+            for (var k = 0; k < ids.length; k++) {
+                store.abcEvolutions[ids[k]] = d[ids[k]] || null;
+            }
+        });
+    }
+
+    return {badge: badge, marque: marque, charger: charger, demander: demander};
+}());

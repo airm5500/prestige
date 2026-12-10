@@ -27,7 +27,7 @@ Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
     initComponent: function () {
         var me = this, hh = Ext.String.htmlEncode;
         me.title = 'Historique de la fiche ' + hh(me.cip || '') + ' ' + hh(me.libelle || '');
-        var store = Ext.create('Ext.data.Store', {fields: ['le', 'action', 'auteur', 'quoi', 'champs', 'fiche'], data: []});
+        var store = Ext.create('Ext.data.Store', {fields: ['le', 'action', 'auteur', 'quoi', 'champs', 'fiche', 'avecQuoi'], data: []});
         me.items = [{
                 xtype: 'gridpanel',
                 itemId: 'historiqueFiche',
@@ -53,10 +53,13 @@ Ext.define('testextjs.view.configmanagement.famille.HistoriqueFiche', {
                             if (!c.length) {
                                 return hh(v);
                             }
-                            return Ext.Array.map(c, function (x) {
-                                return '<div class="histo-champ"><b>' + hh(x.champ) + '</b> : ' + hh(x.avant)
-                                        + ' <span style="color:#1f5fa8">→</span> ' + hh(x.apres) + '</div>';
-                            }).join('');
+                            /* plan du 08/12, point 1 : les valeurs changees (avant ET apres) en gras, plus le libelle ;
+                             * un inventaire affiche aussi sa description (numero, ecart) */
+                            return (rec.get('avecQuoi') ? '<div class="histo-quoi">' + hh(v) + '</div>' : '')
+                                    + Ext.Array.map(c, function (x) {
+                                        return '<div class="histo-champ">' + hh(x.champ) + ' : <b class="histo-avant">' + hh(x.avant)
+                                                + '</b> <span style="color:#1f5fa8">→</span> <b class="histo-apres">' + hh(x.apres) + '</b></div>';
+                                    }).join('');
                         }},
                     {text: 'Fiche', dataIndex: 'fiche', width: 200, tdCls: 'histo-fiche', renderer: function (v, m) {
                             m.style = 'white-space:normal';

@@ -1559,6 +1559,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             } else {
                 page = datas.size() / counter;
+                imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
                         lstDataFinal.add(datas.get(i));
@@ -1756,6 +1757,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             } else {
                 page = datas.size() / counter;
+                imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
                         lstDataFinal.add(datas.get(i));
@@ -2296,6 +2298,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             } else {
                 page = datas.size() / counter;
+                imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
                         lstDataFinal.add(datas.get(i));
@@ -2476,6 +2479,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             } else {
                 page = datas.size() / counter;
+                imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
                         lstDataFinal.add(datas.get(i));
@@ -2856,6 +2860,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
             } else {
                 page = datas.size() / counter;
+                imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
                         lstDataFinal.add(datas.get(i));
@@ -2970,6 +2975,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
             } else {
                 page = datas.size() / counter;
+                imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
                         lstDataFinal.add(datas.get(i));
@@ -3105,6 +3111,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
             } else {
                 page = datas.size() / counter;
+                imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
                         lstDataFinal.add(datas.get(i));

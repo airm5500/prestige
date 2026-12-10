@@ -23,6 +23,7 @@ import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Response;
 import rest.query.repo.ProduitQueryRepo;
 import rest.repo.GammeProduitRepo;
+import rest.repo.ResultatEnregistrement;
 import toolkits.parameters.commonparameter;
 import util.Constant;
 
@@ -57,11 +58,12 @@ public class GammeProduitRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        gammeProduit = gammeProduitRepo.saveOrUpdate(gammeProduit);
-        if (gammeProduit != null) {
+        /* defaut du 09/12 : « succes » sans rien ecrire quand « id » manquait ; refus explique (vide, deja pris) */
+        ResultatEnregistrement r = gammeProduitRepo.enregistrer(gammeProduit);
+        if (r.isSucces()) {
             return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
         }
-        return Response.ok().entity(ResultFactory.getFailResult()).build();
+        return Response.ok().entity(ResultFactory.getFailResult(r.getMessage())).build();
     }
 
     @DELETE
@@ -72,10 +74,11 @@ public class GammeProduitRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        int result = gammeProduitRepo.deleteById(id);
-        if (result > 0) {
+        /* 09/12 : une ligne rattachee a des produits provoquait une erreur 500 ; refus explique desormais */
+        ResultatEnregistrement r = gammeProduitRepo.retirer(id);
+        if (r.isSucces()) {
             return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
         }
-        return Response.ok().entity(ResultFactory.getFailResult()).build();
+        return Response.ok().entity(ResultFactory.getFailResult(r.getMessage())).build();
     }
 }

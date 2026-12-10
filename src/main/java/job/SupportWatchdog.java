@@ -126,6 +126,9 @@ public class SupportWatchdog {
                     .resolve(nomTemoin(System.getProperty("com.sun.aas.instanceRoot")));
             LocalDateTime now = LocalDateTime.now();
             if (vieId < 0) {
+                // fusion du 10/12 : heure de demarrage notee a l'enregistrement unique de la session,
+                // pas a chaque essai pendant l'attente de la base (rattachement des hs_err)
+                applicationDemarree = now;
                 enregistrerSession();
             }
             Object[] precedente = precedenteEnCours();
@@ -328,6 +331,8 @@ public class SupportWatchdog {
 
     /** Derniere cause diagnostiquee au demarrage (null s'il n'y a pas eu d'arret brutal). */
     private volatile rest.service.impl.serveur.CauseArret.Diagnostic derniereCause;
+    /** Demarrage de l'application dans cette JVM (note dans le temoin, voir CauseArret.redeploiementRecent). */
+    private volatile LocalDateTime applicationDemarree;
 
     public rest.service.impl.serveur.CauseArret.Diagnostic getDerniereCause() {
         return derniereCause;
@@ -473,6 +478,48 @@ public class SupportWatchdog {
         return false;
     }
 
+    /**
+     * Un hs_err_pid*.log de l'un des dossiers est-il le rapport de la session tombee ?
+     * (CauseArret.rapportJvmDeLaSession)
+     */
+    static boolean rapportJvmDeLaSession(List<Path> dossiers, LocalDateTime dernierSigne) {
+        for (Path d : dossiers) {
+            if (d == null || !Files.isDirectory(d)) {
+                continue;
+            }
+            List<Path> rapports;
+            try (Stream<Path> flux = Files.list(d)) {
+                rapports = flux
+                        .filter(p -> p.getFileName().toString().startsWith("hs_err_pid")
+                                && p.getFileName().toString().endsWith(".log"))
+                        .collect(java.util.stream.Collectors.toList());
+            } catch (IOException e) {
+                LOG.log(Level.FINE, "recherche hs_err", e);
+                continue;
+            }
+            for (Path r : rapports) {
+                /* retour de Codex (point 15) : comparaison sur les instants, juste au passage a l'heure d'ete */
+                java.time.Instant modifie = java.time.Instant.ofEpochMilli(r.toFile().lastModified());
+                if (modifie.isBefore(dernierSigne.atZone(ZoneId.systemDefault()).toInstant().minusSeconds(300))) {
+                    continue;
+                }
+                String contenu = null;
+                try {
+                    if (Files.size(r) <= 8L * 1024 * 1024) {
+                        contenu = new String(Files.readAllBytes(r), java.nio.charset.StandardCharsets.ISO_8859_1);
+                    }
+                } catch (IOException e) {
+                    LOG.log(Level.FINE, "lecture hs_err", e);
+                }
+                if (rest.service.impl.serveur.CauseArret.rapportJvmDeLaSession(modifie, contenu, dernierSigne,
+                        ZoneId.systemDefault())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private rest.service.impl.serveur.CauseArret.Diagnostic diagnostiquer(BoiteNoire.Instantane dernier) {
         rest.service.impl.serveur.CauseArret.Indices x = new rest.service.impl.serveur.CauseArret.Indices();
         x.dernierSigne = dernier.horodatage;
@@ -483,6 +530,9 @@ public class SupportWatchdog {
         x.versionAvant = dernier.version;
         x.versionApres = util.VersionBuild.libelle();
         x.temoinSansVersion = temoinSansVersion;
+        // support d'appaul du 08/12 (point 4) : redeploiement a chaud juste avant l'arret = redemarrage de mise a jour
+        x.jvmDemarreeAvant = dernier.jvmDemarree;
+        x.applicationDemarreeAvant = dernier.applicationDemarree;
         x.extraitLog = journalSessionTombee(dernier.horodatage, x.redemarrage);
         dernierExtrait = x.extraitLog;
         List<Path> dossiers = new ArrayList<>();
@@ -490,7 +540,11 @@ public class SupportWatchdog {
         dossiers.add(dossierLogs() == null ? null : dossierLogs().getParent());
         dossiers.add(Paths.get(System.getProperty("user.dir", ".")));
         dossiers.add(storageBase == null ? null : storageBase.resolve("dumps"));
-        x.rapportJvm = fichierRecent(dossiers, "hs_err_pid", ".log", dernier.horodatage.minusMinutes(5));
+        /*
+         * support du 08/12 : le hs_err d'une relance ratee (ecrit par une JVM demarree apres la session) n'est plus
+         * rattache a la session tombee
+         */
+        x.rapportJvm = rapportJvmDeLaSession(dossiers, dernier.horodatage);
         x.vidageMemoire = fichierRecent(dossiers, "java_pid", ".hprof", dernier.horodatage.minusMinutes(5));
         x.windows = rest.service.impl.serveur.MesureServeur.journalWindows(storageBase.resolve("watchdog"));
         dernierWindows = x.windows;
@@ -551,8 +605,14 @@ public class SupportWatchdog {
         } catch (Exception e) {
             LOG.log(Level.FINE, "releve requetes", e);
         }
+        LocalDateTime jvm = null;
+        try {
+            jvm = demarrageJvm();
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "releve demarrage JVM", e);
+        }
         return new BoiteNoire.Instantane(now, memUtiliseeMo, memMaxMo, disqueLibreMo(), requetes, plusLongue,
-                plusLongueMs, util.VersionBuild.libelle());
+                plusLongueMs, util.VersionBuild.libelle(), jvm, applicationDemarree);
     }
 
     private long disqueLibreMo() {

@@ -105,12 +105,16 @@ Ext.define('testextjs.view.produits.GammeProduit', {
                         {
                             header: 'Code',
                             dataIndex: 'code',
+                            /* 10/12 : affiche en texte (un libelle saisi n'est jamais interprete en HTML) */
+                            renderer: Ext.util.Format.htmlEncode,
                             flex: 0.5
 
                         },
                         {
                             header: 'Libellé',
                             dataIndex: 'libelle',
+                            /* 10/12 : affiche en texte (un libelle saisi n'est jamais interprete en HTML) */
+                            renderer: Ext.util.Format.htmlEncode,
                             flex: 1
 
                         }
