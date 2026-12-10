@@ -241,7 +241,16 @@ async function scenarioCreation(sess, cas, TA, TB, P1, P2, forcer, doublon, gene
     await rep;
     await p.waitForTimeout(1500);
   } else {
-    await C.taperArticle(p, C.cip(P1));
+    /* le stock du produit a pu etre vide par les parcours precedents : la demande « forcer le stock » est acceptee */
+    await vues.cliquer(p, C.CHAMP_PRODUIT);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type(C.cip(P1), { delay: 15 });
+    const rep = p.waitForResponse((x) => /\/vente\/add\/(assurance|item|vno)/.test(x.url()), { timeout: 60000 });
+    await p.keyboard.press('Enter');
+    const force = p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /forcer le stock/.test(m.getEl().dom.textContent)
+      && m.down('button[itemId=yes]').isVisible()), null, { timeout: 60000 }).then(() => 'force');
+    if (await Promise.race([rep.then(() => 'ok'), force]) === 'force') { await vues.repondre(p, 'yes'); await rep; }
+    await p.waitForTimeout(1200);
   }
   await fermerMessages(p);
   const vente = await C.venteCourante(p);

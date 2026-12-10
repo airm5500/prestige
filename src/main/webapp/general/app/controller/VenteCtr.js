@@ -1135,6 +1135,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         montantTp.setValue(0);
         sansBon.setValue(false);
         montantTp.hide();
+        me.afficherDetailTp(null);
         sansBon.hide();
         me.masquerRailComptant();
         me.rafraichirColonneComptant('1');
@@ -3274,6 +3275,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.getMontantNet().setValue(montantNet);
                     me.getVnomontantRemise().setValue(me.getNetAmountToPay().remise);
                     me.getMontantTp().setValue(me.getNetAmountToPay().montantTp);
+                    me.afficherDetailTp(me.getNetAmountToPay());
                     me.afficherRailComptant(me.getNetAmountToPay());
                     me.handleMontantField(montantNet);
                     if (Ext.isFunction(onDone)) {
@@ -9207,6 +9209,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                                 me.getMontantNet().setValue(me.getNetAmountToPay().montantNet);
                                 me.getVnomontantRemise().setValue(me.getNetAmountToPay().remise);
                                 me.getMontantTp().setValue(me.getNetAmountToPay().montantTp);
+                                me.afficherDetailTp(me.getNetAmountToPay());
                                 me.afficherRailComptant(me.getNetAmountToPay());
                                 if (montantNet === 0) {
                                     me.getMontantRecu().disable();
@@ -10530,7 +10533,50 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getMontantNet().setValue(montantNet);
         me.getVnomontantRemise().setValue(net.remise);
         me.getMontantTp().setValue(net.montantTp);
+        me.afficherDetailTp(net);
         me.handleMontantField(montantNet);
+    },
+
+    /**
+     * Demande du 10/12 (point 5) : sous « PART ASSURANCE », la part de chaque tiers payant avec son taux, telles que
+     * le calcul du net les a rendues (net.tierspayants : compteTp, taux, tpnet). Aucun calcul : les montants sont
+     * repris tels quels ; seul le nom vient du bloc TP affiche (meme compte). Masque hors vente assurance, ou sans
+     * net (net null).
+     */
+    afficherDetailTp: function (net) {
+        const me = this;
+        const cible = Ext.ComponentQuery.query('doventemanager #contenu #detailTp')[0];
+        if (!cible) {
+            return;
+        }
+        const tps = net && Ext.isArray(net.tierspayants) ? net.tierspayants : [];
+        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+        if (!tps.length || typeVente !== '2') {
+            cible.update('');
+            cible.hide();
+            return;
+        }
+        const noms = {};
+        const formulaire = me.getTpContainerForm && me.getTpContainerForm();
+        if (formulaire && formulaire.items) {
+            formulaire.items.each(function (bloc) {
+                const compte = me.champDuBlocTp(bloc, 'hiddenfield', 'compteTp');
+                const libelle = compte ? (bloc.query('displayfield') || []).filter(function (d) {
+                    return /^TP\d/.test(d.fieldLabel || '');
+                })[0] : null;
+                if (compte && libelle) {
+                    noms[compte.getValue()] = libelle.getValue();
+                }
+            });
+        }
+        const lignes = tps.map(function (tp) {
+            const nom = noms[tp.compteTp] || 'Tiers payant';
+            return '<div class="vente-detail-tp-ligne" data-compte="' + Ext.String.htmlEncode(tp.compteTp || '') + '">'
+                    + '<span class="vente-detail-tp-nom">' + Ext.String.htmlEncode(nom) + ' ' + (tp.taux || 0) + '&nbsp;%</span>'
+                    + '<span class="vente-detail-tp-val">' + Ext.util.Format.number(tp.tpnet || 0, '0,000.') + '</span></div>';
+        });
+        cible.update(lignes.join(''));
+        cible.show();
     },
 
     checkParamLectureGs1: function () {
