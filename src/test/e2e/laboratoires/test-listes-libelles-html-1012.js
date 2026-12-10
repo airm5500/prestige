@@ -7,7 +7,7 @@
  * clic sur l'element de la liste ouverte. Pour chaque liste :
  *  - rapprochement : le texte de l'element affiche = libelle en base, aucune balise creee dans la liste ;
  *  - le champ, une fois la valeur choisie, montre le meme libelle et transmet le bon identifiant (base) ;
- *  - cas varies : chevrons, apostrophe, accent, esperluette ; un second libelle ordinaire dans la meme liste reste
+ *  - cas varies : chevrons, apostrophe, accent, esperluette, entite « &amp; » ecrite telle quelle en base ; un second libelle ordinaire dans la meme liste reste
  *    affiche tel quel ; l'element « Tous » ajoute par le serveur est admis ;
  *  - bilan avant / apres : seules les lignes marquees ZZE2E LH sont creees (par SQL, donnees d'essai), puis retirees ;
  *    aucun produit cree ni modifie (la fiche est fermee par « Retour », sans enregistrer).
@@ -24,12 +24,12 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
 const sql = (t) => "'" + String(t).replace(/\\/g, '\\\\').replace(/'/g, "''") + "'";
 
 const LIGNES = {
-  labo: [{ id: crypto.randomUUID(), libelle: "ZZE2E LH LABO <i>CHEVRON</i> L'ÉCLAT & CIE" }, { id: crypto.randomUUID(), libelle: 'ZZE2E LH LABO ORDINAIRE' }],
+  labo: [{ id: crypto.randomUUID(), libelle: "ZZE2E LH LABO <i>CHEVRON</i> L'ÉCLAT & CIE" }, { id: crypto.randomUUID(), libelle: 'ZZE2E LH LABO ORDINAIRE &amp; FILS' }],
   gamme: [{ id: crypto.randomUUID(), code: 'ZZE2ELH1', libelle: "ZZE2E LH GAMME <b>GRAS</b> D'ÉTÉ & CO" }, { id: crypto.randomUUID(), code: 'ZZE2ELH2', libelle: 'ZZE2E LH GAMME ORDINAIRE' }],
 };
 const LISTES = [
-  { nom: 'Stats produits / labo', xtype: 'statislaboratoireproduits', champ: 'statislaboratoireproduits #laboratoire', lignes: LIGNES.labo, frappe: 'zze2e lh labo' },
-  { nom: 'Stats produits / gamme', xtype: 'statisgammeproduits', champ: 'statisgammeproduits #gamme', lignes: LIGNES.gamme, frappe: 'zze2e lh gamme' },
+  { nom: 'Stats produits / labo', xtype: 'statislaboratoireproduits', champ: 'statislaboratoireproduits #laboratoire', param: 'laboratoireId', rechercher: 'statislaboratoireproduits #rechercher', lignes: LIGNES.labo, frappe: 'zze2e lh labo' },
+  { nom: 'Stats produits / gamme', xtype: 'statisgammeproduits', champ: 'statisgammeproduits #gamme', param: 'gammeId', rechercher: 'statisgammeproduits #rechercher', lignes: LIGNES.gamme, frappe: 'zze2e lh gamme' },
   { nom: 'Fiche article, champ « Laboratoire »', fiche: true, champ: 'window[title="Ajouter Article"] #laboratoireId', lignes: LIGNES.labo, frappe: 'zze2e lh labo' },
   { nom: 'Fiche article, champ « Gamme »', fiche: true, champ: 'window[title="Ajouter Article"] #gammeId', lignes: LIGNES.gamme, frappe: 'zze2e lh gamme' },
 ];
@@ -42,9 +42,10 @@ const LISTES = [
   const reste = () => +q("SELECT (SELECT COUNT(*) FROM laboratoire WHERE TRIM(libelle) LIKE 'ZZE2E LH %') + (SELECT COUNT(*) FROM gamme_produit WHERE TRIM(libelle) LIKE 'ZZE2E LH %' OR code LIKE 'ZZE2ELH%')");
   if (reste() > 0) { nettoyer(); }
   const avant = { labos: q('SELECT COUNT(*) FROM laboratoire'), gammes: q('SELECT COUNT(*) FROM gamme_produit'), produits: empreinteProduits() };
-  LIGNES.labo.forEach((l) => q(`INSERT INTO laboratoire (id, libelle, status, created_at, modified_at) VALUES (${sql(l.id)}, ${sql(l.libelle)}, 'ENABLE', NOW(), NOW())`));
-  LIGNES.gamme.forEach((l) => q(`INSERT INTO gamme_produit (id, code, libelle, status, created_at, modified_at) VALUES (${sql(l.id)}, ${sql(l.code)}, ${sql(l.libelle)}, 'ENABLE', NOW(), NOW())`));
   try {
+    /* retour Codex (point 7) : insertions dans le bloc protege, le nettoyage final les retire meme en cas d'echec */
+    LIGNES.labo.forEach((l) => q(`INSERT INTO laboratoire (id, libelle, status, created_at, modified_at) VALUES (${sql(l.id)}, ${sql(l.libelle)}, 'ENABLE', NOW(), NOW())`));
+    LIGNES.gamme.forEach((l) => q(`INSERT INTO gamme_produit (id, code, libelle, status, created_at, modified_at) VALUES (${sql(l.id)}, ${sql(l.code)}, ${sql(l.libelle)}, 'ENABLE', NOW(), NOW())`));
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => erreursPage.push(e.message));
@@ -81,18 +82,21 @@ const LISTES = [
       await p.keyboard.type(L.frappe, { delay: 30 });
       const items = p.locator('#' + ids.picker + ' .x-boundlist-item');
       await p.waitForFunction(([pk, n]) => document.querySelectorAll('#' + pk + ' .x-boundlist-item').length >= n + 1
-        && Array.from(document.querySelectorAll('#' + pk + ' .x-boundlist-item')).every((e) => e.offsetParent !== null), [ids.picker, L.lignes.length], { timeout: 20000 }).catch(() => {});
+        && Array.from(document.querySelectorAll('#' + pk + ' .x-boundlist-item')).every((e) => e.offsetParent !== null), [ids.picker, L.lignes.length], { timeout: 20000 }).catch(() => ok(`${L.nom} : liste ouverte dans les 20 s`, false));
       const liste = await p.evaluate((pk) => Array.from(document.querySelectorAll('#' + pk + ' .x-boundlist-item')).map((e) => ({ texte: e.textContent.trim(), balises: e.querySelectorAll('*').length })), ids.picker);
       const attendu = L.lignes.map((l) => l.libelle).sort();
       /* le serveur ajoute toujours l'element « Tous » en fin de liste */
       const affiche = liste.map((x) => x.texte).filter((t) => t !== 'Tous').sort();
       ok(`${L.nom} : liste ouverte = base, libellés affichés en texte ligne par ligne (aucune balise créée)`,
-        JSON.stringify(affiche) === JSON.stringify(attendu) && liste.every((x) => x.balises === 0), JSON.stringify(liste));
+        JSON.stringify(affiche) === JSON.stringify(attendu) && liste.every((x) => x.balises === 0) && liste.filter((x) => x.texte === 'Tous').length === 1, JSON.stringify(liste));
       /* clic sur le libelle a chevrons */
       const cible = L.lignes[0];
       const n = liste.findIndex((x) => x.texte === cible.libelle);
       if (n < 0) { ok(`${L.nom} : libellé à chevrons présent dans la liste`, false, JSON.stringify(liste)); await p.keyboard.press('Escape'); continue; }
       const rang = await p.evaluate(([pk, t]) => Array.from(document.querySelectorAll('#' + pk + ' .x-boundlist-item')).findIndex((e) => e.textContent.trim() === t), [ids.picker, cible.libelle]);
+      const requetes = [];
+      const espion = (r) => { if (L.param && r.url().includes(L.param + '=')) { requetes.push(new URL(r.url()).searchParams.get(L.param)); } };
+      p.on('request', espion);
       await items.nth(rang).click();
       await p.waitForTimeout(400);
       const champ = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0];
@@ -100,6 +104,13 @@ const LISTES = [
       const enBase = q(`SELECT libelle FROM ${L.lignes === LIGNES.labo ? 'laboratoire' : 'gamme_produit'} WHERE id = ${sql(champ.valeur || '')}`);
       ok(`${L.nom} : valeur choisie, le champ montre le libellé tel qu'en base et transmet son identifiant`,
         champ.saisi === cible.libelle && champ.valeur === cible.id && enBase === cible.libelle && !champ.liste, JSON.stringify(champ) + ' / base ' + enBase);
+      if (L.param) {
+        /* retour Codex (point 3) : la recherche des Stats envoie l'identifiant choisi */
+        await cliquer(p, L.rechercher);
+        await p.waitForTimeout(1500);
+        ok(`${L.nom} : « Rechercher » envoie ${L.param} = identifiant de la ligne choisie`, requetes.length > 0 && requetes[requetes.length - 1] === cible.id, JSON.stringify(requetes));
+      }
+      p.off('request', espion);
     }
     /* fiche fermee par « Retour », sans enregistrer */
     const w = await p.evaluate(() => { const x = window.winModifArticleOuverte; return x && !x.isDestroyed && x.isVisible(); });
