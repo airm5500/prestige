@@ -113,7 +113,9 @@ const empreinte = () => sql(`SELECT CONCAT_WS('|', (SELECT GROUP_CONCAT(CONCAT(l
     const ecarts = P.map((x) => {
       const a = lignes.find((l) => l.id === x.id);
       if (!a) { return x.id + ' absent'; }
-      const nom = x.description + (lettre(x.classe) ? ' (' + lettre(x.classe) + ')' : '');
+      /* 10/12 : le texte de l'ecran est normalise (espaces) ; le nom de la base aussi, sinon un nom a double espace
+       * (« INJ  F/1 ») echouait alors que l'affichage etait juste */
+      const nom = (x.description + (lettre(x.classe) ? ' (' + lettre(x.classe) + ')' : '')).replace(/\s+/g, ' ').trim();
       if (a.texte.indexOf(nom) !== 0) { return x.description + ' : texte « ' + a.texte + ' » ne commence pas par « ' + nom + ' »'; }
       if (String(x.reserve) !== String(Number(a.res))) { return x.description + ' : RES ' + a.res + ' / base ' + x.reserve; }
       if (x.reserve > 0) {
