@@ -620,7 +620,7 @@ class InteractionsServiceBaseTest {
                         + " AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit gamma'"));
     }
 
-    /** Points 1 et 4 : la migration V8.4.8 range une ligne ancienne (substance avant classe homonyme), rejouable. */
+    /** Points 1 et 4 : la migration V8.5.0 range une ligne ancienne (substance avant classe homonyme), rejouable. */
     @Test
     void migrationRangeLesLignesAnciennes() throws Exception {
         // etat de depart : schema V8.3.8 (ancienne unicite sans les types), pour que la migration construise vraiment
@@ -634,7 +634,7 @@ class InteractionsServiceBaseTest {
                         + " VALUES ('ZZAUDIT-ANC', 'DCI', 'zzaudit alpha', 'Alpha substance', 'CLASSE', 'zzaudit alpha',"
                         + " 'Alpha classe', 1, 'À prendre en compte', 'OFFICINE', 1, 0, NOW())");
         String sql = new String(java.nio.file.Files.readAllBytes(
-                java.nio.file.Paths.get("src/main/resources/db/migration/V8.4.8__interactions_types_distincts.sql")),
+                java.nio.file.Paths.get("src/main/resources/db/migration/V8.5.0__interactions_types_distincts.sql")),
                 "UTF-8");
         for (int fois = 0; fois < 2; fois++) { // rejouable
             for (String ordre : sql.replaceAll("(?m)^--.*$", "").split(";")) {
