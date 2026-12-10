@@ -59,7 +59,7 @@ const traces = { refs: [], ids: [] };
 let debutTest = null;
 function retirerTraces() {
   if (traces.refs.length) {
-    q(`DELETE FROM t_event_log WHERE str_TYPELOG IN ('${traces.refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%' AND dt_CREATED >= '${debutTest}'`);
+    q(`DELETE FROM t_event_log WHERE str_TYPE_LOG IN ('${traces.refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%' AND dt_CREATED >= '${debutTest}'`);
   }
   if (traces.ids.length) {
     q(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('${traces.ids.join("','")}')`);
@@ -291,15 +291,19 @@ DELIMITER ;`);
       const ligne = p.locator('#' + idNoeud);
       await ligne.scrollIntoViewIfNeeded();
       await ligne.locator('img.x-action-col-icon[data-qtip^="Supprimer"]').first().click();
+      /* « Confirmer ? » ignore un clic dans les 400 ms qui suivent son apparition (garde contre le double-clic) :
+         un utilisateur lit le bouton avant de cliquer */
+      await p.locator('.prestige-confirmer-icone').waitFor();
+      await p.waitForTimeout(700);
       await p.locator('.prestige-confirmer-icone').click();
-      await vues.attendreMessage(p, 'Opération terminée', 60000);
+      if (!(await vues.attendreMessage(p, 'Opération terminée', 60000))) { throw new Error('suppression de ' + ref + ' : pas de message « Opération terminée »'); }
       await p.evaluate(() => { Ext.MessageBox.hide(); });
     }
     const restantes = q(`SELECT (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}'))
       + (SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}'))`);
     ok(nom + ' : suggestion partielle supprimee par l\'ecran Suggestions (ni en-tete ni ligne en base)', restantes === '0', restantes);
     /* traces de la suppression (journal, lignes retirees) : relues, puis retirees */
-    const ouRefs = `str_TYPELOG IN ('${refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%'`;
+    const ouRefs = `str_TYPE_LOG IN ('${refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%'`;
     const journal = q(`SELECT COUNT(*) FROM t_event_log WHERE ${ouRefs} AND dt_CREATED >= '${debutTest}'`);
     const retireesBase = q(`SELECT COUNT(*) FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
     ok(nom + ' : suppression tracee (une entree de journal par suggestion, une ligne retiree par ligne)',
