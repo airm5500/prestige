@@ -130,16 +130,6 @@ async function cas(p, nom, reappro, du, au, opts = {}) {
     const j = await r.json();
     return { total: st.getTotalCount(), data: (j.data || []).map((x) => [x.lgFAMILLEID, Number(x.intQUANTITY)]) };
   });
-  if (opts.cloture) {
-    q(`DELIMITER $$
-CREATE TRIGGER ${PANNE} AFTER INSERT ON t_suggestion_order_details FOR EACH ROW
-BEGIN
-  IF NEW.lg_FAMILLE_ID = '${opts.cloture}' THEN
-    UPDATE t_suggestion_order SET str_STATUT = 'cloturee' WHERE lg_SUGGESTION_ORDER_ID = NEW.lg_SUGGESTION_ORDER_ID;
-  END IF;
-END$$
-DELIMITER ;`);
-  }
   if (opts.panne) {
     q(`DELIMITER $$
 CREATE TRIGGER ${PANNE} BEFORE INSERT ON t_suggestion_order_details FOR EACH ROW
@@ -154,6 +144,32 @@ DELIMITER ;`);
   await p.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
   /* fiche tenue par un autre poste pendant la generation (comme une caisse qui cloture une vente) */
   let poste = null;
+  if (opts.cloture) {
+    /* cloture par un autre poste, des que la ligne du produit du milieu est validee (jamais dans la transaction de la
+       generation : un declencheur y serait annule avec elle) ; seulement une suggestion creee par cette generation */
+    const debut = q('SELECT NOW()');
+    poste = new Promise((fin) => {
+      const c = spawn('mariadb', [...ENV_E2E.MARIADB, BASE_DB, '-sN'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let sortie = '';
+      c.stdout.on('data', (d) => { sortie += d; });
+      c.stderr.on('data', (d) => { sortie += d; });
+      c.on('close', (code) => fin({ code, sortie }));
+      c.stdin.end(`DELIMITER $$
+BEGIN NOT ATOMIC
+  DECLARE n INT DEFAULT 0; DECLARE i INT DEFAULT 0;
+  WHILE n = 0 AND i < 6000 DO
+    SELECT COUNT(*) INTO n FROM t_suggestion_order_details d JOIN t_suggestion_order s ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID
+      WHERE d.lg_FAMILLE_ID = '${opts.cloture}' AND s.lg_GROSSISTE_ID = '${opts.grossisteClos}' AND s.str_STATUT = 'is_Process' AND s.dt_CREATED >= '${debut}';
+    IF n = 0 THEN DO SLEEP(0.05); SET i = i + 1; END IF;
+  END WHILE;
+  UPDATE t_suggestion_order s JOIN t_suggestion_order_details d ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID
+    SET s.str_STATUT = 'cloturee'
+    WHERE d.lg_FAMILLE_ID = '${opts.cloture}' AND s.lg_GROSSISTE_ID = '${opts.grossisteClos}' AND s.str_STATUT = 'is_Process' AND s.dt_CREATED >= '${debut}';
+  SELECT CONCAT('CLOSE ', ROW_COUNT());
+END$$
+DELIMITER ;`);
+    });
+  }
   if (opts.tenir) {
     poste = new Promise((fin) => {
       const c = spawn('mariadb', [...ENV_E2E.MARIADB, BASE_DB, '-sN'], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -170,7 +186,10 @@ DELIMITER ;`);
   await p.locator('.x-menu-item:visible').filter({ hasText: reappro ? /quantités de réappro/ : /quantités vendues/ }).first().click();
   await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /produits suggérés/.test(m.el.dom.textContent)), null, { timeout: 600000 });
   const duree = Date.now() - t0;
-  if (poste) {
+  if (opts.cloture) {
+    const r = await poste;
+    ok(nom + ' : suggestion close par un autre poste pendant la generation', r.code === 0 && r.sortie.includes('CLOSE 1'), r.sortie.trim());
+  } else if (poste) {
     const r = await poste;
     ok(nom + ' : la fiche a bien ete tenue par un autre poste pendant la generation', r.code === 0 && r.sortie.includes('TENUE ' + opts.tenir.famille), r.sortie.trim());
   }
@@ -179,7 +198,7 @@ DELIMITER ;`);
   const annonce = Number((message.match(/produits suggérés\s*:\s*(\d+)/) || [])[1]);
   const ignoresAnnonces = Number((message.match(/ignorés\)\s*:\s*(\d+)/) || [0, 0])[1]);
   await p.evaluate(() => { Ext.MessageBox.hide(); });
-  if (opts.panne || opts.cloture) { retirerPanne(); }
+  if (opts.panne) { retirerPanne(); }
 
   const apres = photo();
   const nouvelles = [...apres.suggestions].filter((s) => !avant.suggestions.has(s));
@@ -241,10 +260,19 @@ DELIMITER ;`);
   ok(nom + ' : etat de commande de chaque fiche touchee = regle complete', horsRegle.length === 0, horsRegle.slice(0, 5).map((r) => r.join(' ')).join(' ; '));
 
   if (opts.reference) {
-    /* lignes attendues : celles du premier cas, moins le produit en panne ou les produits venus apres la cloture */
+    /* lignes attendues : celles du premier cas, moins le produit en panne ou les produits venus apres la cloture
+       (ceux du lot de la cloture sont valides avec lui : le point de coupure est lu, puis verifie) */
     const cle = (l) => l[1] + '|' + l[2] + '|' + l[3];
+    let coupure = null;
+    if (opts.cloture) {
+      const ecrits = ls.filter((l) => l[2] === opts.grossisteClos).map((l) => l[1]).sort();
+      coupure = ecrits[ecrits.length - 1];
+      const refG = opts.reference.filter((l) => l[2] === opts.grossisteClos).map((l) => l[1]).sort();
+      ok(nom + ' : produits de ce grossiste ecrits jusqu a la cloture (au moins jusqu au produit du milieu), tous refuses ensuite',
+        coupure >= opts.cloture && JSON.stringify(ecrits) === JSON.stringify(refG.filter((x) => x <= coupure)), (coupure || '') + ' / ' + opts.cloture);
+    }
     const retirees = opts.reference.filter((l) => (opts.panne && l[1] === opts.panne) || (opts.perdu && l[1] === opts.perdu)
-      || (opts.cloture && l[2] === opts.grossisteClos && l[1] > opts.cloture));
+      || (opts.cloture && l[2] === opts.grossisteClos && l[1] > coupure));
     const attendu = opts.reference.filter((l) => !retirees.includes(l)).map(cle).sort();
     const obtenu = ls.map(cle).sort();
     ok(nom + ' : lignes ecrites = celles du premier cas' + (retirees.length ? ' moins ' + retirees.length + ' refusee(s)' : '') + ' (produit, grossiste, quantite), aucune en double',
@@ -389,16 +417,18 @@ DELIMITER ;`);
     const [gClos, fs] = [...parG].sort((a, b) => b[1].length - a[1].length)[0];
     if (fs.length < 3) { throw new Error('aucun grossiste d\'au moins 3 produits pour la cloture au milieu'); }
     const clos = fs.sort()[Math.floor(fs.length / 2)];
-    console.log('   cloture simulee apres le produit ' + clos + ' (grossiste ' + gClos + ', ' + fs.length + ' produits)');
+    console.log('   cloture par un autre poste apres le produit ' + clos + ' (grossiste ' + gClos + ', ' + fs.length + ' produits)');
     await cas(p, 'suggestion close pendant la generation', false, du, au, Object.assign({ cloture: clos, grossisteClos: gClos }, commun));
     /* fiche tenue par un autre poste (lots en SKIP LOCKED) : 4 s, le produit est saute puis ecrit ; au-dela du delai
        d'attente du serveur, il est signale « Erreur technique », jamais perdu en silence (attendus = ecrits + signales) */
     const attente = Number(q('SELECT @@innodb_lock_wait_timeout'));
     const tenu = produits[Math.floor(produits.length / 3)];
     const perdu = produits[Math.floor(produits.length * 2 / 3)];
-    console.log('   fiche tenue 4 s : ' + tenu + ' ; fiche tenue ' + (attente + 8) + ' s : ' + perdu);
+    /* au-dela : plus longue que la generation et que l'attente du dernier recours reunies */
+    const longue = attente * 2 + 30;
+    console.log('   fiche tenue 4 s : ' + tenu + ' ; fiche tenue ' + longue + ' s : ' + perdu);
     await cas(p, 'fiche tenue 4 s par un autre poste', false, du, au, Object.assign({ tenir: { famille: tenu, secondes: 4 } }, commun));
-    await cas(p, 'fiche tenue au-dela du delai d attente du serveur', false, du, au, Object.assign({ tenir: { famille: perdu, secondes: attente + 8 }, perdu }, commun));
+    await cas(p, 'fiche tenue au-dela du delai d attente du serveur', false, du, au, Object.assign({ tenir: { famille: perdu, secondes: longue }, perdu }, commun));
   } catch (e) {
     ok('deroulement sans erreur', false, e.message);
   } finally {

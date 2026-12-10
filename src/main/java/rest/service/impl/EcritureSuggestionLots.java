@@ -150,13 +150,55 @@ public class EcritureSuggestionLots {
                     .setParameter("ids", new ArrayList<>(pris)).getResultList();
         }
         List<String> sautes = new ArrayList<>();
+        List<Ligne> aEcrire = new ArrayList<>();
         for (List<Ligne> produit : produits) {
             String f = produit.get(0).familleId;
-            if (!pris.contains(f)) {
+            if (pris.contains(f)) {
+                aEcrire.addAll(produit);
+            } else {
                 sautes.add(f);
-                continue;
             }
-            produit.forEach(this::ecrireLigne);
+        }
+        if (aEcrire.isEmpty()) {
+            return sautes;
+        }
+        /*
+         * Lectures groupees, avant toute ecriture (une requete par lot, pas par ligne : chaque requete native par ligne
+         * forcait aussi l'ecriture de tout le contexte). Statut des en-tetes deja crees, en verrou partage (relecture
+         * Codex n° 2, point 2) : une suggestion close, commandee ou supprimee entre-temps annule le lot, repris produit
+         * par produit (seuls les produits de cette suggestion sont alors refuses).
+         */
+        List<String> entetes = aEcrire.stream().filter(l -> l.enteteDejaCree).map(l -> l.suggestionId).distinct()
+                .collect(Collectors.toList());
+        if (!entetes.isEmpty()) {
+            javax.persistence.Query st = em.createNativeQuery(
+                    "SELECT lg_SUGGESTION_ORDER_ID, str_STATUT FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ("
+                            + entetes.stream().map(x -> "?").collect(Collectors.joining(",")) + ") LOCK IN SHARE MODE");
+            for (int i = 0; i < entetes.size(); i++) {
+                st.setParameter(i + 1, entetes.get(i));
+            }
+            Map<String, String> statuts = new java.util.HashMap<>();
+            for (Object o : st.getResultList()) {
+                Object[] r = (Object[]) o;
+                statuts.put(String.valueOf(r[0]), String.valueOf(r[1]));
+            }
+            for (Ligne l : aEcrire) {
+                if (l.enteteDejaCree && !l.statutEntete.equals(statuts.get(l.suggestionId))) {
+                    throw new IllegalStateException(
+                            "Suggestion " + l.suggestionId + " close ou retiree pendant sa generation");
+                }
+            }
+            em.createQuery("SELECT s FROM TSuggestionOrder s WHERE s.lgSUGGESTIONORDERID IN :ids",
+                    TSuggestionOrder.class).setParameter("ids", entetes).getResultList();
+        }
+        List<String> couples = aEcrire.stream().filter(l -> l.couplesActifs != null)
+                .flatMap(l -> l.couplesActifs.stream()).distinct().collect(Collectors.toList());
+        for (List<String> part : SuggestionImpl.lots(couples, 500)) {
+            em.createQuery("SELECT c FROM TFamilleGrossiste c WHERE c.lgFAMILLEGROSSISTEID IN :ids",
+                    TFamilleGrossiste.class).setParameter("ids", part).getResultList();
+        }
+        for (Ligne l : aEcrire) {
+            ecrireLigne(l, false);
         }
         return sautes;
     }
@@ -168,13 +210,16 @@ public class EcritureSuggestionLots {
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public void ecrireLignesProduit(List<Ligne> lignes) {
-        lignes.forEach(this::ecrireLigne);
+        for (Ligne l : lignes) {
+            ecrireLigne(l, true);
+        }
     }
 
-    private void ecrireLigne(Ligne l) {
+    /** {@code verifierEntete} : faux quand le lot a deja relu le statut des en-tetes, en verrou partage. */
+    private void ecrireLigne(Ligne l, boolean verifierEntete) {
         TGrossiste grossiste = em.find(TGrossiste.class, l.grossisteId);
         TSuggestionOrder suggestion = em.find(TSuggestionOrder.class, l.suggestionId);
-        if (l.enteteDejaCree) {
+        if (l.enteteDejaCree && verifierEntete) {
             /*
              * relecture Codex n° 2, point 2 : suggestion close, commandee ou supprimee par un autre poste pendant la
              * generation : la ligne est refusee (produit signale « Erreur technique »). Verrou partage, le meme que
@@ -188,7 +233,7 @@ public class EcritureSuggestionLots {
                 throw new IllegalStateException(
                         "Suggestion " + l.suggestionId + " close ou retiree pendant sa generation");
             }
-        } else if (suggestion == null) {
+        } else if (suggestion == null && !l.enteteDejaCree) {
             suggestion = SuggestionImpl.nouvelleEntete(em, l.suggestionId, grossiste, l.statutEntete);
         }
         TFamille famille = em.find(TFamille.class, l.familleId);
