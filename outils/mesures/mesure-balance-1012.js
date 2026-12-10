@@ -28,6 +28,17 @@ const mediane = (t) => { const s = [...t].sort((a, b) => a - b); return s.length
     res.pdfCache.push((await appel('../api/v1/balance/balancesalecash/pdf?dtStart=' + d + '&dtEnd=' + d)).ms);
   }
   for (let i = 0; i < 10; i++) { res.csv.push((await appel('../api/v1/suggestion/csv?id=ZZE2E-MESURE-' + i)).ms); }
+  /* connexion (auth lit desormais le drapeau du mot de passe provisoire) : dix connexions, chacune dans un contexte neuf */
+  res.connexion = [];
+  const base = p.url().replace(/\/general\/.*$|\/security\/.*$/, '');
+  for (let i = 0; i < 10; i++) {
+    const ctx = await b.newContext(); const pc = await ctx.newPage();
+    await pc.goto(base + '/security/index.html');
+    res.connexion.push(await pc.evaluate(async (l) => { const t0 = performance.now(); const r = await fetch('../api/v1/user/auth', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ login: l, password: 'e2etest' }) }); await r.text();
+      return Math.round(performance.now() - t0); }, ENV_E2E.LOGIN));
+    await ctx.close();
+  }
   await b.close();
   const ligne = Object.keys(res).map((k) => k + ' mediane ' + mediane(res[k]) + ' ms (max ' + Math.max(...res[k]) + ')').join(' ; ');
   console.log(etiquette + ' : ' + jours.length + ' jours ; ' + ligne);
