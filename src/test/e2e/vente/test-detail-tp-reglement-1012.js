@@ -150,12 +150,39 @@ async function demanderNet(p) {
         && q("SELECT COUNT(*) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID = '" + venteId + "'") === String(ids.length), JSON.stringify(base));
     }
 
-    /* vente comptant : aucun detail */
-    await C.nouvelleVente(p);
-    await C.taperArticle(p, CIP1);
-    C.noterVente(await C.venteCourante(p));
-    const dc = await detail(p);
-    ok('Vente comptant : détail des tiers payants masqué', dc.existe && !dc.visible, JSON.stringify(dc));
+    /* retour Codex n° 2 : « Retirer » un tiers payant apres le calcul du net ne laisse pas sa part affichee */
+    {
+      const ids = [A.tiersPayant('P5D1', '1'), A.tiersPayant('P5D2', '1')];
+      await A.clientAssure(api, 'P5D', [{ tp: ids[0], taux: 70 }, { tp: ids[1], taux: 20 }]);
+      await C.nouvelleVente(p);
+      /* nouvelle vente apres une vente assurance close : elle s'ouvre en comptant, sans detail des tiers payants */
+      await C.taperArticle(p, CIP1);
+      C.noterVente(await C.venteCourante(p));
+      const dc = await detail(p);
+      const typeVente = await p.evaluate(() => Ext.ComponentQuery.query('doventemanager #typeVente')[0].getValue());
+      ok('Vente comptant : détail des tiers payants masqué', typeVente === '1' && dc.existe && !dc.visible, JSON.stringify({ typeVente, dc }));
+      await C.passerEnAssurance(p);
+      await C.choisirClient(p, C.MARQUE + ' P5D');
+      await C.saisirBon(p, 1, C.MARQUE + '-BON-P5D-1');
+      await C.ajouterTiersPayant(p, ids[1]);
+      await C.saisirBon(p, 2, C.MARQUE + '-BON-P5D-2');
+      await demanderNet(p);
+      const avant = await detail(p);
+      const repRetrait = p.waitForResponse((r) => /vente\/removetp\//.test(r.url()), { timeout: 30000 });
+      await p.locator('.x-btn').filter({ visible: true, hasText: /^\s*Retirer\s*$/ }).nth(1).click();
+      const confirmation = await C.vues.texteMessage(p);
+      if (confirmation) { await C.vues.repondre(p, 'yes').catch(() => C.vues.repondre(p, 'ok').catch(() => {})); }
+      await repRetrait;
+      await p.waitForTimeout(1500);
+      const apres = await detail(p);
+      ok('[P5D] Retrait du 2e TP après le net : sa part ne reste pas affichée dans RÈGLEMENT', avant.lignes.length === 2
+        && !apres.lignes.some((l) => l.texte.includes(ids[1])), JSON.stringify({ avant: avant.lignes.map((l) => l.texte), apres: apres.lignes.map((l) => l.texte), visible: apres.visible }));
+      const { rep } = await demanderNet(p);
+      const d2 = await detail(p);
+      ok('[P5D] Net redemandé : une seule ligne, celle du 1er TP, = PART ASSURANCE', d2.visible && d2.lignes.length === 1 && d2.lignes[0].texte.includes(ids[0])
+        && d2.lignes[0].valeur === rep.data.montantTp, JSON.stringify(d2.lignes) + ' / ' + rep.data.montantTp);
+    }
+
     console.log('Délais (clic -> PART ASSURANCE) : ' + delais.join(' / ') + ' ms');
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {

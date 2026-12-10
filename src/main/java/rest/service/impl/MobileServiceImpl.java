@@ -80,6 +80,14 @@ public class MobileServiceImpl implements MobileService {
         }
         rest.securite.LimiteConnexion.instance().succes(login, adresse);
         TUser u = l.get(0);
+        /*
+         * retour Codex du 10/12 : un mot de passe provisoire (b_CHANGE_PASSWORD) se change d'abord sur la page de
+         * connexion d'un poste ; le telephone ne recoit ni jeton ni enregistrement d'appareil avant
+         */
+        if (Boolean.TRUE.equals(u.getBCHANGEPASSWORD())) {
+            return refus(
+                    "Mot de passe provisoire : changez-le d'abord sur un poste de l'officine, puis reconnectez le téléphone.");
+        }
         String terminal = enregistrerAppareil(u, app, nomAppareil, adresse);
         if (REVOQUE.equals(premier("SELECT statut FROM t_mobile_terminal WHERE id = ?1", terminal))) {
             return refus("Ce téléphone a été retiré par l'officine. Demandez au responsable de le réactiver.");

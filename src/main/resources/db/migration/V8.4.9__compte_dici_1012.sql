@@ -15,7 +15,8 @@ INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt
 SELECT 'DICI-ROLES', r.lg_ROLE_ID, '90000000000000000010', NOW(), NOW()
 FROM t_role r
 WHERE r.str_NAME LIKE 'Super Administrateur%' AND r.str_STATUT = 'enable'
-  AND EXISTS (SELECT 1 FROM t_user u WHERE u.lg_USER_ID = '90000000000000000010')
+  -- retour Codex du 10/12 : seulement si l'identifiant reserve est bien le compte dici (jamais un autre compte)
+  AND EXISTS (SELECT 1 FROM t_user u WHERE u.lg_USER_ID = '90000000000000000010' AND u.str_LOGIN = 'dici')
   AND NOT EXISTS (SELECT 1 FROM t_role_user ru WHERE ru.lg_USER_ROLE_ID = 'DICI-ROLES' OR ru.lg_USER_ID = '90000000000000000010')
 ORDER BY r.lg_ROLE_ID
 LIMIT 1;

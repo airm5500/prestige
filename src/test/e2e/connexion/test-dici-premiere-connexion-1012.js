@@ -86,6 +86,14 @@ const connecte = (p) => p.evaluate(async () => (await (await fetch('../api/v1/ap
     ok('Écran : message « mot de passe provisoire » affiché', /provisoire/i.test(await message(s1.p)), await message(s1.p));
     ok('Délai : champs affichés sous 5 s', msDemande < 5000, msDemande + ' ms');
 
+    /* retour Codex n° 2 : la connexion des telephones ne doit pas contourner le changement obligatoire */
+    const terminauxAvant = q("SELECT COUNT(*) FROM t_mobile_terminal WHERE lg_USER_ID = '" + ID + "'");
+    const rMobile = await s1.p.evaluate(async (c) => (await fetch('../api/v1/mobile/connexion', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login: 'dici', motDePasse: c, appareil: 'ZZE2E-DICI-1012', nomAppareil: 'essai' }) })).json(), PROVISOIRE);
+    ok('Téléphone : mot de passe provisoire refusé, aucun jeton, aucun appareil enregistré', !rMobile.jeton && rMobile.success !== true
+      && /provisoire/i.test(rMobile.msg || rMobile.message || '') && q("SELECT COUNT(*) FROM t_mobile_terminal WHERE lg_USER_ID = '" + ID + "'") === terminauxAvant,
+      JSON.stringify({ success: rMobile.success, jeton: !!rMobile.jeton, msg: rMobile.msg || rMobile.message }));
+
     /* refus dans la page */
     await s1.p.fill('#pl-nouveau-mdp', 'court');
     await s1.p.fill('#pl-confirmer-mdp', 'court');
@@ -139,6 +147,7 @@ const connecte = (p) => p.evaluate(async () => (await (await fetch('../api/v1/ap
     /* remise en etat : dici comme la migration l'a pose (mot de passe provisoire, changement obligatoire) */
     if (debut.hash && debut.drapeau !== undefined) q("UPDATE t_user SET str_PASSWORD = '" + debut.hash + "', b_CHANGE_PASSWORD = " + (debut.drapeau === 'NULL' ? 'NULL' : debut.drapeau)
       + (debut.maj && debut.maj !== 'NULL' ? ", dt_UPDATED = '" + debut.maj + "'" : '') + " WHERE lg_USER_ID = '" + ID + "'");
+    q("DELETE FROM t_mobile_terminal WHERE lg_USER_ID = '" + ID + "' AND appareil LIKE 'ZZE2E-DICI-%'");
     const fin = dici();
     ok('Remise en état : empreinte, drapeau et date de dici comme avant le test', !!debut.hash && fin.hash === debut.hash && fin.drapeau === debut.drapeau && fin.maj === debut.maj);
     const ko = res.filter((x) => !x.c).length;

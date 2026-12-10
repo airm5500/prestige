@@ -7214,6 +7214,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getTpContainerForm().removeAll();
         me.buildtierspayantContainer();
         me.updateAssurerCmp();
+        // retour Codex du 10/12 : les tiers payants ont change, le detail du dernier net ne vaut plus (reaffiche a Entree)
+        me.afficherDetailTp(null);
         // cas 2 du 03/11 : les tiers-payants de la vente ont change (ajout / retrait) : les lignes sont rechargees
         // pour que les groupes de colonnes P.REF | TAUX suivent. Rien sans le parametre.
         if (me.prixRefCaisse && me.getCurrent()) {
@@ -9448,6 +9450,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                     progress.hide();
                     const result = Ext.JSON.decode(response.responseText, true);
                     if (result.success) {
+                        // retour Codex du 10/12 : le tiers payant retire ne garde pas sa part dans RÈGLEMENT
+                        me.afficherDetailTp(null);
                         me.getVnoproduitCombo().focus(true, 100);
                         if (me.prixRefCaisse) {
                             // cas 2 du 03/11 : un tiers-payant de moins, un groupe P.REF | TAUX de moins
