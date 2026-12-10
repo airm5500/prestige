@@ -6070,6 +6070,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.majNombreAttente();
                     me.netAmountToPay = null;
                     me.ayantDroit = ayantDroit;
+                    /* retours du 10/12 (point 1) : la vente rappelee ne porte que son propre client ; celui de la
+                     * vente quittee restait en memoire et cachait « ASSOCIER UN CLIENT » sur une vente sans client */
+                    me.client = null;
                     // Vente en attente : pas encore de règlements en base, on
                     // restaure le mode mémorisé à la mise en attente : d'abord
                     // celui persisté côté serveur, sinon celui du poste (localStorage)

@@ -213,7 +213,10 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.retourFrsManager
                 },
                 {
                     xtype: 'actioncolumn',
-                    width: 130,
+                    /* retours du 10/12 (point 3) : 130 px coupaient « Imprimer » au bord droit. Au style des boutons
+                     * d'icone, la colonne demande 148 px (ouvrir 28, gardee meme masquee, reponse 16, supprimer 28,
+                     * imprimer 28, trois separateurs de 16) plus la marge de la cellule */
+                    width: 172,
                     sortable: false,
                     menuDisabled: true,
                     items: [{
