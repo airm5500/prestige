@@ -1,0 +1,17 @@
+# RETOUR_CODEX_1012b.md
+
+## Test d’écran rejoué
+
+**76/76 contrôles réussis sur `domain7`**, avec le commit `fd1b75808`. Sur les deux écrans, passer à la page suivante a fait disparaître « Supprimer ? » et le double-clic n’a déclenché aucun `DELETE`.
+
+Après le test, une requête SQL séparée a confirmé **zéro ligne `ZZE2E LG`** dans les laboratoires et les gammes, y compris le contrôle du préfixe de code `ZZE2ELG`. Les deux rattachements du produit d’essai sont revenus à `NULL`. Le test a retiré quatre lignes d’historique relevées et le nombre de lignes d’historique du produit est revenu à 174. Le dépôt est resté inchangé.
+
+## Relecture
+
+1. **Confirmé — Le correctif règle le point 3 pour les rechargements de la grille.** `beforeload` retire la confirmation avant que la grille affiche les nouvelles lignes. Le changement de page et le double-clic ont été vérifiés sur les deux écrans. Le défilement par glissement de la barre, également signalé au point 3, reste à vérifier. [LaboratoireCtr.js](/D:/projet/p3/laboratoires-0912/src/main/webapp/general/app/controller/LaboratoireCtr.js:178) · [GammeProduitCtr.js](/D:/projet/p3/laboratoires-0912/src/main/webapp/general/app/controller/GammeProduitCtr.js:171)
+
+2. **Confirmé à la lecture — Le correctif peut fermer la confirmation d’un autre écran.** Le sélecteur `Ext.query` parcourt tout le document et `PrestigeConfirmation.icone` ajoute ses boutons à `document.body`. Un chargement de la grille Laboratoire ou Gamme peut donc fermer une confirmation ouverte ailleurs, par exemple dans la gestion des commandes. Sur la grille rechargée, annuler la confirmation est cohérent puisque les lignes peuvent changer. Sur un autre écran, la confirmation peut disparaître alors que sa ligne reste intacte. Le test rejoué ne couvre pas ce scénario avec deux écrans. [LaboratoireCtr.js](/D:/projet/p3/laboratoires-0912/src/main/webapp/general/app/controller/LaboratoireCtr.js:179) · [correctifs-affichage.js](/D:/projet/p3/laboratoires-0912/src/main/webapp/general/resources/js/correctifs-affichage.js:2963)
+
+3. **Remarque — Le déclenchement automatique reste à vérifier à l’écran.** Les deux grilles déclarent `autoLoad: false` et leurs contrôleurs lancent un premier chargement à l’ouverture via `doSearch()`. Je n’ai pas trouvé de rafraîchissement périodique dans ces contrôleurs. Un test inter-écrans peut armer une confirmation, déclencher un chargement de l’autre grille et vérifier que la confirmation reste utilisable. [Laboratoire.js](/D:/projet/p3/laboratoires-0912/src/main/webapp/general/app/view/produits/Laboratoire.js:31) · [GammeProduit.js](/D:/projet/p3/laboratoires-0912/src/main/webapp/general/app/view/produits/GammeProduit.js:37)
+
+4. **Suspecté — Le nettoyage de l’historique reste sensible à une écriture concurrente sur le produit d’essai.** Le script restaure uniquement les valeurs qu’il a posées et efface les identifiants d’historique relevés. Comme la lecture du dernier identifiant, la mise à jour et le relevé se font par trois appels SQL distincts, le relevé peut aussi inclure une ligne créée entre-temps par une autre session sur ce même produit. Aucun écart n’a été observé pendant cette exécution. [test-laboratoires-gammes-0912.js](/D:/projet/p3/laboratoires-0912/src/test/e2e/laboratoires/test-laboratoires-gammes-0912.js:59)
