@@ -14,6 +14,13 @@
  *  - bilan avant / apres : seules les lignes marquees ZZE2E LG sont creees, puis retirees par l'icone « Supprimer » ;
  *    les produits (t_famille) ne bougent pas ;
  *  - ergonomie (1280 x 600) : fenetre de saisie entiere dans l'ecran, boutons visibles ; refus explique a l'ecran.
+ * Suite du 10/12 (defauts preexistants) :
+ *  - « Supprimer » demande sa confirmation dans l'icone (premier clic seul : rien n'est supprime ; sans second clic,
+ *    l'icone revient au bout de 5 s) ;
+ *  - un laboratoire ou une gamme rattache a un produit est refuse avec un message (avant : erreur 500) ; le produit est
+ *    rattache par SQL (la fiche article est une JSP), puis rendu tel quel, et sa ligne d'historique retiree ;
+ *  - la grille affiche le libelle et le code en texte (un libelle a chevrons ne cree aucune balise) : la liste lue a
+ *    l'ecran est le texte affiche dans les cellules.
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -39,7 +46,14 @@ const ECRANS = [
   const nettoyer = () => { q(`DELETE FROM laboratoire WHERE TRIM(libelle) LIKE 'ZZE2E LG %'`); q(`DELETE FROM gamme_produit WHERE TRIM(libelle) LIKE 'ZZE2E LG %' OR TRIM(code) LIKE 'ZZE2ELG%'`); };
   const reste = () => +q(`SELECT (SELECT COUNT(*) FROM laboratoire WHERE TRIM(libelle) LIKE 'ZZE2E LG %') + (SELECT COUNT(*) FROM gamme_produit WHERE TRIM(libelle) LIKE 'ZZE2E LG %' OR TRIM(code) LIKE 'ZZE2ELG%')`);
   if (reste() > 0) { nettoyer(); }
-  const avant = { labos: q('SELECT COUNT(*) FROM laboratoire'), gammes: q('SELECT COUNT(*) FROM gamme_produit'), produits: empreinteProduits() };
+  const avant = { labos: q('SELECT COUNT(*) FROM laboratoire'), gammes: q('SELECT COUNT(*) FROM gamme_produit'), produits: empreinteProduits(),
+    journalMois: +q('SELECT IFNULL(MAX(id), 0) FROM t_journal_mois_modifie') };
+  const debut = q('SELECT NOW()');
+  /* produit de l'officine rattache le temps du test (sans laboratoire ni gamme), rendu tel quel a la fin */
+  const produitEssai = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' AND laboratoire_id IS NULL AND gamme_id IS NULL ORDER BY lg_FAMILLE_ID LIMIT 1");
+  avant.historique = produitEssai ? q(`SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`) : null;
+  let rattachements = 0;
+  const rendreProduit = () => { q(`UPDATE t_famille SET laboratoire_id = NULL, gamme_id = NULL WHERE lg_FAMILLE_ID = ${sql(produitEssai)} AND (laboratoire_id IS NOT NULL OR gamme_id IS NOT NULL)`); };
   try {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
@@ -58,10 +72,10 @@ const ECRANS = [
       /* ecran = base pour une recherche : lignes de la page affichee (libelle, code) et total de la barre de pages */
       const lireEcran = () => p.evaluate(([x, code]) => {
         const g = Ext.ComponentQuery.query(x + ' gridpanel')[0];
-        const lignes = [...g.getView().getEl().dom.querySelectorAll('.x-grid-row')].map((tr) => {
-          const r = g.getView().getRecord(tr);
-          return code ? r.get('code') + '|' + r.get('libelle') : r.get('libelle');
-        });
+        /* texte affiche dans les cellules (et non la valeur de l'enregistrement) : un libelle rendu en HTML s'y voit */
+        const col = (d) => g.columns.filter((c) => c.dataIndex === d)[0];
+        const cellule = (tr, d) => { const c = tr.querySelector('.x-grid-cell-' + col(d).id); return c ? c.textContent.replace(/\u00a0/g, ' ').trim() : null; };
+        const lignes = [...g.getView().getEl().dom.querySelectorAll('.x-grid-row')].map((tr) => (code ? cellule(tr, 'code') + '|' : '') + cellule(tr, 'libelle'));
         const barre = Ext.ComponentQuery.query(x + ' pagingtoolbar')[0];
         return { lignes, total: g.getStore().getTotalCount(), page: g.getStore().currentPage, info: barre.down('#displayItem') ? barre.down('#displayItem').el.dom.textContent : '' };
       }, [E.xtype, E.code]);
@@ -205,6 +219,11 @@ const ECRANS = [
       const chevrons = M + T.toUpperCase() + ' <i>CHEVRON</i>';
       await creer(chevrons, E.code ? 'ZZE2ELG' + T[0].toUpperCase() + 'H' : undefined);
       await annulerSaisie();
+      await rechercher('CHEVRON');
+      const grilleChevrons = await p.evaluate((g) => document.querySelectorAll('#' + g + ' .x-grid-row i').length, grille);
+      const lueChevrons = await rapprocher('libellé à chevrons affiché en texte dans la grille', 'CHEVRON');
+      ok(`${T} : grille : le libellé « ${chevrons} » s'affiche tel quel, aucune balise créée`, grilleChevrons === 0 && lueChevrons.lignes.some((l) => l.endsWith(chevrons)), JSON.stringify(lueChevrons.lignes) + ' ; balises ' + grilleChevrons);
+      await rechercher(M + T.toUpperCase());
       {
         const n0 = compter();
         const r = await creer(chevrons.toLowerCase(), E.code ? 'ZZE2ELG' + T[0].toUpperCase() + 'Y' : undefined);
@@ -252,6 +271,51 @@ const ECRANS = [
 
       /* ---------------------------------------------------------------- 5. suppression par l'icone, bilan */
       await rechercher(M + T.toUpperCase());
+      const confirmation = p.locator('.prestige-confirmer-icone');
+      const confirmer = async () => {
+        await confirmation.first().waitFor({ state: 'visible', timeout: 5000 });
+        await p.waitForTimeout(600); // un double-clic ne vaut pas confirmation (garde de 400 ms)
+        const recoit = await p.evaluate(() => { const b = document.querySelector('.prestige-confirmer-icone').getBoundingClientRect();
+          const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return b.bottom <= innerHeight && b.right <= innerWidth && !!e && e.classList.contains('prestige-confirmer-icone'); });
+        await confirmation.first().click();
+        return recoit;
+      };
+      /* 5.1 premier clic seul : rien n'est supprime, l'icone demande la confirmation puis revient */
+      {
+        const lib = beta, n1 = compter();
+        await icone(lib, 1);
+        await p.waitForTimeout(1500);
+        const texte = await confirmation.first().textContent().catch(() => null);
+        const intact = compter() === n1 && ligneBase(lib) !== '';
+        await p.waitForTimeout(5000);
+        const revenu = await confirmation.count() === 0;
+        ok(`${T} : icône « Supprimer » : le premier clic seul ne supprime rien, l'icône affiche « ${texte} », puis revient seule au bout de 5 s`,
+          intact && /Supprimer \?/.test(texte || '') && revenu && compter() === n1 && ligneBase(lib) !== '', JSON.stringify({ texte, intact, revenu }));
+      }
+      /* 5.2 ligne rattachee a un produit : refus explique, rien ne bouge (avant : erreur 500) */
+      if (produitEssai) {
+        const lib = beta, ligne = ligneBase(lib).split('|'), n1 = compter();
+        q(`UPDATE t_famille SET ${E.code ? 'gamme_id' : 'laboratoire_id'} = ${sql(ligne[0])} WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`);
+        rattachements++;
+        const rep = p.waitForResponse((r) => r.url().includes('/api/' + E.api + '/') && r.request().method() === 'DELETE', { timeout: 20000 });
+        await icone(lib, 1);
+        const recoit = await confirmer();
+        const r = await rep;
+        let corps = null; try { corps = await r.json(); } catch (e) { corps = { statut: r.status() }; }
+        await p.waitForTimeout(800);
+        const msg = await texteMessage(p);
+        ok(`${T} : suppression d'une ligne rattachée à 1 produit : refusée (HTTP 200), ligne et produit inchangés, refus expliqué à l'écran`,
+          r.status() === 200 && corps && corps.success === false && compter() === n1 && ligneBase(lib) === ligne.join('|')
+          && q(`SELECT ${E.code ? 'gamme_id' : 'laboratoire_id'} FROM t_famille WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`) === ligne[0]
+          && /rattach/.test(msg) && /1 produit/.test(msg) && msg.includes(lib), r.status() + ' ' + JSON.stringify(corps) + ' ; ' + msg);
+        ok(`${T} : bouton de confirmation visible et recevant le clic (1280 × 600)`, recoit);
+        await fermerMessage();
+        await attendreChargement();
+        await rapprocher('liste après le refus de suppression', M + T.toUpperCase());
+        rendreProduit();
+      } else {
+        ok(`${T} : produit disponible pour le rattachement`, false, 'aucun produit sans laboratoire ni gamme');
+      }
       let tours = 0;
       while (+q(`SELECT COUNT(*) FROM ${E.table} WHERE TRIM(libelle) LIKE 'ZZE2E LG %'`) > 0 && tours++ < 30) {
         const e = await lireEcran();
@@ -260,6 +324,7 @@ const ECRANS = [
         const n1 = compter();
         const rep = p.waitForResponse((r) => r.url().includes('/api/' + E.api + '/') && r.request().method() === 'DELETE', { timeout: 20000 });
         await icone(lib, 1);
+        await confirmer();
         await rep; await attendreChargement();
         if (compter() !== n1 - 1 || ligneBase(lib) !== '') { ok(`${T} : icône « Supprimer » [${lib}] retire exactement sa ligne`, false, n1 + ' -> ' + compter()); break; }
       }
@@ -270,7 +335,18 @@ const ECRANS = [
   } catch (e) {
     ok('Déroulement sans exception', false, e.stack);
   } finally {
+    if (produitEssai) {
+      rendreProduit();
+      /* le declencheur de t_famille ecrit une ligne d'historique a chaque mise a jour : celles du produit d'essai, retirees */
+      q(`DELETE FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)} AND dt_CREATED >= '${debut}'`);
+    }
     if (reste() > 0) { nettoyer(); }
+    /* la base est partagee (d'autres sessions y ecrivent) : le bilan porte sur le produit d'essai seul */
+    const histoEssai = produitEssai ? q(`SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`) : null;
+    ok(`Bilan : historique du produit d'essai (t_famille_history) revenu à l'état d'avant`, histoEssai === avant.historique, avant.historique + ' -> ' + histoEssai);
+    const marques = lignesSql(`SELECT mois FROM t_journal_mois_modifie WHERE id > ${avant.journalMois}`);
+    ok(`Bilan : chaque rattachement et chaque retour du produit d'essai marque les mois à recalculer (« * »), trace normale de la base : ${2 * rattachements} attendues`,
+      marques.filter((m) => m === '*').length >= 2 * rattachements, JSON.stringify(marques));
     ok('Bilan : nombre de laboratoires et de gammes revenu à l\'état d\'avant', q('SELECT COUNT(*) FROM laboratoire') === avant.labos && q('SELECT COUNT(*) FROM gamme_produit') === avant.gammes,
       JSON.stringify(avant) + ' -> ' + q('SELECT COUNT(*) FROM laboratoire') + '/' + q('SELECT COUNT(*) FROM gamme_produit'));
     ok('Bilan : produits (t_famille, laboratoire et gamme de chaque produit) inchangés', empreinteProduits() === avant.produits);

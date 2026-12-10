@@ -126,27 +126,30 @@ closeWindows: function () {
     },
     remove: function (view, rowIndex, colIndex, item, e, record, row) {
         var me = this;
-        var progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
-        Ext.Ajax.request({
-            method: 'DELETE',
-            headers: {'Content-Type': 'application/json'},
-            url: '../api/v1/gammeproduits/' + record.get('id'),
-            success: function (response, options) {
-                progress.hide();
-                var result = Ext.JSON.decode(response.responseText, true);
-                if (result.success) {
-                    me.doSearch(true);
-                } else {
-                    Ext.Msg.alert("Message", "L'opérateur a échouée");
+        /* 10/12 : la suppression se confirmait par aucun moyen (un clic = ligne effacee). Confirmation dans l'icone
+           (aucune fenetre surgissante) : premier clic « Supprimer ? », second clic la suppression. */
+        PrestigeConfirmation.icone(e.getTarget(), 'Supprimer ?', function () {
+            var progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            Ext.Ajax.request({
+                method: 'DELETE',
+                headers: {'Content-Type': 'application/json'},
+                url: '../api/v1/gammeproduits/' + record.get('id'),
+                success: function (response, options) {
+                    progress.hide();
+                    var result = Ext.JSON.decode(response.responseText, true);
+                    if (result && result.success) {
+                        me.doSearch(true);
+                    } else {
+                        /* refus explique (ligne rattachee a des produits) ; le libelle est affiche en texte */
+                        Ext.Msg.alert("Message", Ext.String.htmlEncode((result && result.msg) || "L'opération a échoué"));
+                    }
+                },
+                failure: function (response, options) {
+                    progress.hide();
+                    Ext.Msg.alert("Message", 'server-side failure with status code' + response.status);
                 }
-
-            },
-            failure: function (response, options) {
-                progress.hide();
-                Ext.Msg.alert("Message", 'server-side failure with status code' + response.status);
-            }
+            });
         });
-
     },
 
     doBeforechange: function (page, currentPage) {

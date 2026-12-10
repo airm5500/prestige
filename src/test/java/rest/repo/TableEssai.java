@@ -34,6 +34,8 @@ final class TableEssai {
     static final class Table<T extends AbstractEntity> {
         final Map<String, T> lignes = new LinkedHashMap<>();
         final boolean gamme;
+        /** produits (t_famille) rattaches a chaque ligne : cle etrangere laboratoire_id ou gamme_id */
+        final Map<String, Integer> rattachements = new HashMap<>();
 
         Table(boolean gamme) {
             this.gamme = gamme;
@@ -49,6 +51,13 @@ final class TableEssai {
 
         /** validation de la transaction : colonnes obligatoires, et index uniques (libelle, code) selon la collation */
         void valider() {
+            for (Map.Entry<String, Integer> r : rattachements.entrySet()) {
+                if (r.getValue() > 0 && !lignes.containsKey(r.getKey())) {
+                    throw new PersistenceException(
+                            "Cannot delete or update a parent row: a foreign key constraint fails (t_famille) "
+                                    + r.getKey());
+                }
+            }
             Map<String, String> libelles = new HashMap<>();
             Map<String, String> codes = new HashMap<>();
             for (T e : lignes.values()) {
@@ -97,6 +106,14 @@ final class TableEssai {
                         e.onPreUpdate();
                         return e;
                     }
+                    case "remove": {
+                        AbstractEntity e = (AbstractEntity) a[0];
+                        if (table.lignes.get(e.getId()) != e) {
+                            throw new IllegalArgumentException("Removing a detached instance " + e.getId());
+                        }
+                        table.lignes.remove(e.getId());
+                        return null;
+                    }
                     case "flush":
                         table.valider();
                         return null;
@@ -120,6 +137,13 @@ final class TableEssai {
                     case "setParameter":
                         valeurs.put(String.valueOf(a[0]), a[1]);
                         return proxy;
+                    case "getSingleResult": {
+                        /* nombre de produits rattaches a la ligne d'identifiant « id » */
+                        if (!hql.contains("TFamille")) {
+                            throw new UnsupportedOperationException("getSingleResult " + hql);
+                        }
+                        return (long) table.rattachements.getOrDefault(String.valueOf(valeurs.get("id")), 0);
+                    }
                     case "setMaxResults":
                         return proxy;
                     case "getResultList": {

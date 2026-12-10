@@ -75,4 +75,32 @@ public class LaboratoireRepo extends AbstractRepoImpl<Laboratoire> {
         ResultatEnregistrement r = enregistrer(laboratoire);
         return r.isSucces() ? (Laboratoire) r.getEntite() : null;
     }
+
+    /**
+     * Suppression depuis l'ecran (icone « Supprimer », confirmee dans l'icone). Defaut preexistant releve le 09/12 : le
+     * laboratoire rattache a des produits etait retire, puis la base refusait a la validation (cle etrangere de
+     * t_famille) : erreur 500 a l'ecran. La suppression est maintenant refusee avant la base, avec le nombre de
+     * produits.
+     */
+    public ResultatEnregistrement retirer(String id) {
+        Laboratoire ligne = StringUtils.isBlank(id) ? null : getEntityManager().find(Laboratoire.class, id);
+        if (ligne == null) {
+            return ResultatEnregistrement.refus("Laboratoire introuvable : il a peut-être déjà été supprimé.");
+        }
+        long produits = getEntityManager()
+                .createQuery("SELECT COUNT(o) FROM TFamille o WHERE o.laboratoire.id = :id", Long.class)
+                .setParameter("id", id).getSingleResult();
+        if (produits > 0) {
+            return ResultatEnregistrement.refus("Suppression impossible : le laboratoire « " + ligne.getLibelle()
+                    + " » est rattaché à " + produits + (produits > 1 ? " produits." : " produit."));
+        }
+        getEntityManager().remove(ligne);
+        return ResultatEnregistrement.succes(ligne);
+    }
+
+    /** ancien point d'entree : 1 si la ligne est supprimee, 0 si elle est refusee ou introuvable */
+    @Override
+    public int deleteById(String id) {
+        return retirer(id).isSucces() ? 1 : 0;
+    }
 }

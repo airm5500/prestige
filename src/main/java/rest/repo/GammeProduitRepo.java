@@ -87,4 +87,31 @@ public class GammeProduitRepo extends AbstractRepoImpl<GammeProduit> {
         ResultatEnregistrement r = enregistrer(gammeProduit);
         return r.isSucces() ? (GammeProduit) r.getEntite() : null;
     }
+
+    /**
+     * Suppression depuis l'ecran (icone « Supprimer », confirmee dans l'icone). Defaut preexistant releve le 09/12 : la
+     * gamme rattachee a des produits etait retiree, puis la base refusait a la validation (cle etrangere de t_famille)
+     * : erreur 500 a l'ecran. La suppression est maintenant refusee avant la base, avec le nombre de produits.
+     */
+    public ResultatEnregistrement retirer(String id) {
+        GammeProduit ligne = StringUtils.isBlank(id) ? null : getEntityManager().find(GammeProduit.class, id);
+        if (ligne == null) {
+            return ResultatEnregistrement.refus("Gamme introuvable : elle a peut-être déjà été supprimée.");
+        }
+        long produits = getEntityManager()
+                .createQuery("SELECT COUNT(o) FROM TFamille o WHERE o.gamme.id = :id", Long.class)
+                .setParameter("id", id).getSingleResult();
+        if (produits > 0) {
+            return ResultatEnregistrement.refus("Suppression impossible : la gamme « " + ligne.getLibelle()
+                    + " » est rattachée à " + produits + (produits > 1 ? " produits." : " produit."));
+        }
+        getEntityManager().remove(ligne);
+        return ResultatEnregistrement.succes(ligne);
+    }
+
+    /** ancien point d'entree : 1 si la ligne est supprimee, 0 si elle est refusee ou introuvable */
+    @Override
+    public int deleteById(String id) {
+        return retirer(id).isSucces() ? 1 : 0;
+    }
 }

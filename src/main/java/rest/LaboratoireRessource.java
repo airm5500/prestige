@@ -58,10 +58,11 @@ public class LaboratoireRessource {
     @Path("{id}")
     public Response remove(@PathParam("id") String id) {
 
-        int result = repo.deleteById(id);
-        if (result > 0) {
+        /* 09/12 : une ligne rattachee a des produits provoquait une erreur 500 ; refus explique desormais */
+        ResultatEnregistrement r = repo.retirer(id);
+        if (r.isSucces()) {
             return Response.ok().entity(ResultFactory.getSuccessResultMsg()).build();
         }
-        return Response.ok().entity(ResultFactory.getFailResult()).build();
+        return Response.ok().entity(ResultFactory.getFailResult(r.getMessage())).build();
     }
 }
