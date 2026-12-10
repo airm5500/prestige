@@ -64,6 +64,15 @@ Interblocages MariaDB (erreur 1213) à la clôture des ventes : 91 à 32 fils, 1
 `MvtProduitServiceImpl.verrouiller` (`flush()` puis `refresh(PESSIMISTIC_WRITE)`) ← `verrouillerArticles`. Le rapport du
 29/10 n'en comptait aucun. Confié à la session `interblocages-vente` (branche `interblocages-verrouiller-articles`).
 
+**Décision de l'utilisateur (10/12) : « oui arrête, on garde le code actuel ».** Aucun interblocage suggestion/vente
+n'apparaît dans les journaux réels (capitale : ceux de `marquer_mois_vente` des 30/11 et 01/12, corrigés par V7.6.51,
+puis un seul le 04/12 sur le signal d'une vente en saisie ; providence : un seul le 03/12 sur `t_rum` ; appaul : aucun
+du 25/08 au 07/12). Le défaut reste **suspecté**, vu seulement à l'essai de 15 postes : ne pas le corriger sans constat
+dans un journal de pharmacie. La correction (branche `PRES-/interblocages-verrouiller-articles-984bba`, dernier commit
+7d8335fd8) et la migration V8.4.8 sont abandonnées, rien n'est fusionné ; la branche est conservée. La session a nettoyé
+par identifiant sa génération d'essai dans `laborex_audit` (30 suggestions, 2 862 lignes) et remis domain8 sur
+l'intégration e0a4ef2b9. `laborex_audit` garde l'entrée Flyway 8.4.8. L'essai prévu sur `plaque` n'a pas été joué.
+
 ## 5. Résultat du réveil sur le poste local (domain2, 10/12 05:25)
 
 | Recherche « PARA » (Fiche article) | Total | Connexion | Serveur (1er octet) | Navigateur |
@@ -86,7 +95,11 @@ serveur de l'officine, dira quelle part (connexion, serveur, navigateur) porte l
 
 ## 6. Reste à jouer (verrou global, après la campagne de la session principale)
 
-- `charge-postes` à 32 fils une fois les interblocages corrigés, pour le vert.
+- `charge-postes` : **preuve du vert non obtenue**. Le module est prouvé rouge (5 fils, et interblocages à 32 fils),
+  mais aucun vert sur une installation correcte, puisque l'application elle-même produit des interblocages sous 15
+  postes et que leur correction est abandonnée. Pour l'obtenir sans toucher au code : soit accepter un plafond
+  d'interblocages non nul dans les règles du module (décision de l'utilisateur), soit le jouer avec moins de postes.
+- `reveil-poste` : à lancer depuis un poste de comptoir réel vers le serveur de l'officine.
 
 ## 7. Traces laissées
 
