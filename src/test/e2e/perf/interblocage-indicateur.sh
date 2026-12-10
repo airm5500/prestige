@@ -194,7 +194,21 @@ cycleCompteur() {
        CREATE TABLE ligne_vente (id VARCHAR(40) PRIMARY KEY, lg_FAMILLE_ID VARCHAR(40),
          CONSTRAINT ligne_vente_fk FOREIGN KEY (lg_FAMILLE_ID) REFERENCES t_famille (lg_FAMILLE_ID)) ENGINE=InnoDB;" || exit 2
   local t3
-  if [ "$1" = UNE_TRANSACTION ]; then
+  if [ "$1" = LOTS_SKIP_LOCKED ] || [ "$1" = LOTS_ATTENTE ]; then
+    local saut="SKIP LOCKED"; [ "$1" = LOTS_ATTENTE ] && saut=""
+    # lots de produits : fiches du lot prises en FOR UPDATE SKIP LOCKED (une fiche tenue par une caisse est sautee,
+    # repassee ensuite avec l'attente normale) ; la suggestion n'attend jamais une fiche en en tenant d'autres
+    t3="SET innodb_lock_wait_timeout = 20; DO SLEEP($PAUSE * 1.75); CREATE TEMPORARY TABLE pris (id VARCHAR(40));
+        START TRANSACTION;
+        INSERT INTO pris SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID IN ('F1', 'F3') ORDER BY lg_FAMILLE_ID FOR UPDATE $saut;
+        INSERT INTO t_suggestion_order_details SELECT UUID(), 'S_LOURDE', id, 'is_Process' FROM pris ORDER BY id;
+        SELECT CONCAT('LOT1 ', GROUP_CONCAT(id ORDER BY id)) FROM pris; DO SLEEP($PAUSE); COMMIT;
+        START TRANSACTION;
+        CREATE TEMPORARY TABLE reste (id VARCHAR(40));
+        INSERT INTO reste SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID IN ('F1', 'F3') AND lg_FAMILLE_ID NOT IN (SELECT id FROM pris) ORDER BY lg_FAMILLE_ID FOR UPDATE;
+        INSERT INTO t_suggestion_order_details SELECT UUID(), 'S_LOURDE', id, 'is_Process' FROM reste ORDER BY id;
+        COMMIT;"
+  elif [ "$1" = UNE_TRANSACTION ]; then
     t3="SET innodb_lock_wait_timeout = 20; START TRANSACTION; $(ligneSugg F1) DO SLEEP($PAUSE * 3); $(ligneSugg F3) COMMIT;"
   else
     t3="SET innodb_lock_wait_timeout = 20; START TRANSACTION; $(ligneSugg F1) COMMIT; DO SLEEP($PAUSE * 3);
@@ -211,14 +225,20 @@ cycleCompteur() {
   # erreurs, dont interblocages (1213) : un depassement de delai (1205) ne vaut pas temoin (relecture Codex n° 2, point 8)
   echo "$(cat "$TMP/t1" "$TMP/t2" "$TMP/t3" | grep -c 'ERROR') $(cat "$TMP/t1" "$TMP/t2" "$TMP/t3" | grep -c 'ERROR 1213')"
 }
-for v in UNE_TRANSACTION PAR_PRODUIT; do
+for v in UNE_TRANSACTION LOTS_ATTENTE PAR_PRODUIT LOTS_SKIP_LOCKED; do
   preparer APRES
   read -r n nInter <<<"$(cycleCompteur "$v")"
   lignes=$(sql "SELECT (SELECT COUNT(*) FROM t_suggestion_order_details) + (SELECT COUNT(*) FROM ligne_vente)")
   e=$(ecartsRegle)
   echo "suggestion lourde x ligne de vente x cloture (compteur), $v : $n erreur(s) dont $nInter interblocage(s), $lignes ligne(s) ecrite(s) sur 3, $e fiche(s) hors de la regle complete"
-  if [ "$v" = UNE_TRANSACTION ] && [ "$nInter" -eq 0 ]; then echo "   ! la suggestion en une transaction ne s'interbloque pas : essai inoperant"; echec=1; fi
-  if [ "$v" = PAR_PRODUIT ] && { [ "$n" -ne 0 ] || [ "$lignes" -ne 3 ] || [ "$e" -ne 0 ]; }; then echo "   ! cycle ou donnees fausses avec une transaction par produit"; echec=1; fi
+  if { [ "$v" = UNE_TRANSACTION ] || [ "$v" = LOTS_ATTENTE ]; } && [ "$nInter" -eq 0 ]; then echo "   ! la suggestion en une transaction ne s'interbloque pas : essai inoperant"; echec=1; fi
+  if [ "$v" = LOTS_SKIP_LOCKED ]; then
+    lot1=$(grep -o 'LOT1 .*' "$TMP/t3")
+    grep -h ERROR "$TMP/t1" "$TMP/t2" "$TMP/t3" | sed "s/^/   /"
+    echo "   $lot1 (F3, tenue par la caisse T1, doit etre sautee au premier lot)"
+    if [ "$lot1" != "LOT1 F1" ]; then echo "   ! le premier lot n'a pas saute la fiche tenue : essai inoperant"; echec=1; fi
+  fi
+  if [ "$v" != UNE_TRANSACTION ] && [ "$v" != LOTS_ATTENTE ] && { [ "$n" -ne 0 ] || [ "$lignes" -ne 3 ] || [ "$e" -ne 0 ]; }; then echo "   ! cycle ou donnees fausses ($v)"; echec=1; fi
 done
 [ $echec -eq 0 ] && echo OK || echo ECHEC
 exit $echec
