@@ -45,7 +45,7 @@
  * maintenant » (Stabilite du serveur, onglet Sauvegardes) a ces minutes du rejeu.
  *
  * Variables : BASE, DB_TEST + E2E_BASE_LIBRE=1, MARIADB_OPTIONS, PALIERS (1,2,4,8,15), DUREE_PALIER (300), LOURDS (0),
- * PERIODE_LOURDE (30), LOURD_MAX (2400 s),
+ * PERIODE_LOURDE (30), LOURD_MAX (2400 s), LOURD_FIN (marge apres la fin du palier, s),
  * PAUSE_CAISSE (8), GESTE_MAX (120), SERVEUR_PID (processus Java de Payara), JSTAT, SORTIE,
  * ROLES (liste separee par des virgules, ou « caisse »), VENTES_HEURE, SEUIL_LENT (2000), JSTACK, REJOUER,
  * REJEU_MINUTES (60), ACCELERATION (1), SAUVEGARDES_A.
@@ -82,6 +82,10 @@ const PERIODE_LOURDE = Number(process.env.PERIODE_LOURDE || 30);
 /* attente maximale du resultat d'un etat lourd (defaut 40 min) ; le validateur la borne a la duree de l'essai, sinon une
    suggestion plus longue que l'essai l'empeche de finir et d'ecrire sa synthese (essais du 10/12, tues a 1 261 s) */
 const LOURD_MAX = Number(process.env.LOURD_MAX || 2400) * 1000;
+/* LOURD_FIN (s) : attente bornee a la fin du palier plus cette marge, quelle que soit l'heure du clic (retour Codex du
+   10/12 : une suggestion lancee a la 359e seconde attendait encore LOURD_MAX) */
+const LOURD_FIN = process.env.LOURD_FIN ? Number(process.env.LOURD_FIN) * 1000 : null;
+if (!(LOURD_MAX > 0) || (LOURD_FIN !== null && !(LOURD_FIN > 0))) { throw new Error('LOURD_MAX et LOURD_FIN : durees en secondes, strictement positives'); }
 for (let k = 0; k < LOURDS; k++) { ROLES[Math.max(...PALIERS) + k] = 'suggestion'; }
 const SAUVEGARDES_A = (process.env.SAUVEGARDES_A || '').split(',').filter(Boolean).map(Number);
 if (SAUVEGARDES_A.length) { ROLES[Math.max(...PALIERS) + LOURDS] = 'sauvegarde'; }
@@ -504,7 +508,7 @@ async function poste(b, i, fin, palier) {
           const box = await p.locator('#' + id).boundingBox();
           await p.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
           await p.locator('.x-menu-item:visible').filter({ hasText: /quantités vendues/ }).first().click();
-          await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /produits suggérés/.test(m.el.dom.textContent)), null, { timeout: LOURD_MAX });
+          await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /produits suggérés/.test(m.el.dom.textContent)), null, { timeout: LOURD_FIN === null ? LOURD_MAX : Math.max(1000, Math.min(LOURD_MAX, fin + LOURD_FIN - Date.now())) });
           await p.evaluate(() => Ext.MessageBox.hide());
         });
       }

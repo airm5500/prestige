@@ -97,7 +97,7 @@ function pidDomaine() {
 /* ---------- l'essai ---------- */
 const SORTIE = path.join(ENV_E2E.TMP, 'validateur-charge-' + Date.now() + '.json');
 const env = Object.assign({}, process.env, { PALIERS: String(POSTES), DUREE_PALIER: String(DUREE), LOURDS: String(LOURDS), CHARGE_COPIE: '1', SORTIE,
-  GESTE_MAX: process.env.GESTE_MAX || '120', LOURD_MAX: process.env.LOURD_MAX || String(DUREE + 60), SERVEUR_PID: process.env.SERVEUR_PID || pidDomaine() });
+  GESTE_MAX: process.env.GESTE_MAX || '120', LOURD_FIN: '60', SERVEUR_PID: process.env.SERVEUR_PID || pidDomaine() });
 console.log('Essai : ' + POSTES + ' postes + ' + LOURDS + ' etat(s) lourd(s), ' + DUREE + ' s, domaine ' + nomDomaine + ' (' + dom.fils.max + ' fils HTTP), base ' + ENV_E2E.BASE + ', processus ' + env.SERVEUR_PID);
 const r = spawnSync(process.execPath, [path.join(__dirname, '../perf/charge-officine.js')], { env, encoding: 'utf8', timeout: (DUREE + 900) * 1000, maxBuffer: 64 * 1024 * 1024 });
 /* synthese seulement (lignes === et gestes), adresses sans parametres (point 8) */

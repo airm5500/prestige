@@ -103,12 +103,16 @@ const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  
       if (m !== 'GET' && !/\/(search|list|liste|find|rechercher)/i.test(route.request().url())) { ecritures++; return route.abort(); } return route.continue(); });
     await rechercher('a chaud, 1re (chauffe)');
     const chaud = await rechercher('a chaud, reference');
+    ok('A chaud : la recherche est bien partie au serveur (produit-search/fiche)', /produit-search\/fiche/.test(chaud.pire.url), chaud.pire.url);
     for (const min of PAUSES) {
       console.log('   ... ' + min + ' min sans activite');
       erreurs.length = 0;
       await p.waitForTimeout(min * 60000);
       const apres = await rechercher('apres ' + min + ' min, 1re recherche');
       const suite = await rechercher('apres ' + min + ' min, 2e recherche');
+      /* retour Codex du 10/12 : une recherche qui ne part pas mesurerait 0 ms et passerait au vert */
+      ok('Apres ' + min + ' min sans activite : la recherche est bien partie au serveur (produit-search/fiche)',
+        [apres, suite].every((x) => /produit-search\/fiche/.test(x.pire.url)), apres.pire.url + ' ; ' + suite.pire.url);
       ok('Apres ' + min + ' min sans activite : session toujours valide, aucune erreur', !dansConnexion() && erreurs.length === 0,
         dansConnexion() ? 'retour a la page de connexion' : erreurs.slice(0, 4).join(' | ') || 'aucune');
       const ecart = apres.total - chaud.total;
