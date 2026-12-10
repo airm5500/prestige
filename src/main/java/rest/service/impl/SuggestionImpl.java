@@ -878,19 +878,53 @@ public class SuggestionImpl implements SuggestionService {
          */
         Set<String> entetesCreees = new HashSet<>();
         /*
-         * Puis (10/12, essai de charge rejoue apres V8.4.8) : une transaction par produit (EcritureSuggestionLots),
-         * pour ne jamais tenir plus d'une fiche a la fois ; un produit en erreur est annule seul et signale « Erreur
-         * technique », comme avant.
+         * Puis (10/12, essai de charge rejoue apres V8.4.8) : la suggestion, une transaction de 15 a 20 s, gardait les
+         * fiches et fermait un cycle avec deux caisses (compteur de references). Ecriture par lots d'une centaine de
+         * produits (EcritureSuggestionLots.ecrireLot) : fiches prises en SKIP LOCKED, une fiche tenue par un autre
+         * poste est sautee et repassee ; la suggestion n'attend jamais une fiche en en tenant d'autres. Une transaction
+         * par produit (premier essai) etait 16 fois plus lente : une ecriture disque par validation. Dernier recours,
+         * lot en erreur, ou serveur sans SKIP LOCKED : un produit par transaction, attente normale (une seule fiche
+         * tenue). Un produit qui ne peut etre ecrit est signale « Erreur technique », jamais perdu.
          */
-        for (List<LigneAEcrire> produit : parProduit(ordreEcriture(aEcrire))) {
+        List<List<LigneAEcrire>> reste = parProduit(ordreEcriture(aEcrire));
+        List<List<LigneAEcrire>> unParUn = new ArrayList<>();
+        if (ecritureLots.lotsPossibles()) {
+            for (int tour = 0; tour < TOURS_LOTS && !reste.isEmpty(); tour++) {
+                if (tour > 0) {
+                    pauseEntreTours();
+                }
+                List<List<LigneAEcrire>> sautes = new ArrayList<>();
+                for (List<List<LigneAEcrire>> lot : lots(reste, TAILLE_LOT)) {
+                    try {
+                        Set<String> sautesIds = new HashSet<>(ecritureLots.ecrireLot(lot.stream()
+                                .map(produit -> produit.stream()
+                                        .map(l -> ligneParIdentifiants(l, entetesCreees.contains(l.suggestion)))
+                                        .collect(Collectors.toList()))
+                                .collect(Collectors.toList())));
+                        for (List<LigneAEcrire> produit : lot) {
+                            if (sautesIds.contains(produit.get(0).famille.getLgFAMILLEID())) {
+                                sautes.add(produit);
+                            } else {
+                                ecrit(produit, count, entetesCreees);
+                            }
+                        }
+                    } catch (Exception e) {
+                        // lot annule en entier : repris produit par produit, pour n'ecarter que le produit en cause
+                        LOG.log(Level.WARNING, "Lot de suggestion annule, repris produit par produit", e);
+                        unParUn.addAll(lot);
+                    }
+                }
+                reste = sautes;
+            }
+        }
+        unParUn.addAll(reste);
+        unParUn.sort(Comparator.comparing(produit -> produit.get(0).famille.getLgFAMILLEID()));
+        for (List<LigneAEcrire> produit : unParUn) {
             try {
                 ecritureLots.ecrireLignesProduit(
                         produit.stream().map(l -> ligneParIdentifiants(l, entetesCreees.contains(l.suggestion)))
                                 .collect(Collectors.toList()));
-                produit.forEach(l -> {
-                    count.increment();
-                    entetesCreees.add(l.suggestion);
-                });
+                ecrit(produit, count, entetesCreees);
             } catch (Exception e) {
                 LOG.log(Level.SEVERE, null, e);
                 produit.forEach(l -> ajouterProduitIgnore(detailIgnores, ignores, l.famille.getLgFAMILLEID(),
@@ -946,6 +980,36 @@ public class SuggestionImpl implements SuggestionService {
                         .map(TFamilleGrossiste::getLgFAMILLEGROSSISTEID).collect(Collectors.toList());
         return new EcritureSuggestionLots.Ligne(l.suggestion, enteteDejaCree, STATUT_IS_PROGRESS,
                 l.famille.getLgFAMILLEID(), l.grossiste.getLgGROSSISTEID(), l.quantite, actifs);
+    }
+
+    /** Produits par lot d'ecriture (une validation, donc une ecriture disque, par lot). */
+    static final int TAILLE_LOT = 100;
+    /** Tours de lots : un produit saute (fiche tenue) est repasse ; ensuite, ecrit seul avec l'attente normale. */
+    static final int TOURS_LOTS = 3;
+
+    /** Produits consecutifs par lots de {@code taille}, dans l'ordre recu. */
+    static <T> List<List<T>> lots(List<T> produits, int taille) {
+        List<List<T>> r = new ArrayList<>();
+        for (int i = 0; i < produits.size(); i += taille) {
+            r.add(new ArrayList<>(produits.subList(i, Math.min(i + taille, produits.size()))));
+        }
+        return r;
+    }
+
+    private static void ecrit(List<LigneAEcrire> produit, LongAdder count, Set<String> entetesCreees) {
+        produit.forEach(l -> {
+            count.increment();
+            entetesCreees.add(l.suggestion);
+        });
+    }
+
+    /** Laisse a la caisse qui tient une fiche sautee le temps de terminer sa vente. */
+    private static void pauseEntreTours() {
+        try {
+            Thread.sleep(250);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**

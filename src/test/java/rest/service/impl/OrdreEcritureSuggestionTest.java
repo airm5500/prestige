@@ -166,4 +166,44 @@ class OrdreEcritureSuggestionTest {
             assertEquals(attendus, l.couplesActifs, "cas " + cas);
         }
     }
+
+    @Test
+    @DisplayName("lots : taille maximale, ordre garde, aucun produit perdu ni double")
+    void lots() {
+        Random r = new Random(GRAINE + 2);
+        for (int cas = 0; cas < 3000; cas++) {
+            int n = r.nextInt(500);
+            int taille = 1 + r.nextInt(150);
+            List<Integer> produits = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                produits.add(i);
+            }
+            List<List<Integer>> lots = SuggestionImpl.lots(produits, taille);
+            List<Integer> remis = new ArrayList<>();
+            for (int i = 0; i < lots.size(); i++) {
+                List<Integer> lot = lots.get(i);
+                assertTrue(!lot.isEmpty() && lot.size() <= taille, "cas " + cas);
+                assertTrue(i == lots.size() - 1 || lot.size() == taille, "lot incomplet avant la fin, cas " + cas);
+                remis.addAll(lot);
+            }
+            assertEquals(produits, remis, "cas " + cas);
+            assertEquals((n + taille - 1) / taille, lots.size(), "cas " + cas);
+        }
+    }
+
+    @Test
+    @DisplayName("SKIP LOCKED : MariaDB 10.6 et plus, MySQL 8 et plus ; version ancienne ou inconnue : repli produit par produit")
+    void accepteSkipLocked() {
+        String[] oui = { "10.6.18-MariaDB", "10.6.22-MariaDB-log", "10.8.5-MariaDB",
+                "10.11.6-MariaDB-1:10.11.6+maria~ubu2204", "11.4.2-MariaDB", "10.6.0-MariaDB", "8.0.34", "8.4.0",
+                "10.7.1" };
+        String[] non = { "10.5.12-MariaDB", "10.4.32-MariaDB", "10.3.39-MariaDB-0+deb10u1", "5.7.40-log",
+                "5.5.68-MariaDB", "10.1.48-MariaDB", "", "  ", "inconnue", null };
+        for (String v : oui) {
+            assertTrue(EcritureSuggestionLots.accepteSkipLocked(v), v);
+        }
+        for (String v : non) {
+            assertTrue(!EcritureSuggestionLots.accepteSkipLocked(v), String.valueOf(v));
+        }
+    }
 }

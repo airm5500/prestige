@@ -203,11 +203,7 @@ cycleCompteur() {
         INSERT INTO pris SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID IN ('F1', 'F3') ORDER BY lg_FAMILLE_ID FOR UPDATE $saut;
         INSERT INTO t_suggestion_order_details SELECT UUID(), 'S_LOURDE', id, 'is_Process' FROM pris ORDER BY id;
         SELECT CONCAT('LOT1 ', GROUP_CONCAT(id ORDER BY id)) FROM pris; DO SLEEP($PAUSE); COMMIT;
-        START TRANSACTION;
-        CREATE TEMPORARY TABLE reste (id VARCHAR(40));
-        INSERT INTO reste SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID IN ('F1', 'F3') AND lg_FAMILLE_ID NOT IN (SELECT id FROM pris) ORDER BY lg_FAMILLE_ID FOR UPDATE;
-        INSERT INTO t_suggestion_order_details SELECT UUID(), 'S_LOURDE', id, 'is_Process' FROM reste ORDER BY id;
-        COMMIT;"
+        START TRANSACTION; $(ligneSugg F3) COMMIT;"
   elif [ "$1" = UNE_TRANSACTION ]; then
     t3="SET innodb_lock_wait_timeout = 20; START TRANSACTION; $(ligneSugg F1) DO SLEEP($PAUSE * 3); $(ligneSugg F3) COMMIT;"
   else
@@ -240,5 +236,48 @@ for v in UNE_TRANSACTION LOTS_ATTENTE PAR_PRODUIT LOTS_SKIP_LOCKED; do
   fi
   if [ "$v" != UNE_TRANSACTION ] && [ "$v" != LOTS_ATTENTE ] && { [ "$n" -ne 0 ] || [ "$lignes" -ne 3 ] || [ "$e" -ne 0 ]; }; then echo "   ! cycle ou donnees fausses ($v)"; echec=1; fi
 done
+# 7 : dernier recours (fiche sautee a tous les tours, ecrite seule avec l'attente normale) : pendant son attente, la
+#     suggestion ne tient aucune autre fiche. T1 (caisse) tient F3 ; la suggestion ecrit le lot {F1, F3} en SKIP LOCKED
+#     (F1 ecrite, F3 sautee), valide, puis attend F3 seule ; pendant cette attente, un autre poste prend F1 en NOWAIT.
+preparer APRES
+sql "DROP TABLE IF EXISTS sonde; CREATE TABLE sonde (n INT) ENGINE=InnoDB" || exit 2
+t1="SET innodb_lock_wait_timeout = 20; START TRANSACTION; $(verrou F3) DO SLEEP($PAUSE * 4); COMMIT;"
+t3="SET innodb_lock_wait_timeout = 20; DO SLEEP($PAUSE); CREATE TEMPORARY TABLE pris (id VARCHAR(40));
+    START TRANSACTION;
+    INSERT INTO pris SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID IN ('F1', 'F3') ORDER BY lg_FAMILLE_ID FOR UPDATE SKIP LOCKED;
+    INSERT INTO t_suggestion_order_details SELECT UUID(), 'S_LOURDE', id, 'is_Process' FROM pris ORDER BY id;
+    SELECT CONCAT('LOT ', GROUP_CONCAT(id)) FROM pris; COMMIT;
+    START TRANSACTION; $(ligneSugg F3) COMMIT;"
+# (comme EcritureSuggestionLots.ecrireLignesProduit : seules les lignes du produit saute, sans relire les autres fiches ;
+#  une relecture verrouillante de {F1, F3} filtree garderait F1 en lecture repetable)
+t4="DO SLEEP($PAUSE * 2.5); START TRANSACTION; SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID = 'F1' FOR UPDATE NOWAIT;
+    INSERT INTO sonde VALUES (1); COMMIT;"
+sql "$t1" >"$TMP/t1" 2>&1 & p1=$!
+sql "$t3" >"$TMP/t3" 2>&1 & p3=$!
+sql "$t4" >"$TMP/t4" 2>&1 & p4=$!
+sleep $((PAUSE * 3))
+attente=$(sql "SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT'")
+wait $p1 $p3 $p4
+erreurs=$(cat "$TMP/t1" "$TMP/t3" "$TMP/t4" | grep -c ERROR)
+sondeOk=$(sql "SELECT COUNT(*) FROM sonde")
+lignes=$(sql "SELECT COUNT(*) FROM t_suggestion_order_details")
+lot=$(grep -o 'LOT .*' "$TMP/t3")
+if [ "$lot" != "LOT F1" ]; then echo "   ! le lot n'a pas saute F3 ($lot) : essai inoperant"; echec=1; fi
+echo "dernier recours (F3 tenue par une caisse) : $attente transaction(s) en attente pendant l'essai, F1 prise en NOWAIT par un autre poste : $sondeOk, $erreurs erreur(s), $lignes ligne(s) ecrite(s) sur 2"
+cat "$TMP/t1" "$TMP/t3" "$TMP/t4" | grep ERROR | sed "s/^/   /"
+if [ "$attente" -lt 1 ] || [ "$sondeOk" -ne 1 ] || [ "$erreurs" -ne 0 ] || [ "$lignes" -ne 2 ]; then
+  echo "   ! le dernier recours tient une autre fiche pendant son attente, ou n'a pas attendu"; echec=1
+fi
+# meme essai, temoin : dernier recours qui garde F1 (meme transaction que le lot) -> F1 refusee en NOWAIT
+preparer APRES
+sql "DROP TABLE IF EXISTS sonde; CREATE TABLE sonde (n INT) ENGINE=InnoDB" || exit 2
+t3t="SET innodb_lock_wait_timeout = 20; DO SLEEP($PAUSE); START TRANSACTION; $(ligneSugg F1) $(verrou F3) $(ligneSugg F3) COMMIT;"
+sql "$t1" >"$TMP/t1" 2>&1 & p1=$!
+sql "$t3t" >"$TMP/t3" 2>&1 & p3=$!
+sql "$t4" >"$TMP/t4" 2>&1 & p4=$!
+wait $p1 $p3 $p4
+sondeT=$(sql "SELECT COUNT(*) FROM sonde")
+echo "temoin (le recours garde F1) : F1 prise en NOWAIT : $sondeT (attendu 0)"
+if [ "$sondeT" -ne 0 ]; then echo "   ! temoin inoperant : la sonde NOWAIT ne voit pas une fiche tenue"; echec=1; fi
 [ $echec -eq 0 ] && echo OK || echo ECHEC
 exit $echec
