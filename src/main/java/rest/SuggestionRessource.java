@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -18,6 +19,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.inject.Inject;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceContext;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.ws.rs.Consumes;
@@ -56,6 +59,8 @@ public class SuggestionRessource {
     private HttpServletRequest servletRequest;
     @EJB
     private SuggestionService suggestionService;
+    @PersistenceContext(unitName = "JTA_UNIT")
+    private EntityManager em;
 
     @GET
     @Path("csv")
@@ -83,11 +88,45 @@ public class SuggestionRessource {
                 throw new WebApplicationException("File Not Found !!");
             }
         };
-        String filename = "Suggestion_PRESTIGE_du_"
-                + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + ".csv";
+        String filename = nomFichier(nomGrossiste(suggestionId), LocalDateTime.now());
         return Response.ok(output, MediaType.APPLICATION_OCTET_STREAM)
                 .header("content-disposition", "attachment; filename = " + filename).build();
 
+    }
+
+    /** Le libelle du grossiste de la suggestion, ou null (suggestion inconnue, sans grossiste). */
+    private String nomGrossiste(String suggestionId) {
+        if (suggestionId == null || suggestionId.isEmpty()) {
+            return null;
+        }
+        try {
+            List<String> l = em
+                    .createQuery("SELECT o.lgGROSSISTEID.strLIBELLE FROM TSuggestionOrder o"
+                            + " WHERE o.lgSUGGESTIONORDERID = :id", String.class)
+                    .setParameter("id", suggestionId).setMaxResults(1).getResultList();
+            return l.isEmpty() ? null : l.get(0);
+        } catch (RuntimeException e) {
+            Logger.getLogger(SuggestionRessource.class.getName()).log(Level.WARNING,
+                    "Grossiste de la suggestion introuvable : nom de fichier par defaut", e);
+            return null;
+        }
+    }
+
+    /**
+     * Demande du 10/12 : {@code Suggestion_<grossiste>_AAAA-MM-JJ_HH-mm-ss.csv}. Le libelle du grossiste est
+     * translittere (accents retires) et tout caractere hors lettres, chiffres et tiret devient « _ ».
+     */
+    static String nomFichier(String grossiste, LocalDateTime quand) {
+        String base = grossiste == null ? "" : grossiste;
+        String sansAccents = Normalizer.normalize(base, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        String propre = sansAccents.replaceAll("[^A-Za-z0-9-]+", "_").replaceAll("_+", "_").replaceAll("^_+|_+$", "");
+        if (propre.length() > 60) {
+            propre = propre.substring(0, 60).replaceAll("_+$", "");
+        }
+        if (propre.isEmpty()) {
+            propre = "grossiste";
+        }
+        return "Suggestion_" + propre + "_" + quand.format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")) + ".csv";
     }
 
     enum ArticleHeader {
