@@ -607,14 +607,15 @@ class InteractionsServiceBaseTest {
                 "INSERT INTO t_interaction (lg_INTERACTION_ID, str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
                         + " str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_NIVEAU, str_SOURCE, str_ORIGINE, bool_ACTIF, bool_A_RELIRE,"
                         + " dt_CREATED) VALUES ('ZZAUDIT-CLA', 'CLASSE', 'zzaudit alpha', 'ZZAUDIT ALPHA', 'DCI', 'zzaudit gamma',"
-                        + " 'ZZAUDIT GAMMA', 2, 'Précaution d''emploi', 'MAYITE', 'zzaudit beta', 1, 1, NOW())");
+                        + " 'ZZAUDIT GAMMA', 2, 'Précaution d''emploi', 'MAYITE', 'zzaudit gamma', 1, 1, NOW())");
         java.util.Map<String, String[]> connus = new java.util.HashMap<>();
         connus.put("zzaudit alpha", new String[] { "DCI", "ZZAUDIT ALPHA" });
         svc.enregistrer("zzaudit gamma", "ZZAUDIT GAMMA", "REF", "EMP", util.interactions.TexteInteractions
                 .lire("Contre-indiqué avec ZZAUDIT ALPHA.", java.util.Set.of("zzaudit gamma"), connus));
-        assertEquals("CLASSE|DCI|2|ZZAUDIT-CLA ; DCI|DCI|4|nouvelle",
+        // ligne de classe rattachee a la page relue, encore a relire : desactivee ; la substance a sa propre ligne
+        assertEquals("CLASSE|DCI|2|0|ZZAUDIT-CLA ; DCI|DCI|4|1|nouvelle",
                 BaseJdbc.q(cx, "SELECT GROUP_CONCAT(CONCAT_WS('|',"
-                        + " str_TYPE_A, str_TYPE_B, int_GRAVITE, IF(lg_INTERACTION_ID = 'ZZAUDIT-CLA', lg_INTERACTION_ID, 'nouvelle'))"
+                        + " str_TYPE_A, str_TYPE_B, int_GRAVITE, bool_ACTIF + 0, IF(lg_INTERACTION_ID = 'ZZAUDIT-CLA', lg_INTERACTION_ID, 'nouvelle'))"
                         + " ORDER BY str_TYPE_A SEPARATOR ' ; ') FROM t_interaction WHERE str_SOURCE = 'MAYITE'"
                         + " AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit gamma'"));
     }
@@ -622,6 +623,11 @@ class InteractionsServiceBaseTest {
     /** Points 1 et 4 : la migration V8.4.8 range une ligne ancienne (substance avant classe homonyme), rejouable. */
     @Test
     void migrationRangeLesLignesAnciennes() throws Exception {
+        // etat de depart : schema V8.3.8 (ancienne unicite sans les types), pour que la migration construise vraiment
+        // le nouvel index
+        BaseJdbc.exec(cx, "ALTER TABLE t_interaction DROP INDEX IF EXISTS t_interaction_uk_types");
+        BaseJdbc.exec(cx, "ALTER TABLE t_interaction ADD UNIQUE KEY IF NOT EXISTS t_interaction_uk"
+                + " (str_CLE_A, str_CLE_B, str_SOURCE)");
         BaseJdbc.exec(cx,
                 "INSERT INTO t_interaction (lg_INTERACTION_ID, str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
                         + " str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_NIVEAU, str_SOURCE, bool_ACTIF, bool_A_RELIRE, dt_CREATED)"
