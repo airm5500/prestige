@@ -8,7 +8,8 @@
  * Deux origines jouees sur l'ecran de vente (comptant, question d'impression active comme a moaye) :
  *   A. la MEME requete renvoyee a l'identique juste apres la reponse (ce que ferait le navigateur) :
  *      conclusion attendue « meme envoi recu deux fois », un seul identifiant ;
- *   B. l'ECRAN relance la cloture pendant la question d'impression :
+ *   B. l'ECRAN relance la cloture pendant la question d'impression : ignoree depuis le 10/12 ; trace verifiee sur le
+ *      second envoi d'un poste d'avant ;
  *      conclusion attendue « l'ecran a envoye deux fois », envois n° 1 puis n° 2, declencheur nomme.
  * Dans les deux cas : vente encaissee une fois. Tout est retire a la fin.
  * Lancement seul : node src/test/e2e/vente/test-trace-double-cloture-0912.js
@@ -91,22 +92,35 @@ const journalDepuis = (depuis) => { try { return fs.readFileSync(ENV.JOURNAL_SER
     ok('A. Écran du support : événement « renvoi du navigateur », origine dans son contenu', /meme envoi recu deux fois/.test(evA), evA.slice(0, 300));
     ok('A. Vente encaissée une fois', q(`SELECT COUNT(*) FROM mvttransaction WHERE vente_id = '${venteA}'`) === '1');
 
-    /* B. l'ecran relance la cloture pendant la question d'impression */
+    /* B. l'ecran relance la cloture pendant la question d'impression. Depuis le 10/12 (plaque, moaye), l'ecran
+     * l'ignore : la vente encaissee est notee jusqu'a la remise a zero (test-vente-double-cloture-question-ticket-1012).
+     * La trace du serveur reste verifiee avec le second envoi tel que l'ecran d'avant le faisait partir (n° 2, nouvel
+     * identifiant, declencheur doCloture) : les postes pas encore mis a jour continuent d'en envoyer. */
     const debutB = tailleJournal();
     const venteB = await preparer(1);
     const repB = p.waitForResponse((x) => /\/vente\/cloturer\/vno/.test(x.url()), { timeout: 60000 });
     await p.keyboard.press('Enter');
-    await repB;
+    const premiereB = await repB;
     await p.waitForTimeout(600);
     const question = /imprimer le ticket/i.test(await vues.texteMessage(p));
-    const repB2 = p.waitForResponse((x) => /\/vente\/cloturer\/vno/.test(x.url()), { timeout: 60000 });
+    let relanceEcran = 0;
+    const compter = (x) => { if (/\/vente\/cloturer\//.test(x.url())) { relanceEcran++; } };
+    p.on('request', compter);
     await p.evaluate(() => testextjs.app.getController('VenteCtr').doCloture());
-    await repB2;
+    await p.waitForTimeout(2000);
+    p.off('request', compter);
+    ok('B. Relance de l\'écran pendant la question : aucune seconde demande ne part', relanceEcran === 0, relanceEcran + ' demande(s)');
+    const second = JSON.parse(premiereB.request().postData());
+    second.essaiCloture = 'b2-' + Date.now().toString(36);
+    second.envoiCloture = 2;
+    second.declencheurCloture = 'keydown:Enter ; doCloture < onMontantRecuVnoKey';
+    await p.evaluate(async (c) => (await fetch('../api/v1/vente/cloturer/vno', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: c })).json(), JSON.stringify(second));
     await p.waitForTimeout(1500);
     await fermerQuestions();
     const cB = corps(venteB);
     ok('B. Question d\'impression affichée au moment du second envoi', question);
-    ok('B. Deux envois de l\'écran : identifiants différents, n° 1 puis n° 2, second déclencheur nommé (doCloture)',
+    ok('B. Second envoi (poste d\'avant) : identifiants différents, n° 1 puis n° 2, second déclencheur nommé (doCloture)',
       cB.length === 2 && cB[0].essaiCloture && cB[0].essaiCloture !== cB[1].essaiCloture && cB[0].envoiCloture === 1 && cB[1].envoiCloture === 2
       && /doCloture/.test(cB[1].declencheurCloture || ''), JSON.stringify(cB.map((c) => [c.essaiCloture, c.envoiCloture, c.declencheurCloture])));
     const lB = ligneJournal(journalDepuis(debutB), venteB);

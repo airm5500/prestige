@@ -3583,6 +3583,9 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     closeVenteVno: function (param, montantRemis, typeVenteCombo) {
         const me = this;
+        if (me.venteDejaEncaissee(param.venteId)) {
+            return;
+        }
         if (me.bloqueParContreIndication()) {
             return;
         }
@@ -3634,6 +3637,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 const result = Ext.JSON.decode(response.responseText, true);
                 progress.hide();
                 if (result.success) {
+                    me.noterVenteEncaissee(param.venteId);
                     apresSucces();
                     me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                 } else {
@@ -8557,6 +8561,22 @@ Ext.define('testextjs.controller.VenteCtr', {
         this.clotureEnCours = false;
     },
 
+    /* Support plaque et moaye du 09/12 : la vente encaissee reste a l'ecran le temps de la question « Imprimer le
+     * ticket ? », alors que le verrou de cloture est deja rendu. Sans fenetre d'attente modale (VENTE_EFFET_CHARGEMENT
+     * mieux ou simple), le curseur est encore dans « Montant recu » : un Entree de trop (touche tenue, Entree de la
+     * douchette) revalidait la vente et une seconde demande de cloture partait. La vente encaissee est notee : toute
+     * nouvelle validation de CETTE vente est ignoree jusqu'a la remise a zero de l'ecran (une autre vente a un autre
+     * identifiant, elle n'est jamais bloquee). */
+    noterVenteEncaissee: function (venteId) {
+        this.venteEncaissee = venteId || null;
+    },
+
+    venteDejaEncaissee: function (venteId) {
+        const courante = this.getCurrent();
+        const id = venteId || (courante ? courante.lgPREENREGISTREMENTID : null);
+        return !!id && id === this.venteEncaissee;
+    },
+
     /* Un abandon cote poste porte le statut 0 : ne pas le presenter comme une erreur du serveur, et dire quoi faire
      * plutot que d'inviter a revalider une vente peut-etre deja encaissee. */
     messageEchecCloture: function (response) {
@@ -8695,6 +8715,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.signalerReponsePerdue(chemin, venteId, issue);
             const ecranLa = me.ecranDeVenteVivant();
             if (issue === 'cloturee') {
+                me.noterVenteEncaissee(venteId);
                 if (!ecranLa) {
                     // L'ecran a ete quitte entre-temps : on ne le reinitialise pas, on informe simplement.
                     Ext.Msg.alert('Vente enregistrée', 'La vente a bien été enregistrée.');
@@ -8758,6 +8779,10 @@ Ext.define('testextjs.controller.VenteCtr', {
     doCloture: function () {
         const me = this;
         if (me.sansVenteOuverte()) {
+            return;
+        }
+        /* vente deja encaissee, encore a l'ecran le temps de la question d'impression : rien a revalider */
+        if (me.venteDejaEncaissee()) {
             return;
         }
 
@@ -9058,6 +9083,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (remisTicket !== null) {
                 montantRemis = remisTicket;
             }
+            if (me.venteDejaEncaissee(venteId)) {
+                return;
+            }
             if (me.bloqueParContreIndication()) {
                 return;
             }
@@ -9109,6 +9137,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     let result = Ext.JSON.decode(response.responseText, true);
                     progress.hide();
                     if (result.success) {
+                        me.noterVenteEncaissee(venteId);
                         if (result.venteLiee) {
                             // cas 1 du 03/11 : deux ventes nées de la même saisie ; bandeau, jamais de fenêtre
                             me.toastVente('Vente terminée et scindée : ' + result.refVente + ' (assurance, part client '
