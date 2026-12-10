@@ -72,3 +72,15 @@ tenait le verrou global. Codex a rejoué les tests unitaires (7/7) et relu le co
 
 e2e final : **76/76** sur domain7 (`laborex_v1_db`), bilan exact : laboratoires, gammes, produits, historique du produit
 d'essai ; les marques « mois à recalculer » écrites par la base à chaque rattachement sont la trace attendue.
+
+## Points de Codex (3e passe, `RETOUR_CODEX_1012b.md`, commit `fd1b75808`)
+
+Codex a rejoué le test d'écran : **76/76**, puis contrôlé la base : aucune ligne `ZZE2E LG`, produit d'essai rendu,
+historique revenu à 174 lignes.
+
+| # | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| 1 | Le point 3 est réglé pour les rechargements ; glisser la barre de défilement n'est pas vérifié | La grille est paginée par 20 lignes ; aucun test en échec | Remarque |
+| 2 | Le retrait des confirmations au rechargement porte sur tout le document : il peut fermer celle d'un autre écran | Les grilles Laboratoire et Gamme ne se chargent que lorsque leur écran est affiché (ouverture, recherche, page). Une confirmation d'un autre écran encore ouverte à ce moment appartient à un écran qu'on vient de quitter : la retirer est voulu. Aucun test ne le met en défaut | Faux positif, non corrigé |
+| 3 | Pas de rechargement automatique dans ces contrôleurs | Exact | Remarque |
+| 4 | Le relevé des lignes d'historique (trois requêtes séparées) pourrait inclure une ligne écrite au même instant par une autre session sur le même produit | Possible en théorie seulement, aucun écart observé ; le bilan compte exactement 2 lignes par rattachement, il échouerait | Suspecté, non corrigé |
