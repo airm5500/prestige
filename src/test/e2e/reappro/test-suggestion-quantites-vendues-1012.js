@@ -242,19 +242,32 @@ DELIMITER ;`);
     for (const id of nouvelles) {
       const ref = q(`SELECT str_REF FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id}'`);
       refs.push(ref);
-      await vues.cliquer(p, 'i_sugg_manager #rechecher');
-      await p.keyboard.press('Control+A');
-      await p.keyboard.type(ref, { delay: 20 });
-      await vues.cliquer(p, 'i_sugg_manager button[text=rechercher]');
-      const ligne = p.locator('.x-grid-row').filter({ visible: true, hasText: ref }).first();
-      await ligne.waitFor({ timeout: 30000 });
+      /* le champ « Recherche » cherche un produit, pas une reference : la ligne est cherchee page par page
+         (premiere page, puis « page suivante » de la barre du bas) */
+      const ligne = p.locator('#i_sugg_managerID .x-grid-row').filter({ visible: true, hasText: ref }).first();
+      const barre = (bouton) => p.evaluate((b) => Ext.getCmp('i_sugg_managerID').down('pagingtoolbar').down('#' + b).getId(), bouton);
+      const attendreGrille = () => p.waitForFunction(() => !Ext.getCmp('i_sugg_managerID').getStore().isLoading(), null, { timeout: 60000 });
+      await p.locator('#' + await barre('refresh')).click();
+      await attendreGrille();
+      if (await p.evaluate(() => Ext.getCmp('i_sugg_managerID').getStore().currentPage) !== 1) {
+        await p.locator('#' + await barre('first')).click();
+        await attendreGrille();
+      }
+      for (let page = 0; page < 50 && !(await ligne.isVisible()); page++) {
+        if (await p.evaluate(() => Ext.getCmp('i_sugg_managerID').down('pagingtoolbar').down('#next').isDisabled())) { break; }
+        await p.locator('#' + await barre('next')).click();
+        await attendreGrille();
+      }
+      await ligne.scrollIntoViewIfNeeded();
+      await ligne.waitFor({ timeout: 10000 });
       await ligne.locator('img.x-action-col-icon[data-qtip^="Supprimer"]').first().click();
       await p.locator('.prestige-confirmer-icone').click();
       await vues.attendreMessage(p, 'Opération terminée', 60000);
       await p.evaluate(() => { Ext.MessageBox.hide(); });
     }
-    const restantes = q(`SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
-    ok(nom + ' : suggestion partielle supprimee par l\'ecran Suggestions (plus aucune ligne en base)', restantes === '0', restantes);
+    const restantes = q(`SELECT (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}'))
+      + (SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}'))`);
+    ok(nom + ' : suggestion partielle supprimee par l\'ecran Suggestions (ni en-tete ni ligne en base)', restantes === '0', restantes);
     /* traces de la suppression (journal, lignes retirees) : relues, puis retirees */
     const ouRefs = `str_TYPELOG IN ('${refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%'`;
     const journal = q(`SELECT COUNT(*) FROM t_event_log WHERE ${ouRefs}`);
