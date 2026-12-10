@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -804,6 +805,7 @@ public class SuggestionImpl implements SuggestionService {
          * requetes par produit ; memes regles d'exclusion et meme couple retenu
          */
         prechargerProduits(datas.stream().map(VenteDetailsDTO::getLgFAMILLEID).collect(Collectors.toList()));
+        List<LigneAEcrire> aEcrire = new ArrayList<>();
         groupingByGrossisteId.forEach((k, v) -> {
             TGrossiste oGrossiste = getEmg().find(TGrossiste.class, k);
             if (oGrossiste == null) {
@@ -833,23 +835,67 @@ public class SuggestionImpl implements SuggestionService {
                 return;
             }
             TSuggestionOrder suggestionOrder = createSuggestionOrder(oGrossiste, STATUT_IS_PROGRESS);
-            LongAdder lignes = new LongAdder();
-            eligibles.forEach((oFamille, qte) -> {
-                try {
-                    initTSuggestionOrderDetail(suggestionOrder, oFamille, oGrossiste, qte, couples);
-                    count.increment();
-                    lignes.increment();
-                } catch (Exception e) {
-                    LOG.log(Level.SEVERE, null, e);
-                    ajouterProduitIgnore(detailIgnores, ignores, oFamille.getLgFAMILLEID(), "Erreur technique");
-                }
-            });
+            eligibles.forEach((oFamille, qte) -> aEcrire
+                    .add(new LigneAEcrire(suggestionOrder, oFamille, oGrossiste, qte, couples)));
+        });
+        /*
+         * Interblocages du 10/12 (essai de charge a 15 postes) : les lignes sont ecrites a la fin de la transaction, et
+         * chaque ligne verrouille la fiche de son produit (cle etrangere, puis etat de commande de la fiche). Ecrites
+         * grossiste par grossiste, dans l'ordre d'une table de hachage, elles prenaient les fiches dans un ordre
+         * quelconque pendant que les caisses les verrouillent dans l'ordre de leur identifiant
+         * (MvtProduitServiceImpl.verrouillerArticles) : interblocage. Toutes les lignes, tous grossistes confondus,
+         * sont desormais ecrites dans l'ordre des identifiants de produit.
+         */
+        Map<TSuggestionOrder, LongAdder> lignesParSuggestion = new LinkedHashMap<>();
+        for (LigneAEcrire l : ordreEcriture(aEcrire)) {
+            LongAdder lignes = lignesParSuggestion.computeIfAbsent(l.suggestion, s -> new LongAdder());
+            try {
+                initTSuggestionOrderDetail(l.suggestion, l.famille, l.grossiste, l.quantite, l.couples);
+                count.increment();
+                lignes.increment();
+            } catch (Exception e) {
+                LOG.log(Level.SEVERE, null, e);
+                ajouterProduitIgnore(detailIgnores, ignores, l.famille.getLgFAMILLEID(), "Erreur technique");
+            }
+        }
+        lignesParSuggestion.forEach((suggestion, lignes) -> {
             if (lignes.intValue() == 0) {
-                getEmg().remove(suggestionOrder);
+                getEmg().remove(suggestion);
             }
         });
         return new JSONObject().put("success", true).put("count", count.intValue()).put("ignores", ignores.intValue())
                 .put("detailIgnores", detailIgnores);
+    }
+
+    /**
+     * Ligne de suggestion a ecrire (produit, grossiste, quantite), en attendant l'ecriture dans l'ordre des produits.
+     */
+    static final class LigneAEcrire {
+        final TSuggestionOrder suggestion;
+        final TFamille famille;
+        final TGrossiste grossiste;
+        final int quantite;
+        final Map<String, List<TFamilleGrossiste>> couples;
+
+        LigneAEcrire(TSuggestionOrder suggestion, TFamille famille, TGrossiste grossiste, int quantite,
+                Map<String, List<TFamilleGrossiste>> couples) {
+            this.suggestion = suggestion;
+            this.famille = famille;
+            this.grossiste = grossiste;
+            this.quantite = quantite;
+            this.couples = couples;
+        }
+    }
+
+    /**
+     * Ordre d'ecriture des lignes : identifiant du produit, puis du grossiste. Meme ordre (String.compareTo) que le
+     * verrou des articles a la cloture d'une vente (TreeSet de MvtProduitServiceImpl.verrouillerArticles).
+     */
+    static List<LigneAEcrire> ordreEcriture(List<LigneAEcrire> lignes) {
+        List<LigneAEcrire> triees = new ArrayList<>(lignes);
+        triees.sort(Comparator.comparing((LigneAEcrire l) -> l.famille.getLgFAMILLEID())
+                .thenComparing(l -> l.grossiste.getLgGROSSISTEID()));
+        return triees;
     }
 
     private int quantiteASuggererReappro(TFamille oFamille) {

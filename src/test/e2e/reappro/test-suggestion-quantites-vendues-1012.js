@@ -1,0 +1,192 @@
+/* SUGGESTION PAR QUANTITES VENDUES (interblocages du 10/12) : BILAN, RAPPROCHEMENT ET ETAT DES FICHES.
+ *
+ * Correction du 10/12 : les lignes de la suggestion sont ecrites dans l'ordre des identifiants de produit, tous
+ * grossistes confondus (SuggestionImpl.ordreEcriture), et l'etat de commande de la fiche est releve a l'insertion
+ * d'une ligne sans lecture verrouillante (V8.4.8). Ce test verifie que la suggestion produit exactement ce qu'elle
+ * produisait.
+ *
+ * Vrai chemin : connexion, menu « Récap articles vendus » (articlevendurecapitulatif), Du / Au poses sur une semaine de
+ * ventes de la base, « rechercher », puis fleche du bouton « Suggerer » › « Suggerer les quantités vendues » ; message
+ * « Nombre de produits suggérés : N », OK. Deuxieme cas : « Suggerer les quantités de réappro ».
+ *
+ * Controles, pour chaque cas :
+ *  - bilan avant / apres : une suggestion « is_Process » par grossiste des lignes ecrites, aucune suggestion sans
+ *    ligne ; nombre de lignes = N annonce a l'ecran ; un produit une seule fois par grossiste ; aucune autre suggestion
+ *    modifiee (memes lignes, memes quantites) ; couples produit-grossiste crees = lignes sans couple avant ; fiches
+ *    modifiees = seulement des produits des lignes ;
+ *  - rapprochement : produits des lignes = produits de la liste affichee (boite d'un produit detail) ; quantite de
+ *    chaque ligne d'un produit non detail = quantite vendue affichee (cas « quantités vendues ») ou quantite de
+ *    reappro de la fiche, 1 a defaut (cas « réappro ») ;
+ *  - coherence : quantite > 0 ; montant = quantite x prix d'achat de la ligne ; etat de commande de chaque fiche
+ *    touchee = regle complete (R__proc_indicateur_sugges.sql) ;
+ *  - retrait : lignes, suggestions et couples crees retires ; etat de toutes les fiches identique a celui d'avant.
+ *
+ * Base d'essai seulement (ecrit puis retire). Lancement :
+ *   BASE=http://localhost:15090/prestige DB_TEST=laborex_audit E2E_BASE_LIBRE=1 node src/test/e2e/reappro/test-suggestion-quantites-vendues-1012.js
+ */
+const ENV_E2E = require('../outils/poste');
+const vues = require('../outils/vues');
+const { execFileSync } = require('child_process');
+const { chromium } = require('playwright-core');
+
+const BASE_DB = ENV_E2E.BASE;
+const res = [];
+const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 600) + ']' : '')); };
+/* requete passee sur l'entree standard : les listes de milliers d'identifiants depassent la ligne de commande */
+const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE_DB, '-sN'], { input: s, encoding: 'utf8', maxBuffer: 1 << 28 }).replace(/\r/g, '').trim();
+const lignes = (s) => q(s).split('\n').filter(Boolean).map((l) => l.split('\t'));
+const jour = (d) => d.toISOString().slice(0, 10);
+/* ce que le cas en cours a cree, retire aussi si le test s'arrete en route */
+let aRetirer = null;
+function retirer() {
+  if (!aRetirer) { return; }
+  const { nouvelles, couples } = aRetirer;
+  aRetirer = null;
+  if (nouvelles.length) {
+    q(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
+    q(`DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
+  }
+  if (couples.length) { q(`DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_GROSSISTE_ID IN ('${couples.join("','")}')`); }
+}
+
+const REGLE = (alias) => `CASE
+  WHEN EXISTS (SELECT 1 FROM t_order_detail d JOIN t_order o ON o.lg_ORDER_ID = d.lg_ORDER_ID WHERE d.lg_FAMILLE_ID = ${alias}.lg_FAMILLE_ID
+    AND d.str_STATUT IN ('passed','pharma') AND COALESCE(o.recu,0) = 0 AND o.str_STATUT <> 'delete') THEN '3/1'
+  WHEN EXISTS (SELECT 1 FROM t_order_detail d JOIN t_order o ON o.lg_ORDER_ID = d.lg_ORDER_ID WHERE d.lg_FAMILLE_ID = ${alias}.lg_FAMILLE_ID
+    AND d.str_STATUT = 'is_Process' AND COALESCE(o.recu,0) = 0 AND o.str_STATUT <> 'delete') THEN '2/1'
+  WHEN EXISTS (SELECT 1 FROM t_order_detail d JOIN t_order o ON o.lg_ORDER_ID = d.lg_ORDER_ID WHERE d.lg_FAMILLE_ID = ${alias}.lg_FAMILLE_ID
+    AND d.str_STATUT = 'ENTREE_STOCK' AND COALESCE(o.recu,0) = 0 AND o.str_STATUT <> 'delete') THEN '4/3'
+  WHEN EXISTS (SELECT 1 FROM t_suggestion_order_details d JOIN t_suggestion_order s ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID
+    WHERE d.lg_FAMILLE_ID = ${alias}.lg_FAMILLE_ID AND s.str_STATUT IN ('auto','pending','is_Process')) THEN '1/1'
+  ELSE '0/0' END`;
+
+function photo() {
+  return {
+    suggestions: new Set(lignes('SELECT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order').map((r) => r[0])),
+    lignesSugg: new Map(lignes("SELECT lg_SUGGESTION_ORDER_DETAILS_ID, CONCAT_WS('|', lg_SUGGESTION_ORDER_ID, lg_FAMILLE_ID, int_NUMBER) FROM t_suggestion_order_details").map((r) => [r[0], r[1]])),
+    couples: new Set(lignes('SELECT lg_FAMILLE_GROSSISTE_ID FROM t_famille_grossiste').map((r) => r[0])),
+    couplesParCle: new Set(lignes("SELECT CONCAT(lg_FAMILLE_ID, '|', lg_GROSSISTE_ID) FROM t_famille_grossiste").map((r) => r[0])),
+    etats: new Map(lignes("SELECT lg_FAMILLE_ID, CONCAT(COALESCE(int_ORERSTATUS,'NULL'), '/', COALESCE(b_CODEINDICATEUR,'NULL')) FROM t_famille").map((r) => [r[0], r[1]]))
+  };
+}
+
+async function cas(p, nom, reappro, du, au) {
+  const avant = photo();
+  /* « rechercher » puis lecture de la liste affichee (meme route et memes filtres que la grille) */
+  await vues.cliquer(p, 'articlevendurecapitulatif button[text=rechercher]');
+  await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('articlevendurecapitulatif')[0]; return g && !g.getStore().isLoading(); }, null, { timeout: 120000 });
+  const affiches = await p.evaluate(async () => {
+    const g = Ext.ComponentQuery.query('articlevendurecapitulatif')[0];
+    const st = g.getStore();
+    /* filtres de la derniere recherche de la grille (passes au chargement, pas dans extraParams) */
+    const pr = Object.assign({}, st.lastOptions && st.lastOptions.params, { start: 0, limit: 100000, page: 1 });
+    const r = await fetch('../api/v1/ventestats/article-vendus-recap?' + new URLSearchParams(pr).toString(), { credentials: 'same-origin' });
+    const j = await r.json();
+    return { total: st.getTotalCount(), data: (j.data || []).map((x) => [x.lgFAMILLEID, Number(x.intQUANTITY)]) };
+  });
+  /* « Suggerer » : fleche du bouton, puis l'entree du menu */
+  const id = await p.evaluate(() => Ext.ComponentQuery.query('articlevendurecapitulatif splitbutton[text=Suggerer]')[0].getId());
+  const box = await p.locator('#' + id).boundingBox();
+  await p.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
+  await p.locator('.x-menu-item:visible').filter({ hasText: reappro ? /quantités de réappro/ : /quantités vendues/ }).first().click();
+  await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /produits suggérés/.test(m.el.dom.textContent)), null, { timeout: 600000 });
+  const message = await vues.texteMessage(p);
+  const annonce = Number((message.match(/produits suggérés\s*:\s*(\d+)/) || [])[1]);
+  await p.evaluate(() => { Ext.MessageBox.hide(); });
+
+  const apres = photo();
+  const nouvelles = [...apres.suggestions].filter((s) => !avant.suggestions.has(s));
+  const couplesCrees = [...apres.couples].filter((c) => !avant.couples.has(c));
+  aRetirer = { nouvelles, couples: couplesCrees };
+  const ls = nouvelles.length ? lignes(`SELECT d.lg_SUGGESTION_ORDER_ID, d.lg_FAMILLE_ID, d.lg_GROSSISTE_ID, d.int_NUMBER, d.int_PRICE, d.int_PAF_DETAIL, s.lg_GROSSISTE_ID, s.str_STATUT,
+      f.bool_DECONDITIONNE, COALESCE(f.int_QTE_REAPPROVISIONNEMENT, 0)
+    FROM t_suggestion_order_details d JOIN t_suggestion_order s ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID
+    WHERE d.lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`) : [];
+  console.log('   ' + nom + ' : periode ' + du + ' au ' + au + ', ' + affiches.data.length + ' produit(s) affiche(s), ' + annonce + ' annonce(s), '
+    + nouvelles.length + ' suggestion(s), ' + ls.length + ' ligne(s)');
+
+  /* bilan */
+  ok(nom + ' : des lignes ecrites (jeu d\'essai suffisant)', ls.length >= 5, ls.length);
+  ok(nom + ' : nombre de lignes = nombre annonce a l\'ecran', ls.length === annonce, ls.length + ' / ' + annonce);
+  const parSugg = new Map();
+  ls.forEach((l) => parSugg.set(l[0], (parSugg.get(l[0]) || []).concat([l])));
+  ok(nom + ' : aucune suggestion creee sans ligne', nouvelles.every((s) => parSugg.has(s)), nouvelles.filter((s) => !parSugg.has(s)).join(','));
+  const grossistes = [...parSugg.values()].map((v) => v[0][6]);
+  ok(nom + ' : une suggestion « is_Process » par grossiste, ses lignes du meme grossiste',
+    new Set(grossistes).size === grossistes.length && ls.every((l) => l[7] === 'is_Process' && l[2] === l[6]), grossistes.length + ' grossiste(s)');
+  const cles = ls.map((l) => l[1] + '|' + l[2]);
+  ok(nom + ' : un produit une seule fois par grossiste', new Set(cles).size === cles.length);
+  const modifiees = [...avant.lignesSugg].filter(([k, v]) => apres.lignesSugg.get(k) !== v);
+  ok(nom + ' : aucune autre suggestion modifiee (lignes et quantites)', modifiees.length === 0, modifiees.length + ' ligne(s)');
+  const sansCouple = cles.filter((k) => !avant.couplesParCle.has(k));
+  ok(nom + ' : couples crees = lignes sans couple avant', couplesCrees.length === sansCouple.length, couplesCrees.length + ' / ' + sansCouple.length);
+  const produitsLignes = new Set(ls.map((l) => l[1]));
+  const fichesChangees = [...apres.etats].filter(([k, v]) => avant.etats.get(k) !== v).map(([k]) => k);
+  ok(nom + ' : seules les fiches des produits des lignes ont change d\'etat', fichesChangees.every((k) => produitsLignes.has(k)), fichesChangees.filter((k) => !produitsLignes.has(k)).slice(0, 5).join(','));
+
+  /* rapprochement avec la liste affichee */
+  ok(nom + ' : liste affichee lue en entier (nombre de lignes = total de la grille, non vide)', affiches.data.length > 0 && affiches.data.length === affiches.total,
+    affiches.data.length + ' / ' + affiches.total);
+  const qteAffichee = new Map();
+  affiches.data.forEach(([f, n]) => qteAffichee.set(f, (qteAffichee.get(f) || 0) + n));
+  const parents = new Map(lignes(`SELECT lg_FAMILLE_ID, lg_FAMILLE_PARENT_ID FROM t_famille WHERE bool_DECONDITIONNE = 1 AND lg_FAMILLE_ID IN ('${[...qteAffichee.keys()].join("','") || '-'}')`).map((r) => [r[0], r[1]]));
+  const boites = new Set(parents.values());
+  const horsListe = ls.filter((l) => !qteAffichee.has(l[1]) && !boites.has(l[1]));
+  ok(nom + ' : produits des lignes = produits de la liste affichee (ou boite d\'un detail affiche)', horsListe.length === 0, horsListe.slice(0, 5).map((l) => l[1]).join(','));
+  const ecartsQte = ls.filter((l) => qteAffichee.has(l[1]) && !boites.has(l[1]) && Number(l[8]) !== 1)
+    .filter((l) => Number(l[3]) !== (reappro ? (Number(l[9]) > 0 ? Number(l[9]) : 1) : qteAffichee.get(l[1])));
+  ok(nom + ' : quantite de chaque ligne = ' + (reappro ? 'quantite de reappro de la fiche (1 a defaut)' : 'quantite vendue affichee'), ecartsQte.length === 0,
+    ecartsQte.slice(0, 5).map((l) => l[1] + ' : ' + l[3] + ' / ' + qteAffichee.get(l[1])).join(' ; '));
+
+  /* coherence */
+  ok(nom + ' : quantite > 0 et montant = quantite x prix d\'achat', ls.every((l) => Number(l[3]) > 0 && Number(l[4]) === Number(l[3]) * Number(l[5])),
+    ls.filter((l) => !(Number(l[3]) > 0 && Number(l[4]) === Number(l[3]) * Number(l[5]))).slice(0, 3).map((l) => l.join(' ')).join(' ; '));
+  const ids = [...produitsLignes];
+  const horsRegle = [];
+  for (let i = 0; i < ids.length; i += 400) {
+    horsRegle.push(...lignes(`SELECT f.lg_FAMILLE_ID, CONCAT(COALESCE(f.int_ORERSTATUS,'NULL'), '/', COALESCE(f.b_CODEINDICATEUR,'NULL')) AS s, ${REGLE('f')} AS a
+      FROM t_famille f WHERE f.lg_FAMILLE_ID IN ('${ids.slice(i, i + 400).join("','")}') HAVING s <> a`));
+  }
+  ok(nom + ' : etat de commande de chaque fiche touchee = regle complete', horsRegle.length === 0, horsRegle.slice(0, 5).map((r) => r.join(' ')).join(' ; '));
+
+  /* retrait : lignes (les declencheurs recalculent l'etat), suggestions, couples */
+  retirer();
+  const fin = photo();
+  const restes = [...fin.etats].filter(([k, v]) => avant.etats.get(k) !== v);
+  ok(nom + ' : retrait complet (suggestions, lignes, couples) et etat de toutes les fiches comme avant',
+    fin.suggestions.size === avant.suggestions.size && fin.couples.size === avant.couples.size && fin.lignesSugg.size === avant.lignesSugg.size && restes.length === 0,
+    restes.length + ' fiche(s) d\'etat different : ' + restes.slice(0, 3).map(([k, v]) => k + ' ' + avant.etats.get(k) + ' -> ' + v).join(', '));
+}
+
+(async () => {
+  const garde = ['laborex_audit', 'capitale', 'clementine_sugg'];
+  if (!garde.includes(BASE_DB)) { console.log('NON JOUE : base ' + BASE_DB + ' hors des copies d\'essai (' + garde.join(', ') + ')'); process.exit(2); }
+  /* une semaine de ventes terminees de la base : la derniere journee d au moins 100 ventes (les essais laissent des
+     journees isolees de quelques ventes, trop maigres pour un jeu varie), et les six jours qui la precedent */
+  const derniere = q("SELECT MAX(j) FROM (SELECT DATE(dt_UPDATED) j FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 0 GROUP BY j HAVING COUNT(*) >= 100) x");
+  const au = derniere;
+  const du = jour(new Date(new Date(derniere + 'T12:00:00Z').getTime() - 6 * 86400000));
+  const navigateur = await ENV_E2E.lancer(chromium);
+  const p = await navigateur.newPage();
+  p.setDefaultTimeout(120000);
+  try {
+    await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
+    const lib = await p.evaluate(() => { let r = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode()
+      .cascadeBy((n) => { if (!r && n.get('id') === 'articlevendurecapitulatif' && n.parentNode) { r = [n.parentNode.get('text'), n.get('text')]; } }); return r; });
+    await vues.ouvrirEcran(p, lib ? lib[0] : '', lib ? lib[1] : 'Récap articles vendus', 'articlevendurecapitulatif');
+    await p.waitForFunction(() => Ext.getCmp('dt_debut') && Ext.getCmp('dt_debut').rendered && Ext.getCmp('str_TYPE_TRANSACTION'), null, { timeout: 60000 });
+    await vues.saisir(p, '#dt_debut', du.split('-').reverse().join('/'));
+    await vues.saisir(p, '#dt_fin', au.split('-').reverse().join('/'));
+    await p.evaluate(() => { Ext.getCmp('str_TYPE_TRANSACTION').setValue('ALL'); });
+    await cas(p, 'quantites vendues', false, du, au);
+    await cas(p, 'quantites de reappro', true, du, au);
+  } catch (e) {
+    ok('deroulement sans erreur', false, e.message);
+  } finally {
+    try { retirer(); } catch (e) { ok('retrait apres arret', false, e.message); }
+    await navigateur.close();
+  }
+  const ko = res.filter((x) => !x).length;
+  console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
+  process.exit(ko ? 1 : 0);
+})();

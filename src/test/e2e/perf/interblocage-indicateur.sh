@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# INTERBLOCAGES DE L'ETAT DE COMMANDE DE LA FICHE (essai de charge a 15 postes du validateur, 10/12 : 91 interblocages
+# en 19 minutes, journal MariaDB avec innodb_print_all_deadlocks).
+#
+# A chaque ligne ajoutee a une commande (t_order_detail) ou a une suggestion (t_suggestion_order_details), le
+# declencheur d'insertion appelait proc_indicateur_sugges, dont les IF EXISTS (SELECT ...) sont, dans un declencheur,
+# des lectures verrouillantes : verrous partages sur les lignes lues et sur l'intervalle qui les suit, jusqu'a la fin
+# de la transaction. Puis la procedure ecrit la fiche du produit (t_famille).
+#
+# Ce script rejoue, a l'identique, deux transactions entrelacees sur une base jetable qu'il cree et supprime :
+#   1. suggestion lourde x ajout d'un article en commande (cycle releve 3 fois le 10/12) :
+#      T1 (suggestion) : ligne du produit F1 ... pause ... ligne du produit F3 ;
+#      T2 (commande)   : pause ... ligne de commande du produit F3 (F1 < F3 < F5, F5 a deja une ligne de commande) ;
+#   2. cloture d'une vente x suggestion lourde (cycle releve le 10/12, la vente est refusee) :
+#      T1 (vente) : verrou de F1 ... pause ... verrou de F3 (MvtProduitServiceImpl.verrouillerArticles, ordre des
+#      identifiants) ; T2 (suggestion) : lignes de F3 puis F1 (ordre d'une table de hachage, AVANT) ou F1 puis F3
+#      (ordre des identifiants, APRES : SuggestionImpl.ordreEcriture).
+# AVANT : procedure et declencheurs de V8.4.2 ; APRES : V8.4.8 par-dessus. Code de sortie 1 si APRES s'interbloque, ou
+# si AVANT ne s'interbloque plus (essai inoperant), ou si l'etat des fiches apres les deux transactions n'est pas celui
+# de la regle complete (proc_indicateur_sugges rejouee a la fin).
+#
+# A lancer sur une instance MariaDB d'essai, jamais sur la base d'une officine : la base essai_interblocage_indicateur
+# y est creee puis supprimee. Exemple (poste local) :
+#   MARIADB="mariadb --defaults-extra-file=$HOME/.prestige-e2e.cnf" bash src/test/e2e/perf/interblocage-indicateur.sh
+set -u
+MARIADB=${MARIADB:?"client et options de l'instance d'essai, ex. MARIADB=\"mariadb -h127.0.0.1 -P3319 -uroot\""}
+DB=essai_interblocage_indicateur
+PAUSE=${PAUSE:-1}
+MIG="$(cd "$(dirname "$0")/../../../main/resources/db/migration" && pwd)"
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"; $MARIADB -e "DROP DATABASE IF EXISTS $DB" >/dev/null 2>&1' EXIT
+
+sql() { $MARIADB -N -B "$DB" -e "$1"; }
+
+# colonnes et index utiles des tables de Prestige (cles, index de lg_FAMILLE_ID et de str_STATUT, cles etrangeres)
+preparer() {
+  $MARIADB -e "DROP DATABASE IF EXISTS $DB; CREATE DATABASE $DB CHARACTER SET utf8mb3" || exit 2
+  sql "CREATE TABLE t_famille (lg_FAMILLE_ID VARCHAR(40) NOT NULL PRIMARY KEY, int_ORERSTATUS INT NULL,
+         b_CODEINDICATEUR INT NULL) ENGINE=InnoDB;
+       CREATE TABLE t_order (lg_ORDER_ID VARCHAR(40) NOT NULL PRIMARY KEY, str_STATUT VARCHAR(20), recu TINYINT NULL)
+         ENGINE=InnoDB;
+       CREATE TABLE t_order_detail (lg_ORDERDETAIL_ID VARCHAR(40) NOT NULL PRIMARY KEY, lg_ORDER_ID VARCHAR(40),
+         lg_FAMILLE_ID VARCHAR(40), str_STATUT VARCHAR(20), KEY lg_FAMILLE_ID (lg_FAMILLE_ID),
+         KEY lg_ORDER_ID (lg_ORDER_ID), KEY t_order_detailIdex (str_STATUT),
+         CONSTRAINT t_order_detail_fk FOREIGN KEY (lg_FAMILLE_ID) REFERENCES t_famille (lg_FAMILLE_ID),
+         CONSTRAINT t_order_detail_fk1 FOREIGN KEY (lg_ORDER_ID) REFERENCES t_order (lg_ORDER_ID)) ENGINE=InnoDB;
+       CREATE TABLE t_suggestion_order (lg_SUGGESTION_ORDER_ID VARCHAR(40) NOT NULL PRIMARY KEY, str_STATUT VARCHAR(20))
+         ENGINE=InnoDB;
+       CREATE TABLE t_suggestion_order_details (lg_SUGGESTION_ORDER_DETAILS_ID VARCHAR(40) NOT NULL PRIMARY KEY,
+         lg_SUGGESTION_ORDER_ID VARCHAR(40), lg_FAMILLE_ID VARCHAR(40), str_STATUT VARCHAR(20),
+         KEY lg_FAMILLE_ID (lg_FAMILLE_ID), KEY lg_SUGGESTION_ORDER_ID (lg_SUGGESTION_ORDER_ID),
+         KEY t_suggestion_order_detailsIdex (str_STATUT),
+         CONSTRAINT t_suggestion_order_details_fk2 FOREIGN KEY (lg_SUGGESTION_ORDER_ID)
+           REFERENCES t_suggestion_order (lg_SUGGESTION_ORDER_ID),
+         CONSTRAINT t_suggestion_order_details_fk3 FOREIGN KEY (lg_FAMILLE_ID) REFERENCES t_famille (lg_FAMILLE_ID))
+         ENGINE=InnoDB;
+       INSERT INTO t_famille VALUES ('F1', 0, 0), ('F2', 0, 0), ('F3', 0, 0), ('F4', 0, 0), ('F5', 0, 0);
+       INSERT INTO t_order VALUES ('C_OUVERTE', 'is_Process', 0), ('C_RECUE', 'is_Closed', 1);
+       INSERT INTO t_order_detail VALUES ('od-f1', 'C_RECUE', 'F1', 'is_Closed'), ('od-f5', 'C_OUVERTE', 'F5', 'is_Process');
+       INSERT INTO t_suggestion_order VALUES ('S_LOURDE', 'is_Process');" || exit 2
+  $MARIADB "$DB" < "$MIG/V8.4.2__etat_commande_fiche.sql" || exit 2
+  if [ "$1" = APRES ]; then $MARIADB "$DB" < "$MIG/V8.4.8__indicateur_ajout_sans_verrou_intervalle.sql" || exit 2; fi
+}
+
+ligneSugg() { echo "INSERT INTO t_suggestion_order_details VALUES (UUID(), 'S_LOURDE', '$1', 'is_Process');"; }
+ligneCmd() { echo "INSERT INTO t_order_detail VALUES (UUID(), 'C_OUVERTE', '$1', 'is_Process');"; }
+verrou() { echo "SELECT lg_FAMILLE_ID FROM t_famille WHERE lg_FAMILLE_ID = '$1' FOR UPDATE;"; }
+
+# $1 ordres de T1 (PAUSE_ICI = pause de 2 PAUSE), $2 ordres de T2 (precedes d'une pause de PAUSE)
+rejouer() {
+  local t1="SET innodb_lock_wait_timeout = 10; START TRANSACTION; ${1//PAUSE_ICI/DO SLEEP($((PAUSE * 2)));} COMMIT;"
+  local t2="SET innodb_lock_wait_timeout = 10; DO SLEEP($PAUSE); START TRANSACTION; ${2//PAUSE_ICI/DO SLEEP($((PAUSE * 2)));} COMMIT;"
+  sql "$t1" >"$TMP/t1" 2>&1 & local p1=$!
+  sql "$t2" >"$TMP/t2" 2>&1 & local p2=$!
+  wait $p1 $p2
+  cat "$TMP/t1" "$TMP/t2" | grep -c 'Deadlock'
+}
+
+# etat des fiches different de la regle complete (proc_indicateur_sugges rejouee apres coup)
+ecartsRegle() {
+  sql "CREATE TABLE avant_regle AS SELECT lg_FAMILLE_ID, int_ORERSTATUS, b_CODEINDICATEUR FROM t_famille;" >/dev/null
+  $MARIADB "$DB" -e "DELIMITER @@
+    CREATE PROCEDURE tout_recalculer() BEGIN
+      DECLARE fini INT DEFAULT 0; DECLARE f VARCHAR(40);
+      DECLARE c CURSOR FOR SELECT lg_FAMILLE_ID FROM t_famille; DECLARE CONTINUE HANDLER FOR NOT FOUND SET fini = 1;
+      OPEN c; b: LOOP FETCH c INTO f; IF fini = 1 THEN LEAVE b; END IF; CALL proc_indicateur_sugges(f); END LOOP; CLOSE c;
+    END @@
+    DELIMITER ;
+    CALL tout_recalculer();" >/dev/null
+  sql "SELECT COUNT(*) FROM t_famille f JOIN avant_regle a USING (lg_FAMILLE_ID)
+       WHERE NOT (f.int_ORERSTATUS <=> a.int_ORERSTATUS AND f.b_CODEINDICATEUR <=> a.b_CODEINDICATEUR)"
+}
+
+echec=0
+# $1 nom, $2 ordres de T1 AVANT, $3 ordres de T2 AVANT, $4 et $5 ordres APRES (vides : les memes)
+essai() {
+  local nom=$1
+  for v in AVANT APRES; do
+    local o1=$2 o2=$3
+    if [ "$v" = APRES ] && [ -n "${4:-}" ]; then o1=$4; o2=$5; fi
+    preparer "$v"
+    local n; n=$(rejouer "$o1" "$o2")
+    local e; e=$(ecartsRegle)
+    echo "$nom, $v : $n interblocage(s), $e fiche(s) hors de la regle complete"
+    if [ "$v" = AVANT ] && [ "$n" -eq 0 ]; then echo "   ! la version AVANT ne s'interbloque pas : essai inoperant"; echec=1; fi
+    if [ "$v" = APRES ] && [ "$n" -ne 0 ]; then echo "   ! interblocage apres correction"; echec=1; fi
+    if [ "$v" = APRES ] && [ "$e" -ne 0 ]; then echo "   ! etat des fiches faux apres correction"; echec=1; fi
+  done
+}
+
+essai "suggestion lourde x ajout en commande" \
+  "$(ligneSugg F1) PAUSE_ICI $(ligneSugg F3)" "$(ligneCmd F3)"
+essai "cloture d'une vente x suggestion lourde" \
+  "$(verrou F1) PAUSE_ICI $(verrou F3)" "$(ligneSugg F3) $(ligneSugg F1)" \
+  "$(verrou F1) PAUSE_ICI $(verrou F3)" "$(ligneSugg F1) $(ligneSugg F3)"
+[ $echec -eq 0 ] && echo OK || echo ECHEC
+exit $echec
