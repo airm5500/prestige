@@ -152,8 +152,11 @@ DELIMITER ;`);
   const id = await p.evaluate(() => Ext.ComponentQuery.query('articlevendurecapitulatif splitbutton[text=Suggerer]')[0].getId());
   const box = await p.locator('#' + id).boundingBox();
   await p.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
+  const t0 = Date.now();
   await p.locator('.x-menu-item:visible').filter({ hasText: reappro ? /quantités de réappro/ : /quantités vendues/ }).first().click();
   await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /produits suggérés/.test(m.el.dom.textContent)), null, { timeout: 600000 });
+  const duree = Date.now() - t0;
+  console.log('   ' + nom + ' : duree de la generation (clic -> message) ' + duree + ' ms');
   const message = await vues.texteMessage(p);
   const annonce = Number((message.match(/produits suggérés\s*:\s*(\d+)/) || [])[1]);
   const ignoresAnnonces = Number((message.match(/ignorés\)\s*:\s*(\d+)/) || [0, 0])[1]);
@@ -315,7 +318,7 @@ DELIMITER ;`);
   }
 
   /* retrait : lignes (les declencheurs recalculent l'etat), suggestions, couples */
-  const resultat = { ls, ignoresAnnonces };
+  const resultat = { ls, ignoresAnnonces, duree };
   retirer();
   const fin = photo();
   const restes = [...fin.etats].filter(([k, v]) => avant.etats.get(k) !== v);
@@ -343,6 +346,14 @@ DELIMITER ;`);
       .cascadeBy((n) => { if (!r && n.get('id') === 'articlevendurecapitulatif' && n.parentNode) { r = [n.parentNode.get('text'), n.get('text')]; } }); return r; });
     await vues.ouvrirEcran(p, lib ? lib[0] : '', lib ? lib[1] : 'Récap articles vendus', 'articlevendurecapitulatif');
     await poserPeriode(p, du, au);
+    /* MESURE=n (seul sur le poste, sous le verrou global) : n generations completes, duree de chacune, puis arret */
+    if (Number(process.env.MESURE) > 0) {
+      const durees = [];
+      for (let i = 0; i < Number(process.env.MESURE); i++) { durees.push((await cas(p, 'mesure ' + (i + 1), false, du, au)).duree); }
+      const tri = [...durees].sort((a, b) => a - b);
+      console.log('   MESURE ' + JSON.stringify({ durees, mediane: tri[Math.floor(tri.length / 2)], min: tri[0], max: tri[tri.length - 1] }));
+      return;
+    }
     const ref = await cas(p, 'quantites vendues', false, du, au);
     await cas(p, 'quantites de reappro', true, du, au);
     /* produit en panne : au milieu de l'ordre d'ecriture (un produit n'a qu'un grossiste sur ce chemin : son grossiste principal) */
