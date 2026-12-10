@@ -17,6 +17,9 @@
  * telle quelle, lettres comprises, dans tous les champs (demande de l'utilisateur du 10/12) : le releve peut donc
  * contenir un nom de client ; il reste sur le poste (stockage de Firefox) et n'en sort que par les commandes ci-dessus.
  *
+ * Chronometrage : les fonctions des controleurs de Prestige et les mises en page d'ExtJS de 20 ms ou plus sont notees ;
+ * chaque gel et chaque touche lente disent ou le temps est passe (ouLeTemps), et parFonction cumule les plus couteuses.
+ *
  * Pour chaque gel : heure, duree, ecran ouvert, champ actif (son identifiant seulement, jamais ce qui est tape), les
  * appels au serveur termines juste avant ou en cours (chemin sans parametres), les dernieres actions (touche, clic).
  */
@@ -26,7 +29,7 @@
         return;
     }
     var SEUIL = 1000, LENTE = 300, CLE = 'prestige.sondeGels.releve', gels = [], toutes = [], appels = [], actions = [], enCours = {}, n = 0;
-    var touches = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, pireMs: 0}, lentes = [], parEcran = {}, seances = [];
+    var touches = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, pireMs: 0}, lentes = [], parEcran = {}, seances = [], sauveParFonction = {};
     var maintenant = function () {
         return new Date().toLocaleString();
     };
@@ -41,6 +44,7 @@
                 parEcran[k] = ancien.parEcran[k];
             });
             [].push.apply(seances, ancien.seances || []);
+            sauveParFonction = ancien.parFonction || {};
             [].push.apply(lentes, ancien.touchesLentes || []);
             [].push.apply(gels, ancien.gels || []);
             [].push.apply(toutes, ancien.toutesLesTouches || []);
@@ -112,7 +116,8 @@
                 pe.pireMs = Math.max(pe.pireMs, d);
                 garder(toutes, {heure: maintenant(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 5000);
                 if (d >= LENTE) {
-                    garder(lentes, {heure: maintenant(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 500);
+                    garder(lentes, {heure: maintenant(), delaiMs: d, touche: touche, champ: champ, ecran: ecran,
+                        ouLeTemps: ouLeTemps(appui, performance.now())}, 500);
                     majPastille();
                 }
             }, 0);
@@ -151,16 +156,105 @@
                 actionsAvant: actions.filter(function (a) {
                     return a.t >= prec - 3000;
                 }),
-                noeudsDom: document.getElementsByTagName('*').length
+                noeudsDom: document.getElementsByTagName('*').length,
+                ouLeTemps: ouLeTemps(prec - 200, t)
             }, 500);
             majPastille();
             pastille.style.background = '#c0392b';
         }
         prec = t;
     }, 100);
+    /* ---------- chronometrage des fonctions de Prestige ----------
+     * Les fonctions des controleurs (VenteCtr, ...) et les mises en page d'ExtJS sont chronometrees. Seuls les appels de
+     * 20 ms ou plus sont notes, avec la chaine des fonctions appelantes. A chaque gel et a chaque touche lente, le releve
+     * dit ou le temps est passe : « fermerTicketMonnaie > mise en page 1 200 ms ». Cout : une mesure d'horloge par appel. */
+    var SEUIL_F = 20, pile = [], fonctions = [], parFonction = sauveParFonction;
+    var noter = function (nom, debut, d) {
+        var chaine = pile.slice(-3).concat(nom).join(' > ');
+        garder(fonctions, {t: Math.round(debut), fin: Math.round(debut + d), ms: Math.round(d), f: chaine}, 400);
+        var pf = parFonction[nom] = parFonction[nom] || {appels: 0, ms: 0, pireMs: 0};
+        pf.appels++;
+        pf.ms += Math.round(d);
+        pf.pireMs = Math.max(pf.pireMs, Math.round(d));
+    };
+    var chrono = function (nom, f) {
+        var g = function () {
+            pile.push(nom);
+            var t = performance.now();
+            try {
+                return f.apply(this, arguments);
+            } finally {
+                var d = performance.now() - t;
+                pile.pop();
+                if (d >= SEUIL_F) {
+                    noter(nom, t, d);
+                }
+            }
+        };
+        g.__sg = true;
+        g.$name = f.$name;
+        g.$owner = f.$owner;
+        return g;
+    };
+    var EXCLUES = /^(constructor|init|onLaunch|control|getController|getStore|getModel|getView|getApplication|callParent|callSuper|statics|self|\$)/;
+    var enrober = function () {
+        try {
+            if (window.Ext && Ext.layout && Ext.layout.Context && !Ext.layout.Context.prototype.run.__sg) {
+                Ext.layout.Context.prototype.run = chrono('mise en page', Ext.layout.Context.prototype.run);
+            }
+            var app = window.testextjs && testextjs.app;
+            if (!app || !app.controllers) {
+                return;
+            }
+            app.controllers.each(function (c) {
+                if (c.__sgEnrobe) {
+                    return;
+                }
+                c.__sgEnrobe = true;
+                var nomC = String(c.id || c.$className || '').split('.').pop();
+                Object.getOwnPropertyNames(Object.getPrototypeOf(c)).forEach(function (k) {
+                    var f = c[k];
+                    if (typeof f !== 'function' || f.__sg || EXCLUES.test(k) || /^get[A-Z]/.test(k)) {
+                        return;
+                    }
+                    c[k] = chrono(nomC + '.' + k, f);
+                });
+            });
+        } catch (e) { /* jamais bloquant */ }
+    };
+    enrober();
+    setInterval(enrober, 5000); /* controleurs charges plus tard (ecran ouvert ensuite) */
+    /* ou est passe le temps entre deux instants : fonctions les plus externes, plus le total des mises en page */
+    var ouLeTemps = function (a, b) {
+        var dedans = fonctions.filter(function (x) {
+            return x.fin >= a && x.t <= b;
+        });
+        var mep = dedans.filter(function (x) {
+            return /mise en page$/.test(x.f);
+        });
+        return {
+            misesEnPageMs: mep.reduce(function (s, x) {
+                return s + x.ms;
+            }, 0),
+            plusLongues: dedans.sort(function (x, y) {
+                return y.ms - x.ms;
+            }).slice(0, 6).map(function (x) {
+                return x.ms + ' ms ' + x.f;
+            })
+        };
+    };
+    var parFonctionTriee = function () {
+        var r = {};
+        Object.keys(parFonction).sort(function (a, b) {
+            return parFonction[b].ms - parFonction[a].ms;
+        }).slice(0, 40).forEach(function (k) {
+            r[k] = parFonction[k];
+        });
+        return r;
+    };
     var objet = function () {
         return {navigateur: navigator.userAgent, seances: seances, sauveLe: maintenant(), touches: touches, parEcran: parEcran,
-            touchesLentes: lentes, gels: gels, toutesLesTouches: toutes};
+            touchesLentes: lentes, gels: gels, parFonction: parFonctionTriee(), toutesLesTouches: toutes};
     };
     /* sauvegarde toutes les 30 s et a la fermeture ; si le stockage est plein, on garde moins de touches */
     var sauver = function () {
@@ -202,6 +296,9 @@
             });
             Object.keys(parEcran).forEach(function (k) {
                 delete parEcran[k];
+            });
+            Object.keys(parFonction).forEach(function (k) {
+                delete parFonction[k];
             });
             seances.push({debut: maintenant(), navigateur: navigator.userAgent});
             majPastille();
