@@ -77,6 +77,8 @@ public class SuggestionImpl implements SuggestionService {
     private SessionHelperService sessionHelperService;
     @EJB
     private rest.service.LogService logService;
+    @EJB
+    private EcritureSuggestionLots ecritureLots;
 
     public EntityManager getEmg() {
         return em;
@@ -225,6 +227,11 @@ public class SuggestionImpl implements SuggestionService {
     }
 
     public TSuggestionOrder createSuggestionOrder(TGrossiste grossiste, String strSTATUT) {
+        return nouvelleEntete(getEmg(), grossiste, strSTATUT);
+    }
+
+    /** En-tete de suggestion, dans le contexte de persistance donne (aussi celui d'EcritureSuggestionLots). */
+    static TSuggestionOrder nouvelleEntete(EntityManager em, TGrossiste grossiste, String strSTATUT) {
 
         TSuggestionOrder suggestionOrder = new TSuggestionOrder();
         suggestionOrder.setLgSUGGESTIONORDERID(UUID.randomUUID().toString());
@@ -233,7 +240,7 @@ public class SuggestionImpl implements SuggestionService {
         suggestionOrder.setStrSTATUT(strSTATUT);
         suggestionOrder.setDtCREATED(new Date());
         suggestionOrder.setDtUPDATED(suggestionOrder.getDtCREATED());
-        getEmg().persist(suggestionOrder);
+        em.persist(suggestionOrder);
         return suggestionOrder;
     }
 
@@ -477,9 +484,29 @@ public class SuggestionImpl implements SuggestionService {
     }
 
     private TFamilleGrossiste findOrCreateFamilleGrossiste(TFamille lgFAMILLEID, TGrossiste lgGROSSISTEID) {
+        return findOrCreateFamilleGrossiste(getEmg(), lgFAMILLEID, lgGROSSISTEID);
+    }
+
+    private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+            TGrossiste grossiste, int intNumber) {
+        return initTSuggestionOrderDetail(getEmg(), suggestionOrder, famille, grossiste, intNumber,
+                findOrCreateFamilleGrossiste(famille, grossiste));
+    }
+
+    private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
+            TGrossiste grossiste, int intNumber, Map<String, List<TFamilleGrossiste>> couples) {
+        return initTSuggestionOrderDetail(getEmg(), suggestionOrder, famille, grossiste, intNumber, couples);
+    }
+
+    /*
+     * Ecriture des couples et des lignes : methodes statiques sur le contexte de persistance donne, pour que
+     * EcritureSuggestionLots (une transaction par produit) ecrive exactement les memes lignes que le reste du service.
+     */
+    static TFamilleGrossiste findOrCreateFamilleGrossiste(EntityManager em, TFamille lgFAMILLEID,
+            TGrossiste lgGROSSISTEID) {
         TFamilleGrossiste oTFamilleGrossiste;
         try {
-            Query qry = getEmg().createQuery(
+            Query qry = em.createQuery(
                     "SELECT DISTINCT t FROM TFamilleGrossiste t WHERE t.lgFAMILLEID.lgFAMILLEID = ?1 AND t.lgGROSSISTEID.lgGROSSISTEID = ?2  AND t.strSTATUT = ?3 ")
                     .setParameter(1, lgFAMILLEID.getLgFAMILLEID()).setParameter(2, lgGROSSISTEID.getLgGROSSISTEID())
                     .setParameter(3, STATUT_ENABLE);
@@ -487,13 +514,13 @@ public class SuggestionImpl implements SuggestionService {
             oTFamilleGrossiste = (TFamilleGrossiste) qry.getSingleResult();
 
         } catch (Exception e) {
-            oTFamilleGrossiste = creerFamilleGrossiste(lgFAMILLEID, lgGROSSISTEID);
+            oTFamilleGrossiste = creerFamilleGrossiste(em, lgFAMILLEID, lgGROSSISTEID);
         }
 
         return oTFamilleGrossiste;
     }
 
-    private TFamilleGrossiste creerFamilleGrossiste(TFamille lgFAMILLEID, TGrossiste lgGROSSISTEID) {
+    static TFamilleGrossiste creerFamilleGrossiste(EntityManager em, TFamille lgFAMILLEID, TGrossiste lgGROSSISTEID) {
         TFamilleGrossiste oTFamilleGrossiste = new TFamilleGrossiste(UUID.randomUUID().toString());
         oTFamilleGrossiste.setLgFAMILLEID(lgFAMILLEID);
         oTFamilleGrossiste.setLgGROSSISTEID(lgGROSSISTEID);
@@ -505,14 +532,8 @@ public class SuggestionImpl implements SuggestionService {
         oTFamilleGrossiste.setIntPAF(lgFAMILLEID.getIntPAF());
         oTFamilleGrossiste.setStrSTATUT(STATUT_ENABLE);
         oTFamilleGrossiste.setIntPRICE(lgFAMILLEID.getIntPRICE());
-        getEmg().persist(oTFamilleGrossiste);
+        em.persist(oTFamilleGrossiste);
         return oTFamilleGrossiste;
-    }
-
-    private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
-            TGrossiste grossiste, int intNumber) {
-        return initTSuggestionOrderDetail(suggestionOrder, famille, grossiste, intNumber,
-                findOrCreateFamilleGrossiste(famille, grossiste));
     }
 
     /**
@@ -520,8 +541,8 @@ public class SuggestionImpl implements SuggestionService {
      * lui ; aucun -> cree, comme findOrCreateFamilleGrossiste ; plusieurs (rare : 2 sur capitale) ou lecture groupee en
      * echec -> requete d'avant, pour garder exactement le meme choix.
      */
-    private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
-            TGrossiste grossiste, int intNumber, Map<String, List<TFamilleGrossiste>> couples) {
+    static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+            TFamille famille, TGrossiste grossiste, int intNumber, Map<String, List<TFamilleGrossiste>> couples) {
         TFamilleGrossiste familleGrossiste = null;
         if (couples != null) {
             List<TFamilleGrossiste> actifs = couples.getOrDefault(famille.getLgFAMILLEID(), Collections.emptyList())
@@ -529,17 +550,17 @@ public class SuggestionImpl implements SuggestionService {
             if (actifs.size() == 1) {
                 familleGrossiste = actifs.get(0);
             } else if (actifs.isEmpty()) {
-                familleGrossiste = creerFamilleGrossiste(famille, grossiste);
+                familleGrossiste = creerFamilleGrossiste(em, famille, grossiste);
             }
         }
         if (familleGrossiste == null) {
-            familleGrossiste = findOrCreateFamilleGrossiste(famille, grossiste);
+            familleGrossiste = findOrCreateFamilleGrossiste(em, famille, grossiste);
         }
-        return initTSuggestionOrderDetail(suggestionOrder, famille, grossiste, intNumber, familleGrossiste);
+        return initTSuggestionOrderDetail(em, suggestionOrder, famille, grossiste, intNumber, familleGrossiste);
     }
 
-    private TSuggestionOrderDetails initTSuggestionOrderDetail(TSuggestionOrder suggestionOrder, TFamille famille,
-            TGrossiste grossiste, int intNumber, TFamilleGrossiste familleGrossiste) {
+    static TSuggestionOrderDetails initTSuggestionOrderDetail(EntityManager em, TSuggestionOrder suggestionOrder,
+            TFamille famille, TGrossiste grossiste, int intNumber, TFamilleGrossiste familleGrossiste) {
         TSuggestionOrderDetails orderDetails = new TSuggestionOrderDetails();
         orderDetails.setLgSUGGESTIONORDERDETAILSID(UUID.randomUUID().toString());
         orderDetails.setLgSUGGESTIONORDERID(suggestionOrder);
@@ -557,7 +578,7 @@ public class SuggestionImpl implements SuggestionService {
         orderDetails.setStrSTATUT(STATUT_IS_PROGRESS);
         orderDetails.setDtCREATED(new Date());
         orderDetails.setDtUPDATED(orderDetails.getDtCREATED());
-        getEmg().persist(orderDetails);
+        em.persist(orderDetails);
         return orderDetails;
 
     }
@@ -834,9 +855,17 @@ public class SuggestionImpl implements SuggestionService {
             if (eligibles.isEmpty()) {
                 return;
             }
-            TSuggestionOrder suggestionOrder = createSuggestionOrder(oGrossiste, STATUT_IS_PROGRESS);
-            eligibles.forEach((oFamille, qte) -> aEcrire
-                    .add(new LigneAEcrire(suggestionOrder, oFamille, oGrossiste, qte, couples)));
+            String suggestionId;
+            try {
+                suggestionId = ecritureLots.creerEntete(oGrossiste.getLgGROSSISTEID(), STATUT_IS_PROGRESS);
+            } catch (Exception e) {
+                LOG.log(Level.SEVERE, null, e);
+                eligibles.keySet().forEach(
+                        f -> ajouterProduitIgnore(detailIgnores, ignores, f.getLgFAMILLEID(), "Erreur technique"));
+                return;
+            }
+            eligibles.forEach(
+                    (oFamille, qte) -> aEcrire.add(new LigneAEcrire(suggestionId, oFamille, oGrossiste, qte, couples)));
         });
         /*
          * Interblocages du 10/12 (essai de charge a 15 postes) : les lignes sont ecrites a la fin de la transaction, et
@@ -846,23 +875,36 @@ public class SuggestionImpl implements SuggestionService {
          * (MvtProduitServiceImpl.verrouillerArticles) : interblocage. Toutes les lignes, tous grossistes confondus,
          * sont desormais ecrites dans l'ordre des identifiants de produit.
          */
-        Map<TSuggestionOrder, LongAdder> lignesParSuggestion = new LinkedHashMap<>();
-        for (LigneAEcrire l : ordreEcriture(aEcrire)) {
-            LongAdder lignes = lignesParSuggestion.computeIfAbsent(l.suggestion, s -> new LongAdder());
+        Map<String, LongAdder> lignesParSuggestion = new LinkedHashMap<>();
+        aEcrire.forEach(l -> lignesParSuggestion.computeIfAbsent(l.suggestion, x -> new LongAdder()));
+        /*
+         * Puis (10/12, essai de charge rejoue apres V8.4.8) : une transaction par produit (EcritureSuggestionLots),
+         * pour ne jamais tenir plus d'une fiche a la fois ; un produit en erreur est annule seul et signale « Erreur
+         * technique », comme avant.
+         */
+        for (List<LigneAEcrire> produit : parProduit(ordreEcriture(aEcrire))) {
             try {
-                initTSuggestionOrderDetail(l.suggestion, l.famille, l.grossiste, l.quantite, l.couples);
-                count.increment();
-                lignes.increment();
+                ecritureLots.ecrireLignesProduit(
+                        produit.stream().map(SuggestionImpl::ligneParIdentifiants).collect(Collectors.toList()));
+                produit.forEach(l -> {
+                    count.increment();
+                    lignesParSuggestion.get(l.suggestion).increment();
+                });
             } catch (Exception e) {
                 LOG.log(Level.SEVERE, null, e);
-                ajouterProduitIgnore(detailIgnores, ignores, l.famille.getLgFAMILLEID(), "Erreur technique");
+                produit.forEach(l -> ajouterProduitIgnore(detailIgnores, ignores, l.famille.getLgFAMILLEID(),
+                        "Erreur technique"));
             }
         }
-        lignesParSuggestion.forEach((suggestion, lignes) -> {
-            if (lignes.intValue() == 0) {
-                getEmg().remove(suggestion);
+        List<String> vides = lignesParSuggestion.entrySet().stream().filter(e -> e.getValue().intValue() == 0)
+                .map(Map.Entry::getKey).collect(Collectors.toList());
+        if (!vides.isEmpty()) {
+            try {
+                ecritureLots.retirerEntetes(vides);
+            } catch (Exception e) {
+                LOG.log(Level.SEVERE, null, e);
             }
-        });
+        }
         return new JSONObject().put("success", true).put("count", count.intValue()).put("ignores", ignores.intValue())
                 .put("detailIgnores", detailIgnores);
     }
@@ -871,13 +913,14 @@ public class SuggestionImpl implements SuggestionService {
      * Ligne de suggestion a ecrire (produit, grossiste, quantite), en attendant l'ecriture dans l'ordre des produits.
      */
     static final class LigneAEcrire {
-        final TSuggestionOrder suggestion;
+        /** identifiant de l'en-tete, deja valide (EcritureSuggestionLots.creerEntete) */
+        final String suggestion;
         final TFamille famille;
         final TGrossiste grossiste;
         final int quantite;
         final Map<String, List<TFamilleGrossiste>> couples;
 
-        LigneAEcrire(TSuggestionOrder suggestion, TFamille famille, TGrossiste grossiste, int quantite,
+        LigneAEcrire(String suggestion, TFamille famille, TGrossiste grossiste, int quantite,
                 Map<String, List<TFamilleGrossiste>> couples) {
             this.suggestion = suggestion;
             this.famille = famille;
@@ -885,6 +928,32 @@ public class SuggestionImpl implements SuggestionService {
             this.quantite = quantite;
             this.couples = couples;
         }
+    }
+
+    /**
+     * Lignes deja triees (ordreEcriture), regroupees par produit consecutif : un groupe = une transaction.
+     */
+    static List<List<LigneAEcrire>> parProduit(List<LigneAEcrire> triees) {
+        List<List<LigneAEcrire>> groupes = new ArrayList<>();
+        List<LigneAEcrire> courant = null;
+        for (LigneAEcrire l : triees) {
+            if (courant == null || !courant.get(0).famille.getLgFAMILLEID().equals(l.famille.getLgFAMILLEID())) {
+                courant = new ArrayList<>();
+                groupes.add(courant);
+            }
+            courant.add(l);
+        }
+        return groupes;
+    }
+
+    /** Ligne par identifiants, couples actifs du produit chez le grossiste (null si la lecture groupee a echoue). */
+    static EcritureSuggestionLots.Ligne ligneParIdentifiants(LigneAEcrire l) {
+        List<String> actifs = l.couples == null ? null
+                : l.couples.getOrDefault(l.famille.getLgFAMILLEID(), Collections.emptyList()).stream()
+                        .filter(c -> STATUT_ENABLE.equals(c.getStrSTATUT()))
+                        .map(TFamilleGrossiste::getLgFAMILLEGROSSISTEID).collect(Collectors.toList());
+        return new EcritureSuggestionLots.Ligne(l.suggestion, l.famille.getLgFAMILLEID(),
+                l.grossiste.getLgGROSSISTEID(), l.quantite, actifs);
     }
 
     /**

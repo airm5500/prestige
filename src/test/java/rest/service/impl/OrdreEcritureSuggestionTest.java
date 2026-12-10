@@ -5,14 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dal.TFamille;
 import dal.TGrossiste;
-import dal.TSuggestionOrder;
+import dal.TFamilleGrossiste;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,9 @@ import org.junit.jupiter.api.Test;
  * transaction, chaque ligne verrouillant la fiche de son produit. Les caisses verrouillent les fiches dans l'ordre de
  * leur identifiant (TreeSet de MvtProduitServiceImpl.verrouillerArticles) ; la suggestion les prenait grossiste par
  * grossiste, dans l'ordre d'une table de hachage. Regles : les lignes sont ecrites dans l'ordre des identifiants de
- * produit, tous grossistes confondus (meme ordre que le TreeSet des caisses), sans en perdre ni en ajouter.
+ * produit, tous grossistes confondus (meme ordre que le TreeSet des caisses), sans en perdre ni en ajouter. Puis (essai
+ * rejoue apres V8.4.8) : une transaction par produit (EcritureSuggestionLots) ; chaque groupe ecrit ne contient qu'un
+ * produit, chaque produit n'est que dans un groupe, et les groupes rendent les lignes dans le meme ordre.
  */
 class OrdreEcritureSuggestionTest {
 
@@ -50,10 +54,10 @@ class OrdreEcritureSuggestionTest {
         for (int cas = 0; cas < 3000; cas++) {
             int nbGrossistes = 1 + r.nextInt(4);
             List<TGrossiste> grossistes = new ArrayList<>();
-            List<TSuggestionOrder> suggestions = new ArrayList<>();
+            List<String> suggestions = new ArrayList<>();
             for (int g = 0; g < nbGrossistes; g++) {
                 grossistes.add(new TGrossiste("G" + r.nextInt(1000) + "-" + g));
-                suggestions.add(new TSuggestionOrder("S" + g));
+                suggestions.add("S" + g);
             }
             int n = r.nextInt(60);
             List<SuggestionImpl.LigneAEcrire> lignes = new ArrayList<>();
@@ -103,6 +107,60 @@ class OrdreEcritureSuggestionTest {
             List<String> distincts = new ArrayList<>();
             produits.stream().distinct().forEach(distincts::add);
             assertEquals(ordreCaisses, distincts, "ordre different de celui des caisses, cas " + cas);
+            // une transaction par produit
+            List<List<SuggestionImpl.LigneAEcrire>> groupes = SuggestionImpl.parProduit(triees);
+            List<SuggestionImpl.LigneAEcrire> remises = new ArrayList<>();
+            Set<String> produitsVus = new HashSet<>();
+            for (List<SuggestionImpl.LigneAEcrire> groupe : groupes) {
+                assertTrue(!groupe.isEmpty(), "groupe vide, cas " + cas);
+                String f = groupe.get(0).famille.getLgFAMILLEID();
+                assertTrue(groupe.stream().allMatch(l -> l.famille.getLgFAMILLEID().equals(f)),
+                        "deux produits dans une meme transaction, cas " + cas);
+                assertTrue(produitsVus.add(f), "un produit dans deux transactions, cas " + cas);
+                remises.addAll(groupe);
+            }
+            assertEquals(triees, remises, "groupes : lignes perdues, ajoutees ou deplacees, cas " + cas);
+            assertEquals(distincts.size(), groupes.size(), "cas " + cas);
+        }
+    }
+
+    @Test
+    @DisplayName("ligne par identifiants : memes valeurs, couples actifs du seul produit, null si lecture groupee en echec")
+    void ligneParIdentifiants() {
+        Random r = new Random(GRAINE + 1);
+        String[] statuts = { "enable", "disable", "delete" };
+        for (int cas = 0; cas < 3000; cas++) {
+            TFamille famille = new TFamille(identifiant(r));
+            TGrossiste grossiste = new TGrossiste("G" + r.nextInt(100));
+            int qte = r.nextInt(50);
+            Map<String, List<TFamilleGrossiste>> couples = null;
+            List<String> attendus = null;
+            if (r.nextInt(5) != 0) {
+                couples = new HashMap<>();
+                attendus = new ArrayList<>();
+                for (String produit : new String[] { famille.getLgFAMILLEID(), "AUTRE" + cas }) {
+                    List<TFamilleGrossiste> liste = new ArrayList<>();
+                    int nb = r.nextInt(4);
+                    for (int i = 0; i < nb; i++) {
+                        TFamilleGrossiste c = new TFamilleGrossiste(produit + "-c" + i);
+                        c.setStrSTATUT(statuts[r.nextInt(3)]);
+                        liste.add(c);
+                        if (produit.equals(famille.getLgFAMILLEID()) && "enable".equals(c.getStrSTATUT())) {
+                            attendus.add(c.getLgFAMILLEGROSSISTEID());
+                        }
+                    }
+                    if (nb > 0 || r.nextBoolean()) {
+                        couples.put(produit, liste);
+                    }
+                }
+            }
+            EcritureSuggestionLots.Ligne l = SuggestionImpl
+                    .ligneParIdentifiants(new SuggestionImpl.LigneAEcrire("S" + cas, famille, grossiste, qte, couples));
+            assertEquals("S" + cas, l.suggestionId, "cas " + cas);
+            assertEquals(famille.getLgFAMILLEID(), l.familleId, "cas " + cas);
+            assertEquals(grossiste.getLgGROSSISTEID(), l.grossisteId, "cas " + cas);
+            assertEquals(qte, l.quantite, "cas " + cas);
+            assertEquals(attendus, l.couplesActifs, "cas " + cas);
         }
     }
 }

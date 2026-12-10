@@ -24,6 +24,12 @@
 #      lit (instantane), T2 marque la commande recue (4) ou ferme la suggestion (5) et valide, puis T1 ajoute une ligne
 #      du produit F2 a cet en-tete. L'etat de F2 doit rester celui de la regle (0/0) : une lecture de l'en-tete dans
 #      l'instantane de T1 le verrait encore ouvert.
+#   6. cycle a trois releve a l'essai de charge du 10/12 05:07 (11 interblocages sur 12, V8.4.8 deja en place) :
+#      T3 (suggestion lourde) ecrit F1 (le declencheur passe la fiche a 1/1 : verrou exclusif) puis, plus tard, F3 ;
+#      T2 (caisse, ligne de vente) tient le compteur de references puis insere une ligne de F1 (cle etrangere :
+#      attend T3) ; T1 (caisse, cloture) verrouille F3 puis attend le compteur (T2). T3 attend F3 (T1) : cycle.
+#      UNE_TRANSACTION : la suggestion ecrit tout dans une seule transaction (code d'avant) ; PAR_PRODUIT : une
+#      transaction par produit (SuggestionImpl + EcritureSuggestionLots), elle ne tient jamais deux fiches.
 # AVANT : procedure et declencheurs de V8.4.2 ; APRES : V8.4.8 par-dessus. Code de sortie 1 si APRES s'interbloque, ou
 # si AVANT ne s'interbloque plus (essai inoperant), ou si l'etat des fiches apres les deux transactions n'est pas celui
 # de la regle complete (proc_indicateur_sugges rejouee a la fin).
@@ -181,6 +187,37 @@ for c in "commande recue pendant l'ajout|UPDATE t_order SET recu = 1, str_STATUT
     if [ "$err" -ne 0 ] || [ "$lignes" -ne 1 ]; then echo "   ! deroulement incomplet"; echec=1; fi
     if [ "$e" -ne 0 ]; then echo "   ! etat des fiches faux"; echec=1; fi
   done
+done
+# 6 : T3 suggestion, T2 ligne de vente (compteur puis F1), T1 cloture (F3 puis compteur)
+cycleCompteur() {
+  sql "CREATE TABLE reference (pk VARCHAR(20) PRIMARY KEY, valeur INT) ENGINE=InnoDB; INSERT INTO reference VALUES ('R', 0);
+       CREATE TABLE ligne_vente (id VARCHAR(40) PRIMARY KEY, lg_FAMILLE_ID VARCHAR(40),
+         CONSTRAINT ligne_vente_fk FOREIGN KEY (lg_FAMILLE_ID) REFERENCES t_famille (lg_FAMILLE_ID)) ENGINE=InnoDB;" || exit 2
+  local t3
+  if [ "$1" = UNE_TRANSACTION ]; then
+    t3="SET innodb_lock_wait_timeout = 20; START TRANSACTION; $(ligneSugg F1) DO SLEEP($PAUSE * 3); $(ligneSugg F3) COMMIT;"
+  else
+    t3="SET innodb_lock_wait_timeout = 20; START TRANSACTION; $(ligneSugg F1) COMMIT; DO SLEEP($PAUSE * 3);
+        START TRANSACTION; $(ligneSugg F3) COMMIT;"
+  fi
+  local t2="SET innodb_lock_wait_timeout = 20; DO SLEEP($PAUSE); START TRANSACTION;
+    SELECT valeur FROM reference WHERE pk = 'R' FOR UPDATE; DO SLEEP($PAUSE); INSERT INTO ligne_vente VALUES (UUID(), 'F1'); COMMIT;"
+  local t1="SET innodb_lock_wait_timeout = 20; DO SLEEP($PAUSE * 1.5); START TRANSACTION; $(verrou F3)
+    SELECT valeur FROM reference WHERE pk = 'R' FOR UPDATE; COMMIT;"
+  sql "$t3" >"$TMP/t3" 2>&1 & local p3=$!
+  sql "$t2" >"$TMP/t2" 2>&1 & local p2=$!
+  sql "$t1" >"$TMP/t1" 2>&1 & local p1=$!
+  wait $p1 $p2 $p3
+  cat "$TMP/t1" "$TMP/t2" "$TMP/t3" | grep -c 'ERROR'
+}
+for v in UNE_TRANSACTION PAR_PRODUIT; do
+  preparer APRES
+  n=$(cycleCompteur "$v")
+  lignes=$(sql "SELECT (SELECT COUNT(*) FROM t_suggestion_order_details) + (SELECT COUNT(*) FROM ligne_vente)")
+  e=$(ecartsRegle)
+  echo "suggestion lourde x ligne de vente x cloture (compteur), $v : $n erreur(s), $lignes ligne(s) ecrite(s) sur 3, $e fiche(s) hors de la regle complete"
+  if [ "$v" = UNE_TRANSACTION ] && [ "$n" -eq 0 ]; then echo "   ! la suggestion en une transaction ne s'interbloque pas : essai inoperant"; echec=1; fi
+  if [ "$v" = PAR_PRODUIT ] && { [ "$n" -ne 0 ] || [ "$lignes" -ne 3 ] || [ "$e" -ne 0 ]; }; then echo "   ! cycle ou donnees fausses avec une transaction par produit"; echec=1; fi
 done
 [ $echec -eq 0 ] && echo OK || echo ECHEC
 exit $echec
