@@ -38,7 +38,7 @@
  */
 const ENV_E2E = require('../outils/poste');
 const vues = require('../outils/vues');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const { chromium } = require('playwright-core');
 
 const BASE_DB = ENV_E2E.BASE;
@@ -152,10 +152,28 @@ DELIMITER ;`);
   const id = await p.evaluate(() => Ext.ComponentQuery.query('articlevendurecapitulatif splitbutton[text=Suggerer]')[0].getId());
   const box = await p.locator('#' + id).boundingBox();
   await p.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
+  /* fiche tenue par un autre poste pendant la generation (comme une caisse qui cloture une vente) */
+  let poste = null;
+  if (opts.tenir) {
+    poste = new Promise((fin) => {
+      const c = spawn('mariadb', [...ENV_E2E.MARIADB, BASE_DB, '-sN'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let sortie = '';
+      c.stdout.on('data', (d) => { sortie += d; });
+      c.stderr.on('data', (d) => { sortie += d; });
+      c.on('close', (code) => fin({ code, sortie }));
+      c.stdin.end(`START TRANSACTION; SELECT CONCAT('TENUE ', lg_FAMILLE_ID) FROM t_famille WHERE lg_FAMILLE_ID = '${opts.tenir.famille}' FOR UPDATE;
+        DO SLEEP(${opts.tenir.secondes}); COMMIT;`);
+    });
+    await p.waitForTimeout(1500);
+  }
   const t0 = Date.now();
   await p.locator('.x-menu-item:visible').filter({ hasText: reappro ? /quantités de réappro/ : /quantités vendues/ }).first().click();
   await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /produits suggérés/.test(m.el.dom.textContent)), null, { timeout: 600000 });
   const duree = Date.now() - t0;
+  if (poste) {
+    const r = await poste;
+    ok(nom + ' : la fiche a bien ete tenue par un autre poste pendant la generation', r.code === 0 && r.sortie.includes('TENUE ' + opts.tenir.famille), r.sortie.trim());
+  }
   console.log('   ' + nom + ' : duree de la generation (clic -> message) ' + duree + ' ms');
   const message = await vues.texteMessage(p);
   const annonce = Number((message.match(/produits suggérés\s*:\s*(\d+)/) || [])[1]);
@@ -225,7 +243,7 @@ DELIMITER ;`);
   if (opts.reference) {
     /* lignes attendues : celles du premier cas, moins le produit en panne ou les produits venus apres la cloture */
     const cle = (l) => l[1] + '|' + l[2] + '|' + l[3];
-    const retirees = opts.reference.filter((l) => (opts.panne && l[1] === opts.panne)
+    const retirees = opts.reference.filter((l) => (opts.panne && l[1] === opts.panne) || (opts.perdu && l[1] === opts.perdu)
       || (opts.cloture && l[2] === opts.grossisteClos && l[1] > opts.cloture));
     const attendu = opts.reference.filter((l) => !retirees.includes(l)).map(cle).sort();
     const obtenu = ls.map(cle).sort();
@@ -373,6 +391,14 @@ DELIMITER ;`);
     const clos = fs.sort()[Math.floor(fs.length / 2)];
     console.log('   cloture simulee apres le produit ' + clos + ' (grossiste ' + gClos + ', ' + fs.length + ' produits)');
     await cas(p, 'suggestion close pendant la generation', false, du, au, Object.assign({ cloture: clos, grossisteClos: gClos }, commun));
+    /* fiche tenue par un autre poste (lots en SKIP LOCKED) : 4 s, le produit est saute puis ecrit ; au-dela du delai
+       d'attente du serveur, il est signale « Erreur technique », jamais perdu en silence (attendus = ecrits + signales) */
+    const attente = Number(q('SELECT @@innodb_lock_wait_timeout'));
+    const tenu = produits[Math.floor(produits.length / 3)];
+    const perdu = produits[Math.floor(produits.length * 2 / 3)];
+    console.log('   fiche tenue 4 s : ' + tenu + ' ; fiche tenue ' + (attente + 8) + ' s : ' + perdu);
+    await cas(p, 'fiche tenue 4 s par un autre poste', false, du, au, Object.assign({ tenir: { famille: tenu, secondes: 4 } }, commun));
+    await cas(p, 'fiche tenue au-dela du delai d attente du serveur', false, du, au, Object.assign({ tenir: { famille: perdu, secondes: attente + 8 }, perdu }, commun));
   } catch (e) {
     ok('deroulement sans erreur', false, e.message);
   } finally {
