@@ -4443,7 +4443,10 @@ Ext.define('testextjs.controller.VenteCtr', {
     /* Replie le volet : la vente redevient ordinaire. Le badge et le code PIN du responsable sont toujours effaces. */
     fermerTicketMonnaie: function () {
         const me = this, panneau = me.tmCmp('tmPanneau');
-        if (!panneau) {
+        /* Deja replie : rien a remettre (ses champs l'ont ete a la fermeture, seul ouvrirTicketMonnaie le deplie).
+         * Gels du 10/12 (moaye, capitale) : appele a chaque touche du montant recu, meme ticket monnaie inactif, il
+         * relancait 6 mises en page de tout l'ecran par touche (jusqu'a 1,3 s sur la caisse). */
+        if (!panneau || panneau.hidden) {
             return;
         }
         panneau.hide();
