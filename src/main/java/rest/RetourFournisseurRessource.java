@@ -405,7 +405,7 @@ public class RetourFournisseurRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
-        /* retour du 10/12 : les saisies restees de la veille ne restent pas en base (transaction a part) */
+        /* retour du 10/12 : les saisies sans activite depuis 24 h ne restent pas en base (transaction a part) */
         retourAttente.retirerSaisiesAnciennes();
         try {
             return creer(params, clientRef);
@@ -608,7 +608,7 @@ public class RetourFournisseurRessource {
         if (Droits.utilisateur(servletRequest) == null) {
             return ReceptionMobileRessource.sansSession();
         }
-        /* retour du 10/12 : seules les saisies du jour se reprennent ; celles de la veille sont retirees */
+        /* retour du 10/12 : une saisie sans activite depuis 24 h ne se reprend plus ; elle est retiree */
         retourAttente.retirerSaisiesAnciennes();
         return ReceptionMobileRessource.repondre(receptionMobile.retoursEnPreparation(blId, utilisateur));
     }

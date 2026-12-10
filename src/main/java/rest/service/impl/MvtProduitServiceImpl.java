@@ -1271,7 +1271,14 @@ public class MvtProduitServiceImpl implements MvtProduitService {
     public JSONObject mettreRetourEnAttente(Params params) throws JSONException {
         JSONObject json = new JSONObject();
         EntityManager emg = this.getEmg();
-        TRetourFournisseur fournisseur = emg.find(TRetourFournisseur.class, params.getRef());
+        /*
+         * retour du 10/12 : lignes de BL verrouillees en tout premier, avant toute lecture ordinaire (charger le retour
+         * en fait deja : ses liens) : deux postes qui engagent ensemble deux retours de la meme ligne de BL passent
+         * l'un apres l'autre, et le second voit le premier
+         */
+        RetourEtats.verrouillerLignesBl(emg, params.getRef());
+        TRetourFournisseur fournisseur = emg.find(TRetourFournisseur.class, params.getRef(),
+                javax.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (fournisseur == null) {
             return json.put("success", false).put("msg", "Retour introuvable");
         }
@@ -1283,7 +1290,7 @@ public class MvtProduitServiceImpl implements MvtProduitService {
         }
         /* retour du 10/12 : une saisie ne reserve plus les boites ; le plafond du BL se verifie ici */
         if (!ManquantsReceptionService.sansSortieStock(emg, fournisseur.getLgRETOURFRSID())) {
-            String depassement = RetourEtats.depassement(emg, fournisseur.getLgRETOURFRSID());
+            String depassement = RetourEtats.depassement(emg, fournisseur.getLgRETOURFRSID(), null);
             if (depassement != null) {
                 return json.put("success", false).put("code", "PLAFOND").put("msg", depassement);
             }
@@ -1359,6 +1366,8 @@ public class MvtProduitServiceImpl implements MvtProduitService {
         JSONObject json = new JSONObject();
         EntityManager emg = this.getEmg();
         try {
+            /* retour du 10/12 : lignes de BL verrouillees en tout premier (voir mettreRetourEnAttente) */
+            RetourEtats.verrouillerLignesBl(emg, params.getRef());
             /* verrou sur la ligne : deux validations simultanees ne destockent pas deux fois */
             TRetourFournisseur fournisseur = emg.find(TRetourFournisseur.class, params.getRef(),
                     javax.persistence.LockModeType.PESSIMISTIC_WRITE);
@@ -1381,8 +1390,12 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                  */
                 return validerSansSortieStock(emg, fournisseur, details, params, json);
             }
-            /* retour du 10/12 : plafond du BL reverifie avant toute sortie de stock (tout ou rien) */
-            String depassement = RetourEtats.depassement(emg, fournisseur.getLgRETOURFRSID());
+            /*
+             * retour du 10/12 : plafond du BL reverifie avant toute sortie de stock (tout ou rien), sur les quantites
+             * qui sortiront vraiment (acceptees par le grossiste si elles sont moindres)
+             */
+            String depassement = RetourEtats.depassement(emg, fournisseur.getLgRETOURFRSID(),
+                    RetourPharmaMl.quantitesAcceptees(emg, params.getRef()));
             if (depassement != null) {
                 return json.put("success", false).put("code", "PLAFOND").put("msg",
                         depassement + " Rien n'est sorti du stock.");

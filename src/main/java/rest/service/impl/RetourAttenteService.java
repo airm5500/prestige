@@ -89,6 +89,11 @@ public class RetourAttenteService {
     }
 
     public JSONObject remettreEnAttente(String id, TUser user, boolean valideur) {
+        /*
+         * retour du 10/12 : lignes de BL verrouillees en tout premier (plafond reverifie plus bas), dans le meme ordre
+         * que la mise en attente et la validation : lignes de BL, puis retour
+         */
+        RetourEtats.verrouillerLignesBl(em, id);
         Object[] r = verrouiller(id);
         if (r == null) {
             return statut(404, "INTROUVABLE", "Retour introuvable.");
@@ -110,7 +115,7 @@ public class RetourAttenteService {
             return statut(409, "VIDE", "Le retour ne contient aucun produit.");
         }
         /* retour du 10/12 : pendant le refus, les boites ont pu partir sur un autre retour */
-        String depassement = RetourEtats.depassement(em, id);
+        String depassement = RetourEtats.depassement(em, id, null);
         if (depassement != null) {
             return statut(409, "PLAFOND", depassement + " Rien n'a été modifié.");
         }
@@ -172,20 +177,23 @@ public class RetourAttenteService {
 
     /**
      * Retour du 10/12 : saisies restees en base parce que l'ecran n'a pas pu les retirer (navigateur ferme, coupure,
-     * application mobile). Retirees des le lendemain : en-tete et lignes d'avant aujourd'hui, memes conditions que
-     * {@link #retirerSaisie}. Rend le nombre de retours retires.
+     * application mobile). Retirees apres 24 heures sans aucune activite (en-tete et lignes), memes conditions que
+     * {@link #retirerSaisie} : un ecran reste ouvert autour de minuit n'est pas touche. Rend le nombre de retours
+     * retires.
      */
     @SuppressWarnings("unchecked")
     public int retirerSaisiesAnciennes() {
-        List<Object> ids = em.createNativeQuery("SELECT r.lg_RETOUR_FRS_ID FROM t_retour_fournisseur r"
-                + " WHERE r.str_STATUT = ?1 AND r.dt_ATTENTE IS NULL AND COALESCE(r.str_PML_STATUT, '') = ''"
-                + " AND r.bool_SANS_SORTIE_STOCK = 0 AND r.dt_CREATED < CURDATE()"
-                + " AND COALESCE(r.dt_UPDATED, r.dt_CREATED) < CURDATE()"
-                + " AND NOT EXISTS (SELECT 1 FROM t_retour_fournisseur_detail d"
-                + " WHERE d.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID AND COALESCE(d.dt_UPDATED, d.dt_CREATED) >= CURDATE())"
-                + " AND NOT EXISTS (SELECT 1 FROM t_retour_fournisseur_historique h"
-                + " WHERE h.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID) FOR UPDATE").setParameter(1, RetourEtats.SAISIE)
-                .getResultList();
+        List<Object> ids = em
+                .createNativeQuery("SELECT r.lg_RETOUR_FRS_ID FROM t_retour_fournisseur r"
+                        + " WHERE r.str_STATUT = ?1 AND r.dt_ATTENTE IS NULL AND COALESCE(r.str_PML_STATUT, '') = ''"
+                        + " AND r.bool_SANS_SORTIE_STOCK = 0 AND r.dt_CREATED < NOW() - INTERVAL 24 HOUR"
+                        + " AND COALESCE(r.dt_UPDATED, r.dt_CREATED) < NOW() - INTERVAL 24 HOUR"
+                        + " AND NOT EXISTS (SELECT 1 FROM t_retour_fournisseur_detail d"
+                        + " WHERE d.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID"
+                        + " AND COALESCE(d.dt_UPDATED, d.dt_CREATED) >= NOW() - INTERVAL 24 HOUR)"
+                        + " AND NOT EXISTS (SELECT 1 FROM t_retour_fournisseur_historique h"
+                        + " WHERE h.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID) FOR UPDATE")
+                .setParameter(1, RetourEtats.SAISIE).getResultList();
         for (Object id : ids) {
             supprimerSaisie(String.valueOf(id));
         }

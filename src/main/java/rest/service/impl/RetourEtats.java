@@ -95,35 +95,73 @@ public final class RetourEtats {
         return SAISIE.equals(statut) && !miseEnAttente && StringUtils.isBlank(envoiPharmaMl) && !sansSortieStock;
     }
 
+    /** Boites qui s'engagent pour une ligne : la quantite acceptee par le grossiste (PharmaML) si elle est moindre. */
+    public static int quantiteEngagee(int demandee, Integer acceptee) {
+        return acceptee != null && acceptee < demandee ? Math.max(0, acceptee) : demandee;
+    }
+
+    /**
+     * Verrou des lignes de BL d'un retour (et de ses propres lignes) jusqu'a la fin de la transaction. A prendre AVANT
+     * toute lecture ordinaire de la transaction : sous REPEATABLE READ, la premiere lecture ordinaire fige ce que la
+     * transaction voit ; prise apres, elle ne verrait pas le retour qu'un autre poste vient d'engager pendant l'attente
+     * du verrou, et deux retours passeraient ensemble le plafond. Jointure (pas de sous-requete) : lecture
+     * verrouillante de bout en bout.
+     */
+    public static void verrouillerLignesBl(EntityManager em, String retourId) {
+        em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_DETAIL FROM t_retour_fournisseur_detail d"
+                + " JOIN t_bon_livraison_detail b ON b.lg_BON_LIVRAISON_DETAIL = d.bonLivraisonDetail_id"
+                + " WHERE d.lg_RETOUR_FRS_ID = ?1 ORDER BY b.lg_BON_LIVRAISON_DETAIL FOR UPDATE")
+                .setParameter(1, retourId).getResultList();
+    }
+
+    /**
+     * Boites d'une ligne de BL deja sur d'AUTRES retours qui comptent (valides ou en attente). Les retours des
+     * manquants (sans sortie de stock) n'entrent pas : leurs boites n'ont jamais ete recues, elles ne prennent rien sur
+     * la quantite recue.
+     */
+    public static int ailleurs(EntityManager em, String ligneBlId, String retourId) {
+        Object n = em
+                .createNativeQuery("SELECT COALESCE(SUM(d.int_NUMBER_RETURN), 0)"
+                        + " FROM t_retour_fournisseur_detail d JOIN t_retour_fournisseur r"
+                        + " ON r.lg_RETOUR_FRS_ID = d.lg_RETOUR_FRS_ID WHERE d.bonLivraisonDetail_id = ?1"
+                        + " AND r.lg_RETOUR_FRS_ID <> ?2 AND r.str_STATUT IN (?3, ?4) AND r.bool_SANS_SORTIE_STOCK = 0")
+                .setParameter(1, ligneBlId).setParameter(2, StringUtils.defaultString(retourId)).setParameter(3, VALIDE)
+                .setParameter(4, EN_ATTENTE).getSingleResult();
+        return n == null ? 0 : ((Number) n).intValue();
+    }
+
     /**
      * Plafond reverifie quand le retour s'engage (mise en attente, remise en attente, validation) : entre la saisie et
-     * ce moment, un autre retour de la meme ligne de BL a pu etre mis en attente ou valide. Les lignes de BL du retour
-     * sont verrouillees jusqu'a la fin de la transaction. Rend le message du premier depassement, ou null.
+     * ce moment, un autre retour de la meme ligne de BL a pu etre mis en attente ou valide. L'appelant a pris
+     * {@link #verrouillerLignesBl} en debut de transaction. Rend le message du premier depassement, ou null.
+     *
+     * @param acceptees
+     *            quantites acceptees par le grossiste, par ligne de retour (validation) ; null : quantites saisies
      */
     @SuppressWarnings("unchecked")
-    public static String depassement(EntityManager em, String retourId) {
-        em.createNativeQuery("SELECT b.lg_BON_LIVRAISON_DETAIL FROM t_bon_livraison_detail b"
-                + " WHERE b.lg_BON_LIVRAISON_DETAIL IN (SELECT d.bonLivraisonDetail_id"
-                + " FROM t_retour_fournisseur_detail d WHERE d.lg_RETOUR_FRS_ID = ?1)"
-                + " ORDER BY b.lg_BON_LIVRAISON_DETAIL FOR UPDATE").setParameter(1, retourId).getResultList();
-        java.util.List<Object[]> lignes = em
-                .createNativeQuery("SELECT f.str_NAME, COALESCE(b.int_QTE_RECUE, 0),"
-                        + " SUM(COALESCE(d.int_NUMBER_RETURN, 0)), (SELECT COALESCE(SUM(d2.int_NUMBER_RETURN), 0)"
-                        + " FROM t_retour_fournisseur_detail d2 JOIN t_retour_fournisseur r2"
-                        + " ON r2.lg_RETOUR_FRS_ID = d2.lg_RETOUR_FRS_ID"
-                        + " WHERE d2.bonLivraisonDetail_id = b.lg_BON_LIVRAISON_DETAIL AND r2.lg_RETOUR_FRS_ID <> ?1"
-                        + " AND r2.str_STATUT IN ('" + VALIDE + "', '" + EN_ATTENTE + "'))"
-                        + " FROM t_retour_fournisseur_detail d JOIN t_bon_livraison_detail b"
-                        + " ON b.lg_BON_LIVRAISON_DETAIL = d.bonLivraisonDetail_id"
-                        + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_RETOUR_FRS_ID = ?1"
-                        + " GROUP BY b.lg_BON_LIVRAISON_DETAIL, f.str_NAME, b.int_QTE_RECUE ORDER BY f.str_NAME")
-                .setParameter(1, retourId).getResultList();
+    public static String depassement(EntityManager em, String retourId, java.util.Map<String, Integer> acceptees) {
+        java.util.List<Object[]> lignes = em.createNativeQuery("SELECT d.lg_RETOUR_FRS_DETAIL,"
+                + " b.lg_BON_LIVRAISON_DETAIL, COALESCE(d.int_NUMBER_RETURN, 0), COALESCE(b.int_QTE_RECUE, 0),"
+                + " f.str_NAME FROM t_retour_fournisseur_detail d JOIN t_bon_livraison_detail b"
+                + " ON b.lg_BON_LIVRAISON_DETAIL = d.bonLivraisonDetail_id"
+                + " LEFT JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_RETOUR_FRS_ID = ?1"
+                + " ORDER BY f.str_NAME, b.lg_BON_LIVRAISON_DETAIL").setParameter(1, retourId).getResultList();
+        java.util.Map<String, Object[]> parLigneBl = new java.util.LinkedHashMap<>();
         for (Object[] l : lignes) {
-            int recue = ((Number) l[1]).intValue(), ici = ((Number) l[2]).intValue(),
-                    ailleurs = ((Number) l[3]).intValue();
-            if (depasse(ici, ailleurs, recue)) {
-                return StringUtils.defaultString(l[0] == null ? null : String.valueOf(l[0])) + " : "
-                        + messagePlafond(ici, recue, ailleurs);
+            int qte = quantiteEngagee(((Number) l[2]).intValue(),
+                    acceptees == null ? null : acceptees.get(String.valueOf(l[0])));
+            Object[] t = parLigneBl.computeIfAbsent(String.valueOf(l[1]),
+                    k -> new Object[] { 0, ((Number) l[3]).intValue(), l[4] == null ? "" : String.valueOf(l[4]) });
+            t[0] = (Integer) t[0] + qte;
+        }
+        for (java.util.Map.Entry<String, Object[]> e : parLigneBl.entrySet()) {
+            int ici = (Integer) e.getValue()[0], recue = (Integer) e.getValue()[1];
+            if (ici == 0) {
+                continue;
+            }
+            int deja = ailleurs(em, e.getKey(), retourId);
+            if (depasse(ici, deja, recue)) {
+                return e.getValue()[2] + " : " + messagePlafond(ici, recue, deja);
             }
         }
         return null;

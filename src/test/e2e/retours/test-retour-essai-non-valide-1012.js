@@ -8,7 +8,8 @@
  *  - seuls les retours valides ou en attente de validation comptent ; un retour abandonne ne compte pas ;
  *  - le plafond est reverifie a la mise en attente et a la validation ;
  *  - le message ne dit plus « deja retournee(s) » ;
- *  - une saisie restee de la veille est retiree a la creation d'un retour ; un retour envoye au grossiste est garde.
+ *  - une saisie sans activite depuis 24 h est retiree a la creation d'un retour ; une saisie plus recente et un retour
+ *    envoye au grossiste sont gardes ; un retour des manquants (boites jamais recues) ne compte pas dans le plafond.
  * Donnees d'essai (prefixe E2E-RN-) retirees a la fin ; aucun retour n'est valide, le stock ne bouge pas.
  * Lancement seul : node src/test/e2e/retours/test-retour-essai-non-valide-1012.js
  */
@@ -53,10 +54,10 @@ function bon() {
     + ` VALUES ('${LIGNE}', '${G1}', '${P}', '${BL}', ${RECU}, 0, ${RECU}, ${prix}, ${prix}, ${paf}, ${paf}, ${zone ? `'${zone}'` : 'NULL'}, 'is_Closed', ${quand}, ${quand}, 0);`);
 }
 /* retour pose en base, comme le laisse un autre poste : etat, quantite, date (expression SQL), envoi PharmaML */
-function retourAutrePoste(x, statut, qte, quand, pml) {
+function retourAutrePoste(x, statut, qte, quand, pml, manquants) {
   const id = M + x;
-  exec(`INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_BON_LIVRAISON_ID, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_REPONSE_FRS, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT, str_PML_STATUT)`
-    + ` VALUES ('${id}', '${('RN' + x + REF).slice(0, 20)}', '${BL}', '${G1}', '${ADMIN}', ${quand}, '', '', '${statut}', ${quand}, ${quand}, 0, ${pml ? `'${pml}'` : 'NULL'});`
+  exec(`INSERT INTO t_retour_fournisseur (lg_RETOUR_FRS_ID, str_REF_RETOUR_FRS, lg_BON_LIVRAISON_ID, lg_GROSSISTE_ID, lg_USER_ID, dt_DATE, str_REPONSE_FRS, str_COMMENTAIRE, str_STATUT, dt_CREATED, dt_UPDATED, dl_AMOUNT, str_PML_STATUT, bool_SANS_SORTIE_STOCK)`
+    + ` VALUES ('${id}', '${('RN' + x + REF).slice(0, 20)}', '${BL}', '${G1}', '${ADMIN}', ${quand}, '', '', '${statut}', ${quand}, ${quand}, 0, ${pml ? `'${pml}'` : 'NULL'}, ${manquants ? 1 : 0});`
     + `INSERT INTO t_retour_fournisseur_detail (lg_RETOUR_FRS_DETAIL, lg_RETOUR_FRS_ID, lg_FAMILLE_ID, lg_MOTIF_RETOUR, int_NUMBER_RETURN, int_STOCK, str_STATUT, dt_CREATED, dt_UPDATED, int_NUMBER_ANSWER, int_PAF, bonLivraisonDetail_id)`
     + ` VALUES ('${id}-D', '${id}', '${P}', '${MOTIF}', ${qte}, 0, 'is_Process', ${quand}, ${quand}, 0, 0, '${LIGNE}');`);
   return id;
@@ -203,10 +204,12 @@ const lignesOrphelines = () => q(`SELECT COUNT(*) FROM t_retour_fournisseur_deta
     ok('Retour quitté par le menu : retiré de la base', ecran().startsWith('0 retour') && lignesOrphelines() === '0', ecran());
 
     /* 4. saisie laissee par un autre poste (navigateur ferme) : elle ne compte pas dans le plafond */
+    /* un retour des manquants en attente (boites jamais recues, sans sortie de stock) ne prend rien non plus */
+    const manquants = retourAutrePoste('M', 'is_Waiting', 5, 'NOW()', null, true);
     const autre = retourAutrePoste('A', 'is_Process', RECU, 'NOW()');
     await nouveauRetour();
     const r4 = await ajouter(RECU);
-    ok('Une saisie en cours sur un autre poste ne réserve pas les boîtes', r4 && r4.success && etat(autre) === 'is_Process', JSON.stringify(r4).slice(0, 250));
+    ok('Une saisie en cours sur un autre poste et un retour des manquants ne réservent pas les boîtes', r4 && r4.success && etat(autre) === 'is_Process' && etat(manquants) === 'is_Waiting', JSON.stringify(r4).slice(0, 250));
 
     /* 5. l'autre poste met son retour en attente entre-temps : le plafond est reverifie a la mise en attente */
     exec(`UPDATE t_retour_fournisseur SET str_STATUT = 'is_Waiting', dt_ATTENTE = NOW(), lg_USER_ATTENTE = '${ADMIN}' WHERE lg_RETOUR_FRS_ID = '${autre}'`);
@@ -233,15 +236,17 @@ const lignesOrphelines = () => q(`SELECT COUNT(*) FROM t_retour_fournisseur_deta
 
     /* 8. saisies de la veille : retirees a la creation d'un retour ; un retour envoye au grossiste est garde.
           Les 3 boites sont en attente : un autre retour d'une boite est refuse, avec le nouveau message. */
-    const veille = retourAutrePoste('V', 'is_Process', 1, 'NOW() - INTERVAL 1 DAY');
-    const envoye = retourAutrePoste('E', 'is_Process', 1, 'NOW() - INTERVAL 1 DAY', 'ENVOYE');
-    const attenteVeille = retourAutrePoste('W', 'is_Refused', 1, 'NOW() - INTERVAL 1 DAY');
+    const veille = retourAutrePoste('V', 'is_Process', 1, 'NOW() - INTERVAL 2 DAY');
+    const recente = retourAutrePoste('H', 'is_Process', 1, 'NOW() - INTERVAL 13 HOUR');
+    const envoye = retourAutrePoste('E', 'is_Process', 1, 'NOW() - INTERVAL 2 DAY', 'ENVOYE');
+    const attenteVeille = retourAutrePoste('W', 'is_Refused', 1, 'NOW() - INTERVAL 2 DAY');
     await nouveauRetour();
     const r8 = await ajouter(1);
     ok('Boîtes déjà sur un retour en attente : un autre retour est refusé, rien n\'est créé', r8 && r8.success === false && ecran() === '1 retour(s) is_Waiting 3 boite(s)', ecran() + ' ' + JSON.stringify(r8).slice(0, 250));
     ok('Le message dit où sont les boîtes (retours validés ou en attente), plus « déjà retournée(s) »',
       /3 reçue\(s\), 3 déjà sur d'autres retours validés ou en attente de validation/.test(String(r8.msg)) && !/déjà retournée/.test(String(r8.msg)), r8.msg);
-    ok('Saisie restée de la veille : retirée de la base', etat(veille) === 'absent' && lignesOrphelines() === '0', etat(veille));
+    ok('Saisie sans activité depuis plus de 24 h : retirée de la base', etat(veille) === 'absent' && lignesOrphelines() === '0', etat(veille));
+    ok('Saisie vieille de 13 h (écran resté ouvert, garde de nuit) : gardée', etat(recente) === 'is_Process', etat(recente));
     ok('Retour en saisie déjà envoyé au grossiste : gardé', etat(envoye) === 'is_Process', etat(envoye));
     ok('Retour refusé de la veille : gardé', etat(attenteVeille) === 'is_Refused', etat(attenteVeille));
     ok('Le stock n\'a pas bougé', stock() === stockAvant, stock() + '/' + stockAvant);

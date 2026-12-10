@@ -45,6 +45,13 @@ class RetourEtatsCoherenceTest {
         String m = RetourEtats.messagePlafond(3, 3, 3);
         assertTrue(m.contains("3 reçue(s), 3 déjà sur d'autres retours validés ou en attente de validation"), m);
         assertFalse(m.contains("déjà retournée"), m);
+        assertEquals(3, RetourEtats.quantiteEngagee(3, null), "sans reponse du grossiste : quantite saisie");
+        assertEquals(1, RetourEtats.quantiteEngagee(3, 1), "le grossiste n'en accepte qu'une");
+        assertEquals(0, RetourEtats.quantiteEngagee(3, 0), "ligne refusee");
+        assertEquals(0, RetourEtats.quantiteEngagee(3, -2));
+        assertEquals(3, RetourEtats.quantiteEngagee(3, 5), "jamais plus que la quantite saisie");
+        assertFalse(RetourEtats.depasse(RetourEtats.quantiteEngagee(3, 1), 2, 3),
+                "3 demandees, 1 acceptee, 2 ailleurs");
         assertTrue(RetourEtats.saisieRetirable("is_Process", false, null, false));
         assertTrue(RetourEtats.saisieRetirable("is_Process", false, "", false));
         assertFalse(RetourEtats.saisieRetirable("is_Process", true, null, false), "deja mise en attente une fois");

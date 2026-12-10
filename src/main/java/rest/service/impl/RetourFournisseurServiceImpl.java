@@ -243,19 +243,14 @@ public class RetourFournisseurServiceImpl implements RetourFournisseurService {
      * Audit 06 RF-03 : la quantite recue d'une ligne de BL plafonne ses retours. Les boites de cette ligne deja sur
      * d'autres retours valides ou en attente de validation sont deduites. Retour du 10/12 : un retour seulement
      * commence (en saisie), refuse ou abandonne ne compte plus (avant : tout sauf « delete », et un essai non valide
-     * bloquait le retour suivant) ; le plafond est reverifie quand le retour s'engage (RetourEtats.depassement).
+     * bloquait le retour suivant) ; les retours des manquants, jamais recus, ne comptent pas non plus ; le plafond est
+     * reverifie quand le retour s'engage (RetourEtats.depassement).
      *
      * @param quantite
      *            boites de ce produit sur le retour en cours, apres l'ajout
      */
     private void controlerPlafond(TBonLivraisonDetail ligne, String retourId, int quantite) {
-        Long ailleurs = getEntityManager().createQuery(
-                "SELECT SUM(d.intNUMBERRETURN) FROM TRetourFournisseurDetail d WHERE d.bonLivraisonDetail.lgBONLIVRAISONDETAIL = ?1"
-                        + " AND d.lgRETOURFRSID.lgRETOURFRSID <> ?2" + " AND d.lgRETOURFRSID.strSTATUT IN (?3, ?4)",
-                Long.class).setParameter(1, ligne.getLgBONLIVRAISONDETAIL())
-                .setParameter(2, Objects.requireNonNullElse(retourId, "")).setParameter(3, RetourEtats.VALIDE)
-                .setParameter(4, RetourEtats.EN_ATTENTE).getSingleResult();
-        int deja = ailleurs == null ? 0 : ailleurs.intValue();
+        int deja = RetourEtats.ailleurs(getEntityManager(), ligne.getLgBONLIVRAISONDETAIL(), retourId);
         int recue = Objects.requireNonNullElse(ligne.getIntQTERECUE(), 0);
         if (RetourEtats.depasse(quantite, deja, recue)) {
             throw new RefusMetier(RetourEtats.messagePlafond(quantite, recue, deja));

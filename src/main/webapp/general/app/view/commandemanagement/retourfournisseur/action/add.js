@@ -855,6 +855,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
             if (b !== 'yes') {
                 return;
             }
+            Me.envoiPmlLance = true;
             var attente = Ext.MessageBox.wait('Envoi au grossiste . . .', 'PharmaML');
             Ext.Ajax.request({
                 url: '../api/v1/pharma/retour/' + encodeURIComponent(id), method: 'POST', timeout: 240000,
@@ -878,7 +879,8 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
     },
     /* demande du 10/12 : le retour affiche est une saisie que rien n'a encore enregistree (ni validation ni attente) */
     saisieEnCours: function () {
-        return !!this.current && this.statutRetour() === 'is_Process';
+        /* un envoi au grossiste (PharmaML) a ete lance d'ici : le retour n'est plus une simple saisie, on le garde */
+        return !!this.current && !this.envoiPmlLance && this.statutRetour() === 'is_Process';
     },
     /* retire la saisie de la base (une seule fois) ; a la fermeture de la page, l'envoi part par sendBeacon */
     retirerSaisie: function (fermeture) {
