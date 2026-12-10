@@ -9,8 +9,6 @@ import javax.ejb.Asynchronous;
 import javax.ejb.EJB;
 import javax.ejb.Schedule;
 import javax.ejb.Singleton;
-import javax.ejb.TransactionAttribute;
-import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
 import org.apache.commons.lang3.StringUtils;
 import org.json.JSONObject;
@@ -26,6 +24,12 @@ import util.interactions.TexteInteractions;
  * journal ne cite que des nombres.
  */
 @Singleton
+/*
+ * fusion du 10/12 (MinuteursApresCoupureTest) : comme les autres planificateurs depuis le defaut F de capitale, le bean
+ * gere ses transactions et n'en ouvre aucune ; un battement dont la transaction du conteneur echoue serait abandonne
+ * par Payara jusqu'au redemarrage. Chaque ecriture garde la sienne (InteractionsService).
+ */
+@javax.ejb.TransactionManagement(javax.ejb.TransactionManagementType.BEAN)
 public class InteractionsMayiteScheduler {
 
     private static final Logger LOG = Logger.getLogger(InteractionsMayiteScheduler.class.getName());
@@ -38,7 +42,6 @@ public class InteractionsMayiteScheduler {
     private AppConfig appConfig;
 
     @Schedule(hour = "1", minute = "40", second = "0", persistent = false)
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void chaqueNuit() {
         try {
             if (!appConfig.isServerMode()) {
@@ -60,7 +63,6 @@ public class InteractionsMayiteScheduler {
 
     /** Bouton du menu : la ligne du journal est deja creee ; le travail se fait a part. */
     @Asynchronous
-    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void lancer(String majId) {
         executer(majId);
     }

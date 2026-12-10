@@ -126,8 +126,8 @@ public class SupportWatchdog {
                     .resolve(nomTemoin(System.getProperty("com.sun.aas.instanceRoot")));
             LocalDateTime now = LocalDateTime.now();
             if (vieId < 0) {
-                // fusion du 10/12 : heure de demarrage notee a l'enregistrement unique de la session (pas a chaque essai
-                // pendant l'attente de la base), pour le rattachement des hs_err
+                // fusion du 10/12 : heure de demarrage notee a l'enregistrement unique de la session,
+                // pas a chaque essai pendant l'attente de la base (rattachement des hs_err)
                 applicationDemarree = now;
                 enregistrerSession();
             }
