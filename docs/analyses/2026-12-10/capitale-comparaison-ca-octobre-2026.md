@@ -8,6 +8,45 @@ chaque écran appelle lui-même ; chaque écart est ensuite recalculé en SQL su
 `t_preenregistrement_detail`, `mvttransaction` et `vente_reglement`. Le ticket Z a été lu par son aperçu
 (`fetch-tickez`), sans impression.
 
+## 0. Avec la prise en compte des unités gratuites (complément du 10/12)
+
+Dans la copie, le réglage « On vérifie les ug » (`KEY_CHECK_UG`) est à 0 : les sections 1 à 4 ont été relevées
+ainsi. L'officine travaillant avec ce réglage actif, il a été mis à 1 sur la copie, les états relevés à nouveau,
+puis le réglage remis à 0. Chiffre d'affaires de référence avec unités gratuites déduites :
+171 441 322 − 4 750 875 = **166 690 447 F**.
+
+| | Balance vente/caisse 2 | Ticket Z | Tableau de bord du pharmacien 2 | Rapport de gestion | Récapitulatif activité | Statistique TVA 2 |
+|---|---:|---:|---:|---:|---:|---:|
+| CA TTC | 166 690 447 | **171 441 322** | **164 170 647** (TTC) / **165 795 397** (CA net) | **173 973 922** | **166 796 262** (TTC) / 166 690 447 (net) | **166 796 262** |
+| Espèces | 92 557 151 | 94 311 501 | — | — | 92 557 151 | — |
+| Mobile | 35 937 164 | 36 716 014 | — | — | 35 937 164 | — |
+| Carte bancaire | 824 870 | 871 470 | — | — | 824 870 | — |
+| Comptant (tous modes) | 129 306 332 | — | **124 568 310** | — | 129 306 332 | — |
+| Crédit tiers payants | 42 134 963 | 42 134 963 | 42 123 163 | — | 42 134 963 | — |
+| TVA | 7 013 709 | — | — | 7 013 556 | 6 769 154 | 6 769 154 |
+| HT | 159 676 738 | — | — | 166 960 366 | 160 027 108 | 160 027 108 |
+
+Ce que le réglage change, et ce qu'il ne change pas :
+
+- **Balance** : le chiffre d'affaires baisse de 4 750 875 F, mais aucun mode de règlement ne bouge. La somme des
+  modes et du crédit (171 454 148) dépasse donc le chiffre d'affaires de 4 763 701 F (unités gratuites + les
+  12 826 F du 4.2). La TVA de l'en-tête reste à 7 013 709 F.
+- **Ticket Z** : aucun chiffre ne change. Son « chiffre d'affaires total global » reste à 171 441 322 F, soit
+  4 750 875 F de plus que la balance.
+- **Tableau de bord du pharmacien 2** : TTC, CA net et comptant baissent tous de 4 750 875 F. Les écarts du 4.1
+  restent les mêmes (TTC −2 519 800, CA net −895 050, 118 ventes, crédit −11 800). Son comptant (124 568 310) ne
+  se compare plus à celui de la balance (129 306 332), qui ne déduit pas les unités gratuites des modes.
+- **Statistique TVA 2 et récapitulatif d'activité** : le TTC fait 166 796 262 F, soit 105 815 F de plus que la
+  balance. Les unités gratuites ne sont déduites que du taux 0 % (4 645 060 F) ; 15 unités gratuites sur des
+  produits à 18 % (105 815 F) ne le sont pas (`statistiqueTvaPeriodique`). Le récapitulatif affiche ainsi un TTC
+  et un net différents alors que la remise est nulle.
+- **Rapport de gestion** : aucun chiffre ne change (173 973 922 F) : il ne déduit ni le hors chiffre d'affaires
+  ni les unités gratuites.
+- **Balance para** : inchangée, les unités gratuites ne portent que sur des produits comptés.
+- **Ventes unités gratuites** : 4 750 875 F, exactement le montant déduit par la balance. Les 2 118 unités sont
+  toutes dans des ventes au comptant.
+- **Récapitulatif d'activité** : les pourcentages passent à 56 % et 44 %, toujours faux pour la même raison (4.6).
+
 ## 1. Ce que la base contient (référence recalculée)
 
 | Grandeur | Montant (F) |
@@ -21,7 +60,8 @@ chaque écran appelle lui-même ; chaque écart est ensuite recalculé en SQL su
 | Règlements de tiers payants encaissés (8 mouvements) | 842 570 |
 | Unités gratuites vendues : 2 118 unités, 1 764 ventes, au prix de vente | 4 750 875 |
 
-Les unités gratuites restent dans le chiffre d'affaires (`KEY_CHECK_UG` = 0).
+Les sections 1 à 4 sont relevées avec `KEY_CHECK_UG` = 0, valeur trouvée dans la copie : les unités gratuites y
+restent dans le chiffre d'affaires. La section 0 donne les chiffres avec le réglage actif.
 
 ## 2. Les sept états côte à côte
 
