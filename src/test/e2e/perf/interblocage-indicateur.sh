@@ -14,7 +14,12 @@
 #   2. cloture d'une vente x suggestion lourde (cycle releve le 10/12, la vente est refusee) :
 #      T1 (vente) : verrou de F1 ... pause ... verrou de F3 (MvtProduitServiceImpl.verrouillerArticles, ordre des
 #      identifiants) ; T2 (suggestion) : lignes de F3 puis F1 (ordre d'une table de hachage, AVANT) ou F1 puis F3
-#      (ordre des identifiants, APRES : SuggestionImpl.ordreEcriture).
+#      (ordre des identifiants, APRES : SuggestionImpl.ordreEcriture) ;
+#   3. recalcul complet d'un produit A x ajout en commande d'un AUTRE produit B (essai a deux connexions de la session
+#      principale, 10/12) : T1 passe une ligne de commande de A a « passed » (declencheur de modification :
+#      proc_indicateur_sugges) et garde sa transaction ouverte ; T2 ajoute B en commande avec un delai d'attente de
+#      verrou de 1 s. Base remplie (2 000 produits, 30 000 lignes recues) pour que MariaDB lise, comme sur capitale,
+#      t_order_detail par l'index de statut. AVANT (V8.4.2) et V8.4.8 sans FORCE INDEX : T2 attend (1205) ; APRES : non.
 # AVANT : procedure et declencheurs de V8.4.2 ; APRES : V8.4.8 par-dessus. Code de sortie 1 si APRES s'interbloque, ou
 # si AVANT ne s'interbloque plus (essai inoperant), ou si l'etat des fiches apres les deux transactions n'est pas celui
 # de la regle complete (proc_indicateur_sugges rejouee a la fin).
@@ -58,8 +63,22 @@ preparer() {
        INSERT INTO t_order VALUES ('C_OUVERTE', 'is_Process', 0), ('C_RECUE', 'is_Closed', 1);
        INSERT INTO t_order_detail VALUES ('od-f1', 'C_RECUE', 'F1', 'is_Closed'), ('od-f5', 'C_OUVERTE', 'F5', 'is_Process');
        INSERT INTO t_suggestion_order VALUES ('S_LOURDE', 'is_Process');" || exit 2
+  if [ "${2:-}" = REMPLIE ]; then
+    sql "SET max_recursive_iterations = 100000;
+         INSERT INTO t_famille SELECT CONCAT('P', LPAD(n, 4, '0')), 0, 0 FROM (WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL
+           SELECT n + 1 FROM s WHERE n < 2000) SELECT n FROM s) x;
+         INSERT INTO t_order_detail SELECT CONCAT('od-r', n), 'C_RECUE', CONCAT('P', LPAD(1 + MOD(n * 7, 2000), 4, '0')),
+           'is_Closed' FROM (WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM s WHERE n < 30000)
+           SELECT n FROM s) x;
+         INSERT INTO t_order_detail VALUES ('od-pa', 'C_OUVERTE', 'P0500', 'is_Process'),
+           ('od-p2', 'C_OUVERTE', 'P0900', 'is_Process'), ('od-p3', 'C_OUVERTE', 'P1900', 'passed');
+         ANALYZE TABLE t_order_detail, t_famille, t_order;" >/dev/null || exit 2
+  fi
   $MARIADB "$DB" < "$MIG/V8.4.2__etat_commande_fiche.sql" || exit 2
-  if [ "$1" = APRES ]; then $MARIADB "$DB" < "$MIG/V8.4.8__indicateur_ajout_sans_verrou_intervalle.sql" || exit 2; fi
+  case "$1" in
+    APRES) $MARIADB "$DB" < "$MIG/V8.4.8__indicateur_ajout_sans_verrou_intervalle.sql" || exit 2 ;;
+    SANS_FORCE) sed 's/ FORCE INDEX (lg_FAMILLE_ID)//' "$MIG/V8.4.8__indicateur_ajout_sans_verrou_intervalle.sql"                   | $MARIADB "$DB" || exit 2 ;;
+  esac
 }
 
 ligneSugg() { echo "INSERT INTO t_suggestion_order_details VALUES (UUID(), 'S_LOURDE', '$1', 'is_Process');"; }
@@ -113,5 +132,29 @@ essai "suggestion lourde x ajout en commande" \
 essai "cloture d'une vente x suggestion lourde" \
   "$(verrou F1) PAUSE_ICI $(verrou F3)" "$(ligneSugg F3) $(ligneSugg F1)" \
   "$(verrou F1) PAUSE_ICI $(verrou F3)" "$(ligneSugg F1) $(ligneSugg F3)"
+# 3. T1 : recalcul complet de P0500, transaction gardee 3 s ; T2 (apres 1 s) : ajout de P1500, attente de verrou 1 s
+attentes() {
+  local t1="SET innodb_lock_wait_timeout = 10; START TRANSACTION;
+    UPDATE t_order_detail SET str_STATUT = 'passed' WHERE lg_ORDERDETAIL_ID = 'od-pa'; DO SLEEP($((PAUSE * 3))); COMMIT;"
+  local t2="SET innodb_lock_wait_timeout = 1; DO SLEEP($PAUSE); START TRANSACTION;
+    INSERT INTO t_order_detail VALUES ('od-pb', 'C_OUVERTE', 'P1500', 'is_Process'); COMMIT;"
+  sql "$t1" >"$TMP/t1" 2>&1 & local p1=$!
+  sql "$t2" >"$TMP/t2" 2>&1 & local p2=$!
+  wait $p1 $p2
+  cat "$TMP/t1" "$TMP/t2" | grep -c -E 'Lock wait timeout|Deadlock'
+}
+for v in AVANT SANS_FORCE APRES; do
+  preparer "$v" REMPLIE
+  plan=$(sql "EXPLAIN SELECT 1 FROM t_order_detail d JOIN t_order o ON o.lg_ORDER_ID = d.lg_ORDER_ID
+    WHERE d.lg_FAMILLE_ID = 'P0500' AND d.str_STATUT = 'is_Process'" | head -1 | cut -f6)
+  n=$(attentes)
+  e=$(ecartsRegle)
+  echo "recalcul de A x ajout en commande de B, $v : $n attente(s) depassee(s), $e fiche(s) hors de la regle complete (index choisi sans indication : $plan)"
+  case "$v" in
+    AVANT|SANS_FORCE) if [ "$n" -eq 0 ]; then echo "   ! la version $v ne bloque pas : essai inoperant"; echec=1; fi ;;
+    APRES) if [ "$n" -ne 0 ]; then echo "   ! ajout de B bloque apres correction"; echec=1; fi
+           if [ "$e" -ne 0 ]; then echo "   ! etat des fiches faux apres correction"; echec=1; fi ;;
+  esac
+done
 [ $echec -eq 0 ] && echo OK || echo ECHEC
 exit $echec
