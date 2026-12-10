@@ -28,7 +28,8 @@ public class HorlogeBlocageFilter implements ContainerRequestFilter {
 
     private static final Logger LOG = Logger.getLogger(HorlogeBlocageFilter.class.getName());
     private static final Set<String> LECTURES = Set.of("GET", "HEAD", "OPTIONS");
-    private static final Set<String> SORTIES = Set.of("v1/user/auth", "v1/user/auth-badge", "v1/user/logout");
+    private static final Set<String> SORTIES = Set.of("v1/user/auth", "v1/user/auth-badge", "v1/user/logout",
+            "v1/user/auth-changer-mot-de-passe");
     private static final String HORLOGE = "v1/horloge/";
     static final int VERROUILLE = 423;
 
