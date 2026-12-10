@@ -24,7 +24,7 @@ const os = require('os');
 const path = require('path');
 
 const res = [];
-function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+function okBase(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--raw', '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
 const n = (s) => Number(String(s === undefined || s === null ? '' : s).replace(/[^\d-]/g, '')) || 0;
 const fmt = (x) => (x < 0 ? '-' : '') + String(Math.abs(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -33,17 +33,21 @@ const U = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN 
 const E = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + U + "'");
 const MOBILE = "('7','8','9','10','19','70','80') OR vr.type_regelement IN (SELECT lg_TYPE_REGLEMENT_ID FROM t_type_reglement WHERE str_CATEGORIE = 'MOBILE_MONEY')";
 /* jour d'essai : ventes a credit avec part client en especes et en mobile money, et ventes prises en charge a 100 % */
-const D = process.env.JOUR_1012 || q("SELECT m.mvtdate FROM mvttransaction m WHERE m.typeTransaction = 1 AND m.checked = 1 AND m.montantCredit > 0"
+const JOUR_VARIE = process.env.JOUR_1012 || q("SELECT m.mvtdate FROM mvttransaction m WHERE m.typeTransaction = 1 AND m.checked = 1 AND m.montantCredit > 0"
   + " AND m.lg_EMPLACEMENT_ID = '" + E + "' AND m.mvtdate BETWEEN CURDATE() - INTERVAL 120 DAY AND CURDATE() - INTERVAL 1 DAY GROUP BY m.mvtdate"
   + " HAVING SUM(m.typeReglementId = '1' AND m.montantCredit < m.montantNet) > 0 AND SUM(m.typeReglementId IN ('7','8','9','10','19') AND m.montantCredit < m.montantNet) > 0"
   + " AND SUM(m.montantCredit = m.montantNet) > 0 ORDER BY COUNT(DISTINCT m.caisse) DESC, COUNT(*) DESC LIMIT 1");
-const JJ = String(D).split('-').reverse().join('/');
+/* retour Codex du 10/12 : jour avec annulations de ventes a credit (net et part des organismes contrepasses) */
+const JOUR_ANNULATIONS = process.env.JOUR_ANNUL_1012 || q("SELECT m.mvtdate FROM mvttransaction m WHERE m.typeTransaction = 1 AND m.checked = 1"
+  + " AND m.lg_EMPLACEMENT_ID = '" + E + "' AND m.mvtdate BETWEEN CURDATE() - INTERVAL 200 DAY AND CURDATE() - INTERVAL 1 DAY GROUP BY m.mvtdate"
+  + " HAVING SUM(m.montantCredit < 0) > 0 ORDER BY SUM(m.montantCredit < 0) DESC LIMIT 1");
+let D = '', JJ = '', ventes = '';
 
 /* ventes retenues par la balance (memes filtres que BalanceServiceImpl) */
-const ventes = " FROM mvttransaction m JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = m.pkey"
+const choisirJour = (jour) => { D = jour; JJ = String(D).split('-').reverse().join('/'); ventes = " FROM mvttransaction m JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = m.pkey"
   + " WHERE p.dt_UPDATED >= '" + D + "' AND p.dt_UPDATED < DATE_ADD('" + D + "', INTERVAL 1 DAY) AND p.str_STATUT = 'is_Closed'"
   + " AND p.lg_TYPE_VENTE_ID <> '5' AND m.lg_EMPLACEMENT_ID = '" + E + "' AND p.imported = 0"
-  + " AND EXISTS (SELECT 1 FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID)";
+  + " AND EXISTS (SELECT 1 FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID)"; };
 const base = () => {
   const tp = n(q("SELECT IFNULL(SUM(m.montantCredit), 0)" + ventes + " AND m.typeTransaction = 1"));
   const tpTiers = n(q("SELECT IFNULL(SUM(t.int_PRICE), 0) FROM t_preenregistrement_compte_client_tiers_payent t WHERE t.lg_PREENREGISTREMENT_ID IN (SELECT p.lg_PREENREGISTREMENT_ID"
@@ -55,7 +59,8 @@ const base = () => {
   const vcEsp = n(q("SELECT COUNT(*)" + ventes + " AND m.typeTransaction = 1 AND m.montantCredit < m.montantNet AND m.typeReglementId = '1'"));
   const vcMob = n(q("SELECT COUNT(*)" + ventes + " AND m.typeTransaction = 1 AND m.montantCredit < m.montantNet AND m.typeReglementId IN ('7','8','9','10','19')"));
   const vc100 = n(q("SELECT COUNT(*)" + ventes + " AND m.typeTransaction = 1 AND m.montantCredit = m.montantNet"));
-  return { tp, tpTiers, especes, cheques, carte, mobile, virements, vcEsp, vcMob, vc100 };
+  const annul = n(q("SELECT COUNT(*)" + ventes + " AND m.typeTransaction = 1 AND m.montantCredit < 0"));
+  return { tp, tpTiers, especes, cheques, carte, mobile, virements, vcEsp, vcMob, vc100, annul };
 };
 
 async function lireBalance(p, ctx) {
@@ -101,10 +106,7 @@ async function lireBalance(p, ctx) {
 (async () => {
   const b = await ENV_E2E.lancer(chromium);
   try {
-    ok('Précondition : jour d\'essai passé trouvé (' + D + ')', !!D && !!U);
-    const bs = base();
-    ok('Jeu varié : ventes à crédit avec part client en espèces, en mobile money, et prises en charge à 100 %', bs.vcEsp > 0 && bs.vcMob > 0 && bs.vc100 > 0,
-      JSON.stringify({ especes: bs.vcEsp, mobile: bs.vcMob, cent: bs.vc100 }));
+    okBase('Précondition : jours d\'essai passés trouvés (varié ' + JOUR_VARIE + ', annulations ' + JOUR_ANNULATIONS + ')', !!JOUR_VARIE && !!JOUR_ANNULATIONS && JOUR_VARIE !== JOUR_ANNULATIONS && !!U);
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
     const erreurs = [];
@@ -112,6 +114,16 @@ async function lireBalance(p, ctx) {
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
     await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 30000 });
+    for (const [jour, nature] of [[JOUR_VARIE, 'varié'], [JOUR_ANNULATIONS, 'annulations']]) {
+    choisirJour(jour);
+    const ok = (nom, c, d) => okBase('[' + D + '] ' + nom, c, d);
+    const bs = base();
+    if (nature === 'varié') {
+      ok('Jeu varié : ventes à crédit avec part client en espèces, en mobile money, et prises en charge à 100 %', bs.vcEsp > 0 && bs.vcMob > 0 && bs.vc100 > 0,
+        JSON.stringify({ especes: bs.vcEsp, mobile: bs.vcMob, cent: bs.vc100 }));
+    } else {
+      ok('Jeu varié : ventes à crédit annulées ce jour-là (part des organismes contrepassée)', bs.annul > 0, bs.annul + ' annulation(s)');
+    }
     const r = await lireBalance(p, ctx);
     const v = r.j.ventilation, md = r.j.metaData;
     const vo = (r.j.data || []).find((x) => x.typeVente === 'VO') || {};
@@ -120,8 +132,8 @@ async function lireBalance(p, ctx) {
     const tp = v.credit.montant, pc = v.partClientCredit.montant;
 
     /* regles (rapportees a la reponse) */
-    ok('Réponse : CRÉDIT = part des organismes (tiers payant de la ligne CRÉDIT), jamais au-delà du net', tp === Math.min(Number(vo.montantTp), Number(vo.montantNet)) && tp <= Number(vo.montantNet) && tp > 0,
-      JSON.stringify({ credit: tp, montantTp: vo.montantTp, net: vo.montantNet }));
+    ok('Réponse : CRÉDIT = part des organismes de la ligne CRÉDIT (signée, annulations comprises) = « Part tiers payant »', tp === Number(vo.montantTp) && tp === v.creditCa.montant
+      && Math.abs(tp) <= Math.abs(Number(vo.montantNet)) && tp > 0, JSON.stringify({ credit: tp, montantTp: vo.montantTp, net: vo.montantNet, creditCa: v.creditCa.montant }));
     ok('Réponse : part client = net des ventes à crédit − part des organismes, > 0 (espèces et mobile money)', pc === Number(vo.montantNet) - tp && pc > 0, pc + ' = ' + vo.montantNet + ' − ' + tp);
     ok('Réponse : chaque montant une fois — comptant + crédit + part client = TOTAL (chiffre d\'affaires)', v.comptant.montant + tp + pc === v.chiffreAffaires,
       v.comptant.montant + ' + ' + tp + ' + ' + pc + ' / ' + v.chiffreAffaires);
@@ -160,12 +172,18 @@ async function lireBalance(p, ctx) {
     ok('PDF : ligne « Part client des ventes à crédit » = écran', pPart.indexOf(fmt(pc)) >= 0, pPart + ' / ' + fmt(pc));
     ok('PDF : CAISSE « Ventes à crédit » = écran', pVc.indexOf(fmt(tp)) >= 0, pVc + ' / ' + fmt(tp));
     ok('PDF : « TOTAL CAISSE » du résumé = écran', pTot.indexOf(fmt(v.totalCaisse.montant)) >= 0, pTot + ' / ' + fmt(v.totalCaisse.montant));
-    ok('PDF : indicateur « Crédit » de l\'en-tête = part des organismes', r.pdf.indexOf(fmt(tp)) >= 0, fmt(tp));
+    /* bandeau : la ligne des valeurs suit celle des titres (CA NET ... CRÉDIT) ; CRÉDIT est la dernière colonne */
+    const iTitres = lignes.findIndex((l) => /CA NET/.test(l) && /CRÉDIT\s*$/.test(l));
+    const lValeurs = iTitres >= 0 ? (lignes.slice(iTitres + 1).find((l) => l.trim()) || '') : '';
+    const kpiCredit = lValeurs.trim().split(/\s{2,}/).pop();
+    ok('PDF : indicateur « CRÉDIT » du bandeau = part des organismes (et non le net des ventes à crédit)', n(kpiCredit) === tp && tp !== Number(vo.montantNet),
+      kpiCredit + ' / ' + fmt(tp) + ' (net ' + vo.montantNet + ')');
 
     ok('Délais : balance affichée et PDF obtenu chacun sous 15 s', r.ms < 15000 && r.msPdf < 15000, r.ms + ' / ' + r.msPdf + ' ms');
-    ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
+    }
+    okBase('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (err) {
-    ok('Déroulé sans exception', false, err.stack);
+    okBase('Déroulé sans exception', false, err.stack);
   } finally {
     await b.close().catch(() => {});
     const ko = res.filter((x) => !x.c).length;

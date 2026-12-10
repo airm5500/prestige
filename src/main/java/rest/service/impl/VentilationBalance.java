@@ -149,12 +149,13 @@ public final class VentilationBalance {
         return json;
     }
 
-    /** Part des organismes (tiers payants) dans les ventes a credit ; jamais negative, jamais au-dela du net. */
+    /**
+     * Part des organismes (tiers payants) dans les ventes a credit : somme signee des mouvements, annulations comprises
+     * (une annulation contrepasse le net et la part des organismes). Aucun bornage : borner a zero deplacait toute la
+     * contrepassation vers la part client (retour Codex du 10/12) ; CREDIT reste egal a « Part tiers payant ».
+     */
     static long partTiersPayant(BalanceDTO credit) {
-        if (credit == null) {
-            return 0;
-        }
-        return Math.max(0, Math.min(credit.getMontantTp(), Math.max(0, credit.getMontantNet())));
+        return credit == null ? 0 : credit.getMontantTp();
     }
 
     /**

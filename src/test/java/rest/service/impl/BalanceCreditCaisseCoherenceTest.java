@@ -50,12 +50,19 @@ public class BalanceCreditCaisseCoherenceTest {
         int avecPartClient = 0;
         int toutTp = 0;
         int sansCredit = 0;
+        int contrepasses = 0;
         for (int i = 0; i < CAS; i++) {
             long netComptant = montant(r, 2_000_000);
             long netCredit = montant(r, 3_000_000);
             // part des organismes : de 0 (tout au client) a 100 % du net, plafonds et taux varies
             int taux = new int[] { 0, 50, 70, 80, 90, 100, r.nextInt(101) }[r.nextInt(7)];
             long tp = Math.round(netCredit * taux / 100.0);
+            // jour d'annulations seules : le net et la part des organismes sont contrepasses
+            boolean annulations = r.nextInt(7) == 0;
+            if (annulations) {
+                netCredit = -netCredit;
+                tp = -tp;
+            }
             List<BalanceDTO> balances = new ArrayList<>();
             balances.add(ligne(Constant.VENTE_COMPTANT, r.nextInt(200), netComptant, 0));
             boolean credit = netCredit > 0 || r.nextBoolean();
@@ -76,8 +83,10 @@ public class BalanceCreditCaisseCoherenceTest {
             String cas = "cas " + i + " net credit " + netCredit + " tp " + tp;
             assertEquals(tp, c, cas + " : CREDIT = part des organismes");
             assertEquals(netCredit - tp, pc, cas + " : part client = net - part des organismes");
-            assertTrue(c >= 0 && pc >= 0, cas + " : jamais negatif");
-            assertTrue(c <= netCredit, cas + " : credit <= net des ventes a credit");
+            // meme signe que le net (vente ou contrepassation), jamais au-dela du net en valeur absolue
+            assertTrue(Long.signum(c) == 0 || Long.signum(c) == Long.signum(netCredit), cas + " : signe du credit");
+            assertTrue(Long.signum(pc) == 0 || Long.signum(pc) == Long.signum(netCredit), cas + " : signe part client");
+            assertTrue(Math.abs(c) <= Math.abs(netCredit), cas + " : |credit| <= |net des ventes a credit|");
             // chaque montant une seule fois : comptant + credit TP + part client = chiffre d'affaires
             assertEquals(v.getLong("chiffreAffaires"), v.getJSONObject("comptant").getLong("montant") + c + pc, cas);
             assertEquals(c, v.getJSONObject("caisse").getJSONObject("ventesCredit").getLong("montant"),
@@ -89,18 +98,56 @@ public class BalanceCreditCaisseCoherenceTest {
             if (tp == netCredit && tp > 0) {
                 toutTp++;
             }
+            if (netCredit < 0 && tp < 0 && tp > netCredit) {
+                contrepasses++;
+            }
         }
         // jeux varies : les trois familles sont bien presentes
-        assertTrue(avecPartClient > 500 && toutTp > 200 && sansCredit > 50,
-                avecPartClient + " / " + toutTp + " / " + sansCredit);
+        assertTrue(avecPartClient > 500 && toutTp > 200 && sansCredit > 50 && contrepasses > 100,
+                avecPartClient + " / " + toutTp + " / " + sansCredit + " / " + contrepasses);
+    }
+
+    /**
+     * Retour Codex du 10/12 (point 1) : une annulation contrepasse le net ET la part des organismes. Une VO de 10 000
+     * (7 000 organisme) close a J et annulee a J+1 : sur J+1 seul, -7 000 organisme, -3 000 client, -10 000 de CA ; sur
+     * J et J+1, tout s'annule.
+     */
+    @Test
+    public void annulationContrepasseLaPartDesOrganismes() {
+        SummaryDTO s = new SummaryDTO();
+        s.setMontantNet(-10000);
+        s.setMontantTp(-7000);
+        JSONObject jPlus1 = VentilationBalance.construire(List.of(ligne(Constant.VENTE_ASSURANCE, 0, -10000, -7000)), s,
+                null, null);
+        assertEquals(-7000, jPlus1.getJSONObject("credit").getLong("montant"));
+        assertEquals(-3000, jPlus1.getJSONObject("partClientCredit").getLong("montant"));
+        assertEquals(-7000, jPlus1.getJSONObject("caisse").getJSONObject("ventesCredit").getLong("montant"));
+        assertEquals(jPlus1.getJSONObject("creditCa").getLong("montant"),
+                jPlus1.getJSONObject("credit").getLong("montant"));
+        // J et J+1 ensemble : la vente et son annulation s'annulent
+        SummaryDTO deux = new SummaryDTO();
+        deux.setMontantNet(0);
+        deux.setMontantTp(0);
+        JSONObject jEtJPlus1 = VentilationBalance.construire(List.of(ligne(Constant.VENTE_ASSURANCE, 1, 0, 0)), deux,
+                null, null);
+        assertEquals(0, jEtJPlus1.getJSONObject("credit").getLong("montant"));
+        assertEquals(0, jEtJPlus1.getJSONObject("partClientCredit").getLong("montant"));
+        // jour mixte : 3 ventes (30 000, dont 21 000 organismes) et l'annulation de la veille (-10 000 / -7 000)
+        SummaryDTO mixte = new SummaryDTO();
+        mixte.setMontantNet(20000);
+        mixte.setMontantTp(14000);
+        JSONObject jm = VentilationBalance.construire(List.of(ligne(Constant.VENTE_ASSURANCE, 3, 20000, 14000)), mixte,
+                null, null);
+        assertEquals(14000, jm.getJSONObject("credit").getLong("montant"));
+        assertEquals(6000, jm.getJSONObject("partClientCredit").getLong("montant"));
     }
 
     @Test
-    public void partTiersPayantBorneeAuNet() {
-        // donnees incoherentes en base : la part TP ne depasse jamais le net, ni ne devient negative
-        assertEquals(1000, VentilationBalance.partTiersPayant(ligne(Constant.VENTE_ASSURANCE, 1, 1000, 1500)));
-        assertEquals(0, VentilationBalance.partTiersPayant(ligne(Constant.VENTE_ASSURANCE, 1, 1000, -10)));
-        assertEquals(0, VentilationBalance.partTiersPayant(ligne(Constant.VENTE_ASSURANCE, 1, -500, 300)));
+    public void partTiersPayantSigneeCommeLeMouvement() {
+        // la part des organismes est celle des mouvements, signee (annulations comprises), sans bornage qui
+        // deplacerait un montant vers la part client : CREDIT reste egal a « Part tiers payant »
+        assertEquals(1500, VentilationBalance.partTiersPayant(ligne(Constant.VENTE_ASSURANCE, 1, 1000, 1500)));
+        assertEquals(-7000, VentilationBalance.partTiersPayant(ligne(Constant.VENTE_ASSURANCE, 0, -10000, -7000)));
         assertEquals(0, VentilationBalance.partTiersPayant(null));
     }
 
