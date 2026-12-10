@@ -73,6 +73,9 @@ Interblocages MariaDB (erreur 1213) à la clôture des ventes : 91 à 32 fils, 1
 | après 3 min | 148 ms | 0 | 110 ms | 2 ms |
 | après 10 min | 155 ms | 0 | 112 ms | 3 ms |
 
+Passage complet rejoué après la correction (10/12, 08:49 à 09:05) : **11/11 vert**. À chaud 219 ms ; après 2 min
+176 ms ; après 3 min 222 ms ; après 10 min 194 ms ; connexion jamais rouverte (0 ms), serveur 110 à 134 ms.
+
 Session toujours valide (identifiants conservés, aucun retour à la connexion, aucun 401/403). **La lenteur au réveil
 n'est pas reproduite** par un navigateur piloté sur le poste du serveur : ni le serveur, ni le pool, ni la session ne
 ralentissent après 10 min. La cause est donc à chercher côté poste réel : mise en veille de la carte réseau ou de
@@ -83,7 +86,6 @@ serveur de l'officine, dira quelle part (connexion, serveur, navigateur) porte l
 
 ## 6. Reste à jouer (verrou global, après la campagne de la session principale)
 
-- `reveil-poste` rejoué en entier après la correction de l'envoi des mesures (vert attendu, délais ci-dessus) ;
 - `charge-postes` à 32 fils une fois les interblocages corrigés, pour le vert.
 
 ## 7. Traces laissées
