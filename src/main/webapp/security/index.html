@@ -88,6 +88,24 @@
               </button>
             </div>
 
+            <!-- Demande du 10/12 : mot de passe provisoire, choisi a la premiere connexion (dans la page, sans fenetre) -->
+            <div id="pl-changement" hidden>
+              <label class="pl-label" for="pl-nouveau-mdp">Nouveau mot de passe</label>
+              <div class="pl-input">
+                <span class="pl-input__icon" aria-hidden="true">🔑</span>
+                <input id="pl-nouveau-mdp" type="password" autocomplete="new-password" placeholder="Au moins 8 caractères"/>
+              </div>
+              <label class="pl-label" for="pl-confirmer-mdp">Confirmer le nouveau mot de passe</label>
+              <div class="pl-input">
+                <span class="pl-input__icon" aria-hidden="true">🔑</span>
+                <input id="pl-confirmer-mdp" type="password" autocomplete="new-password" placeholder="Retapez le nouveau mot de passe"/>
+              </div>
+              <button type="button" id="pl-changer-mdp" class="pl-btn">
+                <span>Changer le mot de passe et se connecter</span>
+                <span class="pl-btn__arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
+
             <button type="button" id="login" name="login" class="pl-btn">
               <span>Se connecter</span>
               <span class="pl-btn__arrow" aria-hidden="true">→</span>

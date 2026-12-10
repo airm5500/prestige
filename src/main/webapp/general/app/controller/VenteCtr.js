@@ -670,6 +670,20 @@ Ext.define('testextjs.controller.VenteCtr', {
     ],
     init: function () {
         const me = this;
+        /* point 4 du 10/12 (diagnostic) : dernier evenement de la grille de vente, relu par tracerSansTiersPayant */
+        Ext.Ajax.on('requestcomplete', function (conn, response, options) {
+            const url = options && typeof options.url === 'string' ? options.url : '';
+            /* retour Codex n 3 : Devis emprunte les memes routes ; seul l'ecran de vente affiche compte */
+            const vente = Ext.ComponentQuery.query('doventemanager')[0];
+            if (!vente || vente.isDestroyed || !vente.isVisible(true)) {
+                return;
+            }
+            if (/\/vente\/add\/(item|vno|assurance)(\?|$)/.test(url)) {
+                me.dernierEvenementGrille = 'ajout';
+            } else if (/\/vente\/remove\/vno\/item\//.test(url)) {
+                me.dernierEvenementGrille = 'retrait';
+            }
+        });
         /* cahier du 24/11, point 2 : la vente ouverte sur cet ecran est signalee au serveur (saisie-vente.js) ; la
          * prevente n'est pas une saisie de caisse et n'est pas suivie */
         if (window.PrestigeSaisieVente) {
@@ -1135,6 +1149,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         montantTp.setValue(0);
         sansBon.setValue(false);
         montantTp.hide();
+        me.afficherDetailTp(null);
         sansBon.hide();
         me.masquerRailComptant();
         me.rafraichirColonneComptant('1');
@@ -3317,6 +3332,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     me.getMontantNet().setValue(montantNet);
                     me.getVnomontantRemise().setValue(me.getNetAmountToPay().remise);
                     me.getMontantTp().setValue(me.getNetAmountToPay().montantTp);
+                    me.afficherDetailTp(me.getNetAmountToPay());
                     me.afficherRailComptant(me.getNetAmountToPay());
                     me.handleMontantField(montantNet);
                     if (Ext.isFunction(onDone)) {
@@ -7270,6 +7286,8 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getTpContainerForm().removeAll();
         me.buildtierspayantContainer();
         me.updateAssurerCmp();
+        // retour Codex du 10/12 : les tiers payants ont change, le detail du dernier net ne vaut plus (reaffiche a Entree)
+        me.afficherDetailTp(null);
         // cas 2 du 03/11 : les tiers-payants de la vente ont change (ajout / retrait) : les lignes sont rechargees
         // pour que les groupes de colonnes P.REF | TAUX suivent. Rien sans le parametre.
         if (me.prixRefCaisse && me.getCurrent()) {
@@ -9237,6 +9255,50 @@ Ext.define('testextjs.controller.VenteCtr', {
         });
         return result;
     },
+    /**
+     * Point 4 du 10/12 (defaut suspecte, non reproduit) : le message « Veuillez ajouter un tiers-payant a la vente »
+     * vient d'etre decide. Une ligne part au journal du serveur, sans attendre ni rien changer : etat de la reference
+     * tpContainerForm, blocs TP du formulaire vise et du formulaire visible, dernier evenement de la grille, effet de
+     * chargement. Identifiants techniques et compteurs seulement.
+     */
+    tracerSansTiersPayant: function () {
+        const me = this;
+        try {
+            const blocs = function (f) {
+                let n = 0;
+                if (f && !f.isDestroyed && f.items) {
+                    f.items.each(function (b) {
+                        if (me.champDuBlocTp(b, 'hiddenfield', 'compteTp')) {
+                            n++;
+                        }
+                    });
+                }
+                return n;
+            };
+            const ref = me.getTpContainerForm && me.getTpContainerForm();
+            const forms = Ext.ComponentQuery.query('doventemanager #contenu #tpContainer [xtype=form]');
+            const visible = forms.filter(function (f) {
+                return !f.isDestroyed && f.isVisible(true);
+            })[0];
+            Ext.Ajax.request({
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                url: '../api/v1/vente/trace-sans-tp',
+                params: Ext.JSON.encode({
+                    refDetruite: ref ? !!ref.isDestroyed : null, refId: ref ? ref.id : null,
+                    refVisible: ref && !ref.isDestroyed ? ref.isVisible(true) : null,
+                    visibleId: visible ? visible.id : null, formulaires: forms.length,
+                    blocsRef: blocs(ref), blocsVisible: blocs(visible),
+                    ecrans: Ext.ComponentQuery.query('doventemanager').length,
+                    evenement: me.dernierEvenementGrille || 'aucun',
+                    effet: me.effetChargement || 'defaut'
+                }),
+                failure: Ext.emptyFn
+            });
+        } catch (ignore) {
+            // diagnostic seulement : jamais d'effet sur la vente
+        }
+    },
     buildAssuranceData: function () {
         let me = this, tpContainerForm = me.getTpContainerForm();
         let items = tpContainerForm.items;
@@ -9304,6 +9366,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     let venteId = vente.lgPREENREGISTREMENTID;
                     let tierspayants = me.buildAssuranceData();
                     if (tierspayants.length === 0) {
+                        me.tracerSansTiersPayant();
                         Ext.Msg.alert("Message", 'Veuillez ajouter un tiers-payant à la vente');
                         return false;
                     }
@@ -9330,6 +9393,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                                 me.getMontantNet().setValue(me.getNetAmountToPay().montantNet);
                                 me.getVnomontantRemise().setValue(me.getNetAmountToPay().remise);
                                 me.getMontantTp().setValue(me.getNetAmountToPay().montantTp);
+                                me.afficherDetailTp(me.getNetAmountToPay());
                                 me.afficherRailComptant(me.getNetAmountToPay());
                                 if (montantNet === 0) {
                                     me.getMontantRecu().disable();
@@ -9579,6 +9643,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                     progress.hide();
                     const result = Ext.JSON.decode(response.responseText, true);
                     if (result.success) {
+                        // retour Codex du 10/12 : le tiers payant retire ne garde pas sa part dans RÈGLEMENT
+                        me.afficherDetailTp(null);
                         me.getVnoproduitCombo().focus(true, 100);
                         if (me.prixRefCaisse) {
                             // cas 2 du 03/11 : un tiers-payant de moins, un groupe P.REF | TAUX de moins
@@ -10664,7 +10730,50 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.getMontantNet().setValue(montantNet);
         me.getVnomontantRemise().setValue(net.remise);
         me.getMontantTp().setValue(net.montantTp);
+        me.afficherDetailTp(net);
         me.handleMontantField(montantNet);
+    },
+
+    /**
+     * Demande du 10/12 (point 5) : sous « PART ASSURANCE », la part de chaque tiers payant avec son taux, telles que
+     * le calcul du net les a rendues (net.tierspayants : compteTp, taux, tpnet). Aucun calcul : les montants sont
+     * repris tels quels ; seul le nom vient du bloc TP affiche (meme compte). Masque hors vente assurance, ou sans
+     * net (net null).
+     */
+    afficherDetailTp: function (net) {
+        const me = this;
+        const cible = Ext.ComponentQuery.query('doventemanager #contenu #detailTp')[0];
+        if (!cible) {
+            return;
+        }
+        const tps = net && Ext.isArray(net.tierspayants) ? net.tierspayants : [];
+        const typeVente = me.getTypeVenteCombo && me.getTypeVenteCombo() ? me.getTypeVenteCombo().getValue() : null;
+        if (!tps.length || typeVente !== '2') {
+            cible.update('');
+            cible.hide();
+            return;
+        }
+        const noms = {};
+        const formulaire = me.getTpContainerForm && me.getTpContainerForm();
+        if (formulaire && formulaire.items) {
+            formulaire.items.each(function (bloc) {
+                const compte = me.champDuBlocTp(bloc, 'hiddenfield', 'compteTp');
+                const libelle = compte ? (bloc.query('displayfield') || []).filter(function (d) {
+                    return /^TP\d/.test(d.fieldLabel || '');
+                })[0] : null;
+                if (compte && libelle) {
+                    noms[compte.getValue()] = libelle.getValue();
+                }
+            });
+        }
+        const lignes = tps.map(function (tp) {
+            const nom = noms[tp.compteTp] || 'Tiers payant';
+            return '<div class="vente-detail-tp-ligne" data-compte="' + Ext.String.htmlEncode(tp.compteTp || '') + '">'
+                    + '<span class="vente-detail-tp-nom">' + Ext.String.htmlEncode(nom) + ' ' + (tp.taux || 0) + '&nbsp;%</span>'
+                    + '<span class="vente-detail-tp-val">' + Ext.util.Format.number(tp.tpnet || 0, '0,000.') + '</span></div>';
+        });
+        cible.update(lignes.join(''));
+        cible.show();
     },
 
     checkParamLectureGs1: function () {

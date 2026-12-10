@@ -19,8 +19,10 @@
  *   Mois B : V4 comptant 8 000 (especes 8 000) ; V5 credit 10 000 (credit TP 7 000 + especes 3 000) ;
  *            reglement tiers payant 12 000
  *   => 5 ventes (3 comptant = 60,0 %, 2 credit = 40,0 %) ; CA 53 000 (comptant 23 000 = 43,4 %, credit 30 000 = 56,6 %)
+ *      Demande du 10/12 : CREDIT = part des organismes seule, 22 000 = 41,5 % ; part client des ventes a credit
+ *      8 000 = 15,1 % ; 23 000 + 22 000 + 8 000 = 53 000
  *      especes 22 000 = 41,5 % ; mobile 9 000 = 17,0 % (ORANGE 4 000 = 7,5 %, WAVE 5 000 = 9,4 %) ; credit 22 000 = 41,5 %
- *      mouvements 3 (= +2 500) ; reglements TP 1 (12 000) ; ventes a credit 2 (30 000)
+ *      mouvements 3 (= +2 500) ; reglements TP 1 (12 000) ; ventes a credit 2 (22 000, part des organismes)
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -64,9 +66,10 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-l';
     ok('API : 3 ventes comptant (60,0 %) et 2 a credit (40,0 %)',
       v.comptant && v.comptant.ventes === 3 && v.comptant.partVentes === 60 && v.credit.ventes === 2 && v.credit.partVentes === 40,
       JSON.stringify(v.comptant) + ' ' + JSON.stringify(v.credit));
-    ok('API : CA 53 000, comptant 23 000 (43,4 %), credit 30 000 (56,6 %)',
+    ok('API : CA 53 000, comptant 23 000 (43,4 %), credit (part des organismes) 22 000 (41,5 %), part client 8 000 (15,1 %)',
       v.chiffreAffaires === 53000 && v.comptant.montant === 23000 && v.comptant.partMontant === 43.4
-      && v.credit.montant === 30000 && v.credit.partMontant === 56.6, JSON.stringify(v.comptant) + ' ' + JSON.stringify(v.credit));
+      && v.credit.montant === 22000 && v.credit.partMontant === 41.5
+      && v.partClientCredit && v.partClientCredit.montant === 8000 && v.partClientCredit.partMontant === 15.1, JSON.stringify(v.comptant) + ' ' + JSON.stringify(v.credit) + ' ' + JSON.stringify(v.partClientCredit));
     ok('API : especes 22 000 = 41,5 % du CA', v.especes && v.especes.montant === 22000 && v.especes.part === 41.5, JSON.stringify(v.especes));
     ok('API : mobile 9 000 = 17,0 %, ORANGE 7,5 %, WAVE 9,4 %',
       v.mobile && v.mobile.montant === 9000 && v.mobile.part === 17
@@ -78,9 +81,9 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-l';
     ok('API : mouvements de caisse 3 (+2 500), entrees 2 (3 000), sorties 1 (500)',
       c.mouvements && c.mouvements.nombre === 3 && c.mouvements.montant === 2500
       && c.entrees.nombre === 2 && c.entrees.montant === 3000 && c.sorties.nombre === 1 && c.sorties.montant === 500, JSON.stringify(c));
-    ok('API : reglements TP 1 (12 000), ventes a credit 2 (30 000), fonds de caisse 50 000',
+    ok('API : reglements TP 1 (12 000), ventes a credit 2 (22 000, part des organismes), fonds de caisse 50 000',
       c.reglementsTp && c.reglementsTp.nombre === 1 && c.reglementsTp.montant === 12000
-      && c.ventesCredit.nombre === 2 && c.ventesCredit.montant === 30000 && c.fondCaisse.montant === 50000, JSON.stringify(c));
+      && c.ventesCredit.nombre === 2 && c.ventesCredit.montant === 22000 && c.fondCaisse.montant === 50000, JSON.stringify(c));
     // la grille au-dessus n'a pas change
     ok('API : les lignes VNO / VO de la grille sont inchangees (2 lignes, metaData present)',
       json.data && json.data.length === 2 && json.metaData && json.metaData.montantNet === 53000, JSON.stringify(json.metaData).slice(0, 200));
@@ -130,13 +133,13 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-l';
     await p.waitForTimeout(800);
     const doc = await p.evaluate(() => Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0].el.dom.innerText);
     ok('ecran : VO -> CREDIT et VNO -> COMPTANT, avec les % clients et ventes',
-      /COMPTANT\s/.test(doc) && /CRÉDIT\s/.test(doc) && /60,0 %/.test(doc) && /40,0 %/.test(doc) && /43,4 %/.test(doc) && /56,6 %/.test(doc), doc.replace(/\n/g, ' | ').slice(0, 400));
+      /COMPTANT\s/.test(doc) && /CRÉDIT\s/.test(doc) && /60,0 %/.test(doc) && /40,0 %/.test(doc) && /43,4 %/.test(doc) && /CRÉDIT[\s\S]*22[\s .,]?000\s+41,5 %/.test(doc) && /Part client des ventes à crédit[\s\S]*8[\s .,]?000\s+15,1 %/.test(doc), doc.replace(/\n/g, ' | ').slice(0, 400));
     ok('ecran : part des modes dans le CA : especes 41,5 %, mobile 17,0 %, ORANGE 7,5 %, WAVE 9,4 %, credit 41,5 %',
       /Espèces[\s\S]*41,5 %/.test(doc) && /Mobile money[\s\S]*17,0 %/.test(doc) && /ORANGE[\s\S]*7,5 %/.test(doc)
       && /WAVE[\s\S]*9,4 %/.test(doc) && /Part tiers payant[\s\S]*41,5 %/.test(doc), doc.replace(/\n/g, ' | ').slice(0, 600));
-    ok('ecran : caisse : mouvements 3 / 2 500, reglements TP 1 / 12 000, ventes a credit 2 / 30 000',
+    ok('ecran : caisse : mouvements 3 / 2 500, reglements TP 1 / 12 000, ventes a credit 2 / 22 000',
       /Mouvements de caisse\s+3\s+2[\s .,]?500/.test(doc) && /Règlements tiers payant\s+1\s+12[\s .,]?000/.test(doc)
-      && /Ventes à crédit\s+2\s+30[\s .,]?000/.test(doc), doc.replace(/\n/g, ' | ').slice(-500));
+      && /Ventes à crédit\s+2\s+22[\s .,]?000/.test(doc), doc.replace(/\n/g, ' | ').slice(-500));
     const place = await p.evaluate(() => {
       const vue = Ext.ComponentQuery.query('balancesalecahs')[0];
       const g = vue.down('#balanceGrid').getEl().getBox(), d = vue.down('#ventilationBalance').getEl().getBox();

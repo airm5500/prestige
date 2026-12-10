@@ -53,16 +53,25 @@ public final class VentilationBalance {
         long ventesComptant = comptant == null ? 0 : comptant.getNbreVente();
         long ventesCredit = credit == null ? 0 : credit.getNbreVente();
         long montantComptant = comptant == null ? 0 : comptant.getMontantNet();
-        long montantCredit = credit == null ? 0 : credit.getMontantNet();
+        long netCredit = credit == null ? 0 : credit.getMontantNet();
+        /*
+         * Demande du 10/12 : « Credit » ne montre que la part prise en charge par les organismes. La part du client
+         * d'une vente a credit (payee au comptoir en especes, mobile money... ou laissee en differe) a sa propre ligne,
+         * pour que chaque montant ne soit compte qu'une fois et que le total reste le chiffre d'affaires.
+         */
+        long montantCredit = partTiersPayant(credit);
+        long partClientCredit = netCredit - montantCredit;
         long totalVentes = ventesComptant + ventesCredit;
         // Le chiffre d'affaires de reference est le net TTC de la balance : c'est lui que la colonne « % »
         // de la grille utilise deja pour repartir VO et VNO.
-        long chiffreAffaires = summary == null ? montantComptant + montantCredit : summary.getMontantNet();
+        long chiffreAffaires = summary == null ? montantComptant + netCredit : summary.getMontantNet();
 
         JSONObject json = new JSONObject();
         json.put("totalVentes", totalVentes).put("chiffreAffaires", chiffreAffaires);
         json.put("comptant", bloc(ventesComptant, montantComptant, totalVentes, chiffreAffaires));
         json.put("credit", bloc(ventesCredit, montantCredit, totalVentes, chiffreAffaires));
+        json.put("partClientCredit", new JSONObject().put("montant", partClientCredit).put("partMontant",
+                pourcentage(partClientCredit, chiffreAffaires)));
 
         // Les modes, du plus encaisse au moins encaisse ; le mobile est en plus regroupe avec ses operateurs.
         List<ModeReglementMontantDTO> tries = new ArrayList<>(modes == null ? List.of() : modes);
@@ -136,7 +145,35 @@ public final class VentilationBalance {
                         .put("mouvements", especesMouvements)
                         .put("montant", totalEspeces(especesVentes, especesHorsCa, especesMouvements)));
         json.put("caisse", caisse);
+        json.put("totalCaisse", totalCaisse(summary));
+        /*
+         * Precision du 10/12 : le resume ne montrait que les reglements de differes. Le differe laisse par les clients
+         * sur les ventes a credit (reste a payer, hors part des organismes) a sa propre ligne.
+         */
+        json.put("differeClientCredit", new JSONObject().put("montant", credit == null ? 0 : credit.getMontantDiff()));
         return json;
+    }
+
+    /**
+     * Part des organismes (tiers payants) dans les ventes a credit : somme signee des mouvements, annulations comprises
+     * (une annulation contrepasse le net et la part des organismes). Aucun bornage : borner a zero deplacait toute la
+     * contrepassation vers la part client (retour Codex du 10/12) ; CREDIT reste egal a « Part tiers payant ».
+     */
+    static long partTiersPayant(BalanceDTO credit) {
+        return credit == null ? 0 : credit.getMontantTp();
+    }
+
+    /**
+     * Demande du 10/12 : « Total caisse » du resume = especes + mobile money + carte bancaire + cheques encaisses sur
+     * les ventes de la periode (comme l'ancienne balance, sans fonds de caisse, mouvements ni virements).
+     */
+    static JSONObject totalCaisse(SummaryDTO summary) {
+        long especes = summary == null ? 0 : summary.getMontantEsp();
+        long mobile = summary == null ? 0 : summary.getMontantMobilePayment();
+        long carte = summary == null ? 0 : summary.getMontantCB();
+        long cheques = summary == null ? 0 : summary.getMontantCheque();
+        return new JSONObject().put("especes", especes).put("mobile", mobile).put("carte", carte)
+                .put("cheques", cheques).put("montant", especes + mobile + carte + cheques);
     }
 
     private static BalanceDTO ligne(List<BalanceDTO> balances, String typeVente) {

@@ -1138,6 +1138,17 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     }
                                                 },
                                                 {
+                                                    /* demande du 10/12 (point 5) : part de chaque tiers payant, avec son
+                                                     * taux, telle que le calcul du net (touche Entree) l'a rendue ;
+                                                     * rempli par VenteCtr.afficherDetailTp, aucun calcul ici */
+                                                    xtype: 'component',
+                                                    itemId: 'detailTp',
+                                                    hidden: true,
+                                                    cls: 'vente-detail-tp',
+                                                    margin: '0 0 4 0',
+                                                    html: ''
+                                                },
+                                                {
                                                     /* cas 1 du 03/11 : net des lignes cochées « C » ; montré par le
                                                      * contrôleur en vente assurance quand KEY_LIGNE_COMPTANT_VO = 1 */
                                                     xtype: 'displayfield',

@@ -91,6 +91,9 @@ function authenticate(str_LOGIN, Str_PASSWORD) {
                     console.log(data.success);
                     if (data.success) {
                         connexionAcceptee(data);
+                    } else if (data.changerMotDePasse) {
+                        demanderNouveauMotDePasse(data.message);
+                        $("#loader").hide();
                     }else{
                         messageConnexion(data.message || "Identifiant ou mot de passe incorrect.");
                         $("#loader").hide();
@@ -126,4 +129,65 @@ function authenticate(str_LOGIN, Str_PASSWORD) {
      $("#loader").hide();
      });
      */
+}
+
+/*
+ * Demande du 10/12 (compte dici) : mot de passe provisoire. Le serveur n'ouvre pas la session ; la page montre deux
+ * champs (nouveau mot de passe, confirmation) a la place du bouton « Se connecter ». Aucune fenetre.
+ */
+function demanderNouveauMotDePasse(message) {
+    var bloc = document.getElementById('pl-changement');
+    if (!bloc) {
+        messageConnexion(message);
+        return;
+    }
+    bloc.hidden = false;
+    $('#login').hide();
+    $('#str_login').attr('readonly', 'readonly');
+    $('#str_password').attr('readonly', 'readonly');
+    messageConnexion(message);
+    if (!bloc.getAttribute('data-pret')) {
+        bloc.setAttribute('data-pret', '1');
+        $('#pl-changer-mdp').click(changerMotDePasseProvisoire);
+        $('#pl-confirmer-mdp').keypress(function (e) {
+            if (e.which == 13) {
+                changerMotDePasseProvisoire();
+            }
+        });
+    }
+    setTimeout(function () {
+        $('#pl-nouveau-mdp').focus();
+    }, 0);
+}
+
+function changerMotDePasseProvisoire() {
+    var nouveau = $('#pl-nouveau-mdp').val(), confirmation = $('#pl-confirmer-mdp').val();
+    if (!nouveau || nouveau.length < 8) {
+        messageConnexion('Le nouveau mot de passe doit compter au moins 8 caractères.');
+        return;
+    }
+    if (nouveau !== confirmation) {
+        messageConnexion('La confirmation ne correspond pas au nouveau mot de passe.');
+        return;
+    }
+    messageConnexion('');
+    $("#loader").show();
+    jQuery.ajax({
+        type: "POST",
+        url: "../api/v1/user/auth-changer-mot-de-passe",
+        dataType: 'json',
+        contentType: 'application/json',
+        data: JSON.stringify({"login": $('#str_login').val(), "password": $('#str_password').val(), "nouveau": nouveau}),
+        success: function (data) {
+            if (data.success) {
+                connexionAcceptee(data);
+            } else {
+                messageConnexion(data.message || "Identifiant ou mot de passe incorrect.");
+                $("#loader").hide();
+            }
+        }, error: function () {
+            messageConnexion("Le serveur ne répond pas. Vérifiez le réseau et réessayez.");
+            $("#loader").hide();
+        }
+    });
 }
