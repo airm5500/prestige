@@ -628,7 +628,8 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                             handler: this.onbtnvalider
                         },
                         /* demande du 10/12 : quitter un retour commence = l'abandonner ; la question se pose ici, a la
-                           place du bouton « Retour », sans fenetre. Oui : rien n'est garde en base ; Non : on reste. */
+                           place du bouton « Retour », sans fenetre. Oui : rien n'est garde en base ; Non : on reste. Pas d'infobulle
+                           sur ces deux boutons : en bas d'un petit ecran, elle se poserait sur le bouton. */
                         {xtype: 'component', id: 'retourAbandonQuestion', hidden: true,
                             html: 'Abandonner ce retour ? Rien ne sera enregistré.',
                             style: 'padding:2px 8px;font-weight:600;color:#8a1c12'},
@@ -636,7 +637,6 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                             text: 'Oui, abandonner',
                             id: 'btn_abandon_oui',
                             hidden: true,
-                            tooltip: 'Quitter l\'écran : ce retour n\'est pas enregistré',
                             scope: this,
                             handler: this.onAbandonOui
                         },
@@ -644,7 +644,6 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                             text: 'Non, rester',
                             id: 'btn_abandon_non',
                             hidden: true,
-                            tooltip: 'Rester sur ce retour et continuer la saisie',
                             scope: this,
                             handler: this.onAbandonNon
                         },

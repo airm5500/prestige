@@ -164,6 +164,20 @@ const lignesOrphelines = () => q(`SELECT COUNT(*) FROM t_retour_fournisseur_deta
     ok('« Retour » sur un retour qui porte un produit : question « Abandonner ce retour ? », Oui et Non, sans fenêtre',
       /Abandonner ce retour/.test(texteQuestion) && (await question()) === '1110' && !(await fenetre()), texteQuestion + ' ' + (await question()));
     ok('La question et ses deux boutons tiennent dans l\'écran', (await dansEcran('btn_abandon_oui')) && (await dansEcran('btn_abandon_non')) && (await dansEcran('retourAbandonQuestion')));
+    /* petit ecran (1280x600) : la barre du bas de cet ecran est sous la zone visible (deja avant le 10/12, « Valider »
+       et « Retour » compris) et s'atteint en faisant defiler ; apres defilement, la question et ses deux boutons sont
+       visibles ensemble et cliquables, sans infobulle par-dessus */
+    await p.setViewportSize({ width: 1280, height: 600 });
+    await p.waitForTimeout(1200);
+    await p.locator('#btn_abandon_non').scrollIntoViewIfNeeded();
+    await p.waitForTimeout(400);
+    const petit = (await dansEcran('btn_abandon_oui')) && (await dansEcran('btn_abandon_non')) && (await dansEcran('retourAbandonQuestion'));
+    await p.locator('#btn_abandon_non').hover();
+    await p.waitForTimeout(1500);
+    const cliquable = await p.locator('#btn_abandon_non').click({ trial: true, timeout: 5000 }).then(() => true).catch(() => false);
+    ok('Petit ecran 1280x600 : apres defilement, la question et ses boutons sont visibles ensemble et cliquables au survol', petit && cliquable, petit + ' ' + cliquable);
+    await p.setViewportSize({ width: 1600, height: 950 });
+    await p.waitForTimeout(1200);
     ok('Tant qu\'on n\'a pas répondu, le retour commencé est toujours là', ecran() === '1 retour(s) is_Process 3 boite(s)', ecran());
     if ((await question()) === '1110') { await p.locator('#btn_abandon_non').click(); }
     await p.waitForTimeout(600);
