@@ -51,7 +51,6 @@ public class SalesRessource {
 
     private static final java.util.logging.Logger LOG_TRACE = java.util.logging.Logger
             .getLogger(SalesRessource.class.getName());
-    private static final int TRACES_SANS_TP_MAX = 20;
 
     @Inject
     private HttpServletRequest servletRequest;
@@ -1398,10 +1397,7 @@ public class SalesRessource {
         if (session == null || session.getAttribute(Constant.AIRTIME_USER) == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
-        Integer deja = (Integer) session.getAttribute("traceSansTp");
-        int n = deja == null ? 0 : deja;
-        if (n < TRACES_SANS_TP_MAX) {
-            session.setAttribute("traceSansTp", n + 1);
+        if (rest.service.impl.TraceSansTiersPayant.autoriser(session)) {
             JSONObject t;
             try {
                 t = new JSONObject(corps == null ? "{}" : corps);

@@ -14,12 +14,28 @@ import org.json.JSONObject;
  */
 public final class TraceSansTiersPayant {
 
-    private static final Pattern ID_COMPOSANT = Pattern.compile("[A-Za-z0-9_-]{1,60}");
+    private static final Pattern ID_COMPOSANT = Pattern.compile("(form|panel|container|fieldset|ext-comp)-[0-9]{1,7}");
     private static final Set<String> EVENEMENTS = Set.of("ajout", "retrait", "aucun");
     private static final Set<String> EFFETS = Set.of("actuel", "simple", "mieux", "defaut");
     private static final DateTimeFormatter HEURE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    public static final int MAX_PAR_SESSION = 20;
+
     private TraceSansTiersPayant() {
+    }
+
+    /**
+     * 20 traces au plus par session : vrai si celle-ci peut etre ecrite (compteur dans la session). Synchronise (retour
+     * Codex n 3 : deux appels simultanes depassaient le plafond) ; les traces sont rares, le verrou ne coute rien.
+     */
+    public static synchronized boolean autoriser(javax.servlet.http.HttpSession session) {
+        Integer deja = (Integer) session.getAttribute("traceSansTp");
+        int n = deja == null ? 0 : deja;
+        if (n >= MAX_PAR_SESSION) {
+            return false;
+        }
+        session.setAttribute("traceSansTp", n + 1);
+        return true;
     }
 
     public static String ligne(JSONObject t, LocalDateTime quand) {

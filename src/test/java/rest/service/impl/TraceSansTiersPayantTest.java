@@ -53,11 +53,76 @@ public class TraceSansTiersPayantTest {
             JSONObject t = new JSONObject().put("refId", libre).put("visibleId", libre).put("evenement", libre)
                     .put("effet", libre).put("blocsRef", r.nextInt(2000) - 500);
             String l = TraceSansTiersPayant.ligne(t, QUAND);
-            boolean idValide = libre.matches("[A-Za-z0-9_-]{1,60}");
+            boolean idValide = libre.matches("(form|panel|container|fieldset|ext-comp)-[0-9]{1,7}");
             assertEquals(idValide, l.contains(libre), "cas " + i);
             assertFalse(l.contains("\n") || l.contains("\r"), "cas " + i);
             int n = t.getInt("blocsRef");
             assertEquals(n >= 0 && n <= 999, l.contains("formulaire vise " + n + ","), "cas " + i);
         }
+    }
+
+    @Test
+    public void identifiantsNominatifsSansEspaceRefuses() {
+        // retour Codex n 3 : seul un identifiant automatique ExtJS (« form-1161 ») passe ; un matricule, un nom ou un
+        // code organisme colle ne doit jamais atteindre le journal
+        for (String nominatif : new String[] { "CI123456789", "KOUASSI", "Kouassi_Jean", "MUGEF-CI", "ZZAUDIT-TP-P4T",
+                "123456" }) {
+            String l = TraceSansTiersPayant.ligne(new JSONObject().put("refId", nominatif).put("visibleId", nominatif),
+                    QUAND);
+            assertFalse(l.contains(nominatif), nominatif + " -> " + l);
+        }
+        String l = TraceSansTiersPayant.ligne(new JSONObject().put("refId", "form-1161").put("visibleId", "panel-12"),
+                QUAND);
+        assertTrue(l.contains("id form-1161") && l.contains("id panel-12"), l);
+    }
+
+    @Test
+    public void plafondTenuSousAppelsSimultanes() throws Exception {
+        // retour Codex n 3 : 200 appels simultanes sur la meme session ne donnent jamais plus de 20 traces
+        for (int essai = 0; essai < 30; essai++) {
+            javax.servlet.http.HttpSession session = sessionLente();
+            int fils = 200;
+            java.util.concurrent.CyclicBarrier depart = new java.util.concurrent.CyclicBarrier(fils);
+            java.util.concurrent.atomic.AtomicInteger acceptees = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(fils);
+            for (int i = 0; i < fils; i++) {
+                ex.submit(() -> {
+                    depart.await();
+                    if (TraceSansTiersPayant.autoriser(session)) {
+                        acceptees.incrementAndGet();
+                    }
+                    return null;
+                });
+            }
+            ex.shutdown();
+            ex.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(TraceSansTiersPayant.MAX_PAR_SESSION, acceptees.get(), "essai " + essai);
+        }
+    }
+
+    /** session simulee dont les attributs sont lus et ecrits avec une petite attente (comme un serveur charge) */
+    private static javax.servlet.http.HttpSession sessionLente() {
+        java.util.Map<String, Object> attributs = new java.util.concurrent.ConcurrentHashMap<>();
+        return (javax.servlet.http.HttpSession) java.lang.reflect.Proxy.newProxyInstance(
+                TraceSansTiersPayantTest.class.getClassLoader(),
+                new Class<?>[] { javax.servlet.http.HttpSession.class }, (proxy, m, args) -> {
+                    switch (m.getName()) {
+                    case "getAttribute":
+                        Thread.yield();
+                        return attributs.get((String) args[0]);
+                    case "setAttribute":
+                        Thread.yield();
+                        attributs.put((String) args[0], args[1]);
+                        return null;
+                    case "getId":
+                        return "essai";
+                    case "hashCode":
+                        return System.identityHashCode(proxy);
+                    case "equals":
+                        return proxy == args[0];
+                    default:
+                        return null;
+                    }
+                });
     }
 }

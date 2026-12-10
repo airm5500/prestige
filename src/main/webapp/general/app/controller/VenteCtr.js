@@ -673,6 +673,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         /* point 4 du 10/12 (diagnostic) : dernier evenement de la grille de vente, relu par tracerSansTiersPayant */
         Ext.Ajax.on('requestcomplete', function (conn, response, options) {
             const url = options && typeof options.url === 'string' ? options.url : '';
+            /* retour Codex n 3 : Devis emprunte les memes routes ; seul l'ecran de vente affiche compte */
+            const vente = Ext.ComponentQuery.query('doventemanager')[0];
+            if (!vente || vente.isDestroyed || !vente.isVisible(true)) {
+                return;
+            }
             if (/\/vente\/add\/(item|vno|assurance)(\?|$)/.test(url)) {
                 me.dernierEvenementGrille = 'ajout';
             } else if (/\/vente\/remove\/vno\/item\//.test(url)) {

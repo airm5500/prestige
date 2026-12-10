@@ -45,6 +45,13 @@ const traces = (depuis) => lireJournal().slice(depuis).split(/\r?\n/).filter((l)
     if (await C.vues.texteMessage(p)) { await C.vues.repondre(p, 'ok').catch(() => {}); }
     ok('Parcours normal : net calculé, aucune trace au journal', traces(depuis).length === 0, traces(depuis).join(' | '));
 
+    /* retour Codex n 3 : un retrait fait depuis un autre ecran (Devis, meme route) ne doit pas changer le dernier
+       evenement de la vente ; ecran de vente masque le temps de la reponse, comme quand Devis est affiche */
+    await p.evaluate(() => { const v = Ext.ComponentQuery.query('doventemanager')[0]; v.hide();
+      Ext.Ajax.fireEvent('requestcomplete', Ext.Ajax, { status: 200, responseText: '{}' }, { url: '../api/v1/vente/remove/vno/item/ZZE2E-DEVIS-1' });
+      v.show(); });
+    await p.waitForTimeout(500);
+
     /* formulaire des TP vide : le message, et sa trace */
     await p.evaluate(() => { const f = testextjs.app.getController('VenteCtr').getTpContainerForm();
       f.items.each((b) => { if (testextjs.app.getController('VenteCtr').champDuBlocTp(b, 'hiddenfield', 'compteTp')) { b.hide(); } });
@@ -70,7 +77,7 @@ const traces = (depuis) => lireJournal().slice(depuis).split(/\r?\n/).filter((l)
     for (let i = 0; i < 20 && !lignes.length; i++) { await p.waitForTimeout(500); lignes = traces(depuis); }
     const l = lignes[0] || '';
     ok('Journal : une ligne écrite et relue', lignes.length === 1, lignes.length + ' ligne(s)');
-    ok('Journal : référence (détruite, id, visible), blocs TP du formulaire visé et du visible = 0, dernier événement « ajout », effet, heure',
+    ok('Journal : référence (détruite, id, visible), blocs TP du formulaire visé et du visible = 0, dernier événement « ajout » (le retrait d’un autre écran ne compte pas), effet, heure',
       /detruite (true|false), id [A-Za-z0-9_-]+, visible (true|false)/.test(l) && /formulaire vise 0, formulaire visible 0/.test(l)
       && /dernier evenement de la grille ajout/.test(l) && /VENTE_EFFET_CHARGEMENT (actuel|simple|mieux|defaut)/.test(l)
       && /heure \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(l), l);

@@ -48,3 +48,17 @@ du drapeau du mot de passe provisoire coûte au plus 2 à 3 ms. Le maximum du PD
 (compilation du modèle), identique avant et après. Les délais de l'écran de vente sont mesurés par les tests :
 - détail des TP : clic « AFFICHER NET A PAYER » → PART ASSURANCE posée en 215 à 660 ms, sans requête ajoutée ;
 - trace du point 4 : message affiché en 62 ms avant, 72 ms après, sans attendre la trace.
+
+## Contre-vérification n° 3 (trace de diagnostic du point 4)
+
+Consignes `CONSIGNES_CODEX_3.md`, retour `RETOUR_CODEX_3.md`.
+
+| # | Avis Codex | Reconfirmation | Test | Correction |
+|---|------------|----------------|------|------------|
+| 1 | Élevé : un identifiant sans espace (matricule, nom) passait au journal | **Confirmé, introduit.** | `identifiantsNominatifsSansEspaceRefuses` : **rouge** (le matricule était journalisé), puis vert. | Seuls les ids automatiques ExtJS sont acceptés (`form-1161`, `panel-12`…). |
+| 2 | Moyen : le plafond de 20 peut être dépassé par des appels simultanés | **Confirmé.** | `plafondTenuSousAppelsSimultanes` (200 appels, 30 essais) : **rouge** (35 traces), puis vert. | Compteur synchronisé. |
+| 3 | Moyen : un retrait fait depuis Devis (même route) écrase le dernier événement de la vente | **Confirmé, introduit.** | e2e : le retrait est simulé pendant que l'écran de vente est masqué : **rouge** (« retrait » journalisé), puis vert, 11/11. | L'écouteur ne compte que lorsque l'écran de vente est affiché. |
+| 4 | Moyen : exception ou délai avant le message ; 401 | **Aucun défaut nouveau.** La trace est dans un `try/catch`. Le message s'affiche en 72-73 ms, contre 62 ms avant. Une session expirée affecte déjà toute requête. | e2e : délai, message inchangé, aucun net envoyé. | Aucune. |
+| 5 | Faible : écouteur inscrit deux fois si `init` est rappelé | **Non prouvé.** ExtJS n'appelle `init` qu'une fois par contrôleur. | Aucun test ne montre de défaut. | Aucune. |
+
+Non-régression après correction : détail des TP 43/43, deux tiers payants 12/12, dici 21/21.
