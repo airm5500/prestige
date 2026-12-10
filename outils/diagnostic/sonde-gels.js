@@ -127,6 +127,11 @@
     };
     /* touche gardee telle quelle, lettres comprises, dans tous les champs (demande de l'utilisateur du 10/12) */
     var nomTouche = function (e) {
+        /* jamais de mot de passe : champ de type password, caractere remplace par un point */
+        var c = e.target || document.activeElement;
+        if (c && String(c.type).toLowerCase() === 'password' && (e.key || '').length === 1) {
+            return '•';
+        }
         var k = e.key || '';
         return k === ' ' ? 'Espace' : k;
     };
@@ -245,6 +250,8 @@
         g.__sg = true;
         g.$name = f.$name;
         g.$owner = f.$owner;
+        g.$previous = f.$previous;
+        g.__orig = f;
         return g;
     };
     var EXCLUES = /^(constructor|init|onLaunch|control|getController|getStore|getModel|getView|getApplication|callParent|callSuper|statics|self|\$)/;
@@ -269,6 +276,37 @@
                         return;
                     }
                     c[k] = chrono(nomC + '.' + k, f);
+                });
+            });
+            /* Gestionnaires deja inscrits par control() (specialkey, select...) : ExtJS garde la reference d'origine,
+             * que l'enrobage de c[k] ne touche pas. On chronometre leur fireFn ; listener.fn reste l'original, donc un
+             * retrait d'ecouteur fonctionne toujours. */
+            var domaines = Ext.app && Ext.app.EventDomain && Ext.app.EventDomain.instances || {};
+            Object.keys(domaines).forEach(function (d) {
+                var bus = domaines[d] && domaines[d].bus || {};
+                Object.keys(bus).forEach(function (ev) {
+                    Object.keys(bus[ev]).forEach(function (sel) {
+                        Object.keys(bus[ev][sel]).forEach(function (idC) {
+                            var c = app.controllers.get(idC), nomC = String(idC).split('.').pop();
+                            (bus[ev][sel][idC] || []).forEach(function (evt) {
+                                (evt.listeners || []).forEach(function (l) {
+                                    if (!l || !l.fireFn || l.fireFn.__sg) {
+                                        return;
+                                    }
+                                    var nom = ev;
+                                    if (c) {
+                                        for (var k in c) {
+                                            if (c[k] === l.fn || (c[k] && c[k].__orig === l.fn)) {
+                                                nom = k;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    l.fireFn = chrono(nomC + '.' + nom, l.fireFn);
+                                });
+                            });
+                        });
+                    });
                 });
             });
         } catch (e) { /* jamais bloquant */ }
