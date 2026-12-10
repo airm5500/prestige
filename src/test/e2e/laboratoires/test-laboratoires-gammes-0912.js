@@ -53,7 +53,20 @@ const ECRANS = [
   const produitEssai = q("SELECT lg_FAMILLE_ID FROM t_famille WHERE str_STATUT = 'enable' AND laboratoire_id IS NULL AND gamme_id IS NULL ORDER BY lg_FAMILLE_ID LIMIT 1");
   avant.historique = produitEssai ? q(`SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`) : null;
   let rattachements = 0;
-  const rendreProduit = () => { q(`UPDATE t_famille SET laboratoire_id = NULL, gamme_id = NULL WHERE lg_FAMILLE_ID = ${sql(produitEssai)} AND (laboratoire_id IS NOT NULL OR gamme_id IS NOT NULL)`); };
+  /* retour Codex (10/12, point 7) : la base est partagee. Chaque ecriture du test sur le produit d'essai ne touche que
+     la valeur qu'il a posee, et releve les lignes d'historique que le declencheur vient d'ecrire : seules celles-ci sont
+     retirees a la fin. */
+  const histoEssai = [];
+  const ecrireProduit = (requete) => {
+    const avantId = +q(`SELECT IFNULL(MAX(lg_ID), 0) FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`);
+    q(requete);
+    const nouvelles = lignesSql(`SELECT lg_ID FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)} AND lg_ID > ${avantId}`);
+    histoEssai.push(...nouvelles);
+    return nouvelles.length;
+  };
+  const poses = [];
+  const rendreProduit = () => { while (poses.length) { const [col, val] = poses.pop();
+    ecrireProduit(`UPDATE t_famille SET ${col} = NULL WHERE lg_FAMILLE_ID = ${sql(produitEssai)} AND ${col} = ${sql(val)}`); } };
   try {
     const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p = await ctx.newPage();
@@ -292,10 +305,36 @@ const ECRANS = [
         ok(`${T} : icône « Supprimer » : le premier clic seul ne supprime rien, l'icône affiche « ${texte} », puis revient seule au bout de 5 s`,
           intact && /Supprimer \?/.test(texte || '') && revenu && compter() === n1 && ligneBase(lib) !== '', JSON.stringify({ texte, intact, revenu }));
       }
+      /* 5.1 bis retour Codex (10/12, point 3) : une confirmation armee ne survit pas a un changement de page (sinon le
+         bouton « Supprimer ? » resterait a l'ecran au-dessus d'une autre ligne et supprimerait la premiere) */
+      {
+        let suppressions = 0;
+        const compteur = (r) => { if (r.method() === 'DELETE' && r.url().includes('/api/' + E.api + '/')) { suppressions++; } };
+        p.on('request', compteur);
+        const lib = beta, n1 = compter();
+        await icone(lib, 1);
+        await confirmation.first().waitFor({ state: 'visible', timeout: 5000 });
+        await cliquer(p, E.xtype + ' pagingtoolbar #next'); await attendreChargement();
+        const resteApresPage = await confirmation.count();
+        await cliquer(p, E.xtype + ' pagingtoolbar #prev'); await attendreChargement();
+        ok(`${T} : confirmation armée puis « page suivante » : le bouton « Supprimer ? » disparaît, aucune suppression`,
+          resteApresPage === 0 && suppressions === 0 && compter() === n1 && ligneBase(lib) !== '', JSON.stringify({ resteApresPage, suppressions }));
+        await p.waitForTimeout(5500);
+        /* double-clic sur l'icone : ne vaut pas confirmation */
+        const id = await p.evaluate(([x, l]) => { const g = Ext.ComponentQuery.query(x + ' gridpanel')[0]; return g.getView().getNode(g.getStore().findExact('libelle', l)).id; }, [E.xtype, lib]);
+        await p.locator('#' + id + ' .x-action-col-icon').nth(1).dblclick();
+        await p.waitForTimeout(1500);
+        ok(`${T} : double-clic sur l'icône « Supprimer » : aucune suppression`, suppressions === 0 && compter() === n1 && ligneBase(lib) !== '', suppressions);
+        await p.waitForTimeout(5000);
+        p.off('request', compteur);
+      }
       /* 5.2 ligne rattachee a un produit : refus explique, rien ne bouge (avant : erreur 500) */
       if (produitEssai) {
         const lib = beta, ligne = ligneBase(lib).split('|'), n1 = compter();
-        q(`UPDATE t_famille SET ${E.code ? 'gamme_id' : 'laboratoire_id'} = ${sql(ligne[0])} WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`);
+        const col = E.code ? 'gamme_id' : 'laboratoire_id';
+        const ecrites = ecrireProduit(`UPDATE t_famille SET ${col} = ${sql(ligne[0])} WHERE lg_FAMILLE_ID = ${sql(produitEssai)} AND ${col} IS NULL`);
+        poses.push([col, ligne[0]]);
+        ok(`${T} : rattachement du produit d'essai : une seule ligne d'historique écrite par le déclencheur, relevée`, ecrites === 1, ecrites);
         rattachements++;
         const rep = p.waitForResponse((r) => r.url().includes('/api/' + E.api + '/') && r.request().method() === 'DELETE', { timeout: 20000 });
         await icone(lib, 1);
@@ -338,12 +377,14 @@ const ECRANS = [
     if (produitEssai) {
       rendreProduit();
       /* le declencheur de t_famille ecrit une ligne d'historique a chaque mise a jour : celles du produit d'essai, retirees */
-      q(`DELETE FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)} AND dt_CREATED >= '${debut}'`);
+      if (histoEssai.length) { q(`DELETE FROM t_famille_history WHERE lg_ID IN (${histoEssai.join(',')})`); }
+      ok(`Bilan : les ${histoEssai.length} lignes d'historique écrites par le test (identifiants relevés) sont retirées, aucune autre`,
+        histoEssai.length === 2 * rattachements && +q(`SELECT COUNT(*) FROM t_famille_history WHERE lg_ID IN (${histoEssai.join(',') || 0})`) === 0, histoEssai.join(','));
     }
     if (reste() > 0) { nettoyer(); }
     /* la base est partagee (d'autres sessions y ecrivent) : le bilan porte sur le produit d'essai seul */
-    const histoEssai = produitEssai ? q(`SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`) : null;
-    ok(`Bilan : historique du produit d'essai (t_famille_history) revenu à l'état d'avant`, histoEssai === avant.historique, avant.historique + ' -> ' + histoEssai);
+    const nbHistoEssai = produitEssai ? q(`SELECT COUNT(*) FROM t_famille_history WHERE lg_FAMILLE_ID = ${sql(produitEssai)}`) : null;
+    ok(`Bilan : historique du produit d'essai (t_famille_history) revenu à l'état d'avant`, nbHistoEssai === avant.historique, avant.historique + ' -> ' + nbHistoEssai);
     const marques = lignesSql(`SELECT mois FROM t_journal_mois_modifie WHERE id > ${avant.journalMois}`);
     ok(`Bilan : chaque rattachement et chaque retour du produit d'essai marque les mois à recalculer (« * »), trace normale de la base : ${2 * rattachements} attendues`,
       marques.filter((m) => m === '*').length >= 2 * rattachements, JSON.stringify(marques));

@@ -173,6 +173,15 @@ Ext.define('testextjs.controller.LaboratoireCtr', {
     },
     doInitStore: function () {
         var me = this;
+        /* retour Codex du 10/12 : une confirmation « Supprimer ? » armee ne survit pas a un rechargement de la grille
+           (page, recherche) ; sinon elle resterait au-dessus d'une autre ligne et supprimerait la premiere */
+        me.getLaboratoireGrid().getStore().on('beforeload', function () {
+            Ext.each(Ext.query('.prestige-confirmer-icone'), function (bouton) {
+                if (bouton.parentNode) {
+                    bouton.parentNode.removeChild(bouton);
+                }
+            });
+        });
         me.doSearch();
     },
     doSearch: function (garderPage) {
