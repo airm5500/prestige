@@ -1389,6 +1389,9 @@ body.x-body,
 
 /* Balance (retour des tests du 09/09) : les sorties de caisse en rouge dans le resume. */
 .ventilation-balance .vb-kpi-rouge .vb-kpi-val { color: #a00000; }
+.ventilation-balance .vb-kpi-total { background: #e3ecf7; }
+.ventilation-balance .vb-kpi-total .vb-kpi-lib { color: #1e293b; font-weight: bold; }
+.ventilation-balance .vb-kpi-total .vb-kpi-val { color: #0d3c7a; font-weight: bold; }
 
 /* Gardes (retour des tests du 09/09) : le resume par classe, chaque ligne entiere aux couleurs de sa classe. */
 .resume-classe-a .x-grid-cell { color: #177a17; font-weight: bold; }

@@ -35,8 +35,15 @@ public class VentilationBalanceTest {
         SummaryDTO resume = new SummaryDTO();
         resume.setMontantNet(100000);
         resume.setMontantTp(20000);
-        List<BalanceDTO> balances = List.of(ligne(Constant.VENTE_COMPTANT, 30, 75000),
-                ligne(Constant.VENTE_ASSURANCE, 10, 25000));
+        resume.setMontantEsp(60000);
+        resume.setMontantMobilePayment(20000);
+        resume.setMontantCB(5000);
+        resume.setMontantCheque(1500);
+        resume.setMontantVirement(7000);
+        // ventes a credit : 25 000 net, dont 20 000 pris en charge par les organismes et 5 000 par le client
+        BalanceDTO vo = ligne(Constant.VENTE_ASSURANCE, 10, 25000);
+        vo.setMontantTp(20000);
+        List<BalanceDTO> balances = List.of(ligne(Constant.VENTE_COMPTANT, 30, 75000), vo);
         List<ModeReglementMontantDTO> modes = List.of(new ModeReglementMontantDTO("1", "Espèces", false, 60000),
                 new ModeReglementMontantDTO("7", "ORANGE", true, 12000),
                 new ModeReglementMontantDTO("10", "WAVE", true, 8000),
@@ -55,7 +62,18 @@ public class VentilationBalanceTest {
         assertEquals(75.0, v.getJSONObject("comptant").getDouble("partVentes"), 0.001);
         assertEquals(25.0, v.getJSONObject("credit").getDouble("partVentes"), 0.001);
         assertEquals(75.0, v.getJSONObject("comptant").getDouble("partMontant"), 0.001);
-        assertEquals(25.0, v.getJSONObject("credit").getDouble("partMontant"), 0.001);
+        // demande du 10/12 : CREDIT = part des organismes seule, la part du client a sa ligne
+        assertEquals(20000, v.getJSONObject("credit").getLong("montant"));
+        assertEquals(20.0, v.getJSONObject("credit").getDouble("partMontant"), 0.001);
+        assertEquals(5000, v.getJSONObject("partClientCredit").getLong("montant"));
+        assertEquals(5.0, v.getJSONObject("partClientCredit").getDouble("partMontant"), 0.001);
+    }
+
+    @Test
+    public void totalCaisseSansFondsNiMouvementsNiVirements() {
+        JSONObject t = exemple().getJSONObject("totalCaisse");
+        assertEquals(60000 + 20000 + 5000 + 1500, t.getLong("montant"));
+        assertEquals(1500, t.getLong("cheques"));
     }
 
     @Test
@@ -81,7 +99,7 @@ public class VentilationBalanceTest {
         assertEquals(4, caisse.getJSONObject("reglementsTp").getLong("nombre"));
         assertEquals(15000, caisse.getJSONObject("reglementsTp").getLong("montant"));
         assertEquals(10, caisse.getJSONObject("ventesCredit").getLong("nombre"));
-        assertEquals(25000, caisse.getJSONObject("ventesCredit").getLong("montant"));
+        assertEquals(20000, caisse.getJSONObject("ventesCredit").getLong("montant"));
         assertEquals(50000, caisse.getJSONObject("fondCaisse").getLong("montant"));
     }
 

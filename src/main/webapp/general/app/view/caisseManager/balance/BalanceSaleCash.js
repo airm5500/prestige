@@ -636,6 +636,11 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '<tr><td class="vb-lib">CR&Eacute;DIT</td><td class="vb-n">{[this.n(values.v.credit.ventes)]}</td>',
                 '<td class="vb-p">{[this.p(values.v.credit.partVentes)]}</td><td class="vb-n">{[this.n(values.v.credit.montant)]}</td>',
                 '<td class="vb-p">{[this.p(values.v.credit.partMontant)]}</td></tr>',
+                /* Demande du 10/12 : CREDIT = part des organismes ; la part du client (comptant ou differe) a sa ligne */
+                '<tpl if="values.v.partClientCredit">',
+                '<tr class="vb-operateur"><td class="vb-lib">&nbsp;&nbsp;&nbsp;Part client des ventes &agrave; cr&eacute;dit (comptant ou diff&eacute;r&eacute;)</td><td class="vb-n"></td><td class="vb-p"></td>',
+                '<td class="vb-n" data-vb="partClientCredit">{[this.n(values.v.partClientCredit.montant)]}</td><td class="vb-p">{[this.p(values.v.partClientCredit.partMontant)]}</td></tr>',
+                '</tpl>',
                 '<tr class="vb-total"><td class="vb-lib">TOTAL</td><td class="vb-n">{[this.n(values.v.totalVentes)]}</td><td class="vb-p">100 %</td>',
                 '<td class="vb-n">{[this.n(values.v.chiffreAffaires)]}</td><td class="vb-p">100 %</td></tr>',
                 '</table>',
@@ -684,6 +689,11 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 '{[this.kpi("Sorties", values.resume.montantSortie, false, "rouge")]}{[this.kpi("R&egrave;gl. diff&eacute;r&eacute;s", values.resume.montantRegDiff)]}',
                 '{[this.kpi("R&egrave;gl. tiers payant", values.resume.montantRegleTp)]}{[this.kpi("Esp&egrave;ces", values.resume.montantEsp)]}',
                 '{[this.kpi("Total esp&egrave;ces", values.resume.totalEspeces)]}',
+                /* Demande du 10/12 : total caisse en gras = especes + mobile money + carte bancaire + cheques */
+                '<tpl if="values.v.totalCaisse">',
+                '<div class="vb-kpi vb-kpi-total" data-vb="totalCaisse" title="Esp&egrave;ces {[this.n(values.v.totalCaisse.especes)]} + mobile money {[this.n(values.v.totalCaisse.mobile)]} + carte bancaire {[this.n(values.v.totalCaisse.carte)]} + ch&egrave;ques {[this.n(values.v.totalCaisse.cheques)]}">',
+                '<span class="vb-kpi-lib">Total caisse</span><span class="vb-kpi-val">{[this.n(values.v.totalCaisse.montant)]}</span></div>',
+                '</tpl>',
                 '</div></div></div>',
                 '</div>',
                 {

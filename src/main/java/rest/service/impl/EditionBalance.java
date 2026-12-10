@@ -24,6 +24,9 @@ public final class EditionBalance {
     public static final String S_CAISSE = "CAISSE";
     public static final String S_TVA = "RÉPARTITION PAR TAUX DE TVA";
 
+    public static final String LIBELLE_PART_CLIENT = "    Part client des ventes à crédit (comptant ou différé)";
+    public static final String LIBELLE_TOTAL_CAISSE = "TOTAL CAISSE (espèces + mobile + carte + chèques)";
+
     private EditionBalance() {
     }
 
@@ -99,6 +102,13 @@ public final class EditionBalance {
                     droite == null ? "" : droite[0], droite == null ? "" : valeurResume(resume, droite)));
         }
 
+        // Demande du 10/12 : « Total caisse » en gras = especes + mobile money + carte bancaire + cheques
+        JSONObject totalCaisse = v.optJSONObject("totalCaisse");
+        if (totalCaisse != null) {
+            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_TOTAL_CAISSE, true, false,
+                    n(totalCaisse.optLong("montant")), "", "", ""));
+        }
+
         // 3. clients et ventes
         JSONObject comptant = v.optJSONObject("comptant"), credit = v.optJSONObject("credit");
         if (comptant != null && credit != null) {
@@ -108,6 +118,12 @@ public final class EditionBalance {
             l.add(new BalanceEditionLigneDTO(S_CLIENTS, 3, "CRÉDIT", false, false, n(credit.optLong("ventes")),
                     p(credit.optDouble("partVentes")), n(credit.optLong("montant")),
                     p(credit.optDouble("partMontant"))));
+            // Demande du 10/12 : le credit est la part des organismes ; la part du client a sa ligne
+            JSONObject partClient = v.optJSONObject("partClientCredit");
+            if (partClient != null) {
+                l.add(new BalanceEditionLigneDTO(S_CLIENTS, 3, LIBELLE_PART_CLIENT, false, true, "", "",
+                        n(partClient.optLong("montant")), p(partClient.optDouble("partMontant"))));
+            }
             l.add(new BalanceEditionLigneDTO(S_CLIENTS, 3, "TOTAL", true, false, n(v.optLong("totalVentes")), "100 %",
                     n(v.optLong("chiffreAffaires")), "100 %"));
         }
