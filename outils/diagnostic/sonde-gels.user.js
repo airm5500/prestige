@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Prestige - sonde des gels
 // @namespace    prestige.diagnostic
-// @version      1.3
+// @version      1.4
 // @description  Mesure le delai de chaque touche et les gels de la page sur Prestige ; releve sauvegarde dans Firefox, telecharge d'un clic sur la pastille.
 // @match        *://*/prestige/*
 // @run-at       document-idle
@@ -24,7 +24,8 @@
  *   sondeGels.telecharger()      enregistre le releve complet dans Telechargements (releve-sonde-AAAA-MM-JJ-HHhMM.txt) ;
  *   sondeGels.telechargerLentes() seulement les touches lentes et les gels (lentes-sonde-AAAA-MM-JJ-HHhMM.txt) ;
  *   copy(sondeGels.releve())     copie le releve (a coller dans le Bloc-notes) ;
- *   sondeGels.effacer()          efface le releve sauvegarde et repart a zero.
+ *   sondeGels.effacer()          efface les releves sauvegardes (tous les onglets) et repart a zero.
+ * Plusieurs onglets de Prestige : chacun a son releve ; les fichiers telecharges les reprennent tous (rubrique onglets).
  *
  * Delai de chaque touche : temps entre l'appui et l'image suivante affichee (la touche visible a l'ecran). Les touches
  * de plus de 300 ms sont listees (heure, delai, touche, champ) ; les 5 000 dernieres touches sont gardees avec leur delai. La touche est gardee
@@ -42,12 +43,46 @@
     if (window.sondeGels) {
         return;
     }
-    var SEUIL = 1000, LENTE = 300, CLE = 'prestige.sondeGels.releve', gels = [], toutes = [], appels = [], actions = [], enCours = {}, n = 0;
+    var SEUIL = 1000, LENTE = 300, BASE = 'prestige.sondeGels.releve', gels = [], toutes = [], appels = [], actions = [], enCours = {}, n = 0;
     var touches = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, pireMs: 0}, lentes = [], parEcran = {}, seances = [], sauveParFonction = {};
     var maintenant = function () {
         return new Date().toLocaleString();
     };
-    /* reprise du releve sauvegarde (seance precedente, avant F5 ou redemarrage) */
+    /* Un releve par onglet : deux onglets de Prestige ne s'ecrasent pas. L'identifiant de l'onglet est garde dans
+     * sessionStorage (il survit a F5 dans le meme onglet) ; un onglet duplique en recoit une copie : il est detecte par
+     * BroadcastChannel et prend alors un identifiant neuf, avec un releve vide. Apres redemarrage, l'onglet est neuf ; les
+     * releves des anciens onglets restent et sont tous repris dans les fichiers telecharges. Releves de plus de 14 jours
+     * supprimes. */
+    var nouvelId = function () {
+        return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    };
+    var ONGLET;
+    try {
+        ONGLET = sessionStorage.getItem('prestige.sondeGels.onglet') || nouvelId();
+        sessionStorage.setItem('prestige.sondeGels.onglet', ONGLET);
+    } catch (e) {
+        ONGLET = nouvelId();
+    }
+    var CLE = BASE + '.' + ONGLET;
+    var clesReleves = function () {
+        var r = [];
+        for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k === BASE || k.indexOf(BASE + '.') === 0) {
+                r.push(k);
+            }
+        }
+        return r;
+    };
+    try {
+        clesReleves().forEach(function (k) {
+            var o = JSON.parse(localStorage.getItem(k) || 'null');
+            if (!o || (o.sauveMs && Date.now() - o.sauveMs > 14 * 86400000)) {
+                localStorage.removeItem(k);
+            }
+        });
+    } catch (e) { /* sans importance */ }
+    /* reprise du releve de cet onglet (seance precedente, avant F5) */
     try {
         var ancien = JSON.parse(localStorage.getItem(CLE) || 'null');
         if (ancien) {
@@ -283,8 +318,57 @@
     };
     var objet = function () {
         return {navigateur: navigator.userAgent, seances: seances, sauveLe: maintenant(), touches: touches, parEcran: parEcran,
-            touchesLentes: lentes, gels: gels, parFonction: parFonctionTriee(), toutesLesTouches: toutes};
+            touchesLentes: lentes, gels: gels, parFonction: parFonctionTriee(), toutesLesTouches: toutes, onglet: ONGLET, sauveMs: Date.now()};
     };
+    /* tous les releves du poste : cet onglet (a jour) et les autres onglets, ouverts ou anciens */
+    var tousLesReleves = function () {
+        var r = [objet()];
+        clesReleves().forEach(function (k) {
+            if (k === CLE) {
+                return;
+            }
+            try {
+                var o = JSON.parse(localStorage.getItem(k) || 'null');
+                if (o) {
+                    o.onglet = o.onglet || 'ancien';
+                    r.push(o);
+                }
+            } catch (e) { /* illisible : ignore */ }
+        });
+        return r;
+    };
+    /* onglet duplique : meme identifiant qu'un onglet ouvert ; le nouveau prend un identifiant neuf et repart a zero */
+    var canal = null;
+    try {
+        canal = new BroadcastChannel('prestige.sondeGels');
+        canal.onmessage = function (m) {
+            var x = m.data || {};
+            if (x.qui === ONGLET && x.de !== moi) {
+                canal.postMessage({deja: ONGLET, pour: x.de});
+            } else if (x.deja === ONGLET && x.pour === moi) {
+                ONGLET = nouvelId();
+                CLE = BASE + '.' + ONGLET;
+                try {
+                    sessionStorage.setItem('prestige.sondeGels.onglet', ONGLET);
+                } catch (e) { /* */ }
+                gels.length = 0; toutes.length = 0; lentes.length = 0; seances.length = 0;
+                Object.keys(touches).forEach(function (k) {
+                    touches[k] = 0;
+                });
+                Object.keys(parEcran).forEach(function (k) {
+                    delete parEcran[k];
+                });
+                Object.keys(parFonction).forEach(function (k) {
+                    delete parFonction[k];
+                });
+                seances.push({debut: maintenant(), navigateur: navigator.userAgent, onglet: 'duplique'});
+                majPastille();
+                pastille.style.background = '#1e3a5f';
+                sauver();
+            }
+        };
+    } catch (e) { /* BroadcastChannel absent : rien */ }
+    var moi = nouvelId();
     /* sauvegarde toutes les 30 s et a la fermeture ; si le stockage est plein, on garde moins de touches */
     var sauver = function () {
         for (var essai = 0; essai < 4; essai++) {
@@ -314,7 +398,7 @@
     };
     window.sondeGels = {
         releve: function () {
-            return JSON.stringify(objet(), null, 1);
+            return JSON.stringify({onglets: tousLesReleves()}, null, 1);
         },
         telecharger: function () {
             sauver();
@@ -323,11 +407,16 @@
         /* seulement les touches lentes (> 300 ms) et les gels, avec ou le temps est passe : fichier court */
         telechargerLentes: function () {
             sauver();
-            return fichier('lentes-sonde', JSON.stringify({navigateur: navigator.userAgent, seances: seances, sauveLe: maintenant(),
-                touches: touches, parEcran: parEcran, touchesLentes: lentes, gels: gels}, null, 1));
+            return fichier('lentes-sonde', JSON.stringify({onglets: tousLesReleves().map(function (o) {
+                return {onglet: o.onglet, navigateur: o.navigateur, seances: o.seances, sauveLe: o.sauveLe, touches: o.touches,
+                    parEcran: o.parEcran, touchesLentes: o.touchesLentes, gels: o.gels, parFonction: o.parFonction};
+            })}, null, 1));
         },
+        /* efface les releves de tous les onglets du poste */
         effacer: function () {
-            localStorage.removeItem(CLE);
+            clesReleves().forEach(function (k) {
+                localStorage.removeItem(k);
+            });
             gels.length = 0; toutes.length = 0; lentes.length = 0; seances.length = 0;
             Object.keys(touches).forEach(function (k) {
                 touches[k] = 0;
@@ -348,6 +437,9 @@
     };
     majPastille();
     sauver();
+    if (canal) {
+        canal.postMessage({qui: ONGLET, de: moi});
+    }
     console.log('Sonde des gels installee (seance ' + seances.length + (seances.length > 1 ? ', releve precedent repris' : '')
             + '). Sauvegarde toutes les 30 s. Fichier : sondeGels.telecharger()');
 })();
