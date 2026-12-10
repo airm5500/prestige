@@ -20,9 +20,11 @@ const DEFAUT_POOL = { 'max-pool-size': '32', 'steady-pool-size': '8', 'max-wait-
 /* attendu, comme le pose 1-configurer-payara.ps1 */
 const ATTENDU = { filsMax: 32, filsMin: 8, poolMax: 32, xmxMinMo: 2048, attenteMaxMs: 60000, connectTimeoutMaxMs: 30000, socketTimeoutMinMs: 60000 };
 
-const attributs = (balise) => { const a = {}; for (const m of balise.matchAll(/([\w-]+)="([^"]*)"/g)) { a[m[1]] = m[2]; } return a; };
+/* attributs entre guillemets doubles ou simples, espaces permis autour de « = » (retour Codex du 10/12, point 3) */
+const attributs = (balise) => { const a = {}; for (const m of balise.matchAll(/([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) { a[m[1]] = m[2] !== undefined ? m[2] : m[3]; } return a; };
+const nomRe = (nom) => String(nom).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function bloc(xml, ouvrant, nom) {
-  const re = new RegExp('<' + ouvrant + '\\b[^>]*\\bname="' + nom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"[^>]*>', 'g');
+  const re = new RegExp('<' + ouvrant + '\\b[^>]*\\bname\\s*=\\s*["\']' + nomRe(nom) + '["\'][^>]*>', 'g');
   const m = re.exec(xml);
   if (!m) { return null; }
   const fin = xml.indexOf('</' + ouvrant + '>', m.index);
@@ -37,21 +39,30 @@ function enMo(v) {
   return u === 'k' ? Math.floor(n / 1024) : u === 'm' ? n : u === 'g' ? n * 1024 : u === 't' ? n * 1024 * 1024 : Math.floor(n / 1048576);
 }
 
-function lireDomaine(xml) {
-  const config = bloc(xml, 'config', 'server-config');
+/* options : port (port de l'URL jouee : ecouteur qui la sert), jndi (ressource JDBC de l'application, persistence.xml).
+   Retour Codex du 10/12 : commentaires retires (point 3) ; configuration du serveur « server » par config-ref, ecouteur
+   de l'URL, pool de la ressource JNDI (point 2). */
+function lireDomaine(xmlBrut, options) {
+  const o = options || {};
+  const xml = String(xmlBrut || '').replace(/<!--[\s\S]*?-->/g, '');
+  const serveur = (xml.match(/<server\b[^>]*\bname\s*=\s*["']server["'][^>]*>/) || [])[0];
+  const nomConfig = (serveur && attributs(serveur)['config-ref']) || 'server-config';
+  const config = bloc(xml, 'config', nomConfig);
   const c = config ? config.corps : '';
-  const r = { configTrouvee: !!config };
-  /* fils : ceux de l'ecouteur HTTP de l'application (http-listener-1), sinon http-thread-pool */
-  const ecouteur = (c.match(/<network-listener\b[^>]*\bname="http-listener-1"[^>]*>/) || [])[0];
+  const r = { configTrouvee: !!config, config: nomConfig };
+  /* fils : ceux de l'ecouteur qui sert le port de l'URL, sinon http-listener-1 */
+  const ecouteurs = [...c.matchAll(/<network-listener\b[^>]*>/g)].map((m) => m[0]);
+  const ecouteur = (o.port && ecouteurs.find((e) => attributs(e).port === String(o.port))) || ecouteurs.find((e) => attributs(e).name === 'http-listener-1');
   const ea = ecouteur ? attributs(ecouteur) : {};
   r.portHttp = ea.port || null;
+  r.ecouteur = ea.name || null;
   r.poolFils = ea['thread-pool'] || 'http-thread-pool';
-  const tp = (c.match(new RegExp('<thread-pool\\b[^>]*\\bname="' + r.poolFils + '"[^>]*>')) || [])[0];
+  const tp = (c.match(new RegExp('<thread-pool\\b[^>]*\\bname\\s*=\\s*["\']' + nomRe(r.poolFils) + '["\'][^>]*>')) || [])[0];
   const ta = tp ? attributs(tp) : {};
   r.fils = { max: ta['max-thread-pool-size'] !== undefined ? Number(ta['max-thread-pool-size']) : DEFAUT_FILS.max,
     min: ta['min-thread-pool-size'] !== undefined ? Number(ta['min-thread-pool-size']) : DEFAUT_FILS.min,
     explicite: ta['max-thread-pool-size'] !== undefined };
-  const admin = (c.match(/<network-listener\b[^>]*\bname="admin-listener"[^>]*>/) || [])[0];
+  const admin = ecouteurs.find((e) => attributs(e).name === 'admin-listener');
   r.portAdmin = admin ? (attributs(admin).port || null) : null;
   /* options Java de server-config */
   const jc = (c.match(/<java-config\b[\s\S]*?<\/java-config>/) || [''])[0];
@@ -59,8 +70,12 @@ function lireDomaine(xml) {
   const xmx = r.jvm.filter((o) => /^-Xmx/.test(o)).pop();
   r.xmxMo = xmx ? enMo(xmx.slice(4)) : null;
   r.vidageMemoire = r.jvm.some((o) => /^-XX:\+HeapDumpOnOutOfMemoryError$/.test(o));
-  /* pool JDBC de l'application : laborex_pool, sinon le premier pool MySQL/MariaDB */
-  let p = bloc(xml, 'jdbc-connection-pool', 'laborex_pool');
+  /* pool JDBC de l'application : celui de la ressource JNDI (jdbc/__laborex_pool), sinon laborex_pool, sinon le premier
+     pool MySQL/MariaDB */
+  const ressource = [...xml.matchAll(/<jdbc-resource\b[^>]*>/g)].map((m) => attributs(m[0])).find((a) => a['jndi-name'] === (o.jndi || 'jdbc/__laborex_pool'));
+  r.jndi = ressource ? ressource['jndi-name'] : null;
+  let p = ressource ? bloc(xml, 'jdbc-connection-pool', ressource['pool-name']) : null;
+  if (!p) { p = bloc(xml, 'jdbc-connection-pool', 'laborex_pool'); }
   if (!p) {
     const m = xml.match(/<jdbc-connection-pool\b[^>]*datasource-classname="[^"]*(mysql|mariadb)[^"]*"[^>]*>/i);
     if (m) { p = bloc(xml, 'jdbc-connection-pool', attributs(m[0]).name); }
@@ -70,7 +85,8 @@ function lireDomaine(xml) {
     const props = {};
     for (const m of p.corps.matchAll(/<property\b[^>]*>/g)) {
       const pa = attributs(m[0]);
-      if (pa.name && !/password|user|pwd/i.test(pa.name)) { props[pa.name] = pa.value; }
+      /* jamais de secret : mot de passe, utilisateur, ni URL (elle peut porter user= et password=, retour Codex point 8) */
+      if (pa.name && !/password|user|pwd|url|secret|cred/i.test(pa.name)) { props[pa.name] = pa.value; }
     }
     r.pool = { nom: a.name, attributs: a, proprietes: props, base: props.databaseName || props.DatabaseName || null,
       serveur: props.serverName || null, port: props.portNumber || props.port || null };
@@ -88,10 +104,30 @@ function versionJava(sortie) {
 
 /* format d'un magasin de cles d'apres ses premiers octets : JKS (FE ED FE ED) ou PKCS12 (sequence DER 30 82) */
 function formatMagasin(octets) {
-  if (!octets || octets.length < 2) { return null; }
+  if (!octets || octets.length < 2) { return 'inconnu'; }
   if (octets[0] === 0xfe && octets[1] === 0xed) { return 'JKS'; }
   if (octets[0] === 0x30) { return 'PKCS12'; }
   return 'inconnu';
+}
+
+/* dossier du domaine dans la ligne de commande Java (-Dcom.sun.aas.instanceRoot=...), argument entier entre guillemets,
+   valeur entre guillemets ou nue (retour Codex du 10/12, point 4) */
+function instanceRoot(cmd) {
+  const m = String(cmd || '').match(/"-Dcom\.sun\.aas\.instanceRoot=([^"]+)"|-Dcom\.sun\.aas\.instanceRoot="([^"]+)"|-Dcom\.sun\.aas\.instanceRoot=(\S+)/);
+  return m ? (m[1] || m[2] || m[3]) : null;
+}
+/* -Xmx de la ligne de commande : le dernier compte, comme pour la JVM */
+function xmxDeLigne(cmd) {
+  const t = [...String(cmd || '').matchAll(/(?:^|\s)"?-Xmx(\w+)/g)].map((x) => x[1]);
+  return t.length ? enMo(t[t.length - 1]) : null;
+}
+/* reponse de _get-restart-required : true / false explicites, sinon inconnu (null) (retour Codex point 5) */
+function lireRedemarrage(statut, corps) {
+  if (statut !== 200) { return null; }
+  try {
+    const v = JSON.parse(corps).extraProperties.entity.restartRequired;
+    return v === true || v === 'true' ? true : v === false || v === 'false' ? false : null;
+  } catch (e) { return null; }
 }
 
 /* comparaison des versions Flyway (8.3.10 > 8.3.9) */
@@ -133,7 +169,8 @@ function juger(etat) {
     c('Pool JDBC : connexions verifiees avant emploi', a['is-connection-validation-required'] === 'true' && methodeOk, true,
       'is-connection-validation-required ' + a['is-connection-validation-required'] + ', methode ' + methode
         + (a['validation-classname'] ? ' (' + a['validation-classname'].split('.').pop() + ')' : '') + (methodeOk ? '' : ', methode incomplete'));
-    const ct = Number(props.connectTimeout || 0), st = Number(props.socketTimeout || 0);
+    const fini = (v) => (/^\d+$/.test(String(v)) ? Number(v) : 0);
+    const ct = fini(props.connectTimeout), st = fini(props.socketTimeout);
     c('Pool JDBC : delai de connexion a la base borne (1 a ' + ATTENDU.connectTimeoutMaxMs + ' ms)', ct > 0 && ct <= ATTENDU.connectTimeoutMaxMs, true,
       'connectTimeout ' + (props.connectTimeout === undefined ? 'absent (sans fin)' : ct + ' ms'));
     c('Pool JDBC : delai de lecture borne (au moins ' + ATTENDU.socketTimeoutMinMs + ' ms, jamais sans fin)', st >= ATTENDU.socketTimeoutMinMs, true,
@@ -158,10 +195,11 @@ function juger(etat) {
   if (pr && pr.trouve) {
     c('Memoire du processus en marche egale a domain.xml (domaine redemarre apres reglage)', pr.xmxMo === d.xmxMo, true,
       'processus ' + (pr.xmxMo === null ? '-Xmx absent' : pr.xmxMo + ' Mo') + ', domain.xml ' + d.xmxMo + ' Mo');
-    const pkcs = Object.entries(etat.magasins || {}).filter(([, v]) => v === 'PKCS12').map(([k]) => k);
+    /* un magasin illisible ou de format inconnu peut etre un PKCS12 : Java 17 exige aussi (retour Codex point 5) */
+    const pkcs = Object.entries(etat.magasins || {}).filter(([, v]) => v !== 'JKS' && v !== 'absent').map(([k, v]) => k + (v === 'PKCS12' ? '' : ' (' + v + ')'));
     c('Java du domaine : 11 au moins', pr.java >= 11, true, 'java ' + pr.java);
     c('Java du domaine : 17 au moins si un magasin de cles est en PKCS12', !pkcs.length || pr.java >= 17, true,
-      (pkcs.length ? pkcs.join(', ') + ' en PKCS12' : 'magasins en JKS') + ', java ' + pr.java
+      (pkcs.length ? pkcs.join(', ') + ' en PKCS12 ou inconnu' : 'magasins en JKS') + ', java ' + pr.java
         + (pkcs.length && pr.java < 17 ? ' : deploiement en echec (HmacPBESHA256 not available)' : ''));
   }
   if (etat.redemarrageRequis === null || etat.redemarrageRequis === undefined) {
@@ -177,9 +215,9 @@ function juger(etat) {
     const manquantes = fl.depot.filter((v) => !fl.appliquees.includes(v));
     c('Toutes les migrations Flyway du depot passees sur la base du pool', manquantes.length === 0, true,
       manquantes.length ? manquantes.length + ' manquante(s) : ' + manquantes.slice(0, 8).join(', ') : fl.depot.length + ' migrations, derniere ' + fl.depot[fl.depot.length - 1]);
-    c('Aucune migration Flyway en echec dans l\'historique', fl.echouees.length === 0, true, fl.echouees.length ? fl.echouees.join(', ') : 'aucune');
+    c('Aucune migration Flyway restee en echec dans l\'historique (sans reprise reussie)', fl.echouees.length === 0, true, fl.echouees.length ? fl.echouees.join(', ') : 'aucune');
   }
   return out;
 }
 
-module.exports = { lireDomaine, juger, versionJava, formatMagasin, enMo, compareVersions, ATTENDU };
+module.exports = { lireDomaine, juger, versionJava, formatMagasin, enMo, compareVersions, instanceRoot, xmxDeLigne, lireRedemarrage, ATTENDU };

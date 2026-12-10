@@ -25,7 +25,7 @@ const path = require('path');
 const http = require('http');
 const { execFileSync, spawnSync } = require('child_process');
 const ENV_E2E = require('../outils/poste');
-const { lireDomaine, juger, versionJava, formatMagasin, enMo, compareVersions } = require('./installation');
+const { lireDomaine, juger, versionJava, formatMagasin, compareVersions, instanceRoot, xmxDeLigne, lireRedemarrage } = require('./installation');
 
 const RACINE = path.resolve(__dirname, '../../../..');
 const NIVEAU = process.env.NIVEAU === 'conseils' ? 'conseils' : 'critique';
@@ -39,12 +39,11 @@ function processus() {
   const cible = path.resolve(DOMAINE).toLowerCase().replace(/\\/g, '/');
   for (const l of (r.stdout || '').split(/\r?\n/).filter(Boolean)) {
     const [pid, exe, cmd] = l.split('\t');
-    const m = (cmd || '').match(/-Dcom\.sun\.aas\.instanceRoot=("?)([^" ]+)\1/);
-    if (!m || path.resolve(m[2]).toLowerCase().replace(/\\/g, '/') !== cible) { continue; }
+    const racine = instanceRoot(cmd);
+    if (!racine || path.resolve(racine).toLowerCase().replace(/\\/g, '/') !== cible) { continue; }
     /* seul -Xmx est garde de la ligne de commande (elle peut porter d'autres options du poste) */
-    const xmx = [...cmd.matchAll(/(?:^|\s)"?-Xmx(\w+)/g)].map((x) => x[1]).pop();
     const v = spawnSync(exe, ['-version'], { encoding: 'utf8' });
-    return { trouve: true, pid, executable: exe, xmxMo: xmx ? enMo(xmx) : null, java: versionJava((v.stderr || '') + (v.stdout || '')) };
+    return { trouve: true, pid, executable: exe, xmxMo: xmxDeLigne(cmd), java: versionJava((v.stderr || '') + (v.stdout || '')) };
   }
   return { trouve: false };
 }
@@ -52,7 +51,10 @@ function processus() {
 function magasins() {
   const r = {};
   for (const f of ['keystore.jks', 'cacerts.jks']) {
-    try { const fd = fs.openSync(path.join(DOMAINE, 'config', f), 'r'); const b = Buffer.alloc(2); fs.readSync(fd, b, 0, 2, 0); fs.closeSync(fd); r[f] = formatMagasin(b); } catch (e) { /* absent */ }
+    const p = path.join(DOMAINE, 'config', f);
+    if (!fs.existsSync(p)) { r[f] = 'absent'; continue; }
+    /* illisible : format inconnu, juge comme un PKCS12 possible (retour Codex du 10/12, point 5) */
+    try { const fd = fs.openSync(p, 'r'); const b = Buffer.alloc(2); const n = fs.readSync(fd, b, 0, 2, 0); fs.closeSync(fd); r[f] = formatMagasin(b.subarray(0, n)); } catch (e) { r[f] = 'illisible'; }
   }
   return r;
 }
@@ -63,7 +65,7 @@ function redemarrageRequis(port) {
   return new Promise((ok) => {
     const req = http.get({ host: 'localhost', port: Number(port), path: '/management/domain/_get-restart-required.json', headers: { Accept: 'application/json' }, timeout: 15000 }, (res) => {
       let s = ''; res.on('data', (d) => { s += d; });
-      res.on('end', () => { try { const v = JSON.parse(s).extraProperties.entity.restartRequired; ok(v === 'true' || v === true); } catch (e) { ok(null); } });
+      res.on('end', () => ok(lireRedemarrage(res.statusCode, s)));
     });
     req.on('timeout', () => { req.destroy(); ok(null); });
     req.on('error', () => ok(null));
@@ -86,11 +88,20 @@ function flyway(pool) {
 (async () => {
   let xml = '';
   try { xml = fs.readFileSync(path.join(DOMAINE, 'config/domain.xml'), 'utf8'); } catch (e) { /* juge plus bas */ }
-  const domaine = lireDomaine(xml);
+  /* ecouteur de l'URL jouee (BASE) et ressource JNDI de l'application (persistence.xml) (retour Codex du 10/12, point 2) */
+  const portUrl = (() => { try { const u = new URL(process.env.BASE || ''); return u.port || (u.protocol === 'https:' ? '443' : '80'); } catch (e) { return null; } })();
+  let jndi = null;
+  try { jndi = (fs.readFileSync(path.join(RACINE, 'src/main/resources/META-INF/persistence.xml'), 'utf8').match(/<jta-data-source>([^<]+)</) || [])[1]; } catch (e) { /* defaut */ }
+  const domaine = lireDomaine(xml, { port: portUrl, jndi });
   const etat = { domaine, processus: processus(), magasins: magasins(), redemarrageRequis: await redemarrageRequis(domaine.portAdmin),
     memoirePosteMo: Math.round(os.totalmem() / 1048576), flyway: flyway(domaine.pool) };
-  console.log('Domaine ' + path.basename(DOMAINE) + ' (HTTP ' + domaine.portHttp + ', administration ' + domaine.portAdmin + '), niveau juge : ' + NIVEAU);
+  console.log('Domaine ' + path.basename(DOMAINE) + ' (config ' + domaine.config + ', ecouteur ' + domaine.ecouteur + ' port ' + domaine.portHttp
+    + ', administration ' + domaine.portAdmin + ', ressource ' + domaine.jndi + '), niveau juge : ' + NIVEAU);
   const res = [];
+  if (NIVEAU === 'critique' && portUrl) {
+    res.push(domaine.portHttp === portUrl);
+    console.log((domaine.portHttp === portUrl ? 'PASS' : 'FAIL') + '  L\'URL jouee (port ' + portUrl + ') est servie par ce domaine  [ecouteur ' + domaine.ecouteur + ', port ' + domaine.portHttp + ']');
+  }
   for (const x of juger(etat)) {
     const compte = NIVEAU === 'critique' ? x.critique : !x.critique;
     const etiquette = compte ? (x.ok ? 'PASS' : 'FAIL') : 'INFO';

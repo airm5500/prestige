@@ -197,7 +197,8 @@ const MODULES = [
   M('charge-postes', 'Transverse', 'Essai de charge a 15 postes en meme temps (ventes, recherches, etats lourds)',
     'Ventes et recherches trop lentes quand 15 postes travaillent et qu\'un etat lourd tourne (fils HTTP trop peu nombreux),'
       + ' erreurs du pool de connexions, interblocages MariaDB, erreurs serveur sous charge. Joue seulement sur domain2 ou une copie _perf.',
-    [t('validateur/test-charge-postes.js', 'ecran', ['delai', 'rude'])]),
+    [t('validateur/test-charge-regles.js', 'unite', ['coherence']),
+      t('validateur/test-charge-postes.js', 'ecran', ['delai', 'rude'])]),
   M('delais', 'Transverse', 'Delais d\'affichage (connexion, deconnexion, menus, recherches courte et longue)',
     'Attente trop longue au comptoir : connexion, ouverture d\'un menu, recherche sur une longue periode.',
     [t('validateur/test-delais-affichage.js', 'ecran', ['delai'], false),
