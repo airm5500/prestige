@@ -24,8 +24,9 @@ public final class EditionBalance {
     public static final String S_CAISSE = "CAISSE";
     public static final String S_TVA = "RÉPARTITION PAR TAUX DE TVA";
 
-    public static final String LIBELLE_PART_CLIENT = "    Part client des ventes à crédit (comptant ou différé)";
-    public static final String LIBELLE_TOTAL_CAISSE = "TOTAL CAISSE (espèces + mobile + carte + chèques)";
+    // libelles courts : la colonne du PDF coupe au-dela d'une quarantaine de caracteres
+    public static final String LIBELLE_PART_CLIENT = "    Part client des ventes à crédit";
+    public static final String LIBELLE_TOTAL_CAISSE = "TOTAL CAISSE";
 
     private EditionBalance() {
     }

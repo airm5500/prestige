@@ -1,0 +1,175 @@
+/* DEMANDE DU 10/12, POINT 1 : balance vente caisse (vue et PDF).
+ *  - « CRÉDIT » (Clients et ventes) et « Ventes à crédit » (CAISSE) = part prise en charge par les organismes seule ;
+ *  - la part du client des ventes à crédit (payée au comptoir ou laissée en différé) a sa propre ligne : elle ne
+ *    disparaît pas ; TOTAL = chiffre d'affaires = comptant + crédit (organismes) + part client : chaque montant une fois ;
+ *  - « Total caisse » en gras dans le résumé = espèces + mobile money + carte bancaire + chèques (ni fonds de caisse,
+ *    ni entrées, ni sorties, ni virements).
+ * Vrai chemin : écran « Balance Vente/Caisse2 » (période, « rechercher »), bouton « Imprimer » -> PDF.
+ * Jour d'essai : un jour passé de la base d'essai qui a des ventes à crédit dont la part client est payée en espèces ET
+ * en mobile money, et des ventes à crédit prises en charge à 100 % (jeu varié, plusieurs caisses).
+ * Rapprochement ligne par ligne : écran = réponse du serveur = PDF = base.
+ *  - base, part des organismes : somme des mouvements « montantCredit » des ventes à crédit de la balance, recoupée par
+ *    la somme des parts des tiers payants des mêmes ventes ;
+ *  - base, total caisse : règlements des ventes de la balance (espèces, chèques, carte, mobile money).
+ * Ergonomie : « Total caisse » en gras et visible à 1 280 × 600, ligne « Part client » lisible ; délai d'affichage et
+ * d'impression sous 15 s. Lecture seule : rien n'est écrit en base.
+ * Lancement seul : node src/test/e2e/balance/test-balance-credit-tp-total-caisse-1012.js
+ */
+const { chromium } = require('playwright-core');
+const ENV_E2E = require('../outils/poste');
+const vues = require('../outils/vues');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const res = [];
+function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
+const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--raw', '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
+const n = (s) => Number(String(s === undefined || s === null ? '' : s).replace(/[^\d-]/g, '')) || 0;
+const fmt = (x) => (x < 0 ? '-' : '') + String(Math.abs(x)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+const MARQUE = 'ZZE2E-BC-' + String(Date.now()).slice(-6);
+const U = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
+const E = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + U + "'");
+const MOBILE = "('7','8','9','10','19','70','80') OR vr.type_regelement IN (SELECT lg_TYPE_REGLEMENT_ID FROM t_type_reglement WHERE str_CATEGORIE = 'MOBILE_MONEY')";
+/* jour d'essai : ventes a credit avec part client en especes et en mobile money, et ventes prises en charge a 100 % */
+const D = process.env.JOUR_1012 || q("SELECT m.mvtdate FROM mvttransaction m WHERE m.typeTransaction = 1 AND m.checked = 1 AND m.montantCredit > 0"
+  + " AND m.lg_EMPLACEMENT_ID = '" + E + "' AND m.mvtdate BETWEEN CURDATE() - INTERVAL 120 DAY AND CURDATE() - INTERVAL 1 DAY GROUP BY m.mvtdate"
+  + " HAVING SUM(m.typeReglementId = '1' AND m.montantCredit < m.montantNet) > 0 AND SUM(m.typeReglementId IN ('7','8','9','10','19') AND m.montantCredit < m.montantNet) > 0"
+  + " AND SUM(m.montantCredit = m.montantNet) > 0 ORDER BY COUNT(DISTINCT m.caisse) DESC, COUNT(*) DESC LIMIT 1");
+const JJ = String(D).split('-').reverse().join('/');
+
+/* ventes retenues par la balance (memes filtres que BalanceServiceImpl) */
+const ventes = " FROM mvttransaction m JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = m.pkey"
+  + " WHERE p.dt_UPDATED >= '" + D + "' AND p.dt_UPDATED < DATE_ADD('" + D + "', INTERVAL 1 DAY) AND p.str_STATUT = 'is_Closed'"
+  + " AND p.lg_TYPE_VENTE_ID <> '5' AND m.lg_EMPLACEMENT_ID = '" + E + "' AND p.imported = 0"
+  + " AND EXISTS (SELECT 1 FROM t_preenregistrement_detail d WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID)";
+const base = () => {
+  const tp = n(q("SELECT IFNULL(SUM(m.montantCredit), 0)" + ventes + " AND m.typeTransaction = 1"));
+  const tpTiers = n(q("SELECT IFNULL(SUM(t.int_PRICE), 0) FROM t_preenregistrement_compte_client_tiers_payent t WHERE t.lg_PREENREGISTREMENT_ID IN (SELECT p.lg_PREENREGISTREMENT_ID"
+    + ventes + " AND m.typeTransaction = 1)"));
+  const r = (cond) => n(q("SELECT IFNULL(SUM(vr.montant_attentu - IFNULL(vr.amount_non_ca, 0)), 0) FROM vente_reglement vr WHERE (" + cond + ") AND vr.vente_id IN (SELECT p.lg_PREENREGISTREMENT_ID" + ventes + ")"));
+  const especes = r("vr.type_regelement = '1'"), cheques = r("vr.type_regelement = '2'"), carte = r("vr.type_regelement = '3'"), mobile = r("vr.type_regelement IN " + MOBILE);
+  const virements = r("vr.type_regelement = '6'");
+  /* ventes a credit dont la part client est payee en especes / en mobile money ce jour-la */
+  const vcEsp = n(q("SELECT COUNT(*)" + ventes + " AND m.typeTransaction = 1 AND m.montantCredit < m.montantNet AND m.typeReglementId = '1'"));
+  const vcMob = n(q("SELECT COUNT(*)" + ventes + " AND m.typeTransaction = 1 AND m.montantCredit < m.montantNet AND m.typeReglementId IN ('7','8','9','10','19')"));
+  const vc100 = n(q("SELECT COUNT(*)" + ventes + " AND m.typeTransaction = 1 AND m.montantCredit = m.montantNet"));
+  return { tp, tpTiers, especes, cheques, carte, mobile, virements, vcEsp, vcMob, vc100 };
+};
+
+async function lireBalance(p, ctx) {
+  await vues.saisir(p, 'balancesalecahs #dtStart', JJ);
+  await vues.saisir(p, 'balancesalecahs #dtEnd', JJ);
+  const rep = p.waitForResponse((r) => /balancesalecash/.test(r.url()) && !/pdf/.test(r.url()) && r.request().method() === 'GET', { timeout: 180000 });
+  const t0 = Date.now();
+  await vues.cliquer(p, 'balancesalecahs #rechercher');
+  const j = await (await rep).json();
+  await p.waitForFunction(() => { const v = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0]; return v && v.getEl() && v.getEl().dom.querySelector('[data-vb="totalCaisse"]'); }, null, { timeout: 60000 }).catch(() => {});
+  const ms = Date.now() - t0;
+  const ecran = await p.evaluate(() => {
+    const v = Ext.ComponentQuery.query('balancesalecahs #ventilationBalance')[0].getEl().dom;
+    const bloc = (titre) => { const c = Array.from(v.querySelectorAll('.vb-col')).find((x) => x.querySelector('.vb-titre') && x.querySelector('.vb-titre').textContent.trim() === titre); return c || v; };
+    const ligne = (re, titre) => { const tr = Array.from(bloc(titre || 'Clients et ventes').querySelectorAll('tr')).find((x) => x.querySelector('.vb-lib') && re.test(x.querySelector('.vb-lib').textContent.trim())); return tr ? Array.from(tr.children).map((c) => c.textContent.trim()) : null; };
+    const k = v.querySelector('[data-vb="totalCaisse"]');
+    const val = k ? k.querySelector('.vb-kpi-val') : null, lib = k ? k.querySelector('.vb-kpi-lib') : null;
+    const r = k ? k.getBoundingClientRect() : null;
+    return { credit: ligne(/^CRÉDIT$/), partClient: ligne(/^Part client des ventes à crédit/), total: ligne(/^TOTAL$/), comptant: ligne(/^COMPTANT$/),
+      ventesCredit: ligne(/^Ventes à crédit$/, 'Caisse'),
+      kpi: val ? val.textContent : null, kpiLib: lib ? lib.textContent : null,
+      grasVal: val ? Number(getComputedStyle(val).fontWeight) : 0, grasLib: lib ? Number(getComputedStyle(lib).fontWeight) : 0,
+      titre: k ? k.getAttribute('title') : null, kpiVisible: !!r && r.width > 0 && r.height > 0,
+      debordeKpi: k ? k.scrollWidth > k.clientWidth + 1 : true };
+  });
+  const popup = ctx.waitForEvent('page', { timeout: 60000 });
+  await vues.cliquer(p, 'balancesalecahs #imprimer');
+  const fen = await popup;
+  const url = fen.url();
+  await fen.close().catch(() => {});
+  /* delai d'impression : une generation du PDF, celle que relit le test */
+  const t1 = Date.now();
+  const b = await p.evaluate(async (u) => { const r = await fetch(u); const a = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i++) { s += String.fromCharCode(a[i]); } return btoa(s); }, url);
+  const msPdf = Date.now() - t1;
+  const f = path.join(os.tmpdir(), MARQUE + '.pdf');
+  fs.writeFileSync(f, Buffer.from(b, 'base64'));
+  const pdf = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' }).replace(/\r/g, '');
+  fs.unlinkSync(f);
+  if (process.env.PDF_1012) { fs.writeFileSync(process.env.PDF_1012, pdf); }
+  return { j, ecran, pdf, ms, msPdf };
+}
+
+(async () => {
+  const b = await ENV_E2E.lancer(chromium);
+  try {
+    ok('Précondition : jour d\'essai passé trouvé (' + D + ')', !!D && !!U);
+    const bs = base();
+    ok('Jeu varié : ventes à crédit avec part client en espèces, en mobile money, et prises en charge à 100 %', bs.vcEsp > 0 && bs.vcMob > 0 && bs.vc100 > 0,
+      JSON.stringify({ especes: bs.vcEsp, mobile: bs.vcMob, cent: bs.vc100 }));
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 600 } });
+    const p = await ctx.newPage();
+    const erreurs = [];
+    p.on('pageerror', (e) => erreurs.push(String(e.message)));
+    await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
+    await vues.ouvrirMenu(p, 'GESTION COURANTE', 'Balance Vente/Caisse2');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('balancesalecahs #balanceGrid').length > 0, null, { timeout: 30000 });
+    const r = await lireBalance(p, ctx);
+    const v = r.j.ventilation, md = r.j.metaData;
+    const vo = (r.j.data || []).find((x) => x.typeVente === 'VO') || {};
+    v.partClientCredit = v.partClientCredit || {};
+    v.totalCaisse = v.totalCaisse || {};
+    const tp = v.credit.montant, pc = v.partClientCredit.montant;
+
+    /* regles (rapportees a la reponse) */
+    ok('Réponse : CRÉDIT = part des organismes (tiers payant de la ligne CRÉDIT), jamais au-delà du net', tp === Math.min(Number(vo.montantTp), Number(vo.montantNet)) && tp <= Number(vo.montantNet) && tp > 0,
+      JSON.stringify({ credit: tp, montantTp: vo.montantTp, net: vo.montantNet }));
+    ok('Réponse : part client = net des ventes à crédit − part des organismes, > 0 (espèces et mobile money)', pc === Number(vo.montantNet) - tp && pc > 0, pc + ' = ' + vo.montantNet + ' − ' + tp);
+    ok('Réponse : chaque montant une fois — comptant + crédit + part client = TOTAL (chiffre d\'affaires)', v.comptant.montant + tp + pc === v.chiffreAffaires,
+      v.comptant.montant + ' + ' + tp + ' + ' + pc + ' / ' + v.chiffreAffaires);
+    ok('Réponse : CAISSE « Ventes à crédit » = CRÉDIT', v.caisse.ventesCredit.montant === tp, v.caisse.ventesCredit.montant + ' / ' + tp);
+    ok('Réponse : total caisse = espèces + mobile + carte + chèques du résumé', v.totalCaisse.montant === Number(md.montantEsp) + Number(md.montantMobilePayment) + Number(md.montantCB) + Number(md.montantCheque),
+      JSON.stringify(v.totalCaisse));
+    ok('Réponse : total caisse sans fonds de caisse, entrées, sorties ni virements (quatre modes seulement)',
+      JSON.stringify(Object.keys(v.totalCaisse).sort()) === JSON.stringify(['carte', 'cheques', 'especes', 'mobile', 'montant']), JSON.stringify(Object.keys(v.totalCaisse)));
+
+    /* base */
+    ok('Rapprochement base : CRÉDIT = somme des parts des organismes des ventes à crédit (mouvements)', tp === bs.tp, tp + ' / ' + bs.tp);
+    // arrondis de la base : au plus 1 F par vente a credit entre le mouvement et les parts enregistrees des tiers payants
+    ok('Rapprochement base : recoupé par les parts des tiers payants enregistrées sur les ventes (arrondi ≤ 1 F par vente)',
+      Math.abs(bs.tpTiers - bs.tp) <= Number(vo.nbreVente || 0), bs.tpTiers + ' / ' + bs.tp + ' (' + vo.nbreVente + ' ventes)');
+    ok('Rapprochement base : total caisse = règlements espèces + mobile + carte + chèques des ventes', v.totalCaisse.montant === bs.especes + bs.mobile + bs.carte + bs.cheques
+      && v.totalCaisse.especes === bs.especes && v.totalCaisse.mobile === bs.mobile && v.totalCaisse.carte === bs.carte && v.totalCaisse.cheques === bs.cheques,
+      JSON.stringify({ reponse: v.totalCaisse, base: bs }));
+
+    /* ecran */
+    const e = r.ecran;
+    ['credit', 'partClient', 'total', 'comptant', 'ventesCredit'].forEach((k) => { e[k] = e[k] || []; });
+    ok('Écran : ligne CRÉDIT, colonne « Montant net » = réponse', e.credit && n(e.credit[3]) === tp, JSON.stringify(e.credit));
+    ok('Écran : ligne « Part client des ventes à crédit (comptant ou différé) » = réponse', e.partClient && n(e.partClient[3]) === pc, JSON.stringify(e.partClient));
+    ok('Écran : COMPTANT + CRÉDIT + part client = TOTAL affiché', e.total && e.comptant && n(e.comptant[3]) + n(e.credit[3]) + n(e.partClient[3]) === n(e.total[3]), JSON.stringify(e.total));
+    ok('Écran : CAISSE « Ventes à crédit » = CRÉDIT', e.ventesCredit && n(e.ventesCredit[2]) === tp, JSON.stringify(e.ventesCredit));
+    ok('Écran : tuile « Total caisse » = réponse', n(e.kpi) === v.totalCaisse.montant && /Total caisse/i.test(e.kpiLib), e.kpiLib + ' ' + e.kpi);
+    ok('Ergonomie : « Total caisse » en gras (libellé et montant), visible et sans débordement à 1 280 × 600', e.grasVal >= 700 && e.grasLib >= 700 && e.kpiVisible && !e.debordeKpi,
+      JSON.stringify({ grasVal: e.grasVal, grasLib: e.grasLib, visible: e.kpiVisible }));
+    ok('Ergonomie : le survol de « Total caisse » détaille les quatre modes', /Esp.ces .* \+ mobile money .* \+ carte bancaire .* \+ ch.ques/.test(e.titre || ''), e.titre);
+
+    /* PDF */
+    const lignes = r.pdf.split('\n');
+    const lp = (re) => (lignes.find((l) => re.test(l)) || '').trim();
+    const pCredit = lp(/^\s*CRÉDIT\s+\d.*%/), pPart = lp(/Part client des ventes à crédit/), pVc = lp(/^\s*Ventes à crédit\s/), pTot = lp(/^\s*TOTAL CAISSE\s+\d/);
+    ok('PDF : ligne CRÉDIT = écran (part des organismes)', pCredit.indexOf(fmt(tp)) >= 0, pCredit + ' / ' + fmt(tp));
+    ok('PDF : ligne « Part client des ventes à crédit » = écran', pPart.indexOf(fmt(pc)) >= 0, pPart + ' / ' + fmt(pc));
+    ok('PDF : CAISSE « Ventes à crédit » = écran', pVc.indexOf(fmt(tp)) >= 0, pVc + ' / ' + fmt(tp));
+    ok('PDF : « TOTAL CAISSE » du résumé = écran', pTot.indexOf(fmt(v.totalCaisse.montant)) >= 0, pTot + ' / ' + fmt(v.totalCaisse.montant));
+    ok('PDF : indicateur « Crédit » de l\'en-tête = part des organismes', r.pdf.indexOf(fmt(tp)) >= 0, fmt(tp));
+
+    ok('Délais : balance affichée et PDF obtenu chacun sous 15 s', r.ms < 15000 && r.msPdf < 15000, r.ms + ' / ' + r.msPdf + ' ms');
+    ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
+  } catch (err) {
+    ok('Déroulé sans exception', false, err.stack);
+  } finally {
+    await b.close().catch(() => {});
+    const ko = res.filter((x) => !x.c).length;
+    console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' — ' + ko + ' en échec' : ' OK'));
+    process.exit(ko ? 1 : 0);
+  }
+})();
