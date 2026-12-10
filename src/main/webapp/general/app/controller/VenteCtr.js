@@ -2767,8 +2767,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                         }
                 );
     },
-    /* Retours du 07/10 : alerte d'interactions entre les articles de la vente (monographies DS Pharmagora). Le
-     * serveur ne repond rien tant que KEY_INTERACTIONS_VENTE vaut 0. Bandeau au-dessus des lignes, jamais bloquant. */
+    /* Retours du 07/10 : alerte d'interactions entre les articles de la vente. Depuis le 08/12, le serveur ne lit que la
+     * table locale t_interaction (jamais un site internet) ; il ne repond rien tant que KEY_INTERACTIONS_VENTE vaut 0.
+     * Bandeau au-dessus des lignes, jamais bloquant ; un couple tire de Mayite porte la mention « à relire ». */
     verifierInteractions: function (venteId) {
         const me = this, view = me.getDoventemanager && me.getDoventemanager();
         me.verifierContreIndications(venteId);
@@ -2808,6 +2809,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 const conseil = a.conseilDispensateur || a.analyse || '';
                 h += '<div class="inter-ligne g' + (a.gravite || 0) + '" data-qtip="' + enc(enc(conseil)) + '">'
                         + '<span class="mono-niveau">' + enc(a.niveau || '') + '</span>'
+                        + (a.aRelire ? '<span class="inter-relire">à relire</span>' : '')
                         + '<b>' + enc(Ext.String.trim(a.nomA || '')) + '</b> + <b>' + enc(Ext.String.trim(a.nomB || '')) + '</b>'
                         + (conseil ? '<span class="inter-conseil"> — ' + enc(conseil) + '</span>' : '') + '</div>';
             });

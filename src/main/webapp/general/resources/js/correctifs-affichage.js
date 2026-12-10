@@ -1009,6 +1009,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'ticketsmonnaie',
     // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
     'contreindications',
+    // interactions en local (08/12/2026) : menu « Interactions » (SERVICE CLIENT, couples lus a la vente)
+    'interactionsmedicaments',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit
     'kitsmanager',
     // menu « Historique ordonnancier » (SERVICE CLIENT, retour du 05/11)
@@ -1083,6 +1085,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'ticketsmonnaie',
     // demande du 05/12/2026 : menu « Contre-indications » (SERVICE CLIENT, regles dossier client x produits)
     'contreindications',
+    // interactions en local (08/12/2026) : menu « Interactions » (SERVICE CLIENT, couples lus a la vente)
+    'interactionsmedicaments',
     // menu « Synchronisations des terminaux » (MENU PHARMACIEN, 05/12/2026)
     'synchroterminaux',
     // vente par kit (05/12/2026) : menu « Kits » (GESTION DU STOCK), kits et etat des ventes par kit

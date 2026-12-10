@@ -297,6 +297,22 @@ public final class MiseAJourDci {
         return s == null ? "" : sansAccent(s.replace(" ", "")).toUpperCase(Locale.ROOT);
     }
 
+    /**
+     * Lignes de l'apercu « Propositions Mayité » (onglet Gestion DCI) : une ligne par article propose, reconnu par son
+     * CIP. propositions : {CIP, libelle, nom de la DCI proposee}. Le calcul ignore une ligne sans code DCI : chaque DCI
+     * proposee recoit un code stable tire de son nom (« MAYITE- » + 16 caracteres du MD5) ; une DCI de la base de meme
+     * nom est reprise par son nom, sinon la DCI est creee avec ce code.
+     */
+    public static List<Ligne> lignesPropositions(List<String[]> propositions) {
+        List<Ligne> r = new ArrayList<>();
+        for (String[] p : propositions) {
+            String nom = p[2] == null ? "" : p[2].trim();
+            String code = nom.isEmpty() ? "" : "MAYITE-" + md5(nomDci(nom)).substring(0, 16).toUpperCase(Locale.ROOT);
+            r.add(new Ligne(r.size() + 1, "", p[0], p[1], code, nom));
+        }
+        return r;
+    }
+
     static String md5(String s) {
         try {
             byte[] h = MessageDigest.getInstance("MD5").digest(s.getBytes(StandardCharsets.UTF_8));
