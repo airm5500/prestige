@@ -102,6 +102,9 @@ console.log('Essai : ' + POSTES + ' postes + ' + LOURDS + ' etat(s) lourd(s), ' 
 const r = spawnSync(process.execPath, [path.join(__dirname, '../perf/charge-officine.js')], { env, encoding: 'utf8', timeout: (DUREE + 900) * 1000, maxBuffer: 64 * 1024 * 1024 });
 /* synthese seulement (lignes === et gestes), adresses sans parametres (point 8) */
 process.stdout.write(R.sansParametres((r.stdout || '').split('\n').filter((l) => /^(===|   [^l! ])/.test(l)).join('\n')) + '\n');
+/* postes figes au-dela du delai (essai du 10/12 a 32 fils : tue a 1 261 s, sans synthese) : dernieres lignes de leur
+   sortie, pour savoir ou ils en etaient */
+if (r.error) { process.stdout.write('Derniere sortie des postes avant l\'arret :\n' + R.sansParametres((r.stdout || '').split('\n').slice(-15).join('\n')) + '\n'); }
 if (r.status !== 0 && r.stderr) { process.stdout.write(R.sansParametres(r.stderr.split('\n').slice(-12).join('\n')) + '\n'); }
 
 let s = null;

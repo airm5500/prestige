@@ -199,6 +199,10 @@ const MODULES = [
       + ' erreurs du pool de connexions, interblocages MariaDB, erreurs serveur sous charge. Joue seulement sur domain2 ou une copie _perf.',
     [t('validateur/test-charge-regles.js', 'unite', ['coherence']),
       t('validateur/test-charge-postes.js', 'ecran', ['delai', 'rude'])]),
+  /* demande du 10/12 : un poste reste quelques minutes sans activite, la recherche qui suit est lente */
+  M('reveil-poste', 'Transverse', 'Lenteur au reveil d\'un poste (recherche apres 2, 3 et 10 minutes sans activite)',
+    'Premiere recherche lente apres une pause au comptoir : connexion rouverte par le poste, pool de la base rouvert, session expiree.',
+    [t('validateur/test-lenteur-reveil.js', 'ecran', ['delai', 'ergonomie'], false)]),
   M('delais', 'Transverse', 'Delais d\'affichage (connexion, deconnexion, menus, recherches courte et longue)',
     'Attente trop longue au comptoir : connexion, ouverture d\'un menu, recherche sur une longue periode.',
     [t('validateur/test-delais-affichage.js', 'ecran', ['delai'], false),
