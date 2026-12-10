@@ -59,12 +59,18 @@ async function connecterEtOuvrirVente() {
 async function nouvelleVente(p, choixSortie) {
   await ouvrirEcran(p, 'cloturerventemanager');
   /* retours du 25/11 (point 1.1) : quitter une vente qui a des produits ouvre la fenetre « Quitter la vente en cours ? »
-     (voulue). Le test y repond comme la caissiere : « Abandonner la vente » par defaut, ou le choix demande. */
+     (voulue). Le test y repond comme la caissiere : « Abandonner la vente » par defaut, ou le choix demande.
+     choixSortie : absent = la fenetre est toleree (abandon) ; 'abandonner' ou 'attente' = la fenetre est EXIGEE ;
+     'aucune' = la fenetre est INTERDITE (apres une cloture, la liste doit s'ouvrir directement). */
   const sortie = await p.waitForFunction(() => {
     if (Ext.ComponentQuery.query('cloturerventemanager #addBtn').some((x) => x.isVisible(true))) { return 'liste'; }
     return Array.from(document.querySelectorAll('div, dialog')).some((d) => d.getBoundingClientRect().height > 0
       && /^\s*×?\s*Quitter la vente en cours \?/.test(d.textContent || '')) ? 'fenetre' : false;
   }, null, { timeout: 60000 }).then((h) => h.jsonValue());
+  if (choixSortie === 'aucune' && sortie === 'fenetre') { throw new Error('nouvelleVente : fenêtre « Quitter la vente en cours ? » inattendue'); }
+  if ((choixSortie === 'abandonner' || choixSortie === 'attente') && sortie !== 'fenetre') {
+    throw new Error('nouvelleVente : fenêtre « Quitter la vente en cours ? » attendue, la liste s’est ouverte directement');
+  }
   if (sortie === 'fenetre') {
     await p.getByText(choixSortie === 'attente' ? 'Mettre en attente et quitter' : 'Abandonner la vente', { exact: true }).click();
   }

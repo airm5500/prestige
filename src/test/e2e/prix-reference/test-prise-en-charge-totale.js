@@ -74,6 +74,7 @@ const tri = (a) => a.slice().sort().join(';');
     const cA = cl.clientId + '-L0', cB = cl.clientId + '-L1';
 
     /* ---------- 0. parametre a 0 : aucune question ---------- */
+    const stockAvant0 = A.stock(P1);
     const v0 = await ouvrirVente('P0', false);
     const r0 = await C.saisirEtEnregistrer(p, CIP1, TB, 'taux', 100);
     const m0 = await message(p);
@@ -85,15 +86,18 @@ const tri = (a) => a.slice().sort().join(';');
 
     /* ---------- 1. parametre a 1 : question, Echap, Entree, refus, cloture ---------- */
     exec("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = '" + CLE + "'");
-    /* la vente 0 a des produits : « Quitter la vente en cours ? » (voulue depuis le 25/11), « Abandonner la vente » */
-    const stockAvant0 = A.stock(P1);
-    await C.nouvelleVente(p);
-    const reste0 = q("SELECT CONCAT((SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "' AND str_STATUT <> 'is_Closed'), '/',"
+    /* la vente 0 a des produits : « Quitter la vente en cours ? » (voulue depuis le 25/11) est EXIGEE, « Abandonner la vente » */
+    const rep0 = p.waitForResponse((r) => r.request().method() === 'POST' && /ventestats\/remove\//.test(r.url()), { timeout: 60000 });
+    rep0.catch(() => {});
+    await C.nouvelleVente(p, 'abandonner');
+    const rem0 = await rep0.then(async (r) => { const c = await r.json().catch(() => ({})); c.http = r.status(); return c; }, () => ({ http: 0 }));
+    const reste0 = q("SELECT CONCAT((SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "'), '/',"
       + " (SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "'), '/',"
-      + " (SELECT COUNT(*) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "' AND int_PRICE <> 0), '/',"
+      + " (SELECT COUNT(*) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "'), '/',"
       + " (SELECT COUNT(*) FROM mvttransaction WHERE pkey = '" + v0 + "'))");
-    ok('Vente 0 abandonnée par la fenêtre de sortie : ni ligne, ni part d’organisme, ni mouvement ; stock inchangé ; liste des ventes affichée',
-      /^[01]\/0\/0\/0$/.test(reste0) && A.stock(P1) === stockAvant0, reste0 + ' ; stock ' + stockAvant0 + ' -> ' + A.stock(P1));
+    ok('Vente 0 abandonnée par la fenêtre de sortie : suppression acceptée, ni vente, ni ligne, ni compte d’organisme, ni mouvement ; stock d’avant la saisie',
+      rem0.http === 200 && rem0.success !== false && reste0 === '0/0/0/0' && A.stock(P1) === stockAvant0,
+      JSON.stringify(rem0).slice(0, 120) + ' ; ' + reste0 + ' ; stock ' + stockAvant0 + ' -> ' + A.stock(P1));
     const v1 = await ouvrirVente('P1', true);
     const avant = { stock: [A.stock(P1), A.stock(P2)], journal: journal([P1.id, P2.id]), fiche: C.references(P1.id) + ' | ' + C.references(P2.id) };
     await taperCent(CIP1, TB);
@@ -147,7 +151,7 @@ const tri = (a) => a.slice().sort().join(';');
       && (t.net === rail.net.valeur || (t.net === null && rail.net.valeur === 0 && C.chiffres(t.paires['Part du client']) === 0)), JSON.stringify(t.paires));
 
     /* ---------- 2. une ligne : prix de reference, marque retiree puis reposee, recapitulatif sans A ---------- */
-    await C.nouvelleVente(p);
+    await C.nouvelleVente(p, 'aucune'); /* vente 1 close : la liste s'ouvre sans la fenetre de sortie */
     const v2 = await ouvrirVente('P2', false);
     await taperCent(CIP1, TB);
     await confirmer();
