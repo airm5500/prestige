@@ -1,0 +1,171 @@
+package rest.service.impl.serveur;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Random;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Sonde des gels (10/12) : ce que le serveur ecrit dans logs/sonde-gels-*.log. Coherence sur 5 000 resumes tires au
+ * hasard (graine fixe) : les nombres sont gardes (bornes, jamais negatifs), tranches = total quand le navigateur est
+ * coherent, et rien de saisi (touche, nom, parametre d'appel, champ inconnu) ne passe, meme injecte dans chaque champ
+ * texte.
+ */
+class SondeGelsJournalTest {
+
+    private static final String[] SAISIES = { "DUPONT Marie", "a", "Espace", "0707070707", "ordonnance 12/3",
+            "<script>", "x\"y", "nom=KOUASSI", "é", "1 250", "KOUASSI", "Marie-Claire", "Jean-Paul-Marc" };
+    private static final String[] CHAMPS = { "montantRecu-inputEl", "textfield-1234-inputEl", "produit-inputEl",
+            "gridview-1045", "button-1102-btnEl", "" };
+    private static final String[] ECRANS = { "doventemanager", "listeBonLivraison", "fichearticle", "" };
+
+    private static JSONObject resume(Random r, boolean injecter) {
+        String[] tr = { "moins100", "de100a300", "de300a1000", "plus1000" };
+        JSONObject t = new JSONObject();
+        long total = 0, pire = 0;
+        for (String c : tr) {
+            int n = r.nextInt(r.nextBoolean() ? 1 : 50);
+            t.put(c, n);
+            total += n;
+        }
+        pire = total == 0 ? 0 : r.nextInt(5000);
+        t.put("total", total).put("pireMs", pire);
+        JSONObject o = new JSONObject().put("sequence", r.nextInt(1000)).put("periodeMs", 60000)
+                .put("ecran", ECRANS[r.nextInt(ECRANS.length)]).put("touches", t);
+        JSONObject pe = new JSONObject();
+        pe.put(ECRANS[r.nextInt(3)], new JSONObject().put("touches", total).put("lentes", r.nextInt(5))
+                .put("plus1000", 0).put("pireMs", pire));
+        o.put("parEcran", pe);
+        JSONArray lentes = new JSONArray();
+        for (int i = r.nextInt(5); i > 0; i--) {
+            JSONObject l = new JSONObject().put("heure", "10:0" + r.nextInt(10) + ":1" + r.nextInt(10))
+                    .put("delaiMs", 300 + r.nextInt(4000)).put("champ", CHAMPS[r.nextInt(CHAMPS.length)])
+                    .put("ecran", ECRANS[r.nextInt(ECRANS.length)]);
+            if (injecter) {
+                l.put("touche", SAISIES[r.nextInt(SAISIES.length)]).put("champ", SAISIES[r.nextInt(SAISIES.length)]);
+            }
+            lentes.put(l);
+        }
+        o.put("lentes", lentes);
+        JSONArray gels = new JSONArray();
+        for (int i = r.nextInt(3); i > 0; i--) {
+            JSONArray av = new JSONArray()
+                    .put(new JSONObject().put("m", "get").put("ms", r.nextInt(3000)).put("statut", 200).put("u",
+                            injecter ? "/prestige/api/v1/client/search?nom=" + SAISIES[r.nextInt(SAISIES.length)]
+                                    : "/prestige/api/v1/vente/" + (100000 + r.nextInt(900000)) + "/lignes"));
+            gels.put(new JSONObject().put("heure", "11:22:33").put("dureeMs", 1000 + r.nextInt(5000))
+                    .put("ecran", "doventemanager")
+                    .put("champActif", injecter ? SAISIES[r.nextInt(SAISIES.length)] : "montantRecu-inputEl")
+                    .put("noeudsDom", 12000).put("appelsAvant", av).put("appelsEnCours", new JSONArray())
+                    .put("texte", injecter ? SAISIES[r.nextInt(SAISIES.length)] : "x"));
+        }
+        o.put("gels", gels);
+        if (injecter) {
+            o.put("touche", "DUPONT Marie").put("toutesLesTouches", new JSONArray().put("DUPONT Marie"));
+        }
+        return o;
+    }
+
+    @Test
+    void coherenceSurMilleResumesTiresAuHasard() {
+        Random r = new Random(20261210L);
+        for (int i = 0; i < 5000; i++) {
+            boolean injecter = i % 2 == 1;
+            JSONObject recu = resume(r, injecter);
+            JSONObject l = SondeGelsJournal.nettoyer(recu, "2026-12-10T10:00:00", "POSTE1", "caisse1", "Firefox 128");
+            JSONObject t = l.getJSONObject("touches");
+            long somme = t.getLong("moins100") + t.getLong("de100a300") + t.getLong("de300a1000")
+                    + t.getLong("plus1000");
+            assertEquals(recu.getJSONObject("touches").getLong("total"), t.getLong("total"));
+            assertEquals(t.getLong("total"), somme, "tranches = total");
+            assertEquals(recu.getJSONObject("touches").getLong("pireMs"), t.getLong("pireMs"));
+            assertEquals(recu.getJSONArray("lentes").length(), l.getJSONArray("lentes").length());
+            assertEquals(recu.getJSONArray("gels").length(), l.getJSONArray("gels").length());
+            for (int k = 0; k < l.getJSONArray("lentes").length(); k++) {
+                JSONObject a = recu.getJSONArray("lentes").getJSONObject(k),
+                        b = l.getJSONArray("lentes").getJSONObject(k);
+                assertEquals(a.getLong("delaiMs"), b.getLong("delaiMs"));
+                assertEquals(a.getString("heure"), b.getString("heure"));
+                assertEquals(a.getString("ecran"), b.getString("ecran"));
+                assertFalse(b.has("touche"));
+                if (!injecter) {
+                    assertEquals(a.getString("champ"), b.getString("champ"), "identifiant de champ garde");
+                }
+            }
+            String ligne = l.toString();
+            for (String s : SAISIES) {
+                if (!s.equals("a")) {
+                    assertFalse(ligne.contains(s), "saisie passee au journal : " + s + " dans " + ligne);
+                }
+            }
+            assertFalse(ligne.contains("?"), "parametre d'appel passe au journal : " + ligne);
+            assertFalse(
+                    ligne.contains("toutesLesTouches") || ligne.contains("\"touche\"") || ligne.contains("\"texte\""),
+                    ligne);
+            assertFalse(ligne.matches(".*\\d{6}.*/lignes.*"), "identifiant de vente garde : " + ligne);
+        }
+    }
+
+    @Test
+    void valeursHorsBornesOuNegativesRamenees() {
+        JSONObject recu = new JSONObject().put("touches", new JSONObject().put("total", -5).put("pireMs", 9e12))
+                .put("lentes", new JSONArray().put(new JSONObject().put("delaiMs", -1).put("heure", "demain")))
+                .put("parEcran", new JSONObject().put("DUPONT Marie", new JSONObject().put("touches", 3)));
+        JSONObject l = SondeGelsJournal.nettoyer(recu, "d", "p", "u", "n");
+        assertEquals(0, l.getJSONObject("touches").getLong("total"));
+        assertEquals(SondeGelsJournal.MAX_MS, l.getJSONObject("touches").getLong("pireMs"));
+        assertEquals(0, l.getJSONArray("lentes").getJSONObject(0).getLong("delaiMs"));
+        assertEquals("", l.getJSONArray("lentes").getJSONObject(0).getString("heure"));
+        assertEquals(0, l.getJSONObject("parEcran").length(), "ecran qui n'est pas un identifiant ecarte");
+        assertEquals(0, SondeGelsJournal.nettoyer(null, "d", "p", "u", "n").getJSONObject("touches").getLong("total"));
+    }
+
+    @Test
+    void navigateurFamilleEtVersionSeulement() {
+        assertEquals("Firefox 128", SondeGelsJournal
+                .navigateur("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"));
+        assertEquals("Edge 120", SondeGelsJournal
+                .navigateur("Mozilla/5.0 AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36 Edg/120.0.2210.91"));
+        assertEquals("Chrome 120",
+                SondeGelsJournal.navigateur("Mozilla/5.0 AppleWebKit/537.36 (KHTML) Chrome/120.0.0.0 Safari/537.36"));
+        assertEquals("", SondeGelsJournal.navigateur(null));
+    }
+
+    @Test
+    void fichierDuJourPlafonneEtLigneDePlafondUneSeuleFois(@TempDir Path d) throws Exception {
+        LocalDate j = LocalDate.of(2026, 12, 10);
+        String ligne = "{\"x\":\"" + "a".repeat(80) + "\"}";
+        int ecrites = 0;
+        for (int i = 0; i < 30; i++) {
+            ecrites += SondeGelsJournal.ecrire(d, j, ligne, 1000) ? 1 : 0;
+        }
+        List<String> l = Files.readAllLines(SondeGelsJournal.fichier(d, j), StandardCharsets.UTF_8);
+        assertEquals(ecrites + 1, l.size());
+        assertEquals("{\"plafond\":1000}", l.get(l.size() - 1));
+        assertEquals(1, l.stream().filter(s -> s.contains("plafond")).count());
+        assertTrue(Files.size(SondeGelsJournal.fichier(d, j)) <= 1000 + 20);
+        assertTrue(SondeGelsJournal.ecrire(d, j.plusDays(1), ligne, 1000), "nouveau jour, nouveau fichier");
+    }
+
+    @Test
+    void purgeAuDelaDeTrenteJoursSeulement(@TempDir Path d) throws Exception {
+        LocalDate j = LocalDate.of(2026, 12, 10);
+        Files.write(SondeGelsJournal.fichier(d, j.minusDays(31)), new byte[] { 1 });
+        Files.write(SondeGelsJournal.fichier(d, j.minusDays(30)), new byte[] { 1 });
+        Files.write(d.resolve("server.log"), new byte[] { 1 });
+        assertEquals(1, SondeGelsJournal.purger(d, j));
+        assertFalse(Files.exists(SondeGelsJournal.fichier(d, j.minusDays(31))));
+        assertTrue(Files.exists(SondeGelsJournal.fichier(d, j.minusDays(30))));
+        assertTrue(Files.exists(d.resolve("server.log")));
+    }
+}

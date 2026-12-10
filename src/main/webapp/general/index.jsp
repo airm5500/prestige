@@ -98,6 +98,8 @@
              message (on lisait "Avoir deja" au lieu de "Avoir deja certifie"). A charger
              apres ext-all.js. -->
         <script src="resources/js/correctifs-affichage.js?v=<%= JetonDeploiement.JETON %>"></script>
+        <!-- Sonde des gels de page (10/12) : n'installe rien tant que SONDE_GELS_ACTIF ne vaut pas 1 -->
+        <script src="resources/js/sonde-gels.js?v=<%= JetonDeploiement.JETON %>"></script>
         <!-- Metro (choix du 25/10) : monte dans Prestige par mainmenumanager, sans iframe -->
         <link rel="stylesheet" type="text/css" href="metro/metro.css?v=<%= JetonDeploiement.JETON %>" />
         <script src="metro/metro-icones.js?v=<%= JetonDeploiement.JETON %>"></script>
