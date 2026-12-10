@@ -1731,6 +1731,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.toRecalculate = true;
         me.netAmountToPay = null;
         const attente = me.attenteEcran([me.getVnogrid()]);
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -1739,6 +1740,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.kitEnCours = false;
                 attente.hide();
                 const r = Ext.JSON.decode(response.responseText, true) || {};
+                if (r.success && me.reponsePerimee(envoi)) {
+                    return; // support du 08/12 : ecran quitte avant la reponse, le kit est enregistre
+                }
                 if (r.success) {
                     me.current = Ext.apply(me.getCurrent() || {}, r.data);
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
@@ -2733,8 +2737,34 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         me.refresh();
     },
+    /* Support d'appaul du 08/12 : une reponse du serveur (modification ou ajout de ligne) peut arriver apres la sortie de
+       l'ecran (clic sur « Accueil » la meme seconde) ; il n'y a plus de grille ni de champ a rafraichir. */
+    venteFermee: function () {
+        const v = Ext.ComponentQuery.query('doventemanager')[0];
+        return !v || v.isDestroyed || v.destroyed;
+    },
+    /* Retour de Codex (08/12) : l'ecran et la vente au depart d'un envoi. Une reponse arrivee apres la sortie de l'ecran,
+       ou apres l'ouverture d'une autre vente, ne touche plus ni a l'ecran ni a la vente courante : sinon elle remettait
+       l'ancienne vente (mise en attente) en vente courante, et l'article suivant partait dans cette vente. */
+    envoiVente: function () {
+        const vente = this.getCurrent();
+        return {vue: Ext.ComponentQuery.query('doventemanager')[0] || null, venteId: vente ? vente.lgPREENREGISTREMENTID : null};
+    },
+    reponsePerimee: function (envoi) {
+        const me = this;
+        if (me.venteFermee() || !envoi || Ext.ComponentQuery.query('doventemanager')[0] !== envoi.vue) {
+            return true;
+        }
+        const vente = me.getCurrent(), id = vente ? vente.lgPREENREGISTREMENTID : null;
+        /* 2e retour de Codex : vente mise en attente (ou cloturee) dans la meme vue, il n'y a plus de vente courante ;
+           la reponse de l'ancienne vente ne doit pas la remettre a l'ecran */
+        return !!(envoi.venteId && id !== envoi.venteId);
+    },
     refresh: function () {
         const me = this;
+        if (me.venteFermee()) {
+            return;
+        }
         let vente = me.getCurrent();
         let venteId = null;
         if (vente) {
@@ -3095,6 +3125,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
@@ -3103,6 +3134,16 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
+                if (result && result.success && me.reponsePerimee(envoi)) {
+                    /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
+                    if (creation) {
+                        me.finCreationVente(false);
+                    }
+                    if (ajoutSeul) {
+                        me.finAjout();
+                    }
+                    return;
+                }
                 if (result.success) {
                     me.updateStockField(0);
                     me.getVnoemplacementField().setValue('');
@@ -3294,6 +3335,9 @@ Ext.define('testextjs.controller.VenteCtr', {
      */
     autoComputeNetAfterChange: function () {
         const me = this;
+        if (me.venteFermee()) {
+            return;
+        }
         const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
         if (typeVente === '1') {
             me.autoComputeNetVno();
@@ -3541,6 +3585,9 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     closeVenteVno: function (param, montantRemis, typeVenteCombo) {
         const me = this;
+        if (me.venteDejaEncaissee(param.venteId)) {
+            return;
+        }
         if (me.bloqueParContreIndication()) {
             return;
         }
@@ -3585,13 +3632,14 @@ Ext.define('testextjs.controller.VenteCtr', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             url: '../api/v1/vente/cloturer/vno',
-            params: Ext.JSON.encode(param),
+            params: Ext.JSON.encode(me.corpsCloture(param)),
             timeout: me.delaiCloture,
             success: function (response, options) {
                 me.rendreVerrouCloture();
                 const result = Ext.JSON.decode(response.responseText, true);
                 progress.hide();
                 if (result.success) {
+                    me.noterVenteEncaissee(param.venteId);
                     apresSucces();
                     me.afficherDernierTicketMonnaie(result.ticketMonnaie);
                 } else {
@@ -3757,6 +3805,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.retraitEnCours = false;
             attente.hide();
         }};
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -3766,6 +3815,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (!result || !result.success) {
                     delete me.lignesRetirees[idLigne];
+                }
+                if (result && result.success && me.reponsePerimee(envoi)) {
+                    return; // retour de Codex (08/12) : ecran quitte ou autre vente ouverte, le retrait est enregistre
                 }
                 if (result.success) {
                     me.netAmountToPay = result.data;
@@ -5444,6 +5496,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         } else {
             me.toRecalculate = true;
             const progress = me.attenteEcran([me.getVnogrid()]);
+            const envoi = me.envoiVente();
             Ext.Ajax.request({
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
@@ -5452,6 +5505,9 @@ Ext.define('testextjs.controller.VenteCtr', {
                 success: function (response, options) {
                     progress.hide();
                     let result = Ext.JSON.decode(response.responseText, true);
+                    if (result && result.success && me.reponsePerimee(envoi)) {
+                        return; // support du 08/12 : ecran quitte avant la reponse, la modification est enregistree
+                    }
                     if (result.success) {
                         e.record.commit();
                         me.current = result.data;
@@ -8463,6 +8519,37 @@ Ext.define('testextjs.controller.VenteCtr', {
      * (30 secondes) abandonnait cote poste une cloture que le serveur menait pourtant a son terme. */
     delaiCloture: 180000,
 
+    /*
+     * Trace de l'envoi de cloture (support du 09/12, moaye) : identifiant tire a chaque envoi, numero d'envoi pour la
+     * vente, et ce qui l'a declenche (evenement du navigateur, chaine d'appels de l'ecran). Le serveur compare deux
+     * envois d'une meme vente : meme identifiant = requete renvoyee par le navigateur, sinon second envoi de l'ecran.
+     * Rien de nominatif. Le corps de cloture est copie : param (ticket, reprise) reste tel quel.
+     */
+    corpsCloture: function (param) {
+        const me = this;
+        const venteId = param && param.venteId;
+        me.envoisCloture = me.envoisCloture || {};
+        me.envoisCloture[venteId] = (me.envoisCloture[venteId] || 0) + 1;
+        const evt = window.event;
+        let pile = '';
+        try {
+            pile = String(new Error().stack || '').split('\n').slice(2, 12).map(function (l) {
+                const m = /^\s*at\s+([\w$.<>]+)\s/.exec(l);
+                return m ? m[1].replace(/^(constructor|Object|Ext\.[\w.]+)\./, '') : null;
+            }).filter(function (n) {
+                return n;
+            }).join(' < ');
+        } catch (e) {
+            pile = '';
+        }
+        return Ext.apply(Ext.apply({}, param), {
+            essaiCloture: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10),
+            envoiCloture: me.envoisCloture[venteId],
+            declencheurCloture: (evt && evt.type ? evt.type + (evt.key ? ':' + evt.key : '') : 'sans evenement')
+                    + (pile ? ' ; ' + pile : '')
+        });
+    },
+
     prendreVerrouCloture: function () {
         const me = this;
         if (me.clotureEnCours) {
@@ -8474,6 +8561,22 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     rendreVerrouCloture: function () {
         this.clotureEnCours = false;
+    },
+
+    /* Support plaque et moaye du 09/12 : la vente encaissee reste a l'ecran le temps de la question « Imprimer le
+     * ticket ? », alors que le verrou de cloture est deja rendu. Sans fenetre d'attente modale (VENTE_EFFET_CHARGEMENT
+     * mieux ou simple), le curseur est encore dans « Montant recu » : un Entree de trop (touche tenue, Entree de la
+     * douchette) revalidait la vente et une seconde demande de cloture partait. La vente encaissee est notee : toute
+     * nouvelle validation de CETTE vente est ignoree jusqu'a la remise a zero de l'ecran (une autre vente a un autre
+     * identifiant, elle n'est jamais bloquee). */
+    noterVenteEncaissee: function (venteId) {
+        this.venteEncaissee = venteId || null;
+    },
+
+    venteDejaEncaissee: function (venteId) {
+        const courante = this.getCurrent();
+        const id = venteId || (courante ? courante.lgPREENREGISTREMENTID : null);
+        return !!id && id === this.venteEncaissee;
     },
 
     /* Un abandon cote poste porte le statut 0 : ne pas le presenter comme une erreur du serveur, et dire quoi faire
@@ -8595,6 +8698,14 @@ Ext.define('testextjs.controller.VenteCtr', {
         return !!(ecran && !ecran.isDestroyed && ecran.rendered);
     },
 
+    /* Retour de Codex du 10/12 : l'ecran peut etre ouvert sur une AUTRE vente (ecran quitte puis vente suivante
+     * commencee pendant l'attente). Enchainer sur la vente envoyee - question d'impression, remise a zero, reprise -
+     * agirait alors sur la vente affichee. On ne poursuit que si c'est bien la vente envoyee qui est a l'ecran. */
+    venteEnvoyeeAffichee: function (venteId) {
+        const courante = this.getCurrent();
+        return this.ecranDeVenteVivant() && !!courante && courante.lgPREENREGISTREMENTID === venteId;
+    },
+
     /**
      * Ce que fait l'ecran quand la reponse d'une cloture n'est pas revenue.
      *
@@ -8612,11 +8723,13 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.verifierSiVenteCloturee(venteId, me.essaisVerificationCloture, function (issue) {
             attente.hide();
             me.signalerReponsePerdue(chemin, venteId, issue);
-            const ecranLa = me.ecranDeVenteVivant();
+            const ecranLa = me.venteEnvoyeeAffichee(venteId);
             if (issue === 'cloturee') {
+                me.noterVenteEncaissee(venteId);
                 if (!ecranLa) {
-                    // L'ecran a ete quitte entre-temps : on ne le reinitialise pas, on informe simplement.
-                    Ext.Msg.alert('Vente enregistrée', 'La vente a bien été enregistrée.');
+                    // L'ecran a ete quitte entre-temps, ou montre une autre vente : on ne le reinitialise pas, on
+                    // informe simplement.
+                    Ext.Msg.alert('Vente enregistrée', 'La vente précédente a bien été enregistrée.');
                     return;
                 }
                 // La vente EST passee : on enchaine comme apres une cloture ordinaire.
@@ -8627,7 +8740,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (!ecranLa) {
                     // Sans l'ecran, il n'y a plus de vente a reprendre : proposer de reessayer n'aurait pas de sens.
                     Ext.Msg.alert('Vente non enregistrée',
-                            'La vente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.');
+                            'La vente précédente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.');
                     return;
                 }
                 Ext.MessageBox.show({
@@ -8639,7 +8752,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     icon: Ext.MessageBox.QUESTION,
                     fn: function (bouton) {
                         // Le temps de repondre, l'ecran a pu etre quitte : on le verifie de nouveau, pas avant.
-                        if (!me.ecranDeVenteVivant()) {
+                        if (!me.venteEnvoyeeAffichee(venteId)) {
                             return;
                         }
                         if (bouton === 'yes') {
@@ -8677,6 +8790,10 @@ Ext.define('testextjs.controller.VenteCtr', {
     doCloture: function () {
         const me = this;
         if (me.sansVenteOuverte()) {
+            return;
+        }
+        /* vente deja encaissee, encore a l'ecran le temps de la question d'impression : rien a revalider */
+        if (me.venteDejaEncaissee()) {
             return;
         }
 
@@ -8977,6 +9094,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (remisTicket !== null) {
                 montantRemis = remisTicket;
             }
+            if (me.venteDejaEncaissee(venteId)) {
+                return;
+            }
             if (me.bloqueParContreIndication()) {
                 return;
             }
@@ -9021,13 +9141,14 @@ Ext.define('testextjs.controller.VenteCtr', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 url: url,
-                params: Ext.JSON.encode(param),
+                params: Ext.JSON.encode(me.corpsCloture(param)),
                 timeout: me.delaiCloture,
                 success: function (response, options) {
                     me.rendreVerrouCloture();
                     let result = Ext.JSON.decode(response.responseText, true);
                     progress.hide();
                     if (result.success) {
+                        me.noterVenteEncaissee(venteId);
                         if (result.venteLiee) {
                             // cas 1 du 03/11 : deux ventes nées de la même saisie ; bandeau, jamais de fenêtre
                             me.toastVente('Vente terminée et scindée : ' + result.refVente + ' (assurance, part client '
@@ -9368,6 +9489,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
@@ -9376,6 +9498,16 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
+                if (result && result.success && me.reponsePerimee(envoi)) {
+                    /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
+                    if (creation) {
+                        me.finCreationVente(false);
+                    }
+                    if (ajoutSeul) {
+                        me.finAjout();
+                    }
+                    return;
+                }
                 if (result.success) {
                     me.updateStockField(0);
                     me.getVnoemplacementField().setValue('');

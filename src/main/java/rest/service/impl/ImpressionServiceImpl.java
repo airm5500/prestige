@@ -560,6 +560,9 @@ public class ImpressionServiceImpl implements Printable {
             articlesPage = new ArrayList<>(articlesTicket.subList(Math.min(curseurArticles, fin), fin));
             curseurArticles = fin;
         }
+        if (nbPagesTicket > 0) {
+            pageTicketEnCours++;
+        }
         documentEnCours = null;
         this.codeBar = codeBar;
         this.infoSellers = infoSellers;
@@ -603,6 +606,24 @@ public class ImpressionServiceImpl implements Printable {
         this.modeleTicket = ticket;
         this.papierMm = papierMm;
         this.reglagesTicket = reglages;
+    }
+
+    /*
+     * support du 09/12 : ticket decoupe en plusieurs (40 lignes par ticket) : « Page 1/3 », « Page 2/3 »... sous le
+     * titre de chaque ticket. Rien sur un ticket seul.
+     */
+    private int nbPagesTicket = 0;
+    private int pageTicketEnCours = 0;
+
+    /** Annonce un ticket decoupe en {@code nbPages} tickets ; chaque buildTicket suivant en prend le numero suivant. */
+    public void numeroterPages(int nbPages) {
+        this.nbPagesTicket = nbPages;
+        this.pageTicketEnCours = 0;
+    }
+
+    /** « 2/3 » pour le ticket en cours d'un ticket decoupe ; vide sinon. */
+    public String pageTicket() {
+        return nbPagesTicket > 1 && pageTicketEnCours > 0 ? pageTicketEnCours + "/" + nbPagesTicket : "";
     }
 
     public void setArticlesTicket(List<ConversionTicket.Article> articles) {
@@ -654,6 +675,7 @@ public class ImpressionServiceImpl implements Printable {
             s.commentaire2 = nonNul(o.getStrCOMMENTAIRE2());
         }
         s.titre = nonNul(this.getTitle());
+        s.page = pageTicket();
         s.operation = this.getOperation();
         s.imageCode = this.isShowCodeBar() ? nonNul(this.getCodeBar()) : "";
         s.referencePied = referencePied;
@@ -713,13 +735,27 @@ public class ImpressionServiceImpl implements Printable {
             echelle = (droite - x) / largeur;
         }
         double page = pageFormat.getImageableHeight() / echelle;
-        if (page <= 0 || pageIndex * page > hauteur) {
+        /*
+         * support du 09/12 (moaye) : la zone commence au-dessus du papier (-70 points, marge haute de l'ancien ticket)
+         * ; ce qui y est dessine ne sort pas. Chaque page commence en haut du papier, au point du ticket ou la
+         * precedente s'est arretee (la premiere au point 70, avant DEPART_NOUVEAU). Avant : une bande de 70 points
+         * (trois ou quatre articles) manquait en haut de chaque page a partir de la deuxieme, et un ticket reduit a la
+         * limite du pilote perdait le haut de sa premiere page. Sans zone au-dessus du papier, rien ne change.
+         */
+        double horsPapier = Math.max(0, -pageFormat.getImageableY());
+        double cache = horsPapier / echelle;
+        double utile = page - cache;
+        if (page <= 0 || utile <= 0) {
+            return false;
+        }
+        double debut = horsPapier + pageIndex * utile;
+        if (pageIndex > 0 && debut > hauteur) {
             return false;
         }
         g2d.translate(x, pageFormat.getImageableY());
         g2d.scale(echelle, echelle);
-        g2d.translate(0, -pageIndex * page);
-        g2d.clip(new Rectangle2D.Double(0, pageIndex * page, largeur + 1, page));
+        g2d.translate(0, -(debut - cache));
+        g2d.clip(new Rectangle2D.Double(0, debut, largeur + 1, utile));
         return true;
     }
 
@@ -824,6 +860,9 @@ public class ImpressionServiceImpl implements Printable {
             graphics.setFont(font);
         } else {
             graphics.drawString(this.getTitle(), 0, start + (scaleTexte * ++i));
+        }
+        if (!prevente && !pageTicket().isEmpty()) {
+            graphics.drawString("Page " + pageTicket(), 0, start + (scaleTexte * ++i));
         }
         limit = start + (scaleTexte * ++i);
 

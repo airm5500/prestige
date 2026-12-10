@@ -137,9 +137,14 @@ public class ImportBlMasseService {
     /** Une commande pour un BL, dans sa propre transaction. */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public JSONObject creerCommande(DecoupageBl.Bl bl, String modele, String grossisteId, TUser user) {
-        // une creation a la fois par grossiste : deux imports simultanes du meme fichier ne creent pas de doublon
-        em.createNativeQuery("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE lg_GROSSISTE_ID = ?1 FOR UPDATE")
-                .setParameter(1, grossisteId).getResultList();
+        /*
+         * une creation a la fois : l'etat du numero de BL est relu apres l'attente (un BL deja saisi par un autre poste
+         * entre-temps est ignore ; un BL deja importe reste importable, regle du 01/12). Retour de Codex du 09/12 : le
+         * verrou exclusif du grossiste, pris avant le compteur de commandes, formait un cycle avec toute creation chez
+         * ce grossiste (compteur, puis controle de cle etrangere sur le grossiste) : MariaDB annulait l'une des deux.
+         * Le compteur est donc pris en premier, comme partout ; c'est lui qui serialise desormais les imports.
+         */
+        util.CompteurCommande.verrouiller(em);
         JSONObject etat = etats(grossisteId, List.of(bl.getNumero())).get(bl.getNumero());
         /*
          * demande du 01/12 : un numero deja porte par une commande en cours s'importe encore (simple information) ;

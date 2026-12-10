@@ -2640,7 +2640,7 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             url: '../api/v1/vente/cloturer/vno',
-            params: Ext.JSON.encode(param),
+            params: Ext.JSON.encode(me.corpsCloture(param)),
             timeout: me.delaiCloture,
             success: function (response, options) {
                 me.rendreVerrouCloture();
@@ -6697,6 +6697,37 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
      * (30 secondes) abandonnait cote poste une cloture que le serveur menait pourtant a son terme. */
     delaiCloture: 180000,
 
+    /*
+     * Trace de l'envoi de cloture (support du 09/12, moaye) : identifiant tire a chaque envoi, numero d'envoi pour la
+     * vente, et ce qui l'a declenche (evenement du navigateur, chaine d'appels de l'ecran). Le serveur compare deux
+     * envois d'une meme vente : meme identifiant = requete renvoyee par le navigateur, sinon second envoi de l'ecran.
+     * Rien de nominatif. Le corps de cloture est copie : param (ticket, reprise) reste tel quel.
+     */
+    corpsCloture: function (param) {
+        const me = this;
+        const venteId = param && param.venteId;
+        me.envoisCloture = me.envoisCloture || {};
+        me.envoisCloture[venteId] = (me.envoisCloture[venteId] || 0) + 1;
+        const evt = window.event;
+        let pile = '';
+        try {
+            pile = String(new Error().stack || '').split('\n').slice(2, 12).map(function (l) {
+                const m = /^\s*at\s+([\w$.<>]+)\s/.exec(l);
+                return m ? m[1].replace(/^(constructor|Object|Ext\.[\w.]+)\./, '') : null;
+            }).filter(function (n) {
+                return n;
+            }).join(' < ');
+        } catch (e) {
+            pile = '';
+        }
+        return Ext.apply(Ext.apply({}, param), {
+            essaiCloture: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10),
+            envoiCloture: me.envoisCloture[venteId],
+            declencheurCloture: (evt && evt.type ? evt.type + (evt.key ? ':' + evt.key : '') : 'sans evenement')
+                    + (pile ? ' ; ' + pile : '')
+        });
+    },
+
     prendreVerrouCloture: function () {
         const me = this;
         if (me.clotureEnCours) {
@@ -7233,7 +7264,7 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 url: url,
-                params: Ext.JSON.encode(param),
+                params: Ext.JSON.encode(me.corpsCloture(param)),
                 timeout: me.delaiCloture,
                 success: function (response, options) {
                     me.rendreVerrouCloture();

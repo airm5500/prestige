@@ -35,6 +35,9 @@ public final class BoiteNoire {
     private static final String CLE_PLUS_LONGUE_MS = "requeteLaPlusLongueMs";
     /** journal d'appaul du 21/11 (N6) : version de Prestige qui ecrivait le temoin. */
     private static final String CLE_VERSION = "version";
+    /** support d'appaul du 08/12 (point 4) : demarrage de la JVM et de l'application (redeploiement a chaud). */
+    private static final String CLE_JVM_DEMARREE = "jvmDemarree";
+    private static final String CLE_APPLICATION_DEMARREE = "applicationDemarree";
 
     /** Valeur portee par les mesures qui n'ont pas pu etre relevees. */
     public static final long INCONNU = -1L;
@@ -57,6 +60,8 @@ public final class BoiteNoire {
         public final long requeteLaPlusLongueMs;
         /** Version de Prestige au moment du releve, ou null si inconnue (ancien temoin). */
         public final String version;
+        /** Demarrage de la JVM et de l'application (null si inconnus : ancien temoin). */
+        public final LocalDateTime jvmDemarree, applicationDemarree;
 
         public Instantane(LocalDateTime horodatage, long memoireUtiliseeMo, long memoireMaxMo, long disqueLibreMo,
                 long requetesEnCours, String requeteLaPlusLongue, long requeteLaPlusLongueMs) {
@@ -66,6 +71,15 @@ public final class BoiteNoire {
 
         public Instantane(LocalDateTime horodatage, long memoireUtiliseeMo, long memoireMaxMo, long disqueLibreMo,
                 long requetesEnCours, String requeteLaPlusLongue, long requeteLaPlusLongueMs, String version) {
+            this(horodatage, memoireUtiliseeMo, memoireMaxMo, disqueLibreMo, requetesEnCours, requeteLaPlusLongue,
+                    requeteLaPlusLongueMs, version, null, null);
+        }
+
+        public Instantane(LocalDateTime horodatage, long memoireUtiliseeMo, long memoireMaxMo, long disqueLibreMo,
+                long requetesEnCours, String requeteLaPlusLongue, long requeteLaPlusLongueMs, String version,
+                LocalDateTime jvmDemarree, LocalDateTime applicationDemarree) {
+            this.jvmDemarree = jvmDemarree;
+            this.applicationDemarree = applicationDemarree;
             this.version = StringUtils.trimToNull(version);
             this.horodatage = horodatage;
             this.memoireUtiliseeMo = memoireUtiliseeMo;
@@ -116,6 +130,10 @@ public final class BoiteNoire {
             if (version != null) {
                 sb.append("Version         : ").append(version).append("\n");
             }
+            if (applicationDemarree != null) {
+                sb.append("Application     : demarree le ").append(applicationDemarree.format(FMT))
+                        .append(jvmDemarree == null ? "" : " (Java le " + jvmDemarree.format(FMT) + ")").append("\n");
+            }
             if (StringUtils.isNotBlank(requeteLaPlusLongue)) {
                 sb.append("Plus ancienne   : ").append(requeteLaPlusLongue);
                 if (requeteLaPlusLongueMs != INCONNU) {
@@ -151,6 +169,12 @@ public final class BoiteNoire {
         if (instantane.version != null) {
             lignes.put(CLE_VERSION, instantane.version.replaceAll("\\s+", " "));
         }
+        if (instantane.jvmDemarree != null) {
+            lignes.put(CLE_JVM_DEMARREE, instantane.jvmDemarree.format(FMT));
+        }
+        if (instantane.applicationDemarree != null) {
+            lignes.put(CLE_APPLICATION_DEMARREE, instantane.applicationDemarree.format(FMT));
+        }
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> ligne : lignes.entrySet()) {
             sb.append(ligne.getKey()).append('=').append(ligne.getValue()).append('\n');
@@ -182,7 +206,8 @@ public final class BoiteNoire {
         return new Instantane(parseDate(valeurs.get(CLE_HORODATAGE), repli), parseLong(valeurs.get(CLE_MEM_UTILISEE)),
                 parseLong(valeurs.get(CLE_MEM_MAX)), parseLong(valeurs.get(CLE_DISQUE_LIBRE)),
                 parseLong(valeurs.get(CLE_REQUETES)), StringUtils.trimToNull(valeurs.get(CLE_PLUS_LONGUE)),
-                parseLong(valeurs.get(CLE_PLUS_LONGUE_MS)), valeurs.get(CLE_VERSION));
+                parseLong(valeurs.get(CLE_PLUS_LONGUE_MS)), valeurs.get(CLE_VERSION),
+                parseDate(valeurs.get(CLE_JVM_DEMARREE), null), parseDate(valeurs.get(CLE_APPLICATION_DEMARREE), null));
     }
 
     /**

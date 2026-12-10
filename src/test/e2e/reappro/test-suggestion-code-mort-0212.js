@@ -70,6 +70,13 @@ const fenetreCreation = (p) => p.evaluate(() => Ext.ComponentQuery.query('window
     await p.waitForFunction(() => { const g = Ext.getCmp('gridpanelSuggestionID'); return g && g.getStore().isLoading() === false && g.getStore().getCount() > 0; }, null, { timeout: 60000 });
     await p.waitForTimeout(1500);
 
+    /* support du 09/12 : comme l'utilisateur, repondre d'abord a « Nettoyer la suggestion ? » (si elle s'affiche), puis
+       laisser le curseur se poser dans la quantite (plan du 03/12) avant de cliquer dans la recherche : sinon l'aide
+       repondait au moment du clic et la quantite reprenait le curseur apres la premiere lettre */
+    await p.locator('.sugg-fenetre-nettoyage').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    await require('../support/question-nettoyage-suggestion').repondre(p);
+    await p.waitForTimeout(800);
+
     /* 1. texte introuvable */
     etape = 'recherche introuvable';
     const champ = '#' + await p.evaluate(() => Ext.getCmp('str_NAME').inputEl.id);

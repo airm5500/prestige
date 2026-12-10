@@ -86,7 +86,21 @@ public class FileFormaManager extends HttpServlet {
     private EntityManager em;
     @Inject
     private UserTransaction userTransaction;
-    private List<OrderItem> items;
+    /**
+     * Imports simultanes du 09/12 : la liste des produits non reconnus etait un champ de la servlet, unique pour tous
+     * les postes. Un import lance pendant un autre la remplacait : le premier perdait une partie de ses inconnus, le
+     * second recevait ceux du premier (et gardait une commande vide). Une liste par requete, portee par le fil.
+     */
+    private final ThreadLocal<List<OrderItem>> itemsDeLaRequete = new ThreadLocal<>();
+
+    private List<OrderItem> items() {
+        List<OrderItem> l = itemsDeLaRequete.get();
+        if (l == null) {
+            l = new ArrayList<>();
+            itemsDeLaRequete.set(l);
+        }
+        return l;
+    }
 
     private enum Format {
         LABOREX, COPHARMED, TEDIS, DPCI, CIP_QTE, CIP_QTE_CIP_QTER_PA, TEDIS_2
@@ -114,7 +128,7 @@ public class FileFormaManager extends HttpServlet {
         }
 
         String modeBL = request.getParameter("modeBL");
-        items = new ArrayList<>();
+        itemsDeLaRequete.set(new ArrayList<>());
 
         JsonBuilderFactory factory = Json.createBuilderFactory(null);
         JsonObjectBuilder json = factory.createObjectBuilder();
@@ -141,12 +155,12 @@ public class FileFormaManager extends HttpServlet {
             json.add("orderId", responseJson.optString("orderId", ""));
             json.add("numeroBl", responseJson.optString("numeroBl", ""));
             json.add("nbNumerosBl", responseJson.optInt("nbNumerosBl", 0));
-            if (!items.isEmpty()) {
+            if (!items().isEmpty()) {
                 json.add("toBe", true);
                 String finalFile = fichierReponse(request.getServletContext(),
-                        fileName.substring(0, fileName.indexOf('.')), Format.valueOf(modeBL), items);
+                        fileName.substring(0, fileName.indexOf('.')), Format.valueOf(modeBL), items());
                 jdom.InitRessource();
-                javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items);
+                javax.json.JsonArray nonReconnusArray = buildItemsJsonArray(items());
                 if (Format.valueOf(modeBL) == Format.DPCI) {
                     /* retours du 07/12, point 3 : la ligne d'UG d'un produit inconnu rejoint sa ligne payee */
                     nonReconnusArray = fusionUgDpci(nonReconnusArray);
@@ -161,7 +175,7 @@ public class FileFormaManager extends HttpServlet {
                                 + responseJson.getInt("ligne")
                                 + "\n</span> produits mis à jour <a href=\"../VericationCommande?fileName=" + finalFile
                                 + " \" style=\"color:red !important;\">Cliquez ici pour voir "
-                                + FusionUgReconciliation.libelleNonPrisEnCompte(nonReconnusArray.size(), items.size())
+                                + FusionUgReconciliation.libelleNonPrisEnCompte(nonReconnusArray.size(), items().size())
                                 + "</a>" + messageNumerosBl(responseJson));
                 json.add("nonReconnus", nonReconnusArray);
                 json.add("csvFile", finalFile);
@@ -172,10 +186,11 @@ public class FileFormaManager extends HttpServlet {
                         responseJson.getInt("count"), responseJson.getInt("ligne"), nonReconnusArray, finalFile);
             } else {
                 json.add("toBe", false);
-                json.add("success",
-                        "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
-                                + responseJson.getInt("ligne") + "</span> produits mis à jour"
-                                + messageNumerosBl(responseJson));
+                json.add("success", "<span style='color:blue;font-weight:800;'>" + responseJson.getInt("count") + "/"
+                        + responseJson.getInt("ligne") + "</span> produits mis à jour" + messageNumerosBl(responseJson)
+                        + (responseJson.optBoolean("aucuneCommande", false)
+                                ? "<br>Aucun produit de ce fichier n'a pu être repris : aucune commande n'a été créée."
+                                : ""));
             }
             json.add("statut", 1);
 
@@ -183,6 +198,8 @@ public class FileFormaManager extends HttpServlet {
         } catch (Exception ex) {
             LOG.log(Level.SEVERE, null, ex);
 
+        } finally {
+            itemsDeLaRequete.remove();
         }
     }
 
@@ -196,7 +213,8 @@ public class FileFormaManager extends HttpServlet {
     }
 
     private TOrder createOrder(TGrossiste grossiste, TUser user) {
-        return lignes().createOrder(grossiste, user);
+        /* retour de Codex du 09/12 : numero tire a la validation seulement (numeroterAuMomentDeValider) */
+        return lignes().createOrder(grossiste, user, false);
     }
 
     @Override
@@ -234,7 +252,7 @@ public class FileFormaManager extends HttpServlet {
                 i += ligne;
                 if (ligne == 0) {
                     /*
-                     * items.add(new OrderItem(row[1], Integer.valueOf(row[3]), row[1], Integer.valueOf(row[3]),
+                     * items().add(new OrderItem(row[1], Integer.valueOf(row[3]), row[1], Integer.valueOf(row[3]),
                      * Double.valueOf(row[5])));
                      */
                 }
@@ -244,7 +262,7 @@ public class FileFormaManager extends HttpServlet {
                 }
                 count++;
             }
-            userTransaction.commit();
+            validerSiUtile(i, json);
             json.put("count", i);
             json.put("ligne", count);
         } catch (IOException e) {
@@ -298,9 +316,9 @@ public class FileFormaManager extends HttpServlet {
                     count++;
                 }
                 numeroBlCommande(order, numerosBl, json);
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", count - 1);
+                json.put("ligne", DecompteLignes.apresEntete(count));
                 break;
             case COPHARMED:
 
@@ -317,7 +335,7 @@ public class FileFormaManager extends HttpServlet {
                                     .cmdeL(Integer.valueOf(cSVRecord.get(9))).ligne(Integer.valueOf(cSVRecord.get(2)))
                                     .prixUn(Integer.valueOf(cSVRecord.get(13))).cmde(Integer.valueOf(cSVRecord.get(8)))
                                     .prixAchat(Double.valueOf(cSVRecord.get(11)).intValue());
-                            items.add(orderItem);
+                            items().add(orderItem);
                         }
 
                     }
@@ -328,9 +346,9 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", count - 1);
+                json.put("ligne", DecompteLignes.apresEntete(count));
                 break;
             case TEDIS:
                 for (CSVRecord cSVRecord : parser) {
@@ -339,7 +357,7 @@ public class FileFormaManager extends HttpServlet {
                     i += ligne;
                     if (ligne == 0) {
                         /* plan du 03/12, point 4 : un taux illisible laisse la TVA vide (il bloquait l'import) */
-                        items.add(new OrderItem(Integer.parseInt(cSVRecord.get(0)), cSVRecord.get(1),
+                        items().add(new OrderItem(Integer.parseInt(cSVRecord.get(0)), cSVRecord.get(1),
                                 new BigDecimal(cSVRecord.get(2)).intValue(),
                                 new BigDecimal(cSVRecord.get(3)).intValue(), TvaImport.taux(cSVRecord.get(4)),
                                 new BigDecimal(cSVRecord.get(5)).intValue()).tauxBrut(cSVRecord.get(4)));
@@ -352,7 +370,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count);
                 break;
@@ -363,7 +381,7 @@ public class FileFormaManager extends HttpServlet {
                     int ligne = buildOrderDetailTedis2Record(order, cSVRecord);
                     i += ligne;
                     if (ligne == 0) {
-                        items.add(new OrderItem(Integer.parseInt(cSVRecord.get(0)), cSVRecord.get(1),
+                        items().add(new OrderItem(Integer.parseInt(cSVRecord.get(0)), cSVRecord.get(1),
                                 Integer.parseInt(cSVRecord.get(2)), Integer.valueOf(cSVRecord.get(3)),
                                 TvaImport.taux(cSVRecord.get(4)), Integer.parseInt(cSVRecord.get(5))).ug(0)
                                         .tauxBrut(cSVRecord.get(4))
@@ -377,7 +395,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count);
                 break;
@@ -408,7 +426,7 @@ public class FileFormaManager extends HttpServlet {
                                 .prixAchat(Double.valueOf(cSVRecord.get(3)).intValue())
                                 /* contre-verification du 07/12 : classement sur les prix decimaux (0.5 : payee) */
                                 .ligneUg(ligneUg);
-                        items.add(orderItem);
+                        items().add(orderItem);
                     }
                     if ((count % 20) == 0) {
                         em.flush();
@@ -417,7 +435,7 @@ public class FileFormaManager extends HttpServlet {
                     count++;
                 }
                 numeroBlCommande(order, numerosBl, json);
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", count);
                 break;
@@ -434,7 +452,7 @@ public class FileFormaManager extends HttpServlet {
                     i += ligne;
                     if (ligne == 0) {
 
-                        items.add(new OrderItem().cip(cSVRecord.get(0)).cmde(qty));
+                        items().add(new OrderItem().cip(cSVRecord.get(0)).cmde(qty));
                     }
 
                     if ((count % 20) == 0) {
@@ -444,9 +462,13 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", isFirstLigne < 0 ? (count - 1) : count);
+                /*
+                 * support du 08/12 : l'en-tete n'est jamais compte (continue avant count++) ; avant, un fichier a
+                 * l'en-tete seul affichait « 0/-1 produits mis a jour »
+                 */
+                json.put("ligne", count);
                 break;
 
             case CIP_QTE_CIP_QTER_PA:
@@ -462,7 +484,7 @@ public class FileFormaManager extends HttpServlet {
                     i += ligne;
                     if (ligne == 0) {
 
-                        items.add(new OrderItem().cip(cSVRecord.get(0)).cmde(Integer.valueOf(cSVRecord.get(1)))
+                        items().add(new OrderItem().cip(cSVRecord.get(0)).cmde(Integer.valueOf(cSVRecord.get(1)))
                                 .cmdeL(qty).prixAchat(prixAchat));
                     }
 
@@ -473,9 +495,13 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
-                userTransaction.commit();
+                validerSiUtile(i, json);
                 json.put("count", i);
-                json.put("ligne", firstLigne < 0 ? (count - 1) : count);
+                /*
+                 * support du 08/12 : l'en-tete n'est jamais compte (continue avant count++) ; avant, un fichier a
+                 * l'en-tete seul affichait « 0/-1 produits mis a jour »
+                 */
+                json.put("ligne", count);
                 break;
             default:
                 break;
@@ -526,6 +552,61 @@ public class FileFormaManager extends HttpServlet {
         }
         String numero = resultat.optString("numeroBl", "");
         return numero.isEmpty() ? "" : "<br>N° BL : " + numero;
+    }
+
+    /**
+     * Support du 08/12, point 5 (veille de coherence « Commande sans ligne de detail ») : l'import creait la commande
+     * avant de lire le fichier et la gardait meme sans aucune ligne (fichier vide, en-tete seul, lignes illisibles) :
+     * 52 commandes vides en 2026 sur la capitale. Decision du 09/12 : la commande n'est gardee que si une ligne a ete
+     * reconnue ou s'il reste des produits inconnus a rapprocher (la reconciliation s'y rattache) ; sinon l'import est
+     * annule et la reponse ne porte aucune commande.
+     */
+    private void validerSiUtile(int reconnues, JSONObject json) throws Exception {
+        if (reconnues == 0 && items().isEmpty()) {
+            annulerTransaction();
+            json.put("orderId", "");
+            json.remove("numeroBl");
+            json.put("nbNumerosBl", 0);
+            json.put("aucuneCommande", true);
+            return;
+        }
+        numeroterAuMomentDeValider(json.optString("orderId", ""));
+        userTransaction.commit();
+    }
+
+    /**
+     * Retour de Codex du 09/12 : le numero de commande etait tire du compteur KEY_LAST_ORDER_COMMAND_NUMBER au debut de
+     * l'import, sans verrou, et ecrit aussitot ; deux imports en meme temps recevaient le meme numero (le second
+     * reecrivait sa valeur perimee apres la validation du premier). Il n'est plus tire qu'une fois, juste avant la
+     * validation, compteur relu et verrouille (SELECT ... FOR UPDATE) : le second import attend la fin de la validation
+     * du premier et prend le numero suivant.
+     */
+    private void numeroterAuMomentDeValider(String orderId) throws JSONException {
+        if (orderId == null || orderId.isEmpty()) {
+            return;
+        }
+        TOrder order = em.find(TOrder.class, orderId);
+        TParameters compteur = em.find(TParameters.class, "KEY_LAST_ORDER_COMMAND_NUMBER");
+        if (order == null || compteur == null || order.getLgGROSSISTEID() == null) {
+            return;
+        }
+        /*
+         * lecture verrouillante explicite de la derniere valeur validee (le compteur charge par em.find peut etre plus
+         * ancien)
+         */
+        Object valeur = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = ?1 FOR UPDATE")
+                .setParameter(1, "KEY_LAST_ORDER_COMMAND_NUMBER").setFlushMode(javax.persistence.FlushModeType.COMMIT)
+                .getSingleResult();
+        compteur.setStrVALUE(valeur == null ? null : valeur.toString());
+        String numero = lignes().buildCommandeRef(java.time.LocalDate.now());
+        /*
+         * colonne seule, comme le N° BL (numeroBlCommande) : modifier l'objet faisait reecrire toute la ligne au
+         * commit, N° BL du fichier efface compris (essai du 09/12, import de BL en masse)
+         */
+        em.flush();
+        em.createNativeQuery("UPDATE t_order SET str_REF_ORDER = ?1 WHERE lg_ORDER_ID = ?2").setParameter(1, numero)
+                .setParameter(2, orderId).executeUpdate();
+        em.refresh(order);
     }
 
     /** Annule la transaction ouverte a la main si elle est encore active : elle ne doit pas survivre a la requete. */
@@ -700,11 +781,11 @@ public class FileFormaManager extends HttpServlet {
         // Double montant, Double prixUn, String refBl, Double tva
         // col(8) = Prix de cession = prix d'achat : on le renseigne explicitement
         // car le constructeur le stocke dans montant.
-        items.add(new OrderItem(cSVRecord.get(0), cSVRecord.get(1), Integer.valueOf(cSVRecord.get(2)), cSVRecord.get(3),
-                cSVRecord.get(4), Integer.valueOf(cSVRecord.get(5)), Integer.parseInt(cSVRecord.get(6)),
-                Integer.valueOf(cSVRecord.get(7)), Double.valueOf(cSVRecord.get(8)), Double.valueOf(cSVRecord.get(9)),
-                cSVRecord.get(10), TvaImport.taux(tauxLaborex)).prixAchat(Double.valueOf(cSVRecord.get(8)).intValue())
-                        .tauxBrut(tauxLaborex));
+        items().add(new OrderItem(cSVRecord.get(0), cSVRecord.get(1), Integer.valueOf(cSVRecord.get(2)),
+                cSVRecord.get(3), cSVRecord.get(4), Integer.valueOf(cSVRecord.get(5)),
+                Integer.parseInt(cSVRecord.get(6)), Integer.valueOf(cSVRecord.get(7)), Double.valueOf(cSVRecord.get(8)),
+                Double.valueOf(cSVRecord.get(9)), cSVRecord.get(10), TvaImport.taux(tauxLaborex))
+                        .prixAchat(Double.valueOf(cSVRecord.get(8)).intValue()).tauxBrut(tauxLaborex));
     }
 
     /** Liste DPCI des produits non reconnus, lignes d'unites gratuites fusionnees ({@link FusionUgReconciliation}). */

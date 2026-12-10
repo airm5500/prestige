@@ -753,7 +753,8 @@ public class OrderServiceImpl implements OrderService {
     }
 
     public String genererReferenceCommande() {
-        TParameters oTParameters = this.getEmg().find(TParameters.class, "KEY_LAST_ORDER_COMMAND_NUMBER");
+        // demande du 09/12 : compteur verrouille jusqu'a la fin de la transaction (deux postes, deux numeros)
+        TParameters oTParameters = util.CompteurCommande.verrouiller(this.getEmg());
         TParameters param = this.getEmg().find(TParameters.class, "KEY_SIZE_ORDER_NUMBER");
         JSONArray jsonArray = new JSONArray(oTParameters.getStrVALUE());
         JSONObject jsonObject = jsonArray.getJSONObject(0);
@@ -1277,7 +1278,8 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private String buildCommandeRef(Date date, KeyUtilGen keyUtilGen) {
-        TParameters parameters = this.getEmg().find(TParameters.class, "KEY_LAST_ORDER_COMMAND_NUMBER");
+        // demande du 09/12 : compteur verrouille jusqu'a la fin de la transaction (deux postes, deux numeros)
+        TParameters parameters = util.CompteurCommande.verrouiller(this.getEmg());
         TParameters parameters1 = this.getEmg().find(TParameters.class, "KEY_SIZE_ORDER_NUMBER");
         String jsondata = parameters.getStrVALUE();
         int int_last_code = 0;

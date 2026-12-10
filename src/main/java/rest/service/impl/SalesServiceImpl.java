@@ -3286,11 +3286,16 @@ public class SalesServiceImpl implements SalesService {
      * vient d'encaisser la vente alors qu'une autre caisse l'a deja fait — c'est exactement la double validation d'une
      * vente en attente rappelee sur deux postes.
      */
+    private static util.TraceCloture.Envoi envoiDe(ClotureVenteParams params) {
+        return new util.TraceCloture.Envoi(params.getEssaiCloture(), params.getEnvoiCloture(),
+                params.getDeclencheurCloture(), System.currentTimeMillis());
+    }
+
     private JSONObject reponseSelonDemandeur(JSONObject json, String chemin, String venteId, Object[] etatVente,
-            TUser demandeur) {
+            TUser demandeur, util.TraceCloture.Envoi envoi) {
         String closerId = etatVente.length > 2 && etatVente[2] != null ? String.valueOf(etatVente[2]) : "";
         String heure = etatVente.length > 3 && etatVente[3] != null ? String.valueOf(etatVente[3]) : "";
-        signalerDoubleCloture(chemin, venteId, etatVente[1], demandeur);
+        signalerDoubleCloture(chemin, venteId, etatVente[1], demandeur, envoi);
         if (demandeur != null && demandeur.getLgUSERID() != null && demandeur.getLgUSERID().equals(closerId)) {
             return reponseVenteDejaCloturee(json, venteId, etatVente[1]);
         }
@@ -3438,18 +3443,23 @@ public class SalesServiceImpl implements SalesService {
      * concernee part dans le contenu de l'evenement. L'enregistrement est asynchrone : il ne peut ni ralentir la caisse
      * ni compromettre la transaction de cloture.
      */
-    private void signalerDoubleCloture(String chemin, String venteId, Object copie, TUser utilisateur) {
+    private void signalerDoubleCloture(String chemin, String venteId, Object copie, TUser utilisateur,
+            util.TraceCloture.Envoi second) {
         try {
+            /* les deux envois cote a cote : meme identifiant = renvoi du navigateur, sinon second envoi de l'ecran */
+            util.TraceCloture.Envoi premier = util.TraceCloture.dernier(venteId);
+            String origine = util.TraceCloture.decrire(premier, second);
             rest.service.dto.SupportEventDTO dto = new rest.service.dto.SupportEventDTO();
             dto.setType("APPLICATION");
             dto.setNiveau(dal.ApplicationEvent.NIVEAU_WARN);
             dto.setModule("VENTE");
-            dto.setMessageCourt("Double demande de cloture sur une meme vente");
+            /* une categorie d origine par evenement : le support garde le contenu de la premiere occurrence */
+            dto.setMessageCourt("Double demande de cloture (" + util.TraceCloture.categorie(premier, second) + ")");
             dto.setUrlOuEcran("POST " + chemin);
             dto.setStack("Seconde demande de cloture recue sur une vente deja encaissee."
                     + " Elle a recu un succes sans rien rejouer : la vente reste encaissee une seule fois.");
             dto.setPayloadJson(new JSONObject().put("vente", venteId).put("venteCopiee", estUneCopie(copie))
-                    .put("caissier", utilisateur != null ? utilisateur.getLgUSERID() : "")
+                    .put("caissier", utilisateur != null ? utilisateur.getLgUSERID() : "").put("origine", origine)
                     .put("explication",
                             "Deux validations sont parties pour la meme vente."
                                     + " A surveiller : si le compteur monte, chercher du cote du poste (double appui,"
@@ -3462,8 +3472,8 @@ public class SalesServiceImpl implements SalesService {
              * regroupent sous la meme signature. La trace ci-dessous nomme CHAQUE vente concernee : c'est elle qui
              * permet ensuite de remonter au poste et a l'heure.
              */
-            LOG.log(Level.WARNING, "Double demande de cloture sur la vente {0} ({1})",
-                    new Object[] { venteId, chemin });
+            LOG.log(Level.WARNING, "Double demande de cloture sur la vente {0} ({1}) : {2}",
+                    new Object[] { venteId, chemin, origine });
         } catch (Exception e) {
             // Le journal du support ne doit jamais peser sur une cloture de vente.
             LOG.log(Level.WARNING, "signalerDoubleCloture", e);
@@ -3535,10 +3545,13 @@ public class SalesServiceImpl implements SalesService {
                 json.put("msg", "Vente introuvable");
                 return json;
             }
+            /* trace de l'envoi (support du 09/12) : comparee au premier si une seconde demande arrive */
+            final util.TraceCloture.Envoi envoi = envoiDe(clotureVenteParams);
             if (Constant.STATUT_IS_CLOSED.equals(String.valueOf(etatVente[0]))) {
                 return reponseSelonDemandeur(json, "/api/v1/vente/cloturer/assurance", venteId, etatVente,
-                        clotureVenteParams.getUserId());
+                        clotureVenteParams.getUserId(), envoi);
             }
+            util.TraceCloture.noter(venteId, envoi);
             tp = emg.find(TPreenregistrement.class, venteId);
             // audit 05 PR-01 : une vente assurance n'a pas de prix promotionnel ; s'il en reste, les lignes reviennent
             // au prix public et la validation est a refaire sur le nouveau montant (rien n'est encaisse).
@@ -4102,10 +4115,13 @@ public class SalesServiceImpl implements SalesService {
                 json.put("msg", "Vente introuvable");
                 return json;
             }
+            /* trace de l'envoi (support du 09/12) : comparee au premier si une seconde demande arrive */
+            final util.TraceCloture.Envoi envoi = envoiDe(clotureVenteParams);
             if (Constant.STATUT_IS_CLOSED.equals(String.valueOf(etatVente[0]))) {
                 return reponseSelonDemandeur(json, "/api/v1/vente/cloturer/vno", venteId, etatVente,
-                        clotureVenteParams.getUserId());
+                        clotureVenteParams.getUserId(), envoi);
             }
+            util.TraceCloture.noter(venteId, envoi);
             tp = emg.find(TPreenregistrement.class, venteId);
             // La vente quitte l'attente : son verrou de rappel n'a plus de raison d'etre
             tp.setStrRAPPELPAR(null);

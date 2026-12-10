@@ -264,10 +264,32 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                     type: 'json',
                     root: 'results',
                     totalProperty: 'total'
+                },
+                listeners: {
+                    /* Support d'appaul du 08/12 : une recherche refusee (emoji, symbole hors du jeu de caracteres)
+                       laissait la liste precedente a l'ecran, sans le motif du serveur ; chaque nouvel essai repartait
+                       au refus (20 refus en vingt minutes). Le motif s'affiche au-dessus de la liste, qui est videe. */
+                    exception: function (proxy, response) {
+                        if (!Me_Workflow || Me_Workflow.isDestroyed || !response || response.aborted || !response.status) {
+                            return;
+                        }
+                        const corps = Ext.JSON.decode(response.responseText || '', true) || {};
+                        const motif = corps.msg || corps.message || ('La recherche n\'a pas abouti (erreur ' + response.status + ').');
+                        Me_Workflow.getStore().removeAll();
+                        const barre = Ext.getCmp('refus_recherche_article');
+                        if (barre) {
+                            barre.update(Ext.String.htmlEncode(motif));
+                            barre.show();
+                        }
+                    }
                 }
             },
             listeners: {
-                load: function () {
+                load: function (st, records, reussi) {
+                    const refus = Ext.getCmp('refus_recherche_article');
+                    if (refus && reussi) {
+                        refus.hide();
+                    }
                     // Nouvelle liste : l'apercu de la ligne precedente n'a plus de sens.
                     var ap = Ext.getCmp('apercu_fiche_article');
                     if (ap) {
@@ -1025,6 +1047,15 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
                             }
                         }
                     ]
+                },
+                {
+                    // motif d'une recherche refusee par le serveur (support d'appaul du 08/12)
+                    xtype: 'component',
+                    dock: 'top',
+                    id: 'refus_recherche_article',
+                    hidden: true,
+                    style: 'padding:6px 10px;color:#b3261e;font-weight:bold;background:#fdf3f2;',
+                    html: ''
                 },
                 {
                     // Apercu de l'article selectionne : consommation des 13 derniers mois,

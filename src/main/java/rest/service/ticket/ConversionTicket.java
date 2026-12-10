@@ -78,6 +78,8 @@ public final class ConversionTicket {
         public String commentaire1 = "";
         public String commentaire2 = "";
         public String titre = "";
+        /** Ticket decoupe en plusieurs : « 2/3 » ; vide pour un ticket seul. */
+        public String page = "";
         public Date operation;
         public String imageCode = "";
         public String referencePied = "";
@@ -174,6 +176,9 @@ public final class ConversionTicket {
     private void vente() {
         String[] titreEtBon = titreEtBon(s.titre);
         doc.bloc(TicketDocument.TITRE).texte(titreVente(titreEtBon[0]), Style.GRAND);
+        if (s.page != null && !s.page.isEmpty()) {
+            doc.bloc(TicketDocument.TITRE).texte("Page " + s.page, Style.PETIT);
+        }
         intervenants();
         clients(titreEtBon[1]);
         Bloc corps = doc.bloc(TicketDocument.CORPS);
