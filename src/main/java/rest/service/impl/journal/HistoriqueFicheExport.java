@@ -43,7 +43,8 @@ public final class HistoriqueFicheExport {
         if (c == null || c.length() == 0) {
             return l.optString("quoi", "");
         }
-        StringBuilder b = new StringBuilder();
+        /* plan du 08/12, point 1 : un inventaire ecrit sa description (numero, ecart) avant son champ */
+        StringBuilder b = new StringBuilder(l.optBoolean("avecQuoi") ? l.optString("quoi", "") : "");
         for (int i = 0; i < c.length(); i++) {
             JSONObject x = c.getJSONObject(i);
             if (b.length() > 0) {
