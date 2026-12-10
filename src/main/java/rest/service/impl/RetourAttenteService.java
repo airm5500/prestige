@@ -109,6 +109,11 @@ public class RetourAttenteService {
         if (lignes.intValue() == 0) {
             return statut(409, "VIDE", "Le retour ne contient aucun produit.");
         }
+        /* retour du 10/12 : pendant le refus, les boites ont pu partir sur un autre retour */
+        String depassement = RetourEtats.depassement(em, id);
+        if (depassement != null) {
+            return statut(409, "PLAFOND", depassement + " Rien n'a été modifié.");
+        }
         em.createNativeQuery("UPDATE t_retour_fournisseur SET str_STATUT = ?1, str_MOTIF_REFUS = NULL, dt_REFUS = NULL,"
                 + " lg_USER_REFUS = NULL, dt_ATTENTE = NOW(), lg_USER_ATTENTE = ?2, dt_UPDATED = NOW()"
                 + " WHERE lg_RETOUR_FRS_ID = ?3").setParameter(1, RetourEtats.EN_ATTENTE)
@@ -136,6 +141,66 @@ public class RetourAttenteService {
                 .setParameter(1, RetourEtats.ABANDONNE).setParameter(2, id).executeUpdate();
         RetourEtats.tracer(em, id, RetourEtats.ABANDON, null, user.getLgUSERID());
         return ok(id, RetourEtats.ABANDONNE, "Retour " + texte(r[3]) + " abandonné : rien n'est sorti du stock.");
+    }
+
+    /**
+     * Retour du 10/12 : l'ecran est quitte sans validation ni mise en attente ; la saisie est retiree de la base,
+     * lignes comprises. Rien n'etait sorti du stock. Un retour deja engage (en attente, refuse, valide, abandonne,
+     * envoye au grossiste, retour des manquants) n'est jamais retire. Deja retire : reponse positive, rien a faire.
+     */
+    @SuppressWarnings("unchecked")
+    public JSONObject retirerSaisie(String id, TUser user, boolean valideur) {
+        List<Object[]> l = em.createNativeQuery("SELECT str_STATUT, lg_USER_ID, dt_ATTENTE, str_PML_STATUT,"
+                + " bool_SANS_SORTIE_STOCK, (SELECT COUNT(*) FROM t_retour_fournisseur_historique h"
+                + " WHERE h.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID) FROM t_retour_fournisseur r"
+                + " WHERE r.lg_RETOUR_FRS_ID = ?1 FOR UPDATE").setParameter(1, id).getResultList();
+        if (l.isEmpty()) {
+            return new JSONObject().put("status", 200).put("success", true).put("retire", false);
+        }
+        Object[] r = l.get(0);
+        if (!RetourEtats.saisieRetirable(texte(r[0]), r[2] != null || nombre(r[5]) > 0, texte(r[3]),
+                nombre(r[4]) == 1)) {
+            return statut(409, "ETAT", "Seul un retour en saisie, jamais mis en attente ni envoyé au grossiste, se"
+                    + " retire ; rien n'a été modifié.");
+        }
+        if (!RetourEtats.peutCorriger(user.getLgUSERID(), texte(r[1]), null, valideur)) {
+            return interdit("Seul l'auteur du retour, ou un profil qui valide les retours, peut le retirer.");
+        }
+        supprimerSaisie(id);
+        return new JSONObject().put("status", 200).put("success", true).put("retire", true);
+    }
+
+    /**
+     * Retour du 10/12 : saisies restees en base parce que l'ecran n'a pas pu les retirer (navigateur ferme, coupure,
+     * application mobile). Retirees des le lendemain : en-tete et lignes d'avant aujourd'hui, memes conditions que
+     * {@link #retirerSaisie}. Rend le nombre de retours retires.
+     */
+    @SuppressWarnings("unchecked")
+    public int retirerSaisiesAnciennes() {
+        List<Object> ids = em.createNativeQuery("SELECT r.lg_RETOUR_FRS_ID FROM t_retour_fournisseur r"
+                + " WHERE r.str_STATUT = ?1 AND r.dt_ATTENTE IS NULL AND COALESCE(r.str_PML_STATUT, '') = ''"
+                + " AND r.bool_SANS_SORTIE_STOCK = 0 AND r.dt_CREATED < CURDATE()"
+                + " AND COALESCE(r.dt_UPDATED, r.dt_CREATED) < CURDATE()"
+                + " AND NOT EXISTS (SELECT 1 FROM t_retour_fournisseur_detail d"
+                + " WHERE d.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID AND COALESCE(d.dt_UPDATED, d.dt_CREATED) >= CURDATE())"
+                + " AND NOT EXISTS (SELECT 1 FROM t_retour_fournisseur_historique h"
+                + " WHERE h.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID) FOR UPDATE").setParameter(1, RetourEtats.SAISIE)
+                .getResultList();
+        for (Object id : ids) {
+            supprimerSaisie(String.valueOf(id));
+        }
+        return ids.size();
+    }
+
+    /** Lignes, cle de rejeu mobile et en-tete d'une saisie. */
+    private void supprimerSaisie(String id) {
+        em.createNativeQuery("DELETE FROM t_retour_fournisseur_detail WHERE lg_RETOUR_FRS_ID = ?1").setParameter(1, id)
+                .executeUpdate();
+        em.createNativeQuery("DELETE FROM mobile_client_ref WHERE type = ?1 AND entity_id = ?2")
+                .setParameter(1, rest.service.mobile.MobileClientRefService.TYPE_RETOUR_FOURNISSEUR).setParameter(2, id)
+                .executeUpdate();
+        em.createNativeQuery("DELETE FROM t_retour_fournisseur WHERE lg_RETOUR_FRS_ID = ?1").setParameter(1, id)
+                .executeUpdate();
     }
 
     /** Nombre de retours en attente de validation (compteur et pastille du valideur). */

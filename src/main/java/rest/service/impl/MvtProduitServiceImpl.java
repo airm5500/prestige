@@ -1281,6 +1281,13 @@ public class MvtProduitServiceImpl implements MvtProduitService {
         if (getTRetourFournisseurDetail(params.getRef()).isEmpty()) {
             return json.put("success", false).put("msg", "Le retour ne contient aucun produit");
         }
+        /* retour du 10/12 : une saisie ne reserve plus les boites ; le plafond du BL se verifie ici */
+        if (!ManquantsReceptionService.sansSortieStock(emg, fournisseur.getLgRETOURFRSID())) {
+            String depassement = RetourEtats.depassement(emg, fournisseur.getLgRETOURFRSID());
+            if (depassement != null) {
+                return json.put("success", false).put("code", "PLAFOND").put("msg", depassement);
+            }
+        }
         /* rien ne sort du stock : le retour attend qu'un profil autorise le valide */
         fournisseur.setStrSTATUT(RETOUR_EN_ATTENTE);
         fournisseur.setDtUPDATED(new Date());
@@ -1373,6 +1380,12 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                  * validation sert a la reclamation et a l'avoir : aucun stock, aucun mouvement, aucun lot ne bouge.
                  */
                 return validerSansSortieStock(emg, fournisseur, details, params, json);
+            }
+            /* retour du 10/12 : plafond du BL reverifie avant toute sortie de stock (tout ou rien) */
+            String depassement = RetourEtats.depassement(emg, fournisseur.getLgRETOURFRSID());
+            if (depassement != null) {
+                return json.put("success", false).put("code", "PLAFOND").put("msg",
+                        depassement + " Rien n'est sorti du stock.");
             }
             DoubleAdder amount = new DoubleAdder();
             final TEmplacement empl = params.getOperateur().getLgEMPLACEMENTID();

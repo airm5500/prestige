@@ -620,8 +620,33 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                             text: 'Valider le retour',
                             id: 'btn_save',
                             iconCls: 'icon-clear-group',
+                            /* demande du 10/12 : le bouton de validation est vert */
+                            cls: 'btn-valider-vert',
+                            overCls: 'btn-valider-vert-over',
+                            pressedCls: 'btn-valider-vert-pressed',
                             scope: this,
                             handler: this.onbtnvalider
+                        },
+                        /* demande du 10/12 : quitter un retour commence = l'abandonner ; la question se pose ici, a la
+                           place du bouton « Retour », sans fenetre. Oui : rien n'est garde en base ; Non : on reste. */
+                        {xtype: 'component', id: 'retourAbandonQuestion', hidden: true,
+                            html: 'Abandonner ce retour ? Rien ne sera enregistré.',
+                            style: 'padding:2px 8px;font-weight:600;color:#8a1c12'},
+                        {
+                            text: 'Oui, abandonner',
+                            id: 'btn_abandon_oui',
+                            hidden: true,
+                            tooltip: 'Quitter l\'écran : ce retour n\'est pas enregistré',
+                            scope: this,
+                            handler: this.onAbandonOui
+                        },
+                        {
+                            text: 'Non, rester',
+                            id: 'btn_abandon_non',
+                            hidden: true,
+                            tooltip: 'Rester sur ce retour et continuer la saisie',
+                            scope: this,
+                            handler: this.onAbandonNon
                         },
                         {
                             text: 'Retour',
@@ -636,6 +661,17 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
                 }]
         });
         this.callParent();
+        /* demande du 10/12 : un retour commence puis quitte (bouton « Retour », autre menu, page fermee) n'est pas garde
+           en base ; seuls la validation et la mise en attente l'enregistrent */
+        var ecran = this;
+        this.surFermeturePage = function () {
+            ecran.retirerSaisie(true);
+        };
+        window.addEventListener('pagehide', this.surFermeturePage);
+        this.on('destroy', function () {
+            window.removeEventListener('pagehide', ecran.surFermeturePage);
+            ecran.retirerSaisie(false);
+        });
         Me.peutValider = null;
         Me.chargerDroits();
         this.on('afterlayout', this.loadStore, this, {
@@ -841,9 +877,44 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
     onStoreLoad: function () {
 
     },
+    /* demande du 10/12 : le retour affiche est une saisie que rien n'a encore enregistree (ni validation ni attente) */
+    saisieEnCours: function () {
+        return !!this.current && this.statutRetour() === 'is_Process';
+    },
+    /* retire la saisie de la base (une seule fois) ; a la fermeture de la page, l'envoi part par sendBeacon */
+    retirerSaisie: function (fermeture) {
+        if (!this.saisieEnCours()) {
+            return;
+        }
+        var url = '../api/v1/retourfournisseur/retirer-saisie/' + encodeURIComponent(this.current);
+        this.current = null;
+        if (fermeture && navigator.sendBeacon && navigator.sendBeacon(url, '')) {
+            return;
+        }
+        Ext.Ajax.request({method: 'POST', headers: {'Content-Type': 'application/json'}, url: url, params: '{}'});
+    },
+    questionAbandon: function (visible) {
+        Ext.Array.each(['retourAbandonQuestion', 'btn_abandon_oui', 'btn_abandon_non'], function (id) {
+            Ext.getCmp(id).setVisible(visible);
+        });
+        Ext.getCmp('btn_cancel').setVisible(!visible);
+    },
     onbtncancel: function () {
-
+        /* un produit sur un retour ni valide ni mis en attente : on demande avant de l'abandonner */
+        if (Me.saisieEnCours() && Ext.getCmp('gridpanelID').getStore().getCount() > 0) {
+            Me.questionAbandon(true);
+            Ext.getCmp('btn_abandon_non').focus();
+            return;
+        }
         testextjs.app.getController('App').onLoadNewComponentWithDataSource('retourfrsmanager', "", "", "");
+    },
+    onAbandonOui: function () {
+        /* la saisie est retiree de la base a la destruction de l'ecran */
+        testextjs.app.getController('App').onLoadNewComponentWithDataSource('retourfrsmanager', "", "", "");
+    },
+    onAbandonNon: function () {
+        Me.questionAbandon(false);
+        Ext.getCmp('str_NAME').focus();
     },
     /*
      * retours du 13/10 (point 1) : un profil qui porte le droit P_VALIDER_RETOUR_FRS valide le retour (sortie du stock) ;
@@ -1005,11 +1076,13 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
         if (!b.arme) {
             b.arme = true;
             b.setText(Me.peutValider === false ? 'Confirmer la mise en attente' : 'Confirmer : les quantités sortent du stock');
+            b.removeCls('btn-valider-vert');
             b.addCls('prestige-confirmer-bouton');
             b.minuteur = setTimeout(function () {
                 if (!b.isDestroyed && b.arme) {
                     b.arme = false;
                     b.removeCls('prestige-confirmer-bouton');
+                    b.addCls('btn-valider-vert');
                     b.setText(Me.libelleEnregistrer());
                 }
             }, 6000);
@@ -1018,6 +1091,7 @@ Ext.define('testextjs.view.commandemanagement.retourfournisseur.action.add', {
         clearTimeout(b.minuteur);
         b.arme = false;
         b.removeCls('prestige-confirmer-bouton');
+        b.addCls('btn-valider-vert');
         b.setText(Me.libelleEnregistrer());
         var valider = Me.peutValider !== false;
         var fin = PrestigeChargement.occuper(b, valider ? 'Validation du retour' : 'Mise en attente');
