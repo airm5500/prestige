@@ -15,7 +15,8 @@
  *      a rendre ; ouvert, il montre la monnaie due et propose les billets de 1 000 ; un montant inferieur au net le
  *      replie et le cache (remis a 0, bouton TERMINER LA VENTE) ; un nouveau montant le reaffiche replie. Au plus
  *      3 mises en page par touche tant que le volet ne change pas d'etat.
- * Bilan : les ventes du test (jamais cloturees) sont retirees avec leurs lignes, le stock des produits est identique
+ * Bilan : les ventes du test (jamais cloturees, identifiants releves a l'ecran) sont retirees avec leurs lignes, et elles seules ;
+ *        le stock des produits est identique
  * avant / apres, aucun mouvement de stock, parametres remis a leur valeur d'origine.
  *
  * Verrous : verrou du domaine et verrou global (durees mesurees), attendus puis leves.
@@ -65,14 +66,20 @@ const PRODUITS = q("SELECT f.int_CIP FROM t_famille f JOIN t_famille_stock s ON 
 const stockDe = () => q("SELECT GROUP_CONCAT(CONCAT(f.int_CIP, ':', s.int_NUMBER_AVAILABLE, ':', s.int_NUMBER) ORDER BY f.int_CIP) FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
   + " WHERE s.lg_EMPLACEMENT_ID = '1' AND f.int_CIP IN ('" + PRODUITS.join("','") + "')");
 const PARAM = 'KEY_TICKET_MONNAIE_CREATION_ACTIF';
-const PARAM_AVANT = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
+let PARAM_AVANT = null; // lu sous les verrous
 const TABLES_VENTE = ['t_preenregistrement_compte_client_tiers_payent', 't_preenregistrement_compte_client', 't_ordonnance_client_prevente',
   't_contre_indication_levee', 'notification_vente', 'kit_vente', 't_fidelite_mouvement', 't_preenregistrement_detail'];
 let DEBUT = '';
+/* seules les ventes creees par le navigateur du test sont retirees (identifiants releves a l'ecran) */
+const IDS = new Set();
 function ventesDuTest() {
-  const ids = q("SELECT GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "' AND dt_CREATED >= '" + DEBUT + "'");
+  const liste = [...IDS].filter((x) => /^[0-9a-f-]{8,40}$/i.test(x));
+  if (!liste.length) { return ''; }
+  const ids = q("SELECT GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN ('" + liste.join("','") + "')");
   return !ids || ids === 'NULL' ? '' : ids;
 }
+const autresVentes = () => q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "' AND dt_CREATED >= '" + DEBUT + "'"
+  + (IDS.size ? " AND lg_PREENREGISTREMENT_ID NOT IN ('" + [...IDS].join("','") + "')" : ''));
 function retirerVentes() {
   const ids = ventesDuTest();
   if (!ids) { return 0; }
@@ -89,17 +96,21 @@ function poserCaisse() {
     caisseCreee = true;
   }
 }
+/* chaque remise en etat est tentee meme si une autre echoue ; les erreurs sont rapportees, jamais avalees */
 function nettoyer() {
-  const n = retirerVentes();
-  q("UPDATE t_parameters SET str_VALUE = '" + PARAM_AVANT + "' WHERE str_KEY = '" + PARAM + "'");
-  if (caisseCreee) { q("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = 'e2e-mep-caisse'"); caisseCreee = false; }
-  return n;
+  let n = 0; const err = [];
+  try { n = retirerVentes(); } catch (e) { err.push('ventes : ' + e.message); }
+  try { if (PARAM_AVANT !== null) { q("UPDATE t_parameters SET str_VALUE = '" + PARAM_AVANT + "' WHERE str_KEY = '" + PARAM + "'"); } } catch (e) { err.push('parametre : ' + e.message); }
+  try { if (caisseCreee) { q("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = 'e2e-mep-caisse'"); caisseCreee = false; } } catch (e) { err.push('caisse : ' + e.message); }
+  if (err.length) { console.log('FAIL  nettoyage incomplet : ' + err.join(' | ')); }
+  return { n, err };
 }
 
 (async () => {
   if (PRODUITS.length < 3) { console.log('FAIL  trois produits en stock introuvables'); process.exit(1); }
   console.log('produits : ' + PRODUITS.join(' ') + ' ; ' + PARAM + ' avant : ' + PARAM_AVANT);
   prendre(VERROUS[0]); prendre(VERROUS[1]);
+  PARAM_AVANT = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
   DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
   const STOCK_AVANT = stockDe();
   poserCaisse();
@@ -143,6 +154,8 @@ function nettoyer() {
     await page.keyboard.press('Control+A'); await page.keyboard.type(String(qte)); await page.keyboard.press('Enter');
     await page.waitForTimeout(1000);
     await fermerBoite();
+    const id = await page.evaluate(() => { const v = testextjs.app.getController('VenteCtr').current; return v ? v.lgPREENREGISTREMENTID : null; });
+    if (id) { IDS.add(id); }
   };
   /* compteur des mises en page : Ext.layout.Context.run, appele par flushLayouts */
   await page.evaluate(() => {
@@ -223,8 +236,11 @@ function nettoyer() {
   const ids = ventesDuTest();
   const mvts = ids ? q('SELECT COUNT(*) FROM hmvtproduit WHERE pkey IN (' + ids + ') OR lg_PREENREGISTREMENT_DETAIL_ID IN (SELECT lg_PREENREGISTREMENT_DETAIL_ID FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (' + ids + '))') : '0';
   ok('bilan : aucun mouvement de stock pour les ventes non terminees', mvts === '0', mvts);
-  const n = nettoyer();
-  ok('bilan : ventes du test retirees', n >= 2 && ventesDuTest() === '', n + ' vente(s)');
+  ok('bilan : aucune autre vente du compte d essai pendant le test (rien d autre ne sera retire)', autresVentes() === '0', autresVentes());
+  const caisseTest = caisseCreee;
+  const { n, err } = nettoyer();
+  ok('bilan : les 2 ventes du test retirees, et elles seules', n === 2 && IDS.size === 2 && ventesDuTest() === '' && !err.length, n + ' vente(s) ; ' + err.join(' | '));
+  ok('bilan : caisse d essai retiree', !caisseTest || q("SELECT COUNT(*) FROM t_resume_caisse WHERE ld_CAISSE_ID = 'e2e-mep-caisse'") === '0');
   ok('bilan : stock des trois produits identique avant / apres', stockDe() === STOCK_AVANT, STOCK_AVANT + ' / ' + stockDe());
   ok('bilan : parametre ' + PARAM + ' remis a ' + PARAM_AVANT, q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'") === PARAM_AVANT);
   lever();
