@@ -56,8 +56,18 @@ async function connecterEtOuvrirVente() {
   await nouvelleVente(p);
   return sess;
 }
-async function nouvelleVente(p) {
+async function nouvelleVente(p, choixSortie) {
   await ouvrirEcran(p, 'cloturerventemanager');
+  /* retours du 25/11 (point 1.1) : quitter une vente qui a des produits ouvre la fenetre « Quitter la vente en cours ? »
+     (voulue). Le test y repond comme la caissiere : « Abandonner la vente » par defaut, ou le choix demande. */
+  const sortie = await p.waitForFunction(() => {
+    if (Ext.ComponentQuery.query('cloturerventemanager #addBtn').some((x) => x.isVisible(true))) { return 'liste'; }
+    return Array.from(document.querySelectorAll('div, dialog')).some((d) => d.getBoundingClientRect().height > 0
+      && /^\s*×?\s*Quitter la vente en cours \?/.test(d.textContent || '')) ? 'fenetre' : false;
+  }, null, { timeout: 60000 }).then((h) => h.jsonValue());
+  if (sortie === 'fenetre') {
+    await p.getByText(choixSortie === 'attente' ? 'Mettre en attente et quitter' : 'Abandonner la vente', { exact: true }).click();
+  }
   await visible(p, 'cloturerventemanager #addBtn');
   await vues.cliquer(p, 'cloturerventemanager #addBtn');
   await visible(p, CHAMP_PRODUIT);

@@ -85,7 +85,15 @@ const tri = (a) => a.slice().sort().join(';');
 
     /* ---------- 1. parametre a 1 : question, Echap, Entree, refus, cloture ---------- */
     exec("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = '" + CLE + "'");
+    /* la vente 0 a des produits : « Quitter la vente en cours ? » (voulue depuis le 25/11), « Abandonner la vente » */
+    const stockAvant0 = A.stock(P1);
     await C.nouvelleVente(p);
+    const reste0 = q("SELECT CONCAT((SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "' AND str_STATUT <> 'is_Closed'), '/',"
+      + " (SELECT COUNT(*) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "'), '/',"
+      + " (SELECT COUNT(*) FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID = '" + v0 + "' AND int_PRICE <> 0), '/',"
+      + " (SELECT COUNT(*) FROM mvttransaction WHERE pkey = '" + v0 + "'))");
+    ok('Vente 0 abandonnée par la fenêtre de sortie : ni ligne, ni part d’organisme, ni mouvement ; stock inchangé ; liste des ventes affichée',
+      /^[01]\/0\/0\/0$/.test(reste0) && A.stock(P1) === stockAvant0, reste0 + ' ; stock ' + stockAvant0 + ' -> ' + A.stock(P1));
     const v1 = await ouvrirVente('P1', true);
     const avant = { stock: [A.stock(P1), A.stock(P2)], journal: journal([P1.id, P2.id]), fiche: C.references(P1.id) + ' | ' + C.references(P2.id) };
     await taperCent(CIP1, TB);
