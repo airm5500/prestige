@@ -28,6 +28,8 @@ public class AbcArticleRessource {
     @EJB
     private AbcAnalysisService abcAnalysisService;
     @EJB
+    private rest.service.impl.abc.EvolutionAbcService evolutionAbcService;
+    @EJB
     private rest.report.ReportUtil reportUtil;
     @EJB
     private rest.service.SessionHelperService sessionHelperService;
@@ -319,6 +321,29 @@ public class AbcArticleRessource {
         JSONObject json = abcAnalysisService.evolution(dtStart, dtEnd, type, indicator, classe, search, codeFamille,
                 codeRayon, codeGrossiste, stockFilter, stockMin, stockMax);
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /**
+     * Plan du 08/12, point 6 : evolution de la classe ABC des produits demandes (badge monte / descend / maintien),
+     * pour une page de grille ou une fiche. Corps : {"ids": ["...", ...]}. Lecture seule.
+     */
+    @POST
+    @Path("evolutions")
+    public Response evolutions(String corps) {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray a = new JSONObject(corps == null || corps.trim().isEmpty() ? "{}" : corps)
+                    .optJSONArray("ids");
+            for (int i = 0; a != null && i < a.length(); i++) {
+                ids.add(a.optString(i, ""));
+            }
+        } catch (org.json.JSONException e) {
+            return Response.ok()
+                    .entity(new JSONObject().put("success", false).put("msg", "Demande illisible.").toString()).build();
+        }
+        return Response.ok()
+                .entity(new JSONObject().put("success", true).put("data", evolutionAbcService.lire(ids)).toString())
+                .build();
     }
 
     /** Declenche la reclassification automatique (respecte le verrou mensuel ABC_LAST_RECLASS_DATE). */

@@ -539,6 +539,15 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                     id: 'classe_abc_detail',
                                     fieldStyle: 'color:#1a3fc4;font-weight:bold;font-size:17px',
                                     value: 'Non classe'
+                                },
+                                {
+                                    // plan du 08/12, point 6 : evolution de la classe (fleche verte / rouge, tiret noir),
+                                    // cachee quand rien n'est connu (depart sans fleche)
+                                    hideLabel: true,
+                                    name: 'classe_abc_evolution_detail',
+                                    id: 'classe_abc_evolution_detail',
+                                    fieldStyle: 'font-size:14px',
+                                    hidden: true
                                 }
                             ]
                         },
@@ -1735,6 +1744,24 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
         Ext.getCmp('int_NUMBER_AVAILABLE').setValue(rec.int_NUMBER_AVAILABLE);
         // Classe ABC (lettre), stock reserve et stock total (= stock + reserve)
         Ext.getCmp('classe_abc_detail').setValue(abcClasseLetterDetail(rec.lg_CLASSE_ABC_ID));
+        (function (id) {
+            const champ = Ext.getCmp('classe_abc_evolution_detail');
+            if (!champ) {
+                return;
+            }
+            champ.setValue('');
+            champ.hide();
+            if (!id || !window.PrestigeAbc) {
+                return;
+            }
+            window.PrestigeAbc.demander([id], function (d) {
+                const c = Ext.getCmp('classe_abc_evolution_detail'), b = window.PrestigeAbc.badge(d[id], false);
+                if (c && !c.isDestroyed && b) {
+                    c.setValue(b);
+                    c.show();
+                }
+            });
+        }(rec.lg_FAMILLE_ID));
         const stockDispo = parseInt(rec.int_NUMBER_AVAILABLE, 10) || 0;
         const stockReserve = parseInt(rec.int_STOCK_RESERVE, 10) || 0;
         Ext.getCmp('int_STOCK_RESERVE_DETAIL').setValue(stockReserve);

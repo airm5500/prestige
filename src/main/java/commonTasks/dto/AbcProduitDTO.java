@@ -29,6 +29,9 @@ public class AbcProduitDTO {
     private Integer q2;
     private Integer q3;
     private String uniteCalcul;
+    /* plan du 08/12, point 6 : classe enregistree sur la fiche, et sens si la classe calculee etait appliquee */
+    private String classeEnregistree = "";
+    private String siApplique = "";
     /** Consommation (equivalent boite) par mois : index 0 = mois courant, 1 = M-1, ... */
     private long[] consoMois;
 
@@ -219,5 +222,21 @@ public class AbcProduitDTO {
 
     public void setConsoMois(long[] consoMois) {
         this.consoMois = consoMois;
+    }
+
+    public String getClasseEnregistree() {
+        return classeEnregistree;
+    }
+
+    public void setClasseEnregistree(String classeEnregistree) {
+        this.classeEnregistree = classeEnregistree;
+    }
+
+    public String getSiApplique() {
+        return siApplique;
+    }
+
+    public void setSiApplique(String siApplique) {
+        this.siApplique = siApplique;
     }
 }

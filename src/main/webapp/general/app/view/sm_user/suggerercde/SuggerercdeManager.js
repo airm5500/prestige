@@ -121,6 +121,9 @@ Ext.define('testextjs.view.sm_user.suggerercde.SuggerercdeManager', {
                     if (!successful) {
                         return;
                     }
+                    if (window.PrestigeAbc) {
+                        window.PrestigeAbc.charger(store, 'lg_FAMILLE_ID');
+                    }
 
                     var grid = Ext.getCmp('gridpanelSuggestionID');
                     Me_Window.getSuggestionAmount(orderIdRef);
@@ -1512,7 +1515,9 @@ onRemoveClick: function (grid, rowIndex) {
         }
         var t = Me_Window.columnRenderer(v, m, r, ligne, col, store, vue);
         t = c ? t + ' <span class="classe-abc" data-classe-abc="' + Ext.String.htmlEncode(c)
-                + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>' : t;
+                + '" style="color:#2E75B6;font-weight:600">(' + Ext.String.htmlEncode(c) + ')</span>'
+                /* plan du 08/12, point 6 : evolution de la classe (signe seul, detail en info-bulle) */
+                + (window.PrestigeAbc ? ' ' + window.PrestigeAbc.marque(store, r.get('lg_FAMILLE_ID'), true) : '') : t;
         var badge = Me_Window.badgeReserve(r);
         /* nom long : il se coupe (« … »), le badge reste entier et visible au bout de la cellule */
         return badge ? '<div style="display:flex;align-items:center;min-width:0"><span style="overflow:hidden;text-overflow:ellipsis;'

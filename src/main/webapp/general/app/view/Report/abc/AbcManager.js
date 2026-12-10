@@ -71,6 +71,10 @@ Ext.define('testextjs.view.Report.abc.AbcManager', {
                 },
                 load: function (store, records, success, operation) {
                     me.updateSummary(store);
+                    /* plan du 08/12, point 6 : evolution enregistree des produits de la page */
+                    if (success && window.PrestigeAbc) {
+                        window.PrestigeAbc.charger(store, 'produitId');
+                    }
                 }
             }
         });
@@ -248,6 +252,25 @@ Ext.define('testextjs.view.Report.abc.AbcManager', {
                                 const map = {A: '#1a7e1a', B: '#e67e00', C: '#d10000'};
                                 return '<span style="color:' + (map[v] || '#000') + ';font-weight:bold">' + (v || '') + '</span>';
                             }},
+                        /* plan du 08/12, point 6 : classe enregistree comparee a la precedente (dernier reclassement) */
+                        {header: 'Évolution', dataIndex: 'produitId', itemId: 'colEvolutionAbc', width: 120, sortable: false,
+                            renderer: function (v, m, r, i, c, s) {
+                                return window.PrestigeAbc ? window.PrestigeAbc.marque(s, v, false) : '';
+                            }},
+                        /* classe calculee comparee a la classe enregistree : ce que ferait « Appliquer aux fiches » (pale) */
+                        {header: 'Si appliqué', dataIndex: 'siApplique', itemId: 'colSiApplique', width: 95, align: 'center',
+                            renderer: function (v, m, r) {
+                                const e = r.get('classeEnregistree'), c = r.get('classe');
+                                const s = {monte: ['\u2191', '#7fbf7f'], descend: ['\u2193', '#e59a9a'], maintien: ['\u2014', '#9a9a9a']}[v];
+                                if (!s) {
+                                    return '';
+                                }
+                                const t = v === 'maintien' ? c : e + ' \u2192 ' + c;
+                                m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(v === 'maintien' ? 'Reste en ' + c + ' si la classification est appliquée'
+                                        : 'Passerait de ' + e + ' à ' + c + ' si la classification est appliquée') + '"';
+                                return '<span class="abc-si-applique" data-abc-sens="' + v + '" style="color:' + s[1] + '">'
+                                        + s[0] + ' ' + Ext.String.htmlEncode(t) + '</span>';
+                            }},
                         {header: 'Famille', dataIndex: 'famille', flex: 1},
                         {header: 'Rayon', dataIndex: 'rayon', flex: 1},
                         {header: 'Code Geo', dataIndex: 'codeGeoArticle', width: 100, hidden: true},
@@ -404,7 +427,12 @@ Ext.define('testextjs.view.Report.abc.AbcManager', {
         const totalCa = Ext.util.Format.number(sumField('chiffreAffaires'), '0,000.');
         const totalTxt = ' <span style="color:#222;font-weight:bold">( ' + totalNb
                 + ' produits -&gt; CA Total = ' + totalCa + ' F.CFA )</span>';
-        lbl.setText(fmt('A') + '  |  ' + fmt('B') + '  |  ' + fmt('C') + totalTxt);
+        /* plan du 08/12, point 6 : ce que changerait « Appliquer aux fiches » */
+        const si = summary.siApplique;
+        const siTxt = si ? ' <span class="abc-compteur-si-applique" style="color:#777">· Si appliqué : '
+                + '<span style="color:#177a17">' + (si.monte || 0) + ' montent</span>, '
+                + '<span style="color:#c62828">' + (si.descend || 0) + ' descendent</span></span>' : '';
+        lbl.setText(fmt('A') + '  |  ' + fmt('B') + '  |  ' + fmt('C') + totalTxt + siTxt);
     },
 
     showProduitDetail: function (rec) {
