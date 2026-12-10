@@ -17,7 +17,7 @@ Branche `PRES-/validateur-installation-charge` (worktree `D:\projet\p3\validateu
 |---|---|---|
 | installation | domain2 à 5 fils (réglage d'origine Payara) : 21/22, « Fils HTTP au moins 32 : max 5 » (passages 01:51 et 01:55) ; réglage posé mais redémarrage en attente : rouge | domain2 remis à 32/8 fils puis redémarré : 22/22 critique, 5/5 conseils (02:19) |
 | charge-postes | 5 fils : rouge (essai figé, 199 interblocages au journal) ; garde : domain11 « NON JOUÉ » (code 2) ; URL vers un autre domaine : FAIL cible incohérente | **Non obtenu** : à 32 fils aussi, l'application produit des interblocages réels (§ 4). Le vert attend leur correction. |
-| reveil-poste | — (pas de défaut réintroduit : la lenteur reste à mesurer, § 5) | passage court (pauses de 3 s) sous verrou de domain2 : 5/5 |
+| reveil-poste | 1er passage réel (05:25, pauses 2, 3, 10 min) rouge 7/11 **à tort** : le test refusait l'envoi des mesures du poste (`POST support/rum`, toutes les 60 s) et le comptait comme erreur ; corrigé | après correction, pause de 1,5 min : 5/5 ; délais du 1er passage ci-dessous |
 
 Constat sur le domaine du validateur lui-même : domain11 donne 19/22 (pool sans validation, sans `connectTimeout`
 ni `socketTimeout`). Non modifié sans accord.
@@ -64,12 +64,29 @@ Interblocages MariaDB (erreur 1213) à la clôture des ventes : 91 à 32 fils, 1
 `MvtProduitServiceImpl.verrouiller` (`flush()` puis `refresh(PESSIMISTIC_WRITE)`) ← `verrouillerArticles`. Le rapport du
 29/10 n'en comptait aucun. Confié à la session `interblocages-vente` (branche `interblocages-verrouiller-articles`).
 
-## 5. Reste à jouer (verrou global, après la campagne de la session principale)
+## 5. Résultat du réveil sur le poste local (domain2, 10/12 05:25)
 
-- `reveil-poste` avec les vraies pauses 2, 3 et 10 min sur domain2 ;
+| Recherche « PARA » (Fiche article) | Total | Connexion | Serveur (1er octet) | Navigateur |
+|---|---|---|---|---|
+| à chaud (référence) | 146 ms | 0 | 112 ms | 2 ms |
+| après 2 min sans activité | 148 ms | 0 | 108 ms | 3 ms |
+| après 3 min | 148 ms | 0 | 110 ms | 2 ms |
+| après 10 min | 155 ms | 0 | 112 ms | 3 ms |
+
+Session toujours valide (identifiants conservés, aucun retour à la connexion, aucun 401/403). **La lenteur au réveil
+n'est pas reproduite** par un navigateur piloté sur le poste du serveur : ni le serveur, ni le pool, ni la session ne
+ralentissent après 10 min. La cause est donc à chercher côté poste réel : mise en veille de la carte réseau ou de
+Windows, onglet en arrière-plan ralenti par le navigateur, connexion rouverte à travers le réseau de l'officine,
+antivirus ou proxy. Une mesure sur un poste de comptoir est nécessaire : le même test, lancé depuis ce poste vers le
+serveur de l'officine, dira quelle part (connexion, serveur, navigateur) porte l'écart. Une partie du test de domain8
+(session des interblocages) a tourné pendant la pause de 10 min ; sans effet visible sur les délais.
+
+## 6. Reste à jouer (verrou global, après la campagne de la session principale)
+
+- `reveil-poste` rejoué en entier après la correction de l'envoi des mesures (vert attendu, délais ci-dessus) ;
 - `charge-postes` à 32 fils une fois les interblocages corrigés, pour le vert.
 
-## 6. Traces laissées
+## 7. Traces laissées
 
 - capitale : compte d'essai `e2e` (et `e2e-sa`) créé par `compte-essai.sql`, migrations Flyway appliquées ; ventes des
   postes d'essai (marquées comptes `e2e-cNN`) ;

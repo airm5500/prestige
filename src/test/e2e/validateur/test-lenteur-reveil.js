@@ -45,7 +45,10 @@ const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  
   let enVol = 0, derniere = Date.now();
   const faites = [];
   const erreurs = [];
-  const suivi = (r) => ['xhr', 'fetch', 'document', 'script'].includes(r.resourceType());
+  /* mesures de delai envoyees par le poste lui-meme (mesures-rum.js, POST support/rum, sans donnee metier) : laissees
+     passer comme sur un vrai poste, hors chronometrage (essai du 10/12 : leur refus etait compte comme une erreur) */
+  const estRum = (u) => /\/support\/rum/.test(u);
+  const suivi = (r) => ['xhr', 'fetch', 'document', 'script'].includes(r.resourceType()) && !estRum(r.url());
   const departs = new Map();
   p.on('request', (r) => { if (suivi(r)) { enVol++; derniere = Date.now(); departs.set(r, Date.now()); } });
   const finReq = (r, echec) => {
@@ -100,7 +103,7 @@ const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  
     /* LECTURE SEULE : toute ecriture partie de la page est refusee sans atteindre le serveur */
     let ecritures = 0;
     await p.route('**/*', (route) => { const m = route.request().method();
-      if (m !== 'GET' && !/\/(search|list|liste|find|rechercher)/i.test(route.request().url())) { ecritures++; return route.abort(); } return route.continue(); });
+      if (m !== 'GET' && !estRum(route.request().url()) && !/\/(search|list|liste|find|rechercher)/i.test(route.request().url())) { ecritures++; return route.abort(); } return route.continue(); });
     await rechercher('a chaud, 1re (chauffe)');
     const chaud = await rechercher('a chaud, reference');
     ok('A chaud : la recherche est bien partie au serveur (produit-search/fiche)', /produit-search\/fiche/.test(chaud.pire.url), chaud.pire.url);
