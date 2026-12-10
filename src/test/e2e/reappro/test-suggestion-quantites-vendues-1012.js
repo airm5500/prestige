@@ -21,6 +21,13 @@
  *    touchee = regle complete (R__proc_indicateur_sugges.sql) ;
  *  - retrait : lignes, suggestions et couples crees retires ; etat de toutes les fiches identique a celui d'avant.
  *
+ * Troisieme cas, panne au milieu (10/12, une transaction par produit : EcritureSuggestionLots) : un declencheur d'essai
+ * (zze2e_panne_suggestion, retire ensuite) refuse l'ecriture d'un produit choisi au milieu de l'ordre d'ecriture. La
+ * suggestion doit rester coherente : ce seul produit manque (signale parmi les ignores), toutes les autres lignes sont
+ * celles du premier cas (meme produit, grossiste, quantite), aucune ligne orpheline, aucun produit en double, aucune
+ * suggestion vide ; ecran « Suggestions » : nombre de lignes, quantite et total d'achat de chaque suggestion = base.
+ * Ancien code (une seule transaction) : la panne annule toute la suggestion (echec du test).
+ *
  * Base d'essai seulement (ecrit puis retire). Lancement :
  *   BASE=http://localhost:15090/prestige DB_TEST=laborex_audit E2E_BASE_LIBRE=1 node src/test/e2e/reappro/test-suggestion-quantites-vendues-1012.js
  */
@@ -79,7 +86,10 @@ function photo() {
   };
 }
 
-async function cas(p, nom, reappro, du, au) {
+const PANNE = 'zze2e_panne_suggestion';
+const retirerPanne = () => q(`DROP TRIGGER IF EXISTS ${PANNE}`);
+
+async function cas(p, nom, reappro, du, au, opts = {}) {
   const avant = photo();
   photoAvantCas = avant;
   /* « rechercher » puis lecture de la liste affichee (meme route et memes filtres que la grille) */
@@ -94,6 +104,14 @@ async function cas(p, nom, reappro, du, au) {
     const j = await r.json();
     return { total: st.getTotalCount(), data: (j.data || []).map((x) => [x.lgFAMILLEID, Number(x.intQUANTITY)]) };
   });
+  if (opts.panne) {
+    q(`DELIMITER $$
+CREATE TRIGGER ${PANNE} BEFORE INSERT ON t_suggestion_order_details FOR EACH ROW
+BEGIN
+  IF NEW.lg_FAMILLE_ID = '${opts.panne}' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ZZE2E panne simulee'; END IF;
+END$$
+DELIMITER ;`);
+  }
   /* « Suggerer » : fleche du bouton, puis l'entree du menu */
   const id = await p.evaluate(() => Ext.ComponentQuery.query('articlevendurecapitulatif splitbutton[text=Suggerer]')[0].getId());
   const box = await p.locator('#' + id).boundingBox();
@@ -104,6 +122,7 @@ async function cas(p, nom, reappro, du, au) {
   const annonce = Number((message.match(/produits suggérés\s*:\s*(\d+)/) || [])[1]);
   const ignoresAnnonces = Number((message.match(/ignorés\)\s*:\s*(\d+)/) || [0, 0])[1]);
   await p.evaluate(() => { Ext.MessageBox.hide(); });
+  if (opts.panne) { retirerPanne(); }
 
   const apres = photo();
   const nouvelles = [...apres.suggestions].filter((s) => !avant.suggestions.has(s));
@@ -164,13 +183,48 @@ async function cas(p, nom, reappro, du, au) {
   }
   ok(nom + ' : etat de commande de chaque fiche touchee = regle complete', horsRegle.length === 0, horsRegle.slice(0, 5).map((r) => r.join(' ')).join(' ; '));
 
+  if (opts.panne) {
+    const cle = (l) => l[1] + '|' + l[2] + '|' + l[3];
+    ok(nom + ' : produit en panne absent des lignes', !ls.some((l) => l[1] === opts.panne));
+    const attendu = opts.reference.filter((l) => l[1] !== opts.panne).map(cle).sort();
+    const obtenu = ls.map(cle).sort();
+    ok(nom + ' : toutes les autres lignes ecrites, identiques au cas sans panne (produit, grossiste, quantite)',
+      JSON.stringify(attendu) === JSON.stringify(obtenu), obtenu.length + ' / ' + attendu.length);
+    ok(nom + ' : produit en panne compte parmi les ignores annonces', ignoresAnnonces === opts.ignoresReference + opts.reference.filter((l) => l[1] === opts.panne).length,
+      ignoresAnnonces + ' / ' + opts.ignoresReference);
+    const orphelines = q(`SELECT COUNT(*) FROM t_suggestion_order_details d LEFT JOIN t_suggestion_order s ON s.lg_SUGGESTION_ORDER_ID = d.lg_SUGGESTION_ORDER_ID
+      WHERE s.lg_SUGGESTION_ORDER_ID IS NULL`);
+    ok(nom + ' : aucune ligne orpheline en base', orphelines === '0', orphelines);
+    /* ecran « Suggestions » : meme route que sa grille, suggestions creees seulement */
+    const lib2 = await p.evaluate(() => { let r = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode()
+      .cascadeBy((n) => { if (!r && n.get('id') === 'i_sugg_manager' && n.parentNode) { r = [n.parentNode.get('text'), n.get('text')]; } }); return r; });
+    await vues.ouvrirEcran(p, lib2 ? lib2[0] : '', lib2 ? lib2[1] : 'Suggestions', 'i_sugg_manager');
+    await p.waitForFunction(() => { const g = Ext.getCmp('i_sugg_managerID'); return g && g.isVisible(true) && !g.getStore().isLoading(); }, null, { timeout: 60000 });
+    const ecran = await p.evaluate(async () => {
+      const st = Ext.getCmp('i_sugg_managerID').getStore();
+      const pr = Object.assign({}, st.lastOptions && st.lastOptions.params, { start: 0, limit: 100000, page: 1 });
+      const r = await fetch('../api/v1/suggestion/list?' + new URLSearchParams(pr).toString(), { credentials: 'same-origin' });
+      const j = await r.json();
+      return (j.data || []).map((x) => [x.lg_SUGGESTION_ORDER_ID, Number(x.int_NOMBRE_ARTICLES), Number(x.int_NUMBER), Number(x.int_TOTAL_ACHAT)]);
+    });
+    const base = new Map(lignes(`SELECT lg_SUGGESTION_ORDER_ID, COUNT(*), SUM(int_NUMBER), SUM(int_NUMBER * int_PAF_DETAIL) FROM t_suggestion_order_details
+      WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}') GROUP BY lg_SUGGESTION_ORDER_ID`).map((r) => [r[0], r.slice(1).map(Number)]));
+    const vus = ecran.filter((e) => base.has(e[0]));
+    const ecarts = vus.filter((e) => JSON.stringify(e.slice(1)) !== JSON.stringify(base.get(e[0])));
+    ok(nom + ' : ecran Suggestions = base (lignes, quantite, total d\'achat) pour chaque suggestion creee',
+      vus.length === nouvelles.length && ecarts.length === 0,
+      vus.length + ' / ' + nouvelles.length + ' affichee(s) ; ecarts : ' + ecarts.slice(0, 3).map((e) => e.join(' ') + ' base ' + base.get(e[0]).join(' ')).join(' ; '));
+  }
+
   /* retrait : lignes (les declencheurs recalculent l'etat), suggestions, couples */
+  const resultat = { ls, ignoresAnnonces };
   retirer();
   const fin = photo();
   const restes = [...fin.etats].filter(([k, v]) => avant.etats.get(k) !== v);
   ok(nom + ' : retrait complet (suggestions, lignes, couples) et etat de toutes les fiches comme avant',
     fin.suggestions.size === avant.suggestions.size && fin.couples.size === avant.couples.size && fin.lignesSugg.size === avant.lignesSugg.size && restes.length === 0,
     restes.length + ' fiche(s) d\'etat different : ' + restes.slice(0, 3).map(([k, v]) => k + ' ' + avant.etats.get(k) + ' -> ' + v).join(', '));
+  return resultat;
 }
 
 (async () => {
@@ -193,12 +247,17 @@ async function cas(p, nom, reappro, du, au) {
     await vues.saisir(p, '#dt_debut', du.split('-').reverse().join('/'));
     await vues.saisir(p, '#dt_fin', au.split('-').reverse().join('/'));
     await p.evaluate(() => { Ext.getCmp('str_TYPE_TRANSACTION').setValue('ALL'); });
-    await cas(p, 'quantites vendues', false, du, au);
+    const ref = await cas(p, 'quantites vendues', false, du, au);
     await cas(p, 'quantites de reappro', true, du, au);
+    /* produit en panne : au milieu de l'ordre d'ecriture, ecrit chez un seul grossiste dans le premier cas */
+    const uniques = [...new Set(ref.ls.map((l) => l[1]))].filter((x) => ref.ls.filter((l) => l[1] === x).length === 1).sort();
+    const panne = uniques[Math.floor(uniques.length / 2)];
+    console.log('   panne simulee sur le produit ' + panne + ' (' + uniques.length + ' produits candidats)');
+    await cas(p, 'panne au milieu', false, du, au, { panne, reference: ref.ls, ignoresReference: ref.ignoresAnnonces });
   } catch (e) {
     ok('deroulement sans erreur', false, e.message);
   } finally {
-    try { retirer(); } catch (e) { ok('retrait apres arret', false, e.message); }
+    try { retirerPanne(); retirer(); } catch (e) { ok('retrait apres arret', false, e.message); }
     await navigateur.close();
   }
   const ko = res.filter((x) => !x).length;
