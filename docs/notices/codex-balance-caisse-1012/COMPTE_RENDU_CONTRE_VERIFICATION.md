@@ -28,3 +28,23 @@ Consignes `CONSIGNES_CODEX_2.md`, retour `RETOUR_CODEX_2.md` (lecture seule).
 | 5 | Confirmé, moyen : le détail des TP reste affiché après le retrait d'un TP | **Confirmé, introduit.** | e2e `[P5D]` : **rouge** (la part du TP retiré restait affichée), puis vert. Après un nouveau calcul du net : une seule ligne, égale à PART ASSURANCE. | Détail masqué au retrait d'un TP (`removetierspayant`) et au changement des TP du client (`updateClientAssurance`). Il revient à la touche Entrée. |
 | 6 | Faible : un compte absent des blocs serait affiché « Tiers payant » | **Suspecté, non reproductible par l'écran.** La réponse du net porte les TP de la vente, et les blocs sont reconstruits à chaque changement. | Aucun test ne montre de défaut. | Aucune : la somme affichée reste égale à PART ASSURANCE. |
 | 7 | Suspecté : une réponse de net tardive appliquée à une autre vente | **Préexistant** : l'ordre des réponses vaut déjà pour PART ASSURANCE et le net. Le détail suit exactement le même chemin. | Aucun test ne montre de défaut propre au détail. | Aucune. |
+
+## Mesures de délai (10/12, domain9, laborex_v1_db, sous le verrou global)
+
+Ancien WAR = intégration 31e2bd284, nouveau WAR = branche. Domaine redémarré avant chaque série. Script
+`outils/mesures/mesure-balance-1012.js` : 8 jours passés distincts, puis 10 exports CSV et 10 connexions. Médiane en ms
+(maximum entre parenthèses). Le validateur faisait des tests d'écran sur domain11 en même temps : les séries sont
+alternées (avant, après, avant, après) pour comparer à charge égale.
+
+| Série | Balance | Balance (cache) | PDF | PDF (cache) | Export CSV | Connexion |
+|---|---|---|---|---|---|---|
+| Avant 1 (à froid) | 350 (492) | 109 (121) | 42 (1 655) | 41 (72) | 7 (26) | 37 (47) |
+| Après 1 | 132 (152) | 103 (111) | 47 (1 629) | 41 (74) | 7 (28) | 42 (49) |
+| Avant 2 | 119 (160) | 104 (147) | 52 (1 938) | 46 (78) | 7 (29) | 39 (45) |
+| Après 2 | 113 (140) | 107 (125) | 39 (1 959) | 41 (74) | 6 (24) | 41 (49) |
+
+Aucune lenteur nouvelle. Les écarts restent dans la variation d'une série à l'autre. Pour la connexion, la lecture
+du drapeau du mot de passe provisoire coûte au plus 2 à 3 ms. Le maximum du PDF correspond à la première génération
+(compilation du modèle), identique avant et après. Les délais de l'écran de vente sont mesurés par les tests :
+- détail des TP : clic « AFFICHER NET A PAYER » → PART ASSURANCE posée en 215 à 660 ms, sans requête ajoutée ;
+- trace du point 4 : message affiché en 62 ms avant, 72 ms après, sans attendre la trace.
