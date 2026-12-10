@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Prestige - sonde des gels
 // @namespace    prestige.diagnostic
-// @version      1.2
+// @version      1.3
 // @description  Mesure le delai de chaque touche et les gels de la page sur Prestige ; releve sauvegarde dans Firefox, telecharge d'un clic sur la pastille.
 // @match        *://*/prestige/*
 // @run-at       document-idle
@@ -145,21 +145,36 @@
     pastille.style.cssText = 'position:fixed;left:6px;bottom:6px;z-index:99999;background:#1e3a5f;color:#fff;font:12px Arial;padding:3px 8px;border-radius:10px;opacity:.85;pointer-events:none';
     pastille.textContent = 'sonde : 0 gel';
     var majPastille = function () {
-        pastille.textContent = 'sonde : ' + gels.length + ' gel' + (gels.length > 1 ? 's' : '') + ' ; touches lentes ' + lentes.length + '/' + touches.total
+        var travail = gels.filter(function (g) {
+            return g.moment !== 'demarrage';
+        }).length;
+        pastille.textContent = 'sonde : ' + travail + ' gel' + (travail > 1 ? 's' : '') + (gels.length > travail ? ' (+' + (gels.length - travail) + ' au demarrage)' : '')
+                + ' ; touches lentes ' + lentes.length + '/' + touches.total
                 + (touches.pireMs ? ' (pire ' + (touches.pireMs / 1000).toFixed(1) + ' s)' : '');
-        if (gels.length || touches.plus1000) {
+        if (travail || touches.plus1000) {
             pastille.style.background = '#c0392b';
         }
     };
     document.body.appendChild(pastille);
     /* detecteur : minuteur de 100 ms ; un ecart > 1 s = page bloquee */
-    var prec = performance.now();
+    var prec = performance.now(), cacheeDepuis = document.hidden ? prec : -1, installee = prec;
+    /* page cachee (Firefox reduit, autre onglet, ecran de veille) : le navigateur ralentit lui-meme les minuteurs ;
+     * ce n'est pas un gel. Tout ecart qui touche une periode cachee est ignore. */
+    document.addEventListener('visibilitychange', function () {
+        cacheeDepuis = performance.now();
+    });
     setInterval(function () {
         var t = performance.now(), ecart = t - prec;
+        if (ecart > SEUIL && (document.hidden || cacheeDepuis >= prec - 100)) {
+            prec = t;
+            return;
+        }
         if (ecart > SEUIL) {
             var ecran = ecranOuvert();
             garder(gels, {
                 heure: maintenant(), dureeMs: Math.round(ecart), ecran: ecran,
+                /* les 30 premieres secondes apres le chargement : demarrage de Prestige (ecrans charges), compte a part */
+                moment: t - installee < 30000 ? 'demarrage' : 'travail',
                 champActif: (document.activeElement && document.activeElement.id) || '',
                 appelsAvant: appels.filter(function (a) {
                     return a.fin >= prec - 3000;
