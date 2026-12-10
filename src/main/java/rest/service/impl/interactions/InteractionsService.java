@@ -55,20 +55,31 @@ public class InteractionsService {
                 }
             }
         }
-        for (Object[] l : (List<Object[]>) em
+        List<Object[]> classes = em
                 .createNativeQuery("SELECT str_CLE_DCI, str_LIBELLE_DCI, str_CLE_CLASSE,"
                         + " str_LIBELLE_CLASSE FROM t_interaction_classe ORDER BY str_CLE_CLASSE, str_CLE_DCI")
-                .getResultList()) {
+                .getResultList();
+        List<Object[]> couples = em.createNativeQuery("SELECT str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
+                + " str_CLE_B, str_LIBELLE_B FROM t_interaction WHERE str_SOURCE <> 'MAYITE' ORDER BY str_CLE_A")
+                .getResultList();
+        // toutes les substances d'abord, les classes ensuite : une classe homonyme d'une substance ne la remplace
+        // jamais, quel que soit l'ordre des lignes (le texte Mayite cite la substance ; contre-verification du 10/12)
+        for (Object[] l : classes) {
             m.putIfAbsent(s(l[0]), new String[] { InteractionsLocales.DCI, s(l[1]) });
-            // une classe homonyme d'une substance ne la remplace pas : le texte cite la substance (10/12)
-            m.putIfAbsent(s(l[2]), new String[] { InteractionsLocales.CLASSE, s(l[3]) });
         }
-        for (Object[] l : (List<Object[]>) em
-                .createNativeQuery("SELECT str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
-                        + " str_CLE_B, str_LIBELLE_B FROM t_interaction WHERE str_SOURCE <> 'MAYITE' ORDER BY str_CLE_A")
-                .getResultList()) {
-            m.putIfAbsent(s(l[1]), new String[] { s(l[0]), s(l[2]) });
-            m.putIfAbsent(s(l[4]), new String[] { s(l[3]), s(l[5]) });
+        for (boolean classe : new boolean[] { false, true }) {
+            for (Object[] l : couples) {
+                for (int i : new int[] { 0, 3 }) {
+                    if (InteractionsLocales.CLASSE.equals(type(s(l[i]))) == classe) {
+                        m.putIfAbsent(s(l[i + 1]), new String[] { type(s(l[i])), s(l[i + 2]) });
+                    }
+                }
+            }
+            if (!classe) {
+                for (Object[] l : classes) {
+                    m.putIfAbsent(s(l[2]), new String[] { InteractionsLocales.CLASSE, s(l[3]) });
+                }
+            }
         }
         m.remove("");
         return m;

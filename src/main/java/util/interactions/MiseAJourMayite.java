@@ -87,7 +87,12 @@ public final class MiseAJourMayite {
     public static Bilan executer(Source s, Depot d, int pagesMax, Pause pause) {
         Bilan b = new Bilan();
         Map<String, String[]> connus = d.connus();
-        String catalogue = empreinte(String.join(",", new TreeMap<>(connus).keySet()));
+        // cles et types : une cle qui change de type (classe / substance homonymes) fait relire les pages (10/12)
+        StringBuilder cat = new StringBuilder();
+        for (Map.Entry<String, String[]> e : new TreeMap<>(connus).entrySet()) {
+            cat.append(e.getKey()).append('=').append(e.getValue()[0]).append(',');
+        }
+        String catalogue = empreinte(cat.toString());
         TreeMap<String, Object> travail = new TreeMap<>();
         for (String[] x : d.dciUtilisees()) {
             travail.put("1|" + x[0], x);

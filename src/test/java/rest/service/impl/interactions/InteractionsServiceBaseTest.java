@@ -586,6 +586,71 @@ class InteractionsServiceBaseTest {
         assertEquals("CLASSE", connus.get("zzaudit classe k")[0], "une classe sans homonyme reste une classe");
     }
 
+    /** Contre-verification du 10/12 (2e passe), point 3 : la substance l'emporte quel que soit l'ordre des lignes. */
+    @Test
+    void dictionnaireMayiteSubstanceConnueParUnCoupleSeulement() throws Exception {
+        // OMEGA absente de t_dci ; classe OMEGA (contient WARF) lue avant le couple qui cite la substance OMEGA
+        BaseJdbc.exec(cx, "INSERT INTO t_interaction_classe (str_CLE_CLASSE, str_LIBELLE_CLASSE, str_CLE_DCI,"
+                + " str_LIBELLE_DCI, str_SOURCE, dt_CREATED) VALUES ('zzaudit omega', 'ZZAUDIT OMEGA', 'zzaudit warf',"
+                + " 'ZZAUDIT WARF', 'FICHIER', NOW())");
+        assertTrue(svc
+                .enregistrer(new JSONObject().put("typeA", "DCI").put("libelleA", "ZZAUDIT OMEGA")
+                        .put("typeB", "CLASSE").put("libelleB", "ZZAUDIT CLASSE K").put("gravite", 2), USER)
+                .getBoolean("success"));
+        assertEquals("DCI", svc.connus().get("zzaudit omega")[0]);
+    }
+
+    /** Point 5 : la mise a jour Mayite ne reprend pas la ligne de la classe homonyme pour la substance. */
+    @Test
+    void miseAJourMayiteNeReprendPasLaLigneDeLaClasseHomonyme() throws Exception {
+        BaseJdbc.exec(cx,
+                "INSERT INTO t_interaction (lg_INTERACTION_ID, str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
+                        + " str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_NIVEAU, str_SOURCE, str_ORIGINE, bool_ACTIF, bool_A_RELIRE,"
+                        + " dt_CREATED) VALUES ('ZZAUDIT-CLA', 'CLASSE', 'zzaudit alpha', 'ZZAUDIT ALPHA', 'DCI', 'zzaudit gamma',"
+                        + " 'ZZAUDIT GAMMA', 2, 'Précaution d''emploi', 'MAYITE', 'zzaudit beta', 1, 1, NOW())");
+        java.util.Map<String, String[]> connus = new java.util.HashMap<>();
+        connus.put("zzaudit alpha", new String[] { "DCI", "ZZAUDIT ALPHA" });
+        svc.enregistrer("zzaudit gamma", "ZZAUDIT GAMMA", "REF", "EMP", util.interactions.TexteInteractions
+                .lire("Contre-indiqué avec ZZAUDIT ALPHA.", java.util.Set.of("zzaudit gamma"), connus));
+        assertEquals("CLASSE|DCI|2|ZZAUDIT-CLA ; DCI|DCI|4|nouvelle",
+                BaseJdbc.q(cx, "SELECT GROUP_CONCAT(CONCAT_WS('|',"
+                        + " str_TYPE_A, str_TYPE_B, int_GRAVITE, IF(lg_INTERACTION_ID = 'ZZAUDIT-CLA', lg_INTERACTION_ID, 'nouvelle'))"
+                        + " ORDER BY str_TYPE_A SEPARATOR ' ; ') FROM t_interaction WHERE str_SOURCE = 'MAYITE'"
+                        + " AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit gamma'"));
+    }
+
+    /** Points 1 et 4 : la migration V8.4.8 range une ligne ancienne (substance avant classe homonyme), rejouable. */
+    @Test
+    void migrationRangeLesLignesAnciennes() throws Exception {
+        BaseJdbc.exec(cx,
+                "INSERT INTO t_interaction (lg_INTERACTION_ID, str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
+                        + " str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_NIVEAU, str_SOURCE, bool_ACTIF, bool_A_RELIRE, dt_CREATED)"
+                        + " VALUES ('ZZAUDIT-ANC', 'DCI', 'zzaudit alpha', 'Alpha substance', 'CLASSE', 'zzaudit alpha',"
+                        + " 'Alpha classe', 1, 'À prendre en compte', 'OFFICINE', 1, 0, NOW())");
+        String sql = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("src/main/resources/db/migration/V8.4.8__interactions_types_distincts.sql")),
+                "UTF-8");
+        for (int fois = 0; fois < 2; fois++) { // rejouable
+            for (String ordre : sql.replaceAll("(?m)^--.*$", "").split(";")) {
+                if (!ordre.trim().isEmpty()) {
+                    BaseJdbc.exec(cx, ordre);
+                }
+            }
+        }
+        assertEquals("CLASSE|Alpha classe|DCI|Alpha substance", BaseJdbc.q(cx, "SELECT CONCAT_WS('|', str_TYPE_A,"
+                + " str_LIBELLE_A, str_TYPE_B, str_LIBELLE_B) FROM t_interaction WHERE lg_INTERACTION_ID = 'ZZAUDIT-ANC'"));
+        assertFalse(svc
+                .enregistrer(new JSONObject().put("typeA", "DCI").put("libelleA", "ZZAUDIT ALPHA")
+                        .put("typeB", "CLASSE").put("libelleB", "ZZAUDIT ALPHA").put("gravite", 3), USER)
+                .getBoolean("success"), "meme couple : doublon refuse, pas de seconde ligne");
+        assertEquals("1",
+                BaseJdbc.q(cx, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()"
+                        + " AND TABLE_NAME = 't_interaction' AND INDEX_NAME = 't_interaction_uk_types' AND SEQ_IN_INDEX = 1"));
+        assertEquals("0",
+                BaseJdbc.q(cx, "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()"
+                        + " AND TABLE_NAME = 't_interaction' AND INDEX_NAME = 't_interaction_uk'"));
+    }
+
     /** Points 1 et 3 : saisie et import distinguent une classe et une substance de meme nom. */
     @Test
     void saisieEtImportDistinguentClasseEtSubstanceHomonymes() throws Exception {

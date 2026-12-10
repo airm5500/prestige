@@ -135,6 +135,26 @@ class MiseAJourMayiteTest {
         return MiseAJourMayite.executer(m, d, pages, () -> pauses[0]++);
     }
 
+    /** Contre-verification du 10/12 : une cle qui change de type (classe / substance homonymes) fait relire la page. */
+    @Test
+    void unChangementDeTypeFaitRelireLaPage() {
+        Mayite m = new Mayite();
+        Depot d = new Depot();
+        d.connus.put("ains", new String[] { "CLASSE", "AINS" });
+        d.dcis.add(new String[] { "ibuprofene", "IBUPROFENE" });
+        m.parDci.put("ibuprofene", new JSONArray().put(res("X2", "BRUFEN", "Ibuprofène")));
+        m.textes.put("X2", "AINS : prudence.");
+        lancer(m, d, 100);
+        assertEquals("CLASSE", d.ecrits.get("ibuprofene").get(0).type);
+        int e = d.ecritures;
+        lancer(m, d, 100);
+        assertEquals(e, d.ecritures, "rien de change : page non reecrite");
+        d.connus.put("ains", new String[] { "DCI", "AINS" });
+        lancer(m, d, 100);
+        assertEquals(e + 1, d.ecritures, "meme cle, autre type : page relue et reecrite");
+        assertEquals("DCI", d.ecrits.get("ibuprofene").get(0).type);
+    }
+
     @Test
     void casEcritsALaMain() {
         Mayite m = new Mayite();
