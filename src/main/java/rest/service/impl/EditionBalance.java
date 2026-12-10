@@ -27,6 +27,7 @@ public final class EditionBalance {
     // libelles courts : la colonne du PDF coupe au-dela d'une quarantaine de caracteres
     public static final String LIBELLE_PART_CLIENT = "    Part client des ventes à crédit";
     public static final String LIBELLE_TOTAL_CAISSE = "TOTAL CAISSE";
+    public static final String LIBELLE_DIFFERE_CLIENT = "Différé clients (ventes à crédit)";
 
     private EditionBalance() {
     }
@@ -108,6 +109,14 @@ public final class EditionBalance {
         if (totalCaisse != null) {
             l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_TOTAL_CAISSE, true, false,
                     n(totalCaisse.optLong("montant")), "", "", ""));
+        }
+
+        // Precision du 10/12 : differe laisse par les clients sur les ventes a credit (a cote des reglements de
+        // differes)
+        JSONObject differeClient = v.optJSONObject("differeClientCredit");
+        if (differeClient != null) {
+            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_DIFFERE_CLIENT, false, false,
+                    n(differeClient.optLong("montant")), "", "", ""));
         }
 
         // 3. clients et ventes

@@ -146,6 +146,11 @@ public final class VentilationBalance {
                         .put("montant", totalEspeces(especesVentes, especesHorsCa, especesMouvements)));
         json.put("caisse", caisse);
         json.put("totalCaisse", totalCaisse(summary));
+        /*
+         * Precision du 10/12 : le resume ne montrait que les reglements de differes. Le differe laisse par les clients
+         * sur les ventes a credit (reste a payer, hors part des organismes) a sa propre ligne.
+         */
+        json.put("differeClientCredit", new JSONObject().put("montant", credit == null ? 0 : credit.getMontantDiff()));
         return json;
     }
 

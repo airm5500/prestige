@@ -43,6 +43,8 @@ public class VentilationBalanceTest {
         // ventes a credit : 25 000 net, dont 20 000 pris en charge par les organismes et 5 000 par le client
         BalanceDTO vo = ligne(Constant.VENTE_ASSURANCE, 10, 25000);
         vo.setMontantTp(20000);
+        // part client 5 000 : 3 500 payes au comptoir, 1 500 laisses en differe
+        vo.setMontantDiff(1500);
         List<BalanceDTO> balances = List.of(ligne(Constant.VENTE_COMPTANT, 30, 75000), vo);
         List<ModeReglementMontantDTO> modes = List.of(new ModeReglementMontantDTO("1", "Espèces", false, 60000),
                 new ModeReglementMontantDTO("7", "ORANGE", true, 12000),
@@ -67,6 +69,16 @@ public class VentilationBalanceTest {
         assertEquals(20.0, v.getJSONObject("credit").getDouble("partMontant"), 0.001);
         assertEquals(5000, v.getJSONObject("partClientCredit").getLong("montant"));
         assertEquals(5.0, v.getJSONObject("partClientCredit").getDouble("partMontant"), 0.001);
+    }
+
+    @Test
+    public void differeClientDesVentesACredit() {
+        JSONObject v = exemple();
+        assertEquals(1500, v.getJSONObject("differeClientCredit").getLong("montant"));
+        assertTrue(v.getJSONObject("differeClientCredit").getLong("montant") <= v.getJSONObject("partClientCredit")
+                .getLong("montant"), "le differe est une partie de la part client");
+        assertEquals(0, VentilationBalance.construire(List.of(), null, null, null).getJSONObject("differeClientCredit")
+                .getLong("montant"));
     }
 
     @Test
