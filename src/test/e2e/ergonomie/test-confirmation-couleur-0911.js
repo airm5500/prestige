@@ -46,12 +46,12 @@ const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge),
       if (!c) { return null; }
       const el = c.getEl().dom, inner = el.querySelector('.x-btn-inner');
       return { texte: c.getText(), fond: getComputedStyle(el).backgroundColor, encre: inner ? getComputedStyle(inner).color : '' }; }, req);
-    const verifier = async (nom, req, attente) => {
+    const verifier = async (nom, req, attente, texteArme) => {
       const repos = await couleur(req);
       await cliquer(p, req);
       await p.waitForTimeout(500);
       const arme = await couleur(req);
-      ok(nom + ' : armé en rouge, texte blanc', !!arme && arme.texte !== repos.texte && arme.fond === ROUGE && arme.encre === BLANC, JSON.stringify({ repos, arme }));
+      ok(nom + ' : armé en rouge, texte blanc', !!arme && arme.texte !== repos.texte && (!texteArme || arme.texte === texteArme) && arme.fond === ROUGE && arme.encre === BLANC, JSON.stringify({ repos, arme }));
       await p.mouse.move(5, 5);
       await p.waitForTimeout(attente);
       const apres = await couleur(req);
@@ -88,42 +88,45 @@ const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge),
     const pinRendu = await couleur('myaccountmanager #pinEnregistrer');
     ok('Mon compte : un champ modifié désarme le bouton (texte et couleur d\'origine)', pinRendu.texte === pinAvant.texte && pinRendu.fond === pinAvant.fond, JSON.stringify(pinRendu));
 
-    /* Extranets grossistes */
-    const ouvrirSessions = async () => {
-      await ouvrirMenu(p, 'GESTION DES COMMANDES', 'Extranets grossistes');
-      await p.locator('.x-tab').filter({ visible: true, hasText: /^\s*Sessions\s*$/ }).first().click({ timeout: 60000 });
-      await p.waitForFunction(() => Ext.ComponentQuery.query('extranetsgrossistes button').some((x) => /^exCompteEffacer/.test(x.itemId || '') && x.isVisible(true)), null, { timeout: 60000 });
-      await p.waitForTimeout(1500);
-    };
-    await ouvrirSessions();
-    const etatEffacer = () => p.evaluate(() => Ext.ComponentQuery.query('extranetsgrossistes button').filter((x) => /^exCompteEffacer/.test(x.itemId || '') && x.isVisible(true))
-      .map((x) => ({ id: x.itemId, source: x.itemId.replace('exCompteEffacer', ''), grise: x.isDisabled() })));
-    const sansCompte = q("SELECT COUNT(*) FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "'") === '0';
-    const etat0 = await etatEffacer();
-    const essai0 = etat0.find((x) => x.source === SOURCE_ESSAI);
-    if (sansCompte) {
-      ok('Extranets, « Effacer les identifiants » : grisé quand aucun identifiant n\'est enregistré (rien à effacer)', !!essai0 && essai0.grise, JSON.stringify(etat0));
-    }
+    /* Extranets grossistes : domaine controle AVANT d'ouvrir l'ecran (l'ouverture connecte seule les comptes enregistres) */
     let nonLocales;
     try { nonLocales = garde.sourcesNonLocales(ENV_POSTE.PAYARA_DOMAINE); } catch (e) { nonLocales = ['domain.xml illisible']; }
-    if (sansCompte && nonLocales.length === 0) {
-      /* compte d'essai : mot de passe volontairement illisible, extranets diriges vers 127.0.0.1 */
-      exec("INSERT INTO extranet_compte (source, identifiant, mot_de_passe_chiffre, modifie_le, modifie_par) VALUES ('"
-        + SOURCE_ESSAI + "', '" + MARQUE + "-EXTRANET', 'v1:" + MARQUE + "', NOW(), '" + MARQUE + "')");
-      compteEssai = true;
-      await ouvrirSessions();
-    }
-    const essai = (await etatEffacer()).find((x) => x.source === SOURCE_ESSAI);
-    if (essai && !essai.grise) {
-      await verifier('Extranets, « Effacer les identifiants »', 'extranetsgrossistes #' + essai.id, 6800);
-      ok('Extranets : sans second clic, les identifiants restent enregistrés', q("SELECT COUNT(*) FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "'") === '1');
+    const comptesReels = Number(q('SELECT COUNT(*) FROM extranet_compte'));
+    if (nonLocales.length && comptesReels > 0) {
+      console.log('SAUTE  Extranets : ' + comptesReels + ' compte(s) enregistré(s) et domaine non dirigé vers 127.0.0.1 ('
+        + nonLocales.join(', ') + ') : écran non ouvert');
     } else {
-      console.log('SAUTE  Extranets, « Effacer les identifiants » armé : le domaine ne dirige pas tous les extranets vers 127.0.0.1 ('
-        + nonLocales.join(', ') + ') ; aucun compte d\'essai n\'est créé');
-    }
-    if (compteEssai) {
-      exec("DELETE FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "' AND identifiant = '" + MARQUE + "-EXTRANET'");
-      compteEssai = false;
+      const ouvrirSessions = async () => {
+        await ouvrirMenu(p, 'GESTION DES COMMANDES', 'Extranets grossistes');
+        await p.locator('.x-tab').filter({ visible: true, hasText: /^\s*Sessions\s*$/ }).first().click({ timeout: 60000 });
+        await p.waitForFunction(() => Ext.ComponentQuery.query('extranetsgrossistes button').some((x) => /^exCompteEffacer/.test(x.itemId || '') && x.isVisible(true)), null, { timeout: 60000 });
+      };
+      /* etat du bouton une fois la reponse des sessions appliquee (bouton grise ou non selon `attendu`) */
+      const attendreEffacer = (grise) => p.waitForFunction(([src, g]) => { const x = Ext.ComponentQuery.query('extranetsgrossistes #exCompteEffacer' + src)[0];
+        return !!x && x.isVisible(true) && x.isDisabled() === g; }, [SOURCE_ESSAI, grise], { timeout: 20000 }).then(() => true, () => false);
+      const sansCompte = q("SELECT COUNT(*) FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "'") === '0';
+      await ouvrirSessions();
+      if (sansCompte) {
+        ok('Extranets, « Effacer les identifiants » : grisé quand aucun identifiant n\'est enregistré (rien à effacer)', await attendreEffacer(true));
+      }
+      if (sansCompte && nonLocales.length === 0) {
+        /* compte d'essai : mot de passe volontairement illisible, extranets diriges vers 127.0.0.1 */
+        exec("INSERT INTO extranet_compte (source, identifiant, mot_de_passe_chiffre, modifie_le, modifie_par) VALUES ('"
+          + SOURCE_ESSAI + "', '" + MARQUE + "-EXTRANET', 'v1:" + MARQUE + "', NOW(), '" + MARQUE + "')");
+        compteEssai = true;
+        await ouvrirSessions();
+        const actif = await attendreEffacer(false);
+        ok('Extranets : avec un identifiant enregistré, « Effacer les identifiants » est actif', actif);
+        if (actif) {
+          await verifier('Extranets, « Effacer les identifiants »', 'extranetsgrossistes #exCompteEffacer' + SOURCE_ESSAI, 6800, 'Confirmer l\'effacement');
+          ok('Extranets : sans second clic, le compte d\'essai reste enregistré', q("SELECT COUNT(*) FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "' AND identifiant = '" + MARQUE + "-EXTRANET'") === '1');
+        }
+        exec("DELETE FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "' AND identifiant = '" + MARQUE + "-EXTRANET'");
+        compteEssai = false;
+      } else {
+        console.log('SAUTE  Extranets, « Effacer les identifiants » armé : ' + (sansCompte ? 'domaine non dirigé vers 127.0.0.1 (' + nonLocales.join(', ') + ')'
+          : 'un compte ' + SOURCE_ESSAI + ' existe déjà (jamais cliqué par le test)'));
+      }
     }
 
     /* Ressources humaines : badges */
@@ -159,10 +162,10 @@ const traces = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_rh_badge),
   } catch (x) {
     ok('Parcours sans exception', false, x.stack);
   } finally {
-    exec(`DELETE FROM t_rh_badge WHERE id = '${BADGE}'`);
     if (compteEssai) {
       exec("DELETE FROM extranet_compte WHERE source = '" + SOURCE_ESSAI + "' AND identifiant = '" + MARQUE + "-EXTRANET'");
     }
+    exec(`DELETE FROM t_rh_badge WHERE id = '${BADGE}'`);
     C.nettoyer();
     await b.close();
   }
