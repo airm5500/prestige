@@ -8,7 +8,8 @@
  * Firefox pour Prestige ; il survit a F5, a la fermeture de Firefox et au redemarrage du PC. Apres un rechargement ou
  * un redemarrage, recoller la sonde : elle reprend l'ancien releve et continue (chaque collage = une « seance »).
  * Commandes, dans la console :
- *   sondeGels.telecharger()      enregistre le releve dans Telechargements (releve-sonde-AAAA-MM-JJ-HHhMM.txt) ;
+ *   sondeGels.telecharger()      enregistre le releve complet dans Telechargements (releve-sonde-AAAA-MM-JJ-HHhMM.txt) ;
+ *   sondeGels.telechargerLentes() seulement les touches lentes et les gels (lentes-sonde-AAAA-MM-JJ-HHhMM.txt) ;
  *   copy(sondeGels.releve())     copie le releve (a coller dans le Bloc-notes) ;
  *   sondeGels.effacer()          efface le releve sauvegarde et repart a zero.
  *
@@ -271,22 +272,31 @@
     setInterval(sauver, 30000);
     window.addEventListener('pagehide', sauver);
     window.addEventListener('beforeunload', sauver);
+    var fichier = function (prefixe, texte) {
+        var d = new Date(), z = function (x) {
+            return (x < 10 ? '0' : '') + x;
+        };
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([texte], {type: 'text/plain;charset=utf-8'}));
+        a.download = prefixe + '-' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '-' + z(d.getHours()) + 'h' + z(d.getMinutes()) + '.txt';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return 'Fichier enregistre dans Telechargements : ' + a.download;
+    };
     window.sondeGels = {
         releve: function () {
             return JSON.stringify(objet(), null, 1);
         },
         telecharger: function () {
             sauver();
-            var d = new Date(), z = function (x) {
-                return (x < 10 ? '0' : '') + x;
-            };
-            var a = document.createElement('a');
-            a.href = URL.createObjectURL(new Blob([this.releve()], {type: 'text/plain;charset=utf-8'}));
-            a.download = 'releve-sonde-' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '-' + z(d.getHours()) + 'h' + z(d.getMinutes()) + '.txt';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            return 'Releve enregistre dans Telechargements : ' + a.download;
+            return fichier('releve-sonde', this.releve());
+        },
+        /* seulement les touches lentes (> 300 ms) et les gels, avec ou le temps est passe : fichier court */
+        telechargerLentes: function () {
+            sauver();
+            return fichier('lentes-sonde', JSON.stringify({navigateur: navigator.userAgent, seances: seances, sauveLe: maintenant(),
+                touches: touches, parEcran: parEcran, touchesLentes: lentes, gels: gels}, null, 1));
         },
         effacer: function () {
             localStorage.removeItem(CLE);
