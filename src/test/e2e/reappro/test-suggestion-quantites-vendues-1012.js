@@ -53,6 +53,20 @@ const jour = (d) => d.toISOString().slice(0, 10);
    photo prise avant le clic. La liste n'est videe qu'une fois les suppressions faites. */
 let aRetirer = null;
 let photoAvantCas = null;
+/* traces des suppressions faites par l'ecran (journal, lignes retirees), retirees meme si le test s'arrete en route
+   (relecture Codex n° 3, point 7) ; entrees du journal limitees a celles ecrites depuis le debut du test */
+const traces = { refs: [], ids: [] };
+let debutTest = null;
+function retirerTraces() {
+  if (traces.refs.length) {
+    q(`DELETE FROM t_event_log WHERE str_TYPELOG IN ('${traces.refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%' AND dt_CREATED >= '${debutTest}'`);
+  }
+  if (traces.ids.length) {
+    q(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('${traces.ids.join("','")}')`);
+  }
+  traces.refs = [];
+  traces.ids = [];
+}
 function retirer() {
   if (!aRetirer && photoAvantCas) {
     const maintenant = photo();
@@ -93,6 +107,13 @@ function photo() {
 
 const PANNE = 'zze2e_panne_suggestion';
 const retirerPanne = () => q(`DROP TRIGGER IF EXISTS ${PANNE}`);
+
+async function poserPeriode(p, du, au) {
+  await p.waitForFunction(() => Ext.getCmp('dt_debut') && Ext.getCmp('dt_debut').rendered && Ext.getCmp('str_TYPE_TRANSACTION'), null, { timeout: 60000 });
+  await vues.saisir(p, '#dt_debut', du.split('-').reverse().join('/'));
+  await vues.saisir(p, '#dt_fin', au.split('-').reverse().join('/'));
+  await p.evaluate(() => { Ext.getCmp('str_TYPE_TRANSACTION').setValue('ALL'); });
+}
 
 async function cas(p, nom, reappro, du, au, opts = {}) {
   const avant = photo();
@@ -210,6 +231,9 @@ DELIMITER ;`);
     ok(nom + ' : lignes refusees comptees parmi les ignores annonces', ignoresAnnonces === opts.ignoresReference + retirees.length,
       ignoresAnnonces + ' / ' + opts.ignoresReference + ' + ' + retirees.length);
     if (opts.cloture) {
+      const statuts = [...new Set(ls.filter((l) => l[2] === opts.grossisteClos).map((l) => l[7]))];
+      ok(nom + ' : suggestion de ce grossiste close, les autres « is_Process »',
+        statuts.length === 1 && statuts[0] === 'cloturee' && ls.every((l) => l[2] === opts.grossisteClos || l[7] === 'is_Process'), statuts.join(','));
       ok(nom + ' : la cloture a bien eu lieu au milieu (des lignes refusees, des lignes ecrites chez ce grossiste)',
         retirees.length > 0 && ls.some((l) => l[2] === opts.grossisteClos), retirees.length);
     }
@@ -242,24 +266,30 @@ DELIMITER ;`);
     for (const id of nouvelles) {
       const ref = q(`SELECT str_REF FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${id}'`);
       refs.push(ref);
-      /* le champ « Recherche » cherche un produit, pas une reference : la ligne est cherchee page par page
-         (premiere page, puis « page suivante » de la barre du bas) */
-      const ligne = p.locator('#i_sugg_managerID .x-grid-row').filter({ visible: true, hasText: ref }).first();
+      traces.refs.push(ref);
+      traces.ids.push(id);
+      /* le champ « Recherche » cherche un produit, pas une reference : la suggestion est cherchee page par page
+         (premiere page, puis « page suivante » de la barre du bas), par son identifiant dans la grille (relecture
+         Codex n° 3, point 6 : jamais une autre ligne qui contiendrait le meme texte) */
       const barre = (bouton) => p.evaluate((b) => Ext.getCmp('i_sugg_managerID').down('pagingtoolbar').down('#' + b).getId(), bouton);
       const attendreGrille = () => p.waitForFunction(() => !Ext.getCmp('i_sugg_managerID').getStore().isLoading(), null, { timeout: 60000 });
+      const noeud = () => p.evaluate((x) => { const g = Ext.getCmp('i_sugg_managerID'); const r = g.getStore().findRecord('lg_SUGGESTION_ORDER_ID', x, 0, false, true, true);
+        const n = r && g.getView().getNode(r); return n ? n.id : null; }, id);
       await p.locator('#' + await barre('refresh')).click();
       await attendreGrille();
       if (await p.evaluate(() => Ext.getCmp('i_sugg_managerID').getStore().currentPage) !== 1) {
         await p.locator('#' + await barre('first')).click();
         await attendreGrille();
       }
-      for (let page = 0; page < 50 && !(await ligne.isVisible()); page++) {
+      for (let page = 0; page < 50 && !(await noeud()); page++) {
         if (await p.evaluate(() => Ext.getCmp('i_sugg_managerID').down('pagingtoolbar').down('#next').isDisabled())) { break; }
         await p.locator('#' + await barre('next')).click();
         await attendreGrille();
       }
+      const idNoeud = await noeud();
+      if (!idNoeud) { throw new Error('suggestion ' + ref + ' introuvable dans l\'ecran Suggestions'); }
+      const ligne = p.locator('#' + idNoeud);
       await ligne.scrollIntoViewIfNeeded();
-      await ligne.waitFor({ timeout: 10000 });
       await ligne.locator('img.x-action-col-icon[data-qtip^="Supprimer"]').first().click();
       await p.locator('.prestige-confirmer-icone').click();
       await vues.attendreMessage(p, 'Opération terminée', 60000);
@@ -270,13 +300,14 @@ DELIMITER ;`);
     ok(nom + ' : suggestion partielle supprimee par l\'ecran Suggestions (ni en-tete ni ligne en base)', restantes === '0', restantes);
     /* traces de la suppression (journal, lignes retirees) : relues, puis retirees */
     const ouRefs = `str_TYPELOG IN ('${refs.join("','")}') AND str_TABLE_CONCERN LIKE 'dal.TSuggestionOrder%'`;
-    const journal = q(`SELECT COUNT(*) FROM t_event_log WHERE ${ouRefs}`);
+    const journal = q(`SELECT COUNT(*) FROM t_event_log WHERE ${ouRefs} AND dt_CREATED >= '${debutTest}'`);
     const retireesBase = q(`SELECT COUNT(*) FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
     ok(nom + ' : suppression tracee (une entree de journal par suggestion, une ligne retiree par ligne)',
       journal === String(nouvelles.length) && retireesBase === String(ls.length), journal + ' / ' + nouvelles.length + ' ; ' + retireesBase + ' / ' + ls.length);
-    q(`DELETE FROM t_event_log WHERE ${ouRefs}`);
-    q(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
+    retirerTraces();
+    /* retour au recapitulatif : l'ecran est recree, periode et type de vente a reposer (relecture Codex n° 3, point 5) */
     await vues.ouvrirEcran(p, opts.recap[0], opts.recap[1], 'articlevendurecapitulatif');
+    await poserPeriode(p, du, au);
   }
 
   /* retrait : lignes (les declencheurs recalculent l'etat), suggestions, couples */
@@ -298,6 +329,7 @@ DELIMITER ;`);
   const derniere = q("SELECT MAX(j) FROM (SELECT DATE(dt_UPDATED) j FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND b_IS_CANCEL = 0 GROUP BY j HAVING COUNT(*) >= 100) x");
   const au = derniere;
   const du = jour(new Date(new Date(derniere + 'T12:00:00Z').getTime() - 6 * 86400000));
+  debutTest = q('SELECT NOW()');
   const navigateur = await ENV_E2E.lancer(chromium);
   const p = await navigateur.newPage();
   p.setDefaultTimeout(120000);
@@ -306,10 +338,7 @@ DELIMITER ;`);
     const lib = await p.evaluate(() => { let r = null; Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode()
       .cascadeBy((n) => { if (!r && n.get('id') === 'articlevendurecapitulatif' && n.parentNode) { r = [n.parentNode.get('text'), n.get('text')]; } }); return r; });
     await vues.ouvrirEcran(p, lib ? lib[0] : '', lib ? lib[1] : 'Récap articles vendus', 'articlevendurecapitulatif');
-    await p.waitForFunction(() => Ext.getCmp('dt_debut') && Ext.getCmp('dt_debut').rendered && Ext.getCmp('str_TYPE_TRANSACTION'), null, { timeout: 60000 });
-    await vues.saisir(p, '#dt_debut', du.split('-').reverse().join('/'));
-    await vues.saisir(p, '#dt_fin', au.split('-').reverse().join('/'));
-    await p.evaluate(() => { Ext.getCmp('str_TYPE_TRANSACTION').setValue('ALL'); });
+    await poserPeriode(p, du, au);
     const ref = await cas(p, 'quantites vendues', false, du, au);
     await cas(p, 'quantites de reappro', true, du, au);
     /* produit en panne : au milieu de l'ordre d'ecriture (un produit n'a qu'un grossiste sur ce chemin : son grossiste principal) */
@@ -332,7 +361,7 @@ DELIMITER ;`);
   } catch (e) {
     ok('deroulement sans erreur', false, e.message);
   } finally {
-    try { retirerPanne(); retirer(); } catch (e) { ok('retrait apres arret', false, e.message); }
+    try { retirerPanne(); retirer(); retirerTraces(); } catch (e) { ok('retrait apres arret', false, e.message); }
     await navigateur.close();
   }
   const ko = res.filter((x) => !x).length;
