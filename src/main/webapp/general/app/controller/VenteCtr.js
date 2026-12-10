@@ -670,6 +670,15 @@ Ext.define('testextjs.controller.VenteCtr', {
     ],
     init: function () {
         const me = this;
+        /* point 4 du 10/12 (diagnostic) : dernier evenement de la grille de vente, relu par tracerSansTiersPayant */
+        Ext.Ajax.on('requestcomplete', function (conn, response, options) {
+            const url = options && typeof options.url === 'string' ? options.url : '';
+            if (/\/vente\/add\/(item|vno|assurance)(\?|$)/.test(url)) {
+                me.dernierEvenementGrille = 'ajout';
+            } else if (/\/vente\/remove\/vno\/item\//.test(url)) {
+                me.dernierEvenementGrille = 'retrait';
+            }
+        });
         /* cahier du 24/11, point 2 : la vente ouverte sur cet ecran est signalee au serveur (saisie-vente.js) ; la
          * prevente n'est pas une saisie de caisse et n'est pas suivie */
         if (window.PrestigeSaisieVente) {
@@ -9118,6 +9127,50 @@ Ext.define('testextjs.controller.VenteCtr', {
         });
         return result;
     },
+    /**
+     * Point 4 du 10/12 (defaut suspecte, non reproduit) : le message « Veuillez ajouter un tiers-payant a la vente »
+     * vient d'etre decide. Une ligne part au journal du serveur, sans attendre ni rien changer : etat de la reference
+     * tpContainerForm, blocs TP du formulaire vise et du formulaire visible, dernier evenement de la grille, effet de
+     * chargement. Identifiants techniques et compteurs seulement.
+     */
+    tracerSansTiersPayant: function () {
+        const me = this;
+        try {
+            const blocs = function (f) {
+                let n = 0;
+                if (f && !f.isDestroyed && f.items) {
+                    f.items.each(function (b) {
+                        if (me.champDuBlocTp(b, 'hiddenfield', 'compteTp')) {
+                            n++;
+                        }
+                    });
+                }
+                return n;
+            };
+            const ref = me.getTpContainerForm && me.getTpContainerForm();
+            const forms = Ext.ComponentQuery.query('doventemanager #contenu #tpContainer [xtype=form]');
+            const visible = forms.filter(function (f) {
+                return !f.isDestroyed && f.isVisible(true);
+            })[0];
+            Ext.Ajax.request({
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                url: '../api/v1/vente/trace-sans-tp',
+                params: Ext.JSON.encode({
+                    refDetruite: ref ? !!ref.isDestroyed : null, refId: ref ? ref.id : null,
+                    refVisible: ref && !ref.isDestroyed ? ref.isVisible(true) : null,
+                    visibleId: visible ? visible.id : null, formulaires: forms.length,
+                    blocsRef: blocs(ref), blocsVisible: blocs(visible),
+                    ecrans: Ext.ComponentQuery.query('doventemanager').length,
+                    evenement: me.dernierEvenementGrille || 'aucun',
+                    effet: me.effetChargement || 'defaut'
+                }),
+                failure: Ext.emptyFn
+            });
+        } catch (ignore) {
+            // diagnostic seulement : jamais d'effet sur la vente
+        }
+    },
     buildAssuranceData: function () {
         let me = this, tpContainerForm = me.getTpContainerForm();
         let items = tpContainerForm.items;
@@ -9185,6 +9238,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     let venteId = vente.lgPREENREGISTREMENTID;
                     let tierspayants = me.buildAssuranceData();
                     if (tierspayants.length === 0) {
+                        me.tracerSansTiersPayant();
                         Ext.Msg.alert("Message", 'Veuillez ajouter un tiers-payant à la vente');
                         return false;
                     }

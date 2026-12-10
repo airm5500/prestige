@@ -49,6 +49,10 @@ import util.Constant;
 @Consumes("application/json")
 public class SalesRessource {
 
+    private static final java.util.logging.Logger LOG_TRACE = java.util.logging.Logger
+            .getLogger(SalesRessource.class.getName());
+    private static final int TRACES_SANS_TP_MAX = 20;
+
     @Inject
     private HttpServletRequest servletRequest;
     @Inject
@@ -1381,5 +1385,31 @@ public class SalesRessource {
             throws JSONException {
         salesService.updateVNOClient(id, clientId);
         return Response.ok().build();
+    }
+
+    /**
+     * Point 4 du 10/12 (defaut suspecte) : l'ecran a affiche « Veuillez ajouter un tiers-payant a la vente ». Une ligne
+     * au journal, faite d'identifiants techniques et de compteurs (TraceSansTiersPayant) ; 20 au plus par session.
+     */
+    @POST
+    @Path("trace-sans-tp")
+    public Response traceSansTiersPayant(String corps) {
+        javax.servlet.http.HttpSession session = servletRequest.getSession(false);
+        if (session == null || session.getAttribute(Constant.AIRTIME_USER) == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        Integer deja = (Integer) session.getAttribute("traceSansTp");
+        int n = deja == null ? 0 : deja;
+        if (n < TRACES_SANS_TP_MAX) {
+            session.setAttribute("traceSansTp", n + 1);
+            JSONObject t;
+            try {
+                t = new JSONObject(corps == null ? "{}" : corps);
+            } catch (org.json.JSONException ex) {
+                t = new JSONObject();
+            }
+            LOG_TRACE.info(rest.service.impl.TraceSansTiersPayant.ligne(t, java.time.LocalDateTime.now()));
+        }
+        return Response.noContent().build();
     }
 }
