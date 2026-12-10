@@ -2,14 +2,20 @@
  * SONDE DES GELS DE LA PAGE (caisse 1 de la capitale, 10/12 : horloge figee 3 a 5 s, touches affichees d'un coup).
  *
  * A coller dans la console du navigateur (F12 > Console) sur l'ecran de Prestige, puis Entree. Rien n'est envoye au
- * serveur, rien n'est enregistre sur le poste : la sonde vit dans l'onglet jusqu'a son rechargement.
- * Une pastille en bas a gauche compte les gels (page bloquee plus de 1 s). Pour recuperer le releve :
- *   copy(sondeGels.releve())   puis coller dans un fichier texte (Ctrl+V) et l'envoyer.
+ * serveur. Une pastille en bas a gauche compte les gels (page bloquee plus de 1 s).
+ *
+ * Sauvegarde : le releve est enregistre toutes les 30 s (et a la fermeture de la page) dans le stockage local de
+ * Firefox pour Prestige ; il survit a F5, a la fermeture de Firefox et au redemarrage du PC. Apres un rechargement ou
+ * un redemarrage, recoller la sonde : elle reprend l'ancien releve et continue (chaque collage = une « seance »).
+ * Commandes, dans la console :
+ *   sondeGels.telecharger()      enregistre le releve dans Telechargements (releve-sonde-AAAA-MM-JJ-HHhMM.txt) ;
+ *   copy(sondeGels.releve())     copie le releve (a coller dans le Bloc-notes) ;
+ *   sondeGels.effacer()          efface le releve sauvegarde et repart a zero.
  *
  * Delai de chaque touche : temps entre l'appui et l'image suivante affichee (la touche visible a l'ecran). Les touches
  * de plus de 300 ms sont listees (heure, delai, touche, champ) ; les 5 000 dernieres touches sont gardees avec leur delai. La touche est gardee
  * telle quelle, lettres comprises, dans tous les champs (demande de l'utilisateur du 10/12) : le releve peut donc
- * contenir un nom de client ; il reste dans l'onglet et n'est copie que par copy(sondeGels.releve()).
+ * contenir un nom de client ; il reste sur le poste (stockage de Firefox) et n'en sort que par les commandes ci-dessus.
  *
  * Pour chaque gel : heure, duree, ecran ouvert, champ actif (son identifiant seulement, jamais ce qui est tape), les
  * appels au serveur termines juste avant ou en cours (chemin sans parametres), les dernieres actions (touche, clic).
@@ -19,8 +25,28 @@
     if (window.sondeGels) {
         return;
     }
-    var SEUIL = 1000, LENTE = 300, gels = [], toutes = [], appels = [], actions = [], enCours = {}, n = 0;
-    var touches = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, pireMs: 0}, lentes = [];
+    var SEUIL = 1000, LENTE = 300, CLE = 'prestige.sondeGels.releve', gels = [], toutes = [], appels = [], actions = [], enCours = {}, n = 0;
+    var touches = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, pireMs: 0}, lentes = [], parEcran = {}, seances = [];
+    var maintenant = function () {
+        return new Date().toLocaleString();
+    };
+    /* reprise du releve sauvegarde (seance precedente, avant F5 ou redemarrage) */
+    try {
+        var ancien = JSON.parse(localStorage.getItem(CLE) || 'null');
+        if (ancien) {
+            Object.keys(touches).forEach(function (k) {
+                touches[k] = ancien.touches && ancien.touches[k] || 0;
+            });
+            Object.keys(ancien.parEcran || {}).forEach(function (k) {
+                parEcran[k] = ancien.parEcran[k];
+            });
+            [].push.apply(seances, ancien.seances || []);
+            [].push.apply(lentes, ancien.touchesLentes || []);
+            [].push.apply(gels, ancien.gels || []);
+            [].push.apply(toutes, ancien.toutesLesTouches || []);
+        }
+    } catch (e) { /* releve illisible : on repart a zero */ }
+    seances.push({debut: maintenant(), navigateur: navigator.userAgent});
     var chemin = function (u) {
         return String(u || '').replace(/^https?:\/\/[^/]+/, '').split('?')[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\/\d{3,}/g, '/:n');
     };
@@ -59,7 +85,6 @@
             return '';
         }
     };
-    var parEcran = {};
     /* touche gardee telle quelle, lettres comprises, dans tous les champs (demande de l'utilisateur du 10/12) */
     var nomTouche = function (e) {
         var k = e.key || '';
@@ -85,9 +110,9 @@
                 pe.lentes += d >= LENTE ? 1 : 0;
                 pe.plus1000 += d >= 1000 ? 1 : 0;
                 pe.pireMs = Math.max(pe.pireMs, d);
-                garder(toutes, {heure: new Date().toLocaleTimeString(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 5000);
+                garder(toutes, {heure: maintenant(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 5000);
                 if (d >= LENTE) {
-                    garder(lentes, {heure: new Date().toLocaleTimeString(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 500);
+                    garder(lentes, {heure: maintenant(), delaiMs: d, touche: touche, champ: champ, ecran: ecran}, 500);
                     majPastille();
                 }
             }, 0);
@@ -114,8 +139,8 @@
         var t = performance.now(), ecart = t - prec;
         if (ecart > SEUIL) {
             var ecran = ecranOuvert();
-            gels.push({
-                heure: new Date().toLocaleTimeString(), dureeMs: Math.round(ecart), ecran: ecran,
+            garder(gels, {
+                heure: maintenant(), dureeMs: Math.round(ecart), ecran: ecran,
                 champActif: (document.activeElement && document.activeElement.id) || '',
                 appelsAvant: appels.filter(function (a) {
                     return a.fin >= prec - 3000;
@@ -127,19 +152,67 @@
                     return a.t >= prec - 3000;
                 }),
                 noeudsDom: document.getElementsByTagName('*').length
-            });
+            }, 500);
             majPastille();
             pastille.style.background = '#c0392b';
         }
         prec = t;
     }, 100);
+    var objet = function () {
+        return {navigateur: navigator.userAgent, seances: seances, sauveLe: maintenant(), touches: touches, parEcran: parEcran,
+            touchesLentes: lentes, gels: gels, toutesLesTouches: toutes};
+    };
+    /* sauvegarde toutes les 30 s et a la fermeture ; si le stockage est plein, on garde moins de touches */
+    var sauver = function () {
+        for (var essai = 0; essai < 4; essai++) {
+            try {
+                localStorage.setItem(CLE, JSON.stringify(objet()));
+                return true;
+            } catch (e) {
+                toutes.splice(0, Math.ceil(toutes.length / 2));
+            }
+        }
+        return false;
+    };
+    setInterval(sauver, 30000);
+    window.addEventListener('pagehide', sauver);
+    window.addEventListener('beforeunload', sauver);
     window.sondeGels = {
         releve: function () {
-            return JSON.stringify({navigateur: navigator.userAgent, debut: new Date(performance.timeOrigin).toLocaleString(),
-                touches: touches, parEcran: parEcran, touchesLentes: lentes, gels: gels, toutesLesTouches: toutes}, null, 1);
+            return JSON.stringify(objet(), null, 1);
+        },
+        telecharger: function () {
+            sauver();
+            var d = new Date(), z = function (x) {
+                return (x < 10 ? '0' : '') + x;
+            };
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([this.releve()], {type: 'text/plain;charset=utf-8'}));
+            a.download = 'releve-sonde-' + d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + '-' + z(d.getHours()) + 'h' + z(d.getMinutes()) + '.txt';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            return 'Releve enregistre dans Telechargements : ' + a.download;
+        },
+        effacer: function () {
+            localStorage.removeItem(CLE);
+            gels.length = 0; toutes.length = 0; lentes.length = 0; seances.length = 0;
+            Object.keys(touches).forEach(function (k) {
+                touches[k] = 0;
+            });
+            Object.keys(parEcran).forEach(function (k) {
+                delete parEcran[k];
+            });
+            seances.push({debut: maintenant(), navigateur: navigator.userAgent});
+            majPastille();
+            pastille.style.background = '#1e3a5f';
+            return 'Releve efface.';
         },
         gels: gels,
         touches: touches
     };
-    console.log('Sonde des gels installee. Releve : copy(sondeGels.releve())');
+    majPastille();
+    sauver();
+    console.log('Sonde des gels installee (seance ' + seances.length + (seances.length > 1 ? ', releve precedent repris' : '')
+            + '). Sauvegarde toutes les 30 s. Fichier : sondeGels.telecharger()');
 })();
