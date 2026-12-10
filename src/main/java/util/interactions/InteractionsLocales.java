@@ -53,7 +53,10 @@ public final class InteractionsLocales {
         }
     }
 
-    /** Un produit de la vente : identifiant, nom affiche, membres (cle -> membre). */
+    /**
+     * Un produit de la vente : identifiant, nom affiche, membres (cle typee -> membre). Une classe et une substance de
+     * meme nom restent distinctes (contre-verification du 09/12) : la cle est « type|cle ».
+     */
     public static final class Produit {
         public final String id, nom;
         public final Map<String, Membre> membres = new LinkedHashMap<>();
@@ -133,15 +136,20 @@ public final class InteractionsLocales {
     public static void completer(Produit p, Collection<String> nomsDci, Map<String, List<String[]>> classes) {
         for (String nom : nomsDci) {
             for (String[] s : substances(nom)) {
-                p.membres.putIfAbsent(s[0], new Membre(DCI, s[0], s[1]));
+                p.membres.putIfAbsent(typee(DCI, s[0]), new Membre(DCI, s[0], s[1]));
             }
         }
         List<Membre> subs = new ArrayList<>(p.membres.values());
         for (Membre m : subs) {
             for (String[] c : classes.getOrDefault(m.cle, List.of())) {
-                p.membres.putIfAbsent(c[0], new Membre(CLASSE, c[0], c[1]));
+                p.membres.putIfAbsent(typee(CLASSE, c[0]), new Membre(CLASSE, c[0], c[1]));
             }
         }
+    }
+
+    /** Cle typee d'un membre ou d'un cote de couple : « DCI|cle » ou « CLASSE|cle ». */
+    public static String typee(String type, String cle) {
+        return (CLASSE.equalsIgnoreCase(type) ? CLASSE : DCI) + "|" + cle;
     }
 
     /** Cles de substances de tous les produits (pour lire les classes en une requete). */
@@ -158,9 +166,10 @@ public final class InteractionsLocales {
     public static JSONArray alertes(List<Produit> produits, List<Couple> couples) {
         Map<String, List<Couple>> parCle = new HashMap<>();
         for (Couple c : couples) {
-            parCle.computeIfAbsent(c.cleA, k -> new ArrayList<>()).add(c);
-            if (!c.cleA.equals(c.cleB)) {
-                parCle.computeIfAbsent(c.cleB, k -> new ArrayList<>()).add(c);
+            String ta = typee(c.typeA, c.cleA), tb = typee(c.typeB, c.cleB);
+            parCle.computeIfAbsent(ta, k -> new ArrayList<>()).add(c);
+            if (!ta.equals(tb)) {
+                parCle.computeIfAbsent(tb, k -> new ArrayList<>()).add(c);
             }
         }
         List<Produit> distincts = new ArrayList<>();
@@ -177,13 +186,14 @@ public final class InteractionsLocales {
                 Produit b = distincts.get(j);
                 for (String ca : a.membres.keySet()) {
                     for (Couple c : parCle.getOrDefault(ca, List.of())) {
-                        boolean ab = a.membres.containsKey(c.cleA) && b.membres.containsKey(c.cleB);
-                        boolean ba = a.membres.containsKey(c.cleB) && b.membres.containsKey(c.cleA);
+                        String ta = typee(c.typeA, c.cleA), tb = typee(c.typeB, c.cleB);
+                        boolean ab = a.membres.containsKey(ta) && b.membres.containsKey(tb);
+                        boolean ba = a.membres.containsKey(tb) && b.membres.containsKey(ta);
                         if (!ab && !ba) {
                             continue;
                         }
                         Produit pa = ab ? a : b, pb = ab ? b : a;
-                        String cle = a.id + "~" + b.id + "|" + c.cleA + "~" + c.cleB;
+                        String cle = a.id + "~" + b.id + "|" + ta + "~" + tb;
                         Object[] avant = retenues.get(cle);
                         if (avant == null || meilleur(c, (Couple) avant[0])) {
                             retenues.put(cle, new Object[] { c, pa, pb });

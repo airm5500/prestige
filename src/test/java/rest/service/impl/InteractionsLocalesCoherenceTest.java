@@ -47,7 +47,10 @@ class InteractionsLocalesCoherenceTest {
             { "derives nitres", "Dérivés nitrés", "isosorbide dinitrate" },
             { "ipde5", "Inhibiteurs PDE5", "sildenafil" }, { "sels de fer", "Sels de fer", "sulfate ferreux" },
             { "fluoroquinolones", "Fluoroquinolones", "ciprofloxacine" },
-            { "penicillines", "Pénicillines", "amoxicilline" } };
+            { "penicillines", "Pénicillines", "amoxicilline" },
+            // classe homonyme d'une substance (contre-verification du 09/12) : la classe « codeine » ne contient pas la
+            // codeine ; un article de codeine n'en fait pas partie, un article de paracetamol si
+            { "codeine", "Codéine (classe)", "paracetamol" } };
     static final String[] SEPARATEURS = { " + ", "+", " / ", ", ", " et ", " ET " };
 
     /**
@@ -273,7 +276,8 @@ class InteractionsLocalesCoherenceTest {
                 JSONObject o = obtenu.getJSONObject(i);
                 String p = paire(o.getString("produitA"), o.getString("produitB"));
                 Object[] c = couple(b, o.getString("couple"));
-                assertTrue(vues.add(p + "|" + c[2] + "~" + c[5]), "vente " + v + " : alerte en double");
+                assertTrue(vues.add(p + "|" + c[1] + "|" + c[2] + "~" + c[4] + "|" + c[5]),
+                        "vente " + v + " : alerte en double");
             }
             doublonsSource += doublons(b);
         }
@@ -291,7 +295,8 @@ class InteractionsLocalesCoherenceTest {
             return false;
         }
         for (Object[] d : couples) {
-            boolean meme = (c[2].equals(d[2]) && c[5].equals(d[5])) || (c[2].equals(d[5]) && c[5].equals(d[2]));
+            String ca = c[1] + "|" + c[2], cb = c[4] + "|" + c[5], da = d[1] + "|" + d[2], db = d[4] + "|" + d[5];
+            boolean meme = (ca.equals(da) && cb.equals(db)) || (ca.equals(db) && cb.equals(da));
             if (meme && !"MAYITE".equals(d[10])) {
                 return true;
             }
@@ -303,12 +308,14 @@ class InteractionsLocalesCoherenceTest {
         Map<String, Set<String>> membres = new HashMap<>();
         Map<String, String> libelles = new HashMap<>();
         for (String id : ids) {
-            Set<String> m = new LinkedHashSet<>(substancesArticle.getOrDefault(id, List.of()));
-            for (String c : new ArrayList<>(m)) {
+            // membres types : « DCI|cle » et « CLASSE|cle » (une classe et une substance de meme nom sont distinctes)
+            Set<String> m = new LinkedHashSet<>();
+            for (String c : substancesArticle.getOrDefault(id, List.of())) {
+                m.add("DCI|" + c);
                 for (String[] cl : CLASSES) {
                     for (int i = 2; i < cl.length; i++) {
                         if (cl[i].equals(c)) {
-                            m.add(cl[0]);
+                            m.add("CLASSE|" + cl[0]);
                         }
                     }
                 }
@@ -323,12 +330,13 @@ class InteractionsLocalesCoherenceTest {
                     if ((Integer) c[12] != 1 || masqueParLOfficine(c, b.couples)) {
                         continue;
                     }
-                    boolean ab = mi.contains(c[2]) && mj.contains(c[5]);
-                    boolean ba = mi.contains(c[5]) && mj.contains(c[2]);
+                    String ta = c[1] + "|" + c[2], tb = c[4] + "|" + c[5];
+                    boolean ab = mi.contains(ta) && mj.contains(tb);
+                    boolean ba = mi.contains(tb) && mj.contains(ta);
                     if (!ab && !ba) {
                         continue;
                     }
-                    String cle = ids.get(i) + "~" + ids.get(j) + "|" + c[2] + "~" + c[5];
+                    String cle = ids.get(i) + "~" + ids.get(j) + "|" + ta + "~" + tb;
                     Object[] avant = meilleures.get(cle);
                     if (avant == null || plusGrave(c, (Object[]) avant[0])) {
                         meilleures.put(cle,

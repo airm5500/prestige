@@ -223,13 +223,14 @@ public class MonographieServiceImpl implements MonographieService {
         java.util.Set<String> officine = new java.util.HashSet<>();
         for (Object[] l : lues) {
             if (!"MAYITE".equals(s(l[10]))) {
-                officine.add(paire(s(l[2]), s(l[5])));
+                officine.add(paire(InteractionsLocales.typee(s(l[1]), s(l[2])),
+                        InteractionsLocales.typee(s(l[4]), s(l[5]))));
             }
         }
         List<InteractionsLocales.Couple> couples = new ArrayList<>();
         for (Object[] l : lues) {
-            if (!InteractionsLocales.vrai(l[12])
-                    || ("MAYITE".equals(s(l[10])) && officine.contains(paire(s(l[2]), s(l[5]))))) {
+            if (!InteractionsLocales.vrai(l[12]) || ("MAYITE".equals(s(l[10])) && officine.contains(
+                    paire(InteractionsLocales.typee(s(l[1]), s(l[2])), InteractionsLocales.typee(s(l[4]), s(l[5])))))) {
                 continue;
             }
             couples.add(new InteractionsLocales.Couple(s(l[0]), s(l[1]), s(l[2]), s(l[3]), s(l[4]), s(l[5]), s(l[6]),

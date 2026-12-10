@@ -547,6 +547,34 @@ class InteractionsServiceBaseTest {
         assertTrue(lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F2")).stream().anyMatch(x -> x.endsWith("MAYITE")));
     }
 
+    /**
+     * Contre-verification du 09/12 : une classe homonyme d'une substance (classe « ZZAUDIT ALPHA » qui contient WARF,
+     * pas ALPHA) ne se confond pas avec la substance.
+     */
+    @Test
+    void classeHomonymeDUneSubstanceDistincteALaVente() throws Exception {
+        BaseJdbc.exec(cx, "INSERT INTO t_interaction_classe (str_CLE_CLASSE, str_LIBELLE_CLASSE, str_CLE_DCI,"
+                + " str_LIBELLE_DCI, str_SOURCE, dt_CREATED) VALUES ('zzaudit alpha', 'ZZAUDIT ALPHA', 'zzaudit warf',"
+                + " 'ZZAUDIT WARF', 'OFFICINE', NOW())");
+        JSONObject r = svc.enregistrer(new JSONObject().put("typeA", "CLASSE").put("libelleA", "ZZAUDIT ALPHA")
+                .put("typeB", "DCI").put("libelleB", "ZZAUDIT GAMMA").put("gravite", 3), USER);
+        assertTrue(r.getBoolean("success"), r.toString());
+        assertEquals(Arrays.asList("ZZAUDIT-F4+ZZAUDIT-F2 zzaudit alpha~zzaudit gamma g3 OFFICINE"),
+                officine(vente("ZZAUDIT-F4", "ZZAUDIT-F2")), "WARF est dans la classe : alerte");
+        assertEquals(Arrays.asList(), officine(vente("ZZAUDIT-F1", "ZZAUDIT-F2")),
+                "la substance ALPHA n'est pas la classe ALPHA : aucune alerte");
+    }
+
+    private static List<String> officine(JSONArray a) {
+        List<String> r = new ArrayList<>();
+        for (String l : lignesVente(a)) {
+            if (l.endsWith("OFFICINE")) {
+                r.add(l);
+            }
+        }
+        return r;
+    }
+
     private List<String> coupleAlphaDelta() throws Exception {
         List<String> r = new ArrayList<>();
         for (String l : lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F3"))) {
