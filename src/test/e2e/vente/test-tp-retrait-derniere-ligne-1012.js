@@ -269,7 +269,14 @@ async function scenarioCreation(sess, cas, TA, TB, P1, P2, forcer, doublon, gene
   await vues.cliquer(p, C.CHAMP_PRODUIT);
   const repNet = p.waitForResponse((x) => /vente\/net\/assurance/.test(x.url()), { timeout: 30000 }).catch(() => null);
   await p.keyboard.press('Enter');
-  await repNet;
+  /* retour Codex du 10/12 : la reponse du recalcul est exigee (un delai depasse ne passe plus pour un succes) */
+  const rNet = await repNet;
+  let corpsNet = null;
+  try { corpsNet = rNet ? await rNet.json() : null; } catch (e) { corpsNet = null; }
+  const tpsNet = corpsNet && corpsNet.data ? (corpsNet.data.tierspayants || []) : [];
+  ok(cas + ' : l\'écran a reçu la réponse du recalcul (vente/net/assurance), avec les organismes affichés (le 2e TP d\'un client créé dans la vente n\'est pas repris : voulu, 10/12)',
+    !!rNet && rNet.ok() && tpsNet.length === blocs1.split(',').filter(Boolean).length && tpsNet.length > 0 && corpsNet.data.montantTp === partTp,
+    JSON.stringify({ statut: rNet && rNet.status(), organismes: tpsNet.length, montantTp: corpsNet && corpsNet.data && corpsNet.data.montantTp, serveur: partTp }));
   await p.waitForTimeout(1200);
   const msgsNet = (await messages(p)).slice(debut);
   await fermerMessages(p);
@@ -318,9 +325,12 @@ async function cas(nom, prixRef, tpAvantProduit, TA, TB, P1, P2, ligneC) {
       ['client créé dans la vente, 1er produit forcé, P.REF 0, colonne C 0', '0', 'creation-forcee', '0'],
       ['vidéo : client créé dans la vente (doublon accepté), 1er produit forcé, P.REF 1, colonne C 1', '1', 'creation-forcee-doublon', '1'],
       ['vidéo : client créé (doublon), bon généré, 1er produit forcé, P.REF 1, colonne C 1', '1', 'creation-forcee-doublon-generer', '1']];
+    let joues = 0;
     for (let i = 0; i < liste.length; i++) {
-      if (!filtre || filtre === i + 1) { await cas(liste[i][0], liste[i][1], liste[i][2], TA, TB, P1, P2, liste[i][3]); }
+      if (!filtre || filtre === i + 1) { joues++; await cas(liste[i][0], liste[i][1], liste[i][2], TA, TB, P1, P2, liste[i][3]); }
     }
+    /* retour Codex du 10/12 : un filtre qui ne retient aucun parcours ne passe pas pour un succes */
+    ok('Au moins un parcours joué (filtre CAS_1012 = ' + (filtre || 'aucun') + ')', joues > 0, joues + ' / ' + liste.length);
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
