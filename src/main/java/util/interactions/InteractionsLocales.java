@@ -149,7 +149,16 @@ public final class InteractionsLocales {
 
     /** Cle typee d'un membre ou d'un cote de couple : « DCI|cle » ou « CLASSE|cle ». */
     public static String typee(String type, String cle) {
-        return (CLASSE.equalsIgnoreCase(type) ? CLASSE : DCI) + "|" + cle;
+        return (CLASSE.equalsIgnoreCase(type == null ? "" : type.trim()) ? CLASSE : DCI) + "|" + cle;
+    }
+
+    /**
+     * Rangement d'un couple : cles dans l'ordre alphabetique ; a cle egale (classe et substance homonymes), la classe
+     * d'abord. Vrai si (ta, ka) doit passer apres (tb, kb).
+     */
+    public static boolean inverser(String ta, String ka, String tb, String kb) {
+        int d = ka.compareTo(kb);
+        return d > 0 || (d == 0 && typee(ta, ka).compareTo(typee(tb, kb)) > 0);
     }
 
     /** Cles de substances de tous les produits (pour lire les classes en une requete). */

@@ -74,7 +74,9 @@ class ImportInteractionsTest {
             }
             InteractionsLocales.Couple c = (InteractionsLocales.Couple) x;
             assertTrue(c.cleA.compareTo(c.cleB) <= 0, "ligne " + n + " : cles rangees");
-            boolean inverse = ka.compareTo(kb) > 0;
+            // a cle egale (classe et substance homonymes), la classe d'abord (contre-verification du 10/12)
+            boolean classeA = "classe".equalsIgnoreCase(ta.trim()), classeB = "classe".equalsIgnoreCase(tb.trim());
+            boolean inverse = ka.compareTo(kb) > 0 || (ka.equals(kb) && classeB && !classeA);
             inverses += inverse ? 1 : 0;
             assertEquals(inverse ? kb : ka, c.cleA);
             assertEquals((inverse ? b : a).trim(), c.libelleA);

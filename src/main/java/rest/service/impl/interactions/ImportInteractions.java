@@ -106,7 +106,7 @@ final class ImportInteractions {
             return null;
         }
         String ta = InteractionsService.type(cell(l, f.ta)), tb = InteractionsService.type(cell(l, f.tb));
-        if (ka.compareTo(kb) > 0) {
+        if (InteractionsLocales.inverser(ta, ka, tb, kb)) {
             return new InteractionsLocales.Couple("", tb, kb, b, ta, ka, a, g, borne(cell(l, f.analyse)),
                     borne(cell(l, f.conseil)), InteractionsService.FICHIER, false);
         }

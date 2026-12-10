@@ -60,7 +60,8 @@ public class InteractionsService {
                         + " str_LIBELLE_CLASSE FROM t_interaction_classe ORDER BY str_CLE_CLASSE, str_CLE_DCI")
                 .getResultList()) {
             m.putIfAbsent(s(l[0]), new String[] { InteractionsLocales.DCI, s(l[1]) });
-            m.put(s(l[2]), new String[] { InteractionsLocales.CLASSE, s(l[3]) });
+            // une classe homonyme d'une substance ne la remplace pas : le texte cite la substance (10/12)
+            m.putIfAbsent(s(l[2]), new String[] { InteractionsLocales.CLASSE, s(l[3]) });
         }
         for (Object[] l : (List<Object[]>) em
                 .createNativeQuery("SELECT str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
@@ -131,14 +132,17 @@ public class InteractionsService {
         for (TexteInteractions.Trouve t : trouves) {
             String[] a = { InteractionsLocales.DCI, cleDci, borne(libelleDci, 120) };
             String[] b = { t.type, t.cle, borne(t.libelle, 120) };
-            if (a[1].compareTo(b[1]) > 0) {
+            if (InteractionsLocales.inverser(a[0], a[1], b[0], b[1])) {
                 String[] x = a;
                 a = b;
                 b = x;
             }
-            List<Object[]> l = em.createNativeQuery("SELECT lg_INTERACTION_ID, int_GRAVITE, bool_A_RELIRE, str_ORIGINE,"
-                    + " bool_ACTIF, str_EXTRAIT FROM t_interaction WHERE str_CLE_A = ?1 AND str_CLE_B = ?2"
-                    + " AND str_SOURCE = 'MAYITE'").setParameter(1, a[1]).setParameter(2, b[1]).getResultList();
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT lg_INTERACTION_ID, int_GRAVITE, bool_A_RELIRE, str_ORIGINE,"
+                            + " bool_ACTIF, str_EXTRAIT FROM t_interaction WHERE str_CLE_A = ?1 AND str_CLE_B = ?2"
+                            + " AND str_TYPE_A = ?3 AND str_TYPE_B = ?4 AND str_SOURCE = 'MAYITE'")
+                    .setParameter(1, a[1]).setParameter(2, b[1]).setParameter(3, a[0]).setParameter(4, b[0])
+                    .getResultList();
             String extrait = borne(t.extrait, 500);
             if (l.isEmpty()) {
                 String id = UUID.randomUUID().toString();
@@ -349,7 +353,7 @@ public class InteractionsService {
         if (g < 1 || g > 4) {
             return refus("Choisissez le niveau.");
         }
-        if (ka.compareTo(kb) > 0) {
+        if (InteractionsLocales.inverser(ta, ka, tb, kb)) {
             String[] x = { ta, ka, la };
             ta = tb;
             ka = kb;
@@ -365,8 +369,8 @@ public class InteractionsService {
         if (id == null) {
             List<Object> dj = em
                     .createNativeQuery("SELECT lg_INTERACTION_ID FROM t_interaction WHERE str_CLE_A = ?1"
-                            + " AND str_CLE_B = ?2 AND str_SOURCE = 'OFFICINE'")
-                    .setParameter(1, ka).setParameter(2, kb).getResultList();
+                            + " AND str_CLE_B = ?2 AND str_TYPE_A = ?3 AND str_TYPE_B = ?4 AND str_SOURCE = 'OFFICINE'")
+                    .setParameter(1, ka).setParameter(2, kb).setParameter(3, ta).setParameter(4, tb).getResultList();
             if (!dj.isEmpty()) {
                 return refus("Ce couple est déjà saisi par l'officine : corrigez-le dans la liste.");
             }
@@ -381,8 +385,9 @@ public class InteractionsService {
         } else {
             List<Object> autre = em.createNativeQuery("SELECT i.lg_INTERACTION_ID FROM t_interaction i"
                     + " JOIN t_interaction m ON m.lg_INTERACTION_ID = ?1 WHERE i.str_CLE_A = ?2 AND i.str_CLE_B = ?3"
-                    + " AND i.str_SOURCE = m.str_SOURCE AND i.lg_INTERACTION_ID <> ?1").setParameter(1, id)
-                    .setParameter(2, ka).setParameter(3, kb).getResultList();
+                    + " AND i.str_TYPE_A = ?4 AND i.str_TYPE_B = ?5 AND i.str_SOURCE = m.str_SOURCE"
+                    + " AND i.lg_INTERACTION_ID <> ?1").setParameter(1, id).setParameter(2, ka).setParameter(3, kb)
+                    .setParameter(4, ta).setParameter(5, tb).getResultList();
             if (!autre.isEmpty()) {
                 return refus("Ce couple existe déjà pour cette source.");
             }
@@ -467,8 +472,10 @@ public class InteractionsService {
                 InteractionsLocales.Couple c = (InteractionsLocales.Couple) x;
                 List<Object[]> av = em
                         .createNativeQuery("SELECT lg_INTERACTION_ID, int_GRAVITE, str_ANALYSE, str_CONSEIL,"
-                                + " bool_ACTIF FROM t_interaction WHERE str_CLE_A = ?1 AND str_CLE_B = ?2 AND str_SOURCE = 'FICHIER'")
-                        .setParameter(1, c.cleA).setParameter(2, c.cleB).getResultList();
+                                + " bool_ACTIF FROM t_interaction WHERE str_CLE_A = ?1 AND str_CLE_B = ?2"
+                                + " AND str_TYPE_A = ?3 AND str_TYPE_B = ?4 AND str_SOURCE = 'FICHIER'")
+                        .setParameter(1, c.cleA).setParameter(2, c.cleB).setParameter(3, c.typeA)
+                        .setParameter(4, c.typeB).getResultList();
                 if (av.isEmpty()) {
                     em.createNativeQuery("INSERT INTO t_interaction (lg_INTERACTION_ID, str_TYPE_A, str_CLE_A,"
                             + " str_LIBELLE_A, str_TYPE_B, str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_NIVEAU, str_ANALYSE,"

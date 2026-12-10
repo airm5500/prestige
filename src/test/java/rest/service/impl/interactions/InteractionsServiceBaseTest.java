@@ -563,6 +563,57 @@ class InteractionsServiceBaseTest {
                 officine(vente("ZZAUDIT-F4", "ZZAUDIT-F2")), "WARF est dans la classe : alerte");
         assertEquals(Arrays.asList(), officine(vente("ZZAUDIT-F1", "ZZAUDIT-F2")),
                 "la substance ALPHA n'est pas la classe ALPHA : aucune alerte");
+        // contre-verification du 10/12, point 6 : la ligne de classe de l'officine ne masque pas la ligne Mayite de la
+        // substance homonyme
+        BaseJdbc.exec(cx,
+                "INSERT INTO t_interaction (lg_INTERACTION_ID, str_TYPE_A, str_CLE_A, str_LIBELLE_A, str_TYPE_B,"
+                        + " str_CLE_B, str_LIBELLE_B, int_GRAVITE, str_NIVEAU, str_SOURCE, str_ORIGINE, bool_ACTIF, bool_A_RELIRE,"
+                        + " dt_CREATED) VALUES ('ZZAUDIT-HOM', 'DCI', 'zzaudit alpha', 'ZZAUDIT ALPHA', 'DCI', 'zzaudit gamma',"
+                        + " 'ZZAUDIT GAMMA', 2, 'Précaution d''emploi', 'MAYITE', 'zzaudit alpha', 1, 1, NOW())");
+        assertEquals(Arrays.asList("ZZAUDIT-F1+ZZAUDIT-F2 zzaudit alpha~zzaudit gamma g2 relire MAYITE"),
+                lignesVente(vente("ZZAUDIT-F1", "ZZAUDIT-F2")).stream().filter(l -> l.contains("alpha~zzaudit gamma"))
+                        .collect(java.util.stream.Collectors.toList()));
+    }
+
+    /** Contre-verification du 10/12, point 2 : pour la mise a jour Mayite, un nom de substance reste une substance. */
+    @Test
+    void dictionnaireMayitePrefereLaSubstanceALaClasseHomonyme() throws Exception {
+        BaseJdbc.exec(cx, "INSERT INTO t_interaction_classe (str_CLE_CLASSE, str_LIBELLE_CLASSE, str_CLE_DCI,"
+                + " str_LIBELLE_DCI, str_SOURCE, dt_CREATED) VALUES ('zzaudit alpha', 'ZZAUDIT ALPHA', 'zzaudit warf',"
+                + " 'ZZAUDIT WARF', 'FICHIER', NOW())");
+        java.util.Map<String, String[]> connus = svc.connus();
+        assertEquals("DCI", connus.get("zzaudit alpha")[0], "ALPHA est une DCI de t_dci");
+        assertEquals("CLASSE", connus.get("zzaudit classe k")[0], "une classe sans homonyme reste une classe");
+    }
+
+    /** Points 1 et 3 : saisie et import distinguent une classe et une substance de meme nom. */
+    @Test
+    void saisieEtImportDistinguentClasseEtSubstanceHomonymes() throws Exception {
+        assertTrue(svc.enregistrer(new JSONObject().put("typeA", "DCI").put("libelleA", "ZZAUDIT ALPHA")
+                .put("typeB", "DCI").put("libelleB", "ZZAUDIT GAMMA").put("gravite", 2), USER).getBoolean("success"));
+        JSONObject r = svc.enregistrer(new JSONObject().put("typeA", "CLASSE").put("libelleA", "ZZAUDIT ALPHA")
+                .put("typeB", "DCI").put("libelleB", "ZZAUDIT GAMMA").put("gravite", 4), USER);
+        assertTrue(r.getBoolean("success"), "la classe ALPHA n'est pas la substance ALPHA : " + r);
+        // classe ALPHA x substance ALPHA : un seul rangement, quel que soit l'ordre de saisie
+        assertTrue(svc
+                .enregistrer(new JSONObject().put("typeA", "DCI").put("libelleA", "ZZAUDIT ALPHA")
+                        .put("typeB", "CLASSE").put("libelleB", "ZZAUDIT ALPHA").put("gravite", 1), USER)
+                .getBoolean("success"));
+        assertFalse(svc
+                .enregistrer(new JSONObject().put("typeA", "CLASSE").put("libelleA", "ZZAUDIT ALPHA")
+                        .put("typeB", "DCI").put("libelleB", "ZZAUDIT ALPHA").put("gravite", 1), USER)
+                .getBoolean("success"), "meme couple saisi dans l'autre sens : doublon");
+        assertEquals("CLASSE|DCI", BaseJdbc.q(cx, "SELECT CONCAT_WS('|', str_TYPE_A, str_TYPE_B) FROM t_interaction"
+                + " WHERE str_SOURCE = 'OFFICINE' AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit alpha'"));
+        JSONObject im = svc.importer(Arrays.asList("Substance A", "Type A", "Substance B", "Type B", "Niveau"),
+                Arrays.asList(Arrays.asList("ZZAUDIT ALPHA", "DCI", "ZZAUDIT GAMMA", "DCI", "2"),
+                        Arrays.asList("ZZAUDIT ALPHA", "Classe", "ZZAUDIT GAMMA", "DCI", "4")),
+                "zzaudit-homonymes.csv", USER);
+        assertEquals("2|0", im.get("crees") + "|" + im.get("modifiees"), im.toString());
+        assertEquals("DCI|DCI|2 ; CLASSE|DCI|4",
+                BaseJdbc.q(cx, "SELECT GROUP_CONCAT(CONCAT_WS('|', str_TYPE_A, str_TYPE_B,"
+                        + " int_GRAVITE) ORDER BY str_TYPE_A DESC SEPARATOR ' ; ') FROM t_interaction WHERE str_SOURCE = 'FICHIER'"
+                        + " AND str_CLE_A = 'zzaudit alpha' AND str_CLE_B = 'zzaudit gamma'"));
     }
 
     private static List<String> officine(JSONArray a) {
