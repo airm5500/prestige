@@ -68,9 +68,25 @@
             return String(u || '').replace(/^https?:\/\/[^/]+/, '').split('?')[0].split('#')[0]
                     .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{3,}/g, ':n');
         };
+        /* champ : identifiant de l'element ; quand ExtJS l'a numerote (numberfield-1153-inputEl), le nom donne par
+           l'ecran (itemId ou name du composant : montantRecu-inputEl), plus parlant et stable d'une page a l'autre */
         var idDe = function (el) {
             var i = el && el.id;
-            return i && /^[A-Za-z0-9_.\-]{1,80}$/.test(i) ? i : '';
+            if (!i || !/^[A-Za-z0-9_.\-]{1,80}$/.test(i)) {
+                return '';
+            }
+            var m = /^(.+?-\d+)(-[A-Za-z]+)?$/.exec(i);
+            if (m && window.Ext && Ext.getCmp) {
+                try {
+                    var c = Ext.getCmp(m[1]), n = c && (c.itemId || c.name);
+                    if (n && /^[A-Za-z][A-Za-z0-9_]{0,60}$/.test(n)) {
+                        return n + (m[2] || '-el');
+                    }
+                } catch (e) {
+                    /* identifiant brut */
+                }
+            }
+            return i;
         };
         var heure = function () {
             var d = new Date(), p = function (n) {
