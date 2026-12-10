@@ -36,17 +36,26 @@ const ok = (n, c, d) => { res.push(!!c); console.log((c ? 'PASS' : 'FAIL') + '  
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE_DB, '-sN'], { input: s, encoding: 'utf8', maxBuffer: 1 << 28 }).replace(/\r/g, '').trim();
 const lignes = (s) => q(s).split('\n').filter(Boolean).map((l) => l.split('\t'));
 const jour = (d) => d.toISOString().slice(0, 10);
-/* ce que le cas en cours a cree, retire aussi si le test s'arrete en route */
+/* ce que le cas en cours a cree, retire aussi si le test s'arrete en route : si l'arret precede la lecture des
+   identifiants (message attendu en vain alors que le serveur a valide), ils sont retrouves par difference avec la
+   photo prise avant le clic. La liste n'est videe qu'une fois les suppressions faites. */
 let aRetirer = null;
+let photoAvantCas = null;
 function retirer() {
+  if (!aRetirer && photoAvantCas) {
+    const maintenant = photo();
+    aRetirer = { nouvelles: [...maintenant.suggestions].filter((x) => !photoAvantCas.suggestions.has(x)),
+      couples: [...maintenant.couples].filter((x) => !photoAvantCas.couples.has(x)) };
+  }
   if (!aRetirer) { return; }
   const { nouvelles, couples } = aRetirer;
-  aRetirer = null;
   if (nouvelles.length) {
     q(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
     q(`DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('${nouvelles.join("','")}')`);
   }
   if (couples.length) { q(`DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_GROSSISTE_ID IN ('${couples.join("','")}')`); }
+  aRetirer = null;
+  photoAvantCas = null;
 }
 
 const REGLE = (alias) => `CASE
@@ -72,6 +81,7 @@ function photo() {
 
 async function cas(p, nom, reappro, du, au) {
   const avant = photo();
+  photoAvantCas = avant;
   /* « rechercher » puis lecture de la liste affichee (meme route et memes filtres que la grille) */
   await vues.cliquer(p, 'articlevendurecapitulatif button[text=rechercher]');
   await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('articlevendurecapitulatif')[0]; return g && !g.getStore().isLoading(); }, null, { timeout: 120000 });
@@ -92,6 +102,7 @@ async function cas(p, nom, reappro, du, au) {
   await p.waitForFunction(() => Ext.ComponentQuery.query('messagebox{isVisible()}').some((m) => /produits suggérés/.test(m.el.dom.textContent)), null, { timeout: 600000 });
   const message = await vues.texteMessage(p);
   const annonce = Number((message.match(/produits suggérés\s*:\s*(\d+)/) || [])[1]);
+  const ignoresAnnonces = Number((message.match(/ignorés\)\s*:\s*(\d+)/) || [0, 0])[1]);
   await p.evaluate(() => { Ext.MessageBox.hide(); });
 
   const apres = photo();
@@ -131,6 +142,10 @@ async function cas(p, nom, reappro, du, au) {
   affiches.data.forEach(([f, n]) => qteAffichee.set(f, (qteAffichee.get(f) || 0) + n));
   const parents = new Map(lignes(`SELECT lg_FAMILLE_ID, lg_FAMILLE_PARENT_ID FROM t_famille WHERE bool_DECONDITIONNE = 1 AND lg_FAMILLE_ID IN ('${[...qteAffichee.keys()].join("','") || '-'}')`).map((r) => [r[0], r[1]]));
   const boites = new Set(parents.values());
+  /* completude : chaque produit attendu (le detail ramene a sa boite) a sa ligne ou figure parmi les ignores annonces */
+  const attendus = new Set([...qteAffichee.keys()].map((x) => parents.get(x) || x));
+  ok(nom + ' : lignes creees + produits ignores annonces = produits attendus de la liste affichee',
+    ls.length + ignoresAnnonces === attendus.size, ls.length + ' + ' + ignoresAnnonces + ' / ' + attendus.size);
   const horsListe = ls.filter((l) => !qteAffichee.has(l[1]) && !boites.has(l[1]));
   ok(nom + ' : produits des lignes = produits de la liste affichee (ou boite d\'un detail affiche)', horsListe.length === 0, horsListe.slice(0, 5).map((l) => l[1]).join(','));
   const ecartsQte = ls.filter((l) => qteAffichee.has(l[1]) && !boites.has(l[1]) && Number(l[8]) !== 1)

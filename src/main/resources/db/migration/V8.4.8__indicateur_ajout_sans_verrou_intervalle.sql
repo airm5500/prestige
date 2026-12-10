@@ -15,7 +15,11 @@
 -- commande passee 3/1 > commande en cours 2/1 > entree en stock attendue 4/3 > suggestion ouverte 1/1 > rien 0/0) :
 -- l'etat de la fiche devient le plus haut des deux, l'etat present (lu et ecrit par le seul UPDATE de t_famille, sur
 -- sa cle) et celui de la nouvelle ligne. L'en-tete (commande non recue et non supprimee, suggestion ouverte) est lu par
--- sa cle en lecture simple (SELECT ... INTO, sans verrou). Plus aucun verrou d'intervalle a l'insertion.
+-- sa cle, en lecture verrouillante partagee (LOCK IN SHARE MODE) : c'est le verrou que la cle etrangere de la ligne
+-- pose deja sur cette meme ligne d'en-tete, et la lecture voit l'en-tete valide le plus recent (une lecture simple
+-- lirait l'instantane de la transaction : une commande recue ou une suggestion fermee entre-temps par une autre
+-- transaction y paraitrait encore ouverte ; relecture Codex du 10/12, scenarios 4 et 5 d'interblocage-indicateur.sh).
+-- Plus aucun verrou d'intervalle a l'insertion.
 -- Resultat identique au recalcul complet tant que l'etat present est juste, ce que tiennent les autres declencheurs
 -- (modification, suppression, en-tetes : recalcul complet inchange, V8.4.2) et le rattrapage de V8.4.2.
 -- Test : src/test/e2e/perf/interblocage-indicateur.sh (interblocages avant / apres, ordres rejoues a l'identique) et
@@ -62,7 +66,7 @@ UPDATE t_famille SET int_ORERSTATUS = vStatut, b_CODEINDICATEUR = vIndicateur
 END @@
 DELIMITER ;
 
--- 2. Insertion d'une ligne : mise a jour incrementale, sans lecture verrouillante.
+-- 2. Insertion d'une ligne : mise a jour incrementale, sans lecture des lignes du produit.
 
 DELIMITER @@
 CREATE OR REPLACE PROCEDURE proc_indicateur_ajout(IN lgFAMILLEID VARCHAR(40), IN pStatut INT, IN pIndicateur INT)
@@ -89,7 +93,7 @@ BEGIN
     IF NEW.lg_FAMILLE_ID IS NOT NULL AND NEW.str_STATUT IN ('passed', 'pharma', 'is_Process', 'ENTREE_STOCK') THEN
         SET vCommande = NEW.lg_ORDER_ID;
         SELECT COUNT(*) INTO vActive FROM t_order o
-         WHERE o.lg_ORDER_ID = vCommande AND COALESCE(o.recu, 0) = 0 AND o.str_STATUT <> 'delete';
+         WHERE o.lg_ORDER_ID = vCommande AND COALESCE(o.recu, 0) = 0 AND o.str_STATUT <> 'delete' LOCK IN SHARE MODE;
         IF vActive > 0 THEN
             IF NEW.str_STATUT IN ('passed', 'pharma') THEN
                 CALL proc_indicateur_ajout(NEW.lg_FAMILLE_ID, 3, 1);
@@ -109,7 +113,8 @@ BEGIN
     IF NEW.lg_FAMILLE_ID IS NOT NULL THEN
         SET vSuggestion = NEW.lg_SUGGESTION_ORDER_ID;
         SELECT COUNT(*) INTO vOuverte FROM t_suggestion_order s
-         WHERE s.lg_SUGGESTION_ORDER_ID = vSuggestion AND s.str_STATUT IN ('auto', 'pending', 'is_Process');
+         WHERE s.lg_SUGGESTION_ORDER_ID = vSuggestion AND s.str_STATUT IN ('auto', 'pending', 'is_Process')
+         LOCK IN SHARE MODE;
         IF vOuverte > 0 THEN
             CALL proc_indicateur_ajout(NEW.lg_FAMILLE_ID, 1, 1);
         END IF;

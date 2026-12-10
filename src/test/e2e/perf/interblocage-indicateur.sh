@@ -20,6 +20,10 @@
 #      proc_indicateur_sugges) et garde sa transaction ouverte ; T2 ajoute B en commande avec un delai d'attente de
 #      verrou de 1 s. Base remplie (2 000 produits, 30 000 lignes recues) pour que MariaDB lise, comme sur capitale,
 #      t_order_detail par l'index de statut. AVANT (V8.4.2) et V8.4.8 sans FORCE INDEX : T2 attend (1205) ; APRES : non.
+#   4 et 5. en-tete ferme pendant l'ajout d'une ligne (relecture Codex du 10/12, point 2) : T1 ouvre sa transaction et
+#      lit (instantane), T2 marque la commande recue (4) ou ferme la suggestion (5) et valide, puis T1 ajoute une ligne
+#      du produit F2 a cet en-tete. L'etat de F2 doit rester celui de la regle (0/0) : une lecture de l'en-tete dans
+#      l'instantane de T1 le verrait encore ouvert.
 # AVANT : procedure et declencheurs de V8.4.2 ; APRES : V8.4.8 par-dessus. Code de sortie 1 si APRES s'interbloque, ou
 # si AVANT ne s'interbloque plus (essai inoperant), ou si l'etat des fiches apres les deux transactions n'est pas celui
 # de la regle complete (proc_indicateur_sugges rejouee a la fin).
@@ -92,7 +96,7 @@ rejouer() {
   sql "$t1" >"$TMP/t1" 2>&1 & local p1=$!
   sql "$t2" >"$TMP/t2" 2>&1 & local p2=$!
   wait $p1 $p2
-  cat "$TMP/t1" "$TMP/t2" | grep -c 'Deadlock'
+  cat "$TMP/t1" "$TMP/t2" | grep -c 'ERROR'
 }
 
 # etat des fiches different de la regle complete (proc_indicateur_sugges rejouee apres coup)
@@ -141,7 +145,7 @@ attentes() {
   sql "$t1" >"$TMP/t1" 2>&1 & local p1=$!
   sql "$t2" >"$TMP/t2" 2>&1 & local p2=$!
   wait $p1 $p2
-  cat "$TMP/t1" "$TMP/t2" | grep -c -E 'Lock wait timeout|Deadlock'
+  cat "$TMP/t1" "$TMP/t2" | grep -c 'ERROR'
 }
 for v in AVANT SANS_FORCE APRES; do
   preparer "$v" REMPLIE
@@ -155,6 +159,28 @@ for v in AVANT SANS_FORCE APRES; do
     APRES) if [ "$n" -ne 0 ]; then echo "   ! ajout de B bloque apres correction"; echec=1; fi
            if [ "$e" -ne 0 ]; then echo "   ! etat des fiches faux apres correction"; echec=1; fi ;;
   esac
+done
+# 4 et 5 : T1 lit (instantane), pause, ajoute une ligne de F2 ; T2 ferme l'en-tete pendant la pause
+course() {
+  local t1="START TRANSACTION; SELECT COUNT(*) FROM t_famille INTO @n; DO SLEEP($((PAUSE * 2))); $2 COMMIT;"
+  local t2="DO SLEEP($PAUSE); START TRANSACTION; $1 COMMIT;"
+  sql "$t1" >"$TMP/t1" 2>&1 & local p1=$!
+  sql "$t2" >"$TMP/t2" 2>&1 & local p2=$!
+  wait $p1 $p2
+  cat "$TMP/t1" "$TMP/t2" | grep -c 'ERROR'
+}
+for c in "commande recue pendant l'ajout|UPDATE t_order SET recu = 1, str_STATUT = 'is_Closed' WHERE lg_ORDER_ID = 'C_OUVERTE';|INSERT INTO t_order_detail VALUES ('od-f2', 'C_OUVERTE', 'F2', 'passed');"          "suggestion fermee pendant l'ajout|UPDATE t_suggestion_order SET str_STATUT = 'commandee' WHERE lg_SUGGESTION_ORDER_ID = 'S_LOURDE';|INSERT INTO t_suggestion_order_details VALUES ('sd-f2', 'S_LOURDE', 'F2', 'is_Process');"; do
+  IFS='|' read -r nom fermer ajouter <<<"$c"
+  for v in AVANT APRES; do
+    preparer "$v"
+    err=$(course "$fermer" "$ajouter")
+    lignes=$(sql "SELECT (SELECT COUNT(*) FROM t_order_detail WHERE lg_ORDERDETAIL_ID = 'od-f2') + (SELECT COUNT(*) FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID = 'sd-f2')")
+    etat=$(sql "SELECT CONCAT(int_ORERSTATUS, '/', b_CODEINDICATEUR) FROM t_famille WHERE lg_FAMILLE_ID = 'F2'")
+    e=$(ecartsRegle)
+    echo "$nom, $v : $err erreur(s), ligne ajoutee : $lignes, F2 stocke $etat, $e fiche(s) hors de la regle complete"
+    if [ "$err" -ne 0 ] || [ "$lignes" -ne 1 ]; then echo "   ! deroulement incomplet"; echec=1; fi
+    if [ "$e" -ne 0 ]; then echo "   ! etat des fiches faux"; echec=1; fi
+  done
 done
 [ $echec -eq 0 ] && echo OK || echo ECHEC
 exit $echec
