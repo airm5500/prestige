@@ -10,13 +10,16 @@
  *   2. controle de l'environnement : Prestige repond a BASE, la base DB_TEST est celle du pool de Payara
  *      (PAYARA_DOMAINE), toutes les migrations Flyway du depot passees sur la base (meme appliquees hors ordre) ;
  *   3. tests unitaires Java du catalogue (un seul appel Maven, JDK 11), resultats lus dans les rapports surefire ;
- *   4. tests node du catalogue, UN PAR UN (jamais deux en meme temps), le module « sens des mouvements » en dernier :
- *      il juge toute l'activite creee depuis le debut de la campagne (VALIDATEUR_DEBUT) ;
+ *   4. tests node du catalogue, UN PAR UN (jamais deux en meme temps) : le module « installation » en premier (fils
+ *      HTTP, pool JDBC, memoire, Java et migrations du domaine, en lecture seule), le module « sens des mouvements » en
+ *      dernier : il juge toute l'activite creee depuis le debut de la campagne (VALIDATEUR_DEBUT). L'essai de charge a
+ *      15 postes (« charge-postes ») est une mesure de temps : verrou global ; il ne se joue que sur domain2, une copie
+ *      _perf ou avec CHARGE_AUTORISEE=1 ;
  *   5. cahier de recette et tableau de bord (rapports.js) dans SORTIE (defaut docs/validateur/<date>).
  *
  * Variables : BASE, DB_TEST, E2E_BASE_LIBRE, E2E_LOGIN, NODE_PATH, PLAYWRIGHT_BROWSERS_PATH, PAYARA_DOMAINE,
  *   JAVA_HOME_BUILD (JDK 11 du build), SEULEMENT=module1,module2 (modules a jouer), SAUTER_JAVA=1, SAUTER_E2E=1,
- *   REPRISE=1 (ne rejoue pas un test deja passe dans resultats.json de SORTIE), JOURNAUX (dossier des sorties
+ *   REPRISE=1 (ne rejoue pas un test deja passe dans resultats.json de SORTIE), CHARGE_AUTORISEE=1, JOURNAUX (dossier des sorties
  *   completes des tests, hors depot : elles peuvent montrer des donnees de la base).
  */
 const fs = require('fs');
@@ -199,7 +202,9 @@ function jouer(t, k) {
     if (process.env.SAUTER_JAVA !== '1') { lancerJava(); }
     if (process.env.SAUTER_E2E !== '1') {
       const choisis = MODULES.filter((m) => !SEULEMENT.length || SEULEMENT.includes(m.id));
-      const ordre = choisis.filter((m) => m.id !== 'sens-mouvements').concat(choisis.filter((m) => m.id === 'sens-mouvements'));
+      /* l'installation d'abord (un domaine mal regle fausse tout le reste), le sens des mouvements en dernier */
+      const ordre = choisis.filter((m) => m.id === 'installation').concat(choisis.filter((m) => m.id !== 'sens-mouvements' && m.id !== 'installation'),
+        choisis.filter((m) => m.id === 'sens-mouvements'));
       for (const m of ordre) { for (const t of m.e2e) { lancerTest(t); } }
     }
     R.fin = new Date().toISOString();

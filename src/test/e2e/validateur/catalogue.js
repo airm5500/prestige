@@ -1,7 +1,7 @@
 /* VALIDATEUR DE PRODUCTION : catalogue des modules (demande testRM_Prestige3 du 06/12).
  *
- * Trois campagnes (ventes, fiche article, commandes et receptions), plus deux modules transverses (activite globale
- * d'une officine, delais d'affichage). Chaque module liste :
+ * Trois campagnes (ventes, fiche article, commandes et receptions), plus des modules transverses (activite globale
+ * d'une officine, installation du domaine Payara, charge a 15 postes, delais d'affichage). Chaque module liste :
  *   - e2e : tests node, joues UN PAR UN par lancer-validateur.js. nature :
  *       ecran = clics de l'utilisateur dans le vrai ecran ;
  *       api   = parcours de l'ecran par son API (session du navigateur), non-regression d'un defaut connu ;
@@ -186,6 +186,18 @@ const MODULES = [
     'Ecran qui ne s\'ouvre pas ou se dessine vide, erreur JavaScript, erreur serveur 500.',
     [t('recette/recette-ecrans.js', 'ecran', ['ergonomie', 'non-regression', 'delai'], false),
       t('smoke-ecrans.js', 'ecran', ['non-regression'], false)]),
+  /* constats de production des 07 et 08/12 (Moaye : 5 fils ; Capitale : bases perdues, pool sans delais) : le validateur
+     jouait un utilisateur a la fois sur un domaine deja regle et ne pouvait pas les voir */
+  M('installation', 'Transverse', 'Installation du domaine Payara (fils HTTP, pool JDBC, memoire, Java, migrations)',
+    'Domaine reste a 5 fils (Moaye 07/12), pool sans verification ni delais (caisse figee sur une coupure, Capitale), memoire d\'origine,'
+      + ' Java 11 sur un magasin PKCS12 (deploiement en echec), reglage pose mais domaine non redemarre, migration Flyway manquante.',
+    [t('validateur/test-installation-regles.js', 'unite', ['coherence']),
+      t('validateur/test-installation.js', 'base', ['non-regression']),
+      t('validateur/test-installation.js', 'base', ['non-regression'], false, { NIVEAU: 'conseils' })]),
+  M('charge-postes', 'Transverse', 'Essai de charge a 15 postes en meme temps (ventes, recherches, etats lourds)',
+    'Ventes et recherches trop lentes quand 15 postes travaillent et qu\'un etat lourd tourne (fils HTTP trop peu nombreux),'
+      + ' erreurs du pool de connexions, interblocages MariaDB, erreurs serveur sous charge. Joue seulement sur domain2 ou une copie _perf.',
+    [t('validateur/test-charge-postes.js', 'ecran', ['delai', 'rude'])]),
   M('delais', 'Transverse', 'Delais d\'affichage (connexion, deconnexion, menus, recherches courte et longue)',
     'Attente trop longue au comptoir : connexion, ouverture d\'un menu, recherche sur une longue periode.',
     [t('validateur/test-delais-affichage.js', 'ecran', ['delai'], false),
