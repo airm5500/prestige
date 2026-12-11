@@ -252,7 +252,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.HistoriqueGrid', {
                         if (!v && !c) {
                             return '';
                         }
-                        var t = (v || '') + (c ? ' — ' + c : '');
+                        /* inventaire de reserve du 11/12 : commentaire seul (sans motif), pas de tiret devant */
+                        var t = v && c ? v + ' — ' + c : (v || c);
                         m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(t)) + '"';
                         return Ext.String.htmlEncode(t);
                     }

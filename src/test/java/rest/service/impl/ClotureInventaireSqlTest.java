@@ -25,6 +25,21 @@ public class ClotureInventaireSqlTest {
         assertTrue(ClotureInventaireSql.HISTORIQUE.contains("'04'"), "type de mouvement inventaire");
     }
 
+    /** Analyse Leana du 11/12 : la cloture d'un inventaire de reserve laisse un mouvement de reserve. */
+    @Test
+    public void inventaireDeReserveTrace() {
+        String sql = ClotureInventaireSql.MOUVEMENT_RESERVE;
+        assertTrue(sql.startsWith("INSERT INTO t_mouvement_reserve"), sql);
+        assertTrue(sql.contains("i.int_NUMBER <> i.int_NUMBER_INIT") && sql.contains("i.bool_INVENTAIRE = 1"), sql);
+        assertTrue(sql.contains("'AJUSTEMENT'") && sql.contains("'INVENTAIRE'"), sql);
+        assertTrue(sql.contains("t.lg_TYPE_STOCK_ID = '2'") && sql.contains("t.str_STATUT = 'enable'"), sql);
+        assertTrue(sql.contains("i.int_NUMBER <> IFNULL(t.int_NUMBER, 0)"), "rien si la reserve ne change pas");
+        assertFalse(sql.contains(" : "), "pas de deux-points isole : lu comme un parametre nomme");
+        String verrou = ClotureInventaireSql.VERROU_RESERVE;
+        assertTrue(verrou.endsWith("FOR UPDATE") && verrou.contains("t.lg_TYPE_STOCK_ID = '2'"), verrou);
+        assertTrue(verrou.contains("i.int_NUMBER <> i.int_NUMBER_INIT") && verrou.contains(":emplacement"), verrou);
+    }
+
     @Test
     public void tablesDeLaProcedureStockee() {
         assertTrue(ClotureInventaireSql.STOCK_PAR_TYPE.contains("t_type_stock_famille"));
