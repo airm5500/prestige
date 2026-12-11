@@ -228,14 +228,14 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
     /* ---------- 6. BL du jour a controler = etat de controle des achats ---------- */
     const ec = (await api(`../api/v1/etat-control-bon/list?dtStart=${JOUR}&dtEnd=${JOUR}&dateType=ENTREE&statutControle=NON_CONTROLE&lignes=0&start=0&limit=10`)).corps;
     const blE = await p.evaluate(() => Array.from(Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelectorAll('[data-corps="blControle"] tr[data-bl]'))
-      .map((tr) => [tr.getAttribute('data-bl'), num(tr.cells[3].innerText)]));
+      .map((tr) => [tr.getAttribute('data-bl'), tr.cells[3].innerText])).then((l) => l.map((x) => [x[0], num(x[1])]));
     const blT = await corps('blControle');
     ok('6. BL du jour à contrôler : nombre = état de contrôle des achats (« Non contrôlé »)', num(blT.split('\n')[0]) === ec.total, blT.split('\n')[0] + ' / ' + ec.total);
     ok('6. Premiers BL, ligne par ligne (BL, montant) = état de contrôle', memes(blE, (ec.data || []).slice(0, 10).map((x) => [x.lgBONLIVRAISONID, x.intHTTC])), JSON.stringify(blE.slice(0, 3)));
 
     /* ---------- 7. alertes = accueil, neuf alertes seulement ---------- */
     const al = await p.evaluate(() => Array.from(Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelectorAll('[data-corps="alertes"] .tb-pastille')).map((x) => x.textContent.trim()));
-    const attendues = ['Rupture', 'Péremption', 'Sugg. réserve', 'Sugg. rayon', 'Sugg. commande', 'Avoirs', 'Stock négatif', 'Prix modifiés', 'Articles créés'];
+    const attendues = ['Rupture', 'Péremption', 'Sugg. réserve', 'Sugg. rayon', 'Sugg. commande', 'Avoirs', 'Stock négatif', 'Articles créés', 'Prix modifiés']; /* ordre de la carte de l'accueil */
     ok('7. Alertes : ruptures, péremption, réserve, rayon, commande, avoirs, stock négatif, prix modifiés, articles créés, et aucune autre', memes(al, attendues), al.join(','));
     const acc = (await api('../api/v1/tableau-bord/alertes?per=6&rup=7&ren=7&sug=2&nv=30&cr=30&ev=7&imp=3&off=renouvellements,nonvendus,retours,annulees,ajustements,impayes')).corps;
     const alT = await corps('alertes');
@@ -288,7 +288,9 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
 
     /* ---------- 11. sans le droit : pas d'onglet, routes refusees ---------- */
     q(`DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE rp.lg_ROLE_ID = '${ROLE}' AND p.str_NAME = '${DROIT}';`);
-    const p2 = await ctx.newPage();
+    const ctx2 = await b.newContext({ viewport: { width: 1280, height: 600 } });
+    const p2 = await ctx2.newPage();
+    p2.on('pageerror', (e) => err.push(e.message));
     await V.connexion(p2, ENV_E2E.LOGIN, 'e2etest');
     await V.ouvrirMenu(p2, m.parent, m.entree);
     await p2.waitForFunction(() => Ext.ComponentQuery.query('commandesencours').some((c) => c.isVisible(true) && c.droits), null, { timeout: 60000 });
