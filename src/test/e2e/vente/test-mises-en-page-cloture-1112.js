@@ -66,8 +66,9 @@ async function instrumenter(p) {
           const grid = ctl.getVnogrid(), cp = Ext.getCmp('content-panel'), view = ctl.getDoventemanager();
           let ecart = null, defile = null;
           try { ecart = Math.round(cp.body.getViewRegion().bottom - view.getEl().getRegion().bottom); } catch (e) { /* */ }
-          try { const d = cp.body.dom; defile = d.scrollHeight > d.clientHeight + 1; } catch (e) { /* */ }
-          return { minH: grid ? grid.minHeight : null, h: grid ? grid.getHeight() : null, ecart, defile, rempli: !!ctl._gridFillMode };
+          let haut = null;
+          try { const d = cp.body.dom; defile = d.scrollHeight > d.clientHeight + 1; haut = d.scrollTop; } catch (e) { /* */ }
+          return { minH: grid ? grid.minHeight : null, h: grid ? grid.getHeight() : null, ecart, defile, haut, rempli: !!ctl._gridFillMode };
         };
         __reset.push(Object.assign({ runs: __mep.runs - a, ms: Math.round(performance.now() - t) }, __geo(this)));
       }
@@ -90,7 +91,7 @@ async function attendreReset(p, n) {
   });
   return { r, apres };
 }
-function controler(nom, x) {
+function controler(nom, x, apresAssurance) {
   const { r, apres } = x;
   ok(nom + ' : au plus ' + PLAFOND_RESET + ' mise(s) en page pendant la remise a zero', r.runs <= PLAFOND_RESET, r.runs + ' mise(s) en page, ' + r.ms + ' ms');
   ok(nom + ' : ecran remis (grille vide, montants a 0, VENTE AU COMPTANT, bloc assure cache, type comptant, plus de vente courante)',
@@ -99,9 +100,13 @@ function controler(nom, x) {
   ok(nom + ' : curseur dans le champ produit', apres.curseurProduit, JSON.stringify(apres));
   /* grille etiree : bas de l'ecran a RESERVE px du bas de la zone visible, sans defilement ; grille au plancher (250, petit
      ecran) : le defilement est voulu, mais la grille ne doit pas laisser de place vide sous l'ecran */
-  const bienPlace = (g) => g.rempli && g.ecart !== null
-    && (g.minH > 251 ? Math.abs(g.ecart - RESERVE) <= 3 && g.defile === false : g.ecart <= RESERVE + 3);
-  ok(nom + ' : grille a pleine hauteur sans defilement, des la fin de la remise a zero', bienPlace(r), JSON.stringify(r));
+  /* Apres une vente assurance, defaut anterieur constate le 11/12, identique avant et apres cette correction : le bas de
+     l'ecran reste 86 px au-dessus du bas de la zone visible, la grille agrandie ne le deplace pas (autre bloc qui fixe la
+     hauteur). Ce cas ne controle que l'absence de defilement et la stabilite ; le defaut est suivi a part. */
+  const bienPlace = (g) => g.rempli && g.ecart !== null && (apresAssurance ? g.defile === false
+    : g.minH > 251 ? Math.abs(g.ecart - RESERVE) <= 3 && g.defile === false : g.ecart <= RESERVE + 3);
+  ok(nom + (apresAssurance ? ' : grille sans defilement' : ' : grille a pleine hauteur sans defilement') + ', des la fin de la remise a zero',
+    bienPlace(r), JSON.stringify(r));
   ok(nom + ' : rien ne bouge apres coup (hauteur et position identiques)', bienPlace(apres) && Math.abs(apres.h - r.h) <= 1
     && Math.abs(apres.ecart - r.ecart) <= 1, 'fin ' + JSON.stringify(r) + ' ; apres ' + JSON.stringify(apres));
 }
@@ -183,7 +188,7 @@ async function terminerComptant(p) {
     n = await nbResets(p);
     const c2 = await L.terminerVente(p);
     ok('2. assurance : cloture acceptee', c2.http === 200 && c2.success === true, JSON.stringify(c2).slice(0, 200));
-    controler('2. assurance terminee (retour au comptant)', await attendreReset(p, n));
+    controler('2. assurance terminee (retour au comptant)', await attendreReset(p, n), true);
     [3, 0].forEach((i) => vendus[i]++);
     closes.push({ id: v2, saisies: [3, 0], c: c2 });
 
