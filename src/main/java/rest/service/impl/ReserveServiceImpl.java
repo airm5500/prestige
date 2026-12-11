@@ -832,6 +832,8 @@ public class ReserveServiceImpl implements ReserveService {
     // ------------------------------------------------- MAJ RAPIDES (plan du 08/12, point 4)
 
     static final String ORIGINE_MAJ_RAPIDE = "MAJ_RAPIDE";
+    /** Valeur du filtre « type » de l'historique qui ne garde que les MAJ rapides (retours du 11/12, point B). */
+    static final String TYPE_FILTRE_MAJ_RAPIDE = "MAJ_RAPIDE";
     static final String CODE_MAJ_RAPIDE_NON_ANNULABLE = "MAJ_RAPIDE_NON_ANNULABLE";
     static final String CODE_MAJ_RAPIDE_REFUS = "MAJ_RAPIDE_REFUS";
     static final int COMMENTAIRE_MAX = 255;
@@ -867,15 +869,82 @@ public class ReserveServiceImpl implements ReserveService {
         JSONObject data = listArticles(user, query, "ALL", 0, Math.max(1, Math.min(limit, 50)));
         JSONArray source = data.optJSONArray("results");
         JSONArray out = new JSONArray();
+        /*
+         * Retours du 11/12, point A7 : un code scanne (CIP ou EAN13, zeros de tete et espaces ignores) designe un
+         * produit exactement ; il passe en tete, marque « exact », meme si la recherche par nom ou CIP ne le trouvait
+         * pas (EAN13).
+         */
+        List<String> exacts = codesExactsMajRapide(user, query);
+        java.util.Set<String> vus = new java.util.HashSet<>();
+        if (!exacts.isEmpty()) {
+            java.util.Map<String, TFamille> familles = chargerFamilles(exacts);
+            java.util.Map<String, int[]> stocks = chargerStocks(exacts, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID());
+            for (String id : exacts) {
+                TFamille f = familles.get(id);
+                if (f == null) {
+                    continue;
+                }
+                int[] st = stocks.get(id);
+                vus.add(id);
+                out.put(new JSONObject().put("id", id).put("cip", f.getIntCIP() == null ? "" : f.getIntCIP())
+                        .put("designation", f.getStrNAME() == null ? "" : f.getStrNAME())
+                        .put("rayon", st == null ? 0 : st[0]).put("reserve", st == null ? 0 : st[1])
+                        .put("exact", true));
+            }
+        }
         if (source != null) {
             for (int i = 0; i < source.length(); i++) {
                 JSONObject a = source.getJSONObject(i);
+                if (vus.contains(a.optString("lg_FAMILLE_ID", ""))) {
+                    continue;
+                }
                 out.put(new JSONObject().put("id", a.optString("lg_FAMILLE_ID", ""))
                         .put("cip", a.optString("int_CIP", "")).put("designation", a.optString("str_NAME", ""))
-                        .put("rayon", a.optInt("int_STOCK_RAYON", 0)).put("reserve", a.optInt("int_STOCK_RESERVE", 0)));
+                        .put("rayon", a.optInt("int_STOCK_RAYON", 0)).put("reserve", a.optInt("int_STOCK_RESERVE", 0))
+                        .put("exact", false));
             }
         }
-        return new JSONObject().put("total", data.optLong("total", 0)).put("data", out);
+        return new JSONObject().put("total", Math.max(data.optLong("total", 0), out.length())).put("data", out);
+    }
+
+    /**
+     * Nettoie un code saisi ou scanne : espaces retires, zeros de tete ignores ; null s'il ne ressemble pas a un code.
+     */
+    static String codeNormalise(String query) {
+        if (query == null) {
+            return null;
+        }
+        String c = query.replace(" ", "").trim();
+        if (!c.matches("[0-9A-Za-z]{4,20}")) {
+            return null;
+        }
+        String sansZeros = c.replaceFirst("^0+", "");
+        return sansZeros.isEmpty() ? null : sansZeros;
+    }
+
+    /** Produits suivis en reserve dont le CIP ou l'EAN13 vaut exactement le code (zeros de tete ignores). */
+    @SuppressWarnings("unchecked")
+    private List<String> codesExactsMajRapide(TUser user, String query) {
+        String code = codeNormalise(query);
+        if (code == null) {
+            return new ArrayList<>();
+        }
+        try {
+            return em.createNativeQuery("SELECT DISTINCT tsf.lg_FAMILLE_ID FROM t_type_stock_famille tsf "
+                    + "JOIN t_famille f ON f.lg_FAMILLE_ID = tsf.lg_FAMILLE_ID "
+                    + "JOIN t_famille_stock fs ON fs.lg_FAMILLE_ID = tsf.lg_FAMILLE_ID "
+                    + "  AND fs.lg_EMPLACEMENT_ID = tsf.lg_EMPLACEMENT_ID AND fs.str_STATUT = 'enable' "
+                    + "WHERE tsf.lg_TYPE_STOCK_ID = '" + TYPE_STOCK_RESERVE + "' AND tsf.lg_EMPLACEMENT_ID = ?1 "
+                    + "AND tsf.str_STATUT = 'enable' AND f.bool_RESERVE = 1 "
+                    + "AND (TRIM(LEADING '0' FROM REPLACE(CAST(f.int_CIP AS CHAR), ' ', '')) = ?2 "
+                    + "  OR TRIM(LEADING '0' FROM REPLACE(CAST(f.int_EAN13 AS CHAR), ' ', '')) = ?2) "
+                    + "ORDER BY tsf.lg_FAMILLE_ID LIMIT 5")
+                    .setParameter(1, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID()).setParameter(2, code)
+                    .getResultList();
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "codesExactsMajRapide", e);
+            return new ArrayList<>();
+        }
     }
 
     private static Integer entierOuNull(JSONObject o, String cle) {
@@ -1167,7 +1236,10 @@ public class ReserveServiceImpl implements ReserveService {
         if (notBlank(search)) {
             w.append(" AND (f.str_NAME LIKE ?2 OR CAST(f.int_CIP AS CHAR) LIKE ?2) ");
         }
-        if (notBlank(type) && !"ALL".equalsIgnoreCase(type)) {
+        if (TYPE_FILTRE_MAJ_RAPIDE.equalsIgnoreCase(type == null ? "" : type.trim())) {
+            /* retours du 11/12, point B : filtre « MAJ rapides » (origine du mouvement, quel que soit son sens) */
+            w.append(" AND m.str_ORIGINE = '").append(ORIGINE_MAJ_RAPIDE).append("' ");
+        } else if (notBlank(type) && !"ALL".equalsIgnoreCase(type)) {
             w.append(" AND m.str_TYPE = '").append(type.trim().toUpperCase().replace("'", "")).append("' ");
         }
         if (notBlank(dtStart)) {

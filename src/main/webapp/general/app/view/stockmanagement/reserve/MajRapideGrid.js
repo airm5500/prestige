@@ -10,6 +10,14 @@
  *    avec sa raison, les lignes acceptees quittent le panier ; ✓ sur une ligne la valide seule ;
  *  - chaque mouvement est trace (historique : motif, commentaire, avant / apres, utilisateur, date) ; il ne s'annule
  *    pas depuis l'historique (on refait le mouvement contraire) ; le compteur de ventes n'est jamais touche.
+ * Retours du 11/12 (point A) :
+ *  - a l'ouverture de l'onglet, le curseur est dans la recherche du produit ; un code scanne (CIP ou EAN) suivi
+ *    d'Entree ajoute le produit reconnu ;
+ *  - le produit ajoute se place en tete du panier et la saisie « Nouvelle reserve » (avant « Nouveau rayon ») s'ouvre ;
+ *  - l'autre valeur se recalcule a chaque frappe ; une valeur hors de 0..total est signalee tout de suite ;
+ *  - Entree dans une saisie, ou la validation, ramene le curseur dans la recherche du produit ;
+ *  - « Valider » est vert ; « Annuler » vide le panier et revient aux SUGGESTIONS, confirmation dans le bouton ;
+ *  - listes des motifs assez larges pour leurs libelles ; en-tetes contrastes.
  */
 Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
     extend: 'Ext.grid.Panel',
@@ -58,7 +66,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 xtype: 'toolbar', dock: 'top', itemId: 'mrHaut', items: [{
                         xtype: 'combo', itemId: 'mrProduit', width: 380, store: produits, queryMode: 'remote',
                         queryParam: 'query', minChars: 2, hideTrigger: true, displayField: 'designation',
-                        valueField: 'id', emptyText: 'Ajouter un produit au panier (nom ou CIP)', typeAhead: false,
+                        valueField: 'id', emptyText: 'Produit : nom, CIP ou code scanné', typeAhead: false,
+                        /* retours du 11/12, A7 : Entree sans ligne choisie = recherche exacte du code (scan) */
+                        autoSelect: false, enableKeyEvents: true,
                         listConfig: {
                             getInnerTpl: function () {
                                 return '<b>{cip}</b> {designation} <span style="color:#4a5868">· rayon {rayon} · réserve {reserve}</span>';
@@ -71,12 +81,24 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                                     me.ajouter(r.getData());
                                 }
                                 c.clearValue();
+                            },
+                            specialkey: function (c, e) {
+                                if (e.getKey() !== e.ENTER) {
+                                    return;
+                                }
+                                var picker = c.isExpanded && c.getPicker();
+                                if (picker && picker.highlightedItem) {
+                                    return; /* une ligne de la liste est choisie : l'evenement select l'ajoute */
+                                }
+                                e.stopEvent();
+                                me.chercherCode(c);
                             }
                         }
                     }, {
-                        xtype: 'combo', itemId: 'mrMotifDefaut', width: 270, store: me.motifs, queryMode: 'local',
+                        xtype: 'combo', itemId: 'mrMotifDefaut', width: 360, store: me.motifs, queryMode: 'local',
                         displayField: 'libelle', valueField: 'id', editable: false, forceSelection: true,
-                        fieldLabel: 'Motif proposé', labelWidth: 90,
+                        fieldLabel: 'Motif proposé', labelWidth: 90, matchFieldWidth: false,
+                        listConfig: {minWidth: 270, maxWidth: 520, cls: 'mr-liste-motifs'},
                         listeners: {
                             select: function (c) {
                                 /* les lignes sans motif prennent celui-ci */
@@ -113,6 +135,18 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                         xtype: 'tbtext', itemId: 'mrCompteur', flex: 1,
                         text: 'Panier vide : ajoutez un produit. Saisissez le rayon ou la réserve, l\'autre se calcule.'
                     }, {
+                        /* retours du 11/12, A9 : Annuler, confirmation dans le bouton ; « Non » a cote */
+                        xtype: 'button', itemId: 'mrAnnuler', text: 'Annuler', cls: 'mr-annuler', scale: 'medium',
+                        handler: function (b) {
+                            me.annuler(b);
+                        }
+                    }, {
+                        xtype: 'button', itemId: 'mrAnnulerNon', text: 'Non', cls: 'mr-annuler-non', scale: 'medium',
+                        hidden: true,
+                        handler: function () {
+                            me.annulerAbandon();
+                        }
+                    }, {
                         xtype: 'button', itemId: 'mrValider', text: 'Valider le panier', disabled: true,
                         cls: 'mr-valider', scale: 'medium',
                         handler: function (b) {
@@ -124,6 +158,24 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         var nombre = function (v) {
             return v === null || v === undefined || v === '' ? '' : v;
         };
+        /* Entree termine la saisie et ramene le curseur dans la recherche du produit (retours du 11/12, A6) */
+        var retourSurEntree = function (f, e) {
+            if (e.getKey() === e.ENTER) {
+                me.retourProduit = true;
+            }
+        };
+        /* saisie d'une quantite : entier, jamais negatif (le signe moins ne se tape pas), l'autre valeur suit
+           a chaque frappe (retours du 11/12, A4 et A5) */
+        var editeurQte = function (champ) {
+            return {xtype: 'numberfield', minValue: 0, allowDecimals: false, hideTrigger: true, selectOnFocus: true,
+                enableKeyEvents: true, itemId: 'mrSaisie-' + champ,
+                listeners: {
+                    change: function (f, v) {
+                        me.saisieEnDirect(champ, f, v);
+                    },
+                    specialkey: retourSurEntree
+                }};
+        };
         me.columns = [
             {header: 'CIP', dataIndex: 'cip', width: 80},
             {header: 'Désignation', dataIndex: 'designation', flex: 2, minWidth: 160},
@@ -132,22 +184,24 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
             {header: 'Total', width: 52, align: 'center', renderer: function (v, m, r) {
                     return r.get('rayonVu') + r.get('reserveVu');
                 }},
-            {header: 'Nouveau rayon', dataIndex: 'rayon', width: 84, align: 'center', tdCls: 'mr-saisie',
-                editor: {xtype: 'numberfield', minValue: 0, allowDecimals: false, hideTrigger: true},
-                renderer: nombre},
+            /* retours du 11/12, A3 : « Nouvelle reserve » d'abord, c'est elle qui recoit la saisie */
             {header: 'Nouvelle réserve', dataIndex: 'reserve', width: 88, align: 'center', tdCls: 'mr-saisie',
-                editor: {xtype: 'numberfield', minValue: 0, allowDecimals: false, hideTrigger: true},
-                renderer: nombre},
+                editor: editeurQte('reserve'), renderer: nombre},
+            {header: 'Nouveau rayon', dataIndex: 'rayon', width: 84, align: 'center', tdCls: 'mr-saisie',
+                editor: editeurQte('rayon'), renderer: nombre},
             {header: 'Motif', dataIndex: 'motifId', width: 170, tdCls: 'mr-saisie',
                 editor: {xtype: 'combo', store: me.motifs, queryMode: 'local', displayField: 'libelle',
-                    valueField: 'id', editable: false, forceSelection: true},
+                    valueField: 'id', editable: false, forceSelection: true, matchFieldWidth: false,
+                    listConfig: {minWidth: 270, maxWidth: 520, cls: 'mr-liste-motifs'},
+                    listeners: {specialkey: retourSurEntree}},
                 renderer: function (v) {
                     var r = v ? me.motifs.findRecord('id', v, 0, false, true, true) : null;
                     return r ? Ext.String.htmlEncode(r.get('libelle'))
                             : '<span style="color:#b42318">à choisir</span>';
                 }},
             {header: 'Commentaire', dataIndex: 'commentaire', flex: 1, minWidth: 110, tdCls: 'mr-saisie',
-                editor: {xtype: 'textfield', maxLength: 255, enforceMaxLength: true},
+                editor: {xtype: 'textfield', maxLength: 255, enforceMaxLength: true,
+                    listeners: {specialkey: retourSurEntree}},
                 renderer: function (v) {
                     return Ext.String.htmlEncode(v || '');
                 }},
@@ -185,6 +239,16 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 listeners: {
                     edit: function (ed, e) {
                         me.apresSaisie(e.record, e.field);
+                        me.retourSiEntree();
+                    },
+                    canceledit: function (ed, e) {
+                        /* la valeur calculee montree pendant la saisie est retiree : la ligne reprend le store */
+                        if (e && e.record && me.store.indexOf(e.record) >= 0) {
+                            me.getView().refreshNode(me.store.indexOf(e.record));
+                        }
+                        /* Echap : retour a la recherche du produit, comme Entree */
+                        me.retourProduit = false;
+                        me.focusProduit();
                     }
                 }
             })];
@@ -197,7 +261,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
             s.textContent = '.mr-grille .mr-saisie{background:#f3f7fc}'
                     + '.mr-valider-ligne,.mr-retirer-ligne{display:inline-block;padding:0 5px;cursor:pointer;font-weight:bold;font-size:15px}'
                     + '.mr-valider-ligne{color:#17987e}.mr-retirer-ligne{color:#b42318}'
-                    + '.x-btn.mr-valider.mr-valider .x-btn-inner{font-weight:bold}';
+                    /* retours du 11/12, A6 : en-tetes lisibles (texte fonce, gras) */
+                    + '.mr-grille .x-column-header .x-column-header-text{color:#1f2d3d !important;font-weight:bold !important}'
+                    /* retours du 11/12, A8 : Valider en vert, texte blanc dans tous les etats */
+                    + '.x-btn.mr-valider.mr-valider.mr-valider{background:#2e7d32 !important;background-image:none !important;border-color:#1b5e20 !important}'
+                    + '.x-btn.mr-valider.mr-valider.mr-valider.x-btn-over{background:#276b2b !important}'
+                    + '.x-btn.mr-valider.mr-valider.mr-valider .x-btn-inner{color:#fff !important;font-weight:bold}'
+                    + '.x-btn.mr-valider.mr-valider.mr-valider.x-btn-disabled{background:#8fb592 !important;opacity:1 !important}'
+                    + '.x-btn.mr-valider.mr-valider.mr-valider.x-btn-disabled .x-btn-inner{color:#fff !important}'
+                    + '.x-btn.mr-annuler.mr-annuler.mr-confirmer{background:#b42318 !important;background-image:none !important;border-color:#8a1a12 !important}'
+                    + '.x-btn.mr-annuler.mr-annuler.mr-confirmer .x-btn-inner{color:#fff !important;font-weight:bold}'
+                    + '.mr-liste-motifs .x-boundlist-item{white-space:nowrap}';
             document.head.appendChild(s);
         }
         me.callParent();
@@ -206,6 +280,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
     /** Appele par le gestionnaire a l'ouverture de l'onglet : les motifs, une fois. */
     reloadGrid: function () {
         var me = this;
+        /* retours du 11/12, A2 : a chaque ouverture de l'onglet, le curseur va dans la recherche du produit */
+        me.focusProduit();
         if (me.motifsCharges) {
             return;
         }
@@ -227,14 +303,129 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         var me = this, deja = me.store.findRecord('id', p.id, 0, false, true, true);
         if (deja) {
             deja.set({etat: 'Déjà dans le panier', etatType: 'info'});
-            me.getView().focusRow(deja);
+            me.saisirReserve(deja);
             return;
         }
         var defaut = me.down('#mrMotifDefaut');
-        me.store.add({id: p.id, cip: p.cip, designation: p.designation, rayonVu: p.rayon, reserveVu: p.reserve,
-            rayon: null, reserve: null, motifId: defaut ? defaut.getValue() : null, commentaire: '', etat: '',
-            etatType: ''});
+        /* retours du 11/12, A3 et A6 : le produit ajoute vient en tete, sous la recherche, et la saisie de la
+           nouvelle reserve s'ouvre */
+        var rec = me.store.insert(0, {id: p.id, cip: p.cip, designation: p.designation, rayonVu: p.rayon,
+            reserveVu: p.reserve, rayon: null, reserve: null, motifId: defaut ? defaut.getValue() : null,
+            commentaire: '', etat: '', etatType: ''})[0];
         me.majBandeau();
+        me.saisirReserve(rec);
+    },
+
+    /** Ouvre la saisie « Nouvelle reserve » de la ligne. */
+    saisirReserve: function (rec) {
+        var me = this;
+        Ext.defer(function () {
+            if (me.isDestroyed || me.store.indexOf(rec) < 0) {
+                return;
+            }
+            var col = me.headerCt.down('gridcolumn[dataIndex=reserve]');
+            me.getView().focusRow(rec);
+            me.getPlugin('mrEdition').startEdit(rec, col);
+        }, 60);
+    },
+
+    /** Curseur dans la recherche du produit, pret pour le suivant. */
+    focusProduit: function () {
+        var me = this;
+        Ext.defer(function () {
+            var c = !me.isDestroyed && me.down('#mrProduit');
+            if (c && c.isVisible(true)) {
+                c.focus(true);
+            }
+        }, 80);
+    },
+
+    retourSiEntree: function () {
+        var me = this;
+        /* le drapeau est pose par la touche Entree, dans le meme evenement clavier : lu juste apres */
+        Ext.defer(function () {
+            if (me.retourProduit) {
+                me.retourProduit = false;
+                me.focusProduit();
+            }
+        }, 1);
+    },
+
+    /** Entree dans la recherche sans ligne choisie : le code (scan ou saisie) est cherche tel quel. */
+    chercherCode: function (c) {
+        var me = this, code = Ext.String.trim(c.getRawValue() || '');
+        if (!code) {
+            return;
+        }
+        Ext.Ajax.request({
+            url: '../api/v1/reserve/maj-rapide/produits', method: 'GET', params: {query: code, limit: 15},
+            callback: function (opt, ok, resp) {
+                var r = ok ? Ext.decode(resp.responseText, true) : null, liste = (r && r.data) || [];
+                var exacts = Ext.Array.filter(liste, function (x) {
+                    return x.exact === true;
+                });
+                var choisi = exacts.length === 1 ? exacts[0] : (exacts.length === 0 && liste.length === 1 ? liste[0] : null);
+                if (choisi) {
+                    c.collapse();
+                    c.clearValue();
+                    me.ajouter(choisi);
+                    return;
+                }
+                if (!liste.length) {
+                    me.signaler('Aucun produit suivi en réserve pour « ' + Ext.String.htmlEncode(code) + ' ».');
+                    c.focus(true);
+                    return;
+                }
+                /* plusieurs produits : la liste s'ouvre, on choisit */
+                c.doQuery(code, true);
+            }
+        });
+    },
+
+    /** Message passager dans le bandeau du bas (code inconnu). */
+    signaler: function (texte) {
+        var me = this, c = me.down('#mrCompteur');
+        if (c) {
+            c.setText('<b style="color:#b42318" class="mr-signal">' + texte + '</b>');
+        }
+        clearTimeout(me.signalMinuteur);
+        me.signalMinuteur = setTimeout(function () {
+            if (!me.isDestroyed) {
+                me.majBandeau();
+            }
+        }, 5000);
+    },
+
+    /** Saisie en cours d'une quantite : l'autre valeur suit, une valeur hors de 0..total est signalee. */
+    saisieEnDirect: function (champ, f, v) {
+        var me = this, ed = me.getPlugin('mrEdition'), ctx = ed && ed.context;
+        var rec = ctx && ctx.record;
+        if (!rec || !ed.editing) {
+            return;
+        }
+        var S = testextjs.view.stockmanagement.reserve.MajRapideGrid;
+        var total = rec.get('rayonVu') + rec.get('reserveVu'), autre = champ === 'rayon' ? 'reserve' : 'rayon';
+        if (v === null || v === undefined || v === '') {
+            me.afficherAutre(rec, autre, null);
+            return;
+        }
+        var deduit = S.completer(total, champ, v);
+        if (deduit === null) {
+            f.markInvalid((champ === 'rayon' ? 'Rayon' : 'Réserve') + ' entre 0 et ' + total + ' (stock total)');
+            me.afficherAutre(rec, autre, null);
+        } else {
+            f.clearInvalid();
+            me.afficherAutre(rec, autre, deduit);
+        }
+    },
+
+    /** Montre la valeur calculee dans la cellule voisine pendant la saisie, sans toucher a l'editeur ouvert. */
+    afficherAutre: function (rec, autre, valeur) {
+        var me = this, col = me.headerCt.down('gridcolumn[dataIndex=' + autre + ']');
+        var noeud = me.getView().getNode(rec), td = noeud && col ? Ext.fly(noeud).down(col.getCellInnerSelector()) : null;
+        if (td) {
+            td.dom.innerHTML = valeur === null ? '' : String(valeur);
+        }
     },
 
     /** Le rayon ou la reserve vient d'etre saisi : l'autre se recalcule (total atteint, jamais depasse). */
@@ -339,6 +530,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                     }
                 });
                 me.store.remove(acceptes);
+                me.focusProduit();
                 var n = acceptes.length, refus = r.details.length - n;
                 if (fin) {
                     fin(n + ' validé' + (n > 1 ? 's' : '') + (refus ? ', ' + refus + ' refus' : ''), refus === 0);
@@ -349,5 +541,53 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 me.majBandeau();
             }
         });
+    },
+
+    /**
+     * Retours du 11/12, A9 : « Annuler ». Panier vide : retour direct a l'onglet SUGGESTIONS. Sinon le bouton demande
+     * « Vider la liste et sortir ? » (confirmation dans le bouton, regle du projet) : un second clic vide et sort,
+     * « Non » (ou 6 s sans reponse) laisse tout en place.
+     */
+    annuler: function (b) {
+        var me = this;
+        if (me.store.getCount() && !b.aConfirmer) {
+            b.aConfirmer = true;
+            b.addCls('mr-confirmer');
+            b.setText('Vider la liste et sortir ? Oui');
+            me.down('#mrAnnulerNon').show();
+            clearTimeout(me.annulerMinuteur);
+            me.annulerMinuteur = setTimeout(function () {
+                if (!me.isDestroyed) {
+                    me.annulerAbandon();
+                }
+            }, 6000);
+            return;
+        }
+        me.annulerAbandon();
+        var ed = me.getPlugin('mrEdition');
+        if (ed && ed.editing) {
+            ed.cancelEdit();
+        }
+        me.store.removeAll();
+        me.majBandeau();
+        var onglets = me.up('tabpanel'), cible = onglets && (onglets.down('#ongletSuggestions') || onglets.items.getAt(0));
+        if (cible) {
+            onglets.setActiveTab(cible);
+        }
+    },
+
+    /** « Non » : la demande est retiree, le panier reste. */
+    annulerAbandon: function () {
+        var me = this, b = me.down('#mrAnnuler');
+        clearTimeout(me.annulerMinuteur);
+        if (b) {
+            b.aConfirmer = false;
+            b.removeCls('mr-confirmer');
+            b.setText('Annuler');
+        }
+        var non = me.down('#mrAnnulerNon');
+        if (non) {
+            non.hide();
+        }
     }
 });
