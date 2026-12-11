@@ -25,6 +25,11 @@ public class AjustementDTO implements Serializable {
     private String lgUSERID, userFullName, details = " ", lgAJUSTEMENTID, description, commentaire;
     private String dtUPDATED, heure;
     private boolean beCancel = false;
+    /** Plan du 08/12, point 10 : ajustement annule (mouvement inverse), et par qui, quand, pourquoi. */
+    private boolean annule;
+    private String annuleLe, annulePar, motifAnnulation;
+    /** Plan du 08/12, point 10 : cet ajustement est l'annulation de l'ajustement origineId. */
+    private String origineId;
     /** Zone ajustee : RAYON ou RESERVE. */
     private String zone;
     /**
@@ -173,4 +178,47 @@ public class AjustementDTO implements Serializable {
     public AjustementDTO() {
     }
 
+    public boolean isAnnule() {
+        return annule;
+    }
+
+    public void setAnnule(boolean annule) {
+        this.annule = annule;
+    }
+
+    public String getAnnuleLe() {
+        return annuleLe;
+    }
+
+    public void setAnnuleLe(String annuleLe) {
+        this.annuleLe = annuleLe;
+    }
+
+    public String getAnnulePar() {
+        return annulePar;
+    }
+
+    public void setAnnulePar(String annulePar) {
+        this.annulePar = annulePar;
+    }
+
+    public String getMotifAnnulation() {
+        return motifAnnulation;
+    }
+
+    public void setMotifAnnulation(String motifAnnulation) {
+        this.motifAnnulation = motifAnnulation;
+    }
+
+    public String getOrigineId() {
+        return origineId;
+    }
+
+    public void setOrigineId(String origineId) {
+        this.origineId = origineId;
+    }
+
+    public boolean isEstAnnulation() {
+        return origineId != null;
+    }
 }

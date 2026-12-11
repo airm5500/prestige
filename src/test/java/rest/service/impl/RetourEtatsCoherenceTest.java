@@ -96,6 +96,13 @@ class RetourEtatsCoherenceTest {
         assertTrue(RetourEtats.peutModifierLignes("is_Refused"), "correction apres refus");
         assertFalse(RetourEtats.peutModifierLignes("enable"), "le stock est deja sorti");
         assertFalse(RetourEtats.peutModifierLignes("is_Abandoned"), "clos sans suite");
+        // plan du 08/12, point 10 : retour annule (stock rendu), ni modifiable ni supprimable, auteur = qui a annule
+        assertEquals("Annulé", RetourEtats.libelle("cancel"));
+        assertFalse(RetourEtats.peutModifierLignes("cancel"), "annule : le stock a ete rendu");
+        assertEquals("Annuleur", RetourEtats.auteur("cancel", "R", "A", "B", "V", "Annuleur", "Op"));
+        assertEquals("Op", RetourEtats.auteur("cancel", "R", "A", "B", "V", null, "Op"));
+        assertEquals("V", RetourEtats.auteur("enable", "R", "A", "B", "V", "Annuleur", "Op"));
+        assertEquals("V", RetourEtats.auteur("enable", "R", "A", "B", "V", "Op"));
     }
 
     /** Un retour simule : etat, quantite, auteur, nombre de validations. */

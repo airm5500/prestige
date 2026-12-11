@@ -259,7 +259,9 @@ public class RetourAttenteService {
                     + "   WHERE h.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID AND h.action = 'REFUS'),"
                     + " r.str_STATUT, TRIM(CONCAT(COALESCE(uo.str_FIRST_NAME, ''), ' ', COALESCE(uo.str_LAST_NAME, ''))),"
                     + " DATE_FORMAT(r.dt_UPDATED, '%d/%m/%Y %H:%i'), " + derniere("ABANDON") + " AS abandon_etat, "
-                    + derniere("VALIDATION") + " AS validation_etat"
+                    + derniere("VALIDATION") + " AS validation_etat, " + derniere("ANNULATION") + " AS annulation_etat,"
+                    + " (SELECT h.motif FROM t_retour_fournisseur_historique h WHERE h.lg_RETOUR_FRS_ID = r.lg_RETOUR_FRS_ID"
+                    + "   AND h.action = 'ANNULATION' ORDER BY h.dt_ACTION DESC LIMIT 1) AS motif_annulation"
                     + " FROM t_retour_fournisseur r LEFT JOIN t_user ur ON ur.lg_USER_ID = r.lg_USER_REFUS"
                     + " LEFT JOIN t_user ua ON ua.lg_USER_ID = r.lg_USER_ATTENTE"
                     + " LEFT JOIN t_user uo ON uo.lg_USER_ID = r.lg_USER_ID WHERE r.lg_RETOUR_FRS_ID IN (?1)")
@@ -275,12 +277,19 @@ public class RetourAttenteService {
                         validation = StringUtils.split(texte(r[13]), '|');
                 String abandonPar = partie(abandon, 0), abandonLe = partie(abandon, 1);
                 String validePar = partie(validation, 0), valideLe = partie(validation, 1);
+                /* plan du 08/12, point 10 : retour annule (stock rendu), qui, quand et pourquoi */
+                String[] annulation = StringUtils.split(texte(r[14]), '|');
+                String annulePar = partie(annulation, 0), annuleLe = partie(annulation, 1);
                 String date = RetourEtats.REFUSE.equals(statut) ? texte(r[3])
-                        : RetourEtats.EN_ATTENTE.equals(statut) ? texte(r[5]) : RetourEtats.ABANDONNE.equals(statut)
-                                ? abandonLe : RetourEtats.VALIDE.equals(statut) ? valideLe : "";
+                        : RetourEtats.EN_ATTENTE.equals(statut) ? texte(r[5])
+                                : RetourEtats.ABANDONNE.equals(statut) ? abandonLe : RetourEtats.VALIDE.equals(statut)
+                                        ? valideLe : RetourEtats.ANNULE.equals(statut) ? annuleLe : "";
+                if (RetourEtats.ANNULE.equals(statut)) {
+                    m.get(texte(r[0])).put("motifAnnulation", texte(r[15]));
+                }
                 m.get(texte(r[0])).put("etat", RetourEtats.libelle(statut))
                         .put("auteur",
-                                RetourEtats.auteur(statut, texte(r[2]), texte(r[4]), abandonPar, validePar,
+                                RetourEtats.auteur(statut, texte(r[2]), texte(r[4]), abandonPar, validePar, annulePar,
                                         texte(r[10])))
                         .put("dateEtat", StringUtils.isNotBlank(date) ? date : texte(r[11]));
             }

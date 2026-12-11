@@ -58,6 +58,7 @@ public class ReserveServiceImpl implements ReserveService {
     private static final String CODE_PRIVILEGE_MANQUANT = "PRIVILEGE_MANQUANT";
     private static final String CODE_MOUVEMENT_INTROUVABLE = "MOUVEMENT_INTROUVABLE";
     private static final String CODE_DEJA_ANNULE = "DEJA_ANNULE";
+    private static final String CODE_ANNULER_AJUSTEMENT = "ANNULER_PAR_AJUSTEMENT";
 
     // Delai d'attente maximal du verrou sur la ligne de stock reserve. Si le moteur ne sait pas honorer ce hint
     // (cas de MySQL/InnoDB), c'est le innodb_lock_wait_timeout du serveur qui s'applique.
@@ -1066,6 +1067,17 @@ public class ReserveServiceImpl implements ReserveService {
         if (source.getLgMOUVEMENTSOURCEID() != null) {
             return fail(CODE_DEJA_ANNULE, "Ce mouvement est lui-meme une annulation : il ne peut pas etre annule.")
                     .put("lg_MOUVEMENT_ID", mouvementId);
+        }
+        /*
+         * Plan du 08/12, point 10 : un AJUSTEMENT de reserve s'annule par l'ajustement inverse (liste des ajustements),
+         * qui le marque annule. Ici, il etait inverse en ASSORT : la quantite partait du rayon vers la reserve au lieu
+         * de retirer (ou rendre) la reserve seule, et l'ajustement restait annulable une seconde fois.
+         */
+        if (TMouvementReserve.TYPE_AJUSTEMENT.equals(source.getStrTYPE())) {
+            return fail(CODE_ANNULER_AJUSTEMENT,
+                    "Un ajustement de réserve s'annule depuis la liste des ajustements"
+                            + " (« Annuler ») : la réserve y est rendue par un ajustement inverse.")
+                                    .put("lg_MOUVEMENT_ID", mouvementId);
         }
         if (dejaAnnule(source.getLgMOUVEMENTID())) {
             return fail(CODE_DEJA_ANNULE, "Ce mouvement a deja ete annule.").put("lg_MOUVEMENT_ID", mouvementId);

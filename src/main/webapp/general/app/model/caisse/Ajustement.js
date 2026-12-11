@@ -61,7 +61,10 @@ Ext.define('testextjs.model.caisse.Ajustement', {
         {
             name: 'valeurVente',
             type: 'int'
-        }
+        },
+        /* plan du 08/12, point 10 : annulation par mouvement inverse */
+        {name: 'annule', type: 'boolean'}, 'annuleLe', 'annulePar', 'motifAnnulation', 'origineId',
+        {name: 'estAnnulation', type: 'boolean'}
 
 
     ]

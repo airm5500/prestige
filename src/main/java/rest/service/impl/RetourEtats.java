@@ -22,12 +22,15 @@ public final class RetourEtats {
     public static final String REFUSE = "is_Refused";
     public static final String ABANDONNE = "is_Abandoned";
     public static final String VALIDE = "enable";
+    /** Plan du 08/12, point 10 : retour valide puis annule, stock rendu par le mouvement inverse. */
+    public static final String ANNULE = "cancel";
 
     public static final String MISE_EN_ATTENTE = "MISE_EN_ATTENTE";
     public static final String REFUS = "REFUS";
     public static final String REMISE_EN_ATTENTE = "REMISE_EN_ATTENTE";
     public static final String ABANDON = "ABANDON";
     public static final String VALIDATION = "VALIDATION";
+    public static final String ANNULATION = "ANNULATION";
 
     /** Longueur maximale du motif de refus (colonne str_MOTIF_REFUS). */
     public static final int MOTIF_MAX = 500;
@@ -57,7 +60,7 @@ public final class RetourEtats {
      * ni abandonne (clos sans suite). En saisie, en attente et refuse (correction) : comme avant.
      */
     public static boolean peutModifierLignes(String statut) {
-        return !VALIDE.equals(statut) && !ABANDONNE.equals(statut);
+        return !VALIDE.equals(statut) && !ABANDONNE.equals(statut) && !ANNULE.equals(statut);
     }
 
     /** Un retour refuse est corrige par son auteur, ou par un profil qui a le droit de validation (choix 1). */
@@ -187,6 +190,9 @@ public final class RetourEtats {
         if (SAISIE.equals(statut)) {
             return "En saisie";
         }
+        if (ANNULE.equals(statut)) {
+            return "Annulé";
+        }
         return VALIDE.equals(statut) ? "Validé" : StringUtils.defaultString(statut);
     }
 
@@ -198,6 +204,12 @@ public final class RetourEtats {
      */
     public static String auteur(String statut, String refusPar, String attentePar, String abandonPar, String validePar,
             String operateur) {
+        return auteur(statut, refusPar, attentePar, abandonPar, validePar, null, operateur);
+    }
+
+    /** Plan du 08/12, point 10 : annule, l'auteur est celui qui a annule (historique). */
+    public static String auteur(String statut, String refusPar, String attentePar, String abandonPar, String validePar,
+            String annulePar, String operateur) {
         String a = null;
         if (REFUSE.equals(statut)) {
             a = refusPar;
@@ -207,6 +219,8 @@ public final class RetourEtats {
             a = abandonPar;
         } else if (VALIDE.equals(statut)) {
             a = validePar;
+        } else if (ANNULE.equals(statut)) {
+            a = annulePar;
         }
         return StringUtils.isNotBlank(a) ? a.trim() : StringUtils.trimToEmpty(operateur);
     }

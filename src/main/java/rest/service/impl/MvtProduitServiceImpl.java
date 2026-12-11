@@ -1024,10 +1024,54 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             q.setMaxResults(params.getLimit());
         }
         List<TAjustement> list = q.getResultList();
-        return list.stream().map(
+        List<AjustementDTO> data = list.stream().map(
                 v -> new AjustementDTO(v, findAjustementDetailsByParenId(v.getLgAJUSTEMENTID()), params.isCanCancel()))
                 .collect(Collectors.toList());
+        marquerAnnulations(data);
+        return data;
 
+    }
+
+    /**
+     * Plan du 08/12, point 10 : un ajustement annule l'est par un ajustement inverse ; la liste montre les deux, avec
+     * qui a annule, quand et pourquoi (t_annulation_stock), et le lien de l'inverse vers son origine.
+     */
+    @SuppressWarnings("unchecked")
+    private void marquerAnnulations(List<AjustementDTO> data) {
+        if (data.isEmpty()) {
+            return;
+        }
+        Map<String, AjustementDTO> parId = new HashMap<>();
+        data.forEach(d -> parId.put(d.getLgAJUSTEMENTID(), d));
+        try {
+            for (Object[] r : (List<Object[]>) getEmg().createNativeQuery("SELECT a.operation_id,"
+                    + " DATE_FORMAT(a.created_at, '%d/%m/%Y %H:%i'), TRIM(CONCAT(COALESCE(u.str_FIRST_NAME, ''), ' ',"
+                    + " COALESCE(u.str_LAST_NAME, ''))), CONCAT(a.motif_libelle, IF(a.commentaire IS NULL, '',"
+                    + " CONCAT(' : ', a.commentaire))) FROM t_annulation_stock a LEFT JOIN t_user u"
+                    + " ON u.lg_USER_ID = a.operateur_id WHERE a.type_operation = 'AJUSTEMENT' AND a.operation_id IN (?1)")
+                    .setParameter(1, new ArrayList<>(parId.keySet())).getResultList()) {
+                AjustementDTO d = parId.get(String.valueOf(r[0]));
+                if (d != null) {
+                    d.setAnnule(true);
+                    d.setAnnuleLe((String) r[1]);
+                    d.setAnnulePar((String) r[2]);
+                    d.setMotifAnnulation((String) r[3]);
+                }
+            }
+            for (Object[] r : (List<Object[]>) getEmg()
+                    .createNativeQuery("SELECT lg_AJUSTEMENT_ID,"
+                            + " lg_AJUSTEMENT_ORIGINE_ID FROM t_ajustement WHERE lg_AJUSTEMENT_ORIGINE_ID IS NOT NULL"
+                            + " AND lg_AJUSTEMENT_ID IN (?1)")
+                    .setParameter(1, new ArrayList<>(parId.keySet())).getResultList()) {
+                AjustementDTO d = parId.get(String.valueOf(r[0]));
+                if (d != null) {
+                    d.setOrigineId((String) r[1]);
+                }
+            }
+        } catch (RuntimeException e) {
+            // base pas encore migree (V8.3.3) : la liste s'affiche comme avant
+            LOG.log(Level.WARNING, "Marquage des annulations d'ajustement impossible", e);
+        }
     }
 
     @Override
@@ -1244,7 +1288,8 @@ public class MvtProduitServiceImpl implements MvtProduitService {
              */
             if (ajustement != null && !STATUT_IS_PROGRESS.equals(ajustement.getStrSTATUT())) {
                 return json.put("success", false).put("code", "ETAT").put("msg",
-                        "Ajustement clôturé : il ne s'annule pas (le stock a déjà été corrigé). Faites un nouvel ajustement inverse si besoin.");
+                        "Ajustement clôturé : il ne se supprime pas (le stock a déjà été corrigé). Utilisez « Annuler » dans la"
+                                + " liste des ajustements : le stock sera rendu par un ajustement inverse.");
             }
             List<TAjustementDetail> ajustementDetails = findAjustementDetailsByParenId(id);
             ajustementDetails.forEach(c -> emg.remove(c));
@@ -1652,8 +1697,11 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             return cb.and(cb.equal(statut, STATUT_ENABLE), btw);
         case "ABANDONNE":
             return cb.and(cb.equal(statut, RetourEtats.ABANDONNE), btw);
+        case "ANNULE":
+            /* plan du 08/12, point 10 : retours valides puis annules (stock rendu), sur la periode */
+            return cb.and(cb.equal(statut, RetourEtats.ANNULE), btw);
         default:
-            return cb.or(cb.and(statut.in(STATUT_ENABLE, RetourEtats.ABANDONNE), btw),
+            return cb.or(cb.and(statut.in(STATUT_ENABLE, RetourEtats.ABANDONNE, RetourEtats.ANNULE), btw),
                     statut.in(RETOUR_EN_ATTENTE, RetourEtats.REFUSE));
         }
     }

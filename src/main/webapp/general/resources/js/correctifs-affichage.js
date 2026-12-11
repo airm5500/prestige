@@ -3198,6 +3198,10 @@ window.PrestigeToast = (function () {
         }
         var m = document.createElement('div');
         m.textContent = texte;
+        /* plan du 08/12, point 10 : un refus detaille garde ses retours a la ligne (texte, jamais du HTML) */
+        if (o.multiligne) {
+            m.style.whiteSpace = 'pre-line';
+        }
         corps.appendChild(m);
         el.appendChild(icone);
         el.appendChild(corps);
@@ -3283,19 +3287,20 @@ window.PrestigeTicketMvtCaisse = (function () {
  *       function (motif) { motif.motifId, motif.commentaire, motif.libelle });
  */
 window.PrestigeMotifVente = (function () {
-    var GARDE = 400, cache = null;
-    function charger(fin) {
-        if (cache) {
-            fin(cache);
+    /* plan du 08/12, point 10 : options.url pour une autre liste de motifs (annulation d'un ajustement, d'un retour) */
+    var GARDE = 400, URL_VENTE = '../api/v1/vente-motifs/motifs', caches = {};
+    function charger(url, fin) {
+        if (caches[url]) {
+            fin(caches[url]);
             return;
         }
         Ext.Ajax.request({
-            url: '../api/v1/vente-motifs/motifs', method: 'GET',
+            url: url, method: 'GET',
             success: function (r) {
                 var o = Ext.decode(r.responseText, true) || {};
                 if (o.success && o.data && o.data.length) {
-                    cache = o.data;
-                    fin(cache);
+                    caches[url] = o.data;
+                    fin(caches[url]);
                 } else if (window.PrestigeToast) {
                     PrestigeToast.afficher(o.msg || 'Motifs indisponibles.', {niveau: 'erreur'});
                 }
@@ -3309,7 +3314,7 @@ window.PrestigeMotifVente = (function () {
     }
     function choisir(cible, options, fin) {
         options = options || {};
-        charger(function (motifs) {
+        charger(options.url || URL_VENTE, function (motifs) {
             var menu, arme = null, items = [{xtype: 'component', cls: 'prestige-motif-titre',
                     html: Ext.String.htmlEncode(options.titre || 'Motif'),
                     style: 'padding:6px 10px;font-weight:bold;color:#1a3d6d;border-bottom:1px solid #d0d7e2'}];
