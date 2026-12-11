@@ -434,6 +434,8 @@ Ext.define('testextjs.view.devis.DoDevis', {
                                                     xtype: 'combobox',
                                                     height: 30,
                                                     itemId: 'produit',
+                                                    /* plan du 11/12, point 4 : ni espace, ni « - », « * » ou « + » en tete */
+                                                    rechercheSansSigne: true,
                                                     store: produit,
                                                     pageSize: 10,
                                                     valueField: 'lgFAMILLEID',
@@ -716,6 +718,7 @@ Ext.define('testextjs.view.devis.DoDevis', {
                                                             xtype: 'textfield',
 
                                                             itemId: 'query',
+                                                            rechercheSansSigne: true,
                                                             emptyText: 'Recherche d\'un produit',
                                                             width: '30%',
                                                             height: 35,

@@ -4060,3 +4060,77 @@ window.PrestigeAbc = (function () {
 
     return {badge: badge, marque: marque, charger: charger, demander: demander};
 }());
+
+/**
+ * Plan du 11/12, point 4 : dans les recherches du menu SERVICE CLIENT (vente VO / VNO, pre-vente, vente depot,
+ * proforma, analyse posologie, contre-indications, interactions, produits rates), le texte saisi ne commence ni par
+ * une espace, ni par « - », « * » ou « + ». Un champ porte la regle par rechercheSansSigne: true ; le debut fautif est
+ * retire a la frappe comme au collage (le curseur reste a sa place), et la requete d'une liste deroulante est nettoyee
+ * aussi (beforequery). Ces signes restent permis apres le premier caractere.
+ */
+window.PrestigeRecherche = (function () {
+    'use strict';
+
+    var DEBUT = /^[\s\-*+\u00a0\u202f]+/;
+
+    function nettoyer(texte) {
+        return String(texte === null || texte === undefined ? '' : texte).replace(DEBUT, '');
+    }
+
+    function corriger(champ) {
+        var dom = champ && champ.inputEl && champ.inputEl.dom, brut, propre, position;
+        if (!dom) {
+            return false;
+        }
+        brut = dom.value;
+        propre = nettoyer(brut);
+        if (propre === brut) {
+            return false;
+        }
+        position = typeof dom.selectionStart === 'number' ? dom.selectionStart : brut.length;
+        dom.value = propre;
+        try {
+            position = Math.max(0, position - (brut.length - propre.length));
+            dom.setSelectionRange(position, position);
+        } catch (e) {
+            // champ sans selection (type non texte) : le texte est corrige, le curseur reste ou il est
+        }
+        return true;
+    }
+
+    function proteger(champ) {
+        if (!champ || champ.prRechercheProtegee || !champ.inputEl) {
+            return;
+        }
+        champ.prRechercheProtegee = true;
+        champ.inputEl.dom.addEventListener('input', function () {
+            corriger(champ);
+        }, true);
+        champ.on('beforequery', function (qe) {
+            if (qe && typeof qe.query === 'string') {
+                qe.query = nettoyer(qe.query);
+            }
+        });
+        corriger(champ);
+    }
+
+    (function brancher() {
+        var Texte = window.Ext && Ext.form && Ext.form.field && Ext.form.field.Text, origine;
+        if (!Texte || Texte.prototype.prRechercheSansSigne) {
+            return;
+        }
+        /* methode d'origine gardee a part, comme pour alignPicker ci-dessus */
+        origine = Texte.prototype.afterRender;
+        Ext.override(Texte, {
+            prRechercheSansSigne: true,
+            afterRender: function () {
+                origine.apply(this, arguments);
+                if (this.rechercheSansSigne) {
+                    proteger(this);
+                }
+            }
+        });
+    }());
+
+    return {DEBUT: DEBUT, nettoyer: nettoyer, corriger: corriger, proteger: proteger};
+}());

@@ -98,7 +98,7 @@ Ext.define('testextjs.view.ventesratees.VentesRateesManager', {
                         {xtype: 'combo', itemId: 'filtreUtilisateur', fieldLabel: 'Utilisateur', labelWidth: 62,
                             width: 220, store: storeUtilisateurs, valueField: 'id', displayField: 'nom',
                             queryMode: 'local', editable: false, emptyText: 'Tous'},
-                        {xtype: 'textfield', itemId: 'filtreProduit', fieldLabel: 'Produit', labelWidth: 45,
+                        {xtype: 'textfield', itemId: 'filtreProduit', rechercheSansSigne: true, fieldLabel: 'Produit', labelWidth: 45,
                             width: 210, emptyText: 'CIP ou désignation (contient)', enableKeyEvents: true},
                         {xtype: 'textfield', itemId: 'filtreClient', fieldLabel: 'Client', labelWidth: 40,
                             width: 190, emptyText: 'Nom ou téléphone', enableKeyEvents: true},

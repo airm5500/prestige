@@ -47,7 +47,7 @@ Ext.define('testextjs.view.serviceclient.ContreIndications', {
                 dockedItems: [{xtype: 'toolbar', dock: 'top', items: [
                             {xtype: 'component', itemId: 'ciMode', html: ''},
                             '->',
-                            {xtype: 'textfield', itemId: 'ciFiltre', emptyText: 'Chercher (terrain, cible, mot)', width: 230,
+                            {xtype: 'textfield', itemId: 'ciFiltre', rechercheSansSigne: true, emptyText: 'Chercher (terrain, cible, mot)', width: 230,
                                 enableKeyEvents: true, listeners: {change: function () {
                                         me.filtrer();
                                     }}},
@@ -105,7 +105,7 @@ Ext.define('testextjs.view.serviceclient.ContreIndications', {
                         pageSize: 20, store: Ext.create('Ext.data.Store', {fields: ['lg_DCI_ID', 'str_NAME'], pageSize: 20,
                             proxy: {type: 'ajax', url: '../api/v1/common/dcis',
                                 reader: {type: 'json', root: 'results', totalProperty: 'total'}}})},
-                    {xtype: 'combo', name: 'cibleArticle', itemId: 'ciArticle', fieldLabel: 'Article', hidden: true,
+                    {xtype: 'combo', name: 'cibleArticle', itemId: 'ciArticle', rechercheSansSigne: true, fieldLabel: 'Article', hidden: true,
                         minChars: 2, queryParam: 'query', displayField: 'str_DESCRIPTION', valueField: 'lg_FAMILLE_ID',
                         pageSize: 20, store: Ext.create('Ext.data.Store', {fields: ['lg_FAMILLE_ID', 'str_DESCRIPTION', 'CIP'],
                             pageSize: 20, proxy: {type: 'ajax', url: '../api/v1/produit-search/produits',
