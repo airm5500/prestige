@@ -465,8 +465,9 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                             /* demande du 29/10 (point 6) : les 11 emplacements d'icone (les icones masquees gardent leur place
                                pour l'alignement des lignes) tiennent dans la colonne : a 300 px, les dernieres (« Voir détail »,
                                « Exporter ») etaient coupees selon l'ecran ; 11 x 32 px (icone hors theme) + marge */
-                            width: 360,
-                            minWidth: 360,
+                            /* plan du 08/12, point 7 : 12 emplacements (« Aperçu du ticket ») */
+                            width: 392,
+                            minWidth: 392,
                             align: 'right',
                             sortable: false,
                             menuDisabled: true,
@@ -475,6 +476,14 @@ Ext.define('testextjs.view.vente.VentesFinis', {
                                     tooltip: 'Réimprimer le ticket',
                                     handler: function (view, rowIndex, colIndex, item, e, record, row) {
                                         this.fireEvent('printTicket', view, rowIndex, colIndex, item, e, record, row);
+                                    }
+                                },
+                                {
+                                    /* plan du 08/12, point 7 : voir le ticket avant de le réimprimer */
+                                    icon: 'resources/images/icons/fam/loupe.png',
+                                    tooltip: 'Aperçu du ticket',
+                                    handler: function (view, rowIndex, colIndex, item, e, record, row) {
+                                        this.fireEvent('apercuTicket', view, rowIndex, colIndex, item, e, record, row);
                                     }
                                 },
                                 {
