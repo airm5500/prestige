@@ -1022,6 +1022,7 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                                         {
                                             xtype: 'textfield',
                                             itemId: 'queryClientLambda',
+                                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                                             emptyText: 'Taper ici pour rechercher',
                                             width: '60%',
                                             height: 35,

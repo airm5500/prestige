@@ -904,6 +904,7 @@ Ext.define('testextjs.controller.DevisCtr', {
                         {
                             xtype: 'textfield',
                             itemId: 'queryClientLambda',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Taper ici pour rechercher',
                             width: '70%',
                             height: 45,

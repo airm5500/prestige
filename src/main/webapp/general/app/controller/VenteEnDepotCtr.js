@@ -1920,6 +1920,12 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
             return;
         }
         const valeur = (field.getValue() || '').trim();
+        /* plan du 11/12, point 4 : vide avant et vide apres (signe tape en tete retire), pas de rechargement */
+        const avant = field.prTexteAvant || '';
+        field.prTexteAvant = valeur;
+        if (valeur === '' && avant === '') {
+            return;
+        }
         if (valeur === me.derniereRechercheArticle) {
             return;
         }
@@ -3283,6 +3289,7 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                         {
                             xtype: 'textfield',
                             itemId: 'queryClientLambda',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Rechercher un client (2 caractères)',
                             /* retour du 30/11 (report de l'ecran de vente) : le champ prend la place qui reste, rien
                                ne sort de la fenetre */
@@ -7968,6 +7975,7 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                         {
                             xtype: 'textfield',
                             itemId: 'queryMedecin',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Taper ici pour rechercher',
                             width: '70%',
                             height: 45,

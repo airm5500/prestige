@@ -356,6 +356,8 @@ Ext.define('testextjs.controller.VentesRateesCtr', {
             }
         });
         return Ext.create('Ext.form.field.ComboBox', {
+            /* plan du 11/12, point 4 : ni espace, ni « - », « * » ou « + » en tete */
+            rechercheSansSigne: true,
             fieldLabel: label,
             labelWidth: 110,
             width: largeur,

@@ -2324,6 +2324,13 @@ Ext.define('testextjs.controller.VenteCtr', {
             return;
         }
         const valeur = (field.getValue() || '').trim();
+        /* plan du 11/12, point 4 : un signe tape en tete est retire (rechercheSansSigne), le champ reste vide ; vide
+           avant et vide apres, rien n'a change : pas de rechargement (il reprendrait le focus pendant la frappe) */
+        const avant = field.prTexteAvant || '';
+        field.prTexteAvant = valeur;
+        if (valeur === '' && avant === '') {
+            return;
+        }
         if (valeur === me.derniereRechercheArticle) {
             return;
         }
@@ -4673,6 +4680,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         {
                             xtype: 'textfield',
                             itemId: 'queryClientLambda',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Rechercher un client (2 caractères)',
                             /* retour du 30/11 : le champ prend la place qui reste ; a 55 % de la largeur, il poussait
                                « Nouveau client » hors de la fenetre (barre a defilement) */
@@ -9993,6 +10001,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         {
                             xtype: 'textfield',
                             itemId: 'queryMedecin',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Taper ici pour rechercher',
                             width: '70%',
                             height: 45,

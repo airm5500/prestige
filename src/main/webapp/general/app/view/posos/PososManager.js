@@ -76,6 +76,8 @@ Ext.define('testextjs.view.posos.PososManager', {
                 items: [{
                     xtype: 'combobox',
                     itemId: 'produit',
+                    /* plan du 11/12, point 4 : ni espace, ni « - », « * » ou « + » en tete */
+                    rechercheSansSigne: true,
                     store: storeProduits,
                     pageSize: 10,
                     width: 420,

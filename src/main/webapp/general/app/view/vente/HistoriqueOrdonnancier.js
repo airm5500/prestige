@@ -85,7 +85,7 @@ Ext.define('testextjs.view.vente.HistoriqueOrdonnancier', {
                         {xtype: 'datefield', itemId: 'hoFin', fieldLabel: 'au', labelWidth: 20, width: 133,
                             format: 'd/m/Y', submitFormat: 'Y-m-d', value: aujourdhui, maxValue: aujourdhui,
                             plugins: [{ptype: 'raccourcisperiode', debut: 'hoDebut', declencher: 'hoRechercher'}]},
-                        {xtype: 'textfield', itemId: 'hoProduit', fieldLabel: 'Produit', labelWidth: 48, width: 260,
+                        {xtype: 'textfield', itemId: 'hoProduit', rechercheSansSigne: true, fieldLabel: 'Produit', labelWidth: 48, width: 260,
                             emptyText: 'CIP ou nom', enableKeyEvents: true,
                             listeners: {specialkey: function (f, e) {
                                     if (e.getKey() === e.ENTER) {

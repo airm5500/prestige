@@ -53,7 +53,7 @@ Ext.define('testextjs.view.serviceclient.InteractionsMedicaments', {
                 dockedItems: [{xtype: 'toolbar', dock: 'top', items: [
                             {xtype: 'component', itemId: 'itEtat', html: ''}
                         ]}, {xtype: 'toolbar', dock: 'top', items: [
-                            {xtype: 'textfield', itemId: 'itFiltre', emptyText: 'Chercher une substance ou une classe',
+                            {xtype: 'textfield', itemId: 'itFiltre', rechercheSansSigne: true, emptyText: 'Chercher une substance ou une classe',
                                 width: 230, enableKeyEvents: true, listeners: {change: {fn: filtre, buffer: 350}}},
                             {xtype: 'combo', itemId: 'itGravite', editable: false, width: 190, queryMode: 'local',
                                 store: [[0, 'Tous les niveaux']].concat(me.NIVEAUX), value: 0,

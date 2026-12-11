@@ -190,6 +190,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                             anchor: '100%',
                                             margin: '5 0 0',
                                             itemId: 'clientSearchTextField',
+                                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                                             emptyText: 'Tapez ici pour rechercher un client',
                                             height: 35,
                                             enableKeyEvents: true
@@ -444,6 +445,8 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                     height: 30,
                                                     margin: '3 10 3 0',
                                                     itemId: 'produit',
+                                                    /* plan du 11/12, point 4 : ni espace, ni « - », « * » ou « + » en tete */
+                                                    rechercheSansSigne: true,
                                                     store: produit,
                                                     pageSize: 15,
                                                     valueField: 'lgFAMILLEID',
@@ -785,6 +788,7 @@ Ext.define('testextjs.view.vente.VenteVNO', {
                                                         {
                                                             xtype: 'textfield',
                                                             itemId: 'query',
+                                                            rechercheSansSigne: true,
                                                             emptyText: 'Recherche d\'un produit',
                                                             width: '24%',
                                                             height: 35,

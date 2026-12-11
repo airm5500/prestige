@@ -154,6 +154,29 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         return c.clientWidth - (parseFloat(st.paddingLeft) || 0) - (parseFloat(st.paddingRight) || 0);
     },
 
+    /*
+     * Plan du 11/12, point 1 : le tableau de bord du charge de commande (TableauBordCommande) reprend ce composant avec
+     * ses propres tuiles, cartes, preferences et titre. Sans ces proprietes (accueil du pharmacien), rien ne change.
+     */
+    tuilesDef: function () {
+        return this.TUILES_ECRAN || testextjs.view.tableaubord.TableauBord.TUILES;
+    },
+
+    cartesDef: function () {
+        return this.CARTES_ECRAN || testextjs.view.tableaubord.TableauBord.CARTES;
+    },
+
+    clePreference: function () {
+        return this.PREFERENCE_ECRAN || testextjs.view.tableaubord.TableauBord.PREFERENCE;
+    },
+
+    /** La carte fait-elle partie de cet ecran ? */
+    aCarte: function (id) {
+        return Ext.Array.some(this.cartesDef(), function (x) {
+            return x.id === id;
+        });
+    },
+
     q: function (sel) {
         /* ecran ferme pendant un chargement ou un redimensionnement : plus rien a dessiner */
         return this.isDestroyed || !this.body || !this.body.dom ? null : this.body.dom.querySelector(sel);
@@ -262,16 +285,15 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             annee = an;
         }
         var lectures = [];
-        var S = testextjs.view.tableaubord.TableauBord;
-        if (Ext.Array.some(S.TUILES, function (d) {
+        if (Ext.Array.some(me.tuilesDef(), function (d) {
             return !me.retire('tuile-' + d.id);
         })) {
             lectures.push(['../api/v1/tableau-bord/tuiles', {date: me.jour(), achats: me.prefs.achats || 'saisie', rup: a.rup, frais: 0}]);
         }
-        if (!me.retire('evolution')) {
+        if (me.aCarte('evolution') && !me.retire('evolution')) {
             lectures.push(['../api/v1/tableau-bord/evolution', {annee: annee, frais: 0}]);
         }
-        if (!me.retire('valorisation')) {
+        if (me.aCarte('valorisation') && !me.retire('valorisation')) {
             lectures.push(['../api/v1/tableau-bord/valorisation', {frais: 0}]);
         }
         me.avance = me.avance || {};
@@ -318,7 +340,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
 
     chargerPreferences: function (suite) {
         var me = this;
-        me.lire('../api/v1/preferences/' + testextjs.view.tableaubord.TableauBord.PREFERENCE, null, function (o) {
+        me.lire('../api/v1/preferences/' + me.clePreference(), null, function (o) {
             me.prefs = (o && o.success && o.valeur && typeof o.valeur === 'object') ? o.valeur : {};
             suite();
         });
@@ -329,7 +351,7 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         clearTimeout(me.minuteurPrefs);
         me.minuteurPrefs = setTimeout(function () {
             Ext.Ajax.request({
-                url: '../api/v1/preferences/' + testextjs.view.tableaubord.TableauBord.PREFERENCE, method: 'PUT',
+                url: '../api/v1/preferences/' + me.clePreference(), method: 'PUT',
                 headers: {'Content-Type': 'application/json'}, jsonData: me.prefs
             });
         }, 400);
@@ -347,15 +369,20 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     demarrer: function () {
         var me = this;
         me.body.dom.querySelector('[data-tb="date"]').textContent = 'Tableau de bord · situation du ' + Ext.Date.format(Ext.Date.parse(me.jour(), 'Y-m-d'), 'd/m/Y');
-        /* « Bienvenu(e), Dr ... » comme l'ancien tableau de bord : nom du pharmacien lu sur l'officine. */
-        me.lire('../api/v1/officine', null, function (o) {
-            var off = o && o.length ? o[0] : (o || {});
-            var nom = String(off.fullName || off.nomComplet || '').trim();
-            var t = me.body ? me.body.dom.querySelector('[data-tb="titre"]') : null;
-            if (nom && t) {
-                t.textContent = 'Bienvenu(e), ' + nom;
-            }
-        });
+        /* « Bienvenu(e), Dr ... » comme l'ancien tableau de bord : nom du pharmacien lu sur l'officine. Plan du 11/12,
+           point 1 : un ecran derive (charge de commande) a son propre titre, sans le nom du pharmacien. */
+        if (me.TITRE_ECRAN) {
+            me.body.dom.querySelector('[data-tb="titre"]').textContent = me.TITRE_ECRAN;
+        } else {
+            me.lire('../api/v1/officine', null, function (o) {
+                var off = o && o.length ? o[0] : (o || {});
+                var nom = String(off.fullName || off.nomComplet || '').trim();
+                var t = me.body ? me.body.dom.querySelector('[data-tb="titre"]') : null;
+                if (nom && t) {
+                    t.textContent = 'Bienvenu(e), ' + nom;
+                }
+            });
+        }
         me.brancherClics();
         /* Priorite au menu de navigation (comme l'ancien tableau de bord) : on attend son chargement, 5 s au plus. */
         var nav = Ext.ComponentQuery.query('navigation')[0];
@@ -428,15 +455,15 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     },
 
     construire: function () {
-        var me = this, S = testextjs.view.tableaubord.TableauBord;
+        var me = this, TUILES = me.tuilesDef(), CARTES = me.cartesDef();
         var zt = me.q('[data-tb="tuiles"]'), zc = me.q('[data-tb="cartes"]');
         zt.innerHTML = '';
         zc.innerHTML = '';
         if (me.observateur) {
             me.observateur.disconnect();
         }
-        Ext.each(me.ordre(S.TUILES, 'ordreTuiles'), function (id) {
-            var d = Ext.Array.findBy(S.TUILES, function (x) {
+        Ext.each(me.ordre(TUILES, 'ordreTuiles'), function (id) {
+            var d = Ext.Array.findBy(TUILES, function (x) {
                 return x.id === id;
             });
             if (me.retire('tuile-' + id)) {
@@ -459,8 +486,8 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 }
             });
         }, {root: me.body.dom, rootMargin: '200px'}) : null;
-        Ext.each(me.ordre(S.CARTES, 'ordreCartes'), function (id) {
-            var d = Ext.Array.findBy(S.CARTES, function (x) {
+        Ext.each(me.ordre(CARTES, 'ordreCartes'), function (id) {
+            var d = Ext.Array.findBy(CARTES, function (x) {
                 return x.id === id;
             });
             if (me.retire(id) || (d.droit && !me.menu(d.droit))) {
@@ -639,9 +666,10 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 + '<button class="' + (bl ? 'on' : '') + '" data-v="bl">date BL</button></span>'
                 + '<div class="tb-v">' + f(o.achats.ttc) + '</div><div class="tb-d">HT <b>' + f(o.achats.ht) + '</b> + TVA <b>' + f(o.achats.tva)
                 + '</b> · <b>' + f(o.achats.bl) + '</b> BL</div>'
-                /* retours du 06/10 (4) : ratio vente / achat du jour (CA net TTC / achats TTC) */
-                + '<div class="tb-d" title="Chiffre d\'affaires net TTC du jour divisé par les achats TTC du jour">Ratio vente/achat : <b>'
-                + (o.achats.ttc > 0 ? (Math.round(o.ca * 100 / o.achats.ttc) / 100).toLocaleString('fr-FR', {minimumFractionDigits: 2}) : '—') + '</b></div>'
+                /* retours du 06/10 (4) : ratio vente / achat du jour (CA net TTC / achats TTC) ; plan du 11/12 : pas
+                   sur le tableau du charge de commande (il ne montre pas le chiffre d'affaires) */
+                + (me.SANS_RATIO_ACHATS ? '' : '<div class="tb-d" title="Chiffre d\'affaires net TTC du jour divisé par les achats TTC du jour">Ratio vente/achat : <b>'
+                + (o.achats.ttc > 0 ? (Math.round(o.ca * 100 / o.achats.ttc) / 100).toLocaleString('fr-FR', {minimumFractionDigits: 2}) : '—') + '</b></div>')
                 + '<div class="tb-d tb-petit">' + (bl ? 'selon la date figurant sur le BL du grossiste'
                 : 'selon la date de saisie (entrée en stock)') + '</div>');
         /* meme libelle que la ligne « Rupture » de la carte Alertes (retours du 07/10) */
@@ -821,6 +849,9 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         };
         if (routes[id]) {
             routes[id]();
+        } else if (me.routeCarte) {
+            /* plan du 11/12, point 1 : cartes propres a un ecran derive (tableau de bord du charge de commande) */
+            me.routeCarte(id, lire, j, fr);
         }
     },
 
@@ -1205,15 +1236,19 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             return '<label class="tb-coche"><input type="checkbox" data-off="' + x[0] + '"' + (vu(x[0]) ? ' checked' : '') + '> ' + x[1] + '</label>';
         }).join('');
         var imp = o.impayes || {}, ip = imp.partielles || {};
+        /* plan du 11/12, point 1 : un ecran derive ne montre que les reglages de ses alertes (REGLAGES_ALERTES) */
+        var reglage = function (cle, html) {
+            return !me.REGLAGES_ALERTES || me.REGLAGES_ALERTES.indexOf(cle) >= 0 ? html : '';
+        };
         c.innerHTML = '<div class="tb-reglage' + (me.reglageOuvert ? ' ouvert' : '') + '">'
-                + '<label>Péremption sous <input type="number" min="1" max="24" value="' + a.per + '" data-p="per"> mois</label>'
-                + '<label>Ruptures vendues depuis <input type="number" min="1" max="90" value="' + a.rup + '" data-p="rup"> jours</label>'
-                + '<label>Renouvellements sous <input type="number" min="0" max="60" value="' + a.ren + '" data-p="ren"> jours</label>'
-                + '<label>Suggestions de commande clôturées depuis <input type="number" min="0" max="60" value="' + a.sug + '" data-p="sug"> jours</label>'
-                + '<label>Articles entrés non vendus depuis <input type="number" min="1" max="365" value="' + a.nv + '" data-p="nv"> jours</label>'
-                + '<label>Articles créés ces <input type="number" min="1" max="365" value="' + a.cr + '" data-p="cr"> derniers jours</label>'
-                + '<label>Retours, ventes annulées, ajustements, prix : ces <input type="number" min="1" max="365" value="' + a.ev + '" data-p="ev"> derniers jours</label>'
-                + '<label>Impayés : au moins <input type="number" min="1" max="99" value="' + a.imp + '" data-p="imp"> factures impayées</label>'
+                + reglage('per', '<label>Péremption sous <input type="number" min="1" max="24" value="' + a.per + '" data-p="per"> mois</label>')
+                + reglage('rup', '<label>Ruptures vendues depuis <input type="number" min="1" max="90" value="' + a.rup + '" data-p="rup"> jours</label>')
+                + reglage('ren', '<label>Renouvellements sous <input type="number" min="0" max="60" value="' + a.ren + '" data-p="ren"> jours</label>')
+                + reglage('sug', '<label>Suggestions de commande clôturées depuis <input type="number" min="0" max="60" value="' + a.sug + '" data-p="sug"> jours</label>')
+                + reglage('nv', '<label>Articles entrés non vendus depuis <input type="number" min="1" max="365" value="' + a.nv + '" data-p="nv"> jours</label>')
+                + reglage('cr', '<label>Articles créés ces <input type="number" min="1" max="365" value="' + a.cr + '" data-p="cr"> derniers jours</label>')
+                + reglage('ev', '<label>' + (me.LIBELLE_PERIODE_EV || 'Retours, ventes annulées, ajustements, prix') + ' : ces <input type="number" min="1" max="365" value="' + a.ev + '" data-p="ev"> derniers jours</label>')
+                + reglage('imp', '<label>Impayés : au moins <input type="number" min="1" max="99" value="' + a.imp + '" data-p="imp"> factures impayées</label>')
                 + '<div class="tb-reglage-titre">Alertes affichées (décochée : rien n\'est lu)</div><div class="tb-coches">' + coches + '</div>'
                 + '<div class="tb-note">Enregistré pour votre compte. La période des ruptures vaut aussi pour la tuile « Ruptures ».</div></div>'
                 + '<table>' + si('ruptures', 'ruptures', function () {
@@ -1989,12 +2024,12 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
     /* ------------------------------------------------------------------ personnalisation */
 
     majRetires: function () {
-        var me = this, z = me.q('[data-tb="retires"]'), S = testextjs.view.tableaubord.TableauBord;
+        var me = this, z = me.q('[data-tb="retires"]');
         var noms = {};
-        Ext.each(S.TUILES, function (x) {
+        Ext.each(me.tuilesDef(), function (x) {
             noms['tuile-' + x.id] = 'Tuile : ' + x.titre;
         });
-        Ext.each(S.CARTES, function (x) {
+        Ext.each(me.cartesDef(), function (x) {
             noms[x.id] = x.titre;
         });
         var r = me.prefs.retires || [];
@@ -2221,6 +2256,9 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 } else if (seg === 'marges') {
                     me.prefs.periodeMarges = v;
                     me.chargerCarte('topmarges');
+                } else if (me.segmentEcran) {
+                    /* plan du 11/12, point 1 : interrupteurs propres a un ecran derive */
+                    me.segmentEcran(seg, v);
                 }
                 me.enregistrerPreferences();
                 return;

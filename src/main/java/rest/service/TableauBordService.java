@@ -80,6 +80,19 @@ public interface TableauBordService {
     /** Achats du mois par grossiste (grossistes lus en base). */
     JSONObject grossistes(LocalDate jour, int limite);
 
+    /**
+     * Plan du 11/12, point 1 (tableau de bord du charge de commande) : achats HT et nombre de BL par grossiste, du
+     * {@code debut} a la fin du jour {@code jour} (sans depasser maintenant), memes BL que « Voir plus » de la carte «
+     * Achats par grossiste ». Tous les grossistes, du plus gros au plus petit.
+     */
+    JSONObject grossistesPeriode(LocalDate debut, LocalDate jour);
+
+    /**
+     * Plan du 11/12, point 1 : BL clotures du jour par utilisateur qui les a saisis (nombre, HT, TTC), memes BL et meme
+     * date que la tuile « Achats du jour » (date de saisie, ou date du BL).
+     */
+    JSONObject achatsParUtilisateur(LocalDate jour, boolean achatsDateBl);
+
     /** CA du mois par emplacement (rayon). */
     JSONObject emplacements(LocalDate jour, int limite);
 
