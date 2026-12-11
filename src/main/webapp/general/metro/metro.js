@@ -288,6 +288,7 @@
             } else if (etat.module) {
                 var m = etat.module;
                 titre.textContent = m.nom;
+                placerBulle();
                 sous.textContent = m.sm.length + (m.sm.length > 1 ? ' écrans' : ' écran') + ' · Échap pour revenir';
                 entete.style.setProperty('--cm', m.c);
                 courant = null;
@@ -303,6 +304,7 @@
                 courant = {tuiles: ms, opts: {maxL: ms.length <= 2 ? 360 : 260, minH: 118}, f: tuileMenu};
             }
             afficher(courant.tuiles, courant.opts, courant.f, focus);
+            placerBulle();
         }
 
         function retour() {
@@ -404,6 +406,7 @@
         function redisposer() {
             if (detruit || !etat.menus.length || !visible()) { return; }
             if (!courant) { ajusterGroupes(); } else if (courant.tuiles.length) { disposer(courant.tuiles, courant.opts); }
+            placerBulle();
         }
         /* plan du 03/12, point 10 : juste apres un affichage (le panneau prend sa taille finale), la grille est refaite
            tout de suite, avant que l'image soit peinte : jamais de tuiles en ligne puis regroupees. Ensuite (fenetre
@@ -419,6 +422,83 @@
         function messageEtat(html) {
             grille.style.gridTemplateColumns = '1fr';
             grille.innerHTML = '<div class="mt-etat">' + html + '</div>';
+        }
+
+        /* ---------- bulle du tableau de bord (demande du 11/12, proposition 2) ----------
+           Sur l'accueil seulement : une bulle blanche montre le chiffre du jour du tableau de bord auquel l'utilisateur a
+           droit (accueil du pharmacien : CA du jour ; sinon chargé de commande : achats du jour) et, en pastille, le
+           nombre d'alertes actives du tableau ; elle respire, grossit au survol et ouvre le tableau au clic. Elle ne
+           prend que la marge libre a gauche des tuiles ; sans marge suffisante (beaucoup de menus, petit ecran), elle se
+           range en pilule dans l'en-tete, a cote du titre : jamais devant une tuile. Sans aucun des deux tableaux, rien.
+           Les chiffres sont lus par la classe du tableau elle-meme (TableauBord.resumeBulle) : ce sont les siens. */
+        var bulle = null, resume = null;
+        function cibleBulle() {
+            if (window.PRESTIGE_RETOUR_TB === true) {
+                return {composant: 'dashboard', libelle: 'Tableau de bord', classe: 'testextjs.view.tableaubord.TableauBord', chiffre: 'ca', texte: 'CA du jour'};
+            }
+            var commande = etat.menus.some(function (m) { return m.sm.some(function (s) { return s.composant === 'tableaubordcommande'; }); });
+            return commande ? {composant: 'tableaubordcommande', libelle: 'Tableau de bord commande', classe: 'testextjs.view.tableaubord.TableauBordCommande',
+                chiffre: 'achats', texte: 'achats du jour'} : null;
+        }
+        function court(v) {
+            v = Math.round(Number(v) || 0);
+            var a = Math.abs(v);
+            if (a >= 1e6) { return (Math.round(v / 1e4) / 100).toLocaleString('fr-FR') + ' M'; }
+            if (a >= 1e4) { return Math.round(v / 1e3).toLocaleString('fr-FR') + ' k'; }
+            return v.toLocaleString('fr-FR');
+        }
+        function chargerBulle() {
+            var c = cibleBulle(), TB = window.testextjs && testextjs.view && testextjs.view.tableaubord && testextjs.view.tableaubord.TableauBord;
+            if (!c || !TB || !TB.resumeBulle || !window.Ext || !Ext.ClassManager.get(c.classe)) { return; }
+            bulle = document.createElement('button');
+            bulle.type = 'button';
+            bulle.className = 'mt-bulle mt-bulle-attente';
+            bulle.setAttribute('data-composant', c.composant);
+            bulle.innerHTML = '<span class="mt-bulle-ico">' + svg('gauge') + '</span><span class="mt-bulle-v">…</span><span class="mt-bulle-t">' + esc(c.texte) + '</span>';
+            bulle.onclick = function () { appui(bulle, function () { ouvrir({composant: c.composant, libelle: c.libelle}); }); };
+            racine.appendChild(bulle);
+            placerBulle();
+            TB.resumeBulle(c.classe, function (r) {
+                if (detruit || !bulle) { return; }
+                resume = r;
+                var t = r.tuiles || {}, v = c.chiffre === 'ca' ? t.ca : (t.achats || {}).ttc, n = (r.actives || []).length;
+                bulle.classList.remove('mt-bulle-attente');
+                bulle.setAttribute('data-valeur', r.ok ? String(Math.round(Number(v) || 0)) : '');
+                bulle.setAttribute('data-alertes', String(n));
+                bulle.querySelector('.mt-bulle-v').textContent = r.ok ? court(v) : '—';
+                var p = bulle.querySelector('.mt-bulle-pastille');
+                if (n > 0 && !p) { bulle.insertAdjacentHTML('beforeend', '<span class="mt-bulle-pastille"></span>'); p = bulle.querySelector('.mt-bulle-pastille'); }
+                if (p) { if (n > 0) { p.textContent = n > 99 ? '99+' : String(n); } else { p.remove(); } }
+                var titreB = 'Ouvrir le ' + c.libelle.toLowerCase() + (r.ok ? ' · ' + c.texte + ' : ' + Math.round(Number(v) || 0).toLocaleString('fr-FR') : '')
+                    + (n ? ' · ' + n + (n > 1 ? ' alertes' : ' alerte') : '');
+                bulle.title = titreB;
+                bulle.setAttribute('aria-label', titreB);
+            });
+        }
+        function placerBulle() {
+            if (!bulle) { return; }
+            var accueil = !etat.module && !etat.q && !!etat.menus.length;
+            bulle.classList.toggle('mt-bulle-cachee', !accueil);
+            if (!accueil || !visible()) { return; }
+            var rz = zone.getBoundingClientRect(), rr = racine.getBoundingClientRect(), tuiles = grille.querySelectorAll('.mt-tuile');
+            if (!tuiles.length) { return; }
+            var gauche = Infinity, haut = Infinity, bas = -Infinity;
+            Array.prototype.forEach.call(tuiles, function (t) { var r = t.getBoundingClientRect(); gauche = Math.min(gauche, r.left); haut = Math.min(haut, r.top); bas = Math.max(bas, r.bottom); });
+            var libre = gauche - rz.left - 12;
+            if (libre >= 132) {
+                var d = Math.max(104, Math.min(140, libre - 28));
+                bulle.classList.remove('mt-bulle-pilule');
+                bulle.style.width = bulle.style.height = d + 'px';
+                bulle.style.left = Math.round(rz.left - rr.left + (libre - d) / 2 + 4) + 'px';
+                bulle.style.top = Math.round(Math.max(haut, Math.min(bas - d, (haut + bas - d) / 2)) - rr.top) + 'px';
+            } else {
+                /* pilule dans l'en-tete, juste apres le titre (entre le titre et la recherche) */
+                var rt = racine.querySelector('.mt-titre').getBoundingClientRect();
+                bulle.classList.add('mt-bulle-pilule');
+                bulle.style.width = bulle.style.height = '';
+                bulle.style.left = Math.round(rt.right - rr.left + 18) + 'px';
+                bulle.style.top = Math.round(rt.top - rr.top + (rt.height - 40) / 2) + 'px';
+            }
         }
 
         /* badge « articles a reassortir » sur Gestion des reserves, comme l'ancien Metro */
@@ -458,6 +538,7 @@
                     if (detruit) { return; }
                     rendre(pourLeMetro());
                     chargerBadges();
+                    chargerBulle();
                 });
             })['catch'](function (e) {
                 if (detruit) { return; }
@@ -474,6 +555,8 @@
                 return l;
             },
             redimensionner: redimensionner,
+            /* bulle du tableau de bord (controle des tests) : resume lu, ou null */
+            bulle: function () { return resume; },
             /* l'hote a pris sa taille finale : le Metro peut se dessiner */
             pret: function () { taillePrise(); },
             detruire: function () {

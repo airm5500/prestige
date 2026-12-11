@@ -22,6 +22,27 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
         /** Date forcee (tests) : AAAA-MM-JJ ; vide = aujourd'hui. */
         dateForcee: '',
         /**
+         * Bulle de l'accueil (Metro, demande du 11/12) : chiffre du jour et alertes actives du tableau de bord, lus
+         * par le tableau lui-meme (meme classe, memes preferences de l'utilisateur, memes routes et reglages), sans
+         * l'afficher : la bulle montre donc exactement ce que le tableau montrera. suite({ok, tuiles, actives}).
+         */
+        resumeBulle: function (classe, suite) {
+            var t = Ext.create(classe), fini = function (r) {
+                if (!t.isDestroyed) {
+                    t.destroy();
+                }
+                suite(r);
+            };
+            t.chargerPreferences(function () {
+                var a = t.alertesPrefs();
+                t.lire('../api/v1/tableau-bord/tuiles', {date: t.jour(), achats: t.prefs.achats || 'saisie', rup: a.rup, frais: 0}, function (o1) {
+                    t.lire('../api/v1/tableau-bord/alertes', Ext.apply({frais: 0}, a), function (o2) {
+                        fini({ok: !!(o1 && o1.success && o2 && o2.success), tuiles: o1, actives: o2 && o2.success ? t.alertesActives(o2) : []});
+                    });
+                });
+            });
+        },
+        /**
          * Plan du 04/12, point 8 : largeurs (en colonnes, sur 12) des cartes dans l'ordre d'affichage -> largeurs sans
          * zone vide. Une carte qui ne tient pas dans le reste de la ligne passe a la suivante et la derniere carte de la
          * ligne s'elargit jusqu'au bord droit ; de meme pour la derniere ligne. Fonction pure (test de coherence).
@@ -1311,6 +1332,35 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
                 }) + '</table>'
                 + (off.length ? '<div class="tb-note" style="margin-top:6px">' + off.length + ' alerte(s) masquée(s) : <span class="tb-lien" data-periodes>Réglages</span>.</div>' : '')
                 + '<div class="tb-note" style="margin-top:6px">Ruptures, péremptions, rayon, stock négatif, entrés non vendus, articles créés, retours, ventes annulées, ajustements, prix, impayés : clic → liste. Autres lignes : ouvre le menu.</div>';
+    },
+
+    /**
+     * Alertes actives (bulle de l'accueil, 11/12) : les lignes que la carte « Alertes » affiche (alerte cochee et
+     * presente dans la reponse, comme dessinerAlertes) dont le nombre principal n'est pas nul. Rend leurs cles.
+     */
+    NOMBRES_ALERTES: {
+        ruptures: ['ruptures', 'produits'], peremptions: ['peremptions', 'lots'], reserve: ['suggestionsReserve'],
+        rayon: ['suggestionsRayon'], commande: ['suggestionsCommande', 'cloturees'], renouvellements: ['renouvellements', 'patients'],
+        avoirs: ['avoirs'], negatifs: ['negatifs'], nonvendus: ['nonVendus', 'produits'], crees: ['crees', 'produits'],
+        retours: ['retours', 'nombre'], annulees: ['annulees', 'nombre'], ajustements: ['ajustements', 'nombre'],
+        prix: ['prix', 'nombre'], impayes: ['impayes', 'organismes']
+    },
+
+    alertesActives: function (o) {
+        var me = this, off = me.alertesDecochees(), r = [];
+        Ext.Object.each(me.NOMBRES_ALERTES, function (k, chemin) {
+            var v = o ? o[chemin[0]] : undefined;
+            if (off.indexOf(k) >= 0 || v === undefined) {
+                return;
+            }
+            if (chemin[1]) {
+                v = (v || {})[chemin[1]];
+            }
+            if ((Number(v) || 0) > 0) {
+                r.push(k);
+            }
+        });
+        return r;
     },
 
     /** Plan du 29/11, point 4 : les alertes que l'on peut cocher ou decocher (cle, libelle), ordre de la carte. */
