@@ -212,8 +212,8 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     ok('A5. Ni signe moins ni décimale acceptés à la frappe (« -1.5 » donne « 15 »)', brut === '15', JSON.stringify(brut));
     await pause(150);
     let l1 = await ligne(1);
-    const invalide = await p.evaluate(() => { const a = document.activeElement, c = a && Ext.getCmp(a.id.replace(/-inputEl$/, '')); return c ? { valide: c.isValid(), erreur: (c.getActiveError && c.getActiveError()) || '' } : null; });
-    ok('A5. Réserve 15 > total 14 : signalée pendant la saisie, rayon non calculé', invalide && !invalide.valide && /14/.test(invalide.erreur) && l1.c.rayon === '', JSON.stringify(invalide) + ' ' + JSON.stringify(l1.c));
+    const invalide = await p.evaluate(() => { const a = document.activeElement, c = a && Ext.getCmp(a.id.replace(/-inputEl$/, '')); return c ? { erreur: (c.getActiveError && c.getActiveError()) || '', marque: !!(c.inputEl && c.inputEl.hasCls('x-form-invalid-field')) } : null; });
+    ok('A5. Réserve 15 > total 14 : signalée pendant la saisie, rayon non calculé', invalide && invalide.marque && /14/.test(invalide.erreur) && l1.c.rayon === '', JSON.stringify(invalide) + ' ' + JSON.stringify(l1.c));
     await p.keyboard.press('Control+A');
     await p.keyboard.type('0');
     await pause(200);

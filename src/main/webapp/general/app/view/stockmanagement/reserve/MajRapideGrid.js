@@ -190,6 +190,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         var editeurQte = function (champ) {
             /* allowExponential (vrai par defaut en ExtJS 4.2) laissait taper « - », « + » et « e » : chiffres seuls */
             return {xtype: 'numberfield', minValue: 0, allowDecimals: false, allowExponential: false, maskRe: /[0-9]/,
+                /* la validation d'ExtJS a chaque frappe effacait le signalement « entre 0 et N » pose par saisieEnDirect ;
+                   une valeur hors total reste acceptee a la validation de la cellule et la ligne la refuse (plan du 08/12) */
+                validateOnChange: false,
                 hideTrigger: true, selectOnFocus: true,
                 enableKeyEvents: true, itemId: 'mrSaisie-' + champ,
                 listeners: {
@@ -273,18 +276,6 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         me.plugins = [Ext.create('Ext.grid.plugin.CellEditing', {
                 clicksToEdit: 1, pluginId: 'mrEdition',
                 listeners: {
-                    /* retours du 11/12, A5 : la saisie connait le total, le champ signale lui-meme un depassement */
-                    beforeedit: function (ed, e) {
-                        if (e.field === 'rayon' || e.field === 'reserve') {
-                            var total = e.record.get('rayonVu') + e.record.get('reserveVu');
-                            var f = e.column.getEditor(e.record);
-                            if (f && f.setMaxValue) {
-                                f.maxText = (e.field === 'rayon' ? 'Rayon' : 'Réserve') + ' entre 0 et ' + total
-                                        + ' (stock total)';
-                                f.setMaxValue(total);
-                            }
-                        }
-                    },
                     edit: function (ed, e) {
                         /* ExtJS rend le focus a la grille un instant apres la saisie : si l'utilisateur est deja ailleurs
                            (clic dans la recherche du produit pour en ajouter un autre), sa frappe n'est pas detournee */

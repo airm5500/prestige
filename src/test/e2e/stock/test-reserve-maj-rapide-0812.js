@@ -201,7 +201,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
     /* ---- 3. un seul clic ---- */
     const reqs = [];
-    p.on('request', (r) => { if (/reserve\/maj-rapide$/.test(r.url()) && r.method() === 'POST') { reqs.push(r.url()); } });
+    p.on('request', (r) => { if (/reserve\/maj-rapides\/\d+\/valider$/.test(r.url()) && r.method() === 'POST') { reqs.push(r.url()); } });
     await V.cliquer(p, G + ' #mrValider');
     const roue = await p.evaluate((s) => Ext.ComponentQuery.query(s)[0].down('#mrValider').getText(), G);
     await p.waitForFunction((s) => /validé|Échec/.test(Ext.ComponentQuery.query(s)[0].down('#mrValider').getText()), G, { timeout: 30000 });
