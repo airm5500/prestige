@@ -366,7 +366,7 @@ const enteteMaj = (id) => q(`SELECT CONCAT_WS('|', statut, lg_USER_ID, IFNULL(lg
       if (!sec) { manque.push('section ' + x); return; }
       [1, 2, 3, 4, 5].forEach((k) => { if (ks.includes(k) !== sec.includes(CIP(k))) { manque.push(x + ':' + CIP(k)); } });
       if (o && sec.indexOf('par ' + o) < 0) { manque.push(x + ':' + o); }
-      if (!/Validée/.test(sec)) { manque.push(x + ':statut'); }
+      if (!/validée/i.test(sec)) { manque.push(x + ':statut'); }
     });
     /* P1 de A : avant 4 / 10, apres 14 / 0, reserve -> rayon 10 */
     if (!/ZZMJE1[^\n]*\b4\s+10\s+14\s+0\b[^\n]*10/.test(sA)) { manque.push('A:P1 valeurs'); }

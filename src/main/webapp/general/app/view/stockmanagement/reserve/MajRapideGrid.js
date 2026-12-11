@@ -202,15 +202,16 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         me.columns = [
             {header: 'CIP', dataIndex: 'cip', width: 80},
             {header: 'Désignation', dataIndex: 'designation', flex: 2, minWidth: 160},
-            {header: 'Rayon actuel', dataIndex: 'rayonVu', width: 72, align: 'center'},
-            {header: 'Réserve actuelle', dataIndex: 'reserveVu', width: 80, align: 'center'},
+            /* en-tetes sur deux lignes : lisibles en entier sans defilement horizontal a 1280 */
+            {header: 'Rayon<br>actuel', dataIndex: 'rayonVu', width: 72, align: 'center'},
+            {header: 'Réserve<br>actuelle', dataIndex: 'reserveVu', width: 80, align: 'center'},
             {header: 'Total', width: 52, align: 'center', renderer: function (v, m, r) {
                     return r.get('rayonVu') + r.get('reserveVu');
                 }},
             /* retours du 11/12, A3 : « Nouvelle reserve » d'abord, c'est elle qui recoit la saisie */
-            {header: 'Nouvelle réserve', dataIndex: 'reserve', width: 88, align: 'center', tdCls: 'mr-saisie',
+            {header: 'Nouvelle<br>réserve', dataIndex: 'reserve', width: 88, align: 'center', tdCls: 'mr-saisie',
                 editor: editeurQte('reserve'), renderer: nombre},
-            {header: 'Nouveau rayon', dataIndex: 'rayon', width: 84, align: 'center', tdCls: 'mr-saisie',
+            {header: 'Nouveau<br>rayon', dataIndex: 'rayon', width: 84, align: 'center', tdCls: 'mr-saisie',
                 editor: editeurQte('rayon'), renderer: nombre},
             {header: 'Motif', dataIndex: 'motifId', width: 170, tdCls: 'mr-saisie',
                 editor: {xtype: 'combo', store: me.motifs, queryMode: 'local', displayField: 'libelle',
@@ -272,6 +273,18 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         me.plugins = [Ext.create('Ext.grid.plugin.CellEditing', {
                 clicksToEdit: 1, pluginId: 'mrEdition',
                 listeners: {
+                    /* retours du 11/12, A5 : la saisie connait le total, le champ signale lui-meme un depassement */
+                    beforeedit: function (ed, e) {
+                        if (e.field === 'rayon' || e.field === 'reserve') {
+                            var total = e.record.get('rayonVu') + e.record.get('reserveVu');
+                            var f = e.column.getEditor(e.record);
+                            if (f && f.setMaxValue) {
+                                f.maxText = (e.field === 'rayon' ? 'Rayon' : 'Réserve') + ' entre 0 et ' + total
+                                        + ' (stock total)';
+                                f.setMaxValue(total);
+                            }
+                        }
+                    },
                     edit: function (ed, e) {
                         me.apresSaisie(e.record, e.field);
                         me.enregistrer(e.record);

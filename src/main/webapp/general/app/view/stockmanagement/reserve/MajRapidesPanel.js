@@ -39,6 +39,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
             proxy: {type: 'ajax', url: S.BASE, reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {
                 beforeload: function (st) {
+                    /* la selection ne garde jamais des MAJ d'avant le rechargement (statut perime) */
+                    var l = me.down('#mlListe');
+                    if (l && l.getSelectionModel().getCount()) {
+                        l.getSelectionModel().deselectAll();
+                    }
                     var f = function (id) {
                         var c = me.down('#' + id);
                         return c ? c.getValue() : null;
@@ -184,10 +189,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
             columns: [
                 {header: 'CIP', dataIndex: 'cip', width: 80},
                 {header: 'Désignation', dataIndex: 'designation', flex: 2, minWidth: 160, renderer: texte},
-                {header: 'Rayon avant', dataIndex: 'rayonVu', width: 72, align: 'center'},
-                {header: 'Réserve avant', dataIndex: 'reserveVu', width: 80, align: 'center'},
-                {header: 'Nouvelle réserve', dataIndex: 'reserve', width: 88, align: 'center', renderer: texte},
-                {header: 'Nouveau rayon', dataIndex: 'rayon', width: 84, align: 'center', renderer: texte},
+                {header: 'Rayon<br>avant', dataIndex: 'rayonVu', width: 64, align: 'center'},
+                {header: 'Réserve<br>avant', dataIndex: 'reserveVu', width: 70, align: 'center'},
+                {header: 'Nouvelle<br>réserve', dataIndex: 'reserve', width: 76, align: 'center', renderer: texte},
+                {header: 'Nouveau<br>rayon', dataIndex: 'rayon', width: 72, align: 'center', renderer: texte},
                 {header: 'Mouvement', dataIndex: 'sens', width: 130, renderer: function (v, m, r) {
                         return v ? texte(v + ' : ' + r.get('qte')) : '';
                     }},

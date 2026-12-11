@@ -136,7 +136,10 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     await V.cliquer(p, G + ' #mrProduit');
     await p.keyboard.press('Control+A');
     await p.keyboard.type('ZZMJR' + k, { delay: 30 });
-    await p.waitForFunction((cip) => { const c = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrProduit'); return c.isExpanded && c.getStore().findExact('cip', cip) >= 0 && !c.getStore().isLoading(); }, 'ZZMJR' + k, { timeout: 30000 });
+    await p.waitForFunction((cip) => { const c = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrProduit'); return c.isExpanded && c.getStore().findExact('cip', cip) >= 0 && !c.getStore().isLoading(); }, 'ZZMJR' + k, { timeout: 30000 })
+      .catch(async (e) => { const etat = await p.evaluate(() => { const c = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrProduit'), a = document.activeElement;
+        return { brut: c.getRawValue(), ouvert: c.isExpanded, n: c.getStore().getCount(), cips: c.getStore().getRange().map((r) => r.get('cip')), focus: a && a.id, visible: c.isVisible(true) }; });
+        throw new Error('recherche de ZZMJR' + k + ' : ' + JSON.stringify(etat) + ' ' + e.message.slice(0, 80)); });
     const item = p.locator('.x-boundlist:visible .x-boundlist-item').filter({ hasText: 'ZZMJR' + k }).first();
     await item.click();
     await p.waitForTimeout(300);
