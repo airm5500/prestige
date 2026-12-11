@@ -147,8 +147,9 @@ async function poste(b, opts) {
   } finally {
     await b.close().catch(() => {});
     q(`DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${ID_AVOIR}'`);
+    const reste = q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${ID_AVOIR}'`);
     ok('Bilan : préférences de la cloche inchangées (lecture seule), vente d\'essai retirée', prefsCloche() === avant
-      && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${ID_AVOIR}'`) === '0', prefsCloche() + ' / ' + avant);
+      && reste === '0', prefsCloche() + ' / ' + avant + ' ; vente d\'essai restante : ' + JSON.stringify(reste));
     const r = res.filter((x) => x.c).length;
     console.log(`${r}/${res.length} PASS`);
     process.exit(r === res.length ? 0 : 1);
