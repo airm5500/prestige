@@ -161,3 +161,37 @@ payant 5/5, fenêtres client du dépôt 6/6.
 - Grille ABC : titres de colonne coupés (« Classe », « Famille », « Rayon », « Stock total ») et bouton « Paramétrer
   les classes » coupé à 1280 px (préexistant).
 - `test-scan-qr-publicitaire.js` et `test-evolution-classe-abc-0812.js` à remettre d'aplomb (préexistants, ci-dessus).
+
+## Point 1 repris : tableau de bord du chargé de commande en sous-menu (retour de l'utilisateur du 11/12)
+
+« Je ne l'ai pas demandé en onglet mais en sous menu de gestion des commandes. » Branche `PRES-/plan1112-tdb-sous-menu`,
+tirée de `integration/recette-2026-10-29` (5b0354009).
+
+- Sous-menu « Tableau de bord commande » de GESTION DES COMMANDES (V8.5.6) : même écran (`tableaubordcommande`), même
+  droit (`P_CEC_TDB_COMMANDE`, V8.5.4) ; libellé de 24 caractères (règle des 25), nom complet dans l'aide au survol.
+- Onglet retiré de « Commandes en cours » (7 onglets), indicateur `tdbCommande` retiré de `v1/pharma/droits`.
+- Déclaration : `correctifs-affichage.js` (dessin propre), `metro-icones.js` (icône), `app.js` (vue chargée).
+- Défaut trouvé en route et corrigé avant tout envoi : l'aide au survol dépassait `str_VALUE` (varchar(100)), la
+  migration échouait et bloquait les suivantes. Le test vérifie maintenant que V8.5.6 est passée et qu'aucune
+  migration n'est en échec. Autre piège : un build sans `clean` gardait l'ancien `V8.5.3__droit…` (renommé V8.5.4)
+  dans le WAR, et Flyway refusait deux V8.5.3 ; les WAR de la session principale n'étaient pas touchés.
+
+| Test | Ancien code | Nouveau code |
+|---|---|---|
+| `commande/test-tableau-bord-commande-1112.js` (sous-menu par le volet, avec et sans droit, ergonomie aux trois tailles, rapprochements) | 3/5 (sous-menu absent) | 68/68 |
+| `retours/test-commandes-onglets.js` (7 onglets) | 14/15 (8 onglets) | 15/15 |
+| `retours/test-retours-0910-cec.js`, `test-risque-rupture.js` (adaptés : plus d'onglet) | — | 19/19, 17/17 |
+| `retours/test-suivi-equivalence.js` | — | 10/13 : les trois échecs viennent des données de la copie (0 groupe d'équivalence sur la période), route non touchée |
+| `retours/test-libelles-menus.js` | — | 6/8 : libellés trop longs d'autres menus (Synchronisations des terminaux, Ventes en cours de saisie…, Journal des ventes en saisie), préexistant |
+
+### Contre-vérification Codex (`RETOUR_CODEX_4.md`)
+
+| # | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| 1 | Trois tests attendent encore l'onglet avec le droit | Confirmé | Adaptés, au vert |
+| 2 | Longueurs et ordre de V8.5.6 corrects | Relu | Aucune |
+| 3 | Un compte avec le droit sans « Commande en cours » voit désormais le tableau dans le volet | Voulu : c'est la demande (sous-menu, même droit) | Remarque |
+| 4 | Écran indépendant du conteneur | Relu ; test aux trois tailles au vert | Aucune |
+| 5 | Plus de référence à l'onglet | Relu | Aucune |
+| 6 | Réouverture : erreur de clic avalée | Confirmé | Corrigé : nouvel écran exigé |
+| 7 | Sans le droit : volet ouvert non vérifié | Confirmé | Ajouté : volet ouvert au clic sans l'entrée |
