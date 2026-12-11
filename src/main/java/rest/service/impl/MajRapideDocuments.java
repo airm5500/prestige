@@ -292,18 +292,9 @@ public class MajRapideDocuments {
         Integer reserve = entierJson(in, "reserve");
         Integer motifId = entierJson(in, "motifId");
         String commentaire = in.optString("commentaire", "").trim();
-        if (rayonVu == null || reserveVu == null || rayonVu < 0 || reserveVu < 0 || rayonVu == Integer.MIN_VALUE
-                || reserveVu == Integer.MIN_VALUE) {
-            return refus("Valeurs affichées manquantes : rechargez le produit.");
-        }
-        int total = rayonVu + reserveVu;
-        for (Integer v : new Integer[] { rayon, reserve }) {
-            if (v != null && (v < 0 || v > total)) {
-                return refus("Quantité entre 0 et " + total + " (stock total) attendue.");
-            }
-        }
-        if (rayon != null && reserve != null && rayon + reserve != total) {
-            return refus("Rayon + réserve doit faire " + total + ".");
+        String saisie = refusSaisie(rayonVu, reserveVu, rayon, reserve);
+        if (saisie != null) {
+            return refus(saisie);
         }
         if (commentaire.length() > COMMENTAIRE_MAX) {
             return refus("Commentaire trop long (" + COMMENTAIRE_MAX + " caractères au plus).");
@@ -359,6 +350,28 @@ public class MajRapideDocuments {
                     + " (en cours).");
         }
         return ok;
+    }
+
+    /**
+     * Controle d'une ligne enregistree (brouillon : une saisie vide est permise) : valeurs vues presentes et positives,
+     * chaque saisie entre 0 et le total, les deux saisies ensemble font le total. Toute ligne que la validation
+     * accepterait passe ce controle (MajRapideDocumentsCoherenceTest).
+     */
+    static String refusSaisie(Integer rayonVu, Integer reserveVu, Integer rayon, Integer reserve) {
+        if (rayonVu == null || reserveVu == null || rayonVu < 0 || reserveVu < 0 || rayonVu == Integer.MIN_VALUE
+                || reserveVu == Integer.MIN_VALUE) {
+            return "Valeurs affichées manquantes : rechargez le produit.";
+        }
+        long total = (long) rayonVu + reserveVu;
+        for (Integer v : new Integer[] { rayon, reserve }) {
+            if (v != null && (v < 0 || v > total)) {
+                return "Quantité entre 0 et " + total + " (stock total) attendue.";
+            }
+        }
+        if (rayon != null && reserve != null && (long) rayon + reserve != total) {
+            return "Rayon + réserve doit faire " + total + ".";
+        }
+        return null;
     }
 
     /** Retire une ligne non validee. */

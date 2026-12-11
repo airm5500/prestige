@@ -64,6 +64,15 @@ function retirer() {
     + ` DELETE FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN (${IDS}); DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${IDS});`
     + ` DELETE FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS});`);
 }
+/* demande du 11/12 : MAJ enregistrees du jeu d'essai (lignes sur ses produits, ou MAJ vides de l'utilisateur d'essai
+   creees pendant le test) */
+const tableMaj = () => q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'maj_rapide_reserve'") === '1';
+const MAJ_DEPART = tableMaj() ? Number(q('SELECT IFNULL(MAX(id), 0) FROM maj_rapide_reserve')) : 0;
+function retirerMaj() {
+  if (!tableMaj()) { return; }
+  exec(`DELETE FROM maj_rapide_reserve WHERE id IN (SELECT maj_id FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_ID IN (${IDS}));`
+    + ` DELETE FROM maj_rapide_reserve WHERE id > ${MAJ_DEPART} AND lg_USER_ID = '${USER}' AND id NOT IN (SELECT maj_id FROM maj_rapide_reserve_ligne);`);
+}
 const lignesQ = (sql) => q(sql).split('\n').filter(Boolean).map((l) => l.replace(/\r/g, '').split('\t'));
 /* stocks : id -> rayon dispo|rayon|type rayon|reserve|compteur de ventes */
 const stocks = () => Object.fromEntries(lignesQ(`SELECT f.lg_FAMILLE_ID, CONCAT_WS('|', s.int_NUMBER_AVAILABLE, s.int_NUMBER,`
@@ -82,6 +91,7 @@ const contraste = (a, b) => { const x = lum(rgb(a)), y = lum(rgb(b)); return (Ma
 const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2); };
 
 (async () => {
+  retirerMaj();
   retirer();
   droitBrut.remettre();
   droitBrut.reprendre();
@@ -112,7 +122,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
   const { b, p, api, erreurs } = sess;
   await p.setViewportSize({ width: 1280, height: 600 });
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'reserve-maj-rapide-1112-'));
-  const G = '#reservemanagerID #ongletMajRapide';
+  const G = '#reservemanagerID #ongletMajRapide #mrPanier';
   const fenetres = [];
   const ouvrirGestion = async (pg) => {
     await pg.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().findChild('id', 'reservemanager', true); }, null, { timeout: 60000 });
@@ -125,7 +135,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
   const focus = () => p.evaluate(() => { const a = document.activeElement; if (!a || !a.id) { return ''; }
     const c = Ext.getCmp(a.id.replace(/-(inputEl|btnEl)$/, '')); return c ? (c.itemId || c.xtype || c.id) : a.id; });
   /* panier : cellules par dataIndex de colonne, dans l'ordre d'affichage */
-  const panier = () => p.evaluate(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide'), cols = g.headerCt.getGridColumns();
+  const panier = () => p.evaluate(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier'), cols = g.headerCt.getGridColumns();
     return g.getStore().getRange().map((r) => { const tr = g.getView().getNode(r), td = tr ? Array.from(tr.querySelectorAll('td')) : [];
       const c = {}; cols.forEach((col, i) => { c[col.dataIndex || ('#' + i)] = td[i] ? td[i].innerText.trim() : ''; }); return { id: r.get('id'), c }; }); });
   const ligne = async (k) => (await panier()).find((l) => l.id === ID(k));
@@ -141,8 +151,8 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     await pause(400);
   };
   const cliquerCellule = async (k, dataIndex) => {
-    const i = await p.evaluate((d) => Ext.getCmp('reservemanagerID').down('#ongletMajRapide').headerCt.getGridColumns().findIndex((c) => c.dataIndex === d), dataIndex);
-    const vue = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide').getView().getEl().id);
+    const i = await p.evaluate((d) => Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').headerCt.getGridColumns().findIndex((c) => c.dataIndex === d), dataIndex);
+    const vue = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').getView().getEl().id);
     await p.locator('#' + vue + ' .x-grid-row').filter({ hasText: 'ZZMJS' + k }).first().locator('td').nth(i).click();
     await pause(250);
   };
@@ -181,12 +191,14 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
 
     /* ---- A2. ouverture de l'onglet ---- */
     await p.click('#' + await tabId('ongletMajRapide'));
-    await p.waitForFunction(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide').motifsCharges, null, { timeout: 30000 });
+    /* demande du 11/12 : l'onglet s'ouvre sur la liste des MAJ ; « Nouvelle MAJ » ouvre la saisie */
+    await V.cliquer(p, '#reservemanagerID #ongletMajRapide #mlNouvelle');
+    await p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier'); return g && g.majId && g.motifsCharges && g.isVisible(true); }, null, { timeout: 30000 });
     await pause(500);
-    ok('A2. À l\'ouverture de l\'onglet, le curseur est dans la recherche du produit', await focus() === 'mrProduit', await focus());
+    ok('A2. Nouvelle MAJ ouverte : le curseur est dans la recherche du produit', await focus() === 'mrProduit', await focus());
 
     /* ---- A3. ordre des colonnes, parcours recherche -> choix -> nouvelle reserve ---- */
-    const entetes = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide').headerCt.getGridColumns().map((c) => c.dataIndex || ''));
+    const entetes = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').headerCt.getGridColumns().map((c) => c.dataIndex || ''));
     ok('A3. « Nouvelle réserve » avant « Nouveau rayon »', entetes.indexOf('reserve') >= 0 && entetes.indexOf('reserve') < entetes.indexOf('rayon'), entetes.join(','));
     await chercherEtChoisir('ZZMJS1', 'ZZMJS1');
     ok('A3. Produit choisi : le curseur est dans « Nouvelle réserve »', await focus() === 'mrSaisie-reserve', await focus());
@@ -232,7 +244,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     if (await focus() !== 'mrProduit') { await V.cliquer(p, G + ' #mrProduit'); }
     await p.keyboard.type(EAN, { delay: 8 });
     await p.keyboard.press('Enter');
-    await p.waitForFunction((id) => Ext.getCmp('reservemanagerID').down('#ongletMajRapide').getStore().findExact('id', id) >= 0, ID(2), { timeout: 8000 }).catch(() => {});
+    await p.waitForFunction((id) => Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').getStore().findExact('id', id) >= 0, ID(2), { timeout: 8000 }).catch(() => {});
     await pause(500);
     let L = await panier();
     ok('A7. Code EAN13 scanné + Entrée : P2 ajouté au panier', L.some((l) => l.id === ID(2)), JSON.stringify(L.map((l) => l.id)));
@@ -264,7 +276,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     await p.keyboard.type('2991112999999', { delay: 8 });
     await p.keyboard.press('Enter');
     await pause(1200);
-    const inconnu = await p.evaluate(() => ({ n: Ext.getCmp('reservemanagerID').down('#ongletMajRapide').getStore().getCount(), t: Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrCompteur').el.dom.innerText }));
+    const inconnu = await p.evaluate(() => ({ n: Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').getStore().getCount(), t: Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrCompteur').el.dom.innerText }));
     ok('A7. Code inconnu scanné : rien ajouté, « aucun produit » signalé dans le bandeau', inconnu.n === 2 && /aucun produit/i.test(inconnu.t), JSON.stringify(inconnu));
     /* scan d'un CIP : P3 */
     await p.keyboard.press('Control+A');
@@ -304,7 +316,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     await p.keyboard.press('Escape');
     ok('A10. Liste « Motif proposé » : aucun libellé coupé', motifsHaut.length > 0 && motifsHaut.every((m) => !m.coupe), JSON.stringify(motifsHaut));
     await cliquerCellule(3, 'motifId');
-    const motifsLigne = await p.evaluate(() => { const ed = Ext.getCmp('reservemanagerID').down('#ongletMajRapide').getPlugin('mrEdition'); const f = ed.getActiveEditor && ed.getActiveEditor() ? ed.getActiveEditor().field : null;
+    const motifsLigne = await p.evaluate(() => { const ed = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').getPlugin('mrEdition'); const f = ed.getActiveEditor && ed.getActiveEditor() ? ed.getActiveEditor().field : null;
       return f ? f.getId() : null; });
     let motifsCellule = [];
     if (motifsLigne) {
@@ -335,6 +347,14 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     const m1 = `${ID(1)}|REASSORT|10|4|10|14|0|${USER}|1|MAJ_RAPIDE|${motifDefaut}`;
     const m2 = `${ID(2)}|ASSORT|7|12|3|5|10|${USER}|1|MAJ_RAPIDE|${motifDefaut}`;
     ok('Bilan : deux mouvements exactement (sens, quantité, avant / après, utilisateur, date, MAJ rapide, motif)', M.length === 2 && M.includes(m1) && M.includes(m2), JSON.stringify(M));
+    /* demande du 11/12 : la MAJ enregistree porte, par ligne, l'operateur, la date et le mouvement */
+    const majId = await p.evaluate((s) => Ext.ComponentQuery.query(s)[0].majId, G);
+    const lignesMaj = lignesQ(`SELECT l.lg_FAMILLE_ID, l.statut, IFNULL(l.lg_USER_VALIDATION, '-'), IFNULL(DATE(l.dt_VALIDATION) = CURDATE(), 0),`
+      + ` IFNULL(CONCAT(mv.str_TYPE, '|', mv.int_QTE), '-'), IFNULL(l.str_ETAT, '-') <> '-'`
+      + ` FROM maj_rapide_reserve_ligne l LEFT JOIN t_mouvement_reserve mv ON mv.lg_MOUVEMENT_ID = l.lg_MOUVEMENT_ID WHERE l.maj_id = ${Number(majId) || 0} ORDER BY l.lg_FAMILLE_ID`).map((l) => l.join('|'));
+    ok('MAJ enregistrée : P1 et P2 validées (opérateur, date du jour, mouvement rattaché = celui de l\'historique), P3 à valider avec son refus',
+      JSON.stringify(lignesMaj) === JSON.stringify([`${ID(1)}|VALIDEE|${USER}|1|REASSORT|10|0`, `${ID(2)}|VALIDEE|${USER}|1|ASSORT|7|0`, `${ID(3)}|A_VALIDER|-|0|-|1`])
+      && q(`SELECT CONCAT(statut, '|', lg_USER_ID) FROM maj_rapide_reserve WHERE id = ${Number(majId) || 0}`) === `EN_COURS|${USER}`, majId + ' ' + JSON.stringify(lignesMaj));
     ok('Bilan : aucun autre mouvement ni stock réserve touché', q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID NOT IN (${IDS})`) === autresMvt
       && q(`SELECT CONCAT(COUNT(*), '|', SUM(int_NUMBER)) FROM t_type_stock_famille WHERE lg_FAMILLE_ID NOT IN (${IDS})`) === autresStock);
 
@@ -347,7 +367,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
       /vider la liste et sortir/i.test(demande.texte) && demande.non && demande.n === 1 && demande.fenetres === 0, JSON.stringify(demande));
     if (demande.non) { await V.cliquer(p, G + ' #mrAnnulerNon'); }
     await pause(300);
-    const non = await p.evaluate((s) => { const g = Ext.ComponentQuery.query(s)[0]; return { texte: g.down('#mrAnnuler').getText(), n: g.getStore().getCount(), actif: Ext.getCmp('reservemanagerID').getActiveTab() === g }; }, G);
+    const non = await p.evaluate((s) => { const g = Ext.ComponentQuery.query(s)[0]; return { texte: g.down('#mrAnnuler').getText(), n: g.getStore().getCount(), actif: Ext.getCmp('reservemanagerID').getActiveTab() === g.up('#ongletMajRapide') && g.isVisible(true) }; }, G);
     ok('A9. « Non » : on reste sur MAJ RAPIDES, le panier est intact, le bouton redevient « Annuler »', non.actif && non.n === 1 && non.texte === 'Annuler', JSON.stringify(non));
     await V.cliquer(p, G + ' #mrAnnuler');
     await pause(300);
@@ -355,12 +375,23 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     await pause(800);
     const oui = { onglet: await ongletActif(), n: await p.evaluate((s) => Ext.ComponentQuery.query(s)[0].getStore().getCount(), G) };
     ok('A9. 2e clic (Oui) : panier vidé, retour à l\'onglet SUGGESTIONS', oui.onglet === 'ongletSuggestions' && oui.n === 0, JSON.stringify(oui));
+    ok('Annuler (Oui) : la ligne non validée de P3 est retirée, la MAJ (2 produits validés) est fermée « VALIDEE »',
+      q(`SELECT CONCAT(m.statut, '|', COUNT(l.id), '|', SUM(l.statut = 'VALIDEE')) FROM maj_rapide_reserve m JOIN maj_rapide_reserve_ligne l ON l.maj_id = m.id WHERE m.id = ${majId}`) === 'VALIDEE|2|2',
+      q(`SELECT CONCAT(m.statut, '|', COUNT(l.id), '|', SUM(l.statut = 'VALIDEE')) FROM maj_rapide_reserve m LEFT JOIN maj_rapide_reserve_ligne l ON l.maj_id = m.id WHERE m.id = ${majId}`));
     await p.click('#' + await tabId('ongletMajRapide'));
     await pause(600);
-    ok('A2. Retour sur l\'onglet : le curseur est de nouveau dans la recherche du produit', await focus() === 'mrProduit', await focus());
+    const surListe = await p.evaluate(() => { const o = Ext.getCmp('reservemanagerID').down('#ongletMajRapide'); return o.getLayout().getActiveItem().itemId; });
+    ok('Retour sur l\'onglet après « Annuler » : la liste des MAJ s\'affiche', surListe === 'mlListe', surListe);
+    await V.cliquer(p, '#reservemanagerID #ongletMajRapide #mlNouvelle');
+    await p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier'); return g && g.majId && g.isVisible(true); }, null, { timeout: 30000 });
+    await pause(400);
+    const majVide = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').majId);
+    ok('A2. Nouvelle MAJ : le curseur est de nouveau dans la recherche du produit', await focus() === 'mrProduit', await focus());
     await V.cliquer(p, G + ' #mrAnnuler');
     await pause(800);
     ok('A9. Panier vide : « Annuler » ramène directement aux SUGGESTIONS', await ongletActif() === 'ongletSuggestions', await ongletActif());
+    await pause(500);
+    ok('A9. MAJ vide abandonnée : supprimée de la base (aucune MAJ vide laissée)', q(`SELECT COUNT(*) FROM maj_rapide_reserve WHERE id = ${Number(majVide) || 0}`) === '0', majVide);
     ok('Bilan après Annuler : rien d\'écrit en base (stocks et mouvements inchangés)', JSON.stringify(stocks()) === JSON.stringify(apres) && mouvements().length === 2);
 
     /* ---- B. historique : filtre « MAJ RAPIDES » ---- */
@@ -403,6 +434,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
     ok('Parcours sans exception', false, e.stack);
   } finally {
     await b.close().catch(() => {});
+    retirerMaj();
     retirer();
     droitBrut.reprendre();
     droitBrut.remettre();

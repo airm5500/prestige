@@ -66,6 +66,15 @@ function retirer() {
     + ` DELETE FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN (${IDS}); DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${IDS});`
     + ` DELETE FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS});`);
 }
+/* demande du 11/12 : MAJ enregistrees du jeu d'essai (lignes sur ses produits, ou MAJ vides de l'utilisateur d'essai
+   creees pendant le test) */
+const tableMaj = () => q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'maj_rapide_reserve'") === '1';
+const MAJ_DEPART = tableMaj() ? Number(q('SELECT IFNULL(MAX(id), 0) FROM maj_rapide_reserve')) : 0;
+function retirerMaj() {
+  if (!tableMaj()) { return; }
+  exec(`DELETE FROM maj_rapide_reserve WHERE id IN (SELECT maj_id FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_ID IN (${IDS}));`
+    + ` DELETE FROM maj_rapide_reserve WHERE id > ${MAJ_DEPART} AND lg_USER_ID = '${USER}' AND id NOT IN (SELECT maj_id FROM maj_rapide_reserve_ligne);`);
+}
 const lignesQ = (sql) => q(sql).split('\n').filter(Boolean).map((l) => l.replace(/\r/g, '').split('\t'));
 /* stocks : id -> rayon dispo|rayon|type rayon|reserve|compteur de ventes */
 const stocks = () => Object.fromEntries(lignesQ(`SELECT f.lg_FAMILLE_ID, CONCAT_WS('|', s.int_NUMBER_AVAILABLE, s.int_NUMBER,`
@@ -80,6 +89,7 @@ const mouvements = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, str_TYPE,
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
+  retirerMaj();
   retirer();
   droitBrut.remettre();
   droitBrut.reprendre();
@@ -110,7 +120,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   const { b, p, api, erreurs } = sess;
   await p.setViewportSize({ width: 1280, height: 600 });
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'reserve-maj-rapide-'));
-  const G = '#reservemanagerID #ongletMajRapide';
+  const G = '#reservemanagerID #ongletMajRapide #mrPanier';
   const ouvrirGestion = async (pg) => {
     await pg.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore().getRootNode().findChild('id', 'reservemanager', true); }, null, { timeout: 60000 });
     const menu = await pg.evaluate(() => { const r = Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().findChild('id', 'reservemanager', true); return [r.parentNode.get('text'), r.get('text')]; });
@@ -118,10 +128,10 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     await pg.waitForFunction(() => Ext.getCmp('reservemanagerID'), null, { timeout: 30000 });
     await pause(1500);
   };
-  const panier = () => p.evaluate(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide');
+  const panier = () => p.evaluate(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier');
     return g.getStore().getRange().map((r) => { const tr = g.getView().getNode(r); return { id: r.get('id'), d: r.data, cellules: tr ? Array.from(tr.querySelectorAll('td')).map((td) => td.innerText.trim()) : [] }; }); });
   const ligne = async (k) => (await panier()).find((l) => l.id === ID(k));
-  const vue = () => p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide').getView().getEl().id);
+  const vue = () => p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier').getView().getEl().id);
   const ajouter = async (k) => {
     await V.cliquer(p, G + ' #mrProduit');
     await p.keyboard.press('Control+A');
@@ -148,7 +158,9 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     ok('Onglet « MAJ RAPIDES » présent avec le droit', !!onglet);
     if (!onglet) { throw new Error('onglet MAJ RAPIDES absent'); }
     await p.click('#' + onglet);
-    await p.waitForFunction(() => Ext.getCmp('reservemanagerID').down('#ongletMajRapide').motifsCharges, null, { timeout: 30000 });
+    /* demande du 11/12 : l'onglet s'ouvre sur la liste des MAJ ; « Nouvelle MAJ » ouvre la saisie */
+    await V.cliquer(p, '#reservemanagerID #ongletMajRapide #mlNouvelle');
+    await p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier'); return g && g.majId && g.motifsCharges && g.isVisible(true); }, null, { timeout: 30000 });
 
     /* ---- 1. ajout au panier, valeurs actuelles = base ---- */
     for (const k of [1, 2, 3]) { await ajouter(k); }
@@ -299,6 +311,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     ok('Parcours sans exception', false, e.stack);
   } finally {
     await b.close().catch(() => {});
+    retirerMaj();
     retirer();
     droitBrut.remettre();
     droitBrut.reprendre();
