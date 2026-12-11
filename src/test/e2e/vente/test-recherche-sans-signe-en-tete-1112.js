@@ -63,7 +63,7 @@ const ECRANS = [
     champs: [{ nom: 'produit', sel: 'pososmanager #produit', url: /\/vente\/search/ }] },
   { nom: 'Contre-indications', menu: ['SERVICE CLIENT', 'Contre-indications'],
     champs: [{ nom: 'filtre', sel: 'contreindications #ciFiltre' },
-      { nom: 'DCI d\'une règle', sel: 'contreindications #ciDci', url: /\/common\/dcis/, avant: (p) => choisir(p, 'contreindications combo[name=typeCible]', 1) },
+      { nom: 'DCI d\'une règle', sel: 'contreindications #ciDci', url: /\/common\/dcis/, peutEtreVide: true, avant: (p) => choisir(p, 'contreindications combo[name=typeCible]', 1) },
       { nom: 'article d\'une règle', sel: 'contreindications #ciArticle', url: /\/produit-search\/produits/, avant: (p) => choisir(p, 'contreindications combo[name=typeCible]', 2) }] },
   { nom: 'Interactions', menu: ['SERVICE CLIENT', 'Interactions'], champs: [{ nom: 'filtre', sel: 'interactionsmedicaments #itFiltre', url: /\/interactions\/couples/, param: 'texte', filtre: true }] },
   { nom: 'Produits ratés', menu: ['SERVICE CLIENT', 'Registre des produits ratés'],
