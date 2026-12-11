@@ -245,7 +245,9 @@ public class ReserveRessource {
                         /* demande 60 : voir et ouvrir les suggestions de reserve (onglet SUGGESTIONS, mobile) */
                         .put("voirSuggestions", privilegesEnBase.voitSuggestionsReserve(servletRequest))
                         /* plan du 21/11, point 13 : onglet LISTE RESERVE */
-                        .put("voirListe", voitListe()).toString())
+                        .put("voirListe", voitListe())
+                        /* plan du 08/12, point 4 : onglet MAJ RAPIDES */
+                        .put("majRapide", Droits.a(servletRequest, P_MAJ_RAPIDE)).toString())
                 .build();
     }
 
@@ -411,6 +413,64 @@ public class ReserveRessource {
         JSONObject json = reserveService.mouvements(familleId, dtStart, dtEnd, start, limit > 0 ? limit : 200);
         return Response.ok().entity(json.toString()).build();
     }
+    /* ------------------------------------------------------------------ onglet MAJ RAPIDES (plan du 08/12, point 4) */
+
+    public static final String P_MAJ_RAPIDE = "P_RESERVE_MAJ_RAPIDE";
+    public static final String LIBELLE_MAJ_RAPIDE = "MAJ rapides de la réserve";
+
+    /** Motifs actifs (parametrables en base), dans l'ordre d'affichage. */
+    @GET
+    @Path("maj-rapide/motifs")
+    public Response motifsMajRapide() {
+        Response refus = Droits.refus(servletRequest, LIBELLE_MAJ_RAPIDE, P_MAJ_RAPIDE);
+        if (refus != null) {
+            return refus;
+        }
+        return Response.ok()
+                .entity(new JSONObject().put("success", true).put("data", reserveService.motifsMajRapide()).toString())
+                .build();
+    }
+
+    /** Produits suivis en reserve, avec le rayon et la reserve actuels (ajout au panier). */
+    @GET
+    @Path("maj-rapide/produits")
+    public Response produitsMajRapide(@QueryParam("query") String query, @QueryParam("limit") Integer limit) {
+        Response refus = Droits.refus(servletRequest, LIBELLE_MAJ_RAPIDE, P_MAJ_RAPIDE);
+        if (refus != null) {
+            return refus;
+        }
+        TUser user = currentUser();
+        if (user == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        return Response.ok()
+                .entity(reserveService.produitsMajRapide(user, query, limit == null ? 15 : limit).toString()).build();
+    }
+
+    /** Valide le panier : produit par produit, refus ligne par ligne. */
+    @POST
+    @Path("maj-rapide")
+    public Response majRapide(String body) throws JSONException {
+        Response refus = Droits.refus(servletRequest, LIBELLE_MAJ_RAPIDE, P_MAJ_RAPIDE);
+        if (refus != null) {
+            return refus;
+        }
+        TUser user = currentUser();
+        if (user == null) {
+            return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        JSONArray arr = new JSONObject(body == null || body.trim().isEmpty() ? "{}" : body).optJSONArray("lignes");
+        List<JSONObject> lignes = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                // Contre-verification Codex, point 4 : une entree mal formee est refusee seule, le reste est traite.
+                JSONObject l = arr.optJSONObject(i);
+                lignes.add(l == null ? new JSONObject() : l);
+            }
+        }
+        return Response.ok().entity(reserveService.majRapideLot(user, lignes).toString()).build();
+    }
+
     /* ------------------------------------------------------------------ onglet LISTE RESERVE (15/11) */
 
     /** Plan du 21/11, point 13 (question 9) : voir et utiliser l'onglet LISTE RESERVE. */

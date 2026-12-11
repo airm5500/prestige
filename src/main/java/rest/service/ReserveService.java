@@ -177,6 +177,18 @@ public interface ReserveService {
      */
     JSONObject rechercheProduitsReserve(TUser user, String query, int start, int limit);
 
+    /** Plan du 08/12, point 4 : motifs actifs des MAJ rapides. */
+    org.json.JSONArray motifsMajRapide();
+
+    /** Plan du 08/12, point 4 : produits suivis en reserve, avec rayon et reserve actuels. */
+    JSONObject produitsMajRapide(TUser user, String query, int limit);
+
+    /** Plan du 08/12, point 4 : une ligne du panier, dans sa propre transaction. */
+    JSONObject majRapide(TUser user, JSONObject ligne);
+
+    /** Plan du 08/12, point 4 : le panier, produit par produit, refus ligne par ligne. */
+    JSONObject majRapideLot(TUser user, java.util.List<JSONObject> lignes);
+
     /** Utilisateurs ayant effectue au moins un mouvement, pour alimenter le filtre correspondant. */
     JSONArray utilisateursMouvements(TUser user);
 
