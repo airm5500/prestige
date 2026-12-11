@@ -180,3 +180,31 @@ Le gain est modeste, environ 5 à 8 % sur les grosses ventes. Le levier principa
   serveurs des pharmacies.
 - **Base d'essai au nom fixe supprimée sans contrôle** : le test s'arrête maintenant si elle existe déjà, et ne
   supprime que celle qu'il a créée.
+
+## Suite du 11/12 (retours de l'utilisateur, point D)
+
+**Mesure** : même script (`src/test/e2e/perf/mesure-annulation-vente-0912.js`), avec en plus les pages lues sur le
+disque par MariaDB pendant chaque annulation (`Innodb_buffer_pool_reads`) et les pages demandées
+(`Innodb_buffer_pool_read_requests`).
+- Lieu : domain8, base `laborex_audit` (copie locale), trois passes de suite.
+- Contexte : d'autres tests tournaient en même temps sur d'autres domaines. Les temps sont donc indicatifs, et les
+  compteurs, communs à tout MariaDB, ne donnent qu'un ordre de grandeur.
+
+| Annulation | Passe 1 | Passe 2 | Passe 3 | Pages lues sur disque (passes 1 → 3) |
+|---|---|---|---|---|
+| 1 ligne | 444 ms | 480 ms | 384 ms | 1 017 → 92 |
+| 5 lignes | 597 ms | 527 ms | 634 ms | 2 541 → 140 |
+| 15 lignes | 1 035 ms | 858 ms | 826 ms | 5 168 → 203 |
+| 40 lignes | 1 719 ms | 1 729 ms | 1 411 ms | 16 251 → 403 |
+
+**Lecture** :
+- À froid (passe 1), les lectures sur disque suivent le nombre de lignes. C'est la piste 1 (mémoire tampon).
+- À chaud (passe 3), les lectures sur disque tombent presque à rien. Pourtant, l'annulation de 40 lignes prend
+  encore 1,4 s. Le temps se décompose en deux parts :
+  - une part fixe d'environ 400 ms par annulation ;
+  - environ 25 ms par ligne (mouvements de stock, lignes copiées, index).
+- Les 1,05 s vus par l'utilisateur correspondent à une vente d'environ 15 à 25 lignes, ou à une annulation à froid.
+
+**Décision** : aucune correction. Aucun test de délai n'échoue sur un plafond convenu. La part fixe et le coût par
+ligne demandent un profil d'exécution (jstack, `MESURE_PROFIL=1`) sur un poste au repos, sous le verrou global, avant
+de toucher au code.
