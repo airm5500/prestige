@@ -230,6 +230,11 @@ function groupesEssai(type, jours, seuil) {
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     await p.waitForFunction(() => window.testextjs && testextjs.view.tableaubord && Ext.ComponentQuery.query('tableaubord').length, null, { timeout: 90000 });
     await p.locator('[data-evt="retours"]').filter({ visible: true }).first().waitFor({ timeout: 120000 });
+    /* les compteurs sont gardes 60 s par le serveur : un test joue juste avant (sans les donnees semees ici) a pu les
+       mettre en cache ; « Actualiser » les relit, comme le ferait l'utilisateur */
+    await Promise.all([p.waitForResponse((r) => /tableau-bord\/alertes\?/.test(r.url()) && new URL(r.url()).searchParams.get('frais') === '1', { timeout: 60000 }),
+      p.locator('[data-tb="actualiser"]').first().click()]);
+    await p.waitForTimeout(700);
     const avantConsultation = comptes();
 
     const ligneCarte = async (type) => {

@@ -195,8 +195,73 @@ public class AnalyseMargesService {
      */
     public JSONObject topMarges(LocalDate debut, LocalDate fin, String emplacement, int limite) {
         List<Object[]> l = parProduit(debut, fin, emplacement);
+        JSONArray data = produits(l, limite <= 0 ? PRODUITS_MAX : limite);
+        ajouterStock(data, emplacement);
         return new JSONObject().put("success", true).put("debut", debut.toString()).put("fin", fin.toString())
-                .put("nombreProduits", l.size()).put("data", produits(l, limite <= 0 ? PRODUITS_MAX : limite));
+                .put("nombreProduits", l.size()).put("data", data);
+    }
+
+    /**
+     * Plan du 08/12, point 8 : stock restant (rayon + reserve de l'emplacement), VMJ et couverture de chaque produit,
+     * memes regles que la commande (OrderServiceImpl : VMJ = prevu du mois / 30, couverture = stock / VMJ en jours, -1
+     * si rien ne se vend, absente sans prevision). Une requete pour toute la liste.
+     */
+    void ajouterStock(JSONArray data, String emplacement) {
+        if (data.length() == 0) {
+            return;
+        }
+        StringBuilder in = new StringBuilder();
+        for (int i = 0; i < data.length(); i++) {
+            in.append(i == 0 ? "?" : ",?").append(i + 2);
+        }
+        javax.persistence.Query q = em.createNativeQuery(
+                "SELECT f.lg_FAMILLE_ID," + " (SELECT COALESCE(SUM(s.int_NUMBER_AVAILABLE), 0) FROM t_famille_stock s"
+                        + "   WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = ?1),"
+                        + " (SELECT t.int_NUMBER FROM t_type_stock_famille t WHERE t.lg_TYPE_STOCK_ID = '2'"
+                        + "   AND t.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND t.lg_EMPLACEMENT_ID = ?1 LIMIT 1),"
+                        + " (SELECT p.prevu_mois FROM t_prevision_produit p WHERE p.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+                        + "   AND p.lg_EMPLACEMENT_ID = ?1 LIMIT 1)" + " FROM t_famille f WHERE f.lg_FAMILLE_ID IN ("
+                        + in + ")")
+                .setParameter(1, emplacement);
+        for (int i = 0; i < data.length(); i++) {
+            q.setParameter(i + 2, data.getJSONObject(i).getString("id"));
+        }
+        java.util.Map<String, Object[]> parId = new java.util.HashMap<>();
+        for (Object r : q.getResultList()) {
+            Object[] l = (Object[]) r;
+            parId.put(String.valueOf(l[0]), l);
+        }
+        for (int i = 0; i < data.length(); i++) {
+            JSONObject p = data.getJSONObject(i);
+            Object[] l = parId.get(p.getString("id"));
+            indicateursStock(p, l == null ? 0 : n(l[1]), l == null ? 0 : n(l[2]),
+                    l == null || l[3] == null ? null : ((Number) l[3]).doubleValue());
+        }
+    }
+
+    /**
+     * Regle pure (testee) : stock total = rayon + reserve, comme l'Espace Produit (un rayon negatif reste visible) ;
+     * VMJ a deux decimales ; couverture en jours, regle de la commande (-1 sans vente, null sans prevision).
+     */
+    static JSONObject indicateursStock(JSONObject p, long rayon, long reserve, Double prevuMois) {
+        Double vmj = prevuMois == null ? null : prevuMois / 30.0;
+        Integer couv = OrderServiceImpl.couvertureReappro((int) rayon, (int) reserve, vmj);
+        return p.put("stock", rayon + reserve)
+                .put("vmj", vmj == null ? JSONObject.NULL : OrderServiceImpl.vmjAffichee(vmj))
+                .put("couverture", couv == null ? JSONObject.NULL : couv);
+    }
+
+    /**
+     * Plan du 08/12, point 8 : periode du top des marges. « mois » : du 1er au jour ; « 2mois » / « 3mois » : les 2 ou
+     * 3 derniers mois fermes (le mois du jour exclu). Regle pure (testee).
+     */
+    public static LocalDate[] periodeTopMarges(LocalDate jour, String periode) {
+        int n = "2mois".equals(periode) ? 2 : "3mois".equals(periode) ? 3 : 0;
+        if (n == 0) {
+            return new LocalDate[] { jour.withDayOfMonth(1), jour };
+        }
+        YearMonth dernier = YearMonth.from(jour).minusMonths(1);
+        return new LocalDate[] { dernier.minusMonths(n - 1L).atDay(1), dernier.atEndOfMonth() };
     }
 
     /**

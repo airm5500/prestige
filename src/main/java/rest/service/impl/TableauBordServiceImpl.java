@@ -116,6 +116,76 @@ public class TableauBordServiceImpl implements TableauBordService {
         return new long[] { count > 0 ? n(at(r, 0)) - n(at(r, 1)) : 0, count };
     }
 
+    /**
+     * Plan du 08/12, point 8 : carte « CA par semaine ». CA net de chaque jour (memes ventes et meme calcul que la
+     * tuile « CA net du jour ») de la semaine commencant a « lundi » et de la semaine d'avant, en une requete.
+     */
+    @Override
+    public JSONObject caSemaine(LocalDate lundi, LocalDate aujourdhui) {
+        JSONObject o = new JSONObject().put("lundi", lundi.toString()).put("aujourdhui", aujourdhui.toString());
+        try {
+            LocalDate debut = lundi.minusDays(7);
+            long[][] parJour = new long[14][2];
+            for (Object[] r : lignes(
+                    "SELECT DATE(p.dt_UPDATED), COALESCE(SUM(p.int_PRICE), 0) - COALESCE(SUM(p.int_PRICE_REMISE), 0),"
+                            + " COUNT(*) FROM t_preenregistrement p WHERE" + VENTE_OK
+                            + " AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED < ?2 GROUP BY DATE(p.dt_UPDATED)",
+                    ts(debut), ts(lundi.plusDays(7)))) {
+                LocalDate d = r[0] instanceof java.sql.Date ? ((java.sql.Date) r[0]).toLocalDate()
+                        : LocalDate.parse(String.valueOf(r[0]).substring(0, 10));
+                int i = (int) java.time.temporal.ChronoUnit.DAYS.between(debut, d);
+                if (i >= 0 && i < 14) {
+                    parJour[i][0] = n(r[1]);
+                    parJour[i][1] = n(r[2]);
+                }
+            }
+            long[] cour = new long[7], prec = new long[7];
+            JSONArray jours = new JSONArray(), precedente = new JSONArray();
+            for (int i = 0; i < 7; i++) {
+                prec[i] = parJour[i][0];
+                cour[i] = parJour[i + 7][0];
+                precedente.put(new JSONObject().put("date", debut.plusDays(i).toString()).put("ca", prec[i])
+                        .put("clients", parJour[i][1]));
+                jours.put(new JSONObject().put("date", lundi.plusDays(i).toString()).put("ca", cour[i])
+                        .put("clients", parJour[i + 7][1]).put("futur", lundi.plusDays(i).isAfter(aujourdhui)));
+            }
+            int ecoules = joursEcoules(lundi, aujourdhui);
+            o.put("jours", jours).put("precedente", precedente).put("success", true);
+            JSONObject t = comparerSemaines(cour, prec, ecoules);
+            for (String k : JSONObject.getNames(t)) {
+                o.put(k, t.get(k));
+            }
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "tableau de bord : CA par semaine", e);
+            o.put("erreur", true).put("success", false);
+        }
+        return o;
+    }
+
+    /** Jours de la semaine deja commences au jour « aujourdhui » (0 a 7). Regle pure (testee). */
+    public static int joursEcoules(LocalDate lundi, LocalDate aujourdhui) {
+        long n = java.time.temporal.ChronoUnit.DAYS.between(lundi, aujourdhui) + 1;
+        return (int) Math.max(0, Math.min(7, n));
+    }
+
+    /**
+     * Regle pure (testee) : CA de la semaine (jours ecoules), de la semaine d'avant sur les memes jours (« a date ») et
+     * complete ; evolution en % a une decimale, a jours egaux (null si la semaine d'avant a date est nulle).
+     */
+    public static JSONObject comparerSemaines(long[] cour, long[] prec, int ecoules) {
+        long semaine = 0, aDate = 0, complete = 0;
+        for (int i = 0; i < 7; i++) {
+            if (i < ecoules) {
+                semaine += cour[i];
+                aDate += prec[i];
+            }
+            complete += prec[i];
+        }
+        return new JSONObject().put("semaine", semaine).put("precedenteADate", aDate)
+                .put("precedenteComplete", complete).put("joursEcoules", ecoules)
+                .put("evolution", aDate == 0 ? JSONObject.NULL : Math.round((semaine - aDate) * 1000.0 / aDate) / 10.0);
+    }
+
     @Override
     public JSONObject tuiles(LocalDate jour, boolean achatsDateBl, int joursRupture, String emplacementId) {
         JSONObject o = new JSONObject();
