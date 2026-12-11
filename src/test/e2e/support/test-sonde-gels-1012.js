@@ -290,6 +290,63 @@ function nettoyer() {
     JSON.stringify(lf.touches) + ' seq ' + lf.sequence);
   await ouvrirVente();
 
+  /* ---------- D. operations de la vente (11/12) : serveur ralenti depuis le navigateur, action par action ---------- */
+  const RETARD = { 'vente/add/': 0, 'vente/update/item/': 1200, 'vente/remove/': 1200, 'vente/cloturer/': 2300, '/attente': 1200 };
+  let lent = true;
+  await page.route(/\/api\/v1\/(vente\/(add|update\/item|remove|cloturer)\/|vente-saisie\/[^/]+\/attente)/, async (route) => {
+    const u = route.request().url(), k = Object.keys(RETARD).find((x) => u.indexOf(x) >= 0);
+    const ms = k === 'vente/add/' ? (lent ? 1300 : 0) : RETARD[k] || 0;
+    if (ms) { await new Promise((r) => setTimeout(r, ms)); }
+    /* validation : refusee apres le retard (la vente n'est jamais cloturee : ni stock ni caisse touches) */
+    if (k === 'vente/cloturer/') { return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: false, msg: 'Refus du test de la sonde' }) }); }
+    return route.continue();
+  });
+  const opAvant = await page.evaluate(() => PrestigeSondeGels.cumul());
+  await ajouter(PRODUIT, 2);           // ajout lent (1,3 s au serveur)
+  lent = false;
+  const PRODUIT2 = q("SELECT f.int_CIP FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' AND s.int_NUMBER_AVAILABLE > 20 AND f.int_PRICE BETWEEN 300 AND 3000 AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 AND f.int_CIP <> '" + PRODUIT + "' AND (SELECT COUNT(*) FROM t_famille g WHERE g.int_CIP = f.int_CIP) = 1 ORDER BY f.lg_FAMILLE_ID LIMIT 1");
+  await ajouter(PRODUIT2, 1);          // ajout rapide
+  /* modification de la quantite dans la grille : clic sur la cellule, 4, Entree */
+  const cellule = await page.evaluate(() => {
+    const g = testextjs.app.getController('VenteCtr').getVnogrid(), c = g.columns.find((x) => x.dataIndex === 'intQUANTITY');
+    const d = g.getView().getCell(g.getStore().getAt(0), c); if (!d) { return null; } d.dom.setAttribute('data-e2e', 'qte'); return true;
+  });
+  if (cellule) { await page.click('[data-e2e=qte]'); await page.waitForTimeout(500); await page.keyboard.press('Control+A'); await page.keyboard.type('4'); await page.keyboard.press('Enter'); await page.waitForTimeout(2500); await fermerBoite(); }
+  /* suppression de la deuxieme ligne : icone de la ligne */
+  await page.evaluate(() => { const g = testextjs.app.getController('VenteCtr').getVnogrid(), n = g.getView().getNode(g.getStore().getCount() - 1), i = n && n.querySelector('.x-action-col-icon'); if (i) { i.setAttribute('data-e2e', 'suppr'); } });
+  await page.click('[data-e2e=suppr]'); await page.waitForTimeout(2500); await fermerBoite();
+  /* validation refusee par le serveur apres 2,3 s */
+  await page.click(await sel('doventemanager #contenu #montantRecu'));
+  await page.keyboard.press('Control+A'); await page.keyboard.type('9000'); await page.keyboard.press('Enter');
+  await page.waitForTimeout(1500); await fermerBoite();
+  const bTerminer = await page.evaluate(() => { const b = testextjs.app.getController('VenteCtr').getVnobtnCloture(); return b && b.el ? '#' + b.el.dom.id : null; });
+  if (bTerminer) { await page.click(bTerminer); await page.waitForTimeout(4000); await fermerBoite(); await fermerBoite(); }
+  /* mise en attente */
+  await page.click(await sel('doventemanager #contenu [xtype=toolbar] #btnStandBy')).catch(() => {});
+  await page.waitForTimeout(3000); await fermerBoite();
+  const opApres = await page.evaluate(() => PrestigeSondeGels.cumul());
+  const envoyeD = await page.evaluate(() => PrestigeSondeGels.envoyer());
+  await page.waitForTimeout(1500);
+  await page.unroute(/\/api\/v1\/(vente\/(add|update\/item|remove|cloturer)\/|vente-saisie\/[^/]+\/attente)/);
+  const ltD = lignesDuTest(), lD = ltD[ltD.length - 1] || {};
+  const ops = (envoyeD && envoyeD.operations) || {}, opsL = (envoyeD && envoyeD.operationsLentes) || [];
+  console.log('   operations : ' + JSON.stringify(ops) + ' ; lentes : ' + JSON.stringify(opsL.map((o) => o.action + ' ' + o.totalMs + '/' + o.serveurMs)));
+  const lentesDe = (a) => opsL.filter((o) => o.action === a);
+  ok('D. ajout : deux ajouts comptes, un seul lent (>= 1 s, part serveur >= 1,3 s)', ops.ajout && ops.ajout.n >= 2 && lentesDe('ajout').length === 1 && lentesDe('ajout')[0].serveurMs >= 1250, JSON.stringify(ops.ajout));
+  ok('D. modification de quantite lente', lentesDe('modification').length >= 1 && lentesDe('modification')[0].totalMs >= 1200, JSON.stringify(ops.modification));
+  ok('D. suppression lente', lentesDe('suppression').length === 1 && lentesDe('suppression')[0].totalMs >= 1200, JSON.stringify(ops.suppression));
+  ok('D. validation lente (seuil 2 s)', lentesDe('validation').length === 1 && lentesDe('validation')[0].totalMs >= 2300, JSON.stringify(ops.validation));
+  ok('D. mise en attente lente', lentesDe('attente').length === 1 && lentesDe('attente')[0].totalMs >= 1200, JSON.stringify(ops.attente));
+  ok('D. chaque operation lente : total = serveur + navigateur, ecran de vente', opsL.length > 0 && opsL.every((o) => o.totalMs === o.serveurMs + o.navigateurMs && o.ecran === 'doventemanager'), '');
+  ok('D. caisse : compteurs = somme des operations envoyees', opApres.operationsLentes - opAvant.operationsLentes === opsL.length
+    && opApres.operations - opAvant.operations === Object.keys(ops).reduce((t, k) => t + ops[k].n, 0), JSON.stringify(opApres));
+  ok('D. rapprochement : la ligne du serveur = le resume envoye (operations et operations lentes une a une)', lD.sequence === envoyeD.sequence
+    && JSON.stringify(Object.keys(ops).sort().map((k) => [k, ops[k].n, ops[k].lentes, ops[k].pireMs])) === JSON.stringify(Object.keys(lD.operations || {}).sort().map((k) => [k, lD.operations[k].n, lD.operations[k].lentes, lD.operations[k].pireMs]))
+    && JSON.stringify(opsL.map((o) => [o.heure, o.action, o.totalMs, o.serveurMs, o.statut])) === JSON.stringify((lD.operationsLentes || []).map((o) => [o.heure, o.action, o.totalMs, o.serveurMs, o.statut])),
+    JSON.stringify(lD.operationsLentes).slice(0, 300));
+  ok('D. rien de la vente au serveur : ni CIP, ni quantite, ni montant', [PRODUIT, PRODUIT2, '9000'].every((x) => JSON.stringify(lD).indexOf(x) < 0), '');
+  await ouvrirVente();
+
   /* ---------- C. retour a 0 ---------- */
   q("UPDATE t_parameters SET str_VALUE = '0' WHERE str_KEY = '" + PARAM + "'");
   const nLignes = lignes().length;
@@ -314,7 +371,7 @@ function nettoyer() {
   ok('bilan : aucune autre vente du compte d essai pendant le test', autres === '0', autres);
   const nLt = lignesDuTest().length;
   const { n, l, err } = nettoyer();
-  ok('bilan : la vente du test retiree, et elle seule', n === 1 && ventesDuTest() === '' && !err.length, n + ' ; ' + err.join(' | '));
+  ok('bilan : les ventes du test retirees, et elles seules', n === IDS.size && n >= 2 && ventesDuTest() === '' && !err.length, n + ' ; ' + err.join(' | '));
   ok('bilan : lignes du test retirees du fichier, et elles seules', l === nLt && lignes().length === LIGNES_AVANT, l + ' / ' + nLt);
   ok('bilan : stock identique', stockDe() === STOCK_AVANT, STOCK_AVANT + ' / ' + stockDe());
   ok('bilan : parametre remis a ' + PARAM_AVANT, q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = '" + PARAM + "'") === PARAM_AVANT);

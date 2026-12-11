@@ -210,4 +210,55 @@ class SondeGelsJournalTest {
         assertEquals("", SondeGelsJournal.adresse("DUPONT"));
         assertEquals("", SondeGelsJournal.adresse(null));
     }
+
+    /* Demande du 11/12 : operations de la vente (ajout, suppression, modification, net, attente, validation) */
+    @Test
+    void operationsGardeesParActionConnueSeulement() {
+        Random r = new Random(1112L);
+        String[] actions = { "ajout", "suppression", "modification", "net", "attente", "validation" };
+        for (int i = 0; i < 3000; i++) {
+            JSONObject ops = new JSONObject();
+            JSONArray lentes = new JSONArray();
+            long somme = 0;
+            for (String a : actions) {
+                if (r.nextBoolean()) {
+                    int n = 1 + r.nextInt(20), l = r.nextInt(n + 1);
+                    ops.put(a, new JSONObject().put("n", n).put("lentes", l).put("totalMs", n * 300L).put("pireMs",
+                            900 + r.nextInt(4000)));
+                    for (int k = 0; k < l; k++) {
+                        int total = 1000 + r.nextInt(5000), serveur = r.nextInt(total + 1);
+                        lentes.put(new JSONObject().put("heure", "10:11:12").put("action", a).put("totalMs", total)
+                                .put("serveurMs", serveur).put("navigateurMs", total - serveur).put("statut", 200)
+                                .put("ecran", "doventemanager").put("produit", "DUPONT Marie"));
+                    }
+                    somme += l;
+                }
+            }
+            ops.put("DUPONT Marie", new JSONObject().put("n", 3));
+            lentes.put(new JSONObject().put("action", "KOUASSI").put("totalMs", 5000));
+            JSONObject l = SondeGelsJournal.nettoyer(
+                    new JSONObject().put("operations", ops).put("operationsLentes", lentes), "d", "p", "u", "n");
+            JSONObject o = l.getJSONObject("operations");
+            assertFalse(o.has("DUPONT Marie"));
+            for (String a : actions) {
+                assertEquals(ops.has(a), o.has(a));
+                if (o.has(a)) {
+                    assertEquals(ops.getJSONObject(a).getLong("n"), o.getJSONObject(a).getLong("n"));
+                    assertEquals(ops.getJSONObject(a).getLong("lentes"), o.getJSONObject(a).getLong("lentes"));
+                    assertEquals(ops.getJSONObject(a).getLong("pireMs"), o.getJSONObject(a).getLong("pireMs"));
+                }
+            }
+            JSONArray ol = l.getJSONArray("operationsLentes");
+            assertEquals(Math.min(somme, SondeGelsJournal.MAX_OPERATIONS_LENTES), ol.length(),
+                    "action inconnue ecartee");
+            for (int k = 0; k < ol.length(); k++) {
+                JSONObject x = ol.getJSONObject(k);
+                assertEquals(x.getLong("totalMs"), x.getLong("serveurMs") + x.getLong("navigateurMs"),
+                        "total = serveur + navigateur");
+                assertTrue(x.getLong("serveurMs") >= 0 && x.getLong("navigateurMs") >= 0);
+            }
+            assertFalse(l.toString().contains("DUPONT") || l.toString().contains("KOUASSI")
+                    || l.toString().contains("produit"));
+        }
+    }
 }

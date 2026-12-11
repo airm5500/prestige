@@ -43,14 +43,38 @@
 
     function installer() {
         var actif = true, sequence = 0, debutPeriode = Date.now(), nAppel = 0;
-        var touches, parEcran, lentes, gels;
-        var cumul = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, gels: 0, lentes: 0, envois: 0};
+        var touches, parEcran, lentes, gels, operations, operationsLentes;
+        var cumul = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, gels: 0, lentes: 0, envois: 0, operations: 0, operationsLentes: 0};
+        /*
+         * OPERATIONS DE LA VENTE (demande du 11/12) : du geste (Entree ou clic) a l'ecran a jour, pour chaque appel qui
+         * porte une action de la vente ; part du serveur (l'appel) et part du navigateur (avant l'envoi et apres la
+         * reponse, jusqu'a l'image suivante). Lente au-dela de 1 s, 2 s pour la validation.
+         */
+        var ACTIONS = [
+            {nom: 'validation', re: /\/vente\/cloturer\//, seuil: 2000},
+            {nom: 'ajout', re: /\/vente\/add\/(vno|item|assurance)\b/, seuil: 1000},
+            {nom: 'suppression', re: /\/vente\/remove\//, seuil: 1000},
+            {nom: 'modification', re: /\/vente\/update\/item\//, seuil: 1000},
+            {nom: 'net', re: /\/vente\/net\//, seuil: 1000},
+            {nom: 'attente', re: /\/vente-saisie\/[^/?]+\/attente\b/, seuil: 1000}
+        ];
+        var actionDe = function (u) {
+            for (var i = 0; i < ACTIONS.length; i++) {
+                if (ACTIONS[i].re.test(u)) {
+                    return ACTIONS[i];
+                }
+            }
+            return null;
+        };
+        var dernierGeste = -1e9;
         var appels = [], enCours = {}, local = [], localModifie = false;
         function remettre() {
             touches = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, pireMs: 0};
             parEcran = {};
             lentes = [];
             gels = [];
+            operations = {};
+            operationsLentes = [];
         }
         remettre();
         try {
@@ -133,17 +157,30 @@
 
         /* appels au serveur : chemin seulement, pour situer un gel */
         XMLHttpRequest.prototype.open = function (m, u) {
-            this.__sondeGels = {m: String(m || '').toUpperCase(), u: chemin(u)};
+            /* l'adresse brute ne sert qu'a reconnaitre l'action ; seul le chemin reduit est garde */
+            var a = actionDe(String(u || '').split('?')[0]);
+            this.__sondeGels = {m: String(m || '').toUpperCase(), u: chemin(u), action: a};
             return ouvrir.apply(this, arguments);
         };
         XMLHttpRequest.prototype.send = function () {
             var x = this, s = x.__sondeGels, id = ++nAppel;
             if (s && s.u.indexOf('sonde-gels') < 0 && actif) {
                 s.debut = performance.now();
+                /* geste a l'origine : l'appui ou le clic des 1,5 s precedentes, sinon l'envoi lui-meme */
+                var geste = s.debut - dernierGeste <= 1500 ? dernierGeste : s.debut, ecranOp = s.action ? ecranOuvert() : '';
                 enCours[id] = s;
                 x.addEventListener('loadend', function () {
+                    var finServeur = performance.now();
                     delete enCours[id];
-                    garder(appels, {fin: performance.now(), ms: Math.round(performance.now() - s.debut), m: s.m, u: s.u, statut: x.status}, 40);
+                    garder(appels, {fin: finServeur, ms: Math.round(finServeur - s.debut), m: s.m, u: s.u, statut: x.status}, 40);
+                    if (s.action && actif) {
+                        /* ecran a jour : l'image qui suit le traitement de la reponse */
+                        requestAnimationFrame(function () {
+                            setTimeout(function () {
+                                noterOperation(s.action, geste, s.debut, finServeur, performance.now(), x.status, ecranOp);
+                            }, 0);
+                        });
+                    }
                 });
             }
             try {
@@ -154,10 +191,35 @@
             }
         };
 
+        function noterOperation(a, geste, envoi, finServeur, fin, statut, ecran) {
+            var total = Math.round(fin - geste), serveur = Math.round(finServeur - envoi);
+            if (!(total >= 0 && total < 600000)) {
+                return;
+            }
+            var o = operations[a.nom] = operations[a.nom] || {n: 0, lentes: 0, totalMs: 0, pireMs: 0};
+            o.n++;
+            o.totalMs += total;
+            o.pireMs = Math.max(o.pireMs, total);
+            cumul.operations++;
+            if (total >= a.seuil) {
+                o.lentes++;
+                cumul.operationsLentes++;
+                garder(operationsLentes, {heure: heure(), action: a.nom, totalMs: total, serveurMs: serveur,
+                    navigateurMs: Math.max(0, total - serveur), statut: statut, ecran: ecran}, 100);
+                majPastille();
+            }
+        }
+        document.addEventListener('mousedown', function (e) {
+            dernierGeste = e.timeStamp;
+        }, true);
+
         /* delai de chaque touche */
         document.addEventListener('keydown', function (e) {
             if (!actif) {
                 return;
+            }
+            if (e.key === 'Enter' || e.key === 'Delete' || e.key === 'F12') {
+                dernierGeste = e.timeStamp;
             }
             var appui = e.timeStamp, champ = idDe(document.activeElement), ecran = ecranOuvert(),
                     /* champ mot de passe : aucun caractere garde, meme sur le poste */
@@ -234,7 +296,7 @@
         pastille.appendChild(texte);
         pastille.appendChild(bouton);
         var majPastille = function () {
-            texte.textContent = 'gels ' + cumul.gels + ' · lentes ' + cumul.lentes;
+            texte.textContent = 'gels ' + cumul.gels + ' · lentes ' + cumul.lentes + (cumul.operationsLentes ? ' · op. ' + cumul.operationsLentes : '');
             pastille.style.background = cumul.gels || cumul.plus1000 ? '#a93226' : '#1e3a5f';
         };
         majPastille();
@@ -274,11 +336,11 @@
         /* envoi du resume : jamais bloquant (XMLHttpRequest asynchrone, ou sendBeacon a la fermeture) */
         function resume() {
             return {sequence: ++sequence, periodeMs: Date.now() - debutPeriode, ecran: ecranOuvert(), touches: touches,
-                parEcran: parEcran, lentes: lentes, gels: gels};
+                parEcran: parEcran, lentes: lentes, gels: gels, operations: operations, operationsLentes: operationsLentes};
         }
         function envoyerResume(fermeture) {
             sauverLocal();
-            if (!actif || (!touches.total && !gels.length)) {
+            if (!actif || (!touches.total && !gels.length && !Object.keys(operations).length)) {
                 return null;
             }
             var r = resume(), corps = JSON.stringify(r);

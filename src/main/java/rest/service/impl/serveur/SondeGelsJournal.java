@@ -31,6 +31,9 @@ public final class SondeGelsJournal {
     public static final int JOURS_GARDES = 30;
     static final int MAX_LENTES = 200, MAX_GELS = 50, MAX_APPELS = 20, MAX_ECRANS = 40;
     static final long MAX_MS = 600_000L;
+    static final int MAX_OPERATIONS_LENTES = 100;
+    static final java.util.List<String> ACTIONS = java.util.List.of("ajout", "suppression", "modification", "net",
+            "attente", "validation");
 
     private static final Pattern IDENTIFIANT = Pattern.compile("[A-Za-z0-9_.\\-]{1,80}");
     /*
@@ -196,6 +199,32 @@ public final class SondeGelsJournal {
                     .put("appelsEnCours", appels(g == null ? null : g.opt("appelsEnCours"), true)));
         }
         r.put("gels", gels);
+        /* operations de la vente (11/12) : actions connues seulement, nombres bornes */
+        JSONObject ops = new JSONObject(), or = recu == null ? null : recu.optJSONObject("operations");
+        for (String a : ACTIONS) {
+            JSONObject x = or == null ? null : or.optJSONObject(a);
+            if (x != null) {
+                ops.put(a,
+                        new JSONObject().put("n", Math.min(1_000_000L, Math.max(0, x.optLong("n"))))
+                                .put("lentes", Math.min(1_000_000L, Math.max(0, x.optLong("lentes"))))
+                                .put("totalMs", Math.min(MAX_MS * 1000, Math.max(0, x.optLong("totalMs"))))
+                                .put("pireMs", nombre(x, "pireMs")));
+            }
+        }
+        r.put("operations", ops);
+        JSONArray opl = new JSONArray(), olr = recu == null ? null : recu.optJSONArray("operationsLentes");
+        for (int i = 0; olr != null && i < olr.length() && opl.length() < MAX_OPERATIONS_LENTES; i++) {
+            Object x = olr.opt(i);
+            String a = x instanceof JSONObject ? ((JSONObject) x).optString("action", "") : "";
+            if (!ACTIONS.contains(a)) {
+                continue;
+            }
+            long total = nombre(x, "totalMs"), serveur = Math.min(total, nombre(x, "serveurMs"));
+            opl.put(new JSONObject().put("heure", heure(x)).put("action", a).put("totalMs", total)
+                    .put("serveurMs", serveur).put("navigateurMs", total - serveur)
+                    .put("statut", Math.min(999, nombre(x, "statut"))).put("ecran", identifiant(x, "ecran")));
+        }
+        r.put("operationsLentes", opl);
         return r;
     }
 
