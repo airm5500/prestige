@@ -1,0 +1,28 @@
+# RETOUR_CODEX_3.md
+
+Contre-vérification en lecture seule sur `PRES-/plan11122026-1f12f9`, au commit `bdc7cf3c9`. Le rapport est restitué ici pour respecter la lecture seule. La syntaxe du test passe (`node --check`). Le nettoyage des préfixes a été reproduit en mémoire avec le JavaScript du dépôt. Le scénario e2e n’a pas été rejoué, car il insère et supprime des données d’essai (`test-recherche-sans-signe-en-tete-1112.js:35–44,98–100,194–198`).
+
+## 1. Couverture des champs
+
+| Constat | Endroit | Gravité | Statut |
+|---|---|---|---|
+| Tous les champs explicitement listés sont marqués, y compris les trois variantes de `queryClientAssurance`. | `JournalSaisieVente.js:93`, `VenteVNO.js:192–193`, `DoDevis.js:277–278`, `vente/user/ClientGrid.js:202–203`, `vente/endepot/ClientGrid.js:199–200`, `DevisClientGrid.js:155–156`, `vente/user/OrdonnanceParcours.js:100–101,182–183`, `VenteCtr.js:9847–9848` | Aucune | Confirmé par lecture |
+| Le champ `queryClientLambda` des fenêtres de choix du client comptant échappe à la règle en vente, en vente en dépôt et en proforma. | `VenteCtr.js:4676,5299–5316`, `VenteEnDepotCtr.js:3291,3678–3692`, `DevisCtr.js:304–305,906,1031–1042` | Moyenne | Absence du marquage confirmée |
+| Les deux recherches du parcours ordonnance en vente en dépôt et le champ de sa fenêtre de choix du médecin échappent à la règle. Ces champs ont des gestionnaires de recherche propres. | `vente/endepot/OrdonnanceParcours.js:110,191`, `VenteEnDepotCtr.js:903–908,930–935,972,7976` | Moyenne | Absence du marquage confirmée |
+| Les fenêtres d’ayants droit sont ouvertes par les contrôleurs et affichent un champ `queryClientAyantDroit` sans protection. Aucun branchement de recherche sur cet identifiant n’a été trouvé dans le code applicatif relu. | `vente/user/AyantDroitGrid.js:147–152`, `vente/endepot/AyantDroitGrid.js:157–162`, `VenteCtr.js:11215–11221`, `VenteEnDepotCtr.js:8489` | Faible pour le marquage | Absence du marquage confirmée. Fonctionnement du filtre suspecté défaillant, à vérifier à l’écran. |
+
+## 2. Effets de bord
+
+| Constat | Endroit | Gravité | Statut |
+|---|---|---|---|
+| Le champ transforme `+225 0700000000` en `225 0700000000`. Les chiffres restent recherchables, mais une recherche en mode « commence par » peut perdre un résultat si le `+` est stocké en tête du téléphone. La normalisation des colonnes conserve le `+`, tandis que le motif numérique le retire. En mode « contient », les chiffres peuvent encore correspondre. Un code interne ou un matricule littéral qui commence par `+` perd également ce préfixe dans la requête. La recherche Client de la vente envoie le texte filtré et ne fournit pas de mode au serveur. | `correctifs-affichage.js:4074–4091`, `VenteCtr.js:6611–6624,6743–6762`, `ClientRessource.java:343–344`, `ClientServiceImpl.java:233–238,258–277,329–342`, `RechercheClient.java:17–27,34–46` | Moyenne | Suppression du `+` reproduite. Perte d’un résultat en vente suspectée, à vérifier avec une fiche fictive. |
+| `Motif` filtre le journal sur un texte contenu dans le motif ou la cause. Un fragment tel que `-motif` est accepté littéralement par le serveur, mais le champ le transforme en `motif`, ce qui peut élargir les résultats. Les motifs courants relevés sont des messages générés par le serveur. Aucun cas métier imposant une recherche commençant par `-` n’a été établi dans les sources relues. | `JournalSaisieVente.js:93–95,155`, `VenteSaisieRessource.java:307–310`, `VenteSaisieService.java:191–196`, `EtatsSaisieVente.java:188–214` | Faible | Transformation reproduite. Besoin métier suspecté. |
+
+## 3. Gestes utilisateur et contrôle réseau
+
+| Constat | Endroit | Gravité | Statut |
+|---|---|---|---|
+| Le test clique dans les champs couverts, les vide au clavier et frappe le préfixe. Le « collage » injecte le texte avec `p.fill`, ce qui exerce l’événement `input`. Un collage depuis le presse-papiers reste à vérifier. | `test-recherche-sans-signe-en-tete-1112.js:126–142,161–165` | Moyenne | Confirmé par lecture |
+| Le test ouvre le parcours ordonnance et la fenêtre de choix du médecin par appels directs au contrôleur. Il passe au volet Médecin avec `allerAuVolet(1)`, sans effectuer le choix du client. La frappe dans les trois champs est bien jouée. Les contrôles réseau ciblent les bonnes routes et le paramètre `query`, que les gestionnaires envoient après temporisation. | `test-recherche-sans-signe-en-tete-1112.js:60–67,138–145`, `VenteCtr.js:10051–10071,10123–10143,10203–10226` | Moyenne | Confirmé par lecture |
+| Le champ Client de la vente ne teste que la valeur affichée. Le scénario omet Entrée, qui déclenche la recherche. Dans le proforma, la recherche de `E2ESSIGNE` sert à préparer le test Produit. Elle n’exerce aucun préfixe interdit. Les trois champs `queryClientAssurance` sont absents des scénarios. | `test-recherche-sans-signe-en-tete-1112.js:47–50,68–75,138–145`, `VenteCtr.js:6611–6624` | Moyenne | Confirmé par lecture |
+| Pour le filtre Motif, la frappe suivie d’Entrée vérifie utilement le paramètre `motif` sur la route du journal. Pour Motif et les trois recherches du parcours ou de la fenêtre Médecin, le test vérifie l’URL après la frappe. Il ne contrôle ni le trafic après `p.fill`, ni les résultats rendus. Avec les signes seuls, `every(...)` réussit même si aucune requête ne part. Cela peut convenir à une recherche temporisée, mais ne prouve pas que le journal s’est rechargé après Entrée avec un filtre vide. | `test-recherche-sans-signe-en-tete-1112.js:62–67,86–87,138–156,161–178`, `JournalSaisieVente.js:32,93–95,155` | Moyenne | Confirmé par lecture |

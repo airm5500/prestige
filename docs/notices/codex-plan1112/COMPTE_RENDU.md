@@ -85,7 +85,7 @@ reprenait le focus pendant la frappe ; vide avant et vide après ne recharge plu
 
 | Exigence | Test (`vente/test-recherche-sans-signe-en-tete-1112.js`) | Résultat |
 |---|---|---|
-| Frappe « ␣-*+MOT » → « MOT », collage, signes seuls → vide, « MOT -1 » gardé | chaque champ, par le vrai chemin | ancien : défaut reproduit partout ; nouveau 120/120 |
+| Frappe « ␣-*+MOT » → « MOT », collage, signes seuls → vide, « MOT -1 » gardé | chaque champ, par le vrai chemin | ancien : défaut reproduit partout (136/167 après l'extension) ; nouveau 167/167 |
 | Aucune requête avec un signe en tête ; liste affichée = réponse du serveur pour « MOT » | listes déroulantes | inclus |
 | Ergonomie : chaque champ visible et cliquable à 1280 × 600 | idem | inclus |
 | Bilan : aucune vente, ligne, demande ni règle ; client et dépôt d'essai retirés | comptes avant / après | inclus |
@@ -120,6 +120,33 @@ Maven) a été refusé par la garde de permissions de la session. Les tests ont 
 | 4 | Filtre des lignes : état gardé sur le champ, cas d'une nouvelle vente | Au pire un rechargement de plus, comme avant la modification ; Retour arrière relance bien la liste complète | Remarque |
 | 5 | Point 2 limité aux deux écrans | Relu | Aucune |
 | 6 | Tests : « aucune recherche » sans objet pour les filtres ; collage simulé par `fill` ; boutons contrôlés parmi les visibles | Exact pour les filtres | Test renforcé (requête et paramètre surveillés, Entrée comme à l'écran) : 120/120 |
+
+## Extension du point 4 (accord de l'utilisateur du 11/12 : « oui pour les trois recherches »)
+
+Champs ajoutés (`rechercheSansSigne: true`) :
+- filtre Motif du journal des ventes en saisie (`#jsvMotif`) ;
+- recherche Client : champ de la vente et de la proforma (`clientSearchTextField`), grilles des clients assurés
+  (`queryClientAssurance`, vente, dépôt, proforma), fenêtres du client comptant (`queryClientLambda`, vente, dépôt,
+  proforma, ventes terminées), ayants droit (`queryClientAyantDroit`, vente et dépôt), parcours ordonnance (vente et
+  dépôt, `rechercheClient`) ;
+- recherche Médecin : parcours ordonnance (vente et dépôt, `rechercheMedecin`), fenêtre de choix (`queryMedecin`,
+  vente et dépôt).
+
+Test : `vente/test-recherche-sans-signe-en-tete-1112.js`, mot d'essai sans correspondance (« ZZQX ») pour les
+clients et médecins, aucun nom lu. Ancien code 136/167 (les nouveaux champs laissent passer les signes), nouveau
+167/167. Non-régression : parcours ordonnance 18/18, journal des ventes en saisie 22/22, recherche client sans tiers
+payant 5/5, fenêtres client du dépôt 6/6.
+
+### Contre-vérification Codex (`RETOUR_CODEX_3.md`)
+
+| # | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| 1 | Champs listés bien marqués | Relu | Aucune |
+| 2 | Oubliés : client comptant (vente, dépôt, proforma), parcours ordonnance et médecin du dépôt, ayants droit | Confirmé (absence du marquage) ; ajout aussi des ventes terminées | Marqués ; client comptant de la vente et parcours du dépôt ajoutés au test (échec sur l'ancien code, vert après) |
+| 3 | « +225 … » devient « 225 … » : perte possible d'un résultat | Faux positif : le serveur ne compare déjà que les chiffres d'une saisie numérique (`RechercheClient.chiffres` retire le « + ») ; un nom ne commence pas par « + » | Aucune |
+| 4 | Motif commençant par « - » transformé | Accord explicite de l'utilisateur ; motifs générés par le serveur | Aucune |
+| 5 | Collage simulé par `fill` ; ouverture des fenêtres par le contrôleur (même appel que `retours/test-point4-ordonnance.js`) ; Entrée non jouée sur le champ client de la vente | Exact : Entrée y lance la recherche avec la valeur déjà nettoyée, puis vide le champ | Remarque |
+| 6 | Signes seuls : `every` vrai sans requête | Voulu : une recherche temporisée peut ne rien envoyer ; l'important est qu'aucune ne parte avec un signe | Remarque |
 
 ## Non-régression (domain8, chaque échec rejoué seul sur l'ancien et le nouveau code)
 
