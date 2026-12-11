@@ -22,6 +22,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--raw', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
 const prefsCloche = () => q(`SELECT IFNULL(MD5(GROUP_CONCAT(p.txt_VALEUR)), '-') FROM t_preference_utilisateur p JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID
   WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND p.str_CLE = 'cloche'`);
+const ID_AVOIR = 'ZZE2E-CLOCHE-AVOIR-ANNULE';
 const cles = (u) => (new URL(u).searchParams.get('cles') || '').split(',').filter(Boolean).sort().join(',');
 /* chiffre affiche par la cloche et total exact derriere (« 99+ » masquerait un ecart) */
 const badge = (p) => p.evaluate(() => { const b = document.getElementById('notif-badge'); let t = 0;
@@ -42,10 +43,13 @@ async function poste(b, opts) {
   await p.route('**/api/v1/notifications-centre/compteurs**', (r) => {
     demandes.push({ t: Date.now() - t0, cles: cles(r.request().url()) });
     if (opts.couper && coupes < opts.couper) { coupes++; r.abort(); return; }
+    if (opts.retardCompteurs) { setTimeout(() => r.continue().catch(() => {}), opts.retardCompteurs); return; }
     r.continue();
   });
+  /* premiere reponse des compteurs, attendue des avant la connexion (elle peut arriver pendant) */
+  const premiereReponse = p.waitForResponse((r) => /notifications-centre\/compteurs/.test(r.url()), { timeout: 90000 }).catch(() => null);
   await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-  return { p, ctx, demandes };
+  return { p, ctx, demandes, premiereReponse };
 }
 
 (async () => {
@@ -96,11 +100,38 @@ async function poste(b, opts) {
     const F = await poste(b, { horloge: new Date(Date.now() - 40 * 86400000) });
     const pF = await periodePanneau(F);
     ok('Poste à la date fausse (40 jours de retard) : la liste des avoirs porte sur la période du serveur', pF === debut + ' .. ' + fin, pF + ' / ' + debut + ' .. ' + fin);
+    /* A (retour Codex 6) : clic sur la cloche avant la premiere reponse des compteurs, poste a la date fausse */
+    const A = await poste(b, { horloge: new Date(Date.now() - 40 * 86400000), retardCompteurs: 30000 });
+    const repondu = await A.p.evaluate(() => !!PrestigeNotif.periodeServeur());
+    const pA = await periodePanneau(A);
+    ok('Clic sur la cloche avant la première réponse des compteurs (poste à la date fausse) : période du serveur', !repondu && pA === debut + ' .. ' + fin, 'deja repondu=' + repondu + ' ' + pA + ' / ' + debut + ' .. ' + fin);
+
+    /* E (retour Codex 6) : nombre des avoirs de la cloche = total de la liste du panneau, y compris avec une vente en
+       avoir ANNULEE (la liste l'exclut depuis le 22/11). Vente d'essai marquee ZZE2E, retiree a la fin. */
+    const avoirsPoste = async () => {
+      const P = await poste(b, {});
+      const rc = await P.premiereReponse;
+      const compteur = (await rc.json()).compteurs.avoirs;
+      const rl = P.p.waitForResponse((r) => /ventestats\?onlyAvoir=true/.test(r.url()), { timeout: 60000 });
+      await P.p.click('#notif-bell .hdr-bell');
+      const liste = (await (await rl).json()).total;
+      await P.ctx.close();
+      return { compteur, liste };
+    };
+    const e0 = await avoirsPoste();
+    ok('Avoirs : chiffre de la cloche = total de la liste du panneau', Number(e0.compteur) === Number(e0.liste), JSON.stringify(e0));
+    q(`INSERT INTO t_preenregistrement (lg_PREENREGISTREMENT_ID, str_REF, str_STATUT, b_IS_AVOIR, b_IS_CANCEL, dt_CREATED, dt_UPDATED, lg_USER_ID)
+       VALUES ('${ID_AVOIR}', 'ZZE2E-AV-ANNULE', 'is_Closed', 1, 1, NOW(), NOW(), (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'))`);
+    const e1 = await avoirsPoste();
+    ok('Vente en avoir annulée : le chiffre de la cloche ne bouge pas et reste égal à la liste', Number(e1.compteur) === Number(e0.compteur) && Number(e1.compteur) === Number(e1.liste),
+      JSON.stringify(e0) + ' -> ' + JSON.stringify(e1));
   } catch (e) {
     ok('Exécution sans exception', false, e.stack);
   } finally {
     await b.close().catch(() => {});
-    ok('Bilan : préférences de la cloche inchangées (lecture seule)', prefsCloche() === avant, prefsCloche() + ' / ' + avant);
+    q(`DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${ID_AVOIR}'`);
+    ok('Bilan : préférences de la cloche inchangées (lecture seule), vente d\'essai retirée', prefsCloche() === avant
+      && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${ID_AVOIR}'`) === '0', prefsCloche() + ' / ' + avant);
     const r = res.filter((x) => x.c).length;
     console.log(`${r}/${res.length} PASS`);
     process.exit(r === res.length ? 0 : 1);

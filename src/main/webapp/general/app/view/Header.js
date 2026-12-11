@@ -778,12 +778,14 @@ var PrestigeNotif = (function () {
     /* question du 11/12 : sur un poste lent, le premier passage de la cloche arrivait avant le menu de navigation et
        oubliait les categories facultatives (campagnes...) jusqu'au passage suivant (60 s). On attend le menu, 15 s au
        plus (menu en echec : on compte quand meme, comme avant). */
+    var menuAttendu = false;
     function apresMenu(suite) {
         var debut = Date.now();
         (function essai() {
             var nav = Ext.ComponentQuery.query('navigation')[0];
             var store = nav && nav.getStore ? nav.getStore() : null;
-            if ((store && store._menuCharge) || Date.now() - debut > 15000) {
+            if (menuAttendu || (store && store._menuCharge) || Date.now() - debut > 15000) {
+                menuAttendu = true;
                 suite();
                 return;
             }
@@ -901,16 +903,23 @@ var PrestigeNotif = (function () {
             var liste = actives();
             if (!full) {
                 loadCompteurs(done, liste);
+            } else if (!periodeServeur) {
+                /* question du 11/12 : panneau ouvert avant la premiere reponse des compteurs : on lit d'abord la
+                   periode du serveur (la liste des avoirs ne doit pas partir de la date du poste) */
+                loadCompteurs(function () {
+                    loadParCategorie(done, true, liste);
+                }, liste);
             } else {
                 loadParCategorie(done, true, liste);
             }
         };
+        /* le menu est attendu aussi au clic (le clic pouvait passer avant le premier passage) */
         if (prefs === null) {
             chargerPreferences(function () {
                 apresMenu(lancer);
             });
         } else {
-            lancer();
+            apresMenu(lancer);
         }
     }
 

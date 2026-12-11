@@ -144,7 +144,8 @@ public class NotificationsCentreServiceImpl implements NotificationsCentreServic
          * lus par l'index (avoir, date) de la migration V6.2.9 : moins d'une milliseconde, meme nombre.
          */
         StringBuilder sql = new StringBuilder(" FROM t_preenregistrement p " + indexAvoirs()
-                + "WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_AVOIR = TRUE"
+                /* question du 11/12 : sans les ventes annulees, comme la liste de la cloche (retours du 22/11) */
+                + "WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_AVOIR = TRUE AND p.b_IS_CANCEL = FALSE"
                 + " AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED <= ?2");
         boolean parUtilisateur = !voirTout && user != null;
         boolean parEmplacement = voirTout && !toutesActivites && user != null;
