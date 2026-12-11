@@ -127,9 +127,11 @@ function compter(liste, enregistrees) {
         if (!e) { return { absent: true }; }
         const r = e.getBoundingClientRect();
         const barre = e.closest('.x-toolbar').getBoundingClientRect();
-        /* le libelle entier tient dans la barre et la fenetre, et rien ne le recouvre (debut, milieu, fin) */
-        const points = [r.left + 2, (r.left + r.right) / 2, r.right - 2].map((x) => document.elementFromPoint(x, (r.top + r.bottom) / 2));
-        const libre = points.every((x) => x && (x === e || e.contains(x)));
+        /* le libelle entier tient dans la barre et la fenetre, et rien ne le recouvre (debut, milieu, fin de chaque
+           ligne : a 1366 px il passe a la ligne, chaque morceau a son propre rectangle) */
+        const morceaux = Array.from(e.getClientRects()).filter((m) => m.width > 4);
+        const libre = morceaux.length > 0 && morceaux.every((m) => [m.left + 2, (m.left + m.right) / 2, m.right - 2]
+          .map((x) => document.elementFromPoint(x, (m.top + m.bottom) / 2)).every((x) => x && (x === e || e.contains(x))));
         const boutons = ['imprimer', 'btnExporter', 'creerSuggestion', 'creerInventaire'].map((id) => {
           const bt = Ext.ComponentQuery.query('abcmanager #' + id)[0];
           if (!bt || !bt.isVisible(true)) { return id + ':masque'; }
@@ -137,12 +139,12 @@ function compter(liste, enregistrees) {
           const x = document.elementFromPoint((br.left + br.right) / 2, (br.top + br.bottom) / 2);
           return bt.getEl().dom.contains(x) && br.right <= window.innerWidth && br.left >= r.right ? '' : id + ':recouvert ou chevauche';
         }).filter(Boolean);
-        return { dedans: r.left >= barre.left && r.right <= barre.right && r.right <= window.innerWidth && r.bottom <= window.innerHeight, libre, boutons, largeur: Math.round(r.width) };
+        return { lignes: morceaux.length, dedans: r.left >= barre.left && r.right <= barre.right && r.right <= window.innerWidth && r.bottom <= window.innerHeight, libre, boutons, largeur: Math.round(r.width) };
       });
       ok(`${t} Libellé « Si appliqué aux fiches » entier, dans la barre, non recouvert`, !vis.absent && vis.dedans && vis.libre, JSON.stringify(vis));
       ok(`${t} Boutons Imprimer, Exporter, Créer suggestion, Créer inventaire visibles, cliquables, à droite du libellé`, vis.boutons && vis.boutons.length === 0, JSON.stringify(vis.boutons));
       /* survol : l'infobulle s'affiche avec l'explication */
-      const c = await p.evaluate(() => { const r = document.querySelector('.abc-compteur-si-applique').getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; });
+      const c = await p.evaluate(() => { const r = document.querySelector('.abc-compteur-si-applique').getClientRects()[0]; return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; });
       await p.mouse.move(c.x, c.y);
       await p.waitForTimeout(1200);
       const bulle = await p.evaluate(() => { const t = Ext.ComponentQuery.query('tooltip').concat(Ext.ComponentQuery.query('quicktip')).find((x) => x.isVisible());
