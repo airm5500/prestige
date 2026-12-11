@@ -260,6 +260,14 @@ Ext.define('testextjs.view.produits.mvtproduit.MonitoringArticleComplet', {
                     selModel: {
                         selType: 'cellmodel'
                     },
+                    /* retours du 11/12, point C : colonnes elargies tant que leur en-tete est coupe */
+                    listeners: {
+                        afterrender: function (g) {
+                            if (window.PrestigeEntetes) {
+                                PrestigeEntetes.suivre(g);
+                            }
+                        }
+                    },
                     columns: [
                         {
                             header: 'Cip',

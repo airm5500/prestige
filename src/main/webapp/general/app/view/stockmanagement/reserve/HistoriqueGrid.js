@@ -108,7 +108,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.HistoriqueGrid', {
                         {valeur: '', libelle: 'Tous les mouvements'},
                         {valeur: 'ASSORT', libelle: 'REAPPRO RESERVE (vers la reserve)'},
                         {valeur: 'REASSORT', libelle: 'REAPPRO RAYON (vers le rayon)'},
-                        {valeur: 'AJUSTEMENT', libelle: 'AJUSTEMENT RESERVE'}
+                        {valeur: 'AJUSTEMENT', libelle: 'AJUSTEMENT RESERVE'},
+                        /* retours du 11/12, point B : les MAJ rapides seules, quel que soit leur sens */
+                        {valeur: 'MAJ_RAPIDE', libelle: 'MAJ RAPIDES'}
                     ]
                 }),
                 listeners: rechercher

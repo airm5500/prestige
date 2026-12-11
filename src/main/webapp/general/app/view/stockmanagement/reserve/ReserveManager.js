@@ -13,7 +13,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
         'testextjs.view.stockmanagement.reserve.SuggestionsGrid',
         'testextjs.view.stockmanagement.reserve.HistoriqueGrid',
         'testextjs.view.stockmanagement.reserve.ListeReserveGrid',
-        'testextjs.view.stockmanagement.reserve.MajRapideGrid'
+        'testextjs.view.stockmanagement.reserve.MajRapideGrid',
+        'testextjs.view.stockmanagement.reserve.MajRapidesPanel'
     ],
     title: 'Gestion des reserves',
     width: '98%',
@@ -56,15 +57,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
                 '.reserve-pastille { display:inline-block; width:10px; height:10px; border-radius:50%; background:#fff; border:2px solid rgba(0,0,0,0.35); margin-right:7px; vertical-align:middle; box-shadow:0 0 0 2px rgba(255,255,255,0.65); animation:reservePastille 1.1s infinite; }',
                 '@keyframes reservePastille { 0%,100% { transform:scale(1); opacity:1; } 50% { transform:scale(1.3); opacity:0.7; } }',
                 '.reserve-tab-on-label { text-decoration:underline; text-underline-offset:3px; }',
-                // Onglet LISTE RESERVE : bleu nuit
-                '.tab-liste-reserve.x-tab { background-color: #1e3a5f !important; border-color: #152a45 !important; }',
+                // Onglet LISTE RESERVE : sarcelle. Retours du 11/12 : le bleu nuit d'origine etait celui de l'onglet
+                // selectionne (theme commun « ordo-onglets ») ; bord de la couleur du fond (pas de bord colore).
+                '.tab-liste-reserve.x-tab { background-color: #00796b !important; border-color: #00796b !important; }',
                 '.tab-liste-reserve.x-tab .x-tab-inner, .tab-liste-reserve.x-tab .x-tab-text { color: #fff !important; font-weight: bold !important; }',
                 '.tab-liste-reserve.x-tab-active { background-color: #2b5287 !important; border-top: 3px solid #fff !important; }',
                 // Boutons inactifs de l'onglet LISTE RESERVE (rien a enregistrer) : grises mais lisibles (contraste >= 4,5)
                 '.lr-grille .x-btn-disabled.x-btn-disabled, .mr-grille .x-btn-disabled.x-btn-disabled { opacity: 1 !important; }',
                 '.lr-grille .x-btn-disabled.x-btn-disabled .x-btn-inner, .mr-grille .x-btn-disabled.x-btn-disabled .x-btn-inner { color: #4a5868 !important; }',
-                // Onglet MAJ RAPIDES (plan du 08/12, point 4) : brun
-                '.tab-maj-rapide.x-tab { background-color: #6d4c41 !important; border-color: #4e342e !important; }',
+                // Onglet MAJ RAPIDES (plan du 08/12, point 4) : framboise. Retours du 11/12 : le brun se confondait avec
+                // un onglet selectionne ; bord de la couleur du fond (pas de bord colore).
+                '.tab-maj-rapide.x-tab { background-color: #ad1457 !important; border-color: #ad1457 !important; }',
                 '.tab-maj-rapide.x-tab .x-tab-inner, .tab-maj-rapide.x-tab .x-tab-text { color: #fff !important; font-weight: bold !important; }',
                 '.tab-maj-rapide.x-tab-active { background-color: #8d6e63 !important; border-top: 3px solid #fff !important; }'
             ].join('\n');
@@ -152,11 +155,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
             },
             {
                 /* plan du 08/12, point 4 : corriger vite le rayon et la reserve de quelques produits */
-                xtype: 'reservemajrapidegrid', itemId: 'ongletMajRapide',
+                /* demande du 11/12 : liste des MAJ enregistrees, saisie et detail (MajRapidesPanel) */
+                xtype: 'reservemajrapidespanel', itemId: 'ongletMajRapide',
                 title: 'MAJ RAPIDES', baseTitle: 'MAJ RAPIDES',
                 tabConfig: {
                     cls: 'tab-maj-rapide',
-                    tooltip: tip('Corriger le rayon et la réserve de quelques produits.<br>'
+                    tooltip: tip('Les MAJ rapides : chacun crée la sienne, la traite et la valide.<br>'
                             + 'On saisit le rayon OU la réserve, l\'autre se calcule :<br>'
                             + 'le total ne change jamais. Motif obligatoire, tout est tracé.')
                 }

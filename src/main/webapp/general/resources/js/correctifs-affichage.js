@@ -4139,3 +4139,66 @@ window.PrestigeRecherche = (function () {
 
     return {DEBUT: DEBUT, nettoyer: nettoyer, corriger: corriger, proteger: proteger};
 }());
+
+/*
+ * Retours du 11/12, point C : en-tetes coupes du « Suivi mouvement article » (2 et complet). Les libelles sont mis en
+ * majuscules et espaces par le theme : « QTÉ.PÉRIMÉE » ne tenait plus dans les 78 px prevus pour « Qté.périmée ».
+ * Chaque colonne de largeur fixe dont le libelle deborde est elargie a la taille du libelle (marges comprises).
+ * Rien n'est retreci ; une colonne cachee ou de largeur nulle n'est pas touchee.
+ */
+window.PrestigeEntetes = (function () {
+    function besoin(c) {
+        var titre = c.titleEl || (c.el && c.el.down('.x-column-header-inner'));
+        var texte = c.textEl || (c.el && c.el.down('.x-column-header-text'));
+        if (!titre || !texte || !titre.dom || !texte.dom) {
+            return 0;
+        }
+        var st = window.getComputedStyle(titre.dom);
+        var marges = (parseFloat(st.paddingLeft) || 0) + (parseFloat(st.paddingRight) || 0);
+        return Math.ceil(texte.dom.getBoundingClientRect().width + marges + 6);
+    }
+
+    /** Elargit les colonnes dont l'en-tete est coupe ; rend le nombre de colonnes elargies. */
+    function ajuster(grille) {
+        if (!grille || grille.isDestroyed || !grille.headerCt || !grille.rendered) {
+            return 0;
+        }
+        var n = 0, aElargir = [];
+        Ext.each(grille.headerCt.getGridColumns(), function (c) {
+            if (c.hidden || !c.rendered || c.flex || !c.getWidth()) {
+                return;
+            }
+            var b = besoin(c);
+            if (b > c.getWidth()) {
+                aElargir.push([c, b]);
+            }
+        });
+        if (!aElargir.length) {
+            return 0;
+        }
+        Ext.suspendLayouts();
+        try {
+            Ext.each(aElargir, function (x) {
+                x[0].setWidth(x[1]);
+                n++;
+            });
+        } finally {
+            Ext.resumeLayouts(true);
+        }
+        return n;
+    }
+
+    /** A brancher sur une grille : ajuste a l'affichage, puis une fois les polices chargees. */
+    function suivre(grille) {
+        grille.on('viewready', function () {
+            ajuster(grille);
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(function () {
+                    ajuster(grille);
+                });
+            }
+        }, null, {single: true});
+    }
+
+    return {ajuster: ajuster, suivre: suivre, besoin: besoin};
+}());

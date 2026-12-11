@@ -247,7 +247,9 @@ public class ReserveRessource {
                         /* plan du 21/11, point 13 : onglet LISTE RESERVE */
                         .put("voirListe", voitListe())
                         /* plan du 08/12, point 4 : onglet MAJ RAPIDES */
-                        .put("majRapide", Droits.a(servletRequest, P_MAJ_RAPIDE)).toString())
+                        .put("majRapide", Droits.a(servletRequest, P_MAJ_RAPIDE))
+                        /* demande du 11/12 : annuler une MAJ rapide enregistree */
+                        .put("majRapideAnnuler", Droits.a(servletRequest, MajRapidesRessource.P_ANNULER)).toString())
                 .build();
     }
 
@@ -465,6 +467,13 @@ public class ReserveRessource {
             for (int i = 0; i < arr.length(); i++) {
                 // Contre-verification Codex, point 4 : une entree mal formee est refusee seule, le reste est traite.
                 JSONObject l = arr.optJSONObject(i);
+                /*
+                 * contre-verification Codex : une ligne de MAJ enregistree ne se valide que par v1/reserve/maj-rapides
+                 */
+                if (l != null && l.has("majLigneId")) {
+                    return Response.ok().entity(new JSONObject().put("success", false)
+                            .put("msg", "Une MAJ enregistrée se valide depuis son écran.").toString()).build();
+                }
                 lignes.add(l == null ? new JSONObject() : l);
             }
         }
