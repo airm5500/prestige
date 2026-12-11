@@ -71,9 +71,10 @@ const nettoyer = () => exec("DELETE FROM t_pharmaml_alerte_produit WHERE lg_ALER
     let e = await etat();
     const nonLues = q("SELECT COUNT(*) FROM t_pharmaml_alerte WHERE dt_LU IS NULL"), aDecider = q("SELECT COUNT(*) FROM t_pharmaml_remplacement WHERE str_STATUT = 'PROPOSE'");
     const tdb = droitTdbCommande();
-    const ongletsAttendus = 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord'
-      + (tdb ? '|Tableau de bord du chargé de commande' : '');
-    ok('Menu « Commande en cours » : ' + (tdb ? 8 : 7) + ' onglets (droit P_CEC_TDB_COMMANDE ' + (tdb ? 'présent' : 'absent') + ' en base), « Commandes en cours » actif, la liste des commandes affichée',
+    /* plan du 11/12 (1), retour de l'utilisateur : le tableau du charge de commande est un sous-menu de GESTION DES
+       COMMANDES, plus un onglet : 7 onglets, que le droit P_CEC_TDB_COMMANDE soit donne ou non */
+    const ongletsAttendus = 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord';
+    ok('Menu « Commande en cours » : 7 onglets (droit P_CEC_TDB_COMMANDE ' + (tdb ? 'présent' : 'absent') + ' en base, sans effet sur les onglets), « Commandes en cours » actif, la liste des commandes affichée',
       e && e.boutons.map((x) => x.t.replace(/\s*\d+$/, '')).join('|') === ongletsAttendus && e.boutons[0].presse && e.actif === 'i_order_manager', JSON.stringify(e));
     ok('Pastilles : alertes non lues et substitutions à décider = base', e.boutons[4].t === 'Alertes ' + nonLues
       && (aDecider === '0' ? e.boutons[3].t === 'Substitutions' : e.boutons[3].t === 'Substitutions ' + aDecider), JSON.stringify(e.boutons) + ' base=' + nonLues + '/' + aDecider);
@@ -94,17 +95,6 @@ const nettoyer = () => exec("DELETE FROM t_pharmaml_alerte_produit WHERE lg_ALER
     }
     await p.waitForFunction(() => Ext.ComponentQuery.query('commandesencours')[0].ecranPml.down('#tuilesPml').getEl().dom.querySelectorAll('.pml-tuile').length === 6, null, { timeout: 20000 });
     ok('Tableau de bord : tuiles chargées', true);
-
-    /* plan du 11/12 (1) : 8e onglet, par le clic, dans le meme ecran */
-    if (tdb) {
-      await cliquerOnglet('tdbCommande');
-      e = await etat();
-      const presse = e.boutons.filter((x) => x.presse);
-      ok('Onglet « Tableau de bord du chargé de commande » : ouvert dans le même écran, seul onglet actif, mise en page intacte',
-        e.actif === 'tableaubordcommande' && presse.length === 1 && presse[0].t === 'Tableau de bord du chargé de commande'
-        && e.boutons.every((x) => !x.coupe && !x.dehors) && !e.defilementH, JSON.stringify(e));
-      await p.screenshot({ path: SORTIE + '/cec-tdb-commande.png' });
-    }
 
     /* bandeau -> onglet Alertes, puis prise de connaissance */
     await cliquerOnglet('commandes');
