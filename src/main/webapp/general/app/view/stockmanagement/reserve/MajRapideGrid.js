@@ -286,6 +286,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                         }
                     },
                     edit: function (ed, e) {
+                        /* ExtJS rend le focus a la grille un instant apres la saisie : si l'utilisateur est deja ailleurs
+                           (clic dans la recherche du produit pour en ajouter un autre), sa frappe n'est pas detournee */
+                        var a = document.activeElement, v = me.getView();
+                        if (a && a !== document.body && v.el && !v.el.contains(a) && v.cancelFocus) {
+                            v.cancelFocus();
+                        }
                         me.apresSaisie(e.record, e.field);
                         me.enregistrer(e.record);
                         me.retourSiEntree();
