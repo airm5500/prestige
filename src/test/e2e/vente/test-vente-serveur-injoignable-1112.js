@@ -146,6 +146,47 @@ async function posteRelance(p, nom, cip, serveurRecoit) {
   ok(`${nom} : à l'ouverture suivante, plus aucun message`, !encore.some((m) => /enregistrée/i.test(m)), encore.join(' / '));
 }
 
+/* Cas 6 (retour de Codex, point 19 : « la trace de B ecrase celle de A ») : la vente A attend sa reponse ; la
+ * caissiere passe a la vente B (A mise en attente) et la valide ; le poste est relance avant que la demande de A
+ * n'aboutisse. Constat : tant que A attend, le verrou de cloture refuse B (aucune demande ne part), donc la trace de A
+ * n'est jamais ecrasee ; a la reouverture, l'ecran dit ce qu'il est advenu de A. */
+async function deuxVentesPuisRelance(p, nom, cipA, cipB) {
+  let premier = true;
+  await p.route(/\/api\/v1\/vente\/cloturer\//, async (route) => {
+    if (!premier) { await route.continue(); return; } // B passe normalement
+    premier = false;
+    await new Promise(() => {}); // la demande de A reste sans reponse jusqu'a la relance
+  });
+  const idA = await preparer(p, cipA);
+  await vues.cliquer(p, RECU);
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(1500);
+  const idB = await preparer(p, cipB); // nouvelle vente par le menu : A est mise en attente
+  await vues.cliquer(p, RECU);
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(4000);
+  await lireMessages(p, 3, 2000);
+  const traceAvant = await trace(p);
+  await p.unroute(/\/api\/v1\/vente\/cloturer\//);
+  await p.reload({ waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
+  await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0];
+    return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
+  await L.ouvrirEcran(p, 'cloturerventemanager');
+  await p.waitForTimeout(1500);
+  await vues.cliquer(p, 'cloturerventemanager #addBtn');
+  await p.waitForTimeout(6000);
+  const messages = await lireMessages(p, 3, 1500);
+  const refA = refDe(idA);
+  const bA = bilan(idA).split('|');
+  const bB = bilan(idB).split('|');
+  ok(`${nom} : B pas encaissée tant que A attend (verrou de clôture)`, bB[0] !== 'is_Closed' && bB[2] === '0', bB.join('|'));
+  ok(`${nom} : A pas encaissée`, bA[0] !== 'is_Closed' && bA[2] === '0', bA.join('|'));
+  ok(`${nom} : la trace de A survit à la clôture de B`, !!traceAvant && traceAvant.indexOf(idA) >= 0 && traceAvant.indexOf(idB) < 0, String(traceAvant));
+  ok(`${nom} : à la réouverture, l'écran dit que A (${refA}) n'a pas été enregistrée`, messages.some((m) => /pas été enregistrée/i.test(m) && m.indexOf(refA) >= 0), messages.join(' / '));
+  ok(`${nom} : trace du poste effacée après l'information`, !(await trace(p)), String(await trace(p)));
+}
+
 async function clotureNormale(p, nom, cip) {
   const id = await preparer(p, cip);
   let tracePendant = null;
@@ -169,9 +210,9 @@ async function clotureNormale(p, nom, cip) {
   let sess;
   try {
     A.ouvrirCaisse();
-    const P = [0, 1, 2, 3, 4].map((i) => L.produitSimple(420 + i));
+    const P = [0, 1, 2, 3, 4, 5, 6].map((i) => L.produitSimple(420 + i));
     const cips = P.map((x) => L.cip(x));
-    ok('Précondition : cinq produits distincts à CIP unique', new Set(P.map((x) => x.id)).size === 5 && cips.every(Boolean), cips.join(','));
+    ok('Précondition : sept produits distincts à CIP unique', new Set(P.map((x) => x.id)).size === 7 && cips.every(Boolean), cips.join(','));
     A.parametre('VENTE_EFFET_CHARGEMENT', 'mieux');
     A.parametre('KEY_IMPRIMER_TICKET_CAISSE', '1');
     sess = await L.connecterEtOuvrirVente();
@@ -183,6 +224,7 @@ async function clotureNormale(p, nom, cip) {
     await attendreServeur(p, 'Cas 2, serveur coupé, demande perdue', cips[1], false);
     await posteRelance(p, 'Cas 3, poste relancé, vente encaissée', cips[2], true);
     await posteRelance(p, 'Cas 4, poste relancé, demande perdue', cips[3], false);
+    await deuxVentesPuisRelance(p, 'Cas 6, vente A en suspens puis vente B, poste relancé', cips[5], cips[6]);
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {
     ok('Déroulé sans exception', false, e.stack || String(e));
