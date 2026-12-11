@@ -24,6 +24,9 @@ permanence.
   - `operations` : par action de la vente, nombre, nombre de lentes, pire durée ;
   - `operationsLentes` : chaque opération au-delà du seuil (heure, action, `totalMs`, `serveurMs`, `navigateurMs`,
     statut).
+- Mesure d'une operation : du geste (Entree, Suppr ou clic dans les 1,5 s) a la fin de l'appel de l'action, puis
+  l'image suivante. `serveurMs` = serveur et reseau ; `navigateurMs` = le reste. L'ajout et le calcul du net qui le suit
+  sont deux operations ; un rechargement de grille fait par un second appel n'est pas inclus. Ecran de vente seulement.
 - Actions suivies et seuils : `ajout`, `suppression`, `modification` (quantité ou prix), `net`, `attente` : 1 s ;
   `validation` (clôture) : 2 s.
 - Sur la caisse : la pastille compte gels, touches lentes et opérations lentes ; le bouton ⤓ télécharge le relevé des

@@ -35,7 +35,7 @@ public final class SondeGelsJournal {
     static final java.util.List<String> ACTIONS = java.util.List.of("ajout", "suppression", "modification", "net",
             "attente", "validation");
 
-    private static final Pattern IDENTIFIANT = Pattern.compile("[A-Za-z0-9_.\\-]{1,80}");
+    private static final Pattern IDENTIFIANT = Pattern.compile("[A-Za-z][A-Za-z0-9_.\\-]{0,79}");
     /*
      * Champ : identifiant d'element d'ExtJS seulement (suffixe -inputEl, -btnEl..., ou numero de composant), pour qu'un
      * mot tape qui ressemblerait a un identifiant (un nom seul, « Espace ») ne puisse jamais passer.

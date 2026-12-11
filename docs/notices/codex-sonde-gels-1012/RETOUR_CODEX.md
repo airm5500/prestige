@@ -18,3 +18,15 @@ Chaque point a été relu à l'endroit cité. Seuls les points prouvés par un t
 | Tests : rapprochement sur la dernière ligne seulement, capture du beacon réduite à sa taille, recherche de littéraux | **En partie confirmé.** La somme des lignes = compteurs de la caisse couvre l'ensemble ; le beacon est prouvé par la ligne écrite (numéro de séquence) | — | Aucune |
 | Tests : coût par médiane seulement ; nombre de mesures non vérifié ; envoi testé sans sonde active | **Confirmé** : l'envoi était appelé sur une page où le dernier tour avait éteint la sonde (test bloqué le 10/12 à 23 h 45) | test de coût | Une mesure par touche exigée ; envoi mesuré sur une page préparée à 1 |
 | Tests : réécriture du fichier pendant un ajout concurrent | **Confirmé, propre au banc** (un seul domaine d'essai, aucun autre poste) | — | Aucune |
+
+## Second retour : operations lentes (11/12)
+
+| Point de Codex | Reconfirmation | Test | Correction |
+|---|---|---|---|
+| Devis compte comme vente (memes routes) | **Confirme, introduit** | relecture (`DevisCtr.js`) | Operations comptees sur l'ecran `doventemanager` seulement |
+| XMLHttpRequest reutilise : ancien ecouteur rappele | **Confirme, introduit** | relecture | Un seul ecouteur par objet, appel courant seulement, une seule fin |
+| Ajout de kit absent | **Confirme** | relecture | `vente/kit/ajouter` compte comme ajout (retrait de kit : methode non etablie, non compte) |
+| Ecran fait de chiffres (CIP) accepte | **Confirme, introduit** | `ecranFaitDeChiffresRefuse` : echec sur l'ancien filtre | Identifiant commencant par une lettre |
+| Test D trop lache (n >= 2) | **Confirme** | partie D | Compte exact : 2 ajouts, 1 modification |
+| Geste attribue a un clic sans rapport (1,5 s) ; ajout suivi d'un net compte a part ; ecran rafraichi par un second appel ; `serveurMs` inclut le reseau et le rappel d'ExtJS | **Confirmes, limites de la mesure** : la mesure va du geste a la fin de l'appel de l'action, puis l'image suivante | — | Ecrit dans le guide : `serveurMs` = serveur + reseau ; le net est une operation a part ; une seconde lecture (grille, compteur) n'est pas incluse |
+| Cout ajoute a chaque appel | **Mesure** : test de cout 20/20, mediane 46 / 45 ms, cout propre nul | test de cout | Aucune |

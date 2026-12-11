@@ -261,4 +261,17 @@ class SondeGelsJournalTest {
                     || l.toString().contains("produit"));
         }
     }
+
+    /* Retour de Codex du 11/12 : un CIP (que des chiffres) ne passe pas comme ecran */
+    @Test
+    void ecranFaitDeChiffresRefuse() {
+        JSONObject l = SondeGelsJournal.nettoyer(
+                new JSONObject().put("ecran", "1234567").put("operationsLentes",
+                        new JSONArray().put(
+                                new JSONObject().put("action", "ajout").put("totalMs", 1500).put("ecran", "1234567"))),
+                "d", "p", "u", "n");
+        assertEquals("", l.getString("ecran"));
+        assertEquals("", l.getJSONArray("operationsLentes").getJSONObject(0).getString("ecran"));
+        assertFalse(l.toString().contains("1234567"));
+    }
 }

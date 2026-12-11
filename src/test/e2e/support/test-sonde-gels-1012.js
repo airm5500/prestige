@@ -332,8 +332,8 @@ function nettoyer() {
   const ops = (envoyeD && envoyeD.operations) || {}, opsL = (envoyeD && envoyeD.operationsLentes) || [];
   console.log('   operations : ' + JSON.stringify(ops) + ' ; lentes : ' + JSON.stringify(opsL.map((o) => o.action + ' ' + o.totalMs + '/' + o.serveurMs)));
   const lentesDe = (a) => opsL.filter((o) => o.action === a);
-  ok('D. ajout : deux ajouts comptes, un seul lent (>= 1 s, part serveur >= 1,3 s)', ops.ajout && ops.ajout.n >= 2 && lentesDe('ajout').length === 1 && lentesDe('ajout')[0].serveurMs >= 1250, JSON.stringify(ops.ajout));
-  ok('D. modification de quantite lente', lentesDe('modification').length >= 1 && lentesDe('modification')[0].totalMs >= 1200, JSON.stringify(ops.modification));
+  ok('D. ajout : exactement deux ajouts comptes, un seul lent (>= 1 s, part serveur >= 1,3 s)', ops.ajout && ops.ajout.n === 2 && lentesDe('ajout').length === 1 && lentesDe('ajout')[0].serveurMs >= 1250, JSON.stringify(ops.ajout));
+  ok('D. modification de quantite lente', ops.modification && ops.modification.n === 1 && lentesDe('modification').length === 1 && lentesDe('modification')[0].totalMs >= 1200, JSON.stringify(ops.modification));
   ok('D. suppression lente', lentesDe('suppression').length === 1 && lentesDe('suppression')[0].totalMs >= 1200, JSON.stringify(ops.suppression));
   ok('D. validation lente (seuil 2 s)', lentesDe('validation').length === 1 && lentesDe('validation')[0].totalMs >= 2300, JSON.stringify(ops.validation));
   ok('D. mise en attente lente', lentesDe('attente').length === 1 && lentesDe('attente')[0].totalMs >= 1200, JSON.stringify(ops.attente));

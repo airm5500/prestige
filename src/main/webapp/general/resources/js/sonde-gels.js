@@ -52,7 +52,7 @@
          */
         var ACTIONS = [
             {nom: 'validation', re: /\/vente\/cloturer\//, seuil: 2000},
-            {nom: 'ajout', re: /\/vente\/add\/(vno|item|assurance)\b/, seuil: 1000},
+            {nom: 'ajout', re: /\/vente\/(add\/(vno|item|assurance)\b|kit\/ajouter\b)/, seuil: 1000},
             {nom: 'suppression', re: /\/vente\/remove\//, seuil: 1000},
             {nom: 'modification', re: /\/vente\/update\/item\//, seuil: 1000},
             {nom: 'net', re: /\/vente\/net\//, seuil: 1000},
@@ -169,19 +169,18 @@
                 /* geste a l'origine : l'appui ou le clic des 1,5 s precedentes, sinon l'envoi lui-meme */
                 var geste = s.debut - dernierGeste <= 1500 ? dernierGeste : s.debut, ecranOp = s.action ? ecranOuvert() : '';
                 enCours[id] = s;
-                x.addEventListener('loadend', function () {
-                    var finServeur = performance.now();
-                    delete enCours[id];
-                    garder(appels, {fin: finServeur, ms: Math.round(finServeur - s.debut), m: s.m, u: s.u, statut: x.status}, 40);
-                    if (s.action && actif) {
-                        /* ecran a jour : l'image qui suit le traitement de la reponse */
-                        requestAnimationFrame(function () {
-                            setTimeout(function () {
-                                noterOperation(s.action, geste, s.debut, finServeur, performance.now(), x.status, ecranOp);
-                            }, 0);
-                        });
-                    }
-                });
+                s.id = id;
+                s.geste = geste;
+                s.ecranOp = ecranOp;
+                /* un seul ecouteur par objet : un XMLHttpRequest reutilise n'est pas compte deux fois (retour de Codex) */
+                x.__sondeGelsCourant = s;
+                if (!x.__sondeGelsEcoute) {
+                    x.__sondeGelsEcoute = true;
+                    x.addEventListener('loadend', function () {
+                        finAppel(x);
+                    });
+                }
+
             }
             try {
                 return envoyer.apply(this, arguments);
@@ -191,6 +190,23 @@
             }
         };
 
+        function finAppel(x) {
+            var s = x.__sondeGelsCourant, finServeur = performance.now();
+            if (!s || s.fini) {
+                return;
+            }
+            s.fini = true;
+            delete enCours[s.id];
+            garder(appels, {fin: finServeur, ms: Math.round(finServeur - s.debut), m: s.m, u: s.u, statut: x.status}, 40);
+            /* operations de la vente seulement sur l'ecran de vente (le devis emprunte les memes routes) */
+            if (s.action && actif && s.ecranOp === 'doventemanager') {
+                requestAnimationFrame(function () {
+                    setTimeout(function () {
+                        noterOperation(s.action, s.geste, s.debut, finServeur, performance.now(), x.status, s.ecranOp);
+                    }, 0);
+                });
+            }
+        }
         function noterOperation(a, geste, envoi, finServeur, fin, statut, ecran) {
             var total = Math.round(fin - geste), serveur = Math.round(finServeur - envoi);
             if (!(total >= 0 && total < 600000)) {
