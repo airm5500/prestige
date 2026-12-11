@@ -223,6 +223,12 @@ Ext.define('testextjs.view.produits.StatsByGamme', {
                             margin: '0 5 0 0',
                             labelWidth: 5,
                             itemId: 'gamme',
+                            /* 10/12 : libelle affiche en texte dans la liste ouverte */
+                            listConfig: {
+                                getInnerTpl: function (champ) {
+                                    return '{' + champ + ':htmlEncode}';
+                                }
+                            },
                             store: gammeStore,
                             pageSize: 99999,
                             valueField: 'id',

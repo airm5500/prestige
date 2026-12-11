@@ -223,6 +223,12 @@ Ext.define('testextjs.view.produits.StatsByLaboratoire', {
                             margin: '0 5 0 0',
                             labelWidth: 5,
                             itemId: 'laboratoire',
+                            /* 10/12 : libelle affiche en texte dans la liste ouverte */
+                            listConfig: {
+                                getInnerTpl: function (champ) {
+                                    return '{' + champ + ':htmlEncode}';
+                                }
+                            },
                             store: laboratoireStore,
                             pageSize: 99999,
                             valueField: 'id',
