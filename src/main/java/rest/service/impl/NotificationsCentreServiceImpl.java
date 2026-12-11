@@ -126,9 +126,18 @@ public class NotificationsCentreServiceImpl implements NotificationsCentreServic
      * Ventes en avoir : MEMES criteres que la liste affichee par la cloche (avoirs ouverts, periode glissante d'un mois
      * sur la date de mise a jour de la vente, memes regles de visibilite que l'ecran des ventes).
      */
-    private long avoirs(TUser user, boolean voirTout, boolean toutesActivites) {
+    /**
+     * Periode glissante des avoirs de la cloche, a la date du SERVEUR : [debut, fin]. Question du 11/12 : le panneau
+     * la reprend (renvoyee avec les compteurs), au lieu de la date du poste figee au chargement de la page.
+     */
+    public static LocalDate[] periodeAvoirs() {
         LocalDate fin = LocalDate.now();
-        LocalDate debut = fin.minusMonths(1).plusDays(1);
+        return new LocalDate[] { fin.minusMonths(1).plusDays(1), fin };
+    }
+
+    private long avoirs(TUser user, boolean voirTout, boolean toutesActivites) {
+        LocalDate[] periode = periodeAvoirs();
+        LocalDate debut = periode[0], fin = periode[1];
         /*
          * lenteurs d'appaul (12/11) : sans indication, MariaDB partait des utilisateurs de l'emplacement et relisait
          * toutes leurs ventes (3 ans) : 1,2 a 2 s par passage de la cloche, sur chaque poste. Les avoirs du mois sont

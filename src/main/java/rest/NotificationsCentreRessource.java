@@ -92,8 +92,11 @@ public class NotificationsCentreRessource {
             c.put(e.getKey(), e.getValue());
             total += e.getValue();
         }
-        return Response.ok(new JSONObject().put("success", true).put("compteurs", c).put("total", total).toString())
-                .build();
+        /* question du 11/12 : periode des avoirs a la date du serveur, reprise par le panneau de la cloche */
+        java.time.LocalDate[] periode = rest.service.impl.NotificationsCentreServiceImpl.periodeAvoirs();
+        return Response.ok(new JSONObject().put("success", true).put("compteurs", c).put("total", total)
+                .put("periodeAvoirs", new JSONObject().put("debut", periode[0].toString()).put("fin", periode[1].toString()))
+                .toString()).build();
     }
 
     @GET
