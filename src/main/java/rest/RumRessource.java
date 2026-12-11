@@ -108,15 +108,21 @@ public class RumRessource {
             return new String[] { ip, job.PosteLocal.nomMachine() };
         }
         String ip = rest.service.impl.serveur.Rum.adresse(distante);
-        String nom = NOMS.computeIfAbsent(ip, k -> {
-            try {
-                String h = java.net.InetAddress.getByName(k).getHostName();
-                return h == null || h.equals(k) ? "" : h;
-            } catch (Exception e) {
-                return "";
-            }
-        });
-        return new String[] { ip, nom };
+        String nom = NOMS.get(ip);
+        if (nom == null && NOMS.size() < 512 && NOMS.putIfAbsent(ip, "") == null) {
+            /*
+             * nom reseau resolu hors de la requete (une resolution peut prendre des secondes) : le lot suivant l'aura
+             */
+            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                try {
+                    String h = java.net.InetAddress.getByName(ip).getHostName();
+                    NOMS.put(ip, h == null || h.equals(ip) ? "" : h);
+                } catch (Exception e) {
+                    /* nom inconnu : l'adresse suffit */
+                }
+            });
+        }
+        return new String[] { ip, nom == null ? "" : nom };
     }
 
     /** Adresse reseau de cette machine : IPv4 privee d'abord, jamais bouclage ni lien local (169.254). */

@@ -89,4 +89,14 @@ public final class Rum {
     public static long duree(long ms) {
         return ms < 0 || ms > MAX_MS ? 0 : ms;
     }
+
+    /** Plafond d'une pause (REPRISE « inactivite ... ») : 24 h ; les autres mesures gardent MAX_MS. */
+    public static final long MAX_PAUSE_MS = 86_400_000L;
+
+    public static long duree(Type type, String cle, long ms) {
+        if (type == Type.REPRISE && StringUtils.startsWith(cle, "inactivite ")) {
+            return ms < 0 || ms > MAX_PAUSE_MS ? 0 : ms;
+        }
+        return duree(ms);
+    }
 }

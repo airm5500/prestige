@@ -50,6 +50,18 @@ class RumTest {
     }
 
     @Test
+    void dureeDesPausesLongues() {
+        /* contre-verification Codex 11/12 : une pause de plus de 10 min etait ramenee a 0 */
+        assertEquals(1_200_000L, Rum.duree(Rum.Type.REPRISE, "inactivite plus-15min", 1_200_000L));
+        assertEquals(86_400_000L, Rum.duree(Rum.Type.REPRISE, "inactivite plus-15min", 86_400_000L));
+        assertEquals(0L, Rum.duree(Rum.Type.REPRISE, "inactivite plus-15min", 86_400_001L));
+        assertEquals(0L, Rum.duree(Rum.Type.REPRISE, "touche plus-15min", 1_200_000L),
+                "les autres mesures gardent leur plafond");
+        assertEquals(0L, Rum.duree(Rum.Type.API, "inactivite x", 1_200_000L));
+        assertEquals(1200L, Rum.duree(Rum.Type.ECRAN, "vente", 1200L));
+    }
+
+    @Test
     void tempsDuServeur() {
         assertEquals("app;dur=12.3", filter.ServerTimingFilter.valeur(12_345_678L));
         assertEquals("app;dur=0.0", filter.ServerTimingFilter.valeur(-5L));

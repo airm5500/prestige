@@ -95,7 +95,7 @@ public class RumService {
                 continue;
             }
             int nombre = Math.max(1, Math.min(Rum.MAX_NOMBRE, l.optInt("nombre", 1)));
-            long max = Rum.duree(l.optLong("maxMs", 0));
+            long max = Rum.duree(type, cle, l.optLong("maxMs", 0));
             long total = Math.max(0, Math.min(l.optLong("totalMs", 0), max * nombre));
             int echecs = Math.max(0, Math.min(nombre, l.optInt("echecs", 0)));
             LocalDateTime minute = maintenant;

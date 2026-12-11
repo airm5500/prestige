@@ -60,20 +60,21 @@ function nettoyer() {
 }
 
 (async () => {
-  prendre();
-  RUM_AVANT = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
-  /* les mesures sont rangees par tranche de 5 minutes */
-  DEBUT = q("SELECT DATE_FORMAT(NOW() - INTERVAL 1 MINUTE - INTERVAL (MINUTE(NOW() - INTERVAL 1 MINUTE) % 5) MINUTE, '%Y-%m-%d %H:%i:00')");
-  const ventesAvant = q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "'");
-  q("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
-  if (q("SELECT COUNT(*) FROM t_resume_caisse WHERE lg_USER_ID = '" + USER + "' AND str_STATUT = 'is_Using'") === '0') {
-    q("INSERT INTO t_resume_caisse (ld_CAISSE_ID, lg_USER_ID, int_SOLDE_MATIN, int_SOLDE_SOIR, dt_DAY, dt_CREATED, lg_CREATED_BY, dt_UPDATED, lg_UPDATED_BY, str_STATUT)"
-      + " VALUES ('e2e-reprise-caisse', '" + USER + "', 0, 0, CURDATE(), NOW(), '" + USER + "', NOW(), '" + USER + "', 'is_Using')");
-    caisseCreee = true;
-  }
-  const nav = await firefox.launch({ channel: 'moz-firefox', executablePath: 'C:/Program Files/Mozilla Firefox/firefox.exe', headless: process.env.E2E_VISIBLE !== '1' });
+  let nav = null, ventesAvant = null;
   const dialogues = [], erreurs = [];
   try {
+    prendre();
+    RUM_AVANT = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
+    /* les mesures sont rangees par tranche de 5 minutes */
+    DEBUT = q("SELECT DATE_FORMAT(NOW() - INTERVAL 1 MINUTE - INTERVAL (MINUTE(NOW() - INTERVAL 1 MINUTE) % 5) MINUTE, '%Y-%m-%d %H:%i:00')");
+    ventesAvant = q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "'");
+    q("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
+    if (q("SELECT COUNT(*) FROM t_resume_caisse WHERE lg_USER_ID = '" + USER + "' AND str_STATUT = 'is_Using'") === '0') {
+      q("INSERT INTO t_resume_caisse (ld_CAISSE_ID, lg_USER_ID, int_SOLDE_MATIN, int_SOLDE_SOIR, dt_DAY, dt_CREATED, lg_CREATED_BY, dt_UPDATED, lg_UPDATED_BY, str_STATUT)"
+        + " VALUES ('e2e-reprise-caisse', '" + USER + "', 0, 0, CURDATE(), NOW(), '" + USER + "', NOW(), '" + USER + "', 'is_Using')");
+      caisseCreee = true;
+    }
+    nav = await firefox.launch({ channel: 'moz-firefox', executablePath: 'C:/Program Files/Mozilla Firefox/firefox.exe', headless: process.env.E2E_VISIBLE !== '1' });
     const page = await (await nav.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     page.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
     page.on('pageerror', (e) => erreurs.push(String(e.message).slice(0, 200)));
@@ -163,10 +164,11 @@ function nettoyer() {
   } catch (e) {
     ok('Execution sans exception', false, e.stack);
   } finally {
-    await nav.close();
-    ok('Aucune vente creee', q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "'") === ventesAvant);
+    if (nav) { await nav.close().catch(() => {}); }
     const err = nettoyer();
-    ok('Mesures du test, caisse d essai et parametre remis', !err.length && q("SELECT COUNT(*) FROM t_rum WHERE utilisateur = '" + LOGIN + "' AND minute >= '" + DEBUT + "'") === '0'
+    try { ok('Aucune vente creee', ventesAvant !== null && q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "'") === ventesAvant); } catch (e) { ok('Aucune vente creee', false, e.message); }
+    ok('Mesures du test, caisse d essai et parametre remis', !err.length && q("SELECT COUNT(*) FROM t_rum WHERE utilisateur IN ('" + LOGIN + "', '" + ENV_E2E.LOGIN_SUPPORT + "') AND minute >= '" + DEBUT + "'") === '0'
+      && q("SELECT COUNT(*) FROM t_resume_caisse WHERE ld_CAISSE_ID = 'e2e-reprise-caisse'") === '0'
       && q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'") === RUM_AVANT, err.join(' | '));
     lever();
     const ko = res.filter((x) => !x.c).length;

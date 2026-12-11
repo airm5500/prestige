@@ -43,7 +43,7 @@
 
     /* --- reprise apres inactivite */
     var REPRISE = {seuilMs: 120000, fenetreMs: 60000, touchesMax: 10};
-    var derniereAction = Date.now(), reprise = null;
+    var derniereAction = Date.now(), reprise = null, tic = Date.now();
     function palier(ms) {
         return ms < 300000 ? 'moins-5min' : (ms < 900000 ? '5-15min' : 'plus-15min');
     }
@@ -58,6 +58,8 @@
         derniereAction = t;
         if (pause >= REPRISE.seuilMs) {
             reprise = {palier: palier(pause), debut: t, touches: 0, appel: false, recherche: false};
+            /* les gels se comptent a partir du retour (minuteur ralenti pendant la pause : pas un gel) */
+            tic = t;
             ajouter('REPRISE', 'inactivite ' + reprise.palier, pause, false);
         }
     }
@@ -104,6 +106,9 @@
     document.addEventListener('touchstart', action, true);
     document.addEventListener('keydown', function (e) {
         action();
+        if (!actif) {
+            return;
+        }
         var r = repriseEnCours(), etat = r ? (r.touches < REPRISE.touchesMax ? r.palier : null) : 'actif';
         if (!etat || !window.requestAnimationFrame) {
             return;
@@ -122,11 +127,10 @@
         });
     }, true);
     /* gels dans la minute du retour : minuteur de 250 ms, un ecart de plus de 1 s = page bloquee */
-    var tic = Date.now();
     setInterval(function () {
         var t = Date.now(), ecart = t - tic;
         tic = t;
-        var r = repriseEnCours();
+        var r = actif ? repriseEnCours() : null;
         if (r && ecart > 1250) {
             ajouter('REPRISE', 'gel ' + r.palier, ecart - 250, false);
         }
