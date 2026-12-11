@@ -207,6 +207,15 @@ const enteteMaj = (id) => q(`SELECT CONCAT_WS('|', statut, lg_USER_ID, IFNULL(lg
     const A1 = await ouvrir(LOGIN_A);
     let pa = A1.p;
     ok('1. L\'onglet MAJ RAPIDES s\'ouvre sur la liste des MAJ', await carte(pa) === 'mlListe', await carte(pa));
+    /* contre-verification Codex : une MAJ creee puis quittee sans produit ne reste pas en base */
+    const vide = await nouvelle(pa);
+    await V.cliquer(pa, G + ' #mrRetourListe');
+    await attendreListe(pa);
+    await pause(500);
+    ok('1. « Nouvelle MAJ » puis « ← Liste des MAJ » sans produit : aucune MAJ vide laissée en base', q(`SELECT COUNT(*) FROM maj_rapide_reserve WHERE id = ${Number(vide) || 0}`) === '0', vide);
+    /* contre-verification Codex : MAJ en cours d'un AUTRE emplacement portant P2, de numero plus petit que celles du test */
+    exec(`INSERT INTO maj_rapide_reserve (lg_EMPLACEMENT_ID, lg_USER_ID, statut, dt_CREATED, dt_UPDATED) VALUES ('ZZE2E-EMPL', '${USER_B}', 'EN_COURS', NOW(), NOW());`
+      + ` INSERT INTO maj_rapide_reserve_ligne (maj_id, lg_FAMILLE_ID, int_RAYON_VU, int_RESERVE_VU, statut, dt_CREATED, dt_UPDATED) VALUES (LAST_INSERT_ID(), '${ID(2)}', 12, 3, 'A_VALIDER', NOW(), NOW());`);
     majA = await nouvelle(pa);
     ok('1. « Nouvelle MAJ » : saisie ouverte, curseur dans la recherche du produit, MAJ créée en base (en cours, opérateur A)',
       await focus(pa) === 'mrProduit' && enteteMaj(majA) === `EN_COURS|${USER_A}|-`, majA + ' ' + await focus(pa) + ' ' + enteteMaj(majA));
@@ -260,7 +269,7 @@ const enteteMaj = (id) => q(`SELECT CONCAT_WS('|', statut, lg_USER_ID, IFNULL(lg
     await ajouter(pb, 2, null);
     await pb.waitForFunction((s) => /Aussi dans la MAJ/.test(JSON.stringify(Ext.ComponentQuery.query(s)[0].getStore().getRange().map((r) => r.get('etat')))), G, { timeout: 10000 }).catch(() => {});
     const ailleurs = (await panier(pb)).find((l) => l.id === ID(2));
-    ok('3. P2 déjà dans la MAJ en cours de A : signalé sur la ligne (n° et opérateur), pas bloqué', ailleurs && ailleurs.c.etat === `Aussi dans la MAJ n° ${majA} de ${NOM_A} (en cours).`, JSON.stringify(ailleurs && ailleurs.c));
+    ok('3. P2 déjà dans la MAJ en cours de A : signalé sur la ligne (n° et opérateur ; jamais la MAJ d\'un autre emplacement), pas bloqué', ailleurs && ailleurs.c.etat === `Aussi dans la MAJ n° ${majA} de ${NOM_A} (en cours).`, JSON.stringify(ailleurs && ailleurs.c));
     await ajouter(pb, 4, 1);
     await attendreBase(() => lignesSaisie(majB), JSON.stringify([`${ID(2)}|12|3|-|-|A_VALIDER`, `${ID(4)}|2|2|3|1|A_VALIDER`]));
     await V.cliquer(pb, G + ' #mrValider');
@@ -282,6 +291,14 @@ const enteteMaj = (id) => q(`SELECT CONCAT_WS('|', statut, lg_USER_ID, IFNULL(lg
     ok('3. La MAJ de A n\'a pas bougé (P2 toujours à valider chez A)', lignesMaj(majA)[1] === `${ID(2)}|A_VALIDER|-|0|-|-`);
 
     /* ---- 4. A reprend et termine ---- */
+    /* contre-verification Codex : « Valider » ne valide que les lignes envoyees ; une ligne refusee a l'enregistrement
+       (identifiant entoure d'espaces compris) n'est pas validee avec ses anciennes valeurs */
+    const mvtAvant4 = mouvements().length;
+    const motif1 = Number(q('SELECT id FROM motif_maj_rapide_reserve WHERE actif = 1 ORDER BY ordre, libelle LIMIT 1'));
+    const horsPerimetre = await A1.api('POST', `../api/v1/reserve/maj-rapides/${majA}/valider`, { lignes: [{ lg_FAMILLE_ID: ' ' + ID(2) + ' ', rayonVu: 12, reserveVu: 3, reserve: 99, motifId: motif1 }], familles: [] });
+    ok('4. Valider avec une ligne refusée (réserve 99, identifiant entouré d\'espaces) : rien de validé, P2 et P3 restent à valider avec leurs saisies, aucun mouvement',
+      horsPerimetre.success === false && mouvements().length === mvtAvant4 && JSON.stringify(lignesSaisie(majA).slice(1)) === JSON.stringify([`${ID(2)}|12|3|5|10|A_VALIDER`, `${ID(3)}|6|0|-|-|A_VALIDER`]),
+      JSON.stringify(horsPerimetre).slice(0, 300) + ' ' + JSON.stringify(lignesSaisie(majA)));
     await V.cliquer(pa, O + ' #mlChercher');
     await attendreListe(pa);
     await cocher(pa, [majA]);
@@ -412,6 +429,8 @@ const enteteMaj = (id) => q(`SELECT CONCAT_WS('|', statut, lg_USER_ID, IFNULL(lg
     ok('8. Annulation : 3 mouvements inverses exactement, rattachés à leur source, opérateur A, origine MAJ rapide',
       JSON.stringify(mouvements()) === JSON.stringify([`${ID(1)}|REASSORT|10|${USER_A}|MAJ_RAPIDE|n`, `${ID(1)}|ASSORT|10|${USER_A}|MAJ_RAPIDE|o`, `${ID(2)}|ASSORT|7|${USER_A}|MAJ_RAPIDE|n`, `${ID(2)}|REASSORT|7|${USER_A}|MAJ_RAPIDE|o`,
         `${ID(3)}|ASSORT|2|${USER_A}|MAJ_RAPIDE|n`, `${ID(3)}|REASSORT|2|${USER_A}|MAJ_RAPIDE|o`, `${ID(4)}|REASSORT|1|${USER_B}|MAJ_RAPIDE|n`]), JSON.stringify(mouvements()));
+    ok('8. Chaque ligne annulée : son inverse = le mouvement qui pointe sur son mouvement source (identifiants exacts)',
+      q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne l JOIN t_mouvement_reserve inv ON inv.lg_MOUVEMENT_ID = l.lg_MOUVEMENT_ANNULATION_ID AND inv.lg_MOUVEMENT_SOURCE_ID = l.lg_MOUVEMENT_ID WHERE l.maj_id = ${majA} AND l.statut = 'ANNULEE'`) === '3');
     ok('8. MAJ « ANNULEE » par A avec son motif, lignes « ANNULEE »', enteteMaj(majA) === `ANNULEE|${USER_A}|${USER_A}`
       && q(`SELECT str_MOTIF_ANNULATION FROM maj_rapide_reserve WHERE id = ${majA}`) === 'Essai annulation' && lignesMaj(majA).every((l) => /\|ANNULEE\|/.test(l)), JSON.stringify(lignesMaj(majA)));
     L = (await liste(pa)).find((r) => r.id === String(majA));
@@ -442,6 +461,13 @@ const enteteMaj = (id) => q(`SELECT CONCAT_WS('|', statut, lg_USER_ID, IFNULL(lg
     const base2 = lignesQ(`SELECT id FROM maj_rapide_reserve WHERE lg_EMPLACEMENT_ID = '${EMPL}' AND lg_USER_ID = '${USER_B}' AND dt_CREATED >= CURDATE() - INTERVAL 30 DAY ORDER BY dt_CREATED DESC, id DESC LIMIT 25, 25`).map((l) => l[0]);
     ok('9. Page suivante : les MAJ 26 et suivantes = base, dans l\'ordre', JSON.stringify(page2) === JSON.stringify(base2) && page2.length === totalBase - 25, JSON.stringify(page2) + ' / ' + JSON.stringify(base2));
 
+    /* contre-verification Codex : l'ancienne route ne rattache jamais une ligne d'une MAJ (ici celle de B, par A) */
+    const ligneB = q(`SELECT l.id FROM maj_rapide_reserve_ligne l JOIN maj_rapide_reserve m ON m.id = l.maj_id WHERE m.lg_USER_ID = '${USER_B}' AND l.lg_FAMILLE_ID = '${ID(5)}' AND l.statut = 'A_VALIDER' ORDER BY l.id LIMIT 1`);
+    const stockP5 = stocks()[ID(5)], mvtP5 = mouvements().filter((m) => m.startsWith(ID(5))).length;
+    const forge = await A3.api('POST', '../api/v1/reserve/maj-rapide', { lignes: [{ lg_FAMILLE_ID: ID(5), rayonVu: 5, reserveVu: 5, rayon: 6, reserve: 4, motifId: Number(q('SELECT id FROM motif_maj_rapide_reserve WHERE actif = 1 ORDER BY ordre, libelle LIMIT 1')), majLigneId: Number(ligneB) }] });
+    ok('Ancienne route avec la ligne d\'une MAJ de B (majLigneId) : refusée, rien d\'écrit (stock, mouvement, ligne de B)',
+      forge.success !== true && stocks()[ID(5)] === stockP5 && mouvements().filter((m) => m.startsWith(ID(5))).length === mvtP5
+      && q(`SELECT CONCAT(statut, '|', IFNULL(lg_USER_VALIDATION, '-')) FROM maj_rapide_reserve_ligne WHERE id = ${Number(ligneB) || 0}`) === 'A_VALIDER|-', JSON.stringify(forge).slice(0, 300));
     const erreurs = sessions.flatMap((s) => s.erreurs);
     ok('Aucune fenêtre surgissante, aucune erreur JavaScript', fenetres.length === 0 && erreurs.length === 0, fenetres.concat(erreurs).join(' | '));
   } catch (e) {

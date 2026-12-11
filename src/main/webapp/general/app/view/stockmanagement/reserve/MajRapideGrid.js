@@ -417,6 +417,14 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
             ed.completeEdit();
         }
         me.annulerAbandon();
+        /* contre-verification Codex : une MAJ quittee sans aucun produit n'est pas gardee (supprimee au serveur) */
+        if (me.majId && !me.store.getCount() && !me.nbValidees) {
+            /* la liste se recharge apres la suppression : elle ne montre pas la MAJ vide */
+            Ext.Ajax.request({url: me.url('/abandonner'), method: 'POST', jsonData: {}, callback: function () {
+                    me.fermer();
+                }});
+            return;
+        }
         me.fermer();
     },
 

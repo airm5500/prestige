@@ -1017,6 +1017,26 @@ public class ReserveServiceImpl implements ReserveService {
                 return refusMaj(familleId, "Choisissez un motif.", null, null);
             }
             String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+            /*
+             * Contre-verification Codex : ligne d'une MAJ enregistree. Son en-tete est lu sous verrou partage AVANT le
+             * stock (meme ordre que l'annulation, qui le prend en exclusif) : une annulation en cours attend la fin de
+             * cette validation, et une validation commencee apres une annulation voit la MAJ annulee. La MAJ doit etre
+             * en cours, de cet operateur et de cet emplacement.
+             */
+            long majLigneId = ligne.optLong("majLigneId", 0L);
+            if (majLigneId > 0) {
+                @SuppressWarnings("unchecked")
+                List<Object[]> en = em
+                        .createNativeQuery("SELECT m.statut, m.lg_USER_ID, m.lg_EMPLACEMENT_ID"
+                                + " FROM maj_rapide_reserve m JOIN maj_rapide_reserve_ligne l ON l.maj_id = m.id"
+                                + " WHERE l.id = ?1 AND l.lg_FAMILLE_ID = ?2 LOCK IN SHARE MODE")
+                        .setParameter(1, majLigneId).setParameter(2, familleId).getResultList();
+                if (en.isEmpty() || !"EN_COURS".equals(String.valueOf(en.get(0)[0]))
+                        || !user.getLgUSERID().equals(String.valueOf(en.get(0)[1]))
+                        || !empl.equals(String.valueOf(en.get(0)[2]))) {
+                    return refusMaj(familleId, "Cette ligne n'appartient pas à une de vos MAJ en cours.", null, null);
+                }
+            }
             TTypeStockFamille typeReserve = findTypeStockForUpdate(TYPE_STOCK_RESERVE, familleId, empl);
             TFamilleStock stockRayon = findFamilleStock(familleId, empl);
             if (typeReserve == null || stockRayon == null) {
@@ -1047,7 +1067,6 @@ public class ReserveServiceImpl implements ReserveService {
              * son mouvement (avant / apres, mouvement, operateur, date et heure) : jamais l'un sans l'autre. Deja
              * validee par ailleurs (deux postes, double clic) : tout est defait.
              */
-            long majLigneId = ligne.optLong("majLigneId", 0L);
             if (majLigneId > 0) {
                 int maj = em
                         .createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'VALIDEE', str_ETAT = NULL,"
@@ -1166,8 +1185,9 @@ public class ReserveServiceImpl implements ReserveService {
                 }
                 String typeInverse = TMouvementReserve.TYPE_ASSORT.equals(source.getStrTYPE())
                         ? TMouvementReserve.TYPE_REASSORT : TMouvementReserve.TYPE_ASSORT;
+                /* contre-verification Codex : comme la validation, l'inverse ne touche jamais le compteur de ventes */
                 JSONObject r = doMove(user, source.getLgFAMILLEID().getLgFAMILLEID(), nz(source.getIntQTE()),
-                        typeInverse);
+                        typeInverse, false);
                 if (!r.optBoolean("success", false)) {
                     refus.put(new JSONObject().put("produit", produit).put("raison",
                             r.optString("message", r.optString("msg", "mouvement inverse refusé"))));

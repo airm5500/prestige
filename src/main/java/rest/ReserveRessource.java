@@ -467,6 +467,13 @@ public class ReserveRessource {
             for (int i = 0; i < arr.length(); i++) {
                 // Contre-verification Codex, point 4 : une entree mal formee est refusee seule, le reste est traite.
                 JSONObject l = arr.optJSONObject(i);
+                /*
+                 * contre-verification Codex : une ligne de MAJ enregistree ne se valide que par v1/reserve/maj-rapides
+                 */
+                if (l != null && l.has("majLigneId")) {
+                    return Response.ok().entity(new JSONObject().put("success", false)
+                            .put("msg", "Une MAJ enregistrée se valide depuis son écran.").toString()).build();
+                }
                 lignes.add(l == null ? new JSONObject() : l);
             }
         }

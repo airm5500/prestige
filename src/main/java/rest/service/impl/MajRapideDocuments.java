@@ -342,8 +342,9 @@ public class MajRapideDocuments {
         List<Object[]> ailleurs = em.createNativeQuery("SELECT m.id, " + String.format(OPERATEUR, "u")
                 + " FROM maj_rapide_reserve_ligne l JOIN maj_rapide_reserve m ON m.id = l.maj_id"
                 + " LEFT JOIN t_user u ON u.lg_USER_ID = m.lg_USER_ID WHERE l.lg_FAMILLE_ID = ?1 AND l.maj_id <> ?2"
-                + " AND m.statut = 'EN_COURS' AND l.statut = 'A_VALIDER' ORDER BY m.id LIMIT 1")
-                .setParameter(1, familleId).setParameter(2, majId).getResultList();
+                + " AND m.statut = 'EN_COURS' AND l.statut = 'A_VALIDER' AND m.lg_EMPLACEMENT_ID = ?3"
+                + " ORDER BY m.id LIMIT 1").setParameter(1, familleId).setParameter(2, majId)
+                .setParameter(3, empl(user)).getResultList();
         JSONObject ok = new JSONObject().put("success", true).put("ligneId", ligneId);
         if (!ailleurs.isEmpty()) {
             ok.put("ailleurs", "Aussi dans la MAJ n° " + entier(ailleurs.get(0)[0]) + " de " + texte(ailleurs.get(0)[1])

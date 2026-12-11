@@ -138,28 +138,38 @@ public class MajRapidesRessource {
         JSONArray details = new JSONArray();
         /* une ligne refusee a l'enregistrement garde en base sa valeur precedente : elle n'est pas validee */
         Set<String> refusees = new LinkedHashSet<>();
+        Set<String> envoyes = new LinkedHashSet<>();
         for (int i = 0; envoyees != null && i < envoyees.length(); i++) {
             JSONObject l = envoyees.optJSONObject(i);
             if (l == null) {
                 continue;
             }
-            String f = l.optString("lg_FAMILLE_ID", "");
+            /* contre-verification Codex : identifiant compare tel que l'enregistrement le lit (espaces retires) */
+            String f = l.optString("lg_FAMILLE_ID", "").trim();
+            envoyes.add(f);
             JSONObject e = documents.enregistrerLigne(u, id, l);
             if (!e.optBoolean("success", false)) {
                 refusees.add(f);
                 details.put(e.put("lg_FAMILLE_ID", f));
             }
         }
+        /*
+         * perimetre : les lignes cochees (✓) sinon les lignes envoyees par l'ecran, jamais une ligne qu'il n'a pas
+         * affichee (ajoutee depuis un autre poste)
+         */
         JSONArray seules = in.optJSONArray("familles");
         Set<String> cible = new LinkedHashSet<>();
         for (int i = 0; seules != null && i < seules.length(); i++) {
-            cible.add(seules.optString(i, ""));
+            cible.add(seules.optString(i, "").trim());
         }
+        if (cible.isEmpty()) {
+            cible.addAll(envoyes);
+        }
+        cible.removeAll(refusees);
+        cible.remove("");
         List<JSONObject> lignes = new ArrayList<>();
-        for (JSONObject l : documents.lignesAValider(id, cible)) {
-            if (!refusees.contains(l.optString("lg_FAMILLE_ID", ""))) {
-                lignes.add(l);
-            }
+        if (!cible.isEmpty()) {
+            lignes.addAll(documents.lignesAValider(id, cible));
         }
         int ok = 0;
         if (!lignes.isEmpty()) {
