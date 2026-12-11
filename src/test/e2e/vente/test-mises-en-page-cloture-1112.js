@@ -4,11 +4,13 @@
  * (VenteCtr.resetAll) bloque la caisse jusqu'a 1 s ; chaque champ remis a zero, chaque bloc cache relance une mise en
  * page de tout l'ecran (vider la grille, cacher le bloc assure, remettre le titre, montant recu...).
  *
- * Vrai chemin de l'ecran (navigateur, clavier et clics de la caissiere), quatre parcours varies :
+ * Vrai chemin de l'ecran (navigateur, clavier et clics de la caissiere), cinq parcours varies :
  *  1. vente au comptant, trois produits dont un tape deux fois (quantite 2), terminee (montant recu = net) ;
  *  2. vente assurance (client d'essai, tiers payant a 70 %, bon), deux produits, terminee : retour au comptant ;
  *  3. vente au comptant d'un produit, mise en attente ;
- *  4. ecran de 1280 x 600 : vente au comptant d'un produit, terminee.
+ *  4. ecran de 1280 x 600 : vente au comptant d'un produit, terminee ;
+ *  5. VENTE_EFFET_CHARGEMENT = actuel (grille rechargee par le serveur ; 1 a 4 en « mieux », valeur par defaut) : vente
+ *     au comptant d'un produit, terminee (parametre remis a la fin).
  * Pour chaque remise a zero : nombre de mises en page d'ExtJS (Ext.layout.Context.run) pendant resetAll, au plus
  * PLAFOND_RESET (2 : la mise en page groupee et le recalcul de la hauteur de la grille) ; ecran remis (grille vide, montants a 0, titre VENTE AU COMPTANT, bloc assure cache, type de vente
  * au comptant, curseur dans le champ produit) ; ergonomie : la grille remplit la hauteur sans barre de defilement, le
@@ -107,8 +109,8 @@ function controler(nom, x, apresAssurance) {
     : g.minH > 251 ? Math.abs(g.ecart - RESERVE) <= 3 && g.defile === false : g.ecart <= RESERVE + 3);
   ok(nom + (apresAssurance ? ' : grille sans defilement' : ' : grille a pleine hauteur sans defilement') + ', des la fin de la remise a zero',
     bienPlace(r), JSON.stringify(r));
-  ok(nom + ' : rien ne bouge apres coup (hauteur et position identiques)', bienPlace(apres) && Math.abs(apres.h - r.h) <= 1
-    && Math.abs(apres.ecart - r.ecart) <= 1, 'fin ' + JSON.stringify(r) + ' ; apres ' + JSON.stringify(apres));
+  ok(nom + ' : rien ne bouge apres coup (hauteur, position et defilement identiques)', bienPlace(apres) && Math.abs(apres.h - r.h) <= 1
+    && Math.abs(apres.ecart - r.ecart) <= 1 && apres.haut === r.haut, 'fin ' + JSON.stringify(r) + ' ; apres ' + JSON.stringify(apres));
 }
 
 /* ---------- gestes de la caissiere ---------- */
@@ -212,6 +214,21 @@ async function terminerComptant(p) {
     controler('4. 1280 x 600, comptant termine', await attendreReset(p, n));
     vendus[3]++;
     closes.push({ id: v4, saisies: [3], c: c4 });
+
+    /* 5. VENTE_EFFET_CHARGEMENT = actuel (la grille est rechargee par le serveur au lieu d'etre videe sur place, comme en
+       « mieux », valeur par defaut des parcours 1 a 4), ecran 1500 x 900, comptant, un produit, termine */
+    A.parametre('VENTE_EFFET_CHARGEMENT', 'actuel');
+    await p.setViewportSize({ width: 1500, height: 900 });
+    await p.waitForTimeout(800);
+    await L.nouvelleVente(p);
+    ok('5. parametre relu a l\'ouverture de l\'ecran : mode actuel', await p.evaluate(() => testextjs.app.getController('VenteCtr').modeEffet()) === 'actuel');
+    await ajouter(p, cips[1]);
+    const v5 = await L.venteCourante(p); L.noterVente(v5);
+    n = await nbResets(p);
+    const c5 = await terminerComptant(p);
+    controler('5. mode actuel, comptant termine', await attendreReset(p, n));
+    vendus[1]++;
+    closes.push({ id: v5, saisies: [1], c: c5 });
 
     /* bilan avant / apres, vente par vente */
     closes.forEach((x, k) => {
