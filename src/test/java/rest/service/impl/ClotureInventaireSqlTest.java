@@ -35,6 +35,9 @@ public class ClotureInventaireSqlTest {
         assertTrue(sql.contains("t.lg_TYPE_STOCK_ID = '2'") && sql.contains("t.str_STATUT = 'enable'"), sql);
         assertTrue(sql.contains("i.int_NUMBER <> IFNULL(t.int_NUMBER, 0)"), "rien si la reserve ne change pas");
         assertFalse(sql.contains(" : "), "pas de deux-points isole : lu comme un parametre nomme");
+        String verrou = ClotureInventaireSql.VERROU_RESERVE;
+        assertTrue(verrou.endsWith("FOR UPDATE") && verrou.contains("t.lg_TYPE_STOCK_ID = '2'"), verrou);
+        assertTrue(verrou.contains("i.int_NUMBER <> i.int_NUMBER_INIT") && verrou.contains(":emplacement"), verrou);
     }
 
     @Test

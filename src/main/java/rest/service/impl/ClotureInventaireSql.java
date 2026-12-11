@@ -35,6 +35,16 @@ public final class ClotureInventaireSql {
     public static final String ORIGINE_INVENTAIRE = "INVENTAIRE";
 
     /**
+     * Verrou des stocks de reserve des lignes en ecart, pris avant {@link #MOUVEMENT_RESERVE} : la valeur « avant » du
+     * mouvement et la valeur remplacee par {@link #STOCK_PAR_TYPE} sont la meme, meme si un transfert ou une MAJ rapide
+     * arrive au meme moment (eux aussi verrouillent cette ligne).
+     */
+    public static final String VERROU_RESERVE = "SELECT t.lg_TYPE_STOCK_FAMILLE_ID FROM t_type_stock_famille t"
+            + " JOIN t_inventaire_famille i ON i.lg_FAMILLE_ID = t.lg_FAMILLE_ID WHERE" + LIGNES_AVEC_ECART
+            + " AND t.lg_TYPE_STOCK_ID = '2' AND t.lg_EMPLACEMENT_ID = :emplacement AND t.str_STATUT = 'enable'"
+            + " ORDER BY t.lg_TYPE_STOCK_FAMILLE_ID FOR UPDATE";
+
+    /**
      * Inventaire de reserve (analyse Leana du 11/12) : la cloture remplacait la quantite de reserve sans laisser de
      * trace, et le suivi mouvement article complet, qui lit {@code t_mouvement_reserve}, n'en disait rien. Un
      * ajustement de reserve est ecrit pour chaque ligne dont la reserve change vraiment : reserve avant (valeur en base

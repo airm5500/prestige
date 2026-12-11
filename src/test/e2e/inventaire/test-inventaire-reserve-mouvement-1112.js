@@ -112,6 +112,23 @@ const stocks = (x) => q(`SELECT CONCAT(s.int_NUMBER_AVAILABLE, '/', t.int_NUMBER
       return { lignes: st.getCount(), ajust: r.get('qtyAjustReserve'), reserve: r.get('currentStockReserve'), rayon: r.get('currentStock'), texte: n ? n.textContent.replace(/\s+/g, ' ').slice(0, 200) : '' }; }, A.cip);
     ok('Suivi mouvement article complet : la colonne « Ajust.réserve » montre +7 pour le produit', Number(suivi.ajust) === HAUSSE, JSON.stringify(suivi));
     ok('Suivi complet : stock de réserve et stock de rayon affichés = base', Number(suivi.reserve) === A.reserve + HAUSSE && Number(suivi.rayon) === A.rayon, JSON.stringify(suivi));
+
+    /* historique des mouvements de reserve : libelle « (inventaire) », commentaire sans tiret devant */
+    await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('reservemanager', 'Gestion des reserves', ''));
+    await p.waitForFunction(() => Ext.ComponentQuery.query('reservehistoriquegrid').length > 0, null, { timeout: 30000 });
+    await p.waitForFunction(() => !!Ext.getCmp('reservemanagerID') && !!Ext.getCmp('reservemanagerID').down('#ongletHistorique').tab, null, { timeout: 30000 });
+    await p.click('#' + await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletHistorique').tab.getId()));
+    await p.waitForTimeout(2000);
+    const idRech = await p.evaluate(() => Ext.ComponentQuery.query('reservehistoriquegrid #hSearch')[0].inputEl.dom.id);
+    await p.click('#' + idRech); await p.fill('#' + idRech, A.cip);
+    await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('reservehistoriquegrid button').filter((x) => x.text === 'Rechercher')[0].getEl().dom.id));
+    await p.waitForFunction(() => { const st = Ext.ComponentQuery.query('reservehistoriquegrid')[0].getStore(); return !st.isLoading() && st.getCount() > 0; }, null, { timeout: 30000 }).catch(() => null);
+    await p.waitForTimeout(800);
+    const hist = await p.evaluate(() => { const g = Ext.ComponentQuery.query('reservehistoriquegrid')[0], st = g.getStore(), i = st.findBy((r) => /inventaire/.test(r.get('str_MOUVEMENT') || ''));
+      if (i < 0) { return { lignes: st.getCount() }; }
+      const r = st.getAt(i), n = g.getView().getNode(r), cols = g.headerCt.getGridColumns(), k = cols.findIndex((c) => c.dataIndex === 'str_MOTIF_MAJ');
+      return { mouvement: r.get('str_MOUVEMENT'), motif: r.get('str_MOTIF_MAJ'), commentaire: r.get('str_COMMENTAIRE'), cellule: n && k >= 0 ? n.querySelectorAll('td')[k].textContent.trim() : '' }; });
+    ok('Historique de la réserve : « AJUSTEMENT RESERVE (inventaire) », colonne Motif = nom de l\u2019inventaire, sans tiret devant', hist.mouvement === 'AJUSTEMENT RESERVE (inventaire)' && String(hist.cellule).startsWith('Inventaire de réserve clos, ' + NOM) && !hist.motif, JSON.stringify(hist));
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (x) {
     ok('Déroulé sans erreur', false, x.stack);
