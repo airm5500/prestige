@@ -51,7 +51,7 @@ public class TableauBordCommandeRessource {
 
     private static final Logger LOG = Logger.getLogger(TableauBordCommandeRessource.class.getName());
 
-    /** Droit de l'onglet (migration V8.5.2). */
+    /** Droit de l'onglet (migration V8.5.4). */
     public static final String P_CEC_TDB_COMMANDE = "P_CEC_TDB_COMMANDE";
 
     private static final long COURT = 60_000L;

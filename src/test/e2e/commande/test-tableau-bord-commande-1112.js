@@ -36,9 +36,15 @@ const lignes = (s) => { const t = q(s); return t ? t.split('\n').map((l) => l.sp
 const memes = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const M = 'ZZE2E-TDBC';
 const USER = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
-const ROLE = q(`SELECT ru.lg_ROLE_ID FROM t_role_user ru WHERE ru.lg_USER_ID = '${USER}' LIMIT 1`);
+const ROLES = lignes(`SELECT ru.lg_ROLE_ID FROM t_role_user ru WHERE ru.lg_USER_ID = '${USER}'`).map((l) => l[0]);
+const ROLES_SQL = ROLES.map((r) => `'${r}'`).join(',');
 const DROIT = 'P_CEC_TDB_COMMANDE';
 const TAILLES = [[1280, 600], [1366, 768], [1920, 1080]];
+/* retour Codex (11/12, 6) : lignes du droit relevees avant le test (identifiant, role, dates), remises a l'identique */
+const LIGNES_DROIT = () => lignes(`SELECT rp.lg_ROLE_PRIVILEGE, rp.lg_ROLE_ID, rp.lg_PRIVILEGE_ID, rp.dt_CREATED, rp.dt_UPDATED FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE p.str_NAME = '${DROIT}' ORDER BY rp.lg_ROLE_PRIVILEGE`);
+const droitAvant = LIGNES_DROIT();
+/* preference de l'onglet deja enregistree avant le test : remise telle quelle a la fin */
+const PREF_AVANT = lignes(`SELECT HEX(txt_VALEUR) FROM t_preference_utilisateur WHERE lg_USER_ID = '${USER}' AND str_CLE = 'tableau-bord-commande'`);
 const prefs = () => lignes(`SELECT str_CLE, MD5(IFNULL(txt_VALEUR, '')) FROM t_preference_utilisateur WHERE lg_USER_ID = '${USER}' ORDER BY str_CLE`).map((l) => l.join('='));
 
 /* jour du tableau : le plus recent qui a des BL clotures saisis par au moins trois utilisateurs */
@@ -51,10 +57,15 @@ let controlees = [];
 function nettoyer() {
   q(`DELETE FROM t_suggestion_ligne_retiree WHERE lg_ID LIKE '${M}%';`);
   if (controlees.length) { q(`UPDATE t_suggestion_reserve SET dt_CONTROLE = NULL, lg_USER_CONTROLE_ID = NULL WHERE lg_SUGGESTION_RESERVE_ID IN (${controlees.map((x) => `'${x}'`).join(',')});`); }
-  q(`DELETE FROM t_preference_utilisateur WHERE lg_USER_ID = '${USER}' AND str_CLE = 'tableau-bord-commande';`);
-  q(`INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED)
-     SELECT LEFT(UUID(), 40), '${ROLE}', p.lg_PRIVELEGE_ID, NOW(), NOW() FROM t_privilege p WHERE p.str_NAME = '${DROIT}'
-       AND NOT EXISTS (SELECT 1 FROM t_role_privelege x WHERE x.lg_ROLE_ID = '${ROLE}' AND x.lg_PRIVILEGE_ID = p.lg_PRIVELEGE_ID);`);
+  if (PREF_AVANT.length) {
+    q(`UPDATE t_preference_utilisateur SET txt_VALEUR = UNHEX('${PREF_AVANT[0][0]}') WHERE lg_USER_ID = '${USER}' AND str_CLE = 'tableau-bord-commande';`);
+  } else {
+    q(`DELETE FROM t_preference_utilisateur WHERE lg_USER_ID = '${USER}' AND str_CLE = 'tableau-bord-commande';`);
+  }
+  if (droitAvant.length) {
+    q(`INSERT IGNORE INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) VALUES `
+      + droitAvant.map((l) => `('${l[0]}', '${l[1]}', '${l[2]}', '${l[3]}', '${l[4]}')`).join(',') + ';');
+  }
 }
 
 /* nombres affiches (espaces fines des milliers) */
@@ -155,6 +166,7 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
     /* ---------- 2. achats par grossiste, mois et quinzaine ---------- */
     const grossistesEcran = () => p.evaluate(() => Array.from(Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelectorAll('[data-corps="grossistesPeriode"] tr'))
       .slice(1).map((tr) => Array.from(tr.cells).map((c) => c.innerText.trim())));
+    const parPeriode = {};
     for (const per of ['mois', 'quinzaine']) {
       if (per === 'quinzaine') {
         await p.evaluate(() => Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelector('[data-carte="grossistesPeriode"]').scrollIntoView());
@@ -167,6 +179,7 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
         GROUP BY g.lg_GROSSISTE_ID, g.str_LIBELLE ORDER BY SUM(b.int_MHT) DESC, g.str_LIBELLE`);
       const ecran = await grossistesEcran();
       const lignesE = ecran.filter((l) => l[0] !== 'Total');
+      parPeriode[per] = lignesE.map((l) => [l[0], num(l[1]), num(l[3])]);
       ok(`2. [${per}] Achats par grossiste, ligne par ligne = base (grossiste, BL, HT)`, memes(lignesE.map((l) => [l[0], num(l[1]), num(l[3])]), base.map((l) => [l[0], +l[1], +l[2]])),
         JSON.stringify(lignesE.slice(0, 4)) + ' / ' + JSON.stringify(base.slice(0, 4)));
       const tot = ecran.find((l) => l[0] === 'Total');
@@ -179,7 +192,11 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
         ok('2. [mois] = « Voir plus » de la carte « Achats par grossiste » de l\'accueil', memes((acc.data || []).map((x) => [x.libelle, x.valeur]).sort(), lignesE.map((l) => [l[0], num(l[3])]).sort()));
       }
     }
-    ok('2. La quinzaine est incluse dans le mois', true);
+    {
+      const mois = new Map((parPeriode.mois || []).map((l) => [l[0], l]));
+      const hors = (parPeriode.quinzaine || []).filter((l) => !mois.has(l[0]) || l[1] > mois.get(l[0])[1] || l[2] > mois.get(l[0])[2]);
+      ok('2. La quinzaine est incluse dans le mois (chaque grossiste : BL et HT de la quinzaine ≤ ceux du mois)', parPeriode.quinzaine && parPeriode.quinzaine.length > 0 && hors.length === 0, JSON.stringify(hors));
+    }
 
     /* ---------- 3. temps et delai de saisie des BL = Analyse des equipes ---------- */
     for (const per of ['jour', 'mois']) {
@@ -202,6 +219,8 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
         .map((tr) => [tr.getAttribute('data-tranche'), tr.cells[1].innerText.trim()]));
       ok(`3. [${per}] Délai de saisie par tranche = Analyse des équipes`, memes(tdbD.map((l) => [l[0], num(l[1])]), an.retardBl.map((t) => [t.code, t.nombre])), JSON.stringify(tdbD));
       const d = await corps('delaiBl');
+      const delaiEcran = num((d.match(/([\d\s  ]+(?:,\d+)?)\s*j\s+délai moyen/) || [])[1]);
+      ok(`3. [${per}] Délai moyen affiché = résumé de l'analyse, arrondi au dixième (${an.resume.delaiMoyenBl})`, an.resume.delaiMoyenBl != null && delaiEcran === Math.round(an.resume.delaiMoyenBl * 10) / 10, d.split('\n')[0] + ' / ' + an.resume.delaiMoyenBl);
       ok(`3. [${per}] Délai moyen et BL mesurés = résumé de l'analyse`, d.includes(an.resume.blMesures.toLocaleString('fr-FR').replace(/\s/g, ' ') + ' BL mesurés') || d.replace(/\s/g, ' ').includes(String(an.resume.blMesures) + ' BL mesurés') || num((d.match(/\(([\d\s ]+) BL mesurés/) || [])[1]) === an.resume.blMesures,
         d.split('\n')[0] + ' ' + d.split('\n')[1] + ' / ' + an.resume.delaiMoyenBl + ' ' + an.resume.blMesures);
     }
@@ -287,7 +306,7 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
     await p.setViewportSize({ width: 1280, height: 600 });
 
     /* ---------- 11. sans le droit : pas d'onglet, routes refusees ---------- */
-    q(`DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE rp.lg_ROLE_ID = '${ROLE}' AND p.str_NAME = '${DROIT}';`);
+    q(`DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE rp.lg_ROLE_ID IN (${ROLES_SQL}) AND p.str_NAME = '${DROIT}';`);
     const ctx2 = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p2 = await ctx2.newPage();
     p2.on('pageerror', (e) => err.push(e.message));
@@ -308,8 +327,10 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
     /* ---------- bilan : seule la preference de ce tableau a ete ecrite, puis retiree ---------- */
     ok('Bilan : préférences de l\'utilisateur identiques à avant (accueil intact), droit et jeu d\'essai remis',
       memes(prefs(), prefsAvant) && q(`SELECT COUNT(*) FROM t_suggestion_ligne_retiree WHERE lg_ID LIKE '${M}%'`) === '0'
-      && q(`SELECT COUNT(*) FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE rp.lg_ROLE_ID = '${ROLE}' AND p.str_NAME = '${DROIT}'`) === '1'
-      && q(`SELECT COUNT(*) FROM t_suggestion_reserve WHERE dt_CONTROLE IS NOT NULL`) === controleAvant, prefs().join(' ') + ' / ' + prefsAvant.join(' '));
+      && memes(LIGNES_DROIT(), droitAvant)
+      && q(`SELECT COUNT(*) FROM t_suggestion_reserve WHERE dt_CONTROLE IS NOT NULL`) === controleAvant
+      && (!controlees.length || q(`SELECT COUNT(*) FROM t_suggestion_reserve WHERE dt_CONTROLE IS NULL AND lg_USER_CONTROLE_ID IS NULL AND lg_SUGGESTION_RESERVE_ID IN (${controlees.map((x) => `'${x}'`).join(',')})`) === String(controlees.length)),
+      prefs().join(' ') + ' / ' + prefsAvant.join(' ') + ' | droit ' + LIGNES_DROIT().length + ' / ' + droitAvant.length);
   }
   const echecs = res.filter((r) => !r.c).length;
   console.log(`\n${res.length - echecs}/${res.length} PASS`);
