@@ -40,16 +40,18 @@ async function poste(b, opts) {
     await p.route('**/api/v1/menu-navigation**', async (r) => { await new Promise((ok2) => setTimeout(ok2, opts.menuLent)); r.continue(); });
   }
   let coupes = 0;
+  const etat = {};
   await p.route('**/api/v1/notifications-centre/compteurs**', (r) => {
     demandes.push({ t: Date.now() - t0, cles: cles(r.request().url()) });
     if (opts.couper && coupes < opts.couper) { coupes++; r.abort(); return; }
-    if (opts.retardCompteurs) { setTimeout(() => r.continue().catch(() => {}), opts.retardCompteurs); return; }
+    /* premiere demande retenue jusqu'a ce que le test la libere (clic avant la premiere reponse) */
+    if (opts.retenirPremiere && !etat.retenue) { etat.retenue = r; return; }
     r.continue();
   });
   /* premiere reponse des compteurs, attendue des avant la connexion (elle peut arriver pendant) */
   const premiereReponse = p.waitForResponse((r) => /notifications-centre\/compteurs/.test(r.url()), { timeout: 90000 }).catch(() => null);
   await connexion(p, ENV_E2E.LOGIN, 'e2etest');
-  return { p, ctx, demandes, premiereReponse };
+  return { p, ctx, demandes, premiereReponse, etat };
 }
 
 (async () => {
@@ -101,9 +103,10 @@ async function poste(b, opts) {
     const pF = await periodePanneau(F);
     ok('Poste à la date fausse (40 jours de retard) : la liste des avoirs porte sur la période du serveur', pF === debut + ' .. ' + fin, pF + ' / ' + debut + ' .. ' + fin);
     /* A (retour Codex 6) : clic sur la cloche avant la premiere reponse des compteurs, poste a la date fausse */
-    const A = await poste(b, { horloge: new Date(Date.now() - 40 * 86400000), retardCompteurs: 30000 });
+    const A = await poste(b, { horloge: new Date(Date.now() - 40 * 86400000), retenirPremiere: true });
     const repondu = await A.p.evaluate(() => !!PrestigeNotif.periodeServeur());
     const pA = await periodePanneau(A);
+    if (A.etat.retenue) { await A.etat.retenue.continue().catch(() => {}); }
     ok('Clic sur la cloche avant la première réponse des compteurs (poste à la date fausse) : période du serveur', !repondu && pA === debut + ' .. ' + fin, 'deja repondu=' + repondu + ' ' + pA + ' / ' + debut + ' .. ' + fin);
 
     /* E (retour Codex 6) : nombre des avoirs de la cloche = total de la liste du panneau, y compris avec une vente en

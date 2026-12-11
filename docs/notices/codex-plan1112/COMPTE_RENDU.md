@@ -232,3 +232,49 @@ tirée de `integration/recette-2026-10-29` (5b0354009).
   - test-metro-groupes 28/29 : l'échec préexiste (icônes de six sous-menus d'autres sessions).
 - Codex 5 : voir `RETOUR_CODEX_5.md`. Le point 1 est confirmé, prouvé par un test, puis corrigé. Le point 3 reste
   suspecté (non reproduit). Les autres sont des remarques.
+
+
+## Cloche : mêmes notifications sur tous les postes (question du 11/12)
+
+- Cas prouvés par `retours/test-cloche-postes-1112.js` puis corrigés :
+  - **Poste lent** : le premier passage de la cloche arrivait avant le menu et oubliait les catégories facultatives
+    (campagnes…) jusqu'au passage suivant (60 s). La cloche attend maintenant le menu, 15 s au plus, au démarrage
+    comme au clic.
+  - **Page restée ouverte depuis la veille, ou poste à la date fausse** : la liste des avoirs du panneau prenait la
+    date du poste, figée au chargement de la page. Elle prend maintenant la période du serveur, renvoyée avec les
+    compteurs. Un clic avant la première réponse lit d'abord cette période.
+  - **Ventes en avoir annulées** : elles étaient comptées par la cloche, mais pas listées. Elles sont maintenant
+    exclues du compteur, comme dans la liste et l'alerte du tableau de bord.
+- Où la donnée apparaît :
+  - chiffre de la cloche ;
+  - liste du panneau ;
+  - réponse `compteurs`.
+- Rapprochement :
+  - mêmes catégories et même total exact d'un poste à l'autre ;
+  - chiffre des avoirs = total de la liste ;
+  - période du panneau = période du serveur.
+- Cas variés :
+  - poste normal ;
+  - menu servi 5 s plus tard ;
+  - premier appel coupé ;
+  - horloge de la veille ;
+  - 40 jours de retard ;
+  - clic avant la première réponse ;
+  - vente annulée.
+- Bilan : préférences de la cloche inchangées, vente d'essai ZZE2E retirée.
+- Résultats :
+  - ancien code 4/7, puis cas A et E en échec ;
+  - nouveau code 10/10 ;
+  - non-régression :
+    - test-cloche 18/18 ;
+    - test-frequence-panier-cloche 11/11 ;
+    - test-lot-i 18/18 ;
+    - test-reserve-voir-suggestions-ecran 15/15 ;
+    - test-reserve-voir-suggestions-droits 108/108 ;
+    - test-campagnes 27/27 ;
+    - bulle 33/33.
+- Non prouvé par un test, donc non corrigé :
+  - ancienne version de la page gardée en cache après un déploiement ;
+  - menu arrivé après 15 s ;
+  - enregistrement de « Choisir les notifications » sans menu (préexistant).
+- Codex 6 : voir `RETOUR_CODEX_6.md`.
