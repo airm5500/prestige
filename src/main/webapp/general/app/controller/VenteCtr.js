@@ -1067,6 +1067,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.checkParamLigneComptant();
         me.checkParamTicketMonnaie();
         me.checkParamEffetChargement();
+        me.verifierClotureEnSuspens();
 
     },
     /*
@@ -3634,6 +3635,8 @@ Ext.define('testextjs.controller.VenteCtr', {
             timeout: me.delaiCloture,
             success: function (response, options) {
                 me.rendreVerrouCloture();
+                /* le serveur a repondu : l'issue est connue, la trace du poste n'a plus lieu d'etre */
+                me.oublierClotureEnSuspens(param.venteId);
                 const result = Ext.JSON.decode(response.responseText, true);
                 progress.hide();
                 if (result.success) {
@@ -8528,6 +8531,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const venteId = param && param.venteId;
         me.envoisCloture = me.envoisCloture || {};
         me.envoisCloture[venteId] = (me.envoisCloture[venteId] || 0) + 1;
+        me.noterClotureEnSuspens(venteId);
         const evt = window.event;
         let pile = '';
         try {
@@ -8621,7 +8625,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             success: function (response) {
                 const result = Ext.JSON.decode(response.responseText, true) || {};
                 if (result.success && result.cloturee) {
-                    suite('cloturee');
+                    suite('cloturee', result);
                     return;
                 }
                 /* Ni cloturee, ni erreur : elle est peut-etre encore en cours d'enregistrement. On redemande
@@ -8632,7 +8636,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                     }, me.attenteVerificationCloture);
                     return;
                 }
-                suite(result.success ? 'nonCloturee' : 'inconnue');
+                suite(result.success ? 'nonCloturee' : 'inconnue', result);
             },
             failure: function () {
                 // Le serveur ne repond toujours pas : on retente, puis on renonce a savoir.
@@ -8714,6 +8718,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const me = this;
         // Une vraie erreur du serveur (400, 500...) garde son message : elle porte une cause, elle n'est pas perdue.
         if (response && response.status > 0 && !response.timedout) {
+            me.oublierClotureEnSuspens(venteId);
             Ext.Msg.alert('Message', me.messageEchecCloture(response));
             return;
         }
@@ -8721,53 +8726,170 @@ Ext.define('testextjs.controller.VenteCtr', {
         me.verifierSiVenteCloturee(venteId, me.essaisVerificationCloture, function (issue) {
             attente.hide();
             me.signalerReponsePerdue(chemin, venteId, issue);
-            const ecranLa = me.venteEnvoyeeAffichee(venteId);
-            if (issue === 'cloturee') {
-                me.noterVenteEncaissee(venteId);
-                if (!ecranLa) {
-                    // L'ecran a ete quitte entre-temps, ou montre une autre vente : on ne le reinitialise pas, on
-                    // informe simplement.
-                    Ext.Msg.alert('Vente enregistrée', 'La vente précédente a bien été enregistrée.');
-                    return;
-                }
-                // La vente EST passee : on enchaine comme apres une cloture ordinaire.
-                apresSucces();
-                return;
-            }
-            if (issue === 'nonCloturee') {
-                if (!ecranLa) {
-                    // Sans l'ecran, il n'y a plus de vente a reprendre : proposer de reessayer n'aurait pas de sens.
-                    Ext.Msg.alert('Vente non enregistrée',
-                            'La vente précédente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.');
-                    return;
-                }
-                Ext.MessageBox.show({
-                    title: 'Vente non enregistrée',
-                    width: 480,
-                    msg: 'La vente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.'
-                            + '<br/>Voulez-vous réessayer&nbsp;?',
-                    buttons: Ext.MessageBox.YESNO,
-                    icon: Ext.MessageBox.QUESTION,
-                    fn: function (bouton) {
-                        // Le temps de repondre, l'ecran a pu etre quitte : on le verifie de nouveau, pas avant.
-                        if (!me.venteEnvoyeeAffichee(venteId)) {
-                            return;
-                        }
-                        if (bouton === 'yes') {
-                            reessayer();
-                            return;
-                        }
-                        const champ = me.getMontantRecu();
-                        if (champ) {
-                            champ.focus(true, 100);
-                        }
-                    }
+            if (issue === 'inconnue') {
+                /* Support appaul du 11/12 (coupure de courant du 10/12, 3 min) : le serveur ne repond toujours pas.
+                 * Renvoyer la caissiere aux ventes terminees, que le serveur coupe ne peut pas afficher, la poussait a
+                 * ressaisir la vente : double encaissement si elle etait passee. On attend son retour, puis on
+                 * conclut comme d'habitude. */
+                me.attendreRetourServeur(venteId, function (issueFinale) {
+                    me.conclureReponsePerdue(venteId, issueFinale, response, apresSucces, reessayer);
                 });
                 return;
             }
-            // On n'a pas pu savoir : on reste prudent, c'est le seul cas ou l'ancien message garde son sens.
-            Ext.Msg.alert('Message', me.messageEchecCloture(response));
+            me.conclureReponsePerdue(venteId, issue, response, apresSucces, reessayer);
         });
+    },
+
+    /* ------------------------------------------------------------------
+     * Cloture en suspens notee sur le poste (support appaul du 11/12)
+     *
+     * Si le poste est relance (page rechargee, PC redemarre) pendant qu'une cloture attend sa reponse, plus personne
+     * ne sait qu'elle etait en suspens. La vente envoyee est notee sur le poste (localStorage) a l'envoi, et effacee
+     * des que l'issue est connue. A la reouverture de l'ecran de vente, une trace restante est verifiee aupres du
+     * serveur et la caissiere est informee, une seule fois.
+     * ------------------------------------------------------------------ */
+    cleClotureEnSuspens: 'prestigeClotureEnSuspens',
+
+    noterClotureEnSuspens: function (venteId) {
+        if (!venteId) {
+            return;
+        }
+        this.clotureSuivie = venteId;
+        try {
+            window.localStorage.setItem(this.cleClotureEnSuspens,
+                    Ext.JSON.encode({venteId: venteId, depuis: Date.now()}));
+        } catch (e) {
+            // stockage du poste indisponible : la verification apres reponse perdue reste assuree par l'ecran
+        }
+    },
+
+    lireClotureEnSuspens: function () {
+        try {
+            return Ext.JSON.decode(window.localStorage.getItem(this.cleClotureEnSuspens) || 'null', true);
+        } catch (e) {
+            return null;
+        }
+    },
+
+    /* N'efface que la trace de CETTE vente : une autre cloture a pu etre notee depuis. */
+    oublierClotureEnSuspens: function (venteId) {
+        if (this.clotureSuivie === venteId) {
+            this.clotureSuivie = null;
+        }
+        const trace = this.lireClotureEnSuspens();
+        if (!trace || (venteId && trace.venteId !== venteId)) {
+            return;
+        }
+        try {
+            window.localStorage.removeItem(this.cleClotureEnSuspens);
+        } catch (e) {
+            // rien a faire
+        }
+    },
+
+    /* A l'ouverture de l'ecran de vente : une cloture laissee en suspens par une session precedente du poste. */
+    verifierClotureEnSuspens: function () {
+        const me = this;
+        const trace = me.lireClotureEnSuspens();
+        // La cloture suivie par CETTE page est encore en cours de traitement : c'est elle qui conclura.
+        if (!trace || !trace.venteId || trace.venteId === me.clotureSuivie) {
+            return;
+        }
+        me.verifierSiVenteCloturee(trace.venteId, me.essaisVerificationCloture, function (issue, result) {
+            if (issue === 'inconnue') {
+                return; // serveur toujours injoignable : la trace reste, on verifiera a la prochaine ouverture
+            }
+            me.oublierClotureEnSuspens(trace.venteId);
+            const ref = result && result.ref ? 'La vente ' + result.ref : 'La vente précédente';
+            if (issue === 'cloturee') {
+                Ext.Msg.alert('Vente enregistrée', ref + ' a bien été enregistrée (sa validation avait été'
+                        + ' interrompue).');
+                return;
+            }
+            Ext.Msg.alert('Vente non enregistrée', ref + ' n\'a pas été enregistrée : aucun encaissement n\'a eu'
+                    + ' lieu.<br/>Retrouvez-la dans les ventes en cours ou en attente pour la terminer.');
+        });
+    },
+
+    /* Intervalle entre deux questions au serveur coupe (support appaul du 11/12). */
+    intervalleAttenteServeur: 5000,
+
+    /**
+     * Le serveur ne repond plus : la vente reste a l'ecran, une fenetre d'attente dit qu'on attend le serveur et qu'il
+     * ne faut pas ressaisir la vente. On redemande regulierement, jusqu'a obtenir une reponse.
+     *
+     * @param venteId identifiant de la vente envoyee
+     * @param suite fonction appelee avec 'cloturee' ou 'nonCloturee' quand le serveur repond enfin
+     */
+    attendreRetourServeur: function (venteId, suite) {
+        const me = this;
+        const attente = Ext.MessageBox.wait('Serveur injoignable : la vente sera vérifiée dès son retour.'
+                + '<br/><b>Ne ressaisissez pas cette vente.</b>', 'Serveur injoignable');
+        const essayer = function () {
+            me.verifierSiVenteCloturee(venteId, me.essaisVerificationCloture, function (issue) {
+                if (issue === 'inconnue') {
+                    Ext.defer(essayer, me.intervalleAttenteServeur);
+                    return;
+                }
+                attente.hide();
+                suite(issue);
+            });
+        };
+        Ext.defer(essayer, me.intervalleAttenteServeur);
+    },
+
+    /* Issue connue d'une cloture dont la reponse s'est perdue : on enchaine (ticket, reessayer) ou on informe. */
+    conclureReponsePerdue: function (venteId, issue, response, apresSucces, reessayer) {
+        const me = this;
+        if (issue !== 'inconnue') {
+            me.oublierClotureEnSuspens(venteId);
+        }
+        const ecranLa = me.venteEnvoyeeAffichee(venteId);
+        if (issue === 'cloturee') {
+            me.noterVenteEncaissee(venteId);
+            if (!ecranLa) {
+                // L'ecran a ete quitte entre-temps, ou montre une autre vente : on ne le reinitialise pas, on
+                // informe simplement.
+                Ext.Msg.alert('Vente enregistrée', 'La vente précédente a bien été enregistrée.');
+                return;
+            }
+            // La vente EST passee : on enchaine comme apres une cloture ordinaire.
+            apresSucces();
+            return;
+        }
+        if (issue === 'nonCloturee') {
+            if (!ecranLa) {
+                // Sans l'ecran, il n'y a plus de vente a reprendre : proposer de reessayer n'aurait pas de sens.
+                Ext.Msg.alert('Vente non enregistrée',
+                        'La vente précédente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.');
+                return;
+            }
+            Ext.MessageBox.show({
+                title: 'Vente non enregistrée',
+                width: 480,
+                msg: 'La vente n\'a pas été enregistrée : aucun encaissement n\'a eu lieu.'
+                        + '<br/>Voulez-vous réessayer&nbsp;?',
+                buttons: Ext.MessageBox.YESNO,
+                icon: Ext.MessageBox.QUESTION,
+                fn: function (bouton) {
+                    // Le temps de repondre, l'ecran a pu etre quitte : on le verifie de nouveau, pas avant.
+                    if (!me.venteEnvoyeeAffichee(venteId)) {
+                        return;
+                    }
+                    if (bouton === 'yes') {
+                        reessayer();
+                        return;
+                    }
+                    const champ = me.getMontantRecu();
+                    if (champ) {
+                        champ.focus(true, 100);
+                    }
+                }
+            });
+            return;
+        }
+        // On n'a pas pu savoir : on reste prudent, c'est le seul cas ou l'ancien message garde son sens.
+        Ext.Msg.alert('Message', me.messageEchecCloture(response));
     },
 
     /* Retour du 05/12 : un Entree de trop (double appui, touche tenue, Entree de la douchette) arrive sur l'ecran deja
@@ -9143,6 +9265,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                 timeout: me.delaiCloture,
                 success: function (response, options) {
                     me.rendreVerrouCloture();
+                    me.oublierClotureEnSuspens(param.venteId);
                     let result = Ext.JSON.decode(response.responseText, true);
                     progress.hide();
                     if (result.success) {
