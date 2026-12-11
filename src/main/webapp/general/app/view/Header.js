@@ -675,6 +675,11 @@ var PrestigeDroitsReserve = window.PrestigeDroitsReserve = (function () {
         return droits === null || typeof droits.majRapide !== 'boolean' ? null : droits.majRapide;
     }
 
+    /* demande du 11/12 : annuler une MAJ rapide enregistree (droit P_RESERVE_MAJ_RAPIDE_ANNULER) */
+    function majRapideAnnuler() {
+        return droits === null || typeof droits.majRapideAnnuler !== 'boolean' ? null : droits.majRapideAnnuler;
+    }
+
     /**
      * Apres la creation d'une suggestion : sans le droit de voir les suggestions, on ne l'ouvre pas, on dit qu'elle
      * sera traitee par une personne habilitee. Rend true si le message a ete affiche (l'appelant s'arrete alors).
@@ -689,7 +694,7 @@ var PrestigeDroitsReserve = window.PrestigeDroitsReserve = (function () {
     }
 
     return {charger: charger, voirSuggestions: voirSuggestions, voirListe: voirListe, majRapide: majRapide,
-        demandeCreee: demandeCreee};
+        majRapideAnnuler: majRapideAnnuler, demandeCreee: demandeCreee};
 })();
 
 // ===================================================================

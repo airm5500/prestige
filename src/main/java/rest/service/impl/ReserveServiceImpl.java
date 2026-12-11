@@ -1042,6 +1042,28 @@ public class ReserveServiceImpl implements ReserveService {
                     .setParameter(1, ORIGINE_MAJ_RAPIDE).setParameter(2, motifId).setParameter(3, motif)
                     .setParameter(4, commentaire.isEmpty() ? null : commentaire).setParameter(5, mouvementId)
                     .executeUpdate();
+            /*
+             * Demande du 11/12 : ligne d'une MAJ rapide enregistree. Elle passe a VALIDEE dans la meme transaction que
+             * son mouvement (avant / apres, mouvement, operateur, date et heure) : jamais l'un sans l'autre. Deja
+             * validee par ailleurs (deux postes, double clic) : tout est defait.
+             */
+            long majLigneId = ligne.optLong("majLigneId", 0L);
+            if (majLigneId > 0) {
+                int maj = em
+                        .createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'VALIDEE', str_ETAT = NULL,"
+                                + " int_RAYON_VU = ?1, int_RESERVE_VU = ?2, int_RAYON = ?3, int_RESERVE = ?4, int_MOTIF_ID = ?5,"
+                                + " str_COMMENTAIRE = ?6, lg_MOUVEMENT_ID = ?7, lg_USER_VALIDATION = ?8, dt_VALIDATION = NOW(),"
+                                + " dt_UPDATED = NOW() WHERE id = ?9 AND lg_FAMILLE_ID = ?10 AND statut = 'A_VALIDER'")
+                        .setParameter(1, rayonActuel).setParameter(2, reserveActuel).setParameter(3, calc.rayonApres)
+                        .setParameter(4, calc.reserveApres).setParameter(5, motifId)
+                        .setParameter(6, commentaire.isEmpty() ? null : commentaire).setParameter(7, mouvementId)
+                        .setParameter(8, user.getLgUSERID()).setParameter(9, majLigneId).setParameter(10, familleId)
+                        .executeUpdate();
+                if (maj != 1) {
+                    markRollback();
+                    return refusMaj(familleId, "Cette ligne a déjà été validée ou retirée de la MAJ.", null, null);
+                }
+            }
             LOG.log(Level.INFO, "majRapide famille={0} rayon {1}->{2} reserve {3}->{4} motif={5} user={6}",
                     new Object[] { familleId, rayonActuel, calc.rayonApres, reserveActuel, calc.reserveApres, motifId,
                             user.getLgUSERID() });
@@ -1089,6 +1111,106 @@ public class ReserveServiceImpl implements ReserveService {
         }
         return new JSONObject().put("success", ok == total).put("traites", ok).put("total", total)
                 .put("refus", total - ok).put("details", details);
+    }
+
+    /**
+     * Demande du 11/12 : annulation d'une MAJ rapide enregistree (droit P_RESERVE_MAJ_RAPIDE_ANNULER verifie par la
+     * ressource). Chaque ligne validee est defaite par le mouvement inverse (meme quantite, sens contraire, rattache a
+     * son mouvement d'origine). Tout ou rien : si une ligne ne peut plus etre defaite (stock insuffisant, mouvement
+     * deja annule), rien n'est fait et ces lignes sont rendues. La MAJ est verrouillee : deux annulations simultanees
+     * ne passent pas deux fois.
+     */
+    @Override
+    public JSONObject annulerMajRapide(TUser user, int majId, String motif) {
+        String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        String motifAnnulation = motif == null || motif.trim().isEmpty() ? "Annulation de la MAJ rapide n° " + majId
+                : motif.trim();
+        if (motifAnnulation.length() > 255) {
+            motifAnnulation = motifAnnulation.substring(0, 255);
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object> etat = em
+                    .createNativeQuery(
+                            "SELECT statut FROM maj_rapide_reserve WHERE id = ?1 AND lg_EMPLACEMENT_ID = ?2 FOR UPDATE")
+                    .setParameter(1, majId).setParameter(2, empl).getResultList();
+            if (etat.isEmpty()) {
+                return fail(CODE_MOUVEMENT_INTROUVABLE, "MAJ rapide introuvable.");
+            }
+            if ("ANNULEE".equals(String.valueOf(etat.get(0)))) {
+                return fail(CODE_DEJA_ANNULE, "Cette MAJ rapide est déjà annulée.");
+            }
+            @SuppressWarnings("unchecked")
+            List<Object[]> lignes = em
+                    .createNativeQuery("SELECT l.id, l.lg_MOUVEMENT_ID, f.int_CIP, f.str_NAME"
+                            + " FROM maj_rapide_reserve_ligne l JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID"
+                            + " WHERE l.maj_id = ?1 AND l.statut = 'VALIDEE' ORDER BY l.lg_FAMILLE_ID")
+                    .setParameter(1, majId).getResultList();
+            if (lignes.isEmpty()) {
+                return fail(CODE_MOUVEMENT_INTROUVABLE,
+                        "Aucune ligne validée : rien à annuler (une MAJ en cours s'abandonne depuis sa saisie).");
+            }
+            JSONArray refus = new JSONArray();
+            int defaits = 0;
+            for (Object[] l : lignes) {
+                String mouvementId = l[1] == null ? null : String.valueOf(l[1]);
+                TMouvementReserve source = mouvementId == null ? null : em.find(TMouvementReserve.class, mouvementId);
+                String produit = (l[2] == null ? "" : l[2]) + " " + (l[3] == null ? "" : l[3]);
+                if (source == null || source.getLgFAMILLEID() == null || nz(source.getIntQTE()) <= 0) {
+                    refus.put(new JSONObject().put("produit", produit).put("raison", "mouvement introuvable"));
+                    continue;
+                }
+                if (dejaAnnule(mouvementId)) {
+                    refus.put(new JSONObject().put("produit", produit).put("raison", "mouvement déjà annulé"));
+                    continue;
+                }
+                String typeInverse = TMouvementReserve.TYPE_ASSORT.equals(source.getStrTYPE())
+                        ? TMouvementReserve.TYPE_REASSORT : TMouvementReserve.TYPE_ASSORT;
+                JSONObject r = doMove(user, source.getLgFAMILLEID().getLgFAMILLEID(), nz(source.getIntQTE()),
+                        typeInverse);
+                if (!r.optBoolean("success", false)) {
+                    refus.put(new JSONObject().put("produit", produit).put("raison",
+                            r.optString("message", r.optString("msg", "mouvement inverse refusé"))));
+                    continue;
+                }
+                String inverseId = r.optString("lg_MOUVEMENT_ID", null);
+                em.flush();
+                em.createNativeQuery("UPDATE t_mouvement_reserve SET lg_MOUVEMENT_SOURCE_ID = ?1,"
+                        + " str_MOTIF_ANNULATION = ?2, str_ORIGINE = ?3 WHERE lg_MOUVEMENT_ID = ?4")
+                        .setParameter(1, mouvementId).setParameter(2, motifAnnulation)
+                        .setParameter(3, ORIGINE_MAJ_RAPIDE).setParameter(4, inverseId).executeUpdate();
+                em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'ANNULEE',"
+                        + " lg_MOUVEMENT_ANNULATION_ID = ?1, dt_UPDATED = NOW() WHERE id = ?2")
+                        .setParameter(1, inverseId).setParameter(2, ((Number) l[0]).longValue()).executeUpdate();
+                defaits++;
+            }
+            if (refus.length() > 0) {
+                markRollback();
+                return fail(CODE_MAJ_RAPIDE_REFUS,
+                        "Annulation impossible : " + refus.length()
+                                + " ligne(s) ne peuvent plus être défaites. Rien n'a été modifié.").put("lignes",
+                                        refus);
+            }
+            em.createNativeQuery("UPDATE maj_rapide_reserve SET statut = 'ANNULEE', lg_USER_ANNULATION = ?1,"
+                    + " dt_ANNULATION = NOW(), str_MOTIF_ANNULATION = ?2, dt_UPDATED = NOW() WHERE id = ?3")
+                    .setParameter(1, user.getLgUSERID()).setParameter(2, motifAnnulation).setParameter(3, majId)
+                    .executeUpdate();
+            /* lignes jamais validees : elles n'ont rien deplace, elles sont retirees */
+            em.createNativeQuery("DELETE FROM maj_rapide_reserve_ligne WHERE maj_id = ?1 AND statut = 'A_VALIDER'")
+                    .setParameter(1, majId).executeUpdate();
+            LOG.log(Level.INFO, "annulerMajRapide maj={0} lignes={1} user={2}",
+                    new Object[] { majId, defaits, user.getLgUSERID() });
+            return new JSONObject().put("success", true).put("defaits", defaits).put("msg",
+                    "MAJ rapide n° " + majId + " annulée : " + defaits + " mouvement(s) défait(s).");
+        } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+            LOG.log(Level.WARNING, "annulerMajRapide CONFLIT maj=" + majId, e);
+            markRollback();
+            return fail(CODE_CONFLIT_CONCURRENCE, "Un produit de cette MAJ est en cours de modification : réessayez.");
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "annulerMajRapide ECHEC maj=" + majId, e);
+            markRollback();
+            return fail(CODE_ERREUR_TECHNIQUE, "Échec de l'annulation : rien n'a été modifié.");
+        }
     }
 
     // ----------------------------------------------------------- ANNULATION

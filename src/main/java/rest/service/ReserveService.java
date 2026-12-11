@@ -189,6 +189,9 @@ public interface ReserveService {
     /** Plan du 08/12, point 4 : le panier, produit par produit, refus ligne par ligne. */
     JSONObject majRapideLot(TUser user, java.util.List<JSONObject> lignes);
 
+    /** Demande du 11/12 : annule une MAJ rapide enregistree (mouvements inverses, tout ou rien). */
+    JSONObject annulerMajRapide(TUser user, int majId, String motif);
+
     /** Utilisateurs ayant effectue au moins un mouvement, pour alimenter le filtre correspondant. */
     JSONArray utilisateursMouvements(TUser user);
 

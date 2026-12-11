@@ -247,7 +247,9 @@ public class ReserveRessource {
                         /* plan du 21/11, point 13 : onglet LISTE RESERVE */
                         .put("voirListe", voitListe())
                         /* plan du 08/12, point 4 : onglet MAJ RAPIDES */
-                        .put("majRapide", Droits.a(servletRequest, P_MAJ_RAPIDE)).toString())
+                        .put("majRapide", Droits.a(servletRequest, P_MAJ_RAPIDE))
+                        /* demande du 11/12 : annuler une MAJ rapide enregistree */
+                        .put("majRapideAnnuler", Droits.a(servletRequest, MajRapidesRessource.P_ANNULER)).toString())
                 .build();
     }
 
