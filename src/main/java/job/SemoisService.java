@@ -143,12 +143,20 @@ public class SemoisService {
         }
     }
 
+    /**
+     * Recalcul du mois a faire : le dernier calcul n'est pas du mois en cours, annee comprise (11/12 : seul le mois
+     * etait compare, un dernier calcul de decembre 2025 passait pour fait en decembre 2026).
+     */
+    static boolean calculDuMois(LocalDate dernierCalcul, LocalDate aujourdhui) {
+        return !java.time.YearMonth.from(dernierCalcul).equals(java.time.YearMonth.from(aujourdhui));
+    }
+
     public void execute() {
         try {
             TParameters p = em.find(TParameters.class, "KEY_DAY_SEUIL_REAPPRO");// derniere date de mise a jour stock
             // reappro
             LocalDate date = LocalDate.parse(p.getStrVALUE());
-            if (date.getMonthValue() != LocalDate.now().getMonthValue()) {
+            if (calculDuMois(date, LocalDate.now())) {
                 computeReapproSemois();
                 userTransaction.begin();
                 p.setStrVALUE(LocalDate.now().toString());

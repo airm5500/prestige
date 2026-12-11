@@ -11,6 +11,8 @@ import javax.annotation.PostConstruct;
 import javax.ejb.DependsOn;
 import javax.ejb.Singleton;
 import javax.ejb.Startup;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
 
 /**
@@ -153,8 +155,14 @@ public class StartupOrchestrationService {
      * Déclenché au démarrage de l'application, après Flyway. L'injection de {@link JobCalendar},
      * {@link StockDailyScheduler} et {@link NotificationScheduler} par le conteneur suffit à enregistrer leurs
      * {@code @Schedule} périodiques.
+     * <p>
+     * Sans transaction (11/12) : chaque étape a la sienne, validée à son retour. Auparavant, la transaction du
+     * conteneur englobait tout le pipeline : la purge des suggestions de l'étape Calendrier (déclencheur de V8.4.2 →
+     * proc_indicateur_sugges → UPDATE t_famille) gardait les fiches verrouillées jusqu'à la fin, et SEMOIS, sur une
+     * autre connexion, attendait ces verrous : « Lock wait timeout » toutes les 50 s, démarrage jamais fini.
      */
     @PostConstruct
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void onStartup() {
         executePipeline("STARTUP");
     }
@@ -165,6 +173,7 @@ public class StartupOrchestrationService {
      * @param trigger
      *            identifiant du déclencheur (pour les logs)
      */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void executePipeline(String trigger) {
         if (!appConfig.isServerMode()) {
             LOG.info("[PIPELINE-" + trigger + "] Mode '" + appConfig.getApplicationMode()
