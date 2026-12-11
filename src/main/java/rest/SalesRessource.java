@@ -443,6 +443,10 @@ public class SalesRessource {
         if (refusDroit != null) {
             return refusDroit;
         }
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         return Response.ok().entity(salesService.addRemise(params).toString()).build();
 
     }
@@ -473,6 +477,10 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
         }
         /*
          * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
@@ -514,8 +522,16 @@ public class SalesRessource {
         if (acteur != null) {
             rest.service.impl.VenteSaisieService.Reponse r = venteSaisie.reprendreAttente(id, acteur);
             if (!r.admis) {
+                /*
+                 * plan du 08/12, point 9 : vente en cours ailleurs, et le droit « Reprendre ici » : l'écran le propose
+                 */
                 return Response.ok().entity(VenteSaisieRessource.json(r).put("verrouillee", "EN_COURS".equals(r.etat))
-                        .put("cloturee", "CLOTUREE".equals(r.etat)).toString()).build();
+                        .put("cloturee", "CLOTUREE".equals(r.etat))
+                        .put("reprendreIci",
+                                "EN_COURS".equals(r.etat)
+                                        && acteur.droits.contains(util.vente.EtatsSaisieVente.Droit.REPRENDRE_ICI))
+                        /* contre-verification Codex (3) : titulaire vu, renvoye par « Reprendre ici » */
+                        .put("tenueVue", venteSaisie.empreinteTenue(id)).toString()).build();
             }
         }
         return Response.ok().entity(salesService.rappelerVenteEnAttente(id, tu).toString()).build();
@@ -533,6 +549,10 @@ public class SalesRessource {
     @POST
     @Path("net/vno")
     public Response netPayer(SalesParams params) throws JSONException {
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.shownetpayVno(params);
         return Response.ok().entity(json.toString()).build();
@@ -541,6 +561,10 @@ public class SalesRessource {
     @POST
     @Path("net/assurance")
     public Response netPayerAssurance(SalesParams params) throws JSONException {
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         // Meme garde que pour l'ajout : vente disparue ou cloturee, client detache, aucun tiers payant : le calcul
         // du net tombait en erreur 500 sans rien dire a la caissiere.
         String motif = salesService.controleCalculNetAssurance(params);
@@ -558,6 +582,10 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
         }
         /*
          * Contre-indications du dossier du client (05/12/2026) : en mode B, refus tant qu'une contre-indication absolue
@@ -604,6 +632,10 @@ public class SalesRessource {
     @POST
     @Path("updatetypevente")
     public Response updatetypevente(SalesParams params) {
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.transformerVente(params);
         return Response.ok().entity(json.toString()).build();
@@ -612,6 +644,10 @@ public class SalesRessource {
     @GET
     @Path("removetp/{compteClientId}/{venteId}")
     public Response removetp(@PathParam("compteClientId") String compteClientId, @PathParam("venteId") String venteId) {
+        Response ailleurs = refusTenueAilleurs(venteId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject jsono = salesService.removetierspayant(compteClientId, venteId);
         return Response.ok().entity(jsono.toString()).build();
@@ -620,6 +656,10 @@ public class SalesRessource {
     @POST
     @Path("addtp/{venteId}")
     public Response addtp(@PathParam("venteId") String venteId, SalesParams params) {
+        Response ailleurs = refusTenueAilleurs(venteId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject jsono = salesService.addtierspayant(venteId, params);
         return Response.ok().entity(jsono.toString()).build();
@@ -783,6 +823,10 @@ public class SalesRessource {
             @QueryParam("start") int start, @QueryParam("limit") int limit, @QueryParam("query") String query) {
         // Vente disparue ou deja cloturee, produit absent : le motif remonte a l'ecran au lieu d'une erreur 500
         // levee au fond du traitement (l'identifiant manquant partait chercher une vente inexistante).
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         String motif = salesService.controleAjoutProduit(params);
         if (motif != null) {
             return Response.ok().entity(ResultFactory.getFailResult(motif)).build();
@@ -824,6 +868,10 @@ public class SalesRessource {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
         params.setUserId(tu);
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         String json;
         if (org.apache.commons.lang3.StringUtils.isBlank(params.getVenteId())) {
             params.setStatut(params.isPrevente() ? Constant.STATUT_PENDING : Constant.STATUT_IS_PROGRESS);
@@ -843,6 +891,10 @@ public class SalesRessource {
         if (utilisateur() == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
+        Response ailleurs = refusTenueAilleurs(venteSaisie.venteDuKit(kitVenteId));
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         String json = kitVenteService.changerNombre(kitVenteId, nombre).toString();
         return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
     }
@@ -854,6 +906,10 @@ public class SalesRessource {
             @QueryParam("start") int start, @QueryParam("limit") int limit, @QueryParam("query") String query) {
         if (utilisateur() == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        Response ailleurs = refusTenueAilleurs(venteSaisie.venteDuKit(kitVenteId));
+        if (ailleurs != null) {
+            return ailleurs;
         }
         String json = kitVenteService.retirer(kitVenteId).toString();
         return Response.ok().entity(avecLignes(json, LignesDemandees.de(lignes, start, limit, query))).build();
@@ -875,7 +931,33 @@ public class SalesRessource {
      * Retrait d'un produit refuse : la vente n'est plus en cours (cloturee entre-temps par une autre caisse) ou la
      * ligne n'existe plus. Le motif remonte a l'ecran au lieu d'une erreur 500 laissee par la contrainte de base.
      */
+    /**
+     * Plan du 08/12, point 9 : une vente reprise sur un autre poste ou un autre onglet (« Reprendre ici », ou rappelée
+     * ailleurs après 2 minutes sans signal) ne s'écrit plus depuis l'écran qui la tenait. Null : rien ne s'y oppose.
+     */
+    private Response refusTenueAilleurs(String venteId) {
+        if (venteId == null || venteId.trim().isEmpty()) {
+            return null;
+        }
+        rest.service.impl.VenteSaisieService.Acteur a = VenteSaisieRessource.acteur(servletRequest);
+        String motif = a == null ? null : venteSaisie.tenueAilleurs(venteId, a);
+        if (motif == null) {
+            return null;
+        }
+        return Response.ok()
+                .entity(new JSONObject().put("success", false).put("msg", motif).put("tenueAilleurs", true).toString())
+                .build();
+    }
+
+    private Response refusTenueAilleursLigne(String itemId) {
+        return refusTenueAilleurs(venteSaisie.venteDeLaLigne(itemId));
+    }
+
     private Response refusRetraitLigne(String itemId) {
+        Response ailleurs = refusTenueAilleursLigne(itemId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         String motif = salesService.controleRetraitLigne(itemId);
         if (motif == null) {
             return null;
@@ -907,6 +989,10 @@ public class SalesRessource {
         if (tu == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
+        Response ailleurs = refusTenueAilleursLigne(itemId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         JSONObject json = salesService.marquerLigneComptant(itemId, params != null && params.isComptant());
         int http = json.optInt("http", 200);
         return Response.status(http).entity(json.toString()).build();
@@ -915,6 +1001,15 @@ public class SalesRessource {
     @POST
     @Path("update/item/vno")
     public Response updateItemVente(SalesParams params) {
+        // Contre-verification Codex (point 8) : la garde porte sur la vente de la ligne modifiee, et sur la vente
+        // annoncee si elle differe.
+        Response ailleurs = refusTenueAilleursLigne(params.getItemId());
+        if (ailleurs == null && params.getVenteId() != null && !params.getVenteId().isEmpty()) {
+            ailleurs = refusTenueAilleurs(params.getVenteId());
+        }
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         JSONObject json;
         try {
             json = salesService.updateTPreenregistrementDetail(params);
@@ -969,6 +1064,10 @@ public class SalesRessource {
     @POST
     @Path("remise-depot")
     public Response addRemiseDepot(SalesParams params) throws JSONException {
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.updatRemiseVenteDepot(params.getVenteId(), params.getRemiseDepot());
         return Response.ok().entity(json.toString()).build();
@@ -981,6 +1080,10 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE_DEPOT);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
         }
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
@@ -997,6 +1100,10 @@ public class SalesRessource {
                 Constant.PRIVILEGES_CLOTURE_VENTE_DEPOT);
         if (refusDroit != null) {
             return refusDroit;
+        }
+        Response ailleurs = refusTenueAilleurs(clotureVenteParams.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
         }
         HttpSession hs = servletRequest.getSession();
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);
@@ -1021,6 +1128,10 @@ public class SalesRessource {
     @POST
     @Path("shownetpaydepotAgree")
     public Response shownetpaydepotAgree(SalesParams params) throws JSONException {
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.shownetpaydepotAgree(params);
         return Response.ok().entity(json.toString()).build();
@@ -1029,6 +1140,10 @@ public class SalesRessource {
     @POST
     @Path("update/client")
     public Response updateVenteClient(SalesParams params) throws JSONException {
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.updateclient(params);
         return Response.ok().entity(json.toString()).build();
@@ -1148,6 +1263,10 @@ public class SalesRessource {
     @PUT
     @Path("retmoveClient/{id}")
     public Response retmoveClient(@PathParam("id") String venteId) throws JSONException {
+        Response ailleurs = refusTenueAilleurs(venteId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.removeClientToVente(venteId);
         return Response.ok().entity(json.toString()).build();
@@ -1156,6 +1275,10 @@ public class SalesRessource {
     @PUT
     @Path("modifiertypevente/{id}")
     public Response modifiertypevente(@PathParam("id") String venteId, ClotureVenteParams params) throws JSONException {
+        Response ailleurs = refusTenueAilleurs(venteId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.modifiertypevente(venteId, params);
         return Response.ok().entity(json.toString()).build();
@@ -1165,6 +1288,10 @@ public class SalesRessource {
     @Path("client/{id}")
     public Response updateCurrentVenteClientData(@PathParam("id") String venteId, SalesParams params)
             throws JSONException {
+        Response ailleurs = refusTenueAilleurs(venteId);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.mettreAjourDonneesClientVenteExistante(venteId, params);
         return Response.ok().entity(json.toString()).build();
@@ -1197,6 +1324,10 @@ public class SalesRessource {
     @Path("tp/{id}")
     public Response modifiertierspayantprincipal(@PathParam("id") String id, ClotureVenteParams params)
             throws JSONException {
+        Response ailleurs = refusTenueAilleurs(id);
+        if (ailleurs != null) {
+            return ailleurs;
+        }
 
         JSONObject json = salesService.modificationVentetierpayantprincipal(id, params);
         return Response.ok().entity(json.toString()).build();
@@ -1231,6 +1362,10 @@ public class SalesRessource {
     @POST
     @Path("update/medecin")
     public Response updateMedecin(SalesParams params) {
+        Response ailleurs = refusTenueAilleurs(params.getVenteId());
+        if (ailleurs != null) {
+            return ailleurs;
+        }
         HttpSession hs = servletRequest.getSession();
 
         TUser tu = (TUser) hs.getAttribute(Constant.AIRTIME_USER);

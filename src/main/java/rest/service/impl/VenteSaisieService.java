@@ -62,13 +62,31 @@ public class VenteSaisieService {
     public static final class Acteur {
         public final String utilisateurId;
         public final String poste;
+        /**
+         * Qui tient la vente : session HTTP, suivie de « # » et de l'identifiant de l'onglet quand l'écran l'envoie
+         * (plan du 08/12, point 9 : deux onglets du même navigateur partagent la session HTTP).
+         */
         public final String session;
+        /** session HTTP seule */
+        public final String sessionHttp;
+        /** identifiant de l'onglet ; null pour un appel qui ne l'envoie pas (ancien écran) */
+        public final String onglet;
         public final Set<Droit> droits;
 
         public Acteur(String utilisateurId, String poste, String session, Set<Droit> droits) {
+            this(utilisateurId, poste, session, null, droits);
+        }
+
+        public Acteur(String utilisateurId, String poste, String sessionHttp, String onglet, Set<Droit> droits) {
             this.utilisateurId = utilisateurId;
             this.poste = poste;
-            this.session = session;
+            this.sessionHttp = sessionHttp;
+            this.onglet = sessionHttp == null ? null : onglet;
+            String t = sessionHttp == null ? null
+                    : (this.onglet == null ? sessionHttp : sessionHttp + "#" + this.onglet);
+            /* colonne saisie_session : 64 caractères ; l'onglet (16 au plus) est gardé en entier */
+            this.session = t == null || t.length() <= 64 ? t : this.onglet == null ? t.substring(0, 64)
+                    : sessionHttp.substring(0, 64 - this.onglet.length() - 1) + "#" + this.onglet;
             this.droits = droits == null ? EnumSet.noneOf(Droit.class) : droits;
         }
 
@@ -225,7 +243,158 @@ public class VenteSaisieService {
     }
 
     private static boolean tenue(Vente v, Acteur a) {
-        return a.session != null && a.session.equals(v.session);
+        return tenue(v.session, a);
+    }
+
+    /**
+     * La vente tenue par {@code tenant} (colonne saisie_session) l'est-elle par cet acteur ? Même session et même
+     * onglet. Compatibilité : un appel sans identifiant d'onglet (ancien écran) ou une vente tenue avant la mise à jour
+     * (sans onglet) se comparent sur la seule session HTTP, comme avant.
+     */
+    public static boolean tenue(String tenant, Acteur a) {
+        if (tenant == null || a == null || a.session == null) {
+            return false;
+        }
+        if (tenant.equals(a.session)) {
+            return true;
+        }
+        int i = tenant.indexOf('#');
+        String http = i < 0 ? tenant : tenant.substring(0, i);
+        // contre-verification Codex (1) : une valeur a la longueur de la colonne a pu etre tronquee ; sa session se
+        // compare alors sur la partie gardee.
+        boolean memeHttp = http.equals(a.sessionHttp) || (tenant.length() == 64 && a.sessionHttp != null
+                && a.sessionHttp.length() > http.length() && a.sessionHttp.startsWith(http));
+        return (a.onglet == null || i < 0) && memeHttp;
+    }
+
+    /** Message de l'écran qui ne tient plus la vente (plan du 08/12, point 9). */
+    static String messageTenueAilleurs(String poste) {
+        return "Cette vente a été reprise sur un autre poste ou un autre onglet"
+                + (poste == null || poste.isEmpty() ? "" : " (" + poste + ")")
+                + " : elle ne peut plus être modifiée ici.";
+    }
+
+    /**
+     * Plan du 08/12, point 9 : garde des écritures d'une vente (ajout, modification, retrait de ligne, clôture). Motif
+     * du refus quand la vente est en cours de saisie et tenue par un autre poste ou un autre onglet ; null sinon (vente
+     * sans état, en attente, interrompue, tenue par cet écran : comportement d'avant). Lecture seule, sans verrou : la
+     * garde de clôture reste la protection absolue contre la double validation.
+     */
+    @Lock(LockType.READ)
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public String tenueAilleurs(String venteId, Acteur a) {
+        if (venteId == null || venteId.isEmpty() || a == null) {
+            return null;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT etat_saisie, saisie_session, saisie_poste"
+                            + " FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = ?1")
+                    .setParameter(1, venteId).getResultList();
+            if (l.isEmpty()) {
+                return null;
+            }
+            Object[] r = l.get(0);
+            if (!Etat.EN_COURS.name().equals(r[0]) || r[1] == null || tenue(String.valueOf(r[1]), a)) {
+                return null;
+            }
+            return messageTenueAilleurs(r[2] == null ? null : String.valueOf(r[2]));
+        } catch (RuntimeException e) {
+            /* garde de confort : une lecture en échec ne bloque pas la saisie */
+            LOG.log(Level.WARNING, "tenueAilleurs", e);
+            return null;
+        }
+    }
+
+    /** Vente d'une ligne (routes qui ne reçoivent que l'identifiant de la ligne). */
+    @Lock(LockType.READ)
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public String venteDeLaLigne(String ligneId) {
+        if (ligneId == null || ligneId.isEmpty()) {
+            return null;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> l = em.createNativeQuery("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement_detail"
+                + " WHERE lg_PREENREGISTREMENT_DETAIL_ID = ?1").setParameter(1, ligneId).getResultList();
+        return l.isEmpty() || l.get(0) == null ? null : String.valueOf(l.get(0));
+    }
+
+    /**
+     * Contre-verification Codex du point 9 (3) : empreinte de la tenue (session et onglet), donnee a l'ecran a la place
+     * de la session elle-meme. Une vente sans tenue a l'empreinte de la chaine vide.
+     */
+    public static String empreinte(String session) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((session == null ? "" : session).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                b.append(String.format("%02x", h[i]));
+            }
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Empreinte de la tenue actuelle d'une vente (refus de rappel avec « Reprendre ici »). */
+    @Lock(LockType.READ)
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public String empreinteTenue(String venteId) {
+        @SuppressWarnings("unchecked")
+        List<Object> l = em
+                .createNativeQuery(
+                        "SELECT saisie_session FROM t_preenregistrement" + " WHERE lg_PREENREGISTREMENT_ID = ?1")
+                .setParameter(1, venteId).getResultList();
+        return empreinte(l.isEmpty() || l.get(0) == null ? null : String.valueOf(l.get(0)));
+    }
+
+    /** Contre-verification Codex du point 9 : vente d'un kit de vente (garde des routes de kit). */
+    @Lock(LockType.READ)
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public String venteDuKit(String kitVenteId) {
+        if (kitVenteId == null || kitVenteId.isEmpty()) {
+            return null;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> l = em.createNativeQuery("SELECT lg_PREENREGISTREMENT_ID FROM kit_vente WHERE id = ?1")
+                .setParameter(1, kitVenteId).getResultList();
+        return l.isEmpty() || l.get(0) == null ? null : String.valueOf(l.get(0));
+    }
+
+    /**
+     * Plan du 08/12, point 9 : « Reprendre ici » une vente en cours de saisie sur un autre poste ou un autre onglet,
+     * avec le droit, le jour même. La vente reste en cours, tenue désormais par cet écran ; le verrou de rappel
+     * historique passe à cet utilisateur. Le geste est au journal, avec le poste qui la tenait.
+     */
+    public Reponse reprendreIci(String venteId, Acteur a, String tenueVue) {
+        Vente v = lire(venteId);
+        if (v == null) {
+            return introuvable();
+        }
+        /*
+         * Contre-verification Codex du point 9 (3) : l'ecran dit quel titulaire il a vu. Si la vente a change de mains
+         * depuis (autre reprise), rien n'est fait : deux ecrans ne recoivent jamais tous deux un succes.
+         */
+        if (v.etat == Etat.EN_COURS && (tenueVue == null || !tenueVue.equals(empreinte(v.session)))) {
+            String motif = "Cette vente a changé de poste ou d'onglet depuis l'affichage : rien n'est fait."
+                    + " Rechargez la liste puis recommencez.";
+            journaliser(v, Geste.REPRENDRE_ICI.name(), v.etat, v.etat, false, motif, null, a);
+            return new Reponse(false, v.etat, motif, false);
+        }
+        String avant = v.poste == null ? null : ("AVANT " + v.poste);
+        Reponse r = appliquer(v, Geste.REPRENDRE_ICI, a, tenue(v, a),
+                avant == null ? null : (avant.length() > 60 ? avant.substring(0, 60) : avant));
+        if (r.admis) {
+            dal.TUser u = a.utilisateurId == null ? null : em.find(dal.TUser.class, a.utilisateurId);
+            String nom = u == null ? null
+                    : (String.valueOf(u.getStrFIRSTNAME()) + " " + String.valueOf(u.getStrLASTNAME())).trim();
+            em.createNativeQuery("UPDATE t_preenregistrement SET str_RAPPEL_PAR = ?2, dt_RAPPEL_LE = ?3"
+                    + " WHERE lg_PREENREGISTREMENT_ID = ?1").setParameter(1, v.id).setParameter(2, nom)
+                    .setParameter(3, Timestamp.valueOf(maintenant())).executeUpdate();
+        }
+        return r;
     }
 
     private static Reponse introuvable() {
@@ -251,9 +420,7 @@ public class VenteSaisieService {
         }
         if (v.etat == Etat.EN_COURS) {
             if (!tenue(v, a)) {
-                return new Reponse(false, v.etat,
-                        "Cette vente est ouverte sur un autre poste (" + (v.poste == null ? "?" : v.poste) + ").",
-                        false);
+                return new Reponse(false, v.etat, messageTenueAilleurs(v.poste), false);
             }
             em.createNativeQuery("UPDATE t_preenregistrement SET saisie_signal = ?2 WHERE lg_PREENREGISTREMENT_ID = ?1")
                     .setParameter(1, v.id).setParameter(2, Timestamp.valueOf(maintenant())).executeUpdate();

@@ -64,7 +64,7 @@ const verifierChaine = (s) => s.p.evaluate(async () => { const r = await fetch('
 const session = async (s) => ((await s.ctx.cookies()).find((c) => c.name === 'JSESSIONID') || {}).value || '';
 
 async function redemarrerServeur() {
-  if (!/domain3|domain4|domain2/.test(DOMAINE)) { throw new Error('Domaine d\'essai inconnu : ' + DOMAINE); }
+  if (!/domain3|domain4|domain2|domain8/.test(DOMAINE)) { throw new Error('Domaine d\'essai inconnu : ' + DOMAINE); }
   const asadmin = path.join(DOMAINE, '..', '..', '..', 'bin', 'asadmin.bat');
   execFileSync('cmd', ['/c', asadmin, 'restart-domain', '--domaindir', path.dirname(DOMAINE), path.basename(DOMAINE)], { encoding: 'utf8', timeout: 600000 });
   const fin = Date.now() + 300000;
@@ -119,7 +119,8 @@ async function redemarrerServeur() {
     const e1 = etat(v0);
     const sessionGagnante = obtenu.length === 1 ? await session(obtenu[0]) : '';
     ok('1. En base : EN_COURS, tenue par la session du poste qui l\'a obtenue, et par elle seule', e1[0] === 'EN_COURS' && obtenu.length === 1 && e1[1] !== '-'
-      && sessionGagnante.indexOf(e1[1]) === 0, e1.join('|') + ' / ' + sessionGagnante.slice(0, 12));
+      /* plan du 08/12, point 9 : la tenue est « session#onglet » ; la partie session est celle du poste gagnant */
+      && sessionGagnante.indexOf(e1[1].split('#')[0]) === 0, e1.join('|') + ' / ' + sessionGagnante.slice(0, 12));
     const j1 = q("SELECT CONCAT(SUM(geste = 'REPRENDRE_ATTENTE' AND admis = 1), '/', SUM(geste = 'REPRENDRE_ATTENTE' AND admis = 0), '/', COUNT(*)) FROM vente_journal_saisie WHERE id > " + J0 + " AND vente_id = '" + v0 + "'");
     ok('1. Journal : un rappel admis, quatre refusés ; avec le début et la mise en attente : 7 lignes, ni plus ni moins', j1 === '1/4/7', j1 + ' ; ' + journal(v0));
     ok('1. Vente intacte (numéro, montant, lignes)', photo(v0).replace(/#E2E-SK\d#/, '#') === photo0.replace(/#E2E-SK\d#/, '#'), photo(v0) + ' / ' + photo0);
