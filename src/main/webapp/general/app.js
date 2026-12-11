@@ -813,6 +813,8 @@ Ext.application({
         'testextjs.view.configmanagement.modeleticket.ModelesTicket',
         'testextjs.view.commandemanagement.correspondance.CorrespondancesGrossistes',
         'testextjs.view.commandemanagement.presaisie.PresaisieBl',
+        /* plan du 11/12, point 1 : sous-menu « Tableau de bord commande » (GESTION DES COMMANDES) */
+        'testextjs.view.tableaubord.TableauBordCommande',
         'testextjs.view.actions.action',
         'testextjs.view.configmanagement.famille.Products',
         'testextjs.view.configmanagement.famille.ProduitsOnglets',

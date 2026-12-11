@@ -772,6 +772,26 @@ var PrestigeNotif = (function () {
      * Une nouvelle categorie n'est proposee que si son menu est dans le menu de l'utilisateur.
      */
     var prefs = null;
+    /* question du 11/12 : periode des avoirs a la date du serveur (renvoyee avec les compteurs) ; null = pas encore lue */
+    var periodeServeur = null;
+
+    /* question du 11/12 : sur un poste lent, le premier passage de la cloche arrivait avant le menu de navigation et
+       oubliait les categories facultatives (campagnes...) jusqu'au passage suivant (60 s). On attend le menu, 15 s au
+       plus (menu en echec : on compte quand meme, comme avant). */
+    var menuAttendu = false;
+    function apresMenu(suite) {
+        var debut = Date.now();
+        (function essai() {
+            var nav = Ext.ComponentQuery.query('navigation')[0];
+            var store = nav && nav.getStore ? nav.getStore() : null;
+            if (menuAttendu || (store && store._menuCharge) || Date.now() - debut > 15000) {
+                menuAttendu = true;
+                suite();
+                return;
+            }
+            setTimeout(essai, 200);
+        })();
+    }
 
     function menuAccessible(xtype) {
         var nav = Ext.ComponentQuery.query('navigation')[0];
@@ -861,6 +881,9 @@ var PrestigeNotif = (function () {
                     loadParCategorie(done, false, liste);
                     return;
                 }
+                if (o.periodeAvoirs && o.periodeAvoirs.debut && o.periodeAvoirs.fin) {
+                    periodeServeur = {dtStart: o.periodeAvoirs.debut, dtEnd: o.periodeAvoirs.fin};
+                }
                 var newCache = {}, grand = 0;
                 Ext.each(liste, function (p) {
                     var n = parseInt(o.compteurs[p.key], 10) || 0;
@@ -880,15 +903,36 @@ var PrestigeNotif = (function () {
             var liste = actives();
             if (!full) {
                 loadCompteurs(done, liste);
+            } else if (!periodeServeur) {
+                /* question du 11/12 : panneau ouvert avant la premiere reponse des compteurs : on lit d'abord la
+                   periode du serveur (la liste des avoirs ne doit pas partir de la date du poste) */
+                /* Codex 7 : 3 s au plus (serveur des compteurs muet : le panneau s'ouvrait 30 s plus tard) ; ensuite,
+                   repli sur la date du poste, comme avant */
+                var parti = false, partir = function () {
+                    if (!parti) {
+                        parti = true;
+                        loadParCategorie(done, true, liste);
+                    }
+                };
+                setTimeout(partir, 3000);
+                loadCompteurs(partir, liste);
             } else {
                 loadParCategorie(done, true, liste);
             }
         };
+        /* le menu est attendu aussi au clic (le clic pouvait passer avant le premier passage) */
         if (prefs === null) {
-            chargerPreferences(lancer);
+            chargerPreferences(function () {
+                apresMenu(lancer);
+            });
         } else {
-            lancer();
+            apresMenu(lancer);
         }
+    }
+
+    /* adresse d'une categorie : texte, ou fonction evaluee a chaque demande (periode des avoirs) */
+    function adresse(p) {
+        return typeof p.url === 'function' ? p.url() : p.url;
     }
 
     function loadParCategorie(done, full, liste) {
@@ -906,7 +950,7 @@ var PrestigeNotif = (function () {
             var useCount = !full && p.countUrl;
             Ext.Ajax.request({
                 url: useCount ? p.countUrl
-                        : p.url + (p.url.indexOf('?') >= 0 ? '&' : '?') + 'start=0&limit=' + limit,
+                        : adresse(p) + (adresse(p).indexOf('?') >= 0 ? '&' : '?') + 'start=0&limit=' + limit,
                 method: 'GET',
                 callback: function (opts, success, response) {
                     var results = [], total = 0;
@@ -988,6 +1032,9 @@ var PrestigeNotif = (function () {
         refreshBadge: refreshBadge,
         updateBadge: updateBadge,
         getCache: getCache,
+        periodeServeur: function () {
+            return periodeServeur;
+        },
         getProviders: getProviders
     };
 })();
@@ -1369,6 +1416,12 @@ PrestigeNotif.register({
 
 // Periode glissante d'un mois : dtEnd = aujourd'hui, dtStart = aujourd'hui - 1 mois + 1 jour
 function prestigeAvoirPeriode() {
+    /* question du 11/12 : la periode du serveur quand elle est connue (meme que le chiffre de la cloche) ; la date du
+       poste seulement en repli (compteurs jamais lus) */
+    var s = window.PrestigeNotif && PrestigeNotif.periodeServeur && PrestigeNotif.periodeServeur();
+    if (s) {
+        return {dtStart: s.dtStart, dtEnd: s.dtEnd};
+    }
     var end = new Date();
     var start = new Date();
     start.setMonth(start.getMonth() - 1);
@@ -1391,16 +1444,21 @@ function prestigeAvoirPeriode() {
      */
     var AVOIRS_SANS_PERIODE = false;
 
-    var p = prestigeAvoirPeriode();
     PrestigeNotif.register({
         key: 'avoirs',
         label: 'Ventes en avoir',
         icon: 'fa-reply-all',
         color: '#e67e22',
-        url: AVOIRS_SANS_PERIODE
-                ? '../api/v1/ventestats/avoirs-ouverts'
-                : '../api/v1/ventestats?onlyAvoir=true&sansBon=false&typeVenteId=&avoirStatut=EN_COURS'
-                + '&dtStart=' + p.dtStart + '&dtEnd=' + p.dtEnd,
+        /* question du 11/12 : periode evaluee a chaque demande (celle du serveur), et non une fois au chargement de la
+           page : une page restee ouverte depuis la veille, ou un poste a la date fausse, listait une autre periode */
+        url: function () {
+            if (AVOIRS_SANS_PERIODE) {
+                return '../api/v1/ventestats/avoirs-ouverts';
+            }
+            var p = prestigeAvoirPeriode();
+            return '../api/v1/ventestats?onlyAvoir=true&sansBon=false&typeVenteId=&avoirStatut=EN_COURS'
+                    + '&dtStart=' + p.dtStart + '&dtEnd=' + p.dtEnd;
+        },
         countUrl: AVOIRS_SANS_PERIODE ? '../api/v1/ventestats/avoirs-ouverts/count' : null,
         limit: 50,
         renderItem: function (v) {

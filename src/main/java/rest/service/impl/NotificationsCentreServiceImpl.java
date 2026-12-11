@@ -123,19 +123,29 @@ public class NotificationsCentreServiceImpl implements NotificationsCentreServic
     }
 
     /**
+     * Periode glissante des avoirs de la cloche, a la date du SERVEUR : [debut, fin]. Question du 11/12 : le panneau la
+     * reprend (renvoyee avec les compteurs), au lieu de la date du poste figee au chargement de la page.
+     */
+    public static LocalDate[] periodeAvoirs() {
+        LocalDate fin = LocalDate.now();
+        return new LocalDate[] { fin.minusMonths(1).plusDays(1), fin };
+    }
+
+    /**
      * Ventes en avoir : MEMES criteres que la liste affichee par la cloche (avoirs ouverts, periode glissante d'un mois
      * sur la date de mise a jour de la vente, memes regles de visibilite que l'ecran des ventes).
      */
     private long avoirs(TUser user, boolean voirTout, boolean toutesActivites) {
-        LocalDate fin = LocalDate.now();
-        LocalDate debut = fin.minusMonths(1).plusDays(1);
+        LocalDate[] periode = periodeAvoirs();
+        LocalDate debut = periode[0], fin = periode[1];
         /*
          * lenteurs d'appaul (12/11) : sans indication, MariaDB partait des utilisateurs de l'emplacement et relisait
          * toutes leurs ventes (3 ans) : 1,2 a 2 s par passage de la cloche, sur chaque poste. Les avoirs du mois sont
          * lus par l'index (avoir, date) de la migration V6.2.9 : moins d'une milliseconde, meme nombre.
          */
+        /* question du 11/12 : sans les ventes annulees, comme la liste de la cloche (retours du 22/11) */
         StringBuilder sql = new StringBuilder(" FROM t_preenregistrement p " + indexAvoirs()
-                + "WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_AVOIR = TRUE"
+                + "WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_AVOIR = TRUE AND p.b_IS_CANCEL = FALSE"
                 + " AND p.dt_UPDATED >= ?1 AND p.dt_UPDATED <= ?2");
         boolean parUtilisateur = !voirTout && user != null;
         boolean parEmplacement = voirTout && !toutesActivites && user != null;

@@ -161,3 +161,127 @@ payant 5/5, fenêtres client du dépôt 6/6.
 - Grille ABC : titres de colonne coupés (« Classe », « Famille », « Rayon », « Stock total ») et bouton « Paramétrer
   les classes » coupé à 1280 px (préexistant).
 - `test-scan-qr-publicitaire.js` et `test-evolution-classe-abc-0812.js` à remettre d'aplomb (préexistants, ci-dessus).
+
+## Point 1 repris : tableau de bord du chargé de commande en sous-menu (retour de l'utilisateur du 11/12)
+
+« Je ne l'ai pas demandé en onglet mais en sous menu de gestion des commandes. » Branche `PRES-/plan1112-tdb-sous-menu`,
+tirée de `integration/recette-2026-10-29` (5b0354009).
+
+- Sous-menu « Tableau de bord commande » de GESTION DES COMMANDES (V8.5.6) : même écran (`tableaubordcommande`), même
+  droit (`P_CEC_TDB_COMMANDE`, V8.5.4) ; libellé de 24 caractères (règle des 25), nom complet dans l'aide au survol.
+- Onglet retiré de « Commandes en cours » (7 onglets), indicateur `tdbCommande` retiré de `v1/pharma/droits`.
+- Déclaration : `correctifs-affichage.js` (dessin propre), `metro-icones.js` (icône), `app.js` (vue chargée).
+- Défaut trouvé en route et corrigé avant tout envoi : l'aide au survol dépassait `str_VALUE` (varchar(100)), la
+  migration échouait et bloquait les suivantes. Le test vérifie maintenant que V8.5.6 est passée et qu'aucune
+  migration n'est en échec. Autre piège : un build sans `clean` gardait l'ancien `V8.5.3__droit…` (renommé V8.5.4)
+  dans le WAR, et Flyway refusait deux V8.5.3 ; les WAR de la session principale n'étaient pas touchés.
+
+| Test | Ancien code | Nouveau code |
+|---|---|---|
+| `commande/test-tableau-bord-commande-1112.js` (sous-menu par le volet, avec et sans droit, ergonomie aux trois tailles, rapprochements) | 3/5 (sous-menu absent) | 68/68 |
+| `retours/test-commandes-onglets.js` (7 onglets) | 14/15 (8 onglets) | 15/15 |
+| `retours/test-retours-0910-cec.js`, `test-risque-rupture.js` (adaptés : plus d'onglet) | — | 19/19, 17/17 |
+| `retours/test-suivi-equivalence.js` | — | 10/13 : les trois échecs viennent des données de la copie (0 groupe d'équivalence sur la période), route non touchée |
+| `retours/test-libelles-menus.js` | — | 6/8 : libellés trop longs d'autres menus (Synchronisations des terminaux, Ventes en cours de saisie…, Journal des ventes en saisie), préexistant |
+
+### Contre-vérification Codex (`RETOUR_CODEX_4.md`)
+
+| # | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| 1 | Trois tests attendent encore l'onglet avec le droit | Confirmé | Adaptés, au vert |
+| 2 | Longueurs et ordre de V8.5.6 corrects | Relu | Aucune |
+| 3 | Un compte avec le droit sans « Commande en cours » voit désormais le tableau dans le volet | Voulu : c'est la demande (sous-menu, même droit) | Remarque |
+| 4 | Écran indépendant du conteneur | Relu ; test aux trois tailles au vert | Aucune |
+| 5 | Plus de référence à l'onglet | Relu | Aucune |
+| 6 | Réouverture : erreur de clic avalée | Confirmé | Corrigé : nouvel écran exigé |
+| 7 | Sans le droit : volet ouvert non vérifié | Confirmé | Ajouté : volet ouvert au clic sans l'entrée |
+
+
+## Bulle du tableau de bord sur l'accueil (demande du 11/12, proposition 2)
+
+- Ce qui est fait : sur l'accueil du Metro, une bulle blanche grossit et rétrécit en continu (agrandie et immobile au
+  survol). Elle montre le chiffre du jour du tableau auquel l'utilisateur a droit (pharmacien et administrateurs : CA du
+  jour, « Tableau de bord » ; chargé de commande : achats du jour TTC, « Tableau de bord commande »), avec une pastille
+  rouge pour le nombre d'alertes actives, et ouvre ce tableau au clic. Elle va dans la marge gauche libre ; s'il n'y en
+  a pas, elle devient une pilule dans l'en-tête, à côté du titre, et ne recouvre jamais une tuile. Elle est cachée dans
+  un menu ou pendant une recherche, et absente sans aucun des deux tableaux.
+- Les chiffres viennent du tableau lui-même (`TableauBord.resumeBulle`) : mêmes préférences, mêmes routes, mêmes
+  alertes décochées. Si la carte « Alertes » est retirée, il n'y a pas de pastille.
+- Où la donnée apparaît, et rapprochement (`retours/test-bulle-tableau-bord-1112.js`) :
+  - chiffre de la bulle = tuile CA du jour ou Achats du jour du tableau ouvert par le clic ;
+  - pastille = lignes non nulles de la carte « Alertes » du tableau ouvert.
+- Cohérence : le compte des alertes reprend les règles de `dessinerAlertes`, qui sont vérifiées par le rapprochement.
+  Cas variés :
+  - deux tableaux ;
+  - alerte décochée ;
+  - carte retirée ;
+  - aucune alerte (pas de pastille).
+- Bilan : la bulle ne fait que lire. Les préférences du compte du test sont inchangées, et les comptes d'essai et leurs
+  préférences sont retirés.
+- Ergonomie à 1280x600, 1366x768 et 1920x1080 :
+  - bulle visible et entière ;
+  - aucune tuile recouverte ;
+  - c'est la bulle qui reçoit le clic ;
+  - animation mesurée (échelle de 1 à 1,12) ;
+  - survol ;
+  - retour à l'accueil par Échap ;
+  - trois profils (accueil, Commande/Stock, Vendeur sans bulle).
+- Résultats :
+  - avant, 3/4 : aucune bulle ;
+  - après, 33/33 ;
+  - test-metro-groupes 28/29 : l'échec préexiste (icônes de six sous-menus d'autres sessions).
+- Codex 5 : voir `RETOUR_CODEX_5.md`. Le point 1 est confirmé, prouvé par un test, puis corrigé. Le point 3 reste
+  suspecté (non reproduit). Les autres sont des remarques.
+
+
+## Cloche : mêmes notifications sur tous les postes (question du 11/12)
+
+- Cas prouvés par `retours/test-cloche-postes-1112.js` puis corrigés :
+  - **Poste lent** : le premier passage de la cloche arrivait avant le menu et oubliait les catégories facultatives
+    (campagnes…) jusqu'au passage suivant (60 s). La cloche attend maintenant le menu, 15 s au plus, au démarrage
+    comme au clic.
+  - **Page restée ouverte depuis la veille, ou poste à la date fausse** : la liste des avoirs du panneau prenait la
+    date du poste, figée au chargement de la page. Elle prend maintenant la période du serveur, renvoyée avec les
+    compteurs. Un clic avant la première réponse lit d'abord cette période.
+  - **Ventes en avoir annulées** : elles étaient comptées par la cloche, mais pas listées. Elles sont maintenant
+    exclues du compteur, comme dans la liste et l'alerte du tableau de bord.
+- Où la donnée apparaît :
+  - chiffre de la cloche ;
+  - liste du panneau ;
+  - réponse `compteurs`.
+- Rapprochement :
+  - mêmes catégories et même total exact d'un poste à l'autre ;
+  - chiffre des avoirs = total de la liste ;
+  - période du panneau = période du serveur.
+- Cas variés :
+  - poste normal ;
+  - menu servi 5 s plus tard ;
+  - premier appel coupé ;
+  - horloge de la veille ;
+  - 40 jours de retard ;
+  - clic avant la première réponse ;
+  - vente annulée.
+- Bilan : préférences de la cloche inchangées, vente d'essai ZZE2E retirée.
+- Résultats :
+  - ancien code 4/7, puis cas A et E en échec ;
+  - nouveau code 10/10 ;
+  - non-régression :
+    - test-cloche 18/18 ;
+    - test-frequence-panier-cloche 11/11 ;
+    - test-lot-i 18/18 ;
+    - test-reserve-voir-suggestions-ecran 15/15 ;
+    - test-reserve-voir-suggestions-droits 108/108 ;
+    - test-campagnes 27/27 ;
+    - bulle 33/33.
+- Non prouvé par un test, donc non corrigé :
+  - ancienne version de la page gardée en cache après un déploiement ;
+  - menu arrivé après 15 s ;
+  - enregistrement de « Choisir les notifications » sans menu (préexistant).
+- Codex 6 : voir `RETOUR_CODEX_6.md`.
+
+- Codex 7 (contre-vérification de b2b3f3506) : `RETOUR_CODEX_7.md`.
+  - Un défaut, introduit par la correction de la cloche, a été prouvé puis corrigé : quand les compteurs ne répondaient
+    pas, le panneau s'ouvrait 30 s plus tard. Il s'ouvre maintenant en 3 s au plus.
+  - Le test a été renforcé et l'oracle du test de performance aligné.
+  - Les autres points sont des remarques ou existaient déjà.
+  - Résultat final : test-cloche-postes-1112 11/11.

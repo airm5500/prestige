@@ -1,6 +1,8 @@
-/* PLAN DU 11/12, POINT 1 : TABLEAU DE BORD DU CHARGE DE COMMANDE (onglet de « Commandes en cours »).
+/* PLAN DU 11/12, POINT 1 : TABLEAU DE BORD DU CHARGE DE COMMANDE (sous-menu de GESTION DES COMMANDES ; retour de
+ * l'utilisateur du 11/12 : « pas en onglet mais en sous menu de gestion des commandes »).
  *
- * Parcours par les gestes de l'utilisateur : connexion, menu « Commande en cours », clic sur l'onglet, molette, clics sur
+ * Parcours par les gestes de l'utilisateur : connexion, clic sur GESTION DES COMMANDES puis sur « Tableau de bord commande »
+ * dans le volet (« Commande en cours » n'a plus d'onglet du tableau), molette, clics sur
  * les interrupteurs (date saisie / date BL, mois / quinzaine, jour / 7 jours / mois), Personnaliser (retirer, remettre).
  * Le jour du tableau est force (statique dateForcee, comme les tests du tableau de bord de l'accueil) sur un jour de la
  * copie qui a des BL saisis par plusieurs utilisateurs.
@@ -17,9 +19,9 @@
  *  - BL du jour a controler = etat de controle des achats (v1/etat-control-bon/list, « Non contrôlé ») ;
  *  - alertes = carte de l'accueil (v1/tableau-bord/alertes) pour les neuf alertes demandees, et seulement elles ;
  *  - tops 5 du jour = route de l'accueil (v1/tableau-bord/top-jour).
- * Droit : sans P_CEC_TDB_COMMANDE, pas d'onglet et routes refusees (403).
+ * Droit : sans P_CEC_TDB_COMMANDE, pas de sous-menu, pas d'onglet et routes refusees (403).
  * Bilan : le tableau ne laisse qu'une trace, sa preference (tableau-bord-commande) ; celle de l'accueil est intacte.
- * Ergonomie a 1280×600, 1366×768 et 1920×1080 : onglet visible et entier, molette jusqu'a la derniere carte, aucune zone
+ * Ergonomie a 1280×600, 1366×768 et 1920×1080 : entree du volet visible et entiere, titre de l'ecran visible, molette jusqu'a la derniere carte, aucune zone
  * coupee, ecrasee ou recouverte, aucune erreur JavaScript.
  * Lancement seul : node src/test/e2e/commande/test-tableau-bord-commande-1112.js
  */
@@ -102,16 +104,23 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
        ('${M}-2', '${M}', '${P_RAMENE.id}', 2, 'SUGGESTION_SUPPRIMEE', '${USER}', NOW(), NOW()),
        ('${M}-3', '${M}', '${P_ANCIEN.id}', 1, 'COMMANDE_SUPPRIMEE', '${USER}', '2000-01-01', NULL);`);
 
-    /* ---------- ouverture par le menu, puis l'onglet ---------- */
+    /* ---------- ouverture par le sous-menu de GESTION DES COMMANDES ---------- */
     await p.evaluate(() => new Promise((r) => Ext.require('testextjs.view.tableaubord.TableauBord', r)));
     await p.evaluate((j) => { testextjs.view.tableaubord.TableauBord.dateForcee = j; }, JOUR);
-    const m = await p.evaluate(() => { let r = null; const nu = (t) => String(t || '').replace(/<[^>]*>/g, '').trim();
-      Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (!r && n.get('id') === 'i_order_manager') { r = { entree: nu(n.get('text')), parent: nu(n.parentNode && n.parentNode.get('text')) }; } }); return r; });
-    await V.ouvrirMenu(p, m.parent, m.entree);
-    await p.waitForFunction(() => Ext.ComponentQuery.query('commandesencours').some((c) => c.isVisible(true) && c.droits), null, { timeout: 60000 });
+    const noeud = (pg, id) => pg.evaluate((x) => { let r = null; const nu = (t) => String(t || '').replace(/<[^>]*>/g, '').trim();
+      Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (!r && n.get('id') === x) { r = { entree: nu(n.get('text')), parent: nu(n.parentNode && n.parentNode.get('text')), survol: nu(n.get('qtip') || n.get('str_VALUE') || '') }; } }); return r; }, id);
+    /* la migration du sous-menu (V8.5.6) est passee, et aucune migration n'est en echec (un echec bloque les suivantes) */
+    const fly = q("SELECT CONCAT(IFNULL(MAX(success), 'absente'), '/', (SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0)) FROM flyway_schema_history WHERE version = '8.5.6'");
+    ok('Migration V8.5.6 appliquée, aucune migration en échec', fly === '1/0', fly);
+    const sm = lignes("SELECT str_DESCRIPTION, lg_MENU_ID, P_KEY, str_Status, CHAR_LENGTH(str_VALUE) FROM t_sous_menu WHERE str_COMPOSANT = 'tableaubordcommande'");
+    ok('Base : une seule entrée, dans GESTION DES COMMANDES (6), droit P_CEC_TDB_COMMANDE, active', sm.length === 1 && sm[0][0] === 'Tableau de bord commande' && sm[0][1] === '6' && sm[0][2] === DROIT && sm[0][3] === 'enable', JSON.stringify(sm));
+    const m = await noeud(p, 'tableaubordcommande');
+    ok('Sous-menu « Tableau de bord commande » dans GESTION DES COMMANDES (droit donné)', !!m && /GESTION DES COMMANDES/i.test(m.parent) && m.entree === 'Tableau de bord commande', JSON.stringify(m));
+    if (!m) { throw new Error('sous-menu absent'); }
+    const entreeVolet = async (pg) => { await V.ouvrirMenu(pg, m.parent, m.entree); };
+    await entreeVolet(p);
+    /* plus d'onglet dans « Commandes en cours » : verifie a la fin (11 bis), pour garder l'ecran du tableau ici */
     const onglet = 'commandesencours #cec-tdbCommande';
-    ok('L\'onglet « Tableau de bord du chargé de commande » est visible (droit donné)', await p.evaluate((o) => { const x = Ext.ComponentQuery.query(o)[0]; return !!x && x.isVisible(true); }, onglet));
-    await V.cliquer(p, onglet);
     await p.waitForFunction(() => Ext.ComponentQuery.query('tableaubordcommande').some((c) => c.isVisible(true) && c.body.dom.querySelector('.tb-carte')), null, { timeout: 60000 });
     const tdb = '[id^="tableaubordcommande"]';
     const corps = (id) => p.evaluate((i) => { const c = Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelector('[data-corps="' + i + '"]'); return c ? c.innerText : null; }, id);
@@ -289,9 +298,15 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
       await p.setViewportSize({ width: w, height: h });
       await p.waitForTimeout(1000);
       const t = `[${w}x${h}]`;
-      const o = await p.evaluate((sel) => { const b = Ext.ComponentQuery.query(sel)[0].getEl().dom, r = b.getBoundingClientRect(), x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        const barre = b.closest('.x-toolbar').getBoundingClientRect(); return { entier: r.right <= barre.right && r.left >= barre.left && r.right <= window.innerWidth, libre: b.contains(x), texte: b.innerText }; }, onglet);
-      ok(`${t} Onglet « Tableau de bord du chargé de commande » entier, visible et cliquable`, o.entier && o.libre, JSON.stringify(o));
+      /* entree du volet : visible, entiere et non recouverte (c'est elle qui recoit le clic), a chaque taille */
+      /* retour Codex 4 : le clic doit reussir (pas d'erreur avalee) et rouvrir un NOUVEL ecran */
+      const avantId = await p.evaluate(() => Ext.ComponentQuery.query('tableaubordcommande')[0].getId());
+      await V.ouvrirMenu(p, m.parent, m.entree);
+      await p.waitForFunction((id) => Ext.ComponentQuery.query('tableaubordcommande').some((c) => c.getId() !== id && c.isVisible(true) && c.body.dom.querySelector('[data-tb="titre"]')), avantId, { timeout: 60000 });
+      await p.waitForTimeout(1500);
+      const o = await p.evaluate(() => { const t = Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelector('[data-tb="titre"]').getBoundingClientRect(), x = document.elementFromPoint(t.left + Math.min(t.width, 40) / 2, t.top + t.height / 2);
+        return { titreVisible: t.top >= 0 && t.bottom <= window.innerHeight && t.right <= window.innerWidth, titreLibre: !!x && !!x.closest('[data-tb="titre"]'), dessus: x ? (x.className || x.tagName) : null }; });
+      ok(`${t} Entrée « Tableau de bord commande » du volet cliquée, écran rouvert, titre visible et non recouvert`, o.titreVisible && o.titreLibre, JSON.stringify(o));
       await p.evaluate(() => { Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.scrollTop = 0; });
       await molette();
       await p.waitForTimeout(600);
@@ -305,15 +320,38 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
     }
     await p.setViewportSize({ width: 1280, height: 600 });
 
-    /* ---------- 11. sans le droit : pas d'onglet, routes refusees ---------- */
+    /* ---------- 11 bis. avec le droit, « Commandes en cours » n'a plus l'onglet (une seule entree) ---------- */
+    const cec1 = await noeud(p, 'i_order_manager');
+    await V.ouvrirMenu(p, cec1.parent, cec1.entree);
+    await p.waitForFunction(() => Ext.ComponentQuery.query('commandesencours').some((c) => c.isVisible(true) && c.droits), null, { timeout: 60000 });
+    const onglets = await p.evaluate(() => Ext.ComponentQuery.query('commandesencours')[0].query('[id^=cec-]').filter((x) => x.isVisible(true)).map((x) => x.text || x.getItemId()));
+    ok('11 bis. Avec le droit : « Commandes en cours » sans onglet du tableau (seul le sous-menu y mène)',
+      await p.evaluate((o) => { const x = Ext.ComponentQuery.query(o)[0]; return !x || !x.isVisible(true); }, onglet) && !onglets.some((t) => /chargé de commande/.test(t)), onglets.join(' | '));
+
+    /* ---------- 11. sans le droit : pas de sous-menu ni d'onglet, routes refusees ---------- */
     q(`DELETE rp FROM t_role_privelege rp JOIN t_privilege p ON p.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE rp.lg_ROLE_ID IN (${ROLES_SQL}) AND p.str_NAME = '${DROIT}';`);
     const ctx2 = await b.newContext({ viewport: { width: 1280, height: 600 } });
     const p2 = await ctx2.newPage();
     p2.on('pageerror', (e) => err.push(e.message));
     await V.connexion(p2, ENV_E2E.LOGIN, 'e2etest');
-    await V.ouvrirMenu(p2, m.parent, m.entree);
+    ok('11. Sans le droit : pas de sous-menu « Tableau de bord commande »', (await noeud(p2, 'tableaubordcommande')) === null);
+    const cec = await noeud(p2, 'i_order_manager');
+    /* retour Codex 4 : le volet GESTION DES COMMANDES reellement ouvert au clic ne montre pas l'entree */
+    const ouvrirVolet = async (pg) => {
+      if (await pg.locator('.prestige-nav .x-grid-row').filter({ visible: true }).count() === 0) {
+        const id = await pg.evaluate(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n.placeholder ? n.placeholder.getId() : null; });
+        if (id) { await pg.click('#' + id); }
+      }
+      await pg.locator('.prestige-nav .x-grid-row').filter({ visible: true }).filter({ hasText: cec.parent }).first().click();
+      await pg.locator('.prestige-flyout-menu .x-menu-item').filter({ visible: true }).first().waitFor({ timeout: 10000 });
+      return pg.evaluate(() => Array.from(document.querySelectorAll('.prestige-flyout-menu .x-menu-item')).filter((e) => e.offsetParent).map((e) => e.innerText.trim()));
+    };
+    const voletSans = await ouvrirVolet(p2);
+    ok('11. Sans le droit : volet GESTION DES COMMANDES ouvert au clic, sans « Tableau de bord commande »', voletSans.length > 0 && voletSans.includes(cec.entree) && !voletSans.includes('Tableau de bord commande'), voletSans.join(' | '));
+    await p2.keyboard.press('Escape');
+    await V.ouvrirMenu(p2, cec.parent, cec.entree);
     await p2.waitForFunction(() => Ext.ComponentQuery.query('commandesencours').some((c) => c.isVisible(true) && c.droits), null, { timeout: 60000 });
-    ok('11. Sans le droit : onglet absent', await p2.evaluate((o) => { const x = Ext.ComponentQuery.query(o)[0]; return !x || !x.isVisible(true); }, onglet));
+    ok('11. Sans le droit : pas d\'onglet du tableau dans « Commandes en cours »', await p2.evaluate((o) => { const x = Ext.ComponentQuery.query(o)[0]; return !x || !x.isVisible(true); }, onglet));
     const refus = await p2.evaluate(async () => Promise.all(['achats-utilisateurs', 'grossistes', 'saisie-bl', 'sous-seuil', 'controle-suggestions', 'bl-a-controler']
       .map(async (r) => (await fetch('../api/v1/tableau-bord-commande/' + r)).status)));
     ok('11. Sans le droit : les six routes répondent 403', refus.every((s) => s === 403), refus.join(','));

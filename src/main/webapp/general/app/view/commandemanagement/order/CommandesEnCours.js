@@ -11,8 +11,7 @@ Ext.define('testextjs.view.commandemanagement.order.CommandesEnCours', {
     extend: 'Ext.panel.Panel',
     xtype: 'commandesencours',
     requires: ['testextjs.view.commandemanagement.order.OrderManager', 'testextjs.view.pharmaml.Rupturepharma',
-        'testextjs.view.commandemanagement.order.RisqueRupture', 'testextjs.view.commandemanagement.order.SuiviEquivalence',
-        'testextjs.view.tableaubord.TableauBordCommande'],
+        'testextjs.view.commandemanagement.order.RisqueRupture', 'testextjs.view.commandemanagement.order.SuiviEquivalence'],
     layout: 'card',
     border: false,
     header: false,
@@ -32,9 +31,9 @@ Ext.define('testextjs.view.commandemanagement.order.CommandesEnCours', {
         {cle: 'alertes', texte: 'Alertes', onglet: 'ongletAlertes', pastille: 'alertesNonLues'},
         /* retours du 10/10 : deplace d'Analyse article */
         {cle: 'equivalence', texte: 'Suivi équivalence'},
-        {cle: 'tableau', texte: 'Tableau de bord', onglet: 'ongletTableauBord'},
-        /* plan du 11/12, point 1 : tableau de bord du charge de commande (droit P_CEC_TDB_COMMANDE) */
-        {cle: 'tdbCommande', texte: 'Tableau de bord du chargé de commande'}
+        {cle: 'tableau', texte: 'Tableau de bord', onglet: 'ongletTableauBord'}
+        /* plan du 11/12, point 1 : le tableau de bord du charge de commande est un sous-menu de GESTION DES COMMANDES
+           (tableaubordcommande, V8.5.6), plus un onglet d'ici (retour de l'utilisateur du 11/12) */
     ],
 
     initComponent: function () {
@@ -66,7 +65,7 @@ Ext.define('testextjs.view.commandemanagement.order.CommandesEnCours', {
 
     /* Retours du 09/10 (3) : un droit par onglet Substitutions, Alertes, Tableau de bord ; sans le droit, l'onglet
      * n'apparait pas (le serveur refuse aussi ses donnees). */
-    DROITS: {substitutions: 'substitutions', alertes: 'alertes', tableau: 'tableauBord', risque: 'risqueRupture', tdbCommande: 'tdbCommande'},
+    DROITS: {substitutions: 'substitutions', alertes: 'alertes', tableau: 'tableauBord', risque: 'risqueRupture'},
 
     chargerDroits: function () {
         var me = this;
@@ -164,15 +163,6 @@ Ext.define('testextjs.view.commandemanagement.order.CommandesEnCours', {
             }
             me.getLayout().setActiveItem(me.ecranEquivalence);
             return me.ecranEquivalence;
-        }
-        if (cle === 'tdbCommande') {
-            /* dessin propre (comme le tableau de bord de l'accueil) : pas d'habillage du theme */
-            if (!me.ecranTdbCommande) {
-                me.ecranTdbCommande = Ext.create('testextjs.view.tableaubord.TableauBordCommande');
-                me.add(me.ecranTdbCommande);
-            }
-            me.getLayout().setActiveItem(me.ecranTdbCommande);
-            return me.ecranTdbCommande;
         }
         var e = me.pml();
         me.getLayout().setActiveItem(e);

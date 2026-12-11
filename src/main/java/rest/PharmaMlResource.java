@@ -98,9 +98,7 @@ public class PharmaMlResource {
         }
         return Response.ok(new JSONObject().put("success", true).put("substitutions", droit(P_CEC_SUBSTITUTIONS))
                 .put("alertes", droit(P_CEC_ALERTES)).put("tableauBord", droit(P_CEC_TABLEAU_BORD))
-                .put("risqueRupture", droit("P_CEC_RISQUE_RUPTURE"))
-                /* plan du 11/12, point 1 : onglet « Tableau de bord du chargé de commande » */
-                .put("tdbCommande", droit(TableauBordCommandeRessource.P_CEC_TDB_COMMANDE)).toString()).build();
+                .put("risqueRupture", droit("P_CEC_RISQUE_RUPTURE")).toString()).build();
     }
 
     private Response refuse() {

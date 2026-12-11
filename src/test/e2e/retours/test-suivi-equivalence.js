@@ -20,9 +20,9 @@ const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 /* plan du 11/12 (1) : 8e onglet « Tableau de bord du charge de commande », visible avec le droit P_CEC_TDB_COMMANDE ;
    attendu selon la base, pour le compte du test (aucune colonne nominative lue) */
-const droitTdbCommande = () => q("SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID"
-  + " JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID JOIN t_privilege pv ON pv.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
-  + " WHERE u.str_LOGIN = '" + ENV_E2E.LOGIN + "' AND pv.str_NAME = 'P_CEC_TDB_COMMANDE'") !== '0';
+/* retour de l'utilisateur du 11/12 : le tableau du charge de commande est devenu un sous-menu de GESTION DES
+   COMMANDES (V8.5.6) ; il n'est plus un onglet, quel que soit le droit P_CEC_TDB_COMMANDE */
+const droitTdbCommande = () => false;
 const TDB_COMMANDE = 'Tableau de bord du chargé de commande';
 const CLE = "SELECT GROUP_CONCAT(DISTINCT fd.lg_DCI_ID ORDER BY fd.lg_DCI_ID SEPARATOR ',') FROM t_famille_dci fd"
   + " WHERE (fd.str_STATUT IS NULL OR fd.str_STATUT = '' OR fd.str_STATUT = 'enable') AND fd.lg_FAMILLE_ID = ";

@@ -132,7 +132,7 @@ const RUPTURES_ORIGINE = (emp, j) => "SELECT COUNT(*), COALESCE(SUM(CASE WHEN x.
         JSON.stringify([t.ruptures.produits, t.ruptures.vendusRecemment, a.ruptures.produits, a.ruptures.vendusRecemment]));
     }
 
-    /* cloche : compteur des avoirs = liste des ventes en avoir = base (formule d'origine), et rapide */
+    /* cloche : compteur des avoirs = liste des ventes en avoir = base (formule d'origine, sans les ventes annulees depuis le 11/12, comme la liste), et rapide */
     const deb = new Date(); deb.setMonth(deb.getMonth() - 1); deb.setDate(deb.getDate() + 1);
     const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     let tCloche = Infinity, cloche;
@@ -142,7 +142,7 @@ const RUPTURES_ORIGINE = (emp, j) => "SELECT COUNT(*), COALESCE(SUM(CASE WHEN x.
       tCloche = Math.min(tCloche, Date.now() - t0);
     }
     const listeAvoirs = await api('../api/v1/ventestats?onlyAvoir=true&sansBon=false&typeVenteId=&avoirStatut=EN_COURS&dtStart=' + iso(deb) + '&dtEnd=' + iso(new Date()) + '&start=0&limit=1');
-    const avoirsBase = Number(q("SELECT COUNT(*) FROM t_preenregistrement p WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_AVOIR = TRUE AND p.dt_UPDATED >= '" + iso(deb)
+    const avoirsBase = Number(q("SELECT COUNT(*) FROM t_preenregistrement p WHERE p.str_STATUT = 'is_Closed' AND p.b_IS_AVOIR = TRUE AND p.b_IS_CANCEL = FALSE AND p.dt_UPDATED >= '" + iso(deb)
       + "' AND p.dt_UPDATED <= '" + iso(new Date()) + " 23:59:59' AND EXISTS (SELECT 1 FROM t_user uop WHERE uop.lg_USER_ID = p.lg_USER_ID AND uop.lg_EMPLACEMENT_ID = '" + emp + "')"));
     ok('Cloche : avoirs du mois = liste des ventes en avoir = base (' + avoirsBase + ')', cloche.compteurs.avoirs === Number(listeAvoirs.total) && cloche.compteurs.avoirs === avoirsBase,
       cloche.compteurs.avoirs + ' / ' + listeAvoirs.total + ' / ' + avoirsBase);

@@ -126,3 +126,31 @@
   .prestige-metro .mt-zone { padding: 8px 16px 16px; }
   .prestige-metro .mt-recherche { width: 100%; order: 5; }
 }
+
+/* ---------- bulle du tableau de bord (demande du 11/12) ----------
+   Bulle blanche ronde dans la marge gauche, ou pilule dans l'en-tete faute de place ; elle grossit et retrecit en
+   continu pour qu'on la remarque (demande de l'utilisateur), reste agrandie au survol, pastille rouge = alertes. */
+.prestige-metro { position: relative; }
+.prestige-metro .mt-bulle {
+  position: absolute; z-index: 5; border-radius: 50%; padding: 0; cursor: pointer;
+  background: var(--fond-haut); color: var(--texte); border: 1px solid #c9d3df;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  animation: mt-bulle-souffle 2.4s ease-in-out infinite; transition: transform .25s;
+}
+.prestige-metro .mt-bulle:hover, .prestige-metro .mt-bulle:focus-visible { animation: none; transform: scale(1.16); outline: none; border-color: #1f3b5a; }
+.prestige-metro .mt-bulle.mt-appui { transform: scale(.96); }
+.prestige-metro .mt-bulle-cachee { display: none; }
+.prestige-metro .mt-bulle-ico svg { width: 22px; height: 22px; fill: none; stroke: #556479; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.prestige-metro .mt-bulle-v { font-size: 22px; font-weight: 600; color: #106ebe; line-height: 1.1; white-space: nowrap; }
+.prestige-metro .mt-bulle-t { font-size: 11px; color: var(--texte-doux); white-space: nowrap; }
+.prestige-metro .mt-bulle-attente .mt-bulle-v { color: var(--texte-doux); }
+.prestige-metro .mt-bulle-pastille {
+  position: absolute; top: 2px; right: 2px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px;
+  background: #c4391d; color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center;
+  border: 2px solid var(--fond-haut);
+}
+.prestige-metro .mt-bulle-pilule { flex-direction: row; height: 40px; border-radius: 20px; padding: 0 16px 0 12px; gap: 8px; }
+.prestige-metro .mt-bulle-pilule .mt-bulle-v { font-size: 16px; }
+.prestige-metro .mt-bulle-pilule .mt-bulle-pastille { position: static; min-width: 22px; height: 22px; border: 0; }
+@keyframes mt-bulle-souffle { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .prestige-metro .mt-bulle { animation-duration: 4s; } }
