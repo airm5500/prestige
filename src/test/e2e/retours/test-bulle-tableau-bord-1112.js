@@ -126,7 +126,8 @@ async function ouvrirParLaBulle(p, xtype, tuile) {
     ok('A. Menu ouvert depuis le Metro : bulle cachée', (await bulle(pA)).cachee);
     await pA.keyboard.press('Escape');
     await pA.waitForTimeout(1200);
-    ok('A. Échap, retour à l\'accueil : bulle de retour, sur aucune tuile', (() => true)() && !(await bulle(pA)).cachee && (await bulle(pA)).recouvre.length === 0);
+    const retourA = await bulle(pA), titreA = await pA.evaluate(() => document.querySelector('.prestige-metro .mt-titre-texte').textContent);
+    ok('A. Échap, retour à l\'accueil : bulle de retour, sur aucune tuile', titreA === 'Accueil' && !retourA.cachee && retourA.recouvre.length === 0, titreA + ' ' + JSON.stringify(retourA));
     const vA = await ouvrirParLaBulle(pA, 'tableaubord', 'ca');
     const nA = vA.lignes.filter((x) => nombre(x.n) > 0).length;
     ok('A. Clic sur la bulle : « Tableau de bord » ouvert ; CA de la bulle = tuile CA du jour', nombre(vA.v) === nombre(eA.valeur), vA.v + ' / ' + eA.valeur);

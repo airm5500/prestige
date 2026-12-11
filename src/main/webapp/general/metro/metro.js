@@ -475,11 +475,18 @@
                 bulle.setAttribute('aria-label', titreB);
             });
         }
+        /* les tuiles arrivent en glissant (animation d'entree) : la bulle attend qu'elles soient posees (classe
+           mt-posee, posee par poser()) pour mesurer leur vraie place, et reste masquee pendant leur arrivee */
+        var attenteBulle = null;
         function placerBulle() {
             if (!bulle) { return; }
+            clearTimeout(attenteBulle);
             var accueil = !etat.module && !etat.q && !!etat.menus.length;
-            bulle.classList.toggle('mt-bulle-cachee', !accueil);
-            if (!accueil || !visible()) { return; }
+            var enRoute = grille.querySelectorAll('.mt-tuile:not(.mt-posee)').length;
+            bulle.classList.toggle('mt-bulle-cachee', !accueil || enRoute > 0);
+            if (!accueil) { return; }
+            if (enRoute) { attenteBulle = setTimeout(placerBulle, 200); minuteries.push(attenteBulle); return; }
+            if (!visible()) { return; }
             var rz = zone.getBoundingClientRect(), rr = racine.getBoundingClientRect(), tuiles = grille.querySelectorAll('.mt-tuile');
             if (!tuiles.length) { return; }
             var gauche = Infinity, haut = Infinity, bas = -Infinity;
