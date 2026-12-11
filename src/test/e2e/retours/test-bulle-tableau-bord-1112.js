@@ -150,6 +150,15 @@ async function ouvrirParLaBulle(p, xtype, tuile) {
     ok('B. Clic sur la bulle : « Tableau de bord commande » ouvert ; achats de la bulle = tuile Achats du jour (TTC)', nombre(vB.v) === nombre(eB.valeur), vB.v + ' / ' + eB.valeur);
     ok('B. Pastille = lignes d\'alertes non nulles de la carte « Alertes »', Number(eB.alertes) === nB, eB.alertes + ' / ' + nB + ' ' + JSON.stringify(vB.lignes));
 
+    /* B2 (retour Codex 5) : carte « Alertes » retiree du tableau par l'utilisateur -> le tableau ne montre aucune
+       alerte, la bulle n'en compte donc aucune (pas de pastille). Preference du compte d'essai, retiree au nettoyage. */
+    q(`REPLACE INTO t_preference_utilisateur (lg_USER_ID, str_CLE, txt_VALEUR, dt_UPDATED) VALUES ('${COMPTES[0].id}', 'tableau-bord-commande', '{"retires":["alertes"]}', NOW())`);
+    await metro(pB);
+    await pB.waitForFunction(() => { const x = document.querySelector('.prestige-metro .mt-bulle'); return x && !x.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
+    const eB2 = await bulle(pB);
+    ok('B. Carte « Alertes » retirée du tableau : la bulle ne compte aucune alerte, pas de pastille (il y en avait ' + eB.alertes + ')',
+      Number(eB.alertes) > 0 && eB2.alertes === '0' && eB2.pastille === null, JSON.stringify(eB2));
+
     /* ---------- C. role Vendeur : aucun tableau, aucune bulle ---------- */
     const pC = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     pC.on('pageerror', (e) => erreurs.push('C ' + e.message));

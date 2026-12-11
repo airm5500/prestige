@@ -36,6 +36,11 @@ Ext.define('testextjs.view.tableaubord.TableauBord', {
             t.chargerPreferences(function () {
                 var a = t.alertesPrefs();
                 t.lire('../api/v1/tableau-bord/tuiles', {date: t.jour(), achats: t.prefs.achats || 'saisie', rup: a.rup, frais: 0}, function (o1) {
+                    /* carte « Alertes » retiree par l'utilisateur : le tableau n'en montre aucune, la bulle non plus */
+                    if (t.retire('alertes')) {
+                        fini({ok: !!(o1 && o1.success), tuiles: o1, actives: []});
+                        return;
+                    }
                     t.lire('../api/v1/tableau-bord/alertes', Ext.apply({frais: 0}, a), function (o2) {
                         fini({ok: !!(o1 && o1.success && o2 && o2.success), tuiles: o1, actives: o2 && o2.success ? t.alertesActives(o2) : []});
                     });

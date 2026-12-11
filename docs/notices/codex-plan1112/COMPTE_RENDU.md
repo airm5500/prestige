@@ -195,3 +195,40 @@ tirée de `integration/recette-2026-10-29` (5b0354009).
 | 5 | Plus de référence à l'onglet | Relu | Aucune |
 | 6 | Réouverture : erreur de clic avalée | Confirmé | Corrigé : nouvel écran exigé |
 | 7 | Sans le droit : volet ouvert non vérifié | Confirmé | Ajouté : volet ouvert au clic sans l'entrée |
+
+
+## Bulle du tableau de bord sur l'accueil (demande du 11/12, proposition 2)
+
+- Ce qui est fait : sur l'accueil du Metro, une bulle blanche grossit et rétrécit en continu (agrandie et immobile au
+  survol). Elle montre le chiffre du jour du tableau auquel l'utilisateur a droit (pharmacien et administrateurs : CA du
+  jour, « Tableau de bord » ; chargé de commande : achats du jour TTC, « Tableau de bord commande »), avec une pastille
+  rouge pour le nombre d'alertes actives, et ouvre ce tableau au clic. Elle va dans la marge gauche libre ; s'il n'y en
+  a pas, elle devient une pilule dans l'en-tête, à côté du titre, et ne recouvre jamais une tuile. Elle est cachée dans
+  un menu ou pendant une recherche, et absente sans aucun des deux tableaux.
+- Les chiffres viennent du tableau lui-même (`TableauBord.resumeBulle`) : mêmes préférences, mêmes routes, mêmes
+  alertes décochées. Si la carte « Alertes » est retirée, il n'y a pas de pastille.
+- Où la donnée apparaît, et rapprochement (`retours/test-bulle-tableau-bord-1112.js`) :
+  - chiffre de la bulle = tuile CA du jour ou Achats du jour du tableau ouvert par le clic ;
+  - pastille = lignes non nulles de la carte « Alertes » du tableau ouvert.
+- Cohérence : le compte des alertes reprend les règles de `dessinerAlertes`, qui sont vérifiées par le rapprochement.
+  Cas variés :
+  - deux tableaux ;
+  - alerte décochée ;
+  - carte retirée ;
+  - aucune alerte (pas de pastille).
+- Bilan : la bulle ne fait que lire. Les préférences du compte du test sont inchangées, et les comptes d'essai et leurs
+  préférences sont retirés.
+- Ergonomie à 1280x600, 1366x768 et 1920x1080 :
+  - bulle visible et entière ;
+  - aucune tuile recouverte ;
+  - c'est la bulle qui reçoit le clic ;
+  - animation mesurée (échelle de 1 à 1,12) ;
+  - survol ;
+  - retour à l'accueil par Échap ;
+  - trois profils (accueil, Commande/Stock, Vendeur sans bulle).
+- Résultats :
+  - avant, 3/4 : aucune bulle ;
+  - après, 33/33 ;
+  - test-metro-groupes 28/29 : l'échec préexiste (icônes de six sous-menus d'autres sessions).
+- Codex 5 : voir `RETOUR_CODEX_5.md`. Le point 1 est confirmé, prouvé par un test, puis corrigé. Le point 3 reste
+  suspecté (non reproduit). Les autres sont des remarques.
