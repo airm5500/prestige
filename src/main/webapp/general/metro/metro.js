@@ -475,22 +475,23 @@
                 bulle.setAttribute('aria-label', titreB);
             });
         }
-        /* les tuiles arrivent en glissant (animation d'entree) : la bulle attend qu'elles soient posees (classe
-           mt-posee, posee par poser()) pour mesurer leur vraie place, et reste masquee pendant leur arrivee */
-        var attenteBulle = null;
+        /* place FINALE d'une tuile, sans son animation (les tuiles arrivent en glissant : leur rectangle a l'ecran
+           bouge pendant l'arrivee) : position de mise en page (offsetLeft / offsetTop), qui ignore les transformations */
+        function placeFinale(t) {
+            var op = t.offsetParent || racine, r = op.getBoundingClientRect();
+            var x = r.left + op.clientLeft + t.offsetLeft, y = r.top + op.clientTop + t.offsetTop;
+            if (op.contains(zone) && zone !== op) { x -= zone.scrollLeft; y -= zone.scrollTop; }
+            return {left: x, top: y, right: x + t.offsetWidth, bottom: y + t.offsetHeight};
+        }
         function placerBulle() {
             if (!bulle) { return; }
-            clearTimeout(attenteBulle);
             var accueil = !etat.module && !etat.q && !!etat.menus.length;
-            var enRoute = grille.querySelectorAll('.mt-tuile:not(.mt-posee)').length;
-            bulle.classList.toggle('mt-bulle-cachee', !accueil || enRoute > 0);
-            if (!accueil) { return; }
-            if (enRoute) { attenteBulle = setTimeout(placerBulle, 200); minuteries.push(attenteBulle); return; }
-            if (!visible()) { return; }
+            bulle.classList.toggle('mt-bulle-cachee', !accueil);
+            if (!accueil || !visible()) { return; }
             var rz = zone.getBoundingClientRect(), rr = racine.getBoundingClientRect(), tuiles = grille.querySelectorAll('.mt-tuile');
             if (!tuiles.length) { return; }
             var gauche = Infinity, haut = Infinity, bas = -Infinity;
-            Array.prototype.forEach.call(tuiles, function (t) { var r = t.getBoundingClientRect(); gauche = Math.min(gauche, r.left); haut = Math.min(haut, r.top); bas = Math.max(bas, r.bottom); });
+            Array.prototype.forEach.call(tuiles, function (t) { var r = placeFinale(t); gauche = Math.min(gauche, r.left); haut = Math.min(haut, r.top); bas = Math.max(bas, r.bottom); });
             var libre = gauche - rz.left - 12;
             if (libre >= 132) {
                 var d = Math.max(104, Math.min(140, libre - 28));

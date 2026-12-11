@@ -63,6 +63,7 @@ async function ergonomie(p, nom) {
   for (const [w, h] of TAILLES) {
     await p.setViewportSize({ width: w, height: h });
     await p.waitForTimeout(1500);
+    await p.waitForFunction(() => Array.from(document.querySelectorAll('.prestige-metro .mt-tuile')).every((t) => t.classList.contains('mt-posee')), null, { timeout: 20000 });
     await p.waitForFunction(() => { const b = document.querySelector('.prestige-metro .mt-bulle'); return b && !b.classList.contains('mt-bulle-attente'); }, null, { timeout: 60000 });
     e = await bulle(p);
     const t = `${nom} [${w}x${h}]`;
@@ -125,7 +126,9 @@ async function ouvrirParLaBulle(p, xtype, tuile) {
     await pA.waitForTimeout(1200);
     ok('A. Menu ouvert depuis le Metro : bulle cachée', (await bulle(pA)).cachee);
     await pA.keyboard.press('Escape');
-    await pA.waitForTimeout(1200);
+    /* tuiles posees (fin de leur arrivee) : leur vraie place, pour le controle de recouvrement */
+    await pA.waitForFunction(() => Array.from(document.querySelectorAll('.prestige-metro .mt-tuile')).every((t) => t.classList.contains('mt-posee')), null, { timeout: 20000 });
+    await pA.waitForTimeout(300);
     const retourA = await bulle(pA), titreA = await pA.evaluate(() => document.querySelector('.prestige-metro .mt-titre-texte').textContent);
     ok('A. Échap, retour à l\'accueil : bulle de retour, sur aucune tuile', titreA === 'Accueil' && !retourA.cachee && retourA.recouvre.length === 0, titreA + ' ' + JSON.stringify(retourA));
     const vA = await ouvrirParLaBulle(pA, 'tableaubord', 'ca');
