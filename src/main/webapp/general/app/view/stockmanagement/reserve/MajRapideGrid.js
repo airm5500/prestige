@@ -193,6 +193,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 /* la validation d'ExtJS a chaque frappe effacait le signalement « entre 0 et N » pose par saisieEnDirect ;
                    une valeur hors total reste acceptee a la validation de la cellule et la ligne la refuse (plan du 08/12) */
                 validateOnChange: false,
+                /* un collage passe outre maskRe : sans cette regle, « 1.5 » etait arrondi a 2 en silence ; refuse, la cellule
+                   reprend sa valeur d'avant */
+                validator: function (brut) {
+                    return /^\s*\d*\s*$/.test(String(brut === null || brut === undefined ? '' : brut))
+                            || 'Nombre entier, sans signe ni décimale';
+                },
                 hideTrigger: true, selectOnFocus: true,
                 enableKeyEvents: true, itemId: 'mrSaisie-' + champ,
                 listeners: {
@@ -575,6 +581,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         }
         var S = testextjs.view.stockmanagement.reserve.MajRapideGrid;
         var total = rec.get('rayonVu') + rec.get('reserveVu'), autre = champ === 'rayon' ? 'reserve' : 'rayon';
+        if (!/^\s*\d*\s*$/.test(f.getRawValue() || '')) {
+            f.markInvalid('Nombre entier, sans signe ni décimale');
+            me.afficherAutre(rec, autre, null);
+            return;
+        }
         if (v === null || v === undefined || v === '') {
             me.afficherAutre(rec, autre, null);
             return;

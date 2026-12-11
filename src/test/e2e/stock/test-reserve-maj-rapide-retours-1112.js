@@ -205,6 +205,17 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
 
     /* ---- A4 / A5. saisie en direct et controles, au clavier ---- */
     if (await focus() !== 'mrSaisie-reserve') { await cliquerCellule(1, 'reserve'); }
+    /* contre-verification Codex : un collage passe outre le masque de frappe ; « 1.5 » ne doit pas devenir 2 */
+    await p.keyboard.press('Control+A');
+    await p.keyboard.insertText('1.5');
+    await pause(250);
+    const colle = await p.evaluate(() => { const a = document.activeElement, c = a && Ext.getCmp(a.id.replace(/-inputEl$/, ''));
+      const e = (c && c.getActiveError && c.getActiveError()) || ''; return { erreur: e, fermable: c ? c.isValid() : null }; });
+    const lc = await ligne(1);
+    ok('A5. « 1.5 » collé : signalé (nombre entier), rien de calculé, et la cellule refuse de garder une valeur arrondie', /entier/i.test(colle.erreur) && lc.c.rayon === '' && colle.fermable === false, JSON.stringify(colle) + ' ' + JSON.stringify(lc.c));
+    await p.keyboard.press('Control+A');
+    await p.keyboard.press('Backspace');
+    await pause(150);
     await p.keyboard.type('-');
     await p.keyboard.type('1.5');
     await pause(200);
