@@ -28,10 +28,27 @@ class EtatCommandeFicheSqlTest {
         return sql.substring(debut, fin).replace("\r\n", "\n").trim();
     }
 
+    private static final String FORCE = " FORCE INDEX (lg_FAMILLE_ID)";
+
     @Test
-    @DisplayName("la procedure de V8.4.2 et celle de R__ sont identiques")
+    @DisplayName("la procedure de V8.4.8 et celle de R__ sont identiques")
     void memeProcedure() throws Exception {
-        assertEquals(procedure("R__proc_indicateur_sugges.sql"), procedure("V8.4.2__etat_commande_fiche.sql"));
+        assertEquals(procedure("R__proc_indicateur_sugges.sql"),
+                procedure("V8.4.8__indicateur_ajout_sans_verrou_intervalle.sql"));
+    }
+
+    /*
+     * 10/12 (interblocages) : la seule difference avec V8.4.2 (deja passee, rattrapage) est l'index impose aux lectures
+     * de t_order_detail ; la regle d'etat reste celle de V8.4.2.
+     */
+    @Test
+    @DisplayName("la procedure de R__ est celle de V8.4.2, plus FORCE INDEX (lg_FAMILLE_ID) sur les 3 lectures des commandes")
+    void memeRegleQueV842() throws Exception {
+        String r = procedure("R__proc_indicateur_sugges.sql");
+        assertEquals(3,
+                r.split("FROM t_order_detail d" + java.util.regex.Pattern.quote(FORCE) + " JOIN", -1).length - 1, r);
+        assertTrue(!r.contains("FROM t_order_detail d JOIN"), "lecture des commandes sans index impose : " + r);
+        assertEquals(procedure("V8.4.2__etat_commande_fiche.sql"), r.replace(FORCE, ""));
     }
 
     @Test
