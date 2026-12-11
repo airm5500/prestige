@@ -15,7 +15,7 @@ Fichier : `src/main/webapp/general/app/view/Report/abc/AbcManager.js`. Calcul se
 
 ## Point 1 : onglet « Tableau de bord du chargé de commande » (Commandes en cours)
 Même composant que le tableau de bord de l'accueil (`TableauBord.js`, étendu par `TableauBordCommande.js`), droit
-`P_CEC_TDB_COMMANDE` (migration `V8.5.3`), routes `v1/tableau-bord-commande` (`TableauBordCommandeRessource.java`),
+`P_CEC_TDB_COMMANDE` (migration `V8.5.4`), routes `v1/tableau-bord-commande` (`TableauBordCommandeRessource.java`),
 lectures ajoutées à `TableauBordServiceImpl` (`grossistesPeriode`, `achatsParUtilisateur`) et
 `SousSeuilADeciderService.retiresDeLaSuggestion`. Le tableau de bord de l'accueil ne doit pas changer.
 
