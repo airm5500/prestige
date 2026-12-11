@@ -109,6 +109,11 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
     await p.evaluate((j) => { testextjs.view.tableaubord.TableauBord.dateForcee = j; }, JOUR);
     const noeud = (pg, id) => pg.evaluate((x) => { let r = null; const nu = (t) => String(t || '').replace(/<[^>]*>/g, '').trim();
       Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().cascadeBy((n) => { if (!r && n.get('id') === x) { r = { entree: nu(n.get('text')), parent: nu(n.parentNode && n.parentNode.get('text')), survol: nu(n.get('qtip') || n.get('str_VALUE') || '') }; } }); return r; }, id);
+    /* la migration du sous-menu (V8.5.6) est passee, et aucune migration n'est en echec (un echec bloque les suivantes) */
+    const fly = q("SELECT CONCAT(IFNULL(MAX(success), 'absente'), '/', (SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0)) FROM flyway_schema_history WHERE version = '8.5.6'");
+    ok('Migration V8.5.6 appliquée, aucune migration en échec', fly === '1/0', fly);
+    const sm = lignes("SELECT str_DESCRIPTION, lg_MENU_ID, P_KEY, str_Status, CHAR_LENGTH(str_VALUE) FROM t_sous_menu WHERE str_COMPOSANT = 'tableaubordcommande'");
+    ok('Base : une seule entrée, dans GESTION DES COMMANDES (6), droit P_CEC_TDB_COMMANDE, active', sm.length === 1 && sm[0][0] === 'Tableau de bord commande' && sm[0][1] === '6' && sm[0][2] === DROIT && sm[0][3] === 'enable', JSON.stringify(sm));
     const m = await noeud(p, 'tableaubordcommande');
     ok('Sous-menu « Tableau de bord commande » dans GESTION DES COMMANDES (droit donné)', !!m && /GESTION DES COMMANDES/i.test(m.parent) && m.entree === 'Tableau de bord commande', JSON.stringify(m));
     if (!m) { throw new Error('sous-menu absent'); }
