@@ -818,6 +818,55 @@ public class TableauBordServiceImpl implements TableauBordService {
                 ts(jour.withDayOfMonth(1)), ts(finMois(jour)));
     }
 
+    @Override
+    public JSONObject grossistesPeriode(LocalDate debut, LocalDate jour) {
+        JSONObject o = liste(
+                "SELECT g.str_LIBELLE, SUM(b.int_MHT), COUNT(*) FROM t_bon_livraison b, t_order o, t_grossiste g"
+                        + " WHERE o.lg_ORDER_ID = b.lg_ORDER_ID AND o.lg_GROSSISTE_ID = g.lg_GROSSISTE_ID AND b.dt_UPDATED >= ?1"
+                        + " AND b.dt_UPDATED <= ?2 AND b.str_STATUT = 'is_Closed' GROUP BY g.lg_GROSSISTE_ID, g.str_LIBELLE"
+                        + " ORDER BY SUM(b.int_MHT) DESC, g.str_LIBELLE",
+                "grossistes (periode)", ts(debut), ts(finMois(jour)));
+        return o.put("debut", debut.toString()).put("fin", jour.toString());
+    }
+
+    @Override
+    public JSONObject achatsParUtilisateur(LocalDate jour, boolean achatsDateBl) {
+        JSONObject o = new JSONObject();
+        try {
+            String colonne = achatsDateBl ? "b.dt_DATE_LIVRAISON" : "b.dt_UPDATED";
+            JSONArray a = new JSONArray();
+            long bl = 0, ht = 0, ttc = 0;
+            for (Object[] r : lignes(
+                    "SELECT b.lg_USER_ID,"
+                            + " TRIM(CONCAT(COALESCE(u.str_FIRST_NAME, ''), ' ', COALESCE(u.str_LAST_NAME, ''))),"
+                            + " COUNT(*), COALESCE(SUM(b.int_MHT), 0), COALESCE(SUM(b.int_HTTC), 0)"
+                            + " FROM t_bon_livraison b LEFT JOIN t_user u ON u.lg_USER_ID = b.lg_USER_ID"
+                            + " WHERE b.str_STATUT = 'is_Closed' AND " + colonne + " >= ?1 AND " + colonne + " < ?2"
+                            + " GROUP BY b.lg_USER_ID, u.str_FIRST_NAME, u.str_LAST_NAME",
+                    ts(jour), ts(jour.plusDays(1)))) {
+                String nom = t(r[1]);
+                a.put(new JSONObject().put("id", t(r[0])).put("nom", nom.isEmpty() ? "(utilisateur inconnu)" : nom)
+                        .put("bl", n(r[2])).put("ht", n(r[3])).put("ttc", n(r[4])));
+                bl += n(r[2]);
+                ht += n(r[3]);
+                ttc += n(r[4]);
+            }
+            /* trie par utilisateur : le plus de BL d'abord, puis par nom */
+            List<JSONObject> l = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                l.add(a.getJSONObject(i));
+            }
+            l.sort((x, y) -> x.getLong("bl") != y.getLong("bl") ? Long.compare(y.getLong("bl"), x.getLong("bl"))
+                    : x.getString("nom").compareToIgnoreCase(y.getString("nom")));
+            o.put("data", new JSONArray(l)).put("total", new JSONObject().put("bl", bl).put("ht", ht).put("ttc", ttc))
+                    .put("mode", achatsDateBl ? "bl" : "saisie").put("date", jour.toString());
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "tableau de bord : achats par utilisateur", e);
+            o.put("erreur", true);
+        }
+        return o;
+    }
+
     /**
      * Carte « Achats par grossiste » : les 5 groupes de l'ancien tableau de bord (getValeurAchatByGrossiste), dans le
      * meme ordre et avec les memes regles (UBIPHARM = UBI% ou LABOR%, puis DPCI, COPHARMED, TEDIS PHARMA, AUTRES) ; la

@@ -175,6 +175,48 @@ public class SousSeuilADeciderService {
                 .put("option", option);
     }
 
+    /**
+     * Plan du 11/12, point 1 (tableau de bord du charge de commande) : produits de la liste « sous seuil, a decider »
+     * dont la raison est un retrait de la suggestion (ligne retiree ou suggestion / commande supprimee, non ramenee),
+     * avec la regle de {@link #lister} : le retrait compte s'il n'est pas anterieur a la derniere vente. Les plus
+     * vendus d'abord ; {@code limite} lignes au plus (le total est toujours complet).
+     */
+    public JSONObject retiresDeLaSuggestion(String emplacementId, int limite) {
+        String source = SousSeuilADecider.DE + " LEFT JOIN " + SousSeuilADecider.VENTES_30_JOURS
+                + " v ON v.famille = f.lg_FAMILLE_ID WHERE" + SousSeuilADecider.conditions(option())
+                + " AND EXISTS (SELECT 1 FROM t_suggestion_ligne_retiree r WHERE r.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+                + " AND r.dt_RAMENE IS NULL AND r.dt_RETRAIT >= COALESCE((SELECT MAX(x.dt_CREATED)"
+                + " FROM t_preenregistrement_detail x WHERE x.lg_FAMILLE_ID = f.lg_FAMILLE_ID), '1000-01-01'))";
+        Object[] t = (Object[]) em.createNativeQuery("SELECT COUNT(*), COALESCE(SUM(v.vendus > 0), 0)" + source)
+                .setParameter("emplacement", emplacementId).getSingleResult();
+        @SuppressWarnings("unchecked")
+        List<Tuple> lignes = em
+                .createNativeQuery("SELECT f.lg_FAMILLE_ID AS id, f.int_CIP AS cip, f.str_NAME AS nom, "
+                        + SousSeuilADecider.STOCK_COMPARE + " AS stock, f.int_SEUIL_MIN AS seuil,"
+                        + " COALESCE(v.vendus, 0) AS vendus" + source
+                        + " ORDER BY COALESCE(v.vendus, 0) DESC, f.str_NAME, f.lg_FAMILLE_ID", Tuple.class)
+                .setParameter("emplacement", emplacementId)
+                .setMaxResults(limite <= 0 || limite > MAX_PAR_ACTION ? 10 : limite).getResultList();
+        List<String> ids = new ArrayList<>();
+        for (Tuple l : lignes) {
+            ids.add(l.get("id", String.class));
+        }
+        Map<String, Tuple> retraits = derniersRetraits(ids);
+        JSONArray data = new JSONArray();
+        for (Tuple l : lignes) {
+            String id = l.get("id", String.class);
+            Tuple r = retraits.get(id);
+            data.put(new JSONObject().put("id", id).put("cip", String.valueOf(l.get("cip"))).put("nom", l.get("nom"))
+                    .put("stock", entier(l.get("stock"))).put("seuil", entier(l.get("seuil")))
+                    .put("vendus30", entier(l.get("vendus")))
+                    .put("motif", r == null ? "" : String.valueOf(r.get("motif")))
+                    .put("motifDate", r == null ? "" : String.valueOf(r.get("date")))
+                    .put("motifPar", r == null ? "" : StringUtils.defaultString((String) r.get("utilisateur"))));
+        }
+        return new JSONObject().put("success", true).put("total", entier(t[0])).put("vendus30", entier(t[1]))
+                .put("data", data);
+    }
+
     /** Dernier retrait non ramene de chaque produit de la page (une requete pour la page). */
     private Map<String, Tuple> derniersRetraits(List<String> ids) {
         Map<String, Tuple> r = new HashMap<>();
