@@ -906,9 +906,16 @@ var PrestigeNotif = (function () {
             } else if (!periodeServeur) {
                 /* question du 11/12 : panneau ouvert avant la premiere reponse des compteurs : on lit d'abord la
                    periode du serveur (la liste des avoirs ne doit pas partir de la date du poste) */
-                loadCompteurs(function () {
-                    loadParCategorie(done, true, liste);
-                }, liste);
+                /* Codex 7 : 3 s au plus (serveur des compteurs muet : le panneau s'ouvrait 30 s plus tard) ; ensuite,
+                   repli sur la date du poste, comme avant */
+                var parti = false, partir = function () {
+                    if (!parti) {
+                        parti = true;
+                        loadParCategorie(done, true, liste);
+                    }
+                };
+                setTimeout(partir, 3000);
+                loadCompteurs(partir, liste);
             } else {
                 loadParCategorie(done, true, liste);
             }

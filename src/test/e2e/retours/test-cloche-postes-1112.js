@@ -22,7 +22,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--raw', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
 const prefsCloche = () => q(`SELECT IFNULL(MD5(GROUP_CONCAT(p.txt_VALEUR)), '-') FROM t_preference_utilisateur p JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID
   WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}' AND p.str_CLE = 'cloche'`);
-const ID_AVOIR = 'ZZE2E-CLOCHE-AVOIR-ANNULE';
+const ID_AVOIR = 'ZZE2E-CLOCHE-AV-' + Date.now();
 const cles = (u) => (new URL(u).searchParams.get('cles') || '').split(',').filter(Boolean).sort().join(',');
 /* chiffre affiche par la cloche et total exact derriere (« 99+ » masquerait un ecart) */
 const badge = (p) => p.evaluate(() => { const b = document.getElementById('notif-badge'); let t = 0;
@@ -46,6 +46,8 @@ async function poste(b, opts) {
     if (opts.couper && coupes < opts.couper) { coupes++; r.abort(); return; }
     /* premiere demande retenue jusqu'a ce que le test la libere (clic avant la premiere reponse) */
     if (opts.retenirPremiere && !etat.retenue) { etat.retenue = r; return; }
+    /* serveur des compteurs muet : aucune demande ne recoit de reponse */
+    if (opts.compteursMuets) { (etat.muettes = etat.muettes || []).push(r); return; }
     r.continue();
   });
   /* premiere reponse des compteurs, attendue des avant la connexion (elle peut arriver pendant) */
@@ -69,6 +71,7 @@ async function poste(b, opts) {
     /* ---------- poste lent : menu servi 5 s plus tard ---------- */
     const L = await poste(b, { menuLent: 5000 });
     await L.p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n && n.getStore()._menuCharge; }, null, { timeout: 60000 });
+    for (let i = 0; i < 100 && !L.demandes.length; i++) { await L.p.waitForTimeout(100); }
     const premiere = L.demandes[0] ? L.demandes[0].cles : '(aucune)';
     await L.p.waitForTimeout(6000);
     const badgeL = await badge(L.p);
@@ -104,10 +107,21 @@ async function poste(b, opts) {
     ok('Poste à la date fausse (40 jours de retard) : la liste des avoirs porte sur la période du serveur', pF === debut + ' .. ' + fin, pF + ' / ' + debut + ' .. ' + fin);
     /* A (retour Codex 6) : clic sur la cloche avant la premiere reponse des compteurs, poste a la date fausse */
     const A = await poste(b, { horloge: new Date(Date.now() - 40 * 86400000), retenirPremiere: true });
-    const repondu = await A.p.evaluate(() => !!PrestigeNotif.periodeServeur());
+    const repondu = await A.p.evaluate(() => !!(PrestigeNotif.periodeServeur && PrestigeNotif.periodeServeur()));
     const pA = await periodePanneau(A);
     if (A.etat.retenue) { await A.etat.retenue.continue().catch(() => {}); }
     ok('Clic sur la cloche avant la première réponse des compteurs (poste à la date fausse) : période du serveur', !repondu && pA === debut + ' .. ' + fin, 'deja repondu=' + repondu + ' ' + pA + ' / ' + debut + ' .. ' + fin);
+
+    /* Codex 7 : route des compteurs muette (serveur bloque) : le panneau s'ouvre quand meme vite, comme avant */
+    const M = await poste(b, { compteursMuets: true });
+    await M.p.waitForTimeout(2000);
+    const tm0 = Date.now();
+    await M.p.click('#notif-bell .hdr-bell');
+    const ouvert = await M.p.waitForSelector('#notif-center-win', { state: 'visible', timeout: 40000 }).then(() => true).catch(() => false);
+    const dm = Date.now() - tm0;
+    ok('Compteurs sans réponse : le panneau de la cloche s\'ouvre en moins de 8 s', ouvert && dm < 8000, (ouvert ? 'ouvert' : 'jamais ouvert') + ' en ' + dm + ' ms');
+    for (const r of (M.etat.muettes || [])) { await r.abort().catch(() => {}); }
+    await M.ctx.close();
 
     /* E (retour Codex 6) : nombre des avoirs de la cloche = total de la liste du panneau, y compris avec une vente en
        avoir ANNULEE (la liste l'exclut depuis le 22/11). Vente d'essai marquee ZZE2E, retiree a la fin. */
