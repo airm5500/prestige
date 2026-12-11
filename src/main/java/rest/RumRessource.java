@@ -83,8 +83,9 @@ public class RumRessource {
         int n = 0;
         try {
             JSONObject o = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
-            n = rumService.enregistrerSiActif(poste(), StringUtils.defaultString(((TUser) u).getStrLOGIN()),
-                    o.optJSONArray("lots"));
+            String[] ou = posteDuNavigateur(servletRequest.getRemoteAddr());
+            n = rumService.enregistrerSiActif(poste(), StringUtils.defaultString(((TUser) u).getStrLOGIN()), ou[0],
+                    ou[1], o.optJSONArray("lots"));
             actif = n >= 0;
             n = Math.max(0, n);
         } catch (Exception e) {
@@ -92,6 +93,55 @@ public class RumRessource {
         }
         return Response.ok(new JSONObject().put("success", true).put("actif", actif).put("retenus", n).toString())
                 .build();
+    }
+
+    /** Noms reseau deja resolus, par adresse : une seule resolution par poste. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> NOMS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Poste ou la mesure a ete constatee : {adresse IP, nom}. Navigateur sur la machine du Payara (adresse de bouclage)
+     * : adresse reseau et nom de cette machine ; sinon adresse du navigateur et son nom reseau (resolu une fois).
+     */
+    public static String[] posteDuNavigateur(String distante) {
+        if (rest.service.impl.serveur.Rum.bouclage(distante)) {
+            String ip = NOMS.computeIfAbsent("@local", k -> adresseLocale());
+            return new String[] { ip, job.PosteLocal.nomMachine() };
+        }
+        String ip = rest.service.impl.serveur.Rum.adresse(distante);
+        String nom = NOMS.computeIfAbsent(ip, k -> {
+            try {
+                String h = java.net.InetAddress.getByName(k).getHostName();
+                return h == null || h.equals(k) ? "" : h;
+            } catch (Exception e) {
+                return "";
+            }
+        });
+        return new String[] { ip, nom };
+    }
+
+    /** Adresse reseau de cette machine : IPv4 privee d'abord, jamais bouclage ni lien local (169.254). */
+    static String adresseLocale() {
+        String repli = "";
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections
+                    .list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) {
+                    continue;
+                }
+                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
+                    if (a.isLoopbackAddress() || a.isLinkLocalAddress() || !(a instanceof java.net.Inet4Address)) {
+                        continue;
+                    }
+                    if (a.isSiteLocalAddress()) {
+                        return a.getHostAddress();
+                    }
+                    repli = repli.isEmpty() ? a.getHostAddress() : repli;
+                }
+            }
+        } catch (Exception e) {
+            /* repli ci-dessous */
+        }
+        return repli.isEmpty() ? "127.0.0.1" : repli;
     }
 
     static boolean memeJeton(String attendu, String recu) {

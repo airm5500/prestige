@@ -1,6 +1,8 @@
 package rest.service.impl.serveur;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.time.LocalDateTime;
@@ -30,6 +32,27 @@ class RumTest {
         assertEquals(0, Rum.duree(-5));
         assertEquals(0, Rum.duree(10_000_000));
         assertEquals(1200, Rum.duree(1200));
+    }
+
+    @Test
+    void repriseEtPosteDuNavigateur() {
+        assertEquals(Rum.Type.REPRISE, Rum.type("reprise"), "premieres actions apres une pause (10/12)");
+        assertEquals("192.168.1.12", Rum.adresse("192.168.1.12"));
+        assertEquals("fe80::1", Rum.adresse("fe80::1</>; "));
+        assertEquals("", Rum.adresse(null));
+        assertTrue(Rum.bouclage("127.0.0.1") && Rum.bouclage("0:0:0:0:0:0:0:1") && Rum.bouclage("::1")
+                && Rum.bouclage(""));
+        assertFalse(Rum.bouclage("192.168.1.12"));
+        assertEquals("recherche moins-5min v1.vente.search", Rum.cleSimple("recherche moins-5min v1.vente.search"));
+        String[] local = rest.RumRessource.posteDuNavigateur("127.0.0.1");
+        assertEquals(job.PosteLocal.nomMachine(), local[1],
+                "navigateur sur la machine du Payara : nom de cette machine");
+    }
+
+    @Test
+    void tempsDuServeur() {
+        assertEquals("app;dur=12.3", filter.ServerTimingFilter.valeur(12_345_678L));
+        assertEquals("app;dur=0.0", filter.ServerTimingFilter.valeur(-5L));
     }
 
     @Test

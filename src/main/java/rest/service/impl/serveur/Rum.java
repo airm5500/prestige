@@ -15,7 +15,9 @@ import org.apache.commons.lang3.StringUtils;
 public final class Rum {
 
     public enum Type {
-        ECRAN, API, ERREUR, PAGE
+        ECRAN, API, ERREUR, PAGE,
+        /** premieres actions apres une pause (demande du 10/12) : cle « mesure palier [chemin] » */
+        REPRISE
     }
 
     public static final int MAX_LOTS = 500;
@@ -70,6 +72,17 @@ public final class Rum {
     /** Cle d'un ecran (xtype) ou d'une erreur : lettres, chiffres, point, tiret, souligne, espace ; 160 au plus. */
     public static String cleSimple(String v) {
         return StringUtils.left(StringUtils.defaultString(v).replaceAll("[^A-Za-z0-9_. -]", "").trim(), 160);
+    }
+
+    /** Adresse IP gardee : chiffres, lettres hexadecimales, point et deux-points ; 45 au plus. */
+    public static String adresse(String v) {
+        return StringUtils.left(StringUtils.defaultString(v).replaceAll("[^0-9A-Fa-f.:]", ""), 45);
+    }
+
+    /** Adresse de bouclage : le navigateur tourne sur la machine du Payara. */
+    public static boolean bouclage(String ip) {
+        String a = StringUtils.trimToEmpty(ip);
+        return a.startsWith("127.") || "::1".equals(a) || "0:0:0:0:0:0:0:1".equals(a) || a.isEmpty();
     }
 
     /** Duree recue, bornee (une duree negative ou absurde vaut 0). */

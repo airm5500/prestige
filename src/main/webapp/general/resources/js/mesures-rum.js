@@ -3,7 +3,12 @@
  *  - API : duree de chaque appel au serveur (XMLHttpRequest, donc Ext.Ajax et les magasins, et fetch), echecs ;
  *  - ECRAN : temps entre le clic sur un menu et l'ecran pret (affiche ET ses appels termines) ;
  *  - ERREUR : erreurs JavaScript (le message seul, nettoye) ;
- *  - PAGE : chargement de l'application.
+ *  - PAGE : chargement de l'application ;
+ *  - REPRISE (demande du 10/12) : premieres actions apres une pause (aucune touche ni clic pendant 2 min) - duree de
+ *    la pause, delai des 10 premieres touches, premier appel et premiere recherche (duree totale et temps du serveur,
+ *    en-tete Server-Timing), gels de plus de 1 s dans la minute du retour ; hors reprise, touches et recherches
+ *    « actif » servent de reference. Paliers : moins-5min, 5-15min, plus-15min. Le serveur ajoute le poste (nom et
+ *    adresse IP). Jamais le texte tape ni la recherche : seulement des durees.
  * Les mesures sont regroupees par minute dans le navigateur et envoyees par lots toutes les 60 s (et a la fermeture)
  * a v1/support/rum. Aucun contenu, aucun parametre d'appel, aucune donnee de patient ou de vente n'est envoye : le
  * serveur ne garde qu'une cle normalisee (ecran, ou methode + chemin sans identifiants). Le serveur peut arreter
@@ -36,6 +41,97 @@
         l.echecs += echec ? 1 : 0;
     }
 
+    /* --- reprise apres inactivite */
+    var REPRISE = {seuilMs: 120000, fenetreMs: 60000, touchesMax: 10};
+    var derniereAction = Date.now(), reprise = null;
+    function palier(ms) {
+        return ms < 300000 ? 'moins-5min' : (ms < 900000 ? '5-15min' : 'plus-15min');
+    }
+    function repriseEnCours() {
+        if (reprise && Date.now() - reprise.debut > REPRISE.fenetreMs) {
+            reprise = null;
+        }
+        return reprise;
+    }
+    function action() {
+        var t = Date.now(), pause = t - derniereAction;
+        derniereAction = t;
+        if (pause >= REPRISE.seuilMs) {
+            reprise = {palier: palier(pause), debut: t, touches: 0, appel: false, recherche: false};
+            ajouter('REPRISE', 'inactivite ' + reprise.palier, pause, false);
+        }
+    }
+    /* chemin d'un appel, sans parametres ni identifiants : « v1.vente.search » */
+    function chemin(url) {
+        var u = String(url || '').split('?')[0].split('#')[0];
+        var i = u.indexOf('/api/');
+        u = i >= 0 ? u.substring(i + 5) : u.replace(/^(https?:\/\/[^/]+)?\/?(prestige\/)?/, '').replace(/^(\.\.\/)+/, '');
+        return u.split('/').filter(function (x) {
+            return x && !/\d{3}/.test(x) && x.length < 40;
+        }).join('.').replace(/[^A-Za-z0-9_.-]/g, '').substring(0, 100);
+    }
+    /* recherche : lecture d'une liste distante avec un texte cherche (parametre query d'ExtJS) */
+    function estRecherche(methode, url) {
+        return String(methode || 'GET').toUpperCase() === 'GET' && /[?&]query=[^&]/.test(String(url || ''));
+    }
+    function tempsServeur(entete) {
+        var m = /app;dur=([0-9.]+)/.exec(String(entete || ''));
+        return m ? Math.round(parseFloat(m[1])) : null;
+    }
+    function mesurerAppel(methode, url, debut, ms, echec, entete) {
+        var r = repriseEnCours(), serveur = tempsServeur(entete), rech = estRecherche(methode, url);
+        if (r && debut >= r.debut && !r.appel) {
+            r.appel = true;
+            ajouter('REPRISE', 'appel ' + r.palier, ms, echec);
+            if (serveur !== null) {
+                ajouter('REPRISE', 'appel-serveur ' + r.palier, Math.min(serveur, ms), echec);
+            }
+        }
+        if (rech) {
+            var etat = r && debut >= r.debut && !r.recherche ? r.palier : (r ? null : 'actif');
+            if (r && etat) {
+                r.recherche = true;
+            }
+            if (etat) {
+                ajouter('REPRISE', 'recherche ' + etat + ' ' + chemin(url), ms, echec);
+                if (serveur !== null) {
+                    ajouter('REPRISE', 'recherche-serveur ' + etat + ' ' + chemin(url), Math.min(serveur, ms), echec);
+                }
+            }
+        }
+    }
+    document.addEventListener('mousedown', action, true);
+    document.addEventListener('touchstart', action, true);
+    document.addEventListener('keydown', function (e) {
+        action();
+        var r = repriseEnCours(), etat = r ? (r.touches < REPRISE.touchesMax ? r.palier : null) : 'actif';
+        if (!etat || !window.requestAnimationFrame) {
+            return;
+        }
+        if (r) {
+            r.touches++;
+        }
+        var appui = e.timeStamp && e.timeStamp > 1e12 ? e.timeStamp - (Date.now() - performance.now()) : e.timeStamp;
+        requestAnimationFrame(function () {
+            setTimeout(function () {
+                var d = performance.now() - appui;
+                if (d >= 0 && d < 600000) {
+                    ajouter('REPRISE', 'touche ' + etat, d, false);
+                }
+            }, 0);
+        });
+    }, true);
+    /* gels dans la minute du retour : minuteur de 250 ms, un ecart de plus de 1 s = page bloquee */
+    var tic = Date.now();
+    setInterval(function () {
+        var t = Date.now(), ecart = t - tic;
+        tic = t;
+        var r = repriseEnCours();
+        if (r && ecart > 1250) {
+            ajouter('REPRISE', 'gel ' + r.palier, ecart - 250, false);
+        }
+    }, 250);
+
     function exclu(url) {
         return !url || String(url).indexOf('support/rum') >= 0;
     }
@@ -57,7 +153,15 @@
                 }
                 fini = true;
                 enCours = Math.max(0, enCours - 1);
-                ajouter('API', r.url, Date.now() - debut, !(x.status >= 200 && x.status < 400), r.methode);
+                var ms = Date.now() - debut, echec = !(x.status >= 200 && x.status < 400);
+                ajouter('API', r.url, ms, echec, r.methode);
+                var entete = null;
+                try {
+                    entete = x.getResponseHeader('Server-Timing');
+                } catch (e) {
+                    /* sans importance */
+                }
+                mesurerAppel(r.methode, r.url, debut, ms, echec, entete);
             };
             x.addEventListener('loadend', terminer);
         }
@@ -76,7 +180,9 @@
             enCours++;
             return fetchOrigine.apply(this, arguments).then(function (rep) {
                 enCours = Math.max(0, enCours - 1);
-                ajouter('API', url, Date.now() - debut, !rep.ok, methode);
+                var ms = Date.now() - debut;
+                ajouter('API', url, ms, !rep.ok, methode);
+                mesurerAppel(methode, url, debut, ms, !rep.ok, rep.headers && rep.headers.get ? rep.headers.get('Server-Timing') : null);
                 return rep;
             }, function (e) {
                 enCours = Math.max(0, enCours - 1);
@@ -189,6 +295,17 @@
     window.PrestigeRum = {debutEcran: debutEcran, finEcranQuandCalme: finEcranQuandCalme, envoyer: envoyerLots,
         /* pour les tests : nombre d'appels en cours et lots en attente */
         etat: function () {
-            return {enCours: enCours, lots: Object.keys(lots).length, actif: actif};
+            return {enCours: enCours, lots: Object.keys(lots).length, actif: actif, reprise: !!repriseEnCours()};
+        },
+        /* pour les tests : seuil de la pause ramene a quelques secondes */
+        reglerReprise: function (o) {
+            if (o && o.seuilMs > 0) {
+                REPRISE.seuilMs = o.seuilMs;
+            }
+            if (o && o.fenetreMs > 0) {
+                REPRISE.fenetreMs = o.fenetreMs;
+            }
+            derniereAction = Date.now();
+            reprise = null;
         }};
 })();

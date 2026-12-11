@@ -222,6 +222,31 @@ Ext.define('testextjs.view.support.SupportServeur', {
 
     /* ============================================================================================ experience (RUM) */
 
+    /* Reprise apres une pause (demande du 10/12) : premieres actions apres 2 min sans touche ni clic, par poste (nom et
+     * adresse IP) ; « actif » = meme mesure en pleine activite, pour comparer. Mesures : inactivite (duree de la pause),
+     * touche, appel / appel-serveur, recherche / recherche-serveur (temps du serveur seul), gel. */
+    grilleReprises: function () {
+        var me = this, d = function (v) {
+            return me.duree(v);
+        };
+        return {xtype: 'gridpanel', itemId: 'reprisesRum', title: 'Reprise après une pause (premières actions, par poste)', height: 300, margin: 4,
+            columnLines: true,
+            store: Ext.create('Ext.data.Store', {fields: ['machine', 'adresse', 'cle', 'nombre', 'moyenneMs', 'maxMs'], data: []}),
+            viewConfig: {emptyText: '<div style="padding:10px;color:#7f8c8d">Aucune reprise mesurée sur la période.</div>', deferEmptyText: false},
+            columns: [{text: 'Poste', dataIndex: 'machine', width: 170, renderer: function (v) {
+                        return me.esc(v || '?');
+                    }},
+                {text: 'Adresse IP', dataIndex: 'adresse', width: 130, renderer: function (v) {
+                        return me.esc(v || '?');
+                    }},
+                {text: 'Mesure', dataIndex: 'cle', flex: 1, minWidth: 260, renderer: function (v) {
+                        return me.esc(v);
+                    }},
+                {text: 'Fois', dataIndex: 'nombre', width: 70, align: 'right', renderer: me.nombre},
+                {text: 'Moyenne', dataIndex: 'moyenneMs', width: 90, align: 'right', renderer: d},
+                {text: 'Pire', dataIndex: 'maxMs', width: 90, align: 'right', renderer: d}]};
+    },
+
     grilleRum: function (itemId, titre, cle) {
         var me = this;
         return {xtype: 'gridpanel', itemId: itemId, title: titre, flex: 1, margin: 4, columnLines: true,
@@ -298,7 +323,8 @@ Ext.define('testextjs.view.support.SupportServeur', {
                         me.grilleRum('apisRum', 'Appels les plus lents', 'Appel')]},
                 {xtype: 'container', height: 260, layout: {type: 'hbox', align: 'stretch'}, items: [
                         me.grilleRum('echecsRum', 'Appels en échec', 'Appel'),
-                        me.grilleRum('erreursRum', 'Erreurs JavaScript', 'Erreur')]}
+                        me.grilleRum('erreursRum', 'Erreurs JavaScript', 'Erreur')]},
+                me.grilleReprises()
             ]
         };
     },
@@ -317,6 +343,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
                 return x.echecs > 0;
             }));
             o.down('#erreursRum').getStore().loadData(r.erreurs || []);
+            o.down('#reprisesRum').getStore().loadData(r.reprises || []);
             var c = o.down('#posteRum'), l = [{v: '', t: 'Tous les postes'}];
             if (!p) {
                 Ext.each(r.postes || [], function (x) {
