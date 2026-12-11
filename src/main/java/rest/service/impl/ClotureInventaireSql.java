@@ -31,6 +31,29 @@ public final class ClotureInventaireSql {
             + " SET s.int_NUMBER = i.int_NUMBER, s.int_NUMBER_AVAILABLE = i.int_NUMBER, s.dt_UPDATED = NOW()" + " WHERE"
             + LIGNES_AVEC_ECART;
 
+    /** Origine d'un mouvement de reserve ecrit par la cloture d'un inventaire de reserve. */
+    public static final String ORIGINE_INVENTAIRE = "INVENTAIRE";
+
+    /**
+     * Inventaire de reserve (analyse Leana du 11/12) : la cloture remplacait la quantite de reserve sans laisser de
+     * trace, et le suivi mouvement article complet, qui lit {@code t_mouvement_reserve}, n'en disait rien. Un
+     * ajustement de reserve est ecrit pour chaque ligne dont la reserve change vraiment : reserve avant (valeur en base
+     * a l'instant de la cloture) et apres (quantite comptee), rayon inchange, nom de l'inventaire en commentaire. A
+     * executer AVANT {@link #STOCK_PAR_TYPE} (memes lignes, meme jointure), qui ecrase la valeur d'avant.
+     */
+    public static final String MOUVEMENT_RESERVE = "INSERT INTO t_mouvement_reserve (lg_MOUVEMENT_ID, lg_FAMILLE_ID,"
+            + " lg_USER_ID, lg_EMPLACEMENT_ID, str_TYPE, int_QTE, int_STOCK_RAYON_AVANT, int_STOCK_RESERVE_AVANT,"
+            + " int_STOCK_RAYON_APRES, int_STOCK_RESERVE_APRES, dt_CREATED, str_ORIGINE, str_COMMENTAIRE)"
+            + " SELECT UUID(), i.lg_FAMILLE_ID, :utilisateur, :emplacement, 'AJUSTEMENT',"
+            + " ABS(i.int_NUMBER - IFNULL(t.int_NUMBER, 0)), IFNULL(s.int_NUMBER_AVAILABLE, 0), IFNULL(t.int_NUMBER, 0),"
+            + " IFNULL(s.int_NUMBER_AVAILABLE, 0), i.int_NUMBER, NOW(), '" + ORIGINE_INVENTAIRE + "',"
+            + " LEFT(CONCAT('Inventaire de réserve clos, ', IFNULL(v.str_NAME, '')), 255)"
+            + " FROM t_inventaire_famille i JOIN t_inventaire v ON v.lg_INVENTAIRE_ID = i.lg_INVENTAIRE_ID"
+            + " JOIN t_type_stock_famille t ON t.lg_FAMILLE_ID = i.lg_FAMILLE_ID"
+            + " LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_STOCK_ID = i.lg_FAMILLE_STOCK_ID" + " WHERE"
+            + LIGNES_AVEC_ECART + " AND t.lg_TYPE_STOCK_ID = '2' AND t.lg_EMPLACEMENT_ID = :emplacement"
+            + " AND t.str_STATUT = 'enable' AND i.int_NUMBER <> IFNULL(t.int_NUMBER, 0)";
+
     /**
      * Stock par type (:typeStock : 1 rayon officine, 3 rayon autre emplacement, 2 reserve) de l'emplacement
      * :emplacement.

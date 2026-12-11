@@ -1284,6 +1284,12 @@ public class ReserveServiceImpl implements ReserveService {
          * qui le marque annule. Ici, il etait inverse en ASSORT : la quantite partait du rayon vers la reserve au lieu
          * de retirer (ou rendre) la reserve seule, et l'ajustement restait annulable une seconde fois.
          */
+        /* Analyse Leana du 11/12 : l'ecart d'un inventaire de reserve n'est pas dans la liste des ajustements. */
+        if (ClotureInventaireSql.ORIGINE_INVENTAIRE.equals(origineMouvement(source.getLgMOUVEMENTID()))) {
+            return fail(CODE_ANNULER_AJUSTEMENT,
+                    "Un écart d'inventaire de réserve ne s'annule pas : refaites un inventaire de réserve"
+                            + " ou un ajustement de réserve.").put("lg_MOUVEMENT_ID", mouvementId);
+        }
         if (TMouvementReserve.TYPE_AJUSTEMENT.equals(source.getStrTYPE())) {
             return fail(CODE_ANNULER_AJUSTEMENT,
                     "Un ajustement de réserve s'annule depuis la liste des ajustements"
@@ -1449,7 +1455,10 @@ public class ReserveServiceImpl implements ReserveService {
                     .put("bl_MAJ_RAPIDE", majRapide).put("str_MOTIF_MAJ", motifMaj).put("str_COMMENTAIRE", commentaire)
                     .put("int_CIP", r[1] == null ? "" : String.valueOf(r[1]))
                     .put("str_NAME", r[2] == null ? "" : String.valueOf(r[2])).put("str_TYPE", typeTechnique)
-                    .put("str_MOUVEMENT", libelleMouvement(typeTechnique) + (majRapide ? " (MAJ rapide)" : ""))
+                    .put("str_MOUVEMENT",
+                            libelleMouvement(typeTechnique) + (majRapide ? " (MAJ rapide)" : "")
+                                    + (r.length > 14 && ClotureInventaireSql.ORIGINE_INVENTAIRE.equals(r[14])
+                                            ? " (inventaire)" : ""))
                     .put("int_QTE", nombre(r[4])).put("int_STOCK_RAYON_AVANT", nombre(r[5]))
                     .put("int_STOCK_RAYON_APRES", nombre(r[6])).put("int_STOCK_RESERVE_AVANT", nombre(r[7]))
                     .put("int_STOCK_RESERVE_APRES", nombre(r[8]))

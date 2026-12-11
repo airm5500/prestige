@@ -1226,6 +1226,9 @@ public class CommandeServiceImpl implements CommandeService {
             int etape = 0;
             if (isReserve) {
                 // Inventaire reserve : UNIQUEMENT le stock reserve (type 2), sans toucher au stock rayon.
+                // Analyse Leana du 11/12 : la trace d'abord (reserve avant / apres), sinon le suivi complet n'en dit
+                // rien.
+                executer(emg, ClotureInventaireSql.MOUVEMENT_RESERVE, inventaireId, emplacementId, userId, null);
                 etapeSql(suivi, ++etape, emg, ClotureInventaireSql.STOCK_PAR_TYPE, inventaireId, emplacementId, userId,
                         "2");
             } else {
