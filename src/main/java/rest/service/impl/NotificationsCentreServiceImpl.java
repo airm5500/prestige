@@ -123,18 +123,18 @@ public class NotificationsCentreServiceImpl implements NotificationsCentreServic
     }
 
     /**
-     * Ventes en avoir : MEMES criteres que la liste affichee par la cloche (avoirs ouverts, periode glissante d'un mois
-     * sur la date de mise a jour de la vente, memes regles de visibilite que l'ecran des ventes).
-     */
-    /**
-     * Periode glissante des avoirs de la cloche, a la date du SERVEUR : [debut, fin]. Question du 11/12 : le panneau
-     * la reprend (renvoyee avec les compteurs), au lieu de la date du poste figee au chargement de la page.
+     * Periode glissante des avoirs de la cloche, a la date du SERVEUR : [debut, fin]. Question du 11/12 : le panneau la
+     * reprend (renvoyee avec les compteurs), au lieu de la date du poste figee au chargement de la page.
      */
     public static LocalDate[] periodeAvoirs() {
         LocalDate fin = LocalDate.now();
         return new LocalDate[] { fin.minusMonths(1).plusDays(1), fin };
     }
 
+    /**
+     * Ventes en avoir : MEMES criteres que la liste affichee par la cloche (avoirs ouverts, periode glissante d'un mois
+     * sur la date de mise a jour de la vente, memes regles de visibilite que l'ecran des ventes).
+     */
     private long avoirs(TUser user, boolean voirTout, boolean toutesActivites) {
         LocalDate[] periode = periodeAvoirs();
         LocalDate debut = periode[0], fin = periode[1];
