@@ -166,11 +166,16 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
       tp.setActiveTab(depart);
       await new Promise((r) => setTimeout(r, 120));
       const inner = mr.tab.el.down('.x-tab-inner') || mr.tab.el;
-      return { maj: fond(mr.tab.el.dom), texte: getComputedStyle(inner.dom).color, bords: bords(mr.tab.el.dom), actifs };
+      /* couleur au repos de chaque onglet (l'onglet actif au depart est TOUT) */
+      const repos = tp.items.getRange().filter((c) => c !== depart).map((c) => ({ onglet: c.baseTitle, fond: fond(c.tab.el.dom) }));
+      return { maj: fond(mr.tab.el.dom), texte: getComputedStyle(inner.dom).color, bords: bords(mr.tab.el.dom), actifs, repos };
     });
     const plusProche = couleurs.actifs.map((a) => ({ onglet: a.onglet, d: Math.round(distance(a.fond, couleurs.maj)) })).sort((x, y) => x.d - y.d)[0];
     const neutre = (c, fondOnglet) => { const x = rgb(c); return x.length > 3 && x[3] === 0 || distance(c, fondOnglet) < 40 || (Math.max(x[0], x[1], x[2]) - Math.min(x[0], x[1], x[2]) < 24); };
-    ok('A1. Onglet MAJ RAPIDES (non sélectionné) d\'une autre couleur que tout onglet sélectionné (écart > 90)', plusProche.d > 90, JSON.stringify({ maj: couleurs.maj, plusProche, actifs: couleurs.actifs }));
+    /* brun d'origine (#6d4c41) : c'est lui que l'utilisateur confondait */
+    ok('A1. Onglet MAJ RAPIDES : nouvelle couleur (plus le brun d\'origine), loin de tout onglet sélectionné (écart > 60)', distance(couleurs.maj, 'rgb(109, 76, 65)') > 60 && plusProche.d > 60, JSON.stringify({ maj: couleurs.maj, plusProche }));
+    const confondus = couleurs.repos.filter((r) => couleurs.actifs.some((a) => distance(a.fond, r.fond) <= 60));
+    ok('A1. Aucun onglet au repos n\'a la couleur d\'un onglet sélectionné (écart > 60)', confondus.length === 0, JSON.stringify({ confondus, actifs: couleurs.actifs }));
     ok('A1. Onglet MAJ RAPIDES : aucun bord coloré (bords transparents, gris ou de la couleur du fond)', couleurs.bords.every((x) => x.w === 0 || neutre(x.c, couleurs.maj)), JSON.stringify(couleurs.bords));
     ok('A1. Onglet MAJ RAPIDES : libellé lisible (contraste ≥ 4,5)', contraste(couleurs.texte, couleurs.maj) >= 4.5, couleurs.texte + ' sur ' + couleurs.maj);
 
