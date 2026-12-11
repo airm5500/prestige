@@ -77,14 +77,15 @@ panneau central, et à 1280 × 600 la barre de pages sortait de l'écran (bouton
 Réponse de l'utilisateur : « Toutes les recherches ». Règle commune `rechercheSansSigne` (`correctifs-affichage.js`) :
 le début fautif est retiré à la frappe comme au collage, la requête d'une liste déroulante est nettoyée aussi ; les
 signes restent permis après le premier caractère. Champs : vente VO / VNO et pré-vente (produit et recherche des
-lignes), vente dépôt, vente en dépôt des extensions, proforma, analyse posologie, contre-indications (filtre et article
-d'une règle), interactions (filtre), produits ratés (filtre et saisie d'une demande). Effet de bord trouvé par le test
+lignes), vente dépôt, vente en dépôt des extensions, proforma, analyse posologie, contre-indications (filtre, DCI et
+article d'une règle), interactions (filtre), produits ratés (filtre et saisie d'une demande), historique ordonnancier
+(filtre Produit). Effet de bord trouvé par le test
 et corrigé : le filtre des lignes de la vente se rechargeait quand le champ restait vide après un signe retiré, ce qui
 reprenait le focus pendant la frappe ; vide avant et vide après ne recharge plus rien (`VenteCtr`, `VenteEnDepotCtr`).
 
 | Exigence | Test (`vente/test-recherche-sans-signe-en-tete-1112.js`) | Résultat |
 |---|---|---|
-| Frappe « ␣-*+MOT » → « MOT », collage, signes seuls → vide, « MOT -1 » gardé | chaque champ, par le vrai chemin | ancien : défaut reproduit partout ; nouveau 100/100 |
+| Frappe « ␣-*+MOT » → « MOT », collage, signes seuls → vide, « MOT -1 » gardé | chaque champ, par le vrai chemin | ancien : défaut reproduit partout ; nouveau 120/120 |
 | Aucune requête avec un signe en tête ; liste affichée = réponse du serveur pour « MOT » | listes déroulantes | inclus |
 | Ergonomie : chaque champ visible et cliquable à 1280 × 600 | idem | inclus |
 | Bilan : aucune vente, ligne, demande ni règle ; client et dépôt d'essai retirés | comptes avant / après | inclus |
@@ -108,6 +109,17 @@ Maven) a été refusé par la garde de permissions de la session. Les tests ont 
 | 6a | Délai moyen jamais comparé ; inclusion de la quinzaine toujours vraie | Exact | Test corrigé : 63/63 |
 | 6b | Remise en état incomplète (préférence existante supprimée, un seul rôle, suggestions comptées globalement) | Exact | Test corrigé : lignes du droit, préférence et suggestions remises à l'identique |
 | — | Commentaire `V8.5.2` | Exact | Corrigé (V8.5.4) |
+
+## Contre-vérification Codex (points 2 et 4, `RETOUR_CODEX_2.md`)
+
+| # | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| 1 | Remplacement d'`afterRender` sans effet sur les champs non marqués | Relu ; non-régression laboratoires 76/76, vente et accueil verts | Aucune |
+| 2 | Collage par menu ou dépôt : texte corrigé mais filtre des lignes non relancé (déclenché au `keyup`) ; `setValue` par programme non nettoyé | Déclenchement au clavier préexistant ; valeur posée par programme hors saisie | Remarque |
+| 3 | Recherches oubliées : DCI des contre-indications, filtre Produit de l'historique ordonnancier, filtre Motif du journal des ventes en saisie, Client / Médecin de la vente | Confirmé pour les deux recherches de produit (test : échec sur le WAR sans marquage, vert après) ; Motif, Client et Médecin ne sont pas des recherches de produit (lecture de la session principale : « recherches de produit ») | DCI et historique corrigés ; les trois autres à confirmer par l'utilisateur |
+| 4 | Filtre des lignes : état gardé sur le champ, cas d'une nouvelle vente | Au pire un rechargement de plus, comme avant la modification ; Retour arrière relance bien la liste complète | Remarque |
+| 5 | Point 2 limité aux deux écrans | Relu | Aucune |
+| 6 | Tests : « aucune recherche » sans objet pour les filtres ; collage simulé par `fill` ; boutons contrôlés parmi les visibles | Exact pour les filtres | Test renforcé (requête et paramètre surveillés, Entrée comme à l'écran) : 120/120 |
 
 ## Non-régression (domain8, chaque échec rejoué seul sur l'ancien et le nouveau code)
 
