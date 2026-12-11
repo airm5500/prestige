@@ -212,8 +212,14 @@ public class BalanceCreditCaisseCoherenceTest {
                     "cas " + i);
             assertEquals(differe, v.getJSONObject("differeClientCredit").getLong("montant"), "cas " + i);
             assertTrue(differe <= v.getJSONObject("partClientCredit").getLong("montant"), "differe <= part client");
-            assertEquals(EditionBalance.n(differe), trouver(lignes, EditionBalance.LIBELLE_DIFFERE_CLIENT).getC1(),
-                    "cas " + i);
+            // Demande du 11/12 : le differe clients en face du TOTAL CAISSE, sur la meme ligne
+            assertEquals(EditionBalance.LIBELLE_DIFFERE_CLIENT, total.getC3(), "cas " + i);
+            assertEquals(EditionBalance.n(differe), total.getC4(), "cas " + i);
+            assertEquals(1,
+                    lignes.stream().filter(x -> EditionBalance.LIBELLE_DIFFERE_CLIENT.equals(x.getLibelle())).count()
+                            + lignes.stream().filter(x -> EditionBalance.LIBELLE_DIFFERE_CLIENT.equals(x.getC3()))
+                                    .count(),
+                    "differe affiche une seule fois, cas " + i);
         }
     }
 

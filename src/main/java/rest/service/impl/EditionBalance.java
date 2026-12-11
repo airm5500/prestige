@@ -104,19 +104,18 @@ public final class EditionBalance {
                     droite == null ? "" : droite[0], droite == null ? "" : valeurResume(resume, droite)));
         }
 
-        // Demande du 10/12 : « Total caisse » en gras = especes + mobile money + carte bancaire + cheques
+        // Demande du 10/12 : « Total caisse » en gras = especes + mobile money + carte bancaire + cheques.
+        // Precision du 10/12 : differe laisse par les clients sur les ventes a credit. Demande du 11/12 : le differe
+        // en face du total caisse, sur la meme ligne (une seule ligne au lieu de deux).
         JSONObject totalCaisse = v.optJSONObject("totalCaisse");
+        JSONObject differeClient = v.optJSONObject("differeClientCredit");
+        String differe = differeClient == null ? null : n(differeClient.optLong("montant"));
         if (totalCaisse != null) {
             l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_TOTAL_CAISSE, true, false,
-                    n(totalCaisse.optLong("montant")), "", "", ""));
-        }
-
-        // Precision du 10/12 : differe laisse par les clients sur les ventes a credit (a cote des reglements de
-        // differes)
-        JSONObject differeClient = v.optJSONObject("differeClientCredit");
-        if (differeClient != null) {
-            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_DIFFERE_CLIENT, false, false,
-                    n(differeClient.optLong("montant")), "", "", ""));
+                    n(totalCaisse.optLong("montant")), "", differe == null ? "" : LIBELLE_DIFFERE_CLIENT,
+                    differe == null ? "" : differe));
+        } else if (differe != null) {
+            l.add(new BalanceEditionLigneDTO(S_RESUME, 2, LIBELLE_DIFFERE_CLIENT, false, false, differe, "", "", ""));
         }
 
         // 3. clients et ventes
