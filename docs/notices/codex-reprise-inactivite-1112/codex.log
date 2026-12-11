@@ -1,0 +1,1329 @@
+Reading additional input from stdin...
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\retour-inactivite
+model: gpt-6.2-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a26280-5620-79b3-976e-44856491528b
+--------
+user
+# Contre-verification : reprise apres inactivite (commit 4159423b8, branche PRES-/retour-inactivite-1012)
+
+Lecture seule. Relire `git show 4159423b8` et repondre en francais, point par point (fichier:ligne, gravite, preuve) :
+1. mesures-rum.js : detection de la pause (keydown/mousedown/touchstart), fenetre du retour, premier appel / premiere
+   recherche, delai des touches (e.timeStamp), gels. Faux positifs ? Fuite du texte tape ou de la recherche ?
+   Surcout pour la caisse a chaque touche ?
+2. ServerTimingFilter : toujours pose ? Effet sur les reponses en erreur, les flux, les filtres existants ?
+3. RumRessource.posteDuNavigateur : resolution DNS inverse (lenteur ? cache sans borne ?), adresse derriere un proxy,
+   adresse locale choisie.
+4. RumService / V8.5.2 : changement de cle primaire sur une table existante (duree, verrou, MariaDB IF NOT EXISTS),
+   ON DUPLICATE KEY, anciennes lignes.
+5. Regressions possibles sur les ecrans existants (Stabilite du serveur, veille) et sur test-rum-veille.
+6. Le test e2e support/test-reprise-inactivite.js prouve-t-il vraiment chaque point ? Nettoyage correct ?
+Distinguer defaut introduit / preexistant, confirme / suspecte.
+codex
+Je vais relire le commit et comparer les chemins modifiés à leur version précédente, puis vérifier ce que le test e2e démontre réellement.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show --stat 4159423b8; git show --format= --name-only 4159423b8' in D:\projet\p3\retour-inactivite
+ succeeded in 165ms:
+commit 4159423b839cdfdd125ec61f2b8da013fe9ec4a0
+Author: Airman <hermannzi@outlook.fr>
+Date:   Fri Dec 11 00:28:14 2026 +0000
+
+    Reprise apres inactivite : mesures-rum.js mesure les premieres actions apres 2 min sans touche ni clic (pause, touches, premier appel, premiere recherche, gels) ; en-tete Server-Timing sur l API ; poste (nom et adresse IP) garde dans t_rum (V8.5.2) ; grille Reprise apres une pause dans Stabilite du serveur ; tests
+
+ src/main/java/filter/ServerTimingFilter.java       |  42 +++++
+ src/main/java/rest/RumRessource.java               |  54 ++++++-
+ src/main/java/rest/service/impl/serveur/Rum.java   |  15 +-
+ .../java/rest/service/impl/serveur/RumService.java |  32 +++-
+ .../db/migration/V8.5.2__rum_adresse_poste.sql     |   7 +
+ .../general/app/view/support/SupportServeur.js     |  29 +++-
+ .../webapp/general/resources/js/mesures-rum.js     | 125 ++++++++++++++-
+ src/test/e2e/support/test-reprise-inactivite.js    | 176 +++++++++++++++++++++
+ .../java/rest/service/impl/serveur/RumTest.java    |  23 +++
+ 9 files changed, 491 insertions(+), 12 deletions(-)
+src/main/java/filter/ServerTimingFilter.java
+src/main/java/rest/RumRessource.java
+src/main/java/rest/service/impl/serveur/Rum.java
+src/main/java/rest/service/impl/serveur/RumService.java
+src/main/resources/db/migration/V8.5.2__rum_adresse_poste.sql
+src/main/webapp/general/app/view/support/SupportServeur.js
+src/main/webapp/general/resources/js/mesures-rum.js
+src/test/e2e/support/test-reprise-inactivite.js
+src/test/java/rest/service/impl/serveur/RumTest.java
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git show --format= 4159423b8' in D:\projet\p3\retour-inactivite
+ succeeded in 86ms:
+diff --git a/src/main/java/filter/ServerTimingFilter.java b/src/main/java/filter/ServerTimingFilter.java
+new file mode 100644
+index 000000000..eaaead3d1
+--- /dev/null
++++ b/src/main/java/filter/ServerTimingFilter.java
+@@ -0,0 +1,42 @@
++package filter;
++
++import java.util.Locale;
++
++import javax.annotation.Priority;
++import javax.ws.rs.Priorities;
++import javax.ws.rs.container.ContainerRequestContext;
++import javax.ws.rs.container.ContainerRequestFilter;
++import javax.ws.rs.container.ContainerResponseContext;
++import javax.ws.rs.container.ContainerResponseFilter;
++import javax.ws.rs.container.PreMatching;
++import javax.ws.rs.ext.Provider;
++
++/**
++ * Reprise apres inactivite (demande du 10/12) : chaque reponse de l'API porte son temps de traitement dans le serveur
++ * ({@code Server-Timing: app;dur=12.3}, en millisecondes). Le navigateur (mesures-rum.js) separe ainsi le temps du
++ * serveur du transport et de l'affichage. Aucune donnee, seulement une duree.
++ */
++@Provider
++@PreMatching
++@Priority(Priorities.AUTHENTICATION - 500)
++public class ServerTimingFilter implements ContainerRequestFilter, ContainerResponseFilter {
++
++    static final String PROPRIETE = "prestige.serverTiming.debut";
++
++    @Override
++    public void filter(ContainerRequestContext requete) {
++        requete.setProperty(PROPRIETE, System.nanoTime());
++    }
++
++    @Override
++    public void filter(ContainerRequestContext requete, ContainerResponseContext reponse) {
++        Object d = requete.getProperty(PROPRIETE);
++        if (d instanceof Long) {
++            reponse.getHeaders().putSingle("Server-Timing", valeur(System.nanoTime() - (Long) d));
++        }
++    }
++
++    public static String valeur(long nanos) {
++        return String.format(Locale.ROOT, "app;dur=%.1f", Math.max(0, nanos) / 1_000_000.0);
++    }
++}
+diff --git a/src/main/java/rest/RumRessource.java b/src/main/java/rest/RumRessource.java
+index 9a4f4a16b..6e02465ad 100644
+--- a/src/main/java/rest/RumRessource.java
++++ b/src/main/java/rest/RumRessource.java
+@@ -83,8 +83,9 @@ public class RumRessource {
+         int n = 0;
+         try {
+             JSONObject o = new JSONObject(StringUtils.defaultIfBlank(corps, "{}"));
+-            n = rumService.enregistrerSiActif(poste(), StringUtils.defaultString(((TUser) u).getStrLOGIN()),
+-                    o.optJSONArray("lots"));
++            String[] ou = posteDuNavigateur(servletRequest.getRemoteAddr());
++            n = rumService.enregistrerSiActif(poste(), StringUtils.defaultString(((TUser) u).getStrLOGIN()), ou[0],
++                    ou[1], o.optJSONArray("lots"));
+             actif = n >= 0;
+             n = Math.max(0, n);
+         } catch (Exception e) {
+@@ -94,6 +95,55 @@ public class RumRessource {
+                 .build();
+     }
+ 
++    /** Noms reseau deja resolus, par adresse : une seule resolution par poste. */
++    private static final java.util.concurrent.ConcurrentHashMap<String, String> NOMS = new java.util.concurrent.ConcurrentHashMap<>();
++
++    /**
++     * Poste ou la mesure a ete constatee : {adresse IP, nom}. Navigateur sur la machine du Payara (adresse de bouclage)
++     * : adresse reseau et nom de cette machine ; sinon adresse du navigateur et son nom reseau (resolu une fois).
++     */
++    public static String[] posteDuNavigateur(String distante) {
++        if (rest.service.impl.serveur.Rum.bouclage(distante)) {
++            String ip = NOMS.computeIfAbsent("@local", k -> adresseLocale());
++            return new String[] { ip, job.PosteLocal.nomMachine() };
++        }
++        String ip = rest.service.impl.serveur.Rum.adresse(distante);
++        String nom = NOMS.computeIfAbsent(ip, k -> {
++            try {
++                String h = java.net.InetAddress.getByName(k).getHostName();
++                return h == null || h.equals(k) ? "" : h;
++            } catch (Exception e) {
++                return "";
++            }
++        });
++        return new String[] { ip, nom };
++    }
++
++    /** Adresse reseau de cette machine : IPv4 privee d'abord, jamais bouclage ni lien local (169.254). */
++    static String adresseLocale() {
++        String repli = "";
++        try {
++            for (java.net.NetworkInterface ni : java.util.Collections
++                    .list(java.net.NetworkInterface.getNetworkInterfaces())) {
++                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) {
++                    continue;
++                }
++                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses())) {
++                    if (a.isLoopbackAddress() || a.isLinkLocalAddress() || !(a instanceof java.net.Inet4Address)) {
++                        continue;
++                    }
++                    if (a.isSiteLocalAddress()) {
++                        return a.getHostAddress();
++                    }
++                    repli = repli.isEmpty() ? a.getHostAddress() : repli;
++                }
++            }
++        } catch (Exception e) {
++            /* repli ci-dessous */
++        }
++        return repli.isEmpty() ? "127.0.0.1" : repli;
++    }
++
+     static boolean memeJeton(String attendu, String recu) {
+         if (StringUtils.isBlank(attendu) || recu == null) {
+             return false;
+diff --git a/src/main/java/rest/service/impl/serveur/Rum.java b/src/main/java/rest/service/impl/serveur/Rum.java
+index 067485673..23f9dec71 100644
+--- a/src/main/java/rest/service/impl/serveur/Rum.java
++++ b/src/main/java/rest/service/impl/serveur/Rum.java
+@@ -15,7 +15,9 @@ import org.apache.commons.lang3.StringUtils;
+ public final class Rum {
+ 
+     public enum Type {
+-        ECRAN, API, ERREUR, PAGE
++        ECRAN, API, ERREUR, PAGE,
++        /** premieres actions apres une pause (demande du 10/12) : cle « mesure palier [chemin] » */
++        REPRISE
+     }
+ 
+     public static final int MAX_LOTS = 500;
+@@ -72,6 +74,17 @@ public final class Rum {
+         return StringUtils.left(StringUtils.defaultString(v).replaceAll("[^A-Za-z0-9_. -]", "").trim(), 160);
+     }
+ 
++    /** Adresse IP gardee : chiffres, lettres hexadecimales, point et deux-points ; 45 au plus. */
++    public static String adresse(String v) {
++        return StringUtils.left(StringUtils.defaultString(v).replaceAll("[^0-9A-Fa-f.:]", ""), 45);
++    }
++
++    /** Adresse de bouclage : le navigateur tourne sur la machine du Payara. */
++    public static boolean bouclage(String ip) {
++        String a = StringUtils.trimToEmpty(ip);
++        return a.startsWith("127.") || "::1".equals(a) || "0:0:0:0:0:0:0:1".equals(a) || a.isEmpty();
++    }
++
+     /** Duree recue, bornee (une duree negative ou absurde vaut 0). */
+     public static long duree(long ms) {
+         return ms < 0 || ms > MAX_MS ? 0 : ms;
+diff --git a/src/main/java/rest/service/impl/serveur/RumService.java b/src/main/java/rest/service/impl/serveur/RumService.java
+index 311f876d3..ed2d3cd8e 100644
+--- a/src/main/java/rest/service/impl/serveur/RumService.java
++++ b/src/main/java/rest/service/impl/serveur/RumService.java
+@@ -53,17 +53,28 @@ public class RumService {
+      */
+     @TransactionAttribute(TransactionAttributeType.REQUIRED)
+     public int enregistrerSiActif(String poste, String utilisateur, JSONArray lots) {
++        return enregistrerSiActif(poste, utilisateur, "", "", lots);
++    }
++
++    /** Idem, avec le poste ou la mesure a ete constatee : adresse IP et nom de la machine du navigateur. */
++    @TransactionAttribute(TransactionAttributeType.REQUIRED)
++    public int enregistrerSiActif(String poste, String utilisateur, String adresse, String machine, JSONArray lots) {
+         @SuppressWarnings("unchecked")
+         List<Object> v = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'")
+                 .getResultList();
+         if (!v.isEmpty() && v.get(0) != null && "0".equals(String.valueOf(v.get(0)).trim())) {
+             return -1;
+         }
+-        return enregistrer(poste, utilisateur, lots);
++        return enregistrer(poste, utilisateur, adresse, machine, lots);
+     }
+ 
+     @TransactionAttribute(TransactionAttributeType.REQUIRED)
+     public int enregistrer(String poste, String utilisateur, JSONArray lots) {
++        return enregistrer(poste, utilisateur, "", "", lots);
++    }
++
++    @TransactionAttribute(TransactionAttributeType.REQUIRED)
++    public int enregistrer(String poste, String utilisateur, String adresse, String machine, JSONArray lots) {
+         /*
+          * Retour du 14/10 (cout sur l'exploitation) : les lots sont regroupes par tranche de 5 minutes puis ecrits en
+          * UNE requete (une ecriture par mesure avant : 20 mesures = 116 allers-retours avec la base centrale).
+@@ -107,13 +118,13 @@ public class RumService {
+         }
+         if (!cumul.isEmpty()) {
+             StringBuilder sql = new StringBuilder(
+-                    "INSERT INTO t_rum (minute, poste, utilisateur, type, cle, nombre, total_ms, max_ms, echecs) VALUES ");
++                    "INSERT INTO t_rum (minute, poste, utilisateur, type, cle, nombre, total_ms, max_ms, echecs, adresse, machine) VALUES ");
+             List<Object> p = new java.util.ArrayList<>();
+             for (java.util.Map.Entry<String, long[]> e : cumul.entrySet()) {
+                 Object[] c = cles.get(e.getKey());
+                 long[] v = e.getValue();
+                 sql.append(p.isEmpty() ? "(" : ", (");
+-                for (int j = 1; j <= 9; j++) {
++                for (int j = 1; j <= 11; j++) {
+                     sql.append(j == 1 ? "" : ", ").append('?').append(p.size() + j);
+                 }
+                 sql.append(')');
+@@ -126,10 +137,12 @@ public class RumService {
+                 p.add(v[1]);
+                 p.add(v[2]);
+                 p.add((int) v[3]);
++                p.add(Rum.adresse(adresse));
++                p.add(StringUtils.left(Rum.cleSimple(machine), 80));
+             }
+             sql.append(
+                     " ON DUPLICATE KEY UPDATE nombre = nombre + VALUES(nombre), total_ms = total_ms + VALUES(total_ms),"
+-                            + " max_ms = GREATEST(max_ms, VALUES(max_ms)), echecs = echecs + VALUES(echecs)");
++                            + " max_ms = GREATEST(max_ms, VALUES(max_ms)), echecs = echecs + VALUES(echecs), machine = VALUES(machine)");
+             Query q = em.createNativeQuery(sql.toString());
+             for (int i = 0; i < p.size(); i++) {
+                 q.setParameter(i + 1, p.get(i));
+@@ -183,6 +196,17 @@ public class RumService {
+         o.put("apis", classement("API", depuis, p, "SUM(total_ms) / SUM(nombre) DESC", 30));
+         o.put("apisEchecs", classement("API", depuis, p, "SUM(echecs) DESC", 15));
+         o.put("erreurs", classement("ERREUR", depuis, p, "SUM(nombre) DESC", 20));
++        /* reprise apres une pause : par poste (nom et adresse) et par mesure */
++        JSONArray reprises = new JSONArray();
++        for (Object[] r : lignes("SELECT machine, adresse, cle, SUM(nombre), SUM(total_ms), MAX(max_ms)"
++                + " FROM t_rum WHERE type = 'REPRISE' AND minute >= ?1 AND (?2 = '' OR poste = ?2)"
++                + " GROUP BY machine, adresse, cle ORDER BY machine, adresse, cle LIMIT 300", depuis, p)) {
++            long n = l(r[3]);
++            reprises.put(new JSONObject().put("machine", String.valueOf(r[0])).put("adresse", String.valueOf(r[1]))
++                    .put("cle", String.valueOf(r[2])).put("nombre", n).put("moyenneMs", n == 0 ? 0 : l(r[4]) / n)
++                    .put("maxMs", l(r[5])));
++        }
++        o.put("reprises", reprises);
+         JSONArray postes = new JSONArray();
+         for (Object[] r : lignes(
+                 "SELECT poste, COUNT(DISTINCT utilisateur), SUM(CASE WHEN type = 'API' THEN nombre ELSE 0 END),"
+diff --git a/src/main/resources/db/migration/V8.5.2__rum_adresse_poste.sql b/src/main/resources/db/migration/V8.5.2__rum_adresse_poste.sql
+new file mode 100644
+index 000000000..3e9e2a69d
+--- /dev/null
++++ b/src/main/resources/db/migration/V8.5.2__rum_adresse_poste.sql
+@@ -0,0 +1,7 @@
++-- Reprise apres inactivite (demande du 10/12) : chaque mesure du navigateur garde le poste ou elle a ete constatee,
++-- son nom et son adresse IP (le navigateur sur la machine du Payara : nom et adresse reseau de cette machine ; un
++-- navigateur distant : son adresse et son nom reseau). L'adresse entre dans la cle : deux postes derriere le meme
++-- Payara restent distincts. Type REPRISE : premieres actions apres une pause (mesures-rum.js).
++ALTER TABLE t_rum ADD COLUMN IF NOT EXISTS adresse VARCHAR(45) NOT NULL DEFAULT '';
++ALTER TABLE t_rum ADD COLUMN IF NOT EXISTS machine VARCHAR(80) NOT NULL DEFAULT '';
++ALTER TABLE t_rum DROP PRIMARY KEY, ADD PRIMARY KEY (minute, poste, utilisateur, type, cle, adresse);
+diff --git a/src/main/webapp/general/app/view/support/SupportServeur.js b/src/main/webapp/general/app/view/support/SupportServeur.js
+index 928aad515..bf1f060b3 100644
+--- a/src/main/webapp/general/app/view/support/SupportServeur.js
++++ b/src/main/webapp/general/app/view/support/SupportServeur.js
+@@ -222,6 +222,31 @@ Ext.define('testextjs.view.support.SupportServeur', {
+ 
+     /* ============================================================================================ experience (RUM) */
+ 
++    /* Reprise apres une pause (demande du 10/12) : premieres actions apres 2 min sans touche ni clic, par poste (nom et
++     * adresse IP) ; « actif » = meme mesure en pleine activite, pour comparer. Mesures : inactivite (duree de la pause),
++     * touche, appel / appel-serveur, recherche / recherche-serveur (temps du serveur seul), gel. */
++    grilleReprises: function () {
++        var me = this, d = function (v) {
++            return me.duree(v);
++        };
++        return {xtype: 'gridpanel', itemId: 'reprisesRum', title: 'Reprise après une pause (premières actions, par poste)', height: 300, margin: 4,
++            columnLines: true,
++            store: Ext.create('Ext.data.Store', {fields: ['machine', 'adresse', 'cle', 'nombre', 'moyenneMs', 'maxMs'], data: []}),
++            viewConfig: {emptyText: '<div style="padding:10px;color:#7f8c8d">Aucune reprise mesurée sur la période.</div>', deferEmptyText: false},
++            columns: [{text: 'Poste', dataIndex: 'machine', width: 170, renderer: function (v) {
++                        return me.esc(v || '?');
++                    }},
++                {text: 'Adresse IP', dataIndex: 'adresse', width: 130, renderer: function (v) {
++                        return me.esc(v || '?');
++                    }},
++                {text: 'Mesure', dataIndex: 'cle', flex: 1, minWidth: 260, renderer: function (v) {
++                        return me.esc(v);
++                    }},
++                {text: 'Fois', dataIndex: 'nombre', width: 70, align: 'right', renderer: me.nombre},
++                {text: 'Moyenne', dataIndex: 'moyenneMs', width: 90, align: 'right', renderer: d},
++                {text: 'Pire', dataIndex: 'maxMs', width: 90, align: 'right', renderer: d}]};
++    },
++
+     grilleRum: function (itemId, titre, cle) {
+         var me = this;
+         return {xtype: 'gridpanel', itemId: itemId, title: titre, flex: 1, margin: 4, columnLines: true,
+@@ -298,7 +323,8 @@ Ext.define('testextjs.view.support.SupportServeur', {
+                         me.grilleRum('apisRum', 'Appels les plus lents', 'Appel')]},
+                 {xtype: 'container', height: 260, layout: {type: 'hbox', align: 'stretch'}, items: [
+                         me.grilleRum('echecsRum', 'Appels en échec', 'Appel'),
+-                        me.grilleRum('erreursRum', 'Erreurs JavaScript', 'Erreur')]}
++                        me.grilleRum('erreursRum', 'Erreurs JavaScript', 'Erreur')]},
++                me.grilleReprises()
+             ]
+         };
+     },
+@@ -317,6 +343,7 @@ Ext.define('testextjs.view.support.SupportServeur', {
+                 return x.echecs > 0;
+             }));
+             o.down('#erreursRum').getStore().loadData(r.erreurs || []);
++            o.down('#reprisesRum').getStore().loadData(r.reprises || []);
+             var c = o.down('#posteRum'), l = [{v: '', t: 'Tous les postes'}];
+             if (!p) {
+                 Ext.each(r.postes || [], function (x) {
+diff --git a/src/main/webapp/general/resources/js/mesures-rum.js b/src/main/webapp/general/resources/js/mesures-rum.js
+index 2ed17669a..e04d046ea 100644
+--- a/src/main/webapp/general/resources/js/mesures-rum.js
++++ b/src/main/webapp/general/resources/js/mesures-rum.js
+@@ -3,7 +3,12 @@
+  *  - API : duree de chaque appel au serveur (XMLHttpRequest, donc Ext.Ajax et les magasins, et fetch), echecs ;
+  *  - ECRAN : temps entre le clic sur un menu et l'ecran pret (affiche ET ses appels termines) ;
+  *  - ERREUR : erreurs JavaScript (le message seul, nettoye) ;
+- *  - PAGE : chargement de l'application.
++ *  - PAGE : chargement de l'application ;
++ *  - REPRISE (demande du 10/12) : premieres actions apres une pause (aucune touche ni clic pendant 2 min) - duree de
++ *    la pause, delai des 10 premieres touches, premier appel et premiere recherche (duree totale et temps du serveur,
++ *    en-tete Server-Timing), gels de plus de 1 s dans la minute du retour ; hors reprise, touches et recherches
++ *    « actif » servent de reference. Paliers : moins-5min, 5-15min, plus-15min. Le serveur ajoute le poste (nom et
++ *    adresse IP). Jamais le texte tape ni la recherche : seulement des durees.
+  * Les mesures sont regroupees par minute dans le navigateur et envoyees par lots toutes les 60 s (et a la fermeture)
+  * a v1/support/rum. Aucun contenu, aucun parametre d'appel, aucune donnee de patient ou de vente n'est envoye : le
+  * serveur ne garde qu'une cle normalisee (ecran, ou methode + chemin sans identifiants). Le serveur peut arreter
+@@ -36,6 +41,97 @@
+         l.echecs += echec ? 1 : 0;
+     }
+ 
++    /* --- reprise apres inactivite */
++    var REPRISE = {seuilMs: 120000, fenetreMs: 60000, touchesMax: 10};
++    var derniereAction = Date.now(), reprise = null;
++    function palier(ms) {
++        return ms < 300000 ? 'moins-5min' : (ms < 900000 ? '5-15min' : 'plus-15min');
++    }
++    function repriseEnCours() {
++        if (reprise && Date.now() - reprise.debut > REPRISE.fenetreMs) {
++            reprise = null;
++        }
++        return reprise;
++    }
++    function action() {
++        var t = Date.now(), pause = t - derniereAction;
++        derniereAction = t;
++        if (pause >= REPRISE.seuilMs) {
++            reprise = {palier: palier(pause), debut: t, touches: 0, appel: false, recherche: false};
++            ajouter('REPRISE', 'inactivite ' + reprise.palier, pause, false);
++        }
++    }
++    /* chemin d'un appel, sans parametres ni identifiants : « v1.vente.search » */
++    function chemin(url) {
++        var u = String(url || '').split('?')[0].split('#')[0];
++        var i = u.indexOf('/api/');
++        u = i >= 0 ? u.substring(i + 5) : u.replace(/^(https?:\/\/[^/]+)?\/?(prestige\/)?/, '').replace(/^(\.\.\/)+/, '');
++        return u.split('/').filter(function (x) {
++            return x && !/\d{3}/.test(x) && x.length < 40;
++        }).join('.').replace(/[^A-Za-z0-9_.-]/g, '').substring(0, 100);
++    }
++    /* recherche : lecture d'une liste distante avec un texte cherche (parametre query d'ExtJS) */
++    function estRecherche(methode, url) {
++        return String(methode || 'GET').toUpperCase() === 'GET' && /[?&]query=[^&]/.test(String(url || ''));
++    }
++    function tempsServeur(entete) {
++        var m = /app;dur=([0-9.]+)/.exec(String(entete || ''));
++        return m ? Math.round(parseFloat(m[1])) : null;
++    }
++    function mesurerAppel(methode, url, debut, ms, echec, entete) {
++        var r = repriseEnCours(), serveur = tempsServeur(entete), rech = estRecherche(methode, url);
++        if (r && debut >= r.debut && !r.appel) {
++            r.appel = true;
++            ajouter('REPRISE', 'appel ' + r.palier, ms, echec);
++            if (serveur !== null) {
++                ajouter('REPRISE', 'appel-serveur ' + r.palier, Math.min(serveur, ms), echec);
++            }
++        }
++        if (rech) {
++            var etat = r && debut >= r.debut && !r.recherche ? r.palier : (r ? null : 'actif');
++            if (r && etat) {
++                r.recherche = true;
++            }
++            if (etat) {
++                ajouter('REPRISE', 'recherche ' + etat + ' ' + chemin(url), ms, echec);
++                if (serveur !== null) {
++                    ajouter('REPRISE', 'recherche-serveur ' + etat + ' ' + chemin(url), Math.min(serveur, ms), echec);
++                }
++            }
++        }
++    }
++    document.addEventListener('mousedown', action, true);
++    document.addEventListener('touchstart', action, true);
++    document.addEventListener('keydown', function (e) {
++        action();
++        var r = repriseEnCours(), etat = r ? (r.touches < REPRISE.touchesMax ? r.palier : null) : 'actif';
++        if (!etat || !window.requestAnimationFrame) {
++            return;
++        }
++        if (r) {
++            r.touches++;
++        }
++        var appui = e.timeStamp && e.timeStamp > 1e12 ? e.timeStamp - (Date.now() - performance.now()) : e.timeStamp;
++        requestAnimationFrame(function () {
++            setTimeout(function () {
++                var d = performance.now() - appui;
++                if (d >= 0 && d < 600000) {
++                    ajouter('REPRISE', 'touche ' + etat, d, false);
++                }
++            }, 0);
++        });
++    }, true);
++    /* gels dans la minute du retour : minuteur de 250 ms, un ecart de plus de 1 s = page bloquee */
++    var tic = Date.now();
++    setInterval(function () {
++        var t = Date.now(), ecart = t - tic;
++        tic = t;
++        var r = repriseEnCours();
++        if (r && ecart > 1250) {
++            ajouter('REPRISE', 'gel ' + r.palier, ecart - 250, false);
++        }
++    }, 250);
++
+     function exclu(url) {
+         return !url || String(url).indexOf('support/rum') >= 0;
+     }
+@@ -57,7 +153,15 @@
+                 }
+                 fini = true;
+                 enCours = Math.max(0, enCours - 1);
+-                ajouter('API', r.url, Date.now() - debut, !(x.status >= 200 && x.status < 400), r.methode);
++                var ms = Date.now() - debut, echec = !(x.status >= 200 && x.status < 400);
++                ajouter('API', r.url, ms, echec, r.methode);
++                var entete = null;
++                try {
++                    entete = x.getResponseHeader('Server-Timing');
++                } catch (e) {
++                    /* sans importance */
++                }
++                mesurerAppel(r.methode, r.url, debut, ms, echec, entete);
+             };
+             x.addEventListener('loadend', terminer);
+         }
+@@ -76,7 +180,9 @@
+             enCours++;
+             return fetchOrigine.apply(this, arguments).then(function (rep) {
+                 enCours = Math.max(0, enCours - 1);
+-                ajouter('API', url, Date.now() - debut, !rep.ok, methode);
++                var ms = Date.now() - debut;
++                ajouter('API', url, ms, !rep.ok, methode);
++                mesurerAppel(methode, url, debut, ms, !rep.ok, rep.headers && rep.headers.get ? rep.headers.get('Server-Timing') : null);
+                 return rep;
+             }, function (e) {
+                 enCours = Math.max(0, enCours - 1);
+@@ -189,6 +295,17 @@
+     window.PrestigeRum = {debutEcran: debutEcran, finEcranQuandCalme: finEcranQuandCalme, envoyer: envoyerLots,
+         /* pour les tests : nombre d'appels en cours et lots en attente */
+         etat: function () {
+-            return {enCours: enCours, lots: Object.keys(lots).length, actif: actif};
++            return {enCours: enCours, lots: Object.keys(lots).length, actif: actif, reprise: !!repriseEnCours()};
++        },
++        /* pour les tests : seuil de la pause ramene a quelques secondes */
++        reglerReprise: function (o) {
++            if (o && o.seuilMs > 0) {
++                REPRISE.seuilMs = o.seuilMs;
++            }
++            if (o && o.fenetreMs > 0) {
++                REPRISE.fenetreMs = o.fenetreMs;
++            }
++            derniereAction = Date.now();
++            reprise = null;
+         }};
+ })();
+diff --git a/src/test/e2e/support/test-reprise-inactivite.js b/src/test/e2e/support/test-reprise-inactivite.js
+new file mode 100644
+index 000000000..58e283169
+--- /dev/null
++++ b/src/test/e2e/support/test-reprise-inactivite.js
+@@ -0,0 +1,176 @@
++/*
++ * REPRISE APRES INACTIVITE (demande du 10/12) : lenteurs signalees quand on revient a un poste laisse 2-3 min ou plus.
++ *
++ * mesures-rum.js repere un retour apres une pause (aucune touche ni clic pendant le seuil, 2 min en production ; le test
++ * le ramene a 4 s) et mesure les premieres actions du retour, puis les envoie avec les autres mesures (t_rum, type
++ * REPRISE) :
++ *   - « inactivite <palier> » : duree de la pause ;
++ *   - « touche <palier> » : delai des 10 premieres touches (appui -> image) ;
++ *   - « appel <palier> » / « appel-serveur <palier> » : premier appel au serveur, duree totale et temps du serveur ;
++ *   - « recherche <palier> <chemin> » / « recherche-serveur ... » : premiere recherche (liste distante) ;
++ *   - « gel <palier> » : page bloquee plus de 1 s dans la minute du retour ;
++ *   - hors reprise, « recherche actif <chemin> » et « touche actif » servent de reference.
++ * Le temps du serveur vient de l'en-tete Server-Timing (app;dur=) pose sur chaque reponse de l'API.
++ *
++ * Le test joue la caisse : ecran de vente, un CIP tape dans Produit (reference), pause, puis retour et nouveau CIP.
++ * Il verifie : lignes REPRISE en base pour ce compte, temps du serveur <= duree totale, aucun texte saisi ni CIP dans
++ * les cles, en-tete Server-Timing present, onglet Experience utilisateur > « Reprise apres une pause » rempli, aucune
++ * fenetre ni erreur JavaScript ; chaque mesure porte le poste (nom et adresse IP). Aucune vente creee (CIP jamais valide). Mesures et caisse d'essai retirees, parametre
++ * SUPPORT_RUM_ACTIF remis.
++ *
++ * Usage : DB_TEST=capitale_propre E2E_BASE_LIBRE=1 E2E_URL=http://localhost:18090/prestige E2E_DOMAINE=domain11
++ *         node support/test-reprise-inactivite.js
++ */
++const { firefox } = require('playwright-core');
++const ENV_E2E = require('../outils/poste');
++const { execFileSync } = require('child_process');
++const fs = require('fs');
++const path = require('path');
++
++const URL = (process.env.E2E_URL || 'http://localhost:8080/prestige').replace(/\/$/, '');
++const DOMAINE = process.env.E2E_DOMAINE || 'domain1';
++const res = [];
++function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined && d !== '' ? '  [' + String(d).slice(0, 400) + ']' : '')); }
++const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN'], { input: s, encoding: 'utf8' }).replace(/\r/g, '').trim();
++
++const RACINE = 'D:/projet/p3';
++const VERROU = path.join(RACINE, 'verrou-tests-ecran-' + DOMAINE);
++let pris = false;
++function prendre() {
++  for (;;) {
++    try { fs.mkdirSync(VERROU); fs.writeFileSync(path.join(VERROU, 'qui'), 'reprise inactivite, pid ' + process.pid); pris = true; return; } catch (e) {
++      if (e.code !== 'EEXIST') { throw e; }
++      console.log('   verrou occupe, attente...'); execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},5000)']);
++    }
++  }
++}
++function lever() { if (pris) { try { fs.rmSync(VERROU, { recursive: true, force: true }); } catch (e) { /* */ } pris = false; } }
++process.on('exit', lever);
++
++const LOGIN = ENV_E2E.LOGIN;
++const USER = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + LOGIN + "'");
++const CIPS = q("SELECT f.int_CIP FROM t_famille f WHERE f.str_STATUT = 'enable' AND f.int_CIP REGEXP '^[0-9]{7}$' ORDER BY f.lg_FAMILLE_ID LIMIT 2").split('\n').filter(Boolean);
++let RUM_AVANT = null, DEBUT = '', caisseCreee = false;
++function nettoyer() {
++  const err = [];
++  try { if (DEBUT) { q("DELETE FROM t_rum WHERE utilisateur IN ('" + LOGIN + "', '" + ENV_E2E.LOGIN_SUPPORT + "') AND minute >= '" + DEBUT + "'"); } } catch (e) { err.push('mesures : ' + e.message); }
++  try { if (RUM_AVANT !== null) { q("UPDATE t_parameters SET str_VALUE = '" + RUM_AVANT + "' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'"); } } catch (e) { err.push('parametre : ' + e.message); }
++  try { if (caisseCreee) { q("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = 'e2e-reprise-caisse'"); caisseCreee = false; } } catch (e) { err.push('caisse : ' + e.message); }
++  return err;
++}
++
++(async () => {
++  prendre();
++  RUM_AVANT = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
++  /* les mesures sont rangees par tranche de 5 minutes */
++  DEBUT = q("SELECT DATE_FORMAT(NOW() - INTERVAL 1 MINUTE - INTERVAL (MINUTE(NOW() - INTERVAL 1 MINUTE) % 5) MINUTE, '%Y-%m-%d %H:%i:00')");
++  const ventesAvant = q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "'");
++  q("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
++  if (q("SELECT COUNT(*) FROM t_resume_caisse WHERE lg_USER_ID = '" + USER + "' AND str_STATUT = 'is_Using'") === '0') {
++    q("INSERT INTO t_resume_caisse (ld_CAISSE_ID, lg_USER_ID, int_SOLDE_MATIN, int_SOLDE_SOIR, dt_DAY, dt_CREATED, lg_CREATED_BY, dt_UPDATED, lg_UPDATED_BY, str_STATUT)"
++      + " VALUES ('e2e-reprise-caisse', '" + USER + "', 0, 0, CURDATE(), NOW(), '" + USER + "', NOW(), '" + USER + "', 'is_Using')");
++    caisseCreee = true;
++  }
++  const nav = await firefox.launch({ channel: 'moz-firefox', executablePath: 'C:/Program Files/Mozilla Firefox/firefox.exe', headless: process.env.E2E_VISIBLE !== '1' });
++  const dialogues = [], erreurs = [];
++  try {
++    const page = await (await nav.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
++    page.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
++    page.on('pageerror', (e) => erreurs.push(String(e.message).slice(0, 200)));
++    await page.goto(URL + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
++    await page.click('#str_login'); await page.keyboard.type(LOGIN, { delay: 20 });
++    await page.click('#str_password'); await page.keyboard.type('e2etest', { delay: 20 });
++    await page.click('#login');
++    await page.waitForURL('**/general/**', { timeout: 60000 });
++    await page.waitForFunction(() => window.Ext && window.testextjs && testextjs.app && window.PrestigeRum, null, { timeout: 90000 });
++    await page.waitForTimeout(2000);
++    const reglable = await page.evaluate(() => typeof window.PrestigeRum.reglerReprise === 'function');
++    ok('mesures-rum.js sait reperer une reprise apres inactivite', reglable);
++
++    /* Server-Timing sur une reponse de l'API */
++    const st = await page.evaluate(async () => (await fetch('../api/v1/app-params/value/SUPPORT_RUM_ACTIF')).headers.get('Server-Timing'));
++    ok('En-tete Server-Timing (temps du serveur) sur les reponses de l API', /^app;dur=\d+(\.\d+)?$/.test(st || ''), st);
++
++    await page.evaluate(() => testextjs.app.getController('App').onRedirectTo('doventemanager', { isEdit: false, record: {} }));
++    await page.waitForFunction(() => Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #produit').length > 0, null, { timeout: 30000 });
++    await page.waitForTimeout(1500);
++    /* seuil de pause ramene a 6 s, minute du retour ramenee a 5 s ; l'horloge d'inactivite repart d'ici */
++    if (reglable) { await page.evaluate(() => window.PrestigeRum.reglerReprise({ seuilMs: 6000, fenetreMs: 5000 })); }
++    const produit = await page.evaluate(() => '#' + Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #produit')[0].inputEl.id);
++    const chercher = async (cip) => {
++      await page.click(produit);
++      await page.keyboard.press('Control+A'); await page.keyboard.press('Delete');
++      await page.keyboard.type(cip, { delay: 150 });
++      await page.waitForSelector('.x-boundlist-item', { state: 'visible', timeout: 20000 }).catch(() => {});
++      await page.waitForTimeout(800);
++      await page.keyboard.press('Escape');
++    };
++    /* reference : recherche en pleine activite */
++    await chercher(CIPS[0]);
++    /* pause, puis retour : clic dans Produit et nouveau CIP */
++    await page.waitForTimeout(7000);
++    await chercher(CIPS[1]);
++    await page.waitForTimeout(1500);
++    await page.evaluate(() => window.PrestigeRum.envoyer(false));
++    await page.waitForTimeout(2500);
++
++    const lignes = q("SELECT cle, nombre, total_ms, max_ms FROM t_rum WHERE utilisateur = '" + LOGIN + "' AND type = 'REPRISE' AND minute >= '" + DEBUT + "' ORDER BY cle")
++      .split('\n').filter(Boolean).map((l) => { const [cle, n, t, m] = l.split('\t'); return { cle, n: +n, t: +t, m: +m }; });
++    const trouve = (re) => lignes.find((x) => re.test(x.cle));
++    console.log('   lignes REPRISE : ' + lignes.map((x) => x.cle + '=' + x.n + 'x/' + x.m + 'ms').join(' ; '));
++    const pause = trouve(/^inactivite moins-5min$/);
++    ok('Pause notee : « inactivite moins-5min », duree >= seuil', pause && pause.n === 1 && pause.m >= 6000 && pause.m < 60000, JSON.stringify(pause));
++    const touche = trouve(/^touche moins-5min$/);
++    ok('Touches du retour mesurees (« touche moins-5min », au plus 10)', touche && touche.n >= 3 && touche.n <= 10, JSON.stringify(touche));
++    ok('Touches de reference mesurees (« touche actif »)', !!trouve(/^touche actif$/));
++    const rech = trouve(/^recherche moins-5min v1\.vente\.search$/), rechS = trouve(/^recherche-serveur moins-5min v1\.vente\.search$/);
++    ok('Premiere recherche du retour : duree totale et temps du serveur', rech && rechS && rech.n === 1 && rechS.n === 1, JSON.stringify([rech, rechS]));
++    ok('Temps du serveur <= duree totale de la recherche', rech && rechS && rechS.m <= rech.m, JSON.stringify([rech, rechS]));
++    ok('Recherche de reference (« recherche actif v1.vente.search »)', !!trouve(/^recherche actif v1\.vente\.search$/));
++    const appel = trouve(/^appel moins-5min$/), appelS = trouve(/^appel-serveur moins-5min$/);
++    ok('Premier appel du retour : duree totale et temps du serveur', appel && appelS && appel.n === 1 && appelS.m <= appel.m, JSON.stringify([appel, appelS]));
++    const fuite = q("SELECT COUNT(*) FROM t_rum WHERE utilisateur = '" + LOGIN + "' AND minute >= '" + DEBUT + "' AND (cle LIKE '%" + CIPS[0] + "%' OR cle LIKE '%" + CIPS[1] + "%' OR cle LIKE '%query%' OR cle LIKE '%?%')");
++    ok('Aucun texte saisi, aucun CIP ni parametre dans les mesures', fuite === '0', fuite);
++
++    /* lecteur : Stabilite du serveur > Experience utilisateur > Reprise apres une pause (compte support, l'ecran lui
++       est reserve) */
++    const lecteur = await (await nav.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
++    lecteur.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
++    lecteur.on('pageerror', (e) => erreurs.push(String(e.message).slice(0, 200)));
++    await lecteur.goto(URL + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
++    await lecteur.click('#str_login'); await lecteur.keyboard.type(ENV_E2E.LOGIN_SUPPORT, { delay: 20 });
++    await lecteur.click('#str_password'); await lecteur.keyboard.type('e2etest', { delay: 20 });
++    await lecteur.click('#login');
++    await lecteur.waitForURL('**/general/**', { timeout: 60000 });
++    await lecteur.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
++    await lecteur.waitForTimeout(1500);
++    await lecteur.evaluate(() => testextjs.app.getController('App').onRedirectTo('supportserveur', {}));
++    await lecteur.waitForTimeout(3000);
++    await lecteur.click('.supportserveur .x-tab:has-text("Expérience utilisateur")');
++    await lecteur.waitForFunction(() => { const g = Ext.ComponentQuery.query('supportserveur #reprisesRum')[0]; return g && g.getStore().getCount() > 0; }, null, { timeout: 30000 }).catch(() => {});
++    const ecran = await lecteur.evaluate(() => { const g = Ext.ComponentQuery.query('supportserveur #reprisesRum')[0];
++      return g ? { titre: g.title, cles: g.getStore().collect('cle'), visible: g.isVisible(true) } : null; });
++    ok('Ecran : grille « Reprise apres une pause » avec les mesures du test', ecran && ecran.visible && /pause/i.test(ecran.titre)
++      && ecran.cles.some((c) => /^recherche moins-5min/.test(c)) && ecran.cles.some((c) => /^inactivite moins-5min/.test(c)), JSON.stringify(ecran));
++    const api = await lecteur.evaluate(async () => (await (await fetch('../api/v1/support/serveur/rum?heures=1')).json()).reprises || []);
++    ok('Rapprochement base / API / ecran : memes cles et memes comptes', lignes.every((l) => { const a = api.find((x) => x.cle === l.cle); return a && a.nombre === l.n && a.maxMs === l.m; })
++      && ecran && lignes.every((l) => ecran.cles.indexOf(l.cle) >= 0), JSON.stringify(api).slice(0, 300));
++    const ip = q("SELECT GROUP_CONCAT(DISTINCT CONCAT(machine, ' ', adresse)) FROM t_rum WHERE utilisateur = '" + LOGIN + "' AND type = 'REPRISE' AND minute >= '" + DEBUT + "'");
++    ok('Poste de la mesure : nom et adresse IP (pas l adresse de bouclage)', /^[A-Za-z0-9.-]+ \d+\.\d+\.\d+\.\d+$/.test(ip) && !/ 127\./.test(ip), ip);
++    ok('Ecran : poste et adresse affiches', ecran && await lecteur.evaluate(() => { const st = Ext.ComponentQuery.query('supportserveur #reprisesRum')[0].getStore();
++      return st.getCount() > 0 && st.findBy((r) => !r.get('machine') || !r.get('adresse')) < 0; }));
++    ok('Aucune fenetre, aucune erreur JavaScript', dialogues.length === 0 && erreurs.length === 0, dialogues.concat(erreurs).join(' | '));
++  } catch (e) {
++    ok('Execution sans exception', false, e.stack);
++  } finally {
++    await nav.close();
++    ok('Aucune vente creee', q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_USER_ID = '" + USER + "'") === ventesAvant);
++    const err = nettoyer();
++    ok('Mesures du test, caisse d essai et parametre remis', !err.length && q("SELECT COUNT(*) FROM t_rum WHERE utilisateur = '" + LOGIN + "' AND minute >= '" + DEBUT + "'") === '0'
++      && q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'") === RUM_AVANT, err.join(' | '));
++    lever();
++    const ko = res.filter((x) => !x.c).length;
++    console.log('\n' + (res.length - ko) + '/' + res.length + ' PASS');
++    process.exit(ko ? 1 : 0);
++  }
++})();
+diff --git a/src/test/java/rest/service/impl/serveur/RumTest.java b/src/test/java/rest/service/impl/serveur/RumTest.java
+index e2b514afe..d15af3cb2 100644
+--- a/src/test/java/rest/service/impl/serveur/RumTest.java
++++ b/src/test/java/rest/service/impl/serveur/RumTest.java
+@@ -1,6 +1,8 @@
+ package rest.service.impl.serveur;
+ 
+ import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertTrue;
+ import static org.junit.jupiter.api.Assertions.assertNull;
+ 
+ import java.time.LocalDateTime;
+@@ -32,6 +34,27 @@ class RumTest {
+         assertEquals(1200, Rum.duree(1200));
+     }
+ 
++    @Test
++    void repriseEtPosteDuNavigateur() {
++        assertEquals(Rum.Type.REPRISE, Rum.type("reprise"), "premieres actions apres une pause (10/12)");
++        assertEquals("192.168.1.12", Rum.adresse("192.168.1.12"));
++        assertEquals("fe80::1", Rum.adresse("fe80::1</>; "));
++        assertEquals("", Rum.adresse(null));
++        assertTrue(Rum.bouclage("127.0.0.1") && Rum.bouclage("0:0:0:0:0:0:0:1") && Rum.bouclage("::1")
++                && Rum.bouclage(""));
++        assertFalse(Rum.bouclage("192.168.1.12"));
++        assertEquals("recherche moins-5min v1.vente.search", Rum.cleSimple("recherche moins-5min v1.vente.search"));
++        String[] local = rest.RumRessource.posteDuNavigateur("127.0.0.1");
++        assertEquals(job.PosteLocal.nomMachine(), local[1],
++                "navigateur sur la machine du Payara : nom de cette machine");
++    }
++
++    @Test
++    void tempsDuServeur() {
++        assertEquals("app;dur=12.3", filter.ServerTimingFilter.valeur(12_345_678L));
++        assertEquals("app;dur=0.0", filter.ServerTimingFilter.valeur(-5L));
++    }
++
+     @Test
+     void tranchesDeCinqMinutes() {
+         LocalDateTime t = LocalDateTime.of(2026, 10, 14, 10, 7, 42);
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -E 'extends Application|@PreMatching|Server-Timing|forwarded|RemoteIp|CREATE TABLE.*t_rum|SUPPORT_RUM_ACTIF' 4159423b8 -- '*.java' '*.xml' '*.sql' '*test-rum-veille*' | Select-Object -First 85
+git show 4159423b8:src/main/webapp/general/resources/js/mesures-rum.js | Select-Object -First 200
+git ls-tree -r --name-only 4159423b8 | Select-String 'test-rum-veille|AGENTS'" in D:\projet\p3\retour-inactivite
+ succeeded in 704ms:
+4159423b8:src/main/java/filter/CaracteresSaisieFilter.java:21:@PreMatching
+4159423b8:src/main/java/filter/ServerTimingFilter.java:16: * ({@code Server-Timing: app;dur=12.3}, en millisecondes). Le navigateur (mesures-rum.js) separe ainsi le temps du
+4159423b8:src/main/java/filter/ServerTimingFilter.java:20:@PreMatching
+4159423b8:src/main/java/filter/ServerTimingFilter.java:35:            reponse.getHeaders().putSingle("Server-Timing", valeur(System.nanoTime() - (Long) d));
+4159423b8:src/main/java/rest/JaxRsConfig.java:16:public class JaxRsConfig extends Application {
+4159423b8:src/main/java/rest/RumRessource.java:34: * SUPPORT_RUM_ACTIF=0 arrete l'envoi (la reponse le dit au navigateur) ;</li>
+4159423b8:src/main/java/rest/service/impl/serveur/RumService.java:49:     * Enregistrement si le parametre SUPPORT_RUM_ACTIF ne vaut pas 0, lu dans la MEME transaction que l'ecriture : une
+4159423b8:src/main/java/rest/service/impl/serveur/RumService.java:63:        List<Object> v = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'")
+4159423b8:src/main/resources/db/migration/V6.9.149__rum_veille.sql:4:-- SUPPORT_RUM_ACTIF : 1 = les navigateurs envoient leurs mesures.
+4159423b8:src/main/resources/db/migration/V6.9.149__rum_veille.sql:6:CREATE TABLE IF NOT EXISTS t_rum (
+4159423b8:src/main/resources/db/migration/V6.9.149__rum_veille.sql:21: ('SUPPORT_RUM_ACTIF', '1', 'Expérience utilisateur : les navigateurs envoient leurs temps d''écran et d''appel (1 = oui)', 'SYSTEME', 'enable'),
+4159423b8:src/test/e2e/support/test-rum-veille.js:5: *  - SUPPORT_RUM_ACTIF = 0 : le navigateur cesse d'envoyer ;
+4159423b8:src/test/e2e/support/test-rum-veille.js:27:  const rumAvant = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
+4159423b8:src/test/e2e/support/test-rum-veille.js:29:  exec("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'; UPDATE t_parameters SET str_VALUE = '' WHERE str_KEY = 'SUPPORT_VEILLE_JETON'");
+4159423b8:src/test/e2e/support/test-rum-veille.js:66:    exec("UPDATE t_parameters SET str_VALUE = '0' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
+4159423b8:src/test/e2e/support/test-rum-veille.js:70:    ok('SUPPORT_RUM_ACTIF = 0 : le navigateur cesse d\'envoyer', await p.evaluate(() => window.PrestigeRum.etat().actif) === false);
+4159423b8:src/test/e2e/support/test-rum-veille.js:74:    exec("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
+4159423b8:src/test/e2e/support/test-rum-veille.js:124:    exec(`UPDATE t_parameters SET str_VALUE = '${rumAvant}' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'; UPDATE t_parameters SET str_VALUE = '${jetonAvant}' WHERE str_KEY = 'SUPPORT_VEILLE_JETON';`
+4159423b8:src/test/java/rest/ParametreNumeriqueTest.java:80:            "SUPPORT_NOTIFY_ENABLED", "SUPPORT_POOL_REPARATION", "SUPPORT_RUM_ACTIF", "SUPPORT_SLOWLOG_ENABLED",
+/*
+ * EXPERIENCE UTILISATEUR (RUM, retour du 14/10) : ce que vit la personne a la caisse, mesure dans son navigateur.
+ *  - API : duree de chaque appel au serveur (XMLHttpRequest, donc Ext.Ajax et les magasins, et fetch), echecs ;
+ *  - ECRAN : temps entre le clic sur un menu et l'ecran pret (affiche ET ses appels termines) ;
+ *  - ERREUR : erreurs JavaScript (le message seul, nettoye) ;
+ *  - PAGE : chargement de l'application ;
+ *  - REPRISE (demande du 10/12) : premieres actions apres une pause (aucune touche ni clic pendant 2 min) - duree de
+ *    la pause, delai des 10 premieres touches, premier appel et premiere recherche (duree totale et temps du serveur,
+ *    en-tete Server-Timing), gels de plus de 1 s dans la minute du retour ; hors reprise, touches et recherches
+ *    « actif » servent de reference. Paliers : moins-5min, 5-15min, plus-15min. Le serveur ajoute le poste (nom et
+ *    adresse IP). Jamais le texte tape ni la recherche : seulement des durees.
+ * Les mesures sont regroupees par minute dans le navigateur et envoyees par lots toutes les 60 s (et a la fermeture)
+ * a v1/support/rum. Aucun contenu, aucun parametre d'appel, aucune donnee de patient ou de vente n'est envoye : le
+ * serveur ne garde qu'une cle normalisee (ecran, ou methode + chemin sans identifiants). Le serveur peut arreter
+ * l'envoi (parametre SUPPORT_RUM_ACTIF).
+ */
+(function () {
+    'use strict';
+    if (window.PrestigeRum) {
+        return;
+    }
+    var URL_ENVOI = '../api/v1/support/rum';
+    var lots = {}, enCours = 0, actif = true;
+
+    function minute() {
+        return Math.floor(Date.now() / 60000) * 60000;
+    }
+
+    function ajouter(type, cle, ms, echec, methode) {
+        if (!actif || !cle) {
+            return;
+        }
+        var m = minute(), k = m + '|' + type + '|' + (methode || '') + '|' + cle, l = lots[k];
+        if (!l) {
+            l = lots[k] = {minute: m, type: type, cle: String(cle).substring(0, 300), methode: methode || '', nombre: 0, totalMs: 0, maxMs: 0, echecs: 0};
+        }
+        ms = Math.max(0, Math.round(ms || 0));
+        l.nombre++;
+        l.totalMs += ms;
+        l.maxMs = Math.max(l.maxMs, ms);
+        l.echecs += echec ? 1 : 0;
+    }
+
+    /* --- reprise apres inactivite */
+    var REPRISE = {seuilMs: 120000, fenetreMs: 60000, touchesMax: 10};
+    var derniereAction = Date.now(), reprise = null;
+    function palier(ms) {
+        return ms < 300000 ? 'moins-5min' : (ms < 900000 ? '5-15min' : 'plus-15min');
+    }
+    function repriseEnCours() {
+        if (reprise && Date.now() - reprise.debut > REPRISE.fenetreMs) {
+            reprise = null;
+        }
+        return reprise;
+    }
+    function action() {
+        var t = Date.now(), pause = t - derniereAction;
+        derniereAction = t;
+        if (pause >= REPRISE.seuilMs) {
+            reprise = {palier: palier(pause), debut: t, touches: 0, appel: false, recherche: false};
+            ajouter('REPRISE', 'inactivite ' + reprise.palier, pause, false);
+        }
+    }
+    /* chemin d'un appel, sans parametres ni identifiants : « v1.vente.search » */
+    function chemin(url) {
+        var u = String(url || '').split('?')[0].split('#')[0];
+        var i = u.indexOf('/api/');
+        u = i >= 0 ? u.substring(i + 5) : u.replace(/^(https?:\/\/[^/]+)?\/?(prestige\/)?/, '').replace(/^(\.\.\/)+/, '');
+        return u.split('/').filter(function (x) {
+            return x && !/\d{3}/.test(x) && x.length < 40;
+        }).join('.').replace(/[^A-Za-z0-9_.-]/g, '').substring(0, 100);
+    }
+    /* recherche : lecture d'une liste distante avec un texte cherche (parametre query d'ExtJS) */
+    function estRecherche(methode, url) {
+        return String(methode || 'GET').toUpperCase() === 'GET' && /[?&]query=[^&]/.test(String(url || ''));
+    }
+    function tempsServeur(entete) {
+        var m = /app;dur=([0-9.]+)/.exec(String(entete || ''));
+        return m ? Math.round(parseFloat(m[1])) : null;
+    }
+    function mesurerAppel(methode, url, debut, ms, echec, entete) {
+        var r = repriseEnCours(), serveur = tempsServeur(entete), rech = estRecherche(methode, url);
+        if (r && debut >= r.debut && !r.appel) {
+            r.appel = true;
+            ajouter('REPRISE', 'appel ' + r.palier, ms, echec);
+            if (serveur !== null) {
+                ajouter('REPRISE', 'appel-serveur ' + r.palier, Math.min(serveur, ms), echec);
+            }
+        }
+        if (rech) {
+            var etat = r && debut >= r.debut && !r.recherche ? r.palier : (r ? null : 'actif');
+            if (r && etat) {
+                r.recherche = true;
+            }
+            if (etat) {
+                ajouter('REPRISE', 'recherche ' + etat + ' ' + chemin(url), ms, echec);
+                if (serveur !== null) {
+                    ajouter('REPRISE', 'recherche-serveur ' + etat + ' ' + chemin(url), Math.min(serveur, ms), echec);
+                }
+            }
+        }
+    }
+    document.addEventListener('mousedown', action, true);
+    document.addEventListener('touchstart', action, true);
+    document.addEventListener('keydown', function (e) {
+        action();
+        var r = repriseEnCours(), etat = r ? (r.touches < REPRISE.touchesMax ? r.palier : null) : 'actif';
+        if (!etat || !window.requestAnimationFrame) {
+            return;
+        }
+        if (r) {
+            r.touches++;
+        }
+        var appui = e.timeStamp && e.timeStamp > 1e12 ? e.timeStamp - (Date.now() - performance.now()) : e.timeStamp;
+        requestAnimationFrame(function () {
+            setTimeout(function () {
+                var d = performance.now() - appui;
+                if (d >= 0 && d < 600000) {
+                    ajouter('REPRISE', 'touche ' + etat, d, false);
+                }
+            }, 0);
+        });
+    }, true);
+    /* gels dans la minute du retour : minuteur de 250 ms, un ecart de plus de 1 s = page bloquee */
+    var tic = Date.now();
+    setInterval(function () {
+        var t = Date.now(), ecart = t - tic;
+        tic = t;
+        var r = repriseEnCours();
+        if (r && ecart > 1250) {
+            ajouter('REPRISE', 'gel ' + r.palier, ecart - 250, false);
+        }
+    }, 250);
+
+    function exclu(url) {
+        return !url || String(url).indexOf('support/rum') >= 0;
+    }
+
+    /* --- appels : XMLHttpRequest (Ext.Ajax, magasins, envois de fichiers) */
+    var ouvrir = XMLHttpRequest.prototype.open, envoyer = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (methode, url) {
+        this.__rum = {methode: methode, url: url};
+        return ouvrir.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function () {
+        var x = this, r = x.__rum;
+        if (r && !exclu(r.url)) {
+            var debut = Date.now(), fini = false;
+            enCours++;
+            var terminer = function () {
+                if (fini) {
+                    return;
+                }
+                fini = true;
+                enCours = Math.max(0, enCours - 1);
+                var ms = Date.now() - debut, echec = !(x.status >= 200 && x.status < 400);
+                ajouter('API', r.url, ms, echec, r.methode);
+                var entete = null;
+                try {
+                    entete = x.getResponseHeader('Server-Timing');
+                } catch (e) {
+                    /* sans importance */
+                }
+                mesurerAppel(r.methode, r.url, debut, ms, echec, entete);
+            };
+            x.addEventListener('loadend', terminer);
+        }
+        return envoyer.apply(this, arguments);
+    };
+
+    /* --- appels : fetch (ecrans recents) */
+    if (window.fetch) {
+        var fetchOrigine = window.fetch;
+        window.fetch = function (entree, options) {
+            var url = typeof entree === 'string' ? entree : (entree && entree.url), methode = (options && options.method) || (entree && entree.method) || 'GET';
+            if (exclu(url)) {
+                return fetchOrigine.apply(this, arguments);
+            }
+            var debut = Date.now();
+            enCours++;
+            return fetchOrigine.apply(this, arguments).then(function (rep) {
+                enCours = Math.max(0, enCours - 1);
+                var ms = Date.now() - debut;
+                ajouter('API', url, ms, !rep.ok, methode);
+                mesurerAppel(methode, url, debut, ms, !rep.ok, rep.headers && rep.headers.get ? rep.headers.get('Server-Timing') : null);
+                return rep;
+            }, function (e) {
+                enCours = Math.max(0, enCours - 1);
+                ajouter('API', url, Date.now() - debut, true, methode);
+                throw e;
+            });
+        };
+    }
+
+    /* --- erreurs JavaScript (sans remplacer le collecteur du Centre de support) */
+    window.addEventListener('error', function (e) {
+        ajouter('ERREUR', String((e && e.message) || 'Erreur').replace(/[^A-Za-z0-9_. -]/g, ' ').substring(0, 100), 0, true);
+    });
+    window.addEventListener('unhandledrejection', function () {
+        ajouter('ERREUR', 'Promesse rejetee', 0, true);
+
+src/test/e2e/support/test-rum-veille.js
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git show 4159423b8:src/main/java/rest/JaxRsConfig.java
+git show 4159423b8:src/main/resources/db/migration/V6.9.149__rum_veille.sql
+git grep -n -E '@Priority|Access-Control-Expose-Headers' 4159423b8 -- src/main/java/filter
+git grep -n -i 'mariadb:|mariadb 10\\.|mariadb 11\\.' 4159423b8 -- '*.md' '*.yml' | Select-Object -First 20
+git show 4159423b8:src/test/e2e/support/test-rum-veille.js | Select-Object -Skip 38
+git show 4159423b8:src/main/java/rest/service/impl/serveur/RumService.java | Select-Object -Skip 157 -First 145
+git grep -n 'E2E_BASE_LIBRE' 4159423b8 -- src/test/e2e/outils/poste.js" in D:\projet\p3\retour-inactivite
+ succeeded in 542ms:
+/*
+ * To change this license header, choose License Headers in Project Properties.
+ * To change this template file, choose Tools | Templates
+ * and open the template in the editor.
+ */
+package rest;
+
+import javax.ws.rs.ApplicationPath;
+import javax.ws.rs.core.Application;
+
+/**
+ *
+ * @author Kobena
+ */
+@ApplicationPath("api")
+public class JaxRsConfig extends Application {
+
+}
+-- Retour du 14/10 : EXPERIENCE UTILISATEUR (RUM) et VEILLE EXTERNE.
+-- t_rum : mesures des navigateurs regroupees par minute, poste, utilisateur, type (ECRAN, API, ERREUR, PAGE) et cle
+-- normalisee (ecran, ou methode + chemin sans parametres ni identifiants) ; jamais de contenu. Gardees 14 jours.
+-- SUPPORT_RUM_ACTIF : 1 = les navigateurs envoient leurs mesures.
+-- SUPPORT_VEILLE_JETON : jeton partage avec l'outil Prestige Veille (vide = point de veille ferme).
+CREATE TABLE IF NOT EXISTS t_rum (
+    minute       DATETIME     NOT NULL,
+    poste        VARCHAR(80)  NOT NULL,
+    utilisateur  VARCHAR(40)  NOT NULL,
+    type         VARCHAR(8)   NOT NULL,
+    cle          VARCHAR(160) NOT NULL,
+    nombre       INT          NOT NULL,
+    total_ms     BIGINT       NOT NULL,
+    max_ms       BIGINT       NOT NULL,
+    echecs       INT          NOT NULL,
+    PRIMARY KEY (minute, poste, utilisateur, type, cle),
+    KEY idx_rum_type (type, minute)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+INSERT IGNORE INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT) VALUES
+ ('SUPPORT_RUM_ACTIF', '1', 'Expérience utilisateur : les navigateurs envoient leurs temps d''écran et d''appel (1 = oui)', 'SYSTEME', 'enable'),
+ ('SUPPORT_VEILLE_JETON', '', 'Jeton partagé avec l''outil Prestige Veille (vide = point de veille fermé)', 'SYSTEME', 'enable');
+4159423b8:src/main/java/filter/CaracteresSaisieFilter.java:22:@Priority(Priorities.AUTHENTICATION - 10)
+4159423b8:src/main/java/filter/HorlogeBlocageFilter.java:26:@Priority(Priorities.AUTHORIZATION)
+4159423b8:src/main/java/filter/ServerTimingFilter.java:21:@Priority(Priorities.AUTHENTICATION - 500)
+4159423b8:src/main/java/filter/SynchronisationTerminalFilter.java:40:@Priority(Priorities.USER + 50)
+    await p.waitForFunction(() => window.Ext && window.testextjs && testextjs.app && window.PrestigeRum, null, { timeout: 120000 });
+    await p.waitForTimeout(2000);
+    for (const x of ['campagnes', 'supportmaintenance', 'supportserveur']) {
+      await p.evaluate((x) => testextjs.app.getController('App').onRedirectTo(x, {}), x);
+      await p.waitForTimeout(4000);
+    }
+    /* un appel avec parametres et identifiant, pour verifier qu'ils ne sont pas gardes */
+    await p.evaluate(async () => { await fetch('../api/v1/campagnes/fetes?annee=2026'); await fetch('../api/v1/client/E2E-RUM-123456/consentement'); });
+    await p.waitForTimeout(1500);
+    await p.evaluate(() => window.PrestigeRum.envoyer(false));
+    await p.waitForTimeout(2500);
+    const ecrans = q(`SELECT GROUP_CONCAT(DISTINCT cle ORDER BY cle) FROM t_rum WHERE utilisateur = '${ENV_E2E.LOGIN_SUPPORT}' AND type = 'ECRAN' AND minute >= '${debut}'`);
+    ok('Ouverture des écrans mesurée (campagnes, maintenance, stabilité)', ['campagnes', 'supportmaintenance', 'supportserveur'].every((x) => ecrans.split(',').indexOf(x) >= 0), ecrans);
+    const apis = q(`SELECT GROUP_CONCAT(DISTINCT cle ORDER BY cle SEPARATOR ' ; ') FROM t_rum WHERE utilisateur = '${ENV_E2E.LOGIN_SUPPORT}' AND type = 'API' AND minute >= '${debut}'`);
+    ok('Appels mesurés, chemin normalisé (GET v1/campagnes/fetes, GET v1/client/{id}/consentement)', apis.indexOf('GET v1/campagnes/fetes') >= 0 && apis.indexOf('GET v1/client/{id}/consentement') >= 0, apis.slice(0, 300));
+    ok('Aucun paramètre ni identifiant gardé', q(`SELECT COUNT(*) FROM t_rum WHERE minute >= '${debut}' AND utilisateur = '${ENV_E2E.LOGIN_SUPPORT}' AND (cle LIKE '%?%' OR cle LIKE '%annee=%' OR cle LIKE '%E2E-RUM%' OR cle LIKE '%123456%')`) === '0');
+    ok('Poste = celui de ce serveur Payara', /\/(serveur|caisse)$/.test(q(`SELECT DISTINCT poste FROM t_rum WHERE utilisateur = '${ENV_E2E.LOGIN_SUPPORT}' AND minute >= '${debut}' LIMIT 1`)));
+
+    /* onglet Experience utilisateur */
+    await p.click('.supportserveur .x-tab:has-text("Expérience utilisateur")');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('supportserveur #ecransRum')[0].getStore().getCount() > 0, null, { timeout: 30000 });
+    const ex = await p.evaluate(() => { const o = Ext.ComponentQuery.query('supportserveur #ongletExperience')[0];
+      return { serie: o.serie.getCount(), postes: o.down('#postesRum').getStore().getCount(), ecrans: o.down('#ecransRum').getStore().collect('cle'), apis: o.down('#apisRum').getStore().getCount(),
+        choixPostes: o.down('#posteRum').getStore().getCount() }; });
+    ok('Onglet Expérience utilisateur : courbe, par poste, écrans et appels les plus lents', ex.serie > 0 && ex.postes >= 1 && ex.ecrans.length > 0 && ex.apis > 0 && ex.choixPostes >= 2, JSON.stringify(ex));
+
+    /* arret de l'envoi */
+    exec("UPDATE t_parameters SET str_VALUE = '0' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
+    await p.evaluate(async () => { await fetch('../api/v1/campagnes/contexte'); });
+    await p.evaluate(() => window.PrestigeRum.envoyer(false));
+    await p.waitForTimeout(2000);
+    ok('SUPPORT_RUM_ACTIF = 0 : le navigateur cesse d\'envoyer', await p.evaluate(() => window.PrestigeRum.etat().actif) === false);
+
+    /* cout d'un envoi (retour du 14/10 « pas de cout sur l'exploitation ? ») : 20 mesures = une ecriture groupee,
+       pas une ecriture par mesure ; regroupement par 5 minutes (5 fois moins de lignes) */
+    exec("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'");
+    const journalAvant = q('SELECT @@general_log'), sortieAvant = q('SELECT @@log_output');
+    exec("SET GLOBAL log_output = 'TABLE'; TRUNCATE mysql.general_log; SET GLOBAL general_log = 1");
+    const lots20 = [];
+    const t5 = Math.floor((Date.now() - 600000) / 300000) * 300000;
+    for (let i = 0; i < 20; i++) lots20.push({ minute: t5 + (i % 5) * 60000, type: 'ECRAN', cle: 'e2e-cout-' + (i % 4), nombre: 1, totalMs: 100 + i, maxMs: 100 + i, echecs: 0 });
+    const envoi = await p.evaluate(async (l) => (await fetch('../api/v1/support/rum', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lots: l }) })).json(), lots20);
+    await p.waitForTimeout(300);
+    const allers = Number(q("SELECT COUNT(*) FROM mysql.general_log WHERE command_type IN ('Query', 'Execute') AND argument NOT LIKE '%general_log%'"));
+    exec(`SET GLOBAL general_log = ${journalAvant}; SET GLOBAL log_output = '${sortieAvant}'; TRUNCATE mysql.general_log`);
+    ok('Envoi de 20 mesures : 20 retenues, une seule connexion empruntée (au plus 11 allers-retours, 116 avant)', envoi.retenus === 20 && allers <= 11, allers + ' allers-retours');
+    const lignes = q("SELECT COUNT(*), COALESCE(SUM(nombre), 0), COUNT(DISTINCT minute) FROM t_rum WHERE utilisateur = '" + ENV_E2E.LOGIN_SUPPORT + "' AND cle LIKE 'e2e-cout-%'").split('\t');
+    ok('Regroupement par 5 minutes : 4 lignes pour 20 mesures (4 écrans), rien de perdu', lignes[0] === '4' && lignes[1] === '20' && lignes[2] === '1', lignes.join(' '));
+
+    /* point de veille */
+    const appel = (jeton) => p.evaluate(async (j) => { const h = j === null ? {} : { 'X-Veille-Jeton': j }; const r = await fetch('../api/v1/support/veille', { headers: h, credentials: 'omit' });
+      return { status: r.status, corps: await r.text() }; }, jeton);
+    let v = await appel('nimporte');
+    ok('Veille : fermée quand le jeton est vide en base', v.status === 403, v.status);
+    exec(`UPDATE t_parameters SET str_VALUE = '${JETON}' WHERE str_KEY = 'SUPPORT_VEILLE_JETON'`);
+    const sans = await appel(null), faux = await appel(JETON + 'x');
+    ok('Veille : refusée sans jeton ou avec un mauvais jeton', sans.status === 403 && faux.status === 403, sans.status + ' ' + faux.status);
+    v = await appel(JETON);
+    const o = JSON.parse(v.corps);
+    ok('Veille : bon jeton, sans session -> mémoire, pool, base, expérience utilisateur', v.status === 200 && o.memoireMaxMo > 0 && o.poolMs >= 0 && o.bddConnexions > 0 && Array.isArray(o.rum), v.corps.slice(0, 200));
+    ok('Veille : aucune donnée de vente ou de client', !/client|vente|montant|patient/i.test(Object.keys(o).join(' ')), Object.keys(o).join(','));
+
+    /* jeton cree par l'ecran (Stabilite du serveur > Reglages conseilles), confirmation dans le bouton */
+    const clic = async (sel) => { const id = await p.evaluate((sel) => Ext.ComponentQuery.query(sel)[0].getEl().id, sel); await p.click('#' + id); };
+    await p.click('.supportserveur .x-tab:has-text("Réglages conseillés")');
+    await p.waitForFunction(() => /renseigné/.test(Ext.ComponentQuery.query('supportserveur #etatJetonVeille')[0].getEl().dom.textContent), null, { timeout: 30000 });
+    ok('Réglages : jeton de veille indiqué « renseigné » sans afficher sa valeur', await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #etatJetonVeille')[0].getEl().dom.textContent) === 'renseigné'
+      && (await p.content()).indexOf(JETON) < 0);
+    await clic('supportserveur #jetonVeille');
+    const texte = await p.evaluate(() => Ext.ComponentQuery.query('supportserveur #jetonVeille')[0].getText());
+    ok('Nouveau jeton : confirmation dans le bouton (l\'ancien cessera de fonctionner)', /Confirmer : l'ancien jeton cessera de fonctionner/.test(texte), texte);
+    ok('Rien n\'est changé avant la confirmation', q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_VEILLE_JETON'") === JETON);
+    await clic('supportserveur #jetonVeille');
+    await p.waitForSelector('#srvJetonVeille', { timeout: 15000 });
+    const nouveau = (await p.textContent('#srvJetonVeille')).trim();
+    ok('Jeton affiché une fois, aléatoire (43 caractères), avec la marche à suivre', /^[A-Za-z0-9_-]{43}$/.test(nouveau) && /Prestige Veille > Réglages > « Jeton de veille »/.test(await p.evaluate(() => document.getElementById('srvJetonVeille').parentNode.textContent)), nouveau.length);
+    const nv = await appel(nouveau), ancien = await appel(JETON);
+    ok('Le nouveau jeton ouvre la veille, l\'ancien est refusé', nv.status === 200 && ancien.status === 403, nv.status + ' ' + ancien.status);
+    const log = execFileSync('sh', ['-c', 'tail -c 2000000 "' + ENV_E2E.JOURNAL_SERVEUR + '"'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    ok('Jeton absent du journal du serveur (seul l\'auteur est noté)', log.indexOf(nouveau) < 0 && log.indexOf('Jeton de Prestige Veille renouvele par ' + ENV_E2E.LOGIN_SUPPORT) >= 0);
+    ok('Aucune fenêtre, aucune erreur JavaScript', dialogues.length === 0 && err.length === 0, dialogues.concat(err).join(' | '));
+  } catch (e) {
+    ok('Exécution sans exception', false, e.stack);
+  } finally {
+    await b.close();
+    exec(`UPDATE t_parameters SET str_VALUE = '${rumAvant}' WHERE str_KEY = 'SUPPORT_RUM_ACTIF'; UPDATE t_parameters SET str_VALUE = '${jetonAvant}' WHERE str_KEY = 'SUPPORT_VEILLE_JETON';`
+      + `DELETE FROM t_rum WHERE utilisateur = '${ENV_E2E.LOGIN_SUPPORT}' AND (minute >= '${debut}' OR cle LIKE 'e2e-cout-%')`);
+    ok('Paramètres et mesures du test remis', q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_VEILLE_JETON'") === jetonAvant);
+    const ko = res.filter((x) => !x.c).length;
+    console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
+    process.exit(ko ? 1 : 0);
+  }
+})();
+        return n;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Object[]> lignes(String sql, Object... p) {
+        Query q = em.createNativeQuery(sql);
+        for (int i = 0; i < p.length; i++) {
+            q.setParameter(i + 1, p[i]);
+        }
+        return q.getResultList();
+    }
+
+    private static long l(Object o) {
+        return o instanceof Number ? ((Number) o).longValue() : 0L;
+    }
+
+    /** Classement par type sur la periode : cle, nombre, moyenne, maximum, echecs (les plus lents d'abord). */
+    private JSONArray classement(String type, Timestamp depuis, String poste, String ordre, int limite) {
+        JSONArray a = new JSONArray();
+        for (Object[] r : lignes(
+                "SELECT cle, SUM(nombre), SUM(total_ms), MAX(max_ms), SUM(echecs), COUNT(DISTINCT poste)"
+                        + " FROM t_rum WHERE type = ?1 AND minute >= ?2 AND (?3 = '' OR poste = ?3) GROUP BY cle ORDER BY "
+                        + ordre + " LIMIT " + limite,
+                type, depuis, StringUtils.defaultString(poste))) {
+            long n = l(r[1]);
+            a.put(new JSONObject().put("cle", String.valueOf(r[0])).put("nombre", n)
+                    .put("moyenneMs", n == 0 ? 0 : l(r[2]) / n).put("maxMs", l(r[3])).put("echecs", l(r[4]))
+                    .put("postes", l(r[5])));
+        }
+        return a;
+    }
+
+    /** Synthese sur les dernieres heures, tous postes ou un poste. */
+    public JSONObject synthese(int heures, String poste) {
+        Timestamp depuis = Timestamp.valueOf(LocalDateTime.now().minusHours(Math.max(1, Math.min(24 * JOURS, heures))));
+        String p = StringUtils.defaultString(poste);
+        JSONObject o = new JSONObject();
+        o.put("ecrans", classement("ECRAN", depuis, p, "SUM(total_ms) / SUM(nombre) DESC", 30));
+        o.put("apis", classement("API", depuis, p, "SUM(total_ms) / SUM(nombre) DESC", 30));
+        o.put("apisEchecs", classement("API", depuis, p, "SUM(echecs) DESC", 15));
+        o.put("erreurs", classement("ERREUR", depuis, p, "SUM(nombre) DESC", 20));
+        /* reprise apres une pause : par poste (nom et adresse) et par mesure */
+        JSONArray reprises = new JSONArray();
+        for (Object[] r : lignes("SELECT machine, adresse, cle, SUM(nombre), SUM(total_ms), MAX(max_ms)"
+                + " FROM t_rum WHERE type = 'REPRISE' AND minute >= ?1 AND (?2 = '' OR poste = ?2)"
+                + " GROUP BY machine, adresse, cle ORDER BY machine, adresse, cle LIMIT 300", depuis, p)) {
+            long n = l(r[3]);
+            reprises.put(new JSONObject().put("machine", String.valueOf(r[0])).put("adresse", String.valueOf(r[1]))
+                    .put("cle", String.valueOf(r[2])).put("nombre", n).put("moyenneMs", n == 0 ? 0 : l(r[4]) / n)
+                    .put("maxMs", l(r[5])));
+        }
+        o.put("reprises", reprises);
+        JSONArray postes = new JSONArray();
+        for (Object[] r : lignes(
+                "SELECT poste, COUNT(DISTINCT utilisateur), SUM(CASE WHEN type = 'API' THEN nombre ELSE 0 END),"
+                        + " SUM(CASE WHEN type = 'API' THEN total_ms ELSE 0 END), SUM(CASE WHEN type = 'API' THEN echecs ELSE 0 END),"
+                        + " SUM(CASE WHEN type = 'ERREUR' THEN nombre ELSE 0 END), SUM(CASE WHEN type = 'ECRAN' THEN nombre ELSE 0 END),"
+                        + " SUM(CASE WHEN type = 'ECRAN' THEN total_ms ELSE 0 END), MAX(minute)"
+                        + " FROM t_rum WHERE minute >= ?1 GROUP BY poste ORDER BY poste",
+                depuis)) {
+            long api = l(r[2]), ecr = l(r[6]);
+            postes.put(new JSONObject().put("poste", String.valueOf(r[0])).put("utilisateurs", l(r[1]))
+                    .put("appels", api).put("appelMoyenMs", api == 0 ? 0 : l(r[3]) / api).put("echecs", l(r[4]))
+                    .put("erreursJs", l(r[5])).put("ecrans", ecr).put("ecranMoyenMs", ecr == 0 ? 0 : l(r[7]) / ecr)
+                    .put("derniereActivite", String.valueOf(r[8]).substring(0, 16)));
+        }
+        o.put("postes", postes);
+        JSONArray serie = new JSONArray();
+        String pas = heures <= 6 ? "%Y-%m-%d %H:%i" : "%Y-%m-%d %H:00";
+        for (Object[] r : lignes("SELECT DATE_FORMAT(minute, '" + pas + "') AS t,"
+                + " SUM(CASE WHEN type = 'API' THEN nombre ELSE 0 END), SUM(CASE WHEN type = 'API' THEN total_ms ELSE 0 END),"
+                + " SUM(CASE WHEN type = 'ECRAN' THEN nombre ELSE 0 END), SUM(CASE WHEN type = 'ECRAN' THEN total_ms ELSE 0 END),"
+                + " SUM(CASE WHEN type = 'API' THEN echecs ELSE 0 END) + SUM(CASE WHEN type = 'ERREUR' THEN nombre ELSE 0 END)"
+                + " FROM t_rum WHERE minute >= ?1 AND (?2 = '' OR poste = ?2) GROUP BY t ORDER BY t", depuis, p)) {
+            long api = l(r[1]), ecr = l(r[3]);
+            serie.put(new JSONObject().put("t", String.valueOf(r[0])).put("appels", api)
+                    .put("appelMoyenMs", api == 0 ? 0 : l(r[2]) / api).put("ecrans", ecr)
+                    .put("ecranMoyenMs", ecr == 0 ? 0 : l(r[4]) / ecr).put("erreurs", l(r[5])));
+        }
+        o.put("serie", serie);
+        return o;
+    }
+}
+4159423b8:src/test/e2e/outils/poste.js:11: *   E2E_BASE_LIBRE   1 pour autoriser, sous Windows, une autre base que laborex_v1_db ;
+4159423b8:src/test/e2e/outils/poste.js:84:if (WINDOWS && BASE !== COPIE_DE_TRAVAIL && process.env.E2E_BASE_LIBRE !== '1') {
+4159423b8:src/test/e2e/outils/poste.js:86:    + '). Pour une autre copie de travail, poser E2E_BASE_LIBRE=1.');
+
+web search: 
+web search: site:mariadb.com ALTER TABLE ADD COLUMN IF NOT EXISTS DROP PRIMARY KEY ADD PRIMARY KEY INPLACE rebuild MariaDB ...
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git grep -n -E 'rumService\\.synthese|resumeVeille|MAX_MS|cleAppel|autoScroll|scrollable|ContainerResponseFilter|abortWith' 4159423b8 -- src/main/java/filter src/main/java/rest/RumRessource.java src/main/java/rest/service/impl/serveur/Rum.java '*SupportServeur.js' 
+git grep -n -E 'nettoyer|finally|lignes.every|const st =|const ip|const nav|const chercher|const fuite|const pause' 4159423b8 -- '*test-reprise-inactivite.js'
+git grep -n 'rumService.synthese' 4159423b8" in D:\projet\p3\retour-inactivite
+ succeeded in 421ms:
+4159423b8:src/main/java/filter/AuthenticationFilter.java:14:import javax.ws.rs.container.ContainerResponseFilter;
+4159423b8:src/main/java/filter/AuthenticationFilter.java:30:public class AuthenticationFilter implements ContainerRequestFilter, ContainerResponseFilter {
+4159423b8:src/main/java/filter/AuthenticationFilter.java:143:                    requestContext.abortWith(Response.status(Response.Status.UNAUTHORIZED)
+4159423b8:src/main/java/filter/AuthenticationFilter.java:203:            requestContext.abortWith(
+4159423b8:src/main/java/filter/AuthenticationFilter.java:254:        rc.abortWith(r.build());
+4159423b8:src/main/java/filter/CaracteresSaisieFilter.java:39:            requete.abortWith(Response.status(Response.Status.BAD_REQUEST)
+4159423b8:src/main/java/filter/HorlogeBlocageFilter.java:84:            requete.abortWith(Response.status(VERROUILLE).type("application/json").entity(r).build());
+4159423b8:src/main/java/filter/ServerTimingFilter.java:10:import javax.ws.rs.container.ContainerResponseFilter;
+4159423b8:src/main/java/filter/ServerTimingFilter.java:22:public class ServerTimingFilter implements ContainerRequestFilter, ContainerResponseFilter {
+4159423b8:src/main/java/filter/SynchronisationTerminalFilter.java:16:import javax.ws.rs.container.ContainerResponseFilter;
+4159423b8:src/main/java/filter/SynchronisationTerminalFilter.java:41:public class SynchronisationTerminalFilter implements ContainerRequestFilter, ContainerResponseFilter {
+4159423b8:src/main/java/filter/SynchronisationTerminalFilter.java:97:                requete.abortWith(Response.status(SynchroTerminalRegles.STATUT_REFUS).type("application/json")
+4159423b8:src/main/java/rest/RumRessource.java:174:            JSONObject rum = rumService.synthese(1, "");
+4159423b8:src/main/java/rest/service/impl/serveur/Rum.java:24:    public static final long MAX_MS = 600_000L;
+4159423b8:src/main/java/rest/service/impl/serveur/Rum.java:90:        return ms < 0 || ms > MAX_MS ? 0 : ms;
+4159423b8:src/main/webapp/general/app/view/support/SupportServeur.js:131:            title: 'État', itemId: 'ongletEtat', iconCls: 'fa fa-heartbeat', layout: {type: 'vbox', align: 'stretch'}, autoScroll: true,
+4159423b8:src/main/webapp/general/app/view/support/SupportServeur.js:280:            title: 'Expérience utilisateur', itemId: 'ongletExperience', iconCls: 'fa fa-users', autoScroll: true,
+4159423b8:src/main/webapp/general/app/view/support/SupportServeur.js:597:            title: 'Réglages conseillés', itemId: 'ongletReglages', iconCls: 'fa fa-sliders', layout: {type: 'vbox', align: 'stretch'}, autoScroll: true,
+4159423b8:src/main/webapp/general/app/view/support/SupportServeur.js:990:            title: 'Sauvegardes', itemId: 'ongletSauvegardes', iconCls: 'fa fa-database', layout: {type: 'vbox', align: 'stretch'}, autoScroll: true,
+4159423b8:src/main/webapp/general/app/view/support/SupportServeur.js:1235:            title: 'Lexique', itemId: 'ongletLexique', iconCls: 'fa fa-book', autoScroll: true, bodyPadding: 10,
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:54:function nettoyer() {
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:74:  const nav = await firefox.launch({ channel: 'moz-firefox', executablePath: 'C:/Program Files/Mozilla Firefox/firefox.exe', headless: process.env.E2E_VISIBLE !== '1' });
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:91:    const st = await page.evaluate(async () => (await fetch('../api/v1/app-params/value/SUPPORT_RUM_ACTIF')).headers.get('Server-Timing'));
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:100:    const chercher = async (cip) => {
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:121:    const pause = trouve(/^inactivite moins-5min$/);
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:132:    const fuite = q("SELECT COUNT(*) FROM t_rum WHERE utilisateur = '" + LOGIN + "' AND minute >= '" + DEBUT + "' AND (cle LIKE '%" + CIPS[0] + "%' OR cle LIKE '%" + CIPS[1] + "%' OR cle LIKE '%query%' OR cle LIKE '%?%')");
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:156:    ok('Rapprochement base / API / ecran : memes cles et memes comptes', lignes.every((l) => { const a = api.find((x) => x.cle === l.cle); return a && a.nombre === l.n && a.maxMs === l.m; })
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:157:      && ecran && lignes.every((l) => ecran.cles.indexOf(l.cle) >= 0), JSON.stringify(api).slice(0, 300));
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:158:    const ip = q("SELECT GROUP_CONCAT(DISTINCT CONCAT(machine, ' ', adresse)) FROM t_rum WHERE utilisateur = '" + LOGIN + "' AND type = 'REPRISE' AND minute >= '" + DEBUT + "'");
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:160:    ok('Ecran : poste et adresse affiches', ecran && await lecteur.evaluate(() => { const st = Ext.ComponentQuery.query('supportserveur #reprisesRum')[0].getStore();
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:165:  } finally {
+4159423b8:src/test/e2e/support/test-reprise-inactivite.js:168:    const err = nettoyer();
+4159423b8:src/main/java/rest/RumRessource.java:174:            JSONObject rum = rumService.synthese(1, "");
+4159423b8:src/main/java/rest/SupportServeurRessource.java:155:        return ok(rumService.synthese(heures == null ? 24 : heures, poste).put("heures", heures == null ? 24 : heures));
+
+codex
+Contre-vérification de `4159423b8` en lecture seule, avec comparaison au parent du commit. Les constats confirmés ci-dessous découlent du code. Les e2e et la migration n’ont pas été exécutés.
+
+## 1. `mesures-rum.js`
+
+- **Moyenne · introduit, confirmé — Détection de la pause** (`mesures-rum.js:44–62,101–104`). La pause est le temps écoulé depuis le chargement du script ou le dernier `keydown`, `mousedown` ou `touchstart` reçu par le document. Lire un écran, faire défiler à la molette, travailler dans un autre onglet ou scanner via une intégration sans événement clavier peut donc être classé comme une pause. À l’inverse, une touche maintenue qui se répète ou un événement synthétique remet le compteur à zéro. Les deux seuils de reprise reposent sur `Date.now()`, donc un changement d’heure système peut fausser la durée ou l’expiration.
+- **Moyenne · introduit, confirmé — Premier appel et première recherche** (`mesures-rum.js:76–98,150–191`). Les drapeaux sont consommés **à la fin** de l’appel. Si A démarre avant B et que B finit d’abord, B gagne. Un appel de fond peut gagner, et un appel commencé pendant la minute mais terminé après est perdu pour la reprise. Une recherche tardive peut alors alimenter la référence `actif`. La détection couvre les GET avec `query` non vide, indépendamment de l’écran et de l’origine de l’appel. Un rejet réseau `fetch` alimente seulement `API`, tandis qu’un échec XHR peut consommer le premier appel. Pour `fetch`, le chronomètre s’arrête à la disponibilité de la réponse, avant la lecture du corps et l’affichage.
+- **Moyenne · introduit, confirmé — Touches et gels** (`mesures-rum.js:103–131`, `Rum.java:24,89–90`). `e.timeStamp` est converti s’il ressemble à une date epoch. Une valeur nulle au sens `0` donne un délai depuis l’origine de la page. `requestAnimationFrame` suivi d’un timer mesure un délai de planification approximatif jusqu’à un rendu possible. Il inclut les retards du timer et ne vérifie aucun affichage effectif. Le plafond de dix compte les événements, y compris répétitions et modificateurs, avant de savoir si la mesure est valide. Le timer des gels assimile le sommeil et la limitation des timers en arrière-plan à un blocage si le tick retardé arrive après l’action de retour. Il perd aussi un gel qui fait expirer la fenêtre avant le tick suivant. Enfin, une pause réelle de plus de dix minutes arrive à zéro dans la durée agrégée, malgré son palier correct.
+- **Moyenne · surcoût introduit et confirmé, impact caisse non mesuré** (`mesures-rum.js:29–41,103–131,156–187`). Hors reprise, chaque `keydown` planifie un `requestAnimationFrame` puis un timer. S’ajoutent un réveil toutes les 250 ms et la lecture/analyse de l’en-tête sur les appels instrumentés. Ces opérations restent actives après la désactivation RUM, car le garde-fou est dans `ajouter()`. L’agrégation se fait en mémoire et l’envoi reste groupé. Il n’y a pas de requête réseau par touche.
+- **Moyenne · risque de fuite introduit, occurrence en production non établie** (`mesures-rum.js:63–75,92–97,103–121,198–200`). `touche` ne lit ni la valeur du champ ni le caractère. Pour `?query=…`, le paramètre et le fragment sont retirés de la clé `REPRISE`. En revanche, `chemin()` conserve des segments courts avec des lettres ou un identifiant de moins de trois chiffres consécutifs. Un terme placé dans le chemin d’un GET qui possède aussi `query` peut ainsi être conservé. **Préexistant, confirmé** pour la limite de confidentialité des erreurs JS. Le collecteur peut conserver du texte présent dans un message d’erreur après nettoyage des caractères.
+
+## 2. `ServerTimingFilter`
+
+- **Faible · portée introduite, confirmée par le code** (`JaxRsConfig.java:15–17`, `ServerTimingFilter.java:19–36`). L’application `/api` laisse découvrir les providers et le filtre prend l’heure en pré-matching. Il ajoute l’en-tête quand le filtre de réponse JAX-RS reçoit une requête horodatée. Cela couvre les réponses d’erreur qui passent par cette chaîne, y compris les refus JAX-RS après horodatage. Un rejet en amont par un proxy ou un filtre servlet, une réponse statique et une erreur tardive après engagement de la réponse échappent à cette garantie. [Spécification Jakarta REST, filtres et gestion des exceptions](https://jakarta.ee/specifications/restful-ws/3.0/jakarta-restful-ws-spec-3.0.pdf)
+- **Faible · effets introduits, confirmés** (`ServerTimingFilter.java:21,27–40`, `CaracteresSaisieFilter.java:21–22,39`, `HorlogeBlocageFilter.java:26,84`). Le chronométrage commence avant les filtres de caractères et de blocage horaire. Il n’altère ni le statut ni le corps. En réponse, `putSingle` remplace toute valeur `Server-Timing` déjà présente à ce stade. Le filtre ne lit ni ne tamponne le flux. La durée s’arrête avant la sérialisation ou l’écriture du flux et ne mesure donc ni la durée complète d’un téléchargement ni celle d’un éventuel flux continu.
+
+## 3. `RumRessource.posteDuNavigateur`
+
+- **Moyenne · introduit, confirmé — DNS synchrone et cache sans borne** (`RumRessource.java:85–88,98–119`, `RumService.java:61–68`). Sur un cache froid, `getByName(k).getHostName()` peut attendre le résolveur sur le thread de l’ingestion RUM. Une requête concurrente pour la même clé peut attendre le calcul. La résolution précède la lecture de `SUPPORT_RUM_ACTIF`, donc même le lot qui apprend au navigateur que le RUM est arrêté peut payer ce coût. La map statique n’a ni limite ni expiration et mémorise aussi les échecs. La latence réelle et la croissance dépendent du réseau et du nombre d’adresses.
+- **Moyenne · défaut d’attribution introduit, confirmé derrière un proxy qui masque l’adresse** (`RumRessource.java:86,105–118,121–143`, `Rum.java:82–86`). La ressource utilise exclusivement l’adresse fournie par `getRemoteAddr()`. Si le conteneur expose l’adresse du proxy, plusieurs navigateurs partagent cette identité. Un proxy local vu en loopback est attribué à la machine Payara. En loopback, l’algorithme prend la première IPv4 privée admissible, sinon la première autre IPv4 admissible, puis `127.0.0.1`. Sur un serveur multi-interface, l’adresse choisie peut être celle d’un VPN ou d’un autre réseau. Elle est mise en cache et peut devenir périmée.
+
+## 4. `RumService` et migration `V8.5.2`
+
+- **Élevée · reconstruction introduite et confirmée, durée et contention non mesurées** (`V8.5.2__rum_adresse_poste.sql:5–7`, `V6.9.149__rum_veille.sql:6–18`). Remplacer la clé primaire InnoDB reconstruit la table et ses index, même si MariaDB peut traiter le remplacement en `INPLACE`. Des verrous de métadonnées restent nécessaires. Le script ne fixe ni `ALGORITHM` ni `LOCK`, donc la possibilité d’écrire pendant l’opération dépend de la version et du mode retenu. Le temps dépend notamment du volume et des transactions ouvertes. `ADD COLUMN IF NOT EXISTS` est bien une syntaxe MariaDB documentée. Elle évite l’erreur de colonne déjà présente, ne vérifie pas sa définition et ne protège pas le troisième `ALTER` d’une nouvelle reconstruction en cas de réexécution. Les trois DDL peuvent laisser une migration partiellement appliquée. [Syntaxe MariaDB `ALTER TABLE`](https://mariadb.com/docs/server/reference/sql-statements/data-definition/alter/alter-table) · [DDL InnoDB avec `INPLACE`](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-operations-with-the-inplace-alter-algorithm)
+- **Moyenne · sémantique introduite, confirmée** (`V8.5.2__rum_adresse_poste.sql:5–7`, `RumService.java:54–75,118–148`). Les anciennes lignes gardent leurs compteurs avec `adresse=''` et `machine=''`, sans collision créée par l’extension de la clé. `ON DUPLICATE KEY` cumule les compteurs et garde le maximum pour la clé étendue. Une nouvelle mesure avec IP réelle crée une ligne distincte de l’ancienne ligne sans IP, même dans la même tranche. `machine` prend la dernière valeur écrite et ne distingue pas deux clients qui partagent une IP. Les surcharges historiques continuent d’écrire avec les deux champs vides. Un déploiement du code avant le schéma casse les insertions et la synthèse qui référencent ces colonnes.
+
+## 5. Stabilité du serveur, veille et `test-rum-veille`
+
+- **Moyenne · changement introduit, confirmé** (`SupportServeur.js:225–249,280,323–346`, `RumService.java:199–239`). La grille s’ajoute dans un onglet défilant et tolère un champ `reprises` absent. La requête plafonne à 300 groupes triés par machine, adresse et clé, sans signal de troncature. Le filtre « poste » demeure celui du Payara. En vue tous postes, deux serveurs qui rapportent les mêmes machine, adresse et clé peuvent fusionner. Les classements existants restent filtrés par type, mais les séries et le tableau des postes lisent tous les types. Des lignes `REPRISE` seules peuvent donc rafraîchir la dernière activité ou créer un point à zéro pour les API et les écrans.
+- **Moyenne · régression de coût introduite et confirmée, ralentissement suspecté** (`RumRessource.java:174`, `RumService.java:193–209`). La veille appelle la synthèse complète, donc paie aussi l’agrégation `REPRISE` pour une heure. Le diff ne change ni le jeton ni le format de la réponse de veille. Un ralentissement effectif dépend du volume et du plan de requête.
+- **Faible · pas de casse directe identifiée par lecture** (`test-rum-veille.js:49–70,80–100`, `RumService.java:118–148`). Les assertions sur ECRAN/API et sur `poste` ciblent toujours les mêmes champs. L’écriture de 20 lots reste groupée. Le test ne prend pas en compte le coût DNS dans son comptage SQL, et son plafond peut être sensible à l’activité concurrente puisque `general_log` est global. **Préexistant, confirmé** (`test-rum-veille.js:76–89,122–126`) : la restauration du journal global est hors `finally` et le nettoyage supprime déjà des lignes du compte support par plage de temps.
+
+## 6. Ce que prouve `test-reprise-inactivite.js`
+
+- **Moyenne · couverture partielle, confirmée** (`test-reprise-inactivite.js:90–133`). Un succès vérifie un format d’en-tête sur un seul endpoint et la présence en base d’un scénario Firefox avec seuil de 6 s et fenêtre de 5 s. Il ne départage pas l’ordre de départ et de fin de deux requêtes, ne dépasse pas volontairement dix touches et n’induit aucun gel. Il ne couvre ni les autres paliers, ni l’expiration avec appel en vol, ni les erreurs HTTP/réseau, ni les flux. Le contrôle `serveur <= total` est garanti par `Math.min` côté client. Le contrôle de fuite porte sur deux CIP et quelques motifs dans les clés stockées, sans inspecter les lots HTTP ni essayer une valeur dans le chemin. Le test ne mesure aucun surcoût et ne teste ni une migration sur table peuplée ni les écritures concurrentes.
+- **Moyenne · rapprochement et attribution insuffisants, confirmés** (`test-reprise-inactivite.js:115–132,150–162`). Les lectures SQL acceptent toute ligne du compte depuis la tranche choisie, les comparaisons API se font par clé seule et la grille est vérifiée via les clés de son store. Un résultat préexistant peut satisfaire une assertion ou faire échouer les comptes. Le contrôle IP vérifie une forme IPv4 hors `127.*` et un nom, sans comparer à l’interface attendue ni exercer le DNS distant ou un proxy. Le contrôle de la grille confirme des champs renseignés dans le store, sans vérifier le rendu des cellules.
+- **Élevée pour une base partagée · défaut introduit, confirmé — Nettoyage destructif et incomplet** (`test-reprise-inactivite.js:40–74,165–174`). Le `DELETE` efface toutes les mesures des deux comptes depuis la tranche de cinq minutes contenant `NOW() - 1 minute`, y compris des mesures antérieures au scénario ou concurrentes. Un échec après modification du paramètre, pendant la préparation ou au lancement de Firefox, survient avant le `try/finally`. Dans le `finally`, un échec de `nav.close()` ou du comptage des ventes empêche aussi `nettoyer()`. L’assertion finale contrôle les lignes du compte caisse et la valeur du paramètre, sans vérifier l’absence de la caisse créée ni le nettoyage du compte support. Le verrou est par domaine, alors que les modifications touchent la base et son paramètre partagé.
+tokens used
+60 555
+Contre-vérification de `4159423b8` en lecture seule, avec comparaison au parent du commit. Les constats confirmés ci-dessous découlent du code. Les e2e et la migration n’ont pas été exécutés.
+
+## 1. `mesures-rum.js`
+
+- **Moyenne · introduit, confirmé — Détection de la pause** (`mesures-rum.js:44–62,101–104`). La pause est le temps écoulé depuis le chargement du script ou le dernier `keydown`, `mousedown` ou `touchstart` reçu par le document. Lire un écran, faire défiler à la molette, travailler dans un autre onglet ou scanner via une intégration sans événement clavier peut donc être classé comme une pause. À l’inverse, une touche maintenue qui se répète ou un événement synthétique remet le compteur à zéro. Les deux seuils de reprise reposent sur `Date.now()`, donc un changement d’heure système peut fausser la durée ou l’expiration.
+- **Moyenne · introduit, confirmé — Premier appel et première recherche** (`mesures-rum.js:76–98,150–191`). Les drapeaux sont consommés **à la fin** de l’appel. Si A démarre avant B et que B finit d’abord, B gagne. Un appel de fond peut gagner, et un appel commencé pendant la minute mais terminé après est perdu pour la reprise. Une recherche tardive peut alors alimenter la référence `actif`. La détection couvre les GET avec `query` non vide, indépendamment de l’écran et de l’origine de l’appel. Un rejet réseau `fetch` alimente seulement `API`, tandis qu’un échec XHR peut consommer le premier appel. Pour `fetch`, le chronomètre s’arrête à la disponibilité de la réponse, avant la lecture du corps et l’affichage.
+- **Moyenne · introduit, confirmé — Touches et gels** (`mesures-rum.js:103–131`, `Rum.java:24,89–90`). `e.timeStamp` est converti s’il ressemble à une date epoch. Une valeur nulle au sens `0` donne un délai depuis l’origine de la page. `requestAnimationFrame` suivi d’un timer mesure un délai de planification approximatif jusqu’à un rendu possible. Il inclut les retards du timer et ne vérifie aucun affichage effectif. Le plafond de dix compte les événements, y compris répétitions et modificateurs, avant de savoir si la mesure est valide. Le timer des gels assimile le sommeil et la limitation des timers en arrière-plan à un blocage si le tick retardé arrive après l’action de retour. Il perd aussi un gel qui fait expirer la fenêtre avant le tick suivant. Enfin, une pause réelle de plus de dix minutes arrive à zéro dans la durée agrégée, malgré son palier correct.
+- **Moyenne · surcoût introduit et confirmé, impact caisse non mesuré** (`mesures-rum.js:29–41,103–131,156–187`). Hors reprise, chaque `keydown` planifie un `requestAnimationFrame` puis un timer. S’ajoutent un réveil toutes les 250 ms et la lecture/analyse de l’en-tête sur les appels instrumentés. Ces opérations restent actives après la désactivation RUM, car le garde-fou est dans `ajouter()`. L’agrégation se fait en mémoire et l’envoi reste groupé. Il n’y a pas de requête réseau par touche.
+- **Moyenne · risque de fuite introduit, occurrence en production non établie** (`mesures-rum.js:63–75,92–97,103–121,198–200`). `touche` ne lit ni la valeur du champ ni le caractère. Pour `?query=…`, le paramètre et le fragment sont retirés de la clé `REPRISE`. En revanche, `chemin()` conserve des segments courts avec des lettres ou un identifiant de moins de trois chiffres consécutifs. Un terme placé dans le chemin d’un GET qui possède aussi `query` peut ainsi être conservé. **Préexistant, confirmé** pour la limite de confidentialité des erreurs JS. Le collecteur peut conserver du texte présent dans un message d’erreur après nettoyage des caractères.
+
+## 2. `ServerTimingFilter`
+
+- **Faible · portée introduite, confirmée par le code** (`JaxRsConfig.java:15–17`, `ServerTimingFilter.java:19–36`). L’application `/api` laisse découvrir les providers et le filtre prend l’heure en pré-matching. Il ajoute l’en-tête quand le filtre de réponse JAX-RS reçoit une requête horodatée. Cela couvre les réponses d’erreur qui passent par cette chaîne, y compris les refus JAX-RS après horodatage. Un rejet en amont par un proxy ou un filtre servlet, une réponse statique et une erreur tardive après engagement de la réponse échappent à cette garantie. [Spécification Jakarta REST, filtres et gestion des exceptions](https://jakarta.ee/specifications/restful-ws/3.0/jakarta-restful-ws-spec-3.0.pdf)
+- **Faible · effets introduits, confirmés** (`ServerTimingFilter.java:21,27–40`, `CaracteresSaisieFilter.java:21–22,39`, `HorlogeBlocageFilter.java:26,84`). Le chronométrage commence avant les filtres de caractères et de blocage horaire. Il n’altère ni le statut ni le corps. En réponse, `putSingle` remplace toute valeur `Server-Timing` déjà présente à ce stade. Le filtre ne lit ni ne tamponne le flux. La durée s’arrête avant la sérialisation ou l’écriture du flux et ne mesure donc ni la durée complète d’un téléchargement ni celle d’un éventuel flux continu.
+
+## 3. `RumRessource.posteDuNavigateur`
+
+- **Moyenne · introduit, confirmé — DNS synchrone et cache sans borne** (`RumRessource.java:85–88,98–119`, `RumService.java:61–68`). Sur un cache froid, `getByName(k).getHostName()` peut attendre le résolveur sur le thread de l’ingestion RUM. Une requête concurrente pour la même clé peut attendre le calcul. La résolution précède la lecture de `SUPPORT_RUM_ACTIF`, donc même le lot qui apprend au navigateur que le RUM est arrêté peut payer ce coût. La map statique n’a ni limite ni expiration et mémorise aussi les échecs. La latence réelle et la croissance dépendent du réseau et du nombre d’adresses.
+- **Moyenne · défaut d’attribution introduit, confirmé derrière un proxy qui masque l’adresse** (`RumRessource.java:86,105–118,121–143`, `Rum.java:82–86`). La ressource utilise exclusivement l’adresse fournie par `getRemoteAddr()`. Si le conteneur expose l’adresse du proxy, plusieurs navigateurs partagent cette identité. Un proxy local vu en loopback est attribué à la machine Payara. En loopback, l’algorithme prend la première IPv4 privée admissible, sinon la première autre IPv4 admissible, puis `127.0.0.1`. Sur un serveur multi-interface, l’adresse choisie peut être celle d’un VPN ou d’un autre réseau. Elle est mise en cache et peut devenir périmée.
+
+## 4. `RumService` et migration `V8.5.2`
+
+- **Élevée · reconstruction introduite et confirmée, durée et contention non mesurées** (`V8.5.2__rum_adresse_poste.sql:5–7`, `V6.9.149__rum_veille.sql:6–18`). Remplacer la clé primaire InnoDB reconstruit la table et ses index, même si MariaDB peut traiter le remplacement en `INPLACE`. Des verrous de métadonnées restent nécessaires. Le script ne fixe ni `ALGORITHM` ni `LOCK`, donc la possibilité d’écrire pendant l’opération dépend de la version et du mode retenu. Le temps dépend notamment du volume et des transactions ouvertes. `ADD COLUMN IF NOT EXISTS` est bien une syntaxe MariaDB documentée. Elle évite l’erreur de colonne déjà présente, ne vérifie pas sa définition et ne protège pas le troisième `ALTER` d’une nouvelle reconstruction en cas de réexécution. Les trois DDL peuvent laisser une migration partiellement appliquée. [Syntaxe MariaDB `ALTER TABLE`](https://mariadb.com/docs/server/reference/sql-statements/data-definition/alter/alter-table) · [DDL InnoDB avec `INPLACE`](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-operations-with-the-inplace-alter-algorithm)
+- **Moyenne · sémantique introduite, confirmée** (`V8.5.2__rum_adresse_poste.sql:5–7`, `RumService.java:54–75,118–148`). Les anciennes lignes gardent leurs compteurs avec `adresse=''` et `machine=''`, sans collision créée par l’extension de la clé. `ON DUPLICATE KEY` cumule les compteurs et garde le maximum pour la clé étendue. Une nouvelle mesure avec IP réelle crée une ligne distincte de l’ancienne ligne sans IP, même dans la même tranche. `machine` prend la dernière valeur écrite et ne distingue pas deux clients qui partagent une IP. Les surcharges historiques continuent d’écrire avec les deux champs vides. Un déploiement du code avant le schéma casse les insertions et la synthèse qui référencent ces colonnes.
+
+## 5. Stabilité du serveur, veille et `test-rum-veille`
+
+- **Moyenne · changement introduit, confirmé** (`SupportServeur.js:225–249,280,323–346`, `RumService.java:199–239`). La grille s’ajoute dans un onglet défilant et tolère un champ `reprises` absent. La requête plafonne à 300 groupes triés par machine, adresse et clé, sans signal de troncature. Le filtre « poste » demeure celui du Payara. En vue tous postes, deux serveurs qui rapportent les mêmes machine, adresse et clé peuvent fusionner. Les classements existants restent filtrés par type, mais les séries et le tableau des postes lisent tous les types. Des lignes `REPRISE` seules peuvent donc rafraîchir la dernière activité ou créer un point à zéro pour les API et les écrans.
+- **Moyenne · régression de coût introduite et confirmée, ralentissement suspecté** (`RumRessource.java:174`, `RumService.java:193–209`). La veille appelle la synthèse complète, donc paie aussi l’agrégation `REPRISE` pour une heure. Le diff ne change ni le jeton ni le format de la réponse de veille. Un ralentissement effectif dépend du volume et du plan de requête.
+- **Faible · pas de casse directe identifiée par lecture** (`test-rum-veille.js:49–70,80–100`, `RumService.java:118–148`). Les assertions sur ECRAN/API et sur `poste` ciblent toujours les mêmes champs. L’écriture de 20 lots reste groupée. Le test ne prend pas en compte le coût DNS dans son comptage SQL, et son plafond peut être sensible à l’activité concurrente puisque `general_log` est global. **Préexistant, confirmé** (`test-rum-veille.js:76–89,122–126`) : la restauration du journal global est hors `finally` et le nettoyage supprime déjà des lignes du compte support par plage de temps.
+
+## 6. Ce que prouve `test-reprise-inactivite.js`
+
+- **Moyenne · couverture partielle, confirmée** (`test-reprise-inactivite.js:90–133`). Un succès vérifie un format d’en-tête sur un seul endpoint et la présence en base d’un scénario Firefox avec seuil de 6 s et fenêtre de 5 s. Il ne départage pas l’ordre de départ et de fin de deux requêtes, ne dépasse pas volontairement dix touches et n’induit aucun gel. Il ne couvre ni les autres paliers, ni l’expiration avec appel en vol, ni les erreurs HTTP/réseau, ni les flux. Le contrôle `serveur <= total` est garanti par `Math.min` côté client. Le contrôle de fuite porte sur deux CIP et quelques motifs dans les clés stockées, sans inspecter les lots HTTP ni essayer une valeur dans le chemin. Le test ne mesure aucun surcoût et ne teste ni une migration sur table peuplée ni les écritures concurrentes.
+- **Moyenne · rapprochement et attribution insuffisants, confirmés** (`test-reprise-inactivite.js:115–132,150–162`). Les lectures SQL acceptent toute ligne du compte depuis la tranche choisie, les comparaisons API se font par clé seule et la grille est vérifiée via les clés de son store. Un résultat préexistant peut satisfaire une assertion ou faire échouer les comptes. Le contrôle IP vérifie une forme IPv4 hors `127.*` et un nom, sans comparer à l’interface attendue ni exercer le DNS distant ou un proxy. Le contrôle de la grille confirme des champs renseignés dans le store, sans vérifier le rendu des cellules.
+- **Élevée pour une base partagée · défaut introduit, confirmé — Nettoyage destructif et incomplet** (`test-reprise-inactivite.js:40–74,165–174`). Le `DELETE` efface toutes les mesures des deux comptes depuis la tranche de cinq minutes contenant `NOW() - 1 minute`, y compris des mesures antérieures au scénario ou concurrentes. Un échec après modification du paramètre, pendant la préparation ou au lancement de Firefox, survient avant le `try/finally`. Dans le `finally`, un échec de `nav.close()` ou du comptage des ventes empêche aussi `nettoyer()`. L’assertion finale contrôle les lignes du compte caisse et la valeur du paramètre, sans vérifier l’absence de la caisse créée ni le nettoyage du compte support. Le verrou est par domaine, alors que les modifications touchent la base et son paramètre partagé.

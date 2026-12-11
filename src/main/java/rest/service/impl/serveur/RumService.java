@@ -53,17 +53,28 @@ public class RumService {
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public int enregistrerSiActif(String poste, String utilisateur, JSONArray lots) {
+        return enregistrerSiActif(poste, utilisateur, "", "", lots);
+    }
+
+    /** Idem, avec le poste ou la mesure a ete constatee : adresse IP et nom de la machine du navigateur. */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public int enregistrerSiActif(String poste, String utilisateur, String adresse, String machine, JSONArray lots) {
         @SuppressWarnings("unchecked")
         List<Object> v = em.createNativeQuery("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'SUPPORT_RUM_ACTIF'")
                 .getResultList();
         if (!v.isEmpty() && v.get(0) != null && "0".equals(String.valueOf(v.get(0)).trim())) {
             return -1;
         }
-        return enregistrer(poste, utilisateur, lots);
+        return enregistrer(poste, utilisateur, adresse, machine, lots);
     }
 
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public int enregistrer(String poste, String utilisateur, JSONArray lots) {
+        return enregistrer(poste, utilisateur, "", "", lots);
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public int enregistrer(String poste, String utilisateur, String adresse, String machine, JSONArray lots) {
         /*
          * Retour du 14/10 (cout sur l'exploitation) : les lots sont regroupes par tranche de 5 minutes puis ecrits en
          * UNE requete (une ecriture par mesure avant : 20 mesures = 116 allers-retours avec la base centrale).
@@ -84,7 +95,7 @@ public class RumService {
                 continue;
             }
             int nombre = Math.max(1, Math.min(Rum.MAX_NOMBRE, l.optInt("nombre", 1)));
-            long max = Rum.duree(l.optLong("maxMs", 0));
+            long max = Rum.duree(type, cle, l.optLong("maxMs", 0));
             long total = Math.max(0, Math.min(l.optLong("totalMs", 0), max * nombre));
             int echecs = Math.max(0, Math.min(nombre, l.optInt("echecs", 0)));
             LocalDateTime minute = maintenant;
@@ -107,13 +118,13 @@ public class RumService {
         }
         if (!cumul.isEmpty()) {
             StringBuilder sql = new StringBuilder(
-                    "INSERT INTO t_rum (minute, poste, utilisateur, type, cle, nombre, total_ms, max_ms, echecs) VALUES ");
+                    "INSERT INTO t_rum (minute, poste, utilisateur, type, cle, nombre, total_ms, max_ms, echecs, adresse, machine) VALUES ");
             List<Object> p = new java.util.ArrayList<>();
             for (java.util.Map.Entry<String, long[]> e : cumul.entrySet()) {
                 Object[] c = cles.get(e.getKey());
                 long[] v = e.getValue();
                 sql.append(p.isEmpty() ? "(" : ", (");
-                for (int j = 1; j <= 9; j++) {
+                for (int j = 1; j <= 11; j++) {
                     sql.append(j == 1 ? "" : ", ").append('?').append(p.size() + j);
                 }
                 sql.append(')');
@@ -126,10 +137,12 @@ public class RumService {
                 p.add(v[1]);
                 p.add(v[2]);
                 p.add((int) v[3]);
+                p.add(Rum.adresse(adresse));
+                p.add(StringUtils.left(Rum.cleSimple(machine), 80));
             }
             sql.append(
                     " ON DUPLICATE KEY UPDATE nombre = nombre + VALUES(nombre), total_ms = total_ms + VALUES(total_ms),"
-                            + " max_ms = GREATEST(max_ms, VALUES(max_ms)), echecs = echecs + VALUES(echecs)");
+                            + " max_ms = GREATEST(max_ms, VALUES(max_ms)), echecs = echecs + VALUES(echecs), machine = VALUES(machine)");
             Query q = em.createNativeQuery(sql.toString());
             for (int i = 0; i < p.size(); i++) {
                 q.setParameter(i + 1, p.get(i));
@@ -183,6 +196,17 @@ public class RumService {
         o.put("apis", classement("API", depuis, p, "SUM(total_ms) / SUM(nombre) DESC", 30));
         o.put("apisEchecs", classement("API", depuis, p, "SUM(echecs) DESC", 15));
         o.put("erreurs", classement("ERREUR", depuis, p, "SUM(nombre) DESC", 20));
+        /* reprise apres une pause : par poste (nom et adresse) et par mesure */
+        JSONArray reprises = new JSONArray();
+        for (Object[] r : lignes("SELECT machine, adresse, cle, SUM(nombre), SUM(total_ms), MAX(max_ms)"
+                + " FROM t_rum WHERE type = 'REPRISE' AND minute >= ?1 AND (?2 = '' OR poste = ?2)"
+                + " GROUP BY machine, adresse, cle ORDER BY machine, adresse, cle LIMIT 300", depuis, p)) {
+            long n = l(r[3]);
+            reprises.put(new JSONObject().put("machine", String.valueOf(r[0])).put("adresse", String.valueOf(r[1]))
+                    .put("cle", String.valueOf(r[2])).put("nombre", n).put("moyenneMs", n == 0 ? 0 : l(r[4]) / n)
+                    .put("maxMs", l(r[5])));
+        }
+        o.put("reprises", reprises);
         JSONArray postes = new JSONArray();
         for (Object[] r : lignes(
                 "SELECT poste, COUNT(DISTINCT utilisateur), SUM(CASE WHEN type = 'API' THEN nombre ELSE 0 END),"

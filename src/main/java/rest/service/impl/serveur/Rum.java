@@ -15,7 +15,9 @@ import org.apache.commons.lang3.StringUtils;
 public final class Rum {
 
     public enum Type {
-        ECRAN, API, ERREUR, PAGE
+        ECRAN, API, ERREUR, PAGE,
+        /** premieres actions apres une pause (demande du 10/12) : cle « mesure palier [chemin] » */
+        REPRISE
     }
 
     public static final int MAX_LOTS = 500;
@@ -72,8 +74,29 @@ public final class Rum {
         return StringUtils.left(StringUtils.defaultString(v).replaceAll("[^A-Za-z0-9_. -]", "").trim(), 160);
     }
 
+    /** Adresse IP gardee : chiffres, lettres hexadecimales, point et deux-points ; 45 au plus. */
+    public static String adresse(String v) {
+        return StringUtils.left(StringUtils.defaultString(v).replaceAll("[^0-9A-Fa-f.:]", ""), 45);
+    }
+
+    /** Adresse de bouclage : le navigateur tourne sur la machine du Payara. */
+    public static boolean bouclage(String ip) {
+        String a = StringUtils.trimToEmpty(ip);
+        return a.startsWith("127.") || "::1".equals(a) || "0:0:0:0:0:0:0:1".equals(a) || a.isEmpty();
+    }
+
     /** Duree recue, bornee (une duree negative ou absurde vaut 0). */
     public static long duree(long ms) {
         return ms < 0 || ms > MAX_MS ? 0 : ms;
+    }
+
+    /** Plafond d'une pause (REPRISE « inactivite ... ») : 24 h ; les autres mesures gardent MAX_MS. */
+    public static final long MAX_PAUSE_MS = 86_400_000L;
+
+    public static long duree(Type type, String cle, long ms) {
+        if (type == Type.REPRISE && StringUtils.startsWith(cle, "inactivite ")) {
+            return ms < 0 || ms > MAX_PAUSE_MS ? 0 : ms;
+        }
+        return duree(ms);
     }
 }
