@@ -1,7 +1,7 @@
 /* global Ext, testextjs */
 
 /*
- * PLAN DU 11/12, POINT 1 : TABLEAU DE BORD DU CHARGE DE COMMANDE (onglet de « Commandes en cours », droit
+ * PLAN DU 11/12, POINT 1 : TABLEAU DE BORD DU CHARGE DE COMMANDE (sous-menu de GESTION DES COMMANDES, droit
  * P_CEC_TDB_COMMANDE).
  *
  * Meme composant et meme fonctionnement que le tableau de bord de l'accueil du pharmacien (TableauBord) : tuiles et

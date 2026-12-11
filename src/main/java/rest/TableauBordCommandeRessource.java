@@ -30,7 +30,7 @@ import rest.service.impl.PrivilegesEnBase;
 import rest.service.impl.SousSeuilADeciderService;
 
 /**
- * Plan du 11/12, point 1 : TABLEAU DE BORD DU CHARGE DE COMMANDE (onglet de « Commandes en cours »). Il reprend le
+ * Plan du 11/12, point 1 : TABLEAU DE BORD DU CHARGE DE COMMANDE (sous-menu de GESTION DES COMMANDES). Il reprend le
  * tableau de bord de l'accueil du pharmacien (memes tuiles « Achats du jour » et « Ruptures », meme carte « Alertes »,
  * memes tops du jour, routes v1/tableau-bord/...) ; ses cartes propres sont lues ici, en reutilisant les services
  * existants :
@@ -42,7 +42,7 @@ import rest.service.impl.SousSeuilADeciderService;
  * <li>BL du jour a controler (etat de controle des achats) ;</li>
  * <li>achats par grossiste du mois ou de la quinzaine.</li>
  * </ul>
- * Toutes les routes demandent le droit de l'onglet (P_CEC_TDB_COMMANDE). Cache d'une minute, « Actualiser » passe
+ * Toutes les routes demandent le droit du menu (P_CEC_TDB_COMMANDE). Cache d'une minute, « Actualiser » passe
  * {@code frais=1}.
  */
 @Path("v1/tableau-bord-commande")
@@ -51,7 +51,7 @@ public class TableauBordCommandeRessource {
 
     private static final Logger LOG = Logger.getLogger(TableauBordCommandeRessource.class.getName());
 
-    /** Droit de l'onglet (migration V8.5.4). */
+    /** Droit du menu (migrations V8.5.4 et V8.5.6). */
     public static final String P_CEC_TDB_COMMANDE = "P_CEC_TDB_COMMANDE";
 
     private static final long COURT = 60_000L;

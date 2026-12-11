@@ -1071,8 +1071,8 @@ window.PrestigeAffichage.ECRANS_DESSIN_PROPRE = ['doventemanager', 'ventemanager
     'tableaubord', 'dashboard', 'mainmenumanager', 'ordonnanceclient', 'menuvente',
     // decision du 19/11 : « Nouvelle proforma » au dessin de l'ecran de vente (vp-shell / vp-vente, DoDevis.js)
     'doDevis',
-    // plan du 11/12, point 1 : onglet « Tableau de bord du chargé de commande » de Commandes en cours (dessin du
-    // tableau de bord de l'accueil, droit P_CEC_TDB_COMMANDE)
+    // plan du 11/12, point 1 : menu « Tableau de bord commande » (GESTION DES COMMANDES, V8.5.6 ; dessin du tableau de
+    // bord de l'accueil, droit P_CEC_TDB_COMMANDE)
     'tableaubordcommande'];
 
 window.PrestigeAffichage.ECRANS_STYLE_VENTE = [

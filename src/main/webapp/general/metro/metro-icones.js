@@ -111,6 +111,7 @@ window.PrestigeMetroIcones = {
     "correspondancesgrossistes": "git-compare", // Correspondance grossistes
     "modelesticket": "receipt", // Modèles de ticket
     "presaisiebl": "clipboard-pen", // Pré-saisie des BL
+    "tableaubordcommande": "gauge", // Tableau de bord commande (plan du 11/12, point 1)
     "traitementcommandemanager": "cog", // Traitement Commande
     "warehouseorder": "repeat", // Transaction Commande
     "bonlivraisonmanager": "package-check", // Gestion des entrées
