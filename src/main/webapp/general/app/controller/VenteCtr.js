@@ -4674,6 +4674,7 @@ Ext.define('testextjs.controller.VenteCtr', {
                         {
                             xtype: 'textfield',
                             itemId: 'queryClientLambda',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Rechercher un client (2 caractères)',
                             /* retour du 30/11 : le champ prend la place qui reste ; a 55 % de la largeur, il poussait
                                « Nouveau client » hors de la fenetre (barre a defilement) */

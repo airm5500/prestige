@@ -156,6 +156,7 @@ Ext.define('testextjs.view.vente.endepot.AyantDroitGrid', {
                                 {
                                     xtype: 'textfield',
                                     itemId: 'queryClientAyantDroit',
+                                    rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                                     flex: 1,
                                     height: 35,
                                     enableKeyEvents: true,

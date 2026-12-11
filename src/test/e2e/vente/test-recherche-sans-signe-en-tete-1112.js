@@ -66,11 +66,19 @@ const ECRANS = [
       { nom: 'médecin (fenêtre de choix)', sel: 'medecin #queryMedecin', url: /\/medecin\/medecins/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
         avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('ordonnanceparcours').forEach((f) => f.close())); await p.evaluate(() => testextjs.app.getController('VenteCtr').showMedicinWindow()); } },
       /* recherche du client : vente assurance (choix du type au clic), Entree non pressee (elle ouvrirait la liste des clients) */
-      { nom: 'client', sel: 'doventemanager #contenu #clientSearchTextField', mot: 'ZZQX', avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('medecin').forEach((f) => f.close())); await assurance(p); } }] },
+      /* fenetre de choix du client comptant (Codex, 3e retour) */
+      { nom: 'client comptant (fenêtre de choix)', sel: 'clientLambda #queryClientLambda', url: /\/client\/lambda/, param: 'query', filtre: true, mot: 'ZZQX',
+        avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('medecin').forEach((f) => f.close())); await p.evaluate(() => testextjs.app.getController('VenteCtr').openClientLambdaSearchWindow()); } },
+      { nom: 'client', sel: 'doventemanager #contenu #clientSearchTextField', mot: 'ZZQX', avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').forEach((f) => f.close())); await assurance(p); } }] },
   { nom: 'Pré-vente', menu: ['SERVICE CLIENT', 'Pre-vente'], ajout: 'preenregistrementmanager #addBtn',
     champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Vente dépôt', menu: ['SERVICE CLIENT', 'Vente dépôt'], ajout: 'ventedepot #addBtn',
-    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('addventedepotbis'), url: /\/vente\/search/, avant: (p) => choisir(p, 'addventedepotbis #typeVente', 0) }, { nom: 'recherche des lignes', sel: 'addventedepotbis #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
+    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('addventedepotbis'), url: /\/vente\/search/, avant: (p) => choisir(p, 'addventedepotbis #typeVente', 0) }, { nom: 'recherche des lignes', sel: 'addventedepotbis #query', url: /\/vente\/deatails/, param: 'query', filtre: true },
+      /* parcours ordonnance du depot (Codex, 3e retour) : ouvert comme a la validation ; rien n'est choisi */
+      { nom: 'client du parcours ordonnance', sel: 'ordonnanceparcoursdepot #rechercheClient', url: /\/client\/lambda/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
+        avant: (p) => p.evaluate(() => { const f = testextjs.app.getController('VenteEnDepotCtr').ouvrirParcoursOrdonnance(); const w = Ext.ComponentQuery.query('ordonnanceparcoursdepot')[0]; w.allerAuVolet(0); }) },
+      { nom: 'médecin du parcours ordonnance', sel: 'ordonnanceparcoursdepot #rechercheMedecin', url: /\/medecin\/medecins/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
+        avant: (p) => p.evaluate(() => Ext.ComponentQuery.query('ordonnanceparcoursdepot')[0].allerAuVolet(1)) }] },
   { nom: 'Proforma', menu: ['SERVICE CLIENT', 'Proforma'], ajout: 'devismanager #addBtn',
     champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doDevis'), url: /\/vente\/search/, avant: clientProforma }, { nom: 'recherche des lignes', sel: 'doDevis #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Analyse posologie', menu: ['SERVICE CLIENT', 'Analyse Posologie'],
