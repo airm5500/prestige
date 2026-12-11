@@ -1496,12 +1496,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicket(String id) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infoClientAvoir = new ArrayList<>();
@@ -1692,12 +1692,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketVo(String id) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infotiersPayants;
@@ -2233,12 +2233,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicket(ClotureVenteParams clotureVenteParams) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterconstante = 40;
+        int counterconstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infoClientAvoir = new ArrayList<>();
@@ -2418,12 +2418,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketVo(ClotureVenteParams clotureVenteParams) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infotiersPayants;
@@ -2811,7 +2811,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
     public void lunchPrinterForTicketVo(TPreenregistrement oTPreenregistrement) {
 
-        int counter = 40, k = 0, page, pageCurrent = 0, diff, counterConstante = 40;
+        int counter = produitsParPage(), k = 0, page, pageCurrent = 0, diff, counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infotiersPayants;
@@ -2924,7 +2924,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketDepot(String id) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40, k = 0, page, pageCurrent = 0, diff, counterConstante = 40;
+        int counter = produitsParPage(), k = 0, page, pageCurrent = 0, diff, counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         try {
@@ -3057,12 +3057,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketDepot(ClotureVenteParams clotureVenteParams) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         try {
@@ -4568,6 +4568,28 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         totaux.values().removeIf(montant -> montant == 0);
         return totaux;
+    }
+
+    /*
+     * Demande du 11/12 : nombre de produits par page du ticket de caisse, reglable (parametre
+     * KEY_TICKET_PRODUITS_PAR_PAGE, 40 par defaut) ; au-dela, le ticket continue sur la page suivante (« Page 2/3 »).
+     * Valeur absente, illisible ou inferieure a 1 : 40, comme avant.
+     */
+    public static final String CLE_PRODUITS_PAR_PAGE = "KEY_TICKET_PRODUITS_PAR_PAGE";
+    public static final int PRODUITS_PAR_PAGE_DEFAUT = 40;
+
+    static int produitsParPage(String valeur) {
+        try {
+            int n = Integer.parseInt(valeur == null ? "" : valeur.trim());
+            return n >= 1 ? n : PRODUITS_PAR_PAGE_DEFAUT;
+        } catch (NumberFormatException e) {
+            return PRODUITS_PAR_PAGE_DEFAUT;
+        }
+    }
+
+    private int produitsParPage() {
+        TParameters p = getEntityManager().find(TParameters.class, CLE_PRODUITS_PAR_PAGE);
+        return produitsParPage(p == null ? null : p.getStrVALUE());
     }
 
     private int breakingTicketZParam() {
