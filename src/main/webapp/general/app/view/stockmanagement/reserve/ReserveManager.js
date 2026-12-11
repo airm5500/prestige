@@ -13,7 +13,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
         'testextjs.view.stockmanagement.reserve.SuggestionsGrid',
         'testextjs.view.stockmanagement.reserve.HistoriqueGrid',
         'testextjs.view.stockmanagement.reserve.ListeReserveGrid',
-        'testextjs.view.stockmanagement.reserve.MajRapideGrid'
+        'testextjs.view.stockmanagement.reserve.MajRapideGrid',
+        'testextjs.view.stockmanagement.reserve.MajRapidesPanel'
     ],
     title: 'Gestion des reserves',
     width: '98%',
@@ -154,11 +155,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.ReserveManager', {
             },
             {
                 /* plan du 08/12, point 4 : corriger vite le rayon et la reserve de quelques produits */
-                xtype: 'reservemajrapidegrid', itemId: 'ongletMajRapide',
+                /* demande du 11/12 : liste des MAJ enregistrees, saisie et detail (MajRapidesPanel) */
+                xtype: 'reservemajrapidespanel', itemId: 'ongletMajRapide',
                 title: 'MAJ RAPIDES', baseTitle: 'MAJ RAPIDES',
                 tabConfig: {
                     cls: 'tab-maj-rapide',
-                    tooltip: tip('Corriger le rayon et la réserve de quelques produits.<br>'
+                    tooltip: tip('Les MAJ rapides : chacun crée la sienne, la traite et la valide.<br>'
                             + 'On saisit le rayon OU la réserve, l\'autre se calcule :<br>'
                             + 'le total ne change jamais. Motif obligatoire, tout est tracé.')
                 }

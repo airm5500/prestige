@@ -426,7 +426,10 @@ public class MajRapideDocuments {
         return out;
     }
 
-    /** Apres une validation : refus notes sur leurs lignes, MAJ VALIDEE si plus rien n'est a valider. */
+    /**
+     * Apres une validation : refus notes sur leurs lignes. La MAJ reste en cours (on continue de scanner) : elle se
+     * ferme par « Terminer la MAJ » ou « Annuler ».
+     */
     public void apresValidation(int majId, JSONArray details) {
         for (int i = 0; details != null && i < details.length(); i++) {
             JSONObject d = details.getJSONObject(i);
@@ -438,11 +441,26 @@ public class MajRapideDocuments {
                         .setParameter(2, majId).setParameter(3, d.optString("lg_FAMILLE_ID", "")).executeUpdate();
             }
         }
-        em.createNativeQuery("UPDATE maj_rapide_reserve m SET m.statut = 'VALIDEE', m.dt_VALIDATION = NOW(),"
-                + " m.dt_UPDATED = NOW() WHERE m.id = ?1 AND m.statut = 'EN_COURS'"
-                + " AND EXISTS (SELECT 1 FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id)"
-                + " AND NOT EXISTS (SELECT 1 FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id"
-                + "  AND l.statut = 'A_VALIDER')").setParameter(1, majId).executeUpdate();
+    }
+
+    /**
+     * « Terminer la MAJ » : refusee tant qu'un produit reste a valider (le valider ou le retirer) ; une MAJ sans ligne
+     * est supprimee, sinon elle passe a VALIDEE et ne se modifie plus.
+     */
+    public JSONObject terminer(TUser user, int majId) {
+        String r = refusModification(user, entete(user, majId, true));
+        if (r != null) {
+            return refus(r);
+        }
+        int reste = entier(em
+                .createNativeQuery(
+                        "SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ?1" + " AND statut = 'A_VALIDER'")
+                .setParameter(1, majId).getSingleResult());
+        if (reste > 0) {
+            return refus(reste + " produit" + (reste > 1 ? "s restent" : " reste") + " à valider : validez-le"
+                    + (reste > 1 ? "s" : "") + " ou retirez-le" + (reste > 1 ? "s" : "") + " avant de terminer.");
+        }
+        return abandonner(user, majId);
     }
 
     /** Controle avant validation (hors transaction des lignes). */

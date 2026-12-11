@@ -136,16 +136,18 @@ public class MajRapidesRessource {
         JSONObject in = corps(body);
         JSONArray envoyees = in.optJSONArray("lignes");
         JSONArray details = new JSONArray();
-        Set<String> familles = new LinkedHashSet<>();
+        /* une ligne refusee a l'enregistrement garde en base sa valeur precedente : elle n'est pas validee */
+        Set<String> refusees = new LinkedHashSet<>();
         for (int i = 0; envoyees != null && i < envoyees.length(); i++) {
             JSONObject l = envoyees.optJSONObject(i);
             if (l == null) {
                 continue;
             }
-            familles.add(l.optString("lg_FAMILLE_ID", ""));
+            String f = l.optString("lg_FAMILLE_ID", "");
             JSONObject e = documents.enregistrerLigne(u, id, l);
             if (!e.optBoolean("success", false)) {
-                details.put(e.put("lg_FAMILLE_ID", l.optString("lg_FAMILLE_ID", "")));
+                refusees.add(f);
+                details.put(e.put("lg_FAMILLE_ID", f));
             }
         }
         JSONArray seules = in.optJSONArray("familles");
@@ -153,14 +155,22 @@ public class MajRapidesRessource {
         for (int i = 0; seules != null && i < seules.length(); i++) {
             cible.add(seules.optString(i, ""));
         }
-        List<JSONObject> lignes = documents.lignesAValider(id, cible);
-        JSONObject res = reserveService.majRapideLot(u, lignes);
-        JSONArray d = res.optJSONArray("details");
-        for (int i = 0; d != null && i < d.length(); i++) {
-            details.put(d.get(i));
+        List<JSONObject> lignes = new ArrayList<>();
+        for (JSONObject l : documents.lignesAValider(id, cible)) {
+            if (!refusees.contains(l.optString("lg_FAMILLE_ID", ""))) {
+                lignes.add(l);
+            }
+        }
+        int ok = 0;
+        if (!lignes.isEmpty()) {
+            JSONObject res = reserveService.majRapideLot(u, lignes);
+            JSONArray d = res.optJSONArray("details");
+            for (int i = 0; d != null && i < d.length(); i++) {
+                details.put(d.get(i));
+            }
+            ok = res.optInt("traites", 0);
         }
         documents.apresValidation(id, details);
-        int ok = res.optInt("traites", 0);
         return json(new JSONObject().put("success", details.length() == ok).put("traites", ok)
                 .put("total", details.length()).put("details", details).put("maj", documents.detail(u, id)));
     }
@@ -170,6 +180,13 @@ public class MajRapidesRessource {
     public Response abandonner(@PathParam("id") int id) {
         Response r = refus();
         return r != null ? r : json(documents.abandonner(user(), id));
+    }
+
+    @POST
+    @Path("{id}/terminer")
+    public Response terminer(@PathParam("id") int id) {
+        Response r = refus();
+        return r != null ? r : json(documents.terminer(user(), id));
     }
 
     @POST

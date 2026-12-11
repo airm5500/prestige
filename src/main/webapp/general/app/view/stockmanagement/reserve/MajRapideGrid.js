@@ -18,6 +18,10 @@
  *  - Entree dans une saisie, ou la validation, ramene le curseur dans la recherche du produit ;
  *  - « Valider » est vert ; « Annuler » vide le panier et revient aux SUGGESTIONS, confirmation dans le bouton ;
  *  - listes des motifs assez larges pour leurs libelles ; en-tetes contrastes.
+ * Demande du 11/12 (MAJ enregistrees, MajRapidesPanel) : la saisie est liee a une MAJ (majId). Chaque ajout, saisie ou
+ * retrait est enregistre au serveur : l'auteur reprend sa MAJ d'un autre poste. « Valider » valide les lignes de la
+ * MAJ ; « Terminer la MAJ » la ferme ; « Annuler » retire les lignes non validees et sort ; « ← Liste des MAJ » revient
+ * a la liste, la MAJ restant en cours.
  */
 Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
     extend: 'Ext.grid.Panel',
@@ -64,6 +68,13 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
 
         me.dockedItems = [{
                 xtype: 'toolbar', dock: 'top', itemId: 'mrHaut', items: [{
+                        xtype: 'button', itemId: 'mrRetourListe', text: '← Liste des MAJ', hidden: true,
+                        handler: function () {
+                            me.retourListe();
+                        }
+                    }, {
+                        xtype: 'tbtext', itemId: 'mrTitre', hidden: true, text: ''
+                    }, {
                         xtype: 'combo', itemId: 'mrProduit', width: 380, store: produits, queryMode: 'remote',
                         queryParam: 'query', minChars: 2, hideTrigger: true, displayField: 'designation',
                         valueField: 'id', emptyText: 'Produit : nom, CIP ou code scanné', typeAhead: false,
@@ -105,6 +116,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                                 me.store.each(function (r) {
                                     if (!r.get('motifId')) {
                                         r.set('motifId', c.getValue());
+                                        me.enregistrer(r);
                                     }
                                 });
                             }
@@ -126,6 +138,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                             }
                             b.aConfirmer = false;
                             b.setText('Vider le panier');
+                            me.store.each(function (r) {
+                                me.retirerServeur(r);
+                            });
                             me.store.removeAll();
                             me.majBandeau();
                         }
@@ -145,6 +160,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                         hidden: true,
                         handler: function () {
                             me.annulerAbandon();
+                        }
+                    }, {
+                        /* demande du 11/12 : ferme la MAJ (plus rien a valider) */
+                        xtype: 'button', itemId: 'mrTerminer', text: 'Terminer la MAJ', scale: 'medium', hidden: true,
+                        handler: function (b) {
+                            me.terminer(b);
                         }
                     }, {
                         xtype: 'button', itemId: 'mrValider', text: 'Valider le panier', disabled: true,
@@ -228,6 +249,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 if (e.getTarget('.mr-valider-ligne')) {
                     me.valider(null, rec);
                 } else if (e.getTarget('.mr-retirer-ligne')) {
+                    me.retirerServeur(rec);
                     me.store.remove(rec);
                     me.majBandeau();
                 }
@@ -239,6 +261,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 listeners: {
                     edit: function (ed, e) {
                         me.apresSaisie(e.record, e.field);
+                        me.enregistrer(e.record);
                         me.retourSiEntree();
                     },
                     canceledit: function (ed, e) {
@@ -313,7 +336,123 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
             reserveVu: p.reserve, rayon: null, reserve: null, motifId: defaut ? defaut.getValue() : null,
             commentaire: '', etat: '', etatType: ''})[0];
         me.majBandeau();
+        me.enregistrer(rec);
         me.saisirReserve(rec);
+    },
+
+    /** Demande du 11/12 : ouvre la saisie d'une MAJ enregistree (r = detail renvoye par le serveur). */
+    ouvrir: function (r) {
+        var me = this;
+        me.majId = r.id;
+        me.nbValidees = 0;
+        var lignes = [];
+        Ext.each(r.lignes || [], function (l) {
+            if (l.statut !== 'A_VALIDER') {
+                me.nbValidees++;
+                return;
+            }
+            lignes.push({id: l.id, cip: l.cip, designation: l.designation, rayonVu: l.rayonVu, reserveVu: l.reserveVu,
+                rayon: l.rayon, reserve: l.reserve, motifId: l.motifId, commentaire: l.commentaire || '',
+                etat: l.etat || '', etatType: l.etat ? 'refus' : ''});
+        });
+        me.store.loadData(lignes);
+        me.down('#mrTitre').setText('<b>MAJ n° ' + r.id + '</b> · ' + Ext.String.htmlEncode(r.operateur || '')
+                + ' · ' + Ext.String.htmlEncode(r.dtCreation || ''));
+        Ext.each(['#mrRetourListe', '#mrTitre', '#mrTerminer'], function (q) {
+            me.down(q).show();
+        });
+        me.majBandeau();
+        me.reloadGrid();
+    },
+
+    url: function (suite) {
+        return '../api/v1/reserve/maj-rapides/' + this.majId + (suite || '');
+    },
+
+    /** Ligne enregistree au serveur (ajout ou modification) ; un refus ou un produit deja ailleurs est affiche. */
+    enregistrer: function (rec) {
+        var me = this;
+        if (!me.majId || !rec) {
+            return;
+        }
+        Ext.Ajax.request({
+            url: me.url('/lignes'), method: 'PUT',
+            jsonData: {lg_FAMILLE_ID: rec.get('id'), rayonVu: rec.get('rayonVu'), reserveVu: rec.get('reserveVu'),
+                rayon: rec.get('rayon'), reserve: rec.get('reserve'), motifId: rec.get('motifId') || 0,
+                commentaire: rec.get('commentaire') || ''},
+            callback: function (opt, ok, resp) {
+                var r = ok ? Ext.decode(resp.responseText, true) : null;
+                if (me.isDestroyed || me.store.indexOf(rec) < 0) {
+                    return;
+                }
+                if (!r || !r.success) {
+                    if (r && r.deja) {
+                        me.store.remove(rec);
+                        me.signaler(Ext.String.htmlEncode(rec.get('designation')) + ' : déjà validé dans cette MAJ.');
+                        me.majBandeau();
+                        return;
+                    }
+                    rec.set({etat: (r && (r.msg || r.message)) || 'Ligne non enregistrée : réessayez.',
+                        etatType: 'refus'});
+                } else if (r.ailleurs) {
+                    rec.set({etat: r.ailleurs, etatType: 'info'});
+                } else if (rec.get('etatType') !== 'refus') {
+                    rec.set({etat: '', etatType: ''});
+                }
+                me.majBandeau();
+            }
+        });
+    },
+
+    retirerServeur: function (rec) {
+        if (this.majId && rec) {
+            Ext.Ajax.request({url: this.url('/lignes/' + encodeURIComponent(rec.get('id'))), method: 'DELETE'});
+        }
+    },
+
+    /** « ← Liste des MAJ » : la MAJ reste en cours, les saisies sont deja enregistrees. */
+    retourListe: function () {
+        var me = this, ed = me.getPlugin('mrEdition');
+        if (ed && ed.editing) {
+            ed.completeEdit();
+        }
+        me.annulerAbandon();
+        me.fermer();
+    },
+
+    /** Vide l'ecran de saisie et revient a la liste du panneau. */
+    fermer: function () {
+        var me = this;
+        me.majId = null;
+        me.store.removeAll();
+        Ext.each(['#mrRetourListe', '#mrTitre', '#mrTerminer'], function (q) {
+            me.down(q).hide();
+        });
+        me.majBandeau();
+        if (me.panneau && !me.panneau.isDestroyed) {
+            me.panneau.afficherListe();
+        }
+    },
+
+    terminer: function (b) {
+        var me = this;
+        if (!me.majId) {
+            return;
+        }
+        var fin = PrestigeChargement.occuper(b, 'Clôture');
+        Ext.Ajax.request({
+            url: me.url('/terminer'), method: 'POST', jsonData: {},
+            callback: function (opt, ok, resp) {
+                var r = Ext.decode(resp && resp.responseText, true);
+                if (!ok || !r || !r.success) {
+                    fin('Refusé', false);
+                    me.signaler(Ext.String.htmlEncode((r && (r.msg || r.message)) || 'Pas de réponse du serveur.'));
+                    return;
+                }
+                fin('Terminée', true);
+                me.fermer();
+            }
+        });
     },
 
     /** Ouvre la saisie « Nouvelle reserve » de la ligne. */
@@ -464,6 +603,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         var t = n === 0 ? 'Panier vide : ajoutez un produit. Saisissez le rayon ou la réserve, l\'autre se calcule.'
                 : '<b>' + n + '</b> produit' + (n > 1 ? 's' : '') + ' dans le panier'
                 + (refus ? ' · <b style="color:#b42318">' + refus + ' refus</b> (colonne État)' : '');
+        if (me.majId && me.nbValidees) {
+            t += ' · ' + me.nbValidees + ' déjà validé' + (me.nbValidees > 1 ? 's' : '') + ' dans cette MAJ';
+        }
         var c = me.down('#mrCompteur');
         if (c) {
             c.setText(t);
@@ -493,7 +635,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 commentaire: r.get('commentaire') || ''};
         });
         Ext.Ajax.request({
-            url: '../api/v1/reserve/maj-rapide', method: 'POST', jsonData: {lignes: lignes},
+            url: me.majId ? me.url('/valider') : '../api/v1/reserve/maj-rapide', method: 'POST',
+            jsonData: me.majId ? {lignes: lignes, familles: seule ? [seule.get('id')] : []} : {lignes: lignes},
             callback: function (opt, ok, resp) {
                 me.enCours = false;
                 var r = Ext.decode(resp && resp.responseText, true);
@@ -530,6 +673,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                     }
                 });
                 me.store.remove(acceptes);
+                me.nbValidees = (me.nbValidees || 0) + acceptes.length;
                 me.focusProduit();
                 var n = acceptes.length, refus = r.details.length - n;
                 if (fin) {
@@ -567,6 +711,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         var ed = me.getPlugin('mrEdition');
         if (ed && ed.editing) {
             ed.cancelEdit();
+        }
+        if (me.majId) {
+            /* demande du 11/12 : les lignes non validees sont retirees ; une MAJ sans ligne validee disparait */
+            Ext.Ajax.request({url: me.url('/abandonner'), method: 'POST', jsonData: {}});
+            me.fermer();
         }
         me.store.removeAll();
         me.majBandeau();
