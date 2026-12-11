@@ -64,9 +64,26 @@
                 t.splice(0, t.length - max);
             }
         };
+        /* chemin d'appel : point d'entree et deux segments au plus, en minuscules (sinon :x) ; jamais de parametre ni
+           de segment libre qui pourrait porter un texte saisi (meme regle que le serveur) */
         var chemin = function (u) {
-            return String(u || '').replace(/^https?:\/\/[^/]+/, '').split('?')[0].split('#')[0]
-                    .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{3,}/g, ':n');
+            var p = String(u || '').replace(/^(https?:)?\/\/[^/]*/, '').split('?')[0].split('#')[0].split('/'), g = [], i = 0, max = 2;
+            for (var k = 0; k < p.length; k++) {
+                if (p[k] === 'api' && /^v\d{1,2}$/.test(p[k + 1] || '')) {
+                    g.push('api', p[k + 1]);
+                    i = k + 2;
+                    break;
+                }
+            }
+            if (!g.length) {
+                while (i < p.length && (p[i] === '' || p[i] === '..' || p[i] === '.' || p[i] === 'prestige')) {
+                    i++;
+                }
+            }
+            for (var n = 0; i < p.length && n < max; i++, n++) {
+                g.push(/^[a-z][a-z0-9_-]{0,40}$/.test(p[i]) ? p[i] : ':x');
+            }
+            return g.join('/');
         };
         /* champ : identifiant de l'element ; quand ExtJS l'a numerote (numberfield-1153-inputEl), le nom donne par
            l'ecran (itemId ou name du composant : montantRecu-inputEl), plus parlant et stable d'une page a l'autre */
@@ -121,7 +138,7 @@
         };
         XMLHttpRequest.prototype.send = function () {
             var x = this, s = x.__sondeGels, id = ++nAppel;
-            if (s && s.u.indexOf('sonde-gels') < 0) {
+            if (s && s.u.indexOf('sonde-gels') < 0 && actif) {
                 s.debut = performance.now();
                 enCours[id] = s;
                 x.addEventListener('loadend', function () {
@@ -129,7 +146,12 @@
                     garder(appels, {fin: performance.now(), ms: Math.round(performance.now() - s.debut), m: s.m, u: s.u, statut: x.status}, 40);
                 });
             }
-            return envoyer.apply(this, arguments);
+            try {
+                return envoyer.apply(this, arguments);
+            } catch (e) {
+                delete enCours[id];
+                throw e;
+            }
         };
 
         /* delai de chaque touche */
@@ -138,7 +160,10 @@
                 return;
             }
             var appui = e.timeStamp, champ = idDe(document.activeElement), ecran = ecranOuvert(),
-                    touche = e.key === ' ' ? 'Espace' : String(e.key || '');
+                    /* champ mot de passe : aucun caractere garde, meme sur le poste */
+                    ae = document.activeElement,
+                    touche = ae && String(ae.type || '').toLowerCase() === 'password' ? (String(e.key || '').length === 1 ? '*' : String(e.key || ''))
+                            : e.key === ' ' ? 'Espace' : String(e.key || '');
             requestAnimationFrame(function () {
                 setTimeout(function () {
                     var d = Math.round(performance.now() - appui);
@@ -182,7 +207,7 @@
                     }).map(function (a) {
                         return {m: a.m, u: a.u, ms: a.ms, statut: a.statut};
                     }),
-                    appelsEnCours: Object.keys(enCours).map(function (k) {
+                    appelsEnCours: Object.keys(enCours).slice(-20).map(function (k) {
                         return {m: enCours[k].m, u: enCours[k].u, depuisMs: Math.round(t - enCours[k].debut)};
                     }),
                     noeudsDom: document.getElementsByTagName('*').length
@@ -272,6 +297,7 @@
                     try {
                         if (JSON.parse(x.responseText).actif === false) {
                             actif = false;
+                            window.PrestigeSondeGels.actif = false;
                             if (pastille.parentNode) {
                                 pastille.parentNode.removeChild(pastille);
                             }

@@ -168,4 +168,46 @@ class SondeGelsJournalTest {
         assertTrue(Files.exists(SondeGelsJournal.fichier(d, j.minusDays(30))));
         assertTrue(Files.exists(d.resolve("server.log")));
     }
+
+    /* Retour de Codex du 10/12 : un segment libre de chemin pouvait porter un texte saisi */
+    @Test
+    void cheminRameneARessourceEtActionSansSegmentLibre() {
+        java.util.function.Function<String, String> c = u -> SondeGelsJournal.chemin(new JSONObject().put("u", u));
+        assertEquals("api/v1/client/recherche", c.apply("/prestige/api/v1/client/recherche/DUPONT"));
+        assertEquals("api/v1/vente/add", c.apply("../api/v1/vente/add/vno"));
+        assertEquals("api/v1/vente/:x", c.apply("../api/v1/vente/KOUASSI"));
+        assertEquals("api/v1/produit/:x", c.apply("http://h:8080/prestige/api/v1/produit/1234567?nom=X"));
+        assertEquals("api/v1/x/y", c.apply("//autre.hote/api/v1/x/y/z"));
+        assertEquals("general/:x", c.apply("../general/Marie.jsp"));
+        assertFalse(c.apply("/api/v1/paracetamol-Dupont/x").contains("Dupont"));
+    }
+
+    @Test
+    void apresLeMarqueurDePlafondPlusRienMemeUnePetiteLigne(@TempDir Path d) throws Exception {
+        LocalDate j = LocalDate.of(2026, 12, 10);
+        assertTrue(SondeGelsJournal.ecrire(d, j, "a".repeat(500), 1000));
+        assertFalse(SondeGelsJournal.ecrire(d, j, "b".repeat(600), 1000));
+        assertFalse(SondeGelsJournal.ecrire(d, j, "c", 1000), "petite ligne apres le marqueur refusee");
+        assertFalse(SondeGelsJournal.ecrire(d, j, "d".repeat(600), 1000));
+        List<String> l = Files.readAllLines(SondeGelsJournal.fichier(d, j), StandardCharsets.UTF_8);
+        assertEquals(2, l.size(), l.toString());
+    }
+
+    @Test
+    void purgeNonInterrompueParUnNomADateImpossible(@TempDir Path d) throws Exception {
+        LocalDate j = LocalDate.of(2026, 12, 10);
+        Files.write(d.resolve("sonde-gels-2026-00-31.log"), new byte[] { 1 });
+        Files.write(d.resolve("sonde-gels-2026-01-01.log"), new byte[] { 1 });
+        Files.write(d.resolve("sonde-gels-2026-01-02.log"), new byte[] { 1 });
+        assertEquals(2, SondeGelsJournal.purger(d, j));
+        assertTrue(Files.exists(d.resolve("sonde-gels-2026-00-31.log")));
+    }
+
+    @Test
+    void adresseDuPosteGardeeEnFormeIpSeulement() {
+        assertEquals("192.168.1.24", SondeGelsJournal.adresse("192.168.1.24"));
+        assertEquals("0:0:0:0:0:0:0:1", SondeGelsJournal.adresse("0:0:0:0:0:0:0:1"));
+        assertEquals("", SondeGelsJournal.adresse("DUPONT"));
+        assertEquals("", SondeGelsJournal.adresse(null));
+    }
 }

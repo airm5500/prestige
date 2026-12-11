@@ -256,12 +256,18 @@ function nettoyer() {
     JSON.stringify(derniere.parEcran));
   const somme = lt.reduce((s, l) => s + l.touches.total, 0);
   ok('B. rapprochement : somme des lignes du test = touches comptees par la caisse', somme === cumulApres.total && cumulApres.total === cumulCaisse.total, somme + ' / ' + cumulApres.total);
-  ok('B. poste, utilisateur et navigateur donnes par le serveur', derniere.utilisateur === ENV_E2E.LOGIN && derniere.poste && /Firefox|Chrome|Edge/.test(derniere.navigateur), derniere.poste + ' ' + derniere.navigateur);
+  ok('B. poste, utilisateur et navigateur donnes par le serveur', derniere.utilisateur === ENV_E2E.LOGIN && derniere.poste && /[0-9]/.test(derniere.adresse || '') && /Firefox|Chrome|Edge/.test(derniere.navigateur), derniere.poste + ' ' + derniere.navigateur);
   /* rien de saisi au serveur */
   corps.push(...(await page.evaluate(() => __corpsSonde)));
   const tout = corps.join('\n') + '\n' + lignes().slice(LIGNES_AVANT).join('\n');
   ok('B. rien de saisi : mot temoin absent des envois et du fichier', tout.indexOf(TEMOIN) < 0 && tout.indexOf(PRODUIT) < 0 && !/[^0-9]9750[^0-9]/.test(tout), '');
   ok('B. rien de saisi : aucun champ « touche » envoye', !/"touche"/.test(tout) && corps.length > nCorps, corps.length + ' / ' + nCorps + ' ' + appelsSonde.join(',') + ' ' + (tout.match(/.{0,60}"touche".{0,60}/) || [''])[0]);
+  /* champ mot de passe : aucun caractere garde, meme sur le poste */
+  await page.evaluate(() => { const i = document.createElement('input'); i.type = 'password'; i.id = 'mdpEssai'; i.style.cssText = 'position:fixed;top:0;left:0'; document.body.appendChild(i); });
+  await page.click('#mdpEssai'); await page.keyboard.type('BHMNTV', { delay: 60 }); await page.waitForTimeout(400);
+  await page.evaluate(() => document.getElementById('mdpEssai').remove());
+  const localMdp = await page.evaluate(() => { PrestigeSondeGels.envoyer(); return localStorage.getItem('prestige.sondeGels.touches') || ''; });
+  ok('B. mot de passe : touches comptees mais aucun caractere garde sur le poste', !/"touche":"[BHMNTV]"/.test(localMdp) && (localMdp.match(/"touche":"\*"/g) || []).length === 6, '');
   /* la touche reste sur le poste */
   const local = await page.evaluate(() => JSON.parse(localStorage.getItem('prestige.sondeGels.touches') || '[]'));
   ok('B. poste : les touches gardees localement, avec la touche (mot temoin)', local.map((x) => x.touche).join('').indexOf(TEMOIN) >= 0, local.length + ' touche(s)');
@@ -280,7 +286,7 @@ function nettoyer() {
   await page.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
   await page.waitForTimeout(2500);
   const ltF = lignesDuTest(), lf = ltF[ltF.length - 1] || {};
-  ok('B. fermeture : resume envoye par sendBeacon et ecrit (3 touches, numero 2)', ltF.length === avantFermeture + 1 && lf.sequence === 2 && lf.touches && lf.touches.total === 3,
+  ok('B. fermeture : resume envoye par sendBeacon et ecrit (3 touches, numero 3)', ltF.length === avantFermeture + 1 && lf.sequence === 3 && lf.touches && lf.touches.total === 3,
     JSON.stringify(lf.touches) + ' seq ' + lf.sequence);
   await ouvrirVente();
 

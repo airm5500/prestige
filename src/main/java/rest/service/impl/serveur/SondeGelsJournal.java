@@ -40,7 +40,6 @@ public final class SondeGelsJournal {
     private static final Pattern CHAMP = Pattern.compile(
             "[A-Za-z][A-Za-z0-9_]{0,60}(-[A-Za-z0-9_]{1,30}){0,4}-(inputEl|btnEl|bodyEl|triggerWrap|el|body|\\d{3,6}(-[A-Za-z]{1,20})?)");
     private static final Pattern HEURE = Pattern.compile("\\d{2}:\\d{2}:\\d{2}");
-    private static final Pattern CHEMIN = Pattern.compile("[A-Za-z0-9_./:\\-]{1,200}");
     private static final Pattern METHODE = Pattern.compile("GET|POST|PUT|DELETE|PATCH|HEAD");
     private static final Pattern NOM_FICHIER = Pattern.compile("sonde-gels-(\\d{4}-\\d{2}-\\d{2})\\.log");
     private static final String[] TRANCHES = { "total", "moins100", "de100a300", "de300a1000", "plus1000", "pireMs" };
@@ -85,13 +84,43 @@ public final class SondeGelsJournal {
      */
     static String chemin(Object o) {
         String s = o instanceof JSONObject ? ((JSONObject) o).optString("u", "") : "";
-        s = s.replaceFirst("^https?://[^/]+", "");
+        s = s.replaceFirst("^(https?:)?//[^/]*", "");
         int q = s.indexOf('?');
         s = q >= 0 ? s.substring(0, q) : s;
         q = s.indexOf('#');
         s = q >= 0 ? s.substring(0, q) : s;
-        s = s.replaceAll("[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}", ":id").replaceAll("\\d{3,}", ":n");
-        return CHEMIN.matcher(s).matches() ? s : "";
+        /*
+         * Retour de Codex du 10/12 : un segment libre (recherche/DUPONT) pouvait porter un texte saisi. On ne garde que
+         * le point d'entree (api/v1 ou le premier dossier) suivi de deux segments au plus (ressource, action), chacun
+         * en minuscules et tirets (forme des chemins de Prestige), sinon remplace par ":x".
+         */
+        String[] p = s.split("/");
+        java.util.List<String> garde = new java.util.ArrayList<>();
+        int debut = -1;
+        for (int i = 0; i < p.length; i++) {
+            if ("api".equals(p[i]) && i + 1 < p.length && p[i + 1].matches("v\\d{1,2}")) {
+                debut = i;
+                break;
+            }
+        }
+        int max;
+        if (debut >= 0) {
+            garde.add("api");
+            garde.add(p[debut + 1]);
+            debut += 2;
+            max = 2;
+        } else {
+            debut = 0;
+            while (debut < p.length && (p[debut].isEmpty() || "..".equals(p[debut]) || ".".equals(p[debut])
+                    || "prestige".equals(p[debut]))) {
+                debut++;
+            }
+            max = 2;
+        }
+        for (int i = debut, n = 0; i < p.length && n < max; i++, n++) {
+            garde.add(p[i].matches("[a-z][a-z0-9_-]{0,40}") ? p[i] : ":x");
+        }
+        return String.join("/", garde);
     }
 
     private static JSONArray appels(Object liste, boolean enCours) {
@@ -186,6 +215,12 @@ public final class SondeGelsJournal {
         return r;
     }
 
+    /** Adresse de la caisse (plusieurs caisses peuvent partager un meme serveur Payara) : forme IP seulement. */
+    public static String adresse(String a) {
+        return a != null && a.length() <= 45 && a.matches("[0-9.]{7,15}|[0-9A-Fa-f:.%]{2,45}") && a.matches(".*[0-9].*")
+                ? a : "";
+    }
+
     public static Path dossier() {
         String racine = System.getProperty("com.sun.aas.instanceRoot");
         return racine == null ? Paths.get("logs") : Paths.get(racine, "logs");
@@ -209,9 +244,13 @@ public final class SondeGelsJournal {
             Path f = fichier(dossier, jour);
             long taille = Files.exists(f) ? Files.size(f) : 0;
             byte[] o = (ligne + "\n").getBytes(StandardCharsets.UTF_8);
+            byte[] marque = ("{\"plafond\":" + plafond + "}\n").getBytes(StandardCharsets.UTF_8);
+            /* marqueur deja pose : plus rien ce jour-la, meme une petite ligne (retour de Codex du 10/12) */
+            if (finitPar(f, taille, marque)) {
+                return false;
+            }
             if (taille + o.length > plafond) {
-                byte[] marque = ("{\"plafond\":" + plafond + "}\n").getBytes(StandardCharsets.UTF_8);
-                if (!finitPar(f, taille, marque)) {
+                {
                     Files.write(f, marque, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 }
                 return false;
@@ -243,10 +282,15 @@ public final class SondeGelsJournal {
         }
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(dossier, "sonde-gels-*.log")) {
             for (Path p : ds) {
-                java.util.regex.Matcher m = NOM_FICHIER.matcher(p.getFileName().toString());
-                if (m.matches() && LocalDate.parse(m.group(1)).isBefore(aujourdhui.minusDays(JOURS_GARDES))) {
-                    Files.deleteIfExists(p);
-                    n++;
+                /* un nom a date impossible ou un fichier verrouille n'arrete pas la purge des autres */
+                try {
+                    java.util.regex.Matcher m = NOM_FICHIER.matcher(p.getFileName().toString());
+                    if (m.matches() && LocalDate.parse(m.group(1)).isBefore(aujourdhui.minusDays(JOURS_GARDES))) {
+                        Files.deleteIfExists(p);
+                        n++;
+                    }
+                } catch (IOException | RuntimeException e) {
+                    /* fichier suivant */
                 }
             }
         } catch (IOException | RuntimeException e) {

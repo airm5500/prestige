@@ -94,6 +94,8 @@ public class SondeGelsRessource {
                     dernierePurge = jour;
                     SondeGelsJournal.purger(dossier, jour);
                 }
+                /* plusieurs caisses peuvent partager ce serveur : leur adresse les distingue */
+                ligne.put("adresse", SondeGelsJournal.adresse(servletRequest.getRemoteAddr()));
                 ecrit = SondeGelsJournal.ecrire(dossier, jour, ligne.toString());
             }
         } catch (Exception e) {
