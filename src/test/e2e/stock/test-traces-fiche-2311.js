@@ -43,10 +43,15 @@ const MODELE = q(`SELECT f.lg_FAMILLE_ID FROM t_famille f WHERE f.str_STATUT = '
   AND f.lg_ZONE_GEO_ID IS NOT NULL AND f.lg_CODE_TVA_ID IS NOT NULL AND f.lg_GROSSISTE_ID IS NOT NULL
   AND EXISTS (SELECT 1 FROM t_famille_stock s WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1')
   AND EXISTS (SELECT 1 FROM t_famille_grossiste g WHERE g.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID AND g.str_STATUT = 'enable')
-  ORDER BY f.dt_UPDATED DESC LIMIT 1`);
+  /* cas nominal : prix TIPS, code acte, code remise et taux renseignes (une fiche ou ils sont vides voit le formulaire
+     leur ecrire une valeur par defaut, defaut ancien traite a part) ; tri sur la cle, stable : le modele ne depend plus
+     du test passe juste avant (tri par date de mise a jour auparavant) */
+  AND f.int_PRICE_TIPS > 0 AND IFNULL(f.str_CODE_REMISE, '') <> '' AND IFNULL(f.str_CODE_TAUX_REMBOURSEMENT, '') <> ''
+  AND EXISTS (SELECT 1 FROM t_code_acte a WHERE a.lg_CODE_ACTE_ID = f.lg_CODE_ACTE_ID)
+  ORDER BY f.lg_FAMILLE_ID LIMIT 1`);
 const PRIX = Number(q(`SELECT int_PRICE FROM t_famille WHERE lg_FAMILLE_ID = '${MODELE}'`));
 const SEUIL = Number(q(`SELECT IFNULL(int_SEUIL_MIN, 0) FROM t_famille WHERE lg_FAMILLE_ID = '${MODELE}'`));
-const PRIX_TIPS = Number(q(`SELECT int_PRICE_TIPS FROM t_famille WHERE lg_FAMILLE_ID = '${MODELE}'`));
+const PRIX_TIPS = Number(q(`SELECT IFNULL(int_PRICE_TIPS, 0) FROM t_famille WHERE lg_FAMILLE_ID = '${MODELE}'`));
 
 function cipLibre(prefixe, n) {
   for (let i = 0; i < 200; i++) {
@@ -128,9 +133,34 @@ async function rechercher(p, texte) {
   await p.waitForTimeout(500);
 }
 const fenetre = (p, titre) => p.waitForFunction((t) => Ext.ComponentQuery.query('window').some((w) => w.isVisible() && new RegExp(t).test(w.title || '')), titre, { timeout: 60000 });
+/* position du champ stable (le bandeau des fiches inactives change de hauteur et deplace les champs sous lui) */
+async function champStable(p, c) {
+  let avant = null;
+  for (let i = 0; i < 40; i++) {
+    const r = await c.boundingBox();
+    const k = r && [r.x, r.y, r.width, r.height].map(Math.round).join(',');
+    if (k && k === avant) { return; }
+    avant = k; await p.waitForTimeout(150);
+  }
+}
+const valeurChamp = (p, nom) => p.evaluate((n) => { const c = window.winModifArticleOuverte && window.winModifArticleOuverte.down('[name=' + n + ']'); return c ? String(c.getValue() || '') : null; }, nom);
 async function saisirChamp(p, nom, valeur) {
   const c = p.locator(`.x-window input[name="${nom}"]`).filter({ visible: true }).first();
-  await c.click({ clickCount: 3 }); await p.keyboard.press('Control+A'); await p.keyboard.press('Backspace');
+  /* la fenetre se met en page apres son ouverture (bandeau, sections) : un clic peut tomber sur le champ voisin ;
+     et ExtJS reprend parfois le curseur par une tache differee (focusInput -> select(), en aller-retour entre deux
+     champs). On ne tape qu'une fois le curseur reste 400 ms dans le bon champ, sinon la valeur part dans un autre
+     champ (ex. le seuil ecrit dans « Prix de référence ») ; chaque valeur est ensuite relue dans son champ. */
+  const dansLeChamp = () => p.evaluate((n) => !!document.activeElement && document.activeElement.name === n, nom);
+  let place = false;
+  for (let i = 0; i < 10 && !place; i++) {
+    await champStable(p, c);
+    await c.click({ clickCount: 3 });
+    place = true;
+    for (let k = 0; k < 8 && place; k++) { await p.waitForTimeout(50); place = await dansLeChamp(); }
+    if (!place) { await p.waitForTimeout(300); }
+  }
+  if (!place) { throw new Error('curseur instable, absent du champ ' + nom); }
+  await p.keyboard.press('Control+A'); await p.keyboard.press('Backspace');
   if (valeur) { await p.keyboard.type(valeur); }
   await p.keyboard.press('Tab');
 }
@@ -173,7 +203,7 @@ async function enregistrerModification(p) {
   const b = await ENV_E2E.lancer(chromium);
   const err = [];
   try {
-    ok('Jeu d\'essai : deux utilisateurs, une fiche modèle complète', USER && AUTRE && NOM_E2E && NOM_AUTRE && NOM_E2E !== NOM_AUTRE && MODELE && PRIX > 0, [NOM_E2E, NOM_AUTRE, MODELE, PRIX].join(' / '));
+    ok('Jeu d\'essai : deux utilisateurs, une fiche modèle complète', USER && AUTRE && NOM_E2E && NOM_AUTRE && NOM_E2E !== NOM_AUTRE && MODELE && PRIX > 0 && PRIX_TIPS > 0, [NOM_E2E, NOM_AUTRE, MODELE, PRIX, PRIX_TIPS].join(' / '));
     installer();
     ok('Jeu d\'essai : 3 fiches (supprimée, désactivée, active), 3 lignes de journal', q(`SELECT CONCAT(GROUP_CONCAT(str_STATUT ORDER BY lg_FAMILLE_ID), '/', (SELECT COUNT(*) FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '${M}-%')) FROM t_famille WHERE lg_FAMILLE_ID LIKE '${M}-%'`) === 'delete,disable,enable,enable/3');
 
@@ -205,10 +235,16 @@ async function enregistrerModification(p) {
       });
     });
     ok('1. Ergonomie : boutons « Réactiver » dans la fenêtre, sans chevaucher le texte', geo.length === 2 && geo.every((x) => x.dedans && !x.chevauche && x.haut > 15), JSON.stringify(geo));
+    const fabricantAvant = await valeurChamp(p, 'code_EAN_FABRIQUANT');
     await saisirChamp(p, 'int_CIP', CIP_LIBRE);
+    /* la ligne du CIP part, celle de l'EAN reste : attendre ce bandeau d'une ligne avant de cliquer le champ suivant */
+    const uneLigne = await attendreBandeau(p, 1);
     await saisirChamp(p, 'int_EAN13', EAN_LIBRE);
     const masque = await attendreBandeau(p, 0);
-    ok('1. CIP et EAN sans fiche inactive : bandeau masqué', masque, JSON.stringify(await bandeau(p)));
+    const saisis = [await valeurChamp(p, 'int_CIP'), await valeurChamp(p, 'int_EAN13'), await valeurChamp(p, 'code_EAN_FABRIQUANT')];
+    ok('1. CIP libre saisi : seule la ligne de l\'EAN reste au bandeau', uneLigne, JSON.stringify(await bandeau(p)));
+    ok('1. CIP et EAN sans fiche inactive : bandeau masqué, valeurs dans leurs champs (EAN fabricant inchangé)', masque
+      && saisis[0] === CIP_LIBRE && saisis[1] === EAN_LIBRE && saisis[2] === fabricantAvant, JSON.stringify([await bandeau(p), saisis, fabricantAvant]));
     await saisirChamp(p, 'int_EAN13', '');
     await saisirChamp(p, 'int_CIP', CIP_A);
     await attendreBandeau(p, 1);
@@ -245,9 +281,13 @@ async function enregistrerModification(p) {
     /* ---------- 2. modification : une trace par enregistrement qui change quelque chose ---------- */
     await ouvrirModification(p);
     const nouveauPrix = PRIX + 250;
+    const referenceAvant = await valeurChamp(p, 'cmu_price');
     await saisirChamp(p, 'str_DESCRIPTION', NOM.C + ' MODIF');
     await saisirChamp(p, 'int_PRICE', String(nouveauPrix));
     await saisirChamp(p, 'int_STOCK_REAPROVISONEMENT', String(SEUIL + 1));
+    const formulaire = [await valeurChamp(p, 'str_DESCRIPTION'), await valeurChamp(p, 'int_PRICE'), await valeurChamp(p, 'int_STOCK_REAPROVISONEMENT'), await valeurChamp(p, 'cmu_price')];
+    ok('2. Saisie : chaque valeur dans son champ (prix de référence inchangé)', formulaire[0] === NOM.C + ' MODIF' && formulaire[1] === String(nouveauPrix)
+      && formulaire[2] === String(SEUIL + 1) && formulaire[3] === referenceAvant, JSON.stringify([formulaire, referenceAvant]));
     await enregistrerModification(p);
     const m1 = modifications();
     const detail = m1.length ? m1[0][1].split('¶') : [];
@@ -259,7 +299,7 @@ async function enregistrerModification(p) {
     attendus.push('Seuil de réapprovisionnement : avant ' + fmt(SEUIL) + ' → après ' + fmt(SEUIL + 1));
     ok('2. Une seule ligne de journal pour l\'enregistrement, au nom du compte e2e', m1.length === 1 && m1[0][0] === USER, JSON.stringify(m1));
     ok('2. Détail : libellé, désignation, prix de vente et seuil, avant → après', attendus.every((a) => detail.includes(a)), JSON.stringify(detail));
-    ok('2. Détail : aucun autre champ (le formulaire ne réécrit pas la fiche en silence)', detail.length === attendus.length, JSON.stringify(detail.filter((d) => !attendus.includes(d))));
+    ok('2. Détail : aucun autre champ (le formulaire ne réécrit pas la fiche en silence)', detail.length === attendus.length && detail.every((d) => attendus.includes(d)), JSON.stringify(detail.filter((d) => !attendus.includes(d))));
     ok('2. Description lisible : CIP, nouveau nom, auteur, champs', m1.length === 1 && m1[0][2] === 'Modification de la fiche ' + CIP_C + ' ' + NOM.C + ' MODIF par ' + NOM_E2E + ' : libellé, désignation, prix de vente' + (PRIX_TIPS !== PRIX + 250 ? ', prix tips' : '') + ', seuil de réapprovisionnement', m1.length && m1[0][2]);
     ok('2. Base : nom, prix et seuil enregistrés', q(`SELECT CONCAT(str_NAME, '|', int_PRICE, '|', int_SEUIL_MIN) FROM t_famille WHERE lg_FAMILLE_ID = '${ID.C}'`) === NOM.C + ' MODIF|' + nouveauPrix + '|' + (SEUIL + 1));
     await ouvrirModification(p);

@@ -1,5 +1,5 @@
-/* SAISIE DES PERIMES — ONGLET ANALYSE (besoins du 11/10, point 2). Jeu d'essai en septembre 2026 (mois de ventes du
- * banc) : 4 saisies sur 3 produits de 2 emplacements, retirees a la fin.
+/* SAISIE DES PERIMES — ONGLET ANALYSE (besoins du 11/10, point 2). Jeu d'essai sur 4 jours consecutifs de 2026 sans
+ * perimes reels, avec des ventes : 4 saisies sur 3 produits de 2 emplacements, retirees a la fin.
  *  - le menu ouvre Liste / Analyse ; la liste existante est inchangee (elle montre les saisies) ;
  *  - tuiles : valeur perimee, CA, ratio perimes / CA (= valeur / CA calcules en SQL) ; emplacements les plus touches
  *    (part), produits qui se periment le plus (fois, quantite), evolution par mois ;
@@ -20,16 +20,25 @@ const Z = q(`SELECT f.lg_ZONE_GEO_ID FROM t_famille f WHERE f.str_STATUT = 'enab
 const P = q(`(SELECT lg_FAMILLE_ID, int_PRICE, lg_ZONE_GEO_ID FROM t_famille WHERE lg_ZONE_GEO_ID = '${Z[0]}' AND str_STATUT = 'enable' AND int_PRICE > 0 ORDER BY lg_FAMILLE_ID LIMIT 2)
   UNION ALL (SELECT lg_FAMILLE_ID, int_PRICE, lg_ZONE_GEO_ID FROM t_famille WHERE lg_ZONE_GEO_ID = '${Z[1]}' AND str_STATUT = 'enable' AND int_PRICE > 0 ORDER BY lg_FAMILLE_ID LIMIT 1)`)
   .split(/\r?\n/).map((l) => l.split('\t'));
-/* validateur du 06/12 : sur la copie d'une officine reelle, septembre 2026 peut deja porter des perimes ; le test prend alors
-   un autre mois de 2026 avec des ventes et sans saisie de perimes (Annee N-1 doit rester hors de ce mois) */
-const MOIS = q(`SELECT DATE_FORMAT(dt_CREATED, '%Y-%m') AS m FROM t_preenregistrement WHERE dt_CREATED >= '2026-01-01' AND dt_CREATED < '2027-01-01'
-  AND int_PRICE > 0 AND b_IS_CANCEL = 0 AND str_STATUT = 'is_Closed' GROUP BY m HAVING m NOT IN (SELECT DISTINCT DATE_FORMAT(dt_CREATED, '%Y-%m') FROM t_warehouse
-  WHERE str_STATUT = 'delete' AND dt_CREATED IS NOT NULL AND lg_WAREHOUSE_ID NOT LIKE 'E2E-PER-%') ORDER BY m = '2026-09' DESC, m DESC LIMIT 1`) || '2026-09';
-const AN = Number(MOIS.slice(0, 4)), MI = Number(MOIS.slice(5, 7)) - 1;
-const JF = new Date(AN, MI + 1, 0).getDate();
-const DEB = MOIS + '-01', FIN = MOIS + '-' + JF, SUIV = new Date(Date.UTC(AN, MI + 1, 1)).toISOString().slice(0, 10);
+/* validateur du 06/12 : sur la copie d'une officine reelle, septembre 2026 peut deja porter des perimes. Relance du 11/12 :
+   sur capitale, TOUS les mois de 2026 en portent ; le test prend donc une FENETRE de 4 jours consecutifs d'un meme mois
+   de 2026, deja passes, sans aucune saisie de perimes reelle et avec des ventes (de preference une vente chaque jour,
+   septembre d'abord, puis la plus recente). Les 4 saisies du test sont posees sur ces 4 jours, et toute la verification
+   (liste, API, CA recalcule en SQL, evolution par mois) est bornee a cette fenetre : aucune saisie reelle ne s'y melange. */
+const FEN = q(`WITH RECURSIVE j(d) AS (SELECT DATE('2026-01-01') UNION ALL SELECT d + INTERVAL 1 DAY FROM j WHERE d < '2026-12-28')
+  SELECT DATE_FORMAT(d, '%Y-%m-%d'), (SELECT COUNT(DISTINCT DATE(p.dt_CREATED)) FROM t_preenregistrement p WHERE p.dt_CREATED >= j.d AND p.dt_CREATED < j.d + INTERVAL 4 DAY
+      AND p.int_PRICE > 0 AND p.b_IS_CANCEL = 0 AND p.str_STATUT = 'is_Closed') AS jv
+  FROM j WHERE MONTH(d) = MONTH(d + INTERVAL 3 DAY) AND d + INTERVAL 3 DAY < CURDATE()
+    AND NOT EXISTS (SELECT 1 FROM t_warehouse w WHERE w.str_STATUT = 'delete' AND w.dt_CREATED >= j.d AND w.dt_CREATED < j.d + INTERVAL 4 DAY
+      AND w.lg_WAREHOUSE_ID NOT LIKE 'E2E-PER-%')
+  HAVING jv > 0 ORDER BY jv = 4 DESC, MONTH(d) = 9 DESC, d DESC LIMIT 1`).split('\t')[0] || '2026-09-01';
+const MOIS = FEN.slice(0, 7);
+const AN = Number(MOIS.slice(0, 4)), MI = Number(MOIS.slice(5, 7)) - 1, J0 = Number(FEN.slice(8, 10));
+const jour = (k) => MOIS + '-' + String(J0 + k).padStart(2, '0');
+const DEB = jour(0), FIN = jour(3), SUIV = new Date(Date.UTC(AN, MI, J0 + 4)).toISOString().slice(0, 10);
 const LIB = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][MI] + ' ' + AN;
-const SAISIES = [[P[0], 3, MOIS + '-01'], [P[0], 2, MOIS + '-04'], [P[1], 1, MOIS + '-02'], [P[2], 4, MOIS + '-03']];
+/* 4 dates differentes, dans le desordre comme avant (jour 1, 4, 2, 3 de la fenetre) */
+const SAISIES = [[P[0], 3, jour(0)], [P[0], 2, jour(3)], [P[1], 1, jour(1)], [P[2], 4, jour(2)]];
 const CA = Number(q(`SELECT SUM(int_PRICE) FROM t_preenregistrement WHERE dt_CREATED >= '${DEB}' AND dt_CREATED < '${SUIV}'
   AND int_PRICE > 0 AND b_IS_CANCEL = 0 AND str_STATUT = 'is_Closed'`));
 const VALEUR = SAISIES.reduce((s, x) => s + x[1] * Number(x[0][1]), 0);
@@ -40,7 +49,7 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
   const p = await (await b.newContext({ viewport: { width: 1500, height: 950 } })).newPage();
   const err = []; p.on('pageerror', (e) => err.push(String(e.message)));
   try {
-    ok('Précondition : ' + LIB + ' sans autre saisie de périmés, avec des ventes', q(`SELECT COUNT(*) FROM t_warehouse WHERE str_STATUT = 'delete' AND dt_CREATED >= '${DEB}' AND dt_CREATED < '${SUIV}' AND lg_WAREHOUSE_ID NOT LIKE 'E2E-PER-%'`) === '0' && CA > 0, LIB + ' / ' + CA);
+    ok('Précondition : ' + DEB + ' au ' + FIN + ' sans autre saisie de périmés, avec des ventes', q(`SELECT COUNT(*) FROM t_warehouse WHERE str_STATUT = 'delete' AND dt_CREATED >= '${DEB}' AND dt_CREATED < '${SUIV}' AND lg_WAREHOUSE_ID NOT LIKE 'E2E-PER-%'`) === '0' && CA > 0, DEB + '..' + FIN + ' / ' + CA);
     nettoyer();
     q(SAISIES.map((s, i) => `INSERT INTO t_warehouse (lg_WAREHOUSE_ID, lg_USER_ID, lg_FAMILLE_ID, int_NUM_LOT, int_NUMBER, dt_CREATED, dt_UPDATED, dt_PEREMPTION, str_STATUT, stock_initial, stock_final)
       VALUES ('E2E-PER-${i}', '${USER}', '${s[0][0]}', 'LOT${i}', ${s[1]}, '${s[2]} 10:00:00', '${s[2]} 10:00:00', '${s[2]}', 'delete', 10, ${10 - s[1]});`).join(''));
@@ -54,11 +63,11 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
     await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('saisieperime', 'Saisie des périmés', ''));
     await p.waitForFunction(() => Ext.ComponentQuery.query('saisieperimeonglets saisieperime').length > 0, null, { timeout: 30000 });
     ok('Le menu ouvre Liste / Analyse, la liste existante dedans', await p.evaluate(() => !!Ext.ComponentQuery.query('saisieperimeonglets #sp-analyse')[0]));
-    /* liste : periode de septembre, les 4 saisies */
-    await p.evaluate(([an, mi, jf, deb, fin]) => { Ext.getCmp('dt_start').setValue(new Date(an, mi, 1)); Ext.getCmp('dt_end').setValue(new Date(an, mi, jf));
-      const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); s.getProxy().extraParams = { dtStart: deb, dtEnd: fin }; s.loadPage(1); }, [AN, MI, JF, DEB, FIN]);
+    /* liste : la fenetre de 4 jours, les 4 saisies */
+    await p.evaluate(([an, mi, j0, deb, fin]) => { Ext.getCmp('dt_start').setValue(new Date(an, mi, j0)); Ext.getCmp('dt_end').setValue(new Date(an, mi, j0 + 3));
+      const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); s.getProxy().extraParams = { dtStart: deb, dtEnd: fin }; s.loadPage(1); }, [AN, MI, J0, DEB, FIN]);
     await p.waitForFunction(() => { const s = Ext.ComponentQuery.query('saisieperime')[0].getStore(); return !s.isLoading() && s.getTotalCount() >= 4; }, null, { timeout: 15000 }).catch(() => {});
-    ok('Liste inchangée : les 4 saisies de ' + LIB, await p.evaluate(() => Ext.ComponentQuery.query('saisieperime')[0].getStore().getTotalCount()) === 4);
+    ok('Liste inchangée : les 4 saisies du ' + DEB + ' au ' + FIN, await p.evaluate(() => Ext.ComponentQuery.query('saisieperime')[0].getStore().getTotalCount()) === 4);
 
     const api = await p.evaluate(async ([deb, fin]) => (await fetch('../api/v1/gestionperime/analyse?dtStart=' + deb + '&dtEnd=' + fin)).json(), [DEB, FIN]);
     ok('Analyse : valeur périmée = quantités × prix de vente', api.success && api.total.valeur === VALEUR, api.total && api.total.valeur + ' / ' + VALEUR);
@@ -71,12 +80,12 @@ const nettoyer = () => q("DELETE FROM t_warehouse WHERE lg_WAREHOUSE_ID LIKE 'E2
       && Math.abs(api.zones[0].part + api.zones[1].part - 100) < 0.1 && api.zones.some((z) => z.valeur === z0));
     const prod0 = api.produits.find((x) => x.fois === 2);
     ok('Produit périmé 2 fois : 5 unités', prod0 && prod0.quantite === 5, JSON.stringify(prod0));
-    ok('Par mois : ' + LIB + ', valeur et CA', api.mois.some((m) => m.mois === MOIS && m.valeur === VALEUR && m.ca === CA));
+    ok('Par mois : ' + LIB + ' seul, valeur et CA de la fenêtre', api.mois.length === 1 && api.mois[0].mois === MOIS && api.mois[0].valeur === VALEUR && api.mois[0].ca === CA, JSON.stringify(api.mois));
     const inv = await p.evaluate(async ([deb, fin]) => (await fetch('../api/v1/gestionperime/analyse?dtStart=' + fin + '&dtEnd=' + deb)).json(), [DEB, FIN]);
     ok('Période à l\'envers : refus clair', !inv.success && /précéder/.test(inv.msg), inv.msg);
 
-    await p.evaluate(([an, mi, jf]) => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; o.analyse.down('#spDebut').setValue(new Date(an, mi, 1));
-      o.analyse.down('#spFin').setValue(new Date(an, mi, jf)); o.afficher('analyse'); }, [AN, MI, JF]);
+    await p.evaluate(([an, mi, j0]) => { const o = Ext.ComponentQuery.query('saisieperimeonglets')[0]; o.analyse.down('#spDebut').setValue(new Date(an, mi, j0));
+      o.analyse.down('#spFin').setValue(new Date(an, mi, j0 + 3)); o.afficher('analyse'); }, [AN, MI, J0]);
     await p.waitForFunction(() => !!Ext.ComponentQuery.query('saisieperimeonglets')[0].donnees, null, { timeout: 30000 });
     const html = await p.evaluate(() => Ext.ComponentQuery.query('saisieperimeonglets #spContenu')[0].getEl().dom.innerText);
     ok('Écran Analyse : tuiles valeur périmée, CA, ratio', /Valeur périmée/i.test(html) && /Taux de péremption \(périmés \/ CA\)/i.test(html), html.slice(0, 200));

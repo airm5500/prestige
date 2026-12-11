@@ -16,6 +16,12 @@ const BASE = ENV_E2E.BASE;
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const SORTIE = process.env.SORTIE || ENV_E2E.TMP;
+/* plan du 11/12 (1) : 8e onglet « Tableau de bord du charge de commande », visible avec le droit P_CEC_TDB_COMMANDE ;
+   attendu selon la base, pour le compte du test (aucune colonne nominative lue) */
+const droitTdbCommande = () => q("SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID"
+  + " JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID JOIN t_privilege pv ON pv.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
+  + " WHERE u.str_LOGIN = '" + ENV_E2E.LOGIN + "' AND pv.str_NAME = 'P_CEC_TDB_COMMANDE'") !== '0';
+const TDB_COMMANDE = 'Tableau de bord du chargé de commande';
 const EMP = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE str_LOGIN = '" + ENV_E2E.LOGIN + "'");
 const ROLE = q("SELECT ru.lg_ROLE_ID FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID WHERE u.str_LOGIN = '" + ENV_E2E.LOGIN + "' LIMIT 1");
 const CMD = 'E2E-RR-CMD', RUP = 'e2e-rr-rupture';
@@ -72,7 +78,8 @@ function attendu(id) {
   try {
     await connexion();
     const o1 = await onglets();
-    ok('Onglet « Risque de rupture » présent, après « Ruptures de commande »', o1 === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord', o1);
+    const tdb1 = droitTdbCommande();
+    ok('Onglet « Risque de rupture » présent, après « Ruptures de commande »', o1 === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord' + (tdb1 ? '|' + TDB_COMMANDE : ''), o1);
     const id = await p.evaluate(() => Ext.ComponentQuery.query('commandesencours')[0].down('#cec-risque').getEl().dom.id);
     await p.click('#' + id);
     await charge();
@@ -173,7 +180,8 @@ function attendu(id) {
     await connexion();
     const o2 = await onglets();
     const refus = await p.evaluate(async () => (await fetch('/prestige/api/v1/risque-rupture')).json());
-    ok('Sans le droit : onglet absent et données refusées par le serveur', o2 === 'Commandes en cours|Ruptures de commande|Substitutions|Alertes|Suivi équivalence|Tableau de bord' && refus.success === false && refus.interdit === true, o2 + ' ' + JSON.stringify(refus));
+    const tdb2 = droitTdbCommande();
+    ok('Sans le droit : onglet absent et données refusées par le serveur', o2 === 'Commandes en cours|Ruptures de commande|Substitutions|Alertes|Suivi équivalence|Tableau de bord' + (tdb2 ? '|' + TDB_COMMANDE : '') && refus.success === false && refus.interdit === true, o2 + ' ' + JSON.stringify(refus));
     ok('Aucune erreur JavaScript', err.length === 0, JSON.stringify(err));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);

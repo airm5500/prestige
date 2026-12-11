@@ -5,7 +5,8 @@
  *  - ecran de traitement d'une commande : le bouton est dans la barre du bas, a gauche de « CREER BON DE LIVRAISON »,
  *    plus en haut ; absent si le grossiste n'a pas de lien PharmaML ;
  *  - Commandes en cours : bouton « VÉRIFIER L'IMPORT » retire ;
- *  - droits des onglets Substitutions, Alertes, Tableau de bord : avec les droits, 5 onglets ; sans les droits
+ *  - droits des onglets Substitutions, Alertes, Tableau de bord : avec les droits, tous les onglets (le 8e, tableau de
+ *    bord du charge de commande, selon le droit P_CEC_TDB_COMMANDE lu en base) ; sans les droits
  *    Alertes et Tableau de bord, ces onglets disparaissent (hub et ecran « Liste des ruptures »), le serveur refuse
  *    leurs donnees et la pastille Substitutions reste ; les droits sont remis a la fin ;
  *  - rien de tronque, aucune erreur JavaScript ; donnees du test retirees.
@@ -18,6 +19,12 @@ const BASE = ENV_E2E.BASE;
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const SORTIE = process.env.SORTIE || ENV_E2E.TMP;
+/* plan du 11/12 (1) : 8e onglet « Tableau de bord du charge de commande », visible avec le droit P_CEC_TDB_COMMANDE ;
+   attendu selon la base, pour le compte du test (aucune colonne nominative lue) */
+const droitTdbCommande = () => q("SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID"
+  + " JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID JOIN t_privilege pv ON pv.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
+  + " WHERE u.str_LOGIN = '" + ENV_E2E.LOGIN + "' AND pv.str_NAME = 'P_CEC_TDB_COMMANDE'") !== '0';
+const TDB_COMMANDE = 'Tableau de bord du chargé de commande';
 const G = '51217123531215794892';
 const SUGG = 'E2E-0910-SUGG', SUGG2 = 'E2E-0910-SUGG2', CMD = 'E2E-0910-CMD';
 const ROLE = q("SELECT ru.lg_ROLE_ID FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID WHERE u.str_LOGIN = '" + ENV_E2E.LOGIN + "' LIMIT 1");
@@ -109,9 +116,11 @@ const url = (u) => exec("UPDATE t_grossiste SET str_URL_PHARMAML = " + (u === nu
       q("SELECT str_STATUT FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '" + SUGG + "'") + ' / commandes ' + q("SELECT COUNT(*) FROM t_order WHERE lg_GROSSISTE_ID = '" + G + "' AND dt_CREATED >= NOW() - INTERVAL 5 MINUTE AND lg_ORDER_ID <> '" + CMD + "'"));
     await p.evaluate(() => { suggCheckedIds.length = 0; });
 
-    /* 2) Commandes en cours : bouton « VÉRIFIER L'IMPORT » retire ; 5 onglets avec les droits */
+    /* 2) Commandes en cours : bouton « VÉRIFIER L'IMPORT » retire ; tous les onglets avec les droits */
     let onglets = await ouvrirHub();
-    ok('Avec les droits : 7 onglets (dont Risque de rupture et Suivi équivalence)', onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord', onglets);
+    let tdb = droitTdbCommande();
+    ok('Avec les droits : ' + (tdb ? 8 : 7) + ' onglets (dont Risque de rupture et Suivi équivalence' + (tdb ? ', et le tableau de bord du chargé de commande, droit présent en base' : '') + ')',
+      onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Alertes|Suivi équivalence|Tableau de bord' + (tdb ? '|' + TDB_COMMANDE : ''), onglets);
     const barre = await p.evaluate(() => Ext.ComponentQuery.query('i_order_manager')[0].query('button').filter((x) => x.isVisible()).map((x) => x.getText()).join('|'));
     ok('Bouton « VÉRIFIER L\'IMPORT » retiré, les autres boutons restent', !/VÉRIFIER L'IMPORT|Verifier l'importation/i.test(barre) && /IMPORTER UNE COMMANDE/.test(barre) && /FUSIONNER DES COMMANDES/.test(barre) && /RÉPONSES PHARMAML/.test(barre), barre);
     const coupe = await p.evaluate(() => { const g = Ext.ComponentQuery.query('i_order_manager')[0], gr = g.getEl().dom.getBoundingClientRect();
@@ -157,7 +166,9 @@ const url = (u) => exec("UPDATE t_grossiste SET str_URL_PHARMAML = " + (u === nu
     p = await ctx.newPage();
     await connexion();
     onglets = await ouvrirHub();
-    ok('Sans les droits Alertes et Tableau de bord : ces onglets disparaissent', onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Suivi équivalence', onglets);
+    tdb = droitTdbCommande();
+    ok('Sans les droits Alertes et Tableau de bord : ces onglets disparaissent' + (tdb ? ', celui du chargé de commande reste (droit distinct)' : ''),
+      onglets === 'Commandes en cours|Ruptures de commande|Risque de rupture|Substitutions|Suivi équivalence' + (tdb ? '|' + TDB_COMMANDE : ''), onglets);
     const api = await p.evaluate(async () => {
       const j = async (u) => (await fetch(u)).json();
       return { alertes: await j('/prestige/api/v1/pharma/alertes'), tb: await j('/prestige/api/v1/pharma/tableau-bord'), subst: await j('/prestige/api/v1/pharma/substitutions') };

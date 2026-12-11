@@ -18,6 +18,12 @@ const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
+/* plan du 11/12 (1) : 8e onglet « Tableau de bord du charge de commande », visible avec le droit P_CEC_TDB_COMMANDE ;
+   attendu selon la base, pour le compte du test (aucune colonne nominative lue) */
+const droitTdbCommande = () => q("SELECT COUNT(*) FROM t_user u JOIN t_role_user ru ON ru.lg_USER_ID = u.lg_USER_ID"
+  + " JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID JOIN t_privilege pv ON pv.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID"
+  + " WHERE u.str_LOGIN = '" + ENV_E2E.LOGIN + "' AND pv.str_NAME = 'P_CEC_TDB_COMMANDE'") !== '0';
+const TDB_COMMANDE = 'Tableau de bord du chargé de commande';
 const CLE = "SELECT GROUP_CONCAT(DISTINCT fd.lg_DCI_ID ORDER BY fd.lg_DCI_ID SEPARATOR ',') FROM t_famille_dci fd"
   + " WHERE (fd.str_STATUT IS NULL OR fd.str_STATUT = '' OR fd.str_STATUT = 'enable') AND fd.lg_FAMILLE_ID = ";
 
@@ -70,9 +76,13 @@ function retirerDci() {
     const ongletsAa = await p.evaluate(() => Ext.ComponentQuery.query('analysearticle')[0].down('#ongletsAnalyse').items.getRange().map((t) => t.title));
     ok('Analyse article : matrice et paires seulement', ongletsAa.join('|') === 'Matrice marge × rotation|Achetés ensemble', ongletsAa.join('|'));
     await p.evaluate(() => testextjs.app.getController('App').onLoadNewComponent('commandesencours', 'Commandes en cours', ''));
-    await p.waitForFunction(() => Ext.ComponentQuery.query('commandesencours').length > 0, null, { timeout: 30000 });
+    /* fin de chargerDroits : les onglets sans droit sont alors masques */
+    await p.waitForFunction(() => { const h = Ext.ComponentQuery.query('commandesencours')[0]; return h && !!h.droits; }, null, { timeout: 30000 });
     const onglets = await p.evaluate(() => Ext.ComponentQuery.query('commandesencours #ongletsCec')[0].query('button').filter((x) => x.isVisible()).map((x) => x.getText().replace(/<[^>]*>/g, '').replace(/\s*\d+$/, '')));
-    ok('Commandes en cours : « Suivi équivalence » entre Alertes et Tableau de bord', onglets.slice(-3).join('|') === 'Alertes|Suivi équivalence|Tableau de bord', onglets.join('|'));
+    const tdb = droitTdbCommande(), iEq = onglets.indexOf('Suivi équivalence');
+    ok('Commandes en cours : « Suivi équivalence » entre Alertes et Tableau de bord' + (tdb ? ', le tableau de bord du chargé de commande en dernier' : ''),
+      iEq > 0 && onglets.slice(iEq - 1, iEq + 2).join('|') === 'Alertes|Suivi équivalence|Tableau de bord'
+      && (tdb ? onglets.length === iEq + 3 && onglets[iEq + 2] === TDB_COMMANDE : onglets.length === iEq + 2), onglets.join('|'));
     await p.evaluate(() => { const b = Ext.ComponentQuery.query('commandesencours #cec-equivalence')[0]; b.getEl().dom.setAttribute('data-e2e', 'eq'); });
     await p.click('[data-e2e=eq]');
     await p.waitForFunction(() => Ext.ComponentQuery.query('suiviequivalence').length > 0 && Ext.ComponentQuery.query('suiviequivalence')[0].isVisible(), null, { timeout: 30000 });

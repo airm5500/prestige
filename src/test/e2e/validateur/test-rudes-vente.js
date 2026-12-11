@@ -143,6 +143,18 @@ async function preparerEncaissement(p) {
   await p.waitForTimeout(500);
   return net;
 }
+/* A la reouverture de l'ecran de vente apres une cloture interrompue (onglet ferme, point 19 du 11/12), l'ecran dit ce
+   qu'il est advenu de la vente : on ouvre une vente comme la caissiere, on lit la boite (titre et texte), on clique OK.
+   Rend { titre, texte, trace } ; titre vide si aucune boite n'est venue. */
+async function lireInfoClotureEnSuspens(p, attente = 30000) {
+  await L.nouvelleVente(p);
+  const lue = await p.waitForFunction(() => { const b = Ext.ComponentQuery.query('messagebox{isVisible()}')[0];
+    return b ? { titre: b.title || '', texte: b.el.dom.textContent || '' } : null; }, null, { timeout: attente })
+    .then((h) => h.jsonValue()).catch(() => ({ titre: '', texte: '' }));
+  if (lue.titre) { await vues.repondre(p, 'ok'); await p.waitForTimeout(800); }
+  const trace = await p.evaluate(() => window.localStorage.getItem('prestigeClotureEnSuspens'));
+  return { titre: lue.titre, texte: lue.texte.replace(/\s+/g, ' ').trim(), trace };
+}
 const idBouton = (p) => p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0]; return c ? c.getId() : null; }, BTN_CLOTURE);
 
 /* ecran de vente rouvert dans un nouvel onglet du meme navigateur (session gardee) */
@@ -282,9 +294,21 @@ async function rouvrir(ctx, url) {
         entiere || rien, `${entiere ? 'entièrement close' : rien ? 'aucune trace' : 'TRACE PARTIELLE'} : ${tr(t)} ; stock ${s}`);
       if (entiere) { closesAttendues += 1; caisseAttendue += 1; recettesAttendues += 1; mvtStockAttendus += 1; }
       p = await rouvrir(ctx, URL_APP);
+      /* reouverture : l'ecran informe la caissiere de l'issue reelle de la vente interrompue, une seule fois */
+      const info = await lireInfoClotureEnSuspens(p);
+      const close = traces(vd).statut === 'is_Closed';
+      const refD = q(`SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${vd}'`);
+      const conforme = close
+        ? info.titre === 'Vente enregistrée' && /bien été enregistrée/.test(info.texte) && !!refD && info.texte.indexOf('La vente ' + refD) >= 0
+        : info.titre === 'Vente non enregistrée' && /pas été enregistrée/.test(info.texte);
+      ok(`d. Réouverture de l'écran de vente après l'onglet fermé : la boîte dit l'issue réelle de la vente ${refD} (${close ? 'close en base → « Vente enregistrée »' : 'non close → « Vente non enregistrée »'}), fermée par OK, trace du poste effacée`,
+        conforme && !info.trace, `titre « ${info.titre || 'aucune boîte'} » ; texte « ${info.texte} » ; statut en base ${traces(vd).statut} ; trace du poste ${info.trace || 'effacée'}`);
+      const encore = await lireInfoClotureEnSuspens(p, 10000);
+      ok('d. Ouverture suivante de l\'écran de vente : plus aucune boîte sur la vente interrompue', !encore.titre, `titre « ${encore.titre || 'aucune boîte'} » ; ${encore.texte}`);
     } catch (e) {
       ok('d. Onglet fermé pendant l\'enregistrement : parcours sans exception', false, e.message.split('\n')[0]);
       if (p.isClosed()) { p = await rouvrir(sess.b.contexts()[0], URL_APP); }
+      await fermerMessages(p).catch(() => {});
     }
 
     /* ================= f. vente abandonnee au milieu ; mise en attente, rappelee puis abandonnee ================= */
