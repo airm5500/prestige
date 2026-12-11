@@ -939,6 +939,8 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'peremptionscourtes',
     // menu « Extranets grossistes » (GESTION DES COMMANDES, plan du 07/11)
     'extranetsgrossistes',
+    // plan du 11/12, point 2 : menus « Laboratoires » et « Gammes » (GESTION DU STOCK)
+    'laboratoireproduits', 'gammeproduits',
     // menu « Modèles de ticket » (PARAMETRAGES, demande du 02/11)
     'modelesticket',
     // menu « Correspondance grossistes » (GESTION DES COMMANDES, étude du 08/11, lot 3)
@@ -1126,6 +1128,8 @@ window.PrestigeAffichage.ECRANS_STYLE_VENTE = [
     'extranetsgrossistes',
     // menu « Péremptions courtes »
     'peremptionscourtes',
+    // plan du 11/12, point 2 : menus « Laboratoires » et « Gammes » (GESTION DU STOCK)
+    'laboratoireproduits', 'gammeproduits',
     // menu « Modèles de ticket »
     'modelesticket',
     // menu « Correspondance grossistes »
