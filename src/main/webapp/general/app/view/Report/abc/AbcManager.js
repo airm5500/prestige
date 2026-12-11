@@ -205,8 +205,10 @@ Ext.define('testextjs.view.Report.abc.AbcManager', {
                     xtype: 'toolbar',
                     dock: 'top',
                     items: [
-                        {xtype: 'tbtext', itemId: 'summaryLabel', text: 'A: -, B: -, C: -'},
-                        '->',
+                        /* plan du 11/12, point 3 : le resume prend la place libre et passe a la ligne au lieu de
+                           glisser sous « Créer suggestion » et « Créer inventaire » (1280 et 1366 px) */
+                        {xtype: 'tbtext', itemId: 'summaryLabel', text: 'A: -, B: -, C: -', flex: 1,
+                            style: {whiteSpace: 'normal', lineHeight: '17px'}},
                         {text: 'Imprimer', itemId: 'imprimer', iconCls: 'printable', tooltip: 'Imprimer le résultat filtré (PDF)'},
                         {
                             xtype: 'splitbutton', text: 'Exporter', itemId: 'btnExporter', iconCls: 'export_excel_icon',
@@ -391,6 +393,25 @@ Ext.define('testextjs.view.Report.abc.AbcManager', {
         me.callParent(arguments);
     },
 
+    /** Plan du 11/12, point 3 : nombre au format francais (espace des milliers). */
+    nombreAbc: function (n) {
+        return Math.round(Number(n) || 0).toLocaleString('fr-FR');
+    },
+
+    /**
+     * Plan du 11/12, point 3 : explication du compteur « Si appliqué aux fiches » (infobulle). Les quatre nombres du
+     * serveur y sont repris : la somme est le nombre de produits de la liste qui ont une classe calculee.
+     */
+    aideSiApplique: function (si) {
+        const me = this, s = si || {};
+        return 'Ce que ferait le bouton « Appliquer aux fiches » : la classe calculée sur la période choisie est comparée '
+                + 'à la classe enregistrée aujourd\'hui sur la fiche de chaque produit de la liste. '
+                + me.nombreAbc(s.monte) + ' produits passeraient dans une classe supérieure (C vers B, C vers A ou B vers A : ils comptent davantage dans les ventes), '
+                + me.nombreAbc(s.descend) + ' dans une classe inférieure (A vers B, A vers C ou B vers C), '
+                + me.nombreAbc(s.maintien) + ' garderaient leur classe et '
+                + me.nombreAbc(s.nouveau) + ' recevraient une première classe. Rien n\'est modifié tant que vous ne cliquez pas sur « Appliquer aux fiches ».';
+    },
+
     updateSummary: function (store) {
         const me = this;
         const lbl = me.down('#summaryLabel');
@@ -427,11 +448,14 @@ Ext.define('testextjs.view.Report.abc.AbcManager', {
         const totalCa = Ext.util.Format.number(sumField('chiffreAffaires'), '0,000.');
         const totalTxt = ' <span style="color:#222;font-weight:bold">( ' + totalNb
                 + ' produits -&gt; CA Total = ' + totalCa + ' F.CFA )</span>';
-        /* plan du 08/12, point 6 : ce que changerait « Appliquer aux fiches » */
+        /* plan du 08/12, point 6 : ce que changerait « Appliquer aux fiches ». Plan du 11/12, point 3 : « 346 montent,
+           368 descendent » n'etait pas compris ; le libelle dit maintenant vers quelle classe, et l'infobulle explique
+           la comparaison (classe calculee sur la periode / classe enregistree sur la fiche) avec tous les cas. */
         const si = summary.siApplique;
-        const siTxt = si ? ' <span class="abc-compteur-si-applique" style="color:#777">· Si appliqué : '
-                + '<span style="color:#177a17">' + (si.monte || 0) + ' montent</span>, '
-                + '<span style="color:#c62828">' + (si.descend || 0) + ' descendent</span></span>' : '';
+        const siTxt = si ? ' <span class="abc-compteur-si-applique" style="color:#555" data-qtip="'
+                + Ext.String.htmlEncode(me.aideSiApplique(si)) + '">· Si appliqué aux fiches : '
+                + '<span style="color:#177a17">↑ ' + me.nombreAbc(si.monte) + ' en classe supérieure</span>, '
+                + '<span style="color:#c62828">↓ ' + me.nombreAbc(si.descend) + ' en classe inférieure</span></span>' : '';
         lbl.setText(fmt('A') + '  |  ' + fmt('B') + '  |  ' + fmt('C') + totalTxt + siTxt);
     },
 

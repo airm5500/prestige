@@ -23,6 +23,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--raw', '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN'], { input: s, encoding: 'utf8', maxBuffer: 1 << 28 }).replace(/\r/g, '').replace(/\n$/, '');
 const lignes = (s) => { const t = q(s); return t ? t.split('\n') : []; };
 const memes = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const nb = (n) => Number(n).toLocaleString('fr-FR').replace(/\s/g, ' ');
 
 const M = 'E2EABC';
 const SAUVE = 'e2e_abc_sauvegarde_0812';
@@ -138,7 +139,7 @@ function nettoyer(h0, fh0) {
     let monte = 0, descend = 0;
     calcDe.forEach((c, id) => { const s = ordre(S0.get(id) || '', c); if (s === 'monte') { monte++; } else if (s === 'descend') { descend++; } });
     const compteur = await p.evaluate(() => { const e = document.querySelector('.abc-compteur-si-applique'); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; });
-    ok('1. Compteur « Si appliqué » = base (classe enregistrée) comparée au calcul, sur toute la liste', compteur === `· Si appliqué : ${monte} montent, ${descend} descendent`, compteur + ' / attendu ' + monte + ' / ' + descend);
+    ok('1. Compteur « Si appliqué » = base (classe enregistrée) comparée au calcul, sur toute la liste', compteur === `· Si appliqué aux fiches : ↑ ${nb(monte)} en classe supérieure, ↓ ${nb(descend)} en classe inférieure` /* libelle du plan du 11/12, point 3 */, compteur + ' / attendu ' + monte + ' / ' + descend);
     const attenduSi = { MONTE: ['monte', '↑ C → A'], DESC: ['descend', '↓ A → C'], MAINT: ['maintien', '— B'], NOUV: null };
     for (const k of Object.keys(P)) {
       await rechercher(P[k].cip);
