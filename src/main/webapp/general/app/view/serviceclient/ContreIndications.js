@@ -100,7 +100,7 @@ Ext.define('testextjs.view.serviceclient.ContreIndications', {
                         emptyText: 'IBUPROFENE, ADVIL, NUROFEN (début de mot, séparés par des virgules)'},
                     {xtype: 'textfield', name: 'exclure', itemId: 'ciExclure', fieldLabel: 'Sauf les formes',
                         emptyText: 'GEL, CREME, COLLYRE (mot exact)'},
-                    {xtype: 'combo', name: 'cibleDci', itemId: 'ciDci', fieldLabel: 'DCI', hidden: true,
+                    {xtype: 'combo', name: 'cibleDci', itemId: 'ciDci', rechercheSansSigne: true, fieldLabel: 'DCI', hidden: true,
                         minChars: 2, queryParam: 'query', displayField: 'str_NAME', valueField: 'lg_DCI_ID',
                         pageSize: 20, store: Ext.create('Ext.data.Store', {fields: ['lg_DCI_ID', 'str_NAME'], pageSize: 20,
                             proxy: {type: 'ajax', url: '../api/v1/common/dcis',

@@ -52,26 +52,29 @@ const clientProforma = async (p) => {
 const PRODUIT_VENTE = (x) => `${x} #contenu [xtype=fieldcontainer] #produit`;
 const ECRANS = [
   { nom: 'Vente', menu: ['SERVICE CLIENT', 'Ventes'], ajout: 'cloturerventemanager #addBtn',
-    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query' }] },
+    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Pré-vente', menu: ['SERVICE CLIENT', 'Pre-vente'], ajout: 'preenregistrementmanager #addBtn',
-    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query' }] },
+    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Vente dépôt', menu: ['SERVICE CLIENT', 'Vente dépôt'], ajout: 'ventedepot #addBtn',
-    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('addventedepotbis'), url: /\/vente\/search/, avant: (p) => choisir(p, 'addventedepotbis #typeVente', 0) }, { nom: 'recherche des lignes', sel: 'addventedepotbis #query' }] },
+    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('addventedepotbis'), url: /\/vente\/search/, avant: (p) => choisir(p, 'addventedepotbis #typeVente', 0) }, { nom: 'recherche des lignes', sel: 'addventedepotbis #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Proforma', menu: ['SERVICE CLIENT', 'Proforma'], ajout: 'devismanager #addBtn',
-    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doDevis'), url: /\/vente\/search/, avant: clientProforma }, { nom: 'recherche des lignes', sel: 'doDevis #query' }] },
+    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doDevis'), url: /\/vente\/search/, avant: clientProforma }, { nom: 'recherche des lignes', sel: 'doDevis #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Analyse posologie', menu: ['SERVICE CLIENT', 'Analyse Posologie'],
     champs: [{ nom: 'produit', sel: 'pososmanager #produit', url: /\/vente\/search/ }] },
   { nom: 'Contre-indications', menu: ['SERVICE CLIENT', 'Contre-indications'],
     champs: [{ nom: 'filtre', sel: 'contreindications #ciFiltre' },
+      { nom: 'DCI d\'une règle', sel: 'contreindications #ciDci', url: /\/common\/dcis/, avant: (p) => choisir(p, 'contreindications combo[name=typeCible]', 1) },
       { nom: 'article d\'une règle', sel: 'contreindications #ciArticle', url: /\/produit-search\/produits/, avant: (p) => choisir(p, 'contreindications combo[name=typeCible]', 2) }] },
-  { nom: 'Interactions', menu: ['SERVICE CLIENT', 'Interactions'], champs: [{ nom: 'filtre', sel: 'interactionsmedicaments #itFiltre' }] },
+  { nom: 'Interactions', menu: ['SERVICE CLIENT', 'Interactions'], champs: [{ nom: 'filtre', sel: 'interactionsmedicaments #itFiltre', url: /\/interactions\/couples/, param: 'texte', filtre: true }] },
   { nom: 'Produits ratés', menu: ['SERVICE CLIENT', 'Registre des produits ratés'],
-    champs: [{ nom: 'filtre produit', sel: 'ventesrateesmanager #filtreProduit' },
+    champs: [{ nom: 'filtre produit', sel: 'ventesrateesmanager #filtreProduit', url: /\/ventes-ratees\/recherche/, param: 'produit', filtre: true },
       { nom: 'produit demandé (saisie)', sel: 'window combobox[queryParam=q]', url: /\/ventes-ratees\/produits/, avant: (p) => cliquer(p, 'ventesrateesmanager #btnNouvelle') }] },
+  { nom: 'Historique ordonnancier', menu: ['SERVICE CLIENT', 'Historique ordonnancier'],
+    champs: [{ nom: 'filtre produit', sel: 'historiqueordonnancier #hoProduit', url: /\/historique-ordonnancier/, param: 'produit', filtre: true }] },
   { nom: 'Vente en dépôt (extensions)', menu: ['GESTION DES TIERS-PAYANTS', 'Gestion depots extensions'],
     champs: [{ nom: 'produit', sel: 'depotextension doventeendepot #contenu [xtype=fieldcontainer] #produit', url: /\/vente\/search/,
       avant: (p) => choisir(p, 'depotextension #depotEcran', 0), peutEtreVide: true },
-      { nom: 'recherche des lignes', sel: 'depotextension doventeendepot #query' }] },
+      { nom: 'recherche des lignes', sel: 'depotextension doventeendepot #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
 ];
 
 (async () => {
@@ -115,11 +118,15 @@ const ECRANS = [
           await vider();
           const n0 = requetes.length;
           await p.keyboard.type(' -*+' + MOT, { delay: 60 });
+          /* filtre d'une liste : Entree lance la recherche, comme a l'ecran */
+          if (C.filtre) { await p.waitForTimeout(600); await p.keyboard.press('Enter'); }
           await p.waitForTimeout(2500);
           ok(`${T} : frappe « ␣-*+${MOT} » → « ${MOT} »`, (await valeur()) === MOT, JSON.stringify(await valeur()));
           if (C.url) {
-            const parties = requetes.slice(n0).filter((u) => C.url.test(u)).map((u) => { const s = new URL(u).searchParams; return s.get('query') !== null ? s.get('query') : s.get('q'); });
+            const parties = requetes.slice(n0).filter((u) => C.url.test(u)).map((u) => { const s = new URL(u).searchParams; return C.param ? s.get(C.param) : (s.get('query') !== null ? s.get('query') : s.get('q')); });
             ok(`${T} : aucune recherche envoyée avec un signe en tête, une recherche envoyée avec « ${MOT} »`, parties.length > 0 && parties.every((x) => !SIGNE.test(x || '')) && parties.includes(MOT), JSON.stringify(parties));
+          }
+          if (C.url && !C.filtre) {
             /* rapprochement : liste affichee = reponse du serveur pour MOT */
             const ecran = await p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0];
               const pk = c.getPicker(); const items = pk && pk.rendered ? Array.from(pk.getEl().dom.querySelectorAll('.x-boundlist-item')).map((e) => e.textContent.trim()) : [];
@@ -138,22 +145,26 @@ const ECRANS = [
           await p.fill('#' + id, '  + ' + MOT);
           await p.waitForTimeout(800);
           ok(`${T} : collage « ␣␣+␣${MOT} » → « ${MOT} »`, (await valeur()) === MOT, JSON.stringify(await valeur()));
-          if (C.url) { await p.keyboard.press('Escape'); }
+          if (C.url && !C.filtre) { await p.keyboard.press('Escape'); }
 
           /* signes seuls : rien ne reste, rien ne part */
           await vider();
           const n1 = requetes.length;
           await p.keyboard.type('+ - *', { delay: 60 });
+          if (C.filtre) { await p.waitForTimeout(600); await p.keyboard.press('Enter'); }
           await p.waitForTimeout(1500);
-          const parties = C.url ? requetes.slice(n1).filter((u) => C.url.test(u)) : [];
-          ok(`${T} : signes seuls « + - * » → champ vide, aucune recherche`, (await valeur()) === '' && parties.length === 0, JSON.stringify(await valeur()) + ' ' + parties.join(' '));
+          const lire = (u) => { const x = new URL(u).searchParams; return C.param ? x.get(C.param) : (x.get('query') !== null ? x.get('query') : x.get('q')); };
+          const parties = C.url ? requetes.slice(n1).filter((u) => C.url.test(u)).map(lire) : [];
+          /* liste deroulante : aucune recherche ; filtre lance par Entree : la recherche part vide, jamais avec un signe */
+          ok(`${T} : signes seuls « + - * » → champ vide, ${C.filtre ? 'recherche lancée sans signe' : 'aucune recherche'}`,
+            (await valeur()) === '' && (C.filtre ? parties.every((x) => !SIGNE.test(x || '')) : parties.length === 0), JSON.stringify(await valeur()) + ' ' + JSON.stringify(parties));
 
           /* signes apres le premier caractere : gardes */
           await vider();
           await p.keyboard.type(MOT + ' -1', { delay: 60 });
           await p.waitForTimeout(1500);
           ok(`${T} : « ${MOT} -1 » gardé tel quel (signes permis après le premier caractère)`, (await valeur()) === MOT + ' -1', JSON.stringify(await valeur()));
-          if (C.url) { await p.keyboard.press('Escape'); }
+          if (C.url && !C.filtre) { await p.keyboard.press('Escape'); }
           await vider();
         }
       } catch (x) {
