@@ -98,6 +98,7 @@ Ext.define('testextjs.view.vente.user.OrdonnanceParcours', {
                     items: [{
                             xtype: 'textfield',
                             itemId: 'rechercheClient',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Nom, prénom ou téléphone (2 caractères)',
                             flex: 1,
                             enableKeyEvents: true
@@ -179,6 +180,7 @@ Ext.define('testextjs.view.vente.user.OrdonnanceParcours', {
                     items: [{
                             xtype: 'textfield',
                             itemId: 'rechercheMedecin',
+                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                             emptyText: 'Nom ou numéro d\'ordre (2 caractères)',
                             flex: 1,
                             enableKeyEvents: true

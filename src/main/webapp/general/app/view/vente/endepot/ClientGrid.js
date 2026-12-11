@@ -197,6 +197,7 @@ Ext.define('testextjs.view.vente.endepot.ClientGrid', {
                                 {
                                     xtype: 'textfield',
                                     itemId: 'queryClientAssurance',
+                                    rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                                     flex: 1,
                                     height: 35,
                                     enableKeyEvents: true,

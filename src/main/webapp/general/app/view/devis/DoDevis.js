@@ -275,6 +275,7 @@ Ext.define('testextjs.view.devis.DoDevis', {
                                                             anchor: '100%',
                                                             margin: '15 0 0',
                                                             itemId: 'clientSearchTextField',
+                                                            rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                                                             emptyText: 'Tapez ici pour rechercher un client',
                                                             height: 35,
                                                             enableKeyEvents: true

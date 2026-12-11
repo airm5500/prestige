@@ -27,7 +27,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
 
 /* mot de recherche : debut de nom de produit le plus frequent (4 lettres) */
-const MOT = q("SELECT LEFT(str_DESCRIPTION, 4) m FROM t_famille WHERE str_STATUT = 'enable' AND str_DESCRIPTION REGEXP '^[A-Z]{4}' GROUP BY m ORDER BY COUNT(*) DESC LIMIT 1");
+const MOT_PRODUIT = q("SELECT LEFT(str_DESCRIPTION, 4) m FROM t_famille WHERE str_STATUT = 'enable' AND str_DESCRIPTION REGEXP '^[A-Z]{4}' GROUP BY m ORDER BY COUNT(*) DESC LIMIT 1");
 const SIGNE = /^[\s\-*+]/;
 const bilan = () => q("SELECT CONCAT_WS('|', (SELECT COUNT(*) FROM t_preenregistrement), (SELECT COUNT(*) FROM t_preenregistrement_detail),"
   + " (SELECT COUNT(*) FROM t_vente_ratee), (SELECT COUNT(*) FROM t_contre_indication_regle))");
@@ -49,10 +49,24 @@ const clientProforma = async (p) => {
   await p.keyboard.type('E2ESSIGNE'); await p.keyboard.press('Enter');
   await p.waitForFunction(() => !!testextjs.app.getController('DevisCtr').client, null, { timeout: 15000 });
 };
+const assurance = async (p) => {
+  await p.locator('text=/^\\s*Assurance\\s*$/').filter({ visible: true }).first().click();
+  await p.waitForTimeout(1500);
+};
 const PRODUIT_VENTE = (x) => `${x} #contenu [xtype=fieldcontainer] #produit`;
 const ECRANS = [
   { nom: 'Vente', menu: ['SERVICE CLIENT', 'Ventes'], ajout: 'cloturerventemanager #addBtn',
-    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
+    champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true },
+      /* recherche du client : vente assurance (choix du type au clic), Entree non pressee (elle ouvrirait la liste des clients) */
+      { nom: 'client', sel: 'doventemanager #contenu #clientSearchTextField', mot: 'ZZQX', avant: assurance },
+      /* parcours ordonnance : ouvert comme a la validation quand le serveur reclame le medecin (meme appel que
+         retours/test-point4-ordonnance.js) ; aucun client ni medecin n'est choisi, rien n'est ecrit */
+      { nom: 'client du parcours ordonnance', sel: 'ordonnanceparcours #rechercheClient', url: /\/client\/lambda/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
+        avant: (p) => p.evaluate(() => testextjs.app.getController('VenteCtr').ouvrirParcoursOrdonnance()) },
+      { nom: 'médecin du parcours ordonnance', sel: 'ordonnanceparcours #rechercheMedecin', url: /\/medecin\/medecins/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
+        avant: (p) => p.evaluate(() => Ext.ComponentQuery.query('ordonnanceparcours')[0].allerAuVolet(1)) },
+      { nom: 'médecin (fenêtre de choix)', sel: 'medecin #queryMedecin', url: /\/medecin\/medecins/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
+        avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('ordonnanceparcours').forEach((f) => f.close())); await p.evaluate(() => testextjs.app.getController('VenteCtr').showMedicinWindow()); } }] },
   { nom: 'Pré-vente', menu: ['SERVICE CLIENT', 'Pre-vente'], ajout: 'preenregistrementmanager #addBtn',
     champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Vente dépôt', menu: ['SERVICE CLIENT', 'Vente dépôt'], ajout: 'ventedepot #addBtn',
@@ -69,6 +83,8 @@ const ECRANS = [
   { nom: 'Produits ratés', menu: ['SERVICE CLIENT', 'Registre des produits ratés'],
     champs: [{ nom: 'filtre produit', sel: 'ventesrateesmanager #filtreProduit', url: /\/ventes-ratees\/recherche/, param: 'produit', filtre: true },
       { nom: 'produit demandé (saisie)', sel: 'window combobox[queryParam=q]', url: /\/ventes-ratees\/produits/, avant: (p) => cliquer(p, 'ventesrateesmanager #btnNouvelle') }] },
+  { nom: 'Journal des ventes en saisie', menu: ['SERVICE CLIENT', 'Journal des ventes en saisie'],
+    champs: [{ nom: 'filtre motif', sel: 'journalsaisievente #jsvMotif', url: /\/vente-saisie\/journal\?/, param: 'motif', filtre: true, mot: 'ZZQX' }] },
   { nom: 'Historique ordonnancier', menu: ['SERVICE CLIENT', 'Historique ordonnancier'],
     champs: [{ nom: 'filtre produit', sel: 'historiqueordonnancier #hoProduit', url: /\/historique-ordonnancier/, param: 'produit', filtre: true }] },
   { nom: 'Vente en dépôt (extensions)', menu: ['GESTION DES TIERS-PAYANTS', 'Gestion depots extensions'],
@@ -78,7 +94,7 @@ const ECRANS = [
 ];
 
 (async () => {
-  ok('Précondition : mot de recherche tiré de la base', /^[A-Z]{4}$/.test(MOT), MOT);
+  ok('Précondition : mot de recherche tiré de la base', /^[A-Z]{4}$/.test(MOT_PRODUIT), MOT_PRODUIT);
   const avant = bilan();
   poserEssai();
   const b = await ENV_E2E.lancer(chromium);
@@ -101,6 +117,8 @@ const ECRANS = [
         }
         for (const C of E.champs) {
           const T = `${E.nom}, ${C.nom}`;
+          /* clients et medecins : mot d'essai sans correspondance, aucun nom n'est lu */
+          const MOT = C.mot || MOT_PRODUIT;
           if (C.avant) {
             await p.waitForTimeout(1200);
             await C.avant(p);
@@ -119,7 +137,7 @@ const ECRANS = [
           const n0 = requetes.length;
           await p.keyboard.type(' -*+' + MOT, { delay: 60 });
           /* filtre d'une liste : Entree lance la recherche, comme a l'ecran */
-          if (C.filtre) { await p.waitForTimeout(600); await p.keyboard.press('Enter'); }
+          if (C.filtre && !C.sansEntree) { await p.waitForTimeout(600); await p.keyboard.press('Enter'); }
           await p.waitForTimeout(2500);
           ok(`${T} : frappe « ␣-*+${MOT} » → « ${MOT} »`, (await valeur()) === MOT, JSON.stringify(await valeur()));
           if (C.url) {
@@ -151,7 +169,7 @@ const ECRANS = [
           await vider();
           const n1 = requetes.length;
           await p.keyboard.type('+ - *', { delay: 60 });
-          if (C.filtre) { await p.waitForTimeout(600); await p.keyboard.press('Enter'); }
+          if (C.filtre && !C.sansEntree) { await p.waitForTimeout(600); await p.keyboard.press('Enter'); }
           await p.waitForTimeout(1500);
           const lire = (u) => { const x = new URL(u).searchParams; return C.param ? x.get(C.param) : (x.get('query') !== null ? x.get('query') : x.get('q')); };
           const parties = C.url ? requetes.slice(n1).filter((u) => C.url.test(u)).map(lire) : [];

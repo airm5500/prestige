@@ -90,7 +90,7 @@ Ext.define('testextjs.view.vente.JournalSaisieVente', {
                         liste('jsvGeste', 'Geste', 260),
                         liste('jsvPoste', 'Poste', 200),
                         liste('jsvUtilisateur', 'Utilisateur', 250),
-                        {xtype: 'textfield', itemId: 'jsvMotif', fieldLabel: 'Motif', labelWidth: 40, width: 230, emptyText: 'Motif ou cause contient…',
+                        {xtype: 'textfield', itemId: 'jsvMotif', rechercheSansSigne: true, fieldLabel: 'Motif', labelWidth: 40, width: 230, emptyText: 'Motif ou cause contient…',
                             enableKeyEvents: true, listeners: {specialkey: function (f, ev) {
                                     if (ev.getKey() === ev.ENTER) {
                                         me.journal.load();

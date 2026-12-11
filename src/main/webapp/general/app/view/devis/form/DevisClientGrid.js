@@ -153,6 +153,7 @@ Ext.define('testextjs.view.devis.form.DevisClientGrid', {
                                 {
                                     xtype: 'textfield',
                                     itemId: 'queryClientAssurance',
+                                    rechercheSansSigne: true, // plan du 11/12, point 4 : ni espace, ni - * + en tete
                                     flex: 1,
                                     height: 35,
                                     enableKeyEvents: true,
