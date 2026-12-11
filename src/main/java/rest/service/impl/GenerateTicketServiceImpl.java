@@ -1513,12 +1513,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicket(String id) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infoClientAvoir = new ArrayList<>();
@@ -1565,7 +1565,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     || oTPreenregistrement.getBISAVOIR() || clientComptantAImprimer(oTPreenregistrement)) {
                 infoClientAvoir = generateDataTiersPayant(oTPreenregistrement);
             }
-            if (datas.size() <= counter) {
+            int[] bornes = bornesPages(datas, counter);
+            if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, infoClientAvoir,
                         recapVenteLiee(oTPreenregistrement,
                                 generateDataSummaryVno(oTPreenregistrement, mvtTransaction)),
@@ -1575,7 +1576,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 imprimerCombineDeLaVenteComptant(oTPreenregistrement, printService, imprimante, officine, te);
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             } else {
-                page = datas.size() / counter;
+                page = bornes.length - 1;
+                counter = bornes[0];
                 imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
@@ -1586,12 +1588,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     printCashierReceipt(oTPreenregistrement, imp, isReedit);
 
                     k = counter;
-                    diff = datas.size() - counter;
-                    if (diff > counterConstante) {
-                        counter = counter + counterConstante;
-                    } else {
-                        counter = counter + diff;
-                    }
+                    counter = bornes[pageCurrent + 1];
 
                     pageCurrent++;
                     lstDataFinal.clear();
@@ -1709,12 +1706,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketVo(String id) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infotiersPayants;
@@ -1763,7 +1760,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             title = title + " | Bon N°:: " + oTPreenregistrement.getStrREFBON();
             imp.setTitle("Ticket N° " + title);
 
-            if (datas.size() <= counter) {
+            int[] bornes = bornesPages(datas, counter);
+            if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, infotiersPayants,
                         recapVenteLiee(oTPreenregistrement, generateDataSummaryVo(oTPreenregistrement, mvtTransaction)),
                         generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
@@ -1773,7 +1771,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                 }
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, true);
             } else {
-                page = datas.size() / counter;
+                page = bornes.length - 1;
+                counter = bornes[0];
                 imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
@@ -1784,12 +1783,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     imp.printTicketVente(1);
 
                     k = counter;
-                    diff = datas.size() - counter;
-                    if (diff > counterConstante) {
-                        counter = counter + counterConstante;
-                    } else {
-                        counter = counter + diff;
-                    }
+                    counter = bornes[pageCurrent + 1];
 
                     pageCurrent++;
                     lstDataFinal.clear();
@@ -2250,12 +2244,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicket(ClotureVenteParams clotureVenteParams) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterconstante = 40;
+        int counterconstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infoClientAvoir = new ArrayList<>();
@@ -2307,14 +2301,16 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     || oTPreenregistrement.getBISAVOIR() || clientComptantAImprimer(oTPreenregistrement)) {
                 infoClientAvoir = generateDataTiersPayant(oTPreenregistrement);
             }
-            if (datas.size() <= counter) {
+            int[] bornes = bornesPages(datas, counter);
+            if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, infoClientAvoir, generateDataSummaryVno, generateCommentaire,
                         fileBarecode);
                 printCashierReceipt(oTPreenregistrement, imp, isReedit);
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             } else {
-                page = datas.size() / counter;
+                page = bornes.length - 1;
+                counter = bornes[0];
                 imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
@@ -2325,12 +2321,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     printCashierReceipt(oTPreenregistrement, imp, isReedit);
 
                     k = counter;
-                    diff = datas.size() - counter;
-                    if (diff > counterconstante) {
-                        counter = counter + counterconstante;
-                    } else {
-                        counter = counter + diff;
-                    }
+                    counter = bornes[pageCurrent + 1];
 
                     pageCurrent++;
                     lstDataFinal.clear();
@@ -2435,12 +2426,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketVo(ClotureVenteParams clotureVenteParams) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infotiersPayants;
@@ -2488,14 +2479,16 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             List<String> generateDataSummarys = recapVenteLiee(oTPreenregistrement,
                     generateDataSummaryVo(oTPreenregistrement, clotureVenteParams));
             List<String> commentaires = generateCommentaire(oTPreenregistrement, mvtTransaction);
-            if (datas.size() <= counter) {
+            int[] bornes = bornesPages(datas, counter);
+            if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, infotiersPayants, generateDataSummarys, commentaires, fileBarecode);
                 print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction, isReedit);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
                 imprimerTicketMonnaieDeLaVente(oTPreenregistrement, printService, imprimante, officine, te, false);
 
             } else {
-                page = datas.size() / counter;
+                page = bornes.length - 1;
+                counter = bornes[0];
                 imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
@@ -2506,12 +2499,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     print(imp, oTPreenregistrement, listeVenteTiersPayants, printUniqueTicket, mvtTransaction,
                             isReedit);
                     k = counter;
-                    diff = datas.size() - counter;
-                    if (diff > counterConstante) {
-                        counter = counter + counterConstante;
-                    } else {
-                        counter = counter + diff;
-                    }
+                    counter = bornes[pageCurrent + 1];
 
                     pageCurrent++;
                     lstDataFinal.clear();
@@ -2828,7 +2816,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
     public void lunchPrinterForTicketVo(TPreenregistrement oTPreenregistrement) {
 
-        int counter = 40, k = 0, page, pageCurrent = 0, diff, counterConstante = 40;
+        int counter = produitsParPage(), k = 0, page, pageCurrent = 0, diff, counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         List<String> infotiersPayants;
@@ -2869,14 +2857,16 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             title = title + " | Bon N°:: " + oTPreenregistrement.getStrREFBON();
             imp.setTitle("Ticket N° " + title);
 
-            if (datas.size() <= counter) {
+            int[] bornes = bornesPages(datas, counter);
+            if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, infotiersPayants,
                         recapVenteLiee(oTPreenregistrement, generateDataSummaryVo(oTPreenregistrement, mvtTransaction)),
                         generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
                 imp.printTicketVente(1);
                 imprimerTicketCombine(oTPreenregistrement, printService, imprimante, officine, te);
             } else {
-                page = datas.size() / counter;
+                page = bornes.length - 1;
+                counter = bornes[0];
                 imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
@@ -2887,12 +2877,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     imp.printTicketVente(1);
 
                     k = counter;
-                    diff = datas.size() - counter;
-                    if (diff > counterConstante) {
-                        counter = counter + counterConstante;
-                    } else {
-                        counter = counter + diff;
-                    }
+                    counter = bornes[pageCurrent + 1];
 
                     pageCurrent++;
                     lstDataFinal.clear();
@@ -2941,7 +2926,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketDepot(String id) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40, k = 0, page, pageCurrent = 0, diff, counterConstante = 40;
+        int counter = produitsParPage(), k = 0, page, pageCurrent = 0, diff, counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         try {
@@ -2980,7 +2965,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
             imp.setTitle("Ticket N° " + title);
             boolean duplicata = titrerEdition(imp, rest.service.ticket.EditionTicket.DEPOT,
                     oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
-            if (datas.size() <= counter) {
+            int[] bornes = bornesPages(datas, counter);
+            if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, Collections.emptyList(),
                         generateDataSummaryDepot(oTPreenregistrement, mvtTransaction),
                         generateCommentaire(oTPreenregistrement, mvtTransaction), fileBarecode);
@@ -2991,7 +2977,8 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     imp.printTicketVente(1);
                 }
             } else {
-                page = datas.size() / counter;
+                page = bornes.length - 1;
+                counter = bornes[0];
                 imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
@@ -3007,12 +2994,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     }
 
                     k = counter;
-                    diff = datas.size() - counter;
-                    if (diff > counterConstante) {
-                        counter = counter + counterConstante;
-                    } else {
-                        counter = counter + diff;
-                    }
+                    counter = bornes[pageCurrent + 1];
 
                     pageCurrent++;
                     lstDataFinal.clear();
@@ -3074,12 +3056,12 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
     @Override
     public JSONObject lunchPrinterForTicketDepot(ClotureVenteParams clotureVenteParams) throws JSONException {
         JSONObject json = new JSONObject();
-        int counter = 40;
+        int counter = produitsParPage();
         int k = 0;
         int page;
         int pageCurrent = 0;
         int diff;
-        int counterConstante = 40;
+        int counterConstante = counter;
         String title;
         List<String> lstDataFinal = new ArrayList<>();
         try {
@@ -3121,13 +3103,15 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
                     oTPreenregistrement.getLgPREENREGISTREMENTID(), oTPreenregistrement.getDtUPDATED());
             List<String> generateDataSummarys = generateDataSummaryDepot(oTPreenregistrement);
             List<String> commentaires = generateCommentaire(oTPreenregistrement, mvtTransaction);
-            if (datas.size() <= counter) {
+            int[] bornes = bornesPages(datas, counter);
+            if (bornes.length <= 1) {
                 imp.buildTicket(datas, infoSellers, Collections.emptyList(), generateDataSummarys, commentaires,
                         fileBarecode);
                 print(imp, oTPreenregistrement);
 
             } else {
-                page = datas.size() / counter;
+                page = bornes.length - 1;
+                counter = bornes[0];
                 imp.numeroterPages(page + 1);
                 while (page != pageCurrent) {
                     for (int i = k; i < counter; i++) {
@@ -3138,12 +3122,7 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
 
                     print(imp, oTPreenregistrement);
                     k = counter;
-                    diff = datas.size() - counter;
-                    if (diff > counterConstante) {
-                        counter = counter + counterConstante;
-                    } else {
-                        counter = counter + diff;
-                    }
+                    counter = bornes[pageCurrent + 1];
 
                     pageCurrent++;
                     lstDataFinal.clear();
@@ -4585,6 +4564,56 @@ public class GenerateTicketServiceImpl implements GenerateTicketService {
         }
         totaux.values().removeIf(montant -> montant == 0);
         return totaux;
+    }
+
+    /*
+     * Demande du 11/12 : nombre de produits par page du ticket de caisse, reglable (parametre
+     * KEY_TICKET_PRODUITS_PAR_PAGE, 40 par defaut) ; au-dela, le ticket continue sur la page suivante (« Page 2/3 »).
+     * Valeur absente, illisible ou inferieure a 1 : 40, comme avant.
+     */
+    public static final String CLE_PRODUITS_PAR_PAGE = "KEY_TICKET_PRODUITS_PAR_PAGE";
+    public static final int PRODUITS_PAR_PAGE_DEFAUT = 40;
+
+    static int produitsParPage(String valeur) {
+        try {
+            int n = Integer.parseInt(valeur == null ? "" : valeur.trim());
+            return n >= 1 ? n : PRODUITS_PAR_PAGE_DEFAUT;
+        } catch (NumberFormatException e) {
+            return PRODUITS_PAR_PAGE_DEFAUT;
+        }
+    }
+
+    /**
+     * Demande du 11/12 : le ticket est decoupe par PRODUITS (et non par lignes imprimees) : n produits par ticket,
+     * chaque produit garde ses lignes de mention (promotion, credit par tiers-payant) avec lui, le trait et le montant
+     * total vont sur le dernier ticket. Rend la fin (exclue) de chaque ticket dans {@code datas} ; un seul element = un
+     * seul ticket. Plus de dernier ticket sans produit quand le nombre de produits est un multiple de n.
+     */
+    static int[] bornesPages(List<String> datas, int n) {
+        List<Integer> bornes = new ArrayList<>();
+        int produits = 0;
+        for (int i = 0; i < datas.size(); i++) {
+            if (estLigneProduit(datas.get(i))) {
+                if (produits == n) {
+                    bornes.add(i);
+                    produits = 0;
+                }
+                produits++;
+            }
+        }
+        bornes.add(datas.size());
+        return bornes.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /** Ligne produit du ticket : « quantite;...;designation;prix;montant », quantite renseignee. */
+    static boolean estLigneProduit(String ligne) {
+        String[] p = ligne == null ? new String[0] : ligne.split(";", -1);
+        return p.length >= 5 && !p[0].trim().isEmpty();
+    }
+
+    private int produitsParPage() {
+        TParameters p = getEntityManager().find(TParameters.class, CLE_PRODUITS_PAR_PAGE);
+        return produitsParPage(p == null ? null : p.getStrVALUE());
     }
 
     private int breakingTicketZParam() {

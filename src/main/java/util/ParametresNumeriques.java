@@ -19,7 +19,7 @@ public final class ParametresNumeriques {
     private static final Set<String> CLES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             /* nombres de tickets imprimes */
             "KEY_NOMBRE_TICKETS_VNO", "KEY_NOMBRE_TICKET_OTHER_ESPECE", "KEY_TICKET_COUNT", "KEY_TICKET_COUNTMVT",
-            "BREAKING_TICKET_Z", "KEY_TAILLE_NOM_OFFICINE_TICKET",
+            "BREAKING_TICKET_Z", "KEY_TAILLE_NOM_OFFICINE_TICKET", "KEY_TICKET_PRODUITS_PAR_PAGE",
             /* seuils, ecarts, tolerances, montants */
             "KEY_CORRESPONDANCE_SEUIL_ECART_PRIX", "KEY_POINTAGE_BL_TOLERANCE", "KEY_INDICE_SECURITY",
             "KEY_MAX_PRICE_POURCENT_VENTE", "KEY_MAX_PRICE_POURCENT_VENTE_SEND_SMS", "KEY_MAX_VALUE_INVENTAIRE",
