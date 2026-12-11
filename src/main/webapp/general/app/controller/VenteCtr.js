@@ -1173,6 +1173,9 @@ Ext.define('testextjs.controller.VenteCtr', {
             grid.updateLayout();
             return;
         }
+        if (me._remiseAZeroEnCours) {
+            return; // mises en page suspendues : l'ecran n'est pas encore pose, resetAll ajuste la grille a la fin
+        }
         me.fitGridToPanel(grid);
     },
     /* Ajuste la hauteur de la grille pour que le bas de l'écran de vente
@@ -6483,7 +6486,36 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         });
     },
+    /*
+     * Remise a zero de l'ecran (cloture, mise en attente, sortie). Demande du 11/12 (sonde et profil Firefox de moaye) :
+     * chaque champ remis a zero, chaque bloc cache relancait une mise en page de tout l'ecran (21 au comptant, 40 apres
+     * une vente assurance, jusqu'a 1 s sur la caisse). Les mises en page sont suspendues pendant la remise a zero et
+     * faites une seule fois a la fin ; la hauteur de la grille (fitGridToPanel, qui mesure l'ecran) est calculee
+     * ensuite, sur l'ecran deja remis.
+     */
     resetAll: function (montantRemis) {
+        const me = this;
+        me._remiseAZeroEnCours = true;
+        Ext.suspendLayouts();
+        try {
+            me.remettreEcranAZero(montantRemis);
+        } finally {
+            me._remiseAZeroEnCours = false;
+            Ext.resumeLayouts(true);
+        }
+        if (me._gridFillMode) {
+            const grid = me.getVnogrid && me.getVnogrid();
+            if (grid) {
+                if (Ext.AbstractComponent.layoutSuspendCount) {
+                    // un appelant tient encore les mises en page : mesurer une fois l'ecran pose
+                    Ext.defer(me.fitGridToPanel, 1, me, [grid]);
+                } else {
+                    me.fitGridToPanel(grid);
+                }
+            }
+        }
+    },
+    remettreEcranAZero: function (montantRemis) {
         const me = this;
         me.afficherPaiementMobile(null);
         me.current = null;
