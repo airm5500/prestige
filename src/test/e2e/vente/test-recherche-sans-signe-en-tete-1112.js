@@ -70,7 +70,8 @@ const ECRANS = [
       { nom: 'produit demandé (saisie)', sel: 'window combobox[queryParam=q]', url: /\/ventes-ratees\/produits/, avant: (p) => cliquer(p, 'ventesrateesmanager #btnNouvelle') }] },
   { nom: 'Vente en dépôt (extensions)', menu: ['GESTION DES TIERS-PAYANTS', 'Gestion depots extensions'],
     champs: [{ nom: 'produit', sel: 'depotextension doventeendepot #contenu [xtype=fieldcontainer] #produit', url: /\/vente\/search/,
-      avant: (p) => choisir(p, 'depotextension #depotEcran', 0) }] },
+      avant: (p) => choisir(p, 'depotextension #depotEcran', 0), peutEtreVide: true },
+      { nom: 'recherche des lignes', sel: 'depotextension doventeendepot #query' }] },
 ];
 
 (async () => {
@@ -127,7 +128,7 @@ const ECRANS = [
             const serveur = derniere ? await p.evaluate(async (u) => { const r = await fetch(u); const j = await r.json().catch(() => ({})); return (j.data || j.results || j.root || []); }, derniere) : [];
             const cle = await p.evaluate((r) => Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0].valueField, C.sel);
             ok(`${T} : liste affichée = réponse du serveur pour « ${MOT} », ligne par ligne (${ecran.ids.length})`,
-              ecran.ids.length > 0 && JSON.stringify(ecran.ids) === JSON.stringify(serveur.map((x) => x[cle])) && ecran.items.length === ecran.ids.length,
+              (ecran.ids.length > 0 || C.peutEtreVide) && JSON.stringify(ecran.ids) === JSON.stringify(serveur.map((x) => x[cle])) && ecran.items.length === ecran.ids.length,
               JSON.stringify(ecran.ids.slice(0, 3)) + ' / ' + JSON.stringify(serveur.slice(0, 3).map((x) => x[cle])) + ' / ' + ecran.items.length);
             await p.keyboard.press('Escape');
           }

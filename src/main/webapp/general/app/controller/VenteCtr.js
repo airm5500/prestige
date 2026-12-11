@@ -2320,6 +2320,13 @@ Ext.define('testextjs.controller.VenteCtr', {
             return;
         }
         const valeur = (field.getValue() || '').trim();
+        /* plan du 11/12, point 4 : un signe tape en tete est retire (rechercheSansSigne), le champ reste vide ; vide
+           avant et vide apres, rien n'a change : pas de rechargement (il reprendrait le focus pendant la frappe) */
+        const avant = field.prTexteAvant || '';
+        field.prTexteAvant = valeur;
+        if (valeur === '' && avant === '') {
+            return;
+        }
         if (valeur === me.derniereRechercheArticle) {
             return;
         }

@@ -1920,6 +1920,12 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
             return;
         }
         const valeur = (field.getValue() || '').trim();
+        /* plan du 11/12, point 4 : vide avant et vide apres (signe tape en tete retire), pas de rechargement */
+        const avant = field.prTexteAvant || '';
+        field.prTexteAvant = valeur;
+        if (valeur === '' && avant === '') {
+            return;
+        }
         if (valeur === me.derniereRechercheArticle) {
             return;
         }
