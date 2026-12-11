@@ -278,3 +278,10 @@ tirée de `integration/recette-2026-10-29` (5b0354009).
   - menu arrivé après 15 s ;
   - enregistrement de « Choisir les notifications » sans menu (préexistant).
 - Codex 6 : voir `RETOUR_CODEX_6.md`.
+
+- Codex 7 (contre-vérification de b2b3f3506) : `RETOUR_CODEX_7.md`.
+  - Un défaut, introduit par la correction de la cloche, a été prouvé puis corrigé : quand les compteurs ne répondaient
+    pas, le panneau s'ouvrait 30 s plus tard. Il s'ouvre maintenant en 3 s au plus.
+  - Le test a été renforcé et l'oracle du test de performance aligné.
+  - Les autres points sont des remarques ou existaient déjà.
+  - Résultat final : test-cloche-postes-1112 11/11.
