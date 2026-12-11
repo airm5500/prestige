@@ -303,8 +303,9 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
       const avantId = await p.evaluate(() => Ext.ComponentQuery.query('tableaubordcommande')[0].getId());
       await V.ouvrirMenu(p, m.parent, m.entree);
       await p.waitForFunction((id) => Ext.ComponentQuery.query('tableaubordcommande').some((c) => c.getId() !== id && c.isVisible(true) && c.body.dom.querySelector('[data-tb="titre"]')), avantId, { timeout: 60000 });
+      await p.waitForTimeout(1500);
       const o = await p.evaluate(() => { const t = Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelector('[data-tb="titre"]').getBoundingClientRect(), x = document.elementFromPoint(t.left + Math.min(t.width, 40) / 2, t.top + t.height / 2);
-        return { titreVisible: t.top >= 0 && t.bottom <= window.innerHeight && t.right <= window.innerWidth, titreLibre: !!x && !!x.closest('[data-tb="titre"]') }; });
+        return { titreVisible: t.top >= 0 && t.bottom <= window.innerHeight && t.right <= window.innerWidth, titreLibre: !!x && !!x.closest('[data-tb="titre"]'), dessus: x ? (x.className || x.tagName) : null }; });
       ok(`${t} Entrée « Tableau de bord commande » du volet cliquée, écran rouvert, titre visible et non recouvert`, o.titreVisible && o.titreLibre, JSON.stringify(o));
       await p.evaluate(() => { Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.scrollTop = 0; });
       await molette();
