@@ -299,8 +299,10 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
       await p.waitForTimeout(1000);
       const t = `[${w}x${h}]`;
       /* entree du volet : visible, entiere et non recouverte (c'est elle qui recoit le clic), a chaque taille */
-      await V.ouvrirMenu(p, m.parent, m.entree).catch(() => null);
-      await p.waitForTimeout(1500);
+      /* retour Codex 4 : le clic doit reussir (pas d'erreur avalee) et rouvrir un NOUVEL ecran */
+      const avantId = await p.evaluate(() => Ext.ComponentQuery.query('tableaubordcommande')[0].getId());
+      await V.ouvrirMenu(p, m.parent, m.entree);
+      await p.waitForFunction((id) => Ext.ComponentQuery.query('tableaubordcommande').some((c) => c.getId() !== id && c.isVisible(true) && c.body.dom.querySelector('[data-tb="titre"]')), avantId, { timeout: 60000 });
       const o = await p.evaluate(() => { const t = Ext.ComponentQuery.query('tableaubordcommande')[0].body.dom.querySelector('[data-tb="titre"]').getBoundingClientRect(), x = document.elementFromPoint(t.left + Math.min(t.width, 40) / 2, t.top + t.height / 2);
         return { titreVisible: t.top >= 0 && t.bottom <= window.innerHeight && t.right <= window.innerWidth, titreLibre: !!x && !!x.closest('[data-tb="titre"]') }; });
       ok(`${t} Entrée « Tableau de bord commande » du volet cliquée, écran rouvert, titre visible et non recouvert`, o.titreVisible && o.titreLibre, JSON.stringify(o));
@@ -333,6 +335,19 @@ const num = (t) => Number(String(t).replace(/[\s  ]/g, '').replace(',', '.').
     await V.connexion(p2, ENV_E2E.LOGIN, 'e2etest');
     ok('11. Sans le droit : pas de sous-menu « Tableau de bord commande »', (await noeud(p2, 'tableaubordcommande')) === null);
     const cec = await noeud(p2, 'i_order_manager');
+    /* retour Codex 4 : le volet GESTION DES COMMANDES reellement ouvert au clic ne montre pas l'entree */
+    const ouvrirVolet = async (pg) => {
+      if (await pg.locator('.prestige-nav .x-grid-row').filter({ visible: true }).count() === 0) {
+        const id = await pg.evaluate(() => { const n = Ext.ComponentQuery.query('navigation')[0]; return n.placeholder ? n.placeholder.getId() : null; });
+        if (id) { await pg.click('#' + id); }
+      }
+      await pg.locator('.prestige-nav .x-grid-row').filter({ visible: true }).filter({ hasText: cec.parent }).first().click();
+      await pg.locator('.prestige-flyout-menu .x-menu-item').filter({ visible: true }).first().waitFor({ timeout: 10000 });
+      return pg.evaluate(() => Array.from(document.querySelectorAll('.prestige-flyout-menu .x-menu-item')).filter((e) => e.offsetParent).map((e) => e.innerText.trim()));
+    };
+    const voletSans = await ouvrirVolet(p2);
+    ok('11. Sans le droit : volet GESTION DES COMMANDES ouvert au clic, sans « Tableau de bord commande »', voletSans.length > 0 && voletSans.includes(cec.entree) && !voletSans.includes('Tableau de bord commande'), voletSans.join(' | '));
+    await p2.keyboard.press('Escape');
     await V.ouvrirMenu(p2, cec.parent, cec.entree);
     await p2.waitForFunction(() => Ext.ComponentQuery.query('commandesencours').some((c) => c.isVisible(true) && c.droits), null, { timeout: 60000 });
     ok('11. Sans le droit : pas d\'onglet du tableau dans « Commandes en cours »', await p2.evaluate((o) => { const x = Ext.ComponentQuery.query(o)[0]; return !x || !x.isVisible(true); }, onglet));
