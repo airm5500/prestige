@@ -57,8 +57,6 @@ const PRODUIT_VENTE = (x) => `${x} #contenu [xtype=fieldcontainer] #produit`;
 const ECRANS = [
   { nom: 'Vente', menu: ['SERVICE CLIENT', 'Ventes'], ajout: 'cloturerventemanager #addBtn',
     champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true },
-      /* recherche du client : vente assurance (choix du type au clic), Entree non pressee (elle ouvrirait la liste des clients) */
-      { nom: 'client', sel: 'doventemanager #contenu #clientSearchTextField', mot: 'ZZQX', avant: assurance },
       /* parcours ordonnance : ouvert comme a la validation quand le serveur reclame le medecin (meme appel que
          retours/test-point4-ordonnance.js) ; aucun client ni medecin n'est choisi, rien n'est ecrit */
       { nom: 'client du parcours ordonnance', sel: 'ordonnanceparcours #rechercheClient', url: /\/client\/lambda/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
@@ -66,7 +64,9 @@ const ECRANS = [
       { nom: 'médecin du parcours ordonnance', sel: 'ordonnanceparcours #rechercheMedecin', url: /\/medecin\/medecins/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
         avant: (p) => p.evaluate(() => Ext.ComponentQuery.query('ordonnanceparcours')[0].allerAuVolet(1)) },
       { nom: 'médecin (fenêtre de choix)', sel: 'medecin #queryMedecin', url: /\/medecin\/medecins/, param: 'query', filtre: true, sansEntree: true, mot: 'ZZQX',
-        avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('ordonnanceparcours').forEach((f) => f.close())); await p.evaluate(() => testextjs.app.getController('VenteCtr').showMedicinWindow()); } }] },
+        avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('ordonnanceparcours').forEach((f) => f.close())); await p.evaluate(() => testextjs.app.getController('VenteCtr').showMedicinWindow()); } },
+      /* recherche du client : vente assurance (choix du type au clic), Entree non pressee (elle ouvrirait la liste des clients) */
+      { nom: 'client', sel: 'doventemanager #contenu #clientSearchTextField', mot: 'ZZQX', avant: async (p) => { await p.evaluate(() => Ext.ComponentQuery.query('medecin').forEach((f) => f.close())); await assurance(p); } }] },
   { nom: 'Pré-vente', menu: ['SERVICE CLIENT', 'Pre-vente'], ajout: 'preenregistrementmanager #addBtn',
     champs: [{ nom: 'produit', sel: PRODUIT_VENTE('doventemanager'), url: /\/vente\/search/ }, { nom: 'recherche des lignes', sel: 'doventemanager #query', url: /\/vente\/deatails/, param: 'query', filtre: true }] },
   { nom: 'Vente dépôt', menu: ['SERVICE CLIENT', 'Vente dépôt'], ajout: 'ventedepot #addBtn',
