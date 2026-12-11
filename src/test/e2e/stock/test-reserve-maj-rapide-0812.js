@@ -161,6 +161,8 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     /* demande du 11/12 : l'onglet s'ouvre sur la liste des MAJ ; « Nouvelle MAJ » ouvre la saisie */
     await V.cliquer(p, '#reservemanagerID #ongletMajRapide #mlNouvelle');
     await p.waitForFunction(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletMajRapide #mrPanier'); return g && g.majId && g.motifsCharges && g.isVisible(true); }, null, { timeout: 30000 });
+    await p.waitForFunction(() => { const a = document.activeElement; const c = a && a.id && Ext.getCmp(a.id.replace(/-inputEl$/, '')); return c && c.itemId === 'mrProduit'; }, null, { timeout: 8000 }).catch(() => {});
+    await pause(300);
 
     /* ---- 1. ajout au panier, valeurs actuelles = base ---- */
     for (const k of [1, 2, 3]) { await ajouter(k); }

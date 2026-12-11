@@ -188,7 +188,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
         /* saisie d'une quantite : entier, jamais negatif (le signe moins ne se tape pas), l'autre valeur suit
            a chaque frappe (retours du 11/12, A4 et A5) */
         var editeurQte = function (champ) {
-            return {xtype: 'numberfield', minValue: 0, allowDecimals: false, hideTrigger: true, selectOnFocus: true,
+            /* allowExponential (vrai par defaut en ExtJS 4.2) laissait taper « - », « + » et « e » : chiffres seuls */
+            return {xtype: 'numberfield', minValue: 0, allowDecimals: false, allowExponential: false, maskRe: /[0-9]/,
+                hideTrigger: true, selectOnFocus: true,
                 enableKeyEvents: true, itemId: 'mrSaisie-' + champ,
                 listeners: {
                     change: function (f, v) {
@@ -237,7 +239,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
                 }},
             {
                 /* texte et non icones : une icone d'actioncolumn est une image, un ✓ dessine en CSS n'y apparait pas */
-                header: '', width: 58, align: 'center', sortable: false, menuDisabled: true,
+                /* ✓ et ✕ entiers (58 rognait le ✕) */
+                header: '', width: 72, align: 'center', sortable: false, menuDisabled: true,
                 renderer: function () {
                     return '<span class="mr-valider-ligne" data-qtip="Valider ce produit seul">&#10003;</span>'
                             + '<span class="mr-retirer-ligne" data-qtip="Retirer du panier">&#10005;</span>';
@@ -245,6 +248,16 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapideGrid', {
             }
         ];
         me.listeners = {
+            /* retours du 11/12, A6 : en-tetes jamais coupes (meme regle que le suivi des mouvements) */
+            afterrender: function (g) {
+                if (window.PrestigeEntetes) {
+                    PrestigeEntetes.suivre(g);
+                    /* carte cachee au rendu (en-tetes de largeur nulle) : ajustee quand elle s'affiche */
+                    g.on('activate', function () {
+                        Ext.defer(PrestigeEntetes.ajuster, 50, null, [g]);
+                    });
+                }
+            },
             cellclick: function (v, td, col, rec, tr, row, e) {
                 if (e.getTarget('.mr-valider-ligne')) {
                     me.valider(null, rec);

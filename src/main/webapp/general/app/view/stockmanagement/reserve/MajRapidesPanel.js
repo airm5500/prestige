@@ -157,6 +157,15 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                     displayMsg: 'MAJ {0} à {1} sur {2}', emptyMsg: 'Aucune MAJ'
                 }],
             listeners: {
+                afterrender: function (g) {
+                    if (window.PrestigeEntetes) {
+                        PrestigeEntetes.suivre(g);
+                        /* carte cachee au rendu (en-tetes de largeur nulle) : ajustee quand elle s'affiche */
+                        g.on('activate', function () {
+                            Ext.defer(PrestigeEntetes.ajuster, 50, null, [g]);
+                        });
+                    }
+                },
                 selectionchange: function () {
                     me.annulerMajAbandon();
                     me.majBoutons();
@@ -195,6 +204,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                 {header: 'Validé par', dataIndex: 'validePar', width: 130, renderer: texte},
                 {header: 'Validé le', dataIndex: 'dtValidation', width: 120}
             ],
+            listeners: {
+                afterrender: function (g) {
+                    if (window.PrestigeEntetes) {
+                        PrestigeEntetes.suivre(g);
+                        /* carte cachee au rendu (en-tetes de largeur nulle) : ajustee quand elle s'affiche */
+                        g.on('activate', function () {
+                            Ext.defer(PrestigeEntetes.ajuster, 50, null, [g]);
+                        });
+                    }
+                }
+            },
             dockedItems: [{
                     xtype: 'toolbar', dock: 'top', items: [
                         {xtype: 'button', itemId: 'mdRetour', text: '← Liste des MAJ', handler: function () {

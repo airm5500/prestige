@@ -415,7 +415,7 @@ const distance = (a, b) => { const x = rgb(a), y = rgb(b); return Math.sqrt((x[0
       return ['ZZMJS' + x[0].slice(-1), (x[1] === 'ASSORT' ? 'REAPPRO RESERVE' : 'REAPPRO RAYON') + ' (MAJ rapide)', x[2], x[3] + '→' + x[5], x[4] + '→' + x[6]].join('|'); }).sort();
     ok('B. Filtre « MAJ RAPIDES » : exactement les 2 MAJ rapides de la base, ligne par ligne ; le mouvement ordinaire de P4 absent', JSON.stringify(he) === JSON.stringify(hb) && hb.length === 2, JSON.stringify(he) + ' / ' + JSON.stringify(hb));
     const tele = p.waitForEvent('download', { timeout: 60000 });
-    await p.locator('#reservemanagerID #ongletHistorique .x-btn').filter({ hasText: 'Exporter (Excel)' }).first().click();
+    await V.cliquer(p, '#reservemanagerID #ongletHistorique button[text="Exporter (Excel)"]');
     const dl = await tele;
     const fichier = path.join(dossier, dl.suggestedFilename());
     await dl.saveAs(fichier);
