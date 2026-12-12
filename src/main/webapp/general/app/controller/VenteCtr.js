@@ -6137,60 +6137,64 @@ Ext.define('testextjs.controller.VenteCtr', {
             method: 'GET',
             url: '../api/v1/ventestats/' + venteId,
             success: function (response, options) {
-                const result = Ext.JSON.decode(response.responseText, true);
-                if (result.success) {
-                    let record = result.data;
-                    let lgTYPEVENTEID = record.lgTYPEVENTEID, lgREMISEID = record.lgREMISEID,
-                            lgUSERVENDEURID = record.lgUSERVENDEURID;
-                    let lgNATUREVENTEID = record.lgNATUREVENTEID, intPRICEREMISE = record.intPRICEREMISE,
-                            intPRICE = record.intPRICE,
-                            ayantDroit = record.ayantDroit, client = record.client;
-                    const reglements = record.reglements;
-                    me.current = {
-                        'intPRICE': record.intPRICE,
-                        'lgPREENREGISTREMENTID': record.lgPREENREGISTREMENTID,
-                        // rappelee en bas de l'ecran, sous la liste des articles
-                        'dateHeureCreation': record.dateHeureCreation
-                    };
-                    /* retour du 25/11, point 4 : la vente rappelee n'est plus « en attente » : le nombre du bouton
-                     * est relu (sans elle) des qu'elle est ouverte */
-                    me.majNombreAttente();
-                    me.netAmountToPay = null;
-                    me.ayantDroit = ayantDroit;
-                    /* retours du 10/12 (point 1) : la vente rappelee ne porte que son propre client ; celui de la
-                     * vente quittee restait en memoire et cachait « ASSOCIER UN CLIENT » sur une vente sans client */
-                    me.client = null;
-                    // Vente en attente : pas encore de règlements en base, on
-                    // restaure le mode mémorisé à la mise en attente : d'abord
-                    // celui persisté côté serveur, sinon celui du poste (localStorage)
-                    let typeReglementARestaurer = me.getTypeReglementToDisplay(reglements, record.differe);
-                    if ((!reglements || reglements.length === 0) && typeReglementARestaurer === '1') {
-                        typeReglementARestaurer = record.typeReglementAttente
-                                || me.getRememberedPreventeMode(record.lgPREENREGISTREMENTID)
-                                || typeReglementARestaurer;
-                    }
-                    me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
-                    me.updateAmountFields((parseInt(intPRICE) - parseInt(intPRICEREMISE)), intPRICEREMISE, intPRICE);
-                    if (lgTYPEVENTEID === '2' || lgTYPEVENTEID === '3') {
-                        me.loadClientAssurance(client, lgTYPEVENTEID, ayantDroit);
-                    }
-                    if (lgTYPEVENTEID === '1' && client) {
-                        me.client = new testextjs.model.caisse.ClientLambda(record.client);
-                        me.updateClientLambdInfos();
-                        me.showAndHideInfosStandardClient(true);
-                        // Vente rappelee avec son client : le bouton « associer un client » n'a plus d'objet
-                        me.refreshBtnClientComptant();
-                    }
-                    me.refresh();
-                    me.afficherPaiementMobile(record.paiementMobile, record.intPRICE - (record.intPRICEREMISE || 0));
-                    me.controlerDetailPanier(record.lgPREENREGISTREMENTID);
-
-
-                }
-
+                /* gels du 11/12 (moaye, reprise d'une vente) : l'ecran rempli en une seule mise en page */
+                me.enUneMiseEnPage(me.appliquerVenteRelue, [response]);
             }
         });
 
+    },
+    appliquerVenteRelue: function (response) {
+        const me = this;
+        const result = Ext.JSON.decode(response.responseText, true);
+        if (result.success) {
+            let record = result.data;
+            let lgTYPEVENTEID = record.lgTYPEVENTEID, lgREMISEID = record.lgREMISEID,
+                    lgUSERVENDEURID = record.lgUSERVENDEURID;
+            let lgNATUREVENTEID = record.lgNATUREVENTEID, intPRICEREMISE = record.intPRICEREMISE,
+                    intPRICE = record.intPRICE,
+                    ayantDroit = record.ayantDroit, client = record.client;
+            const reglements = record.reglements;
+            me.current = {
+                'intPRICE': record.intPRICE,
+                'lgPREENREGISTREMENTID': record.lgPREENREGISTREMENTID,
+                // rappelee en bas de l'ecran, sous la liste des articles
+                'dateHeureCreation': record.dateHeureCreation
+            };
+            /* retour du 25/11, point 4 : la vente rappelee n'est plus « en attente » : le nombre du bouton
+             * est relu (sans elle) des qu'elle est ouverte */
+            me.majNombreAttente();
+            me.netAmountToPay = null;
+            me.ayantDroit = ayantDroit;
+            /* retours du 10/12 (point 1) : la vente rappelee ne porte que son propre client ; celui de la
+             * vente quittee restait en memoire et cachait « ASSOCIER UN CLIENT » sur une vente sans client */
+            me.client = null;
+            // Vente en attente : pas encore de règlements en base, on
+            // restaure le mode mémorisé à la mise en attente : d'abord
+            // celui persisté côté serveur, sinon celui du poste (localStorage)
+            let typeReglementARestaurer = me.getTypeReglementToDisplay(reglements, record.differe);
+            if ((!reglements || reglements.length === 0) && typeReglementARestaurer === '1') {
+                typeReglementARestaurer = record.typeReglementAttente
+                        || me.getRememberedPreventeMode(record.lgPREENREGISTREMENTID)
+                        || typeReglementARestaurer;
+            }
+            me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
+            me.updateAmountFields((parseInt(intPRICE) - parseInt(intPRICEREMISE)), intPRICEREMISE, intPRICE);
+            if (lgTYPEVENTEID === '2' || lgTYPEVENTEID === '3') {
+                me.loadClientAssurance(client, lgTYPEVENTEID, ayantDroit);
+            }
+            if (lgTYPEVENTEID === '1' && client) {
+                me.client = new testextjs.model.caisse.ClientLambda(record.client);
+                me.updateClientLambdInfos();
+                me.showAndHideInfosStandardClient(true);
+                // Vente rappelee avec son client : le bouton « associer un client » n'a plus d'objet
+                me.refreshBtnClientComptant();
+            }
+            me.refresh();
+            me.afficherPaiementMobile(record.paiementMobile, record.intPRICE - (record.intPRICEREMISE || 0));
+            me.controlerDetailPanier(record.lgPREENREGISTREMENTID);
+
+
+        }
     },
     /**
      * Re-contrôle du panier à son ouverture : entre la mise en attente et la reprise, le stock a pu
