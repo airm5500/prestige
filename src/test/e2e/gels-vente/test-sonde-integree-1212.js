@@ -44,7 +44,8 @@ const CHROME = process.env.CHROME_CDP || path.join(process.env.PLAYWRIGHT_BROWSE
 const LOGS = path.join(process.env.PAYARA_DOMAINE || ('D:/payara5/payara5/glassfish/domains/' + DOMAINE), 'logs');
 const SOURCES = process.env.E2E_SOURCES || '';
 const PORT = 9300 + Math.floor(Math.random() * 600);
-const POSTE = 'ZZAUDIT CAISSE 1212';
+/* nom de poste propre a chaque execution : deux executions concurrentes ne s'effacent pas leurs lignes */
+const POSTE = 'ZZAUDIT CAISSE ' + String(Date.now()).slice(-6);
 const PARAM = 'SONDE_GELS_ACTIF';
 
 const res = [];
@@ -293,12 +294,13 @@ const SONDE_TM = (() => {
   const gelsServeurE = lE.reduce((s, l) => s + (l.gels || []).length, 0);
   ok('E. aucune ligne de gel ecrite au serveur pour la periode cachee', gelsServeurE === 0 && (!envoyeE || !(envoyeE.gels || []).length), lE.length + ' lignes, ' + gelsServeurE + ' gels');
 
-  /* E2. vrai blocage juste apres le retour au premier plan (110 ms apres, la sonde a deja battu page visible) : c'est
-     un vrai gel de la caisse, il doit etre compte (retour de Codex : la marge de 100 ms le masquait) */
+  /* E2. vrai blocage des le retour au premier plan, avant le premier battement visible de la sonde : c'est un vrai gel
+     de la caisse, il doit etre compte (retours de Codex : la marge de 100 ms, puis le dernier battement cache, le
+     masquaient) */
   const cE2 = await P.ev('PrestigeSondeGels.cumul()');
   await cdp.send('Target.activateTarget', { targetId: t2 });
   await pause(5000);
-  await P.ev('(() => { document.addEventListener("visibilitychange", function f() { if (!document.hidden) { document.removeEventListener("visibilitychange", f); setTimeout(() => { const t = performance.now(); while (performance.now() - t < 1500) { } }, 110); } }); return 1; })()');
+  await P.ev('(() => { document.addEventListener("visibilitychange", function f() { if (!document.hidden) { document.removeEventListener("visibilitychange", f); setTimeout(() => { const t = performance.now(); while (performance.now() - t < 1500) { } }, 0); } }); return 1; })()');
   await cdp.send('Target.activateTarget', { targetId: P.targetId });
   await pause(3500);
   const cE3 = await P.ev('PrestigeSondeGels.cumul()');
