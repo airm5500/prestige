@@ -143,6 +143,29 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.ZoneGeographiqueMan
 
                         }]
                 }, {
+                    /* Demande du 12/12 (ferke) : export des produits de l'emplacement, une ligne par produit,
+                       repris par l'import de la mise en place de la reserve. */
+                    xtype: 'actioncolumn',
+                    itemId: 'colExportProduits',
+                    width: 54,
+                    sortable: false,
+                    menuDisabled: true,
+                    items: [{
+                            iconCls: 'export_csv_icon',
+                            tooltip: 'Exporter les produits de l\'emplacement (CSV)',
+                            scope: this,
+                            handler: function (grid, rowIndex) {
+                                this.exporterProduits(grid.getStore().getAt(rowIndex), 'csv');
+                            }
+                        }, {
+                            iconCls: 'xls',
+                            tooltip: 'Exporter les produits de l\'emplacement (Excel)',
+                            scope: this,
+                            handler: function (grid, rowIndex) {
+                                this.exporterProduits(grid.getStore().getAt(rowIndex), 'xlsx');
+                            }
+                        }]
+                }, {
                     xtype: 'actioncolumn',
                     width: 30,
                     sortable: false,
@@ -373,6 +396,10 @@ Ext.define('testextjs.view.configmanagement.zonegeographique.ZoneGeographiqueMan
                 colonneComptage.setVisible(firstRec.get('KEYINTOACCOUNT') === true);
             }
         }
+    },
+    exporterProduits: function (rec, format) {
+        window.location = '../api/v1/zones-geographiques/produits/export?zoneID='
+                + encodeURIComponent(rec.get('lg_ZONE_GEO_ID')) + '&format=' + format;
     },
     onbtnexportCsv: function () {
         var extension = "csv";
