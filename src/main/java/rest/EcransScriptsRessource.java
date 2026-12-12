@@ -160,9 +160,25 @@ public class EcransScriptsRessource {
         return s.toString();
     }
 
+    /*
+     * Journaux de sanwi du 12/12 : un poste a 512 Mo de memoire Java mourait au demarrage dans cet assemblage
+     * (OutOfMemoryError). Les scripts pesent plus de 16 Mo ; tout passait par un StringBuilder de 16 millions de
+     * caracteres, double au premier caractere hors Latin-1, puis copie par toString() et getBytes() : plus de 100 Mo au
+     * plus fort. Chaque fichier est maintenant converti a part et ecrit en octets dans un tampon a la taille des
+     * fichiers : le paquet ne demande guere plus que deux fois sa taille, et reste identique octet pour octet.
+     */
     static Lot construire(String prefixe, Path racine, List<Path> fichiers, String signature, long t) {
-        StringBuilder js = new StringBuilder(16 * 1024 * 1024);
-        js.append("/* Prestige : scripts des ecrans, voir rest.EcransScriptsRessource */\nwindow.PRESTIGE_SCRIPTS={");
+        long taille = 64;
+        for (Path p : fichiers) {
+            try {
+                taille += Files.size(p) + 256;
+            } catch (IOException e) {
+                /* fichier illisible : il sera ignore plus bas */
+            }
+        }
+        ByteArrayOutputStream js = new ByteArrayOutputStream(
+                (int) Math.min(Integer.MAX_VALUE - 64, taille + taille / 16));
+        ecrire(js, "/* Prestige : scripts des ecrans, voir rest.EcransScriptsRessource */\nwindow.PRESTIGE_SCRIPTS={");
         boolean premier = true;
         for (Path p : fichiers) {
             String texte;
@@ -172,19 +188,28 @@ public class EcransScriptsRessource {
                 /* fichier illisible : absent de la table, il part par le reseau */
                 continue;
             }
-            if (!texte.isEmpty() && texte.charAt(0) == '﻿') {
+            if (!texte.isEmpty() && texte.charAt(0) == '\uFEFF') {
                 texte = texte.substring(1);
             }
             String chemin = prefixe + "/" + racine.relativize(p).toString().replace('\\', '/');
-            js.append(premier ? "" : ",").append('\n');
-            chaine(js, chemin);
-            js.append(':');
-            chaine(js, texte);
+            StringBuilder morceau = new StringBuilder(texte.length() + chemin.length() + 64);
+            morceau.append(premier ? "" : ",").append('\n');
+            chaine(morceau, chemin);
+            morceau.append(':');
+            chaine(morceau, texte);
+            texte = null;
+            ecrire(js, morceau.toString());
             premier = false;
         }
-        js.append("\n};\n");
-        byte[] brut = js.toString().getBytes(StandardCharsets.UTF_8);
+        ecrire(js, "\n};\n");
+        byte[] brut = js.toByteArray();
+        js = null;
         return new Lot(signature, empreinte(brut), brut, gzip(brut), t);
+    }
+
+    private static void ecrire(ByteArrayOutputStream js, String texte) {
+        byte[] b = texte.getBytes(StandardCharsets.UTF_8);
+        js.write(b, 0, b.length);
     }
 
     /** Chaine JavaScript entre guillemets. */
