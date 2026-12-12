@@ -69,6 +69,8 @@ async function ouvrirVenteEtProduit(p) {
     /* ---------- A et C : Firefox ---------- */
     ff = await G.connecter({ width: 1500, height: 900 }, 'firefox');
     const p = ff.p;
+    /* Firefox sans fenetre se dit regle pour limiter les animations : on joue le poste de caisse ordinaire */
+    await p.emulateMedia({ reducedMotion: 'no-preference' });
     /* C. juste apres l'ouverture : la vague des lettres est jouee (position et lueur seulement) */
     await p.waitForTimeout(1200);
     const debut = await animations(p);
@@ -123,6 +125,7 @@ async function ouvrirVenteEtProduit(p) {
     /* ---------- B : Chromium, compteurs du navigateur ---------- */
     ch = await G.connecter({ width: 1500, height: 900 }, 'chromium');
     const q2 = ch.p;
+    await q2.emulateMedia({ reducedMotion: 'no-preference' });
     await ouvrirVenteEtProduit(q2);
     await attendreRepos(q2, 20000);
     const cdp = await q2.context().newCDPSession(q2);
