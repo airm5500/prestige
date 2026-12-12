@@ -318,6 +318,8 @@ async function controler(p, nom, v, attendu, produits) {
     /* tiers payant carnet (type 2) ; une base sans modele de ce type (providence) copie un tiers payant d'assurance */
     const TPC = q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TYPE_TIERS_PAYANT_ID = '2' AND str_STATUT = 'enable'") !== '0' ? A.tiersPayant('RC', '2') : A.tiersPayant('RC', '1', "lg_TYPE_TIERS_PAYANT_ID = '2'");
     await A.clientAssure(api, 'REGLC', [{ tp: TPC, taux: 100 }]);
+    /* la recherche d'une vente carnet ne propose que les clients de type 2 (ClientServiceImpl.findClientAssurance) */
+    A.exec("UPDATE t_client SET lg_TYPE_CLIENT_ID = '2' WHERE lg_CLIENT_ID = '" + L.MARQUE + "-CL-REGLC'");
     await L.nouvelleVente(p);
     await L.choisirType(p, 'Carnet', '3');
     /* le bouton ne depend que du type de vente : une base sans carnet reel (providence) ne trouve pas le client
