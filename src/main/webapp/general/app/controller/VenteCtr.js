@@ -3240,7 +3240,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             headers: entetes,
             url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
+            /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
+               en page ; options est cette configuration, qui porte succesAjout */
             success: function (response, options) {
+                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+            },
+            succesAjout: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result && result.success && me.reponsePerimee(envoi)) {
@@ -9895,7 +9900,12 @@ Ext.define('testextjs.controller.VenteCtr', {
             headers: entetes,
             url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
+            /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
+               en page ; options est cette configuration, qui porte succesAjout */
             success: function (response, options) {
+                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+            },
+            succesAjout: function (response, options) {
                 progress.hide();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result && result.success && me.reponsePerimee(envoi)) {
