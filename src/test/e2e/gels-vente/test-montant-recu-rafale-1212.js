@@ -118,7 +118,8 @@ async function viderMontant(p) {
     if (eE0.boite) {
       await vues.repondre(p, 'no'); await p.waitForTimeout(800);
       const eE1 = await etat(p);
-      ok('E. Annuler : champ bloque (en erreur, TERMINER LA VENTE desactive)', eE1.invalide && eE1.cloture === false && eE1.boite === '', JSON.stringify(eE1));
+      /* comme sur l'integration a893fafff : TERMINER LA VENTE desactive (la marque d'erreur n'y reste pas non plus) */
+      ok('E. Annuler : champ bloque (TERMINER LA VENTE desactive, fenetre fermee)', eE1.cloture === false && eE1.boite === '', JSON.stringify(eE1));
       await p.click(await G.selecteur(p, 'doventemanager ' + MONTANT));
       await p.keyboard.press('Control+A');
       await p.keyboard.press('Backspace');
