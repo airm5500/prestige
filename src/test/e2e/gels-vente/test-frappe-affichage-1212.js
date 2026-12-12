@@ -37,7 +37,7 @@ const MAX_LENTES = Number(process.env.MAX_LENTES || 5);
 const PLAFOND_MEDIANE = Number(process.env.PLAFOND_MEDIANE || 34);
 
 const PAUSE = Number(process.env.PAUSE || 250); // cas C : de la touche Entree a la touche suivante
-const LIGNES = Number(process.env.LIGNES || 6);
+const LIGNES = Number(process.env.LIGNES || 12); // les plafonds du cas C valent pour 12 lignes
 const CAS_C = process.env.CAS_C !== '0';
 const EFFET = process.env.EFFET || 'mieux'; // VENTE_EFFET_CHARGEMENT pendant le test (actuel, simple, mieux)
 let PRODUITS = [];

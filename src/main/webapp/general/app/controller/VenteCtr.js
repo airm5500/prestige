@@ -1204,6 +1204,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         } finally {
             me._miseEnPageGroupee--;
             Ext.resumeLayouts(true);
+            /* suites reportees apres la mise en page (apresMiseEnPage), dans leur ordre, a la sortie du plus externe */
+            while (!me._miseEnPageGroupee && me._apresGroupe && me._apresGroupe.length) {
+                const suite = me._apresGroupe.shift();
+                suite.fn.apply(me, suite.args || []);
+            }
             if (!me._miseEnPageGroupee && me._ajusterGrilleApres) {
                 me._ajusterGrilleApres = false;
                 const grid = me._gridFillMode && me.getVnogrid && me.getVnogrid();
@@ -1217,6 +1222,18 @@ Ext.define('testextjs.controller.VenteCtr', {
                 }
             }
         }
+    },
+    /*
+     * Retour de Codex (12/12, 3e passe) : dans la reponse d'un ajout jouee en une seule mise en page, la file des scans
+     * en attente (finCreationVente, finAjout) ne repart qu'apres cette mise en page ; une boite « Produit non ajoute »
+     * est ainsi affichee avant l'envoi du scan suivant, comme avant le groupement. Hors groupement : tout de suite.
+     */
+    apresMiseEnPage: function (fn, args) {
+        const me = this;
+        if (!me._miseEnPageGroupee) {
+            return fn.apply(me, args || []);
+        }
+        (me._apresGroupe = me._apresGroupe || []).push({fn: fn, args: args});
     },
     /* Ajuste la hauteur de la grille pour que le bas de l'écran de vente
      * s'aligne juste au-dessus de la zone visible du panneau central : pas de
@@ -3251,10 +3268,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
                     if (creation) {
-                        me.finCreationVente(false);
+                        me.apresMiseEnPage(me.finCreationVente, [false]);
                     }
                     if (ajoutSeul) {
-                        me.finAjout();
+                        me.apresMiseEnPage(me.finAjout);
                     }
                     return;
                 }
@@ -3300,10 +3317,10 @@ Ext.define('testextjs.controller.VenteCtr', {
 
                 }
                 if (creation) {
-                    me.finCreationVente(false);
+                    me.apresMiseEnPage(me.finCreationVente, [false]);
                 }
                 if (ajoutSeul) {
-                    me.finAjout();
+                    me.apresMiseEnPage(me.finAjout);
                 }
 
             },
@@ -9911,10 +9928,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                 if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
                     if (creation) {
-                        me.finCreationVente(false);
+                        me.apresMiseEnPage(me.finCreationVente, [false]);
                     }
                     if (ajoutSeul) {
-                        me.finAjout();
+                        me.apresMiseEnPage(me.finAjout);
                     }
                     return;
                 }
@@ -9957,10 +9974,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                     });
                 }
                 if (creation) {
-                    me.finCreationVente(false);
+                    me.apresMiseEnPage(me.finCreationVente, [false]);
                 }
                 if (ajoutSeul) {
-                    me.finAjout();
+                    me.apresMiseEnPage(me.finAjout);
                 }
 
             },
