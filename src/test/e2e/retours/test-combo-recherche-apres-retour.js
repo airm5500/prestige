@@ -24,7 +24,9 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', ENV_E2E.BASE, '-sN', '--raw', '-e', s], { encoding: 'utf8' }).replace(/\r?\n$/, '');
 const debut = q('SELECT NOW()');
 const idUser = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
-const ventes = () => q(`SELECT IFNULL(GROUP_CONCAT(lg_PREENREGISTREMENT_ID), '') FROM t_preenregistrement WHERE dt_CREATED >= '${debut}' AND lg_USER_ID = '${idUser}'`);
+/* ventes creees par cette execution seulement : celles d'un autre test sur la meme base ne sont ni comptees ni retirees (12/12) */
+const ventes = () => q(`SELECT IFNULL(GROUP_CONCAT(lg_PREENREGISTREMENT_ID), '') FROM t_preenregistrement WHERE dt_CREATED >= '${debut}' AND lg_USER_ID = '${idUser}'`
+  + ` AND ${require('../outils/ventes-creees').filtreSql()}`);
 const evenementsJs = () => q(`SELECT COUNT(*) FROM t_application_event WHERE last_seen_at >= '${debut}' AND (message_court LIKE '%loadPage%' OR stack_extrait LIKE '%loadPage%')`);
 /* debuts de nom d'articles actifs, tous differents */
 const debuts = q("SELECT DISTINCT LOWER(LEFT(str_NAME, 3)) FROM t_famille WHERE str_STATUT = 'enable' AND str_NAME REGEXP '^[A-Za-z]{3}' ORDER BY 1 LIMIT 40")

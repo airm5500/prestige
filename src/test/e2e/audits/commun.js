@@ -163,8 +163,9 @@ function nettoyer() {
     'CREATE TEMPORARY TABLE za_c AS SELECT lg_CLIENT_ID id FROM t_client WHERE lg_CLIENT_ID IN ' + clientsLibres(v),
     'CREATE TEMPORARY TABLE za_tp AS SELECT lg_TIERS_PAYANT_ID id FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID IN ' + tiersPayantsLibres(v),
     /* ventes des autres executions touchees depuis le debut de celle-ci : leurs traces (journal, notifications, caisse)
-       ne sont pas retirees, meme ecrites par le meme compte */
-    "CREATE TEMPORARY TABLE za_e AS SELECT lg_PREENREGISTREMENT_ID id, IFNULL(str_REF, '') ref, IFNULL(lg_REGLEMENT_ID, '') reg FROM t_preenregistrement"
+       ne sont pas retirees, meme ecrites par le meme compte ; reg reste NULL sans reglement (Codex : une chaine vide
+       aurait protege les traces a piece vide) */
+    "CREATE TEMPORARY TABLE za_e AS SELECT lg_PREENREGISTREMENT_ID id, IFNULL(str_REF, '') ref, lg_REGLEMENT_ID reg FROM t_preenregistrement"
       + " WHERE (dt_CREATED >= '" + DEBUT + "' OR dt_UPDATED >= '" + DEBUT + "') AND lg_PREENREGISTREMENT_ID NOT IN (" + v + ")",
     "CREATE TEMPORARY TABLE za_v AS SELECT lg_PREENREGISTREMENT_ID id FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ")",
     'CREATE TEMPORARY TABLE za_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
