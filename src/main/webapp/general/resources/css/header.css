@@ -233,12 +233,36 @@
     margin-right: .35em;
 }
 
+/* Gels du 11/12 (profil Firefox de moaye) : la vague tournait en continu (30 s, infinie) sur filter et text-shadow,
+   que le navigateur ne confie pas a la carte graphique : toute la page etait redessinee 100 fois par seconde, meme au
+   repos (21 a 29 % du fil principal). La meme vague est maintenant jouee une fois, rejouee toutes les 30 s par l'en-tete
+   (classe hdr-vague, Header.js), en ne bougeant que la position (transform) et la lueur (opacite d'un double de la
+   lettre) ; rien ne tourne entre deux vagues. */
 #app-header .hdr-animated-letter {
     display: inline-block;
+    position: relative;
     line-height: 1;
     transform-origin: 50% 85%;
-    animation: hdrLetterWave 30s ease-in-out infinite;
+}
+
+#app-header .hdr-animated-letter::after {
+    content: attr(data-lettre);
+    position: absolute;
+    left: 0;
+    top: 0;
+    pointer-events: none;
+    opacity: 0;
+    text-shadow: 0 0 14px rgba(255, 255, 255, .82), 0 0 10px rgba(255, 255, 255, .58);
+}
+
+#app-header .hdr-vague .hdr-animated-letter,
+#app-header .hdr-vague .hdr-animated-letter::after {
+    animation: hdrLetterWave 1.2s ease-in-out 1;
     animation-delay: calc(var(--hdr-letter-offset, 0s) + (var(--hdr-letter-index, 0) * .16s));
+}
+
+#app-header .hdr-vague .hdr-animated-letter::after {
+    animation-name: hdrLetterLueur;
 }
 
 #app-header .hdr-animated-text--brand .hdr-animated-letter {
@@ -249,9 +273,22 @@
     --hdr-letter-offset: .8s;
 }
 
+/* memes temps qu'avant : 0,48 s de montee, 0,72 s de descente (1,6 % et 4 % de 30 s) */
 @keyframes hdrLetterWave {
-    0%, 4%, 100% { transform: translateY(0) scale(1); filter: none; text-shadow: none; }
-    1.6% { transform: translateY(-3px) scale(1.22); filter: drop-shadow(0 0 10px rgba(255,255,255,.58)); text-shadow: 0 0 14px rgba(255,255,255,.82); }
+    0%, 100% { transform: translateY(0) scale(1); }
+    40% { transform: translateY(-3px) scale(1.22); }
+}
+
+@keyframes hdrLetterLueur {
+    0%, 100% { opacity: 0; }
+    40% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #app-header .hdr-vague .hdr-animated-letter,
+    #app-header .hdr-vague .hdr-animated-letter::after {
+        animation: none;
+    }
 }
 
 @keyframes hdrMedkitBeat {
@@ -645,7 +682,7 @@
     50%      { background-color: #f0b27a; }
 }
 .avoir-tab-encours:not(.x-tab-active) {
-    animation: avoirPulse 1.4s infinite;
+    animation: avoirPulse 1.4s 3; /* gels du 11/12 : trois appels, puis la couleur de l'onglet reste */
 }
 
 /* ---- Pastille sur l'onglet ACTIF du menu des avoirs ---- */
@@ -659,7 +696,13 @@
     margin-right: 7px;
     vertical-align: middle;
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.65);
-    animation: avoirPastille 1.1s infinite;
+    animation: avoirPastille 1.1s 3; /* gels du 11/12 : trois battements, la pastille reste */
+}
+@media (prefers-reduced-motion: reduce) {
+    .avoir-tab-encours:not(.x-tab-active),
+    .avoir-pastille {
+        animation: none;
+    }
 }
 @keyframes avoirPastille {
     0%, 100% { transform: scale(1); opacity: 1; }
@@ -682,11 +725,20 @@
     42%  { transform: scale(1); }
     100% { transform: scale(1); }
 }
+/* Gels du 11/12 : la cloche reste jaune tant qu'il y a des notifications ; elle bat trois fois a leur arrivee, puis
+   toutes les 30 s (classe hdr-rejeu, Header.js), au lieu de battre sans fin. */
 .hdr-bell.has-notif i.fa-bell {
     color: #f1c40f !important;
     display: inline-block;
     transform-origin: center;
-    animation: hdrBellBeat 1.2s ease-in-out infinite;
+}
+.hdr-bell.has-notif.hdr-rejeu i.fa-bell {
+    animation: hdrBellBeat 1.2s ease-in-out 3;
+}
+@media (prefers-reduced-motion: reduce) {
+    .hdr-bell.has-notif.hdr-rejeu i.fa-bell {
+        animation: none;
+    }
 }
 
 /* ============================================================

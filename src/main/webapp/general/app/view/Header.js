@@ -514,6 +514,7 @@ function prestigeHeaderRenderAnimatedLetters(target, text, modifier) {
             letter.className = 'hdr-animated-letter';
             letter.style.cssText = '--hdr-letter-index:' + letterIndex + ';';
             letter.textContent = tokens[i].charAt(j);
+            letter.setAttribute('data-lettre', tokens[i].charAt(j)); // lueur de la vague (header.css)
             word.appendChild(letter);
             letterIndex += 1;
         }
@@ -529,6 +530,36 @@ function prestigeHeaderAnimateTexts() {
     }
     if (officineText) {
         prestigeHeaderRenderAnimatedLetters(officineText, officineText.textContent, 'hdr-animated-text--pharmacy');
+    }
+    prestigeHeaderRejouer();
+    if (!window.prestigeHeaderMinuteurRejeu) {
+        window.prestigeHeaderMinuteurRejeu = setInterval(prestigeHeaderRejouer, 30000);
+    }
+}
+
+/*
+ * Gels du 11/12 (profil Firefox de moaye) : la vague des lettres et le battement de la cloche tournaient sans fin et
+ * faisaient redessiner toute la page en continu. Ils sont joues une fois puis rejoues toutes les 30 s (meme rythme
+ * qu'avant pour la vague) : rien ne tourne entre deux rejeux. Page cachee (autre onglet, fenetre reduite) : rien n'est
+ * rejoue.
+ */
+function prestigeHeaderRejouerClasse(el, classe) {
+    if (!el) {
+        return;
+    }
+    el.classList.remove(classe);
+    void el.offsetWidth; // l'animation repart du debut
+    el.classList.add(classe);
+}
+function prestigeHeaderRejouer() {
+    if (document.hidden) {
+        return;
+    }
+    prestigeHeaderRejouerClasse(document.querySelector('#app-header .hdr-brand-txt'), 'hdr-vague');
+    prestigeHeaderRejouerClasse(document.getElementById('officine'), 'hdr-vague');
+    var cloche = document.querySelector('#notif-bell .hdr-bell.has-notif');
+    if (cloche) {
+        prestigeHeaderRejouerClasse(cloche, 'hdr-rejeu');
     }
 }
 
@@ -988,7 +1019,10 @@ var PrestigeNotif = (function () {
         var bell = Ext.query('#notif-bell .hdr-bell')[0];
         if (bell) {
             if (total > 0) {
-                Ext.fly(bell).addCls('has-notif');
+                if (!Ext.fly(bell).hasCls('has-notif')) {
+                    Ext.fly(bell).addCls('has-notif');
+                    prestigeHeaderRejouerClasse(bell, 'hdr-rejeu'); // nouvelles notifications : la cloche bat
+                }
             } else {
                 Ext.fly(bell).removeCls('has-notif');
             }
