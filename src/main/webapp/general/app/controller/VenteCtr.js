@@ -9241,6 +9241,29 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.showMontantRecuRequisMessage();
                 return false;
             }
+            if (me.isMobileMode(typeRegleId) && me.getExtraModeReglementId()) {
+                // Mobile + mobile en assurance (ouvert le 12/12, contre-vérification Codex) : même règle qu'au comptant,
+                // deux parts > 0 dont la somme est exactement la part client (pas de monnaie sur du mobile)
+                const partPrincipale = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+                if (montantExtra === 0 && partPrincipale === parseInt(netTopay, 10)) {
+                    me.resetExtraModeCmp();
+                } else if (partPrincipale <= 0 || montantExtra <= 0
+                        || (partPrincipale + montantExtra) !== parseInt(netTopay, 10)) {
+                    Ext.MessageBox.show({
+                        title: 'Message d\'erreur',
+                        width: 550,
+                        msg: 'La somme des deux modes de règlement doit être égale au net à payer de <span style="color: black; font-size: 1rem;font-weight: 900;">' + Ext.util.Format.number(netTopay, '0,000.') + '</span>',
+                        buttons: Ext.MessageBox.OK,
+                        icon: Ext.MessageBox.ERROR,
+                        fn: function (buttonId) {
+                            if (buttonId === "ok") {
+                                me.getMontantRecu().focus(true, 50);
+                            }
+                        }
+                    });
+                    return false;
+                }
+            }
             let ayantDroit = me.getAyantDroit(), ayantDroitId = null;
             if (ayantDroit) {
                 ayantDroitId = ayantDroit.lgAYANTSDROITSID;

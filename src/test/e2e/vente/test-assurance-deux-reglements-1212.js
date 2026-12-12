@@ -123,8 +123,10 @@ async function controler(p, nom, v, attendu, produits) {
   const net = rail.net.valeur, tpEcran = rail.montantTp;
   const vente = L.vente(id);
   const total = Number(q("SELECT IFNULL(SUM(int_PRICE), 0) FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + id + "'"));
-  ok(nom + ' : vente close, part client en base = écran (' + net + '), part client + part tiers-payant = total des lignes',
-    vente.statut === 'is_Closed' && !vente.annulee && vente.partClient === net && vente.partClient + tpEcran === total, JSON.stringify(vente) + ' tp ' + tpEcran + ' total ' + total);
+  /* la part client en base n'est pas arrondie ; le net affiche, les reglements, la caisse et le ticket le sont a 5 F
+   * (constat preexistant du 12/12, hors du perimetre) : ecart < 5 admis, le reste est controle au franc pres */
+  ok(nom + ' : vente close, part client en base = écran (' + net + ', arrondi à 5 F), part client + part tiers-payant = total des lignes',
+    vente.statut === 'is_Closed' && !vente.annulee && Math.abs(vente.partClient - net) < 5 && net % 5 === 0 && vente.partClient + tpEcran === total, JSON.stringify(vente) + ' tp ' + tpEcran + ' total ' + total);
   ok(nom + ' : ligne tiers-payant 70 %, part = écran = 70 % du total (à 1 F près)', partTpBase(id) === '70:' + tpEcran && Math.abs(tpEcran - total * 0.7) <= 1,
     partTpBase(id) + ' écran ' + tpEcran + ' ; 70 % = ' + total * 0.7);
   const attenduRegl = Object.keys(attendu).sort((x, y) => Number(x) - Number(y)).map((m) => m + ':' + attendu[m]).join(',');
@@ -222,12 +224,46 @@ async function controler(p, nom, v, attendu, produits) {
         JSON.stringify({ ecran: cB.ecran, corps: cB.corps.msg, messages: cB.messages, reglementsEnvoyes: cB.demande && cB.demande.reglements }));
       if (cB.corps.success) { await controler(p, 'B', vB, { 7: netB - waveB, 10: waveB }, artB.slice(0, 2).concat([[P[0], 6]])); }
     }
+    /* E. contre-verification Codex (12/12) : Wave + Orange en assurance, parts incoherentes -> refus a l'ecran, comme au
+     *    comptant (deux parts > 0, somme = net) ; aucune cloture, aucun reglement, aucun mouvement */
+    if (bouton) {
+      const artE = [[P[1], 1], [P[2], 1]];
+      const vE = await preparer(p, client, L.MARQUE + '-BON-RGE', artE);
+      const netE = vE.rail.net.valeur;
+      await vues.choisir(p, 'doventemanager #typeReglement', 'WAVE');
+      await p.waitForTimeout(1500);
+      if (await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible()))) {
+        await p.locator('.x-window:visible .x-btn').filter({ hasText: 'WAVE' }).first().click();
+        await p.waitForTimeout(1500);
+      }
+      await vues.cliquer(p, 'doventemanager #contenu #btnExtraMode');
+      await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('reglementGrid').filter((x) => x.isVisible())[0]; return w && w.down('gridpanel').getStore().getCount() > 0; }, null, { timeout: 20000 });
+      await p.locator('.x-window:visible .x-grid-row').filter({ hasText: /ORANGE/ }).first().click();
+      await p.waitForTimeout(1500);
+      if (await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible()))) {
+        await p.locator('.x-window:visible .x-btn').filter({ hasText: 'ORANGE' }).first().click();
+        await p.waitForTimeout(1500);
+      }
+      /* l'ecran complete lui-meme la part du second mode (net - part principale) : une somme differente du net ne se
+       * saisit pas ; reste la part principale a 0, que le comptant refuse (deux parts > 0) */
+      for (const [cas, wave] of [['E. part Wave à 0 (Orange complétée au net ' + netE + ')', 0]]) {
+        await taper(p, RECU, wave);
+        await p.keyboard.press('Tab');
+        await p.waitForTimeout(800);
+        const cE = await cloturer(p);
+        const etatE = q("SELECT CONCAT_WS('|', str_STATUT, (SELECT COUNT(*) FROM vente_reglement r WHERE r.vente_id = p.lg_PREENREGISTREMENT_ID), (SELECT COUNT(*) FROM mvttransaction m WHERE m.pkey = p.lg_PREENREGISTREMENT_ID)) FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID = '" + vE.id + "'");
+        ok(cas + ' : clôture refusée à l\'écran (« somme des deux modes »), vente non close, aucun règlement ni mouvement',
+          cE.corps.success !== true && !cE.demande && etatE === 'is_Process|0|0' && cE.messages.some((m) => /somme des deux modes/i.test(m)),
+          JSON.stringify({ ecran: cE.ecran, corps: cE.corps.msg, messages: cE.messages, envoye: cE.demande && cE.demande.reglements, base: etatE }));
+      }
+    }
     /* C. carnet (non-regression, decision du 12/12 : rien ne change) : mode WAVE, pas de second mode mobile */
-    const TPC = A.tiersPayant('RC', '2');
+    /* tiers payant carnet (type 2) ; une base sans modele de ce type (providence) copie un tiers payant d'assurance */
+    const TPC = q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TYPE_TIERS_PAYANT_ID = '2' AND str_STATUT = 'enable'") !== '0' ? A.tiersPayant('RC', '2') : A.tiersPayant('RC', '1', "lg_TYPE_TIERS_PAYANT_ID = '2'");
     await A.clientAssure(api, 'REGLC', [{ tp: TPC, taux: 100 }]);
     await L.nouvelleVente(p);
     await L.choisirType(p, 'Carnet', '3');
-    await L.choisirClient(p, L.MARQUE + ' REGLC');
+    await require('../kit/vente-kit').choisirClientListe(p, 'REGLC');
     await ajouter(p, P[1], 1);
     L.noterVente(await L.venteCourante(p));
     await vues.choisir(p, 'doventemanager #typeReglement', 'WAVE');
