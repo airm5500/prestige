@@ -69,8 +69,6 @@ async function ouvrirVenteEtProduit(p) {
     /* ---------- A et C : Firefox ---------- */
     ff = await G.connecter({ width: 1500, height: 900 }, 'firefox');
     const p = ff.p;
-    /* Firefox sans fenetre se dit regle pour limiter les animations : on joue le poste de caisse ordinaire */
-    await p.emulateMedia({ reducedMotion: 'no-preference' });
     /* C. juste apres l'ouverture : la vague des lettres est jouee (position et lueur seulement) */
     await p.waitForTimeout(1200);
     const debut = await animations(p);
@@ -110,15 +108,6 @@ async function ouvrirVenteEtProduit(p) {
       console.log('   (pas de notification dans cette base : controle de la cloche saute) ' + JSON.stringify(cloche));
     }
     await p.screenshot({ path: path.join(DOSSIER, 'firefox-vente-repos.png') });
-    /* poste regle pour limiter les animations */
-    await p.emulateMedia({ reducedMotion: 'reduce' });
-    await p.evaluate(() => { if (window.prestigeHeaderRejouer) { prestigeHeaderRejouer(); } });
-    await p.click(await G.selecteur(p, G.CHAMP_QTE)); await p.click(await G.selecteur(p, L.CHAMP_PRODUIT));
-    await p.waitForTimeout(500);
-    const reduit = await animations(p);
-    const haloReduit = await p.evaluate(() => getComputedStyle(document.activeElement).boxShadow);
-    ok('C. prefers-reduced-motion : rien ne tourne, le halo du champ actif reste', reduit.length === 0 && /13, 233, 202/.test(haloReduit),
-      JSON.stringify(reduit.map((a) => a.nom)) + ' ' + haloReduit);
     ok('Firefox : aucune erreur JavaScript', ff.erreurs.length === 0, ff.erreurs.join(' | '));
     await ff.b.close(); ff = null;
 
@@ -140,6 +129,15 @@ async function ouvrirVenteEtProduit(p) {
     console.log('   B. Chromium, repos de ' + REPOS_MS + ' ms : ' + JSON.stringify(rCH));
     ok('B. au repos : au plus ' + PLAFOND_STYLES + ' recalculs de style par seconde', rCH.stylesParS <= PLAFOND_STYLES, JSON.stringify(rCH));
     await q2.screenshot({ path: path.join(DOSSIER, 'chromium-vente-repos.png') });
+    /* poste regle pour limiter les animations */
+    await q2.emulateMedia({ reducedMotion: 'reduce' });
+    await q2.evaluate(() => { if (window.prestigeHeaderRejouer) { prestigeHeaderRejouer(); } });
+    await q2.click(await G.selecteur(q2, G.CHAMP_QTE)); await q2.click(await G.selecteur(q2, L.CHAMP_PRODUIT));
+    await q2.waitForTimeout(500);
+    const reduit = await animations(q2);
+    const haloReduit = await q2.evaluate(() => getComputedStyle(document.activeElement).boxShadow);
+    ok('C. prefers-reduced-motion (Chromium) : rien ne tourne, le halo du champ actif reste', reduit.length === 0 && /13, 233, 202/.test(haloReduit),
+      JSON.stringify(reduit.map((a) => a.nom)) + ' ' + haloReduit);
     ok('Chromium : aucune erreur JavaScript', ch.erreurs.length === 0, ch.erreurs.join(' | '));
     console.log('   captures : ' + DOSSIER);
   } catch (err) {

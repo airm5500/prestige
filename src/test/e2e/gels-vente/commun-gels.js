@@ -69,7 +69,9 @@ const FIREFOX = process.env.FIREFOX || 'C:/Program Files/Mozilla Firefox/firefox
 /* navigateur connecte avec le compte d'essai, comme A.connecter, au choix Firefox ou Chromium */
 async function connecter(viewport, nav) {
   const pw = require('playwright-core');
-  const b = (nav || NAV) === 'chromium' ? await ENV_E2E.lancer(pw.chromium) : await ENV_E2E.lancer(pw.firefox, { channel: 'moz-firefox', executablePath: FIREFOX });
+  const b = (nav || NAV) === 'chromium' ? await ENV_E2E.lancer(pw.chromium) : await ENV_E2E.lancer(pw.firefox, { channel: 'moz-firefox', executablePath: FIREFOX,
+    /* Firefox sans fenetre se dit regle pour limiter les animations (et emulateMedia n'y change rien) : poste ordinaire */
+    firefoxUserPrefs: { 'ui.prefersReducedMotion': 0 } });
   const p = await b.newPage({ viewport: viewport || { width: 1500, height: 900 } });
   const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
   await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
