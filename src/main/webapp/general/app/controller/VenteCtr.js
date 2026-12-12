@@ -11147,10 +11147,17 @@ Ext.define('testextjs.controller.VenteCtr', {
         /* demande du 15/11 : jamais toute la vente au comptant (le serveur refuse aussi) */
         if (checked && record) {
             const grid = me.getVnogrid && me.getVnogrid();
-            const lignes = grid ? grid.getStore().getRange() : [];
-            if (lignes.length <= 1) {
+            const store = grid ? grid.getStore() : null;
+            const lignes = store ? store.getRange() : [];
+            /* retour du 12/12 : la grille est paginee (10 lignes) ; la page affichee n'est pas toute la vente */
+            const total = Math.max(store ? (store.getTotalCount() || 0) : 0, lignes.length);
+            if (total <= 1) {
                 me.toastVente('Vente d\'un seul produit : elle ne se coche pas au comptant. Passez la vente au comptant.');
                 return false;
+            }
+            if (total > lignes.length) {
+                // les autres pages ne sont pas chargees : le serveur juge sur toutes les lignes (meme message)
+                return true;
             }
             const resteAssurance = lignes.some(function (r) {
                 return r !== record && !r.get('comptant');
