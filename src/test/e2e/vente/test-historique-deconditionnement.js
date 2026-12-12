@@ -12,6 +12,8 @@
  * notifications, journal des deconditionnements, stocks et compteurs du produit, ligne de stock du depot, caisse d'essai.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const res = [];
@@ -65,7 +67,7 @@ const lignes = (f, e) => q(`SELECT CONCAT_WS('|', typeMvt, qteDebut, qteMvt, qte
   .map((l) => { const [t, a, m, z] = l.split('|'); return { t, a: +a, m: +m, z: +z }; });
 
 function nettoyer() {
-  const v = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}'`);
+  const v = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql()}`);
   exec("CREATE TEMPORARY TABLE e2e_dec_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
     + "CREATE TEMPORARY TABLE e2e_dec_r AS SELECT lg_REGLEMENT_ID id FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ") AND lg_REGLEMENT_ID IS NOT NULL;"
     + `DELETE FROM hmvtproduit WHERE lg_FAMILLE_ID IN ('${D}', '${P}') AND createdAt >= '${DEBUT}';`
@@ -173,7 +175,7 @@ function nettoyer() {
     ok('Données remises (stocks, compteurs, ventes, mouvements, dépôt d\'essai)', q(`SELECT COUNT(*) FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '${DEPOT_ESSAI}'`) === '0'
       && stockLigne(D, '1') === ORIGINE.d && stockLigne(P, '1') === ORIGINE.p
       && stockLigne(D, DEP) === ORIGINE.dDep && q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN ('${D}', '${P}') AND createdAt >= '${DEBUT}'`) === '0'
-      && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}'`) === '0');
+      && q(`SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql()}`) === '0');
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');

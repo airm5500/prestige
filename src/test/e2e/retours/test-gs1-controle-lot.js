@@ -9,6 +9,8 @@
  * verifies en base. Tout est retire a la fin (ventes, mouvements, lots d'essai) ; stock et parametres remis.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 
@@ -31,7 +33,7 @@ const mode = (m) => q(`UPDATE t_parameters SET str_VALUE = '${m}' WHERE str_KEY 
 const stockLot = (n) => q(`SELECT current_stock FROM t_lot WHERE lg_FAMILLE_ID = '${FID}' AND int_NUM_LOT = '${n}' AND lg_LOT_ID LIKE '${LOT}%'`);
 const lotsReelsAvant = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_LOT_ID, ':', current_stock) ORDER BY lg_LOT_ID), '') FROM t_lot WHERE lg_FAMILLE_ID = '${FID}' AND lg_LOT_ID NOT LIKE '${LOT}%'`);
 
-const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
+const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "");
 function nettoyer() {
   const v = ventes();
   q("CREATE TEMPORARY TABLE e2e_gc_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
@@ -211,7 +213,7 @@ function nettoyer() {
   } finally {
     await b.close();
     try { nettoyer(); } catch (ex) { console.log('nettoyage : ' + ex.message); }
-    ok('Remise en état : ventes, lots d\'essai retirés ; stock et paramètres remis', q(`SELECT (SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}')`
+    ok('Remise en état : ventes, lots d\'essai retirés ; stock et paramètres remis', q(`SELECT (SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql()})`
       + ` + (SELECT COUNT(*) FROM t_lot WHERE lg_LOT_ID LIKE '${LOT}%')`) === '0'
       && q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_VENTE_LECTURE_GS1'") === P_LECTURE
       && q("SELECT IFNULL((SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_VENTE_CONTROLE_LOT_GS1'), '')") === P_CONTROLE);

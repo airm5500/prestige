@@ -13,6 +13,8 @@
  * Execution : npm install playwright-core && node ui-clavier-caisse-detail.js
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('./outils/ventes-creees');
 const ENV_E2E = require('./outils/poste');
 const { execSync } = require('child_process');
 const results = [];
@@ -42,8 +44,8 @@ function poser() {
     }
 }
 function retirer() {
-    sql("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID='" + ADMIN + "');"
-        + " DELETE FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID='" + ADMIN + "';"
+    sql("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID='" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + ");"
+        + " DELETE FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID='" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + ";"
         + " UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + STOCKS.detail[0] + ", int_NUMBER = " + STOCKS.detail[1] + " WHERE lg_FAMILLE_ID='" + DETAIL + "' AND lg_EMPLACEMENT_ID='1';"
         + " UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + STOCKS.parent[0] + ", int_NUMBER = " + STOCKS.parent[1] + " WHERE lg_FAMILLE_ID='" + PARENT + "' AND lg_EMPLACEMENT_ID='1';"
         + (caisseCreee ? " DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID='e2e-clavier-caisse';" : ''));
