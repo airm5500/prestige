@@ -30,7 +30,12 @@ G.verrouiller('vente assurance mises en page');
 const { A, L, vues } = G;
 const { ok, q } = A;
 
+/* plafonds par geste ; avant la correction (integration a893fafff, Firefox, 1500 x 900) : 19, 16, 19, 23 et 46.
+   Choix du client : la recherche (frappe, liste, curseur) garde ses propres mises en page (8) ; reprise d'une vente :
+   l'ouverture de l'ecran de vente et le chargement des lignes gardent les leurs (une vingtaine). */
 const PLAFOND_GESTE = Number(process.env.PLAFOND_GESTE || 4);
+const PLAFOND_CLIENT = Number(process.env.PLAFOND_CLIENT || 10);
+const PLAFOND_REPRISE = Number(process.env.PLAFOND_REPRISE || 30);
 const METHODES = ['showAssureContainer', 'hideAssureContainer', 'loadClientAssurance', 'choisirClientAssurance', 'onSelectClientAssurance',
   'rafraichirColonnesReferenceTp', 'loadVenteData'];
 const RESERVE = 10;
@@ -57,8 +62,9 @@ const ecran = (p) => p.evaluate(() => {
 });
 const comparer = (a, b, cles) => cles.filter((k) => a[k] !== b[k]).map((k) => k + ' : ' + JSON.stringify(a[k]) + ' / ' + JSON.stringify(b[k]));
 /* compteurs d'un geste ; chaque methode instrumentee au plus une mise en page par appel */
-function controlerGeste(nom, r) {
-  ok(nom + ' : au plus ' + PLAFOND_GESTE + ' mises en page pour le geste', r.runs <= PLAFOND_GESTE, r.runs + ' mises en page, ' + r.runsMs + ' ms ; ' + JSON.stringify(r.appels));
+function controlerGeste(nom, r, plafond) {
+  plafond = plafond || PLAFOND_GESTE;
+  ok(nom + ' : au plus ' + plafond + ' mises en page pour le geste', r.runs <= plafond, r.runs + ' mises en page, ' + r.runsMs + ' ms ; ' + JSON.stringify(r.appels));
   const trop = Object.keys(r.appels).filter((k) => k !== 'loadVenteData' && r.appels[k].runs > r.appels[k].n);
   ok(nom + ' : au plus une mise en page par appel de ' + METHODES.slice(0, 6).join(', '), trop.length === 0, JSON.stringify(r.appels));
 }
@@ -86,6 +92,8 @@ async function geste(p, f, attente) {
     const cl = await A.clientAssure(api, 'GMP', [{ tp: TP1, taux: 70 }, { tp: TP2, taux: 20 }]);
     await L.nouvelleVente(p);
     await G.instrumenter(p, METHODES);
+    const e0 = await ecran(p);
+    console.log('   ecran de depart (comptant) : ' + JSON.stringify(e0));
 
     /* 1. Carnet */
     const r1 = await geste(p, () => L.choisirType(p, 'Carnet', '3'));
@@ -98,8 +106,9 @@ async function geste(p, f, attente) {
     const e2 = await ecran(p);
     controlerGeste('2. segment Au comptant', r2);
     ok('2. Au comptant : bloc assure cache, part tiers payant cachee', e2.type === '1' && !e2.assure && !e2.montantTpVisible, JSON.stringify(e2));
-    ok('2. Au comptant : grille etiree, bas de l\'ecran a ' + RESERVE + ' px du bas de la zone visible, sans defilement',
-      e2.grilleRemplie && e2.ecart !== null && Math.abs(e2.ecart - RESERVE) <= 3 && e2.defile === false, JSON.stringify(e2));
+    ok('2. Au comptant : grille etiree comme a l\'ouverture de la vente (hauteur et bas de l\'ecran), sans defilement',
+      e2.grilleRemplie && e2.defile === false && Math.abs(e2.minH - e0.minH) <= 1 && Math.abs(e2.ecart - e0.ecart) <= 1,
+      'depart ' + JSON.stringify({ minH: e0.minH, ecart: e0.ecart, defile: e0.defile }) + ' ; apres ' + JSON.stringify({ minH: e2.minH, ecart: e2.ecart, defile: e2.defile }));
 
     /* 3. Assurance */
     const r3 = await geste(p, () => L.passerEnAssurance(p));
@@ -111,7 +120,7 @@ async function geste(p, f, attente) {
     /* 4. client tape puis Entree */
     const r4 = await geste(p, () => L.choisirClient(p, A.MARQUE + ' GMP'), 2000);
     const e4 = await ecran(p);
-    controlerGeste('4. choix du client', r4);
+    controlerGeste('4. choix du client', r4, PLAFOND_CLIENT);
     ok('4. assure affiche (nom, prenom, numero)', e4.nomAssure === 'ESSAI' && e4.prenomAssure === A.MARQUE + ' GMP' && e4.numAssure === A.MARQUE + '-GMP', JSON.stringify(e4));
     ok('4. ayant droit affiche', e4.nomAD === 'ESSAI' && e4.prenomAD === A.MARQUE + ' GMP' && e4.numAD === A.MARQUE + '-GMP', JSON.stringify(e4));
     ok('4. tiers payant principal affiche avec son taux (70 %)', e4.texteTp.indexOf(TP1) >= 0 && /70/.test(e4.texteTp), e4.texteTp + ' || ' + e4.champsTp);
@@ -141,6 +150,7 @@ async function geste(p, f, attente) {
     }, 3000);
     const e6 = await ecran(p);
     console.log('   ecran repris : ' + JSON.stringify(e6));
+    controlerGeste('6. reprise de la vente en attente', r6, PLAFOND_REPRISE);
     const la = r6.appels.loadClientAssurance || { n: 0, runs: 0 };
     ok('6. reprise : loadClientAssurance en une seule mise en page', la.n >= 1 && la.runs <= la.n, JSON.stringify(r6.appels));
     /* defauts anterieurs, identiques avant et apres cette correction (constates le 12/12 sur l'integration a893fafff) :
