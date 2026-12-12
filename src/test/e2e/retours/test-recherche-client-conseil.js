@@ -10,6 +10,8 @@
  * Clients et ventes d'essai retires, stock remis.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const res = [];
@@ -24,7 +26,7 @@ const CS = 'E2E-RCH-STD', CA = 'E2E-RCH-ASS', CAISSE = 'e2e-rch-caisse';
 let produit = null, stockOrigine = null, caisseCreee = false;
 
 const ventesDuTest = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement"
-  + " WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
+  + " WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "");
 function nettoyer() {
   exec(`DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID = '${CA}-tp'; DELETE FROM t_compte_client WHERE lg_CLIENT_ID IN ('${CS}', '${CA}'); DELETE FROM t_client WHERE lg_CLIENT_ID IN ('${CS}', '${CA}');`);
   const v = ventesDuTest();
@@ -181,7 +183,7 @@ function nettoyer() {
     await b.close();
     nettoyer();
     ok('Clients et ventes d\'essai retirés', q(`SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID IN ('${CS}', '${CA}')`) === '0'
-      && q("SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'") === '0');
+      && q("SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "") === '0');
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');

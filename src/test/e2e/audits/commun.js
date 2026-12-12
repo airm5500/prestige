@@ -3,11 +3,18 @@
  * Chaque scenario affirme le comportement ATTENDU. Une ligne « FAIL » signifie donc que le defaut est REPRODUIT ;
  * « PASS », qu'il ne l'est pas (au code deploye). Aucune conclusion n'est tiree sans la mesure affichee entre crochets.
  *
- * Le jeu d'essai est marque (clients et tiers payants « ZZAUDIT », ventes du compte de test posterieures au debut du
- * test) et retire a la fin, y compris en cas d'erreur. Base : copie de travail uniquement (voir outils/poste.js).
+ * Le jeu d'essai est marque (clients et tiers payants « ZZAUDIT », ventes creees par CETTE execution) et retire a la
+ * fin, y compris en cas d'erreur. Base : copie de travail uniquement (voir outils/poste.js).
+ *
+ * 12/12 : plusieurs tests tournent en meme temps sur des domaines differents branches sur la meme base, avec le meme
+ * compte. Le nettoyage ne retient donc plus « les ventes du compte de test depuis le debut du test » (il supprimait
+ * celles d'un autre test en cours), mais seulement les ventes notees par les outils ou relevees par le navigateur de
+ * cette execution (outils/ventes-creees.js), et leurs copies. Les clients, tiers payants et traces encore rattaches a
+ * une vente qui n'est pas de cette execution sont laisses en place.
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
+const ventesCreees = require('../outils/ventes-creees');
 const { execFileSync } = require('child_process');
 
 const BASE = ENV_E2E.BASE;
@@ -57,7 +64,7 @@ const AUTRE_VENDEUR = q("SELECT lg_USER_ID FROM t_user WHERE str_STATUT = 'enabl
 const DEBUT = process.env.AUDIT_DEBUT || q('SELECT NOW() - INTERVAL 1 SECOND');
 const CAISSE = MARQUE + '-caisse';
 /* ventes : identifiants notes par les scenarios (une vente antidatee echappe au filtre par date) ; AUDIT_VENTES en reprise */
-const etat = { produits: [], caisseCreee: false, params: [], tiersPayants: [], restaurations: [],
+const etat = { produits: [], caisseCreee: false, params: [], tiersPayants: [], clients: [], restaurations: [],
   ventes: (process.env.AUDIT_VENTES || '').split(',').filter(Boolean) };
 
 /* produit vendable de l'emplacement 1, stock force a `stock` et remis a la fin */
@@ -111,29 +118,37 @@ function ouvrirCaisse() {
   }
 }
 
-/* ventes creees pendant le test : par le compte de test, ou rattachees a un client ou un tiers payant d'essai */
+/* ventes creees par CETTE execution : notees par les outils (etat.ventes) ou relevees par le navigateur
+   (outils/ventes-creees.js), leurs copies sur deux generations (modification, annulation, annulation de la copie), et
+   celles des clients et tiers payants crees par cette execution. Jamais « toutes les ventes du compte de test depuis le
+   debut » : un autre test, sur un autre domaine branche sur la meme base, cree les siennes avec le meme compte. */
 function ventesDuTest() {
-  /* ventes notees, et leurs descendantes sur deux generations (copie de modification, annulation, annulation de la copie) */
-  const notees = liste(etat.ventes);
-  const enfants = '(SELECT x.lg_PREENREGISTREMENT_ID FROM t_preenregistrement x WHERE x.lg_PARENT_ID IN (' + notees + ') OR x.lg_PREENGISTREMENT_ANNULE_ID IN (' + notees + '))';
-  return q("SELECT DISTINCT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p LEFT JOIN t_client c ON c.lg_CLIENT_ID = p.lg_CLIENT_ID"
-    + " WHERE p.lg_PREENREGISTREMENT_ID IN (" + notees + ") OR p.lg_PREENREGISTREMENT_ID IN " + enfants
-    + " OR p.lg_PARENT_ID IN " + enfants + " OR p.lg_PREENGISTREMENT_ANNULE_ID IN " + enfants
-    + " OR (p.dt_CREATED >= '" + DEBUT + "' AND p.lg_USER_ID = '" + ADMIN + "') OR c.str_LAST_NAME LIKE '" + MARQUE + "%'"
-    + " OR p.lg_PARENT_ID IN (SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "')"
+  return q("SELECT DISTINCT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p"
+    + " WHERE " + ventesCreees.filtreSql('p', etat.ventes)
+    + " OR p.lg_CLIENT_ID IN (" + liste(etat.clients) + ")"
     + " OR p.lg_PREENREGISTREMENT_ID IN (SELECT t.lg_PREENREGISTREMENT_ID FROM t_preenregistrement_compte_client_tiers_payent t"
-    + "   JOIN t_compte_client_tiers_payant l ON l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = t.lg_COMPTE_CLIENT_TIERS_PAYANT_ID WHERE l.lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%')")
+    + "   JOIN t_compte_client_tiers_payant l ON l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = t.lg_COMPTE_CLIENT_TIERS_PAYANT_ID WHERE l.lg_TIERS_PAYANT_ID IN (" + liste(etat.tiersPayants) + "))")
     .split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 }
 
-const clientsDuTest = "(SELECT lg_CLIENT_ID FROM t_client WHERE str_LAST_NAME LIKE '" + MARQUE + "%')";
-const comptesDuTest = "(SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE lg_CLIENT_ID IN " + clientsDuTest + ")";
+/* clients et tiers payants d'essai (marque) que le nettoyage retire : ceux qu'aucune vente restee en base n'utilise
+   (une vente qui n'est pas de cette execution est celle d'un autre test en cours : son client et ses tiers payants
+   restent). `v` : ventes de cette execution, deja retenues. */
+const clientsLibres = (v) => "(SELECT c.lg_CLIENT_ID FROM t_client c WHERE c.str_LAST_NAME LIKE '" + MARQUE + "%' AND NOT EXISTS"
+  + " (SELECT 1 FROM t_preenregistrement p WHERE p.lg_CLIENT_ID = c.lg_CLIENT_ID AND p.lg_PREENREGISTREMENT_ID NOT IN (" + v + ")))";
+const tiersPayantsLibres = (v) => "(SELECT tp.lg_TIERS_PAYANT_ID FROM t_tiers_payant tp WHERE tp.lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%' AND NOT EXISTS"
+  + " (SELECT 1 FROM t_preenregistrement_compte_client_tiers_payent t JOIN t_compte_client_tiers_payant l"
+  + " ON l.lg_COMPTE_CLIENT_TIERS_PAYANT_ID = t.lg_COMPTE_CLIENT_TIERS_PAYANT_ID WHERE l.lg_TIERS_PAYANT_ID = tp.lg_TIERS_PAYANT_ID"
+  + " AND t.lg_PREENREGISTREMENT_ID NOT IN (" + v + ")))";
 
 let nettoye = false;
 function nettoyer() {
   nettoye = true;
   const v = liste(ventesDuTest());
-  const tps = "(SELECT lg_TIERS_PAYANT_ID FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%')";
+  /* tables za_c / za_tp / za_e posees en tete du lot, avant toute suppression */
+  const tps = '(SELECT id FROM za_tp)';
+  const clientsDuTest = '(SELECT id FROM za_c)';
+  const comptesDuTest = "(SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE lg_CLIENT_ID IN " + clientsDuTest + ")";
   const factures = "(SELECT lg_FACTURE_ID FROM t_facture WHERE tiersPayant IN " + tps + " OR str_CUSTOMER IN " + tps
     + " OR str_CUSTOMER IN (SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE p_KEY IN " + tps + ") OR str_CODE_FACTURE LIKE '" + MARQUE + "%'"
     + " OR groupeTp_id IN (SELECT lg_GROUPE_ID FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%')"
@@ -145,6 +160,12 @@ function nettoyer() {
   const dossiers = "(SELECT lg_DOSSIER_REGLEMENT_ID FROM t_dossier_reglement WHERE str_ORGANISME_ID IN " + clientsDuTest
     + " OR str_ORGANISME_ID IN " + tps + " OR lg_FACTURE_ID IN " + factures + ")";
   const etapes = [
+    'CREATE TEMPORARY TABLE za_c AS SELECT lg_CLIENT_ID id FROM t_client WHERE lg_CLIENT_ID IN ' + clientsLibres(v),
+    'CREATE TEMPORARY TABLE za_tp AS SELECT lg_TIERS_PAYANT_ID id FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID IN ' + tiersPayantsLibres(v),
+    /* ventes des autres executions touchees depuis le debut de celle-ci : leurs traces (journal, notifications, caisse)
+       ne sont pas retirees, meme ecrites par le meme compte */
+    "CREATE TEMPORARY TABLE za_e AS SELECT lg_PREENREGISTREMENT_ID id, IFNULL(str_REF, '') ref, IFNULL(lg_REGLEMENT_ID, '') reg FROM t_preenregistrement"
+      + " WHERE (dt_CREATED >= '" + DEBUT + "' OR dt_UPDATED >= '" + DEBUT + "') AND lg_PREENREGISTREMENT_ID NOT IN (" + v + ")",
     "CREATE TEMPORARY TABLE za_v AS SELECT lg_PREENREGISTREMENT_ID id FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ")",
     'CREATE TEMPORARY TABLE za_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
     'CREATE TEMPORARY TABLE za_r AS SELECT lg_REGLEMENT_ID id FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v) AND lg_REGLEMENT_ID IS NOT NULL',
@@ -196,8 +217,9 @@ function nettoyer() {
     "DELETE FROM t_groupe_factures WHERE lg_GROUPE_ID IN (SELECT lg_GROUPE_ID FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%')",
     "UPDATE t_tiers_payant SET lg_GROUPE_ID = NULL WHERE lg_GROUPE_ID IN (SELECT lg_GROUPE_ID FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%')",
     "DELETE FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%'",
-    /* mouvements de caisse manuels du compte de test */
-    "CREATE TEMPORARY TABLE za_mc AS SELECT lg_MVT_CAISSE_ID id FROM t_mvt_caisse WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'",
+    /* mouvements de caisse manuels du compte de test, sauf ceux d'une vente d'un autre test */
+    "CREATE TEMPORARY TABLE za_mc AS SELECT m.lg_MVT_CAISSE_ID id FROM t_mvt_caisse m WHERE m.lg_USER_ID = '" + ADMIN + "' AND m.dt_CREATED >= '" + DEBUT + "'"
+      + " AND NOT EXISTS (SELECT 1 FROM za_e e WHERE m.str_NUM_PIECE_COMPTABLE IN (e.id, e.reg) OR m.P_KEY IN (e.id, e.reg) OR (e.ref <> '' AND m.str_REF_TICKET = e.ref))",
     'DELETE FROM mvttransaction WHERE pkey IN (SELECT id FROM za_mc)',
     'DELETE FROM t_reglement WHERE str_REF_RESSOURCE IN (SELECT id FROM za_mc)',
     'DELETE FROM t_mvt_caisse WHERE lg_MVT_CAISSE_ID IN (SELECT id FROM za_mc)',
@@ -205,10 +227,14 @@ function nettoyer() {
     "DELETE FROM t_grille_remise WHERE lg_REMISE_ID LIKE '" + MARQUE + "%'",
     "DELETE FROM t_remise WHERE lg_REMISE_ID LIKE '" + MARQUE + "%'",
     "DELETE FROM t_workflow_remise_article WHERE lg_WORKFLOW_REMISE_ARTICLE_ID LIKE '" + MARQUE + "%'",
-    /* journal et notifications ecrits par le compte de test pendant le scenario */
-    "DELETE FROM notification_client WHERE notification_id IN (SELECT id FROM notification WHERE user_id = '" + ADMIN + "' AND created_at >= '" + DEBUT + "')",
-    "DELETE FROM notification WHERE user_id = '" + ADMIN + "' AND created_at >= '" + DEBUT + "'",
-    "DELETE FROM t_event_log WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'",
+    /* journal et notifications ecrits par le compte de test pendant le scenario, sauf ceux d'une vente d'un autre test */
+    "CREATE TEMPORARY TABLE za_n AS SELECT n.id FROM notification n WHERE n.user_id = '" + ADMIN + "' AND n.created_at >= '" + DEBUT + "'"
+      + " AND NOT EXISTS (SELECT 1 FROM za_e e WHERE n.entity_ref IN (e.id, e.reg) OR (e.ref <> '' AND n.entity_ref = e.ref))",
+    'DELETE FROM notification_client WHERE notification_id IN (SELECT id FROM za_n)',
+    'DELETE FROM notification WHERE id IN (SELECT id FROM za_n)',
+    "DELETE FROM t_event_log WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'"
+      + " AND NOT EXISTS (SELECT 1 FROM za_e e WHERE t_event_log.str_TYPE_LOG = e.id"
+      + " OR (e.ref <> '' AND (t_event_log.str_DESCRIPTION LIKE CONCAT('%', e.ref, '%') OR t_event_log.str_DETAIL LIKE CONCAT('%', e.ref, '%'))))",
   ];
   /* une seule connexion (les tables temporaires n'existent que dans la leur) ; --force : une etape en echec
      n'arrete pas les suivantes, et l'erreur est affichee */
@@ -230,9 +256,12 @@ function nettoyer() {
   }
   if (etat.caisseCreee) { exec("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = '" + CAISSE + "'"); }
   const reste = ventesDuTest().length;
+  /* clients et tiers payants d'essai restants : seuls ceux d'une vente d'un autre test en cours sont admis */
   ok('Jeu d\'essai retiré (ventes, clients, tiers payants, factures), stocks et paramètres remis',
-    reste === 0 && q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'") === '0'
-    && q("SELECT COUNT(*) FROM t_client WHERE str_LAST_NAME LIKE '" + MARQUE + "%'") === '0'
+    reste === 0 && q('SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID IN ' + tiersPayantsLibres("'-'")) === '0'
+    && q('SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID IN ' + clientsLibres("'-'")) === '0'
+    && q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID IN (" + liste(etat.tiersPayants) + ")") === '0'
+    && q("SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID IN (" + liste(etat.clients) + ")") === '0'
     && etat.produits.every((p) => q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id
       + "' AND lg_EMPLACEMENT_ID = '1'") === p.origine.join('|')), 'ventes restantes ' + reste);
 }
@@ -295,6 +324,7 @@ function venteComptant(api) {
 async function clientAssure(api, nom, tps) {
   const clientId = MARQUE + '-CL-' + nom;
   const cpt = clientId + '-cpt';
+  etat.clients.push(clientId);
   exec("INSERT INTO t_client (lg_CLIENT_ID, str_FIRST_NAME, str_LAST_NAME, str_NUMERO_SECURITE_SOCIAL, str_SEXE, lg_TYPE_CLIENT_ID, str_STATUT, dt_CREATED, dt_UPDATED)"
     + " VALUES ('" + clientId + "', 'ESSAI', '" + MARQUE + ' ' + nom + "', '" + MARQUE + '-' + nom + "', 'M', '1', 'enable', NOW(), NOW());"
     + "INSERT INTO t_compte_client (lg_COMPTE_CLIENT_ID, lg_CLIENT_ID, str_CODE_COMPTE_CLIENT, P_KEY, str_TYPE, str_STATUT, dbl_QUOTA_CONSO_MENSUELLE, dbl_PLAFOND, dbl_CAUTION,"
@@ -324,6 +354,7 @@ async function clientAssureParEcran(api, nom, tps) {
   const r = await api('POST', '../api/v1/client/add/assurance', corps);
   if (!r.success) { throw new Error('client ' + nom + ' : ' + JSON.stringify(r).slice(0, 300)); }
   const clientId = r.data.lgCLIENTID;
+  etat.clients.push(clientId);
   return {
     clientId,
     ayantDroitId: q("SELECT IFNULL(MAX(lg_AYANTS_DROITS_ID), '') FROM t_ayant_droit WHERE lg_CLIENT_ID = '" + clientId + "'"),
@@ -383,7 +414,7 @@ const vente = (id) => {
 };
 
 /* arret brutal (exception avant le finally, connexion impossible) : le jeu d'essai est quand meme retire */
-process.on('exit', () => { if (!nettoye && (etat.produits.length || etat.tiersPayants.length || etat.caisseCreee || etat.params.length)) { nettoyer(); } });
+process.on('exit', () => { if (!nettoye && (etat.produits.length || etat.tiersPayants.length || etat.clients.length || etat.caisseCreee || etat.params.length)) { nettoyer(); } });
 
 module.exports = { ENV_E2E, MARQUE, ADMIN, AUTRE_VENDEUR, DEBUT, ok, bilan, exec, q, liste, produit, stock, parametre, tiersPayant, encoursTp, encoursLien,
   ouvrirCaisse, nettoyer, connecter, venteComptant, vente, ventesDuTest, etat, clientAssure, clientAssureParEcran, venteAssurance, lignesTp };

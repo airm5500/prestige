@@ -10,6 +10,8 @@
  * Tout est retire a la fin (dispositions, codes d'etiquettes, vente, parametres, droit).
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -60,7 +62,7 @@ function decoderPdf(binaire) {
     + ' for x in zxingcpp.read_barcodes(Image.open(sys.argv[1]))]))', png], { encoding: 'utf8' }));
 }
 
-const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
+const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "");
 function nettoyer() {
   const v = ventes();
   q(`DELETE FROM t_etiquette_disposition WHERE cle NOT IN (${DISPOS_AVANT});`

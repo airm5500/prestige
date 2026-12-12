@@ -9,6 +9,8 @@
  * Jeu d'essai (ventes, lignes de journal, caisse si besoin) retire a la fin ; stock remis.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 
@@ -24,7 +26,7 @@ const a = q("SELECT CONCAT(f.lg_FAMILLE_ID, ':', f.int_PRICE) FROM t_famille f J
   + " AND f.bool_ACCOUNT = 1 ORDER BY f.str_NAME LIMIT 1").split(':');
 const produit = { id: a[0], pu: parseInt(a[1], 10) };
 
-const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
+const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "");
 function nettoyer() {
   const v = ventes();
   q("CREATE TEMPORARY TABLE e2e_jrn_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
@@ -203,7 +205,7 @@ const ORD = {};
     await p.evaluate(() => { try { window.localStorage.removeItem('prestige.poste'); } catch (e) { /* */ } }).catch(() => {});
     await b.close();
     try { nettoyer(); } catch (e) { console.log('nettoyage : ' + e.message); }
-    ok('Remise en état : ventes, lignes de journal de l\'essai retirées', q("SELECT (SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "')"
+    ok('Remise en état : ventes, lignes de journal de l\'essai retirées', q("SELECT (SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + ")"
       + " + (SELECT COUNT(*) FROM t_event_log WHERE lg_EVENT_LOG_ID LIKE '" + MARQUE + "%')") === '0');
     const n = res.filter((x) => x.c).length;
     console.log('\n' + n + '/' + res.length + (n === res.length ? ' OK' : ' ECHEC'));

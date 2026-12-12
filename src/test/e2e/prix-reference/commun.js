@@ -21,7 +21,9 @@ function retirerReferences() {
     + " DELETE FROM prix_reference WHERE tiersPayant_id LIKE '" + MARQUE + "%' OR produit_id IN (" + produits + ");"
     + " DELETE FROM prix_reference_saisie WHERE tiers_payant_id LIKE '" + MARQUE + "%' OR produit_id IN (" + produits + ");"
     + " DELETE FROM taux_produit WHERE sale_iem_id IN (SELECT lg_PREENREGISTREMENT_DETAIL_ID FROM t_preenregistrement_detail d JOIN t_preenregistrement p"
-    + " ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE p.dt_CREATED >= '" + A.DEBUT + "' AND p.lg_USER_ID = '" + A.ADMIN + "')");
+    + " ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE p.dt_CREATED >= '" + A.DEBUT + "' AND p.lg_USER_ID = '" + A.ADMIN + "'"
+    /* ventes de cette execution seulement, jamais celles d'un autre test sur la meme base (12/12) */
+    + " AND " + require('../outils/ventes-creees').filtreSql('p', A.etat.ventes) + ")");
 }
 
 /* produit du test : stock large, prix entre 1 000 et 9 000, sans prix de reference ni promotion, CIP unique */

@@ -11,6 +11,8 @@
  *  - aucune erreur JavaScript, aucune fenetre du navigateur.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const { connexion, ouvrirMenu, cliquer, texteMessage, repondre } = require('../outils/vues');
@@ -29,7 +31,7 @@ const STOCK = q(`SELECT CONCAT(int_NUMBER_AVAILABLE, '|', int_NUMBER) FROM t_fam
 let caisseCreee = false;
 
 const ventesDuTest = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement"
-  + " WHERE (dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "')"
+  + " WHERE (dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + ")"
   /* et celles d'un essai interrompu (arret du serveur) : toutes les ventes des clients d'essai */
   + " OR lg_CLIENT_ID IN ('" + C + "', '" + C2 + "') OR lg_PREENREGISTREMENT_ID IN (SELECT pc.lg_PREENREGISTREMENT_ID"
   + " FROM t_preenregistrement_compte_client pc JOIN t_compte_client cc ON cc.lg_COMPTE_CLIENT_ID = pc.lg_COMPTE_CLIENT_ID"

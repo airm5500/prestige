@@ -8,6 +8,8 @@
  * net a payer, et rappel d'une vente dont le client a disparu (plus d'« undefined »).
  * Tout est retire a la fin. */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 
@@ -57,7 +59,7 @@ function retirerClient() {
      DELETE FROM t_client WHERE lg_CLIENT_ID = 'E2E-COURSE-CLI';`);
 }
 
-const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
+const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "");
 function nettoyer() {
   const v = ventes();
   q("CREATE TEMPORARY TABLE e2e_cc_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (" + v + ");"
@@ -213,7 +215,7 @@ function nettoyer() {
     await b.close();
     try { nettoyer(); } catch (e) { console.log('nettoyage : ' + e.message); }
     try { retirerClient(); } catch (e) { console.log('client : ' + e.message); }
-    ok('Remise en état : ventes et client du test retirés', q(`SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}'`) === '0'
+    ok('Remise en état : ventes et client du test retirés', q(`SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql()}`) === '0'
       && q("SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID = 'E2E-COURSE-CLI'") === '0');
     const n = res.filter((x) => x.c).length;
     console.log('\n' + n + '/' + res.length + (n === res.length ? ' OK' : ' ECHEC'));

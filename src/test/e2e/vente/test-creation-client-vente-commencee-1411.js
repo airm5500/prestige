@@ -17,6 +17,8 @@
  * Donnees d'essai retirees (ventes, clients crees), stocks remis.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { connexion, ouvrirMenu, cliquer, repondre } = require('../outils/vues');
 const { execFileSync } = require('child_process');
@@ -31,7 +33,7 @@ const DEBUT = q('SELECT NOW() - INTERVAL 1 SECOND');
 let produit = null;
 
 const ventesDuTest = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement
-  WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}'`);
+  WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql()}`);
 const clientsDuTest = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_CLIENT_ID, '''')), '''-''') FROM t_client WHERE str_NUMERO_SECURITE_SOCIAL LIKE '${P}%'`);
 function nettoyer() {
   const v = ventesDuTest(), c = clientsDuTest();
