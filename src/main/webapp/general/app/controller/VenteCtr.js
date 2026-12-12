@@ -1467,7 +1467,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         cmp.focus();
     },
 
-    produitSelect: function (cmp, record) {
+    /* frappe lente du 12/12 : le choix de l'article (stock, emplacement, peremption, curseur dans la quantite) en une
+       seule mise en page, la quantite tapee aussitot ne l'attend plus */
+    produitSelect: function () {
+        return this.enUneMiseEnPage(this.produitSelectCore, arguments);
+    },
+    produitSelectCore: function (cmp, record) {
         const me = this;
         let  typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
         if (typeVente !== '1') {
