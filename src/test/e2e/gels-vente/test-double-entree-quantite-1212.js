@@ -50,9 +50,9 @@ async function attendreAjout(p, avant) {
   let sess = null;
   try {
     A.ouvrirCaisse();
-    const P = [0, 1, 2, 3, 4, 5].map((i) => L.produitSimple(60 + i));
+    const P = [0, 1, 2, 3, 4].map((i) => L.produitSimple(60 + i));
     const cips = P.map((x) => L.cip(x));
-    ok('Precondition : six produits distincts a CIP unique', new Set(P.map((x) => x.id)).size === 6 && cips.every(Boolean), cips.join(','));
+    ok('Precondition : cinq produits distincts a CIP unique', new Set(P.map((x) => x.id)).size === 5 && cips.every(Boolean), cips.join(','));
 
     sess = await G.connecter();
     const { p } = sess;
@@ -190,17 +190,23 @@ async function attendreAjout(p, avant) {
     await p.waitForTimeout(800);
     const panne = await p.evaluate(() => window.__panneResume === 0);
     ok('E. Precondition : panne injectee pendant la reponse de l\'ajout', panne, String(panne));
-    await G.choisirProduit(p, cips[5]);
+    const etatE = await p.evaluate((cp) => { const c = testextjs.app.getController('VenteCtr'), x = Ext.ComponentQuery.query(cp)[0];
+      return { ajoutEnCours: !!c.ajoutEnCours, creation: !!c.creationVenteEnCours, groupe: c._miseEnPageGroupee,
+        suites: (c._apresGroupe || []).length, suspendus: Ext.AbstractComponent.layoutSuspendCount,
+        produitLecture: x && x.readOnly, produitInactif: x && x.disabled, attente: x && x.hasCls && x.hasCls('vp-attente'),
+        ajoutsEnAttente: (c.ajoutsEnAttente || []).length }; }, L.CHAMP_PRODUIT);
+    console.log('   etat apres la panne : ' + JSON.stringify(etatE) + ' ; lignes ' + await G.empreinte(p));
+    await G.choisirProduit(p, cips[2]);
     await taperQte(p, 1);
     avant = await G.empreinte(p);
     const t0E = Date.now();
     await p.keyboard.press('Enter');
     const ajouteE = await p.waitForFunction(([g, c]) => { const x = Ext.ComponentQuery.query(g)[0]; return x && x.getStore().getRange()
-      .some((y) => y.get('intCIP') === c); }, [L.GRILLE, cips[5]], { timeout: 10000, polling: 20 }).then(() => true, () => false);
+      .some((y) => y.get('intCIP') === c && Number(y.get('intQUANTITY')) === 2); }, [L.GRILLE, cips[2]], { timeout: 10000, polling: 20 }).then(() => true, () => false);
     ok('E. apres la panne, l\'article suivant s\'ajoute en moins de 10 s (file des scans non bloquee)', ajouteE, (Date.now() - t0E) + ' ms');
     await p.waitForTimeout(1500);
     ecran = await G.empreinte(p);
-    ok('E. lignes attendues, rien en double', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3,' + cips[2] + ':1,' + cips[4] + ':1,' + cips[5] + ':1'), ecran);
+    ok('E. lignes attendues, rien en double', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3,' + cips[2] + ':2,' + cips[4] + ':1'), ecran);
 
     /* rapprochement ecran = base, ligne par ligne ; bilan */
     const base = lignesBase(venteId);
