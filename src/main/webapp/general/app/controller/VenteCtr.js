@@ -2822,8 +2822,17 @@ Ext.define('testextjs.controller.VenteCtr', {
             lignes: true, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
         }));
     },
+    /*
+     * Frappe lente du 12/12 (bisection : depuis e30748294 du 02/12, ajout sans boite modale) : la caissiere tape
+     * l'article suivant pendant que la reponse de l'ajout remplit la grille, et chaque touche attendait derriere 2 a 4
+     * mises en page de tout l'ecran (230 ms par ajout sur un poste ralenti 4 fois). La suite de l'ajout est jouee en une
+     * seule mise en page (voir enUneMiseEnPage).
+     */
+    apresAjout: function () {
+        return this.enUneMiseEnPage(this.apresAjoutCore, arguments);
+    },
     /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors « actuel »). */
-    apresAjout: function (result) {
+    apresAjoutCore: function (result) {
         const me = this;
         if (me.modeEffet() === 'mieux' && result.lignes && Ext.isArray(result.lignes.data)) {
             const store = me.getVnogrid().getStore();
