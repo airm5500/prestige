@@ -64,7 +64,8 @@ const comparer = (a, b, cles) => cles.filter((k) => a[k] !== b[k]).map((k) => k 
 function controlerGeste(nom, r, plafond) {
   plafond = plafond || PLAFOND_GESTE;
   ok(nom + ' : au plus ' + plafond + ' mises en page pour le geste', r.runs <= plafond, r.runs + ' mises en page, ' + r.runsMs + ' ms ; ' + JSON.stringify(r.appels));
-  const trop = Object.keys(r.appels).filter((k) => k !== 'loadVenteData' && r.appels[k].runs > r.appels[k].n);
+  /* chaque appel pris un a un (retour de Codex) : le pire appel, pas le total compare au nombre d'appels */
+  const trop = Object.keys(r.appels).filter((k) => k !== 'loadVenteData' && (r.appels[k].pire > 1 || r.appels[k].runs > r.appels[k].n));
   ok(nom + ' : au plus une mise en page par appel de ' + METHODES.slice(0, 6).join(', '), trop.length === 0, JSON.stringify(r.appels));
 }
 async function geste(p, f, attente) {

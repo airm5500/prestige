@@ -13,6 +13,7 @@
  *  B. quantite 3 sur un autre produit, seconde Entree 60 ms apres la premiere (requete en cours) : une seule ligne, a la
  *     quantite 3, rien en double ;
  *  C. clic dans la quantite (produit vide) puis Entree : meme traitement que A ;
+ *  C2. liste deroulante du produit seule detruite : la reconstruction a toujours lieu (retour de Codex) ;
  *  D. composant reellement detruit (champ produit detruit, panne simulee) : la reconstruction a toujours lieu, les
  *     lignes de la vente sont relues et l'ajout suivant fonctionne (aucune regression du chemin de secours) ;
  * Rapprochement : grille = lignes en base (produit, quantite), ligne par ligne. Bilan : aucune ligne de plus que les
@@ -117,6 +118,20 @@ async function attendreAjout(p, avant) {
       && nb(rC, 'loadVenteData') === 0 && rC.runs <= 1, JSON.stringify(rC));
     ok('C. curseur dans « Produit »', await G.actif(p) === 'produit', await G.actif(p));
     ok('C. aucune ligne ajoutee', trier(await G.empreinte(p)) === trier(ecran), await G.empreinte(p));
+
+    /* C2. (retour de Codex) liste deroulante du produit seule detruite, champ produit vide : le chemin de secours
+       reconstruit l'ecran, comme avant (ExtJS reutiliserait la liste detruite a l'ouverture suivante) */
+    await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr').getVnoproduitCombo(); c.getPicker().destroy(); });
+    await p.click(await G.selecteur(p, G.CHAMP_QTE));
+    await G.zero(p);
+    await p.keyboard.press('Enter');
+    await p.waitForFunction((g) => { const x = Ext.ComponentQuery.query(g)[0]; return x && x.getStore().getCount() === 3 && !x.getStore().isLoading(); },
+      L.GRILLE, { timeout: 30000, polling: 50 }).catch(() => {});
+    await p.waitForTimeout(2000);
+    const rC2 = await G.releve(p);
+    console.log('   C2. ' + JSON.stringify(rC2.appels));
+    ok('C2. liste du produit detruite : l\'ecran est reconstruit une fois', nb(rC2, 'recoverVenteView') === 1, JSON.stringify(rC2.appels));
+    ok('C2. lignes intactes apres la reconstruction', trier(await G.empreinte(p)) === trier(ecran), await G.empreinte(p));
 
     /* D. composant reellement detruit : le chemin de secours reconstruit toujours */
     await p.evaluate(() => testextjs.app.getController('VenteCtr').getVnoproduitCombo().destroy());

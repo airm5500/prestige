@@ -15,7 +15,8 @@
  *  B. montant juste tape a la meme cadence (5000) : monnaie = 5000 - net, TERMINER LA VENTE actif, calcul au plus
  *     PLAFOND_CALCULS fois ;
  *  C. frappe ordinaire (200 ms par touche, 4 5 0 0) : apres chaque touche, monnaie affichee = max(0, saisie - net) ;
- *  D. 5000 tape en rafale puis Entree aussitot (douchette) : la vente est cloturee avec 5000 recus et la bonne monnaie.
+ *  D. 5000 tape en rafale puis Entree aussitot (douchette) : la vente est cloturee avec 5000 recus et la bonne monnaie ;
+ *  E. alerte annulee, champ efface puis meme montant recolle en moins de 60 ms : l alerte est reposee (retour de Codex).
  * Rapprochement : monnaie de l'ecran = 5000 - net = reglement en base (montant verse, montant). Bilan : vente close, un
  * reglement, un mouvement de caisse, stock du produit = avant - 1 ; jeu d'essai retire.
  *
@@ -106,6 +107,28 @@ async function viderMontant(p) {
       ok('C. frappe ordinaire, ' + saisie + ' : monnaie = ' + Math.max(0, Number(saisie) - net), e.monnaie === Math.max(0, Number(saisie) - net) && e.brut === saisie, JSON.stringify(e));
     }
     console.log('   C. ' + vus.join(' ; '));
+
+    /* E. (retour de Codex) alerte annulee, puis champ efface et meme montant recolle aussitot (moins de 60 ms) :
+       comme avant, la saisie vide leve le blocage et l'alerte est reposee ; le champ ne reste pas bloque en silence */
+    await viderMontant(p);
+    for (const k of '20000') { await p.keyboard.press(k); await p.waitForTimeout(150); }
+    await p.waitForTimeout(800);
+    const eE0 = await etat(p);
+    ok('E. Precondition : 20000 tape a la main ouvre une alerte (monnaie elevee ou 5 chiffres)', eE0.boite !== '', JSON.stringify(eE0));
+    if (eE0.boite) {
+      await vues.repondre(p, 'no'); await p.waitForTimeout(800);
+      const eE1 = await etat(p);
+      ok('E. Annuler : champ bloque (en erreur, TERMINER LA VENTE desactive)', eE1.invalide && eE1.cloture === false && eE1.boite === '', JSON.stringify(eE1));
+      await p.click(await G.selecteur(p, 'doventemanager ' + MONTANT));
+      await p.keyboard.press('Control+A');
+      await p.keyboard.press('Backspace');
+      await p.keyboard.insertText('20000'); /* colle, dans la foulee de l'effacement */
+      await p.waitForTimeout(1200);
+      const eE2 = await etat(p);
+      console.log('   E. ' + JSON.stringify(eE2));
+      ok('E. efface puis recolle aussitot : l alerte est reposee comme avant (le champ vide a leve le blocage)', eE2.boite !== '', JSON.stringify(eE2));
+      for (let i = 0; i < 3 && (await etat(p)).boite; i++) { await vues.repondre(p, 'no').catch(() => {}); await p.waitForTimeout(600); }
+    }
 
     /* D. 5000 en rafale puis Entree aussitot : cloture */
     await viderMontant(p);

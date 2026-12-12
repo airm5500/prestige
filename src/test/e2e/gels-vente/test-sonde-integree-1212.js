@@ -56,12 +56,18 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const jour = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
 const FICHIER = () => path.join(LOGS, 'sonde-gels-' + jour() + '.log');
 const lignes = () => { try { return fs.readFileSync(FICHIER(), 'utf8').split('\n').filter(Boolean); } catch (e) { return []; } };
-let LIGNES_AVANT = 0;
-const lignesDuTest = () => lignes().slice(LIGNES_AVANT).map((l) => { try { return JSON.parse(l); } catch (e) { return {}; } }).filter((o) => o.utilisateur === ENV_E2E.LOGIN);
+let LIGNES_AVANT = null;
+/* lignes du test seulement (retour de Codex) : compte d'essai ET (onglet ouvert par le test OU nom de poste du test) ;
+   une autre session sous le meme compte garde ses lignes */
+const ONGLETS_DU_TEST = new Set();
+const estDuTest = (o) => o && o.utilisateur === ENV_E2E.LOGIN && (ONGLETS_DU_TEST.has(o.onglet) || o.poste === POSTE);
+const lignesDuTest = () => LIGNES_AVANT === null ? [] : lignes().slice(LIGNES_AVANT).map((l) => { try { return JSON.parse(l); } catch (e) { return {}; } }).filter(estDuTest);
 function retirerLignes() {
+  if (LIGNES_AVANT === null) { return 0; }
+  /* lecture et reecriture immediates : la fenetre ou une ligne du serveur pourrait arriver est la plus courte possible */
   const t = lignes(); if (t.length <= LIGNES_AVANT) { return 0; }
-  const garde = t.slice(0, LIGNES_AVANT).concat(t.slice(LIGNES_AVANT).filter((l) => { try { return JSON.parse(l).utilisateur !== ENV_E2E.LOGIN; } catch (e) { return true; } }));
-  fs.writeFileSync(FICHIER(), garde.length ? garde.join('\n') + '\n' : '');
+  const garde = t.filter((l, i) => { if (i < LIGNES_AVANT) { return true; } try { return !estDuTest(JSON.parse(l)); } catch (e) { return true; } });
+  if (garde.length !== t.length) { fs.writeFileSync(FICHIER(), garde.length ? garde.join('\n') + '\n' : ''); }
   return t.length - garde.length;
 }
 
@@ -199,6 +205,7 @@ const SONDE_TM = (() => {
   await P.attendre('/\\/general\\//.test(location.href) && window.Ext && window.testextjs && testextjs.app ? 1 : 0', 120000, 'connexion');
   await P.attendre('window.PrestigeSondeGels && PrestigeSondeGels.actif === true', 60000, 'sonde installee');
   const tInstall = Date.now();
+  const ongletP = await P.ev('PrestigeSondeGels.onglet || ""'); if (ongletP) { ONGLETS_DU_TEST.add(ongletP); }
 
   /* ---------- A. demarrage ---------- */
   await P.ev('(() => { const t = performance.now(); while (performance.now() - t < 1300) { /* vrai blocage du fil principal */ } return 1; })()');
@@ -285,6 +292,17 @@ const SONDE_TM = (() => {
   const lE = lignesDuTest().slice(nLignesE0);
   const gelsServeurE = lE.reduce((s, l) => s + (l.gels || []).length, 0);
   ok('E. aucune ligne de gel ecrite au serveur pour la periode cachee', gelsServeurE === 0 && (!envoyeE || !(envoyeE.gels || []).length), lE.length + ' lignes, ' + gelsServeurE + ' gels');
+
+  /* E2. vrai blocage juste apres le retour au premier plan (110 ms apres, la sonde a deja battu page visible) : c'est
+     un vrai gel de la caisse, il doit etre compte (retour de Codex : la marge de 100 ms le masquait) */
+  const cE2 = await P.ev('PrestigeSondeGels.cumul()');
+  await cdp.send('Target.activateTarget', { targetId: t2 });
+  await pause(5000);
+  await P.ev('(() => { document.addEventListener("visibilitychange", function f() { if (!document.hidden) { document.removeEventListener("visibilitychange", f); setTimeout(() => { const t = performance.now(); while (performance.now() - t < 1500) { } }, 110); } }); return 1; })()');
+  await cdp.send('Target.activateTarget', { targetId: P.targetId });
+  await pause(3500);
+  const cE3 = await P.ev('PrestigeSondeGels.cumul()');
+  ok('E2. blocage de 1,5 s juste apres le retour au premier plan : compte comme gel', cE3.gels === cE2.gels + 1, JSON.stringify({ avant: cE2.gels, apres: cE3.gels, caches: cE3.ecartsCaches }));
   await cdp.send('Target.closeTarget', { targetId: t2 });
 
   /* ---------- F. onglet duplique ---------- */
@@ -299,6 +317,7 @@ const SONDE_TM = (() => {
     await D.attendre('window.PrestigeSondeGels && PrestigeSondeGels.actif === true', 120000, 'sonde de l onglet duplique');
     await pause(2500);
     id3 = await D.ev('PrestigeSondeGels.onglet');
+    if (id3) { ONGLETS_DU_TEST.add(id3); }
   } catch (e) { ok('F. onglet duplique ouvert', false, e.message); }
   ok('F. onglet duplique : identifiant neuf, l onglet d origine garde le sien', !!id1 && !!id3 && id3 !== id1 && await P.ev('PrestigeSondeGels.onglet') === id1, id1 + ' / ' + id3);
   await D.taper('123', 60);
@@ -320,7 +339,8 @@ const SONDE_TM = (() => {
   await cdp.send('Target.closeTarget', { targetId: t3 });
   await pause(3000);
   const lF = lignesDuTest().slice(nLignesF).filter((l) => l.onglet === id3);
-  ok('F. fermeture de l onglet duplique : dernier resume recu, avec son onglet et le nom du poste', lF.length >= 1 && lF.every((l) => l.poste === POSTE), JSON.stringify(lF.map((l) => [l.onglet, l.poste, l.touches && l.touches.total])));
+  ok('F. fermeture de l onglet duplique : dernier resume recu une fois, avec son onglet et le nom du poste', lF.length >= 1 && lF.every((l) => l.poste === POSTE)
+    && new Set(lF.map((l) => l.sequence)).size === lF.length, JSON.stringify(lF.map((l) => [l.onglet, l.poste, l.touches && l.touches.total])));
 
   /* ---------- H. meme scenario, sonde integree et Tampermonkey ---------- */
   await P.ev(SONDE_TM + '\n;1');

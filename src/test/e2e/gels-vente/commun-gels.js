@@ -107,9 +107,10 @@ async function instrumenter(p, methodes) {
       if (!v[n] || v[n].__g) { return; }
       const f = v[n];
       v[n] = function () {
-        const a = __g.appels[n] = __g.appels[n] || { n: 0, ms: 0, runs: 0 };
+        const a = __g.appels[n] = __g.appels[n] || { n: 0, ms: 0, runs: 0, pire: 0 };
         const t = performance.now(), r0 = __g.runs;
-        try { return f.apply(this, arguments); } finally { a.n++; a.ms += performance.now() - t; a.runs += __g.runs - r0; }
+        /* pire : le plus de mises en page en un seul appel (un appel a deux ne se compense pas par un appel a zero) */
+        try { return f.apply(this, arguments); } finally { a.n++; a.ms += performance.now() - t; a.runs += __g.runs - r0; a.pire = Math.max(a.pire || 0, __g.runs - r0); }
       };
       v[n].__g = true;
     });
@@ -120,7 +121,7 @@ const zero = (p) => p.evaluate(() => { const g = window.__g; g.runs = 0; g.runsM
 const releve = (p) => p.evaluate(() => {
   const g = window.__g, taches = g.taches.filter((x) => x.t >= g.t0);
   const appels = {};
-  Object.keys(g.appels).forEach((k) => { const a = g.appels[k]; appels[k] = { n: a.n, ms: Math.round(a.ms), runs: a.runs }; });
+  Object.keys(g.appels).forEach((k) => { const a = g.appels[k]; appels[k] = { n: a.n, ms: Math.round(a.ms), runs: a.runs, pire: a.pire || 0 }; });
   return { runs: g.runs, runsMs: Math.round(g.runsMs), appels, pire: Math.round(Math.max(0, ...taches.map((x) => x.ms))),
     bloque: Math.round(taches.reduce((s, x) => s + x.ms, 0)), taches: taches.length };
 });
