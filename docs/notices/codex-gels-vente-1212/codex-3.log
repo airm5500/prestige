@@ -1,0 +1,2769 @@
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\gels-vente-1212
+model: gpt-6.2-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a26af7-65ac-7ed2-8bcc-8192750fcddf
+--------
+user
+# Contre-vérification Codex, troisième passe : frappe lente après un ajout d'article (12/12/2026)
+
+Lecture seule. Ne modifie aucun fichier, ne te connecte à aucune base, ne lance ni Payara ni navigateur. Réponds en
+français.
+
+Constat de l'utilisateur : depuis le 01/12, les caractères tapés à la caisse s'affichent en retard. Bisection par test
+d'écran (`src/test/e2e/gels-vente/test-frappe-affichage-1212.js`, cas C : vente de 12 lignes tapée d'un trait, réglage
+VENTE_EFFET_CHARGEMENT=mieux comme aux caisses, Chromium ralenti 4 fois) : premier commit lent `e30748294` (02/12,
+ajout sans boîte modale). Avant, la boîte modale avalait les touches frappées pendant l'ajout ; depuis, elles arrivent
+au champ mais attendent derrière la réponse de l'ajout, qui faisait 2 à 4 mises en page de tout l'écran.
+
+Correction : `git diff 17d738c65 HEAD -- src/main/webapp` sur la branche `PRES-/gels-vente-1212`.
+- `apresAjout` joué par `enUneMiseEnPage` (suspension des mises en page, une seule à la sortie, ajustement de la
+  grille ensuite) ;
+- dans `addVenteVno` et `addVenteAssuarnce`, le `success` de l'ajout appelle `enUneMiseEnPage(options.succesAjout, …)`,
+  `succesAjout` étant l'ancien corps, porté par la configuration de la requête (ExtJS 4.2 passe cette configuration en
+  second argument du rappel).
+Mesures : touches à plus de 50 ms 11 -> 2 à 4 ; mises en page 281 -> 191 pour 12 ajouts.
+
+À vérifier, avec ligne et scénario, confirmé / suspecté / écarté, gravité, introduit ou préexistant :
+1. `options` est-il toujours la configuration d'origine dans ExtJS 4.2 (`Ext.data.Connection.onComplete`,
+   `Ext.callback(options.success, options.scope, [response, options])`) ? Cas d'échec réseau, de requête annulée,
+   d'option `scope` ?
+2. Tout ce que fait le corps sous mises en page suspendues reste-t-il juste : `focusProduitApresAjout`, `selectText`,
+   `Ext.MessageBox.show` (ajout refusé), `toastVente`, `autoComputeNetVno`, `fitGridToPanel`, `finCreationVente` /
+   `finAjout` (file des scans en attente : un ajout suivant lancé depuis le corps), mesure de tailles (`getHeight`,
+   `getViewRegion`) faite pendant la suspension et donc fausse ?
+3. Une exception dans le corps : `enUneMiseEnPage` relâche-t-il bien les mises en page (`finally`) ?
+4. Autres appelants d'`apresAjout` (ligne ~1818 et autres) : effet du groupement.
+5. Le test du cas C mesure-t-il bien le délai touche -> image (rapprochement de chaque caractère avec la dernière
+   touche ; touches perdues comptées à part) ? Les plafonds (au plus 5 touches > 50 ms, aucune > 150 ms) séparent-ils
+   l'ancien code du nouveau sans faux échec probable ?
+6. Touches perdues en début de ligne (les 1 à 3 premiers chiffres du CIP tapés 250 ms après l'Entrée de la quantité),
+   présentes aussi le 30/11 : origine probable (champ quantité en lecture seule pendant l'ajout, curseur rendu au
+   produit seulement à la réponse ?), à citer avec lignes.
+
+codex
+Je vais lire le diff, les sources ExtJS locales et le test du cas C pour vérifier les scénarios, sans lancer l’application ni le navigateur.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git status --short --branch; git diff 17d738c65 HEAD -- src/main/webapp; rg --files | rg 'test-frappe-affichage|ext-all|Connection.js|AGENTS.md'" in D:\projet\p3\gels-vente-1212
+ succeeded in 1005ms:
+## PRES-/gels-vente-1212...origin/PRES-/gels-vente-1212 [ahead 6]
+ M src/main/java/rest/ProduitRessource.java
+ M src/main/java/rest/service/dto/EtatControlBon.java
+?? docs/notices/codex-gels-vente-1212/
+diff --git a/src/main/webapp/general/app/controller/VenteCtr.js b/src/main/webapp/general/app/controller/VenteCtr.js
+index 6b90dbe73..114f4a91d 100644
+--- a/src/main/webapp/general/app/controller/VenteCtr.js
++++ b/src/main/webapp/general/app/controller/VenteCtr.js
+@@ -2822,8 +2822,17 @@ Ext.define('testextjs.controller.VenteCtr', {
+             lignes: true, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
+         }));
+     },
++    /*
++     * Frappe lente du 12/12 (bisection : depuis e30748294 du 02/12, ajout sans boite modale) : la caissiere tape
++     * l'article suivant pendant que la reponse de l'ajout remplit la grille, et chaque touche attendait derriere 2 a 4
++     * mises en page de tout l'ecran (230 ms par ajout sur un poste ralenti 4 fois). La suite de l'ajout est jouee en une
++     * seule mise en page (voir enUneMiseEnPage).
++     */
++    apresAjout: function () {
++        return this.enUneMiseEnPage(this.apresAjoutCore, arguments);
++    },
+     /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors « actuel »). */
+-    apresAjout: function (result) {
++    apresAjoutCore: function (result) {
+         const me = this;
+         if (me.modeEffet() === 'mieux' && result.lignes && Ext.isArray(result.lignes.data)) {
+             const store = me.getVnogrid().getStore();
+@@ -3231,7 +3240,12 @@ Ext.define('testextjs.controller.VenteCtr', {
+             headers: entetes,
+             url: me.urlAjout(url),
+             params: Ext.JSON.encode(data),
++            /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
++               en page ; options est cette configuration, qui porte succesAjout */
+             success: function (response, options) {
++                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
++            },
++            succesAjout: function (response, options) {
+                 progress.hide();
+                 const result = Ext.JSON.decode(response.responseText, true);
+                 if (result && result.success && me.reponsePerimee(envoi)) {
+@@ -9886,7 +9900,12 @@ Ext.define('testextjs.controller.VenteCtr', {
+             headers: entetes,
+             url: me.urlAjout(url),
+             params: Ext.JSON.encode(data),
++            /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
++               en page ; options est cette configuration, qui porte succesAjout */
+             success: function (response, options) {
++                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
++            },
++            succesAjout: function (response, options) {
+                 progress.hide();
+                 const result = Ext.JSON.decode(response.responseText, true);
+                 if (result && result.success && me.reponsePerimee(envoi)) {
+src\test\e2e\gels-vente\test-frappe-affichage-1212.js
+src\main\webapp\general\ext\ext-all-rtl-dev.js
+src\main\webapp\general\ext\ext-all-rtl-debug.js
+src\main\webapp\general\ext\ext-all-rtl-debug-w-comments.js
+src\main\webapp\general\ext\ext-all-dev.js
+src\main\webapp\general\ext\ext-all-debug.js
+src\main\webapp\general\ext\ext-all-debug-w-comments.js
+src\main\webapp\general\ext\ext-all.js
+src\main\webapp\general\ext\ext-all-rtl.js
+src\main\webapp\general\ext\builds\ext-all-sandbox-debug-w-comments.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox-dev.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox-debug.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox-debug-w-comments.js
+src\main\webapp\general\ext\builds\ext-all-sandbox.js
+src\main\webapp\general\ext\builds\ext-all-sandbox-dev.js
+src\main\webapp\general\ext\builds\ext-all-sandbox-debug.js
+src\main\webapp\general\ext\packages\ext-theme-neptune\sass\all\ext-all-neptune.scss
+src\main\webapp\general\ext\packages\ext-theme-neptune\sass\all\ext-all-neptune-rtl.scss
+src\main\webapp\general\ext\src\data\Connection.js
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'src/main/webapp/general/app/controller/VenteCtr.js'
+rg -n 'enUneMiseEnPage|apresAjout\\(|focusProduitApresAjout|fitGridToPanel|finCreationVente|finAjout|autoComputeNetVno|toastVente|setReadOnly|getViewRegion|getHeight' "'$p
+rg -n '"'request:|options: options|beforerequest|abort:|onComplete:|Ext.callback|aborted' src/main/webapp/general/ext/src/data/Connection.js
+"'$i=0; Get-Content src/test/e2e/gels-vente/test-frappe-affichage-1212.js | ForEach-Object { '"'{0}: {1}' -f (++"'$i),$_ }' in D:\projet\p3\gels-vente-1212
+ succeeded in 557ms:
+1138:    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
+1140:        return this.enUneMiseEnPage(this.hideAssureContainerCore, arguments);
+1186:            me._ajusterGrilleApres = true; // idem : enUneMiseEnPage ajuste la grille une fois l'ecran pose
+1189:        me.fitGridToPanel(grid);
+1198:    enUneMiseEnPage: function (fn, args) {
+1213:                        Ext.defer(me.fitGridToPanel, 1, me, [grid]);
+1215:                        me.fitGridToPanel(grid);
+1229:     * la place la grille GRANDIT. getViewRegion exclut la scrollbar → calcul
+1231:    fitGridToPanel: function (grid) {
+1241:            // RÉTRÉCIT vers 250 si l'écran est petit. getViewRegion exclut la
+1243:            const bviewBottom = cp.body.getViewRegion().bottom;
+1245:            const target = grid.getHeight() + (bviewBottom - shellBottom) - RESERVE;
+1272:                        me.fitGridToPanel(me.getVnogrid());
+1286:        me.fitGridToPanel(grid);
+1288:    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
+1290:        return this.enUneMiseEnPage(this.showAssureContainerCore, arguments);
+1348:        me.getMontantRecu().setReadOnly(false);
+1410:    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
+1412:        return this.enUneMiseEnPage(this.onTypeVenteSelectCore, arguments);
+1425:                me.getMontantRecu().setReadOnly(false);
+1599:            me.toastVente('Vendeur non reconnu : la vente sera enregistrée au nom de l\'utilisateur connecté.');
+1816:                        me.toastVente(r.msg);
+1818:                    me.apresAjout(r);
+1819:                    me.autoComputeNetVno();
+2214:                me.toastVente('Étiquette 2D : CIP ' + code + ' lu (sans contrôle du lot)');
+2305:    focusProduitApresAjout: function (combo) {
+2437:                    me.focusProduitApresAjout(produitCmp);
+2779:            if (c.setReadOnly && !c.readOnly && Ext.Array.indexOf(Ext.Array.from(saisissables), c) < 0) {
+2780:                c.setReadOnly(true);
+2806:                    if (e.c.setReadOnly && !e.lecture) {
+2807:                        e.c.setReadOnly(false);
+2829:     * seule mise en page (voir enUneMiseEnPage).
+2832:        return this.enUneMiseEnPage(this.apresAjoutCore, arguments);
+2960:                me.fitGridToPanel(me.getVnogrid());
+3048:                me.fitGridToPanel(me.getVnogrid());
+3086:                    me.toastVente(r.msg || 'La contre-indication n\'a pas été levée.');
+3092:                me.toastVente(r.msg || ('La contre-indication n\'a pas été levée (erreur ' + reponse.status + ').'));
+3115:        me.toastVente('Vente non terminée : ' + n + ' contre-indication' + (n > 1 ? 's' : '')
+3174:    finCreationVente: function (garderCle) {
+3192:    finAjout: function () {
+3246:                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+3254:                        me.finCreationVente(false);
+3257:                        me.finAjout();
+3278:                        me.focusProduitApresAjout(comboxProduit);
+3281:                        me.toastVente(result.msg);
+3283:                    me.apresAjout(result);
+3285:                    me.autoComputeNetVno();
+3303:                    me.finCreationVente(false);
+3306:                    me.finAjout();
+3314:                    me.finCreationVente(true);
+3317:                    me.finAjout();
+3349:            me.getMontantRecu().setReadOnly(false);
+3361:    autoComputeNetVno: function (onDone) {
+3458:            me.autoComputeNetVno();
+3818:        me.getMontantRecu().setReadOnly(true);
+3873:                me.getMontantRecu().setReadOnly(true);
+3876:                me.getMontantRecu().setReadOnly(false);
+3905:            me.toastVente('« ' + record.get('strNAME') + ' » fait partie d’un kit : retirez le kit entier avec le ✕ de sa pastille.');
+4037:                me.autoComputeNetVno(reApply);
+4052:            me.getMontantRecu().setReadOnly(false);
+4058:            me.getMontantRecu().setReadOnly(false);
+4080:                me.getMontantRecu().setReadOnly(true);
+4086:                me.getMontantRecu().setReadOnly(false);
+4515:        extra.setReadOnly(true);
+4973:                    win.setHeight(Math.min(win.getHeight() + volet.getHeight(), max));
+5065:            recu.setReadOnly(false);
+5134:                        me.toastVente(r.msg || 'Le client n\'a pas été retiré.');
+5139:                    me.toastVente('Le client n\'a pas été retiré (erreur ' + response.status + ').');
+5295:        extra.setReadOnly(true);
+6173:    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
+6175:        return this.enUneMiseEnPage(this.loadClientAssuranceCore, arguments);
+6229:                me.enUneMiseEnPage(me.appliquerVenteRelue, [response]);
+6331:                mode.setReadOnly(false);
+6357:            mode.setReadOnly(true);
+6666:     * faites une seule fois a la fin ; la hauteur de la grille (fitGridToPanel, qui mesure l'ecran) est calculee
+6684:                    Ext.defer(me.fitGridToPanel, 1, me, [grid]);
+6686:                    me.fitGridToPanel(grid);
+6708:        me.getMontantRecu().setReadOnly(false);
+7079:    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
+7081:        return this.enUneMiseEnPage(this.choisirClientAssuranceCore, arguments);
+7106:    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
+7108:        return this.enUneMiseEnPage(this.onSelectClientAssuranceCore, arguments);
+9513:                            me.toastVente('Vente terminée et scindée : ' + result.refVente + ' (assurance, part client '
+9746:                                    me.getMontantRecu().setReadOnly(false);
+9906:                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+9914:                        me.finCreationVente(false);
+9917:                        me.finAjout();
+9938:                        me.focusProduitApresAjout(comboxProduit);
+9941:                        me.toastVente(result.msg);
+9943:                    me.apresAjout(result);
+9960:                    me.finCreationVente(false);
+9963:                    me.finAjout();
+9971:                    me.finCreationVente(true);
+9974:                    me.finAjout();
+11323:            me.toastVente('Ligne en promotion : une ligne au comptant d\'une vente assurance ne porte pas de promotion.');
+11331:                me.toastVente('Vente d\'un seul produit : elle ne se coche pas au comptant. Passez la vente au comptant.');
+11338:                me.toastVente('Toutes les lignes seraient au comptant : passez la vente au comptant, ou laissez au moins une ligne à l\'assurance.');
+11355:            me.toastVente(msg || 'Cochage refusé');
+11381:    toastVente: function (texte) {
+11713:            montantRecu.setReadOnly(false);
+11722:            montantExtra.setReadOnly(false);
+11757:        montantExtra.setReadOnly(true); // re-verrouille (saisissable seulement en espèces comptant)
+158:         * @event beforerequest
+174:         * be listened to in the event that a request has timed out or has been aborted.
+310:        if (me.fireEvent('beforerequest', me, options) !== false) {
+338:                options: options,
+367:            Ext.callback(options.callback, options.scope, [options, undefined, undefined]);
+541:        Ext.callback(callback, options.scope, [response, options]);
+542:        Ext.callback(options.callback, options.scope, [options, success, response]);
+604:                options: options,
+938:                request.aborted = true;
+1039:            Ext.callback(options.success, options.scope, [response, options]);
+1041:            if (result.isException || request.aborted || request.timedout) {
+1047:            Ext.callback(options.failure, options.scope, [response, options]);
+1049:        Ext.callback(options.callback, options.scope, [options, success, response]);
+1114:            request: request,
+1156:            status : request.aborted ? -1 : 0,
+1157:            statusText : request.aborted ? 'transaction aborted' : 'communication failure',
+1158:            aborted: request.aborted,
+1: /* GELS DE SAISIE : DELAI ENTRE UNE TOUCHE ET SON AFFICHAGE, DANS �� PRODUIT �� ET �� QUANTITE �� (12/12).
+2:  *
+3:  * Constat de l'utilisateur : depuis les changements du 01/12, les lettres et les chiffres tapes a la caisse s'affichent
+4:  * en retard ; avant, non. Ce test tape au clavier comme la caissiere (touche par touche, au rythme d'une frappe
+5:  * ordinaire) et mesure, pour chaque touche, le delai entre la touche (heure de l'evenement clavier, file d'attente du
+6:  * fil principal comprise) et la premiere image dessinee apres l'arrivee du caractere dans le champ.
+7:  *  - �� Produit �� : un debut de nom d'article tape lettre par lettre (la liste de recherche se remplit pendant la frappe),
+8:  *    REPETITIONS fois ;
+9:  *  - �� Quantite �� : apres le choix d'un article (CIP tape, Entree), des quantites tapees chiffre par chiffre, sans
+10:  *    valider (aucune ligne ajoutee, aucune vente ecrite en base).
+11:  *  - C. (CAS_C=0 pour l'omettre) une vente de LIGNES lignes tapee d'un trait : CIP, Entree, quantite, Entree, ligne
+12:  *    suivante aussitot ; ce cas ecrit une vente (jeu d'essai ZZAUDIT), retiree par A.nettoyer(). Reglage
+13:  *    VENTE_EFFET_CHARGEMENT pose a EFFET (�� mieux �� par defaut, comme aux caisses) puis rendu.
+14:  * Plafonds : mediane au plus PLAFOND_MEDIANE ms et 9e decile au plus PLAFOND ms, pour chaque champ.
+15:  *
+16:  * Mesure de temps : verrou global. Chromium, processeur ralenti RALENTI fois (4 par defaut, comme les caisses lentes).
+17:  * Cas A et B : aucune ecriture en base (caisse deja ouverte exigee, aucune ligne validee).
+18:  * SANS_SONDE=1 : la sonde des gels integree est retiree de la page (pour mesurer son propre cout).
+19:  * Avec E2E_SOURCES, une sonde absente de la copie servie est aussi retiree (etat fidele a la date de la copie).
+20:  *
+21:  * Lancement seul :
+22:  *   BASE=http://localhost:15090/prestige E2E_DOMAINE=domain8 [E2E_SOURCES=<webapp>] node gels-vente/test-frappe-affichage-1212.js
+23:  */
+24: const fs = require('fs');
+25: const path = require('path');
+26: const G = require('./commun-gels');
+27: G.verrouiller('frappe produit et quantite', true);
+28: const { A, L } = G;
+29: const { ok, q } = A;
+30: 
+31: const RALENTI = Number(process.env.RALENTI || 4);
+32: const REPETITIONS = Number(process.env.REPETITIONS || 3);
+33: const RYTHME = Number(process.env.RYTHME || 110); // ms entre deux touches : frappe ordinaire
+34: const PLAFOND = Number(process.env.PLAFOND || 50);
+35: const PLAFOND_MAX = Number(process.env.PLAFOND_MAX || 150);
+36: const MAX_LENTES = Number(process.env.MAX_LENTES || 5);
+37: const PLAFOND_MEDIANE = Number(process.env.PLAFOND_MEDIANE || 34);
+38: 
+39: const PAUSE = Number(process.env.PAUSE || 250); // cas C : de la touche Entree a la touche suivante
+40: const LIGNES = Number(process.env.LIGNES || 6);
+41: const CAS_C = process.env.CAS_C !== '0';
+42: const EFFET = process.env.EFFET || 'mieux'; // VENTE_EFFET_CHARGEMENT pendant le test (actuel, simple, mieux)
+43: let PRODUITS = [];
+44: const METHODES_C = ['apresAjout', 'verifierInteractions', 'curseurDansRecherche', 'refresh', 'onQtySpecialKey'];
+45: const quantile = (t, x) => { if (!t.length) { return 0; } const s = [...t].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(x * s.length))]; };
+46: const resume = (t) => ({ n: t.length, mediane: quantile(t, 0.5), d9: quantile(t, 0.9), max: Math.max(0, ...t), plus50: t.filter((x) => x > 50).length });
+47: 
+48: /* mesure posee dans la page : touche (heure de l'evenement) -> premiere image apres l'evenement input du champ */
+49: const poserMesure = (p) => p.evaluate(() => {
+50:   if (window.__frappe) { return; }
+51:   /* chaque caractere affiche est rapproche de la derniere touche frappee (une touche perdue ne decale pas les suivantes) */
+52:   const f = window.__frappe = { delais: [], derniere: null };
+53:   document.addEventListener('keydown', (e) => { if (e.key.length === 1) { f.derniere = e.timeStamp; } }, true);
+54:   document.addEventListener('input', () => {
+55:     const t = f.derniere;
+56:     if (t === null) { return; }
+57:     f.derniere = null;
+58:     requestAnimationFrame((img) => { f.delais.push(Math.round(Math.max(img, performance.now()) - t)); });
+59:   }, true);
+60: });
+61: const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d = f.delais.splice(0); f.derniere = null; return d; });
+62: 
+63: (async () => {
+64:   let sess = null;
+65:   try {
+66:     ok('Precondition : caisse ouverte pour le compte d\'essai (le test n\'en ouvre pas)',
+67:       q("SELECT COUNT(*) FROM t_resume_caisse r JOIN t_user u ON u.lg_USER_ID = r.lg_USER_ID WHERE u.str_LOGIN = '"
+68:         + G.ENV_E2E.LOGIN + "' AND r.str_STATUT = 'is_Using'") !== '0');
+69:     /* article lu sans rien modifier (A.produit reecrit le stock) : actif, en stock, CIP a 7 chiffres et unique ;
+70:        debut de nom : 7 lettres de la designation (donnee produit, rien de nominatif) */
+71:     const [cip, nom] = q("SELECT CONCAT(f.int_CIP, '|', LEFT(REGEXP_REPLACE(f.str_NAME, '[^A-Za-z]', ''), 7)) FROM t_famille f"
+72:       + " JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
+73:       + " WHERE f.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE > 5 AND f.int_CIP REGEXP '^[0-9]{7}$'"
+74:       + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1 AND COALESCE(f.is_scheduled, 0) = 0"
+75:       + " AND LENGTH(REGEXP_REPLACE(f.str_NAME, '[^A-Za-z]', '')) >= 7 ORDER BY f.int_CIP LIMIT 1 OFFSET 20").split('|');
+76:     ok('Precondition : article et debut de nom', !!cip && nom.length >= 5, cip + ' / ' + nom);
+77: 
+78:     if (CAS_C) {
+79:       /* reglage des caisses (capitale, moaye : �� mieux ��, valeur posee par V8.0.3) ; rendu par A.nettoyer() */
+80:       A.parametre('VENTE_EFFET_CHARGEMENT', EFFET);
+81:       /* cas C : produits du jeu d'essai ZZAUDIT (stock pose puis rendu par A.nettoyer, vente retiree a la fin) */
+82:       PRODUITS = Array.from({ length: LIGNES }, (_, i) => L.produitSimple(130 + i)).map((x) => ({ x, cip: L.cip(x) }));
+83:       ok('Precondition C : ' + LIGNES + ' produits distincts a CIP unique', new Set(PRODUITS.map((y) => y.cip)).size === LIGNES && PRODUITS.every((y) => y.cip));
+84:     }
+85:     const sansSonde = process.env.SANS_SONDE === '1' || (process.env.E2E_SOURCES
+86:       && !fs.existsSync(path.join(process.env.E2E_SOURCES, 'general/resources/js/sonde-gels.js')));
+87:     sess = await G.connecter({ width: 1500, height: 900 }, 'chromium', async (p) => {
+88:       if (sansSonde) { await p.route(/resources\/js\/sonde-gels\.js/, (r) => r.fulfill({ body: '', contentType: 'application/javascript' })); }
+89:     });
+90:     const { p, erreurs } = sess;
+91:     console.log('   effet de chargement ' + EFFET + ', sonde integree ' + (sansSonde ? 'retiree' : 'presente') + (process.env.E2E_SOURCES ? ', sources ' + process.env.E2E_SOURCES : ''));
+92:     const cdp = await p.context().newCDPSession(p);
+93:     await cdp.send('Emulation.setCPUThrottlingRate', { rate: RALENTI });
+94: 
+95:     await L.nouvelleVente(p);
+96:     await poserMesure(p);
+97:     const produit = [], quantite = [];
+98:     for (let i = 0; i < REPETITIONS; i++) {
+99:       /* �� Produit �� : debut de nom tape lettre par lettre, puis Echap et champ vide */
+100:       await p.click(await G.selecteur(p, L.CHAMP_PRODUIT));
+101:       await p.keyboard.press('Control+A'); await p.keyboard.press('Backspace');
+102:       await p.waitForTimeout(800); await lireDelais(p);
+103:       await p.keyboard.type(nom, { delay: RYTHME });
+104:       await p.waitForTimeout(1500);
+105:       produit.push(...await lireDelais(p));
+106:       await p.keyboard.press('Escape'); await p.keyboard.press('Control+A'); await p.keyboard.press('Backspace');
+107:       await p.waitForTimeout(1500);
+108:       /* �� Quantite �� : article choisi par son CIP, puis quantites tapees sans valider */
+109:       await G.choisirProduit(p, cip);
+110:       await lireDelais(p);
+111:       for (const x of ['12', '125', '3', '48']) {
+112:         await p.keyboard.press('Control+A');
+113:         await p.waitForTimeout(300); await lireDelais(p);
+114:         await p.keyboard.type(x, { delay: RYTHME });
+115:         await p.waitForTimeout(600);
+116:         quantite.push(...await lireDelais(p));
+117:       }
+118:       await p.click(await G.selecteur(p, L.CHAMP_PRODUIT));
+119:       await p.keyboard.press('Control+A'); await p.keyboard.press('Backspace');
+120:       await p.waitForTimeout(1000);
+121:     }
+122:     /* C. vente de LIGNES lignes tapee d'un trait, comme a la caisse : CIP, Entree, quantite, Entree, et la ligne suivante
+123:        commence aussitot (apres PAUSE ms) ; chaque touche qui suit un ajout attend derriere le travail d'apres ajout
+124:        (apresAjout, interactions, contre-indications, mises en page) : c'est la touche lente des releves de moaye */
+125:     const enchaine = [], perdues = [];
+126:     if (CAS_C) {
+127:       await L.nouvelleVente(p);
+128:       await poserMesure(p);
+129:       await G.instrumenter(p, METHODES_C);
+130:       if (process.env.DIAG === '1') {
+131:         /* diagnostic : origine de chaque mise en page (premieres cases de pile hors ExtJS) */
+132:         await p.evaluate(() => {
+133:           const C = Ext.layout.Context.prototype, run = C.run; window.__orig = {};
+134:           C.run = function () {
+135:             const pile = (new Error().stack || '').split('\n').filter((l) => !/Context\.run|C\.run|__orig|^Error/.test(l.trim()))
+136:               .slice(0, 9).map((l) => l.trim().replace(/\(?https?:\/\/[^ )]*\/([^/?)]+)(\?[^:)]*)?(:\d+):\d+\)?/, '$1$3')).join(' < ');
+137:             __orig[pile] = (__orig[pile] || 0) + 1;
+138:             return run.apply(this, arguments);
+139:           };
+140:         });
+141:       }
+142:       await G.zero(p);
+143:       await p.click(await G.selecteur(p, L.CHAMP_PRODUIT));
+144:       await lireDelais(p);
+145:       for (let i = 0; i < PRODUITS.length; i++) {
+146:         await p.keyboard.type(PRODUITS[i].cip, { delay: RYTHME });
+147:         await p.waitForTimeout(400);
+148:         const brut = await p.evaluate((c) => { const x = Ext.ComponentQuery.query(c)[0]; return x ? x.getRawValue() : null; }, L.CHAMP_PRODUIT);
+149:         if (brut !== PRODUITS[i].cip) {
+150:           /* touches perdues : notees, puis CIP retape pour continuer la vente */
+151:           perdues.push({ ligne: i + 1, attendu: PRODUITS[i].cip, champ: brut, actif: await G.actif(p) });
+152:           await p.click(await G.selecteur(p, L.CHAMP_PRODUIT));
+153:           await p.keyboard.press('Control+A');
+154:           await p.keyboard.type(PRODUITS[i].cip, { delay: RYTHME });
+155:         }
+156:         await p.waitForFunction((c) => { const x = Ext.ComponentQuery.query(c)[0]; return x && x.isExpanded && x.getStore().getCount() === 1
+157:           && !x.getStore().isLoading(); }, L.CHAMP_PRODUIT, { timeout: 20000, polling: 30 }).catch(async (e) => {
+158:           throw new Error('ligne ' + (i + 1) + ', liste du produit : ' + JSON.stringify(await p.evaluate((c) => { const x = Ext.ComponentQuery.query(c)[0];
+159:             return { brut: x.getRawValue(), ouverte: x.isExpanded, n: x.getStore().getCount(), actif: document.activeElement && document.activeElement.id,
+160:               champ: x.inputEl.id }; }, L.CHAMP_PRODUIT)) + ' ; ' + e.message.split('\n')[0]);
+161:         });
+162:         await p.waitForTimeout(150);
+163:         await p.keyboard.press('Enter');
+164:         await p.waitForFunction(() => { const a = document.activeElement; const c = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #qtyField')[0];
+165:           return c && c.inputEl && a === c.inputEl.dom; }, null, { timeout: 10000, polling: 20 });
+166:         await p.waitForTimeout(PAUSE);
+167:         await p.keyboard.press('Control+A');
+168:         await p.keyboard.type(String(2 + (i % 3)), { delay: RYTHME });
+169:         await p.waitForTimeout(PAUSE);
+170:         await p.keyboard.press('Enter');
+171:         L.noterVente(await L.venteCourante(p));
+172:         await p.waitForTimeout(PAUSE);
+173:       }
+174:       await p.waitForTimeout(2000);
+175:       enchaine.push(...await lireDelais(p));
+176:       const rel = await G.releve(p);
+177:       console.log('   C. appels ' + JSON.stringify(rel.appels) + ' ; mises en page ' + rel.runs + ' (' + rel.runsMs + ' ms), pire tache ' + rel.pire + ' ms');
+178:       if (process.env.DIAG === '1') {
+179:         const o = await p.evaluate(() => window.__orig);
+180:         Object.entries(o).sort((x, y) => y[1] - x[1]).slice(0, 15).forEach(([k, v]) => console.log('   DIAG ' + v + ' x ' + k.slice(0, 400)));
+181:       }
+182:       const aj = rel.appels.apresAjout;
+183:       ok('C. une seule mise en page par ajout (apresAjout)', !aj || aj.pire <= 1, JSON.stringify(aj));
+184:       const nLignes = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getTotalCount(), L.GRILLE);
+185:       ok('C. ' + PRODUITS.length + ' lignes ajoutees au clavier', nLignes === PRODUITS.length, nLignes);
+186:     }
+187:     const rP = resume(produit), rQ = resume(quantite), rC = resume(enchaine);
+188:     console.log('   produit  ' + JSON.stringify(rP) + ' ' + JSON.stringify(produit));
+189:     console.log('   quantite ' + JSON.stringify(rQ) + ' ' + JSON.stringify(quantite));
+190:     ok('Toutes les touches mesurees (produit)', rP.n === REPETITIONS * nom.length, rP.n + ' / ' + REPETITIONS * nom.length);
+191:     ok('Toutes les touches mesurees (quantite)', rQ.n === REPETITIONS * 8, rQ.n + ' / ' + REPETITIONS * 8);
+192:     ok('Produit : mediane au plus ' + PLAFOND_MEDIANE + ' ms, 9e decile au plus ' + PLAFOND + ' ms (processeur ralenti ' + RALENTI + ' fois)',
+193:       rP.mediane <= PLAFOND_MEDIANE && rP.d9 <= PLAFOND, JSON.stringify(rP));
+194:     ok('Quantite : mediane au plus ' + PLAFOND_MEDIANE + ' ms, 9e decile au plus ' + PLAFOND + ' ms (processeur ralenti ' + RALENTI + ' fois)',
+195:       rQ.mediane <= PLAFOND_MEDIANE && rQ.d9 <= PLAFOND, JSON.stringify(rQ));
+196:     if (CAS_C) {
+197:       console.log('   enchaine ' + JSON.stringify(rC) + ' ' + JSON.stringify(enchaine));
+198:       ok('C. Aucune touche perdue en debut de ligne (CIP tape ' + PAUSE + ' ms apres l\'Entree de la quantite)', perdues.length === 0, JSON.stringify(perdues));
+199:       ok('C. Vente tapee d\'un trait : mediane au plus ' + PLAFOND_MEDIANE + ' ms, 9e decile au plus ' + PLAFOND + ' ms (processeur ralenti ' + RALENTI + ' fois)',
+200:         rC.mediane <= PLAFOND_MEDIANE && rC.d9 <= PLAFOND, JSON.stringify(rC));
+201:       /* touche qui suit un ajout (12 lignes, processeur ralenti 4 fois) : 30/11, boite modale, les touches frappees
+202:          pendant l'ajout etaient perdues (158 caracteres arrives au lieu de 173), au plus 22 ms ; integration du 12/12 en
+203:          �� mieux �� : 11 touches de plus de 50 ms, jusqu'a 138-245 ms ; corrige (reponse de l'ajout en une mise en page) :
+204:          2 a 4 touches de 66 a 120 ms, celles qui tombent sur l'unique mise en page de la reponse */
+205:       ok('C. Touches lentes : au plus ' + MAX_LENTES + ' au-dessus de 50 ms, aucune au-dessus de ' + PLAFOND_MAX + ' ms',
+206:         rC.plus50 <= MAX_LENTES && rC.max <= PLAFOND_MAX, JSON.stringify(rC));
+207:     }
+208:     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.slice(0, 3).join(' | '));
+209:     if (!CAS_C) { ok('Aucune vente ecrite (aucune ligne validee)', await L.venteCourante(p).then((id) => !id).catch(() => true)); }
+210:   } catch (e) {
+211:     ok('Deroulement sans exception', false, String(e && e.stack || e).slice(0, 600));
+212:   } finally {
+213:     if (sess) { await sess.b.close().catch(() => {}); }
+214:     if (CAS_C) { await A.nettoyer(); }
+215:     G.leverVerrous();
+216:     A.bilan();
+217:   }
+218: })();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'src/main/webapp/general/app/controller/VenteCtr.js'; "'$a=Get-Content $p
+foreach($s in @( '"'1175-1255','2290-2328','2375-2455','2834-2875','3135-3395','9880-9980','11381-11405')){ "'$l,$h=$s.Split('"'-'); for("'$i=[int]$l;$i -le [int]$h;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] } }
+git log -12 --format='"'%h %as %s'
+rg -n 'apresAjout\\(' src/main/webapp/general/app" in D:\projet\p3\gels-vente-1212
+ succeeded in 592ms:
+1175:         }
+1176:         me._gridFillMode = !!fill;
+1177:         if (!fill) {
+1178:             grid.minHeight = 250;
+1179:             grid.updateLayout();
+1180:             return;
+1181:         }
+1182:         if (me._remiseAZeroEnCours) {
+1183:             return; // mises en page suspendues : l'ecran n'est pas encore pose, resetAll ajuste la grille a la fin
+1184:         }
+1185:         if (me._miseEnPageGroupee) {
+1186:             me._ajusterGrilleApres = true; // idem : enUneMiseEnPage ajuste la grille une fois l'ecran pose
+1187:             return;
+1188:         }
+1189:         me.fitGridToPanel(grid);
+1190:     },
+1191:     /*
+1192:      * Gels du 11/12 (sondes de moaye et de capitale) : en vente assurance, chaque geste (type de vente, choix du client,
+1193:      * relecture d'une vente) montrait, cachait et remplissait les blocs un par un, et chaque changement relancait une
+1194:      * mise en page de tout l'ecran (15 a 22 par geste, 0,3 a 0,7 s). Le geste est joue mises en page suspendues, puis
+1195:      * l'ecran est mis en page une fois, comme resetAll ; la hauteur de la grille (comptant) est mesuree ensuite, sur
+1196:      * l'ecran pose. Les appels imbriques ne font qu'une mise en page, a la sortie du plus externe.
+1197:      */
+1198:     enUneMiseEnPage: function (fn, args) {
+1199:         const me = this;
+1200:         me._miseEnPageGroupee = (me._miseEnPageGroupee || 0) + 1;
+1201:         Ext.suspendLayouts();
+1202:         try {
+1203:             return fn.apply(me, args || []);
+1204:         } finally {
+1205:             me._miseEnPageGroupee--;
+1206:             Ext.resumeLayouts(true);
+1207:             if (!me._miseEnPageGroupee && me._ajusterGrilleApres) {
+1208:                 me._ajusterGrilleApres = false;
+1209:                 const grid = me._gridFillMode && me.getVnogrid && me.getVnogrid();
+1210:                 if (grid) {
+1211:                     if (Ext.AbstractComponent.layoutSuspendCount) {
+1212:                         // un appelant tient encore les mises en page : mesurer une fois l'ecran pose
+1213:                         Ext.defer(me.fitGridToPanel, 1, me, [grid]);
+1214:                     } else {
+1215:                         me.fitGridToPanel(grid);
+1216:                     }
+1217:                 }
+1218:             }
+1219:         }
+1220:     },
+1221:     /* Ajuste la hauteur de la grille pour que le bas de l'Ǹcran de vente
+1222:      * s'aligne juste au-dessus de la zone visible du panneau central : pas de
+1223:      * barre de dǸfilement (sinon elle rogne le bouton VENTES EN ATTENTE et les
+1224:      * bords), et l'espace est occupǸ jusqu'en bas.
+1225:      *
+1226:      * spare = (bas de la zone visible) - (bas rǸel de l'Ǹcran vente). On ajoute
+1227:      * spare - RESERVE �� la hauteur courante de la grille : si l'Ǹcran est trop
+1228:      * petit (spare < 0) la grille R�%TR�%CIT (plus de scrollbar) ; s'il reste de
+1229:      * la place la grille GRANDIT. getViewRegion exclut la scrollbar ��' calcul
+1230:      * stable. Plancher 250 (comme l'assurance). Idempotent (converge). */
+1231:     fitGridToPanel: function (grid) {
+1232:         const me = this, FLOOR = 250, RESERVE = 10;
+1233:         try {
+1234:             const cp = Ext.getCmp('content-panel');
+1235:             const view = me.getDoventemanager && me.getDoventemanager();
+1236:             if (!cp || !cp.body || !grid.rendered || !view || !view.getEl()) {
+1237:                 return;
+1238:             }
+1239:             // On aligne le bas de l'Ǹcran vente juste au-dessus de la zone
+1240:             // visible : la grille GRANDIT s'il reste de la place (grand Ǹcran),
+1241:             // R�%TR�%CIT vers 250 si l'Ǹcran est petit. getViewRegion exclut la
+1242:             // scrollbar ��' calcul stable, idempotent.
+1243:             const bviewBottom = cp.body.getViewRegion().bottom;
+1244:             const shellBottom = view.getEl().getRegion().bottom;
+1245:             const target = grid.getHeight() + (bviewBottom - shellBottom) - RESERVE;
+1246:             const next = Math.max(FLOOR, Math.round(target));
+1247:             if (Math.abs(next - grid.minHeight) > 1) {
+1248:                 grid.minHeight = next;
+1249:                 grid.updateLayout();
+1250:             }
+1251:         } catch (e) {
+1252:         }
+1253:     },
+1254:     /* �? l'affichage de la grille (vente comptant par dǸfaut) : on l'Ǹtire pour
+1255:      * remplir la hauteur. DiffǸrǸ pour laisser le layout se poser. */
+2290:             me.annulerRechercheEnAttente(combo);
+2291:             me.checkDouchette(combo, true);
+2292:         }
+2293:     },
+2294: 
+2295:     /**
+2296:      * Remet le curseur dans la recherche produit, texte selectionne, sauf si une saisie y est deja en cours.
+2297:      * Scan tronque du 08/11 (rafale a l'heure de pointe) : le rechargement des lignes, revenu pendant la frappe du code
+2298:      * suivant, selectionnait tout le texte ; la suite du code remplacait les chiffres deja tapes (�� 26179 �� pour
+2299:      * �� 2026179 ��), et findone, qui cherche par debut de code, ne trouvait rien ou un autre article.
+2300:      */
+2301:     /* vrai si la caissiere vient de demander le net (Entree sur le champ vide) : le curseur va a �� montant recu �� */
+2302:     netVientDEtreDemande: function () {
+2303:         return !!this.netDemandeA && Date.now() - this.netDemandeA < 5000;
+2304:     },
+2305:     focusProduitApresAjout: function (combo) {
+2306:         const me = this;
+2307:         Ext.defer(function () {
+2308:             if (!combo || combo.isDestroyed || me.netVientDEtreDemande()) {
+2309:                 return;
+2310:             }
+2311:             combo.focus(true);
+2312:         }, 100);
+2313:     },
+2314:     curseurDansRecherche: function (combo) {
+2315:         const me = this;
+2316:         Ext.defer(function () {
+2317:             if (!combo || combo.isDestroyed || !combo.inputEl || me.netVientDEtreDemande()) {
+2318:                 return;
+2319:             }
+2320:             if (document.activeElement === combo.inputEl.dom && combo.getRawValue()) {
+2321:                 return;
+2322:             }
+2323:             combo.focus(true);
+2324:         }, 100);
+2325:     },
+2326: 
+2327:     /** Annule la recherche de la liste programmee par la frappe (ExtJS : doQueryTask, queryDelay). */
+2328:     annulerRechercheEnAttente: function (combo) {
+2375:             me.refresh();
+2376:         }
+2377:     },
+2378: 
+2379:     /**
+2380:      * Recherche pendant la frappe dans �� LISTE DES ARTICLES CHOISIS ��, des deux caracteres.
+2381:      *
+2382:      * Le declencheur est la VALEUR du champ, jamais la touche : les fleches, la tabulation ou
+2383:      * Majuscule ne relancent donc rien, et une saisie rapide n'envoie qu'une seule requete grace
+2384:      * au delai de grace. En dessous de deux caracteres on ne cherche pas - sauf quand le champ
+2385:      * redevient vide, ou l'on remet la liste complete, sans quoi la caissiere ne pourrait plus y
+2386:      * revenir. Entree conserve son role et cherche sans attendre, par onSpecialSpecialKey.
+2387:      */
+2388:     onQueryFrappe: function (field, e) {
+2389:         const me = this;
+2390:         if (e.getKey() === e.ENTER) {
+2391:             return;
+2392:         }
+2393:         const valeur = (field.getValue() || '').trim();
+2394:         /* plan du 11/12, point 4 : un signe tape en tete est retire (rechercheSansSigne), le champ reste vide ; vide
+2395:            avant et vide apres, rien n'a change : pas de rechargement (il reprendrait le focus pendant la frappe) */
+2396:         const avant = field.prTexteAvant || '';
+2397:         field.prTexteAvant = valeur;
+2398:         if (valeur === '' && avant === '') {
+2399:             return;
+2400:         }
+2401:         if (valeur === me.derniereRechercheArticle) {
+2402:             return;
+2403:         }
+2404:         if (valeur.length === 1) {
+2405:             return;
+2406:         }
+2407:         me.derniereRechercheArticle = valeur;
+2408:         clearTimeout(me.attenteRechercheArticle);
+2409:         me.attenteRechercheArticle = setTimeout(function () {
+2410:             const ecran = Ext.ComponentQuery.query('doventemanager')[0];
+2411:             if (ecran && !ecran.isDestroyed) {
+2412:                 me.refresh();
+2413:             }
+2414:         }, 350);
+2415:     },
+2416:     onQtySpecialKey: function (field, e, options) {
+2417:         if (field.getValue() > 0) {
+2418:             if (e.getKey() === e.ENTER) {
+2419:                 let me = this;
+2420:                 me.toRecalculate = true;
+2421:                 let produitCmp = me.getVnoproduitCombo();
+2422:                 if (!produitCmp) {
+2423:                     // Combo produit introuvable (zone de vente corrompue) :
+2424:                     // on reconstruit la zone en place plut��t que d'imposer
+2425:                     // un rechargement de la page.
+2426:                     me.recoverVenteView();
+2427:                     return;
+2428:                 }
+2429: 
+2430:                 // �o. RǸcup��re le produit dǸj�� sǸlectionnǸ SANS dǸpendre du store
+2431:                 // (Ǹvite "ds is null" dans findRecord).
+2432:                 let record = me.getSelectedProduitRecord(produitCmp);
+2433:                 if (!record && me.produitVideIntact(produitCmp)) {
+2434:                     /* Gels du 11/12 (moaye, 53 fois par jour) : seconde Entree sur la quantite, le premier ajout a deja
+2435:                      * vide le champ produit. Rien a ajouter : l'Entree est ignoree et le curseur revient dans
+2436:                      * �� Produit ��, sans reconstruire l'ecran (1,1 a 1,5 s de gel). */
+2437:                     me.focusProduitApresAjout(produitCmp);
+2438:                     return;
+2439:                 }
+2440:                 if (!record) {
+2441:                     // Aucun record rǸcupǸrable (store ET sǸlection perdus) :
+2442:                     // dernier recours, on reconstruit la zone de vente en place
+2443:                     // pour rǸtablir le fonctionnement SANS recharger la page.
+2444:                     me.recoverVenteView();
+2445:                     return;
+2446:                 }
+2447: 
+2448:                 // �o. Type de vente : sǸcurisǸ SANS dǸfaut devinǸ. C'est un chemin
+2449:                 // d'enregistrement : si le combo est perdu, on reconstruit plut��t
+2450:                 // que de risquer d'enregistrer la vente avec le mauvais type.
+2451:                 const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+2452:                 if (!typeVenteCmp) {
+2453:                     me.recoverVenteView();
+2454:                     return;
+2455:                 }
+2834:     /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors �� actuel ��). */
+2835:     apresAjoutCore: function (result) {
+2836:         const me = this;
+2837:         if (me.modeEffet() === 'mieux' && result.lignes && Ext.isArray(result.lignes.data)) {
+2838:             const store = me.getVnogrid().getStore();
+2839:             store.loadRawData(result.lignes);
+2840:             // la barre de pages et les ecouteurs suivent comme apres un chargement
+2841:             store.fireEvent('load', store, store.getRange(), true);
+2842:             const vente = me.getCurrent();
+2843:             me.curseurDansRecherche(me.getVnoproduitCombo());
+2844:             me.verifierInteractions(vente ? vente.lgPREENREGISTREMENTID : null);
+2845:             return;
+2846:         }
+2847:         me.refresh();
+2848:     },
+2849:     /* Support d'appaul du 08/12 : une reponse du serveur (modification ou ajout de ligne) peut arriver apres la sortie de
+2850:        l'ecran (clic sur �� Accueil �� la meme seconde) ; il n'y a plus de grille ni de champ a rafraichir. */
+2851:     venteFermee: function () {
+2852:         const v = Ext.ComponentQuery.query('doventemanager')[0];
+2853:         return !v || v.isDestroyed || v.destroyed;
+2854:     },
+2855:     /* Retour de Codex (08/12) : l'ecran et la vente au depart d'un envoi. Une reponse arrivee apres la sortie de l'ecran,
+2856:        ou apres l'ouverture d'une autre vente, ne touche plus ni a l'ecran ni a la vente courante : sinon elle remettait
+2857:        l'ancienne vente (mise en attente) en vente courante, et l'article suivant partait dans cette vente. */
+2858:     envoiVente: function () {
+2859:         const vente = this.getCurrent();
+2860:         return {vue: Ext.ComponentQuery.query('doventemanager')[0] || null, venteId: vente ? vente.lgPREENREGISTREMENTID : null};
+2861:     },
+2862:     reponsePerimee: function (envoi) {
+2863:         const me = this;
+2864:         if (me.venteFermee() || !envoi || Ext.ComponentQuery.query('doventemanager')[0] !== envoi.vue) {
+2865:             return true;
+2866:         }
+2867:         const vente = me.getCurrent(), id = vente ? vente.lgPREENREGISTREMENTID : null;
+2868:         /* 2e retour de Codex : vente mise en attente (ou cloturee) dans la meme vue, il n'y a plus de vente courante ;
+2869:            la reponse de l'ancienne vente ne doit pas la remettre a l'ecran */
+2870:         return !!(envoi.venteId && id !== envoi.venteId);
+2871:     },
+2872:     refresh: function () {
+2873:         const me = this;
+2874:         if (me.venteFermee()) {
+2875:             return;
+3135:     },
+3136:     /*
+3137:      * 19/11 (Moaye, ventes creees en double) : tant que la vente n'existe pas, l'ajout d'un article la cree (add/vno,
+3138:      * add/assurance) et l'ecran ne la connait qu'a la reponse. Une seule creation a la fois : un ajout declenche pendant
+3139:      * l'attente (double Entree, scan de la douchette) attend la reponse puis part sur la vente creee ; le meme geste
+3140:      * repete pendant l'attente est ignore. La creation porte une cle X-Client-Ref : recue deux fois, le serveur rend la
+3141:      * meme vente au lieu d'en creer une seconde.
+3142:      */
+3143:     estCreationVente: function (url, data) {
+3144:         return /\/vente\/add\/(vno|assurance)$/.test(url || '')
+3145:                 || (/\/vente\/kit\/ajouter$/.test(url || '') && !(data && data.venteId));
+3146:     },
+3147:     attendreCreationVente: function (methode, data, url, field, comboxProduit) {
+3148:         const me = this;
+3149:         if (me.ajoutEnCours && Date.now() - me.ajoutEnCours.debut > 60000) {
+3150:             me.ajoutEnCours = null; // reponse jamais traitee : on ne bloque pas la saisie pour toujours
+3151:         }
+3152:         const enCours = me.creationVenteEnCours || me.ajoutEnCours;
+3153:         if (!enCours) {
+3154:             return false;
+3155:         }
+3156:         me.ajoutsEnAttente = me.ajoutsEnAttente || [];
+3157:         /* un article deja accepte puis rejoue (apres l'echec de la creation) n'est jamais ecarte */
+3158:         const memeGeste = !me.rejeuCreation && !me.ajoutsEnAttente.length && enCours.data && data
+3159:                 && enCours.data.produitId === data.produitId && String(enCours.data.qte) === String(data.qte)
+3160:                 && enCours.data.kitCode === data.kitCode;
+3161:         if (!memeGeste) {
+3162:             me.ajoutsEnAttente.push({methode: methode, data: data, field: field, comboxProduit: comboxProduit});
+3163:         }
+3164:         return true;
+3165:     },
+3166:     cleCreationVente: function (url) {
+3167:         const me = this;
+3168:         if (!me.cleCreation || me.cleCreation.url !== url) {
+3169:             me.cleCreation = {url: url, cle: 'web-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12)};
+3170:         }
+3171:         return me.cleCreation.cle;
+3172:     },
+3173:     /* fin de la creation : la cle est gardee apres une coupure (le meme envoi rendra la vente si elle a ete creee) */
+3174:     finCreationVente: function (garderCle) {
+3175:         const me = this;
+3176:         me.creationVenteEnCours = null;
+3177:         if (!garderCle) {
+3178:             me.cleCreation = null;
+3179:         }
+3180:         me.rejouerAjouts();
+3181:     },
+3182:     /* un ajout sur une vente existante est seul en vol ; les gestes suivants attendent sa reponse (le meme geste
+3183:      * repete est ecarte). Etendu a �� actuel �� le 03/12 : une double Entree y ajoutait deux unites */
+3184:     debutAjout: function (creation, data) {
+3185:         const me = this;
+3186:         if (!creation) {
+3187:             me.ajoutEnCours = {data: data, debut: Date.now()};
+3188:             return true;
+3189:         }
+3190:         return false;
+3191:     },
+3192:     finAjout: function () {
+3193:         const me = this;
+3194:         me.ajoutEnCours = null;
+3195:         me.rejouerAjouts();
+3196:     },
+3197:     rejouerAjouts: function () {
+3198:         const me = this;
+3199:         const file = me.ajoutsEnAttente || [];
+3200:         me.ajoutsEnAttente = [];
+3201:         me.rejeuCreation = true;
+3202:         try {
+3203:             Ext.each(file, function (a) {
+3204:             const vente = me.getCurrent(), data = Ext.apply({}, a.data);
+3205:             let url;
+3206:             if (data.kitCode) {
+3207:                 data.venteId = vente ? vente.lgPREENREGISTREMENTID : null;
+3208:                 url = '../api/v1/vente/kit/ajouter';
+3209:             } else if (vente) {
+3210:                 data.venteId = vente.lgPREENREGISTREMENTID;
+3211:                 url = '../api/v1/vente/add/item';
+3212:             } else {
+3213:                 data.venteId = null;
+3214:                 url = a.methode === 'addVenteVno' ? '../api/v1/vente/add/vno' : '../api/v1/vente/add/assurance';
+3215:             }
+3216:             me[a.methode](data, url, a.field, a.comboxProduit);
+3217:             });
+3218:         } finally {
+3219:             me.rejeuCreation = false;
+3220:         }
+3221:     },
+3222:     addVenteVno: function (data, url, field, comboxProduit) {
+3223:         const me = this;
+3224:         me.netDemandeA = null;
+3225:         if (me.attendreCreationVente('addVenteVno', data, url, field, comboxProduit)) {
+3226:             return;
+3227:         }
+3228:         const creation = me.estCreationVente(url, data), entetes = {'Content-Type': 'application/json'};
+3229:         if (creation) {
+3230:             me.creationVenteEnCours = {data: data};
+3231:             entetes['X-Client-Ref'] = me.cleCreationVente(url);
+3232:         }
+3233:         const ajoutSeul = me.debutAjout(creation, data);
+3234:         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
+3235:         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
+3236:         me.selectionnerTexteEnvoye(comboxProduit);
+3237:         const envoi = me.envoiVente();
+3238:         Ext.Ajax.request({
+3239:             method: 'POST',
+3240:             headers: entetes,
+3241:             url: me.urlAjout(url),
+3242:             params: Ext.JSON.encode(data),
+3243:             /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
+3244:                en page ; options est cette configuration, qui porte succesAjout */
+3245:             success: function (response, options) {
+3246:                 return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+3247:             },
+3248:             succesAjout: function (response, options) {
+3249:                 progress.hide();
+3250:                 const result = Ext.JSON.decode(response.responseText, true);
+3251:                 if (result && result.success && me.reponsePerimee(envoi)) {
+3252:                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
+3253:                     if (creation) {
+3254:                         me.finCreationVente(false);
+3255:                     }
+3256:                     if (ajoutSeul) {
+3257:                         me.finAjout();
+3258:                     }
+3259:                     return;
+3260:                 }
+3261:                 if (result.success) {
+3262:                     me.updateStockField(0);
+3263:                     me.getVnoemplacementField().setValue('');
+3264:                         me.afficherPeremptionProche(null);
+3265:                     me.current = result.data;
+3266: 
+3267:                     // �o. IMPORTANT : apr��s ajout article, forcer recalcul net
+3268:                     me.toRecalculate = true;
+3269:                     me.netAmountToPay = null;
+3270: 
+3271:                     me.getTotalField().setValue(me.getCurrent().intPRICE);
+3272:                     field.setValue(1);
+3273:                     /* hors �� actuel �� : un code tape pendant l'attente (pas encore valide) reste dans le champ */
+3274:                     const saisieEnCours = me.modeEffet() !== 'actuel' && comboxProduit && comboxProduit.getRawValue
+3275:                             && String(comboxProduit.getRawValue() || '') !== '' && String(comboxProduit.getRawValue()) !== texteEnvoye;
+3276:                     if (!saisieEnCours) {
+3277:                         me.resetProduitCombo(comboxProduit);
+3278:                         me.focusProduitApresAjout(comboxProduit);
+3279:                     }
+3280:                     if (data.kitCode && result.msg) {
+3281:                         me.toastVente(result.msg);
+3282:                     }
+3283:                     me.apresAjout(result);
+3284:                     // comptant : net �� payer recalculǸ automatiquement �� chaque ajout
+3285:                     me.autoComputeNetVno();
+3286:                 } else {
+3287:                     Ext.MessageBox.show({
+3288:                         title: 'Produit non ajoutǸ',
+3289:                         width: 550,
+3290:                         msg: me.messageAjoutRefuse(comboxProduit, result.msg, undefined, texteEnvoye),
+3291:                         buttons: Ext.MessageBox.OK,
+3292:                         icon: Ext.MessageBox.ERROR,
+3293:                         fn: function (buttonId) {
+3294:                             if (buttonId === "ok") {
+3295:                                 field.focus(true, 100, function () {
+3296:                                 });
+3297:                             }
+3298:                         }
+3299:                     });
+3300: 
+3301:                 }
+3302:                 if (creation) {
+3303:                     me.finCreationVente(false);
+3304:                 }
+3305:                 if (ajoutSeul) {
+3306:                     me.finAjout();
+3307:                 }
+3308: 
+3309:             },
+3310:             failure: function (response, options) {
+3311:                 progress.hide();
+3312:                 Ext.Msg.alert('Produit non ajoutǸ', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
+3313:                 if (creation) {
+3314:                     me.finCreationVente(true);
+3315:                 }
+3316:                 if (ajoutSeul) {
+3317:                     me.finAjout();
+3318:                 }
+3319:             }
+3320:         });
+3321:     },
+3322:     doBeforechangeVno: function (page, currentPage) {
+3323:         const me = this;
+3324:         let myProxy = me.getVnogrid().getStore().getProxy();
+3325:         let vente = me.getCurrent();
+3326:         let venteId = null;
+3327:         if (vente) {
+3328:             venteId = vente.lgPREENREGISTREMENTID;
+3329:         }
+3330:         var query = me.getQueryField().getValue();
+3331:         myProxy.params = {
+3332:             venteId: null,
+3333:             query: null,
+3334:             statut: null
+3335: 
+3336:         };
+3337:         myProxy.setExtraParam('venteId', venteId);
+3338:         myProxy.setExtraParam('query', query);
+3339:         myProxy.setExtraParam('statut', null);
+3340:     },
+3341: 
+3342:     doSearch: function () {
+3343:         let me = this;
+3344:         me.refresh();
+3345:     },
+3346:     handleMontantField: function (montantNet) {
+3347:         let me = this, typeRegle = me.getVnotypeReglement().getValue();
+3348:         if (montantNet > 0 && (typeRegle === '1' || typeRegle === '4')) {
+3349:             me.getMontantRecu().setReadOnly(false);
+3350:         }
+3351:         if (typeRegle !== '1' && typeRegle !== '4') {
+3352:             me.getMontantRecu().setValue(montantNet);
+3353:         }
+3354:     },
+3355:     /*
+3356:      * Calcul silencieux du net �� payer (vente comptant uniquement) : mǦme
+3357:      * appel que le bouton AFFICHER NET mais sans popup d'attente ni vol de
+3358:      * focus, pour ne pas ralentir la vente au scan. RǸapplique ensuite le
+3359:      * mode de r��glement courant (montant forcǸ / complǸment du fractionnǸ).
+3360:      */
+3361:     autoComputeNetVno: function (onDone) {
+3362:         const me = this, vente = me.getCurrent();
+3363:         const typeVente = me.getSafeComboValue('getTypeVenteCombo', '1');
+3364:         if (typeVente !== '1' || !vente) {
+3365:             return;
+3366:         }
+3367:         const data = {"remiseId": me.getVnoremise().getValue(), "venteId": vente.lgPREENREGISTREMENTID,
+3368:             "checkUg": me.getCheckUg()};
+3369:         Ext.Ajax.request({
+3370:             method: 'POST',
+3371:             headers: {'Content-Type': 'application/json'},
+3372:             url: '../api/v1/vente/net/vno',
+3373:             params: Ext.JSON.encode(data),
+3374:             success: function (response) {
+3375:                 const result = Ext.JSON.decode(response.responseText, true);
+3376:                 if (result && result.success) {
+3377:                     me.netAmountToPay = result.data;
+3378:                     me.toRecalculate = false;
+3379:                     const montantNet = me.getNetAmountToPay().montantNet;
+3380:                     me.getMontantNet().setValue(montantNet);
+3381:                     me.getVnomontantRemise().setValue(me.getNetAmountToPay().remise);
+3382:                     if (me.getExtraModeReglementId()) {
+3383:                         // fractionnǸ en cours : on recalcule le complǸment sans
+3384:                         // Ǹcraser la part principale saisie
+3385:                         me.handleExtraAmountInputValue();
+3386:                     } else {
+3387:                         me.handleMontantField(montantNet);
+3388:                     }
+3389:                     if (Ext.isFunction(onDone)) {
+3390:                         onDone();
+3391:                     }
+3392:                 }
+3393:             },
+3394:             failure: function () {
+3395:                 // silencieux : le bouton AFFICHER NET A PAYER reste disponible
+9880:                     }
+9881:                 }
+9882:             });
+9883:             return false;
+9884:         }
+9885:         if (me.attendreCreationVente('addVenteAssuarnce', data, url, field, comboxProduit)) {
+9886:             return;
+9887:         }
+9888:         const creation = me.estCreationVente(url, data), entetes = {'Content-Type': 'application/json'};
+9889:         if (creation) {
+9890:             me.creationVenteEnCours = {data: data};
+9891:             entetes['X-Client-Ref'] = me.cleCreationVente(url);
+9892:         }
+9893:         const ajoutSeul = me.debutAjout(creation, data);
+9894:         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
+9895:         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
+9896:         me.selectionnerTexteEnvoye(comboxProduit);
+9897:         const envoi = me.envoiVente();
+9898:         Ext.Ajax.request({
+9899:             method: 'POST',
+9900:             headers: entetes,
+9901:             url: me.urlAjout(url),
+9902:             params: Ext.JSON.encode(data),
+9903:             /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
+9904:                en page ; options est cette configuration, qui porte succesAjout */
+9905:             success: function (response, options) {
+9906:                 return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+9907:             },
+9908:             succesAjout: function (response, options) {
+9909:                 progress.hide();
+9910:                 const result = Ext.JSON.decode(response.responseText, true);
+9911:                 if (result && result.success && me.reponsePerimee(envoi)) {
+9912:                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
+9913:                     if (creation) {
+9914:                         me.finCreationVente(false);
+9915:                     }
+9916:                     if (ajoutSeul) {
+9917:                         me.finAjout();
+9918:                     }
+9919:                     return;
+9920:                 }
+9921:                 if (result.success) {
+9922:                     me.updateStockField(0);
+9923:                     me.getVnoemplacementField().setValue('');
+9924:                         me.afficherPeremptionProche(null);
+9925:                     me.current = result.data;
+9926: 
+9927:                     // �o. IMPORTANT : apr��s ajout article, forcer recalcul net
+9928:                     me.toRecalculate = true;
+9929:                     me.netAmountToPay = null;
+9930: 
+9931:                     me.getTotalField().setValue(me.getCurrent().intPRICE);
+9932:                     field.setValue(1);
+9933:                     /* hors �� actuel �� : un code tape pendant l'attente (pas encore valide) reste dans le champ */
+9934:                     const saisieEnCours = me.modeEffet() !== 'actuel' && comboxProduit && comboxProduit.getRawValue
+9935:                             && String(comboxProduit.getRawValue() || '') !== '' && String(comboxProduit.getRawValue()) !== texteEnvoye;
+9936:                     if (!saisieEnCours) {
+9937:                         me.resetProduitCombo(comboxProduit);
+9938:                         me.focusProduitApresAjout(comboxProduit);
+9939:                     }
+9940:                     if (data.kitCode && result.msg) {
+9941:                         me.toastVente(result.msg);
+9942:                     }
+9943:                     me.apresAjout(result);
+9944:                 } else {
+9945:                     Ext.MessageBox.show({
+9946:                         title: 'Produit non ajoutǸ',
+9947:                         width: 550,
+9948:                         msg: me.messageAjoutRefuse(comboxProduit, result.msg, undefined, texteEnvoye),
+9949:                         buttons: Ext.MessageBox.OK,
+9950:                         icon: Ext.MessageBox.ERROR,
+9951:                         fn: function (buttonId) {
+9952:                             if (buttonId === "ok") {
+9953:                                 field.focus(true, 100, function () {
+9954:                                 });
+9955:                             }
+9956:                         }
+9957:                     });
+9958:                 }
+9959:                 if (creation) {
+9960:                     me.finCreationVente(false);
+9961:                 }
+9962:                 if (ajoutSeul) {
+9963:                     me.finAjout();
+9964:                 }
+9965: 
+9966:             },
+9967:             failure: function (response, options) {
+9968:                 progress.hide();
+9969:                 Ext.Msg.alert('Produit non ajoutǸ', me.messageAjoutRefuse(comboxProduit, null, response.status, texteEnvoye));
+9970:                 if (creation) {
+9971:                     me.finCreationVente(true);
+9972:                 }
+9973:                 if (ajoutSeul) {
+9974:                     me.finAjout();
+9975:                 }
+9976:             }
+9977:         });
+9978:     },
+9979:     removetierspayant: function (compteClientTpId) {
+9980:         const me = this;
+11381:     toastVente: function (texte) {
+11382:         const el = document.createElement('div');
+11383:         el.className = 'vente-toast';
+11384:         el.setAttribute('role', 'status');
+11385:         el.textContent = texte;
+11386:         el.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:99999;padding:10px 16px;border-radius:6px;'
+11387:                 + 'background:#0D47A1;color:#fff;font-weight:bold;box-shadow:0 2px 8px rgba(0,0,0,.3);pointer-events:none;'
+11388:                 + 'transition:opacity .4s;opacity:1;';
+11389:         document.body.appendChild(el);
+11390:         setTimeout(function () {
+11391:             el.style.opacity = '0';
+11392:             setTimeout(function () {
+11393:                 if (el.parentNode) {
+11394:                     el.parentNode.removeChild(el);
+11395:                 }
+11396:             }, 450);
+11397:         }, 4000);
+11398:     },
+11399: 
+11400:     /**
+11401:      * Scan GS1 : produit trouve -> ajoute (qte 1) ; lot perime -> refuse. Le lot de la boite est compare au lot que
+11402:      * Prestige sort (le plus proche) : conforme en vert, different en rouge (avertissement, la vente continue).
+11403:      */
+11404:     lireGs1: function (combo) {
+11405:         const me = this, brut = combo.getRawValue();
+369741f51 2026-12-12 Frappe lente : retrait du groupement du choix d'article a la souris (sans effet mesure sur le trajet au clavier)
+c0a0f1e5a 2026-12-12 Test de la frappe : plafonds du cas C (au plus 5 touches au-dessus de 50 ms, aucune au-dessus de 150 ms)
+85461fb00 2026-12-12 Frappe lente : le choix de l'article en une seule mise en page
+8ca6dcb8d 2026-12-12 Frappe lente : la reponse de l'ajout d'article (comptant et assurance) en une seule mise en page
+41f9405ff 2026-12-12 Frappe lente apres un ajout (bisection : depuis e30748294 du 02/12, ajout sans boite modale) : la suite de l'ajout en une seule mise en page ; test d'ecran frappe -> affichage (produit, quantite, vente tapee d'un trait) ; lecteur du profileur de Firefox
+ef01c5a45 2026-12-12 Sonde, test du 10/12 : un gel des 30 premieres secondes est compte au demarrage (gelsDemarrage)
+17d738c65 2026-12-12 Sonde : au retour au premier plan, le minuteur repart de cet instant (un blocage qui commence avant son premier battement visible est compte ; seconde passe de Codex)
+2d71d430c 2026-12-12 Sonde, test d'ecran : blocage des le retour au premier plan (avant le premier battement visible), nom de poste propre a chaque execution
+e55b7e1ae 2026-12-12 Gels de la vente, test de la rafale : precondition du cas E alignee sur l'integration (bouton desactive, pas de marque d'erreur)
+c8dff1fc2 2026-12-12 Sonde, test d'ecran : fermeture de l'onglet duplique au premier plan avec des touches non envoyees (le resume du passage a l'arriere-plan etait deja parti)
+713cafb34 2026-12-12 Gels de la vente, retours de Codex : reconstruction gardee si la liste du produit est detruite, champ montant recu vide toujours traite tout de suite, saisie manuelle du complement dans la cle du calcul ; sonde : ecart ignore seulement si la page est cachee ou redevenue visible apres son debut, moment date au debut du gel, sendBeacon en secours du fetch, seul le plus ancien de deux onglets garde l'identifiant
+a9eb987c9 2026-12-12 Gels de la vente, retours de Codex : tests d'ecran rouges sur le WAR 380e35340 (liste du produit seule detruite, effacement puis collage apres une alerte annulee, blocage juste apres le retour au premier plan), pire appel unitaire des mises en page, nettoyage du test de la sonde borne a ses onglets et a son nom de poste
+src/main/webapp/general/app\controller\VenteCtr.js:1818:                    me.apresAjout(r);
+src/main/webapp/general/app\controller\VenteCtr.js:3283:                    me.apresAjout(result);
+src/main/webapp/general/app\controller\VenteCtr.js:9943:                    me.apresAjout(result);
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'src/main/webapp/general/app/controller/VenteCtr.js'; "'$a=Get-Content $p
+foreach($s in @('"'1760-1830','2455-2530','2710-2820','2872-2935','1254-1287')){ "'$l,$h=$s.Split('"'-'); for("'$i=[int]$l;$i -le [int]$h;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] } }
+git show -s --format='"'%h %as %s' e30748294
+git show e30748294 -- src/main/webapp/general/app/controller/VenteCtr.js
+rg -n 'focus|show:|reconfigure|suspendLayouts|resumeLayouts' src/main/webapp/general/ext/src/window/MessageBox.js
+rg -n 'beforerequest|requestcomplete|Ext\\.Ajax\\.request\\s*=' src/main/webapp/general/app src/main/webapp/general/resources
+rg -n 'LIGNES=12|281|191|perdues|158 caracteres' docs/notices/codex-gels-vente-1212" in D:\projet\p3\gels-vente-1212
+ succeeded in 1055ms:
+1760:                             field.focus(true, 100);
+1761:                         }
+1762:                     });
+1763:                     return;
+1764:                 }
+1765:                 me.ajouterKit(code, 1);
+1766:             },
+1767:             failure: function () {
+1768:                 field.focus(true, 100);
+1769:             }
+1770:         });
+1771:     },
+1772:     ajouterKit: function (code, nombre) {
+1773:         const me = this;
+1774:         const typeVente = me.getTypeVenteCombo().getValue();
+1775:         const data = me.buildSaleParams({get: function () {
+1776:             return null;
+1777:         }}, 1, typeVente) || {};
+1778:         delete data.produitId;
+1779:         delete data.itemPu;
+1780:         delete data.lotScanne;
+1781:         data.kitCode = code;
+1782:         data.nombre = nombre || 1;
+1783:         const url = '../api/v1/vente/kit/ajouter';
+1784:         if (typeVente === '1') {
+1785:             me.addVenteVno(data, url, me.getVnoqtyField(), me.getVnoproduitCombo());
+1786:         } else {
+1787:             me.addVenteAssuarnce(data, url, me.getVnoqtyField(), me.getVnoproduitCombo());
+1788:         }
+1789:     },
+1790:     /* Vente par kit : nombre de kits change (+ / - de la pastille) ou kit entier retire (2e clic sur la corbeille) */
+1791:     appelKit: function (url) {
+1792:         const me = this;
+1793:         if (me.kitEnCours) {
+1794:             return;
+1795:         }
+1796:         me.kitEnCours = true;
+1797:         me.toRecalculate = true;
+1798:         me.netAmountToPay = null;
+1799:         const attente = me.attenteEcran([me.getVnogrid()]);
+1800:         const envoi = me.envoiVente();
+1801:         Ext.Ajax.request({
+1802:             method: 'POST',
+1803:             headers: {'Content-Type': 'application/json'},
+1804:             url: me.urlAjout(url),
+1805:             success: function (response) {
+1806:                 me.kitEnCours = false;
+1807:                 attente.hide();
+1808:                 const r = Ext.JSON.decode(response.responseText, true) || {};
+1809:                 if (r.success && me.reponsePerimee(envoi)) {
+1810:                     return; // support du 08/12 : ecran quitte avant la reponse, le kit est enregistre
+1811:                 }
+1812:                 if (r.success) {
+1813:                     me.current = Ext.apply(me.getCurrent() || {}, r.data);
+1814:                     me.getTotalField().setValue(me.getCurrent().intPRICE);
+1815:                     if (r.msg) {
+1816:                         me.toastVente(r.msg);
+1817:                     }
+1818:                     me.apresAjout(r);
+1819:                     me.autoComputeNetVno();
+1820:                 } else {
+1821:                     Ext.Msg.alert('Kit', Ext.String.htmlEncode(r.msg || 'OpǸration refusǸe.'));
+1822:                     me.refresh();
+1823:                 }
+1824:             },
+1825:             failure: function (response) {
+1826:                 me.kitEnCours = false;
+1827:                 attente.hide();
+1828:                 Ext.Msg.alert('Kit', 'Le serveur n\'a pas rǸpondu (erreur ' + response.status + '). RǸessayez.');
+1829:             }
+1830:         });
+2455:                 }
+2456:                 const typeVente = typeVenteCmp.getValue();
+2457:                 const vente = me.getCurrent();
+2458:                 const isVno = (typeVente === '1') ? true : false;
+2459:                 let url = vente ? '../api/v1/vente/add/item' : isVno ? '../api/v1/vente/add/vno' : '../api/v1/vente/add/assurance';
+2460:                 if (record) {
+2461:                     const stock = parseInt(record.get('intNUMBERAVAILABLE'));
+2462:                     const boolDECONDITIONNE = parseInt(record.get('boolDECONDITIONNE'));
+2463:                     const lgFAMILLEID = record.get('lgFAMILLEPARENTID');
+2464:                     const qte = parseInt(field.getValue());
+2465:                     if (qte > 999) {
+2466:                         Ext.MessageBox.show({
+2467:                             title: 'Message d\'erreur',
+2468:                             width: 550,
+2469:                             msg: "Impossible de saisir une quantit&eacute; sup&eacute;rieure &agrave; 1000",
+2470:                             buttons: Ext.MessageBox.OK,
+2471:                             icon: Ext.MessageBox.WARNING,
+2472:                             fn: function (buttonId) {
+2473:                                 if (buttonId === "ok") {
+2474:                                     field.focus(true, 100);
+2475: 
+2476:                                 }
+2477:                             }
+2478:                         });
+2479:                         return;
+2480:                     }
+2481:                     if (qte <= stock) {
+2482:                         if (isVno) {
+2483:                             me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2484:                         } else {
+2485:                             me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2486:                         }
+2487: 
+2488:                     } else if (qte > stock) {
+2489:                         if (boolDECONDITIONNE === 1) {
+2490:                             me.showYesNoPriority({
+2491:                                 title: 'Message d\'erreur',
+2492:                                 width: 550,
+2493:                                 msg: "Stock insuffisant. Voulez-vous faire un dǸconditionnement ?",
+2494:                                 buttons: Ext.MessageBox.YESNO,
+2495:                                 icon: Ext.MessageBox.WARNING,
+2496:                                 fn: function (buttonId) {
+2497:                                     if (buttonId === "yes") {
+2498:                                         Ext.Ajax.request({
+2499:                                             method: 'GET',
+2500:                                             headers: {'Content-Type': 'application/json'},
+2501:                                             url: '../api/v1/vente/search/' + lgFAMILLEID,
+2502:                                             success: function (response, options) {
+2503:                                                 const result = Ext.JSON.decode(response.responseText, true);
+2504:                                                 if (result.success) {
+2505:                                                     let produit = result.data;
+2506:                                                     let qtyDetail = produit.intNUMBERDETAIL,
+2507:                                                             nbreBoite = produit.intNUMBERAVAILABLE;
+2508:                                                     let stockParent = (nbreBoite * qtyDetail) + stock;
+2509: //
+2510:                                                     if (qte <= stockParent) {
+2511:                                                         if (isVno) {
+2512:                                                             me.addVenteVno(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2513:                                                         } else {
+2514:                                                             me.addVenteAssuarnce(me.buildSaleParams(record, qte, typeVente), url, field, produitCmp);
+2515:                                                         }
+2516:                                                     } else {
+2517: 
+2518:                                                         Ext.MessageBox.show({
+2519:                                                             title: 'Message d\'erreur',
+2520:                                                             width: 550,
+2521:                                                             msg: "Le stock est insuffisant",
+2522:                                                             buttons: Ext.MessageBox.OK,
+2523:                                                             icon: Ext.MessageBox.ERROR,
+2524:                                                             fn: function (buttonId) {
+2525:                                                                 if (buttonId === "ok") {
+2526:                                                                     me.getVnoqtyField().focus(true, 100);
+2527:                                                                 }
+2528:                                                             }
+2529:                                                         });
+2530:                                                     }
+2710:                 const valable = jeton === combo.vpJetonRecherche && !combo.isDestroyed && combo.rendered
+2711:                         && combo.getRawValue() === texte && !!combo.inputEl && document.activeElement === combo.inputEl.dom;
+2712:                 if (valable && !combo.isExpanded) {
+2713:                     combo.expand();
+2714:                 }
+2715:                 if (valable || combo.picker) {
+2716:                     combo.afterQuery(queryPlan);
+2717:                 }
+2718:             };
+2719:             if (combo.pageSize) {
+2720:                 combo.loadPage(1, {rawQuery: queryPlan.rawQuery, callback: aLaReponse});
+2721:             } else {
+2722:                 combo.store.load({params: combo.getParams(queryPlan.query), rawQuery: queryPlan.rawQuery, callback: aLaReponse});
+2723:             }
+2724:         };
+2725:         /* Entree, Echap, Tab pendant la recherche : la reponse n'ouvre plus la liste */
+2726:         combo.on('specialkey', function (c, e) {
+2727:             const k = e.getKey();
+2728:             if (k === e.ENTER || k === e.ESC || k === e.TAB) {
+2729:                 combo.vpJetonRecherche++;
+2730:             }
+2731:         }, me, {priority: 1000});
+2732:         combo.on('blur', function () {
+2733:             combo.vpJetonRecherche++;
+2734:         }, me);
+2735:     },
+2736:     modeEffet: function () {
+2737:         const m = this.effetChargement;
+2738:         return (m === 'actuel' || m === 'simple') ? m : 'mieux';
+2739:     },
+2740:     /*
+2741:      * Attente d'un appel : en �� actuel ��, la boite modale d'aujourd'hui ; sinon un signe discret sur les composants
+2742:      * cites (classe vp-attente), qui passent en lecture seule le temps de l'appel. Rend un objet a {@code hide()}.
+2743:      */
+2744:     /* message d'un ajout refuse : le produit concerne, le motif, et ce qui reste a faire */
+2745:     messageAjoutRefuse: function (comboxProduit, motif, status, texteEnvoye) {
+2746:         const produit = texteEnvoye ? Ext.String.trim(String(texteEnvoye))
+2747:                 : (comboxProduit && comboxProduit.getRawValue ? Ext.String.trim(String(comboxProduit.getRawValue() || '')) : '');
+2748:         const quoi = produit ? 'Le produit <b>' + Ext.String.htmlEncode(produit) + '</b> n\'a pas ǸtǸ ajoutǸ �� la vente.'
+2749:                 : 'Le produit n\'a pas ǸtǸ ajoutǸ �� la vente.';
+2750:         if (status !== undefined) {
+2751:             const cause = status === 0 ? 'Le serveur ne rǸpond pas (rǸseau coupǸ ?).'
+2752:                     : 'Le serveur a rencontrǸ une erreur (code ' + status + ').';
+2753:             return quoi + '<br><br>' + cause + '<br><br>VǸrifiez les lignes de la vente, puis validez �� nouveau le produit.';
+2754:         }
+2755:         return quoi + '<br><br>' + (motif || 'Motif non prǸcisǸ.');
+2756:     },
+2757:     /* hors �� actuel �� : le code envoye est selectionne, un scan pendant l'attente le remplace au lieu de s'y coller */
+2758:     selectionnerTexteEnvoye: function (comboxProduit) {
+2759:         if (this.modeEffet() === 'actuel' || !comboxProduit || !comboxProduit.inputEl || !comboxProduit.selectText) {
+2760:             return;
+2761:         }
+2762:         if (document.activeElement === comboxProduit.inputEl.dom) {
+2763:             comboxProduit.selectText();
+2764:         }
+2765:     },
+2766:     attenteEcran: function (cibles, saisissables) {
+2767:         const me = this;
+2768:         if (me.modeEffet() === 'actuel') {
+2769:             return Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+2770:         }
+2771:         const liste = Ext.Array.filter(Ext.Array.from(cibles), function (c) {
+2772:             return c && c.addCls && !c.isDestroyed && !c.destroyed;
+2773:         });
+2774:         const etats = Ext.Array.map(liste, function (c) {
+2775:             const etat = {c: c, lecture: c.readOnly};
+2776:             c.addCls('vp-attente');
+2777:             /* retour du 03/12 : le champ produit reste saisissable pendant l'attente (scan de la douchette, mis en file
+2778:              * par attendreCreationVente) ; en lecture seule, le code scanne etait perdu sans message */
+2779:             if (c.setReadOnly && !c.readOnly && Ext.Array.indexOf(Ext.Array.from(saisissables), c) < 0) {
+2780:                 c.setReadOnly(true);
+2781:             }
+2782:             /* grille : aucune autre cellule modifiable tant que la modification precedente n'est pas revenue */
+2783:             if (c.editingPlugin && c.editingPlugin.on) {
+2784:                 etat.bloque = function () {
+2785:                     return false;
+2786:                 };
+2787:                 c.editingPlugin.on('beforeedit', etat.bloque);
+2788:             }
+2789:             return etat;
+2790:         });
+2791:         let fini = false;
+2792:         return {
+2793:             hide: function () {
+2794:                 if (fini) {
+2795:                     return;
+2796:                 }
+2797:                 fini = true;
+2798:                 Ext.each(etats, function (e) {
+2799:                     if (e.c.isDestroyed || e.c.destroyed) {
+2800:                         return;
+2801:                     }
+2802:                     e.c.removeCls('vp-attente');
+2803:                     if (e.bloque && e.c.editingPlugin) {
+2804:                         e.c.editingPlugin.un('beforeedit', e.bloque);
+2805:                     }
+2806:                     if (e.c.setReadOnly && !e.lecture) {
+2807:                         e.c.setReadOnly(false);
+2808:                     }
+2809:                 });
+2810:             }
+2811:         };
+2812:     },
+2813:     /* Demande des lignes avec l'ajout (mode �� mieux ��) : la page affichee, avec le filtre de la grille. */
+2814:     urlAjout: function (url) {
+2815:         const me = this;
+2816:         if (me.modeEffet() !== 'mieux') {
+2817:             return url;
+2818:         }
+2819:         const store = me.getVnogrid().getStore(), taille = store.pageSize || 10;
+2820:         const page = Math.max(1, store.currentPage || 1);
+2872:     refresh: function () {
+2873:         const me = this;
+2874:         if (me.venteFermee()) {
+2875:             return;
+2876:         }
+2877:         let vente = me.getCurrent();
+2878:         let venteId = null;
+2879:         if (vente) {
+2880:             venteId = vente.lgPREENREGISTREMENTID;
+2881:         }
+2882:         let query = me.getQueryField().getValue();
+2883:         let grid = me.getVnogrid();
+2884:         // hors �� actuel �� : pas de voile �� En cours de chargement �� sur la grille
+2885:         const voile = me.modeEffet() !== 'actuel' ? grid.getView().loadMask : null;
+2886:         const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
+2887:         if (voileCoupe) {
+2888:             voile.disabled = true;
+2889:         }
+2890:         grid.getStore()
+2891:                 .load(
+2892:                         {
+2893:                             params: {
+2894:                                 venteId: venteId,
+2895:                                 query: query,
+2896:                                 statut: null
+2897:                             }
+2898:                             ,
+2899:                             callback: function (records, operation, successful) {
+2900:                                 if (voileCoupe) {
+2901:                                     voile.disabled = false;
+2902:                                 }
+2903:                                 me.curseurDansRecherche(me.getVnoproduitCombo());
+2904:                                 me.verifierInteractions(venteId);
+2905:                             }
+2906:                         }
+2907:                 );
+2908:     },
+2909:     /* Retours du 07/10 : alerte d'interactions entre les articles de la vente. Depuis le 08/12, le serveur ne lit que la
+2910:      * table locale t_interaction (jamais un site internet) ; il ne repond rien tant que KEY_INTERACTIONS_VENTE vaut 0.
+2911:      * Bandeau au-dessus des lignes, jamais bloquant ; un couple tire de Mayite porte la mention �� �� relire ��. */
+2912:     verifierInteractions: function (venteId) {
+2913:         const me = this, view = me.getDoventemanager && me.getDoventemanager();
+2914:         me.verifierContreIndications(venteId);
+2915:         const bandeau = view ? view.down('#bandeauInteractions') : null;
+2916:         if (!bandeau) {
+2917:             return;
+2918:         }
+2919:         me.interactionsDemandees = venteId;
+2920:         if (!venteId || me.interactionsActives === false) {
+2921:             me.afficherInteractions(bandeau, []);
+2922:             return;
+2923:         }
+2924:         Ext.Ajax.request({
+2925:             method: 'GET', timeout: 70000,
+2926:             url: '../api/v1/monographie/interactions/vente/' + encodeURIComponent(venteId),
+2927:             success: function (reponse) {
+2928:                 const r = Ext.JSON.decode(reponse.responseText, true) || {};
+2929:                 if (me.interactionsDemandees !== venteId || bandeau.isDestroyed) {
+2930:                     return; // une autre vente a ete chargee entre-temps
+2931:                 }
+2932:                 if (r.success && r.active === false) {
+2933:                     me.interactionsActives = false; // coupe : plus d'appel jusqu'a la prochaine ouverture de l'ecran
+2934:                 }
+2935:                 me.afficherInteractions(bandeau, r.success ? (r.alertes || []) : []);
+1254:     /* �? l'affichage de la grille (vente comptant par dǸfaut) : on l'Ǹtire pour
+1255:      * remplir la hauteur. DiffǸrǸ pour laisser le layout se poser. */
+1256:     onVenteGridAfterRender: function (grid) {
+1257:         const me = this;
+1258:         // cas 2 du 03/11 : les colonnes de reference suivent les lignes chargees (tiers-payants de la vente) ;
+1259:         // sans le parametre, l'ecouteur rend la main aussitot
+1260:         if (grid && grid.getStore) {
+1261:             grid.mon(grid.getStore(), 'datachanged', me.rafraichirColonnesReferenceTp, me);
+1262:         }
+1263:         // cas 1 du 03/11 : la colonne �� C �� suit la grille (rien sans le param��tre)
+1264:         me.rafraichirColonneComptant();
+1265:         // deux passes : la 1re peut faire (dis)paraǩtre la scrollbar, la 2nde
+1266:         // stabilise (le calcul est idempotent, il converge)
+1267:         Ext.defer(function () {
+1268:             if (me.getSafeComboValue('getTypeVenteCombo', '1') === '1') {
+1269:                 me.setGridFillHeight(true);
+1270:                 Ext.defer(function () {
+1271:                     if (me._gridFillMode) {
+1272:                         me.fitGridToPanel(me.getVnogrid());
+1273:                     }
+1274:                 }, 80);
+1275:             }
+1276:         }, 60);
+1277:     },
+1278:     /* Recalcul de la hauteur de la grille au redimensionnement de la fenǦtre
+1279:      * (passage portable <-> Ǹcran externe, maximisation). Ne fait rien hors du
+1280:      * mode plein Ǹcran comptant. */
+1281:     refreshGridFill: function () {
+1282:         const me = this, grid = me.getVnogrid && me.getVnogrid();
+1283:         if (!me._gridFillMode || !grid || !grid.rendered) {
+1284:             return;
+1285:         }
+1286:         me.fitGridToPanel(grid);
+1287:     },
+e30748294 2026-12-02 Vente : parametre VENTE_EFFET_CHARGEMENT (actuel, simple, mieux ; V8.0.3), ajout sans boite ni voile, lignes jointes a la reponse de l'ajout en mode mieux, grille videe sur place a la cloture
+commit e307482945e9b82e3005c696a2f7e362f78e1c52
+Author: Airman <hermannzi@outlook.fr>
+Date:   Wed Dec 2 15:53:34 2026 +0000
+
+    Vente : parametre VENTE_EFFET_CHARGEMENT (actuel, simple, mieux ; V8.0.3), ajout sans boite ni voile, lignes jointes a la reponse de l'ajout en mode mieux, grille videe sur place a la cloture
+
+diff --git a/src/main/webapp/general/app/controller/VenteCtr.js b/src/main/webapp/general/app/controller/VenteCtr.js
+index 6ea449825..e9af45de6 100644
+--- a/src/main/webapp/general/app/controller/VenteCtr.js
++++ b/src/main/webapp/general/app/controller/VenteCtr.js
+@@ -1031,6 +1031,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+         me.checkParamLectureGs1();
+         me.checkParamPrixRefCaisse();
+         me.checkParamLigneComptant();
++        me.checkParamEffetChargement();
+ 
+     },
+     /*
+@@ -2233,6 +2234,92 @@ Ext.define('testextjs.controller.VenteCtr', {
+         }
+     },
+ 
++    /*
++     * Demande du 02/12 : effet de chargement de l'ecran de vente (parametre VENTE_EFFET_CHARGEMENT, relu a chaque
++     * ouverture de l'ecran). « actuel » : boite « En cours de traitement » puis grille rechargee sous le voile, comme
++     * avant. « simple » : memes appels, sans boite ni voile. « mieux » (defaut) : la reponse de l'ajout porte les lignes
++     * de la page affichee, la grille change sur place ; a la cloture, elle est videe sans rechargement.
++     */
++    checkParamEffetChargement: function () {
++        const me = this;
++        Ext.Ajax.request({
++            method: 'GET', url: '../api/v1/app-params/value/VENTE_EFFET_CHARGEMENT',
++            success: function (response) {
++                const r = Ext.JSON.decode(response.responseText, true) || {};
++                me.effetChargement = r.success === true ? String(r.data || '').trim().toLowerCase() : null;
++            }
++        });
++    },
++    modeEffet: function () {
++        const m = this.effetChargement;
++        return (m === 'actuel' || m === 'simple') ? m : 'mieux';
++    },
++    /*
++     * Attente d'un appel : en « actuel », la boite modale d'aujourd'hui ; sinon un signe discret sur les composants
++     * cites (classe vp-attente), qui passent en lecture seule le temps de l'appel. Rend un objet a {@code hide()}.
++     */
++    attenteEcran: function (cibles) {
++        const me = this;
++        if (me.modeEffet() === 'actuel') {
++            return Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
++        }
++        const liste = Ext.Array.filter(Ext.Array.from(cibles), function (c) {
++            return c && !c.isDestroyed && !c.destroyed;
++        });
++        const etats = Ext.Array.map(liste, function (c) {
++            const etat = {c: c, lecture: c.readOnly};
++            c.addCls('vp-attente');
++            if (c.setReadOnly && !c.readOnly) {
++                c.setReadOnly(true);
++            }
++            return etat;
++        });
++        let fini = false;
++        return {
++            hide: function () {
++                if (fini) {
++                    return;
++                }
++                fini = true;
++                Ext.each(etats, function (e) {
++                    if (e.c.isDestroyed || e.c.destroyed) {
++                        return;
++                    }
++                    e.c.removeCls('vp-attente');
++                    if (e.c.setReadOnly && !e.lecture) {
++                        e.c.setReadOnly(false);
++                    }
++                });
++            }
++        };
++    },
++    /* Demande des lignes avec l'ajout (mode « mieux ») : la page affichee, avec le filtre de la grille. */
++    urlAjout: function (url) {
++        const me = this;
++        if (me.modeEffet() !== 'mieux') {
++            return url;
++        }
++        const store = me.getVnogrid().getStore(), taille = store.pageSize || 10;
++        const page = Math.max(1, store.currentPage || 1);
++        return Ext.urlAppend(url, Ext.Object.toQueryString({
++            lignes: 1, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
++        }));
++    },
++    /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors « actuel »). */
++    apresAjout: function (result) {
++        const me = this;
++        if (me.modeEffet() === 'mieux' && result.lignes && Ext.isArray(result.lignes.data)) {
++            const store = me.getVnogrid().getStore();
++            store.loadRawData(result.lignes);
++            // la barre de pages et les ecouteurs suivent comme apres un chargement
++            store.fireEvent('load', store, store.getRange(), true);
++            const vente = me.getCurrent();
++            me.curseurDansRecherche(me.getVnoproduitCombo());
++            me.verifierInteractions(vente ? vente.lgPREENREGISTREMENTID : null);
++            return;
++        }
++        me.refresh();
++    },
+     refresh: function () {
+         const me = this;
+         let vente = me.getCurrent();
+@@ -2242,6 +2329,12 @@ Ext.define('testextjs.controller.VenteCtr', {
+         }
+         let query = me.getQueryField().getValue();
+         let grid = me.getVnogrid();
++        // hors « actuel » : pas de voile « En cours de chargement » sur la grille
++        const voile = me.modeEffet() !== 'actuel' ? grid.getView().loadMask : null;
++        const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
++        if (voileCoupe) {
++            voile.disabled = true;
++        }
+         grid.getStore()
+                 .load(
+                         {
+@@ -2252,6 +2345,9 @@ Ext.define('testextjs.controller.VenteCtr', {
+                             }
+                             ,
+                             callback: function (records, operation, successful) {
++                                if (voileCoupe) {
++                                    voile.disabled = false;
++                                }
+                                 me.curseurDansRecherche(me.getVnoproduitCombo());
+                                 me.verifierInteractions(venteId);
+                             }
+@@ -2322,7 +2418,10 @@ Ext.define('testextjs.controller.VenteCtr', {
+     },
+     attendreCreationVente: function (methode, data, url, field, comboxProduit) {
+         const me = this;
+-        const enCours = me.creationVenteEnCours;
++        if (me.ajoutEnCours && Date.now() - me.ajoutEnCours.debut > 60000) {
++            me.ajoutEnCours = null; // reponse jamais traitee : on ne bloque pas la saisie pour toujours
++        }
++        const enCours = me.creationVenteEnCours || me.ajoutEnCours;
+         if (!enCours) {
+             return false;
+         }
+@@ -2349,6 +2448,24 @@ Ext.define('testextjs.controller.VenteCtr', {
+         if (!garderCle) {
+             me.cleCreation = null;
+         }
++        me.rejouerAjouts();
++    },
++    /* hors « actuel » : un ajout sur une vente existante est seul en vol ; les gestes suivants attendent sa reponse */
++    debutAjout: function (creation, data) {
++        const me = this;
++        if (!creation && me.modeEffet() !== 'actuel') {
++            me.ajoutEnCours = {data: data, debut: Date.now()};
++            return true;
++        }
++        return false;
++    },
++    finAjout: function () {
++        const me = this;
++        me.ajoutEnCours = null;
++        me.rejouerAjouts();
++    },
++    rejouerAjouts: function () {
++        const me = this;
+         const file = me.ajoutsEnAttente || [];
+         me.ajoutsEnAttente = [];
+         me.rejeuCreation = true;
+@@ -2379,11 +2496,12 @@ Ext.define('testextjs.controller.VenteCtr', {
+             me.creationVenteEnCours = {data: data};
+             entetes['X-Client-Ref'] = me.cleCreationVente(url);
+         }
+-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
++        const ajoutSeul = me.debutAjout(creation, data);
++        const progress = me.attenteEcran([field, comboxProduit]);
+         Ext.Ajax.request({
+             method: 'POST',
+             headers: entetes,
+-            url: url,
++            url: me.urlAjout(url),
+             params: Ext.JSON.encode(data),
+             success: function (response, options) {
+                 progress.hide();
+@@ -2403,7 +2521,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+                     me.resetProduitCombo(comboxProduit);
+                     comboxProduit.focus(true, 100, function () {
+                     });
+-                    me.refresh();
++                    me.apresAjout(result);
+                     // comptant : net à payer recalculé automatiquement à chaque ajout
+                     me.autoComputeNetVno();
+                 } else {
+@@ -2425,6 +2543,9 @@ Ext.define('testextjs.controller.VenteCtr', {
+                 if (creation) {
+                     me.finCreationVente(false);
+                 }
++                if (ajoutSeul) {
++                    me.finAjout();
++                }
+ 
+             },
+             failure: function (response, options) {
+@@ -2433,6 +2554,9 @@ Ext.define('testextjs.controller.VenteCtr', {
+                 if (creation) {
+                     me.finCreationVente(true);
+                 }
++                if (ajoutSeul) {
++                    me.finAjout();
++                }
+             }
+         });
+     },
+@@ -2835,7 +2959,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+                 icon: Ext.MessageBox.QUESTION
+             });
+         };
+-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
++        const progress = me.attenteEcran([me.getVnobtnCloture()]);
+         Ext.Ajax.request({
+             method: 'POST',
+             headers: {'Content-Type': 'application/json'},
+@@ -5250,13 +5374,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+         }
+         me.getMontantRecu().enable();
+         me.getMontantRecu().setReadOnly(false);
+-        me.getVnogrid().getStore().loadPage(1, {
+-            params: {
+-                venteId: null,
+-                query: null,
+-                statut: null
+-            }
+-        });
++        me.viderGrilleVente();
+         me.verifierInteractions(null);
+         me.netAmountToPay = null;
+ 
+@@ -5289,6 +5407,36 @@ Ext.define('testextjs.controller.VenteCtr', {
+         me.toRecalculate = true;
+ 
+     },
++    /*
++     * Grille de la vente suivante. « actuel » : rechargement de la page 1 sans vente (voile compris), comme avant ;
++     * « simple » : meme appel, sans voile ; « mieux » : la grille est videe sur place, sans appel.
++     */
++    viderGrilleVente: function () {
++        const me = this, grid = me.getVnogrid(), store = grid.getStore(), mode = me.modeEffet();
++        if (mode === 'mieux') {
++            store.currentPage = 1;
++            store.loadRawData({data: [], total: 0});
++            store.fireEvent('load', store, [], true);
++            return;
++        }
++        const voile = mode === 'simple' ? grid.getView().loadMask : null;
++        const voileCoupe = voile && Ext.isObject(voile) && !voile.disabled;
++        if (voileCoupe) {
++            voile.disabled = true;
++        }
++        store.loadPage(1, {
++            params: {
++                venteId: null,
++                query: null,
++                statut: null
++            },
++            callback: function () {
++                if (voileCoupe) {
++                    voile.disabled = false;
++                }
++            }
++        });
++    },
+     resetClientLambdaInfos: function () {
+         const me = this;
+         me.client = null;
+@@ -7787,7 +7935,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+                     icon: Ext.MessageBox.QUESTION
+                 });
+             };
+-            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
++            const progress = me.attenteEcran([me.getVnobtnCloture()]);
+             Ext.Ajax.request({
+                 method: 'POST',
+                 headers: {'Content-Type': 'application/json'},
+@@ -8129,11 +8277,12 @@ Ext.define('testextjs.controller.VenteCtr', {
+             me.creationVenteEnCours = {data: data};
+             entetes['X-Client-Ref'] = me.cleCreationVente(url);
+         }
+-        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
++        const ajoutSeul = me.debutAjout(creation, data);
++        const progress = me.attenteEcran([field, comboxProduit]);
+         Ext.Ajax.request({
+             method: 'POST',
+             headers: entetes,
+-            url: url,
++            url: me.urlAjout(url),
+             params: Ext.JSON.encode(data),
+             success: function (response, options) {
+                 progress.hide();
+@@ -8152,7 +8301,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+                     field.setValue(1);
+                     me.resetProduitCombo(comboxProduit);
+                     comboxProduit.focus(true, 100);
+-                    me.refresh();
++                    me.apresAjout(result);
+                 } else {
+                     Ext.MessageBox.show({
+                         title: 'Message d\'erreur',
+@@ -8171,6 +8320,9 @@ Ext.define('testextjs.controller.VenteCtr', {
+                 if (creation) {
+                     me.finCreationVente(false);
+                 }
++                if (ajoutSeul) {
++                    me.finAjout();
++                }
+ 
+             },
+             failure: function (response, options) {
+@@ -8179,6 +8331,9 @@ Ext.define('testextjs.controller.VenteCtr', {
+                 if (creation) {
+                     me.finCreationVente(true);
+                 }
++                if (ajoutSeul) {
++                    me.finAjout();
++                }
+             }
+         });
+     },
+361:    reconfigure: function(cfg) {
+396:        // Default to allowing the Window to take focus.
+425:        // Restore buttonText. Next run of reconfigure will restore to prototype's buttonText
+430:        Ext.suspendLayouts();
+515:                // Default to focus on the first visible button if focus not already set
+532:        Ext.resumeLayouts(true);
+660:     * The button to focus when showing the dialog. If not specified, defaults to
+708:    show: function(cfg) {
+723:        me.reconfigure(cfg);
+728:        // Do not steal focus from anything that may be focused if the MessageBox has no visible focusable
+729:        // items. For example, a "wait" message box should not get focus.
+734:        // ie: animation from animTarget, onShow processing and focusing.
+src/main/webapp/general/resources\js\veille-geometrie.js:173:            Ext.Ajax.on('requestcomplete', function () {
+src/main/webapp/general/resources\js\correctifs-affichage.js:2353:    Ext.Ajax.on('beforerequest', function (connexion, options) {
+src/main/webapp/general/resources\js\correctifs-affichage.js:2758:        Ext.Ajax.on('beforerequest', function (conn, options) {
+src/main/webapp/general/resources\js\correctifs-affichage.js:3123:        Ext.Ajax.on('beforerequest', function (conn, options) {
+src/main/webapp/general/resources\js\correctifs-affichage.js:3571:        Ext.Ajax.on('requestcomplete', function (c, resp, opts) {
+src/main/webapp/general/resources\js\correctifs-affichage.js:3752:        Ext.Ajax.on('beforerequest', function (conn, options) {
+src/main/webapp/general/resources\js\correctifs-affichage.js:3774:        Ext.Ajax.on('requestcomplete', fin);
+src/main/webapp/general/app\controller\VenteCtr.js:674:        Ext.Ajax.on('requestcomplete', function (conn, response, options) {
+docs/notices/codex-gels-vente-1212\codex-2.log:115:281:            /* operations de la vente seulement sur l'ecran de vente (le devis emprunte les memes routes) */
+docs/notices/codex-gels-vente-1212\codex-2.log:208:@@ -4191,7 +4200,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+docs/notices/codex-gels-vente-1212\codex-2.log:586:11914:                            "montant": montantRecu,
+docs/notices/codex-gels-vente-1212\codex-2.log:587:11915:                            "montantAttentu": montantRecu
+docs/notices/codex-gels-vente-1212\codex-2.log:606:- **Confirm� � important � secours supprim� par la branche dans le cas d'une liste d�roulante seule d�truite.** Si le combo est vide, que son store reste valide et que `combo.picker` r�f�rence encore une liste d�truite, le pr�dicat ne v�rifie que le combo et son store (`2032-2041`). Sans article, la nouvelle sortie �vite la reconstruction (`2426-2439`). ExtJS r�utilise le `picker` m�moris� dans `Picker.js:278-281`, y compris lors de l'ouverture (`159-166`). Le sc�nario suppose que la liste est d�truite ind�pendamment du combo. **Suspect� � important � introduit** pour une vue remplac�e qui laisserait le vieux combo vivant mais d�tach�. Le pr�dicat ne v�rifie ni l'appartenance � la vue active ni le rattachement au DOM, et le getter ExtJS peut rendre sa r�f�rence en cache (`Controller.js:612-639`). Aucun chemin normal produisant cet �tat n'a �t� �tabli.
+docs/notices/codex-gels-vente-1212\codex-2.log:684:4191:         }
+docs/notices/codex-gels-vente-1212\codex-2.log:774:4281:                     }
+docs/notices/codex-gels-vente-1212\codex-2.log:1029:281:             /* operations de la vente seulement sur l'ecran de vente (le devis emprunte les memes routes) */
+docs/notices/codex-gels-vente-1212\codex-2.log:1398:4281:                     }
+docs/notices/codex-gels-vente-1212\codex-2.log:1719:9191:         // Montant suspect => confirmation avant de continuer
+docs/notices/codex-gels-vente-1212\codex-2.log:1791:191:  cdp = await connexion(version.webSocketDebuggerUrl);
+docs/notices/codex-gels-vente-1212\codex-2.log:2046:src/test/e2e\audits\commun.js:191:    'DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_ID IN ' + comptesDuTest + ' OR lg_TIERS_PAYANT_ID IN ' + tps,
+docs/notices/codex-gels-vente-1212\codex-3.log:30:Mesures : touches à plus de 50 ms 11 -> 2 à 4 ; mises en page 281 -> 191 pour 12 ajouts.
+docs/notices/codex-gels-vente-1212\codex-3.log:43:   touche ; touches perdues comptées à part) ? Les plafonds (au plus 5 touches > 50 ms, aucune > 150 ms) séparent-ils
+docs/notices/codex-gels-vente-1212\codex-3.log:45:6. Touches perdues en début de ligne (les 1 à 3 premiers chiffres du CIP tapés 250 ms après l'Entrée de la quantité),
+docs/notices/codex-gels-vente-1212\codex-3.log:178:3281:                        me.toastVente(result.msg);
+docs/notices/codex-gels-vente-1212\codex-3.log:377:125:     const enchaine = [], perdues = [];
+docs/notices/codex-gels-vente-1212\codex-3.log:402:150:           /* touches perdues : notees, puis CIP retape pour continuer la vente */
+docs/notices/codex-gels-vente-1212\codex-3.log:403:151:           perdues.push({ ligne: i + 1, attendu: PRODUITS[i].cip, champ: brut, actif: await G.actif(p) });
+docs/notices/codex-gels-vente-1212\codex-3.log:443:191:     ok('Toutes les touches mesurees (quantite)', rQ.n === REPETITIONS * 8, rQ.n + ' / ' + REPETITIONS * 8);
+docs/notices/codex-gels-vente-1212\codex-3.log:450:198:       ok('C. Aucune touche perdue en debut de ligne (CIP tape ' + PAUSE + ' ms apres l\'Entree de la quantite)', perdues.length === 0, JSON.stringify(perdues));
+docs/notices/codex-gels-vente-1212\codex-3.log:454:202:          pendant l'ajout etaient perdues (158 caracteres arrives au lieu de 173), au plus 22 ms ; integration du 12/12 en
+docs/notices/codex-gels-vente-1212\codex-3.log:494:1191:     /*
+docs/notices/codex-gels-vente-1212\codex-3.log:777:3191:     },
+docs/notices/codex-gels-vente-1212\codex-3.log:867:3281:                         me.toastVente(result.msg);
+docs/notices/codex-gels-vente-1212\codex-3.log:1131:rg -n 'LIGNES=12|281|191|perdues|158 caracteres' docs/notices/codex-gels-vente-1212" in D:\projet\p3\gels-vente-1212
+docs/notices/codex-gels-vente-1212\codex.log:117: .../e2e/gels-vente/test-delais-gels-vente-1212.js  | 191 +++++++++++
+docs/notices/codex-gels-vente-1212\codex.log:1338:src/test/e2e/gels-vente\test-assurance-mises-en-page-1212.js:191:    if (sess) { await sess.b.close().catch(() => {}); }
+docs/notices/codex-gels-vente-1212\codex.log:1543:src/test/e2e/gels-vente\test-sonde-integree-1212.js:191:  const cibles = (await cdp.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'page');
+docs/notices/codex-gels-vente-1212\codex.log:1589:src/test/e2e/gels-vente\test-sonde-integree-1212.js:281:  const envoisCache = await P.ev('JSON.stringify(__envois.filter((e) => e.t > ' + (tCache + 1000) + ' && e.cachee).map((e) => ({ t: Math.round(e.t), voie: e.voie, gels: (() => { try { return JSON.parse(e.corps).gels.length; } catch (x) { return null; } })() })))');
+docs/notices/codex-gels-vente-1212\codex.log:1871:281:                 requestAnimationFrame(function () {
+docs/notices/codex-gels-vente-1212\codex.log:2311:4191:         const extra = me.getMontantExtra ? me.getMontantExtra() : null;
+docs/notices/codex-gels-vente-1212\codex.log:2401:4281:                 && exceedsSaleAmount
+docs/notices/codex-gels-vente-1212\codex.log:2619:9191:             totalSaisie += extra;
+docs/notices/codex-gels-vente-1212\codex.log:2709:9281:         }
+docs/notices/codex-gels-vente-1212\codex.log:2826:6191:                 } else {
+docs/notices/codex-gels-vente-1212\codex.log:3612:191:   const cibles = (await cdp.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'page');
+docs/notices/codex-gels-vente-1212\codex.log:4527:191:             highestNegativePriorityIndex,
+docs/notices/codex-gels-vente-1212\codex.log:4748:191:            l'ecran (itemId ou name du composant : montantRecu-inputEl), plus parlant et stable d'une page a l'autre */
+docs/notices/codex-gels-vente-1212\codex.log:4956:281:     },
+docs/notices/codex-gels-vente-1212\codex.log:5341:- **Confirmé · important · secours supprimé par la branche dans le cas d’une liste déroulante seule détruite.** Si le combo est vide, que son store reste valide et que `combo.picker` référence encore une liste détruite, le prédicat ne vérifie que le combo et son store (`2032–2041`). Sans article, la nouvelle sortie évite la reconstruction (`2426–2439`). ExtJS réutilise le `picker` mémorisé dans `Picker.js:278–281`, y compris lors de l’ouverture (`159–166`). Le scénario suppose que la liste est détruite indépendamment du combo. **Suspecté · important · introduit** pour une vue remplacée qui laisserait le vieux combo vivant mais détaché. Le prédicat ne vérifie ni l’appartenance à la vue active ni le rattachement au DOM, et le getter ExtJS peut rendre sa référence en cache (`Controller.js:612–639`). Aucun chemin normal produisant cet état n’a été établi.
+docs/notices/codex-gels-vente-1212\codex.log:5400:- **Confirmé · important · secours supprimé par la branche dans le cas d’une liste déroulante seule détruite.** Si le combo est vide, que son store reste valide et que `combo.picker` référence encore une liste détruite, le prédicat ne vérifie que le combo et son store (`2032–2041`). Sans article, la nouvelle sortie évite la reconstruction (`2426–2439`). ExtJS réutilise le `picker` mémorisé dans `Picker.js:278–281`, y compris lors de l’ouverture (`159–166`). Le scénario suppose que la liste est détruite indépendamment du combo. **Suspecté · important · introduit** pour une vue remplacée qui laisserait le vieux combo vivant mais détaché. Le prédicat ne vérifie ni l’appartenance à la vue active ni le rattachement au DOM, et le getter ExtJS peut rendre sa référence en cache (`Controller.js:612–639`). Aucun chemin normal produisant cet état n’a été établi.
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'src/main/webapp/general/app/controller/VenteCtr.js'; "'$a=Get-Content $p
+foreach($s in @('"'2938-2965','3025-3060','9755-9885')){ "'$l,$h=$s.Split('"'-'); for("'$i=[int]$l;$i -le [int]$h;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] } }
+rg -n '"'onShow:|onFloatShow:|setReadOnly:|selectText:|resumeLayouts:|onContainerResize:|showModal:|getMaskBox:' src/main/webapp/general/ext/src/{window,form,util,AbstractComponent.js} 
+git log --all --before='2026-12-01' -1 --format='%h %as %s' -- "'$p
+rg -n '"'async function venteCourante|function noterVente|function instrumenter|function actif' src/test/e2e" in D:\projet\p3\gels-vente-1212
+ exited 1 in 255ms:
+Au caract�re Ligne:4 : 151
++ ... wModal:|getMaskBox:' src/main/webapp/general/ext/src/{window,form,uti ...
++                                                                 ~
+Argument manquant dans la liste de param�tres.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : MissingArgument
+ 
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'src/main/webapp/general/app/controller/VenteCtr.js'; "'$a=Get-Content $p
+foreach($s in @('"'2938-2965','3025-3060','9755-9885')){ "'$l,$h=$s.Split('"'-'); for("'$i=[int]$l;$i -le [int]$h;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] } }
+rg -n '"'onShow:|onFloatShow:|setReadOnly:|selectText:|resumeLayouts:|onContainerResize:|showModal:|getMaskBox:' src/main/webapp/general/ext/src/window src/main/webapp/general/ext/src/form/field src/main/webapp/general/ext/src/AbstractComponent.js src/main/webapp/general/ext/src/ZIndexManager.js
+git log --all --before='2026-12-01' -1 --format='%h %as %s' -- "'$p
+rg -n '"'async function venteCourante|function noterVente|function instrumenter|function actif' src/test/e2e" in D:\projet\p3\gels-vente-1212
+ succeeded in 9721ms:
+2938:     },
+2939:     afficherInteractions: function (bandeau, alertes) {
+2940:         const me = this, enc = Ext.String.htmlEncode;
+2941:         const etaitVisible = bandeau.isVisible();
+2942:         if (!alertes.length) {
+2943:             bandeau.update('');
+2944:             bandeau.hide();
+2945:         } else {
+2946:             let h = '<div class="inter-tete">Interactions entre les produits de la vente (' + alertes.length + ')</div>';
+2947:             Ext.each(alertes, function (a) {
+2948:                 const conseil = a.conseilDispensateur || a.analyse || '';
+2949:                 h += '<div class="inter-ligne g' + (a.gravite || 0) + '" data-qtip="' + enc(enc(conseil)) + '">'
+2950:                         + '<span class="mono-niveau">' + enc(a.niveau || '') + '</span>'
+2951:                         + (a.aRelire ? '<span class="inter-relire">�� relire</span>' : '')
+2952:                         + '<b>' + enc(Ext.String.trim(a.nomA || '')) + '</b> + <b>' + enc(Ext.String.trim(a.nomB || '')) + '</b>'
+2953:                         + (conseil ? '<span class="inter-conseil"> �?" ' + enc(conseil) + '</span>' : '') + '</div>';
+2954:             });
+2955:             bandeau.update(h);
+2956:             bandeau.show();
+2957:         }
+2958:         if (etaitVisible !== bandeau.isVisible() && me._gridFillMode) {
+2959:             Ext.defer(function () {
+2960:                 me.fitGridToPanel(me.getVnogrid());
+2961:             }, 50);
+2962:         }
+2963:     },
+2964:     /*
+2965:      * Contre-indications du dossier du client (demande du 05/12/2026) : terrains et allergies du client croises avec
+3025:                 const detail = (a.message || '') + (a.conduite ? ' Conduite �� tenir : ' + a.conduite : '');
+3026:                 h += '<div class="ci-ligne g' + (a.gravite || 1) + (a.bloquante && !a.levee ? ' bloquante' : '')
+3027:                         + (a.levee ? ' levee' : '') + '">'
+3028:                         /* le texte se coupe dans sa propre case : il ne passe jamais sur le bouton (test d'ergonomie) */
+3029:                         + '<span class="ci-texte" data-qtip="' + enc(enc(detail)) + '">'
+3030:                         + '<span class="ci-niveau">' + enc(a.niveau || '') + '</span>'
+3031:                         + '<b>' + enc(Ext.String.trim(a.nom || '')) + '</b>'
+3032:                         + ' <span class="ci-terrain">' + enc(a.terrain || '') + '</span> '
+3033:                         + '<span class="ci-message">' + enc(detail) + '</span></span>'
+3034:                         + (action ? '<span class="ci-action">' + action + '</span>' : '') + '</div>';
+3035:             });
+3036:             bandeau.update(h);
+3037:             bandeau.show();
+3038:             const el = bandeau.getEl();
+3039:             if (el && !bandeau.ciClic) {
+3040:                 bandeau.ciClic = true;
+3041:                 el.on('click', function (e, t) {
+3042:                     me.onClicLeverContreIndication(t);
+3043:                 }, me, {delegate: 'button.ci-lever'});
+3044:             }
+3045:         }
+3046:         if (etaitVisible !== bandeau.isVisible() && me._gridFillMode) {
+3047:             Ext.defer(function () {
+3048:                 me.fitGridToPanel(me.getVnogrid());
+3049:             }, 50);
+3050:         }
+3051:     },
+3052:     /* Premier clic : le bouton demande �� Vendre quand mǦme ? �� (5 s) ; second clic : levee enregistree et tracee. */
+3053:     onClicLeverContreIndication: function (btn) {
+3054:         const me = this, etat = me.ciEtat;
+3055:         if (!btn || btn.disabled || !etat) {
+3056:             return;
+3057:         }
+3058:         if (!btn.classList.contains('confirmer')) {
+3059:             btn.ciArmeLe = Date.now();
+3060:             btn.classList.add('confirmer');
+9755:                                         title: 'Avertissement plafond',
+9756:                                         width: 500,
+9757:                                         msg: message,
+9758:                                         buttons: Ext.MessageBox.OK,
+9759:                                         icon: Ext.MessageBox.WARNING,
+9760:                                         fn: function (buttonId) {
+9761:                                             if (buttonId === "ok") {
+9762:                                                 me.getMontantRecu().focus(true, 50);
+9763:                                             }
+9764:                                         }
+9765:                                     });
+9766:                                 }
+9767:                             } else {
+9768:                                 /* Calcul refusǸ (vente disparue ou cl��turǸe entre-temps) : le motif est affichǸ,
+9769:                                  * sinon la caissi��re voyait le bouton sans effet. */
+9770:                                 if (result && result.msg) {
+9771:                                     Ext.MessageBox.show({
+9772:                                         title: 'Net �� payer',
+9773:                                         width: 550,
+9774:                                         msg: result.msg,
+9775:                                         buttons: Ext.MessageBox.OK,
+9776:                                         icon: Ext.MessageBox.WARNING
+9777:                                     });
+9778:                                 }
+9779:                                 me.getMontantRecu().focus(true, 50);
+9780: 
+9781:                             }
+9782: 
+9783:                         },
+9784:                         failure: function (response, options) {
+9785:                             progress.hide();
+9786:                             Ext.Msg.alert('Net �� payer',
+9787:                                     'Le serveur n\'a pas rǸpondu (erreur ' + response.status + '). RǸessayez.');
+9788:                         }
+9789: 
+9790:                     });
+9791:                 }
+9792:             }
+9793: 
+9794:         }
+9795:     },
+9796:     buildSaleParams: function (record, qte, typeVente) {
+9797:         const me = this;
+9798:         let params = null;
+9799:         let client = me.getClient();
+9800:         let clientId = null;
+9801:         if (client) {
+9802:             clientId = client.get('lgCLIENTID');
+9803:         }
+9804:         const vente = me.getCurrent();
+9805:         let venteId = null;
+9806:         if (vente) {
+9807:             venteId = vente.lgPREENREGISTREMENTID;
+9808:         }
+9809:         if (record) {
+9810:             let user = me.getUserCombo().getValue(),
+9811:                     nature = me.getNatureCombo().getValue()
+9812:                     , remiseId = me.getVnoremise().getValue();
+9813:             const isPrevente = me.getCategorie() === 'PREVENTE';
+9814:             if (typeVente === '1') {
+9815:                 params = {
+9816:                     "typeVenteId": typeVente,
+9817:                     "natureVenteId": nature,
+9818:                     "produitId": record.get('lgFAMILLEID'),
+9819:                     "itemPu": record.get('intPRICE'),
+9820:                     "qte": qte,
+9821:                     "qteServie": qte,
+9822:                     "devis": false,
+9823:                     "remiseId": remiseId,
+9824:                     "venteId": venteId,
+9825:                     "userVendeurId": user,
+9826:                     "prevente": isPrevente,
+9827:                     /* retours du 10/10 (lecture GS1, mode B) : lot de la boite scannee, sorti a la cloture */
+9828:                     "lotScanne": me.prendreLotScanne(record.get('lgFAMILLEID'))
+9829:                 };
+9830:             } else {
+9831:                 let ayantDroit = me.getAyantDroit(), ayantDroitId = null;
+9832:                 if (ayantDroit) {
+9833:                     ayantDroitId = ayantDroit.lgAYANTSDROITSID;
+9834:                 }
+9835:                 let tierspayants = me.buildAssuranceData();
+9836:                 params = {
+9837:                     "typeVenteId": typeVente,
+9838:                     "natureVenteId": nature,
+9839:                     "produitId": record.get('lgFAMILLEID'),
+9840:                     "itemPu": record.get('intPRICE'),
+9841:                     "qte": qte,
+9842:                     "qteServie": qte,
+9843:                     "devis": false,
+9844:                     "remiseId": remiseId,
+9845:                     "venteId": venteId,
+9846:                     "userVendeurId": user,
+9847:                     "tierspayants": tierspayants,
+9848:                     "clientId": clientId,
+9849:                     "ayantDroitId": ayantDroitId,
+9850:                     "prevente": isPrevente,
+9851:                     /* retours du 10/10 (lecture GS1, mode B) : lot de la boite scannee, sorti a la cloture */
+9852:                     "lotScanne": me.prendreLotScanne(record.get('lgFAMILLEID'))
+9853:                 };
+9854:             }
+9855: 
+9856:         }
+9857:         return params;
+9858:     },
+9859: 
+9860:     /** Lot scanne en attente d'ajout (mode B), pour ce produit seulement ; remis a vide une fois lu. */
+9861:     prendreLotScanne: function (produitId) {
+9862:         const l = this.lotScannePourAjout;
+9863:         this.lotScannePourAjout = null;
+9864:         return l && l.produitId === produitId ? l.lot : null;
+9865:     },
+9866:     addVenteAssuarnce: function (data, url, field, comboxProduit) {
+9867:         const me = this;
+9868:         me.netDemandeA = null;
+9869:         let client = me.getClient();
+9870:         if (!client) {
+9871:             Ext.MessageBox.show({
+9872:                 title: 'Message d\'erreur',
+9873:                 width: 550,
+9874:                 msg: "Veuillez ajouter un client �� la vente",
+9875:                 buttons: Ext.MessageBox.OK,
+9876:                 icon: Ext.MessageBox.ERROR,
+9877:                 fn: function (buttonId) {
+9878:                     if (buttonId === "ok") {
+9879:                         me.getClientSearchTextField().focus(true, 50);
+9880:                     }
+9881:                 }
+9882:             });
+9883:             return false;
+9884:         }
+9885:         if (me.attendreCreationVente('addVenteAssuarnce', data, url, field, comboxProduit)) {
+src/main/webapp/general/ext/src/window\MessageBox.js:740:    onShow: function() {
+src/main/webapp/general/ext/src/ZIndexManager.js:258:    getMaskBox: function(){
+src/main/webapp/general/ext/src/ZIndexManager.js:272:    _onContainerResize: function() {
+src/main/webapp/general/ext/src/window\Window.js:574:    onShow: function() {
+src/main/webapp/general/ext/src/form/field\Base.js:638:    setReadOnly: function(readOnly) {
+src/main/webapp/general/ext/src/AbstractComponent.js:124:        resumeLayouts: function (flush) {
+src/main/webapp/general/ext/src/AbstractComponent.js:1622:    resumeLayouts: function (flushOptions) {
+src/main/webapp/general/ext/src/form/field\Checkbox.js:525:    setReadOnly: function(readOnly) {
+src/main/webapp/general/ext/src/form/field\File.js:235:    onShow: function(){
+src/main/webapp/general/ext/src/form/field\HtmlEditor.js:566:    setReadOnly: function(readOnly) {
+src/main/webapp/general/ext/src/form/field\Trigger.js:321:    setReadOnly: function(readOnly) {
+c20a31ad8 2026-12-01 Vente vide : un produit ajoute puis retire ne declenche plus la question abandon / mise en attente ; la saisie vide est retiree (retirer-vide, refuse s'il reste des produits) ; test 15/15, 9/13 sur l'ancien code
+src/test/e2e\vente\test-mises-en-page-cloture-1112.js:57:async function instrumenter(p) {
+src/test/e2e\gels-vente\commun-gels.js:96:async function instrumenter(p, methodes) {
+
+codex
+Le code confirme que les pertes de chiffres peuvent faire échouer le cas C indépendamment des seuils de latence. Je vérifie encore le comportement de la boîte de refus et du rejeu des scans sous suspension.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'selectText\\s*:|getFocusEl:|afterShow:|onFloatShow:|doConstrain\\(|center\\(' src/main/webapp/general/ext/src/window/Window.js src/main/webapp/general/ext/src/window/MessageBox.js src/main/webapp/general/ext/src/util/Floating.js src/main/webapp/general/ext/src/form/field/Text.js
+rg -n 'venteCourante|noterVente|actif' src/test/e2e/gels-vente/commun-gels.js src/test/e2e/vente/commun*
+rg -n 'setGridFillHeight|resetProduitCombo|updateStockField|afficherPeremptionProche' src/main/webapp/general/app/controller/VenteCtr.js
+git log -12 --format='%h %as %s' e30748294"'^ -- src/main/webapp/general/app/controller/VenteCtr.js
+git show e30748294''^:src/main/webapp/general/app/controller/VenteCtr.js | Select-String '"'Ext.MessageBox.wait|comboxProduit.focus\\(true, 100' 
+rg -n 'callback\\s*:\\s*function' src/main/webapp/general/ext/src/Ext.js
+rg -n 'return false|options\\.' src/main/webapp/general/resources/js/correctifs-affichage.js | Select-String '235[0-9]:|236[0-9]:|275[8-9]:|276[0-9]:|312[3-9]:|313[0-9]:|375[2-9]:|376[0-9]:'" in D:\projet\p3\gels-vente-1212
+ succeeded in 789ms:
+src/main/webapp/general/ext/src/window/MessageBox.js:742:        this.center();
+src/main/webapp/general/ext/src/form/field/Text.js:765:    selectText : function(start, end){
+src/main/webapp/general/ext/src/window/Window.js:515:    getFocusEl: function() {
+src/main/webapp/general/ext/src/window/Window.js:632:            me.doConstrain();
+src/main/webapp/general/ext/src/util/Floating.js:396:    onFloatShow: function() {
+src/main/webapp/general/ext/src/util/Floating.js:398:            this.center();    
+rg: src/test/e2e/vente/commun*: La syntaxe du nom de fichier, de répertoire ou de volume est incorrecte. (os error 123)
+src/test/e2e/gels-vente/commun-gels.js:137:const actif = (p) => p.evaluate(() => { const a = document.activeElement;
+src/test/e2e/gels-vente/commun-gels.js:169:  CHAMP_QTE, empreinte, actif, choisirProduit };
+12:    resetProduitCombo: function (combo) {
+1162:        me.setGridFillHeight(true);
+1171:    setGridFillHeight: function (fill) {
+1269:                me.setGridFillHeight(true);
+1302:        me.setGridFillHeight(false);
+1502:            me.updateStockField(item.get('intNUMBERAVAILABLE'));
+1504:            me.afficherPeremptionProche(item.get('lgFAMILLEID'));
+1511:    afficherPeremptionProche: function (produitId) {
+1563:    updateStockField: function (stock) {
+1682:                    me.updateStockField(produit.intNUMBERAVAILABLE);
+1684:                    me.afficherPeremptionProche(produit.lgFAMILLEID);
+1980:                        me.resetProduitCombo(produitCmp);
+1982:                        me.updateStockField(0);
+1984:                        me.afficherPeremptionProche(null);
+2243:                me.updateStockField(rec.get('intNUMBERAVAILABLE'));
+2245:                me.afficherPeremptionProche(rec.get('lgFAMILLEID'));
+2278:            me.updateStockField(record.get('intNUMBERAVAILABLE'));
+2280:            me.afficherPeremptionProche(record.get('lgFAMILLEID'));
+2561:                                        me.updateStockField(0);
+2563:                        me.afficherPeremptionProche(null);
+3262:                    me.updateStockField(0);
+3264:                        me.afficherPeremptionProche(null);
+3277:                        me.resetProduitCombo(comboxProduit);
+5673:                        me.updateStockField(0);
+5675:                        me.afficherPeremptionProche(null);
+9922:                    me.updateStockField(0);
+9924:                        me.afficherPeremptionProche(null);
+9937:                        me.resetProduitCombo(comboxProduit);
+11479:                me.updateStockField(produit.intNUMBERAVAILABLE);
+e43e79ce6 2026-12-01 Fusion PRES-/prevente-retour-attente-0112
+81922c239 2026-12-01 Vente reprise de la file (prevente scannee, vente en attente rappelee) dont la saisie est coupee : retour en attente au lieu de saisie interrompue, jamais abandonnee, rappelable d'un autre poste, retrouvee par son poste au retour du signal ; scan d'un numero hors de la file : message precis (en cours sur un poste, interrompue, validee) ; tests 19/19 (13 echecs sur l'ancien code), coherence 9/9
+c20a31ad8 2026-12-01 Vente vide : un produit ajoute puis retire ne declenche plus la question abandon / mise en attente ; la saisie vide est retiree (retirer-vide, refuse s'il reste des produits) ; test 15/15, 9/13 sur l'ancien code
+6c2f0bc79 2026-12-01 J30-4 : relecture des modes de reglement expiree, Ext.decode sans texte rendait undefined ; lecture sure (ecran de vente et vente en depot), le mode choisi s'applique ; test e2e 16/16 (ancien code 4 echecs)
+b4ae162c4 2026-11-30 Recherche des clients (retour du 30/11) : uniquement par contient, choix Commence par / Contient retire
+b209afd95 2026-11-30 Ecran de vente (retour du 30/11) : paiement en deux modes sans defilement ; liste des autres modes a la hauteur de ses lignes, fenetre client : champ de recherche souple (Nouveau client n'est plus coupe), tuiles mobile money a la ligne et fenetre agrandie du volet ; report sur la vente en depot
+278fdc509 2026-11-30 Merge remote-tracking branch 'origin/PRES-/journaux-support-j26-1' into integration/recette-2026-10-29
+c3887bffe 2026-11-30 A29-3 (journal appaul du 29/11) : ayant droit envoyé sans identifiant (405) après « Modifier infos client » en vente
+6a25aa541 2026-11-29 A29-1 et A29-2 (journal appaul du 29/11) : réponse de recherche ignorée après la sortie de la vente ; saisie des périmés, un refus porte toujours un message
+45b93c2a7 2026-11-29 Plan 29/11 : tests d'ecran des points 3, 5, 6, 7, 10 et 15 mis au point sur le vrai parcours (premier passage), F2 ou clic sur une prevente vide sans erreur JavaScript, colonnes Num.Lot et code geo reserve elargies dans les PDF
+945baf5f3 2026-11-29 Plan du 29/11 : points 3, 5, 6, 7, 9, 10, 13 et 15 (ayant droit sans ville, peremption fiche article, codes geo, PDF reserve, reedition vente combinee, F2 prevente, pointage du jour, lots par origine) et leurs tests
+23c292694 2026-11-26 Vente et vente en depot : la vente en attente retrouvee par son numero passe par le controle de rappel du serveur (droit, journal, un seul poste), refus sur la ligne de recherche ; ecran de prevente : consultation sans rappel
+
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                    comboxProduit.focus(true, 100, function () {
+            let progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                                        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de 
+traitement!');
+            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                                            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours 
+de traitement!');
+            const attente = Ext.MessageBox.wait('Impression du ticket . . .', 'Veuillez patienter');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const attente = Ext.MessageBox.wait('Vérification de la vente . . .', 'Un instant');
+            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                    const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+                    comboxProduit.focus(true, 100);
+            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+            const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+        const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+2356:            options.headers = Ext.apply(options.headers || {}, {'X-Poste': encodeURIComponent(nom)});
+2759:            if (!options || !URLS.test(options.url || '') || /[?&]mode=/.test(options.url || '')) {
+2762:            if (options.params && typeof options.params !== 'object') {
+2765:            options.params = Ext.apply({}, options.params);
+2766:            options.params.mode = mode();
+3124:            if (options && interne(options.url)) {
+3125:                options.headers = Ext.apply({}, options.headers);
+3126:                options.headers[ENTETE] = id;
+3755:                options.prRoueBouton = b;
+3766:            if (options && options.prRoueBouton) {
+3767:                var b = options.prRoueBouton;
+3768:                options.prRoueBouton = null;
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$root='"'src/main/webapp/general/ext/src'; "'$spec=@(@('"'data/Connection.js',1013,1056),@('window/MessageBox.js',708,746),@('util/Floating.js',485,535),@('AbstractComponent.js',113,142),@('form/field/Base.js',638,659))
+foreach("'$v in $spec){$a=Get-Content "$root/$($v[0])"; for($i=$v[1];$i -le $v[2];$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] }}
+rg -n '"'center:|getAlignToXY:|setPagePosition:|afterComponentLayout:' \""'$root/util/Floating.js" "$root/dom/Element.position.js" "$root/window/Window.js"
+rg -n '"'venteCourante\\s*=|noterVente\\s*=' src/test/e2e
+"'$p='"'src/main/webapp/general/app/controller/VenteCtr.js'; git show \"b4ae162c4:"'$p" | Select-String '"'addVenteVno:|addVenteAssuarnce:|Ext.MessageBox.wait|comboxProduit.focus\\(true, 100' | ForEach-Object { \""'$($_.LineNumber): $($_.Line.Trim())" }' in D:\projet\p3\gels-vente-1212
+ succeeded in 731ms:
+1013:      * @private
+1014:      * @param {Object} request
+1015:      * @return {Object} The response
+1016:      */
+1017:     onComplete : function(request, xdrResult) {
+1018:         var me = this,
+1019:             options = request.options,
+1020:             result,
+1021:             success,
+1022:             response;
+1023: 
+1024:         try {
+1025:             result = me.parseStatus(request.xhr.status);
+1026:         } catch (e) {
+1027:             // in some browsers we can't access the status if the readyState is not 4, so the request has failed
+1028:             result = {
+1029:                 success : false,
+1030:                 isException : false
+1031:             };
+1032: 
+1033:         }
+1034:         success = me.isXdr ? xdrResult : result.success;
+1035: 
+1036:         if (success) {
+1037:             response = me.createResponse(request);
+1038:             me.fireEvent('requestcomplete', me, response, options);
+1039:             Ext.callback(options.success, options.scope, [response, options]);
+1040:         } else {
+1041:             if (result.isException || request.aborted || request.timedout) {
+1042:                 response = me.createException(request);
+1043:             } else {
+1044:                 response = me.createResponse(request);
+1045:             }
+1046:             me.fireEvent('requestexception', me, response, options);
+1047:             Ext.callback(options.failure, options.scope, [response, options]);
+1048:         }
+1049:         Ext.callback(options.callback, options.scope, [options, success, response]);
+1050:         delete me.requests[request.id];
+1051:         return response;
+1052:     },
+1053: 
+1054:     /**
+1055:      * Checks if the response status was successful
+1056:      * @param {Number} status The status code
+708:     show: function(cfg) {
+709:         var me = this,
+710:             visibleFocusables;
+711: 
+712:         // If called during global layout suspension, make the call after layout resumption
+713:         if (Ext.AbstractComponent.layoutSuspendCount) {
+714:             Ext.on({
+715:                 resumelayouts: function() {
+716:                     me.show(cfg);
+717:                 },
+718:                 single: true
+719:             });
+720:             return me;
+721:         }
+722: 
+723:         me.reconfigure(cfg);
+724:         if (cfg.cls) {
+725:             me.addCls(cfg.cls);
+726:         }
+727: 
+728:         // Do not steal focus from anything that may be focused if the MessageBox has no visible focusable
+729:         // items. For example, a "wait" message box should not get focus.
+730:         visibleFocusables = me.query('textfield:not([hidden]),textarea:not([hidden]),button:not([hidden])');
+731:         me.preventFocusOnActivate = !visibleFocusables.length;
+732: 
+733:         // Set the flag, so that the parent show method performs the show procedure that we need.
+734:         // ie: animation from animTarget, onShow processing and focusing.
+735:         me.hidden = true;
+736:         me.callParent();
+737:         return me;
+738:     },
+739: 
+740:     onShow: function() {
+741:         this.callParent(arguments);
+742:         this.center();
+743:     },
+744: 
+745:     updateText: function(text) {
+746:         this.msg.setValue(text);
+485: 
+486: 
+487: 
+488: 
+489: 
+490: 
+491: 
+492: 
+493: 
+494: 
+495: 
+496: 
+497: 
+498: 
+499: 
+500: 
+501: 
+502: 
+503: 
+504: 
+505: 
+506: 
+507: 
+508: 
+509: 
+510: 
+511: 
+512: 
+513: 
+514: 
+515: 
+516: 
+517: 
+518: 
+519: 
+520: 
+521: 
+522: 
+523: 
+524: 
+525: 
+526: 
+527: 
+528: 
+529: 
+530: 
+531: 
+532: 
+533: 
+534: 
+535: 
+113:         },
+114: 
+115:         /**
+116:          * Resumes layout activity in the whole framework.
+117:          *
+118:          * {@link Ext#suspendLayouts} is alias of {@link Ext.AbstractComponent#suspendLayouts}.
+119:          *
+120:          * @param {Boolean} [flush=false] `true` to perform all the pending layouts. This can also be
+121:          * achieved by calling {@link Ext.AbstractComponent#flushLayouts flushLayouts} directly.
+122:          * @static
+123:          */
+124:         resumeLayouts: function (flush) {
+125:             if (this.layoutSuspendCount && ! --this.layoutSuspendCount) {
+126:                 if (flush) {
+127:                     this.flushLayouts();
+128:                 }
+129:                 if (Ext.globalEvents.hasListeners.resumelayouts) {
+130:                     Ext.globalEvents.fireEvent('resumelayouts');
+131:                 }
+132:             }
+133:         },
+134: 
+135:         /**
+136:          * Stops layouts from happening in the whole framework.
+137:          *
+138:          * It's useful to suspend the layout activity while updating multiple components and
+139:          * containers:
+140:          *
+141:          *     Ext.suspendLayouts();
+142:          *     // batch of updates...
+638:     setReadOnly: function(readOnly) {
+639:         var me = this,
+640:             inputEl = me.inputEl;
+641:         readOnly = !!readOnly;
+642:         me[readOnly ? 'addCls' : 'removeCls'](me.readOnlyCls);
+643:         me.readOnly = readOnly;
+644:         if (inputEl) {
+645:             inputEl.dom.readOnly = readOnly;
+646:         } else if (me.rendering) {
+647:             me.setReadOnlyOnBoxReady = true;
+648:         }
+649:         me.fireEvent('writeablechange', me, readOnly);
+650:     },
+651: 
+652:     // private
+653:     fireKey: function(e){
+654:         if(e.isSpecialKey()){
+655:             this.fireEvent('specialkey', this, new Ext.EventObjectImpl(e));
+656:         }
+657:     },
+658: 
+659:     // private
+rg: src/main/webapp/general/ext/src/dom/Element.position.js: Le fichier spécifié est introuvable. (os error 2)
+src/main/webapp/general/ext/src/util/Floating.js:383:    center: function() {
+src/test/e2e\ordonnancier\commun.js:181:const venteCourante = (p) => p.evaluate(() => { const v = testextjs.app.getController('VenteCtr').current; return v ? v.lgPREENREGISTREMENTID : null; });
+src/test/e2e\prix-reference\commun.js:114:const venteCourante = (p) => p.evaluate(() => { const v = testextjs.app.getController('VenteCtr').current; return v ? v.lgPREENREGISTREMENTID : null; });
+src/test/e2e\prix-reference\commun.js:115:const noterVente = (id) => { if (id && !A.etat.ventes.includes(id)) { A.etat.ventes.push(id); } };
+src/test/e2e\ligne-comptant\commun.js:121:const venteCourante = (p) => p.evaluate(() => { const v = testextjs.app.getController('VenteCtr').current; return v ? v.lgPREENREGISTREMENTID : null; });
+src/test/e2e\ligne-comptant\commun.js:122:const noterVente = (id) => { if (id && !A.etat.ventes.includes(id)) { A.etat.ventes.push(id); } };
+src/test/e2e\ui-caisse-deconditionnement.js:84:const venteCourante = (page) => page.evaluate(() => {
+src/test/e2e\vente\test-scan-pendant-recherche.js:113:const venteCourante = (p) => p.evaluate((c) => { const v = testextjs.app.getController(c).getCurrent(); return v ? v.lgPREENREGISTREMENTID : null; }, CTRL);
+src/test/e2e\retours\test-gs1-bascule.js:115:    const venteCourante = () => p.evaluate(() => { const v = testextjs.app.getController('VenteCtr').getCurrent(); return v ? v.lgPREENREGISTREMENTID : null; });
+src/test/e2e\retours\test-gs1-controle-lot.js:123:    const venteCourante = () => p.evaluate(() => { const v = testextjs.app.getController('VenteCtr').getCurrent(); return v ? v.lgPREENREGISTREMENTID : null; });
+1255: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+2370: addVenteVno: function (data, url, field, comboxProduit) {
+2380: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+2402: comboxProduit.focus(true, 100, function () {
+2580: let progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+2836: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+2992: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+3380: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+3936: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+4009: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+4184: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+4277: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+5166: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+5445: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+5903: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+6072: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+6432: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+7162: const attente = Ext.MessageBox.wait('Impression du ticket . . .', 'Veuillez patienter');
+7194: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+7391: const attente = Ext.MessageBox.wait('Vérification de la vente . . .', 'Un instant');
+7767: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+7937: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8083: addVenteAssuarnce: function (data, url, field, comboxProduit) {
+8109: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8131: comboxProduit.focus(true, 100);
+8166: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8196: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8406: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8472: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8600: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8613: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8667: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+8678: const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'If called during global layout suspension|resumelayouts:function\\(\\)|ext-all' src/main/webapp -g '*.jsp' -g 'ext-all-debug.js' -g '"'!ext-all-rtl*'"' | Select-Object -First 22
+rg -n 'wait: function|return this.show|return me.show' src/main/webapp/general/ext/src/window/MessageBox.js
+rg -n 'getHeight|getViewRegion|onBeforeLoad|maybeShow|onShow|sizeMask' src/main/webapp/general/ext/src/LoadMask.js
+rg -n 'onFocus|selectText|focus: function' src/main/webapp/general/ext/src/AbstractComponent.js src/main/webapp/general/ext/src/Component.js src/main/webapp/general/ext/src/form/field/Text.js
+rg -n 'callback\\s*[:=]\\s*function' src/main/webapp/general/ext/src -g '*.js' | Select-String 'Ext-more|Ext.js'
+rg -n 'ext-all' src/main/webapp -g '*.html' -g '*.jsp' -g '*.xhtml' | Select-Object -First 18" in D:\projet\p3\gels-vente-1212
+ succeeded in 1819ms:
+src/main/webapp\general\index.jsp:90:        <script src="ext/ext-all.js"></script>
+src/main/webapp\general\index.jsp:99:             apres ext-all.js. -->
+src/main/webapp\general\index.jsp:127:         <%-- ExtJS est deja charge par ext/ext-all.js ci-dessus. Ne pas charger include-ext.js ici :
+835:        return this.show(cfg);
+868:        return this.show(cfg);
+893:        return this.show(cfg);
+920:        return this.show(cfg);
+943:        return this.show(cfg);
+172:                resize: me.sizeMask,
+178:            listeners.move = me.sizeMask;
+208:            me.mon(owner, 'move', me.sizeMask, me);
+215:            me.mon(owner, 'afterlayout', me.sizeMask, me, {single: true});
+225:            me.mun(activeOwner, 'move', me.sizeMask, me);
+228:            me.mun(floatOwner, 'afterlayout', me.sizeMask, me);
+287:    sizeMask: function() {
+309:            me.onBeforeLoad();
+315:            beforeLoad = this.onBeforeLoad,
+349:    onBeforeLoad : function() {
+359:                me.maybeShow();
+366:                    me.maybeShow();
+372:    maybeShow: function() {
+394:    onShow: function() {
+437:        this.sizeMask();
+src/main/webapp/general/ext/src/form/field/Text.js:565:    onFocus: function() {
+src/main/webapp/general/ext/src/form/field/Text.js:765:    selectText : function(start, end){
+src/main/webapp/general/ext/src/AbstractComponent.js:2108:     * the Component's `onFocus` handling, and the DOM event of it being blurred which drives the `onBlur` handling.
+src/main/webapp/general/ext/src/AbstractComponent.js:2134:            // onFocus handling.
+src/main/webapp/general/ext/src/AbstractComponent.js:2142:                    focus: me.onFocus,
+src/main/webapp/general/ext/src/AbstractComponent.js:2185:    onFocus: function(e) {
+src/main/webapp/general/ext/src/Component.js:1245:     * @param {Boolean} [selectText] If applicable, true to also select the text in this component
+src/main/webapp/general/ext/src/Component.js:1253:    focus: function(selectText, delay, callback, scope) {
+src/main/webapp/general/ext/src/Component.js:1266:            me.focusTask.delay(Ext.isNumber(delay) ? delay : 10, null, me, [selectText, false, callback, scope]);
+src/main/webapp/general/ext/src/Component.js:1280:                return focusEl.focus(selectText, delay);
+src/main/webapp/general/ext/src/Component.js:1296:                // The focusEl has a DOM focus listener on it which invokes the Component's onFocus method
+src/main/webapp/general/ext/src/Component.js:1299:                if (selectText === true) {
+
+src/main/webapp/general/ext/src\Ext-more.js:268:    callback: function (callback, scope, args, delay) {
+src/main/webapp\general\index.html:12:        <script src="ext/ext-all.js"></script>
+src/main/webapp\general\index.jsp:90:        <script src="ext/ext-all.js"></script>
+src/main/webapp\general\index.jsp:99:             apres ext-all.js. -->
+src/main/webapp\general\index.jsp:127:         <%-- ExtJS est deja charge par ext/ext-all.js ci-dessus. Ne pas charger include-ext.js ici :
+src/main/webapp\general\ext\packages\ext-theme-neptune\build\example\theme.html:14:    <script type="text/javascript" src="../../../../extjs/ext-all-debug.js"></script>
+src/main/webapp\general\ext\packages\ext-theme-neptune\sass\example\theme.html:14:    <script type="text/javascript" src="../../../../ext-all-debug.js"></script>
+src/main/webapp\general\ext\src\ux\event\RecorderManager.html:5:    <link rel="stylesheet" type="text/css" href="../../../resources/css/ext-all.css" />
+
+
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$x=Get-Content src/main/webapp/general/ext/ext-all.js -Raw
+[regex]::Matches($x,'"'resumelayouts.{0,125}|.{0,25}\\.success,.{0,16}\\.scope,\\[.{0,25}\\]') | Select-Object -First 12 | ForEach-Object {"'$_.Value}
+rg -n '"'getVnoqtyField\\(\\).*focus|qtyField.*focus|rafraichirColonnesReferenceTp:|afficherContreIndications:|verifierContreIndications:' src/main/webapp/general/app/controller/VenteCtr.js
+"'$a=Get-Content src/main/webapp/general/ext/src/LoadMask.js; for($i=349;$i -le 407;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] }
+$a=Get-Content src/main/webapp/general/ext/src/data/Connection.js; for($i=925;$i -le 945;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] }' in D:\projet\p3\gels-vente-1212
+ succeeded in 927ms:
+resumelayouts){Ext.globalEvents.fireEvent("resumelayouts")}}},suspendLayouts:function(){++this.layoutSuspendCount},updateLayout:function(b
+te",g,b,c);Ext.callback(c.success,c.scope,[b,c]
+ype])}else{Ext.callback(b.success,b.scope,[a]
+resumelayouts:function(){c.show(a)},single:true});return c}c.reconfigure(a);if(a.cls){c.addCls(a.cls)}b=c.query("textfield:not([hidden]),t
+1505:            me.getVnoqtyField().focus(true, 100);
+1694:                            me.getVnoqtyField().focus(true, 100);
+1697:                        me.getVnoqtyField().focus(true, 100);
+2246:                me.getVnoqtyField().focus(true, 100);
+2281:            me.getVnoqtyField().focus(true, 100);
+2526:                                                                    me.getVnoqtyField().focus(true, 100);
+2541:                                                                me.getVnoqtyField().focus(true, 100);
+2972:    verifierContreIndications: function (venteId, sansClient, clientChoisi) {
+3001:    afficherContreIndications: function (bandeau, etat) {
+5636:                                                    me.getVnoqtyField().focus(true, 100);
+5651:                                                me.getVnoqtyField().focus(true, 100);
+5662:                                me.getVnoqtyField().focus(true, 100);
+10731:    rafraichirColonnesReferenceTp: function () {
+349:     onBeforeLoad : function() {
+350:         var me = this,
+351:             owner = me.getOwner(),
+352:             origin;
+353: 
+354:         if (!me.disabled) {
+355:             me.loading = true;
+356:             // If the owning Component has not been layed out, defer so that the ZIndexManager
+357:             // gets to read its layed out size when sizing the modal mask
+358:             if (owner.componentLayoutCounter) {
+359:                 me.maybeShow();
+360:             } else {
+361:                 // The code below is a 'run-once' interceptor.
+362:                 origin = owner.afterComponentLayout;
+363:                 owner.afterComponentLayout = function() {
+364:                     owner.afterComponentLayout = origin;
+365:                     origin.apply(owner, arguments);
+366:                     me.maybeShow();
+367:                 };
+368:             }
+369:         }
+370:     },
+371: 
+372:     maybeShow: function() {
+373:         var me = this,
+374:             owner = me.getOwner();
+375: 
+376:         if (!owner.isVisible(true)) {
+377:             me.showNext = true;
+378:         }
+379:         else if (me.loading && owner.rendered) {
+380:             me.show();
+381:         }
+382:     },
+383: 
+384:     getMaskEl: function(){
+385:         var me = this;
+386:         return me.maskEl || (me.maskEl = me.el.insertSibling({
+387:             cls: me.maskCls,
+388:             style: {
+389:                 zIndex: me.el.getStyle('zIndex') - 2
+390:             }
+391:         }, 'before'));
+392:     },
+393: 
+394:     onShow: function() {
+395:         var me = this,
+396:             msgEl = me.msgEl;
+397: 
+398:         me.callParent(arguments);
+399:         me.loading = true;
+400: 
+401:         if (me.useMsg) {
+402:             msgEl.show();
+403:             me.msgTextEl.update(me.msg);
+404:         } else {
+405:             msgEl.parent().hide();
+406:         }
+407:     },
+925:              * depending on a series of conditions.
+926:              */
+927:             xhr = request.xhr;
+928:             try {
+929:                 xhr.onreadystatechange = null;
+930:             } catch (e) {
+931:                 // Setting onreadystatechange to null can cause problems in IE, see
+932:                 // http://www.quirksmode.org/blog/archives/2005/09/xmlhttp_notes_a_1.html
+933:                 xhr.onreadystatechange = Ext.emptyFn;
+934:             }
+935:             xhr.abort();
+936:             me.clearTimeout(request);
+937:             if (!request.timedout) {
+938:                 request.aborted = true;
+939:             }
+940:             me.onComplete(request);
+941:             me.cleanup(request);
+942:         }
+943:     },
+944:     
+945:     /**
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/test/e2e/gels-vente/commun-gels.js; for($i=96;$i -le 140;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] }
+$a=Get-Content src/main/webapp/general/ext/src/window/MessageBox.js; for($i=873;$i -le 897;$i++){ '"'{0}: {1}' -f "'$i,$a[$i-1] }
+rg -n '"'setReadOnly|readOnly' src/main/webapp/general/ext/src/form/field/Number.js
+git status --short --branch" in D:\projet\p3\gels-vente-1212
+ succeeded in 364ms:
+96: async function instrumenter(p, methodes) {
+97:   await p.evaluate((noms) => {
+98:     if (!window.__g) {
+99:       const g = window.__g = { runs: 0, runsMs: 0, appels: {}, taches: [], dernier: performance.now() };
+100:       const C = Ext.layout.Context.prototype, run = C.run;
+101:       C.run = function () { const t = performance.now(); try { return run.apply(this, arguments); } finally { g.runs++; g.runsMs += performance.now() - t; } };
+102:       /* battement de 10 ms : un ecart de plus de 50 ms est une tache qui a tenu le fil principal (page visible) */
+103:       const battre = () => { const t = performance.now(), e = t - g.dernier; if (e > 60) { g.taches.push({ t: g.dernier, ms: e - 10 }); } g.dernier = t; };
+104:       g.minuteur = setInterval(battre, 10);
+105:     }
+106:     const v = testextjs.app.getController('VenteCtr');
+107:     noms.forEach((n) => {
+108:       if (!v[n] || v[n].__g) { return; }
+109:       const f = v[n];
+110:       v[n] = function () {
+111:         const a = __g.appels[n] = __g.appels[n] || { n: 0, ms: 0, runs: 0, pire: 0 };
+112:         const t = performance.now(), r0 = __g.runs;
+113:         /* pire : le plus de mises en page en un seul appel (un appel a deux ne se compense pas par un appel a zero) */
+114:         try { return f.apply(this, arguments); } finally { a.n++; a.ms += performance.now() - t; a.runs += __g.runs - r0; a.pire = Math.max(a.pire || 0, __g.runs - r0); }
+115:       };
+116:       v[n].__g = true;
+117:     });
+118:   }, methodes || []);
+119: }
+120: /* remise a zero des compteurs ; releve = compteurs depuis la remise a zero */
+121: const zero = (p) => p.evaluate(() => { const g = window.__g; g.runs = 0; g.runsMs = 0; g.appels = {}; g.taches = []; g.t0 = performance.now(); });
+122: const releve = (p) => p.evaluate(() => {
+123:   const g = window.__g, taches = g.taches.filter((x) => x.t >= g.t0);
+124:   const appels = {};
+125:   Object.keys(g.appels).forEach((k) => { const a = g.appels[k]; appels[k] = { n: a.n, ms: Math.round(a.ms), runs: a.runs, pire: a.pire || 0 }; });
+126:   return { runs: g.runs, runsMs: Math.round(g.runsMs), appels, pire: Math.round(Math.max(0, ...taches.map((x) => x.ms))),
+127:     bloque: Math.round(taches.reduce((s, x) => s + x.ms, 0)), taches: taches.length };
+128: });
+129: 
+130: /* identifiant d'un champ ExtJS pour un clic de souris */
+131: const selecteur = (p, requete) => p.evaluate((r) => { const c = Ext.ComponentQuery.query(r).filter((x) => x.isVisible(true))[0] || Ext.ComponentQuery.query(r)[0];
+132:   return c && c.inputEl ? '#' + c.inputEl.id : (c && c.el ? '#' + c.el.dom.id : null); }, requete);
+133: const CHAMP_QTE = 'doventemanager #contenu [xtype=fieldcontainer] #qtyField';
+134: const empreinte = (p) => p.evaluate((g) => { const x = Ext.ComponentQuery.query(g)[0]; return x ? x.getStore().getRange()
+135:   .map((r) => r.get('intCIP') + ':' + r.get('intQUANTITY')).join(',') : ''; }, L.GRILLE);
+136: /* nom du champ qui a le curseur : 'produit', 'qtyField', 'montantRecu'... (compare au champ de saisie de chaque composant) */
+137: const actif = (p) => p.evaluate(() => { const a = document.activeElement;
+138:   const c = Ext.ComponentQuery.query('field').filter((x) => x.inputEl && x.inputEl.dom === a)[0];
+139:   return c ? (c.itemId || c.name || c.id) : (a ? a.id || a.tagName : null); });
+140: /* CIP tape dans �� Produit ��, liste a un resultat, Entree : le curseur passe dans la quantite (chemin de moaye) */
+873:      * interaction while waiting for a long-running process to complete that does not have defined intervals.
+874:      * You are responsible for closing the message box when the process is complete.
+875:      *
+876:      * @param {String} msg The message box body text
+877:      * @param {String} [title] The title bar text
+878:      * @param {Object} [config] A {@link Ext.ProgressBar#wait} config object
+879:      * @return {Ext.window.MessageBox} this
+880:      */
+881:     wait : function(cfg, title, config){
+882:         if (Ext.isString(cfg)) {
+883:             cfg = {
+884:                 title : title,
+885:                 msg : cfg,
+886:                 closable: false,
+887:                 wait: true,
+888:                 modal: true,
+889:                 minWidth: this.minProgressWidth,
+890:                 waitConfig: config
+891:             };
+892:         }
+893:         return this.show(cfg);
+894:     },
+895: 
+896:     /**
+897:      * Displays a standard read-only message box with an OK button (comparable to the basic JavaScript alert prompt).
+424:        if (!me.readOnly) {
+441:        if (!me.readOnly) {
+## PRES-/gels-vente-1212...origin/PRES-/gels-vente-1212 [ahead 6]
+?? docs/notices/codex-gels-vente-1212/
+
+codex
+Sur `369741f51`, le groupement des réponses d’ajout est cohérent sur le parcours nominal en mode `mieux`. J’ai relevé un changement d’ordre confirmé quand un ajout est refusé alors qu’un scan attend, ainsi que deux limites du cas C qui empêchent de considérer ses seuils comme stabilisés. Revue en lecture seule, sans exécution du test, sans connexion à une base et sans lancement de Payara ou de navigateur. Les résultats chiffrés sont ceux fournis.
+
+### 1. Configuration de la requête ExtJS
+
+**Confirmé, régression écartée.** `Connection.request` conserve l’objet d’origine dans `request.options`. `onComplete` relit cette même référence et la passe en second argument de `success` ou de `failure`. Le build minifié chargé par la caisse suit le même chemin. `scope` fixe le `this` du rappel ExtJS, tandis que `enUneMiseEnPage` exécute `succesAjout` avec le contrôleur comme `this`. Les deux corps utilisent `me`, capturé dans la fermeture. [index.jsp:90](D:/projet/p3/gels-vente-1212/src/main/webapp/general/index.jsp:90) · [Connection.js:338](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:338) · [Connection.js:1017](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:1017) · [VenteCtr.js:1198](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1198)
+
+**Confirmé, préexistant, faible pour la coupure ou l’annulation après envoi, important en cas de veto avant envoi.** Coupure, expiration et `abort()` passent par `failure`, qui retire l’attente, signale l’échec et libère la file. Un veto `beforerequest` suit un autre chemin. ExtJS appelle uniquement `options.callback`, absent des deux ajouts, qui pourraient donc garder leur état d’attente. Aucun veto applicable à ces POST n’a été identifié. [Connection.js:310](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:310) · [Connection.js:367](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:367) · [Connection.js:935](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:935) · [VenteCtr.js:3310](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3310) · [VenteCtr.js:9967](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9967)
+
+### 2. Effets du groupement pendant la réponse
+
+- **Focus, sélection, toast et calcul du net — régression écartée sur le trajet nominal.** `focusProduitApresAjout` et `curseurDansRecherche` programment le focus à 100 ms. `selectionnerTexteEnvoye` agit directement sur le champ DOM déjà actif, y compris lors d’un rejeu. Le toast ajoute un élément DOM sans mesure de taille. `autoComputeNetVno` lit l’état courant et lance un POST asynchrone dont la réponse met à jour les montants. [VenteCtr.js:2305](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2305) · [VenteCtr.js:2758](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2758) · [VenteCtr.js:11381](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:11381) · [VenteCtr.js:3361](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3361)
+- **Dimensions de la grille — régression écartée sur les chemins examinés.** `fitGridToPanel` lit effectivement `getViewRegion()` et `getHeight()`. Le chemin groupé de `setGridFillHeight` reporte l’ajustement après le `resumeLayouts(true)` externe. Les changements de visibilité des bandeaux programment leur propre ajustement à 50 ms. Si la hauteur change, cet ajustement peut lui-même déclencher une passe supplémentaire. [VenteCtr.js:1185](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1185) · [VenteCtr.js:1204](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1204) · [VenteCtr.js:1243](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1243) · [VenteCtr.js:2958](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2958) · [VenteCtr.js:3046](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3046)
+- **Refus avec un scan en file — changement d’ordre confirmé, introduit, gravité moyenne.** Après un refus métier reçu en HTTP 2xx, ExtJS reporte `MessageBox.show` jusqu’à `resumelayouts`. Entre-temps, `finCreationVente` ou `finAjout` dépile et peut envoyer le POST suivant. Avant le groupement, la boîte était affichée avant cet envoi, et la file repartait déjà sans attendre le clic sur OK. En mode `mieux`, le scan suivant peut donc partir avant que le refus soit visible. En mode `actuel`, le `MessageBox.wait` du rejeu est lui aussi différé et utilise la même boîte. Il peut remplacer le refus par l’attente du second ajout. Le changement d’ordre ressort du code, et son effet visuel reste à vérifier. Un rejeu après succès utilise la vente déjà affectée à `me.current`. [VenteCtr.js:3174](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3174) · [VenteCtr.js:3192](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3192) · [VenteCtr.js:3287](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3287) · [VenteCtr.js:9945](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9945) · [MessageBox.js:708](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/window/MessageBox.js:708) · [MessageBox.js:881](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/window/MessageBox.js:881)
+
+### 3. Exception dans le corps
+
+**Libération des mises en page confirmée. Blocage métier préexistant, gravité importante.** Le `finally` décrémente le compteur du contrôleur et appelle `Ext.resumeLayouts(true)` même si le corps lève une exception. En revanche, une réponse HTTP 2xx vide ou non JSON peut faire lever `result.success` après `progress.hide()` et avant la libération de la file. Sur la première ligne, `creationVenteEnCours` peut alors rester renseigné. Le délai de secours de 60 s vise uniquement `ajoutEnCours`, utilisé pour une vente déjà créée. [VenteCtr.js:1198](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1198) · [VenteCtr.js:3147](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3147) · [VenteCtr.js:3248](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3248) · [VenteCtr.js:9908](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9908)
+
+### 4. Autres appelants d’`apresAjout`
+
+**Confirmé, changement introduit de portée limitée, régression fonctionnelle écartée à la lecture.** Trois appels directs. Dans les deux réponses d’ajout, le groupement interne s’imbrique dans celui du rappel. Le troisième est `appelKit`, pour la modification du nombre de kits ou leur retrait. Seule la suite `apresAjout` y est groupée. La mise à jour du total et le toast précèdent le groupe, puis le recalcul du net suit. Si la réponse ne contient pas les lignes, `refresh()` lance un chargement dont le rappel revient après le groupe. [VenteCtr.js:1790](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1790) · [VenteCtr.js:2831](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2831) · [VenteCtr.js:2872](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2872) · [VenteCtr.js:3283](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3283) · [VenteCtr.js:9943](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9943)
+
+### 5. Mesure et seuils du cas C
+
+- **Mesure confirmée comme approximation, limite introduite avec le test, gravité moyenne.** La sonde mesure de l’horodatage du dernier `keydown` imprimable au premier rappel `requestAnimationFrame` demandé par un `input`. Ce rappel s’exécute avant peinture. Le rapprochement évite qu’une touche perdue décale toute la série, mais il ne vérifie ni le champ cible ni le caractère inséré. Les pertes sont relevées comme écarts de CIP par ligne. Les caractères des ressaisies alimentent aussi la série de latence. Le champ actif est relevé après les 400 ms d’attente, alors qu’il peut déjà avoir changé. [test-frappe-affichage-1212.js:48](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:48) · [test-frappe-affichage-1212.js:145](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:145) · [test-frappe-affichage-1212.js:175](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:175)
+- **Séparation confirmée sur les mesures fournies, robustesse suspectée, gravité moyenne.** À 12 lignes, le seuil de 5 sépare les 11 touches lentes de l’intégration des 2 à 4 de la correction. Le plafond de 150 ms accepte les maxima corrigés rapportés et laisse aussi passer un ancien essai à 138 ms. À 4 touches lentes, deux touches supplémentaires suffisent à faire échouer un essai corrigé. Le défaut du script est de **6 lignes**, donc la comparaison à 12 exige `LIGNES=12`. En outre, une seule divergence de CIP fait échouer C indépendamment des seuils, et le compteur autour d’`apresAjout` peut valoir zéro parce que le flush a lieu à la sortie du rappel englobant. Les 281 → 191 passes globales et les seuils de latence mesurent ainsi des choses distinctes. [test-frappe-affichage-1212.js:31](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:31) · [test-frappe-affichage-1212.js:182](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:182) · [test-frappe-affichage-1212.js:196](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:196) · [commun-gels.js:96](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/commun-gels.js:96)
+
+### 6. Premiers chiffres du CIP perdus
+
+**Mécanisme confirmé dans le code actuel, attribution des pertes observées suspectée, préexistant à la correction, gravité importante en caisse.** Entrée part du champ Quantité et déclenche l’ajout. En `mieux`, Quantité passe immédiatement en lecture seule, Produit reste éditable, et l’envoi ne transfère pas le focus vers Produit. À la réponse, Quantité est déverrouillée, puis le retour vers Produit est programmé à 100 ms sur le trajet nominal. Si le CIP commence avant ce retour, ses premiers chiffres peuvent tomber dans Quantité, où ils sont ignorés pendant l’attente ou saisis au mauvais endroit après le déverrouillage. Les suivants arrivent dans Produit. Avec un premier chiffre vers 250 ms et un intervalle de 110 ms, un retour du focus entre le premier et le quatrième chiffre est compatible avec la perte des 1 à 3 premiers. Le test ajoute toutefois une lecture de la vente courante avant sa pause de 250 ms, donc le délai réel varie. [VenteCtr.js:2416](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2416) · [VenteCtr.js:2481](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2481) · [VenteCtr.js:2774](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2774) · [VenteCtr.js:3234](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3234) · [VenteCtr.js:3272](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3272) · [test-frappe-affichage-1212.js:163](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:163)
+
+Le 30/11, la fenêtre de perte existait déjà sous une autre forme. Dans `b4ae162c4`, l’ajout ouvre la boîte d’attente modale aux lignes 2380 et 8109, puis programme le focus Produit après la réponse aux lignes 2402 et 8131. Le symptôme est donc compatible avec les deux versions. La lecture seule de Quantité explique le trajet actuel, tandis que la modale et le retour différé du focus expliquent le trajet historique.
+tokens used
+53 078
+Sur `369741f51`, le groupement des réponses d’ajout est cohérent sur le parcours nominal en mode `mieux`. J’ai relevé un changement d’ordre confirmé quand un ajout est refusé alors qu’un scan attend, ainsi que deux limites du cas C qui empêchent de considérer ses seuils comme stabilisés. Revue en lecture seule, sans exécution du test, sans connexion à une base et sans lancement de Payara ou de navigateur. Les résultats chiffrés sont ceux fournis.
+
+### 1. Configuration de la requête ExtJS
+
+**Confirmé, régression écartée.** `Connection.request` conserve l’objet d’origine dans `request.options`. `onComplete` relit cette même référence et la passe en second argument de `success` ou de `failure`. Le build minifié chargé par la caisse suit le même chemin. `scope` fixe le `this` du rappel ExtJS, tandis que `enUneMiseEnPage` exécute `succesAjout` avec le contrôleur comme `this`. Les deux corps utilisent `me`, capturé dans la fermeture. [index.jsp:90](D:/projet/p3/gels-vente-1212/src/main/webapp/general/index.jsp:90) · [Connection.js:338](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:338) · [Connection.js:1017](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:1017) · [VenteCtr.js:1198](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1198)
+
+**Confirmé, préexistant, faible pour la coupure ou l’annulation après envoi, important en cas de veto avant envoi.** Coupure, expiration et `abort()` passent par `failure`, qui retire l’attente, signale l’échec et libère la file. Un veto `beforerequest` suit un autre chemin. ExtJS appelle uniquement `options.callback`, absent des deux ajouts, qui pourraient donc garder leur état d’attente. Aucun veto applicable à ces POST n’a été identifié. [Connection.js:310](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:310) · [Connection.js:367](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:367) · [Connection.js:935](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/data/Connection.js:935) · [VenteCtr.js:3310](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3310) · [VenteCtr.js:9967](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9967)
+
+### 2. Effets du groupement pendant la réponse
+
+- **Focus, sélection, toast et calcul du net — régression écartée sur le trajet nominal.** `focusProduitApresAjout` et `curseurDansRecherche` programment le focus à 100 ms. `selectionnerTexteEnvoye` agit directement sur le champ DOM déjà actif, y compris lors d’un rejeu. Le toast ajoute un élément DOM sans mesure de taille. `autoComputeNetVno` lit l’état courant et lance un POST asynchrone dont la réponse met à jour les montants. [VenteCtr.js:2305](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2305) · [VenteCtr.js:2758](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2758) · [VenteCtr.js:11381](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:11381) · [VenteCtr.js:3361](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3361)
+- **Dimensions de la grille — régression écartée sur les chemins examinés.** `fitGridToPanel` lit effectivement `getViewRegion()` et `getHeight()`. Le chemin groupé de `setGridFillHeight` reporte l’ajustement après le `resumeLayouts(true)` externe. Les changements de visibilité des bandeaux programment leur propre ajustement à 50 ms. Si la hauteur change, cet ajustement peut lui-même déclencher une passe supplémentaire. [VenteCtr.js:1185](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1185) · [VenteCtr.js:1204](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1204) · [VenteCtr.js:1243](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1243) · [VenteCtr.js:2958](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2958) · [VenteCtr.js:3046](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3046)
+- **Refus avec un scan en file — changement d’ordre confirmé, introduit, gravité moyenne.** Après un refus métier reçu en HTTP 2xx, ExtJS reporte `MessageBox.show` jusqu’à `resumelayouts`. Entre-temps, `finCreationVente` ou `finAjout` dépile et peut envoyer le POST suivant. Avant le groupement, la boîte était affichée avant cet envoi, et la file repartait déjà sans attendre le clic sur OK. En mode `mieux`, le scan suivant peut donc partir avant que le refus soit visible. En mode `actuel`, le `MessageBox.wait` du rejeu est lui aussi différé et utilise la même boîte. Il peut remplacer le refus par l’attente du second ajout. Le changement d’ordre ressort du code, et son effet visuel reste à vérifier. Un rejeu après succès utilise la vente déjà affectée à `me.current`. [VenteCtr.js:3174](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3174) · [VenteCtr.js:3192](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3192) · [VenteCtr.js:3287](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3287) · [VenteCtr.js:9945](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9945) · [MessageBox.js:708](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/window/MessageBox.js:708) · [MessageBox.js:881](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/window/MessageBox.js:881)
+
+### 3. Exception dans le corps
+
+**Libération des mises en page confirmée. Blocage métier préexistant, gravité importante.** Le `finally` décrémente le compteur du contrôleur et appelle `Ext.resumeLayouts(true)` même si le corps lève une exception. En revanche, une réponse HTTP 2xx vide ou non JSON peut faire lever `result.success` après `progress.hide()` et avant la libération de la file. Sur la première ligne, `creationVenteEnCours` peut alors rester renseigné. Le délai de secours de 60 s vise uniquement `ajoutEnCours`, utilisé pour une vente déjà créée. [VenteCtr.js:1198](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1198) · [VenteCtr.js:3147](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3147) · [VenteCtr.js:3248](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3248) · [VenteCtr.js:9908](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9908)
+
+### 4. Autres appelants d’`apresAjout`
+
+**Confirmé, changement introduit de portée limitée, régression fonctionnelle écartée à la lecture.** Trois appels directs. Dans les deux réponses d’ajout, le groupement interne s’imbrique dans celui du rappel. Le troisième est `appelKit`, pour la modification du nombre de kits ou leur retrait. Seule la suite `apresAjout` y est groupée. La mise à jour du total et le toast précèdent le groupe, puis le recalcul du net suit. Si la réponse ne contient pas les lignes, `refresh()` lance un chargement dont le rappel revient après le groupe. [VenteCtr.js:1790](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:1790) · [VenteCtr.js:2831](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2831) · [VenteCtr.js:2872](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2872) · [VenteCtr.js:3283](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3283) · [VenteCtr.js:9943](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9943)
+
+### 5. Mesure et seuils du cas C
+
+- **Mesure confirmée comme approximation, limite introduite avec le test, gravité moyenne.** La sonde mesure de l’horodatage du dernier `keydown` imprimable au premier rappel `requestAnimationFrame` demandé par un `input`. Ce rappel s’exécute avant peinture. Le rapprochement évite qu’une touche perdue décale toute la série, mais il ne vérifie ni le champ cible ni le caractère inséré. Les pertes sont relevées comme écarts de CIP par ligne. Les caractères des ressaisies alimentent aussi la série de latence. Le champ actif est relevé après les 400 ms d’attente, alors qu’il peut déjà avoir changé. [test-frappe-affichage-1212.js:48](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:48) · [test-frappe-affichage-1212.js:145](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:145) · [test-frappe-affichage-1212.js:175](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:175)
+- **Séparation confirmée sur les mesures fournies, robustesse suspectée, gravité moyenne.** À 12 lignes, le seuil de 5 sépare les 11 touches lentes de l’intégration des 2 à 4 de la correction. Le plafond de 150 ms accepte les maxima corrigés rapportés et laisse aussi passer un ancien essai à 138 ms. À 4 touches lentes, deux touches supplémentaires suffisent à faire échouer un essai corrigé. Le défaut du script est de **6 lignes**, donc la comparaison à 12 exige `LIGNES=12`. En outre, une seule divergence de CIP fait échouer C indépendamment des seuils, et le compteur autour d’`apresAjout` peut valoir zéro parce que le flush a lieu à la sortie du rappel englobant. Les 281 → 191 passes globales et les seuils de latence mesurent ainsi des choses distinctes. [test-frappe-affichage-1212.js:31](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:31) · [test-frappe-affichage-1212.js:182](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:182) · [test-frappe-affichage-1212.js:196](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:196) · [commun-gels.js:96](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/commun-gels.js:96)
+
+### 6. Premiers chiffres du CIP perdus
+
+**Mécanisme confirmé dans le code actuel, attribution des pertes observées suspectée, préexistant à la correction, gravité importante en caisse.** Entrée part du champ Quantité et déclenche l’ajout. En `mieux`, Quantité passe immédiatement en lecture seule, Produit reste éditable, et l’envoi ne transfère pas le focus vers Produit. À la réponse, Quantité est déverrouillée, puis le retour vers Produit est programmé à 100 ms sur le trajet nominal. Si le CIP commence avant ce retour, ses premiers chiffres peuvent tomber dans Quantité, où ils sont ignorés pendant l’attente ou saisis au mauvais endroit après le déverrouillage. Les suivants arrivent dans Produit. Avec un premier chiffre vers 250 ms et un intervalle de 110 ms, un retour du focus entre le premier et le quatrième chiffre est compatible avec la perte des 1 à 3 premiers. Le test ajoute toutefois une lecture de la vente courante avant sa pause de 250 ms, donc le délai réel varie. [VenteCtr.js:2416](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2416) · [VenteCtr.js:2481](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2481) · [VenteCtr.js:2774](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2774) · [VenteCtr.js:3234](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3234) · [VenteCtr.js:3272](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:3272) · [test-frappe-affichage-1212.js:163](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-frappe-affichage-1212.js:163)
+
+Le 30/11, la fenêtre de perte existait déjà sous une autre forme. Dans `b4ae162c4`, l’ajout ouvre la boîte d’attente modale aux lignes 2380 et 8109, puis programme le focus Produit après la réponse aux lignes 2402 et 8131. Le symptôme est donc compatible avec les deux versions. La lecture seule de Quantité explique le trajet actuel, tandis que la modale et le retour différé du focus expliquent le trajet historique.
