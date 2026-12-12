@@ -134,6 +134,9 @@ const ecranVente = (p) => L.nouvelleVente(p);
   await p.setViewportSize({ width: 1280, height: 600 });
   await p.context().route(/\/api\/v1\/vente\/ticket\//, (r) => r.abort());
   const dialogues = []; p.on('dialog', (d) => { dialogues.push(d.message()); d.dismiss().catch(() => {}); });
+  /* requetes de l'ecran depuis le dernier rappel (diagnostic d'un echec) */
+  let requetes = [];
+  p.on('request', (r) => { if (/\/api\//.test(r.url()) && !/ticket|signal/.test(r.url())) { requetes.push(r.method() + ' ' + r.url().replace(/^.*\/api\/v1\//, '') + (r.postData() ? ' ' + String(r.postData()).slice(0, 120) : '')); } });
   const ventes = [];
   const etatBase = (id) => q("SELECT CONCAT_WS('|', str_STATUT, IFNULL(etat_saisie, '-'), b_IS_CANCEL + 0, int_PRICE) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'");
   const lignes = (id) => q("SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_QUANTITY) ORDER BY lg_FAMILLE_ID), '-') FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID = '" + id + "'");
@@ -157,12 +160,16 @@ const ecranVente = (p) => L.nouvelleVente(p);
   /* trois rappels par la fenetre + remises en attente ; au 2e, un article de plus */
   const cycles = async (nom, v, ajout) => {
     for (let i = 1; i <= 3; i++) {
+      requetes = [];
       const r = await rappelerParFenetre(p, v.ref);
+      ok(nom + ' rappel ' + i + ' : lignes intactes en base juste après le rappel', lignes(v.id) === attendu(v.arts), lignes(v.id) + ' / ' + attendu(v.arts) + ' ; requêtes : ' + requetes.join(' || '));
       ok(nom + ' rappel ' + i + ' : vente rappelée par la fenêtre, en cours', r.n === 1 && (await courante(p)) === v.id && etatBase(v.id).split('|')[1] === 'EN_COURS',
         r.n + ' carte(s) ; ' + r.msg + ' ; ' + (await courante(p)) + ' ; ' + etatBase(v.id));
       if (i === 2 && ajout) { await ajouter(p, ajout[0], ajout[1]); v.arts.push(ajout); }
+      requetes = [];
       await mettreEnAttente(p);
-      ok(nom + ' remise en attente ' + i + ' : écran remis à zéro', (await courante(p)) !== v.id, String(await courante(p)));
+      ok(nom + ' remise en attente ' + i + ' : écran remis à zéro, lignes en base', (await courante(p)) !== v.id && lignes(v.id) === attendu(v.arts),
+        String(await courante(p)) + ' ; ' + lignes(v.id) + ' ; requêtes : ' + requetes.join(' || '));
       await controler(nom + ' remise en attente ' + i, v);
     }
   };

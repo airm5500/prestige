@@ -70,10 +70,13 @@ async function preparer(p, client, bon, articles) {
   for (const [produit, qte] of articles) { await ajouter(p, produit, qte); }
   const id = await L.venteCourante(p);
   L.noterVente(id);
-  const net = p.waitForResponse((x) => /\/vente\/net\/assurance/.test(x.url()), { timeout: 30000 });
-  net.catch(() => {});
-  await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn');
-  await net;
+  /* « AFFICHER NET A PAYER » ; un clic perdu (bouton pas encore actif apres le dernier ajout) est redonne une fois */
+  for (let essai = 0; essai < 2; essai++) {
+    const net = p.waitForResponse((x) => /\/vente\/net\/assurance/.test(x.url()), { timeout: 20000 });
+    await fermerMessages(p);
+    await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn');
+    if (await net.then(() => true, () => false)) { break; }
+  }
   await p.waitForTimeout(1200);
   await fermerMessages(p);
   return { id, rail: await L.rail(p) };

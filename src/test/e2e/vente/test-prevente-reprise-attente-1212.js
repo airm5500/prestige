@@ -171,8 +171,15 @@ function creerVendeur() {
   const memeRef = () => q("SELECT COUNT(*) FROM t_preenregistrement WHERE str_REF = '" + ref + "' AND DATE(dt_CREATED) = CURDATE()");
   const lignesAttendues = [PA.id + ':2:' + PA.pu * 2, PB.id + ':3:' + PB.pu * 3].sort().join(',');
   const prixAttendu = String(PA.pu * 2 + PB.pu * 3);
+  /* auteur, vendeur, type et poste de la vente (filtres de la liste « en attente » : utilisateur, jour, type) */
+  const identite = () => q("SELECT CONCAT_WS('|', lg_USER_ID, lg_USER_VENDEUR_ID, lg_TYPE_VENTE_ID, str_TYPE_VENTE, lg_NATURE_VENTE_ID, IFNULL(saisie_poste, '-'), DATE(dt_UPDATED) = CURDATE()) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'");
+  let identiteInitiale = null;
   const controleAttente = async (etape) => {
     etape = quoi + etape;
+    const ident = identite().split('|');
+    ok(etape + ' : en base, utilisateur et vendeur de la prévente inchangés, type au comptant, nature hors dépôt, mise à jour du jour (filtres de la liste)',
+      ident[0] === identiteInitiale[0] && ident[1] === identiteInitiale[1] && ident[2] === '1' && ident[4] !== '3' && ident[6] === '1',
+      'actuel ' + identite() + ' ; initial ' + identiteInitiale.join('|'));
     const e = etatBase().split('|');
     ok(etape + ' : en base, même vente remise en attente (is_Process, EN_ATTENTE, non annulée), une seule vente de cette référence',
       e[0] === 'is_Process' && e[1] === 'EN_ATTENTE' && e[2] === '0' && memeRef() === '1', etatBase() + ' ; ' + memeRef() + ' vente(s) ' + ref);
@@ -201,6 +208,8 @@ function creerVendeur() {
       const tk = await texteMessage(p1);
       if (tk) { await repondre(p1, 'no').catch(() => repondre(p1, 'ok').catch(() => {})); }
       ref = q("SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'");
+      identiteInitiale = identite().split('|');
+      ok(quoi + '0. En base : prévente de l\'utilisateur du poste 1 (auteur et vendeur)', identiteInitiale[0] === (nom === 'vendeur' ? U_VENDEUR : identiteInitiale[0]) && identiteInitiale[1] === identiteInitiale[0], identite());
       const e0 = etatBase().split('|');
       ok(quoi + '0. Poste 1 : prévente validée (is_Process), deux lignes 2 et 3', !!id && e0[0] === 'is_Process' && lignes() === lignesAttendues, id + ' ' + ref + ' ' + etatBase() + ' ' + lignes());
       const l0 = await listeAttente(p2, ref);
