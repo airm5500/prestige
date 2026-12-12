@@ -61,7 +61,7 @@ Ext.define('testextjs.view.sm_user.journalvente.PointageBons', {
                 '.pt-apercu th { background:#f3f5f8; } .pt-apercu th.pt-col-choisie { background:#dbeafe; }',
                 /* retour du 05/12 : sans organisme ni groupe, le champ de l'organisme bat comme le champ actif de la
                    vente (vp-focus-beat, vente-theme.css) au lieu d'une ligne « Choisissez un organisme » */
-                '.pt-a-choisir .x-form-text { border-color:#0de9ca !important; animation: vp-focus-beat 1.4s ease-out infinite; }',
+                '.pt-a-choisir .x-form-text { border-color:#0de9ca !important; box-shadow:0 0 0 3px rgba(13,233,202,.55); animation: vp-focus-beat 1.4s ease-out 3; }',
                 '@media (prefers-reduced-motion: reduce) { .pt-a-choisir .x-form-text { animation:none; box-shadow: inset 0 0 0 2px rgba(13,233,202,.55); } }'
             ].join('\n');
             document.head.appendChild(s);

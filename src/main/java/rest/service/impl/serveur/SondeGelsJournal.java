@@ -31,7 +31,7 @@ public final class SondeGelsJournal {
     public static final int JOURS_GARDES = 30;
     static final int MAX_LENTES = 200, MAX_GELS = 50, MAX_APPELS = 20, MAX_ECRANS = 40;
     static final long MAX_MS = 600_000L;
-    static final int MAX_OPERATIONS_LENTES = 100;
+    static final int MAX_OPERATIONS_LENTES = 100, MAX_FONCTIONS = 40, MAX_PLUS_LONGUES = 6;
     static final java.util.List<String> ACTIONS = java.util.List.of("ajout", "suppression", "modification", "net",
             "attente", "validation");
 
@@ -43,6 +43,15 @@ public final class SondeGelsJournal {
     private static final Pattern CHAMP = Pattern.compile(
             "[A-Za-z][A-Za-z0-9_]{0,60}(-[A-Za-z0-9_]{1,30}){0,4}-(inputEl|btnEl|bodyEl|triggerWrap|el|body|\\d{3,6}(-[A-Za-z]{1,20})?)");
     private static final Pattern HEURE = Pattern.compile("\\d{2}:\\d{2}:\\d{2}");
+    /* onglet (12/12) : identifiant tire au hasard par le navigateur, lettres minuscules et chiffres */
+    private static final Pattern ONGLET = Pattern.compile("[a-z0-9]{4,20}");
+    /* fonction chronometree : « Controleur.methode » ou « mise en page », jamais un texte libre */
+    private static final Pattern FONCTION = Pattern
+            .compile("mise en page|[A-Za-z][A-Za-z0-9_]{0,60}\\.[A-Za-z][A-Za-z0-9_]{0,60}");
+    /* « 1 200 ms VenteCtr.onQtySpecialKey > mise en page » : duree puis une chaine de trois fonctions au plus */
+    private static final Pattern PLUS_LONGUE = Pattern
+            .compile("\\d{1,6} ms (mise en page|[A-Za-z][A-Za-z0-9_]{0,60}\\.[A-Za-z][A-Za-z0-9_]{0,60})"
+                    + "( > (mise en page|[A-Za-z][A-Za-z0-9_]{0,60}\\.[A-Za-z][A-Za-z0-9_]{0,60})){0,2}");
     private static final Pattern METHODE = Pattern.compile("GET|POST|PUT|DELETE|PATCH|HEAD");
     private static final Pattern NOM_FICHIER = Pattern.compile("sonde-gels-(\\d{4}-\\d{2}-\\d{2})\\.log");
     private static final String[] TRANCHES = { "total", "moins100", "de100a300", "de300a1000", "plus1000", "pireMs" };
@@ -126,6 +135,22 @@ public final class SondeGelsJournal {
         return String.join("/", garde);
     }
 
+    /**
+     * Ou est passe le temps (12/12) : total des mises en page et les six fonctions les plus longues, noms seulement.
+     */
+    static JSONObject ouLeTemps(Object o) {
+        JSONObject x = o instanceof JSONObject ? ((JSONObject) o).optJSONObject("ouLeTemps") : null;
+        JSONObject r = new JSONObject().put("misesEnPageMs", nombre(x, "misesEnPageMs"));
+        JSONArray pl = new JSONArray(), lu = x == null ? null : x.optJSONArray("plusLongues");
+        for (int i = 0; lu != null && i < lu.length() && pl.length() < MAX_PLUS_LONGUES; i++) {
+            String v = lu.optString(i, "");
+            if (v.length() <= 220 && PLUS_LONGUE.matcher(v).matches()) {
+                pl.put(v);
+            }
+        }
+        return r.put("plusLongues", pl);
+    }
+
     private static JSONArray appels(Object liste, boolean enCours) {
         JSONArray r = new JSONArray();
         if (!(liste instanceof JSONArray)) {
@@ -150,13 +175,16 @@ public final class SondeGelsJournal {
      * Ligne du journal, reconstruite champ par champ a partir de ce que le navigateur a envoye.
      *
      * @param date
-     *            horodatage du serveur (ISO), poste et utilisateur viennent du serveur, jamais du navigateur
+     *            horodatage du serveur (ISO) ; utilisateur : la session ; poste : nom saisi sur la caisse (en-tete
+     *            X-Poste, deja nettoye) ou nom reseau, jamais le corps envoye
      */
     public static JSONObject nettoyer(JSONObject recu, String date, String poste, String utilisateur,
             String navigateur) {
         JSONObject r = new JSONObject().put("date", date).put("poste", poste).put("utilisateur", utilisateur)
                 .put("navigateur", navigateur);
         r.put("ecran", identifiant(recu, "ecran"));
+        String onglet = recu == null ? "" : recu.optString("onglet", "");
+        r.put("onglet", ONGLET.matcher(onglet).matches() ? onglet : "");
         r.put("sequence", nombre(recu, "sequence"));
         r.put("periodeMs", Math.min(MAX_MS * 100, recu == null ? 0 : Math.max(0, recu.optLong("periodeMs", 0))));
         JSONObject t = new JSONObject(), tr = recu == null ? null : recu.optJSONObject("touches");
@@ -185,15 +213,19 @@ public final class SondeGelsJournal {
         for (int i = 0; lr != null && i < lr.length() && lentes.length() < MAX_LENTES; i++) {
             Object x = lr.opt(i);
             lentes.put(new JSONObject().put("heure", heure(x)).put("delaiMs", nombre(x, "delaiMs"))
-                    .put("champ", champ(x, "champ")).put("ecran", identifiant(x, "ecran")));
+                    .put("champ", champ(x, "champ")).put("ecran", identifiant(x, "ecran"))
+                    .put("ouLeTemps", ouLeTemps(x)));
         }
         r.put("lentes", lentes);
         JSONArray gels = new JSONArray(), gr = recu == null ? null : recu.optJSONArray("gels");
         for (int i = 0; gr != null && i < gr.length() && gels.length() < MAX_GELS; i++) {
             Object x = gr.opt(i);
             JSONObject g = x instanceof JSONObject ? (JSONObject) x : null;
+            String moment = g == null ? "" : g.optString("moment", "");
             gels.put(new JSONObject().put("heure", heure(x)).put("dureeMs", nombre(x, "dureeMs"))
-                    .put("ecran", identifiant(x, "ecran")).put("champActif", champ(x, "champActif"))
+                    .put("moment", "demarrage".equals(moment) || "travail".equals(moment) ? moment : "")
+                    .put("ouLeTemps", ouLeTemps(x)).put("ecran", identifiant(x, "ecran"))
+                    .put("champActif", champ(x, "champActif"))
                     .put("noeudsDom", Math.min(10_000_000L, Math.max(0, g == null ? 0 : g.optLong("noeudsDom"))))
                     .put("appelsAvant", appels(g == null ? null : g.opt("appelsAvant"), false))
                     .put("appelsEnCours", appels(g == null ? null : g.opt("appelsEnCours"), true)));
@@ -225,6 +257,22 @@ public final class SondeGelsJournal {
                     .put("statut", Math.min(999, nombre(x, "statut"))).put("ecran", identifiant(x, "ecran")));
         }
         r.put("operationsLentes", opl);
+        /* temps par fonction chronometree (12/12) : noms reconnus seulement, nombres bornes */
+        JSONObject pf = new JSONObject(), pfr = recu == null ? null : recu.optJSONObject("parFonction");
+        if (pfr != null) {
+            Iterator<String> it = pfr.keys();
+            while (it.hasNext() && pf.length() < MAX_FONCTIONS) {
+                String f = it.next();
+                JSONObject x = pfr.optJSONObject(f);
+                if (f.length() <= 122 && FONCTION.matcher(f).matches() && x != null) {
+                    pf.put(f,
+                            new JSONObject().put("appels", Math.min(1_000_000L, Math.max(0, x.optLong("appels"))))
+                                    .put("ms", Math.min(MAX_MS * 1000, Math.max(0, x.optLong("ms"))))
+                                    .put("pireMs", nombre(x, "pireMs")));
+                }
+            }
+        }
+        r.put("parFonction", pf);
         return r;
     }
 

@@ -1,0 +1,2166 @@
+OpenAI Codex v0.167.0
+--------
+workdir: D:\projet\p3\gels-vente-1212
+model: gpt-6.2-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: none
+reasoning summaries: none
+session id: 01a26a3f-d9ea-7330-9857-29d423ec0d68
+--------
+user
+# Contre-vérification Codex, seconde passe : corrections faites après ton premier retour (12/12/2026)
+
+Lecture seule. Ne modifie aucun fichier, ne te connecte à aucune base, ne lance ni Payara ni navigateur. Réponds en
+français. Ton premier retour est dans `RETOUR_CODEX.md` de ce dossier.
+
+Voir `git diff 380e35340 HEAD` sur la branche `PRES-/gels-vente-1212`. Corrections, chacune prouvée d'abord par un test
+d'écran rouge sur le WAR `380e35340` :
+
+1. `VenteCtr.produitVideIntact` : liste déroulante détruite (`produitCmp.picker` détruit) : la reconstruction reste due
+   (test `test-double-entree-quantite-1212.js`, cas C2).
+2. `VenteCtr.montantRecuFrappe` : un champ vide est toujours traité tout de suite (effacement puis collage de la même
+   valeur après une alerte annulée : l'alerte est reposée comme sur l'intégration ; test
+   `test-montant-recu-rafale-1212.js`, cas E). `extraModeManualAmount` entre dans la clé du calcul.
+3. `sonde-gels.js` : écart ignoré seulement si la page est cachée ou est redevenue visible après le début de l'écart
+   (`visibleDepuis > debut`, plus de marge de 100 ms ; test `test-sonde-integree-1212.js`, cas E2) ; moment du gel
+   daté à son début ; `sendBeacon` en secours d'un `fetch` keepalive refusé ; détecteur d'onglet dupliqué : seul le plus
+   ancien (`ne`, heure d'installation) répond « déjà pris ».
+4. Tests : nettoyage du test de la sonde borné à ses onglets et à son nom de poste ; pire appel unitaire des mises en
+   page dans le test assurance.
+
+À vérifier : chaque correction est-elle juste et sans nouvelle régression ? En particulier :
+- 2 : un champ vide traité tout de suite peut-il casser le regroupement d'une rafale de douchette (sélection puis
+  frappe : la valeur passe-t-elle par vide ?) ou l'ordre des traitements avec un traitement en attente ?
+- 3 : `visibleDepuis` vaut `Infinity` tant que la page est cachée : un écart, une touche ou une opération commencés
+  page visible et finis après un passage caché sont-ils bien ignorés ? Un vrai gel est-il encore masqué ?
+- 3 : le détecteur d'onglet : un onglet rechargé (F5, même `sessionStorage`) se fait-il voler son identifiant par
+  sa propre instance précédente qui se décharge ?
+Pour chaque point : confirmé / suspecté / écarté, gravité, introduit ou préexistant, avec ligne et scénario.
+
+codex
+Je vais lire le premier retour et le diff, puis retracer les événements de saisie et de visibilité ainsi que les échanges entre onglets, en lecture seule.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git status --short --branch' in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content -LiteralPath RETOUR_CODEX.md' in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --stat 380e35340 HEAD' in D:\projet\p3\gels-vente-1212
+ succeeded in 111ms:
+ src/main/webapp/general/app/controller/VenteCtr.js | 13 ++++++--
+ src/main/webapp/general/resources/js/sonde-gels.js | 32 +++++++++++++------
+ src/test/e2e/gels-vente/commun-gels.js             |  7 +++--
+ .../test-assurance-mises-en-page-1212.js           |  3 +-
+ .../gels-vente/test-double-entree-quantite-1212.js | 15 +++++++++
+ .../gels-vente/test-montant-recu-rafale-1212.js    | 26 +++++++++++++++-
+ .../e2e/gels-vente/test-sonde-integree-1212.js     | 36 +++++++++++++++++++---
+ 7 files changed, 111 insertions(+), 21 deletions(-)
+
+ succeeded in 154ms:
+## PRES-/gels-vente-1212...origin/PRES-/gels-vente-1212 [ahead 5]
+?? docs/notices/codex-gels-vente-1212/
+
+ exited 1 in 360ms:
+Get-Content : Impossible de trouver le chemin d'acc�s ��RETOUR_CODEX.md��, car il n'existe pas.
+Au caract�re Ligne:2 : 1
++ Get-Content -LiteralPath RETOUR_CODEX.md
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (RETOUR_CODEX.md:String) [Get-Content], ItemNotFoundException
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand
+ 
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg --files -g AGENTS.md -g '*1212.js' -g 'sonde-gels.js' -g '*VenteCtr*'" in D:\projet\p3\gels-vente-1212
+ succeeded in 55ms:
+src\test\e2e\gels-vente\test-sonde-integree-1212.js
+src\test\e2e\gels-vente\test-montant-recu-rafale-1212.js
+src\test\e2e\gels-vente\test-double-entree-quantite-1212.js
+src\test\e2e\gels-vente\test-delais-gels-vente-1212.js
+src\test\e2e\gels-vente\test-assurance-mises-en-page-1212.js
+src\test\e2e\gels-vente\test-animations-repos-1212.js
+src\test\e2e\perf\test-entree-stock-avoirs-1212.js
+src\main\webapp\general\resources\js\sonde-gels.js
+src\main\java\controller\ImportationVenteCtr.java
+src\main\webapp\general\app\controller\BalanceVenteCtr.js
+src\main\webapp\general\app\controller\VenteCtr.js
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'visibleDepuis|BroadcastChannel|opération|operation|keydown|visibilitychange|sessionStorage|sendBeacon|\\bne\\b' src/main/webapp/general/resources/js/sonde-gels.js" in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg --files --hidden -g RETOUR_CODEX.md -g AGENTS.md -g '"'!.git'"'" in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'git diff --no-ext-diff 380e35340 HEAD' in D:\projet\p3\gels-vente-1212
+ succeeded in 0ms:
+5: * ce fichier ne fait qu'un appel au chargement et n'installe rien.
+10: *  - gels : la page ne rend pas la main pendant plus de 1 s (minuteur de 100 ms en retard) : heure, duree, ecran,
+12: * Envoi d'un resume toutes les 60 s et a la fermeture (sendBeacon) a v1/support/sonde-gels, ecrit par le serveur dans
+13: * logs/sonde-gels-AAAA-MM-JJ.log. Le resume ne contient AUCUNE touche ni aucun texte saisi : identifiants de champ et
+16: * La touche elle-meme (5 000 dernieres, avec delai, champ, ecran) reste sur le poste, dans le localStorage, et ne se
+24: *  - un releve par onglet (identifiant dans sessionStorage, onglet duplique detecte par BroadcastChannel) ;
+49:                /* sonde absente : rien ne change pour la caisse */
+66:        var touches, parEcran, lentes, gels, operations, operationsLentes, parFonction;
+67:        var cumul = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, gels: 0, gelsDemarrage: 0, lentes: 0, envois: 0, operations: 0,
+68:            operationsLentes: 0, ecartsCaches: 0};
+72:        var visibleDepuis = document.hidden ? Infinity : -1;
+74:            return document.hidden || visibleDepuis > debut;
+76:        document.addEventListener('visibilitychange', function () {
+77:            visibleDepuis = document.hidden ? Infinity : performance.now();
+79:        /* un releve par onglet : identifiant garde dans sessionStorage (survit a F5 dans le meme onglet) */
+85:            onglet = sessionStorage.getItem(CLE_ONGLET) || nouvelId();
+86:            sessionStorage.setItem(CLE_ONGLET, onglet);
+121:            operations = {};
+122:            operationsLentes = [];
+240:            /* l'adresse brute ne sert qu'a reconnaitre l'action ; seul le chemin reduit est garde */
+281:            /* operations de la vente seulement sur l'ecran de vente (le devis emprunte les memes routes) */
+295:            var o = operations[a.nom] = operations[a.nom] || {n: 0, lentes: 0, totalMs: 0, pireMs: 0};
+299:            cumul.operations++;
+302:                cumul.operationsLentes++;
+303:                garder(operationsLentes, {heure: heure(), action: a.nom, totalMs: total, serveurMs: serveur,
+313:        document.addEventListener('keydown', function (e) {
+343:                    /* la touche ne quitte jamais le poste : seulement dans le stockage local */
+356:           Les methodes des controleurs ne sont pas remplacees (un ecouteur pose avec la methode d'origine doit pouvoir
+510:                    + (cumul.operationsLentes ? ' · op. ' + cumul.operationsLentes : '');
+565:        /* envoi du resume : jamais bloquant (XMLHttpRequest asynchrone, ou sendBeacon a la fermeture) */
+568:                parEcran: parEcran, lentes: lentes, gels: gels, operations: operations, operationsLentes: operationsLentes,
+574:            if (!actif || (document.hidden && !fermeture) || (!touches.total && !gels.length && !Object.keys(operations).length)) {
+583:                /* fermeture : fetch keepalive garde l'en-tete du poste (corps de moins de 64 Ko) ; sinon sendBeacon */
+590:                        /* fetch refuse (quota keepalive) : sendBeacon en secours, sans le nom du poste */
+592:                            if (navigator.sendBeacon) {
+593:                                navigator.sendBeacon(URL_ENVOI, new Blob([corps], {type: 'application/json'}));
+596:                            /* une mesure perdue ne doit jamais gener la caisse */
+601:                if (fermeture && navigator.sendBeacon) {
+602:                    navigator.sendBeacon(URL_ENVOI, new Blob([corps], {type: 'application/json'}));
+626:                /* une mesure perdue ne doit jamais gener la caisse */
+634:        document.addEventListener('visibilitychange', function () {
+643:        /* onglet duplique : il recoit une copie du sessionStorage, donc le meme identifiant qu'un onglet ouvert ; le nouveau
+646:            /* seul le plus ancien des deux garde l'identifiant (deux demarrages simultanes ne changent pas tous les deux) */
+647:            var moi = nouvelId(), canal = new BroadcastChannel('prestige.sondeGels'), ne = Date.now();
+649:                return ne < x.ne || (ne === x.ne && moi < x.de);
+658:                        sessionStorage.setItem(CLE_ONGLET, onglet);
+668:            canal.postMessage({qui: onglet, de: moi, ne: ne});
+670:            /* BroadcastChannel absent : un seul releve pour les onglets dupliques */
+
+ succeeded in 0ms:
+docs\notices\codex-details-2026-12-06\RETOUR_CODEX.md
+docs\notices\codex-balance-differe-1112\RETOUR_CODEX.md
+docs\notices\codex-balance-caisse-1012\RETOUR_CODEX.md
+docs\notices\codex-cloture-mises-en-page-1112\RETOUR_CODEX.md
+docs\notices\codex-defauts-support-2026-12-07\RETOUR_CODEX.md
+docs\notices\codex-interblocages-1012\RETOUR_CODEX.md
+docs\notices\codex-plan1112\RETOUR_CODEX.md
+docs\notices\codex-details-tests-2026-12-07\RETOUR_CODEX.md
+docs\notices\codex-plan0812-points4-5\RETOUR_CODEX.md
+docs\notices\codex-interactions-locales-0912\RETOUR_CODEX.md
+docs\notices\codex-details-sans-boite-2026-12-06\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point9\RETOUR_CODEX.md
+docs\notices\codex-details-correctifs-2026-12-06\RETOUR_CODEX.md
+docs\notices\codex-import-bl-horloge-0712\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point8\RETOUR_CODEX.md
+docs\notices\codex-gels-vente-1212\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point10\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point7\RETOUR_CODEX.md
+docs\notices\codex-listes-html-1012\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point1\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point6\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point3\RETOUR_CODEX.md
+docs\notices\codex-minuteurs-0912\RETOUR_CODEX.md
+docs\notices\codex-plan0812-point2\RETOUR_CODEX.md
+docs\notices\codex-sous-seuil-a-decider-0912\RETOUR_CODEX.md
+docs\notices\codex-retours-1112-reserve\RETOUR_CODEX.md
+docs\notices\codex-sonde-gels-1012\RETOUR_CODEX.md
+docs\notices\codex-prise-en-charge-1012\RETOUR_CODEX.md
+docs\notices\codex-semois-demarrage-1112\RETOUR_CODEX.md
+docs\notices\codex-ticket-par-page-1112\RETOUR_CODEX.md
+docs\notices\codex-test-confirmation-extranets\RETOUR_CODEX.md
+docs\notices\codex-suggestions-sous-seuil-0912\RETOUR_CODEX.md
+
+ succeeded in 0ms:
+diff --git a/src/main/webapp/general/app/controller/VenteCtr.js b/src/main/webapp/general/app/controller/VenteCtr.js
+index 5378f112c..6b90dbe73 100644
+--- a/src/main/webapp/general/app/controller/VenteCtr.js
++++ b/src/main/webapp/general/app/controller/VenteCtr.js
+@@ -2037,6 +2037,12 @@ Ext.define('testextjs.controller.VenteCtr', {
+         if (!store || store.isDestroyed || store.destroyed) {
+             return false;
+         }
++        /* liste deroulante detruite seule : ExtJS la reutiliserait a l'ouverture suivante, la reconstruction reste due
++           (retour de Codex du 12/12) */
++        const liste = produitCmp.picker;
++        if (liste && (liste.isDestroyed || liste.destroyed)) {
++            return false;
++        }
+         const valeur = produitCmp.getValue ? produitCmp.getValue() : null;
+         return valeur === null || valeur === undefined || String(valeur).trim() === '';
+     },
+@@ -4164,7 +4170,10 @@ Ext.define('testextjs.controller.VenteCtr', {
+             clearTimeout(me._montantRecuMinuteur);
+             me._montantRecuMinuteur = null;
+         }
+-        if (maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
++        /* champ vide : toujours traite tout de suite (il leve le blocage d'une alerte annulee ; retour de Codex du
++           12/12 : un effacement suivi d'un collage dans la foulee ne doit pas sauter cette etape) */
++        const vide = String(field.getRawValue() || '').replace(/\D/g, '') === '';
++        if (!vide && maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
+             me._montantRecuEnAttente = field;
+             me._montantRecuMinuteur = setTimeout(function () {
+                 me.montantRecuSansAttente();
+@@ -4191,7 +4200,7 @@ Ext.define('testextjs.controller.VenteCtr', {
+         const extra = me.getMontantExtra ? me.getMontantExtra() : null;
+         const typeRegle = me.getVnotypeReglement && me.getVnotypeReglement() ? me.getVnotypeReglement().getValue() : null;
+         const cle = [me.current ? me.current.lgPREENREGISTREMENTID : '', String(field.getRawValue()), data ? data.montantNet : 'aucun', typeRegle, me.getExtraModeReglementId ? me.getExtraModeReglementId() : '',
+-            extra ? extra.getValue() : '', me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
++            extra ? extra.getValue() : '', me.extraModeManualAmount === true, me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
+         if (cle === me._montantRecuCle && field === me._montantRecuChamp) {
+             return; // meme saisie, meme net, memes confirmations : rien a refaire
+         }
+diff --git a/src/main/webapp/general/resources/js/sonde-gels.js b/src/main/webapp/general/resources/js/sonde-gels.js
+index 51af27f12..a090e95b7 100644
+--- a/src/main/webapp/general/resources/js/sonde-gels.js
++++ b/src/main/webapp/general/resources/js/sonde-gels.js
+@@ -66,13 +66,15 @@
+         var touches, parEcran, lentes, gels, operations, operationsLentes, parFonction;
+         var cumul = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, gels: 0, gelsDemarrage: 0, lentes: 0, envois: 0, operations: 0,
+             operationsLentes: 0, ecartsCaches: 0};
+-        /* page cachee : instant du dernier changement de visibilite ; un ecart qui le touche n'est pas un gel */
+-        var cacheeDepuis = document.hidden ? installee : -1;
++        /* page cachee : un ecart compte comme gel seulement si la page est restee visible de bout en bout, c'est-a-dire
++           si elle n'est pas cachee maintenant et n'est pas redevenue visible apres le debut de l'ecart. Pas de marge :
++           un blocage qui commence juste apres le retour au premier plan est un vrai gel (retour de Codex du 12/12). */
++        var visibleDepuis = document.hidden ? Infinity : -1;
+         var touchePeriodeCachee = function (debut) {
+-            return document.hidden || cacheeDepuis >= debut - 100;
++            return document.hidden || visibleDepuis > debut;
+         };
+         document.addEventListener('visibilitychange', function () {
+-            cacheeDepuis = performance.now();
++            visibleDepuis = document.hidden ? Infinity : performance.now();
+         });
+         /* un releve par onglet : identifiant garde dans sessionStorage (survit a F5 dans le meme onglet) */
+         var nouvelId = function () {
+@@ -462,7 +464,8 @@
+             if (actif && ecart > SEUIL_GEL && touchePeriodeCachee(prec)) {
+                 cumul.ecartsCaches++;
+             } else if (actif && ecart > SEUIL_GEL) {
+-                var moment = t - installee < DEMARRAGE ? 'demarrage' : 'travail';
++                /* moment du debut du gel : un gel commence a 29,5 s reste un gel du demarrage */
++                var moment = prec - installee < DEMARRAGE ? 'demarrage' : 'travail';
+                 if (moment === 'demarrage') {
+                     cumul.gelsDemarrage++;
+                 } else {
+@@ -584,7 +587,14 @@
+                         entetes['X-Poste'] = encodeURIComponent(poste);
+                     }
+                     window.fetch(URL_ENVOI, {method: 'POST', keepalive: true, credentials: 'same-origin', headers: entetes, body: corps})['catch'](function () {
+-                        /* une mesure perdue ne doit jamais gener la caisse */
++                        /* fetch refuse (quota keepalive) : sendBeacon en secours, sans le nom du poste */
++                        try {
++                            if (navigator.sendBeacon) {
++                                navigator.sendBeacon(URL_ENVOI, new Blob([corps], {type: 'application/json'}));
++                            }
++                        } catch (e) {
++                            /* une mesure perdue ne doit jamais gener la caisse */
++                        }
+                     });
+                     return r;
+                 }
+@@ -633,10 +643,14 @@
+         /* onglet duplique : il recoit une copie du sessionStorage, donc le meme identifiant qu'un onglet ouvert ; le nouveau
+            le demande aux autres et, si l'identifiant est deja pris, en prend un neuf avec un releve vide */
+         try {
+-            var moi = nouvelId(), canal = new BroadcastChannel('prestige.sondeGels');
++            /* seul le plus ancien des deux garde l'identifiant (deux demarrages simultanes ne changent pas tous les deux) */
++            var moi = nouvelId(), canal = new BroadcastChannel('prestige.sondeGels'), ne = Date.now();
++            var plusAncien = function (x) {
++                return ne < x.ne || (ne === x.ne && moi < x.de);
++            };
+             canal.onmessage = function (m) {
+                 var x = m.data || {};
+-                if (x.qui === onglet && x.de !== moi) {
++                if (x.qui === onglet && x.de !== moi && plusAncien(x)) {
+                     canal.postMessage({deja: onglet, pour: x.de});
+                 } else if (x.deja === onglet && x.pour === moi) {
+                     onglet = nouvelId();
+@@ -651,7 +665,7 @@
+                     sauverLocal();
+                 }
+             };
+-            canal.postMessage({qui: onglet, de: moi});
++            canal.postMessage({qui: onglet, de: moi, ne: ne});
+         } catch (e) {
+             /* BroadcastChannel absent : un seul releve pour les onglets dupliques */
+         }
+diff --git a/src/test/e2e/gels-vente/commun-gels.js b/src/test/e2e/gels-vente/commun-gels.js
+index 81a15e55c..c86aa1d32 100644
+--- a/src/test/e2e/gels-vente/commun-gels.js
++++ b/src/test/e2e/gels-vente/commun-gels.js
+@@ -107,9 +107,10 @@ async function instrumenter(p, methodes) {
+       if (!v[n] || v[n].__g) { return; }
+       const f = v[n];
+       v[n] = function () {
+-        const a = __g.appels[n] = __g.appels[n] || { n: 0, ms: 0, runs: 0 };
++        const a = __g.appels[n] = __g.appels[n] || { n: 0, ms: 0, runs: 0, pire: 0 };
+         const t = performance.now(), r0 = __g.runs;
+-        try { return f.apply(this, arguments); } finally { a.n++; a.ms += performance.now() - t; a.runs += __g.runs - r0; }
++        /* pire : le plus de mises en page en un seul appel (un appel a deux ne se compense pas par un appel a zero) */
++        try { return f.apply(this, arguments); } finally { a.n++; a.ms += performance.now() - t; a.runs += __g.runs - r0; a.pire = Math.max(a.pire || 0, __g.runs - r0); }
+       };
+       v[n].__g = true;
+     });
+@@ -120,7 +121,7 @@ const zero = (p) => p.evaluate(() => { const g = window.__g; g.runs = 0; g.runsM
+ const releve = (p) => p.evaluate(() => {
+   const g = window.__g, taches = g.taches.filter((x) => x.t >= g.t0);
+   const appels = {};
+-  Object.keys(g.appels).forEach((k) => { const a = g.appels[k]; appels[k] = { n: a.n, ms: Math.round(a.ms), runs: a.runs }; });
++  Object.keys(g.appels).forEach((k) => { const a = g.appels[k]; appels[k] = { n: a.n, ms: Math.round(a.ms), runs: a.runs, pire: a.pire || 0 }; });
+   return { runs: g.runs, runsMs: Math.round(g.runsMs), appels, pire: Math.round(Math.max(0, ...taches.map((x) => x.ms))),
+     bloque: Math.round(taches.reduce((s, x) => s + x.ms, 0)), taches: taches.length };
+ });
+diff --git a/src/test/e2e/gels-vente/test-assurance-mises-en-page-1212.js b/src/test/e2e/gels-vente/test-assurance-mises-en-page-1212.js
+index 66a9b184f..8e584ce8d 100644
+--- a/src/test/e2e/gels-vente/test-assurance-mises-en-page-1212.js
++++ b/src/test/e2e/gels-vente/test-assurance-mises-en-page-1212.js
+@@ -64,7 +64,8 @@ const comparer = (a, b, cles) => cles.filter((k) => a[k] !== b[k]).map((k) => k
+ function controlerGeste(nom, r, plafond) {
+   plafond = plafond || PLAFOND_GESTE;
+   ok(nom + ' : au plus ' + plafond + ' mises en page pour le geste', r.runs <= plafond, r.runs + ' mises en page, ' + r.runsMs + ' ms ; ' + JSON.stringify(r.appels));
+-  const trop = Object.keys(r.appels).filter((k) => k !== 'loadVenteData' && r.appels[k].runs > r.appels[k].n);
++  /* chaque appel pris un a un (retour de Codex) : le pire appel, pas le total compare au nombre d'appels */
++  const trop = Object.keys(r.appels).filter((k) => k !== 'loadVenteData' && (r.appels[k].pire > 1 || r.appels[k].runs > r.appels[k].n));
+   ok(nom + ' : au plus une mise en page par appel de ' + METHODES.slice(0, 6).join(', '), trop.length === 0, JSON.stringify(r.appels));
+ }
+ async function geste(p, f, attente) {
+diff --git a/src/test/e2e/gels-vente/test-double-entree-quantite-1212.js b/src/test/e2e/gels-vente/test-double-entree-quantite-1212.js
+index cff330f01..1402189f2 100644
+--- a/src/test/e2e/gels-vente/test-double-entree-quantite-1212.js
++++ b/src/test/e2e/gels-vente/test-double-entree-quantite-1212.js
+@@ -13,6 +13,7 @@
+  *  B. quantite 3 sur un autre produit, seconde Entree 60 ms apres la premiere (requete en cours) : une seule ligne, a la
+  *     quantite 3, rien en double ;
+  *  C. clic dans la quantite (produit vide) puis Entree : meme traitement que A ;
++ *  C2. liste deroulante du produit seule detruite : la reconstruction a toujours lieu (retour de Codex) ;
+  *  D. composant reellement detruit (champ produit detruit, panne simulee) : la reconstruction a toujours lieu, les
+  *     lignes de la vente sont relues et l'ajout suivant fonctionne (aucune regression du chemin de secours) ;
+  * Rapprochement : grille = lignes en base (produit, quantite), ligne par ligne. Bilan : aucune ligne de plus que les
+@@ -118,6 +119,20 @@ async function attendreAjout(p, avant) {
+     ok('C. curseur dans « Produit »', await G.actif(p) === 'produit', await G.actif(p));
+     ok('C. aucune ligne ajoutee', trier(await G.empreinte(p)) === trier(ecran), await G.empreinte(p));
+ 
++    /* C2. (retour de Codex) liste deroulante du produit seule detruite, champ produit vide : le chemin de secours
++       reconstruit l'ecran, comme avant (ExtJS reutiliserait la liste detruite a l'ouverture suivante) */
++    await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr').getVnoproduitCombo(); c.getPicker().destroy(); });
++    await p.click(await G.selecteur(p, G.CHAMP_QTE));
++    await G.zero(p);
++    await p.keyboard.press('Enter');
++    await p.waitForFunction((g) => { const x = Ext.ComponentQuery.query(g)[0]; return x && x.getStore().getCount() === 3 && !x.getStore().isLoading(); },
++      L.GRILLE, { timeout: 30000, polling: 50 }).catch(() => {});
++    await p.waitForTimeout(2000);
++    const rC2 = await G.releve(p);
++    console.log('   C2. ' + JSON.stringify(rC2.appels));
++    ok('C2. liste du produit detruite : l\'ecran est reconstruit une fois', nb(rC2, 'recoverVenteView') === 1, JSON.stringify(rC2.appels));
++    ok('C2. lignes intactes apres la reconstruction', trier(await G.empreinte(p)) === trier(ecran), await G.empreinte(p));
++
+     /* D. composant reellement detruit : le chemin de secours reconstruit toujours */
+     await p.evaluate(() => testextjs.app.getController('VenteCtr').getVnoproduitCombo().destroy());
+     await p.click(await G.selecteur(p, G.CHAMP_QTE));
+diff --git a/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js b/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js
+index bccfd362d..4a6809bd2 100644
+--- a/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js
++++ b/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js
+@@ -15,7 +15,8 @@
+  *  B. montant juste tape a la meme cadence (5000) : monnaie = 5000 - net, TERMINER LA VENTE actif, calcul au plus
+  *     PLAFOND_CALCULS fois ;
+  *  C. frappe ordinaire (200 ms par touche, 4 5 0 0) : apres chaque touche, monnaie affichee = max(0, saisie - net) ;
+- *  D. 5000 tape en rafale puis Entree aussitot (douchette) : la vente est cloturee avec 5000 recus et la bonne monnaie.
++ *  D. 5000 tape en rafale puis Entree aussitot (douchette) : la vente est cloturee avec 5000 recus et la bonne monnaie ;
++ *  E. alerte annulee, champ efface puis meme montant recolle en moins de 60 ms : l alerte est reposee (retour de Codex).
+  * Rapprochement : monnaie de l'ecran = 5000 - net = reglement en base (montant verse, montant). Bilan : vente close, un
+  * reglement, un mouvement de caisse, stock du produit = avant - 1 ; jeu d'essai retire.
+  *
+@@ -107,6 +108,29 @@ async function viderMontant(p) {
+     }
+     console.log('   C. ' + vus.join(' ; '));
+ 
++    /* E. (retour de Codex) alerte annulee, puis champ efface et meme montant recolle aussitot (moins de 60 ms) :
++       comme avant, la saisie vide leve le blocage et l'alerte est reposee ; le champ ne reste pas bloque en silence */
++    await viderMontant(p);
++    for (const k of '20000') { await p.keyboard.press(k); await p.waitForTimeout(150); }
++    await p.waitForTimeout(800);
++    const eE0 = await etat(p);
++    ok('E. Precondition : 20000 tape a la main ouvre une alerte (monnaie elevee ou 5 chiffres)', eE0.boite !== '', JSON.stringify(eE0));
++    if (eE0.boite) {
++      await vues.repondre(p, 'no'); await p.waitForTimeout(800);
++      const eE1 = await etat(p);
++      /* comme sur l'integration a893fafff : TERMINER LA VENTE desactive (la marque d'erreur n'y reste pas non plus) */
++      ok('E. Annuler : champ bloque (TERMINER LA VENTE desactive, fenetre fermee)', eE1.cloture === false && eE1.boite === '', JSON.stringify(eE1));
++      await p.click(await G.selecteur(p, 'doventemanager ' + MONTANT));
++      await p.keyboard.press('Control+A');
++      await p.keyboard.press('Backspace');
++      await p.keyboard.insertText('20000'); /* colle, dans la foulee de l'effacement */
++      await p.waitForTimeout(1200);
++      const eE2 = await etat(p);
++      console.log('   E. ' + JSON.stringify(eE2));
++      ok('E. efface puis recolle aussitot : l alerte est reposee comme avant (le champ vide a leve le blocage)', eE2.boite !== '', JSON.stringify(eE2));
++      for (let i = 0; i < 3 && (await etat(p)).boite; i++) { await vues.repondre(p, 'no').catch(() => {}); await p.waitForTimeout(600); }
++    }
++
+     /* D. 5000 en rafale puis Entree aussitot : cloture */
+     await viderMontant(p);
+     const rep = p.waitForResponse((x) => /\/vente\/cloturer\/vno/.test(x.url()), { timeout: 60000 });
+diff --git a/src/test/e2e/gels-vente/test-sonde-integree-1212.js b/src/test/e2e/gels-vente/test-sonde-integree-1212.js
+index 69ad5fa26..a08bb6f88 100644
+--- a/src/test/e2e/gels-vente/test-sonde-integree-1212.js
++++ b/src/test/e2e/gels-vente/test-sonde-integree-1212.js
+@@ -56,12 +56,18 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+ const jour = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+ const FICHIER = () => path.join(LOGS, 'sonde-gels-' + jour() + '.log');
+ const lignes = () => { try { return fs.readFileSync(FICHIER(), 'utf8').split('\n').filter(Boolean); } catch (e) { return []; } };
+-let LIGNES_AVANT = 0;
+-const lignesDuTest = () => lignes().slice(LIGNES_AVANT).map((l) => { try { return JSON.parse(l); } catch (e) { return {}; } }).filter((o) => o.utilisateur === ENV_E2E.LOGIN);
++let LIGNES_AVANT = null;
++/* lignes du test seulement (retour de Codex) : compte d'essai ET (onglet ouvert par le test OU nom de poste du test) ;
++   une autre session sous le meme compte garde ses lignes */
++const ONGLETS_DU_TEST = new Set();
++const estDuTest = (o) => o && o.utilisateur === ENV_E2E.LOGIN && (ONGLETS_DU_TEST.has(o.onglet) || o.poste === POSTE);
++const lignesDuTest = () => LIGNES_AVANT === null ? [] : lignes().slice(LIGNES_AVANT).map((l) => { try { return JSON.parse(l); } catch (e) { return {}; } }).filter(estDuTest);
+ function retirerLignes() {
++  if (LIGNES_AVANT === null) { return 0; }
++  /* lecture et reecriture immediates : la fenetre ou une ligne du serveur pourrait arriver est la plus courte possible */
+   const t = lignes(); if (t.length <= LIGNES_AVANT) { return 0; }
+-  const garde = t.slice(0, LIGNES_AVANT).concat(t.slice(LIGNES_AVANT).filter((l) => { try { return JSON.parse(l).utilisateur !== ENV_E2E.LOGIN; } catch (e) { return true; } }));
+-  fs.writeFileSync(FICHIER(), garde.length ? garde.join('\n') + '\n' : '');
++  const garde = t.filter((l, i) => { if (i < LIGNES_AVANT) { return true; } try { return !estDuTest(JSON.parse(l)); } catch (e) { return true; } });
++  if (garde.length !== t.length) { fs.writeFileSync(FICHIER(), garde.length ? garde.join('\n') + '\n' : ''); }
+   return t.length - garde.length;
+ }
+ 
+@@ -199,6 +205,7 @@ const SONDE_TM = (() => {
+   await P.attendre('/\\/general\\//.test(location.href) && window.Ext && window.testextjs && testextjs.app ? 1 : 0', 120000, 'connexion');
+   await P.attendre('window.PrestigeSondeGels && PrestigeSondeGels.actif === true', 60000, 'sonde installee');
+   const tInstall = Date.now();
++  const ongletP = await P.ev('PrestigeSondeGels.onglet || ""'); if (ongletP) { ONGLETS_DU_TEST.add(ongletP); }
+ 
+   /* ---------- A. demarrage ---------- */
+   await P.ev('(() => { const t = performance.now(); while (performance.now() - t < 1300) { /* vrai blocage du fil principal */ } return 1; })()');
+@@ -285,6 +292,17 @@ const SONDE_TM = (() => {
+   const lE = lignesDuTest().slice(nLignesE0);
+   const gelsServeurE = lE.reduce((s, l) => s + (l.gels || []).length, 0);
+   ok('E. aucune ligne de gel ecrite au serveur pour la periode cachee', gelsServeurE === 0 && (!envoyeE || !(envoyeE.gels || []).length), lE.length + ' lignes, ' + gelsServeurE + ' gels');
++
++  /* E2. vrai blocage juste apres le retour au premier plan (110 ms apres, la sonde a deja battu page visible) : c'est
++     un vrai gel de la caisse, il doit etre compte (retour de Codex : la marge de 100 ms le masquait) */
++  const cE2 = await P.ev('PrestigeSondeGels.cumul()');
++  await cdp.send('Target.activateTarget', { targetId: t2 });
++  await pause(5000);
++  await P.ev('(() => { document.addEventListener("visibilitychange", function f() { if (!document.hidden) { document.removeEventListener("visibilitychange", f); setTimeout(() => { const t = performance.now(); while (performance.now() - t < 1500) { } }, 110); } }); return 1; })()');
++  await cdp.send('Target.activateTarget', { targetId: P.targetId });
++  await pause(3500);
++  const cE3 = await P.ev('PrestigeSondeGels.cumul()');
++  ok('E2. blocage de 1,5 s juste apres le retour au premier plan : compte comme gel', cE3.gels === cE2.gels + 1, JSON.stringify({ avant: cE2.gels, apres: cE3.gels, caches: cE3.ecartsCaches }));
+   await cdp.send('Target.closeTarget', { targetId: t2 });
+ 
+   /* ---------- F. onglet duplique ---------- */
+@@ -299,6 +317,7 @@ const SONDE_TM = (() => {
+     await D.attendre('window.PrestigeSondeGels && PrestigeSondeGels.actif === true', 120000, 'sonde de l onglet duplique');
+     await pause(2500);
+     id3 = await D.ev('PrestigeSondeGels.onglet');
++    if (id3) { ONGLETS_DU_TEST.add(id3); }
+   } catch (e) { ok('F. onglet duplique ouvert', false, e.message); }
+   ok('F. onglet duplique : identifiant neuf, l onglet d origine garde le sien', !!id1 && !!id3 && id3 !== id1 && await P.ev('PrestigeSondeGels.onglet') === id1, id1 + ' / ' + id3);
+   await D.taper('123', 60);
+@@ -316,11 +335,18 @@ const SONDE_TM = (() => {
+   let rel = null; try { rel = JSON.parse(fs.readFileSync(path.join(telechargements, fichier), 'utf8')); } catch (e) { /* */ }
+   const ongletsFichier = rel && Array.isArray(rel.onglets) ? rel.onglets.map((o) => o.onglet) : [];
+   ok('F. fichier du bouton de la pastille : les deux onglets repris', ongletsFichier.includes(id1) && ongletsFichier.includes(id3), fichier + ' ' + JSON.stringify(ongletsFichier));
++  /* fermeture de l'onglet duplique au premier plan, avec des touches pas encore envoyees */
++  await cdp.send('Target.activateTarget', { targetId: t3 });
++  await pause(800);
++  await D.taper('678', 60);
++  await pause(600);
+   const nLignesF = lignesDuTest().length;
+   await cdp.send('Target.closeTarget', { targetId: t3 });
+   await pause(3000);
+   const lF = lignesDuTest().slice(nLignesF).filter((l) => l.onglet === id3);
+-  ok('F. fermeture de l onglet duplique : dernier resume recu, avec son onglet et le nom du poste', lF.length >= 1 && lF.every((l) => l.poste === POSTE), JSON.stringify(lF.map((l) => [l.onglet, l.poste, l.touches && l.touches.total])));
++  ok('F. fermeture de l onglet duplique : dernier resume recu une fois, avec son onglet, le nom du poste et ses 3 touches', lF.length >= 1 && lF.every((l) => l.poste === POSTE)
++    && lF.reduce((n, l) => n + ((l.touches && l.touches.total) || 0), 0) === 3
++    && new Set(lF.map((l) => l.sequence)).size === lF.length, JSON.stringify(lF.map((l) => [l.onglet, l.poste, l.touches && l.touches.total])));
+ 
+   /* ---------- H. meme scenario, sonde integree et Tampermonkey ---------- */
+   await P.ev(SONDE_TM + '\n;1');
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'montantRecuFrappe|produitVideIntact|extraModeManualAmount|montantRecu' src/main/webapp/general/app/controller/VenteCtr.js" in D:\projet\p3\gels-vente-1212
+ succeeded in 65ms:
+419:            ref: 'montantRecu',
+420:            selector: 'doventemanager #contenu #montantRecu'
+784:                    'doventemanager #contenu #montantRecu': {
+785:                        change: this.montantRecuFrappe,
+786:                        blur: this.montantRecuSansAttente,
+789:                        focus: this.montantRecuFocus
+2032:    produitVideIntact: function (produitCmp) {
+2339:            me.montantRecuSansAttente(); // fin d'une rafale (douchette) : le dernier montant est calcule avant la cloture
+2368:            me.montantRecuChangeListener(field, field.getValue());
+2433:                if (!record && me.produitVideIntact(produitCmp)) {
+3538:                    montantRecu = me.getMontantRecu().getValue();
+3553:            montantRecu = (parseInt(montantRecu, 10) || 0) + montantExtra;
+3554:            if (typeRegleId === '1' && parseInt(montantRecu) < parseInt(netTopay)) {
+3620:                montantRecu = netTopay;
+3623:            let montantRemis = (montantRecu > netTopay) ? montantRecu - netTopay : 0;
+3625:            let montantPaye = montantRecu - montantRemis;
+3634:                "montantRecu": montantRecu,
+4162:    montantRecuFrappe: function (field) {
+4167:        const maintenant = Date.now(), precedente = me._montantRecuFrappeA || 0;
+4168:        me._montantRecuFrappeA = maintenant;
+4169:        if (me._montantRecuMinuteur) {
+4170:            clearTimeout(me._montantRecuMinuteur);
+4171:            me._montantRecuMinuteur = null;
+4177:            me._montantRecuEnAttente = field;
+4178:            me._montantRecuMinuteur = setTimeout(function () {
+4179:                me.montantRecuSansAttente();
+4183:        me._montantRecuEnAttente = null;
+4184:        me.montantRecuTraiter(field);
+4186:    montantRecuSansAttente: function () {
+4187:        const me = this, field = me._montantRecuEnAttente;
+4188:        if (me._montantRecuMinuteur) {
+4189:            clearTimeout(me._montantRecuMinuteur);
+4190:            me._montantRecuMinuteur = null;
+4192:        me._montantRecuEnAttente = null;
+4194:            me.montantRecuTraiter(field);
+4197:    montantRecuTraiter: function (field) {
+4203:            extra ? extra.getValue() : '', me.extraModeManualAmount === true, me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
+4204:        if (cle === me._montantRecuCle && field === me._montantRecuChamp) {
+4207:        me._montantRecuCle = cle;
+4208:        me._montantRecuChamp = field;
+4209:        me.montantRecuChangeListener(field, field.getValue());
+4211:    montantRecuChangeListener: function (field, value, options) {
+4223:            return me.montantRecuChangeCore(field, value, options);
+4304:                        me.montantRecuChangeCore(field, value, options);
+4319:        return me.montantRecuChangeCore(field, value, options);
+4322:    montantRecuChangeCore: function (field, value, options) {
+4324:        const montantRecu = parseInt(field.getValue());
+4330:            if (montantRecu > netTopay) {
+4342:            const totalSaisie = montantRecu + montantExtraValue;
+4343:            me.montantRecuHandler(me, typeRegle, totalSaisie, data);
+4345:            me.montantRecuHandler(me, typeRegle, montantRecu, data);
+4361:    montantRecuHandler: function (me, typeRegle, montantRecu, data) {
+4366:        if (montantRecu > 0) {
+4375:            monnais = (montantRecu > netTopay) ? montantRecu - netTopay : 0;
+4377:        } else if (montantRecu === 0) {
+4502:        me.extraModeManualAmount = true;
+4505:        me.montantRecuHandler(me, '1', recu + montant, data);
+4999:                && !me.extraModeManualAmount
+5282:        me.extraModeManualAmount = true;
+5285:        me.montantRecuHandler(me, '1', recu + montant, data);
+6679:        me._montantRecuCle = null; // gels du 11/12 : la prochaine saisie du montant recu est toujours calculee
+9135:        me.montantRecuSansAttente(); // gels du 11/12 : montant d'une rafale encore en attente calcule avant tout controle
+9373:                    montantRecu = me.getMontantRecu().getValue();
+9385:            montantRecu = (parseInt(montantRecu, 10) || 0) + montantExtra;
+9388:            if (typeRegleId === '1' && parseInt(montantRecu) < parseInt(netTopay)) {
+9405:            let montantRemis = (montantRecu > netTopay) ? montantRecu - netTopay : 0;
+9406:            let totalRecap = data.montant, montantPaye = montantRecu - montantRemis;
+9416:                "montantRecu": montantRecu,
+10022:    montantRecuFocus: function () {
+10024:        me._montantRecuCle = null; // gels du 11/12 : entree dans le champ, la saisie suivante est toujours calculee
+10035:        if (!me.extraModeManualAmount && me.getExtraModeReglementId()
+10042:                me.extraModeManualAmount = true;
+10056:                    me.montantRecuFrappe(field);
+11693:            const montantRecu = me.getMontantRecu();
+11694:            montantRecu.setReadOnly(false);
+11695:            montantRecu.setValue(0);
+11742:        me.extraModeManualAmount = false;
+11762:            const montantRecu = me.getMontantRecu().getValue();
+11768:            if (me.extraModeManualAmount) {
+11771:                    const totalSaisie = (parseInt(montantRecu, 10) || 0) + extraConfirme;
+11772:                    me.montantRecuHandler(me, me.getVnotypeReglement().getValue(), totalSaisie, data);
+11775:                me.extraModeManualAmount = false;
+11779:            const montantExtraValue = netTopay - (parseInt(montantRecu, 10) || 0);
+11821:        me.extraModeManualAmount = true;
+11825:        me.montantRecuHandler(me, '1', totalSaisie, data);
+11845:                me.extraModeManualAmount = true;
+11885:            const montantRecu = me.getMontantRecu().getValue();
+11890:                // due — la monnaie est portée par montantRecu/montantRemis.
+11891:                // Cas exact (total = net) : partEspeces = montantRecu, comme avant.
+11892:                const partEspeces = Math.min(montantRecu, netToPay - montantExtra);
+11907:                            "montantVerse": montantRecu
+11914:                            "montant": montantRecu,
+11915:                            "montantAttentu": montantRecu
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'Get-Content docs/notices/codex-gels-vente-1212/RETOUR_CODEX.md -Encoding UTF8' in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'src/main/webapp/general/app/controller/VenteCtr.js'; "'$a=Get-Content $p; foreach($r in @('"'4162-4394','10022-10070','2328-2373','2423-2457')) {"'$l,$h=$r.Split('"'-'); for("'$i=[int]$l;$i -le [int]$h;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}}' in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$p='"'src/main/webapp/general/resources/js/sonde-gels.js'; "'$a=Get-Content $p; foreach($r in @('"'272-351','443-485','564-688','79-116')) {"'$l,$h=$r.Split('"'-'); for("'$i=[int]$l;$i -le [int]$h;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}}' in D:\projet\p3\gels-vente-1212
+ succeeded in 0ms:
+# Contre-v�rification des gels de l'�cran de vente
+
+Revue statique de `PRES-/gels-vente-1212`, commit `380e35340`, compar� � `a893fafff`. Aucun fichier modifi�, aucune connexion � une base et aucun lancement de Payara, de navigateur ou de test. Les num�ros de ligne se rapportent � la branche revue, sauf mention explicite de l'int�gration.
+
+Les constats les plus graves concernent le nettoyage des tests. Le test de la sonde peut effacer des lignes du journal qui lui sont �trang�res. Les cinq tests d'�cran appellent aussi un utilitaire pr�existant dont le p�rim�tre de suppression d�passe les ventes explicitement enregistr�es par le test.
+
+## 1. Double Entr�e sur la quantit�
+
+- **Confirm� � important � gel pr�existant, chemin corrig� par la branche.** � `a893fafff`, `VenteCtr.js:2366-2372` reconstruisait la vue d�s qu'aucun article n'�tait r�cup�rable. � pr�sent, apr�s un ajout qui a vid� le produit, `VenteCtr.js:2426-2439` rend la main avant `recoverVenteView` si le combo et son store passent `produitVideIntact`. Le focus est demand� 100 ms plus tard et peut �tre annul� si le net vient d'�tre demand� (`2299-2306`). La dur�e du gel rapport�e en officine reste une mesure externe � cette revue.
+- **�cart� � important � r�gression du secours pour un combo absent ou un store d�truit.** Un combo introuvable d�clenche directement `recoverVenteView` (`2415-2421`). Un combo signal� d�truit ou un store absent ou signal� d�truit �choue au nouveau pr�dicat (`2032-2041`) et conserve la reconstruction si aucun article n'est r�cup�r� (`2434-2439`). `AbstractStore.js:950-965` confirme que la destruction du store renseigne `isDestroyed`.
+- **Confirm� � important � secours supprim� par la branche dans le cas d'une liste d�roulante seule d�truite.** Si le combo est vide, que son store reste valide et que `combo.picker` r�f�rence encore une liste d�truite, le pr�dicat ne v�rifie que le combo et son store (`2032-2041`). Sans article, la nouvelle sortie �vite la reconstruction (`2426-2439`). ExtJS r�utilise le `picker` m�moris� dans `Picker.js:278-281`, y compris lors de l'ouverture (`159-166`). Le sc�nario suppose que la liste est d�truite ind�pendamment du combo. **Suspect� � important � introduit** pour une vue remplac�e qui laisserait le vieux combo vivant mais d�tach�. Le pr�dicat ne v�rifie ni l'appartenance � la vue active ni le rattachement au DOM, et le getter ExtJS peut rendre sa r�f�rence en cache (`Controller.js:612-639`). Aucun chemin normal produisant cet �tat n'a �t� �tabli.
+- **Confirm� � mineur � �criture pr�existante dans le chemin modifi�.** L'Entr�e dite ignor�e pose tout de m�me `toRecalculate = true` avant de conna�tre l'�tat du produit (`2410-2415`). Si le vendeur ouvre ensuite le montant re�u, le focus peut redemander le net (`10065-10068`).
+
+## 2. Mise en page de la vente assurance
+
+- **�cart� � important � d�s�quilibre si un `xxxCore` l�ve une exception.** `enUneMiseEnPage` d�cr�mente `_miseEnPageGroupee` et appelle `Ext.resumeLayouts(true)` dans son `finally` (`VenteCtr.js:1199-1218`). `resetAll` lib�re �galement sa propre suspension dans un `finally` (`6646-6655`). ExtJS ne vide les mises en page en attente qu'au passage du compteur global � z�ro (`AbstractComponent.js:124-131`). Dans le sens `resetAll  hideAssureContainer`, `_remiseAZeroEnCours` laisse l'ajustement de la grille � `resetAll` (`VenteCtr.js:1182-1187, 6656-6664, 6713`).
+- **�cart� � important � d�pendance directe � une g�om�trie � jour dans les corps examin�s.** Les `isVisible()` de `hideAssureContainerCore` et `showAssureContainerCore` (`1142-1153, 1306-1319`) lisent les indicateurs du composant, comme le montre `AbstractComponent.js:2700-2710`. Les focus du changement de type sont diff�r�s de 50 ou 100 ms (`VenteCtr.js:1423-1430`). La relecture ouvre son propre groupe dans le rappel Ajax (`6199-6211`). Aucun rappel asynchrone d�pendant d'un rendu interm�diaire n'a �t� identifi�.
+- **Confirm� � mineur � limite de l'optimisation introduite.** Un retour au comptant peut produire une deuxi�me mise en page. Apr�s la reprise du groupe, `fitGridToPanel` mesure la grille et appelle `grid.updateLayout()` si la hauteur cible diff�re (`1205-1215, 1243-1249`). **Suspect� � mineur � limite pr�existante dans `resetAll`, reprise par la branche.** Si une suspension externe persiste encore apr�s le `Ext.defer(..., 1)`, la mesure se fait quand m�me, sans rev�rifier la suspension ni le mode de remplissage (`1211-1215, 1231-1249, 6659-6663`).
+
+## 3. Animations et signaux m�tier
+
+- **�cart� � important � disparition des cinq signaux demand�s au repos.** Les r�gles conservent le fond et le halo du champ actif (`vente-theme.css:386-398`), la bordure et le halo du bouton pr�t (`818-833`), le point vert du type actif (`2549-2556`), la cloche jaune (`730-740` dans `header.css`) et la couleur ou la pastille des avoirs (`header.css:631-675, 688-705, 928-931`). Les variantes de mouvement r�duit neutralisent les animations concern�es.
+- **Confirm� � important � animations de peinture pr�existantes, raccourcies par la branche.** `vp-focus-beat` et `vp-bouton-beat` animent toujours `box-shadow` pendant leurs trois r�p�titions. `avoirPulse` anime toujours `background-color`. Le pointage des bons r�utilise le m�me battement du champ actif. Des animations infinies pr�existantes subsistent aussi dans d'autres �tats, dont l'alerte plafond. Le passage � trois r�p�titions limite le co�t au repos, mais la promesse � transform et opacit� seulement � reste incompl�te. (`vente-theme.css:363-393, 803-822, 898`, `header.css:680-685`, `PointageBons.js:64-65`)
+- **�cart� � mineur � multiplication du minuteur au rechargement de l'en-t�te.** `Header.js:534-538` ne cr�e l'intervalle que si sa r�f�rence globale est absente. Le rappel cherche les �l�ments courants et s'arr�te si la page est cach�e (`550-565`). **Confirm� � mineur � introduit.** Le passage de z�ro � une notification appelle directement `prestigeHeaderRejouerClasse`, hors de ce contr�le de visibilit�. Si le rafra�chissement des notifications arrive pendant que l'onglet est cach�, il peut r�armer le battement (`Header.js:550-557, 1019-1025`).
+
+## 4. Montant re�u
+
+- **�cart� � important � perte syst�matique de frappes, cl�ture sur la valeur de la premi�re frappe ou h�ritage de la cl� entre deux ventes ordinaires.** Le minuteur garde le champ et relit sa valeur courante (`VenteCtr.js:4156-4200`). Entr�e et la cl�ture appellent la vidange (`2330-2336, 9124-9137`). La cl�ture relit le champ et refait ses contr�les (`9135-9158, 9238-9258`). Le paiement assurance relit �galement les montants pour calculer la monnaie envoy�e (`9360-9379, 9396-9409`). La cl� inclut l'identifiant de vente et l'identit� du champ est compar�e � part. La remise � z�ro et le focus effacent la cl� (`4193-4200, 6670, 10015`).
+- **Confirm� � important � introduit pour une correction rapide d'une valeur bloqu�e.** Apr�s avoir annul� une alerte, effacer le champ puis recoller la m�me valeur en moins de 60 ms peut laisser le champ bloqu�. Si l'effacement tombe dans la fen�tre de regroupement, le collage remplace l'ex�cution en attente. Le traitement ne voit jamais le champ vide qui aurait remis `_blockedSecurityValue` et `_confirmedMaxDigitsValue` � z�ro. � la vidange, la valeur finale �gale encore la valeur bloqu�e et le traitement, puis la cl�ture, s'arr�tent (`4161-4185, 4205-4214, 4229-4234, 9139-9142`). Dans l'int�gration, l'�couteur DOM appelait directement le traitement � chaque `input` (`a893fafff`, `montantRecuFocus`, `fireCheck`).
+- **Suspect� � important � introduit pour les r�glements fractionn�s.** La vidange traite un champ une seule fois. Si le contr�le de la part mobile plafonne le re�u par `setValue(netSplit)`, il revient avant le calcul du compl�ment. Le `change` d�clench� par cette �criture peut recr�er un traitement diff�r�, alors que `doCloture` poursuit ses contr�les. Il faut v�rifier sur une vente mixte si l'ancienne part compl�mentaire peut encore intervenir dans la cl�ture imm�diate. La cl� omet aussi `extraModeManualAmount`, alors que cet �tat d�cide si le compl�ment est conserv� ou recalcul� (`4177-4200, 4220-4225, 4326-4336, 9183-9192, 11744-11783`).
+- **�cart� � important � contournement des trois contr�les par la seule �galit� de la cl�.** Les trois �tats de confirmation entrent dans la cl� et la cl�ture refait leurs contr�les hors du cache (`4193-4196, 9139-9173, 9247-9274`). **Confirm� � important � pr�existant.** `_changeConfirmedForValue` est compar� au seul montant brut et survit � la remise � z�ro. Une seconde vente avec le m�me montant re�u peut donc r�utiliser la confirmation de monnaie �lev�e obtenue sur la premi�re. Le nettoyage de `_montantRecuCle` ajout� par la branche ne change pas la dur�e de vie de cette confirmation (`4254-4271, 6668-6697, 9258-9274`).
+
+## 5. Sonde int�gr�e
+
+- **Confirm� � important � vrai gel masqu� par la branche.** � la r�apparition, `visibilitychange` met `cacheeDepuis` � l'heure du retour au premier plan. `touchePeriodeCachee` accepte ensuite une marge de 100 ms *avant* le d�but mesur�. Si le minuteur bat 50 ms apr�s le retour et qu'une t�che visible bloque aussit�t 1,5 s, le battement suivant range l'�cart parmi `ecartsCaches`. La m�me marge s'applique � une touche ou au d�but d'une op�ration (`sonde-gels.js:69-76, 288-292, 318-327, 457-469`). **Confirm� � mineur � faux positif pr�existant.** Une suspension du processus ou de la machine sans changement de visibilit� reste indiscernable d'une t�che JavaScript longue pour ce minuteur. Le point de d�part des 30 secondes est l'installation apr�s la r�ponse r�seau, et `moment` d�pend de la fin de l'�cart. Un gel d�marr� � 29,5 s et termin� � 31 s est donc class� en `travail` (`40-47, 65, 459-470`).
+- **Confirm� � mineur � comportement introduit.** Le minuteur p�riodique n'envoie pas lorsque `document.hidden` vaut vrai. Le passage � `hidden` d�clenche son propre envoi si le r�sum� contient des touches, des gels ou des op�rations. La purge � 14 jours s'ex�cute � l'installation. L'ancien relev� commun encore valide est inclus dans l'export sous `ancien` (`125-162, 534-550, 568-573, 620-631`).
+- **Confirm� � important � donn�e libre ajout�e au journal de la sonde.** Une personne qui saisit un nom de patient dans **Ce poste** fait transporter ce nom par `X-Poste`. `ContexteRequete` conserve notamment les lettres, les espaces et les chiffres, puis `SondeGelsRessource` transmet cette valeur au journal comme `poste`. Le filtrage de caract�res pr�serve un nom ordinaire. La provenance depuis un libell� saisi est intentionnelle, et son �criture dans **ce journal** est nouvelle (`sonde-gels.js:55-59, 578-599`, `ContexteRequete.java:100-132`, `SondeGelsRessource.java:92-104`, `SondeGelsJournal.java:183-185`). **�cart� � important � transmission automatique des caract�res des champs m�tier par les nouveaux champs.** Le r�sum� ne contient pas `touche`. `parFonction` et `ouLeTemps` sont construits � partir des noms des contr�leurs, m�thodes et �v�nements. `onglet` est normalement g�n�r� dans le navigateur ou repris de la session. **Confirm� � important � limite du filtrage serveur introduite.** Les expressions r�guli�res v�rifient la forme de ces trois champs et ne prouvent pas leur provenance. Un identifiant textuel conforme, fourni via un �tat de session alt�r� ou un corps de requ�te forg�, peut �tre journalis� (`sonde-gels.js:78-84, 318-346, 382-416, 429-455, 563-566`, `SondeGelsJournal.java:45-53, 139-152, 185-188, 260-274`).
+- **Confirm� � important � confidentialit� locale pr�existante, export �largi par la branche.** Un nom tap� dans un champ ordinaire est reconstructible � partir des touches consign�es dans le relev� local. Le t�l�chargement agr�ge d�sormais les relev�s des autres onglets du m�me stockage, en plus de celui de l'onglet courant. Le masquage des caract�res unitaires vise les champs dont le type DOM est `password` (`318-342, 519-550`).
+- **�cart� � important � retrait d'�couteur cass�, `false` perdu ou options `single`, `buffer`, `delay` cass�es par l'enrobage.** Le wrapper renvoie `f.apply(this, arguments)` et ne change que `l.fireFn` (`365-379, 402-416`). ExtJS retire par `listener.fn` et le scope, tient compte de `false` au retour de `fireFn`, et installe ses propres wrappers d'options avant celui de la sonde (`Event.js:127-156, 160-193, 275, 292-321`). **Confirm� � mineur � limite de mesure introduite.** Pour `buffer` et `delay`, la sonde mesure la programmation du rappel, puis rend la main avant l'ex�cution du corps diff�r�. **Suspect� � important � surco�t � mesurer.** Chaque appel instrument� co�te deux lectures d'horloge et une entr�e/sortie de pile. S'y ajoute le parcours des bus toutes les cinq secondes (`365-375, 385-428`). Apr�s une r�ponse `actif:false`, ces chemins restent en place et seul l'enregistrement des dur�es est neutralis� (`601-609`).
+- **�cart� � important � double envoi `fetch` et `sendBeacon` du m�me r�sum� par le flux normal.** Les branches de transport retournent chacune apr�s leur appel. `visibilitychange` et `pagehide` appellent la m�me fonction, qui vide les compteurs avant envoi. Ils peuvent �mettre deux r�sum�s si de nouvelles mesures sont arriv�es entre les deux, sans rejouer le premier (`574-593, 624-631`). **Confirm� � important � perte sur rejet de `fetch` introduite, perte sur refus de Beacon pr�existante.** Si le quota des requ�tes `keepalive` en vol est atteint au moment o� l'onglet se cache, `fetch` peut rejeter m�me sous 60 000 caract�res. Le rejet est aval� apr�s vidage du r�sum� et ne d�clenche aucun Beacon. Le retour bool�en de `sendBeacon` reste ignor�, comme dans l'int�gration. La voie Beacon n'envoie pas le nom d�clar� du poste (`574-599`, `a893fafff:sonde-gels.js:367-369`).
+- **Confirm� � important � course entre onglets introduite.** Si deux instances d�marrent avec le m�me identifiant et ont chacune ouvert leur canal avant de traiter les messages de l'autre, chacune peut r�pondre � d�j� pris � � l'autre. Chacune accepte alors la r�ponse qui lui est adress�e, tire un identifiant neuf et remet son relev� en m�moire � vide. Un onglet d�j� install� avant le d�marrage paisible d'une copie garde normalement son identifiant. Sans `BroadcastChannel`, deux copies peuvent continuer � �crire sur la m�me cl� locale (`81-89, 161-162, 519-527, 633-657`).
+
+## 6. Tests de `src/test/e2e/gels-vente/`
+
+| Test | Verdict et preuve |
+|---|---|
+| `test-double-entree-quantite-1212.js` | **Confirm� � important � gestes r�els.** S�lection du produit au clavier, Entr�e, puis contr�le que la seconde Entr�e a bien atteint le champ quantit� avec le produit vide (`74-91`, `commun-gels.js:139-163`). Le cas du combo d�truit injecte la panne, puis utilise un clic et Entr�e (`122-142`). **Confirm� � mineur � cas de pr�servation.** La reconstruction du combo d�truit et l'ajout suivant pouvaient d�j� r�ussir sur l'int�gration. Les cas A et C discriminent l'ancien chemin. La destruction de la liste seule manque. |
+| `test-assurance-mises-en-page-1212.js` | **Confirm� � important � gestes r�els.** Les segments, le choix client, le bon, la mise en attente et la reprise sont pilot�s au clavier ou � la souris (`98-154`, `ligne-comptant/commun.js:83-110`). **Confirm� � important � angle mort introduit dans le test.** Le plafond par m�thode parcourt seulement les m�thodes observ�es et compare des totaux. Une m�thode absente ou un appel � deux mises en page compens� par un appel � z�ro peut passer (`63-68`). L'assertion de reprise exige bien `loadClientAssurance` (`157-158`). |
+| `test-delais-gels-vente-1212.js` | **Confirm� � important � gestes r�els.** Entr�e sur la quantit�, saisie du montant, choix du type, du client et reprise (`86-115, 125-142, 151-178`). **Confirm� � important � mesure trop permissive introduite dans le test.** Le diff�rentiel de blocage ne prouve pas que la seconde Entr�e arrive � la quantit� avec un produit d�j� vide (`97-108`). Le temps du traitement est aussi une borne sup�rieure seule (`139-140`). Avec l'ancien code, le bus avait captur� `montantRecuChangeListener` avant que l'instrumentation remplace la propri�t� du contr�leur. Les appels du bus peuvent donc manquer � la mesure (`a893fafff:VenteCtr.js:785`, `commun-gels.js:105-116`). |
+| `test-montant-recu-rafale-1212.js` | **Confirm� � important � gestes r�els.** Clic, effacement, frappe � cadence contr�l�e et Entr�e, avec rapprochement du r�glement (`44-46, 75-94, 102-128`). **Confirm� � important � contr�le partiel introduit dans le test.** Le plafond de calcul accepte un compteur absent comme z�ro (`31-34, 82, 94`) et partage le biais du bus sur la baseline. La cl�ture normale est couverte. Le changement rapide apr�s annulation d'une alerte, le paiement fractionn� et le clic imm�diat sur le bouton restent hors de ce sc�nario. |
+| `test-animations-repos-1212.js` | **Confirm� � mineur � couverture partiellement synth�tique.** Le test met le focus par clic et observe le repos. Il appelle directement `prestigeHeaderRejouer` pour la cloche et le mouvement r�duit (`61, 95-109, 134-140`). Il ne v�rifie donc pas le d�clenchement par le minuteur, sa non-duplication apr�s reconstruction, ni le maintien du signal des avoirs et du bouton pr�t. |
+| `test-sonde-integree-1212.js` | **Confirm� � important � test mixte.** Le clavier, le changement d'onglet, le t�l�chargement et la fermeture sont exerc�s. Les gels sont provoqu�s par des boucles, le doublon par pr�chargement de `sessionStorage`, et plusieurs envois par `PrestigeSondeGels.envoyer()` (`228-234, 267-283, 291-323, 329-345`). Le test de retrait compte les marqueurs d'enrobage sans retirer d'�couteur (`249-256`). Le contr�le de fermeture accepte `lF.length >= 1`, donc un double envoi passerait. Le test de doublon couvre un onglet d'origine d�j� install�, sans mettre deux d�marrages en concurrence (`291-303, 320-323`). |
+
+### Nettoyage des tests
+
+- **Confirm� � bloquant � introduit dans le test sonde.** `retirerLignes` supprime toutes les lignes post�rieures au rep�re qui portent le login d'essai, quels que soient le poste et l'onglet. Une autre session sous ce compte perd donc ses lignes. En outre, le test r��crit le journal complet. Un ajout serveur entre la lecture et la r��criture peut dispara�tre, m�me s'il porte un autre login. Le verrou Java prot�ge ses propres �critures, pas la r��criture Node. Le rep�re d�marre � z�ro et le nettoyage est appel� m�me apr�s un �chec pr�coce, ce qui �largit encore la suppression possible (`test-sonde-integree-1212.js:55-65, 155-162, 173-179, 366`, `SondeGelsJournal.java:319-335`).
+- **Confirm� � bloquant � utilitaire pr�existant, risque repris par les cinq nouveaux tests d'�cran.** `A.nettoyer()` n'est pas born� aux identifiants pass�s � `noterVente`. Il s�lectionne aussi les ventes du compte d'essai depuis `DEBUT` et leurs ventes li�es. Certaines suppressions de mouvements de caisse, notifications et �v�nements utilisent directement le couple compte/date. Une session ind�pendante sous le m�me compte dans la fen�tre du test peut perdre ses donn�es (`audits/commun.js:56-57, 118-133, 200-211`, `gels-vente/commun-gels.js:11-12, 61-62`).
+
+ succeeded in 0ms:
+4162:     montantRecuFrappe: function (field) {
+4163:         const me = this;
+4164:         if (!field || field.isDestroyed || field.destroyed) {
+4165:             return;
+4166:         }
+4167:         const maintenant = Date.now(), precedente = me._montantRecuFrappeA || 0;
+4168:         me._montantRecuFrappeA = maintenant;
+4169:         if (me._montantRecuMinuteur) {
+4170:             clearTimeout(me._montantRecuMinuteur);
+4171:             me._montantRecuMinuteur = null;
+4172:         }
+4173:         /* champ vide : toujours traite tout de suite (il leve le blocage d'une alerte annulee ; retour de Codex du
+4174:            12/12 : un effacement suivi d'un collage dans la foulee ne doit pas sauter cette etape) */
+4175:         const vide = String(field.getRawValue() || '').replace(/\D/g, '') === '';
+4176:         if (!vide && maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
+4177:             me._montantRecuEnAttente = field;
+4178:             me._montantRecuMinuteur = setTimeout(function () {
+4179:                 me.montantRecuSansAttente();
+4180:             }, me.DELAI_RAFALE_MONTANT);
+4181:             return;
+4182:         }
+4183:         me._montantRecuEnAttente = null;
+4184:         me.montantRecuTraiter(field);
+4185:     },
+4186:     montantRecuSansAttente: function () {
+4187:         const me = this, field = me._montantRecuEnAttente;
+4188:         if (me._montantRecuMinuteur) {
+4189:             clearTimeout(me._montantRecuMinuteur);
+4190:             me._montantRecuMinuteur = null;
+4191:         }
+4192:         me._montantRecuEnAttente = null;
+4193:         if (field && !field.isDestroyed && !field.destroyed) {
+4194:             me.montantRecuTraiter(field);
+4195:         }
+4196:     },
+4197:     montantRecuTraiter: function (field) {
+4198:         const me = this;
+4199:         const data = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+4200:         const extra = me.getMontantExtra ? me.getMontantExtra() : null;
+4201:         const typeRegle = me.getVnotypeReglement && me.getVnotypeReglement() ? me.getVnotypeReglement().getValue() : null;
+4202:         const cle = [me.current ? me.current.lgPREENREGISTREMENTID : '', String(field.getRawValue()), data ? data.montantNet : 'aucun', typeRegle, me.getExtraModeReglementId ? me.getExtraModeReglementId() : '',
+4203:             extra ? extra.getValue() : '', me.extraModeManualAmount === true, me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
+4204:         if (cle === me._montantRecuCle && field === me._montantRecuChamp) {
+4205:             return; // meme saisie, meme net, memes confirmations : rien a refaire
+4206:         }
+4207:         me._montantRecuCle = cle;
+4208:         me._montantRecuChamp = field;
+4209:         me.montantRecuChangeListener(field, field.getValue());
+4210:     },
+4211:     montantRecuChangeListener: function (field, value, options) {
+4212:         const me = this;
+4213: 
+4214:         // Normalise la saisie (ne garde que les chiffres)
+4215:         const raw = String(field.getValue() || '').replace(/\D/g, '');
+4216:         const digits = raw.length;
+4217: 
+4218:         // Vide => laisse la logique existante gǸrer (dǸsactivation etc.)
+4219:         if (digits === 0) {
+4220:             field.clearInvalid();
+4221:             field._confirmedMaxDigitsValue = null;
+4222:             field._blockedSecurityValue = null;
+4223:             return me.montantRecuChangeCore(field, value, options);
+4224:         }
+4225: 
+4226:         // Fractionnement mobile : plafond ABSOLU au net �� payer, appliquǸ avant
+4227:         // toute autre voie (anti-scan, confirmations...) �?" pas de monnaie sur
+4228:         // mobile, seul un retour en esp��ces permet de dǸpasser
+4229:         if (me.getExtraModeReglementId() && me.isMobileMode(me.getVnotypeReglement().getValue())) {
+4230:             const dataSplit = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+4231:             const netSplit = dataSplit && dataSplit.montantNet != null ? parseInt(dataSplit.montantNet, 10) : 0;
+4232:             if (netSplit > 0 && (parseInt(raw, 10) || 0) > netSplit) {
+4233:                 field.setValue(netSplit); // re-dǸclenche le change avec la valeur plafonnǸe
+4234:                 return;
+4235:             }
+4236:         }
+4237: 
+4238:         // Si l'utilisateur a cliquǸ "Annuler" sur une alerte de sǸcuritǸ,
+4239:         // on ne relance aucune popup tant que la valeur n'a pas changǸ.
+4240:         if (field._blockedSecurityValue && String(field._blockedSecurityValue) === raw) {
+4241:             return;
+4242:         } else if (field._blockedSecurityValue && String(field._blockedSecurityValue) !== raw) {
+4243:             field._blockedSecurityValue = null;
+4244:         }
+4245: 
+4246:         // Blocage net si > max digits (probable scan code-barres)
+4247:         if (digits > me.antiBarcodeMaxDigits) {
+4248:             field.markInvalid('QuantitǸ trop grande ! (Code barre scannǸ ?)');
+4249:             if (me.getVnobtnCloture) {
+4250:                 me.getVnobtnCloture().disable();
+4251:             }
+4252:             return;
+4253:         }
+4254: 
+4255:         // 5 digits atteint => demander confirmation (uniquement si la saisie dǸpasse le montant de la vente)
+4256:         const data = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+4257:         const netTopay = data && data.montantNet != null ? parseInt(data.montantNet, 10) : 0;
+4258:         const numericValue = parseInt(raw, 10) || 0;
+4259:         const exceedsSaleAmount = netTopay > 0 && numericValue > netTopay;
+4260: 
+4261:         // �o. Protection "monnaie �� rendre" : si la monnaie dǸpasse le seuil -> quasi certain scan/erreur
+4262:         const monnaieARendre = (netTopay > 0 && numericValue > netTopay) ? (numericValue - netTopay) : 0;
+4263:         if (field && monnaieARendre > me.maxChangeAllowed && me._changeConfirmedForValue !== raw) {
+4264:             Ext.Msg.show({
+4265:                 title: 'Alerte',
+4266:                 msg: '�s���? Monnaie �� rendre anormalement ǸlevǸe : ' + monnaieARendre + ' (seuil ' + me.maxChangeAllowed + ').\n' +
+4267:                         'Montant re��u : ' + raw + ' / Montant vente : ' + netTopay + '.\n' +
+4268:                         'Probable scan ou erreur de saisie. Confirmez-vous ?',
+4269:                 buttons: Ext.Msg.YESNO,
+4270:                 icon: Ext.Msg.ERROR,
+4271:                 defaultFocus: 'no',
+4272:                 buttonText: {yes: 'Confirmer quand mǦme', no: 'Annuler'},
+4273:                 fn: function (btn) {
+4274:                     if (btn === 'yes') {
+4275:                         me._changeConfirmedForValue = raw;
+4276:                         // Ne pas relancer automatiquement ici (Ǹvite boucle de confirmations)
+4277:                         me.focusSelectMontantRecu();
+4278:                     } else {
+4279:                         me._changeConfirmedForValue = null;
+4280:                         me.blockMontantRecuUntilChange(raw, 'Saisie annulǸe. Corrigez le montant re��u.');
+4281:                     }
+4282:                 }
+4283:             });
+4284:             me.focusMsgBoxCancelButton(); // focus par dǸfaut sur Annuler
+4285:             return;
+4286:         }
+4287: 
+4288:         if (me.confirmAtMaxDigits
+4289:                 && digits === me.antiBarcodeMaxDigits
+4290:                 && exceedsSaleAmount
+4291:                 && field._confirmedMaxDigitsValue !== raw) {
+4292:             Ext.Msg.show({
+4293:                 title: 'Confirmation',
+4294:                 msg: '�s���? Montant �� 5 chiffres dǸtectǸ (' + raw + ') et supǸrieur au montant de la vente (' + netTopay + '). Confirmez-vous ?',
+4295:                 buttons: Ext.Msg.YESNO,
+4296:                 icon: Ext.Msg.WARNING,
+4297:                 defaultFocus: 'no',
+4298:                 buttonText: {yes: 'Confirmer quand mǦme', no: 'Annuler'},
+4299:                 fn: function (btn) {
+4300:                     if (btn === 'yes') {
+4301:                         field._confirmedMaxDigitsValue = raw;
+4302:                         field.clearInvalid();
+4303:                         // relance la logique existante apr��s confirmation
+4304:                         me.montantRecuChangeCore(field, value, options);
+4305:                         me.focusSelectMontantRecu();
+4306:                     } else {
+4307:                         // Pas confirmǸ => on laisse la valeur pour correction, et on reposera la question si nǸcessaire
+4308:                         field._confirmedMaxDigitsValue = null;
+4309:                         me.blockMontantRecuUntilChange(raw, 'Saisie annulǸe. Corrigez le montant re��u.');
+4310:                     }
+4311:                 }
+4312:             });
+4313:             me.focusMsgBoxCancelButton(); // focus par dǸfaut sur Annuler
+4314:             return;
+4315:         }
+4316: 
+4317:         // OK => continue
+4318:         field.clearInvalid();
+4319:         return me.montantRecuChangeCore(field, value, options);
+4320:     },
+4321: 
+4322:     montantRecuChangeCore: function (field, value, options) {
+4323:         const me = this, typeRegle = me.getVnotypeReglement().getValue();
+4324:         const montantRecu = parseInt(field.getValue());
+4325:         const data = me.getNetAmountToPay();
+4326:         // Fractionnement mobile : pas de monnaie possible, la saisie est
+4327:         // plafonnǸe au net �� payer (on rǸpartit entre 2 modes, sans dǸpasser)
+4328:         if (me.getExtraModeReglementId() && me.isMobileMode(typeRegle) && data) {
+4329:             const netTopay = parseInt(data.montantNet);
+4330:             if (montantRecu > netTopay) {
+4331:                 field.setValue(netTopay); // re-dǸclenche le change avec la valeur plafonnǸe
+4332:                 return;
+4333:             }
+4334:         }
+4335:         if (me.getExtraModeReglementId()) {
+4336:             me.handleExtraAmountInputValue();
+4337:             const montantExtra = me.getMontantExtra();
+4338:             let montantExtraValue = 0;
+4339:             if (montantExtra) {
+4340:                 montantExtraValue = parseInt(montantExtra.getValue());
+4341:             }
+4342:             const totalSaisie = montantRecu + montantExtraValue;
+4343:             me.montantRecuHandler(me, typeRegle, totalSaisie, data);
+4344:         } else {
+4345:             me.montantRecuHandler(me, typeRegle, montantRecu, data);
+4346:         }
+4347: 
+4348:     },
+4349:     /* gels du 11/12 : valeur et etat du bouton changes seulement s'ils different (chaque changement relance une mise en page) */
+4350:     poserSiChange: function (champ, valeur) {
+4351:         if (champ && String(champ.getValue()) !== String(valeur)) {
+4352:             champ.setValue(valeur);
+4353:         }
+4354:     },
+4355:     activerCloture: function (actif) {
+4356:         const b = this.getVnobtnCloture();
+4357:         if (b && b.isDisabled() === actif) {
+4358:             b.setDisabled(!actif);
+4359:         }
+4360:     },
+4361:     montantRecuHandler: function (me, typeRegle, montantRecu, data) {
+4362: 
+4363:         let vnomontantRemise = me.getMonnaie();
+4364: 
+4365:         let monnais = 0;
+4366:         if (montantRecu > 0) {
+4367:             if (!data) {
+4368:                 // Aucun net a payer calcule (vente encore vide, ou recalcul en cours) : on ne peut
+4369:                 // ni rendre la monnaie ni autoriser la cloture. Sans cette garde, chaque frappe
+4370:                 // dans MONTANT RECU levait �� data is null �� (vu en officine dans le log support).
+4371:                 return;
+4372:             }
+4373:             let netTopay = data.montantNet;
+4374:             me.activerCloture(true);
+4375:             monnais = (montantRecu > netTopay) ? montantRecu - netTopay : 0;
+4376:             me.poserSiChange(vnomontantRemise, monnais);
+4377:         } else if (montantRecu === 0) {
+4378:             me.poserSiChange(vnomontantRemise, 0);
+4379:             me.activerCloture(typeRegle === '4');
+4380:         }
+4381:         me.majVoletTicketMonnaie(typeRegle, monnais);
+4382:     }
+4383:     ,
+4384:     /* ---------------------------------------------------------------- ticket monnaie (lot 3)
+4385:      * Lecture unique du parametre a l'ouverture de l'ecran : la vente ordinaire n'envoie aucune requete de plus. Le
+4386:      * serveur refait tous les controles (parametre, especes seules, plafonds, approbation). */
+4387:     checkParamTicketMonnaie: function () {
+4388:         const me = this;
+4389:         me.ticketMonnaieActif = false;
+4390:         Ext.Ajax.request({
+4391:             method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_CREATION_ACTIF',
+4392:             success: function (response) {
+4393:                 const r = Ext.JSON.decode(response.responseText, true) || {};
+4394:                 me.ticketMonnaieActif = r.success === true && String(r.data).trim() === '1';
+10022:     montantRecuFocus: function () {
+10023:         const me = this;
+10024:         me._montantRecuCle = null; // gels du 11/12 : entree dans le champ, la saisie suivante est toujours calculee
+10025: 
+10026:         // Confirmation implicite de la part mobile (flux esp��ces + mobile,
+10027:         // comptant) : entrer dans le montant re��u alors qu'une rǸpartition
+10028:         // esp��ces (> 0) + part mobile (> 0) est affichǸe vaut acceptation �?"
+10029:         // mǦme effet qu'EntrǸe dans le champ mobile (verrou + cadenas). Le
+10030:         // focus prǸc��de toujours la frappe : les esp��ces tendues (ex. 2 000 F)
+10031:         // ne recalculeront plus la part, seule la monnaie bouge. Si aucune
+10032:         // esp��ce n'a ǸtǸ dǸclarǸe (part proposǸe = tout le net), on ne
+10033:         // verrouille pas : le complǸment automatique et le retour en esp��ces
+10034:         // simple gardent leur comportement historique.
+10035:         if (!me.extraModeManualAmount && me.getExtraModeReglementId()
+10036:                 && me.getVnotypeReglement().getValue() === '1') {
+10037:             const montantExtraCmp = me.getMontantExtra();
+10038:             const partMobile = (montantExtraCmp && montantExtraCmp.isVisible() && !montantExtraCmp.readOnly)
+10039:                     ? (parseInt(montantExtraCmp.getValue(), 10) || 0) : 0;
+10040:             const especesDeclarees = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+10041:             if (partMobile > 0 && especesDeclarees > 0) {
+10042:                 me.extraModeManualAmount = true;
+10043:                 me.updateExtraModeLockIndicator(true);
+10044:             }
+10045:         }
+10046: 
+10047:         // �o. Anti-scan robuste : capte scan/paste/saisie rapide mǦme si "change" ne dǸclenche pas correctement
+10048:         const field = me.getMontantRecu ? me.getMontantRecu() : null;
+10049:         if (field && !field._antiScanBound) {
+10050:             field._antiScanBound = true;
+10051: 
+10052:             const fireCheck = function () {
+10053:                 try {
+10054:                     // on rǸutilise la logique de change existante (anti-codebarres + confirmations), par le meme
+10055:                     // regroupement des frappes que l'evenement change (gels du 11/12)
+10056:                     me.montantRecuFrappe(field);
+10057:                 } catch (e) {
+10058:                 }
+10059:             };
+10060: 
+10061:             // listeners Ext + DOM
+10062:             Ext.defer(function () {
+10063:                 try {
+10064:                     if (field.inputEl) {
+10065:                         field.inputEl.on('input', fireCheck);
+10066:                         field.inputEl.on('keyup', fireCheck);
+10067:                         field.inputEl.on('paste', fireCheck);
+10068:                     }
+10069:                 } catch (e) {
+10070:                 }
+2328:     annulerRechercheEnAttente: function (combo) {
+2329:         try {
+2330:             if (combo && combo.doQueryTask) {
+2331:                 combo.doQueryTask.cancel();
+2332:             }
+2333:         } catch (e) {
+2334:         }
+2335:     },
+2336:     onMontantRecuVnoKey: function (field, e, options) {
+2337:         let me = this;
+2338:         if (e.getKey() === e.ENTER) {
+2339:             me.montantRecuSansAttente(); // fin d'une rafale (douchette) : le dernier montant est calcule avant la cloture
+2340:             let montantVerse = parseInt(field.getValue());
+2341:             if (montantVerse >= 0) {
+2342:                 me.doCloture();
+2343: 
+2344:             } else {
+2345:                 Ext.MessageBox.show({
+2346:                     title: 'Message',
+2347:                     width: 550,
+2348:                     msg: 'Veuillez saisir le montant �� payer',
+2349:                     buttons: Ext.MessageBox.OK,
+2350:                     icon: Ext.MessageBox.WARNING,
+2351:                     fn: function (buttonId) {
+2352:                         if (buttonId === "ok") {
+2353:                             field.focus(true, 50);
+2354:                         }
+2355:                     }
+2356:                 });
+2357:             }
+2358: 
+2359:         }
+2360: 
+2361:     },
+2362:     /* Ticket monnaie : F7 dans MONTANT RECU ouvre le volet �� Monnaie manquante ��. Les touches de fonction ne passent
+2363:      * pas par specialkey (ExtJS 4) : elles sont lues au keydown. */
+2364:     onMontantRecuToucheFonction: function (field, e) {
+2365:         const me = this;
+2366:         if (e.getKey() === e.F7) {
+2367:             e.stopEvent();
+2368:             me.montantRecuChangeListener(field, field.getValue());
+2369:             me.ouvrirTicketMonnaie();
+2370:         }
+2371:     },
+2372:     onSpecialSpecialKey: function (field, e, options) {
+2373:         if (e.getKey() === e.ENTER) {
+2423:                     // Combo produit introuvable (zone de vente corrompue) :
+2424:                     // on reconstruit la zone en place plut��t que d'imposer
+2425:                     // un rechargement de la page.
+2426:                     me.recoverVenteView();
+2427:                     return;
+2428:                 }
+2429: 
+2430:                 // �o. RǸcup��re le produit dǸj�� sǸlectionnǸ SANS dǸpendre du store
+2431:                 // (Ǹvite "ds is null" dans findRecord).
+2432:                 let record = me.getSelectedProduitRecord(produitCmp);
+2433:                 if (!record && me.produitVideIntact(produitCmp)) {
+2434:                     /* Gels du 11/12 (moaye, 53 fois par jour) : seconde Entree sur la quantite, le premier ajout a deja
+2435:                      * vide le champ produit. Rien a ajouter : l'Entree est ignoree et le curseur revient dans
+2436:                      * �� Produit ��, sans reconstruire l'ecran (1,1 a 1,5 s de gel). */
+2437:                     me.focusProduitApresAjout(produitCmp);
+2438:                     return;
+2439:                 }
+2440:                 if (!record) {
+2441:                     // Aucun record rǸcupǸrable (store ET sǸlection perdus) :
+2442:                     // dernier recours, on reconstruit la zone de vente en place
+2443:                     // pour rǸtablir le fonctionnement SANS recharger la page.
+2444:                     me.recoverVenteView();
+2445:                     return;
+2446:                 }
+2447: 
+2448:                 // �o. Type de vente : sǸcurisǸ SANS dǸfaut devinǸ. C'est un chemin
+2449:                 // d'enregistrement : si le combo est perdu, on reconstruit plut��t
+2450:                 // que de risquer d'enregistrer la vente avec le mauvais type.
+2451:                 const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
+2452:                 if (!typeVenteCmp) {
+2453:                     me.recoverVenteView();
+2454:                     return;
+2455:                 }
+2456:                 const typeVente = typeVenteCmp.getValue();
+2457:                 const vente = me.getCurrent();
+
+ succeeded in 0ms:
+272: 
+273:         function finAppel(x) {
+274:             var s = x.__sondeGelsCourant, finServeur = performance.now();
+275:             if (!s || s.fini) {
+276:                 return;
+277:             }
+278:             s.fini = true;
+279:             delete enCours[s.id];
+280:             garder(appels, {fin: finServeur, ms: Math.round(finServeur - s.debut), m: s.m, u: s.u, statut: x.status}, 40);
+281:             /* operations de la vente seulement sur l'ecran de vente (le devis emprunte les memes routes) */
+282:             if (s.action && actif && s.ecranOp === 'doventemanager') {
+283:                 requestAnimationFrame(function () {
+284:                     setTimeout(function () {
+285:                         noterOperation(s.action, s.geste, s.debut, finServeur, performance.now(), x.status, s.ecranOp);
+286:                     }, 0);
+287:                 });
+288:             }
+289:         }
+290:         function noterOperation(a, geste, envoi, finServeur, fin, statut, ecran) {
+291:             var total = Math.round(fin - geste), serveur = Math.round(finServeur - envoi);
+292:             if (!(total >= 0 && total < 600000) || touchePeriodeCachee(geste)) {
+293:                 return;
+294:             }
+295:             var o = operations[a.nom] = operations[a.nom] || {n: 0, lentes: 0, totalMs: 0, pireMs: 0};
+296:             o.n++;
+297:             o.totalMs += total;
+298:             o.pireMs = Math.max(o.pireMs, total);
+299:             cumul.operations++;
+300:             if (total >= a.seuil) {
+301:                 o.lentes++;
+302:                 cumul.operationsLentes++;
+303:                 garder(operationsLentes, {heure: heure(), action: a.nom, totalMs: total, serveurMs: serveur,
+304:                     navigateurMs: Math.max(0, total - serveur), statut: statut, ecran: ecran}, 100);
+305:                 majPastille();
+306:             }
+307:         }
+308:         document.addEventListener('mousedown', function (e) {
+309:             dernierGeste = e.timeStamp;
+310:         }, true);
+311: 
+312:         /* delai de chaque touche */
+313:         document.addEventListener('keydown', function (e) {
+314:             if (!actif) {
+315:                 return;
+316:             }
+317:             if (e.key === 'Enter' || e.key === 'Delete' || e.key === 'F12') {
+318:                 dernierGeste = e.timeStamp;
+319:             }
+320:             var appui = e.timeStamp, champ = idDe(document.activeElement), ecran = ecranOuvert(),
+321:                     /* champ mot de passe : aucun caractere garde, meme sur le poste */
+322:                     ae = document.activeElement,
+323:                     touche = ae && String(ae.type || '').toLowerCase() === 'password' ? (String(e.key || '').length === 1 ? '*' : String(e.key || ''))
+324:                             : e.key === ' ' ? 'Espace' : String(e.key || '');
+325:             requestAnimationFrame(function () {
+326:                 setTimeout(function () {
+327:                     var d = Math.round(performance.now() - appui);
+328:                     if (!(d >= 0 && d < 600000) || touchePeriodeCachee(appui)) {
+329:                         return;
+330:                     }
+331:                     var tranche = d < 100 ? 'moins100' : d < 300 ? 'de100a300' : d < 1000 ? 'de300a1000' : 'plus1000';
+332:                     touches.total++;
+333:                     touches[tranche]++;
+334:                     cumul.total++;
+335:                     cumul[tranche]++;
+336:                     touches.pireMs = Math.max(touches.pireMs, d);
+337:                     var k = ecran || '?', pe = parEcran[k] = parEcran[k] || {touches: 0, lentes: 0, plus1000: 0, pireMs: 0};
+338:                     pe.touches++;
+339:                     pe.lentes += d >= LENTE ? 1 : 0;
+340:                     pe.plus1000 += d >= 1000 ? 1 : 0;
+341:                     pe.pireMs = Math.max(pe.pireMs, d);
+342:                     var h = heure();
+343:                     /* la touche ne quitte jamais le poste : seulement dans le stockage local */
+344:                     garder(local, {date: new Date().toISOString().slice(0, 10), heure: h, delaiMs: d, touche: touche, champ: champ, ecran: ecran}, MAX_LOCAL);
+345:                     localModifie = true;
+346:                     if (d >= LENTE) {
+347:                         cumul.lentes++;
+348:                         garder(lentes, {heure: h, delaiMs: d, champ: champ, ecran: ecran, ouLeTemps: ouLeTemps(appui, performance.now())}, 200);
+349:                         majPastille();
+350:                     }
+351:                 }, 0);
+443:                     return y.ms - x.ms;
+444:                 }).slice(0, 6).map(function (x) {
+445:                     return x.ms + ' ms ' + x.f;
+446:                 })
+447:             };
+448:         };
+449:         var parFonctionTriee = function () {
+450:             var r = {};
+451:             Object.keys(parFonction).sort(function (a, b) {
+452:                 return parFonction[b].ms - parFonction[a].ms;
+453:             }).slice(0, 40).forEach(function (k) {
+454:                 r[k] = parFonction[k];
+455:             });
+456:             return r;
+457:         };
+458: 
+459:         /* gels : minuteur de 100 ms ; un ecart de plus de 1 s = page bloquee, sauf si la page est ou a ete cachee entre-temps
+460:            (le navigateur ralentit alors lui-meme les minuteurs : ce n'est pas un gel) */
+461:         var prec = performance.now();
+462:         setInterval(function () {
+463:             var t = performance.now(), ecart = t - prec;
+464:             if (actif && ecart > SEUIL_GEL && touchePeriodeCachee(prec)) {
+465:                 cumul.ecartsCaches++;
+466:             } else if (actif && ecart > SEUIL_GEL) {
+467:                 /* moment du debut du gel : un gel commence a 29,5 s reste un gel du demarrage */
+468:                 var moment = prec - installee < DEMARRAGE ? 'demarrage' : 'travail';
+469:                 if (moment === 'demarrage') {
+470:                     cumul.gelsDemarrage++;
+471:                 } else {
+472:                     cumul.gels++;
+473:                 }
+474:                 garder(gels, {
+475:                     heure: heure(), dureeMs: Math.round(ecart), moment: moment, ecran: ecranOuvert(), champActif: idDe(document.activeElement),
+476:                     appelsAvant: appels.filter(function (a) {
+477:                         return a.fin >= prec - 3000;
+478:                     }).map(function (a) {
+479:                         return {m: a.m, u: a.u, ms: a.ms, statut: a.statut};
+480:                     }),
+481:                     appelsEnCours: Object.keys(enCours).slice(-20).map(function (k) {
+482:                         return {m: enCours[k].m, u: enCours[k].u, depuisMs: Math.round(t - enCours[k].debut)};
+483:                     }),
+484:                     noeudsDom: document.getElementsByTagName('*').length,
+485:                     ouLeTemps: ouLeTemps(prec - 200, t)
+564: 
+565:         /* envoi du resume : jamais bloquant (XMLHttpRequest asynchrone, ou sendBeacon a la fermeture) */
+566:         function resume() {
+567:             return {sequence: ++sequence, periodeMs: Date.now() - debutPeriode, onglet: onglet, ecran: ecranOuvert(), touches: touches,
+568:                 parEcran: parEcran, lentes: lentes, gels: gels, operations: operations, operationsLentes: operationsLentes,
+569:                 parFonction: parFonctionTriee()};
+570:         }
+571:         function envoyerResume(fermeture) {
+572:             sauverLocal();
+573:             /* page cachee : rien n'est envoye (sauf le resume de fermeture, au moment ou elle se cache) */
+574:             if (!actif || (document.hidden && !fermeture) || (!touches.total && !gels.length && !Object.keys(operations).length)) {
+575:                 return null;
+576:             }
+577:             var r = resume(), corps = JSON.stringify(r);
+578:             remettre();
+579:             debutPeriode = Date.now();
+580:             cumul.envois++;
+581:             var poste = nomPoste();
+582:             try {
+583:                 /* fermeture : fetch keepalive garde l'en-tete du poste (corps de moins de 64 Ko) ; sinon sendBeacon */
+584:                 if (fermeture && window.fetch && corps.length < 60000) {
+585:                     var entetes = {'Content-Type': 'application/json'};
+586:                     if (poste) {
+587:                         entetes['X-Poste'] = encodeURIComponent(poste);
+588:                     }
+589:                     window.fetch(URL_ENVOI, {method: 'POST', keepalive: true, credentials: 'same-origin', headers: entetes, body: corps})['catch'](function () {
+590:                         /* fetch refuse (quota keepalive) : sendBeacon en secours, sans le nom du poste */
+591:                         try {
+592:                             if (navigator.sendBeacon) {
+593:                                 navigator.sendBeacon(URL_ENVOI, new Blob([corps], {type: 'application/json'}));
+594:                             }
+595:                         } catch (e) {
+596:                             /* une mesure perdue ne doit jamais gener la caisse */
+597:                         }
+598:                     });
+599:                     return r;
+600:                 }
+601:                 if (fermeture && navigator.sendBeacon) {
+602:                     navigator.sendBeacon(URL_ENVOI, new Blob([corps], {type: 'application/json'}));
+603:                     return r;
+604:                 }
+605:                 var x = new XMLHttpRequest();
+606:                 ouvrir.call(x, 'POST', URL_ENVOI);
+607:                 x.setRequestHeader('Content-Type', 'application/json');
+608:                 if (poste) {
+609:                     x.setRequestHeader('X-Poste', encodeURIComponent(poste));
+610:                 }
+611:                 x.onload = function () {
+612:                     try {
+613:                         if (JSON.parse(x.responseText).actif === false) {
+614:                             actif = false;
+615:                             window.PrestigeSondeGels.actif = false;
+616:                             if (pastille.parentNode) {
+617:                                 pastille.parentNode.removeChild(pastille);
+618:                             }
+619:                         }
+620:                     } catch (e) {
+621:                         /* sans importance */
+622:                     }
+623:                 };
+624:                 envoyer.call(x, corps);
+625:             } catch (e) {
+626:                 /* une mesure perdue ne doit jamais gener la caisse */
+627:             }
+628:             return r;
+629:         }
+630:         setInterval(function () {
+631:             envoyerResume(false);
+632:         }, PERIODE);
+633:         setInterval(sauverLocal, 10000);
+634:         document.addEventListener('visibilitychange', function () {
+635:             if (document.visibilityState === 'hidden') {
+636:                 envoyerResume(true);
+637:             }
+638:         });
+639:         window.addEventListener('pagehide', function () {
+640:             envoyerResume(true);
+641:         });
+642: 
+643:         /* onglet duplique : il recoit une copie du sessionStorage, donc le meme identifiant qu'un onglet ouvert ; le nouveau
+644:            le demande aux autres et, si l'identifiant est deja pris, en prend un neuf avec un releve vide */
+645:         try {
+646:             /* seul le plus ancien des deux garde l'identifiant (deux demarrages simultanes ne changent pas tous les deux) */
+647:             var moi = nouvelId(), canal = new BroadcastChannel('prestige.sondeGels'), ne = Date.now();
+648:             var plusAncien = function (x) {
+649:                 return ne < x.ne || (ne === x.ne && moi < x.de);
+650:             };
+651:             canal.onmessage = function (m) {
+652:                 var x = m.data || {};
+653:                 if (x.qui === onglet && x.de !== moi && plusAncien(x)) {
+654:                     canal.postMessage({deja: onglet, pour: x.de});
+655:                 } else if (x.deja === onglet && x.pour === moi) {
+656:                     onglet = nouvelId();
+657:                     try {
+658:                         sessionStorage.setItem(CLE_ONGLET, onglet);
+659:                     } catch (e) {
+660:                         /* sans importance */
+661:                     }
+662:                     local = [];
+663:                     localModifie = true;
+664:                     window.PrestigeSondeGels.onglet = onglet;
+665:                     sauverLocal();
+666:                 }
+667:             };
+668:             canal.postMessage({qui: onglet, de: moi, ne: ne});
+669:         } catch (e) {
+670:             /* BroadcastChannel absent : un seul releve pour les onglets dupliques */
+671:         }
+672: 
+673:         window.PrestigeSondeGels.actif = true;
+674:         window.PrestigeSondeGels.onglet = onglet;
+675:         /* pour les tests : envoi immediat (rend le resume envoye) et compteurs depuis le chargement */
+676:         window.PrestigeSondeGels.envoyer = function () {
+677:             return envoyerResume(false);
+678:         };
+679:         window.PrestigeSondeGels.cumul = function () {
+680:             return JSON.parse(JSON.stringify(cumul));
+681:         };
+682:     }
+683: 
+684:     window.PrestigeSondeGels = {actif: false};
+685:     demarrer();
+686: })();
+687: 
+688: 
+79:         /* un releve par onglet : identifiant garde dans sessionStorage (survit a F5 dans le meme onglet) */
+80:         var nouvelId = function () {
+81:             return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+82:         };
+83:         var onglet;
+84:         try {
+85:             onglet = sessionStorage.getItem(CLE_ONGLET) || nouvelId();
+86:             sessionStorage.setItem(CLE_ONGLET, onglet);
+87:         } catch (e) {
+88:             onglet = nouvelId();
+89:         }
+90:         var cleLocale = function () {
+91:             return CLE_LOCALE + '.' + onglet;
+92:         };
+93:         /*
+94:          * OPERATIONS DE LA VENTE (demande du 11/12) : du geste (Entree ou clic) a l'ecran a jour, pour chaque appel qui
+95:          * porte une action de la vente ; part du serveur (l'appel) et part du navigateur (avant l'envoi et apres la
+96:          * reponse, jusqu'a l'image suivante). Lente au-dela de 1 s, 2 s pour la validation.
+97:          */
+98:         var ACTIONS = [
+99:             {nom: 'validation', re: /\/vente\/cloturer\//, seuil: 2000},
+100:             {nom: 'ajout', re: /\/vente\/(add\/(vno|item|assurance)\b|kit\/ajouter\b)/, seuil: 1000},
+101:             {nom: 'suppression', re: /\/vente\/remove\//, seuil: 1000},
+102:             {nom: 'modification', re: /\/vente\/update\/item\//, seuil: 1000},
+103:             {nom: 'net', re: /\/vente\/net\//, seuil: 1000},
+104:             {nom: 'attente', re: /\/vente-saisie\/[^/?]+\/attente\b/, seuil: 1000}
+105:         ];
+106:         var actionDe = function (u) {
+107:             for (var i = 0; i < ACTIONS.length; i++) {
+108:                 if (ACTIONS[i].re.test(u)) {
+109:                     return ACTIONS[i];
+110:                 }
+111:             }
+112:             return null;
+113:         };
+114:         var dernierGeste = -1e9;
+115:         var appels = [], enCours = {}, local = [], localModifie = false;
+116:         function remettre() {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'itemId: .montantRecu|POSTE =|LIGNES_AVANT|retirerLignes|checkChangeEvents|checkChangeBuffer' src/test/e2e/gels-vente/test-sonde-integree-1212.js src/main/webapp/general/app" in D:\projet\p3\gels-vente-1212
+ succeeded in 58ms:
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:47:const POSTE = 'ZZAUDIT CAISSE 1212';
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:59:let LIGNES_AVANT = null;
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:64:const lignesDuTest = () => LIGNES_AVANT === null ? [] : lignes().slice(LIGNES_AVANT).map((l) => { try { return JSON.parse(l); } catch (e) { return {}; } }).filter(estDuTest);
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:65:function retirerLignes() {
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:66:  if (LIGNES_AVANT === null) { return 0; }
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:68:  const t = lignes(); if (t.length <= LIGNES_AVANT) { return 0; }
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:69:  const garde = t.filter((l, i) => { if (i < LIGNES_AVANT) { return true; } try { return !estDuTest(JSON.parse(l)); } catch (e) { return true; } });
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:168:  try { retirerLignes(); } catch (e) { err.push('fichier : ' + e.message); }
+src/test/e2e/gels-vente/test-sonde-integree-1212.js:184:  LIGNES_AVANT = lignes().length;
+src/main/webapp/general/app\view\vente\VenteVNO.js:1364:                                                    itemId: 'montantRecu',
+src/main/webapp/general/app\view\reglement\FaireReglement.js:523:                                            itemId: 'montantRecu',
+src/main/webapp/general/app\view\vente\depot\VenteDepot.js:676:                                                    itemId: 'montantRecu',
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/main/webapp/general/app/controller/VenteCtr.js; for($i=4211;$i -le 4395;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; for($i=10022;$i -le 10066;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}' in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/main/webapp/general/app/view/vente/VenteVNO.js; for($i=1355;$i -le 1400;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; rg --files | rg '"'(Number|Text|Base|Picker)\\.js"'$'"' | Select-Object -First 25" in D:\projet\p3\gels-vente-1212
+ succeeded in 0ms:
+4211:     montantRecuChangeListener: function (field, value, options) {
+4212:         const me = this;
+4213: 
+4214:         // Normalise la saisie (ne garde que les chiffres)
+4215:         const raw = String(field.getValue() || '').replace(/\D/g, '');
+4216:         const digits = raw.length;
+4217: 
+4218:         // Vide => laisse la logique existante gǸrer (dǸsactivation etc.)
+4219:         if (digits === 0) {
+4220:             field.clearInvalid();
+4221:             field._confirmedMaxDigitsValue = null;
+4222:             field._blockedSecurityValue = null;
+4223:             return me.montantRecuChangeCore(field, value, options);
+4224:         }
+4225: 
+4226:         // Fractionnement mobile : plafond ABSOLU au net �� payer, appliquǸ avant
+4227:         // toute autre voie (anti-scan, confirmations...) �?" pas de monnaie sur
+4228:         // mobile, seul un retour en esp��ces permet de dǸpasser
+4229:         if (me.getExtraModeReglementId() && me.isMobileMode(me.getVnotypeReglement().getValue())) {
+4230:             const dataSplit = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+4231:             const netSplit = dataSplit && dataSplit.montantNet != null ? parseInt(dataSplit.montantNet, 10) : 0;
+4232:             if (netSplit > 0 && (parseInt(raw, 10) || 0) > netSplit) {
+4233:                 field.setValue(netSplit); // re-dǸclenche le change avec la valeur plafonnǸe
+4234:                 return;
+4235:             }
+4236:         }
+4237: 
+4238:         // Si l'utilisateur a cliquǸ "Annuler" sur une alerte de sǸcuritǸ,
+4239:         // on ne relance aucune popup tant que la valeur n'a pas changǸ.
+4240:         if (field._blockedSecurityValue && String(field._blockedSecurityValue) === raw) {
+4241:             return;
+4242:         } else if (field._blockedSecurityValue && String(field._blockedSecurityValue) !== raw) {
+4243:             field._blockedSecurityValue = null;
+4244:         }
+4245: 
+4246:         // Blocage net si > max digits (probable scan code-barres)
+4247:         if (digits > me.antiBarcodeMaxDigits) {
+4248:             field.markInvalid('QuantitǸ trop grande ! (Code barre scannǸ ?)');
+4249:             if (me.getVnobtnCloture) {
+4250:                 me.getVnobtnCloture().disable();
+4251:             }
+4252:             return;
+4253:         }
+4254: 
+4255:         // 5 digits atteint => demander confirmation (uniquement si la saisie dǸpasse le montant de la vente)
+4256:         const data = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+4257:         const netTopay = data && data.montantNet != null ? parseInt(data.montantNet, 10) : 0;
+4258:         const numericValue = parseInt(raw, 10) || 0;
+4259:         const exceedsSaleAmount = netTopay > 0 && numericValue > netTopay;
+4260: 
+4261:         // �o. Protection "monnaie �� rendre" : si la monnaie dǸpasse le seuil -> quasi certain scan/erreur
+4262:         const monnaieARendre = (netTopay > 0 && numericValue > netTopay) ? (numericValue - netTopay) : 0;
+4263:         if (field && monnaieARendre > me.maxChangeAllowed && me._changeConfirmedForValue !== raw) {
+4264:             Ext.Msg.show({
+4265:                 title: 'Alerte',
+4266:                 msg: '�s���? Monnaie �� rendre anormalement ǸlevǸe : ' + monnaieARendre + ' (seuil ' + me.maxChangeAllowed + ').\n' +
+4267:                         'Montant re��u : ' + raw + ' / Montant vente : ' + netTopay + '.\n' +
+4268:                         'Probable scan ou erreur de saisie. Confirmez-vous ?',
+4269:                 buttons: Ext.Msg.YESNO,
+4270:                 icon: Ext.Msg.ERROR,
+4271:                 defaultFocus: 'no',
+4272:                 buttonText: {yes: 'Confirmer quand mǦme', no: 'Annuler'},
+4273:                 fn: function (btn) {
+4274:                     if (btn === 'yes') {
+4275:                         me._changeConfirmedForValue = raw;
+4276:                         // Ne pas relancer automatiquement ici (Ǹvite boucle de confirmations)
+4277:                         me.focusSelectMontantRecu();
+4278:                     } else {
+4279:                         me._changeConfirmedForValue = null;
+4280:                         me.blockMontantRecuUntilChange(raw, 'Saisie annulǸe. Corrigez le montant re��u.');
+4281:                     }
+4282:                 }
+4283:             });
+4284:             me.focusMsgBoxCancelButton(); // focus par dǸfaut sur Annuler
+4285:             return;
+4286:         }
+4287: 
+4288:         if (me.confirmAtMaxDigits
+4289:                 && digits === me.antiBarcodeMaxDigits
+4290:                 && exceedsSaleAmount
+4291:                 && field._confirmedMaxDigitsValue !== raw) {
+4292:             Ext.Msg.show({
+4293:                 title: 'Confirmation',
+4294:                 msg: '�s���? Montant �� 5 chiffres dǸtectǸ (' + raw + ') et supǸrieur au montant de la vente (' + netTopay + '). Confirmez-vous ?',
+4295:                 buttons: Ext.Msg.YESNO,
+4296:                 icon: Ext.Msg.WARNING,
+4297:                 defaultFocus: 'no',
+4298:                 buttonText: {yes: 'Confirmer quand mǦme', no: 'Annuler'},
+4299:                 fn: function (btn) {
+4300:                     if (btn === 'yes') {
+4301:                         field._confirmedMaxDigitsValue = raw;
+4302:                         field.clearInvalid();
+4303:                         // relance la logique existante apr��s confirmation
+4304:                         me.montantRecuChangeCore(field, value, options);
+4305:                         me.focusSelectMontantRecu();
+4306:                     } else {
+4307:                         // Pas confirmǸ => on laisse la valeur pour correction, et on reposera la question si nǸcessaire
+4308:                         field._confirmedMaxDigitsValue = null;
+4309:                         me.blockMontantRecuUntilChange(raw, 'Saisie annulǸe. Corrigez le montant re��u.');
+4310:                     }
+4311:                 }
+4312:             });
+4313:             me.focusMsgBoxCancelButton(); // focus par dǸfaut sur Annuler
+4314:             return;
+4315:         }
+4316: 
+4317:         // OK => continue
+4318:         field.clearInvalid();
+4319:         return me.montantRecuChangeCore(field, value, options);
+4320:     },
+4321: 
+4322:     montantRecuChangeCore: function (field, value, options) {
+4323:         const me = this, typeRegle = me.getVnotypeReglement().getValue();
+4324:         const montantRecu = parseInt(field.getValue());
+4325:         const data = me.getNetAmountToPay();
+4326:         // Fractionnement mobile : pas de monnaie possible, la saisie est
+4327:         // plafonnǸe au net �� payer (on rǸpartit entre 2 modes, sans dǸpasser)
+4328:         if (me.getExtraModeReglementId() && me.isMobileMode(typeRegle) && data) {
+4329:             const netTopay = parseInt(data.montantNet);
+4330:             if (montantRecu > netTopay) {
+4331:                 field.setValue(netTopay); // re-dǸclenche le change avec la valeur plafonnǸe
+4332:                 return;
+4333:             }
+4334:         }
+4335:         if (me.getExtraModeReglementId()) {
+4336:             me.handleExtraAmountInputValue();
+4337:             const montantExtra = me.getMontantExtra();
+4338:             let montantExtraValue = 0;
+4339:             if (montantExtra) {
+4340:                 montantExtraValue = parseInt(montantExtra.getValue());
+4341:             }
+4342:             const totalSaisie = montantRecu + montantExtraValue;
+4343:             me.montantRecuHandler(me, typeRegle, totalSaisie, data);
+4344:         } else {
+4345:             me.montantRecuHandler(me, typeRegle, montantRecu, data);
+4346:         }
+4347: 
+4348:     },
+4349:     /* gels du 11/12 : valeur et etat du bouton changes seulement s'ils different (chaque changement relance une mise en page) */
+4350:     poserSiChange: function (champ, valeur) {
+4351:         if (champ && String(champ.getValue()) !== String(valeur)) {
+4352:             champ.setValue(valeur);
+4353:         }
+4354:     },
+4355:     activerCloture: function (actif) {
+4356:         const b = this.getVnobtnCloture();
+4357:         if (b && b.isDisabled() === actif) {
+4358:             b.setDisabled(!actif);
+4359:         }
+4360:     },
+4361:     montantRecuHandler: function (me, typeRegle, montantRecu, data) {
+4362: 
+4363:         let vnomontantRemise = me.getMonnaie();
+4364: 
+4365:         let monnais = 0;
+4366:         if (montantRecu > 0) {
+4367:             if (!data) {
+4368:                 // Aucun net a payer calcule (vente encore vide, ou recalcul en cours) : on ne peut
+4369:                 // ni rendre la monnaie ni autoriser la cloture. Sans cette garde, chaque frappe
+4370:                 // dans MONTANT RECU levait �� data is null �� (vu en officine dans le log support).
+4371:                 return;
+4372:             }
+4373:             let netTopay = data.montantNet;
+4374:             me.activerCloture(true);
+4375:             monnais = (montantRecu > netTopay) ? montantRecu - netTopay : 0;
+4376:             me.poserSiChange(vnomontantRemise, monnais);
+4377:         } else if (montantRecu === 0) {
+4378:             me.poserSiChange(vnomontantRemise, 0);
+4379:             me.activerCloture(typeRegle === '4');
+4380:         }
+4381:         me.majVoletTicketMonnaie(typeRegle, monnais);
+4382:     }
+4383:     ,
+4384:     /* ---------------------------------------------------------------- ticket monnaie (lot 3)
+4385:      * Lecture unique du parametre a l'ouverture de l'ecran : la vente ordinaire n'envoie aucune requete de plus. Le
+4386:      * serveur refait tous les controles (parametre, especes seules, plafonds, approbation). */
+4387:     checkParamTicketMonnaie: function () {
+4388:         const me = this;
+4389:         me.ticketMonnaieActif = false;
+4390:         Ext.Ajax.request({
+4391:             method: 'GET', url: '../api/v1/app-params/value/KEY_TICKET_MONNAIE_CREATION_ACTIF',
+4392:             success: function (response) {
+4393:                 const r = Ext.JSON.decode(response.responseText, true) || {};
+4394:                 me.ticketMonnaieActif = r.success === true && String(r.data).trim() === '1';
+4395:             }
+10022:     montantRecuFocus: function () {
+10023:         const me = this;
+10024:         me._montantRecuCle = null; // gels du 11/12 : entree dans le champ, la saisie suivante est toujours calculee
+10025: 
+10026:         // Confirmation implicite de la part mobile (flux esp��ces + mobile,
+10027:         // comptant) : entrer dans le montant re��u alors qu'une rǸpartition
+10028:         // esp��ces (> 0) + part mobile (> 0) est affichǸe vaut acceptation �?"
+10029:         // mǦme effet qu'EntrǸe dans le champ mobile (verrou + cadenas). Le
+10030:         // focus prǸc��de toujours la frappe : les esp��ces tendues (ex. 2 000 F)
+10031:         // ne recalculeront plus la part, seule la monnaie bouge. Si aucune
+10032:         // esp��ce n'a ǸtǸ dǸclarǸe (part proposǸe = tout le net), on ne
+10033:         // verrouille pas : le complǸment automatique et le retour en esp��ces
+10034:         // simple gardent leur comportement historique.
+10035:         if (!me.extraModeManualAmount && me.getExtraModeReglementId()
+10036:                 && me.getVnotypeReglement().getValue() === '1') {
+10037:             const montantExtraCmp = me.getMontantExtra();
+10038:             const partMobile = (montantExtraCmp && montantExtraCmp.isVisible() && !montantExtraCmp.readOnly)
+10039:                     ? (parseInt(montantExtraCmp.getValue(), 10) || 0) : 0;
+10040:             const especesDeclarees = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+10041:             if (partMobile > 0 && especesDeclarees > 0) {
+10042:                 me.extraModeManualAmount = true;
+10043:                 me.updateExtraModeLockIndicator(true);
+10044:             }
+10045:         }
+10046: 
+10047:         // �o. Anti-scan robuste : capte scan/paste/saisie rapide mǦme si "change" ne dǸclenche pas correctement
+10048:         const field = me.getMontantRecu ? me.getMontantRecu() : null;
+10049:         if (field && !field._antiScanBound) {
+10050:             field._antiScanBound = true;
+10051: 
+10052:             const fireCheck = function () {
+10053:                 try {
+10054:                     // on rǸutilise la logique de change existante (anti-codebarres + confirmations), par le meme
+10055:                     // regroupement des frappes que l'evenement change (gels du 11/12)
+10056:                     me.montantRecuFrappe(field);
+10057:                 } catch (e) {
+10058:                 }
+10059:             };
+10060: 
+10061:             // listeners Ext + DOM
+10062:             Ext.defer(function () {
+10063:                 try {
+10064:                     if (field.inputEl) {
+10065:                         field.inputEl.on('input', fireCheck);
+10066:                         field.inputEl.on('keyup', fireCheck);
+
+ exited 1 in 101ms:
+1355:                                                     margin: '0 0 8 0',
+1356:                                                     items: [
+1357:                                                         {xtype: 'component', itemId: 'tmDispoSolde', flex: 1, html: ''},
+1358:                                                         {xtype: 'checkbox', itemId: 'utiliserTicketMonnaie', boxLabel: 'Utiliser', disabled: true, margin: '0 0 0 8'}
+1359:                                                     ]
+1360:                                                 },
+1361:                                                 {
+1362:                                                     xtype: 'numberfield',
+1363:                                                     hideTrigger: true,
+1364:                                                     itemId: 'montantRecu',
+1365:                                                     fieldLabel: 'MONTANT RECU',
+1366:                                                     labelClsExtra: 'pc-label-cash', // ��? important
+1367:                                                     listeners: {// fallback si labelClsExtra absent
+1368:                                                         afterrender: function (f) {
+1369:                                                             f.labelEl && f.labelEl.addCls('pc-label-cash');
+1370:                                                         }
+1371:                                                     },
+1372:                                                     labelStyle: 'height:44px;line-height:44px;white-space:nowrap', // label plus haut
+1373:                                                     fieldStyle: 'height:44px;line-height:44px;padding:8px 10px', // input plus haut
+1374:                                                     inputAttrTpl: 'style="height:44px"',
+1375:                                                     emptyText: 'Montant re��u',
+1376:                                                     cls: 'vp-field-recu',
+1377:                                                     height: 50,
+1378:                                                     labelWidth: 175,
+1379:                                                     regex: /[0-9.]/,
+1380:                                                     /* marge sous le champ : le halo du battement ne doit pas
+1381:                                                      * chevaucher le bouton mobile ni la ligne MONNAIE */
+1382:                                                     margin: '0 0 14 0',
+1383:                                                     minValue: 0,
+1384:                                                     value: 0,
+1385: //                                    readOnly: true,
+1386:                                                     enableKeyEvents: true,
+1387:                                                     selectOnFocus: true
+1388: 
+1389:                                                 },
+1390: 
+1391:                                                 {
+1392:                                                     /* Retour du 03/12 : le bouton du second mode (avec le logo de l'operateur) et
+1393:                                                      * le montant de ce mode tiennent sur UNE ligne ; empiles, ils ajoutaient 40 px
+1394:                                                      * et faisaient defiler l'encaissement. */
+1395:                                                     xtype: 'container',
+1396:                                                     itemId: 'ligneExtra',
+1397:                                                     layout: {type: 'hbox', align: 'middle'},
+1398:                                                     margin: '0 0 4 0',
+1399:                                                     items: [
+1400:                                                         {
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'function heure|var heure|sequence|geste:|prec =|dernierGeste' src/main/webapp/general/resources/js/sonde-gels.js; rg -n 'synchronized|Files.write' -g SondeGelsJournal.java; rg -n 'METHODES|appels\\[' src/test/e2e/gels-vente/test-assurance-mises-en-page-1212.js" in D:\projet\p3\gels-vente-1212
+ succeeded in 90ms:
+65:        var actif = true, sequence = 0, debutPeriode = Date.now(), nAppel = 0, installee = performance.now();
+114:        var dernierGeste = -1e9;
+212:        var heure = function () {
+250:                var geste = s.debut - dernierGeste <= 1500 ? dernierGeste : s.debut, ecranOp = s.action ? ecranOuvert() : '';
+309:            dernierGeste = e.timeStamp;
+318:                dernierGeste = e.timeStamp;
+461:        var prec = performance.now();
+489:            prec = t;
+567:            return {sequence: ++sequence, periodeMs: Date.now() - debutPeriode, onglet: onglet, ecran: ecranOuvert(), touches: touches,
+39:const METHODES = ['showAssureContainer', 'hideAssureContainer', 'loadClientAssurance', 'choisirClientAssurance', 'onSelectClientAssurance',
+68:  const trop = Object.keys(r.appels).filter((k) => k !== 'loadVenteData' && (r.appels[k].pire > 1 || r.appels[k].runs > r.appels[k].n));
+69:  ok(nom + ' : au plus une mise en page par appel de ' + METHODES.slice(0, 6).join(', '), trop.length === 0, JSON.stringify(r.appels));
+94:    await G.instrumenter(p, METHODES);
+149:    await G.instrumenter(p, METHODES);
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg --files --hidden | rg '(field[/\\\\](Number|Base|Text)|Picker\\.js|SondeGelsJournal\\.java|ext-all["'^/'"\\\\]*\\.js)' | Select-Object -First 45" in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/main/webapp/general/app/controller/VenteCtr.js; for($i=9133;$i -le 9210;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; for($i=11756;$i -le 11791;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}' in D:\projet\p3\gels-vente-1212
+ succeeded in 0ms:
+src\main\webapp\general\ext\src\ux\TreePicker.js
+src\main\webapp\general\ext\src\rtl\layout\component\field\Text.js
+src\main\webapp\general\ext\src\menu\DatePicker.js
+src\main\webapp\general\ext\src\menu\ColorPicker.js
+src\main\webapp\general\ext\src\layout\component\field\TextArea.js
+src\main\webapp\general\ext\src\layout\component\field\Text.js
+src\main\webapp\general\ext\ext-all.js
+src\main\webapp\general\ext\ext-all-rtl.js
+src\main\webapp\general\ext\ext-all-rtl-dev.js
+src\main\webapp\general\ext\ext-all-rtl-debug.js
+src\main\webapp\general\ext\ext-all-rtl-debug-w-comments.js
+src\main\webapp\general\ext\ext-all-dev.js
+src\main\webapp\general\ext\ext-all-debug.js
+src\main\webapp\general\ext\ext-all-debug-w-comments.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox-debug-w-comments.js
+src\main\webapp\general\ext\builds\ext-all-sandbox-debug.js
+src\main\webapp\general\ext\builds\ext-all-sandbox-debug-w-comments.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox-dev.js
+src\main\webapp\general\ext\builds\ext-all-rtl-sandbox-debug.js
+src\main\webapp\general\ext\builds\ext-all-sandbox.js
+src\main\webapp\general\ext\builds\ext-all-sandbox-dev.js
+src\main\webapp\general\ext\src\form\field\TextArea.js
+src\main\webapp\general\ext\src\form\field\Text.js
+src\main\webapp\general\ext\src\form\field\Picker.js
+src\main\webapp\general\ext\src\form\field\Number.js
+src\main\webapp\general\ext\src\form\field\Base.js
+src\main\webapp\general\ext\packages\ext-theme-neptune\sass\var\form\field\Base.scss
+src\main\java\rest\service\impl\serveur\SondeGelsJournal.java
+
+ succeeded in 0ms:
+9133:     doCloture: function () {
+9134:         const me = this;
+9135:         me.montantRecuSansAttente(); // gels du 11/12 : montant d'une rafale encore en attente calcule avant tout controle
+9136:         if (me.sansVenteOuverte()) {
+9137:             return;
+9138:         }
+9139:         /* vente deja encaissee, encore a l'ecran le temps de la question d'impression : rien a revalider */
+9140:         if (me.venteDejaEncaissee()) {
+9141:             return;
+9142:         }
+9143: 
+9144:         const field = me.getMontantRecu ? me.getMontantRecu() : null;
+9145:         const raw = field ? String(field.getValue() || '').replace(/\D/g, '') : '';
+9146:         const digits = raw.length;
+9147: 
+9148:         // Si un "Annuler" de sǸcuritǸ est actif pour cette valeur => stop (Ǹvite boucle)
+9149:         if (field && field._blockedSecurityValue && String(field._blockedSecurityValue) === raw) {
+9150:             me.focusSelectMontantRecu();
+9151:             return;
+9152:         }
+9153: 
+9154:         // Si invalide (anti-scan) => stop
+9155:         if (field && digits > 0 && digits > me.antiBarcodeMaxDigits) {
+9156:             field.markInvalid('QuantitǸ trop grande ! (Code barre scannǸ ?)');
+9157:             return;
+9158:         }
+9159: 
+9160:         // Si 5 digits et pas confirmǸ => redemander (au cas o�� l�?Tutilisateur clique sans repasser par le change)
+9161:         // (uniquement si la saisie dǸpasse le montant de la vente)
+9162:         const data = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+9163:         const netTopay = data && data.montantNet != null ? parseInt(data.montantNet, 10) : 0;
+9164:         const numericValue = parseInt(raw, 10) || 0;
+9165:         const exceedsSaleAmount = netTopay > 0 && numericValue > netTopay;
+9166: 
+9167:         if (field && me.confirmAtMaxDigits && digits === me.antiBarcodeMaxDigits && exceedsSaleAmount && field._confirmedMaxDigitsValue !== raw) {
+9168:             Ext.Msg.show({
+9169:                 title: 'Confirmation',
+9170:                 msg: '�s���? Montant �� 5 chiffres dǸtectǸ (' + raw + ') et supǸrieur au montant de la vente (' + netTopay + '). Confirmez-vous ?',
+9171:                 buttons: Ext.Msg.YESNO,
+9172:                 icon: Ext.Msg.WARNING,
+9173:                 defaultFocus: 'no',
+9174:                 buttonText: {yes: 'Confirmer quand mǦme', no: 'Annuler'},
+9175:                 fn: function (btn) {
+9176:                     if (btn === 'yes') {
+9177:                         field._confirmedMaxDigitsValue = raw;
+9178:                         me.doCloture(); // relance apr��s confirmation
+9179:                     } else {
+9180:                         field._confirmedMaxDigitsValue = null;
+9181:                         me.blockMontantRecuUntilChange(raw, 'Saisie annulǸe. Corrigez le montant re��u.');
+9182:                     }
+9183:                     // Dans tous les cas, revenir sur le champ avec le texte sǸlectionnǸ
+9184:                     me.focusSelectMontantRecu();
+9185:                 }
+9186:             });
+9187:             me.focusMsgBoxCancelButton();
+9188:             return;
+9189:         }
+9190: 
+9191:         // Montant suspect => confirmation avant de continuer
+9192:         let totalSaisie = 0;
+9193:         if (field && raw.length > 0) {
+9194:             totalSaisie = parseInt(raw, 10) || 0;
+9195:         }
+9196:         if (me.getExtraModeReglementId && me.getExtraModeReglementId()) {
+9197:             const montantExtraField = me.getMontantExtra ? me.getMontantExtra() : null;
+9198:             const extraRaw = montantExtraField ? String(montantExtraField.getValue() || '').replace(/\D/g, '') : '';
+9199:             const extra = extraRaw.length ? (parseInt(extraRaw, 10) || 0) : 0;
+9200:             totalSaisie += extra;
+9201:         }
+9202: 
+9203:         // Pas de contr��le "montant ǸlevǸ" pour les r��glements mobile money :
+9204:         // le montant est renseignǸ automatiquement (aucune saisie utilisateur).
+9205:         const typeRegleCloture = me.getVnotypeReglement ? me.getVnotypeReglement().getValue() : null;
+9206:         const isMobileCloture = typeRegleCloture && me.isMobileMode(typeRegleCloture);
+9207: 
+9208:         if (!isMobileCloture && totalSaisie >= me.suspectInputThreshold) {
+9209:             Ext.Msg.show({
+9210:                 title: 'Alerte',
+11756:             const data = me.getNetAmountToPay();
+11757:             if (!data) {
+11758:                 /* J24 : net pas encore recu, rien a repartir */
+11759:                 return;
+11760:             }
+11761:             const netTopay = data.montantNet;
+11762:             const montantRecu = me.getMontantRecu().getValue();
+11763:             // Montant mobile confirmǸ (flux esp��ces comptant) : on ne l'Ǹcrase
+11764:             // plus, on rafraǩchit seulement la monnaie affichǸe. Exception : si
+11765:             // le net �� payer est repassǸ SOUS la part mobile (article retirǸ,
+11766:             // remise...), la rǸpartition n'a plus de sens �?" on la dǸverrouille
+11767:             // et on repasse en complǸment automatique (nouvelle validation).
+11768:             if (me.extraModeManualAmount) {
+11769:                 const extraConfirme = parseInt(me.getMontantExtra().getValue(), 10) || 0;
+11770:                 if (!(netTopay > 0 && extraConfirme > parseInt(netTopay, 10))) {
+11771:                     const totalSaisie = (parseInt(montantRecu, 10) || 0) + extraConfirme;
+11772:                     me.montantRecuHandler(me, me.getVnotypeReglement().getValue(), totalSaisie, data);
+11773:                     return;
+11774:                 }
+11775:                 me.extraModeManualAmount = false;
+11776:                 me.updateExtraModeLockIndicator(false);
+11777:             }
+11778:             // montant re��u effacǸ (champ vide) : complǸment calculǸ sur 0, jamais sur NaN
+11779:             const montantExtraValue = netTopay - (parseInt(montantRecu, 10) || 0);
+11780:             const montantExtra = me.getMontantExtra();
+11781:             me._extraAutoSetting = true;
+11782:             if (montantExtraValue <= 0) {
+11783:                 montantExtra.setValue(0);
+11784:                 montantExtra.hide();
+11785:             } else {
+11786:                 if (!montantExtra.isVisible()) {
+11787:                     montantExtra.show();
+11788:                 }
+11789:                 montantExtra.setValue(montantExtraValue);
+11790: 
+11791:             }
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'sequence|doublon|synchronized|Files.write|append' src/main/java -g '*SondeGels*.java'; rg -n 'fetch|Beacon|lock|nettoyer|cdp' src/test/e2e/gels-vente/test-sonde-integree-1212.js | Select-Object -Last 30; rg -n 'DELAI_RAFALE|_montantRecuEnAttente|function bloquer|blockMontantRecuUntilChange' src/main/webapp/general/app/controller/VenteCtr.js" in D:\projet\p3\gels-vente-1212
+ succeeded in 349ms:
+src/main/java\rest\service\impl\serveur\SondeGelsJournal.java:188:        r.put("sequence", nombre(recu, "sequence"));
+src/main/java\rest\service\impl\serveur\SondeGelsJournal.java:319:        synchronized (VERROU) {
+src/main/java\rest\service\impl\serveur\SondeGelsJournal.java:331:                    Files.write(f, marque, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+src/main/java\rest\service\impl\serveur\SondeGelsJournal.java:335:            Files.write(f, o, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+147:      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, modifiers, commands: k === 'a' && modifiers === 2 ? ['selectAll'] : [] }, sessionId);
+149:      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, text: k, unmodifiedText: k }, sessionId);
+151:    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, modifiers: modifiers || 0 }, sessionId);
+154:  const aller = async (url) => { await cdp.send('Page.navigate', { url }, sessionId); };
+159:let PARAM_AVANT = null, DEBUT = '', navigateur = null, profil = '', cdp = null;
+161:async function nettoyer() {
+163:  try { if (cdp) { cdp.close(); } } catch (e) { /* */ }
+190:  for (let i = 0; i < 60 && !version; i++) { await pause(500); try { version = await (await fetch('http://127.0.0.1:' + PORT + '/json/version')).json(); } catch (e) { /* demarrage */ } }
+191:  cdp = await connexion(version.webSocketDebuggerUrl);
+192:  await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: telechargements });
+195:    cdp.on((d) => { if (d.method === 'Fetch.requestPaused') { cdp.send('Fetch.fulfillRequest', { requestId: d.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/javascript' }], body: corps }, d.sessionId).catch(() => {}); } });
+197:  const cibles = (await cdp.send('Target.getTargets')).targetInfos.filter((t) => t.type === 'page');
+198:  const P = await onglet(cdp, cibles[0].targetId);
+274:  const { targetId: t2 } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+275:  await cdp.send('Target.activateTarget', { targetId: t2 });
+283:  await cdp.send('Target.activateTarget', { targetId: P.targetId });
+299:  await cdp.send('Target.activateTarget', { targetId: t2 });
+302:  await cdp.send('Target.activateTarget', { targetId: P.targetId });
+306:  await cdp.send('Target.closeTarget', { targetId: t2 });
+311:  const { targetId: t3 } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+312:  const D = await onglet(cdp, t3, 'try { if (!sessionStorage.getItem("e2e.duplique")) { sessionStorage.setItem("e2e.duplique", "1"); sessionStorage.setItem("prestige.sondeGels.onglet", ' + JSON.stringify(id1 || 'x') + '); } } catch (e) {}\n');
+313:  await cdp.send('Target.activateTarget', { targetId: t3 });
+325:  await cdp.send('Target.activateTarget', { targetId: P.targetId });
+339:  await cdp.send('Target.activateTarget', { targetId: t3 });
+344:  await cdp.send('Target.closeTarget', { targetId: t3 });
+368:  const { targetId: t4 } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+369:  await cdp.send('Target.activateTarget', { targetId: t4 });
+373:  await cdp.send('Target.activateTarget', { targetId: P.targetId });
+375:  await cdp.send('Target.closeTarget', { targetId: t4 });
+392:  const err = await nettoyer();
+4107:    blockMontantRecuUntilChange: function (rawValue, message) {
+4156:     * recevait les touches suivantes. Les frappes rapprochees (moins de DELAI_RAFALE_MONTANT ms) sont regroupees : le
+4161:    DELAI_RAFALE_MONTANT: 60,
+4176:        if (!vide && maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
+4177:            me._montantRecuEnAttente = field;
+4180:            }, me.DELAI_RAFALE_MONTANT);
+4183:        me._montantRecuEnAttente = null;
+4187:        const me = this, field = me._montantRecuEnAttente;
+4192:        me._montantRecuEnAttente = null;
+4280:                        me.blockMontantRecuUntilChange(raw, 'Saisie annulée. Corrigez le montant reçu.');
+4309:                        me.blockMontantRecuUntilChange(raw, 'Saisie annulée. Corrigez le montant reçu.');
+9181:                        me.blockMontantRecuUntilChange(raw, 'Saisie annulée. Corrigez le montant reçu.');
+9283:                        me.blockMontantRecuUntilChange(rawTxt, 'Saisie annulée. Corrigez le montant reçu.');
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/main/webapp/general/app/controller/VenteCtr.js; for($i=4156;$i -le 4185;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; rg -n '"'rawToValue|parseValue|setValue|checkChangeBuffer|checkChangeEvents|getRawValue|onFocus|selectText' src/main/webapp/general/ext/src/form/field/{Number,Base,Text}.js" in D:\projet\p3\gels-vente-1212
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/test/e2e/gels-vente/test-sonde-integree-1212.js; for($i=316;$i -le 352;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; $b=Get-Content src/main/webapp/general/resources/js/sonde-gels.js; for($i=208;$i -le 218;$i++){'"'{0}: {1}' -f "'$i,$b[$i-1]}' in D:\projet\p3\gels-vente-1212
+ exited 1 in 0ms:
+Au caract�re Ligne:2 : 282
++ ... lectText' src/main/webapp/general/ext/src/form/field/{Number,Base,Tex ...
++                                                                 ~
+Argument manquant dans la liste de param�tres.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : MissingArgument
+ 
+
+ succeeded in 0ms:
+316:   try {
+317:     await D.attendre('window.PrestigeSondeGels && PrestigeSondeGels.actif === true', 120000, 'sonde de l onglet duplique');
+318:     await pause(2500);
+319:     id3 = await D.ev('PrestigeSondeGels.onglet');
+320:     if (id3) { ONGLETS_DU_TEST.add(id3); }
+321:   } catch (e) { ok('F. onglet duplique ouvert', false, e.message); }
+322:   ok('F. onglet duplique : identifiant neuf, l onglet d origine garde le sien', !!id1 && !!id3 && id3 !== id1 && await P.ev('PrestigeSondeGels.onglet') === id1, id1 + ' / ' + id3);
+323:   await D.taper('123', 60);
+324:   await pause(800);
+325:   await cdp.send('Target.activateTarget', { targetId: P.targetId });
+326:   await pause(800);
+327:   await P.taper('45', 60);
+328:   await pause(11000); /* sauvegarde locale toutes les 10 s */
+329:   const cles = await P.ev('Object.keys(localStorage).filter((k) => k.indexOf("prestige.sondeGels.touches") === 0).sort().join("|")');
+330:   ok('F. deux releves distincts sur le poste, un par onglet', cles.split('|').includes('prestige.sondeGels.touches.' + id1) && cles.split('|').includes('prestige.sondeGels.touches.' + id3), cles);
+331:   fs.readdirSync(telechargements).forEach((f) => fs.rmSync(path.join(telechargements, f)));
+332:   await P.cliquer('#sondeGelsTelecharger');
+333:   let fichier = null;
+334:   for (let i = 0; i < 40 && !fichier; i++) { await pause(250); fichier = fs.readdirSync(telechargements).find((f) => /^sonde-gels-.*\.json$/.test(f)); }
+335:   let rel = null; try { rel = JSON.parse(fs.readFileSync(path.join(telechargements, fichier), 'utf8')); } catch (e) { /* */ }
+336:   const ongletsFichier = rel && Array.isArray(rel.onglets) ? rel.onglets.map((o) => o.onglet) : [];
+337:   ok('F. fichier du bouton de la pastille : les deux onglets repris', ongletsFichier.includes(id1) && ongletsFichier.includes(id3), fichier + ' ' + JSON.stringify(ongletsFichier));
+338:   /* fermeture de l'onglet duplique au premier plan, avec des touches pas encore envoyees */
+339:   await cdp.send('Target.activateTarget', { targetId: t3 });
+340:   await pause(800);
+341:   await D.taper('678', 60);
+342:   await pause(600);
+343:   const nLignesF = lignesDuTest().length;
+344:   await cdp.send('Target.closeTarget', { targetId: t3 });
+345:   await pause(3000);
+346:   const lF = lignesDuTest().slice(nLignesF).filter((l) => l.onglet === id3);
+347:   ok('F. fermeture de l onglet duplique : dernier resume recu une fois, avec son onglet, le nom du poste et ses 3 touches', lF.length >= 1 && lF.every((l) => l.poste === POSTE)
+348:     && lF.reduce((n, l) => n + ((l.touches && l.touches.total) || 0), 0) === 3
+349:     && new Set(lF.map((l) => l.sequence)).size === lF.length, JSON.stringify(lF.map((l) => [l.onglet, l.poste, l.touches && l.touches.total])));
+350: 
+351:   /* ---------- H. meme scenario, sonde integree et Tampermonkey ---------- */
+352:   await P.ev(SONDE_TM + '\n;1');
+208:                 }
+209:             }
+210:             return i;
+211:         };
+212:         var heure = function () {
+213:             var d = new Date(), p = function (n) {
+214:                 return (n < 10 ? '0' : '') + n;
+215:             };
+216:             return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+217:         };
+218:         /* ecran ouvert (xtype de la vue du centre), relu au plus une fois par seconde : une recherche dans les
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "git rev-parse --short HEAD; rg -n 'function nettoyer|A.nettoyer' src/test/e2e/gels-vente" in D:\projet\p3\gels-vente-1212
+ succeeded in 85ms:
+e55b7e1ae
+src/test/e2e/gels-vente\test-delais-gels-vente-1212.js:187:    A.nettoyer();
+src/test/e2e/gels-vente\test-assurance-mises-en-page-1212.js:193:    A.nettoyer();
+src/test/e2e/gels-vente\test-montant-recu-rafale-1212.js:159:    A.nettoyer();
+src/test/e2e/gels-vente\commun-gels.js:12: * retire par A.nettoyer() a la fin.
+src/test/e2e/gels-vente\test-double-entree-quantite-1212.js:170:    A.nettoyer();
+src/test/e2e/gels-vente\test-sonde-integree-1212.js:161:async function nettoyer() {
+src/test/e2e/gels-vente\test-animations-repos-1212.js:148:    A.nettoyer();
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/main/webapp/general/app/controller/VenteCtr.js; for($i=4156;$i -le 4185;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; rg -n '"'rawToValue|parseValue|setValue|checkChangeBuffer|checkChangeEvents|getRawValue|onFocus|selectText' src/main/webapp/general/ext/src/form/field -g Number.js -g Base.js -g Text.js; rg -n 'nettoyer|DELETE FROM' src/test/e2e -g 'actions*.js' | Select-Object -First 40" in D:\projet\p3\gels-vente-1212
+ exited 1 in 417ms:
+4156:      * recevait les touches suivantes. Les frappes rapprochees (moins de DELAI_RAFALE_MONTANT ms) sont regroupees : le
+4157:      * calcul est fait a la premiere, puis une fois a la fin de la rafale, sur la valeur finale. Une meme saisie, avec le
+4158:      * meme net et les memes confirmations, n'est pas recalculee (trois evenements par touche). Entree, la sortie du champ
+4159:      * et la cloture calculent d'abord le montant en attente.
+4160:      */
+4161:     DELAI_RAFALE_MONTANT: 60,
+4162:     montantRecuFrappe: function (field) {
+4163:         const me = this;
+4164:         if (!field || field.isDestroyed || field.destroyed) {
+4165:             return;
+4166:         }
+4167:         const maintenant = Date.now(), precedente = me._montantRecuFrappeA || 0;
+4168:         me._montantRecuFrappeA = maintenant;
+4169:         if (me._montantRecuMinuteur) {
+4170:             clearTimeout(me._montantRecuMinuteur);
+4171:             me._montantRecuMinuteur = null;
+4172:         }
+4173:         /* champ vide : toujours traite tout de suite (il leve le blocage d'une alerte annulee ; retour de Codex du
+4174:            12/12 : un effacement suivi d'un collage dans la foulee ne doit pas sauter cette etape) */
+4175:         const vide = String(field.getRawValue() || '').replace(/\D/g, '') === '';
+4176:         if (!vide && maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
+4177:             me._montantRecuEnAttente = field;
+4178:             me._montantRecuMinuteur = setTimeout(function () {
+4179:                 me.montantRecuSansAttente();
+4180:             }, me.DELAI_RAFALE_MONTANT);
+4181:             return;
+4182:         }
+4183:         me._montantRecuEnAttente = null;
+4184:         me.montantRecuTraiter(field);
+4185:     },
+src/main/webapp/general/ext/src/form/field\Text.js:48: * field. This can be controlled with the {@link #validateOnChange}, {@link #checkChangeEvents}, and
+src/main/webapp/general/ext/src/form/field\Text.js:49: * {@link #checkChangeBuffer} configurations. Also see the details on Form Validation in the
+src/main/webapp/general/ext/src/form/field\Text.js:386:            value = me.getRawValue(),
+src/main/webapp/general/ext/src/form/field\Text.js:497:            isEmpty = me.getRawValue().length < 1 && !me.hasFocus;
+src/main/webapp/general/ext/src/form/field\Text.js:565:    onFocus: function() {
+src/main/webapp/general/ext/src/form/field\Text.js:611:            this.setValue(state.value);
+src/main/webapp/general/ext/src/form/field\Text.js:621:    getRawValue: function() {
+src/main/webapp/general/ext/src/form/field\Text.js:636:    setValue: function(value) {
+src/main/webapp/general/ext/src/form/field\Text.js:715:        value = value || me.processRawValue(me.getRawValue());
+src/main/webapp/general/ext/src/form/field\Text.js:765:    selectText : function(start, end){
+src/main/webapp/general/ext/src/form/field\Text.js:767:            v = me.getRawValue(),
+src/main/webapp/general/ext/src/form/field\Number.js:104: *                     field.setValue(value + value % 2);
+src/main/webapp/general/ext/src/form/field\Number.js:254:        value = Ext.isDefined(value) ? value : this.processRawValue(this.getRawValue());
+src/main/webapp/general/ext/src/form/field\Number.js:266:        num = me.parseValue(value);
+src/main/webapp/general/ext/src/form/field\Number.js:283:    rawToValue: function(rawValue) {
+src/main/webapp/general/ext/src/form/field\Number.js:284:        var value = this.fixPrecision(this.parseValue(rawValue));
+src/main/webapp/general/ext/src/form/field\Number.js:294:        value = me.parseValue(value);
+src/main/webapp/general/ext/src/form/field\Number.js:381:    parseValue : function(value) {
+src/main/webapp/general/ext/src/form/field\Number.js:405:            v = me.parseValue(me.getRawValue());
+src/main/webapp/general/ext/src/form/field\Number.js:408:            me.setValue(v);
+src/main/webapp/general/ext/src/form/field\Number.js:457:        me.setValue(value);
+src/main/webapp/general/ext/src/form/field\Base.js:35: * {@link #value} config and manipulated via the {@link #getValue} and {@link #setValue} methods. This main
+src/main/webapp/general/ext/src/form/field\Base.js:41: * and is normally a String. The {@link #getRawValue} and {@link #setRawValue} methods can be used to directly
+src/main/webapp/general/ext/src/form/field\Base.js:42: * work with the raw value, though it is recommended to use getValue and setValue in most cases.
+src/main/webapp/general/ext/src/form/field\Base.js:45: * {@link #rawToValue} methods. If you are implementing a subclass that uses a non-String value data type, you
+src/main/webapp/general/ext/src/form/field\Base.js:202:     * @cfg {String[]} checkChangeEvents
+src/main/webapp/general/ext/src/form/field\Base.js:221:    checkChangeEvents: Ext.isIE && (!document.documentMode || document.documentMode < 9) ?
+src/main/webapp/general/ext/src/form/field\Base.js:226:     * @cfg {Number} checkChangeBuffer
+src/main/webapp/general/ext/src/form/field\Base.js:227:     * Defines a timeout in milliseconds for buffering {@link #checkChangeEvents} that fire in rapid succession.
+src/main/webapp/general/ext/src/form/field\Base.js:230:    checkChangeBuffer: 50,
+src/main/webapp/general/ext/src/form/field\Base.js:370:            value      : me.getRawValue(),
+src/main/webapp/general/ext/src/form/field\Base.js:477:        return this.processRawValue(this.getRawValue());
+src/main/webapp/general/ext/src/form/field\Base.js:485:    getRawValue: function() {
+src/main/webapp/general/ext/src/form/field\Base.js:494:     * validation. To set the value with these additional inspections see {@link #setValue}.
+src/main/webapp/general/ext/src/form/field\Base.js:520:     * how value objects passed to {@link #setValue} are shown to the user, including localization. For instance, for a
+src/main/webapp/general/ext/src/form/field\Base.js:521:     * {@link Ext.form.field.Date}, this would control how a Date object passed to {@link #setValue} would be converted
+src/main/webapp/general/ext/src/form/field\Base.js:524:     * See {@link #rawToValue} for the opposite conversion.
+src/main/webapp/general/ext/src/form/field\Base.js:552:    rawToValue: Ext.identityFn,
+src/main/webapp/general/ext/src/form/field\Base.js:555:     * Performs any necessary manipulation of a raw field value to prepare it for {@link #rawToValue conversion} and/or
+src/main/webapp/general/ext/src/form/field\Base.js:567:     * particular field (e.g. a Date object for {@link Ext.form.field.Date}), as the result of calling {@link #rawToValue} on
+src/main/webapp/general/ext/src/form/field\Base.js:568:     * the field's {@link #processRawValue processed} String value. To return the raw String value, see {@link #getRawValue}.
+src/main/webapp/general/ext/src/form/field\Base.js:573:            val = me.rawToValue(me.processRawValue(me.getRawValue()));
+src/main/webapp/general/ext/src/form/field\Base.js:584:    setValue: function(value) {
+src/main/webapp/general/ext/src/form/field\Base.js:587:        return me.mixins.field.setValue.call(me, value);
+src/main/webapp/general/ext/src/form/field\Base.js:665:            events = me.checkChangeEvents,
+src/main/webapp/general/ext/src/form/field\Base.js:676:                onChangeTask.delay(me.checkChangeBuffer);
+src/main/webapp/general/ext/src/form/field\Base.js:699:        // In IE if propertychange is one of the checkChangeEvents, we need to remove
+src/main/webapp/general/ext/src/form/field\Base.js:733:        return validate ? me.validateValue(me.processRawValue(me.getRawValue())) : disabled;
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/main/webapp/general/app/controller/VenteCtr.js; for($i=2331;$i -le 2360;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; rg -n '"'DELETE FROM|function nettoyer' src/test/e2e/ligne-comptant src/test/e2e -g '*article*' -g '*commun*' | Select-Object -First 35; rg -n 'selectOnFocus|\\.select\\(' src/main/webapp/general/ext/src/form/field/Text.js" in D:\projet\p3\gels-vente-1212
+ succeeded in 405ms:
+2331:                 combo.doQueryTask.cancel();
+2332:             }
+2333:         } catch (e) {
+2334:         }
+2335:     },
+2336:     onMontantRecuVnoKey: function (field, e, options) {
+2337:         let me = this;
+2338:         if (e.getKey() === e.ENTER) {
+2339:             me.montantRecuSansAttente(); // fin d'une rafale (douchette) : le dernier montant est calcule avant la cloture
+2340:             let montantVerse = parseInt(field.getValue());
+2341:             if (montantVerse >= 0) {
+2342:                 me.doCloture();
+2343: 
+2344:             } else {
+2345:                 Ext.MessageBox.show({
+2346:                     title: 'Message',
+2347:                     width: 550,
+2348:                     msg: 'Veuillez saisir le montant �� payer',
+2349:                     buttons: Ext.MessageBox.OK,
+2350:                     icon: Ext.MessageBox.WARNING,
+2351:                     fn: function (buttonId) {
+2352:                         if (buttonId === "ok") {
+2353:                             field.focus(true, 50);
+2354:                         }
+2355:                     }
+2356:                 });
+2357:             }
+2358: 
+2359:         }
+2360: 
+src/test/e2e\audits\test-fiche-article-qte-restante-lot.js:22:  C.etat.restaurations.push("DELETE FROM t_lot WHERE lg_LOT_ID = '" + lot + "'");
+src/test/e2e\audits\commun.js:133:function nettoyer() {
+src/test/e2e\audits\commun.js:153:    'DELETE FROM vente_modifiee_ligne WHERE modification_id IN (SELECT id FROM vente_modifiee WHERE vente_id IN (SELECT id FROM za_v) OR vente_origine_id IN (SELECT id FROM za_v))',
+src/test/e2e\audits\commun.js:154:    'DELETE FROM vente_modifiee WHERE vente_id IN (SELECT id FROM za_v) OR vente_origine_id IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:157:      ? ['DELETE FROM vente_motif WHERE vente_id IN (SELECT id FROM za_v) OR nouvelle_vente_id IN (SELECT id FROM za_v)'] : []),
+src/test/e2e\audits\commun.js:160:      ? ['DELETE FROM vente_prise_caisse WHERE vente_id IN (SELECT id FROM za_v)'] : []),
+src/test/e2e\audits\commun.js:161:    'DELETE FROM vente_exclu WHERE preenregistrement_id IN (SELECT id FROM za_v) OR tiersPayant_id IN ' + tps,
+src/test/e2e\audits\commun.js:162:    'DELETE FROM vente_reglement WHERE vente_id IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:163:    'DELETE FROM annulation_recette WHERE preenregistrement_id IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:164:    'DELETE FROM annulation_snapshot WHERE idVente IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:165:    'DELETE FROM hmvtproduit WHERE pkey IN (SELECT id FROM za_l) OR lg_PREENREGISTREMENT_DETAIL_ID IN (SELECT id FROM za_l)',
+src/test/e2e\audits\commun.js:166:    'DELETE FROM mvttransaction WHERE pkey IN (SELECT id FROM za_v) OR vente_id IN (SELECT id FROM za_v) OR pkey IN (SELECT id FROM za_d) OR pkey IN (SELECT id FROM za_f)',
+src/test/e2e\audits\commun.js:167:    'DELETE FROM t_mvt_caisse WHERE str_NUM_PIECE_COMPTABLE IN (SELECT id FROM za_d)',
+src/test/e2e\audits\commun.js:168:    'DELETE FROM t_reglement WHERE str_REF_RESSOURCE IN (SELECT id FROM za_d)',
+src/test/e2e\audits\commun.js:169:    'DELETE FROM t_dossier_reglement_detail WHERE lg_DOSSIER_REGLEMENT_ID IN (SELECT id FROM za_d)',
+src/test/e2e\audits\commun.js:170:    'DELETE FROM t_dossier_reglement WHERE lg_DOSSIER_REGLEMENT_ID IN (SELECT id FROM za_d)',
+src/test/e2e\audits\commun.js:171:    'DELETE FROM t_groupe_factures WHERE lg_FACTURES_ID IN (SELECT id FROM za_f)',
+src/test/e2e\audits\commun.js:172:    'DELETE FROM t_facture_detail WHERE lg_FACTURE_ID IN (SELECT id FROM za_f)',
+src/test/e2e\audits\commun.js:174:    'DELETE FROM t_facture WHERE lg_FACTURE_ID IN (SELECT id FROM za_f)',
+src/test/e2e\audits\commun.js:175:    'DELETE FROM t_recettes WHERE str_REF_FACTURE IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:176:    'DELETE FROM t_preenregistrement_compte_client WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v) OR lg_COMPTE_CLIENT_ID IN ' + comptesDuTest,
+src/test/e2e\audits\commun.js:177:    'DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:178:    'DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:180:    'DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
+src/test/e2e\audits\commun.js:181:    'DELETE FROM t_reglement WHERE lg_REGLEMENT_ID IN (SELECT id FROM za_r)',
+src/test/e2e\audits\commun.js:184:    "DELETE FROM hmvtproduit WHERE typeMvt = '13' AND createdAt >= '" + DEBUT + "' AND lg_FAMILLE_ID IN (" + liste(etat.produits.map((p) => p.id)) + ")"
+src/test/e2e\audits\commun.js:188:    'DELETE FROM retour_carnet_detail WHERE retour_carnet_id IN (SELECT id FROM retour_carnet WHERE tierspayant_id IN ' + tps + ')',
+src/test/e2e\audits\commun.js:189:    'DELETE FROM retour_carnet WHERE tierspayant_id IN ' + tps,
+src/test/e2e\audits\commun.js:190:    'DELETE FROM reglement_carnet WHERE tierspayant_id IN ' + tps,
+src/test/e2e\audits\commun.js:191:    'DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_ID IN ' + comptesDuTest + ' OR lg_TIERS_PAYANT_ID IN ' + tps,
+src/test/e2e\audits\commun.js:192:    'DELETE FROM t_ayant_droit WHERE lg_CLIENT_ID IN ' + clientsDuTest,
+src/test/e2e\audits\commun.js:193:    'DELETE FROM t_compte_client WHERE lg_CLIENT_ID IN ' + clientsDuTest + ' OR p_KEY IN ' + tps,
+src/test/e2e\audits\commun.js:194:    'DELETE FROM t_client WHERE lg_CLIENT_ID IN ' + clientsDuTest,
+src/test/e2e\audits\commun.js:195:    'DELETE FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID IN ' + tps,
+src/test/e2e\audits\commun.js:196:    "DELETE FROM t_groupe_factures WHERE lg_GROUPE_ID IN (SELECT lg_GROUPE_ID FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%')",
+210:     * @cfg {Boolean} [selectOnFocus=false]
+350:        if(me.selectOnFocus || me.emptyText){
+542:        if (me.selectOnFocus || isEmpty) {
+550:                inputEl.dom.select();
+560:                input.select();
+783:                range.select();
+
+codex
+Le chemin de reconstruction du sélecteur est rétabli. Deux limites ressortent de la lecture du diff : le classement du premier intervalle après un retour au premier plan et la réécriture concurrente du journal par le test.
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command '$a=Get-Content src/test/e2e/audits/commun.js; for($i=133;$i -le 150;$i++){'"'{0}: {1}' -f "'$i,$a[$i-1]}; rg -n '"'majVoletTicketMonnaie:|getSelectedProduitRecord:|getPicker:|destroyed = true|isDestroyed = true' src/main/webapp/general/app/controller/VenteCtr.js src/main/webapp/general/ext/src/form/field/Picker.js src/main/webapp/general/ext/src/AbstractComponent.js; git log --oneline 380e35340..HEAD" in D:\projet\p3\gels-vente-1212
+ succeeded in 304ms:
+133: function nettoyer() {
+134:   nettoye = true;
+135:   const v = liste(ventesDuTest());
+136:   const tps = "(SELECT lg_TIERS_PAYANT_ID FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%')";
+137:   const factures = "(SELECT lg_FACTURE_ID FROM t_facture WHERE tiersPayant IN " + tps + " OR str_CUSTOMER IN " + tps
+138:     + " OR str_CUSTOMER IN (SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE p_KEY IN " + tps + ") OR str_CODE_FACTURE LIKE '" + MARQUE + "%'"
+139:     + " OR groupeTp_id IN (SELECT lg_GROUPE_ID FROM t_groupe_tierspayant WHERE str_LIBELLE LIKE '" + MARQUE + "%')"
+140:     /* factures portant un bon d'une vente du test, et leur facture de groupe */
+141:     + " OR lg_FACTURE_ID IN (SELECT d.lg_FACTURE_ID FROM t_facture_detail d WHERE d.str_REF IN (SELECT t.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID"
+142:     + "   FROM t_preenregistrement_compte_client_tiers_payent t WHERE t.lg_PREENREGISTREMENT_ID IN (" + v + ")))"
+143:     + " OR lg_FACTURE_ID IN (SELECT x.str_PERE FROM t_facture x JOIN t_facture_detail d ON d.lg_FACTURE_ID = x.lg_FACTURE_ID WHERE d.str_REF IN"
+144:     + "   (SELECT t.lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID FROM t_preenregistrement_compte_client_tiers_payent t WHERE t.lg_PREENREGISTREMENT_ID IN (" + v + "))))";
+145:   const dossiers = "(SELECT lg_DOSSIER_REGLEMENT_ID FROM t_dossier_reglement WHERE str_ORGANISME_ID IN " + clientsDuTest
+146:     + " OR str_ORGANISME_ID IN " + tps + " OR lg_FACTURE_ID IN " + factures + ")";
+147:   const etapes = [
+148:     "CREATE TEMPORARY TABLE za_v AS SELECT lg_PREENREGISTREMENT_ID id FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + v + ")",
+149:     'CREATE TEMPORARY TABLE za_l AS SELECT lg_PREENREGISTREMENT_DETAIL_ID id FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v)',
+150:     'CREATE TEMPORARY TABLE za_r AS SELECT lg_REGLEMENT_ID id FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (SELECT id FROM za_v) AND lg_REGLEMENT_ID IS NOT NULL',
+src/main/webapp/general/ext/src/form/field/Picker.js:278:    getPicker: function() {
+src/main/webapp/general/ext/src/AbstractComponent.js:3852:                me.isDestroyed = true;
+src/main/webapp/general/app/controller/VenteCtr.js:2049:    getSelectedProduitRecord: function (produitCmp) {
+src/main/webapp/general/app/controller/VenteCtr.js:4516:    majVoletTicketMonnaie: function (typeRegle, monnaie) {
+e55b7e1ae Gels de la vente, test de la rafale : precondition du cas E alignee sur l'integration (bouton desactive, pas de marque d'erreur)
+c8dff1fc2 Sonde, test d'ecran : fermeture de l'onglet duplique au premier plan avec des touches non envoyees (le resume du passage a l'arriere-plan etait deja parti)
+713cafb34 Gels de la vente, retours de Codex : reconstruction gardee si la liste du produit est detruite, champ montant recu vide toujours traite tout de suite, saisie manuelle du complement dans la cle du calcul ; sonde : ecart ignore seulement si la page est cachee ou redevenue visible apres son debut, moment date au debut du gel, sendBeacon en secours du fetch, seul le plus ancien de deux onglets garde l'identifiant
+a9eb987c9 Gels de la vente, retours de Codex : tests d'ecran rouges sur le WAR 380e35340 (liste du produit seule detruite, effacement puis collage apres une alerte annulee, blocage juste apres le retour au premier plan), pire appel unitaire des mises en page, nettoyage du test de la sonde borne a ses onglets et a son nom de poste
+
+exec
+"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command "rg -n 'ventesDuTest|DEBUT|function attendre' src/test/e2e/audits/commun.js | Select-Object -First 15; rg -n 'pagehide|pageshow|freeze' src/main/webapp/general/resources/js/sonde-gels.js; rg -n 'SEUIL_GEL|DEMARRAGE' src/main/webapp/general/resources/js/sonde-gels.js" in D:\projet\p3\gels-vente-1212
+ succeeded in 317ms:
+56:/* AUDIT_DEBUT : reprendre le nettoyage d'un lancement interrompu (nettoyer.js) */
+57:const DEBUT = process.env.AUDIT_DEBUT || q('SELECT NOW() - INTERVAL 1 SECOND');
+115:function ventesDuTest() {
+122:    + " OR (p.dt_CREATED >= '" + DEBUT + "' AND p.lg_USER_ID = '" + ADMIN + "') OR c.str_LAST_NAME LIKE '" + MARQUE + "%'"
+123:    + " OR p.lg_PARENT_ID IN (SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "')"
+135:  const v = liste(ventesDuTest());
+184:    "DELETE FROM hmvtproduit WHERE typeMvt = '13' AND createdAt >= '" + DEBUT + "' AND lg_FAMILLE_ID IN (" + liste(etat.produits.map((p) => p.id)) + ")"
+200:    "CREATE TEMPORARY TABLE za_mc AS SELECT lg_MVT_CAISSE_ID id FROM t_mvt_caisse WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'",
+209:    "DELETE FROM notification_client WHERE notification_id IN (SELECT id FROM notification WHERE user_id = '" + ADMIN + "' AND created_at >= '" + DEBUT + "')",
+210:    "DELETE FROM notification WHERE user_id = '" + ADMIN + "' AND created_at >= '" + DEBUT + "'",
+211:    "DELETE FROM t_event_log WHERE lg_USER_ID = '" + ADMIN + "' AND dt_CREATED >= '" + DEBUT + "'",
+232:  const reste = ventesDuTest().length;
+388:module.exports = { ENV_E2E, MARQUE, ADMIN, AUTRE_VENDEUR, DEBUT, ok, bilan, exec, q, liste, produit, stock, parametre, tiersPayant, encoursTp, encoursLien,
+389:  ouvrirCaisse, nettoyer, connecter, venteComptant, vente, ventesDuTest, etat, clientAssure, clientAssureParEcran, venteAssurance, lignesTp };
+639:        window.addEventListener('pagehide', function () {
+37:    var SEUIL_GEL = 1000, LENTE = 300, PERIODE = 60000, MAX_LOCAL = 5000, DEMARRAGE = 30000, GARDE_JOURS = 14, SEUIL_F = 20;
+464:            if (actif && ecart > SEUIL_GEL && touchePeriodeCachee(prec)) {
+466:            } else if (actif && ecart > SEUIL_GEL) {
+468:                var moment = prec - installee < DEMARRAGE ? 'demarrage' : 'travail';
+
+codex
+Sur `PRES-/gels-vente-1212` à `e55b7e1ae`, les corrections du sélecteur produit et de l’effacement après annulation sont confirmées. La sonde peut encore masquer un vrai gel au retour au premier plan, et le test de la sonde peut toujours écraser une ligne étrangère. Revue statique du diff depuis `380e35340` et du [premier retour](D:/projet/p3/gels-vente-1212/docs/notices/codex-gels-vente-1212/RETOUR_CODEX.md), sans modification, connexion à une base, lancement de Payara ou de navigateur, ni exécution des tests.
+
+## 1. Sélecteur produit
+
+- **Confirmé · important · régression de `380e35340` corrigée.** Si le combo vide et son store restent valides mais que `picker` référence une liste détruite, `produitVideIntact` renvoie désormais `false`. Faute d’article récupérable, Entrée sur la quantité reconstruit la vue. Le contrôle lit `picker` directement, donc un combo intact dont la liste n’a jamais été ouverte conserve le chemin rapide. C2 vérifie une reconstruction et la conservation des lignes, sans rouvrir la liste reconstruite. [VenteCtr.js, ligne 2032](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2032) · [Branchement, ligne 2432](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2432) · [Cas C2, ligne 121](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-double-entree-quantite-1212.js:121)
+
+## 2. Montant reçu
+
+- **Confirmé · important · régression de `380e35340` corrigée.** Un effacement observé annule le minuteur précédent et retire le champ en attente avant de traiter le vide. Le traitement efface `_blockedSecurityValue` et `_confirmedMaxDigitsValue`. Le collage de la même valeur peut ensuite être différé, puis déclencher à nouveau l’alerte. L’ancien montant en attente ne peut pas repasser après l’effacement. Le cas E couvre le résultat de cette séquence, avec un intervalle entre effacement et collage qui dépend du pilotage clavier. [VenteCtr.js, ligne 4162](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4162) · [Remise à zéro, ligne 4214](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4214) · [Cas E, ligne 111](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js:111)
+- **Écarté · important · nouvelle régression pour une douchette qui remplace directement la sélection.** ExtJS sélectionne le texte sans changer sa valeur. La première frappe remplace la sélection par un chiffre, sans événement `input` intermédiaire avec un champ vide. Si la douchette envoie un effacement distinct, le vide déclenche un calcul immédiat, puis les chiffres rapprochés restent regroupés. En paiement mixte automatique, ce calcul intermédiaire peut remettre provisoirement le complément au net entier. Le calcul de fin de rafale le reprend. Le cas D part d’un champ vidé et couvre la clôture immédiate par Entrée. [VenteVNO.js, ligne 1362](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/view/vente/VenteVNO.js:1362) · [ExtJS Text.js, ligne 542](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/form/field/Text.js:542) · [VenteCtr.js, ligne 11768](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:11768) · [Cas D, ligne 134](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js:134)
+- **Confirmé · important · omission de `380e35340` corrigée dans la clé. Suspecté · important · ordre du fractionnement déjà en cause à `380e35340`.** À montant et complément identiques, passer du mode automatique au mode manuel invalide désormais la clé. La vidange reste limitée à un passage. Si elle plafonne une part mobile par `setValue(netSplit)`, le `change` peut programmer un second traitement avant que le complément soit recalculé. Entrée bénéficie d’une seconde vidange à l’entrée de `doCloture`. Un appel direct à `doCloture` peut en revanche lire le complément précédent si sa seule vidange déclenche le plafonnement. Le scénario de clic reste à confirmer à l’écran. [VenteCtr.js, ligne 4186](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4186) · [Plafonnement, ligne 4226](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4226) · [Entrée, ligne 2336](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2336) · [Clôture, ligne 9133](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9133) · [Lecture du complément, ligne 9196](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9196)
+
+## 3. Sonde
+
+- **Confirmé · important · marge de `380e35340` corrigée.** Pour un écart, une touche ou une opération commencés page visible, une fin page cachée est exclue par `document.hidden`. Si la mesure se termine après le retour au premier plan, `visibleDepuis > debut` l’exclut même après plusieurs bascules, dès lors que le dernier retour a été enregistré après le début. Pour l’opération, la référence est le geste retenu, ou l’envoi si aucun geste récent n’est associé. `Infinity` est remplacé à chaque retour visible. [sonde-gels.js, ligne 69](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:69) · [Geste, ligne 250](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:250) · [Opération, ligne 290](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:290) · [Touche, ligne 320](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:320)
+- **Confirmé · important · vrai gel encore masqué dans un cas préexistant.** Si le dernier battement date de la période cachée et qu’un blocage de 1,5 s commence après le retour visible mais avant le premier battement visible, `prec < visibleDepuis`. Tout l’intervalle passe dans `ecartsCaches`, y compris le blocage au premier plan. Après un battement visible, l’ancienne marge de 100 ms a bien disparu. E2 attend 110 ms sans vérifier que ce battement a effectivement eu lieu, ce qui rend le test sensible à l’ordonnancement. [sonde-gels.js, ligne 459](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:459) · [Cas E2, ligne 296](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:296)
+- **Confirmé · mineur · classement corrigé, heure affichée préexistante.** `moment` dépend désormais du dernier battement, donc un écart qui commence à 29,5 s et finit à 31 s est classé au démarrage. Le dernier battement reste une approximation du début du blocage. Le champ `heure` est toujours renseigné lors du constat, à la fin de l’écart. [sonde-gels.js, ligne 461](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:461)
+- **Confirmé · important · secours ajouté, perte encore possible.** Un rejet de `fetch` fait tenter un Beacon avec le même corps et sans `X-Poste`. Si le quota `keepalive` reste saturé, le Beacon peut aussi être refusé. Son retour `false` est ignoré, comme sur le chemin Beacon préexistant, alors que le résumé a déjà été vidé. Le cas F exerce la fermeture nominale avec le nom du poste. Il ne force pas le rejet de `fetch`. [sonde-gels.js, ligne 571](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:571) · [Cas F, ligne 338](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:338)
+- **Confirmé · important · double renoncement de `380e35340` corrigé. Écarté · important · vol d’identifiant par sa propre instance lors d’un F5 ordinaire.** Entre deux instances qui reçoivent leurs annonces, seule la plus ancienne répond, avec départage par `moi` à la même milliseconde. Lors d’un F5 ordinaire, le nouveau document reprend l’identifiant du `sessionStorage` et annonce sa présence après installation de la sonde. L’ancien document a déjà cédé la place et ne peut plus traiter l’annonce. Le gestionnaire `pagehide` envoie le résumé et ne répond pas sur le canal. Le test F couvre deux onglets vivants avec une origine déjà installée. Il ne couvre ni F5 ni les démarrages simultanés. [sonde-gels.js, ligne 79](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:79) · [Fermeture et arbitrage, ligne 639](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:639) · [Cas F, ligne 309](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:309)
+
+## 4. Tests
+
+- **Confirmé · bloquant · périmètre réduit, risque de perte préexistant toujours présent.** Le repère `null` protège contre un nettoyage après échec précoce. Le filtre exige le login et soit un onglet connu, soit le libellé fixe `ZZAUDIT CAISSE 1212`. Deux exécutions concurrentes sous le même login partagent donc ce libellé et peuvent s’effacer des lignes. Indépendamment du filtre, un ajout serveur entre la lecture et `writeFileSync` peut disparaître, même pour un autre login. Le verrou Java protège les ajouts Java, tandis que la réécriture Node s’effectue hors de ce verrou. [Test sonde, ligne 47](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:47) · [Nettoyage, ligne 59](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:59) · [SondeGelsJournal.java, ligne 319](D:/projet/p3/gels-vente-1212/src/main/java/rest/service/impl/serveur/SondeGelsJournal.java:319)
+- **Confirmé · important · angle mort du total corrigé.** Deux mises en page dans un appel et zéro dans le suivant échouent désormais grâce à `pire > 1`. **Confirmé · mineur · limite de couverture préexistante.** Si une méthode attendue ne passe jamais par l’instrumentation, elle est absente de `r.appels` et ce contrôle ne la signale pas. [commun-gels.js, ligne 107](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/commun-gels.js:107) · [Test assurance, ligne 64](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-assurance-mises-en-page-1212.js:64)
+- **Confirmé · bloquant · autre risque de nettoyage préexistant.** L’utilitaire `A.nettoyer()` appelé par les cinq tests d’écran sélectionne encore les ventes créées depuis le repère par le compte d’audit. Une vente extérieure au test, créée sous ce même compte pendant la fenêtre, peut donc entrer dans le périmètre de suppression. [audits/commun.js, ligne 115](D:/projet/p3/gels-vente-1212/src/test/e2e/audits/commun.js:115) · [Construction du périmètre de suppression, ligne 133](D:/projet/p3/gels-vente-1212/src/test/e2e/audits/commun.js:133)
+tokens used
+48 900
+Sur `PRES-/gels-vente-1212` à `e55b7e1ae`, les corrections du sélecteur produit et de l’effacement après annulation sont confirmées. La sonde peut encore masquer un vrai gel au retour au premier plan, et le test de la sonde peut toujours écraser une ligne étrangère. Revue statique du diff depuis `380e35340` et du [premier retour](D:/projet/p3/gels-vente-1212/docs/notices/codex-gels-vente-1212/RETOUR_CODEX.md), sans modification, connexion à une base, lancement de Payara ou de navigateur, ni exécution des tests.
+
+## 1. Sélecteur produit
+
+- **Confirmé · important · régression de `380e35340` corrigée.** Si le combo vide et son store restent valides mais que `picker` référence une liste détruite, `produitVideIntact` renvoie désormais `false`. Faute d’article récupérable, Entrée sur la quantité reconstruit la vue. Le contrôle lit `picker` directement, donc un combo intact dont la liste n’a jamais été ouverte conserve le chemin rapide. C2 vérifie une reconstruction et la conservation des lignes, sans rouvrir la liste reconstruite. [VenteCtr.js, ligne 2032](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2032) · [Branchement, ligne 2432](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2432) · [Cas C2, ligne 121](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-double-entree-quantite-1212.js:121)
+
+## 2. Montant reçu
+
+- **Confirmé · important · régression de `380e35340` corrigée.** Un effacement observé annule le minuteur précédent et retire le champ en attente avant de traiter le vide. Le traitement efface `_blockedSecurityValue` et `_confirmedMaxDigitsValue`. Le collage de la même valeur peut ensuite être différé, puis déclencher à nouveau l’alerte. L’ancien montant en attente ne peut pas repasser après l’effacement. Le cas E couvre le résultat de cette séquence, avec un intervalle entre effacement et collage qui dépend du pilotage clavier. [VenteCtr.js, ligne 4162](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4162) · [Remise à zéro, ligne 4214](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4214) · [Cas E, ligne 111](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js:111)
+- **Écarté · important · nouvelle régression pour une douchette qui remplace directement la sélection.** ExtJS sélectionne le texte sans changer sa valeur. La première frappe remplace la sélection par un chiffre, sans événement `input` intermédiaire avec un champ vide. Si la douchette envoie un effacement distinct, le vide déclenche un calcul immédiat, puis les chiffres rapprochés restent regroupés. En paiement mixte automatique, ce calcul intermédiaire peut remettre provisoirement le complément au net entier. Le calcul de fin de rafale le reprend. Le cas D part d’un champ vidé et couvre la clôture immédiate par Entrée. [VenteVNO.js, ligne 1362](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/view/vente/VenteVNO.js:1362) · [ExtJS Text.js, ligne 542](D:/projet/p3/gels-vente-1212/src/main/webapp/general/ext/src/form/field/Text.js:542) · [VenteCtr.js, ligne 11768](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:11768) · [Cas D, ligne 134](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-montant-recu-rafale-1212.js:134)
+- **Confirmé · important · omission de `380e35340` corrigée dans la clé. Suspecté · important · ordre du fractionnement déjà en cause à `380e35340`.** À montant et complément identiques, passer du mode automatique au mode manuel invalide désormais la clé. La vidange reste limitée à un passage. Si elle plafonne une part mobile par `setValue(netSplit)`, le `change` peut programmer un second traitement avant que le complément soit recalculé. Entrée bénéficie d’une seconde vidange à l’entrée de `doCloture`. Un appel direct à `doCloture` peut en revanche lire le complément précédent si sa seule vidange déclenche le plafonnement. Le scénario de clic reste à confirmer à l’écran. [VenteCtr.js, ligne 4186](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4186) · [Plafonnement, ligne 4226](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:4226) · [Entrée, ligne 2336](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:2336) · [Clôture, ligne 9133](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9133) · [Lecture du complément, ligne 9196](D:/projet/p3/gels-vente-1212/src/main/webapp/general/app/controller/VenteCtr.js:9196)
+
+## 3. Sonde
+
+- **Confirmé · important · marge de `380e35340` corrigée.** Pour un écart, une touche ou une opération commencés page visible, une fin page cachée est exclue par `document.hidden`. Si la mesure se termine après le retour au premier plan, `visibleDepuis > debut` l’exclut même après plusieurs bascules, dès lors que le dernier retour a été enregistré après le début. Pour l’opération, la référence est le geste retenu, ou l’envoi si aucun geste récent n’est associé. `Infinity` est remplacé à chaque retour visible. [sonde-gels.js, ligne 69](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:69) · [Geste, ligne 250](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:250) · [Opération, ligne 290](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:290) · [Touche, ligne 320](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:320)
+- **Confirmé · important · vrai gel encore masqué dans un cas préexistant.** Si le dernier battement date de la période cachée et qu’un blocage de 1,5 s commence après le retour visible mais avant le premier battement visible, `prec < visibleDepuis`. Tout l’intervalle passe dans `ecartsCaches`, y compris le blocage au premier plan. Après un battement visible, l’ancienne marge de 100 ms a bien disparu. E2 attend 110 ms sans vérifier que ce battement a effectivement eu lieu, ce qui rend le test sensible à l’ordonnancement. [sonde-gels.js, ligne 459](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:459) · [Cas E2, ligne 296](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:296)
+- **Confirmé · mineur · classement corrigé, heure affichée préexistante.** `moment` dépend désormais du dernier battement, donc un écart qui commence à 29,5 s et finit à 31 s est classé au démarrage. Le dernier battement reste une approximation du début du blocage. Le champ `heure` est toujours renseigné lors du constat, à la fin de l’écart. [sonde-gels.js, ligne 461](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:461)
+- **Confirmé · important · secours ajouté, perte encore possible.** Un rejet de `fetch` fait tenter un Beacon avec le même corps et sans `X-Poste`. Si le quota `keepalive` reste saturé, le Beacon peut aussi être refusé. Son retour `false` est ignoré, comme sur le chemin Beacon préexistant, alors que le résumé a déjà été vidé. Le cas F exerce la fermeture nominale avec le nom du poste. Il ne force pas le rejet de `fetch`. [sonde-gels.js, ligne 571](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:571) · [Cas F, ligne 338](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:338)
+- **Confirmé · important · double renoncement de `380e35340` corrigé. Écarté · important · vol d’identifiant par sa propre instance lors d’un F5 ordinaire.** Entre deux instances qui reçoivent leurs annonces, seule la plus ancienne répond, avec départage par `moi` à la même milliseconde. Lors d’un F5 ordinaire, le nouveau document reprend l’identifiant du `sessionStorage` et annonce sa présence après installation de la sonde. L’ancien document a déjà cédé la place et ne peut plus traiter l’annonce. Le gestionnaire `pagehide` envoie le résumé et ne répond pas sur le canal. Le test F couvre deux onglets vivants avec une origine déjà installée. Il ne couvre ni F5 ni les démarrages simultanés. [sonde-gels.js, ligne 79](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:79) · [Fermeture et arbitrage, ligne 639](D:/projet/p3/gels-vente-1212/src/main/webapp/general/resources/js/sonde-gels.js:639) · [Cas F, ligne 309](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:309)
+
+## 4. Tests
+
+- **Confirmé · bloquant · périmètre réduit, risque de perte préexistant toujours présent.** Le repère `null` protège contre un nettoyage après échec précoce. Le filtre exige le login et soit un onglet connu, soit le libellé fixe `ZZAUDIT CAISSE 1212`. Deux exécutions concurrentes sous le même login partagent donc ce libellé et peuvent s’effacer des lignes. Indépendamment du filtre, un ajout serveur entre la lecture et `writeFileSync` peut disparaître, même pour un autre login. Le verrou Java protège les ajouts Java, tandis que la réécriture Node s’effectue hors de ce verrou. [Test sonde, ligne 47](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:47) · [Nettoyage, ligne 59](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-sonde-integree-1212.js:59) · [SondeGelsJournal.java, ligne 319](D:/projet/p3/gels-vente-1212/src/main/java/rest/service/impl/serveur/SondeGelsJournal.java:319)
+- **Confirmé · important · angle mort du total corrigé.** Deux mises en page dans un appel et zéro dans le suivant échouent désormais grâce à `pire > 1`. **Confirmé · mineur · limite de couverture préexistante.** Si une méthode attendue ne passe jamais par l’instrumentation, elle est absente de `r.appels` et ce contrôle ne la signale pas. [commun-gels.js, ligne 107](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/commun-gels.js:107) · [Test assurance, ligne 64](D:/projet/p3/gels-vente-1212/src/test/e2e/gels-vente/test-assurance-mises-en-page-1212.js:64)
+- **Confirmé · bloquant · autre risque de nettoyage préexistant.** L’utilitaire `A.nettoyer()` appelé par les cinq tests d’écran sélectionne encore les ventes créées depuis le repère par le compte d’audit. Une vente extérieure au test, créée sous ce même compte pendant la fenêtre, peut donc entrer dans le périmètre de suppression. [audits/commun.js, ligne 115](D:/projet/p3/gels-vente-1212/src/test/e2e/audits/commun.js:115) · [Construction du périmètre de suppression, ligne 133](D:/projet/p3/gels-vente-1212/src/test/e2e/audits/commun.js:133)

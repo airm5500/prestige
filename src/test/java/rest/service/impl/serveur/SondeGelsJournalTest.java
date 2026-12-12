@@ -116,6 +116,94 @@ class SondeGelsJournalTest {
         }
     }
 
+    private static final String[] FONCTIONS = { "mise en page", "VenteCtr.onQtySpecialKey",
+            "VenteCtr.montantRecuFrappe", "App.onLoadNewComponent" };
+
+    /*
+     * Fiabilite de la sonde (12/12) : onglet, moment du gel (demarrage / travail), ou est passe le temps, temps par
+     * fonction. 4 000 resumes tires au hasard (graine fixe), la moitie avec des saisies injectees dans chaque champ :
+     * les noms de fonctions et les nombres sont gardes tels quels, rien de saisi ne passe, les bornes tiennent.
+     */
+    @Test
+    void ongletMomentEtFonctionsGardesSansRienDeSaisi() {
+        Random r = new Random(20261212L);
+        for (int i = 0; i < 4000; i++) {
+            boolean injecter = i % 2 == 1;
+            String onglet = Long.toString(1_700_000_000_000L + r.nextInt(1_000_000), 36) + "ab" + r.nextInt(10);
+            String moment = r.nextBoolean() ? "demarrage" : "travail";
+            JSONArray plusLongues = new JSONArray();
+            int nPl = r.nextInt(9);
+            for (int k = 0; k < nPl; k++) {
+                plusLongues.put((20 + r.nextInt(3000)) + " ms " + FONCTIONS[r.nextInt(FONCTIONS.length)]
+                        + (r.nextBoolean() ? " > " + FONCTIONS[r.nextInt(FONCTIONS.length)] : ""));
+            }
+            if (injecter) {
+                plusLongues.put("12 ms " + SAISIES[r.nextInt(SAISIES.length)]);
+            }
+            long mep = r.nextInt(5000);
+            JSONObject olt = new JSONObject().put("misesEnPageMs", mep).put("plusLongues", plusLongues);
+            JSONObject pf = new JSONObject();
+            int nF = r.nextInt(FONCTIONS.length + 1);
+            for (int k = 0; k < nF; k++) {
+                pf.put(FONCTIONS[k], new JSONObject().put("appels", 1 + r.nextInt(500)).put("ms", r.nextInt(90000))
+                        .put("pireMs", r.nextInt(5000)));
+            }
+            if (injecter) {
+                pf.put(SAISIES[r.nextInt(SAISIES.length)], new JSONObject().put("appels", 1).put("ms", 30));
+            }
+            JSONObject recu = new JSONObject().put("onglet", injecter && r.nextBoolean() ? "DUPONT Marie" : onglet)
+                    .put("touches", new JSONObject().put("total", 0))
+                    .put("gels",
+                            new JSONArray().put(new JSONObject().put("heure", "11:22:33").put("dureeMs", 1500)
+                                    .put("moment",
+                                            injecter && r.nextBoolean() ? SAISIES[r.nextInt(SAISIES.length)] : moment)
+                                    .put("ouLeTemps", olt)))
+                    .put("lentes", new JSONArray()
+                            .put(new JSONObject().put("heure", "11:22:34").put("delaiMs", 400).put("ouLeTemps", olt)))
+                    .put("parFonction", pf);
+            JSONObject l = SondeGelsJournal.nettoyer(recu, "2026-12-12T10:00:00", "CAISSE 1", "caisse1", "Chrome 120");
+            JSONObject g = l.getJSONArray("gels").getJSONObject(0);
+            String m = g.getString("moment");
+            assertTrue(m.equals(moment) || (injecter && m.isEmpty()), "moment : " + m);
+            String o = l.getString("onglet");
+            assertTrue(o.equals(onglet) || (injecter && o.isEmpty()), "onglet : " + o);
+            for (JSONObject x : List.of(g.getJSONObject("ouLeTemps"),
+                    l.getJSONArray("lentes").getJSONObject(0).getJSONObject("ouLeTemps"))) {
+                assertEquals(mep, x.getLong("misesEnPageMs"));
+                JSONArray pl = x.getJSONArray("plusLongues");
+                assertEquals(Math.min(SondeGelsJournal.MAX_PLUS_LONGUES, nPl), pl.length(), "fonctions gardees");
+                for (int k = 0; k < pl.length(); k++) {
+                    assertEquals(plusLongues.getString(k), pl.getString(k));
+                }
+            }
+            JSONObject pfl = l.getJSONObject("parFonction");
+            assertEquals(nF, pfl.length());
+            for (int k = 0; k < nF; k++) {
+                JSONObject a = pf.getJSONObject(FONCTIONS[k]), b = pfl.getJSONObject(FONCTIONS[k]);
+                assertEquals(a.getLong("appels"), b.getLong("appels"));
+                assertEquals(a.getLong("ms"), b.getLong("ms"));
+                assertEquals(a.getLong("pireMs"), b.getLong("pireMs"));
+            }
+            String ligne = l.toString();
+            for (String s : SAISIES) {
+                if (!s.equals("a") && !s.equals("é")) {
+                    assertFalse(ligne.contains(s), "saisie passee au journal : " + s + " dans " + ligne);
+                }
+            }
+        }
+        /* bornes : nombres negatifs ou demesures ramenes, plus de 40 fonctions coupees */
+        JSONObject trop = new JSONObject();
+        for (int k = 0; k < 60; k++) {
+            trop.put("Ctr.f" + k, new JSONObject().put("appels", -3).put("ms", 9e15).put("pireMs", 9e12));
+        }
+        JSONObject l = SondeGelsJournal.nettoyer(new JSONObject().put("parFonction", trop), "d", "p", "u", "n");
+        assertEquals(SondeGelsJournal.MAX_FONCTIONS, l.getJSONObject("parFonction").length());
+        JSONObject f = l.getJSONObject("parFonction").getJSONObject(l.getJSONObject("parFonction").keys().next());
+        assertEquals(0, f.getLong("appels"));
+        assertEquals(SondeGelsJournal.MAX_MS * 1000, f.getLong("ms"));
+        assertEquals(SondeGelsJournal.MAX_MS, f.getLong("pireMs"));
+    }
+
     @Test
     void valeursHorsBornesOuNegativesRamenees() {
         JSONObject recu = new JSONObject().put("touches", new JSONObject().put("total", -5).put("pireMs", 9e12))
