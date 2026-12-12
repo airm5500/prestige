@@ -335,11 +335,17 @@ const SONDE_TM = (() => {
   let rel = null; try { rel = JSON.parse(fs.readFileSync(path.join(telechargements, fichier), 'utf8')); } catch (e) { /* */ }
   const ongletsFichier = rel && Array.isArray(rel.onglets) ? rel.onglets.map((o) => o.onglet) : [];
   ok('F. fichier du bouton de la pastille : les deux onglets repris', ongletsFichier.includes(id1) && ongletsFichier.includes(id3), fichier + ' ' + JSON.stringify(ongletsFichier));
+  /* fermeture de l'onglet duplique au premier plan, avec des touches pas encore envoyees */
+  await cdp.send('Target.activateTarget', { targetId: t3 });
+  await pause(800);
+  await D.taper('678', 60);
+  await pause(600);
   const nLignesF = lignesDuTest().length;
   await cdp.send('Target.closeTarget', { targetId: t3 });
   await pause(3000);
   const lF = lignesDuTest().slice(nLignesF).filter((l) => l.onglet === id3);
-  ok('F. fermeture de l onglet duplique : dernier resume recu une fois, avec son onglet et le nom du poste', lF.length >= 1 && lF.every((l) => l.poste === POSTE)
+  ok('F. fermeture de l onglet duplique : dernier resume recu une fois, avec son onglet, le nom du poste et ses 3 touches', lF.length >= 1 && lF.every((l) => l.poste === POSTE)
+    && lF.reduce((n, l) => n + ((l.touches && l.touches.total) || 0), 0) === 3
     && new Set(lF.map((l) => l.sequence)).size === lF.length, JSON.stringify(lF.map((l) => [l.onglet, l.poste, l.touches && l.touches.total])));
 
   /* ---------- H. meme scenario, sonde integree et Tampermonkey ---------- */
