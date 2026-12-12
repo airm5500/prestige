@@ -66,13 +66,15 @@
         var touches, parEcran, lentes, gels, operations, operationsLentes, parFonction;
         var cumul = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, gels: 0, gelsDemarrage: 0, lentes: 0, envois: 0, operations: 0,
             operationsLentes: 0, ecartsCaches: 0};
-        /* page cachee : instant du dernier changement de visibilite ; un ecart qui le touche n'est pas un gel */
-        var cacheeDepuis = document.hidden ? installee : -1;
+        /* page cachee : un ecart compte comme gel seulement si la page est restee visible de bout en bout, c'est-a-dire
+           si elle n'est pas cachee maintenant et n'est pas redevenue visible apres le debut de l'ecart. Pas de marge :
+           un blocage qui commence juste apres le retour au premier plan est un vrai gel (retour de Codex du 12/12). */
+        var visibleDepuis = document.hidden ? Infinity : -1;
         var touchePeriodeCachee = function (debut) {
-            return document.hidden || cacheeDepuis >= debut - 100;
+            return document.hidden || visibleDepuis > debut;
         };
         document.addEventListener('visibilitychange', function () {
-            cacheeDepuis = performance.now();
+            visibleDepuis = document.hidden ? Infinity : performance.now();
         });
         /* un releve par onglet : identifiant garde dans sessionStorage (survit a F5 dans le meme onglet) */
         var nouvelId = function () {
@@ -462,7 +464,8 @@
             if (actif && ecart > SEUIL_GEL && touchePeriodeCachee(prec)) {
                 cumul.ecartsCaches++;
             } else if (actif && ecart > SEUIL_GEL) {
-                var moment = t - installee < DEMARRAGE ? 'demarrage' : 'travail';
+                /* moment du debut du gel : un gel commence a 29,5 s reste un gel du demarrage */
+                var moment = prec - installee < DEMARRAGE ? 'demarrage' : 'travail';
                 if (moment === 'demarrage') {
                     cumul.gelsDemarrage++;
                 } else {
@@ -584,7 +587,14 @@
                         entetes['X-Poste'] = encodeURIComponent(poste);
                     }
                     window.fetch(URL_ENVOI, {method: 'POST', keepalive: true, credentials: 'same-origin', headers: entetes, body: corps})['catch'](function () {
-                        /* une mesure perdue ne doit jamais gener la caisse */
+                        /* fetch refuse (quota keepalive) : sendBeacon en secours, sans le nom du poste */
+                        try {
+                            if (navigator.sendBeacon) {
+                                navigator.sendBeacon(URL_ENVOI, new Blob([corps], {type: 'application/json'}));
+                            }
+                        } catch (e) {
+                            /* une mesure perdue ne doit jamais gener la caisse */
+                        }
                     });
                     return r;
                 }
@@ -633,10 +643,14 @@
         /* onglet duplique : il recoit une copie du sessionStorage, donc le meme identifiant qu'un onglet ouvert ; le nouveau
            le demande aux autres et, si l'identifiant est deja pris, en prend un neuf avec un releve vide */
         try {
-            var moi = nouvelId(), canal = new BroadcastChannel('prestige.sondeGels');
+            /* seul le plus ancien des deux garde l'identifiant (deux demarrages simultanes ne changent pas tous les deux) */
+            var moi = nouvelId(), canal = new BroadcastChannel('prestige.sondeGels'), ne = Date.now();
+            var plusAncien = function (x) {
+                return ne < x.ne || (ne === x.ne && moi < x.de);
+            };
             canal.onmessage = function (m) {
                 var x = m.data || {};
-                if (x.qui === onglet && x.de !== moi) {
+                if (x.qui === onglet && x.de !== moi && plusAncien(x)) {
                     canal.postMessage({deja: onglet, pour: x.de});
                 } else if (x.deja === onglet && x.pour === moi) {
                     onglet = nouvelId();
@@ -651,7 +665,7 @@
                     sauverLocal();
                 }
             };
-            canal.postMessage({qui: onglet, de: moi});
+            canal.postMessage({qui: onglet, de: moi, ne: ne});
         } catch (e) {
             /* BroadcastChannel absent : un seul releve pour les onglets dupliques */
         }

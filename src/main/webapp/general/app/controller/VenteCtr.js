@@ -2037,6 +2037,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (!store || store.isDestroyed || store.destroyed) {
             return false;
         }
+        /* liste deroulante detruite seule : ExtJS la reutiliserait a l'ouverture suivante, la reconstruction reste due
+           (retour de Codex du 12/12) */
+        const liste = produitCmp.picker;
+        if (liste && (liste.isDestroyed || liste.destroyed)) {
+            return false;
+        }
         const valeur = produitCmp.getValue ? produitCmp.getValue() : null;
         return valeur === null || valeur === undefined || String(valeur).trim() === '';
     },
@@ -4164,7 +4170,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             clearTimeout(me._montantRecuMinuteur);
             me._montantRecuMinuteur = null;
         }
-        if (maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
+        /* champ vide : toujours traite tout de suite (il leve le blocage d'une alerte annulee ; retour de Codex du
+           12/12 : un effacement suivi d'un collage dans la foulee ne doit pas sauter cette etape) */
+        const vide = String(field.getRawValue() || '').replace(/\D/g, '') === '';
+        if (!vide && maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
             me._montantRecuEnAttente = field;
             me._montantRecuMinuteur = setTimeout(function () {
                 me.montantRecuSansAttente();
@@ -4191,7 +4200,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const extra = me.getMontantExtra ? me.getMontantExtra() : null;
         const typeRegle = me.getVnotypeReglement && me.getVnotypeReglement() ? me.getVnotypeReglement().getValue() : null;
         const cle = [me.current ? me.current.lgPREENREGISTREMENTID : '', String(field.getRawValue()), data ? data.montantNet : 'aucun', typeRegle, me.getExtraModeReglementId ? me.getExtraModeReglementId() : '',
-            extra ? extra.getValue() : '', me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
+            extra ? extra.getValue() : '', me.extraModeManualAmount === true, me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
         if (cle === me._montantRecuCle && field === me._montantRecuChamp) {
             return; // meme saisie, meme net, memes confirmations : rien a refaire
         }
