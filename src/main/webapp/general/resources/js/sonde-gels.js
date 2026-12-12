@@ -75,7 +75,13 @@
         };
         document.addEventListener('visibilitychange', function () {
             visibleDepuis = document.hidden ? Infinity : performance.now();
+            /* retour au premier plan : le minuteur repart de cet instant, un blocage qui commence avant son premier
+               battement visible est mesure depuis le retour (retour de Codex, seconde passe) */
+            if (!document.hidden && typeof repartir === 'function') {
+                repartir(visibleDepuis);
+            }
         });
+        var repartir = null;
         /* un releve par onglet : identifiant garde dans sessionStorage (survit a F5 dans le meme onglet) */
         var nouvelId = function () {
             return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -459,6 +465,9 @@
         /* gels : minuteur de 100 ms ; un ecart de plus de 1 s = page bloquee, sauf si la page est ou a ete cachee entre-temps
            (le navigateur ralentit alors lui-meme les minuteurs : ce n'est pas un gel) */
         var prec = performance.now();
+        repartir = function (t) {
+            prec = t;
+        };
         setInterval(function () {
             var t = performance.now(), ecart = t - prec;
             if (actif && ecart > SEUIL_GEL && touchePeriodeCachee(prec)) {
