@@ -23,8 +23,105 @@ Ext.define('testextjs.controller.SupportSanteCtr', {
             },
             'supportsante button#btnExportDiag': {
                 click: this.onExportDiagnostic
+            },
+            'supportsante button#btnDiagPoste': {
+                click: this.onDiagPoste
+            },
+            'supportsante button#btnDiagPosteFichier': {
+                click: this.onDiagPosteFichier
             }
         });
+    },
+
+    /* Diagnostic du poste : le bouton porte l'etat (pas de fenetre), le resultat s'affiche sous les indicateurs. */
+    onDiagPoste: function (btn) {
+        const me = this;
+        btn.disable();
+        btn.setText('Diagnostic en cours (1 à 2 min) . . .');
+        Ext.Ajax.request({
+            method: 'POST',
+            url: '../api/v1/support/diagnostic/poste',
+            timeout: 30000,
+            success: function () {
+                me.suivreDiagPoste(btn);
+            },
+            failure: function () {
+                me.finDiagPoste(btn, {etat: 'echec', erreur: 'Le serveur ne répond pas'});
+            }
+        });
+    },
+
+    suivreDiagPoste: function (btn) {
+        const me = this;
+        Ext.defer(function () {
+            if (btn.isDestroyed) {
+                return;
+            }
+            Ext.Ajax.request({
+                method: 'GET',
+                url: '../api/v1/support/diagnostic/poste',
+                timeout: 30000,
+                success: function (response) {
+                    const r = Ext.JSON.decode(response.responseText, true) || {};
+                    if (r.etat === 'en cours') {
+                        me.suivreDiagPoste(btn);
+                    } else {
+                        me.finDiagPoste(btn, r);
+                    }
+                },
+                failure: function () {
+                    me.suivreDiagPoste(btn);
+                }
+            });
+        }, 3000);
+    },
+
+    finDiagPoste: function (btn, r) {
+        const panel = this.getSantePanel();
+        if (!panel || btn.isDestroyed) {
+            return;
+        }
+        btn.enable();
+        btn.setText('Diagnostic du poste');
+        panel.down('#btnDiagPosteFichier').setVisible(r.etat === 'fini');
+        panel.down('#posteContent').update(this.htmlDiagPoste(r));
+    },
+
+    htmlDiagPoste: function (r) {
+        const e = Ext.String.htmlEncode;
+        let h = '<h3 style="margin-top:18px;">Diagnostic du poste</h3>';
+        if (r.etat !== 'fini') {
+            return h + '<p style="color:#b00;">Diagnostic impossible : ' + e(r.erreur || 'raison inconnue') + '</p>';
+        }
+        const rap = r.rapport || {}, anomalies = rap.anomalies || [], parties = rap.parties || [];
+        h += '<p>Fait le ' + e(r.fin || '') + (r.utilisateur ? ' par ' + e(r.utilisateur) : '') + '.</p>';
+        if (anomalies.length === 0) {
+            h += '<p><b>Aucune anomalie relevée.</b></p>';
+        } else {
+            h += '<p><b>' + anomalies.length + ' point(s) à regarder :</b></p><ul class="diag-poste-anomalies">';
+            Ext.Array.each(anomalies, function (a) {
+                h += '<li><b>' + e(a.partie) + '</b> : ' + e(a.ligne) + '</li>';
+            });
+            h += '</ul>';
+        }
+        Ext.Array.each(parties, function (p) {
+            h += '<details class="diag-poste-partie"><summary style="cursor:pointer;font-weight:bold;padding:4px 0;">'
+                    + e(p.titre) + '</summary><pre style="white-space:pre-wrap;margin:4px 0 8px 12px;">'
+                    + e((p.lignes || []).join('\n')) + '</pre></details>';
+        });
+        return h;
+    },
+
+    onDiagPosteFichier: function () {
+        const iframe = document.createElement('iframe');
+        iframe.style.display = 'none';
+        iframe.src = '/prestige/api/v1/support/diagnostic/poste/fichier';
+        document.body.appendChild(iframe);
+        Ext.defer(function () {
+            if (iframe.parentNode) {
+                iframe.parentNode.removeChild(iframe);
+            }
+        }, 60000);
     },
 
     onExportDiagnostic: function () {

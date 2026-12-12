@@ -161,6 +161,48 @@ public class SupportDiagnosticRessource {
         return Response.ok(StringUtils.defaultString(contenu)).build();
     }
 
+    /** Diagnostic du poste (collecteur embarque) : demarrage, une seule fois a la fois. */
+    @javax.ws.rs.POST
+    @Path("poste")
+    @Produces("application/json")
+    public Response demarrerPoste() {
+        TUser user = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        boolean lance = rest.service.impl.serveur.DiagnosticPosteCollecteur.demarrer(user.getStrLOGIN());
+        org.json.JSONObject o = rest.service.impl.serveur.DiagnosticPosteCollecteur.etat().put("lance", lance);
+        return Response.ok(o.toString()).build();
+    }
+
+    @GET
+    @Path("poste")
+    @Produces("application/json")
+    public Response etatPoste() {
+        TUser user = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        return Response.ok(rest.service.impl.serveur.DiagnosticPosteCollecteur.etat().toString()).build();
+    }
+
+    @GET
+    @Path("poste/fichier")
+    @Produces("text/plain; charset=UTF-8")
+    public Response fichierPoste() {
+        TUser user = (TUser) servletRequest.getSession().getAttribute(Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        }
+        String t = rest.service.impl.serveur.DiagnosticPosteCollecteur.texte();
+        if (t.isEmpty()) {
+            return Response.status(Response.Status.NOT_FOUND).build();
+        }
+        String nom = "diagnostic-poste-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
+                + ".txt";
+        return Response.ok(t).header("Content-Disposition", "attachment; filename=\"" + nom + "\"").build();
+    }
+
     @GET
     @Path("export")
     @Produces("application/zip")
