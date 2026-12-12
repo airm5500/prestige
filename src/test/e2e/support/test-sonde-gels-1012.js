@@ -126,6 +126,9 @@ function nettoyer() {
     const o = XMLHttpRequest.prototype.open, s = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.open = function (m, u) { this.__u = String(u || ''); return o.apply(this, arguments); };
     XMLHttpRequest.prototype.send = function (b) { if (/support\/sonde-gels/.test(this.__u) && b) { __corpsSonde.push(String(b)); } return s.apply(this, arguments); };
+    /* fermeture (12/12) : fetch keepalive, qui garde l'en-tete du poste ; sendBeacon en secours */
+    const f = window.fetch;
+    window.fetch = function (u, i) { if (/support\/sonde-gels$/.test(String(u).split('?')[0]) && i && typeof i.body === 'string') { __corpsSonde.push(i.body); } return f.apply(this, arguments); };
     if (navigator.sendBeacon) {
       const sb = navigator.sendBeacon.bind(navigator);
       navigator.sendBeacon = function (u, b) { if (/sonde-gels/.test(u)) { __corpsSonde.push(b instanceof Blob ? '[blob ' + b.size + ']' : String(b)); } return sb(u, b); };
@@ -206,7 +209,8 @@ function nettoyer() {
 
   /* ---------- B. parametre a 1 ---------- */
   q("UPDATE t_parameters SET str_VALUE = '1' WHERE str_KEY = '" + PARAM + "'");
-  await page.evaluate(() => { try { localStorage.removeItem('prestige.sondeGels.touches'); } catch (e) { /* */ } });
+  /* releves de la sonde : un par onglet depuis le 12/12 (prestige.sondeGels.touches.<onglet>) */
+  await page.evaluate(() => { try { Object.keys(localStorage).filter((k) => k.indexOf('prestige.sondeGels.touches') === 0).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* */ } });
   /* rechargement de la page, session gardee (comme F5 a la caisse) */
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
@@ -266,10 +270,11 @@ function nettoyer() {
   await page.evaluate(() => { const i = document.createElement('input'); i.type = 'password'; i.id = 'mdpEssai'; i.style.cssText = 'position:fixed;top:0;left:0'; document.body.appendChild(i); });
   await page.click('#mdpEssai'); await page.keyboard.type('BHMNTV', { delay: 60 }); await page.waitForTimeout(400);
   await page.evaluate(() => document.getElementById('mdpEssai').remove());
-  const localMdp = await page.evaluate(() => { PrestigeSondeGels.envoyer(); return localStorage.getItem('prestige.sondeGels.touches') || ''; });
+  const releveLocal = "localStorage.getItem('prestige.sondeGels.touches.' + PrestigeSondeGels.onglet) || '{\"touches\":[]}'";
+  const localMdp = await page.evaluate((r) => { PrestigeSondeGels.envoyer(); return eval(r); }, releveLocal);
   ok('B. mot de passe : touches comptees mais aucun caractere garde sur le poste', !/"touche":"[BHMNTV]"/.test(localMdp) && (localMdp.match(/"touche":"\*"/g) || []).length === 6, '');
   /* la touche reste sur le poste */
-  const local = await page.evaluate(() => JSON.parse(localStorage.getItem('prestige.sondeGels.touches') || '[]'));
+  const local = JSON.parse(await page.evaluate((r) => eval(r), releveLocal)).touches || [];
   ok('B. poste : les touches gardees localement, avec la touche (mot temoin)', local.map((x) => x.touche).join('').indexOf(TEMOIN) >= 0, local.length + ' touche(s)');
   const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.click('#sondeGelsTelecharger')]);
   const fichierDl = await dl.path();
@@ -277,7 +282,7 @@ function nettoyer() {
   ok('B. bouton de la pastille : releve telecharge, touches avec leur delai', /^sonde-gels-.*\.json$/.test(dl.suggestedFilename()) && releve.touches.length >= cumulCaisse.total
     && releve.touches.map((x) => x.touche).join('').indexOf(TEMOIN) >= 0, dl.suggestedFilename() + ' ' + releve.touches.length);
 
-  /* fermeture : la page est quittee (rechargement), le resume part par sendBeacon et le serveur l'ecrit */
+  /* fermeture : la page est quittee (rechargement), le resume part (fetch keepalive, ou sendBeacon) et le serveur l'ecrit */
   await page.click(await sel('doventemanager #contenu #montantRecu'));
   await page.keyboard.press('End'); await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
   await page.waitForTimeout(500);
@@ -286,7 +291,7 @@ function nettoyer() {
   await page.waitForFunction(() => window.Ext && window.testextjs && testextjs.app, null, { timeout: 90000 });
   await page.waitForTimeout(2500);
   const ltF = lignesDuTest(), lf = ltF[ltF.length - 1] || {};
-  ok('B. fermeture : resume envoye par sendBeacon et ecrit (3 touches, numero 3)', ltF.length === avantFermeture + 1 && lf.sequence === 3 && lf.touches && lf.touches.total === 3,
+  ok('B. fermeture : resume envoye a la fermeture et ecrit (3 touches, numero 3)', ltF.length === avantFermeture + 1 && lf.sequence === 3 && lf.touches && lf.touches.total === 3,
     JSON.stringify(lf.touches) + ' seq ' + lf.sequence);
   await ouvrirVente();
 

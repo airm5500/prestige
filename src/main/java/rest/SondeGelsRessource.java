@@ -27,8 +27,9 @@ import toolkits.parameters.commonparameter;
  * <ul>
  * <li>GET v1/support/sonde-gels/etat : la sonde est-elle active sur ce poste (parametre SONDE_GELS_ACTIF = 1) ;</li>
  * <li>POST v1/support/sonde-gels : resume des mesures du navigateur, ecrit (champs connus seulement, voir
- * {@link SondeGelsJournal#nettoyer}) dans logs/sonde-gels-AAAA-MM-JJ.log du domaine. Poste et utilisateur viennent du
- * serveur. Parametre a 0 : rien n'est ecrit et la reponse dit au navigateur de s'arreter.</li>
+ * {@link SondeGelsJournal#nettoyer}) dans logs/sonde-gels-AAAA-MM-JJ.log du domaine. Utilisateur : la session ; poste :
+ * le nom saisi sur la caisse (en-tete X-Poste) ou son nom reseau ; serveur : l'identifiant du serveur. Parametre a 0 :
+ * rien n'est ecrit et la reponse dit au navigateur de s'arreter.</li>
  * </ul>
  * Session requise. Le corps n'est jamais journalise ailleurs.
  */
@@ -84,7 +85,11 @@ public class SondeGelsRessource {
         try {
             if (corps != null && corps.length() <= TAILLE_MAX_CORPS) {
                 LocalDateTime maintenant = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
-                String poste = job.PosteLocal.identifiant(appConfig == null || appConfig.isServerMode());
+                /*
+                 * poste de la caisse (12/12) : nom saisi sur le poste (« Ce poste », en-tete X-Poste), sinon nom reseau
+                 * ; avant, l'identifiant du serveur, le meme pour toutes les caisses
+                 */
+                String poste = StringUtils.defaultIfBlank(util.ContexteRequete.poste(servletRequest), "");
                 JSONObject ligne = SondeGelsJournal.nettoyer(new JSONObject(corps), maintenant.toString(), poste,
                         StringUtils.defaultString(u.getStrLOGIN()),
                         SondeGelsJournal.navigateur(servletRequest.getHeader("User-Agent")));
@@ -96,6 +101,7 @@ public class SondeGelsRessource {
                 }
                 /* plusieurs caisses peuvent partager ce serveur : leur adresse les distingue */
                 ligne.put("adresse", SondeGelsJournal.adresse(servletRequest.getRemoteAddr()));
+                ligne.put("serveur", job.PosteLocal.identifiant(appConfig == null || appConfig.isServerMode()));
                 ecrit = SondeGelsJournal.ecrire(dossier, jour, ligne.toString());
             }
         } catch (Exception e) {
