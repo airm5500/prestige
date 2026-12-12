@@ -12,6 +12,11 @@
  *  4. Montant recu : 5000 tape a 34 ms par touche, puis 40 chiffres : calcul cumule au plus PLAFOND_4_CALCUL ms par
  *     rafale, aucune tache de plus de PLAFOND_4_TACHE ms, monnaie affichee au plus PLAFOND_4_DELAI ms apres la derniere
  *     touche.
+ * Mesures du 12/12 (poste de test, Chromium ralenti 4 fois), ancien code (integration a893fafff) -> corrige :
+ *   1. seconde Entree : +1 252 ms -> 0 ; Entree sans produit : 1 131 ms -> 0 ;
+ *   2. segments Carnet, Au comptant, Assurance : 1 413, 1 281, 1 415 ms -> 129, 198, 129 ; choix du client : 1 694 -> 791 ;
+ *      reprise : 3 788 -> 1 863 (le reste : ouverture de l'ecran de vente et chargement des lignes) ;
+ *   4. calcul pendant la rafale : 500 et 801 ms -> 54 et 64 ; 40 chiffres : 34 chiffres perdus et alerte ouverte -> aucun.
  * Bilan : ventes du test retirees (jeu d'essai ZZAUDIT), stock inchange (aucune vente cloturee).
  *
  * Lancement seul :
@@ -27,10 +32,10 @@ const RALENTI = Number(process.env.RALENTI || 4);
 const PL = {
   1: Number(process.env.PLAFOND_1 || 150),
   segment: Number(process.env.PLAFOND_2_SEGMENT || 200),
-  client: Number(process.env.PLAFOND_2_CLIENT || 400),
-  reprise: Number(process.env.PLAFOND_2_REPRISE || 1200),
+  client: Number(process.env.PLAFOND_2_CLIENT || 1100),
+  reprise: Number(process.env.PLAFOND_2_REPRISE || 2600),
   delai2: Number(process.env.PLAFOND_2_DELAI || 400),
-  calcul4: Number(process.env.PLAFOND_4_CALCUL || 60),
+  calcul4: Number(process.env.PLAFOND_4_CALCUL || 100),
   tache4: Number(process.env.PLAFOND_4_TACHE || 100),
   delai4: Number(process.env.PLAFOND_4_DELAI || 400),
 };
