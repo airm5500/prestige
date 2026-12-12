@@ -1134,7 +1134,11 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         });
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     hideAssureContainer: function () {
+        return this.enUneMiseEnPage(this.hideAssureContainerCore, arguments);
+    },
+    hideAssureContainerCore: function () {
         const me = this;
         let assureContainer = me.getAssureContainer(),
                 ayantDroyCmp = me.getAyantDroyCmp(), montantTp = me.getMontantTp(), sansBon = me.getSansBon();
@@ -1177,7 +1181,41 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (me._remiseAZeroEnCours) {
             return; // mises en page suspendues : l'ecran n'est pas encore pose, resetAll ajuste la grille a la fin
         }
+        if (me._miseEnPageGroupee) {
+            me._ajusterGrilleApres = true; // idem : enUneMiseEnPage ajuste la grille une fois l'ecran pose
+            return;
+        }
         me.fitGridToPanel(grid);
+    },
+    /*
+     * Gels du 11/12 (sondes de moaye et de capitale) : en vente assurance, chaque geste (type de vente, choix du client,
+     * relecture d'une vente) montrait, cachait et remplissait les blocs un par un, et chaque changement relancait une
+     * mise en page de tout l'ecran (15 a 22 par geste, 0,3 a 0,7 s). Le geste est joue mises en page suspendues, puis
+     * l'ecran est mis en page une fois, comme resetAll ; la hauteur de la grille (comptant) est mesuree ensuite, sur
+     * l'ecran pose. Les appels imbriques ne font qu'une mise en page, a la sortie du plus externe.
+     */
+    enUneMiseEnPage: function (fn, args) {
+        const me = this;
+        me._miseEnPageGroupee = (me._miseEnPageGroupee || 0) + 1;
+        Ext.suspendLayouts();
+        try {
+            return fn.apply(me, args || []);
+        } finally {
+            me._miseEnPageGroupee--;
+            Ext.resumeLayouts(true);
+            if (!me._miseEnPageGroupee && me._ajusterGrilleApres) {
+                me._ajusterGrilleApres = false;
+                const grid = me._gridFillMode && me.getVnogrid && me.getVnogrid();
+                if (grid) {
+                    if (Ext.AbstractComponent.layoutSuspendCount) {
+                        // un appelant tient encore les mises en page : mesurer une fois l'ecran pose
+                        Ext.defer(me.fitGridToPanel, 1, me, [grid]);
+                    } else {
+                        me.fitGridToPanel(grid);
+                    }
+                }
+            }
+        }
     },
     /* Ajuste la hauteur de la grille pour que le bas de l'écran de vente
      * s'aligne juste au-dessus de la zone visible du panneau central : pas de
@@ -1246,7 +1284,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         me.fitGridToPanel(grid);
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     showAssureContainer: function (typevente) {
+        return this.enUneMiseEnPage(this.showAssureContainerCore, arguments);
+    },
+    showAssureContainerCore: function (typevente) {
         const me = this;
         let assureContainer = me.getAssureContainer(), ayantDroyCmp = me.getAyantDroyCmp(),
                 montantTp = me.getMontantTp();
@@ -1364,7 +1406,11 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     },
 
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     onTypeVenteSelect: function (field) {
+        return this.enUneMiseEnPage(this.onTypeVenteSelectCore, arguments);
+    },
+    onTypeVenteSelectCore: function (field) {
         const me = this;
         const value = field.getValue();
         if (me.getCurrent()) {
@@ -6036,7 +6082,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         testextjs.app.getController('App').onLoadNewComponentWithDataSource(xtype, "", "", "");
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     loadClientAssurance: function (clientData, lgTYPEVENTEID, ayantDroit) {
+        return this.enUneMiseEnPage(this.loadClientAssuranceCore, arguments);
+    },
+    loadClientAssuranceCore: function (clientData, lgTYPEVENTEID, ayantDroit) {
         const me = this;
         /* vente sans client en base : pas de client fantome (champs vides, « undefined ») */
         me.client = clientData ? new testextjs.model.caisse.ClientAssurance(clientData) : null;
@@ -6933,7 +6983,11 @@ Ext.define('testextjs.controller.VenteCtr', {
      * (addTpCmp recevait tierspayants[0], absent) et la vente restait sans bloc tiers-payant ni message. Il n'est plus
      * pris : la caissiere est prevenue, le client deja en place reste.
      */
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     choisirClientAssurance: function (client) {
+        return this.enUneMiseEnPage(this.choisirClientAssuranceCore, arguments);
+    },
+    choisirClientAssuranceCore: function (client) {
         const me = this;
         if (client && !me.aDesTiersPayants(client)) {
             me.signalerClientSansTiersPayant(client);
@@ -6956,7 +7010,11 @@ Ext.define('testextjs.controller.VenteCtr', {
             icon: Ext.MessageBox.WARNING
         });
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     onSelectClientAssurance: function () {
+        return this.enUneMiseEnPage(this.onSelectClientAssuranceCore, arguments);
+    },
+    onSelectClientAssuranceCore: function () {
         const me = this;
         const typeVenteId = me.getTypeVenteCombo().getValue();
         const client = me.getClient();
