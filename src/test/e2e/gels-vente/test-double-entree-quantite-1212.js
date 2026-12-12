@@ -91,7 +91,12 @@ async function attendreAjout(p, avant) {
     const rA = await G.releve(p);
     const jA = await G.lireJournalQte(p);
     console.log('   A. ' + JSON.stringify(jA) + ' ' + JSON.stringify(rA));
-    ok('A. seconde Entree recue par la quantite avec le produit deja vide (fenetre de moaye)', jA.length === 2 && !jA[0].produitVide && jA[1].produitVide, JSON.stringify(jA));
+    /* depuis la correction des touches perdues, le curseur passe au produit des l'envoi : la seconde Entree y tombe (et
+       n'est plus recue par la quantite) ; avant, la quantite la recevait avec le produit deja vide. Dans les deux cas :
+       ignoree, sans net demande */
+    const netA = await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'); return c.netDemandeA ? Date.now() - c.netDemandeA : null; });
+    ok('A. seconde Entree ignoree (fenetre de moaye) : ni seconde quantite, ni net demande', jA.length >= 1 && !jA[0].produitVide
+      && (jA.length === 1 || (jA.length === 2 && jA[1].produitVide)) && netA === null, JSON.stringify(jA) + ' net ' + netA);
     ok('A. aucune reconstruction de l\'ecran ni relecture de la vente', nb(rA, 'recoverVenteView') === 0 && nb(rA, 'loadVenteData') === 0
       && nb(rA, 'loadClientAssurance') === 0, JSON.stringify(rA.appels));
     ok('A. pas plus de mises en page qu\'un ajout simple (+3)', rA.runs <= ref.runs + 3, 'double ' + rA.runs + ' / simple ' + ref.runs);
