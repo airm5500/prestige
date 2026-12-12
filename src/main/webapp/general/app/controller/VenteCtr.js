@@ -782,7 +782,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                         keyup: this.onQueryFrappe
                     },
                     'doventemanager #contenu #montantRecu': {
-                        change: this.montantRecuChangeListener,
+                        change: this.montantRecuFrappe,
+                        blur: this.montantRecuSansAttente,
                         specialkey: this.onMontantRecuVnoKey,
                         keydown: this.onMontantRecuToucheFonction,
                         focus: this.montantRecuFocus
@@ -2329,6 +2330,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     onMontantRecuVnoKey: function (field, e, options) {
         let me = this;
         if (e.getKey() === e.ENTER) {
+            me.montantRecuSansAttente(); // fin d'une rafale (douchette) : le dernier montant est calcule avant la cloture
             let montantVerse = parseInt(field.getValue());
             if (montantVerse >= 0) {
                 me.doCloture();
@@ -4141,6 +4143,62 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     // Wrapper: contrôle anti-scan + confirmation à 5 chiffres
 
+    /*
+     * Gels du 11/12 (capitale, caisse2) : une rafale de frappes dans « montant recu » (douchette, 34 ms par touche)
+     * relancait le calcul trois fois par touche (change, input, keyup), chacun suivi d'une mise en page : 43 touches
+     * attendaient plus d'une seconde, et l'alerte « monnaie anormalement elevee », ouverte au milieu de la rafale,
+     * recevait les touches suivantes. Les frappes rapprochees (moins de DELAI_RAFALE_MONTANT ms) sont regroupees : le
+     * calcul est fait a la premiere, puis une fois a la fin de la rafale, sur la valeur finale. Une meme saisie, avec le
+     * meme net et les memes confirmations, n'est pas recalculee (trois evenements par touche). Entree, la sortie du champ
+     * et la cloture calculent d'abord le montant en attente.
+     */
+    DELAI_RAFALE_MONTANT: 60,
+    montantRecuFrappe: function (field) {
+        const me = this;
+        if (!field || field.isDestroyed || field.destroyed) {
+            return;
+        }
+        const maintenant = Date.now(), precedente = me._montantRecuFrappeA || 0;
+        me._montantRecuFrappeA = maintenant;
+        if (me._montantRecuMinuteur) {
+            clearTimeout(me._montantRecuMinuteur);
+            me._montantRecuMinuteur = null;
+        }
+        if (maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
+            me._montantRecuEnAttente = field;
+            me._montantRecuMinuteur = setTimeout(function () {
+                me.montantRecuSansAttente();
+            }, me.DELAI_RAFALE_MONTANT);
+            return;
+        }
+        me._montantRecuEnAttente = null;
+        me.montantRecuTraiter(field);
+    },
+    montantRecuSansAttente: function () {
+        const me = this, field = me._montantRecuEnAttente;
+        if (me._montantRecuMinuteur) {
+            clearTimeout(me._montantRecuMinuteur);
+            me._montantRecuMinuteur = null;
+        }
+        me._montantRecuEnAttente = null;
+        if (field && !field.isDestroyed && !field.destroyed) {
+            me.montantRecuTraiter(field);
+        }
+    },
+    montantRecuTraiter: function (field) {
+        const me = this;
+        const data = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+        const extra = me.getMontantExtra ? me.getMontantExtra() : null;
+        const typeRegle = me.getVnotypeReglement && me.getVnotypeReglement() ? me.getVnotypeReglement().getValue() : null;
+        const cle = [me.current ? me.current.lgPREENREGISTREMENTID : '', String(field.getRawValue()), data ? data.montantNet : 'aucun', typeRegle, me.getExtraModeReglementId ? me.getExtraModeReglementId() : '',
+            extra ? extra.getValue() : '', me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
+        if (cle === me._montantRecuCle && field === me._montantRecuChamp) {
+            return; // meme saisie, meme net, memes confirmations : rien a refaire
+        }
+        me._montantRecuCle = cle;
+        me._montantRecuChamp = field;
+        me.montantRecuChangeListener(field, field.getValue());
+    },
     montantRecuChangeListener: function (field, value, options) {
         const me = this;
 
@@ -4279,6 +4337,18 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
 
     },
+    /* gels du 11/12 : valeur et etat du bouton changes seulement s'ils different (chaque changement relance une mise en page) */
+    poserSiChange: function (champ, valeur) {
+        if (champ && String(champ.getValue()) !== String(valeur)) {
+            champ.setValue(valeur);
+        }
+    },
+    activerCloture: function (actif) {
+        const b = this.getVnobtnCloture();
+        if (b && b.isDisabled() === actif) {
+            b.setDisabled(!actif);
+        }
+    },
     montantRecuHandler: function (me, typeRegle, montantRecu, data) {
 
         let vnomontantRemise = me.getMonnaie();
@@ -4292,17 +4362,12 @@ Ext.define('testextjs.controller.VenteCtr', {
                 return;
             }
             let netTopay = data.montantNet;
-            me.getVnobtnCloture().enable();
+            me.activerCloture(true);
             monnais = (montantRecu > netTopay) ? montantRecu - netTopay : 0;
-            vnomontantRemise.setValue(monnais);
+            me.poserSiChange(vnomontantRemise, monnais);
         } else if (montantRecu === 0) {
-            vnomontantRemise.setValue(0);
-            if (typeRegle === '4') {
-                me.getVnobtnCloture().enable();
-            } else {
-                me.getVnobtnCloture().disable();
-            }
-
+            me.poserSiChange(vnomontantRemise, 0);
+            me.activerCloture(typeRegle === '4');
         }
         me.majVoletTicketMonnaie(typeRegle, monnais);
     }
@@ -6602,6 +6667,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     remettreEcranAZero: function (montantRemis) {
         const me = this;
+        me._montantRecuCle = null; // gels du 11/12 : la prochaine saisie du montant recu est toujours calculee
         me.afficherPaiementMobile(null);
         me.current = null;
         me._pendingModeNeedsClient = false;
@@ -9057,6 +9123,7 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     doCloture: function () {
         const me = this;
+        me.montantRecuSansAttente(); // gels du 11/12 : montant d'une rafale encore en attente calcule avant tout controle
         if (me.sansVenteOuverte()) {
             return;
         }
@@ -9945,6 +10012,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     montantRecuFocus: function () {
         const me = this;
+        me._montantRecuCle = null; // gels du 11/12 : entree dans le champ, la saisie suivante est toujours calculee
 
         // Confirmation implicite de la part mobile (flux espèces + mobile,
         // comptant) : entrer dans le montant reçu alors qu'une répartition
@@ -9974,8 +10042,9 @@ Ext.define('testextjs.controller.VenteCtr', {
 
             const fireCheck = function () {
                 try {
-                    // on réutilise la logique de change existante (anti-codebarres + confirmations)
-                    me.montantRecuChangeListener(field, field.getValue());
+                    // on réutilise la logique de change existante (anti-codebarres + confirmations), par le meme
+                    // regroupement des frappes que l'evenement change (gels du 11/12)
+                    me.montantRecuFrappe(field);
                 } catch (e) {
                 }
             };
