@@ -142,16 +142,26 @@ async function reprendreDepuisListe(p, ref) {
 
 /* compte vendeur d'essai (role « Vendeur » de la base, sans le droit de voir toutes les ventes), retire a la fin */
 const U_VENDEUR = 'ZZE2E-U1212-VENDEUR', LOGIN_VENDEUR = 'zze2e-vendeur-1212';
-const retirerVendeur = () => A.exec(`DELETE FROM t_event_log WHERE lg_USER_ID = '${U_VENDEUR}';
-  DELETE FROM t_session_utilisateur WHERE lg_USER_ID = '${U_VENDEUR}';
-  DELETE FROM t_role_user WHERE lg_USER_ID = '${U_VENDEUR}';
-  DELETE FROM t_user WHERE lg_USER_ID = '${U_VENDEUR}';`);
+/* compte caissiere d'essai (role « Caissiere » sans « voir toutes les ventes », comme a plaque), retire a la fin */
+const U_CAISSE = 'ZZE2E-U1212-CAISSE', LOGIN_CAISSE = 'zze2e-caisse-1212';
+const retirerCompte = (u) => A.exec(`DELETE FROM t_event_log WHERE lg_USER_ID = '${u}';
+  DELETE FROM t_session_utilisateur WHERE lg_USER_ID = '${u}';
+  DELETE FROM t_role_user WHERE lg_USER_ID = '${u}';
+  DELETE FROM t_user WHERE lg_USER_ID = '${u}';`);
+/* compte de caisse d'essai (role « Caisse/Commande/Stock », le plus courant en caisse, non administrateur) */
+const U_CCS = 'ZZE2E-U1212-CCS', LOGIN_CCS = 'zze2e-ccs-1212';
+const retirerVendeur = () => { retirerCompte(U_VENDEUR); retirerCompte(U_CAISSE); retirerCompte(U_CCS); };
+function creerCompte(u, login, role) {
+  A.exec(`INSERT INTO t_user (lg_USER_ID, lg_EMPLACEMENT_ID, str_LOGIN, str_TYPE, str_PASSWORD, dt_CREATED, dt_UPDATED, str_FIRST_NAME, str_LAST_NAME, lg_Language_ID, lg_SKIN_ID, str_STATUT, str_FUNCTION, b_CHANGE_PASSWORD)
+      SELECT '${u}', '1', '${login}', a.str_TYPE, MD5('e2etest'), NOW(), NOW(), 'ZZE2E', '${role}', a.lg_Language_ID, a.lg_SKIN_ID, 'enable', 'Tests e2e', 0 FROM t_user a WHERE a.str_LOGIN = 'admin';
+    INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED)
+      SELECT '${u}', lg_ROLE_ID, '${u}', NOW(), NOW() FROM t_role WHERE str_NAME = '${role}' AND str_STATUT = 'enable' LIMIT 1;`);
+}
 function creerVendeur() {
   retirerVendeur();
-  A.exec(`INSERT INTO t_user (lg_USER_ID, lg_EMPLACEMENT_ID, str_LOGIN, str_TYPE, str_PASSWORD, dt_CREATED, dt_UPDATED, str_FIRST_NAME, str_LAST_NAME, lg_Language_ID, lg_SKIN_ID, str_STATUT, str_FUNCTION, b_CHANGE_PASSWORD)
-      SELECT '${U_VENDEUR}', '1', '${LOGIN_VENDEUR}', a.str_TYPE, MD5('e2etest'), NOW(), NOW(), 'ZZE2E', 'Vendeur', a.lg_Language_ID, a.lg_SKIN_ID, 'enable', 'Tests e2e', 0 FROM t_user a WHERE a.str_LOGIN = 'admin';
-    INSERT INTO t_role_user (lg_USER_ROLE_ID, lg_ROLE_ID, lg_USER_ID, dt_CREATED, dt_UPDATED)
-      SELECT '${U_VENDEUR}', lg_ROLE_ID, '${U_VENDEUR}', NOW(), NOW() FROM t_role WHERE str_NAME = 'Vendeur' AND str_STATUT = 'enable' LIMIT 1;`);
+  creerCompte(U_VENDEUR, LOGIN_VENDEUR, 'Vendeur');
+  creerCompte(U_CAISSE, LOGIN_CAISSE, 'Caissiere');
+  creerCompte(U_CCS, LOGIN_CCS, 'Caisse/Commande/Stock');
 }
 
 (async () => {
@@ -190,11 +200,18 @@ function creerVendeur() {
     ok(etape + ' : poste 1 (auteur de la prévente), liste « en attente » : la prévente y est, une fois', l1.lignes === 1 && l1.ids.length === 1 && l1.ids[0] === id, JSON.stringify(l1));
   };
   try {
-    for (const [nom, login1] of [['admin', undefined], ['vendeur', LOGIN_VENDEUR]]) {
+    const SANS_DROIT = q("SELECT COUNT(*) FROM t_role_user ru JOIN t_role_privelege rp ON rp.lg_ROLE_ID = ru.lg_ROLE_ID JOIN t_privilege pr ON pr.lg_PRIVELEGE_ID = rp.lg_PRIVILEGE_ID WHERE ru.lg_USER_ID = '" + U_CAISSE + "' AND pr.str_NAME = 'str_SHOW_VENTE'") === '0';
+    ok('Jeu d\'essai : compte caissière (rôle Caissiere) ' + (SANS_DROIT ? 'sans' : 'AVEC') + ' « voir toutes les ventes »', true);
+    const variantes = [['admin', undefined, undefined], ['vendeur', LOGIN_VENDEUR, undefined]];
+    if (SANS_DROIT && process.env.E2E_SEULE_CAISSIERE !== '0') { variantes.push(['caissiere sans droit global', LOGIN_VENDEUR, LOGIN_CAISSE]); }
+    /* le vendeur qui fait la caisse : meme compte sur les deux postes ; puis il reprend la prevente d'un vendeur */
+    variantes.push(['vendeur à la caisse (même compte, deux postes)', LOGIN_CCS, LOGIN_CCS], ['caisse reprend la prévente du vendeur', LOGIN_VENDEUR, LOGIN_CCS]);
+    if (process.env.E2E_VARIANTES) { const garder = process.env.E2E_VARIANTES.split(','); for (let i = variantes.length - 1; i >= 0; i--) { if (!garder.includes(String(i))) { variantes.splice(i, 1); } } }
+    for (const [nom, login1, login2] of variantes) {
       quoi = '[' + nom + '] ';
       /* le vendeur n'a pas le menu « Ventes » : sa liste est celle de l'ecran Pre-vente */
-      listeP1 = nom === 'vendeur' ? listePrevente : listeAttente;
-      const s1 = await poste(login1), s2 = await poste();
+      listeP1 = login1 === LOGIN_VENDEUR ? listePrevente : listeAttente;
+      const s1 = await poste(login1), s2 = await poste(login2);
       sessions.push(s1, s2);
       p1 = s1.p; p2 = s2.p;
       /* 0. prevente validee sur le poste 1 */
@@ -209,7 +226,7 @@ function creerVendeur() {
       if (tk) { await repondre(p1, 'no').catch(() => repondre(p1, 'ok').catch(() => {})); }
       ref = q("SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'");
       identiteInitiale = identite().split('|');
-      ok(quoi + '0. En base : prévente de l\'utilisateur du poste 1 (auteur et vendeur)', identiteInitiale[0] === (nom === 'vendeur' ? U_VENDEUR : identiteInitiale[0]) && identiteInitiale[1] === identiteInitiale[0], identite());
+      ok(quoi + '0. En base : prévente de l\'utilisateur du poste 1 (auteur et vendeur)', identiteInitiale[0] === ({ [LOGIN_VENDEUR]: U_VENDEUR, [LOGIN_CCS]: U_CCS }[login1] || identiteInitiale[0]) && identiteInitiale[1] === identiteInitiale[0], identite());
       const e0 = etatBase().split('|');
       ok(quoi + '0. Poste 1 : prévente validée (is_Process), deux lignes 2 et 3', !!id && e0[0] === 'is_Process' && lignes() === lignesAttendues, id + ' ' + ref + ' ' + etatBase() + ' ' + lignes());
       const l0 = await listeAttente(p2, ref);
@@ -221,7 +238,7 @@ function creerVendeur() {
       let msg = await scanner(p2, ref);
       ok(quoi + '1. Poste caisse : référence scannée -> prévente chargée (mêmes quantités), en cours', (await courante(p2)) === id && (await grille(p2)) === '2,3'
         && etatBase().split('|')[1] === 'EN_COURS', msg + ' ' + etatBase() + ' ' + (await grille(p2)));
-      const l1 = nom === 'vendeur' ? { lignes: 0 } : await listeAttente(p1, ref);
+      const l1 = login1 === LOGIN_VENDEUR ? { lignes: 0 } : await listeAttente(p1, ref);
       ok(quoi + '1. Poste 1 : la prévente en cours à la caisse n\'est pas « en attente »', l1.lignes === 0, JSON.stringify(l1));
 
       /* 2. remise en attente */
@@ -232,6 +249,7 @@ function creerVendeur() {
       await controleAttente('2 (40 s plus tard)');
 
       /* 3. reprise par la liste, remise en attente */
+      if ((await listeAttente(p2, ref)).lignes !== 1) { ok(quoi + '3. Poste caisse : reprise par la liste impossible, la prévente n\'y est pas', false); continue; }
       msg = await reprendreDepuisListe(p2, ref);
       ok(quoi + '3. Poste caisse : « Modifier (reprendre la vente) » -> prévente chargée, en cours', (await courante(p2)) === id && (await grille(p2)) === '2,3'
         && etatBase().split('|')[1] === 'EN_COURS', msg + ' ' + etatBase());
@@ -239,7 +257,7 @@ function creerVendeur() {
       await controleAttente('3');
 
       /* 4. reprise sur le poste de la prevente, remise en attente (compte qui a le menu « Ventes ») */
-      if (nom === 'vendeur') { continue; }
+      if (login1 === LOGIN_VENDEUR) { continue; }
       msg = await scanner(p1, ref);
       ok(quoi + '4. Poste 1 : référence scannée -> prévente chargée', (await courante(p1)) === id && (await grille(p1)) === '2,3', msg + ' ' + etatBase());
       await mettreEnAttente(p1);
@@ -248,7 +266,7 @@ function creerVendeur() {
         q("SELECT COUNT(*) FROM mvttransaction WHERE pkey = '" + id + "'") === '0'
         && q("SELECT COUNT(*) FROM hmvtproduit h JOIN t_preenregistrement_detail d ON d.lg_PREENREGISTREMENT_DETAIL_ID = h.lg_PREENREGISTREMENT_DETAIL_ID WHERE d.lg_PREENREGISTREMENT_ID = '" + id + "'") === '0');
     }
-    ok('Bilan : stock inchangé, deux préventes créées (une par variante)', A.stock(PA) === 60 && A.stock(PB) === 60 && ventesProduits() === 2,
+    ok('Bilan : stock inchangé, une prévente créée par variante', A.stock(PA) === 60 && A.stock(PB) === 60 && ventesProduits() === variantes.length,
       [A.stock(PA), A.stock(PB), ventesProduits()].join(' '));
     ok('Aucune erreur JavaScript, aucune fenêtre du navigateur', sessions.every((x) => x.erreurs.length === 0 && x.dialogues.length === 0),
       sessions.map((x) => x.erreurs.concat(x.dialogues).join(' | ')).join(' ; '));
@@ -257,10 +275,10 @@ function creerVendeur() {
   } finally {
     for (const x of sessions) { A.etat.ventes.push(...[await courante(x.p).catch(() => null)].filter(Boolean)); await x.b.close().catch(() => {}); }
     /* preventes du vendeur d'essai (hors filtre du compte de test), puis le compte */
-    A.etat.ventes.push(...q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_USER_ID = '" + U_VENDEUR + "' OR lg_USER_VENDEUR_ID = '" + U_VENDEUR + "'").split(/\r?\n/).filter(Boolean));
+    A.etat.ventes.push(...q("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_USER_ID IN ('" + U_VENDEUR + "', '" + U_CAISSE + "', '" + U_CCS + "') OR lg_USER_VENDEUR_ID IN ('" + U_VENDEUR + "', '" + U_CAISSE + "', '" + U_CCS + "') OR lg_USER_CAISSIER_ID IN ('" + U_CAISSE + "', '" + U_CCS + "')").split(/\r?\n/).filter(Boolean));
     A.nettoyer();
     try { retirerVendeur(); } catch (e) { ok('Compte vendeur d\'essai retiré', false, String(e.stderr || e.message).slice(0, 300)); }
-    ok('Compte vendeur d\'essai retiré', q("SELECT COUNT(*) FROM t_user WHERE lg_USER_ID = '" + U_VENDEUR + "'") === '0');
+    ok('Comptes vendeur et caissière d\'essai retirés', q("SELECT COUNT(*) FROM t_user WHERE lg_USER_ID IN ('" + U_VENDEUR + "', '" + U_CAISSE + "', '" + U_CCS + "')") === '0');
     process.exit(A.bilan() ? 1 : 0);
   }
 })();
