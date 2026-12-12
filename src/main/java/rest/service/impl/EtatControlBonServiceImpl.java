@@ -108,6 +108,8 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     /** Plan du 19/11, point 16 : « Regler les BL » passe par le cumul et l'historique des reglements fournisseurs. */
     @EJB
     private rest.service.ReglementFournisseurService reglementFournisseurService;
+    @EJB
+    private HorlogeVeille horlogeVeille;
 
     /**
      * Journal du support du 03/11 : une date videe a l'ecran (ou absente) donnait une erreur. Elle vaut la date du
@@ -952,6 +954,16 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
     @Override
     public JSONObject updateBon(EtatControlBonEditDto bonEdit, dal.TUser user) {
         JSONObject json = new JSONObject();
+        /*
+         * support du 12/12 (point 20) : date de livraison apres aujourd'hui (heure reelle du serveur) refusee ; elle
+         * datait le mouvement d'achat dans le futur. Une date passee corrige toujours un BL deja date dans le futur.
+         */
+        LocalDate jourLivraison = util.horloge.DatesFutures.jour(bonEdit.getDateLivraison());
+        String refusDate = jourLivraison == null ? null : util.horloge.DatesFutures.refusJour(jourLivraison,
+                horlogeVeille.maintenantReel().toLocalDate(), "livraison");
+        if (refusDate != null) {
+            return json.put("status", 0).put("message", refusDate);
+        }
 
         TBonLivraison bonLivraison = getById(bonEdit.getBonId());
         TGrossiste grossiste = getByNameOrId(bonEdit.getGrossisteId());
