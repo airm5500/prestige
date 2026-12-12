@@ -246,6 +246,29 @@ public final class LigneComptant {
     }
 
     /**
+     * Mode du mouvement de caisse d'une vente : le mode donne s'il figure parmi ses reglements payes, sinon le premier
+     * reglement paye (montant decroissant) ; sans reglement paye (differe), le mode donne.
+     */
+    static String modeParmi(Collection<VenteReglementDTO> reglements, String mode) {
+        if (reglements == null) {
+            return mode;
+        }
+        String premier = null;
+        for (VenteReglementDTO r : reglements) {
+            if (r.getMontant() <= 0) {
+                continue;
+            }
+            if (r.getTypeReglement() != null && r.getTypeReglement().equals(mode)) {
+                return mode;
+            }
+            if (premier == null) {
+                premier = r.getTypeReglement();
+            }
+        }
+        return premier == null ? mode : premier;
+    }
+
+    /**
      * Charge de cloture de la vente comptant liee, construite a partir de celle de la vente assurance (meme mode de
      * reglement, meme vendeur, meme client, meme remise) ; la charge de la vente assurance est ramenee a sa part client
      * (montant paye, montant recu, reglements, total, marge). Le net du comptant est arrondi a 5 F comme a la caisse ;
@@ -287,6 +310,10 @@ public final class LigneComptant {
         vo.setTotalRecap(Math.max(0, valeur(vo.getTotalRecap()) - montantTotal(cochees)));
         vo.setMarge(valeur(vo.getMarge()) - marge(cochees));
         vo.setReglements(parts.get(1));
+        // contre-verification Codex (12/12) : le mode du mouvement de caisse de chaque vente est pris parmi ses
+        // propres reglements (Wave + Orange : Orange couvre seul le comptant, son mouvement n'est pas en Wave)
+        c.setTypeRegleId(modeParmi(parts.get(0), c.getTypeRegleId()));
+        vo.setTypeRegleId(modeParmi(parts.get(1), vo.getTypeRegleId()));
         return c;
     }
 

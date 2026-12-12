@@ -3728,9 +3728,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.getMontantRecu().setValue(me.getNetAmountToPay().montantNet);
         }
         me.getMontantRecu().setReadOnly(true);
-        // Paiement fractionné mobile + mobile : uniquement pour la vente comptant
+        // Paiement fractionné mobile + mobile : vente comptant, et vente assurance depuis le 12/12 (decision de
+        // l'utilisateur) ; pas en carnet (en general pris en charge a 100 %)
         const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
-        if (typeVenteCmp && typeVenteCmp.getValue() === '1') {
+        if (typeVenteCmp && (typeVenteCmp.getValue() === '1' || typeVenteCmp.getValue() === '2')) {
             me.getBtnExtraMode()?.show();
         }
     },
@@ -9240,6 +9241,29 @@ Ext.define('testextjs.controller.VenteCtr', {
                 me.showMontantRecuRequisMessage();
                 return false;
             }
+            if (me.isMobileMode(typeRegleId) && me.getExtraModeReglementId()) {
+                // Mobile + mobile en assurance (ouvert le 12/12, contre-vérification Codex) : même règle qu'au comptant,
+                // deux parts > 0 dont la somme est exactement la part client (pas de monnaie sur du mobile)
+                const partPrincipale = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+                if (montantExtra === 0 && partPrincipale === parseInt(netTopay, 10)) {
+                    me.resetExtraModeCmp();
+                } else if (partPrincipale <= 0 || montantExtra <= 0
+                        || (partPrincipale + montantExtra) !== parseInt(netTopay, 10)) {
+                    Ext.MessageBox.show({
+                        title: 'Message d\'erreur',
+                        width: 550,
+                        msg: 'La somme des deux modes de règlement doit être égale au net à payer de <span style="color: black; font-size: 1rem;font-weight: 900;">' + Ext.util.Format.number(netTopay, '0,000.') + '</span>',
+                        buttons: Ext.MessageBox.OK,
+                        icon: Ext.MessageBox.ERROR,
+                        fn: function (buttonId) {
+                            if (buttonId === "ok") {
+                                me.getMontantRecu().focus(true, 50);
+                            }
+                        }
+                    });
+                    return false;
+                }
+            }
             let ayantDroit = me.getAyantDroit(), ayantDroitId = null;
             if (ayantDroit) {
                 ayantDroitId = ayantDroit.lgAYANTSDROITSID;
@@ -11147,10 +11171,17 @@ Ext.define('testextjs.controller.VenteCtr', {
         /* demande du 15/11 : jamais toute la vente au comptant (le serveur refuse aussi) */
         if (checked && record) {
             const grid = me.getVnogrid && me.getVnogrid();
-            const lignes = grid ? grid.getStore().getRange() : [];
-            if (lignes.length <= 1) {
+            const store = grid ? grid.getStore() : null;
+            const lignes = store ? store.getRange() : [];
+            /* retour du 12/12 : la grille est paginee (10 lignes) ; la page affichee n'est pas toute la vente */
+            const total = Math.max(store ? (store.getTotalCount() || 0) : 0, lignes.length);
+            if (total <= 1) {
                 me.toastVente('Vente d\'un seul produit : elle ne se coche pas au comptant. Passez la vente au comptant.');
                 return false;
+            }
+            if (total > lignes.length) {
+                // les autres pages ne sont pas chargees : le serveur juge sur toutes les lignes (meme message)
+                return true;
             }
             const resteAssurance = lignes.some(function (r) {
                 return r !== record && !r.get('comptant');
@@ -11758,8 +11789,9 @@ Ext.define('testextjs.controller.VenteCtr', {
 
             }
         } else if (me.isMobileMode(typeReglement) && !Ext.isEmpty(me.getExtraModeReglementId())
-                && me.getMontantExtra()?.getValue() && me.getTypeVenteCombo().getValue() === '1') {
-            // Fractionnement mobile + mobile (vente comptant uniquement) :
+                && me.getMontantExtra()?.getValue()
+                && (me.getTypeVenteCombo().getValue() === '1' || me.getTypeVenteCombo().getValue() === '2')) {
+            // Fractionnement mobile + mobile (vente comptant, et assurance depuis le 12/12 ; pas en carnet) :
             // part du mode principal saisie + complément sur le mode extra
             const extraModeId = me.getExtraModeReglementId();
             const montantExtra = me.getMontantExtra().getValue();
