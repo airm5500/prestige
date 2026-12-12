@@ -257,15 +257,82 @@ async function controler(p, nom, v, attendu, produits) {
           JSON.stringify({ ecran: cE.ecran, corps: cE.corps.msg, messages: cE.messages, envoye: cE.demande && cE.demande.reglements, base: etatE }));
       }
     }
+    /* F. contre-verification Codex (12/12) : ligne cochee « C » + Wave + Orange (Orange > Wave, Orange couvre la ligne
+     *    comptant) : la cloture cree la vente comptant liee et repartit les reglements ; chaque vente : somme de ses
+     *    reglements = montant paye de son mouvement, mode du mouvement parmi ses reglements ; total des deux = parts saisies */
+    if (bouton) {
+      A.parametre('KEY_LIGNE_COMPTANT_VO', '1');
+      const artF = [[P[3], 1], [P[1], 2], [P[2], 1]];
+      const vF = await preparer(p, client, L.MARQUE + '-BON-RGF', artF);
+      await L.cocher(p, P[3].cip, true);
+      await p.waitForTimeout(1500);
+      await fermerMessages(p);
+      for (let essai = 0; essai < 2; essai++) {
+        const net = p.waitForResponse((x) => /\/vente\/net\/assurance/.test(x.url()), { timeout: 20000 });
+        await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn');
+        if (await net.then(() => true, () => false)) { break; }
+      }
+      await p.waitForTimeout(1200);
+      await fermerMessages(p);
+      const railF = await L.rail(p);
+      const netF = railF.net.valeur, waveF = 500;
+      await vues.choisir(p, 'doventemanager #typeReglement', 'WAVE');
+      await p.waitForTimeout(1500);
+      if (await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible()))) {
+        await p.locator('.x-window:visible .x-btn').filter({ hasText: 'WAVE' }).first().click();
+        await p.waitForTimeout(1500);
+      }
+      await vues.cliquer(p, 'doventemanager #contenu #btnExtraMode');
+      await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('reglementGrid').filter((x) => x.isVisible())[0]; return w && w.down('gridpanel').getStore().getCount() > 0; }, null, { timeout: 20000 });
+      await p.locator('.x-window:visible .x-grid-row').filter({ hasText: /ORANGE/ }).first().click();
+      await p.waitForTimeout(1500);
+      if (await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible()))) {
+        await p.locator('.x-window:visible .x-btn').filter({ hasText: 'ORANGE' }).first().click();
+        await p.waitForTimeout(1500);
+      }
+      await taper(p, RECU, waveF);
+      await p.keyboard.press('Tab');
+      await p.waitForTimeout(800);
+      const cF = await cloturer(p);
+      const lieeF = L.venteLieeDe(vF.id);
+      if (lieeF) { L.noterVente(lieeF); }
+      ok('F. Ligne « C » + Wave ' + waveF + ' + Orange ' + (netF - waveF) + ' : vente terminée, vente comptant liée créée', cF.corps.success === true && !!lieeF,
+        JSON.stringify({ rail: railF, ecran: cF.ecran, corps: cF.corps.msg, messages: cF.messages, envoye: cF.demande && cF.demande.reglements, liee: lieeF }));
+      if (cF.corps.success && lieeF) {
+        const somme = (r) => r === '-' ? 0 : r.split(',').reduce((s, x) => s + Number(x.split(':')[1]), 0);
+        const modes = (r) => r === '-' ? [] : r.split(',').map((x) => x.split(':')[0]);
+        const parMode = {};
+        for (const id of [vF.id, lieeF]) {
+          const r = reglements(id);
+          const m = q("SELECT IFNULL(GROUP_CONCAT(CONCAT(IFNULL(typeReglementId, '-'), ':', montantPaye) SEPARATOR ';'), '-') FROM mvttransaction WHERE pkey = '" + id + "'");
+          const [modeMvt, paye] = m.split(':');
+          ok('F. ' + (id === vF.id ? 'vente assurance' : 'vente comptant liée') + ' : un mouvement, montant payé = somme de ses règlements, mode du mouvement parmi ses règlements',
+            m.indexOf(';') < 0 && Number(paye) === somme(r) && modes(r).indexOf(modeMvt) >= 0, 'règlements ' + r + ' ; mouvement ' + m);
+          for (const x of (r === '-' ? [] : r.split(','))) { const [k, v] = x.split(':'); parMode[k] = (parMode[k] || 0) + Number(v); }
+        }
+        ok('F. Total des règlements des deux ventes = parts saisies (Wave ' + waveF + ', Orange ' + (netF - waveF) + ')', parMode['10'] === waveF && parMode['7'] === netF - waveF, JSON.stringify(parMode));
+      }
+      A.parametre('KEY_LIGNE_COMPTANT_VO', '0');
+    }
     /* C. carnet (non-regression, decision du 12/12 : rien ne change) : mode WAVE, pas de second mode mobile */
     /* tiers payant carnet (type 2) ; une base sans modele de ce type (providence) copie un tiers payant d'assurance */
     const TPC = q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TYPE_TIERS_PAYANT_ID = '2' AND str_STATUT = 'enable'") !== '0' ? A.tiersPayant('RC', '2') : A.tiersPayant('RC', '1', "lg_TYPE_TIERS_PAYANT_ID = '2'");
     await A.clientAssure(api, 'REGLC', [{ tp: TPC, taux: 100 }]);
     await L.nouvelleVente(p);
     await L.choisirType(p, 'Carnet', '3');
-    await require('../kit/vente-kit').choisirClientListe(p, 'REGLC');
-    await ajouter(p, P[1], 1);
-    L.noterVente(await L.venteCourante(p));
+    /* le bouton ne depend que du type de vente : une base sans carnet reel (providence) ne trouve pas le client
+     * d'essai ; on ferme le message et on controle le bouton sans client ni article */
+    const clientCarnet = await require('../kit/vente-kit').choisirClientListe(p, 'REGLC').then(() => true, async () => {
+      await fermerMessages(p);
+      /* fenetre de recherche des clients restee ouverte : fermee par sa croix */
+      for (const croix of await p.locator('.x-window:visible .x-tool-close').all()) { await croix.click().catch(() => {}); }
+      await p.waitForTimeout(800);
+      return false;
+    });
+    if (clientCarnet) {
+      await ajouter(p, P[1], 1);
+      L.noterVente(await L.venteCourante(p));
+    }
     await vues.choisir(p, 'doventemanager #typeReglement', 'WAVE');
     await p.waitForTimeout(1500);
     if (await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible()))) {

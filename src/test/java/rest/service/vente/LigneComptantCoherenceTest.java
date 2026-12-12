@@ -290,4 +290,56 @@ class LigneComptantCoherenceTest {
             assertTrue(vo.getMontantPaye() >= 0 && vo.getMontantRecu() >= 0 && vo.getTotalRecap() >= 0, cas);
         }
     }
+
+    /**
+     * Contre-verification Codex (12/12) : deux modes (especes, Orange, Wave), parts tirees au hasard ; le mode du
+     * mouvement de chaque vente est l'un de ses reglements payes (le mode principal s'il y figure), ou le mode
+     * principal quand elle n'a rien de paye.
+     */
+    @Test
+    void leModeDuMouvementDeChaqueVenteEstParmiSesReglements() {
+        Random r = new Random(GRAINE + 6);
+        String[] modes = { "1", "7", "10" };
+        for (int k = 0; k < VENTES; k++) {
+            Tirage t = new Tirage(r, k);
+            if (t.cochees == 0) {
+                continue;
+            }
+            String principal = modes[r.nextInt(3)];
+            String second = modes[(java.util.Arrays.asList(modes).indexOf(principal) + 1 + r.nextInt(2)) % 3];
+            int netComptant = LigneComptant.arrondi5(LigneComptant.montantComptant(t.lignes));
+            int total = r.nextInt(3) == 0 ? 0 : netComptant + LigneComptant.arrondi5(r.nextInt(40000));
+            int partPrincipale = total == 0 ? 0 : r.nextInt(total + 1);
+            ClotureVenteParams vo = new ClotureVenteParams();
+            vo.setVenteId("VO" + k);
+            vo.setTypeVenteId("2");
+            vo.setTypeRegleId(principal);
+            vo.setMontantPaye(total);
+            vo.setMontantRecu(total);
+            vo.setMontantRemis(0);
+            vo.setTotalRecap(t.totalToutes);
+            vo.setMarge(0);
+            vo.setReglements(new LinkedHashSet<>(List.of(reglement(principal, partPrincipale, partPrincipale),
+                    reglement(second, total - partPrincipale, total - partPrincipale))));
+            ClotureVenteParams c = LigneComptant.parametresVenteComptant(vo, t.lignes, "VNO" + k);
+            String cas = "vente " + k + " " + principal + ":" + partPrincipale + " " + second + ":"
+                    + (total - partPrincipale) + " comptant " + netComptant;
+            for (ClotureVenteParams v : List.of(c, vo)) {
+                List<String> payes = new java.util.ArrayList<>();
+                for (VenteReglementDTO x : v.getReglements()) {
+                    if (x.getMontant() > 0) {
+                        payes.add(x.getTypeReglement());
+                    }
+                }
+                if (payes.isEmpty()) {
+                    assertEquals(principal, v.getTypeRegleId(), "rien de paye, " + cas);
+                } else if (payes.contains(principal)) {
+                    assertEquals(principal, v.getTypeRegleId(), "mode principal present, " + cas);
+                } else {
+                    assertTrue(payes.contains(v.getTypeRegleId()), "mode parmi les reglements, " + cas);
+                }
+            }
+            assertEquals(total, somme(c.getReglements()) + somme(vo.getReglements()), "reglements, " + cas);
+        }
+    }
 }

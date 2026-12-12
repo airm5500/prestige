@@ -204,8 +204,9 @@ async function cliquerC(p, cip) {
     ok('B4. 3 lignes de la page 2 cochées : acceptées (1 ligne reste à l\'assurance)', res4.every((x) => x.put && x.put.success === true),
       JSON.stringify(res4.map((x) => [x.put && x.put.success, x.toast])));
     const derniere = await cliquerC(p, reste[3]);
-    ok('B4. Dernière ligne assurance de toute la vente : refusée, message « Toutes les lignes seraient au comptant »',
-      (!derniere.put || derniere.put.success === false) && /Toutes les lignes seraient au comptant/.test(derniere.toast), JSON.stringify(derniere));
+    /* contre-verification Codex : la page affiche 4 lignes sur 14, c'est donc le serveur qui juge (PUT refuse exige) */
+    ok('B4. Dernière ligne assurance de toute la vente : refusée par le serveur, message « Toutes les lignes seraient au comptant »',
+      !!derniere.put && derniere.put.success === false && /Toutes les lignes seraient au comptant/.test(derniere.toast), JSON.stringify(derniere));
     const caseEcran = (await page(p)).lignes.find((l) => l.cip === reste[3]);
     ok('B4. La ligne refusée reste à l\'assurance (écran et base)', caseEcran && caseEcran.comptant === false && base()[reste[3]] === false, JSON.stringify(caseEcran));
     b = await rapprocher('B4', null);

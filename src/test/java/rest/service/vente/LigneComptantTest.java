@@ -193,6 +193,54 @@ public class LigneComptantTest {
     }
 
     @Test
+    public void modeDuMouvementPrisParmiLesReglementsDeChaqueVente() {
+        TFamille f = new TFamille("F");
+        // contre-verification Codex (12/12) : Wave 500 (mode principal) + Orange 3 165, ligne comptant de 2 275 :
+        // Orange couvre seul le comptant, dont le mouvement doit etre en Orange (et non en Wave, absent de ses
+        // reglements) ; la vente assurance garde Wave, present parmi les siens
+        List<TPreenregistrementDetail> lignes = new ArrayList<>();
+        TPreenregistrementDetail a = ligne("r", 4632, 0, false);
+        TPreenregistrementDetail k = ligne("k", 2275, 0, true);
+        a.setIntQUANTITY(1);
+        a.setLgFAMILLEID(f);
+        k.setIntQUANTITY(1);
+        k.setLgFAMILLEID(f);
+        lignes.add(a);
+        lignes.add(k);
+        ClotureVenteParams vo = new ClotureVenteParams();
+        vo.setVenteId("VO");
+        vo.setTypeVenteId("2");
+        vo.setTypeRegleId("10");
+        vo.setMontantRecu(3665);
+        vo.setMontantRemis(0);
+        vo.setMontantPaye(3665);
+        vo.setTotalRecap(6907);
+        vo.setMarge(0);
+        vo.setReglements(new LinkedHashSet<>(Arrays.asList(reglement("10", 500, 500), reglement("7", 3165, 3165))));
+        ClotureVenteParams c = LigneComptant.parametresVenteComptant(vo, lignes, "VNO");
+        assertEquals("7:2275/2275", texte(c.getReglements()));
+        assertEquals("7", c.getTypeRegleId());
+        assertEquals("7:890/890 10:500/500", texte(vo.getReglements()));
+        assertEquals("10", vo.getTypeRegleId());
+        // mode principal qui couvre le comptant : inchange des deux cotes ; un mode absent des reglements de la vente
+        // assurance (tout pris par le comptant) cede la place au premier mode qui lui reste
+        vo.setTypeRegleId("7");
+        vo.setMontantPaye(3665);
+        vo.setReglements(new LinkedHashSet<>(Arrays.asList(reglement("7", 2275, 2275), reglement("10", 1390, 1390))));
+        c = LigneComptant.parametresVenteComptant(vo, lignes, "VNO");
+        assertEquals("7", c.getTypeRegleId());
+        assertEquals("10:1390/1390", texte(vo.getReglements()));
+        assertEquals("10", vo.getTypeRegleId());
+        // differe (rien de paye) : modes inchanges
+        vo.setTypeRegleId("4");
+        vo.setMontantPaye(0);
+        vo.setReglements(new LinkedHashSet<>(Arrays.asList(reglement("4", 0, 0))));
+        c = LigneComptant.parametresVenteComptant(vo, lignes, "VNO");
+        assertEquals("4", c.getTypeRegleId());
+        assertEquals("4", vo.getTypeRegleId());
+    }
+
+    @Test
     public void refusDuCochage() {
         TPreenregistrement vo = vente(Constant.VENTE_ASSURANCE_ID);
         TPreenregistrementDetail d = ligne("a", 1000, 0, false);
