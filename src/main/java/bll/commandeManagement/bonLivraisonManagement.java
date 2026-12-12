@@ -467,6 +467,17 @@ public class bonLivraisonManagement extends bllBase implements Bonlivraisonmanag
         TBonLivraisonDetail OTBonLivraisonDetail;
         TFamilleStock OTFamilleStock;
 
+        /*
+         * support du 12/12 (point 20, retour de Codex) : cette ancienne creation (ws_transaction.jsp, mode createBL)
+         * n'est plus appelee par un ecran mais reste joignable ; meme refus d'une date de livraison future que le
+         * service REST (date du serveur : pas de veille d'horloge hors EJB).
+         */
+        String refusDate = dt_DATE_LIVRAISON == null ? null : util.horloge.DatesFutures.refusJour(
+                new java.sql.Date(dt_DATE_LIVRAISON.getTime()).toLocalDate(), java.time.LocalDate.now(), "livraison");
+        if (refusDate != null) {
+            this.buildErrorTraceMessage(refusDate);
+            return null;
+        }
         try {
 
             OTOrder = this.getOdataManager().getEm().find(TOrder.class, lg_ORDER_ID);

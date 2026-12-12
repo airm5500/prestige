@@ -55,7 +55,7 @@ const nettoyer = () => q("DELETE FROM mvttransaction WHERE uuid LIKE '" + MARQUE
     + " FROM t_bon_livraison b JOIN mvttransaction m ON m.pkey = b.lg_BON_LIVRAISON_ID AND m.typeTransaction = 2 WHERE b.lg_BON_LIVRAISON_ID = '" + blId + "'");
   const blAvant = blId ? empreinte() : '';
   const debut = q('SELECT NOW()');
-  const ecritures = () => q("SELECT CONCAT((SELECT COUNT(*) FROM t_bon_livraison WHERE dt_CREATED >= '" + debut + "'), '|', (SELECT COUNT(*) FROM mvttransaction"
+  const ecritures = () => q("SELECT CONCAT((SELECT COUNT(*) FROM t_bon_livraison WHERE dt_CREATED >= '" + debut + "' OR str_REF_LIVRAISON LIKE 'ZZE2EP20%'), '|', (SELECT COUNT(*) FROM mvttransaction"
     + " WHERE uuid NOT LIKE '" + MARQUE + "%' AND (createdAt >= '" + debut + "' OR createdAt > NOW())))");
   const ecritures0 = ecritures();
 
@@ -96,6 +96,14 @@ const nettoyer = () => q("DELETE FROM mvttransaction WHERE uuid LIKE '" + MARQUE
     }
     const rPasse = await appel('POST', '../api/v1/commande/creerbl', { refParent: MARQUE + '-COMMANDE-INEXISTANTE', ref: 'ZZE2EP20', dtStart: iso(serveur), value: 0, valueTwo: 0 });
     ok('Création datée d\'aujourd\'hui : la date passe (refus suivant : commande inexistante)', rPasse.success === false && /commande n'existe pas/i.test(rPasse.msg || ''), JSON.stringify(rPasse));
+
+    /* 2 bis. Ancienne JSP de création (retour de Codex, point 20) : plus appelée par un écran, mais joignable directement */
+    const jsp = (date) => p.evaluate(async (d) => {
+      const corps = new URLSearchParams({ lg_ORDER_ID: 'ZZE2E-P20-COMMANDE-INEXISTANTE', str_REF_LIVRAISON: 'ZZE2EP20J', dt_DATE_LIVRAISON: d, int_MHT: '0', int_TVA: '0' });
+      const r = await fetch('../webservices/commandemanagement/order/ws_transaction.jsp?mode=createBL', { method: 'POST', body: corps });
+      return (await r.text()).trim().slice(0, 400); }, date);
+    const j1 = await jsp('2028/08/30');
+    ok('Ancienne JSP, BL daté du 30/08/2028 : refusé, motif en clair', /livraison refus.{1,2}e : le 30\/08\/2028 est dans le futur/.test(j1) /* reponse de l'ancienne JSP hors UTF-8 */, j1);
 
     /* 3. Modification du BL */
     ok('Précondition : un BL valide avec son mouvement d\'achat', !!blId && !!blAvant, bl.join('|'));
