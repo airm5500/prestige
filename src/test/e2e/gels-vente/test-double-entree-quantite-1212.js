@@ -16,6 +16,8 @@
  *  C2. liste deroulante du produit seule detruite : la reconstruction a toujours lieu (retour de Codex) ;
  *  D. composant reellement detruit (champ produit detruit, panne simulee) : la reconstruction a toujours lieu, les
  *     lignes de la vente sont relues et l'ajout suivant fonctionne (aucune regression du chemin de secours) ;
+ *  E. panne injectee : Ext.resumeLayouts leve une exception a la sortie de la reponse d'un ajout ; l'article suivant
+ *     s'ajoute aussitot (file des scans non bloquee).
  * Rapprochement : grille = lignes en base (produit, quantite), ligne par ligne. Bilan : aucune ligne de plus que les
  * saisies, vente non cloturee (aucun mouvement de stock, aucun reglement), jeu d'essai retire.
  *
@@ -48,9 +50,9 @@ async function attendreAjout(p, avant) {
   let sess = null;
   try {
     A.ouvrirCaisse();
-    const P = [0, 1, 2, 3].map((i) => L.produitSimple(60 + i));
+    const P = [0, 1, 2, 3, 4, 5].map((i) => L.produitSimple(60 + i));
     const cips = P.map((x) => L.cip(x));
-    ok('Precondition : quatre produits distincts a CIP unique', new Set(P.map((x) => x.id)).size === 4 && cips.every(Boolean), cips.join(','));
+    ok('Precondition : six produits distincts a CIP unique', new Set(P.map((x) => x.id)).size === 6 && cips.every(Boolean), cips.join(','));
 
     sess = await G.connecter();
     const { p } = sess;
@@ -166,13 +168,48 @@ async function attendreAjout(p, avant) {
     ecran = await G.empreinte(p);
     ok('D. ajout suivant possible apres la reconstruction', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3,' + cips[2] + ':1'), ecran);
 
+    /* E. (retour de Codex, 4e passe) panne pendant la reponse d'un ajout : Ext.resumeLayouts leve une exception une fois,
+       a la sortie de la mise en page groupee de la reponse (suite de l'ajout en attente). La file des scans ne doit pas
+       rester bloquee : l'article suivant s'ajoute aussitot (sans la correction : bloque jusqu'au secours de 60 s) */
+    await p.evaluate(() => {
+      const c = testextjs.app.getController('VenteCtr'), orig = Ext.resumeLayouts;
+      window.__panneResume = 1;
+      Ext.resumeLayouts = function () {
+        const r = orig.apply(this, arguments);
+        if (window.__panneResume && !c._miseEnPageGroupee && c._apresGroupe && c._apresGroupe.length) {
+          window.__panneResume = 0; Ext.resumeLayouts = orig; throw new Error('ZZPANNE resumeLayouts injectee par le test');
+        }
+        return r;
+      };
+    });
+    await G.choisirProduit(p, cips[4]);
+    await taperQte(p, 1);
+    avant = await G.empreinte(p);
+    await p.keyboard.press('Enter');
+    await attendreAjout(p, avant);
+    await p.waitForTimeout(800);
+    const panne = await p.evaluate(() => window.__panneResume === 0);
+    ok('E. Precondition : panne injectee pendant la reponse de l\'ajout', panne, String(panne));
+    await G.choisirProduit(p, cips[5]);
+    await taperQte(p, 1);
+    avant = await G.empreinte(p);
+    const t0E = Date.now();
+    await p.keyboard.press('Enter');
+    const ajouteE = await p.waitForFunction(([g, c]) => { const x = Ext.ComponentQuery.query(g)[0]; return x && x.getStore().getRange()
+      .some((y) => y.get('intCIP') === c); }, [L.GRILLE, cips[5]], { timeout: 10000, polling: 20 }).then(() => true, () => false);
+    ok('E. apres la panne, l\'article suivant s\'ajoute en moins de 10 s (file des scans non bloquee)', ajouteE, (Date.now() - t0E) + ' ms');
+    await p.waitForTimeout(1500);
+    ecran = await G.empreinte(p);
+    ok('E. lignes attendues, rien en double', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3,' + cips[2] + ':1,' + cips[4] + ':1,' + cips[5] + ':1'), ecran);
+
     /* rapprochement ecran = base, ligne par ligne ; bilan */
     const base = lignesBase(venteId);
     ok('Rapprochement : lignes de la grille = lignes en base (CIP, quantite)', trier(base) === trier(ecran), 'base ' + base + ' ; ecran ' + ecran);
     ok('Bilan : une seule vente, non cloturee, aucun reglement ni mouvement de stock',
       q(`SELECT CONCAT(str_STATUT, '|', (SELECT COUNT(*) FROM vente_reglement WHERE vente_id = '${venteId}'), '|', (SELECT COUNT(*) FROM mvttransaction WHERE pkey = '${venteId}'))`
         + ` FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${venteId}'`) === 'is_Process|0|0', venteId);
-    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+    const erreursJs = sess.erreurs.filter((e) => !/ZZPANNE/.test(e));
+    ok('Aucune erreur JavaScript (hors panne injectee)', erreursJs.length === 0, erreursJs.join(' | '));
   } catch (err) {
     ok('Deroule sans exception', false, err.stack);
   } finally {

@@ -1203,11 +1203,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             return fn.apply(me, args || []);
         } finally {
             me._miseEnPageGroupee--;
-            Ext.resumeLayouts(true);
-            /* suites reportees apres la mise en page (apresMiseEnPage), dans leur ordre, a la sortie du plus externe */
-            while (!me._miseEnPageGroupee && me._apresGroupe && me._apresGroupe.length) {
-                const suite = me._apresGroupe.shift();
-                suite.fn.apply(me, suite.args || []);
+            try {
+                Ext.resumeLayouts(true);
+            } finally {
+                me.jouerSuitesApresMiseEnPage();
             }
             if (!me._miseEnPageGroupee && me._ajusterGrilleApres) {
                 me._ajusterGrilleApres = false;
@@ -1228,6 +1227,24 @@ Ext.define('testextjs.controller.VenteCtr', {
      * en attente (finCreationVente, finAjout) ne repart qu'apres cette mise en page ; une boite « Produit non ajoute »
      * est ainsi affichee avant l'envoi du scan suivant, comme avant le groupement. Hors groupement : tout de suite.
      */
+    /*
+     * Suites reportees (apresMiseEnPage), dans leur ordre, a la sortie du plus externe. Retour de Codex (4e passe) : jouees
+     * meme si la reprise des mises en page leve une exception, et une suite qui echoue n'arrete pas les suivantes (son
+     * erreur est relancee a part, pour rester visible) ; sinon la file des scans restait bloquee.
+     */
+    jouerSuitesApresMiseEnPage: function () {
+        const me = this;
+        while (!me._miseEnPageGroupee && me._apresGroupe && me._apresGroupe.length) {
+            const suite = me._apresGroupe.shift();
+            try {
+                suite.fn.apply(me, suite.args || []);
+            } catch (e) {
+                Ext.defer(function () {
+                    throw e;
+                }, 1);
+            }
+        }
+    },
     apresMiseEnPage: function (fn, args) {
         const me = this;
         if (!me._miseEnPageGroupee) {
