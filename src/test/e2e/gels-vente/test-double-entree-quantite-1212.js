@@ -76,9 +76,15 @@ async function attendreAjout(p, avant) {
     await taperQte(p, 2);
     await G.zero(p);
     avant = await G.empreinte(p);
+    /* seconde Entree des que la reponse de l'ajout est recue par le navigateur : la touche arrive pendant la tache qui
+       traite la reponse et passe juste apres elle, avant le retour du curseur au produit (100 ms). Attendre la grille
+       changee pour taper ratait souvent cette fenetre depuis que la reponse est jouee en une seule mise en page (tache
+       plus longue d'une quinzaine de ms ; une Entree plus tardive va au produit vide, puis au net : voulu depuis le 02/12) */
+    const reponseA = p.waitForEvent('requestfinished', { predicate: (r) => /\/vente\/add\//.test(r.url()), timeout: 60000 });
+    await p.keyboard.press('Enter');
+    await reponseA;
     await p.keyboard.press('Enter');
     await attendreAjout(p, avant);
-    await p.keyboard.press('Enter');
     await p.waitForTimeout(2500);
     const rA = await G.releve(p);
     const jA = await G.lireJournalQte(p);
@@ -113,10 +119,14 @@ async function attendreAjout(p, avant) {
     await p.keyboard.press('Enter');
     await p.waitForTimeout(2000);
     const rC = await G.releve(p);
-    console.log('   C. ' + JSON.stringify(rC));
+    const jC = await G.lireJournalQte(p);
+    const etatC = await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'); const q = c.getVnoqtyField();
+      return { qte: q && q.getValue(), lectureSeule: q && q.readOnly, netDemandeIlYa: c.netDemandeA ? Date.now() - c.netDemandeA : null,
+        ajoutEnCours: !!c.ajoutEnCours, creation: !!c.creationVenteEnCours, groupe: c._miseEnPageGroupee || 0 }; });
+    console.log('   C. ' + JSON.stringify(rC) + ' journal ' + JSON.stringify(jC) + ' etat ' + JSON.stringify(etatC));
     ok('C. Entree dans la quantite sans produit : ni reconstruction ni relecture, au plus une mise en page', nb(rC, 'recoverVenteView') === 0
       && nb(rC, 'loadVenteData') === 0 && rC.runs <= 1, JSON.stringify(rC));
-    ok('C. curseur dans « Produit »', await G.actif(p) === 'produit', await G.actif(p));
+    ok('C. curseur dans « Produit »', await G.actif(p) === 'produit', await G.actif(p) + ' ' + JSON.stringify({ journal: jC, etat: etatC }));
     ok('C. aucune ligne ajoutee', trier(await G.empreinte(p)) === trier(ecran), await G.empreinte(p));
 
     /* C2. (retour de Codex) liste deroulante du produit seule detruite, champ produit vide : le chemin de secours
