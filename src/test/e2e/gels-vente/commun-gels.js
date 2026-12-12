@@ -35,6 +35,8 @@ function prendreDossier(dir, qui) {
 /* test ordinaire : verrou du domaine, pris quand le verrou global est absent ;
    mesure de temps (mesure = true) : verrou global, puis attente qu'aucun verrou de domaine n'existe, puis le sien */
 function verrouiller(qui, mesure) {
+  /* lance par le validateur : il a deja pris le verrou qui convient (global pour une mesure de temps) */
+  if (process.env.VALIDATEUR_DEBUT) { return; }
   const global = path.join(RACINE, 'verrou-tests-ecran');
   const domaine = path.join(RACINE, 'verrou-tests-ecran-' + DOMAINE);
   if (mesure) {
