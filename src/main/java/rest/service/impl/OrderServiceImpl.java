@@ -61,6 +61,8 @@ public class OrderServiceImpl implements OrderService {
     private NotificationService notificationService;
     @EJB
     private SessionHelperService sessionHelperService;
+    @EJB
+    private HorlogeVeille horlogeVeille;
 
     private static final String QUERY = "SELECT g.`str_TELEPHONE` AS telephone,g.`str_MOBILE` AS mobile,g.str_URL_PHARMAML AS urlPharma,g.str_URL_EXTRANET AS urlExtranet, o.`lg_ORDER_ID` AS orderId, u.`str_FIRST_NAME` AS userName,u.`str_LAST_NAME` AS userLastName, SUM(d.`int_PRICE_DETAIL` * d.`int_NUMBER`) AS montantVente, SUM(d.`int_PRICE`) AS montantAchat, o.`str_REF_ORDER` AS refernceOrder, o.`str_REF_BL_IMPORT` AS numeroBl, o.`lg_GROSSISTE_ID` AS grossisteId,g.str_LIBELLE AS libelleGrossiste, DATE_FORMAT(o.`dt_CREATED`, '%d/%m/%Y') AS dateCreation,\n"
             + " DATE_FORMAT(o.`dt_CREATED`, '%k:%i:%s') AS heureCreation, o.`lg_ORDER_ID`, o.`str_STATUT` AS status,COUNT(d.`lg_ORDERDETAIL_ID`) AS itemCount,SUM(d.`int_NUMBER`)AS productCount  FROM  t_order o JOIN t_grossiste g ON g.`lg_GROSSISTE_ID`=o.`lg_GROSSISTE_ID` JOIN t_user u ON u.`lg_USER_ID`=o.`lg_USER_ID`  JOIN t_order_detail d ON o.`lg_ORDER_ID`=d.`lg_ORDER_ID`\n"
@@ -108,6 +110,15 @@ public class OrderServiceImpl implements OrderService {
         JSONObject json = new JSONObject();
         params.setOperateur(this.sessionHelperService.getCurrentUser());
         List<String> erro = new ArrayList<>();
+        /*
+         * support du 12/12 (point 20) : BL GNA/397028 date du 30/08/2028 ; son mouvement d'achat, date du jour de
+         * livraison, faisait afficher « La date ou l'heure n'est pas bonne » sur tous les postes. Une date de livraison
+         * apres aujourd'hui (heure reelle du serveur) est refusee, avant toute lecture ou verrou.
+         */
+        String refusDate = refusDateLivraison(params.getDtStart());
+        if (refusDate != null) {
+            return json.put("success", false).put("msg", refusDate);
+        }
 
         /* audit 06, EN-04 : la commande est verrouillee le temps de la creation : deux postes ne creent pas deux BL */
         TOrder order = getEmg().find(TOrder.class, params.getRefParent(),
@@ -437,6 +448,13 @@ public class OrderServiceImpl implements OrderService {
             }
         }
         return out;
+    }
+
+    /** Date de livraison illisible : laissee au controle existant (message d'origine) ; future : refusee. */
+    private String refusDateLivraison(String saisie) {
+        LocalDate jour = util.horloge.DatesFutures.jour(saisie);
+        return jour == null ? null
+                : util.horloge.DatesFutures.refusJour(jour, horlogeVeille.maintenantReel().toLocalDate(), "livraison");
     }
 
     private TBonLivraison createBL(TOrder order, TUser user, String strREFLIVRAISON, Date dtDATELIVRAISON, int intMHT,

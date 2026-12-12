@@ -140,8 +140,16 @@ public class HorlogeService {
         Long reelle = inst.resultat.estimationRetenueMs;
         if (reelle != null) {
             try {
-                Object n = em.createNativeQuery("SELECT COUNT(*) FROM mvttransaction WHERE createdAt > ?1")
-                        .setParameter(1, new java.sql.Timestamp(reelle + 5 * 60_000L)).getSingleResult();
+                /*
+                 * support du 12/12 (point 20) : un mouvement d'achat est date du jour de livraison saisi sur le BL, pas
+                 * de l'heure de l'enregistrement ; un BL date du 30/08/2028 faisait dire « La date ou l'heure n'est pas
+                 * bonne » sur tous les postes. Les achats ne disent rien de l'horloge : ils ne sont plus comptes.
+                 */
+                Object n = em
+                        .createNativeQuery("SELECT COUNT(*) FROM mvttransaction WHERE createdAt > ?1"
+                                + " AND typeTransaction <> ?2")
+                        .setParameter(1, new java.sql.Timestamp(reelle + 5 * 60_000L))
+                        .setParameter(2, dal.enumeration.TypeTransaction.ACHAT.ordinal()).getSingleResult();
                 long futures = n instanceof Number ? ((Number) n).longValue() : 0;
                 r.put("operationsFutures", futures);
                 if (futures > 0) {
