@@ -29,6 +29,18 @@ Ext.define('testextjs.view.support.SupportSante', {
             xtype: 'button',
             itemId: 'btnExportDiag',
             text: 'Exporter le diagnostic'
+        },
+        '-',
+        {
+            xtype: 'button',
+            itemId: 'btnDiagPoste',
+            text: 'Diagnostic du poste'
+        },
+        {
+            xtype: 'button',
+            itemId: 'btnDiagPosteFichier',
+            text: 'Télécharger le diagnostic du poste',
+            hidden: true
         }
     ],
     items: [
@@ -36,6 +48,11 @@ Ext.define('testextjs.view.support.SupportSante', {
             xtype: 'component',
             itemId: 'santeContent',
             html: '<p>Chargement des indicateurs . . .</p>'
+        },
+        {
+            xtype: 'component',
+            itemId: 'posteContent',
+            html: ''
         }
     ]
 });
