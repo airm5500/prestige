@@ -94,6 +94,32 @@ class SupportWatchdogRepriseTest {
         f.set(o, valeur);
     }
 
+    /*
+     * Meme build du 12/12, seconde cause : le temoin simule portait « version=essai ». Maven remplit la version du
+     * build (prestige-build.properties) : versions differentes, le crash etait pris pour une mise a jour de Prestige
+     * (INFO, pas d'incident). Remis a l'essai, journal Windows vide : memes 3 echecs. Le temoin porte la version en
+     * cours.
+     */
+    static final String TEMOIN = "horodatage=2026-12-07 07:00:00\nversion=" + util.VersionBuild.libelle() + "\n";
+
+    /*
+     * Build du 12/12 sur une autre machine : 3 echecs (« arret brutal signale ==> expected <1> but was <0> »). Le
+     * surveillant lisait le vrai journal Windows de la machine d'essai : une extinction normale suivie d'un redemarrage
+     * depuis le temoin simule (1074, 6006 puis 6005) faisait prendre le crash pour une extinction normale (niveau INFO,
+     * pas d'incident). Le poste de developpement passait : son journal portait de vraies coupures de courant (41,
+     * 6008), qui masquaient aussi la cause ci-dessus. Remis a l'essai avec ces trois evenements injectes : memes 3
+     * echecs. Les essais lisent desormais un journal Windows vide, sans dependre de l'historique de la machine.
+     */
+    static final java.util.List<rest.service.impl.serveur.CauseArret.EvenementWindows> JOURNAL = java.util.Collections
+            .emptyList();
+
+    private static SupportWatchdog surveillant() throws Exception {
+        SupportWatchdog w = new SupportWatchdog();
+        java.util.function.Function<Path, java.util.List<rest.service.impl.serveur.CauseArret.EvenementWindows>> j = d -> JOURNAL;
+        poser(w, "journalWindows", j);
+        return w;
+    }
+
     @Test
     void temoinGardeTantQueLeDemarrageNAPasAbouti() throws Exception {
         Path stockage = dossier.resolve("support");
@@ -112,14 +138,14 @@ class SupportWatchdogRepriseTest {
                     return r == long.class ? (Object) Long.valueOf(0L) : null;
                 });
         Vie vie = new Vie();
-        SupportWatchdog w = new SupportWatchdog();
+        SupportWatchdog w = surveillant();
         poser(w, "supportEventService", support);
         poser(w, "vie", vie);
 
         /* arret brutal : temoin laisse par la session precedente, ecrit une heure avant le demarrage de la JVM */
         Path temoin = stockage.resolve("watchdog").resolve("heartbeat-domainEssai.flag");
         Files.createDirectories(temoin.getParent());
-        String contenu = "horodatage=2026-12-07 07:00:00\nversion=essai\n";
+        String contenu = TEMOIN;
         Files.write(temoin, contenu.getBytes(StandardCharsets.UTF_8));
         long jvm = java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime();
         FileTime avant = FileTime.fromMillis(jvm - 3_600_000L);
@@ -197,10 +223,10 @@ class SupportWatchdogRepriseTest {
             Vie vie = new Vie();
             vie.clotureEnPanne = false;
             vie.demarrerEnPanne = coupure;
-            SupportWatchdog w = new SupportWatchdog();
+            SupportWatchdog w = surveillant();
             poser(w, "supportEventService", support(stockage, incidents));
             poser(w, "vie", vie);
-            String contenu = "horodatage=2026-12-07 07:00:00\nversion=essai\n";
+            String contenu = TEMOIN;
             Path temoin = temoinTombe(stockage, contenu);
             FileTime avant = Files.getLastModifiedTime(temoin);
 
@@ -237,11 +263,11 @@ class SupportWatchdogRepriseTest {
         AtomicInteger incidents = new AtomicInteger();
         Vie vie = new Vie();
         vie.clotureEnPanne = false;
-        String contenu = "horodatage=2026-12-07 07:00:00\nversion=essai\n";
+        String contenu = TEMOIN;
         Path temoin = temoinTombe(stockage, contenu);
 
         vie.demarrerEnPanne = new RuntimeException(new java.sql.SQLException("Communications link failure"));
-        SupportWatchdog b = new SupportWatchdog();
+        SupportWatchdog b = surveillant();
         poser(b, "supportEventService", support(stockage, incidents));
         poser(b, "vie", vie);
         b.demarrage();
@@ -253,7 +279,7 @@ class SupportWatchdogRepriseTest {
 
         /* C demarre, la base est revenue : le crash de A est signale une fois, pas pris pour un arret propre */
         vie.demarrerEnPanne = null;
-        SupportWatchdog c = new SupportWatchdog();
+        SupportWatchdog c = surveillant();
         poser(c, "supportEventService", support(stockage, incidents));
         poser(c, "vie", vie);
         c.demarrage();
@@ -276,10 +302,10 @@ class SupportWatchdogRepriseTest {
         vie.clotureEnPanne = false;
         vie.demarrerEnPanne = new javax.ejb.EJBException(
                 new IllegalArgumentException("Data too long for column 'hote'"));
-        SupportWatchdog w = new SupportWatchdog();
+        SupportWatchdog w = surveillant();
         poser(w, "supportEventService", support(stockage, incidents));
         poser(w, "vie", vie);
-        temoinTombe(stockage, "horodatage=2026-12-07 07:00:00\nversion=essai\n");
+        temoinTombe(stockage, TEMOIN);
         w.demarrage();
         assertTrue(w.estDemarre(), "demarrage abouti malgre l'historique non enregistre");
         assertEquals(1, incidents.get(), "arret brutal signale");
