@@ -242,7 +242,9 @@ function nettoyer() {
   await page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 1600) { /* */ } });
   await page.waitForTimeout(800);
   const cumulCaisse = await page.evaluate(() => PrestigeSondeGels.cumul());
-  ok('B. caisse : une touche lente et un gel comptes', cumulCaisse.lentes >= 1 && cumulCaisse.gels >= 1 && cumulCaisse.total >= 15, JSON.stringify(cumulCaisse));
+  /* depuis la sonde 1.3 (12/12), un gel des 30 premieres secondes apres l'installation est compte a part (gelsDemarrage) */
+  ok('B. caisse : une touche lente et un gel comptes', cumulCaisse.lentes >= 1 && (cumulCaisse.gels + (cumulCaisse.gelsDemarrage || 0)) >= 1
+    && cumulCaisse.total >= 15, JSON.stringify(cumulCaisse));
   const nCorps = (await page.evaluate(() => __corpsSonde.length));
   const envoye = await page.evaluate(() => PrestigeSondeGels.envoyer());
   await page.waitForTimeout(1500);
