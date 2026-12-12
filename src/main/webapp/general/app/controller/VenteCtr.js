@@ -1980,6 +1980,19 @@ Ext.define('testextjs.controller.VenteCtr', {
     // combo (qui peut être null). On le cherche dans la sélection courante,
     // puis dans lastSelection / valueModels (ExtJS 4), puis dans les stores
     // disponibles. Évite l'erreur "ds is null" dans findRecord.
+    /* vrai si le champ produit est intact (non detruit, affiche, liste presente) et qu'aucun article n'y est choisi :
+       la reconstruction de l'ecran (recoverVenteView) reste reservee a un composant reellement detruit ou perdu */
+    produitVideIntact: function (produitCmp) {
+        if (!produitCmp || produitCmp.isDestroyed || produitCmp.destroyed || !produitCmp.rendered || !produitCmp.inputEl) {
+            return false;
+        }
+        const store = produitCmp.getStore ? produitCmp.getStore() : produitCmp.store;
+        if (!store || store.isDestroyed || store.destroyed) {
+            return false;
+        }
+        const valeur = produitCmp.getValue ? produitCmp.getValue() : null;
+        return valeur === null || valeur === undefined || String(valeur).trim() === '';
+    },
     getSelectedProduitRecord: function (produitCmp) {
         if (!produitCmp) {
             return null;
@@ -2363,6 +2376,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                 // ✅ Récupère le produit déjà sélectionné SANS dépendre du store
                 // (évite "ds is null" dans findRecord).
                 let record = me.getSelectedProduitRecord(produitCmp);
+                if (!record && me.produitVideIntact(produitCmp)) {
+                    /* Gels du 11/12 (moaye, 53 fois par jour) : seconde Entree sur la quantite, le premier ajout a deja
+                     * vide le champ produit. Rien a ajouter : l'Entree est ignoree et le curseur revient dans
+                     * « Produit », sans reconstruire l'ecran (1,1 a 1,5 s de gel). */
+                    me.focusProduitApresAjout(produitCmp);
+                    return;
+                }
                 if (!record) {
                     // Aucun record récupérable (store ET sélection perdus) :
                     // dernier recours, on reconstruit la zone de vente en place
