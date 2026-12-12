@@ -38,6 +38,10 @@ Ext.define('testextjs.controller.SupportSanteCtr', {
         const me = this;
         btn.disable();
         btn.setText('Diagnostic en cours (1 à 2 min) . . .');
+        /* retour de Codex : l'ancien resultat et son telechargement disparaissent pendant le nouveau releve */
+        me.getSantePanel().down('#btnDiagPosteFichier').hide();
+        me.getSantePanel().down('#posteContent').update('');
+        me.echecsSuivi = 0;
         Ext.Ajax.request({
             method: 'POST',
             url: '../api/v1/support/diagnostic/poste',
@@ -45,8 +49,9 @@ Ext.define('testextjs.controller.SupportSanteCtr', {
             success: function () {
                 me.suivreDiagPoste(btn);
             },
-            failure: function () {
-                me.finDiagPoste(btn, {etat: 'echec', erreur: 'Le serveur ne répond pas'});
+            failure: function (response) {
+                me.finDiagPoste(btn, {etat: 'echec', erreur: response && response.status === 403
+                            ? 'Ce compte n\'a pas le droit de lancer le diagnostic du poste' : 'Le serveur ne répond pas'});
             }
         });
     },
@@ -69,8 +74,15 @@ Ext.define('testextjs.controller.SupportSanteCtr', {
                         me.finDiagPoste(btn, r);
                     }
                 },
-                failure: function () {
-                    me.suivreDiagPoste(btn);
+                failure: function (response) {
+                    /* retour de Codex : pas de suivi sans fin (session expiree, droit retire, serveur arrete) */
+                    me.echecsSuivi = (me.echecsSuivi || 0) + 1;
+                    if (response && (response.status === 401 || response.status === 403) || me.echecsSuivi >= 10) {
+                        me.finDiagPoste(btn, {etat: 'echec', erreur: response && response.status === 401
+                                    ? 'Session expirée : reconnectez-vous' : 'Le serveur ne répond plus'});
+                    } else {
+                        me.suivreDiagPoste(btn);
+                    }
                 }
             });
         }, 3000);
@@ -115,7 +127,7 @@ Ext.define('testextjs.controller.SupportSanteCtr', {
     onDiagPosteFichier: function () {
         const iframe = document.createElement('iframe');
         iframe.style.display = 'none';
-        iframe.src = '/prestige/api/v1/support/diagnostic/poste/fichier';
+        iframe.src = '../api/v1/support/diagnostic/poste/fichier';
         document.body.appendChild(iframe);
         Ext.defer(function () {
             if (iframe.parentNode) {

@@ -100,4 +100,43 @@ class DiagnosticPosteAnalyseTest {
         assertFalse(new File(d, "diagnostic-P-0.txt").exists());
         assertTrue(new File(d, "diagnostic-P-24.txt").exists());
     }
+
+    /* Retour de Codex : identifiants dans l'adresse JDBC (utilisateur:mot de passe@hote) ou en parametre */
+    @Test
+    void identifiantsDansLAdresseRetires() {
+        String t = "=== PAYARA ===\n  pool propriete url = jdbc:mariadb://root:Sentinelle7@10.0.0.5:3306/laborex\n"
+                + "  pool propriete url = jdbc:mysql://10.0.0.5/db?user=x&amp;passwd=Sentinelle8\nok";
+        String tout = DiagnosticPosteAnalyse.analyser(t).toString() + DiagnosticPosteAnalyse.texteSur(t);
+        assertFalse(tout.contains("Sentinelle7"));
+        assertFalse(tout.contains("Sentinelle8"));
+        assertTrue(tout.contains("ok"));
+    }
+
+    /* Retour de Codex : l'ecran et le fichier telecharge gardent exactement les memes lignes, bornes comprises */
+    @Test
+    void ecranEgalFichierAuxBornes() {
+        Random r = new Random(1212L);
+        for (int cas = 0; cas < 200; cas++) {
+            StringBuilder sb = new StringBuilder();
+            int n = 1500 + r.nextInt(1500);
+            for (int i = 0; i < n; i++) {
+                if (r.nextInt(10) == 0) {
+                    sb.append("x".repeat(395 + r.nextInt(10))).append("password=s\n");
+                } else {
+                    sb.append("ligne ").append(i).append(" ").append("y".repeat(r.nextInt(500))).append('\n');
+                }
+            }
+            JSONObject a = DiagnosticPosteAnalyse.analyser(sb.toString());
+            StringBuilder ecran = new StringBuilder();
+            JSONArray parties = a.getJSONArray("parties");
+            for (int i = 0; i < parties.length(); i++) {
+                JSONArray l = parties.getJSONObject(i).getJSONArray("lignes");
+                for (int j = 0; j < l.length(); j++) {
+                    ecran.append(l.getString(j)).append("\r\n");
+                }
+            }
+            assertEquals(DiagnosticPosteAnalyse.texteSur(sb.toString()).replaceAll("(?m)^\\s*\\r?\\n", ""),
+                    ecran.toString(), "cas " + cas);
+        }
+    }
 }

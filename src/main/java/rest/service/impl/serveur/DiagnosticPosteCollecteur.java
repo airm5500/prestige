@@ -50,9 +50,17 @@ public final class DiagnosticPosteCollecteur {
         fin = "";
         erreur = "";
         utilisateur = qui == null ? "" : qui;
-        Thread t = new Thread(DiagnosticPosteCollecteur::executer, "diagnostic-poste");
-        t.setDaemon(true);
-        t.start();
+        try {
+            Thread t = new Thread(DiagnosticPosteCollecteur::executer, "diagnostic-poste");
+            t.setDaemon(true);
+            t.start();
+        } catch (RuntimeException | Error e) {
+            /* retour de Codex : l'etat ne reste pas bloque si le fil ne demarre pas */
+            etat = "echec";
+            erreur = "Le diagnostic n'a pas pu demarrer";
+            fin = LocalDateTime.now().format(F);
+            return false;
+        }
         return true;
     }
 
@@ -90,6 +98,8 @@ public final class DiagnosticPosteCollecteur {
             }
             File sortie = dossier();
             Files.createDirectories(sortie.toPath());
+            /* dossier propre a ce lancement : aucun rapport plus ancien ne peut etre pris pour le resultat */
+            File essai = Files.createTempDirectory(sortie.toPath(), "en-cours-").toFile();
             script = Files.createTempFile("collecter-poste", ".ps1");
             try (InputStream in = DiagnosticPosteCollecteur.class
                     .getResourceAsStream("/diagnostic/collecter-poste.ps1")) {
@@ -102,7 +112,7 @@ public final class DiagnosticPosteCollecteur {
             long avant = System.currentTimeMillis();
             List<String> cmd = new ArrayList<>(
                     List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                            script.toString(), "-Mesures", "50", "-Sortie", sortie.getAbsolutePath()));
+                            script.toString(), "-Mesures", "50", "-Sortie", essai.getAbsolutePath()));
             String instance = System.getProperty("com.sun.aas.instanceRoot");
             if (instance != null) {
                 cmd.add("-Domaine");
@@ -111,12 +121,30 @@ public final class DiagnosticPosteCollecteur {
             ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD);
             Process p = pb.start();
-            if (!p.waitFor(DELAI_MAX_S, TimeUnit.SECONDS)) {
+            boolean fini;
+            try {
+                fini = p.waitFor(DELAI_MAX_S, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                fini = false;
+            }
+            if (!fini) {
+                /* retour de Codex : le processus et ses descendants sont arretes, et leur fin attendue */
+                p.descendants().forEach(ProcessHandle::destroyForcibly);
                 p.destroyForcibly();
+                p.waitFor(15, TimeUnit.SECONDS);
+                effacer(essai);
                 terminer("echec", "", "Diagnostic arrete apres " + DELAI_MAX_S + " s");
                 return;
             }
-            File rapport = dernier(sortie, avant);
+            File rapport = dernier(essai, avant);
+            if (rapport != null) {
+                File garde = new File(sortie,
+                        rapport.getName().replace(".txt", "-" + (System.currentTimeMillis() % 100000) + ".txt"));
+                Files.move(rapport.toPath(), garde.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                rapport = garde;
+            }
+            effacer(essai);
             if (rapport == null) {
                 terminer("echec", "", "Le collecteur n'a pas ecrit de rapport (code " + p.exitValue() + ")");
                 return;
@@ -151,11 +179,22 @@ public final class DiagnosticPosteCollecteur {
         return meilleur;
     }
 
+    static void effacer(File d) {
+        File[] f = d.listFiles();
+        if (f != null) {
+            for (File x : f) {
+                x.delete();
+            }
+        }
+        d.delete();
+    }
+
     /** Garde les 20 derniers rapports. */
     static void purger(File dossier) {
         try (Stream<Path> s = Files.list(dossier.toPath())) {
             List<Path> l = new ArrayList<>();
-            s.filter(x -> x.getFileName().toString().startsWith("diagnostic-")).forEach(l::add);
+            s.filter(x -> x.getFileName().toString().matches("diagnostic-.*\\.txt") && Files.isRegularFile(x))
+                    .forEach(l::add);
             l.sort((a, b) -> Long.compare(b.toFile().lastModified(), a.toFile().lastModified()));
             for (int i = 20; i < l.size(); i++) {
                 Files.deleteIfExists(l.get(i));

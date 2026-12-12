@@ -23,8 +23,9 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined && d !== '' ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const fichiers = () => (fs.existsSync(DOSSIER) ? fs.readdirSync(DOSSIER).filter((f) => /^diagnostic-.*\.txt$/.test(f)) : []);
+/* retour de Codex : une requete en echec fait echouer le bilan ; empreinte des lignes, pas seulement leur nombre */
 const TABLES = ['t_event_log', 't_parameters', 't_user'];
-const comptes = () => TABLES.map((t) => { try { return t + '=' + q('SELECT COUNT(*) FROM ' + t); } catch (e) { return t + '=?'; } }).join(' ');
+const comptes = () => TABLES.map((t) => t + '=' + q('CHECKSUM TABLE ' + t).split('\t').pop()).join(' ');
 
 (async () => {
   let verrou = false;
@@ -36,8 +37,17 @@ const comptes = () => TABLES.map((t) => { try { return t + '=' + q('SELECT COUNT
     const avantFichiers = fichiers();
     const ctx = await b.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
     const p = await ctx.newPage();
-    const r401 = await p.request.get(URL + '/api/v1/support/diagnostic/poste');
-    ok('Sans session : 401', r401.status() === 401, r401.status());
+    const sans = [];
+    for (const [m, u] of [['get', '/poste'], ['post', '/poste'], ['get', '/poste/fichier']]) { sans.push((await p.request[m](URL + '/api/v1/support/diagnostic' + u)).status()); }
+    ok('Sans session : 401 sur les trois routes', sans.every((x) => x === 401), sans.join(','));
+    /* retour de Codex : un compte sans l'ecran Sante ne lance ni ne lit le diagnostic */
+    const ctxC = await b.newContext({ viewport: { width: 1366, height: 768 } });
+    const pc = await ctxC.newPage();
+    await connexion(pc, ENV_E2E.LOGIN, 'e2etest');
+    const sansDroit = await pc.evaluate(async () => { const o = [];
+      for (const [m, u] of [['GET', 'poste'], ['POST', 'poste'], ['GET', 'poste/fichier']]) { o.push((await fetch('../api/v1/support/diagnostic/' + u, { method: m })).status); } return o; });
+    ok('Compte sans droit Sante : 403 sur les trois routes', sansDroit.every((x) => x === 403), sansDroit.join(','));
+    await ctxC.close();
     await connexion(p, ENV_E2E.LOGIN_SUPPORT, 'e2etest');
     /* bilan de la base pris apres la connexion (qui ecrit sa propre trace) */
     const avantBase = comptes();
@@ -75,8 +85,10 @@ const comptes = () => TABLES.map((t) => { try { return t + '=' + q('SELECT COUNT
     ok('Ecran : date et utilisateur', ecran.texte.includes(srv.fin) && ecran.texte.includes(ENV_E2E.LOGIN_SUPPORT));
 
     ok('Bouton de telechargement visible apres le diagnostic', await p.evaluate(() => Ext.ComponentQuery.query('supportsante #btnDiagPosteFichier')[0].isVisible(true)));
-    const rf = await p.request.get(URL + '/api/v1/support/diagnostic/poste/fichier');
-    const fichierTexte = await rf.text();
+    /* retour de Codex : le fichier est obtenu par un vrai clic sur le bouton */
+    const [tele] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), cliquer(p, 'supportsante #btnDiagPosteFichier')]);
+    const fichierTexte = fs.readFileSync(await tele.path(), 'utf8');
+    const rf = { status: () => 200 };
     const lignesFichier = fichierTexte.split(/\r?\n/).map((l) => l).filter((l) => l.trim() !== '');
     const lignesSrv = [].concat(...rap.parties.map((x) => x.lignes));
     ok('Rapprochement serveur = fichier telecharge', rf.status() === 200 && lignesSrv.every((l) => lignesFichier.includes(l))

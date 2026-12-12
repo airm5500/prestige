@@ -15,7 +15,7 @@ public final class DiagnosticPosteAnalyse {
     public static final int MAX_LIGNES = 2000;
     public static final int MAX_LONGUEUR = 400;
     private static final Pattern SECRET = Pattern
-            .compile("(?i)(pass(word|wd)?|pwd|secret|token|jeton|api[_-]?key)\\s*[=:]");
+            .compile("(?i)(pass(word|wd)?|pwd|secret|token|jeton|api[_-]?key)\\s*[=:]|://[^/\\s:@]+:[^/\\s@]*@");
     private static final Pattern ANOMALIE = Pattern.compile("\\[(ANOMALIE|A VERIFIER|INDISPONIBLE)\\]");
 
     private DiagnosticPosteAnalyse() {
@@ -25,26 +25,33 @@ public final class DiagnosticPosteAnalyse {
         return SECRET.matcher(ligne).find();
     }
 
+    /** Lignes gardees, les memes pour l'ecran et pour le fichier : secret retire sur la ligne entiere, puis borne. */
+    static List<String> lignesSures(String texte, int[] retirees) {
+        List<String> lignes = new ArrayList<>();
+        for (String l : (texte == null ? "" : texte).split("\\r?\\n")) {
+            l = l.replace("\uFEFF", "");
+            if (secret(l)) {
+                retirees[0]++;
+                continue;
+            }
+            if (l.trim().isEmpty()) {
+                continue;
+            }
+            if (lignes.size() >= MAX_LIGNES) {
+                break;
+            }
+            lignes.add(l.length() > MAX_LONGUEUR ? l.substring(0, MAX_LONGUEUR) : l);
+        }
+        return lignes;
+    }
+
     public static JSONObject analyser(String texte) {
         JSONArray parties = new JSONArray();
         JSONArray anomalies = new JSONArray();
         JSONObject courante = new JSONObject().put("titre", "ENTETE").put("lignes", new JSONArray());
-        List<String> lignes = new ArrayList<>();
-        int retirees = 0;
-        for (String l : (texte == null ? "" : texte).split("\\r?\\n")) {
-            if (lignes.size() >= MAX_LIGNES) {
-                break;
-            }
-            l = l.replace("﻿", "");
-            if (l.length() > MAX_LONGUEUR) {
-                l = l.substring(0, MAX_LONGUEUR);
-            }
-            if (secret(l)) {
-                retirees++;
-                continue;
-            }
-            lignes.add(l);
-        }
+        int[] compte = { 0 };
+        List<String> lignes = lignesSures(texte, compte);
+        int retirees = compte[0];
         for (String l : lignes) {
             String t = l.trim();
             if (t.startsWith("=== ") && t.endsWith(" ===") && t.length() > 8) {
@@ -71,18 +78,11 @@ public final class DiagnosticPosteAnalyse {
         return new JSONObject().put("parties", parties).put("anomalies", anomalies).put("lignesRetirees", retirees);
     }
 
-    /** Texte du fichier a telecharger : les lignes gardees, sans celles qui ressemblent a un secret. */
+    /** Texte du fichier a telecharger : exactement les lignes de l'ecran, titres des parties compris. */
     public static String texteSur(String texte) {
         StringBuilder sb = new StringBuilder();
-        int n = 0;
-        for (String l : (texte == null ? "" : texte).split("\\r?\\n")) {
-            if (n++ >= MAX_LIGNES) {
-                break;
-            }
-            l = l.replace("﻿", "");
-            if (!secret(l)) {
-                sb.append(l.length() > MAX_LONGUEUR ? l.substring(0, MAX_LONGUEUR) : l).append("\r\n");
-            }
+        for (String l : lignesSures(texte, new int[1])) {
+            sb.append(l).append("\r\n");
         }
         return sb.toString();
     }

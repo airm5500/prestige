@@ -170,6 +170,9 @@ public class SupportDiagnosticRessource {
         if (user == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
+        if (!droitSante()) {
+            return Response.status(Response.Status.FORBIDDEN).build();
+        }
         boolean lance = rest.service.impl.serveur.DiagnosticPosteCollecteur.demarrer(user.getStrLOGIN());
         org.json.JSONObject o = rest.service.impl.serveur.DiagnosticPosteCollecteur.etat().put("lance", lance);
         return Response.ok(o.toString()).build();
@@ -183,6 +186,9 @@ public class SupportDiagnosticRessource {
         if (user == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
+        if (!droitSante()) {
+            return Response.status(Response.Status.FORBIDDEN).build();
+        }
         return Response.ok(rest.service.impl.serveur.DiagnosticPosteCollecteur.etat().toString()).build();
     }
 
@@ -194,6 +200,9 @@ public class SupportDiagnosticRessource {
         if (user == null) {
             return Response.status(Response.Status.UNAUTHORIZED).build();
         }
+        if (!droitSante()) {
+            return Response.status(Response.Status.FORBIDDEN).build();
+        }
         String t = rest.service.impl.serveur.DiagnosticPosteCollecteur.texte();
         if (t.isEmpty()) {
             return Response.status(Response.Status.NOT_FOUND).build();
@@ -201,6 +210,14 @@ public class SupportDiagnosticRessource {
         String nom = "diagnostic-poste-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
                 + ".txt";
         return Response.ok(t).header("Content-Disposition", "attachment; filename=\"" + nom + "\"").build();
+    }
+
+    /** Retour de Codex : le diagnostic du poste est reserve aux comptes qui ont l'ecran Sante. */
+    @SuppressWarnings("unchecked")
+    private boolean droitSante() {
+        List<dal.TPrivilege> p = (List<dal.TPrivilege>) servletRequest.getSession()
+                .getAttribute(Constant.USER_LIST_PRIVILEGE);
+        return p != null && util.DateConverter.hasAuthorityByName(p, "P_SM_SUPPORT_SANTE");
     }
 
     @GET
