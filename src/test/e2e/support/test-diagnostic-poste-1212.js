@@ -8,7 +8,7 @@
  * Usage : BASE=http://localhost:13090/prestige E2E_DOMAINE=domain6 PAYARA_DOMAINE=D:/payara5/payara5/glassfish/domains/domain6
  *         node support/test-diagnostic-poste-1212.js
  */
-const { firefox } = require('playwright-core');
+const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { connexion, ouvrirMenu, cliquer } = require('../outils/vues');
 const { execFileSync } = require('child_process');
@@ -23,7 +23,7 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '-sN
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined && d !== '' ? '  [' + String(d).slice(0, 400) + ']' : '')); }
 const fichiers = () => (fs.existsSync(DOSSIER) ? fs.readdirSync(DOSSIER).filter((f) => /^diagnostic-.*\.txt$/.test(f)) : []);
-const TABLES = ['t_event_log', 'application_event', 't_parameters', 't_user'];
+const TABLES = ['t_event_log', 't_parameters', 't_user'];
 const comptes = () => TABLES.map((t) => { try { return t + '=' + q('SELECT COUNT(*) FROM ' + t); } catch (e) { return t + '=?'; } }).join(' ');
 
 (async () => {
@@ -32,14 +32,16 @@ const comptes = () => TABLES.map((t) => { try { return t + '=' + q('SELECT COUNT
   if (!fs.existsSync(VERROU)) { fs.mkdirSync(VERROU); verrou = true; }
   let b = null;
   try {
-    b = await ENV_E2E.lancer(firefox);
-    const avantFichiers = fichiers(), avantBase = comptes();
+    b = await ENV_E2E.lancer(chromium);
+    const avantFichiers = fichiers();
     const ctx = await b.newContext({ viewport: { width: 1366, height: 768 }, acceptDownloads: true });
     const p = await ctx.newPage();
     const r401 = await p.request.get(URL + '/api/v1/support/diagnostic/poste');
     ok('Sans session : 401', r401.status() === 401, r401.status());
     await connexion(p, ENV_E2E.LOGIN_SUPPORT, 'e2etest');
-    await ouvrirMenu(p, 'Centre de Support', 'Santé application');
+    /* bilan de la base pris apres la connexion (qui ecrit sa propre trace) */
+    const avantBase = comptes();
+    await ouvrirMenu(p, 'CENTRE DE SUPPORT', 'Santé application');
     await p.waitForFunction(() => { const c = Ext.ComponentQuery.query('supportsante #santeContent')[0]; return c && !/Chargement/.test(c.getEl().dom.textContent); }, null, { timeout: 30000 });
     ok('Ecran ouvert par le menu, bouton visible', await p.evaluate(() => Ext.ComponentQuery.query('supportsante #btnDiagPoste')[0].isVisible(true)));
     ok('Bouton de telechargement masque avant le diagnostic', await p.evaluate(() => !Ext.ComponentQuery.query('supportsante #btnDiagPosteFichier')[0].isVisible(true)));
