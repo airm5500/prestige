@@ -36,7 +36,7 @@ const nb = (r, m) => (r.appels[m] ? r.appels[m].n : 0);
 const etat = (p) => p.evaluate(() => {
   const v = testextjs.app.getController('VenteCtr'), f = v.getMontantRecu(), b = v.getVnobtnCloture();
   const boite = Ext.ComponentQuery.query('messagebox').filter((x) => x.isVisible())[0];
-  return { brut: f.getRawValue(), invalide: !f.isValid() || !!(f.getActiveError && f.getActiveError()), monnaie: Number(String(v.getMonnaie().getValue()).replace(/[^\d-]/g, '')) || 0,
+  return { brut: f.getRawValue(), invalide: !!(f.getActiveError && f.getActiveError()), /* sans isValid(), qui revalide et efface la marque */ monnaie: Number(String(v.getMonnaie().getValue()).replace(/[^\d-]/g, '')) || 0,
     cloture: b ? !b.isDisabled() : null, boite: boite ? (boite.msg ? boite.msg.getEl().dom.textContent : 'fenetre') : '',
     curseur: document.activeElement === f.inputEl.dom, net: (v.getNetAmountToPay() || {}).montantNet };
 });
