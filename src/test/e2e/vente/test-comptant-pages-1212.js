@@ -148,6 +148,7 @@ async function cliquerC(p, cip) {
       && !/seul produit/.test(r.toast), JSON.stringify(r));
     await rapprocher('A. coche', 2);
     if (r.put && r.put.success) {
+      await pageDe(seule);
       r = await cliquerC(p, seule);
       ok('A. Puis se décoche', r.put && r.put.success === true && base()[seule] === false, JSON.stringify(r));
     }

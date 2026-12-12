@@ -3728,9 +3728,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.getMontantRecu().setValue(me.getNetAmountToPay().montantNet);
         }
         me.getMontantRecu().setReadOnly(true);
-        // Paiement fractionné mobile + mobile : uniquement pour la vente comptant
+        // Paiement fractionné mobile + mobile : vente comptant, et vente assurance depuis le 12/12 (decision de
+        // l'utilisateur) ; pas en carnet (en general pris en charge a 100 %)
         const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
-        if (typeVenteCmp && typeVenteCmp.getValue() === '1') {
+        if (typeVenteCmp && (typeVenteCmp.getValue() === '1' || typeVenteCmp.getValue() === '2')) {
             me.getBtnExtraMode()?.show();
         }
     },
@@ -11765,8 +11766,9 @@ Ext.define('testextjs.controller.VenteCtr', {
 
             }
         } else if (me.isMobileMode(typeReglement) && !Ext.isEmpty(me.getExtraModeReglementId())
-                && me.getMontantExtra()?.getValue() && me.getTypeVenteCombo().getValue() === '1') {
-            // Fractionnement mobile + mobile (vente comptant uniquement) :
+                && me.getMontantExtra()?.getValue()
+                && (me.getTypeVenteCombo().getValue() === '1' || me.getTypeVenteCombo().getValue() === '2')) {
+            // Fractionnement mobile + mobile (vente comptant, et assurance depuis le 12/12 ; pas en carnet) :
             // part du mode principal saisie + complément sur le mode extra
             const extraModeId = me.getExtraModeReglementId();
             const montantExtra = me.getMontantExtra().getValue();

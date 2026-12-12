@@ -43,7 +43,7 @@ async function ajouter(p, produit, qte) {
   await vues.cliquer(p, 'doventemanager #contenu [xtype=fieldcontainer] #qtyField');
   await p.keyboard.press('Control+A');
   await p.keyboard.type(String(qte), { delay: 30 });
-  const rep = p.waitForResponse((r) => /\/vente\/add\/(assurance|item)/.test(r.url()), { timeout: 60000 });
+  const rep = p.waitForResponse((r) => /\/vente\/add\/(assurance|item|vno)/.test(r.url()), { timeout: 60000 });
   await p.keyboard.press('Enter');
   await rep;
   await p.waitForTimeout(1500);
@@ -82,8 +82,8 @@ async function cloturer(p) {
   const ecran = await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'), e = c.getMontantExtra(), r = c.getMontantRecu();
     return { mode: c.getVnotypeReglement().getValue(), extraMode: c.extraModeReglementId || null, extra: e && e.isVisible(true) ? Number(e.getValue()) || 0 : 0,
       recu: Number(r.getValue()) || 0, monnaie: Number(String((Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldset] [xtype=container] #montantRemis')[0] || { getValue: () => 0 }).getValue()).replace(/\D/g, '')) || 0 }; });
-  const demande = p.waitForRequest((r) => /\/vente\/cloturer\/assurance/.test(r.url()), { timeout: 60000 }).then((r) => JSON.parse(r.postData() || '{}')).catch(() => null);
-  const rep = p.waitForResponse((r) => /\/vente\/cloturer\/assurance/.test(r.url()), { timeout: 120000 });
+  const demande = p.waitForRequest((r) => /\/vente\/cloturer\/(assurance|vno)/.test(r.url()), { timeout: 60000 }).then((r) => JSON.parse(r.postData() || '{}')).catch(() => null);
+  const rep = p.waitForResponse((r) => /\/vente\/cloturer\/(assurance|vno)/.test(r.url()), { timeout: 120000 });
   rep.catch(() => {});
   await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #btnCloture');
   const x = await Promise.race([rep, new Promise((res) => setTimeout(() => res(null), 60000))]);
@@ -218,6 +218,64 @@ async function controler(p, nom, v, attendu, produits) {
         && !!cB.demande && (cB.demande.reglements || []).length === 2,
         JSON.stringify({ ecran: cB.ecran, corps: cB.corps.msg, messages: cB.messages, reglementsEnvoyes: cB.demande && cB.demande.reglements }));
       if (cB.corps.success) { await controler(p, 'B', vB, { 7: netB - waveB, 10: waveB }, artB.slice(0, 2).concat([[P[0], 6]])); }
+    }
+    /* C. carnet (non-regression, decision du 12/12 : rien ne change) : mode WAVE, pas de second mode mobile */
+    const TPC = A.tiersPayant('RC', '2');
+    await A.clientAssure(api, 'REGLC', [{ tp: TPC, taux: 100 }]);
+    await L.nouvelleVente(p);
+    await L.choisirType(p, 'Carnet', '3');
+    await L.choisirClient(p, L.MARQUE + ' REGLC');
+    await ajouter(p, P[1], 1);
+    L.noterVente(await L.venteCourante(p));
+    await vues.choisir(p, 'doventemanager #typeReglement', 'WAVE');
+    await p.waitForTimeout(1500);
+    if (await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible()))) {
+      await p.locator('.x-window:visible .x-btn').filter({ hasText: 'WAVE' }).first().click().catch(() => {});
+      await p.waitForTimeout(1500);
+    }
+    const boutonCarnet = await p.evaluate(() => { const b = Ext.ComponentQuery.query('doventemanager #contenu #btnExtraMode')[0]; return !!b && b.isVisible(true); });
+    ok('C. Carnet, mode WAVE : pas de bouton « Associer un autre paiement mobile » (inchangé)', !boutonCarnet);
+
+    /* D. comptant WAVE + ORANGE (non-regression) : client d'essai associe, deux reglements, un mouvement */
+    const cree = await api('POST', '../api/v1/client/add/lambda', { strFIRSTNAME: 'ZZREGLD', strLASTNAME: L.MARQUE + 'REGLD', strADRESSE: '', lgTYPECLIENTID: '6', consentSms: 'false' });
+    const choisirClientLambda = async () => {
+      if (!(await p.evaluate(() => Ext.ComponentQuery.query('clientLambda').some((w) => w.isVisible())))) { return; }
+      await p.evaluate(() => { const g = Ext.ComponentQuery.query('clientLambda #lambdaClientGrid')[0]; const st = g.getStore();
+        st.getProxy().extraParams = Ext.apply(st.getProxy().extraParams || {}, { query: 'ZZREGLD' }); st.load(); });
+      const ligne = p.locator('.x-window:visible .x-grid-row').filter({ hasText: 'ZZREGLD' }).first();
+      await ligne.waitFor({ timeout: 20000 });
+      await ligne.locator('.x-action-col-icon').first().click();
+      await p.waitForTimeout(1500);
+      await fermerMessages(p);
+    };
+    const stockAvantD = A.stock(P[3]);
+    await L.nouvelleVente(p);
+    await ajouter(p, P[3], 2);
+    const idD = await L.venteCourante(p);
+    L.noterVente(idD);
+    const netD = await p.evaluate(() => { const x = testextjs.app.getController('VenteCtr').getNetAmountToPay(); return x ? Number(x.montantNet) : 0; });
+    const waveD = Math.round(netD * 0.4 / 5) * 5;
+    await vues.choisir(p, 'doventemanager #typeReglement', 'WAVE');
+    await p.waitForTimeout(1500);
+    await choisirClientLambda();
+    const boutonD = await p.evaluate(() => { const b = Ext.ComponentQuery.query('doventemanager #contenu #btnExtraMode')[0]; return !!b && b.isVisible(true); });
+    ok('D. Comptant, mode WAVE : le bouton « Associer un autre paiement mobile » est proposé', !!cree.data && boutonD, JSON.stringify(cree).slice(0, 200));
+    if (boutonD) {
+      await vues.cliquer(p, 'doventemanager #contenu #btnExtraMode');
+      await p.waitForFunction(() => { const w = Ext.ComponentQuery.query('reglementGrid').filter((x) => x.isVisible())[0]; return w && w.down('gridpanel').getStore().getCount() > 0; }, null, { timeout: 20000 });
+      await p.locator('.x-window:visible .x-grid-row').filter({ hasText: /ORANGE/ }).first().click();
+      await p.waitForTimeout(1500);
+      await choisirClientLambda();
+      await taper(p, RECU, waveD);
+      await p.keyboard.press('Tab');
+      await p.waitForTimeout(800);
+      const cD = await cloturer(p);
+      ok('D. Comptant Wave + Orange : vente terminée, deux règlements envoyés (Wave ' + waveD + ', Orange ' + (netD - waveD) + ')',
+        cD.corps.success === true && cD.ecran.mode === '10' && cD.ecran.extraMode === '7' && !!cD.demande && (cD.demande.reglements || []).length === 2,
+        JSON.stringify({ ecran: cD.ecran, corps: cD.corps.msg, messages: cD.messages, reglementsEnvoyes: cD.demande && cD.demande.reglements }));
+      ok('D. Règlements en base = écran (7:' + (netD - waveD) + ',10:' + waveD + '), un mouvement de caisse = net, recettes = net, stock - 2',
+        reglements(idD) === '7:' + (netD - waveD) + ',10:' + waveD && mouvements(idD).split(' ; ').length === 1 && Number(mouvements(idD).split(':')[2]) === netD
+        && recettes(idD) === netD && A.stock(P[3]) === stockAvantD - 2, reglements(idD) + ' ; ' + mouvements(idD) + ' ; ' + recettes(idD) + ' ; stock ' + A.stock(P[3]));
     }
     ok('Aucune erreur JavaScript, aucune fenêtre du navigateur', s.erreurs.length === 0 && dialogues.length === 0, s.erreurs.concat(dialogues).join(' | '));
   } catch (e) {
