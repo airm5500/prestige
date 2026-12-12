@@ -546,7 +546,7 @@ public class SupportWatchdog {
          */
         x.rapportJvm = rapportJvmDeLaSession(dossiers, dernier.horodatage);
         x.vidageMemoire = fichierRecent(dossiers, "java_pid", ".hprof", dernier.horodatage.minusMinutes(5));
-        x.windows = rest.service.impl.serveur.MesureServeur.journalWindows(storageBase.resolve("watchdog"));
+        x.windows = journalWindows.apply(storageBase.resolve("watchdog"));
         dernierWindows = x.windows;
         try {
             Long uptime = vie.statutMariadb("Uptime");
@@ -557,6 +557,13 @@ public class SupportWatchdog {
         }
         return rest.service.impl.serveur.CauseArret.diagnostiquer(x);
     }
+
+    /*
+     * Lecture du journal Windows du poste. Les essais la remplacent : le vrai journal de la machine qui les lance
+     * (arret puis redemarrage de Windows depuis la date du temoin) faisait prendre le crash simule pour une extinction
+     * normale, sans incident (build du 12/12, SupportWatchdogRepriseTest).
+     */
+    java.util.function.Function<Path, List<rest.service.impl.serveur.CauseArret.EvenementWindows>> journalWindows = rest.service.impl.serveur.MesureServeur::journalWindows;
 
     private volatile String dernierExtrait = "";
     private volatile List<rest.service.impl.serveur.CauseArret.EvenementWindows> dernierWindows = new ArrayList<>();
