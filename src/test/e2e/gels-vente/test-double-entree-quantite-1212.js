@@ -1,0 +1,159 @@
+/* GELS DU 11/12, POINT 1 : DEUX ENTREE SUR LA QUANTITE (analyse du 12/12, § 3.1 type A et § 5 defaut 1).
+ *
+ * Constat (sonde de moaye) : la caissiere valide la quantite par Entree, puis appuie une seconde fois. Le premier ajout a
+ * deja vide le champ produit ; la seconde Entree ne trouve plus d'article et onQtySpecialKey appelle recoverVenteView,
+ * qui detruit et recree tout l'ecran de vente puis relit la vente : 1,1 a 1,5 s de gel, 53 fois par jour.
+ * Attendu : cette Entree est ignoree, le curseur revient dans « Produit », sans reconstruction ni relecture ; la
+ * reconstruction reste pour un composant reellement detruit.
+ *
+ * Vrai chemin de l'ecran (clavier) : CIP tape dans « Produit », liste a un resultat, Entree, quantite tapee, Entree.
+ *  A. seconde Entree des que le premier ajout est revenu (produit vide, curseur encore dans la quantite) : aucune
+ *     reconstruction, aucune relecture de la vente, pas plus de mises en page qu'un ajout simple (reference mesuree dans
+ *     la meme vente), curseur dans « Produit », ligne unique a la bonne quantite ;
+ *  B. quantite 3 sur un autre produit, seconde Entree 60 ms apres la premiere (requete en cours) : une seule ligne, a la
+ *     quantite 3, rien en double ;
+ *  C. clic dans la quantite (produit vide) puis Entree : meme traitement que A ;
+ *  D. composant reellement detruit (champ produit detruit, panne simulee) : la reconstruction a toujours lieu, les
+ *     lignes de la vente sont relues et l'ajout suivant fonctionne (aucune regression du chemin de secours) ;
+ * Rapprochement : grille = lignes en base (produit, quantite), ligne par ligne. Bilan : aucune ligne de plus que les
+ * saisies, vente non cloturee (aucun mouvement de stock, aucun reglement), jeu d'essai retire.
+ *
+ * Lancement seul, par exemple :
+ *   DB_TEST=laborex_audit E2E_BASE_LIBRE=1 BASE=http://localhost:15090/prestige E2E_DOMAINE=domain8 [NAV=chromium]
+ *   [E2E_SOURCES=<webapp de la branche>] node src/test/e2e/gels-vente/test-double-entree-quantite-1212.js
+ */
+const G = require('./commun-gels');
+G.verrouiller('double Entree quantite');
+const { A, L } = G;
+const { ok, q } = A;
+
+const METHODES = ['recoverVenteView', 'loadVenteData', 'loadClientAssurance', 'apresAjout', 'onQtySpecialKey'];
+const nb = (r, m) => (r.appels[m] ? r.appels[m].n : 0);
+const lignesBase = (id) => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(f.int_CIP, ':', d.int_QUANTITY) ORDER BY d.dt_CREATED, d.lg_PREENREGISTREMENT_DETAIL_ID), '')`
+  + ` FROM t_preenregistrement_detail d JOIN t_famille f ON f.lg_FAMILLE_ID = d.lg_FAMILLE_ID WHERE d.lg_PREENREGISTREMENT_ID = '${id}'`);
+const trier = (s) => s.split(',').filter(Boolean).sort().join(',');
+
+async function taperQte(p, qte) {
+  await p.keyboard.press('Control+A');
+  await p.keyboard.type(String(qte), { delay: 30 });
+}
+/* attend la grille changee ; vrai si le produit est vide et le curseur encore dans la quantite (fenetre de moaye) */
+async function attendreAjout(p, avant) {
+  await p.waitForFunction(([g, a]) => { const x = Ext.ComponentQuery.query(g)[0]; return x && x.getStore().getRange()
+    .map((y) => y.get('intCIP') + ':' + y.get('intQUANTITY')).join(',') !== a; }, [L.GRILLE, avant], { timeout: 60000, polling: 5 });
+}
+
+(async () => {
+  let sess = null;
+  try {
+    A.ouvrirCaisse();
+    const P = [0, 1, 2, 3].map((i) => L.produitSimple(60 + i));
+    const cips = P.map((x) => L.cip(x));
+    ok('Precondition : quatre produits distincts a CIP unique', new Set(P.map((x) => x.id)).size === 4 && cips.every(Boolean), cips.join(','));
+
+    sess = await G.connecter();
+    const { p } = sess;
+    await L.nouvelleVente(p);
+    await G.instrumenter(p, METHODES);
+    await G.journalQte(p);
+
+    /* reference : un ajout simple (une Entree), compteurs du geste jusqu'a l'ecran au repos */
+    await G.choisirProduit(p, cips[3]);
+    await taperQte(p, 1);
+    await G.zero(p);
+    let avant = await G.empreinte(p);
+    await p.keyboard.press('Enter');
+    await attendreAjout(p, avant);
+    await p.waitForTimeout(2500);
+    const ref = await G.releve(p);
+    await G.lireJournalQte(p);
+    const venteId = await L.venteCourante(p); L.noterVente(venteId);
+    console.log('   reference (ajout simple) : ' + JSON.stringify(ref));
+
+    /* A. seconde Entree des que le premier ajout est revenu */
+    await G.choisirProduit(p, cips[0]);
+    await taperQte(p, 2);
+    await G.zero(p);
+    avant = await G.empreinte(p);
+    await p.keyboard.press('Enter');
+    await attendreAjout(p, avant);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(2500);
+    const rA = await G.releve(p);
+    const jA = await G.lireJournalQte(p);
+    console.log('   A. ' + JSON.stringify(jA) + ' ' + JSON.stringify(rA));
+    ok('A. seconde Entree recue par la quantite avec le produit deja vide (fenetre de moaye)', jA.length === 2 && !jA[0].produitVide && jA[1].produitVide, JSON.stringify(jA));
+    ok('A. aucune reconstruction de l\'ecran ni relecture de la vente', nb(rA, 'recoverVenteView') === 0 && nb(rA, 'loadVenteData') === 0
+      && nb(rA, 'loadClientAssurance') === 0, JSON.stringify(rA.appels));
+    ok('A. pas plus de mises en page qu\'un ajout simple (+3)', rA.runs <= ref.runs + 3, 'double ' + rA.runs + ' / simple ' + ref.runs);
+    ok('A. curseur dans « Produit » apres la seconde Entree', await G.actif(p) === 'produit', await G.actif(p));
+    let ecran = await G.empreinte(p);
+    ok('A. une ligne a la quantite 2, rien en double', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2'), ecran);
+
+    /* B. seconde Entree 60 ms apres la premiere, requete en cours */
+    await G.choisirProduit(p, cips[1]);
+    await taperQte(p, 3);
+    await G.zero(p);
+    avant = await G.empreinte(p);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(60);
+    await p.keyboard.press('Enter');
+    await attendreAjout(p, avant);
+    await p.waitForTimeout(2500);
+    const rB = await G.releve(p);
+    console.log('   B. ' + JSON.stringify(rB));
+    ok('B. aucune reconstruction de l\'ecran', nb(rB, 'recoverVenteView') === 0 && nb(rB, 'loadVenteData') === 0, JSON.stringify(rB.appels));
+    ecran = await G.empreinte(p);
+    ok('B. une seule ligne a la quantite 3', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3'), ecran);
+
+    /* C. clic dans la quantite, produit vide, Entree */
+    await p.click(await G.selecteur(p, G.CHAMP_QTE));
+    await G.zero(p);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(2000);
+    const rC = await G.releve(p);
+    console.log('   C. ' + JSON.stringify(rC));
+    ok('C. Entree dans la quantite sans produit : ni reconstruction ni relecture, au plus une mise en page', nb(rC, 'recoverVenteView') === 0
+      && nb(rC, 'loadVenteData') === 0 && rC.runs <= 1, JSON.stringify(rC));
+    ok('C. curseur dans « Produit »', await G.actif(p) === 'produit', await G.actif(p));
+    ok('C. aucune ligne ajoutee', trier(await G.empreinte(p)) === trier(ecran), await G.empreinte(p));
+
+    /* D. composant reellement detruit : le chemin de secours reconstruit toujours */
+    await p.evaluate(() => testextjs.app.getController('VenteCtr').getVnoproduitCombo().destroy());
+    await p.click(await G.selecteur(p, G.CHAMP_QTE));
+    await G.zero(p);
+    await p.keyboard.press('Enter');
+    await p.waitForFunction((g) => { const x = Ext.ComponentQuery.query(g)[0]; return x && x.getStore().getCount() === 3 && !x.getStore().isLoading(); },
+      L.GRILLE, { timeout: 30000, polling: 50 }).catch(() => {});
+    await p.waitForTimeout(2000);
+    const rD = await G.releve(p);
+    console.log('   D. ' + JSON.stringify(rD.appels));
+    ok('D. champ produit detruit : l\'ecran est reconstruit une fois et la vente relue', nb(rD, 'recoverVenteView') === 1, JSON.stringify(rD.appels));
+    ecran = await G.empreinte(p);
+    ok('D. lignes relues apres la reconstruction', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3'), ecran);
+    await G.instrumenter(p, METHODES);
+    await G.choisirProduit(p, cips[2]);
+    await taperQte(p, 1);
+    avant = await G.empreinte(p);
+    await p.keyboard.press('Enter');
+    await attendreAjout(p, avant);
+    await p.waitForTimeout(1500);
+    ecran = await G.empreinte(p);
+    ok('D. ajout suivant possible apres la reconstruction', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3,' + cips[2] + ':1'), ecran);
+
+    /* rapprochement ecran = base, ligne par ligne ; bilan */
+    const base = lignesBase(venteId);
+    ok('Rapprochement : lignes de la grille = lignes en base (CIP, quantite)', trier(base) === trier(ecran), 'base ' + base + ' ; ecran ' + ecran);
+    ok('Bilan : une seule vente, non cloturee, aucun reglement ni mouvement de stock',
+      q(`SELECT CONCAT(str_STATUT, '|', (SELECT COUNT(*) FROM vente_reglement WHERE vente_id = '${venteId}'), '|', (SELECT COUNT(*) FROM mvttransaction WHERE pkey = '${venteId}'))`
+        + ` FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '${venteId}'`) === 'is_Process|0|0', venteId);
+    ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
+  } catch (err) {
+    ok('Deroule sans exception', false, err.stack);
+  } finally {
+    if (sess) { await sess.b.close().catch(() => {}); }
+    A.nettoyer();
+    G.leverVerrous();
+    process.exit(A.bilan() ? 1 : 0);
+  }
+})();
