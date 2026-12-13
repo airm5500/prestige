@@ -79,8 +79,8 @@ public final class SuiviMvtCompletPdf {
             doc.open();
             titre(doc, officine, "SUIVI MOUVEMENT ARTICLE COMPLET", "PERIODE " + periode);
 
-            float[] largeurs = { 5.5f, 16f, 4f, 4f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 4.7f, 4.5f, 4.7f,
-                    4f, 4f, 4.5f, 4.7f, 4.3f };
+            float[] largeurs = { 5.5f, 11.5f, 4f, 4f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 4.5f, 5.3f, 5.3f, 4.7f,
+                    4.5f, 4.7f, 4f, 4f, 4.5f, 4.7f, 4.3f };
             PdfPTable table = new PdfPTable(largeurs);
             table.setWidthPercentage(100f);
             table.setHeaderRows(2);
@@ -89,6 +89,7 @@ public final class SuiviMvtCompletPdf {
             entete(table, "Désignation", 1, 2);
             entete(table, "Mouvements Sortie", 5, 1);
             entete(table, "Mouvements Entrée", 5, 1);
+            entete(table, "Fusion", 2, 1);
             entete(table, "Mouvements internes réserve", 3, 1);
             entete(table, "Qté.Inv", 1, 2);
             entete(table, "écart.Inv", 1, 2);
@@ -96,7 +97,8 @@ public final class SuiviMvtCompletPdf {
             entete(table, "Stock réserve", 1, 2);
             entete(table, "Stock total", 1, 2);
             for (String h : new String[] { "Vente", "Ret.four", "Périmée", "Ajustée", "Décon", "Entrée", "Ajustée",
-                    "Décon", "Annulée", "Ret.dépôt", "Vers réserve", "Vers rayon", "Ajust.rés." }) {
+                    "Décon", "Annulée", "Ret.dépôt", "Fusion +", "Fusion -", "Vers réserve", "Vers rayon",
+                    "Ajust.rés." }) {
                 entete(table, h, 1, 1);
             }
 
@@ -105,9 +107,10 @@ public final class SuiviMvtCompletPdf {
                 texte(table, o.getProduitName(), CELLULE);
                 for (int v : new int[] { o.getQtyVente(), o.getQtyRetour(), o.getQtyPerime(), o.getQtyAjustSortie(),
                         o.getQtyDecondSortant(), o.getQtyEntree(), o.getQtyAjust(), o.getQtyDeconEntrant(),
-                        o.getQtyAnnulation(), o.getQtyRetourDepot(), o.getQtyVersReserve(), o.getQtyVersRayon(),
-                        o.getQtyAjustReserve(), o.getQtyInv(), o.getEcartInventaire(), o.getCurrentStock(),
-                        o.getCurrentStockReserve(), o.getCurrentStockTotal() }) {
+                        o.getQtyAnnulation(), o.getQtyRetourDepot(), o.getQtyFusionEntree(), o.getQtyFusionSortie(),
+                        o.getQtyVersReserve(), o.getQtyVersRayon(), o.getQtyAjustReserve(), o.getQtyInv(),
+                        o.getEcartInventaire(), o.getCurrentStock(), o.getCurrentStockReserve(),
+                        o.getCurrentStockTotal() }) {
                     nombre(table, v, CELLULE);
                 }
             }
@@ -133,8 +136,8 @@ public final class SuiviMvtCompletPdf {
             doc.open();
             titre(doc, officine, "FICHE DES MOUVEMENTS DE L'ARTICLE " + article, "PERIODE " + periode);
 
-            float[] largeurs = { 7f, 5f, 5f, 4.5f, 4.7f, 4.7f, 4.7f, 4.5f, 5f, 4.7f, 4.5f, 4.7f, 5f, 5f, 5f, 4.7f, 4.5f,
-                    4.7f, 5f, 5f };
+            float[] largeurs = { 7f, 5f, 5f, 4.5f, 4.7f, 4.7f, 4.7f, 4.5f, 5f, 4.7f, 4.5f, 4.7f, 5f, 4.5f, 4.5f, 5f, 5f,
+                    4.7f, 4.5f, 4.7f, 5f, 5f };
             PdfPTable table = new PdfPTable(largeurs);
             table.setWidthPercentage(100f);
             table.setHeaderRows(2);
@@ -143,13 +146,14 @@ public final class SuiviMvtCompletPdf {
             entete(table, "Début de journée", 2, 1);
             entete(table, "Sortie", 5, 1, FOND_RAYON);
             entete(table, "Entrée", 5, 1, FOND_RAYON);
+            entete(table, "Fusion", 2, 1, FOND_RAYON);
             entete(table, "Interne réserve", 3, 1, FOND_RESERVE);
             entete(table, "Inv", 1, 2);
             entete(table, "Ecart.Inv", 1, 2);
             entete(table, "Fin de journée", 2, 1);
             for (String h : new String[] { "Rayon", "Réserve", "Vente", "Ret.Four", "Périmé", "Ajustée", "Décon",
-                    "Entrée", "Ajustée", "Décon", "Annulée", "Ret.Dépôt", "Vers rés.", "Vers rayon", "Ajust.rés.",
-                    "Rayon", "Réserve" }) {
+                    "Entrée", "Ajustée", "Décon", "Annulée", "Ret.Dépôt", "Fusion +", "Fusion -", "Vers rés.",
+                    "Vers rayon", "Ajust.rés.", "Rayon", "Réserve" }) {
                 entete(table, h, 1, 1);
             }
 
@@ -160,7 +164,7 @@ public final class SuiviMvtCompletPdf {
                 // flux classiques : en vert, ils font varier le stock rayon
                 for (int v : new int[] { j.getQtyVente(), j.getQtyRetour(), j.getQtyPerime(), j.getQtyAjustSortie(),
                         j.getQtyDecondSortant(), j.getQtyEntree(), j.getQtyAjust(), j.getQtyDeconEntrant(),
-                        j.getQtyAnnulation(), j.getQtyRetourDepot() }) {
+                        j.getQtyAnnulation(), j.getQtyRetourDepot(), j.getQtyFusionEntree(), j.getQtyFusionSortie() }) {
                     nombre(table, v, FLUX_RAYON);
                 }
                 // couleur = zone d'ou l'on PREND : vers reserve pris au rayon (vert), vers rayon
@@ -182,8 +186,9 @@ public final class SuiviMvtCompletPdf {
             for (int v : new int[] { totaux.getQtyVente(), totaux.getQtyRetour(), totaux.getQtyPerime(),
                     totaux.getQtyAjustSortie(), totaux.getQtyDecondSortant(), totaux.getQtyEntree(),
                     totaux.getQtyAjust(), totaux.getQtyDeconEntrant(), totaux.getQtyAnnulation(),
-                    totaux.getQtyRetourDepot(), totaux.getQtyVersReserve(), totaux.getQtyVersRayon(),
-                    totaux.getQtyAjustReserve(), totaux.getQtyInv() }) {
+                    totaux.getQtyRetourDepot(), totaux.getQtyFusionEntree(), totaux.getQtyFusionSortie(),
+                    totaux.getQtyVersReserve(), totaux.getQtyVersRayon(), totaux.getQtyAjustReserve(),
+                    totaux.getQtyInv() }) {
                 nombre(table, v, TOTAL);
             }
             PdfPCell vide = new PdfPCell(new Phrase("", TOTAL));

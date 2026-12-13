@@ -241,6 +241,12 @@ Ext.define('testextjs.controller.MvtArticleCompletCtr', {
                             name: 'qtyRetourDepot',
                             type: 'number'
                         }, {
+                            name: 'qtyFusionEntree',
+                            type: 'number'
+                        }, {
+                            name: 'qtyFusionSortie',
+                            type: 'number'
+                        }, {
                             name: 'qtyInv',
                             type: 'number'
                         }, {
@@ -729,6 +735,38 @@ Ext.define('testextjs.controller.MvtArticleCompletCtr', {
                                             ]
                                 },
                                 {
+                                    // Fusion de produits (13/12) : + recu d'une fiche absorbee, - passe sur la fiche gardee
+                                    text: 'Fusion',
+                                    cls: 'entete-groupe-rayon',
+                                    columns:
+                                            [
+                                                {
+                                                    text: 'Fusion +',
+                                                    xtype: 'numbercolumn',
+                                                    dataIndex: 'qtyFusionEntree',
+                                                    width: 80,
+                                                    align: 'right',
+                                                    format: '0,000.',
+                                                    renderer: function (v, m) {
+                                                        m.style = 'color:#1B7D32;';
+                                                        return Ext.util.Format.number(v, '0,000.');
+                                                    }
+                                                },
+                                                {
+                                                    text: 'Fusion \u2212',
+                                                    xtype: 'numbercolumn',
+                                                    dataIndex: 'qtyFusionSortie',
+                                                    width: 80,
+                                                    align: 'right',
+                                                    format: '0,000.',
+                                                    renderer: function (v, m) {
+                                                        m.style = 'color:#1B7D32;';
+                                                        return Ext.util.Format.number(v, '0,000.');
+                                                    }
+                                                }
+                                            ]
+                                },
+                                {
                                     text: 'Interne r\u00e9serve',
                                     cls: 'entete-groupe-reserve',
                                     columns:
@@ -814,7 +852,8 @@ Ext.define('testextjs.controller.MvtArticleCompletCtr', {
                                                         var total = r.get('stockInit');
                                                         Ext.each([['vente', 'qtyVente'], ['ret.four', 'qtyRetour'],
                                                             ['p\u00e9rim\u00e9', 'qtyPerime'], ['ajust\u00e9e', 'qtyAjustSortie'],
-                                                            ['d\u00e9con', 'qtyDecondSortant'], ['vers r\u00e9serve', 'qtyVersReserve']], function (t) {
+                                                            ['d\u00e9con', 'qtyDecondSortant'], ['vers r\u00e9serve', 'qtyVersReserve'],
+                                                            ['fusion', 'qtyFusionSortie']], function (t) {
                                                             var q = r.get(t[1]) || 0;
                                                             if (q !== 0) {
                                                                 termes.push('- ' + t[0] + ' (' + q + ')');
@@ -823,7 +862,7 @@ Ext.define('testextjs.controller.MvtArticleCompletCtr', {
                                                         });
                                                         Ext.each([['entr\u00e9e', 'qtyEntree'], ['ajust\u00e9e', 'qtyAjust'],
                                                             ['d\u00e9con', 'qtyDeconEntrant'], ['annul\u00e9e', 'qtyAnnulation'],
-                                                            ['ret.d\u00e9p\u00f4t', 'qtyRetourDepot'], ['vers rayon', 'qtyVersRayon'],
+                                                            ['ret.d\u00e9p\u00f4t', 'qtyRetourDepot'], ['fusion', 'qtyFusionEntree'], ['vers rayon', 'qtyVersRayon'],
                                                             ['\u00e9cart inv.', 'ecartInventaire']], function (t) {
                                                             var q = r.get(t[1]) || 0;
                                                             if (q !== 0) {

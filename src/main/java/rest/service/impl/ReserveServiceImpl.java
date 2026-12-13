@@ -1285,6 +1285,13 @@ public class ReserveServiceImpl implements ReserveService {
          * de retirer (ou rendre) la reserve seule, et l'ajustement restait annulable une seconde fois.
          */
         /* Analyse Leana du 11/12 : l'ecart d'un inventaire de reserve n'est pas dans la liste des ajustements. */
+        /* Fusion de produits (13/12) : la reserve d'une fusion revient par l'annulation de la fusion, jamais seule. */
+        if (rest.service.impl.fusion.FusionProduitService.ORIGINE_RESERVE
+                .equals(origineMouvement(source.getLgMOUVEMENTID()))) {
+            return fail(CODE_ANNULER_AJUSTEMENT,
+                    "Ce mouvement vient d'une fusion de produits : annulez la fusion (écran « Fusion de produits »).")
+                            .put("lg_MOUVEMENT_ID", mouvementId);
+        }
         if (ClotureInventaireSql.ORIGINE_INVENTAIRE.equals(origineMouvement(source.getLgMOUVEMENTID()))) {
             return fail(CODE_ANNULER_AJUSTEMENT,
                     "Un écart d'inventaire de réserve ne s'annule pas : refaites un inventaire de réserve"
@@ -1455,10 +1462,10 @@ public class ReserveServiceImpl implements ReserveService {
                     .put("bl_MAJ_RAPIDE", majRapide).put("str_MOTIF_MAJ", motifMaj).put("str_COMMENTAIRE", commentaire)
                     .put("int_CIP", r[1] == null ? "" : String.valueOf(r[1]))
                     .put("str_NAME", r[2] == null ? "" : String.valueOf(r[2])).put("str_TYPE", typeTechnique)
-                    .put("str_MOUVEMENT",
-                            libelleMouvement(typeTechnique) + (majRapide ? " (MAJ rapide)" : "")
-                                    + (r.length > 14 && ClotureInventaireSql.ORIGINE_INVENTAIRE.equals(r[14])
-                                            ? " (inventaire)" : ""))
+                    .put("str_MOUVEMENT", libelleMouvement(typeTechnique) + (majRapide ? " (MAJ rapide)" : "")
+                            + (r.length > 14 && ClotureInventaireSql.ORIGINE_INVENTAIRE.equals(r[14]) ? " (inventaire)"
+                                    : r.length > 14 && rest.service.impl.fusion.FusionProduitService.ORIGINE_RESERVE
+                                            .equals(r[14]) ? " (fusion)" : ""))
                     .put("int_QTE", nombre(r[4])).put("int_STOCK_RAYON_AVANT", nombre(r[5]))
                     .put("int_STOCK_RAYON_APRES", nombre(r[6])).put("int_STOCK_RESERVE_AVANT", nombre(r[7]))
                     .put("int_STOCK_RESERVE_APRES", nombre(r[8]))

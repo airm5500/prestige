@@ -964,9 +964,9 @@ public class ProduitServiceImpl implements ProduitService {
         String periode = "du " + params.getDtStart().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
                 + " au " + params.getDtEnd().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         String[] entetes = { "CIP", "Designation", "Vente", "Ret.four", "Qte perimee", "Ajust. sortie", "Decon. sortie",
-                "Qte entree", "Ajust. entree", "Decon. entree", "Qte annulee", "Ret. depot", "Qte inventaire",
-                "Ecart inventaire", "Vers reserve", "Vers rayon", "Ajust. reserve", "Stock rayon", "Stock reserve",
-                "Stock total" };
+                "Qte entree", "Ajust. entree", "Decon. entree", "Qte annulee", "Ret. depot", "Fusion +", "Fusion -",
+                "Qte inventaire", "Ecart inventaire", "Vers reserve", "Vers rayon", "Ajust. reserve", "Stock rayon",
+                "Stock reserve", "Stock total" };
         return reportExcelExportService.createExcelReport("Suivi mouvement article complet " + periode, entetes, lignes,
                 (row, o) -> {
                     int col = 0;
@@ -982,6 +982,8 @@ public class ProduitServiceImpl implements ProduitService {
                     row.createCell(col++).setCellValue(o.getQtyDeconEntrant());
                     row.createCell(col++).setCellValue(o.getQtyAnnulation());
                     row.createCell(col++).setCellValue(o.getQtyRetourDepot());
+                    row.createCell(col++).setCellValue(o.getQtyFusionEntree());
+                    row.createCell(col++).setCellValue(o.getQtyFusionSortie());
                     row.createCell(col++).setCellValue(o.getQtyInv());
                     row.createCell(col++).setCellValue(o.getEcartInventaire());
                     row.createCell(col++).setCellValue(o.getQtyVersReserve());
