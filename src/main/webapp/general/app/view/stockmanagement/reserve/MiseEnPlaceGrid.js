@@ -110,6 +110,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                     xtype: 'combo', store: me.principaux, queryMode: 'remote', queryParam: 'query', minChars: 2,
                     hideTrigger: true, displayField: 'designation', valueField: 'id', forceSelection: true,
                     matchFieldWidth: false, emptyText: 'Nom ou CIP du produit principal',
+                    /* le produit choisi dans la liste est enregistre tout de suite, sans quitter la cellule */
+                    listeners: {select: function () {
+                            Ext.defer(function () {
+                                me.getPlugin('mpEdition').completeEdit();
+                            }, 1);
+                        }},
                     listConfig: {minWidth: 420, getInnerTpl: function () {
                             return '{cip} · {designation} <span class="mp-discret">rayon {rayon} · réserve {reserve}'
                                     + '<tpl if="!actif"> · désactivé</tpl></span>';

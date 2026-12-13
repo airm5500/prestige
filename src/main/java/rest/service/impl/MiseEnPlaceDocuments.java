@@ -59,7 +59,11 @@ public class MiseEnPlaceDocuments {
         return new JSONObject().put("success", false).put("msg", message).put("message", message);
     }
 
+    /** Entier lu en base ; une colonne tinyint(1) (bool_CONFIRME, bool_RESERVE) arrive en Boolean. */
     private static int entier(Object o) {
+        if (o instanceof Boolean) {
+            return Boolean.TRUE.equals(o) ? 1 : 0;
+        }
         return o == null ? 0 : ((Number) o).intValue();
     }
 
@@ -432,7 +436,7 @@ public class MiseEnPlaceDocuments {
     private List<Object[]> lignes(int majId) {
         @SuppressWarnings("unchecked")
         List<Object[]> rows = em.createNativeQuery("SELECT l.id, l.lg_FAMILLE_ID, f.int_CIP, f.str_NAME, f.str_STATUT,"
-                + " l.lg_FAMILLE_SOURCE_ID, s.int_CIP, s.str_NAME, s.str_STATUT, l.int_SOURCE_VU, l.int_SOURCE_FICHIER,"
+                + " l.lg_FAMILLE_SOURCE_ID, s.int_CIP AS sourceCip, s.str_NAME AS sourceNom, s.str_STATUT AS sourceStatut, l.int_SOURCE_VU, l.int_SOURCE_FICHIER,"
                 + " l.int_RAYON_VU, l.int_RESERVE_VU, l.int_RAYON, l.int_RESERVE, l.str_CORRESPONDANCE, l.str_FIABILITE,"
                 + " l.bool_CONFIRME, l.statut, l.str_ETAT, l.dt_VALIDATION, " + String.format(OPERATEUR, "v")
                 + ", mv.int_QTE, l.dt_SOURCE_DESACTIVEE, l.lg_AJUSTEMENT_DETAIL_ID, l.lg_MOUVEMENT_ID"

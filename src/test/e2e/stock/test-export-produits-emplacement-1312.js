@@ -83,8 +83,7 @@ function lireCsv(t) {
     await pause(500);
     const telecharger = async (icone) => {
       const sel = await p.evaluate(([z, i]) => { const g = Ext.getCmp('zonegeographiquegridID'), r = g.getStore().getAt(g.getStore().findExact('lg_ZONE_GEO_ID', z));
-        const col = g.down('#colExportProduits'), td = g.getView().getNode(r).querySelectorAll('td')[g.headerCt.getGridColumns().indexOf(col)];
-        const img = td.querySelector('.' + i); img.id = img.id || 'zz-' + i; return img.id; }, [ZONE, icone]);
+        const img = g.getView().getNode(r).querySelector('.' + i); img.id = img.id || 'zz-' + i; return img.id; }, [ZONE, icone]);
       const attente = p.waitForEvent('download', { timeout: 60000 });
       await p.click('#' + sel);
       const d = await attente;
@@ -92,14 +91,22 @@ function lireCsv(t) {
       await d.saveAs(f);
       return { f, nom: d.suggestedFilename() };
     };
-    const csv = await telecharger('export_csv_icon');
+    /* ergonomie : deux icones differentes (CSV, Excel), entieres dans leur cellule, chacune recoit le clic */
+    const icones = await p.evaluate((z) => { const g = Ext.getCmp('zonegeographiquegridID'), r = g.getStore().getAt(g.getStore().findExact('lg_ZONE_GEO_ID', z));
+      const tr = g.getView().getNode(r);
+      return ['act-csv', 'act-excel'].map((c) => { const e = tr.querySelector('.' + c); if (!e) { return null; } const b = e.getBoundingClientRect(), td = e.closest('td').getBoundingClientRect();
+        const dessus = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return { image: getComputedStyle(e).backgroundImage.slice(0, 400), entiere: b.left >= td.left - 0.5 && b.right <= td.right + 0.5 && b.width >= 20, clic: dessus === e, bulle: e.getAttribute('data-qtip') }; }); }, ZONE);
+    ok('Ergonomie (1280×600) : icônes CSV et Excel différentes, entières dans la cellule, chacune reçoit le clic, infobulle explicite',
+      icones[0] && icones[1] && icones[0].image !== icones[1].image && icones.every((x) => x.entiere && x.clic) && /CSV/.test(icones[0].bulle) && /Excel/.test(icones[1].bulle), JSON.stringify(icones).slice(0, 600));
+    const csv = await telecharger('act-csv');
     const lignesCsv = lireCsv(fs.readFileSync(csv.f, 'utf8'));
     ok('CSV : nom du fichier et en-tête', /^produits-emplacement-ZZEMP.*\.csv$/.test(csv.nom)
       && lignesCsv[0].join('|') === 'ID|CIP|Désignation|Code emplacement|Emplacement|Stock rayon|Stock réserve|Prix de vente', csv.nom + ' ' + JSON.stringify(lignesCsv[0]));
     const corpsCsv = lignesCsv.slice(1).filter((l) => l.length > 1).map((l) => l.join('|'));
     ok('CSV = base, ligne par ligne (produits actifs seulement, CIP sans tabulation, désignation piégée en une cellule)', JSON.stringify(corpsCsv) === JSON.stringify(base),
       JSON.stringify(corpsCsv) + ' / ' + JSON.stringify(base));
-    const xl = await telecharger('xls');
+    const xl = await telecharger('act-excel');
     const py = 'import json,sys,openpyxl\nw=openpyxl.load_workbook(sys.argv[1])\nf=w.worksheets[0]\n'
       + 'print(json.dumps([[("" if c is None else (int(c) if isinstance(c,float) and c==int(c) else c)) for c in r] for r in f.iter_rows(values_only=True)],ensure_ascii=False,default=str))';
     const classeur = JSON.parse(execFileSync('python', ['-X', 'utf8', '-W', 'ignore', '-I', '-c', py, xl.f], { encoding: 'utf8' }));

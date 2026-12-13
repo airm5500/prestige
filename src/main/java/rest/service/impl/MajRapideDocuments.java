@@ -241,7 +241,7 @@ public class MajRapideDocuments {
         List<Object[]> rows = em.createNativeQuery("SELECT l.id, l.lg_FAMILLE_ID, f.int_CIP, f.str_NAME,"
                 + " l.int_RAYON_VU, l.int_RESERVE_VU, l.int_RAYON, l.int_RESERVE, l.int_MOTIF_ID, mo.libelle,"
                 + " l.str_COMMENTAIRE, l.statut, l.str_ETAT, l.dt_VALIDATION, " + String.format(OPERATEUR, "v")
-                + ", mv.str_TYPE, mv.int_QTE, sf.int_CIP, sf.str_NAME, l.int_SOURCE_VU, l.lg_FAMILLE_SOURCE_ID"
+                + ", mv.str_TYPE, mv.int_QTE, sf.int_CIP AS sourceCip, sf.str_NAME AS sourceNom, l.int_SOURCE_VU, l.lg_FAMILLE_SOURCE_ID"
                 + " FROM maj_rapide_reserve_ligne l" + " JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID"
                 + " LEFT JOIN t_famille sf ON sf.lg_FAMILLE_ID = l.lg_FAMILLE_SOURCE_ID"
                 + " LEFT JOIN motif_maj_rapide_reserve mo ON mo.id = l.int_MOTIF_ID"

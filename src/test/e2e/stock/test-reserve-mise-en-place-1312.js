@@ -72,9 +72,11 @@ function retirer() {
   exec(`DELETE FROM maj_rapide_reserve WHERE id IN (SELECT maj_id FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_ID IN (${IDS}) OR lg_FAMILLE_SOURCE_ID IN (${IDS}));`
     + ` DELETE FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${IDS});`
     + ` DELETE FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${IDS});`
-    + ` DELETE FROM t_ajustement WHERE lg_AJUSTEMENT_ID IN (SELECT lg_AJUSTEMENT_ID FROM t_ajustement_detail WHERE lg_FAMILLE_ID IN (${IDS}));`
+    + ` CREATE TEMPORARY TABLE tmp_aj SELECT DISTINCT lg_AJUSTEMENT_ID FROM t_ajustement_detail WHERE lg_FAMILLE_ID IN (${IDS});`
     + ` DELETE FROM t_ajustement_detail WHERE lg_FAMILLE_ID IN (${IDS});`
-    + ` DELETE FROM t_event_log WHERE str_TYPELOG IN (${CIPS_R});`
+    + ` DELETE FROM t_ajustement WHERE lg_AJUSTEMENT_ID IN (SELECT lg_AJUSTEMENT_ID FROM tmp_aj)`
+    + `   AND NOT EXISTS (SELECT 1 FROM t_ajustement_detail d WHERE d.lg_AJUSTEMENT_ID = t_ajustement.lg_AJUSTEMENT_ID); DROP TEMPORARY TABLE tmp_aj;`
+    + ` DELETE FROM t_event_log WHERE str_TYPE_LOG IN (${CIPS_R}) OR str_TYPE_LOG IN (${IDS});`
     + ` DELETE FROM t_lot WHERE lg_FAMILLE_ID IN (${IDS});`
     + ` DELETE FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN (${IDS}); DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${IDS});`
     + ` DELETE FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS});`);
@@ -179,7 +181,7 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     const attendreRecharge = (avantJson) => p.waitForFunction(([m, a]) => { const g = Ext.ComponentQuery.query(m)[0]; return JSON.stringify(g.toutes) !== a; }, [M, avantJson], { timeout: 15000 }).then(() => pause(300));
     const toutesJson = () => p.evaluate((m) => JSON.stringify(Ext.ComponentQuery.query(m)[0].toutes), M);
     const cellule = async (sourceId, cle) => p.evaluate(([m, sid, k]) => { const g = Ext.ComponentQuery.query(m)[0], r = g.getStore().findRecord('sourceId', sid, 0, false, true, true);
-      const cols = g.headerCt.getGridColumns(), i = cols.findIndex((c) => (c.dataIndex || c.itemId) === k), tr = g.getView().getNode(r);
+      const cols = g.headerCt.getGridColumns(), i = cols.findIndex((c) => c.itemId === k || c.dataIndex === k), tr = g.getView().getNode(r);
       const td = tr.querySelectorAll('td')[i]; return td.id || (td.id = 'mp-td-' + Math.random().toString(36).slice(2)); }, [M, sourceId, cle]);
     const texteBouton = (id) => p.evaluate(([m, i]) => { const b = Ext.ComponentQuery.query(m + ' ' + i)[0]; return b && b.isVisible(true) ? b.getText() : null; }, [M, id]);
     const message = () => p.evaluate((m) => Ext.ComponentQuery.query(m + ' #mpMessage')[0].el.dom.innerText.trim(), M);
@@ -242,11 +244,10 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       q(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, str_FIABILITE, int_RAYON_VU, int_RESERVE_VU) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND lg_FAMILLE_SOURCE_ID = '${IDR(4)}'`) === `${IDP(5)}|MANUELLE|9|2`);
     {
       const a = await toutesJson();
-      await p.click('#' + await cellule(IDR(5), '#14') + ' .mr-retirer-ligne').catch(async () => {
-        const id = await p.evaluate(([m, sid]) => { const g = Ext.ComponentQuery.query(m)[0], r = g.getStore().findRecord('sourceId', sid, 0, false, true, true);
-          const e = g.getView().getNode(r).querySelector('.mr-retirer-ligne'); e.id = e.id || 'mp-x-' + Date.now(); return e.id; }, [M, IDR(5)]);
-        await p.click('#' + id);
-      });
+      /* le ✕ de la ligne (derniere colonne : la grille defile d'elle-meme au clic) */
+      const id = await p.evaluate(([m, sid]) => { const g = Ext.ComponentQuery.query(m)[0], r = g.getStore().findRecord('sourceId', sid, 0, false, true, true);
+        const e = g.getView().getNode(r).querySelector('.mr-retirer-ligne'); e.id = e.id || 'mp-x-' + Date.now(); return e.id; }, [M, IDR(5)]);
+      await p.click('#' + id);
       await attendreRecharge(a);
     }
     ok('3. ✕ sur la fiche dont le principal est désactivé : ligne retirée en base', q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND lg_FAMILLE_SOURCE_ID = '${IDR(5)}'`) === '0');

@@ -1397,7 +1397,7 @@ public class ReserveServiceImpl implements ReserveService {
             }
             String fiabilite = l[5] == null ? MiseEnPlaceReserve.FIABLE : String.valueOf(l[5]);
             boolean sansPrincipal = principalId.equals(sourceId) || MiseEnPlaceReserve.SANS_PRINCIPAL.equals(fiabilite);
-            boolean confirme = l[6] != null && ((Number) l[6]).intValue() == 1;
+            boolean confirme = Boolean.TRUE.equals(l[6]) || (l[6] instanceof Number && ((Number) l[6]).intValue() == 1);
             Integer sourceVu = l[2] == null ? null : ((Number) l[2]).intValue();
             Integer rayonVu = l[3] == null ? null : ((Number) l[3]).intValue();
             Integer reserveVu = l[4] == null ? null : ((Number) l[4]).intValue();
