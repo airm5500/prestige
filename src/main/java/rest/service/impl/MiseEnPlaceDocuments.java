@@ -257,6 +257,49 @@ public class MiseEnPlaceDocuments {
         return new int[] { entier(o[0]), entier(o[1]) };
     }
 
+    /**
+     * Stock de la fiche pour sa desactivation : rayon et reserve du magasin de l'operateur, puis rayon et reserve des
+     * autres magasins (somme des valeurs absolues : un negatif compte aussi). Lignes verrouillees (FOR UPDATE).
+     */
+    private int[] stockTousMagasins(String familleId, String empl) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rayons = em
+                .createNativeQuery("SELECT lg_EMPLACEMENT_ID, COALESCE(int_NUMBER_AVAILABLE, 0)"
+                        + " FROM t_famille_stock WHERE lg_FAMILLE_ID = ?1 ORDER BY lg_FAMILLE_STOCK_ID FOR UPDATE")
+                .setParameter(1, familleId).getResultList();
+        @SuppressWarnings("unchecked")
+        List<Object[]> reserves = em.createNativeQuery("SELECT lg_EMPLACEMENT_ID, COALESCE(int_NUMBER, 0)"
+                + " FROM t_type_stock_famille WHERE lg_FAMILLE_ID = ?1 AND lg_TYPE_STOCK_ID = '2'"
+                + " ORDER BY lg_TYPE_STOCK_FAMILLE_ID FOR UPDATE").setParameter(1, familleId).getResultList();
+        int[] st = new int[3];
+        for (Object[] r : rayons) {
+            st[empl.equals(texte(r[0])) ? 0 : 2] += Math.abs(entier(r[1]));
+        }
+        for (Object[] r : reserves) {
+            st[empl.equals(texte(r[0])) ? 1 : 2] += Math.abs(entier(r[1]));
+        }
+        return st;
+    }
+
+    /**
+     * Lignes de stock et codes grossiste de la fiche actifs juste avant sa desactivation (« S:id,...;G:id,... ») :
+     * l'annulation ne reactive que ceux-la.
+     */
+    private String actifsAvantDesactivation(String familleId) {
+        @SuppressWarnings("unchecked")
+        List<Object> stocks = em
+                .createNativeQuery("SELECT lg_FAMILLE_STOCK_ID FROM t_famille_stock"
+                        + " WHERE lg_FAMILLE_ID = ?1 AND str_STATUT = 'enable' ORDER BY lg_FAMILLE_STOCK_ID")
+                .setParameter(1, familleId).getResultList();
+        @SuppressWarnings("unchecked")
+        List<Object> codes = em
+                .createNativeQuery("SELECT lg_FAMILLE_GROSSISTE_ID FROM t_famille_grossiste"
+                        + " WHERE lg_FAMILLE_ID = ?1 AND str_STATUT = 'enable' ORDER BY lg_FAMILLE_GROSSISTE_ID")
+                .setParameter(1, familleId).getResultList();
+        return "S:" + stocks.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")) + ";G:"
+                + codes.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+    }
+
     // ------------------------------------------------------------------ import
 
     /**
@@ -266,7 +309,14 @@ public class MiseEnPlaceDocuments {
     public JSONObject importer(TUser user, String nomFichier, byte[] contenu) {
         List<List<String>> tableau;
         try {
-            tableau = LecteurTableau.lire(nomFichier, contenu, null, false).getLignes();
+            etiquetagepro.Tableau lu = LecteurTableau.lire(nomFichier, contenu, null, false);
+            /* contre-verification du 13/12 : au-dela de la limite du lecteur, la fin serait perdue sans le dire */
+            if (lu.getLignesIgnorees() > 0) {
+                int max = LecteurTableau.MAX_LIGNES;
+                return refus("Fichier trop long : plus de " + (max / 1000) + " " + String.format("%03d", max % 1000)
+                        + " lignes (" + lu.getLignesIgnorees() + " de trop). Découpez-le en plusieurs fichiers.");
+            }
+            tableau = lu.getLignes();
         } catch (IOException e) {
             return refus(e.getMessage());
         }
@@ -657,10 +707,16 @@ public class MiseEnPlaceDocuments {
         for (Object[] r : rows) {
             String sourceId = texte(r[1]);
             String cip = MiseEnPlaceReserve.cip(texte(r[2]));
-            int[] st = stock(sourceId, empl);
-            if (st[0] != 0 || st[1] != 0) {
+            /*
+             * contre-verification du 13/12 : la desactivation du produit desactive ses stocks de TOUS les magasins ; le
+             * stock est donc controle partout, lignes verrouillees jusqu'a la fin (une entree concurrente attend)
+             */
+            int[] st = stockTousMagasins(sourceId, empl);
+            if (st[0] != 0 || st[1] != 0 || st[2] != 0) {
                 refusees.put(new JSONObject().put("cip", cip).put("raison",
-                        "stock " + st[0] + (st[1] != 0 ? ", réserve " + st[1] : "") + " : à remettre à 0 d'abord"));
+                        "stock " + st[0] + (st[1] != 0 ? ", réserve " + st[1] : "")
+                                + (st[2] != 0 ? ", " + st[2] + " dans un autre magasin" : "")
+                                + " : à remettre à 0 d'abord"));
                 continue;
             }
             int attend = entier(em
@@ -672,6 +728,7 @@ public class MiseEnPlaceDocuments {
                 refusees.put(new JSONObject().put("cip", cip).put("raison", "encore dans une mise en place en cours"));
                 continue;
             }
+            String actifs = actifsAvantDesactivation(sourceId);
             if ("enable".equals(texte(r[3]))) {
                 JSONObject d = produitService.desactiverProduitDesactive(sourceId, user);
                 if (!d.optBoolean("success", false)) {
@@ -679,8 +736,10 @@ public class MiseEnPlaceDocuments {
                     continue;
                 }
             }
-            em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET dt_SOURCE_DESACTIVEE = NOW(), dt_UPDATED = NOW()"
-                    + " WHERE id = ?1").setParameter(1, ((Number) r[0]).longValue()).executeUpdate();
+            em.createNativeQuery(
+                    "UPDATE maj_rapide_reserve_ligne SET dt_SOURCE_DESACTIVEE = NOW(), str_SOURCE_ACTIFS = ?1,"
+                            + " dt_UPDATED = NOW() WHERE id = ?2")
+                    .setParameter(1, actifs).setParameter(2, ((Number) r[0]).longValue()).executeUpdate();
             faites++;
         }
         LOG.log(Level.INFO, "miseEnPlace desactivation n={0} fiches={1} refus={2} user={3}",

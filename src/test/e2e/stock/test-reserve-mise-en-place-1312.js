@@ -21,6 +21,10 @@
  *     « Terminer » (confirmation dans le bouton) ;
  *  9. annulation de la mise en place depuis la liste : tout revient (fiches R réactivées et restockées, réserves
  *     rendues), mouvements inverses rattachés ;
+ * Contre-vérification Codex (13/12), cas ajoutés : lot numéroté de la fiche R (sorti à la validation, rendu à
+ * l'annulation) ; codes grossiste de la fiche R dont un déjà inactif (l'annulation ne réactive que ce qui a été
+ * désactivé) ; stock de la fiche R dans un autre magasin (désactivation refusée tant qu'il n'est pas à 0) ; fichier de
+ * plus de 20 000 lignes (refusé, au lieu d'être importé en partie sans le dire).
  * 10. ergonomie : une mise en place de 45 lignes à 1280×600, 1366×768 et 1920×1080 : molette jusqu'à la dernière
  *     ligne, boutons du bas visibles et non recouverts ; puis « Abandonner » (question dans le bouton) la supprime.
  * Le test retire tout ce qu'il a créé (produits ZZAUDIT-MEP-*, mises en place, mouvements, ajustements, journal).
@@ -54,6 +58,9 @@ const FR = [
   { k: 6, cip: 'RZZMEP6', nom: 'RV ZZAUDIT MEP 6', stock: 0 },
 ];
 const ERGO = 45;
+const EMPL2 = 'ZZE2E-MEP-EMPL';
+const LOT1 = 'ZZAUDIT-MEP-LOT1';
+const G_ACTIF = 'ZZAUDIT-MEP-G1', G_INACTIF = 'ZZAUDIT-MEP-G2';
 const IDP = (k) => 'ZZAUDIT-MEP-P' + k;
 const IDR = (k) => 'ZZAUDIT-MEP-R' + k;
 const IDE = (i) => 'ZZAUDIT-MEP-E' + String(i).padStart(2, '0');
@@ -77,9 +84,10 @@ function retirer() {
     + ` DELETE FROM t_ajustement WHERE lg_AJUSTEMENT_ID IN (SELECT lg_AJUSTEMENT_ID FROM tmp_aj)`
     + `   AND NOT EXISTS (SELECT 1 FROM t_ajustement_detail d WHERE d.lg_AJUSTEMENT_ID = t_ajustement.lg_AJUSTEMENT_ID); DROP TEMPORARY TABLE tmp_aj;`
     + ` DELETE FROM t_event_log WHERE str_TYPE_LOG IN (${CIPS_R}) OR str_TYPE_LOG IN (${IDS});`
-    + ` DELETE FROM t_lot WHERE lg_FAMILLE_ID IN (${IDS});`
+    + ` DELETE FROM t_lot WHERE lg_FAMILLE_ID IN (${IDS}); DELETE FROM t_famille_grossiste WHERE lg_FAMILLE_ID IN (${IDS});`
     + ` DELETE FROM t_type_stock_famille WHERE lg_FAMILLE_ID IN (${IDS}); DELETE FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${IDS});`
-    + ` DELETE FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS});`);
+    + ` DELETE FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS}); DELETE FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '${EMPL2}';`
+    + ` DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '${EMPL2}';`);
 }
 
 function creerProduit(modele, id, cip, nom, rayon, reserve, actif) {
@@ -128,6 +136,21 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     const n = String(i).padStart(2, '0');
     creerProduit(modele, IDE(i), 'RZZMEPE' + n, 'RV ZZAUDIT MEPE ERGONOMIE ' + n, 1 + (i % 4), null, true);
   }
+  /* cas de la contre-verification : lot de R1, codes grossiste de R2 (un inactif), stock de R3 dans un autre magasin */
+  const grossistes = q('SELECT lg_GROSSISTE_ID FROM t_grossiste ORDER BY lg_GROSSISTE_ID LIMIT 2').split('\n').map((x) => x.replace(/\r/g, ''));
+  exec(`INSERT INTO t_lot (lg_LOT_ID, lg_USER_ID, lg_FAMILLE_ID, int_NUM_LOT, int_NUMBER, current_stock, dt_CREATED, dt_UPDATED, dt_PEREMPTION, str_STATUT)`
+    + ` VALUES ('${LOT1}', '${USER}', '${IDR(1)}', 'ZZLOTMEP1', 7, 7, NOW(), NOW(), NOW() + INTERVAL 1 YEAR, 'enable');`
+    + ` INSERT INTO t_famille_grossiste (lg_FAMILLE_GROSSISTE_ID, lg_GROSSISTE_ID, lg_FAMILLE_ID, str_CODE_ARTICLE, int_PRICE, int_PAF, str_STATUT, dt_CREATED, dt_UPDATED)`
+    + ` VALUES ('${G_ACTIF}', '${grossistes[0]}', '${IDR(2)}', 'ZZMEPG1', 150, 100, 'enable', NOW(), NOW()), ('${G_INACTIF}', '${grossistes[1]}', '${IDR(2)}', 'ZZMEPG2', 150, 100, 'disable', NOW(), NOW());`
+    + ` CREATE TEMPORARY TABLE tmp_e SELECT * FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '${EMPL}';`
+    + ` UPDATE tmp_e SET lg_EMPLACEMENT_ID = '${EMPL2}', str_NAME = 'ZZE2E DEPOT MEP', str_DESCRIPTION = 'ZZE2E DEPOT MEP';`
+    + ` INSERT INTO t_emplacement SELECT * FROM tmp_e; DROP TEMPORARY TABLE tmp_e;`
+    + ` CREATE TEMPORARY TABLE tmp_s SELECT * FROM t_famille_stock WHERE lg_FAMILLE_ID = '${IDR(3)}' AND lg_EMPLACEMENT_ID = '${EMPL}';`
+    + ` UPDATE tmp_s SET lg_FAMILLE_STOCK_ID = '${IDR(3)}-S2', lg_EMPLACEMENT_ID = '${EMPL2}', int_NUMBER = 5, int_NUMBER_AVAILABLE = 5;`
+    + ` INSERT INTO t_famille_stock SELECT * FROM tmp_s; DROP TEMPORARY TABLE tmp_s;`);
+  const lot1 = () => q(`SELECT current_stock FROM t_lot WHERE lg_LOT_ID = '${LOT1}'`);
+  const codesR2 = () => q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_GROSSISTE_ID, '=', str_STATUT) ORDER BY lg_FAMILLE_GROSSISTE_ID) FROM t_famille_grossiste WHERE lg_FAMILLE_ID = '${IDR(2)}'`);
+  const stockR3Ailleurs = () => q(`SELECT CONCAT(int_NUMBER_AVAILABLE, '|', str_STATUT) FROM t_famille_stock WHERE lg_FAMILLE_STOCK_ID = '${IDR(3)}-S2'`);
   const avant = Object.fromEntries(TOUS.map((id) => [id, etat(id)]));
   ok('Jeu d\'essai : 5 principaux (sans ligne de réserve, réserve 0, désactivé…), 6 fiches R (stock 0 compris), 45 fiches d\'ergonomie',
     avant[IDP(1)] === '4|4|4|-|enable|enable|0' && avant[IDP(4)] === '2|2|2|1|disable|enable|0' && avant[IDR(2)] === '12|12|12|-|enable|enable|0',
@@ -135,6 +158,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
   const autresMvt = q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID NOT IN (${IDS})`);
   const autresStock = q(`SELECT CONCAT(COUNT(*), '|', SUM(int_NUMBER)) FROM t_type_stock_famille WHERE lg_FAMILLE_ID NOT IN (${IDS})`);
   const autresRayon = q(`SELECT CONCAT(COUNT(*), '|', SUM(int_NUMBER_AVAILABLE)) FROM t_famille_stock WHERE lg_FAMILLE_ID NOT IN (${IDS})`);
+  ok('Jeu d\'essai (contre-vérification) : lot de R1 à 7, codes de R2 (un actif, un inactif), R3 à 5 dans un autre magasin',
+    lot1() === '7' && codesR2() === `${G_ACTIF}=enable,${G_INACTIF}=disable` && stockR3Ailleurs() === '5|enable', lot1() + ' ' + codesR2() + ' ' + stockR3Ailleurs());
   const autresAjust = q(`SELECT COUNT(*) FROM t_ajustement_detail WHERE lg_FAMILLE_ID NOT IN (${IDS})`);
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'mise-en-place-'));
   const fichier = path.join(dossier, 'emplacement-reserve.csv');
@@ -254,7 +279,7 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     ok('3. « Valider les lignes prêtes (4) »', await texteBouton('#mpValider') === 'Valider les lignes prêtes (4)', await texteBouton('#mpValider'));
 
     /* ---- 4. valeur perimee + validation confirmee dans le bouton ---- */
-    exec(`UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = 2, int_NUMBER = 2 WHERE lg_FAMILLE_ID = '${IDR(3)}'; UPDATE t_type_stock_famille SET int_NUMBER = 2 WHERE lg_FAMILLE_ID = '${IDR(3)}' AND lg_TYPE_STOCK_ID = '1';`);
+    exec(`UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = 2, int_NUMBER = 2 WHERE lg_FAMILLE_ID = '${IDR(3)}' AND lg_EMPLACEMENT_ID = '${EMPL}'; UPDATE t_type_stock_famille SET int_NUMBER = 2 WHERE lg_FAMILLE_ID = '${IDR(3)}' AND lg_TYPE_STOCK_ID = '1';`);
     const avantVal = Object.fromEntries(TOUS.map((id) => [id, etat(id)]));
     await V.cliquer(p, M + ' #mpValider');
     await pause(300);
@@ -283,6 +308,7 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       diff5.length === 0, diff5.map((id) => id + '=' + etat(id) + ' attendu ' + (att5[id] || avantVal[id])).join(' ; '));
     const somme = (ids, o) => ids.reduce((a, id) => a + o(id), 0);
     ok('5. Total conservé (fiches R + principaux)', somme([IDR(1), IDR(2), IDR(4), IDP(1), IDP(2), IDP(5)], total) === 7 + 12 + 5 + 4 + 6 + 3 + 9 + 2);
+    ok('5. Lot numéroté de R1 sorti avec son stock (7 → 0)', lot1() === '0', lot1());
     const attMvt = [`${IDP(1)}|AJUSTEMENT|7|4|0|4|7|MAJ_RAPIDE|Mise en place de la réserve|n|${USER}`,
       `${IDP(2)}|AJUSTEMENT|12|6|3|6|15|MAJ_RAPIDE|Mise en place de la réserve|n|${USER}`,
       `${IDP(5)}|AJUSTEMENT|5|9|2|9|7|MAJ_RAPIDE|Mise en place de la réserve|n|${USER}`];
@@ -333,18 +359,33 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       rap.length === 4 && JSON.stringify(rap) === JSON.stringify(baseRap), JSON.stringify(rap) + ' / ' + JSON.stringify(baseRap));
 
     /* ---- 8. desactivation, terminer ---- */
+    /* 8a. R3 a encore 5 boites dans un autre magasin : sa desactivation est refusee, les 3 autres passent */
     const txtDes = await texteBouton('#mpDesactiver');
     await V.cliquer(p, M + ' #mpDesactiver');
     await pause(300);
     const qDes = await texteBouton('#mpDesactiver');
     await V.cliquer(p, M + ' #mpDesactiver');
-    await p.waitForFunction((m) => /désactivées/.test(Ext.ComponentQuery.query(m + ' #mpMessage')[0].el.dom.innerText), M, { timeout: 60000 });
-    await pause(500);
-    ok('8. « Désactiver les fiches R (4) » : question dans le bouton, puis les 4 fiches et leurs stocks désactivés, date notée ; bouton retiré',
+    await p.waitForFunction((m) => /désactivée/.test(Ext.ComponentQuery.query(m + ' #mpMessage')[0].el.dom.innerText), M, { timeout: 60000 });
+    await pause(800);
+    const msg8a = await message();
+    ok('8. Désactivation : R3, qui a encore du stock dans un autre magasin, est refusée (raison donnée) ; R1, R2, R4 désactivées ; le stock de l\'autre magasin est intact',
       txtDes === 'Désactiver les fiches R (4)' && qDes === 'Désactiver 4 fiches R ? Oui'
-      && [1, 2, 3, 4].every((k) => /\|disable\|disable\|/.test(etat(IDR(k))))
+      && [1, 2, 4].every((k) => /\|disable\|disable\|/.test(etat(IDR(k)))) && /\|enable\|enable\|/.test(etat(IDR(3))) && stockR3Ailleurs() === '5|enable'
+      && q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND dt_SOURCE_DESACTIVEE IS NOT NULL`) === '3'
+      && /1 refusée/.test(msg8a) && await texteBouton('#mpDesactiver') === 'Désactiver les fiches R (1)',
+      txtDes + ' / ' + qDes + ' / ' + msg8a + ' / ' + [1, 2, 3, 4].map((k) => etat(IDR(k))).join(' ') + ' / ailleurs ' + stockR3Ailleurs());
+    ok('8. Codes grossiste de R2 tous désactivés avec la fiche', codesR2() === `${G_ACTIF}=disable,${G_INACTIF}=disable`, codesR2());
+    /* 8b. le stock de l'autre magasin est remis a 0 : R3 se desactive */
+    exec(`UPDATE t_famille_stock SET int_NUMBER = 0, int_NUMBER_AVAILABLE = 0 WHERE lg_FAMILLE_STOCK_ID = '${IDR(3)}-S2'`);
+    await V.cliquer(p, M + ' #mpDesactiver');
+    await pause(300);
+    await V.cliquer(p, M + ' #mpDesactiver');
+    await p.waitForFunction((m) => /1 fiche R désactivée\./.test(Ext.ComponentQuery.query(m + ' #mpMessage')[0].el.dom.innerText), M, { timeout: 60000 });
+    await pause(500);
+    ok('8. Stock de l\'autre magasin remis à 0 : R3 désactivée ; les 4 fiches et leurs stocks désactivés, date notée ; bouton retiré',
+      [1, 2, 3, 4].every((k) => /\|disable\|disable\|/.test(etat(IDR(k)))) && stockR3Ailleurs() === '0|disable'
       && q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND dt_SOURCE_DESACTIVEE IS NOT NULL`) === '4'
-      && await texteBouton('#mpDesactiver') === null, txtDes + ' / ' + qDes + ' / ' + [1, 2, 3, 4].map((k) => etat(IDR(k))).join(' '));
+      && await texteBouton('#mpDesactiver') === null, [1, 2, 3, 4].map((k) => etat(IDR(k))).join(' ') + ' / ailleurs ' + stockR3Ailleurs());
     ok('8. Fiche R 5 (retirée) et principal désactivé intacts', etat(IDR(5)) === avant[IDR(5)] && etat(IDP(4)) === avant[IDP(4)]);
     await V.cliquer(p, M + ' #mpTerminer');
     await pause(300);
@@ -378,6 +419,30 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       && q(`SELECT GROUP_CONCAT(DISTINCT statut) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep}`) === 'ANNULEE'
       && q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND dt_SOURCE_DESACTIVEE IS NOT NULL`) === '0',
       JSON.stringify(mvtReserve()) + ' ' + JSON.stringify(ajustements()) + ' ' + JSON.stringify(hmvt()));
+    ok('9. Annulation : le lot de R1 retrouve ses 7 boîtes', lot1() === '7', lot1());
+    ok('9. Annulation : seuls les codes grossiste et stocks actifs avant la désactivation sont réactivés (le code déjà inactif le reste)',
+      codesR2() === `${G_ACTIF}=enable,${G_INACTIF}=disable` && stockR3Ailleurs() === '0|enable', codesR2() + ' / ailleurs ' + stockR3Ailleurs());
+
+    /* ---- 9b. fichier de plus de 20 000 lignes : refuse, rien n'est cree ---- */
+    {
+      const gros = path.join(dossier, 'trop-long.csv');
+      const lignes = ['CIP;Stock', 'RZZMEPE01;1'];
+      for (let i = 0; i < 20000; i++) { lignes.push('RZZTRONQ' + i + ';1'); }
+      lignes.push('RZZMEPE02;1');
+      fs.writeFileSync(gros, lignes.join('\r\n'), 'utf8');
+      const avantMaj = q('SELECT COUNT(*) FROM maj_rapide_reserve');
+      await p.evaluate((o) => { Ext.ComponentQuery.query(o + ' #mlMessage')[0].el.dom.innerText = ''; }, O).catch(() => {});
+      const attente = p.waitForEvent('filechooser', { timeout: 15000 });
+      await V.cliquer(p, O + ' #mlMiseEnPlace');
+      await (await attente).setFiles(gros);
+      await p.waitForFunction((o) => { const m = Ext.ComponentQuery.query(o + ' #mlMessage')[0]; return m && /\S/.test(m.el.dom.innerText); }, O, { timeout: 120000 }).catch(() => {});
+      await pause(800);
+      const msgGros = await p.evaluate((o) => Ext.ComponentQuery.query(o + ' #mlMessage')[0].el.dom.innerText.trim(), O);
+      const ouverte = await p.evaluate((m) => { const g = Ext.ComponentQuery.query(m)[0]; return !!(g && g.isVisible(true)); }, M);
+      ok('9b. Fichier de plus de 20 000 lignes : import refusé avec la raison, aucune mise en place créée', /20 000/.test(msgGros) && !ouverte
+        && q('SELECT COUNT(*) FROM maj_rapide_reserve') === avantMaj, msgGros.slice(0, 200) + ' / ouverte ' + ouverte);
+      if (ouverte) { await V.cliquer(p, M + ' #mpRetour').catch(() => {}); await pause(1000); }
+    }
 
     /* ---- 10. ergonomie ---- */
     mepErgo = await importer(fichierErgo);

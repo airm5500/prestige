@@ -1560,21 +1560,21 @@ public class ReserveServiceImpl implements ReserveService {
         if (source == null) {
             return "fiche R introuvable";
         }
-        /*
-         * fiche R desactivee apres la mise en place (ProduitService.desactiverProduitDesactive : fiche, stocks et codes
-         * grossiste) : tout est reactive avant de relire son stock ; un refus plus bas annule tout (markRollback)
-         */
-        if (!"enable".equals(source.getStrSTATUT())) {
-            em.createNativeQuery("UPDATE t_famille_stock SET str_STATUT = 'enable', dt_UPDATED = NOW()"
-                    + " WHERE lg_FAMILLE_ID = ?1").setParameter(1, sourceId).executeUpdate();
-            em.createNativeQuery("UPDATE t_famille_grossiste SET str_STATUT = 'enable', dt_UPDATED = NOW()"
-                    + " WHERE lg_FAMILLE_ID = ?1").setParameter(1, sourceId).executeUpdate();
-            source.setStrSTATUT("enable");
-            source.setDtUPDATED(new Date());
-            em.merge(source);
-            em.flush();
-        }
         boolean sourceDabord = sourceId.compareTo(principal.getLgFAMILLEID()) < 0;
+        /*
+         * contre-verification du 13/12 : lignes de stock des deux fiches verrouillees d'abord, dans l'ordre des
+         * identifiants (meme ordre que la validation), quel que soit leur statut ; puis la fiche R desactivee PAR CETTE
+         * mise en place est reactivee, avec seulement les stocks et codes grossiste actifs avant sa desactivation
+         * (str_SOURCE_ACTIFS) ; un refus plus bas annule tout (markRollback)
+         */
+        verrouillerLignesStock(sourceDabord ? sourceId : principal.getLgFAMILLEID(), empl);
+        verrouillerLignesStock(sourceDabord ? principal.getLgFAMILLEID() : sourceId, empl);
+        Object[] etatSource = (Object[]) em.createNativeQuery(
+                "SELECT dt_SOURCE_DESACTIVEE, str_SOURCE_ACTIFS" + " FROM maj_rapide_reserve_ligne WHERE id = ?1")
+                .setParameter(1, ligneId).getSingleResult();
+        if (etatSource[0] != null) {
+            reactiverSource(source, empl, etatSource[1] == null ? null : String.valueOf(etatSource[1]));
+        }
         TFamilleStock fsSource;
         TFamilleStock fsPrincipal;
         if (sourceDabord) {
@@ -1609,6 +1609,8 @@ public class ReserveServiceImpl implements ReserveService {
         }
         traceAjustement(source, user, fsSource.getLgEMPLACEMENTID(), detailId, util.DateConverter.AJUSTEMENT_POSITIF, q,
                 sourceAvant, sourceAvant + q);
+        /* contre-verification du 13/12 : les boites sorties des lots a la validation y reviennent */
+        rendreAuxLots(sourceId, q);
         resPrincipal.setIntNUMBER(reserve - q);
         resPrincipal.setDtUPDATED(now);
         em.merge(resPrincipal);
@@ -1620,9 +1622,89 @@ public class ReserveServiceImpl implements ReserveService {
                 .setParameter(2, motifAnnulation).setParameter(3, ORIGINE_MAJ_RAPIDE).setParameter(4, inverseId)
                 .executeUpdate();
         em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'ANNULEE', lg_MOUVEMENT_ANNULATION_ID = ?1,"
-                + " dt_SOURCE_DESACTIVEE = NULL, dt_UPDATED = NOW() WHERE id = ?2").setParameter(1, inverseId)
-                .setParameter(2, ligneId).executeUpdate();
+                + " dt_SOURCE_DESACTIVEE = NULL, str_SOURCE_ACTIFS = NULL, dt_UPDATED = NOW() WHERE id = ?2")
+                .setParameter(1, inverseId).setParameter(2, ligneId).executeUpdate();
         return null;
+    }
+
+    /**
+     * Verrou des lignes de stock d'une fiche au magasin, quel que soit leur statut (annulation d'une mise en place).
+     */
+    private void verrouillerLignesStock(String familleId, String empl) {
+        em.createNativeQuery("SELECT lg_FAMILLE_STOCK_ID FROM t_famille_stock WHERE lg_FAMILLE_ID = ?1"
+                + " AND lg_EMPLACEMENT_ID = ?2 ORDER BY lg_FAMILLE_STOCK_ID FOR UPDATE").setParameter(1, familleId)
+                .setParameter(2, empl).getResultList();
+    }
+
+    /**
+     * Reactive la fiche R desactivee par la mise en place : la fiche, et seulement ses lignes de stock et codes
+     * grossiste notes actifs avant la desactivation (« S:id,...;G:id,... ») ; sans relevé (ligne d'avant le 13/12),
+     * seule la ligne de stock du magasin.
+     */
+    private void reactiverSource(TFamille source, String empl, String actifs) {
+        String sourceId = source.getLgFAMILLEID();
+        List<String> stocks = new ArrayList<>();
+        List<String> codes = new ArrayList<>();
+        if (actifs == null) {
+            em.createNativeQuery("UPDATE t_famille_stock SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+                    + " WHERE lg_FAMILLE_ID = ?1 AND lg_EMPLACEMENT_ID = ?2").setParameter(1, sourceId)
+                    .setParameter(2, empl).executeUpdate();
+        } else {
+            for (String partie : actifs.split(";")) {
+                List<String> cible = partie.startsWith("S:") ? stocks : partie.startsWith("G:") ? codes : null;
+                if (cible != null) {
+                    for (String id : partie.substring(2).split(",")) {
+                        if (!id.trim().isEmpty()) {
+                            cible.add(id.trim());
+                        }
+                    }
+                }
+            }
+        }
+        for (String id : stocks) {
+            em.createNativeQuery("UPDATE t_famille_stock SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+                    + " WHERE lg_FAMILLE_STOCK_ID = ?1 AND lg_FAMILLE_ID = ?2").setParameter(1, id)
+                    .setParameter(2, sourceId).executeUpdate();
+        }
+        for (String id : codes) {
+            em.createNativeQuery("UPDATE t_famille_grossiste SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+                    + " WHERE lg_FAMILLE_GROSSISTE_ID = ?1 AND lg_FAMILLE_ID = ?2").setParameter(1, id)
+                    .setParameter(2, sourceId).executeUpdate();
+        }
+        if (!"enable".equals(source.getStrSTATUT())) {
+            source.setStrSTATUT("enable");
+            source.setDtUPDATED(new Date());
+            em.merge(source);
+        }
+        em.flush();
+    }
+
+    /**
+     * Rend aux lots de la fiche R les boites sorties a la validation (sortie generale : lots numerotes et dates, non
+     * perimes d'abord), meme regle que les autres annulations (RegleAnnulationStock.remiseAuxLots) : chaque lot au plus
+     * jusqu'a sa quantite recue.
+     */
+    private void rendreAuxLots(String familleId, int quantite) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> lots = em
+                .createNativeQuery("SELECT lg_LOT_ID, COALESCE(current_stock, 0), COALESCE(int_NUMBER, 0)"
+                        + " FROM t_lot WHERE lg_FAMILLE_ID = ?1 AND dt_PEREMPTION IS NOT NULL AND int_NUM_LOT IS NOT NULL"
+                        + " ORDER BY dt_PEREMPTION <= NOW(), dt_PEREMPTION FOR UPDATE")
+                .setParameter(1, familleId).getResultList();
+        int[] courants = new int[lots.size()];
+        int[] recus = new int[lots.size()];
+        for (int i = 0; i < lots.size(); i++) {
+            courants[i] = ((Number) lots.get(i)[1]).intValue();
+            recus[i] = ((Number) lots.get(i)[2]).intValue();
+        }
+        int[] rendus = rest.service.impl.annulation.RegleAnnulationStock.remiseAuxLots(quantite, courants, recus);
+        for (int i = 0; i < lots.size(); i++) {
+            if (rendus[i] > 0) {
+                em.createNativeQuery("UPDATE t_lot SET current_stock = COALESCE(current_stock, 0) + ?1,"
+                        + " dt_UPDATED = NOW() WHERE lg_LOT_ID = ?2").setParameter(1, rendus[i])
+                        .setParameter(2, lots.get(i)[0]).executeUpdate();
+            }
+        }
     }
 
     // ----------------------------------------------------------- ANNULATION
