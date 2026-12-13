@@ -64,7 +64,9 @@ public enum TypeLog {
     KIT("Kits", true),
     // 09/12/2026 (produits sous seuil non suggeres) : suppression d'une suggestion entiere, avec ses produits ; ajoute
     // a la fin : rang
-    SUGGESTION("Suggestions de commande", true);
+    SUGGESTION("Suggestions de commande", true),
+    // 13/12/2026 : fusion de produits et son annulation ; ajoute a la fin : rang
+    FUSION_PRODUIT("Fusion de produits", true);
 
     private final String value;
     private final boolean checked;

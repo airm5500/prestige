@@ -5,6 +5,8 @@
  */
 package rest.service.impl;
 
+import rest.service.impl.fusion.FusionProduitService;
+
 import commonTasks.dto.AjustementDetailDTO;
 import commonTasks.dto.ComboDTO;
 import commonTasks.dto.LotItemDTO;
@@ -681,6 +683,7 @@ public class ProduitServiceImpl implements ProduitService {
                     qtyAjust = new LongAdder();
             LongAdder qtyAjustSortie = new LongAdder(), qtyDeconEntrant = new LongAdder(),
                     qtyDecondSortant = new LongAdder(), qtyEntree = new LongAdder();
+            LongAdder qtyFusionEntree = new LongAdder(), qtyFusionSortie = new LongAdder();
             Map<LocalDate, List<HMvtProduit>> hmps = suivitMvtArcticle(dtStart, dtEnd, produitId, empl).stream()
                     .collect(Collectors.groupingBy(HMvtProduit::getMvtDate));
             hmps.forEach((k, values) -> {
@@ -737,6 +740,16 @@ public class ProduitServiceImpl implements ProduitService {
                     case DateConverter.TMVTP_RETOUR_DEPOT:
                         mvt.setQtyRetourDepot(val.parallelStream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
                         break;
+                    case FusionProduitService.MVT_FUSION_ENTREE:
+                    case FusionProduitService.MVT_ANNUL_FUSION_SORTIE:
+                        mvt.setQtyFusionEntree(mvt.getQtyFusionEntree()
+                                + val.stream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
+                        break;
+                    case FusionProduitService.MVT_FUSION_SORTIE:
+                    case FusionProduitService.MVT_ANNUL_FUSION_ENTREE:
+                        mvt.setQtyFusionSortie(mvt.getQtyFusionSortie()
+                                + val.stream().map(HMvtProduit::getQteMvt).reduce(0, Integer::sum));
+                        break;
                     default:
                         break;
                     }
@@ -749,6 +762,8 @@ public class ProduitServiceImpl implements ProduitService {
                 qtyAjustSortie.add(mvt.getQtyAjustSortie());
                 qtyPerime.add(mvt.getQtyPerime());
                 qtyRetourDepot.add(mvt.getQtyRetourDepot());
+                qtyFusionEntree.add(mvt.getQtyFusionEntree());
+                qtyFusionSortie.add(mvt.getQtyFusionSortie());
                 qtyInv.add(mvt.getQtyInv());
                 qtyVente.add(venteStock.intValue());
                 qtyAnnulation.add(mvt.getQtyAnnulation());
@@ -762,6 +777,8 @@ public class ProduitServiceImpl implements ProduitService {
             mvtProduit.setQtyAjustSortie(qtyAjustSortie.intValue());
             mvtProduit.setQtyPerime(qtyPerime.intValue());
             mvtProduit.setQtyRetourDepot(qtyRetourDepot.intValue());
+            mvtProduit.setQtyFusionEntree(qtyFusionEntree.intValue());
+            mvtProduit.setQtyFusionSortie(qtyFusionSortie.intValue());
             mvtProduit.setQtyInv(qtyInv.intValue());
             mvtProduit.setQtyVente(qtyVente.intValue());
             mvtProduit.setQtyAnnulation(qtyAnnulation.intValue());
@@ -866,6 +883,14 @@ public class ProduitServiceImpl implements ProduitService {
                 break;
             case DateConverter.TMVTP_RETOUR_DEPOT:
                 mvtProduit.setQtyRetourDepot(total);
+                break;
+            case FusionProduitService.MVT_FUSION_ENTREE:
+            case FusionProduitService.MVT_ANNUL_FUSION_SORTIE:
+                mvtProduit.setQtyFusionEntree(mvtProduit.getQtyFusionEntree() + total);
+                break;
+            case FusionProduitService.MVT_FUSION_SORTIE:
+            case FusionProduitService.MVT_ANNUL_FUSION_ENTREE:
+                mvtProduit.setQtyFusionSortie(mvtProduit.getQtyFusionSortie() + total);
                 break;
             default:
                 break;

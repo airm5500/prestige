@@ -46,6 +46,8 @@ public class MvtProduitCompletDTO extends MvtProduitDTO {
         setQtyAnnulation(source.getQtyAnnulation());
         setQtyRetour(source.getQtyRetour());
         setQtyRetourDepot(source.getQtyRetourDepot());
+        setQtyFusionEntree(source.getQtyFusionEntree());
+        setQtyFusionSortie(source.getQtyFusionSortie());
         setQtyInv(source.getQtyInv());
         setQtyPerime(source.getQtyPerime());
         setQtyAjust(source.getQtyAjust());

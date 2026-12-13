@@ -3241,6 +3241,13 @@ addPeremptiondate: function (grid, rowIndex) {
                             name: 'qtyRetourDepot',
                             type: 'number'
                         }, {
+                            /* fusion de produits (13/12) : entrees (16, 18) et sorties (15, 17) */
+                            name: 'qtyFusionEntree',
+                            type: 'number'
+                        }, {
+                            name: 'qtyFusionSortie',
+                            type: 'number'
+                        }, {
                             name: 'qtyInv',
                             type: 'number'
                         }, {
@@ -3604,6 +3611,24 @@ addPeremptiondate: function (grid, rowIndex) {
                                             ]
                                 }
                                 ,
+                                {
+                                    text: 'Fusion +',
+                                    tooltip: 'Entrées par fusion de produits (et annulation de fusion sur la fiche absorbée)',
+                                    xtype: 'numbercolumn',
+                                    dataIndex: 'qtyFusionEntree',
+                                    width: 70,
+                                    align: 'right',
+                                    format: '0,000.'
+                                },
+                                {
+                                    text: 'Fusion −',
+                                    tooltip: 'Sorties par fusion de produits (et annulation de fusion sur la fiche gardée)',
+                                    xtype: 'numbercolumn',
+                                    dataIndex: 'qtyFusionSortie',
+                                    width: 70,
+                                    align: 'right',
+                                    format: '0,000.'
+                                },
                                 {
                                     text: 'INV',
                                     xtype: 'numbercolumn',

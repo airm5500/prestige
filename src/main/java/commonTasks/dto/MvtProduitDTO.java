@@ -126,6 +126,25 @@ public class MvtProduitDTO implements Serializable {
         this.qtyRetour = qtyRetour;
     }
 
+    /** Fusion de produits (13/12/2026) : entrees (types 16 et 18) et sorties (types 15 et 17). */
+    int qtyFusionEntree = 0, qtyFusionSortie = 0;
+
+    public int getQtyFusionEntree() {
+        return qtyFusionEntree;
+    }
+
+    public void setQtyFusionEntree(int qtyFusionEntree) {
+        this.qtyFusionEntree = qtyFusionEntree;
+    }
+
+    public int getQtyFusionSortie() {
+        return qtyFusionSortie;
+    }
+
+    public void setQtyFusionSortie(int qtyFusionSortie) {
+        this.qtyFusionSortie = qtyFusionSortie;
+    }
+
     public int getQtyRetourDepot() {
         return qtyRetourDepot;
     }
