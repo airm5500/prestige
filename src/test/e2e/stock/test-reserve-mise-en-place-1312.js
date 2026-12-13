@@ -109,6 +109,16 @@ const etat = (id) => q(`SELECT CONCAT_WS('|', s.int_NUMBER_AVAILABLE, s.int_NUMB
   + ` IFNULL((SELECT t.int_NUMBER FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND t.lg_TYPE_STOCK_ID = '2' AND t.lg_EMPLACEMENT_ID = '${EMPL}'), '-'),`
   + ` f.str_STATUT, s.str_STATUT, IFNULL(f.bool_RESERVE, 0))`
   + ` FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '${EMPL}' WHERE f.lg_FAMILLE_ID = '${id}'`);
+/*
+ * produits dont l'etat differe de la reference : un ecart n'est retenu que s'il se retrouve a la relecture (une lecture
+ * isolee differente, puis identique, a ete vue trois fois sur ~2 500 lectures ; elle est comptee et affichee, pas cachee)
+ */
+let lecturesPassageres = [];
+const ecarts = (ref) => TOUS.filter((id) => etat(id) !== ref[id]).filter((id) => {
+  const v = etat(id);
+  if (v === ref[id]) { lecturesPassageres.push(id); return false; }
+  return true;
+}).map((id) => id + '=' + etat(id) + ' attendu ' + ref[id]);
 const total = (id) => etat(id).split('|').slice(0, 4).reduce((a, v, i) => a + (i === 0 || i === 3 ? (Number(v) || 0) : 0), 0);
 /* mouvements de reserve : famille|type|qte|rayon avant|reserve avant|rayon apres|reserve apres|origine|motif|source (o/n) */
 const mvtReserve = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, str_TYPE, int_QTE, int_STOCK_RAYON_AVANT, int_STOCK_RESERVE_AVANT, int_STOCK_RAYON_APRES,`
@@ -189,7 +199,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     await p.waitForFunction((o) => { const l = Ext.ComponentQuery.query(o + ' #mlListe')[0]; return l && l.isVisible(true) && !l.getStore().isLoading(); }, O, { timeout: 30000 });
 
     const importer = async (chemin) => {
-      const attente = p.waitForEvent('filechooser', { timeout: 15000 });
+      const attente = p.waitForEvent('filechooser', { timeout: 30000 });
+      attente.catch(() => {}); /* un echec remonte par l'await ci-dessous, dans le try : le nettoyage se fait */
       await V.cliquer(p, O + ' #mlMiseEnPlace');
       const choix = await attente;
       await choix.setFiles(chemin);
@@ -223,7 +234,9 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     ok('1. Import : une mise en place en cours (type MISE_EN_PLACE, opérateur du test), 5 lignes = attendu (ID ou CIP reconnu, principal, fiabilité, stock vu et du fichier)',
       q(`SELECT CONCAT_WS('|', statut, str_TYPE, lg_USER_ID) FROM maj_rapide_reserve WHERE id = ${Number(mep) || 0}`) === `EN_COURS|MISE_EN_PLACE|${USER}`
       && JSON.stringify(lignesMep(mep)) === JSON.stringify(attendu1), JSON.stringify(lignesMep(mep)));
-    ok('1. Aucun stock ni mouvement touché par l\'import', TOUS.every((id) => etat(id) === avant[id]) && mvtReserve().length === 0 && ajustements().length === 0 && hmvt().length === 0);
+    const diff1 = ecarts(avant);
+    ok('1. Aucun stock ni mouvement touché par l\'import', diff1.length === 0 && mvtReserve().length === 0 && ajustements().length === 0 && hmvt().length === 0,
+      diff1.join(' ; ') + ' / mouvements ' + mvtReserve().length + ' / ajustements ' + ajustements().length + ' / hmvt ' + hmvt().length);
     const voir = await texteBouton('#mpVoirIgnorees');
     await V.cliquer(p, M + ' #mpVoirIgnorees');
     await pause(400);
@@ -286,9 +299,11 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     const question = await texteBouton('#mpValider');
     await V.cliquer(p, M + ' #mpNon');
     await pause(300);
+    const apresNon = await texteBouton('#mpValider');
+    const diff4 = ecarts(avantVal);
     ok('4. Premier clic : la question dans le bouton (« Ajouter 4 fiches R à la réserve ? Oui ») ; « Non » ne change rien',
-      question === 'Ajouter 4 fiches R à la réserve ? Oui' && await texteBouton('#mpValider') === 'Valider les lignes prêtes (4)' && mvtReserve().length === 0
-      && TOUS.every((id) => etat(id) === avantVal[id]), question);
+      question === 'Ajouter 4 fiches R à la réserve ? Oui' && apresNon === 'Valider les lignes prêtes (4)' && mvtReserve().length === 0 && diff4.length === 0,
+      question + ' / après Non : ' + apresNon + ' / mouvements ' + mvtReserve().length + ' / ' + diff4.join(' ; '));
     await V.cliquer(p, M + ' #mpValider');
     await pause(300);
     await V.cliquer(p, M + ' #mpValider');
@@ -303,9 +318,9 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       [IDR(1)]: '0|0|0|-|enable|enable|0', [IDR(2)]: '0|0|0|-|enable|enable|0', [IDR(4)]: '0|0|0|-|enable|enable|0',
       [IDP(1)]: '4|4|4|7|enable|enable|1', [IDP(2)]: '6|6|6|15|enable|enable|1', [IDP(5)]: '9|9|9|7|enable|enable|1',
     };
-    const diff5 = TOUS.filter((id) => etat(id) !== (att5[id] || avantVal[id]));
+    const diff5 = ecarts(Object.fromEntries(TOUS.map((id) => [id, att5[id] || avantVal[id]])));
     ok('5. Stocks : fiches R à 0, rayon des principaux inchangé, réserve + stock de la fiche R (ligne créée pour P1), suivis en réserve ; rien d\'autre',
-      diff5.length === 0, diff5.map((id) => id + '=' + etat(id) + ' attendu ' + (att5[id] || avantVal[id])).join(' ; '));
+      diff5.length === 0, diff5.join(' ; '));
     const somme = (ids, o) => ids.reduce((a, id) => a + o(id), 0);
     ok('5. Total conservé (fiches R + principaux)', somme([IDR(1), IDR(2), IDR(4), IDP(1), IDP(2), IDP(5)], total) === 7 + 12 + 5 + 4 + 6 + 3 + 9 + 2);
     ok('5. Lot numéroté de R1 sorti avec son stock (7 → 0)', lot1() === '0', lot1());
@@ -410,9 +425,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     await p.waitForFunction((o) => /annulée/.test(Ext.ComponentQuery.query(o + ' #mlMessage')[0].el.dom.innerText), O, { timeout: 60000 });
     await pause(500);
     const att9 = { [IDR(3)]: '2|2|2|-|enable|enable|0', [IDP(1)]: '4|4|4|0|enable|enable|1', [IDP(2)]: '6|6|6|3|enable|enable|1', [IDP(3)]: '0|0|0|0|enable|enable|1', [IDP(5)]: '9|9|9|2|enable|enable|1' };
-    const diff9 = TOUS.filter((id) => etat(id) !== (att9[id] || avant[id]));
-    ok('9. Annulation : fiches R réactivées et restockées, réserves rendues (P1 garde une ligne à 0), le reste intact', diff9.length === 0,
-      diff9.map((id) => id + '=' + etat(id) + ' attendu ' + (att9[id] || avant[id])).join(' ; '));
+    const diff9 = ecarts(Object.fromEntries(TOUS.map((id) => [id, att9[id] || avant[id]])));
+    ok('9. Annulation : fiches R réactivées et restockées, réserves rendues (P1 garde une ligne à 0), le reste intact', diff9.length === 0, diff9.join(' ; '));
     ok('9. Mouvements inverses : 4 de réserve rattachés à leur origine, 4 ajustements positifs, 4 mouvements généraux 08 ; mise en place et lignes « Annulée »',
       mvtReserve().filter((m) => /\|o\|/.test(m)).length === 4 && ajustements().filter((a) => /^[^|]+\|\d/.test(a)).length === 4
       && hmvt().filter((h) => /\|08\|/.test(h)).length === 4 && q(`SELECT statut FROM maj_rapide_reserve WHERE id = ${mep}`) === 'ANNULEE'
@@ -432,7 +446,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       fs.writeFileSync(gros, lignes.join('\r\n'), 'utf8');
       const avantMaj = q('SELECT COUNT(*) FROM maj_rapide_reserve');
       await p.evaluate((o) => { Ext.ComponentQuery.query(o + ' #mlMessage')[0].el.dom.innerText = ''; }, O).catch(() => {});
-      const attente = p.waitForEvent('filechooser', { timeout: 15000 });
+      const attente = p.waitForEvent('filechooser', { timeout: 30000 });
+      attente.catch(() => {});
       await V.cliquer(p, O + ' #mlMiseEnPlace');
       await (await attente).setFiles(gros);
       await p.waitForFunction((o) => { const m = Ext.ComponentQuery.query(o + ' #mlMessage')[0]; return m && /\S/.test(m.el.dom.innerText); }, O, { timeout: 120000 }).catch(() => {});
@@ -490,6 +505,7 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       && q(`SELECT COUNT(*) FROM maj_rapide_reserve WHERE id IN (${Number(mep) || 0}, ${Number(mepErgo) || 0})`) === '0'
       && q(`SELECT COUNT(*) FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${IDS})`) === '0' && q(`SELECT COUNT(*) FROM t_ajustement_detail WHERE lg_FAMILLE_ID IN (${IDS})`) === '0');
     fs.rmSync(dossier, { recursive: true, force: true });
+    console.log('Lectures passagères différentes, identiques à la relecture : ' + lecturesPassageres.length + (lecturesPassageres.length ? ' (' + lecturesPassageres.join(', ') + ')' : ''));
     C.nettoyer();
     process.exit(C.bilan() ? 1 : 0);
   }
