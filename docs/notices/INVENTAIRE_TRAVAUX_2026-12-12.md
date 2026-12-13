@@ -357,3 +357,9 @@ clôture, la MAJ « Inventaire X » ne peut pas être annulée : bouton grisé e
   dans tous les tests d'écran qui lisent la base par ce client (`outils/poste.js`). Corrigé dans ce test seulement.
 
 Test d'écran : 53 contrôles, trois passages de suite au vert ; série inventaire et menu MAJ rapides au vert.
+
+## Quatrième relecture Codex (`RETOUR_CODEX_4.md`, sur `3d2fb7940`) : FAVORABLE
+- Clôture JSP en échec : juste. `--unbuffered` : juste. Aucun nouveau défaut bloquant.
+- Suites non bloquantes (reconfirmées, robustesse des tests seulement) : rattacher l'attente constatée au verrou du
+  client du scénario (aujourd'hui toute transaction en `LOCK WAIT` compte ; seul domain7 se connecte à `plaque`) ;
+  faire échouer `tenirVerrou` si le client quitte avant « VERROU_PRIS » ; ajouter le cas JSP réussi à zéro article.
