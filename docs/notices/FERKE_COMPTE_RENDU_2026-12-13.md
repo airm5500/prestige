@@ -124,3 +124,56 @@ le retenir (un écart réel persiste, une lecture passagère est comptée et aff
 MajRapide*, MiseEnPlace*, Pilotage*, TableauBord*, Reserve* : 21 classes, 87 tests, 0 échec.
 
 **Migrations** : V8.5.7 et **V8.5.8** (nouvelle, `str_SOURCE_ACTIFS`) ; aucune autre branche distante ne porte de V8.5.8.
+
+## Point 4 : Pilotage, compteurs sur les seuls produits actifs (décision de l'utilisateur, 13/12)
+
+Réponse de l'utilisateur : « Oui, actifs seuls ». Dans le Pilotage, ruptures, sous le seuil, sans seuil, stock négatif
+et stock dormant ne comptent plus que les produits actifs (`t_famille.str_STATUT = 'enable'`), comme la valeur du stock.
+
+**Correction (commit 5a157e3dd, puis compléments de test)**
+- `PilotageSql.etatStock` : filtre sur ruptures, négatifs, sous le seuil et sans seuil ; nouvelle colonne `lignesActives`.
+- `PilotageService` : pourcentage des ruptures calculé sur `lignesActives` ; listes `produitsStock` (clic sur une tuile)
+  filtrées de la même façon.
+- `PilotageSql.stockDormant` : produits actifs seulement.
+- `PilotageSql.anomaliesReferentiel` : « En stock sans seuil » filtré. « Sans prix » et « sans rayon » ne changent pas :
+  la décision ne les couvrait pas.
+
+**Endroits où la donnée apparaît, et test de rapprochement** : `pilotage/test-chiffres-menus-1312.js`, section 3. Il
+compare la base, la réponse REST et l'écran pour :
+- l'onglet Stock (tuiles, sous-titres « sans seuil », « % du stock » et dormant) ;
+- l'onglet Exploitation (négatifs, en stock sans seuil) ;
+- les quatre listes des tuiles (même total, aucun produit désactivé) ;
+- la liste des ruptures ouverte au clic.
+
+**Jeu d'essai** :
+- 5 produits désactivés : rupture, négatif, sous le seuil, sans seuil à 0, sans seuil vide (NULL) ;
+- 3 produits actifs : rupture, sans seuil à 0, sans seuil NULL ;
+- tous restent dormants (400 jours sans vente) ;
+- le test vérifie d'abord que, sans le filtre, chaque compteur et le pourcentage changeraient (45,1 % contre 42,9 %).
+
+**Résultats**
+
+| Essai | Résultat |
+|---|---|
+| Test sur le code d'avant | 5 échecs (réponse 5091 / 375 / 1537 / 1192 contre 4809 / 261 / 1498 / 1120 en base) |
+| Même test après correction | **13/13** |
+| `test-pilotage-stock-qualite` | 3 échecs : le test posait l'ancienne règle (« les compteurs portent sur tout le stock ») ; attendu aligné sur la décision, **28/28** |
+| `test-pilotage-coherence` | 12/12 |
+| `test-pilotage-integrite` | 7/7 |
+| `test-asuivre-controle-1311` | vert |
+| `test-pilotage-petits-ecrans-0911` (ergonomie aux trois tailles d'écran) | 301/301 |
+| Unitaires Pilotage* et TableauBord* | 12 classes, 53 tests, 0 échec |
+
+`test-pilotage-besoins-1110-b` donne 33/35. Ses deux échecs ne viennent pas de cette modification, qui ne touche que les
+compteurs de stock :
+- l'un porte sur l'évolution du CA (`aDate`) ;
+- l'autre sur les fonds de couleur des tuiles du tableau de bord.
+
+| Avis de Codex (`RETOUR_CODEX_2.md`, lecture seule) | Reconfirmation | Suite |
+|---|---|---|
+| Filtre cohérent entre tuiles et listes, aucun oubli (tableau de bord, À suivre et Prévision filtraient déjà les actifs ; PDF et Excel reprennent les mêmes données) | Confirmé à la relecture | — |
+| Le pourcentage des ruptures (nouveau dénominateur) n'est pas vérifié | Exact | Assertion ajoutée : réponse et écran = ruptures ÷ lignes actives ; 13/13 |
+| Pas de seuil NULL dans le jeu | Exact | Z12 (désactivé) et Z13 (actif) ajoutés |
+| Seule la liste des ruptures est ouverte par un clic, les autres par l'API | Exact, faible | Laissé : mêmes requêtes que la liste cliquée |
+| PDF : le dormant reste à 12 mois quand l'écran affiche 3 mois | Préexistant, suspecté (aucun test) | Signalé comme suite, non corrigé |
+| « Produits vendus en rupture » (À suivre) inclut les négatifs et les produits sans ligne de stock | Préexistant, suspecté | Signalé comme suite, non corrigé |

@@ -25,7 +25,7 @@ const { ok, q, exec } = C;
 
 const EMPL = '1';
 const ID = (k) => 'ZZAUDIT-CHM-' + k;
-const IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => "'" + ID(k) + "'").join(',');
+const IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((k) => "'" + ID(k) + "'").join(',');
 const VENTES = ['ZZAUDIT-CHM-V1', 'ZZAUDIT-CHM-V2', 'ZZAUDIT-CHM-V3'];
 const VIDS = VENTES.map((v) => "'" + v + "'").join(',');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,13 +49,13 @@ const stockBase = (actifs) => {
   const f = actifs ? " AND f.str_STATUT = 'enable'" : '';
   const r = q(`SELECT CONCAT_WS('|', SUM(s.int_NUMBER_AVAILABLE = 0), SUM(s.int_NUMBER_AVAILABLE < 0),`
     + ` SUM(f.int_SEUIL_MIN > 0 AND s.int_NUMBER_AVAILABLE < f.int_SEUIL_MIN), SUM(f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0),`
-    + ` SUM(s.int_NUMBER_AVAILABLE > 0 AND (f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0)))`
+    + ` SUM(s.int_NUMBER_AVAILABLE > 0 AND (f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0)), COUNT(*))`
     + ` FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID WHERE s.lg_EMPLACEMENT_ID = '${EMPL}'${f}`).split('|').map(Number);
   const d = q(`SELECT CONCAT_WS('|', COUNT(*), COALESCE(SUM(s.int_NUMBER_AVAILABLE * f.int_PAF), 0)) FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID`
     + ` WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.int_NUMBER_AVAILABLE > 0${f} AND NOT EXISTS (SELECT 1 FROM t_preenregistrement_detail d`
     + ` JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE d.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND p.str_STATUT = 'is_Closed'`
     + ` AND p.b_IS_CANCEL = 0 AND p.dt_UPDATED >= CURDATE() - INTERVAL 12 MONTH)`).split('|').map(Number);
-  return { ruptures: r[0], negatifs: r[1], sousSeuil: r[2], sansSeuil: r[3], sansSeuilEnStock: r[4], dormantLignes: d[0], dormantValeur: d[1] };
+  return { ruptures: r[0], negatifs: r[1], sousSeuil: r[2], sansSeuil: r[3], sansSeuilEnStock: r[4], lignes: r[5], dormantLignes: d[0], dormantValeur: d[1] };
 };
 
 (async () => {
@@ -76,7 +76,7 @@ const stockBase = (actifs) => {
       + ` INSERT INTO t_famille_stock SELECT * FROM tmp_s; DROP TEMPORARY TABLE tmp_s;`);
   }
   /* produits du point 3 : k, statut, stock, seuil (prix d'achat 40, de vente 60, entree il y a 400 jours, aucune vente) */
-  for (const [k, statut, stock, seuil] of [[6, 'disable', 0, 2], [7, 'disable', -2, 2], [8, 'disable', 1, 5], [9, 'disable', 3, 0], [10, 'enable', 0, 2], [11, 'enable', 2, 0]]) {
+  for (const [k, statut, stock, seuil] of [[6, 'disable', 0, 2], [7, 'disable', -2, 2], [8, 'disable', 1, 5], [9, 'disable', 3, 0], [10, 'enable', 0, 2], [11, 'enable', 2, 0], [12, 'disable', 4, 'NULL'], [13, 'enable', 1, 'NULL']]) {
     exec(`CREATE TEMPORARY TABLE tmp_f SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${modele}';`
       + ` UPDATE tmp_f SET lg_FAMILLE_ID = '${ID(k)}', int_CIP = 'ZZCHM${k}', int_EAN13 = NULL, str_NAME = 'ZZAUDIT CHM ${k}', str_DESCRIPTION = 'ZZAUDIT CHM ${k}',`
       + ` lg_FAMILLE_PARENT_ID = '${ID(k)}', str_STATUT = '${statut}', int_PAF = 40, int_PRICE = 60, int_SEUIL_MIN = ${seuil}, dt_DATE_LAST_ENTREE = NOW() - INTERVAL 400 DAY;`
@@ -99,8 +99,8 @@ const stockBase = (actifs) => {
   const avecJeu = { dormants: dormantsBase(), sansPrix: sansPrixBase() };
   const [d0, v0, s0] = sansJeu.dormants.split('|').map(Number);
   const [d1, v1, s1] = avecJeu.dormants.split('|').map(Number);
-  ok('Jeu d\'essai : la base compte exactement Z1 et Z11 dormants (5 × 100 + 2 × 40 ; les désactivés n\'y sont pas), Z2 vendu, et 2 articles sans prix (Z3 sans aucun, Z4 sans PAF)',
-    d1 === d0 + 2 && v1 === v0 + 580 && s1 === s0 + 1 && avecJeu.sansPrix === sansJeu.sansPrix + 2, JSON.stringify({ sansJeu, avecJeu }));
+  ok('Jeu d\'essai : la base compte exactement Z1, Z11 et Z13 dormants (5 × 100 + 2 × 40 + 1 × 40 ; les désactivés n\'y sont pas), Z2 vendu, et 2 articles sans prix (Z3 sans aucun, Z4 sans PAF)',
+    d1 === d0 + 3 && v1 === v0 + 620 && s1 === s0 + 1 && avecJeu.sansPrix === sansJeu.sansPrix + 2, JSON.stringify({ sansJeu, avecJeu }));
 
   const stockA = stockBase(true), stockT = stockBase(false);
   /* Z1..Z5 sont actifs (seuil du produit modele) : l'ecart actifs / tous vient des seuls produits desactives 6 a 9 */
@@ -108,6 +108,12 @@ const stockBase = (actifs) => {
     stockT.ruptures - stockA.ruptures >= 1 && stockT.negatifs - stockA.negatifs >= 1 && stockT.sousSeuil - stockA.sousSeuil >= 1
     && stockT.sansSeuilEnStock - stockA.sansSeuilEnStock >= 1 && stockT.dormantLignes - stockA.dormantLignes >= 1 && stockA.ruptures >= stock0.ruptures + 1,
     JSON.stringify({ stock0, stockA, stockT }));
+
+  /* pourcentage des ruptures, meme format que le serveur (« 45,1 % ») : sur les lignes actives (regle du 13/12) */
+  const pct = (n, d) => (n / d * 100).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+  const pctActifs = pct(stockA.ruptures, stockA.lignes), pctTous = pct(stockA.ruptures, stockT.lignes);
+  ok('Jeu d\'essai : le pourcentage des ruptures diffère selon qu\'on divise par les lignes actives ou par toutes les lignes, et les seuils vides (NULL) comptent comme « sans seuil »',
+    pctActifs !== pctTous && stockA.sansSeuilEnStock >= stock0.sansSeuilEnStock + 2 && stockT.sansSeuilEnStock - stockA.sansSeuilEnStock >= 2, pctActifs + ' / ' + pctTous);
 
   let s = null;
   try {
@@ -171,6 +177,10 @@ const stockBase = (actifs) => {
       Number(t('ruptures').valeur) === stockA.ruptures && Number(t('sousSeuil').valeur) === stockA.sousSeuil && sansSeuilSous === stockA.sansSeuil
       && Number(t('negatifs').valeur) === stockA.negatifs && dormantRefs === stockA.dormantLignes && Math.abs(Number(t('dormant').valeur) - stockA.dormantValeur) <= 1,
       JSON.stringify({ ruptures: t('ruptures').valeur, sousSeuil: t('sousSeuil').valeur, sansSeuil: sansSeuilSous, negatifs: t('negatifs').valeur, dormant: [dormantRefs, t('dormant').valeur] }) + ' / base ' + JSON.stringify(stockA));
+    const sousTitreRuptures = (t('ruptures').sousTitre || '').replace(/\s+/g, ' ');
+    ok('3. Stock : « % du stock » des ruptures calculé sur les seules lignes actives (réponse et écran)',
+      sousTitreRuptures === pctActifs.replace(/\s+/g, ' ') + ' du stock' && (tuilesStock.ruptures || '').replace(/\s+/g, ' ').includes(pctActifs.replace(/\s+/g, ' ') + ' du stock'),
+      'réponse « ' + sousTitreRuptures + ' », écran « ' + tuilesStock.ruptures + ' », attendu ' + pctActifs + ' (toutes lignes : ' + pctTous + ')');
     ok('3. Stock : les tuiles affichées portent les mêmes nombres que la réponse',
       chiffre(tuilesStock.ruptures, /Références en rupture/i) === stockA.ruptures && chiffre(tuilesStock.negatifs, /Stock négatif \(anomalie\)/i) === stockA.negatifs
       && chiffre(tuilesStock.sousSeuil, /Sous le seuil de réappro/i) === stockA.sousSeuil, JSON.stringify(tuilesStock));
