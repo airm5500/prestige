@@ -96,3 +96,25 @@ sous le verrou de domain9.
 - Ce rejeu a trouvé deux écarts, corrigés avant le résultat final :
   - un libellé passé en minuscule (« Relevé des différés ») ;
   - un nombre de jours non fini venu du serveur, désormais affiché « non calculable ».
+
+## Deuxième passe de Codex (`RETOUR_CODEX_2.md`)
+
+Codex confirme ces corrections comme réglées :
+- libellés ;
+- interprétation limitée au périmètre suivi ;
+- pourcentages masqués ;
+- CA par jour.
+
+Sur le code précédent, les trois cas fixes échouent ; sur le code actuel, ils passent.
+
+Points restants, reconfirmés et non corrigés : aucun n'est prouvé par un test qui échoue sur un cas réel.
+
+- **Jours infinis avec un CA HT positif** : hors contrat. `BfrRegles.jours` calcule en `BigDecimal` et rend un nombre
+  fini, ou `null`. Faible.
+- **Points préexistants de la synthèse** : formateurs sans garde, dates concaténées (format fixe du serveur), libellé
+  « CA HT nul » pour un CA négatif, lignes des grilles gardées après un échec d'Actualiser. Hors de ce changement.
+- **Chemin de menu de « À régler »** : l'écran est nommé, sans son menu parent. Faible.
+- **Solidité du test** : un repère vide lu comme zéro, une grille vide qui passe le contrôle de dernière ligne,
+  certaines assertions de texte larges. Ce sont des pistes d'amélioration, sans défaut constaté.
+- **Différés non nuls de bout en bout** : la base `capitale` n'en a pas. Seuls les cas tirés au hasard couvrent les
+  soldes signés.
