@@ -396,7 +396,15 @@ if (process.env.NETTOYER_SEUL === '1') {
         if (r.status !== 200 || !cookie) { throw new Error('connexion ' + login(i) + ' : HTTP ' + r.status); }
         sessions.push({ i, cookie });
       }
-      const refuses = [], http = {}, ids = new Set(), clotureKo = []; let creees = 0, envoyees = 0, cloturees = 0, aCloturer = [];
+      const refuses = [], http = {}, ids = new Set(), clotureKo = [], clotureesIds = []; let creees = 0, envoyees = 0, cloturees = 0, aCloturer = [];
+      /* compteur du jour des comptes de l'essai (emplacement de numerotation) et stock des produits, avant les operations */
+      const empl = q("SELECT lg_EMPLACEMENT_ID FROM t_user WHERE lg_USER_ID = '" + idUser(sessions[0].i) + "'");
+      const jour = q("SELECT DATE_FORMAT(CURDATE(), '%Y%m%d')");
+      const compteur = () => { const c = q("SELECT CONCAT(last_int_value, '|', last_int_tmp_value) FROM reference WHERE id = '" + jour + "' AND emplacement_id = '" + empl + "' AND devis = 0");
+        return c ? c.split('|').map(Number) : [0, 0]; };
+      const stocks = () => new Map(q("SELECT lg_FAMILLE_ID, int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '1' AND lg_FAMILLE_ID IN ("
+        + etat.produits.map((x) => "'" + x.id + "'").join(',') + ')').split(/\r?\n/).filter(Boolean).map((l) => l.split('\t')).map(([a, b]) => [a, Number(b)]));
+      const compteurAvant = compteur(), stocksAvant = stocks();
       const poster = (se, url, corps, ent) => fetch(C.URL_BASE + '/api/' + url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', Cookie: se.cookie,
         'X-Prestige-Utilisateur': idUser(se.i) }, ent || {}), body: JSON.stringify(corps) }).then(async (r) => { let o = {}; const t = await r.text(); try { o = JSON.parse(t); } catch (e) { o = { brut: t.slice(0, 120) }; } o.http = r.status; return o; })
         .catch((e) => ({ http: 0, msg: String(e) }));
@@ -407,7 +415,7 @@ if (process.env.NETTOYER_SEUL === '1') {
         const c = await poster(v.se, 'v1/vente/cloturer/vno', { venteId: v.id, typeVenteId: '1', natureVenteId: '1', devis: false, remiseId: '', userVendeurId: idUser(v.se.i), montantRecu: net,
           montantRemis: 0, montantPaye: net, totalRecap: net, partTP: 0, typeRegleId: '1', clientId: '', nom: '', commentaire: '', banque: '', lieux: '', marge: n.marge || 0, data: n,
           reglements: [{ typeReglement: '1', montant: net, montantAttentu: net }] }, {});
-        if (c.http === 200 && c.success === true) { cloturees++; } else { clotureKo.push({ compte: login(v.se.i), http: c.http, msg: String(c.msg || c.brut || '').slice(0, 120) }); }
+        if (c.http === 200 && c.success === true) { cloturees++; clotureesIds.push(v); } else { clotureKo.push({ compte: login(v.se.i), http: c.http, msg: String(c.msg || c.brut || '').slice(0, 120) }); }
       };
       const t0 = Date.now();
       for (let tour = 0; tour <= TOURS; tour++) {
@@ -418,7 +426,7 @@ if (process.env.NETTOYER_SEUL === '1') {
           envoyees++;
           const o = await poster(se, 'v1/vente/add/vno', corps, { 'X-Client-Ref': MARQUE_PIC + '-RAF-' + Date.now().toString(36) + '-' + tour + '-' + se.i + '-' + j });
           http[o.http] = (http[o.http] || 0) + 1;
-          if (o.http === 200 && o.data && o.data.lgPREENREGISTREMENTID) { creees++; ids.add(o.data.lgPREENREGISTREMENTID); if (j === 0) { aCloturer.push({ se, id: o.data.lgPREENREGISTREMENTID }); } }
+          if (o.http === 200 && o.data && o.data.lgPREENREGISTREMENTID) { creees++; ids.add(o.data.lgPREENREGISTREMENTID); if (j === 0) { aCloturer.push({ se, id: o.data.lgPREENREGISTREMENTID, produit: pr.id }); } }
           else { refuses.push({ tour, compte: login(se.i), http: o.http, msg: String(o.msg || o.brut || '').slice(0, 120) }); }
         }))));
       }
@@ -434,6 +442,34 @@ if (process.env.NETTOYER_SEUL === '1') {
       ok('Clotures simultanees aux creations : aucune refusee (' + (cloturees + clotureKo.length) + ', une par compte et par tour)', cloturees === TOURS * sessions.length && clotureKo.length === 0,
         JSON.stringify(clotureKo.slice(0, 5)));
       ok('Creation de vente simultanee : ventes en base = ventes creees, une a une (' + creees + ')', memes, 'base ' + enBase.length + ' / creees ' + ids.size);
+      /* coherence des numeros : definitifs uniques et consecutifs, le compteur avance d'autant que de clotures (et de
+         creations pour les numeros provisoires) ; aucun numero perdu ni donne deux fois */
+      const compteurApres = compteur();
+      const refs = clotureesIds.length ? q("SELECT str_REF FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + clotureesIds.map((v) => "'" + v.id + "'").join(',') + ')')
+        .split(/\r?\n/).filter(Boolean) : [];
+      const nums = refs.map((r) => Number((r.match(/^\d{6}_(\d{5})$/) || [])[1])).sort((a, b) => a - b);
+      const attendus = Array.from({ length: cloturees }, (_, k) => compteurAvant[0] + 1 + k);
+      ok('Numeros des ventes cloturees : uniques, consecutifs, du compteur du jour (' + cloturees + ', de ' + (compteurAvant[0] + 1) + ' a ' + compteurApres[0] + ')',
+        refs.length === cloturees && JSON.stringify(nums) === JSON.stringify(attendus) && compteurApres[0] - compteurAvant[0] === cloturees,
+        'compteur ' + compteurAvant.join('/') + ' -> ' + compteurApres.join('/') + ' ; numeros ' + nums.slice(0, 5).join(',') + '... (' + refs.length + ')');
+      ok('Numeros provisoires : le compteur avance d\'autant que de ventes creees (' + creees + ')', compteurApres[1] - compteurAvant[1] === creees,
+        compteurAvant[1] + ' -> ' + compteurApres[1]);
+      /* bilan : stock de chaque produit = avant - ventes cloturees de ce produit ; une transaction de caisse, une recette,
+         un reglement et un mouvement de stock par vente cloturee, ni plus ni moins */
+      const stocksApres = stocks();
+      const ecartsStock = etat.produits.filter((x) => stocksAvant.get(x.id) - clotureesIds.filter((v) => v.produit === x.id).length !== stocksApres.get(x.id))
+        .map((x) => x.id + ' ' + stocksAvant.get(x.id) + '->' + stocksApres.get(x.id) + ' (' + clotureesIds.filter((v) => v.produit === x.id).length + ' vendus)');
+      ok('Bilan du stock : avant - ventes cloturees = apres, produit par produit (' + etat.produits.length + ' produits)', ecartsStock.length === 0, ecartsStock.slice(0, 5).join(' ; '));
+      const listeC = clotureesIds.length ? clotureesIds.map((v) => "'" + v.id + "'").join(',') : "''";
+      const parVente = (sql) => q(sql).split(/\r?\n/).filter(Boolean).length;
+      const mvtKo = parVente("SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID IN (" + listeC + ") AND (SELECT COUNT(*) FROM mvttransaction m WHERE m.pkey = p.lg_PREENREGISTREMENT_ID) <> 1");
+      const recKo = parVente("SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID IN (" + listeC + ") AND (SELECT COUNT(*) FROM t_recettes r WHERE r.str_REF_FACTURE = p.lg_PREENREGISTREMENT_ID) <> 1");
+      const regKo = parVente("SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID IN (" + listeC + ") AND (SELECT COUNT(*) FROM vente_reglement r WHERE r.vente_id = p.lg_PREENREGISTREMENT_ID) <> 1");
+      const hmvtKo = parVente("SELECT p.lg_PREENREGISTREMENT_ID FROM t_preenregistrement p WHERE p.lg_PREENREGISTREMENT_ID IN (" + listeC + ") AND (SELECT COUNT(*) FROM hmvtproduit h JOIN t_preenregistrement_detail d"
+        + " ON d.lg_PREENREGISTREMENT_DETAIL_ID = h.lg_PREENREGISTREMENT_DETAIL_ID WHERE d.lg_PREENREGISTREMENT_ID = p.lg_PREENREGISTREMENT_ID) <> 1");
+      const fermeesKo = parVente("SELECT lg_PREENREGISTREMENT_ID FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (" + listeC + ") AND str_STATUT <> 'is_Closed'");
+      ok('Bilan des clotures : chaque vente cloturee fermee en base, avec une transaction de caisse, une recette, un reglement et un mouvement de stock (' + cloturees + ')',
+        cloturees > 0 && fermeesKo + mvtKo + recKo + regKo + hmvtKo === 0, 'non fermees ' + fermeesKo + ', transactions ' + mvtKo + ', recettes ' + recKo + ', reglements ' + regKo + ', mouvements ' + hmvtKo);
       ok('Journal du serveur : lu, aucun interblocage ni attente de verrou depassee pendant les creations', jr.lu && graves.length === 0, (jr.lu ? '' : 'journal non lu ; ') + graves.length + ' : ' + graves.slice(0, 3).join(' | '));
       return;
     }
