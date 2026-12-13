@@ -190,7 +190,8 @@ const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d 
         Object.entries(o).sort((x, y) => y[1] - x[1]).slice(0, 15).forEach(([k, v]) => console.log('   DIAG ' + v + ' x ' + k.slice(0, 400)));
       }
       const aj = rel.appels.apresAjout;
-      ok('C. une seule mise en page par ajout (apresAjout)', !aj || aj.pire <= 1, JSON.stringify(aj));
+      /* retour de Codex (5e passe) : apresAjout doit avoir ete mesure a chaque ligne (une absence de mesure ne passe plus) */
+      ok('C. une seule mise en page par ajout (apresAjout mesure a chaque ligne)', !!aj && aj.n >= PRODUITS.length && aj.pire <= 1, JSON.stringify(aj));
       const nLignes = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getTotalCount(), L.GRILLE);
       ok('C. ' + PRODUITS.length + ' lignes ajoutees au clavier', nLignes === PRODUITS.length, nLignes);
     }

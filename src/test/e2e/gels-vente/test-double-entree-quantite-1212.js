@@ -70,6 +70,7 @@ async function attendreAjout(p, avant) {
     await p.waitForTimeout(2500);
     const ref = await G.releve(p);
     await G.lireJournalQte(p);
+    await G.lireJournalProduit(p);
     const venteId = await L.venteCourante(p); L.noterVente(venteId);
     console.log('   reference (ajout simple) : ' + JSON.stringify(ref));
 
@@ -77,6 +78,7 @@ async function attendreAjout(p, avant) {
     await G.choisirProduit(p, cips[0]);
     await taperQte(p, 2);
     await G.zero(p);
+    await G.lireJournalQte(p); await G.lireJournalProduit(p); /* Entree du choix de l'article : hors du cas */
     avant = await G.empreinte(p);
     /* seconde Entree des que la reponse de l'ajout est recue par le navigateur : la touche arrive pendant la tache qui
        traite la reponse et passe juste apres elle, avant le retour du curseur au produit (100 ms). Attendre la grille
@@ -90,13 +92,18 @@ async function attendreAjout(p, avant) {
     await p.waitForTimeout(2500);
     const rA = await G.releve(p);
     const jA = await G.lireJournalQte(p);
-    console.log('   A. ' + JSON.stringify(jA) + ' ' + JSON.stringify(rA));
+    const jPA = await G.lireJournalProduit(p);
+    console.log('   A. quantite ' + JSON.stringify(jA) + ' produit ' + JSON.stringify(jPA) + ' ' + JSON.stringify(rA));
     /* depuis la correction des touches perdues, le curseur passe au produit des l'envoi : la seconde Entree y tombe (et
        n'est plus recue par la quantite) ; avant, la quantite la recevait avec le produit deja vide. Dans les deux cas :
        ignoree, sans net demande */
     const netA = await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'); return c.netDemandeA ? Date.now() - c.netDemandeA : null; });
     ok('A. seconde Entree ignoree (fenetre de moaye) : ni seconde quantite, ni net demande', jA.length >= 1 && !jA[0].produitVide
       && (jA.length === 1 || (jA.length === 2 && jA[1].produitVide)) && netA === null, JSON.stringify(jA) + ' net ' + netA);
+    /* retour de Codex (5e passe) : la seconde Entree a bien ete jouee, recue soit par la quantite (ancien chemin), soit par
+       « Produit » ; deux Entree en tout, pas une seule (sinon le cas n'exerce pas le filtre) */
+    ok('A. les deux Entree sont recues (quantite puis quantite ou « Produit »)', jA.length + jPA.length === 2 && jA[0] && (jA.length === 2 || jPA[0].t >= jA[0].t),
+      'quantite ' + JSON.stringify(jA) + ' produit ' + JSON.stringify(jPA));
     ok('A. aucune reconstruction de l\'ecran ni relecture de la vente', nb(rA, 'recoverVenteView') === 0 && nb(rA, 'loadVenteData') === 0
       && nb(rA, 'loadClientAssurance') === 0, JSON.stringify(rA.appels));
     ok('A. pas plus de mises en page qu\'un ajout simple (+3)', rA.runs <= ref.runs + 3, 'double ' + rA.runs + ' / simple ' + ref.runs);
@@ -212,6 +219,40 @@ async function attendreAjout(p, avant) {
     await p.waitForTimeout(1500);
     ecran = await G.empreinte(p);
     ok('E. lignes attendues, rien en double', trier(ecran) === trier(cips[3] + ':1,' + cips[0] + ':2,' + cips[1] + ':3,' + cips[2] + ':2,' + cips[4] + ':1'), ecran);
+
+    /* F. (retour de Codex, 5e passe, point 4) ajout lent (reponse retardee de 1,5 s) : la caissiere enchaine l'article
+       suivant au clavier pendant l'attente, CIP, Entree, quantite 3, Entree. Articles deja dans la vente (leur quantite s'ajoute, comme au cas E) :
+       aucun chiffre perdu, aucune quantite remplacee par 1 */
+    await p.route(/\/vente\/add\//, async (r) => { await new Promise((ok2) => setTimeout(ok2, 1500)); await r.continue(); });
+    await G.choisirProduit(p, cips[3]);
+    await taperQte(p, 2);
+    avant = await G.empreinte(p);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(250);
+    await p.keyboard.type(cips[4], { delay: 60 });
+    const etatF0 = await p.evaluate((cp) => { const c = testextjs.app.getController('VenteCtr'), x = Ext.ComponentQuery.query(cp)[0];
+      return { produit: x && x.getRawValue(), ajoutEnCours: !!c.ajoutEnCours || !!c.creationVenteEnCours }; }, L.CHAMP_PRODUIT);
+    const listeF = await p.waitForFunction((c) => { const x = Ext.ComponentQuery.query(c)[0]; return x && x.isExpanded && x.getStore().getCount() === 1
+      && !x.getStore().isLoading(); }, L.CHAMP_PRODUIT, { timeout: 15000, polling: 30 }).then(() => true, () => false);
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(200);
+    const etatF1 = await p.evaluate(() => { const c = testextjs.app.getController('VenteCtr'), q = c.getVnoqtyField();
+      return { actif: document.activeElement && document.activeElement.id, qteLectureSeule: q && q.readOnly, ajoutEnCours: !!c.ajoutEnCours || !!c.creationVenteEnCours }; });
+    await taperQte(p, 3);
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Enter');
+    const deuxF = await p.waitForFunction(([g, c3, c4]) => { const x = Ext.ComponentQuery.query(g)[0]; const t = x ? x.getStore().getRange() : [];
+      const qte = (c) => Number((t.find((y) => y.get('intCIP') === c) || { get: () => 0 }).get('intQUANTITY'));
+      return qte(c3) >= 3 && qte(c4) >= 2; }, [L.GRILLE, cips[3], cips[4]], { timeout: 20000, polling: 30 }).then(() => true, () => false);
+    await p.waitForTimeout(2500);
+    await p.unroute(/\/vente\/add\//);
+    ecran = await G.empreinte(p);
+    console.log('   F. ' + JSON.stringify({ etatF0, listeF, etatF1, deuxF }) + ' ; lignes ' + ecran);
+    ok('F. Precondition : le CIP suivant est tape pendant l\'ajout lent', etatF0.ajoutEnCours === true, JSON.stringify(etatF0));
+    ok('F. ajout lent : CIP suivant tape pendant l\'attente garde en entier (' + cips[4] + ')', etatF0.produit === cips[4] && listeF, JSON.stringify(etatF0));
+    ok('F. ajout lent : quantites ajoutees en entier (+2 et +3), rien en double', trier(ecran) === trier(cips[3] + ':3,' + cips[0] + ':2,' + cips[1] + ':3,'
+      + cips[2] + ':2,' + cips[4] + ':4'), ecran);
 
     /* rapprochement ecran = base, ligne par ligne ; bilan */
     const base = lignesBase(venteId);
