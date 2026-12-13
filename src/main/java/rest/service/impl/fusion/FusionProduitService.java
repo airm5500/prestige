@@ -199,7 +199,7 @@ public class FusionProduitService {
 
     private JSONObject fusionActiveCommeSource(String id) {
         List<Object[]> l = lignes(
-                "SELECT fp.id, fp.cible_id, fp.cible_cip, fp.cible_nom, fp.date_fusion, u.str_LOGIN"
+                "SELECT fp.id, fp.cible_id, fp.cible_cip, fp.cible_nom, fp.date_fusion, u.str_LOGIN AS login_fusion"
                         + " FROM t_fusion_produit fp LEFT JOIN t_user u ON u.lg_USER_ID = fp.user_id"
                         + " WHERE fp.source_id = ?1 AND fp.etat = ?2 ORDER BY fp.date_fusion DESC LIMIT 1",
                 id, ETAT_FAITE);
@@ -593,14 +593,23 @@ public class FusionProduitService {
 
             String desc = "Fusion de la fiche " + src.get("cip") + " " + src.get("nom") + " dans " + cib.get("cip")
                     + " " + cib.get("nom") + " (" + plan.quantiteTotale() + " unité(s) transférée(s))";
-            logService.journaliser(user, fusionId, desc, TypeLog.FUSION_PRODUIT, em.find(TFamille.class, cibleId),
-                    planJson(plan, ec).toString());
+            journal(user, fusionId, sourceId, cibleId, desc);
             return new JSONObject().put("success", true).put("fusionId", fusionId).put("msg", desc);
         } catch (RuntimeException e) {
             LOG.log(Level.SEVERE, "fusion " + sourceId + " -> " + cibleId, e);
             ctx.setRollbackOnly();
             return new JSONObject().put("success", false).put("msg", "La fusion n'a pas pu être enregistrée.");
         }
+    }
+
+    /**
+     * Journal des evenements : une ligne par fiche (reference = identifiant de la fiche), pour qu'elle sorte dans
+     * l'historique de la cible comme de la source ; l'identifiant de la fusion est dans le texte.
+     */
+    private void journal(TUser user, String fusionId, String sourceId, String cibleId, String desc) {
+        TFamille cible = em.find(TFamille.class, cibleId);
+        logService.journaliser(user, cibleId, desc + " - fusion " + fusionId, TypeLog.FUSION_PRODUIT, cible, null);
+        logService.journaliser(user, sourceId, desc + " - fusion " + fusionId, TypeLog.FUSION_PRODUIT, cible, null);
     }
 
     private String lireCode(String familleGrossisteId) {
@@ -730,8 +739,7 @@ public class FusionProduitService {
                     "UPDATE t_fusion_produit SET etat = ?1, date_annulation = ?2, user_annulation_id = ?3 WHERE id = ?4",
                     ETAT_ANNULEE, quand, userId, fusionId);
             String desc = "Annulation de la fusion de la fiche " + src.get("cip") + " " + src.get("nom");
-            logService.journaliser(user, fusionId, desc, TypeLog.FUSION_PRODUIT, em.find(TFamille.class, cibleId),
-                    null);
+            journal(user, fusionId, sourceId, cibleId, desc);
             return new JSONObject().put("success", true).put("msg", desc);
         } catch (RuntimeException e) {
             LOG.log(Level.SEVERE, "annulation fusion " + fusionId, e);
@@ -746,7 +754,7 @@ public class FusionProduitService {
     public JSONObject historique(String produitId) {
         JSONArray a = new JSONArray();
         for (Object[] f : lignes("SELECT fp.id, fp.source_id, fp.cible_id, fp.date_fusion, fp.etat, fp.source_cip,"
-                + " fp.source_nom, fp.cible_cip, fp.cible_nom, u.str_LOGIN, fp.date_annulation, ua.str_LOGIN,"
+                + " fp.source_nom, fp.cible_cip, fp.cible_nom, u.str_LOGIN AS login_fusion, fp.date_annulation, ua.str_LOGIN AS login_annulation,"
                 + " fp.prix_avant, fp.prix_choisi, fp.paf_avant, fp.paf_choisi, fp.tva_avant, fp.tva_choisie"
                 + " FROM t_fusion_produit fp LEFT JOIN t_user u ON u.lg_USER_ID = fp.user_id"
                 + " LEFT JOIN t_user ua ON ua.lg_USER_ID = fp.user_annulation_id"
