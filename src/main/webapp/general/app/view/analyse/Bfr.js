@@ -78,16 +78,19 @@ Ext.define('testextjs.view.analyse.Bfr', {
         analyseChiffres: function (o) {
             var F = testextjs.view.analyse.Bfr, s = o.stock || {}, c = o.creances || {}, d = o.dettes || {}, det = o.detail || {};
             var n = function (v) {
-                return Math.round(Number(v) || 0);
+                var x = Number(v);
+                return isFinite(x) ? Math.round(x) : 0;
             };
             var stock = n(s.total), differes = n(c.differes), factures = n(c.factures), parts = n(c.parts), dettes = n(d.total), caHt = n(o.caHt);
             var creances = differes + factures + parts, bfr = stock + creances - dettes, avance = stock + creances;
-            var partStock = avance > 0 ? Math.min(100, Math.max(0, Math.round(stock * 100 / avance))) : 0;
+            /* répartition en % seulement si stock et créances sont positifs ou nuls (sinon un pourcentage n'a pas de sens) */
+            var repartition = avance > 0 && stock >= 0 && creances >= 0;
+            var partStock = repartition ? Math.round(stock * 100 / avance) : null;
             return {
                 stock: stock, rayon: n(s.rayon), reserve: n(s.reserve), differes: differes, factures: factures, parts: parts,
                 creances: creances, dettes: dettes, bfr: bfr, caHt: caHt, calculable: caHt > 0,
                 caJour: caHt > 0 ? Math.round(caHt / (o.baseJours || 360)) : 0,
-                avance: avance, partStock: partStock, partCreances: avance > 0 ? 100 - partStock : 0,
+                avance: avance, partStock: partStock, partCreances: repartition ? 100 - partStock : null,
                 couverture: avance > 0 ? Math.round(dettes * 100 / avance) : null,
                 sens: bfr > 0 ? 'positif' : (bfr < 0 ? 'negatif' : 'nul'),
                 topFacture: F.plusGros(det.factures), topPart: F.plusGros(det.parts), topGrossiste: F.plusGros(det.grossistes)
@@ -97,6 +100,8 @@ Ext.define('testextjs.view.analyse.Bfr', {
         /** 13/12 : onglet « Analyse » en HTML, explication terre à terre (data-bfr-analyse : repères pour les tests). */
         analyse: function (o) {
             var F = testextjs.view.analyse.Bfr, k = F.analyseChiffres(o), c = o.creances || {}, d = o.dettes || {};
+            /* jours venus du serveur : affichés seulement s'ils sont un nombre fini */
+            var jt = F.jours({joursCalculable: !!o.joursCalculable && isFinite(Number(o.jours)) && o.jours !== null, jours: Number(o.jours)});
             var e = Ext.String.htmlEncode;
             var v = function (cle, montant) {
                 return '<b data-bfr-analyse="' + cle + '" style="white-space:nowrap">' + F.fmt(montant) + ' F</b>';
@@ -131,13 +136,13 @@ Ext.define('testextjs.view.analyse.Bfr', {
 
             html += h3('Les valeurs utilisées')
                     + '<table style="border-collapse:collapse;width:100%"><tr style="color:#475569"><td ' + td + '>Valeur</td><td ' + tdD + '>Montant</td><td ' + td + '>Ce que c\'est</td><td ' + td + '>Où la retrouver</td></tr>'
-                    + ligne('Stock', 'stock', k.stock, 'Les boîtes en stock, chacune comptée au prix d\'achat de sa fiche : rayon ' + v('rayon', k.rayon) + ', réserve ' + v('reserve', k.reserve) + '.', 'Valorisation du stock')
-                    + ligne('Différés clients', 'differes', k.differes, 'Ce que les clients doivent encore sur leurs achats à crédit.', 'Relevé des différés (solde global)')
-                    + ligne('Factures tiers payant non réglées', 'factures', k.factures, (c.nombreFactures || 0) + ' facture(s) envoyée(s) aux organismes et pas encore payée(s).', 'Onglet « Factures tiers payant non réglées »')
+                    + ligne('Stock', 'stock', k.stock, 'Les boîtes en stock, chacune comptée au prix d\'achat de sa fiche : rayon ' + v('rayon', k.rayon) + ', réserve ' + v('reserve', k.reserve) + '.', 'GESTION DU STOCK › Valorisation du stock')
+                    + ligne('Différés clients', 'differes', k.differes, 'Ce que les clients doivent encore sur leurs achats à crédit.', 'FACTURATION › Gestion des différés, onglet « Solde » (Relevé des différés, solde global)')
+                    + ligne('Factures tiers payant non réglées', 'factures', k.factures, (c.nombreFactures || 0) + ' facture(s) tiers payant avec un reste à payer (paiements partiels compris : seul le reste compte).', 'Onglet « Factures tiers payant non réglées »')
                     + ligne('Parts tiers payant non facturées', 'parts', k.parts, (c.nombreParts || 0) + ' part(s) d\'organisme sur des ventes terminées, pas encore mises sur une facture.', 'Onglet « Parts tiers payant non facturées »')
                     + ligne('Créances (total)', 'creances', k.creances, 'Différés + factures non réglées + parts non facturées : tout ce que les clients et les organismes doivent encore.', 'Synthèse ci-dessus, « Créances clients »')
-                    + ligne('Dettes fournisseurs', 'dettes', k.dettes, (d.nombreBl || 0) + ' BL reçu(s) depuis le ' + depart + ' et pas encore payé(s).', 'Règlements fournisseurs, « À régler » ; onglet « Dettes fournisseurs par grossiste »')
-                    + ligne('CA HT des ' + (o.baseJours || 360) + ' derniers jours', 'caHt', k.caHt, 'Les ventes hors taxes du ' + e(String(o.caDebut || '')) + ' au ' + e(String(o.caFin || '')) + ', soit environ ' + v('caJour', k.caJour) + ' par jour ; il sert à exprimer le BFR en jours de ventes.', 'Analyse des marges (même période)')
+                    + ligne('Dettes fournisseurs', 'dettes', k.dettes, (d.nombreBl || 0) + ' BL reçu(s) depuis le ' + depart + ' avec un reste à payer (règlements partiels compris : seul le reste dû compte).', 'Règlements fournisseurs, « À régler » ; onglet « Dettes fournisseurs par grossiste »')
+                    + ligne('CA HT des ' + (o.baseJours || 360) + ' derniers jours', 'caHt', k.caHt, 'Les ventes hors taxes du ' + e(String(o.caDebut || '')) + ' au ' + e(String(o.caFin || '')) + (k.calculable ? ', soit environ ' + v('caJour', k.caJour) + ' par jour' : '') + ' ; il sert à exprimer le BFR en jours de ventes.', 'ANALYSE DE GESTION › Marge sur produits (Analyse des marges, même période)')
                     + '</table>';
 
             html += h3('Le calcul, pas à pas')
@@ -149,33 +154,35 @@ Ext.define('testextjs.view.analyse.Bfr', {
                     + '</table>'
                     + (k.calculable
                             ? '<p style="margin:8px 0 0 0">En jours de ventes : CA HT ÷ ' + (o.baseJours || 360) + ' = ' + v('calcCaJour', k.caJour) + ' de ventes hors taxes par jour en moyenne. BFR ÷ CA HT × ' + (o.baseJours || 360) + ' : ' + v('calcBfrJours', k.bfr) + ' ÷ ' + F.fmt(k.caHt) + ' × ' + (o.baseJours || 360)
-                            + ' = <b data-bfr-analyse="jours">' + F.jours(o) + '</b>.</p>'
-                            : '<p style="margin:8px 0 0 0">Le CA HT de la période est nul ou négatif : le BFR ne peut pas être exprimé en jours (<b data-bfr-analyse="jours">' + F.jours(o) + '</b>).</p>');
+                            + ' = <b data-bfr-analyse="jours">' + jt + '</b>.</p>'
+                            : '<p style="margin:8px 0 0 0">Le CA HT de la période est nul ou négatif : le BFR ne peut pas être exprimé en jours (<b data-bfr-analyse="jours">' + jt + '</b>).</p>');
 
             html += h3('Ce que dit le résultat')
                     + '<p style="margin:0 0 6px 0">Le BFR est de ' + v('bfr', k.bfr) + '.</p>';
             if (k.sens === 'positif') {
-                html += '<p style="margin:0 0 6px 0" data-sens="positif">La pharmacie a ' + v('resultatBfr', k.bfr) + ' bloqués dans son stock et chez ses clients et organismes, que les grossistes ne financent pas. '
-                        + (k.calculable ? 'C\'est l\'équivalent de <b data-bfr-analyse="resultatJours">' + F.jours(o) + '</b> de ventes hors taxes : c\'est l\'argent qu\'il faut avoir de côté pour tourner.'
-                                : 'Il ne peut pas être exprimé en jours (<b data-bfr-analyse="resultatJours">' + F.jours(o) + '</b>).') + '</p>';
+                html += '<p style="margin:0 0 6px 0" data-sens="positif">Dans ce que Prestige suit, la pharmacie a ' + v('resultatBfr', k.bfr) + ' bloqués dans son stock et chez ses clients et organismes, que les grossistes ne financent pas. '
+                        + (k.calculable ? 'C\'est l\'équivalent de <b data-bfr-analyse="resultatJours">' + jt + '</b> de ventes hors taxes : c\'est l\'argent qu\'il faut avoir de côté pour tourner.'
+                                : 'Il ne peut pas être exprimé en jours (<b data-bfr-analyse="resultatJours">' + jt + '</b>).') + '</p>';
             } else if (k.sens === 'negatif') {
-                html += '<p style="margin:0 0 6px 0" data-sens="negatif">Les dettes fournisseurs dépassent le stock et les créances de ' + v('resultatBfr', -k.bfr)
-                        + ' : ce sont les grossistes qui financent l\'activité, la pharmacie n\'a pas besoin d\'avancer d\'argent pour tourner, tant qu\'elle paie ses grossistes à l\'échéance ('
-                        + '<b data-bfr-analyse="resultatJours">' + F.jours(o) + '</b>).</p>';
+                html += '<p style="margin:0 0 6px 0" data-sens="negatif">Dans ce que Prestige suit, les dettes fournisseurs dépassent le stock et les créances de ' + v('resultatBfr', -k.bfr)
+                        + ' : ce sont les grossistes qui financent le stock et les créances. Cela ne dit rien des autres dépenses (salaires, impôts, loyer), qui ne sont pas comptées ici ('
+                        + '<b data-bfr-analyse="resultatJours">' + jt + '</b>).</p>';
             } else {
-                html += '<p style="margin:0 0 6px 0" data-sens="nul">Le stock et les créances sont exactement couverts par les dettes fournisseurs : la pharmacie n\'avance rien (<b data-bfr-analyse="resultatJours">' + F.jours(o) + '</b>).</p>';
+                html += '<p style="margin:0 0 6px 0" data-sens="nul">Dans ce que Prestige suit, le stock et les créances sont exactement couverts par les dettes fournisseurs : la pharmacie n\'avance rien (<b data-bfr-analyse="resultatJours">' + jt + '</b>).</p>';
             }
             html += '<ul style="margin:0 0 6px 18px;padding:0;list-style:disc">';
-            if (k.avance > 0) {
+            if (k.partStock !== null) {
                 html += '<li>Sur les ' + v('avance', k.avance) + ' avancés (stock + créances), le stock pèse <b data-bfr-analyse="partStock">' + k.partStock + ' %</b> et les créances <b data-bfr-analyse="partCreances">'
-                        + k.partCreances + ' %</b>.</li>'
-                        + '<li>Les dettes fournisseurs en couvrent <b data-bfr-analyse="couverture">' + k.couverture + ' %</b>.</li>';
+                        + k.partCreances + ' %</b>.</li>';
             }
-            html += top('La plus grosse facture tiers payant non réglée', k.topFacture, 'topFactureMontant')
-                    + top('La plus grosse part tiers payant non facturée', k.topPart, 'topPartMontant')
+            if (k.avance > 0) {
+                html += '<li>Les dettes fournisseurs en couvrent <b data-bfr-analyse="couverture">' + k.couverture + ' %</b>.</li>';
+            }
+            html += top('L\'organisme qui doit le plus en factures non réglées', k.topFacture, 'topFactureMontant')
+                    + top('L\'organisme qui a le plus de parts non facturées', k.topPart, 'topPartMontant')
                     + top('Le grossiste à qui la pharmacie doit le plus', k.topGrossiste, 'topGrossisteMontant')
                     + '</ul>'
-                    + '<p style="margin:0">Ce qui fait baisser le BFR : moins de stock qui dort, des factures tiers payant envoyées plus tôt, des organismes et des clients qui paient plus vite, des délais de paiement plus longs chez les grossistes. Ce qui le fait monter : l\'inverse.</p>';
+                    + '<p style="margin:0">Ce qui fait baisser le BFR : moins de stock qui dort, des organismes et des clients qui paient plus vite, des délais de paiement plus longs chez les grossistes. Envoyer une facture tiers payant ne le change pas à lui seul (la part passe de « non facturée » à « facture non réglée ») : c\'est le paiement qui le fait baisser, et facturer tôt aide à être payé tôt. Ce qui le fait monter : l\'inverse.</p>';
 
             html += h3('Les limites de ce chiffre')
                     + '<ul style="margin:0 0 6px 18px;padding:0;list-style:disc">'
