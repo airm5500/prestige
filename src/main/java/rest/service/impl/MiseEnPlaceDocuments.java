@@ -510,8 +510,8 @@ public class MiseEnPlaceDocuments {
         return new JSONObject().put("success", true).put("id", entier(e[0])).put("dtCreation", date(e[1]))
                 .put("statut", texte(e[2])).put("userId", texte(e[3])).put("operateur", texte(e[4]))
                 .put("dtAnnulation", date(e[6])).put("motifAnnulation", texte(e[7])).put("modifiable", modifiable)
-                .put("validees", validees).put("aValider", aValider).put("quantite", quantite)
-                .put("aDesactiver", aDesactiver).put("lignes", out);
+                .put("auteur", user.getLgUSERID().equals(texte(e[3]))).put("validees", validees)
+                .put("aValider", aValider).put("quantite", quantite).put("aDesactiver", aDesactiver).put("lignes", out);
     }
 
     // ------------------------------------------------------------------ modification d'une ligne
