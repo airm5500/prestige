@@ -33,8 +33,10 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const BASE = ENV_E2E.BASE;
 const URL = process.env.BASE || 'http://localhost:8080/prestige';
 const TMP = os.tmpdir();
-const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-e', s], { encoding: 'utf8' });
-const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '--raw', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
+/* --unbuffered : sans lui, le client mariadb de Windows perd parfois toute sa sortie (code 0, rien sur stderr) :
+ * 11 lectures vides sur 400 mesurees le 13/12, aucune sur 1 200 avec */
+const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--unbuffered', BASE, '-e', s], { encoding: 'utf8' });
+const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--unbuffered', BASE, '-sN', '--raw', '-e', s], { encoding: 'utf8' }).replace(/\r/g, '').trim();
 const ID = 'ZZE2E-MAJRES', NOM = 'ZZE2E-MAJRES saisie';
 const T0 = q('SELECT NOW()');
 const USER = q(`SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}'`);
@@ -74,9 +76,19 @@ const ligneBase = (x) => { const l = q(`SELECT CONCAT_WS('|', int_NUMBER, int_NU
   return { compte: Number(l[0]), depart: Number(l[1]), q: l[2] === 'N' ? null : Number(l[2]), rc: l[3] === 'N' ? null : Number(l[3]), ecart: l[4] === 'N' ? null : Number(l[4]), auteur: l[5], rayonVu: l[6], reserveVu: l[7] }; };
 
 /* un autre poste tient le verrou de l'inventaire (celui de la saisie et de la cloture), ecrit, puis valide apres n s */
+/* synchronisation (troisieme relecture) : la promesse « pris » est tenue quand l'autre poste a VRAIMENT le verrou et a
+ * ecrit ; « fin » rend son code de sortie (0 attendu) */
 function tenirVerrou(sql, secondes) {
-  const pr = spawn('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', `START TRANSACTION; SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}' FOR UPDATE; ${sql} DO SLEEP(${secondes}); COMMIT;`], { stdio: 'ignore' });
-  return new Promise((r) => pr.on('exit', r));
+  const pr = spawn('mariadb', [...ENV_E2E.MARIADB, BASE, '-N', '--unbuffered', '-e', `START TRANSACTION; SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}' FOR UPDATE; ${sql} SELECT 'VERROU_PRIS'; DO SLEEP(${secondes}); COMMIT;`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  let sortie = '';
+  const pris = new Promise((r) => pr.stdout.on('data', (d) => { sortie += d; if (/VERROU_PRIS/.test(sortie)) { r(true); } }));
+  const fin = new Promise((r) => pr.on('exit', r));
+  return { pris, fin };
+}
+/* une requete de l'application attend un verrou (constate en base, jusqu'a 5 s) */
+async function attenteConstatee() {
+  for (let i = 0; i < 25; i++) { if (Number(q("SELECT COUNT(*) FROM information_schema.INNODB_TRX WHERE trx_state = 'LOCK WAIT'")) > 0) { return true; } await new Promise((r) => setTimeout(r, 200)); }
+  return false;
 }
 function retirer() {
   let s = `DELETE FROM t_inventaire_versement WHERE lg_INVENTAIRE_ID = '${ID}';`
@@ -182,14 +194,26 @@ function poser() {
      * JSP y clot l'inventaire et arrete le test) */
     if (!process.env.E2E_SANS_COURSE_JSP) {
     const ligneIdI = q(`SELECT lg_INVENTAIRE_FAMILLE_ID FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${I.id}'`);
-    const finJ = tenirVerrou(`UPDATE t_inventaire_famille SET int_MAJ_QTE = 2, int_MAJ_RAYON_VU = ${I.rayon}, int_MAJ_RESERVE_VU = ${I.reserve}, int_NUMBER_INIT = ${I.rayon + 2},`
+    const vJ = tenirVerrou(`UPDATE t_inventaire_famille SET int_MAJ_QTE = 2, int_MAJ_RAYON_VU = ${I.rayon}, int_MAJ_RESERVE_VU = ${I.reserve}, int_NUMBER_INIT = ${I.rayon + 2},`
       + ` int_NUMBER = ${I.rayon + 2}, lg_USER_MAJ = '${USER}', dt_MAJ = NOW() WHERE lg_INVENTAIRE_FAMILLE_ID = ${ligneIdI};`, 3);
-    await p.waitForTimeout(800);
-    const jspCourse = await p.evaluate(async (id) => { const r = await fetch('../webservices/stockmanagement/inventaire/ws_transactions.jsp?mode=cloturer&lg_INVENTAIRE_ID=' + encodeURIComponent(id), { method: 'POST' }); const t = await r.text(); return r.status + ' ' + t.length + ' ' + t.trim().slice(0, 300); }, ID);
-    await finJ;
+    await vJ.pris;
+    const jspCourseP = p.evaluate(async (id) => { const r = await fetch('../webservices/stockmanagement/inventaire/ws_transactions.jsp?mode=cloturer&lg_INVENTAIRE_ID=' + encodeURIComponent(id), { method: 'POST' }); const t = await r.text(); return r.status + ' ' + t.length + ' ' + t.trim().slice(0, 300); }, ID);
+    const attJ = await attenteConstatee();
+    const codeJ = await vJ.fin;
+    const jspCourse = await jspCourseP;
+    ok('Cas JSP : l\'ancienne clôture a bien attendu le verrou de l\'autre poste (constaté en base), l\'autre poste a validé', attJ && codeJ === 0, JSON.stringify({ attJ, codeJ }));
     ok('Ancienne clôture (JSP) lancée pendant l\'enregistrement d\'une MAJ sur un autre poste : elle attend, voit la MAJ et refuse ; inventaire ouvert, MAJ intacte, aucun mouvement',
       q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`) === 'enable' && ligneBase(I).q === 2 && mouvements() === '' && (() => { try { const o = JSON.parse(jspCourse.replace(/^\d+ \d+ /, '')); return o.success === 0 && /MAJ de la r/.test(o.nombre) && !/effectu/.test(o.nombre); } catch (e) { return false; } })(), jspCourse + ' | ' + q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`) + ' | ' + JSON.stringify(ligneBase(I)) + ' | ' + mouvements());
     exec(`UPDATE t_inventaire_famille SET int_MAJ_QTE = NULL, int_MAJ_RAYON_VU = NULL, int_MAJ_RESERVE_VU = NULL, int_NUMBER_INIT = ${I.rayon}, int_NUMBER = ${I.rayon}, lg_USER_MAJ = NULL, dt_MAJ = NULL WHERE lg_INVENTAIRE_FAMILLE_ID = ${ligneIdI};`);
+    /* troisieme relecture : l'autre poste garde le verrou au-dela du delai d'attente SQL (50 s) : la cloture JSP echoue
+     * et le dit (plus de « Cloture effectuee avec succes ») ; inventaire ouvert, aucun mouvement */
+    const vT = tenirVerrou('', 56);
+    await vT.pris;
+    const jspDelai = await p.evaluate(async (id) => { const r = await fetch('../webservices/stockmanagement/inventaire/ws_transactions.jsp?mode=cloturer&lg_INVENTAIRE_ID=' + encodeURIComponent(id), { method: 'POST' }); return (await r.text()).trim().slice(0, 300); }, ID);
+    const codeT = await vT.fin;
+    ok('Ancienne clôture (JSP) dont le verrou n\'est pas obtenu dans le délai : échec annoncé (success 0, motif), inventaire ouvert, aucun mouvement',
+      codeT === 0 && (() => { try { const o = JSON.parse(jspDelai); return o.success === 0 && /impossible/.test(o.nombre) && !/effectu/.test(o.nombre); } catch (e) { return false; } })()
+      && q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`) === 'enable' && mouvements() === '', jspDelai);
     }
     ok('Colonne « Stock réserve » = réserve en base pour chaque produit, vide sans réserve', AVEC.every((x) => vues0[x.cip].rappel === String(x.reserve)) && vues0[H.cip].rappel === '',
       JSON.stringify(TOUS.map((x) => [x.cip, x.reserve, vues0[x.cip] && vues0[x.cip].rappel])));
@@ -251,7 +275,9 @@ function poser() {
     await ouvrirBulle(A); await p.keyboard.press('Control+a'); await p.keyboard.type(String(A.rayon + 6));
     await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Control+a'); await p.keyboard.type(String(A.reserve - 9));
     await p.keyboard.press('Enter'); await retourQuantite(A); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
-    ok('A remis à +6 / réserve comptée −3 par la bulle', ligneBase(A).q === 6 && ligneBase(A).rc === A.reserve - 9 && ligneBase(A).compte === A.rayon + 6, JSON.stringify(ligneBase(A)));
+    const remisA = () => { const l = ligneBase(A); return l.q === 6 && l.rc === A.reserve - 9 && l.compte === A.rayon + 6; };
+    for (let i = 0; i < 15 && !remisA(); i++) { await p.waitForTimeout(200); }
+    ok('A remis à +6 / réserve comptée −3 par la bulle', remisA(), JSON.stringify({ l: ligneBase(A), A: [A.rayon, A.reserve], envoi: posts.slice(-2) }));
 
     /* ===== B : vers la reserve (+2 en reserve), sans reserve comptee ===== */
     await ouvrirBulle(B);
@@ -298,10 +324,12 @@ function poser() {
 
     /* ===== seconde relecture Codex : « Actualiser le stock » et versement arrives pendant une cloture ===== */
     const lE0 = ligneBase(E);
-    let finC = tenirVerrou(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${ID}';`, 3);
-    await p.waitForTimeout(800);
+    let verC = tenirVerrou(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${ID}';`, 3);
+    await verC.pris;
     await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('button').find((x) => x.text === 'Actualiser le stock' && x.isVisible()).getEl().dom.id));
-    await finC;
+    const attA = await attenteConstatee();
+    const codeA = await verC.fin;
+    ok('Cas « Actualiser » : la requête a attendu le verrou de la clôture (constaté en base), l\'autre poste a validé', attA && codeA === 0, JSON.stringify({ attA, codeA }));
     await p.waitForFunction(() => !Ext.MessageBox.isVisible() || /Actualis|clôtur|Erreur/.test(Ext.MessageBox.msg ? Ext.MessageBox.msg.getEl().dom.textContent : ''), null, { timeout: 15000 }).catch(() => {});
     await p.waitForTimeout(500);
     const msgAct = await p.evaluate(() => Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : '');
@@ -310,11 +338,14 @@ function poser() {
     ok('« Actualiser le stock » pendant une clôture : il attend, la voit close, ne réécrit pas le stock de départ (E garde rayon + 2), message clair',
       lE1.depart === lE0.depart && lE1.depart === E.rayon + 2 && /clôturé/.test(msgAct), JSON.stringify({ lE0, lE1, msgAct }));
     exec(`UPDATE t_inventaire SET str_STATUT = 'enable' WHERE lg_INVENTAIRE_ID = '${ID}';`);
-    finC = tenirVerrou(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${ID}';`, 3);
-    await p.waitForTimeout(800);
-    const vers = await p.evaluate(async ([id, cip]) => { const r = await fetch('../api/v1/inventaire/' + encodeURIComponent(id) + '/versement', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    verC = tenirVerrou(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${ID}';`, 3);
+    await verC.pris;
+    const versP = p.evaluate(async ([id, cip]) => { const r = await fetch('../api/v1/inventaire/' + encodeURIComponent(id) + '/versement', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cle: 'zze2e-majres-' + Date.now(), mode: 'remplacer', lignes: [{ code: cip, quantite: 99 }] }) }); return [r.status, (await r.text()).slice(0, 200)]; }, [ID, E.cip]);
-    await finC;
+    const attV = await attenteConstatee();
+    const codeV = await verC.fin;
+    const vers = await versP;
+    ok('Cas versement : la requête a attendu le verrou de la clôture (constaté en base), l\'autre poste a validé', attV && codeV === 0, JSON.stringify({ attV, codeV }));
     ok('Versement de quantités pendant une clôture : il attend, la voit close, refuse (409), rien n\'est écrit', vers[0] === 409 && ligneBase(E).compte === lE0.compte, JSON.stringify({ vers, l: ligneBase(E) }));
     exec(`UPDATE t_inventaire SET str_STATUT = 'enable' WHERE lg_INVENTAIRE_ID = '${ID}';`);
 
@@ -365,16 +396,14 @@ function poser() {
     /* ===== ancienne cloture (JSP, procedure stockee) : refusee, elle perdrait les MAJ (contre-verification) ===== */
     const jsp = await p.evaluate(async (id) => { const r = await fetch('../webservices/stockmanagement/inventaire/ws_transactions.jsp?mode=cloturer&lg_INVENTAIRE_ID=' + encodeURIComponent(id), { method: 'POST' }); return r.status + ' ' + (await r.text()).slice(0, 200); }, ID);
     ok('Ancienne clôture (JSP) refusée : inventaire toujours ouvert, aucun stock ni mouvement', q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`) === 'enable' && mouvements() === ''
-      && JSON.stringify(TOUS.map(stockDe)) === JSON.stringify(attenduSaisie), jsp);
+      && JSON.stringify(TOUS.map(stockDe)) === JSON.stringify(attenduSaisie), JSON.stringify({ jsp: jsp.trim().slice(0, 200), statut: q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`), m: mouvements(), stocks: TOUS.map(stockDe), attenduSaisie }));
 
     /* ===== I : MAJ enregistree par un autre poste PENDANT que la cloture attend son verrou (contre-verification) =====
      * l'autre poste tient le verrou de l'inventaire, ecrit la MAJ de I (+2 vers le rayon), puis valide 4 s plus tard */
     const ligneI = q(`SELECT lg_INVENTAIRE_FAMILLE_ID FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${I.id}'`);
-    const autrePoste = spawn('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', `START TRANSACTION; SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}' FOR UPDATE;`
-      + ` UPDATE t_inventaire_famille SET int_MAJ_QTE = 2, int_MAJ_RAYON_VU = ${I.rayon}, int_MAJ_RESERVE_VU = ${I.reserve}, int_NUMBER_INIT = ${I.rayon + 2}, int_NUMBER = ${I.rayon + 2},`
-      + ` lg_USER_MAJ = '${USER}', dt_MAJ = NOW() WHERE lg_INVENTAIRE_FAMILLE_ID = ${ligneI}; DO SLEEP(4); COMMIT;`], { stdio: 'ignore' });
-    const finAutre = new Promise((r) => autrePoste.on('exit', r));
-    await p.waitForTimeout(800);
+    const verI = tenirVerrou(`UPDATE t_inventaire_famille SET int_MAJ_QTE = 2, int_MAJ_RAYON_VU = ${I.rayon}, int_MAJ_RESERVE_VU = ${I.reserve}, int_NUMBER_INIT = ${I.rayon + 2}, int_NUMBER = ${I.rayon + 2},`
+      + ` lg_USER_MAJ = '${USER}', dt_MAJ = NOW() WHERE lg_INVENTAIRE_FAMILLE_ID = ${ligneI};`, 6);
+    await verI.pris;
 
     /* ===== cloture par l'ecran ===== */
     await p.keyboard.press('Escape');
@@ -382,9 +411,11 @@ function poser() {
     await p.click('#' + await p.evaluate(() => Ext.getCmp('btn_loturer').getEl().dom.id));
     await p.waitForFunction(() => Ext.MessageBox.isVisible(), null, { timeout: 10000 });
     await p.click('#' + await p.evaluate(() => Ext.MessageBox.down('button[itemId=yes]').getEl().dom.id));
+    const attI = await attenteConstatee();
     await p.waitForFunction(() => { const r = Ext.ComponentQuery.query('window#recapCloture')[0]; return r && r.isVisible(); }, null, { timeout: 60000 });
     await p.evaluate(() => { const w = Ext.ComponentQuery.query('window#recapCloture')[0]; if (w) { w.close(); } });
-    await finAutre;
+    const codeI = await verI.fin;
+    ok('Cas I : la clôture a attendu le verrou de l\'autre poste (constaté en base), l\'autre poste a validé', attI && codeI === 0, JSON.stringify({ attI, codeI }));
     ok('Inventaire clos', q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`) === 'is_Closed');
 
     const attendus = { [A.cip]: [A.rayon + 6, A.reserve - 9], [B.cip]: [B.rayon - 2, B.reserve + 2], [C.cip]: [C.rayon, C.reserve + 1], [D.cip]: [D.rayon + 3, D.reserve - 1],
@@ -474,7 +505,7 @@ function poser() {
       && (await p.evaluate(() => document.querySelectorAll('#gridpanelInventaireID .inv-maj-bouton').length)) === 0, JSON.stringify(vCons));
     const refus = await p.evaluate(async (id) => { const r = await fetch('../api/v1/inventaire/ligne/maj-reserve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lg_INVENTAIRE_FAMILLE_ID: id, rayon: 1 }) });
       return [r.status, (await r.json()).errors]; }, q(`SELECT lg_INVENTAIRE_FAMILLE_ID FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${A.id}'`));
-    ok('Inventaire clos : le serveur refuse la MAJ (409), rien ne change', refus[0] === 409 && /clôturé/.test(refus[1]) && ligneBase(A).q === 6, JSON.stringify(refus));
+    ok('Inventaire clos : le serveur refuse la MAJ (409), rien ne change', refus[0] === 409 && /clôturé/.test(refus[1]) && ligneBase(A).q === 6, JSON.stringify({ refus, l: ligneBase(A) }));
     ok('Aucune erreur JavaScript, aucune fenêtre du navigateur', err.length === 0 && dialogues.length === 0, JSON.stringify({ err, dialogues }));
   } catch (x) {
     ok('Déroulé sans erreur', false, x.stack);

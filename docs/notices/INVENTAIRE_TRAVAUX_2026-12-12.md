@@ -343,3 +343,17 @@ Test d'écran : 48 contrôles. Les cinq nouveaux échouent sur `d65b031a5` et pa
 ## Annulation d'une MAJ venue d'un inventaire (consigne du 13/12 : jamais permise)
 Avant la clôture, aucune MAJ rapide n'existe : seule la saisie de la bulle, modifiable jusqu'à la clôture. Après la
 clôture, la MAJ « Inventaire X » ne peut pas être annulée : bouton grisé et refus serveur, contrôlés par le test.
+
+## Troisième relecture Codex (`RETOUR_CODEX_3.md`, sur `d3abb6e07`) : défavorable, reconfirmation
+- Actualisation, versement, bulle à réponse lente : jugés justes.
+- **Bloquant, confirmé** : clôture JSP dont le verrou n'est pas obtenu dans le délai (50 s) : l'exception rendait 0
+  et la page annonçait « Clôture effectuée avec succès ». Test : un autre poste garde le verrou 56 s ; échoue sur
+  `d3abb6e07` (`success: 1`), passe après correction (`isEchecCloture()`, `success: 0` et motif).
+- **Synchronisation des tests, confirmé** : l'autre poste annonce « verrou pris » (client mariadb `--unbuffered`, sinon
+  l'annonce n'arrivait qu'à la fin) ; chaque cas vérifie en base (`INNODB_TRX`, `LOCK WAIT`) que la requête de
+  l'application a réellement attendu, et le code de sortie de l'autre poste.
+- **Défaut du poste trouvé en chemin** : le client `mariadb.exe` 10.6.18 de Windows perd parfois toute sa sortie
+  (code 0, rien sur stderr) : 11 lectures vides sur 400, aucune sur 1 200 avec `--unbuffered`. Faux échecs possibles
+  dans tous les tests d'écran qui lisent la base par ce client (`outils/poste.js`). Corrigé dans ce test seulement.
+
+Test d'écran : 53 contrôles, trois passages de suite au vert ; série inventaire et menu MAJ rapides au vert.

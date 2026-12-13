@@ -1700,6 +1700,12 @@ public class InventaireManager extends bllBase {
     public static final String MESSAGE_CLOTURE_MAJ_RESERVE = "Cet inventaire contient des MAJ de la réserve : clôturez-le par l'écran.";
 
     private boolean refusMajReserve;
+    private boolean echecCloture;
+
+    /** vrai si la derniere cloture a echoue (verrou non obtenu, erreur SQL) : rien n'a ete cloture */
+    public boolean isEchecCloture() {
+        return echecCloture;
+    }
 
     /** vrai si la derniere cloture a ete refusee parce que l'inventaire porte des MAJ de la reserve */
     public boolean isRefusMajReserve() {
@@ -1709,6 +1715,7 @@ public class InventaireManager extends bllBase {
     public long clotureInventaire(String LG_INVENTAIRE_ID) {
         long count = 0;
         refusMajReserve = false;
+        echecCloture = false;
         /*
          * Contre-verification du 13/12 : l'ancienne cloture (procedure stockee) ne connait pas les MAJ rapides de la
          * reserve saisies dans l'inventaire ; elle les perdrait. Un tel inventaire se cloture par l'ecran. Seconde
@@ -1749,6 +1756,11 @@ public class InventaireManager extends bllBase {
             }
         } catch (Exception e) {
             count = 0;
+            /*
+             * troisieme relecture Codex : un echec (verrou non obtenu dans le delai, erreur SQL) n'est plus annonce
+             * comme une cloture reussie par ws_transactions.jsp
+             */
+            echecCloture = true;
             e.printStackTrace();
             try {
                 if (ouverte && em.getTransaction().isActive()) {
