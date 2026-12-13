@@ -848,6 +848,74 @@ Ext.define('testextjs.controller.GestionCarnetDepotCtr', {
         }
         return null;
     },
+    /*
+     * Demande du 13/12 (ferke) : un versement saisi avec un zero de trop (2 250 000 au lieu de 225 000) etait accepte,
+     * le solde du carnet etant plus grand. Le serveur compare le montant aux reglements habituels du carnet ; s'il
+     * s'en eloigne, l'avis s'affiche sous le montant et « Enregistrer » devient « Confirmer … » (second clic : envoi ;
+     * regle du projet : pas de fenetre de confirmation). Un montant modifie entre-temps est controle de nouveau.
+     */
+    controlerMontantInhabituel: function (btn, form, tiersPayantId, envoyer) {
+        const me = this, champ = form.down('#montantPaye'), avis = form.down('#avisMontant');
+        const lire = function () {
+            return Math.round(Number(String(champ.getValue() || '').replace(/\s/g, '').replace(',', '.')));
+        };
+        const montant = lire();
+        if (btn.controleEnCours) {
+            return;
+        }
+        btn.controleEnCours = true;
+        Ext.Ajax.request({
+            method: 'GET',
+            url: '../api/v2/carnet-depot/regler/' + encodeURIComponent(tiersPayantId) + '/controle',
+            params: {montant: montant},
+            timeout: 30000,
+            success: function (response) {
+                btn.controleEnCours = false;
+                const r = Ext.JSON.decode(response.responseText, true) || {};
+                if (btn.isDestroyed) {
+                    return;
+                }
+                /* contre-verification Codex : montant change pendant le controle -> c'est lui qu'on controle */
+                if (lire() !== montant) {
+                    avis.hide();
+                    me.controlerMontantInhabituel(btn, form, tiersPayantId, envoyer);
+                    return;
+                }
+                if (r.success === true && !r.inhabituel) {
+                    avis.hide();
+                    envoyer();
+                    return;
+                }
+                me.demanderConfirmationMontant(btn, form, tiersPayantId, envoyer, montant, lire,
+                        r.success === true ? r.msg : 'Contrôle du montant indisponible : vérifiez le montant avant de confirmer.');
+            },
+            failure: function () {
+                /* contre-verification Codex : controle indisponible -> pas d'envoi automatique, confirmation demandee */
+                btn.controleEnCours = false;
+                if (!btn.isDestroyed) {
+                    me.demanderConfirmationMontant(btn, form, tiersPayantId, envoyer, montant, lire,
+                            'Contrôle du montant indisponible : vérifiez le montant avant de confirmer.');
+                }
+            }
+        });
+    },
+    /* avis sous le montant et « Confirmer … F » dans le bouton ; second clic : envoi si le montant n'a pas change */
+    demanderConfirmationMontant: function (btn, form, tiersPayantId, envoyer, montant, lire, message) {
+        const me = this, avis = form.down('#avisMontant');
+        avis.montantVerifie = montant;
+        avis.setValue(Ext.String.htmlEncode(message));
+        avis.show();
+        btn.actionConfirmee = function () {
+            btn.actionConfirmee = null;
+            if (lire() !== montant) {
+                avis.hide();
+                me.controlerMontantInhabituel(btn, form, tiersPayantId, envoyer);
+            } else {
+                envoyer();
+            }
+        };
+        PrestigeConfirmation.bouton(btn, 'Confirmer ' + Ext.util.Format.number(montant, '0,000') + ' F', btn.actionConfirmee);
+    },
     reglementForm: function () {
         let me = this;
         let tiersPayantId = me.getTiersPayantsExclus().getValue();
@@ -864,7 +932,7 @@ Ext.define('testextjs.controller.GestionCarnetDepotCtr', {
                     {
 
                         autoShow: true,
-                        height: 350,
+                        height: 390,
                         width: 600,
                         modal: true,
                         title: "Nouveau règlement",
@@ -902,7 +970,13 @@ Ext.define('testextjs.controller.GestionCarnetDepotCtr', {
                                                     }});
                                                 return;
                                             }
+                                            /* demande du 13/12 : second clic sur « Confirmer … » (montant inhabituel) */
+                                            if (btn.prestigeConfirmation && btn.actionConfirmee) {
+                                                PrestigeConfirmation.bouton(btn, null, btn.actionConfirmee);
+                                                return;
+                                            }
                                             if (_form.isValid()) {
+                                              me.controlerMontantInhabituel(btn, _form, tiersPayantId, function () {
                                                 const progress = Ext.MessageBox.wait('Veuillez patienter . . .', 'En cours de traitement!');
                                                 Ext.Ajax.request({
                                                     method: 'PUT',
@@ -943,6 +1017,7 @@ Ext.define('testextjs.controller.GestionCarnetDepotCtr', {
                                                     }
 
                                                 });
+                                              });
                                             }
 
                                         }
@@ -961,6 +1036,7 @@ Ext.define('testextjs.controller.GestionCarnetDepotCtr', {
                         ],
                         items: [{
                                 xtype: 'form',
+                                itemId: 'formReglementCarnet',
                                 bodyPadding: 5,
                                 layout: {
                                     type: 'fit'
@@ -996,9 +1072,33 @@ Ext.define('testextjs.controller.GestionCarnetDepotCtr', {
                                                 listeners: {
                                                     afterrender: function (field) {
                                                         field.focus(false, 100);
+                                                    },
+                                                    /* demande du 13/12 : le montant change, l'avis de montant inhabituel ne vaut plus
+                                                       (seulement si le nombre differe : une remise en forme du champ declenche aussi « change ») */
+                                                    change: function (field, valeur) {
+                                                        const avis = field.up('form').down('#avisMontant');
+                                                        const n = Math.round(Number(String(valeur || '').replace(/\s/g, '').replace(',', '.')));
+                                                        if (avis && avis.isVisible() && n !== avis.montantVerifie) {
+                                                            avis.hide();
+                                                            /* le bouton ne confirme plus l'ancien montant */
+                                                            const b = field.up('window').down('toolbar[dock=bottom] button');
+                                                            if (b && b.prestigeConfirmation) {
+                                                                b.actionConfirmee = null;
+                                                                PrestigeConfirmation.rendre(b);
+                                                            }
+                                                        }
                                                     }
                                                 }
 
+                                            },
+                                            {
+                                                /* demande du 13/12 : montant eloigne des reglements habituels du carnet */
+                                                xtype: 'displayfield',
+                                                itemId: 'avisMontant',
+                                                hidden: true,
+                                                fieldLabel: '&nbsp;',
+                                                labelSeparator: '',
+                                                fieldStyle: 'color:#c0392b;font-weight:bold'
                                             },
                                             {
                                                 xtype: 'combobox',

@@ -3087,7 +3087,8 @@ window.PrestigeConfirmation = (function () {
         }
         btn.setText(etat.texte);
     }
-    return {icone: icone, ligne: ligne, bouton: bouton, armer: armer, desarmer: desarmer};
+    /* demande du 13/12 : rendre un bouton arme avant la fin du delai (la saisie qu'il confirmait a change) */
+    return {icone: icone, ligne: ligne, bouton: bouton, armer: armer, desarmer: desarmer, rendre: rendreBouton};
 })();
 
 /*

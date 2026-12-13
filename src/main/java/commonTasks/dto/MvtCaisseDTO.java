@@ -115,6 +115,25 @@ public class MvtCaisseDTO implements Serializable {
         this.amount = amount;
     }
 
+    /*
+     * Demande du 13/12 (ferke) : retrait d'une caution (baisse ou suppression). Le montant reste positif (regle G2 du
+     * 02/11 : le type donne le sens) et le mouvement est enregistre en sortie. N'est retenu que pour le type «
+     * Versement caution » (CaisseServiceImpl.createMvt) ; jamais lu depuis l'ecran de caisse.
+     */
+    private transient boolean retraitCaution;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @javax.json.bind.annotation.JsonbTransient
+    public boolean isRetraitCaution() {
+        return retraitCaution;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @javax.json.bind.annotation.JsonbTransient
+    public void setRetraitCaution(boolean retraitCaution) {
+        this.retraitCaution = retraitCaution;
+    }
+
     public String getDateMvt() {
         return dateMvt;
     }
