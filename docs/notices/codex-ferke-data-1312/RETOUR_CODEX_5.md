@@ -47,3 +47,34 @@ Relecture statique effectuée en lecture seule. Aucun fichier modifié, aucun bu
 | 5. Tests | lacunes | retenu : collision, dosage et deuxième ligne ajoutés | unitaire 6/6, écran 17/17 (2e ligne), non-régression 43/43 | — |
 
 Sur les fichiers de ferke (ferkeinv), le contrôle du dosage n'écarte aucune des 32 propositions approchées ; 7 fiches restent sans principal sur 354.
+
+## Relecture de la correction (5b)
+
+Retour brut de Codex :
+
+**`fb584958c` corrige la collision des CIP et impose la confirmation pour les quatre nouvelles règles. Le contrôle des dosages reste partiel.** `10ML`, `B/20` et `1G/200MG` passent dans les cas usuels. `5%` passe aussi, mais le `%` disparaît avant le contrôle.
+
+### 1. Règles existantes de `trouver` — corrigé, défaut initial de gravité élevée
+
+L’index historique contient de nouveau uniquement les CIP exacts. L’index sans zéros de tête est consulté dans `elargir`, après les règles historiques de CIP, de code grossiste et de nom exact. La comparaison avec `34c4966a9`, avant l’élargissement, confirme que l’ordre des règles historiques et leur sélection des candidats sont préservés. [MiseEnPlaceDocuments.java, l. 149–163](D:/projet/p3/prestige/.claude/worktrees/ferke-data-2ef7cb/src/main/java/rest/service/impl/MiseEnPlaceDocuments.java:149) · [l. 241–266](D:/projet/p3/prestige/.claude/worktrees/ferke-data-2ef7cb/src/main/java/rest/service/impl/MiseEnPlaceDocuments.java:241)
+
+**Test probant.** Pour `R1234567` et `12345671`, opposer le principal actif `1234567` au principal actif `01234567` dont le nom passe en premier au tri. Vérifier l’identifiant retenu, le libellé historique, le candidat unique et la fiabilité `SURE` à noms compatibles et stocks égaux. Retirer ensuite le principal `1234567` et vérifier que le code grossiste, puis le nom exact en l’absence de code grossiste, priment sur l’alias.
+
+### 2. Confirmation et dosages
+
+- **Confirmation — corrigé, défaut initial de gravité élevée.** Les quatre branches de `elargir` renvoient `approchant = true`. L’import enregistre alors `A_CONFIRMER`. **Test probant.** Importer `RV EXEMPLE 500MG CPR B/20` face à `EXEMPLE 500MG GEL B/20`, d’abord avec le même CIP, puis avec une différence de zéro de tête. À stocks égaux, vérifier `A_CONFIRMER` en base et tenter la validation avant et après confirmation. Répéter l’assertion de fiabilité pour « CIP voisin » et « Nom proche ». [MiseEnPlaceDocuments.java, l. 279–300](D:/projet/p3/prestige/.claude/worktrees/ferke-data-2ef7cb/src/main/java/rest/service/impl/MiseEnPlaceDocuments.java:279) · [l. 495–498](D:/projet/p3/prestige/.claude/worktrees/ferke-data-2ef7cb/src/main/java/rest/service/impl/MiseEnPlaceDocuments.java:495)
+- **Dosages — gravité moyenne.** `500MG` face à `500MG/150MG` est bien rejeté pour les recherches par CIP voisin et par nom proche. `10ML` et `B/20` restent soumis à la règle numérique historique. `1G/200MG` est bien lu comme deux dosages. En revanche, `nom()` supprime `%` et les séparateurs décimaux. Ainsi, `EXEMPLE CRÈME 5%` et `EXEMPLE CRÈME 10% 5G` sont jugés compatibles, tout comme `EXEMPLE 0,5MG` et `EXEMPLE 5MG`. **Test probant.** Attendre `false` pour ces deux paires, puis vérifier qu’un CIP voisin ne propose aucun principal. En témoins positifs, attendre `true` pour un même nom avec ou sans `10ML B/20`, pour `1G/200MG` face à `1 G / 200 MG`, et pour `5%` face à `5 %`. [MiseEnPlaceReserve.java, l. 80–118](D:/projet/p3/prestige/.claude/worktrees/ferke-data-2ef7cb/src/main/java/rest/service/impl/MiseEnPlaceReserve.java:80)
+- **Faux rejet sur un conditionnement accolé — gravité moyenne.** `EXEMPLE 1G/200MGX10` et `EXEMPLE 1G/200MG B/10` ont les mêmes nombres, mais la frontière `\b` après `MG` empêche de reconnaître `200MG` dans `200MGX10`. Le premier nom ne fournit que `1G` au contrôle et la paire est rejetée. **Test probant.** Attendre `true` sur cette paire dans `nomsCompatibles`, puis vérifier que le principal est proposé `A_CONFIRMER` avec des CIP voisins. [MiseEnPlaceReserve.java, l. 91–103](D:/projet/p3/prestige/.claude/worktrees/ferke-data-2ef7cb/src/main/java/rest/service/impl/MiseEnPlaceReserve.java:91)
+
+Relecture en lecture seule, avec vérification des motifs en mémoire. Aucun fichier modifié et aucune suite Java ou écran relancée.
+
+Reconfirmation :
+- points 1 et 2 corrigés : confirmé par Codex ;
+- dosages, gravité moyenne : **confirmé** par le test `nouvellesReglesToujoursAConfirmerEtMemeDosage`, qui échouait (« 5% » jugé compatible avec « 10% 5G ») ;
+- correction : les dosages sont lus sur la désignation brute, décimales comprises (0,5MG n'est pas 5MG) ; « 200MGX10 » est accepté ;
+- témoins positifs ajoutés : 1 G / 200 MG, 5 %, 10ML B/20 ;
+- tests :
+  - unitaire 6/6 ;
+  - écran 17/17 ;
+  - non-régression 43/43 ;
+  - sur les fichiers de ferke, aucune proposition perdue.

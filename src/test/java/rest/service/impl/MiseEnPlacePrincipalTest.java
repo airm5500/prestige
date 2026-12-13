@@ -135,6 +135,14 @@ class MiseEnPlacePrincipalTest {
         assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV DOLIPRANE VIT C 500MG/150MG CPR EFFV",
                 "DOLIPRANE VIT C 500MG/150MG CPR EFFV BT/16"));
         assertFalse(MiseEnPlaceReserve.nomsCompatibles("RV CLAMOXYL 500MG PDR SIR", "CLAMOXYL 250 MG PDRE SP"));
+        /* contre-verification Codex (5b) : pourcentages et decimales lus, conditionnement accole accepte */
+        assertFalse(MiseEnPlaceReserve.nomsCompatibles("RV EXEMPLE CREME 5%", "EXEMPLE CREME 10% 5G"));
+        assertFalse(MiseEnPlaceReserve.nomsCompatibles("RV EXEMPLE 0,5MG CPR", "EXEMPLE 5MG CPR"));
+        assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV EXEMPLE 1G/200MGX10", "EXEMPLE 1G/200MG B/10"));
+        assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV EXEMPLE 1 G / 200 MG INJ", "EXEMPLE 1G/200MG INJ"));
+        assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV EXEMPLE 5 % SP", "EXEMPLE 5% SP F/100ML"));
+        assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV EXEMPLE SP", "EXEMPLE SP 10ML B/20"));
+        assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV EXEMPLE 5 GOUTTES", "EXEMPLE 5 MG GOUTTES"));
     }
 
     /**

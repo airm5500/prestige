@@ -88,19 +88,28 @@ public final class MiseEnPlaceReserve {
         if (!(nx.containsAll(ny) || ny.containsAll(nx))) {
             return false;
         }
-        Set<String> dx = dosages(x);
-        Set<String> dy = dosages(y);
+        Set<String> dx = dosages(a);
+        Set<String> dy = dosages(b);
         return dx.isEmpty() || dy.isEmpty() || dx.equals(dy);
     }
 
-    private static final Pattern DOSAGE = Pattern.compile("(\\d+) ?(MG|MCG|G|UI)\\b|(\\d+) ?%");
+    /*
+     * contre-verification Codex (5b) : lu sur la designation brute (le nom comparable perd « % » et la virgule),
+     * decimales comprises (0,5MG n'est pas 5MG), unite suivie d'un X de conditionnement acceptee (200MGX10)
+     */
+    private static final Pattern DOSAGE = Pattern.compile("(\\d+(?:[.,]\\d+)?) ?(MCG|MG|UI|G|%)(?![A-WYZ])");
 
-    /** Dosages d'un nom comparable : « 500MG », « 1G », « 10% » (nombre et unite). */
-    private static Set<String> dosages(String n) {
+    /** Dosages d'une designation : « 500MG », « 1G », « 0.5MG », « 10% » (nombre et unite). */
+    private static Set<String> dosages(String designation) {
         Set<String> out = new HashSet<>();
-        Matcher m = DOSAGE.matcher(n.replace("% ", "%"));
+        if (designation == null) {
+            return out;
+        }
+        String d = Normalizer.normalize(designation, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .toUpperCase(Locale.ROOT);
+        Matcher m = DOSAGE.matcher(d);
         while (m.find()) {
-            out.add(m.group(1) != null ? m.group(1) + m.group(2) : m.group(3) + "%");
+            out.add(m.group(1).replace(',', '.') + m.group(2));
         }
         return out;
     }
