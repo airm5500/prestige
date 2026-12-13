@@ -449,6 +449,30 @@ public class FusionProduitService {
         }
     }
 
+    /** Origine des mouvements de reserve ecrits par une fusion ou son annulation (t_mouvement_reserve.str_ORIGINE). */
+    public static final String ORIGINE_RESERVE = "FUSION";
+
+    private int reserve(String familleId) {
+        return (int) compte(
+                "SELECT COALESCE(SUM(int_NUMBER),0) FROM t_type_stock_famille WHERE lg_FAMILLE_ID = ?1"
+                        + " AND lg_TYPE_STOCK_ID = ?2 AND lg_EMPLACEMENT_ID = ?3",
+                familleId, TYPE_STOCK_RESERVE, EMPLACEMENT_OFFICINE);
+    }
+
+    /** Ajustement de reserve d'origine FUSION, avant / apres ; le rayon (officine, deja a jour) ne change pas. */
+    private void mouvementReserve(String familleId, String userId, int avant, int apres, Timestamp quand,
+            String commentaire) {
+        int rayon = (int) compte("SELECT COALESCE(SUM(int_NUMBER_AVAILABLE),0) FROM t_famille_stock"
+                + " WHERE lg_FAMILLE_ID = ?1 AND lg_EMPLACEMENT_ID = ?2", familleId, EMPLACEMENT_OFFICINE);
+        executer(
+                "INSERT INTO t_mouvement_reserve (lg_MOUVEMENT_ID, lg_FAMILLE_ID, lg_USER_ID, lg_EMPLACEMENT_ID,"
+                        + " str_TYPE, int_QTE, int_STOCK_RAYON_AVANT, int_STOCK_RESERVE_AVANT, int_STOCK_RAYON_APRES,"
+                        + " int_STOCK_RESERVE_APRES, dt_CREATED, str_ORIGINE, str_COMMENTAIRE)"
+                        + " VALUES (?1, ?2, ?3, ?4, 'AJUSTEMENT', ?5, ?6, ?7, ?6, ?8, ?9, ?10, ?11)",
+                UUID.randomUUID().toString(), familleId, userId, EMPLACEMENT_OFFICINE, Math.abs(apres - avant), rayon,
+                avant, apres, quand, ORIGINE_RESERVE, StringUtils.left(commentaire, 255));
+    }
+
     private void ajouterUg(String familleId, String emplacement, int delta) {
         if (delta != 0) {
             executer("UPDATE t_famille_stock SET int_UG = GREATEST(0, COALESCE(int_UG,0) + ?1)"
@@ -548,6 +572,11 @@ public class FusionProduitService {
             if (plan.reserveTransferee > 0) {
                 ajouterReserve(cibleId, sourceId, plan.reserveTransferee, quand);
                 ajouterReserve(sourceId, sourceId, -plan.reserveTransferee, quand);
+                // trace de reserve (point 10) : la reserve a une date se lit dans t_mouvement_reserve
+                mouvementReserve(cibleId, userId, ec.reserve, ec.reserve + plan.reserveTransferee, quand,
+                        "Fusion : réserve reçue de " + src.get("cip"));
+                mouvementReserve(sourceId, userId, es.reserve, es.reserve - plan.reserveTransferee, quand,
+                        "Fusion dans " + cib.get("cip") + " : réserve transférée");
                 ligne(fusionId, "RESERVE", EMPLACEMENT_OFFICINE, null, "Réserve", plan.reserveTransferee, es.reserve,
                         ec.reserve, null, null);
             }
@@ -783,8 +812,13 @@ public class FusionProduitService {
                             (Integer) src.get("prix"), (Integer) src.get("paf"), quand);
                     break;
                 case "RESERVE":
+                    int resCible = reserve(cibleId), resSource = reserve(sourceId);
                     ajouterReserve(cibleId, cibleId, -q, quand);
                     ajouterReserve(sourceId, cibleId, q, quand);
+                    mouvementReserve(cibleId, userId, resCible, resCible - q, quand,
+                            "Annulation de fusion : réserve rendue");
+                    mouvementReserve(sourceId, userId, resSource, resSource + q, quand,
+                            "Annulation de fusion : réserve revenue");
                     break;
                 case "LOT":
                     if (refCible != null) {
