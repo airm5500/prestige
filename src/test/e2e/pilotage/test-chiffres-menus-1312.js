@@ -8,6 +8,12 @@
  *  2. Pilotage, onglet Exploitation, tuile « En stock sans prix » : un ARTICLE sans prix d'achat ni prix de vente
  *     compte une fois. Avant correction, il comptait deux fois (somme des deux compteurs).
  *
+ *  3. Décision de l'utilisateur du 13/12 (« actifs seuls ») : les compteurs du Pilotage ne prennent que les produits
+ *     ACTIFS, comme la valeur du stock : onglet Stock (références en rupture, sous le seuil et « sans seuil paramétré »,
+ *     stock négatif, stock dormant 12 mois), onglet Exploitation (stock négatif, « En stock sans seuil »), et les listes
+ *     ouvertes au clic sur une tuile (même total que la tuile). Jeu : 4 produits désactivés (rupture, négatif, sous le
+ *     seuil, sans seuil et dormant) et 2 actifs (rupture ; sans seuil et dormant).
+ *
  * Jeu d'essai varié (produits ZZAUDIT-CHM-*) : dormant avec une vente annulée et une vente en attente, vendu pour de
  * bon, sans aucun des deux prix, sans prix d'achat seul, avec ses deux prix ; chaque chiffre est lu à l'écran après
  * « Actualiser » et comparé à la base (requête indépendante, même règle), puis au même chiffre sans le jeu d'essai
@@ -19,7 +25,7 @@ const { ok, q, exec } = C;
 
 const EMPL = '1';
 const ID = (k) => 'ZZAUDIT-CHM-' + k;
-const IDS = [1, 2, 3, 4, 5].map((k) => "'" + ID(k) + "'").join(',');
+const IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => "'" + ID(k) + "'").join(',');
 const VENTES = ['ZZAUDIT-CHM-V1', 'ZZAUDIT-CHM-V2', 'ZZAUDIT-CHM-V3'];
 const VIDS = VENTES.map((v) => "'" + v + "'").join(',');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,9 +44,24 @@ const dormantsBase = () => q(`SELECT CONCAT_WS('|', COALESCE(SUM(x.v = 0), 0), C
 const sansPrixBase = () => Number(q(`SELECT COUNT(*) FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID`
   + ` WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.int_NUMBER_AVAILABLE > 0 AND (f.int_PAF IS NULL OR f.int_PAF = 0 OR f.int_PRICE IS NULL OR f.int_PRICE = 0)`));
 
+/* compteurs du Pilotage, regle du 13/12 : produits actifs seulement (actifs = false : sans le filtre, pour le controle) */
+const stockBase = (actifs) => {
+  const f = actifs ? " AND f.str_STATUT = 'enable'" : '';
+  const r = q(`SELECT CONCAT_WS('|', SUM(s.int_NUMBER_AVAILABLE = 0), SUM(s.int_NUMBER_AVAILABLE < 0),`
+    + ` SUM(f.int_SEUIL_MIN > 0 AND s.int_NUMBER_AVAILABLE < f.int_SEUIL_MIN), SUM(f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0),`
+    + ` SUM(s.int_NUMBER_AVAILABLE > 0 AND (f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0)))`
+    + ` FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID WHERE s.lg_EMPLACEMENT_ID = '${EMPL}'${f}`).split('|').map(Number);
+  const d = q(`SELECT CONCAT_WS('|', COUNT(*), COALESCE(SUM(s.int_NUMBER_AVAILABLE * f.int_PAF), 0)) FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID`
+    + ` WHERE s.lg_EMPLACEMENT_ID = '${EMPL}' AND s.int_NUMBER_AVAILABLE > 0${f} AND NOT EXISTS (SELECT 1 FROM t_preenregistrement_detail d`
+    + ` JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE d.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND p.str_STATUT = 'is_Closed'`
+    + ` AND p.b_IS_CANCEL = 0 AND p.dt_UPDATED >= CURDATE() - INTERVAL 12 MONTH)`).split('|').map(Number);
+  return { ruptures: r[0], negatifs: r[1], sousSeuil: r[2], sansSeuil: r[3], sansSeuilEnStock: r[4], dormantLignes: d[0], dormantValeur: d[1] };
+};
+
 (async () => {
   retirer();
   const sansJeu = { dormants: dormantsBase(), sansPrix: sansPrixBase() };
+  const stock0 = stockBase(true);
   const modele = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
     + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 ORDER BY f.lg_FAMILLE_ID LIMIT 1");
   /* k : stock, PAF, prix, derniere entree (jours) */
@@ -49,6 +70,16 @@ const sansPrixBase = () => Number(q(`SELECT COUNT(*) FROM t_famille_stock s JOIN
     exec(`CREATE TEMPORARY TABLE tmp_f SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${modele}';`
       + ` UPDATE tmp_f SET lg_FAMILLE_ID = '${ID(k)}', int_CIP = 'ZZCHM${k}', int_EAN13 = NULL, str_NAME = 'ZZAUDIT CHM ${k}', str_DESCRIPTION = 'ZZAUDIT CHM ${k}',`
       + ` lg_FAMILLE_PARENT_ID = '${ID(k)}', str_STATUT = 'enable', int_PAF = ${paf}, int_PRICE = ${prix}, dt_DATE_LAST_ENTREE = NOW() - INTERVAL ${jours} DAY;`
+      + ` INSERT INTO t_famille SELECT * FROM tmp_f; DROP TEMPORARY TABLE tmp_f;`
+      + ` CREATE TEMPORARY TABLE tmp_s SELECT * FROM t_famille_stock WHERE lg_FAMILLE_ID = '${modele}' AND lg_EMPLACEMENT_ID = '${EMPL}' LIMIT 1;`
+      + ` UPDATE tmp_s SET lg_FAMILLE_STOCK_ID = '${ID(k)}-S', lg_FAMILLE_ID = '${ID(k)}', int_NUMBER = ${stock}, int_NUMBER_AVAILABLE = ${stock}, str_STATUT = 'enable';`
+      + ` INSERT INTO t_famille_stock SELECT * FROM tmp_s; DROP TEMPORARY TABLE tmp_s;`);
+  }
+  /* produits du point 3 : k, statut, stock, seuil (prix d'achat 40, de vente 60, entree il y a 400 jours, aucune vente) */
+  for (const [k, statut, stock, seuil] of [[6, 'disable', 0, 2], [7, 'disable', -2, 2], [8, 'disable', 1, 5], [9, 'disable', 3, 0], [10, 'enable', 0, 2], [11, 'enable', 2, 0]]) {
+    exec(`CREATE TEMPORARY TABLE tmp_f SELECT * FROM t_famille WHERE lg_FAMILLE_ID = '${modele}';`
+      + ` UPDATE tmp_f SET lg_FAMILLE_ID = '${ID(k)}', int_CIP = 'ZZCHM${k}', int_EAN13 = NULL, str_NAME = 'ZZAUDIT CHM ${k}', str_DESCRIPTION = 'ZZAUDIT CHM ${k}',`
+      + ` lg_FAMILLE_PARENT_ID = '${ID(k)}', str_STATUT = '${statut}', int_PAF = 40, int_PRICE = 60, int_SEUIL_MIN = ${seuil}, dt_DATE_LAST_ENTREE = NOW() - INTERVAL 400 DAY;`
       + ` INSERT INTO t_famille SELECT * FROM tmp_f; DROP TEMPORARY TABLE tmp_f;`
       + ` CREATE TEMPORARY TABLE tmp_s SELECT * FROM t_famille_stock WHERE lg_FAMILLE_ID = '${modele}' AND lg_EMPLACEMENT_ID = '${EMPL}' LIMIT 1;`
       + ` UPDATE tmp_s SET lg_FAMILLE_STOCK_ID = '${ID(k)}-S', lg_FAMILLE_ID = '${ID(k)}', int_NUMBER = ${stock}, int_NUMBER_AVAILABLE = ${stock}, str_STATUT = 'enable';`
@@ -68,8 +99,15 @@ const sansPrixBase = () => Number(q(`SELECT COUNT(*) FROM t_famille_stock s JOIN
   const avecJeu = { dormants: dormantsBase(), sansPrix: sansPrixBase() };
   const [d0, v0, s0] = sansJeu.dormants.split('|').map(Number);
   const [d1, v1, s1] = avecJeu.dormants.split('|').map(Number);
-  ok('Jeu d\'essai : la base compte exactement Z1 dormant (5 × 100), Z2 vendu, et 2 articles sans prix (Z3 sans aucun, Z4 sans PAF)',
-    d1 === d0 + 1 && v1 === v0 + 500 && s1 === s0 + 1 && avecJeu.sansPrix === sansJeu.sansPrix + 2, JSON.stringify({ sansJeu, avecJeu }));
+  ok('Jeu d\'essai : la base compte exactement Z1 et Z11 dormants (5 × 100 + 2 × 40 ; les désactivés n\'y sont pas), Z2 vendu, et 2 articles sans prix (Z3 sans aucun, Z4 sans PAF)',
+    d1 === d0 + 2 && v1 === v0 + 580 && s1 === s0 + 1 && avecJeu.sansPrix === sansJeu.sansPrix + 2, JSON.stringify({ sansJeu, avecJeu }));
+
+  const stockA = stockBase(true), stockT = stockBase(false);
+  /* Z1..Z5 sont actifs (seuil du produit modele) : l'ecart actifs / tous vient des seuls produits desactives 6 a 9 */
+  ok('Jeu d\'essai (point 3) : sans le filtre, les 4 produits désactivés feraient +1 rupture, +1 négatif, +1 sous le seuil, +1 sans seuil, +1 dormant (120 FCFA)',
+    stockT.ruptures - stockA.ruptures >= 1 && stockT.negatifs - stockA.negatifs >= 1 && stockT.sousSeuil - stockA.sousSeuil >= 1
+    && stockT.sansSeuilEnStock - stockA.sansSeuilEnStock >= 1 && stockT.dormantLignes - stockA.dormantLignes >= 1 && stockA.ruptures >= stock0.ruptures + 1,
+    JSON.stringify({ stock0, stockA, stockT }));
 
   let s = null;
   try {
@@ -110,6 +148,46 @@ const sansPrixBase = () => Number(q(`SELECT COUNT(*) FROM t_famille_stock s JOIN
     const valeurApi = rep && rep.tuiles ? (rep.tuiles.find((t) => t.cle === 'sansPrix') || {}).valeur : undefined;
     ok('2. Pilotage, « En stock sans prix » : écran = réponse = base, un article sans aucun prix compte une fois', valeurTuile === avecJeu.sansPrix && Number(valeurApi) === avecJeu.sansPrix,
       'écran ' + valeurTuile + ' (' + tuile + '), réponse ' + valeurApi + ', base ' + avecJeu.sansPrix);
+    const valeurQualite = (cle) => rep && rep.tuiles ? Number((rep.tuiles.find((t) => t.cle === cle) || {}).valeur) : NaN;
+    const ecranQualite = await p.evaluate(() => { const o = {}; document.querySelectorAll('.pilotage-onglet-qualite .pilotage-tuile[data-cle]').forEach((e) => { o[e.getAttribute('data-cle')] = e.innerText.replace(/\s+/g, ' '); }); return o; });
+    /* premier nombre affiche apres le libelle, milliers separes par un point ou une espace fine (« 4.809 45,1 % » : 4809) */
+    const chiffre = (t, libelle) => Number(((t || '').replace(libelle, '').match(/-?\d{1,3}(?:[.  ]\d{3})*(?!\d)/) || [''])[0].replace(/[^\d-]/g, ''));
+    ok('3. Exploitation : « Stock négatif » et « En stock sans seuil » ne comptent que les produits actifs (écran = réponse = base)',
+      valeurQualite('negatifs') === stockA.negatifs && valeurQualite('sansSeuil') === stockA.sansSeuilEnStock
+      && chiffre(ecranQualite.negatifs, /Stock négatif/i) === stockA.negatifs && chiffre(ecranQualite.sansSeuil, /En stock sans seuil/i) === stockA.sansSeuilEnStock,
+      'réponse ' + valeurQualite('negatifs') + ' / ' + valeurQualite('sansSeuil') + ' ; écran ' + JSON.stringify(ecranQualite) + ' ; base ' + JSON.stringify(stockA));
+
+    /* ---- 3. pilotage, onglet Stock : tuiles et listes ---- */
+    const ongletStock = await p.evaluate(() => { const o = Ext.ComponentQuery.query('pilotage')[0].down('panel[cls~=pilotage-onglet-stock]'); return o && o.tab ? o.tab.getId() : null; });
+    const attendreStock = p.waitForResponse((r) => /pilotage\/onglet\/stock/.test(r.url()), { timeout: 120000 });
+    await p.click('#' + ongletStock);
+    const repStock = await (await attendreStock).json().catch(() => null);
+    await pause(2000);
+    const tuilesStock = await p.evaluate(() => { const o = {}; document.querySelectorAll('.pilotage-onglet-stock .pilotage-tuile[data-cle]').forEach((e) => { o[e.getAttribute('data-cle')] = e.innerText.replace(/\s+/g, ' '); }); return o; });
+    const t = (cle) => (repStock && repStock.tuiles ? repStock.tuiles.find((x) => x.cle === cle) : null) || {};
+    const sansSeuilSous = Number(((t('sousSeuil').sousTitre || '').match(/(\d[\d  .]*) article/) || ['', 'NaN'])[1].replace(/[^\d]/g, ''));
+    const dormantRefs = Number(((t('dormant').sousTitre || '').match(/(\d[\d  .]*) référence/) || ['', 'NaN'])[1].replace(/[^\d]/g, ''));
+    ok('3. Stock : ruptures, sous le seuil (et « sans seuil »), négatifs, dormant 12 mois : réponse = base, produits actifs seulement',
+      Number(t('ruptures').valeur) === stockA.ruptures && Number(t('sousSeuil').valeur) === stockA.sousSeuil && sansSeuilSous === stockA.sansSeuil
+      && Number(t('negatifs').valeur) === stockA.negatifs && dormantRefs === stockA.dormantLignes && Math.abs(Number(t('dormant').valeur) - stockA.dormantValeur) <= 1,
+      JSON.stringify({ ruptures: t('ruptures').valeur, sousSeuil: t('sousSeuil').valeur, sansSeuil: sansSeuilSous, negatifs: t('negatifs').valeur, dormant: [dormantRefs, t('dormant').valeur] }) + ' / base ' + JSON.stringify(stockA));
+    ok('3. Stock : les tuiles affichées portent les mêmes nombres que la réponse',
+      chiffre(tuilesStock.ruptures, /Références en rupture/i) === stockA.ruptures && chiffre(tuilesStock.negatifs, /Stock négatif \(anomalie\)/i) === stockA.negatifs
+      && chiffre(tuilesStock.sousSeuil, /Sous le seuil de réappro/i) === stockA.sousSeuil, JSON.stringify(tuilesStock));
+    /* clic sur la tuile des ruptures : liste dans la page, total = tuile ; autres listes : meme lecture que l'ecran */
+    await p.click('.pilotage-onglet-stock .pilotage-tuile[data-cle="ruptures"]');
+    await p.waitForFunction(() => { const g = Ext.ComponentQuery.query('pilotage #listeStock')[0]; return g && g.isVisible() && /produit\(s\)/.test(g.title); }, null, { timeout: 60000 });
+    const liste = await p.evaluate(() => { const g = Ext.ComponentQuery.query('pilotage #listeStock')[0]; return { titre: g.title, ids: g.getStore().getRange().map((r) => r.get('id')) }; });
+    const api = (u) => p.evaluate(async (x) => (await fetch(x)).json(), u);
+    const listes = {};
+    for (const ty of ['ruptures', 'negatifs', 'sousSeuil', 'dormant']) { listes[ty] = await api('../api/v1/pilotage/stock/produits?type=' + ty + '&mois=12'); }
+    const nbTitre = Number(((liste.titre || '').match(/— ([\d.  ]+) produit/) || ['', 'NaN'])[1].replace(/[^\d]/g, ''));
+    const desactivesListes = ['ruptures', 'negatifs', 'sousSeuil', 'dormant'].map((ty) => (listes[ty].produits || []).filter((x) => x.statut !== 'enable').length);
+    ok('3. Listes des tuiles : même total que la tuile (actifs seuls), aucun produit désactivé ; la liste des ruptures affichée a ce total',
+      listes.ruptures.total === stockA.ruptures && listes.negatifs.total === stockA.negatifs && listes.sousSeuil.total === stockA.sousSeuil
+      && listes.dormant.total === stockA.dormantLignes && Math.abs(listes.dormant.valeurAchat - stockA.dormantValeur) <= 1 && nbTitre === stockA.ruptures
+      && desactivesListes.every((n) => n === 0) && !liste.ids.includes(ID(6)) && (stockA.ruptures > 200 || liste.ids.includes(ID(10))),
+      JSON.stringify({ titre: liste.titre, totaux: ['ruptures', 'negatifs', 'sousSeuil', 'dormant'].map((ty) => listes[ty].total), desactivesListes, base: stockA }));
     ok('Aucune erreur JavaScript', s.erreurs.length === 0, s.erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
