@@ -65,6 +65,15 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                         if (!modifiableLigne(e.record)) {
                             return false;
                         }
+                        /*
+                         * demande du 13/12 : la liste ne s'affichait plus en tapant a la 2e recherche (autre ligne, ou
+                         * apres Echap) : le store est vide ici, mais la liste croyait deja avoir la reponse de la meme
+                         * frappe ; la recherche est oubliee a chaque ouverture et n'est plus mise en cache
+                         */
+                        var combo = e.column.getEditor(e.record);
+                        if (combo) {
+                            combo.lastQuery = null;
+                        }
                         /* la valeur affichee par la liste : le principal actuel */
                         me.principaux.loadData(e.record.get('principalId') ? [{id: e.record.get('principalId'),
                                 cip: e.record.get('principalCip'), designation: e.record.get('principalDesignation'),
@@ -108,6 +117,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                 },
                 editor: {
                     xtype: 'combo', store: me.principaux, queryMode: 'remote', queryParam: 'query', minChars: 2,
+                    queryCaching: false,
                     hideTrigger: true, displayField: 'designation', valueField: 'id', forceSelection: true,
                     matchFieldWidth: false, emptyText: 'Nom ou CIP du produit principal',
                     /* le produit choisi dans la liste est enregistre tout de suite, sans quitter la cellule */

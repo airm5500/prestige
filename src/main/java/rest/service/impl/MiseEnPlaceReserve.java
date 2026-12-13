@@ -64,6 +64,28 @@ public final class MiseEnPlaceReserve {
         return out;
     }
 
+    /** CIP sans zero de tete (09001165 -> 9001165) ; inchange s'il ne reste rien. */
+    public static String sansZeros(String cipBrut) {
+        String c = cip(cipBrut);
+        String s = c.replaceFirst("^0+", "");
+        return s.isEmpty() ? c : s;
+    }
+
+    /**
+     * Demande du 13/12 : deux designations compatibles pour une correspondance approchee (CIP voisin, nom proche) :
+     * meme premier mot et nombres compatibles (dosage, conditionnement). RV DOLIPRANE 300MG n'est pas DOLIPRANE 500MG.
+     */
+    public static boolean nomsCompatibles(String a, String b) {
+        String x = nom(a);
+        String y = nom(b);
+        if (x.isEmpty() || y.isEmpty() || !x.split(" ")[0].equals(y.split(" ")[0])) {
+            return false;
+        }
+        Set<String> nx = nombres(x);
+        Set<String> ny = nombres(y);
+        return nx.containsAll(ny) || ny.containsAll(nx);
+    }
+
     /** Designation comparable : sans accents, sans « RV » de tete ni mots « RESERVE », ponctuation en espaces. */
     public static String nom(String designation) {
         if (designation == null) {

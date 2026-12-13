@@ -142,6 +142,9 @@ public class MiseEnPlaceDocuments {
         final Map<String, List<Produit>> principauxParCip = new HashMap<>();
         final Map<String, List<Produit>> principauxParCode = new HashMap<>();
         final Map<String, List<Produit>> principauxParNom = new HashMap<>();
+        /* demande du 13/12 : CIP numerique sans son dernier chiffre (CIP voisin), et premier mot du nom (nom proche) */
+        final Map<String, List<Produit>> principauxParRacine = new HashMap<>();
+        final Map<String, List<Produit>> principauxParPremierMot = new HashMap<>();
 
         void ajouter(Produit p) {
             parId.put(p.id, p);
@@ -152,8 +155,21 @@ public class MiseEnPlaceDocuments {
                 String n = MiseEnPlaceReserve.nom(p.nom);
                 if (!n.isEmpty()) {
                     principauxParNom.computeIfAbsent(n, k -> new ArrayList<>()).add(p);
+                    principauxParPremierMot.computeIfAbsent(n.split(" ")[0], k -> new ArrayList<>()).add(p);
+                }
+                String z = MiseEnPlaceReserve.sansZeros(p.cip);
+                if (!z.equals(p.cip)) {
+                    principauxParCip.computeIfAbsent(z, k -> new ArrayList<>()).add(p);
+                }
+                if (racine(z) != null) {
+                    principauxParRacine.computeIfAbsent(racine(z), k -> new ArrayList<>()).add(p);
                 }
             }
+        }
+
+        /** CIP numerique d'au moins 7 chiffres sans son dernier chiffre ; null sinon (pas de CIP voisin). */
+        static String racine(String cip) {
+            return cip != null && cip.length() >= 7 && cip.matches("\\d+") ? cip.substring(0, cip.length() - 1) : null;
         }
 
         void code(String familleId, String code) {
@@ -194,11 +210,18 @@ public class MiseEnPlaceDocuments {
         final Produit principal;
         final String correspondance;
         final int candidats;
+        /* demande du 13/12 : CIP voisin ou nom proche, la ligne est toujours a confirmer */
+        final boolean approchant;
 
         Trouve(Produit principal, String correspondance, int candidats) {
+            this(principal, correspondance, candidats, false);
+        }
+
+        Trouve(Produit principal, String correspondance, int candidats, boolean approchant) {
             this.principal = principal;
             this.correspondance = correspondance;
             this.candidats = candidats;
+            this.approchant = approchant;
         }
     }
 
@@ -240,7 +263,71 @@ public class MiseEnPlaceDocuments {
             List<Produit> p = preferes(c);
             return new Trouve(p.get(0), "Même nom", p.size());
         }
+        return elargir(ix, fiche);
+    }
+
+    /**
+     * Demande du 13/12 (ferke, 42 fiches RV sur 379 sans principal) : apres les regles precedentes, inchangees,
+     * <ol>
+     * <li>meme CIP que la fiche, ou CIP sans zero de tete (correspondances exactes) ;</li>
+     * <li>CIP voisin : CIP numerique dont seul le dernier chiffre differe, noms compatibles ;</li>
+     * <li>nom proche : meme premier mot, memes nombres, ressemblance d'au moins 70 %.</li>
+     * </ol>
+     * Les deux derniers sont « approchants » : la ligne est a confirmer.
+     */
+    static Trouve elargir(Index ix, Produit fiche) {
+        String base = fiche.cip.replaceFirst("^RV?", "");
+        String[][] exacts = { { fiche.cip, "Même CIP que la fiche" },
+                { MiseEnPlaceReserve.sansZeros(base), "CIP sans le zéro de tête" } };
+        for (String[] e : exacts) {
+            List<Produit> c = ix.principauxParCip.get(e[0]);
+            if (c != null && !c.isEmpty()) {
+                List<Produit> p = preferes(c);
+                return new Trouve(p.get(0), e[1], p.size());
+            }
+        }
+        String z = MiseEnPlaceReserve.sansZeros(base);
+        Produit voisin = meilleur(fiche, Index.racine(z) == null ? null : ix.principauxParRacine.get(Index.racine(z)),
+                0d);
+        if (voisin != null) {
+            return new Trouve(voisin, "CIP voisin (dernier chiffre différent)", 1, true);
+        }
+        String n = MiseEnPlaceReserve.nom(fiche.nom);
+        Produit proche = n.isEmpty() ? null : meilleur(fiche, ix.principauxParPremierMot.get(n.split(" ")[0]), 0.7d);
+        if (proche != null) {
+            return new Trouve(proche, "Nom proche", 1, true);
+        }
         return new Trouve(null, "Aucun produit principal trouvé", 0);
+    }
+
+    /**
+     * Candidat aux noms compatibles le plus ressemblant (au moins le seuil), actif d'abord ; null s'il n'y en a pas.
+     */
+    private static Produit meilleur(Produit fiche, List<Produit> candidats, double seuil) {
+        if (candidats == null) {
+            return null;
+        }
+        Produit best = null;
+        double score = -1d;
+        for (Produit c : preferes(candidats)) {
+            if (c.id.equals(fiche.id) || !MiseEnPlaceReserve.nomsCompatibles(fiche.nom, c.nom)) {
+                continue;
+            }
+            double s = MiseEnPlaceReserve.ressemblance(fiche.nom, c.nom);
+            if (s >= seuil && s > score) {
+                best = c;
+                score = s;
+            }
+        }
+        if (best != null && !best.actif) {
+            for (Produit c : candidats) {
+                if (c.actif && MiseEnPlaceReserve.nomsCompatibles(fiche.nom, c.nom)
+                        && MiseEnPlaceReserve.ressemblance(fiche.nom, c.nom) >= seuil) {
+                    return c;
+                }
+            }
+        }
+        return best;
     }
 
     /** [rayon, reserve] du produit dans le magasin (0 si absent). */
@@ -404,6 +491,10 @@ public class MiseEnPlaceDocuments {
                 }
             } else {
                 fiabilite = MiseEnPlaceReserve.fiabilite(fiche.nom, p.nom);
+                if (t.approchant) {
+                    fiabilite = MiseEnPlaceReserve.A_CONFIRMER;
+                    etat.add("Correspondance approchée (" + t.correspondance + ") : vérifiez le principal.");
+                }
                 if (t.candidats > 1) {
                     fiabilite = MiseEnPlaceReserve.A_CONFIRMER;
                     etat.add(t.candidats + " produits correspondent : vérifiez le principal.");
