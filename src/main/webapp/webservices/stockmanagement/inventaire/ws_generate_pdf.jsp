@@ -156,6 +156,16 @@
     }
     String horodatage = new java.text.SimpleDateFormat("ddMMyyyy_HHmmss").format(new java.util.Date());
     String segment = str_NAME_FILE.equalsIgnoreCase("ecart") ? "ecart" : "liste_comptage";
+    /* retour du 12/12 (point 1e) : la liste des ecarts dit son perimetre dans son nom, « Total » pour tous les
+       emplacements, sinon le nom de l'emplacement choisi (regle commune avec l'edition REST, EcartsInventaire) */
+    if (str_NAME_FILE.equalsIgnoreCase("ecart")) {
+        String libelleZone = "";
+        if (!"".equals(P_ZONE_ID) && !"%%".equals(P_ZONE_ID)) {
+            dal.TZoneGeographique zoneFichier = OdataManager.getEm().find(dal.TZoneGeographique.class, P_ZONE_ID);
+            libelleZone = zoneFichier == null || zoneFichier.getStrLIBELLEE() == null ? "" : zoneFichier.getStrLIBELLEE();
+        }
+        segment = segment + "_" + rest.service.impl.EcartsInventaire.perimetreFichier(libelleZone);
+    }
     report_generate_file = libelleFichier + "_" + segment + "_" + horodatage + ".pdf";
     OreportManager.setPath_report_src(Ojdom.scr_report_file + scr_report_file + ".jrxml");
     OreportManager.setPath_report_pdf(Ojdom.scr_report_pdf + "fiche_inventaire_" + report_generate_file);

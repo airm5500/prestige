@@ -22,6 +22,10 @@
  *  - saisie des comptes inchangee : Entree enregistre (base) et passe a la ligne suivante, fleche haut remonte ; un clic
  *    dans le champ emplacement pendant une saisie garde le curseur et n'enregistre rien ;
  *  - bilans : rien n'est modifie par les raccourcis, listes et impressions ; la saisie ne change que ses 2 lignes.
+ *
+ * Retour du 12/12 (point 1a) : F3 n'ouvre plus la liste ; il place le curseur dans le champ emplacement avec tout son
+ * texte selectionne, pour saisir directement. La liste s'ouvre par la frappe ou par la fleche bas (attentes mises a
+ * jour en consequence ; le reste du test est inchange).
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -119,12 +123,19 @@ const cipsBase = (zone) => q(`SELECT f.int_CIP FROM t_inventaire_famille i JOIN 
     await p.setViewportSize({ width: 1366, height: 768 }); await p.waitForTimeout(500);
     await p.evaluate(() => { const g = Ext.getCmp('gridpanelInventaireID'); g.getView().focus(); });
     await p.keyboard.press('F3');
+    await p.waitForTimeout(600);
+    const e0 = await etat();
+    const sel0 = await p.evaluate(() => { const d = Ext.getCmp('lg_ZONE_GEO_ID').inputEl.dom; return [d.selectionStart, d.selectionEnd, d.value.length]; });
+    ok('F3 (curseur dans la grille) : curseur dans le champ emplacement, tout son texte sélectionné, liste fermée (retour du 12/12)', e0.focus && !e0.ouverte && sel0[0] === 0 && sel0[1] === sel0[2],
+      JSON.stringify({ ouverte: e0.ouverte, focus: e0.focus, sel: sel0 }));
+    /* la fleche bas ouvre la liste complete */
+    await p.keyboard.press('ArrowDown');
     await p.waitForFunction(() => { const c = Ext.getCmp('lg_ZONE_GEO_ID'); return c.isExpanded && !c.getStore().isLoading(); }, null, { timeout: 8000 }).catch(() => {});
     await p.waitForTimeout(500);
     const e1 = await etat();
     const zonesListe = e1.liste.filter((z) => z && z !== '%%' && z !== '0').sort();
-    ok('F3 (curseur dans la grille) : liste des emplacements ouverte, curseur dans le champ emplacement', e1.ouverte && e1.focus, JSON.stringify({ ouverte: e1.ouverte, focus: e1.focus }));
-    ok('F3 : liste = emplacements de l\'inventaire en base (plus « Tous »)', zonesListe.join(',') === liste.join(','), JSON.stringify({ ecran: zonesListe, base: liste }));
+    ok('F3 puis flèche bas : liste des emplacements ouverte, curseur dans le champ emplacement', e1.ouverte && e1.focus, JSON.stringify({ ouverte: e1.ouverte, focus: e1.focus }));
+    ok('Flèche bas : liste = emplacements de l\'inventaire en base (plus « Tous »)', zonesListe.join(',') === liste.join(','), JSON.stringify({ ecran: zonesListe, base: liste }));
     const recherche = await p.evaluate(() => document.activeElement === Ext.getCmp('rechecher').inputEl.dom);
     ok('F3 ne place plus le curseur dans la recherche', !recherche);
 
@@ -144,10 +155,12 @@ const cipsBase = (zone) => q(`SELECT f.int_CIP FROM t_inventaire_famille i JOIN 
     ok("Comme avant : après le choix d'un emplacement, la saisie du stock compté de la 1re ligne s'ouvre", saisie.ouverte && saisie.ligne === 0, JSON.stringify(saisie));
 
     /* ----- souris : cinq cas, chacun apres une saisie de ligne ouverte par le choix precedent ----- */
-    /* 1. liste ouverte par F3, clic sur le premier emplacement */
+    /* 1. liste ouverte par F3 puis fleche bas, clic sur le premier emplacement */
     await fermerListe();
     await p.evaluate(() => Ext.getCmp('gridpanelInventaireID').getView().focus());
     await p.keyboard.press('F3');
+    await p.waitForTimeout(300);
+    await p.keyboard.press('ArrowDown');
     await p.waitForFunction(() => { const c = Ext.getCmp('lg_ZONE_GEO_ID'); return c.isExpanded && !c.getStore().isLoading(); }, null, { timeout: 8000 }).catch(() => {});
     await p.waitForTimeout(400);
     /* 2. frappe des 3 premieres lettres : la ligne proposee est deja surlignee */
@@ -178,7 +191,7 @@ const cipsBase = (zone) => q(`SELECT f.int_CIP FROM t_inventaire_famille i JOIN 
         await p.waitForTimeout(900);
         await p.keyboard.type(ZONES[zi][1].slice(2, 3));
       }
-      const nom = ['liste ouverte par F3', 'liste filtrée par la frappe (« ' + ZONES[1][1].slice(0, 3) + ' », ligne déjà surlignée)', 'liste rouverte, autre emplacement',
+      const nom = ['liste ouverte par F3 puis flèche bas', 'liste filtrée par la frappe (« ' + ZONES[1][1].slice(0, 3) + ' », ligne déjà surlignée)', 'liste rouverte, autre emplacement',
         'clic aussitôt après la 3e lettre', 'clic aussitôt après la 3e lettre, bouton tenu 600 ms'][k];
       const pre = await p.evaluate(() => { const pk = Ext.getCmp('lg_ZONE_GEO_ID').getPicker(); const s = pk.getSelectionModel().getSelection(); return s.length ? s[0].get('lg_ZONE_GEO_ID') : null; });
       n0 = lectures.length;
@@ -242,7 +255,7 @@ const cipsBase = (zone) => q(`SELECT f.int_CIP FROM t_inventaire_famille i JOIN 
     await p.keyboard.press('F3');
     await p.waitForTimeout(800);
     const f3r = await etat();
-    ok('F3 depuis la recherche : liste des emplacements ouverte, curseur dans le champ', f3r.ouverte && f3r.focus, JSON.stringify({ ouverte: f3r.ouverte, focus: f3r.focus }));
+    ok('F3 depuis la recherche : curseur dans le champ emplacement, liste fermée (retour du 12/12)', !f3r.ouverte && f3r.focus, JSON.stringify({ ouverte: f3r.ouverte, focus: f3r.focus }));
     await fermerListe();
     ok('Bilan avant la saisie : aucune ligne d\'inventaire ni aucun stock modifiés par les raccourcis, les listes et les impressions', traces() === avant);
 

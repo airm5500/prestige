@@ -359,6 +359,26 @@ public class EtatControlBonServiceImpl implements EtatControlBonService {
         return new JSONObject().put("success", true).put("total", data.length()).put("data", data);
     }
 
+    @Override
+    public JSONObject enteteDuBon(String bonId) {
+        if (StringUtils.isBlank(bonId)) {
+            return null;
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> r = em.createNativeQuery("SELECT b.str_REF_LIVRAISON,"
+                + " DATE_FORMAT(b.dt_DATE_LIVRAISON, '%d/%m/%Y'), g.str_LIBELLE FROM t_bon_livraison b"
+                + " LEFT JOIN t_order o ON o.lg_ORDER_ID = b.lg_ORDER_ID"
+                + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID"
+                + " WHERE b.lg_BON_LIVRAISON_ID = ?1").setParameter(1, bonId.trim()).getResultList();
+        if (r.isEmpty()) {
+            return null;
+        }
+        Object[] l = r.get(0);
+        return new JSONObject().put("reference", l[0] == null ? "" : String.valueOf(l[0]))
+                .put("date", l[1] == null ? "" : String.valueOf(l[1]))
+                .put("grossiste", l[2] == null ? "" : String.valueOf(l[2]));
+    }
+
     static final String LIGNES_DU_BON_SQL = "SELECT d.lg_BON_LIVRAISON_DETAIL, f.int_CIP, f.str_NAME,"
             + " f.str_DESCRIPTION, f.int_EAN13, d.int_QTE_CMDE, d.int_QTE_RECUE, d.int_QTE_UG, d.int_QTE_RETURN,"
             + " d.int_QTE_MANQUANT, d.int_PAF, d.int_PA_REEL, d.int_PRIX_VENTE, d.int_PRIX_REFERENCE,"

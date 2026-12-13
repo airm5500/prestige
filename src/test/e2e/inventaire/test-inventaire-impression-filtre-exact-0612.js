@@ -66,7 +66,7 @@ const attendus = (col, val) => lignes(`SELECT f.int_CIP FROM t_inventaire_famill
     q(`INSERT INTO t_inventaire (lg_INVENTAIRE_ID, str_NAME, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID, lg_EMPLACEMENT_ID)
       SELECT '${ID}', 'E2E impression filtre exact', 'E2E impression filtre exact', 'emplacement', 'enable', NOW(), NOW(), lg_USER_ID, '1' FROM t_user WHERE str_LOGIN = '${ENV_E2E.LOGIN}';`
       + PRODUITS.map((x, i) => `INSERT INTO t_inventaire_famille (lg_INVENTAIRE_ID, lg_FAMILLE_ID, int_NUMBER, int_NUMBER_INIT, str_STATUT, dt_CREATED, dt_UPDATED, bool_INVENTAIRE, str_UPDATED_ID, lg_FAMILLE_STOCK_ID)
-      VALUES ('${ID}', '${x[0]}', ${Math.max(0, Number(x[2]) + ECARTS[i])}, ${x[2]}, 'enable', NOW(), NOW(), 1, '', '${x[3]}');`).join(''));
+      VALUES ('${ID}', '${x[0]}', ${Number(x[2]) + ECARTS[i] >= 0 ? Number(x[2]) + ECARTS[i] : Number(x[2]) + Math.abs(ECARTS[i])}, ${x[2]}, 'enable', NOW(), NOW(), 1, '', '${x[3]}');`).join(''));
     const avant = traces();
     b = await ENV_E2E.lancer(chromium);
     const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });

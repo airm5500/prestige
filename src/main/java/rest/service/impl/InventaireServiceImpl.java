@@ -707,8 +707,12 @@ public class InventaireServiceImpl implements InventaireService {
         }
         // Entree "Tous" en tete : c'est elle qui remet le filtre a zero. Les anciennes pages la
         // placaient en fin de liste ; en tete elle est immediatement accessible.
+        // Retour du 12/12 (point 1a) : pendant une recherche, la liste ne montre que les resultats de la recherche,
+        // comme avant ; « Tous » n'apparait qu'a l'ouverture de la liste sans texte.
         JSONArray avecTous = new JSONArray();
-        avecTous.put(entreeCritere(axe, "", "Tous", ""));
+        if (StringUtils.isBlank(recherche)) {
+            avecTous.put(entreeCritere(axe, "", "Tous", ""));
+        }
         for (int i = 0; i < results.length(); i++) {
             avecTous.put(results.get(i));
         }

@@ -129,4 +129,10 @@ public interface EtatControlBonService {
 
     /** Lignes d'un bon, a la demande : {success, total, data:[ligne avec son produit]}. */
     JSONObject lignesDuBon(String bonId);
+
+    /**
+     * Retour du 12/12 (point 3) : en-tete d'un bon pour l'edition de controle : reference, grossiste, date de livraison
+     * (jj/mm/aaaa) ; null si le bon n'existe pas.
+     */
+    JSONObject enteteDuBon(String bonId);
 }

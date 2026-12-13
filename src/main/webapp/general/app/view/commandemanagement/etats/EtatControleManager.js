@@ -375,6 +375,23 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                         }]
                 },
                 {
+                    /* retour du 12/12 (point 3) : edition de controle de ce seul BL (lignes de la fenetre Detail) */
+                    xtype: 'actioncolumn',
+                    header: 'CONTR.',
+                    itemId: 'editionControleBon',
+                    width: 55,
+                    align: 'center',
+                    sortable: false,
+                    menuDisabled: true,
+                    items: [{
+                            icon: 'resources/images/icons/fam/pdf.png',
+                            tooltip: 'Édition de contrôle de ce bon de livraison (PDF)',
+                            handler: function (grid, rowIndex) {
+                                MeControleAchats.editionControle([grid.getStore().getAt(rowIndex).get('lgBONLIVRAISONID')]);
+                            }
+                        }]
+                },
+                {
                     xtype: 'actioncolumn',
                     header: 'INVENT.',
                     width: 55,
@@ -707,6 +724,15 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
                     iconCls: 'printable',
                     scope: this,
                     handler: this.onPrintClick
+                }, '-',
+                {
+                    /* retour du 12/12 (point 3) : edition de controle des BL coches, groupes par BL */
+                    text: 'Contrôle des BL',
+                    itemId: 'btnEditionControle',
+                    tooltip: 'Édition de contrôle des bons cochés : une partie par bon de livraison',
+                    icon: 'resources/images/icons/fam/pdf.png',
+                    scope: this,
+                    handler: this.onEditionControleSelection
                 }, '-',
                 {
                     text: 'Excel',
@@ -1081,6 +1107,21 @@ Ext.define('testextjs.view.commandemanagement.etats.EtatControleManager', {
      * Inventaire des produits de TOUS les bons coches, depuis le bouton du haut. Reutilise la case a cocher
      * qui existe deja sur chaque ligne.
      */
+    /* point 3 : edition de controle (PDF servi par l'API REST) d'un ou plusieurs bons, dans l'ordre donne */
+    editionControle: function (ids) {
+        window.open('../api/v1/etat-control-bon/controle/pdf?ids=' + Ext.Array.map(ids, encodeURIComponent).join(','), '_blank');
+    },
+
+    onEditionControleSelection: function () {
+        if (selectedBLs.length === 0) {
+            MeControleAchats.afficherBandeInventaire('Cochez d\'abord un ou plusieurs bons de livraison pour l\'édition de contrôle.', 'info');
+            return;
+        }
+        MeControleAchats.editionControle(Ext.Array.map(selectedBLs, function (r) {
+            return r.get('lgBONLIVRAISONID');
+        }));
+    },
+
     onInventaireDeLaSelection: function () {
         if (selectedBLs.length === 0) {
             MeControleAchats.afficherBandeInventaire('Cochez d\'abord un ou plusieurs bons de livraison.', 'info');
