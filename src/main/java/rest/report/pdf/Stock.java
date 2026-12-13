@@ -198,14 +198,26 @@ public class Stock {
                 pdfPath);
     }
 
+    /**
+     * Etat de valorisation imprimable, ou {@link ValorisationIndisponibleException} si le calcul a echoue : plus de
+     * NullPointerException sur un eclatement TVA absent (page 500 constatee a ferke le 12/12), ni de PDF ou de classeur
+     * a zero qui se lirait comme une officine vide.
+     */
+    static ValorisationDTO exigerEditable(ValorisationDTO o) {
+        if (o == null || !o.isEditable()) {
+            throw new ValorisationIndisponibleException();
+        }
+        return o;
+    }
+
     private void produireValorisation(Map<String, Object> parameters, int mode, LocalDate dtSt, String lgGROSSISTEID,
             String lgFAMILLEARTICLEID, String lgZONEGEOID, String end, String begin, String emplacementId,
             String typeStock, String tri, String pdfPath) throws IOException {
         String scr_report_file = mode > 0 ? "rp_valorisation_stock_produit2" : "rp_valorisation_stock_produit";
         parameters.put("P_H_CLT_INFOS", titreValorisation(mode, dtSt, typeStock));
         parameters.put("P_TYPE_STOCK", typeStockNormalise(typeStock));
-        ValorisationDTO o = produitService.getValeurStockPdf(mode, dtSt, lgGROSSISTEID, lgFAMILLEARTICLEID, lgZONEGEOID,
-                end, begin, emplacementId, typeStock);
+        ValorisationDTO o = exigerEditable(produitService.getValeurStockPdf(mode, dtSt, lgGROSSISTEID,
+                lgFAMILLEARTICLEID, lgZONEGEOID, end, begin, emplacementId, typeStock));
 
         ValorisationDTO tva = o.getTvas();
         parameters.put("totalpa", o.getMontantFacture());
@@ -233,8 +245,8 @@ public class Stock {
     public byte[] valorisationExcel(int mode, LocalDate dtSt, String lgGROSSISTEID, String lgFAMILLEARTICLEID,
             String lgZONEGEOID, String end, String begin, String emplacementId, String typeStock, String tri)
             throws IOException {
-        ValorisationDTO valorisation = produitService.getValeurStockPdf(mode, dtSt, lgGROSSISTEID, lgFAMILLEARTICLEID,
-                lgZONEGEOID, end, begin, emplacementId, typeStock);
+        ValorisationDTO valorisation = exigerEditable(produitService.getValeurStockPdf(mode, dtSt, lgGROSSISTEID,
+                lgFAMILLEARTICLEID, lgZONEGEOID, end, begin, emplacementId, typeStock));
         trierDetail(valorisation.getDatas(), tri);
         return excelExportService.createValorisationExcel(titreValorisation(mode, dtSt, typeStock), valorisation,
                 mode > 0);

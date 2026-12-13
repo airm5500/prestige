@@ -26,6 +26,33 @@ public class ValorisationDTO implements Serializable {
      * pas une. Vrai par defaut : les etats a la date du jour sont calcules en direct.
      */
     boolean releveDisponible = true;
+    /**
+     * Vrai lorsque le calcul a echoue (erreur SQL, donnees incoherentes). L'etat n'a alors ni detail ni eclatement par
+     * TVA : l'edition doit le dire clairement au lieu d'imprimer des zeros ou de tomber en erreur 500.
+     */
+    boolean calculEchoue;
+
+    /** Etat vide marque en echec, rendu par le calcul quand il ne peut pas aboutir. */
+    public static ValorisationDTO echec() {
+        ValorisationDTO o = new ValorisationDTO();
+        o.calculEchoue = true;
+        return o;
+    }
+
+    public boolean isCalculEchoue() {
+        return calculEchoue;
+    }
+
+    public void setCalculEchoue(boolean calculEchoue) {
+        this.calculEchoue = calculEchoue;
+    }
+
+    /**
+     * Vrai si l'etat peut etre imprime ou exporte : calcul abouti, eclatement par TVA present et abouti lui aussi.
+     */
+    public boolean isEditable() {
+        return !calculEchoue && datas != null && tvas != null && !tvas.calculEchoue && tvas.datas != null;
+    }
 
     public boolean isReleveDisponible() {
         return releveDisponible;

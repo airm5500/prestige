@@ -879,6 +879,16 @@ public class ProduitServiceImpl implements ProduitService {
     // n'utilisent pas la reserve. Le suivi complet ajoute, en LECTURE seule, les mouvements internes
     // rayon<->reserve (t_mouvement_reserve reste la source de verite) et les stocks rayon/reserve/total.
 
+    /**
+     * Reserve active de chaque produit sur l'emplacement :emplacementId, une ligne par produit (alias de colonnes
+     * lg_FAMILLE_ID, int_NUMBER). Plusieurs lignes actives pour un meme produit et un meme emplacement (doublons, la
+     * table n'a pas de contrainte d'unicite) donnent la plus grande : le total ne compte jamais un doublon deux fois,
+     * et l'ecran donne le meme chiffre que l'edition ({@link #qtyExpr}).
+     */
+    static final String RESERVE_ACTIVE_MAX = "(SELECT r.lg_FAMILLE_ID, MAX(r.int_NUMBER) AS int_NUMBER"
+            + " FROM t_type_stock_famille r WHERE r.lg_TYPE_STOCK_ID='2' AND r.str_STATUT='enable'"
+            + " AND r.lg_EMPLACEMENT_ID = :emplacementId GROUP BY r.lg_FAMILLE_ID)";
+
     /** Identifiant du type de stock "reserve" dans t_type_stock_famille (meme valeur que ReserveServiceImpl). */
     private static final String TYPE_STOCK_RESERVE = "2";
 
@@ -1880,15 +1890,12 @@ public class ProduitServiceImpl implements ProduitService {
             StringBuilder query = new StringBuilder(
                     "SELECT COALESCE(SUM(o.int_PAF*tsf.int_NUMBER),0) AS achat, COALESCE(SUM(o.int_PRICE*tsf.int_NUMBER),0) AS vente ");
             predicates.add(" o.lg_FAMILLE_ID=tsf.lg_FAMILLE_ID ");
-            predicates.add(" tsf.lg_TYPE_STOCK_ID='2' ");
-            predicates.add(" tsf.str_STATUT='enable' ");
-            predicates.add(" tsf.lg_EMPLACEMENT_ID = :emplacementId ");
             predicates.add(" o.str_STATUT = :statut ");
             parasm.put("statut", DateConverter.STATUT_ENABLE);
             parasm.put("emplacementId", emplacementId);
             switch (mode) {
             case 3:
-                query.append(" FROM t_famille o, t_type_stock_famille tsf, t_grossiste g ");
+                query.append(" FROM t_famille o, " + RESERVE_ACTIVE_MAX + " tsf, t_grossiste g ");
                 predicates.add(" o.lg_GROSSISTE_ID=g.lg_GROSSISTE_ID ");
                 if (lgGROSSISTEID != null && !"0".equals(lgGROSSISTEID) && !"%%".equals(lgGROSSISTEID)
                         && !"".equals(lgGROSSISTEID)) {
@@ -1905,7 +1912,7 @@ public class ProduitServiceImpl implements ProduitService {
                 }
                 break;
             case 2:
-                query.append(" FROM t_famille o, t_type_stock_famille tsf, t_zone_geographique g ");
+                query.append(" FROM t_famille o, " + RESERVE_ACTIVE_MAX + " tsf, t_zone_geographique g ");
                 predicates.add(" o.lg_ZONE_GEO_ID=g.lg_ZONE_GEO_ID ");
                 if (lgZONEGEOID != null && !"0".equals(lgZONEGEOID) && !"%%".equals(lgZONEGEOID)
                         && !"".equals(lgZONEGEOID)) {
@@ -1922,7 +1929,7 @@ public class ProduitServiceImpl implements ProduitService {
                 }
                 break;
             case 1:
-                query.append(" FROM t_famille o, t_type_stock_famille tsf, t_famillearticle g ");
+                query.append(" FROM t_famille o, " + RESERVE_ACTIVE_MAX + " tsf, t_famillearticle g ");
                 predicates.add(" o.lg_FAMILLEARTICLE_ID=g.lg_FAMILLEARTICLE_ID ");
                 if (lgFAMILLEARTICLEID != null && !"0".equals(lgFAMILLEARTICLEID) && !"%%".equals(lgFAMILLEARTICLEID)
                         && !"".equals(lgFAMILLEARTICLEID)) {
@@ -1939,7 +1946,7 @@ public class ProduitServiceImpl implements ProduitService {
                 }
                 break;
             default:
-                query.append(" FROM t_famille o, t_type_stock_famille tsf ");
+                query.append(" FROM t_famille o, " + RESERVE_ACTIVE_MAX + " tsf ");
                 break;
             }
             query.append(" WHERE ");
@@ -2668,9 +2675,16 @@ public class ProduitServiceImpl implements ProduitService {
     /**
      * Expression SQL de la quantite a valoriser selon typeStock. La reserve est lue via sous-requete correlee sur
      * t_type_stock_famille (type=2) -> pas de jointure supplementaire, donc pas de fan-out. Defaut = rayon (existant).
+     *
+     * <p>
+     * La table n'a pas de contrainte d'unicite : un produit peut avoir plusieurs lignes de reserve actives au meme
+     * emplacement (constate a ferke le 12/12, trois lignes a 0). La sous-requete rendait alors plusieurs lignes
+     * (MariaDB 1242) et toute l'edition tombait en erreur 500. La reserve retenue est la plus grande ligne active
+     * (MAX), comme {@link #RESERVE_ACTIVE_MAX} pour l'ecran : jamais la somme, qui compterait les doublons deux fois.
+     * </p>
      */
-    private String qtyExpr(String typeStock) {
-        String reserve = "COALESCE((SELECT z.int_NUMBER FROM t_type_stock_famille z WHERE z.lg_FAMILLE_ID=o.lg_FAMILLE_ID"
+    static String qtyExpr(String typeStock) {
+        String reserve = "COALESCE((SELECT MAX(z.int_NUMBER) FROM t_type_stock_famille z WHERE z.lg_FAMILLE_ID=o.lg_FAMILLE_ID"
                 + " AND z.lg_TYPE_STOCK_ID='2' AND z.str_STATUT='enable' AND z.lg_EMPLACEMENT_ID=s.lg_EMPLACEMENT_ID),0)";
         if ("2".equals(typeStock) || "reserve".equalsIgnoreCase(typeStock)) {
             return reserve;
@@ -2810,7 +2824,8 @@ public class ProduitServiceImpl implements ProduitService {
             return valorisation;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return new ValorisationDTO();
+            // Etat marque en echec : l'edition le dit au lieu d'imprimer des zeros ou de tomber en erreur 500.
+            return ValorisationDTO.echec();
         }
     }
 
@@ -2866,7 +2881,8 @@ public class ProduitServiceImpl implements ProduitService {
             return valorisation;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return new ValorisationDTO();
+            // Etat marque en echec : l'edition le dit au lieu d'imprimer des zeros ou de tomber en erreur 500.
+            return ValorisationDTO.echec();
         }
     }
 
@@ -2992,7 +3008,8 @@ public class ProduitServiceImpl implements ProduitService {
             return valorisation;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return new ValorisationDTO();
+            // Etat marque en echec : l'edition le dit au lieu d'imprimer des zeros ou de tomber en erreur 500.
+            return ValorisationDTO.echec();
         }
     }
 
@@ -3123,7 +3140,8 @@ public class ProduitServiceImpl implements ProduitService {
             return valorisation;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return new ValorisationDTO();
+            // Etat marque en echec : l'edition le dit au lieu d'imprimer des zeros ou de tomber en erreur 500.
+            return ValorisationDTO.echec();
         }
     }
 
@@ -3291,7 +3309,8 @@ public class ProduitServiceImpl implements ProduitService {
             return valorisation;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return new ValorisationDTO();
+            // Etat marque en echec : l'edition le dit au lieu d'imprimer des zeros ou de tomber en erreur 500.
+            return ValorisationDTO.echec();
         }
     }
 
@@ -3432,7 +3451,8 @@ public class ProduitServiceImpl implements ProduitService {
             return valorisation;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, null, e);
-            return new ValorisationDTO();
+            // Etat marque en echec : l'edition le dit au lieu d'imprimer des zeros ou de tomber en erreur 500.
+            return ValorisationDTO.echec();
         }
     }
 
