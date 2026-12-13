@@ -279,7 +279,9 @@ public class DailyStockService {
                     .setParameter("empl", Constant.OFFICINE).setParameter("ids", familleIds).getResultList();
             for (Object[] r : rows) {
                 if (r[0] != null && r[1] != null) {
-                    map.put(r[0].toString(), ((Number) r[1]).intValue());
+                    // Plusieurs lignes de reserve actives pour un produit (doublons, aucune contrainte d'unicite) : la
+                    // plus grande, comme la valorisation du jour (ProduitServiceImpl.qtyExpr), et non la derniere lue.
+                    map.merge(r[0].toString(), ((Number) r[1]).intValue(), Math::max);
                 }
             }
         } catch (Exception e) {
@@ -304,7 +306,9 @@ public class DailyStockService {
                     .setParameter("ids", familleIds).getResultList();
             for (Object[] r : rows) {
                 if (r[0] != null && r[1] != null) {
-                    map.put(r[0].toString(), ((Number) r[1]).intValue());
+                    // Plusieurs lignes de reserve actives pour un produit (doublons, aucune contrainte d'unicite) : la
+                    // plus grande, comme la valorisation du jour (ProduitServiceImpl.qtyExpr), et non la derniere lue.
+                    map.merge(r[0].toString(), ((Number) r[1]).intValue(), Math::max);
                 }
             }
         } catch (Exception e) {

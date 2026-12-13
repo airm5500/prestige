@@ -47,12 +47,39 @@ public class SockServlet extends HttpServlet {
         String tiersPayantId = request.getParameter("tiersPayantId");
         String query = request.getParameter("query");
         String typeTp = request.getParameter("typeTp");
-        String file = "";
         String end = request.getParameter("END");
         String begin = request.getParameter("BEGIN");
         String rayonId = request.getParameter("rayonId");
         String search = request.getParameter("search");
         String grossisteId = request.getParameter("grossisteId");
+        try {
+            traiter(request, response, tUser, action, dtStart, dtEnd, groupeId, tiersPayantId, query, typeTp, end,
+                    begin, rayonId, search, grossisteId);
+        } catch (ValorisationIndisponibleException e) {
+            repondreValorisationIndisponible(response, e);
+        }
+    }
+
+    /**
+     * Valorisation impossible a calculer : page lisible dans l'onglet ouvert par « Imprimer » ou « Exporter Excel », a
+     * la place de la page d'erreur 500 du serveur. Aucun detail technique n'est montre (il est dans le journal).
+     */
+    static void repondreValorisationIndisponible(HttpServletResponse response, ValorisationIndisponibleException e)
+            throws IOException {
+        if (response.isCommitted()) {
+            return;
+        }
+        response.reset();
+        response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        response.setContentType("text/html;charset=UTF-8");
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write(e.page());
+    }
+
+    private void traiter(HttpServletRequest request, HttpServletResponse response, TUser tUser, String action,
+            String dtStart, String dtEnd, String groupeId, String tiersPayantId, String query, String typeTp,
+            String end, String begin, String rayonId, String search, String grossisteId) throws IOException {
+        String file = "";
         switch (SockServlet.Action.valueOf(action)) {
         case VALORISATION:
             int mode = Integer.parseInt(request.getParameter("action"));
