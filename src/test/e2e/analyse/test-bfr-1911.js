@@ -11,6 +11,10 @@
  *  - coherence a l'ecran : BFR = stock + creances − dettes ; jours = BFR / CA HT × 360 ; postes non suivis a 0 avec
  *    « non suivi dans Prestige » ; mention « Dettes fournisseurs suivies depuis le 01/10/2026 » ;
  *  - plan du 21/11 : la carte du tableau de bord est retiree (le menu reste) ; la route garde les memes chiffres ;
+ *  - 13/12, onglet « Analyse » (premier onglet) : explication terre a terre, valeurs utilisees et calcul pas a pas =
+ *    synthese = base, valeur par valeur ; part du stock et des creances (somme 100 %), plus grosses lignes du detail ;
+ *    limites citees ; coherence de la fonction de l'ecran sur 5 000 cas tires au hasard (graine fixe) ; ergonomie a
+ *    1280×600 (lecture jusqu'a la derniere ligne a la molette, rien de coupe a droite) ;
  *  - droit : sans P_SM_BFR, ni carte, ni menu, et le serveur refuse ;
  *  - bilan : lecture seule, rien n'est ecrit (empreinte des tables) ; aucune erreur JavaScript, aucune fenetre.
  */
@@ -163,6 +167,95 @@ const memeListe = (ecran, sql, cle) => { const f = (l) => l.map((x) => [x[cle], 
     await p.locator('#' + idMenu + ' .x-tab').filter({ hasText: 'Parts tiers payant non facturées' }).first().click();
     const lignesParts = await p.locator('#' + idMenu + ' .x-grid-row').filter({ visible: true }).count();
     ok('Onglet « Parts tiers payant non facturées » : ses lignes s\'affichent', lignesParts === Math.min(B.parts.length, lignesParts) && lignesParts > 0, lignesParts);
+
+    /* 3b. onglet « Analyse » (13/12) : explication terre a terre, valeurs et resultat ; memes chiffres que la synthese et la base */
+    etape = 'analyse';
+    const ongletsAvant = await p.evaluate((id) => { const c = Ext.getCmp(id), tp = c.down('#bfrDetail'); return { titres: tp.items.getRange().map((x) => x.title), actif: tp.getActiveTab().title }; }, idMenu);
+    ok('Onglet « Analyse » présent, en premier', ongletsAvant.titres[0] === 'Analyse', JSON.stringify(ongletsAvant));
+    const ongletAnalyse = p.locator('#' + idMenu + ' .x-tab').filter({ hasText: /^Analyse$/ }).first();
+    if (await ongletAnalyse.count()) { await ongletAnalyse.click(); }
+    const An = await p.evaluate((id) => { const c = Ext.getCmp(id), a = c.down('#bfrAnalyse'); if (!a || !a.isVisible(true)) { return null; }
+      const o = {}; a.getEl().dom.querySelectorAll('[data-bfr-analyse]').forEach((e) => { o[e.getAttribute('data-bfr-analyse')] = e.innerText.trim(); });
+      return { v: o, texte: a.getEl().dom.innerText, titres: Array.from(a.getEl().dom.querySelectorAll('h3')).map((h) => h.innerText.trim()) }; }, idMenu);
+    ok('Onglet « Analyse » : s\'affiche au clic', !!An);
+    const A2 = An || { v: {}, texte: '', titres: [] };
+    const sections = ['Le BFR, c\'est quoi ?', 'Les valeurs utilisées', 'Le calcul, pas à pas', 'Ce que dit le résultat', 'Les limites de ce chiffre'];
+    ok('Analyse : les cinq parties (explication, valeurs, calcul, résultat, limites)', sections.every((s) => A2.titres.indexOf(s) >= 0), A2.titres.join(' | '));
+    const caJour = Math.round(B.caHt / 360);
+    const champsAn = { stock: B.stock, rayon: A.stock.rayon, reserve: A.stock.reserve, differes: B.differes, factures: B.totalFactures, parts: B.totalParts,
+      creances: B.creances, dettes: B.dettes, bfr: B.bfr, caHt: B.caHt, caJour, calcStock: B.stock, calcCreances: B.creances, calcDettes: B.dettes, calcBfr: B.bfr,
+      calcBfrJours: B.bfr, calcCaJour: caJour };
+    const ecartsAn = Object.keys(champsAn).filter((k) => montant(A2.v[k]) !== champsAn[k]).map((k) => k + ' ' + A2.v[k] + ' / ' + champsAn[k]);
+    ok('Analyse : chaque valeur utilisée et chaque ligne du calcul = base (stock, rayon, réserve, différés, factures, parts, créances, dettes, CA HT, CA par jour, BFR)', ecartsAn.length === 0, ecartsAn.join(' | '));
+    ok('Analyse : jours de CA HT = synthèse = base', A2.v.jours === attenduJoursMenu && A2.v.resultatJours === attenduJoursMenu, A2.v.jours + ' / ' + A2.v.resultatJours + ' / ' + attenduJoursMenu);
+    ok('Analyse : mêmes chiffres que la synthèse (BFR, stock, créances, dettes, CA HT)', ['bfr', 'stock', 'creances', 'dettes', 'caHt'].every((k) => montant(A2.v[k]) === montant(M[k])));
+    const avance = B.stock + B.creances;
+    const pStock = avance > 0 ? Math.round(B.stock * 100 / avance) : 0;
+    ok('Analyse : part du stock et des créances dans l\'argent avancé (= base, somme 100 %)', +String(A2.v.partStock).replace(/[^\d]/g, '') === pStock
+      && +String(A2.v.partCreances).replace(/[^\d]/g, '') === 100 - pStock, A2.v.partStock + ' / ' + A2.v.partCreances + ' / ' + pStock);
+    const topF = B.factures.slice().sort((x, y) => y.montant - x.montant)[0], topG = B.grossistes.slice().sort((x, y) => y.montant - x.montant)[0];
+    ok('Analyse : plus grosse facture tiers payant non réglée et plus grosse dette par grossiste = base', (!topF || (A2.v.topFactureMontant && montant(A2.v.topFactureMontant) === topF.montant))
+      && (!topG || (A2.v.topGrossisteMontant && montant(A2.v.topGrossisteMontant) === topG.montant)), A2.v.topFactureMontant + ' / ' + (topF || {}).montant + ' ; ' + A2.v.topGrossisteMontant + ' / ' + (topG || {}).montant);
+    ok('Analyse : limites citées (date de départ des dettes, dettes fiscales et sociales non suivies, prix d\'achat de la fiche)',
+      A2.texte.indexOf('01/10/2026') >= 0 && /fiscales et sociales/.test(A2.texte) && /prix d'achat/i.test(A2.texte), '');
+    ok('Analyse : où retrouver chaque valeur dans Prestige (Valorisation, Relevé des différés, Règlements fournisseurs, Analyse des marges)',
+      ['Valorisation', 'Relevé des différés', 'Règlements fournisseurs', 'Analyse des marges'].every((s) => A2.texte.indexOf(s) >= 0));
+    ok('Analyse : aucun « NaN », « undefined » ni « Infinity » affiché', !/NaN|undefined|Infinity/.test(A2.texte));
+
+    /* coherence : la meme fonction sur 5 000 cas tires au hasard (graine fixe), dans la page (vrai code de l'ecran) */
+    const coh = await p.evaluate(() => {
+      let g = 20261213; const r = () => { g |= 0; g = g + 0x6D2B79F5 | 0; let t = Math.imul(g ^ g >>> 15, 1 | g); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+      const F = testextjs.view.analyse.Bfr, ec = [];
+      const m = (max) => { const c = r(); return c < 0.1 ? 0 : Math.round(r() * max); };
+      for (let i = 0; i < 5000; i++) {
+        const rayon = m(80000000), reserve = m(20000000), differes = Math.round((r() - 0.15) * 5000000), factures = m(30000000), parts = m(10000000);
+        const dettes = m(r() < 0.1 ? 400000000 : 60000000), caHt = r() < 0.08 ? (r() < 0.5 ? 0 : -m(1000000)) : m(900000000) + 1;
+        const stock = rayon + reserve, creances = differes + factures + parts, bfr = stock + creances - dettes;
+        const jours = caHt > 0 ? Math.round(bfr * 3600 / caHt) / 10 : null;
+        const nf = Math.floor(r() * 4), ng = Math.floor(r() * 4);
+        const o = { success: true, date: '13/12/2026', stock: { total: stock, rayon, reserve }, creances: { total: creances, differes, factures, parts, nombreFactures: nf, nombreParts: 2, autres: 0, autresLibelle: 'non suivi dans Prestige' },
+          dettes: { total: dettes, fournisseurs: dettes, nombreBl: 3, fiscalesSociales: 0, autres: 0, nonSuivi: 'non suivi dans Prestige' }, bfr, caHt, caDebut: '19/12/2025', caFin: '13/12/2026', baseJours: 360,
+          jours, joursCalculable: jours !== null, depart: i % 7 ? '01/10/2026' : '', mention: 'Dettes fournisseurs suivies depuis le 01/10/2026',
+          detail: { factures: Array.from({ length: nf }, (x, k) => ({ organisme: 'ORG' + k, nombre: k + 1, montant: Math.round(r() * 1000000) })), parts: [],
+            grossistes: Array.from({ length: ng }, (x, k) => ({ grossiste: 'G' + k, nombre: k + 1, montant: Math.round(r() * 1000000) })) } };
+        const c = F.analyseChiffres(o);
+        const err = [];
+        if (c.creances !== differes + factures + parts) { err.push('creances'); }
+        if (c.bfr !== c.stock + c.creances - c.dettes || c.bfr !== bfr) { err.push('bfr'); }
+        if (c.caJour !== Math.round(caHt / 360) && caHt > 0) { err.push('caJour'); }
+        if (c.avance !== stock + creances) { err.push('avance'); }
+        if (c.avance > 0 && (c.partStock + c.partCreances !== 100 || c.partStock < 0 || c.partStock > 100)) { err.push('parts ' + c.partStock + '+' + c.partCreances); }
+        if (c.sens !== (bfr > 0 ? 'positif' : bfr < 0 ? 'negatif' : 'nul')) { err.push('sens'); }
+        if (c.calculable !== (caHt > 0)) { err.push('calculable'); }
+        const topF = o.detail.factures.slice().sort((x, y) => y.montant - x.montant)[0];
+        if ((topF ? topF.montant : null) !== (c.topFacture ? c.topFacture.montant : null)) { err.push('topFacture'); }
+        const html = F.analyse(o);
+        if (/NaN|undefined|Infinity/.test(html)) { err.push('NaN/undefined'); }
+        if (bfr < 0 && html.indexOf('data-sens="negatif"') < 0) { err.push('message negatif'); }
+        if (caHt <= 0 && html.indexOf('non calculable') < 0) { err.push('message non calculable'); }
+        if (err.length) { ec.push(i + ':' + err.join(',')); }
+      }
+      return ec;
+    }).catch((e) => ['exception ' + e.message]);
+    ok('Cohérence (5 000 cas, graine 20261213) : créances = somme, BFR = stock + créances − dettes, CA par jour, parts = 100 %, sens du résultat, cas CA nul ou négatif, jamais NaN', coh.length === 0, coh.slice(0, 5).join(' | '));
+
+    /* ergonomie : a 1280×600, l'onglet Analyse se lit jusqu'au bout (molette), sans texte coupe a droite */
+    await p.setViewportSize({ width: 1280, height: 600 });
+    await p.waitForTimeout(400);
+    const boite = await p.evaluate((id) => { const a = Ext.getCmp(id).down('#bfrAnalyse'); if (!a) { return null; } const d = (a.body || a.getEl()).dom;
+      return { large: d.scrollWidth <= d.clientWidth + 1 }; }, idMenu);
+    const derniere = p.locator('#' + idMenu + ' [data-bfr-analyse-fin]');
+    let finVisible = false;
+    if (await derniere.count()) {
+      const zone = await p.locator('#' + idMenu + ' #' + (await p.evaluate((id) => Ext.getCmp(id).down('#bfrAnalyse').getId(), idMenu))).boundingBox();
+      for (let k = 0; k < 40 && !finVisible; k++) {
+        const bb = await derniere.boundingBox();
+        finVisible = !!bb && bb.y >= 0 && bb.y + bb.height <= 600;
+        if (!finVisible) { await p.mouse.move(zone.x + zone.width / 2, Math.min(zone.y + 50, 550)); await p.mouse.wheel(0, 300); await p.waitForTimeout(120); }
+      }
+    }
+    ok('Ergonomie 1280×600 : l\'analyse se lit jusqu\'à la dernière ligne à la molette, rien de coupé à droite', !!boite && boite.large && finVisible, JSON.stringify(boite) + ' fin ' + finVisible);
+    await p.setViewportSize({ width: 1600, height: 1000 });
 
     ok('Rapprochement route du tableau de bord = menu : BFR, stock, créances, dettes', montant(M.bfr) === af.bfr && montant(M.stock) === af.stock.total
       && montant(M.creances) === af.creances.total && montant(M.dettes) === af.dettes.total, JSON.stringify(M));
