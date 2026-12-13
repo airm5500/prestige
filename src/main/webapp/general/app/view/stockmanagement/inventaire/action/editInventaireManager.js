@@ -118,7 +118,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
             /* 'NEGATIF' : articles dont la quantite retenue par l'inventaire est encore negative.
              * Une ligne non comptee porte toujours le stock machine du depart : ces articles
              * resteront en stock negatif si l'inventaire est cloture en l'etat. */
-            data: [{str_TYPE: 'ALL', str_desc: 'Tous'}, {str_TYPE: 'MANQUANT', str_desc: 'Articles manquants'}, {str_TYPE: 'SURPLUS', str_desc: 'Articles surplus'}, {str_TYPE: 'MANQUANTSURPLUS', str_desc: 'Tous les ecarts'}, {str_TYPE: 'ALERTE', str_desc: 'Articles alertes'}, {str_TYPE: 'TOUCHE', str_desc: 'Articles inventoriés'}, {str_TYPE: 'NONTOUCHE', str_desc: 'Articles non inventoriés'}, {str_TYPE: 'NEGATIF', str_desc: 'Articles encore négatifs'}, {str_TYPE: 'PAF_SUP_PV', str_desc: 'Prix achat > prix vente'}, {str_TYPE: 'VENDUS_APRES', str_desc: 'Vendus après la création de l\'inventaire'}]
+            data: [{str_TYPE: 'ALL', str_desc: 'Tous'}, {str_TYPE: 'MANQUANT', str_desc: 'Articles manquants'}, {str_TYPE: 'SURPLUS', str_desc: 'Articles surplus'}, {str_TYPE: 'MANQUANTSURPLUS', str_desc: 'Tous les ecarts'}, {str_TYPE: 'ALERTE', str_desc: 'Articles alertes'}, {str_TYPE: 'TOUCHE', str_desc: 'Articles inventoriés'}, {str_TYPE: 'NONTOUCHE', str_desc: 'Articles non inventoriés'}, {str_TYPE: 'NEGATIF', str_desc: 'Articles encore négatifs'}, {str_TYPE: 'PAF_SUP_PV', str_desc: 'Prix achat > prix vente'}, {str_TYPE: 'VENDUS_APRES', str_desc: 'Vendus après la création de l\'inventaire'}, {str_TYPE: 'COMMENTE', str_desc: 'Lignes commentées'}]
         });
 
         var store_grossiste = new Ext.data.Store({
@@ -314,7 +314,24 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             
                              // AJOUT: Configuration de la vue
                             viewConfig: {
+                                /* retour du 13/12 : plus de masque « En cours de chargement » sur la grille de saisie
+                                 * (il recouvrait la liste a chaque recherche ou page ; les pages arrivent en 0,1 a 0,2 s) */
+                                loadMask: false,
                                 stripeRows: false,
+                                listeners: {
+                                    /* clic sur le badge de commentaire : bulle de saisie, sans ouvrir ni valider la
+                                     * saisie de quantite (retour du 13/12) */
+                                    beforecellclick: function (view, td, cellIndex, record) {
+                                        var col = view.getGridColumns()[cellIndex];
+                                        if (!col || col.itemId !== 'colCommentaire') {
+                                            return true;
+                                        }
+                                        if (!Me.consultation) {
+                                            Me.ouvrirCommentaire(record, td);
+                                        }
+                                        return false;
+                                    }
+                                },
                                 getRowClass: function(record, rowIndex, rowParams, store) {
                                     // Cette méthode sera gérée via les événements
                                     return '';
@@ -361,6 +378,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
 
                                 // Nettoyer quand on quitte la grille
                                 destroy: function () {
+                                    /* bulle de commentaire ouverte au depart de l'ecran : retiree */
+                                    Me.fermerCommentaire();
                                     var grid = Ext.getCmp('gridpanelInventaireID');
                                     // PROTECTION : Vérifier que grid existe et a un getView valide
                                     if (grid && grid.getView && grid.getView().getEl) {
@@ -428,6 +447,30 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                      editor: {
                                      xtype: 'textfield'
                                      }*/
+                                }, {
+                                    /* retour du 13/12 : commentaire facultatif de la ligne (correction a faire). Badge
+                                     * discret (+ gris, plus net au survol de la ligne) ; badge bleu quand un commentaire
+                                     * existe, texte au survol. Un clic ouvre la bulle de saisie sous le badge. */
+                                    text: '',
+                                    width: 30,
+                                    sortable: false,
+                                    menuDisabled: true,
+                                    resizable: false,
+                                    align: 'center',
+                                    itemId: 'colCommentaire',
+                                    tdCls: 'inv-cell-commentaire',
+                                    renderer: function (v, m, record) {
+                                        var c = record && record.raw ? String(record.raw.str_COMMENTAIRE || '') : '';
+                                        if (c) {
+                                            m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(c)) + '"';
+                                            return '<span class="inv-badge-commentaire inv-badge-commentaire-plein">&#9998;</span>';
+                                        }
+                                        if (Me.consultation) {
+                                            return '';
+                                        }
+                                        m.tdAttr = 'data-qtip="Ajouter un commentaire (correction à faire)"';
+                                        return '<span class="inv-badge-commentaire">+</span>';
+                                    }
                                 }, {
                                     text: 'Emplacement',
                                     flex: 1,
@@ -611,6 +654,12 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                                                 grid.getPlugin('inventaireEditor').startEdit(0, position.column);
                                                                             }, 100);
                                                                         }, this, {single: true});
+                                                                    } else if (!pagingToolbar || pagingToolbar.getPageData().currentPage <= 1) {
+                                                                        /* retour du 13/12 : resultats tenant sur la premiere page (produit
+                                                                         * cherche puis corrige) : le curseur revient aussitot dans la
+                                                                         * recherche, texte selectionne, sans recharger la grille (le
+                                                                         * rechargement de la meme page faisait attendre et clignoter) */
+                                                                        Me.retourRecherche();
                                                                     } else {
                                                                         // DERNIÈRE PAGE de la recherche → 
                                                                         // 1. Retour à la première page des résultats
@@ -949,6 +998,11 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                      * dans la liste ; un texte tape sans choisir garde l'emplacement deja applique
                                      * (avant, l'impression recevait ce texte comme emplacement : ecran != PDF) */
                                     zoneChoisie: function () {
+                                        /* retour du 13/12 : champ vide = tous les emplacements (un emplacement choisi
+                                         * puis efface restait applique a la recherche) */
+                                        if ((this.getRawValue() || '').trim() === '') {
+                                            return null;
+                                        }
                                         var v = this.getValue();
                                         if (v !== null && v !== undefined && v !== '' && (v === this.zoneAppliquee || this.findRecordByValue(v))) {
                                             return v;
@@ -989,8 +1043,23 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                         select: function (cmp) {
                                             cmp.appliquerZone();
                                         },
+                                        /* retour du 13/12 : champ quitte vide alors qu'un emplacement etait applique :
+                                         * la grille revient a tous les emplacements */
+                                        blur: function (cmp) {
+                                            if ((cmp.getRawValue() || '').trim() === '' && cmp.zoneAppliquee) {
+                                                if (cmp.doQueryTask) {
+                                                    cmp.doQueryTask.cancel();
+                                                }
+                                                cmp.clearValue();
+                                                cmp.zoneAppliquee = null;
+                                                /* le curseur part dans un autre champ (recherche...) : ce rechargement
+                                                 * n'ouvre pas la saisie de la premiere ligne, qui le reprendrait */
+                                                Me.sansSaisieAuChargement = true;
+                                                cmp.fireEvent('zonechoisie', cmp);
+                                            }
+                                        },
                                         zonechoisie: function (cmp) {
-                                            var value = cmp.getValue();
+                                            var value = cmp.zoneChoisie() || '';
 
                                             var rechecher = Ext.getCmp('rechecher').getValue();
                                             var str_TYPE = Ext.getCmp('str_TYPE').getValue();
@@ -1210,6 +1279,10 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     },
 
                                     change: function (item, layout) {
+                                        if (Me.sansSaisieAuChargement) {
+                                            Me.sansSaisieAuChargement = false;
+                                            return false;
+                                        }
                                         var gridInv = Ext.getCmp('gridpanelInventaireID');
                                         var colStockRayon = Me.getStockRayonColIndex(gridInv);
                                         gridInv.getPlugin('inventaireEditor').startEditByPosition({row: Number(currentrowindex), column: colStockRayon});
@@ -1548,7 +1621,11 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                         }
 
                         // Message d'information
-                        Ext.toast('Aucun produit trouvé pour: ' + valeur, 3000);
+                        /* Ext.toast n'existe pas dans cette version d'ExtJS : le message ne s'affichait jamais et une
+                         * erreur JavaScript partait (constat du 13/12) */
+                        if (window.PrestigeToast) {
+                            PrestigeToast.afficher('Aucun produit trouvé pour : ' + valeur, {niveau: 'info', titre: 'Recherche'});
+                        }
 
                     } else {
                         // Résultats trouvés - navigation normale
@@ -1689,6 +1766,11 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         /* plan du 08/11, point 17 : le filtre « Prix achat > prix vente » s'imprime par le service REST, avec les
            lignes memes de l'ecran (le modele de l'officine ne connait pas ce filtre) */
         /* plan du 09/11, point 12 : « Vendus après la création de l'inventaire », meme service REST */
+        /* retour du 13/12 : lignes commentees, edition par l'API REST (memes lignes que l'ecran) */
+        if (p.str_TYPE === 'COMMENTE') {
+            window.open('../api/v1/inventaire/commentaires/pdf?' + Ext.Object.toQueryString(p));
+            return;
+        }
         if (p.str_TYPE === 'PAF_SUP_PV' || p.str_TYPE === 'VENDUS_APRES') {
             Ext.Ajax.request({url: '../api/v1/inventaire/filtre/pdf', method: 'GET', params: p, timeout: 240000,
                 success: function (r) {
@@ -2109,6 +2191,155 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
     },
 
     /* point 1c : chiffre de la cellule qui vient de s'ouvrir selectionne, quel que soit le navigateur */
+    /* retour du 13/12 : bulle de commentaire sous le badge de la ligne. Entree enregistre (vide = retire) et revient a
+     * la quantite de la ligne ; Echap revient a la quantite sans enregistrer ; un clic ailleurs referme la bulle. Une
+     * seule bulle, reutilisee ; le commentaire ne compte pas la ligne. */
+    ouvrirCommentaire: function (record, td) {
+        var grid = Ext.getCmp('gridpanelInventaireID');
+        var plugin = grid.getPlugin('inventaireEditor');
+        if (plugin.editing) {
+            plugin.cancelEdit();
+        }
+        Me.fermerCommentaire();
+        var c = record.raw ? String(record.raw.str_COMMENTAIRE || '') : '';
+        var bulle = document.createElement('div');
+        bulle.id = 'inv-bulle-commentaire';
+        bulle.className = 'inv-bulle-commentaire';
+        bulle.innerHTML = '<div class="inv-bulle-titre"></div>'
+                + '<input type="text" maxlength="255" autocomplete="off" spellcheck="true" placeholder="Correction à faire, à ne pas oublier">'
+                + '<div class="inv-bulle-aide"><b>Entrée</b> enregistrer &middot; <b>Échap</b> revenir sans enregistrer &middot; vide = retirer</div>'
+                + '<div class="inv-bulle-msg"></div>';
+        bulle.querySelector('.inv-bulle-titre').textContent = 'Commentaire · ' + (record.get('int_CIP') || '') + ' · '
+                + (record.get('str_DESCRIPTION') || '');
+        document.body.appendChild(bulle);
+        var r = td.getBoundingClientRect();
+        var largeur = Math.min(440, window.innerWidth - 16);
+        var gauche = Math.max(8, Math.min(r.left - 10, window.innerWidth - largeur - 8));
+        bulle.style.width = largeur + 'px';
+        bulle.style.left = gauche + 'px';
+        var dessous = r.bottom + 6 + bulle.offsetHeight <= window.innerHeight - 8;
+        bulle.style.top = (dessous ? r.bottom + 6 : Math.max(8, r.top - 6 - bulle.offsetHeight)) + 'px';
+        bulle.className += dessous ? ' inv-bulle-dessous' : ' inv-bulle-dessus';
+        bulle.style.setProperty('--fleche', Math.max(10, r.left + r.width / 2 - gauche - 7) + 'px');
+        var champ = bulle.querySelector('input');
+        champ.value = c;
+        var id = record.get('lg_INVENTAIRE_FAMILLE_ID');
+        var revenir = function () {
+            Me.fermerCommentaire();
+            var st = grid.getStore();
+            var rec = st.findRecord('lg_INVENTAIRE_FAMILLE_ID', id, 0, false, true, true);
+            if (rec && !Me.consultation) {
+                plugin.startEdit(st.indexOf(rec), Me.getStockRayonColIndex(grid));
+                Me.selectionnerSaisie();
+            }
+        };
+        var envoi = false;
+        champ.addEventListener('keydown', function (e) {
+            e.stopPropagation();
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                revenir();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (envoi) {
+                    return;
+                }
+                envoi = true;
+                Ext.Ajax.request({
+                    url: '../api/v1/inventaire/ligne/commentaire',
+                    method: 'POST',
+                    jsonData: {lg_INVENTAIRE_FAMILLE_ID: id, str_COMMENTAIRE: champ.value},
+                    success: function (rep) {
+                        var o = Ext.JSON.decode(rep.responseText, true) || {};
+                        if (record.raw) {
+                            record.raw.str_COMMENTAIRE = o.str_COMMENTAIRE || '';
+                        }
+                        if (grid.isDestroyed) {
+                            return;
+                        }
+                        var st = grid.getStore();
+                        /* bulle fermee entre-temps (clic ailleurs, autre ligne) : le curseur parti ailleurs n'est pas
+                         * repris ; seul le badge est mis a jour (contre-verification du 13/12) */
+                        var toujoursOuverte = document.getElementById('inv-bulle-commentaire') === bulle;
+                        /* filtre « Lignes commentées » et commentaire retire : la ligne sort de la liste, comme a
+                         * l'impression (contre-verification du 13/12) */
+                        if (!o.str_COMMENTAIRE && Ext.getCmp('str_TYPE') && Ext.getCmp('str_TYPE').getValue() === 'COMMENTE') {
+                            if (toujoursOuverte) {
+                                Me.fermerCommentaire();
+                            }
+                            st.load();
+                            return;
+                        }
+                        if (st.indexOf(record) >= 0) {
+                            grid.getView().refreshNode(st.indexOf(record));
+                        }
+                        if (toujoursOuverte) {
+                            revenir();
+                        }
+                    },
+                    failure: function (rep) {
+                        envoi = false;
+                        var o = Ext.JSON.decode(rep.responseText, true) || {};
+                        var msg = bulle.querySelector('.inv-bulle-msg');
+                        if (msg) {
+                            msg.textContent = o.errors || ('Commentaire non enregistré (serveur : ' + rep.status + ').');
+                        }
+                        champ.focus();
+                    }
+                });
+            }
+        });
+        champ.addEventListener('keypress', function (e) {
+            e.stopPropagation();
+        });
+        champ.addEventListener('keyup', function (e) {
+            e.stopPropagation();
+        });
+        /* clic hors de la bulle : elle se referme sans enregistrer */
+        Me.clicHorsBulle = function (e) {
+            if (!bulle.contains(e.target)) {
+                Me.fermerCommentaire();
+            }
+        };
+        Ext.defer(function () {
+            if (Me.clicHorsBulle) {
+                document.addEventListener('mousedown', Me.clicHorsBulle, true);
+            }
+        }, 1);
+        /* le clic sur la cellule rend ensuite le curseur a la grille (selection de cellule) : on le reprend aussitot
+         * apres, tant que la bulle est ouverte et que le curseur n'est pas parti dans un autre champ */
+        var prendre = function () {
+            var a = document.activeElement;
+            if (document.getElementById('inv-bulle-commentaire') === bulle && a !== champ
+                    && (!a || a === document.body || Ext.getCmp('gridpanelInventaireID').getEl().dom.contains(a))) {
+                champ.focus();
+                champ.select();
+            }
+        };
+        champ.focus();
+        champ.select();
+        Ext.defer(prendre, 1);
+        Ext.defer(prendre, 60);
+    },
+    fermerCommentaire: function () {
+        if (Me.clicHorsBulle) {
+            document.removeEventListener('mousedown', Me.clicHorsBulle, true);
+            Me.clicHorsBulle = null;
+        }
+        var b = document.getElementById('inv-bulle-commentaire');
+        if (b && b.parentNode) {
+            b.parentNode.removeChild(b);
+        }
+    },
+    /* curseur dans la recherche d'article, texte selectionne pour taper le produit suivant (retour du 13/12) */
+    retourRecherche: function () {
+        var champ = Ext.getCmp('rechecher');
+        if (!champ || champ.isDestroyed) {
+            return;
+        }
+        champ.focus();
+        champ.selectText();
+    },
     selectionnerSaisie: function () {
         var grid = Ext.getCmp('gridpanelInventaireID');
         var selectionner = function () {
@@ -2144,6 +2375,23 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 /* 1g : pastille « Compté » */
                 + '.inv-pastille-compte { display: inline-block; width: 18px; height: 18px; border-radius: 50%;'
                 + ' background: #2e7d32; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }'
+                /* commentaire par ligne (13/12) */
+                + '.inv-cell-commentaire .x-grid-cell-inner { padding: 0 2px; cursor: pointer; }'
+                + '.inv-badge-commentaire { display: inline-block; width: 18px; height: 18px; line-height: 16px; border-radius: 9px;'
+                + ' border: 1px solid #9aa4b2; color: #6b7685; font-weight: 700; font-size: 13px; text-align: center; opacity: .35; }'
+                + '.x-grid-row-over .inv-badge-commentaire, .x-grid-row-focused .inv-badge-commentaire { opacity: 1; }'
+                + '.inv-badge-commentaire.inv-badge-commentaire-plein { opacity: 1; background: #0B5CD5; border-color: #0B5CD5; color: #fff; font-size: 12px; }'
+                + '.inv-bulle-commentaire { position: fixed; z-index: 30000; background: #fff; border: 1px solid #0B5CD5; border-radius: 6px;'
+                + ' box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 8px 10px; font: 13px Arial, sans-serif; box-sizing: border-box; }'
+                + '.inv-bulle-commentaire:before { content: ""; position: absolute; left: var(--fleche, 14px); width: 12px; height: 12px;'
+                + ' background: #fff; border: 1px solid #0B5CD5; transform: rotate(45deg); }'
+                + '.inv-bulle-dessous:before { top: -7px; border-right: 0; border-bottom: 0; }'
+                + '.inv-bulle-dessus:before { bottom: -7px; border-left: 0; border-top: 0; }'
+                + '.inv-bulle-titre { font-weight: 700; color: #0B3D91; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }'
+                + '.inv-bulle-commentaire input { width: 100%; box-sizing: border-box; font-size: 14px; padding: 5px 6px; border: 1px solid #b8c4d6; border-radius: 4px; }'
+                + '.inv-bulle-commentaire input:focus { outline: 2px solid #0B5CD5; border-color: #0B5CD5; }'
+                + '.inv-bulle-aide { color: #5b6573; font-size: 11px; margin-top: 5px; }'
+                + '.inv-bulle-msg { color: #b3261e; font-weight: 700; font-size: 12px; margin-top: 3px; }'
                 /* consultation d'un inventaire cloture */
                 + '.inv-bandeau-consultation { display: inline-block; padding: 4px 10px; background: #e8f0fb; color: #0B3D91;'
                 + ' font-weight: 700; border: 1px solid #b8c9e6; border-radius: 4px; white-space: normal; }'

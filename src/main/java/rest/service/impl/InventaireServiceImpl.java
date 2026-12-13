@@ -1086,6 +1086,12 @@ public class InventaireServiceImpl implements InventaireService {
         if (ligne == null) {
             return json.put("success", 0).put("errors", "Cette ligne d'inventaire n'existe plus.");
         }
+        /* contre-verification du 13/12 : un inventaire cloture se consulte, ses lignes ne se retirent plus */
+        String cloture = refusInventaireCloture(ligne);
+        if (cloture != null) {
+            return json.put("success", 0).put("errors",
+                    cloture.replace("la quantité n'a pas été enregistrée", "la ligne n'a pas été retirée"));
+        }
         em.remove(ligne);
         return json.put("success", 1).put("errors", "Article retire de l'inventaire.");
     }
@@ -1163,6 +1169,24 @@ public class InventaireServiceImpl implements InventaireService {
         inventaire.setStrTYPE("emplacement");
         em.persist(inventaire);
         return inventaire;
+    }
+
+    @Override
+    public JSONObject enregistrerCommentaireLigne(Long ligneId, String commentaire) {
+        JSONObject r = new JSONObject();
+        TInventaireFamille ligne = ligneId == null ? null : em.find(TInventaireFamille.class, ligneId);
+        if (ligne == null) {
+            return r.put("success", false).put("status", 404).put("errors", "Cette ligne d'inventaire n'existe plus.");
+        }
+        String cloture = refusInventaireCloture(ligne);
+        if (cloture != null) {
+            return r.put("success", false).put("status", 409).put("errors",
+                    cloture.replace("la quantité n'a pas été enregistrée", "le commentaire n'a pas été enregistré"));
+        }
+        /* le commentaire ne compte pas la ligne : dt_UPDATED (pastille « Compté ») et la quantite restent tels quels */
+        String texte = CommentairesInventaire.normaliser(commentaire);
+        ligne.setStrCOMMENTAIRE(texte);
+        return r.put("success", true).put("status", 200).put("str_COMMENTAIRE", texte == null ? "" : texte);
     }
 
     @Override

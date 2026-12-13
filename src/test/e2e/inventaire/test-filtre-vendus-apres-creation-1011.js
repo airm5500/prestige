@@ -10,7 +10,7 @@
  *  - 3 produits vendus seulement avant D ;
  *  - 2 produits dont les seules ventes apres D sont annulees.
  * Par l'ecran (menu Inventaire, icone « Editer », choix du filtre, « Imprimer filtre courant ») :
- *  - le combo propose « Vendus après la création de l'inventaire », les 9 filtres existants restent ;
+ *  - le combo propose « Vendus après la création de l'inventaire », les 9 filtres existants restent (d'autres s'ajoutent ensuite) ;
  *  - rapprochement ecran = base : les 5 lignes, CIP par CIP, et la colonne « Vendus depuis » = somme en base ;
  *  - coherence : filtre (5) + hors filtre (5) = « Tous » (10), chaque quantite vendue > 0 ;
  *  - la colonne n'est affichee qu'avec ce filtre ;
@@ -88,7 +88,7 @@ const traces = () => q(`SELECT MD5(CONCAT(
     await grille();
     await p.waitForTimeout(800);
     const libelles = await p.evaluate(() => Ext.getCmp('str_TYPE').getStore().collect('str_desc'));
-    ok('Le filtre propose « ' + LIBELLE + ' », les 9 filtres existants restent', libelles.includes(LIBELLE) && libelles.includes('Prix achat > prix vente') && libelles.includes('Articles encore négatifs') && libelles.length === 10, libelles.join(', '));
+    ok('Le filtre propose « ' + LIBELLE + ' », les 9 filtres existants restent', libelles.includes(LIBELLE) && libelles.includes('Prix achat > prix vente') && libelles.includes('Articles encore négatifs') && libelles.length >= 10 /* « Lignes commentées » s'ajoute le 13/12 */, libelles.join(', '));
     const lire = () => p.evaluate(() => { const g = Ext.getCmp('gridpanelInventaireID'), s = g.getStore();
       const col = g.headerCt.getGridColumns().find((c) => c.itemId === 'colVendusDepuis');
       return { total: s.getTotalCount(), colonne: !!(col && col.isVisible()), titre: col ? col.text : null,

@@ -156,6 +156,92 @@ public class InventaireRessource {
     }
 
     /**
+     * Retour du 13/12 : commentaire facultatif d'une ligne (badge de la ligne). Vide : le commentaire est retire.
+     * Refuse sur un inventaire cloture (409). Le texte n'est pas journalise.
+     */
+    @POST
+    @Path("ligne/commentaire")
+    public Response majCommentaireLigne(String payload) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        JSONObject in = StringUtils.isBlank(payload) ? new JSONObject() : new JSONObject(payload);
+        Long ligneId;
+        try {
+            ligneId = Long.valueOf(in.optString("lg_INVENTAIRE_FAMILLE_ID", "").trim());
+        } catch (NumberFormatException e) {
+            ligneId = null;
+        }
+        JSONObject json = inventaireService.enregistrerCommentaireLigne(ligneId, in.optString("str_COMMENTAIRE", ""));
+        return Response.status(json.optInt("status", 200)).type("application/json").entity(json.toString()).build();
+    }
+
+    /**
+     * Retour du 13/12 : edition des lignes commentees (filtre « Lignes commentées », « Imprimer filtre courant »),
+     * memes lignes et meme ordre que l'ecran, par l'API REST. Stock machine seulement avec le droit ET la case «
+     * Afficher stock ». Rend le PDF.
+     */
+    @GET
+    @Path("commentaires/pdf")
+    @Produces("application/pdf")
+    public Response imprimerCommentaires(@DefaultValue("") @QueryParam("lg_INVENTAIRE_ID") String inventaireId,
+            @DefaultValue("") @QueryParam("search_value") String recherche,
+            @DefaultValue("") @QueryParam("lg_FAMILLEARTICLE_ID") String familleArticleId,
+            @DefaultValue("") @QueryParam("lg_ZONE_GEO_ID") String zoneGeoId,
+            @DefaultValue("") @QueryParam("lg_GROSSISTE_ID") String grossisteId,
+            @DefaultValue("") @QueryParam("lg_USER_ID") String userId,
+            @DefaultValue("false") @QueryParam("showStock") boolean afficherStock) {
+        TUser user = currentUser();
+        if (user == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
+        }
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            TInventaire inv = StringUtils.isBlank(inventaireId) ? null
+                    : odm.getEm().find(TInventaire.class, inventaireId);
+            if (inv == null) {
+                return Response.status(Response.Status.NOT_FOUND).type("application/json")
+                        .entity(new JSONObject().put("success", false).put("msg", "Inventaire introuvable.").toString())
+                        .build();
+            }
+            boolean stock = afficherStock
+                    && new privilege(odm, user).isColonneStockMachineIsAuthorize(commonparameter.P_SHOW_INVENTAIRE);
+            java.util.List<dal.TInventaireFamille> res = new InventaireManager(odm).listInventaireCommente(
+                    StringUtils.defaultString(recherche), inventaireId, defautJoker(familleArticleId),
+                    defautJoker(zoneGeoId), defautJoker(grossisteId), 0, Integer.MAX_VALUE, defautJoker(userId));
+            java.util.List<rest.service.impl.CommentairesInventaire.Ligne> lignes = new java.util.ArrayList<>();
+            for (dal.TInventaireFamille l : res) {
+                dal.TFamille f = l.getLgFAMILLEID();
+                /* meme groupe et meme ordre que l'ecran (contre-verification du 13/12) */
+                lignes.add(new rest.service.impl.CommentairesInventaire.Ligne(groupeLigne(l)[1], f.getIntCIP(),
+                        f.getStrDESCRIPTION(), l.getIntNUMBERINIT() == null ? 0 : l.getIntNUMBERINIT(),
+                        l.getIntNUMBER() == null ? 0 : l.getIntNUMBER(), l.getDtUPDATED() != null,
+                        l.getStrCOMMENTAIRE()));
+            }
+            rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+            Object officine = reportUtil.officineData(user).get("P_H_INSTITUTION");
+            e.officine = officine == null ? "" : officine.toString();
+            e.titre = "COMMENTAIRES D'INVENTAIRE (CORRECTIONS À FAIRE)";
+            String emplacement = libelleEmplacement(odm.getEm(), zoneGeoId);
+            e.sousTitre = rest.service.impl.CommentairesInventaire.sousTitre(inv.getStrNAME(), emplacement, stock);
+            e.imprimePar = (StringUtils.defaultString(user.getStrFIRSTNAME()) + " "
+                    + StringUtils.defaultString(user.getStrLASTNAME())).trim();
+            byte[] pdf = rest.report.pdf.TableauPdf.genererSections(e,
+                    rest.service.impl.CommentairesInventaire.sections(lignes, stock));
+            String nom = rest.service.impl.EcartsInventaire.nettoyerNomFichier(inv.getStrNAME());
+            String perimetre = rest.service.impl.EcartsInventaire.perimetreFichier(emplacement);
+            return Response.ok(pdf, "application/pdf").header("Content-Disposition",
+                    "inline; filename=commentaires_" + (nom.isEmpty() ? "inventaire" : nom) + "_" + perimetre + ".pdf")
+                    .build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /**
      * Indique si l'utilisateur a le droit de voir le stock machine sur les editions.
      *
      * <p>
@@ -736,6 +822,11 @@ public class InventaireRessource {
                 /* plan du 19/11, point 4 : aucune vente depuis la creation -> la liste n'est pas relue */
                 lignes = total == 0 ? new java.util.ArrayList<>() : manager.listInventaireVendusApres(search, inv,
                         famille, zone, grossiste, start, limit, utilisateur);
+            } else if ("COMMENTE".equalsIgnoreCase(type)) {
+                /* retour du 13/12 : lignes portant un commentaire */
+                total = manager.getCountInventaireCommente(search, inv, famille, zone, grossiste, utilisateur);
+                lignes = total == 0 ? new java.util.ArrayList<>() : manager.listInventaireCommente(search, inv, famille,
+                        zone, grossiste, start, limit, utilisateur);
             } else if ("NEGATIF".equalsIgnoreCase(type)) {
                 total = manager.getCountInventaireNegatif(search, inv, famille, zone, grossiste, utilisateur);
                 lignes = manager.listInventaireNegatif(search, inv, famille, zone, grossiste, start, limit,
@@ -791,19 +882,13 @@ public class InventaireRessource {
      * comptent pour 0, comme apres la remise a 0 faite a la main dans t_famille. La cle bool_COMPTE (point 1g) dit si
      * la ligne a deja ete comptee (dt_UPDATED renseignee, meme regle que le filtre « Articles inventories »).
      */
-    static JSONObject ligneDetailInventaire(dal.TInventaireFamille ligne, boolean colonneStockVisible) {
-        JSONObject json = new JSONObject();
+    /**
+     * Groupe d'une ligne a l'ecran {code, libelle} : il suit le type d'inventaire, rayon par defaut, sinon famille ou
+     * grossiste. Fiche sans emplacement, famille ou grossiste : groupe « Sans ... » (meme libelle que la liste des
+     * ecarts) au lieu d'une exception qui vidait toute la page. Partage avec l'edition des commentaires (13/12).
+     */
+    static String[] groupeLigne(dal.TInventaireFamille ligne) {
         dal.TFamille produit = ligne.getLgFAMILLEID();
-        json.put("lg_INVENTAIRE_FAMILLE_ID", ligne.getLgINVENTAIREFAMILLEID());
-        json.put("lg_INVENTAIRE_ID", ligne.getLgINVENTAIREID().getLgINVENTAIREID());
-        json.put("lg_FAMILLE_ID", produit.getLgFAMILLEID());
-        json.put("int_CIP", produit.getIntCIP());
-        json.put("str_NAME", produit.getStrNAME());
-        json.put("str_DESCRIPTION", produit.getStrDESCRIPTION());
-
-        // Le regroupement suit le type d'inventaire : rayon par defaut, sinon famille ou grossiste.
-        // Fiche sans emplacement, famille ou grossiste : groupe « Sans ... » (meme libelle que la liste des ecarts)
-        // au lieu d'une exception qui vidait toute la page.
         dal.TZoneGeographique zone = produit.getLgZONEGEOID();
         String code = zone == null ? "" : zone.getStrCODE();
         String groupe = zone == null ? "Sans emplacement" : zone.getStrLIBELLEE();
@@ -817,8 +902,24 @@ public class InventaireRessource {
             code = g == null ? "" : g.getStrCODE();
             groupe = g == null ? "Sans grossiste" : g.getStrLIBELLE();
         }
-        json.put("str_CODE", code == null ? "" : code.trim());
-        json.put("groupeby", groupe);
+        return new String[] { code == null ? "" : code.trim(), groupe };
+    }
+
+    static JSONObject ligneDetailInventaire(dal.TInventaireFamille ligne, boolean colonneStockVisible) {
+        JSONObject json = new JSONObject();
+        dal.TFamille produit = ligne.getLgFAMILLEID();
+        json.put("lg_INVENTAIRE_FAMILLE_ID", ligne.getLgINVENTAIREFAMILLEID());
+        json.put("lg_INVENTAIRE_ID", ligne.getLgINVENTAIREID().getLgINVENTAIREID());
+        json.put("lg_FAMILLE_ID", produit.getLgFAMILLEID());
+        json.put("int_CIP", produit.getIntCIP());
+        /* retour du 13/12 : commentaire facultatif de la ligne (badge), lu avec la ligne */
+        json.put("str_COMMENTAIRE", StringUtils.defaultString(ligne.getStrCOMMENTAIRE()));
+        json.put("str_NAME", produit.getStrNAME());
+        json.put("str_DESCRIPTION", produit.getStrDESCRIPTION());
+
+        String[] groupe = groupeLigne(ligne);
+        json.put("str_CODE", groupe[0]);
+        json.put("groupeby", groupe[1]);
 
         try {
             json.put("lg_ZONE_GEO_ID", produit.getLgZONEGEOID().getStrLIBELLEE());

@@ -2376,6 +2376,51 @@ public class InventaireManager extends bllBase {
     // fin liste des lignes au prix d'achat superieur au prix de vente
 
     /*
+     * Retour du 13/12 : lignes portant un commentaire (correction a faire). Memes criteres que les autres filtres ; la
+     * liste sert a l'ecran (filtre « Lignes commentées ») et a l'edition des commentaires (meme requete, meme ordre).
+     */
+    private static final String INVENTAIRE_COMMENTE_WHERE = INVENTAIRE_NEGATIF_WHERE.replace("AND t.intNUMBER < 0",
+            "AND t.strCOMMENTAIRE IS NOT NULL AND t.strCOMMENTAIRE <> ''");
+
+    public List<TInventaireFamille> listInventaireCommente(String search_value, String lg_INVENTAIRE_ID,
+            String lg_FAMILLEARTICLE_ID, String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, int start, int limit,
+            String lg_USER_ID) {
+        List<TInventaireFamille> lignes = new ArrayList<>();
+        try {
+            String recherche = search_value == null || "".equals(search_value) ? "%%" : search_value;
+            String jpql = "SELECT t" + INVENTAIRE_COMMENTE_WHERE + " " + buildOrderByInventaire(lg_INVENTAIRE_ID);
+            lignes = this.getOdataManager().getEm().createQuery(jpql).setParameter(1, lg_INVENTAIRE_ID)
+                    .setParameter(2, lg_GROSSISTE_ID).setParameter(3, lg_ZONE_GEO_ID)
+                    .setParameter(4, lg_FAMILLEARTICLE_ID).setParameter(6, "%" + recherche + "%").setParameter(8, true)
+                    .setParameter(9, lg_USER_ID).setFirstResult(start).setMaxResults(limit)
+                    .setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS).getResultList();
+        } catch (Exception e) {
+            e.printStackTrace();
+            this.setMessage(commonparameter.PROCESS_FAILED);
+        }
+        return lignes;
+    }
+
+    public long getCountInventaireCommente(String search_value, String lg_INVENTAIRE_ID, String lg_FAMILLEARTICLE_ID,
+            String lg_ZONE_GEO_ID, String lg_GROSSISTE_ID, String lg_USER_ID) {
+        long count = 0L;
+        try {
+            String recherche = search_value == null || "".equals(search_value) ? "%%" : search_value;
+            Object object = this.getOdataManager().getEm().createQuery("SELECT COUNT(t)" + INVENTAIRE_COMMENTE_WHERE)
+                    .setParameter(1, lg_INVENTAIRE_ID).setParameter(2, lg_GROSSISTE_ID).setParameter(3, lg_ZONE_GEO_ID)
+                    .setParameter(4, lg_FAMILLEARTICLE_ID).setParameter(6, "%" + recherche + "%").setParameter(8, true)
+                    .setParameter(9, lg_USER_ID)
+                    .setHint("javax.persistence.cache.retrieveMode", CacheRetrieveMode.BYPASS).getSingleResult();
+            count = Long.valueOf(object + "");
+        } catch (Exception e) {
+            e.printStackTrace();
+            this.setMessage(commonparameter.PROCESS_FAILED);
+        }
+        return count;
+    }
+    // fin liste des lignes commentees
+
+    /*
      * Plan du 09/11, point 12 : produits de l'inventaire vendus depuis sa creation. Une vente compte si elle est
      * encaissee (is_Closed), non annulee, de montant positif (la contre-ecriture d'une annulation est negative), faite
      * sur l'emplacement de l'inventaire, et encaissee a partir de la date de creation de l'inventaire. Memes criteres

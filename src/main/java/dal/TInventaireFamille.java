@@ -65,6 +65,9 @@ public class TInventaireFamille implements Serializable {
     private Boolean boolINVENTAIRE;
     @Column(name = "str_UPDATED_ID", length = 40)
     private String strUPDATEDID;
+    /** Commentaire facultatif de la ligne (retour du 13/12, V8.5.9). */
+    @Column(name = "str_COMMENTAIRE", length = 255)
+    private String strCOMMENTAIRE;
     @JoinColumn(name = "lg_FAMILLE_ID", referencedColumnName = "lg_FAMILLE_ID")
     @ManyToOne
     private TFamille lgFAMILLEID;
@@ -141,6 +144,14 @@ public class TInventaireFamille implements Serializable {
 
     public void setStrUPDATEDID(String strUPDATEDID) {
         this.strUPDATEDID = strUPDATEDID;
+    }
+
+    public String getStrCOMMENTAIRE() {
+        return strCOMMENTAIRE;
+    }
+
+    public void setStrCOMMENTAIRE(String strCOMMENTAIRE) {
+        this.strCOMMENTAIRE = strCOMMENTAIRE;
     }
 
     public TFamille getLgFAMILLEID() {

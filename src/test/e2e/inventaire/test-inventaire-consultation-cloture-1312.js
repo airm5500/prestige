@@ -107,14 +107,19 @@ const stocks = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_STOCK_ID, '
       V.cliquer(p, '#btn_print_ecart')]);
     ok('Consultation : « Imprimer liste des écarts » part (édition demandée pour cet inventaire)', rep && rep.url().indexOf('lg_INVENTAIRE_ID=' + ID) >= 0, rep ? rep.url() : null);
     /* client trafique : le serveur refuse */
-    const refus = await p.evaluate(async (id) => {
+    const idLigne = q(`SELECT MIN(lg_INVENTAIRE_FAMILLE_ID) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}'`);
+    const refus = await p.evaluate(async ([id, idLigne]) => {
       const r1 = await fetch('../api/v1/inventaire/refreshStockLigneInventaire/' + encodeURIComponent(id));
       const t1 = await r1.text();
       const fd = new FormData(); fd.append('str_FILE', new Blob(['CIP;QTE\n0000000;1\n'], { type: 'text/csv' }), 'e2e.csv');
       const r2 = await fetch('../ImportInventaire?lg_INVENTAIRE_ID=' + encodeURIComponent(id) + '&mode_import=ECRASEMENT', { method: 'POST', body: fd });
       const t2 = await r2.text();
-      return { actualiser: [r1.status, t1.slice(0, 200)], importer: [r2.status, t2.slice(0, 200)] }; }, ID);
+      const r3 = await fetch('../api/v1/inventaire/ligne/supprimer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lg_INVENTAIRE_FAMILLE_ID: idLigne }) });
+      const t3 = await r3.text();
+      return { actualiser: [r1.status, t1.slice(0, 200)], importer: [r2.status, t2.slice(0, 200)], supprimer: [r3.status, t3.slice(0, 200)] }; }, [ID, idLigne]);
     ok('Serveur : « Actualiser le stock » d\'un inventaire clôturé refusé (409, motif)', refus.actualiser[0] === 409 && /clôtur/i.test(refus.actualiser[1]), JSON.stringify(refus.actualiser));
+    ok('Serveur : suppression d\'une ligne d\'un inventaire clôturé refusée (motif, ligne toujours là)', /clôtur/i.test(refus.supprimer[1]) && !/"success":1/.test(refus.supprimer[1])
+      && q(`SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = ${idLigne}`) === '1', JSON.stringify(refus.supprimer));
     ok('Serveur : import CSV dans un inventaire clôturé refusé (motif, rien importé)', /clôtur/i.test(refus.importer[1]) && !/produits mis à jour/.test(refus.importer[1]), JSON.stringify(refus.importer));
     /* bilan */
     ok('Bilan : aucune ligne d\'inventaire modifiée (clôturé et en cours)', lignes() === avant, JSON.stringify(lignes().split('\n').filter((x) => avant.split('\n').indexOf(x) < 0)));

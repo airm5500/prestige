@@ -57,6 +57,9 @@ public interface InventaireService {
 
     void refreshStockLigneInventaire(String inventaireId);
 
+    /** Commentaire facultatif d'une ligne (retour du 13/12) : {success, status, str_COMMENTAIRE | errors}. */
+    org.json.JSONObject enregistrerCommentaireLigne(Long ligneId, String commentaire);
+
     /** Motif du refus de modifier cet inventaire (cloture ou supprime) ; null s'il est en cours. */
     String refusModificationInventaire(String inventaireId);
 
