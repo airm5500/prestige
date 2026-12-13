@@ -63,6 +63,13 @@ public interface InventaireService {
     /** Motif du refus de modifier cet inventaire (cloture ou supprime) ; null s'il est en cours. */
     String refusModificationInventaire(String inventaireId);
 
+    /**
+     * Cahier des charges du 13/12 : MAJ rapide de la reserve et reserve comptee saisies sur une ligne d'inventaire du
+     * rayon. Rien ne bouge en stock : la cloture applique. Statut HTTP dans {@code status}.
+     */
+    org.json.JSONObject enregistrerMajReserve(Long ligneId, Integer rayon, Integer reserve, Integer reserveComptee,
+            dal.TUser auteur);
+
     int create(Set<String> produitIds, String description);
 
     JSONObject createInventaireFromEcarts(String sourceInventaireId, TUser tUser);

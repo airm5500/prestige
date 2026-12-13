@@ -34,7 +34,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
         me.listeStore = new Ext.data.Store({
             fields: [{name: 'id', type: 'int'}, 'dtCreation', 'statut', 'userId', 'operateur', 'motif',
                 {name: 'nbLignes', type: 'int'}, {name: 'nbValidees', type: 'int'}, 'dtValidation', 'dtAnnulation',
-                'annulePar', 'motifAnnulation', {name: 'modifiable', type: 'boolean'}],
+                'annulePar', 'motifAnnulation', {name: 'modifiable', type: 'boolean'}, 'inventaireId', 'inventaire'],
             pageSize: 25, remoteSort: false,
             proxy: {type: 'ajax', url: S.BASE, reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {
@@ -88,6 +88,18 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                 {header: 'Créée le', dataIndex: 'dtCreation', width: 120},
                 {header: 'Opérateur', dataIndex: 'operateur', flex: 1, minWidth: 140, renderer: texte},
                 {header: 'État', dataIndex: 'statut', width: 90, renderer: etat},
+                /* cahier des charges du 13/12 : MAJ ecrite par la cloture d'un inventaire */
+                {header: 'Origine', dataIndex: 'inventaire', width: 250, renderer: function (v, m, r) {
+                        if (!r.get('inventaireId')) {
+                            return '';
+                        }
+                        var d = String(r.get('dtCreation') || ''), j = d.substring(0, 10), h = d.substring(11, 16);
+                        var t = 'Inventaire « ' + (v || '') + ' », clôturé le ' + j + (h ? ' à ' + h : '');
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(t)) + '"';
+                        return '<span class="ml-badge-inventaire" style="display:inline-block;padding:1px 7px;'
+                                + 'border-radius:9px;background:#e8eef8;color:#1f3b63;font-size:11px">'
+                                + texte(t) + '</span>';
+                    }},
                 {header: 'Produits', dataIndex: 'nbLignes', width: 120, renderer: function (v, m, r) {
                         return v + ' (' + r.get('nbValidees') + ' traité' + (r.get('nbValidees') > 1 ? 's' : '') + ')';
                     }},
@@ -300,7 +312,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
         var annuler = me.down('#mlAnnuler');
         annuler.setVisible(peutAnnuler);
         me.down('#mlMotifAnnulation').setVisible(peutAnnuler);
-        annuler.setDisabled(!(un && sel[0].get('statut') !== 'ANNULEE'));
+        annuler.setDisabled(!(un && sel[0].get('statut') !== 'ANNULEE' && !sel[0].get('inventaireId')));
     },
 
     /** Reponse d'une requete : objet JSON, ou message d'erreur lisible. */

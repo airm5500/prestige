@@ -197,6 +197,9 @@
             result = "Echec de cloture de l'inventaitre";
             nligne = OInventaireManager.clotureInventaire(lg_INVENTAIRE_ID);
             success = 1;
+            if (nligne == 0 && OInventaireManager.getDetailmessage() != null && OInventaireManager.getDetailmessage().contains("MAJ de la r")) {
+                success = 0;
+            }
             result = "Cloture effectuée avec succès; " + nligne + " Articles mis à jour";
             /*if (nligne > 0) {
                 success = 1;

@@ -1698,6 +1698,22 @@ public class InventaireManager extends bllBase {
 
     public long clotureInventaire(String LG_INVENTAIRE_ID) {
         long count = 0;
+        /*
+         * Contre-verification du 13/12 : l'ancienne cloture (procedure stockee) ne connait pas les MAJ rapides de la
+         * reserve saisies dans l'inventaire ; elle les perdrait. Un tel inventaire se cloture par l'ecran.
+         */
+        try {
+            Object majs = this.getOdataManager().getEm().createNativeQuery("SELECT COUNT(*) FROM t_inventaire_famille"
+                    + " WHERE lg_INVENTAIRE_ID = ?1 AND (int_MAJ_QTE IS NOT NULL OR int_RESERVE_COMPTEE IS NOT NULL)")
+                    .setParameter(1, LG_INVENTAIRE_ID).getSingleResult();
+            if (((Number) majs).longValue() > 0) {
+                this.buildErrorTraceMessage("Cet inventaire contient des MAJ de la réserve : clôturez-le par l'écran.");
+                return 0;
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return 0;
+        }
         String lg_EMPLACEMENT_ID = this.getOTUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         String lg_TYPE_STOCK = "1";
         if (!lg_EMPLACEMENT_ID.equals("1")) {

@@ -323,6 +323,14 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                      * saisie de quantite (retour du 13/12) */
                                     beforecellclick: function (view, td, cellIndex, record) {
                                         var col = view.getGridColumns()[cellIndex];
+                                        /* cahier des charges du 13/12 : bulle de MAJ rapide de la reserve */
+                                        if (col && col.itemId === 'colMajReserve') {
+                                            if (Me.majReserveModifiable(record)) {
+                                                Me.ouvrirMajReserve(record, td);
+                                                return false;
+                                            }
+                                            return true;
+                                        }
                                         if (!col || col.itemId !== 'colCommentaire') {
                                             return true;
                                         }
@@ -802,6 +810,21 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     renderer: amountformat,
                                     tdCls: 'inv-cell-big',
                                     align: 'right'
+                                }, {
+                                    /* cahier des charges du 13/12 : rappel en lecture seule du stock de l'autre cote
+                                     * (reserve sur un inventaire du rayon, rayon sur un inventaire de la reserve), lu
+                                     * avec la page ; vide pour un produit sans reserve ; masque sans le droit du stock */
+                                    text: (this.getOdatasource().str_TYPE === 'reserve') ? 'Stock rayon' : 'Stock réserve',
+                                    itemId: 'colStockRappel',
+                                    width: 90,
+                                    sortable: false,
+                                    menuDisabled: true,
+                                    align: 'right',
+                                    tdCls: 'inv-cell-rappel',
+                                    renderer: function (v, m, r) {
+                                        var n = r.raw ? r.raw.int_STOCK_RAPPEL : null;
+                                        return (n === null || n === undefined) ? '' : String(n);
+                                    }
                                 },
                                 {
                                     header: 'Ecart',
@@ -821,6 +844,20 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     },
 
                                     sortable: true},
+                                {
+                                    /* cahier des charges du 13/12 : MAJ rapide de la reserve et reserve comptee de la
+                                     * ligne (« MAJ : 16 / 14 · réserve comptée 11 (−3) ») ; bouton ⇅ sur un produit avec
+                                     * reserve, avec le droit, hors consultation et hors inventaire de la reserve */
+                                    header: 'MAJ réserve',
+                                    itemId: 'colMajReserve',
+                                    width: 210,
+                                    sortable: false,
+                                    menuDisabled: true,
+                                    tdCls: 'inv-cell-maj',
+                                    renderer: function (v, m, r) {
+                                        return Me.rendreMajReserve(r, m);
+                                    }
+                                },
                                 {
                                     /* plan du 09/11, point 12 : quantite vendue depuis la creation de l'inventaire,
                                        affichee seulement avec le filtre « Vendus après la création de l'inventaire » */
@@ -1363,6 +1400,18 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             scope: this,
                             /* impressions disponibles aussi en consultation (13/12) */
                             handler: this.onbtnprintfiltre
+                        }, {
+                            /* cahier des charges du 13/12 : rapport des MAJ rapides de la reserve de l'inventaire */
+                            text: 'Imprimer les MAJ réserve',
+                            id: 'btn_print_maj_reserve',
+                            hidden: true,
+                            icon: 'resources/images/icons/fam/printer.png',
+                            tooltip: 'MAJ rapides de la réserve et réserves comptées saisies dans cet inventaire',
+                            scope: this,
+                            handler: function () {
+                                window.open('../api/v1/inventaire/maj-reserve/pdf?' + Ext.Object.toQueryString({
+                                    lg_INVENTAIRE_ID: this.getOdatasource().lg_INVENTAIRE_ID}));
+                            }
                         },
                         {
                             text: 'Importer csv',
@@ -1473,6 +1522,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         this.poserStyles();
         this.loadData();
         this.loadCloturePrivilege();
+        this.chargerDroitMajReserve();
         this.on('afterlayout', this.loadStore, this, {
             delay: 1,
             single: true
@@ -1507,6 +1557,10 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 var colStockMachine = Me.findColumnByName(grid, 'int_TAUX_MARQUE');
                 if (colStockMachine) {
                     colStockMachine.setVisible(false);
+                }
+                var colRappel = grid.down('#colStockRappel');
+                if (colRappel) {
+                    colRappel.setVisible(false);
                 }
             }
             /* etat initial de la case 'Afficher stock' aligne sur le
@@ -2321,7 +2375,323 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         Ext.defer(prendre, 1);
         Ext.defer(prendre, 60);
     },
+    /* cahier des charges du 13/12 : droit de la MAJ rapide de la reserve en inventaire, lu une fois a l'ouverture */
+    chargerDroitMajReserve: function () {
+        Me.majReserveAutorisee = false;
+        Ext.Ajax.request({
+            url: '../api/v1/inventaire/privilege-stock',
+            success: function (response) {
+                var o = Ext.JSON.decode(response.responseText, true);
+                Me.majReserveAutorisee = !!(o && o.majReserve === true);
+                var b = Ext.getCmp('btn_print_maj_reserve');
+                if (b && Me.majReserveAutorisee && Me.getOdatasource().str_TYPE !== 'reserve') {
+                    b.setVisible(true);
+                }
+                var grid = Ext.getCmp('gridpanelInventaireID');
+                if (Me.majReserveAutorisee && grid && !grid.isDestroyed && grid.getView().rendered) {
+                    grid.getView().refresh();
+                }
+            }
+        });
+    },
+    majReserveModifiable: function (record) {
+        return !!(Me.majReserveAutorisee && !Me.consultation && Me.getOdatasource().str_TYPE !== 'reserve'
+                && record && record.raw && record.raw.bool_RESERVE === true);
+    },
+    ecartBulle: function (n) {
+        n = Number(n);
+        if (!n) {
+            return '<span class="inv-ecart-nul">0</span>';
+        }
+        return '<span class="inv-ecart-bulle ' + (n > 0 ? 'inv-ecart-surplus' : 'inv-ecart-manquant') + '">'
+                + (n > 0 ? '+' + n : '−' + (-n)) + '</span>';
+    },
+    rendreMajReserve: function (r, m) {
+        var raw = r && r.raw ? r.raw : {};
+        var modifiable = Me.majReserveModifiable(r);
+        var t = '';
+        if (raw.int_MAJ_QTE !== undefined && raw.int_MAJ_QTE !== null) {
+            if (Number(raw.int_MAJ_QTE) !== 0) {
+                t = 'MAJ : ' + raw.int_RAYON_APRES + ' / ' + raw.int_RESERVE_DEDUITE;
+            }
+            if (raw.int_RESERVE_COMPTEE !== undefined && raw.int_RESERVE_COMPTEE !== null) {
+                t += (t ? ' · réserve comptée ' : 'Réserve comptée ') + raw.int_RESERVE_COMPTEE + ' '
+                        + Me.ecartBulle(raw.int_ECART_RESERVE);
+            }
+        }
+        if (t) {
+            if (m) {
+                m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(raw.str_MAJ_LIBELLE || ''))
+                        + (modifiable ? Ext.String.htmlEncode(' (clic pour modifier)') : '') + '"';
+            }
+            /* crayon en tete : un libelle long ne le pousse jamais hors de la cellule */
+            return (modifiable ? '<span class="inv-maj-bouton inv-maj-plein">&#9998;</span> ' : '') + '<span class="inv-maj-texte">' + t + '</span>';
+        }
+        if (modifiable) {
+            if (m) {
+                m.tdAttr = 'data-qtip="MAJ rapide de la réserve, réserve comptée"';
+            }
+            return '<span class="inv-maj-bouton">&#8645; MAJ</span>';
+        }
+        return '';
+    },
+    /* bulle de MAJ rapide de la reserve sous la ligne : meme ergonomie que le commentaire (Entree enregistre et revient
+     * a la quantite, Echap revient sans enregistrer, clic ailleurs ferme). Les valeurs sont relues a l'ouverture. */
+    ouvrirMajReserve: function (record, td) {
+        var grid = Ext.getCmp('gridpanelInventaireID');
+        var plugin = grid.getPlugin('inventaireEditor');
+        if (plugin.editing) {
+            plugin.cancelEdit();
+        }
+        Me.fermerCommentaire();
+        var id = record.get('lg_INVENTAIRE_FAMILLE_ID');
+        var bulle = document.createElement('div');
+        bulle.id = 'inv-bulle-commentaire';
+        bulle.className = 'inv-bulle-commentaire inv-bulle-maj';
+        bulle.innerHTML = '<div class="inv-bulle-titre"></div>'
+                + '<div class="inv-maj-machine">Lecture du stock…</div>'
+                + '<div class="inv-maj-champs">'
+                + '<label>Nouveau rayon<input type="text" inputmode="numeric" class="inv-maj-rayon" autocomplete="off"></label>'
+                + '<label>ou nouvelle réserve<input type="text" inputmode="numeric" class="inv-maj-reserve" autocomplete="off"></label>'
+                + '<label>Réserve comptée<input type="text" inputmode="numeric" class="inv-maj-comptee" autocomplete="off"></label>'
+                + '</div>'
+                + '<div class="inv-maj-apercu"></div>'
+                + '<div class="inv-bulle-aide"><b>Entrée</b> enregistrer &middot; <b>Échap</b> revenir sans enregistrer &middot; tout vide = retirer la MAJ &middot; rien ne bouge en stock avant la clôture</div>'
+                + '<div class="inv-bulle-msg"></div>';
+        bulle.querySelector('.inv-bulle-titre').textContent = 'MAJ rapide · ' + (record.get('int_CIP') || '') + ' · '
+                + (record.get('str_DESCRIPTION') || '');
+        document.body.appendChild(bulle);
+        var r = td.getBoundingClientRect();
+        var largeur = Math.min(520, window.innerWidth - 16);
+        var gauche = Math.max(8, Math.min(r.right - largeur + 10, window.innerWidth - largeur - 8));
+        bulle.style.width = largeur + 'px';
+        bulle.style.left = gauche + 'px';
+        var placer = function () {
+            var dessous = r.bottom + 6 + bulle.offsetHeight <= window.innerHeight - 8;
+            bulle.style.top = (dessous ? r.bottom + 6 : Math.max(8, r.top - 6 - bulle.offsetHeight)) + 'px';
+            bulle.className = bulle.className.replace(/ inv-bulle-(dessous|dessus)/g, '')
+                    + (dessous ? ' inv-bulle-dessous' : ' inv-bulle-dessus');
+        };
+        placer();
+        bulle.style.setProperty('--fleche', Math.max(10, r.left + r.width / 2 - gauche - 7) + 'px');
+        var champRayon = bulle.querySelector('.inv-maj-rayon');
+        var champReserve = bulle.querySelector('.inv-maj-reserve');
+        var champComptee = bulle.querySelector('.inv-maj-comptee');
+        var apercu = bulle.querySelector('.inv-maj-apercu');
+        var msg = bulle.querySelector('.inv-bulle-msg');
+        var etat = null;
+        var lire = function (c) {
+            var t = String(c.value || '').trim();
+            return t === '' ? null : (/^\d+$/.test(t) ? parseInt(t, 10) : NaN);
+        };
+        var calculer = function () {
+            if (!etat) {
+                return;
+            }
+            var ry = lire(champRayon), rs = lire(champReserve), rc = lire(champComptee);
+            var total = etat.base + etat.reserve, apres = etat.base, deduite = etat.reserve, txt = '';
+            if (isNaN(ry) || isNaN(rs) || isNaN(rc)) {
+                apercu.innerHTML = '<span class="inv-maj-erreur">Nombre entier attendu.</span>';
+                return;
+            }
+            if (ry !== null) {
+                apres = ry;
+                deduite = total - ry;
+            } else if (rs !== null) {
+                deduite = rs;
+                apres = total - rs;
+            }
+            if (apres < 0 || deduite < 0) {
+                apercu.innerHTML = '<span class="inv-maj-erreur">Le total machine est ' + total + ' : rayon et réserve ne peuvent pas le dépasser.</span>';
+                return;
+            }
+            txt = 'Rayon après <b>' + apres + '</b> · réserve déduite <b>' + deduite + '</b>';
+            if (rc !== null) {
+                txt += ' · réserve comptée <b>' + rc + '</b> · écart réserve ' + Me.ecartBulle(rc - deduite);
+            }
+            apercu.innerHTML = txt;
+        };
+        var revenir = function () {
+            Me.fermerCommentaire();
+            var st = grid.getStore();
+            var rec = st.findRecord('lg_INVENTAIRE_FAMILLE_ID', id, 0, false, true, true);
+            if (rec && !Me.consultation) {
+                plugin.startEdit(st.indexOf(rec), Me.getStockRayonColIndex(grid));
+                Me.selectionnerSaisie();
+            }
+        };
+        var envoi = false;
+        var enregistrer = function () {
+            if (envoi || !etat) {
+                return;
+            }
+            var ry = lire(champRayon), rs = lire(champReserve), rc = lire(champComptee);
+            if (isNaN(ry) || isNaN(rs) || isNaN(rc)) {
+                msg.textContent = 'Nombre entier attendu.';
+                return;
+            }
+            envoi = true;
+            Ext.Ajax.request({
+                url: '../api/v1/inventaire/ligne/maj-reserve',
+                method: 'POST',
+                jsonData: {lg_INVENTAIRE_FAMILLE_ID: id, rayon: ry, reserve: ry === null ? rs : null, reserveComptee: rc},
+                success: function (rep) {
+                    var o = Ext.JSON.decode(rep.responseText, true) || {};
+                    var raw = record.raw || {};
+                    ['int_MAJ_QTE', 'int_RAYON_APRES', 'int_RESERVE_DEDUITE', 'int_RESERVE_COMPTEE', 'int_ECART_RESERVE',
+                        'str_MAJ_LIBELLE'].forEach(function (k) {
+                        if (o.retiree || o[k] === undefined) {
+                            delete raw[k];
+                        } else {
+                            raw[k] = o[k];
+                        }
+                    });
+                    if (o.retiree) {
+                        delete raw.int_MAJ_QTE;
+                    }
+                    raw.int_TAUX_MARQUE = o.int_NUMBER_INIT;
+                    raw.int_NUMBER_AVAILABLE = o.int_NUMBER;
+                    raw.int_QTE_SORTIE = o.int_NUMBER - o.int_NUMBER_INIT;
+                    if (o.compteModifie) {
+                        raw.bool_COMPTE = true;
+                    }
+                    if (grid.isDestroyed) {
+                        return;
+                    }
+                    record.set('int_TAUX_MARQUE', o.int_NUMBER_INIT);
+                    record.set('int_NUMBER_AVAILABLE', o.int_NUMBER);
+                    record.set('int_QTE_SORTIE', o.int_NUMBER - o.int_NUMBER_INIT);
+                    record.commit();
+                    var st = grid.getStore();
+                    if (st.indexOf(record) >= 0) {
+                        grid.getView().refreshNode(st.indexOf(record));
+                    }
+                    if (document.getElementById('inv-bulle-commentaire') === bulle) {
+                        revenir();
+                    }
+                },
+                failure: function (rep) {
+                    envoi = false;
+                    var o = Ext.JSON.decode(rep.responseText, true) || {};
+                    msg.textContent = o.errors || o.msg || ('MAJ non enregistrée (serveur : ' + rep.status + ').');
+                    champRayon.focus();
+                }
+            });
+        };
+        [champRayon, champReserve, champComptee].forEach(function (c) {
+            c.addEventListener('keydown', function (e) {
+                e.stopPropagation();
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    revenir();
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    enregistrer();
+                }
+            });
+            c.addEventListener('keypress', function (e) {
+                e.stopPropagation();
+            });
+            c.addEventListener('keyup', function (e) {
+                e.stopPropagation();
+            });
+            c.addEventListener('input', function () {
+                /* rayon OU reserve : saisir l'un vide l'autre (l'autre se deduit) */
+                if (c === champRayon && champRayon.value !== '') {
+                    champReserve.value = '';
+                } else if (c === champReserve && champReserve.value !== '') {
+                    champRayon.value = '';
+                }
+                msg.textContent = '';
+                calculer();
+            });
+        });
+        Me.clicHorsBulle = function (e) {
+            if (!bulle.contains(e.target)) {
+                Me.fermerCommentaire();
+            }
+        };
+        Ext.defer(function () {
+            if (Me.clicHorsBulle) {
+                document.addEventListener('mousedown', Me.clicHorsBulle, true);
+            }
+        }, 1);
+        /* tant que la bulle est ouverte, la grille ne garde jamais le curseur (la ligne cliquee le reprend apres le
+         * clic, a un moment variable) : il revient aussitot dans le dernier champ de la bulle */
+        var dernier = champRayon;
+        [champRayon, champReserve, champComptee].forEach(function (c) {
+            c.addEventListener('focus', function () {
+                dernier = c;
+            });
+        });
+        Me.gardeCurseurBulle = function (e) {
+            if (document.getElementById('inv-bulle-commentaire') === bulle && !bulle.contains(e.target)
+                    && grid.getEl() && grid.getEl().dom.contains(e.target)) {
+                setTimeout(function () {
+                    if (document.getElementById('inv-bulle-commentaire') === bulle && !bulle.contains(document.activeElement)) {
+                        dernier.focus();
+                    }
+                }, 0);
+            }
+        };
+        document.addEventListener('focusin', Me.gardeCurseurBulle, true);
+        var prendre = function () {
+            var a = document.activeElement;
+            if (document.getElementById('inv-bulle-commentaire') === bulle && !bulle.contains(a)
+                    && (!a || a === document.body || grid.getEl().dom.contains(a))) {
+                champRayon.focus();
+                champRayon.select();
+            }
+        };
+        /* contre-verification du 13/12 : une saisie commencee avant la reponse du serveur n'est jamais ecrasee */
+        var dejaSaisi = false;
+        [champRayon, champReserve, champComptee].forEach(function (c) {
+            c.addEventListener('input', function () {
+                dejaSaisi = true;
+            });
+        });
+        champRayon.focus();
+        /* la ligne cliquee reprend le curseur apres le clic (surlignage de la ligne active) : reprise jusqu'a 300 ms */
+        Ext.defer(prendre, 1);
+        Ext.defer(prendre, 60);
+        Ext.defer(prendre, 150);
+        Ext.defer(prendre, 300);
+        Ext.Ajax.request({
+            url: '../api/v1/inventaire/ligne/maj-reserve',
+            method: 'GET',
+            params: {id: id},
+            success: function (rep) {
+                var o = Ext.JSON.decode(rep.responseText, true) || {};
+                if (document.getElementById('inv-bulle-commentaire') !== bulle) {
+                    return;
+                }
+                etat = {base: Number(o.base) || 0, reserve: Number(o.reserve) || 0};
+                bulle.querySelector('.inv-maj-machine').innerHTML = 'Machine : rayon <b>' + etat.base
+                        + '</b> · réserve <b>' + etat.reserve + '</b> · total <b>' + (etat.base + etat.reserve) + '</b>';
+                if (!dejaSaisi && o.quantite !== undefined && Number(o.quantite) !== 0) {
+                    champRayon.value = String(o.rayon);
+                }
+                if (!dejaSaisi && o.reserveComptee !== undefined) {
+                    champComptee.value = String(o.reserveComptee);
+                }
+                calculer();
+                placer();
+                prendre();
+                if (!dejaSaisi && document.activeElement === champRayon) {
+                    champRayon.select();
+                }
+            },
+            failure: function (rep) {
+                var o = Ext.JSON.decode(rep.responseText, true) || {};
+                msg.textContent = o.errors || o.msg || ('Stock illisible (serveur : ' + rep.status + ').');
+            }
+        });
+    },
     fermerCommentaire: function () {
+        if (Me.gardeCurseurBulle) {
+            document.removeEventListener('focusin', Me.gardeCurseurBulle, true);
+            Me.gardeCurseurBulle = null;
+        }
         if (Me.clicHorsBulle) {
             document.removeEventListener('mousedown', Me.clicHorsBulle, true);
             Me.clicHorsBulle = null;
@@ -2381,6 +2751,20 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 + ' border: 1px solid #9aa4b2; color: #6b7685; font-weight: 700; font-size: 13px; text-align: center; opacity: .35; }'
                 + '.x-grid-row-over .inv-badge-commentaire, .x-grid-row-focused .inv-badge-commentaire { opacity: 1; }'
                 + '.inv-badge-commentaire.inv-badge-commentaire-plein { opacity: 1; background: #0B5CD5; border-color: #0B5CD5; color: #fff; font-size: 12px; }'
+                /* cahier des charges du 13/12 : MAJ rapide de la reserve sur la ligne */
+                + '.inv-cell-rappel .x-grid-cell-inner { color: #5b6b7c; font-size: 13px; }'
+                + '.inv-cell-maj .x-grid-cell-inner { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }'
+                + '.inv-maj-bouton { display: inline-block; padding: 0 7px; border: 1px solid #b9c4d0; border-radius: 9px; color: #4a5868; background: #fff; cursor: pointer; font-size: 11px; line-height: 16px; }'
+                + '.x-grid-row-over .inv-maj-bouton, .inv-maj-bouton:hover { border-color: #0B5CD5; color: #0B5CD5; }'
+                + '.inv-maj-bouton.inv-maj-plein { padding: 0 5px; }'
+                + '.inv-maj-texte { color: #1f3b63; font-weight: 600; }'
+                + '.inv-ecart-nul { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #eef1f4; color: #4a5868; text-align: center; }'
+                + '.inv-bulle-maj .inv-maj-machine { margin: 2px 0 6px; color: #4a5868; font-size: 12px; }'
+                + '.inv-bulle-maj .inv-maj-champs { display: flex; gap: 8px; }'
+                + '.inv-bulle-maj .inv-maj-champs label { flex: 1; font-size: 11px; color: #4a5868; }'
+                + '.inv-bulle-maj .inv-maj-champs input { display: block; width: 100%; box-sizing: border-box; margin-top: 2px; font-size: 16px; font-weight: 700; text-align: right; }'
+                + '.inv-bulle-maj .inv-maj-apercu { margin-top: 6px; font-size: 12px; min-height: 18px; }'
+                + '.inv-bulle-maj .inv-maj-erreur { color: #b42318; }'
                 + '.inv-bulle-commentaire { position: fixed; z-index: 30000; background: #fff; border: 1px solid #0B5CD5; border-radius: 6px;'
                 + ' box-shadow: 0 6px 18px rgba(0,0,0,.18); padding: 8px 10px; font: 13px Arial, sans-serif; box-sizing: border-box; }'
                 + '.inv-bulle-commentaire:before { content: ""; position: absolute; left: var(--fleche, 14px); width: 12px; height: 12px;'

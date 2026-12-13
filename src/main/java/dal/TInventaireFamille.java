@@ -68,6 +68,26 @@ public class TInventaireFamille implements Serializable {
     /** Commentaire facultatif de la ligne (retour du 13/12, V8.5.9). */
     @Column(name = "str_COMMENTAIRE", length = 255)
     private String strCOMMENTAIRE;
+    /*
+     * Cahier des charges du 13/12 (V8.6.0) : MAJ rapide de la reserve et reserve comptee saisies depuis la ligne. Lues
+     * seulement par JPA : elles sont ecrites par des ordres SQL (saisie, actualisation, cloture), jamais par un merge
+     * d'une entite qui pourrait etre perimee.
+     */
+    @Column(name = "int_MAJ_QTE", insertable = false, updatable = false)
+    private Integer intMAJQTE;
+    @Column(name = "int_MAJ_RAYON_VU", insertable = false, updatable = false)
+    private Integer intMAJRAYONVU;
+    @Column(name = "int_MAJ_RESERVE_VU", insertable = false, updatable = false)
+    private Integer intMAJRESERVEVU;
+    @Column(name = "int_RESERVE_COMPTEE", insertable = false, updatable = false)
+    private Integer intRESERVECOMPTEE;
+    @Column(name = "int_ECART_RESERVE", insertable = false, updatable = false)
+    private Integer intECARTRESERVE;
+    @Column(name = "lg_USER_MAJ", insertable = false, updatable = false)
+    private String lgUSERMAJ;
+    @Column(name = "dt_MAJ", insertable = false, updatable = false)
+    @Temporal(TemporalType.TIMESTAMP)
+    private Date dtMAJ;
     @JoinColumn(name = "lg_FAMILLE_ID", referencedColumnName = "lg_FAMILLE_ID")
     @ManyToOne
     private TFamille lgFAMILLEID;
@@ -152,6 +172,34 @@ public class TInventaireFamille implements Serializable {
 
     public void setStrCOMMENTAIRE(String strCOMMENTAIRE) {
         this.strCOMMENTAIRE = strCOMMENTAIRE;
+    }
+
+    public Integer getIntMAJQTE() {
+        return intMAJQTE;
+    }
+
+    public Integer getIntMAJRAYONVU() {
+        return intMAJRAYONVU;
+    }
+
+    public Integer getIntMAJRESERVEVU() {
+        return intMAJRESERVEVU;
+    }
+
+    public Integer getIntRESERVECOMPTEE() {
+        return intRESERVECOMPTEE;
+    }
+
+    public Integer getIntECARTRESERVE() {
+        return intECARTRESERVE;
+    }
+
+    public String getLgUSERMAJ() {
+        return lgUSERMAJ;
+    }
+
+    public Date getDtMAJ() {
+        return dtMAJ;
     }
 
     public TFamille getLgFAMILLEID() {

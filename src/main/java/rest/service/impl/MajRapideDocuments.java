@@ -164,8 +164,10 @@ public class MajRapideDocuments {
                 + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id),"
                 + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id AND l.statut <> 'A_VALIDER'),"
                 + " (SELECT MAX(l.dt_VALIDATION) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id),"
-                + " m.dt_ANNULATION, " + String.format(OPERATEUR, "a") + ", m.str_MOTIF_ANNULATION" + LISTE_FROM + w
-                + " ORDER BY m.dt_CREATED DESC, m.id DESC");
+                + " m.dt_ANNULATION, " + String.format(OPERATEUR, "a") + ", m.str_MOTIF_ANNULATION,"
+                /* cahier des charges du 13/12 : MAJ ecrite par la cloture d'un inventaire (badge) */
+                + " m.lg_INVENTAIRE_ID, (SELECT v.str_NAME FROM t_inventaire v WHERE v.lg_INVENTAIRE_ID = m.lg_INVENTAIRE_ID)"
+                + LISTE_FROM + w + " ORDER BY m.dt_CREATED DESC, m.id DESC");
         for (int i = 0; i < p.size(); i++) {
             c.setParameter(i + 1, p.get(i));
             q.setParameter(i + 1, p.get(i));
@@ -182,7 +184,8 @@ public class MajRapideDocuments {
                     .put("userId", texte(r[3])).put("operateur", texte(r[4])).put("motif", texte(r[5]))
                     .put("nbLignes", entier(r[6])).put("nbValidees", entier(r[7])).put("dtValidation", date(r[8]))
                     .put("dtAnnulation", date(r[9])).put("annulePar", texte(r[10])).put("motifAnnulation", texte(r[11]))
-                    .put("modifiable", EN_COURS.equals(texte(r[2])) && user.getLgUSERID().equals(texte(r[3]))));
+                    .put("modifiable", EN_COURS.equals(texte(r[2])) && user.getLgUSERID().equals(texte(r[3])))
+                    .put("inventaireId", texte(r[12])).put("inventaire", texte(r[13])));
         }
         return new JSONObject().put("total", ((Number) c.getSingleResult()).longValue()).put("data", out);
     }
