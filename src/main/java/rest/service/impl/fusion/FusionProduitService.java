@@ -134,9 +134,10 @@ public class FusionProduitService {
                 "SELECT COALESCE(SUM(int_NUMBER),0) FROM t_type_stock_famille WHERE lg_FAMILLE_ID = ?1"
                         + " AND lg_TYPE_STOCK_ID = ?2 AND lg_EMPLACEMENT_ID = ?3",
                 id, TYPE_STOCK_RESERVE, EMPLACEMENT_OFFICINE);
-        for (Object[] r : lignes("SELECT lg_LOT_ID, int_NUM_LOT, COALESCE(current_stock,0) FROM t_lot"
+        for (Object[] r : lignes("SELECT lg_LOT_ID, int_NUM_LOT, COALESCE(current_stock,0),"
+                + " DATE_FORMAT(dt_PEREMPTION, '%Y-%m-%d') FROM t_lot"
                 + " WHERE lg_FAMILLE_ID = ?1 ORDER BY dt_CREATED, lg_LOT_ID", id)) {
-            e.lots.add(new FusionPlan.Lot(s(r[0]), s(r[1]), n(r[2])));
+            e.lots.add(new FusionPlan.Lot(s(r[0]), s(r[1]), n(r[2]), s(r[3])));
         }
         for (Object[] r : lignes(
                 "SELECT lg_FAMILLE_GROSSISTE_ID, lg_GROSSISTE_ID, str_CODE_ARTICLE FROM t_famille_grossiste"
@@ -262,6 +263,10 @@ public class FusionProduitService {
                         + " WHERE i.lg_FAMILLE_ID IN (?1, ?2) AND v.str_STATUT <> 'is_Closed'",
                 sid, cid) > 0) {
             r.add("Un inventaire en cours porte l'une des deux fiches.");
+        }
+        if (compte("SELECT COUNT(*) FROM kit_composant c JOIN kit k ON k.id = c.kit_id WHERE c.lg_FAMILLE_ID = ?1"
+                + " AND k.statut NOT IN ('ARCHIVE', 'SUPPRIME')", sid) > 0) {
+            r.add("La fiche à absorber est un composant d'un kit actif : la retirer du kit d'abord.");
         }
         if (compte("SELECT COUNT(*) FROM t_preenregistrement_detail d JOIN t_preenregistrement p"
                 + " ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE d.lg_FAMILLE_ID = ?1"
@@ -444,6 +449,13 @@ public class FusionProduitService {
         }
     }
 
+    private void ajouterUg(String familleId, String emplacement, int delta) {
+        if (delta != 0) {
+            executer("UPDATE t_famille_stock SET int_UG = GREATEST(0, COALESCE(int_UG,0) + ?1)"
+                    + " WHERE lg_FAMILLE_ID = ?2 AND lg_EMPLACEMENT_ID = ?3", delta, familleId, emplacement);
+        }
+    }
+
     private void ajouterReserve(String familleId, String modeleId, int delta, Timestamp quand) {
         int maj = executer(
                 "UPDATE t_type_stock_famille SET int_NUMBER = COALESCE(int_NUMBER,0) + ?1, dt_UPDATED = ?2"
@@ -518,14 +530,20 @@ public class FusionProduitService {
 
             int prixCible = (Integer) retenu.get("prix"), pafCible = (Integer) retenu.get("paf");
             for (FusionPlan.Transfert t : plan.transferts) {
+                int ug = (int) compte("SELECT COALESCE(SUM(COALESCE(int_UG,0)),0) FROM t_famille_stock"
+                        + " WHERE lg_FAMILLE_ID = ?1 AND lg_EMPLACEMENT_ID = ?2", sourceId, t.emplacement);
+                ug = Math.max(0, Math.min(ug, t.quantite));
                 ajouterStock(sourceId, t.emplacement, -t.quantite, quand);
                 ajouterStock(cibleId, t.emplacement, t.quantite, quand);
+                ajouterUg(sourceId, t.emplacement, -ug);
+                ajouterUg(cibleId, t.emplacement, ug);
                 mouvement(fusionId, MVT_FUSION_SORTIE, sourceId, t.emplacement, userId, t.quantite, t.sourceAvant,
                         t.sourceApres(), (Integer) src.get("prix"), (Integer) src.get("paf"), quand);
                 mouvement(fusionId, MVT_FUSION_ENTREE, cibleId, t.emplacement, userId, t.quantite, t.cibleAvant,
                         t.cibleApres(), prixCible, pafCible, quand);
+                // valeur_avant : unites gratuites transferees, rendues a l'annulation
                 ligne(fusionId, "STOCK", t.emplacement, null, nomEmplacement(t.emplacement), t.quantite, t.sourceAvant,
-                        t.cibleAvant, null, null);
+                        t.cibleAvant, String.valueOf(ug), null);
             }
             if (plan.reserveTransferee > 0) {
                 ajouterReserve(cibleId, sourceId, plan.reserveTransferee, quand);
@@ -555,7 +573,9 @@ public class FusionProduitService {
                 } else {
                     executer("UPDATE t_famille_grossiste SET str_STATUT = 'disable', dt_UPDATED = ?1"
                             + " WHERE lg_FAMILLE_GROSSISTE_ID = ?2", quand, c.code.id);
-                    String avantCible = lireCode(c.ligneCible.id);
+                    // valeur d'avant la fusion (et non la valeur intermediaire laissee par une autre ligne de la
+                    // source)
+                    String avantCible = codeAvant(c.ligneCible.id, es, ec);
                     if (!Objects.equals(avantCible, c.codeCibleApres)) {
                         executer(
                                 "UPDATE t_famille_grossiste SET str_CODE_ARTICLE = ?1, dt_UPDATED = ?2"
@@ -612,6 +632,17 @@ public class FusionProduitService {
         logService.journaliser(user, sourceId, desc + " - fusion " + fusionId, TypeLog.FUSION_PRODUIT, cible, null);
     }
 
+    private static String codeAvant(String ligneId, FusionPlan.Fiche es, FusionPlan.Fiche ec) {
+        for (FusionPlan.Fiche f : List.of(ec, es)) {
+            for (FusionPlan.Code c : f.codes) {
+                if (c.id.equals(ligneId)) {
+                    return c.code;
+                }
+            }
+        }
+        return null;
+    }
+
     private String lireCode(String familleGrossisteId) {
         List<Object[]> l = lignes("SELECT str_CODE_ARTICLE FROM t_famille_grossiste WHERE lg_FAMILLE_GROSSISTE_ID = ?1",
                 familleGrossisteId);
@@ -637,6 +668,10 @@ public class FusionProduitService {
                 id, ETAT_FAITE, quand, sourceId, cibleId) > 0) {
             return "Une autre fusion a eu lieu depuis sur l'une des deux fiches : l'annuler d'abord.";
         }
+        String modifiee = ficheModifieeDepuis(id, sourceId, cibleId);
+        if (modifiee != null) {
+            return modifiee;
+        }
         for (Object[] l : lignes(
                 "SELECT reference_id, quantite, stock_source_avant, stock_cible_avant FROM t_fusion_produit_ligne"
                         + " WHERE fusion_id = ?1 AND nature = 'STOCK'",
@@ -650,6 +685,51 @@ public class FusionProduitService {
             }
         }
         return null;
+    }
+
+    /**
+     * Contre-verification du 13/12, point 4 : l'annulation reecrit le prix, la TVA, le code secondaire, l'EAN de la
+     * fiche gardee, la reserve et la fiche absorbee. Si l'une de ces valeurs a change depuis la fusion, l'annulation
+     * ecraserait une saisie posterieure : elle est refusee.
+     */
+    private String ficheModifieeDepuis(String id, String sourceId, String cibleId) {
+        List<Object[]> fp = lignes("SELECT prix_choisi, paf_choisi, tva_choisie, cible_cip2_avant, cible_ean_avant"
+                + " FROM t_fusion_produit WHERE id = ?1", id);
+        List<Object[]> fc = lignes("SELECT int_PRICE, int_PAF, lg_CODE_TVA_ID, int_CIP2, int_EAN13 FROM t_famille"
+                + " WHERE lg_FAMILLE_ID = ?1", cibleId);
+        List<Object[]> fs = lignes("SELECT str_STATUT FROM t_famille WHERE lg_FAMILLE_ID = ?1", sourceId);
+        if (fp.isEmpty() || fc.isEmpty() || fs.isEmpty()) {
+            return "Fiche introuvable : annulation impossible.";
+        }
+        Object[] t = fp.get(0), c = fc.get(0);
+        String cip2 = s(t[3]), ean = s(t[4]);
+        Integer reserveCible = null, reserveSource = null;
+        for (Object[] l : lignes("SELECT nature, reference_id, valeur_apres, quantite, stock_source_avant,"
+                + " stock_cible_avant FROM t_fusion_produit_ligne WHERE fusion_id = ?1"
+                + " AND nature IN ('CODE_SECONDAIRE', 'EAN', 'RESERVE')", id)) {
+            if ("EAN".equals(s(l[0]))) {
+                ean = s(l[2]);
+            } else if ("CODE_SECONDAIRE".equals(s(l[0])) && sourceId.equals(s(l[1]))) {
+                cip2 = s(l[2]);
+            } else if ("RESERVE".equals(s(l[0]))) {
+                reserveCible = n(l[5]) + n(l[3]);
+                reserveSource = n(l[4]) - n(l[3]);
+            }
+        }
+        boolean change = n(c[0]) != n(t[0]) || n(c[1]) != n(t[1]) || !Objects.equals(s(c[2]), s(t[2]))
+                || !Objects.equals(StringUtils.trimToNull(s(c[3])), StringUtils.trimToNull(cip2))
+                || !Objects.equals(StringUtils.trimToNull(s(c[4])), StringUtils.trimToNull(ean))
+                || !"disable".equals(s(fs.get(0)[0]));
+        if (!change && reserveCible != null) {
+            String r = "SELECT COALESCE(SUM(int_NUMBER),0) FROM t_type_stock_famille WHERE lg_FAMILLE_ID = ?1"
+                    + " AND lg_TYPE_STOCK_ID = ?2 AND lg_EMPLACEMENT_ID = ?3";
+            change = compte(r, cibleId, TYPE_STOCK_RESERVE, EMPLACEMENT_OFFICINE) != reserveCible
+                    || compte(r, sourceId, TYPE_STOCK_RESERVE, EMPLACEMENT_OFFICINE) != reserveSource;
+        }
+        return change
+                ? "Une des deux fiches a été modifiée depuis la fusion (prix, TVA, codes, EAN, réserve ou statut) :"
+                        + " annulation impossible."
+                : null;
     }
 
     /** Annule une fusion par les mouvements inverses, tant que rien n'a bouge sur la cible. */
@@ -684,7 +764,8 @@ public class FusionProduitService {
             String userId = user.getLgUSERID();
             Map<String, Object> src = fiche(sourceId, false);
             for (Object[] li : lignes("SELECT nature, reference_id, reference_cible, quantite, stock_source_avant,"
-                    + " stock_cible_avant, valeur_avant, valeur_apres FROM t_fusion_produit_ligne WHERE fusion_id = ?1",
+                    + " stock_cible_avant, valeur_avant, valeur_apres FROM t_fusion_produit_ligne WHERE fusion_id = ?1"
+                    + " ORDER BY CASE nature WHEN 'CODE_REMPLACE' THEN 0 WHEN 'CODE_GROSSISTE' THEN 1 ELSE 2 END",
                     fusionId)) {
                 String nature = s(li[0]), ref = s(li[1]), refCible = s(li[2]);
                 int q = n(li[3]);
@@ -693,6 +774,9 @@ public class FusionProduitService {
                     int cibAvant = n(li[5]) + q, srcAvant = n(li[4]) - q;
                     ajouterStock(cibleId, ref, -q, quand);
                     ajouterStock(sourceId, ref, q, quand);
+                    int ugRendue = s(li[6]) == null ? 0 : Integer.parseInt(s(li[6]));
+                    ajouterUg(cibleId, ref, -ugRendue);
+                    ajouterUg(sourceId, ref, ugRendue);
                     mouvement(fusionId, MVT_ANNUL_FUSION_ENTREE, cibleId, ref, userId, q, cibAvant, cibAvant - q,
                             n(f[13]), n(f[14]), quand);
                     mouvement(fusionId, MVT_ANNUL_FUSION_SORTIE, sourceId, ref, userId, q, srcAvant, srcAvant + q,
@@ -792,10 +876,18 @@ public class FusionProduitService {
 
     /** Identifiants des fiches fusionnees (actives) dans ce produit, pour les statistiques « fiches fusionnees ». */
     public List<String> fichesFusionnees(String cibleId) {
+        // en chaine : A fusionnee dans B, puis B dans C, donne A et B pour C, une fois chacune
         List<String> ids = new ArrayList<>();
-        for (Object[] r : lignes("SELECT source_id FROM t_fusion_produit WHERE cible_id = ?1 AND etat = ?2", cibleId,
-                ETAT_FAITE)) {
-            ids.add(s(r[0]));
+        java.util.Deque<String> a = new java.util.ArrayDeque<>(List.of(cibleId));
+        java.util.Set<String> vus = new java.util.HashSet<>(List.of(cibleId));
+        while (!a.isEmpty()) {
+            for (Object[] r : lignes("SELECT source_id FROM t_fusion_produit WHERE cible_id = ?1 AND etat = ?2",
+                    a.poll(), ETAT_FAITE)) {
+                if (vus.add(s(r[0]))) {
+                    ids.add(s(r[0]));
+                    a.add(s(r[0]));
+                }
+            }
         }
         return ids;
     }

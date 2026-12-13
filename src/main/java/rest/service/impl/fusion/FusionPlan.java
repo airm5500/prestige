@@ -19,11 +19,24 @@ public final class FusionPlan {
         public final String id;
         public final String numero;
         public final int stock;
+        /** Peremption (jour, aaaa-mm-jj) : deux lots de meme numero ne sont additionnes que s'ils ont la meme. */
+        public final String peremption;
 
         public Lot(String id, String numero, int stock) {
+            this(id, numero, stock, null);
+        }
+
+        public Lot(String id, String numero, int stock, String peremption) {
             this.id = id;
             this.numero = numero;
             this.stock = stock;
+            this.peremption = peremption;
+        }
+
+        /** Cle de rapprochement : numero nettoye et peremption ; null si le lot n'a pas de numero. */
+        String cle() {
+            String n = nettoyer(numero);
+            return n == null ? null : n + "|" + (peremption == null ? "" : peremption);
         }
     }
 
@@ -166,7 +179,7 @@ public final class FusionPlan {
 
         Map<String, Lot> lotsCibleParNumero = new LinkedHashMap<>();
         for (Lot l : cible.lots) {
-            String n = nettoyer(l.numero);
+            String n = l.cle();
             if (n != null) {
                 lotsCibleParNumero.putIfAbsent(n, l);
             }
@@ -174,7 +187,7 @@ public final class FusionPlan {
         List<LotAction> lots = new ArrayList<>();
         Map<String, Integer> ajouts = new LinkedHashMap<>();
         for (Lot l : source.lots) {
-            String n = nettoyer(l.numero);
+            String n = l.cle();
             Lot lc = n == null ? null : lotsCibleParNumero.get(n);
             if (lc == null) {
                 lots.add(new LotAction(l, null, 0));
