@@ -293,4 +293,13 @@ public interface ReserveService {
      * titre est vide/null, on retombe sur le nom par defaut "Inventaire reserve du ...".
      */
     JSONObject createInventaireFromSelection(TUser user, java.util.Set<String> ids, String commentaire, String titre);
+
+    /**
+     * Demande du 12/12 (ferke) : validation d'une ligne de mise en place de la reserve (fiche R -> reserve du
+     * principal), dans sa propre transaction.
+     */
+    JSONObject miseEnPlace(TUser user, long ligneId);
+
+    /** Validation de plusieurs lignes de mise en place, chacune dans sa transaction. */
+    JSONObject miseEnPlaceLot(TUser user, java.util.List<Long> ligneIds);
 }

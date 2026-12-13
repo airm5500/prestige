@@ -91,11 +91,11 @@ public class MajRapideDocuments {
         }
     }
 
-    /** En-tete d'une MAJ du magasin de l'utilisateur, ou null. [statut, auteur] */
+    /** En-tete d'une MAJ du magasin de l'utilisateur, ou null. [statut, auteur, type] */
     private Object[] entete(TUser user, int majId, boolean verrou) {
         @SuppressWarnings("unchecked")
         List<Object[]> r = em
-                .createNativeQuery("SELECT statut, lg_USER_ID FROM maj_rapide_reserve WHERE id = ?1"
+                .createNativeQuery("SELECT statut, lg_USER_ID, str_TYPE FROM maj_rapide_reserve WHERE id = ?1"
                         + " AND lg_EMPLACEMENT_ID = ?2" + (verrou ? " FOR UPDATE" : ""))
                 .setParameter(1, majId).setParameter(2, empl(user)).getResultList();
         return r.isEmpty() ? null : r.get(0);
@@ -115,6 +115,20 @@ public class MajRapideDocuments {
         }
         return null;
     }
+
+    /**
+     * Demande du 12/12 (ferke) : une mise en place de la reserve (lignes importees, fiche R -> principal) ne se saisit
+     * ni ne se valide par l'ecran des MAJ habituelles, qui ignore la fiche R.
+     */
+    private String refusSaisieMaj(TUser user, Object[] e) {
+        String r = refusModification(user, e);
+        if (r == null && e != null && e.length > 2 && TYPE_MISE_EN_PLACE.equals(texte(e[2]))) {
+            return "Cette MAJ est une mise en place de la réserve : reprenez-la depuis son écran.";
+        }
+        return r;
+    }
+
+    static final String TYPE_MISE_EN_PLACE = "MISE_EN_PLACE";
 
     // ------------------------------------------------------------------ creation et liste
 
@@ -164,8 +178,8 @@ public class MajRapideDocuments {
                 + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id),"
                 + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id AND l.statut <> 'A_VALIDER'),"
                 + " (SELECT MAX(l.dt_VALIDATION) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id),"
-                + " m.dt_ANNULATION, " + String.format(OPERATEUR, "a") + ", m.str_MOTIF_ANNULATION" + LISTE_FROM + w
-                + " ORDER BY m.dt_CREATED DESC, m.id DESC");
+                + " m.dt_ANNULATION, " + String.format(OPERATEUR, "a") + ", m.str_MOTIF_ANNULATION, m.str_TYPE"
+                + LISTE_FROM + w + " ORDER BY m.dt_CREATED DESC, m.id DESC");
         for (int i = 0; i < p.size(); i++) {
             c.setParameter(i + 1, p.get(i));
             q.setParameter(i + 1, p.get(i));
@@ -182,6 +196,7 @@ public class MajRapideDocuments {
                     .put("userId", texte(r[3])).put("operateur", texte(r[4])).put("motif", texte(r[5]))
                     .put("nbLignes", entier(r[6])).put("nbValidees", entier(r[7])).put("dtValidation", date(r[8]))
                     .put("dtAnnulation", date(r[9])).put("annulePar", texte(r[10])).put("motifAnnulation", texte(r[11]))
+                    .put("type", texte(r[12]))
                     .put("modifiable", EN_COURS.equals(texte(r[2])) && user.getLgUSERID().equals(texte(r[3]))));
         }
         return new JSONObject().put("total", ((Number) c.getSingleResult()).longValue()).put("data", out);
@@ -211,7 +226,8 @@ public class MajRapideDocuments {
         List<Object[]> en = em
                 .createNativeQuery("SELECT m.id, m.dt_CREATED, m.statut, m.lg_USER_ID, " + String.format(OPERATEUR, "u")
                         + ", m.int_MOTIF_DEFAUT_ID, m.dt_ANNULATION, " + String.format(OPERATEUR, "a")
-                        + ", m.str_MOTIF_ANNULATION" + LISTE_FROM + " WHERE m.id = ?1 AND m.lg_EMPLACEMENT_ID = ?2")
+                        + ", m.str_MOTIF_ANNULATION, m.str_TYPE" + LISTE_FROM
+                        + " WHERE m.id = ?1 AND m.lg_EMPLACEMENT_ID = ?2")
                 .setParameter(1, majId).setParameter(2, empl(user)).getResultList();
         if (en.isEmpty()) {
             return refus("MAJ rapide introuvable.");
@@ -225,8 +241,9 @@ public class MajRapideDocuments {
         List<Object[]> rows = em.createNativeQuery("SELECT l.id, l.lg_FAMILLE_ID, f.int_CIP, f.str_NAME,"
                 + " l.int_RAYON_VU, l.int_RESERVE_VU, l.int_RAYON, l.int_RESERVE, l.int_MOTIF_ID, mo.libelle,"
                 + " l.str_COMMENTAIRE, l.statut, l.str_ETAT, l.dt_VALIDATION, " + String.format(OPERATEUR, "v")
-                + ", mv.str_TYPE, mv.int_QTE FROM maj_rapide_reserve_ligne l"
-                + " JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID"
+                + ", mv.str_TYPE, mv.int_QTE, sf.int_CIP, sf.str_NAME, l.int_SOURCE_VU, l.lg_FAMILLE_SOURCE_ID"
+                + " FROM maj_rapide_reserve_ligne l" + " JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID"
+                + " LEFT JOIN t_famille sf ON sf.lg_FAMILLE_ID = l.lg_FAMILLE_SOURCE_ID"
                 + " LEFT JOIN motif_maj_rapide_reserve mo ON mo.id = l.int_MOTIF_ID"
                 + " LEFT JOIN t_user v ON v.lg_USER_ID = l.lg_USER_VALIDATION"
                 + " LEFT JOIN t_mouvement_reserve mv ON mv.lg_MOUVEMENT_ID = l.lg_MOUVEMENT_ID"
@@ -238,19 +255,24 @@ public class MajRapideDocuments {
                     .put("reserveVu", entier(r[5])).put("motifId", r[8] == null ? JSONObject.NULL : entier(r[8]))
                     .put("motif", texte(r[9])).put("commentaire", texte(r[10])).put("statut", texte(r[11]))
                     .put("etat", texte(r[12])).put("dtValidation", date(r[13])).put("validePar", texte(r[14]))
-                    .put("sens",
-                            r[15] == null ? ""
-                                    : "REASSORT".equals(texte(r[15])) ? "Réserve → rayon" : "Rayon → réserve")
+                    .put("sens", r[15] == null ? ""
+                            : "REASSORT".equals(texte(r[15])) ? "Réserve → rayon"
+                                    : "AJUSTEMENT".equals(texte(r[15])) ? "Fiche R → réserve" : "Rayon → réserve")
                     .put("qte", r[16] == null ? JSONObject.NULL : entier(r[16]));
             l.put("rayon", r[6] == null ? JSONObject.NULL : entier(r[6]));
             l.put("reserve", r[7] == null ? JSONObject.NULL : entier(r[7]));
+            /* demande du 12/12 : ligne de mise en place, fiche R d'origine et son stock vu */
+            if (r[20] != null) {
+                l.put("sourceCip", texte(r[17])).put("sourceDesignation", texte(r[18])).put("sourceVu",
+                        r[19] == null ? JSONObject.NULL : entier(r[19]));
+            }
             lignes.put(l);
         }
         return new JSONObject().put("success", true).put("id", entier(e[0])).put("dtCreation", date(e[1]))
                 .put("statut", texte(e[2])).put("userId", texte(e[3])).put("operateur", texte(e[4]))
                 .put("motifDefautId", e[5] == null ? JSONObject.NULL : entier(e[5])).put("dtAnnulation", date(e[6]))
                 .put("annulePar", texte(e[7])).put("motifAnnulation", texte(e[8])).put("modifiable", modifiable)
-                .put("lignes", lignes);
+                .put("type", texte(e[9])).put("lignes", lignes);
     }
 
     /** Lignes a valider dont le stock a bouge : valeurs actuelles reprises, saisies effacees, ligne signalee. */
@@ -264,7 +286,7 @@ public class MajRapideDocuments {
                 + "  fs.int_NUMBER_AVAILABLE, ', réserve ', l.int_RESERVE_VU, ' → ', t.int_NUMBER, ') : ressaisir.'),"
                 + "  l.int_RAYON_VU = fs.int_NUMBER_AVAILABLE, l.int_RESERVE_VU = t.int_NUMBER,"
                 + "  l.int_RAYON = NULL, l.int_RESERVE = NULL, l.dt_UPDATED = NOW()"
-                + " WHERE l.maj_id = ?1 AND l.statut = 'A_VALIDER'"
+                + " WHERE l.maj_id = ?1 AND l.statut = 'A_VALIDER' AND l.lg_FAMILLE_SOURCE_ID IS NULL"
                 + "  AND (fs.int_NUMBER_AVAILABLE <> l.int_RAYON_VU OR t.int_NUMBER <> l.int_RESERVE_VU)")
                 .setParameter(1, majId).setParameter(2, empl).executeUpdate();
     }
@@ -278,7 +300,7 @@ public class MajRapideDocuments {
      */
     public JSONObject enregistrerLigne(TUser user, int majId, JSONObject in) {
         Object[] e = entete(user, majId, true);
-        String r = refusModification(user, e);
+        String r = refusSaisieMaj(user, e);
         if (r != null) {
             return refus(r);
         }
@@ -413,11 +435,10 @@ public class MajRapideDocuments {
     /** Lignes a valider de la MAJ, pretes pour ReserveService.majRapide (majLigneId compris). */
     public List<JSONObject> lignesAValider(int majId, Set<String> familles) {
         @SuppressWarnings("unchecked")
-        List<Object[]> rows = em
-                .createNativeQuery("SELECT id, lg_FAMILLE_ID, int_RAYON_VU, int_RESERVE_VU,"
-                        + " int_RAYON, int_RESERVE, int_MOTIF_ID, str_COMMENTAIRE FROM maj_rapide_reserve_ligne"
-                        + " WHERE maj_id = ?1 AND statut = 'A_VALIDER' ORDER BY lg_FAMILLE_ID")
-                .setParameter(1, majId).getResultList();
+        List<Object[]> rows = em.createNativeQuery("SELECT id, lg_FAMILLE_ID, int_RAYON_VU, int_RESERVE_VU,"
+                + " int_RAYON, int_RESERVE, int_MOTIF_ID, str_COMMENTAIRE FROM maj_rapide_reserve_ligne"
+                + " WHERE maj_id = ?1 AND statut = 'A_VALIDER' AND lg_FAMILLE_SOURCE_ID IS NULL"
+                + " ORDER BY lg_FAMILLE_ID").setParameter(1, majId).getResultList();
         List<JSONObject> out = new ArrayList<>();
         for (Object[] r : rows) {
             if (familles != null && !familles.isEmpty() && !familles.contains(texte(r[1]))) {
@@ -479,7 +500,7 @@ public class MajRapideDocuments {
 
     /** Controle avant validation (hors transaction des lignes). */
     public String refusValidation(TUser user, int majId) {
-        return refusModification(user, entete(user, majId, false));
+        return refusSaisieMaj(user, entete(user, majId, false));
     }
 
     // ------------------------------------------------------------------ inventaire et impression
