@@ -215,4 +215,41 @@ public final class EcartsInventaire {
         return (inventaire == null ? "" : inventaire) + " · " + f + (stock ? " · avec le stock machine" : "")
                 + (reserve ? " · stock réserve au " + le : "");
     }
+
+    /**
+     * Retour du 12/12 (point 1e) : partie du nom du fichier de la liste des ecarts qui dit son perimetre : « Total »
+     * quand tous les emplacements sont imprimes, sinon le libelle de l'emplacement choisi (nettoye comme le nom de
+     * l'inventaire : sans accents, separateurs remplaces par « _ », 40 caracteres au plus).
+     */
+    public static String perimetreFichier(String libelleEmplacement) {
+        String e = nettoyerNomFichier(libelleEmplacement);
+        if (e.isEmpty()) {
+            return "Total";
+        }
+        return e.length() > 40 ? e.substring(0, 40).replaceAll("_+$", "") : e;
+    }
+
+    /** Texte reduit aux lettres et chiffres non accentues, separes par « _ », sans « _ » en tete ni en fin. */
+    public static String nettoyerNomFichier(String texte) {
+        if (texte == null) {
+            return "";
+        }
+        return java.text.Normalizer.normalize(texte, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
+    }
+
+    /**
+     * Lignes que la liste des ecarts imprimerait (meme regle que {@link #retenue}) : sert a prevenir, sans generer de
+     * PDF, qu'il n'y a aucun ecart (point 1e). {@code ecarts} : les ecarts (compte - stock machine) des lignes.
+     */
+    public static int nombreRetenues(java.util.Collection<Integer> ecarts, String filtre) {
+        int n = 0;
+        for (Integer e : ecarts) {
+            int v = e == null ? 0 : e;
+            if ("manquant".equalsIgnoreCase(filtre) ? v < 0 : "surplus".equalsIgnoreCase(filtre) ? v > 0 : v != 0) {
+                n++;
+            }
+        }
+        return n;
+    }
 }

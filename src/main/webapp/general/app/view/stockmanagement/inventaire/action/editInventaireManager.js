@@ -401,8 +401,16 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     dataIndex: 'str_NAME'
                                 }, {
                                     text: 'Designation',
-                                    flex: 1.3,
+                                    /* retour du 12/12 (point 1g) : designation elargie pour en montrer le plus possible,
+                                     * sur une seule ligne ; un nom trop long garde « ... » et s'affiche en entier au survol. */
+                                    flex: 2.6,
+                                    tdCls: 'inv-cell-designation',
                                     sortable: true,
+                                    renderer: function (v, m) {
+                                        var t = Ext.String.htmlEncode(v == null ? '' : String(v));
+                                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(t) + '"';
+                                        return t;
+                                    },
                                     dataIndex: 'str_DESCRIPTION'/*,
                                      editor: {
                                      xtype: 'textfield'
@@ -431,6 +439,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     flex: 1,
                                     sortable: true,
                                     dataIndex: 'int_PRICE',
+                                    /* retour du 12/12 (point 1d) : prix de vente en rouge */
+                                    tdCls: 'inv-cell-prix-vente',
                                     renderer: amountformat,
                                     align: 'right'
                                 }, {
@@ -448,6 +458,25 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     align: 'right',
                                     renderer: amountformat,
                                     flex: 1
+                                },
+                                {
+                                    /* retour du 12/12 (point 1g) : colonne « Compté » avant la quantite comptee, rond
+                                     * vert sur les lignes dont le comptage est enregistre (meme regle que le filtre
+                                     * « Articles inventories »). Lue dans la reponse de la page, sans requete de plus. */
+                                    text: 'Compté',
+                                    dataIndex: 'bool_COMPTE',
+                                    itemId: 'colDejaCompte',
+                                    width: 64,
+                                    align: 'center',
+                                    sortable: false,
+                                    menuDisabled: true,
+                                    renderer: function (v, m, r) {
+                                        if (r.raw && r.raw.bool_COMPTE === true) {
+                                            m.tdAttr = 'data-qtip="Déjà compté"';
+                                            return '<span class="inv-pastille-compte" aria-label="Déjà compté">&#10003;</span>';
+                                        }
+                                        return '';
+                                    }
                                 },
                                 {
                                     // La colonne nomme la ZONE reellement inventoriee : un
@@ -490,12 +519,14 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                 }
 
                                                 // Navigation standard avec les flèches
-                                                if (e.getKey() === e.UP) {
-                                                    grid.getPlugin('inventaireEditor').startEdit(Number(position.row) - 1, Number(position.column));
-                                                    return;
-                                                }
-                                                if (e.getKey() === e.DOWN) {
-                                                    grid.getPlugin('inventaireEditor').startEdit(Number(position.row) + 1, Number(position.column));
+                                                /* retour du 12/12 (point 1c) : sous Firefox, la fleche agissait aussi
+                                                 * dans la cellule qui venait de s'ouvrir (curseur deplace au debut ou a
+                                                 * la fin) et retirait la selection du chiffre. L'effet de la touche est
+                                                 * annule et le chiffre de la nouvelle cellule est selectionne. */
+                                                if (e.getKey() === e.UP || e.getKey() === e.DOWN) {
+                                                    e.preventDefault();
+                                                    grid.getPlugin('inventaireEditor').startEdit(Number(position.row) + (e.getKey() === e.UP ? -1 : 1), Number(position.column));
+                                                    Me.selectionnerSaisie();
                                                     return;
                                                 }
 
@@ -533,8 +564,17 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                                     return;
                                                                 }
 
+                                                                /* point 1g : la ligne est desormais comptee (pastille) */
+                                                                if (record.raw) {
+                                                                    record.raw.bool_COMPTE = true;
+                                                                }
                                                                 record.set("int_QTE_SORTIE", Number(int_NUMBER) - int_NUMBER_INIT);
                                                                 grid.getStore().commitChanges();
+                                                                /* quantite egale au stock : rien n'a change dans la ligne, ExtJS ne la redessine
+                                                                 * pas ; on la redessine pour afficher la pastille (contre-verification du 13/12) */
+                                                                if (grid.getStore().indexOf(record) >= 0) {
+                                                                    grid.getView().refreshNode(grid.getStore().indexOf(record));
+                                                                }
 
                                                                 var totalOnPage = grid.getStore().getCount();
                                                                 var currentRowIndex = position.row;
@@ -832,6 +872,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     margins: '0 0 0 10',
                                     id: 'lg_ZONE_GEO_ID',
                                     store: store_zonegeo,
+                                    /* recherche a partir de 2 lettres (retour du 12/12) ; en dessous, la liste se referme
+                                     * (doRawQuery) au lieu de garder les emplacements du texte d'avant (point 1h). */
                                     minChars: 2,
                                     /* champ emplacement mis en evidence en
                                      * permanence (independant du focus) */
@@ -840,11 +882,37 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     selectOnFocus: true,
                                     valueField: 'lg_ZONE_GEO_ID',
                                     displayField: 'str_LIBELLEE',
-                                    typeAhead: true,
+                                    /* retour du 12/12 (point 1h) : typeAhead completait le champ avec le premier
+                                     * emplacement trouve ; il fallait la touche Suppr pour que la liste se mette a
+                                     * jour. Meme correction que la recherche d'article de la vente, de la commande et
+                                     * de l'etiquetage : le champ garde le texte tape, le premier emplacement est
+                                     * seulement surligne, chaque frappe relance la recherche. */
+                                    typeAhead: false,
+                                    autoSelect: true,
+                                    queryCaching: false,
                                     queryMode: 'remote',
                                     pageSize: itemsPerPage, //ajout la barre de pagination
                                     flex: 1,
                                     emptyText: 'Sélectionner zone geographique... (F3)',
+                                    /* retour du 12/12 (point 1a) : le relachement d'une touche de fonction (F3 qui
+                                     * place le curseur ici) relancait une recherche sur le texte du champ : la liste
+                                     * complete se vidait pour ne garder que l'emplacement en cours. */
+                                    onKeyUp: function (e) {
+                                        var k = e.getKey();
+                                        if (k >= e.F1 && k <= e.F12) {
+                                            return;
+                                        }
+                                        return Ext.form.field.ComboBox.prototype.onKeyUp.apply(this, arguments);
+                                    },
+                                    /* retour du 12/12 (point 1h) : texte efface sous 2 lettres : la liste se referme
+                                     * au lieu de garder les emplacements du texte d'avant. */
+                                    doRawQuery: function () {
+                                        if ((this.getRawValue() || '').length < this.minChars) {
+                                            this.collapse();
+                                            return;
+                                        }
+                                        return Ext.form.field.ComboBox.prototype.doRawQuery.apply(this, arguments);
+                                    },
                                     /* Retour du 05/12 : un clic sur la ligne deja surlignee de la liste (celle que la
                                      * frappe propose, ou celle de la valeur d'avant) refermait la liste sans prendre la
                                      * valeur ni relire la grille : il fallait recliquer. Le clic prend toujours la ligne
@@ -877,6 +945,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     /* appui sur une ligne de la liste : la recherche en attente (lettre tapee juste
                                      * avant) ne recharge pas la liste sous la souris, sinon le clic etait perdu */
                                     listConfig: {
+                                        /* retour du 12/12 (point 1b) : ligne surlignee lisible (voir inv-liste-emplacement) */
+                                        cls: 'inv-liste-emplacement',
                                         listeners: {
                                             itemmousedown: function () {
                                                 var c = Ext.getCmp('lg_ZONE_GEO_ID');
@@ -1311,6 +1381,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 }]
         });
         this.callParent();
+        this.poserStyles();
         this.loadData();
         this.loadCloturePrivilege();
         this.on('afterlayout', this.loadStore, this, {
@@ -1475,10 +1546,71 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         Me.onPdfClick();
 
     },
+    /* retour du 12/12 (point 1e) : sans aucun ecart pour les filtres de l'ecran, F4 ou « Imprimer liste des
+     * ecarts » le disent sous le bouton, sans generer de PDF vide. Le nombre est demande au serveur (memes lignes
+     * que l'edition). */
     onbtnprintecart: function () {
-        str_NAME_FILE = "ecart";
-        Me.onPdfClick();
-
+        var p = Me.filtresImpression();
+        Ext.Ajax.request({
+            url: '../api/v1/inventaire/ecarts/nombre',
+            method: 'GET',
+            params: {lg_INVENTAIRE_ID: ref, P_ZONE_ID: p.zone, P_FAMILLEARTICLE_ID: p.famille, P_GROSSISTE_ID: p.grossiste,
+                str_FILTER: p.filtre, lg_USER_ID: p.utilisateur},
+            success: function (response) {
+                var o = Ext.JSON.decode(response.responseText, true) || {};
+                /* filtres changes pendant le comptage : on recompte avec ceux de l'ecran, pour ne jamais imprimer un
+                 * perimetre different de celui compte (contre-verification du 13/12) */
+                if (Ext.encode(Me.filtresImpression()) !== Ext.encode(p)) {
+                    Me.onbtnprintecart();
+                    return;
+                }
+                if (o.success === true && o.nombre === 0) {
+                    Me.annoncerAucunEcart(p.zone);
+                    return;
+                }
+                str_NAME_FILE = "ecart";
+                Me.onPdfClick();
+            },
+            failure: function () {
+                str_NAME_FILE = "ecart";
+                Me.onPdfClick();
+            }
+        });
+    },
+    /* filtres courants de l'ecran, tels que les impressions les transmettent */
+    filtresImpression: function () {
+        var v = function (id) {
+            var c = Ext.getCmp(id);
+            var x = c ? c.getValue() : null;
+            return x === null || x === undefined ? '' : x;
+        };
+        var zone = Ext.getCmp('lg_ZONE_GEO_ID') ? Ext.getCmp('lg_ZONE_GEO_ID').zoneChoisie() : null;
+        return {zone: zone === null || zone === undefined ? '' : zone, famille: v('lg_FAMILLEARTICLE_ID'),
+            grossiste: v('lg_GROSSISTE_ID'), filtre: v('str_TYPE'), utilisateur: v('lg_USER_ID')};
+    },
+    annoncerAucunEcart: function (zone) {
+        var combo = Ext.getCmp('lg_ZONE_GEO_ID');
+        var libelle = zone && combo ? combo.getRawValue() : '';
+        var bouton = Ext.getCmp('btn_print_ecart');
+        var texte = 'Aucun écart' + (libelle ? ' sur l\'emplacement « ' + libelle + ' »' : ' dans cet inventaire')
+                + ' : pas de liste à imprimer.';
+        if (Me.bulleAucunEcart) {
+            Me.bulleAucunEcart.remove();
+        }
+        var bulle = Ext.getBody().createChild({tag: 'div', cls: 'inv-aucun-ecart', role: 'status',
+            html: Ext.String.htmlEncode(texte)});
+        if (bouton && bouton.rendered) {
+            bulle.alignTo(bouton.el, 'bl-tl', [0, -4]);
+        } else {
+            bulle.center();
+        }
+        Me.bulleAucunEcart = bulle;
+        Ext.defer(function () {
+            if (Me.bulleAucunEcart === bulle) {
+                bulle.remove();
+                Me.bulleAucunEcart = null;
+            }
+        }, 5000);
     },
     onbtnprintalert: function () {
         str_NAME_FILE = "alerte";
@@ -1957,6 +2089,51 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         }
     },
 
+    /* point 1c : chiffre de la cellule qui vient de s'ouvrir selectionne, quel que soit le navigateur */
+    selectionnerSaisie: function () {
+        var grid = Ext.getCmp('gridpanelInventaireID');
+        var selectionner = function () {
+            var plugin = grid && !grid.isDestroyed ? grid.getPlugin('inventaireEditor') : null;
+            var ed = plugin && plugin.editing ? plugin.activeEditor : null;
+            if (ed && ed.field && ed.field.inputEl && document.activeElement === ed.field.inputEl.dom) {
+                ed.field.selectText();
+            }
+        };
+        Ext.defer(selectionner, 1);
+        Ext.defer(selectionner, 40);
+    },
+
+    /* retour du 12/12 : styles de l'ecran (points 1b, 1d, 1e, 1g), poses une seule fois */
+    poserStyles: function () {
+        if (Ext.get('inv-travaux-css')) {
+            return;
+        }
+        Ext.util.CSS.createStyleSheet(
+                /* 1b : ligne surlignee (fleches ou souris) de la liste des emplacements : fond ambre franc, texte
+                 * sombre et gras (avant : bleu tres pale sur blanc) ; ligne de la valeur en cours : bleu nuit */
+                '.inv-liste-emplacement .x-boundlist-item.x-boundlist-item-over {'
+                + ' background: #ffc107 !important; color: #1a1a1a !important; font-weight: 700; }'
+                + '.inv-liste-emplacement .x-boundlist-item.x-boundlist-selected {'
+                + ' background: #1e3a5f !important; color: #fff !important; font-weight: 700; }'
+                + '.inv-liste-emplacement .x-boundlist-item.x-boundlist-selected.x-boundlist-item-over {'
+                + ' background: #0d47a1 !important; color: #fff !important; }'
+                /* 1d : prix de vente en rouge */
+                + '#gridpanelInventaireID .inv-cell-prix-vente .x-grid-cell-inner { color: #d32f2f !important; font-weight: 700; }'
+                /* ligne en cours de saisie (fond jaune, texte force en noir) : prix gardé en rouge, plus sombre pour rester
+                 * lisible sur le jaune */
+                + '#gridpanelInventaireID .row-editing-active > .x-grid-cell.inv-cell-prix-vente > .x-grid-cell-inner { color: #b71c1c !important; }'
+                /* 1g : pastille « Compté » */
+                + '.inv-pastille-compte { display: inline-block; width: 18px; height: 18px; border-radius: 50%;'
+                + ' background: #2e7d32; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }'
+                /* 1g : designation sur une seule ligne, « ... » si elle depasse la colonne elargie */
+                + '#gridpanelInventaireID .inv-cell-designation .x-grid-cell-inner { white-space: nowrap; overflow: hidden;'
+                + ' text-overflow: ellipsis; }'
+                /* 1e : message « aucun ecart » */
+                + '.inv-aucun-ecart { position: absolute; z-index: 30000; max-width: 460px; padding: 6px 10px; background: #e8f4fd;'
+                + ' border: 1px solid #1565c0; border-radius: 4px; color: #0d3c61; font-size: 13px; font-weight: 600;'
+                + ' box-shadow: 0 2px 6px rgba(0,0,0,.2); }', 'inv-travaux-css');
+    },
+
     garderSaisie: function (field, reglage) {
         var editeur = field.ownerCt;
         if (editeur && editeur[reglage]) {
@@ -1989,10 +2166,19 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
             html: Ext.String.htmlEncode('Quantité ' + valeur + ' au-dessus du seuil d\'alerte (' + KEY_MAX_VALUE_INVENTAIRE
                     + ') : Entrée pour confirmer, Échap pour corriger')
         });
-        /* sous la cellule, ou au-dessus quand la ligne est en bas de l'ecran */
+        /* sous la cellule, ou au-dessus quand la ligne est en bas de la grille ou de l'ecran. Retour du 12/12 (point
+         * 1i) : seul le bas de l'ecran etait pris en compte ; pour la derniere ligne de la page, l'alerte tombait sur
+         * la barre de pagination et les boutons, hors de la grille, et pouvait etre cachee. Le bas utile est desormais
+         * le bas visible de la grille. */
         msg.alignTo(field.el, 'tr-br', [0, 3]);
-        if (msg.getY() + msg.getHeight() > Ext.Element.getViewportHeight()) {
+        var grille = Ext.getCmp('gridpanelInventaireID');
+        var basVue = grille && grille.getView().getEl() ? grille.getView().getEl().getRegion().bottom : Ext.Element.getViewportHeight();
+        var basUtile = Math.min(basVue, Ext.Element.getViewportHeight());
+        if (msg.getY() + msg.getHeight() > basUtile) {
             msg.alignTo(field.el, 'br-tr', [0, -3]);
+        }
+        if (msg.getY() < 0) {
+            msg.alignTo(field.el, 'tr-br', [0, 3]);
         }
         if (msg.getX() < 0) {
             msg.setX(2);
@@ -2054,12 +2240,21 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             searchField.focus(true, 100);
                         }
                     }), touche(Ext.EventObject.F3, function () {
+                        /* retour du 12/12 (point 1a) : F3 place le curseur dans le champ emplacement et selectionne
+                         * son texte, pour taper directement le nouvel emplacement ; la liste ne s'ouvre plus d'office
+                         * (elle montrait tous les emplacements puis se vidait). Fleche bas ou la frappe l'ouvrent. */
                         var zone = Ext.getCmp('lg_ZONE_GEO_ID');
                         if (zone) {
-                            zone.focus(true);
-                            if (!zone.isExpanded) {
-                                zone.onTriggerClick();
+                            if (zone.isExpanded) {
+                                zone.collapse();
                             }
+                            zone.focus();
+                            zone.selectText();
+                            Ext.defer(function () {
+                                if (!zone.isDestroyed && document.activeElement === zone.inputEl.dom) {
+                                    zone.selectText();
+                                }
+                            }, 30);
                         }
                     }), touche(Ext.EventObject.F4, function () {
                         if (bouton('btn_print_ecart')) {
@@ -2117,6 +2312,26 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
             items: {
                 xtype: 'grid',
                 store: storeCheck,
+                /* retour du 12/12 (point 2) : filtre sur le statut, avec le nombre d'emplacements de chaque statut ;
+                 * les totaux du bas restent ceux de tout l'inventaire */
+                tbar: [{xtype: 'tbtext', text: '<b>Statut :</b>'}].concat(Ext.Array.map(
+                        [['', 'Tous'], ['Non fait', 'Non fait'], ['En cours', 'En cours'], ['Terminé', 'Terminé']],
+                        function (s) {
+                            return {
+                                xtype: 'button', itemId: 'filtreStatut' + (s[0] ? s[0].replace(/[^A-Za-z]/g, '') : 'Tous'),
+                                statut: s[0], libelle: s[1], text: s[1], enableToggle: true, toggleGroup: 'checkEmplacementStatut',
+                                allowDepress: false, pressed: s[0] === '', cls: 'inv-filtre-statut',
+                                toggleHandler: function (b, presse) {
+                                    if (presse) {
+                                        Me.filtrerCheckEmplacement(storeCheck, b.statut);
+                                    }
+                                }
+                            };
+                        })),
+                viewConfig: {
+                    emptyText: '<div style="margin:12px;font-size:13px;">Aucun emplacement pour ce statut</div>',
+                    deferEmptyText: false
+                },
                 /* barre de totaux globaux (articles, comptes, restants, taux) */
                 bbar: [
                     {
@@ -2204,7 +2419,21 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         /* calcule et affiche les totaux globaux a chaque chargement du store */
         storeCheck.on('load', function (store) {
             var total = 0, touches = 0, restant = 0;
-            store.each(function (rec) {
+            /* point 2 : nombres par statut sur tous les emplacements (meme quand un filtre est actif), puis le filtre
+             * choisi est reapplique (bouton Actualiser) */
+            var parStatut = {'': 0, 'Non fait': 0, 'En cours': 0, 'Terminé': 0};
+            var tous = (store.snapshot || store.data).getRange();
+            Ext.Array.each(tous, function (rec) {
+                parStatut[''] += 1;
+                parStatut[rec.get('str_STATUT')] = (parStatut[rec.get('str_STATUT')] || 0) + 1;
+            });
+            Ext.Array.each(win.query('button[toggleGroup=checkEmplacementStatut]'), function (b) {
+                b.setText(b.libelle + ' (' + (parStatut[b.statut] || 0) + ')');
+                if (b.pressed) {
+                    Me.filtrerCheckEmplacement(store, b.statut);
+                }
+            });
+            Ext.Array.each(tous, function (rec) {
                 total += rec.get('int_TOTAL') || 0;
                 touches += rec.get('int_TOUCHES') || 0;
                 restant += rec.get('int_RESTANT') || 0;
@@ -2220,6 +2449,20 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                     + Ext.util.Format.number(taux, '0.0') + ' %</b>');
         });
         win.show();
+    },
+
+    /* point 2 : n'affiche que les emplacements du statut choisi ('' : tous) */
+    filtrerCheckEmplacement: function (store, statut) {
+        if (statut) {
+            store.clearFilter(true);
+            store.filterBy(function (rec) {
+                return rec.get('str_STATUT') === statut;
+            });
+        } else {
+            /* « Tous » : un seul clearFilter, non silencieux, pour que la grille se redessine (un clearFilter(true)
+             * avant vidait le filtre sans prevenir la grille, qui gardait les lignes filtrees) */
+            store.clearFilter();
+        }
     },
 
     /* Sous-fenetre lecture seule : produits non comptes d'un emplacement

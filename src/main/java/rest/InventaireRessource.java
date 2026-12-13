@@ -777,8 +777,16 @@ public class InventaireRessource {
         return StringUtils.isBlank(valeur) ? "%%" : valeur;
     }
 
-    /** Ligne de detail d'inventaire, cle pour cle comme l'ancienne JSP. */
-    private JSONObject ligneDetailInventaire(dal.TInventaireFamille ligne, boolean colonneStockVisible) {
+    /**
+     * Ligne de detail d'inventaire, cle pour cle comme l'ancienne JSP.
+     *
+     * <p>
+     * Retour du 12/12 (point 1f) : une seule fiche dont le prix moyen pondere (ou le prix, ou une quantite) est NULL
+     * levait une exception au calcul ; toute la page revenait alors vide (« page 4/9 vide »). Les valeurs absentes
+     * comptent pour 0, comme apres la remise a 0 faite a la main dans t_famille. La cle bool_COMPTE (point 1g) dit si
+     * la ligne a deja ete comptee (dt_UPDATED renseignee, meme regle que le filtre « Articles inventories »).
+     */
+    static JSONObject ligneDetailInventaire(dal.TInventaireFamille ligne, boolean colonneStockVisible) {
         JSONObject json = new JSONObject();
         dal.TFamille produit = ligne.getLgFAMILLEID();
         json.put("lg_INVENTAIRE_FAMILLE_ID", ligne.getLgINVENTAIREFAMILLEID());
@@ -789,15 +797,20 @@ public class InventaireRessource {
         json.put("str_DESCRIPTION", produit.getStrDESCRIPTION());
 
         // Le regroupement suit le type d'inventaire : rayon par defaut, sinon famille ou grossiste.
-        String code = produit.getLgZONEGEOID().getStrCODE();
-        String groupe = produit.getLgZONEGEOID().getStrLIBELLEE();
+        // Fiche sans emplacement, famille ou grossiste : groupe « Sans ... » (meme libelle que la liste des ecarts)
+        // au lieu d'une exception qui vidait toute la page.
+        dal.TZoneGeographique zone = produit.getLgZONEGEOID();
+        String code = zone == null ? "" : zone.getStrCODE();
+        String groupe = zone == null ? "Sans emplacement" : zone.getStrLIBELLEE();
         String typeInventaire = ligne.getLgINVENTAIREID().getStrTYPE();
         if ("famille".equals(typeInventaire)) {
-            code = produit.getLgFAMILLEARTICLEID().getStrCODEFAMILLE();
-            groupe = produit.getLgFAMILLEARTICLEID().getStrLIBELLE();
+            dal.TFamillearticle fa = produit.getLgFAMILLEARTICLEID();
+            code = fa == null ? "" : fa.getStrCODEFAMILLE();
+            groupe = fa == null ? "Sans famille" : fa.getStrLIBELLE();
         } else if ("grossiste".equals(typeInventaire)) {
-            code = produit.getLgGROSSISTEID().getStrCODE();
-            groupe = produit.getLgGROSSISTEID().getStrLIBELLE();
+            dal.TGrossiste g = produit.getLgGROSSISTEID();
+            code = g == null ? "" : g.getStrCODE();
+            groupe = g == null ? "Sans grossiste" : g.getStrLIBELLE();
         }
         json.put("str_CODE", code == null ? "" : code.trim());
         json.put("groupeby", groupe);
@@ -815,18 +828,27 @@ public class InventaireRessource {
         } catch (Exception e) {
         }
 
-        json.put("int_PRICE", produit.getIntPRICE());
-        json.put("int_PRICE_REF", produit.getIntPRICE());
-        json.put("int_PAF", produit.getIntPAF());
-        json.put("int_PAT", produit.getIntPAT());
-        json.put("int_MOY_VENTE", produit.getDblPRIXMOYENPONDERE() * ligne.getIntNUMBERINIT());
-        json.put("int_TAUX_MARQUE", ligne.getIntNUMBERINIT());
-        int ecart = ligne.getIntNUMBER() - ligne.getIntNUMBERINIT();
+        int prix = zero(produit.getIntPRICE());
+        int init = zero(ligne.getIntNUMBERINIT());
+        int compte = zero(ligne.getIntNUMBER());
+        double pmp = produit.getDblPRIXMOYENPONDERE() == null ? 0d : produit.getDblPRIXMOYENPONDERE();
+        json.put("int_PRICE", prix);
+        json.put("int_PRICE_REF", prix);
+        json.put("int_PAF", zero(produit.getIntPAF()));
+        json.put("int_PAT", zero(produit.getIntPAT()));
+        json.put("int_MOY_VENTE", pmp * init);
+        json.put("int_TAUX_MARQUE", init);
+        int ecart = compte - init;
         json.put("int_QTE_SORTIE", ecart);
-        json.put("int_QTE_REAPPROVISIONNEMENT", ecart * produit.getIntPRICE());
+        json.put("int_QTE_REAPPROVISIONNEMENT", ecart * prix);
         json.put("is_AUTHORIZE_STOCK", colonneStockVisible);
-        json.put("int_NUMBER_AVAILABLE", ligne.getIntNUMBER());
+        json.put("int_NUMBER_AVAILABLE", compte);
+        json.put("bool_COMPTE", ligne.getDtUPDATED() != null);
         return json;
+    }
+
+    private static int zero(Integer valeur) {
+        return valeur == null ? 0 : valeur;
     }
 
     @EJB
@@ -978,6 +1000,60 @@ public class InventaireRessource {
      * grossiste, utilisateur). Le stock machine n'apparait qu'avec la case « Afficher stock » ET le droit de le voir.
      * Produits sans emplacement, famille ou grossiste compris (l'ancienne edition les omettait). PDF rendu directement.
      */
+    /**
+     * Retour du 12/12 (point 1e) : nombre de lignes de la liste des ecarts pour les filtres de l'ecran (emplacement,
+     * famille, grossiste, utilisateur, et « manquant » / « surplus »), memes lignes que {@link #imprimerEcarts} et que
+     * l'ancienne edition. A 0, l'ecran previent qu'il n'y a aucun ecart au lieu d'ouvrir un PDF vide.
+     */
+    @GET
+    @Path("ecarts/nombre")
+    public Response nombreEcarts(@DefaultValue("") @QueryParam("lg_INVENTAIRE_ID") String inventaireId,
+            @DefaultValue("") @QueryParam("P_ZONE_ID") String zoneId,
+            @DefaultValue("") @QueryParam("P_FAMILLEARTICLE_ID") String familleArticleId,
+            @DefaultValue("") @QueryParam("P_GROSSISTE_ID") String grossisteId,
+            @DefaultValue("") @QueryParam("str_FILTER") String filtre,
+            @DefaultValue("") @QueryParam("lg_USER_ID") String userId) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            @SuppressWarnings("unchecked")
+            java.util.List<Object> ecarts = odm.getEm()
+                    .createNativeQuery("SELECT COALESCE(t.int_NUMBER, 0) - COALESCE(t.int_NUMBER_INIT, 0)"
+                            + " FROM t_inventaire_famille t JOIN t_famille f ON f.lg_FAMILLE_ID = t.lg_FAMILLE_ID"
+                            + " WHERE t.lg_INVENTAIRE_ID = ?1 AND t.bool_INVENTAIRE = true"
+                            + " AND COALESCE(t.int_NUMBER, 0) <> COALESCE(t.int_NUMBER_INIT, 0)"
+                            + " AND (?3 = '' OR f.lg_ZONE_GEO_ID = ?3) AND (?4 = '' OR f.lg_FAMILLEARTICLE_ID = ?4)"
+                            + " AND (?5 = '' OR f.lg_GROSSISTE_ID = ?5) AND (?6 = '' OR t.str_UPDATED_ID = ?6)")
+                    .setParameter(1, StringUtils.defaultString(inventaireId).trim())
+                    .setParameter(3, StringUtils.defaultString(zoneId).trim())
+                    .setParameter(4, StringUtils.defaultString(familleArticleId).trim())
+                    .setParameter(5, StringUtils.defaultString(grossisteId).trim())
+                    .setParameter(6, StringUtils.defaultString(userId).trim()).getResultList();
+            java.util.List<Integer> valeurs = new java.util.ArrayList<>();
+            for (Object o : ecarts) {
+                valeurs.add(o == null ? 0 : ((Number) o).intValue());
+            }
+            return Response.ok(new JSONObject().put("success", true)
+                    .put("nombre", rest.service.impl.EcartsInventaire.nombreRetenues(valeurs, filtre)).toString())
+                    .build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /** Libelle de l'emplacement choisi pour le nom du fichier des ecarts ; vide = tous les emplacements. */
+    static String libelleEmplacement(javax.persistence.EntityManager em, String zoneId) {
+        if (StringUtils.isBlank(zoneId) || "%%".equals(zoneId.trim())) {
+            return "";
+        }
+        dal.TZoneGeographique z = em.find(dal.TZoneGeographique.class, zoneId.trim());
+        return z == null ? "" : StringUtils.defaultString(z.getStrLIBELLEE());
+    }
+
     @GET
     @Path("ecarts/pdf")
     @Produces("application/pdf")
@@ -1051,11 +1127,13 @@ public class InventaireRessource {
                     + StringUtils.defaultString(user.getStrLASTNAME())).trim();
             byte[] pdf = rest.report.pdf.TableauPdf.genererSections(e,
                     rest.service.impl.EcartsInventaire.sections(lignes, filtre, stock, afficherReserve));
-            String nom = java.text.Normalizer
-                    .normalize(StringUtils.defaultString(inv.getStrNAME()), java.text.Normalizer.Form.NFD)
-                    .replaceAll("\\p{M}", "").replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
-            return Response.ok(pdf, "application/pdf").header("Content-Disposition",
-                    "inline; filename=ecarts_" + (nom.length() > 60 ? nom.substring(0, 60) : nom) + "_"
+            String nom = rest.service.impl.EcartsInventaire.nettoyerNomFichier(inv.getStrNAME());
+            /* retour du 12/12 (point 1e) : « Total » ou le nom de l'emplacement choisi dans le nom du fichier */
+            String perimetre = rest.service.impl.EcartsInventaire
+                    .perimetreFichier(libelleEmplacement(odm.getEm(), zoneId));
+            return Response.ok(pdf, "application/pdf")
+                    .header("Content-Disposition", "inline; filename=ecarts_"
+                            + (nom.length() > 60 ? nom.substring(0, 60) : nom) + "_" + perimetre + "_"
                             + new java.text.SimpleDateFormat("ddMMyyyy_HHmmss").format(new java.util.Date()) + ".pdf")
                     .build();
         } finally {

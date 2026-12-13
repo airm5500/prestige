@@ -188,6 +188,78 @@ public class EtatControlBonResource {
         }
     }
 
+    /**
+     * Retour du 12/12 (point 3) : edition de controle par BL. {@code ids} : un ou plusieurs identifiants de bons
+     * (separes par des virgules), imprimes dans cet ordre, une section par BL (lignes de la fenetre « Details », total
+     * du bon), puis un total general. PDF rendu directement.
+     */
+    @GET
+    @Path("controle/pdf")
+    @Produces("application/pdf")
+    public Response editionControle(@DefaultValue("") @QueryParam(value = "ids") String ids) {
+        dal.TUser user = (dal.TUser) servletRequest.getSession().getAttribute(util.Constant.AIRTIME_USER);
+        if (user == null) {
+            return Response.status(Response.Status.UNAUTHORIZED).type("application/json")
+                    .entity(new org.json.JSONObject().put("success", false)
+                            .put("msg", util.Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        java.util.LinkedHashSet<String> liste = new java.util.LinkedHashSet<>();
+        for (String id : ids.split(",")) {
+            if (!id.trim().isEmpty()) {
+                liste.add(id.trim());
+            }
+        }
+        if (liste.isEmpty() || liste.size() > 500) {
+            return Response.status(Response.Status.BAD_REQUEST).type("application/json")
+                    .entity(new org.json.JSONObject().put("success", false)
+                            .put("msg", liste.isEmpty() ? "Aucun bon choisi." : "500 bons au plus par édition.")
+                            .toString())
+                    .build();
+        }
+        java.util.List<rest.service.impl.controle.EditionControleBl.Bon> bons = new java.util.ArrayList<>();
+        for (String id : liste) {
+            org.json.JSONObject entete = etatControlBonService.enteteDuBon(id);
+            if (entete == null) {
+                continue;
+            }
+            rest.service.impl.controle.EditionControleBl.Bon bon = new rest.service.impl.controle.EditionControleBl.Bon(
+                    entete.optString("reference"), entete.optString("grossiste"), entete.optString("date"));
+            org.json.JSONArray data = etatControlBonService.lignesDuBon(id).optJSONArray("data");
+            for (int i = 0; data != null && i < data.length(); i++) {
+                org.json.JSONObject d = data.getJSONObject(i);
+                org.json.JSONObject produit = d.optJSONObject("produit");
+                bon.lignes.add(new rest.service.impl.controle.EditionControleBl.Ligne(
+                        produit == null ? "" : produit.optString("intCIP", ""),
+                        produit == null ? "" : produit.optString("strDESCRIPTION", ""), d.optLong("intPAF", 0),
+                        d.optLong("intPRIXVENTE", 0), d.optInt("intINITSTOCK", 0), d.optInt("quantiteControle", 0),
+                        d.optBoolean("checked", false), d.optString("controlePar", ""), d.optString("controleLe", "")));
+            }
+            bons.add(bon);
+        }
+        if (bons.isEmpty()) {
+            return Response.status(Response.Status.NOT_FOUND).type("application/json")
+                    .entity(new org.json.JSONObject().put("success", false).put("msg", "Bon introuvable.").toString())
+                    .build();
+        }
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        Object officine = reportUtil.officineData(user).get("P_H_INSTITUTION");
+        e.officine = officine == null ? "" : officine.toString();
+        e.titre = "ÉDITION DE CONTRÔLE " + (bons.size() > 1 ? "DES BONS DE LIVRAISON" : "DU BON DE LIVRAISON");
+        e.sousTitre = bons.size() + " BL · édité le "
+                + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date());
+        e.imprimePar = (org.apache.commons.lang3.StringUtils.defaultString(user.getStrFIRSTNAME()) + " "
+                + org.apache.commons.lang3.StringUtils.defaultString(user.getStrLASTNAME())).trim();
+        byte[] pdf = rest.report.pdf.TableauPdf.genererSections(e,
+                rest.service.impl.controle.EditionControleBl.sections(bons));
+        String nom = bons.size() == 1 ? rest.service.impl.EcartsInventaire.nettoyerNomFichier(bons.get(0).reference)
+                : bons.size() + "_BL";
+        return Response.ok(pdf, "application/pdf")
+                .header("Content-Disposition", "inline; filename=controle_BL_" + nom + "_"
+                        + new java.text.SimpleDateFormat("ddMMyyyy_HHmmss").format(new java.util.Date()) + ".pdf")
+                .build();
+    }
+
     @GET
     @Path("list-annuelle")
     public Response listAnnuelle(@QueryParam(value = "groupeId") Integer groupeId,
