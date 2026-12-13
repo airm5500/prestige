@@ -570,6 +570,11 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                                                 }
                                                                 record.set("int_QTE_SORTIE", Number(int_NUMBER) - int_NUMBER_INIT);
                                                                 grid.getStore().commitChanges();
+                                                                /* quantite egale au stock : rien n'a change dans la ligne, ExtJS ne la redessine
+                                                                 * pas ; on la redessine pour afficher la pastille (contre-verification du 13/12) */
+                                                                if (grid.getStore().indexOf(record) >= 0) {
+                                                                    grid.getView().refreshNode(grid.getStore().indexOf(record));
+                                                                }
 
                                                                 var totalOnPage = grid.getStore().getCount();
                                                                 var currentRowIndex = position.row;
@@ -1553,6 +1558,12 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 str_FILTER: p.filtre, lg_USER_ID: p.utilisateur},
             success: function (response) {
                 var o = Ext.JSON.decode(response.responseText, true) || {};
+                /* filtres changes pendant le comptage : on recompte avec ceux de l'ecran, pour ne jamais imprimer un
+                 * perimetre different de celui compte (contre-verification du 13/12) */
+                if (Ext.encode(Me.filtresImpression()) !== Ext.encode(p)) {
+                    Me.onbtnprintecart();
+                    return;
+                }
                 if (o.success === true && o.nombre === 0) {
                     Me.annoncerAucunEcart(p.zone);
                     return;
@@ -2442,12 +2453,14 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
 
     /* point 2 : n'affiche que les emplacements du statut choisi ('' : tous) */
     filtrerCheckEmplacement: function (store, statut) {
-        store.clearFilter(true);
         if (statut) {
+            store.clearFilter(true);
             store.filterBy(function (rec) {
                 return rec.get('str_STATUT') === statut;
             });
         } else {
+            /* « Tous » : un seul clearFilter, non silencieux, pour que la grille se redessine (un clearFilter(true)
+             * avant vidait le filtre sans prevenir la grille, qui gardait les lignes filtrees) */
             store.clearFilter();
         }
     },

@@ -115,7 +115,12 @@ const attendus = (col, val) => lignes(`SELECT f.int_CIP FROM t_inventaire_famill
       return lignes(sql).map((x) => x[colonneCip || 0]).filter((c) => PRODUITS.some((y) => y[1] === c)).sort().join(',');
     };
     /* impression par le bouton ; PDF (API REST) relu avec la session de l'ecran */
+    /* rappel d'horloge (base d'essai dont la derniere operation de caisse est datee apres l'heure du poste) : il se pose
+       sur les boutons d'impression ; l'utilisateur le masque, le test aussi (constate le 13/12 sur lagunes) */
+    const masquerRappelHorloge = async () => { if (await p.locator('#phr-toast [data-phr="masquer"]').isVisible().catch(() => false)) {
+      await p.click('#phr-toast [data-phr="masquer"]'); await p.waitForTimeout(300); } };
     const imprimer = async (bouton, motif, motifPdf) => {
+      await masquerRappelHorloge();
       const debut = Date.now();
       const t0 = tailleJournal();
       const [rep, repPdf] = await Promise.all([
@@ -182,12 +187,18 @@ const attendus = (col, val) => lignes(`SELECT f.int_CIP FROM t_inventaire_famill
     await controler('Emplacement « ' + libZone(DEFAUT) + ' »', 'lg_ZONE_GEO_ID', DEFAUT, true);
 
     /* ----- « Tous » : rien ne doit disparaitre ----- */
-    const tous = await p.evaluate(() => { const s = Ext.getCmp('lg_ZONE_GEO_ID').getStore(); const r = s.getRange().find((x) => !x.get('lg_ZONE_GEO_ID') || x.get('lg_ZONE_GEO_ID') === '%%'); return r ? r.get('str_LIBELLEE') : null; });
-    if (tous) {
-      await choisir('lg_ZONE_GEO_ID', tous);
-      await controler('Emplacement « ' + tous + ' »', '', '', false);
+    /* retour du 12/12 (point 1a) : « Tous » n'est plus dans les resultats d'une recherche ; il se choisit champ vide,
+       liste ouverte par F3 puis fleche bas (comme l'utilisateur) */
+    await p.evaluate(() => Ext.getCmp('gridpanelInventaireID').getView().focus());
+    await p.keyboard.press('F3'); await p.waitForTimeout(300); await p.keyboard.press('ArrowDown');
+    await p.waitForFunction(() => { const c = Ext.getCmp('lg_ZONE_GEO_ID'); return c.isExpanded && !c.getStore().isLoading(); }, null, { timeout: 10000 }).catch(() => {});
+    await p.waitForTimeout(600);
+    const tous = await p.locator('.x-boundlist:visible .x-boundlist-item').filter({ hasText: /^Tous$/ }).first();
+    if (await tous.isVisible().catch(() => false)) {
+      await tous.click(); await attendreGrille();
+      await controler('Emplacement « Tous »', '', '', false);
     } else {
-      ok('Valeur « Tous » présente dans la liste des emplacements', false);
+      ok('Valeur « Tous » présente dans la liste des emplacements (champ vide, liste ouverte)', false);
     }
 
     /* ----- famille ----- */
@@ -210,7 +221,7 @@ const attendus = (col, val) => lignes(`SELECT f.int_CIP FROM t_inventaire_famill
     ok('Bilan : aucune ligne d\'inventaire ni aucun stock modifiés par les impressions', traces() === avant);
     ok('Aucune erreur JavaScript', err.length === 0, err.join(' | '));
   } catch (x) {
-    ok('Parcours sans exception', false, x.stack);
+    ok('Parcours sans exception', false, String(x.message).replace(/\u001b\[[0-9;]*m/g, '').split('\n').slice(-12).join(' | '));
   } finally {
     if (b) { await b.close(); }
     nettoyer();

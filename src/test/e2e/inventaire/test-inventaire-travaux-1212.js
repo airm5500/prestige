@@ -70,6 +70,8 @@ const SANS_NULL = process.env.ITR_SANS_NULL === '1';
 const PMP_NULL = SANS_NULL ? [] : PA.filter((x, i) => i % 10 === 3).map((x) => ({ f: x[0], pmp: x[4] }));
 const PAF_NULL = SANS_NULL ? [] : PA.filter((x, i) => i === 25).map((x) => ({ f: x[0], paf: x[5] }));
 const CREES = [];
+/* lignes saisies par le test (bilan) : f:quantite: */
+const SAISIES = [];
 /* point 1g : une designation de 60 caracteres (longueur maximale de la colonne) sur la premiere page, pour verifier
    qu'elle reste lisible en entier ; designation d'origine remise en fin de test */
 const DESC_LONGUE = 'ZZE2E DESIGNATION TRES LONGUE POUR LE RENVOI A LA LIGNE 60C';
@@ -335,6 +337,24 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     ok('1g : après Entrée, la ligne comptée porte la pastille sans relecture de la page ; base = quantité saisie, ligne comptée', apresSaisie && apresSaisie.pastille && enBase === valeurSaisie + ':1',
       JSON.stringify({ ecran: apresSaisie, base: enBase }));
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    /* contre-verification Codex du 13/12 : quantite comptee egale au stock (cas le plus frequent) : rien ne change
+       dans la ligne, la pastille doit apparaitre quand meme */
+    const memes = (await pastilles()).map((x, i) => ({ ...x, i })).filter((x) => x.i >= 1 && !x.pastille && x.cip !== cipSaisi) /* ligne 0 : getNode rend l'en-tete de colonnes */
+      .map((x) => ({ ...x, l: LIGNES.find((y) => y.cip === x.cip) })).filter((x) => x.l && !x.l.compte && x.l.init <= SEUIL);
+    if (memes.length) {
+      SAISIES.push(memes[0].l.f + ':' + memes[0].l.init + ':');
+      const m0 = memes[0];
+      await cellule(m0.i);
+      await p.keyboard.press('Control+A'); await p.keyboard.type(String(m0.l.init)); await p.keyboard.press('Enter');
+      await p.waitForTimeout(1500);
+      const apresMeme = (await pastilles()).find((x) => x.cip === m0.cip);
+      const enBaseMeme = q(`SELECT CONCAT(int_NUMBER, ':', IF(dt_UPDATED IS NULL, 0, 1)) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${m0.l.f}'`);
+      ok('1g : quantité comptée égale au stock affiché, Entrée : pastille aussitôt ; base = quantité, ligne comptée', apresMeme && apresMeme.pastille && enBaseMeme === m0.l.init + ':1',
+        JSON.stringify({ ecran: apresMeme, base: enBaseMeme, quantite: m0.l.init }));
+      await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    } else {
+      ok('1g : quantité comptée égale au stock affiché : ligne non comptée trouvée sur la page', false);
+    }
 
     /* ===== 1i : alerte de quantite sur la derniere ligne de la page, a deux tailles d'ecran ===== */
     for (const [l, h] of [[1280, 600], [1366, 768]]) {
@@ -359,7 +379,7 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     }
     await p.setViewportSize({ width: 1366, height: 768 }); await p.waitForTimeout(500);
     const apresAlertes = traces();
-    ok('1i : l\'alerte annulée par Échap n\'enregistre rien', apresAlertes.filter((x) => avant.indexOf(x) < 0).length === 1, JSON.stringify(apresAlertes.filter((x) => avant.indexOf(x) < 0)));
+    ok('1i : l\'alerte annulée par Échap n\'enregistre rien', apresAlertes.filter((x) => avant.indexOf(x) < 0).length === 1 + SAISIES.length, JSON.stringify(apresAlertes.filter((x) => avant.indexOf(x) < 0)));
 
     /* ===== 1e : liste des ecarts ===== */
     /* L'edition d'avant (page JSP) ecrit son PDF dans le dossier configure du poste (celui de domain1) et interroge la
@@ -447,6 +467,19 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     const iRA = await imprimer('bouton');
     ok(`1e : édition REST, ${zA[1]} : nom avec l'emplacement, lignes = base`, iRA.pdf && iRA.nom.indexOf('_' + segA + '_') >= 0 && cipsDuPdf(iRA.texte, tousCips).join(',') === ecartsBase(zA[0]), iRA.nom);
     await V.cliquer(p, '#chk_show_reserve_print'); await p.waitForTimeout(300);
+    /* contre-verification Codex du 13/12 : F4 sur A, puis passage a C (sans ecart) avant la reponse du comptage :
+       l'impression doit suivre les filtres de l'ecran au moment de la reponse (rien pour C), jamais un melange */
+    await ctx.route('**/api/v1/inventaire/ecarts/nombre**', async (route) => { await new Promise((r) => setTimeout(r, 7000)); await route.continue().catch(() => {}); });
+    const nImp = impressions.length;
+    await p.evaluate(() => Ext.getCmp('gridpanelInventaireID').getView().focus()); await p.keyboard.press('F4');
+    await choisirZone(zC);
+    await p.waitForSelector('.inv-aucun-ecart', { timeout: 12000 }).catch(() => null);
+    const bulleCourse = await p.evaluate(() => { const m = document.querySelector('.inv-aucun-ecart'); return m ? m.textContent : null; });
+    await p.waitForTimeout(3000);
+    await ctx.unroute('**/api/v1/inventaire/ecarts/nombre**');
+    ok(`1e : F4 sur ${zA[1]} puis ${zC[1]} choisi avant la réponse : aucune impression, message « Aucun écart » pour ${zC[1]}`,
+      impressions.length === nImp && !!bulleCourse && bulleCourse.indexOf(zC[1]) >= 0, JSON.stringify({ impressions: impressions.slice(nImp), bulle: bulleCourse }));
+    await p.waitForTimeout(3000);
 
     /* ===== 2 : Check emplacement, filtre sur le statut ===== */
     await p.setViewportSize({ width: 1280, height: 600 }); await p.waitForTimeout(600);
@@ -461,7 +494,10 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     const fenetre = () => p.evaluate(() => { const w = Ext.ComponentQuery.query('window[title^=Check emplacement]')[0]; if (!w) { return null; } const g = w.down('grid');
       const boutons = w.query('button[toggleGroup=checkEmplacementStatut]').map((x) => { const r = x.getEl().dom.getBoundingClientRect(); const wr = w.getEl().dom.getBoundingClientRect();
         return { texte: x.getEl().dom.textContent.trim(), statut: x.statut, presse: !!x.pressed, id: x.getId(), entier: r.left >= wr.left && r.right <= wr.right && r.top >= wr.top && r.bottom <= wr.bottom && r.width > 0 }; });
-      return { lignes: g.getStore().getRange().map((r) => [r.get('str_LIBELLEE'), r.get('str_STATUT')]), boutons, total: w.down('#totGlobal').text }; });
+      /* lignes reellement affichees par la grille (pas seulement le contenu du store : contre-verification du 13/12) */
+      const v = g.getView();
+      const affichees = v.getNodes().map((n) => v.getRecord(n)).filter(Boolean).map((r) => [r.get('str_LIBELLEE'), r.get('str_STATUT')]);
+      return { lignes: affichees, store: g.getStore().getCount(), boutons, total: w.down('#totGlobal').text }; });
     const f0 = await fenetre();
     ok('2 : fenêtre « Check emplacement » : boutons de filtre Tous / Non fait / En cours / Terminé, entiers et visibles à 1280×600', f0 && f0.boutons.length === 4 && f0.boutons.every((x) => x.entier) && f0.boutons[0].presse,
       JSON.stringify(f0 && f0.boutons));
@@ -484,7 +520,8 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
     /* ===== bilans ===== */
     const apres = traces();
     const changees = apres.filter((x) => avant.indexOf(x) < 0);
-    ok('Bilan : une seule ligne d\'inventaire modifiée (celle comptée par le test), rien d\'autre', changees.length === 1 && changees[0].indexOf(ligneBase.f + ':' + valeurSaisie + ':') === 0, JSON.stringify(changees));
+    const attenduesBilan = [ligneBase.f + ':' + valeurSaisie + ':', ...SAISIES];
+    ok('Bilan : seules les lignes d\'inventaire comptées par le test sont modifiées (quantité saisie), rien d\'autre', changees.length === attenduesBilan.length && attenduesBilan.every((a) => changees.some((c) => c.indexOf(a) === 0)), JSON.stringify(changees));
     ok('Bilan : stocks des produits inchangés (aucun mouvement)', stocks() === stocksAvant);
     ok('Aucune erreur JavaScript, aucune fenêtre du navigateur', err.length === 0 && dialogues.length === 0, JSON.stringify({ err, dialogues }));
   } catch (e) {
