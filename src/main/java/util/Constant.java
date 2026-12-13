@@ -318,7 +318,7 @@ public final class Constant {
      * Ordre livre par defaut : les quatre premieres reproduisent l'affichage d'origine ; HISTORIQUE (02/12) en
      * cinquieme icone.
      */
-    public static final String FICHE_ARTICLE_ACTIONS_DEFAUT = "PRIX,CREER_DETAIL,SUIVI,MODIFIER,HISTORIQUE,DETAIL,LOTS,DATE_PEREMPTION,DECONDITIONNER,GROSSISTE,DESACTIVER";
+    public static final String FICHE_ARTICLE_ACTIONS_DEFAUT = "PRIX,CREER_DETAIL,SUIVI,MODIFIER,HISTORIQUE,DETAIL,LOTS,DATE_PEREMPTION,DECONDITIONNER,GROSSISTE,FUSIONNER,DESACTIVER";
     public static final int FICHE_ARTICLE_NB_ICONES_DEFAUT = 5;
     public static final String CAUTION_ID = "10";
     public static final String KEY_OPTION_SUGGESTION = "KEY_OPTION_SUGGESTION";

@@ -815,6 +815,8 @@ Ext.application({
         'testextjs.view.commandemanagement.presaisie.PresaisieBl',
         /* plan du 11/12, point 1 : sous-menu « Tableau de bord commande » (GESTION DES COMMANDES) */
         'testextjs.view.tableaubord.TableauBordCommande',
+        /* 13/12/2026 : sous-menu « Fusion de produits » (GESTION DU STOCK, V8.6.1) */
+        'testextjs.view.stockmanagement.fusion.FusionProduits',
         'testextjs.view.actions.action',
         'testextjs.view.configmanagement.famille.Products',
         'testextjs.view.configmanagement.famille.ProduitsOnglets',

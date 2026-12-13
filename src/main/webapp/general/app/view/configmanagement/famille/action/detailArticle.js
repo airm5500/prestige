@@ -1271,6 +1271,23 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                                         }
                                     }]
                             },
+                            /* 13/12/2026 : fiche qui a absorbe d'autres fiches par fusion ; la case n'apparait que dans ce cas */
+                            bbar: {
+                                itemId: 'barreFusionVentes',
+                                hidden: true,
+                                items: [{
+                                        xtype: 'checkbox',
+                                        itemId: 'inclureFusionnees',
+                                        boxLabel: 'Inclure les fiches fusionnées',
+                                        listeners: {
+                                            change: function (c, v) {
+                                                store_statVente.getProxy().url = url_services_data_statVente_famille
+                                                        + "?lg_FAMILLE_ID=" + ref + (v ? "&inclureFusionnees=true" : "");
+                                                store_statVente.load();
+                                            }
+                                        }
+                                    }, {xtype: 'tbtext', itemId: 'fichesFusionnees', text: ''}]
+                            },
                             columns: [
                                 {
                                     header: 'Année',
@@ -1491,6 +1508,42 @@ Ext.define('testextjs.view.configmanagement.famille.action.detailArticle', {
                 } else {
                     store_statVente.load();
                 }
+            }
+        });
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/fusion-produit/historique/' + encodeURIComponent(ref),
+            success: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true) || {}, g = Ext.getCmp('gridpanelStatVenteID');
+                var absorbees = Ext.Array.filter(r.data || [], function (f) {
+                    return f.role === 'cible' && f.etat === 'FAITE';
+                });
+                var dans = Ext.Array.filter(r.data || [], function (f) {
+                    return f.role === 'source' && f.etat === 'FAITE';
+                })[0];
+                if (win.isDestroyed || !g) {
+                    return;
+                }
+                if (dans) {
+                    /* bandeau de la fiche absorbee, avec le lien vers la fiche gardee */
+                    g.down('#inclureFusionnees').hide();
+                    g.down('#fichesFusionnees').setText('<span class="fp-bandeau-fiche">' + Ext.String.htmlEncode('Fiche fusionnée dans ['
+                            + (dans.cibleCip || '') + '] ' + (dans.cibleNom || '') + ' le ' + dans.date + ' par '
+                            + (dans.utilisateur || '')) + '</span>');
+                    g.down('#barreFusionVentes').add({xtype: 'button', itemId: 'voirFicheGardee', text: 'Voir la fiche gardée',
+                        handler: function () {
+                            win.close();
+                            testextjs.app.getController('App').onRedirectTo('fusionproduits', {cibleId: dans.cibleId});
+                        }});
+                    g.down('#barreFusionVentes').show();
+                    return;
+                }
+                if (!absorbees.length) {
+                    return;
+                }
+                g.down('#fichesFusionnees').setText(Ext.String.htmlEncode(Ext.Array.map(absorbees, function (f) {
+                    return '[' + (f.sourceCip || '') + '] du ' + f.date;
+                }).join(', ')));
+                g.down('#barreFusionVentes').show();
             }
         });
         // Les ventes mensuelles peuvent arriver AVANT que la fenetre soit rendue :

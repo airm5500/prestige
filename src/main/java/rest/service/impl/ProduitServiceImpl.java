@@ -601,8 +601,8 @@ public class ProduitServiceImpl implements ProduitService {
 
     }
 
-    private Integer findInitialQty(LocalDate dtStart, String produitId) {
-        return stockOuvertureJournee(lignesBorneJournee(dtStart, produitId, false));
+    private Integer findInitialQty(LocalDate dtStart, String produitId, String empl) {
+        return stockOuvertureJournee(lignesBorneJournee(dtStart, produitId, empl, false));
     }
 
     /**
@@ -629,19 +629,28 @@ public class ProduitServiceImpl implements ProduitService {
         return ligne.getQteDebut();
     }
 
-    private Integer findFinalQty(LocalDate dtStart, String produitId) {
-        HMvtProduit ligne = ligneBorneJournee(lignesBorneJournee(dtStart, produitId, true));
+    private Integer findFinalQty(LocalDate dtStart, String produitId, String empl) {
+        HMvtProduit ligne = ligneBorneJournee(lignesBorneJournee(dtStart, produitId, empl, true));
         return ligne == null ? null : ligne.getQteFinale();
     }
 
-    private List<HMvtProduit> lignesBorneJournee(LocalDate jour, String produitId, boolean fin) {
+    /**
+     * Lignes bornes de la journee pour l'emplacement affiche (13/12/2026, fusion de produits) : sans ce filtre, le
+     * stock initial et le stock final du jour pouvaient venir d'un mouvement d'un autre emplacement (depot) du meme
+     * produit, alors que les quantites du jour, elles, sont celles de l'emplacement : stock initial + entrees - sorties
+     * ne tombait plus sur le stock final.
+     */
+    private List<HMvtProduit> lignesBorneJournee(LocalDate jour, String produitId, String empl, boolean fin) {
         try {
-            TypedQuery<HMvtProduit> q = getEntityManager().createQuery(
-                    "SELECT o FROM HMvtProduit o WHERE o.mvtDate=?1 AND o.famille.lgFAMILLEID=?2 ORDER BY o.createdAt "
-                            + (fin ? "DESC" : "ASC"),
-                    HMvtProduit.class);
+            TypedQuery<HMvtProduit> q = getEntityManager()
+                    .createQuery("SELECT o FROM HMvtProduit o WHERE o.mvtDate=?1 AND o.famille.lgFAMILLEID=?2"
+                            + (empl != null ? " AND o.emplacement.lgEMPLACEMENTID=?3" : "") + " ORDER BY o.createdAt "
+                            + (fin ? "DESC" : "ASC"), HMvtProduit.class);
             q.setParameter(1, jour);
             q.setParameter(2, produitId);
+            if (empl != null) {
+                q.setParameter(3, empl);
+            }
             q.setMaxResults(10);
             return q.getResultList();
         } catch (Exception e) {
@@ -692,10 +701,10 @@ public class ProduitServiceImpl implements ProduitService {
                 mvt.setDateOperation(k);
                 values.sort(comparatorByDateTime);
 
-                Integer init = findInitialQty(k, values.get(0).getFamille().getLgFAMILLEID());
+                Integer init = findInitialQty(k, values.get(0).getFamille().getLgFAMILLEID(), empl);
                 mvt.setStockInit(init != null ? init : values.get(0).getQteDebut());
 
-                Integer stockFinal = findFinalQty(k, values.get(0).getFamille().getLgFAMILLEID());
+                Integer stockFinal = findFinalQty(k, values.get(0).getFamille().getLgFAMILLEID(), empl);
                 mvt.setStockFinal(stockFinal != null ? stockFinal : values.get(values.size() - 1).getQteFinale());
                 Map<String, List<HMvtProduit>> map = values.stream()
                         .collect(Collectors.groupingBy(p -> p.getTypemvtproduit().getId()));

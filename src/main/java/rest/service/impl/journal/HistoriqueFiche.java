@@ -37,7 +37,9 @@ public final class HistoriqueFiche {
             TypeLog.MODIFICATION_INFO_PRODUIT_COMMANDE, TypeLog.AJUSTEMENT_DE_PRODUIT, TypeLog.DECONDITIONNEMENT,
             TypeLog.SAISIS_PERIMES, TypeLog.RETOUR_FOURNISSEUR, TypeLog.ORDONNANCIER_PRODUIT,
             /* plan du 08/12, point 1 : cloture d'inventaire (JournalInventaireService) */
-            TypeLog.IVENTAIRE));
+            TypeLog.IVENTAIRE,
+            /* 13/12/2026 : fusion de produits et son annulation (FusionProduitService), sur la cible et la source */
+            TypeLog.FUSION_PRODUIT));
 
     /** Nombre de lignes rendues au plus. */
     public static final int MAXI = 500;
@@ -101,6 +103,8 @@ public final class HistoriqueFiche {
             return "Ordonnancier / sensible";
         case IVENTAIRE:
             return "Inventaire";
+        case FUSION_PRODUIT:
+            return "Fusion de produits";
         default:
             return t.getValue();
         }

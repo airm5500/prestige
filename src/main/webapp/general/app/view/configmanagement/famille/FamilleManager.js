@@ -152,6 +152,20 @@ var FA_ACTIONS = {
             Me_Workflow.onAddGrossisteClick(grid, rowIndex);
         }
     },
+    /* 13/12/2026 : fusion de produits (droit P_FUSION_PRODUIT, lu une fois par v1/fusion-produit/droits) ; la ligne
+       choisie est la fiche gardee */
+    FUSIONNER: {
+        texte: 'Fusionner avec…',
+        icon: 'resources/images/icons/fam/connect.png',
+        classe: 'fa-action-plus fa-action-fusion',
+        visible: function (rec) {
+            return window.FA_DROIT_FUSION === true && rec.get('lg_EMPLACEMENT_ID') === "1";
+        },
+        lancer: function (grid, rowIndex) {
+            var rec = grid.getStore().getAt(rowIndex);
+            testextjs.app.getController('App').onRedirectTo('fusionproduits', {cibleId: rec.get('lg_FAMILLE_ID')});
+        }
+    },
     DESACTIVER: {
         texte: 'Désactiver l\'article',
         icon: 'resources/images/icons/fam/disable.png',
@@ -166,7 +180,7 @@ var FA_ACTIONS = {
     }
 };
 var FA_ORDRE_DEFAUT = ['PRIX', 'CREER_DETAIL', 'SUIVI', 'MODIFIER', 'HISTORIQUE', 'DETAIL', 'LOTS',
-    'DATE_PEREMPTION', 'DECONDITIONNER', 'GROSSISTE', 'DESACTIVER'];
+    'DATE_PEREMPTION', 'DECONDITIONNER', 'GROSSISTE', 'FUSIONNER', 'DESACTIVER'];
 var FA_NB_ICONES_DEFAUT = 5;
 /* Actions ajoutees apres coup et voulues en icone : absentes d'un ordre deja enregistre par l'officine, elles se
    placent a la suite des icones (une icone de plus) au lieu de tomber dans le menu "...". */
@@ -237,6 +251,17 @@ Ext.define('testextjs.view.configmanagement.famille.FamilleManager', {
     cls: 'vp-focus-zone',
     initComponent: function () {
         Me_Workflow = this;
+        /* 13/12/2026 : droit « Fusionner des produits » (action FUSIONNER des lignes) */
+        Ext.Ajax.request({
+            method: 'GET', url: '../api/v1/fusion-produit/droits',
+            success: function (response) {
+                var r = Ext.JSON.decode(response.responseText, true) || {};
+                window.FA_DROIT_FUSION = r.fusion === true;
+                if (Me_Workflow && !Me_Workflow.isDestroyed && Me_Workflow.getView) {
+                    Me_Workflow.getView().refresh();
+                }
+            }
+        });
         /* parametre VENTE_EFFET_CHARGEMENT (retour du 03/12) : hors « actuel », ni voile sur la liste pendant une
          * recherche, ni masque a l'ouverture d'une fiche ; un signe discret a la place */
         this.effetChargement = null;
