@@ -91,4 +91,8 @@ sous le verrou de domain9.
 - Test après le changement : 38/39.
 - Retour de Codex :
   - test étendu sur le code d'avant ses corrections : 39/43, les quatre nouveaux contrôles échouent ;
-  - après correction : voir le dernier rejeu ci-dessous.
+  - après correction : **42/43**. Seule la précondition des différés reste en échec, comme avant le changement (base
+    `capitale`).
+- Ce rejeu a trouvé deux écarts, corrigés avant le résultat final :
+  - un libellé passé en minuscule (« Relevé des différés ») ;
+  - un nombre de jours non fini venu du serveur, désormais affiché « non calculable ».
