@@ -35,6 +35,9 @@
     var URL_ETAT = '../api/v1/support/sonde-gels/etat', URL_ENVOI = '../api/v1/support/sonde-gels';
     var CLE_LOCALE = 'prestige.sondeGels.touches', CLE_ONGLET = 'prestige.sondeGels.onglet';
     var SEUIL_GEL = 1000, LENTE = 300, PERIODE = 60000, MAX_LOCAL = 5000, DEMARRAGE = 30000, GARDE_JOURS = 14, SEUIL_F = 20;
+    /* endurance (13/12, sanwi : fluide le matin, lent le soir) : compteurs du navigateur toutes les 10 min, premier
+       releve 1 min apres le chargement ; numero de chargement de la page dans la session de l'onglet */
+    var PERIODE_COMPTEURS = 600000, PREMIER_COMPTEURS = 60000, CLE_CHARGEMENTS = 'prestige.sondeGels.chargements';
     var ouvrir = XMLHttpRequest.prototype.open, envoyer = XMLHttpRequest.prototype.send;
 
     function demarrer() {
@@ -63,7 +66,7 @@
 
     function installer() {
         var actif = true, sequence = 0, debutPeriode = Date.now(), nAppel = 0, installee = performance.now();
-        var touches, parEcran, lentes, gels, operations, operationsLentes, parFonction;
+        var touches, parEcran, lentes, gels, operations, operationsLentes, parFonction, compteurs, ventesDepuisChargement = 0;
         var cumul = {total: 0, moins100: 0, de100a300: 0, de300a1000: 0, plus1000: 0, gels: 0, gelsDemarrage: 0, lentes: 0, envois: 0, operations: 0,
             operationsLentes: 0, ecartsCaches: 0};
         /* page cachee : un ecart compte comme gel seulement si la page est restee visible de bout en bout, c'est-a-dire
@@ -127,8 +130,44 @@
             operations = {};
             operationsLentes = [];
             parFonction = {};
+            compteurs = [];
         }
         remettre();
+        /*
+         * ENDURANCE (13/12) : la page s'alourdit-elle au fil des ventes ? Toutes les 10 min : composants ExtJS vivants,
+         * magasins, elements en cache d'ExtJS, noeuds du document, memoire JavaScript (Chromium et Edge seulement), ventes
+         * encaissees depuis le chargement, minutes depuis le chargement. Aucun texte, que des nombres. Le chargement de la
+         * page (type : navigate, reload...), son numero dans la session de l'onglet et une session neuve (navigateur
+         * relance ou nouvel onglet) partent avec chaque resume : une relance doit remettre la courbe a zero.
+         */
+        var chargement = {type: '', numero: 1, sessionNeuve: true, heure: ''};
+        try {
+            var nav = performance.getEntriesByType ? performance.getEntriesByType('navigation')[0] : null;
+            chargement.type = nav && /^(navigate|reload|back_forward|prerender)$/.test(nav.type) ? nav.type : '';
+            var deja = Number(sessionStorage.getItem(CLE_CHARGEMENTS) || 0) || 0;
+            chargement.sessionNeuve = deja === 0;
+            chargement.numero = deja + 1;
+            sessionStorage.setItem(CLE_CHARGEMENTS, String(chargement.numero));
+        } catch (e) {
+            /* sessionStorage refuse : chargement inconnu */
+        }
+        function relever() {
+            try {
+                var E = window.Ext, mem = performance.memory;
+                garder(compteurs, {
+                    heure: heure(), ecran: ecranOuvert(),
+                    composants: E && E.ComponentManager && E.ComponentManager.all ? E.ComponentManager.all.getCount() : 0,
+                    magasins: E && E.data && E.data.StoreManager ? E.data.StoreManager.getCount() : 0,
+                    cache: E && E.cache ? Object.keys(E.cache).length : 0,
+                    noeuds: document.getElementsByTagName('*').length,
+                    memoireKo: mem && mem.usedJSHeapSize ? Math.round(mem.usedJSHeapSize / 1024) : 0,
+                    ventes: ventesDepuisChargement,
+                    depuisChargementMin: Math.round((performance.now() - installee) / 60000)
+                }, 12);
+            } catch (e) {
+                /* une mesure perdue ne doit jamais gener la caisse */
+            }
+        }
         /* releves du poste : celui de chaque onglet, et l'ancien releve commun (avant le 12/12) ; plus de 14 jours : supprime */
         var clesReleves = function () {
             var r = [];
@@ -294,6 +333,10 @@
             }
         }
         function noterOperation(a, geste, envoi, finServeur, fin, statut, ecran) {
+            /* ventes encaissees depuis le chargement : comptees meme page cachee (compteur d'endurance, pas une duree) */
+            if (a.nom === 'validation' && statut === 200) {
+                ventesDepuisChargement++;
+            }
             var total = Math.round(fin - geste), serveur = Math.round(finServeur - envoi);
             if (!(total >= 0 && total < 600000) || touchePeriodeCachee(geste)) {
                 return;
@@ -575,12 +618,12 @@
         function resume() {
             return {sequence: ++sequence, periodeMs: Date.now() - debutPeriode, onglet: onglet, ecran: ecranOuvert(), touches: touches,
                 parEcran: parEcran, lentes: lentes, gels: gels, operations: operations, operationsLentes: operationsLentes,
-                parFonction: parFonctionTriee()};
+                parFonction: parFonctionTriee(), compteurs: compteurs, chargement: chargement};
         }
         function envoyerResume(fermeture) {
             sauverLocal();
             /* page cachee : rien n'est envoye (sauf le resume de fermeture, au moment ou elle se cache) */
-            if (!actif || (document.hidden && !fermeture) || (!touches.total && !gels.length && !Object.keys(operations).length)) {
+            if (!actif || (document.hidden && !fermeture) || (!touches.total && !gels.length && !Object.keys(operations).length && !compteurs.length)) {
                 return null;
             }
             var r = resume(), corps = JSON.stringify(r);
@@ -640,6 +683,10 @@
             envoyerResume(false);
         }, PERIODE);
         setInterval(sauverLocal, 10000);
+        setTimeout(function () {
+            relever();
+            setInterval(relever, PERIODE_COMPTEURS);
+        }, PREMIER_COMPTEURS);
         document.addEventListener('visibilitychange', function () {
             if (document.visibilityState === 'hidden') {
                 envoyerResume(true);
@@ -685,6 +732,11 @@
         window.PrestigeSondeGels.envoyer = function () {
             return envoyerResume(false);
         };
+        window.PrestigeSondeGels.relever = function () {
+            relever();
+            return compteurs[compteurs.length - 1];
+        };
+        window.PrestigeSondeGels.chargement = chargement;
         window.PrestigeSondeGels.cumul = function () {
             return JSON.parse(JSON.stringify(cumul));
         };
