@@ -350,6 +350,76 @@ class SondeGelsJournalTest {
         }
     }
 
+    /*
+     * Endurance (13/12, sanwi : fluide le matin, lent le soir) : compteurs du navigateur releves toutes les 10 min et
+     * chargement de la page (relance). Coherence sur 3 000 resumes tires au hasard (graine fixe) : nombres gardes tels
+     * quels dans leurs bornes, jamais negatifs, au plus MAX_COMPTEURS releves, type de chargement connu seulement, rien
+     * d'autre (cle inconnue, texte saisi injecte) ne passe.
+     */
+    @Test
+    void compteursDuNavigateurEtChargementGardesBornesSansRienDeSaisi() {
+        Random r = new Random(1312L);
+        String[] cles = { "composants", "magasins", "cache", "noeuds", "memoireKo", "ventes", "depuisChargementMin" };
+        String[] types = { "navigate", "reload", "back_forward", "prerender", "DUPONT Marie", "" };
+        for (int i = 0; i < 3000; i++) {
+            JSONArray cs = new JSONArray();
+            /* jusqu'a 15 releves : le 12e est garde, les suivants coupes (retour de Codex du 13/12) */
+            int n = r.nextInt(16);
+            for (int k = 0; k < n; k++) {
+                int h = r.nextInt(8);
+                JSONObject c = new JSONObject().put("heure", h == 0 ? "DUPONT"
+                        : h == 1 ? "8:2:0" : "1" + r.nextInt(10) + ":2" + r.nextInt(10) + ":0" + r.nextInt(10));
+                for (String cle : cles) {
+                    int choix = r.nextInt(10);
+                    c.put(cle, choix == 0 ? -5
+                            : choix == 1 ? 5_000_000_000L : choix == 2 ? (Object) "12" : r.nextInt(2_000_000));
+                }
+                c.put("nom", SAISIES[r.nextInt(SAISIES.length)]).put("ecran",
+                        r.nextInt(4) == 0 ? "3400930000000" : "doventemanager");
+                cs.put(c);
+            }
+            String type = types[r.nextInt(types.length)];
+            JSONObject ch = new JSONObject().put("type", type).put("numero", r.nextInt(50) - 3)
+                    .put("sessionNeuve", r.nextBoolean()).put("heure", "08:01:02").put("texte", "KOUASSI");
+            JSONObject l = SondeGelsJournal.nettoyer(new JSONObject().put("compteurs", cs).put("chargement", ch), "d",
+                    "p", "u", "n");
+            JSONArray lc = l.getJSONArray("compteurs");
+            assertEquals(Math.min(n, SondeGelsJournal.MAX_COMPTEURS), lc.length(), "un releve garde par releve recu");
+            for (int k = 0; k < lc.length(); k++) {
+                JSONObject recu = cs.getJSONObject(k), g = lc.getJSONObject(k);
+                String hr = recu.getString("heure");
+                assertEquals(hr.matches("\\d{2}:\\d{2}:\\d{2}") ? hr : "", g.getString("heure"),
+                        "heure mal formee videe");
+                assertEquals("doventemanager".equals(recu.getString("ecran")) ? "doventemanager" : "",
+                        g.getString("ecran"), "ecran fait de chiffres (CIP) vide");
+                for (String cle : cles) {
+                    Object v = recu.get(cle);
+                    long attendu = v instanceof Number ? Math.max(0, Math.min(100_000_000L, ((Number) v).longValue()))
+                            : 0;
+                    assertEquals(attendu, g.getLong(cle), cle);
+                    assertTrue(g.getLong(cle) >= 0);
+                }
+                assertFalse(g.has("nom"));
+            }
+            JSONObject lch = l.getJSONObject("chargement");
+            boolean connu = type.matches("navigate|reload|back_forward|prerender");
+            assertEquals(connu ? type : "", lch.getString("type"));
+            assertEquals(Math.max(0, ch.getInt("numero")), lch.getLong("numero"));
+            assertEquals(ch.getBoolean("sessionNeuve"), lch.getBoolean("sessionNeuve"));
+            assertEquals("08:01:02", lch.getString("heure"));
+            String s = l.toString();
+            assertFalse(s.contains("DUPONT") || s.contains("KOUASSI") || s.contains("\"nom\"") || s.contains("texte"));
+            for (String saisie : SAISIES) {
+                assertFalse(saisie.length() > 3 && s.contains(saisie), saisie);
+            }
+        }
+        /* resume sans compteurs (ancienne sonde) : liste vide et chargement vide, rien d'invente */
+        JSONObject vide = SondeGelsJournal.nettoyer(new JSONObject(), "d", "p", "u", "n");
+        assertEquals(0, vide.getJSONArray("compteurs").length());
+        assertEquals("", vide.getJSONObject("chargement").getString("type"));
+        assertEquals(0, vide.getJSONObject("chargement").getLong("numero"));
+    }
+
     /* Retour de Codex du 11/12 : un CIP (que des chiffres) ne passe pas comme ecran */
     @Test
     void ecranFaitDeChiffresRefuse() {

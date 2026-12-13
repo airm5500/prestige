@@ -32,6 +32,12 @@ public final class SondeGelsJournal {
     static final int MAX_LENTES = 200, MAX_GELS = 50, MAX_APPELS = 20, MAX_ECRANS = 40;
     static final long MAX_MS = 600_000L;
     static final int MAX_OPERATIONS_LENTES = 100, MAX_FONCTIONS = 40, MAX_PLUS_LONGUES = 6;
+    /** Endurance (13/12) : releves des compteurs du navigateur par resume, et borne de chaque compteur. */
+    static final int MAX_COMPTEURS = 12;
+    static final long MAX_COMPTEUR = 100_000_000L;
+    private static final java.util.List<String> COMPTEURS = java.util.List.of("composants", "magasins", "cache",
+            "noeuds", "memoireKo", "ventes", "depuisChargementMin");
+    private static final Pattern CHARGEMENT = Pattern.compile("navigate|reload|back_forward|prerender");
     static final java.util.List<String> ACTIONS = java.util.List.of("ajout", "suppression", "modification", "net",
             "attente", "validation");
 
@@ -73,6 +79,18 @@ public final class SondeGelsJournal {
             return 0;
         }
         return Math.min(MAX_MS, Math.round(d));
+    }
+
+    /**
+     * Compteur du navigateur : nombre entier, jamais negatif, borne a MAX_COMPTEUR ; 0 s'il manque ou n'est pas un
+     * nombre.
+     */
+    static long compteur(Object o, String cle) {
+        Object v = o instanceof JSONObject ? ((JSONObject) o).opt(cle) : null;
+        if (!(v instanceof Number) || Double.isNaN(((Number) v).doubleValue())) {
+            return 0;
+        }
+        return Math.max(0, Math.min(MAX_COMPTEUR, ((Number) v).longValue()));
     }
 
     static String identifiant(Object o, String cle) {
@@ -273,6 +291,25 @@ public final class SondeGelsJournal {
             }
         }
         r.put("parFonction", pf);
+        /*
+         * endurance (13/12) : compteurs du navigateur (composants ExtJS, magasins, noeuds, memoire...) releves toutes
+         * les 10 min, et chargement de la page (type, numero dans la session, session neuve = navigateur relance)
+         */
+        JSONArray cs = new JSONArray(), csr = recu == null ? null : recu.optJSONArray("compteurs");
+        for (int i = 0; csr != null && i < csr.length() && cs.length() < MAX_COMPTEURS; i++) {
+            Object x = csr.opt(i);
+            JSONObject c = new JSONObject().put("heure", heure(x)).put("ecran", identifiant(x, "ecran"));
+            for (String k : COMPTEURS) {
+                c.put(k, compteur(x, k));
+            }
+            cs.put(c);
+        }
+        r.put("compteurs", cs);
+        JSONObject ch = recu == null ? null : recu.optJSONObject("chargement");
+        String type = ch == null ? "" : ch.optString("type", "");
+        r.put("chargement", new JSONObject().put("type", CHARGEMENT.matcher(type).matches() ? type : "")
+                .put("numero", compteur(ch, "numero"))
+                .put("sessionNeuve", ch != null && ch.optBoolean("sessionNeuve", false)).put("heure", heure(ch)));
         return r;
     }
 

@@ -390,6 +390,43 @@ const SONDE_TM = (() => {
 
   const exc = await P.ev('JSON.stringify(__exceptions)');
   ok('aucune erreur JavaScript dans la page', exc === '[]', exc);
+
+  /* ---------- I. endurance (13/12) : compteurs du navigateur et relance de la page ---------- */
+  /* releve automatique : pris 1 min apres le chargement, parti avec un resume (le test dure plus de 3 min) */
+  const auto = lignesDuTest().map((l) => l.compteurs || []).flat();
+  ok('I. releve automatique des compteurs (1 min apres le chargement) ecrit au serveur', auto.some((c) => c.depuisChargementMin >= 1 && c.composants > 0 && c.noeuds > 0),
+    JSON.stringify(auto.slice(0, 2)));
+  const relI = await P.ev('PrestigeSondeGels.relever()');
+  const direct = await P.ev('({ composants: Ext.ComponentManager.all.getCount(), magasins: Ext.data.StoreManager.getCount(), noeuds: document.getElementsByTagName("*").length })');
+  ok('I. compteurs releves = valeurs de la page (composants, magasins, noeuds)', relI && relI.composants === direct.composants && relI.magasins === direct.magasins
+    && Math.abs(relI.noeuds - direct.noeuds) <= 5 && relI.memoireKo > 0, JSON.stringify(relI) + ' / ' + JSON.stringify(direct));
+  /* heure du chargement renseignee (retour de Codex du 13/12 : elle restait vide), au plus tard celle du premier releve */
+  const chI = await P.ev('PrestigeSondeGels.chargement');
+  ok('I. premier chargement de la session : type navigate, numero 1, session neuve, heure HH:mm:ss', chI && chI.type === 'navigate' && chI.numero === 1
+    && chI.sessionNeuve === true && /^\d{2}:\d{2}:\d{2}$/.test(chI.heure) && chI.heure <= relI.heure, JSON.stringify(chI));
+  const envI = await P.ev('PrestigeSondeGels.envoyer()');
+  await pause(1500);
+  const lI = lignesDuTest(); const derI = lI[lI.length - 1] || {};
+  const clesC = ['heure', 'ecran', 'composants', 'magasins', 'cache', 'noeuds', 'memoireKo', 'ventes', 'depuisChargementMin'];
+  const garde = (c) => clesC.map((k) => c[k]);
+  ok('I. rapprochement : compteurs du resume = compteurs de la ligne du serveur, un a un', envI && (envI.compteurs || []).length >= 1
+    && JSON.stringify((envI.compteurs || []).map(garde)) === JSON.stringify((derI.compteurs || []).map(garde)), JSON.stringify(derI.compteurs || []).slice(0, 300));
+  ok('I. rapprochement : chargement du resume = chargement de la ligne du serveur', derI.chargement && derI.chargement.type === 'navigate'
+    && derI.chargement.numero === 1 && derI.chargement.sessionNeuve === true && derI.chargement.heure === chI.heure, JSON.stringify(derI.chargement));
+  /* relance de la page (F5) dans le meme onglet : type reload, numero 2, session non neuve ; compteurs repartis de zero */
+  await P.ev('location.reload(), 1');
+  await pause(1500);
+  await P.attendre('window.Ext && window.testextjs && testextjs.app && window.PrestigeSondeGels && PrestigeSondeGels.actif === true ? 1 : 0', 120000, 'relance');
+  const chR = await P.ev('PrestigeSondeGels.chargement');
+  ok('I. relance de la page : type reload, numero 2, session non neuve', chR && chR.type === 'reload' && chR.numero === 2 && chR.sessionNeuve === false
+    && /^\d{2}:\d{2}:\d{2}$/.test(chR.heure) && chR.heure >= chI.heure, JSON.stringify(chR));
+  const relR = await P.ev('PrestigeSondeGels.relever()');
+  ok('I. apres la relance : 0 vente, 0 min depuis le chargement', relR && relR.ventes === 0 && relR.depuisChargementMin === 0, JSON.stringify(relR));
+  const envR = await P.ev('PrestigeSondeGels.envoyer()');
+  await pause(1500);
+  const lR = lignesDuTest(); const derR = lR[lR.length - 1] || {};
+  ok('I. ligne du serveur apres la relance : chargement reload numero 2', envR && derR.chargement && derR.chargement.type === 'reload' && derR.chargement.numero === 2
+    && derR.chargement.sessionNeuve === false, JSON.stringify(derR.chargement));
 })().catch((e) => { ok('deroulement', false, e.stack || e.message); }).finally(async () => {
   const err = await nettoyer();
   ok('bilan : nettoyage sans erreur', err.length === 0, err.join(' ; '));
