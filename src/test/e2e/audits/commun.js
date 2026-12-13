@@ -70,6 +70,12 @@ function produit(rang, stock, filtre) {
   p.origine = q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'").split('|');
   p.nbVentes = q("SELECT IFNULL(int_NOMBRE_VENTES, 'NULL') FROM t_famille WHERE lg_FAMILLE_ID = '" + p.id + "'");
   p.lots = q("SELECT COUNT(*) FROM t_lot WHERE lg_FAMILLE_ID = '" + p.id + "'");
+  /* 13/12 : un produit dont l'etat d'origine est illisible (lecture vide ou tronquee) n'est pas modifie : il ne pourrait
+     pas etre remis (« UPDATE ... = , ... ») et resterait au stock d'essai */
+  const nombre = (x) => /^(-?\d+|NULL)$/.test(String(x));
+  if (!p.id || !(p.pu > 0) || p.origine.length !== 3 || !p.origine.every(nombre) || !nombre(p.nbVentes)) {
+    throw new Error('produit(' + (rang || 0) + ') : etat d\'origine illisible, produit non modifie [' + JSON.stringify({ a, origine: p.origine, nbVentes: p.nbVentes }) + ']');
+  }
   etat.produits.push(p);
   exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + stock + ", int_NUMBER = " + stock + " WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'");
   return p;
@@ -130,9 +136,20 @@ const clientsDuTest = "(SELECT lg_CLIENT_ID FROM t_client WHERE str_LAST_NAME LI
 const comptesDuTest = "(SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE lg_CLIENT_ID IN " + clientsDuTest + ")";
 
 let nettoye = false;
+/* 13/12 : chaque remise est tentee meme si une precedente echoue ; l'echec est affiche, jamais avale en silence */
+function essayer(quoi, f) {
+  try { return f(); } catch (x) {
+    console.log('  (nettoyage) ' + quoi + ' : ' + String(x.message).split('\n').filter(Boolean).slice(0, 2).join(' / ').slice(0, 300));
+    return undefined;
+  }
+}
+/* table presente ? en cas de lecture impossible, on la suppose presente : un DELETE sur une table absente echoue seul
+   (--force), alors qu'oublier une table presente laisserait des lignes qui bloquent la suppression des ventes */
+const tablePresente = (t) => essayer('table ' + t, () => q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + t + "'") === '1') !== false;
 function nettoyer() {
   nettoye = true;
-  const v = liste(ventesDuTest());
+  /* lecture impossible : au moins les ventes notees par les scenarios sont retirees */
+  const v = liste(essayer('ventes du test', ventesDuTest) || etat.ventes);
   const tps = "(SELECT lg_TIERS_PAYANT_ID FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%')";
   const factures = "(SELECT lg_FACTURE_ID FROM t_facture WHERE tiersPayant IN " + tps + " OR str_CUSTOMER IN " + tps
     + " OR str_CUSTOMER IN (SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE p_KEY IN " + tps + ") OR str_CODE_FACTURE LIKE '" + MARQUE + "%'"
@@ -153,10 +170,10 @@ function nettoyer() {
     'DELETE FROM vente_modifiee_ligne WHERE modification_id IN (SELECT id FROM vente_modifiee WHERE vente_id IN (SELECT id FROM za_v) OR vente_origine_id IN (SELECT id FROM za_v))',
     'DELETE FROM vente_modifiee WHERE vente_id IN (SELECT id FROM za_v) OR vente_origine_id IN (SELECT id FROM za_v)',
     /* plan du 08/11, point 18 : motifs d'annulation / de modification (table absente sur l'ancien code) */
-    ...(q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vente_motif'") === '1'
+    ...(tablePresente('vente_motif')
       ? ['DELETE FROM vente_motif WHERE vente_id IN (SELECT id FROM za_v) OR nouvelle_vente_id IN (SELECT id FROM za_v)'] : []),
     /* plan du 08/11, point 15.3 : prises en caisse des preventes (table absente sur l'ancien code) */
-    ...(q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vente_prise_caisse'") === '1'
+    ...(tablePresente('vente_prise_caisse')
       ? ['DELETE FROM vente_prise_caisse WHERE vente_id IN (SELECT id FROM za_v)'] : []),
     'DELETE FROM vente_exclu WHERE preenregistrement_id IN (SELECT id FROM za_v) OR tiersPayant_id IN ' + tps,
     'DELETE FROM vente_reglement WHERE vente_id IN (SELECT id FROM za_v)',
@@ -220,21 +237,23 @@ function nettoyer() {
     try { exec(r); } catch (x) { console.log('  (restauration) ' + r.slice(0, 90) + ' : ' + String(x.message).split('\n')[1]); }
   }
   for (const p of etat.produits) {
-    exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + p.origine[0] + ", int_NUMBER = " + p.origine[1] + ", int_UG = " + p.origine[2]
-      + " WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'");
-    exec("UPDATE t_famille SET int_NOMBRE_VENTES = " + p.nbVentes + " WHERE lg_FAMILLE_ID = '" + p.id + "'");
+    essayer('stock du produit ' + p.id, () => exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + p.origine[0] + ", int_NUMBER = " + p.origine[1] + ", int_UG = " + p.origine[2]
+      + " WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'"));
+    essayer('ventes du produit ' + p.id, () => exec("UPDATE t_famille SET int_NOMBRE_VENTES = " + p.nbVentes + " WHERE lg_FAMILLE_ID = '" + p.id + "'"));
   }
   for (const [cle, avant] of etat.params) {
-    exec(avant === '__ABSENT__' ? "DELETE FROM t_parameters WHERE str_KEY = '" + cle + "'"
-      : "UPDATE t_parameters SET str_VALUE = '" + avant + "' WHERE str_KEY = '" + cle + "'");
+    essayer('parametre ' + cle, () => exec(avant === '__ABSENT__' ? "DELETE FROM t_parameters WHERE str_KEY = '" + cle + "'"
+      : "UPDATE t_parameters SET str_VALUE = '" + avant + "' WHERE str_KEY = '" + cle + "'"));
   }
-  if (etat.caisseCreee) { exec("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = '" + CAISSE + "'"); }
-  const reste = ventesDuTest().length;
+  if (etat.caisseCreee) { essayer('caisse d\'essai', () => exec("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = '" + CAISSE + "'")); }
+  const ventesRestantes = essayer('controle des ventes', ventesDuTest);
+  const reste = ventesRestantes ? ventesRestantes.length : '?';
+  const stocksFaux = etat.produits.filter((p) => essayer('controle du stock ' + p.id, () => q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id
+    + "' AND lg_EMPLACEMENT_ID = '1'")) !== p.origine.join('|')).map((p) => p.id);
   ok('Jeu d\'essai retiré (ventes, clients, tiers payants, factures), stocks et paramètres remis',
-    reste === 0 && q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'") === '0'
-    && q("SELECT COUNT(*) FROM t_client WHERE str_LAST_NAME LIKE '" + MARQUE + "%'") === '0'
-    && etat.produits.every((p) => q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id
-      + "' AND lg_EMPLACEMENT_ID = '1'") === p.origine.join('|')), 'ventes restantes ' + reste);
+    reste === 0 && essayer('controle des tiers payants', () => q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'")) === '0'
+    && essayer('controle des clients', () => q("SELECT COUNT(*) FROM t_client WHERE str_LAST_NAME LIKE '" + MARQUE + "%'")) === '0'
+    && stocksFaux.length === 0, 'ventes restantes ' + reste + (stocksFaux.length ? ' ; stocks non remis : ' + stocksFaux.join(', ') : ''));
 }
 
 /* navigateur connecte avec le compte de test ; api() passe par la session de l'ecran */

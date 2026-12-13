@@ -11,9 +11,10 @@
  * rupture() : identifiant de la premiere ligne rompue, ou -1 (meme regle que le serveur, ancre comprise).
  * Base de test seulement (ENV_E2E.BASE), jamais de production.
  */
+/* outils/poste.js d'abord : execFileSync est pris apres la pose des lectures sures (outils/lecture-sure.js) */
+const ENV_E2E = require('./poste');
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
-const ENV_E2E = require('./poste');
 
 const ORIGINE = '0'.repeat(64);
 const sql = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--raw', '-N', ENV_E2E.BASE, '-e', s],

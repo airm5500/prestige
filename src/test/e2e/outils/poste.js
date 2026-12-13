@@ -78,6 +78,9 @@ if (WINDOWS) {
     return execFileSyncPrecedent.apply(this, arguments);
   };
 }
+/* Lectures SQL sures (13/12) : chaque lecture par le client mariadb finit par une ligne temoin, rejouee si la sortie
+   revient vide ou tronquee (outils/lecture-sure.js). Posee en dernier : elle enveloppe les deux adaptations ci-dessus. */
+require('./lecture-sure').installer();
 const COPIE_DE_TRAVAIL = 'laborex_v1_db';
 
 const BASE = process.env.DB_TEST || (WINDOWS ? COPIE_DE_TRAVAIL : 'capitale');

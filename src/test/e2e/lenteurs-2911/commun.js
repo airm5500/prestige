@@ -8,8 +8,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+/* outils/poste.js d'abord : execFileSync est pris apres la pose des lectures sures (outils/lecture-sure.js) */
 const ENV_E2E = require('../outils/poste');
+const { execFileSync } = require('child_process');
 const vues = require('../outils/vues');
 
 const res = [];

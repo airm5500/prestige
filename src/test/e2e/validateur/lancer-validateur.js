@@ -22,6 +22,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+/* lectures SQL sures (outils/lecture-sure.js) : posees avant de prendre execFileSync, et prechargees dans chaque test
+   (--require), y compris ceux qui prennent execFileSync avant de charger outils/poste.js */
+require('../outils/lecture-sure').installer();
+const PRECHARGE = path.join(__dirname, '../outils/lecture-sure-precharge.js');
 const { spawnSync, execFileSync } = require('child_process');
 const { MODULES } = require('./catalogue');
 const { etatE2e, etatJava } = require('./jugement');
@@ -169,7 +173,7 @@ function jouer(t, k) {
   delete env.SORTIE;
   const t0 = Date.now();
   log('lance ' + k);
-  const r = spawnSync(process.execPath, [path.join(E2E, t.fichier)], { cwd: RACINE, env, encoding: 'utf8', timeout: 2700000, maxBuffer: 128 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, ['--require', PRECHARGE, path.join(E2E, t.fichier)], { cwd: RACINE, env, encoding: 'utf8', timeout: 2700000, maxBuffer: 128 * 1024 * 1024 });
   const sortie = (r.stdout || '') + (r.stderr || '');
   const journal = path.join(JOURNAUX, k.replace(/[\\/ =]/g, '_') + '.log');
   fs.writeFileSync(journal, sortie);

@@ -6,8 +6,11 @@
  */
 const cp = require('child_process');
 let appels = 0, scenario = null;
-cp.execFileSync = function (fichier) {
+cp.execFileSync = function (fichier, args, options) {
   if (!/mariadb/.test(String(fichier))) { throw new Error('appel inattendu : ' + fichier); }
+  /* lecture du chargement du module (outils/lecture-sure.js) : le faux client rend le temoin de fin demande */
+  const sql = (args || []).includes('-e') ? String(args[args.indexOf('-e') + 1]) : String((options || {}).input || '');
+  if (/SELECT '#FIN-LECTURE#'$/.test(sql)) { return '#FIN-LECTURE#\r\n'; }
   appels++;
   const e = new Error('Command failed');
   if (scenario === 'connexion' && appels === 1) {
