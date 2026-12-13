@@ -74,6 +74,8 @@ public final class MiseEnPlaceReserve {
     /**
      * Demande du 13/12 : deux designations compatibles pour une correspondance approchee (CIP voisin, nom proche) :
      * meme premier mot et nombres compatibles (dosage, conditionnement). RV DOLIPRANE 300MG n'est pas DOLIPRANE 500MG.
+     * Contre-verification Codex : quand les deux noms portent un dosage (MG, G, MCG, UI, %), les dosages sont les memes
+     * (500MG n'est pas 500MG/150MG) ; les autres nombres (volume, conditionnement) peuvent manquer d'un cote.
      */
     public static boolean nomsCompatibles(String a, String b) {
         String x = nom(a);
@@ -83,7 +85,24 @@ public final class MiseEnPlaceReserve {
         }
         Set<String> nx = nombres(x);
         Set<String> ny = nombres(y);
-        return nx.containsAll(ny) || ny.containsAll(nx);
+        if (!(nx.containsAll(ny) || ny.containsAll(nx))) {
+            return false;
+        }
+        Set<String> dx = dosages(x);
+        Set<String> dy = dosages(y);
+        return dx.isEmpty() || dy.isEmpty() || dx.equals(dy);
+    }
+
+    private static final Pattern DOSAGE = Pattern.compile("(\\d+) ?(MG|MCG|G|UI)\\b|(\\d+) ?%");
+
+    /** Dosages d'un nom comparable : « 500MG », « 1G », « 10% » (nombre et unite). */
+    private static Set<String> dosages(String n) {
+        Set<String> out = new HashSet<>();
+        Matcher m = DOSAGE.matcher(n.replace("% ", "%"));
+        while (m.find()) {
+            out.add(m.group(1) != null ? m.group(1) + m.group(2) : m.group(3) + "%");
+        }
+        return out;
     }
 
     /** Designation comparable : sans accents, sans « RV » de tete ni mots « RESERVE », ponctuation en espaces. */

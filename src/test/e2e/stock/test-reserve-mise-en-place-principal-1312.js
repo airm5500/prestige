@@ -3,7 +3,7 @@
  *
  * 42 fiches « RV » sur 379 restaient « Sans principal ». La recherche essaie désormais, après les règles existantes :
  * même CIP que la fiche, CIP sans zéro de tête, CIP voisin (dernier chiffre), nom proche (même premier mot, mêmes
- * nombres, ressemblance ≥ 70 %). CIP voisin et nom proche sont toujours « à confirmer ». Jamais un autre dosage.
+ * nombres, ressemblance ≥ 70 %). Ces quatre règles sont toujours « à confirmer ». Jamais un autre dosage.
  *
  * Parcours à la souris et au clavier, onglet MAJ RAPIDES de la réserve, à 1280×600 :
  *  1. « Mise en place (import) » d'un CSV de 6 fiches RV (une par cas) ; lignes en base = attendu (principal,
@@ -33,8 +33,8 @@ const PR = [
   { k: 'CERE', cip: '9797930', nom: 'ZZAUDIT CERE SACHET DET' },
 ];
 const FR = [
-  { k: 1, cip: '9797901', nom: 'RV ZZAUDIT GENC 1G PDRE INJ F/1', stock: 3, pr: 'GENC', corr: 'Même CIP que la fiche', fiab: 'SURE' },
-  { k: 2, cip: '09797902', nom: 'RV ZZAUDIT IPEP 20MG CP B/14', stock: 4, pr: 'IPEP', corr: 'CIP sans le zéro de tête', fiab: 'SURE' },
+  { k: 1, cip: '9797901', nom: 'RV ZZAUDIT GENC 1G PDRE INJ F/1', stock: 3, pr: 'GENC', corr: 'Même CIP que la fiche', fiab: 'A_CONFIRMER' },
+  { k: 2, cip: '09797902', nom: 'RV ZZAUDIT IPEP 20MG CP B/14', stock: 4, pr: 'IPEP', corr: 'CIP sans le zéro de tête', fiab: 'A_CONFIRMER' },
   { k: 3, cip: '9797914', nom: 'RV ZZAUDIT DOLV 500MG CPR EFFV', stock: 5, pr: 'DOLV', corr: 'CIP voisin (dernier chiffre différent)', fiab: 'A_CONFIRMER' },
   { k: 4, cip: '99979790', nom: 'RV ZZAUDIT NOVA 500 MG COMP B/20 RESERVE', stock: 6, pr: 'NOVA', corr: 'Nom proche', fiab: 'A_CONFIRMER' },
   { k: 5, cip: '99979795', nom: 'RV ZZAUDIT NOVA 300 MG COMP B/20', stock: 7, pr: null, corr: 'Aucun produit principal trouvé', fiab: 'SANS_PRINCIPAL' },
@@ -158,6 +158,20 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       const cols = g.headerCt.getGridColumns(), i = cols.findIndex((c) => c.dataIndex === 'principalId'); return g.getView().getNode(r).querySelectorAll('td')[i].innerText.trim(); }, [M, IDR(6)]);
     ok('2. Produit choisi dans la liste : base = CERE, « choisie » ; la cellule affiche « 9797930 · ZZAUDIT CERE SACHET DET »',
       ligne6 === `${IDP('CERE')}|MANUELLE` && texte6 === '9797930 · ZZAUDIT CERE SACHET DET', ligne6 + ' / ' + texte6);
+
+    /* contre-verification Codex : meme frappe sur une autre ligne, la liste se remplit de nouveau */
+    await p.click('#' + await cellule(IDR(5)));
+    await pause(400);
+    await p.keyboard.type('zzaudit cere', { delay: 40 });
+    let l5 = null;
+    try {
+      await p.waitForFunction(() => Array.from(document.querySelectorAll('.x-boundlist')).some((b) => b.offsetParent && /ZZAUDIT CERE/.test(b.innerText)), null, { timeout: 15000 });
+      l5 = await listeVisible();
+    } catch (e) { l5 = null; }
+    ok('2. Même frappe sur une autre ligne (RV ZZAUDIT NOVA 300) : la liste s\'affiche de nouveau, entière dans la fenêtre',
+      l5 && l5.haut >= 0 && l5.bas <= l5.h, JSON.stringify(l5));
+    await p.keyboard.press('Escape');
+    await pause(400);
 
     /* ---- 3. abandon et bilan ---- */
     await V.cliquer(p, M + ' #mpAbandonner');

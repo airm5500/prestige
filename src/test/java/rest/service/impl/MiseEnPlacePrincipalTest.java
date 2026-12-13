@@ -61,10 +61,10 @@ class MiseEnPlacePrincipalTest {
         MiseEnPlaceDocuments.Trouve g = trouver(ix, "R-GENCLAV", "8467803",
                 "RV GENCLAV 1G/200MG IM/IV PDRE SOL INJ F/1");
         assertEquals("P-GENCLAV", g.principal.id);
-        assertFalse(g.approchant, "meme CIP : correspondance exacte");
+        assertTrue(g.approchant, "meme CIP : a confirmer (contre-verification Codex)");
         MiseEnPlaceDocuments.Trouve z = trouver(ix, "R-IPEP", "09001165", "RV IPEPRAZOLE  20MG CP B/14");
         assertEquals("P-IPEP", z.principal.id);
-        assertFalse(z.approchant);
+        assertTrue(z.approchant);
         MiseEnPlaceDocuments.Trouve v = trouver(ix, "R-DOLIVITC", "3766502",
                 "RV DOLIPRANE VIT C 500MG/150MG CPR EFFV B/16");
         assertEquals("P-DOLIVITC", v.principal.id, "CIP voisin, et non ASPIRINE 3766509 (autre premier mot)");
@@ -100,6 +100,41 @@ class MiseEnPlacePrincipalTest {
         assertEquals("P-AMOX", a.principal.id);
         assertEquals("CIP sans le R", a.correspondance);
         assertFalse(a.approchant);
+    }
+
+    /** Contre-verification Codex (13/12) : un CIP a zero de tete ne doit rien changer aux regles existantes. */
+    @Test
+    void zeroDeTeteSansEffetSurLesReglesExistantes() {
+        for (String cipFiche : new String[] { "R1234567", "12345671" }) {
+            MiseEnPlaceDocuments.Index ix = new MiseEnPlaceDocuments.Index();
+            ix.ajouter(p("P-BON", "1234567", "EXEMPLE 500MG CPR B/20"));
+            ix.ajouter(p("P-ZERO", "01234567", "AAA EXEMPLE 500MG CPR B/20"));
+            MiseEnPlaceDocuments.Trouve t = trouver(ix, "F", cipFiche, "RV EXEMPLE 500MG CPR B/20");
+            assertEquals("P-BON", t.principal.id, cipFiche);
+            assertEquals(1, t.candidats, cipFiche + " : le CIP 01234567 n'est pas un candidat des regles existantes");
+            assertFalse(t.approchant);
+        }
+    }
+
+    /**
+     * Contre-verification Codex (13/12) : les nouvelles regles (meme CIP, zero de tete, CIP voisin, nom proche) sont
+     * toujours a confirmer ; un dosage different n'est jamais propose (500MG n'est pas 500MG/150MG).
+     */
+    @Test
+    void nouvellesReglesToujoursAConfirmerEtMemeDosage() {
+        MiseEnPlaceDocuments.Index ix = new MiseEnPlaceDocuments.Index();
+        ix.ajouter(p("P-GEL", "7654321", "EXEMPLE 500MG GEL B/20"));
+        ix.ajouter(p("P-Z", "0765432", "AUTRE 20MG CPR B/14"));
+        ix.ajouter(p("P-ASSOC", "7777771", "ASSOC 500MG/150MG CPR B/16"));
+        assertTrue(trouver(ix, "F1", "7654321", "RV EXEMPLE 500MG CPR B/20").approchant, "meme CIP : a confirmer");
+        assertTrue(trouver(ix, "F2", "00765432", "RV AUTRE 20 MG COMP RESERVE").approchant,
+                "zero de tete : a confirmer");
+        assertNull(trouver(ix, "F3", "7777772", "RV ASSOC 500MG CPR B/16").principal, "CIP voisin, autre dosage");
+        assertNull(trouver(ix, "F4", "99977777", "RV ASSOC 500 MG COMP B/16").principal, "nom proche, autre dosage");
+        assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV TOTHEMA AMP BUVABLE RESERVE", "TOTHEMA AMP BUV 10ML B/20"));
+        assertTrue(MiseEnPlaceReserve.nomsCompatibles("RV DOLIPRANE VIT C 500MG/150MG CPR EFFV",
+                "DOLIPRANE VIT C 500MG/150MG CPR EFFV BT/16"));
+        assertFalse(MiseEnPlaceReserve.nomsCompatibles("RV CLAMOXYL 500MG PDR SIR", "CLAMOXYL 250 MG PDRE SP"));
     }
 
     /**
@@ -150,7 +185,8 @@ class MiseEnPlacePrincipalTest {
             assertNotEquals("F", t.principal.id, "jamais la fiche elle-meme");
             assertFalse(t.principal.ficheReserve(), "jamais une fiche de reserve");
             assertTrue(principaux.contains(t.principal));
-            if (t.approchant) {
+            if (t.correspondance.startsWith("CIP voisin") || t.correspondance.equals("Nom proche")) {
+                assertTrue(t.approchant);
                 assertTrue(MiseEnPlaceReserve.nomsCompatibles(nomF, t.principal.nom), nomF + " / " + t.principal.nom);
             }
             /* une regle existante (CIP candidat present parmi les principaux) garde la main */

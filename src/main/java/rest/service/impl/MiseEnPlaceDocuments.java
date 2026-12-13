@@ -145,6 +145,8 @@ public class MiseEnPlaceDocuments {
         /* demande du 13/12 : CIP numerique sans son dernier chiffre (CIP voisin), et premier mot du nom (nom proche) */
         final Map<String, List<Produit>> principauxParRacine = new HashMap<>();
         final Map<String, List<Produit>> principauxParPremierMot = new HashMap<>();
+        /* contre-verification Codex : index a part, les regles existantes ne voient pas les CIP sans zero de tete */
+        final Map<String, List<Produit>> principauxParCipSansZero = new HashMap<>();
 
         void ajouter(Produit p) {
             parId.put(p.id, p);
@@ -158,9 +160,7 @@ public class MiseEnPlaceDocuments {
                     principauxParPremierMot.computeIfAbsent(n.split(" ")[0], k -> new ArrayList<>()).add(p);
                 }
                 String z = MiseEnPlaceReserve.sansZeros(p.cip);
-                if (!z.equals(p.cip)) {
-                    principauxParCip.computeIfAbsent(z, k -> new ArrayList<>()).add(p);
-                }
+                principauxParCipSansZero.computeIfAbsent(z, k -> new ArrayList<>()).add(p);
                 if (racine(z) != null) {
                     principauxParRacine.computeIfAbsent(racine(z), k -> new ArrayList<>()).add(p);
                 }
@@ -273,18 +273,20 @@ public class MiseEnPlaceDocuments {
      * <li>CIP voisin : CIP numerique dont seul le dernier chiffre differe, noms compatibles ;</li>
      * <li>nom proche : meme premier mot, memes nombres, ressemblance d'au moins 70 %.</li>
      * </ol>
-     * Les deux derniers sont « approchants » : la ligne est a confirmer.
+     * Toutes sont « approchantes » : la ligne est a confirmer (contre-verification Codex : un meme CIP ne garantit pas
+     * la meme forme, CPR / GEL).
      */
     static Trouve elargir(Index ix, Produit fiche) {
         String base = fiche.cip.replaceFirst("^RV?", "");
-        String[][] exacts = { { fiche.cip, "Même CIP que la fiche" },
-                { MiseEnPlaceReserve.sansZeros(base), "CIP sans le zéro de tête" } };
-        for (String[] e : exacts) {
-            List<Produit> c = ix.principauxParCip.get(e[0]);
-            if (c != null && !c.isEmpty()) {
-                List<Produit> p = preferes(c);
-                return new Trouve(p.get(0), e[1], p.size());
-            }
+        List<Produit> meme = ix.principauxParCip.get(fiche.cip);
+        if (meme != null && !meme.isEmpty()) {
+            List<Produit> p = preferes(meme);
+            return new Trouve(p.get(0), "Même CIP que la fiche", p.size(), true);
+        }
+        List<Produit> zero = ix.principauxParCipSansZero.get(MiseEnPlaceReserve.sansZeros(base));
+        if (zero != null && !zero.isEmpty()) {
+            List<Produit> p = preferes(zero);
+            return new Trouve(p.get(0), "CIP sans le zéro de tête", p.size(), true);
         }
         String z = MiseEnPlaceReserve.sansZeros(base);
         Produit voisin = meilleur(fiche, Index.racine(z) == null ? null : ix.principauxParRacine.get(Index.racine(z)),
