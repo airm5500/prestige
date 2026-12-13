@@ -62,7 +62,7 @@ function reproduire(idProd, idEssai) {
   });
   lignes(lire(`SELECT CONCAT_WS('\t', g.str_LIBELLE, fg.str_CODE_ARTICLE, fg.str_STATUT) FROM t_famille_grossiste fg JOIN t_grossiste g ON g.lg_GROSSISTE_ID = fg.lg_GROSSISTE_ID WHERE fg.lg_FAMILLE_ID = '${idProd}'`)).forEach((l, i) => {
     const [lib, code, statut] = l.split('\t');
-    const g = q(`SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = '${esc(lib)}' UNION ALL SELECT lg_GROSSISTE_ID FROM (SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY lg_GROSSISTE_ID LIMIT 1) x LIMIT 1`);
+    const g = q(`SELECT COALESCE((SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_LIBELLE = '${esc(lib)}' ORDER BY lg_GROSSISTE_ID LIMIT 1), (SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY lg_GROSSISTE_ID LIMIT 1))`);
     sql += `INSERT INTO t_famille_grossiste (lg_FAMILLE_GROSSISTE_ID, lg_FAMILLE_ID, lg_GROSSISTE_ID, str_CODE_ARTICLE, int_PAF, int_PRICE, str_STATUT, dt_CREATED, dt_UPDATED)`
       + ` VALUES ('${idEssai}-G${i}', '${idEssai}', '${g}', '${esc(code)}', ${paf}, ${prix}, '${statut}', NOW(), NOW());`;
   });
@@ -132,9 +132,10 @@ function reproduire(idProd, idEssai) {
   rep = p.waitForResponse((r) => /fusion-produit\/annuler/.test(r.url()));
   await vues.cliquer(p, 'fusionproduits #fpAnnuler');
   ok('Annulation par l\'écran', (await (await rep).json()).success === true);
+  const etatApres = q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE) ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${ids(FICHES)})`) + ' ' + q(`SELECT CONCAT_WS('|', CONCAT('[', int_CIP, ']'), str_STATUT, int_PRICE) FROM t_famille WHERE lg_FAMILLE_ID = '${SOURCE}'`);
   ok('Après annulation : stocks 2 et 3, fiche du 29/05 réactivée avec son code d\'origine',
     q(`SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_NUMBER_AVAILABLE) ORDER BY lg_FAMILLE_ID) FROM t_famille_stock WHERE lg_FAMILLE_ID IN (${ids(FICHES)})`) === stockAvant
-    && q(`SELECT CONCAT_WS('|', CONCAT('[', int_CIP, ']'), str_STATUT, int_PRICE) FROM t_famille WHERE lg_FAMILLE_ID = '${SOURCE}'`) === '[ 9994499]|enable|865');
+    && q(`SELECT CONCAT_WS('|', CONCAT('[', int_CIP, ']'), str_STATUT, int_PRICE) FROM t_famille WHERE lg_FAMILLE_ID = '${SOURCE}'`) === '[ 9994499]|enable|865', etatApres);
   ok('ferke inchangée (lecture seule) : toujours deux fiches actives', lire(`SELECT COUNT(*) FROM t_famille WHERE TRIM(int_CIP) = '9994499' AND str_STATUT = 'enable'`) === '2');
   ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   await s.b.close();

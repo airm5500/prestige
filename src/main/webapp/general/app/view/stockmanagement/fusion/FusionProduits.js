@@ -414,7 +414,12 @@ Ext.define('testextjs.view.stockmanagement.fusion.FusionProduits', {
             url: me.API + 'historique/' + encodeURIComponent(id), method: 'GET',
             success: function (resp) {
                 var r = Ext.decode(resp.responseText, true) || {};
-                me.down('#fpHistorique').getStore().loadData(r.data || []);
+                var hist = me.down('#fpHistorique');
+                // la selection d'avant le rechargement porterait un etat perime (annulable ou non) : on repart a vide
+                hist.getSelectionModel().deselectAll();
+                hist.getStore().loadData(r.data || []);
+                me.down('#fpAnnuler').setDisabled(true);
+                me.down('#fpAnnulerAide').setText('');
             }
         });
     },
