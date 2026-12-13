@@ -407,4 +407,24 @@ public class ZoneGeographiqueServiceImpl implements ZoneGeographiqueService {
             em.merge(lien);
         }
     }
+
+    /* ------------------------------------------------------------ export des produits (demande du 12/12, ferke) */
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Object[]> produitsPourExport(TUser user, String zoneId) {
+        String emplacement = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        // Memes produits que produitsDeLaZone (actifs, emplacement de l'operateur) ; CIP sans tabulation ni espace.
+        return em.createNativeQuery("SELECT f.lg_FAMILLE_ID,"
+                + " TRIM(REPLACE(REPLACE(REPLACE(COALESCE(f.int_CIP, ''), CHAR(9), ''), CHAR(13), ''), CHAR(10), '')),"
+                + " COALESCE(f.str_NAME, ''), COALESCE(z.str_CODE, ''), COALESCE(z.str_LIBELLEE, ''),"
+                + " COALESCE((SELECT SUM(s.int_NUMBER_AVAILABLE) FROM t_famille_stock s"
+                + "   WHERE s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = ?2), 0),"
+                + " COALESCE((SELECT SUM(t.int_NUMBER) FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = f.lg_FAMILLE_ID"
+                + "   AND t.lg_TYPE_STOCK_ID = '2' AND t.lg_EMPLACEMENT_ID = ?2), 0)," + " COALESCE(f.int_PRICE, 0)"
+                + " FROM t_famille f JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
+                + " WHERE f.lg_ZONE_GEO_ID = ?1 AND f.str_STATUT = 'enable' AND z.lg_EMPLACEMENT_ID = ?2"
+                + " ORDER BY f.str_NAME, f.lg_FAMILLE_ID").setParameter(1, zoneId == null ? "" : zoneId)
+                .setParameter(2, emplacement).getResultList();
+    }
 }

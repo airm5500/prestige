@@ -405,13 +405,17 @@ public class TableauBordServiceImpl implements TableauBordService {
 
     /**
      * Produits en stock dont la derniere entree (fiche produit, dt_DATE_LAST_ENTREE) date de plus d'un mois et qui
-     * n'ont pas ete vendus depuis ; « vendus » : ceux qui ont eu au moins une vente depuis leur entree.
+     * n'ont pas ete vendus depuis ; « vendus » : ceux qui ont eu au moins une vente depuis leur entree. Demande du
+     * 12/12 (ferke, point 2) : une vente est une vente cloturee et non annulee, comme aux Articles dormants et au
+     * Pilotage ; une vente annulee ou en attente ne fait plus sortir un produit des dormants.
      */
     private JSONObject dormants(String emplacementId) {
         Object[] r = ligne("SELECT COALESCE(SUM(CASE WHEN x.v = 0 THEN 1 ELSE 0 END), 0),"
                 + " COALESCE(SUM(CASE WHEN x.v = 0 THEN x.valeur ELSE 0 END), 0), COALESCE(SUM(x.v), 0) FROM ("
                 + " SELECT s.int_NUMBER_AVAILABLE * f.int_PAF AS valeur, EXISTS (SELECT 1 FROM t_preenregistrement_detail d"
-                + "   WHERE d.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND d.dt_CREATED >= f.dt_DATE_LAST_ENTREE) AS v"
+                + "   JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID"
+                + "   WHERE d.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND p.str_STATUT = 'is_Closed' AND p.b_IS_CANCEL = 0"
+                + "   AND d.dt_CREATED >= f.dt_DATE_LAST_ENTREE) AS v"
                 + " FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
                 + " WHERE s.lg_EMPLACEMENT_ID = ?1 AND s.int_NUMBER_AVAILABLE > 0 AND f.str_STATUT = 'enable'"
                 + " AND f.dt_DATE_LAST_ENTREE < ?2) x", emplacementId, ts(LocalDate.now().minusMonths(1)));

@@ -77,6 +77,9 @@ public class ReserveServiceImpl implements ReserveService {
     @javax.ejb.EJB
     private rest.service.utils.ReportExcelExportService reportExcelExportService;
 
+    @javax.ejb.EJB
+    private rest.service.LotService lotService;
+
     // ----------------------------------------------------------------- LISTING
 
     @Override
@@ -1161,7 +1164,7 @@ public class ReserveServiceImpl implements ReserveService {
             }
             @SuppressWarnings("unchecked")
             List<Object[]> lignes = em
-                    .createNativeQuery("SELECT l.id, l.lg_MOUVEMENT_ID, f.int_CIP, f.str_NAME"
+                    .createNativeQuery("SELECT l.id, l.lg_MOUVEMENT_ID, f.int_CIP, f.str_NAME, l.lg_FAMILLE_SOURCE_ID"
                             + " FROM maj_rapide_reserve_ligne l JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID"
                             + " WHERE l.maj_id = ?1 AND l.statut = 'VALIDEE' ORDER BY l.lg_FAMILLE_ID")
                     .setParameter(1, majId).getResultList();
@@ -1175,6 +1178,17 @@ public class ReserveServiceImpl implements ReserveService {
                 String mouvementId = l[1] == null ? null : String.valueOf(l[1]);
                 TMouvementReserve source = mouvementId == null ? null : em.find(TMouvementReserve.class, mouvementId);
                 String produit = (l[2] == null ? "" : l[2]) + " " + (l[3] == null ? "" : l[3]);
+                /* demande du 12/12 : ligne de mise en place (fiche R -> reserve du principal), defaite a l'identique */
+                if (l[4] != null) {
+                    String raison = annulerLigneMiseEnPlace(user, ((Number) l[0]).longValue(), mouvementId,
+                            String.valueOf(l[4]), motifAnnulation);
+                    if (raison != null) {
+                        refus.put(new JSONObject().put("produit", produit).put("raison", raison));
+                    } else {
+                        defaits++;
+                    }
+                    continue;
+                }
                 if (source == null || source.getLgFAMILLEID() == null || nz(source.getIntQTE()) <= 0) {
                     refus.put(new JSONObject().put("produit", produit).put("raison", "mouvement introuvable"));
                     continue;
@@ -1230,6 +1244,466 @@ public class ReserveServiceImpl implements ReserveService {
             LOG.log(Level.SEVERE, "annulerMajRapide ECHEC maj=" + majId, e);
             markRollback();
             return fail(CODE_ERREUR_TECHNIQUE, "Échec de l'annulation : rien n'a été modifié.");
+        }
+    }
+
+    // ------------------------------------------------- MISE EN PLACE DE LA RESERVE (demande du 12/12, ferke)
+
+    /** Libelle du motif des lignes de mise en place (motif_maj_rapide_reserve, id 4 a l'installation). */
+    static final String MOTIF_MISE_EN_PLACE = "Mise en place de la réserve";
+    static final String TYPE_MAJ_MISE_EN_PLACE = "MISE_EN_PLACE";
+
+    private int motifMiseEnPlace() {
+        @SuppressWarnings("unchecked")
+        List<Object> m = em.createNativeQuery("SELECT id FROM motif_maj_rapide_reserve WHERE libelle = ?1 LIMIT 1")
+                .setParameter(1, MOTIF_MISE_EN_PLACE).getResultList();
+        return m.isEmpty() ? 4 : ((Number) m.get(0)).intValue();
+    }
+
+    /** Ligne de stock (rayon) verrouillee, lue a jour en base. */
+    private TFamilleStock stockVerrouille(String familleId, String empl) {
+        @SuppressWarnings("unchecked")
+        List<Object> ids = em
+                .createNativeQuery("SELECT lg_FAMILLE_STOCK_ID FROM t_famille_stock WHERE lg_FAMILLE_ID = ?1"
+                        + " AND lg_EMPLACEMENT_ID = ?2 AND str_STATUT = 'enable' ORDER BY lg_FAMILLE_STOCK_ID LIMIT 1")
+                .setParameter(1, familleId).setParameter(2, empl).getResultList();
+        if (ids.isEmpty()) {
+            return null;
+        }
+        java.util.Map<String, Object> hints = new java.util.HashMap<>();
+        hints.put(LOCK_TIMEOUT_HINT, LOCK_TIMEOUT_MS);
+        TFamilleStock fs = em.find(TFamilleStock.class, String.valueOf(ids.get(0)), LockModeType.PESSIMISTIC_WRITE,
+                hints);
+        if (fs != null) {
+            em.refresh(fs);
+        }
+        return fs;
+    }
+
+    /** Ligne de reserve du produit, creee a 0 si elle n'existe pas (premiere mise en place), verrouillee. */
+    private TTypeStockFamille reserveVerrouilleeOuCreee(TFamille famille, TEmplacement emplacement) {
+        TTypeStockFamille t = findTypeStockForUpdate(TYPE_STOCK_RESERVE, famille.getLgFAMILLEID(),
+                emplacement.getLgEMPLACEMENTID());
+        if (t != null) {
+            return t;
+        }
+        t = new TTypeStockFamille();
+        t.setLgTYPESTOCKFAMILLEID(UUID.randomUUID().toString());
+        t.setLgFAMILLEID(famille);
+        t.setLgTYPESTOCKID(em.find(dal.TTypeStock.class, TYPE_STOCK_RESERVE));
+        t.setLgEMPLACEMENTID(emplacement);
+        String nom = (famille.getStrNAME() == null ? "" : famille.getStrNAME()) + " RESERVE";
+        t.setStrNAME(nom);
+        t.setStrDESCRIPTION(nom);
+        t.setIntNUMBER(0);
+        t.setDtCREATED(new Date());
+        t.setDtUPDATED(new Date());
+        t.setStrSTATUT("enable");
+        em.persist(t);
+        em.flush();
+        return t;
+    }
+
+    /** Trace d'un mouvement general (suivi des mouvements) : ajustement de la fiche R. */
+    private void traceAjustement(TFamille famille, TUser user, TEmplacement emplacement, String pkey, String type,
+            int qteMvt, int qteDebut, int qteFinale) {
+        dal.HMvtProduit h = new dal.HMvtProduit();
+        h.setUuid(UUID.randomUUID().toString());
+        h.setCreatedAt(java.time.LocalDateTime.now());
+        h.setMvtDate(java.time.LocalDate.now());
+        h.setEmplacement(emplacement);
+        h.setLgUSERID(user);
+        h.setPkey(pkey);
+        h.setFamille(famille);
+        h.setPrixUn(famille.getIntPRICE());
+        h.setPrixAchat(famille.getIntPAF());
+        h.setValeurTva(0);
+        h.setTypemvtproduit(em.find(dal.Typemvtproduit.class, type));
+        h.setQteMvt(qteMvt);
+        h.setQteDebut(qteDebut);
+        h.setQteFinale(qteFinale);
+        h.setChecked(true);
+        em.persist(h);
+    }
+
+    /** Ajustement (en-tete + ligne) de la fiche R, visible dans le menu des ajustements ; renvoie l'id de la ligne. */
+    private String ajustementFicheR(TFamille source, TUser user, int quantite, int avant, String libelle,
+            String commentaire) {
+        Date now = new Date();
+        dal.TAjustement a = new dal.TAjustement();
+        a.setLgAJUSTEMENTID(UUID.randomUUID().toString());
+        a.setLgUSERID(user);
+        a.setStrNAME(tronquer(libelle + " du " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(now), 100));
+        a.setStrCOMMENTAIRE(tronquer(commentaire, 100));
+        a.setStrSTATUT("enable");
+        a.setDtCREATED(now);
+        a.setDtUPDATED(now);
+        em.persist(a);
+        dal.TAjustementDetail d = new dal.TAjustementDetail();
+        d.setLgAJUSTEMENTDETAILID(UUID.randomUUID().toString());
+        d.setLgAJUSTEMENTID(a);
+        d.setLgFAMILLEID(source);
+        d.setIntNUMBER(quantite);
+        d.setIntNUMBERCURRENTSTOCK(avant);
+        d.setIntNUMBERAFTERSTOCK(avant + quantite);
+        d.setStrSTATUT("enable");
+        d.setDtCREATED(now);
+        d.setDtUPDATED(now);
+        em.persist(d);
+        return d.getLgAJUSTEMENTDETAILID();
+    }
+
+    private static String tronquer(String s, int max) {
+        return s == null ? null : s.length() <= max ? s : s.substring(0, max);
+    }
+
+    /**
+     * Validation d'une ligne de mise en place (sa propre transaction) : le stock de la fiche R est ajoute a la reserve
+     * du produit principal, la fiche R passe a 0. Fiche R : ajustement negatif (menu des ajustements, suivi des
+     * mouvements, lots sortis) ; principal : ajustement de reserve (rayon inchange, ligne de reserve creee au besoin,
+     * produit marque suivi en reserve), motif « Mise en place de la réserve ». Verrous dans l'ordre des identifiants.
+     * Rien n'est ecrit si un controle echoue (MiseEnPlaceReserve.calculer).
+     */
+    @Override
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public JSONObject miseEnPlace(TUser user, long ligneId) {
+        String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        try {
+            @SuppressWarnings("unchecked")
+            List<Object[]> en = em.createNativeQuery("SELECT m.id, m.statut, m.lg_USER_ID, m.lg_EMPLACEMENT_ID,"
+                    + " m.str_TYPE FROM maj_rapide_reserve m JOIN maj_rapide_reserve_ligne l ON l.maj_id = m.id"
+                    + " WHERE l.id = ?1 LOCK IN SHARE MODE").setParameter(1, ligneId).getResultList();
+            if (en.isEmpty() || !"EN_COURS".equals(String.valueOf(en.get(0)[1]))
+                    || !user.getLgUSERID().equals(String.valueOf(en.get(0)[2]))
+                    || !empl.equals(String.valueOf(en.get(0)[3]))
+                    || !TYPE_MAJ_MISE_EN_PLACE.equals(String.valueOf(en.get(0)[4]))) {
+                return fail(CODE_MAJ_RAPIDE_REFUS, "Cette ligne n'appartient pas à une de vos mises en place en cours.")
+                        .put("ligneId", ligneId);
+            }
+            int majId = ((Number) en.get(0)[0]).intValue();
+            @SuppressWarnings("unchecked")
+            List<Object[]> li = em.createNativeQuery("SELECT lg_FAMILLE_ID, lg_FAMILLE_SOURCE_ID, int_SOURCE_VU,"
+                    + " int_RAYON_VU, int_RESERVE_VU, str_FIABILITE, bool_CONFIRME, statut FROM maj_rapide_reserve_ligne"
+                    + " WHERE id = ?1 FOR UPDATE").setParameter(1, ligneId).getResultList();
+            if (li.isEmpty() || li.get(0)[1] == null) {
+                return fail(CODE_MAJ_RAPIDE_REFUS, "Ligne de mise en place introuvable.").put("ligneId", ligneId);
+            }
+            Object[] l = li.get(0);
+            String principalId = String.valueOf(l[0]);
+            String sourceId = String.valueOf(l[1]);
+            if (!"A_VALIDER".equals(String.valueOf(l[7]))) {
+                return fail(CODE_MAJ_RAPIDE_REFUS, "Cette ligne a déjà été validée ou retirée.").put("ligneId",
+                        ligneId);
+            }
+            String fiabilite = l[5] == null ? MiseEnPlaceReserve.FIABLE : String.valueOf(l[5]);
+            boolean sansPrincipal = principalId.equals(sourceId) || MiseEnPlaceReserve.SANS_PRINCIPAL.equals(fiabilite);
+            boolean confirme = Boolean.TRUE.equals(l[6]) || (l[6] instanceof Number && ((Number) l[6]).intValue() == 1);
+            Integer sourceVu = l[2] == null ? null : ((Number) l[2]).intValue();
+            Integer rayonVu = l[3] == null ? null : ((Number) l[3]).intValue();
+            Integer reserveVu = l[4] == null ? null : ((Number) l[4]).intValue();
+            if (sansPrincipal) {
+                MiseEnPlaceReserve.Resultat c = MiseEnPlaceReserve.calculer(true, fiabilite, confirme, sourceVu, 0, 0,
+                        rayonVu, reserveVu, 0, 0);
+                return fail(CODE_MAJ_RAPIDE_REFUS, c.refus).put("ligneId", ligneId);
+            }
+            TFamille source = em.find(TFamille.class, sourceId);
+            TFamille principal = em.find(TFamille.class, principalId);
+            if (source == null || principal == null) {
+                return fail(CODE_ARTICLE_INTROUVABLE, "Fiche R ou produit principal introuvable.").put("ligneId",
+                        ligneId);
+            }
+            /* verrous toujours dans le meme ordre (identifiants croissants) : pas d'interblocage entre deux postes */
+            boolean sourceDabord = sourceId.compareTo(principalId) < 0;
+            TFamilleStock fsSource;
+            TFamilleStock fsPrincipal;
+            if (sourceDabord) {
+                fsSource = stockVerrouille(sourceId, empl);
+                fsPrincipal = stockVerrouille(principalId, empl);
+            } else {
+                fsPrincipal = stockVerrouille(principalId, empl);
+                fsSource = stockVerrouille(sourceId, empl);
+            }
+            if (fsSource == null || fsPrincipal == null) {
+                return fail(CODE_CONFIG_INCOMPLETE, "Stock introuvable pour la fiche R ou le produit principal.")
+                        .put("ligneId", ligneId);
+            }
+            TTypeStockFamille resSource = findTypeStockForUpdate(TYPE_STOCK_RESERVE, sourceId, empl);
+            TTypeStockFamille resPrincipal = findTypeStockForUpdate(TYPE_STOCK_RESERVE, principalId, empl);
+            int sourceActuel = nz(fsSource.getIntNUMBERAVAILABLE());
+            int rayon = nz(fsPrincipal.getIntNUMBERAVAILABLE());
+            int reserve = resPrincipal == null ? 0 : nz(resPrincipal.getIntNUMBER());
+            MiseEnPlaceReserve.Resultat calc = MiseEnPlaceReserve.calculer(false, fiabilite, confirme, sourceVu,
+                    sourceActuel, resSource == null ? 0 : nz(resSource.getIntNUMBER()), rayonVu, reserveVu, rayon,
+                    reserve);
+            if (!calc.accepte()) {
+                return fail(CODE_MAJ_RAPIDE_REFUS, calc.refus).put("ligneId", ligneId).put("int_SOURCE", sourceActuel)
+                        .put("int_RAYON", rayon).put("int_RESERVE", reserve);
+            }
+            int q = calc.quantite;
+            TEmplacement emplacement = fsPrincipal.getLgEMPLACEMENTID();
+            String cipSource = MiseEnPlaceReserve.cip(source.getIntCIP());
+            String cipPrincipal = MiseEnPlaceReserve.cip(principal.getIntCIP());
+            Date now = new Date();
+            /* fiche R : ajustement negatif, stock a 0, lots sortis */
+            String detailId = ajustementFicheR(source, user, -q, sourceActuel, "Mise en place réserve",
+                    "MAJ rapide n° " + majId + " : vers " + cipPrincipal);
+            fsSource.setIntNUMBERAVAILABLE(0);
+            fsSource.setIntNUMBER(0);
+            fsSource.setDtUPDATED(now);
+            em.merge(fsSource);
+            TTypeStockFamille rayonSource = findTypeStock(TYPE_STOCK_RAYON, sourceId, empl);
+            if (rayonSource != null) {
+                rayonSource.setIntNUMBER(0);
+                rayonSource.setDtUPDATED(now);
+                em.merge(rayonSource);
+            }
+            lotService.sortirLots(sourceId, null, q);
+            traceAjustement(source, user, emplacement, detailId, util.DateConverter.AJUSTEMENT_NEGATIF, -q,
+                    sourceActuel, 0);
+            /* principal : reserve + q, rayon inchange */
+            if (resPrincipal == null) {
+                resPrincipal = reserveVerrouilleeOuCreee(principal, emplacement);
+            }
+            resPrincipal.setIntNUMBER(calc.reserveApres);
+            resPrincipal.setStrSTATUT("enable");
+            resPrincipal.setDtUPDATED(now);
+            em.merge(resPrincipal);
+            if (!Boolean.TRUE.equals(principal.getBoolRESERVE())) {
+                principal.setBoolRESERVE(Boolean.TRUE);
+                em.merge(principal);
+            }
+            String mouvementId = recordMouvement(principal, user, emplacement, TMouvementReserve.TYPE_AJUSTEMENT, q,
+                    rayon, reserve, rayon, calc.reserveApres);
+            em.flush();
+            int motifId = motifMiseEnPlace();
+            em.createNativeQuery("UPDATE t_mouvement_reserve SET str_ORIGINE = ?1, int_MOTIF_MAJ_ID = ?2,"
+                    + " str_MOTIF_MAJ = ?3, str_COMMENTAIRE = ?4 WHERE lg_MOUVEMENT_ID = ?5")
+                    .setParameter(1, ORIGINE_MAJ_RAPIDE).setParameter(2, motifId).setParameter(3, MOTIF_MISE_EN_PLACE)
+                    .setParameter(4, tronquer("Mise en place de la réserve : fiche " + cipSource + " (" + q + ")", 255))
+                    .setParameter(5, mouvementId).executeUpdate();
+            int n = em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'VALIDEE', str_ETAT = NULL,"
+                    + " int_SOURCE_VU = ?1, int_RAYON_VU = ?2, int_RESERVE_VU = ?3, int_RAYON = ?4, int_RESERVE = ?5,"
+                    + " int_MOTIF_ID = ?6, lg_MOUVEMENT_ID = ?7, lg_AJUSTEMENT_DETAIL_ID = ?8, lg_USER_VALIDATION = ?9,"
+                    + " dt_VALIDATION = NOW(), dt_UPDATED = NOW() WHERE id = ?10 AND statut = 'A_VALIDER'")
+                    .setParameter(1, sourceActuel).setParameter(2, rayon).setParameter(3, reserve)
+                    .setParameter(4, calc.rayonApres).setParameter(5, calc.reserveApres).setParameter(6, motifId)
+                    .setParameter(7, mouvementId).setParameter(8, detailId).setParameter(9, user.getLgUSERID())
+                    .setParameter(10, ligneId).executeUpdate();
+            if (n != 1) {
+                markRollback();
+                return fail(CODE_MAJ_RAPIDE_REFUS, "Cette ligne a déjà été validée ou retirée.").put("ligneId",
+                        ligneId);
+            }
+            LOG.log(Level.INFO, "miseEnPlace ligne={0} source={1} principal={2} qte={3} reserve {4}->{5} user={6}",
+                    new Object[] { ligneId, sourceId, principalId, q, reserve, calc.reserveApres, user.getLgUSERID() });
+            return new JSONObject().put("success", true).put("ligneId", ligneId).put("lg_FAMILLE_ID", principalId)
+                    .put("int_QTE", q).put("int_RAYON", rayon).put("int_RESERVE", calc.reserveApres)
+                    .put("lg_MOUVEMENT_ID", mouvementId);
+        } catch (PessimisticLockException | LockTimeoutException | OptimisticLockException e) {
+            LOG.log(Level.WARNING, "miseEnPlace CONFLIT ligne=" + ligneId, e);
+            markRollback();
+            return fail(CODE_CONFLIT_CONCURRENCE,
+                    "Un des deux produits est en cours de modification par un autre traitement. Validez de nouveau.")
+                            .put("ligneId", ligneId);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "miseEnPlace ECHEC ligne=" + ligneId, e);
+            markRollback();
+            return fail(CODE_ERREUR_TECHNIQUE, "Échec de la mise en place : rien n'a été modifié.").put("ligneId",
+                    ligneId);
+        }
+    }
+
+    /** Validation de plusieurs lignes de mise en place : chacune dans sa transaction, refus ligne par ligne. */
+    @Override
+    public JSONObject miseEnPlaceLot(TUser user, List<Long> ligneIds) {
+        JSONArray details = new JSONArray();
+        int ok = 0;
+        ReserveService self = sessionContext.getBusinessObject(ReserveService.class);
+        List<Long> ordre = new ArrayList<>(ligneIds == null ? new ArrayList<>() : ligneIds);
+        java.util.Collections.sort(ordre);
+        for (Long id : ordre) {
+            JSONObject r;
+            try {
+                r = self.miseEnPlace(user, id);
+            } catch (Exception e) {
+                LOG.log(Level.SEVERE, "miseEnPlaceLot echec commit ligne=" + id, e);
+                r = fail(CODE_ERREUR_TECHNIQUE, "Échec technique sur cette ligne.").put("ligneId", id);
+            }
+            if (r.optBoolean("success", false)) {
+                ok++;
+            }
+            details.put(r);
+        }
+        return new JSONObject().put("success", ok == ordre.size()).put("traites", ok).put("total", ordre.size())
+                .put("refus", ordre.size() - ok).put("details", details);
+    }
+
+    /**
+     * Annulation d'une ligne de mise en place validee (appelee par annulerMajRapide, dans sa transaction) : la fiche R
+     * retrouve sa quantite (ajustement positif) et redevient active si elle avait ete desactivee ; la reserve du
+     * principal perd la quantite (ajustement de reserve inverse, rattache au mouvement d'origine). Renvoie null si la
+     * ligne est defaite, sinon la raison du refus (rien n'est alors ecrit par l'appelant, tout ou rien).
+     */
+    private String annulerLigneMiseEnPlace(TUser user, long ligneId, String mouvementId, String sourceId,
+            String motifAnnulation) {
+        String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
+        TMouvementReserve origine = mouvementId == null ? null : em.find(TMouvementReserve.class, mouvementId);
+        if (origine == null || origine.getLgFAMILLEID() == null || nz(origine.getIntQTE()) <= 0) {
+            return "mouvement introuvable";
+        }
+        if (dejaAnnule(mouvementId)) {
+            return "mouvement déjà annulé";
+        }
+        int q = nz(origine.getIntQTE());
+        TFamille principal = origine.getLgFAMILLEID();
+        TFamille source = em.find(TFamille.class, sourceId);
+        if (source == null) {
+            return "fiche R introuvable";
+        }
+        boolean sourceDabord = sourceId.compareTo(principal.getLgFAMILLEID()) < 0;
+        /*
+         * contre-verification du 13/12 : lignes de stock des deux fiches verrouillees d'abord, dans l'ordre des
+         * identifiants (meme ordre que la validation), quel que soit leur statut ; puis la fiche R desactivee PAR CETTE
+         * mise en place est reactivee, avec seulement les stocks et codes grossiste actifs avant sa desactivation
+         * (str_SOURCE_ACTIFS) ; un refus plus bas annule tout (markRollback)
+         */
+        verrouillerLignesStock(sourceDabord ? sourceId : principal.getLgFAMILLEID(), empl);
+        verrouillerLignesStock(sourceDabord ? principal.getLgFAMILLEID() : sourceId, empl);
+        Object[] etatSource = (Object[]) em.createNativeQuery(
+                "SELECT dt_SOURCE_DESACTIVEE, str_SOURCE_ACTIFS" + " FROM maj_rapide_reserve_ligne WHERE id = ?1")
+                .setParameter(1, ligneId).getSingleResult();
+        if (etatSource[0] != null) {
+            reactiverSource(source, empl, etatSource[1] == null ? null : String.valueOf(etatSource[1]));
+        }
+        TFamilleStock fsSource;
+        TFamilleStock fsPrincipal;
+        if (sourceDabord) {
+            fsSource = stockVerrouille(sourceId, empl);
+            fsPrincipal = stockVerrouille(principal.getLgFAMILLEID(), empl);
+        } else {
+            fsPrincipal = stockVerrouille(principal.getLgFAMILLEID(), empl);
+            fsSource = stockVerrouille(sourceId, empl);
+        }
+        TTypeStockFamille resPrincipal = findTypeStockForUpdate(TYPE_STOCK_RESERVE, principal.getLgFAMILLEID(), empl);
+        if (fsSource == null || fsPrincipal == null || resPrincipal == null) {
+            return "stock introuvable";
+        }
+        int reserve = nz(resPrincipal.getIntNUMBER());
+        if (reserve < q) {
+            return "réserve du principal insuffisante (" + reserve + " pour " + q + " à rendre)";
+        }
+        int sourceAvant = nz(fsSource.getIntNUMBERAVAILABLE());
+        int rayon = nz(fsPrincipal.getIntNUMBERAVAILABLE());
+        Date now = new Date();
+        String detailId = ajustementFicheR(source, user, q, sourceAvant, "Annulation mise en place réserve",
+                "Annulation : " + MiseEnPlaceReserve.cip(principal.getIntCIP()));
+        fsSource.setIntNUMBERAVAILABLE(sourceAvant + q);
+        fsSource.setIntNUMBER(sourceAvant + q);
+        fsSource.setDtUPDATED(now);
+        em.merge(fsSource);
+        TTypeStockFamille rayonSource = findTypeStock(TYPE_STOCK_RAYON, sourceId, empl);
+        if (rayonSource != null) {
+            rayonSource.setIntNUMBER(sourceAvant + q);
+            rayonSource.setDtUPDATED(now);
+            em.merge(rayonSource);
+        }
+        traceAjustement(source, user, fsSource.getLgEMPLACEMENTID(), detailId, util.DateConverter.AJUSTEMENT_POSITIF, q,
+                sourceAvant, sourceAvant + q);
+        /* contre-verification du 13/12 : les boites sorties des lots a la validation y reviennent */
+        rendreAuxLots(sourceId, q);
+        resPrincipal.setIntNUMBER(reserve - q);
+        resPrincipal.setDtUPDATED(now);
+        em.merge(resPrincipal);
+        String inverseId = recordMouvement(principal, user, fsPrincipal.getLgEMPLACEMENTID(),
+                TMouvementReserve.TYPE_AJUSTEMENT, q, rayon, reserve, rayon, reserve - q);
+        em.flush();
+        em.createNativeQuery("UPDATE t_mouvement_reserve SET lg_MOUVEMENT_SOURCE_ID = ?1, str_MOTIF_ANNULATION = ?2,"
+                + " str_ORIGINE = ?3 WHERE lg_MOUVEMENT_ID = ?4").setParameter(1, mouvementId)
+                .setParameter(2, motifAnnulation).setParameter(3, ORIGINE_MAJ_RAPIDE).setParameter(4, inverseId)
+                .executeUpdate();
+        em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'ANNULEE', lg_MOUVEMENT_ANNULATION_ID = ?1,"
+                + " dt_SOURCE_DESACTIVEE = NULL, str_SOURCE_ACTIFS = NULL, dt_UPDATED = NOW() WHERE id = ?2")
+                .setParameter(1, inverseId).setParameter(2, ligneId).executeUpdate();
+        return null;
+    }
+
+    /**
+     * Verrou des lignes de stock d'une fiche au magasin, quel que soit leur statut (annulation d'une mise en place).
+     */
+    private void verrouillerLignesStock(String familleId, String empl) {
+        em.createNativeQuery("SELECT lg_FAMILLE_STOCK_ID FROM t_famille_stock WHERE lg_FAMILLE_ID = ?1"
+                + " AND lg_EMPLACEMENT_ID = ?2 ORDER BY lg_FAMILLE_STOCK_ID FOR UPDATE").setParameter(1, familleId)
+                .setParameter(2, empl).getResultList();
+    }
+
+    /**
+     * Reactive la fiche R desactivee par la mise en place : la fiche, et seulement ses lignes de stock et codes
+     * grossiste notes actifs avant la desactivation (« S:id,...;G:id,... ») ; sans relevé (ligne d'avant le 13/12),
+     * seule la ligne de stock du magasin.
+     */
+    private void reactiverSource(TFamille source, String empl, String actifs) {
+        String sourceId = source.getLgFAMILLEID();
+        List<String> stocks = new ArrayList<>();
+        List<String> codes = new ArrayList<>();
+        if (actifs == null) {
+            em.createNativeQuery("UPDATE t_famille_stock SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+                    + " WHERE lg_FAMILLE_ID = ?1 AND lg_EMPLACEMENT_ID = ?2").setParameter(1, sourceId)
+                    .setParameter(2, empl).executeUpdate();
+        } else {
+            for (String partie : actifs.split(";")) {
+                List<String> cible = partie.startsWith("S:") ? stocks : partie.startsWith("G:") ? codes : null;
+                if (cible != null) {
+                    for (String id : partie.substring(2).split(",")) {
+                        if (!id.trim().isEmpty()) {
+                            cible.add(id.trim());
+                        }
+                    }
+                }
+            }
+        }
+        for (String id : stocks) {
+            em.createNativeQuery("UPDATE t_famille_stock SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+                    + " WHERE lg_FAMILLE_STOCK_ID = ?1 AND lg_FAMILLE_ID = ?2").setParameter(1, id)
+                    .setParameter(2, sourceId).executeUpdate();
+        }
+        for (String id : codes) {
+            em.createNativeQuery("UPDATE t_famille_grossiste SET str_STATUT = 'enable', dt_UPDATED = NOW()"
+                    + " WHERE lg_FAMILLE_GROSSISTE_ID = ?1 AND lg_FAMILLE_ID = ?2").setParameter(1, id)
+                    .setParameter(2, sourceId).executeUpdate();
+        }
+        if (!"enable".equals(source.getStrSTATUT())) {
+            source.setStrSTATUT("enable");
+            source.setDtUPDATED(new Date());
+            em.merge(source);
+        }
+        em.flush();
+    }
+
+    /**
+     * Rend aux lots de la fiche R les boites sorties a la validation (sortie generale : lots numerotes et dates, non
+     * perimes d'abord), meme regle que les autres annulations (RegleAnnulationStock.remiseAuxLots) : chaque lot au plus
+     * jusqu'a sa quantite recue.
+     */
+    private void rendreAuxLots(String familleId, int quantite) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> lots = em
+                .createNativeQuery("SELECT lg_LOT_ID, COALESCE(current_stock, 0), COALESCE(int_NUMBER, 0)"
+                        + " FROM t_lot WHERE lg_FAMILLE_ID = ?1 AND dt_PEREMPTION IS NOT NULL AND int_NUM_LOT IS NOT NULL"
+                        + " ORDER BY dt_PEREMPTION <= NOW(), dt_PEREMPTION FOR UPDATE")
+                .setParameter(1, familleId).getResultList();
+        int[] courants = new int[lots.size()];
+        int[] recus = new int[lots.size()];
+        for (int i = 0; i < lots.size(); i++) {
+            courants[i] = ((Number) lots.get(i)[1]).intValue();
+            recus[i] = ((Number) lots.get(i)[2]).intValue();
+        }
+        int[] rendus = rest.service.impl.annulation.RegleAnnulationStock.remiseAuxLots(quantite, courants, recus);
+        for (int i = 0; i < lots.size(); i++) {
+            if (rendus[i] > 0) {
+                em.createNativeQuery("UPDATE t_lot SET current_stock = COALESCE(current_stock, 0) + ?1,"
+                        + " dt_UPDATED = NOW() WHERE lg_LOT_ID = ?2").setParameter(1, rendus[i])
+                        .setParameter(2, lots.get(i)[0]).executeUpdate();
+            }
         }
     }
 

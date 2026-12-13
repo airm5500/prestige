@@ -12,11 +12,15 @@
  *  - « Imprimer » : PDF des MAJ cochees ; « Créer un inventaire » : produits des MAJ cochees, sans doublon ;
  *  - « Annuler la MAJ » (droit P_RESERVE_MAJ_RAPIDE_ANNULER) : mouvements inverses, tout ou rien ; confirmation dans le
  *    bouton (regle du projet : pas de fenetre surgissante).
+ * Demande du 12/12 (ferke) : « Mise en place (import) » importe un fichier (CSV ou Excel) des anciennes fiches de
+ * reserve « R… » / « RV … » et ouvre la MISE EN PLACE (MiseEnPlaceGrid) ; colonne « Type » dans la liste ; « Reprendre »
+ * ou « Consulter » une mise en place ouvre sa carte.
  */
 Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
     extend: 'Ext.panel.Panel',
     xtype: 'reservemajrapidespanel',
-    requires: ['testextjs.view.stockmanagement.reserve.MajRapideGrid', 'testextjs.view.commun.ChampPeriode'],
+    requires: ['testextjs.view.stockmanagement.reserve.MajRapideGrid',
+        'testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', 'testextjs.view.commun.ChampPeriode'],
     layout: 'card',
     border: false,
     cls: 'ml-panneau',
@@ -34,7 +38,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
         me.listeStore = new Ext.data.Store({
             fields: [{name: 'id', type: 'int'}, 'dtCreation', 'statut', 'userId', 'operateur', 'motif',
                 {name: 'nbLignes', type: 'int'}, {name: 'nbValidees', type: 'int'}, 'dtValidation', 'dtAnnulation',
-                'annulePar', 'motifAnnulation', {name: 'modifiable', type: 'boolean'}],
+                'annulePar', 'motifAnnulation', {name: 'modifiable', type: 'boolean'}, 'type'],
             pageSize: 25, remoteSort: false,
             proxy: {type: 'ajax', url: S.BASE, reader: {type: 'json', root: 'data', totalProperty: 'total'}},
             listeners: {
@@ -85,6 +89,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                 deferEmptyText: false},
             columns: [
                 {header: 'N°', dataIndex: 'id', width: 60, align: 'right'},
+                {header: 'Type', dataIndex: 'type', width: 110, renderer: function (v) {
+                        return v === 'MISE_EN_PLACE' ? 'Mise en place' : 'MAJ';
+                    }},
                 {header: 'Créée le', dataIndex: 'dtCreation', width: 120},
                 {header: 'Opérateur', dataIndex: 'operateur', flex: 1, minWidth: 140, renderer: texte},
                 {header: 'État', dataIndex: 'statut', width: 90, renderer: etat},
@@ -122,6 +129,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                                 me.chercher();
                             }},
                         '->',
+                        {xtype: 'button', itemId: 'mlMiseEnPlace', text: 'Mise en place (import)',
+                            tooltip: 'Importer un fichier CSV ou Excel des fiches de réserve R… / RV … (par exemple'
+                                    + ' l\'export des produits d\'un emplacement)', handler: function (b) {
+                                me.choisirFichier(b);
+                            }},
                         {xtype: 'button', itemId: 'mlNouvelle', text: 'Nouvelle MAJ', cls: 'mr-valider',
                             scale: 'medium', handler: function (b) {
                                 me.nouvelle(b);
@@ -236,7 +248,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                 }]
         };
 
-        me.items = [liste, saisie, detail];
+        var miseEnPlace = {xtype: 'reservemiseenplacegrid', itemId: 'mpCarte', panneau: me};
+
+        me.items = [liste, saisie, detail, miseEnPlace];
 
         if (!document.getElementById('ml-style')) {
             var s = document.createElement('style');
@@ -255,6 +269,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
             return;
         }
         if (carte && carte.itemId === 'mrDetail') {
+            return;
+        }
+        if (carte && carte.itemId === 'mpCarte') {
+            carte.reloadGrid();
             return;
         }
         me.chargerOperateurs();
@@ -336,7 +354,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
         if (!rec) {
             return;
         }
-        if (rec.get('modifiable')) {
+        if (rec.get('type') === 'MISE_EN_PLACE') {
+            this.ouvrirMiseEnPlace(rec.get('id'));
+        } else if (rec.get('modifiable')) {
             this.ouvrirSaisie(rec.get('id'));
         } else {
             this.ouvrirDetail(rec.get('id'));
@@ -363,6 +383,74 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                 panier.ouvrir(r);
             }
         });
+    },
+
+    /** Mise en place : sa carte (modifiable par son auteur tant qu'elle est en cours, sinon en lecture). */
+    ouvrirMiseEnPlace: function (id, ignorees) {
+        var me = this, carte = me.down('#mpCarte');
+        Ext.Ajax.request({
+            url: testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid.BASE + '/' + id, method: 'GET',
+            callback: function (opt, ok, resp) {
+                var r = me.lire(ok, resp);
+                if (!r.success) {
+                    me.message(r.msg || r.message || 'Mise en place introuvable.', false);
+                    return;
+                }
+                me.message('');
+                me.getLayout().setActiveItem(carte);
+                carte.ouvrir(r, ignorees);
+            }
+        });
+    },
+
+    /** « Mise en place (import) » : choix du fichier (CSV ou Excel), lu dans le navigateur puis envoye. */
+    choisirFichier: function (b) {
+        var me = this, input = document.getElementById('ml-fichier-mise-en-place');
+        if (!input) {
+            input = document.createElement('input');
+            input.type = 'file';
+            input.id = 'ml-fichier-mise-en-place';
+            input.accept = '.csv,.txt,.xlsx,.xls';
+            input.style.display = 'none';
+            document.body.appendChild(input);
+        }
+        input.value = '';
+        input.onchange = function () {
+            var f = input.files && input.files[0];
+            if (f) {
+                me.importer(b, f);
+            }
+        };
+        input.click();
+    },
+
+    importer: function (b, fichier) {
+        var me = this, lecteur = new FileReader();
+        var fin = PrestigeChargement.occuper(b, 'Import');
+        lecteur.onerror = function () {
+            fin('Échec', false);
+            me.message('Fichier illisible.', false);
+        };
+        lecteur.onload = function () {
+            Ext.Ajax.request({
+                url: testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid.BASE + '/import', method: 'POST',
+                jsonData: {nom: fichier.name, contenu: lecteur.result}, timeout: 600000,
+                callback: function (opt, ok, resp) {
+                    var r = me.lire(ok, resp);
+                    if (!r.success || !r.id) {
+                        fin('Refusé', false);
+                        var ign = (r.ignorees || []).length;
+                        me.message((r.msg || r.message || 'Import refusé.')
+                                + (ign ? ' Exemple : ligne ' + r.ignorees[0].ligne + ', ' + r.ignorees[0].raison : ''),
+                                false);
+                        return;
+                    }
+                    fin(r.lignes + ' fiche' + (r.lignes > 1 ? 's' : '') + ' R', true);
+                    me.ouvrirMiseEnPlace(r.id, r.ignorees || []);
+                }
+            });
+        };
+        lecteur.readAsDataURL(fichier);
     },
 
     ouvrirDetail: function (id) {

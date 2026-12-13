@@ -929,8 +929,7 @@ public class PilotageService {
 
         JSONArray tuiles = new JSONArray();
         tuiles.put(tuile("negatifs", "Stock négatif", etat.negatifs, null, "", "lignes à corriger côté saisie"));
-        tuiles.put(tuile("sansPrix", "En stock sans prix", anomalies.sansPrixAchat + anomalies.sansPrixVente, null, "",
-                "fausse toute valorisation"));
+        tuiles.put(tuile("sansPrix", "En stock sans prix", anomalies.sansPrix, null, "", "fausse toute valorisation"));
         tuiles.put(tuile("sansRayon", "En stock sans rayon", anomalies.sansRayon, null, "",
                 "échappe aux inventaires tournants"));
         tuiles.put(tuile("sansSeuil", "En stock sans seuil", anomalies.sansSeuil, null, "",
@@ -956,6 +955,8 @@ public class PilotageService {
     static final class Anomalies {
         int sansPrixAchat;
         int sansPrixVente;
+        /* articles sans prix d'achat OU sans prix de vente, chacun compte une fois (demande du 12/12, point 2) */
+        int sansPrix;
         int sansRayon;
         int sansSeuil;
         int enStock;
@@ -969,6 +970,7 @@ public class PilotageService {
             for (Tuple t : (List<Tuple>) q.getResultList()) {
                 a.sansPrixAchat = entier(t.get("sansPrixAchat"));
                 a.sansPrixVente = entier(t.get("sansPrixVente"));
+                a.sansPrix = entier(t.get("sansPrix"));
                 a.sansRayon = entier(t.get("sansRayon"));
                 a.sansSeuil = entier(t.get("sansSeuil"));
                 a.enStock = entier(t.get("enStock"));

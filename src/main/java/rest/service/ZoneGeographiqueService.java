@@ -51,4 +51,11 @@ public interface ZoneGeographiqueService {
      */
     org.json.JSONObject basculer(dal.TUser user, String zoneDestinationId, String zoneOrigineId, String mode,
             java.util.List<String> produits, java.util.List<String> decoches, String recherche);
+
+    /**
+     * Demande du 12/12 (ferke) : produits actifs d'un emplacement pour l'export CSV / Excel, une ligne par produit
+     * (memes produits que la fenetre « Gestion des articles de l'emplacement ») : identifiant, CIP, designation, code
+     * et libelle de l'emplacement, stock rayon, stock reserve, prix de vente. Lignes triees par designation.
+     */
+    java.util.List<Object[]> produitsPourExport(TUser user, String zoneId);
 }
