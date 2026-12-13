@@ -2643,12 +2643,17 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 champRayon.select();
             }
         };
-        /* contre-verification du 13/12 : une saisie commencee avant la reponse du serveur n'est jamais ecrasee */
-        var dejaSaisi = false;
-        [champRayon, champReserve, champComptee].forEach(function (c) {
+        /* contre-verification du 13/12 : une saisie commencee avant la reponse du serveur n'est jamais ecrasee ;
+         * seconde relecture : champ par champ, la valeur enregistree d'un champ non touche est reprise (sinon elle
+         * partait vide a l'enregistrement et s'effacait) */
+        var touche = {repartition: false, comptee: false};
+        [champRayon, champReserve].forEach(function (c) {
             c.addEventListener('input', function () {
-                dejaSaisi = true;
+                touche.repartition = true;
             });
+        });
+        champComptee.addEventListener('input', function () {
+            touche.comptee = true;
         });
         champRayon.focus();
         /* la ligne cliquee reprend le curseur apres le clic (surlignage de la ligne active) : reprise jusqu'a 300 ms */
@@ -2668,16 +2673,16 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 etat = {base: Number(o.base) || 0, reserve: Number(o.reserve) || 0};
                 bulle.querySelector('.inv-maj-machine').innerHTML = 'Machine : rayon <b>' + etat.base
                         + '</b> · réserve <b>' + etat.reserve + '</b> · total <b>' + (etat.base + etat.reserve) + '</b>';
-                if (!dejaSaisi && o.quantite !== undefined && Number(o.quantite) !== 0) {
+                if (!touche.repartition && o.quantite !== undefined && Number(o.quantite) !== 0) {
                     champRayon.value = String(o.rayon);
                 }
-                if (!dejaSaisi && o.reserveComptee !== undefined) {
+                if (!touche.comptee && o.reserveComptee !== undefined) {
                     champComptee.value = String(o.reserveComptee);
                 }
                 calculer();
                 placer();
                 prendre();
-                if (!dejaSaisi && document.activeElement === champRayon) {
+                if (!touche.repartition && !touche.comptee && document.activeElement === champRayon) {
                     champRayon.select();
                 }
             },
@@ -3199,7 +3204,8 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
             },
             failure: function (response, options) {
                 progress.hide();
-                Ext.Msg.alert("Message", 'Erreur du serveur ' + response.status);
+                var o = Ext.JSON.decode(response.responseText, true) || {};
+                Ext.Msg.alert("Message", o.errors ? Ext.String.htmlEncode(o.errors) : 'Erreur du serveur ' + response.status);
             }
 
         });

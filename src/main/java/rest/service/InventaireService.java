@@ -55,7 +55,8 @@ public interface InventaireService {
 
     org.json.JSONObject updateDetailQuantity(UpdateInventaireDetailDTO updateInventaire);
 
-    void refreshStockLigneInventaire(String inventaireId);
+    /** faux : inventaire clos (lu sous verrou), rien n'est reecrit */
+    boolean refreshStockLigneInventaire(String inventaireId);
 
     /** Commentaire facultatif d'une ligne (retour du 13/12) : {success, status, str_COMMENTAIRE | errors}. */
     org.json.JSONObject enregistrerCommentaireLigne(Long ligneId, String commentaire);

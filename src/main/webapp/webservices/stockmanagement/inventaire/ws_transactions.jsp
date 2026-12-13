@@ -197,10 +197,11 @@
             result = "Echec de cloture de l'inventaitre";
             nligne = OInventaireManager.clotureInventaire(lg_INVENTAIRE_ID);
             success = 1;
-            if (nligne == 0 && OInventaireManager.getDetailmessage() != null && OInventaireManager.getDetailmessage().contains("MAJ de la r")) {
-                success = 0;
-            }
             result = "Cloture effectuée avec succès; " + nligne + " Articles mis à jour";
+            if (OInventaireManager.isRefusMajReserve()) {
+                success = 0;
+                result = bll.stockManagement.InventaireManager.MESSAGE_CLOTURE_MAJ_RESERVE;
+            }
             /*if (nligne > 0) {
                 success = 1;
                 result =  "Cloture effectuée avec succès; " + nligne + " Articles mis à jour";

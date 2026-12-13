@@ -326,3 +326,20 @@ Avis : défavorable en l'état. Reconfirmation point par point :
 - Test d'impression filtrée : jeu d'essai insuffisant sur `plaque` (un seul produit « Default » à CIP de 7 chiffres),
   sans lien avec ce travail.
 - Le 13/12 entre 16 h 33 et 16 h 36, domain7 a été redéployé sous le verrou global (mesure de pic) : signalé.
+
+## Seconde relecture Codex (`RETOUR_CODEX_2.md`, sur `d65b031a5`) : défavorable, reconfirmation
+
+| Point de Codex | Reconfirmation | Test (échec sur `d65b031a5`) | Suite |
+|---|---|---|---|
+| 1 verrou avant lecture, 2 version, 4 échappement, 6 valeurs appliquées | Justes | — | Rien à faire |
+| 3 Clôture JSP : contrôle et procédure sans verrou commun ; texte de succès renvoyé | Confirmé | Clôture JSP pendant qu'un autre poste tient le verrou et enregistre une MAJ : l'ancien chemin lance la procédure (`success: 1`) | Corrigé : contrôle et procédure dans une transaction ouverte par le verrou de l'inventaire (la procédure valide à la fin) ; réponse `success: 0` avec le motif |
+| 7 Réponse lente : `dejaSaisi` bloquait aussi la valeur enregistrée de l'autre champ (perte de la réserve comptée) | Confirmé (introduit par la 1re correction) | Rayon seul modifié puis Entrée : réserve comptée envoyée vide ; et l'inverse : transfert remis à 0 | Corrigé : reprise champ par champ |
+| Actualiser le stock / versement pendant la clôture (course préexistante, jugée bloquante) | Confirmé | « Actualiser le stock » réécrit le départ d'une ligne en cours de clôture ; versement écrit 99 | Corrigé : état relu sous le verrou de l'inventaire dans la même transaction ; 409 et message clair |
+| 5 Départ (`int_TAUX_MARQUE`) visible sans droit | Préexistant : le départ part vers tous depuis toujours, l'écran en a besoin pour l'écart ; la MAJ n'expose rien de plus | — | Non modifié, signalé |
+| Délai fixe de 800 ms du cas I | Le cas a échoué sur le WAR d'essai sans correction et passe avec : il prouve | — | Gardé |
+
+Test d'écran : 48 contrôles. Les cinq nouveaux échouent sur `d65b031a5` et passent avec les corrections.
+
+## Annulation d'une MAJ venue d'un inventaire (consigne du 13/12 : jamais permise)
+Avant la clôture, aucune MAJ rapide n'existe : seule la saisie de la bulle, modifiable jusqu'à la clôture. Après la
+clôture, la MAJ « Inventaire X » ne peut pas être annulée : bouton grisé et refus serveur, contrôlés par le test.

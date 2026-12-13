@@ -112,7 +112,12 @@ public class InventaireRessource {
             return Response.status(Response.Status.CONFLICT).type("application/json")
                     .entity(new JSONObject().put("success", false).put("errors", refus).toString()).build();
         }
-        inventaireService.refreshStockLigneInventaire(id);
+        if (!inventaireService.refreshStockLigneInventaire(id)) {
+            return Response.status(Response.Status.CONFLICT).type("application/json")
+                    .entity(new JSONObject().put("success", false)
+                            .put("errors", "Inventaire clôturé : le stock de départ n'a pas été actualisé.").toString())
+                    .build();
+        }
         return Response.ok().build();
     }
 

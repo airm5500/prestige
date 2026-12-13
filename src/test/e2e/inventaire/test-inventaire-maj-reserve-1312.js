@@ -73,8 +73,14 @@ const ligneBase = (x) => { const l = q(`SELECT CONCAT_WS('|', int_NUMBER, int_NU
   + ` FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${x.id}'`).split('|');
   return { compte: Number(l[0]), depart: Number(l[1]), q: l[2] === 'N' ? null : Number(l[2]), rc: l[3] === 'N' ? null : Number(l[3]), ecart: l[4] === 'N' ? null : Number(l[4]), auteur: l[5], rayonVu: l[6], reserveVu: l[7] }; };
 
+/* un autre poste tient le verrou de l'inventaire (celui de la saisie et de la cloture), ecrit, puis valide apres n s */
+function tenirVerrou(sql, secondes) {
+  const pr = spawn('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', `START TRANSACTION; SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}' FOR UPDATE; ${sql} DO SLEEP(${secondes}); COMMIT;`], { stdio: 'ignore' });
+  return new Promise((r) => pr.on('exit', r));
+}
 function retirer() {
-  let s = `DELETE FROM maj_rapide_reserve_ligne WHERE maj_id IN (SELECT id FROM maj_rapide_reserve WHERE lg_INVENTAIRE_ID = '${ID}');`
+  let s = `DELETE FROM t_inventaire_versement WHERE lg_INVENTAIRE_ID = '${ID}';`
+    + `DELETE FROM maj_rapide_reserve_ligne WHERE maj_id IN (SELECT id FROM maj_rapide_reserve WHERE lg_INVENTAIRE_ID = '${ID}');`
     + `DELETE FROM maj_rapide_reserve WHERE lg_INVENTAIRE_ID = '${ID}';`
     + `DELETE FROM HMvtProduit WHERE pkey IN (SELECT CAST(lg_INVENTAIRE_FAMILLE_ID AS CHAR) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}');`
     + `DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}';`;
@@ -170,6 +176,21 @@ function poser() {
 
     /* ===== rappel et boutons ===== */
     const vues0 = {}; for (const x of TOUS) { vues0[x.cip] = await vueLigne(x.cip); }
+
+    /* ===== seconde relecture Codex : ancienne cloture (JSP) pendant qu'un autre poste enregistre une MAJ ===== */
+    /* E2E_SANS_COURSE_JSP=1 : seulement pour montrer l'echec des cas suivants sur un ancien WAR (l'ancienne cloture
+     * JSP y clot l'inventaire et arrete le test) */
+    if (!process.env.E2E_SANS_COURSE_JSP) {
+    const ligneIdI = q(`SELECT lg_INVENTAIRE_FAMILLE_ID FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${I.id}'`);
+    const finJ = tenirVerrou(`UPDATE t_inventaire_famille SET int_MAJ_QTE = 2, int_MAJ_RAYON_VU = ${I.rayon}, int_MAJ_RESERVE_VU = ${I.reserve}, int_NUMBER_INIT = ${I.rayon + 2},`
+      + ` int_NUMBER = ${I.rayon + 2}, lg_USER_MAJ = '${USER}', dt_MAJ = NOW() WHERE lg_INVENTAIRE_FAMILLE_ID = ${ligneIdI};`, 3);
+    await p.waitForTimeout(800);
+    const jspCourse = await p.evaluate(async (id) => { const r = await fetch('../webservices/stockmanagement/inventaire/ws_transactions.jsp?mode=cloturer&lg_INVENTAIRE_ID=' + encodeURIComponent(id), { method: 'POST' }); const t = await r.text(); return r.status + ' ' + t.length + ' ' + t.trim().slice(0, 300); }, ID);
+    await finJ;
+    ok('Ancienne clôture (JSP) lancée pendant l\'enregistrement d\'une MAJ sur un autre poste : elle attend, voit la MAJ et refuse ; inventaire ouvert, MAJ intacte, aucun mouvement',
+      q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`) === 'enable' && ligneBase(I).q === 2 && mouvements() === '' && (() => { try { const o = JSON.parse(jspCourse.replace(/^\d+ \d+ /, '')); return o.success === 0 && /MAJ de la r/.test(o.nombre) && !/effectu/.test(o.nombre); } catch (e) { return false; } })(), jspCourse + ' | ' + q(`SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = '${ID}'`) + ' | ' + JSON.stringify(ligneBase(I)) + ' | ' + mouvements());
+    exec(`UPDATE t_inventaire_famille SET int_MAJ_QTE = NULL, int_MAJ_RAYON_VU = NULL, int_MAJ_RESERVE_VU = NULL, int_NUMBER_INIT = ${I.rayon}, int_NUMBER = ${I.rayon}, lg_USER_MAJ = NULL, dt_MAJ = NULL WHERE lg_INVENTAIRE_FAMILLE_ID = ${ligneIdI};`);
+    }
     ok('Colonne « Stock réserve » = réserve en base pour chaque produit, vide sans réserve', AVEC.every((x) => vues0[x.cip].rappel === String(x.reserve)) && vues0[H.cip].rappel === '',
       JSON.stringify(TOUS.map((x) => [x.cip, x.reserve, vues0[x.cip] && vues0[x.cip].rappel])));
     ok('Bouton ⇅ MAJ sur les 8 produits avec réserve, aucun sur le produit sans réserve', AVEC.every((x) => !!vues0[x.cip].bouton) && !vues0[H.cip].bouton, JSON.stringify(TOUS.map((x) => !!vues0[x.cip].bouton)));
@@ -211,6 +232,26 @@ function poser() {
     await p.unroute('**/api/v1/inventaire/ligne/maj-reserve?**');
     await p.keyboard.press('Escape'); await retourQuantite(A); await p.keyboard.press('Escape');
     ok('Réponse lente du serveur : la saisie commencée dans la bulle est gardée, Échap n\'enregistre rien', bLent && bLent.rayon === String(A.rayon + 1) && ligneBase(A).q === 6, JSON.stringify({ bLent, l: ligneBase(A) }));
+    /* seconde relecture : rayon seul modifie avant la reponse lente, puis Entree : la reserve comptee enregistree reste */
+    const lente = async () => { await p.route('**/api/v1/inventaire/ligne/maj-reserve?**', async (route) => { await new Promise((r) => setTimeout(r, 900)); await route.continue(); });
+      await p.click((await vueLigne(A.cip)).bouton); await p.waitForFunction(() => !!document.getElementById('inv-bulle-commentaire'), null, { timeout: 5000 }); await p.waitForTimeout(350); };
+    const finLente = async () => { await p.waitForFunction(() => { const b = document.getElementById('inv-bulle-commentaire'); return b && /^Machine/.test(b.querySelector('.inv-maj-machine').textContent); }, null, { timeout: 5000 });
+      await p.waitForTimeout(100); await p.unroute('**/api/v1/inventaire/ligne/maj-reserve?**'); };
+    await lente(); await p.keyboard.type(String(A.rayon + 5)); await finLente();
+    const nL1 = posts.length; await p.keyboard.press('Enter'); await retourQuantite(A); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    const lL1 = ligneBase(A);
+    ok('Réponse lente, rayon seul modifié puis Entrée : transfert +5 enregistré, réserve comptée enregistrée conservée (envoi et base)', lL1.q === 5 && lL1.rc === A.reserve - 9
+      && posts.slice(nL1).some((x) => JSON.parse(x).reserveComptee === A.reserve - 9), JSON.stringify({ lL1, envoi: posts.slice(nL1) }));
+    /* et l'inverse : reserve comptee seule modifiee, le transfert enregistre reste */
+    await lente(); await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.type(String(A.reserve - 8)); await finLente();
+    await p.keyboard.press('Enter'); await retourQuantite(A); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    const lL2 = ligneBase(A);
+    ok('Réponse lente, réserve comptée seule modifiée puis Entrée : transfert +5 conservé, réserve comptée remplacée', lL2.q === 5 && lL2.rc === A.reserve - 8, JSON.stringify(lL2));
+    /* retour a la saisie de A (+6, reserve comptee −3) pour la suite */
+    await ouvrirBulle(A); await p.keyboard.press('Control+a'); await p.keyboard.type(String(A.rayon + 6));
+    await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Control+a'); await p.keyboard.type(String(A.reserve - 9));
+    await p.keyboard.press('Enter'); await retourQuantite(A); await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+    ok('A remis à +6 / réserve comptée −3 par la bulle', ligneBase(A).q === 6 && ligneBase(A).rc === A.reserve - 9 && ligneBase(A).compte === A.rayon + 6, JSON.stringify(ligneBase(A)));
 
     /* ===== B : vers la reserve (+2 en reserve), sans reserve comptee ===== */
     await ouvrirBulle(B);
@@ -254,6 +295,28 @@ function poser() {
     await ouvrirBulle(E); await p.keyboard.type(String(E.rayon + 2)); await p.keyboard.press('Enter'); await retourQuantite(E); await p.keyboard.press('Escape');
     exec(`UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = int_NUMBER_AVAILABLE - 1, int_NUMBER = int_NUMBER - 1 WHERE lg_FAMILLE_STOCK_ID = '${E.stockId}';`
       + (E.type1 !== null ? `UPDATE t_type_stock_famille SET int_NUMBER = int_NUMBER - 1 WHERE lg_FAMILLE_ID = '${E.id}' AND lg_TYPE_STOCK_ID = '1' AND lg_EMPLACEMENT_ID = '1' AND str_STATUT = 'enable';` : ''));
+
+    /* ===== seconde relecture Codex : « Actualiser le stock » et versement arrives pendant une cloture ===== */
+    const lE0 = ligneBase(E);
+    let finC = tenirVerrou(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${ID}';`, 3);
+    await p.waitForTimeout(800);
+    await p.click('#' + await p.evaluate(() => Ext.ComponentQuery.query('button').find((x) => x.text === 'Actualiser le stock' && x.isVisible()).getEl().dom.id));
+    await finC;
+    await p.waitForFunction(() => !Ext.MessageBox.isVisible() || /Actualis|clôtur|Erreur/.test(Ext.MessageBox.msg ? Ext.MessageBox.msg.getEl().dom.textContent : ''), null, { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(500);
+    const msgAct = await p.evaluate(() => Ext.MessageBox.isVisible() ? Ext.MessageBox.msg.getEl().dom.textContent : '');
+    await p.evaluate(() => { if (Ext.MessageBox.isVisible()) { Ext.MessageBox.close(); } });
+    const lE1 = ligneBase(E);
+    ok('« Actualiser le stock » pendant une clôture : il attend, la voit close, ne réécrit pas le stock de départ (E garde rayon + 2), message clair',
+      lE1.depart === lE0.depart && lE1.depart === E.rayon + 2 && /clôturé/.test(msgAct), JSON.stringify({ lE0, lE1, msgAct }));
+    exec(`UPDATE t_inventaire SET str_STATUT = 'enable' WHERE lg_INVENTAIRE_ID = '${ID}';`);
+    finC = tenirVerrou(`UPDATE t_inventaire SET str_STATUT = 'is_Closed' WHERE lg_INVENTAIRE_ID = '${ID}';`, 3);
+    await p.waitForTimeout(800);
+    const vers = await p.evaluate(async ([id, cip]) => { const r = await fetch('../api/v1/inventaire/' + encodeURIComponent(id) + '/versement', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cle: 'zze2e-majres-' + Date.now(), mode: 'remplacer', lignes: [{ code: cip, quantite: 99 }] }) }); return [r.status, (await r.text()).slice(0, 200)]; }, [ID, E.cip]);
+    await finC;
+    ok('Versement de quantités pendant une clôture : il attend, la voit close, refuse (409), rien n\'est écrit', vers[0] === 409 && ligneBase(E).compte === lE0.compte, JSON.stringify({ vers, l: ligneBase(E) }));
+    exec(`UPDATE t_inventaire SET str_STATUT = 'enable' WHERE lg_INVENTAIRE_ID = '${ID}';`);
 
     /* ===== F : MAJ puis retrait (tous les champs vides), puis quantite saisie au rayon de depart ===== */
     await ouvrirBulle(F); await p.keyboard.type(String(F.rayon + 5)); await p.keyboard.press('Enter'); await retourQuantite(F); await p.keyboard.press('Escape');

@@ -183,13 +183,23 @@ public class InventaireServiceImpl implements InventaireService {
             return new JSONObject().put("status", 413).put("success", 0).put("code", "TROP_DE_LIGNES").put("message",
                     VERSEMENT_MAX_LIGNES + " lignes au plus par versement.");
         }
-        TInventaire inv = idInventaire == null ? null : em.find(TInventaire.class, idInventaire);
-        if (inv == null) {
+        /*
+         * Seconde relecture Codex du 13/12 : l'etat est lu sous le verrou de l'inventaire, avant toute autre lecture :
+         * un versement arrive pendant la cloture attend sa fin, puis la voit close (sinon il ecrivait sur une ligne
+         * close).
+         */
+        @SuppressWarnings("unchecked")
+        List<Object[]> etat = idInventaire == null ? java.util.Collections.emptyList()
+                : em.createNativeQuery(
+                        "SELECT str_STATUT, str_NAME FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1" + " FOR UPDATE")
+                        .setParameter(1, idInventaire).getResultList();
+        if (etat.isEmpty()) {
             return new JSONObject().put("status", 410).put("success", 0).put("code", "INVENTAIRE_INCONNU");
         }
-        if (Constant.STATUT_IS_CLOSED.equals(inv.getStrSTATUT()) || Constant.STATUT_DELETE.equals(inv.getStrSTATUT())) {
+        String statutVerrouille = String.valueOf(etat.get(0)[0]);
+        if (Constant.STATUT_IS_CLOSED.equals(statutVerrouille) || Constant.STATUT_DELETE.equals(statutVerrouille)) {
             return new JSONObject().put("status", 409).put("success", 0).put("code", "INVENTAIRE_CLOTURE")
-                    .put("message", "Inventaire « " + inv.getStrNAME() + " » clôturé : rien n'a été enregistré.");
+                    .put("message", "Inventaire « " + etat.get(0)[1] + " » clôturé : rien n'a été enregistré.");
         }
         em.createNativeQuery("DELETE FROM t_inventaire_versement WHERE created_at < NOW() - INTERVAL 30 DAY")
                 .executeUpdate();
@@ -1322,7 +1332,20 @@ public class InventaireServiceImpl implements InventaireService {
     }
 
     @Override
-    public void refreshStockLigneInventaire(String inventaireId) {
+    public boolean refreshStockLigneInventaire(String inventaireId) {
+        /*
+         * Seconde relecture Codex du 13/12 : l'etat est relu sous le verrou de l'inventaire (celui de la cloture et de
+         * la saisie d'une MAJ). Une actualisation dont le controle est passe avant la cloture attend la fin de
+         * celle-ci, puis la voit close et n'ecrit rien (sinon le depart d'une ligne close etait reecrit).
+         */
+        @SuppressWarnings("unchecked")
+        List<Object> etat = em
+                .createNativeQuery("SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1 FOR UPDATE")
+                .setParameter(1, inventaireId).getResultList();
+        if (etat.isEmpty() || Constant.STATUT_IS_CLOSED.equals(String.valueOf(etat.get(0)))
+                || Constant.STATUT_DELETE.equals(String.valueOf(etat.get(0)))) {
+            return false;
+        }
         // Determine le type d'inventaire : pour un inventaire reserve, la valeur
         // initiale doit provenir du stock reserve (t_type_stock_famille type 2),
         // pas du stock rayon (t_famille_stock.int_NUMBER_AVAILABLE).
@@ -1349,6 +1372,7 @@ public class InventaireServiceImpl implements InventaireService {
             query = "UPDATE t_inventaire_famille f SET f.int_NUMBER_INIT=(SELECT s.int_NUMBER_AVAILABLE FROM t_famille_stock s WHERE s.lg_FAMILLE_STOCK_ID= f.lg_FAMILLE_STOCK_ID ) + IFNULL(f.int_MAJ_QTE, 0) WHERE f.lg_INVENTAIRE_ID=?1 AND f.bool_INVENTAIRE=true";
         }
         em.createNativeQuery(query).setParameter(1, inventaireId).executeUpdate();
+        return true;
     }
 
     @Override
