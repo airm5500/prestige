@@ -1,0 +1,114 @@
+# Fusion de produits
+
+Demande du 13/12/2026, à partir d'un cas de la pharmacie ferke : le code 9994499 (SIVODERM SAV GOMMANT 230GR) est porté
+par deux fiches actives, l'une créée le 29/05/2026 avec un espace devant le code (stock 3), l'autre créée le 16/11/2026
+(stock 2). La base n'a pas d'index unique sur `int_CIP` : 7 fiches ont un espace devant leur code, et 8 autres codes sont
+en double.
+
+La fusion **absorbe** une fiche *source* dans une fiche *cible*. La source est désactivée, jamais supprimée. Le stock, les
+lots et les codes passent sur la cible. L'historique reste sur la fiche où il a eu lieu.
+
+## Droit, écran, API
+
+- Droit : `P_FUSION_PRODUIT` (« Fusionner des produits »). La migration le donne au rôle du compte admin et aux rôles
+  qui ont déjà le droit de désactiver un article (`ACTION_DESACTIVE_PRODUIT`).
+- Menu : « Fusion de produits » dans GESTION DE STOCK (xtype `fusionproduits`), déclaré dans
+  `correctifs-affichage.js`. Sur la fiche article, l'action « Fusionner avec… » ouvre le même écran, avec la ligne
+  choisie comme cible.
+- API : `v1/fusion-produit` (`FusionProduitRessource`, `FusionProduitService`). Aucune JSP.
+  - `GET droits` ; `GET fiche/{id}` (fiche complète d'un côté) ; `GET recherche?q=`
+  - `POST apercu` {cibleId, sourceId, prix?, tva?} : refus ou aperçu chiffré, sans rien écrire
+  - `POST executer` (même corps) ; `POST annuler/{fusionId}`
+  - `GET historique/{produitId}` : fusions où la fiche est cible ou source
+- Écran : étape 1, les deux fiches côte à côte (code, nom, prix, TVA, stock par emplacement, réserve, lots, codes
+  grossistes, nombre de ventes, dernière vente). Étape 2, l'aperçu chiffré. Le bouton « Fusionner » demande un second
+  clic (« Confirmer la fusion »), sans fenêtre surgissante.
+
+## Refus préalables (rien n'est écrit)
+
+| Refus | Contrôle |
+|---|---|
+| Source = cible | identifiants égaux |
+| Fiche déjà fusionnée | source ou cible désactivée, ou source d'une fusion active (`t_fusion_produit.etat = 'FAITE'`) |
+| Inventaire en cours | ligne `t_inventaire_famille` d'un inventaire dont `str_STATUT <> 'is_Closed'`, sur l'une des deux fiches |
+| Vente en attente (source) | ligne `t_preenregistrement_detail` d'une vente `is_Process` ou `pending` |
+| Commande ouverte (source) | ligne `t_order_detail` d'une commande `str_STATUT <> 'is_Closed'` |
+| BL non clôturé (source) | ligne `t_bon_livraison_detail` d'un BL `str_STATUT <> 'is_Closed'` (hors BL annulés `disable`) |
+| Retour fournisseur en cours (source) | ligne `t_retour_fournisseur_detail` d'un retour `is_Process` |
+| Ajustement en cours (source) | ligne `t_ajustement_detail` d'un ajustement `is_Process` |
+| Stock négatif | une ligne `t_famille_stock` négative, sur l'une des deux fiches |
+| Fiche détail ou parent de détail | `bool_DECONDITIONNE = 1` ou `bool_DECONDITIONNE_EXIST = 1` sur l'une des deux (le lien boîte/détail ne se fusionne pas) |
+| Prix ou TVA différents | prix de vente, prix d'achat ou code TVA différents : l'aperçu les montre et l'exécution exige les valeurs choisies |
+
+## Tables qui portent le produit : décision
+
+Relevé fait dans les entités (`src/main/java/dal`) et dans la base (`information_schema`, colonnes
+`lg_FAMILLE_ID`, `produit_id`, `famille`).
+
+### Transférées
+
+| Table | Traitement |
+|---|---|
+| `t_famille_stock` | Par emplacement : sortie de la quantité sur la source (stock à 0), entrée sur la cible. Deux mouvements `hmvtproduit` par emplacement non nul : `15` FUSION SORTIE (source) et `16` FUSION ENTREE (cible), même quantité, même date, même utilisateur, `pkey` = identifiant de la fusion. Ligne de stock de la cible créée si absente. |
+| `t_type_stock_famille` (réserve, type 2) | La part réserve de la source s'ajoute à celle de la cible ; celle de la source passe à 0. Quantités gardées dans la trace. |
+| `t_lot` | Lots de la source rattachés à la cible. Même numéro de lot déjà sur la cible : quantités additionnées sur le lot de la cible, le lot de la source passe à 0 et reste sur la source. Chaque lot est noté dans la trace. |
+| `t_famille_grossiste` | Règle « code grossiste » : autre grossiste, la ligne de la source passe sur la cible ; même grossiste, la ligne de la cible reste la seule active, son code est gardé (repris de la source s'il était vide) ; la ligne de la source est désactivée. Espaces retirés des codes déplacés. |
+| `t_famille.int_CIP` / `int_EAN13` | Code de la source (sans espaces) différent de celui de la cible : il devient code secondaire `int_CIP2` de la cible (si vide) et est noté dans la trace. EAN de la source repris si la cible n'en a pas. Code de la source débarrassé de ses espaces. |
+| `t_famille` (prix, TVA) | Valeurs choisies par l'utilisateur appliquées à la cible. |
+
+### Laissées telles quelles (historique)
+
+`hmvtproduit` (mouvements passés), `t_preenregistrement_detail` (ventes), `t_bon_livraison_detail`, `t_order_detail`,
+`t_retour_fournisseur_detail`, `t_ajustement_detail`, `t_inventaire_famille`, `t_famille_history`, `t_mouvement`,
+`t_mouvementprice`, `t_mouvement_reserve`, `t_mouvement_snapshot`, `t_deconditionnement`, `t_etiquette`,
+`t_snapshot_famillesell`, `t_snap_shop_*`, `stock_snapshot*`, `t_stock_snapshot`, `t_warehouse`, `t_warehousedetail`,
+`t_retrocession_detail`, `t_retourdepotdetail`, `retour_carnet_detail`, `t_vente_ratee`, `vente_modifiee_ligne`,
+`vente_suppression`, `kit_vente_ligne`, `t_promotion_history`, `t_rupture_history`, `prix_reference_journal`,
+`prix_reference_vente`, `t_famille_classe_abc_histo`, `t_suggestion_ligne_retiree`, `t_anomalie_employe`,
+`ligne_import_grossiste`, `t_ordonnance_client_detail`, tables `t_pharmaml_*`, `t_reception_*`,
+`t_etiquette_type_journal`, `t_dci_maj_*`, `t_evaluationoffreprix`, `t_sous_seuil_report`,
+`mobile_ordonnance_correction`, `extranet_nouveau_produit_agence`, `correspondance_grossiste`, `prix_grossiste`.
+
+Ces lignes restent sur la fiche où l'opération a eu lieu. Les statistiques de la cible peuvent les inclure par la case
+« Inclure les fiches fusionnées ».
+
+### Rattachements de paramétrage laissés sur la source (désactivée)
+
+`t_famille_zonegeo`, `t_famille_dci`, `t_famille_image`, `t_monographie_produit`, `t_promotion_product`, `kit_composant`,
+`prix_reference`, `prix_reference_saisie`, `t_prevision_produit`, `t_suggestion_order_details`,
+`t_suggestion_reserve_detail`, `t_famille_stockretrocession`, `t_disponibilite_produit`, `t_liste_reserve_refus`,
+`t_contre_indication_levee`, `t_interaction_proposition_dci`, `t_rappel_habitude`, `t_etiquette_code`,
+`maj_rapide_reserve_ligne`, `t_detail_creation_ligne`, `t_deconditionnement_operation`.
+
+La cible garde son propre paramétrage. La source désactivée ne sort plus dans les suggestions ni dans les ventes. Une
+suggestion de commande non envoyée qui porte la source est signalée dans l'aperçu (nombre de lignes), pas modifiée.
+
+### Bloquantes
+
+Les documents en cours listés dans « Refus préalables ».
+
+## Traces
+
+- `t_fusion_produit` : id, source, cible, date, utilisateur, état (`FAITE`, `ANNULEE`), prix et TVA avant / choisis,
+  codes source et cible, date et utilisateur d'annulation, détail JSON.
+- `t_fusion_produit_ligne` : une ligne par élément déplacé (`STOCK` par emplacement, `RESERVE`, `LOT`, `CODE_GROSSISTE`,
+  `CODE_SECONDAIRE`, `EAN`), avec quantité ou ancienne valeur, pour l'annulation et l'affichage.
+- Mention sur la source : `str_DESCRIPTION` = « Fusionnée dans <code cible> le <date> par <utilisateur> » (60
+  caractères au plus), statut `disable`.
+- Journal des événements : type `FUSION_PRODUIT` (fusion et annulation).
+- Lecteurs : fiche cible (historique des fusions), fiche source (bandeau et lien vers la cible), suivi des mouvements
+  (colonnes « Fusion + » et « Fusion − »), journal des événements, case « Inclure les fiches fusionnées » des
+  statistiques de la fiche.
+
+## Annulation
+
+Possible seulement tant que rien n'a bougé sur la cible depuis la fusion : aucun mouvement `hmvtproduit` sur la cible
+après ceux de la fusion, et stock de chaque emplacement égal à celui laissé par la fusion. Elle écrit les mouvements
+inverses `17` ANNULATION FUSION ENTREE (sortie sur la cible) et `18` ANNULATION FUSION SORTIE (entrée sur la source),
+rend lots, réserve, codes, prix, TVA et statut, et passe la fusion à `ANNULEE`.
+
+## Suivi des mouvements
+
+`stock initial + entrées − sorties = stock actuel` reste juste sur chaque fiche : la sortie de la source et l'entrée de la
+cible sont des mouvements ordinaires de `hmvtproduit`, quantité positive, `qteDebut` et `qteFinale` renseignés. Les
+écrans de suivi lisent les types 15 à 18 dans deux colonnes « Fusion + » (16, 18) et « Fusion − » (15, 17).
