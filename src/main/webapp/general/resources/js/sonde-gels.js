@@ -260,6 +260,8 @@
             };
             return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
         };
+        /* heure du chargement de la page, pour situer une relance dans la journee (retour de Codex du 13/12 : restait vide) */
+        chargement.heure = heure();
         /* ecran ouvert (xtype de la vue du centre), relu au plus une fois par seconde : une recherche dans les
            composants a chaque touche couterait plus que la mesure elle-meme */
         var ecranCache = '', ecranLu = 0;

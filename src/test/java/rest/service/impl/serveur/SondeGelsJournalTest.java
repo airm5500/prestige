@@ -363,16 +363,19 @@ class SondeGelsJournalTest {
         String[] types = { "navigate", "reload", "back_forward", "prerender", "DUPONT Marie", "" };
         for (int i = 0; i < 3000; i++) {
             JSONArray cs = new JSONArray();
-            int n = r.nextInt(12);
+            /* jusqu'a 15 releves : le 12e est garde, les suivants coupes (retour de Codex du 13/12) */
+            int n = r.nextInt(16);
             for (int k = 0; k < n; k++) {
-                JSONObject c = new JSONObject().put("heure",
-                        "1" + r.nextInt(10) + ":2" + r.nextInt(10) + ":0" + r.nextInt(10));
+                int h = r.nextInt(8);
+                JSONObject c = new JSONObject().put("heure", h == 0 ? "DUPONT"
+                        : h == 1 ? "8:2:0" : "1" + r.nextInt(10) + ":2" + r.nextInt(10) + ":0" + r.nextInt(10));
                 for (String cle : cles) {
                     int choix = r.nextInt(10);
                     c.put(cle, choix == 0 ? -5
                             : choix == 1 ? 5_000_000_000L : choix == 2 ? (Object) "12" : r.nextInt(2_000_000));
                 }
-                c.put("nom", SAISIES[r.nextInt(SAISIES.length)]).put("ecran", "doventemanager");
+                c.put("nom", SAISIES[r.nextInt(SAISIES.length)]).put("ecran",
+                        r.nextInt(4) == 0 ? "3400930000000" : "doventemanager");
                 cs.put(c);
             }
             String type = types[r.nextInt(types.length)];
@@ -384,8 +387,11 @@ class SondeGelsJournalTest {
             assertEquals(Math.min(n, SondeGelsJournal.MAX_COMPTEURS), lc.length(), "un releve garde par releve recu");
             for (int k = 0; k < lc.length(); k++) {
                 JSONObject recu = cs.getJSONObject(k), g = lc.getJSONObject(k);
-                assertEquals(recu.getString("heure"), g.getString("heure"));
-                assertEquals("doventemanager", g.getString("ecran"));
+                String hr = recu.getString("heure");
+                assertEquals(hr.matches("\\d{2}:\\d{2}:\\d{2}") ? hr : "", g.getString("heure"),
+                        "heure mal formee videe");
+                assertEquals("doventemanager".equals(recu.getString("ecran")) ? "doventemanager" : "",
+                        g.getString("ecran"), "ecran fait de chiffres (CIP) vide");
                 for (String cle : cles) {
                     Object v = recu.get(cle);
                     long attendu = v instanceof Number ? Math.max(0, Math.min(100_000_000L, ((Number) v).longValue()))

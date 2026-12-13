@@ -159,7 +159,7 @@ const nbLignes = (p) => p.evaluate((g) => { const x = Ext.ComponentQuery.query(g
     courbe.push({ vente: 0, ...rel0, frappeD9: quantile(frappe0, 0.9), frappeMed: quantile(frappe0, 0.5), duree: null });
     console.log('   depart ' + JSON.stringify(courbe[0]));
 
-    let lignesTotal = 0, ventesFaites = 0, suppressions = 0;
+    let lignesTotal = 0, ventesFaites = 0, suppressions = 0; const idsEcran = [];
     const durees = [];
     const anomalies = [], netSansEffet = [];
     for (let v = 1; v <= VENTES; v++) {
@@ -235,6 +235,8 @@ const nbLignes = (p) => p.evaluate((g) => { const x = Ext.ComponentQuery.query(g
       await p.keyboard.press('Enter');
       const rc = await clot;
       durees.push(Date.now() - t0);
+      /* identifiant de la vente encaissee, pour le rapprochement ecran = base vente par vente (retour de Codex du 13/12) */
+      try { const id = JSON.parse(rc.request().postData() || '{}').venteId; if (id) { idsEcran.push(String(id)); } } catch (x) { /* */ }
       if (rc.status() !== 200) { anomalies.push({ vente: v, quoi: 'cloture http', http: rc.status() }); }
       /* « Imprimer le ticket ? » : Non (touche Echap ou bouton Non), la vente suivante commence dans le meme ecran */
       for (let i = 0; i < 20; i++) {
@@ -259,13 +261,21 @@ const nbLignes = (p) => p.evaluate((g) => { const x = Ext.ComponentQuery.query(g
     const nVentesBase = Number(q("SELECT COUNT(*) FROM t_preenregistrement p JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID WHERE u.str_LOGIN = '" + G.ENV_E2E.LOGIN
       + "' AND p.dt_CREATED >= '" + A.DEBUT + "' AND p.str_STATUT = 'is_Closed' AND COALESCE(p.b_IS_CANCEL, 0) = 0"));
     ok('Ventes encaissees au clavier : ' + VENTES + ' ecran = base', ventesFaites === VENTES && nVentesBase === VENTES, 'ecran ' + ventesFaites + ', base ' + nVentesBase);
+    /* vente par vente : chaque vente encaissee a l'ecran est close en base, une seule fois, et aucune autre */
+    const uniques = [...new Set(idsEcran)];
+    const closes = uniques.length ? Number(q("SELECT COUNT(*) FROM t_preenregistrement WHERE str_STATUT = 'is_Closed' AND COALESCE(b_IS_CANCEL, 0) = 0 AND lg_PREENREGISTREMENT_ID IN ('"
+      + uniques.map((x) => x.replace(/'/g, '')).join("','") + "')")) : 0;
+    ok('Rapprochement vente par vente : identifiants encaisses a l\'ecran = ventes closes en base', uniques.length === VENTES && idsEcran.length === VENTES
+      && closes === VENTES && nVentesBase === closes, 'ids ' + idsEcran.length + ' (uniques ' + uniques.length + '), closes ' + closes);
     ok('Aucune anomalie de parcours (lignes, cloture, message inattendu, grille)', anomalies.length === 0, JSON.stringify(anomalies.slice(0, 5)));
     if (SUPPR > 0) { ok('Lignes retirees en cours de vente', suppressions > 0, suppressions); }
     console.log('   constat : Entree vers le net sans effet ' + netSansEffet.length + ' fois (' + netSansEffet.filter((x) => x.apresRetrait).length
       + ' apres un retrait de ligne) ' + JSON.stringify(netSansEffet.slice(0, 5)));
 
-    /* pentes apres la chauffe (releve de depart et premier releve exclus) */
+    /* pentes apres la chauffe : releve de depart (0 vente) exclu ; au moins 3 releves, sinon une pente ne prouve rien
+       (retour de Codex du 13/12 : un seul point donnait une pente nulle) */
     const apres = courbe.filter((x) => x.vente >= PAS);
+    ok('Au moins 3 releves pour les pentes', apres.length >= 3, apres.length + ' releves (VENTES ' + VENTES + ', PAS ' + PAS + ')');
     Object.keys(PENTE).forEach((k) => {
       const s = pente(apres.map((x) => [x.vente, x[k]]));
       ok('Pente ' + k + ' : au plus ' + PENTE[k] + ' pour 100 ventes', s <= PENTE[k], s + ' (' + apres.map((x) => x[k]).join(', ') + ')');
