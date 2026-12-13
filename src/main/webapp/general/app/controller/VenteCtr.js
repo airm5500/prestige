@@ -2223,6 +2223,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (e.getKey() !== e.ENTER) {
             return;
         }
+        /* Entree sur l'article dont l'ajout est en cours (curseur rendu au produit des l'envoi) : rien a refaire */
+        if (me.entreeSurProduitEnvoye(combo)) {
+            e.stopEvent();
+            return;
+        }
 
         // retours du 11/10 : etiquette etendue (DataMatrix+, QR+) : refusee a la vente, quel que soit le parametre GS1
         if (me.estEtiquetteEtendue(combo.getRawValue())) {
@@ -2340,6 +2345,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         const me = this;
         Ext.defer(function () {
             if (!combo || combo.isDestroyed || me.netVientDEtreDemande()) {
+                return;
+            }
+            /* touches perdues en debut de ligne : curseur deja au produit (rendu des l'envoi) ; focus(true) y
+               selectionnait les premiers chiffres du code suivant, que la touche d'apres remplacait */
+            if (combo.inputEl && document.activeElement === combo.inputEl.dom && combo.getRawValue && combo.getRawValue()) {
                 return;
             }
             combo.focus(true);
@@ -2796,6 +2806,48 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (document.activeElement === comboxProduit.inputEl.dom) {
             comboxProduit.selectText();
         }
+    },
+    /*
+     * Touches perdues en debut de ligne (test de frappe, cas C ; deja le 30/11) : apres l'Entree de la quantite, le
+     * curseur restait dans la quantite, en lecture seule pendant l'ajout, et ne revenait au produit qu'a la reponse ;
+     * les premiers chiffres du code suivant, tapes entre-temps, etaient perdus (« 24001 » pour « 8424001 »). Hors
+     * « actuel » (boite modale), le curseur passe au produit des l'envoi, texte envoye selectionne : le code tape le
+     * remplace, et la reponse le garde (saisieEnCours). Une Entree sur ce texte inchange pendant l'ajout est ignoree
+     * (entreeSurProduitEnvoye) : la seconde Entree de moaye ne revient pas a la quantite. Le produit vide par la
+     * reponse : une Entree arrivee avant un minuteur de 150 ms pose a la reponse est encore la seconde Entree (avant, elle
+     * tombait dans la quantite jusqu'au retour du curseur, minuteur de 100 ms pose a la reponse, et etait ignoree ; un
+     * minuteur ne part qu'apres la tache de la reponse, si longue soit-elle) ; plus tard, elle demande le net, comme avant.
+     */
+    curseurAuProduitPendantAjout: function (field, combo, texteEnvoye) {
+        const me = this;
+        /* seulement depuis l'Entree de la quantite : un ajout de la douchette ou rejoue par la file ne retient rien */
+        me._texteAjoutEnvoye = null;
+        if (me.modeEffet() === 'actuel' || !combo || combo.isDestroyed || !combo.inputEl || !field || !field.inputEl) {
+            return;
+        }
+        if (document.activeElement !== field.inputEl.dom) {
+            return;
+        }
+        me._texteAjoutEnvoye = texteEnvoye;
+        combo.focus(true);
+    },
+    entreeSurProduitEnvoye: function (combo) {
+        const me = this;
+        if (me._texteAjoutEnvoye === undefined || me._texteAjoutEnvoye === null || !combo || !combo.getRawValue) {
+            return false;
+        }
+        const texte = String(combo.getRawValue() || ''), enCours = !!(me.ajoutEnCours || me.creationVenteEnCours);
+        if (enCours && (texte === '' || texte === me._texteAjoutEnvoye)) {
+            return true;
+        }
+        return texte === '' && me._fenetreSecondeEntree > 0;
+    },
+    ouvrirFenetreSecondeEntree: function () {
+        const me = this;
+        me._fenetreSecondeEntree = (me._fenetreSecondeEntree || 0) + 1;
+        Ext.defer(function () {
+            me._fenetreSecondeEntree--;
+        }, 150);
     },
     attenteEcran: function (cibles, saisissables) {
         const me = this;
@@ -3268,6 +3320,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
         const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
@@ -3281,6 +3334,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             succesAjout: function (response, options) {
                 progress.hide();
+                me.ouvrirFenetreSecondeEntree();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
@@ -9952,6 +10006,7 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
         const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
@@ -9965,6 +10020,7 @@ Ext.define('testextjs.controller.VenteCtr', {
             },
             succesAjout: function (response, options) {
                 progress.hide();
+                me.ouvrirFenetreSecondeEntree();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */

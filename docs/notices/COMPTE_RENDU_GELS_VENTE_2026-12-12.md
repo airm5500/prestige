@@ -253,3 +253,51 @@ du cas B n'est alors pas reçue par la quantité. Intermittent, non expliqué, s
 | Traces attendues, et bilan | ajout : une seule ligne par produit, à la bonne quantité, aucun règlement ni mouvement de stock tant que la vente n'est pas close (`test-double-entree-quantite-1212`, bilan) ; clôture : un seul règlement, monnaie juste (`test-montant-recu-rafale-1212`) ; stock inchangé sans clôture (`test-delais-gels-vente-1212`) ; jeu d'essai retiré (bilan de chaque test) |
 | Cas variés | quantités 1, 2, 3 ; seconde Entrée dans la fenêtre, pendant la requête, sans produit, liste ou champ détruits, reprise des mises en page en panne (cas E) ; comptant, assurance, carnet ; 5000 en rafale, 40 chiffres, frappe ordinaire, alerte annulée puis collage ; page visible, cachée, onglet dupliqué ; Firefox et Chromium ; `VENTE_EFFET_CHARGEMENT` à `simple` et `mieux` |
 | Non-régression au validateur | `gels-vente/test-frappe-affichage-1212.js`, module « delais » (mesure de temps) |
+
+## 12. Touches perdues en début de ligne (13/12, branche `PRES-/gels-touches-debut-ligne-1212`, à partir de `eecae3cb7`)
+
+**Défaut** (préexistant, déjà présent sur le code du 30/11). Après l'Entrée de la quantité, le curseur restait dans la
+quantité, passée en lecture seule pendant l'appel d'ajout. Les premiers chiffres du CIP suivant, tapés aussitôt,
+étaient perdus. Mesure faite sur `eecae3cb7` avec `PERDUES_BLOQUANT=1` : 11 lignes sur 12 ont perdu leur début.
+
+**Correction** (`0d96c41ad`) :
+- le curseur passe à « Produit » dès l'envoi de l'ajout, seulement depuis l'Entrée de la quantité : la douchette et le
+  rejeu de la file ne sont pas touchés, et le mode `actuel` garde sa fenêtre modale ;
+- une Entrée sur l'article dont l'ajout est en cours est ignorée, de même qu'une Entrée sur « Produit » vide pendant
+  150 ms après la réponse (seconde Entrée de moaye) ;
+- au retour différé du curseur, les chiffres déjà tapés ne sont plus resélectionnés.
+
+**Tests** (rouges sur `eecae3cb7`, verts sur la correction) :
+- `test-frappe-affichage-1212`, 15/15 : les touches perdues sont bloquantes, et la première touche de chaque nouvelle
+  ligne est mesurée à part (au plus 400 ms avec le processeur ralenti 4 fois ; 21 ms au plus au calme). Cette touche
+  était perdue avant, donc jamais mesurée ;
+- `test-double-entree-quantite-1212`, 27/27, dont le nouveau cas F : ajout ralenti de 1,5 s, puis CIP et quantité 3
+  tapés pendant l'attente. Sur `eecae3cb7`, le CIP est perdu et la quantité n'est pas ajoutée (25/27) ; sur la
+  correction, les deux quantités arrivent en entier ;
+- `vente/test-creation-vente-coherence-1911` (banc repris de `3cac96d65`, nouvelles méthodes chargées) : 16/16.
+
+**Campagne de la vente sur `0d96c41ad`** : 35 tests, un par un, sur domain8.
+- 31 au vert du premier coup.
+- `test-delais-gels-vente-1212` : 18/20 au calme. Les deux mêmes écarts apparaissent, aux mêmes valeurs, sur l'écran
+  de `eecae3cb7` (segment « Au comptant » 224 ms pour 200 ; reprise d'une vente assurance en attente 2,9 s pour 2,6 s).
+  Ils ne viennent pas de la correction.
+- Assurance, étape 6 : même écart que sur l'ancien écran (voir § 10).
+- `test-mises-en-page-montant-recu` : 20/20, rejoué seul après l'attente du verrou global.
+- Incident d'environnement : domain8 avait été redéployé par une autre session à 03:36 (ma note le disait libre).
+  Les mesures prises sur ce WAR étranger ont été écartées et `0d96c41ad` a été redéployé.
+
+**Codex, 5e passe** (`RETOUR_CODEX_5.md`), reconfirmée point par point :
+
+| Point | Avis de Codex | Reconfirmation | Test, correction |
+|---|---|---|---|
+| 1. Rejeu de la file qui reprend le texte du champ | confirmé, préexistant | préexistant (chemin de la file inchangé) | aucun test qui échoue sur la correction : suite à donner (§ 10) |
+| 2. Entrées absorbées par le filtre | confirmé, moyen | voulu pour le net pendant l'ajout et dans les 150 ms (seconde Entrée de moaye). Même CIP rescanné pendant son propre ajout : perdu aussi avant (chiffres dans la quantité en lecture seule) | aucune régression prouvée : pas de correction |
+| 3. Échec réseau : curseur non rendu à la quantité | suspecté | le produit garde le CIP sélectionné, Entrée refait l'ajout ; panne rare | suspecté, suite à donner |
+| 4. Liste du produit ouverte pendant l'ajout : quantité perdue | suspecté, moyen | éprouvé par le cas F | **non reproduit** : 27/27 sur la correction, rouge sur l'ancien code |
+| 5. Couverture du test de frappe | confirmé | une première touche manquante est déjà détectée comme touche perdue (bloquant) ; `apresAjout` absent passait | test durci : `apresAjout` mesuré à chaque ligne (`5763986eb`) |
+| 6. Cas A peu discriminant | confirmé | une seule Entrée au journal passait | journal de « Produit » ajouté ; le cas A exige les deux Entrées reçues (`5763986eb`) |
+
+**Stocks remis après un nettoyage interrompu** (12/12, 22:53) : 13 fiches remises à l'instantané `stock_snapshot_day`
+du 12/12 à 00:05, égal au dernier `qteFinale` de `hmvtproduit`, sans mouvement depuis. Défaut du banc à suivre : quand
+une lecture en base revient vide, `A.nettoyer` plante (`UPDATE … undefined`) et transmet une « origine » de stock fausse
+au passage suivant.

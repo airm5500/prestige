@@ -35,7 +35,8 @@ const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente
   /* fusion du 10/12 : reponse perimee (support d'appaul du 08/12), vraies methodes de l'ecran */
   'venteFermee', 'envoiVente', 'reponsePerimee',
   /* gels du 12/12 : reponse de l'ajout jouee en une seule mise en page, suites de la file reportees apres elle */
-  'enUneMiseEnPage', 'apresMiseEnPage', 'jouerSuitesApresMiseEnPage', 'apresAjoutCore'];
+  'enUneMiseEnPage', 'apresMiseEnPage', 'jouerSuitesApresMiseEnPage', 'apresAjoutCore',
+  'curseurAuProduitPendantAjout', 'entreeSurProduitEnvoye', 'ouvrirFenetreSecondeEntree'];
 const MODES = (process.env.MODES || 'actuel,simple,mieux').split(',');
 const SUITES = Number(process.env.SUITES || 3000);
 

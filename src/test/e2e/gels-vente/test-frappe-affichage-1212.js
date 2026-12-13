@@ -13,7 +13,8 @@
  *    VENTE_EFFET_CHARGEMENT pose a EFFET (« mieux » par defaut, comme aux caisses) puis rendu.
  * Plafonds : mediane au plus PLAFOND_MEDIANE ms et 9e decile au plus PLAFOND ms, pour chaque champ.
  *
- * PERDUES_BLOQUANT=1 : les touches perdues en debut de ligne (defaut anterieur au 01/12) font echouer le test.
+ * Touches perdues en debut de ligne (defaut anterieur au 01/12, corrige le 12/12) : bloquant ; PERDUES_BLOQUANT=0 pour un constat.
+ * Premiere touche de chaque nouvelle ligne (elle attend la reponse de l'ajout) : au plus PLAFOND_PREMIERE ms, mesuree a part.
  * Mesure de temps : verrou global. Chromium, processeur ralenti RALENTI fois (4 par defaut, comme les caisses lentes).
  * Cas A et B : aucune ecriture en base (caisse deja ouverte exigee, aucune ligne validee).
  * SANS_SONDE=1 : la sonde des gels integree est retiree de la page (pour mesurer son propre cout).
@@ -36,6 +37,7 @@ const PLAFOND = Number(process.env.PLAFOND || 50);
 const PLAFOND_MAX = Number(process.env.PLAFOND_MAX || 150);
 const MAX_LENTES = Number(process.env.MAX_LENTES || 5);
 const PLAFOND_MEDIANE = Number(process.env.PLAFOND_MEDIANE || 34);
+const PLAFOND_PREMIERE = Number(process.env.PLAFOND_PREMIERE || 400); // cas C : premiere touche d'une nouvelle ligne
 
 const PAUSE = Number(process.env.PAUSE || 250); // cas C : de la touche Entree a la touche suivante
 const LIGNES = Number(process.env.LIGNES || 12); // les plafonds du cas C valent pour 12 lignes
@@ -123,7 +125,7 @@ const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d 
     /* C. vente de LIGNES lignes tapee d'un trait, comme a la caisse : CIP, Entree, quantite, Entree, et la ligne suivante
        commence aussitot (apres PAUSE ms) ; chaque touche qui suit un ajout attend derriere le travail d'apres ajout
        (apresAjout, interactions, contre-indications, mises en page) : c'est la touche lente des releves de moaye */
-    const enchaine = [], perdues = [];
+    const enchaine = [], perdues = [], premieres = [];
     if (CAS_C) {
       await L.nouvelleVente(p);
       await poserMesure(p);
@@ -144,8 +146,15 @@ const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d 
       await p.click(await G.selecteur(p, L.CHAMP_PRODUIT));
       await lireDelais(p);
       for (let i = 0; i < PRODUITS.length; i++) {
+        enchaine.push(...await lireDelais(p));
         await p.keyboard.type(PRODUITS[i].cip, { delay: RYTHME });
         await p.waitForTimeout(400);
+        /* premiere touche d'une nouvelle ligne (tapee PAUSE ms apres l'Entree de la quantite) : elle arrive pendant la
+           reponse de l'ajout et attend la fin de sa tache ; mesuree a part (avant la correction des touches perdues, elle
+           tombait dans la quantite en lecture seule et n'etait ni affichee ni mesuree) */
+        const dLigne = await lireDelais(p);
+        if (i > 0 && dLigne.length) { premieres.push(dLigne.shift()); }
+        enchaine.push(...dLigne);
         const brut = await p.evaluate((c) => { const x = Ext.ComponentQuery.query(c)[0]; return x ? x.getRawValue() : null; }, L.CHAMP_PRODUIT);
         if (brut !== PRODUITS[i].cip) {
           /* touches perdues : notees, puis CIP retape pour continuer la vente */
@@ -181,7 +190,8 @@ const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d 
         Object.entries(o).sort((x, y) => y[1] - x[1]).slice(0, 15).forEach(([k, v]) => console.log('   DIAG ' + v + ' x ' + k.slice(0, 400)));
       }
       const aj = rel.appels.apresAjout;
-      ok('C. une seule mise en page par ajout (apresAjout)', !aj || aj.pire <= 1, JSON.stringify(aj));
+      /* retour de Codex (5e passe) : apresAjout doit avoir ete mesure a chaque ligne (une absence de mesure ne passe plus) */
+      ok('C. une seule mise en page par ajout (apresAjout mesure a chaque ligne)', !!aj && aj.n >= PRODUITS.length && aj.pire <= 1, JSON.stringify(aj));
       const nLignes = await p.evaluate((g) => Ext.ComponentQuery.query(g)[0].getStore().getTotalCount(), L.GRILLE);
       ok('C. ' + PRODUITS.length + ' lignes ajoutees au clavier', nLignes === PRODUITS.length, nLignes);
     }
@@ -196,9 +206,9 @@ const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d 
       rQ.mediane <= PLAFOND_MEDIANE && rQ.d9 <= PLAFOND, JSON.stringify(rQ));
     if (CAS_C) {
       console.log('   enchaine ' + JSON.stringify(rC) + ' ' + JSON.stringify(enchaine));
-      /* touches perdues en debut de ligne : defaut anterieur au 01/12 (meme constat sur le code du 30/11), propose a part ;
-         simple constat par defaut, bloquant avec PERDUES_BLOQUANT=1 (pour le jour ou il sera corrige) */
-      if (process.env.PERDUES_BLOQUANT === '1') {
+      /* touches perdues en debut de ligne : defaut anterieur au 01/12 (meme constat sur le code du 30/11), corrige le 12/12
+         (curseur rendu au produit des l'envoi de l'ajout) ; bloquant, simple constat avec PERDUES_BLOQUANT=0 */
+      if (process.env.PERDUES_BLOQUANT !== '0') {
         ok('C. Aucune touche perdue en debut de ligne (CIP tape ' + PAUSE + ' ms apres l\'Entree de la quantite)', perdues.length === 0, JSON.stringify(perdues));
       } else {
         console.log('   constat (defaut anterieur au 01/12, non bloquant) : ' + perdues.length + ' ligne(s) au debut de CIP perdu ' + JSON.stringify(perdues));
@@ -211,6 +221,13 @@ const lireDelais = (p) => p.evaluate(() => { const f = window.__frappe; const d 
          2 a 4 touches de 66 a 120 ms, celles qui tombent sur l'unique mise en page de la reponse */
       ok('C. Touches lentes : au plus ' + MAX_LENTES + ' au-dessus de 50 ms, aucune au-dessus de ' + PLAFOND_MAX + ' ms',
         rC.plus50 <= MAX_LENTES && rC.max <= PLAFOND_MAX, JSON.stringify(rC));
+      /* premiere touche de chaque nouvelle ligne : au plus PLAFOND_PREMIERE ms (processeur ralenti 4 fois). Le 12/12 apres
+         la correction : 149 a 337 ms (tache de la reponse, une seule mise en page) ; la regression du 02/12 (15 a 22 mises
+         en page par ajout, 0,3 a 0,7 s sans ralenti) depasserait largement ce plafond */
+      const rPr = resume(premieres);
+      console.log('   premieres touches ' + JSON.stringify(rPr) + ' ' + JSON.stringify(premieres));
+      ok('C. Premiere touche de chaque nouvelle ligne : au plus ' + PLAFOND_PREMIERE + ' ms (processeur ralenti ' + RALENTI + ' fois)',
+        rPr.n === PRODUITS.length - 1 && rPr.max <= PLAFOND_PREMIERE, JSON.stringify(rPr));
     }
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.slice(0, 3).join(' | '));
     if (!CAS_C) { ok('Aucune vente ecrite (aucune ligne validee)', await L.venteCourante(p).then((id) => !id).catch(() => true)); }

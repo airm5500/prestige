@@ -163,9 +163,19 @@ async function journalQte(p) {
     qf.__journal = true;
     qf.on('specialkey', (f, e) => { if (e.getKey() !== e.ENTER) { return; } const c = v.getVnoproduitCombo();
       __qte.push({ t: Math.round(performance.now()), qte: f.getValue(), produitVide: !(c && c.getValue()) }); }, null, { priority: 999 });
+    /* Entree recues par « Produit » (retour de Codex, 5e passe) : depuis que le curseur passe au produit des l'envoi de
+       l'ajout, la seconde Entree y tombe ; texte du champ vide ou non (jamais le texte lui-meme) */
+    window.__produit = [];
+    const pc = v.getVnoproduitCombo();
+    if (pc && !pc.__journal) {
+      pc.__journal = true;
+      pc.on('specialkey', (f, e) => { if (e.getKey() !== e.ENTER) { return; }
+        __produit.push({ t: Math.round(performance.now()), texteVide: !f.getRawValue() }); }, null, { priority: 999 });
+    }
   });
 }
 const lireJournalQte = (p) => p.evaluate(() => (window.__qte || []).splice(0));
+const lireJournalProduit = (p) => p.evaluate(() => (window.__produit || []).splice(0));
 
-module.exports = { journalQte, lireJournalQte, A, L, vues, ENV_E2E, NAV, DOMAINE, verrouiller, leverVerrous, connecter, instrumenter, zero, releve, selecteur,
+module.exports = { journalQte, lireJournalQte, lireJournalProduit, A, L, vues, ENV_E2E, NAV, DOMAINE, verrouiller, leverVerrous, connecter, instrumenter, zero, releve, selecteur,
   CHAMP_QTE, empreinte, actif, choisirProduit };
