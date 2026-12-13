@@ -67,7 +67,9 @@ public enum TypeLog {
     SUGGESTION("Suggestions de commande", true),
     // demande mobile 90 (23/12/2026) : BL en pointage passe d'un utilisateur a l'autre sur le meme terminal ; ajoute a
     // la fin : rang
-    REPRISE_POINTAGE_BL("Reprise du pointage d'un BL", true);
+    REPRISE_POINTAGE_BL("Reprise du pointage d'un BL", true),
+    // 13/12/2026 : fusion de produits et son annulation ; ajoute a la fin : rang
+    FUSION_PRODUIT("Fusion de produits", true);
 
     private final String value;
     private final boolean checked;
