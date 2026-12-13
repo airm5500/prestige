@@ -12,7 +12,8 @@
  *  - « Valider les lignes prêtes » : le stock de chaque fiche R est ajoute a la reserve de son principal, la fiche R
  *    passe a 0 ; confirmation dans le bouton (pas de fenetre surgissante) ; un refus reste sur sa ligne ;
  *  - « Rapport Excel » ; « Désactiver les fiches R » (lignes validees, stock 0), confirmation dans le bouton ;
- *  - « Terminer » ferme la mise en place (plus aucune ligne a valider) ; l'annulation se fait depuis la liste.
+ *  - « Terminer » ferme la mise en place (plus aucune ligne a valider) ; « Abandonner » retire les lignes non validees
+ *    (une mise en place sans ligne validee est supprimee) ; l'annulation des lignes validees se fait depuis la liste.
  */
 Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
     extend: 'Ext.grid.Panel',
@@ -217,6 +218,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                         hidden: true, handler: function (b) {
                             me.desactiver(b);
                         }},
+                    {xtype: 'button', itemId: 'mpAbandonner', text: 'Abandonner', cls: 'mr-annuler', hidden: true,
+                        handler: function (b) {
+                            me.abandonner(b);
+                        }},
                     {xtype: 'button', itemId: 'mpTerminer', text: 'Terminer', hidden: true, handler: function (b) {
                             me.terminer(b);
                         }},
@@ -351,6 +356,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
         valider.setDisabled(prets === 0);
         valider.setText('Valider les lignes prêtes (' + prets + ')');
         me.down('#mpTerminer').setVisible(me.modifiable);
+        me.down('#mpAbandonner').setVisible(me.modifiable && aValider > 0);
         var desactiver = me.down('#mpDesactiver');
         desactiver.setVisible(d.statut !== 'ANNULEE' && d.auteur === true && d.aDesactiver > 0);
         desactiver.setText('Désactiver les fiches R (' + d.aDesactiver + ')');
@@ -427,7 +433,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
     abandonConfirmation: function () {
         var me = this;
         clearTimeout(me.minuteur);
-        Ext.Array.each(['#mpValider', '#mpDesactiver', '#mpTerminer'], function (id) {
+        Ext.Array.each(['#mpValider', '#mpDesactiver', '#mpTerminer', '#mpAbandonner'], function (id) {
             var b = me.down(id);
             if (b && b.aConfirmer) {
                 b.aConfirmer = false;
@@ -521,6 +527,29 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                 } else {
                     me.recharger();
                 }
+            }
+        });
+    },
+
+    /** « Abandonner » : les lignes non validees sont retirees ; sans ligne validee, la mise en place est supprimee. */
+    abandonner: function (b) {
+        var me = this;
+        if (!me.demander(b, 'Retirer les lignes non validées et sortir ? Oui')) {
+            return;
+        }
+        me.abandonConfirmation();
+        var fin = PrestigeChargement.occuper(b, 'Abandon');
+        Ext.Ajax.request({
+            url: '../api/v1/reserve/maj-rapides/' + me.majId + '/abandonner', method: 'POST', jsonData: {},
+            callback: function (opt, ok, resp) {
+                var r = me.lire(ok, resp);
+                if (!r.success) {
+                    fin('Refusé', false);
+                    me.message(r.msg || r.message || 'Abandon refusé.', false);
+                    return;
+                }
+                fin('Fait', true);
+                me.retourListe();
             }
         });
     },
