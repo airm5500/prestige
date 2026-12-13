@@ -138,3 +138,103 @@ Codex n'a pas rejoué Maven (lecture seule). Les trois tests unitaires sont vert
   - Les lignes de `t_famille_history` créées par ces essais sont supprimées.
   - Le `dt_UPDATED` de 6 fiches de `plaque` a changé (déclencheur) et ne peut pas être remis.
 - Le disque C: est descendu à 2,8 Go libres le 12/12, sous le seuil de 5 Go, sans lien avec cette tâche. Il était à 6,7 Go le 13/12.
+
+---
+
+# Retours du 13/12
+
+## Ce qui change
+
+- **Écart en bulle (choix B2).** La colonne Écart montre une bulle verte (surplus) ou rouge (manquant) sur toutes les lignes. La bulle reste visible dans la bande jaune de la ligne en saisie. Un écart nul s'affiche sans bulle.
+- **Consulter un inventaire clôturé.** Une icône « Consulter l'inventaire » (loupe) remplace « Ouvrir » sur un inventaire clôturé.
+  - La fiche s'ouvre en lecture seule, avec un bandeau « Consultation ».
+  - Aucune cellule ne s'ouvre en saisie. « Actualiser le stock », « Importer csv » et « Clôturer » sont masqués. Les impressions restent disponibles.
+  - Le serveur refuse aussi, même par un appel direct : actualisation du stock (409), import CSV, retrait d'une ligne, commentaire (409). La saisie de quantité le refusait déjà.
+- **Recherche puis correction.** Si les résultats tiennent sur la première page, Entrée sur le dernier résultat enregistre et rend aussitôt le curseur à la recherche, texte sélectionné : 47 ms au lieu de 340 ms, sans recharger la grille. Avec plusieurs résultats, Entrée passe toujours au suivant.
+- **Plus de masque « En cours de chargement »** sur la grille de saisie (`loadMask: false`). Les pages arrivent en 0,1 à 0,2 s.
+- **Emplacement effacé = tous les emplacements** (défaut signalé par l'utilisateur). Un emplacement choisi puis effacé restait appliqué à la recherche, aux autres filtres et à l'impression. Désormais, un champ vide vaut « tous », et le quitter vide remet la grille sur tous les emplacements.
+- **« Aucun produit trouvé ».** Ce message ne s'affichait jamais : `Ext.toast` n'existe pas en ExtJS 4.2, et l'appel levait une erreur JavaScript. Il passe maintenant par `PrestigeToast` (défaut préexistant).
+- **Commentaire par ligne (choix A).**
+  - Badge discret dans une colonne étroite après la désignation : « + » gris, plus net au survol de la ligne. Il devient bleu quand un commentaire existe, avec le texte au survol.
+  - Un clic ouvre une bulle sous la ligne (au-dessus en bas d'écran), curseur dans le champ.
+  - **Entrée** enregistre et revient à la quantité de la ligne. **Échap** revient à la quantité sans enregistrer. Un champ vidé retire le commentaire. Un clic ailleurs ferme la bulle sans enregistrer.
+  - 255 caractères au plus, sur une seule ligne. Le commentaire ne compte pas la ligne : la quantité, la pastille et la date de comptage restent inchangées.
+  - Filtre « Lignes commentées » ; « Imprimer filtre courant » produit le PDF REST `commentaires/pdf`, groupé et ordonné comme l'écran.
+  - Migration `V8.5.9__commentaire_ligne_inventaire.sql` : colonne `str_COMMENTAIRE` VARCHAR(255) NULL, ajoutée en fin de table, rejouable. Le commentaire est lu avec la ligne (entité), sans requête de plus.
+  - API : `POST inventaire/ligne/commentaire`, `GET inventaire/commentaires/pdf`, filtre `COMMENTE` de `GET inventaire/detail`.
+
+## Où la donnée apparaît, et le test qui compare
+
+| Donnée | Endroits | Test |
+|---|---|---|
+| Commentaire | badge et infobulle, bulle, filtre « Lignes commentées », PDF des commentaires, base | `test-inventaire-commentaire-ligne-1312.js` (rapprochement ligne par ligne, réouverture) |
+| Lignes d'un inventaire clôturé | grille de consultation (quantité, écart, pastille), base | `test-inventaire-consultation-cloture-1312.js` |
+| Quantité corrigée après recherche | grille, base | `test-inventaire-recherche-retour-1312.js` |
+| Écart | bulle verte ou rouge, base | `test-inventaire-travaux-1212.js` (B2) |
+
+## Règles et cohérence
+
+- `CommentairesInventaireCoherenceTest` (4 tests, graines fixes) :
+  - normalisation sur 20 000 textes tirés au hasard : une ligne, sans caractère de contrôle, 255 caractères au plus, emoji jamais coupé, vide = NULL, résultat stable ;
+  - édition sur 3 000 jeux : chaque ligne une fois et une seule, écart = compté − machine pour une ligne comptée, « non compté » et écart vide sinon, stock machine seulement s'il est demandé, total = nombre de lignes ;
+  - ordre de l'écran gardé avec des groupes A, B, A.
+
+## Bilans avant / après
+
+- **Commentaire** : seuls les commentaires changent (quantité, stock de départ et date de comptage intacts), plus la quantité saisie après Échap. Les stocks restent inchangés.
+- **Consultation** : aucune ligne ni aucun stock ne change, ni par l'écran ni par les appels directs refusés.
+- **Recherche** : seules les lignes corrigées changent, comptées, avec la quantité saisie.
+
+## Cas variés
+
+- Écarts positifs, négatifs et nuls ; lignes comptées et non comptées.
+- Quantités 0, supérieures au stock et égales au stock.
+- Résultat unique et résultats multiples ; deux emplacements.
+- Texte long (300 caractères), modification, retrait, Échap, clic ailleurs, ligne en bas d'écran, réponse lente du serveur.
+
+## Échec d'abord
+
+- Consultation : l'icône Consulter manquait (3/5). Sans le blocage de l'éditeur, le champ s'ouvrait et acceptait « 99 ».
+- Recherche : rechargement de la grille et masque visibles sur l'ancien écran (14/19), et emplacement effacé (2 échecs).
+- Commentaire : la colonne n'existait pas (2/4). Les points de Codex échouaient (24/26).
+- Cohérence : le cas A, B, A échouait (`[1, 3, 2]` au lieu de `[1, 2, 3]`).
+
+## Constat écarté pendant les tests
+
+Après une recherche, la barre de pagination ouvre la saisie sur la première ligne. La recherche la rouvre ensuite, 250 ms plus tard. Une frappe plus rapide que 250 ms enregistre donc sur la mauvaise ligne. C'est un défaut préexistant (rejoué sur `929ba0940`), qu'aucune frappe humaine n'atteint. Il est laissé en l'état, faute de défaut constaté en production. Le test frappe au rythme d'une personne.
+
+## Contre-vérification Codex (`docs/notices/codex-inventaire-1312/`)
+
+| Point de Codex | Reconfirmation | Test | Suite |
+|---|---|---|---|
+| Retrait REST d'une ligne d'un inventaire clôturé | Confirmé, préexistant. Aucune icône de retrait dans l'écran de saisie, mais un appel direct passe. | consultation : appel direct `ligne/supprimer` | Corrigé : refus et ligne gardée |
+| Écritures par d'anciennes JSP (stock, terminaux mobiles) | Préexistant. L'écran ne les appelle plus (API REST) ; la saisie mobile REST refuse déjà la clôture. | aucun | Non corrigé (suspecté), signalé |
+| Clôture concurrente d'une écriture | Fenêtre théorique entre le contrôle et l'écriture, sans cas constaté | aucun | Non corrigé, signalé |
+| Réponse tardive du commentaire reprenant le curseur | Confirmé, introduit | commentaire : réponse retardée de 1,5 s, clic dans la recherche | Corrigé : le curseur parti ailleurs n'est pas repris |
+| Commentaire effacé restant dans le filtre « Lignes commentées » | Confirmé, introduit | commentaire : effacement depuis le filtre | Corrigé : la liste est relue |
+| `str_UPDATED_ID` NULL exclu du filtre | Écarté : 0 ligne NULL sur 1,9 million, dans six bases | — | — |
+| PDF réordonné (groupe par emplacement contre tri de l'écran) | Confirmé, introduit | `CommentairesInventaireCoherenceTest` A, B, A | Corrigé : même groupe que l'écran, sections consécutives |
+| Migration sans `ALGORITHM=INSTANT` | MariaDB 10.3 et plus ajoute la colonne en fin de table sans réécriture. Forcer INSTANT ferait échouer la migration là où ce n'est pas possible. | — | Gardé tel quel |
+| JSON mal formé : 500 au lieu de 400 | Même convention que la saisie de quantité, sans effet sur l'écran | — | Non corrigé |
+
+## Série du 13/12 (WAR final de la branche, domain7, base `plaque`, un test à la fois)
+
+| Test | Résultat |
+|---|---|
+| travaux 1212 | 60/60 |
+| consultation d'un inventaire clôturé | 17/17 |
+| recherche puis retour | 21/21 |
+| commentaire par ligne | 26/26 |
+| raccourcis zone | 35/35 |
+| alerte seuil | 25/25 |
+| écarts réserve | 19/19 |
+| vendus après création | 19/19 (liste attendue des filtres élargie à « Lignes commentées ») |
+| réserve-mouvement | 12/12 |
+| icônes | 11/11 |
+| vendus en une requête | 8/8 |
+| colonnes | 7/7 |
+| contrôle des BL | 20/20 |
+| impression filtrée | 25/26 : jeu d'essai incomplet sur `plaque` (1 produit « Default » au lieu de 2), déjà connu ; 26/26 sur `lagunes` le 13/12 |
+| filtre prix d'achat | 6/12 : `plaque` n'a que 2 produits au PAF supérieur au prix de vente, déjà connu |
+
+Tests de cohérence : `CommentairesInventaireCoherenceTest` 4/4, `EcartsInventaireCoherenceTest` 4/4, `EcartsInventaireNomEtNombreTest` 2/2.

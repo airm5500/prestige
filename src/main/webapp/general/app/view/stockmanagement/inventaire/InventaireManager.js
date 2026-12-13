@@ -241,6 +241,16 @@ Ext.define('testextjs.view.stockmanagement.inventaire.InventaireManager', {
                                     return 'x-hide-display';
                                 }
                             }
+                        }, {
+                            /* retour du 13/12 : un inventaire cloture se consulte (lecture seule) au lieu de devoir
+                             * etre imprime ; meme place que « Ouvrir », qui n'apparait que sur un inventaire en cours */
+                            icon: 'resources/images/icons/fam/loupe.png',
+                            tooltip: 'Consulter l\'inventaire (cl&ocirc;tur&eacute;, lecture seule)',
+                            scope: this,
+                            handler: this.onConsultClick,
+                            getClass: function(value, metadata, record) {
+                                return record.get('etat') === 'is_Closed' ? '' : 'x-hide-display';
+                            }
                         }]
                 },
                 {
@@ -815,6 +825,13 @@ Ext.define('testextjs.view.stockmanagement.inventaire.InventaireManager', {
         var xtype = "editinventaireManager";
         var alias = 'widget.' + xtype;
         testextjs.app.getController('App').onLoadNewComponentWithDataSource(xtype, "Ouvrir l'inventaire", rec.get('lg_INVENTAIRE_ID'), rec.data);
+    },
+    onConsultClick: function(grid, rowIndex) {
+        var rec = grid.getStore().getAt(rowIndex);
+        if (!rec || rec.get('etat') !== 'is_Closed') {
+            return;
+        }
+        testextjs.app.getController('App').onLoadNewComponentWithDataSource("editinventaireManager", "Consulter l'inventaire (clôturé)", rec.get('lg_INVENTAIRE_ID'), rec.data);
     },
     onDetailClick: function(grid, rowIndex) {
         var rec = grid.getStore().getAt(rowIndex);
