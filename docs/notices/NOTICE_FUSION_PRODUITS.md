@@ -123,3 +123,39 @@ tous emplacements confondus : défaut préexistant, révélé par un dépôt, pr
 `test-fusion-cas-ferke-1312` lit ferke (SELECT seulement) et reproduit sur la base d'essai les deux fiches du code
 9994499 : fiche du 16/11 gardée, fiche du 29/05 absorbée. Résultat : 5 en stock sur la fiche gardée, prix 1020 / 689,
 fiche absorbée désactivée avec son code nettoyé, 4 lots rattachés, annulation complète.
+
+## Compte rendu (13/12)
+
+- **Où la donnée apparaît, et rapprochement** : stock par emplacement, réserve, lots, codes, prix ; présents sur
+  l'écran de fusion (côte à côte, aperçu, historique), la fiche article (historique, bandeau, ventes par mois), le suivi
+  des mouvements (Fusion + / Fusion −), le journal et la base. Comparés par `test-fusion-produits-1312` (53/53) et
+  `test-fusion-cas-ferke-1312` (18/18).
+- **Calculs, et cohérence** : transfert (source → 0, cible + quantité), lots, règle des codes, mention, ventes
+  additionnées. Vérifiés par `FusionPlanCoherenceTest` (8 000 cas, graine fixe) et `VentesFusionneesCoherenceTest`.
+- **Traces, et bilan** : 2 mouvements par emplacement (15 et 16), 1 fusion, 2 lignes de journal, rien d'autre ; à
+  l'annulation, mouvements 17 et 18 et retour exact. Vérifiés par `test-fusion-produits-1312`.
+- **Cas variés** : deux emplacements, réserve, lots additionnés ou rattachés, deux grossistes, codes avec espaces,
+  prix différents, refus (inventaire, stock négatif, commande, même fiche, kit, fiche déjà fusionnée), annulation
+  refusée puis acceptée, sans droit, fusion en chaîne, UG, lots de péremption différente, cas réel de ferke.
+- Suite unitaire complète : 3 442 tests, 0 échec.
+
+### Retour de Codex (`codex-fusion-produits-1312/RETOUR_CODEX.md`)
+
+| Point | Avis de Codex | Reconfirmation | Test | Correction |
+|---|---|---|---|---|
+| 2 UG | laissées sur la source | confirmé, introduit | `test-fusion-codex-1312` échoue | UG transférées et rendues |
+| 3 lots | péremption écrasée | confirmé, introduit | idem | numéro + péremption |
+| 4 annulation | écrase les saisies postérieures | confirmé, introduit | idem | annulation refusée |
+| 5 codes | ordre de restitution | confirmé, introduit | idem | valeur d'avant la fusion |
+| 8 kit | composant perdu | confirmé, introduit | idem | refus |
+| 13 ventes | un seul niveau | confirmé, introduit | idem | parcours en chaîne |
+| 9 suivi complet | colonnes 15 à 18 absentes | probable à la lecture, pas encore prouvé | à écrire | en attente |
+| 10 réserve à une date | fusion absente de `t_mouvement_reserve` | probable à la lecture, pas encore prouvé | à écrire | en attente |
+| 6 panier concurrent | course possible | suspecté (concurrence) | non prouvé | aucune |
+| 7 ordre des verrous réserve | interblocage possible | suspecté | non prouvé | aucune |
+| 11 tri à la seconde | préexistant | suspecté | non prouvé | aucune |
+| 12 rupture au tableau de bord | préexistant (filtre de statut) | suspecté | non prouvé | aucune |
+| 14 droits | conformes | — | `test-fusion-produits-1312` étape 8 | — |
+
+Au passage : l'historique des fusions gardait une sélection périmée après rechargement (bouton d'annulation resté
+grisé), prouvé par `test-fusion-codex-1312` et corrigé.
