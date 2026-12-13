@@ -15,7 +15,8 @@ if (process.argv[2] === '--simule') {
   const ecritures = [];
   cp.execFileSync = function (fichier, args, options) {
     const sql = (args || []).includes('-e') ? String(args[args.indexOf('-e') + 1]) : String((options || {}).input || '');
-    const temoin = /SELECT '#FIN-LECTURE#'$/.test(sql) ? '#FIN-LECTURE#\r\n' : '';
+    const t = /SELECT '(#FIN-LECTURE[^']*#)'$/.exec(sql);
+    const temoin = t ? t[1] + '\r\n' : '';
     if (/^\s*(UPDATE|INSERT|DELETE)/i.test(sql)) { ecritures.push(sql.slice(0, 80)); return ''; }
     if (/CONCAT\(f\.lg_FAMILLE_ID/.test(sql)) { return 'ZZE2E-P1:1500\r\n' + temoin; }
     if (/FROM t_famille_stock/.test(sql)) { return temoin; }
@@ -47,6 +48,26 @@ ok('Remise de p1 en echec, p2 quand meme remis a son stock d\'origine', lire(p2)
 A.exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + origine1[0] + ", int_NUMBER = " + origine1[1] + ", int_UG = " + origine1[2]
   + " WHERE lg_FAMILLE_ID = '" + p1.id + "' AND lg_EMPLACEMENT_ID = '1'");
 ok('p1 remis a la main a son stock d\'origine', lire(p1) === origine1.join('|'), lire(p1));
+
+/* 3. Codex 13/12, point 4 : une remise en echec (ici un parametre) doit faire echouer le controle final de nettoyer() */
+A.etat.produits.length = 0;
+A.etat.params.push(["ZZE2E_CLE'INVALIDE", 'x']);   /* la remise de ce parametre echouera (apostrophe) */
+const koAvant = A.bilan();
+A.nettoyer();
+const koApres = A.bilan();
+ok('Remise d\'un parametre en echec : le controle « Jeu d\'essai retiré » echoue', koApres === koAvant + 1, 'echecs avant ' + koAvant + ', apres ' + koApres);
+A.etat.params.length = 0;
+
+/* 4. Codex 13/12, point 4 (anterieur) : un produit force deux fois est remis a son PREMIER etat d'origine */
+const p3 = A.produit(2, 7);
+const origine3 = p3.origine.join('|');
+A.produit(2, 5);
+A.nettoyer();
+ok('Produit force deux fois : remis a son etat d\'origine, pas a l\'etat intermediaire', lire(p3) === origine3, lire(p3) + ' attendu ' + origine3);
+if (lire(p3) !== origine3) {
+  const o = origine3.split('|');
+  A.exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + o[0] + ", int_NUMBER = " + o[1] + ", int_UG = " + o[2] + " WHERE lg_FAMILLE_ID = '" + p3.id + "' AND lg_EMPLACEMENT_ID = '1'");
+}
 
 /* 2. etat d'origine illisible : produit refuse, aucune ecriture */
 const r = JSON.parse(require('child_process').spawnSync(process.execPath, [__filename, '--simule'], { encoding: 'utf8' }).stdout.trim().split('\n').pop());

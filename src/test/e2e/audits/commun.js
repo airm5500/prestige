@@ -136,9 +136,12 @@ const clientsDuTest = "(SELECT lg_CLIENT_ID FROM t_client WHERE str_LAST_NAME LI
 const comptesDuTest = "(SELECT lg_COMPTE_CLIENT_ID FROM t_compte_client WHERE lg_CLIENT_ID IN " + clientsDuTest + ")";
 
 let nettoye = false;
-/* 13/12 : chaque remise est tentee meme si une precedente echoue ; l'echec est affiche, jamais avale en silence */
+/* 13/12 : chaque remise est tentee meme si une precedente echoue ; l'echec est affiche et compte : le controle final de
+   nettoyer() echoue s'il y en a eu un (Codex 13/12 : sans ce compte, une remise de parametre ou de caisse ratee passait) */
+let echecsNettoyage = 0;
 function essayer(quoi, f) {
   try { return f(); } catch (x) {
+    echecsNettoyage++;
     console.log('  (nettoyage) ' + quoi + ' : ' + String(x.message).split('\n').filter(Boolean).slice(0, 2).join(' / ').slice(0, 300));
     return undefined;
   }
@@ -148,6 +151,7 @@ function essayer(quoi, f) {
 const tablePresente = (t) => essayer('table ' + t, () => q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" + t + "'") === '1') !== false;
 function nettoyer() {
   nettoye = true;
+  echecsNettoyage = 0;
   /* lecture impossible : au moins les ventes notees par les scenarios sont retirees */
   const v = liste(essayer('ventes du test', ventesDuTest) || etat.ventes);
   const tps = "(SELECT lg_TIERS_PAYANT_ID FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%')";
@@ -231,29 +235,33 @@ function nettoyer() {
      n'arrete pas les suivantes, et l'erreur est affichee */
   const sortie = require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--force', BASE],
     { input: etapes.join(';\n') + ';', encoding: 'utf8' });
-  if (sortie.error || sortie.status) { console.log('  (nettoyage) code ' + sortie.status + ' ' + (sortie.error || '')); }
+  if (sortie.error || sortie.status) { echecsNettoyage++; console.log('  (nettoyage) code ' + sortie.status + ' ' + (sortie.error || '')); }
   (sortie.stderr || '').split('\n').filter((l) => /ERROR/.test(l)).forEach((l) => console.log('  (nettoyage) ' + l.slice(0, 300)));
   for (const r of etat.restaurations.reverse()) {
     try { exec(r); } catch (x) { console.log('  (restauration) ' + r.slice(0, 90) + ' : ' + String(x.message).split('\n')[1]); }
   }
-  for (const p of etat.produits) {
+  /* dans l'ordre inverse des modifications : un produit ou un parametre modifie deux fois finit a son PREMIER etat
+     d'origine, pas a l'etat intermediaire (Codex 13/12) */
+  for (const p of etat.produits.slice().reverse()) {
     essayer('stock du produit ' + p.id, () => exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = " + p.origine[0] + ", int_NUMBER = " + p.origine[1] + ", int_UG = " + p.origine[2]
       + " WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'"));
     essayer('ventes du produit ' + p.id, () => exec("UPDATE t_famille SET int_NOMBRE_VENTES = " + p.nbVentes + " WHERE lg_FAMILLE_ID = '" + p.id + "'"));
   }
-  for (const [cle, avant] of etat.params) {
+  for (const [cle, avant] of etat.params.slice().reverse()) {
     essayer('parametre ' + cle, () => exec(avant === '__ABSENT__' ? "DELETE FROM t_parameters WHERE str_KEY = '" + cle + "'"
       : "UPDATE t_parameters SET str_VALUE = '" + avant + "' WHERE str_KEY = '" + cle + "'"));
   }
   if (etat.caisseCreee) { essayer('caisse d\'essai', () => exec("DELETE FROM t_resume_caisse WHERE ld_CAISSE_ID = '" + CAISSE + "'")); }
   const ventesRestantes = essayer('controle des ventes', ventesDuTest);
   const reste = ventesRestantes ? ventesRestantes.length : '?';
-  const stocksFaux = etat.produits.filter((p) => essayer('controle du stock ' + p.id, () => q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id
+  const premiers = etat.produits.filter((p, k) => etat.produits.findIndex((x) => x.id === p.id) === k);
+  const stocksFaux = premiers.filter((p) => essayer('controle du stock ' + p.id, () => q("SELECT CONCAT(IFNULL(int_NUMBER_AVAILABLE, 'NULL'), '|', IFNULL(int_NUMBER, 'NULL'), '|', IFNULL(int_UG, 'NULL')) FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + p.id
     + "' AND lg_EMPLACEMENT_ID = '1'")) !== p.origine.join('|')).map((p) => p.id);
   ok('Jeu d\'essai retiré (ventes, clients, tiers payants, factures), stocks et paramètres remis',
     reste === 0 && essayer('controle des tiers payants', () => q("SELECT COUNT(*) FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'")) === '0'
     && essayer('controle des clients', () => q("SELECT COUNT(*) FROM t_client WHERE str_LAST_NAME LIKE '" + MARQUE + "%'")) === '0'
-    && stocksFaux.length === 0, 'ventes restantes ' + reste + (stocksFaux.length ? ' ; stocks non remis : ' + stocksFaux.join(', ') : ''));
+    && stocksFaux.length === 0 && echecsNettoyage === 0, 'ventes restantes ' + reste + (stocksFaux.length ? ' ; stocks non remis : ' + stocksFaux.join(', ') : '')
+    + (echecsNettoyage ? ' ; ' + echecsNettoyage + ' etape(s) du nettoyage en echec (voir « (nettoyage) » ci-dessus)' : ''));
 }
 
 /* navigateur connecte avec le compte de test ; api() passe par la session de l'ecran */

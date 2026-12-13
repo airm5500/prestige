@@ -37,6 +37,10 @@ marteler('execFileSync direct (-sN -e)', Math.ceil(N / 4), (i) => cp.execFileSyn
 const remplissage = ' AND 1 = 1'.repeat(900);
 marteler('A.q longue (entree standard)', Math.ceil(N / 4), (i) => A.q("SELECT CONCAT('x', " + i + ') FROM DUAL WHERE 1 = 1' + remplissage));
 
+/* Codex 13/12 : une donnee egale au texte du temoin n'est ni retiree ni prise pour lui */
+const donnee = A.q("SELECT '#FIN-LECTURE#'");
+ok('Donnee egale au texte « #FIN-LECTURE# » : rendue telle quelle', donnee === '#FIN-LECTURE#', JSON.stringify(donnee));
+
 /* lectures rattrapees par la parade (sortie sans temoin, rejouee) : mesure du defaut du client, pas un echec */
 console.log('Lectures rejouees (sortie revenue sans temoin) : ' + require('./lecture-sure').rejeux());
 console.log('\n' + res.filter(Boolean).length + '/' + res.length + (res.every(Boolean) ? ' OK' : ' — échec'));

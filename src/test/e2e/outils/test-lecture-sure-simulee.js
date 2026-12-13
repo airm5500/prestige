@@ -18,7 +18,8 @@ function client(valeur, vides) {
     const sql = args.includes('-e') ? args[args.indexOf('-e') + 1] : String((options || {}).input || '');
     appels.push(sql);
     if (appels.length <= vides) { return ''; }
-    return valeur + (sql.includes("SELECT '" + L.TEMOIN + "'") ? L.TEMOIN + '\r\n' : '');
+    const t = /SELECT '(#FIN-LECTURE[^']*#)'$/.exec(sql);
+    return valeur + (t ? t[1] + '\r\n' : '');
   };
   return { f: L.envelopper(f), appels };
 }
@@ -47,7 +48,17 @@ ok('Huit sorties vides : erreur explicite, jamais une valeur vide en silence', e
 
 c = client('stdin\r\n', 1);
 const r = c.f('mariadb', ['--defaults-extra-file=x', 'base', '-sN'], { encoding: 'utf8', input: 'SELECT 1;\n' });
-ok('Lecture par l\'entree standard : temoin ajoute, rejouee', r === 'stdin\r\n' && c.appels.length === 2 && c.appels[1].endsWith("SELECT '" + L.TEMOIN + "'"), JSON.stringify(c.appels));
+ok('Lecture par l\'entree standard : temoin ajoute, rejouee', r === 'stdin\r\n' && c.appels.length === 2 && /SELECT '#FIN-LECTURE[^']*#'$/.test(c.appels[1]), JSON.stringify(c.appels));
+
+/* Codex 13/12, point 2 : une donnee egale au texte « #FIN-LECTURE# » ne doit ni disparaitre ni passer pour le temoin */
+c = client('#FIN-LECTURE#\r\n', 0);
+const donnee = lire(c, "SELECT '#FIN-LECTURE#'");
+ok('Donnee egale au texte du temoin : rendue telle quelle', donnee === '#FIN-LECTURE#\r\n', JSON.stringify(donnee));
+c = client('#FIN-LECTURE#\r\n', 99);
+let e2 = null;
+const f2 = L.envelopper(() => '#FIN-LECTURE#\r\n');   /* sortie tronquee qui finit par la donnee, sans le vrai temoin */
+try { f2('mariadb', ['base', '-sN', '-e', "SELECT '#FIN-LECTURE#'"], { encoding: 'utf8' }); } catch (e) { e2 = e; }
+ok('Sortie sans le vrai temoin mais finissant par la donnee « #FIN-LECTURE# » : refusee', !!e2, e2 ? 'erreur' : 'acceptee');
 
 c = client('buf\r\n', 1);
 const b = c.f('mariadb', ['base', '-sN', '-e', 'SELECT 1'], {});
@@ -66,7 +77,11 @@ ok('Temoin colle a une valeur (pas en debut de ligne) : refuse', L.sansTemoin('x
 const lectures = ["SELECT 'a;b' FROM t", "SET @x = 1; SELECT @x", "WITH c AS (SELECT 1) SELECT * FROM c", "SHOW TABLES", "(SELECT 1) UNION (SELECT 2)",
   "SELECT 1 -- ; DELETE FROM t", "/* UPDATE */ SELECT 2;", "SELECT 'it''s; DELETE'", 'DESC t_famille', "SELECT x FROM t FOR UPDATE"];
 const ecritures = ["SELECT 1; DELETE FROM t", "UPDATE t SET a = 1", "INSERT INTO t SELECT * FROM u", "SELECT 1 INTO OUTFILE '/tmp/x'", "CREATE TEMPORARY TABLE z AS SELECT 1",
-  "SET @x = 1", "CALL proc()", "SELECT 'a", "SELECT NEXTVAL(s)", "REPLACE INTO t VALUES (1)", "SELECT 1;\nDROP TABLE t", "DELETE FROM t WHERE x = 'SELECT'"];
+  "SET @x = 1", "CALL proc()", "SELECT 'a", "SELECT NEXTVAL(s)", "REPLACE INTO t VALUES (1)", "SELECT 1;\nDROP TABLE t", "DELETE FROM t WHERE x = 'SELECT'",
+  /* Codex 13/12, point 1 */
+  "SELECT 1; /*M! UPDATE t SET n=n+1 */", "SELECT GET_LOCK('test',0)", "SET GLOBAL max_connections=100; SELECT 1", "SELECT 1 INTO/**/OUTFILE 'x'",
+  "SELECT NEXT VALUE FOR seq", "SELECT 1 /*! , 2 */", "SELECT RELEASE_LOCK('x')", "SET PERSIST x = 1; SELECT 1", "SELECT 1 INTO @v"];
+lectures.push("SELECT 'SOURCE; \\G' FROM t", "SELECT `source` FROM t");
 const malLues = lectures.filter((s) => !L.estLecture(s)).concat(ecritures.filter((s) => L.estLecture(s)));
 ok('Reconnaissance des lectures (' + lectures.length + ' lectures, ' + ecritures.length + ' ecritures ou cas douteux)', malLues.length === 0, malLues.join(' | '));
 

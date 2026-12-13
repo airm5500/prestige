@@ -19,12 +19,13 @@ const ESSAIS = 8;
 const MOTS_LECTURE = /^(SELECT|WITH|SHOW|DESC|DESCRIBE|EXPLAIN|SET|USE|VALUES)$/i;
 const MOTS_RESULTAT = /^(SELECT|WITH|SHOW|DESC|DESCRIBE|EXPLAIN|VALUES)$/i;
 
-/* decoupe une requete en instructions, sans couper dans une chaine, un identifiant entre accents graves ou un
-   commentaire ; rend null si une chaine ou un commentaire n'est pas ferme */
+/* decoupe une requete en instructions de CODE : chaque chaine ou identifiant entre accents graves est vide (''), chaque
+   commentaire ordinaire remplace par une espace ; rend null si une chaine ou un commentaire n'est pas ferme, ou si la
+   requete porte un commentaire executable (barre-etoile suivi de « ! » ou de « M! » : du code que le serveur execute) */
 function instructions(sql) {
   const s = String(sql);
   const parts = [];
-  let debut = 0;
+  let code = '';
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === "'" || c === '"' || c === '`') {
@@ -34,55 +35,63 @@ function instructions(sql) {
         if (s[j] === c) { if (s[j + 1] === c) { j++; continue; } break; }
       }
       if (j >= s.length) { return null; }
+      code += c + c;
       i = j;
     } else if (c === '#' || (c === '-' && s[i + 1] === '-' && /[\s]/.test(s[i + 2] || ' '))) {
       const j = s.indexOf('\n', i);
+      code += ' ';
       if (j < 0) { break; }
       i = j;
     } else if (c === '/' && s[i + 1] === '*') {
+      if (s[i + 2] === '!' || (s[i + 2] === 'M' && s[i + 3] === '!')) { return null; }
       const j = s.indexOf('*/', i + 2);
       if (j < 0) { return null; }
+      code += ' ';
       i = j + 1;
     } else if (c === ';') {
-      parts.push(s.slice(debut, i));
-      debut = i + 1;
+      parts.push(code);
+      code = '';
+    } else {
+      code += c;
     }
   }
-  parts.push(s.slice(debut));
+  parts.push(code);
   return parts;
 }
 
-/* premier mot d'une instruction, commentaires et parentheses ouvrantes de tete ignores ('' si instruction vide) */
+/* premier mot d'une instruction de code, parentheses ouvrantes de tete ignorees ('' si instruction vide) */
 function premierMot(instruction) {
-  let s = String(instruction);
-  for (;;) {
-    const avant = s;
-    s = s.replace(/^[\s(]+/, '').replace(/^(#|--(?=\s|$))[^\n]*(\n|$)/, '').replace(/^\/\*(?!!)[\s\S]*?\*\//, '');
-    if (s === avant) { break; }
-  }
+  const s = String(instruction).replace(/^[\s(]+/, '');
   const m = /^[A-Za-z]+/.exec(s);
   return m ? m[0] : (s.trim() ? '?' : '');
 }
 
-/* vrai si la requete n'est faite que de lectures et rend au moins un resultat : elle peut etre rejouee sans risque */
+/* effets de bord reconnus dans le code (hors chaines et commentaires) : ecriture de fichier ou de variable (INTO),
+   sequences, verrous nommes, reglages globaux, commandes du client */
+const EFFETS = /\\G|\bDELIMITER\b|\bINTO\b|\bNEXTVAL\s*\(|\bSETVAL\s*\(|\bNEXT\s+VALUE\s+FOR\b|\b(GET|RELEASE|RELEASE_ALL)_LOCK\s*\(|\bGLOBAL\b|\bPERSIST(_ONLY)?\b|@@GLOBAL\b|\bPASSWORD\b/i;
+
+/* vrai si la requete n'est faite que de lectures et rend au moins un resultat : elle peut etre rejouee sans risque.
+   Limite connue : un SELECT qui appelle une fonction stockee ecrivant en base n'est pas reconnu (aucun test ne le fait). */
 function estLecture(sql) {
-  const s = String(sql);
-  if (/\\G|\bDELIMITER\b|\bINTO\s+(OUTFILE|DUMPFILE)\b|\bNEXTVAL\s*\(|\bSETVAL\s*\(|\bSOURCE\b/i.test(s)) { return false; }
-  const parts = instructions(s);
-  if (!parts) { return false; }
+  const parts = instructions(sql);
+  if (!parts || parts.some((p) => EFFETS.test(p))) { return false; }
   const mots = parts.map(premierMot).filter(Boolean);
   return mots.length > 0 && mots.every((m) => MOTS_LECTURE.test(m)) && mots.some((m) => MOTS_RESULTAT.test(m));
 }
 
+/* temoin propre a chaque appel : une donnee du resultat ne peut pas lui ressembler (Codex 13/12) */
+const nouveauTemoin = () => TEMOIN.slice(0, -1) + '-' + require('crypto').randomBytes(6).toString('hex') + '#';
+
 /* requete suivie de la ligne temoin ; le saut de ligne ferme un eventuel commentaire « -- » final */
-function avecTemoin(sql) {
-  return String(sql).replace(/[\s;]+$/, '') + "\n;SELECT '" + TEMOIN + "'";
+function avecTemoin(sql, temoin) {
+  return String(sql).replace(/[\s;]+$/, '') + "\n;SELECT '" + (temoin || TEMOIN) + "'";
 }
 
 /* sortie d'origine si la sortie se termine par le temoin (avec ou sans ligne d'en-tete du meme nom), sinon null */
-function sansTemoin(sortie) {
+function sansTemoin(sortie, temoin) {
   const s = String(sortie);
-  const m = new RegExp('(^|\\n)(' + TEMOIN + '\\r?\\n)?' + TEMOIN + '\\r?\\n?$').exec(s);
+  const t = temoin || TEMOIN;
+  const m = new RegExp('(^|\\n)(' + t + '\\r?\\n)?' + t + '\\r?\\n?$').exec(s);
   return m ? s.slice(0, m.index + m[1].length) : null;
 }
 
@@ -117,11 +126,12 @@ function envelopper(execFileSync) {
       return execFileSync.apply(this, arguments);
     }
     if (!formatTabule(args.filter((a, k) => k !== iSql)) || !estLecture(sql)) { return execFileSync.apply(this, arguments); }
-    const [a2, o2] = poser(avecTemoin(sql));
+    const temoin = nouveauTemoin();
+    const [a2, o2] = poser(avecTemoin(sql, temoin));
     for (let essai = 1; ; essai++) {
       const sortie = execFileSync.call(this, fichier, a2, o2);
       const texte = Buffer.isBuffer(sortie) ? sortie.toString('latin1') : String(sortie);
-      const origine = sansTemoin(texte);
+      const origine = sansTemoin(texte, temoin);
       if (origine !== null) { return Buffer.isBuffer(sortie) ? Buffer.from(origine, 'latin1') : origine; }
       if (essai >= ESSAIS) {
         throw new Error('Lecture SQL sans temoin de fin apres ' + ESSAIS + ' essais (sortie du client mariadb tronquee ou vide) : '
