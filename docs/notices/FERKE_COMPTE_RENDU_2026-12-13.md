@@ -177,3 +177,107 @@ compteurs de stock :
 | Seule la liste des ruptures est ouverte par un clic, les autres par l'API | Exact, faible | Laissé : mêmes requêtes que la liste cliquée |
 | PDF : le dormant reste à 12 mois quand l'écran affiche 3 mois | Préexistant, suspecté (aucun test) | Signalé comme suite, non corrigé |
 | « Produits vendus en rupture » (À suivre) inclut les négatifs et les produits sans ligne de stock | Préexistant, suspecté | Signalé comme suite, non corrigé |
+
+## Point 5 : règlement carnet dépôt, montant inhabituel (demande du 13/12)
+
+Cas réel à ferke : DEPOT PHCIE KAGBOLO, 2 250 000 F saisis le 18/11 au lieu de 160 000 à 230 000 habituels. Le
+règlement n'a jamais été corrigé, et le solde du dépôt reste faux.
+
+**Règle retenue.** Elle a été vérifiée sur un an de règlements de ferke : 5 alertes sur 845, Kagbolo et 4 règlements
+SUCAF légitimes.
+- Le dépôt a au moins 3 règlements : alerte au-delà de 3 fois le plus gros des 20 derniers.
+- Le dépôt en a moins de 3 : alerte à partir de la moitié du solde.
+
+**Comportement à l'écran.**
+- Un avis rouge s'affiche sous le montant.
+- Le bouton devient « Confirmer X F » : c'est le second clic qui envoie, sans fenêtre surgissante.
+- Si le montant est modifié, l'avis disparaît et le bouton redevient « Enregistrer ».
+- Si le montant change pendant le contrôle, c'est le nouveau montant qui est contrôlé.
+- Si le contrôle est indisponible, rien n'est envoyé automatiquement : une confirmation est demandée.
+
+**Où la donnée apparaît.** Écran (avis, bouton), `reglement_carnet`, `t_mvt_caisse` (dossier dans
+`str_NUM_PIECE_COMPTABLE`), solde du dépôt.
+
+**Tests.**
+- *Cohérence* : `MontantReglementCarnetCoherenceTest`, 20 000 cas, graine 20261213, plus les cas de ferke.
+- *Écran, bilan et ergonomie* : `carnet-depot/test-reglement-montant-inhabituel-1312.js`, **14/14**.
+  - Cas A : habituel.
+  - Cas B : un zéro de trop, puis corrigé.
+  - Cas D : montant changé pendant le contrôle.
+  - Cas E : contrôle indisponible.
+  - Cas C : gros versement confirmé.
+  - Bilan : 3 règlements, 3 mouvements, solde.
+  - Ergonomie à 1280 × 600, 1366 × 768 et 1920 × 1080.
+- *Échecs sur l'ancien code* : B échouait (1 500 000 enregistré au premier clic). Après la première version, B (bouton)
+  et D/E échouaient avant la correction issue de la relecture de Codex.
+
+## Point 6 : caution, baisse par « Ajouter » avec un montant négatif (« test donc », 13/12)
+
+**Ce qui n'est pas confirmé.** Le signe « - » est bien accepté par le champ.
+
+**Défaut confirmé par le test.**
+- La baisse modifiait la caution et l'historique.
+- Puis la caisse refusait le mouvement (règle G2 : montant > 0).
+- Résultat : caution baissée sans mouvement de caisse, et un message d'erreur affiché.
+
+**Correction.**
+- Le mouvement de caisse est fait d'abord, sous forme de sortie « Retrait de caution » (montant négatif, drapeau
+  interne non désérialisable).
+- S'il est refusé, la caution ne bouge pas.
+
+## Contre-vérification Codex 3 (RETOUR_CODEX_3.md) : reconfirmation, point par point
+
+1. **Montant changé pendant le contrôle, ou contrôle en échec, qui partait sans contrôle**
+   - Avis de Codex : élevée.
+   - Reconfirmation : confirmé, défaut introduit.
+   - Test : cas D et E, en échec avant.
+   - Correction : `demanderConfirmationMontant`.
+2. **`addCaution` acceptait un montant négatif**
+   - Avis de Codex : élevée.
+   - Reconfirmation : confirmé. Une requête directe à -2 500 baissait la caution de 8 000 à 5 500.
+   - Test : en échec avant.
+   - Correction : refus si le montant est inférieur ou égal à 0.
+3. **`supprimerCaution` ignorait le refus de la caisse**
+   - Avis de Codex : élevée.
+   - Reconfirmation : confirmé, défaut préexistant. Caisse fermée : la caution était supprimée sans trace.
+   - Test : en échec avant.
+   - Correction : sortie de caisse d'abord ; si elle est refusée, la caution est gardée. Avec la caisse ouverte : une
+     sortie de -3 000.
+4. **Anti-doublon de 15 s sur `ABS(montant)`**
+   - Reconfirmation : non prouvé par un test d'écran. L'effet est un refus explicite, sans donnée fausse.
+   - Non corrigé (suspecté).
+5. **Bouton qui garde l'ancien montant après modification**
+   - Reconfirmation : confirmé (cas B, en échec).
+   - Correction : `PrestigeConfirmation.rendre`.
+   - Restent non prouvés, donc non corrigés : l'avis qui reste après l'expiration de la confirmation (le clic suivant
+     recontrôle), et le montant avec espaces (le champ numérique ne les laisse pas passer).
+6. **Nettoyage du test de caution trop large**
+   - Reconfirmation : fondé.
+   - Correction : limité aux montants du scénario.
+7. **Ticket Z et balance avec un retrait de caution**
+   - Non couverts par un test. Restent à vérifier (suspectés).
+
+## Non-régression (domain4, clementine), rejouée seule
+
+| Test | Résultat |
+|---|---|
+| `test-carnet-depot-date-creation` | 13/13 |
+| `test-ecran-gestion-caisse` | 16/16 |
+| `test-caution-signe-moins-1312` | 8/8 |
+| `test-caution-sous-zero` | 6/6, par `ouvrirEcran` ; le menu « Cautions » est absent pour l'utilisateur e2e de clementine |
+| `test-mvt-caisse-modes-1312` et `test-ticket-mvt-caisse-delai-1311` | En échec, à cause de l'environnement : dans clementine, le type « Reglements 1/3 pay. » est désactivé, la liste n'a que 2 types et le test choisit le 3e. Les fichiers concernés n'ont pas été touchés. |
+| `test-facturation-carnet-depot` | En échec dans sa propre préparation ou son nettoyage : clé étrangère `vente_reglement`. Préexistant, sans lien avec ce changement. |
+
+Unitaires : 24 classes, 100 tests, 0 échec.
+
+## Contre-vérification Codex 4 (RETOUR_CODEX_4.md)
+
+Les corrections tiennent : contrôle en échec, versement négatif, suppression avec caisse fermée.
+
+Restent des points faibles ou moyens, sans écriture fausse et non prouvés par un test. Ils ne sont pas corrigés :
+- une ancienne minuterie de confirmation peut fermer une confirmation trop tôt ;
+- l'avis reste affiché après l'expiration de la confirmation ;
+- un montant décimal ou avec espaces est transmis brut au PUT ;
+- l'anti-doublon de 15 s compare la valeur absolue ;
+- le ticket Z et la balance n'ont pas été vérifiés à l'écran ;
+- le nettoyage du test de caution peut encore toucher une opération concurrente de même montant.
