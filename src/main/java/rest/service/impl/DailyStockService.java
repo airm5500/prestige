@@ -306,9 +306,7 @@ public class DailyStockService {
                     .setParameter("ids", familleIds).getResultList();
             for (Object[] r : rows) {
                 if (r[0] != null && r[1] != null) {
-                    // Plusieurs lignes de reserve actives pour un produit (doublons, aucune contrainte d'unicite) : la
-                    // plus grande, comme la valorisation du jour (ProduitServiceImpl.qtyExpr), et non la derniere lue.
-                    map.merge(r[0].toString(), ((Number) r[1]).intValue(), Math::max);
+                    map.put(r[0].toString(), ((Number) r[1]).intValue());
                 }
             }
         } catch (Exception e) {
