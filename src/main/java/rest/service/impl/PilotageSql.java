@@ -408,7 +408,10 @@ public final class PilotageSql {
      * tournants ; sans seuil, il n'entre dans aucune suggestion de reappro. Ce sont trois chantiers concrets.
      */
     public static String anomaliesReferentiel() {
+        /* demande du 12/12 (ferke, point 2) : sansPrix compte l'ARTICLE une fois, meme sans aucun des deux prix */
         return "SELECT" + " SUM(CASE WHEN f.int_PAF IS NULL OR f.int_PAF = 0 THEN 1 ELSE 0 END) AS sansPrixAchat,"
+                + " SUM(CASE WHEN f.int_PAF IS NULL OR f.int_PAF = 0 OR f.int_PRICE IS NULL OR f.int_PRICE = 0"
+                + "     THEN 1 ELSE 0 END) AS sansPrix,"
                 + " SUM(CASE WHEN f.int_PRICE IS NULL OR f.int_PRICE = 0 THEN 1 ELSE 0 END) AS sansPrixVente,"
                 + " SUM(CASE WHEN f.lg_ZONE_GEO_ID IS NULL OR f.lg_ZONE_GEO_ID = '' THEN 1 ELSE 0 END)"
                 + "     AS sansRayon,"

@@ -84,8 +84,15 @@ const sansPrixBase = () => Number(q(`SELECT COUNT(*) FROM t_famille_stock s JOIN
     await pause(1500);
     const encart = await p.evaluate(() => document.querySelector('[data-carte="valorisation"] .tb-encart').innerText.replace(/\s+/g, ' '));
     const nb = (re) => { const m = encart.match(re); return m ? Number(m[1].replace(/[^\d]/g, '')) : NaN; };
-    const ecran = [nb(/([\d\s  ]+) produits/), nb(/([\d\s  ]+) FCFA \(achat\)/), nb(/à comparer : ([\d\s  ]+) produits entrés et vendus/)].join('|');
-    ok('1. Tableau de bord, produits dormants : écran = base (une vente annulée ou en attente n\'est pas une vente)', ecran === avecJeu.dormants, ecran + ' / base ' + avecJeu.dormants + ' — ' + encart);
+    /* valeur affichee abregee au-dela du million (« 11,7 M ») : comparee a la base arrondie de la meme facon */
+    const mv = encart.match(/([\d\s  ,]+)(\s*M)? FCFA \(achat\)/);
+    const valeurEcran = mv ? (mv[1].trim() + (mv[2] ? ' M' : '')).replace(/\s+/g, ' ') : '?';
+    const [bd, bv, bs] = avecJeu.dormants.split('|').map(Number);
+    /* meme format que la carte : millions a une decimale, a la francaise */
+    const valeurBase = ((Math.round(bv / 1e5) / 10).toLocaleString('fr-FR') + ' M').replace(/\s+/g, ' ');
+    const ecran = [nb(/([\d\s  ]+) produits/), valeurEcran, nb(/à comparer : ([\d\s  ]+) produits entrés et vendus/)].join('|');
+    const attendu = [bd, valeurBase, bs].join('|');
+    ok('1. Tableau de bord, produits dormants : écran = base (une vente annulée ou en attente n\'est pas une vente)', ecran === attendu, ecran + ' / base ' + attendu + ' — ' + encart);
 
     /* ---- 2. pilotage, onglet Exploitation ---- */
     const lib = await p.evaluate(() => { const n = Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().findChild('id', 'pilotage', true); return n ? [n.parentNode.get('text'), n.get('text')] : null; });
@@ -97,9 +104,9 @@ const sansPrixBase = () => Number(q(`SELECT COUNT(*) FROM t_famille_stock s JOIN
     await p.click('#' + ongletQualite);
     const rep = await (await attendreQualite).json().catch(() => null);
     await pause(1500);
-    const tuile = await p.evaluate(() => { const els = Array.from(document.querySelectorAll('.pilotage-onglet-qualite *')).filter((e) => e.children.length === 0 && /En stock sans prix/.test(e.textContent));
-      if (!els.length) { return null; } let n = els[0]; for (let i = 0; i < 5 && n && !/\d/.test(n.innerText.replace(/En stock sans prix/, '')); i++) { n = n.parentElement; } return n ? n.innerText.replace(/\s+/g, ' ') : null; });
-    const valeurTuile = tuile ? Number((tuile.replace(/En stock sans prix/, '').match(/[\d\s  ]+/) || [''])[0].replace(/[^\d]/g, '')) : NaN;
+    const tuile = await p.evaluate(() => { const els = Array.from(document.querySelectorAll('.pilotage-onglet-qualite *')).filter((e) => e.children.length === 0 && /En stock sans prix/i.test(e.textContent));
+      if (!els.length) { return null; } let n = els[0]; for (let i = 0; i < 5 && n && !/\d/.test(n.innerText.replace(/En stock sans prix/i, '')); i++) { n = n.parentElement; } return n ? n.innerText.replace(/\s+/g, ' ') : null; });
+    const valeurTuile = tuile ? Number((tuile.replace(/En stock sans prix/i, '').match(/\d[\d  ]*/) || [''])[0].replace(/[^\d]/g, '')) : NaN;
     const valeurApi = rep && rep.tuiles ? (rep.tuiles.find((t) => t.cle === 'sansPrix') || {}).valeur : undefined;
     ok('2. Pilotage, « En stock sans prix » : écran = réponse = base, un article sans aucun prix compte une fois', valeurTuile === avecJeu.sansPrix && Number(valeurApi) === avecJeu.sansPrix,
       'écran ' + valeurTuile + ' (' + tuile + '), réponse ' + valeurApi + ', base ' + avecJeu.sansPrix);
