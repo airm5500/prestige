@@ -159,3 +159,25 @@ fiche absorbée désactivée avec son code nettoyé, 4 lots rattachés, annulati
 
 Au passage : l'historique des fusions gardait une sélection périmée après rechargement (bouton d'annulation resté
 grisé), prouvé par `test-fusion-codex-1312` et corrigé.
+
+### Points 9 et 10 (second passage)
+
+- **Point 9** corrigé : colonnes Fusion + / Fusion − dans la grille du suivi complet, le détail jour par jour (et le
+  calcul du stock de fin au survol), l'Excel, le PDF de la liste et la fiche PDF.
+- **Point 10** corrigé : la réserve transférée par une fusion ou son annulation est tracée dans `t_mouvement_reserve`
+  (ajustement d'origine `FUSION`) ; l'écran des réserves refuse de l'annuler seule.
+- Test : `test-fusion-suivi-complet-1312`, 7/17 sur l'ancien code, 23/23 après, ergonomie comprise à 1280 × 600,
+  1366 × 768 et 1920 × 1080. Non-régression : `test-fusion-produits-1312` 53/53, `test-fusion-codex-1312` 18/18,
+  cas de ferke 18/18. Suite unitaire : 3 442 tests, 0 échec.
+- Les en-têtes déjà présents du détail jour par jour (« STOCK RAYON », « AJUSTÉE »…) sont coupés à toutes les tailles :
+  défaut préexistant, constaté sur l'ancien code, non corrigé ici.
+
+Retour de Codex (`codex-fusion-produits-1312/RETOUR_CODEX_2.md`) :
+
+| Point | Avis de Codex | Reconfirmation | Test | Correction |
+|---|---|---|---|---|
+| 1 tri à la seconde | ambigu, préexistant | suspecté, préexistant | non prouvé | aucune |
+| 2 statuts Annulé / Annulation | mouvements de fusion classés « Normal » | probable, gravité faible (affichage) | non prouvé | aucune |
+| 3 fusions antérieures au commit | trou d'historique | écarté : la fonction n'a jamais été livrée, aucune fusion n'existe avant ce commit | — | aucune |
+| 4 point 9 | valeurs et alignement cohérents | confirmé | `test-fusion-suivi-complet-1312` | — |
+| 5 point 10 | aucun chemin indu | confirmé | idem | — |
