@@ -106,7 +106,12 @@ public class InventaireRessource {
     @GET
     @Path("refreshStockLigneInventaire/{id}")
     public Response refreshStockLigneInventaire(@PathParam("id") String id) {
-
+        /* retour du 13/12 : un inventaire cloture se consulte ; son stock de depart ne doit plus etre reecrit */
+        String refus = inventaireService.refusModificationInventaire(id);
+        if (refus != null) {
+            return Response.status(Response.Status.CONFLICT).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("errors", refus).toString()).build();
+        }
         inventaireService.refreshStockLigneInventaire(id);
         return Response.ok().build();
     }

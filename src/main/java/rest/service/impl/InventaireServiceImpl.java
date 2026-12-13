@@ -1166,6 +1166,18 @@ public class InventaireServiceImpl implements InventaireService {
     }
 
     @Override
+    public String refusModificationInventaire(String inventaireId) {
+        TInventaire inv = StringUtils.isBlank(inventaireId) ? null : em.find(TInventaire.class, inventaireId.trim());
+        if (inv == null || !(Constant.STATUT_IS_CLOSED.equals(inv.getStrSTATUT())
+                || Constant.STATUT_DELETE.equals(inv.getStrSTATUT()))) {
+            return null;
+        }
+        String date = inv.getDtUPDATED() == null ? ""
+                : " le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(inv.getDtUPDATED());
+        return "Inventaire « " + inv.getStrNAME() + " » clôturé" + date + " : aucune modification possible.";
+    }
+
+    @Override
     public void refreshStockLigneInventaire(String inventaireId) {
         // Determine le type d'inventaire : pour un inventaire reserve, la valeur
         // initiale doit provenir du stock reserve (t_type_stock_famille type 2),

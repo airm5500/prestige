@@ -356,6 +356,35 @@ function contraste(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) 
       ok('1g : quantité comptée égale au stock affiché : ligne non comptée trouvée sur la page', false);
     }
 
+    /* ===== retour du 13/12 (choix B2) : ecart en bulle verte (surplus) ou rouge (manquant) sur toutes les lignes,
+       visible aussi dans la bande jaune de la ligne en saisie ; rien pour un ecart nul ===== */
+    const bulles = () => p.evaluate(() => { const g = Ext.getCmp('gridpanelInventaireID'); const v = g.getView();
+      const col = g.headerCt.getVisibleGridColumns().find((c) => c.dataIndex === 'int_QTE_SORTIE');
+      return g.getStore().getRange().map((r, i) => { const n = v.getNode(r); const td = n && n.querySelector('.x-grid-cell-' + col.getId()); if (!td) { return null; }
+        const b = td.querySelector('.inv-ecart-bulle'); const sb = b && getComputedStyle(b);
+        return { i, cip: r.get('int_CIP'), ecart: Number(r.get('int_QTE_SORTIE')), texte: b ? b.textContent.trim() : td.textContent.trim(), bulle: !!b,
+          fondBulle: sb ? sb.backgroundColor : null, rond: sb ? parseFloat(sb.borderTopLeftRadius) >= 8 : false, fondCellule: getComputedStyle(td).backgroundColor,
+          active: n.classList.contains('row-editing-active') }; }).filter(Boolean); });
+    const VERT = 'rgb(168, 212, 77)', ROUGE = 'rgb(227, 97, 89)';
+    const bonneBulle = (x) => (x.ecart === 0 ? !x.bulle : x.bulle && x.rond && x.fondBulle === (x.ecart > 0 ? VERT : ROUGE) && x.texte === String(x.ecart))
+      && x.fondCellule !== VERT && x.fondCellule !== ROUGE;
+    const bu1 = await bulles();
+    const ecartsBaseLignes = bu1.map((x) => { const l = LIGNES.find((y) => y.cip === x.cip); return l ? q(`SELECT int_NUMBER - int_NUMBER_INIT FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = '${ID}' AND lg_FAMILLE_ID = '${l.f}'`) : null; });
+    ok('B2 : écart en bulle verte (surplus) ou rouge (manquant) sur chaque ligne, rien pour 0, cellule non colorée ; rapprochement bulle = écart en base',
+      bu1.length > 0 && bu1.every(bonneBulle) && bu1.some((x) => x.ecart > 0) && bu1.some((x) => x.ecart < 0) && bu1.some((x) => x.ecart === 0)
+      && bu1.every((x, k) => ecartsBaseLignes[k] === null || Number(ecartsBaseLignes[k]) === x.ecart),
+      JSON.stringify({ mauvaises: bu1.filter((x) => !bonneBulle(x)).slice(0, 3), n: bu1.length }));
+    const avecEcart = bu1.find((x) => x.i >= 1 && x.ecart < 0) || bu1.find((x) => x.i >= 1 && x.ecart !== 0);
+    if (avecEcart) {
+      await cellule(avecEcart.i); await p.waitForTimeout(400);
+      const enSaisie = (await bulles()).find((x) => x.i === avecEcart.i);
+      ok('B2 : ligne en saisie (bande jaune et cadre gardés) : la bulle d\'écart reste visible avec sa couleur',
+        enSaisie && enSaisie.active && enSaisie.fondCellule === 'rgb(255, 217, 61)' && bonneBulle(enSaisie), JSON.stringify(enSaisie));
+      await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+    } else {
+      ok('B2 : ligne avec écart trouvée sur la page', false);
+    }
+
     /* ===== 1i : alerte de quantite sur la derniere ligne de la page, a deux tailles d'ecran ===== */
     for (const [l, h] of [[1280, 600], [1366, 768]]) {
       await p.setViewportSize({ width: l, height: h }); await p.waitForTimeout(800);

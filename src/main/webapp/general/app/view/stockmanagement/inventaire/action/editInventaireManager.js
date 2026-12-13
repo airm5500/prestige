@@ -101,6 +101,9 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
             isInventaireCloture = (this.getOdatasource().etat === 'is_Closed');
         } catch (e) {
         }
+        /* retour du 13/12 : un inventaire cloture s'ouvre en consultation (lecture seule) : filtres, recherche et
+         * impressions, mais ni saisie, ni import, ni actualisation du stock, ni cloture. Le serveur refuse aussi. */
+        Me.consultation = isInventaireCloture;
 
 
 
@@ -219,6 +222,10 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
         this.CellEditing = new Ext.grid.plugin.CellEditing({
             pluginId: 'inventaireEditor',
             clicksToEdit: 1,
+            /* consultation d'un inventaire cloture (13/12) : aucune cellule ne s'ouvre en saisie */
+            beforeEdit: function () {
+                return !Me.consultation;
+            },
             /* Retour du 05/12 : a la fin d'une saisie de cellule, ExtJS rend le curseur a la grille 10 ms plus tard
              * (view.focus(false, true)). Quand la saisie se termine parce qu'on a clique dans un autre champ (zone
              * geographique, recherche, filtres), la grille reprenait le curseur : le clic etait perdu, la liste se
@@ -291,6 +298,9 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             columnWidth: 0.65,
                             xtype: 'grid',
                             id: 'gridpanelInventaireID',
+                            dockedItems: isInventaireCloture ? [{xtype: 'toolbar', dock: 'top', items: [{xtype: 'tbtext',
+                                            text: '<span class="inv-bandeau-consultation">Consultation : inventaire clôturé, aucune modification possible'
+                                                    + ' (saisie, import, actualisation du stock, clôture). Les impressions restent disponibles.</span>'}]}] : [],
                             /* Memorisation des colonnes par poste (voir app.js). */
                             stateful: true,
                             stateId: 'grille-travaux-inventaire',
@@ -315,6 +325,9 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             listeners: {
                                 // Au début de l'édition
                                 beforeedit: function(editor, context) {
+                                    if (Me.consultation) {
+                                        return false;
+                                    }
                                     Me.retirerAlerteSeuil();
                                     var grid = Ext.getCmp('gridpanelInventaireID');
                                     // Retirer la classe de toutes les lignes
@@ -747,15 +760,15 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                                     flex: 1,
                                     tdCls: 'inv-cell-big',
                                     align: 'right',
-                                    renderer: function (v, m, r) {
-                                        if (v > 0) {
-                                            m.style = 'background-color:#A8D44D;font-weight:900;';
-                                        } else if (v === 0) {
-                                            // m.style = 'background-color:#73C774;';
-                                        } else if (v < 0) {
-                                            m.style = 'background-color:#E36159;font-weight:900;';
+                                    /* retour du 13/12 (choix B2) : ecart en bulle verte (surplus) ou rouge (manquant) sur
+                                     * toutes les lignes ; la couleur de cellule d'avant disparaissait sous la bande jaune
+                                     * de la ligne en saisie (et sous le fond du theme). Rien pour un ecart nul. */
+                                    renderer: function (v) {
+                                        var n = Number(v);
+                                        if (!n) {
+                                            return v === null || v === undefined ? '' : String(v);
                                         }
-                                        return v;
+                                        return '<span class="inv-ecart-bulle ' + (n > 0 ? 'inv-ecart-surplus' : 'inv-ecart-manquant') + '">' + n + '</span>';
                                     },
 
                                     sortable: true},
@@ -1230,6 +1243,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                         {
                             text: 'Actualiser le stock',
                             id: 'btn_actualise',
+                            hidden: isInventaireCloture,
                             icon: 'resources/images/icons/fam/cog_edit.png',
                             scope: this,
                             handler: this.onbtnActualiserStock
@@ -1248,7 +1262,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             id: 'btn_devis',
                             iconCls: 'icon-clear-group',
                             scope: this,
-                            hidden: isInventaireCloture,
+                            /* impressions disponibles aussi en consultation (13/12) */
                             handler: this.onbtnprint
                         }, {
                             text: 'Imprimer liste des &eacute;carts',
@@ -1258,7 +1272,7 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             cls: 'btn-orange',
                             iconCls: 'icon-clear-group',
                             scope: this,
-                            hidden: isInventaireCloture,
+                            /* impressions disponibles aussi en consultation (13/12) */
                             handler: this.onbtnprintecart
                         }, {
                             text: 'Imprimer liste des articles alerte',
@@ -1274,11 +1288,13 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                             icon: 'resources/images/icons/fam/printer.png',
                             tooltip: 'Impression PDF de toutes les lignes du filtre courant (touchés, non touchés, écarts...)',
                             scope: this,
-                            hidden: isInventaireCloture,
+                            /* impressions disponibles aussi en consultation (13/12) */
                             handler: this.onbtnprintfiltre
                         },
                         {
                             text: 'Importer csv',
+                            id: 'btn_importer_csv',
+                            hidden: isInventaireCloture,
 
                             iconCls: 'icon-clear-group',
                             scope: this,
@@ -1444,6 +1460,9 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                  * droit, et la barre l'applique elle-meme si le bouton n'existe pas encore. */
                 Me.clotureAutorisee = !!(o && o.authorize === true);
                 var btnCloturer = Ext.getCmp('btn_loturer');
+                if (Me.consultation) {
+                    Me.clotureAutorisee = false;
+                }
                 if (btnCloturer && Me.clotureAutorisee) {
                     btnCloturer.setVisible(true);
                 }
@@ -2125,6 +2144,14 @@ Ext.define('testextjs.view.stockmanagement.inventaire.action.editInventaireManag
                 /* 1g : pastille « Compté » */
                 + '.inv-pastille-compte { display: inline-block; width: 18px; height: 18px; border-radius: 50%;'
                 + ' background: #2e7d32; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }'
+                /* consultation d'un inventaire cloture */
+                + '.inv-bandeau-consultation { display: inline-block; padding: 4px 10px; background: #e8f0fb; color: #0B3D91;'
+                + ' font-weight: 700; border: 1px solid #b8c9e6; border-radius: 4px; white-space: normal; }'
+                /* B2 : bulle d'ecart */
+                + '.inv-ecart-bulle { display: inline-block; min-width: 18px; padding: 1px 9px; border-radius: 10px; font-weight: 700;'
+                + ' text-align: center; line-height: 18px; }'
+                + '.inv-ecart-surplus { background: #A8D44D; color: #1e3a05; }'
+                + '.inv-ecart-manquant { background: #E36159; color: #fff; }'
                 /* 1g : designation sur une seule ligne, « ... » si elle depasse la colonne elargie */
                 + '#gridpanelInventaireID .inv-cell-designation .x-grid-cell-inner { white-space: nowrap; overflow: hidden;'
                 + ' text-overflow: ellipsis; }'

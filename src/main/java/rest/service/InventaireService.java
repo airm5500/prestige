@@ -57,6 +57,9 @@ public interface InventaireService {
 
     void refreshStockLigneInventaire(String inventaireId);
 
+    /** Motif du refus de modifier cet inventaire (cloture ou supprime) ; null s'il est en cours. */
+    String refusModificationInventaire(String inventaireId);
+
     int create(Set<String> produitIds, String description);
 
     JSONObject createInventaireFromEcarts(String sourceInventaireId, TUser tUser);
