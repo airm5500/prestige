@@ -110,7 +110,7 @@ const nbLignes = (p) => p.evaluate((g) => { const x = Ext.ComponentQuery.query(g
     ok('Precondition : debut de nom pour la mesure de frappe', !!cipNom && nom.length >= 5, nom);
     A.parametre('VENTE_EFFET_CHARGEMENT', EFFET);
     /* stock large : chaque article sert environ VENTES * 2.5 * 2 / NB_PRODUITS fois */
-    const stockPose = Math.max(200, Math.ceil(VENTES * 6 / NB_PRODUITS));
+    const stockPose = Math.max(500, Math.ceil(VENTES * 12 / NB_PRODUITS)); // repartition inegale des articles : marge large
     const produits = Array.from({ length: NB_PRODUITS }, (_, i) => A.produit(130 + i, stockPose, " AND f.int_PRICE BETWEEN 1000 AND 6000 AND f.int_CIP REGEXP '^[0-9]{7}$'"
       + ' AND NOT EXISTS (SELECT 1 FROM t_promotion_product pp WHERE pp.lg_FAMILLE_ID = f.lg_FAMILLE_ID)'
       + ' AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1'
@@ -171,7 +171,11 @@ const nbLignes = (p) => p.evaluate((g) => { const x = Ext.ComponentQuery.query(g
         if (await champProduit(p)) { await p.keyboard.press('Control+A'); }
         await p.keyboard.type(pr.cip, { delay: RYTHME });
         await p.waitForFunction((c) => { const x = Ext.ComponentQuery.query(c)[0]; return x && x.isExpanded && x.getStore().getCount() === 1
-          && !x.getStore().isLoading(); }, L.CHAMP_PRODUIT, { timeout: 20000, polling: 30 });
+          && !x.getStore().isLoading(); }, L.CHAMP_PRODUIT, { timeout: 20000, polling: 30 }).catch(async (e) => {
+          throw new Error('vente ' + v + ', ligne ' + (i + 1) + ', liste du produit ' + pr.cip + ' : ' + JSON.stringify(await p.evaluate((c) => { const x = Ext.ComponentQuery.query(c)[0];
+            return { brut: x.getRawValue(), ouverte: x.isExpanded, n: x.getStore().getCount(), actif: document.activeElement && document.activeElement.id }; }, L.CHAMP_PRODUIT))
+            + ' ; stock ' + q("SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_FAMILLE_ID = '" + pr.x.id + "' AND lg_EMPLACEMENT_ID = '1'") + ' ; ' + e.message.split('\n')[0]);
+        });
         await p.waitForTimeout(120);
         await p.keyboard.press('Enter');
         await p.waitForFunction(() => { const a = document.activeElement; const c = Ext.ComponentQuery.query('doventemanager #contenu [xtype=fieldcontainer] #qtyField')[0];
