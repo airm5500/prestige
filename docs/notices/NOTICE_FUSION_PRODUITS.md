@@ -90,7 +90,7 @@ Les documents en cours listés dans « Refus préalables ».
 ## Traces
 
 - `t_fusion_produit` : id, source, cible, date, utilisateur, état (`FAITE`, `ANNULEE`), prix et TVA avant / choisis,
-  codes source et cible, date et utilisateur d'annulation, détail JSON.
+  codes source et cible, date et utilisateur d'annulation.
 - `t_fusion_produit_ligne` : une ligne par élément déplacé (`STOCK` par emplacement, `RESERVE`, `LOT`, `CODE_GROSSISTE`,
   `CODE_SECONDAIRE`, `EAN`), avec quantité ou ancienne valeur, pour l'annulation et l'affichage.
 - Mention sur la source : `str_DESCRIPTION` = « Fusionnée dans <code cible> le <date> par <utilisateur> » (60
@@ -112,3 +112,14 @@ rend lots, réserve, codes, prix, TVA et statut, et passe la fusion à `ANNULEE`
 `stock initial + entrées − sorties = stock actuel` reste juste sur chaque fiche : la sortie de la source et l'entrée de la
 cible sont des mouvements ordinaires de `hmvtproduit`, quantité positive, `qteDebut` et `qteFinale` renseignés. Les
 écrans de suivi lisent les types 15 à 18 dans deux colonnes « Fusion + » (16, 18) et « Fusion − » (15, 17).
+
+## Suivi jour par jour : lecture par emplacement
+
+Le stock initial et le stock final du jour du suivi des mouvements sont lus sur l'emplacement affiché (ils l'étaient
+tous emplacements confondus : défaut préexistant, révélé par un dépôt, prouvé par `test-fusion-produits-1312`).
+
+## Cas réel de ferke
+
+`test-fusion-cas-ferke-1312` lit ferke (SELECT seulement) et reproduit sur la base d'essai les deux fiches du code
+9994499 : fiche du 16/11 gardée, fiche du 29/05 absorbée. Résultat : 5 en stock sur la fiche gardée, prix 1020 / 689,
+fiche absorbée désactivée avec son code nettoyé, 4 lots rattachés, annulation complète.
