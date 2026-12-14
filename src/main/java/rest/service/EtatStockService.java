@@ -15,4 +15,7 @@ public interface EtatStockService {
 
     /** Cree de nouvelles suggestions manuelles (une par fournisseur) pour les produits donnes. */
     JSONObject creerSuggestion(TUser user, List<String> familleIds);
+
+    /** Plan du 14/12, point 3 : quantite pre-alimentee selon le stock compare (rayon ou reserve). */
+    JSONObject creerSuggestion(TUser user, List<String> familleIds, String cibleStock);
 }
