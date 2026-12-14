@@ -1329,6 +1329,17 @@ public class SalesServiceImpl implements SalesService {
         }
     }
 
+    /* plan du 14/12, point 8 : comptes client tiers payant et tiers payants d'une demande */
+    private static java.util.List<String> comptesTp(java.util.List<TiersPayantParams> tps) {
+        return tps == null ? java.util.Collections.emptyList() : tps.stream().filter(java.util.Objects::nonNull)
+                .map(TiersPayantParams::getCompteTp).collect(java.util.stream.Collectors.toList());
+    }
+
+    private static java.util.List<String> idsTp(java.util.List<TiersPayantParams> tps) {
+        return tps == null ? java.util.Collections.emptyList() : tps.stream().filter(java.util.Objects::nonNull)
+                .map(TiersPayantParams::getLgTIERSPAYANTID).collect(java.util.stream.Collectors.toList());
+    }
+
     @Override
     public JSONObject createPreVenteVo(SalesParams salesParams) {
         salesParams.setUserId(this.sessionHelperService.getCurrentUser());
@@ -1338,6 +1349,12 @@ public class SalesServiceImpl implements SalesService {
             if (salesParams.getTierspayants().isEmpty() && !salesParams.isDepot()) {
                 json.put("success", false).put("msg", "Veuillez ajouter au moins un tiers-payant à la vente");
                 return json;
+            }
+            /* plan du 14/12, point 8 : client ou tiers payant interdit de service */
+            String interdit = InterdictionServir.verifier(emg, null, salesParams.getClientId(),
+                    comptesTp(salesParams.getTierspayants()), idsTp(salesParams.getTierspayants()));
+            if (interdit != null) {
+                return json.put("success", false).put("msg", interdit).put("codeError", InterdictionServir.CODE);
             }
             if (refuserQuantiteNonPositive(json, salesParams.getQte())) {
                 return json;
@@ -3551,6 +3568,13 @@ public class SalesServiceImpl implements SalesService {
                 return reponseSelonDemandeur(json, "/api/v1/vente/cloturer/assurance", venteId, etatVente,
                         clotureVenteParams.getUserId(), envoi);
             }
+            /* plan du 14/12, point 8 : client ou tiers payant interdit de service (rien n'est encore ecrit) */
+            String interditAssurance = InterdictionServir.verifier(emg, venteId, clotureVenteParams.getClientId(),
+                    comptesTp(clotureVenteParams.getTierspayants()), idsTp(clotureVenteParams.getTierspayants()));
+            if (interditAssurance != null) {
+                return json.put("success", false).put("msg", interditAssurance).put("codeError",
+                        InterdictionServir.CODE);
+            }
             util.TraceCloture.noter(venteId, envoi);
             tp = emg.find(TPreenregistrement.class, venteId);
             // audit 05 PR-01 : une vente assurance n'a pas de prix promotionnel ; s'il en reste, les lignes reviennent
@@ -4120,6 +4144,13 @@ public class SalesServiceImpl implements SalesService {
             if (Constant.STATUT_IS_CLOSED.equals(String.valueOf(etatVente[0]))) {
                 return reponseSelonDemandeur(json, "/api/v1/vente/cloturer/vno", venteId, etatVente,
                         clotureVenteParams.getUserId(), envoi);
+            }
+            /* plan du 14/12, point 8 : client interdit de service (rien n'est encore ecrit) */
+            String interditComptant = InterdictionServir.verifier(emg, venteId, clotureVenteParams.getClientId(), null,
+                    null);
+            if (interditComptant != null) {
+                return json.put("success", false).put("msg", interditComptant).put("codeError",
+                        InterdictionServir.CODE);
             }
             util.TraceCloture.noter(venteId, envoi);
             tp = emg.find(TPreenregistrement.class, venteId);
@@ -5656,6 +5687,12 @@ public class SalesServiceImpl implements SalesService {
                         messageVenteNonModifiable(tp.getStrREF(), tp.getDtUPDATED(), tp.getStrSTATUT()));
             }
             TClient client = findClient(params.getClientId(), emg);
+            /* plan du 14/12, point 8 : un client interdit de service n'est pas associe a la vente */
+            String interditClient = client == null ? null
+                    : InterdictionServir.verifier(emg, null, client.getLgCLIENTID(), null, null);
+            if (interditClient != null) {
+                return json.put("success", false).put("msg", interditClient).put("codeError", InterdictionServir.CODE);
+            }
             if (client == null && StringUtils.isNotBlank(params.getClientId())) {
                 return json.put("success", true).put("msg", "Client inconnu : le client de la vente est inchangé.");
             }
