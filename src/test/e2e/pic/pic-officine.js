@@ -404,7 +404,18 @@ if (process.env.NETTOYER_SEUL === '1') {
         return c ? c.split('|').map(Number) : [0, 0]; };
       const stocks = () => new Map(q("SELECT lg_FAMILLE_ID, int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '1' AND lg_FAMILLE_ID IN ("
         + etat.produits.map((x) => "'" + x.id + "'").join(',') + ')').split(/\r?\n/).filter(Boolean).map((l) => l.split('\t')).map(([a, b]) => [a, Number(b)]));
-      const compteurAvant = compteur(), stocksAvant = stocks();
+      /* COMPTEUR_NEUF=1 : premiere vente du jour (constat du 14/12 00:12, 29 creations refusees sur 30 : erreur 1467 a la
+         creation simultanee de la ligne du compteur du jour) ; la ligne du jour est retiree, Prestige la recree depuis le
+         plus grand numero deja donne ce jour (compteurDuJour) */
+      let compteurAvant = compteur();
+      if (process.env.COMPTEUR_NEUF === '1') {
+        exec("DELETE FROM reference WHERE id = '" + jour + "' AND emplacement_id = '" + empl + "' AND devis = 0");
+        const max = q("SELECT COALESCE(MAX(CAST(SUBSTRING(p.str_REF, 8) AS SIGNED)), 0) FROM t_preenregistrement p JOIN t_user u ON u.lg_USER_ID = p.lg_USER_ID"
+          + " WHERE p.dt_UPDATED >= CURDATE() AND p.str_REF LIKE CONCAT(DATE_FORMAT(CURDATE(), '%y%m%d'), '\\_%') AND p.str_STATUT = 'is_Closed' AND u.lg_EMPLACEMENT_ID = '" + empl + "'");
+        console.log('   compteur du jour retire (etait ' + compteurAvant.join('/') + ') : recree a ' + max + '/0 par la premiere creation');
+        compteurAvant = [Number(max), 0];
+      }
+      const stocksAvant = stocks();
       const poster = (se, url, corps, ent) => fetch(C.URL_BASE + '/api/' + url, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', Cookie: se.cookie,
         'X-Prestige-Utilisateur': idUser(se.i) }, ent || {}), body: JSON.stringify(corps) }).then(async (r) => { let o = {}; const t = await r.text(); try { o = JSON.parse(t); } catch (e) { o = { brut: t.slice(0, 120) }; } o.http = r.status; return o; })
         .catch((e) => ({ http: 0, msg: String(e) }));
