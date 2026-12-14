@@ -14,7 +14,12 @@
  *      il juge toute l'activite creee depuis le debut de la campagne (VALIDATEUR_DEBUT) ;
  *   5. cahier de recette et tableau de bord (rapports.js) dans SORTIE (defaut docs/validateur/<date>).
  *
- * Variables : BASE, DB_TEST, E2E_BASE_LIBRE, E2E_LOGIN, NODE_PATH, PLAYWRIGHT_BROWSERS_PATH, PAYARA_DOMAINE,
+ * Deux niveaux (retours du 14/12) :
+ *   MODE=complet (defaut, la nuit, environ 3 h 30) : tout le catalogue ;
+ *   MODE=rapide (livraison urgente, environ 45 min) : tests unitaires Java, tests d'ecran critiques et balayage
+ *     d'ergonomie (liste RAPIDE de catalogue.js, chaque choix justifie) ; sortie par defaut docs/validateur/<date>-rapide,
+ *     et le mode est ecrit dans resultats.json et en tete du tableau de bord.
+ * Variables : MODE, BASE, DB_TEST, E2E_BASE_LIBRE, E2E_LOGIN, NODE_PATH, PLAYWRIGHT_BROWSERS_PATH, PAYARA_DOMAINE,
  *   JAVA_HOME_BUILD (JDK 11 du build), SEULEMENT=module1,module2 (modules a jouer), SAUTER_JAVA=1, SAUTER_E2E=1,
  *   REPRISE=1 (ne rejoue pas un test deja passe dans resultats.json de SORTIE), JOURNAUX (dossier des sorties
  *   completes des tests, hors depot : elles peuvent montrer des donnees de la base).
@@ -23,14 +28,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
-const { MODULES } = require('./catalogue');
+const { MODULES, estRapide } = require('./catalogue');
 const { etatE2e, etatJava } = require('./jugement');
 
 const RACINE = path.resolve(__dirname, '../../../..');
 const E2E = path.join(RACINE, 'src/test/e2e');
 const AUJ = new Date().toISOString().slice(0, 10);
-const SORTIE = process.env.SORTIE || path.join(RACINE, 'docs/validateur', AUJ);
-const JOURNAUX = process.env.JOURNAUX || path.join('D:/projet/p3/validateur-journaux', AUJ);
+const MODE = (process.env.MODE || 'complet').toLowerCase();
+if (!['complet', 'rapide'].includes(MODE)) { console.error('MODE inconnu : ' + MODE + ' (complet ou rapide)'); process.exit(2); }
+const SORTIE = process.env.SORTIE || path.join(RACINE, 'docs/validateur', AUJ + (MODE === 'rapide' ? '-rapide' : ''));
+const JOURNAUX = process.env.JOURNAUX || path.join('D:/projet/p3/validateur-journaux', AUJ + (MODE === 'rapide' ? '-rapide' : ''));
 const VERROU = process.env.VERROU || 'D:/projet/p3/verrou-tests-ecran';
 const SEULEMENT = (process.env.SEULEMENT || '').split(',').filter(Boolean);
 fs.mkdirSync(SORTIE, { recursive: true });
@@ -166,6 +173,9 @@ function lancerTest(t) {
 }
 function jouer(t, k) {
   const env = Object.assign({}, process.env, t.env, { VALIDATEUR_DEBUT: R.debut, E2E_CAPTURES: process.env.E2E_CAPTURES || '0' });
+  /* balayage d'ergonomie : rapport dans le dossier de la campagne, captures avec les journaux (hors depot) */
+  env.SORTIE_ERGO = env.SORTIE_ERGO || path.join(SORTIE, 'ergonomie');
+  env.CAPTURES_ERGO = env.CAPTURES_ERGO || path.join(JOURNAUX, 'ergonomie');
   delete env.SORTIE;
   const t0 = Date.now();
   log('lance ' + k);
@@ -194,15 +204,21 @@ function jouer(t, k) {
       return;
     }
     if (!R.debut) { R.debut = q('SELECT NOW() - INTERVAL 1 SECOND'); }
+    if (R.mode && R.mode !== MODE) { log('ARRET : reprise d\'une campagne ' + R.mode + ' en mode ' + MODE); process.exitCode = 2; return; }
+    R.mode = MODE;
+    R.debutMs = R.debutMs || Date.now();
+    log('mode de campagne : ' + MODE);
     R.version = R.environnement.commit;
     sauver();
     if (process.env.SAUTER_JAVA !== '1') { lancerJava(); }
     if (process.env.SAUTER_E2E !== '1') {
       const choisis = MODULES.filter((m) => !SEULEMENT.length || SEULEMENT.includes(m.id));
       const ordre = choisis.filter((m) => m.id !== 'sens-mouvements').concat(choisis.filter((m) => m.id === 'sens-mouvements'));
-      for (const m of ordre) { for (const t of m.e2e) { lancerTest(t); } }
+      for (const m of ordre) { for (const t of m.e2e) { if (MODE === 'complet' || estRapide(t)) { lancerTest(t); } } }
     }
     R.fin = new Date().toISOString();
+    R.dureeSecondes = Math.round((Date.now() - R.debutMs) / 1000);
+    log('campagne ' + MODE + ' terminee en ' + Math.floor(R.dureeSecondes / 60) + ' min');
     sauver();
   } finally {
     rendreVerrou();

@@ -186,6 +186,10 @@ const MODULES = [
     'Ecran qui ne s\'ouvre pas ou se dessine vide, erreur JavaScript, erreur serveur 500.',
     [t('recette/recette-ecrans.js', 'ecran', ['ergonomie', 'non-regression', 'delai'], false),
       t('smoke-ecrans.js', 'ecran', ['non-regression'], false)]),
+  M('ergonomie', 'Transverse', 'Balayage d\'ergonomie de tous les menus (Firefox, 1280x600 et 1366x768)',
+    'Bouton cache par une barre de defilement, icone rognee, defilement horizontal, ecran qui ne remplit pas sa zone au premier affichage, '
+      + 'erreur JavaScript : defauts du 14/12 que la campagne ne voyait pas (Chromium sans fenetre ne dessine pas les barres de defilement).',
+    [t('validateur/test-balayage-ergonomie.js', 'ecran', ['ergonomie', 'non-regression'], false)]),
   M('delais', 'Transverse', 'Delais d\'affichage (connexion, deconnexion, menus, recherches courte et longue)',
     'Attente trop longue au comptoir : connexion, ouverture d\'un menu, recherche sur une longue periode.',
     [t('validateur/test-delais-affichage.js', 'ecran', ['delai'], false),
@@ -195,4 +199,53 @@ const MODULES = [
       Object.assign(t('gels-vente/test-frappe-affichage-1212.js', 'ecran', ['delai', 'non-regression'], false), { mesure: true })]),
 ];
 
-module.exports = { MODULES };
+/* CAMPAGNE RAPIDE (retours du 14/12) : environ 45 min, pour une livraison urgente ; la campagne complete (environ
+ * 3 h 30) reste le mode par defaut, jouee la nuit. Elle joue :
+ *   - tous les tests unitaires Java du catalogue (un seul appel Maven, 2 a 4 min d'apres les campagnes du 06 au 13/12) ;
+ *   - les tests d'ecran ci-dessous, choisis sur l'historique (docs/validateur/<date>/resultats.json et constats.json des
+ *     campagnes du 06 au 14/12, journaux D:/projet/p3/validateur-fusion-1112-*.log) : ceux qui ont deja attrape un vrai
+ *     defaut, puis ceux qui couvrent seuls un risque d'argent, de stock ou de caisse. Duree = mediane des campagnes ;
+ *   - le balayage d'ergonomie.
+ * Ne sont PAS joues en mode rapide : parcours des ecrans par la recette (26 min, couverte par le balayage), activite
+ * multi-postes (8 min), delais d'affichage, fiche article lot 9 (9 min), GS1, kits, commandes, saisie de fiche.
+ * Le tableau de bord affiche le mode en tete : une campagne rapide n'est jamais une campagne complete. */
+const RAPIDE = [
+  /* ventes au comptant, montants et annulation */
+  { fichier: 'ligne-comptant/test-bilan-ligne-comptant.js', s: 135, raison: 'a attrape l\'annulation qui ne rendait pas le stock (P2 +3, P3 +1) et des jeux d\'essai non retires (campagnes du 11 au 13/12)' },
+  { fichier: 'audits/repro-vente-comptant.js', s: 40, raison: 'seul test de non-regression du montant encaisse d\'une vente au comptant par l\'API de l\'ecran' },
+  { fichier: 'retours/test-annulation-vente-double.js', s: 9, raison: 'annulation : une vente annulee deux fois ne doit recrediter le stock qu\'une fois' },
+  { fichier: 'vente/test-numerotation-ventes.js', s: 54, raison: 'numerotation des ventes ; en echec sur la fusion du 11/12' },
+  /* assurance : parts des organismes */
+  { fichier: 'audits/repro-vente-assurance.js', s: 59, raison: 'a attrape CA-03 (vente ordinaire apres une vente depot enregistree comme exclue, fusion du 11/12) ; parts organisme / client' },
+  { fichier: 'vente/test-deuxieme-assurance.js', s: 6, raison: 'part du second organisme apres modification' },
+  { fichier: 'ligne-comptant/test-rapprochement-ligne-comptant.js', s: 50, raison: 'ticket assurance rapproche de la base (parts, total)' },
+  /* carnet */
+  { fichier: 'audits/repro-carnet.js', s: 13, raison: 'solde du carnet et retour carnet' },
+  { fichier: 'carnet-depot/test-facturation-carnet-depot.js', s: 18, raison: 'facturation du carnet egale aux ventes' },
+  /* caisse et ticket Z */
+  { fichier: 'caisse/test-ticketz.js', s: 14, raison: 'ticket Z rapproche de la base ; en echec deux fois (delai sur 24 jours)' },
+  { fichier: 'plan0512/test-ticketz-balance-especes-0512.js', s: 44, raison: 'especes du ticket Z egales a la balance ; 3 echecs sur 16 campagnes' },
+  { fichier: 'caisse/test-correction-billetage-0312.js', s: 57, raison: 'a attrape la 4e correction de billetage acceptee (fusion du 11/12)' },
+  { fichier: 'audits/test-ecran-gestion-caisse.js', s: 38, raison: 'ecart de caisse a la cloture ; 2 echecs sur 16 campagnes' },
+  { fichier: 'caisse/test-liste-caisse-export-1911.js', s: 100, raison: 'a attrape la grille vide sous un total juste apres une recherche plus courte (corrige le 06/12) ; 4 echecs sur 16' },
+  /* stock et mouvements */
+  { fichier: 'validateur/test-rudes-stock.js', s: 84, raison: 'a attrape 6 defauts corriges le 06/12 (ajustement rendant le stock negatif, quantite 0 sans message, refus de cloture jamais lu, controle sur stock memorise, « +2 » refuse)' },
+  { fichier: 'validateur/test-deconditionnement-fiche.js', s: 54, raison: 'a attrape le mouvement 05 en boites au lieu de details et le deconditionnement de 0 boite accepte (06/12) ; en echec sur la fusion du 11/12' },
+  { fichier: 'retours/test-ajustement-integrite.js', s: 6, raison: 'ajustement applique une seule fois' },
+  { fichier: 'ui-suivi-mvt-article.js', s: 7, raison: 'suivi des mouvements d\'un article rapproche de la base' },
+  { fichier: 'audits/test-ecran-saisie-perimes.js', s: 15, raison: 'a attrape PE-01 et PE-03 (lots qui ne perdent pas les boites retirees, stock insuffisant non signale)' },
+  /* reception de BL et annulations */
+  { fichier: 'audits/test-ecran-stock-entree-bl.js', s: 30, raison: 'entree en stock d\'un BL ; jeu d\'essai non remis attrape le 11/12' },
+  { fichier: 'commande/test-creation-bl-0312.js', s: 24, raison: 'montants du BL cree rapproches de la base' },
+  { fichier: 'achats/test-annulation-bl-ressaisie.js', s: 49, raison: 'annulation de BL : stock et lots rendus, ressaisie juste' },
+  { fichier: 'retours/test-creer-bl-double-clic.js', s: 20, raison: 'double clic qui creerait deux BL' },
+  /* droits a la caisse */
+  { fichier: 'securite/test-cloture-vente-profil-prevente.js', s: 30, raison: 'vente close par un profil non autorise ; 3 echecs sur 15 campagnes' },
+  /* sens des mouvements de toute l'activite de la campagne, en dernier */
+  { fichier: 'validateur/invariants-base.js', env: { PORTEE: 'campagne' }, s: 1, raison: 'invariants de la base sur l\'activite creee par la campagne ; 2 echecs sur 14' },
+  /* ergonomie */
+  { fichier: 'validateur/test-balayage-ergonomie.js', s: 900, raison: 'balayage d\'ergonomie de tous les menus sous Firefox (defauts du 14/12)' },
+];
+const estRapide = (t) => RAPIDE.some((x) => x.fichier === t.fichier && JSON.stringify(x.env || {}) === JSON.stringify(t.env || {}));
+
+module.exports = { MODULES, RAPIDE, estRapide };
