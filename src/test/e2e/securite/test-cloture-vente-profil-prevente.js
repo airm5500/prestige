@@ -49,6 +49,9 @@ async function saisirMontant(p) {
   await p.keyboard.press('Control+A');
   await p.keyboard.type(String(net), { delay: 20 });
   await p.waitForFunction((v) => String(Ext.ComponentQuery.query('doventemanager #contenu #montantRecu')[0].getValue()) === String(v), net, { timeout: 5000 });
+  /* depuis les gels du 11/12, les frappes rapprochees du montant sont regroupees : le bouton « Terminer » s'active au
+     calcul de fin de rafale (60 ms apres la derniere touche) ; un clic plus tot, impossible a la main, serait perdu */
+  await p.waitForFunction(() => !testextjs.app.getController('VenteCtr').getVnobtnCloture().isDisabled(), null, { timeout: 5000 });
 }
 
 function nettoyer() {

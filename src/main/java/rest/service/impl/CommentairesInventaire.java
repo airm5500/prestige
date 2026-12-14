@@ -1,0 +1,140 @@
+package rest.service.impl;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import rest.report.pdf.TableauPdf;
+
+/**
+ * Retour du 13/12 : commentaire facultatif par ligne d'inventaire (correction a faire). Texte ramene a une ligne
+ * (retours a la ligne et caracteres de controle remplaces par une espace, espaces repetees reduites), 255 caracteres au
+ * plus, vide = aucun commentaire. Edition des lignes commentees : un tableau par emplacement (ordre de l'ecran), CIP,
+ * designation, stock machine (avec le droit et la case « Afficher stock »), quantite comptee (« non compté » sinon),
+ * ecart (compte - machine, vide si non compte), commentaire ; puis le nombre de lignes commentees.
+ *
+ * <p>
+ * Classe sans base ; regles verifiees par CommentairesInventaireCoherenceTest.
+ */
+public final class CommentairesInventaire {
+
+    /** Longueur de la colonne t_inventaire_famille.str_COMMENTAIRE. */
+    public static final int LONGUEUR_MAX = 255;
+
+    private CommentairesInventaire() {
+    }
+
+    /** Commentaire tel qu'il est enregistre ; null s'il ne reste rien. */
+    public static String normaliser(String texte) {
+        if (texte == null) {
+            return null;
+        }
+        String t = texte.replaceAll("[\\p{Cntrl}\\u2028\\u2029]", " ").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (t.codePointCount(0, t.length()) > LONGUEUR_MAX) {
+            t = t.substring(0, t.offsetByCodePoints(0, LONGUEUR_MAX)).trim();
+        }
+        return t;
+    }
+
+    /** Une ligne commentee, telle que lue en base. */
+    public static final class Ligne {
+        public final String groupe, cip, designation, commentaire;
+        public final int machine, compte;
+        public final boolean comptee;
+
+        public Ligne(String groupe, String cip, String designation, int machine, int compte, boolean comptee,
+                String commentaire) {
+            this.groupe = groupe == null || groupe.trim().isEmpty() ? "Sans emplacement" : groupe.trim();
+            this.cip = cip == null ? "" : cip;
+            this.designation = designation == null ? "" : designation;
+            this.machine = machine;
+            this.compte = compte;
+            this.comptee = comptee;
+            this.commentaire = commentaire == null ? "" : commentaire;
+        }
+
+        public int ecart() {
+            return compte - machine;
+        }
+    }
+
+    public static String[] entetes(boolean stock) {
+        List<String> e = new ArrayList<>(List.of("CIP", "Désignation"));
+        if (stock) {
+            e.add("Stock machine");
+        }
+        e.add("Quantité comptée");
+        e.add("Écart");
+        e.add("Commentaire");
+        return e.toArray(new String[0]);
+    }
+
+    static String[] valeurs(Ligne l, boolean stock) {
+        List<String> v = new ArrayList<>(List.of(l.cip, l.designation));
+        if (stock) {
+            v.add(String.valueOf(l.machine));
+        }
+        v.add(l.comptee ? String.valueOf(l.compte) : "non compté");
+        v.add(l.comptee ? String.valueOf(l.ecart()) : "");
+        v.add(l.commentaire);
+        return v.toArray(new String[0]);
+    }
+
+    private static float[] largeurs(boolean stock) {
+        return stock ? new float[] { 8f, 26f, 7f, 8f, 6f, 45f } : new float[] { 8f, 28f, 8f, 6f, 50f };
+    }
+
+    private static boolean[] droite(boolean stock) {
+        int n = entetes(stock).length;
+        boolean[] d = new boolean[n];
+        for (int i = 2; i < n - 1; i++) {
+            d[i] = true;
+        }
+        return d;
+    }
+
+    /**
+     * Sections : un tableau par suite de lignes du meme groupe, dans l'ordre exact des lignes recues (celui de l'ecran
+     * ; contre-verification du 13/12 : regrouper par libelle deplacait les lignes d'un groupe revenu plus loin), puis
+     * le nombre de lignes.
+     */
+    public static List<TableauPdf.Section> sections(List<Ligne> lignes, boolean stock) {
+        List<Map.Entry<String, List<Ligne>>> groupes = new ArrayList<>();
+        for (Ligne l : lignes) {
+            if (groupes.isEmpty() || !groupes.get(groupes.size() - 1).getKey().equals(l.groupe)) {
+                groupes.add(new java.util.AbstractMap.SimpleEntry<>(l.groupe, new ArrayList<>()));
+            }
+            groupes.get(groupes.size() - 1).getValue().add(l);
+        }
+        List<TableauPdf.Section> sections = new ArrayList<>();
+        for (Map.Entry<String, List<Ligne>> g : groupes) {
+            TableauPdf.Section s = new TableauPdf.Section();
+            s.titre = g.getKey() + " (" + g.getValue().size() + " ligne" + (g.getValue().size() > 1 ? "s" : "") + ")";
+            s.entetes = entetes(stock);
+            s.largeurs = largeurs(stock);
+            s.droite = droite(stock);
+            s.lignes = new ArrayList<>();
+            for (Ligne l : g.getValue()) {
+                s.lignes.add(valeurs(l, stock));
+            }
+            sections.add(s);
+        }
+        TableauPdf.Section total = new TableauPdf.Section();
+        total.titre = "Total";
+        total.entetes = new String[] { "Lignes commentées" };
+        total.largeurs = new float[] { 20f };
+        total.droite = new boolean[] { true };
+        total.lignes = new ArrayList<>();
+        total.lignes.add(new String[] { String.valueOf(lignes.size()) });
+        sections.add(total);
+        return sections;
+    }
+
+    public static String sousTitre(String inventaire, String emplacement, boolean stock) {
+        return (inventaire == null ? "" : inventaire) + " · "
+                + (emplacement == null || emplacement.trim().isEmpty() ? "Tous les emplacements" : emplacement.trim())
+                + (stock ? " · avec le stock machine" : "");
+    }
+}

@@ -16,6 +16,8 @@
  * Lancement seul : node src/test/e2e/mobile/test-demande71-2111.js
  */
 const { execFileSync } = require('child_process');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d !== undefined ? '  [' + String(d).slice(0, 400) + ']' : '')); }
@@ -39,7 +41,7 @@ const LECTURE_SEULE = process.env.E2E_LECTURE_SEULE === '1' || /^appaul/.test(EN
 const ventesDuTest = () => {
   const ids = ventes.map((v) => `'${v}'`).join(',') || "'-'";
   return q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement`
-    + ` WHERE lg_PREENREGISTREMENT_ID IN (${ids}) OR lg_PARENT_ID IN (${ids}) OR (dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${USER}')`);
+    + ` WHERE lg_PREENREGISTREMENT_ID IN (${ids}) OR lg_PARENT_ID IN (${ids}) OR (dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${USER}' AND ${VENTES_CREEES.filtreSql()})`);
 };
 function nettoyer() {
   const v = ventesDuTest();

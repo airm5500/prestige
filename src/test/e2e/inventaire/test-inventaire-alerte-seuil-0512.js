@@ -193,7 +193,7 @@ const ligneBase = (cip) => q(`SELECT i.int_NUMBER, i.int_NUMBER_INIT FROM t_inve
 
     /* ----- bilan ----- */
     const changees = cips.filter((c) => ligneBase(c)[0] !== ligneBase(c)[1]).length;
-    ok('Bilan : 6 lignes confirmées modifiées, 2 intactes, stock machine des lignes inchangé', changees === 6 && cips.every((c, i) => ligneBase(c)[1] === init[i]), JSON.stringify({ changees }));
+    ok('Bilan : 6 lignes confirmées modifiées, 2 intactes, stock machine des lignes inchangé', changees === 6 && cips.every((c, i) => ligneBase(c)[1] === init[i]), JSON.stringify({ changees, init, apres: cips.map((c) => ligneBase(c)[1]) }));
     ok('Bilan : stock des produits inchangé (la saisie ne touche que l\'inventaire)', stocks() === stocksAvant);
     console.log('MESURE  durée des enregistrements (ms) : ' + durees.join(', '));
     await V.cliquer(p, '#btn_back');

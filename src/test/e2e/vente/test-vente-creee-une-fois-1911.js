@@ -18,6 +18,8 @@
  * Tout ce que le test pose est retire : ventes, lignes, client, caisse d'essai, stocks remis.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const vues = require('../outils/vues');
 const { execFileSync } = require('child_process');
@@ -43,7 +45,7 @@ const ARTICLES = q("SELECT f.lg_FAMILLE_ID, f.int_CIP, s.int_NUMBER_AVAILABLE, s
   .split('\n').filter(Boolean).map((l) => { const [id, cip, dispo, total] = l.split('\t'); return { id, cip, dispo, total }; });
 
 const ventesDuTest = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement
-  WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}'`);
+  WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql()}`);
 const mouvements = () => {
   const v = ventesDuTest();
   return q(`SELECT (SELECT COUNT(*) FROM mvttransaction WHERE pkey IN (${v}) OR vente_id IN (${v}))

@@ -20,6 +20,8 @@
  * Lancement seul : node src/test/e2e/audits/test-ecran-recette-date-vente.js
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const privilegeEssai = require('../support/privilege-essai');
@@ -46,7 +48,7 @@ let produit = null, stockOrigine = null, caisseCreee = false;
 const ventesDuTest = () => {
   const ids = ventes.map((v) => `'${v}'`).join(',') || "'-'";
   return q(`SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement`
-    + ` WHERE lg_PREENREGISTREMENT_ID IN (${ids}) OR lg_PARENT_ID IN (${ids}) OR (dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${USER}')`);
+    + ` WHERE lg_PREENREGISTREMENT_ID IN (${ids}) OR lg_PARENT_ID IN (${ids}) OR (dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${USER}' AND ${VENTES_CREEES.filtreSql()})`);
 };
 function nettoyer() {
   const v = ventesDuTest();

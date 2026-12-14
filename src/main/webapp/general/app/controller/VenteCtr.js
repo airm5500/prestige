@@ -782,7 +782,8 @@ Ext.define('testextjs.controller.VenteCtr', {
                         keyup: this.onQueryFrappe
                     },
                     'doventemanager #contenu #montantRecu': {
-                        change: this.montantRecuChangeListener,
+                        change: this.montantRecuFrappe,
+                        blur: this.montantRecuSansAttente,
                         specialkey: this.onMontantRecuVnoKey,
                         keydown: this.onMontantRecuToucheFonction,
                         focus: this.montantRecuFocus
@@ -1134,7 +1135,11 @@ Ext.define('testextjs.controller.VenteCtr', {
 
         });
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     hideAssureContainer: function () {
+        return this.enUneMiseEnPage(this.hideAssureContainerCore, arguments);
+    },
+    hideAssureContainerCore: function () {
         const me = this;
         let assureContainer = me.getAssureContainer(),
                 ayantDroyCmp = me.getAyantDroyCmp(), montantTp = me.getMontantTp(), sansBon = me.getSansBon();
@@ -1177,7 +1182,75 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (me._remiseAZeroEnCours) {
             return; // mises en page suspendues : l'ecran n'est pas encore pose, resetAll ajuste la grille a la fin
         }
+        if (me._miseEnPageGroupee) {
+            me._ajusterGrilleApres = true; // idem : enUneMiseEnPage ajuste la grille une fois l'ecran pose
+            return;
+        }
         me.fitGridToPanel(grid);
+    },
+    /*
+     * Gels du 11/12 (sondes de moaye et de capitale) : en vente assurance, chaque geste (type de vente, choix du client,
+     * relecture d'une vente) montrait, cachait et remplissait les blocs un par un, et chaque changement relancait une
+     * mise en page de tout l'ecran (15 a 22 par geste, 0,3 a 0,7 s). Le geste est joue mises en page suspendues, puis
+     * l'ecran est mis en page une fois, comme resetAll ; la hauteur de la grille (comptant) est mesuree ensuite, sur
+     * l'ecran pose. Les appels imbriques ne font qu'une mise en page, a la sortie du plus externe.
+     */
+    enUneMiseEnPage: function (fn, args) {
+        const me = this;
+        me._miseEnPageGroupee = (me._miseEnPageGroupee || 0) + 1;
+        Ext.suspendLayouts();
+        try {
+            return fn.apply(me, args || []);
+        } finally {
+            me._miseEnPageGroupee--;
+            try {
+                Ext.resumeLayouts(true);
+            } finally {
+                me.jouerSuitesApresMiseEnPage();
+            }
+            if (!me._miseEnPageGroupee && me._ajusterGrilleApres) {
+                me._ajusterGrilleApres = false;
+                const grid = me._gridFillMode && me.getVnogrid && me.getVnogrid();
+                if (grid) {
+                    if (Ext.AbstractComponent.layoutSuspendCount) {
+                        // un appelant tient encore les mises en page : mesurer une fois l'ecran pose
+                        Ext.defer(me.fitGridToPanel, 1, me, [grid]);
+                    } else {
+                        me.fitGridToPanel(grid);
+                    }
+                }
+            }
+        }
+    },
+    /*
+     * Retour de Codex (12/12, 3e passe) : dans la reponse d'un ajout jouee en une seule mise en page, la file des scans
+     * en attente (finCreationVente, finAjout) ne repart qu'apres cette mise en page ; une boite « Produit non ajoute »
+     * est ainsi affichee avant l'envoi du scan suivant, comme avant le groupement. Hors groupement : tout de suite.
+     */
+    /*
+     * Suites reportees (apresMiseEnPage), dans leur ordre, a la sortie du plus externe. Retour de Codex (4e passe) : jouees
+     * meme si la reprise des mises en page leve une exception, et une suite qui echoue n'arrete pas les suivantes (son
+     * erreur est relancee a part, pour rester visible) ; sinon la file des scans restait bloquee.
+     */
+    jouerSuitesApresMiseEnPage: function () {
+        const me = this;
+        while (!me._miseEnPageGroupee && me._apresGroupe && me._apresGroupe.length) {
+            const suite = me._apresGroupe.shift();
+            try {
+                suite.fn.apply(me, suite.args || []);
+            } catch (e) {
+                Ext.defer(function () {
+                    throw e;
+                }, 1);
+            }
+        }
+    },
+    apresMiseEnPage: function (fn, args) {
+        const me = this;
+        if (!me._miseEnPageGroupee) {
+            return fn.apply(me, args || []);
+        }
+        (me._apresGroupe = me._apresGroupe || []).push({fn: fn, args: args});
     },
     /* Ajuste la hauteur de la grille pour que le bas de l'écran de vente
      * s'aligne juste au-dessus de la zone visible du panneau central : pas de
@@ -1246,7 +1319,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         me.fitGridToPanel(grid);
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     showAssureContainer: function (typevente) {
+        return this.enUneMiseEnPage(this.showAssureContainerCore, arguments);
+    },
+    showAssureContainerCore: function (typevente) {
         const me = this;
         let assureContainer = me.getAssureContainer(), ayantDroyCmp = me.getAyantDroyCmp(),
                 montantTp = me.getMontantTp();
@@ -1364,7 +1441,11 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     },
 
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     onTypeVenteSelect: function (field) {
+        return this.enUneMiseEnPage(this.onTypeVenteSelectCore, arguments);
+    },
+    onTypeVenteSelectCore: function (field) {
         const me = this;
         const value = field.getValue();
         if (me.getCurrent()) {
@@ -1980,6 +2061,25 @@ Ext.define('testextjs.controller.VenteCtr', {
     // combo (qui peut être null). On le cherche dans la sélection courante,
     // puis dans lastSelection / valueModels (ExtJS 4), puis dans les stores
     // disponibles. Évite l'erreur "ds is null" dans findRecord.
+    /* vrai si le champ produit est intact (non detruit, affiche, liste presente) et qu'aucun article n'y est choisi :
+       la reconstruction de l'ecran (recoverVenteView) reste reservee a un composant reellement detruit ou perdu */
+    produitVideIntact: function (produitCmp) {
+        if (!produitCmp || produitCmp.isDestroyed || produitCmp.destroyed || !produitCmp.rendered || !produitCmp.inputEl) {
+            return false;
+        }
+        const store = produitCmp.getStore ? produitCmp.getStore() : produitCmp.store;
+        if (!store || store.isDestroyed || store.destroyed) {
+            return false;
+        }
+        /* liste deroulante detruite seule : ExtJS la reutiliserait a l'ouverture suivante, la reconstruction reste due
+           (retour de Codex du 12/12) */
+        const liste = produitCmp.picker;
+        if (liste && (liste.isDestroyed || liste.destroyed)) {
+            return false;
+        }
+        const valeur = produitCmp.getValue ? produitCmp.getValue() : null;
+        return valeur === null || valeur === undefined || String(valeur).trim() === '';
+    },
     getSelectedProduitRecord: function (produitCmp) {
         if (!produitCmp) {
             return null;
@@ -2123,6 +2223,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (e.getKey() !== e.ENTER) {
             return;
         }
+        /* Entree sur l'article dont l'ajout est en cours (curseur rendu au produit des l'envoi) : rien a refaire */
+        if (me.entreeSurProduitEnvoye(combo)) {
+            e.stopEvent();
+            return;
+        }
 
         // retours du 11/10 : etiquette etendue (DataMatrix+, QR+) : refusee a la vente, quel que soit le parametre GS1
         if (me.estEtiquetteEtendue(combo.getRawValue())) {
@@ -2242,6 +2347,11 @@ Ext.define('testextjs.controller.VenteCtr', {
             if (!combo || combo.isDestroyed || me.netVientDEtreDemande()) {
                 return;
             }
+            /* touches perdues en debut de ligne : curseur deja au produit (rendu des l'envoi) ; focus(true) y
+               selectionnait les premiers chiffres du code suivant, que la touche d'apres remplacait */
+            if (combo.inputEl && document.activeElement === combo.inputEl.dom && combo.getRawValue && combo.getRawValue()) {
+                return;
+            }
             combo.focus(true);
         }, 100);
     },
@@ -2270,6 +2380,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     onMontantRecuVnoKey: function (field, e, options) {
         let me = this;
         if (e.getKey() === e.ENTER) {
+            me.montantRecuSansAttente(); // fin d'une rafale (douchette) : le dernier montant est calcule avant la cloture
             let montantVerse = parseInt(field.getValue());
             if (montantVerse >= 0) {
                 me.doCloture();
@@ -2363,6 +2474,13 @@ Ext.define('testextjs.controller.VenteCtr', {
                 // ✅ Récupère le produit déjà sélectionné SANS dépendre du store
                 // (évite "ds is null" dans findRecord).
                 let record = me.getSelectedProduitRecord(produitCmp);
+                if (!record && me.produitVideIntact(produitCmp)) {
+                    /* Gels du 11/12 (moaye, 53 fois par jour) : seconde Entree sur la quantite, le premier ajout a deja
+                     * vide le champ produit. Rien a ajouter : l'Entree est ignoree et le curseur revient dans
+                     * « Produit », sans reconstruire l'ecran (1,1 a 1,5 s de gel). */
+                    me.focusProduitApresAjout(produitCmp);
+                    return;
+                }
                 if (!record) {
                     // Aucun record récupérable (store ET sélection perdus) :
                     // dernier recours, on reconstruit la zone de vente en place
@@ -2689,6 +2807,48 @@ Ext.define('testextjs.controller.VenteCtr', {
             comboxProduit.selectText();
         }
     },
+    /*
+     * Touches perdues en debut de ligne (test de frappe, cas C ; deja le 30/11) : apres l'Entree de la quantite, le
+     * curseur restait dans la quantite, en lecture seule pendant l'ajout, et ne revenait au produit qu'a la reponse ;
+     * les premiers chiffres du code suivant, tapes entre-temps, etaient perdus (« 24001 » pour « 8424001 »). Hors
+     * « actuel » (boite modale), le curseur passe au produit des l'envoi, texte envoye selectionne : le code tape le
+     * remplace, et la reponse le garde (saisieEnCours). Une Entree sur ce texte inchange pendant l'ajout est ignoree
+     * (entreeSurProduitEnvoye) : la seconde Entree de moaye ne revient pas a la quantite. Le produit vide par la
+     * reponse : une Entree arrivee avant un minuteur de 150 ms pose a la reponse est encore la seconde Entree (avant, elle
+     * tombait dans la quantite jusqu'au retour du curseur, minuteur de 100 ms pose a la reponse, et etait ignoree ; un
+     * minuteur ne part qu'apres la tache de la reponse, si longue soit-elle) ; plus tard, elle demande le net, comme avant.
+     */
+    curseurAuProduitPendantAjout: function (field, combo, texteEnvoye) {
+        const me = this;
+        /* seulement depuis l'Entree de la quantite : un ajout de la douchette ou rejoue par la file ne retient rien */
+        me._texteAjoutEnvoye = null;
+        if (me.modeEffet() === 'actuel' || !combo || combo.isDestroyed || !combo.inputEl || !field || !field.inputEl) {
+            return;
+        }
+        if (document.activeElement !== field.inputEl.dom) {
+            return;
+        }
+        me._texteAjoutEnvoye = texteEnvoye;
+        combo.focus(true);
+    },
+    entreeSurProduitEnvoye: function (combo) {
+        const me = this;
+        if (me._texteAjoutEnvoye === undefined || me._texteAjoutEnvoye === null || !combo || !combo.getRawValue) {
+            return false;
+        }
+        const texte = String(combo.getRawValue() || ''), enCours = !!(me.ajoutEnCours || me.creationVenteEnCours);
+        if (enCours && (texte === '' || texte === me._texteAjoutEnvoye)) {
+            return true;
+        }
+        return texte === '' && me._fenetreSecondeEntree > 0;
+    },
+    ouvrirFenetreSecondeEntree: function () {
+        const me = this;
+        me._fenetreSecondeEntree = (me._fenetreSecondeEntree || 0) + 1;
+        Ext.defer(function () {
+            me._fenetreSecondeEntree--;
+        }, 150);
+    },
     attenteEcran: function (cibles, saisissables) {
         const me = this;
         if (me.modeEffet() === 'actuel') {
@@ -2748,8 +2908,17 @@ Ext.define('testextjs.controller.VenteCtr', {
             lignes: true, start: (page - 1) * taille, limit: taille, query: me.getQueryField().getValue() || ''
         }));
     },
+    /*
+     * Frappe lente du 12/12 (bisection : depuis e30748294 du 02/12, ajout sans boite modale) : la caissiere tape
+     * l'article suivant pendant que la reponse de l'ajout remplit la grille, et chaque touche attendait derriere 2 a 4
+     * mises en page de tout l'ecran (230 ms par ajout sur un poste ralenti 4 fois). La suite de l'ajout est jouee en une
+     * seule mise en page (voir enUneMiseEnPage).
+     */
+    apresAjout: function () {
+        return this.enUneMiseEnPage(this.apresAjoutCore, arguments);
+    },
     /* Suite d'un ajout reussi : lignes recues (mieux), sinon rechargement (sans voile hors « actuel »). */
-    apresAjout: function (result) {
+    apresAjoutCore: function (result) {
         const me = this;
         if (me.modeEffet() === 'mieux' && result.lignes && Ext.isArray(result.lignes.data)) {
             const store = me.getVnogrid().getStore();
@@ -3151,22 +3320,29 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
         const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
             url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
+            /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
+               en page ; options est cette configuration, qui porte succesAjout */
             success: function (response, options) {
+                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+            },
+            succesAjout: function (response, options) {
                 progress.hide();
+                me.ouvrirFenetreSecondeEntree();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
                     if (creation) {
-                        me.finCreationVente(false);
+                        me.apresMiseEnPage(me.finCreationVente, [false]);
                     }
                     if (ajoutSeul) {
-                        me.finAjout();
+                        me.apresMiseEnPage(me.finAjout);
                     }
                     return;
                 }
@@ -3212,10 +3388,10 @@ Ext.define('testextjs.controller.VenteCtr', {
 
                 }
                 if (creation) {
-                    me.finCreationVente(false);
+                    me.apresMiseEnPage(me.finCreationVente, [false]);
                 }
                 if (ajoutSeul) {
-                    me.finAjout();
+                    me.apresMiseEnPage(me.finAjout);
                 }
 
             },
@@ -3728,9 +3904,10 @@ Ext.define('testextjs.controller.VenteCtr', {
             me.getMontantRecu().setValue(me.getNetAmountToPay().montantNet);
         }
         me.getMontantRecu().setReadOnly(true);
-        // Paiement fractionné mobile + mobile : uniquement pour la vente comptant
+        // Paiement fractionné mobile + mobile : vente comptant, et vente assurance depuis le 12/12 (decision de
+        // l'utilisateur) ; pas en carnet (en general pris en charge a 100 %)
         const typeVenteCmp = me.getTypeVenteCombo && me.getTypeVenteCombo();
-        if (typeVenteCmp && typeVenteCmp.getValue() === '1') {
+        if (typeVenteCmp && (typeVenteCmp.getValue() === '1' || typeVenteCmp.getValue() === '2')) {
             me.getBtnExtraMode()?.show();
         }
     },
@@ -4075,6 +4252,65 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     // Wrapper: contrôle anti-scan + confirmation à 5 chiffres
 
+    /*
+     * Gels du 11/12 (capitale, caisse2) : une rafale de frappes dans « montant recu » (douchette, 34 ms par touche)
+     * relancait le calcul trois fois par touche (change, input, keyup), chacun suivi d'une mise en page : 43 touches
+     * attendaient plus d'une seconde, et l'alerte « monnaie anormalement elevee », ouverte au milieu de la rafale,
+     * recevait les touches suivantes. Les frappes rapprochees (moins de DELAI_RAFALE_MONTANT ms) sont regroupees : le
+     * calcul est fait a la premiere, puis une fois a la fin de la rafale, sur la valeur finale. Une meme saisie, avec le
+     * meme net et les memes confirmations, n'est pas recalculee (trois evenements par touche). Entree, la sortie du champ
+     * et la cloture calculent d'abord le montant en attente.
+     */
+    DELAI_RAFALE_MONTANT: 60,
+    montantRecuFrappe: function (field) {
+        const me = this;
+        if (!field || field.isDestroyed || field.destroyed) {
+            return;
+        }
+        const maintenant = Date.now(), precedente = me._montantRecuFrappeA || 0;
+        me._montantRecuFrappeA = maintenant;
+        if (me._montantRecuMinuteur) {
+            clearTimeout(me._montantRecuMinuteur);
+            me._montantRecuMinuteur = null;
+        }
+        /* champ vide : toujours traite tout de suite (il leve le blocage d'une alerte annulee ; retour de Codex du
+           12/12 : un effacement suivi d'un collage dans la foulee ne doit pas sauter cette etape) */
+        const vide = String(field.getRawValue() || '').replace(/\D/g, '') === '';
+        if (!vide && maintenant - precedente < me.DELAI_RAFALE_MONTANT) {
+            me._montantRecuEnAttente = field;
+            me._montantRecuMinuteur = setTimeout(function () {
+                me.montantRecuSansAttente();
+            }, me.DELAI_RAFALE_MONTANT);
+            return;
+        }
+        me._montantRecuEnAttente = null;
+        me.montantRecuTraiter(field);
+    },
+    montantRecuSansAttente: function () {
+        const me = this, field = me._montantRecuEnAttente;
+        if (me._montantRecuMinuteur) {
+            clearTimeout(me._montantRecuMinuteur);
+            me._montantRecuMinuteur = null;
+        }
+        me._montantRecuEnAttente = null;
+        if (field && !field.isDestroyed && !field.destroyed) {
+            me.montantRecuTraiter(field);
+        }
+    },
+    montantRecuTraiter: function (field) {
+        const me = this;
+        const data = me.getNetAmountToPay ? me.getNetAmountToPay() : null;
+        const extra = me.getMontantExtra ? me.getMontantExtra() : null;
+        const typeRegle = me.getVnotypeReglement && me.getVnotypeReglement() ? me.getVnotypeReglement().getValue() : null;
+        const cle = [me.current ? me.current.lgPREENREGISTREMENTID : '', String(field.getRawValue()), data ? data.montantNet : 'aucun', typeRegle, me.getExtraModeReglementId ? me.getExtraModeReglementId() : '',
+            extra ? extra.getValue() : '', me.extraModeManualAmount === true, me._changeConfirmedForValue, field._confirmedMaxDigitsValue, field._blockedSecurityValue].join('|');
+        if (cle === me._montantRecuCle && field === me._montantRecuChamp) {
+            return; // meme saisie, meme net, memes confirmations : rien a refaire
+        }
+        me._montantRecuCle = cle;
+        me._montantRecuChamp = field;
+        me.montantRecuChangeListener(field, field.getValue());
+    },
     montantRecuChangeListener: function (field, value, options) {
         const me = this;
 
@@ -4213,6 +4449,18 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
 
     },
+    /* gels du 11/12 : valeur et etat du bouton changes seulement s'ils different (chaque changement relance une mise en page) */
+    poserSiChange: function (champ, valeur) {
+        if (champ && String(champ.getValue()) !== String(valeur)) {
+            champ.setValue(valeur);
+        }
+    },
+    activerCloture: function (actif) {
+        const b = this.getVnobtnCloture();
+        if (b && b.isDisabled() === actif) {
+            b.setDisabled(!actif);
+        }
+    },
     montantRecuHandler: function (me, typeRegle, montantRecu, data) {
 
         let vnomontantRemise = me.getMonnaie();
@@ -4226,17 +4474,12 @@ Ext.define('testextjs.controller.VenteCtr', {
                 return;
             }
             let netTopay = data.montantNet;
-            me.getVnobtnCloture().enable();
+            me.activerCloture(true);
             monnais = (montantRecu > netTopay) ? montantRecu - netTopay : 0;
-            vnomontantRemise.setValue(monnais);
+            me.poserSiChange(vnomontantRemise, monnais);
         } else if (montantRecu === 0) {
-            vnomontantRemise.setValue(0);
-            if (typeRegle === '4') {
-                me.getVnobtnCloture().enable();
-            } else {
-                me.getVnobtnCloture().disable();
-            }
-
+            me.poserSiChange(vnomontantRemise, 0);
+            me.activerCloture(typeRegle === '4');
         }
         me.majVoletTicketMonnaie(typeRegle, monnais);
     }
@@ -6016,7 +6259,11 @@ Ext.define('testextjs.controller.VenteCtr', {
         }
         testextjs.app.getController('App').onLoadNewComponentWithDataSource(xtype, "", "", "");
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     loadClientAssurance: function (clientData, lgTYPEVENTEID, ayantDroit) {
+        return this.enUneMiseEnPage(this.loadClientAssuranceCore, arguments);
+    },
+    loadClientAssuranceCore: function (clientData, lgTYPEVENTEID, ayantDroit) {
         const me = this;
         /* vente sans client en base : pas de client fantome (champs vides, « undefined ») */
         me.client = clientData ? new testextjs.model.caisse.ClientAssurance(clientData) : null;
@@ -6067,60 +6314,64 @@ Ext.define('testextjs.controller.VenteCtr', {
             method: 'GET',
             url: '../api/v1/ventestats/' + venteId,
             success: function (response, options) {
-                const result = Ext.JSON.decode(response.responseText, true);
-                if (result.success) {
-                    let record = result.data;
-                    let lgTYPEVENTEID = record.lgTYPEVENTEID, lgREMISEID = record.lgREMISEID,
-                            lgUSERVENDEURID = record.lgUSERVENDEURID;
-                    let lgNATUREVENTEID = record.lgNATUREVENTEID, intPRICEREMISE = record.intPRICEREMISE,
-                            intPRICE = record.intPRICE,
-                            ayantDroit = record.ayantDroit, client = record.client;
-                    const reglements = record.reglements;
-                    me.current = {
-                        'intPRICE': record.intPRICE,
-                        'lgPREENREGISTREMENTID': record.lgPREENREGISTREMENTID,
-                        // rappelee en bas de l'ecran, sous la liste des articles
-                        'dateHeureCreation': record.dateHeureCreation
-                    };
-                    /* retour du 25/11, point 4 : la vente rappelee n'est plus « en attente » : le nombre du bouton
-                     * est relu (sans elle) des qu'elle est ouverte */
-                    me.majNombreAttente();
-                    me.netAmountToPay = null;
-                    me.ayantDroit = ayantDroit;
-                    /* retours du 10/12 (point 1) : la vente rappelee ne porte que son propre client ; celui de la
-                     * vente quittee restait en memoire et cachait « ASSOCIER UN CLIENT » sur une vente sans client */
-                    me.client = null;
-                    // Vente en attente : pas encore de règlements en base, on
-                    // restaure le mode mémorisé à la mise en attente : d'abord
-                    // celui persisté côté serveur, sinon celui du poste (localStorage)
-                    let typeReglementARestaurer = me.getTypeReglementToDisplay(reglements, record.differe);
-                    if ((!reglements || reglements.length === 0) && typeReglementARestaurer === '1') {
-                        typeReglementARestaurer = record.typeReglementAttente
-                                || me.getRememberedPreventeMode(record.lgPREENREGISTREMENTID)
-                                || typeReglementARestaurer;
-                    }
-                    me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
-                    me.updateAmountFields((parseInt(intPRICE) - parseInt(intPRICEREMISE)), intPRICEREMISE, intPRICE);
-                    if (lgTYPEVENTEID === '2' || lgTYPEVENTEID === '3') {
-                        me.loadClientAssurance(client, lgTYPEVENTEID, ayantDroit);
-                    }
-                    if (lgTYPEVENTEID === '1' && client) {
-                        me.client = new testextjs.model.caisse.ClientLambda(record.client);
-                        me.updateClientLambdInfos();
-                        me.showAndHideInfosStandardClient(true);
-                        // Vente rappelee avec son client : le bouton « associer un client » n'a plus d'objet
-                        me.refreshBtnClientComptant();
-                    }
-                    me.refresh();
-                    me.afficherPaiementMobile(record.paiementMobile, record.intPRICE - (record.intPRICEREMISE || 0));
-                    me.controlerDetailPanier(record.lgPREENREGISTREMENTID);
-
-
-                }
-
+                /* gels du 11/12 (moaye, reprise d'une vente) : l'ecran rempli en une seule mise en page */
+                me.enUneMiseEnPage(me.appliquerVenteRelue, [response]);
             }
         });
 
+    },
+    appliquerVenteRelue: function (response) {
+        const me = this;
+        const result = Ext.JSON.decode(response.responseText, true);
+        if (result.success) {
+            let record = result.data;
+            let lgTYPEVENTEID = record.lgTYPEVENTEID, lgREMISEID = record.lgREMISEID,
+                    lgUSERVENDEURID = record.lgUSERVENDEURID;
+            let lgNATUREVENTEID = record.lgNATUREVENTEID, intPRICEREMISE = record.intPRICEREMISE,
+                    intPRICE = record.intPRICE,
+                    ayantDroit = record.ayantDroit, client = record.client;
+            const reglements = record.reglements;
+            me.current = {
+                'intPRICE': record.intPRICE,
+                'lgPREENREGISTREMENTID': record.lgPREENREGISTREMENTID,
+                // rappelee en bas de l'ecran, sous la liste des articles
+                'dateHeureCreation': record.dateHeureCreation
+            };
+            /* retour du 25/11, point 4 : la vente rappelee n'est plus « en attente » : le nombre du bouton
+             * est relu (sans elle) des qu'elle est ouverte */
+            me.majNombreAttente();
+            me.netAmountToPay = null;
+            me.ayantDroit = ayantDroit;
+            /* retours du 10/12 (point 1) : la vente rappelee ne porte que son propre client ; celui de la
+             * vente quittee restait en memoire et cachait « ASSOCIER UN CLIENT » sur une vente sans client */
+            me.client = null;
+            // Vente en attente : pas encore de règlements en base, on
+            // restaure le mode mémorisé à la mise en attente : d'abord
+            // celui persisté côté serveur, sinon celui du poste (localStorage)
+            let typeReglementARestaurer = me.getTypeReglementToDisplay(reglements, record.differe);
+            if ((!reglements || reglements.length === 0) && typeReglementARestaurer === '1') {
+                typeReglementARestaurer = record.typeReglementAttente
+                        || me.getRememberedPreventeMode(record.lgPREENREGISTREMENTID)
+                        || typeReglementARestaurer;
+            }
+            me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeReglementARestaurer, lgREMISEID);
+            me.updateAmountFields((parseInt(intPRICE) - parseInt(intPRICEREMISE)), intPRICEREMISE, intPRICE);
+            if (lgTYPEVENTEID === '2' || lgTYPEVENTEID === '3') {
+                me.loadClientAssurance(client, lgTYPEVENTEID, ayantDroit);
+            }
+            if (lgTYPEVENTEID === '1' && client) {
+                me.client = new testextjs.model.caisse.ClientLambda(record.client);
+                me.updateClientLambdInfos();
+                me.showAndHideInfosStandardClient(true);
+                // Vente rappelee avec son client : le bouton « associer un client » n'a plus d'objet
+                me.refreshBtnClientComptant();
+            }
+            me.refresh();
+            me.afficherPaiementMobile(record.paiementMobile, record.intPRICE - (record.intPRICEREMISE || 0));
+            me.controlerDetailPanier(record.lgPREENREGISTREMENTID);
+
+
+        }
     },
     /**
      * Re-contrôle du panier à son ouverture : entre la mise en attente et la reprise, le stock a pu
@@ -6528,6 +6779,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     remettreEcranAZero: function (montantRemis) {
         const me = this;
+        me._montantRecuCle = null; // gels du 11/12 : la prochaine saisie du montant recu est toujours calculee
         me.afficherPaiementMobile(null);
         me.current = null;
         me._pendingModeNeedsClient = false;
@@ -6913,7 +7165,11 @@ Ext.define('testextjs.controller.VenteCtr', {
      * (addTpCmp recevait tierspayants[0], absent) et la vente restait sans bloc tiers-payant ni message. Il n'est plus
      * pris : la caissiere est prevenue, le client deja en place reste.
      */
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     choisirClientAssurance: function (client) {
+        return this.enUneMiseEnPage(this.choisirClientAssuranceCore, arguments);
+    },
+    choisirClientAssuranceCore: function (client) {
         const me = this;
         if (client && !me.aDesTiersPayants(client)) {
             me.signalerClientSansTiersPayant(client);
@@ -6936,7 +7192,11 @@ Ext.define('testextjs.controller.VenteCtr', {
             icon: Ext.MessageBox.WARNING
         });
     },
+    /* gels du 11/12 : une seule mise en page pour tout le geste (voir enUneMiseEnPage) */
     onSelectClientAssurance: function () {
+        return this.enUneMiseEnPage(this.onSelectClientAssuranceCore, arguments);
+    },
+    onSelectClientAssuranceCore: function () {
         const me = this;
         const typeVenteId = me.getTypeVenteCombo().getValue();
         const client = me.getClient();
@@ -8975,6 +9235,7 @@ Ext.define('testextjs.controller.VenteCtr', {
 
     doCloture: function () {
         const me = this;
+        me.montantRecuSansAttente(); // gels du 11/12 : montant d'une rafale encore en attente calcule avant tout controle
         if (me.sansVenteOuverte()) {
             return;
         }
@@ -9239,6 +9500,29 @@ Ext.define('testextjs.controller.VenteCtr', {
                 // montant reçu vide/0, ou part mobile couvrant toute la part client
                 me.showMontantRecuRequisMessage();
                 return false;
+            }
+            if (me.isMobileMode(typeRegleId) && me.getExtraModeReglementId()) {
+                // Mobile + mobile en assurance (ouvert le 12/12, contre-vérification Codex) : même règle qu'au comptant,
+                // deux parts > 0 dont la somme est exactement la part client (pas de monnaie sur du mobile)
+                const partPrincipale = parseInt(me.getMontantRecu().getValue(), 10) || 0;
+                if (montantExtra === 0 && partPrincipale === parseInt(netTopay, 10)) {
+                    me.resetExtraModeCmp();
+                } else if (partPrincipale <= 0 || montantExtra <= 0
+                        || (partPrincipale + montantExtra) !== parseInt(netTopay, 10)) {
+                    Ext.MessageBox.show({
+                        title: 'Message d\'erreur',
+                        width: 550,
+                        msg: 'La somme des deux modes de règlement doit être égale au net à payer de <span style="color: black; font-size: 1rem;font-weight: 900;">' + Ext.util.Format.number(netTopay, '0,000.') + '</span>',
+                        buttons: Ext.MessageBox.OK,
+                        icon: Ext.MessageBox.ERROR,
+                        fn: function (buttonId) {
+                            if (buttonId === "ok") {
+                                me.getMontantRecu().focus(true, 50);
+                            }
+                        }
+                    });
+                    return false;
+                }
             }
             let ayantDroit = me.getAyantDroit(), ayantDroitId = null;
             if (ayantDroit) {
@@ -9722,22 +10006,29 @@ Ext.define('testextjs.controller.VenteCtr', {
         const progress = me.attenteEcran([field, comboxProduit], [comboxProduit]);
         const texteEnvoye = comboxProduit && comboxProduit.getRawValue ? String(comboxProduit.getRawValue() || '') : '';
         me.selectionnerTexteEnvoye(comboxProduit);
+        me.curseurAuProduitPendantAjout(field, comboxProduit, texteEnvoye);
         const envoi = me.envoiVente();
         Ext.Ajax.request({
             method: 'POST',
             headers: entetes,
             url: me.urlAjout(url),
             params: Ext.JSON.encode(data),
+            /* frappe lente du 12/12 : la reponse de l'ajout (champs remis a zero, total, grille, net) en une seule mise
+               en page ; options est cette configuration, qui porte succesAjout */
             success: function (response, options) {
+                return me.enUneMiseEnPage(options.succesAjout, [response, options]);
+            },
+            succesAjout: function (response, options) {
                 progress.hide();
+                me.ouvrirFenetreSecondeEntree();
                 const result = Ext.JSON.decode(response.responseText, true);
                 if (result && result.success && me.reponsePerimee(envoi)) {
                     /* support du 08/12 : ecran quitte avant la reponse ; l'ajout est enregistre, plus rien a afficher */
                     if (creation) {
-                        me.finCreationVente(false);
+                        me.apresMiseEnPage(me.finCreationVente, [false]);
                     }
                     if (ajoutSeul) {
-                        me.finAjout();
+                        me.apresMiseEnPage(me.finAjout);
                     }
                     return;
                 }
@@ -9780,10 +10071,10 @@ Ext.define('testextjs.controller.VenteCtr', {
                     });
                 }
                 if (creation) {
-                    me.finCreationVente(false);
+                    me.apresMiseEnPage(me.finCreationVente, [false]);
                 }
                 if (ajoutSeul) {
-                    me.finAjout();
+                    me.apresMiseEnPage(me.finAjout);
                 }
 
             },
@@ -9863,6 +10154,7 @@ Ext.define('testextjs.controller.VenteCtr', {
     },
     montantRecuFocus: function () {
         const me = this;
+        me._montantRecuCle = null; // gels du 11/12 : entree dans le champ, la saisie suivante est toujours calculee
 
         // Confirmation implicite de la part mobile (flux espèces + mobile,
         // comptant) : entrer dans le montant reçu alors qu'une répartition
@@ -9892,8 +10184,9 @@ Ext.define('testextjs.controller.VenteCtr', {
 
             const fireCheck = function () {
                 try {
-                    // on réutilise la logique de change existante (anti-codebarres + confirmations)
-                    me.montantRecuChangeListener(field, field.getValue());
+                    // on réutilise la logique de change existante (anti-codebarres + confirmations), par le meme
+                    // regroupement des frappes que l'evenement change (gels du 11/12)
+                    me.montantRecuFrappe(field);
                 } catch (e) {
                 }
             };
@@ -11147,10 +11440,17 @@ Ext.define('testextjs.controller.VenteCtr', {
         /* demande du 15/11 : jamais toute la vente au comptant (le serveur refuse aussi) */
         if (checked && record) {
             const grid = me.getVnogrid && me.getVnogrid();
-            const lignes = grid ? grid.getStore().getRange() : [];
-            if (lignes.length <= 1) {
+            const store = grid ? grid.getStore() : null;
+            const lignes = store ? store.getRange() : [];
+            /* retour du 12/12 : la grille est paginee (10 lignes) ; la page affichee n'est pas toute la vente */
+            const total = Math.max(store ? (store.getTotalCount() || 0) : 0, lignes.length);
+            if (total <= 1) {
                 me.toastVente('Vente d\'un seul produit : elle ne se coche pas au comptant. Passez la vente au comptant.');
                 return false;
+            }
+            if (total > lignes.length) {
+                // les autres pages ne sont pas chargees : le serveur juge sur toutes les lignes (meme message)
+                return true;
             }
             const resteAssurance = lignes.some(function (r) {
                 return r !== record && !r.get('comptant');
@@ -11758,8 +12058,9 @@ Ext.define('testextjs.controller.VenteCtr', {
 
             }
         } else if (me.isMobileMode(typeReglement) && !Ext.isEmpty(me.getExtraModeReglementId())
-                && me.getMontantExtra()?.getValue() && me.getTypeVenteCombo().getValue() === '1') {
-            // Fractionnement mobile + mobile (vente comptant uniquement) :
+                && me.getMontantExtra()?.getValue()
+                && (me.getTypeVenteCombo().getValue() === '1' || me.getTypeVenteCombo().getValue() === '2')) {
+            // Fractionnement mobile + mobile (vente comptant, et assurance depuis le 12/12 ; pas en carnet) :
             // part du mode principal saisie + complément sur le mode extra
             const extraModeId = me.getExtraModeReglementId();
             const montantExtra = me.getMontantExtra().getValue();

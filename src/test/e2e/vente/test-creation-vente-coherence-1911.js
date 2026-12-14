@@ -33,7 +33,10 @@ const FICHIERS = process.env.FICHIER ? [process.env.FICHIER] : [path.join(RACINE
 const METHODES = ['estCreationVente', 'attendreCreationVente', 'cleCreationVente', 'finCreationVente', 'addVenteVno', 'addVenteAssuarnce',
   'debutAjout', 'finAjout', 'rejouerAjouts', 'modeEffet', 'attenteEcran', 'urlAjout', 'apresAjout', 'focusProduitApresAjout', 'netVientDEtreDemande', 'messageAjoutRefuse', 'selectionnerTexteEnvoye',
   /* fusion du 10/12 : reponse perimee (support d'appaul du 08/12), vraies methodes de l'ecran */
-  'venteFermee', 'envoiVente', 'reponsePerimee'];
+  'venteFermee', 'envoiVente', 'reponsePerimee',
+  /* gels du 12/12 : reponse de l'ajout jouee en une seule mise en page, suites de la file reportees apres elle */
+  'enUneMiseEnPage', 'apresMiseEnPage', 'jouerSuitesApresMiseEnPage', 'apresAjoutCore',
+  'curseurAuProduitPendantAjout', 'entreeSurProduitEnvoye', 'ouvrirFenetreSecondeEntree'];
 const MODES = (process.env.MODES || 'actuel,simple,mieux').split(',');
 const SUITES = Number(process.env.SUITES || 3000);
 
@@ -54,6 +57,10 @@ function methode(src, nom) {
   return src.slice(debut, k + 1);
 }
 
+/* reponse a une requete : comme Ext.Ajax (Ext.data.Connection.onComplete), success et failure recoivent (response,
+   options), options etant la configuration de la requete (l'ecran y lit succesAjout depuis le 12/12) */
+const repondreA = (o, quoi, reponse) => o[quoi](reponse, o);
+
 let graine = 20261119;
 const hasard = () => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; };
 const entier = (n) => Math.floor(hasard() * n);
@@ -62,6 +69,7 @@ function controleur(src, journal, mode) {
   const VUE = { isDestroyed: false, destroyed: false };
   const Ext = {
     defer: (f, ms) => setTimeout(f, ms),
+    suspendLayouts: () => {}, resumeLayouts: () => {}, AbstractComponent: { layoutSuspendCount: 0 },
     Array: { from: (x) => (Array.isArray(x) ? x : x == null ? [] : [x]), filter: (l, f) => l.filter(f), map: (l, f) => l.map(f) },
     Object: { toQueryString: (o) => Object.keys(o).map((k) => k + '=' + encodeURIComponent(o[k])).join('&') },
     urlAppend: (u, q) => u + (u.indexOf('?') < 0 ? '?' : '&') + q,
@@ -164,7 +172,7 @@ function suite(src, type, mode) {
           rep.lignes = { total: Object.keys(v).length, data: Object.keys(v).map((pid) => ({ produitId: pid, qte: v[pid] })) };
         }
         const r0 = journal.rechargements || 0, g0 = journal.grilleLocale || 0;
-        o.success({ responseText: JSON.stringify(rep) });
+        o.success({ responseText: JSON.stringify(rep) }, o);
         /* regle 8 */
         if (mode === 'mieux' && ((journal.rechargements || 0) !== r0 || (journal.grilleLocale || 0) !== g0 + 1)) {
           ecarts.push('grille rechargée au lieu des lignes reçues');
@@ -173,13 +181,13 @@ function suite(src, type, mode) {
           ecarts.push('grille différente des lignes reçues');
         }
       } else {
-        o.failure({ status: 0 });
+        o.failure({ status: 0 }, o);
       }
     } else if (issue === 'refus') {
       refuses++;
-      o.success({ responseText: JSON.stringify({ success: false, msg: 'refus' }) });
+      o.success({ responseText: JSON.stringify({ success: false, msg: 'refus' }) }, o);
     } else {
-      o.failure({ status: 0 });
+      o.failure({ status: 0 }, o);
     }
     if (journal.enVol.filter((x) => /add\/(vno|assurance)$/.test(x.url.split('?')[0])).length > 1) { ecarts.push('deux créations en cours'); }
   };
@@ -240,7 +248,7 @@ for (const f of FICHIERS) {
   me.addVenteVno({ produitId: 'B', qte: 2, venteId: null }, '../api/v1/vente/add/vno', champ, champ);
   ok(nom + ' : double Entrée puis autre article pendant la création : une seule requête partie', journal.enVol.length === 1, journal.enVol.length);
   const cle = (journal.enVol[0].headers || {})['X-Client-Ref'];
-  journal.enVol.shift().success({ responseText: JSON.stringify({ success: true, data: { lgPREENREGISTREMENTID: 'V1', intPRICE: 0 } }) });
+  repondreA(journal.enVol.shift(), 'success', { responseText: JSON.stringify({ success: true, data: { lgPREENREGISTREMENTID: 'V1', intPRICE: 0 } }) });
   const suivant = journal.enVol[0];
   ok(nom + ' : l\'article en attente part ensuite sur add/item de la vente créée', journal.enVol.length === 1 && /add\/item$/.test(suivant.url)
     && JSON.parse(suivant.params).venteId === 'V1' && JSON.parse(suivant.params).produitId === 'B', suivant && suivant.url + ' ' + suivant.params);
@@ -249,11 +257,11 @@ for (const f of FICHIERS) {
   const c2 = controleur(src, j2).me;
   c2.addVenteVno({ produitId: 'A', qte: 1, venteId: null }, '../api/v1/vente/add/vno', champ, champ);
   const k1 = (j2.enVol[0].headers || {})['X-Client-Ref'];
-  j2.enVol.shift().failure({ status: 0 });
+  repondreA(j2.enVol.shift(), 'failure', { status: 0 });
   c2.addVenteVno({ produitId: 'A', qte: 1, venteId: null }, '../api/v1/vente/add/vno', champ, champ);
   ok(nom + ' : après une coupure, le nouvel essai renvoie la même clé X-Client-Ref', j2.enVol.length === 1 && !!k1 && j2.enVol[0].headers['X-Client-Ref'] === k1, k1);
   /* refus du serveur : la cle est abandonnee (rien n'a ete cree) */
-  j2.enVol.shift().success({ responseText: JSON.stringify({ success: false, msg: 'refus' }) });
+  repondreA(j2.enVol.shift(), 'success', { responseText: JSON.stringify({ success: false, msg: 'refus' }) });
   c2.addVenteVno({ produitId: 'A', qte: 1, venteId: null }, '../api/v1/vente/add/vno', champ, champ);
   ok(nom + ' : après un refus, une nouvelle clé', j2.enVol.length === 1 && !!j2.enVol[0].headers['X-Client-Ref'] && j2.enVol[0].headers['X-Client-Ref'] !== k1 && !!cle);
 }

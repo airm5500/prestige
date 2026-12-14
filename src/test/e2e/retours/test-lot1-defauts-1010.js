@@ -7,6 +7,8 @@
  * Tout ce que le test cree est retire (ventes, reglements, mouvements, commandes, stock remis).
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const res = [];
@@ -21,7 +23,7 @@ const CAISSE = 'e2e-l1-caisse', CMD = 'E2E-L1-CMD';
 let produit = null, stockOrigine = null, caisseCreee = false;
 
 const ventesDuTest = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement"
-  + " WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
+  + " WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "");
 function nettoyer() {
   exec("DELETE FROM t_order_detail WHERE lg_ORDER_ID = '" + CMD + "'; DELETE FROM t_order WHERE lg_ORDER_ID = '" + CMD + "';");
   const v = ventesDuTest();
@@ -141,7 +143,7 @@ function nettoyer() {
   } finally {
     await b.close();
     nettoyer();
-    ok('Jeu d\'essai retiré', q("SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'") === '0');
+    ok('Jeu d\'essai retiré', q("SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "") === '0');
     const n = res.filter((r) => r.c).length;
     console.log('\n' + n + '/' + res.length + ' OK');
     process.exit(n === res.length ? 0 : 1);

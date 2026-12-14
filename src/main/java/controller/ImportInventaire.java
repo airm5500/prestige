@@ -25,6 +25,9 @@ import rest.service.ImportationInventaire;
 public class ImportInventaire extends HttpServlet {
 
     @EJB
+    private rest.service.InventaireService inventaireService;
+
+    @EJB
     private ImportationInventaire importationInventaire;
 
     protected void processRequest(HttpServletRequest request, HttpServletResponse response)
@@ -32,6 +35,14 @@ public class ImportInventaire extends HttpServlet {
         response.setContentType("application/json;charset=UTF-8");
 
         String lgINVENTAIREID = request.getParameter("lg_INVENTAIRE_ID");
+        /* retour du 13/12 : rien ne s'importe dans un inventaire cloture */
+        String refus = inventaireService.refusModificationInventaire(lgINVENTAIREID);
+        if (refus != null) {
+            try (PrintWriter out = response.getWriter()) {
+                out.println(new JSONObject().put("statut", 0).put("success", false).put("errors", refus).toString());
+            }
+            return;
+        }
         // Mode d'application des quantites importees. Tout ce qui n'est pas explicitement ECRASEMENT (parametre
         // absent, vide ou inconnu) conserve l'addition, comportement historique de l'import.
         boolean ecraser = "ECRASEMENT".equalsIgnoreCase(request.getParameter("mode_import"));

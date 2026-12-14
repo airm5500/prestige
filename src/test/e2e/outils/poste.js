@@ -220,8 +220,13 @@ async function lancer(chromium, options) {
     });
     return c;
   };
-  b.newContext = async (o) => masquer(await sourcesLocales(await newContext0(avecVideo(o))));
+  /* releve des ventes creees par cette execution (outils/ventes-creees.js) : le nettoyage ne retire qu'elles */
+  const ventesCreees = require('./ventes-creees');
+  b.newContext = async (o) => ventesCreees.suivre(await masquer(await sourcesLocales(await newContext0(avecVideo(o)))));
   b.newPage = async (o) => { const c = await b.newContext(o); const p = await c.newPage(); p.close = ((f) => async (x) => { await f(x); await c.close(); })(p.close.bind(p)); return p; };
+  /* les releves en cours sont acheves avant la fermeture : une vente creee juste avant b.close() est notee */
+  const close0 = b.close.bind(b);
+  b.close = async (x) => { await ventesCreees.attendre(); return close0(x); };
   if (!CAPTURES) { return b; }
   const pages = () => [].concat(...b.contexts().map((c) => c.pages()));
   const close = b.close.bind(b);

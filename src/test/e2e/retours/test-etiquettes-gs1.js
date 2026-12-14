@@ -8,6 +8,8 @@
  * Jeu d'essai (etiquette, lot, vente en cours, caisse si besoin) retire a la fin ; parametre remis a sa valeur.
  */
 const { chromium } = require('playwright-core');
+/* ventes creees par cette execution : le nettoyage ne retire qu'elles, jamais celles d'un autre test (12/12) */
+const VENTES_CREEES = require('../outils/ventes-creees');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
@@ -28,7 +30,7 @@ const PARAM = q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_VENTE_L
 let caisseCreee = false, stockOrigine = null;
 let nomGrossiste = null;
 
-const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "'");
+const ventes = () => q("SELECT IFNULL(GROUP_CONCAT(CONCAT('''', lg_PREENREGISTREMENT_ID, '''')), '''-''') FROM t_preenregistrement WHERE dt_CREATED >= '" + DEBUT + "' AND lg_USER_ID = '" + ADMIN + "' AND " + VENTES_CREEES.filtreSql() + "");
 function nettoyer() {
   const v = ventes();
   q(`DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID IN (${v}); DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID IN (${v});`
@@ -177,7 +179,7 @@ const decoder = (pdf) => {
     /* ------------------------------------------------ vente */
     const scan = `01${gtin}17270331` + `10${NUMLOT}|240${CIP}`;
     const lignes = () => Number(q(`SELECT COUNT(*) FROM t_preenregistrement_detail d JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID`
-      + ` WHERE p.dt_CREATED >= '${DEBUT}' AND p.lg_USER_ID = '${ADMIN}' AND d.lg_FAMILLE_ID = '${FID}'`));
+      + ` WHERE p.dt_CREATED >= '${DEBUT}' AND p.lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql('p')} AND d.lg_FAMILLE_ID = '${FID}'`));
     const appelsGs1 = [];
     p.on('request', (r) => { if (/\/vente\/gs1/.test(r.url())) { appelsGs1.push(r.url()); } });
     const ouvrirVente = async () => {
@@ -213,7 +215,7 @@ const decoder = (pdf) => {
     const per = await p.evaluate(() => { const c = Ext.ComponentQuery.query('doventemanager')[0]; const ctr = testextjs.app.getController('VenteCtr'); const f = ctr.getPeremptionProcheField();
       return f ? String(f.getValue()).replace(/<[^>]+>/g, '') : ''; });
     ok('Paramètre à 1 : le scan GS1 ajoute le produit (quantité 1)', appelsGs1.length === 1 && lignes() === lignes0 + 1
-      && q(`SELECT d.int_QUANTITY FROM t_preenregistrement_detail d JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE p.dt_CREATED >= '${DEBUT}' AND p.lg_USER_ID = '${ADMIN}' AND d.lg_FAMILLE_ID = '${FID}' ORDER BY p.dt_CREATED DESC LIMIT 1`) === '1',
+      && q(`SELECT d.int_QUANTITY FROM t_preenregistrement_detail d JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID WHERE p.dt_CREATED >= '${DEBUT}' AND p.lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql('p')} AND d.lg_FAMILLE_ID = '${FID}' ORDER BY p.dt_CREATED DESC LIMIT 1`) === '1',
       appelsGs1.length + ' appel(s), ' + lignes() + ' ligne(s)');
     const prevu = await p.evaluate(async (id) => (await fetch('../api/v1/vente/peremption-proche/' + id)).json(), FID);
     ok('Précondition : Prestige sort le lot le plus proche (E2ELOT8, demain)', prevu.lot === 'E2ELOT8' && prevu.date === jjProche, JSON.stringify(prevu));
@@ -244,7 +246,7 @@ const decoder = (pdf) => {
     await b.close();
     try { nettoyer(); } catch (e) { console.log('nettoyage : ' + e.message); }
     ok('Remise en état : étiquette, lot, vente en cours retirés ; paramètre remis à ' + PARAM, q(`SELECT (SELECT COUNT(*) FROM t_etiquette WHERE lg_ETIQUETTE_ID = '${ET}') + (SELECT COUNT(*) FROM t_lot WHERE lg_LOT_ID LIKE '${LOT}%')`
-      + ` + (SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}')`) === '0'
+      + ` + (SELECT COUNT(*) FROM t_preenregistrement WHERE dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${ADMIN}' AND ${VENTES_CREEES.filtreSql()})`) === '0'
       && q("SELECT str_VALUE FROM t_parameters WHERE str_KEY = 'KEY_VENTE_LECTURE_GS1'") === PARAM);
     const n = res.filter((x) => x.c).length;
     console.log('\n' + n + '/' + res.length + (n === res.length ? ' OK' : ' ECHEC'));

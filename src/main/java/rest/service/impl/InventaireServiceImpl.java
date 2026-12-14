@@ -707,8 +707,12 @@ public class InventaireServiceImpl implements InventaireService {
         }
         // Entree "Tous" en tete : c'est elle qui remet le filtre a zero. Les anciennes pages la
         // placaient en fin de liste ; en tete elle est immediatement accessible.
+        // Retour du 12/12 (point 1a) : pendant une recherche, la liste ne montre que les resultats de la recherche,
+        // comme avant ; « Tous » n'apparait qu'a l'ouverture de la liste sans texte.
         JSONArray avecTous = new JSONArray();
-        avecTous.put(entreeCritere(axe, "", "Tous", ""));
+        if (StringUtils.isBlank(recherche)) {
+            avecTous.put(entreeCritere(axe, "", "Tous", ""));
+        }
         for (int i = 0; i < results.length(); i++) {
             avecTous.put(results.get(i));
         }
@@ -1082,6 +1086,12 @@ public class InventaireServiceImpl implements InventaireService {
         if (ligne == null) {
             return json.put("success", 0).put("errors", "Cette ligne d'inventaire n'existe plus.");
         }
+        /* contre-verification du 13/12 : un inventaire cloture se consulte, ses lignes ne se retirent plus */
+        String cloture = refusInventaireCloture(ligne);
+        if (cloture != null) {
+            return json.put("success", 0).put("errors",
+                    cloture.replace("la quantité n'a pas été enregistrée", "la ligne n'a pas été retirée"));
+        }
         em.remove(ligne);
         return json.put("success", 1).put("errors", "Article retire de l'inventaire.");
     }
@@ -1159,6 +1169,36 @@ public class InventaireServiceImpl implements InventaireService {
         inventaire.setStrTYPE("emplacement");
         em.persist(inventaire);
         return inventaire;
+    }
+
+    @Override
+    public JSONObject enregistrerCommentaireLigne(Long ligneId, String commentaire) {
+        JSONObject r = new JSONObject();
+        TInventaireFamille ligne = ligneId == null ? null : em.find(TInventaireFamille.class, ligneId);
+        if (ligne == null) {
+            return r.put("success", false).put("status", 404).put("errors", "Cette ligne d'inventaire n'existe plus.");
+        }
+        String cloture = refusInventaireCloture(ligne);
+        if (cloture != null) {
+            return r.put("success", false).put("status", 409).put("errors",
+                    cloture.replace("la quantité n'a pas été enregistrée", "le commentaire n'a pas été enregistré"));
+        }
+        /* le commentaire ne compte pas la ligne : dt_UPDATED (pastille « Compté ») et la quantite restent tels quels */
+        String texte = CommentairesInventaire.normaliser(commentaire);
+        ligne.setStrCOMMENTAIRE(texte);
+        return r.put("success", true).put("status", 200).put("str_COMMENTAIRE", texte == null ? "" : texte);
+    }
+
+    @Override
+    public String refusModificationInventaire(String inventaireId) {
+        TInventaire inv = StringUtils.isBlank(inventaireId) ? null : em.find(TInventaire.class, inventaireId.trim());
+        if (inv == null || !(Constant.STATUT_IS_CLOSED.equals(inv.getStrSTATUT())
+                || Constant.STATUT_DELETE.equals(inv.getStrSTATUT()))) {
+            return null;
+        }
+        String date = inv.getDtUPDATED() == null ? ""
+                : " le " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(inv.getDtUPDATED());
+        return "Inventaire « " + inv.getStrNAME() + " » clôturé" + date + " : aucune modification possible.";
     }
 
     @Override

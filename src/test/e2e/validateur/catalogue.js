@@ -189,7 +189,10 @@ const MODULES = [
   M('delais', 'Transverse', 'Delais d\'affichage (connexion, deconnexion, menus, recherches courte et longue)',
     'Attente trop longue au comptoir : connexion, ouverture d\'un menu, recherche sur une longue periode.',
     [t('validateur/test-delais-affichage.js', 'ecran', ['delai'], false),
-      t('connexion/test-deconnexion-requetes-bloquees-0112.js', 'ecran', ['delai'], false)]),
+      t('connexion/test-deconnexion-requetes-bloquees-0112.js', 'ecran', ['delai'], false),
+      /* frappe a la caisse : delai touche -> affichage dans « Produit », « Quantite » et une vente de 12 lignes tapee
+         d'un trait (regression du 02/12, e30748294, trouvee par bisection) */
+      Object.assign(t('gels-vente/test-frappe-affichage-1212.js', 'ecran', ['delai', 'non-regression'], false), { mesure: true })]),
 ];
 
 module.exports = { MODULES };
