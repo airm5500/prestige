@@ -17,6 +17,8 @@
  *     ligne en échec, toujours reprenable, et le lien de l'ancienne ligne désigne une MAJ qui existe ;
  *  2b. contre-vérification Codex : « Créer un inventaire » depuis la mise en place fermée ne prend que les produits
  *     traités (P1), pas le principal présumé d'une fiche en échec (P2) ;
+ *  7. contre-vérification Codex 7 : fiche R en échec puis supprimée, autre fiche R de même CIP : la reprise ne la
+ *     remplace pas par l'autre fiche (refus, aucune MAJ créée, l'échec reste reprenable) ;
  *  6. ergonomie à 1280 × 600, 1366 × 768 et 1920 × 1080 : « Reprendre les échecs » visible et cliquable dans la liste.
  * Le test retire tout ce qu'il a créé (produits ZZAUDIT-ECH-*, MAJ, mouvements, journal).
  */
@@ -32,7 +34,7 @@ const { ok, q, exec } = C;
 const EMPL = '1';
 const IDP = (k) => 'ZZAUDIT-ECH-P' + k;
 const IDR = (k) => 'ZZAUDIT-ECH-R' + k;
-const TOUS = [IDP(1), IDP(2), IDP(3), IDR(1), IDR(2)];
+const TOUS = [IDP(1), IDP(2), IDP(3), IDR(1), IDR(2), IDR(3), IDR(4)];
 const IDS = TOUS.map((x) => "'" + x + "'").join(',');
 const LOGIN = ENV_E2E.LOGIN;
 const USER = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + LOGIN + "'");
@@ -87,6 +89,14 @@ const traces = () => q(`SELECT CONCAT((SELECT COUNT(*) FROM t_mouvement_reserve 
     + ` INSERT INTO maj_rapide_reserve_ligne (maj_id, lg_FAMILLE_ID, int_RAYON_VU, int_RESERVE_VU, int_RAYON, int_RESERVE, str_COMMENTAIRE, str_ETAT, dt_ECHEC, statut, dt_CREATED, dt_UPDATED)`
     + ` VALUES (LAST_INSERT_ID(), '${IDP(3)}', 9, 3, 7, 5, 'ZZAUDIT essai', 'Refus de test', NOW(), 'ECHEC', NOW(), NOW());`);
   const majP3 = q(`SELECT maj_id FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_ID = '${IDP(3)}'`);
+  /* mise en place fermee : R3 en echec, R3 supprimee depuis ; R4 porte le meme CIP */
+  creer(modele, IDR(3), 'R9696964', 'RV ZZAUDIT ECH QUATRE', 2, null, true);
+  creer(modele, IDR(4), 'R9696964', 'RV ZZAUDIT ECH QUATRE BIS', 5, null, true);
+  exec(`UPDATE t_famille SET str_STATUT = 'delete' WHERE lg_FAMILLE_ID = '${IDR(3)}';`
+    + ` INSERT INTO maj_rapide_reserve (lg_EMPLACEMENT_ID, lg_USER_ID, statut, str_TYPE, dt_CREATED, dt_UPDATED, dt_VALIDATION) VALUES ('${EMPL}', '${USER}', 'VALIDEE', 'MISE_EN_PLACE', NOW(), NOW(), NOW());`
+    + ` INSERT INTO maj_rapide_reserve_ligne (maj_id, lg_FAMILLE_ID, lg_FAMILLE_SOURCE_ID, int_SOURCE_VU, int_RAYON_VU, int_RESERVE_VU, str_FIABILITE, str_ETAT, dt_ECHEC, statut, dt_CREATED, dt_UPDATED)`
+    + ` VALUES (LAST_INSERT_ID(), '${IDR(3)}', '${IDR(3)}', 2, 0, 0, 'SANS_PRINCIPAL', 'Refus de test', NOW(), 'ECHEC', NOW(), NOW());`);
+  const mepR3 = q(`SELECT maj_id FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_SOURCE_ID = '${IDR(3)}'`);
   const avant = Object.fromEntries(TOUS.map((id) => [id, etat(id)]));
   const autresRayon = q(`SELECT CONCAT(COUNT(*), '|', SUM(int_NUMBER_AVAILABLE)) FROM t_famille_stock WHERE lg_FAMILLE_ID NOT IN (${IDS})`);
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'echecs-reprise-'));
@@ -270,6 +280,20 @@ const traces = () => q(`SELECT CONCAT((SELECT COUNT(*) FROM t_mouvement_reserve 
     await pause(1500);
     ok('Bilan : aucun autre produit touché', q(`SELECT CONCAT(COUNT(*), '|', SUM(int_NUMBER_AVAILABLE)) FROM t_famille_stock WHERE lg_FAMILLE_ID NOT IN (${IDS})`) === autresRayon);
 
+    /* ---- 7. fiche R supprimee : pas de substitution ---- */
+    await attendreListe();
+    await selectionner(mepR3);
+    const nbMaj7 = q('SELECT COUNT(*) FROM maj_rapide_reserve');
+    await V.cliquer(p, O + ' #mlReprendre'); await pause(600); await V.cliquer(p, O + ' #mlReprendre');
+    await pause(3000);
+    const msg7 = await p.evaluate((o) => Ext.ComponentQuery.query(o + ' #mlMessage')[0].el.dom.innerText.trim(), O).catch(() => '');
+    ok('7. Fiche R en échec supprimée depuis : reprise refusée, aucune MAJ créée, R4 (même CIP) jamais reprise à sa place, l\'échec reste reprenable',
+      q('SELECT COUNT(*) FROM maj_rapide_reserve') === nbMaj7 && q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE lg_FAMILLE_SOURCE_ID = '${IDR(4)}'`) === '0'
+      && q(`SELECT statut FROM maj_rapide_reserve_ligne WHERE maj_id = ${Number(mepR3) || 0}`) === 'ECHEC' && /aucun échec|repris/i.test(msg7), msg7 + ' / MAJ ' + nbMaj7 + ' → ' + q('SELECT COUNT(*) FROM maj_rapide_reserve'));
+    if (await p.evaluate((o) => Ext.ComponentQuery.query(o)[0].getLayout().getActiveItem().itemId, O) !== 'mlListe') {
+      await p.evaluate((o) => Ext.ComponentQuery.query(o)[0].afficherListe(), O);
+    }
+
     /* ---- 6. ergonomie de la liste ---- */
     await p.evaluate((o) => { const pn = Ext.ComponentQuery.query(o)[0]; pn.afficherListe ? pn.afficherListe() : pn.getLayout().setActiveItem(0); }, O);
     await attendreListe();
@@ -290,7 +314,7 @@ const traces = () => q(`SELECT CONCAT((SELECT COUNT(*) FROM t_mouvement_reserve 
     retirer();
     droitMaj.reprendre(); droitMaj.remettre();
     ok('Nettoyage : produits, MAJ et traces d\'essai retirés', q(`SELECT COUNT(*) FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS})`) === '0'
-      && q(`SELECT COUNT(*) FROM maj_rapide_reserve WHERE id IN (${Number(mep) || 0}, ${Number(mep2) || 0}, ${Number(majP3) || 0})`) === '0');
+      && q(`SELECT COUNT(*) FROM maj_rapide_reserve WHERE id IN (${Number(mep) || 0}, ${Number(mep2) || 0}, ${Number(majP3) || 0}, ${Number(mepR3) || 0})`) === '0');
     fs.rmSync(dossier, { recursive: true, force: true });
     C.nettoyer();
     process.exit(C.bilan() ? 1 : 0);

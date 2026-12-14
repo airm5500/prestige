@@ -364,3 +364,22 @@ Les deux tests marqués « rejoué seul » avaient échoué pendant que d'autres
 
 Tests unitaires : MiseEnPlaceFiltre 2, RegleListeReserve 4, MiseEnPlaceReserve 4, MiseEnPlacePrincipal 6,
 MajRapideDocuments 3, MajRapideReserve 4, MajRapideSaisieEcran 3 : tout au vert.
+
+### Contre-vérification Codex 7 (RETOUR_CODEX_7.md) : les corrections faites après Codex 6
+
+| Point de Codex | Reconfirmation | Test | Suite |
+|---|---|---|---|
+| Reprise d'une mise en place dont la fiche R a été supprimée : l'import (recherche par CIP) prend une autre fiche R de même CIP, qui n'a jamais échoué, et la date en échec (moyenne) | Confirmé : l'index de l'import exclut les fiches `delete`, puis cherche par CIP | Cas 7 de `test-reserve-echecs-reprise-1312` : en échec avant la correction (une MAJ créée avec R4), puis 26/26 | Corrigé : seules les fiches R en échec sont gardées dans la nouvelle mise en place ; les autres sont retirées et signalées « non reprise ». Si aucune ne reste, rien n'est créé et la reprise est refusée avec la raison ; l'échec reste reprenable |
+| Ligne reprise puis validée : `dt_ECHEC` reste renseigné (faible) | Exact, sans effet : le compteur, le filtre et la reprise lisent le statut `ECHEC`, pas la date | — | Non corrigé |
+| Reprise A → B → C | Aucun défaut selon Codex | — | — |
+| Une seule saisie, ou une saisie à 0 | Aucun défaut (`IS NOT NULL`) | — | — |
+| Saisie effacée par `rafraichirVus` après un refus : la ligne reste en échec, quantités vides (faible) | Préexistant à la relecture 6 : c'est voulu, le stock a changé et l'échec reste à reprendre | — | Non corrigé |
+| Changement du code d'erreur du refus « principal désactivé » | Vérifié : aucun appelant du dépôt ne teste `CONFIG_STOCK_INCOMPLETE` ni `MAJ_RAPIDE_REFUS` (ils n'apparaissent que dans des commentaires) | — | Gardé |
+
+Non-régression après la correction (domain4, clementine) :
+- `test-reserve-echecs-reprise-1312` : 26/26 ;
+- `test-reserve-mise-en-place-1312` : 43/43, rejoué seul (41/43 juste après un autre test, sur une précondition de stock d'E44).
+
+Le WAR de domain1 (ferkeinv) n'a pas été redéployé pour cette correction. Elle ne concerne que la reprise d'une fiche R
+supprimée, et ferkeinv n'a aucune ligne en échec : les 3 refus de la mise en place n° 1 avaient été supprimés avant le
+changement.
