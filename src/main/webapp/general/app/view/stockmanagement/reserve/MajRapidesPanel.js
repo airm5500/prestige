@@ -28,7 +28,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
     statics: {
         BASE: '../api/v1/reserve/maj-rapides',
         ETATS: {EN_COURS: 'En cours', VALIDEE: 'Validée', ANNULEE: 'Annulée'},
-        LIGNES: {A_VALIDER: 'À valider', VALIDEE: 'Validée', ANNULEE: 'Annulée'}
+        LIGNES: {A_VALIDER: 'À valider', VALIDEE: 'Validée', ANNULEE: 'Annulée', ECHEC: 'Échec', REPRISE: 'Échec repris'}
     },
 
     initComponent: function () {
@@ -37,7 +37,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
 
         me.listeStore = new Ext.data.Store({
             fields: [{name: 'id', type: 'int'}, 'dtCreation', 'statut', 'userId', 'operateur', 'motif',
-                {name: 'nbLignes', type: 'int'}, {name: 'nbValidees', type: 'int'}, 'dtValidation', 'dtAnnulation',
+                {name: 'nbLignes', type: 'int'}, {name: 'nbValidees', type: 'int'},
+                {name: 'nbEchecs', type: 'int'}, {name: 'nbReprises', type: 'int'}, 'dtValidation', 'dtAnnulation',
                 'annulePar', 'motifAnnulation', {name: 'modifiable', type: 'boolean'}, 'type'],
             pageSize: 25, remoteSort: false,
             proxy: {type: 'ajax', url: S.BASE, reader: {type: 'json', root: 'data', totalProperty: 'total'}},
@@ -96,7 +97,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                 {header: 'Opérateur', dataIndex: 'operateur', flex: 1, minWidth: 140, renderer: texte},
                 {header: 'État', dataIndex: 'statut', width: 90, renderer: etat},
                 {header: 'Produits', dataIndex: 'nbLignes', width: 120, renderer: function (v, m, r) {
-                        return v + ' (' + r.get('nbValidees') + ' traité' + (r.get('nbValidees') > 1 ? 's' : '') + ')';
+                        var e = r.get('nbEchecs');
+                        return v + ' (' + r.get('nbValidees') + ' traité' + (r.get('nbValidees') > 1 ? 's' : '') + ')'
+                                + (e > 0 ? ' · <span class="ml-echecs">' + e + ' échec' + (e > 1 ? 's' : '') + '</span>' : '');
                     }},
                 {header: 'Dernière validation', dataIndex: 'dtValidation', width: 135},
                 {header: 'Motif proposé', dataIndex: 'motif', flex: 1, minWidth: 140, renderer: texte},
@@ -121,7 +124,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                                 }}},
                         {xtype: 'combo', itemId: 'mlStatut', fieldLabel: 'État', labelWidth: 30, width: 140,
                             editable: false, queryMode: 'local', value: '',
-                            store: [['', 'Tous'], ['EN_COURS', 'En cours'], ['VALIDEE', 'Validée'], ['ANNULEE', 'Annulée']],
+                            store: [['', 'Tous'], ['EN_COURS', 'En cours'], ['VALIDEE', 'Validée'], ['ANNULEE', 'Annulée'],
+                                ['ECHECS', 'Avec échecs']],
                             listeners: {select: function () {
                                     me.chercher();
                                 }}},
@@ -146,6 +150,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
                             }},
                         {xtype: 'button', itemId: 'mlImprimer', text: 'Imprimer', disabled: true, handler: function () {
                                 me.imprimer(me.selection());
+                            }},
+                        {xtype: 'button', itemId: 'mlReprendre', text: 'Reprendre les échecs', disabled: true,
+                            tooltip: 'Les lignes refusées d\'une MAJ fermée, dans une nouvelle MAJ', handler: function (b) {
+                                me.reprendreEchecs(b);
                             }},
                         '-',
                         {xtype: 'textfield', itemId: 'mlInventaireMotif', emptyText: 'Motif de l\'inventaire',
@@ -255,7 +263,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
         if (!document.getElementById('ml-style')) {
             var s = document.createElement('style');
             s.id = 'ml-style';
-            s.textContent = '.ml-message-erreur{color:#b42318;font-weight:bold}.ml-message-ok{color:#1b5e20;font-weight:bold}';
+            s.textContent = '.ml-message-erreur{color:#b42318;font-weight:bold}.ml-message-ok{color:#1b5e20;font-weight:bold}'
+                    + '.ml-echecs{color:#b42318;font-weight:bold}';
             document.head.appendChild(s);
         }
         me.callParent();
@@ -314,6 +323,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
         consulter.setDisabled(!un);
         consulter.setText(un && sel[0].get('modifiable') ? 'Reprendre' : 'Consulter');
         me.down('#mlImprimer').setDisabled(!sel.length);
+        var reprendre = me.down('#mlReprendre'), echecs = un ? sel[0].get('nbEchecs') : 0;
+        reprendre.setDisabled(!(un && echecs > 0 && sel[0].get('statut') !== 'EN_COURS'));
+        reprendre.setText('Reprendre les échecs' + (un && echecs > 0 ? ' (' + echecs + ')' : ''));
         me.down('#mlInventaire').setDisabled(!sel.length);
         var annuler = me.down('#mlAnnuler');
         annuler.setVisible(peutAnnuler);
@@ -530,6 +542,41 @@ Ext.define('testextjs.view.stockmanagement.reserve.MajRapidesPanel', {
     },
 
     /** Annulation d'une MAJ : premier clic = demande dans le bouton, second clic = annulation (tout ou rien). */
+    /**
+     * Demande du 13/12 : les lignes refusees d'une MAJ fermee, recopiees dans une nouvelle MAJ (question dans le
+     * bouton), qui s'ouvre aussitot.
+     */
+    reprendreEchecs: function (b) {
+        var me = this, sel = me.selection();
+        if (sel.length !== 1) {
+            return;
+        }
+        var id = sel[0].get('id'), n = sel[0].get('nbEchecs'), mep = sel[0].get('type') === 'MISE_EN_PLACE';
+        PrestigeConfirmation.bouton(b, 'Reprendre ' + n + ' échec' + (n > 1 ? 's' : '') + ' dans une nouvelle '
+                + (mep ? 'mise en place' : 'MAJ') + ' ?', function () {
+            Ext.Ajax.request({
+                url: testextjs.view.stockmanagement.reserve.MajRapidesPanel.BASE + '/' + id + '/reprendre-echecs',
+                method: 'POST', jsonData: {}, timeout: 600000,
+                callback: function (opt, ok, resp) {
+                    var r = me.lire(ok, resp);
+                    if (!r.success) {
+                        me.message(r.msg || r.message || 'Reprise refusée.', false);
+                        return;
+                    }
+                    me.message(r.repris + ' échec' + (r.repris > 1 ? 's' : '') + ' de la MAJ n° ' + id
+                            + ' repris dans la ' + (mep ? 'mise en place' : 'MAJ') + ' n° ' + r.id
+                            + (r.restants > 0 ? ' ; ' + r.restants + ' non repris (voir la raison)' : '') + '.', true);
+                    me.listeStore.reload();
+                    if (mep) {
+                        me.ouvrirMiseEnPlace(r.id, r.ignorees);
+                    } else {
+                        me.ouvrirSaisie(r.id);
+                    }
+                }
+            });
+        });
+    },
+
     annulerMaj: function (b) {
         var me = this, sel = me.selection();
         if (sel.length !== 1) {

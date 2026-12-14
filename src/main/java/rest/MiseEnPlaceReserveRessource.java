@@ -161,13 +161,13 @@ public class MiseEnPlaceReserveRessource {
     @GET
     @Path("{id}/rapport")
     @Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    public Response rapport(@PathParam("id") int id) {
+    public Response rapport(@PathParam("id") int id, @QueryParam("filtre") String filtre) {
         Response r = refus();
         if (r != null) {
             return r;
         }
         try {
-            byte[] data = documents.rapport(user(), id);
+            byte[] data = documents.rapport(user(), id, filtre);
             if (data == null) {
                 return Response.status(Response.Status.NOT_FOUND).build();
             }
@@ -177,5 +177,22 @@ public class MiseEnPlaceReserveRessource {
         } catch (java.io.IOException e) {
             return Response.serverError().build();
         }
+    }
+
+    /** Demande du 13/12 : impression (PDF) des lignes retenues par le filtre de l'ecran. */
+    @GET
+    @Path("{id}/impression")
+    @Produces("application/pdf")
+    public Response impression(@PathParam("id") int id, @QueryParam("filtre") String filtre) {
+        Response r = refus();
+        if (r != null) {
+            return r;
+        }
+        byte[] data = documents.impression(user(), id, filtre);
+        if (data == null) {
+            return Response.status(Response.Status.NOT_FOUND).build();
+        }
+        return Response.ok(data).type("application/pdf")
+                .header("Content-Disposition", "inline; filename=\"mise-en-place-reserve-" + id + ".pdf\"").build();
     }
 }

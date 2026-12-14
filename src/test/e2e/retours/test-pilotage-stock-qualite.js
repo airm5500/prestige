@@ -118,16 +118,16 @@ function texteDuPdf(octets) {
     /*
      * LA VALEUR DU STOCK EST CELLE DU LOGICIEL : articles actifs et stock positif, exactement comme la
      * valorisation quotidienne (stock_daily_value). Sans cela, la valeur du jour ne retomberait pas sur la courbe
-     * des mois precedents, qui vient de cette valorisation. Les COMPTEURS (ruptures, negatifs), eux, portent sur
-     * tout le stock : c'est leur role.
+     * des mois precedents, qui vient de cette valorisation. Les COMPTEURS (ruptures, negatifs) aussi ne portent que
+     * sur les articles actifs : decision de l'utilisateur du 13/12 (ferke ; avant : tout le stock).
      */
     const etatBase = q("SELECT CONCAT("
       + " COALESCE(SUM(CASE WHEN f.str_STATUT='enable' AND s.int_NUMBER_AVAILABLE>0"
       + "   THEN s.int_NUMBER_AVAILABLE*f.int_PAF ELSE 0 END),0), '|',"
       + " COALESCE(SUM(CASE WHEN f.str_STATUT='enable' AND s.int_NUMBER_AVAILABLE>0"
       + "   THEN s.int_NUMBER_AVAILABLE*f.int_PRICE ELSE 0 END),0), '|',"
-      + " SUM(CASE WHEN s.int_NUMBER_AVAILABLE=0 THEN 1 ELSE 0 END), '|',"
-      + " SUM(CASE WHEN s.int_NUMBER_AVAILABLE<0 THEN 1 ELSE 0 END))"
+      + " SUM(CASE WHEN f.str_STATUT='enable' AND s.int_NUMBER_AVAILABLE=0 THEN 1 ELSE 0 END), '|',"
+      + " SUM(CASE WHEN f.str_STATUT='enable' AND s.int_NUMBER_AVAILABLE<0 THEN 1 ELSE 0 END))"
       + " FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID=s.lg_FAMILLE_ID"
       + " WHERE s.lg_EMPLACEMENT_ID='1'").split('|');
     const valeurTuile = (cle) => stock.tuiles.filter((t) => t.cle === cle)[0].valeur;
@@ -244,7 +244,8 @@ function texteDuPdf(octets) {
       JSON.stringify(qualite.tuiles.map((t) => t.cle)));
     const anomaliesBase = q("SELECT CONCAT("
       + " SUM(CASE WHEN f.lg_ZONE_GEO_ID IS NULL OR f.lg_ZONE_GEO_ID='' THEN 1 ELSE 0 END), '|',"
-      + " SUM(CASE WHEN f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN=0 THEN 1 ELSE 0 END))"
+      /* sans seuil : articles actifs seulement (decision du 13/12) ; sans rayon : inchange */
+      + " SUM(CASE WHEN f.str_STATUT='enable' AND (f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN=0) THEN 1 ELSE 0 END))"
       + " FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID=s.lg_FAMILLE_ID"
       + " WHERE s.lg_EMPLACEMENT_ID='1' AND s.int_NUMBER_AVAILABLE>0").split('|');
     const valeurQualite = (cle) => qualite.tuiles.filter((t) => t.cle === cle)[0].valeur;

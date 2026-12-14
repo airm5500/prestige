@@ -192,6 +192,14 @@ public class MajRapidesRessource {
         return r != null ? r : json(documents.abandonner(user(), id));
     }
 
+    /** Demande du 13/12 : les lignes en echec d'une MAJ fermee, recopiees dans une nouvelle MAJ en cours. */
+    @POST
+    @Path("{id}/reprendre-echecs")
+    public Response reprendreEchecs(@PathParam("id") int id) {
+        Response r = refus();
+        return r != null ? r : json(documents.reprendreEchecs(user(), id));
+    }
+
     @POST
     @Path("{id}/terminer")
     public Response terminer(@PathParam("id") int id) {

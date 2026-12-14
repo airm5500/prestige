@@ -64,6 +64,56 @@ public final class MiseEnPlaceReserve {
         return out;
     }
 
+    /** CIP sans zero de tete (09001165 -> 9001165) ; inchange s'il ne reste rien. */
+    public static String sansZeros(String cipBrut) {
+        String c = cip(cipBrut);
+        String s = c.replaceFirst("^0+", "");
+        return s.isEmpty() ? c : s;
+    }
+
+    /**
+     * Demande du 13/12 : deux designations compatibles pour une correspondance approchee (CIP voisin, nom proche) :
+     * meme premier mot et nombres compatibles (dosage, conditionnement). RV DOLIPRANE 300MG n'est pas DOLIPRANE 500MG.
+     * Contre-verification Codex : quand les deux noms portent un dosage (MG, G, MCG, UI, %), les dosages sont les memes
+     * (500MG n'est pas 500MG/150MG) ; les autres nombres (volume, conditionnement) peuvent manquer d'un cote.
+     */
+    public static boolean nomsCompatibles(String a, String b) {
+        String x = nom(a);
+        String y = nom(b);
+        if (x.isEmpty() || y.isEmpty() || !x.split(" ")[0].equals(y.split(" ")[0])) {
+            return false;
+        }
+        Set<String> nx = nombres(x);
+        Set<String> ny = nombres(y);
+        if (!(nx.containsAll(ny) || ny.containsAll(nx))) {
+            return false;
+        }
+        Set<String> dx = dosages(a);
+        Set<String> dy = dosages(b);
+        return dx.isEmpty() || dy.isEmpty() || dx.equals(dy);
+    }
+
+    /*
+     * contre-verification Codex (5b) : lu sur la designation brute (le nom comparable perd « % » et la virgule),
+     * decimales comprises (0,5MG n'est pas 5MG), unite suivie d'un X de conditionnement acceptee (200MGX10)
+     */
+    private static final Pattern DOSAGE = Pattern.compile("(\\d+(?:[.,]\\d+)?) ?(MCG|MG|UI|G|%)(?![A-WYZ])");
+
+    /** Dosages d'une designation : « 500MG », « 1G », « 0.5MG », « 10% » (nombre et unite). */
+    private static Set<String> dosages(String designation) {
+        Set<String> out = new HashSet<>();
+        if (designation == null) {
+            return out;
+        }
+        String d = Normalizer.normalize(designation, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .toUpperCase(Locale.ROOT);
+        Matcher m = DOSAGE.matcher(d);
+        while (m.find()) {
+            out.add(m.group(1).replace(',', '.') + m.group(2));
+        }
+        return out;
+    }
+
     /** Designation comparable : sans accents, sans « RV » de tete ni mots « RESERVE », ponctuation en espaces. */
     public static String nom(String designation) {
         if (designation == null) {

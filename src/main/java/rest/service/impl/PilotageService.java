@@ -721,8 +721,8 @@ public class PilotageService {
         tuiles.put(tuile("valeurVente", "Valeur du stock (vente)", etat.valeurVente, null, "FCFA",
                 etat.valeurAchat == 0 ? null : "coefficient "
                         + String.format(java.util.Locale.FRANCE, "%.2f", etat.valeurVente / etat.valeurAchat)));
-        tuiles.put(tuile("ruptures", "Références en rupture", etat.ruptures, null, "",
-                etat.lignes == 0 ? null : pourcent(etat.ruptures / (double) etat.lignes * 100d) + " du stock"));
+        tuiles.put(tuile("ruptures", "Références en rupture", etat.ruptures, null, "", etat.lignesActives == 0 ? null
+                : pourcent(etat.ruptures / (double) etat.lignesActives * 100d) + " du stock"));
         tuiles.put(tuile("sousSeuil", "Sous le seuil de réappro", etat.sousSeuil, null, "",
                 etat.sansSeuil + " article(s) sans seuil paramétré"));
         tuiles.put(tuile("negatifs", "Stock négatif (anomalie)", etat.negatifs, null, "",
@@ -816,6 +816,7 @@ public class PilotageService {
                 etat.unites = nombre(t.get("unites"));
                 etat.valeurAchat = nombre(t.get("valeurAchat"));
                 etat.valeurVente = nombre(t.get("valeurVente"));
+                etat.lignesActives = entier(t.get("lignesActives"));
                 etat.ruptures = entier(t.get("ruptures"));
                 etat.negatifs = entier(t.get("negatifs"));
                 etat.sousSeuil = entier(t.get("sousSeuil"));
@@ -830,6 +831,8 @@ public class PilotageService {
     /** Etat du stock a un instant : ce que le logiciel sait aujourd'hui, et ce qu'une photo enregistre. */
     static final class Etat {
         int lignes;
+        /* articles actifs de l'officine (decision du 13/12 : base du pourcentage des ruptures) */
+        int lignesActives;
         double unites;
         double valeurAchat;
         double valeurVente;
@@ -1478,9 +1481,10 @@ public class PilotageService {
         default:
             return peremptionsListe();
         }
+        /* decision du 13/12 : articles actifs seulement, memes conditions que la tuile */
         select = " FROM t_famille_stock s JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
                 + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
-                + " WHERE s.lg_EMPLACEMENT_ID = :emplacement" + where;
+                + " WHERE s.lg_EMPLACEMENT_ID = :emplacement AND f.str_STATUT = 'enable'" + where;
         Query total = em.createNativeQuery("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN s.int_NUMBER_AVAILABLE > 0"
                 + " THEN s.int_NUMBER_AVAILABLE * f.int_PAF ELSE 0 END), 0) AS valeur" + select, Tuple.class);
         Query liste = em.createNativeQuery("SELECT f.lg_FAMILLE_ID AS id, f.int_CIP AS cip, f.str_NAME AS libelle,"

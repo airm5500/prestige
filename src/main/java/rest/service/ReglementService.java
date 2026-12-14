@@ -44,6 +44,9 @@ public interface ReglementService {
 
     JSONObject faireReglementCarnetDepot(ReglementCarnetDTO reglementCarnetDTO, TUser user);
 
+    /** Demande du 13/12 : le montant saisi s'eloigne-t-il des reglements habituels du carnet ? */
+    JSONObject controleMontantCarnetDepot(String tiersPayantId, long montant);
+
     List<DossierReglementDTO> listeReglementFactures(String dtStart, String dtEnd, String tiersPayantId);
 
     /**

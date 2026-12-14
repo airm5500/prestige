@@ -70,6 +70,16 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
 
         Caution caution = tTiersPayant.getCaution();
         int amount = addCaution.getMontant();
+        /* contre-verification Codex (13/12) : un versement est positif ; une baisse passe par « Modifier » (update) */
+        if (amount <= 0) {
+            return new JSONObject().put("success", false).put("msg",
+                    "Le versement doit être supérieur à 0 : pour baisser une caution, utilisez « Ajouter » sur sa ligne avec un montant négatif.");
+        }
+        /* demande du 13/12 : le mouvement de caisse d'abord ; refuse (caisse fermee...), la caution ne change pas */
+        JSONObject mvt = caisseService.createMvt(buildCaisseDTO(amount), sessionHelperService.getCurrentUser());
+        if (!mvt.optBoolean("success")) {
+            return mvt;
+        }
         if (Objects.isNull(caution)) {
             createNewCaution(tTiersPayant, amount);
         } else {
@@ -78,8 +88,7 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
             caution.setUpdatedAt(LocalDateTime.now());
             em.merge(caution);
         }
-
-        return caisseService.createMvt(buildCaisseDTO(amount), sessionHelperService.getCurrentUser());
+        return mvt;
     }
 
     @Override
@@ -96,11 +105,20 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
             return json.put("success", false).put("msg", refus);
         }
 
+        /*
+         * demande du 13/12 (ferke) : une baisse (-2000) etait refusee par la caisse (« montant superieur a 0 ») APRES
+         * que la caution eut ete baissee et l'historique ecrit : caution modifiee sans trace en caisse. Le mouvement
+         * est fait d'abord (en sortie pour une baisse) ; refuse, la caution ne change pas.
+         */
+        JSONObject mvt = caisseService.createMvt(buildCaisseDTO(amount), sessionHelperService.getCurrentUser());
+        if (!mvt.optBoolean("success")) {
+            return mvt;
+        }
         addCautionHistorique(caution, amount);
         caution.setMontant(montant);
         caution.setUpdatedAt(LocalDateTime.now());
         em.merge(caution);
-        return caisseService.createMvt(buildCaisseDTO(amount), sessionHelperService.getCurrentUser());
+        return mvt;
 
     }
 
@@ -167,7 +185,17 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
         if (caution.getConso() > 0) {
             return json.put("success", false).put("msg", "Impossible de supprimer il y a des ventes liées");
         }
-        caisseService.createMvt(buildCaisseDTO((-1) * caution.getMontant()), sessionHelperService.getCurrentUser());
+        /*
+         * contre-verification Codex (13/12) : le refus de la caisse (caisse fermee) etait ignore et la caution
+         * supprimee sans trace ; la sortie de caisse est faite d'abord, refusee la caution est gardee
+         */
+        if (caution.getMontant() > 0) {
+            JSONObject mvt = caisseService.createMvt(buildCaisseDTO((-1) * caution.getMontant()),
+                    sessionHelperService.getCurrentUser());
+            if (!mvt.optBoolean("success")) {
+                return mvt;
+            }
+        }
         em.remove(caution);
         return json.put("success", true).put("msg", "Opération effectuée");
 
@@ -368,8 +396,10 @@ public class CautionTiersPayantServiceImpl implements CautionTiersPayantService 
         caisse.setLieux("");
         caisse.setNumPieceComptable("");
         caisse.setTaux(0);
-        caisse.setAmount(montant);
-        caisse.setCommentaire("Versement de caution");
+        /* demande du 13/12 : un retrait part en sortie avec un montant positif (regle G2 : le type donne le sens) */
+        caisse.setAmount(Math.abs(montant));
+        caisse.setRetraitCaution(montant < 0);
+        caisse.setCommentaire(montant < 0 ? "Retrait de caution" : "Versement de caution");
         caisse.setCodeMonnaie("Fr");
         caisse.setMvtDate(LocalDate.now().toString());
         caisse.setDateMvt(caisse.getMvtDate());

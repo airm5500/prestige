@@ -868,7 +868,12 @@ public class CaisseServiceImpl implements CaisseService {
             return json.put("success", false).put("msg", "Ce mouvement vient d'être enregistré (il y a moins de 15 s) :"
                     + " il n'est pas enregistré une deuxième fois.");
         }
-        if (typeMvtCaisse.getLgTYPEMVTCAISSEID().equals(Constant.MVT_SORTIE_CAISSE)) {
+        /*
+         * demande du 13/12 (ferke) : depuis G2, la baisse d'une caution (montant negatif) etait refusee alors que la
+         * caution etait deja modifiee ; le retrait de caution est une sortie, enregistree en negatif comme avant G2
+         */
+        if (typeMvtCaisse.getLgTYPEMVTCAISSEID().equals(Constant.MVT_SORTIE_CAISSE)
+                || (caisseDTO.isRetraitCaution() && Constant.CAUTION_ID.equals(typeMvtCaisse.getLgTYPEMVTCAISSEID()))) {
             caisseDTO.setAmount(caisseDTO.getAmount() * (-1));
         }
         TMvtCaisse mvtCaisse = addTMvtCaisse(typeMvtCaisse, caisseDTO, modeReglement, user);

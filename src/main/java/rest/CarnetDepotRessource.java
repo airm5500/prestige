@@ -120,6 +120,13 @@ public class CarnetDepotRessource {
 
     }
 
+    /** Demande du 13/12 : montant de reglement eloigne des habitudes du carnet -> confirmation dans le bouton. */
+    @GET
+    @Path("regler/{tiersPayantId}/controle")
+    public Response controleMontant(@PathParam("tiersPayantId") String id, @QueryParam("montant") long montant) {
+        return Response.ok().entity(reglementService.controleMontantCarnetDepot(id, montant).toString()).build();
+    }
+
     @PUT
     @Path("regler/{tiersPayantId}")
     public Response regler(@PathParam("tiersPayantId") String id, ReglementCarnetDTO o) {

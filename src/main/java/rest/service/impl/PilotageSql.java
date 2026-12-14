@@ -301,17 +301,24 @@ public final class PilotageSql {
                 + "     THEN s.int_NUMBER_AVAILABLE * f.int_PAF ELSE 0 END), 0) AS valeurAchat,"
                 + " COALESCE(SUM(CASE WHEN f.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE > 0"
                 + "     THEN s.int_NUMBER_AVAILABLE * f.int_PRICE ELSE 0 END), 0) AS valeurVente,"
-                + " SUM(CASE WHEN s.int_NUMBER_AVAILABLE = 0 THEN 1 ELSE 0 END) AS ruptures,"
-                + " SUM(CASE WHEN s.int_NUMBER_AVAILABLE < 0 THEN 1 ELSE 0 END) AS negatifs,"
+                /*
+                 * decision de l'utilisateur du 13/12 (ferke) : ruptures, negatifs, sous le seuil et sans seuil ne
+                 * comptent que les articles ACTIFS, comme la valeur du stock (un article desactive n'est plus a
+                 * commander ni a corriger) ; lignesActives sert au pourcentage des ruptures
+                 */
+                + " SUM(CASE WHEN f.str_STATUT = 'enable' THEN 1 ELSE 0 END) AS lignesActives,"
+                + " SUM(CASE WHEN f.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE = 0 THEN 1 ELSE 0 END) AS ruptures,"
+                + " SUM(CASE WHEN f.str_STATUT = 'enable' AND s.int_NUMBER_AVAILABLE < 0 THEN 1 ELSE 0 END) AS negatifs,"
                 /*
                  * « Sous le seuil » ne compte QUE les articles dont le seuil est reellement parametre : compter ceux
                  * dont le seuil vaut 0 mettrait tout le referentiel sous le seuil et l'alerte ne voudrait plus rien
                  * dire. Le nombre d'articles sans seuil est donne a part, comme un chantier a mener.
                  */
-                + " SUM(CASE WHEN f.int_SEUIL_MIN > 0 AND s.int_NUMBER_AVAILABLE < f.int_SEUIL_MIN"
-                + "     THEN 1 ELSE 0 END) AS sousSeuil,"
-                + " SUM(CASE WHEN f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0 THEN 1 ELSE 0 END) AS sansSeuil"
-                + " FROM t_famille_stock s" + " JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
+                + " SUM(CASE WHEN f.str_STATUT = 'enable' AND f.int_SEUIL_MIN > 0"
+                + "     AND s.int_NUMBER_AVAILABLE < f.int_SEUIL_MIN THEN 1 ELSE 0 END) AS sousSeuil,"
+                + " SUM(CASE WHEN f.str_STATUT = 'enable' AND (f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0)"
+                + "     THEN 1 ELSE 0 END) AS sansSeuil" + " FROM t_famille_stock s"
+                + " JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
                 + " WHERE s.lg_EMPLACEMENT_ID = :emplacement";
     }
 
@@ -372,7 +379,8 @@ public final class PilotageSql {
     public static String stockDormant() {
         return "SELECT COUNT(*) AS lignes, COALESCE(SUM(s.int_NUMBER_AVAILABLE * f.int_PAF), 0) AS valeurAchat"
                 + " FROM t_famille_stock s" + " JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
-                + " WHERE s.lg_EMPLACEMENT_ID = :emplacement AND s.int_NUMBER_AVAILABLE > 0"
+                /* decision du 13/12 : articles actifs seulement, comme la valeur du stock */
+                + " WHERE s.lg_EMPLACEMENT_ID = :emplacement AND s.int_NUMBER_AVAILABLE > 0 AND f.str_STATUT = 'enable'"
                 + " AND NOT EXISTS (SELECT 1 FROM t_preenregistrement_detail d"
                 + "     JOIN t_preenregistrement p ON p.lg_PREENREGISTREMENT_ID = d.lg_PREENREGISTREMENT_ID"
                 + "     WHERE d.lg_FAMILLE_ID = s.lg_FAMILLE_ID AND p.str_STATUT = 'is_Closed'"
@@ -415,8 +423,9 @@ public final class PilotageSql {
                 + " SUM(CASE WHEN f.int_PRICE IS NULL OR f.int_PRICE = 0 THEN 1 ELSE 0 END) AS sansPrixVente,"
                 + " SUM(CASE WHEN f.lg_ZONE_GEO_ID IS NULL OR f.lg_ZONE_GEO_ID = '' THEN 1 ELSE 0 END)"
                 + "     AS sansRayon,"
-                + " SUM(CASE WHEN f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0 THEN 1 ELSE 0 END) AS sansSeuil,"
-                + " COUNT(*) AS enStock" + " FROM t_famille_stock s"
+                /* decision du 13/12 : « en stock sans seuil » ne compte que les articles actifs */
+                + " SUM(CASE WHEN f.str_STATUT = 'enable' AND (f.int_SEUIL_MIN IS NULL OR f.int_SEUIL_MIN = 0)"
+                + "     THEN 1 ELSE 0 END) AS sansSeuil," + " COUNT(*) AS enStock" + " FROM t_famille_stock s"
                 + " JOIN t_famille f ON f.lg_FAMILLE_ID = s.lg_FAMILLE_ID"
                 + " WHERE s.lg_EMPLACEMENT_ID = :emplacement AND s.int_NUMBER_AVAILABLE > 0";
     }

@@ -233,7 +233,8 @@ public class ListeReserveService {
             JSONObject l = ligne(r);
             data.put(new JSONObject().put("id", l.get("id")).put("vmj", l.get("vmj"))
                     .put("enReserve", l.get("enReserve")).put("stockReserve", l.get("stockReserve"))
-                    .put("capacite", l.get("capacite")).put("seuilMini", l.get("seuilMini")));
+                    .put("stockRayon", l.get("stockRayon")).put("capacite", l.get("capacite"))
+                    .put("seuilMini", l.get("seuilMini")));
         }
         return new JSONObject().put("success", true).put("total", data.length()).put("data", data);
     }

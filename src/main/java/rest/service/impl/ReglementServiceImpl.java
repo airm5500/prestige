@@ -454,6 +454,36 @@ public class ReglementServiceImpl implements ReglementService {
         }
     }
 
+    /**
+     * Demande du 13/12 (ferke) : compare le montant saisi aux 20 derniers reglements du carnet (regle dans
+     * MontantReglementCarnet). Lecture seule ; l'ecran demande alors une confirmation dans le bouton.
+     */
+    @Override
+    public JSONObject controleMontantCarnetDepot(String tiersPayantId, long montant) {
+        JSONObject json = new JSONObject().put("success", true);
+        TTiersPayant payant = StringUtils.isBlank(tiersPayantId) ? null
+                : getEmg().find(TTiersPayant.class, tiersPayantId);
+        if (payant == null) {
+            return json.put("success", false).put("msg", "Tiers payant introuvable.");
+        }
+        @SuppressWarnings("unchecked")
+        List<Object> lus = getEmg()
+                .createNativeQuery("SELECT r.montant_paye FROM reglement_carnet r"
+                        + " WHERE r.tierspayant_id = ?1 AND r.type_reglement = 'REGLEMENT'"
+                        + " ORDER BY r.createdAt DESC, r.id DESC LIMIT " + MontantReglementCarnet.HISTORIQUE)
+                .setParameter(1, tiersPayantId).getResultList();
+        List<Long> derniers = new ArrayList<>();
+        for (Object o : lus) {
+            if (o instanceof Number) {
+                derniers.add(((Number) o).longValue());
+            }
+        }
+        long solde = payant.getAccount() == null ? 0 : payant.getAccount().longValue();
+        String alerte = MontantReglementCarnet.alerte(montant, solde, derniers);
+        return json.put("inhabituel", alerte != null).put("msg", alerte == null ? "" : alerte).put("solde", solde)
+                .put("historique", derniers.size());
+    }
+
     @Override
     public JSONObject faireReglementCarnetDepot(ReglementCarnetDTO reglementCarnetDTO, TUser user) {
         JSONObject json = new JSONObject();

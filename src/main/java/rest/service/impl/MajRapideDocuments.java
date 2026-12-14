@@ -39,6 +39,9 @@ public class MajRapideDocuments {
     static final String EN_COURS = "EN_COURS";
     static final String VALIDEE = "VALIDEE";
     static final String ANNULEE = "ANNULEE";
+    /** Demande du 13/12 : ligne refusee a la validation et gardee a la sortie de la MAJ ; puis reprise. */
+    static final String ECHEC = "ECHEC";
+    static final String REPRISE = "REPRISE";
     private static final int COMMENTAIRE_MAX = 255;
 
     @PersistenceContext(unitName = "JTA_UNIT")
@@ -46,6 +49,9 @@ public class MajRapideDocuments {
 
     @EJB
     private ReserveService reserveService;
+
+    @EJB
+    private MiseEnPlaceDocuments miseEnPlace;
 
     private static String empl(TUser user) {
         return user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
@@ -171,14 +177,20 @@ public class MajRapideDocuments {
         if (statut != null && (EN_COURS.equals(statut) || VALIDEE.equals(statut) || ANNULEE.equals(statut))) {
             p.add(statut);
             w.append(" AND m.statut = ?").append(p.size());
+        } else if ("ECHECS".equals(statut)) {
+            /* demande du 13/12 : les MAJ dont des lignes ont echoue et n'ont pas encore ete reprises */
+            w.append(
+                    " AND EXISTS (SELECT 1 FROM maj_rapide_reserve_ligne e WHERE e.maj_id = m.id AND e.statut = 'ECHEC')");
         }
         Query c = em.createNativeQuery("SELECT COUNT(*)" + LISTE_FROM + w);
         Query q = em.createNativeQuery("SELECT m.id, m.dt_CREATED, m.statut, m.lg_USER_ID, "
                 + String.format(OPERATEUR, "u") + ", mo.libelle,"
                 + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id),"
-                + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id AND l.statut <> 'A_VALIDER'),"
+                + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id AND l.statut IN ('VALIDEE', 'ANNULEE')),"
                 + " (SELECT MAX(l.dt_VALIDATION) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id),"
-                + " m.dt_ANNULATION, " + String.format(OPERATEUR, "a") + ", m.str_MOTIF_ANNULATION, m.str_TYPE"
+                + " m.dt_ANNULATION, " + String.format(OPERATEUR, "a") + ", m.str_MOTIF_ANNULATION, m.str_TYPE,"
+                + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id AND l.statut = 'ECHEC'),"
+                + " (SELECT COUNT(*) FROM maj_rapide_reserve_ligne l WHERE l.maj_id = m.id AND l.statut = 'REPRISE')"
                 + LISTE_FROM + w + " ORDER BY m.dt_CREATED DESC, m.id DESC");
         for (int i = 0; i < p.size(); i++) {
             c.setParameter(i + 1, p.get(i));
@@ -196,7 +208,7 @@ public class MajRapideDocuments {
                     .put("userId", texte(r[3])).put("operateur", texte(r[4])).put("motif", texte(r[5]))
                     .put("nbLignes", entier(r[6])).put("nbValidees", entier(r[7])).put("dtValidation", date(r[8]))
                     .put("dtAnnulation", date(r[9])).put("annulePar", texte(r[10])).put("motifAnnulation", texte(r[11]))
-                    .put("type", texte(r[12]))
+                    .put("type", texte(r[12])).put("nbEchecs", entier(r[13])).put("nbReprises", entier(r[14]))
                     .put("modifiable", EN_COURS.equals(texte(r[2])) && user.getLgUSERID().equals(texte(r[3]))));
         }
         return new JSONObject().put("total", ((Number) c.getSingleResult()).longValue()).put("data", out);
@@ -419,6 +431,14 @@ public class MajRapideDocuments {
         if (r != null) {
             return refus(r);
         }
+        /*
+         * demande du 13/12 : une ligne refusee a la validation n'est plus perdue a la sortie ; elle reste en echec,
+         * consultable, et se reprend dans une nouvelle MAJ (« Reprendre les échecs »)
+         */
+        int echecs = em
+                .createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'ECHEC', dt_UPDATED = NOW()"
+                        + " WHERE maj_id = ?1 AND statut = 'A_VALIDER' AND dt_ECHEC IS NOT NULL")
+                .setParameter(1, majId).executeUpdate();
         em.createNativeQuery("DELETE FROM maj_rapide_reserve_ligne WHERE maj_id = ?1 AND statut = 'A_VALIDER'")
                 .setParameter(1, majId).executeUpdate();
         int validees = entier(em.createNativeQuery("SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ?1")
@@ -429,7 +449,117 @@ public class MajRapideDocuments {
         }
         em.createNativeQuery("UPDATE maj_rapide_reserve SET statut = 'VALIDEE', dt_VALIDATION = NOW(),"
                 + " dt_UPDATED = NOW() WHERE id = ?1").setParameter(1, majId).executeUpdate();
-        return new JSONObject().put("success", true).put("supprimee", false);
+        return new JSONObject().put("success", true).put("supprimee", false).put("echecs", echecs);
+    }
+
+    /**
+     * Demande du 13/12 (ferke) : « Reprendre les échecs » d'une MAJ fermee. Les lignes en echec sont recopiees dans une
+     * nouvelle MAJ en cours au nom de l'operateur (mise en place : nouvelle mise en place des memes fiches R, avec leur
+     * stock actuel et une nouvelle recherche du principal ; MAJ : memes produits, valeurs actuelles, saisies gardees si
+     * le stock n'a pas bouge) ; chaque ligne reprise passe au statut REPRISE et dit dans quelle MAJ. Rien ne bouge en
+     * stock.
+     */
+    public JSONObject reprendreEchecs(TUser user, int majId) {
+        Object[] e = entete(user, majId, true);
+        if (e == null) {
+            return refus("MAJ rapide introuvable.");
+        }
+        if (EN_COURS.equals(texte(e[0]))) {
+            return refus("Cette MAJ est en cours : validez ou retirez ses lignes, ses échecs se reprennent une fois"
+                    + " fermée.");
+        }
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery("SELECT l.id, l.lg_FAMILLE_ID, l.lg_FAMILLE_SOURCE_ID,"
+                + " l.int_RAYON_VU, l.int_RESERVE_VU, l.int_RAYON, l.int_RESERVE, l.int_MOTIF_ID, l.str_COMMENTAIRE,"
+                + " s.int_CIP, s.str_NAME FROM maj_rapide_reserve_ligne l"
+                + " LEFT JOIN t_famille s ON s.lg_FAMILLE_ID = l.lg_FAMILLE_SOURCE_ID"
+                + " WHERE l.maj_id = ?1 AND l.statut = 'ECHEC' ORDER BY l.id FOR UPDATE").setParameter(1, majId)
+                .getResultList();
+        if (rows.isEmpty()) {
+            return refus("Aucun échec à reprendre dans cette MAJ.");
+        }
+        boolean mep = TYPE_MISE_EN_PLACE.equals(texte(e[2]));
+        int nouvelle;
+        JSONObject res;
+        Set<Long> reprises = new LinkedHashSet<>();
+        JSONArray ignorees = new JSONArray();
+        if (mep) {
+            StringBuilder csv = new StringBuilder("ID;CIP;Désignation;Stock rayon\r\n");
+            for (Object[] r : rows) {
+                int[] st = miseEnPlace.stockActuel(texte(r[2]), empl(user));
+                csv.append(texte(r[2])).append(';').append(texte(r[9]).replace(";", " ")).append(';')
+                        .append(texte(r[10]).replace(";", " ")).append(';').append(st[0]).append("\r\n");
+            }
+            res = miseEnPlace.importer(user, "reprise-echecs-maj-" + majId + ".csv",
+                    csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (!res.optBoolean("success", false)) {
+                return res;
+            }
+            nouvelle = res.getInt("id");
+            @SuppressWarnings("unchecked")
+            List<Object> sources = em
+                    .createNativeQuery(
+                            "SELECT lg_FAMILLE_SOURCE_ID FROM maj_rapide_reserve_ligne" + " WHERE maj_id = ?1")
+                    .setParameter(1, nouvelle).getResultList();
+            Set<String> s = new LinkedHashSet<>();
+            for (Object o : sources) {
+                s.add(texte(o));
+            }
+            for (Object[] r : rows) {
+                if (s.contains(texte(r[2]))) {
+                    reprises.add(((Number) r[0]).longValue());
+                }
+            }
+        } else {
+            Object motif = em.createNativeQuery("SELECT int_MOTIF_DEFAUT_ID FROM maj_rapide_reserve WHERE id = ?1")
+                    .setParameter(1, majId).getSingleResult();
+            nouvelle = creer(user, motif == null ? null : entier(motif)).getInt("id");
+            for (Object[] r : rows) {
+                int[] st = miseEnPlace.stockActuel(texte(r[1]), empl(user));
+                boolean memes = st[0] == entier(r[3]) && st[1] == entier(r[4]);
+                JSONObject in = new JSONObject().put("lg_FAMILLE_ID", texte(r[1])).put("rayonVu", st[0])
+                        .put("reserveVu", st[1]).put("commentaire", texte(r[8]));
+                if (r[7] != null) {
+                    in.put("motifId", entier(r[7]));
+                }
+                if (memes && r[5] != null) {
+                    in.put("rayon", entier(r[5]));
+                }
+                if (memes && r[6] != null) {
+                    in.put("reserve", entier(r[6]));
+                }
+                JSONObject a = enregistrerLigne(user, nouvelle, in);
+                if (a.optBoolean("success", false)) {
+                    reprises.add(((Number) r[0]).longValue());
+                } else {
+                    ignorees.put(new JSONObject().put("reference", texte(r[1])).put("raison",
+                            a.optString("msg", a.optString("message", "Refusé"))));
+                }
+            }
+            if (reprises.isEmpty()) {
+                em.createNativeQuery("DELETE FROM maj_rapide_reserve WHERE id = ?1").setParameter(1, nouvelle)
+                        .executeUpdate();
+                return refus("Aucun échec n'a pu être repris.").put("ignorees", ignorees);
+            }
+            res = new JSONObject().put("ignorees", ignorees);
+        }
+        /*
+         * contre-verification Codex (6) : les lignes recopiees sont des echecs connus ; si la nouvelle MAJ est fermee
+         * sans les valider, elles y restent en echec (reprenables) au lieu d'etre supprimees
+         */
+        em.createNativeQuery(
+                "UPDATE maj_rapide_reserve_ligne SET dt_ECHEC = NOW() WHERE maj_id = ?1" + " AND statut = 'A_VALIDER'")
+                .setParameter(1, nouvelle).executeUpdate();
+        for (Long id : reprises) {
+            em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET statut = 'REPRISE', str_ETAT ="
+                    + " LEFT(CONCAT(COALESCE(str_ETAT, ''), ' · Repris dans la MAJ n° ', ?1), 255), dt_UPDATED = NOW()"
+                    + " WHERE id = ?2 AND statut = 'ECHEC'").setParameter(1, nouvelle).setParameter(2, id)
+                    .executeUpdate();
+        }
+        LOG.log(Level.INFO, "majRapide echecs repris maj={0} nouvelle={1} lignes={2} user={3}",
+                new Object[] { majId, nouvelle, reprises.size(), user.getLgUSERID() });
+        return res.put("success", true).put("id", nouvelle).put("type", texte(e[2])).put("repris", reprises.size())
+                .put("restants", rows.size() - reprises.size());
     }
 
     /** Lignes a valider de la MAJ, pretes pour ReserveService.majRapide (majLigneId compris). */
@@ -470,8 +600,10 @@ public class MajRapideDocuments {
             JSONObject d = details.getJSONObject(i);
             if (!d.optBoolean("success", false)) {
                 String raison = d.optString("message", d.optString("msg", "Refusé"));
-                em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET str_ETAT = ?1, dt_UPDATED = NOW()"
-                        + " WHERE maj_id = ?2 AND lg_FAMILLE_ID = ?3 AND statut = 'A_VALIDER'")
+                /* une ligne sans saisie n'est pas un echec (rien a reprendre) : elle reste retiree a la sortie */
+                em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET str_ETAT = ?1, dt_ECHEC = CASE WHEN"
+                        + " int_RAYON IS NOT NULL OR int_RESERVE IS NOT NULL THEN NOW() ELSE dt_ECHEC END,"
+                        + " dt_UPDATED = NOW() WHERE maj_id = ?2 AND lg_FAMILLE_ID = ?3 AND statut = 'A_VALIDER'")
                         .setParameter(1, raison.length() > 255 ? raison.substring(0, 255) : raison)
                         .setParameter(2, majId).setParameter(3, d.optString("lg_FAMILLE_ID", "")).executeUpdate();
             }
@@ -567,7 +699,8 @@ public class MajRapideDocuments {
     }
 
     static String libelleLigne(String s) {
-        return "A_VALIDER".equals(s) ? "à valider" : VALIDEE.equals(s) ? "validée" : ANNULEE.equals(s) ? "annulée" : s;
+        return "A_VALIDER".equals(s) ? "à valider" : VALIDEE.equals(s) ? "validée"
+                : ANNULEE.equals(s) ? "annulée" : ECHEC.equals(s) ? "échec" : REPRISE.equals(s) ? "échec repris" : s;
     }
 
     /** Nom de l'officine pour l'en-tete des editions. */
