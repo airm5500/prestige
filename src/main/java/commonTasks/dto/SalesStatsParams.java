@@ -44,6 +44,8 @@ public class SalesStatsParams implements Serializable {
     private String prixachatFiltre;
     private String stockFiltre;
     private String typeFiltre;
+    /** Plan du 14/12, point 2 : type d'ajustement (AJUSTEMENT ou MAJ_RAPIDE), vide = tous. */
+    private String nature;
     /** Zone ajustee : RAYON, RESERVE, ou vide pour ne pas filtrer. */
     private String zone;
     private String rayonId;
@@ -128,6 +130,14 @@ public class SalesStatsParams implements Serializable {
 
     public String getTypeFiltre() {
         return typeFiltre;
+    }
+
+    public String getNature() {
+        return nature;
+    }
+
+    public void setNature(String nature) {
+        this.nature = nature;
     }
 
     public void setTypeFiltre(String typeFiltre) {

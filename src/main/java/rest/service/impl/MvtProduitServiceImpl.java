@@ -1262,6 +1262,13 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             predicates.add(cb.equal(root.get(TAjustementDetail_.typeAjustement).get(MotifAjustement_.id),
                     Integer.valueOf(params.getTypeFiltre())));
         }
+        /* plan du 14/12, point 2 : filtre Type (ajustement du menu ou MAJ rapide) */
+        if (dal.TAjustement.TYPE_MAJ_RAPIDE.equals(params.getNature())) {
+            predicates.add(cb.equal(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE));
+        } else if (dal.TAjustement.TYPE_AJUSTEMENT.equals(params.getNature())) {
+            predicates.add(cb.or(cb.notEqual(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE),
+                    cb.isNull(st.get("strTYPE"))));
+        }
         // Zone ajustee. Les ajustements anterieurs a la gestion par zone n'ont pas de valeur :
         // ils relevent du rayon, comportement historique, et doivent donc rester visibles quand
         // on filtre sur RAYON.

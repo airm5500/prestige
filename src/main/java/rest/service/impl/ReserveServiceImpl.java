@@ -1180,7 +1180,7 @@ public class ReserveServiceImpl implements ReserveService {
                 String produit = (l[2] == null ? "" : l[2]) + " " + (l[3] == null ? "" : l[3]);
                 /* demande du 12/12 : ligne de mise en place (fiche R -> reserve du principal), defaite a l'identique */
                 if (l[4] != null) {
-                    String raison = annulerLigneMiseEnPlace(user, ((Number) l[0]).longValue(), mouvementId,
+                    String raison = annulerLigneMiseEnPlace(user, majId, ((Number) l[0]).longValue(), mouvementId,
                             String.valueOf(l[4]), motifAnnulation);
                     if (raison != null) {
                         refus.put(new JSONObject().put("produit", produit).put("raison", raison));
@@ -1327,18 +1327,48 @@ public class ReserveServiceImpl implements ReserveService {
     }
 
     /** Ajustement (en-tete + ligne) de la fiche R, visible dans le menu des ajustements ; renvoie l'id de la ligne. */
-    private String ajustementFicheR(TFamille source, TUser user, int quantite, int avant, String libelle,
-            String commentaire) {
+    /**
+     * Plan du 14/12, point 2 : une MAJ rapide (mise en place de la reserve) porte UN seul ajustement, qui recoit une
+     * ligne par fiche R ; avant, chaque ligne validee creait son propre ajustement (265 ajustements pour 4 MAJ a ferke).
+     * L'ajustement est cree a la premiere ligne et note sur la MAJ (colonne lg_AJUSTEMENT_ID a la validation,
+     * lg_AJUSTEMENT_ANNULATION_ID a l'annulation) ; la ligne de la MAJ est deja verrouillee par l'appelant. Type
+     * MAJ_RAPIDE (filtre du menu des ajustements).
+     */
+    private dal.TAjustement ajustementDeLaMaj(int majId, boolean annulation, TUser user, String libelle) {
+        String colonne = annulation ? "lg_AJUSTEMENT_ANNULATION_ID" : "lg_AJUSTEMENT_ID";
+        @SuppressWarnings("unchecked")
+        List<Object> deja = em.createNativeQuery("SELECT " + colonne + " FROM maj_rapide_reserve WHERE id = ?1")
+                .setParameter(1, majId).getResultList();
+        if (!deja.isEmpty() && deja.get(0) != null) {
+            dal.TAjustement a = em.find(dal.TAjustement.class, String.valueOf(deja.get(0)));
+            if (a != null) {
+                return a;
+            }
+        }
         Date now = new Date();
         dal.TAjustement a = new dal.TAjustement();
         a.setLgAJUSTEMENTID(UUID.randomUUID().toString());
         a.setLgUSERID(user);
         a.setStrNAME(tronquer(libelle + " du " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(now), 100));
-        a.setStrCOMMENTAIRE(tronquer(commentaire, 100));
+        a.setStrCOMMENTAIRE(tronquer((annulation ? "Annulation de la MAJ rapide n° " : "MAJ rapide n° ") + majId
+                + " (mise en place de la réserve)", 100));
         a.setStrSTATUT("enable");
         a.setDtCREATED(now);
         a.setDtUPDATED(now);
         em.persist(a);
+        em.flush();
+        em.createNativeQuery("UPDATE t_ajustement SET str_TYPE = ?1 WHERE lg_AJUSTEMENT_ID = ?2")
+                .setParameter(1, dal.TAjustement.TYPE_MAJ_RAPIDE).setParameter(2, a.getLgAJUSTEMENTID())
+                .executeUpdate();
+        em.createNativeQuery("UPDATE maj_rapide_reserve SET " + colonne + " = ?1 WHERE id = ?2")
+                .setParameter(1, a.getLgAJUSTEMENTID()).setParameter(2, majId).executeUpdate();
+        return a;
+    }
+
+    private String ajustementFicheR(dal.TAjustement a, TFamille source, int quantite, int avant) {
+        Date now = new Date();
+        a.setDtUPDATED(now);
+        em.merge(a);
         dal.TAjustementDetail d = new dal.TAjustementDetail();
         d.setLgAJUSTEMENTDETAILID(UUID.randomUUID().toString());
         d.setLgAJUSTEMENTID(a);
@@ -1372,7 +1402,10 @@ public class ReserveServiceImpl implements ReserveService {
             @SuppressWarnings("unchecked")
             List<Object[]> en = em.createNativeQuery("SELECT m.id, m.statut, m.lg_USER_ID, m.lg_EMPLACEMENT_ID,"
                     + " m.str_TYPE FROM maj_rapide_reserve m JOIN maj_rapide_reserve_ligne l ON l.maj_id = m.id"
-                    + " WHERE l.id = ?1 LOCK IN SHARE MODE").setParameter(1, ligneId).getResultList();
+                    /* plan du 14/12, point 2 : verrou exclusif (et non partage) sur la MAJ, pris avant les stocks :
+                     * l'ajustement unique de la MAJ y est cree ou relu (deux lignes de la meme MAJ en meme temps
+                     * ne creent pas deux ajustements, et ne s'interbloquent pas en montant d'un verrou partage) */
+                    + " WHERE l.id = ?1 FOR UPDATE").setParameter(1, ligneId).getResultList();
             if (en.isEmpty() || !"EN_COURS".equals(String.valueOf(en.get(0)[1]))
                     || !user.getLgUSERID().equals(String.valueOf(en.get(0)[2]))
                     || !empl.equals(String.valueOf(en.get(0)[3]))
@@ -1453,11 +1486,10 @@ public class ReserveServiceImpl implements ReserveService {
             int q = calc.quantite;
             TEmplacement emplacement = fsPrincipal.getLgEMPLACEMENTID();
             String cipSource = MiseEnPlaceReserve.cip(source.getIntCIP());
-            String cipPrincipal = MiseEnPlaceReserve.cip(principal.getIntCIP());
             Date now = new Date();
             /* fiche R : ajustement negatif, stock a 0, lots sortis */
-            String detailId = ajustementFicheR(source, user, -q, sourceActuel, "Mise en place réserve",
-                    "MAJ rapide n° " + majId + " : vers " + cipPrincipal);
+            String detailId = ajustementFicheR(ajustementDeLaMaj(majId, false, user, "Mise en place réserve"), source,
+                    -q, sourceActuel);
             fsSource.setIntNUMBERAVAILABLE(0);
             fsSource.setIntNUMBER(0);
             fsSource.setDtUPDATED(now);
@@ -1555,7 +1587,7 @@ public class ReserveServiceImpl implements ReserveService {
      * principal perd la quantite (ajustement de reserve inverse, rattache au mouvement d'origine). Renvoie null si la
      * ligne est defaite, sinon la raison du refus (rien n'est alors ecrit par l'appelant, tout ou rien).
      */
-    private String annulerLigneMiseEnPlace(TUser user, long ligneId, String mouvementId, String sourceId,
+    private String annulerLigneMiseEnPlace(TUser user, int majId, long ligneId, String mouvementId, String sourceId,
             String motifAnnulation) {
         String empl = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         TMouvementReserve origine = mouvementId == null ? null : em.find(TMouvementReserve.class, mouvementId);
@@ -1606,8 +1638,8 @@ public class ReserveServiceImpl implements ReserveService {
         int sourceAvant = nz(fsSource.getIntNUMBERAVAILABLE());
         int rayon = nz(fsPrincipal.getIntNUMBERAVAILABLE());
         Date now = new Date();
-        String detailId = ajustementFicheR(source, user, q, sourceAvant, "Annulation mise en place réserve",
-                "Annulation : " + MiseEnPlaceReserve.cip(principal.getIntCIP()));
+        String detailId = ajustementFicheR(ajustementDeLaMaj(majId, true, user, "Annulation mise en place réserve"),
+                source, q, sourceAvant);
         fsSource.setIntNUMBERAVAILABLE(sourceAvant + q);
         fsSource.setIntNUMBER(sourceAvant + q);
         fsSource.setDtUPDATED(now);
