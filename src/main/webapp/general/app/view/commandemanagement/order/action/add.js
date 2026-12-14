@@ -118,6 +118,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
             }
         });
         let store = Ext.create('testextjs.store.Search');
+        /* retours du 14/12 : recherche d'article par « contient » dans la saisie de commande */
+        store.getProxy().setExtraParam('mode', 'contient');
         let store_type = new Ext.data.Store({
             fields: ['str_TYPE_TRANSACTION', 'str_desc'],
             data: [

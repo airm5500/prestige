@@ -3852,7 +3852,7 @@ window.PrestigeRoueBoutons = (function () {
 
 /**
  * Demande du 02/12 : a la creation d'un article (fiche article et creation rapide), un article actif au nom ou au CIP
- * semblable est signale pendant la saisie dans un bandeau ; « Enregistrer » devient « Créer quand même ? » et le second
+ * semblable est signale pendant la saisie dans un bandeau (retours du 14/12 : un article desactive aussi, a part) ; « Enregistrer » devient « Créer quand même ? » et le second
  * clic cree (confirmation dans le bouton, pas de fenetre). Condition de l'utilisateur : aucune lenteur pour
  * l'operation. La recherche (GET fichearticle/semblables, par les index) se fait pendant la saisie ; l'enregistrement
  * ne l'attend que si la saisie vient de changer.
@@ -3874,12 +3874,29 @@ window.PrestigeArticleSemblable = (function () {
             if (!liste.length) {
                 bd.hide();
             } else {
-                bd.add({xtype: 'component', cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
-                    + (liste.length > 1 ? liste.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>'});
-                Ext.each(liste, function (a) {
-                    bd.add({xtype: 'component', cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
-                        + ' <span style="color:#666">(' + (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable') + ')</span>'});
-                });
+                /* retours du 14/12 : les articles desactives sont aussi cites, a part : le produit existe probablement,
+                   mais desactive */
+                var actifs = liste.filter(function (a) { return a.statut !== 'désactivé'; }),
+                    desactives = liste.filter(function (a) { return a.statut === 'désactivé'; });
+                var motif = function (a) {
+                    return a.par === 'CIP identique' ? 'même CIP' : (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable');
+                };
+                if (actifs.length) {
+                    bd.add({xtype: 'component', cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
+                        + (actifs.length > 1 ? actifs.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>'});
+                    Ext.each(actifs, function (a) {
+                        bd.add({xtype: 'component', cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
+                            + ' <span style="color:#666">(' + motif(a) + ')</span>'});
+                    });
+                }
+                if (desactives.length) {
+                    bd.add({xtype: 'component', cls: 'article-semblable-titre article-semblable-desactive', html: '<span style="color:#9a5a00;font-weight:bold">'
+                        + 'Ce produit existe probablement, mais désactivé :</span>'});
+                    Ext.each(desactives, function (a) {
+                        bd.add({xtype: 'component', cls: 'article-semblable article-semblable-desactive', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
+                            + ' <span style="color:#666">(désactivé, ' + motif(a) + ')</span>'});
+                    });
+                }
                 bd.add({xtype: 'component', html: '<span style="color:#555">Vérifiez qu\'il ne s\'agit pas du même article. « Enregistrer » demandera confirmation.</span>'});
                 bd.show();
             }
@@ -3911,7 +3928,10 @@ window.PrestigeArticleSemblable = (function () {
                 url: '../api/v1/fichearticle/semblables', method: 'GET', params: {cip: parts[0], nom: nom},
                 success: function (r) {
                     var x = Ext.JSON.decode(r.responseText, true) || {};
-                    finir(x.success ? (x.data || []) : null);
+                    var l = x.success ? (x.data || []) : null;
+                    /* fiche article : une fiche desactivee au meme CIP a deja son bandeau « Réactiver » */
+                    if (l && o.sansCipIdentique) { l = l.filter(function (a) { return a.par !== 'CIP identique'; }); }
+                    finir(l);
                 },
                 failure: function () { finir(null); }
             });
