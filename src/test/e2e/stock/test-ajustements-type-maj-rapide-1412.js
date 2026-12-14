@@ -111,17 +111,31 @@ const liste = (p) => p.evaluate((g) => {
     await choisirType(p, 'MAJ rapide');
     const url = await p.evaluate(() => { const c = testextjs.app.getController('AjusteListCtr'); let u = null; const o = window.open;
       window.open = (x) => { u = x; return null; }; try { c.onPdfClick(); } finally { window.open = o; } return u; });
-    const rep = await p.request.get(new URL(url, p.url()).toString());
-    const corps = await rep.body();
+    /* adresse relative resolue par la page elle-meme (base du document), comme l'onglet ouvert par le bouton */
+    const rep0 = await p.evaluate(async (u) => { const x = await fetch(u); const b = new Uint8Array(await x.arrayBuffer());
+      let bin = ''; for (let i = 0; i < b.length; i++) { bin += String.fromCharCode(b[i]); }
+      return { status: x.status, type: x.headers.get('content-type'), b64: btoa(bin), fin: x.url }; }, url);
+    let corps = Buffer.from(rep0.b64, 'base64');
+    /* poste de test : le dossier de sortie des editions vient de la configuration du poste (celui de domain1) ; sur un
+       domaine secondaire la redirection repond 404 alors que le fichier est bien produit : on le lit sur le disque */
+    if (corps.slice(0, 5).toString() !== '%PDF-' && /\/data\/reports\/pdf\//.test(rep0.fin || '')) {
+      const nom = decodeURIComponent(rep0.fin.split('/').pop());
+      const dossiers = [process.env.DOSSIER_PDF_POSTE, 'D:/payara5/payara5/glassfish/domains/domain1/applications/prestige/data/reports/pdf'].filter(Boolean);
+      const trouve = dossiers.map((d) => path.join(d, nom)).find((x) => fs.existsSync(x));
+      if (trouve) { corps = fs.readFileSync(trouve); rep0.status = 200; rep0.type = 'application/pdf (lu sur le disque)'; }
+    }
+    const rep = { status: () => rep0.status, headers: () => ({ 'content-type': rep0.type }) };
     const f = path.join(os.tmpdir(), 'ajt-' + Date.now() + '.pdf');
     fs.writeFileSync(f, corps);
     pdfs.push(f);
     let texte = '';
-    try { texte = execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8' }); } catch (e) { texte = 'ERREUR ' + e.message; }
+    const estPdf = corps.slice(0, 5).toString() === '%PDF-';
+    if (!estPdf) { texte = 'PAS UN PDF (' + rep.status() + ', ' + (rep.headers()['content-type'] || '') + ') : ' + corps.slice(0, 300).toString().replace(/\s+/g, ' '); }
+    else try { texte = execFileSync('pdftotext', ['-enc', 'UTF-8', '-layout', f, '-'], { encoding: 'utf8' }); } catch (e) { texte = 'ERREUR ' + e.message; }
     const cipsMaj = [2, 3, 4].map((i) => cipDe(produits[i])), cipsMenu = [0, 1].map((i) => cipDe(produits[i]));
     ok('5. PDF (filtre MAJ rapide, adresse avec nature=MAJ_RAPIDE) : produits de la MAJ rapide présents, pas ceux de l\'ajustement du menu',
       /nature=MAJ_RAPIDE/.test(url) && cipsMaj.every((c) => texte.includes(c)) && cipsMenu.every((c) => !texte.includes(c)),
-      url + ' / ' + JSON.stringify({ cipsMaj, cipsMenu, presents: cipsMaj.concat(cipsMenu).filter((c) => texte.includes(c)) }));
+      url + ' / ' + JSON.stringify({ cipsMaj, cipsMenu, presents: cipsMaj.concat(cipsMenu).filter((c) => texte.includes(c)) }) + (estPdf ? '' : ' / ' + texte));
 
     /* 6. ergonomie */
     await p.setViewportSize({ width: 1280, height: 600 });
