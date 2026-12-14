@@ -1,8 +1,9 @@
 /* MESURE DE LA MEMOIRE DE L'ECRAN DE VENTE SUR 300 SCANS (14/12, plantages de Firefox par manque de memoire a Ferke).
  *
  * Par l'ecran (compte de test, vente au comptant), comme une douchette : CIP tape vite puis Entree, 10 produits du jeu
- * d'essai tour a tour ; une nouvelle vente toutes les 10 lectures (la precedente est mise en attente par la fenetre
- * « Quitter la vente », comme a la caisse), donc 30 ventes de 10 lectures.
+ * d'essai tour a tour ; toutes les 10 lectures la vente est terminee comme a la caisse (AFFICHER NET A PAYER, montant
+ * recu, TERMINER LA VENTE, ticket non imprime), donc 30 ventes de 10 lectures, sans repasser par le menu.
+ * La fuite trouvee le 14/12 (menu volant de la navigation jamais detruit) est couverte par test-menu-volant-detruit-1412.
  * Toutes les 25 lectures, apres un ramasse-miettes force : tas JavaScript utilise, noeuds du DOM, ecouteurs, composants
  * ExtJS, magasins ExtJS, elements caches d'ExtJS. Attendu : pas de croissance reguliere (fuite) d'une vente a l'autre.
  * Tout est retire a la fin (audits/commun.js). Lancement : BASE=... DB_TEST=... node src/test/e2e/vente/mesure-memoire-scans-1412.js
@@ -14,13 +15,27 @@ const fs = require('fs');
 const LECTURES = Number(process.env.LECTURES || 300);
 const PAR_VENTE = 10;
 
+async function terminer(p) {
+  const net = p.waitForResponse((x) => /\/vente\/net\//.test(x.url()), { timeout: 30000 });
+  await C.vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn'); await net; await p.waitForTimeout(1000);
+  if (await C.vues.texteMessage(p)) { await C.vues.repondre(p, 'ok').catch(() => {}); }
+  const r = await C.rail(p);
+  await C.vues.cliquer(p, 'doventemanager #contenu #montantRecu'); await p.keyboard.press('Control+A');
+  await p.keyboard.type(String(r.net.valeur), { delay: 40 }); await p.keyboard.press('Tab'); await p.waitForTimeout(500);
+  const clo = p.waitForResponse((x) => /\/vente\/cloturer\//.test(x.url()), { timeout: 120000 });
+  await C.vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #btnCloture');
+  const rc = await clo; if (!rc.ok() || (await rc.json().catch(() => ({}))).success === false) { throw new Error('Clôture refusée : HTTP ' + rc.status()); } await p.waitForTimeout(1500);
+  const m = await C.vues.texteMessage(p); if (/imprimer le ticket/i.test(m)) { await C.vues.repondre(p, 'no'); }
+  await p.waitForTimeout(1500);
+  if (!(await C.venteCourante(p))) { await C.vues.cliquer(p, 'cloturerventemanager #addBtn').catch(() => {}); await p.waitForTimeout(1500); }
+}
 async function scanner(p, cipProduit) {
   await C.vues.cliquer(p, C.CHAMP_PRODUIT);
   await p.keyboard.press('Control+A');
   await p.keyboard.type(cipProduit, { delay: 8 });
   const rep = p.waitForResponse((r) => /\/vente\/add\/(assurance|item|vno)/.test(r.url()), { timeout: 60000 });
   await p.keyboard.press('Enter');
-  await rep;
+  const ra = await rep; if (!ra.ok() || (await ra.json().catch(() => ({}))).success === false) { throw new Error('Lecture refusée : HTTP ' + ra.status()); }
   await p.waitForTimeout(700);
 }
 
@@ -49,9 +64,8 @@ async function scanner(p, cipProduit) {
     await relever(0);
     for (let n = 1; n <= LECTURES; n++) {
       await scanner(p, produits[(n - 1) % produits.length].cip);
-      if (n % PAR_VENTE === 0) { C.noterVente(await C.venteCourante(p)); }
+      if (n % PAR_VENTE === 0) { C.noterVente(await C.venteCourante(p)); await terminer(p); }
       if (n % 25 === 0) { await relever(n); }
-      if (n % PAR_VENTE === 0 && n < LECTURES) { await C.nouvelleVente(p); }
     }
     /* croissance par 100 lectures : pente des moindres carres sur les releves apres les 50 premieres lectures */
     const pente = (cle) => { const pts = releves.filter((r) => r.lectures >= 50); const nb = pts.length;

@@ -42,6 +42,8 @@ const { ok, A } = C;
     ok('Composants ExtJS stables entre la 3e et la 7e ouverture (écart < 10)', dComp < 10, 'ecart ' + dComp);
     ok('Noeuds du DOM stables entre la 3e et la 7e ouverture (écart < 300)', dNoeuds < 300, 'ecart ' + dNoeuds);
     ok('Témoin : l\'écran choisi est affiché à la dernière ouverture', await p.evaluate((x) => Ext.ComponentQuery.query(x).some((c) => c.isVisible(true)), r[7].ecran), r[7].ecran);
+  } catch (e) {
+    ok('Test mené jusqu\'au bout', false, e.message);
   } finally {
     C.noterVente(await C.venteCourante(p).catch(() => null));
     await s.b.close().catch(() => {});
