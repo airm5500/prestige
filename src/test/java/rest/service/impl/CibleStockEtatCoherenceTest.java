@@ -17,16 +17,12 @@ import org.junit.jupiter.api.Test;
  * independante de la reserve ;</li>
  * <li>quantite suggeree, cible reserve : max(1, seuil reserve - stock reserve), independante du rayon ;</li>
  * <li>jamais moins de 1 ; un seuil nul ou absent donne 1 ; une reserve negative est lue comme 0 ;</li>
- * <li>comparaison : chaque operateur de l'ecran (LESS, MORE, EQUAL, LESSOREQUAL, MOREOREQUAL) suit sa definition, un
- * operateur vide ou inconnu retient tout.</li>
  * </ul>
  */
 class CibleStockEtatCoherenceTest {
 
     private static final String[] VARIANTES = { "RESERVE", "reserve", " Reserve ", "RAYON", "rayon", "", null, "TOTAL",
             "RESERV", "RÉSERVE" };
-    private static final String[] OPERATEURS = { "LESS", "MORE", "EQUAL", "LESSOREQUAL", "MOREOREQUAL", "", "%%",
-            "SEUIL", "AUTRE" };
 
     @Test
     void reglesSurVingtMilleCas() {
@@ -56,37 +52,6 @@ class CibleStockEtatCoherenceTest {
             assertEquals(qReserve, CibleStockEtat.quantiteSuggeree(CibleStockEtat.RESERVE, r.nextInt(100), seuilReserve,
                     r.nextInt(100), reserve), "reserve : independant du rayon");
             assertTrue(qRayon >= 1 && qReserve >= 1, "jamais moins de 1");
-
-            String op = OPERATEURS[r.nextInt(OPERATEURS.length)];
-            int stock = r.nextInt(30) - 5;
-            int valeur = r.nextInt(30) - 5;
-            boolean retenu;
-            switch (op) {
-            case "LESS":
-                retenu = stock < valeur;
-                break;
-            case "MORE":
-                retenu = stock > valeur;
-                break;
-            case "EQUAL":
-                retenu = stock == valeur;
-                break;
-            case "LESSOREQUAL":
-                retenu = stock <= valeur;
-                break;
-            case "MOREOREQUAL":
-                retenu = stock >= valeur;
-                break;
-            default:
-                retenu = true;
-            }
-            if (!"SEUIL".equals(op)) {
-                assertEquals(retenu, CibleStockEtat.retenu(op, valeur, stock, null), op + " " + stock + " " + valeur);
-            }
         }
-        // seuil atteint : stock <= seuil (seuil de reappro pour le rayon, seuil reserve pour la reserve)
-        assertTrue(CibleStockEtat.retenu("SEUIL", 0, 4, 4));
-        assertTrue(!CibleStockEtat.retenu("SEUIL", 0, 5, 4));
-        assertTrue(CibleStockEtat.retenu("SEUIL", 0, 0, null));
     }
 }

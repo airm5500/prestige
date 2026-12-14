@@ -94,6 +94,9 @@ const regle = (op, v, s) => ({ LESS: s < v, MORE: s > v, EQUAL: s === v, LESSORE
     ok('1. Liste « Stock comparé » présente, « Rayon » par défaut', !!liste && liste.valeur === 'RAYON', JSON.stringify(liste));
     ok('6. [1280x600] la liste « Stock comparé » est dans la fenêtre et reçoit le clic', !!liste && liste.dedans && liste.recoit, JSON.stringify(liste));
     if (!liste) { throw new Error('liste « Stock comparé » absente (ancien code)'); }
+    /* contre-verification Codex : changer de cible depuis la page 2 doit repartir de la page 1 */
+    await V.cliquer(p, 'etatstock pagingtoolbar button[itemId=next]');
+    await p.waitForFunction(() => { const s = Ext.ComponentQuery.query('etatstock')[0].getStore(); return !s.isLoading() && s.currentPage === 2; }, null, { timeout: 30000 });
     await V.choisir(p, 'etatstock combobox#stockCible', 'Réserve');
     await V.choisir(p, 'etatstock combobox#str_TYPE_TRANSACTION', 'Inferieur ou egal a');
     const charge = p.waitForResponse((r) => /\/etat-stock\?/.test(r.url()) && /stock_cible=RESERVE/.test(r.url()), { timeout: 60000 }).catch(() => null);
@@ -101,9 +104,11 @@ const regle = (op, v, s) => ({ LESS: s < v, MORE: s > v, EQUAL: s === v, LESSORE
     await p.keyboard.press('Control+A'); await p.keyboard.type('5', { delay: 30 }); await p.keyboard.press('Enter');
     const rep = await charge;
     await p.waitForFunction(() => !Ext.ComponentQuery.query('etatstock')[0].getStore().isLoading(), null, { timeout: 60000 });
-    const grille = await p.evaluate(() => { const s = Ext.ComponentQuery.query('etatstock')[0].getStore(); return { total: s.getTotalCount() }; });
+    const grille = await p.evaluate(() => { const s = Ext.ComponentQuery.query('etatstock')[0].getStore(); return { total: s.getTotalCount(), lignes: s.getCount(), page: s.currentPage, taille: s.pageSize }; });
     const ref = totalBase('RESERVE', 'LESSOREQUAL', 5);
     ok('1. Réserve <= 5 à l\'écran : total de la grille = base', !!rep && grille.total === ref, JSON.stringify({ grille, ref }));
+    ok('1. Recherche lancée depuis la page 2 : retour en page 1, lignes affichées (pas de grille vide avec un total positif)',
+      grille.page === 1 && grille.lignes === Math.min(ref, grille.taille) && /start=0/.test(rep ? rep.url() : ''), JSON.stringify({ grille, url: rep && rep.url().slice(-120) }));
 
     const ligne = async (prod) => { const r = await api('GET', `../api/v1/etat-stock?search_value=${prod.cip}&stock_cible=RESERVE&str_TYPE_TRANSACTION=LESSOREQUAL&int_NUMBER=5&limit=50`);
       return (r.results || []).find((x) => x.lg_FAMILLE_ID === prod.id) || null; };
