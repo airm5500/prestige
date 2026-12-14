@@ -420,13 +420,15 @@ if (process.env.NETTOYER_SEUL === '1') {
         'X-Prestige-Utilisateur': idUser(se.i) }, ent || {}), body: JSON.stringify(corps) }).then(async (r) => { let o = {}; const t = await r.text(); try { o = JSON.parse(t); } catch (e) { o = { brut: t.slice(0, 120) }; } o.http = r.status; return o; })
         .catch((e) => ({ http: 0, msg: String(e) }));
       /* cloture d'une vente du tour precedent, en meme temps que les creations du tour : meme chemin que le terminal */
+      const dureesCreation = [], dureesCloture = [];
       const cloturer = async (v) => {
+        const tc = Date.now();
         const n = (await poster(v.se, 'v1/vente/net/vno', { venteId: v.id, remiseId: '', checkUg: false })).data || {};
         const net = n.montantNet;
         const c = await poster(v.se, 'v1/vente/cloturer/vno', { venteId: v.id, typeVenteId: '1', natureVenteId: '1', devis: false, remiseId: '', userVendeurId: idUser(v.se.i), montantRecu: net,
           montantRemis: 0, montantPaye: net, totalRecap: net, partTP: 0, typeRegleId: '1', clientId: '', nom: '', commentaire: '', banque: '', lieux: '', marge: n.marge || 0, data: n,
           reglements: [{ typeReglement: '1', montant: net, montantAttentu: net }] }, {});
-        if (c.http === 200 && c.success === true) { cloturees++; clotureesIds.push(v); } else { clotureKo.push({ compte: login(v.se.i), http: c.http, msg: String(c.msg || c.brut || '').slice(0, 120) }); }
+        if (c.http === 200 && c.success === true) { cloturees++; clotureesIds.push(v); dureesCloture.push(Date.now() - tc); } else { clotureKo.push({ compte: login(v.se.i), http: c.http, msg: String(c.msg || c.brut || '').slice(0, 120) }); }
       };
       const t0 = Date.now();
       for (let tour = 0; tour <= TOURS; tour++) {
@@ -435,12 +437,16 @@ if (process.env.NETTOYER_SEUL === '1') {
           const pr = etat.produits[(tour * 7 + se.i * 3 + j) % etat.produits.length];
           const corps = { typeVenteId: '1', natureVenteId: '1', produitId: pr.id, itemPu: pr.pu, qte: 1, qteServie: 1, devis: false, prevente: false, remiseId: '', userVendeurId: idUser(se.i), venteId: null };
           envoyees++;
+          const tk = Date.now();
           const o = await poster(se, 'v1/vente/add/vno', corps, { 'X-Client-Ref': MARQUE_PIC + '-RAF-' + Date.now().toString(36) + '-' + tour + '-' + se.i + '-' + j });
           http[o.http] = (http[o.http] || 0) + 1;
-          if (o.http === 200 && o.data && o.data.lgPREENREGISTREMENTID) { creees++; ids.add(o.data.lgPREENREGISTREMENTID); if (j === 0) { aCloturer.push({ se, id: o.data.lgPREENREGISTREMENTID, produit: pr.id }); } }
+          if (o.http === 200 && o.data && o.data.lgPREENREGISTREMENTID) { dureesCreation.push(Date.now() - tk); creees++; ids.add(o.data.lgPREENREGISTREMENTID); if (j === 0) { aCloturer.push({ se, id: o.data.lgPREENREGISTREMENTID, produit: pr.id }); } }
           else { refuses.push({ tour, compte: login(se.i), http: o.http, msg: String(o.msg || o.brut || '').slice(0, 120) }); }
         }))));
       }
+      const resume = (d) => { const t = d.slice().sort((a, b) => a - b); const c = (q) => t.length ? t[Math.min(t.length - 1, Math.floor(q * t.length))] : 0;
+        return 'mediane ' + c(0.5) + ' ms, 9e decile ' + c(0.9) + ' ms, max ' + (t[t.length - 1] || 0) + ' ms (' + t.length + ')'; };
+      console.log('   durees (sans valeur de mesure si MESURE=0) : creations reussies ' + resume(dureesCreation) + ' ; clotures reussies ' + resume(dureesCloture));
       const jr = journalGrave();
       const graves = jr.graves.filter((l) => /Deadlock|Lock wait timeout/i.test(l));
       console.log('   creations simultanees : ' + envoyees + ' envoyees en ' + TOURS + ' tours de ' + sessions.length * PAR + ', ' + creees + ' creees, ' + refuses.length + ' refusees, HTTP ' + JSON.stringify(http)
