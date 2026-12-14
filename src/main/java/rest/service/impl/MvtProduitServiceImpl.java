@@ -1263,9 +1263,9 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                     Integer.valueOf(params.getTypeFiltre())));
         }
         /* plan du 14/12, point 2 : filtre Type (ajustement du menu ou MAJ rapide) */
-        if (dal.TAjustement.TYPE_MAJ_RAPIDE.equals(params.getNature())) {
+        if (dal.TAjustement.TYPE_MAJ_RAPIDE.equals(params.getTypeAjustement())) {
             predicates.add(cb.equal(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE));
-        } else if (dal.TAjustement.TYPE_AJUSTEMENT.equals(params.getNature())) {
+        } else if (dal.TAjustement.TYPE_AJUSTEMENT.equals(params.getTypeAjustement())) {
             predicates.add(cb.or(cb.notEqual(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE),
                     cb.isNull(st.get("strTYPE"))));
         }

@@ -1326,11 +1326,10 @@ public class ReserveServiceImpl implements ReserveService {
         em.persist(h);
     }
 
-    /** Ajustement (en-tete + ligne) de la fiche R, visible dans le menu des ajustements ; renvoie l'id de la ligne. */
     /**
      * Plan du 14/12, point 2 : une MAJ rapide (mise en place de la reserve) porte UN seul ajustement, qui recoit une
-     * ligne par fiche R ; avant, chaque ligne validee creait son propre ajustement (265 ajustements pour 4 MAJ a ferke).
-     * L'ajustement est cree a la premiere ligne et note sur la MAJ (colonne lg_AJUSTEMENT_ID a la validation,
+     * ligne par fiche R ; avant, chaque ligne validee creait son propre ajustement (265 ajustements pour 4 MAJ a
+     * ferke). L'ajustement est cree a la premiere ligne et note sur la MAJ (colonne lg_AJUSTEMENT_ID a la validation,
      * lg_AJUSTEMENT_ANNULATION_ID a l'annulation) ; la ligne de la MAJ est deja verrouillee par l'appelant. Type
      * MAJ_RAPIDE (filtre du menu des ajustements).
      */
@@ -1402,9 +1401,11 @@ public class ReserveServiceImpl implements ReserveService {
             @SuppressWarnings("unchecked")
             List<Object[]> en = em.createNativeQuery("SELECT m.id, m.statut, m.lg_USER_ID, m.lg_EMPLACEMENT_ID,"
                     + " m.str_TYPE FROM maj_rapide_reserve m JOIN maj_rapide_reserve_ligne l ON l.maj_id = m.id"
-                    /* plan du 14/12, point 2 : verrou exclusif (et non partage) sur la MAJ, pris avant les stocks :
-                     * l'ajustement unique de la MAJ y est cree ou relu (deux lignes de la meme MAJ en meme temps
-                     * ne creent pas deux ajustements, et ne s'interbloquent pas en montant d'un verrou partage) */
+                    /*
+                     * plan du 14/12, point 2 : verrou exclusif (et non partage) sur la MAJ, pris avant les stocks :
+                     * l'ajustement unique de la MAJ y est cree ou relu (deux lignes de la meme MAJ en meme temps ne
+                     * creent pas deux ajustements, et ne s'interbloquent pas en montant d'un verrou partage)
+                     */
                     + " WHERE l.id = ?1 FOR UPDATE").setParameter(1, ligneId).getResultList();
             if (en.isEmpty() || !"EN_COURS".equals(String.valueOf(en.get(0)[1]))
                     || !user.getLgUSERID().equals(String.valueOf(en.get(0)[2]))

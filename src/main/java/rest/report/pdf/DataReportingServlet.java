@@ -197,7 +197,7 @@ public class DataReportingServlet extends HttpServlet {
                 body.setTypeFiltre(request.getParameter("typeFiltre"));
             } catch (Exception e) {
             }
-            body.setNature(request.getParameter("nature"));
+            body.setTypeAjustement(request.getParameter("nature"));
             try {
                 body.setDtEnd(LocalDate.parse(dtEnd));
                 body.setDtStart(LocalDate.parse(dtStart));
