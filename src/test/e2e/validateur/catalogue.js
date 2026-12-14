@@ -233,6 +233,7 @@ const RAPIDE = [
   { fichier: 'validateur/test-deconditionnement-fiche.js', s: 54, raison: 'a attrape le mouvement 05 en boites au lieu de details et le deconditionnement de 0 boite accepte (06/12) ; en echec sur la fusion du 11/12' },
   { fichier: 'retours/test-ajustement-integrite.js', s: 6, raison: 'ajustement applique une seule fois' },
   { fichier: 'ui-suivi-mvt-article.js', s: 7, raison: 'suivi des mouvements d\'un article rapproche de la base' },
+  { fichier: 'audits/test-ecran-retour-lots.js', s: 12, raison: 'a attrape RF-05 (retour fournisseur valide sans lot : lots inchanges, corrige par 40ebc0343) ; seul test des lots du retour fournisseur (ajout apres la contre-verification Codex du 14/12)' },
   { fichier: 'audits/test-ecran-saisie-perimes.js', s: 15, raison: 'a attrape PE-01 et PE-03 (lots qui ne perdent pas les boites retirees, stock insuffisant non signale)' },
   /* reception de BL et annulations */
   { fichier: 'audits/test-ecran-stock-entree-bl.js', s: 30, raison: 'entree en stock d\'un BL ; jeu d\'essai non remis attrape le 11/12' },

@@ -79,7 +79,8 @@ dira.
 
 - `MODE=complet` (défaut, la nuit, environ 3 h 30) : tout le catalogue, comme avant, plus le module `ergonomie`.
 - `MODE=rapide` (`-Rapide` dans `outils/validateur/lancer-validateur.ps1`) : tous les tests unitaires Java (56 classes,
-  91 s), les 25 tests d'écran critiques de la liste `RAPIDE` de `catalogue.js` et le balayage d'ergonomie. Sortie
+  91 s), les 26 tests d'écran critiques de la liste (25 lors de la campagne jouée, plus les lots du retour
+  fournisseur ajoutés après Codex) `RAPIDE` de `catalogue.js` et le balayage d'ergonomie. Sortie
   `docs/validateur/<date>-rapide`, journaux `validateur-journaux/<date>-rapide` : jamais mêlée à la campagne de nuit.
 - Tableau de bord : titre « campagne RAPIDE », bandeau orange « ce n'est PAS la campagne complète », colonne Mode et
   durée réelle ; modules sans test en mode rapide en **gris** (« non joué en mode rapide »), jamais verts ; table des
@@ -126,9 +127,25 @@ sessions concernées.
 
 ## 4. Contre-vérification Codex
 
-CODEX
+Codex (lecture seule) : `docs/notices/codex-validateur-ergonomie-1412/RETOUR_CODEX.md`. Il a rejoué `test-jugement.js`
+(14/14) et `node --check` (code 0). Reconfirmation point par point, avec la règle : on ne corrige que ce qu'un test prouve
+en échec.
+
+| Point | Avis de Codex | Reconfirmation | Suite |
+|---|---|---|---|
+| 1. Ce que le balayage peut manquer | confirmé : menus de débordement non déroulés, fenêtres flottantes, onglets inactifs, icônes hors des sélecteurs ou hors de la 1re ligne, moitié verrouillée d'une grille ; les 12 px déduits dès le repos peuvent créer des faux positifs (ex. « Actualiser la page » 24x0 sur Emplacement / Dépôt) | exact, lu aux lignes citées ; ce sont des limites de couverture, pas des erreurs de jugement sur les 4 défauts | gardées comme limites (section 5) ; les défauts douteux sont déjà « suspectés », jamais « confirmés » |
+| 2. Lecture seule | infirmé en partie : la règle de `recette-ecrans.js` laisse passer un GET d'écriture hors `api/`, `webservices/` et `.jsp` (servlet `/Doublons`) ; le profil chargé de commande n'installe pas la route | exact : la route n'est posée que dans `balayer`. Vérifié : le tableau de bord commande ne fait que des GET (`api/v1/tableau-bord-commande/*`, tous `@GET`) ; aucun écran balayé n'appelle `/Doublons` ; seules écritures du profil : connexion du compte d'essai, retirée | aucune écriture prouvée : pas de correction |
+| 3. Retrait de ZZE2E-ERGO | infirmé pour un arrêt forcé ; le contrôle final ne compte que `t_user` et `t_role_user` alors que le libellé cite 5 tables | exact. Vérifié après la campagne : 0 ligne pour le compte dans les 183 colonnes d'utilisateur ou d'identifiant de clementine | aucune trace : pas de correction ; un arrêt forcé est rattrapé par le nettoyage de début du passage suivant (`nettoyerCompte` avant l'insertion) |
+| 4. Les 4 défauts reconnus pour la bonne raison | Retours, Emplacement, Ajustement, tableau de bord par le menu : confirmés ; la bulle (dépasse le bas de 1416 px) est rangée à tort sous le défaut connu | exact pour la bulle : la règle ne regarde que le menu et la famille. Le 4/4 tient par le menu seul | la ligne de la bulle est à relire comme « suspecté » ; à rejouer avec le correctif du tableau de bord |
+| 5. Mode rapide | confirmé : jamais pris pour une campagne complète ; une reprise d'un ancien fichier sans `mode` est acceptée ; `test-ecran-retour-lots.js` (RF-05) manque | exact ; les anciens fichiers sans mode sont tous des campagnes complètes | `test-ecran-retour-lots.js` ajouté à `RAPIDE` (12 s) ; reprise : sans conséquence, pas de correction |
+| 6. Lecture du bilan par `jugement.js` | confirmé : 323 cas, `193/323 ECHEC`, ok=false | conforme au journal | rien |
 
 ## 5. Reste à faire, pour décision
 
 - Décider des défauts suspectés (corriger, ou poser une exception commentée).
 - Rejouer le balayage sur la version fusionnée avec les deux branches de correction.
+- Limites connues du balayage (avis de Codex) : menus de débordement non déroulés, première ligne des grilles seulement,
+  12 px de barre superposée supposés, lecture seule garantie par la règle de `recette-ecrans.js` (GET vers `api/`,
+  `webservices/`, `.jsp`).
+- Jouer la campagne rapide sur une base préparée pour le validateur : sur clementine, 6 tests échouent faute de données
+  (section 3). La durée affichée inclut l'attente du verrou global.
