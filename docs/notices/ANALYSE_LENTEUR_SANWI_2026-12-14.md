@@ -96,6 +96,42 @@ erreur de vente ni manque de mémoire.
 4. **Si un profil est enregistré**, le faire pendant la lenteur, avec le réglage « Développement web », l'onglet Prestige
    ouvert et au premier plan. À l'envoi, ne décocher aucun fil.
 
+## Mesure en laboratoire du parcours de sanwi (14/12 au soir)
+
+Test `src/test/e2e/vente/test-memoire-parcours-sanwi-1412.js` (branche `PRES-/fuite-menu-volant-1412`, 969337f5e),
+domain5, base moaye, Chromium.
+- 150 ventes de 3 lignes :
+  - la première ligne cherchée par le nom, choisie au clavier, quantité 2 ;
+  - les deux suivantes lues par leur CIP.
+- Une vente sur 4 : WAVE choisi, fenêtre du client annulée, retour en espèces.
+- Une vente sur 5 : Assurance puis Au comptant.
+- Montant reçu tapé chiffre par chiffre, puis clôture.
+- Écran de vente rouvert par le menu toutes les 15 ventes.
+- Relevé toutes les 10 ventes, après un ramasse-miettes forcé.
+
+| Croissance par 100 ventes | e2b0105df (avant) | 377e63aa2 (menu corrigé) |
+|---|---|---|
+| Mémoire JavaScript | +3,6 Mo | +2,9 Mo |
+| Nœuds (attachés et détachés) | +2 200 | +698 |
+| Composants ExtJS | +165 | +7 |
+| Écouteurs | +336 | +7 |
+| Cache des éléments ExtJS | +738 | 0 |
+
+- **La fuite du menu volant faisait l'essentiel de l'accumulation sur ce parcours.** 377e63aa2 la supprime.
+- **Sans réouverture par le menu** (40 ventes, 377e63aa2), la page reste stable :
+  - éléments affichés : 1 353, sans changement ;
+  - composants, écouteurs et cache : sans changement.
+
+  Il reste environ 5 nœuds détachés et 40 Ko par vente. C'est faible : environ 6 Mo sur un après-midi de 160 ventes.
+- Chaque vente crée et détruit environ 107 composants (numéros ExtJS). C'est l'agitation normale de l'écran, pas une
+  fuite, et cela explique la montée des numéros vue à sanwi.
+- **La sonde intégrée n'est pas en cause.** Ses relevés sont plafonnés (5 000 touches, 400 fonctions) et rechargés à
+  l'ouverture de la page. Ils ne grossissent donc pas avec l'âge de l'onglet.
+- **Limite de la mesure.** La mesure se fait sous Chromium, faute de Firefox pour Playwright sur ce poste. Elle ne
+  reproduit pas des blocages de plusieurs secondes. Le lien entre cette accumulation et les gels de Firefox à sanwi
+  (nettoyage de la mémoire de Firefox sur une page chargée de composants oubliés) reste **supposé**. Pour le confirmer,
+  il faut à sanwi un relevé `about:memory` pendant la lenteur, ou une journée complète avec 377e63aa2.
+
 ## Suite proposée côté Prestige
 
 - Mesurer en laboratoire la mémoire du parcours de vente de sanwi : 150 ventes, 10 réouvertures de l'écran. Comparer
