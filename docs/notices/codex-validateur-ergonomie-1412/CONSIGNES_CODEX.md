@@ -50,5 +50,9 @@ barres superposées).
 Lecture seule : ne lance AUCUN navigateur ni test d'écran (le poste n'en supporte qu'un, et le domaine est tenu par la
 session). Rejoue ce qui ne demande pas de serveur : `node src/test/e2e/validateur/test-jugement.js`,
 `node --check` des fichiers modifiés, et appuie-toi sur les résultats déposés :
-`docs/validateur/ergonomie-1412/` (rapports du balayage) et la campagne rapide `docs/validateur/2026-12-14-rapide/`.
+`docs/validateur/ergonomie-1412/` (balayage sur le WAR 7fe0dc961 : 4/4 défauts du 14/12 ; puis les mêmes écrans avec
+les correctifs des branches `PRES-/retours-1412-tableau-bord` et `PRES-/retours-1412-ecrans` servis en sources locales :
+ils passent). La campagne rapide a été jouée en entier : résultats dans `docs/validateur/2026-12-14-rapide/`
+(`resultats.json`, `TABLEAU_DE_BORD.html`, `CAHIER_RECETTE.md`), journal `D:/projet/p3/validateur-rapide-1412.log`.
+Ne lance pas Maven (il reformate des fichiers du worktree).
 Pour chaque point : confirmé, infirmé ou incertain, avec la preuve.
