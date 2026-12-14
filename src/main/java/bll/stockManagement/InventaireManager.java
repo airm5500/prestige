@@ -1696,8 +1696,34 @@ public class InventaireManager extends bllBase {
         return result;
     }
 
+    /** refus de l'ancienne cloture quand l'inventaire porte des MAJ de la reserve (lu par ws_transactions.jsp) */
+    public static final String MESSAGE_CLOTURE_MAJ_RESERVE = "Cet inventaire contient des MAJ de la réserve : clôturez-le par l'écran.";
+
+    private boolean refusMajReserve;
+    private boolean echecCloture;
+
+    /** vrai si la derniere cloture a echoue (verrou non obtenu, erreur SQL) : rien n'a ete cloture */
+    public boolean isEchecCloture() {
+        return echecCloture;
+    }
+
+    /** vrai si la derniere cloture a ete refusee parce que l'inventaire porte des MAJ de la reserve */
+    public boolean isRefusMajReserve() {
+        return refusMajReserve;
+    }
+
     public long clotureInventaire(String LG_INVENTAIRE_ID) {
         long count = 0;
+        refusMajReserve = false;
+        echecCloture = false;
+        /*
+         * Contre-verification du 13/12 : l'ancienne cloture (procedure stockee) ne connait pas les MAJ rapides de la
+         * reserve saisies dans l'inventaire ; elle les perdrait. Un tel inventaire se cloture par l'ecran. Seconde
+         * relecture : le controle et la procedure tournent dans UNE transaction ouverte par le verrou de l'inventaire
+         * (celui que prend la saisie d'une MAJ) : une MAJ ne peut plus s'enregistrer entre les deux. La procedure
+         * valide elle-meme a la fin (COMMIT), ce qui libere le verrou.
+         */
+        javax.persistence.EntityManager em = this.getOdataManager().getEm();
         String lg_EMPLACEMENT_ID = this.getOTUser().getLgEMPLACEMENTID().getLgEMPLACEMENTID();
         String lg_TYPE_STOCK = "1";
         if (!lg_EMPLACEMENT_ID.equals("1")) {
@@ -1705,14 +1731,44 @@ public class InventaireManager extends bllBase {
         }
         String query = " CALL `proc_clotureinentaire`('" + lg_TYPE_STOCK + "','" + this.getOTUser().getLgUSERID()
                 + "','" + LG_INVENTAIRE_ID + "','" + lg_EMPLACEMENT_ID + "')";
-
+        boolean ouverte = !em.getTransaction().isActive();
         try {
-            Object result = this.getOdataManager().getEm().createNativeQuery(query).getSingleResult();
+            if (ouverte) {
+                em.getTransaction().begin();
+            }
+            em.createNativeQuery("SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1 FOR UPDATE")
+                    .setParameter(1, LG_INVENTAIRE_ID).getResultList();
+            Object majs = em.createNativeQuery("SELECT COUNT(*) FROM t_inventaire_famille"
+                    + " WHERE lg_INVENTAIRE_ID = ?1 AND (int_MAJ_QTE IS NOT NULL OR int_RESERVE_COMPTEE IS NOT NULL)")
+                    .setParameter(1, LG_INVENTAIRE_ID).getSingleResult();
+            if (((Number) majs).longValue() > 0) {
+                if (ouverte && em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+                refusMajReserve = true;
+                this.buildErrorTraceMessage(MESSAGE_CLOTURE_MAJ_RESERVE);
+                return 0;
+            }
+            Object result = em.createNativeQuery(query).getSingleResult();
             count = Long.valueOf(result + "");
-
+            if (ouverte && em.getTransaction().isActive()) {
+                em.getTransaction().commit();
+            }
         } catch (Exception e) {
             count = 0;
+            /*
+             * troisieme relecture Codex : un echec (verrou non obtenu dans le delai, erreur SQL) n'est plus annonce
+             * comme une cloture reussie par ws_transactions.jsp
+             */
+            echecCloture = true;
             e.printStackTrace();
+            try {
+                if (ouverte && em.getTransaction().isActive()) {
+                    em.getTransaction().rollback();
+                }
+            } catch (Exception r) {
+                r.printStackTrace();
+            }
         }
 
         return count;

@@ -1210,10 +1210,26 @@ public class CommandeServiceImpl implements CommandeService {
         try {
             userTransaction.begin();
             transactionOuverte = true;
-            TInventaire inventaire = emg.find(TInventaire.class, inventaireId);
+            /*
+             * Cahier des charges du 13/12 : l'inventaire est verrouille d'abord, comme par la saisie d'une MAJ rapide
+             * sur une ligne : une saisie en cours attend la cloture, puis la voit close ; une seconde cloture aussi.
+             * Contre-verification du 13/12 : le verrou est pris AVANT toute lecture ordinaire. Sous REPEATABLE READ, la
+             * premiere lecture ordinaire fixe l'instantane : lue avant le verrou, elle cachait a la cloture une MAJ
+             * enregistree pendant son attente (MAJ laissee sur une ligne close, sans mouvement).
+             */
+            @SuppressWarnings("unchecked")
+            List<Object> statutVerrouille = emg
+                    .createNativeQuery("SELECT str_STATUT FROM t_inventaire WHERE lg_INVENTAIRE_ID = ?1 FOR UPDATE")
+                    .setParameter(1, inventaireId).getResultList();
+            TInventaire inventaire = statutVerrouille.isEmpty() ? null : emg.find(TInventaire.class, inventaireId);
             if (inventaire == null) {
                 userTransaction.rollback();
                 return json.put("success", false).put("msg", "Cet inventaire n'existe plus.");
+            }
+            emg.refresh(inventaire);
+            if (Constant.STATUT_IS_CLOSED.equals(String.valueOf(statutVerrouille.get(0)))) {
+                userTransaction.rollback();
+                return json.put("success", false).put("msg", "Cet inventaire est déjà clôturé.");
             }
             boolean isReserve = "reserve".equals(inventaire.getStrTYPE());
             String emplacementId = user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
@@ -1224,6 +1240,7 @@ public class CommandeServiceImpl implements CommandeService {
                     .setParameter("inventaire", inventaireId).getSingleResult();
             int count;
             int etape = 0;
+            ClotureMajReserve.Bilan majReserve = null;
             if (isReserve) {
                 // Inventaire reserve : UNIQUEMENT le stock reserve (type 2), sans toucher au stock rayon.
                 // Analyse Leana du 11/12 : la trace d'abord (reserve avant / apres), sinon le suivi complet n'en dit
@@ -1234,6 +1251,12 @@ public class CommandeServiceImpl implements CommandeService {
                 etapeSql(suivi, ++etape, emg, ClotureInventaireSql.STOCK_PAR_TYPE, inventaireId, emplacementId, userId,
                         "2");
             } else {
+                /*
+                 * Cahier des charges du 13/12 : MAJ rapides et reserves comptees saisies sur les lignes, AVANT
+                 * l'inventaire du rayon (son stock de depart est deja le rayon apres MAJ).
+                 */
+                majReserve = ClotureMajReserve.appliquer(emg, inventaireId, inventaire.getStrNAME(), emplacementId,
+                        userId);
                 etapeSql(suivi, ++etape, emg, ClotureInventaireSql.STOCK_RAYON, inventaireId, emplacementId, userId,
                         null);
                 etapeSql(suivi, ++etape, emg, ClotureInventaireSql.STOCK_PAR_TYPE, inventaireId, emplacementId, userId,
@@ -1282,7 +1305,22 @@ public class CommandeServiceImpl implements CommandeService {
                     new JSONObject().put("lignes", lignesRetenues).put("ecarts", lignesEnEcart)
                             .put("sansEcart", lignesRetenues - lignesEnEcart).put("pourcentageEcart", partEcart)
                             .put("pourcentageConforme", lignesRetenues == 0 ? 0D : 100D - partEcart)
-                            .put("dureeMs", suivi.dureeMs()).put("reserve", isReserve));
+                            .put("dureeMs", suivi.dureeMs()).put("reserve", isReserve)
+                            .put("majReserve", majReserve == null ? 0 : majReserve.maj)
+                            .put("ecartsReserve", majReserve == null ? 0 : majReserve.ecartsReserve));
+        } catch (ClotureMajReserve.Refus e) {
+            // Cahier des charges du 13/12 : une MAJ saisie qui ne peut plus s'appliquer refuse toute la cloture.
+            LOG.log(Level.WARNING, "cloture de l''inventaire {0} refusee : {1}",
+                    new Object[] { inventaireId, e.getMessage() });
+            json.put("success", false).put("msg", e.getMessage());
+            if (suivi != null) {
+                suivi.terminer(false);
+            }
+            try {
+                userTransaction.rollback();
+            } catch (Exception ex) {
+                LOG.log(Level.SEVERE, null, ex);
+            }
         } catch (Exception e) {
             // Toute erreur (verrou en base, donnee inattendue...) annule l'ensemble : rien n'est ecrit a moitie.
             LOG.log(Level.SEVERE, "cloture de l'inventaire " + inventaireId, e);

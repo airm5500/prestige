@@ -198,6 +198,13 @@
             nligne = OInventaireManager.clotureInventaire(lg_INVENTAIRE_ID);
             success = 1;
             result = "Cloture effectuée avec succès; " + nligne + " Articles mis à jour";
+            if (OInventaireManager.isRefusMajReserve()) {
+                success = 0;
+                result = bll.stockManagement.InventaireManager.MESSAGE_CLOTURE_MAJ_RESERVE;
+            } else if (OInventaireManager.isEchecCloture()) {
+                success = 0;
+                result = "Cl\u00f4ture impossible (inventaire en cours de modification ou erreur) : rien n'a \u00e9t\u00e9 cl\u00f4tur\u00e9.";
+            }
             /*if (nligne > 0) {
                 success = 1;
                 result =  "Cloture effectuée avec succès; " + nligne + " Articles mis à jour";

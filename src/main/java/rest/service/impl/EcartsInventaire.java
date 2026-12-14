@@ -28,6 +28,8 @@ public final class EcartsInventaire {
         public String groupe, cip, designation;
         public long prixVente, prixAchat;
         public int machine, compte, reserve;
+        /** cahier des charges du 13/12 : ecart de la reserve comptee (null : reserve non comptee) */
+        public Integer ecartReserve;
 
         public Ligne(String groupe, String cip, String designation, long prixVente, long prixAchat, int machine,
                 int compte, int reserve) {
@@ -44,12 +46,21 @@ public final class EcartsInventaire {
         public int ecart() {
             return compte - machine;
         }
+
+        public int ecartReserve() {
+            return ecartReserve == null ? 0 : ecartReserve;
+        }
+
+        public Ligne avecEcartReserve(Integer ecart) {
+            this.ecartReserve = ecart;
+            return this;
+        }
     }
 
     /** Totaux d'un groupe ou de toute l'edition. */
     public static final class Totaux {
-        public int produits, ecart, reserve;
-        public long compteVente, compteAchat, ecartVente, ecartAchat;
+        public int produits, ecart, reserve, ecartReserve;
+        public long compteVente, compteAchat, ecartVente, ecartAchat, ecartReserveAchat;
 
         void ajouter(Ligne l) {
             produits++;
@@ -59,18 +70,21 @@ public final class EcartsInventaire {
             compteAchat += l.prixAchat * l.compte;
             ecartVente += l.prixVente * l.ecart();
             ecartAchat += l.prixAchat * l.ecart();
+            ecartReserve += l.ecartReserve();
+            ecartReserveAchat += l.prixAchat * l.ecartReserve();
         }
     }
 
     /** Filtre de l'ancienne edition : « manquant », « surplus », ou tous les ecarts. */
     public static boolean retenue(Ligne l, String filtre) {
+        /* cahier des charges du 13/12 : un ecart de reserve compte comme un ecart de la ligne */
         if ("manquant".equalsIgnoreCase(filtre)) {
-            return l.ecart() < 0;
+            return l.ecart() < 0 || l.ecartReserve() < 0;
         }
         if ("surplus".equalsIgnoreCase(filtre)) {
-            return l.ecart() > 0;
+            return l.ecart() > 0 || l.ecartReserve() > 0;
         }
-        return l.ecart() != 0;
+        return l.ecart() != 0 || l.ecartReserve() != 0;
     }
 
     /** Lignes retenues, regroupees dans l'ordre d'arrivee (la requete trie par groupe puis designation). */
@@ -93,6 +107,10 @@ public final class EcartsInventaire {
     }
 
     public static String[] entetes(boolean stock, boolean reserve) {
+        return entetes(stock, reserve, false);
+    }
+
+    public static String[] entetes(boolean stock, boolean reserve, boolean ecartReserve) {
         List<String> e = new ArrayList<>(List.of("CIP", "Désignation", "Prix vente", "Prix achat"));
         if (stock) {
             e.add("Stock machine");
@@ -104,11 +122,16 @@ public final class EcartsInventaire {
         }
         e.add("Écart × prix vente");
         e.add("Écart × prix achat");
+        if (ecartReserve) {
+            e.add("Écart réserve");
+            e.add("Écart réserve × prix achat");
+        }
         return e.toArray(new String[0]);
     }
 
     private static String[] valeurs(String cip, String designation, String pv, String pa, String machine, String compte,
-            String ecart, String reserve, String ev, String ea, boolean stock, boolean avecReserve) {
+            String ecart, String reserve, String ev, String ea, boolean stock, boolean avecReserve,
+            String[] ecartReserve) {
         List<String> v = new ArrayList<>(List.of(cip, designation, pv, pa));
         if (stock) {
             v.add(machine);
@@ -120,10 +143,14 @@ public final class EcartsInventaire {
         }
         v.add(ev);
         v.add(ea);
+        if (ecartReserve != null) {
+            v.add(ecartReserve[0]);
+            v.add(ecartReserve[1]);
+        }
         return v.toArray(new String[0]);
     }
 
-    private static float[] largeurs(boolean stock, boolean reserve) {
+    private static float[] largeurs(boolean stock, boolean reserve, boolean ecartReserve) {
         List<Float> l = new ArrayList<>(List.of(8f, 26f, 7f, 7f));
         if (stock) {
             l.add(7f);
@@ -135,6 +162,10 @@ public final class EcartsInventaire {
         }
         l.add(9f);
         l.add(9f);
+        if (ecartReserve) {
+            l.add(7f);
+            l.add(9f);
+        }
         float[] r = new float[l.size()];
         for (int i = 0; i < r.length; i++) {
             r[i] = l.get(i);
@@ -168,8 +199,13 @@ public final class EcartsInventaire {
      */
     public static List<TableauPdf.Section> sections(List<Ligne> lignes, String filtre, boolean stock, boolean reserve) {
         List<TableauPdf.Section> sections = new ArrayList<>();
-        String[] entetes = entetes(stock, reserve);
-        float[] largeurs = largeurs(stock, reserve);
+        /* cahier des charges du 13/12 : colonnes de l'ecart de reserve seulement si une ligne en a un */
+        boolean avecEcartReserve = false;
+        for (Ligne l : lignes) {
+            avecEcartReserve |= l.ecartReserve != null && l.ecartReserve != 0;
+        }
+        String[] entetes = entetes(stock, reserve, avecEcartReserve);
+        float[] largeurs = largeurs(stock, reserve, avecEcartReserve);
         Totaux general = new Totaux();
         for (Map.Entry<String, List<Ligne>> g : groupes(lignes, filtre).entrySet()) {
             TableauPdf.Section s = new TableauPdf.Section();
@@ -180,16 +216,22 @@ public final class EcartsInventaire {
             s.lignes = new ArrayList<>();
             for (Ligne l : g.getValue()) {
                 general.ajouter(l);
-                s.lignes.add(valeurs(l.cip, l.designation, nombre(l.prixVente), nombre(l.prixAchat),
-                        String.valueOf(l.machine), String.valueOf(l.compte), String.valueOf(l.ecart()),
-                        String.valueOf(l.reserve), nombre(l.prixVente * l.ecart()), nombre(l.prixAchat * l.ecart()),
-                        stock, reserve));
+                s.lignes.add(
+                        valeurs(l.cip, l.designation, nombre(l.prixVente), nombre(l.prixAchat),
+                                String.valueOf(l.machine), String.valueOf(l.compte), String.valueOf(l.ecart()),
+                                String.valueOf(l.reserve), nombre(l.prixVente * l.ecart()),
+                                nombre(l.prixAchat * l.ecart()), stock, reserve,
+                                avecEcartReserve
+                                        ? new String[] { l.ecartReserve == null ? "" : String.valueOf(l.ecartReserve),
+                                                l.ecartReserve == null ? "" : nombre(l.prixAchat * l.ecartReserve) }
+                                        : null));
             }
             Totaux t = totaux(g.getValue());
             s.lignes.add(valeurs("",
                     "Total " + g.getKey() + " (" + t.produits + " produit" + (t.produits > 1 ? "s" : "") + ")", "", "",
                     "", "", String.valueOf(t.ecart), String.valueOf(t.reserve), nombre(t.ecartVente),
-                    nombre(t.ecartAchat), stock, reserve));
+                    nombre(t.ecartAchat), stock, reserve, avecEcartReserve
+                            ? new String[] { String.valueOf(t.ecartReserve), nombre(t.ecartReserveAchat) } : null));
             sections.add(s);
         }
         TableauPdf.Section total = new TableauPdf.Section();
@@ -204,6 +246,21 @@ public final class EcartsInventaire {
         total.lignes.add(new String[] { String.valueOf(general.produits), String.valueOf(general.ecart),
                 nombre(general.compteVente), nombre(general.compteAchat), nombre(general.ecartVente),
                 nombre(general.ecartAchat) });
+        if (avecEcartReserve) {
+            total.entetes = new String[] { "Produits", "Écart", "Valeur comptée (prix vente)",
+                    "Valeur comptée (prix achat)", "Écart × prix vente", "Écart × prix achat", "Écart réserve",
+                    "Écart réserve × prix achat" };
+            total.largeurs = new float[] { 8f, 8f, 14f, 14f, 14f, 14f, 8f, 12f };
+            boolean[] d = droite(total.entetes.length);
+            d[0] = true;
+            d[1] = true;
+            total.droite = d;
+            String[] t0 = total.lignes.get(0);
+            String[] t1 = java.util.Arrays.copyOf(t0, 8);
+            t1[6] = String.valueOf(general.ecartReserve);
+            t1[7] = nombre(general.ecartReserveAchat);
+            total.lignes.set(0, t1);
+        }
         sections.add(total);
         return sections;
     }

@@ -1152,14 +1152,20 @@ public class ReserveServiceImpl implements ReserveService {
         }
         try {
             @SuppressWarnings("unchecked")
-            List<Object> etat = em
-                    .createNativeQuery(
-                            "SELECT statut FROM maj_rapide_reserve WHERE id = ?1 AND lg_EMPLACEMENT_ID = ?2 FOR UPDATE")
+            List<Object[]> etat = em
+                    .createNativeQuery("SELECT m.statut, m.lg_INVENTAIRE_ID, (SELECT v.str_NAME FROM t_inventaire v"
+                            + " WHERE v.lg_INVENTAIRE_ID = m.lg_INVENTAIRE_ID) FROM maj_rapide_reserve m"
+                            + " WHERE m.id = ?1 AND m.lg_EMPLACEMENT_ID = ?2 FOR UPDATE")
                     .setParameter(1, majId).setParameter(2, empl).getResultList();
             if (etat.isEmpty()) {
                 return fail(CODE_MOUVEMENT_INTROUVABLE, "MAJ rapide introuvable.");
             }
-            if ("ANNULEE".equals(String.valueOf(etat.get(0)))) {
+            /* cahier des charges du 13/12 : la MAJ ecrite par la cloture d'un inventaire ne s'annule pas */
+            if (etat.get(0)[1] != null) {
+                return fail(CODE_MAJ_RAPIDE_REFUS, "Cette MAJ rapide vient de la clôture de l'inventaire « "
+                        + etat.get(0)[2] + " » : elle ne peut pas être annulée.");
+            }
+            if ("ANNULEE".equals(String.valueOf(etat.get(0)[0]))) {
                 return fail(CODE_DEJA_ANNULE, "Cette MAJ rapide est déjà annulée.");
             }
             @SuppressWarnings("unchecked")

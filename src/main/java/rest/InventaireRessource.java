@@ -112,7 +112,12 @@ public class InventaireRessource {
             return Response.status(Response.Status.CONFLICT).type("application/json")
                     .entity(new JSONObject().put("success", false).put("errors", refus).toString()).build();
         }
-        inventaireService.refreshStockLigneInventaire(id);
+        if (!inventaireService.refreshStockLigneInventaire(id)) {
+            return Response.status(Response.Status.CONFLICT).type("application/json")
+                    .entity(new JSONObject().put("success", false)
+                            .put("errors", "Inventaire clôturé : le stock de départ n'a pas été actualisé.").toString())
+                    .build();
+        }
         return Response.ok().build();
     }
 
@@ -153,6 +158,203 @@ public class InventaireRessource {
         Integer quantite = in.has("int_NUMBER") && !in.isNull("int_NUMBER") ? in.optInt("int_NUMBER", -1) : null;
         JSONObject json = inventaireService.updateQuantiteLigne(ligneId, quantite);
         return Response.ok().entity(json.toString()).build();
+    }
+
+    /**
+     * Cahier des charges du 13/12 : rapport des MAJ rapides et reserves comptees de l'inventaire (produit, rayon et
+     * reserve avant / apres, reserve comptee, ecart de reserve, personne, heure de saisie). Apres la cloture : valeurs
+     * appliquees (MAJ « Inventaire X », ecart fige) ; avant : valeurs saisies, reserve deduite de la reserve en base.
+     * Droit de la MAJ ou du stock machine (le rapport montre le stock).
+     */
+    @GET
+    @Path("maj-reserve/pdf")
+    @Produces("application/pdf")
+    public Response imprimerMajReserve(@DefaultValue("") @QueryParam("lg_INVENTAIRE_ID") String inventaireId) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            boolean stock = new privilege(odm, user)
+                    .isColonneStockMachineIsAuthorize(commonparameter.P_SHOW_INVENTAIRE);
+            if (!stock && !Droits.a(servletRequest, P_MAJ_RESERVE)) {
+                return Droits.refus(servletRequest, "MAJ rapide de la réserve en inventaire", P_MAJ_RESERVE);
+            }
+            TInventaire inv = StringUtils.isBlank(inventaireId) ? null
+                    : odm.getEm().find(TInventaire.class, inventaireId.trim());
+            if (inv == null) {
+                return Response.status(Response.Status.NOT_FOUND).type("application/json")
+                        .entity(new JSONObject().put("success", false).put("msg", "Inventaire introuvable.").toString())
+                        .build();
+            }
+            java.util.List<rest.service.impl.MajReserveInventaire.LigneRapport> lignes = lignesRapportMajReserve(
+                    odm.getEm(), inv.getLgINVENTAIREID());
+            rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+            Object officine = reportUtil.officineData(user).get("P_H_INSTITUTION");
+            e.officine = officine == null ? "" : officine.toString();
+            e.titre = "MAJ RAPIDES DE LA RÉSERVE PENDANT L'INVENTAIRE";
+            e.sousTitre = StringUtils.defaultString(inv.getStrNAME())
+                    + ("is_Closed".equals(inv.getStrSTATUT()) ? " · clôturé, valeurs appliquées"
+                            : " · en cours, rien n'est encore appliqué en stock")
+                    + " · " + new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm").format(new java.util.Date());
+            e.imprimePar = (StringUtils.defaultString(user.getStrFIRSTNAME()) + " "
+                    + StringUtils.defaultString(user.getStrLASTNAME())).trim();
+            byte[] pdf = rest.report.pdf.TableauPdf.genererSections(e,
+                    rest.service.impl.MajReserveInventaire.sectionsRapport(lignes));
+            String nom = rest.service.impl.EcartsInventaire.nettoyerNomFichier(inv.getStrNAME());
+            return Response.ok(pdf, "application/pdf")
+                    .header("Content-Disposition",
+                            "inline; filename=maj_reserve_" + (nom.length() > 60 ? nom.substring(0, 60) : nom) + ".pdf")
+                    .build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /** Lignes du rapport des MAJ de la reserve, dans l'ordre des emplacements puis des designations. */
+    static java.util.List<rest.service.impl.MajReserveInventaire.LigneRapport> lignesRapportMajReserve(
+            javax.persistence.EntityManager em, String inventaireId) {
+        @SuppressWarnings("unchecked")
+        java.util.List<Object[]> res = em.createNativeQuery("SELECT f.int_CIP, f.str_DESCRIPTION, i.int_MAJ_QTE,"
+                + " i.int_MAJ_RAYON_VU, i.int_MAJ_RESERVE_VU, i.int_RESERVE_COMPTEE, i.int_ECART_RESERVE,"
+                + " TRIM(CONCAT(IFNULL(u.str_FIRST_NAME, ''), ' ', IFNULL(u.str_LAST_NAME, ''))), i.dt_MAJ,"
+                + " ml.int_RAYON_VU, ml.int_RESERVE_VU, ml.int_RAYON, ml.int_RESERVE,"
+                + " (SELECT t.int_NUMBER FROM t_type_stock_famille t WHERE t.lg_FAMILLE_ID = i.lg_FAMILLE_ID"
+                + " AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable' AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID"
+                + " LIMIT 1), i.int_NUMBER_INIT FROM t_inventaire_famille i JOIN t_famille f ON f.lg_FAMILLE_ID = i.lg_FAMILLE_ID"
+                + " LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_STOCK_ID = i.lg_FAMILLE_STOCK_ID"
+                + " LEFT JOIN t_user u ON u.lg_USER_ID = i.lg_USER_MAJ"
+                + " LEFT JOIN maj_rapide_reserve_ligne ml ON ml.lg_INVENTAIRE_FAMILLE_ID = i.lg_INVENTAIRE_FAMILLE_ID"
+                + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
+                + " WHERE i.lg_INVENTAIRE_ID = ?1 AND i.bool_INVENTAIRE = 1 AND i.int_MAJ_QTE IS NOT NULL"
+                + " ORDER BY z.str_LIBELLEE, f.str_DESCRIPTION, i.lg_INVENTAIRE_FAMILLE_ID")
+                .setParameter(1, inventaireId).getResultList();
+        java.util.List<rest.service.impl.MajReserveInventaire.LigneRapport> out = new java.util.ArrayList<>();
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm");
+        for (Object[] r : res) {
+            int q = r[2] == null ? 0 : ((Number) r[2]).intValue();
+            Integer comptee = r[5] == null ? null : ((Number) r[5]).intValue();
+            Integer ecartFige = r[6] == null ? null : ((Number) r[6]).intValue();
+            int rayonAvant, reserveAvant, rayonApres, deduite;
+            if (r[9] != null) {
+                /* MAJ appliquee a la cloture : valeurs ecrites */
+                rayonAvant = ((Number) r[9]).intValue();
+                reserveAvant = ((Number) r[10]).intValue();
+                rayonApres = ((Number) r[11]).intValue();
+                deduite = ((Number) r[12]).intValue();
+            } else if (ecartFige != null && comptee != null) {
+                /* cloture sans transfert (reserve comptee seule) */
+                rayonAvant = r[3] == null ? 0 : ((Number) r[3]).intValue();
+                rayonApres = rayonAvant + q;
+                deduite = comptee - ecartFige;
+                reserveAvant = deduite + q;
+            } else {
+                rayonAvant = r[3] == null ? 0 : ((Number) r[3]).intValue();
+                reserveAvant = r[13] == null ? (r[4] == null ? 0 : ((Number) r[4]).intValue())
+                        : ((Number) r[13]).intValue();
+                rayonApres = r[14] == null ? rayonAvant + q : ((Number) r[14]).intValue();
+                deduite = reserveAvant - q;
+            }
+            Integer ecart = comptee == null ? null : (ecartFige != null ? ecartFige : comptee - deduite);
+            out.add(new rest.service.impl.MajReserveInventaire.LigneRapport(r[0] == null ? "" : r[0].toString(),
+                    (String) r[1], rayonAvant, reserveAvant, rayonApres, deduite, comptee, ecart, (String) r[7],
+                    r[8] == null ? "" : f.format((java.util.Date) r[8])));
+        }
+        return out;
+    }
+
+    /** Droit du cahier des charges du 13/12 : MAJ rapide de la reserve et reserve comptee depuis la saisie. */
+    public static final String P_MAJ_RESERVE = "P_INVENTAIRE_MAJ_RESERVE";
+
+    /**
+     * Cahier des charges du 13/12 : valeurs de la bulle de MAJ rapide d'une ligne (lues a son ouverture, avec le droit
+     * de la MAJ) : rayon de depart hors MAJ, reserve en base, MAJ et reserve comptee deja saisies.
+     */
+    @GET
+    @Path("ligne/maj-reserve")
+    public Response lireMajReserveLigne(@DefaultValue("") @QueryParam("id") String id) {
+        Response refus = Droits.refus(servletRequest, "MAJ rapide de la réserve en inventaire", P_MAJ_RESERVE);
+        if (refus != null) {
+            return refus;
+        }
+        long ligneId;
+        try {
+            ligneId = Long.parseLong(id.trim());
+        } catch (NumberFormatException e) {
+            return Response.status(404).type("application/json")
+                    .entity(new JSONObject().put("success", false).put("errors", "Ligne introuvable.").toString())
+                    .build();
+        }
+        dataManager odm = new dataManager();
+        odm.initEntityManager();
+        try {
+            @SuppressWarnings("unchecked")
+            java.util.List<Object[]> res = odm.getEm().createNativeQuery("SELECT i.int_NUMBER_INIT, i.int_MAJ_QTE,"
+                    + " i.int_RESERVE_COMPTEE, (SELECT t.int_NUMBER FROM t_type_stock_famille t"
+                    + " WHERE t.lg_FAMILLE_ID = i.lg_FAMILLE_ID AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable'"
+                    + " AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID LIMIT 1), i.int_NUMBER FROM t_inventaire_famille i"
+                    + " LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_STOCK_ID = i.lg_FAMILLE_STOCK_ID"
+                    + " WHERE i.lg_INVENTAIRE_FAMILLE_ID = ?1").setParameter(1, ligneId).getResultList();
+            if (res.isEmpty()) {
+                return Response.status(404).type("application/json")
+                        .entity(new JSONObject().put("success", false).put("errors", "Ligne introuvable.").toString())
+                        .build();
+            }
+            Object[] r = res.get(0);
+            int depart = zero(r[0] == null ? null : ((Number) r[0]).intValue());
+            Integer q = r[1] == null ? null : ((Number) r[1]).intValue();
+            JSONObject o = new JSONObject().put("success", true).put("base", depart - (q == null ? 0 : q))
+                    .put("avecReserve", r[3] != null).put("reserve", r[3] == null ? 0 : ((Number) r[3]).intValue())
+                    .put("compte", r[4] == null ? 0 : ((Number) r[4]).intValue());
+            if (q != null) {
+                o.put("quantite", q.intValue()).put("rayon", depart);
+            }
+            if (r[2] != null) {
+                o.put("reserveComptee", ((Number) r[2]).intValue());
+            }
+            return Response.ok().type("application/json").entity(o.toString()).build();
+        } finally {
+            odm.closeEntityManager();
+        }
+    }
+
+    /**
+     * Cahier des charges du 13/12 : MAJ rapide de la reserve (rayon OU reserve, l'autre deduit) et reserve comptee
+     * saisies sur une ligne d'inventaire du rayon. Rien ne bouge en stock avant la cloture. Champs vides : la MAJ est
+     * retiree. Statut : 403 sans le droit, 404, 409 inventaire clos, 422 saisie refusee.
+     */
+    @POST
+    @Path("ligne/maj-reserve")
+    public Response majReserveLigne(String payload) {
+        Response refus = Droits.refus(servletRequest, "MAJ rapide de la réserve en inventaire", P_MAJ_RESERVE);
+        if (refus != null) {
+            return refus;
+        }
+        JSONObject in = StringUtils.isBlank(payload) ? new JSONObject() : new JSONObject(payload);
+        Long ligneId;
+        try {
+            ligneId = Long.valueOf(in.optString("lg_INVENTAIRE_FAMILLE_ID", "").trim());
+        } catch (NumberFormatException e) {
+            ligneId = null;
+        }
+        Integer[] v = new Integer[3];
+        String[] cles = { "rayon", "reserve", "reserveComptee" };
+        for (int i = 0; i < cles.length; i++) {
+            String t = in.isNull(cles[i]) ? "" : in.optString(cles[i], "").trim();
+            if (t.isEmpty()) {
+                continue;
+            }
+            try {
+                v[i] = Integer.valueOf(t);
+            } catch (NumberFormatException e) {
+                return Response.status(422).type("application/json").entity(new JSONObject().put("success", false)
+                        .put("errors", "Quantité invalide : nombre entier attendu.").toString()).build();
+            }
+        }
+        JSONObject json = inventaireService.enregistrerMajReserve(ligneId, v[0], v[1], v[2], currentUser());
+        return Response.status(json.optInt("status", 200)).type("application/json").entity(json.toString()).build();
     }
 
     /**
@@ -261,7 +463,11 @@ public class InventaireRessource {
         try {
             boolean autorise = new privilege(odm, user)
                     .isColonneStockMachineIsAuthorize(commonparameter.P_SHOW_INVENTAIRE);
-            return Response.ok().entity(new JSONObject().put("authorize", autorise).toString()).build();
+            /* cahier des charges du 13/12 : bouton de MAJ rapide de la reserve sur les lignes */
+            boolean majReserve = Droits.a(servletRequest, P_MAJ_RESERVE);
+            return Response.ok()
+                    .entity(new JSONObject().put("authorize", autorise).put("majReserve", majReserve).toString())
+                    .build();
         } catch (Exception e) {
             // En cas de doute on refuse : mieux vaut ne pas proposer le stock que l'exposer a tort.
             LOG.log(Level.WARNING, "privilegeStock", e);
@@ -842,8 +1048,12 @@ public class InventaireRessource {
             JSONArray resultats = new JSONArray();
             java.util.Map<Long, Long> vendus = VENDUS_APRES.equalsIgnoreCase(type)
                     ? manager.quantitesVenduesApres(lignes) : null;
+            /* cahier des charges du 13/12 : rayon et reserve machine de la page, une requete pour toute la page */
+            java.util.Map<Long, int[]> stocks = stocksDesLignes(odm.getEm(), lignes);
+            boolean majVisible = Droits.a(servletRequest, P_MAJ_RESERVE);
             for (dal.TInventaireFamille ligne : lignes) {
-                JSONObject json = ligneDetailInventaire(ligne, colonneStockVisible);
+                JSONObject json = ligneDetailInventaire(ligne, colonneStockVisible,
+                        stocks.get(ligne.getLgINVENTAIREFAMILLEID()), majVisible);
                 if (vendus != null) {
                     json.put("int_VENDU_DEPUIS", vendus.getOrDefault(ligne.getLgINVENTAIREFAMILLEID(), 0L));
                 }
@@ -905,7 +1115,62 @@ public class InventaireRessource {
         return new String[] { code == null ? "" : code.trim(), groupe };
     }
 
+    /**
+     * Cahier des charges du 13/12 : rayon et reserve machine des lignes d'une page, en une requete. Valeur : {rayon,
+     * reserve, 1 si le produit a une reserve configuree}. Echec : table vide, la page s'affiche sans le rappel.
+     */
+    static java.util.Map<Long, int[]> stocksDesLignes(javax.persistence.EntityManager em,
+            java.util.List<dal.TInventaireFamille> lignes) {
+        java.util.Map<Long, int[]> m = new java.util.HashMap<>();
+        if (lignes == null || lignes.isEmpty()) {
+            return m;
+        }
+        StringBuilder ids = new StringBuilder();
+        for (dal.TInventaireFamille l : lignes) {
+            ids.append(ids.length() == 0 ? "" : ",").append(l.getLgINVENTAIREFAMILLEID().longValue());
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            java.util.List<Object[]> res = em.createNativeQuery("SELECT i.lg_INVENTAIRE_FAMILLE_ID,"
+                    + " IFNULL(s.int_NUMBER_AVAILABLE, 0), (SELECT t.int_NUMBER FROM t_type_stock_famille t"
+                    + " WHERE t.lg_FAMILLE_ID = i.lg_FAMILLE_ID AND t.lg_TYPE_STOCK_ID = '2' AND t.str_STATUT = 'enable'"
+                    + " AND t.lg_EMPLACEMENT_ID = s.lg_EMPLACEMENT_ID LIMIT 1),"
+                    /*
+                     * contre-verification du 13/12 : apres la cloture, la ligne affiche les valeurs appliquees (comme
+                     * le rapport), lues sur la ligne de la MAJ « Inventaire X »
+                     */
+                    + " (SELECT ml.int_RAYON FROM maj_rapide_reserve_ligne ml WHERE ml.lg_INVENTAIRE_FAMILLE_ID"
+                    + " = i.lg_INVENTAIRE_FAMILLE_ID AND ml.statut = 'VALIDEE' LIMIT 1),"
+                    + " (SELECT ml.int_RESERVE FROM maj_rapide_reserve_ligne ml WHERE ml.lg_INVENTAIRE_FAMILLE_ID"
+                    + " = i.lg_INVENTAIRE_FAMILLE_ID AND ml.statut = 'VALIDEE' LIMIT 1) FROM t_inventaire_famille i"
+                    + " LEFT JOIN t_famille_stock s ON s.lg_FAMILLE_STOCK_ID = i.lg_FAMILLE_STOCK_ID"
+                    + " WHERE i.lg_INVENTAIRE_FAMILLE_ID IN (" + ids + ")").getResultList();
+            for (Object[] r : res) {
+                m.put(((Number) r[0]).longValue(), new int[] { ((Number) r[1]).intValue(),
+                        r[2] == null ? 0 : ((Number) r[2]).intValue(), r[2] == null ? 0 : 1, r[3] == null ? 0 : 1,
+                        r[3] == null ? 0 : ((Number) r[3]).intValue(), r[4] == null ? 0 : ((Number) r[4]).intValue() });
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "stocks des lignes d'inventaire", e);
+        }
+        return m;
+    }
+
     static JSONObject ligneDetailInventaire(dal.TInventaireFamille ligne, boolean colonneStockVisible) {
+        return ligneDetailInventaire(ligne, colonneStockVisible, null);
+    }
+
+    static JSONObject ligneDetailInventaire(dal.TInventaireFamille ligne, boolean colonneStockVisible, int[] stocks) {
+        return ligneDetailInventaire(ligne, colonneStockVisible, stocks, colonneStockVisible);
+    }
+
+    /**
+     * {@code majVisible} : droit de la MAJ de la reserve. Les valeurs de la MAJ (rayon et reserve vus, reserve deduite,
+     * libelle) revelent le stock machine : elles ne partent qu'avec le droit du stock ou celui de la MAJ
+     * (contre-verification du 13/12).
+     */
+    static JSONObject ligneDetailInventaire(dal.TInventaireFamille ligne, boolean colonneStockVisible, int[] stocks,
+            boolean majVisible) {
         JSONObject json = new JSONObject();
         dal.TFamille produit = ligne.getLgFAMILLEID();
         json.put("lg_INVENTAIRE_FAMILLE_ID", ligne.getLgINVENTAIREFAMILLEID());
@@ -950,7 +1215,54 @@ public class InventaireRessource {
         json.put("is_AUTHORIZE_STOCK", colonneStockVisible);
         json.put("int_NUMBER_AVAILABLE", compte);
         json.put("bool_COMPTE", ligne.getDtUPDATED() != null);
+        majReserve(json, ligne, colonneStockVisible, stocks, majVisible);
         return json;
+    }
+
+    /**
+     * Cahier des charges du 13/12 : rappel du stock de l'autre cote (reserve sur un inventaire du rayon, rayon sur un
+     * inventaire de la reserve), seulement avec le droit de voir le stock machine, vide sans reserve ; MAJ saisie,
+     * reserve comptee et libelle « MAJ : 16 / 14 · réserve comptée 11 (−3) ». Avant la cloture la reserve deduite suit
+     * la reserve en base ; apres, l'ecart fige a la cloture.
+     */
+    static void majReserve(JSONObject json, dal.TInventaireFamille ligne, boolean colonneStockVisible, int[] stocks,
+            boolean majVisible) {
+        boolean reserveInv = "reserve".equalsIgnoreCase(ligne.getLgINVENTAIREID().getStrTYPE());
+        boolean avecReserve = stocks != null && stocks[2] == 1;
+        json.put("bool_RESERVE", avecReserve);
+        if (colonneStockVisible && stocks != null && (avecReserve || reserveInv)) {
+            json.put("int_STOCK_RAPPEL", reserveInv ? stocks[0] : stocks[1]);
+        }
+        Integer q = ligne.getIntMAJQTE();
+        if (q == null || !(colonneStockVisible || majVisible)) {
+            return;
+        }
+        boolean close = ligne.getIntECARTRESERVE() != null
+                || "is_Closed".equals(ligne.getLgINVENTAIREID().getStrSTATUT());
+        int rayonApres = zero(ligne.getIntNUMBERINIT());
+        Integer comptee = ligne.getIntRESERVECOMPTEE();
+        int deduite;
+        boolean applique = close && stocks != null && stocks.length > 5 && stocks[3] == 1;
+        if (applique) {
+            rayonApres = stocks[4];
+            deduite = stocks[5];
+        } else if (close && comptee != null && ligne.getIntECARTRESERVE() != null) {
+            deduite = comptee - ligne.getIntECARTRESERVE();
+        } else if (!close && stocks != null) {
+            deduite = stocks[1] - q;
+        } else {
+            deduite = zero(ligne.getIntMAJRESERVEVU()) - q;
+        }
+        json.put("int_MAJ_QTE", q.intValue());
+        json.put("int_RAYON_APRES", rayonApres);
+        json.put("int_RESERVE_DEDUITE", deduite);
+        json.put("int_MAJ_RAYON_VU", zero(ligne.getIntMAJRAYONVU()));
+        json.put("int_MAJ_RESERVE_VU", zero(ligne.getIntMAJRESERVEVU()));
+        if (comptee != null) {
+            json.put("int_RESERVE_COMPTEE", comptee.intValue());
+            json.put("int_ECART_RESERVE", comptee - deduite);
+        }
+        json.put("str_MAJ_LIBELLE", rest.service.impl.MajReserveInventaire.libelle(q, rayonApres, deduite, comptee));
     }
 
     private static int zero(Integer valeur) {
@@ -1201,13 +1513,18 @@ public class InventaireRessource {
                     + " COALESCE(f.int_PRICE, 0), COALESCE(f.int_PAF, 0), COALESCE(t.int_NUMBER_INIT, 0),"
                     + " COALESCE(t.int_NUMBER, 0), (SELECT COALESCE(SUM(r.int_NUMBER), 0) FROM t_type_stock_famille r"
                     + " WHERE r.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND r.lg_EMPLACEMENT_ID = ?2 AND r.lg_TYPE_STOCK_ID = '2'"
-                    + " AND r.str_STATUT = 'enable')"
+                    + " AND r.str_STATUT = 'enable'),"
+                    /* cahier des charges du 13/12 : ecart de la reserve comptee, fige a la cloture, sinon en cours */
+                    + " CASE WHEN t.int_RESERVE_COMPTEE IS NULL THEN NULL WHEN t.int_ECART_RESERVE IS NOT NULL"
+                    + " THEN t.int_ECART_RESERVE ELSE t.int_RESERVE_COMPTEE - ((SELECT COALESCE(SUM(r2.int_NUMBER), 0)"
+                    + " FROM t_type_stock_famille r2 WHERE r2.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND r2.lg_EMPLACEMENT_ID = ?2"
+                    + " AND r2.lg_TYPE_STOCK_ID = '2' AND r2.str_STATUT = 'enable') - COALESCE(t.int_MAJ_QTE, 0)) END"
                     + " FROM t_inventaire_famille t JOIN t_famille f ON f.lg_FAMILLE_ID = t.lg_FAMILLE_ID"
                     + " LEFT JOIN t_famillearticle fa ON fa.lg_FAMILLEARTICLE_ID = f.lg_FAMILLEARTICLE_ID"
                     + " LEFT JOIN t_zone_geographique z ON z.lg_ZONE_GEO_ID = f.lg_ZONE_GEO_ID"
                     + " LEFT JOIN t_grossiste g ON g.lg_GROSSISTE_ID = f.lg_GROSSISTE_ID"
                     + " WHERE t.lg_INVENTAIRE_ID = ?1 AND t.bool_INVENTAIRE = true"
-                    + " AND COALESCE(t.int_NUMBER, 0) <> COALESCE(t.int_NUMBER_INIT, 0)"
+                    + " AND (COALESCE(t.int_NUMBER, 0) <> COALESCE(t.int_NUMBER_INIT, 0) OR t.int_RESERVE_COMPTEE IS NOT NULL)"
                     + " AND (?3 = '' OR f.lg_ZONE_GEO_ID = ?3) AND (?4 = '' OR f.lg_FAMILLEARTICLE_ID = ?4)"
                     + " AND (?5 = '' OR f.lg_GROSSISTE_ID = ?5) AND (?6 = '' OR t.str_UPDATED_ID = ?6)" + " ORDER BY "
                     + ordre + ", f.str_DESCRIPTION").setParameter(1, inventaireId).setParameter(2, emplacement)
@@ -1221,7 +1538,8 @@ public class InventaireRessource {
                 lignes.add(
                         new rest.service.impl.EcartsInventaire.Ligne((String) l[0], l[1] == null ? "" : l[1].toString(),
                                 (String) l[2], ((Number) l[3]).longValue(), ((Number) l[4]).longValue(),
-                                ((Number) l[5]).intValue(), ((Number) l[6]).intValue(), ((Number) l[7]).intValue()));
+                                ((Number) l[5]).intValue(), ((Number) l[6]).intValue(), ((Number) l[7]).intValue())
+                                        .avecEcartReserve(l[8] == null ? null : ((Number) l[8]).intValue()));
             }
             rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
             Object officine = reportUtil.officineData(user).get("P_H_INSTITUTION");
