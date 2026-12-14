@@ -72,11 +72,13 @@ const FAMILLES = {
 
 /* Defauts reels signales le 14/12 (WAR 7fe0dc961) : preuve que le balayage echoue avant correction. */
 const CONNUS_1412 = [
-  { menu: /Retours? fournisseurs?/i, famille: 'bouton-cache', libelle: 'Retours fournisseurs : bouton imprimer cache par la barre de defilement' },
-  { menu: /Emplacements?/i, famille: 'icone-rognee', libelle: 'Emplacements : icones rognees' },
-  { menu: /Ajustement/i, famille: 'defilement-horizontal', libelle: 'Ajustement : defilement horizontal' },
-  { menu: /Tableau de bord commande/i, famille: 'premier-affichage', libelle: 'Tableau de bord commande : bande etroite au premier affichage' },
+  /* le « bouton » imprimer est l'icone « Imprimer le retour » de la colonne d'action, coupee au bord droit de la grille */
+  { menu: /> Retours? fournisseurs?$/i, familles: ['bouton-cache', 'icone-rognee'], element: /imprim/i, libelle: 'Retours fournisseurs : bouton imprimer cache par la barre de defilement' },
+  { menu: /> Emplacements?$/i, familles: ['icone-rognee'], libelle: 'Emplacements : icones rognees' },
+  { menu: /> Ajustement du Stock$/i, familles: ['defilement-horizontal'], libelle: 'Ajustement : defilement horizontal' },
+  { menu: /Tableau de bord commande/i, familles: ['premier-affichage'], libelle: 'Tableau de bord commande : bande etroite au premier affichage' },
 ];
+const reconnu = (c, r, d) => c.menu.test(r.menu) && c.familles.includes(d.famille) && (!c.element || c.element.test(d.element)) && !d.exception;
 
 /* EXCEPTIONS EXPLICITES : ecrans ou un defilement (ou une presentation) est VOULU. Chaque ligne dit pourquoi ; un
    defaut de cette famille sur cet ecran est alors note « exception » et ne fait pas echouer le balayage. Toute autre
@@ -132,6 +134,8 @@ function controlerDansLaPage(o) {
     return { r, l: Math.max(0, d - g), ht: Math.max(0, b - h) };
   };
   const flottant = (e) => e && e.closest && e.closest('.x-tip, .prestige-toast, .x-boundlist, .x-mask-msg');
+  /* masque d'une zone desactivee (ex. historique des points tant qu'aucun client n'est choisi) : rien a juger dessous */
+  const masque = (e) => e && e.classList && e.classList.contains('x-mask');
   /* entier et designe en son centre */
   const juger = (el, famille, nom) => {
     const v = visibleDe(el);
@@ -139,6 +143,7 @@ function controlerDansLaPage(o) {
     const entier = v.l >= v.r.width - 1.5 && v.ht >= v.r.height - 1.5;
     const cx = v.r.left + v.r.width / 2, cy = v.r.top + v.r.height / 2;
     const e = document.elementFromPoint(cx, cy);
+    if (masque(e)) { return; }
     const libre = !!e && (el === e || el.contains(e) || !!flottant(e));
     if (!entier || !libre) {
       marquer(el);
@@ -147,10 +152,14 @@ function controlerDansLaPage(o) {
     }
   };
   const visibles = (req) => (req === null ? [] : ecran.query(req)).filter((c) => c.rendered && c.el && c.isVisible(true) && !c.isHidden());
-  const grilles = visibles('tablepanel').filter((g) => !o.survol || g.getId() === o.survol);
+  /* l'ecran peut etre lui-meme une grille (ex. Emplacement, zonegeographiquemanager) */
+  const grilles = (ecran.isXType('tablepanel') ? [ecran] : []).concat(visibles('tablepanel'))
+    .filter((g) => !(g.isXType('treepanel') && g.up('navigation')) && (!o.survol || g.getId() === o.survol));
   /* 1. boutons (tous ceux de l'ecran, ou ceux de la grille survolee et de ses barres) */
   const boutons = o.survol ? [].concat(...grilles.map((g) => g.query('button'))) : visibles('button');
-  boutons.filter((c) => c.rendered && c.el && c.isVisible(true) && !c.up('menu')).forEach((c) => {
+  /* boutons desactives (ou dans une zone desactivee) : voulus inactifs, non juges */
+  const desactive = (c) => c.isDisabled() || !!c.up('[disabled=true]');
+  boutons.filter((c) => c.rendered && c.el && c.isVisible(true) && !c.up('menu') && !desactive(c)).forEach((c) => {
     const nom = (c.isXType('tab') ? 'onglet' : 'bouton') + ' « ' + (txt(c.text) || txt(c.tooltip) || c.itemId || c.iconCls || c.getId()) + ' »';
     juger(c.el.dom, 'bouton-cache', nom);
   });
@@ -172,6 +181,8 @@ function controlerDansLaPage(o) {
   /* 2. defilement horizontal */
   const se = document.scrollingElement || document.documentElement;
   if (se.scrollWidth > se.clientWidth + 1) { defauts.push({ famille: 'defilement-horizontal', element: 'page', detail: 'largeur ' + se.scrollWidth + ' pour ' + se.clientWidth }); }
+  /* page plus haute que la fenetre : le bas de l'ecran (pagination, boutons) sort de la fenetre */
+  if (se.scrollHeight > se.clientHeight + 1) { defauts.push({ famille: 'premier-affichage', element: 'page', detail: 'ecran plus haut que la fenetre : ' + se.scrollHeight + ' px pour ' + se.clientHeight }); }
   const cpb = cp.body.dom;
   if (cpb.scrollWidth > cpb.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(cpb).overflowX)) {
     marquer(cpb); defauts.push({ famille: 'defilement-horizontal', element: 'zone de contenu', detail: 'largeur ' + cpb.scrollWidth + ' pour ' + cpb.clientWidth });
@@ -271,14 +282,45 @@ async function capturer(p, nom) {
   return f;
 }
 
+/* Grille vide a l'ouverture (periode du jour) : comme l'utilisateur, la periode est elargie a 12 mois et « rechercher »
+   est clique, pour que la premiere ligne et ses icones existent. Lecture seule (GET). */
+async function elargirPeriode(p) {
+  const c = await p.evaluate(() => {
+    const ec = Ext.getCmp('content-panel').items.getAt(0);
+    const vis = (x) => x.rendered && x.isVisible(true);
+    const grilles = (ec.isXType('tablepanel') ? [ec] : []).concat(ec.query('tablepanel')).filter(vis);
+    if (!grilles.length || grilles.some((g) => g.getStore().getCount() > 0)) { return null; }
+    const bouton = ec.query('button').filter(vis).find((b) => /recherch/i.test(String(b.text || b.tooltip || '')));
+    if (!bouton) { return null; }
+    const dates = ec.query('datefield').filter((d) => vis(d) || (d.champPeriode && vis(d.champPeriode)));
+    const fin = dates.find((d) => d.champPeriode && d.rolePeriode === 'fin');
+    const visibles = dates.filter(vis);
+    return { bouton: bouton.getId(), fin: fin ? fin.getId() : null, debut: !fin && visibles.length >= 2 ? visibles[0].getId() : null };
+  });
+  if (!c || (!c.fin && !c.debut)) { return false; }
+  const f = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+  const auj = new Date(), du = new Date(auj.getTime() - 365 * 86400000);
+  if (c.fin) { await V.saisirPeriode(p, '#' + c.fin, f(du), f(auj)); } else { await V.saisir(p, '#' + c.debut, f(du)); }
+  await p.click('#' + c.bouton);
+  await calme(p);
+  return true;
+}
+
 /* juge l'ecran affiche : au repos, puis souris sur chaque grille */
 async function jugerEcran(p) {
   const o = { overlay: p.overlay };
+  /* l'utilisateur n'a pas fait defiler la page : un defilement provoque par l'ouverture (scrollIntoView du volet) est
+     remis a zero ; une page plus haute que la fenetre est jugee a part */
+  await p.evaluate(() => { const se = document.scrollingElement || document.documentElement; se.scrollTop = 0; se.scrollLeft = 0; });
+  /* masques de chargement (« Chargement... ») : attendus jusqu'a 10 s */
+  await p.waitForFunction(() => !Array.from(document.querySelectorAll('.x-mask-msg')).some((m) => m.offsetWidth > 0), null, { timeout: 10000 }).catch(() => {});
   const r = await p.evaluate(controlerDansLaPage, o);
   for (const id of (r.grilles || [])) {
     const c = await p.evaluate((i) => { const g = Ext.getCmp(i); const v = g && g.getView && g.getView(); const e = v && v.el && v.el.dom;
       if (!e) { return null; } const b = e.getBoundingClientRect(); if (b.width < 20 || b.height < 20) { return null; }
-      return { x: b.left + b.width / 2, y: b.top + Math.min(b.height / 2, 60) }; }, id);
+      /* point de survol ramene dans la fenetre (grille en partie hors de la fenetre) */
+      const x = Math.min(Math.max(b.left + b.width / 2, 1), innerWidth - 2), y = Math.min(Math.max(b.top + Math.min(b.height / 2, 60), 1), innerHeight - 2);
+      return { x, y }; }, id);
     if (!c) { continue; }
     await p.mouse.move(c.x, c.y);
     await p.waitForTimeout(250);
@@ -318,7 +360,9 @@ async function balayer(b, nav, w, h) {
   const menus = await p.evaluate(() => {
     const l = [];
     Ext.ComponentQuery.query('navigation')[0].getStore().getRootNode().eachChild((m) => m.eachChild((s) => {
-      l.push({ parent: String(m.get('text')).replace(/\s+/g, ' ').trim(), entree: String(s.get('text')).replace(/\s+/g, ' ').trim(), comp: s.get('id'), feuille: !s.hasChildNodes() });
+      /* libelles bruts pour le clic (« Rapport  de Gestion » a deux espaces), espaces reduits pour le rapport */
+      l.push({ parent: String(m.get('text')).replace(/\s+/g, ' ').trim(), entree: String(s.get('text')).replace(/\s+/g, ' ').trim(),
+        parentBrut: String(m.get('text')).trim(), entreeBrute: String(s.get('text')).trim(), comp: s.get('id'), feuille: !s.hasChildNodes() });
     }));
     return l;
   });
@@ -329,7 +373,7 @@ async function balayer(b, nav, w, h) {
     erreursCourantes = [];
     let res = { defauts: [] };
     try {
-      await V.ouvrirMenu(p, m.parent, m.entree);
+      await V.ouvrirMenu(p, m.parentBrut, m.entreeBrute);
       await p.waitForFunction(() => { const cp = Ext.getCmp('content-panel'); return cp.items.getCount() > 0 && cp.items.getAt(0).rendered; }, null, { timeout: 30000 });
       await calme(p);
       /* boites de message ouvertes par l'ecran (ex. « Nettoyer la suggestion ? ») : notees, puis fermees */
@@ -338,7 +382,9 @@ async function balayer(b, nav, w, h) {
         await p.evaluate(() => Ext.ComponentQuery.query('messagebox{isVisible()}').forEach((x) => x.hide()));
         await p.waitForTimeout(200);
       }
+      const elargie = await elargirPeriode(p).catch(() => false);
       res = await jugerEcran(p);
+      if (elargie) { res.periodeElargie = true; }
       if (boites.length) { res.boites = boites; }
     } catch (e) {
       res.defauts.push({ famille: 'ouverture', element: 'menu', detail: String(e.message).split(/\r?\n/)[0].slice(0, 200) });
@@ -346,7 +392,7 @@ async function balayer(b, nav, w, h) {
     }
     res.defauts.push(...erreursCourantes.map((e) => ({ famille: 'erreur-js', element: 'ouverture', detail: e })));
     const bloquant = res.defauts.some((d) => d.famille !== 'grille-large' && !exception(menu, Object.assign({ xtype: m.comp }, d)));
-    noter(contexte, menu, m.comp, res, bloquant ? await capturer(p, nav + '-' + w + 'x' + h + '-' + menu) : null);
+    noter(contexte, menu, m.comp, res, bloquant || process.env.CAPTURES_TOUTES === '1' ? await capturer(p, nav + '-' + w + 'x' + h + '-' + menu) : null);
     /* fenetres laissees ouvertes : fermees pour l'ecran suivant */
     await p.evaluate(() => Ext.ComponentQuery.query('window{isVisible()}').forEach((x) => { if (x.xtype === 'messagebox') { x.hide(); } else { x.close(); } })).catch(() => {});
   }
@@ -394,11 +440,11 @@ function rapport(debut) {
     'Captures (hors du depot, defauts encadres de rouge) : `' + CAPTURES + '`', '', '## Defauts du 14/12 retrouves', '',
     '| Defaut signale | Retrouve | Ou |', '|---|---|---|'];
   CONNUS_1412.forEach((c) => {
-    const vus = resultats.filter((r) => c.menu.test(r.menu) && r.defauts.some((d) => d.famille === c.famille && !d.exception));
+    const vus = resultats.filter((r) => r.defauts.some((d) => reconnu(c, r, d)));
     L.push(`| ${c.libelle} | ${vus.length ? 'OUI' : 'non'} | ${md(vus.map((r) => r.nav + ' ' + r.taille + ' ' + r.menu).join(' ; '))} |`);
   });
   L.push('', '## Defauts par famille', '');
-  const estConnu = (r, d) => CONNUS_1412.some((c) => c.menu.test(r.menu) && c.famille === d.famille);
+  const estConnu = (r, d) => CONNUS_1412.some((c) => reconnu(c, r, d));
   Object.entries(FAMILLES).forEach(([f, libelle]) => {
     const lignes = [];
     resultats.forEach((r) => r.defauts.filter((d) => d.famille === f && !d.exception).forEach((d) => lignes.push({ r, d })));
@@ -456,7 +502,7 @@ function rapport(debut) {
   }
   const duree = rapport(debut);
   const ok = resultats.filter((r) => r.ok).length;
-  const connus = CONNUS_1412.filter((c) => resultats.some((r) => c.menu.test(r.menu) && r.defauts.some((d) => d.famille === c.famille && !d.exception)));
+  const connus = CONNUS_1412.filter((c) => resultats.some((r) => r.defauts.some((d) => reconnu(c, r, d))));
   console.log('\nDefauts du 14/12 retrouves : ' + connus.length + '/' + CONNUS_1412.length + (connus.length < CONNUS_1412.length ? ' (manquent : ' + CONNUS_1412.filter((c) => !connus.includes(c)).map((c) => c.libelle).join(' ; ') + ')' : ''));
   console.log('Rapport : ' + path.join(SORTIE, 'RAPPORT_ERGONOMIE.md') + ' ; duree ' + Math.floor(duree / 60) + ' min ' + (duree % 60) + ' s');
   const total = resultats.length + (resultats.bilanOk === undefined ? 0 : 1);
