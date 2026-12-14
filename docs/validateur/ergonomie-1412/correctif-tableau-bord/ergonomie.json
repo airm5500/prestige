@@ -1,0 +1,134 @@
+{
+ "date": "2026-12-14T04:01:48.643Z",
+ "duree": 13,
+ "navs": [
+  "firefox"
+ ],
+ "tailles": [
+  [
+   1280,
+   600
+  ],
+  [
+   1366,
+   768
+  ]
+ ],
+ "barres": "superposees",
+ "resultats": [
+  {
+   "menu": "ACCUEIL (ouvert a la connexion, compte du test)",
+   "comp": "dashboard",
+   "defauts": [
+    {
+     "famille": "premier-affichage",
+     "element": "ecran dashboard",
+     "detail": "depasse le bas de la fenetre de 95 px",
+     "xtype": "dashboard"
+    }
+   ],
+   "mesure": {
+    "zone": [
+     1247,
+     499
+    ],
+    "ecran": [
+     1235,
+     591
+    ],
+    "colle": false,
+    "contenu": [
+     1235,
+     591
+    ],
+    "coupe": ""
+   },
+   "capture": "D:\\projet\\p3\\validateur-journaux\\2026-12-14\\ergonomie-correctif-tdb\\firefox-1280x600-accueil.png",
+   "ok": false,
+   "nav": "firefox",
+   "taille": "1280x600"
+  },
+  {
+   "menu": "GESTION DES COMMANDES > Tableau de bord commande",
+   "comp": "tableaubordcommande",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1247,
+     499
+    ],
+    "ecran": [
+     1247,
+     498
+    ],
+    "colle": true,
+    "contenu": [
+     1247,
+     1789
+    ],
+    "coupe": "contenu qui defile"
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1280x600"
+  },
+  {
+   "menu": "ACCUEIL (ouvert a la connexion, compte du test)",
+   "comp": "dashboard",
+   "defauts": [
+    {
+     "famille": "premier-affichage",
+     "element": "ecran dashboard",
+     "detail": "depasse le bas de la fenetre de 95 px",
+     "xtype": "dashboard"
+    }
+   ],
+   "mesure": {
+    "zone": [
+     1333,
+     667
+    ],
+    "ecran": [
+     1320,
+     759
+    ],
+    "colle": false,
+    "contenu": [
+     1320,
+     759
+    ],
+    "coupe": ""
+   },
+   "capture": "D:\\projet\\p3\\validateur-journaux\\2026-12-14\\ergonomie-correctif-tdb\\firefox-1366x768-accueil.png",
+   "ok": false,
+   "nav": "firefox",
+   "taille": "1366x768"
+  },
+  {
+   "menu": "GESTION DES COMMANDES > Tableau de bord commande",
+   "comp": "tableaubordcommande",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1333,
+     667
+    ],
+    "ecran": [
+     1333,
+     666
+    ],
+    "colle": true,
+    "contenu": [
+     1333,
+     1789
+    ],
+    "coupe": "contenu qui defile"
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1366x768"
+  }
+ ]
+}

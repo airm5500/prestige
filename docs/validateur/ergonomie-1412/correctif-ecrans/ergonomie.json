@@ -1,0 +1,234 @@
+{
+ "date": "2026-12-14T04:02:42.969Z",
+ "duree": 26,
+ "navs": [
+  "firefox"
+ ],
+ "tailles": [
+  [
+   1280,
+   600
+  ],
+  [
+   1366,
+   768
+  ]
+ ],
+ "barres": "superposees",
+ "resultats": [
+  {
+   "menu": "ACCUEIL (ouvert a la connexion, compte du test)",
+   "comp": "dashboard",
+   "defauts": [
+    {
+     "famille": "premier-affichage",
+     "element": "ecran dashboard",
+     "detail": "depasse le bas de la fenetre de 95 px",
+     "xtype": "dashboard"
+    }
+   ],
+   "mesure": {
+    "zone": [
+     1247,
+     499
+    ],
+    "ecran": [
+     1235,
+     591
+    ],
+    "colle": false,
+    "contenu": [
+     1235,
+     591
+    ],
+    "coupe": ""
+   },
+   "capture": "D:\\projet\\p3\\validateur-journaux\\2026-12-14\\ergonomie-correctif-ecrans\\firefox-1280x600-accueil.png",
+   "ok": false,
+   "nav": "firefox",
+   "taille": "1280x600"
+  },
+  {
+   "menu": "GESTION DES COMMANDES > Retour fournisseur",
+   "comp": "retourfrsmanager",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1247,
+     499
+    ],
+    "ecran": [
+     1247,
+     498
+    ],
+    "colle": true,
+    "contenu": [
+     1247,
+     441
+    ],
+    "coupe": ""
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1280x600"
+  },
+  {
+   "menu": "GESTION DU STOCK > Ajustement du Stock",
+   "comp": "ajustementmanager",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1247,
+     499
+    ],
+    "ecran": [
+     1247,
+     498
+    ],
+    "colle": true,
+    "contenu": [
+     1247,
+     443
+    ],
+    "coupe": ""
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1280x600"
+  },
+  {
+   "menu": "GESTION DES FICHIERS > Emplacement",
+   "comp": "zonegeographiquemanager",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1247,
+     499
+    ],
+    "ecran": [
+     1247,
+     498
+    ],
+    "colle": true,
+    "contenu": [
+     1235,
+     370
+    ],
+    "coupe": ""
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1280x600"
+  },
+  {
+   "menu": "ACCUEIL (ouvert a la connexion, compte du test)",
+   "comp": "dashboard",
+   "defauts": [
+    {
+     "famille": "premier-affichage",
+     "element": "ecran dashboard",
+     "detail": "depasse le bas de la fenetre de 95 px",
+     "xtype": "dashboard"
+    }
+   ],
+   "mesure": {
+    "zone": [
+     1333,
+     667
+    ],
+    "ecran": [
+     1320,
+     759
+    ],
+    "colle": false,
+    "contenu": [
+     1320,
+     759
+    ],
+    "coupe": ""
+   },
+   "capture": "D:\\projet\\p3\\validateur-journaux\\2026-12-14\\ergonomie-correctif-ecrans\\firefox-1366x768-accueil.png",
+   "ok": false,
+   "nav": "firefox",
+   "taille": "1366x768"
+  },
+  {
+   "menu": "GESTION DES COMMANDES > Retour fournisseur",
+   "comp": "retourfrsmanager",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1333,
+     667
+    ],
+    "ecran": [
+     1333,
+     666
+    ],
+    "colle": true,
+    "contenu": [
+     1333,
+     609
+    ],
+    "coupe": ""
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1366x768"
+  },
+  {
+   "menu": "GESTION DU STOCK > Ajustement du Stock",
+   "comp": "ajustementmanager",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1333,
+     667
+    ],
+    "ecran": [
+     1333,
+     666
+    ],
+    "colle": true,
+    "contenu": [
+     1333,
+     611
+    ],
+    "coupe": ""
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1366x768"
+  },
+  {
+   "menu": "GESTION DES FICHIERS > Emplacement",
+   "comp": "zonegeographiquemanager",
+   "defauts": [],
+   "mesure": {
+    "zone": [
+     1333,
+     667
+    ],
+    "ecran": [
+     1333,
+     666
+    ],
+    "colle": true,
+    "contenu": [
+     1321,
+     538
+    ],
+    "coupe": ""
+   },
+   "capture": null,
+   "ok": true,
+   "nav": "firefox",
+   "taille": "1366x768"
+  }
+ ]
+}

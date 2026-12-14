@@ -84,8 +84,15 @@ const reconnu = (c, r, d) => c.menu.test(r.menu) && c.familles.includes(d.famill
    defaut de cette famille sur cet ecran est alors note « exception » et ne fait pas echouer le balayage. Toute autre
    famille reste jugee. Retirer une ligne remet le controle. */
 const EXCEPTIONS = [
-  /* grilles plus larges que l'ecran : barre horizontale flottante voulue (demande du 25/10, barre-horizontale.js) ;
-     la famille « grille-large » n'est jamais bloquante, elle est listee pour decision */
+  /* Forme d'une ligne : { menu: /RUBRIQUE > entree$/, famille: 'defilement-horizontal', raison: 'pourquoi c'est voulu' }
+     (ou { xtype: 'composant', ... }).
+   * Regle de famille, sans ligne : les grilles plus larges que l'ecran ont la barre horizontale flottante voulue (demande
+     du 25/10, barre-horizontale.js, DEFILEMENT_EXCLUS de correctifs-affichage.js) ; la famille « grille-large » n'est
+     jamais bloquante, elle est listee pour decision.
+   * Revue du 14/12 sur 7fe0dc961 (22 ecrans avec defilement horizontal) : aucun defilement voulu ; ce sont des barres
+     d'outils plus larges que l'ecran (comme Ajustement) ou une zone de contenu debordee (tableau de bord commande,
+     modeles de notification, workflow remise). Aucune exception n'est donc posee : toute ligne ajoutee ici doit venir
+     d'une decision de l'utilisateur. */
 ];
 
 /* entrees du menu qui pointent vers des vues retirees (decision du 06/12, meme liste que recette-ecrans.js) */
@@ -181,8 +188,14 @@ function controlerDansLaPage(o) {
   /* 2. defilement horizontal */
   const se = document.scrollingElement || document.documentElement;
   if (se.scrollWidth > se.clientWidth + 1) { defauts.push({ famille: 'defilement-horizontal', element: 'page', detail: 'largeur ' + se.scrollWidth + ' pour ' + se.clientWidth }); }
-  /* page plus haute que la fenetre : le bas de l'ecran (pagination, boutons) sort de la fenetre */
-  if (se.scrollHeight > se.clientHeight + 1) { defauts.push({ famille: 'premier-affichage', element: 'page', detail: 'ecran plus haut que la fenetre : ' + se.scrollHeight + ' px pour ' + se.clientHeight }); }
+  /* ecran qui depasse le bas de la fenetre : sa pagination ou ses boutons du bas en sortent. Mesure sur l'ecran et non sur
+     la hauteur de la page : un element flottant laisse par un ecran precedent allonge la page sans rien cacher (constate
+     au premier balayage : 621 px reportes sur les treize ecrans suivants). */
+  const basFenetre = document.documentElement.clientHeight, re = ecran.el.dom.getBoundingClientRect();
+  if (!ecran.floating && re.bottom > basFenetre + 1) {
+    marquer(ecran.el.dom);
+    defauts.push({ famille: 'premier-affichage', element: 'ecran ' + ecran.xtype, detail: 'depasse le bas de la fenetre de ' + Math.round(re.bottom - basFenetre) + ' px' });
+  }
   const cpb = cp.body.dom;
   if (cpb.scrollWidth > cpb.clientWidth + 1 && /(auto|scroll)/.test(getComputedStyle(cpb).overflowX)) {
     marquer(cpb); defauts.push({ famille: 'defilement-horizontal', element: 'zone de contenu', detail: 'largeur ' + cpb.scrollWidth + ' pour ' + cpb.clientWidth });
