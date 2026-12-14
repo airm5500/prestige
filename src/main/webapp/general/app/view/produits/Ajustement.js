@@ -25,7 +25,9 @@ Ext.define('testextjs.view.produits.Ajustement', {
     iconCls: 'icon-grid',
     width: '97%',
     height: 'auto',
-    minHeight: 570,
+    /* retours du 14/12, point 2 : 570 px de hauteur minimale poussaient la pagination (et ses boutons CSV / Excel)
+       sous le bas d'un ecran de 600 px ; l'onglet suit la place du panneau central, la grille se resserre */
+    minHeight: 320,
     cls: 'custompanel',
     layout: {
         type: 'fit'
@@ -94,25 +96,49 @@ Ext.define('testextjs.view.produits.Ajustement', {
         Ext.applyIf(me, {
             dockedItems: [
 
+                /* retours du 14/12, point 2 : la barre unique debordait a droite sur un petit ecran (defilement
+                   horizontal). Elle passe sur deux lignes : les actions (ajustements, suggestion, inventaire), puis la
+                   recherche, les filtres et l'impression ; CSV et Excel vont dans la pagination, apres Actualiser.
+                   Icones distinctes : rayon (etagere), reserve (carton), suggestion (panier), inventaire (liste cochee). */
                 {
                     xtype: 'toolbar',
                     dock: 'top',
+                    itemId: 'barreActionsAjustement',
                     items: [
                         {
                             text: 'Ajustement rayon',
                             scope: this,
                             itemId: 'addBtnRayon',
-                            iconCls: 'addicon',
+                            iconCls: 'ic-ajust-rayon',
                             tooltip: 'Corriger le stock du RAYON'
                         },
                         {
                             text: 'Ajustement reserve',
                             scope: this,
                             itemId: 'addBtnReserve',
-                            iconCls: 'addicon',
+                            iconCls: 'ic-ajust-reserve',
                             tooltip: 'Corriger le stock de la RESERVE'
                         },
-                        '-',
+                        '-', {
+                            text: 'Suggestion',
+                            itemId: 'creerSuggestion',
+                            iconCls: 'ic-ajust-suggestion',
+                            tooltip: 'Cr&eacute;er une suggestion avec les produits ajust&eacute;s sur la p&eacute;riode',
+                            scope: this
+                        }, {
+                            text: 'Inventaire',
+                            itemId: 'creerInventaire',
+                            iconCls: 'ic-ajust-inventaire',
+                            tooltip: 'Cr&eacute;er un inventaire avec les produits ajust&eacute;s sur la p&eacute;riode',
+                            scope: this
+                        }
+                    ]
+                },
+                {
+                    xtype: 'toolbar',
+                    dock: 'top',
+                    itemId: 'barreFiltresAjustement',
+                    items: [
                         {
                             xtype: 'textfield',
                             itemId: 'query',
@@ -194,30 +220,6 @@ Ext.define('testextjs.view.produits.Ajustement', {
                             itemId: 'imprimer',
                             iconCls: 'printable',
                             tooltip: 'Imprimer',
-                            scope: this
-                        }, '-', {
-                            text: 'CSV',
-                            itemId: 'exportCsv',
-                            iconCls: 'export_csv_icon',
-                            tooltip: 'Exporter en CSV la liste des produits ajust&eacute;s sur la p&eacute;riode',
-                            scope: this
-                        }, {
-                            text: 'Excel',
-                            itemId: 'exportExcel',
-                            iconCls: 'export_excel_icon',
-                            tooltip: 'Exporter en Excel la liste des produits ajust&eacute;s sur la p&eacute;riode',
-                            scope: this
-                        }, '-', {
-                            text: 'Suggestion',
-                            itemId: 'creerSuggestion',
-                            iconCls: 'addicon',
-                            tooltip: 'Cr&eacute;er une suggestion avec les produits ajust&eacute;s sur la p&eacute;riode',
-                            scope: this
-                        }, {
-                            text: 'Inventaire',
-                            itemId: 'creerInventaire',
-                            iconCls: 'addicon',
-                            tooltip: 'Cr&eacute;er un inventaire avec les produits ajust&eacute;s sur la p&eacute;riode',
                             scope: this
                         }
                     ]
@@ -452,8 +454,21 @@ Ext.define('testextjs.view.produits.Ajustement', {
                         xtype: 'pagingtoolbar',
                         store: vente,
                         dock: 'bottom',
-                        displayInfo: true
-
+                        displayInfo: true,
+                        /* retours du 14/12, point 2 : exports au centre de la pagination, juste apres Actualiser */
+                        items: ['-', {
+                                text: 'CSV',
+                                itemId: 'exportCsv',
+                                iconCls: 'export_csv_icon',
+                                tooltip: 'Exporter en CSV la liste des produits ajust&eacute;s sur la p&eacute;riode',
+                                scope: this
+                            }, {
+                                text: 'Excel',
+                                itemId: 'exportExcel',
+                                iconCls: 'export_excel_icon',
+                                tooltip: 'Exporter en Excel la liste des produits ajust&eacute;s sur la p&eacute;riode',
+                                scope: this
+                            }]
                     }
                 }]
 
