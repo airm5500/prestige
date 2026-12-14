@@ -309,9 +309,15 @@ Ext.define('testextjs.view.Navigation', {
                     menu.getEl().on('mouseenter', function () { me._holdPanel(); });
                     menu.getEl().on('mouseleave', function () { me._releasePanel(500); });
                 },
-                hide: function () {
-                    me._flyoutMenu   = null;
-                    me._flyoutRecord = null;
+                /* 14/12 (plantages de Firefox par manque de memoire a Ferke) : le menu cache etait seulement oublie, jamais
+                   detruit ; chaque passage par un sous-menu laissait ~25 composants et ~750 noeuds en memoire jusqu'a la
+                   fermeture de l'onglet. Il est detruit juste apres (pas dans son propre evenement hide). */
+                hide: function (menu) {
+                    if (me._flyoutMenu === menu) {
+                        me._flyoutMenu   = null;
+                        me._flyoutRecord = null;
+                    }
+                    Ext.defer(function () { if (!menu.isDestroyed) { menu.destroy(); } }, 1);
                 }
             }
         });
