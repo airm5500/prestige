@@ -127,6 +127,12 @@ const mvtReserve = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, str_TYPE,
 /* ajustements : famille|quantite|avant|apres */
 const ajustements = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, int_NUMBER, int_NUMBER_CURRENT_STOCK, int_NUMBER_AFTER_STOCK)`
   + ` FROM t_ajustement_detail WHERE lg_FAMILLE_ID IN (${IDS}) ORDER BY lg_FAMILLE_ID, dt_CREATED, int_NUMBER`).map((l) => l[0]);
+/* plan du 14/12, point 2 : ajustements des lignes d'une mise en place (validation : quantites negatives ; annulation :
+   positives) : nombre d'ajustements|type|nombre de lignes|o si c'est celui note sur la MAJ */
+const ajustementsMep = (id, annulation) => q(`SELECT CONCAT_WS('|', COUNT(DISTINCT a.lg_AJUSTEMENT_ID), IFNULL(MIN(a.str_TYPE), '-'), COUNT(*),`
+  + ` IF(MIN(a.lg_AJUSTEMENT_ID) = MAX(a.lg_AJUSTEMENT_ID) AND MIN(a.lg_AJUSTEMENT_ID) = (SELECT ${annulation ? 'lg_AJUSTEMENT_ANNULATION_ID' : 'lg_AJUSTEMENT_ID'}`
+  + ` FROM maj_rapide_reserve WHERE id = ${Number(id) || 0}), 'o', 'n')) FROM t_ajustement_detail d JOIN t_ajustement a ON a.lg_AJUSTEMENT_ID = d.lg_AJUSTEMENT_ID`
+  + ` WHERE d.lg_FAMILLE_ID IN (${IDS}) AND d.int_NUMBER ${annulation ? '>' : '<'} 0`);
 /* mouvements generaux : famille|type|qte|debut|fin|utilisateur */
 const hmvt = () => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_ID, typeMvt, qteMvt, qteDebut, qteFinale, lg_USER_ID)`
   + ` FROM hmvtproduit WHERE lg_FAMILLE_ID IN (${IDS}) ORDER BY lg_FAMILLE_ID, createdAt, qteMvt`).map((l) => l[0]);
@@ -338,6 +344,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       && q(`SELECT CONCAT(COUNT(*), '|', SUM(int_NUMBER_AVAILABLE)) FROM t_famille_stock WHERE lg_FAMILLE_ID NOT IN (${IDS})`) === autresRayon
       && q(`SELECT COUNT(*) FROM t_ajustement_detail WHERE lg_FAMILLE_ID NOT IN (${IDS})`) === autresAjust);
 
+    /* plan du 14/12, point 2 : UN ajustement pour la mise en place (type MAJ rapide, noté sur la MAJ), qui porte ses lignes */
+    ok('5. Un seul ajustement pour la mise en place (type MAJ_RAPIDE, noté sur la MAJ), qui porte les 3 lignes des fiches R', ajustementsMep(mep, false) === '1|MAJ_RAPIDE|3|o', ajustementsMep(mep, false));
     /* ---- 6. ligne refusee revue puis validee ---- */
     const l6 = await ligneDe(IDR(3));
     ok('6. La fiche refusée reprend le stock actuel (2) ; sa confirmation est à refaire', l6 && l6.c.sourceVu === '2' && q(`SELECT bool_CONFIRME FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND lg_FAMILLE_SOURCE_ID = '${IDR(3)}'`) === '0', JSON.stringify(l6 && l6.c));
@@ -406,6 +414,7 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     await pause(300);
     await V.cliquer(p, M + ' #mpTerminer');
     await pause(1500);
+    ok('8. Toujours un seul ajustement pour la mise en place : la 4e fiche validée plus tard s\'y ajoute (4 lignes)', ajustementsMep(mep, false) === '1|MAJ_RAPIDE|4|o', ajustementsMep(mep, false));
     ok('8. « Terminer » (question dans le bouton) : mise en place terminée', q(`SELECT statut FROM maj_rapide_reserve WHERE id = ${mep}`) === 'VALIDEE');
 
     /* ---- 9. annulation depuis la liste ---- */
@@ -433,6 +442,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
       && q(`SELECT GROUP_CONCAT(DISTINCT statut) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep}`) === 'ANNULEE'
       && q(`SELECT COUNT(*) FROM maj_rapide_reserve_ligne WHERE maj_id = ${mep} AND dt_SOURCE_DESACTIVEE IS NOT NULL`) === '0',
       JSON.stringify(mvtReserve()) + ' ' + JSON.stringify(ajustements()) + ' ' + JSON.stringify(hmvt()));
+    ok('9. Annulation : un seul ajustement d\'annulation (type MAJ_RAPIDE, noté sur la MAJ), 4 lignes positives ; celui de la validation garde ses 4 lignes',
+      ajustementsMep(mep, true) === '1|MAJ_RAPIDE|4|o' && ajustementsMep(mep, false) === '1|MAJ_RAPIDE|4|o', ajustementsMep(mep, true) + ' / ' + ajustementsMep(mep, false));
     ok('9. Annulation : le lot de R1 retrouve ses 7 boîtes', lot1() === '7', lot1());
     ok('9. Annulation : seuls les codes grossiste et stocks actifs avant la désactivation sont réactivés (le code déjà inactif le reste)',
       codesR2() === `${G_ACTIF}=enable,${G_INACTIF}=disable` && stockR3Ailleurs() === '0|enable', codesR2() + ' / ailleurs ' + stockR3Ailleurs());
