@@ -103,9 +103,21 @@ function formatTabule(args) {
 let rejeux = 0;
 
 /* enveloppe d'execFileSync : appelee pour chaque appel au client mariadb */
+/* « --unbuffered » (14/12) : mesure de la session inventaire, le client mariadb.exe perd parfois toute sa sortie
+   (11 appels sur 400) et ne la perd plus avec --unbuffered (0 sur 1 200). Ajoute a tout appel du client qui ne le porte
+   pas deja, apres les options --defaults-* et --no-defaults, qui doivent rester en tete de la ligne de commande. */
+function avecUnbuffered(args) {
+  if (args.some((a) => a === '--unbuffered' || a === '-n')) { return args; }
+  let k = 0;
+  while (k < args.length && /^--(no-defaults|print-defaults|defaults-file=|defaults-extra-file=|defaults-group-suffix=)/.test(String(args[k]))) { k++; }
+  return args.slice(0, k).concat(['--unbuffered'], args.slice(k));
+}
+
 function envelopper(execFileSync) {
   return function (fichier, args, options) {
     if (!/(^|[\\/])mariadb(\.exe)?$/i.test(String(fichier)) || !Array.isArray(args)) { return execFileSync.apply(this, arguments); }
+    args = avecUnbuffered(args);
+    arguments[1] = args;
     const opts = options || {};
     if (opts.stdio && opts.stdio !== 'pipe' && !(Array.isArray(opts.stdio) && (opts.stdio[1] === 'pipe' || opts.stdio[1] === undefined))) {
       return execFileSync.apply(this, arguments);
@@ -152,5 +164,5 @@ function installer() {
   cp.execFileSync = envelopper(cp.execFileSync);
 }
 
-module.exports = { TEMOIN, ESSAIS, installer, instructions, premierMot, estLecture, avecTemoin, sansTemoin, formatTabule, envelopper,
+module.exports = { TEMOIN, ESSAIS, installer, instructions, premierMot, estLecture, avecTemoin, sansTemoin, formatTabule, envelopper, avecUnbuffered,
   rejeux: () => rejeux };

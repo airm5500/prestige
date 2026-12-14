@@ -85,5 +85,17 @@ lectures.push("SELECT 'SOURCE; \\G' FROM t", "SELECT `source` FROM t");
 const malLues = lectures.filter((s) => !L.estLecture(s)).concat(ecritures.filter((s) => L.estLecture(s)));
 ok('Reconnaissance des lectures (' + lectures.length + ' lectures, ' + ecritures.length + ' ecritures ou cas douteux)', malLues.length === 0, malLues.join(' | '));
 
+/* 14/12 : « --unbuffered » est ajoute a tout appel du client (lecture comme ecriture), apres les options --defaults-*,
+   une seule fois */
+const vus = [];
+const espion = L.envelopper((fichier, args) => { vus.push(args); const t = /SELECT '(#FIN-LECTURE[^']*#)'$/.exec(args[args.length - 1]); return t ? t[1] + '\r\n' : ''; });
+espion('mariadb', ['--defaults-extra-file=x', 'base', '-sN', '-e', 'SELECT 1'], { encoding: 'utf8' });
+espion('mariadb', ['--defaults-file=y', 'base', '-e', "UPDATE t SET a = 1"], { encoding: 'utf8' });
+espion('mariadb', ['--defaults-extra-file=x', '--unbuffered', 'base', '-sN', '-e', 'SELECT 1'], { encoding: 'utf8' });
+espion('mariadb', ['-n', 'base', '-sN', '-e', 'SELECT 1'], { encoding: 'utf8' });
+ok('--unbuffered ajoute apres --defaults-*, en lecture comme en ecriture, jamais en double',
+  vus[0][1] === '--unbuffered' && vus[0][0] === '--defaults-extra-file=x' && vus[1][1] === '--unbuffered'
+  && vus[2].filter((a) => a === '--unbuffered').length === 1 && !vus[3].includes('--unbuffered'), JSON.stringify(vus.map((a) => a.slice(0, 3))));
+
 console.log('\n' + res.filter(Boolean).length + '/' + res.length + (res.every(Boolean) ? ' OK' : ' — échec'));
 process.exitCode = res.every(Boolean) ? 0 : 1;

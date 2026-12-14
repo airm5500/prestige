@@ -41,6 +41,23 @@ marteler('A.q longue (entree standard)', Math.ceil(N / 4), (i) => A.q("SELECT CO
 const donnee = A.q("SELECT '#FIN-LECTURE#'");
 ok('Donnee egale au texte « #FIN-LECTURE# » : rendue telle quelle', donnee === '#FIN-LECTURE#', JSON.stringify(donnee));
 
+/* 14/12 : le client lui-meme, sans l'enveloppe (spawnSync n'est pas enveloppe), avec et sans --unbuffered. Avec : aucune
+   sortie perdue (exigence) ; sans : nombre de sorties perdues affiche pour memoire (mesure de la session inventaire :
+   11 sur 400 sans, 0 sur 1 200 avec). */
+function brut(n, options) {
+  let perdues = 0;
+  for (let i = 1; i <= n; i++) {
+    const r = cp.spawnSync('mariadb', [...ENV_E2E.MARIADB, ...options, ENV_E2E.BASE, '-sN', '-e', "SELECT CONCAT('x', " + i + ')'], { encoding: 'utf8' });
+    if (String(r.stdout).trim() !== 'x' + i) { perdues++; }
+  }
+  return perdues;
+}
+const nBrut = Math.ceil(N / 2);
+const sansOpt = brut(nBrut, []);
+const avecOpt = brut(nBrut, ['--unbuffered']);
+console.log('Client brut sans --unbuffered : ' + sansOpt + ' sortie(s) perdue(s) sur ' + nBrut);
+ok('Client brut avec --unbuffered : aucune sortie perdue sur ' + nBrut, avecOpt === 0, avecOpt + ' perdue(s)');
+
 /* lectures rattrapees par la parade (sortie sans temoin, rejouee) : mesure du defaut du client, pas un echec */
 console.log('Lectures rejouees (sortie revenue sans temoin) : ' + require('./lecture-sure').rejeux());
 console.log('\n' + res.filter(Boolean).length + '/' + res.length + (res.every(Boolean) ? ' OK' : ' — échec'));
