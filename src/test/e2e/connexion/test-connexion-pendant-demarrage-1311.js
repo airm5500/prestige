@@ -128,16 +128,19 @@ async function cas(b, nom, attendreAvantClic) {
   try {
     /* cas 1 : clic immediat pendant le demarrage */
     let d = await demarrer();
-    ok('Redémarrage 1 : la page répond pendant le préchauffage (pret=false)', d.vu && d.vu.pret === false, JSON.stringify(d.vu));
+    /* 14/12 (premiere connexion) : le serveur ne s'ouvre plus qu'une fois prechauffe (dal.AppContextListener) ; la
+       page « Demarrage en cours » ne sert plus qu'au-dela du plafond d'attente (60 s). Les deux comportements sont
+       acceptes : page ouverte prete (pret=true des la premiere reponse), ou ouverte en prechauffage et message. */
+    ok('Redémarrage 1 : la page répond prête, ou pendant le préchauffage (pret=false)', d.vu && typeof d.vu.pret === 'boolean', JSON.stringify(d.vu));
     const enCours1 = await cas(b, 'Clic pendant le démarrage', false);
-    ok('Cas 1 joué pendant le démarrage', enCours1);
+    ok('Cas 1 joué pendant le démarrage, ou serveur ouvert prêt', enCours1 || (d.vu && d.vu.pret === true), JSON.stringify(d.vu));
     let r = await d.fin;
     ok('Redéploiement 1 réussi', r.code === 0, r.sortie.trim().split('\n').pop());
 
     /* cas 2 : attente sans clic */
     d = await demarrer();
     const enCours2 = await cas(b, 'Attente sans clic', true);
-    ok('Cas 2 joué pendant le démarrage', enCours2 && d.vu && d.vu.pret === false, JSON.stringify(d.vu));
+    ok('Cas 2 joué pendant le démarrage, ou serveur ouvert prêt', (enCours2 && d.vu && d.vu.pret === false) || (!enCours2 && d.vu && d.vu.pret === true), JSON.stringify(d.vu));
     r = await d.fin;
     ok('Redéploiement 2 réussi', r.code === 0, r.sortie.trim().split('\n').pop());
 
