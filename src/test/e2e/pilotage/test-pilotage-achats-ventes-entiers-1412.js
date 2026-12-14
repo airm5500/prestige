@@ -66,7 +66,9 @@ const tuilesEcran = (p, cle) => p.evaluate((cle) => Array.from(document.querySel
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
     await V.ouvrirMenu(p, 'ANALYSE DE GESTION', "Pilotage de l'officine");
     await p.waitForFunction(() => Ext.ComponentQuery.query('pilotage #onglets')[0], null, { timeout: 60000 });
-    const ecritsAvant = await p.evaluate(() => 0);
+    /* bilan (contre-verification Codex) : requetes d'ecriture reellement emises par l'ecran pendant le parcours */
+    const ecritures = [];
+    p.on('request', (q) => { if (q.method() !== 'GET' && /\/api\//.test(q.url())) { ecritures.push(q.method() + ' ' + q.url().split('?')[0]); } });
 
     /* 5 d'abord : la Synthese (onglet d'ouverture) */
     const js = await ongletCharge(p, 'synthese');
@@ -105,7 +107,7 @@ const tuilesEcran = (p, cle) => p.evaluate((cle) => Array.from(document.querySel
       return { lignes, pied };
     });
     const fautes2 = [];
-    (r.detail || []).forEach((d) => {
+    (r.lignes || []).forEach((d) => {
       const l = grille.lignes.find((x) => x.libelle === d.libelle);
       if (!l) { fautes2.push(d.libelle + ' absente'); return; }
       annees.forEach((an) => ['ca', 'achat'].forEach((q) => {
@@ -115,11 +117,15 @@ const tuilesEcran = (p, cle) => p.evaluate((cle) => Array.from(document.querySel
       }));
     });
     annees.forEach((an) => ['ca', 'achat'].forEach((q) => {
-      const k = 'an' + an + '_' + q, tot = (r.detail || []).reduce((a, d) => a + (Number(d[k]) || 0), 0);
-      if (tot && chiffres(grille.pied[k]) !== String(Math.round(Math.abs(tot)))) { fautes2.push(`pied ${k} ${grille.pied[k]} / ${tot}`); }
+      const k = 'an' + an + '_' + q;
+      /* pied = somme des cases AFFICHEES (entiers lus a l'ecran, signe compris) : somme = total a l'ecran */
+      const signe = (t) => (/^\s*-/.test(t || '') ? -1 : 1) * Number(chiffres(t) || 0);
+      const affiche = grille.lignes.reduce((a, l) => a + (l[k] ? signe(l[k].txt) : 0), 0);
+      const tot = (r.lignes || []).reduce((a, d) => a + (Number(d[k]) || 0), 0);
+      if (tot && signe(grille.pied[k]) !== affiche) { fautes2.push(`pied ${k} ${grille.pied[k]} / somme des cases ${affiche} (brut ${tot})`); }
     }));
-    ok(`2. Tableau comparé (${(r.detail || []).length} périodes, ${annees.join(', ')}) : écran = serveur, case par case, montants entiers ; pied = somme`,
-      (r.detail || []).length > 0 && fautes2.length === 0, fautes2.join(' ; '));
+    ok(`2. Tableau comparé (${(r.lignes || []).length} périodes, ${annees.join(', ')}) : écran = serveur, case par case, montants entiers ; pied = somme`,
+      (r.lignes || []).length > 0 && fautes2.length === 0, fautes2.join(' ; '));
 
     /* 3. police */
     const polices = await p.evaluate(() => { const g = Ext.ComponentQuery.query('pilotage #detail-achatsventes')[0].getEl().dom;
@@ -148,7 +154,7 @@ const tuilesEcran = (p, cle) => p.evaluate((cle) => Array.from(document.querySel
       ok(`6. [${w}x${h}] aucun texte coupé dans les tuiles ni dans les cases ; colonnes de montant >= 130 px`, coupees.length === 0 && largeur.cellulesCoupees === 0 && largeur.min >= 130,
         JSON.stringify({ coupees, largeur }));
     }
-    ok('7. Bilan : lecture seule (aucune écriture demandée par l\'écran)', ecritsAvant === 0);
+    ok('7. Bilan : aucune requête d\'écriture émise par l\'écran pendant le parcours', ecritures.length === 0, ecritures.join(' ; '));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
