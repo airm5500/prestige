@@ -5,6 +5,9 @@
  *     arriere), clic ailleurs (grille), puis clic dans « Produit ». Attendu : le champ reste vide a chaque etape, aucun
  *     article choisi, la liste ne repropose pas l'article ;
  *  B. meme debut, mais d'autres lettres tapees par-dessus puis effacees avant le clic ailleurs. Attendu : champ vide ;
+ *  D. article choisi, lettres tapees par-dessus sans passer par le vide, clic ailleurs puis retour. Attendu : l article
+ *     ne revient pas ;
+ *  E. temoin : autre CIP tape par-dessus et choisi dans la liste : le nouvel article est choisi ;
  *  C. temoin (parcours qui marche) : article choisi puis ajoute (Entree dans la quantite) : la ligne est dans la grille,
  *     le champ est vide, et il le reste apres un clic ailleurs puis un clic dedans ;
  *  bilan : aucun mouvement de caisse ni de stock pour la vente ouverte.
@@ -61,6 +64,7 @@ const sansArticle = (e, cipProduit) => !e.liste.some((l) => l.indexOf(cipProduit
 
 (async () => {
   const P = C.produitSimple(41); P.cip = C.cip(P);
+  const P2 = C.produitSimple(42); P2.cip = C.cip(P2);
   A.ouvrirCaisse();
   const s = await C.connecterEtOuvrirVente();
   const { p } = s;
@@ -89,6 +93,62 @@ const sansArticle = (e, cipProduit) => !e.liste.some((l) => l.indexOf(cipProduit
     await revenir(p);
     const b2 = await etat(p);
     ok('B. Clic dans « Produit » : champ vide, l\'article n\'est pas reproposé', vide(b2) && sansArticle(b2, P.cip), JSON.stringify(b2));
+
+    /* D. lettres tapees par-dessus l'article, sans passer par le vide (retour du 14/12 : l'article revenait aussi) */
+    await choisirDansLaListe(p, P.cip);
+    const d0 = await etat(p);
+    await vues.cliquer(p, C.CHAMP_PRODUIT);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type('zq', { delay: 30 });
+    await p.waitForTimeout(400);
+    const d1 = await etat(p);
+    ok('D. Lettres tapées par-dessus : elles sont dans le champ, l\'article n\'est plus choisi', d1.texte === 'zq' && d1.valeur !== P.id, JSON.stringify(d1));
+    await cliquerAilleurs(p);
+    const d2 = await etat(p);
+    ok('D. Clic ailleurs : l\'article ne revient pas, aucun article choisi', d2.valeur !== P.id && d2.texte.indexOf(d0.texte) < 0, JSON.stringify(d2));
+    await revenir(p);
+    const d3 = await etat(p);
+    ok('D. Clic dans « Produit » : l\'article ne revient pas', d3.valeur !== P.id && d3.texte.indexOf(d0.texte) < 0 && sansArticle(d3, P.cip), JSON.stringify(d3));
+
+    /* E. temoin : article choisi, un autre CIP tape par-dessus et choisi dans la liste : c'est le nouvel article */
+    await choisirDansLaListe(p, P.cip);
+    await vues.cliquer(p, C.CHAMP_PRODUIT);
+    await p.keyboard.press('Control+A');
+    await p.keyboard.type(P2.cip, { delay: 30 });
+    const ligne2 = p.locator('.vente-recherche-produit .x-boundlist-item', { hasText: P2.cip }).first();
+    await ligne2.waitFor({ state: 'visible', timeout: 15000 });
+    await ligne2.click();
+    await p.waitForTimeout(800);
+    const e1 = await etat(p);
+    ok('E. Témoin : autre CIP tapé par-dessus puis choisi dans la liste : le nouvel article est choisi', e1.valeur === P2.id && e1.texte.length > 0 && e1.texte !== d0.texte, JSON.stringify(e1));
+    await effacer(p);
+    await cliquerAilleurs(p);
+
+    /* F. retour du 14/12 : retour dans « Produit » alors qu'un texte y est affiche : il est selectionne en entier et la
+     *    frappe suivante le remplace (sans Ctrl+A) */
+    await choisirDansLaListe(p, P.cip); // le curseur passe dans la quantite
+    await revenir(p);
+    const f1 = await p.evaluate((sel) => { const i = Ext.ComponentQuery.query(sel)[0].inputEl.dom;
+      return { texte: i.value, debut: i.selectionStart, fin: i.selectionEnd, actif: document.activeElement === i }; }, C.CHAMP_PRODUIT);
+    ok('F. Retour dans « Produit » avec un article affiché : tout le texte est sélectionné', f1.actif && f1.texte.length > 0 && f1.debut === 0 && f1.fin === f1.texte.length, JSON.stringify(f1));
+    await p.keyboard.type(P2.cip, { delay: 30 });
+    const ligneF = p.locator('.vente-recherche-produit .x-boundlist-item', { hasText: P2.cip }).first();
+    const listeF = await ligneF.waitFor({ state: 'visible', timeout: 15000 }).then(() => true).catch(() => false);
+    const f2 = await etat(p);
+    ok('F. Frappe directe : le texte affiché est remplacé par la saisie, la liste propose le nouvel article', f2.texte === P2.cip && listeF, JSON.stringify(f2));
+    await effacer(p);
+    await cliquerAilleurs(p);
+    /* F2. texte tape sans choix (ex. reste d'une recherche), clic ailleurs puis retour : s'il reste du texte, il est selectionne */
+    await vues.cliquer(p, C.CHAMP_PRODUIT);
+    await p.keyboard.type('dol', { delay: 30 });
+    await p.waitForTimeout(600);
+    await cliquerAilleurs(p);
+    await revenir(p);
+    const f3 = await p.evaluate((sel) => { const i = Ext.ComponentQuery.query(sel)[0].inputEl.dom;
+      return { texte: i.value, debut: i.selectionStart, fin: i.selectionEnd }; }, C.CHAMP_PRODUIT);
+    ok('F. Texte resté dans le champ au retour : vide, ou sélectionné en entier', f3.texte === '' || (f3.debut === 0 && f3.fin === f3.texte.length), JSON.stringify(f3));
+    await effacer(p);
+    await cliquerAilleurs(p);
 
     /* C. temoin : ajout normal */
     await effacer(p);

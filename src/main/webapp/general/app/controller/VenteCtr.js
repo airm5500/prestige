@@ -1504,6 +1504,44 @@ Ext.define('testextjs.controller.VenteCtr', {
                 }
             });
         }
+        /* retour du 14/12 : lettres tapees par-dessus l'article, sans passer par le vide : a la sortie du champ, un texte
+         * qui n'est ni le libelle de l'article choisi ni celui d'un article de la liste n'en ramene plus l'ancien (ExtJS
+         * remettait lastSelection) ; le champ est vide. Rien ne change pendant la frappe. */
+        if (!cmp.sortieSansRetourArticle) {
+            cmp.sortieSansRetourArticle = true;
+            const assertValueExt = cmp.assertValue;
+            cmp.assertValue = function () {
+                const texte = cmp.getRawValue();
+                if (cmp.forceSelection && texte !== cmp.getDisplayValue() && !cmp.findRecordByDisplay(texte)) {
+                    cmp.lastSelection = [];
+                }
+                return assertValueExt.apply(cmp, arguments);
+            };
+            /* retour du 14/12 : au retour dans le champ, le texte present est selectionne, la prochaine frappe le
+             * remplace. Selection faite tout de suite au focus : selectOnFocus d'ExtJS la differe (minuterie), et une
+             * lettre tapee aussitot apres le clic etait alors selectionnee puis remplacee par la suivante. Au clic,
+             * le navigateur pose le curseur apres le focus : la selection est refaite au relachement du clic qui a
+             * donne le focus, sauf si une partie du texte a ete selectionnee a la souris. */
+            const champ = cmp.inputEl.dom;
+            let clicDeFocus = false;
+            cmp.inputEl.on('mousedown', function () {
+                clicDeFocus = document.activeElement !== champ;
+            });
+            cmp.inputEl.on('focus', function () {
+                if (champ.value) {
+                    champ.select();
+                }
+            });
+            cmp.inputEl.on('mouseup', function (e) {
+                if (clicDeFocus) {
+                    clicDeFocus = false;
+                    if (champ.value && champ.selectionStart === champ.selectionEnd) {
+                        e.preventDefault();
+                        champ.select();
+                    }
+                }
+            });
+        }
         cmp.focus();
     },
 
