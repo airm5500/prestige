@@ -1263,12 +1263,7 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                     Integer.valueOf(params.getTypeFiltre())));
         }
         /* plan du 14/12, point 2 : filtre Type (ajustement du menu ou MAJ rapide) */
-        if (dal.TAjustement.TYPE_MAJ_RAPIDE.equals(params.getTypeAjustement())) {
-            predicates.add(cb.equal(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE));
-        } else if (dal.TAjustement.TYPE_AJUSTEMENT.equals(params.getTypeAjustement())) {
-            predicates.add(cb.or(cb.notEqual(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE),
-                    cb.isNull(st.get("strTYPE"))));
-        }
+        filtreTypeAjustement(cb, st, params, predicates);
         // Zone ajustee. Les ajustements anterieurs a la gestion par zone n'ont pas de valeur :
         // ils relevent du rayon, comportement historique, et doivent donc rester visibles quand
         // on filtre sur RAYON.
@@ -1995,6 +1990,20 @@ public class MvtProduitServiceImpl implements MvtProduitService {
         getEmg().merge(retourdepot);
     }
 
+    /**
+     * Plan du 14/12, point 2 : filtre Type des ajustements, commun a la liste, a son total et au PDF. MAJ_RAPIDE : les
+     * ajustements d'une mise en place de la reserve ; AJUSTEMENT : les autres (valeur absente comprise) ; vide : tous.
+     */
+    private static void filtreTypeAjustement(CriteriaBuilder cb, Join<?, TAjustement> st, SalesStatsParams params,
+            List<Predicate> predicates) {
+        if (dal.TAjustement.TYPE_MAJ_RAPIDE.equals(params.getTypeAjustement())) {
+            predicates.add(cb.equal(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE));
+        } else if (dal.TAjustement.TYPE_AJUSTEMENT.equals(params.getTypeAjustement())) {
+            predicates.add(cb.or(cb.notEqual(st.get("strTYPE"), dal.TAjustement.TYPE_MAJ_RAPIDE),
+                    cb.isNull(st.get("strTYPE"))));
+        }
+    }
+
     @Override
     public List<AjustementDetailDTO> getAllAjustementDetailDTOs(SalesStatsParams params) {
         List<Predicate> predicates = new ArrayList<>();
@@ -2011,6 +2020,8 @@ public class MvtProduitServiceImpl implements MvtProduitService {
             predicates.add(cb.equal(root.get(TAjustementDetail_.typeAjustement).get(MotifAjustement_.id),
                     Integer.valueOf(params.getTypeFiltre())));
         }
+        /* plan du 14/12, point 2, contre-verification Codex : le PDF suit le filtre Type de l'ecran */
+        filtreTypeAjustement(cb, st, params, predicates);
         if (params.getQuery() != null && !"".equals(params.getQuery())) {
             Predicate predicate = cb.or(
                     cb.like(root.get(TAjustementDetail_.lgFAMILLEID).get(TFamille_.intCIP), params.getQuery() + "%"),

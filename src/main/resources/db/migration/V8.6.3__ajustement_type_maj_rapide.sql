@@ -17,10 +17,16 @@ SET @sql := IF(@col = 0, 'ALTER TABLE t_ajustement ADD COLUMN str_TYPE VARCHAR(2
                'SELECT 1');
 PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
+-- chaque colonne verifiee a part : une reprise apres un arret entre les deux ajouts reste possible
 SET @col := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
               AND TABLE_NAME = 'maj_rapide_reserve' AND COLUMN_NAME = 'lg_AJUSTEMENT_ID');
-SET @sql := IF(@col = 0, 'ALTER TABLE maj_rapide_reserve ADD COLUMN lg_AJUSTEMENT_ID VARCHAR(40) NULL DEFAULT NULL,'
-               ' ADD COLUMN lg_AJUSTEMENT_ANNULATION_ID VARCHAR(40) NULL DEFAULT NULL', 'SELECT 1');
+SET @sql := IF(@col = 0, 'ALTER TABLE maj_rapide_reserve ADD COLUMN lg_AJUSTEMENT_ID VARCHAR(40) NULL DEFAULT NULL',
+               'SELECT 1');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @col := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = 'maj_rapide_reserve' AND COLUMN_NAME = 'lg_AJUSTEMENT_ANNULATION_ID');
+SET @sql := IF(@col = 0, 'ALTER TABLE maj_rapide_reserve ADD COLUMN lg_AJUSTEMENT_ANNULATION_ID VARCHAR(40) NULL DEFAULT NULL',
+               'SELECT 1');
 PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
 
 -- ajustements crees par une mise en place (validation), d'apres leurs lignes
@@ -43,6 +49,16 @@ UPDATE maj_rapide_reserve m
    SET m.lg_AJUSTEMENT_ID = c.cible
  WHERE m.lg_AJUSTEMENT_ID IS NULL;
 
+-- ajustements que le regroupement va vider (seuls candidats a la suppression ; un ajustement deja vide avant la
+-- reprise n'est pas touche)
+DROP TEMPORARY TABLE IF EXISTS tmp_v863_vides;
+CREATE TEMPORARY TABLE tmp_v863_vides (id VARCHAR(40) PRIMARY KEY)
+SELECT DISTINCT d.lg_AJUSTEMENT_ID id
+  FROM t_ajustement_detail d
+  JOIN maj_rapide_reserve_ligne l ON l.lg_AJUSTEMENT_DETAIL_ID = d.lg_AJUSTEMENTDETAIL_ID
+  JOIN maj_rapide_reserve m ON m.id = l.maj_id
+ WHERE m.lg_AJUSTEMENT_ID IS NOT NULL AND d.lg_AJUSTEMENT_ID <> m.lg_AJUSTEMENT_ID;
+
 -- lignes de la MAJ rattachees a cet ajustement
 UPDATE t_ajustement_detail d
   JOIN maj_rapide_reserve_ligne l ON l.lg_AJUSTEMENT_DETAIL_ID = d.lg_AJUSTEMENTDETAIL_ID
@@ -55,10 +71,18 @@ UPDATE t_ajustement a JOIN maj_rapide_reserve m ON m.lg_AJUSTEMENT_ID = a.lg_AJU
    SET a.str_COMMENTAIRE = LEFT(CONCAT('MAJ rapide n° ', m.id, ' (mise en place de la réserve)'), 100)
  WHERE a.str_COMMENTAIRE LIKE 'MAJ rapide n° %';
 
--- ajustements de MAJ rapide restes vides
+-- ajustements de MAJ rapide vides par le regroupement : retires, sauf s'ils sont l'origine d'une annulation
+-- (table temporaire : MariaDB refuse t_ajustement a la fois cible du DELETE et source de la sous-requete)
+DROP TEMPORARY TABLE IF EXISTS tmp_v863_origines;
+CREATE TEMPORARY TABLE tmp_v863_origines (id VARCHAR(40) PRIMARY KEY)
+SELECT DISTINCT o.lg_AJUSTEMENT_ORIGINE_ID id FROM t_ajustement o
+ WHERE o.lg_AJUSTEMENT_ORIGINE_ID IN (SELECT id FROM tmp_v863_vides);
 DELETE a FROM t_ajustement a
+  JOIN tmp_v863_vides v ON v.id = a.lg_AJUSTEMENT_ID
  WHERE a.str_TYPE = 'MAJ_RAPIDE'
    AND NOT EXISTS (SELECT 1 FROM t_ajustement_detail d WHERE d.lg_AJUSTEMENT_ID = a.lg_AJUSTEMENT_ID)
-   AND NOT EXISTS (SELECT 1 FROM t_ajustement o WHERE o.lg_AJUSTEMENT_ORIGINE_ID = a.lg_AJUSTEMENT_ID)
+   AND NOT EXISTS (SELECT 1 FROM tmp_v863_origines o WHERE o.id = a.lg_AJUSTEMENT_ID)
    AND NOT EXISTS (SELECT 1 FROM maj_rapide_reserve m WHERE m.lg_AJUSTEMENT_ID = a.lg_AJUSTEMENT_ID
                                                      OR m.lg_AJUSTEMENT_ANNULATION_ID = a.lg_AJUSTEMENT_ID);
+DROP TEMPORARY TABLE IF EXISTS tmp_v863_origines;
+DROP TEMPORARY TABLE IF EXISTS tmp_v863_vides;
