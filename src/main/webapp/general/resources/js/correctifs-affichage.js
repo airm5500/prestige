@@ -3872,37 +3872,59 @@ window.PrestigeArticleSemblable = (function () {
         var e = {verifie: null, enCours: null, arme: null, armeLe: 0, confirme: null, bouton: null, texte: null};
         var valeur = function (c) { return c && !c.isDestroyed ? Ext.String.trim(String(c.getValue() || '')) : ''; };
         var signature = function () { return valeur(o.cip) + '|' + valeur(o.nom); };
+        /* lignes du bandeau (HTML) : actifs, puis desactives a part (retours du 14/12) */
+        function lignes(liste) {
+            var l = [], actifs = liste.filter(function (a) { return a.statut !== 'désactivé'; }),
+                desactives = liste.filter(function (a) { return a.statut === 'désactivé'; });
+            var motif = function (a) {
+                return a.par === 'CIP identique' ? 'même CIP' : (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable');
+            };
+            if (actifs.length) {
+                l.push({cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
+                    + (actifs.length > 1 ? actifs.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>'});
+                Ext.each(actifs, function (a) {
+                    l.push({cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
+                        + ' <span style="color:#666">(' + motif(a) + ')</span>'});
+                });
+            }
+            if (desactives.length) {
+                l.push({cls: 'article-semblable-titre article-semblable-desactive', html: '<span style="color:#9a5a00;font-weight:bold">'
+                    + 'Ce produit existe probablement, mais désactivé :</span>'});
+                Ext.each(desactives, function (a) {
+                    l.push({cls: 'article-semblable article-semblable-desactive', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
+                        + ' <span style="color:#666">(désactivé, ' + motif(a) + ')</span>'});
+                });
+            }
+            l.push({html: '<span style="color:#555">Vérifiez qu\'il ne s\'agit pas du même article. « ' + h(o.libelleBouton || 'Enregistrer')
+                + ' » demandera confirmation.</span>'});
+            return l;
+        }
         function afficher(liste) {
+            /* retours du 14/12 (scan d'un produit inconnu) : affichage dans un simple composant (o.zone) */
+            if (o.zone) {
+                if (!o.zone.isDestroyed) {
+                    /* un message de saisie pose dans la zone (prix manquant...) n'est pas efface : la liste s'ajoute
+                       dessous ; ce que la zone affichait de notre fait est remplace */
+                    var el = o.zone.getEl(), actuel = el ? el.dom.innerHTML : '';
+                    var garde = actuel === e.zoneHtml ? (e.zoneGarde || '') : actuel;
+                    o.zone.update(garde + (liste.length ? lignes(liste).map(function (x) {
+                        return '<div class="' + (x.cls || '') + '">' + x.html + '</div>';
+                    }).join('') : ''));
+                    e.zoneGarde = garde;
+                    e.zoneHtml = el ? el.dom.innerHTML : null;
+                }
+                if (o.apresAffichage) { o.apresAffichage(liste); }
+                return;
+            }
             var bd = o.bandeau;
             if (!bd || bd.isDestroyed) { return; }
             bd.removeAll();
             if (!liste.length) {
                 bd.hide();
             } else {
-                /* retours du 14/12 : les articles desactives sont aussi cites, a part : le produit existe probablement,
-                   mais desactive */
-                var actifs = liste.filter(function (a) { return a.statut !== 'désactivé'; }),
-                    desactives = liste.filter(function (a) { return a.statut === 'désactivé'; });
-                var motif = function (a) {
-                    return a.par === 'CIP identique' ? 'même CIP' : (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable');
-                };
-                if (actifs.length) {
-                    bd.add({xtype: 'component', cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
-                        + (actifs.length > 1 ? actifs.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>'});
-                    Ext.each(actifs, function (a) {
-                        bd.add({xtype: 'component', cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
-                            + ' <span style="color:#666">(' + motif(a) + ')</span>'});
-                    });
-                }
-                if (desactives.length) {
-                    bd.add({xtype: 'component', cls: 'article-semblable-titre article-semblable-desactive', html: '<span style="color:#9a5a00;font-weight:bold">'
-                        + 'Ce produit existe probablement, mais désactivé :</span>'});
-                    Ext.each(desactives, function (a) {
-                        bd.add({xtype: 'component', cls: 'article-semblable article-semblable-desactive', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
-                            + ' <span style="color:#666">(désactivé, ' + motif(a) + ')</span>'});
-                    });
-                }
-                bd.add({xtype: 'component', html: '<span style="color:#555">Vérifiez qu\'il ne s\'agit pas du même article. « Enregistrer » demandera confirmation.</span>'});
+                Ext.each(lignes(liste), function (x) {
+                    bd.add(x.cls ? {xtype: 'component', cls: x.cls, html: x.html} : {xtype: 'component', html: x.html});
+                });
                 bd.show();
             }
             if (o.apresAffichage) { o.apresAffichage(liste); }
@@ -3910,6 +3932,7 @@ window.PrestigeArticleSemblable = (function () {
         function verifier(rappel) {
             var sig = signature();
             if (e.verifie && e.verifie.sig === sig) {
+                if (o.zone) { afficher(e.verifie.liste); } // zone videe entre-temps (nouveau scan de la meme etiquette)
                 if (rappel) { rappel(e.verifie.liste); }
                 return;
             }
@@ -3951,12 +3974,27 @@ window.PrestigeArticleSemblable = (function () {
                 }
             }
         }
+        /* question posee effacee sans condition : le bouton reprend son texte d'origine */
+        function reinitialiser() {
+            e.arme = null;
+            e.confirme = null;
+            e.zoneHtml = null; // zone videe par l'ecran (nouveau scan) : aucun ancien message a garder
+            e.zoneGarde = null;
+            if (e.bouton && !e.bouton.isDestroyed) {
+                PrestigeConfirmation.desarmer(e.bouton);
+                if (e.texte) { e.bouton.setText(e.texte); }
+            }
+        }
         Ext.each([o.cip, o.nom], function (c) {
             if (c) {
                 c.on('change', function () { oublier(); verifier(); }, null, {buffer: 600});
                 c.on('change', oublier);
                 c.on('blur', function () { verifier(); });
             }
+        });
+        /* retours du 14/12 (scan) : toute modification d'un autre champ remet aussi le bouton a son texte d'origine */
+        Ext.each(o.autres || [], function (c) {
+            if (c) { c.on('change', function () { if (e.arme) { reinitialiser(); } }); }
         });
         /* vrai : l'enregistrement peut partir ; faux : le controle s'en charge (question posee, ou reprise apres la
            recherche si la saisie vient de changer) */
@@ -3987,13 +4025,14 @@ window.PrestigeArticleSemblable = (function () {
             }
             e.bouton = bouton;
             e.texte = e.texte || bouton.getText();
+            if (o.zone) { afficher(e.verifie.liste); } // la zone a pu etre ecrasee par un message de saisie
             e.arme = sig;
             e.armeLe = Date.now();
             bouton.setText('Créer quand même ?');
             PrestigeConfirmation.armer(bouton);
             return false;
         }
-        return {verifier: verifier, avantEnregistrer: avantEnregistrer, signature: signature};
+        return {verifier: verifier, avantEnregistrer: avantEnregistrer, signature: signature, reinitialiser: reinitialiser};
     }
     return {brancher: brancher};
 })();
