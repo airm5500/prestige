@@ -25,6 +25,7 @@ import rest.service.UserService;
  * <ul>
  * <li>la verification des identifiants, avec un compte qui n'existe pas (la requete ne trouve rien : aucune session,
  * aucune mise a jour du compte, aucun journal de connexion, aucun essai compte dans la limite des essais) ;</li>
+ * <li>les lectures de l'ouverture de session (un compte actif, ses droits, l'officine), sans ouvrir de session ;</li>
  * <li>les requetes du menu, sur une connexion en lecture seule ;</li>
  * <li>les cartes de la premiere page du tableau de bord, par les lectures et sous les cles de cache de l'ecran
  * ({@link rest.TableauBordRessource#prechauffer}).</li>
@@ -51,6 +52,10 @@ public final class PrechauffageConnexion {
                     + " FROM t_sous_menu s JOIN t_menu m ON m.lg_MENU_ID = s.lg_MENU_ID"
                     + " WHERE s.str_Status = 'enable' AND m.str_Status = 'enable' AND m.lg_MODULE_ID = '1'"
                     + " ORDER BY s.int_PRIORITY ASC" };
+
+    /** Un compte actif qui a un role (identifiant seulement), pour les lectures de l'ouverture de session. */
+    static final String SQL_COMPTE_ACTIF = "SELECT ru.lg_USER_ID FROM t_role_user ru"
+            + " JOIN t_user u ON u.lg_USER_ID = ru.lg_USER_ID WHERE u.str_STATUT = 'enable' LIMIT 1";
 
     /** Emplacement principal de l'officine (celui des comptes du comptoir). */
     static final String EMPLACEMENT_PRINCIPAL = "1";
@@ -112,6 +117,22 @@ public final class PrechauffageConnexion {
                 return null;
             });
         }
+        if (ds != null && utilisateurs != null) {
+            /* ouverture de session (AccountResource.sessionOuverte) : compte actif, ses droits, l'officine */
+            l.put("session", () -> {
+                String id = premiereValeur(ds, SQL_COMPTE_ACTIF);
+                if (id == null) {
+                    return null;
+                }
+                TUser u = utilisateurs.findById(id);
+                if (u != null) {
+                    utilisateurs.getTRoleUser(id);
+                    utilisateurs.getAllPrivilege(u);
+                    utilisateurs.getOfficine();
+                }
+                return null;
+            });
+        }
         if (ds != null) {
             l.put("menu", () -> lireSql(ds, SQL_MENU));
         }
@@ -147,6 +168,19 @@ public final class PrechauffageConnexion {
                 "Prechauffage de la connexion (identifiants, menu et cartes, lecture seule) en {0} ms : {1}",
                 new Object[] { System.currentTimeMillis() - debut, String.join(", ", durees) });
         return reussies;
+    }
+
+    /** Premiere colonne de la premiere ligne (connexion en lecture seule), ou null. */
+    static String premiereValeur(DataSource ds, String sql) throws Exception {
+        try (Connection cx = ds.getConnection()) {
+            boolean avant = cx.isReadOnly();
+            cx.setReadOnly(true);
+            try (PreparedStatement ps = cx.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            } finally {
+                cx.setReadOnly(avant);
+            }
+        }
     }
 
     /** Lit chaque requete jusqu'au bout sur une connexion en lecture seule ; rend le nombre de lignes lues. */

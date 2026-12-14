@@ -125,7 +125,11 @@ async function seConnecter(b) {
     if (TUILE.test(u)) {
       const rep = await r.response().catch(() => null);
       tuiles.push({ u, t, s: rep ? rep.status() : 0 });
-      if (!rep || rep.status() >= 400) { echecs.push(u + ' ' + (rep ? rep.status() : 'sans reponse')); }
+      if (!rep || rep.status() >= 400) { echecs.push(u + ' ' + (rep ? rep.status() : 'sans reponse')); return; }
+      /* contre-verification de Codex : une carte rendue 200 mais en echec metier (success:false) est un echec */
+      const corps = await rep.text().catch(() => '');
+      let o = null; try { o = JSON.parse(corps); } catch (e) { o = null; }
+      if (!o || o.success === false) { echecs.push(u + ' reponse en echec ' + corps.slice(0, 80)); }
     }
   });
   p.on('requestfailed', (r) => { if (t0 && TUILE.test(r.url())) { echecs.push(r.url().replace(BASE, '') + ' ' + r.failure().errorText); } });
@@ -134,8 +138,12 @@ async function seConnecter(b) {
   await p.waitForSelector('#str_login', { timeout: 300000 });
   const pageConnexion = Date.now() - tPage;
   await p.fill('#str_login', LOGIN); await p.fill('#str_password', MDP);
+  const reponseAuth = p.waitForResponse((r) => /\/api\/v1\/user\/auth$/.test(r.url()), { timeout: 300000 }).catch(() => null);
   t0 = Date.now();
   await p.click('#login');
+  const authRep = await reponseAuth;
+  /* corps lu tout de suite (la page part ensuite vers l'accueil) ; illisible : l'arrivee a l'accueil en tient lieu */
+  const authCorps = authRep ? await authRep.text().catch(() => null) : null;
   await p.waitForURL('**/general/**', { timeout: 300000, waitUntil: 'commit' });
   const accueil = Date.now() - t0;
   await p.waitForFunction(() => { const n = window.Ext && Ext.ComponentQuery.query('navigation')[0];
@@ -147,7 +155,9 @@ async function seConnecter(b) {
   const calme = Date.now() - t0;
   const finTuiles = tuiles.length ? Math.max(...tuiles.map((x) => x.t)) : -1;
   const lentes = tuiles.slice().sort((a, b2) => b2.t - a.t).slice(0, 4).map((x) => x.u.replace('/api/v1/', '') + ' ' + x.t);
-  const m = { pageConnexion, auth: fins['/api/v1/user/auth'], accueil, scripts: fins['/api/v1/ecrans/scripts.js'],
+  let authOk = false;
+  try { authOk = JSON.parse(authCorps).success === true; } catch (e) { authOk = authCorps === null && !!authRep && authRep.status() === 200; }
+  const m = { pageConnexion, authOk, auth: fins['/api/v1/user/auth'], accueil, scripts: fins['/api/v1/ecrans/scripts.js'],
     menu, menuRequete: fins['/api/v1/menu-navigation'], tuiles: finTuiles, nbTuiles: tuiles.length, calme, lentes };
   await ctx.close();
   return { m, erreurs, echecs, entrees, appels: [...new Set(tuiles.map((x) => x.u))].sort() };
@@ -175,7 +185,7 @@ async function seConnecter(b) {
       mesures.push(ligne);
       console.log(JSON.stringify(ligne));
       const p = premiere.m;
-      ok('Tour ' + tour + ' : identifiants acceptes dans leur plafond', p.auth >= 0 && p.auth <= PLAFOND_AUTH_MS,
+      ok('Tour ' + tour + ' : identifiants acceptes dans leur plafond', p.authOk && p.auth >= 0 && p.auth <= PLAFOND_AUTH_MS,
         p.auth + ' ms, plafond ' + PLAFOND_AUTH_MS + ' ms');
       ok('Tour ' + tour + ' : menu rempli dans son plafond', p.menu <= PLAFOND_MENU_MS,
         p.menu + ' ms apres le clic, plafond ' + PLAFOND_MENU_MS + ' ms (a chaud : ' + seconde.m.menu + ' ms)');
