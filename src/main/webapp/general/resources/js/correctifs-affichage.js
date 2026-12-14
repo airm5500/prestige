@@ -947,6 +947,11 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'correspondancesgrossistes',
     // menu « Pré-saisie des BL » (GESTION DES COMMANDES, plan avoir du 08/11, point 6)
     'presaisiebl',
+    // retour du 14/12 : menu « Tableau de bord commande » (GESTION DES COMMANDES, plan du 11/12, point 1). Ouvert sans
+    // taille (par le menu ou par la bulle de l'accueil), il prenait la hauteur de son seul en-tete et etait centre :
+    // etroite bande au milieu de l'image de fond. Colle, il occupe la zone de contenu et defile dans son corps, comme
+    // le tableau de bord de l'accueil (dashboard, hauteur ajustee). Le tableau de l'accueil n'est pas concerne.
+    'tableaubordcommande',
     // retours du 05/10 (lot A)
     'facturesubrogatoire', 'modelfacture', 'modelfacturedynamique', 'factureenattenteedition',
     // lot B
