@@ -199,15 +199,30 @@ public class TracesFicheService {
      * Demande du 02/12 : articles actifs au nom ou au CIP semblable a la saisie ({@link util.ArticleSemblable}). Les
      * candidats viennent des index de str_DESCRIPTION et de int_CIP (motifs LIKE en prefixe, moins de 2 ms sur 22 000
      * fiches) ; la regle est verifiee ici. Dix articles au plus ; nom avant CIP.
+     * <p>
+     * Retours du 14/12 : les articles desactives sont aussi cherches (« le produit existe probablement, mais desactive
+     * ») : nom semblable, CIP semblable ou CIP identique (un CIP identique d'une fiche desactivee n'est pas refuse par
+     * l'enregistrement). Les actifs passent avant les desactives ; chaque article porte son statut.
+     */
+    @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.NOT_SUPPORTED)
+    public JSONObject semblables(String cipSaisi, String nomSaisi) {
+        /* reconciliation des BL : articles actifs seulement, comme avant le 14/12 */
+        return semblables(cipSaisi, nomSaisi, false);
+    }
+
+    /**
+     * {@code avecDesactives} : la creation d'un article (fiche, creation rapide) cherche aussi les fiches desactivees.
      */
     @SuppressWarnings("unchecked")
     @javax.ejb.TransactionAttribute(javax.ejb.TransactionAttributeType.NOT_SUPPORTED)
-    public JSONObject semblables(String cipSaisi, String nomSaisi) {
-        JSONArray data = new JSONArray();
+    public JSONObject semblables(String cipSaisi, String nomSaisi, boolean avecDesactives) {
+        String statuts = avecDesactives ? "('enable', 'disable')" : "('enable')";
+        List<JSONObject> actifs = new ArrayList<>();
+        List<JSONObject> desactives = new ArrayList<>();
         java.util.Set<String> vus = new java.util.HashSet<>();
         List<String> motifsNom = util.ArticleSemblable.motifsNom(nomSaisi);
         if (!motifsNom.isEmpty()) {
-            StringBuilder cond = new StringBuilder(" WHERE f.str_STATUT = 'enable' AND (");
+            StringBuilder cond = new StringBuilder(" WHERE f.str_STATUT IN " + statuts + " AND (");
             for (int i = 0; i < motifsNom.size(); i++) {
                 cond.append(i == 0 ? "" : " OR ").append("f.str_DESCRIPTION LIKE ?").append(i + 1);
             }
@@ -217,35 +232,54 @@ public class TracesFicheService {
              */
             List<Object[]> lus;
             try {
-                lus = candidats("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION FROM t_famille f"
+                lus = candidats("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION, f.str_STATUT FROM t_famille f"
                         + " FORCE INDEX (t_famille_str_Desc)" + cond, motifsNom);
             } catch (javax.persistence.PersistenceException e) {
-                lus = candidats("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION FROM t_famille f" + cond,
+                lus = candidats(
+                        "SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION, f.str_STATUT FROM t_famille f" + cond,
                         motifsNom);
             }
             for (Object[] r : lus) {
-                if (data.length() < 10 && util.ArticleSemblable.nomSemblable(nomSaisi, (String) r[2])
-                        && vus.add((String) r[0])) {
-                    data.put(semblable(r, "nom"));
+                if (util.ArticleSemblable.nomSemblable(nomSaisi, (String) r[2]) && vus.add((String) r[0])) {
+                    ranger(r, "nom", actifs, desactives);
                 }
             }
         }
         List<String> motifsCip = util.ArticleSemblable.motifsCip(cipSaisi);
         if (!motifsCip.isEmpty() && StringUtils.trimToEmpty(cipSaisi).length() >= 6) {
             StringBuilder sql = new StringBuilder(
-                    "SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION FROM t_famille f"
-                            + " WHERE f.str_STATUT = 'enable' AND (");
+                    "SELECT f.lg_FAMILLE_ID, f.int_CIP, f.str_DESCRIPTION, f.str_STATUT FROM t_famille f"
+                            + " WHERE f.str_STATUT IN " + statuts + " AND (");
             for (int i = 0; i < motifsCip.size(); i++) {
                 sql.append(i == 0 ? "" : " OR ").append("f.int_CIP LIKE ?").append(i + 1);
             }
             for (Object[] r : candidats(sql.append(")").toString(), motifsCip)) {
-                if (data.length() < 10 && util.ArticleSemblable.cipSemblable(cipSaisi, (String) r[1])
+                boolean actif = "enable".equals(r[3]);
+                if (util.ArticleSemblable.cipSemblable(cipSaisi, (String) r[1]) && vus.add((String) r[0])) {
+                    ranger(r, "CIP", actifs, desactives);
+                } else if (!actif && util.ArticleSemblable.cipIdentique(cipSaisi, (String) r[1])
                         && vus.add((String) r[0])) {
-                    data.put(semblable(r, "CIP"));
+                    ranger(r, "CIP identique", actifs, desactives);
                 }
             }
         }
+        JSONArray data = new JSONArray();
+        for (JSONObject o : actifs) {
+            if (data.length() < 10) {
+                data.put(o);
+            }
+        }
+        for (JSONObject o : desactives) {
+            if (data.length() < 10) {
+                data.put(o);
+            }
+        }
         return new JSONObject().put("success", true).put("data", data);
+    }
+
+    private static void ranger(Object[] r, String par, List<JSONObject> actifs, List<JSONObject> desactives) {
+        boolean actif = "enable".equals(r[3]);
+        (actif ? actifs : desactives).add(semblable(r, par).put("statut", actif ? "actif" : "désactivé"));
     }
 
     @SuppressWarnings("unchecked")

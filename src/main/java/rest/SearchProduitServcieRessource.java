@@ -116,7 +116,8 @@ public class SearchProduitServcieRessource {
     @Path("/produits")
     public Response getProduits(@QueryParam(value = "start") int start, @QueryParam(value = "limit") int limit,
             @QueryParam(value = "produitId") String produitId, @QueryParam(value = "query") String query,
-            @QueryParam(value = "search_value") String searchValue) throws JSONException {
+            @QueryParam(value = "search_value") String searchValue, @QueryParam(value = "mode") String mode)
+            throws JSONException {
         HttpSession hs = servletRequest.getSession();
 
         TUser tu = (TUser) hs.getAttribute(commonparameter.AIRTIME_USER);
@@ -124,8 +125,16 @@ public class SearchProduitServcieRessource {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
 
-        JSONObject jsono = this.searchProduitServcie.fetchOrderProduits(tu, produitId,
-                StringUtils.isNotEmpty(query) ? query : searchValue, limit, start);
+        String texte = StringUtils.isNotEmpty(query) ? query : searchValue;
+        /*
+         * Retours du 14/12 : la saisie de commande cherche par « contient » (mode=contient, envoye par cet ecran
+         * seulement ; les autres ecrans de cette liste restent en « commence par »). Meme regle que la fiche article
+         * (rest.RechercheArticle) : un texte tout en chiffres (CIP, EAN scanne) reste en « commence par ».
+         */
+        if ("contient".equals(mode)) {
+            texte = rest.RechercheArticle.motif(texte, null);
+        }
+        JSONObject jsono = this.searchProduitServcie.fetchOrderProduits(tu, produitId, texte, limit, start);
         return Response.ok().entity(jsono.toString()).build();
     }
 
