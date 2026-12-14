@@ -503,7 +503,7 @@ public class FicheArticleRessource {
             return Response.ok().entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE)
                     .put("data", new JSONArray()).toString()).build();
         }
-        return Response.ok().entity(tracesFicheService.semblables(cip, nom).toString()).build();
+        return Response.ok().entity(tracesFicheService.semblables(cip, nom, true).toString()).build();
     }
 
     /**

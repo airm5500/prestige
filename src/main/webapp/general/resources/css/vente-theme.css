@@ -4022,3 +4022,12 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .vente-detail-tp-ligne { display: flex; justify-content: space-between; gap: 8px; color: #1f3fa6; font-size: 12px; font-weight: bold; line-height: 18px; }
 .vente-detail-tp-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vente-detail-tp-val { white-space: nowrap; }
+
+/* Retours du 14/12, point 2 : menu Ajustement, une icone par action (elles etaient toutes « ajouter »).
+   Rayon : etagere a trois niveaux ; reserve : carton ; suggestion : panier ; inventaire : liste cochee. */
+.x-btn-icon-el.ic-ajust-rayon, .x-btn-icon-el.ic-ajust-reserve, .x-btn-icon-el.ic-ajust-suggestion, .x-btn-icon-el.ic-ajust-inventaire {
+    background-position: center !important; background-repeat: no-repeat !important; background-size: 16px 16px !important; }
+.x-btn-icon-el.ic-ajust-rayon { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231e3a5f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 3v18M20 3v18M4 8h16M4 14h16M4 20h16'/%3E%3Cpath d='M7 5.5h3M13 11h4M7 17h5'/%3E%3C/svg%3E") !important; }
+.x-btn-icon-el.ic-ajust-reserve { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a5a00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 8l-9-5-9 5 9 5 9-5z'/%3E%3Cpath d='M3 8v8l9 5 9-5V8'/%3E%3Cpath d='M12 13v8'/%3E%3C/svg%3E") !important; }
+.x-btn-icon-el.ic-ajust-suggestion { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230f6e5a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='20' r='1.5'/%3E%3Ccircle cx='18' cy='20' r='1.5'/%3E%3Cpath d='M2 3h3l2.7 12.2a2 2 0 0 0 2 1.6h8.6a2 2 0 0 0 2-1.5L22 7H6'/%3E%3C/svg%3E") !important; }
+.x-btn-icon-el.ic-ajust-inventaire { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d4ed8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3' width='14' height='18' rx='2'/%3E%3Cpath d='M9 3v2h6V3'/%3E%3Cpath d='M8.5 11l1.5 1.5 3-3M8.5 17l1.5 1.5 3-3'/%3E%3C/svg%3E") !important; }

@@ -947,6 +947,11 @@ window.PrestigeAffichage.ECRANS_COLLES = [
     'correspondancesgrossistes',
     // menu « Pré-saisie des BL » (GESTION DES COMMANDES, plan avoir du 08/11, point 6)
     'presaisiebl',
+    // retour du 14/12 : menu « Tableau de bord commande » (GESTION DES COMMANDES, plan du 11/12, point 1). Ouvert sans
+    // taille (par le menu ou par la bulle de l'accueil), il prenait la hauteur de son seul en-tete et etait centre :
+    // etroite bande au milieu de l'image de fond. Colle, il occupe la zone de contenu et defile dans son corps, comme
+    // le tableau de bord de l'accueil (dashboard, hauteur ajustee). Le tableau de l'accueil n'est pas concerne.
+    'tableaubordcommande',
     // retours du 05/10 (lot A)
     'facturesubrogatoire', 'modelfacture', 'modelfacturedynamique', 'factureenattenteedition',
     // lot B
@@ -3853,7 +3858,7 @@ window.PrestigeRoueBoutons = (function () {
 
 /**
  * Demande du 02/12 : a la creation d'un article (fiche article et creation rapide), un article actif au nom ou au CIP
- * semblable est signale pendant la saisie dans un bandeau ; « Enregistrer » devient « Créer quand même ? » et le second
+ * semblable est signale pendant la saisie dans un bandeau (retours du 14/12 : un article desactive aussi, a part) ; « Enregistrer » devient « Créer quand même ? » et le second
  * clic cree (confirmation dans le bouton, pas de fenetre). Condition de l'utilisateur : aucune lenteur pour
  * l'operation. La recherche (GET fichearticle/semblables, par les index) se fait pendant la saisie ; l'enregistrement
  * ne l'attend que si la saisie vient de changer.
@@ -3868,20 +3873,59 @@ window.PrestigeArticleSemblable = (function () {
         var e = {verifie: null, enCours: null, arme: null, armeLe: 0, confirme: null, bouton: null, texte: null};
         var valeur = function (c) { return c && !c.isDestroyed ? Ext.String.trim(String(c.getValue() || '')) : ''; };
         var signature = function () { return valeur(o.cip) + '|' + valeur(o.nom); };
+        /* lignes du bandeau (HTML) : actifs, puis desactives a part (retours du 14/12) */
+        function lignes(liste) {
+            var l = [], actifs = liste.filter(function (a) { return a.statut !== 'désactivé'; }),
+                desactives = liste.filter(function (a) { return a.statut === 'désactivé'; });
+            var motif = function (a) {
+                return a.par === 'CIP identique' ? 'même CIP' : (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable');
+            };
+            if (actifs.length) {
+                l.push({cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
+                    + (actifs.length > 1 ? actifs.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>'});
+                Ext.each(actifs, function (a) {
+                    l.push({cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
+                        + ' <span style="color:#666">(' + motif(a) + ')</span>'});
+                });
+            }
+            if (desactives.length) {
+                l.push({cls: 'article-semblable-titre article-semblable-desactive', html: '<span style="color:#9a5a00;font-weight:bold">'
+                    + 'Ce produit existe probablement, mais désactivé :</span>'});
+                Ext.each(desactives, function (a) {
+                    l.push({cls: 'article-semblable article-semblable-desactive', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
+                        + ' <span style="color:#666">(désactivé, ' + motif(a) + ')</span>'});
+                });
+            }
+            l.push({html: '<span style="color:#555">Vérifiez qu\'il ne s\'agit pas du même article. « ' + h(o.libelleBouton || 'Enregistrer')
+                + ' » demandera confirmation.</span>'});
+            return l;
+        }
         function afficher(liste) {
+            /* retours du 14/12 (scan d'un produit inconnu) : affichage dans un simple composant (o.zone) */
+            if (o.zone) {
+                if (!o.zone.isDestroyed) {
+                    /* un message de saisie pose dans la zone (prix manquant...) n'est pas efface : la liste s'ajoute
+                       dessous ; ce que la zone affichait de notre fait est remplace */
+                    var el = o.zone.getEl(), actuel = el ? el.dom.innerHTML : '';
+                    var garde = actuel === e.zoneHtml ? (e.zoneGarde || '') : actuel;
+                    o.zone.update(garde + (liste.length ? lignes(liste).map(function (x) {
+                        return '<div class="' + (x.cls || '') + '">' + x.html + '</div>';
+                    }).join('') : ''));
+                    e.zoneGarde = garde;
+                    e.zoneHtml = el ? el.dom.innerHTML : null;
+                }
+                if (o.apresAffichage) { o.apresAffichage(liste); }
+                return;
+            }
             var bd = o.bandeau;
             if (!bd || bd.isDestroyed) { return; }
             bd.removeAll();
             if (!liste.length) {
                 bd.hide();
             } else {
-                bd.add({xtype: 'component', cls: 'article-semblable-titre', html: '<span style="color:#9a5a00;font-weight:bold">'
-                    + (liste.length > 1 ? liste.length + ' articles actifs ressemblent' : 'Un article actif ressemble') + ' à celui-ci :</span>'});
-                Ext.each(liste, function (a) {
-                    bd.add({xtype: 'component', cls: 'article-semblable', html: '&bull; ' + h(a.cip) + ' ' + h(a.nom)
-                        + ' <span style="color:#666">(' + (a.par === 'CIP' ? 'CIP semblable' : 'nom semblable') + ')</span>'});
+                Ext.each(lignes(liste), function (x) {
+                    bd.add(x.cls ? {xtype: 'component', cls: x.cls, html: x.html} : {xtype: 'component', html: x.html});
                 });
-                bd.add({xtype: 'component', html: '<span style="color:#555">Vérifiez qu\'il ne s\'agit pas du même article. « Enregistrer » demandera confirmation.</span>'});
                 bd.show();
             }
             if (o.apresAffichage) { o.apresAffichage(liste); }
@@ -3889,6 +3933,7 @@ window.PrestigeArticleSemblable = (function () {
         function verifier(rappel) {
             var sig = signature();
             if (e.verifie && e.verifie.sig === sig) {
+                if (o.zone) { afficher(e.verifie.liste); } // zone videe entre-temps (nouveau scan de la meme etiquette)
                 if (rappel) { rappel(e.verifie.liste); }
                 return;
             }
@@ -3912,7 +3957,10 @@ window.PrestigeArticleSemblable = (function () {
                 url: '../api/v1/fichearticle/semblables', method: 'GET', params: {cip: parts[0], nom: nom},
                 success: function (r) {
                     var x = Ext.JSON.decode(r.responseText, true) || {};
-                    finir(x.success ? (x.data || []) : null);
+                    var l = x.success ? (x.data || []) : null;
+                    /* fiche article : une fiche desactivee au meme CIP a deja son bandeau « Réactiver » */
+                    if (l && o.sansCipIdentique) { l = l.filter(function (a) { return a.par !== 'CIP identique'; }); }
+                    finir(l);
                 },
                 failure: function () { finir(null); }
             });
@@ -3927,12 +3975,27 @@ window.PrestigeArticleSemblable = (function () {
                 }
             }
         }
+        /* question posee effacee sans condition : le bouton reprend son texte d'origine */
+        function reinitialiser() {
+            e.arme = null;
+            e.confirme = null;
+            e.zoneHtml = null; // zone videe par l'ecran (nouveau scan) : aucun ancien message a garder
+            e.zoneGarde = null;
+            if (e.bouton && !e.bouton.isDestroyed) {
+                PrestigeConfirmation.desarmer(e.bouton);
+                if (e.texte) { e.bouton.setText(e.texte); }
+            }
+        }
         Ext.each([o.cip, o.nom], function (c) {
             if (c) {
                 c.on('change', function () { oublier(); verifier(); }, null, {buffer: 600});
                 c.on('change', oublier);
                 c.on('blur', function () { verifier(); });
             }
+        });
+        /* retours du 14/12 (scan) : toute modification d'un autre champ remet aussi le bouton a son texte d'origine */
+        Ext.each(o.autres || [], function (c) {
+            if (c) { c.on('change', function () { if (e.arme) { reinitialiser(); } }); }
         });
         /* vrai : l'enregistrement peut partir ; faux : le controle s'en charge (question posee, ou reprise apres la
            recherche si la saisie vient de changer) */
@@ -3963,13 +4026,14 @@ window.PrestigeArticleSemblable = (function () {
             }
             e.bouton = bouton;
             e.texte = e.texte || bouton.getText();
+            if (o.zone) { afficher(e.verifie.liste); } // la zone a pu etre ecrasee par un message de saisie
             e.arme = sig;
             e.armeLe = Date.now();
             bouton.setText('Créer quand même ?');
             PrestigeConfirmation.armer(bouton);
             return false;
         }
-        return {verifier: verifier, avantEnregistrer: avantEnregistrer, signature: signature};
+        return {verifier: verifier, avantEnregistrer: avantEnregistrer, signature: signature, reinitialiser: reinitialiser};
     }
     return {brancher: brancher};
 })();
@@ -4202,4 +4266,152 @@ window.PrestigeEntetes = (function () {
     }
 
     return {ajuster: ajuster, suivre: suivre, besoin: besoin};
+}());
+
+/*
+ * Retours du 14/12, point 1 : boutons d'action rognes au bord droit des grilles (Retour fournisseur : « Imprimer » ;
+ * Emplacement : colonne d'icones ; et d'autres menus). Cause commune : le theme dessine les icones d'action en boutons
+ * de 26 px (24 px en liste) avec marges, alors que les colonnes d'action gardent la largeur fixe prevue pour une image
+ * de 16 px (30 px le plus souvent). Le bouton deborde de sa cellule, qui le coupe ; en derniere colonne, la partie
+ * coupee tombe sous la barre de defilement verticale, d'ou l'impression d'une barre qui le cache.
+ * A chaque affichage des lignes d'une grille, une colonne d'action de largeur fixe dont le contenu deborde est elargie
+ * de ce qui manque (les colonnes souples cedent la place). Rien n'est retreci ; colonne cachee ou souple : inchangee ;
+ * au plus 400 px gagnes par colonne (garde-fou).
+ */
+window.PrestigeColonnesAction = (function () {
+    var MAX_GAIN = 400, MAX_LIGNES = 60;
+
+    /** Largeur qui manque a la colonne : debordement le plus grand parmi les lignes affichees (0 si tout tient). */
+    function manque(vue, col) {
+        var cellules, i, n, m = 0;
+        try {
+            cellules = vue.getEl().dom.querySelectorAll(col.getCellInnerSelector());
+        } catch (e) {
+            return 0;
+        }
+        n = Math.min(cellules.length, MAX_LIGNES);
+        for (i = 0; i < n; i++) {
+            if (cellules[i].clientWidth > 0) {
+                m = Math.max(m, cellules[i].scrollWidth - cellules[i].clientWidth);
+            }
+        }
+        return m;
+    }
+
+    /** Elargit les colonnes d'action qui debordent ; rend le nombre de colonnes elargies. */
+    function ajuster(vue) {
+        if (!vue || vue.isDestroyed || !vue.rendered || !vue.headerCt || !vue.getEl() || !vue.isVisible(true)) {
+            return 0;
+        }
+        var aElargir = [];
+        Ext.each(vue.headerCt.getGridColumns(), function (c) {
+            if (!c.isXType('actioncolumn') || c.hidden || c.flex || !c.rendered || !c.getWidth()) {
+                return;
+            }
+            var m = manque(vue, c), deja = c.prestigeGainAction || 0;
+            if (m > 0 && deja < MAX_GAIN) {
+                aElargir.push([c, Math.min(m + 2, MAX_GAIN - deja)]);
+            }
+        });
+        if (!aElargir.length) {
+            return 0;
+        }
+        Ext.suspendLayouts();
+        try {
+            Ext.each(aElargir, function (x) {
+                x[0].prestigeGainAction = (x[0].prestigeGainAction || 0) + x[1];
+                x[0].setWidth(x[0].getWidth() + x[1]);
+            });
+        } finally {
+            Ext.resumeLayouts(true);
+        }
+        return aElargir.length;
+    }
+
+    function planifier(vue) {
+        if (!vue || !vue.isXType || vue.prestigeColonnesActionPlanifie) {
+            return;
+        }
+        vue.prestigeColonnesActionPlanifie = true;
+        Ext.defer(function () {
+            vue.prestigeColonnesActionPlanifie = false;
+            try {
+                ajuster(vue);
+            } catch (e) {
+                if (window.console) {
+                    console.error('[Prestige] elargissement des colonnes d\'action impossible', e);
+                }
+            }
+        }, 1);
+    }
+
+    /* toutes les vues de grille, une seule fois : premier affichage et chaque reaffichage des lignes (chargement, tri,
+       page). Ecoute posee sur la classe : le gestionnaire recoit la vue en premier argument et ne rend jamais false
+       (un false annulerait l'evenement d'origine). */
+    if (window.Ext && Ext.util && Ext.util.Observable && Ext.view && Ext.view.Table) {
+        Ext.util.Observable.observe(Ext.view.Table, {
+            viewready: function (vue) {
+                planifier(vue);
+            },
+            refresh: function (vue) {
+                planifier(vue);
+            }
+        });
+    }
+
+    return {ajuster: ajuster, manque: manque};
+}());
+
+/*
+ * Retours du 14/12, point 1 (suite) : barres de defilement SUPERPOSEES (Chrome sous Windows 11, Firefox). Elles ne
+ * prennent aucune place : ExtJS mesure une barre de 0 px et ne reserve rien a droite des grilles ; la barre se dessine
+ * alors sur la derniere colonne (icones d'action de l'Emplacement), plus large encore au survol de la souris.
+ * Quand la mesure donne 0, la mise en page des COLONNES DE GRILLE (Ext.grid.ColumnLayout)
+ * recoit la largeur d'une barre classique (15 px) : les colonnes s'arretent avant la barre. Decision du 14/12 : le reste
+ * d'ExtJS (formulaires qui defilent, ecran de vente, conteneurs, grilles verrouillees) garde la mesure reelle.
+ * Une mesure non nulle (barres classiques) est rendue telle quelle partout : rien ne change sur ces postes.
+ */
+window.PrestigeBarresSuperposees = (function () {
+    var LARGEUR = 15, profondeur = 0, origine = window.Ext && Ext.getScrollbarSize;
+    if (!origine || origine.prestigeBarresSuperposees || !Ext.grid || !Ext.grid.ColumnLayout) {
+        return null;
+    }
+    var remplacement = function () {
+        var t = origine.apply(Ext, arguments);
+        if (profondeur > 0 && t && t.width === 0 && t.height === 0 && Ext.isReady) {
+            return {width: LARGEUR, height: LARGEUR, superposees: true};
+        }
+        return t;
+    };
+    remplacement.prestigeBarresSuperposees = true;
+    Ext.getScrollbarSize = remplacement;
+
+    /* methode appelee « dans une grille » : la largeur de 15 px ne vaut que pendant son execution */
+    function envelopper(proto, nom) {
+        var m = proto && proto[nom];
+        if (!Ext.isFunction(m) || m.prestigeDansGrille) {
+            return;
+        }
+        var enveloppe = function () {
+            profondeur++;
+            try {
+                return m.apply(this, arguments);
+            } finally {
+                profondeur--;
+            }
+        };
+        enveloppe.prestigeDansGrille = true;
+        enveloppe.$owner = m.$owner;
+        enveloppe.$name = m.$name;
+        enveloppe.$previous = m.$previous;
+        proto[nom] = enveloppe;
+    }
+    Ext.each(['initLayout', 'beginLayout', 'getContainerSize', 'publishInnerCtSize'], function (nom) {
+        envelopper(Ext.grid.ColumnLayout.prototype, nom);
+    });
+    /* Codex 14/12 (2e relecture) : Column.show n'est pas enveloppee : elle relance la mise en page de tout l'ecran
+       (resumeLayouts) et d'autres composants y liraient les 15 px */
+    return {LARGEUR: LARGEUR, origine: origine, dansGrille: function () {
+            return profondeur > 0;
+        }};
 }());
