@@ -8,8 +8,10 @@
  *     prix × 15 / 100, entier inférieur ; net arrondi à 5 F ; remise = total − net arrondi) et à la base
  *     (int_PRICE_REMISE, lg_REMISE_ID) ;
  *  5. bouton « Net » : le montant de la remise reste celui de la base ;
+ *  5 bis. troisième article (quantité 2) ajouté après la remise : montant affiché et base recalculés aussitôt ;
  *  6. ergonomie à 1280 x 600 ;
- *  7. bilan : aucun mouvement de stock, de caisse ni de règlement.
+ *  7. bilan : aucun mouvement de stock, de caisse ni de règlement ;
+ *  8. enregistrer, rouvrir la proforma par « Modifier » : type, remise et montant de la remise réaffichés = base.
  * Tout ce que le test pose est retiré (proforma, lignes, client).
  */
 const { chromium } = require('playwright-core');
@@ -32,7 +34,7 @@ const PRODUITS = q("SELECT f.lg_FAMILLE_ID, f.int_CIP, f.int_PRICE, s.int_NUMBER
   + " AND f.int_CIP REGEXP '^[0-9]{7}$' AND f.int_PRICE BETWEEN 300 AND 5000 AND s.int_NUMBER_AVAILABLE > 20 AND f.bool_DECONDITIONNE = 0 AND f.str_CODE_REMISE = '0'"
   + " AND (SELECT COUNT(*) FROM t_famille x WHERE x.int_CIP = f.int_CIP) = 1"
   + " AND NOT EXISTS (SELECT 1 FROM t_famille e WHERE e.lg_FAMILLE_PARENT_ID = f.lg_FAMILLE_ID)"
-  + " GROUP BY f.int_PRICE ORDER BY f.int_CIP LIMIT 2").split('\n').map((l) => l.split('\t'));
+  + " GROUP BY f.int_PRICE ORDER BY f.int_CIP LIMIT 3").split('\n').map((l) => l.split('\t'));
 const devis = [];
 
 function nettoyer() {
@@ -112,7 +114,7 @@ async function choisir(p, itemId, texte) {
   const p = await b.newPage({ viewport: { width: 1366, height: 768 } });
   const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
   try {
-    ok('Jeu d\'essai : deux articles de prix différents, code remise 0', PRODUITS.length === 2 && PRODUITS[0][2] !== PRODUITS[1][2], JSON.stringify(PRODUITS.map((x) => [x[1], x[2]])));
+    ok('Jeu d\'essai : trois articles de prix différents, code remise 0', PRODUITS.length === 3 && PRODUITS[0][2] !== PRODUITS[1][2], JSON.stringify(PRODUITS.map((x) => [x[1], x[2]])));
     nettoyer();
     poser();
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');
@@ -153,6 +155,10 @@ async function choisir(p, itemId, texte) {
     /* 4. montant de la remise : regle, ecran, base */
     /* regle du serveur : remise par ligne = prix x taux / 100 (entier inferieur) ; net arrondi a 5 F (dernier chiffre
        modulo 5 : 0 a 2 vers le bas, 3 a 4 vers le haut) ; remise enregistree = total - net arrondi */
+    const regleDe = (lignes) => { const tot = lignes.reduce((a, l) => a + l[0] * l[1], 0);
+      const br = lignes.reduce((a, l) => a + Math.floor(l[0] * l[1] * 15 / 100), 0);
+      const a5 = (n) => { const r = (n % 10) % 5; return r <= 2 ? n - r : n - r + 5; };
+      return br > 0 ? Math.max(0, tot - a5(tot - br)) : 0; };
     const arr5 = (n) => { const r = (n % 10) % 5; return r <= 2 ? n - r : n - r + 5; };
     const totalP = 3 * Number(PRODUITS[0][2]) + Number(PRODUITS[1][2]);
     const brute = Math.floor(3 * Number(PRODUITS[0][2]) * 15 / 100) + Math.floor(Number(PRODUITS[1][2]) * 15 / 100);
@@ -172,6 +178,15 @@ async function choisir(p, itemId, texte) {
     const e5 = await essai(p);
     ok('5. « Net » : montant de la remise affiché = base', Number(e5.montant.val) === regle && chiffres(e5.montant.txt.replace(/MONTANT REMISE/i, '')) === regle, JSON.stringify(e5.montant));
 
+    /* 5 bis. article ajoute apres la remise (contre-verification Codex) : la remise suit le panier */
+    await taperArticle(p, PRODUITS[2][1], 2, /\/vente\/add\/item/);
+    await p.waitForTimeout(1500);
+    const regle3 = regleDe([[3, Number(PRODUITS[0][2])], [1, Number(PRODUITS[1][2])], [2, Number(PRODUITS[2][2])]]);
+    const e5b = await essai(p);
+    const base5b = q("SELECT CONCAT_WS('|', IFNULL(int_PRICE_REMISE, '-'), int_PRICE) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID = '" + id + "'").split('|');
+    ok('5 bis. Article ajouté après la remise : montant affiché = règle sur les trois lignes = base, sans clic sur Net',
+      Number(e5b.montant.val) === regle3 && Number(base5b[0]) === regle3, JSON.stringify({ regle3, ecran: e5b.montant.val, base: base5b }));
+
     /* 6. ergonomie a 1280 x 600 */
     await p.setViewportSize({ width: 1280, height: 600 });
     await p.waitForTimeout(1200);
@@ -186,7 +201,25 @@ async function choisir(p, itemId, texte) {
       + " (SELECT COUNT(*) FROM mvttransaction WHERE pkey = '" + id + "' OR vente_id = '" + id + "'), '|',"
       + " (SELECT COUNT(*) FROM vente_reglement WHERE vente_id = '" + id + "'))") : '?';
     const stocks = PRODUITS.map((x) => q("SELECT int_NUMBER_AVAILABLE FROM t_famille_stock WHERE lg_EMPLACEMENT_ID = '1' AND lg_FAMILLE_ID = '" + x[0] + "'"));
-    ok('7. Bilan : aucun mouvement de stock, de caisse ni de règlement ; stock inchangé', traces === '0|0|0' && stocks[0] === PRODUITS[0][3] && stocks[1] === PRODUITS[1][3], traces + ' ; ' + stocks.join(','));
+    ok('7. Bilan : aucun mouvement de stock, de caisse ni de règlement ; stock inchangé', traces === '0|0|0' && stocks.every((x, i) => x === PRODUITS[i][3]), traces + ' ; ' + stocks.join(','));
+
+    /* 8. enregistrer, rouvrir par Modifier (contre-verification Codex) */
+    const remBase = q("SELECT CONCAT_WS('|', IFNULL(int_PRICE_REMISE, '-'), IFNULL((SELECT str_NAME FROM t_remise r WHERE r.lg_REMISE_ID = t.lg_REMISE_ID), '-'), str_REF) FROM t_preenregistrement t WHERE lg_PREENREGISTREMENT_ID = '" + id + "'").split('|');
+    await vues.cliquer(p, 'doDevis #btnCloture');
+    const non = p.locator('.x-message-box:visible .x-btn', { hasText: /^\s*(Non|No)\s*$/ }).first();
+    await non.waitFor({ timeout: 15000 });
+    await non.click();
+    await visible(p, 'devismanager #addBtn');
+    await p.waitForTimeout(2500);
+    const ligne = p.locator('.x-grid-row:visible').filter({ hasText: remBase[2] }).first();
+    await ligne.locator('[data-qtip="Modifier"], img[src*="page_white_edit"]').first().click();
+    await visible(p, 'doDevis #typeRemise');
+    await p.waitForFunction(() => { const c = Ext.ComponentQuery.query('doDevis #remise')[0]; return c && c.getValue(); }, null, { timeout: 20000 }).catch(() => {});
+    await p.waitForTimeout(2000);
+    const e8 = await essai(p);
+    ok('8. Proforma rouverte par « Modifier » : type, remise et montant de la remise = base',
+      Number(remBase[0]) > 0 && e8.type.txt === 'Remise Produit' && e8.remise.txt === remBase[1] && Number(e8.montant.val) === Number(remBase[0])
+      && chiffres(e8.montant.txt.replace(/MONTANT REMISE/i, '')) === Number(remBase[0]), JSON.stringify({ base: remBase, ecran: e8 }));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     await p.screenshot({ path: ENV_E2E.TMP + '/proforma-remises-echec.png' }).catch(() => {});
