@@ -4202,3 +4202,122 @@ window.PrestigeEntetes = (function () {
 
     return {ajuster: ajuster, suivre: suivre, besoin: besoin};
 }());
+
+/*
+ * Retours du 14/12, point 1 : boutons d'action rognes au bord droit des grilles (Retour fournisseur : « Imprimer » ;
+ * Emplacement : colonne d'icones ; et d'autres menus). Cause commune : le theme dessine les icones d'action en boutons
+ * de 26 px (24 px en liste) avec marges, alors que les colonnes d'action gardent la largeur fixe prevue pour une image
+ * de 16 px (30 px le plus souvent). Le bouton deborde de sa cellule, qui le coupe ; en derniere colonne, la partie
+ * coupee tombe sous la barre de defilement verticale, d'ou l'impression d'une barre qui le cache.
+ * A chaque affichage des lignes d'une grille, une colonne d'action de largeur fixe dont le contenu deborde est elargie
+ * de ce qui manque (les colonnes souples cedent la place). Rien n'est retreci ; colonne cachee ou souple : inchangee ;
+ * au plus 400 px gagnes par colonne (garde-fou).
+ */
+window.PrestigeColonnesAction = (function () {
+    var MAX_GAIN = 400, MAX_LIGNES = 60;
+
+    /** Largeur qui manque a la colonne : debordement le plus grand parmi les lignes affichees (0 si tout tient). */
+    function manque(vue, col) {
+        var cellules, i, n, m = 0;
+        try {
+            cellules = vue.getEl().dom.querySelectorAll(col.getCellInnerSelector());
+        } catch (e) {
+            return 0;
+        }
+        n = Math.min(cellules.length, MAX_LIGNES);
+        for (i = 0; i < n; i++) {
+            if (cellules[i].clientWidth > 0) {
+                m = Math.max(m, cellules[i].scrollWidth - cellules[i].clientWidth);
+            }
+        }
+        return m;
+    }
+
+    /** Elargit les colonnes d'action qui debordent ; rend le nombre de colonnes elargies. */
+    function ajuster(vue) {
+        if (!vue || vue.isDestroyed || !vue.rendered || !vue.headerCt || !vue.getEl() || !vue.isVisible(true)) {
+            return 0;
+        }
+        var aElargir = [];
+        Ext.each(vue.headerCt.getGridColumns(), function (c) {
+            if (!c.isXType('actioncolumn') || c.hidden || c.flex || !c.rendered || !c.getWidth()) {
+                return;
+            }
+            var m = manque(vue, c), deja = c.prestigeGainAction || 0;
+            if (m > 0 && deja < MAX_GAIN) {
+                aElargir.push([c, Math.min(m + 2, MAX_GAIN - deja)]);
+            }
+        });
+        if (!aElargir.length) {
+            return 0;
+        }
+        Ext.suspendLayouts();
+        try {
+            Ext.each(aElargir, function (x) {
+                x[0].prestigeGainAction = (x[0].prestigeGainAction || 0) + x[1];
+                x[0].setWidth(x[0].getWidth() + x[1]);
+            });
+        } finally {
+            Ext.resumeLayouts(true);
+        }
+        return aElargir.length;
+    }
+
+    function planifier(vue) {
+        if (!vue || !vue.isXType || vue.prestigeColonnesActionPlanifie) {
+            return;
+        }
+        vue.prestigeColonnesActionPlanifie = true;
+        Ext.defer(function () {
+            vue.prestigeColonnesActionPlanifie = false;
+            try {
+                ajuster(vue);
+            } catch (e) {
+                if (window.console) {
+                    console.error('[Prestige] elargissement des colonnes d\'action impossible', e);
+                }
+            }
+        }, 1);
+    }
+
+    /* toutes les vues de grille, une seule fois : premier affichage et chaque reaffichage des lignes (chargement, tri,
+       page). Ecoute posee sur la classe : le gestionnaire recoit la vue en premier argument et ne rend jamais false
+       (un false annulerait l'evenement d'origine). */
+    if (window.Ext && Ext.util && Ext.util.Observable && Ext.view && Ext.view.Table) {
+        Ext.util.Observable.observe(Ext.view.Table, {
+            viewready: function (vue) {
+                planifier(vue);
+            },
+            refresh: function (vue) {
+                planifier(vue);
+            }
+        });
+    }
+
+    return {ajuster: ajuster, manque: manque};
+}());
+
+/*
+ * Retours du 14/12, point 1 (suite) : barres de defilement SUPERPOSEES (Chrome sous Windows 11, Firefox). Elles ne
+ * prennent aucune place : ExtJS mesure une barre de 0 px et ne reserve rien a droite des grilles ; la barre se dessine
+ * alors sur la derniere colonne (icones d'action de l'Emplacement), plus large encore au survol de la souris.
+ * Quand la mesure donne 0, ExtJS recoit la largeur d'une barre classique (15 px) : les colonnes s'arretent avant la
+ * barre, comme sur un poste a barres classiques. Une mesure non nulle (barres classiques) est rendue telle quelle :
+ * rien ne change sur ces postes.
+ */
+window.PrestigeBarresSuperposees = (function () {
+    var LARGEUR = 15, origine = window.Ext && Ext.getScrollbarSize;
+    if (!origine || origine.prestigeBarresSuperposees) {
+        return null;
+    }
+    var remplacement = function (force) {
+        var t = origine.apply(Ext, arguments);
+        if (t && t.width === 0 && t.height === 0 && Ext.isReady) {
+            return {width: LARGEUR, height: LARGEUR, superposees: true};
+        }
+        return t;
+    };
+    remplacement.prestigeBarresSuperposees = true;
+    Ext.getScrollbarSize = remplacement;
+    return {LARGEUR: LARGEUR, origine: origine};
+}());
