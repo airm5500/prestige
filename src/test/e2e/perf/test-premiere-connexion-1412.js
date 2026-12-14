@@ -74,18 +74,27 @@ function asadmin(args) {
   });
 }
 
-/* relance le domaine et rend la main a la premiere reponse de la page de connexion (sondee toutes les 100 ms) */
+/* processus du domaine (config/pid, reecrit a chaque demarrage) */
+function pid() {
+  try { return fs.readFileSync(path.join(DOSSIER_DOMAINE, 'config', 'pid'), 'latin1').trim(); } catch (e) { return ''; }
+}
+
+/* relance le domaine et rend la main a la premiere reponse de la NOUVELLE instance (sondee toutes les 100 ms) */
 async function redemarrer() {
+  const ancien = pid();
   const t0 = Date.now();
   const relance = asadmin(['restart-domain', DOMAINE]);
-  /* l'ancienne instance doit d'abord tomber */
-  while (await statut(BASE + '/security/index.html') === 200 && Date.now() - t0 < 120000) { await pause(100); }
+  /* l'ancienne instance doit d'abord etre remplacee : nouveau numero de processus, puis plus de reponse de l'ancienne */
+  while (pid() === ancien || pid() === '') {
+    if (Date.now() - t0 > 600000) { throw new Error('le domaine ne redemarre pas apres 10 min'); }
+    await pause(100);
+  }
   while (await statut(BASE + '/security/index.html') !== 200) {
     if (Date.now() - t0 > 600000) { throw new Error('le serveur ne repond pas apres 10 min'); }
     await pause(100);
   }
   const demarrage = Date.now() - t0;
-  console.log(heure() + ' serveur disponible, ' + demarrage + ' ms apres la relance');
+  console.log(heure() + ' serveur disponible, ' + demarrage + ' ms apres la relance (processus ' + ancien + ' -> ' + pid() + ')');
   return { demarrage, relance };
 }
 
@@ -93,7 +102,7 @@ async function redemarrer() {
 function deploieEn() {
   try {
     const t = fs.readFileSync(path.join(DOSSIER_DOMAINE, 'logs', 'server.log'), 'latin1');
-    const m = t.match(/prestige was successfully deployed in ([0-9\s .,\u00a0]+) milli/g);
+    const m = t.match(/prestige was successfully deployed in [^m]{1,20}milli/g);
     return m ? Number(m[m.length - 1].replace(/[^0-9]/g, '')) : -1;
   } catch (e) {
     return -1;
@@ -162,7 +171,7 @@ async function seConnecter(b) {
       const seconde = await seConnecter(b);
       await relance;
       const deploiement = deploieEn();
-      const ligne = { tour, demarrageMs: demarrage, deploieEnMs: deploiement, premiere: premiere.m, seconde: seconde.m };
+      const ligne = { tour, demarrageMs: demarrage, deploieEnMs: deploiement, premiere: premiere.m, seconde: seconde.m, cartes: premiere.appels };
       mesures.push(ligne);
       console.log(JSON.stringify(ligne));
       const p = premiere.m;

@@ -93,6 +93,65 @@ public class TableauBordRessource {
         return u.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
     }
 
+    /**
+     * Premiere connexion apres un demarrage (14/12) : les cartes de la premiere page lues d'avance, par les MEMES
+     * lectures et sous les MEMES cles de cache que les demandes de l'ecran (reglages par defaut de l'ecran, emplacement
+     * donne), au demarrage de l'application (dal.PrechauffageConnexion). Avant, le premier utilisateur payait leur
+     * calcul a froid : valorisation 13,6 s, alertes 9,3 s, tuiles 8,6 s, evolution 6,2 s. Lecture seule : le service
+     * des cartes ne fait que des SELECT ; seul le cache en memoire est rempli, avec la duree de vie habituelle de
+     * chaque carte (une lecture en echec n'est pas gardee, comme pour l'ecran). Rend les cartes lues sans erreur.
+     */
+    public static java.util.List<String> prechauffer(TableauBordService service,
+            rest.service.impl.AlertesEvenementsService evenements, String emplacement) {
+        java.util.List<String> lues = new java.util.ArrayList<>();
+        java.util.Map<String, Supplier<String>> cartes = new java.util.LinkedHashMap<>();
+        LocalDate j = jour(null);
+        LocalDate lundi = j.minusDays(j.getDayOfWeek().getValue() - 1L);
+        LocalDate maintenant = LocalDate.now(horloge);
+        LocalDate finSemaine = j.isAfter(maintenant) ? maintenant : j;
+        java.util.Set<String> aucune = java.util.Collections.emptySet();
+        /*
+         * memes cles que les methodes ci-dessous, avec les reglages par defaut de l'ecran (alertesPrefs de
+         * TableauBord.js : per 6, rup 7, ren 7, sug 2, nv 30, cr 30, ev 7, imp 3, aucune decochee ; achats « saisie »)
+         */
+        cartes.put("tuiles", () -> corps("tuiles|" + j + "|false|7|" + emplacement, COURT, false,
+                () -> service.tuiles(j, false, 7, emplacement)));
+        cartes.put("evolution", () -> {
+            TableauBordRessource r = new TableauBordRessource();
+            r.service = service;
+            return r.evolutionCorps(null, false);
+        });
+        cartes.put("valorisation",
+                () -> corps("valorisation|" + emplacement, COURT * 15, false, () -> service.valorisation(emplacement)));
+        cartes.put("alertes", () -> corps("alertes|6|7|7|2|30|" + emplacement + "|", COURT, false,
+                () -> service.alertes(6, 7, 7, 2, 30, emplacement, aucune)));
+        if (evenements != null) {
+            cartes.put("alertes-evenements",
+                    () -> corps("alertes-evenements|7|3|", COURT, false, () -> evenements.compteurs(7, 3, aucune)));
+        }
+        cartes.put("alertes-crees", () -> corps("alertes-crees|30", COURT, false, () -> service.produitsCrees(30, 1)));
+        cartes.put("encaissements", () -> {
+            String mm = service.parametre("KEY_TABLEAU_BORD_MOBILE_MONEY", "7,8,9,10,19,70,80");
+            return corps("encaissements|" + j + "|" + mm, COURT, false, () -> service.encaissements(j, mm));
+        });
+        cartes.put("mouvements", () -> corps("mouvements|" + j, COURT, false, () -> service.mouvements(j)));
+        cartes.put("ca-semaine", () -> corps("ca-semaine|" + lundi + "|" + finSemaine, COURT, false,
+                () -> service.caSemaine(lundi, finSemaine)));
+        for (java.util.Map.Entry<String, Supplier<String>> c : cartes.entrySet()) {
+            try {
+                if (new JSONObject(c.getValue().get()).optBoolean("success", false)) {
+                    lues.add(c.getKey());
+                }
+            } catch (RuntimeException e) {
+                /* carte en echec : l'ecran la lira lui-meme, comme avant */
+                java.util.logging.Logger.getLogger(TableauBordRessource.class.getName()).log(
+                        java.util.logging.Level.WARNING, "Lecture d''avance de la carte {0} : {1}",
+                        new Object[] { c.getKey(), e.toString() });
+            }
+        }
+        return lues;
+    }
+
     /** Version affichee (NOUVEAU / ANCIEN) : l'ecran d'accueil la lit avant de construire le tableau de bord. */
     @GET
     @Path("version")

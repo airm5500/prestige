@@ -3,27 +3,35 @@ package dal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.naming.InitialContext;
 import javax.sql.DataSource;
 import rest.service.TableauBordService;
+import rest.service.UserService;
 
 /**
- * Premiere connexion apres un deploiement ou un redemarrage (14/12) : le menu et les tuiles du tableau de bord lisaient
- * un code et une base froids (plusieurs secondes pour le premier utilisateur, contre 0,6 s ensuite).
+ * Premiere connexion apres un deploiement ou un redemarrage (14/12) : l'acceptation des identifiants, le menu et les
+ * cartes du tableau de bord lisaient un code et une base froids (identifiants 0,9 s, menu 1,8 s, cartes 4 a 13,6 s pour
+ * le premier utilisateur, contre 0,1 s, 0,7 s et 1 s ensuite).
  * <p>
- * Juste apres l'ouverture du serveur, une lecture a blanc refait, une fois, les lectures du menu et des tuiles de la
- * premiere page : memes requetes que l'ecran, sans utilisateur, et rien n'est garde ni envoye. LECTURE SEULE : aucune
- * ecriture en base (connexion en lecture seule pour le SQL direct ; les methodes du service des tuiles ne font que des
- * SELECT). Valable sur tous les postes, serveur ou caisse : rien ne depend du mode du poste. Chaque lecture en echec
- * est journalisee et n'empeche pas les suivantes ; le prechauffage ne bloque jamais rien.
+ * Au demarrage, une fois la factory JPA prete, une lecture a blanc refait une fois :
+ * <ul>
+ * <li>la verification des identifiants, avec un compte qui n'existe pas (la requete ne trouve rien : aucune session,
+ * aucune mise a jour du compte, aucun journal de connexion, aucun essai compte dans la limite des essais) ;</li>
+ * <li>les requetes du menu, sur une connexion en lecture seule ;</li>
+ * <li>les cartes de la premiere page du tableau de bord, par les lectures et sous les cles de cache de l'ecran
+ * ({@link rest.TableauBordRessource#prechauffer}).</li>
+ * </ul>
+ * LECTURE SEULE : aucune ecriture en base. Valable sur tous les postes, serveur ou caisse : rien ne depend du mode du
+ * poste. Chaque lecture en echec est journalisee et n'empeche pas les suivantes ; le prechauffage ne bloque jamais rien
+ * (le demarrage l'attend avec un plafond, voir dal.AppContextListener).
  * </p>
  */
 public final class PrechauffageConnexion {
@@ -31,6 +39,9 @@ public final class PrechauffageConnexion {
     private static final Logger LOG = Logger.getLogger(PrechauffageConnexion.class.getName());
     static final String JNDI_SOURCE = "jdbc/__laborex_pool";
     static final String JNDI_TABLEAU_BORD = "java:module/TableauBordServiceImpl!rest.service.TableauBordService";
+    static final String JNDI_EVENEMENTS = "java:module/AlertesEvenementsService!"
+            + "rest.service.impl.AlertesEvenementsService";
+    static final String JNDI_UTILISATEURS = "java:module/UserServiceImpl!rest.service.UserService";
 
     /** Requetes du menu (rest.MenuNavigationRessource), sur une connexion en lecture seule. */
     static final String[] SQL_MENU = {
@@ -44,20 +55,31 @@ public final class PrechauffageConnexion {
     /** Emplacement principal de l'officine (celui des comptes du comptoir). */
     static final String EMPLACEMENT_PRINCIPAL = "1";
 
+    /** Pose a l'arret de l'application : les lectures restantes ne sont pas faites (conteneur EJB arrete). */
+    private static volatile boolean arrete;
+
     private PrechauffageConnexion() {
     }
 
+    /** Arret ou redeploiement de l'application : le prechauffage en cours s'arrete a la lecture suivante. */
+    public static void arreter() {
+        arrete = true;
+    }
+
     /**
-     * Lance la lecture a blanc dans un fil a part (sans attendre). A appeler depuis le demarrage de l'application : les
-     * references (source de donnees, service) y sont cherchees, dans le contexte de nommage de l'application.
+     * Lance la lecture a blanc dans un fil a part et rend ce fil (le demarrage l'attend avec un plafond). A appeler
+     * depuis le demarrage de l'application : les references (source de donnees, services) y sont cherchees, dans le
+     * contexte de nommage de l'application.
      */
-    public static void lancer() {
-        DataSource ds = chercher(JNDI_SOURCE, DataSource.class);
-        TableauBordService tb = chercher(JNDI_TABLEAU_BORD, TableauBordService.class);
-        Thread t = new Thread(() -> executer(lectures(ds, tb, LocalDate.now())), "prechauffage-connexion");
+    public static Thread lancer() {
+        arrete = false;
+        Map<String, Callable<?>> l = lectures(chercher(JNDI_SOURCE, DataSource.class),
+                chercher(JNDI_UTILISATEURS, UserService.class), chercher(JNDI_TABLEAU_BORD, TableauBordService.class),
+                chercher(JNDI_EVENEMENTS, rest.service.impl.AlertesEvenementsService.class));
+        Thread t = new Thread(() -> executer(l), "prechauffage-connexion");
         t.setDaemon(true);
-        t.setPriority(Thread.NORM_PRIORITY - 1);
         t.start();
+        return t;
     }
 
     private static <T> T chercher(String nom, Class<T> type) {
@@ -70,34 +92,31 @@ public final class PrechauffageConnexion {
         }
     }
 
-    /** Lectures de la premiere page, dans l'ordre ou l'ecran les demande ; une reference absente est sautee. */
-    static Map<String, Callable<?>> lectures(DataSource ds, TableauBordService tb, LocalDate j) {
+    /** Compte de la verification a blanc : il n'existe pas (identifiant tire au hasard a chaque demarrage). */
+    static commonTasks.dto.ManagedUserVM compteInexistant() {
+        commonTasks.dto.ManagedUserVM vm = new commonTasks.dto.ManagedUserVM();
+        vm.setLogin("prechauffage-" + UUID.randomUUID());
+        vm.setPassword(UUID.randomUUID().toString());
+        return vm;
+    }
+
+    /** Lectures de la premiere connexion, dans l'ordre ou l'ecran les demande ; une reference absente est sautee. */
+    static Map<String, Callable<?>> lectures(DataSource ds, UserService utilisateurs, TableauBordService tb,
+            rest.service.impl.AlertesEvenementsService evenements) {
         Map<String, Callable<?>> l = new LinkedHashMap<>();
+        if (utilisateurs != null) {
+            l.put("identifiants", () -> {
+                if (utilisateurs.connexion(compteInexistant(), null) != null) {
+                    throw new IllegalStateException("compte de prechauffage accepte");
+                }
+                return null;
+            });
+        }
         if (ds != null) {
             l.put("menu", () -> lireSql(ds, SQL_MENU));
         }
         if (tb != null) {
-            String e = EMPLACEMENT_PRINCIPAL;
-            LocalDate debutMois = j.withDayOfMonth(1);
-            l.put("tuiles", () -> tb.tuiles(j, false, 7, e));
-            l.put("evolution", () -> {
-                tb.empreinteVentesCloses(LocalDate.of(j.getYear() - 1, 1, 1), debutMois);
-                tb.evolution(j.getYear(), null, debutMois);
-                return tb.evolution(j.getYear(), debutMois, null);
-            });
-            l.put("valorisation", () -> tb.valorisation(e));
-            l.put("encaissements",
-                    () -> tb.encaissements(j, tb.parametre("KEY_TABLEAU_BORD_MOBILE_MONEY", "7,8,9,10,19,70,80")));
-            l.put("mouvements", () -> tb.mouvements(j));
-            l.put("alertes", () -> tb.alertes(6, 7, 7, 2, 30, e, java.util.Collections.emptySet()));
-            l.put("frequentation", () -> tb.frequentation(j));
-            l.put("affluence", () -> tb.affluence(j));
-            l.put("top-mois", () -> tb.topMois(j, 5));
-            l.put("ca-semaine", () -> tb.caSemaine(j.with(java.time.DayOfWeek.MONDAY), j));
-            l.put("grossistes", () -> tb.grossistes(j, 5));
-            l.put("top-jour", () -> tb.topJour(j, 5));
-            l.put("emplacements", () -> tb.emplacements(j, 10, "emplacement"));
-            l.put("tiers-payants", () -> tb.tiersPayants(j, 10));
+            l.put("cartes", () -> rest.TableauBordRessource.prechauffer(tb, evenements, EMPLACEMENT_PRINCIPAL));
         }
         return l;
     }
@@ -108,18 +127,24 @@ public final class PrechauffageConnexion {
         int reussies = 0;
         List<String> durees = new ArrayList<>();
         for (Map.Entry<String, Callable<?>> l : lectures.entrySet()) {
+            if (arrete) {
+                durees.add("arret de l'application : lectures suivantes abandonnees");
+                break;
+            }
             long t = System.currentTimeMillis();
             try {
-                l.getValue().call();
+                Object r = l.getValue().call();
                 reussies++;
-                durees.add(l.getKey() + " " + (System.currentTimeMillis() - t));
+                durees.add(l.getKey() + " " + (System.currentTimeMillis() - t) + " ms"
+                        + (r instanceof List ? " " + r : ""));
             } catch (Exception | LinkageError e) {
                 durees.add(l.getKey() + " en echec");
                 LOG.log(Level.WARNING, "Prechauffage de la connexion, lecture {0} : {1}",
                         new Object[] { l.getKey(), e.toString() });
             }
         }
-        LOG.log(Level.INFO, "Prechauffage de la connexion (menu et tuiles, lecture seule) en {0} ms : {1}",
+        LOG.log(Level.INFO,
+                "Prechauffage de la connexion (identifiants, menu et cartes, lecture seule) en {0} ms : {1}",
                 new Object[] { System.currentTimeMillis() - debut, String.join(", ", durees) });
         return reussies;
     }
