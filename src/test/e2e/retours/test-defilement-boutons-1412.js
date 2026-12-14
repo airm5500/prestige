@@ -105,6 +105,9 @@ async function verifierIcones(p, nom, requeteGrille, filtre, barre) {
       const native = await p.evaluate(() => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:100px;height:100px;overflow:scroll';
         document.body.appendChild(d); const w = d.offsetWidth - d.clientWidth; d.remove(); return w; });
       ok(R + ' : mode de barre attendu (mesure native ' + native + ' px)', mode.barre ? native === 0 : native > 0, native);
+      /* decision du 14/12 : la reserve de 15 px ne vaut que pour les colonnes de grille ; hors grille (formulaires qui
+         defilent, ecran de vente, conteneurs), ExtJS garde la mesure reelle du navigateur */
+      ok(R + ' : hors grille, ExtJS garde la mesure reelle de la barre', largeurBarre === native, { extjs: largeurBarre, native });
 
       /* --- 1. Retour fournisseur --- */
       console.log('-- ' + R + ' : menu GESTION DES COMMANDES > Retour fournisseur');
@@ -136,6 +139,8 @@ async function verifierIcones(p, nom, requeteGrille, filtre, barre) {
         return g && !g.getStore().isLoading(); }, null, { timeout: 90000 });
       await p.waitForTimeout(1200);
       ok(R + ' Emplacement : precondition, des emplacements affiches', await p.evaluate(() => Ext.ComponentQuery.query('zonegeographiquemanager')[0].getStore().getCount()) > 0);
+      const reserve = await p.evaluate(() => Ext.grid.ColumnLayout.prototype.scrollbarWidth);
+      ok(R + ' Emplacement : colonnes de grille arretees avant la barre (' + reserve + ' px reserves)', reserve === (mode.barre || native), reserve);
       ok(R + ' Emplacement : la grille defile en hauteur (barre verticale presente)', await p.evaluate(() => { const v = Ext.ComponentQuery.query('zonegeographiquemanager')[0].getView().getEl().dom;
         return v.scrollHeight > v.clientHeight + 1; }));
       await verifierIcones(p, R + ' Emplacement : colonne d\'icones', 'zonegeographiquemanager', '', mode.barre);

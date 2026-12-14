@@ -4301,23 +4301,52 @@ window.PrestigeColonnesAction = (function () {
  * Retours du 14/12, point 1 (suite) : barres de defilement SUPERPOSEES (Chrome sous Windows 11, Firefox). Elles ne
  * prennent aucune place : ExtJS mesure une barre de 0 px et ne reserve rien a droite des grilles ; la barre se dessine
  * alors sur la derniere colonne (icones d'action de l'Emplacement), plus large encore au survol de la souris.
- * Quand la mesure donne 0, ExtJS recoit la largeur d'une barre classique (15 px) : les colonnes s'arretent avant la
- * barre, comme sur un poste a barres classiques. Une mesure non nulle (barres classiques) est rendue telle quelle :
- * rien ne change sur ces postes.
+ * Quand la mesure donne 0, la mise en page des COLONNES DE GRILLE (Ext.grid.ColumnLayout)
+ * recoit la largeur d'une barre classique (15 px) : les colonnes s'arretent avant la barre. Decision du 14/12 : le reste
+ * d'ExtJS (formulaires qui defilent, ecran de vente, conteneurs, grilles verrouillees) garde la mesure reelle.
+ * Une mesure non nulle (barres classiques) est rendue telle quelle partout : rien ne change sur ces postes.
  */
 window.PrestigeBarresSuperposees = (function () {
-    var LARGEUR = 15, origine = window.Ext && Ext.getScrollbarSize;
-    if (!origine || origine.prestigeBarresSuperposees) {
+    var LARGEUR = 15, profondeur = 0, origine = window.Ext && Ext.getScrollbarSize;
+    if (!origine || origine.prestigeBarresSuperposees || !Ext.grid || !Ext.grid.ColumnLayout) {
         return null;
     }
-    var remplacement = function (force) {
+    var remplacement = function () {
         var t = origine.apply(Ext, arguments);
-        if (t && t.width === 0 && t.height === 0 && Ext.isReady) {
+        if (profondeur > 0 && t && t.width === 0 && t.height === 0 && Ext.isReady) {
             return {width: LARGEUR, height: LARGEUR, superposees: true};
         }
         return t;
     };
     remplacement.prestigeBarresSuperposees = true;
     Ext.getScrollbarSize = remplacement;
-    return {LARGEUR: LARGEUR, origine: origine};
+
+    /* methode appelee « dans une grille » : la largeur de 15 px ne vaut que pendant son execution */
+    function envelopper(proto, nom) {
+        var m = proto && proto[nom];
+        if (!Ext.isFunction(m) || m.prestigeDansGrille) {
+            return;
+        }
+        var enveloppe = function () {
+            profondeur++;
+            try {
+                return m.apply(this, arguments);
+            } finally {
+                profondeur--;
+            }
+        };
+        enveloppe.prestigeDansGrille = true;
+        enveloppe.$owner = m.$owner;
+        enveloppe.$name = m.$name;
+        enveloppe.$previous = m.$previous;
+        proto[nom] = enveloppe;
+    }
+    Ext.each(['initLayout', 'beginLayout', 'getContainerSize', 'publishInnerCtSize'], function (nom) {
+        envelopper(Ext.grid.ColumnLayout.prototype, nom);
+    });
+    /* Codex 14/12 (2e relecture) : Column.show n'est pas enveloppee : elle relance la mise en page de tout l'ecran
+       (resumeLayouts) et d'autres composants y liraient les 15 px */
+    return {LARGEUR: LARGEUR, origine: origine, dansGrille: function () {
+            return profondeur > 0;
+        }};
 }());
