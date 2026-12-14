@@ -137,7 +137,9 @@ async function attendreTableau(p, xtype) {
       await ctx.close();
     }
 
-    /* non-regression : tableau de bord de l'accueil (compte du test), ouvert par sa bulle */
+    /* non-regression, compte du test (tableau de l'accueil et tableau commande), meme session sans recharger :
+       accueil -> bulle -> tableau de l'accueil ; menu -> tableau commande ; icone « Accueil » -> tableau de l'accueil
+       (retour direct de la disposition « fit » a celle d'origine) ; menu -> tableau commande -> menu ordinaire non colle */
     const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
     const p = await ctx.newPage();
     p.on('pageerror', (e) => erreurs.push('accueil ' + e.message));
@@ -147,9 +149,35 @@ async function attendreTableau(p, xtype) {
     await p.mouse.click(r.x, r.y);
     await attendreTableau(p, 'tableaubord');
     await p.waitForTimeout(1500);
-    const m = await mesure(p, 'tableaubord');
-    ok('[1366x768] Tableau de bord de l\'accueil : toujours sur toute la largeur, tuiles visibles (non-régression)',
-      m && m.panneau.l >= m.zone.l * 0.95 && m.panneau.h >= m.zone.h * 0.9 && m.tuiles.filter((x) => x.entiere && x.libre).length >= 2, JSON.stringify(m && { zone: m.zone, panneau: m.panneau }));
+    const accueilOk = (m) => m && m.panneau.l >= m.zone.l * 0.95 && m.panneau.h >= m.zone.h * 0.9 && m.tuiles.filter((x) => x.entiere && x.libre).length >= 2;
+    const geo = (m) => JSON.stringify(m && { zone: m.zone, panneau: m.panneau });
+    const disposition = () => p.evaluate(() => Ext.getCmp('content-panel').getLayout().type);
+    let m = await mesure(p, 'tableaubord');
+    const avant = { m, d: await disposition() };
+    ok('[1366x768] Tableau de bord de l\'accueil par sa bulle : toujours sur toute la zone, tuiles visibles (non-régression)', accueilOk(m), geo(m) + ' ' + avant.d);
+    await V.ouvrirMenu(p, 'GESTION DES COMMANDES', 'Tableau de bord commande');
+    await attendreTableau(p, 'tableaubordcommande');
+    controler('[1366x768] Compte du test, menu :', await mesure(p, 'tableaubordcommande'), ['achats', 'ruptures']);
+    await p.click('.hdr-metro');
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('tableaubordcommande').length, null, { timeout: 30000 });
+    await attendreTableau(p, 'tableaubord');
+    await p.waitForTimeout(1500);
+    m = await mesure(p, 'tableaubord');
+    const d2 = await disposition();
+    ok('[1366x768] Tableau commande puis icône « Accueil » : tableau de l\'accueil à la même place qu\'avant, disposition d\'origine rendue',
+      accueilOk(m) && d2 === avant.d && Math.abs(m.panneau.h - avant.m.panneau.h) <= 2 && Math.abs(m.panneau.l - avant.m.panneau.l) <= 2, geo(m) + ' ' + d2 + ' / avant ' + geo(avant.m) + ' ' + avant.d);
+    await p.mouse.move(700, 400);
+    await p.waitForTimeout(1500);
+    await V.ouvrirMenu(p, 'GESTION DES COMMANDES', 'Tableau de bord commande');
+    await attendreTableau(p, 'tableaubordcommande');
+    await p.mouse.move(700, 400);
+    await p.waitForTimeout(1500);
+    await V.ouvrirMenu(p, 'GESTION DES COMMANDES', 'Commande en cours');
+    await p.waitForFunction(() => Ext.ComponentQuery.query('commandesencours').some((c) => c.isVisible(true)), null, { timeout: 60000 });
+    await p.waitForTimeout(1500);
+    const suivant = await p.evaluate(() => { const c = Ext.ComponentQuery.query('commandesencours').find((y) => y.isVisible(true)); const z = Ext.getCmp('content-panel').body.dom.getBoundingClientRect(), x = c.getEl().dom.getBoundingClientRect();
+      return { zone: { l: Math.round(z.width), h: Math.round(z.height) }, ecran: { l: Math.round(x.width), h: Math.round(x.height), x: Math.round(x.left - z.left), y: Math.round(x.top - z.top) }, d: Ext.getCmp('content-panel').getLayout().type }; });
+    ok('[1366x768] Tableau commande puis « Commande en cours » : l\'écran suivant occupe toujours la zone', suivant.ecran.l >= suivant.zone.l * 0.95 && suivant.ecran.h >= suivant.zone.h * 0.9 && suivant.ecran.x <= 12 && suivant.ecran.y <= 12, JSON.stringify(suivant));
     await ctx.close();
 
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
@@ -159,7 +187,9 @@ async function attendreTableau(p, xtype) {
     if (b) { await b.close().catch(() => {}); }
     nettoyer();
     ok('Bilan : compte d\'essai retiré (rôle, sessions, journaux, préférences), préférences du compte du test inchangées',
-      q(`SELECT COUNT(*) FROM t_user WHERE lg_USER_ID = '${COMPTE.id}'`) === '0' && q(`SELECT COUNT(*) FROM t_preference_utilisateur WHERE lg_USER_ID = '${COMPTE.id}'`) === '0'
+      q(`SELECT (SELECT COUNT(*) FROM t_user WHERE lg_USER_ID = '${COMPTE.id}') + (SELECT COUNT(*) FROM t_role_user WHERE lg_USER_ID = '${COMPTE.id}')
+        + (SELECT COUNT(*) FROM t_session_utilisateur WHERE lg_USER_ID = '${COMPTE.id}') + (SELECT COUNT(*) FROM t_event_log WHERE lg_USER_ID = '${COMPTE.id}')
+        + (SELECT COUNT(*) FROM t_preference_utilisateur WHERE lg_USER_ID = '${COMPTE.id}')`) === '0'
       && prefs() === prefsAvant, prefs() + ' / ' + prefsAvant);
     const n = res.filter((x) => x.c).length;
     console.log(`${n}/${res.length} PASS`);
