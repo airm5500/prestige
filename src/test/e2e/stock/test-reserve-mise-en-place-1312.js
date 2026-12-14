@@ -72,6 +72,8 @@ const LOGIN = ENV_E2E.LOGIN;
 const USER = q("SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '" + LOGIN + "'");
 const droitMaj = privilegeEssai(q, exec, LOGIN, 'P_RESERVE_MAJ_RAPIDE');
 const droitAnnuler = privilegeEssai(q, exec, LOGIN, 'P_RESERVE_MAJ_RAPIDE_ANNULER');
+/* plan du 14/12, point 2, contre-verification Codex : droit d'annuler un ajustement depuis le menu Ajustements */
+const droitAnnulerAjt = privilegeEssai(q, exec, LOGIN, 'P_ANNULER_AJUSTEMENT');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const lignesQ = (sql) => q(sql).split('\n').filter(Boolean).map((l) => l.replace(/\r/g, '').split('\t'));
 
@@ -143,7 +145,8 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
 (async () => {
   retirer();
   droitMaj.remettre(); droitMaj.reprendre(); droitAnnuler.remettre(); droitAnnuler.reprendre();
-  droitMaj.accorder(); droitAnnuler.accorder();
+  droitAnnulerAjt.remettre(); droitAnnulerAjt.reprendre();
+  droitMaj.accorder(); droitAnnuler.accorder(); droitAnnulerAjt.accorder();
   const modele = q("SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'"
     + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_DECONDITIONNE, 0) = 0 ORDER BY f.lg_FAMILLE_ID LIMIT 1");
   PR.forEach((x) => creerProduit(modele, IDP(x.k), 'ZZMEP' + x.k, 'ZZAUDIT MEP ' + x.k, x.rayon, x.reserve, x.actif));
@@ -417,6 +420,24 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     ok('8. Toujours un seul ajustement pour la mise en place : la 4e fiche validée plus tard s\'y ajoute (4 lignes)', ajustementsMep(mep, false) === '1|MAJ_RAPIDE|4|o', ajustementsMep(mep, false));
     ok('8. « Terminer » (question dans le bouton) : mise en place terminée', q(`SELECT statut FROM maj_rapide_reserve WHERE id = ${mep}`) === 'VALIDEE');
 
+    /* ---- 8 bis. l'ajustement de la mise en place ne s'annule pas par le menu Ajustements (contre-verification Codex) :
+       ce chemin inverserait les fiches R sans rendre les quantites aux reserves principales. Appel du service du
+       bouton « Annuler cet ajustement », avec le droit et un motif valable : refus, rien ne bouge. */
+    {
+      const ajtMep = q(`SELECT lg_AJUSTEMENT_ID FROM maj_rapide_reserve WHERE id = ${mep}`);
+      const motif = q("SELECT id FROM t_motif_annulation_stock WHERE statut = 'enable' AND IFNULL(texte_libre, 0) = 0 ORDER BY id LIMIT 1");
+      const etats8 = Object.fromEntries(TOUS.map((id) => [id, etat(id)]));
+      const nbAjt = q(`SELECT COUNT(*) FROM t_ajustement`);
+      const rep8 = await p.evaluate(async ([id, m]) => { const x = await fetch('../api/v1/annulation-stock/ajustement/' + encodeURIComponent(id),
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ motifId: m, commentaire: 'essai' }) });
+        const t = await x.text(); let j = {}; try { j = JSON.parse(t); } catch (e) { /* rien */ }
+        return { st: x.status, success: j.success, code: j.code || j.codeError || null, msg: String(j.msg || t).slice(0, 160) }; }, [ajtMep, motif]);
+      const bouges = TOUS.filter((id) => etat(id) !== etats8[id]);
+      ok('8 bis. Menu Ajustements : l\'ajustement de la mise en place ne s\'annule pas par ce chemin (refus, aucun stock ni ajustement modifié)',
+        !!ajtMep && !!motif && rep8.success === false && bouges.length === 0 && q(`SELECT COUNT(*) FROM t_ajustement`) === nbAjt,
+        JSON.stringify({ ajtMep, motif, rep8, bouges }));
+    }
+
     /* ---- 9. annulation depuis la liste ---- */
     await V.cliquer(p, M + ' #mpRetour');
     await p.waitForFunction((o) => { const l = Ext.ComponentQuery.query(o + ' #mlListe')[0]; return l.isVisible(true) && !l.getStore().isLoading(); }, O, { timeout: 30000 });
@@ -511,6 +532,7 @@ const lignesMep = (id) => lignesQ(`SELECT CONCAT_WS('|', lg_FAMILLE_SOURCE_ID, l
     if (s) { await s.b.close().catch(() => {}); }
     retirer();
     droitMaj.reprendre(); droitMaj.remettre(); droitAnnuler.reprendre(); droitAnnuler.remettre();
+    droitAnnulerAjt.reprendre(); droitAnnulerAjt.remettre();
     ok('Nettoyage : produits, mises en place, mouvements, ajustements et journal d\'essai retirés, droits remis',
       q(`SELECT COUNT(*) FROM t_famille WHERE lg_FAMILLE_ID IN (${IDS})`) === '0' && q(`SELECT COUNT(*) FROM t_mouvement_reserve WHERE lg_FAMILLE_ID IN (${IDS})`) === '0'
       && q(`SELECT COUNT(*) FROM maj_rapide_reserve WHERE id IN (${Number(mep) || 0}, ${Number(mepErgo) || 0})`) === '0'
