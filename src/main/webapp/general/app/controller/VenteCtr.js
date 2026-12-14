@@ -1493,6 +1493,12 @@ Ext.define('testextjs.controller.VenteCtr', {
         if (cmp.inputEl && !cmp.rechercheAuCollage) {
             cmp.rechercheAuCollage = true;
             cmp.inputEl.on('input', function () {
+                /* retour du 13/12 : un article choisi puis efface au clavier revenait a la sortie du champ (forceSelection
+                 * remet lastSelection quand le texte ne correspond a aucun article). Champ vide = plus d'article choisi. */
+                if (!cmp.isDestroyed && cmp.getRawValue() === ''
+                        && (cmp.getValue() || (cmp.lastSelection && cmp.lastSelection.length))) {
+                    cmp.clearValue();
+                }
                 if (!cmp.isDestroyed && !cmp.readOnly && !cmp.disabled && cmp.editable !== false && cmp.doQueryTask) {
                     cmp.doQueryTask.delay(cmp.queryDelay);
                 }
