@@ -185,7 +185,12 @@ public class ClientRessource {
         if (hs.getAttribute(Constant.AIRTIME_USER) == null) {
             return Response.ok().entity(ResultFactory.getFailResult(Constant.DECONNECTED_MESSAGE)).build();
         }
-        boolean interdit = valeur != null && ("true".equalsIgnoreCase(valeur.trim()) || "1".equals(valeur.trim()));
+        /* valeur absente ou inconnue : refusee (avant : lue comme « non », ce qui levait l'interdiction) */
+        String v = valeur == null ? "" : valeur.trim();
+        if (!("true".equalsIgnoreCase(v) || "1".equals(v) || "false".equalsIgnoreCase(v) || "0".equals(v))) {
+            return Response.ok().entity(ResultFactory.getFailResult("Valeur attendue : true ou false")).build();
+        }
+        boolean interdit = "true".equalsIgnoreCase(v) || "1".equals(v);
         return Response.ok().entity(clientService.enregistrerInterdiction(clientId, interdit).toString()).build();
     }
 

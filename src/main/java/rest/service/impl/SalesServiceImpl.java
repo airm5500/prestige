@@ -5385,6 +5385,15 @@ public class SalesServiceImpl implements SalesService {
         }
         EntityManager emg = this.getEm();
         try {
+            /*
+             * plan du 14/12, point 8 (contre-verification Codex) : client interdit de service fourni a la cloture ou
+             * deja rattache a la vente en depot ; verifie avant toute ecriture
+             */
+            String interditDepot = InterdictionServir.verifier(emg, clotureVenteParams.getVenteId(),
+                    clotureVenteParams.getClientId(), null, null);
+            if (interditDepot != null) {
+                return json.put("success", false).put("msg", interditDepot).put("codeError", InterdictionServir.CODE);
+            }
             final TUser tUser = clotureVenteParams.getUserId();
             TPreenregistrement tp = emg.find(TPreenregistrement.class, clotureVenteParams.getVenteId());
             tp.setChecked(Boolean.FALSE);
@@ -5519,6 +5528,15 @@ public class SalesServiceImpl implements SalesService {
         }
         EntityManager emg = this.getEm();
         try {
+            /*
+             * plan du 14/12, point 8 (contre-verification Codex) : client interdit de service fourni a la cloture ou
+             * deja rattache a la vente en depot ; verifie avant toute ecriture
+             */
+            String interditDepot = InterdictionServir.verifier(emg, clotureVenteParams.getVenteId(),
+                    clotureVenteParams.getClientId(), null, null);
+            if (interditDepot != null) {
+                return json.put("success", false).put("msg", interditDepot).put("codeError", InterdictionServir.CODE);
+            }
             final TUser tUser = clotureVenteParams.getUserId();
             if (!checkResumeCaisse(tUser).isPresent()) {
                 json.put("success", false);
