@@ -32,29 +32,6 @@ public final class CibleStockEtat {
         return Math.max(1, (seuilMin != null ? seuilMin : 0) - rayon);
     }
 
-    /** Comparaison de l'ecran (memes codes que la liste « Filtre stock ») ; operateur vide ou inconnu : tout passe. */
-    public static boolean retenu(String operateur, int valeur, int stock, Integer seuil) {
-        if (operateur == null) {
-            return true;
-        }
-        switch (operateur) {
-        case "LESS":
-            return stock < valeur;
-        case "MORE":
-            return stock > valeur;
-        case "EQUAL":
-            return stock == valeur;
-        case "LESSOREQUAL":
-            return stock <= valeur;
-        case "MOREOREQUAL":
-            return stock >= valeur;
-        case "SEUIL":
-            return stock <= (seuil != null ? seuil : 0);
-        default:
-            return true;
-        }
-    }
-
     /** Rappel du critere dans les editions. */
     public static String libelle(String cible) {
         return reserve(cible) ? "Stock comparé : réserve" : "Stock comparé : rayon";

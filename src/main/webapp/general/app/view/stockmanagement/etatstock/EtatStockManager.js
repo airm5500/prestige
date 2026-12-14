@@ -787,7 +787,9 @@ Ext.define('testextjs.view.stockmanagement.etatstock.EtatStockManager', {
         if (Ext.getCmp('int_NUMBER').getValue() !== null) {
             int_NUMBER = Ext.getCmp('int_NUMBER').getValue();
         }
-        this.getStore().load({
+        /* contre-verification Codex (14/12) : une nouvelle recherche repart de la page 1 (avant : page courante,
+           grille vide avec un total positif quand le resultat tient sur moins de pages) */
+        this.getStore().loadPage(1, {
             params: {
                 search_value: val.getValue(),
                 lg_FAMILLEARTICLE_ID: lg_FAMILLEARTICLE_ID,
