@@ -333,6 +333,11 @@ public class MiseEnPlaceDocuments {
     }
 
     /** [rayon, reserve] du produit dans le magasin (0 si absent). */
+    /** Stock actuel (rayon, reserve) d'un produit au magasin (reprise des echecs). */
+    public int[] stockActuel(String familleId, String empl) {
+        return stock(familleId, empl);
+    }
+
     private int[] stock(String familleId, String empl) {
         @SuppressWarnings("unchecked")
         List<Object[]> r = em
@@ -582,7 +587,7 @@ public class MiseEnPlaceDocuments {
                 + " l.lg_FAMILLE_SOURCE_ID, s.int_CIP AS sourceCip, s.str_NAME AS sourceNom, s.str_STATUT AS sourceStatut, l.int_SOURCE_VU, l.int_SOURCE_FICHIER,"
                 + " l.int_RAYON_VU, l.int_RESERVE_VU, l.int_RAYON, l.int_RESERVE, l.str_CORRESPONDANCE, l.str_FIABILITE,"
                 + " l.bool_CONFIRME, l.statut, l.str_ETAT, l.dt_VALIDATION, " + String.format(OPERATEUR, "v")
-                + ", mv.int_QTE, l.dt_SOURCE_DESACTIVEE, l.lg_AJUSTEMENT_DETAIL_ID, l.lg_MOUVEMENT_ID"
+                + ", mv.int_QTE, l.dt_SOURCE_DESACTIVEE, l.lg_AJUSTEMENT_DETAIL_ID, l.lg_MOUVEMENT_ID, f.int_PRICE AS prixPrincipal, s.int_PRICE AS prixSource"
                 + " FROM maj_rapide_reserve_ligne l" + " JOIN t_famille f ON f.lg_FAMILLE_ID = l.lg_FAMILLE_ID"
                 + " JOIN t_famille s ON s.lg_FAMILLE_ID = l.lg_FAMILLE_SOURCE_ID"
                 + " LEFT JOIN t_user v ON v.lg_USER_ID = l.lg_USER_VALIDATION"
@@ -600,13 +605,16 @@ public class MiseEnPlaceDocuments {
                 .put("correspondance", texte(r[15])).put("fiabilite", texte(r[16])).put("confirme", entier(r[17]) == 1)
                 .put("statut", texte(r[18])).put("etat", texte(r[19])).put("dtValidation", date(r[20]))
                 .put("validePar", texte(r[21])).put("qte", r[22] == null ? JSONObject.NULL : entier(r[22]))
-                .put("dtDesactivation", date(r[23])).put("sansPrincipal", sansPrincipal);
+                .put("dtDesactivation", date(r[23])).put("sansPrincipal", sansPrincipal)
+                /* demande du 13/12 : prix de vente des deux produits, pour les comparer */
+                .put("sourcePrix", r[27] == null ? JSONObject.NULL : entier(r[27]));
         if (sansPrincipal) {
-            l.put("principalId", "").put("principalCip", "").put("principalDesignation", "").put("principalActif",
-                    true);
+            l.put("principalId", "").put("principalCip", "").put("principalDesignation", "").put("principalActif", true)
+                    .put("principalPrix", JSONObject.NULL);
         } else {
             l.put("principalId", texte(r[1])).put("principalCip", MiseEnPlaceReserve.cip(texte(r[2])))
-                    .put("principalDesignation", texte(r[3])).put("principalActif", "enable".equals(texte(r[4])));
+                    .put("principalDesignation", texte(r[3])).put("principalActif", "enable".equals(texte(r[4])))
+                    .put("principalPrix", r[26] == null ? JSONObject.NULL : entier(r[26]));
         }
         l.put("rayonVu", entier(r[11])).put("reserveVu", entier(r[12]));
         boolean validee = MajRapideDocuments.VALIDEE.equals(texte(r[18]));
@@ -641,6 +649,7 @@ public class MiseEnPlaceDocuments {
         int aValider = 0;
         int quantite = 0;
         int aDesactiver = 0;
+        int echecs = 0;
         for (Object[] r : lignes(majId)) {
             JSONObject l = ligne(r);
             out.put(l);
@@ -652,13 +661,16 @@ public class MiseEnPlaceDocuments {
                 }
             } else if ("A_VALIDER".equals(l.getString("statut"))) {
                 aValider++;
+            } else if (MajRapideDocuments.ECHEC.equals(l.getString("statut"))) {
+                echecs++;
             }
         }
         return new JSONObject().put("success", true).put("id", entier(e[0])).put("dtCreation", date(e[1]))
                 .put("statut", texte(e[2])).put("userId", texte(e[3])).put("operateur", texte(e[4]))
                 .put("dtAnnulation", date(e[6])).put("motifAnnulation", texte(e[7])).put("modifiable", modifiable)
                 .put("auteur", user.getLgUSERID().equals(texte(e[3]))).put("validees", validees)
-                .put("aValider", aValider).put("quantite", quantite).put("aDesactiver", aDesactiver).put("lignes", out);
+                .put("aValider", aValider).put("quantite", quantite).put("aDesactiver", aDesactiver)
+                .put("echecs", echecs).put("lignes", out);
     }
 
     // ------------------------------------------------------------------ modification d'une ligne
@@ -764,8 +776,9 @@ public class MiseEnPlaceDocuments {
         for (int i = 0; details != null && i < details.length(); i++) {
             JSONObject d = details.getJSONObject(i);
             if (!d.optBoolean("success", false) && d.has("ligneId")) {
-                em.createNativeQuery("UPDATE maj_rapide_reserve_ligne SET str_ETAT = ?1, dt_UPDATED = NOW()"
-                        + " WHERE id = ?2 AND maj_id = ?3 AND statut = 'A_VALIDER'")
+                em.createNativeQuery(
+                        "UPDATE maj_rapide_reserve_ligne SET str_ETAT = ?1, dt_ECHEC = NOW(), dt_UPDATED = NOW()"
+                                + " WHERE id = ?2 AND maj_id = ?3 AND statut = 'A_VALIDER'")
                         .setParameter(1, tronquer(d.optString("message", d.optString("msg", "Refusé"))))
                         .setParameter(2, d.getLong("ligneId")).setParameter(3, majId).executeUpdate();
             }
@@ -878,30 +891,87 @@ public class MiseEnPlaceDocuments {
 
     // ------------------------------------------------------------------ rapport
 
-    /** Rapport Excel de la mise en place : une ligne par fiche R, avec ce qui a ete repris et ou. */
-    public byte[] rapport(TUser user, int majId) throws IOException {
-        JSONObject d = detail(user, majId);
+    /** Filtres de l'ecran (« Afficher ») : code -> libelle. Meme regle que MiseEnPlaceGrid.filtrer. */
+    static final Map<String, String> FILTRES = new LinkedHashMap<>();
+    static {
+        FILTRES.put("", "Toutes les lignes");
+        FILTRES.put("A_CONFIRMER", "À confirmer");
+        FILTRES.put("SANS_PRINCIPAL", "Sans principal");
+        FILTRES.put("PRET", "Prêtes");
+        FILTRES.put("VALIDEE", "Validées");
+        FILTRES.put("ECHEC", "Échecs");
+    }
+
+    /** Demande du 13/12 : une ligne retenue par le filtre de l'ecran (rapport et impression suivent le filtre). */
+    static boolean retenue(JSONObject l, String filtre) {
+        String st = l.optString("statut");
+        switch (filtre == null ? "" : filtre) {
+        case "A_CONFIRMER":
+            return "A_VALIDER".equals(st) && MiseEnPlaceReserve.A_CONFIRMER.equals(l.optString("fiabilite"))
+                    && !l.optBoolean("confirme");
+        case "SANS_PRINCIPAL":
+            return "A_VALIDER".equals(st) && l.optBoolean("sansPrincipal");
+        case "PRET":
+            return l.optBoolean("pret");
+        case "VALIDEE":
+            return MajRapideDocuments.VALIDEE.equals(st);
+        case "ECHEC":
+            return MajRapideDocuments.ECHEC.equals(st) || MajRapideDocuments.REPRISE.equals(st);
+        default:
+            return true;
+        }
+    }
+
+    /** Lignes du detail retenues par le filtre ; null si la mise en place est introuvable. */
+    private List<JSONObject> lignesFiltrees(JSONObject d, String filtre) {
         if (!d.optBoolean("success", false)) {
             return null;
         }
         List<JSONObject> lignes = new ArrayList<>();
         JSONArray a = d.getJSONArray("lignes");
         for (int i = 0; i < a.length(); i++) {
-            lignes.add(a.getJSONObject(i));
+            if (retenue(a.getJSONObject(i), filtre)) {
+                lignes.add(a.getJSONObject(i));
+            }
+        }
+        return lignes;
+    }
+
+    static String filtreConnu(String filtre) {
+        return filtre != null && FILTRES.containsKey(filtre) ? filtre : "";
+    }
+
+    /** Rapport Excel de la mise en place : une ligne par fiche R, avec ce qui a ete repris et ou. */
+    public byte[] rapport(TUser user, int majId) throws IOException {
+        return rapport(user, majId, "");
+    }
+
+    /** Rapport Excel des lignes retenues par le filtre de l'ecran (demande du 13/12). */
+    public byte[] rapport(TUser user, int majId, String filtre) throws IOException {
+        String f = filtreConnu(filtre);
+        JSONObject d = detail(user, majId);
+        List<JSONObject> lignes = lignesFiltrees(d, f);
+        if (lignes == null) {
+            return null;
         }
         Map<String, String> statuts = new LinkedHashMap<>();
         statuts.put("A_VALIDER", "À valider");
         statuts.put("VALIDEE", "Validée");
         statuts.put("ANNULEE", "Annulée");
+        statuts.put("ECHEC", "Échec");
+        statuts.put("REPRISE", "Échec repris");
         rest.report.excel.ClasseurExcel<JSONObject> c = new rest.report.excel.ClasseurExcel<JSONObject>("Mise en place")
                 .titre("MISE EN PLACE DE LA RÉSERVE N° " + majId).critere("Opérateur", d.optString("operateur"))
                 .critere("Créée le", d.optString("dtCreation")).critere("Lignes validées", d.optInt("validees"))
-                .critere("Quantité reprise", d.optInt("quantite")).texte("CIP fiche R", l -> l.optString("sourceCip"))
+                .critere("Quantité reprise", d.optInt("quantite")).critere("Lignes", FILTRES.get(f))
+                .texte("CIP fiche R", l -> l.optString("sourceCip"))
                 .texte("Fiche R", l -> l.optString("sourceDesignation"))
+                .nombre("Prix de vente fiche R", l -> l.isNull("sourcePrix") ? null : l.optInt("sourcePrix"))
                 .nombre("Stock fiche R", l -> l.optInt("sourceVu"))
                 .nombre("Stock du fichier", l -> l.isNull("sourceFichier") ? null : l.optInt("sourceFichier"))
                 .texte("CIP principal", l -> l.optString("principalCip"))
                 .texte("Produit principal", l -> l.optString("principalDesignation"))
+                .nombre("Prix de vente principal", l -> l.isNull("principalPrix") ? null : l.optInt("principalPrix"))
                 .texte("Correspondance", l -> l.optString("correspondance"))
                 .texte("Fiabilité", l -> libelleFiabilite(l)).nombre("Rayon", l -> l.optInt("rayonVu"))
                 .nombre("Réserve avant", l -> l.optInt("reserveVu"))
@@ -913,6 +983,60 @@ public class MiseEnPlaceDocuments {
                 .texte("Validée le", l -> l.optString("dtValidation"))
                 .texte("Fiche R désactivée le", l -> l.optString("dtDesactivation"));
         return c.construire(lignes);
+    }
+
+    /**
+     * Demande du 13/12 : impression (PDF) des lignes retenues par le filtre de l'ecran, A4 paysage ; null si la mise en
+     * place est introuvable.
+     */
+    public byte[] impression(TUser user, int majId, String filtre) {
+        String f = filtreConnu(filtre);
+        JSONObject d = detail(user, majId);
+        List<JSONObject> lignes = lignesFiltrees(d, f);
+        if (lignes == null) {
+            return null;
+        }
+        Map<String, String> statuts = new LinkedHashMap<>();
+        statuts.put("A_VALIDER", "À valider");
+        statuts.put("VALIDEE", "Validée");
+        statuts.put("ANNULEE", "Annulée");
+        statuts.put("ECHEC", "Échec");
+        statuts.put("REPRISE", "Échec repris");
+        rest.report.pdf.TableauPdf.Edition e = new rest.report.pdf.TableauPdf.Edition();
+        @SuppressWarnings("unchecked")
+        List<Object> off = em.createNativeQuery("SELECT str_NOM_COMPLET FROM t_officine LIMIT 1").getResultList();
+        e.officine = off.isEmpty() || off.get(0) == null ? "" : String.valueOf(off.get(0));
+        e.titre = "MISE EN PLACE DE LA RÉSERVE N° " + majId;
+        e.sousTitre = FILTRES.get(f) + " · " + lignes.size() + " ligne" + (lignes.size() > 1 ? "s" : "") + " · "
+                + d.optString("operateur") + " · " + d.optString("dtCreation");
+        e.imprimePar = (texte(user.getStrFIRSTNAME()) + " " + texte(user.getStrLASTNAME())).trim();
+        e.entetes = new String[] { "CIP fiche R", "Fiche R", "PV fiche R", "Stock fiche R", "CIP principal",
+                "Produit principal", "PV principal", "Correspondance", "Fiabilité", "Rayon", "Réserve après",
+                "Total après", "Statut" };
+        e.largeurs = new float[] { 6, 17, 5, 5, 6, 17, 5, 9, 6, 4, 5, 5, 10 };
+        e.droite = new boolean[] { false, false, true, true, false, false, true, false, false, true, true, true,
+                false };
+        List<String[]> out = new ArrayList<>();
+        for (JSONObject l : lignes) {
+            String st = statuts.getOrDefault(l.optString("statut"), l.optString("statut"));
+            if (l.optBoolean("pret")) {
+                st = "Prête";
+            }
+            if (!l.optString("etat").isEmpty() && !MajRapideDocuments.VALIDEE.equals(l.optString("statut"))) {
+                st += " · " + l.optString("etat");
+            }
+            boolean sans = l.optBoolean("sansPrincipal");
+            out.add(new String[] { l.optString("sourceCip"), l.optString("sourceDesignation"),
+                    l.isNull("sourcePrix") ? "" : String.valueOf(l.optInt("sourcePrix")),
+                    String.valueOf(l.optInt("sourceVu")), l.optString("principalCip"),
+                    l.optString("principalDesignation")
+                            + (sans || l.optBoolean("principalActif") ? "" : " (désactivé)"),
+                    l.isNull("principalPrix") ? "" : String.valueOf(l.optInt("principalPrix")),
+                    l.optString("correspondance"), libelleFiabilite(l), String.valueOf(l.optInt("rayonVu")),
+                    sans ? "" : String.valueOf(l.optInt("reserveApres")),
+                    sans ? "" : String.valueOf(l.optInt("totalApres")), st });
+        }
+        return rest.report.pdf.TableauPdf.generer(e, out);
     }
 
     static String libelleFiabilite(JSONObject l) {

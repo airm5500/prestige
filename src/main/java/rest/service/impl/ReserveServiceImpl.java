@@ -1424,6 +1424,17 @@ public class ReserveServiceImpl implements ReserveService {
                 fsSource = stockVerrouille(sourceId, empl);
             }
             if (fsSource == null || fsPrincipal == null) {
+                /* demande du 13/12 : la cause la plus frequente (principal desactive, son stock aussi) est nommee */
+                List<?> st = fsPrincipal == null
+                        ? em.createNativeQuery("SELECT str_STATUT FROM t_famille" + " WHERE lg_FAMILLE_ID = ?1")
+                                .setParameter(1, principalId).getResultList()
+                        : java.util.Collections.emptyList();
+                if (!st.isEmpty() && !"enable".equals(String.valueOf(st.get(0)))) {
+                    return fail(CODE_MAJ_RAPIDE_REFUS,
+                            "Le produit principal est désactivé : réactivez-le"
+                                    + " (« Réactiver le principal » sur la ligne), puis validez.").put("ligneId",
+                                            ligneId);
+                }
                 return fail(CODE_CONFIG_INCOMPLETE, "Stock introuvable pour la fiche R ou le produit principal.")
                         .put("ligneId", ligneId);
             }

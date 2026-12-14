@@ -55,6 +55,43 @@ class RegleListeReserveCoherenceTest {
         }
     }
 
+    /**
+     * Demande du 13/12 : capacite = stock rayon (stock reserve si le rayon est a 0), seuil ½ ; 20 000 cas (rayon et
+     * reserve a 0, 1, petits, grands, negatifs).
+     */
+    @Test
+    void capaciteDepuisLeStockCompte() {
+        Random r = new Random(20261213L);
+        for (int i = 0; i < 20000; i++) {
+            int rayon = r.nextInt(5) == 0 ? 0 : r.nextInt(4) == 0 ? -r.nextInt(5) : r.nextInt(i % 2 == 0 ? 3 : 3000);
+            int reserve = r.nextInt(4) == 0 ? 0 : r.nextInt(5000);
+            Integer cap = RegleListeReserve.capaciteStock(rayon, reserve);
+            Integer seuil = RegleListeReserve.seuil(cap, RegleListeReserve.DEMI);
+            if (rayon > 0) {
+                assertEquals(Integer.valueOf(rayon), cap, "capacite = stock rayon");
+            } else if (reserve > 0) {
+                assertEquals(Integer.valueOf(reserve), cap, "rayon vide : capacite = stock reserve");
+            } else {
+                assertNull(cap, "rayon et reserve vides : rien a proposer");
+                assertNull(seuil);
+                continue;
+            }
+            assertTrue(seuil >= 1 && seuil <= cap, "1 <= seuil <= capacite");
+            assertEquals((cap + 1) / 2, seuil.intValue(), "seuil = moitie arrondie au superieur");
+            JSONObject l = new JSONObject().put("enReserve", true).put("capacite", cap).put("seuilMini", seuil);
+            RegleListeReserve.Decision d = RegleListeReserve.decider(l,
+                    new RegleListeReserve.Etat(true, Math.max(reserve, 1), 0, null));
+            assertEquals(RegleListeReserve.Action.REGLAGE, d.action,
+                    "produit deja en reserve a capacite 0 : reglage accepte");
+            assertEquals(cap, d.capacite);
+            assertEquals(seuil, d.seuilMini);
+        }
+        assertEquals(Integer.valueOf(36), RegleListeReserve.capaciteStock(36, 155));
+        assertEquals(Integer.valueOf(18), RegleListeReserve.seuil(36, RegleListeReserve.DEMI));
+        assertEquals(Integer.valueOf(155), RegleListeReserve.capaciteStock(0, 155));
+        assertEquals(Integer.valueOf(78), RegleListeReserve.seuil(155, RegleListeReserve.DEMI));
+    }
+
     @Test
     void exemplesDeLaMaquette() {
         assertEquals(19, RegleListeReserve.capacite(18.4, 1).intValue());

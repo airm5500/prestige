@@ -32,6 +32,17 @@ public final class RegleListeReserve {
         return Math.max(1, (int) Math.ceil(vmj * jours - EPS));
     }
 
+    /**
+     * Demande du 13/12 (ferke, apres l'inventaire) : capacite = stock rayon compte, ou stock reserve si le rayon est a
+     * 0 ; null si les deux sont vides. Meme regle que ListeReserveGrid.capaciteStock.
+     */
+    public static Integer capaciteStock(int stockRayon, int stockReserve) {
+        if (stockRayon > 0) {
+            return stockRayon;
+        }
+        return stockReserve > 0 ? stockReserve : null;
+    }
+
     /** Seuil mini rayon propose pour une capacite ; null sans capacite. */
     public static Integer seuil(Integer capacite, String regle) {
         if (capacite == null || capacite <= 0) {

@@ -11,6 +11,9 @@
  *    valeurs proposees s'affichent en bleu des qu'on coche ; une valeur saisie a la main passe en violet (✎) ;
  *  - un seul « Enregistrer », confirme dans le bouton (aucune fenetre surgissante) ; refus affiches dans le bandeau ;
  *  - Excel et PDF (rp_liste_reserve) de toute la recherche, telle qu'enregistree en base.
+ *  - demande du 13/12 (ferke, apres l'inventaire et la mise en place de la reserve) : la capacite peut aussi partir du
+ *    stock rayon compte (capacite = stock rayon, ou stock reserve si le rayon est a 0 ; seuil ½ par defaut), et
+ *    « Appliquer la règle à la recherche » regle aussi les produits deja en reserve (ils restaient a capacite 0).
  * VMJ : prevision du mois / 30, la meme que les autres ecrans. Retirer un produit garde sa capacite et son seuil.
  */
 Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
@@ -29,6 +32,13 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
             }
             return Math.max(1, Math.ceil(vmj * jours - 1e-9));
         },
+        /* demande du 13/12 : capacite = stock rayon compte, ou stock reserve si le rayon est vide ; null si les deux sont vides */
+        capaciteStock: function (stockRayon, stockReserve) {
+            if (stockRayon > 0) {
+                return stockRayon;
+            }
+            return stockReserve > 0 ? stockReserve : null;
+        },
         seuil: function (capacite, regle) {
             if (!(capacite > 0)) {
                 return null;
@@ -44,6 +54,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
         var me = this, base = '../api/v1/reserve/';
         me.changements = {};
         me.jours = 1;
+        me.baseCapacite = 'VMJ';
         me.regleSeuil = 'DEUX_TIERS';
         me.etat = 'TOUS';
         me.nbEnReserveBase = 0;
@@ -137,7 +148,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                 ]
             }, {
                 xtype: 'toolbar', dock: 'top', itemId: 'lrRegle', items: [
-                    {xtype: 'tbtext', text: '<b>Règle :</b> capacité maxi rayon = VMJ ×'},
+                    {xtype: 'tbtext', text: '<b>Règle :</b> capacité ='},
+                    boutons('lrBase', [['VMJ', 'VMJ ×', 'Capacité = VMJ × nombre de jours'],
+                        ['STOCK', 'stock rayon', 'Capacité = stock rayon compté (stock réserve si le rayon est à 0), seuil ½ par défaut']], 'VMJ', function (v) {
+                        me.choisirBase(v);
+                    }),
                     {xtype: 'numberfield', itemId: 'lrJours', value: 1, minValue: 1, maxValue: 90, allowDecimals: false, width: 55,
                         listeners: {change: function (f, v) {
                                 if (v >= 1) {
@@ -145,12 +160,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                                     me.recalculer();
                                 }
                             }}},
-                    {xtype: 'tbtext', text: 'jour(s) · seuil mini rayon ='},
+                    {xtype: 'tbtext', itemId: 'lrJoursTexte', text: 'j'},
+                    {xtype: 'tbtext', text: '· seuil ='},
                     boutons('lrSeuil', [['DEMI', '½'], ['DEUX_TIERS', '⅔'], ['EGAL', '= capacité']], 'DEUX_TIERS', function (v) {
                         me.regleSeuil = v;
                         me.recalculer();
                     }),
-                    {xtype: 'tbtext', text: '<span style="color:#5b6b7c">· VMJ = prévision du mois / 30</span>'},
+                    {xtype: 'button', itemId: 'lrAppliquer', text: 'Appliquer',
+                        tooltip: 'Appliquer la règle (capacité maxi rayon, seuil mini rayon) à tous les produits en réserve de la recherche (toutes les pages), sauf les valeurs saisies à la main ; à enregistrer ensuite',
+                        handler: function (b) {
+                            me.appliquerRecherche(b);
+                        }},
                     '->',
                     {xtype: 'button', itemId: 'lrImporter', text: 'Importer CIP/EAN', iconCls: 'importicon',
                         tooltip: 'Fichier Excel ou CSV d\'une colonne de codes CIP ou EAN13 : les produits reconnus sont proposés au cochage',
@@ -391,6 +411,10 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
             return '<span style="color:#b42318;font-weight:bold" title="' + Ext.String.htmlEncode(quand + rec.get('refus')) + '">Refusé : '
                     + Ext.String.htmlEncode(rec.get('refus')) + '</span>';
         }
+        /* demande du 13/12 : un produit verrouille (stock en reserve) peut recevoir un reglage, il s'affiche */
+        if (c && c.enReserve && rec.get('enReserve')) {
+            return '<span style="color:#5b3fa0;font-weight:bold">' + (c.regle && !(c.manuel.capacite || c.manuel.seuilMini) ? 'Règle appliquée' : 'Réglage modifié') + '</span>';
+        }
         if (l.verrou) {
             return '<span style="color:#5b6b7c">En réserve, verrouillé</span>';
         }
@@ -412,7 +436,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
     /* proposition de la regle pour un produit nouvellement coche (sauf valeurs saisies a la main) */
     proposer: function (c) {
         var S = testextjs.view.stockmanagement.reserve.ListeReserveGrid;
-        var cap = S.capacite(c.vmj, this.jours);
+        var cap = this.capaciteRegle(c);
         if (!c.manuel.capacite) {
             c.capacite = cap === null ? c.base.capacite : cap;
         }
@@ -424,7 +448,79 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
 
     nouveau: function (r) {
         return {base: {enReserve: r.enReserve, capacite: r.capacite, seuilMini: r.seuilMini}, vmj: r.vmj,
-            stockReserve: r.stockReserve, manuel: {}};
+            stockReserve: r.stockReserve, stockRayon: r.stockRayon, manuel: {}};
+    },
+
+    /* capacite proposee selon la base choisie (VMJ x jours, ou stock compte) */
+    capaciteRegle: function (c) {
+        var S = testextjs.view.stockmanagement.reserve.ListeReserveGrid;
+        return this.baseCapacite === 'STOCK' ? S.capaciteStock(c.stockRayon, c.stockReserve) : S.capacite(c.vmj, this.jours);
+    },
+
+    choisirBase: function (v) {
+        var me = this, jours = me.down('#lrJours');
+        me.baseCapacite = v;
+        if (jours) {
+            jours.setDisabled(v === 'STOCK');
+        }
+        if (v === 'STOCK' && me.regleSeuil !== 'DEMI') {
+            /* demande du 13/12 : seuil mini = la moitie par defaut */
+            var seg = me.down('#lrSeuil'), b = seg && Ext.Array.findBy(seg.query('button'), function (x) {
+                return x.valeur === 'DEMI';
+            });
+            me.regleSeuil = 'DEMI';
+            if (b) {
+                b.toggle(true);
+            }
+        }
+        me.recalculer();
+    },
+
+    /*
+     * demande du 13/12 : la regle s'applique aussi aux produits deja en reserve de toute la recherche (apres la mise en
+     * place, 264 produits restaient a capacite 0) ; valeurs saisies a la main gardees ; rien n'est ecrit avant
+     * « Enregistrer ». Question dans le bouton.
+     */
+    appliquerRecherche: function (b) {
+        var me = this;
+        PrestigeConfirmation.bouton(b, 'Appliquer la règle aux produits en réserve de la recherche ?', function () {
+            var fin = PrestigeChargement.occuper(b, 'Application');
+            Ext.Ajax.request({url: '../api/v1/reserve/liste/tout', method: 'GET', params: me.parametres(),
+                callback: function (o, succes, r) {
+                    var rep = succes ? Ext.decode(r.responseText, true) : null;
+                    if (!rep || !rep.success) {
+                        fin('Échec', false);
+                        return;
+                    }
+                    var faits = 0, sansValeur = 0;
+                    Ext.Array.each(rep.data, function (x) {
+                        var c = me.changements[x.id];
+                        if (!(c ? c.enReserve : x.enReserve)) {
+                            return;
+                        }
+                        if (!c) {
+                            c = me.nouveau(x);
+                            c.enReserve = true;
+                            c.capacite = x.capacite;
+                            c.seuilMini = x.seuilMini;
+                        }
+                        c.regle = true;
+                        me.proposer(c);
+                        if (!c.propose) {
+                            sansValeur++;
+                        }
+                        if (c.enReserve === c.base.enReserve && c.capacite === c.base.capacite && c.seuilMini === c.base.seuilMini) {
+                            delete me.changements[x.id];
+                        } else {
+                            me.changements[x.id] = c;
+                            faits++;
+                        }
+                    });
+                    me.majBandeau();
+                    me.getView().refresh();
+                    fin(faits + ' réglage(s) proposé(s)' + (sansValeur ? ', ' + sansValeur + ' sans valeur (rayon et réserve à 0, ou aucune vente)' : ''), true);
+                }});
+        });
     },
 
     /* Ctrl + A : coche toute la page affichee */
@@ -508,7 +604,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
     recalculer: function () {
         var me = this;
         Ext.Object.each(me.changements, function (id, c) {
-            if (c.enReserve && !c.base.enReserve) {
+            if (c.enReserve && (!c.base.enReserve || c.regle)) {
                 me.proposer(c);
             }
         });

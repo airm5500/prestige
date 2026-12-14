@@ -281,3 +281,86 @@ Restent des points faibles ou moyens, sans écriture fausse et non prouvés par 
 - l'anti-doublon de 15 s compare la valeur absolue ;
 - le ticket Z et la balance n'ont pas été vérifiés à l'écran ;
 - le nettoyage du test de caution peut encore toucher une opération concurrente de même montant.
+
+## Retours de ferke après la mise en place sur ferkeinv (13-14/12)
+
+### 1. Liste réserve : capacité et seuil après l'inventaire
+- Défaut reproduit : la règle ne s'appliquait qu'aux produits cochés à l'instant. Elle ne touchait jamais ceux déjà en
+  réserve, et les 262 produits de ferkeinv restaient à capacité 0.
+- Correction :
+  - choix « capacité = VMJ × / stock rayon » ;
+  - capacité = stock rayon compté (stock réserve si le rayon est à 0) et seuil ½ par défaut, décision de l'utilisateur ;
+  - bouton « Appliquer » (question dans le bouton) qui propose la règle à tous les produits en réserve de la
+    recherche, saisies manuelles gardées ; on enregistre ensuite comme d'habitude.
+- Règle : `RegleListeReserve.capaciteStock`, identique au JS. Test de cohérence `capaciteDepuisLeStockCompte`
+  (20 000 cas).
+- Écran : `test-liste-reserve-regle-stock-1312.js`, en échec sur l'ancien WAR, puis 20/20. Il couvre 6 cas : rayon > 0,
+  rayon 0 avec réserve, capacité déjà réglée, hors réserve, tout à 0, seuil manuel. Il contrôle aussi le bilan (stocks
+  et mouvements inchangés), le rechargement (écran = base) et l'ergonomie à 1280 × 600, 1366 × 768 et 1920 × 1080.
+  À 1280, la barre débordait : libellés raccourcis.
+
+### 2. Mise en place : prix de vente, « Réactiver le principal », impression et Excel selon le filtre
+- Colonnes « PV fiche R » et « PV principal ». Un écart de prix est signalé.
+- « Réactiver le principal » (deux clics) sur une ligne dont le principal est désactivé. Il passe par le chemin
+  habituel `enable-desactives`, qui rallume aussi les lignes de stock et les codes grossiste.
+- Refus de validation : « Le produit principal est désactivé… » au lieu de « Stock introuvable… ».
+- « Imprimer » (PDF A4 paysage) et « Rapport Excel » suivent le filtre « Afficher ». Nouveau filtre « Échecs ».
+- Défaut trouvé au premier essai et corrigé : la requête lisait deux colonnes `int_PRICE` sans alias, d'où une
+  erreur 500.
+- Test d'écran `test-reserve-mise-en-place-retours-1312.js` : en échec sur l'ancien WAR, puis 20/20. Il rapproche les
+  prix de l'écran avec la base, et les lignes affichées avec le PDF et l'Excel. Il couvre aussi la réactivation, le
+  bilan (réserve 1 + 6 = 7) et l'ergonomie aux 3 tailles.
+- Test de cohérence `MiseEnPlaceFiltreCoherenceTest` : serveur = écran pour les 6 filtres, sur 20 000 lignes.
+
+### 3. Échecs des MAJ rapides et des mises en place : consulter, reprendre
+- Avant : à la sortie d'une MAJ, les lignes refusées étaient supprimées.
+- Maintenant :
+  - une ligne qui avait une saisie et que la validation a refusée est datée (`dt_ECHEC`, migration V8.6.2) ;
+  - à la sortie (Terminer ou Abandonner), cette ligne reste en ÉCHEC avec sa raison ;
+  - liste des MAJ : « N échec(s) » dans la colonne Produits et filtre État « Avec échecs » ;
+  - « Reprendre les échecs (N) » (question dans le bouton) crée une nouvelle MAJ ou mise en place avec ces lignes et
+    l'ouvre ; l'ancienne ligne passe à « Échec repris » et indique le numéro de la nouvelle MAJ ;
+  - aucun mouvement de stock.
+- Test d'écran `test-reserve-echecs-reprise-1312.js` : en échec sur l'ancien schéma, puis 25/25. Il couvre la mise en
+  place et la MAJ simple, le bilan, l'inventaire et l'ergonomie.
+- Les 3 refus déjà faits sur ferkeinv datent d'avant ce changement : leurs lignes avaient été supprimées. Fichier de
+  réimport : `livrables-ferke/reprise-3-echecs-ferkeinv.csv` (hors dépôt). AXADEX-D8 doit être rapproché à la main :
+  le principal proposé, AXADEX-D5, est faux.
+
+### Contre-vérification Codex 6 (RETOUR_CODEX_6.md), reconfirmation point par point
+
+| Point de Codex | Reconfirmation | Test | Suite |
+|---|---|---|---|
+| Une reprise abandonnée sans validation fait perdre l'échec (élevée) | Confirmé dans le code : la copie n'avait pas de `dt_ECHEC`, elle était supprimée à la sortie | 5b dans `test-reserve-echecs-reprise-1312`, en échec avant la correction | Corrigé : les lignes recopiées sont datées en échec. 25/25 |
+| « Appliquer » peut remettre en réserve un produit retiré par un autre poste (moyenne) | Préexistant : la saisie manuelle envoie `enReserve` de la même façon (`ListeReserveGrid.js:692`). Il faut deux postes en même temps | Non écrit | Suspecté, non corrigé (pas de test qui échoue) |
+| L'inventaire d'une MAJ fermée inclut les échecs (moyenne) | Non reproduit : l'inventaire de la mise en place ne prend que P1 | 2b, au vert sans correction | Faux positif, test gardé en protection |
+| La reprise est permise à un autre opérateur (moyenne) | Choix métier : rien ne bouge en stock, la nouvelle MAJ est au nom de celui qui reprend | — | Gardé |
+| Deux imports simultanés de la même fiche R (moyenne, préexistant) | Préexistant, non prouvé | — | Non corrigé |
+| Une MAJ faite uniquement d'échecs s'affiche « Validée » (faible) | Exact : libellé seulement, l'annulation refuse correctement | — | Non corrigé |
+
+La non-régression a aussi révélé un défaut, corrigé avant ce commit : une ligne refusée parce que rien n'avait été
+saisi (`test-reserve-maj-rapide-retours-1112`) devenait un échec. Elle reste maintenant retirée à la sortie, comme
+avant.
+
+### Non-régression (domain4, clementine)
+
+| Test | Résultat |
+|---|---|
+| échecs | 25/25 |
+| maj-rapide-retours-1112 | 52/52 |
+| maj-rapide-0812 | 26/26 |
+| liste-reserve-1511 | 35/35 |
+| liste-reserve-import-1611 | 29/29 |
+| liste-reserve-largeur-2211 | 28/28 |
+| liste-reserve-non-retenus-1911 | 19/19, rejoué seul |
+| regle-stock | 20/20 |
+| mise-en-place-1312 | 43/43 |
+| mise-en-place-principal-1312 | 17/17, rejoué seul |
+| mise-en-place-retours | 20/20 |
+| maj-rapides-enregistrees-1112 | 51/51 |
+| liste-reserve-refus-0812 | 17/17 |
+
+Les deux tests marqués « rejoué seul » avaient échoué pendant que d'autres tâches chargeaient le poste.
+
+Tests unitaires : MiseEnPlaceFiltre 2, RegleListeReserve 4, MiseEnPlaceReserve 4, MiseEnPlacePrincipal 6,
+MajRapideDocuments 3, MajRapideReserve 4, MajRapideSaisieEcran 3 : tout au vert.

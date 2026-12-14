@@ -14,6 +14,8 @@
  *  - « Rapport Excel » ; « Désactiver les fiches R » (lignes validees, stock 0), confirmation dans le bouton ;
  *  - « Terminer » ferme la mise en place (plus aucune ligne a valider) ; « Abandonner » retire les lignes non validees
  *    (une mise en place sans ligne validee est supprimee) ; l'annulation des lignes validees se fait depuis la liste.
+ * Demande du 13/12 : prix de vente des deux produits ; « Réactiver » sur une ligne dont le principal est desactive
+ * (question dans le bouton) ; « Imprimer » et « Rapport Excel » suivent le filtre « Afficher ».
  */
 Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
     extend: 'Ext.grid.Panel',
@@ -25,7 +27,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
     statics: {
         BASE: '../api/v1/reserve/mise-en-place',
         FIABILITE: {SURE: 'Sûre', A_CONFIRMER: 'À confirmer', MANUELLE: 'Choisie', SANS_PRINCIPAL: 'Sans principal'},
-        LIGNES: {A_VALIDER: 'À valider', VALIDEE: 'Validée', ANNULEE: 'Annulée'}
+        LIGNES: {A_VALIDER: 'À valider', VALIDEE: 'Validée', ANNULEE: 'Annulée', ECHEC: 'Échec', REPRISE: 'Échec repris'}
     },
 
     initComponent: function () {
@@ -43,7 +45,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                 {name: 'reserveApres', type: 'int'}, {name: 'totalAvant', type: 'int'},
                 {name: 'totalApres', type: 'int'}, 'statut', 'etat', 'dtValidation', 'validePar',
                 {name: 'qte', useNull: true}, 'dtDesactivation', {name: 'sansPrincipal', type: 'boolean'},
-                {name: 'pret', type: 'boolean'}],
+                {name: 'pret', type: 'boolean'}, {name: 'sourcePrix', useNull: true},
+                {name: 'principalPrix', useNull: true}],
             data: []
         });
         me.ignorees = new Ext.data.Store({fields: [{name: 'ligne', type: 'int'}, 'reference', 'raison'], data: []});
@@ -56,6 +59,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
 
         var modifiableLigne = function (r) {
             return me.modifiable && r.get('statut') === 'A_VALIDER';
+        };
+        var prix = function (v) {
+            return v === null || v === undefined ? '' : String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
         };
 
         me.plugins = [Ext.create('Ext.grid.plugin.CellEditing', {
@@ -107,6 +113,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                     }
                     return v;
                 }},
+            {header: 'PV<br>fiche R', dataIndex: 'sourcePrix', width: 66, align: 'right', renderer: prix,
+                tooltip: 'Prix de vente de la fiche R'},
             {header: 'Produit principal', dataIndex: 'principalId', flex: 2, minWidth: 190, tdCls: 'mp-principal',
                 renderer: function (v, m, r) {
                     if (!v) {
@@ -130,6 +138,14 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                             return '{cip} · {designation} <span class="mp-discret">rayon {rayon} · réserve {reserve}'
                                     + '<tpl if="!actif"> · désactivé</tpl></span>';
                         }}
+                }},
+            {header: 'PV<br>principal', dataIndex: 'principalPrix', width: 66, align: 'right', tooltip: 'Prix de vente du produit principal',
+                renderer: function (v, m, r) {
+                    if (v !== null && v !== undefined && r.get('sourcePrix') !== null && v !== r.get('sourcePrix')) {
+                        m.tdCls = 'mp-ecart';
+                        m.tdAttr = 'data-qtip="Prix différent de la fiche R"';
+                    }
+                    return prix(v);
                 }},
             {header: 'Correspondance', dataIndex: 'correspondance', width: 150, renderer: texte},
             {header: 'Fiabilité', dataIndex: 'fiabilite', width: 96, renderer: function (v, m, r) {
@@ -180,6 +196,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                         t += ' · ' + r.get('etat');
                         m.tdAttr = 'data-qtip="' + texte(texte(r.get('etat'))) + '"';
                     }
+                    /* demande du 13/12 : principal desactive (cause du refus) : le reactiver d'ici */
+                    if (modifiableLigne(r) && !r.get('sansPrincipal') && !r.get('principalActif')) {
+                        return '<span class="mp-reactiver" role="button">' + (me.reactivation === r.get('ligneId')
+                                ? 'Réactiver ' + texte(r.get('principalCip')) + ' ? Oui' : 'Réactiver le principal') + '</span> ' + texte(t);
+                    }
                     return texte(t);
                 }},
             {header: '', width: 34, align: 'center', sortable: false, menuDisabled: true,
@@ -204,11 +225,17 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                     {xtype: 'combo', itemId: 'mpFiltre', fieldLabel: 'Afficher', labelWidth: 50, width: 210,
                         editable: false, queryMode: 'local', value: '',
                         store: [['', 'Toutes les lignes'], ['A_CONFIRMER', 'À confirmer'],
-                            ['SANS_PRINCIPAL', 'Sans principal'], ['PRET', 'Prêtes'], ['VALIDEE', 'Validées']],
+                            ['SANS_PRINCIPAL', 'Sans principal'], ['PRET', 'Prêtes'], ['VALIDEE', 'Validées'],
+                            ['ECHEC', 'Échecs']],
                         listeners: {select: function () {
                                 me.filtrer();
                             }}},
-                    {xtype: 'button', itemId: 'mpRapport', text: 'Rapport Excel', handler: function () {
+                    {xtype: 'button', itemId: 'mpImprimer', text: 'Imprimer', iconCls: 'printable',
+                        tooltip: 'Les lignes affichées (filtre « Afficher »)', handler: function (b) {
+                            me.imprimer(b);
+                        }},
+                    {xtype: 'button', itemId: 'mpRapport', text: 'Rapport Excel', tooltip: 'Les lignes affichées (filtre « Afficher »)',
+                        handler: function () {
                             me.rapport();
                         }}
                 ]
@@ -244,6 +271,11 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                     {xtype: 'button', itemId: 'mpNon', text: 'Non', hidden: true, handler: function () {
                             me.abandonConfirmation();
                         }},
+                    {xtype: 'button', itemId: 'mpReprendre', text: 'Reprendre les échecs', hidden: true,
+                        tooltip: 'Les fiches R refusées, dans une nouvelle mise en place (stock actuel, principal'
+                                + ' recherché à nouveau)', handler: function (b) {
+                            me.reprendreEchecs(b);
+                        }},
                     {xtype: 'button', itemId: 'mpValider', text: 'Valider les lignes prêtes', cls: 'mr-valider',
                         scale: 'medium', hidden: true, handler: function (b) {
                             me.valider(b);
@@ -255,6 +287,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
             cellclick: function (v, td, col, r, tr, row, e) {
                 if (e.getTarget('.mr-retirer-ligne')) {
                     me.retirer(r);
+                } else if (e.getTarget('.mp-reactiver')) {
+                    me.reactiver(r);
                 }
             },
             afterrender: function (g) {
@@ -279,6 +313,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                     + '.mp-grille .mp-apres{font-weight:bold}'
                     + '.mp-grille .mp-ligne-validee .x-grid-cell{background:#f3f8f3}'
                     + '.mp-grille .mp-validee{color:#1b5e20}'
+                    + '.mp-grille .mp-reactiver{display:inline-block;padding:0 6px;border:1px solid #8a5a00;border-radius:3px;color:#8a5a00;font-weight:bold;cursor:pointer;background:#fff}'
                     + '.mp-message-erreur{color:#b42318;font-weight:bold}.mp-message-ok{color:#1b5e20;font-weight:bold}';
             document.head.appendChild(s);
         }
@@ -365,7 +400,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
         me.down('#mpResume').setText(me.toutes.length + ' fiche' + (me.toutes.length > 1 ? 's' : '') + ' R · '
                 + d.validees + ' validée' + (d.validees > 1 ? 's' : '') + ' (' + d.quantite + ' en réserve) · '
                 + prets + ' prête' + (prets > 1 ? 's' : '') + ' · ' + aConfirmer + ' à confirmer · '
-                + sansPrincipal + ' sans principal');
+                + sansPrincipal + ' sans principal' + (d.echecs > 0 ? ' · ' + d.echecs + ' échec' + (d.echecs > 1 ? 's' : '') : ''));
         me.abandonConfirmation();
         var valider = me.down('#mpValider');
         valider.setVisible(me.modifiable);
@@ -377,6 +412,29 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
         desactiver.setVisible(d.statut !== 'ANNULEE' && d.auteur === true && d.aDesactiver > 0);
         desactiver.setText('Désactiver les fiches R (' + d.aDesactiver + ')');
         me.aDesactiver = d.aDesactiver;
+        /* demande du 13/12 : les echecs d'une mise en place fermee se reprennent dans une nouvelle */
+        var reprendre = me.down('#mpReprendre');
+        reprendre.setVisible(!me.modifiable && d.statut !== 'EN_COURS' && d.echecs > 0);
+        reprendre.setText('Reprendre les échecs (' + (d.echecs || 0) + ')');
+    },
+
+    reprendreEchecs: function (b) {
+        var me = this, n = (me.donnees && me.donnees.echecs) || 0, id = me.majId;
+        PrestigeConfirmation.bouton(b, 'Reprendre ' + n + ' échec' + (n > 1 ? 's' : '') + ' dans une nouvelle mise en place ?', function () {
+            me.message('Reprise des échecs…', true);
+            Ext.Ajax.request({
+                url: '../api/v1/reserve/maj-rapides/' + id + '/reprendre-echecs', method: 'POST', jsonData: {},
+                timeout: 600000,
+                callback: function (opt, ok, resp) {
+                    var r = me.lire(ok, resp);
+                    if (!r.success) {
+                        me.message(r.msg || r.message || 'Reprise refusée.', false);
+                        return;
+                    }
+                    me.panneau.ouvrirMiseEnPlace(r.id, r.ignorees);
+                }
+            });
+        });
     },
 
     filtrer: function () {
@@ -391,6 +449,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
                     return l.pret;
                 case 'VALIDEE':
                     return l.statut === 'VALIDEE';
+                case 'ECHEC':
+                    return l.statut === 'ECHEC' || l.statut === 'REPRISE';
                 default:
                     return true;
             }
@@ -570,10 +630,51 @@ Ext.define('testextjs.view.stockmanagement.reserve.MiseEnPlaceGrid', {
         });
     },
 
+    filtreActuel: function () {
+        var f = this.down('#mpFiltre');
+        return f && f.getValue() ? f.getValue() : '';
+    },
+
     rapport: function () {
         if (this.majId) {
-            window.location = this.url('/rapport');
+            window.location = this.url('/rapport') + '?filtre=' + encodeURIComponent(this.filtreActuel());
         }
+    },
+
+    /* demande du 13/12 : impression des lignes affichees (filtre) dans un nouvel onglet */
+    imprimer: function () {
+        if (this.majId) {
+            window.open(this.url('/impression') + '?filtre=' + encodeURIComponent(this.filtreActuel()), '_blank');
+        }
+    },
+
+    /*
+     * demande du 13/12 : le principal desactive faisait refuser la ligne ; on le reactive par le chemin habituel
+     * (fiche, stocks, codes grossiste, journal), apres la question dans le bouton, puis la ligne est relue.
+     */
+    reactiver: function (r) {
+        var me = this, id = r.get('ligneId');
+        if (me.reactivation !== id) {
+            me.reactivation = id;
+            me.getView().refresh();
+            return;
+        }
+        me.reactivation = null;
+        me.message('Réactivation de ' + r.get('principalCip') + '…', true);
+        Ext.Ajax.request({
+            url: '../api/v1/produit/enable-desactives/' + encodeURIComponent(r.get('principalId')), method: 'POST',
+            callback: function (opt, ok, resp) {
+                var x = me.lire(ok, resp);
+                if (!x.success) {
+                    me.message(x.msg || x.message || 'Réactivation refusée.', false);
+                    me.getView().refresh();
+                    return;
+                }
+                me.recharger(function () {
+                    me.message(r.get('principalCip') + ' · ' + r.get('principalDesignation') + ' réactivé : la ligne peut être validée.', true);
+                });
+            }
+        });
     },
 
     retourListe: function () {
