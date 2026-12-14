@@ -88,6 +88,49 @@ public class AppContextListener implements ServletContextListener {
         }, "prechauffage-scripts-ecrans");
         scripts.setDaemon(true);
         scripts.start();
+        // Premiere connexion apres un deploiement ou un redemarrage (14/12) : pendant que les deux prechauffages
+        // tournent, les pages d'entree et d'accueil sont compilees (0,7 a 1,5 s payes sinon par le premier
+        // utilisateur), puis le serveur ATTEND la fin des prechauffages avant de s'ouvrir. Il s'ouvrait avant :
+        // pret a 03:00:55, factory finie a 03:01:05, et la premiere connexion attendait derriere le verrou de
+        // dataManager (identifiants 1,3 a 2,4 s, menu 2,7 a 3,8 s). L'attente a un plafond : passe ce delai (base
+        // injoignable, poste tres lent), le serveur s'ouvre quand meme et la page de connexion garde la demande
+        // jusqu'a la fin du prechauffage (api/v1/app/info), comme avant.
+        util.PrecompilationJsp.compiler(sce.getServletContext(), util.PrecompilationJsp.PAGES);
+        attendre(PLAFOND_ATTENTE_PRECHAUFFAGE_MS, prechauffage, scripts);
+        // Puis, sans retarder l'ouverture, une lecture a blanc des requetes du menu et des tuiles du tableau de bord
+        // (lecture seule) : code et pages de la base sont chauds pour le premier utilisateur.
+        PrechauffageConnexion.lancer();
+    }
+
+    /**
+     * Plafond de l'attente des prechauffages au demarrage (la factory prend 3 a 6 s sur ce poste, 20 a 30 s au pire).
+     */
+    static final long PLAFOND_ATTENTE_PRECHAUFFAGE_MS = 60_000L;
+
+    /**
+     * Attend la fin des fils, sans depasser le plafond (pour l'ensemble). Rend vrai s'ils sont tous finis. Une
+     * interruption arrete l'attente (le demarrage continue).
+     */
+    static boolean attendre(long plafondMs, Thread... fils) {
+        long debut = System.currentTimeMillis();
+        long limite = debut + plafondMs;
+        try {
+            for (Thread f : fils) {
+                long reste = limite - System.currentTimeMillis();
+                if (reste > 0) {
+                    f.join(reste);
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        boolean finis = java.util.Arrays.stream(fils).noneMatch(Thread::isAlive);
+        Logger.getLogger(AppContextListener.class.getName()).log(finis ? Level.INFO : Level.WARNING,
+                finis ? "Prechauffage du demarrage attendu {0} ms : le serveur s'ouvre pret"
+                        : "Prechauffage du demarrage encore en cours apres {0} ms : le serveur s'ouvre quand meme,"
+                                + " la page de connexion attendra sa fin",
+                System.currentTimeMillis() - debut);
+        return finis;
     }
 
     /**
