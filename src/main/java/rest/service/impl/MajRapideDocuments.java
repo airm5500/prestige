@@ -505,11 +505,37 @@ public class MajRapideDocuments {
             for (Object o : sources) {
                 s.add(texte(o));
             }
+            Set<String> attendues = new LinkedHashSet<>();
             for (Object[] r : rows) {
+                attendues.add(texte(r[2]));
                 if (s.contains(texte(r[2]))) {
                     reprises.add(((Number) r[0]).longValue());
+                } else {
+                    ignorees.put(new JSONObject().put("reference", texte(r[9])).put("raison",
+                            "Fiche R introuvable ou supprimée : non reprise."));
                 }
             }
+            /*
+             * contre-verification Codex (7) : l'import cherche aussi par CIP ; une fiche R supprimee depuis l'echec ne
+             * doit pas etre remplacee par une autre fiche de meme CIP, qui n'a jamais echoue
+             */
+            for (String autre : s) {
+                if (!attendues.contains(autre)) {
+                    em.createNativeQuery(
+                            "DELETE FROM maj_rapide_reserve_ligne WHERE maj_id = ?1" + " AND lg_FAMILLE_SOURCE_ID = ?2")
+                            .setParameter(1, nouvelle).setParameter(2, autre).executeUpdate();
+                }
+            }
+            if (reprises.isEmpty()) {
+                em.createNativeQuery("DELETE FROM maj_rapide_reserve WHERE id = ?1").setParameter(1, nouvelle)
+                        .executeUpdate();
+                return refus("Aucun échec n'a pu être repris.").put("ignorees", ignorees);
+            }
+            JSONArray dejaIgnorees = res.optJSONArray("ignorees");
+            for (int i = 0; dejaIgnorees != null && i < dejaIgnorees.length(); i++) {
+                ignorees.put(dejaIgnorees.get(i));
+            }
+            res.put("ignorees", ignorees);
         } else {
             Object motif = em.createNativeQuery("SELECT int_MOTIF_DEFAUT_ID FROM maj_rapide_reserve WHERE id = ?1")
                     .setParameter(1, majId).getSingleResult();
