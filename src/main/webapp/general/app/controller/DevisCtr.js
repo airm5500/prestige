@@ -802,8 +802,17 @@ Ext.define('testextjs.controller.DevisCtr', {
                     progress.hide();
                     var result = Ext.JSON.decode(response.responseText, true);
                     if (result.success) {
+                        /* plan du 14/12, point 4 : depuis la demande 63, la reponse porte le net recalcule (meme
+                           forme que net/vno : champ « remise ») ; « montantRemise » n'existe plus et le badge
+                           restait vide. Sans net dans la reponse (vente a credit), il est redemande. */
                         var data = result.data;
-                        me.getMontantRemise().setValue(data.montantRemise);
+                        if (data && data.remise !== undefined && data.remise !== null) {
+                            me.getMontantRemise().setValue(data.remise);
+                        } else if (data && data.montantRemise !== undefined && data.montantRemise !== null) {
+                            me.getMontantRemise().setValue(data.montantRemise);
+                        } else {
+                            me.showNetPaid();
+                        }
                         me.getVnoproduitCombo()
                                 .focus(false, 100);
                     } else {
