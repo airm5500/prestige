@@ -197,6 +197,12 @@ function nettoyer() {
       && motifs(D.id).startsWith('ANNULATION|VALIDEE|Erreur client') && motifs(E.id).startsWith('ANNULATION|VALIDEE|Erreur de saisie') && motifs(C.id) === '' && q("SELECT COUNT(*) FROM vente_motif WHERE created_at >= '" + DEBUT + "'") === '4',
       JSON.stringify([motifs(A.id), motifs(B.id), motifs(C.id), motifs(D.id), motifs(E.id)]));
     ok('Bilan : quatre appels d\'annulation et quatre impressions, ni plus ni moins', appels.length === 4 && impressions.length === 4, JSON.stringify(appels));
+    /* ergonomie de l'ecran complet des ventes terminees (liste entiere du jour) a 1280 x 600, 1366 x 768, 1920 x 1080 */
+    await p.evaluate(() => { const c = Ext.ComponentQuery.query('ventemanager #query')[0]; c.setValue(''); testextjs.app.getController('VenteFinisCtr').doSearch(); });
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('ventemanager gridpanel')[0].getStore().isLoading(), null, { timeout: 30000 });
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: 'ventemanager', libelle: 'Ventes terminées', zones: { corpsMin: 25 },
+      /* le plan du 15/12 ne change que le controleur (VenteFinisCtr), pas la disposition */
+      connus: [{ re: 'titre de colonne coupe « Type\\.Vente »', tailles: ['1280x600', '1366x768'], pourquoi: 'préexistant, disposition non touchée par le plan du 15/12 (titre tronqué)' }] });
     ok('Aucune erreur JavaScript ni fenêtre du navigateur', err.length === 0 && dialogues.length === 0, err.concat(dialogues).join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
