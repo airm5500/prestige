@@ -1784,8 +1784,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                 success: function (response) {
                     let reponse = Ext.JSON.decode(response.responseText, true) || {};
                     if (reponse.success) {
+                        /* plan du 15/12, point 3 : plus de message de reussite (« Code EAN mis a jour ») */
                         win.close();
-                        Ext.Msg.alert('Code EAN', reponse.message || 'Code EAN mis a jour.');
                     } else {
                         /* Le code appartient a un autre article : on garde la fenetre ouverte et on
                          * represente la saisie, ENTIEREMENT SELECTIONNEE. Le focus seul obligeait a
@@ -1936,6 +1936,8 @@ Ext.define('testextjs.view.commandemanagement.order.action.add', {
                                 /* plan du 15/12, point 3 : le pourquoi, lisible */
                                 Ext.MessageBox.alert('Produit non retiré', PrestigeErreur.texte(response, 'Le produit n\'a pas pu être retiré'));
                                 grid.getStore().reload();
+                                /* contre-verification de Codex : montants recalcules aussi apres un refus */
+                                ecranCommande().getCommandeAmount(ecranCommande().getNameintern());
                             }
                         });
 

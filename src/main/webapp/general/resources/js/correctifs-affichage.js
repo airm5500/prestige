@@ -3169,8 +3169,10 @@ window.PrestigeSessionOnglet = (function () {
  */
 window.PrestigeErreur = {
     texte: function (reponse, defaut) {
-        var t = reponse && reponse.responseText, o = t ? Ext.JSON.decode(t, true) : null,
-                m = o && (o.msg || o.message || o.errors);
+        /* contre-verification de Codex : JSON.parse (Ext.JSON.decode passe par eval dans cette version d'ExtJS) */
+        var t = reponse && reponse.responseText, o = null, m;
+        try { o = t ? JSON.parse(t) : null; } catch (e) { o = null; }
+        m = o && typeof o === 'object' && (o.msg || o.message || o.errors);
         if (!m && t && t.length < 200 && t.indexOf('<') < 0) {
             m = t;
         }

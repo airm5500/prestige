@@ -36,7 +36,8 @@ const poserObservateur = (p) => p.evaluate(() => {
   regarder();
 });
 const relever = async (p) => { await p.waitForTimeout(1500); return p.evaluate(() => window.__msg.slice()); };
-const reussite = (m) => m.filter((t) => /succ[eè]s|effectu[ée]e|réussi/i.test(t));
+/* contre-verification de Codex : « mis à jour » compte aussi (« Code EAN mis a jour ») */
+const reussite = (m) => m.filter((t) => /succ[eè]s|effectu[ée]e|réussi|mis [aà] jour/i.test(t));
 const fermerBoites = (p) => p.evaluate(() => { Ext.WindowManager.each((w) => { if (w.isVisible() && w.isXType && w.isXType('messagebox')) { w.hide(); } }); });
 
 async function ajouter(p, produit, qte, url) {
@@ -66,11 +67,15 @@ async function ajouter(p, produit, qte, url) {
   let sess = null;
   const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
   let commande = null;
+  let eanAvant = [];
+  const vuesPage = [];
   const SUGG = 'ZZE2EMSG' + Date.now().toString(36).toUpperCase();
   try {
     const P = [L.produitSimple(71), L.produitSimple(72), L.produitSimple(73), L.produitSimple(74), L.produitSimple(75), L.produitSimple(76)];
     sess = await A.connecter();
     const p = sess.p;
+    /* contre-verification de Codex : le nettoyage ne retire que les commandes vues par CETTE page (jamais celles d'un autre poste) */
+    p.on('response', (r) => { if (/\/api\/v1\/(commande|suggestion)\//.test(r.url()) && r.request().method() !== 'GET') { r.text().then((t) => { vuesPage.push(t); }).catch(() => {}); } });
     await require('../support/question-nettoyage-suggestion').garder(p);
     await p.setViewportSize({ width: 1366, height: 768 });
     await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0];
@@ -114,6 +119,26 @@ async function ajouter(p, produit, qte, url) {
     ok('2. Rapprochement et bilan : grille = base, 2 lignes, le produit supprimé n\'y est plus', JSON.stringify(g) === JSON.stringify(b) && b.length === 2 && !b.some((x) => x.startsWith(P[1].id + 'x')),
       JSON.stringify(g) + ' / ' + JSON.stringify(b));
 
+    /* ---- 2 bis. code EAN d'une ligne de la commande : enregistre sans message (avant : « Code EAN mis a jour ») ---- */
+    const cip0 = L.cip(P[0]);
+    eanAvant = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(f.lg_FAMILLE_ID, '|', IFNULL(f.int_EAN13, '~'), '|', IFNULL(f.dt_UPDATED, '~')) SEPARATOR ','), '') FROM t_famille f, (SELECT lg_FAMILLE_ID id, NULLIF(lg_FAMILLE_PARENT_ID, '') par FROM t_famille WHERE lg_FAMILLE_ID = '${P[0].id}') x
+      WHERE f.lg_FAMILLE_ID IN (x.id, x.par) OR f.lg_FAMILLE_PARENT_ID IN (x.id, x.par)`).split(',').filter(Boolean).map((l) => l.split('|'));
+    let ean = '';
+    for (let k = 0; k < 20 && !ean; k++) { const e = '2990' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'); if (q(`SELECT COUNT(*) FROM t_famille WHERE int_EAN13 = '${e}'`) === '0') { ean = e; } }
+    await poserObservateur(p);
+    await p.locator('#gridpanelID .x-grid-row:visible').filter({ hasText: cip0 }).first().locator('.vp-icone-ean').first().click();
+    const champEan = p.locator('.x-window:visible input[name="codeEan"]').first();
+    await champEan.waitFor({ state: 'visible', timeout: 15000 });
+    await champEan.fill(ean);
+    const repE = p.waitForResponse((r) => r.url().includes('/fichearticle/code-ean/') && r.request().method() === 'PUT', { timeout: 30000 });
+    await champEan.press('Enter');
+    await repE;
+    const m2b = await relever(p);
+    ok('2 bis. Code EAN enregistré sans message de réussite (« Code EAN mis à jour »)', reussite(m2b).length === 0, JSON.stringify(m2b));
+    ok('2 bis. Bilan : le code est en base sur le produit, la fenêtre est fermée', q(`SELECT IFNULL(int_EAN13, '') FROM t_famille WHERE lg_FAMILLE_ID = '${P[0].id}'`) === ean
+      && !(await p.locator('.x-window:visible input[name="codeEan"]').count()), ean);
+    await fermerBoites(p);
+
     /* ---- 4. erreur : ligne deja retiree en base, puis suppression a l'ecran : le pourquoi est affiche ---- */
     const cip2 = L.cip(P[2]);
     exec(`DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${commande}' AND lg_FAMILLE_ID = '${P[2].id}'`);
@@ -127,6 +152,14 @@ async function ajouter(p, produit, qte, url) {
     await p.waitForTimeout(800);
     g = await lignesCmd(); b = baseCmd();
     ok('4. La liste est rechargée : grille = base (1 ligne)', JSON.stringify(g) === JSON.stringify(b) && b.length === 1, JSON.stringify(g) + ' / ' + JSON.stringify(b));
+    /* contre-verification de Codex : les montants affiches sont recalcules apres le refus (ecran = serveur) */
+    await p.waitForTimeout(800);
+    const montants = await p.evaluate(async (id) => {
+      const d = await (await fetch('../api/v1/commande/amount/' + id)).json();
+      const n = (v) => String(v).replace(/\D/g, '');
+      return { ecran: n(Ext.getCmp('int_ACHAT').getValue()) + '/' + n(Ext.getCmp('int_VENTE').getValue()), serveur: n(Math.round(d.prixAchat)) + '/' + n(Math.round(d.prixVente)) };
+    }, commande);
+    ok('4. Montants d\'achat et de vente affichés = ceux du serveur après le refus', montants.ecran === montants.serveur, JSON.stringify(montants));
 
     /* ---- 3. suggestion d'essai ---- */
     const G = q("SELECT lg_GROSSISTE_ID FROM t_grossiste WHERE str_STATUT = 'enable' ORDER BY lg_GROSSISTE_ID LIMIT 1");
@@ -235,8 +268,12 @@ async function ajouter(p, produit, qte, url) {
   } finally {
     if (sess) { await sess.b.close().catch(() => {}); }
     try {
+      /* code EAN remis tel qu'il etait (produit et son groupe) */
+      eanAvant.forEach(([id, e, d]) => exec(`UPDATE t_famille SET int_EAN13 = ${e === '~' ? 'NULL' : "'" + e + "'"}, dt_UPDATED = ${d === '~' ? 'NULL' : "'" + d + "'"} WHERE lg_FAMILLE_ID = '${id}'`));
       if (commande) { exec(`DELETE FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'; DELETE FROM t_order WHERE lg_ORDER_ID = '${commande}'`); }
-      exec(`DELETE FROM t_order WHERE dt_CREATED >= '${debut}' AND lg_USER_ID = (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${require('../outils/poste').LOGIN}') AND lg_ORDER_ID NOT IN (SELECT lg_ORDER_ID FROM t_order_detail)`);
+      const vides = q(`SELECT IFNULL(GROUP_CONCAT(lg_ORDER_ID), '') FROM t_order WHERE dt_CREATED >= '${debut}' AND lg_USER_ID = (SELECT lg_USER_ID FROM t_user WHERE str_LOGIN = '${require('../outils/poste').LOGIN}') AND lg_ORDER_ID NOT IN (SELECT lg_ORDER_ID FROM t_order_detail)`)
+        .split(',').filter((id) => id && vuesPage.some((t) => t.includes(id)));
+      if (vides.length) { exec(`DELETE FROM t_order WHERE lg_ORDER_ID IN ('${vides.join("','")}') AND lg_ORDER_ID NOT IN (SELECT lg_ORDER_ID FROM t_order_detail)`); }
       exec(`DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'; DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'`);
       ok('Nettoyage : commande et suggestion d\'essai retirées', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}'`) === '0'
         && (!commande || q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${commande}'`) === '0'));
