@@ -69,6 +69,12 @@ public interface SuggestionReserveService {
     JSONObject pointage(TUser user, String suggestionId);
 
     /**
+     * Demande mobile 81 : quantites vendue et entree, par ligne du pointage, sur le stock de la destination, de
+     * {@code depuis} (dt_LECTURE du pointage) a maintenant.
+     */
+    JSONObject mouvements(TUser user, String suggestionId, String depuis, String detailId);
+
+    /**
      * Suggestions restant a traiter dans l'emplacement de l'utilisateur, pour la cloche de notifications.
      *
      * <p>

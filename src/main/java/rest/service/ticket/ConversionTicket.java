@@ -566,6 +566,10 @@ public final class ConversionTicket {
             String valeur = p.length > 1 ? p[1].trim() : "";
             if (libelle.startsWith("Net à payer") || libelle.equals("Part client")) {
                 net(court ? "NET" : "NET À PAYER", montant(valeur) + " F CFA");
+            } else if (libelle.equals("Total vente")) {
+                // demande mobile 81 (15/12) : prevente assurance ou carnet, le total de la vente avant la remise et le
+                // net (la part client) ; la prevente comptant n'a pas cette ligne (son net est le total)
+                doc.bloc(TicketDocument.TOTAUX).paire("Total vente", montantF(valeur), Style.NORMAL);
             } else if (libelle.equals("Remise")) {
                 if (r.remise()) {
                     doc.bloc(TicketDocument.TOTAUX).paire("*", "− " + montantF(valeur), Style.NORMAL);

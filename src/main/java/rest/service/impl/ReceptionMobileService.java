@@ -51,7 +51,9 @@ public class ReceptionMobileService {
                  * controle livraison et le pointage BL au profil ; la capacite dit au mobile que le serveur les gere
                  */
                 .put("comparaisonStockBl", comparaisonStockBl(parametre(KEY_BL_COMPARAISON_STOCK, "0")))
-                .put("controleBlCentralise", true);
+                .put("controleBlCentralise", true)
+                /* demande 81 : GET v1/commande/bon/{blId}/mouvements (quantites vendue et entree par ligne) */
+                .put("mouvementsPointageBl", true);
     }
 
     /** Demande 75 : 0 = stock theorique (defaut), 1 = stock machine. */

@@ -60,6 +60,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
 
     @EJB
     private ReserveService reserveService;
+    @EJB
+    private rest.service.impl.mouvements.MouvementsPeriodeService mouvementsPeriode;
 
     @EJB
     private rest.service.utils.ReportExcelExportService reportExcelExportService;
@@ -1586,6 +1588,8 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         for (TSuggestionReserveDetail d : lignes) {
             produits.add(d.getLgFAMILLEID().getLgFAMILLEID());
         }
+        // demande 81 : heure de la lecture du theorique, que le terminal renvoie pour les mouvements du comptage
+        java.time.LocalDateTime lecture = java.time.LocalDateTime.now();
         java.util.Map<String, Integer> maintenant = controlee ? new java.util.HashMap<>()
                 : stocksDestination(user, s, produits);
         JSONArray out = new JSONArray();
@@ -1619,6 +1623,14 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 .put("str_USER_CONTROLE", controlee ? nomUtilisateur(s.getLgUSERCONTROLEID()) : "")
                 .put("dt_CONTROLE", controlee ? dateTexte(s.getDtCONTROLE()) : "")
                 .put("str_OBSERVATION_CONTROLE", texte(s.getStrOBSERVATIONCONTROLE()));
+        /*
+         * demande 81 : quantites vendue et entree pendant le comptage (GET {id}/mouvements?depuis=dt_LECTURE) ; une
+         * fois controlee, le theorique est fige : plus de lecture, plus de mouvements a montrer
+         */
+        entete.put("mouvements", !controlee);
+        if (!controlee) {
+            entete.put("dt_LECTURE", rest.service.impl.mouvements.MouvementsPeriodeService.iso(lecture));
+        }
         JSONObject json = new JSONObject().put("success", true).put("entete", entete).put("lignes", out);
         if (pointage) {
             rest.service.suggestion.PointageControle.Bilan b = rest.service.suggestion.PointageControle.bilan(pointees);
@@ -1628,6 +1640,53 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                             .put("total_reel", b.totalReel).put("total_ecart", b.totalEcart));
         }
         return json;
+    }
+
+    /**
+     * Demande mobile 81 : par ligne du pointage (ou la seule {@code detailId}), ventes et entrees sur le stock de la
+     * destination (rayon pour « reserve -&gt; rayon », reserve sinon), de {@code depuis} a maintenant ; {@code depuis}
+     * absent ou futur : maintenant (0 / 0). Memes refus que le pointage.
+     */
+    @Override
+    public JSONObject mouvements(TUser user, String suggestionId, String depuis, String detailId) {
+        TSuggestionReserve s = em.find(TSuggestionReserve.class, suggestionId);
+        if (s == null || !memeEmplacement(user, s)) {
+            return echec("Suggestion introuvable.");
+        }
+        java.time.LocalDateTime jusqua = java.time.LocalDateTime.now();
+        java.time.LocalDateTime debut = rest.service.impl.mouvements.PeriodeMouvements.depuis(depuis,
+                java.time.ZoneId.systemDefault(), jusqua);
+        boolean une = detailId != null && !detailId.trim().isEmpty();
+        List<TSuggestionReserveDetail> lignes = new ArrayList<>();
+        List<String> produits = new ArrayList<>();
+        for (TSuggestionReserveDetail d : chargerLignes(suggestionId)) {
+            if (aPointer(d) && (!une || detailId.trim().equals(d.getLgSUGGESTIONRESERVEDETAILID()))) {
+                lignes.add(d);
+                produits.add(d.getLgFAMILLEID().getLgFAMILLEID());
+            }
+        }
+        if (une && lignes.isEmpty()) {
+            return echec("Ligne introuvable dans le pointage de cette suggestion.");
+        }
+        boolean versRayon = TSuggestionReserve.CATEGORIE_RAYON.equals(s.getStrCATEGORIE());
+        String empl = s.getLgEMPLACEMENTID() != null ? s.getLgEMPLACEMENTID().getLgEMPLACEMENTID()
+                : emplacementDe(user);
+        java.util.Map<String, List<rest.service.impl.mouvements.CumulMouvements.Ligne>> mvts = mouvementsPeriode
+                .lire(empl, produits, debut, jusqua, versRayon);
+        rest.service.impl.mouvements.CumulMouvements.Stock stock = versRayon
+                ? rest.service.impl.mouvements.CumulMouvements.Stock.RAYON
+                : rest.service.impl.mouvements.CumulMouvements.Stock.RESERVE;
+        JSONArray out = new JSONArray();
+        for (TSuggestionReserveDetail d : lignes) {
+            String famille = d.getLgFAMILLEID().getLgFAMILLEID();
+            rest.service.impl.mouvements.CumulMouvements c = rest.service.impl.mouvements.CumulMouvements.cumuler(stock,
+                    mvts.getOrDefault(famille, java.util.Collections.emptyList()), debut, jusqua, null);
+            out.put(rest.service.impl.mouvements.MouvementsPeriodeService.ligne("lg_SUGGESTION_RESERVE_DETAIL_ID",
+                    d.getLgSUGGESTIONRESERVEDETAILID(), famille, debut, c));
+        }
+        return new JSONObject().put("success", true).put("destination", versRayon ? "RAYON" : "RESERVE")
+                .put("depuis", rest.service.impl.mouvements.MouvementsPeriodeService.iso(debut))
+                .put("jusqua", rest.service.impl.mouvements.MouvementsPeriodeService.iso(jusqua)).put("lignes", out);
     }
 
     // ------------------------------------------------------------- ANNULATION
