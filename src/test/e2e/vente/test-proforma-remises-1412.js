@@ -219,7 +219,7 @@ async function choisir(p, itemId, texte) {
     const e8 = await essai(p);
     ok('8. Proforma rouverte par « Modifier » : type, remise et montant de la remise = base',
       Number(remBase[0]) > 0 && e8.type.txt === 'Remise Produit' && e8.remise.txt === remBase[1] && Number(e8.montant.val) === Number(remBase[0])
-      && chiffres(e8.montant.txt.replace(/MONTANT REMISE/i, '')) === Number(remBase[0]), JSON.stringify({ base: remBase, ecran: e8 }));
+      && chiffres(e8.montant.txt.replace(/MONTANT REMISE/i, '')) === Number(remBase[0]), JSON.stringify({ base: remBase, txt: e8.montant.txt, val: e8.montant.val, type: e8.type.txt, remise: e8.remise.txt }));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     await p.screenshot({ path: ENV_E2E.TMP + '/proforma-remises-echec.png' }).catch(() => {});

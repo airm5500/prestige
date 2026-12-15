@@ -378,6 +378,31 @@ Ext.define('testextjs.controller.DevisCtr', {
 
         });
     },
+    /**
+     * Plan du 14/12, point 4 (contre-verification Codex) : une remise choisie suit le panier. Apres un ajout, un
+     * retrait ou un changement de quantite, le net est recalcule par le serveur (net/vno, qui enregistre la remise de
+     * chaque ligne et celle de la proforma) et le montant de la remise est mis a jour, sans fenetre d'attente pour ne
+     * pas prendre le focus de la saisie. Sans remise choisie, rien n'est demande.
+     */
+    recalculerRemise: function () {
+        var me = this, vente = me.getCurrent(), remiseCombo = me.getVnoremise();
+        var remiseId = remiseCombo ? remiseCombo.getValue() : null;
+        if (!vente || !remiseId) {
+            return;
+        }
+        Ext.Ajax.request({
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            url: '../api/v1/vente/net/vno',
+            params: Ext.JSON.encode({"remiseId": remiseId, "venteId": vente.lgPREENREGISTREMENTID}),
+            success: function (response) {
+                var result = Ext.JSON.decode(response.responseText, true);
+                if (result && result.success && result.data) {
+                    me.getMontantRemise().setValue(result.data.remise);
+                }
+            }
+        });
+    },
     resettpContainer: function () {
         var me = this;
         me.getNomAssure().setValue('');
@@ -652,6 +677,7 @@ Ext.define('testextjs.controller.DevisCtr', {
                     me.getVnoemplacementField().setValue('');
                     me.current = result.data;
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
+                    me.recalculerRemise();
                     field.setValue(1);
                     comboxProduit.clearValue();
                     comboxProduit.focus(true, 50);
@@ -769,6 +795,7 @@ Ext.define('testextjs.controller.DevisCtr', {
                 if (result.success) {
                     var data = result.data;
                     me.getTotalField().setValue(data.montant);
+                    me.recalculerRemise();
                     me.getVnoproduitCombo()
                             .focus(false, 100);
                     me.refresh();
@@ -802,9 +829,9 @@ Ext.define('testextjs.controller.DevisCtr', {
                     progress.hide();
                     var result = Ext.JSON.decode(response.responseText, true);
                     if (result.success) {
-                        /* plan du 14/12, point 4 : depuis la demande 63, la reponse porte le net recalcule (meme
-                           forme que net/vno : champ « remise ») ; « montantRemise » n'existe plus et le badge
-                           restait vide. Sans net dans la reponse (vente a credit), il est redemande. */
+                        /* plan du 14/12, point 4 : la reponse porte le net recalcule (meme forme que net/vno, champ
+                           « remise ») ; « montantRemise » n'a jamais ete renvoye (avant la demande 63, aucune
+                           donnee) et le badge restait vide. Sans net dans la reponse (Carnet), il est redemande. */
                         var data = result.data;
                         if (data && data.remise !== undefined && data.remise !== null) {
                             me.getMontantRemise().setValue(data.remise);
@@ -1071,6 +1098,7 @@ Ext.define('testextjs.controller.DevisCtr', {
                 if (result.success) {
                     me.current = result.data;
                     me.getTotalField().setValue(me.getCurrent().intPRICE);
+                    me.recalculerRemise();
                     me.refresh();
                 }
             },
@@ -1193,7 +1221,8 @@ Ext.define('testextjs.controller.DevisCtr', {
         });
 
     },
-    updateComboxFields: function (lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeRemiseId, lgREMISEID) {
+    updateComboxFields: function (lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeRemiseId, lgREMISEID,
+            montantRemise) {
         var me = this;
         var _typeVenteId = (lgTYPEVENTEID ? lgTYPEVENTEID : '1');
         var _natureVenteId = (lgNATUREVENTEID ? lgNATUREVENTEID : '1');
@@ -1220,6 +1249,10 @@ Ext.define('testextjs.controller.DevisCtr', {
                 remiseCombo.getStore().loadData(record.get('remises'));
                 if (lgREMISEID) {
                     remiseCombo.setValue(lgREMISEID);
+                    /* plan du 14/12, point 4 : l'ecran est rendu ici ; pose plus tot, le badge affichait 0 */
+                    if (montantRemise !== undefined) {
+                        me.getMontantRemise().setValue(montantRemise || 0);
+                    }
                 }
             });
         }
@@ -1279,7 +1312,11 @@ Ext.define('testextjs.controller.DevisCtr', {
         var lgTYPEVENTEID = record.lgTYPEVENTEID, lgREMISEID = record.lgREMISEID, lgUSERVENDEURID = record.lgUSERVENDEURID;
         var lgNATUREVENTEID = record.lgNATUREVENTEID, intPRICE = record.intPRICE,
                 typeRemiseId = record.typeRemiseId, client = record.client;
-        me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeRemiseId, lgREMISEID);
+        me.updateComboxFields(lgTYPEVENTEID, lgNATUREVENTEID, lgUSERVENDEURID, typeRemiseId, lgREMISEID,
+                record.intPRICEREMISE);
+        /* plan du 14/12, point 4 (contre-verification Codex) : montant de la remise enregistree reaffiche a la
+           reouverture (le badge restait a 0 ; les listes sont posees par setValue, qui ne declenche pas updateRemise) */
+        me.getMontantRemise().setValue(lgREMISEID ? (record.intPRICEREMISE || 0) : 0);
 
         me.current = {
             'intPRICE': intPRICE,
