@@ -10,6 +10,7 @@
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
+const traces = require('../support/traces-essai');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 300) + ']' : '')); }
 
@@ -85,9 +86,9 @@ function purger() {
   exec("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE 'E2EORD-%'");
   exec("DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE 'E2EORD-%'");
   exec("DELETE FROM medecin WHERE id='" + MEDECIN + "'");
-  exec("DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN"
-    + " (SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ORDONNANCIER%')");
-  exec("DELETE FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ORDONNANCIER%'");
+  // L'inventaire porte le libelle de l'application, pas la marque du test : seul celui qu'un passage interrompu a
+  // retenu par son identifiant est retire, jamais un inventaire de l'officine de meme libelle.
+  INV.retirer();
 }
 
 function nettoyer() {
@@ -101,8 +102,12 @@ function nettoyer() {
   });
 }
 
+/* Leurre : un inventaire independant au libelle de l'application, qui doit survivre au nettoyage du test. */
+const INV = traces.inventaires(q, exec, 'test-ordonnancier');
+const LEURRE = INV.leurre('ZZE2E-ORD-LEURRE', 'INVENTAIRE ORDONNANCIER 2020-01-15 10:00:00 ZZE2E', '2020-01-15 10:00:00');
+
 (async () => {
-  if (!semer()) { console.log('FATAL : jeu d\'essai incomplet'); nettoyer(); process.exit(1); }
+  if (!semer()) { console.log('FATAL : jeu d\'essai incomplet'); nettoyer(); LEURRE.retirer(); process.exit(1); }
   const b = await ENV_E2E.lancer(chromium);
   const p = await b.newPage({ viewport: { width: 1700, height: 950 } });
   const err = []; p.on('pageerror', e => err.push(String(e.message)));
@@ -295,6 +300,7 @@ function nettoyer() {
     ok('Le controle ne cree aucun inventaire',
       parseInt(q("SELECT COUNT(*) FROM t_inventaire"), 10) === avantInv);
 
+    const avantCreation = INV.releve('INVENTAIRE ORDONNANCIER%');
     const creation = await p.evaluate(async (params) => {
       const url = '../api/v1/ventestats/ventesordonnanciers/inventaire?'
         + Object.keys(params).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
@@ -302,8 +308,9 @@ function nettoyer() {
       return await r.json();
     }, jour);
     ok('L\'inventaire est cree', creation.success === true && creation.count === 3, JSON.stringify(creation));
-    ok('L\'inventaire porte un nom parlant',
-      q("SELECT COUNT(*) FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ORDONNANCIER%'") !== '0');
+    const inventaireCree = INV.retenir('INVENTAIRE ORDONNANCIER%', avantCreation);
+    ok('L\'inventaire porte un nom parlant (un seul nouvel inventaire, retenu par son identifiant)',
+      inventaireCree.length === 1, JSON.stringify(inventaireCree));
 
     // ---------------------------------------------------------- 8. l'onglet Analyse
     /* Le jeu d'essai est connu : 3 delivrances, 4 lignes de produit, 3 produits distincts,
@@ -424,15 +431,19 @@ function nettoyer() {
   } catch (e) {
     ok('Deroulement sans exception', false, e.message + '\n' + e.stack);
   } finally {
-    exec("DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN"
-      + " (SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ORDONNANCIER%')");
-    exec("DELETE FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ORDONNANCIER%'");
+    const inventairesRetires = INV.retirer();
     nettoyer();
+    ok('L\'inventaire du test est retire avec ses lignes, par son identifiant', inventairesRetires.length === 1
+      && q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID IN " + traces.liste(inventairesRetires)) === '0'
+      && q("SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN " + traces.liste(inventairesRetires)) === '0',
+      JSON.stringify(inventairesRetires));
     ok('Jeu d\'essai entierement retire',
       q("SELECT COUNT(*) FROM medecin WHERE id='" + MEDECIN + "'") === '0'
       && q("SELECT COUNT(*) FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE 'E2EORD-%'") === '0'
       && PRODUITS.every(p2 => q("SELECT IFNULL(is_scheduled,0) FROM t_famille WHERE lg_FAMILLE_ID='"
         + p2.id + "'") === SCHED_AVANT[p2.id]));
+    ok('Un inventaire independant de meme libelle (leurre ZZE2E) n\'est pas supprime', LEURRE.present());
+    LEURRE.retirer();
     await b.close();
   }
   const ko = res.filter(r => !r.c).length;

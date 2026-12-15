@@ -17,23 +17,32 @@ const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const CAMP = 'E2E-CPARAM', CLES = "'KEY_CAMPAGNE_AUTO_CANAL', 'KEY_CAMPAGNE_DELAI_REPONSE'";
 
+/* Discussions du test : retirees par leur identifiant, memorise a l'insertion ; celles d'un passage interrompu, par
+   leur numero exact ET leur texte marque. Jamais par un debut de numero, qui emporterait un vrai client. */
+const TEL = ['22990000911', '22990000912'], MARQUE_TEXTE = 'ZZE2E-CPARAM';
+const DISCUSSIONS = [];
 function nettoyer() {
-  q(`DELETE FROM whatsapp_discussion WHERE numero LIKE '2299000091%'; DELETE FROM whatsapp_message WHERE id LIKE 'E2E-CPARAM-%';`
+  q(`DELETE FROM whatsapp_discussion WHERE id IN (${DISCUSSIONS.length ? DISCUSSIONS.join(',') : 0})`
+    + ` OR (numero IN ('${TEL.join("','")}') AND texte = BINARY '${MARQUE_TEXTE}'); DELETE FROM whatsapp_message WHERE id LIKE 'E2E-CPARAM-%';`
     + ` DELETE FROM t_campagne_ligne WHERE campagne_id = '${CAMP}'; DELETE FROM t_campagne WHERE id = '${CAMP}';`
     + " DELETE FROM t_client WHERE lg_CLIENT_ID LIKE 'E2E-CPARAM-%';");
 }
+
+/* Leurre : une discussion independante d'un numero voisin (meme debut que ceux du test), qui doit survivre au
+   nettoyage du test ; retiree a la fin par son identifiant. */
+const LEURRE = q("INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('22990000919', 'E', 'TEXTE', 'ZZE2E leurre', NOW()); SELECT LAST_INSERT_ID();");
 
 (async () => {
   const avant = q(`SELECT GROUP_CONCAT(CONCAT(str_KEY, '=', str_VALUE) ORDER BY str_KEY) FROM t_parameters WHERE str_KEY IN (${CLES})`);
   nettoyer();
   q(`INSERT INTO t_campagne (id, categorie, origine, statut, canal, nb_cibles, nb_envoyes, nb_exclus, created_at, traitee_at)`
     + ` VALUES ('${CAMP}', 'INFO_CLIENTS', 'MANUEL', 'ENVOYEE', 'WHATSAPP', 2, 2, 0, NOW(), NOW() + INTERVAL 1 DAY)`);
-  [['DEUXJOURS', '22990000911', 2], ['CINQJOURS', '22990000912', 5]].forEach(([n, tel, j], i) => {
+  [['DEUXJOURS', TEL[0], 2], ['CINQJOURS', TEL[1], 5]].forEach(([n, tel, j], i) => {
     const id = 'E2E-CPARAM-' + i;
     q(`INSERT INTO t_client (lg_CLIENT_ID, str_FIRST_NAME, str_LAST_NAME, str_ADRESSE, lg_TYPE_CLIENT_ID, str_STATUT, dt_CREATED) VALUES ('${id}', 'E2EPARAM', '${n}', '${tel}', '6', 'enable', NOW())`);
     q(`INSERT INTO t_campagne_ligne (campagne_id, lg_CLIENT_ID, retenu, statut, lg_NOTIFICATION_ID) VALUES ('${CAMP}', '${id}', b'1', 'PREPARE', 'E2E-CPARAM-N${i}')`);
     q(`INSERT INTO whatsapp_message (id, notification_id, client_id, telephone, mode, simule, statut, created_at) VALUES ('E2E-CPARAM-${i}', 'E2E-CPARAM-N${i}', '${id}', '${tel}', 'WEB', 0, 'LU', NOW() - INTERVAL 10 DAY)`);
-    q(`INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('${tel}', 'E', 'TEXTE', 'E2E', NOW() - INTERVAL ${10 - j} DAY)`);
+    DISCUSSIONS.push(q(`INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('${tel}', 'E', 'TEXTE', '${MARQUE_TEXTE}', NOW() - INTERVAL ${10 - j} DAY); SELECT LAST_INSERT_ID();`));
   });
   const b = await ENV_E2E.lancer(chromium);
   const p = await (await b.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
@@ -79,7 +88,10 @@ function nettoyer() {
     nettoyer();
     avant.split(',').filter(Boolean).forEach((kv) => { const [k, val] = kv.split('='); q(`UPDATE t_parameters SET str_VALUE = '${val}' WHERE str_KEY = '${k}'`); });
     ok('Paramètres remis, jeu d\'essai retiré', q(`SELECT GROUP_CONCAT(CONCAT(str_KEY, '=', str_VALUE) ORDER BY str_KEY) FROM t_parameters WHERE str_KEY IN (${CLES})`) === avant
-      && q(`SELECT COUNT(*) FROM t_campagne WHERE id = '${CAMP}'`) === '0');
+      && q(`SELECT COUNT(*) FROM t_campagne WHERE id = '${CAMP}'`) === '0'
+      && DISCUSSIONS.length === 2 && q(`SELECT COUNT(*) FROM whatsapp_discussion WHERE id IN (${DISCUSSIONS.join(',')})`) === '0');
+    ok('Une discussion indépendante d\'un numéro voisin (leurre ZZE2E) n\'est pas supprimée', q(`SELECT COUNT(*) FROM whatsapp_discussion WHERE id = ${LEURRE}`) === '1');
+    q(`DELETE FROM whatsapp_discussion WHERE id = ${LEURRE}`);
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));

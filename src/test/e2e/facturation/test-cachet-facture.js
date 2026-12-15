@@ -48,7 +48,12 @@ const ROLE = q("SELECT ru.lg_ROLE_ID FROM t_role_user ru JOIN t_user u ON u.lg_U
 const PRIV = q("SELECT lg_PRIVELEGE_ID FROM t_privilege WHERE str_NAME = 'P_SM_MODEL_FACTURE_DYNAMIQUE'");
 const DROIT_AJOUTE = 'E2E-CACHET-DROIT';
 
+/* Leurre : le cachet d'un autre modele, pose il y a trente minutes, qui doit survivre au nettoyage du test. */
+const LEURRE = 'MODELE-ZZE2E-LEURRE';
+
 (async () => {
+  exec(`DELETE FROM t_cachet_facture WHERE cible = '${LEURRE}'; INSERT INTO t_cachet_facture (cible, image, type, nom, largeur, created_at)`
+    + ` VALUES ('${LEURRE}', x'89504E47', 'image/png', 'ZZE2E leurre', 10, NOW() - INTERVAL 30 MINUTE)`);
   droit.remettre();
   exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${DROIT_AJOUTE}';`
     + `INSERT INTO t_role_privelege (lg_ROLE_PRIVILEGE, lg_ROLE_ID, lg_PRIVILEGE_ID, dt_CREATED, dt_UPDATED) SELECT '${DROIT_AJOUTE}', '${ROLE}', '${PRIV}', NOW(), NOW()`
@@ -98,9 +103,11 @@ const DROIT_AJOUTE = 'E2E-CACHET-DROIT';
     const etat = () => p.evaluate(() => Ext.ComponentQuery.query('modelfacturedynamique #etatCachet')[0].text || '');
 
     /* fichier refuse */
+    const cachetsAvantRefus = q('SELECT COUNT(*) FROM t_cachet_facture');
     await fichier(FAUX);
     await enregistrer();
-    ok('Fichier qui n\'est pas une image : refusé, rien d\'enregistré', /PNG ou JPEG|illisible|acceptées/.test(await etat()) && q('SELECT COUNT(*) FROM t_cachet_facture') === '0', await etat());
+    ok('Fichier qui n\'est pas une image : refusé, rien d\'enregistré', /PNG ou JPEG|illisible|acceptées/.test(await etat())
+      && q('SELECT COUNT(*) FROM t_cachet_facture') === cachetsAvantRefus && q("SELECT COUNT(*) FROM t_cachet_facture WHERE cible = 'COMMUN'") === '0', await etat());
 
     /* cachet commun */
     await fichier(COMMUN);
@@ -141,11 +148,14 @@ const DROIT_AJOUTE = 'E2E-CACHET-DROIT';
     droit.remettre();
     exec(`DELETE FROM t_role_privelege WHERE lg_ROLE_PRIVILEGE = '${DROIT_AJOUTE}'`);
     exec(`UPDATE t_tiers_payant SET lg_MODEL_FACTURE_ID = '${MODELE_TP}' WHERE lg_TIERS_PAYANT_ID = '${TP}';`
-      + "DELETE FROM t_cachet_facture WHERE cible = 'COMMUN' OR cible LIKE 'MODELE-%' AND created_at >= NOW() - INTERVAL 1 HOUR;"
+      // seuls le cachet commun (sauvegarde puis remis) et celui du modele cree par le test sont retires
+      + "DELETE FROM t_cachet_facture WHERE cible = 'COMMUN'" + (modele ? ` OR cible = 'MODELE-${modele}'` : '') + ';'
       + 'INSERT INTO t_cachet_facture SELECT * FROM zz_e2e_cachet; DROP TABLE zz_e2e_cachet;'
       + (modele ? `DELETE FROM t_model_facture WHERE model_facture_dynamique_id = ${modele}; DELETE FROM model_facture_dynamique_colonne WHERE model_id = ${modele}; DELETE FROM model_facture_dynamique WHERE id = ${modele};` : ''));
     await b.close();
     fs.rmSync(dir, { recursive: true, force: true });
+    ok('Le cachet d\'un autre modèle (leurre ZZE2E) n\'est pas supprimé', q(`SELECT COUNT(*) FROM t_cachet_facture WHERE cible = '${LEURRE}'`) === '1');
+    exec(`DELETE FROM t_cachet_facture WHERE cible = '${LEURRE}'`);
     ok('Données retirées (modèle, rattachement, cachets)', q(`SELECT COUNT(*) FROM model_facture_dynamique WHERE str_NOM = '${NOM}'`) === '0'
       && q(`SELECT lg_MODEL_FACTURE_ID FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID = '${TP}'`) === MODELE_TP);
   }

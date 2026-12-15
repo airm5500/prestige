@@ -16,6 +16,7 @@ const fs = require('fs');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 360) + ']' : '')); }
 const { q, exec } = require('../support/jeu-balance');
+const traces = require('../support/traces-essai');
 const TMP = ENV_E2E.TMP + '/claude-0/analyse-article';
 const MARQUE = 'E2E-AA';
 const DEBUT = '2027-04-01', FIN = '2027-04-30';
@@ -35,8 +36,9 @@ LIGNES.push(['T1', 4, 1, 500, 250], ['T2', 4, 1, 500, 250], ['T3', 4, 1, 500, 25
 function purger() {
   exec("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'");
   exec("DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "-%'");
-  exec("DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN (SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ANALYSE ARTICLE%" + MARQUE + "%')");
-  exec("DELETE FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ANALYSE ARTICLE%" + MARQUE + "%'");
+  // aucun nom envoye par le test ne porte sa marque : l'inventaire n'est retrouve que par son identifiant, retenu a la
+  // creation (ce passage, ou un passage interrompu)
+  INV.retirer();
   STOCKS_AVANT.forEach((s, i) => {
     if (s !== null && PRODUITS[i]) {
       exec("UPDATE t_famille_stock SET int_NUMBER_AVAILABLE=" + s + " WHERE lg_FAMILLE_ID='" + PRODUITS[i] + "' AND lg_EMPLACEMENT_ID='1'");
@@ -68,9 +70,13 @@ function semer() {
   return true;
 }
 
+/* Leurre : un inventaire independant au libelle de l'application, qui doit survivre au nettoyage du test. */
+const INV = traces.inventaires(q, exec, 'test-analyse-article');
+const LEURRE = INV.leurre('ZZE2E-AA-LEURRE', 'INVENTAIRE ANALYSE ARTICLE 15/01/2020 ZZE2E', '2020-01-15 10:00:00');
+
 (async () => {
   fs.mkdirSync(TMP, { recursive: true });
-  if (!semer()) { console.log('FATAL : jeu d\'essai incomplet'); purger(); process.exit(1); }
+  if (!semer()) { console.log('FATAL : jeu d\'essai incomplet'); purger(); LEURRE.retirer(); process.exit(1); }
   const b = await ENV_E2E.lancer(chromium);
   const ctx = await b.newContext({ viewport: { width: 1800, height: 1000 } });
   const p = await ctx.newPage();
@@ -229,6 +235,7 @@ function semer() {
     }, [PRODUITS[0], PRODUITS[2]]);
     const compte = await p.evaluate(() => Ext.ComponentQuery.query('analysearticle #compteCoches')[0].text);
     const idInv = await p.evaluate(() => Ext.ComponentQuery.query('analysearticle #creerInventaire')[0].el.id);
+    const avantInventaire = INV.releve('INVENTAIRE ANALYSE ARTICLE%');
     await p.click('#' + idInv);
     await p.waitForTimeout(800);
     const question = await p.evaluate(() => Ext.MessageBox.isVisible() ? Ext.MessageBox.el.dom.innerText : '');
@@ -236,11 +243,12 @@ function semer() {
     await p.waitForFunction(() => Ext.MessageBox.isVisible() && /Inventaire/.test(Ext.MessageBox.el.dom.innerText) && !/patienter/i.test(Ext.MessageBox.el.dom.innerText), null, { timeout: 30000 });
     const reponse = await p.evaluate(() => Ext.MessageBox.el.dom.innerText);
     await p.evaluate(() => Ext.MessageBox.hide());
-    const inventaires = q("SELECT COUNT(*) FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ANALYSE ARTICLE%'");
-    const dernierInv = q("SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ANALYSE ARTICLE%' ORDER BY dt_CREATED DESC LIMIT 1");
-    const lignesInv = q("SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID='" + dernierInv + "'");
+    // l'inventaire cree par l'ecran est retenu par son identifiant : c'est lui, et lui seul, que le test retirera
+    const crees = INV.retenir('INVENTAIRE ANALYSE ARTICLE%', avantInventaire);
+    const inventaires = crees.length;
+    const lignesInv = crees.length === 1 ? q("SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID=" + traces.lit(crees[0])) : '';
     ok('ecran : « Créer un inventaire » demande confirmation pour les 2 produits coches, puis cree l inventaire avec 2 produits',
-      /2 produit\(s\) coché/.test(compte.replace(/<[^>]+>/g, '')) && /2 produit\(s\) coché/.test(question) && /créé avec 2 produit/.test(reponse) && parseInt(inventaires, 10) >= 1 && lignesInv === '2',
+      /2 produit\(s\) coché/.test(compte.replace(/<[^>]+>/g, '')) && /2 produit\(s\) coché/.test(question) && /créé avec 2 produit/.test(reponse) && inventaires === 1 && lignesInv === '2',
       JSON.stringify({ compte, question: question.slice(0, 120), reponse: reponse.slice(0, 120), inventaires, lignesInv }));
     // onglet Achetes ensemble
     const tab = await p.evaluate(() => Ext.ComponentQuery.query('analysearticle #ongletPaires')[0].tab.el.id);
@@ -283,9 +291,14 @@ function semer() {
     await p.screenshot({ path: TMP + '/erreur.png' }).catch(() => {});
   } finally {
     await b.close();
-    exec("DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN (SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ANALYSE ARTICLE%')");
-    exec("DELETE FROM t_inventaire WHERE str_NAME LIKE 'INVENTAIRE ANALYSE ARTICLE%'");
+    const inventairesRetires = INV.retirer();
     purger();
+    ok('l inventaire du test est retire avec ses lignes, par son identifiant', inventairesRetires.length === 1
+      && q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID IN " + traces.liste(inventairesRetires)) === '0'
+      && q("SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN " + traces.liste(inventairesRetires)) === '0',
+      JSON.stringify(inventairesRetires));
+    ok('un inventaire independant de meme libelle (leurre ZZE2E) n est pas supprime', LEURRE.present());
+    LEURRE.retirer();
   }
   const echecs = res.filter(r => !r.c).length;
   console.log('\nanalyse article : ' + (res.length - echecs) + '/' + res.length + ' PASS');

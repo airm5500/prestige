@@ -21,11 +21,19 @@ const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, '--default-charact
 const CAMP = 'E2E-CSUIVI', TEXTE = 'E2ETEXTESECRETREPONSE';
 const CLIENTS = [['LU', '22990000901'], ['DELIVRE', '22990000902'], ['ENVOYE', '22990000903'], ['ECHEC', '22990000904'], ['EXCLU', '22990000905']];
 
+/* Discussions du test : retirees par leur identifiant, memorise a l'insertion ; celles d'un passage interrompu, par
+   leur numero exact ET leur texte marque. Jamais par un debut de numero, qui emporterait un vrai client. */
+const DISCUSSIONS = [];
 function nettoyer() {
-  q(`DELETE FROM whatsapp_discussion WHERE numero LIKE '2299000090%'; DELETE FROM whatsapp_message WHERE id LIKE 'E2E-CSUIVI-%';`
+  q(`DELETE FROM whatsapp_discussion WHERE id IN (${DISCUSSIONS.length ? DISCUSSIONS.join(',') : 0})`
+    + ` OR (numero IN ('22990000901', '22990000902') AND texte = BINARY '${TEXTE}'); DELETE FROM whatsapp_message WHERE id LIKE 'E2E-CSUIVI-%';`
     + ` DELETE FROM t_campagne_ligne WHERE campagne_id = '${CAMP}'; DELETE FROM t_campagne WHERE id = '${CAMP}';`
     + " DELETE FROM t_client WHERE lg_CLIENT_ID LIKE 'E2E-CSUIVI-%';");
 }
+
+/* Leurre : une discussion independante d'un numero voisin (meme debut que ceux du test), qui doit survivre au
+   nettoyage du test ; retiree a la fin par son identifiant. */
+const LEURRE = q("INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('22990000909', 'E', 'TEXTE', 'ZZE2E leurre', NOW()); SELECT LAST_INSERT_ID();");
 
 (async () => {
   nettoyer();
@@ -40,8 +48,8 @@ function nettoyer() {
     }
   });
   /* le client « LU » repond ; le client « DELIVRE » avait ecrit AVANT l'envoi (ce n'est pas une reponse) */
-  q(`INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('22990000901', 'E', 'TEXTE', '${TEXTE}', NOW()),`
-    + ` ('22990000902', 'E', 'TEXTE', '${TEXTE}', NOW() - INTERVAL 3 HOUR)`);
+  DISCUSSIONS.push(q(`INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('22990000901', 'E', 'TEXTE', '${TEXTE}', NOW()); SELECT LAST_INSERT_ID();`));
+  DISCUSSIONS.push(q(`INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('22990000902', 'E', 'TEXTE', '${TEXTE}', NOW() - INTERVAL 3 HOUR); SELECT LAST_INSERT_ID();`));
 
   const b = await ENV_E2E.lancer(chromium);
   const p = await (await b.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
@@ -88,7 +96,10 @@ function nettoyer() {
   } finally {
     await b.close();
     nettoyer();
-    ok('Jeu d\'essai retiré', q(`SELECT COUNT(*) FROM t_campagne WHERE id = '${CAMP}'`) === '0' && q("SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID LIKE 'E2E-CSUIVI-%'") === '0');
+    ok('Jeu d\'essai retiré', q(`SELECT COUNT(*) FROM t_campagne WHERE id = '${CAMP}'`) === '0' && q("SELECT COUNT(*) FROM t_client WHERE lg_CLIENT_ID LIKE 'E2E-CSUIVI-%'") === '0'
+      && DISCUSSIONS.length === 2 && q(`SELECT COUNT(*) FROM whatsapp_discussion WHERE id IN (${DISCUSSIONS.join(',')})`) === '0');
+    ok('Une discussion indépendante d\'un numéro voisin (leurre ZZE2E) n\'est pas supprimée', q(`SELECT COUNT(*) FROM whatsapp_discussion WHERE id = ${LEURRE}`) === '1');
+    q(`DELETE FROM whatsapp_discussion WHERE id = ${LEURRE}`);
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
