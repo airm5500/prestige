@@ -1988,7 +1988,15 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             rattacher(user, TSuggestionReserve.CATEGORIE_RAYON, familleId, bon);
             return;
         }
-        if (excedent && seuilReserve > 0 && stockRayon > seuilReserve) {
+        if (!excedent) {
+            // Vente : rien a ranger, mais une ligne « reserve -> rayon » devenue inutile (rayon remonte au-dessus du
+            // seuil reserve, par une annulation par exemple) est retiree comme avant (contre-verification de Codex).
+            if (seuilReserve > 0 && stockRayon > seuilReserve) {
+                ecarterSensInverse(user, TSuggestionReserve.CATEGORIE_RAYON, familleId);
+            }
+            return;
+        }
+        if (seuilReserve > 0 && stockRayon > seuilReserve) {
             JSONObject versReserve = reserveService.proposition(user, familleId, TSuggestionReserve.CATEGORIE_RESERVE);
             if (versReserve != null && versReserve.optInt("int_PROPOSITION", 0) > 0) {
                 ecarterSensInverse(user, TSuggestionReserve.CATEGORIE_RAYON, familleId);
