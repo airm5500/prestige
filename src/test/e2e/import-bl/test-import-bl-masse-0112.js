@@ -7,7 +7,8 @@
  *  - DPCI d'un seul BL : la commande recoit le numero (colonne I) ; liste « N° BL » = base ; « Créer BL » propose ce
  *    numero ; le BL cree porte ce numero (rapprochement fichier / liste / fenetre / BL / base) ;
  *  - DPCI de deux BL : une commande sans numero, le message le dit ;
- *  - COPHARMED, TEDIS, CIP_QTE : meme commande qu'avant (lignes = fichier), numero vide, « Créer BL » vide.
+ *  - COPHARMED, TEDIS, CIP_QTE : meme commande qu'avant (lignes = fichier) ; numero vide et « Créer BL » vide pour TEDIS et
+ *    CIP_QTE ; COPHARMED porte depuis le plan du 15/12 le numero de la colonne B, propose par « Créer BL ».
  * Droit (lot B) : administrateur, pharmacien et profil ordinaire ne voient pas « IMPORTER DES BL » et recoivent 403 sur
  *  les deux routes appelees directement ; l'administrateur ne peut pas accorder le droit (route directe) et ne le voit
  *  pas au catalogue ; le super administrateur l'accorde a un profil par l'ecran des profils (le profil importe), puis
@@ -313,8 +314,9 @@ const donnerRole = (r) => exec(`UPDATE t_role_user SET lg_ROLE_ID = '${r}' WHERE
       + [[P1, 4, 1], [P2, 2, 0]].map(([p, n, ug], i) => ['01/12/2026', 'F' + T, i + 1, '', p.cip, '', p.nom, '', n, n, ug, pa(p, 1), 0, p.prix, p.prix].join(';')).join('\r\n') + '\r\n';
     const s3 = await importSimple(pa1, fichier('cop.csv', cop), 'COPHARMED', 'COPHARMED');
     const c3 = s3.id ? ligneCommande(s3.id) : {};
-    ok('Non-régression COPHARMED : même commande (quantités, UG, PA), numéro vide', s3.id && c3[P1.cip] && c3[P1.cip].n === 4 && c3[P1.cip].ug === 1 && c3[P1.cip].pa === pa(P1, 1) && c3[P2.cip] && c3[P2.cip].n === 2
-      && (!COLONNE || q(`SELECT IFNULL(str_REF_BL_IMPORT, '') FROM t_order WHERE lg_ORDER_ID = '${s3.id}'`) === ''), JSON.stringify(c3));
+    /* plan du 15/12, point 6 : le numero de BL COPHARMED est lu en colonne B (comme DPCI et UBIPHARM) */
+    ok('Non-régression COPHARMED : même commande (quantités, UG, PA) ; numéro de BL = colonne B (plan du 15/12)', s3.id && c3[P1.cip] && c3[P1.cip].n === 4 && c3[P1.cip].ug === 1 && c3[P1.cip].pa === pa(P1, 1) && c3[P2.cip] && c3[P2.cip].n === 2
+      && (!COLONNE || q(`SELECT IFNULL(str_REF_BL_IMPORT, '') FROM t_order WHERE lg_ORDER_ID = '${s3.id}'`) === 'F' + T), JSON.stringify(c3));
     const ted = [[P3, 5], [P4, 2]].map(([p, n], i) => [i + 1, p.cip, pa(p, 2), n, 18, p.prix, 'LOT' + T, '20281231'].join(';')).join('\r\n') + '\r\n';
     const s4 = await importSimple(pa1, fichier('ted.csv', ted), 'TEDIS', 'DPCI');
     const c4 = s4.id ? ligneCommande(s4.id) : {};
@@ -328,6 +330,7 @@ const donnerRole = (r) => exec(`UPDATE t_role_user SET lg_ROLE_ID = '${r}' WHERE
     await commandes(pa1);
     const ref1 = q(`SELECT str_REF_ORDER FROM t_order WHERE lg_ORDER_ID = '${s1.id}'`);
     const ref3 = s3.id ? q(`SELECT str_REF_ORDER FROM t_order WHERE lg_ORDER_ID = '${s3.id}'`) : '-';
+    const ref4 = s4.id ? q(`SELECT str_REF_ORDER FROM t_order WHERE lg_ORDER_ID = '${s4.id}'`) : '-';
     await chercherLigne(pa1, ref1);
     const ecran1 = await pa1.evaluate((r) => { const g = Ext.getCmp('OderGrid'); const i = g.getStore().findExact('str_REF_ORDER', r); const c = g.down('#colNumeroBl'); return { val: i >= 0 ? g.getStore().getAt(i).get('str_REF_BL_IMPORT') : null, col: c ? c.text : null, cell: i >= 0 && c ? g.getView().getCell(i, c).dom.innerText.trim() : null }; }, ref1);
     ok('Liste : colonne « N° BL » présente', ecran1.col === 'N° BL', JSON.stringify(ecran1));
@@ -340,8 +343,12 @@ const donnerRole = (r) => exec(`UPDATE t_role_user SET lg_ROLE_ID = '${r}' WHERE
     ok('BL créé avec le numéro proposé (non modifié)', rb1.success !== false && q(`SELECT IFNULL(MAX(str_REF_LIVRAISON), '') FROM t_bon_livraison WHERE lg_ORDER_ID = '${s1.id}'`) === A1, JSON.stringify(rb1));
     await commandes(pa1);
     const propose3 = s3.id ? await ouvrirCreerBl(pa1, ref3) : 'x';
-    ok('Non-régression : commande sans numéro, « Créer BL » s\'ouvre comme avant (champ vide)', propose3 === '', propose3);
+    ok('Rapprochement COPHARMED : « Créer BL » propose le numéro du fichier (colonne B, plan du 15/12)', propose3 === 'F' + T, propose3);
     if (s3.id) { await fermerCreerBl(pa1); }
+    await commandes(pa1);
+    const propose4 = s4.id ? await ouvrirCreerBl(pa1, ref4) : 'x';
+    ok('Non-régression : commande sans numéro (TEDIS), « Créer BL » s\'ouvre comme avant (champ vide)', propose4 === '', propose4);
+    if (s4.id) { await fermerCreerBl(pa1); }
     await pa1.close();
 
     /* ================= DROITS ================= */

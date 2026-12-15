@@ -19,7 +19,9 @@ import org.apache.commons.lang3.StringUtils;
  * <li>DPCI, sans en-tete : C code, B designation, D prix d'achat, E prix public, F TVA, G quantite ; une ligne a prix
  * d'achat et prix public nuls est une ligne d'unites gratuites ({@link CumulLigneImport#estLigneUgDpci}) ;</li>
  * <li>UBIPHARM (modele LABOREX), premiere ligne d'en-tete ignoree : D code, E designation, G UG, H quantite livree, I
- * prix de cession, J prix public, L TVA.</li>
+ * prix de cession, J prix public, L TVA ;</li>
+ * <li>COPHARMED (plan du 15/12, point 6), premiere ligne d'en-tete ignoree : B numero de BL, E code, F codes
+ * alternatifs, G designation, J quantite livree, K UG, L prix de cession, M TVA (« 18% »), N prix public.</li>
  * </ul>
  * Le regroupement se fait sur le numero, pas sur l'ordre des lignes ; l'ordre des BL est celui de leur premiere ligne.
  * Une ligne sans numero, une colonne manquante, une quantite ou un prix non numerique ou negatif : le fichier est
@@ -232,6 +234,9 @@ public final class DecoupageBl {
         }
         List<Erreur> ignorees = new ArrayList<>();
         int[] n = { 0 };
+        if (NumeroBlImport.COPHARMED.equals(modele)) {
+            return ligneCopharmed(rang, c, ignorees, n);
+        }
         return NumeroBlImport.DPCI.equals(modele) ? ligneDpci(rang, c, ignorees, n)
                 : ligneUbipharm(rang, c, ignorees, n);
     }
@@ -242,10 +247,11 @@ public final class DecoupageBl {
         int[] nbErreurs = { 0 };
         if (!NumeroBlImport.modeleAvecNumero(modele)) {
             erreurs.add(new Erreur(0, "Le modèle « " + modele
-                    + " » ne porte pas de numéro de BL : seuls DPCI et UBIPHARM s'importent en masse."));
+                    + " » ne porte pas de numéro de BL : seuls DPCI, UBIPHARM et COPHARMED s'importent en masse."));
             return new Resultat(Collections.emptyList(), erreurs, 1, 0);
         }
         boolean dpci = NumeroBlImport.DPCI.equals(modele);
+        boolean copharmed = NumeroBlImport.COPHARMED.equals(modele);
         Map<String, Bl> parNumero = new LinkedHashMap<>();
         int rang = 0;
         int nbLignes = 0;
@@ -253,7 +259,7 @@ public final class DecoupageBl {
             for (CSVRecord r : parser) {
                 rang++;
                 if (!dpci && rang == 1) {
-                    continue; // en-tete UBIPHARM
+                    continue; // en-tete UBIPHARM ou COPHARMED
                 }
                 List<String> c = new ArrayList<>(r.size());
                 r.forEach(c::add);
@@ -261,8 +267,8 @@ public final class DecoupageBl {
                     continue;
                 }
                 nbLignes++;
-                Ligne ligne = dpci ? ligneDpci(rang, c, erreurs, nbErreurs)
-                        : ligneUbipharm(rang, c, erreurs, nbErreurs);
+                Ligne ligne = dpci ? ligneDpci(rang, c, erreurs, nbErreurs) : copharmed
+                        ? ligneCopharmed(rang, c, erreurs, nbErreurs) : ligneUbipharm(rang, c, erreurs, nbErreurs);
                 if (ligne == null) {
                     continue;
                 }
@@ -270,7 +276,8 @@ public final class DecoupageBl {
                 if (numero == null) {
                     erreur(erreurs, nbErreurs, rang,
                             dpci ? "numéro de BL absent (colonne I) ou de plus de 20 caractères"
-                                    : "numéro de BL absent (colonnes A et B) ou de plus de 20 caractères");
+                                    : copharmed ? "numéro de BL absent (colonne B) ou de plus de 20 caractères"
+                                            : "numéro de BL absent (colonnes A et B) ou de plus de 20 caractères");
                     continue;
                 }
                 parNumero.computeIfAbsent(numero, Bl::new).lignes.add(ligne);
@@ -322,6 +329,29 @@ public final class DecoupageBl {
             return null;
         }
         return new Ligne(rang, code, c.get(4), qte, ug, pa.intValue(), pv.intValue(), c.size() > 11 ? c.get(11) : null,
+                c);
+    }
+
+    /** Plan du 15/12, point 6 : ligne Copharmed (15 colonnes ; la colonne O, prix TTC, n'est pas lue). */
+    private static Ligne ligneCopharmed(int rang, List<String> c, List<Erreur> erreurs, int[] nbErreurs) {
+        if (c.size() < 14) {
+            erreur(erreurs, nbErreurs, rang, "colonne manquante (" + c.size() + " colonnes, 14 au moins attendues)");
+            return null;
+        }
+        Integer qte = entier(c.get(9));
+        Integer ug = entier(c.get(10));
+        Double pa = decimal(c.get(11));
+        Double pv = decimal(c.get(13));
+        String code = c.get(4);
+        String refus = refus(StringUtils.trimToNull(code), qte, pa, pv, "J", "L", "N");
+        if (refus == null && (ug == null || ug < 0)) {
+            refus = "unités gratuites non numériques ou négatives (colonne K : « " + c.get(10) + " »)";
+        }
+        if (refus != null) {
+            erreur(erreurs, nbErreurs, rang, refus);
+            return null;
+        }
+        return new Ligne(rang, code, c.get(6), qte, ug, pa.intValue(), pv.intValue(), TvaImport.sansPourcent(c.get(12)),
                 c);
     }
 

@@ -202,8 +202,75 @@ public class LignesCommandeImport {
                 detail == null ? null : detail.getLgORDERDETAILID(), qty, prixAchat);
     }
 
+    /**
+     * Plan du 15/12, point 6 (BL Copharmed) : code a utiliser pour la ligne. Le code principal s'il est reconnu (lien
+     * grossiste ou correspondance validee chez le grossiste) ; sinon le premier code alternatif reconnu ; sinon le code
+     * principal (la ligne part alors dans les produits non reconnus, avec le code du fichier).
+     */
+    public String codeReconnu(TOrder order, String principal, List<String> alternatifs) {
+        return codeReconnu(
+                order == null || order.getLgGROSSISTEID() == null ? null : order.getLgGROSSISTEID().getLgGROSSISTEID(),
+                principal, alternatifs);
+    }
+
+    /** Meme choix, pour l'analyse d'un fichier (import en masse) : le grossiste seul, sans commande. */
+    public String codeReconnu(String grossisteId, String principal, List<String> alternatifs) {
+        if (principal == null || alternatifs == null || alternatifs.isEmpty() || estReconnu(grossisteId, principal)) {
+            return principal;
+        }
+        for (String a : alternatifs) {
+            if (alternatifSur(grossisteId, a)) {
+                return a;
+            }
+        }
+        return principal;
+    }
+
+    /**
+     * Contre-verification de Codex : la recherche par code se fait en debut de chaine (CIP, EAN, code article) ; un
+     * code alternatif n'est retenu que s'il designe UNE seule fiche (ou une correspondance validee chez ce grossiste),
+     * jamais le premier produit venu dont l'EAN commence pareil.
+     */
+    private boolean alternatifSur(String grossisteId, String code) {
+        try {
+            if (grossisteId != null && TraceImportGrossiste.familleValidee(em, grossisteId, code) != null) {
+                return true;
+            }
+            String motif = code + "%";
+            Number n = (Number) em.createNativeQuery(FICHES_DU_CODE).setParameter(1, motif).setParameter(2, motif)
+                    .setParameter(3, motif).setFlushMode(javax.persistence.FlushModeType.COMMIT).getSingleResult();
+            return n != null && n.intValue() == 1;
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "import de commande : code alternatif non verifie", e);
+            return false;
+        }
+    }
+
+    /** Nombre de fiches que la recherche par code ({@link #CHOIX_LIEN}) pourrait retenir. */
+    static final String FICHES_DU_CODE = "SELECT COUNT(DISTINCT x.f) FROM ("
+            + "SELECT f.lg_FAMILLE_ID f FROM t_famille f JOIN t_famille_grossiste fg"
+            + " ON fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.int_CIP LIKE ?1 AND f.bool_DECONDITIONNE = 0"
+            + " AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable'"
+            + " UNION SELECT f.lg_FAMILLE_ID FROM t_famille f JOIN t_famille_grossiste fg"
+            + " ON fg.lg_FAMILLE_ID = f.lg_FAMILLE_ID WHERE f.int_EAN13 LIKE ?2 AND f.bool_DECONDITIONNE = 0"
+            + " AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable'"
+            + " UNION SELECT f.lg_FAMILLE_ID FROM t_famille_grossiste fg JOIN t_famille f"
+            + " ON f.lg_FAMILLE_ID = fg.lg_FAMILLE_ID WHERE fg.str_CODE_ARTICLE LIKE ?3 AND f.bool_DECONDITIONNE = 0"
+            + " AND fg.str_STATUT = 'enable' AND f.str_STATUT = 'enable') x";
+
     public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
             String numeroLot, String datePeremption, String designation) {
+        return createOrderDetailViaCsv(order, codeCip, qty, intPafDetail, pu, ug, numeroLot, datePeremption,
+                designation, codeCip);
+    }
+
+    /**
+     * Plan du 15/12, point 6 (contre-verification de Codex) : {@code codeFichier} est le code de la ligne tel que le
+     * grossiste l'a ecrit (CIP de la colonne E chez Copharmed), garde dans la trace de correspondance meme quand la
+     * fiche a ete retrouvee par un code alternatif ({@code codeCip}).
+     */
+    public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
+            String numeroLot, String datePeremption, String designation, String codeFichier) {
         TOrderDetail oTOrderDetail;
         TFamille oTFamille = null;
         TFamilleGrossiste oTFamilleGrossiste = null;
@@ -275,11 +342,12 @@ public class LignesCommandeImport {
                     em.merge(oTOrderDetail);
 
                 }
-                tracerLigne(order, codeCip, designation, oTFamille, oTOrderDetail, qty > 0 ? qty : ug, intPafDetail);
+                tracerLigne(order, codeFichier, designation, oTFamille, oTOrderDetail, qty > 0 ? qty : ug,
+                        intPafDetail);
                 return 1;
 
             } else {
-                tracerLigne(order, codeCip, designation, null, null, qty, intPafDetail);
+                tracerLigne(order, codeFichier, designation, null, null, qty, intPafDetail);
                 return 0;
             }
         } catch (Exception e) {

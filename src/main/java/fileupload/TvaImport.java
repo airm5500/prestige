@@ -56,6 +56,19 @@ public final class TvaImport {
         }
     }
 
+    /**
+     * Plan du 15/12, point 6 : taux Copharmed (colonne M) ecrit avec le signe pour cent (« 0% », « 18% ») ; le signe
+     * final est retire, le reste est lu comme les autres modeles. Les autres modeles ne passent pas par ici : chez eux,
+     * « 18% » reste un taux inconnu.
+     */
+    public static String sansPourcent(String brut) {
+        if (brut == null) {
+            return null;
+        }
+        String s = brut.trim();
+        return s.endsWith("%") ? s.substring(0, s.length() - 1).trim() : s;
+    }
+
     /** Code TVA du taux lu, ou null s'il est inconnu. */
     public static String codeTvaId(String brut, Map<Integer, String> table) {
         Integer v = valeur(brut);

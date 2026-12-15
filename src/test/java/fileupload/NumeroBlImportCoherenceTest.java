@@ -25,8 +25,7 @@ import org.junit.jupiter.api.Test;
 class NumeroBlImportCoherenceTest {
 
     private static final long GRAINE = 20261201L;
-    private static final String[] AUTRES = { "COPHARMED", "TEDIS", "TEDIS_2", "CIP_QTE", "CIP_QTE_CIP_QTER_PA", null,
-            "" };
+    private static final String[] AUTRES = { "TEDIS", "TEDIS_2", "CIP_QTE", "CIP_QTE_CIP_QTER_PA", null, "" };
 
     private static List<String> l(String... c) {
         return Arrays.asList(c);
@@ -42,7 +41,8 @@ class NumeroBlImportCoherenceTest {
         assertEquals("BKE-754695", NumeroBlImport.lire("LABOREX",
                 l("BKE", "754695", "1", "3400000", "DOLIPRANE", "2", "0", "2", "1000", "1500", "REF", "18")));
         assertEquals("YOP-139749", NumeroBlImport.lire("LABOREX", l(" yop ", " 139749 ", "1")));
-        assertNull(
+        /* plan du 15/12, point 6 : COPHARMED porte desormais son numero de BL (colonne B) */
+        assertEquals("F123",
                 NumeroBlImport.lire("COPHARMED", l("01/12/2026", "F123", "1", "x", "3400000", "", "", "", "1", "1")));
         assertNull(NumeroBlImport.lire("DPCI", l("1", "X", "2486427", "1", "1", "0", "1", "0")), "colonne I absente");
         assertNull(NumeroBlImport.lire("DPCI", l("1", "X", "2486427", "1", "1", "0", "1", "0", "   ")),
@@ -57,7 +57,8 @@ class NumeroBlImportCoherenceTest {
         assertEquals(NumeroBlImport.cle("BKE-765220"), NumeroBlImport.cle("BKE/765220"));
         assertEquals(NumeroBlImport.cle("BKE-765220"), NumeroBlImport.cle("bke 765220"));
         assertNotEquals(NumeroBlImport.cle("BKE-765220"), NumeroBlImport.cle("YOP-765220"));
-        assertFalse(NumeroBlImport.modeleAvecNumero("COPHARMED"));
+        assertTrue(NumeroBlImport.modeleAvecNumero("COPHARMED")); // plan du 15/12, point 6
+        assertFalse(NumeroBlImport.modeleAvecNumero("TEDIS"));
         assertTrue(NumeroBlImport.modeleAvecNumero("DPCI") && NumeroBlImport.modeleAvecNumero("LABOREX"));
     }
 

@@ -324,17 +324,29 @@ public class FileFormaManager extends HttpServlet {
 
                 for (CSVRecord cSVRecord : parser) {
                     if (count > 0) {
-                        int ligne = createOrderDetailViaCsv(order, cSVRecord.get(4), Integer.parseInt(cSVRecord.get(9)),
-                                Double.valueOf(cSVRecord.get(11)).intValue(), Integer.parseInt(cSVRecord.get(13)),
-                                Integer.parseInt(cSVRecord.get(10)), null, null, cSVRecord.get(6));
+                        /*
+                         * Plan du 15/12, point 6 : comme UBIPHARM et DPCI, numero de BL (colonne B) et TVA (colonne M,
+                         * « 18% ») ; codes alternatifs (colonne F) essayes si le CIP n'est pas reconnu ; prix public
+                         * decimal accepte (avant : Integer.parseInt, un « 1250.00 » faisait echouer l'import).
+                         */
+                        numerosBl.ajouter(NumeroBlImport.COPHARMED, colonnes(cSVRecord));
+                        String tauxCopharmed = cSVRecord.size() > 12 ? TvaImport.sansPourcent(cSVRecord.get(12)) : null;
+                        String codeCopharmed = lignes().codeReconnu(order, cSVRecord.get(4),
+                                CodesAlternatifs.lire(cSVRecord.get(5), cSVRecord.get(4)));
+                        int ligne = createOrderDetailViaCsv(order, codeCopharmed, Integer.parseInt(cSVRecord.get(9)),
+                                Double.valueOf(cSVRecord.get(11)).intValue(),
+                                Double.valueOf(cSVRecord.get(13)).intValue(), Integer.parseInt(cSVRecord.get(10)), null,
+                                null, cSVRecord.get(6), cSVRecord.get(4));
                         i += ligne;
                         if (ligne == 0) {
                             OrderItem orderItem = new OrderItem().dateBl(cSVRecord.get(0))
                                     .ug(Integer.valueOf(cSVRecord.get(10))).facture(cSVRecord.get(1))
                                     .cip(cSVRecord.get(4)).libelle(cSVRecord.get(6))
                                     .cmdeL(Integer.valueOf(cSVRecord.get(9))).ligne(Integer.valueOf(cSVRecord.get(2)))
-                                    .prixUn(Integer.valueOf(cSVRecord.get(13))).cmde(Integer.valueOf(cSVRecord.get(8)))
-                                    .prixAchat(Double.valueOf(cSVRecord.get(11)).intValue());
+                                    .prixUn(Double.valueOf(cSVRecord.get(13)).intValue())
+                                    .cmde(Integer.valueOf(cSVRecord.get(8)))
+                                    .prixAchat(Double.valueOf(cSVRecord.get(11)).intValue())
+                                    .tva(TvaImport.taux(tauxCopharmed)).tauxBrut(tauxCopharmed);
                             items().add(orderItem);
                         }
 
@@ -346,6 +358,7 @@ public class FileFormaManager extends HttpServlet {
                     }
                     count++;
                 }
+                numeroBlCommande(order, numerosBl, json);
                 validerSiUtile(i, json);
                 json.put("count", i);
                 json.put("ligne", DecompteLignes.apresEntete(count));
@@ -652,6 +665,12 @@ public class FileFormaManager extends HttpServlet {
                 designation);
     }
 
+    public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
+            String numeroLot, String datePeremption, String designation, String codeFichier) {
+        return lignes().createOrderDetailViaCsv(order, codeCip, qty, intPafDetail, pu, ug, numeroLot, datePeremption,
+                designation, codeFichier);
+    }
+
     public TFamilleGrossiste getTFamilleGrossiste(String codeCip) {
         return lignes().getTFamilleGrossiste(codeCip);
     }
@@ -689,9 +708,10 @@ public class FileFormaManager extends HttpServlet {
                         "Code CIP Alternatif", "Description", "Laboratoire", "Quantité demandée", "Quantitee livree",
                         "Unite Gratuite", "Prix de Cession Hors Taxe", "Taux Taxe", "Prix public", "Prix TTC");
                 for (OrderItem item : list) {
+                    /* plan du 15/12, point 6 : taux du fichier (colonne M) rendu dans le fichier de verification */
                     printer.printRecord(item.getDateBl(), item.getFacture(), item.getLigne(), "", item.getCip(), "",
                             item.getLibelle(), "", +item.getCmde(), item.getCmdeL(), item.getUg(), item.getPrixAchat(),
-                            "", item.getPrixUn(), "");
+                            item.getTauxBrut() == null ? "" : item.getTauxBrut() + "%", item.getPrixUn(), "");
 
                 }
                 break;

@@ -338,7 +338,7 @@ Ext.define('testextjs.view.commandemanagement.order.OrderManager', {
                        « Import de BL en masse » (P_IMPORT_BL_MASSE, que seul le super administrateur accorde) */
                     text: 'IMPORTER DES BL',
                     itemId: 'btnImporterDesBl',
-                    tooltip: 'Importer un fichier de plusieurs BL (DPCI, UBIPHARM) : une commande par numéro de BL',
+                    tooltip: 'Importer un fichier de plusieurs BL (DPCI, UBIPHARM, COPHARMED) : une commande par numéro de BL',
                     iconCls: 'importicon',
                     cls: 'btn-primary',
                     hidden: true,
