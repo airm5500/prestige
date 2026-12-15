@@ -30,3 +30,11 @@ tableau du haut 56 225 (net des ventes à crédit, part client comprise). L'util
 
 Si tu peux, lance : `mvn -o -q -Dtest=BalanceCreditCaisseCoherenceTest,VentilationBalanceTest test` (JDK 11).
 Rends un avis : « bon pour intégration » ou « à corriger », avec pour chaque point le fichier et la ligne.
+
+## Deuxième passe (15/12) : les parts font 100
+Depuis ta première relecture : `BalanceServiceImpl.pourcentages` (crédit = complément à 100 quand les deux montants
+sont positifs, zéro si total nul), `VentilationBalance.complement` (parts des ventes et du chiffre d'affaires à une
+décimale), `BalanceSaleCash.js` `lignesTableau` (valeur absolue du chiffre d'affaires, part des organismes bornée à
+celle de la ligne). Le panier moyen de la ligne CRÉDIT reste volontairement celui de la vente entière.
+Vérifie seulement ces trois points : cas où la somme ne ferait pas 100, part négative ou supérieure à 100 par
+complément, régression pour un autre consommateur de `pourcentage`. Avis : « bon pour intégration » ou « à corriger ».
