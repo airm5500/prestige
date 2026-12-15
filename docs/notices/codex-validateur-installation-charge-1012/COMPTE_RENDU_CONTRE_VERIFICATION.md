@@ -103,6 +103,30 @@ serveur de l'officine, dira quelle part (connexion, serveur, navigateur) porte l
   vert reste non prouvé.
 - `reveil-poste` : à lancer depuis un poste de comptoir réel vers le serveur de l'officine.
 
+## 8. Test des carnets dépôt : nettoyage corrigé (demande du 15/12)
+
+`src/test/e2e/carnet-depot/test-facturation-carnet-depot.js` supprimait ses données avec `LIKE 'E2ECD%'`. Ce
+filtre ignore la casse, donc il visait aussi de vrais UUID commençant par `e2ecd` : 2 ventes et 5 lignes sur appaul,
+1 vente sur leana (relevé en lecture seule). Le test supprime maintenant ses 17 identifiants exacts
+(`nettoyage-carnet-depot.js`). Le contrôle `test-nettoyage-carnet-depot.js` est en lecture seule ; ses options
+`--ancien` et `--mutant` rejouent l'ancienne condition et une condition sans `BINARY`.
+
+| Point (Codex 3, `RETOUR_CODEX_3.md`) | Reconfirmation | Test qui échoue avant | Correction |
+|---|---|---|---|
+| Liste des 17 identifiants et ordre des clés étrangères | conformes | — | aucune |
+| `BINARY col IN (…)` : 7 parcours complets (≈ 1,5 M lignes par nettoyage) | introduit par mon 1er commit | contrôle « suppression par index » : 16/23, `acces=ALL` | `col IN (…) AND BINARY col IN (…)` : `range` sur la clé, 23/23 |
+| Contrôle normal tautologique (condition comparée à elle-même) | réel : vert même sans `BINARY` (`--mutant` 10/10) | `--mutant` : 21/23 | cas synthétiques (casse, espace final, suffixe, UUID) et identifiants retenus, comparés en hexadécimal à une liste écrite à la main |
+| Données laissées si l'échec survient avant le `try` | défaut préexistant | adresse injoignable : 5 factures, 2 tiers payants et 2 ventes restés dans leana | semis, navigateur et connexion dans le `try` ; nettoyage indépendant de la fermeture du navigateur ; échec forcé : 0 reste |
+| Bilan par préfixe : faux rouge si une autre donnée `E2ECD-…` existe | accepté : ce cas signale un oubli | — | aucune |
+| Autres tests à `LIKE` insensible à la casse : `retours/test-rh-pointage.js:30` (`marque LIKE 'E2E%'`), journaux `E2EA06`, `E2ED59…`, `E2EEAE…`, plages de numéros WhatsApp | suspectés, aucun ne vise une clé UUID | — | non modifiés (hors sujet) |
+
+Résultats :
+- `test-nettoyage-carnet-depot.js` : 23/23 sur appaul, leana et laborex_v1_db ;
+- condition sans `BINARY` : 21/23 ;
+- ancienne condition : de 16/23 à 18/23 selon la base ;
+- test complet sur domain2/leana : 34/34, bilan « aucune donnée du test ne reste » ;
+- la vente réelle en `e2ecd` de leana est conservée.
+
 ## 7. Traces laissées
 
 - capitale : compte d'essai `e2e` (et `e2e-sa`) créé par `compte-essai.sql`, migrations Flyway appliquées ; ventes des

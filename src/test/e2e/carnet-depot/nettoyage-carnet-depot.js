@@ -18,9 +18,11 @@ const TABLES = [
   { table: 't_tiers_payant', cle: 'lg_TIERS_PAYANT_ID', ids: [MARQUE + '-TP-DEPOT', MARQUE + '-TP-NORMAL'] }
 ];
 
-/* Condition exacte : chaque identifiant compare octet par octet. */
+/* Condition exacte : la premiere moitie passe par l'index de la cle (BINARY seul force un parcours
+   complet de la table) ; la seconde compare octet par octet (casse et espace final comptent). */
 function condition(t) {
-  return 'BINARY ' + t.cle + ' IN (' + t.ids.map(id => "'" + id + "'").join(',') + ')';
+  const liste = '(' + t.ids.map(id => "'" + id + "'").join(',') + ')';
+  return t.cle + ' IN ' + liste + ' AND BINARY ' + t.cle + ' IN ' + liste;
 }
 
 function requetesNettoyage() {
