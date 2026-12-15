@@ -728,7 +728,8 @@ public class InventaireServiceImpl implements InventaireService {
         if (ligneId == null) {
             return json.put("success", 0).put("errors", "Ligne d'inventaire non identifiee.");
         }
-        if (quantite == null || quantite < 0 || quantite > 1_000_000) {
+        // memes refus que le remplacement (quantite absente ou negative), sans plafond propre a « ajouter »
+        if (quantite == null || quantite < 0) {
             return json.put("success", 0).put("errors", "Quantite invalide.");
         }
         if (!cleValide(cle)) {
@@ -764,9 +765,12 @@ public class InventaireServiceImpl implements InventaireService {
                 .executeUpdate();
         if (reservee == 0) {
             @SuppressWarnings("unchecked")
+            // lecture courante (verrou partage) : l'instantane de la transaction, pris avant que l'envoi simultane de
+            // la
+            // meme cle soit valide, ne voit pas encore sa reponse et faisait repondre 409 au second terminal
             List<Object[]> l = em
-                    .createNativeQuery(
-                            "SELECT lg_INVENTAIRE_ID, empreinte, rapport FROM t_inventaire_versement WHERE cle = ?1")
+                    .createNativeQuery("SELECT lg_INVENTAIRE_ID, empreinte, rapport"
+                            + " FROM t_inventaire_versement WHERE cle = ?1 LOCK IN SHARE MODE")
                     .setParameter(1, c).getResultList();
             JSONObject precedente = l.isEmpty() ? null : new JSONObject(String.valueOf(l.get(0)[2]));
             if (precedente == null || !empreinte.equals(l.get(0)[1]) || !precedente.has("quantite")) {

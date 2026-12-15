@@ -11,7 +11,11 @@
  *  B. parametre KEY_INVENTAIRE_CUMUL_QUANTITE : « OUI », « o », « true », « 1 » = cumul ; « 0 », « non », vide = non ;
  *  C. GET v1/user/droits : droitsInventaire.cumulQuantite suit le parametre sans reconnexion ;
  *     POST v1/user/auth : capacites.cumulServeur = true.
- *  Bilan : seules les lignes de l'essai ont change ; une cle enregistree par saisie « ajouter », aucune pour un refus.
+ *  Contre-verification Codex : meme cle envoyee en meme temps par deux sessions (une seule addition, deux 200, un
+ *  dejaTraite) ; cles differentes en rafale depuis deux sessions (aucun interblocage du nettoyage des cles) ; grande
+ *  quantite acceptee comme en remplacement ; refus sans session.
+ *  Bilan : seules les lignes de l'essai ont change ; une cle enregistree par saisie « ajouter », aucune pour un refus ;
+ *  parametre remis a l'identique (valeur, description, dates).
  */
 const { chromium } = require('playwright-core');
 const ENV_E2E = require('../outils/poste');
@@ -26,7 +30,16 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
 
 (async () => {
   exec("DELETE FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'");
-  const paramAvant = q("SELECT IFNULL((SELECT CONCAT('V', IFNULL(str_VALUE, '')) FROM t_parameters WHERE str_KEY = '" + PARAM + "'), 'ABSENT')");
+  /* le parametre est garde tel quel (valeur NULL ou texte exact, description, dates) : seule sa valeur change pendant l'essai */
+  const ligneParam = () => q("SELECT IFNULL((SELECT MD5(CONCAT_WS('|', str_KEY, IFNULL(HEX(str_VALUE), '<N>'), IFNULL(str_DESCRIPTION, '<N>'), IFNULL(str_TYPE, '<N>'),"
+    + " IFNULL(str_STATUT, '<N>'), IFNULL(dt_CREATED, '<N>'), IFNULL(dt_UPDATED, '<N>'))) FROM t_parameters WHERE str_KEY = '" + PARAM + "'), 'ABSENT')");
+  const paramAvant = ligneParam();
+  const valeurAvant = paramAvant === 'ABSENT' ? null : q("SELECT IF(str_VALUE IS NULL, 'N', CONCAT('V', HEX(str_VALUE))) FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
+  if (paramAvant === 'ABSENT') {
+    exec("INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('" + PARAM + "', '0',"
+      + " 'Inventaire : cumul de quantité (produit déjà compté : Remplacer ou Ajouter)', 'CUSTOMER', 'enable', NOW(), NOW())");
+  }
+  const cles = [];
   const INV = q("SELECT i.lg_INVENTAIRE_ID FROM t_inventaire i JOIN t_inventaire_famille f ON f.lg_INVENTAIRE_ID = i.lg_INVENTAIRE_ID"
     + " WHERE i.str_STATUT = 'enable' GROUP BY i.lg_INVENTAIRE_ID ORDER BY COUNT(*) DESC LIMIT 1");
   const L = q("SELECT CONCAT_WS('|', i.lg_INVENTAIRE_FAMILLE_ID, i.int_NUMBER, IFNULL(i.dt_UPDATED, 'NULL'), IFNULL(i.str_UPDATED_ID, 'NULL'))"
@@ -47,10 +60,16 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
     const x = await fetch('../api/v1/' + r, o); return { s: x.status, j: await x.json().catch(() => null) };
   }, [methode, route, corps === undefined ? null : corps]);
   const saisir = (corps) => appel('POST', 'inventaire/ligne/quantite', corps);
-  const param = (v) => exec(v === null ? "DELETE FROM t_parameters WHERE str_KEY = '" + PARAM + "'"
-    : "INSERT INTO t_parameters (str_KEY, str_VALUE, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED) VALUES ('" + PARAM + "', '" + v + "',"
-      + " 'Inventaire : cumul de quantité (produit déjà compté : Remplacer ou Ajouter)', 'CUSTOMER', 'enable', NOW(), NOW())"
-      + " ON DUPLICATE KEY UPDATE str_VALUE = '" + v + "'");
+  const param = (v) => exec("UPDATE t_parameters SET str_VALUE = '" + v + "' WHERE str_KEY = '" + PARAM + "'");
+  const connecter = async (page) => {
+    await page.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    await page.fill('#str_login', ENV_E2E.LOGIN); await page.fill('#str_password', 'e2etest'); await page.click('#login');
+    await page.waitForURL('**/general/**', { timeout: 40000 });
+  };
+  const saisirDepuis = (page, corps) => page.evaluate(async (c) => {
+    const x = await fetch('../api/v1/inventaire/ligne/quantite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(c) });
+    return { s: x.status, j: await x.json().catch(() => null) };
+  }, corps);
   try {
     await p.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
     await p.fill('#str_login', ENV_E2E.LOGIN); await p.fill('#str_password', 'e2etest'); await p.click('#login');
@@ -68,6 +87,7 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
     /* A. ajouter sur une ligne jamais comptee, puis sur une ligne a 5 */
     exec("UPDATE t_inventaire_famille SET int_NUMBER = 17, dt_UPDATED = NULL WHERE lg_INVENTAIRE_FAMILLE_ID = '" + B[0] + "'");
     const r1 = await saisir({ lg_INVENTAIRE_FAMILLE_ID: B[0], int_NUMBER: 6, mode: 'ajouter', cle: CLE + 'b-0001' });
+    cles.push(CLE + 'b-0001', CLE + 'c-0001', CLE + 'd-0001', CLE + 'd-0002');
     ok('Ajouter sur une ligne jamais comptée : 6 (pas 17 + 6)', r1.s === 200 && r1.j.success === 1 && r1.j.quantite === 6 && r1.j.ajoute === 6 && r1.j.dejaTraite === false && nombre(B) === '6', JSON.stringify(r1.j));
     exec("UPDATE t_inventaire_famille SET int_NUMBER = 5, dt_UPDATED = NOW() - INTERVAL 1 HOUR, str_UPDATED_ID = NULL WHERE lg_INVENTAIRE_FAMILLE_ID = '" + C[0] + "'");
     const corps = { lg_INVENTAIRE_FAMILLE_ID: C[0], int_NUMBER: 3, mode: 'ajouter', cle: CLE + 'c-0001' };
@@ -99,10 +119,9 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
     const lecture = async () => { const r = await appel('GET', 'user/droits'); return r.j && r.j.droitsInventaire ? r.j.droitsInventaire.cumulQuantite : 'absent'; };
     const vus = {};
     for (const v of ['OUI', 'o', 'true', '1', ' Yes ', '0', 'non', '']) { param(v); vus[JSON.stringify(v)] = await lecture(); }
-    param(null); vus.absent = await lecture();
-    ok('GET user/droits : cumulQuantite suit le paramètre sans reconnexion (OUI, o, true, 1, Yes = oui ; 0, non, vide, absent = non)',
+    ok('GET user/droits : cumulQuantite suit le paramètre sans reconnexion (OUI, o, true, 1, Yes = oui ; 0, non, vide = non)',
       vus['"OUI"'] === true && vus['"o"'] === true && vus['"true"'] === true && vus['"1"'] === true && vus['" Yes "'] === true
-      && vus['"0"'] === false && vus['"non"'] === false && vus['""'] === false && vus.absent === false, JSON.stringify(vus));
+      && vus['"0"'] === false && vus['"non"'] === false && vus['""'] === false, JSON.stringify(vus));
     const dr = await appel('GET', 'user/droits');
     ok('GET user/droits : droitsInventaire a la forme de la connexion, la liste des droits reste', dr.j && dr.j.droitsInventaire
       && Object.keys(dr.j.droitsInventaire).sort().join() === 'creerInventaire,cumulQuantite,voirDejaCompte,voirStockTheorique' && Array.isArray(dr.j.droits), JSON.stringify(dr.j).slice(0, 300));
@@ -110,10 +129,44 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
     const au = await appel('POST', 'user/auth', { login: ENV_E2E.LOGIN, password: 'e2etest' });
     ok('POST user/auth : capacites.cumulServeur = true, droits.cumulQuantite = true pour « OUI »', au.s === 200 && au.j.capacites && au.j.capacites.cumulServeur === true && au.j.droits.cumulQuantite === true, JSON.stringify((au.j || {}).capacites) + ' ' + JSON.stringify((au.j || {}).droits));
 
+    /* contre-verification Codex : deux sessions independantes, meme cle envoyee en meme temps (8 tours) */
+    const p2 = await b.newPage({ viewport: { width: 1200, height: 800 } });
+    await connecter(p2);
+    const tours = [];
+    for (let t = 0; t < 8; t++) {
+      exec("UPDATE t_inventaire_famille SET int_NUMBER = 5, dt_UPDATED = NOW() WHERE lg_INVENTAIRE_FAMILLE_ID = '" + A[0] + "'");
+      const corpsT = { lg_INVENTAIRE_FAMILLE_ID: A[0], int_NUMBER: 3, mode: 'ajouter', cle: CLE + 'meme-' + String(t).padStart(4, '0') };
+      const [u, v] = await Promise.all([saisirDepuis(p, corpsT), saisirDepuis(p2, corpsT)]);
+      cles.push(corpsT.cle);
+      tours.push({ t, s: [u.s, v.s], deja: [u.j && u.j.dejaTraite, v.j && v.j.dejaTraite].sort().join(), q: [u.j && u.j.quantite, v.j && v.j.quantite].join(), n: nombre(A) });
+    }
+    ok('Même clé envoyée en même temps par deux sessions : deux réponses 200, une seule addition (8), une réponse dejaTraite',
+      tours.every((x) => x.s.join() === '200,200' && x.deja === 'false,true' && x.q === '8,8' && x.n === '8'), JSON.stringify(tours.filter((x) => !(x.s.join() === '200,200' && x.deja === 'false,true' && x.q === '8,8' && x.n === '8'))));
+    /* contre-verification Codex : clés différentes en rafale depuis deux sessions (nettoyage des clés en concurrence) */
+    const rafale = [];
+    for (let t = 0; t < 8; t++) {
+      const c1 = CLE + 'raf-b-' + String(t).padStart(4, '0'), c2 = CLE + 'raf-c-' + String(t).padStart(4, '0');
+      const [u, v] = await Promise.all([saisirDepuis(p, { lg_INVENTAIRE_FAMILLE_ID: B[0], int_NUMBER: 1, mode: 'ajouter', cle: c1 }),
+        saisirDepuis(p2, { lg_INVENTAIRE_FAMILLE_ID: C[0], int_NUMBER: 1, mode: 'ajouter', cle: c2 })]);
+      cles.push(c1, c2);
+      rafale.push([u.s, v.s, u.j && u.j.success, v.j && v.j.success].join());
+    }
+    ok('Clés différentes en rafale depuis deux sessions : toutes acceptées, sans interblocage (B et C + 8)',
+      rafale.every((x) => x === '200,200,1,1') && nombre(B) === '14' && nombre(C) === '16', JSON.stringify(rafale) + ' B=' + nombre(B) + ' C=' + nombre(C));
+    /* contre-verification Codex : memes refus qu'avant, pas de plafond propre a « ajouter » */
+    exec("UPDATE t_inventaire_famille SET int_NUMBER = 5, dt_UPDATED = NOW() WHERE lg_INVENTAIRE_FAMILLE_ID = '" + D[0] + "'");
+    const grand = await saisir({ lg_INVENTAIRE_FAMILLE_ID: D[0], int_NUMBER: 1000001, mode: 'ajouter', cle: CLE + 'grand-0001' });
+    cles.push(CLE + 'grand-0001');
+    ok('Grande quantité (1 000 001) : acceptée comme en mode remplacer', grand.s === 200 && grand.j.success === 1 && nombre(D) === '1000006', JSON.stringify(grand.j));
+    const p3 = await b.newPage({ viewport: { width: 1200, height: 800 } });
+    await p3.goto((process.env.BASE || 'http://localhost:8080/prestige') + '/security/index.jsp?content=panelInfos.jsp&lng=fr', { waitUntil: 'domcontentloaded' });
+    const sansSession = await saisirDepuis(p3, { lg_INVENTAIRE_FAMILLE_ID: D[0], int_NUMBER: 2, mode: 'ajouter', cle: CLE + 'sans-0001' });
+    ok('Sans session : refus, rien d\'écrit', !(sansSession.j && sansSession.j.success === 1) && nombre(D) === '1000006', JSON.stringify(sansSession));
+
     /* bilan */
     ok('Bilan : les autres lignes de l\'inventaire n\'ont pas bougé', instantane() === autresAvant);
-    ok('Bilan : une clé par saisie « ajouter » acceptée (4), aucune pour les refus', q("SELECT GROUP_CONCAT(cle ORDER BY cle) FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'")
-      === [CLE + 'b-0001', CLE + 'c-0001', CLE + 'd-0001', CLE + 'd-0002'].sort().join(','), q("SELECT GROUP_CONCAT(cle ORDER BY cle) FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'"));
+    const enBase = q("SELECT GROUP_CONCAT(cle ORDER BY cle SEPARATOR ',') FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'");
+    ok('Bilan : une clé par saisie « ajouter » acceptée (' + cles.length + '), aucune pour les refus', enBase === [...cles].sort().join(','), enBase.split(',').length + ' en base');
   } catch (e) {
     ok('Parcours sans exception', false, e.message);
   } finally {
@@ -121,8 +174,9 @@ const PARAM = 'KEY_INVENTAIRE_CUMUL_QUANTITE';
     L.forEach(([id, n, dt, u]) => exec("UPDATE t_inventaire_famille SET int_NUMBER = " + n + ", dt_UPDATED = " + (dt === 'NULL' ? 'NULL' : "'" + dt + "'")
       + ", str_UPDATED_ID = " + (u === 'NULL' ? 'NULL' : "'" + u + "'") + " WHERE lg_INVENTAIRE_FAMILLE_ID = '" + id + "'"));
     exec("DELETE FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'");
-    if (paramAvant === 'ABSENT') param(null); else param(paramAvant.slice(1).replace(/'/g, "''"));
-    const paramApres = q("SELECT IFNULL((SELECT CONCAT('V', IFNULL(str_VALUE, '')) FROM t_parameters WHERE str_KEY = '" + PARAM + "'), 'ABSENT')");
+    if (paramAvant === 'ABSENT') exec("DELETE FROM t_parameters WHERE str_KEY = '" + PARAM + "'");
+    else exec("UPDATE t_parameters SET str_VALUE = " + (valeurAvant === 'N' ? 'NULL' : "UNHEX('" + valeurAvant.slice(1) + "')") + " WHERE str_KEY = '" + PARAM + "'");
+    const paramApres = ligneParam();
     ok('Lignes remises à l\'identique, clés retirées, paramètre remis', L.every(([id, n, dt, u]) => q("SELECT CONCAT_WS('|', int_NUMBER, IFNULL(dt_UPDATED, 'NULL'), IFNULL(str_UPDATED_ID, 'NULL')) FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = '" + id + "'") === [n, dt, u].join('|'))
       && q("SELECT COUNT(*) FROM t_inventaire_versement WHERE cle LIKE '" + CLE + "%'") === '0' && paramApres === paramAvant, paramAvant + ' / ' + paramApres);
     const ko = res.filter((r) => !r.c).length;
