@@ -108,10 +108,14 @@ function nettoyer() {
   };
   const fenetre = () => p.evaluate(() => Ext.Msg.isVisible() || Ext.ComponentQuery.query('window').some((w) => w.isVisible() && !w.isXType('menu')));
   const item = (texte) => p.locator('.prestige-motif-vente .x-menu-item').filter({ hasText: texte }).first();
+  /* plan du 15/12, point 4 : le ticket de l'annulation s'imprime directement, sans question ; il est intercepte (rien
+     ne sort sur l'imprimante du poste). Ancien code : la question d'impression recoit « Non ». */
+  await p.context().route(/\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+\?reedition=true$/,
+    (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' }));
   const fermerTicket = async () => {
-    /* l'annulation reussie propose toujours l'impression du ticket (fenetre existante, non modifiee) : « Non » */
-    await p.waitForFunction(() => Ext.Msg.isVisible(), null, { timeout: 30000 }).catch(() => {});
-    await p.evaluate(() => { if (Ext.Msg.isVisible()) { const n = Ext.Msg.down('button[itemId=no]'); (n && n.isVisible() ? n : Ext.Msg.down('button[itemId=ok]')).btnEl.dom.click(); } });
+    await p.waitForTimeout(1500);
+    await p.evaluate(() => { if (Ext.Msg.isVisible()) { const n = Ext.Msg.down('button[itemId=no]'); if (n && n.isVisible()) { n.btnEl.dom.click(); } } });
+    await p.waitForFunction(() => !Ext.Msg.isVisible(), null, { timeout: 30000 }).catch(() => {});
   };
   try {
     await vues.connexion(p, ENV_E2E.LOGIN, 'e2etest');

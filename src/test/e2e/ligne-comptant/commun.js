@@ -307,6 +307,11 @@ async function annulerVente(p, ref) {
   await rangee.waitFor({ timeout: 30000 });
   /* plan du 08/11, point 18 : le motif est choisi dans un menu sur l'icone, la confirmation se fait dans le motif
      (premier clic : « Confirmer l'annulation (...) ? », second clic : annulation). Ancien code : fenetre « Annuler ». */
+  /* plan du 15/12, point 4 : le ticket de l'annulation s'imprime directement ; il est intercepte (rien ne sort sur
+     l'imprimante du poste) */
+  const garde = (x) => x.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true}' });
+  const TICKET = /\/api\/v1\/vente\/ticket\/(vno|vo|depot)\/[^/?]+\?reedition=true$/;
+  await p.route(TICKET, garde);
   const rep = p.waitForResponse((x) => /\/vente\/annulation\/|\/vente-motifs\/annulation\//.test(x.url()), { timeout: 120000 });
   rep.catch(() => {});
   await rangee.locator('img[data-qtip="Annuler.Vente"]').first().click();
@@ -323,6 +328,7 @@ async function annulerVente(p, ref) {
   await p.waitForTimeout(2000);
   if (/impression du ticket/i.test(await vues.texteMessage(p))) { await vues.repondre(p, 'no'); }
   await p.waitForTimeout(800);
+  await p.unroute(TICKET, garde);
   return r.status();
 }
 

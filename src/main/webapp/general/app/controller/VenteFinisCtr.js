@@ -548,14 +548,9 @@ Ext.define('testextjs.controller.VenteFinisCtr', {
                                 progress.hide();
                                 const object = Ext.JSON.decode(response.responseText, false);
                                 if (object.success) {
-
-                                    Ext.MessageBox.confirm('Message',
-                                            'Confirmer l\'impression du ticket',
-                                            function (btn) {
-                                                if (btn === 'yes') {
-                                                    me.onPrintTicket(object.ref, rec.get('lgTYPEVENTEID'));
-                                                }
-                                            });
+                                    /* plan du 15/12, point 4 : l'annulation vient d'etre confirmee dans le motif ; le
+                                       ticket s'imprime directement, sans seconde question */
+                                    me.onPrintTicket(object.ref, rec.get('lgTYPEVENTEID'));
                                     me.doSearch();
                                 } else {
                                     progress.hide();
