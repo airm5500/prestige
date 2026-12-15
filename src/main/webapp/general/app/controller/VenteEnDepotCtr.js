@@ -7244,7 +7244,8 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
             /* Meme raison que sur la cloture au comptant : la suite d'une cloture reussie est nommee une fois,
              * pour que le cas « reponse perdue mais vente retrouvee encaissee » aboutisse au meme ecran. */
             const apresSucces = function () {
-                if (!me.getTicketCaisse()) {
+                /* plan du 14/12, point 5 : ticket automatique (parametre a 0) sauf pour le carnet, ou la question reste */
+                if (!me.questionTicket(typeVenteCombo)) {
                     me.onPrintTicket(param, typeVenteCombo);
                     me.resetAll(montantRemis);
                     me.getVnoproduitCombo().focus(false, 100, function () {
@@ -8444,6 +8445,16 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
             }
 
         });
+    },
+
+    /**
+     * Plan du 14/12, point 5 : faut-il poser la question « Voulez-vous imprimer le ticket ? » a la cloture ?
+     * KEY_IMPRIMER_TICKET_CAISSE a 1 : toujours (comme avant). A 0 (ticket automatique) : seulement pour une vente a
+     * credit, le carnet (type 3) ; comptant et assurance impriment sans question. Les depots extension et agree
+     * (DepotCtr) posent toujours la question.
+     */
+    questionTicket: function (typeVenteId) {
+        return !!this.getTicketCaisse() || String(typeVenteId) === '3';
     },
 
     checkParamImpressionTicketCaisse: function () {
