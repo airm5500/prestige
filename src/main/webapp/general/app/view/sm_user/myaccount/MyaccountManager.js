@@ -195,6 +195,10 @@ Ext.define('testextjs.view.sm_user.myaccount.MyaccountManager', {
         const pass1 = champMdp.getValue() || '', pass2 = champConf.getValue() || '';
         const bouton = me.down('button[name=btn_savemyaccount]');
         if (pass1 !== '' || pass2 !== '') {
+            /* contre-verification de Codex : des espaces seuls passaient, puis la connexion les refusait toujours */
+            if (pass1.trim() === '') {
+                return me.resultatCompte(false, 'Le mot de passe ne peut pas être fait seulement d\'espaces : rien n\'est enregistré.');
+            }
             if (pass1.length < 8) {
                 return me.resultatCompte(false, 'Le mot de passe doit compter au moins 8 caractères : rien n\'est enregistré.');
             }
@@ -222,6 +226,11 @@ Ext.define('testextjs.view.sm_user.myaccount.MyaccountManager', {
                 const d = Ext.JSON.decode(response.responseText || '{}', true) || {};
                 if (d.success === false) {
                     return me.resultatCompte(false, d.msg || 'Enregistrement refusé.');
+                }
+                /* contre-verification de Codex : seule la confirmation du serveur vaut reussite (une page de connexion
+                   apres expiration, ou une reponse vide, arrive aussi en 200) */
+                if (d.success !== true) {
+                    return me.resultatCompte(false, 'Enregistrement non confirmé par le serveur : reconnectez-vous puis réessayez.');
                 }
                 champMdp.setRawValue('');
                 champConf.setRawValue('');

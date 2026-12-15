@@ -31,7 +31,7 @@
     }
     if ((request.getParameter("str_PASSWORD") != null)) {
         str_PASSWORD = request.getParameter("str_PASSWORD").toString();
-        new logger().OCategory.info("str_PASSWORD: " + str_PASSWORD);
+        /* plan du 15/12, point 2 : le mot de passe n'est jamais journalise */
     }
     if ((request.getParameter("str_LOGIN") != null)) {
         str_LOGIN = request.getParameter("str_LOGIN").toString();

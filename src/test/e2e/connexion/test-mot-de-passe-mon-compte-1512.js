@@ -118,6 +118,28 @@ function retirer() {
       && q(`SELECT str_LAST_NAME FROM t_user WHERE lg_USER_ID = '${ID2}'`) === 'Autre', 'HTTP ' + st1 + ' / ' + empreinte2());
     await poster({ lgUSERID: ID, strFIRSTNAME: 'ZZE2E', strLASTNAME: 'Motdepasse', strPASSWORD: COURT });
     ok('3 bis. Serveur : un mot de passe de moins de 8 caractères est refusé, rien ne change', empreinte() === 'ANCIEN', empreinte());
+    ok('3 bis. Serveur : le refus du compte d\'un autre est un 403', st1 === 403, 'HTTP ' + st1);
+
+    /* 3 ter. contre-verification de Codex : huit espaces passaient la longueur, etaient enregistres, puis toujours
+       refuses a la connexion (mot de passe vide pour l'ecran de connexion) */
+    const ESPACES = '        ';
+    await saisir(p, ESPACES, ESPACES);
+    m = await messages(p);
+    ok('3 ter. Huit espaces : refus lisible (« espaces »), rien ne change en base', /espace/i.test(m) && empreinte() === 'ANCIEN', m + ' / ' + empreinte());
+    await fermerBoites(p);
+    await poster({ lgUSERID: ID, strFIRSTNAME: 'ZZE2E', strLASTNAME: 'Motdepasse', strPASSWORD: ESPACES });
+    ok('3 ter. Serveur : un mot de passe fait d\'espaces est refusé, rien ne change', empreinte() === 'ANCIEN', empreinte());
+
+    /* 3 quater. contre-verification de Codex : une reponse 200 qui n'est pas la confirmation du serveur (page de
+       connexion apres expiration, reponse vide) ne doit pas afficher « modifié » */
+    for (const corps of ['<html><body>Connexion</body></html>', '']) {
+      await p.route('**/api/v1/user/account', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 200, contentType: 'text/html', body: corps }) : r.continue()));
+      await saisir(p, NOUVEAU, NOUVEAU);
+      m = await messages(p);
+      await p.unroute('**/api/v1/user/account');
+      ok('3 quater. Réponse 200 ' + (corps ? 'HTML' : 'vide') + ' : pas de « modifié », un refus lisible', !/modifi|enregistrées/i.test(m) && /impossible|refus|non confirm/i.test(m) && empreinte() === 'ANCIEN', m);
+      await fermerBoites(p);
+    }
 
     /* 4. changement */
     await saisir(p, NOUVEAU, NOUVEAU);
@@ -153,6 +175,12 @@ function retirer() {
     } else {
       ok('6. Journal du serveur lisible (SERVER_LOG)', false, JOURNAL);
     }
+    /* contre-verification de Codex : deux anciennes pages (Mon compte d'avant, connexion mobile) ecrivaient le mot de
+       passe recu dans le journal ; aucune page ne doit plus le faire */
+    const trace = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? trace(d + '/' + e.name)
+      : (/\.jsp$/.test(e.name) && /(info|debug|println)\s*\(.*\bstr_PASSWORD\b/i.test(fs.readFileSync(d + '/' + e.name, 'latin1')) ? [d + '/' + e.name] : [])));
+    const fautifs = trace('src/main/webapp/webservices');
+    ok('6. Aucune page JSP n\'écrit le mot de passe reçu dans le journal', fautifs.length === 0, fautifs.join(', '));
     ok('6. Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);

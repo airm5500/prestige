@@ -426,6 +426,17 @@ public class AccountResource {
                     .build();
         }
         String mdp = accountInfo.getStrPASSWORD();
+        /*
+         * contre-verification de Codex : un mot de passe fait d'espaces serait enregistre puis toujours refuse a la
+         * connexion (vide pour l'ecran de connexion)
+         */
+        if (mdp != null && !mdp.isEmpty() && mdp.trim().isEmpty()) {
+            return Response.ok()
+                    .entity(json.put("success", false).put("msg",
+                            "Le mot de passe ne peut pas être fait seulement d'espaces : rien n'est enregistré.")
+                            .toString())
+                    .build();
+        }
         if (mdp != null && !mdp.isEmpty() && mdp.length() < rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN) {
             return Response.ok()
                     .entity(json.put("success", false)
