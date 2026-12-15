@@ -14,8 +14,10 @@ const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, ENV_E2E.BASE, '
 
 const NOM_TEST = 'test-traces-essai';
 const LIBELLE = 'INVENTAIRE ZZE2E TRACES';
-let dehors = null, interrompu = null, cree = null;
+let dehors = null, interrompu = null, cree = null, horsTest = null;
 try {
+  // un inventaire au prefixe des inventaires de ce controle, qui n'est pas l'un d'eux : il doit survivre au « finally »
+  horsTest = traces.inventaires(q, exec, NOM_TEST).leurre('ZZE2E-TRACES-HORS-TEST', 'ZZE2E HORS TEST', '2020-01-15 10:00:00');
   // passage interrompu : l'inventaire « du test » apparait apres le releve, il est retenu au journal, puis plus rien
   const passage1 = traces.inventaires(q, exec, NOM_TEST);
   passage1.retirer();
@@ -91,13 +93,53 @@ try {
   try { p3.retirer(); } catch (e) { signale = /illisible/.test(e.message); }
   ok('Journal tronque : erreur signalee, fichier conserve', signale && fs.existsSync(fichierJournal));
   fs.rmSync(fichierJournal, { force: true });
+
+  /* 2e passe de Codex (15/12) */
+  // journal a l'ancien format (liste d'identifiants sans nom d'origine) : signale et garde, rien n'est supprime
+  const vieux = p3.leurre('ZZE2E-TRACES-VIEUX', LIBELLE + ' VIEUX', null);
+  for (const contenu of ['{"t_inventaire":["ZZE2E-TRACES-VIEUX"]}', '{"t_inventaire":[{"id":"ZZE2E-TRACES-VIEUX","hex":"41!42"}]}']) {
+    fs.writeFileSync(fichierJournal, contenu);
+    let refuse = false;
+    try { p3.retirer(); } catch (e) { refuse = /illisible|invalide/.test(e.message); }
+    ok('Journal valide en JSON mais d entrees invalides : refuse, garde, rien supprime  ' + contenu,
+      refuse && fs.readFileSync(fichierJournal, 'utf8') === contenu && vieux.present());
+    fs.rmSync(fichierJournal, { force: true });
+  }
+  vieux.retirer();
+
+  // nom change apres la journalisation : rien n'est supprime, l'entree reste au journal et n'est pas annoncee retiree
+  const avantRen = p3.releve();
+  const renomme = p3.leurre('ZZE2E-TRACES-RENOMME', LIBELLE + ' RENOMME', null);
+  p3.retenir(LIBELLE + '%', avantRen, 1);
+  exec("UPDATE t_inventaire SET str_NAME = 'ZZE2E RENOMME AILLEURS' WHERE lg_INVENTAIRE_ID = 'ZZE2E-TRACES-RENOMME'");
+  const annonces = p3.retirer();
+  ok('Nom change : inventaire garde, pas annonce retire, entree gardee au journal', renomme.present() && annonces.length === 0
+    && JSON.stringify(p3.retenus()) === '["ZZE2E-TRACES-RENOMME"]', JSON.stringify(annonces));
+  traces.journal(NOM_TEST).oublier('t_inventaire');
+  renomme.retirer();
+
+  // identifiant avec espace et nom vide : l'identite est restituee exactement
+  const avantEsp = p3.releve();
+  exec("INSERT INTO t_inventaire (lg_INVENTAIRE_ID, str_NAME, str_DESCRIPTION, str_TYPE, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID, lg_EMPLACEMENT_ID)"
+    + " SELECT 'ZZE2E-TRACES-ESP 4142', '', 'ZZE2E esp', 'unique', 'enable', NOW(), NOW(), lg_USER_ID, '1'"
+    + " FROM t_user WHERE str_LOGIN = " + traces.lit(ENV_E2E.LOGIN) + ' LIMIT 1');
+  const esp = p3.retenir('ZZE2E esp%', avantEsp, 1, 'str_DESCRIPTION');
+  const espRetire = p3.retirer();
+  ok('Identifiant avec espace et nom vide : retenu et retire exactement', JSON.stringify(esp) === '["ZZE2E-TRACES-ESP 4142"]'
+    && JSON.stringify(espRetire) === '["ZZE2E-TRACES-ESP 4142"]'
+    && q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID = 'ZZE2E-TRACES-ESP 4142'") === '0', JSON.stringify(esp));
 } catch (e) {
   ok('Deroulement sans exception', false, e.stack);
 } finally {
   if (dehors) { dehors.retirer(); }
   if (interrompu) { interrompu.retirer(); }
-  exec("DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID LIKE BINARY 'ZZE2E-TRACES-%'; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID LIKE BINARY 'ZZE2E-TRACES-%'");
+  // les inventaires de ce controle, par leur identifiant exact (jamais par leur prefixe)
+  const NOTRES = traces.liste(['DEHORS', 'TEST', 'DESC', 'DEUXA', 'DEUXB', 'ANCIEN', 'DESCSEULE', 'REPRIS', 'VIEUX', 'RENOMME', 'ESP 4142']
+    .map((x) => 'ZZE2E-TRACES-' + x));
+  exec('DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN ' + NOTRES + '; DELETE FROM t_inventaire WHERE lg_INVENTAIRE_ID IN ' + NOTRES);
   traces.journal(NOM_TEST).oublier('t_inventaire');
+  ok('L inventaire au meme prefixe qui n est pas du controle survit au nettoyage final', horsTest && horsTest.present());
+  if (horsTest) { horsTest.retirer(); }
   ok('Aucune trace laissee', q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID LIKE BINARY 'ZZE2E-TRACES-%'") === '0');
 }
 const ko = res.filter((x) => !x.c).length;
