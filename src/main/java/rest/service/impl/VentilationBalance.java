@@ -78,7 +78,16 @@ public final class VentilationBalance {
         }
         if (chiffreAffaires > 0 && montantComptant >= 0 && montantCredit >= 0 && partClientCredit >= 0
                 && montantComptant + montantCredit + partClientCredit == chiffreAffaires) {
-            blocComptant.put("partMontant", complement(blocCredit.getDouble("partMontant") + partClient));
+            // le reliquat d'arrondi va a la plus grosse part : une petite part ne devient jamais negative
+            double pComptant = blocComptant.getDouble("partMontant");
+            double pCredit = blocCredit.getDouble("partMontant");
+            if (montantComptant >= montantCredit && montantComptant >= partClientCredit) {
+                blocComptant.put("partMontant", complement(pCredit + partClient));
+            } else if (montantCredit >= partClientCredit) {
+                blocCredit.put("partMontant", complement(pComptant + partClient));
+            } else {
+                partClient = complement(pComptant + pCredit);
+            }
         }
         json.put("comptant", blocComptant);
         json.put("credit", blocCredit);

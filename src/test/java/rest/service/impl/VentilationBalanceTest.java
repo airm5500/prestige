@@ -49,7 +49,18 @@ public class VentilationBalanceTest {
                 + v.getJSONObject("partClientCredit").getDouble("partMontant")));
         assertEquals(1000, ventes, "parts des ventes : 33,4 + 66,7 = 100,1 avant la correction");
         assertEquals(1000, montants, "parts du chiffre d'affaires : 33,4 + 33,4 + 33,3 = 100,1 avant la correction");
-        assertEquals(33.4, v.getJSONObject("credit").getDouble("partMontant"), 0.001, "la part du credit ne bouge pas");
+        // relecture du 15/12 : sans vente au comptant, le reliquat ne doit pas donner une part negative
+        resume.setMontantNet(10000);
+        BalanceDTO tout = ligne(Constant.VENTE_ASSURANCE, 4, 10000);
+        tout.setMontantTp(5005);
+        JSONObject w = VentilationBalance.construire(List.of(ligne(Constant.VENTE_COMPTANT, 0, 0), tout), resume, null,
+                null);
+        double c = w.getJSONObject("comptant").getDouble("partMontant");
+        double o = w.getJSONObject("credit").getDouble("partMontant");
+        double k = w.getJSONObject("partClientCredit").getDouble("partMontant");
+        assertEquals(0.0, c, 0.001, "aucune vente au comptant : 0 %, jamais -0,1 %");
+        assertEquals(1000, Math.round(10 * (c + o + k)), "50,1 + 50,0 = 100,1 avant la correction");
+        assertTrue(o >= 0 && k >= 0, o + " / " + k);
     }
 
     private static BalanceDTO ligne(String type, long ventes, long net) {
