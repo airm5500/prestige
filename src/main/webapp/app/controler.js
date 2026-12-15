@@ -92,7 +92,7 @@ function authenticate(str_LOGIN, Str_PASSWORD) {
                     if (data.success) {
                         connexionAcceptee(data);
                     } else if (data.changerMotDePasse) {
-                        demanderNouveauMotDePasse(data.message);
+                        demanderNouveauMotDePasse(data.message, data.longueurMin);
                         $("#loader").hide();
                     }else{
                         messageConnexion(data.message || "Identifiant ou mot de passe incorrect.");
@@ -135,7 +135,14 @@ function authenticate(str_LOGIN, Str_PASSWORD) {
  * Demande du 10/12 (compte dici) : mot de passe provisoire. Le serveur n'ouvre pas la session ; la page montre deux
  * champs (nouveau mot de passe, confirmation) a la place du bouton « Se connecter ». Aucune fenetre.
  */
-function demanderNouveauMotDePasse(message) {
+/* retour du 15/12 : longueur minimale des mots de passe, parametre de l'officine envoye par le serveur (8 par defaut) */
+var longueurMinMotDePasse = 8;
+
+function demanderNouveauMotDePasse(message, longueurMin) {
+    if (longueurMin > 0) {
+        longueurMinMotDePasse = longueurMin;
+        $('#pl-nouveau-mdp').attr('placeholder', 'Au moins ' + longueurMin + ' caractères');
+    }
     var bloc = document.getElementById('pl-changement');
     if (!bloc) {
         messageConnexion(message);
@@ -162,8 +169,8 @@ function demanderNouveauMotDePasse(message) {
 
 function changerMotDePasseProvisoire() {
     var nouveau = $('#pl-nouveau-mdp').val(), confirmation = $('#pl-confirmer-mdp').val();
-    if (!nouveau || nouveau.length < 8) {
-        messageConnexion('Le nouveau mot de passe doit compter au moins 8 caractères.');
+    if (!nouveau || nouveau.length < longueurMinMotDePasse) {
+        messageConnexion('Le nouveau mot de passe doit compter au moins ' + longueurMinMotDePasse + ' caractères.');
         return;
     }
     if (nouveau !== confirmation) {

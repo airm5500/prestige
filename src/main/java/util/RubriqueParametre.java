@@ -59,7 +59,7 @@ public final class RubriqueParametre {
                     "KEY_CONNEXION_BADGE"),
             new Rubrique("TVA", "TVA et comptabilité", "#6c5ce7", "KEY_TVA", "TVA_", "KEY_TAUX_CODE_TABLEAU"),
             new Rubrique("SURVEILLANCE", "Journaux, surveillance et support", "#e74c3c", "SUPPORT_", "KEY_JOURNAL",
-                    "KEY_TICKET_LENT", "ACCES_DEPANNAGE", "KEY_DUREE_SESSION", "KEY_INDICE_SECURITY"),
+                    "KEY_TICKET_LENT", "ACCES_DEPANNAGE", "KEY_DUREE_SESSION", "KEY_INDICE_SECURITY", "KEY_MDP_"),
             new Rubrique("AFFICHAGE", "Affichage et fiche article", "#0097a7", "COULEUR_", "FICHE_ARTICLE",
                     "MODE_RECHERCHE"));
 

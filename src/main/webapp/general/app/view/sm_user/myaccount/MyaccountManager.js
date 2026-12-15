@@ -189,6 +189,19 @@ Ext.define('testextjs.view.sm_user.myaccount.MyaccountManager', {
 
     onbtnsave: function () {
         const me = this;
+        /* retour du 15/12 : longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN), relue avant la verification */
+        const champMdp0 = me.down('[name=str_PASSWORD]');
+        if (window.PrestigeMotDePasse && !me.regleLue && champMdp0 && (champMdp0.getValue() || '') !== '') {
+            return PrestigeMotDePasse.charger(function () {
+                me.regleLue = true;
+                try {
+                    me.onbtnsave();
+                } finally {
+                    me.regleLue = false;
+                }
+            });
+        }
+        const longueurMin = window.PrestigeMotDePasse ? PrestigeMotDePasse.longueur() : 8;
         /* champs lus dans CET ecran (des identifiants comme str_first_name existent aussi dans l'ecran Officine) */
         const champ = (nom) => me.down('[name=' + nom + ']');
         const champMdp = champ('str_PASSWORD'), champConf = champ('str_PASSWORD_CONF');
@@ -199,8 +212,8 @@ Ext.define('testextjs.view.sm_user.myaccount.MyaccountManager', {
             if (pass1.trim() === '') {
                 return me.resultatCompte(false, 'Le mot de passe ne peut pas être fait seulement d\'espaces : rien n\'est enregistré.');
             }
-            if (pass1.length < 8) {
-                return me.resultatCompte(false, 'Le mot de passe doit compter au moins 8 caractères : rien n\'est enregistré.');
+            if (pass1.length < longueurMin) {
+                return me.resultatCompte(false, 'Le mot de passe doit compter au moins ' + longueurMin + ' caractères : rien n\'est enregistré.');
             }
             if (pass1 !== pass2) {
                 return me.resultatCompte(false, 'Les deux mots de passe sont différents : rien n\'est enregistré.');

@@ -18,7 +18,8 @@ import toolkits.security.Md5;
 @Stateless
 public class MotDePasseProvisoire {
 
-    public static final int LONGUEUR_MIN = 8;
+    /** Longueur par defaut ; celle en vigueur est le parametre KEY_MDP_LONGUEUR_MIN (voir longueurMin()). */
+    public static final int LONGUEUR_MIN = LongueurMotDePasse.DEFAUT;
 
     @PersistenceContext(unitName = "JTA_UNIT")
     private EntityManager em;
@@ -41,10 +42,20 @@ public class MotDePasseProvisoire {
         return u != null && Boolean.TRUE.equals(u.getBCHANGEPASSWORD());
     }
 
-    /** Regle du nouveau mot de passe ; null s'il convient, sinon le message a afficher. */
+    /** Longueur minimale en vigueur (parametre de l'officine, 8 par defaut). */
+    public int longueurMin() {
+        return LongueurMotDePasse.lire(em);
+    }
+
+    /** Regle du nouveau mot de passe avec la longueur par defaut. */
     public static String refus(String login, String provisoire, String nouveau) {
-        if (StringUtils.isBlank(nouveau) || nouveau.trim().length() < LONGUEUR_MIN) {
-            return "Le nouveau mot de passe doit compter au moins " + LONGUEUR_MIN + " caractères.";
+        return refus(login, provisoire, nouveau, LONGUEUR_MIN);
+    }
+
+    /** Regle du nouveau mot de passe ; null s'il convient, sinon le message a afficher. */
+    public static String refus(String login, String provisoire, String nouveau, int longueur) {
+        if (StringUtils.isBlank(nouveau) || nouveau.trim().length() < longueur) {
+            return "Le nouveau mot de passe doit compter au moins " + longueur + " caractères.";
         }
         if (nouveau.equals(provisoire)) {
             return "Le nouveau mot de passe doit être différent du mot de passe provisoire.";
@@ -64,7 +75,7 @@ public class MotDePasseProvisoire {
         if (u == null || !Boolean.TRUE.equals(u.getBCHANGEPASSWORD())) {
             return "Identifiant ou mot de passe incorrect.";
         }
-        String refus = refus(login, provisoire, nouveau);
+        String refus = refus(login, provisoire, nouveau, longueurMin());
         if (refus != null) {
             return refus;
         }
