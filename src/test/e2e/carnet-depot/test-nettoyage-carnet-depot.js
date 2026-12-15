@@ -7,9 +7,13 @@
    Le controle pose, dans chacune des sept tables nettoyees :
      - une ligne du test (identifiant « E2ECD-ZZE2E-... »), qui doit disparaitre ;
      - un leurre a l'identifiant d'UUID en minuscules « e2ecd... », qui doit rester ;
+     - un leurre « e2ecd-... » (meme prefixe que le test, casse seule differente), qui doit rester : il prouve que
+       la comparaison binaire est necessaire, le tiret ne suffisant pas sous une collation insensible a la casse ;
    et, dans t_tiers_payant, un leurre d'UUID en majuscules « E2ECD0... », qui doit rester aussi.
-   Puis il lance le nettoyage du test, verifie le bilan table par table, et retire ses leurres par leur identifiant
-   exact. Les leurres portent « zze2e » dans l'identifiant pour etre reconnus en cas d'arret brutal. */
+   Avant toute suppression, le filtre est essaye en lecture sur les leurres : s'il en retient un, le nettoyage n'est
+   pas lance (une regression du filtre ne doit pas detruire de vraies lignes pendant le controle). Les lignes du
+   controle sont posees et retirees par leur identifiant exact, jamais par le filtre controle. Les leurres portent
+   « zze2e » dans l'identifiant pour etre reconnus en cas d'arret brutal. */
 const ENV_E2E = require('../outils/poste');
 const { execFileSync } = require('child_process');
 const nettoyage = require('./nettoyage-carnet-depot');
@@ -25,10 +29,10 @@ const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', s],
 const P = nettoyage.PREFIXE + 'ZZE2E-';
 const leurre = (n) => 'e2ecd0f' + n + '-0000-4000-8000-zze2e000000' + n;
 const LEURRE_MAJ = 'E2ECD0F9-0000-4000-8000-ZZE2E0000009';
-const ID = {
-  tp: [P + 'TP', leurre(1)], fac: [P + 'F', leurre(2)], fd: [P + 'FD', leurre(3)], cc: [P + 'CC', leurre(4)],
-  v: [P + 'V', leurre(5)], pd: [P + 'PD', leurre(6)], b: [P + 'B', leurre(7)]
-};
+/* « e2ecd-zze2e-leurre-xx » : distinct, meme sans egard a la casse, de « E2ECD-ZZE2E-xx » (cle unique) */
+const leurreTiret = (k) => 'e2ecd-zze2e-leurre-' + k;
+const ID = {};
+['tp', 'fac', 'fd', 'cc', 'v', 'pd', 'b'].forEach((k, n) => { ID[k] = [P + k.toUpperCase(), leurre(n + 1), leurreTiret(k)]; });
 const TABLE = {
   tp: 't_tiers_payant', fac: 't_facture', fd: 't_facture_detail', cc: 't_compte_client_tiers_payant',
   v: 't_preenregistrement', pd: 't_preenregistrement_detail', b: 't_preenregistrement_compte_client_tiers_payent'
@@ -62,40 +66,55 @@ const existe = (k, id) => q('SELECT COUNT(*) FROM ' + TABLE[k] + ' WHERE ' + CLE
    Le compte se limite a cette zone, pour ne pas dependre des ecritures d'autres postes sur la meme base. */
 const total = (k) => Number(q('SELECT COUNT(*) FROM ' + TABLE[k] + ' WHERE ' + CLE[k] + " LIKE 'E2ECD%'"));
 
-/* retrait des leurres par identifiant exact, filles d'abord ; aucune autre ligne n'est visee */
-function retirerLeurres() {
+const leurres = (k) => [ID[k][1], ID[k][2]].concat(k === 'tp' ? [LEURRE_MAJ] : []);
+const liste = (ids) => ids.map((x) => "'" + x + "'").join(',');
+
+/* retrait des lignes du controle (leurres et lignes « du test ») par identifiant exact, filles d'abord */
+function retirerTout() {
   ['fd', 'pd', 'fac', 'b', 'v', 'cc', 'tp'].forEach((k) => {
-    const ids = [ID[k][1]].concat(k === 'tp' ? [LEURRE_MAJ] : []).map((x) => "'" + x + "'").join(',');
-    exec('DELETE FROM ' + TABLE[k] + ' WHERE ' + CLE[k] + ' IN (' + ids + ')');
+    exec('DELETE FROM ' + TABLE[k] + ' WHERE ' + CLE[k] + ' IN (' + liste([ID[k][0]].concat(leurres(k))) + ')');
   });
+}
+
+/* leurres que le filtre retiendrait, essaye en lecture seule */
+function leurresRetenus() {
+  return Object.keys(TABLE).map((k) => q('SELECT GROUP_CONCAT(' + CLE[k] + ') FROM ' + TABLE[k] + ' WHERE ' + CLE[k]
+    + ' IN (' + liste(leurres(k)) + ') AND ' + nettoyage.filtre(CLE[k]))).filter((x) => x && x !== 'NULL');
 }
 
 let codeSortie = 1;
 try {
-  retirerLeurres();
-  nettoyage.nettoyer(exec);
+  retirerTout();
   const avant = {};
   Object.keys(TABLE).forEach((k) => { avant[k] = total(k); });
 
   semerFamille(0, ID.tp[0]);
   semerFamille(1, ID.tp[1]);
+  semerFamille(2, ID.tp[2]);
   cloner('tp', LEURRE_MAJ, "str_STATUT='enable'", "str_NAME='ZZE2E LEURRE MAJ', str_FULLNAME='ZZE2E LEURRE MAJ'");
   Object.keys(TABLE).forEach((k) => {
-    ok('semis : la ligne du test et le leurre existent dans ' + TABLE[k], existe(k, ID[k][0]) && existe(k, ID[k][1]));
+    ok('semis : la ligne du test et les leurres existent dans ' + TABLE[k], ID[k].every((id) => existe(k, id)));
   });
 
+  const retenus = leurresRetenus();
+  ok('garde-fou : essaye en lecture, le filtre ne retient aucun leurre', retenus.length === 0, retenus.join(','));
   let erreur = '';
-  try { nettoyage.nettoyer(exec); } catch (e) { erreur = String(e.message).split('\n')[0]; }
+  if (retenus.length) {
+    erreur = 'nettoyage non lance : le filtre retiendrait des leurres';
+  } else {
+    try { nettoyage.nettoyer(exec); } catch (e) { erreur = String(e.message).split('\n')[0]; }
+  }
   ok('le nettoyage aboutit sans erreur (aucune cle etrangere vers une ligne qui n est pas au test)', !erreur, erreur);
 
   Object.keys(TABLE).forEach((k) => {
     ok('nettoyage : la ligne du test est retiree de ' + TABLE[k], !existe(k, ID[k][0]));
     ok('nettoyage : le leurre « e2ecd... » en minuscules est garde dans ' + TABLE[k], existe(k, ID[k][1]), ID[k][1]);
+    ok('nettoyage : le leurre « e2ecd-... » (casse seule differente) est garde dans ' + TABLE[k], existe(k, ID[k][2]), ID[k][2]);
   });
   ok('nettoyage : le leurre d UUID en majuscules « E2ECD0... » est garde', existe('tp', LEURRE_MAJ), LEURRE_MAJ);
 
-  /* bilan : apres retrait des leurres, chaque table retrouve exactement son compte d'avant */
-  retirerLeurres();
+  /* bilan : apres retrait des lignes du controle, chaque table retrouve exactement son compte d'avant */
+  retirerTout();
   Object.keys(TABLE).forEach((k) => {
     const apres = total(k);
     ok('bilan : ' + TABLE[k] + ' garde toutes ses lignes « e2ecd... » d avant (vraies lignes comprises)', apres === avant[k], 'avant=' + avant[k] + ' apres=' + apres);
@@ -104,6 +123,6 @@ try {
   console.log('\n===== ' + passes + '/' + res.length + ' PASS =====');
   codeSortie = passes === res.length ? 0 : 1;
 } finally {
-  try { retirerLeurres(); nettoyage.nettoyer(exec); } catch (e) { console.log('remise en etat : ' + String(e.message).split('\n')[0]); }
+  try { retirerTout(); } catch (e) { console.log('remise en etat : ' + String(e.message).split('\n')[0]); }
 }
 process.exit(codeSortie);
