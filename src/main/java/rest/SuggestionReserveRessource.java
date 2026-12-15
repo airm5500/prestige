@@ -235,6 +235,21 @@ public class SuggestionReserveRessource {
         return Response.ok().entity(suggestionReserveService.detail(user, id).toString()).build();
     }
 
+    /** Plan du 15/12, point 9 : historique d'une ligne (bouton « i » de la fenetre de traitement), lecture seule. */
+    @GET
+    @Path("ligne/{detailId}/historique")
+    public Response historiqueLigne(@PathParam("detailId") String detailId) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
+        return Response.ok().entity(suggestionReserveService.historiqueLigne(user, detailId).toString()).build();
+    }
+
     /**
      * Import d'un fichier (CSV, XLS ou XLSX ; colonnes CIP;QUANTITE) pour remplir le panier du reappro manuel. Aucune
      * ecriture en base : la reponse liste les lignes reconnues (a afficher dans le panier) et les lignes rejetees avec

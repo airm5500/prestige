@@ -27,7 +27,106 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
         SUPPRIMEE: {libelle: 'Retiree', couleur: '#999999'},
         TRAITEE: {libelle: 'Traitee', couleur: '#2a6b2e'},
         ECHEC: {libelle: 'Echec', couleur: '#c0392b'},
+        SANS_OBJET: {libelle: 'Sans objet', couleur: '#7a7a7a'},
         ANNULEE: {libelle: 'Annulee', couleur: '#a8231c'}
+    },
+
+    /** Plan du 15/12, point 8 : ligne non traitee parce que la reserve etait a 0 au traitement. */
+    sansObjet: function (rec) {
+        return rec.get('str_ETAT') === 'ECHEC' && rec.get('str_CODE_ECHEC') === 'RIEN_A_ENVOYER';
+    },
+
+    /** Plan du 15/12, point 9 : bulle de lecture (tableau chronologique et conclusion), fermee par sa croix ou Echap. */
+    montrerHistorique: function (rec, icone) {
+        var me = this, e = Ext.String.htmlEncode;
+        me.fermerHistorique();
+        if (Ext.tip.QuickTipManager && Ext.tip.QuickTipManager.getQuickTip()) {
+            Ext.tip.QuickTipManager.getQuickTip().hide();
+        }
+        var largeur = Math.min(860, Ext.Element.getViewportWidth() - 20),
+                hauteur = Math.max(160, Ext.Element.getViewportHeight() - 120);
+        var bulle = me.bulleHistorique = Ext.create('Ext.tip.ToolTip', {
+            cls: 'bulle-theme', autoHide: false, closable: true, shadow: false, width: largeur, maxWidth: largeur,
+            title: e((rec.get('int_CIP') || '') + ' - ' + (rec.get('str_NAME') || '')) + ' : ce qui est arrivé au produit',
+            html: '<div class="sugg-histo-chargement">Chargement…</div>',
+            listeners: {hide: function (t) {
+                Ext.getDoc().un('keydown', me.echapHistorique, me);
+                Ext.defer(function () {
+                    if (!t.isDestroyed) {
+                        t.destroy();
+                    }
+                }, 1);
+                if (me.bulleHistorique === t) {
+                    me.bulleHistorique = null;
+                }
+            }}
+        });
+        bulle.showBy(icone, 'tl-bl?', [0, 6]);
+        Ext.getDoc().on('keydown', me.echapHistorique, me, {capture: true});
+        Ext.Ajax.request({
+            url: '../api/v1/suggestion-reserve/ligne/' + encodeURIComponent(rec.get('lg_SUGGESTION_RESERVE_DETAIL_ID')) + '/historique',
+            method: 'GET',
+            success: function (r) {
+                if (bulle.isDestroyed) {
+                    return;
+                }
+                var res = Ext.JSON.decode(r.responseText, true) || {}, h;
+                if (!res.success) {
+                    h = '<div>' + e(res.msg || res.message || 'Historique indisponible.') + '</div>';
+                } else {
+                    h = '<table class="sugg-histo-table"><thead><tr><th>Date et heure</th><th>Ce qui se passe</th><th>Opérateur</th>'
+                            + '<th>Rayon</th><th>Réserve</th></tr></thead><tbody>'
+                            + Ext.Array.map(res.lignes || [], function (l) {
+                                var n = function (x) {
+                                    return x === null || x === undefined ? '—' : String(x);
+                                };
+                                return '<tr><td class="d">' + e(l.date || '') + '</td><td>' + e(l.quoi || '') + '</td><td>'
+                                        + e(l.operateur || '') + '</td><td class="n">' + n(l.rayon) + '</td><td class="n">'
+                                        + n(l.reserve) + '</td></tr>';
+                            }).join('') + '</tbody></table>'
+                            + '<div class="sugg-histo-conclusion">' + e(res.conclusion || '') + '</div>';
+                }
+                bulle.update(h);
+                var corps = bulle.body;
+                if (corps) {
+                    corps.setStyle({maxHeight: hauteur + 'px', overflowY: 'auto', overflowX: 'hidden'});
+                }
+                bulle.doLayout();
+                bulle.showBy(icone, 'tl-bl?', [0, 6]);
+            },
+            failure: function () {
+                if (!bulle.isDestroyed) {
+                    bulle.update('<div>Historique indisponible.</div>');
+                }
+            }
+        });
+    },
+
+    fermerHistorique: function () {
+        if (this.bulleHistorique && !this.bulleHistorique.isDestroyed) {
+            this.bulleHistorique.hide();
+        }
+    },
+
+    echapHistorique: function (ev) {
+        if (ev.getKey() === ev.ESC && this.bulleHistorique && !this.bulleHistorique.isDestroyed) {
+            /* capture : la bulle se ferme avant que la fenetre ne voie la touche, qui ne la ferme donc pas */
+            this.bulleFermeeA = Date.now();
+            this.fermerHistorique();
+            ev.stopEvent();
+        }
+    },
+
+    /** Echap ferme d'abord la bulle de l'historique, puis seulement la fenetre. */
+    onEsc: function () {
+        if (this.bulleHistorique && !this.bulleHistorique.isDestroyed && this.bulleHistorique.isVisible()) {
+            this.fermerHistorique();
+            return;
+        }
+        if (this.bulleFermeeA && Date.now() - this.bulleFermeeA < 500) {
+            return;
+        }
+        this.callParent(arguments);
     },
 
     initComponent: function () {
@@ -50,7 +149,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                 {name: 'int_STOCK_RAYON_ACTUEL', type: 'int'},
                 {name: 'int_STOCK_RESERVE_ACTUEL', type: 'int'},
                 {name: 'int_PROPOSITION_ACTUELLE', type: 'int'},
-                'str_FORMULE', 'str_ETAT', 'str_CODE_ECHEC', 'str_MOTIF_LIGNE', 'lg_MOUVEMENT_ID'
+                'str_FORMULE', 'str_ETAT', 'str_CODE_ECHEC', 'str_MOTIF_LIGNE', 'lg_MOUVEMENT_ID',
+                /* plan du 15/12, point 8 : declencheur en clair (court pour la cellule, entier pour l'infobulle) */
+                'str_DECLENCHEUR_COURT', 'str_DECLENCHEUR'
             ],
             proxy: {
                 type: 'ajax',
@@ -166,8 +267,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
 
         var colEtat = {
             header: 'Etat', dataIndex: 'str_ETAT', width: 80, align: 'center',
-            renderer: function (v, m) {
-                var s = me.etatStyle[v] || {libelle: v, couleur: '#555555'};
+            renderer: function (v, m, rec) {
+                /* plan du 15/12, point 8 : plus rien a envoyer au traitement (reserve a 0) : « Sans objet » en gris */
+                var s = me.sansObjet(rec) ? me.etatStyle.SANS_OBJET : (me.etatStyle[v] || {libelle: v, couleur: '#555555'});
                 m.style = 'color:' + s.couleur + ';font-weight:bold;';
                 return s.libelle;
             }
@@ -184,13 +286,24 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                 {header: 'CIP', dataIndex: 'int_CIP', width: 85},
                 /* Plan du 08/11, point 9c : largeurs minimales revues pour tenir dans la fenetre sans defilement
                    horizontal (somme des minimums : 1 250 px avant, 1 080 px apres) */
-                {header: 'Designation', dataIndex: 'str_NAME', flex: 2, minWidth: 160},
+                {header: 'Designation', dataIndex: 'str_NAME', flex: 2, minWidth: 160,
+                    /* plan du 15/12, point 9 : bouton « i » devant le nom (toujours visible, meme quand un nom long
+                       est coupe) : ce qui est arrive au produit */
+                    renderer: function (v, m) {
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(v || '')) + '"';
+                        return '<span class="sugg-histo-info" role="button" aria-label="Ce qui est arrivé au produit"'
+                                + ' data-qtip="Ce qui est arrivé au produit depuis la suggestion">i</span> '
+                                + Ext.String.htmlEncode(v || '');
+                    }
+                },
                 {
                     header: 'Declencheur', dataIndex: 'str_FORMULE', flex: 2, minWidth: 150,
                     renderer: function (v, m, rec) {
-                        // Regle appliquee, en clair, telle qu'elle a ete constatee a la creation.
-                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(v || '') + '"';
-                        return '<span style="color:#0b57d0;">' + Ext.String.htmlEncode(v || '') + '</span>';
+                        /* plan du 15/12, point 8 : texte court dans la cellule, phrase entiere (a la creation, puis
+                           maintenant) en infobulle ; ancienne formule figee si le serveur ne donne pas le texte */
+                        var court = rec.get('str_DECLENCHEUR_COURT') || v || '', entier = rec.get('str_DECLENCHEUR') || v || '';
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(entier)) + '"';
+                        return '<span style="color:#0b57d0;">' + Ext.String.htmlEncode(court) + '</span>';
                     }
                 },
                 {
@@ -287,15 +400,42 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     header: 'Motif / echec', dataIndex: 'str_MOTIF_LIGNE', flex: 1, minWidth: 120,
                     renderer: function (v, m, rec) {
                         var code = rec.get('str_CODE_ECHEC');
+                        if (me.sansObjet(rec)) {
+                            code = '';
+                            m.style = 'color:#7a7a7a;';
+                        }
                         var txt = (code ? '[' + code + '] ' : '') + (v || '');
                         m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(txt) + '"';
                         return Ext.String.htmlEncode(txt);
                     }
                 }
             ],
-            viewConfig: {emptyText: 'Aucune ligne.', deferEmptyText: false}
+            viewConfig: {emptyText: 'Aucune ligne.', deferEmptyText: false},
+            listeners: {
+                /* plan du 15/12, point 9 : clic sur « i » : historique de la ligne, en lecture seule */
+                cellclick: function (g, td, col, rec, tr, ligne, e) {
+                    var icone = e && e.getTarget('.sugg-histo-info');
+                    if (icone) {
+                        cellEditing.cancelEdit();
+                        me.montrerHistorique(rec, icone);
+                        return false;
+                    }
+                }
+            }
         });
         me.grid = grid;
+        store.on('beforeload', me.fermerHistorique, me);
+        me.on({destroy: me.fermerHistorique, hide: me.fermerHistorique, scope: me});
+        if (!Ext.get('sugg-histo-style')) {
+            Ext.util.CSS.createStyleSheet('.sugg-histo-info{display:inline-block;width:15px;height:15px;margin-right:3px;'
+                    + 'border-radius:50%;background:#1E5FA8;color:#fff;font:bold italic 11px/15px Georgia,serif;text-align:center;'
+                    + 'cursor:pointer;vertical-align:1px}.sugg-histo-info:hover{background:#c26500}'
+                    + '.sugg-histo-table{border-collapse:collapse;width:100%}.sugg-histo-table th{text-align:left;font-weight:bold;'
+                    + 'padding:2px 8px 4px 0;border-bottom:1px solid rgba(255,255,255,.5)}.sugg-histo-table td{padding:2px 8px 2px 0;'
+                    + 'vertical-align:top}.sugg-histo-table td.n{text-align:right;white-space:nowrap}.sugg-histo-table td.d{white-space:nowrap}'
+                    + '.sugg-histo-conclusion{margin-top:8px;padding-top:6px;border-top:1px solid rgba(255,255,255,.5);font-weight:bold}',
+                    'sugg-histo-style');
+        }
 
         var entete = Ext.create('Ext.Component', {
             height: 46,
@@ -399,7 +539,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                 var h = '';
                 for (var i = 0; i < arr.length; i++) {
                     var a = arr[i];
-                    var code = a.str_CODE_ECHEC ? ' <b style="color:#c0392b;">[' + Ext.String.htmlEncode(a.str_CODE_ECHEC) + ']</b> ' : '';
+                    var code = a.str_CODE_ECHEC === 'RIEN_A_ENVOYER' ? ' <b style="color:#7a7a7a;">Sans objet</b> '
+                            : a.str_CODE_ECHEC ? ' <b style="color:#c0392b;">[' + Ext.String.htmlEncode(a.str_CODE_ECHEC) + ']</b> ' : '';
                     // Une ligne non traitee doit TOUJOURS dire pourquoi : sans cela on lisait le
                     // nom de l'article sans savoir ce qui s'etait passe.
                     var raison = a.str_RAISON

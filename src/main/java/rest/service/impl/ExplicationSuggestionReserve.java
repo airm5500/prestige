@@ -1,0 +1,449 @@
+package rest.service.impl;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import dal.TMouvementReserve;
+import dal.TSuggestionReserve;
+
+/**
+ * Plan du 15/12, points 8 et 9 : explications en clair d'une ligne de suggestion de reserve, sans acces a la base.
+ * <ul>
+ * <li>point 8 : texte du declencheur (« a la creation », puis « maintenant ») et motif « Rien a envoyer » ;</li>
+ * <li>point 9 : tableau chronologique de ce qui est arrive au produit et sa conclusion.</li>
+ * </ul>
+ * Les quantites et le calcul de la proposition ne changent pas : ce sont ceux figes a la creation de la ligne.
+ */
+final class ExplicationSuggestionReserve {
+
+    /** Code d'une ligne qui n'avait plus rien a deplacer au traitement (reserve vide) : affichee « Sans objet ». */
+    static final String CODE_RIEN_A_ENVOYER = "RIEN_A_ENVOYER";
+
+    private ExplicationSuggestionReserve() {
+    }
+
+    private static String date(Date d) {
+        return d == null ? "" : new SimpleDateFormat("dd/MM/yyyy HH:mm").format(d);
+    }
+
+    private static String boites(int n) {
+        return n + (Math.abs(n) > 1 ? " boîtes" : " boîte");
+    }
+
+    // ------------------------------------------------------------------ point 8 : declencheur
+
+    /**
+     * Texte court (cellule) et phrase entiere (infobulle) du declencheur d'une ligne.
+     *
+     * @param rayonActuel
+     *            stock rayon actuel, ou {@code null} s'il n'est pas connu (la partie « Maintenant » est alors omise)
+     *
+     * @return {court, detail}
+     */
+    static String[] declencheur(String categorie, int rayon, int reserve, int objectif, int propose, Date creation,
+            Integer rayonActuel, Integer reserveActuel) {
+        StringBuilder d = new StringBuilder("À la création");
+        if (creation != null) {
+            d.append(" (").append(date(creation)).append(')');
+        }
+        d.append(" : rayon ").append(rayon).append(", réserve ").append(reserve).append(", objectif rayon ")
+                .append(objectif).append(". ");
+        String court;
+        if (TSuggestionReserve.CATEGORIE_RESERVE.equals(categorie)) {
+            int surplus = Math.max(0, rayon - objectif);
+            d.append("Le rayon dépasse l'objectif de ").append(surplus).append(" : on propose de ranger ")
+                    .append(propose).append(" en réserve.");
+            court = "Rayon " + rayon + ", objectif " + objectif + " : ranger " + propose;
+        } else {
+            int manque = Math.max(0, objectif - rayon);
+            if (rayon < 0) {
+                d.append("Le rayon est négatif : ").append(boites(-rayon))
+                        .append(" vendue(s) alors que le rayon était vide. ");
+            }
+            d.append("Pour atteindre l'objectif, il manque ").append(manque).append(" ; la réserve en contient ")
+                    .append(reserve).append(" : on propose ").append(propose).append(" (le plus petit des deux).");
+            court = "Rayon " + rayon + ", objectif " + objectif + " : envoyer " + propose;
+        }
+        if (rayonActuel != null && reserveActuel != null) {
+            d.append(" Maintenant : rayon ").append(rayonActuel).append(", réserve ").append(reserveActuel).append('.');
+        }
+        return new String[] { court, d.toString() };
+    }
+
+    // ------------------------------------------------------------------ mouvements de reserve
+
+    /** Un mouvement de reserve lu en base (t_mouvement_reserve). */
+    static final class MouvementReserve {
+        final String id;
+        final Date date;
+        final String type;
+        final String origine;
+        final int qte;
+        final int rayonAvant;
+        final int rayonApres;
+        final int reserveAvant;
+        final int reserveApres;
+        final String motif;
+        final String login;
+
+        MouvementReserve(String id, Date date, String type, String origine, int qte, int rayonAvant, int rayonApres,
+                int reserveAvant, int reserveApres, String motif, String login) {
+            this.id = id;
+            this.date = date;
+            this.type = type == null ? "" : type;
+            this.origine = origine == null ? "" : origine;
+            this.qte = qte;
+            this.rayonAvant = rayonAvant;
+            this.rayonApres = rayonApres;
+            this.reserveAvant = reserveAvant;
+            this.reserveApres = reserveApres;
+            this.motif = motif == null ? "" : motif.trim();
+            this.login = login == null ? "" : login;
+        }
+
+        boolean inventaire() {
+            return TMouvementReserve.TYPE_AJUSTEMENT.equals(type)
+                    && ClotureInventaireSql.ORIGINE_INVENTAIRE.equals(origine);
+        }
+
+        /** « réappro rayon », « inventaire de réserve », « ajustement réserve »... */
+        String libelle() {
+            String l;
+            if (TMouvementReserve.TYPE_REASSORT.equals(type)) {
+                l = "réappro rayon";
+            } else if (TMouvementReserve.TYPE_ASSORT.equals(type)) {
+                l = "réappro réserve";
+            } else if (inventaire()) {
+                l = "inventaire de réserve";
+            } else if (TMouvementReserve.TYPE_AJUSTEMENT.equals(type)) {
+                l = "ajustement réserve";
+            } else {
+                l = type.toLowerCase();
+            }
+            return ReserveServiceImpl.ORIGINE_MAJ_RAPIDE.equals(origine) ? l + " (MAJ rapide)" : l;
+        }
+    }
+
+    /**
+     * Motif d'une ligne « Sans objet » : la reserve est a 0, depuis le dernier mouvement de reserve enregistre depuis
+     * la creation de la suggestion (ou aucun).
+     */
+    static String motifRienAEnvoyer(MouvementReserve dernier) {
+        if (dernier == null) {
+            return "Rien à envoyer : la réserve est à 0 (aucun mouvement de réserve depuis la création de la suggestion).";
+        }
+        StringBuilder b = new StringBuilder("Rien à envoyer : la réserve est à 0 depuis le ").append(date(dernier.date))
+                .append(" (").append(dernier.libelle());
+        if (!dernier.motif.isEmpty() && !TMouvementReserve.TYPE_REASSORT.equals(dernier.type)
+                && !TMouvementReserve.TYPE_ASSORT.equals(dernier.type)) {
+            b.append(", ").append(dernier.motif);
+        }
+        if (!dernier.login.isEmpty()) {
+            b.append(", ").append(dernier.login);
+        }
+        String s = b.append(").").toString();
+        return s.length() > 255 ? s.substring(0, 254) + "…" : s;
+    }
+
+    // ------------------------------------------------------------------ point 9 : historique
+
+    /** Un mouvement du rayon lu en base (HMvtProduit) : vente, ajustement, entree... */
+    static final class MouvementRayon {
+        final Date date;
+        final String typeMvt;
+        final String libelleType;
+        final int qte;
+        final int avant;
+        final int apres;
+        final String motif;
+        final String login;
+
+        MouvementRayon(Date date, String typeMvt, String libelleType, int qte, int avant, int apres, String motif,
+                String login) {
+            this.date = date;
+            this.typeMvt = typeMvt == null ? "" : typeMvt;
+            this.libelleType = libelleType == null ? "" : libelleType;
+            this.qte = qte;
+            this.avant = avant;
+            this.apres = apres;
+            this.motif = motif == null ? "" : motif.trim();
+            this.login = login == null ? "" : login;
+        }
+
+        boolean vente() {
+            return "02".equals(typeMvt) || "12".equals(typeMvt);
+        }
+    }
+
+    /** Ce que la ligne de suggestion etait a la creation, et ce qu'en a fait le traitement. */
+    static final class Ligne {
+        String categorie;
+        String reference;
+        Date creation;
+        String createur;
+        int rayon;
+        int reserve;
+        int objectif;
+        int propose;
+        int retenue;
+        String etat;
+        String codeEchec;
+        String motifLigne;
+        int deplacee;
+        String mouvementTraitement;
+        Date dateTraitement;
+        String traitant;
+        Integer rayonActuel;
+        Integer reserveActuel;
+    }
+
+    private static final class Etape {
+        final Date date;
+        Date fin;
+        final int ordre;
+        String quoi;
+        final Set<String> logins = new LinkedHashSet<>();
+        Integer rayon;
+        Integer reserve;
+        String sorte;
+        int qte;
+        int nombre;
+        MouvementReserve mvt;
+
+        Etape(Date date, int ordre, String sorte) {
+            this.date = date;
+            this.ordre = ordre;
+            this.sorte = sorte;
+        }
+    }
+
+    /**
+     * Tableau chronologique (depuis le debut donne : dernier mouvement de reserve avant la creation) et conclusion. Les
+     * ventes consecutives sont regroupees en une ligne. Rayon et reserve sont ceux apres chaque etape.
+     */
+    static JSONObject historique(Ligne l, List<MouvementReserve> reserves, List<MouvementRayon> rayons) {
+        List<Etape> etapes = new ArrayList<>();
+        int ordre = 0;
+        for (MouvementReserve m : reserves) {
+            Etape e = new Etape(m.date, ordre++, "RESERVE");
+            e.mvt = m;
+            e.rayon = m.rayonApres;
+            e.reserve = m.reserveApres;
+            e.logins.add(m.login);
+            if (m.id != null && m.id.equals(l.mouvementTraitement)) {
+                e.sorte = "TRAITEMENT";
+                e.quoi = "Traitement de la suggestion : " + boites(m.qte) + " de la réserve vers le rayon";
+            } else if (TMouvementReserve.TYPE_REASSORT.equals(m.type)) {
+                e.quoi = "Réappro rayon : " + boites(m.qte) + " de la réserve vers le rayon";
+            } else if (TMouvementReserve.TYPE_ASSORT.equals(m.type)) {
+                e.quoi = "Réappro réserve : " + boites(m.qte) + " du rayon vers la réserve";
+            } else if (m.inventaire()) {
+                e.quoi = "Inventaire de réserve : réserve " + m.reserveAvant + " → " + m.reserveApres;
+            } else if (TMouvementReserve.TYPE_AJUSTEMENT.equals(m.type)) {
+                int delta = m.reserveApres - m.reserveAvant;
+                e.quoi = "Ajustement réserve : " + (delta > 0 ? "+" : "") + delta
+                        + (m.motif.isEmpty() ? "" : " (" + m.motif + ")");
+            } else {
+                e.quoi = m.libelle() + " : " + boites(m.qte);
+            }
+            if (ReserveServiceImpl.ORIGINE_MAJ_RAPIDE.equals(m.origine)) {
+                e.quoi += " (MAJ rapide)";
+            }
+            etapes.add(e);
+        }
+        for (MouvementRayon m : rayons) {
+            Etape e = new Etape(m.date, ordre++, m.vente() ? "VENTE" : "RAYON");
+            e.rayon = m.apres;
+            e.logins.add(m.login);
+            e.qte = m.vente() ? m.qte : m.apres - m.avant;
+            e.nombre = 1;
+            if (!m.vente()) {
+                String lib = "07".equals(m.typeMvt) || "08".equals(m.typeMvt) ? "Ajustement rayon"
+                        : premiereMajuscule(m.libelleType);
+                e.quoi = lib + " : " + (e.qte > 0 ? "+" : "") + e.qte + (m.motif.isEmpty() ? "" : " (" + m.motif + ")");
+            }
+            etapes.add(e);
+        }
+        Etape creation = new Etape(l.creation, ordre++, "CREATION");
+        creation.rayon = l.rayon;
+        creation.reserve = l.reserve;
+        creation.logins.add(l.createur == null ? "" : l.createur);
+        creation.quoi = "Création de la suggestion " + (l.reference == null ? "" : l.reference) + " : proposé "
+                + l.propose + " (rayon " + l.rayon + ", réserve " + l.reserve + ", objectif " + l.objectif + ")";
+        etapes.add(creation);
+        boolean echoue = TRAITEMENT_ECHEC.equals(l.etat) && l.dateTraitement != null;
+        if (echoue) {
+            Etape t = new Etape(l.dateTraitement, ordre++, "TRAITEMENT");
+            t.logins.add(l.traitant == null ? "" : l.traitant);
+            t.quoi = "Traitement de la suggestion : "
+                    + (CODE_RIEN_A_ENVOYER.equals(l.codeEchec) ? "sans objet" : "échec")
+                    + (l.motifLigne == null || l.motifLigne.isEmpty() ? "" : " — " + l.motifLigne);
+            etapes.add(t);
+        }
+        // ordre chronologique ; a la meme seconde, l'ordre de lecture (mouvements avant creation, creation avant
+        // tentative de traitement)
+        etapes.sort((a, b) -> {
+            int c = compare(a.date, b.date);
+            return c != 0 ? c : Integer.compare(a.ordre, b.ordre);
+        });
+
+        // reserve de depart : avant le premier mouvement de reserve, sinon celle de la creation
+        Integer reserve = null;
+        for (Etape e : etapes) {
+            if (e.mvt != null) {
+                reserve = e.mvt.reserveAvant;
+                break;
+            }
+            if ("CREATION".equals(e.sorte)) {
+                reserve = e.reserve;
+                break;
+            }
+        }
+        Integer rayon = null;
+        List<Etape> lignes = new ArrayList<>();
+        for (Etape e : etapes) {
+            if (e.reserve != null) {
+                reserve = e.reserve;
+            } else {
+                e.reserve = reserve;
+            }
+            if (e.rayon != null) {
+                rayon = e.rayon;
+            } else {
+                e.rayon = rayon;
+            }
+            Etape der = lignes.isEmpty() ? null : lignes.get(lignes.size() - 1);
+            if ("VENTE".equals(e.sorte) && der != null && "VENTE".equals(der.sorte)) {
+                der.fin = e.date;
+                der.qte += e.qte;
+                der.nombre += 1;
+                der.rayon = e.rayon;
+                der.reserve = e.reserve;
+                der.logins.addAll(e.logins);
+                continue;
+            }
+            lignes.add(e);
+        }
+
+        JSONArray tableau = new JSONArray();
+        for (Etape e : lignes) {
+            if ("VENTE".equals(e.sorte)) {
+                e.quoi = (e.nombre > 1 ? "Ventes : " : "Vente : ") + boites(e.qte)
+                        + (e.nombre > 1 ? " en " + e.nombre + " ventes" : "");
+            }
+            List<String> logins = new ArrayList<>();
+            for (String s : e.logins) {
+                if (s != null && !s.isEmpty()) {
+                    logins.add(s);
+                }
+            }
+            tableau.put(new JSONObject().put("date", date(e.date) + (e.fin != null ? " → " + date(e.fin) : ""))
+                    .put("quoi", e.quoi).put("operateur", String.join(", ", logins))
+                    .put("rayon", e.rayon == null ? JSONObject.NULL : e.rayon)
+                    .put("reserve", e.reserve == null ? JSONObject.NULL : e.reserve).put("sorte", e.sorte));
+        }
+        return new JSONObject().put("lignes", tableau).put("conclusion", conclusion(l, lignes));
+    }
+
+    private static final String TRAITEMENT_ECHEC = "ECHEC";
+    private static final String TRAITEMENT_OK = "TRAITEE";
+
+    private static String conclusion(Ligne l, List<Etape> lignes) {
+        List<String> phrases = new ArrayList<>();
+        // ventes sur un rayon vide
+        Integer plusBas = null;
+        for (Etape e : lignes) {
+            if ("VENTE".equals(e.sorte) && e.rayon != null && e.rayon < 0 && (plusBas == null || e.rayon < plusBas)) {
+                plusBas = e.rayon;
+            }
+        }
+        if (plusBas != null) {
+            phrases.add("Le rayon est descendu jusqu'à " + plusBas + " : " + boites(-plusBas)
+                    + " vendue(s) alors que le rayon était vide (aucun réappro rayon enregistré avant ces ventes).");
+        }
+        boolean rayonVersReserve = TSuggestionReserve.CATEGORIE_RESERVE.equals(l.categorie);
+        // mouvements depuis la creation, hors traitement de la suggestion
+        List<Etape> apres = new ArrayList<>();
+        boolean vuCreation = false;
+        for (Etape e : lignes) {
+            if ("CREATION".equals(e.sorte)) {
+                vuCreation = true;
+            } else if (vuCreation && !"TRAITEMENT".equals(e.sorte)) {
+                apres.add(e);
+            }
+        }
+        if (apres.isEmpty()) {
+            phrases.add("Aucun mouvement depuis la création de la suggestion : la proposition est restée valable.");
+        }
+        if (TRAITEMENT_OK.equals(l.etat)) {
+            phrases.add("La ligne a été traitée" + (l.dateTraitement != null ? " le " + date(l.dateTraitement) : "")
+                    + " : " + boites(l.deplacee) + " déplacée(s).");
+            return String.join(" ", phrases);
+        }
+        if (rayonVersReserve) {
+            return String.join(" ", phrases);
+        }
+        // reserve -> rayon : le dernier mouvement qui a baisse la reserve depuis la creation
+        Etape baisse = null;
+        for (Etape e : apres) {
+            if (e.mvt != null && e.mvt.reserveApres < e.mvt.reserveAvant) {
+                baisse = e;
+            }
+        }
+        int reserveMaintenant = l.reserveActuel != null ? l.reserveActuel
+                : (lignes.isEmpty() || lignes.get(lignes.size() - 1).reserve == null ? l.reserve
+                        : lignes.get(lignes.size() - 1).reserve);
+        if (baisse != null) {
+            MouvementReserve m = baisse.mvt;
+            if (TMouvementReserve.TYPE_REASSORT.equals(m.type)) {
+                phrases.add("Le réappro rayon du " + date(m.date) + " (" + boites(m.qte)
+                        + (m.login.isEmpty() ? "" : ", par " + m.login)
+                        + ") a déjà pris la réserve : elle est passée à " + m.reserveApres + ".");
+            } else {
+                List<String> precisions = new ArrayList<>();
+                if (!m.inventaire() && !m.motif.isEmpty()) {
+                    precisions.add(m.motif);
+                }
+                if (!m.login.isEmpty()) {
+                    precisions.add(m.login);
+                }
+                phrases.add((m.inventaire() ? "L'inventaire de réserve du " : "L'ajustement réserve du ") + date(m.date)
+                        + (precisions.isEmpty() ? "" : " (" + String.join(", ", precisions) + ")")
+                        + " a mis la réserve à " + m.reserveApres + ".");
+            }
+        }
+        int aEnvoyer = l.retenue > 0 ? l.retenue : l.propose;
+        if (reserveMaintenant <= 0) {
+            phrases.add("La réserve est à 0 : rien à envoyer.");
+        } else if (reserveMaintenant < aEnvoyer) {
+            phrases.add("La réserve ne contient plus que " + reserveMaintenant + " : seulement " + reserveMaintenant
+                    + " peuvent être envoyées sur les " + aEnvoyer + " retenues.");
+        } else if (!apres.isEmpty()) {
+            phrases.add(
+                    "La réserve (" + reserveMaintenant + ") permet toujours d'envoyer les " + aEnvoyer + " retenues.");
+        }
+        return String.join(" ", phrases);
+    }
+
+    private static int compare(Date a, Date b) {
+        if (a == null) {
+            return b == null ? 0 : -1;
+        }
+        return b == null ? 1 : a.compareTo(b);
+    }
+
+    private static String premiereMajuscule(String s) {
+        if (s == null || s.isEmpty()) {
+            return "Mouvement";
+        }
+        String b = s.trim().toLowerCase();
+        return Character.toUpperCase(b.charAt(0)) + b.substring(1);
+    }
+}
