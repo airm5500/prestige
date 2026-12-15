@@ -97,7 +97,8 @@ try {
   /* 2e passe de Codex (15/12) */
   // journal a l'ancien format (liste d'identifiants sans nom d'origine) : signale et garde, rien n'est supprime
   const vieux = p3.leurre('ZZE2E-TRACES-VIEUX', LIBELLE + ' VIEUX', null);
-  for (const contenu of ['{"t_inventaire":["ZZE2E-TRACES-VIEUX"]}', '{"t_inventaire":[{"id":"ZZE2E-TRACES-VIEUX","hex":"41!42"}]}']) {
+  for (const contenu of ['{"t_inventaire":["ZZE2E-TRACES-VIEUX"]}', '{"t_inventaire":[{"id":"ZZE2E-TRACES-VIEUX","hex":"41!42"}]}',
+    '{"t_inventaire":null}', '[]']) {
     fs.writeFileSync(fichierJournal, contenu);
     let refuse = false;
     try { p3.retirer(); } catch (e) { refuse = /illisible|invalide/.test(e.message); }
@@ -140,7 +141,7 @@ try {
   traces.journal(NOM_TEST).oublier('t_inventaire');
   ok('L inventaire au meme prefixe qui n est pas du controle survit au nettoyage final', horsTest && horsTest.present());
   if (horsTest) { horsTest.retirer(); }
-  ok('Aucune trace laissee', q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID LIKE BINARY 'ZZE2E-TRACES-%'") === '0');
+  ok('Aucune trace laissee', q('SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID IN ' + NOTRES) === '0');
 }
 const ko = res.filter((x) => !x.c).length;
 console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));

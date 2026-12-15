@@ -34,9 +34,15 @@ function journal(nomTest) {
   const charger = () => {
     let texte;
     try { texte = fs.readFileSync(fichier, 'utf8'); } catch (e) { if (e.code === 'ENOENT') { return {}; } throw e; }
-    try { return JSON.parse(texte); } catch (e) {
+    let o;
+    try { o = JSON.parse(texte); } catch (e) {
       throw new Error('journal des traces d\'essai illisible, garde pour examen : ' + fichier);
     }
+    // un objet dont chaque cle porte une liste ; tout autre contenu est refuse, jamais lu comme vide
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some((k) => !Array.isArray(o[k]))) {
+      throw new Error('journal des traces d\'essai invalide, garde pour examen : ' + fichier);
+    }
+    return o;
   };
   const ecrire = (o) => {
     fs.mkdirSync(DOSSIER, { recursive: true });
