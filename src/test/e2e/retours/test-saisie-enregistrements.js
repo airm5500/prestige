@@ -20,7 +20,7 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const M = 'ZZSAISIE';
 const suffixe = String(Date.now()).slice(-6);
 const CIPS = []; // CIP envoyes par ce lancement, seuls retires par le nettoyage
-const DEBUT = q('SELECT NOW()'); // un article deja present avec l'un de ces CIP n'est jamais retire
+const DEBUT = q('SELECT NOW()'); // un article cree avant cette seconde avec l'un de ces CIP n'est pas retire
 const cipEnvoye = (cip) => { CIPS.push(cip); return cip; };
 const LONG = M + 'X'.repeat(3000);
 
@@ -156,6 +156,8 @@ function nettoyer() {
   } finally {
     await b.close();
     nettoyer();
+    ok('Articles d\'essai retirés, y compris par leur CIP', !CIPS.length || q("SELECT COUNT(*) FROM t_famille WHERE int_CIP IN ('"
+      + CIPS.join("','") + "') AND dt_CREATED >= '" + DEBUT + "'") === '0', CIPS.join(','));
     ok('Données d\'essai retirées', q("SELECT (SELECT COUNT(*) FROM t_client WHERE str_FIRST_NAME LIKE '" + M + "%' OR str_LAST_NAME LIKE '" + M + "%') + (SELECT COUNT(*) FROM t_famille WHERE str_DESCRIPTION LIKE '" + M + "%' OR str_NAME LIKE '" + M + "%') + (SELECT COUNT(*) FROM t_employe WHERE nom LIKE '" + M + "%')") === '0');
     const ko = res.filter((x) => !x.c).length;
     console.log('\n' + (res.length - ko) + '/' + res.length + ' OK');
