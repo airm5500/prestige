@@ -8,11 +8,13 @@
 ALTER TABLE t_suggestion_reserve ADD COLUMN IF NOT EXISTS lg_BON_LIVRAISON_ID VARCHAR(40) NULL;
 
 -- Reprise des suggestions deja creees par une entree en stock : le BL est retrouve par le numero du commentaire
--- (« Entree en stock du BL <numero> »), seulement s'il n'y a qu'un BL clos a ce numero ; sinon la suggestion reste
--- sans BL (pas d'icone) plutot que de montrer un BL qui n'est peut-etre pas le sien.
+-- (« Entree en stock du BL <numero> », numero sans les espaces autour, comme a la creation), seulement si un seul BL,
+-- tous statuts confondus, porte ce numero et qu'il est clos. Sinon (deux grossistes au meme numero, BL annule puis
+-- ressaisi : l'annule garde le statut delete) la suggestion reste sans BL, donc sans icone, plutot que de montrer un
+-- BL qui n'est peut-etre pas le sien (contre-verification de Codex).
 UPDATE t_suggestion_reserve s
-JOIN (SELECT str_REF_LIVRAISON, MIN(lg_BON_LIVRAISON_ID) AS bl FROM t_bon_livraison WHERE str_STATUT = 'is_Closed'
-      GROUP BY str_REF_LIVRAISON HAVING COUNT(*) = 1) b
-  ON b.str_REF_LIVRAISON = SUBSTRING(s.str_COMMENTAIRE, LOCATE(' du BL ', s.str_COMMENTAIRE) + 7)
+JOIN (SELECT TRIM(str_REF_LIVRAISON) AS numero, MIN(lg_BON_LIVRAISON_ID) AS bl FROM t_bon_livraison
+      GROUP BY TRIM(str_REF_LIVRAISON) HAVING COUNT(*) = 1 AND MAX(str_STATUT) = 'is_Closed') b
+  ON b.numero = TRIM(SUBSTRING(s.str_COMMENTAIRE, LOCATE(' du BL ', s.str_COMMENTAIRE) + 7))
 SET s.lg_BON_LIVRAISON_ID = b.bl
 WHERE s.lg_BON_LIVRAISON_ID IS NULL AND s.str_ORIGINE = 'AUTOMATIQUE' AND s.str_COMMENTAIRE LIKE 'Entr_e en stock du BL %';

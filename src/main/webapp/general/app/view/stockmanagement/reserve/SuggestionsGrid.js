@@ -330,7 +330,9 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
                 {
                     // Meme code couleur que la colonne du sens : la reference se lit d'un coup
                     // d'oeil sans avoir a parcourir la ligne.
-                    header: 'Référence', dataIndex: 'str_REF', width: 166,
+                    /* plan du 15/12, point 7 : une reference longue (ancien format, 20 caracteres) suivie de l'icone du
+                       BL passe a la ligne au lieu d'etre coupee */
+                    header: 'Référence', dataIndex: 'str_REF', width: 166, tdCls: 'sugg-retour',
                     renderer: function (v, m, rec) {
                         m.style = 'color:' + (rec.get('str_CATEGORIE') === 'RESERVE'
                                 ? '#c26500' : '#256b2a') + ';font-weight:bold;';
@@ -450,19 +452,28 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
         });
 
         if (!Ext.get('sugg-bl-info-style')) {
-            Ext.util.CSS.createStyleSheet('.sugg-bl-info{display:inline-block;width:15px;height:15px;margin-left:6px;'
+            Ext.util.CSS.createStyleSheet('.sugg-bl-info{display:inline-block;width:15px;height:15px;margin-left:3px;'
                     + 'border-radius:50%;background:#1E5FA8;color:#fff;font:bold 11px/15px Georgia,serif;text-align:center;'
                     + 'cursor:pointer;vertical-align:1px;font-style:italic}.sugg-bl-info:hover{background:#c26500}'
                     + '.sugg-bl-table td{padding:1px 10px 1px 0;white-space:nowrap}.sugg-bl-table td.v{font-weight:bold}',
                     'sugg-bl-info-style');
         }
-        me.on('destroy', me.fermerBl, me);
+        /* contre-verification de Codex : la bulle fixe se ferme quand sa ligne disparait (liste rechargee, page
+           suivante, grille masquee, autre onglet) */
+        me.on({destroy: me.fermerBl, hide: me.fermerBl, deactivate: me.fermerBl, scope: me});
+        me.on('afterrender', function () {
+            var onglets = me.up('tabpanel');
+            if (onglets) {
+                me.mon(onglets, 'tabchange', me.fermerBl, me);
+            }
+        }, me, {single: true});
         if (!Ext.get('sugg-retour-style')) {
             Ext.util.CSS.createStyleSheet('.sugg-retour .x-grid-cell-inner{white-space:normal;overflow-wrap:anywhere;'
                     + 'word-break:break-word;text-overflow:clip}', 'sugg-retour-style');
         }
         me.callParent();
         me.getStore().on('load', me.majBoutonSuppression, me);
+        me.getStore().on('beforeload', me.fermerBl, me);
     },
 
     /** Montant du BL, en entier avec un espace pour les milliers (independant du separateur global d'Ext). */
@@ -486,7 +497,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.SuggestionsGrid', {
         if (!rec.get('bl')) {
             return '';
         }
-        return '<span class="sugg-bl-info" role="button" aria-label="BL de la suggestion" data-qtip="'
+        return ' <span class="sugg-bl-info" role="button" aria-label="BL de la suggestion" data-qtip="'
                 + Ext.String.htmlEncode(this.texteBl(rec)) + '">i</span>';
     },
 

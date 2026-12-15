@@ -14,8 +14,12 @@
  *  3. clic sur l'icône : la bulle reste affichée sans la souris, avec les mêmes informations ; Échap la ferme ;
  *  4. une suggestion sans BL (manuelle) n'a pas d'icône ; ergonomie de la liste aux trois tailles ;
  *  5. bilan : une seule suggestion créée par l'entrée, deux lignes ; aucune erreur JavaScript ;
- *  6. reprise de V8.6.9 (anciennes suggestions sans BL) : rattachée si un seul BL clos porte le numéro, laissée sans BL
- *     si le numéro est ambigu (ici : le BL et son leurre) ou si la suggestion est manuelle.
+ *  6. reprise de V8.6.9 (anciennes suggestions sans BL), rejouée sur les seules suggestions du test : rattachée si un
+ *     seul BL porte le numéro et qu'il est clos (aussi quand le BL a des espaces autour du numéro, comme 9 BL de
+ *     laborex_v1_db), laissée sans BL si le numéro est ambigu (le BL et son leurre ; un BL annulé puis ressaisi au même
+ *     numéro) ou si la suggestion est manuelle.
+ * Contre-vérification de Codex : bulle fermée par sa croix, au changement d'onglet et au rechargement de la liste ;
+ * double-clic sur l'icône sans ouvrir la suggestion ; chaque libellé suivi de sa propre valeur.
  * Lancement seul : node src/test/e2e/reserve/test-suggestion-bl-info-1512.js
  */
 const { chromium } = require('playwright-core');
@@ -36,6 +40,9 @@ const BL = 'ZZE2E-P7-BL-' + SUF, ORD = 'ZZE2E-P7-OR-' + SUF, REF = 'ZZE2EP7' + S
 const BL2 = 'ZZE2E-P7-LE-' + SUF, ORD2 = 'ZZE2E-P7-OL-' + SUF;
 const MANU = 'ZZE2E-P7-SM-' + SUF;
 const BL3 = 'ZZE2E-P7-UN-' + SUF, REF3 = 'ZZE2EP7U' + SUF;
+const BL4 = 'ZZE2E-P7-AN-' + SUF, BL4B = 'ZZE2E-P7-RS-' + SUF, REF4 = 'ZZE2EP7A' + SUF;
+const BL5 = 'ZZE2E-P7-ES-' + SUF, REF5 = 'ZZE2EP7E' + SUF;
+const TOUS_BL = [BL, BL2, BL3, BL4, BL4B, BL5].map((x) => `'${x}'`).join(',');
 const debut = q('SELECT NOW() - INTERVAL 1 SECOND');
 const CANDIDATS = " FROM t_famille f JOIN t_famille_stock s ON s.lg_FAMILLE_ID = f.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1' AND s.str_STATUT = 'enable'"
   + " WHERE f.str_STATUT = 'enable' AND COALESCE(f.bool_RESERVE, 0) = 0 AND f.int_PRICE > 100 AND f.int_PAF > 0"
@@ -57,7 +64,7 @@ function retirer() {
     + `DELETE FROM t_warehouse WHERE str_REF_LIVRAISON = '${REF}'; DELETE FROM t_lot WHERE str_REF_LIVRAISON = '${REF}';`
     + `DELETE FROM notification WHERE entity_ref IN ('${BL}', '${BL2}');`
     + `DELETE FROM t_event_log WHERE dt_CREATED >= '${debut}' AND str_DESCRIPTION LIKE '%${REF}%';`
-    + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN ('${BL}', '${BL2}'); DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN ('${BL}', '${BL2}', '${BL3}');`
+    + `DELETE FROM t_bon_livraison_detail WHERE lg_BON_LIVRAISON_ID IN ('${BL}', '${BL2}'); DELETE FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN (${TOUS_BL});`
     + `DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID LIKE 'ZZE2E-P7-RP-${SUF}-%';`
     + `DELETE FROM t_order_detail WHERE lg_ORDER_ID IN ('${ORD}', '${ORD2}'); DELETE FROM t_order WHERE lg_ORDER_ID IN ('${ORD}', '${ORD2}');`);
 }
@@ -105,10 +112,12 @@ const montant = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 (async () => {
   ok('Précondition : 2 produits d\'un même grossiste et un second grossiste', P.length === 2 && !!G2, P.length + ' ' + G + ' ' + G2);
   if (P.length !== 2 || !G2) { process.exit(1); }
-  droits.forEach((d) => d.accorder());
-  creer();
-  const b = await ENV_E2E.lancer(chromium);
+  let b = null;
   try {
+    /* contre-verification de Codex : la preparation est dans le try, le nettoyage passe meme si elle echoue */
+    droits.forEach((d) => d.accorder());
+    creer();
+    b = await ENV_E2E.lancer(chromium);
     const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage();
     const erreurs = []; p.on('pageerror', (e) => erreurs.push(String(e.message)));
     await connexion(p, ENV_E2E.LOGIN, 'e2etest');
@@ -175,6 +184,11 @@ const montant = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
       const manque = Object.entries(attendu).filter(([, v]) => t.indexOf(v) < 0).map(([k, v]) => k + '=' + v);
       ok(`${etape} : date d'entrée et heure, n° de BL, grossiste, date du BL, HT, TVA, TTC, opérateur = base`, manque.length === 0 && /entr/i.test(t), manque.join(', ') + ' / ' + t);
       ok(`${etape} : les montants du leurre (même numéro, autre grossiste) n'apparaissent pas`, t.indexOf(montant(99000)) < 0 && t.indexOf(montant(100000)) < 0, t);
+      /* chaque libelle suivi de SA valeur (une inversion HT / TVA serait vue) */
+      const paires = [['Entrée en stock le', attendu.entree], ['N° de BL', attendu.numero], ['Grossiste', attendu.grossiste], ['Date du BL', attendu.dateBl],
+        ['Montant HT', attendu.ht], ['TVA', attendu.tva], ['Montant TTC', attendu.ttc], ['Opérateur', attendu.operateur]]
+        .filter(([l, v]) => t.indexOf(l + ' ' + v) < 0).map(([l, v]) => l + ' ' + v);
+      ok(`${etape} : chaque libellé est suivi de sa propre valeur`, paires.length === 0, paires.join(', '));
     };
     if (await info.count()) {
       await info.hover();
@@ -188,11 +202,60 @@ const montant = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
       await p.keyboard.press('Escape');
       await p.waitForTimeout(600);
       ok('3. Échap ferme la bulle', !(await bulle()).includes(REF), await bulle());
+      const grilleId = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getId());
+      const rouvrir = async () => { await info.click(); await p.mouse.move(5, 5); await p.waitForTimeout(900); return (await bulle()).includes('BL de la suggestion'); };
+      /* croix de la bulle */
+      const ouverte1 = await rouvrir();
+      await p.locator('.x-tip .x-tool-close').filter({ visible: true }).first().click();
+      await p.waitForTimeout(600);
+      ok('3. La croix ferme la bulle', ouverte1 && !(await bulle()).includes(REF), ouverte1 + ' / ' + await bulle());
+      /* rechargement de la liste par « Rechercher » */
+      const ouverte2 = await rouvrir();
+      await p.locator('#' + grilleId + ' .x-btn').filter({ visible: true, hasText: /^\s*Rechercher\s*$/ }).first().click();
+      await p.waitForFunction((g) => !Ext.getCmp(g).getStore().isLoading(), grilleId, { timeout: 60000 });
+      await p.waitForTimeout(800);
+      ok('3. Rechercher (liste rechargée) ferme la bulle', ouverte2 && !(await bulle()).includes(REF), ouverte2 + ' / ' + await bulle());
+      /* changement d'onglet */
+      const ouverte3 = await rouvrir();
+      await p.locator('#reservemanagerID .x-tab').filter({ visible: true }).filter({ hasNotText: 'SUGGESTIONS' }).first().click();
+      await p.waitForTimeout(800);
+      ok('3. Changer d\'onglet ferme la bulle', ouverte3 && !(await bulle()).includes(REF), ouverte3 + ' / ' + await bulle());
+      await p.locator('#reservemanagerID .x-tab').filter({ visible: true, hasText: 'SUGGESTIONS' }).first().click();
+      await p.waitForFunction((g) => Ext.getCmp(g).isVisible(true) && !Ext.getCmp(g).getStore().isLoading(), grilleId, { timeout: 60000 });
+      await p.waitForTimeout(800);
+      /* double-clic sur l'icone : bulle, mais la suggestion ne s'ouvre pas */
+      const fenetres = () => p.evaluate(() => Ext.ComponentQuery.query('window{isVisible()}').length);
+      const avantF = await fenetres();
+      await info.dblclick();
+      await p.waitForTimeout(1500);
+      ok('3. Double-clic sur l\'icône : la suggestion ne s\'ouvre pas', await fenetres() === avantF, avantF + ' -> ' + await fenetres());
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(400);
     } else {
       ok('2. Survol de l\'icône', false, 'icône absente');
       ok('3. Clic sur l\'icône', false, 'icône absente');
     }
-    /* ---- 4. suggestion sans BL ---- */
+    /* ---- 4. suggestion sans BL ; reference la plus longue (ancien format, 20 caracteres) avec l'icone ---- */
+    if (colonneBl()) {
+      exec(`INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE, str_ORIGINE, str_STATUT, str_COMMENTAIRE, lg_EMPLACEMENT_ID, lg_BON_LIVRAISON_ID, lg_USER_CREATEUR_ID, dt_CREATED, dt_UPDATED)`
+        + ` SELECT 'ZZE2E-P7-RP-${SUF}-L', 'SR-RES-261215-235959', 'RESERVE', 'AUTOMATIQUE', 'A_TRAITER', 'ZZE2E', '1', '${BL}', u.lg_USER_ID, NOW(), NOW() FROM t_user u WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}'`);
+      await p.evaluate(() => Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().load());
+      await p.waitForFunction(() => !Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore().isLoading(), null, { timeout: 60000 });
+      await p.waitForTimeout(800);
+      const longue = p.locator('.x-grid-row').filter({ visible: true, hasText: 'SR-RES-261215-235959' }).first();
+      ok('4. Référence la plus longue : l\'icône suit la référence', await longue.locator('.sugg-bl-info').count() === 1);
+      for (const [w, h] of [[1280, 600], [1366, 768], [1920, 1080]]) {
+        await p.setViewportSize({ width: w, height: h });
+        await p.waitForTimeout(700);
+        const m = await longue.evaluate((tr) => { const i = tr.querySelector('.sugg-bl-info'), inner = i && i.closest('.x-grid-cell-inner');
+          if (!i) { return null; } const a = i.getBoundingClientRect(), c = inner.getBoundingClientRect();
+          return { icone: [Math.round(a.left), Math.round(a.right), Math.round(a.top), Math.round(a.bottom)], cellule: [Math.round(c.left), Math.round(c.right), Math.round(c.top), Math.round(c.bottom)],
+            coupe: inner.scrollWidth > inner.clientWidth + 1, lignes: Math.round(c.height) }; });
+        ok(`[${w}x${h}] 4. Référence la plus longue et son icône : entières dans la cellule, rien de coupé`, !!m && !m.coupe && m.icone[1] <= m.cellule[1] + 1
+          && m.icone[0] >= m.cellule[0] && m.icone[3] <= m.cellule[3] + 1, JSON.stringify(m));
+      }
+      await p.setViewportSize({ width: 1366, height: 768 });
+    }
     const manu = p.locator('.x-grid-row').filter({ visible: true, hasText: 'SR-RES-ZZE2E' + SUF }).first();
     ok('4. Une suggestion manuelle (sans BL) n\'a pas d\'icône', await manu.count() === 1 && await manu.locator('.sugg-bl-info').count() === 0, await manu.count());
     const PRE = 'défaut préexistant, colonne non modifiée';
@@ -206,21 +269,26 @@ const montant = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
     const sql = require('fs').readFileSync(require('path').join(__dirname, '../../../main/resources/db/migration/V8.6.9__suggestion_reserve_bon_livraison.sql'), 'utf8')
       .split('\n').filter((l) => !/^\s*--/.test(l)).join('\n');
     const reprise = sql.slice(sql.indexOf('UPDATE t_suggestion_reserve s'));
-    exec(`INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, lg_ORDER_ID, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID)`
-      + ` SELECT '${BL3}', '${REF3}', CURDATE(), 1, 0, 1, '${ORD}', 'is_Closed', NOW(), NOW(), u.lg_USER_ID FROM t_user u WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}';`
-      + [['1', 'AUTOMATIQUE', REF3], ['2', 'AUTOMATIQUE', REF], ['3', 'MANUELLE', REF3]].map(([n, o, r]) => `INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE,`
+    /* contre-verification de Codex : la reprise rejouee ne touche que les suggestions du test */
+    const repriseTest = reprise.trim().replace(/;\s*$/, '') + ` AND s.lg_SUGGESTION_RESERVE_ID LIKE 'ZZE2E-P7-RP-${SUF}-%';`;
+    const blEssai = (id, ref, statut) => `INSERT INTO t_bon_livraison (lg_BON_LIVRAISON_ID, str_REF_LIVRAISON, dt_DATE_LIVRAISON, int_MHT, int_TVA, int_HTTC, lg_ORDER_ID, str_STATUT, dt_CREATED, dt_UPDATED, lg_USER_ID)`
+      + ` SELECT '${id}', '${ref}', CURDATE(), 1, 0, 1, '${ORD}', '${statut}', NOW(), NOW(), u.lg_USER_ID FROM t_user u WHERE u.str_LOGIN = '${ENV_E2E.LOGIN}';`;
+    exec(blEssai(BL3, REF3, 'is_Closed') + blEssai(BL4, REF4, 'delete') + blEssai(BL4B, REF4, 'is_Closed') + blEssai(BL5, ' ' + REF5, 'is_Closed')
+      + [['1', 'AUTOMATIQUE', REF3], ['2', 'AUTOMATIQUE', REF], ['3', 'MANUELLE', REF3], ['4', 'AUTOMATIQUE', REF4], ['5', 'AUTOMATIQUE', REF5]].map(([n, o, r]) => `INSERT INTO t_suggestion_reserve (lg_SUGGESTION_RESERVE_ID, str_REF, str_CATEGORIE,`
         + ` str_ORIGINE, str_STATUT, str_COMMENTAIRE, lg_EMPLACEMENT_ID, dt_CREATED, dt_UPDATED) VALUES ('ZZE2E-P7-RP-${SUF}-${n}', 'SR-ZZ${n}${SUF}', 'RESERVE', '${o}', 'TRAITEE',`
         /* « é » ecrit par son code UTF-8 : la ligne de commande Windows du client mariadb ne le transmet pas tel quel */
-        + ` CONCAT('Entr', CONVERT(0xC3A9 USING utf8mb4), 'e en stock du BL ${r}'), '1', NOW(), NOW());`).join('') + reprise);
+        + ` CONCAT('Entr', CONVERT(0xC3A9 USING utf8mb4), 'e en stock du BL ${r}'), '1', NOW(), NOW());`).join('') + repriseTest);
     const lien = (n) => q(`SELECT IFNULL(lg_BON_LIVRAISON_ID, '') FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = 'ZZE2E-P7-RP-${SUF}-${n}'`);
     ok('6. Reprise : un seul BL clos au numéro → rattachée à ce BL', lien('1') === BL3, lien('1'));
     ok('6. Reprise : numéro porté par deux BL clos (BL et leurre) → sans BL, pas d\'icône trompeuse', lien('2') === '', lien('2'));
     ok('6. Reprise : suggestion manuelle → sans BL', lien('3') === '', lien('3'));
+    ok('6. Reprise : BL annulé puis ressaisi au même numéro → sans BL (pas le BL ressaisi)', lien('4') === '', lien('4'));
+    ok('6. Reprise : numéro du BL précédé d\'un espace → rattachée à ce BL', lien('5') === BL5, lien('5'));
     ok('6. Reprise rejouée : la suggestion du test garde son BL', q(`SELECT lg_BON_LIVRAISON_ID FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${S[0]}'`) === BL);
   } catch (e) {
     ok('Le test va jusqu\'au bout', false, String(e && e.stack).slice(0, 600));
   } finally {
-    await b.close();
+    if (b) { await b.close(); }
     remettre();
     droits.forEach((d) => d.reprendre());
     ok('Nettoyage : BL, suggestions et produits d\'essai retirés ou remis', q(`SELECT COUNT(*) FROM t_bon_livraison WHERE lg_BON_LIVRAISON_ID IN ('${BL}', '${BL2}')`) === '0'
