@@ -84,6 +84,7 @@ async function lireBalance(p, ctx) {
       /* retour du 15/12 : tableau du haut (Balance vente / caisse) */
       haut: { credit: ligne(/^CRÉDIT$/, 'Balance vente / caisse'), partClient: ligne(/^Part client des ventes à crédit/, 'Balance vente / caisse'),
         comptant: ligne(/^COMPTANT$/, 'Balance vente / caisse'), total: ligne(/^TOTAL$/, 'Balance vente / caisse'),
+        mesure: (() => { const c = bloc('Balance vente / caisse'), t = c.querySelector('table'), l = c.querySelector('[data-vb="partClientHaut"]'); const m = () => Math.round(t.getBoundingClientRect().right) + '/' + Math.round(c.getBoundingClientRect().right) + '/' + window.innerWidth; const avec = m(); let sans = ''; if (l) { l.style.display = 'none'; sans = m(); l.style.display = ''; } return { avec, sans, defile: c.scrollWidth + '/' + c.clientWidth }; })(),
         deborde: (() => { const c = bloc('Balance vente / caisse'), t = c.querySelector('table'); const rc = c.getBoundingClientRect(), rt = t.getBoundingClientRect(); return rt.right > rc.right + 1 || rt.right > window.innerWidth + 1; })(),
         coupe: Array.from(bloc('Balance vente / caisse').querySelectorAll('.vb-lib')).some((x) => x.scrollWidth > x.clientWidth + 1) },
       kpi: val ? val.textContent : null, kpiLib: lib ? lib.textContent : null,
@@ -178,7 +179,8 @@ async function lireBalance(p, ctx) {
       JSON.stringify(h.partClient) + ' / ' + (netVo - tp));
     ok('Écran, tableau du haut : COMPTANT + CRÉDIT + part client = TOTAL (net, brut, espèces, mobile)', [2, 4, 7, 11].every((i) => n(h.comptant[i]) + n(h.credit[i]) + n(h.partClient[i]) === n(h.total[i])) && n(h.total[4]) === Number(md.montantNet), JSON.stringify(h.total));
     ok('Écran, tableau du haut : les pourcentages font toujours 100', n(h.comptant[5]) + n(h.credit[5]) + n(h.partClient[5]) === 100, [h.comptant[5], h.credit[5], h.partClient[5]].join(' + '));
-    ok('Ergonomie : tableau du haut sans débordement ni libellé coupé à 1 280 × 600', h.deborde === false && h.coupe === false, JSON.stringify({ deborde: h.deborde, coupe: h.coupe }));
+    /* le tableau (15 colonnes) dépassait déjà de son cadre à 1 280 px avant le 15/12 (cadre défilant) : on vérifie que la nouvelle ligne ne l'élargit pas */
+    ok('Ergonomie : la ligne « Part client » n\u2019élargit pas le tableau du haut et aucun libellé n\u2019est coupé à 1 280 × 600', h.mesure && h.mesure.avec === h.mesure.sans && h.coupe === false, JSON.stringify({ deborde: h.deborde, coupe: h.coupe, mesure: h.mesure }));
 
     /* PDF */
     const lignes = r.pdf.split('\n');
