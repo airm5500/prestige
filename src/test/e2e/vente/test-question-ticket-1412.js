@@ -6,7 +6,7 @@
  * Parcours a l'ecran de vente (clavier et souris), ventes reelles closes :
  *  1. parametre 0, comptant, quantite 2 : pas de question, ticket imprime d'office (demande /vente/ticket/vno) ;
  *  2. parametre 0, assurance (70 %) : pas de question, ticket imprime d'office (demande /vente/ticket/vo) ;
- *  3. parametre 0, carnet : la question est posee ; « Non » : aucun ticket demande ;
+ *  3. parametre 0, carnet : la question est posee ; « Non » : aucun ticket demande ; 3 bis. « Oui » : un ticket, un seul ;
  *  4. parametre 1, carnet : la question est posee (inchange) ;
  *  5. parametre 1, comptant, quantite 3 : la question est posee (inchange) ;
  *  6. vente en depot (meme regle, controleur VenteEnDepotCtr) : regle de decision lue dans la page pour les types
@@ -42,7 +42,7 @@ async function quantite(p, cipProduit, k) {
 }
 
 /* Net, montant recu, cloture au bouton ; observe la question pendant 6 s et repond « Non » ; tickets demandes notes. */
-async function cloturer(p, tickets) {
+async function cloturer(p, tickets, reponse) {
   const avantTickets = tickets.length;
   const net = p.waitForResponse((x) => /\/vente\/net\//.test(x.url()), { timeout: 30000 }).catch(() => {});
   await vues.cliquer(p, 'doventemanager #contenu [xtype=toolbar] #netBtn');
@@ -69,7 +69,7 @@ async function cloturer(p, tickets) {
     if (demandes.length && !(await L.venteCourante(p))) { await p.waitForTimeout(1500); if (await questionVisible(p)) { question = true; } break; }
     await p.waitForTimeout(200);
   }
-  if (question) { await vues.repondre(p, 'no'); }
+  if (question) { await vues.repondre(p, reponse || 'no'); }
   await p.waitForTimeout(2000);
   for (let i = 0; i < 3 && await vues.texteMessage(p); i++) { await vues.repondre(p, 'ok').catch(() => vues.repondre(p, 'no').catch(() => {})); await p.waitForTimeout(500); }
   p.off('request', ecoute);
@@ -86,9 +86,9 @@ function verifierBilan(nom, id, P, qte, avant) {
   let sess;
   try {
     A.ouvrirCaisse();
-    const P = [0, 1, 2, 3, 4].map((i) => L.produitSimple(310 + i));
+    const P = [0, 1, 2, 3, 4, 5].map((i) => L.produitSimple(310 + i));
     const cips = P.map((x) => L.cip(x));
-    ok('Précondition : cinq produits distincts à CIP unique', new Set(P.map((x) => x.id)).size === 5 && cips.every(Boolean), cips.join(','));
+    ok('Précondition : six produits distincts à CIP unique', new Set(P.map((x) => x.id)).size === 6 && cips.every(Boolean), cips.join(','));
     A.parametre('KEY_IMPRIMER_TICKET_CAISSE', '0');
     sess = await L.connecterEtOuvrirVente();
     const { p, api } = sess;
@@ -105,7 +105,7 @@ function verifierBilan(nom, id, P, qte, avant) {
       await quantite(p, cips[0], 2);
       const id = await L.venteCourante(p); L.noterVente(id);
       const r = await cloturer(p, tickets);
-      ok('1. Paramètre 0, comptant : pas de question, ticket imprimé d\'office', !r.question && r.tickets.indexOf('vno') >= 0 && r.demandes === 1, JSON.stringify(r));
+      ok('1. Paramètre 0, comptant : pas de question, ticket imprimé d\'office, une seule fois', !r.question && JSON.stringify(r.tickets) === '["vno"]' && r.demandes === 1, JSON.stringify(r));
       verifierBilan('1. Comptant', id, P[0], 2, avant);
     }
 
@@ -121,7 +121,7 @@ function verifierBilan(nom, id, P, qte, avant) {
       await L.taperArticle(p, cips[1]);
       const id = await L.venteCourante(p); L.noterVente(id);
       const r = await cloturer(p, tickets);
-      ok('2. Paramètre 0, assurance : pas de question, ticket imprimé d\'office', !r.question && r.tickets.indexOf('vo') >= 0 && r.demandes === 1, JSON.stringify(r));
+      ok('2. Paramètre 0, assurance : pas de question, ticket imprimé d\'office, une seule fois', !r.question && JSON.stringify(r.tickets) === '["vo"]' && r.demandes === 1, JSON.stringify(r));
       verifierBilan('2. Assurance', id, P[1], 1, avant);
     }
 
@@ -144,6 +144,13 @@ function verifierBilan(nom, id, P, qte, avant) {
       const r = await cloturer(p, tickets);
       ok('3. Paramètre 0, carnet : la question est posée ; « Non » : aucun ticket demandé', r.question && r.tickets.length === 0 && r.demandes === 1, JSON.stringify(r));
       verifierBilan('3. Carnet', v.id, P[2], 1, v.avant);
+    }
+    {
+      const v = await venteCarnet(5, 'QT14C3');
+      await quantite(p, cips[5], 2);
+      const r = await cloturer(p, tickets, 'yes');
+      ok('3 bis. Paramètre 0, carnet : la question est posée ; « Oui » : un ticket, un seul', r.question && JSON.stringify(r.tickets) === '["vo"]' && r.demandes === 1, JSON.stringify(r));
+      verifierBilan('3 bis. Carnet', v.id, P[5], 2, v.avant);
     }
 
     /* 4. parametre 1, carnet */
