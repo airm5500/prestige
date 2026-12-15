@@ -105,6 +105,14 @@ public interface InventaireService {
     org.json.JSONObject updateQuantiteLigne(Long ligneId, Integer quantite);
 
     /**
+     * Demande 82 A : saisie « ajouter » d'un terminal, additionnee par le serveur dans une seule instruction (deux
+     * terminaux sur la meme ligne s'additionnent) ; la cle du terminal empeche de compter deux fois une saisie
+     * renvoyee. Le retour porte {@code status} quand il n'est pas 200 ; la quantite finale n'est rendue qu'avec le
+     * droit de voir le deja compte.
+     */
+    org.json.JSONObject ajouterQuantiteLigne(Long ligneId, Integer quantite, String cle, boolean voirDejaCompte);
+
+    /**
      * Retire une ligne d'un inventaire. Remplace le mode {@code deleteInventaireFamille} de ws_transactions.jsp.
      *
      * <p>
