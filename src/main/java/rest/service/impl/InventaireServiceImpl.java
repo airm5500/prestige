@@ -702,6 +702,108 @@ public class InventaireServiceImpl implements InventaireService {
         return json.put("success", 1).put("int_NUMBER", quantite);
     }
 
+    /** Demande 82 A : mode de la saisie ; absent = remplacer (terminaux actuels) ; null = mode inconnu. */
+    public static String modeSaisie(String mode) {
+        String m = StringUtils.trimToEmpty(mode).toLowerCase(java.util.Locale.ROOT);
+        if (m.isEmpty() || "remplacer".equals(m)) {
+            return "remplacer";
+        }
+        return "ajouter".equals(m) ? "ajouter" : null;
+    }
+
+    /** Demande 82 A : cle de la saisie donnee par le terminal, 16 a 64 caracteres sans espace autour. */
+    public static boolean cleValide(String cle) {
+        String c = StringUtils.trimToEmpty(cle);
+        return c.length() >= 16 && c.length() <= 64;
+    }
+
+    /** Demande 82 A : meme regle que le versement en lot ; une ligne jamais comptee part de 0, pas du stock. */
+    public static int quantiteApresAjout(boolean dejaComptee, int ancienne, int saisie) {
+        return dejaComptee ? ancienne + saisie : saisie;
+    }
+
+    /** Demande 82 A : la quantite finale n'est rendue qu'avec le droit de voir le deja compte. */
+    public static JSONObject reponseAjout(long id, int finale, int ajoute, boolean dejaTraite, boolean voirDejaCompte) {
+        JSONObject r = new JSONObject().put("success", 1).put("id", id).put("ajoute", ajoute).put("dejaTraite",
+                dejaTraite);
+        if (voirDejaCompte) {
+            r.put("quantite", finale);
+        }
+        return r;
+    }
+
+    @Override
+    public JSONObject ajouterQuantiteLigne(Long ligneId, Integer quantite, String cle, boolean voirDejaCompte) {
+        JSONObject json = new JSONObject();
+        if (ligneId == null) {
+            return json.put("success", 0).put("errors", "Ligne d'inventaire non identifiee.");
+        }
+        // memes refus que le remplacement (quantite absente ou negative), sans plafond propre a « ajouter »
+        if (quantite == null || quantite < 0) {
+            return json.put("success", 0).put("errors", "Quantite invalide.");
+        }
+        if (!cleValide(cle)) {
+            return json.put("status", 400).put("success", 0).put("code", "CLE_INVALIDE").put("errors",
+                    "Une saisie « ajouter » porte une cle de 16 a 64 caracteres.");
+        }
+        String c = cle.trim();
+        TInventaireFamille ligne = em.find(TInventaireFamille.class, ligneId);
+        if (ligne == null) {
+            return json.put("success", 0).put("errors", "Cette ligne d'inventaire n'existe plus.");
+        }
+        String cloture = refusInventaireCloture(ligne);
+        if (cloture != null) {
+            return json.put("success", 0).put("code", "INVENTAIRE_CLOTURE").put("errors", cloture);
+        }
+        String auteur = null;
+        try {
+            TUser u = sessionHelperService.getCurrentUser();
+            auteur = u == null ? null : u.getLgUSERID();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "ajouterQuantiteLigne : auteur non identifie", e);
+        }
+        String inventaireId = ligne.getLgINVENTAIREID() == null ? "" : ligne.getLgINVENTAIREID().getLgINVENTAIREID();
+        String empreinte = empreinte("ligne|" + ligneId + "|" + quantite);
+        em.createNativeQuery("DELETE FROM t_inventaire_versement WHERE created_at < NOW() - INTERVAL 30 DAY")
+                .executeUpdate();
+        // la cle est reservee d'abord : un second envoi simultane de la meme saisie attend le premier, puis lit sa
+        // reponse
+        int reservee = em
+                .createNativeQuery("INSERT IGNORE INTO t_inventaire_versement (cle, lg_INVENTAIRE_ID,"
+                        + " empreinte, rapport, lg_USER_ID, created_at) VALUES (?1, ?2, ?3, '{}', ?4, NOW())")
+                .setParameter(1, c).setParameter(2, inventaireId).setParameter(3, empreinte).setParameter(4, auteur)
+                .executeUpdate();
+        if (reservee == 0) {
+            @SuppressWarnings("unchecked")
+            // lecture courante (verrou partage) : l'instantane de la transaction, pris avant que l'envoi simultane de
+            // la
+            // meme cle soit valide, ne voit pas encore sa reponse et faisait repondre 409 au second terminal
+            List<Object[]> l = em
+                    .createNativeQuery("SELECT lg_INVENTAIRE_ID, empreinte, rapport"
+                            + " FROM t_inventaire_versement WHERE cle = ?1 LOCK IN SHARE MODE")
+                    .setParameter(1, c).getResultList();
+            JSONObject precedente = l.isEmpty() ? null : new JSONObject(String.valueOf(l.get(0)[2]));
+            if (precedente == null || !empreinte.equals(l.get(0)[1]) || !precedente.has("quantite")) {
+                return new JSONObject().put("status", 409).put("success", 0).put("code", "CLE_REUTILISEE").put("errors",
+                        "Cette cle a deja servi pour une autre saisie.");
+            }
+            return reponseAjout(ligneId, precedente.getInt("quantite"), quantite, true, voirDejaCompte);
+        }
+        em.createNativeQuery("UPDATE t_inventaire_famille SET int_NUMBER = CASE WHEN dt_UPDATED IS NULL THEN ?1"
+                + " ELSE int_NUMBER + ?1 END, dt_UPDATED = NOW(), str_UPDATED_ID = ?2"
+                + " WHERE lg_INVENTAIRE_FAMILLE_ID = ?3").setParameter(1, quantite).setParameter(2, auteur)
+                .setParameter(3, ligneId).executeUpdate();
+        int finale = ((Number) em
+                .createNativeQuery("SELECT int_NUMBER FROM t_inventaire_famille WHERE lg_INVENTAIRE_FAMILLE_ID = ?1")
+                .setParameter(1, ligneId).getSingleResult()).intValue();
+        em.createNativeQuery("UPDATE t_inventaire_versement SET rapport = ?1 WHERE cle = ?2")
+                .setParameter(1, new JSONObject().put("ligne", ligneId).put("quantite", finale).toString())
+                .setParameter(2, c).executeUpdate();
+        // l'entite chargee plus haut ne doit pas masquer l'ecriture directe
+        em.getEntityManagerFactory().getCache().evict(TInventaireFamille.class, ligneId);
+        return reponseAjout(ligneId, finale, quantite, false, voirDejaCompte);
+    }
+
     @Override
     public JSONObject criteresInventaire(String inventaireId, String axe, String recherche) {
         JSONArray results = new JSONArray();

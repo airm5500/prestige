@@ -156,6 +156,25 @@ public class InventaireRessource {
             ligneId = null;
         }
         Integer quantite = in.has("int_NUMBER") && !in.isNull("int_NUMBER") ? in.optInt("int_NUMBER", -1) : null;
+        /* demande 82 A : « ajouter » + cle = addition faite par le serveur ; mode absent ou « remplacer » = inchange */
+        String mode = rest.service.impl.InventaireServiceImpl.modeSaisie(in.optString("mode", ""));
+        if (mode == null) {
+            return Response.status(Response.Status.BAD_REQUEST).type("application/json")
+                    .entity(new JSONObject().put("success", 0).put("code", "MODE_INVALIDE")
+                            .put("errors", "Mode attendu : ajouter ou remplacer.").toString())
+                    .build();
+        }
+        if ("ajouter".equals(mode)) {
+            @SuppressWarnings("unchecked")
+            java.util.List<dal.TPrivilege> privileges = (java.util.List<dal.TPrivilege>) servletRequest.getSession()
+                    .getAttribute(Constant.USER_LIST_PRIVILEGE);
+            boolean voir = privileges != null
+                    && util.CommonUtils.hasAuthorityByName(privileges, ErpRessource.P_INVENTAIRE_VOIR_DEJA_COMPTE);
+            JSONObject r = inventaireService.ajouterQuantiteLigne(ligneId, quantite, in.optString("cle", null), voir);
+            int status = r.optInt("status", 200);
+            r.remove("status");
+            return Response.status(status).type("application/json").entity(r.toString()).build();
+        }
         JSONObject json = inventaireService.updateQuantiteLigne(ligneId, quantite);
         return Response.ok().entity(json.toString()).build();
     }

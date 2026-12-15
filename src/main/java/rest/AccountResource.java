@@ -363,6 +363,8 @@ public class AccountResource {
         hs.setAttribute("PRESTIGE_ROLE", role.toString());
         json.put("role", role);
         json.put("droits", droitsInventaire(lstTPrivilege, receptionMobile.cumulQuantiteInventaire()));
+        /* demande 82 A : le serveur additionne lui-meme une saisie « ajouter » (ligne/quantite, mode + cle) */
+        json.put("capacites", new JSONObject().put("cumulServeur", true));
         json.put("success", true);
         json.put("privileges", new JSONArray(
                 List.of(new Privilege("canUpdatePrice", asAuthority), new Privilege("showStock", afficherStockVente))));
@@ -468,6 +470,9 @@ public class AccountResource {
                 .entity(new JSONObject().put("success", true)
                         .put("profil", String.valueOf(hs.getAttribute("PRESTIGE_XTYPEUSER")))
                         .put("role", role == null ? roleDe(tu) : new JSONObject(role.toString())).put("droits", noms)
+                        /* demande 82 C : relu a l'ouverture d'un inventaire, sans reconnexion */
+                        .put("droitsInventaire", droitsInventaire(l == null ? java.util.Collections.emptyList() : l,
+                                receptionMobile.cumulQuantiteInventaire()))
                         .toString())
                 .build();
     }
