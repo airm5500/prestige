@@ -41,9 +41,13 @@ const autresOuvertures = () => !COLONNE ? 'sans-colonne' : q("SELECT CONCAT(COUN
 
 function remettre() {
   const ids = P.map((p) => "'" + p.id + "'").join(',') || "''";
+  /* contre-verification de Codex : seules les suggestions qui portaient un produit du test sont retirees */
+  const suggs = q("SELECT IFNULL(GROUP_CONCAT(DISTINCT s.lg_SUGGESTION_RESERVE_ID), '') FROM t_suggestion_reserve s JOIN t_suggestion_reserve_detail d"
+    + " ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ")")
+    .split(',').filter(Boolean).map((x) => "'" + x + "'").join(',') || "''";
   exec("DELETE d FROM t_suggestion_reserve_detail d JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
     + " WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE' AND d.lg_FAMILLE_ID IN (" + ids + ");"
-    + " DELETE s FROM t_suggestion_reserve s WHERE s.dt_CREATED >= '" + DEBUT_S + "' AND s.str_ORIGINE = 'AUTOMATIQUE'"
+    + " DELETE s FROM t_suggestion_reserve s WHERE s.lg_SUGGESTION_RESERVE_ID IN (" + suggs + ")"
     + " AND NOT EXISTS (SELECT 1 FROM t_suggestion_reserve_detail d WHERE d.lg_SUGGESTION_RESERVE_ID = s.lg_SUGGESTION_RESERVE_ID);"
     + " DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-P5-%';");
   fiches.forEach((f) => exec("UPDATE t_famille SET bool_RESERVE = " + f.res + ", int_SEUIL_MINI_RAYON = " + f.mini + ", int_SEUIL_RESERVE = " + f.max
@@ -115,6 +119,13 @@ function remettre() {
     await p.waitForTimeout(4000);
     S = suggestions();
     ok('4. Nouvelle vente de P1 (encore à déplacer dans S1) : P1 n\'est pas proposé une seconde fois', ligneDe(P[0].id).split(',').length === 1 && C.stock(P[0]) === 4, ligneDe(P[0].id));
+
+    /* ---- 4 bis. ligne de P1 en echec dans S1 (encore a rejouer) : nouvelle vente, P1 n'est pas repropose ailleurs ---- */
+    exec("UPDATE t_suggestion_reserve_detail SET str_ETAT = 'ECHEC' WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[0].id + "'");
+    await vente.vendre(P[0], 1);
+    await p.waitForTimeout(4000);
+    ok('4 bis. Ligne de P1 en échec dans S1 : une nouvelle vente ne le propose pas une seconde fois (S2)', ligneDe(P[0].id).split(',').length === 1 && C.stock(P[0]) === 3, ligneDe(P[0].id));
+    exec("UPDATE t_suggestion_reserve_detail SET str_ETAT = 'PROPOSEE' WHERE lg_SUGGESTION_RESERVE_ID = '" + S1[0] + "' AND lg_FAMILLE_ID = '" + P[0].id + "' AND str_ETAT = 'ECHEC'");
 
     /* ---- 5. vente de P3 ---- */
     await vendre(P[2]);

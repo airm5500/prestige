@@ -6,3 +6,7 @@
 -- TSuggestionReserve.findOuverteAuto. Rejouable.
 
 ALTER TABLE t_suggestion_reserve ADD COLUMN IF NOT EXISTS dt_OUVERTURE DATETIME NULL;
+
+-- Contre-verification de Codex : une suggestion tenue ouverte par un utilisateur au moment de la mise a jour (verrou
+-- pose) compte comme ouverte.
+UPDATE t_suggestion_reserve SET dt_OUVERTURE = dt_VERROU WHERE dt_OUVERTURE IS NULL AND dt_VERROU IS NOT NULL;

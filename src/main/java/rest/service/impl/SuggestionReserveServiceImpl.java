@@ -2040,13 +2040,13 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     }
 
     /**
-     * Produit encore a deplacer (ligne proposee ou modifiee) dans une suggestion automatique de ce sens non close,
-     * ouverte ou non, hors suggestions d'un bon (elles gardent leur propre regle, rattacherAuBon).
+     * Produit encore a deplacer (ligne proposee, modifiee ou en echec) dans une suggestion automatique de ce sens non
+     * close, ouverte ou non, hors suggestions d'un bon (elles gardent leur propre regle, rattacherAuBon).
      */
     private boolean dejaProposeDansSuggestionOuverte(TUser user, String categorie, String familleId) {
         Number n = (Number) em.createNativeQuery("SELECT COUNT(*) FROM t_suggestion_reserve_detail d"
                 + " JOIN t_suggestion_reserve s ON s.lg_SUGGESTION_RESERVE_ID = d.lg_SUGGESTION_RESERVE_ID"
-                + " WHERE d.lg_FAMILLE_ID = ?1 AND d.str_ETAT IN (?2, ?3) AND s.str_ORIGINE = ?4 AND s.str_CATEGORIE = ?5"
+                + " WHERE d.lg_FAMILLE_ID = ?1 AND d.str_ETAT IN (?2, ?3, ?10) AND s.str_ORIGINE = ?4 AND s.str_CATEGORIE = ?5"
                 + " AND s.str_STATUT IN (?6, ?7) AND s.lg_EMPLACEMENT_ID = ?8"
                 + " AND (s.str_COMMENTAIRE IS NULL OR s.str_COMMENTAIRE NOT LIKE ?9)").setParameter(1, familleId)
                 .setParameter(2, TSuggestionReserveDetail.ETAT_PROPOSEE)
@@ -2055,7 +2055,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 .setParameter(6, TSuggestionReserve.STATUT_A_TRAITER)
                 .setParameter(7, TSuggestionReserve.STATUT_EN_COURS)
                 .setParameter(8, user.getLgEMPLACEMENTID().getLgEMPLACEMENTID())
-                .setParameter(9, TSuggestionReserve.COMMENTAIRE_BON + "%").setMaxResults(1).getSingleResult();
+                .setParameter(9, TSuggestionReserve.COMMENTAIRE_BON + "%")
+                /* contre-verification de Codex : une ligne en echec reste a rejouer dans sa suggestion */
+                .setParameter(10, TSuggestionReserveDetail.ETAT_ECHEC).setMaxResults(1).getSingleResult();
         return n != null && n.intValue() > 0;
     }
 
