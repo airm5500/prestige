@@ -2941,4 +2941,38 @@ public class ClientServiceImpl implements ClientService {
             return new JSONObject().put("success", false).put("msg", "L'enregistrement du consentement a échoué");
         }
     }
+
+    /** Plan du 14/12, point 8 : interdiction de servir le client (t_client.bool_INTERDICTION, V8.6.4). */
+    @Override
+    public JSONObject lireInterdiction(String clientId) {
+        try {
+            java.util.List<?> r = getEmg()
+                    .createNativeQuery("SELECT IFNULL(bool_INTERDICTION, 0) FROM t_client WHERE lg_CLIENT_ID = ?1")
+                    .setParameter(1, clientId).getResultList();
+            if (r.isEmpty()) {
+                return new JSONObject().put("success", false).put("msg", "Client introuvable");
+            }
+            return new JSONObject().put("success", true).put("interdit", ((Number) r.get(0)).intValue() == 1);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "interdiction client", e);
+            return new JSONObject().put("success", false).put("msg", "Lecture de l'interdiction impossible");
+        }
+    }
+
+    @Override
+    public JSONObject enregistrerInterdiction(String clientId, boolean interdit) {
+        try {
+            int n = getEmg()
+                    .createNativeQuery("UPDATE t_client SET bool_INTERDICTION = ?1, dt_UPDATED = NOW()"
+                            + " WHERE lg_CLIENT_ID = ?2")
+                    .setParameter(1, interdit ? 1 : 0).setParameter(2, clientId).executeUpdate();
+            if (n != 1) {
+                return new JSONObject().put("success", false).put("msg", "Client introuvable");
+            }
+            return new JSONObject().put("success", true).put("interdit", interdit);
+        } catch (Exception e) {
+            LOG.log(Level.SEVERE, "interdiction client", e);
+            return new JSONObject().put("success", false).put("msg", "L'enregistrement de l'interdiction a échoué");
+        }
+    }
 }

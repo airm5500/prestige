@@ -315,6 +315,20 @@ console.log('---------------------------------- add client ');
                                     checked: true,
                                     hidden: true,
                                     flex: 1.3
+                                },
+                                {
+                                    /* plan du 14/12, point 8 : interdiction de servir (interrupteur ; le serveur refuse toute
+                                     * vente qui porte ce client). Etat enregistre par l'API apres la sauvegarde ; visible en modification seulement. */
+                                    xtype: 'button',
+                                    id: 'btnInterdictionClient',
+                                    enableToggle: true,
+                                    cls: 'prestige-interrupteur',
+                                    text: 'Interdiction de servir : non',
+                                    hidden: true,
+                                    toggleHandler: function (b, actif) {
+                                        b.setText('Interdiction de servir : ' + (actif ? 'OUI' : 'non'));
+                                    },
+                                    flex: 1
                                 }
 
                             ]
@@ -690,6 +704,19 @@ console.log('---------------------------------- add client ');
                     }
                 }
             });
+            // plan du 14/12, point 8 : interdiction de servir, lue par l'API (fiche en modification)
+            Ext.Ajax.request({
+                method: 'GET',
+                url: '../api/v1/client/' + encodeURIComponent(ref) + '/interdiction',
+                success: function (response) {
+                    var r = Ext.JSON.decode(response.responseText, true) || {};
+                    var bt = Ext.getCmp('btnInterdictionClient');
+                    if (bt && r.success) {
+                        bt.toggle(r.interdit === true);
+                        bt.show();
+                    }
+                }
+            });
             Ext.getCmp('str_CODE_POSTAL').setValue(this.getOdatasource().str_CODE_POSTAL);
             Ext.getCmp('lg_VILLE_ID').setValue(this.getOdatasource().lg_VILLE_ID);
             //  Ext.getCmp('lg_MEDECIN_ID').setValue(this.getOdatasource().lg_MEDECIN_ID);
@@ -887,6 +914,13 @@ console.log('---------------------------------- add client ');
                             if (cbMed && cbMed.isVisible()) {
                                 Ext.Ajax.request({method: 'POST',
                                     url: '../api/v1/client/' + ref + '/medicaments-messages?valeur=' + (cbMed.getValue() ? 'true' : 'false')});
+                            }
+                            // plan du 14/12, point 8 : interdiction de servir enregistree par l'API
+                            var btInterdit = Ext.getCmp('btnInterdictionClient');
+                            if (btInterdit && btInterdit.isVisible()) {
+                                Ext.Ajax.request({method: 'POST',
+                                    url: '../api/v1/client/' + encodeURIComponent(ref) + '/interdiction?valeur='
+                                            + (btInterdit.pressed ? 'true' : 'false')});
                             }
                             var cbConsent = Ext.getCmp('consent_SMS');
                             if (cbConsent) {

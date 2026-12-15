@@ -4064,4 +4064,40 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .pilotage-av .pilotage-tuile-sous {
     font-size: 12px;
     line-height: 15px;
+
+/* Plan du 14/12, point 8 : interrupteur « Interdiction de servir » (fiche client, fiche tiers payant). Gris = non,
+   rouge = OUI ; la pastille passe a droite quand l'interdiction est posee. */
+.prestige-interrupteur.x-btn {
+    border-radius: 14px;
+    background: #e6e9ee;
+    border: 1px solid #b9c1cc;
+    padding-left: 30px;
+}
+.prestige-interrupteur.x-btn::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 50%;
+    width: 18px;
+    height: 18px;
+    margin-top: -9px;
+    border-radius: 9px;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.prestige-interrupteur.x-btn.x-btn-pressed {
+    background: #c0392b;
+    border-color: #962d22;
+}
+.prestige-interrupteur.x-btn.x-btn-pressed .x-btn-inner {
+    color: #ffffff;
+    font-weight: bold;
+}
+.prestige-interrupteur.x-btn.x-btn-pressed {
+    padding-left: 0;
+    padding-right: 30px;
+}
+.prestige-interrupteur.x-btn.x-btn-pressed::before {
+    left: auto;
+    right: 4px;
 }
