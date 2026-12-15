@@ -39,6 +39,15 @@ public class TacheInterneService {
     private EntityManager em;
     @EJB
     private LogService logService;
+    /** Soi-meme par le conteneur : la transaction propre de signaler() s'applique (appel interne sinon sans effet). */
+    @javax.annotation.Resource
+    private javax.ejb.SessionContext contexte;
+    private TacheInterneService moi;
+
+    @javax.annotation.PostConstruct
+    void initialiser() {
+        moi = contexte.getBusinessObject(TacheInterneService.class);
+    }
 
     /** Signalement d'une ligne de vente, prepare dans la boucle de validation. */
     public static class Signal {
@@ -63,6 +72,20 @@ public class TacheInterneService {
             this.ancienPrix = ancienPrix;
             this.nouveauPrix = nouveauPrix;
             this.stockAvant = stockAvant;
+        }
+    }
+
+    /**
+     * Appele apres la validation de la vente (MvtProduitServiceImpl.signalerApresValidation) : file d'attente du
+     * serveur, la caisse n'attend pas. L'enregistrement se fait dans sa propre transaction (signaler).
+     */
+    @javax.ejb.Asynchronous
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void signalerPlusTard(String venteId, String venteRef, String auteurId, List<Signal> signaux) {
+        try {
+            moi.signaler(venteId, venteRef, auteurId, signaux);
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Taches internes non enregistrees pour la vente " + venteId, e);
         }
     }
 

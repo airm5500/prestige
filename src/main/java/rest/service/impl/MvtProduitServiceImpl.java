@@ -83,6 +83,8 @@ public class MvtProduitServiceImpl implements MvtProduitService {
     private SuggestionService suggestionService;
     @EJB
     private TacheInterneService tacheInterneService;
+    @Resource
+    private javax.transaction.TransactionSynchronizationRegistry registreTransactions;
     @EJB
     private rest.service.SuggestionReserveService suggestionReserveService;
     @EJB
@@ -433,12 +435,7 @@ public class MvtProduitServiceImpl implements MvtProduitService {
         });
         // makeSuggestionAutoAsync(list, emplacement);
         if (!signaux.isEmpty()) {
-            try {
-                tacheInterneService.signaler(tp.getLgPREENREGISTREMENTID(), tp.getStrREF(), tu.getLgUSERID(), signaux);
-            } catch (Exception e) {
-                LOG.log(Level.WARNING, "Taches internes non signalees pour la vente " + tp.getLgPREENREGISTREMENTID(),
-                        e);
-            }
+            signalerApresValidation(tp.getLgPREENREGISTREMENTID(), tp.getStrREF(), tu.getLgUSERID(), signaux);
         }
         if (!items.isEmpty()) {
             Map<String, Object> donnee = new HashMap<>();
@@ -451,6 +448,43 @@ public class MvtProduitServiceImpl implements MvtProduitService {
                     tp.getLgPREENREGISTREMENTID());
         }
 
+    }
+
+    /**
+     * Plan du 14/12, point 9, retour Codex du 15/12 (reproduit par test-taches-internes-robustesse-1412) : les taches
+     * d'une vente sont signalees seulement APRES la validation effective de sa transaction, et hors de la cloture
+     * (appel asynchrone). Une cloture qui echoue apres coup ne laisse aucune tache ; la caisse n'attend jamais la table
+     * des taches. Aucune erreur ne remonte vers la vente.
+     */
+    private void signalerApresValidation(String venteId, String venteRef, String auteurId,
+            List<TacheInterneService.Signal> signaux) {
+        try {
+            if (registreTransactions != null
+                    && registreTransactions.getTransactionStatus() == javax.transaction.Status.STATUS_ACTIVE) {
+                registreTransactions.registerInterposedSynchronization(new javax.transaction.Synchronization() {
+                    @Override
+                    public void beforeCompletion() {
+                        // rien avant la validation
+                    }
+
+                    @Override
+                    public void afterCompletion(int statut) {
+                        if (statut != javax.transaction.Status.STATUS_COMMITTED) {
+                            return;
+                        }
+                        try {
+                            tacheInterneService.signalerPlusTard(venteId, venteRef, auteurId, signaux);
+                        } catch (Exception e) {
+                            LOG.log(Level.WARNING, "Taches internes non signalees pour la vente " + venteId, e);
+                        }
+                    }
+                });
+            } else {
+                tacheInterneService.signalerPlusTard(venteId, venteRef, auteurId, signaux);
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Taches internes non signalees pour la vente " + venteId, e);
+        }
     }
 
     private void updateStockDepot(Typemvtproduit typemvtproduit, TUser ooTUser, TFamille oTFamille, Integer qty,

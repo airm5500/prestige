@@ -65,9 +65,11 @@ Ext.define('testextjs.view.commandemanagement.TachesInternes', {
             proxy: {type: 'ajax', url: '../api/v1/taches-internes/rapport', reader: {type: 'json', root: 'data'}},
             autoLoad: false
         });
+        /* onglet des taches : periode ouverte par defaut (retour Codex du 15/12, reproduit : une tache en attente plus
+           ancienne que la periode etait comptee dans la pastille mais absente de la liste) ; rapport : 30 jours */
         var periode = function (prefixe, bouton) {
             return [{xtype: 'datefield', itemId: prefixe + 'Du', fieldLabel: 'Du', labelWidth: 22, width: 135,
-                    format: 'd/m/Y', value: debut, maxValue: aujourdhui},
+                    format: 'd/m/Y', value: prefixe === 't' ? null : debut, maxValue: aujourdhui},
                 {xtype: 'datefield', itemId: prefixe + 'Au', fieldLabel: 'au', labelWidth: 20, width: 133,
                     format: 'd/m/Y', value: aujourdhui, maxValue: aujourdhui,
                     plugins: [{ptype: 'champperiode', debut: prefixe + 'Du', declencher: bouton, libelle: 'Période',

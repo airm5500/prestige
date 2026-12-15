@@ -256,7 +256,9 @@ function nettoyer() {
       + " WHERE lg_FAMILLE_ID = '" + p.id + "' AND lg_EMPLACEMENT_ID = '1'");
     exec("UPDATE t_famille SET int_NOMBRE_VENTES = " + p.nbVentes + " WHERE lg_FAMILLE_ID = '" + p.id + "'");
   }
-  for (const [cle, avant] of etat.params) {
+  /* ordre inverse : une cle posee deux fois (valeur d'origine, puis 120, puis 0) retrouve sa valeur d'origine (retour
+     Codex du 15/12, plan du 14/12 point 9 : dans l'ordre, la derniere sauvegarde - une valeur du test - l'emportait) */
+  for (const [cle, avant] of [...etat.params].reverse()) {
     exec(avant === '__ABSENT__' ? "DELETE FROM t_parameters WHERE str_KEY = '" + cle + "'"
       : "UPDATE t_parameters SET str_VALUE = '" + avant + "' WHERE str_KEY = '" + cle + "'");
   }
