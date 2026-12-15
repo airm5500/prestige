@@ -37,7 +37,7 @@ const stock = (id) => Number(q("SELECT int_NUMBER_AVAILABLE FROM t_famille_stock
 const poser = (id, v) => exec('UPDATE t_famille_stock SET int_NUMBER_AVAILABLE = ' + v + ', int_NUMBER = ' + v + " WHERE lg_FAMILLE_ID = '" + id + "' AND lg_EMPLACEMENT_ID = '1'");
 const prixFiche = (id) => Number(q("SELECT int_PRICE FROM t_famille WHERE lg_FAMILLE_ID = '" + id + "'"));
 const taches = (venteId) => !TABLE_OK() ? [] : q(`SELECT CONCAT_WS('|', type, produit_id, quantite, IFNULL(ancien_prix, ''), IFNULL(nouveau_prix, ''), auteur_id, statut, IFNULL(traitee_par, ''), IFNULL(report_prix, ''))
-  FROM t_tache_interne WHERE vente_id = '${venteId}' ORDER BY type`).split('\n').filter(Boolean);
+  FROM t_tache_interne WHERE vente_id = '${venteId}' ORDER BY type`).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 
 async function fermerMessages(p) {
   const vus = [];
@@ -259,11 +259,17 @@ async function cliquerIcone(p, tacheId, infobulle) {
     ok('5. Option « reporter le prix gardé sur la fiche » cochée par défaut', coche === true, String(coche));
     const tracesPrix = () => q(`SELECT COUNT(*) FROM t_mouvementprice WHERE lg_FAMILLE_ID = '${PX.id}' AND dt_CREATED >= '${DEBUT}'`);
     const tracesAvant = tracesPrix();
+    const fichesAvant = q(`SELECT COUNT(*) FROM t_mouvementprice WHERE lg_FAMILLE_ID = '${PX.id}' AND str_ACTION = 'FICHEARTICLE' AND dt_CREATED >= '${DEBUT}'`);
     const f2 = await cliquerIcone(p, idDe('PRIX_MODIFIE'), 'Garder le prix');
     const b2 = taches(venteId).find((l) => l.startsWith('PRIX_MODIFIE'));
     ok('5. « Garder le prix » (report coché) : fiche au nouveau prix, une trace du changement de prix, tâche FAITE avec report',
-      f2.trouve && f2.corps.success === true && prixFiche(PX.id) === nouveauPrix && Number(tracesPrix()) === Number(tracesAvant) + 1 && /\|FAITE\|/.test(b2) && b2.endsWith('|1'),
-      JSON.stringify(f2) + ' | fiche ' + prixFiche(PX.id) + ' | ' + b2);
+      f2.trouve && f2.corps.success === true && prixFiche(PX.id) === nouveauPrix && Number(tracesPrix()) === Number(tracesAvant) + 1 && /\|FAITE\|/.test(b2) && b2.endsWith('|1')
+      && fichesAvant === '0' && q(`SELECT CONCAT(int_PRICE_OLD, '>', int_PRICE_NEW, ':', lg_USER_ID) FROM t_mouvementprice WHERE lg_FAMILLE_ID = '${PX.id}' AND str_ACTION = 'FICHEARTICLE' AND dt_CREATED >= '${DEBUT}'`) === prixAvant + '>' + nouveauPrix + ':' + A.ADMIN,
+      JSON.stringify(f2) + ' | fiche ' + prixFiche(PX.id) + ' | ' + b2 + ' | traces ' + tracesAvant + ' -> ' + tracesPrix());
+    /* les taches faites se relisent (filtre « Faites ») : qui, quand, prix reporte */
+    const faites = ((await api('GET', '../api/v1/taches-internes?statut=FAITE')).data || []).filter((x) => x.venteId === venteId);
+    ok('5. Filtre « Faites » : les 2 tâches traitées relues avec qui et quand, report du prix', faites.length === 2 && faites.every((x) => x.traiteePar === 'Essai E2E' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(x.traiteeLe))
+      && faites.filter((x) => x.type === 'PRIX_MODIFIE').every((x) => x.reportPrix === 1), JSON.stringify(faites).slice(0, 400));
     const f3 = await cliquerIcone(p, idDe('VENTE_STOCK_NUL'), 'Fait');
     ok('5. « Fait » (vente à stock nul) : tâche FAITE', f3.trouve && f3.corps.success === true && /\|FAITE\|/.test(taches(venteId).find((l) => l.startsWith('VENTE_STOCK_NUL'))), JSON.stringify(f3));
     const refait = await api('POST', '../api/v1/taches-internes/' + idDe('VENTE_STOCK_NUL') + '/faite', { reporterPrix: false });
@@ -291,7 +297,8 @@ async function cliquerIcone(p, tacheId, infobulle) {
       && cpt.enAttente === Number(q("SELECT COUNT(*) FROM t_tache_interne t WHERE t.statut = 'EN_ATTENTE' AND NOT EXISTS (SELECT 1 FROM t_preenregistrement v WHERE v.lg_PREENREGISTREMENT_ID = t.vente_id AND (v.b_IS_CANCEL = 1 OR v.str_STATUT <> 'is_Closed'))")),
       JSON.stringify({ ann: annulee.success, msg: annulee.msg, statut: l2 && l2.statut, attente, cpt }));
     const refusAnnulee = await api('POST', '../api/v1/taches-internes/' + (l2 || {}).id + '/faite', { reporterPrix: true });
-    ok('6. Une tâche annulée ne se traite pas (aucun prix reporté)', refusAnnulee.success === false && prixFiche(PX.id) === prixAvant, JSON.stringify(refusAnnulee));
+    ok('6. Une tâche annulée ne se traite pas (aucun prix reporté)', !!l2 && refusAnnulee.success === false && /annulée/.test(refusAnnulee.message || '') && prixFiche(PX.id) === prixAvant
+      && q(`SELECT statut FROM t_tache_interne WHERE id = '${(l2 || {}).id}'`) === 'EN_ATTENTE', JSON.stringify(refusAnnulee));
 
     /* 7. rapport */
     const rap = await api('GET', '../api/v1/taches-internes/rapport');
@@ -321,10 +328,12 @@ async function cliquerIcone(p, tacheId, infobulle) {
     if (TABLE_OK()) { exec(`DELETE FROM t_tache_interne WHERE cree_le >= '${DEBUT}' AND produit_id IN ('${PD ? PD.b : ''}', '${PD ? PD.d : ''}', '${PX.id}', '${PZ.id}')`); }
     try { A.nettoyer(); } catch (e) { ok('Nettoyage des ventes', false, e.message); }
     exec(`UPDATE t_famille SET int_PRICE = ${prixAvant} WHERE lg_FAMILLE_ID = '${PX.id}'`);
+    exec(`DELETE FROM t_mouvementprice WHERE lg_FAMILLE_ID = '${PX.id}' AND dt_CREATED >= '${DEBUT}' AND lg_USER_ID = '${A.ADMIN}'`);
     poser(PZ.id, stockPZ);
     ok('Nettoyage : paire boîte / détail remise à l\'identique', !sauve || sauve.remettre());
     ok('Nettoyage : tâches du test retirées, prix et stock remis', (!TABLE_OK() || q(`SELECT COUNT(*) FROM t_tache_interne WHERE cree_le >= '${DEBUT}' AND produit_id IN ('${PX.id}', '${PZ.id}')`) === '0')
-      && prixFiche(PX.id) === prixAvant && stock(PZ.id) === stockPZ, `prix ${prixFiche(PX.id)} / ${prixAvant}, stock ${stock(PZ.id)} / ${stockPZ}`);
+      && prixFiche(PX.id) === prixAvant && stock(PZ.id) === stockPZ
+      && q(`SELECT COUNT(*) FROM t_mouvementprice WHERE lg_FAMILLE_ID = '${PX.id}' AND dt_CREATED >= '${DEBUT}'`) === '0', `prix ${prixFiche(PX.id)} / ${prixAvant}, stock ${stock(PZ.id)} / ${stockPZ}`);
     process.exit(A.bilan() ? 1 : 0);
   }
 })();

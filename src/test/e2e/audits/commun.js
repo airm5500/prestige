@@ -237,6 +237,11 @@ function nettoyer() {
       + " AND NOT EXISTS (SELECT 1 FROM za_e e WHERE t_event_log.str_TYPE_LOG = e.id"
       + " OR (e.ref <> '' AND (t_event_log.str_DESCRIPTION LIKE CONCAT('%', e.ref, '%') OR t_event_log.str_DETAIL LIKE CONCAT('%', e.ref, '%'))))",
   ];
+  /* plan du 14/12, point 9 : taches internes creees a la validation des ventes du test (table absente des bases sans
+     la migration V8.6.6 : etape omise) */
+  if (q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_tache_interne'") === '1') {
+    etapes.push('DELETE FROM t_tache_interne WHERE vente_id IN (SELECT id FROM za_v)');
+  }
   /* une seule connexion (les tables temporaires n'existent que dans la leur) ; --force : une etape en echec
      n'arrete pas les suivantes, et l'erreur est affichee */
   const sortie = require('child_process').spawnSync('mariadb', [...ENV_E2E.MARIADB, '--default-character-set=utf8mb4', '--force', BASE],

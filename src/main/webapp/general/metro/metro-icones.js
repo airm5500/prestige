@@ -108,6 +108,7 @@ window.PrestigeMetroIcones = {
     "familleorder": "send", // Proposition Commande
     "commandemanager": "circle-check-big", // Validation Commande
     "peremptionscourtes": "timer", // Péremptions courtes
+    "tachesinternes": "clipboard-check", // Tâches en attente (plan du 14/12, point 9)
     "correspondancesgrossistes": "git-compare", // Correspondance grossistes
     "modelesticket": "receipt", // Modèles de ticket
     "presaisiebl": "clipboard-pen", // Pré-saisie des BL

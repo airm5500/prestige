@@ -960,3 +960,28 @@
 .hdr-logout-etat.echec:hover {
     text-decoration: underline;
 }
+
+/* ---- Plan du 14/12, point 9 : taches en attente (icone dans Header.js, PRESTIGE_ICONE_TACHES) ---- */
+#app-header .hdr-taches i.fa {
+    font-size: 17px;
+    color: #ffffff;
+}
+
+#app-header .hdr-taches #tache-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    background: #2e86c1;
+    color: #ffffff;
+    border-radius: 10px;
+    border: 2px solid var(--nav-header-bg, #152d4e);
+    padding: 1px 5px;
+    font-size: 10px;
+    font-weight: bold;
+    line-height: 1.4;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+}
+
+#app-header .hdr-taches #tache-badge.tache-badge-retard {
+    background: #e74c3c;
+}
