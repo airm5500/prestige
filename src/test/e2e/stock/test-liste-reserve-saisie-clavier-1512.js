@@ -301,13 +301,21 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), '|', BIT_XOR(CRC32(CONCAT_WS('|'
 
     /* ---- 8. contre-verification de Codex : Ctrl + S sur la PREMIERE saisie (aucun changement avant, bouton encore
        grise) : 15 tape dans la capacite de P3, sans Entree ---- */
+    /* apres l'enregistrement, l'utilisateur clique dans la recherche (le curseur est sur la grille) */
+    await V.cliquer(p, G + ' #lrRecherche');
+    await p.keyboard.press('Control+A');
     await chercher('ZZLRS3');
-    await attendreFocus('capacite:ZZLRS3');
+    const f8 = await attendreFocus('capacite:ZZLRS3');
+    ok('8. Recherche de P3 : le curseur est dans sa capacité, texte sélectionné', f8.ou === 'capacite:ZZLRS3' && toutSelectionne(f8), decrire(f8));
     await p.keyboard.type('15', { delay: 20 });
+    const etat8 = () => p.evaluate(() => { const g = Ext.getCmp('reservemanagerID').down('#ongletListe');
+      const ed = g.getPlugin && g.getPlugin('lrEdition'); const a = document.activeElement;
+      return { editing: !!(ed && ed.editing), actif: a && (a.tagName + '#' + a.id + '=' + a.value), changements: Object.keys(g.changements || {}).length }; });
+    const avantS = await etat8();
     await p.keyboard.press('Control+S');
     await p.waitForTimeout(600);
     const conf = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer').getText());
-    ok('8. Ctrl + S sur la première saisie : la confirmation s\'affiche dans le bouton', /^Confirmer/.test(conf), conf);
+    ok('8. Ctrl + S sur la première saisie : la confirmation s\'affiche dans le bouton', /^Confirmer/.test(conf), conf + ' ' + JSON.stringify(avantS) + ' ' + JSON.stringify(await etat8()));
     await p.keyboard.press('Control+S');
     await p.waitForFunction(() => /refus|enregistré|Échec/.test(Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer').getText()), null, { timeout: 30000 }).catch(() => null);
     const t8 = await bandeau();
