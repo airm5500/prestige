@@ -97,6 +97,9 @@ function retirer() {
     ok('1. Connexion avec l\'ancien mot de passe', await seConnecter(p, ANCIEN));
     await monCompte(p);
     ok('1. « Mon compte » ouvert par la flèche des options', true);
+    /* ergonomie de l'ecran complet « Mon compte » (1280 x 600, 1366 x 768, 1920 x 1080) : champs et bouton Enregistrer */
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: 'myaccountmanager', libelle: '1. Mon compte', zones: { corpsMin: 25 },
+      boutons: ['#btn_savemyaccountID'], boutonsRequis: true });
 
     /* 2. confirmation differente */
     await saisir(p, NOUVEAU, NOUVEAU + 'x');
