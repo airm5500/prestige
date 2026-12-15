@@ -635,6 +635,25 @@ public class SuggestionReserveRessource {
     }
 
     /**
+     * Demande mobile 81 (15/12) : quantites vendue et entree par ligne du pointage, pendant le comptage ({@code depuis}
+     * = dt_LECTURE de l'entete du pointage). Memes refus que {@code {id}/pointage}.
+     */
+    @GET
+    @Path("{id}/mouvements")
+    public Response mouvements(@PathParam("id") String id, @QueryParam("depuis") String depuis,
+            @QueryParam("detailId") String detailId) {
+        TUser user = currentUser();
+        if (user == null) {
+            return deconnecte();
+        }
+        Response refusVoir = refusVoir();
+        if (refusVoir != null) {
+            return refusVoir;
+        }
+        return Response.ok().entity(suggestionReserveService.mouvements(user, id, depuis, detailId).toString()).build();
+    }
+
+    /**
      * Plan du 03/12, point 1 : inventaires des suggestions cochees (ou affichees), un par sens. Corps : {@code {ids,
      * filtres, produits, description, simulation}} ; {@code ids} vide : suggestions du resultat de recherche
      * ({@code filtres}) ; {@code produits} absent : tous leurs produits ; {@code simulation} : annonce seule.
