@@ -137,7 +137,16 @@ function remettre() {
     const f2 = await ouvrirFenetre(S2[1]);
     const base2 = q("SELECT GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, ':', int_QTE_PROPOSEE) ORDER BY CONCAT(lg_FAMILLE_ID, ':', int_QTE_PROPOSEE)) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '" + S2[0] + "'").split(',');
     ok('6. Rapprochement : fenêtre de S2 = base (P2 et P3, quantités proposées)', JSON.stringify(f2.lignes) === JSON.stringify(base2.sort()) && base2.length === 2, JSON.stringify(f2.lignes) + ' / ' + JSON.stringify(base2));
+    /* ergonomie de l'ecran complet : fenetre de traitement, puis liste des suggestions (1280 x 600, 1366 x 768, 1920 x 1080) */
+    const E = require('../outils/ergonomie-ecran');
+    /* le plan du 15/12, point 5, ne change aucun fichier d'ecran (serveur seul) : defauts preexistants, vus sur capture */
+    const PRE = 'préexistant, aucun fichier d\'écran changé par le point 5';
+    const CONNUS_FEN = [{ re: 'titre de colonne coupe', pourquoi: PRE + ' (titres tronqués de la fenêtre de traitement)' },
+      { re: '(window « Traitement de la suggestion »|^grid) : coupee', tailles: ['1280x600'], pourquoi: PRE + ' (fenêtre de 1286 x 620, plus grande que l\'écran)' }];
+    const CONNUS_LISTE = [{ re: 'ongletSuggestions : titre de colonne coupe « Produits »', pourquoi: PRE + ' (« PRODUIT[S] » tronqué)' }];
+    await E.controler(p, ok, { racine: '#' + f2.id, libelle: '6. Fenêtre de traitement de la suggestion', zones: { corpsMin: 25 }, boutonsRequis: true, connus: CONNUS_FEN });
     await fermer(f2);
+    await E.controler(p, ok, { racine: '#reservemanagerID', grille: '#reservemanagerID reservesuggestionsgrid', libelle: '6. Liste des suggestions réserve', zones: { corpsMin: 25 }, connus: CONNUS_LISTE });
     const liste = await p.evaluate(([a, b]) => { const st = Ext.getCmp('reservemanagerID').down('reservesuggestionsgrid').getStore();
       return [a, b].map((r) => { const x = st.findRecord('str_REF', r, 0, false, true, true); return x ? r + ':' + x.get('str_CATEGORIE') : r + ':absente'; }); }, [S1[1], S2[1]]);
     ok('6. Liste des suggestions : S1 et S2 présentes, sens réserve → rayon', liste.every((x) => /:RAYON$/.test(x)), JSON.stringify(liste));
