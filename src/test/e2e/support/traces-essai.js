@@ -66,33 +66,47 @@ function journal(nomTest) {
   };
 }
 
+/** Hexadecimal majuscule d'une chaine UTF-8, comme HEX() de MariaDB sur une colonne utf8. */
+function hex(texte) { return Buffer.from(String(texte), 'utf8').toString('hex').toUpperCase(); }
+function deHex(h) { return Buffer.from(h, 'hex').toString('utf8'); }
+const HEXA = /^(?:[0-9A-F]{2})*$/;
+
 /** Inventaires crees par l'application pendant le test (t_inventaire et ses lignes t_inventaire_famille). */
 function inventaires(q, exec, nomTest) {
   const j = journal(nomTest);
   const CLE = 't_inventaire';
   const COLONNES = ['str_NAME', 'str_DESCRIPTION'];
-  const tous = () => lignes(q('SELECT lg_INVENTAIRE_ID FROM t_inventaire'));
+  /* Identifiants et noms lus en hexadecimal : ni espace rogne (debut, fin, nom vide), ni caractere echappe par le
+     client mariadb ; un espace separe les deux champs, qu'aucun hexadecimal ne contient. */
+  const tous = () => lignes(q('SELECT HEX(lg_INVENTAIRE_ID) FROM t_inventaire')).map(deHex);
   /* Le libelle metier est dans le nom (ordonnancier, analyse article) ou dans la description (« Inventaire issu ... »
      depuis le CA ou un ajustement : le nom est alors generique, « Inventaire reserve-TOUS <date> »). Le test dit
      quelle colonne porte son libelle. Le motif ne sert qu'a reconnaitre la ligne parmi les NOUVELLES. */
   const parMotif = (motif, colonne) => {
     if (COLONNES.indexOf(colonne) < 0) { throw new Error('colonne inconnue : ' + colonne); }
-    // nom en hexadecimal, en dernier apres un espace : ni espace de fin rogne, ni caractere echappe par le client
-    return lignes(q('SELECT CONCAT(lg_INVENTAIRE_ID, \' \', HEX(IFNULL(str_NAME, \'\'))) FROM t_inventaire WHERE '
+    return lignes(q("SELECT CONCAT(HEX(lg_INVENTAIRE_ID), ' ', HEX(IFNULL(str_NAME, ''))) FROM t_inventaire WHERE "
       + colonne + ' LIKE ' + lit(motif))).map((l) => {
-      const i = l.lastIndexOf(' ');
-      return i < 0 ? { id: l, hex: '' } : { id: l.slice(0, i), hex: l.slice(i + 1) };
+      const [hid, hnom] = l.split(' ');
+      return { id: deHex(hid), hex: hnom || '' };
     });
   };
-  /* Suppression par identifiant ET nom tel qu'il etait a la creation (compare en binaire) : une autre ligne qui
-     reprendrait l'identifiant (base restauree) n'est pas touchee. */
-  const supprimer = (entrees) => {
-    entrees.forEach((e) => {
-      const cle = 'lg_INVENTAIRE_ID = ' + lit(e.id) + ' AND HEX(IFNULL(str_NAME, \'\')) = ' + lit(String(e.hex).replace(/[^0-9A-F]/g, ''));
-      exec('DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN (SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE ' + cle + ');'
-        + ' DELETE FROM t_inventaire WHERE ' + cle + ';');
-    });
+  /* Une entree du journal : objet { id, hex } ; tout autre contenu (ancien format sans nom d'origine, hexadecimal
+     abime) arrete la reprise et laisse le fichier en l'etat. */
+  const entrees = () => {
+    const e = j.lire(CLE);
+    const mauvaise = e.find((x) => !x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id
+      || typeof x.hex !== 'string' || !HEXA.test(x.hex));
+    if (mauvaise !== undefined) {
+      throw new Error('journal des traces d\'essai invalide (entree ' + JSON.stringify(mauvaise) + '), garde pour examen : '
+        + j.fichier);
+    }
+    return e;
   };
+  /* La ligne de cette entree : meme identifiant (aussi compare en hexadecimal : « = » ignore les espaces de fin) ET
+     meme nom qu'a la creation. Une autre ligne qui reprendrait l'identifiant (base restauree) n'est pas touchee. */
+  const cle = (e) => 'lg_INVENTAIRE_ID = ' + lit(e.id) + " AND HEX(lg_INVENTAIRE_ID) = '" + hex(e.id) + "'"
+    + " AND HEX(IFNULL(str_NAME, '')) = '" + e.hex + "'";
+  const compte = (condition) => Number(q('SELECT COUNT(*) FROM t_inventaire WHERE ' + condition));
   return {
     /** Identifiants de TOUS les inventaires, avant l'action du test : un inventaire ancien qui prendrait le libelle
         pendant le test (description modifiee) n'est donc jamais pris pour un nouveau. */
@@ -107,9 +121,23 @@ function inventaires(q, exec, nomTest) {
       return nouveaux.map((e) => e.id);
     },
     /** Identifiants des inventaires retenus (ce passage ou un passage interrompu). */
-    retenus: () => j.lire(CLE).map((e) => e.id),
-    /** Retire les inventaires retenus, et eux seuls, avec leurs lignes ; rend leurs identifiants. */
-    retirer: () => { const e = j.lire(CLE); supprimer(e); j.enlever(CLE, e); return e.map((x) => x.id); },
+    retenus: () => entrees().map((e) => e.id),
+    /** Retire les inventaires retenus, et eux seuls, avec leurs lignes ; rend les identifiants effectivement retires.
+        Une entree dont l'identifiant existe encore sous un autre nom reste au journal (rien n'est supprime). */
+    retirer: () => {
+      const e = entrees();
+      const retires = [], finies = [];
+      e.forEach((x) => {
+        if (compte(cle(x)) === 1) {
+          exec('DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN (SELECT lg_INVENTAIRE_ID FROM t_inventaire WHERE '
+            + cle(x) + '); DELETE FROM t_inventaire WHERE ' + cle(x) + ';');
+          if (compte(cle(x)) === 0) { retires.push(x.id); }
+        }
+        if (compte("HEX(lg_INVENTAIRE_ID) = '" + hex(x.id) + "'") === 0) { finies.push(x); }
+      });
+      j.enlever(CLE, finies);
+      return retires;
+    },
     /** Leurre : un inventaire independant de meme libelle, avec une ligne, qui doit survivre au nettoyage. */
     leurre: (id, nom, date) => {
       exec('DELETE FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID = ' + lit(id) + ';'
