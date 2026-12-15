@@ -413,6 +413,12 @@ Ext.define('testextjs.view.stockmanagement.reserve.ListeReserveGrid', {
                         me.cocherPage();
                     } else if (ev.ctrlKey && touche === 83) {
                         fin();
+                        /* contre-verification de Codex : premiere saisie de cellule (sans Entree), le bouton est
+                           encore grise ; la valeur tapee est d'abord validee */
+                        var ed = me.getPlugin('lrEdition');
+                        if (ed && ed.editing) {
+                            ed.completeEdit();
+                        }
                         var b = me.down('#lrEnregistrer');
                         if (b && !b.isDisabled()) {
                             me.enregistrer(b);

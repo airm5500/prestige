@@ -298,6 +298,23 @@ const autres = () => q(`SELECT CONCAT(COUNT(*), '|', BIT_XOR(CRC32(CONCAT_WS('|'
     const ecran = L.map((l) => l.cip + '|' + (l.coche === '☑' ? 1 : 0) + '|' + (l.cap.match(/\d+|—/) || [''])[0] + '|' + (l.seuil.match(/\d+|—/) || [''])[0]).sort();
     const enBase = P.map((x) => { const b = apres[ID(x.k)].split('|'); return 'ZZLRS' + x.k + '|' + b[0] + '|' + (b[1] === 'N' ? '—' : b[1]) + '|' + (b[2] === 'N' ? '—' : b[2]); }).sort();
     ok('7. Rapprochement : écran rechargé = base, ligne par ligne', JSON.stringify(ecran) === JSON.stringify(enBase), JSON.stringify(ecran) + ' / ' + JSON.stringify(enBase));
+
+    /* ---- 8. contre-verification de Codex : Ctrl + S sur la PREMIERE saisie (aucun changement avant, bouton encore
+       grise) : 15 tape dans la capacite de P3, sans Entree ---- */
+    await chercher('ZZLRS3');
+    await attendreFocus('capacite:ZZLRS3');
+    await p.keyboard.type('15', { delay: 20 });
+    await p.keyboard.press('Control+S');
+    await p.waitForTimeout(600);
+    const conf = await p.evaluate(() => Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer').getText());
+    ok('8. Ctrl + S sur la première saisie : la confirmation s\'affiche dans le bouton', /^Confirmer/.test(conf), conf);
+    await p.keyboard.press('Control+S');
+    await p.waitForFunction(() => /refus|enregistré|Échec/.test(Ext.getCmp('reservemanagerID').down('#ongletListe #lrEnregistrer').getText()), null, { timeout: 30000 }).catch(() => null);
+    const t8 = await bandeau();
+    ok('8. Ctrl + S (deux fois) : 1 produit enregistré', /1 produit\(s\) enregistré\(s\)$/.test(t8), t8);
+    const apres8 = base();
+    attendu[ID(3)] = '1|15|6|1';
+    ok('8. Bilan en base : P3 15 / 6, les autres inchangés', JSON.stringify(apres8) === JSON.stringify(attendu) && autres() === autresAvant, JSON.stringify(apres8));
     ok('Aucune erreur JavaScript', erreurs.length === 0, erreurs.join(' | '));
   } catch (e) {
     ok('Parcours sans exception', false, e.stack);
