@@ -113,8 +113,8 @@ const TMP = ENV_E2E.TMP + '/claude-0/lot-n';
     });
     ok('la balance porte ses 2 lignes (COMPTANT et CREDIT) dans la synthese, l ancienne grille n est plus affichee',
       balance.lignes === 2 && balance.lignesDom === 0 && /COMPTANT/.test(balance.synthese) && /CRÉDIT/.test(balance.synthese), JSON.stringify(balance.types) + ' dom=' + balance.lignesDom);
-    ok('synthese modernisee : memes lignes (COMPTANT 23 000, CREDIT 30 000, TOTAL 53 000) et resume (montant vente = champ du bas)',
-      /COMPTANT\s+3\s+23[\s .,]000/.test(balance.synthese) && /CRÉDIT\s+2\s+30[\s .,]000/.test(balance.synthese) && /TOTAL\s+5\s+53[\s .,]000/.test(balance.synthese)
+    ok('synthese modernisee : memes lignes (COMPTANT 23 000, CREDIT 22 000 part des organismes + part client 8 000 depuis le 15/12, TOTAL 53 000) et resume (montant vente = champ du bas)',
+      /COMPTANT\s+3\s+23[\s .,]000/.test(balance.synthese) && /CRÉDIT\s+2\s+22[\s .,]000/.test(balance.synthese) && /Part client des ventes à crédit\s+8[\s .,]000/.test(balance.synthese) && /TOTAL\s+5\s+53[\s .,]000/.test(balance.synthese)
       && /MONTANT VENTE\s+53[\s .,]?000/.test(balance.synthese.replace(/\n/g, ' ')) && /SORTIES/.test(balance.synthese),
       balance.synthese.replace(/\n/g, ' | ').slice(0, 500));
     ok('ventilation : ventes et % ventes par mode (especes 4 / 80,0 %), libelle « Part tiers payant », bloc TVA (0 % : 53 000, 100,0 %)',

@@ -907,8 +907,26 @@ public class BalanceServiceImpl implements BalanceService {
         }
     }
 
-    private int computePercent(long amount, long totalAmount) {
+    private static int computePercent(long amount, long totalAmount) {
+        if (totalAmount == 0) {
+            return 0;
+        }
         return (int) Math.round((Double.valueOf(amount) * 100) / Math.abs(totalAmount));
+    }
+
+    /**
+     * Parts du comptant et du credit dans le net de la balance, en pourcentages entiers. Retour du 15/12 : arrondies
+     * une a une, elles pouvaient faire 101 ; quand les deux montants sont positifs, le credit est le complement a 100.
+     * Parts signees (journee d'annulations) laissees telles quelles ; total nul : zero.
+     */
+    static long[] pourcentages(long netComptant, long netCredit) {
+        long total = netComptant + netCredit;
+        long comptant = computePercent(netComptant, total);
+        long credit = computePercent(netCredit, total);
+        if (total > 0 && netComptant >= 0 && netCredit >= 0) {
+            credit = 100 - comptant;
+        }
+        return new long[] { comptant, credit };
     }
 
     private List<BalanceDTO> updatePourcent(List<BalanceDTO> balances) {
@@ -923,6 +941,14 @@ public class BalanceServiceImpl implements BalanceService {
             } else if (balance.getTypeVente().equals(Constant.VENTE_ASSURANCE)) {
                 balanceVO = balance;
             }
+        }
+        if (balanceVNO != null && balanceVO != null) {
+            long[] parts = pourcentages(balanceVNO.getMontantNet(), balanceVO.getMontantNet());
+            balanceVNO.setPourcentage(parts[0]);
+            balanceVO.setPourcentage(parts[1]);
+            list.add(balanceVNO);
+            list.add(balanceVO);
+            return list;
         }
         if (balanceVNO != null) {
             balanceVNO.setPourcentage(computePercent(balanceVNO.getMontantNet(), totalMontantNet));

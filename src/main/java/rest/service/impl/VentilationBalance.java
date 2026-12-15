@@ -68,10 +68,21 @@ public final class VentilationBalance {
 
         JSONObject json = new JSONObject();
         json.put("totalVentes", totalVentes).put("chiffreAffaires", chiffreAffaires);
-        json.put("comptant", bloc(ventesComptant, montantComptant, totalVentes, chiffreAffaires));
-        json.put("credit", bloc(ventesCredit, montantCredit, totalVentes, chiffreAffaires));
-        json.put("partClientCredit", new JSONObject().put("montant", partClientCredit).put("partMontant",
-                pourcentage(partClientCredit, chiffreAffaires)));
+        JSONObject blocComptant = bloc(ventesComptant, montantComptant, totalVentes, chiffreAffaires);
+        JSONObject blocCredit = bloc(ventesCredit, montantCredit, totalVentes, chiffreAffaires);
+        double partClient = pourcentage(partClientCredit, chiffreAffaires);
+        // Retour du 15/12 : des parts arrondies une a une pouvaient faire 100,1 %. Quand tout est positif et que les
+        // lignes font bien le total, une part est le complement a 100 des autres.
+        if (totalVentes > 0 && ventesComptant >= 0 && ventesCredit >= 0) {
+            blocCredit.put("partVentes", complement(blocComptant.getDouble("partVentes")));
+        }
+        if (chiffreAffaires > 0 && montantComptant >= 0 && montantCredit >= 0 && partClientCredit >= 0
+                && montantComptant + montantCredit + partClientCredit == chiffreAffaires) {
+            blocComptant.put("partMontant", complement(blocCredit.getDouble("partMontant") + partClient));
+        }
+        json.put("comptant", blocComptant);
+        json.put("credit", blocCredit);
+        json.put("partClientCredit", new JSONObject().put("montant", partClientCredit).put("partMontant", partClient));
 
         // Les modes, du plus encaisse au moins encaisse ; le mobile est en plus regroupe avec ses operateurs.
         List<ModeReglementMontantDTO> tries = new ArrayList<>(modes == null ? List.of() : modes);
@@ -229,6 +240,12 @@ public final class VentilationBalance {
      */
     public static long totalEspeces(long especesVentes, long especesHorsCa, long especesMouvements) {
         return especesVentes + especesHorsCa + especesMouvements;
+    }
+
+    /** Ce qui manque pour faire 100 %, a une decimale. */
+    static double complement(double autres) {
+        return BigDecimal.valueOf(100).subtract(BigDecimal.valueOf(autres)).setScale(1, RoundingMode.HALF_UP)
+                .doubleValue();
     }
 
     /** Part en pourcentage, a une decimale ; zero quand le total est nul. */

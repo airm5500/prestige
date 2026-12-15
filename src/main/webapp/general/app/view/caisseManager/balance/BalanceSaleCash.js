@@ -550,7 +550,12 @@ Ext.define('testextjs.view.caisseManager.balance.BalanceSaleCash', {
                 sortie.push(l);
                 return;
             }
-            var tp = n(l.montantTp), partOrg = ca ? Math.round(tp * 100 / ca) : 0;
+            /* meme convention que le serveur : part rapportee a la valeur absolue du chiffre d'affaires */
+            var tp = n(l.montantTp), partOrg = ca ? Math.round(tp * 100 / Math.abs(ca)) : 0;
+            /* les parts font toujours 100 : celle des organismes ne depasse pas celle de la ligne, le client a le reste */
+            if (ca > 0 && tp >= 0 && n(l.montantNet) >= tp) {
+                partOrg = Math.min(partOrg, n(l.pourcentage));
+            }
             sortie.push(Ext.apply({}, {montantTTC: tp, montantRemise: 0, montantNet: tp, pourcentage: partOrg,
                 montantEsp: 0, montantCheque: 0, montantCB: 0, montantDiff: 0, montantMobilePayment: 0,
                 montantPointsFidelite: 0, montantTicketMonnaieUtilise: 0}, l));
