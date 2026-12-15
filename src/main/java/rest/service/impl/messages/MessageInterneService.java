@@ -251,13 +251,15 @@ public class MessageInterneService {
 
     /**
      * Taches en attente (vente close, non annulee) creees depuis FENETRE_TACHES_HEURES et jamais signalees a cet
-     * utilisateur : chacune est notee une seule fois, puis renvoyee pour son toast. L'appelant verifie le droit.
+     * utilisateur, hors de celles qu'il a lui-meme creees (il le sait deja) : chacune est notee une seule fois, puis
+     * renvoyee pour son toast. L'appelant verifie le droit.
      */
     public JSONArray tachesASignaler(String moi) {
         List<?> l = em.createNativeQuery("SELECT t.id, t.type, t.cip, t.libelle, t.quantite, t.cree_le"
                 + " FROM t_tache_interne t JOIN t_preenregistrement v ON v.lg_PREENREGISTREMENT_ID = t.vente_id"
                 + " WHERE t.statut = 'EN_ATTENTE' AND v.str_STATUT = 'is_Closed' AND IFNULL(v.b_IS_CANCEL, 0) = 0"
                 + " AND t.cree_le >= NOW() - INTERVAL " + MessagesInternes.FENETRE_TACHES_HEURES + " HOUR"
+                + " AND t.auteur_id <> ?1"
                 + " AND NOT EXISTS (SELECT 1 FROM t_tache_interne_signal s WHERE s.tache_id = t.id AND s.user_id = ?1)"
                 + " ORDER BY t.cree_le, t.id LIMIT 50").setParameter(1, moi).getResultList();
         JSONArray data = new JSONArray();

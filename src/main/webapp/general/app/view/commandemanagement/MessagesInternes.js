@@ -79,7 +79,7 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
                     {xtype: 'component', itemId: 'etatMessages', html: ''}
                 ]}];
         me.items = [{
-                region: 'west', xtype: 'grid', itemId: 'conversations', width: 290, split: true, store: conversations,
+                region: 'west', xtype: 'grid', itemId: 'conversations', width: 310, split: true, store: conversations,
                 title: 'Collègues', emptyText: 'Aucun échange.',
                 columns: [
                     {text: 'Collègue', dataIndex: 'nom', flex: 1, renderer: function (v, m, r) {
@@ -87,7 +87,7 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
                             return r.get('nonLus') > 0 ? '<b>' + t + '</b>' : t;
                         }},
                     {text: 'Dernier', dataIndex: 'dernier', width: 84, renderer: court},
-                    {text: 'Non lus', dataIndex: 'nonLus', width: 62, align: 'center', renderer: function (v) {
+                    {text: 'Non lus', dataIndex: 'nonLus', width: 74, align: 'center', renderer: function (v) {
                             return v > 0 ? '<span class="msg-non-lus">' + v + '</span>' : '';
                         }}
                 ],
@@ -346,6 +346,10 @@ Ext.define('testextjs.view.commandemanagement.MessagesInternes', {
                     var x = ok ? Ext.JSON.decode(rep.responseText, true) || {} : {};
                     if (typeof prestigeMessagesBadge === 'function' && x.nonLus !== undefined) {
                         prestigeMessagesBadge(x.nonLus);
+                    }
+                    /* le fil est relu : l'ecran montre « Lu le » comme la base (sinon il restait sur « Non lu ») */
+                    if (x.success === true && !me.isDestroyed) {
+                        me.chargerFil();
                     }
                     var c = me.down('#conversations').getStore().findRecord('avec', me.avec, 0, false, true, true);
                     if (c) {
