@@ -99,7 +99,7 @@ public class AccountResource {
         if (motDePasseProvisoire.aChanger(login, managedUser == null ? null : managedUser.getPassword())) {
             limite.succes(login, ip);
             return Response.ok().entity(json.put("success", false).put("changerMotDePasse", true)
-                    .put("longueurMin", rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN)
+                    .put("longueurMin", motDePasseProvisoire.longueurMin())
                     .put("message", "Mot de passe provisoire : choisissez votre nouveau mot de passe.").toString())
                     .build();
         }
@@ -386,6 +386,25 @@ public class AccountResource {
 
     }
 
+    /**
+     * Retour du 15/12 : longueur minimale des mots de passe en vigueur, pour les ecrans (Mon compte, utilisateurs) qui
+     * la rappellent avant l'envoi. Le serveur la verifie de toute facon.
+     */
+    @GET
+    @Path("mot-de-passe-regle")
+    public Response regleMotDePasse() {
+        HttpSession hs = request.getSession(false);
+        TUser tu = hs == null ? null : (TUser) hs.getAttribute(Constant.AIRTIME_USER);
+        if (tu == null) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                    .entity(new JSONObject().put("success", false).put("msg", Constant.DECONNECTED_MESSAGE).toString())
+                    .build();
+        }
+        return Response.ok().entity(
+                new JSONObject().put("success", true).put("longueurMin", motDePasseProvisoire.longueurMin()).toString())
+                .build();
+    }
+
     @GET
     @Path("account")
     public Response account() {
@@ -437,13 +456,12 @@ public class AccountResource {
                             .toString())
                     .build();
         }
-        if (mdp != null && !mdp.isEmpty() && mdp.length() < rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN) {
+        /* retour du 15/12 : longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN, 8 par defaut) */
+        int longueur = motDePasseProvisoire.longueurMin();
+        if (mdp != null && !mdp.isEmpty() && mdp.length() < longueur) {
             return Response.ok()
-                    .entity(json.put("success", false)
-                            .put("msg",
-                                    "Le mot de passe doit compter au moins "
-                                            + rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN
-                                            + " caractères : rien n'est enregistré.")
+                    .entity(json.put("success", false).put("msg",
+                            rest.service.impl.LongueurMotDePasse.message(longueur) + " : rien n'est enregistré.")
                             .toString())
                     .build();
         }

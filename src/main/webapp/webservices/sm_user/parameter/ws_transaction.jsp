@@ -62,6 +62,12 @@
     if (request.getParameter("mode") != null) {
 
         if (request.getParameter("mode").toString().equals("create")) {
+        } else if (request.getParameter("mode").toString().equals("update") && refusParametre == null && str_KEY != null
+                && rest.service.impl.LongueurMotDePasse.CLE.equalsIgnoreCase(str_KEY.trim())
+                && rest.service.impl.LongueurMotDePasse.refusParametre(str_VALUE) != null) {
+            /* retour du 15/12 : longueur minimale des mots de passe, entier de 4 a 64 (memes regles que v1/app-params) */
+            OTparameterManager.setMessage(commonparameter.PROCESS_FAILED);
+            OTparameterManager.setDetailmessage(rest.service.impl.LongueurMotDePasse.refusParametre(str_VALUE));
         } else if (request.getParameter("mode").toString().equals("update") && refusParametre != null) {
             OTparameterManager.setMessage(commonparameter.PROCESS_FAILED);
             OTparameterManager.setDetailmessage(refusParametre);

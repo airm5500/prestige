@@ -282,6 +282,18 @@ Ext.define('testextjs.view.sm_user.user.action.add', {
 
     },
     onbtnsave: function(button) {
+        /* retour du 15/12 : longueur minimale parametrable (KEY_MDP_LONGUEUR_MIN), relue avant la verification */
+        if (Omode === "create" && window.PrestigeMotDePasse && !button.regleLue) {
+            return PrestigeMotDePasse.charger(function () {
+                button.regleLue = true;
+                try {
+                    testextjs.view.sm_user.user.action.add.prototype.onbtnsave.call(button, button);
+                } finally {
+                    button.regleLue = false;
+                }
+            });
+        }
+        var longueurMin = window.PrestigeMotDePasse ? PrestigeMotDePasse.longueur() : 8;
         var fenetre = button.up('window'),
                 formulaire = fenetre.down('form');
         var pass1 = Ext.getCmp('str_PASSWORDnew').getValue();
@@ -310,8 +322,8 @@ Ext.define('testextjs.view.sm_user.user.action.add', {
                     Ext.getCmp('str_PASSWORDn').setValue("");
                     return;
                 }
-                if (nbCaractere < 8) {
-                    Ext.MessageBox.alert('ERREUR', 'mot de passe minimum 8 caracteres');
+                if (nbCaractere < longueurMin) {
+                    Ext.MessageBox.alert('ERREUR', 'Le mot de passe doit compter au moins ' + longueurMin + ' caractères');
                     return;
                 }
             } else {

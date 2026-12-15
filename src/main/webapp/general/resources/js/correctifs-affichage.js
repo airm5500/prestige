@@ -4414,3 +4414,34 @@ window.PrestigeBarresSuperposees = (function () {
             return profondeur > 0;
         }};
 }());
+
+/* Retour du 15/12 (plan du 15/12, point 2) : longueur minimale des mots de passe, parametre de l'officine
+   (KEY_MDP_LONGUEUR_MIN, 8 par defaut). Les ecrans qui fixent un mot de passe la relisent avant l'envoi ; le serveur
+   la verifie de toute facon. Aucun mot de passe ne passe ici. */
+window.PrestigeMotDePasse = (function () {
+    var DEFAUT = 8, longueur = DEFAUT;
+    return {
+        DEFAUT: DEFAUT,
+        longueur: function () {
+            return longueur;
+        },
+        /* relit la regle en vigueur puis appelle suite(longueur) ; sans reponse lisible, la derniere connue */
+        charger: function (suite) {
+            Ext.Ajax.request({
+                method: 'GET', url: '../api/v1/user/mot-de-passe-regle',
+                callback: function (o, succes, r) {
+                    var d = succes ? Ext.JSON.decode(r.responseText || '{}', true) : null;
+                    if (d && d.success === true && d.longueurMin > 0) {
+                        longueur = d.longueurMin;
+                    }
+                    if (suite) {
+                        suite(longueur);
+                    }
+                }
+            });
+        },
+        message: function (n) {
+            return 'Le mot de passe doit compter au moins ' + n + ' caractères';
+        }
+    };
+}());

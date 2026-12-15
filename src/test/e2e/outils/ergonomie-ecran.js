@@ -44,7 +44,10 @@ const etat = (p, o) => p.evaluate((o) => {
   };
   const r = { grille: null, boutons: [], pt: null };
   if (g) {
-    const vue = g.getView(), corps = vue.getEl().dom.getBoundingClientRect(), noeuds = vue.getNodes();
+    /* seule une ligne d'explication repliee (rowbody, sans hauteur) est ecartee : une vraie ligne invisible reste comptee
+       (contre-verification de Codex) */
+    const vue = g.getView(), corps = vue.getEl().dom.getBoundingClientRect(),
+      noeuds = vue.getNodes().filter((n) => !(/x-grid-rowbody-tr/.test(n.className) && n.getBoundingClientRect().height === 0));
     const der = noeuds.length ? noeuds[noeuds.length - 1].getBoundingClientRect() : null;
     r.grille = { id: g.getId(), lignes: noeuds.length, x: corps.left + corps.width / 2, y: corps.top + Math.min(corps.height / 2, 40),
       vue: { h: Math.round(corps.height) }, scroll: vue.getEl().dom.scrollTop,
@@ -53,7 +56,8 @@ const etat = (p, o) => p.evaluate((o) => {
     if (pt && vis(pt)) {
       const d = pt.getPageData ? pt.getPageData() : {};
       r.pt = { page: d.currentPage, pages: d.pageCount, total: d.total, suivant: cible(pt.down('#next')), precedent: cible(pt.down('#prev')),
-        premier: noeuds.length ? g.getStore().getAt(0) && g.getStore().getAt(0).getId() : null };
+        /* modele sans identifiant (getId() vide) : la ligne se reconnait a ses donnees */
+        premier: noeuds.length && g.getStore().getAt(0) ? String(g.getStore().getAt(0).getId() || JSON.stringify(g.getStore().getAt(0).data)) : null };
     }
   }
   const bas = ecran.query('toolbar[dock=bottom] button').concat(ecran.isXType('window') ? ecran.query('button') : [])
@@ -131,7 +135,8 @@ async function controler(p, ok, options) {
         await p.waitForTimeout(400); await charge(p, e.grille.id);
         const e3 = await etat(p, o);
         ok(`${t} : clic sur « page suivante » puis « page précédente » : page ${e.pt.page} → ${e2.pt.page} → ${e3.pt.page}`,
-          e2.pt.page === e.pt.page + 1 && e3.pt.page === e.pt.page && e2.pt.premier !== e.pt.premier, JSON.stringify({ pages: e.pt.pages, total: e.pt.total }));
+          e2.pt.page === e.pt.page + 1 && e3.pt.page === e.pt.page && e2.pt.premier !== e.pt.premier && e3.pt.premier === e.pt.premier,
+          JSON.stringify({ pages: e.pt.pages, total: e.pt.total }));
       }
     }
     const caches = e.boutons.filter((b) => !(b.visible && b.atteint) && !connu(o, w, h, 'bouton ' + b.nom + ' hors d\'atteinte', t));
