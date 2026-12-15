@@ -19,6 +19,9 @@ const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 500) + ']' : '')); }
 const M = 'ZZSAISIE';
 const suffixe = String(Date.now()).slice(-6);
+const CIPS = []; // CIP envoyes par ce lancement, seuls retires par le nettoyage
+const DEBUT = q('SELECT NOW()'); // un article deja present avec l'un de ces CIP n'est jamais retire
+const cipEnvoye = (cip) => { CIPS.push(cip); return cip; };
 const LONG = M + 'X'.repeat(3000);
 
 function nettoyer() {
@@ -29,7 +32,10 @@ function nettoyer() {
     q('DELETE FROM t_client WHERE lg_CLIENT_ID IN (' + clients + ')');
   }
   /* articles */
-  const ids = q("SELECT GROUP_CONCAT(CONCAT('''', lg_FAMILLE_ID, '''')) FROM t_famille WHERE str_NAME LIKE '" + M + "%' OR str_DESCRIPTION LIKE '" + M + "%' OR int_CIP LIKE '93" + suffixe + "%'");
+  /* CIP : seulement ceux que ce lancement a envoyes, compares exactement. Un motif « 93<suffixe>% » attrapait
+     aussi les vrais CIP de 8 chiffres ou plus qui commencent ainsi (constate sur appaul : un article reel). */
+  const parCip = CIPS.length ? " OR (int_CIP IN ('" + CIPS.join("','") + "') AND dt_CREATED >= '" + DEBUT + "')" : '';
+  const ids = q("SELECT GROUP_CONCAT(CONCAT('''', lg_FAMILLE_ID, '''')) FROM t_famille WHERE str_NAME LIKE '" + M + "%' OR str_DESCRIPTION LIKE '" + M + "%'" + parCip);
   if (ids && ids !== 'NULL') {
     const tables = q("SELECT GROUP_CONCAT(TABLE_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + BASE + "' AND COLUMN_NAME = 'lg_FAMILLE_ID' AND TABLE_NAME <> 't_famille'"
       + " AND TABLE_NAME IN (SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = '" + BASE + "' AND TABLE_TYPE = 'BASE TABLE')").split(',');
@@ -95,7 +101,7 @@ function nettoyer() {
     let n = 0;
     const article = (o) => formulaire('../api/v1/fichearticle/enregistrer?mode=create', Object.assign({
       lg_GROSSISTE_ID: grossiste, int_PAF: '1000', int_PAT: '1000', int_PRICE: '1500', lg_FAMILLEARTICLE_ID: famArt, lg_ZONE_GEO_ID: zone,
-      lg_CODE_TVA_ID: tva, int_T: '', int_EAN13: '', str_CODE_REMISE: '0', int_CIP: '93' + suffixe + (n++), str_DESCRIPTION: M + ' ARTICLE ' + n }, o));
+      lg_CODE_TVA_ID: tva, int_T: '', int_EAN13: '', str_CODE_REMISE: '0', int_CIP: cipEnvoye('93' + suffixe + (n++)), str_DESCRIPTION: M + ' ARTICLE ' + n }, o));
     const cree = (cip) => q("SELECT COUNT(*) FROM t_famille WHERE int_CIP = '" + cip + "'") !== '0';
     let cip = '93' + suffixe + n; r = await article({ int_PRICE: 'abc' }); tous.push(r);
     ok('Article : prix de vente en lettres refusé', refus(r) && !cree(cip), resume(r));

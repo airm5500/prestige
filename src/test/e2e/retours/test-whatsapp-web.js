@@ -27,7 +27,7 @@ const lit = (s) => (s === undefined || s === 'NULL' || s === '' ? 'NULL' : "'" +
 
 (async () => {
   const sauve = q("SELECT CONCAT_WS('#~#', actif, mode_test, IFNULL(web_url, 'NULL'), IFNULL(web_jeton, 'NULL'), IFNULL(web_regles, 'NULL')) FROM whatsapp_compte WHERE mode = 'WEB'").split('#~#');
-  exec("DELETE FROM whatsapp_modele WHERE nom LIKE 'e2e_%'");
+  exec("DELETE FROM whatsapp_modele WHERE nom = 'e2e_rappel'"); // seul modele cree ; « _ » de LIKE est un joker
   const srv = spawn(process.execPath, [path.join(__dirname, '../../../../outils/whatsapp-web/src/serveur.js')],
     { env: Object.assign({}, process.env, { WHATSAPP_FAUX: '1', WHATSAPP_FAUX_CONNECTE: '1', JETON, PORT: String(PORT), DOSSIER }), stdio: ['ignore', 'pipe', 'pipe'] });
   let journal = ''; srv.stdout.on('data', (d) => { journal += d; }); srv.stderr.on('data', (d) => { journal += d; });
@@ -118,7 +118,7 @@ const lit = (s) => (s === undefined || s === 'NULL' || s === '' ? 'NULL' : "'" +
   } finally {
     await b.close();
     srv.kill();
-    exec("DELETE FROM whatsapp_modele WHERE nom LIKE 'e2e_%'");
+    exec("DELETE FROM whatsapp_modele WHERE nom = 'e2e_rappel'"); // seul modele cree ; « _ » de LIKE est un joker
     exec("UPDATE whatsapp_compte SET actif = " + sauve[0] + ", mode_test = " + sauve[1] + ", web_url = " + lit(sauve[2]) + ", web_jeton = " + lit(sauve[3]) + ", web_regles = " + lit(sauve[4]) + " WHERE mode = 'WEB'");
     fs.rmSync(DOSSIER, { recursive: true, force: true });
     ok('Compte WEB remis en état', q("SELECT IFNULL(web_url, 'NULL') FROM whatsapp_compte WHERE mode = 'WEB'") === sauve[2]);

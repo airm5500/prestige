@@ -11,7 +11,10 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', s], { encoding: 'utf8' });
-const MARQUE = 'E2ECD';
+/* Tous les identifiants crees commencent par « E2ECD- » ; le nettoyage compare ce prefixe en binaire, pour ne
+   jamais toucher les vrais UUID qui commencent par « e2ecd » (voir nettoyage-carnet-depot.js). */
+const nettoyage = require('./nettoyage-carnet-depot');
+const MARQUE = nettoyage.MARQUE;
 
 /* Deux tiers payants : A est un carnet depot, B un tiers payant ordinaire. Chacun recoit des
    factures ET des bons non factures, pour que chaque ecran puisse etre pris en defaut s'il
@@ -21,13 +24,13 @@ const ORDINAIRE = MARQUE + '-TP-NORMAL';
 const NB_FACTURES_DEPOT = 3;
 
 function nettoyer() {
-  exec("DELETE FROM t_facture_detail WHERE lg_FACTURE_DETAIL_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_DETAIL_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_facture WHERE lg_FACTURE_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'");
+  nettoyage.nettoyer(exec);
+}
+
+/* lignes du test presentes dans les sept tables nettoyees (prefixe binaire, comme le nettoyage) */
+function lignesDuTest() {
+  return Number(q('SELECT ' + nettoyage.TABLES.map(([t, c]) => '(SELECT COUNT(*) FROM ' + t + ' WHERE '
+    + nettoyage.filtre(c) + ')').join(' + ')));
 }
 
 function clonerTiersPayant(id, nom, estDepot) {
@@ -121,8 +124,16 @@ function semer() {
   return true;
 }
 
+/* arret avant le bloc finally (navigateur introuvable, connexion refusee...) : les lignes semees sont retirees a la
+   sortie du processus, le nettoyage etant synchrone */
+let nettoyageFinal = false;
+process.on('exit', () => { if (!nettoyageFinal) { try { nettoyer(); } catch (e) { console.log('nettoyage : ' + e.message); } } });
+
 (async () => {
   semer();
+  /* 2 tiers payants, 5 factures, 1 ligne de facture, 2 comptes, 2 ventes, 2 lignes de vente, 2 bons */
+  const semees = lignesDuTest();
+  ok('semis : les 16 lignes du test portent le prefixe nettoye', semees === 16, 'lignes=' + semees);
   const b = await ENV_E2E.lancer(chromium);
   const p = await b.newPage({ viewport: { width: 1700, height: 950 } });
   const err = []; p.on('pageerror', e => err.push(String(e.message)));
@@ -342,7 +353,10 @@ function semer() {
   } finally {
     await b.close();
     nettoyer();
+    nettoyageFinal = true;
   }
+  const restantes = lignesDuTest();
+  ok('bilan : le nettoyage retire toutes les lignes du test', restantes === 0, 'restantes=' + restantes);
   const total = res.length, passes = res.filter(r => r.c).length;
   console.log('\n===== ' + passes + '/' + total + ' PASS =====');
   process.exit(passes === total ? 0 : 1);
