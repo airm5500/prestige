@@ -64,11 +64,13 @@ const tuilesEcran = (p, cle) => p.evaluate((cle) => Array.from(document.querySel
     const erreurs = [];
     p.on('pageerror', (e) => erreurs.push(String(e.message)));
     await V.connexion(p, ENV_E2E.LOGIN, 'e2etest');
+    /* bilan (contre-verifications Codex) : requetes d'ecriture (POST, PUT, PATCH, DELETE) emises par l'ecran, ecoutees des
+       l'ouverture du menu. /pilotage/controler (GET) peut enregistrer des agregats manquants : comportement voulu de
+       l'ecran, hors de ce bilan. */
+    const ecritures = [];
+    p.on('request', (q) => { if (/^(POST|PUT|PATCH|DELETE)$/.test(q.method()) && /\/api\//.test(q.url())) { ecritures.push(q.method() + ' ' + q.url().split('?')[0]); } });
     await V.ouvrirMenu(p, 'ANALYSE DE GESTION', "Pilotage de l'officine");
     await p.waitForFunction(() => Ext.ComponentQuery.query('pilotage #onglets')[0], null, { timeout: 60000 });
-    /* bilan (contre-verification Codex) : requetes d'ecriture reellement emises par l'ecran pendant le parcours */
-    const ecritures = [];
-    p.on('request', (q) => { if (q.method() !== 'GET' && /\/api\//.test(q.url())) { ecritures.push(q.method() + ' ' + q.url().split('?')[0]); } });
 
     /* 5 d'abord : la Synthese (onglet d'ouverture) */
     const js = await ongletCharge(p, 'synthese');
@@ -107,22 +109,29 @@ const tuilesEcran = (p, cle) => p.evaluate((cle) => Array.from(document.querySel
       return { lignes, pied };
     });
     const fautes2 = [];
+    /* seconde contre-verification Codex : chaque case comparee, zeros et signes compris ; une ligne par periode, sans
+       ligne en trop ; au moins une annee */
+    const signe = (t) => (/^\s*[-\u2212]/.test(t || '') ? -1 : 1) * Number(chiffres(t) || 0);
+    if (!annees.length) { fautes2.push('aucune année'); }
+    if (grille.lignes.length !== (r.lignes || []).length) { fautes2.push(`lignes écran ${grille.lignes.length} / serveur ${(r.lignes || []).length}`); }
     (r.lignes || []).forEach((d) => {
-      const l = grille.lignes.find((x) => x.libelle === d.libelle);
-      if (!l) { fautes2.push(d.libelle + ' absente'); return; }
+      const ls = grille.lignes.filter((x) => x.libelle === d.libelle);
+      if (ls.length !== 1) { fautes2.push(d.libelle + ' : ' + ls.length + ' ligne(s) à l\'écran'); return; }
+      const l = ls[0];
       annees.forEach((an) => ['ca', 'achat'].forEach((q) => {
-        const k = 'an' + an + '_' + q, s = d[k];
-        if (!s) { return; }
-        if (!l[k] || Number(l[k].val) !== Number(s) || chiffres(l[k].txt) !== String(Math.round(Math.abs(s))) || /M/.test(l[k].txt)) { fautes2.push(`${d.libelle} ${k} écran ${l[k] && l[k].txt} / serveur ${s}`); }
+        const k = 'an' + an + '_' + q, s = Number(d[k]) || 0;
+        const txt = l[k] ? l[k].txt : '';
+        const attendu = Math.round(s);
+        const lu = txt === '' ? 0 : signe(txt);
+        if (!l[k] || Number(l[k].val || 0) !== s || lu !== attendu || (attendu !== 0 && txt === '') || /M/.test(txt)) { fautes2.push(`${d.libelle} ${k} écran « ${txt} » / serveur ${d[k]}`); }
       }));
     });
     annees.forEach((an) => ['ca', 'achat'].forEach((q) => {
       const k = 'an' + an + '_' + q;
-      /* pied = somme des cases AFFICHEES (entiers lus a l'ecran, signe compris) : somme = total a l'ecran */
-      const signe = (t) => (/^\s*-/.test(t || '') ? -1 : 1) * Number(chiffres(t) || 0);
-      const affiche = grille.lignes.reduce((a, l) => a + (l[k] ? signe(l[k].txt) : 0), 0);
+      /* pied = somme des cases AFFICHEES (entiers lus a l'ecran, signe compris), meme quand elle vaut 0 */
+      const affiche = grille.lignes.reduce((a, l) => a + (l[k] && l[k].txt !== '' ? signe(l[k].txt) : 0), 0);
       const tot = (r.lignes || []).reduce((a, d) => a + (Number(d[k]) || 0), 0);
-      if (tot && signe(grille.pied[k]) !== affiche) { fautes2.push(`pied ${k} ${grille.pied[k]} / somme des cases ${affiche} (brut ${tot})`); }
+      if ((grille.pied[k] === undefined ? 0 : signe(grille.pied[k])) !== affiche) { fautes2.push(`pied ${k} ${grille.pied[k]} / somme des cases ${affiche} (brut ${tot})`); }
     }));
     ok(`2. Tableau comparé (${(r.lignes || []).length} périodes, ${annees.join(', ')}) : écran = serveur, case par case, montants entiers ; pied = somme`,
       (r.lignes || []).length > 0 && fautes2.length === 0, fautes2.join(' ; '));
