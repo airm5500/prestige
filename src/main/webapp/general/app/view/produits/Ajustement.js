@@ -446,7 +446,9 @@ Ext.define('testextjs.view.produits.Ajustement', {
                                     icon: 'resources/images/icons/fam/annuler_mouvement.svg',
                                     tooltip: 'Annuler cet ajustement (mouvement inverse ; motif obligatoire)',
                                     getClass: function (value, metadata, record) {
+                                        /* plan du 14/12, point 2 : une MAJ rapide s'annule depuis son propre ecran */
                                         return me.droitsAnnulation.ajustement && !record.get('annule') && !record.get('estAnnulation')
+                                                && record.get('type') !== 'MAJ_RAPIDE'
                                                 ? 'ajustement-annuler' : 'x-hide-display';
                                     },
                                     handler: function (view, rowIndex, colIndex, item, e, record) {
