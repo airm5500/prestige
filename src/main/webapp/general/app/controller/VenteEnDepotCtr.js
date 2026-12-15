@@ -4397,6 +4397,9 @@ Ext.define('testextjs.controller.VenteEnDepotCtr', {
                     };
                     me.netAmountToPay = null;
                     me.ayantDroit = ayantDroit;
+                    /* plan du 14/12, point 1 (meme correction que VenteCtr le 10/12) : la vente rappelee ne porte que
+                     * son propre client ; celui de la vente quittee restait en memoire et cachait « ASSOCIER UN CLIENT » */
+                    me.client = null;
                     // Vente en attente : pas encore de règlements en base, on
                     // restaure le mode mémorisé à la mise en attente : d'abord
                     // celui persisté côté serveur, sinon celui du poste (localStorage)
