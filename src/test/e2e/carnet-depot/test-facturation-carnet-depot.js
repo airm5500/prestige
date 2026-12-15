@@ -11,7 +11,8 @@ function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL'
 const BASE = ENV_E2E.BASE;
 const q = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-sN', '-e', s], { encoding: 'utf8' }).trim();
 const exec = (s) => execFileSync('mariadb', [...ENV_E2E.MARIADB, BASE, '-e', s], { encoding: 'utf8' });
-const MARQUE = 'E2ECD';
+const NETTOYAGE = require('./nettoyage-carnet-depot');
+const MARQUE = NETTOYAGE.MARQUE;
 
 /* Deux tiers payants : A est un carnet depot, B un tiers payant ordinaire. Chacun recoit des
    factures ET des bons non factures, pour que chaque ecran puisse etre pris en defaut s'il
@@ -21,13 +22,8 @@ const ORDINAIRE = MARQUE + '-TP-NORMAL';
 const NB_FACTURES_DEPOT = 3;
 
 function nettoyer() {
-  exec("DELETE FROM t_facture_detail WHERE lg_FACTURE_DETAIL_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_DETAIL_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_facture WHERE lg_FACTURE_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement_compte_client_tiers_payent WHERE lg_PREENREGISTREMENT_COMPTE_CLIENT_PAYENT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_compte_client_tiers_payant WHERE lg_COMPTE_CLIENT_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'");
-  exec("DELETE FROM t_tiers_payant WHERE lg_TIERS_PAYANT_ID LIKE '" + MARQUE + "%'");
+  /* Identifiants exacts, casse respectee : voir nettoyage-carnet-depot.js. */
+  NETTOYAGE.requetesNettoyage().forEach(r => exec(r));
 }
 
 function clonerTiersPayant(id, nom, estDepot) {
@@ -342,6 +338,10 @@ function semer() {
   } finally {
     await b.close();
     nettoyer();
+    /* Bilan : plus aucune donnee du test (prefixe exact, casse respectee). */
+    const restes = NETTOYAGE.TABLES.map(t => t.table + '=' + q('SELECT COUNT(*) FROM ' + t.table
+      + ' WHERE ' + t.cle + " LIKE BINARY '" + MARQUE + "-%'")).filter(s => !/=0$/.test(s));
+    ok('nettoyage : aucune donnee du test ne reste', restes.length === 0, restes.join(','));
   }
   const total = res.length, passes = res.filter(r => r.c).length;
   console.log('\n===== ' + passes + '/' + total + ' PASS =====');
