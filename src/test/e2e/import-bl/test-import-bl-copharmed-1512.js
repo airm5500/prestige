@@ -148,10 +148,13 @@ function retirer() {
     await l.waitFor({ timeout: 30000 });
     const ligneListe = (await l.innerText()).replace(/\s+/g, ' ');
     ok('2. Liste des commandes : la commande porte le numéro de BL', ligneListe.includes(NUM), ligneListe);
-    await l.dblclick();
+    /* ouverture comme l'utilisateur : icone « Modifier » de la ligne */
+    await l.locator('img[data-qtip="Modifier"]').first().click();
     await p.waitForFunction(() => Ext.getCmp('gridpanelID') && Ext.getCmp('gridpanelID').isVisible(true) && !Ext.getCmp('gridpanelID').getStore().isLoading() && Ext.getCmp('gridpanelID').getStore().getCount() > 0, null, { timeout: 30000 });
-    const ecran = await p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getRange().map((r) => r.get('lg_FAMILLE_ID') + ':' + r.get('int_NUMBER') + ':' + (r.get('ug') || r.get('int_UG') || 0)).sort());
-    ok('2. Écran de la commande = base, ligne par ligne', JSON.stringify(ecran) === JSON.stringify(base), JSON.stringify(ecran));
+    /* l'ecran de la commande n'affiche pas d'UG (aucun modele) : produit et quantite ; l'UG est comparee base = fichier */
+    const ecran = await p.evaluate(() => Ext.getCmp('gridpanelID').getStore().getRange().map((r) => r.get('lg_FAMILLE_ID') + ':' + r.get('int_NUMBER')).sort());
+    const baseSansUg = base.map((x) => x.split(':').slice(0, 2).join(':')).sort();
+    ok('2. Écran de la commande = base, ligne par ligne (produit, quantité)', JSON.stringify(ecran) === JSON.stringify(baseSansUg), JSON.stringify(ecran) + ' / ' + JSON.stringify(baseSansUg));
 
     /* 3. code alternatif et produit inconnu */
     const trace = q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(code_brut, '>', IFNULL(lg_FAMILLE_ID, '-')) ORDER BY rang), '') FROM ligne_import_grossiste WHERE lg_ORDER_ID = '${orderId}'`);
