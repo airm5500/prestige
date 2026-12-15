@@ -253,13 +253,13 @@ const LEURRE = INV.leurre('ZZE2E-L4-LEURRE', 'Inventaire issu de « ZZE2E LEURRE
     }
 
     const avantInventaire = Number(q("SELECT COUNT(*) FROM t_inventaire"));
-    const inventairesAvant = INV.releve('Inventaire issu%');
+    const inventairesAvant = INV.releve();
     const inventaire = await p.evaluate(async (u) => {
       const r = await fetch(u, { method: 'POST' });
       return JSON.parse(await r.text());
     }, '../api/v1/ca-zone-geo/detail/inventaire?' + critereLigne + '&libelle=' + encodeURIComponent(ligne.libelle));
     const apresInventaire = Number(q("SELECT COUNT(*) FROM t_inventaire"));
-    const inventaireCree = INV.retenir('Inventaire issu%', inventairesAvant);
+    const inventaireCree = INV.retenir('Inventaire issu%', inventairesAvant, 1, 'str_DESCRIPTION');
     /* Le service d'inventaire rend { count, ignores, message } et non un fanion « success » :
        c'est le NOMBRE de produits retenus qui dit que l'operation a abouti. */
     ok('point 19 : la creation d inventaire depuis le detail reussit',

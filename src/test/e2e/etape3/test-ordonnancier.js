@@ -300,7 +300,7 @@ const LEURRE = INV.leurre('ZZE2E-ORD-LEURRE', 'INVENTAIRE ORDONNANCIER 2020-01-1
     ok('Le controle ne cree aucun inventaire',
       parseInt(q("SELECT COUNT(*) FROM t_inventaire"), 10) === avantInv);
 
-    const avantCreation = INV.releve('INVENTAIRE ORDONNANCIER%');
+    const avantCreation = INV.releve();
     const creation = await p.evaluate(async (params) => {
       const url = '../api/v1/ventestats/ventesordonnanciers/inventaire?'
         + Object.keys(params).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
@@ -308,7 +308,7 @@ const LEURRE = INV.leurre('ZZE2E-ORD-LEURRE', 'INVENTAIRE ORDONNANCIER 2020-01-1
       return await r.json();
     }, jour);
     ok('L\'inventaire est cree', creation.success === true && creation.count === 3, JSON.stringify(creation));
-    const inventaireCree = INV.retenir('INVENTAIRE ORDONNANCIER%', avantCreation);
+    const inventaireCree = INV.retenir('INVENTAIRE ORDONNANCIER%', avantCreation, 1, 'str_NAME');
     ok('L\'inventaire porte un nom parlant (un seul nouvel inventaire, retenu par son identifiant)',
       inventaireCree.length === 1, JSON.stringify(inventaireCree));
 

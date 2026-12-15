@@ -235,7 +235,7 @@ const LEURRE = INV.leurre('ZZE2E-AA-LEURRE', 'INVENTAIRE ANALYSE ARTICLE 15/01/2
     }, [PRODUITS[0], PRODUITS[2]]);
     const compte = await p.evaluate(() => Ext.ComponentQuery.query('analysearticle #compteCoches')[0].text);
     const idInv = await p.evaluate(() => Ext.ComponentQuery.query('analysearticle #creerInventaire')[0].el.id);
-    const avantInventaire = INV.releve('INVENTAIRE ANALYSE ARTICLE%');
+    const avantInventaire = INV.releve();
     await p.click('#' + idInv);
     await p.waitForTimeout(800);
     const question = await p.evaluate(() => Ext.MessageBox.isVisible() ? Ext.MessageBox.el.dom.innerText : '');
@@ -244,7 +244,7 @@ const LEURRE = INV.leurre('ZZE2E-AA-LEURRE', 'INVENTAIRE ANALYSE ARTICLE 15/01/2
     const reponse = await p.evaluate(() => Ext.MessageBox.el.dom.innerText);
     await p.evaluate(() => Ext.MessageBox.hide());
     // l'inventaire cree par l'ecran est retenu par son identifiant : c'est lui, et lui seul, que le test retirera
-    const crees = INV.retenir('INVENTAIRE ANALYSE ARTICLE%', avantInventaire);
+    const crees = INV.retenir('INVENTAIRE ANALYSE ARTICLE%', avantInventaire, 1, 'str_NAME');
     const inventaires = crees.length;
     const lignesInv = crees.length === 1 ? q("SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID=" + traces.lit(crees[0])) : '';
     ok('ecran : « Créer un inventaire » demande confirmation pour les 2 produits coches, puis cree l inventaire avec 2 produits',

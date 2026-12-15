@@ -33,6 +33,10 @@ function nettoyer() {
 
 /* Leurre : une discussion independante d'un numero voisin (meme debut que ceux du test), qui doit survivre au
    nettoyage du test ; retiree a la fin par son identifiant. */
+/* Leurre laisse par un passage interrompu (son identifiant est perdu) : simule ici ; il doit etre retire. */
+const ANCIEN_LEURRE = q("INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('22990000909', 'E', 'TEXTE', 'ZZE2E leurre', NOW() - INTERVAL 1 DAY); SELECT LAST_INSERT_ID();");
+/* Les leurres d'un passage interrompu sont retires par leur numero exact ET leur texte marque, avant la pose du nouveau. */
+q("DELETE FROM whatsapp_discussion WHERE numero = '22990000909' AND texte = BINARY 'ZZE2E leurre'");
 const LEURRE = q("INSERT INTO whatsapp_discussion (numero, sens, type, texte, created_at) VALUES ('22990000909', 'E', 'TEXTE', 'ZZE2E leurre', NOW()); SELECT LAST_INSERT_ID();");
 
 (async () => {
@@ -100,6 +104,8 @@ const LEURRE = q("INSERT INTO whatsapp_discussion (numero, sens, type, texte, cr
       && DISCUSSIONS.length === 2 && q(`SELECT COUNT(*) FROM whatsapp_discussion WHERE id IN (${DISCUSSIONS.join(',')})`) === '0');
     ok('Une discussion indépendante d\'un numéro voisin (leurre ZZE2E) n\'est pas supprimée', q(`SELECT COUNT(*) FROM whatsapp_discussion WHERE id = ${LEURRE}`) === '1');
     q(`DELETE FROM whatsapp_discussion WHERE id = ${LEURRE}`);
+    ok('Aucun leurre ZZE2E laissé par un passage interrompu', q("SELECT COUNT(*) FROM whatsapp_discussion WHERE numero = '22990000909' AND texte = BINARY 'ZZE2E leurre'") === '0', ANCIEN_LEURRE);
+    q(`DELETE FROM whatsapp_discussion WHERE id = ${ANCIEN_LEURRE}`);
   }
   const ko = res.filter((x) => !x.c).length;
   console.log('\n' + (res.length - ko) + '/' + res.length + (ko ? ' ECHEC' : ' OK'));
