@@ -54,11 +54,31 @@ public final class PilotageHistoriqueExterne {
      * Controle d'une saisie. {@code basculement} : premier mois de ventes Prestige (null si aucune vente : tout mois
      * passe est alors accepte). Rend le message d'erreur, ou null si la saisie est valable.
      */
+    /**
+     * Montant saisi : null si vide ; NumberFormatException si ce n'est pas un entier ecrit en chiffres (retour Codex du
+     * 15/12 : la lecture en double acceptait « 1.00000000000000001 » ou « 1e3 » en arrondissant sans le dire).
+     */
+    public static Long entier(String texte) {
+        String t = texte == null ? "" : texte.trim().replace(" ", "").replace("\u00a0", "");
+        if (t.isEmpty()) {
+            return null;
+        }
+        if (!t.matches("-?\\d{1,15}")) {
+            throw new NumberFormatException(t);
+        }
+        return Long.valueOf(t);
+    }
+
     public static String controler(String mois, Long caTtc, Long achatsTtc, Long caHt, Long nbVentes, YearMonth courant,
             YearMonth basculement) {
         YearMonth m;
+        String texte = mois == null ? "" : mois.trim();
+        /* retour Codex du 15/12 : exactement AAAA-MM (YearMonth.parse accepte « +02025-01 », trop long pour CHAR(7)) */
+        if (!texte.matches("\\d{4}-\\d{2}")) {
+            return "Mois invalide.";
+        }
         try {
-            m = YearMonth.parse(mois == null ? "" : mois.trim());
+            m = YearMonth.parse(texte);
         } catch (DateTimeParseException e) {
             return "Mois invalide.";
         }

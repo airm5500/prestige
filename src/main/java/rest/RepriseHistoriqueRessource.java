@@ -16,6 +16,7 @@ import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.Response;
 import org.json.JSONObject;
+import rest.service.impl.PilotageHistoriqueExterne;
 import rest.service.impl.PilotageService;
 import util.CommonUtils;
 import util.Constant;
@@ -81,22 +82,12 @@ public class RepriseHistoriqueRessource {
         String[] cles = { "caTtc", "achatsTtc", "caHt", "nbVentes" };
         for (int i = 0; i < cles.length; i++) {
             Object o = c.opt(cles[i]);
-            String t = o == null || JSONObject.NULL.equals(o) ? "" : String.valueOf(o).trim().replace(" ", "");
-            if (t.isEmpty()) {
-                continue;
-            }
+            String t = o == null || JSONObject.NULL.equals(o) ? "" : String.valueOf(o);
             try {
-                double d = Double.parseDouble(t.replace(',', '.'));
-                if (d != Math.rint(d) || Double.isInfinite(d)) {
-                    return Response
-                            .ok(new JSONObject().put("success", false)
-                                    .put("message", "Montants entiers seulement (" + cles[i] + ").").toString())
-                            .build();
-                }
-                v[i] = (long) d;
+                v[i] = PilotageHistoriqueExterne.entier(t);
             } catch (NumberFormatException e) {
                 return Response.ok(new JSONObject().put("success", false)
-                        .put("message", "Montant invalide (" + cles[i] + ").").toString()).build();
+                        .put("message", "Montants entiers seulement (" + cles[i] + ").").toString()).build();
             }
         }
         String erreur = service.repriseEnregistrer(c.optString("mois"), v[0], v[1], v[2], v[3], u.getLgUSERID());

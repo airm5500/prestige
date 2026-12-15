@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.YearMonth;
@@ -163,5 +164,36 @@ class PilotageHistoriqueExterneCoherenceTest {
 
     private static boolean dansBornes(long v) {
         return v >= 0 && v <= PilotageHistoriqueExterne.MONTANT_MAX;
+    }
+
+    /**
+     * Retour Codex du 15/12 (point 10) : un mois au format etendu (« +02025-01 ») etait accepte par YearMonth.parse
+     * puis envoye tel quel vers la colonne CHAR(7) ; les montants passaient par un double (« 1.00000000000000001 »
+     * devenait 1 sans refus). Le mois doit etre exactement AAAA-MM et un montant un entier ecrit en chiffres.
+     */
+    @Test
+    void formatsStricts() {
+        YearMonth courant = YearMonth.of(2026, 12);
+        YearMonth basc = YearMonth.of(2026, 10);
+        for (String m : new String[] { "+02025-01", "02025-01", "2025-1", "2025/01", " 2025-01x", "2025-13",
+                "2025-00" }) {
+            assertNotNull(PilotageHistoriqueExterne.controler(m, 1L, 1L, null, null, courant, basc), m);
+        }
+        assertNull(PilotageHistoriqueExterne.controler(" 2025-01 ", 1L, 1L, null, null, courant, basc));
+        assertEquals(Long.valueOf(1000), PilotageHistoriqueExterne.entier("1000"));
+        assertEquals(Long.valueOf(1234567), PilotageHistoriqueExterne.entier("1 234 567"));
+        assertEquals(Long.valueOf(0), PilotageHistoriqueExterne.entier("0"));
+        assertEquals(Long.valueOf(-5), PilotageHistoriqueExterne.entier("-5"));
+        assertNull(PilotageHistoriqueExterne.entier(""));
+        assertNull(PilotageHistoriqueExterne.entier(null));
+        for (String t : new String[] { "1.00000000000000001", "1e3", "1,5", "12.5", "0x10", "NaN", "Infinity", "1 2a",
+                "9999999999999999999999" }) {
+            assertThrows(NumberFormatException.class, () -> PilotageHistoriqueExterne.entier(t), t);
+        }
+        Random r = new Random(1512L);
+        for (int c = 0; c < CAS; c++) {
+            long v = (long) (r.nextDouble() * 1e12) * (r.nextBoolean() ? 1 : -1);
+            assertEquals(Long.valueOf(v), PilotageHistoriqueExterne.entier(Long.toString(v)));
+        }
     }
 }

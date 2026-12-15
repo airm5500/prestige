@@ -92,9 +92,15 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
   const droit = privilegeEssai(q, exec, ENV_E2E.LOGIN, 'P_SM_REPRISE_HISTORIQUE');
   try {
     droit.remettre();
-    ok('Précondition : table t_historique_externe présente (migration du point 10)', TABLE_OK());
-    ok('Précondition : premier mois de ventes Prestige connu, après février de l\'année en cours', !!BASC && BASC > `${AN}-02` && BASC <= MOIS_COURANT, BASC);
-    ok('Précondition : les mois du test sont libres', !TABLE_OK() || q(`SELECT COUNT(*) FROM t_historique_externe WHERE mois IN (${CAS.map((c) => `'${c.mois}'`).join(',')})`) === '0');
+    const pc = (n, c, d) => { ok(n, c, d); return !!c; };
+    const pre = [
+      pc('Précondition : table t_historique_externe présente (migration du point 10)', TABLE_OK()),
+      pc('Précondition : premier mois de ventes Prestige connu, après février de l\'année en cours', !!BASC && BASC > `${AN}-02` && BASC <= MOIS_COURANT, BASC),
+      pc('Précondition : les mois du test sont libres (sinon arrêt : un mois déjà repris n\'est jamais écrasé ni retiré)',
+        TABLE_OK() && q(`SELECT COUNT(*) FROM t_historique_externe WHERE mois IN (${CAS.map((c) => `'${c.mois}'`).concat([`'${AN - 2}-08'`]).join(',')})`) === '0')];
+    /* retour Codex du 15/12 (reproduit) : sans arret, un mois deja present etait ecrase par la saisie puis supprime par
+       le nettoyage. Precondition en echec : rien n'est ecrit, rien n'est retire. */
+    if (pre.some((x) => !x)) { throw new Error('PRECONDITION'); }
     const ventesAvant = q('SELECT COUNT(*) FROM t_preenregistrement'), mvtAvant = q('SELECT COUNT(*) FROM hmvtproduit');
     const lignesAvant = TABLE_OK() ? Number(q('SELECT COUNT(*) FROM t_historique_externe')) : 0;
 
@@ -188,11 +194,15 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
       ['mois futur', { mois: futur, caTtc: 1000, achatsTtc: 1000 }, /futur|à venir/i],
       ['mois postérieur au basculement', { mois: apresBasc, caTtc: 1000, achatsTtc: 1000 }, /Prestige|basculement/i],
       ['montant négatif', { mois: `${AN - 2}-05`, caTtc: -5, achatsTtc: 1000 }, /négatif|invalide/i],
-      ['CA TTC vide', { mois: `${AN - 2}-06`, caTtc: null, achatsTtc: 1000 }, /CA TTC|obligatoire/i]
+      ['CA TTC vide', { mois: `${AN - 2}-06`, caTtc: null, achatsTtc: 1000 }, /CA TTC|obligatoire/i],
+      /* retour Codex du 15/12 : formats stricts (mois AAAA-MM, montants entiers en chiffres) */
+      ['mois au format étendu', { mois: `+0${AN - 2}-05`, caTtc: 1000, achatsTtc: 1000 }, /Mois invalide/i],
+      ['montant décimal arrondi', { mois: `${AN - 2}-05`, caTtc: '1000.00000000000000001', achatsTtc: 1000 }, /entiers/i],
+      ['montant en notation scientifique', { mois: `${AN - 2}-05`, caTtc: '1e3', achatsTtc: 1000 }, /entiers/i]
     ];
     for (const [nom, c, motif] of refus) {
       const r = await api('POST', '../api/v1/reprise-historique', c);
-      const n = TABLE_OK() ? q(`SELECT COUNT(*) FROM t_historique_externe WHERE mois = '${c.mois}'`) : '0';
+      const n = TABLE_OK() ? q(`SELECT COUNT(*) FROM t_historique_externe WHERE mois IN ('${c.mois}', '${String(c.mois).replace(/^\+0/, '')}')`) : '0';
       ok(`5. Refus : ${nom} (message explicite, rien d'écrit)`, r.success === false && motif.test(r.message || '') && n === '0', JSON.stringify(r).slice(0, 200));
     }
     /* refus a l'ecran : le message s'affiche dans la page, sans fenetre */
@@ -256,7 +266,7 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
     ok('Aucune fenêtre surgissante du navigateur', dialogues.length === 0, dialogues.join(' | '));
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | '));
   } catch (e) {
-    ok('Déroulé sans exception', false, e.stack || String(e));
+    if (e.message !== 'PRECONDITION') { ok('Déroulé sans exception', false, e.stack || String(e)); }
   } finally {
     droit.remettre();
     /* retrait par la route de l'ecran : le serveur oublie aussi ses chiffres deja calcules du pilotage */
@@ -268,7 +278,7 @@ const grille = (p) => p.evaluate(() => Ext.ComponentQuery.query('reprisehistoriq
       await sess.b.close().catch(() => {});
     }
     if (TABLE_OK() && ecrits.size) { exec(`DELETE FROM t_historique_externe WHERE mois IN (${[...ecrits].map((m) => `'${m}'`).join(',')})`); }
-    ok('Jeu d\'essai retiré (mois du test)', !TABLE_OK() || q(`SELECT COUNT(*) FROM t_historique_externe WHERE mois IN (${CAS.map((c) => `'${c.mois}'`).join(',')})`) === '0');
+    ok('Jeu d\'essai retiré (mois écrits par le test)', !TABLE_OK() || ecrits.size === 0);
     process.exit(A.bilan() ? 1 : 0);
   }
 })();
