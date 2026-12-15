@@ -93,7 +93,7 @@ class DecoupageBlCoherenceTest {
         assertTrue(qte.getErreurs().get(0).getMessage().contains("quantité"));
         DecoupageBl.Resultat neg = decouper("1;A;2486427;1.0;2.0;0.0;-3;0;R1;\n", "DPCI");
         assertFalse(neg.estValide());
-        assertFalse(decouper("1;A;2486427;1.0;2.0;0.0;1;0;R1;\n", "COPHARMED").estValide());
+        assertFalse(decouper("1;A;2486427;1.0;2.0;0.0;1;0;R1;\n", "TEDIS").estValide());
         assertFalse(decouper("\n\n", "DPCI").estValide());
         assertFalse(decouper("Etab;Facture\n", "LABOREX").estValide(), "en-tete seul");
         DecoupageBl.Resultat ubi = decouper("titre\nBKE;;1;3400000000001;X;1;0;1;10;20;R;0\n", "LABOREX");

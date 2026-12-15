@@ -202,6 +202,28 @@ public class LignesCommandeImport {
                 detail == null ? null : detail.getLgORDERDETAILID(), qty, prixAchat);
     }
 
+    /**
+     * Plan du 15/12, point 6 (BL Copharmed) : code a utiliser pour la ligne. Le code principal s'il est reconnu (lien
+     * grossiste ou correspondance validee chez le grossiste) ; sinon le premier code alternatif reconnu ; sinon le code
+     * principal (la ligne part alors dans les produits non reconnus, avec le code du fichier).
+     */
+    public String codeReconnu(TOrder order, String principal, List<String> alternatifs) {
+        if (principal == null || alternatifs == null || alternatifs.isEmpty() || estReconnu(order, principal)) {
+            return principal;
+        }
+        for (String a : alternatifs) {
+            if (estReconnu(order, a)) {
+                return a;
+            }
+        }
+        return principal;
+    }
+
+    private boolean estReconnu(TOrder order, String code) {
+        String c = code.trim();
+        return !c.isEmpty() && (lienExiste(c) || familleValidee(order, c) != null);
+    }
+
     public int createOrderDetailViaCsv(TOrder order, String codeCip, int qty, int intPafDetail, int pu, int ug,
             String numeroLot, String datePeremption, String designation) {
         TOrderDetail oTOrderDetail;

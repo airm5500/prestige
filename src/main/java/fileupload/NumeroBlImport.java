@@ -11,6 +11,7 @@ import rest.service.extranet.commun.BlSaisis;
  * <li>DPCI : colonne I (9e) ;</li>
  * <li>UBIPHARM (modele « LABOREX ») : colonne A (etablissement) + « - » + colonne B (n° de facture), ex. BKE-754695
  * ;</li>
+ * <li>COPHARMED (plan du 15/12, point 6) : colonne B (« Numero Facture »), ex. 10-362477-00 ;</li>
  * <li>autres modeles : aucun numero (rien n'est lu).</li>
  * </ul>
  * Le numero est range comme {@code OrderServiceImpl.creerBonLivraison} range la reference d'un BL : espaces de bord
@@ -22,13 +23,14 @@ public final class NumeroBlImport {
     public static final int LONGUEUR_MAX = 20;
     public static final String DPCI = "DPCI";
     public static final String UBIPHARM = "LABOREX";
+    public static final String COPHARMED = "COPHARMED";
 
     private NumeroBlImport() {
     }
 
-    /** Vrai si le modele d'import porte un numero de BL (DPCI, UBIPHARM). */
+    /** Vrai si le modele d'import porte un numero de BL (DPCI, UBIPHARM, COPHARMED). */
     public static boolean modeleAvecNumero(String modele) {
-        return DPCI.equals(modele) || UBIPHARM.equals(modele);
+        return DPCI.equals(modele) || UBIPHARM.equals(modele) || COPHARMED.equals(modele);
     }
 
     /**
@@ -45,6 +47,9 @@ public final class NumeroBlImport {
         }
         if (DPCI.equals(modele)) {
             return ranger(colonne(colonnes, 8));
+        }
+        if (COPHARMED.equals(modele)) {
+            return ranger(colonne(colonnes, 1));
         }
         if (UBIPHARM.equals(modele)) {
             String etablissement = StringUtils.trimToNull(colonne(colonnes, 0));

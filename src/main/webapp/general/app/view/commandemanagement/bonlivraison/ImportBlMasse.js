@@ -1,6 +1,7 @@
 /* global Ext, PrestigeConfirmation */
 /*
- * Demande du 01/12 (lot B) : import de BL en masse, une commande par numero de BL du fichier (DPCI, UBIPHARM).
+ * Demande du 01/12 (lot B) : import de BL en masse, une commande par numero de BL du fichier (DPCI, UBIPHARM ;
+ * COPHARMED depuis le plan du 15/12, point 6).
  * 1. « Analyser » : le serveur lit le fichier sans rien ecrire et rend une ligne par BL (lignes, unites, montant HT,
  *    produits non reconnus, etat) ; tout est coche, sauf les BL deja en commande en cours (cochables a la main)
  *    ou deja saisis (bloques).
@@ -59,7 +60,9 @@ Ext.define('testextjs.view.commandemanagement.bonlivraison.ImportBlMasse', {
                         editable: false, queryMode: 'local', valueField: 'name', displayField: 'value', allowBlank: false,
                         emptyText: 'Choisir…',
                         store: Ext.create('Ext.data.Store', {fields: ['name', 'value'],
-                            data: [{name: 'DPCI', value: 'DPCI'}, {name: 'LABOREX', value: 'UBIPHARM'}]}),
+                            data: [{name: 'DPCI', value: 'DPCI'}, {name: 'LABOREX', value: 'UBIPHARM'},
+                                /* plan du 15/12, point 6 */
+                                {name: 'COPHARMED', value: 'COPHARMED'}]}),
                         listeners: {change: function () { me.vider(); }}
                     }, {
                         xtype: 'combo', itemId: 'grossisteBl', fieldLabel: 'Grossiste', labelWidth: 70, flex: 1,

@@ -172,8 +172,11 @@ public class ImportBlMasseService {
         /* plan du 03/12, point 4 : code TVA de meme valeur que le taux du fichier, pour la creation du produit */
         java.util.Map<Integer, String> tableTva = fileupload.TvaImport.table(em);
         for (DecoupageBl.Ligne l : bl.getLignes()) {
-            int ok = lignes.createOrderDetailViaCsv(order, l.getCode(), l.getQuantite(), l.getPrixAchat(),
-                    l.getPrixVente(), l.getUg(), null, null, l.getDesignation());
+            /* plan du 15/12, point 6 : codes alternatifs Copharmed (colonne F) si le CIP n'est pas reconnu */
+            String code = NumeroBlImport.COPHARMED.equals(modele) ? lignes.codeReconnu(order, l.getCode(),
+                    fileupload.CodesAlternatifs.lire(l.getColonnes().get(5), l.getCode())) : l.getCode();
+            int ok = lignes.createOrderDetailViaCsv(order, code, l.getQuantite(), l.getPrixAchat(), l.getPrixVente(),
+                    l.getUg(), null, null, l.getDesignation());
             reconnues += ok;
             if (ok == 0) {
                 JSONObject nr = nonReconnu(modele, l);
@@ -324,6 +327,10 @@ public class ImportBlMasseService {
              */
             o.put(fileupload.FusionUgReconciliation.MARQUEUR_UG,
                     fileupload.CumulLigneImport.estLigneUgDpci(decimal(c, 3), decimal(c, 4)));
+        } else if (NumeroBlImport.COPHARMED.equals(modele)) {
+            /* plan du 15/12, point 6 : I quantite demandee, B numero de facture, C numero de ligne */
+            o.put("cmde", entier(c, 8)).put("cmdeL", l.getQuantite()).put("tva", tva(l))
+                    .put("facture", c.size() > 1 ? c.get(1) : "").put("ligne", entier(c, 2));
         } else {
             o.put("cmde", entier(c, 5)).put("cmdeL", l.getQuantite()).put("tva", tva(l))
                     .put("facture", c.size() > 1 ? c.get(1) : "").put("ligne", entier(c, 2));
