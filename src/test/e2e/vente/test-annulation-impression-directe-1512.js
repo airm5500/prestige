@@ -117,9 +117,13 @@ function nettoyer() {
     return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(refuser ? { success: false, msg: 'Imprimante du poste indisponible (essai)' } : { success: true }) });
   });
   /* fenetres (x-window, boites) visibles : aucune ne doit rester apres une annulation (attente d'impression comprise) */
-  const fenetres = () => p.evaluate(() => Array.from(document.querySelectorAll('.x-window')).filter((x) => x.offsetParent !== null || getComputedStyle(x).visibility === 'visible' && x.getBoundingClientRect().width > 0).length);
+  /* visibles au sens d'ExtJS : une boite masquee reste dans le DOM, poussee hors de l'ecran */
+  const fenetres = () => p.evaluate(() => Ext.ComponentQuery.query('window').filter((w) => w.isVisible()).length);
   let F0 = 0;
   const fenetre = async () => (await fenetres()) > F0;
+  /* fenetres visibles, decrites (identifiant et debut du texte) pour le detail d'un echec */
+  const quellesFenetres = () => p.evaluate(() => Ext.ComponentQuery.query('window').filter((w) => w.isVisible())
+    .map((w) => w.getId() + ':' + (w.getEl().dom.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60)));
   /* questions et messages affiches apres la confirmation */
   const relever = () => p.evaluate(() => {
     window.__vus = [];
@@ -155,14 +159,14 @@ function nettoyer() {
     const annA = annulation(A.id);
     ok('A : un seul appel d\'impression, pour la vente d\'annulation de A (rapprochement écran = base)', impressions.length === 1 && !!annA && impressions[0].includes(annA),
       JSON.stringify(impressions) + ' / ' + annA);
-    ok('A : aucune fenêtre restée ouverte', !(await fenetre()));
+    ok('A : aucune fenêtre restée ouverte', !(await fenetre()), JSON.stringify(await quellesFenetres()) + ' avant ' + F0);
 
     /* ----- B ----- */
     const mB = await annuler(B, 'Confusion de produit');
     const annB = annulation(B.id);
     ok('B : annulée, aucune question, ticket de la vente d\'annulation de B', annulee(B.id) && !mB.some((t) => /impression/i.test(t)) && impressions.length === 2
       && !!annB && impressions[1].includes(annB), JSON.stringify(mB) + ' ' + JSON.stringify(impressions) + ' / ' + annB);
-    ok('B : aucune fenêtre restée ouverte', !(await fenetre()));
+    ok('B : aucune fenêtre restée ouverte', !(await fenetre()), JSON.stringify(await quellesFenetres()) + ' avant ' + F0);
 
     /* ----- C : Echap ----- */
     await ouvrirMenuAnnulation(C);
@@ -185,7 +189,7 @@ function nettoyer() {
     ok('E : annulée, impression demandée une fois', annulee(E.id) && impressions.length === 4, JSON.stringify(impressions));
     ok('E : erreur d\'impression, le pourquoi est affiché (ticket non imprimé, erreur du serveur)', mE.some((t) => /ticket n'a pas pu être imprimé/i.test(t) && /500/.test(t)), JSON.stringify(mE));
     await p.evaluate(() => { if (Ext.Msg.isVisible()) { Ext.Msg.hide(); } });
-    ok('E : aucune fenêtre d\'attente restée ouverte', !(await fenetre()));
+    ok('E : aucune fenêtre d\'attente restée ouverte', !(await fenetre()), JSON.stringify(await quellesFenetres()) + ' avant ' + F0);
 
     /* ----- bilan ----- */
     ok('Bilan stock : A, B, D, E rendent 1 + 2 + 1 + 1, C non (100 − 3)', stock() === 97, stock());
