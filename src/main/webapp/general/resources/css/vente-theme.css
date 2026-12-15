@@ -4064,6 +4064,7 @@ table.pv-bulle td.n { text-align: right; white-space: nowrap; padding-left: 10px
 .pilotage-av .pilotage-tuile-sous {
     font-size: 12px;
     line-height: 15px;
+}
 
 /* Plan du 14/12, point 8 : interrupteur « Interdiction de servir » (fiche client, fiche tiers payant). Gris = non,
    rouge = OUI ; la pastille passe a droite quand l'interdiction est posee. */
