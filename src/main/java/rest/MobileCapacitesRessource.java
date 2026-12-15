@@ -68,6 +68,8 @@ public class MobileCapacitesRessource {
             String nom = synchroService.officineNom();
             o.put("officine", new JSONObject().put("id", officine).put("nom", nom == null ? JSONObject.NULL : nom));
         }
+        /* demande 81 (15/12) : « Total vente » dessine sur l'image du ticket de prevente assurance et carnet */
+        o.put("ticketPreventeTotal", true);
         return Response.ok(o.toString(), MediaType.APPLICATION_JSON).build();
     }
 }
