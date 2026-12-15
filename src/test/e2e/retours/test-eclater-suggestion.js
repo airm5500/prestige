@@ -34,16 +34,18 @@ const SUGG2 = 'E2E-ECL-SUGG2';
 const SUGG3 = 'E2E-ECL-COMMANDEE';
 const MARQUE = 'E2E-ECL-L';
 const LIGNES = 10;
+let MORCEAUX = [];
 
 function nettoyer() {
-  // Les morceaux crees par l'eclatement portent une reference tiree au sort : on les retrouve par leurs
-  // lignes, qui gardent la marque du test.
-  exec("DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID LIKE '" + MARQUE + "%';"
-    + "DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('" + SUGG + "','" + SUGG2 + "','"
-    + SUGG3 + "');"
-    + "DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID NOT IN"
-    + " (SELECT DISTINCT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order_details)"
-    + " AND str_REF LIKE 'REF_%' AND dt_CREATED >= DATE_SUB(NOW(), INTERVAL 1 HOUR);");
+  // Les morceaux crees par l'eclatement portent une reference tiree au sort, au format reel (« REF_ » + 7) : un
+  // nettoyage par reference emporterait une vraie suggestion. Ils sont retires par leur identifiant : celui que
+  // l'eclatement a rendu, et celui des suggestions qui portent les lignes du test (deplacees, pas copiees, elles
+  // gardent leur identifiant marque, compare en binaire), releve AVANT la suppression des lignes.
+  const parents = q("SELECT DISTINCT lg_SUGGESTION_ORDER_ID FROM t_suggestion_order_details"
+    + " WHERE lg_SUGGESTION_ORDER_DETAILS_ID LIKE BINARY '" + MARQUE + "-%'").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const ids = Array.from(new Set([SUGG, SUGG2, SUGG3].concat(MORCEAUX, parents)));
+  exec("DELETE FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_DETAILS_ID LIKE BINARY '" + MARQUE + "-%';"
+    + "DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('" + ids.join("','") + "');");
 }
 
 /* Une suggestion de dix lignes chez un grossiste existant, plus une suggestion vide et une deja commandee. */
@@ -76,9 +78,20 @@ function poser() {
   return grossiste;
 }
 
+/* Leurre : une suggestion independante, sans ligne, recente, au format reel des references (« REF_ » + 7 caracteres) :
+   elle doit survivre au nettoyage du test. */
+const LEURRE = 'ZZE2E-ECL-LEURRE';
+function poserLeurre() {
+  exec("DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID='" + LEURRE + "';"
+    + "INSERT INTO t_suggestion_order (lg_SUGGESTION_ORDER_ID, str_REF, lg_GROSSISTE_ID, str_STATUT, dt_CREATED, dt_UPDATED)"
+    + " SELECT '" + LEURRE + "', 'REF_ZZE2E01', lg_GROSSISTE_ID, 'is_Process', NOW(), NOW() FROM t_grossiste LIMIT 1;");
+}
+
 (async () => {
+  poserLeurre();
   const grossiste = poser();
-  if (!grossiste) { console.log('FATAL : jeu d\'essai incomplet (grossiste ou articles absents)'); nettoyer(); process.exit(1); }
+  if (!grossiste) { console.log('FATAL : jeu d\'essai incomplet (grossiste ou articles absents)'); nettoyer();
+    exec("DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID='" + LEURRE + "'"); process.exit(1); }
 
   const b = await ENV_E2E.lancer(chromium);
   const ctx = await b.newContext({ viewport: { width: 1700, height: 950 } });
@@ -118,6 +131,12 @@ function poser() {
       return box && box.isVisible() ? String(box.el.dom.textContent || '').replace(/\s+/g, ' ').trim() : null;
     });
     const repondre = async (valeur) => {
+      /* La recherche peut se terminer apres l'attente de l'etape 2 (la liste non filtree contient deja la ligne) : la
+         grille est alors redessinee et l'icone perd sa marque. Elle est remarquee, chargement fini, avant chaque clic. */
+      await p.waitForFunction((s) => { const g = Ext.ComponentQuery.query('i_sugg_manager')[0]; const st = g.getStore();
+        const i = st.findExact('lg_SUGGESTION_ORDER_ID', s); if (st.isLoading() || i < 0) { return false; }
+        const el = g.getView().getNode(i).querySelector('.x-grid-cell-eclaterLigne .x-action-col-icon');
+        if (el) { el.setAttribute('data-e2e', 'eclater'); } return !!el; }, SUGG, { timeout: 30000 });
       await p.click('[data-e2e=eclater]');
       await p.waitForTimeout(500);
       const question = await messageBoite();
@@ -172,6 +191,7 @@ function poser() {
     ok('Aucune ligne n est perdue ni dupliquée : les ' + LIGNES + ' lignes sont toutes là, une seule fois',
       reparties === String(LIGNES), reparties);
     const refs = (resultat.morceaux || []).map((m) => m.suggestionId);
+    MORCEAUX = refs.slice();
     const parMorceau = q("SELECT GROUP_CONCAT(n ORDER BY n DESC) FROM (SELECT COUNT(*) n"
       + " FROM t_suggestion_order_details WHERE lg_SUGGESTION_ORDER_ID IN ('" + refs.join("','") + "')"
       + " GROUP BY lg_SUGGESTION_ORDER_ID) x");
@@ -224,6 +244,12 @@ function poser() {
       + " WHERE lg_SUGGESTION_ORDER_DETAILS_ID LIKE '" + MARQUE + "%'), '|',"
       + " (SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID LIKE 'E2E-ECL%'))");
     ok('Tout ce que le test a posé est retiré', reste === '0|0', reste);
+    ok('Les morceaux de l éclatement sont retirés par leur identifiant', MORCEAUX.length === 3
+      && q("SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID IN ('" + MORCEAUX.join("','") + "')") === '0',
+      JSON.stringify(MORCEAUX));
+    ok('Une suggestion indépendante récente « REF_... » sans ligne (leurre ZZE2E) n est pas supprimée',
+      q("SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID='" + LEURRE + "'") === '1');
+    exec("DELETE FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID='" + LEURRE + "'");
   }
   const echecs = res.filter((r) => !r.c).length;
   console.log('\n' + (res.length - echecs) + '/' + res.length + ' controles OK');

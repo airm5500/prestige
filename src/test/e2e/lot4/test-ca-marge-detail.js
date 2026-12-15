@@ -8,6 +8,7 @@ const { execFileSync } = require('child_process');
 const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
+const traces = require('../support/traces-essai');
 const res = [];
 function ok(n, c, d) { res.push({ n, c: !!c }); console.log((c ? 'PASS' : 'FAIL') + '  ' + n + (d ? '  [' + String(d).slice(0, 280) + ']' : '')); }
 
@@ -41,10 +42,10 @@ function nettoyer() {
     + " DELETE FROM t_zone_geographique WHERE lg_ZONE_GEO_ID = '" + MARQUE + "-Z';");
   exec("DELETE FROM t_preenregistrement_detail WHERE lg_PREENREGISTREMENT_DETAIL_ID LIKE '" + MARQUE + "%'");
   exec("DELETE FROM t_preenregistrement WHERE lg_PREENREGISTREMENT_ID LIKE '" + MARQUE + "%'");
-  // L'inventaire cree par le test porte le libelle de la ligne semee ; on le retire par sa date.
-  exec("DELETE d FROM t_inventaire_famille d JOIN t_inventaire i ON i.lg_INVENTAIRE_ID = d.lg_INVENTAIRE_ID"
-    + " WHERE i.str_NAME LIKE 'Inventaire issu%' AND DATE(i.dt_CREATED) = CURDATE()");
-  exec("DELETE FROM t_inventaire WHERE str_NAME LIKE 'Inventaire issu%' AND DATE(dt_CREATED) = CURDATE()");
+  // L'inventaire cree par le test porte un nom generique (« Inventaire reserve-TOUS <date> ») et la description
+  // « Inventaire issu de ... », comme un inventaire cree depuis un ajustement ou un bon de livraison : il est retire
+  // par son identifiant, retenu a la creation.
+  return INV.retirer();
 }
 
 function semer() {
@@ -100,9 +101,13 @@ function semer() {
    sur le banc : il le recoit le temps du test (le serveur verifie ce droit sur la creation d'inventaire) */
 const droitMenu = require('../support/privilege-essai')(q, exec, ENV_E2E.LOGIN, 'P_SM_CA_ZONE_GEO');
 
+/* Leurre : un inventaire independant du jour au libelle de l'application, qui doit survivre au nettoyage du test. */
+const INV = traces.inventaires(q, exec, 'test-ca-marge-detail');
+const LEURRE = INV.leurre('ZZE2E-L4-LEURRE', 'Inventaire issu de « ZZE2E LEURRE »', null);
+
 (async () => {
   droitMenu.accorder();
-  if (!semer()) { console.log('FATAL : impossible de semer la vente de test'); process.exit(1); }
+  if (!semer()) { console.log('FATAL : impossible de semer la vente de test'); LEURRE.retirer(); process.exit(1); }
   const b = await ENV_E2E.lancer(chromium);
   const p = await b.newPage({ viewport: { width: 1700, height: 950 } });
   const err = []; p.on('pageerror', e => err.push(String(e.message)));
@@ -248,11 +253,13 @@ const droitMenu = require('../support/privilege-essai')(q, exec, ENV_E2E.LOGIN, 
     }
 
     const avantInventaire = Number(q("SELECT COUNT(*) FROM t_inventaire"));
+    const inventairesAvant = INV.releve('Inventaire issu%');
     const inventaire = await p.evaluate(async (u) => {
       const r = await fetch(u, { method: 'POST' });
       return JSON.parse(await r.text());
     }, '../api/v1/ca-zone-geo/detail/inventaire?' + critereLigne + '&libelle=' + encodeURIComponent(ligne.libelle));
     const apresInventaire = Number(q("SELECT COUNT(*) FROM t_inventaire"));
+    const inventaireCree = INV.retenir('Inventaire issu%', inventairesAvant);
     /* Le service d'inventaire rend { count, ignores, message } et non un fanion « success » :
        c'est le NOMBRE de produits retenus qui dit que l'operation a abouti. */
     ok('point 19 : la creation d inventaire depuis le detail reussit',
@@ -261,6 +268,8 @@ const droitMenu = require('../support/privilege-essai')(q, exec, ENV_E2E.LOGIN, 
        (inventaire.ignores || []).length === 0, JSON.stringify(inventaire.ignores));
     ok('point 19 : un inventaire de plus existe en base', apresInventaire === avantInventaire + 1,
        'avant=' + avantInventaire + ' apres=' + apresInventaire);
+    ok('point 19 : c est un inventaire « Inventaire issu ... » (description), retenu par son identifiant', inventaireCree.length === 1,
+       JSON.stringify(inventaireCree));
 
     // ---- l'ecran
     await p.evaluate(() => testextjs.app.getController('App').onRedirectTo('cazonegeomanager', {}));
@@ -283,8 +292,14 @@ const droitMenu = require('../support/privilege-essai')(q, exec, ENV_E2E.LOGIN, 
     ok('aucune erreur JavaScript', err.length === 0, err.slice(0, 3).join(' | '));
   } finally {
     await b.close();
-    nettoyer();
+    const inventairesRetires = nettoyer();
     droitMenu.reprendre();
+    ok('l inventaire du test est retire avec ses lignes, par son identifiant', inventairesRetires.length === 1
+      && q("SELECT COUNT(*) FROM t_inventaire WHERE lg_INVENTAIRE_ID IN " + traces.liste(inventairesRetires)) === '0'
+      && q("SELECT COUNT(*) FROM t_inventaire_famille WHERE lg_INVENTAIRE_ID IN " + traces.liste(inventairesRetires)) === '0',
+      JSON.stringify(inventairesRetires));
+    ok('un inventaire independant du jour de meme libelle (leurre ZZE2E) n est pas supprime', LEURRE.present());
+    LEURRE.retirer();
   }
   const total = res.length, passes = res.filter(r => r.c).length;
   console.log('\n===== ' + passes + '/' + total + ' PASS =====');
