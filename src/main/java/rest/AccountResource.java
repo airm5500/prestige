@@ -413,9 +413,48 @@ public class AccountResource {
             throw new RuntimeException(Constant.DECONNECTED_MESSAGE);
         }
 
+        /*
+         * Plan du 15/12, point 2 : seul le compte connecte se modifie ici (l'identifiant envoye par l'ecran etait pris
+         * tel quel : un compte connecte pouvait changer le mot de passe d'un autre). Le nouveau mot de passe compte au
+         * moins 8 caracteres, comme a l'ecran et a la reinitialisation par un administrateur. Jamais trace.
+         */
+        JSONObject json = new JSONObject();
+        if (accountInfo == null) {
+            return Response.ok().entity(json.put("success", false).put("msg", "Demande vide.").toString()).build();
+        }
+        if (accountInfo.getLgUSERID() != null && !accountInfo.getLgUSERID().equals(tu.getLgUSERID())) {
+            return Response.status(Response.Status.FORBIDDEN).entity(
+                    json.put("success", false).put("msg", "Seul votre propre compte se modifie ici.").toString())
+                    .build();
+        }
+        String mdp = accountInfo.getStrPASSWORD();
+        /*
+         * contre-verification de Codex : un mot de passe fait d'espaces serait enregistre puis toujours refuse a la
+         * connexion (vide pour l'ecran de connexion)
+         */
+        if (mdp != null && !mdp.isEmpty() && mdp.trim().isEmpty()) {
+            return Response.ok()
+                    .entity(json.put("success", false).put("msg",
+                            "Le mot de passe ne peut pas être fait seulement d'espaces : rien n'est enregistré.")
+                            .toString())
+                    .build();
+        }
+        if (mdp != null && !mdp.isEmpty() && mdp.length() < rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN) {
+            return Response.ok()
+                    .entity(json.put("success", false)
+                            .put("msg",
+                                    "Le mot de passe doit compter au moins "
+                                            + rest.service.impl.MotDePasseProvisoire.LONGUEUR_MIN
+                                            + " caractères : rien n'est enregistré.")
+                            .toString())
+                    .build();
+        }
+        accountInfo.setLgUSERID(tu.getLgUSERID());
         tu = this.userService.updateProfilUser(accountInfo);
         hs.setAttribute(Constant.AIRTIME_USER, tu);
-        return Response.ok().build();
+        return Response.ok()
+                .entity(json.put("success", true).put("motDePasseChange", mdp != null && !mdp.isEmpty()).toString())
+                .build();
     }
 
     /** Code de role stable (SYSTEME, SUPER_ADMINISTRATEUR, ADMINISTRATEUR, PHARMACIEN, AUTRE) et libelle affichable. */
