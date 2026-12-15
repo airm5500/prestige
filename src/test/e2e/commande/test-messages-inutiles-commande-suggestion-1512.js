@@ -83,6 +83,17 @@ async function ajouter(p, produit, qte, url) {
     await p.waitForFunction(() => { const n = Ext.ComponentQuery.query('navigation')[0];
       return n && n.getStore().getRootNode().childNodes.length > 0 && !n.getStore().isLoading(); }, null, { timeout: 120000 });
 
+    /* ergonomie : defauts preexistants des ecrans de commande et de suggestion (disposition non touchee par le plan du
+       15/12, qui ne retire que des messages ; constates sur capture le 15/12) : affiches « CONNU », a reprendre a part */
+    const PRE = 'préexistant, disposition non touchée par le plan du 15/12';
+    const CONNUS_CMD = [{ re: 'gridpanelID : titre de colonne coupe « (STOCK|PV\\.MACHINE|PA\\.MACHINE|DATE DE PEREMPTION) »', pourquoi: PRE + ' (titre tronqué)' },
+      { re: '(gridpanel|Detail\\(s\\) Commandes ») : coupee', tailles: ['1280x600'], pourquoi: PRE + ' (l\'écran défile : bas atteint par défilement, vu sur capture)' }];
+    const CONNUS_SUG = [{ re: 'gridpanelSuggestionID : titre de colonne coupe « (PRIX\\.VENTE|PRIX A\\. FACT) »', pourquoi: PRE + ' (titre tronqué)' },
+      { re: '^bouton Retour hors', tailles: ['1280x600'], pourquoi: PRE + ' (barre du bas trop longue : « Retour » passe sous la barre de navigation)' }];
+    const CONNUS_LSUG = [{ re: 'titre de colonne coupe « (NOMBRE\\.LIGNE|QTE\\.ARTICLES) »', pourquoi: PRE + ' (titre tronqué)' }];
+    const CONNUS_LCMD = [{ re: 'OderGrid : titre de colonne coupe « Nbre\\.Produits »', pourquoi: PRE + ' (titre tronqué)' }];
+    /* un ensemble de champs d'une seule ligne mesure 29 a 34 px : ce n'est pas une zone ecrasee */
+    const ZONES = { corpsMin: 25 };
     /* ---- 1. commande : trois ajouts ---- */
     await L.ouvrirEcran(p, 'i_order_manager');
     await p.waitForFunction(() => Ext.ComponentQuery.query('i_order_manager').some((x) => x.isVisible(true)), null, { timeout: 30000 });
@@ -104,6 +115,8 @@ async function ajouter(p, produit, qte, url) {
     const baseCmd = () => q(`SELECT IFNULL(GROUP_CONCAT(CONCAT(lg_FAMILLE_ID, 'x', int_NUMBER) ORDER BY CONCAT(lg_FAMILLE_ID, 'x', int_NUMBER) SEPARATOR ','), '') FROM t_order_detail WHERE lg_ORDER_ID = '${commande}'`).split(',').filter(Boolean);
     let g = await lignesCmd(), b = baseCmd();
     ok('1. Rapprochement : grille = base, 3 lignes (2, 3, 1)', JSON.stringify(g) === JSON.stringify(b) && b.length === 3 && b.includes(P[1].id + 'x3'), JSON.stringify(g) + ' / ' + JSON.stringify(b));
+    /* ergonomie de l'ecran complet de la commande (1280 x 600, 1366 x 768, 1920 x 1080) */
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: 'ordermanagerlist', grille: '#gridpanelID', libelle: 'Écran de la commande', zones: ZONES, connus: CONNUS_CMD });
 
     /* ---- 2. commande : suppression par l'icone de la ligne (confirmation dans l'icone) ---- */
     const cip1 = L.cip(P[1]);
@@ -232,6 +245,7 @@ async function ajouter(p, produit, qte, url) {
     ok('5. Suggestion : grossiste changé sans message de réussite', reussite(m5).length === 0, JSON.stringify(m5));
     ok('5. En base : la suggestion porte le nouveau grossiste', q(`SELECT g.str_LIBELLE FROM t_suggestion_order o JOIN t_grossiste g ON g.lg_GROSSISTE_ID = o.lg_GROSSISTE_ID WHERE o.lg_SUGGESTION_ORDER_ID = '${SUGG}'`) === G2, G2);
     await fermerBoites(p);
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: 'suggerercdemanager', grille: '#gridpanelSuggestionID', libelle: 'Écran de la suggestion', zones: ZONES, connus: CONNUS_SUG });
 
     /* ---- 6. liste des suggestions : suppression de la suggestion d'essai par son icone ---- */
     await L.ouvrirEcran(p, 'i_sugg_manager');
@@ -251,6 +265,10 @@ async function ajouter(p, produit, qte, url) {
     ok('6. Suppression d\'une suggestion : aucun message de réussite (« Opération terminée »)', reussite(m6).length === 0 && !m6.some((t) => /termin/i.test(t)), JSON.stringify(m6));
     ok('6. Bilan : la suggestion d\'essai n\'est plus en cours', q(`SELECT COUNT(*) FROM t_suggestion_order WHERE lg_SUGGESTION_ORDER_ID = '${SUGG}' AND str_STATUT IN ('is_Process', 'auto', 'pending')`) === '0');
     await fermerBoites(p);
+    /* liste entiere (recherche videe) */
+    await p.evaluate(() => { const gr = Ext.ComponentQuery.query('i_sugg_manager')[0]; Ext.getCmp('rechecher').setValue(''); gr.onRechClick(); });
+    await p.waitForFunction(() => !Ext.ComponentQuery.query('i_sugg_manager')[0].getStore().isLoading(), null, { timeout: 30000 });
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: 'i_sugg_manager', libelle: 'Liste des suggestions', zones: ZONES, connus: CONNUS_LSUG });
 
     /* ---- 7. liste des commandes : suppression de la commande d'essai par son icone ---- */
     const refCmd = q(`SELECT str_REF_ORDER FROM t_order WHERE lg_ORDER_ID = '${commande}'`);
@@ -273,6 +291,10 @@ async function ajouter(p, produit, qte, url) {
     const m7 = await relever(p);
     ok('7. Suppression d\'une commande : aucun message de réussite (« Commande supprimée »)', reussite(m7).length === 0 && !m7.some((t) => /supprim/i.test(t)), JSON.stringify(m7));
     ok('7. Bilan : la commande d\'essai n\'existe plus', q(`SELECT COUNT(*) FROM t_order WHERE lg_ORDER_ID = '${commande}'`) === '0');
+    await fermerBoites(p);
+    await p.evaluate(() => { const c = Ext.ComponentQuery.query('#rechecher').filter((x) => x.isVisible(true)).pop(); c.setValue(''); c.up('i_order_manager').onRechClick(); });
+    await p.waitForTimeout(1500);
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: 'i_order_manager', libelle: 'Liste des commandes', zones: ZONES, connus: CONNUS_LCMD });
     ok('Aucune erreur JavaScript', sess.erreurs.length === 0, sess.erreurs.join(' | ') + ' ' + JSON.stringify(piles));
   } catch (e) {
     ok('Exécution sans exception', false, e && e.stack);
