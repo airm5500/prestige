@@ -59,7 +59,7 @@ const t = (min) => `'${T0}' + INTERVAL ${min} MINUTE`;
 const CAS = [
   { nom: 'P1 8516045', creation: { min: 60, rayon: -5, reserve: 9, cible: 6, propose: 9 }, actuel: [0, 0], issue: 'SANS_OBJET',
     evts: [[0, 'R', 'REASSORT', 2, -2, 0, 11, 9, null, null, U1], [20, 'V', 2, 0, U1], [40, 'V', 3, -2, U2], [300, 'V', 2, -5, U1], [360, 'V', 2, -7, U2],
-      [1800, 'A', 9, -9, 1, U1], [1801, 'R', 'AJUSTEMENT', 9, 0, 0, 9, 0, null, 'Correction stock', U1]] },
+      [1800, 'A', 9, -9, 1, U1], [1801, 'R', 'AJUSTEMENT', 9, 0, 0, 9, 0, null, 'Correction stock <i>z</i>', U1]] },
   { nom: 'P2 réappro', creation: { min: 60, rayon: 2, reserve: 4, cible: 6, propose: 4 }, actuel: [6, 0], issue: 'SANS_OBJET',
     evts: [[10, 'R', 'ASSORT', 1, 3, 2, 3, 4, null, null, U1], [120, 'R', 'REASSORT', 4, 2, 6, 4, 0, null, null, U2]] },
   { nom: 'P3 inventaire', creation: { min: 60, rayon: 1, reserve: 5, cible: 6, propose: 5 }, actuel: [1, 0], issue: 'SANS_OBJET',
@@ -71,11 +71,12 @@ const CAS = [
 ];
 
 function retirer() {
-  exec(`DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_ID LIKE 'ZZE2E-P8-%' OR (lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}');`
+  exec(`DELETE FROM t_mouvement_reserve WHERE lg_MOUVEMENT_ID LIKE 'ZZE2E-P8-%' OR (lg_FAMILLE_ID IN (${LISTE}) AND dt_CREATED >= '${debut}' AND lg_USER_ID = '${U1[0]}');`
     + ` DELETE FROM HMvtProduit WHERE uuid LIKE 'ZZE2E-P8-%'; DELETE FROM t_ajustement_detail WHERE lg_AJUSTEMENTDETAIL_ID LIKE 'ZZE2E-P8-%';`
     + ` DELETE FROM t_ajustement WHERE lg_AJUSTEMENT_ID LIKE 'ZZE2E-P8-%';`
     + ` DELETE FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_ID = '${SID}'; DELETE FROM t_suggestion_reserve WHERE lg_SUGGESTION_RESERVE_ID = '${SID}';`
-    + ` DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-P8-%';`);
+    + ` DELETE FROM t_type_stock_famille WHERE lg_TYPE_STOCK_FAMILLE_ID LIKE 'ZZE2E-P8-%';`
+    + ` UPDATE t_suggestion_reserve SET lg_EMPLACEMENT_ID = '1' WHERE lg_EMPLACEMENT_ID = 'ZZE2E-P8-E'; DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID = 'ZZE2E-P8-E';`);
 }
 function remettre() {
   retirer();
@@ -233,7 +234,7 @@ function attendu(c) {
     const h1 = await lireHisto(0);
     comparer(0, h1, 'Avant traitement,');
     ok('9. Avant traitement, P1 : conclusion en clair (ventes sur rayon vide, ajustement du ' + date(1801).slice(0, 5) + ', rien à envoyer)', !!h1
-      && /rayon .tait vide|rayon est pass. . -/i.test(h1.conclusion) && h1.conclusion.indexOf(date(1801).slice(0, 5)) >= 0 && /rien . envoyer/i.test(h1.conclusion), h1 && h1.conclusion);
+      && /rayon est descendu jusqu.. -9/i.test(h1.conclusion) && h1.conclusion.indexOf(date(1801).slice(0, 5)) >= 0 && /rien . envoyer/i.test(h1.conclusion), h1 && h1.conclusion);
     ok('9. Lecture seule : ouvrir le détail ne change ni le stock ni la ligne', q(`SELECT CONCAT_WS('|', d.str_ETAT, d.int_QTE_RETENUE, s.int_NUMBER_AVAILABLE, r.int_NUMBER) FROM t_suggestion_reserve_detail d JOIN t_famille_stock s ON s.lg_FAMILLE_ID = d.lg_FAMILLE_ID AND s.lg_EMPLACEMENT_ID = '1'`
       + ` JOIN t_type_stock_famille r ON r.lg_TYPE_STOCK_FAMILLE_ID = 'ZZE2E-P8-T0' WHERE d.lg_SUGGESTION_RESERVE_DETAIL_ID = '${SID}-D0'`) === 'PROPOSEE|9|0|0');
 
@@ -276,6 +277,11 @@ function attendu(c) {
       }
     }
     ok('8. Compte rendu : les lignes sans objet y sont dites « Sans objet », la partielle reste en échec', /Sans objet/.test(cr) && /STOCK_RESERVE_INSUFFISANT/.test(cr) && !/RIEN_A_ENVOYER/.test(cr), cr.slice(0, 400));
+    /* contre-verification : les sans objet ne sont pas comptes parmi les echecs (1 seul vrai echec : P4) */
+    ok('8. Compte rendu : « Echoués : 1 » (P4 seulement) et « Sans objet : 3 » comptés à part', /[EÉ]chou[eé]s\s*:\s*1\b/.test(cr) && /Sans objet\s*:\s*3\b/.test(cr), (cr.match(/Demand[^|]*(\|[^|]*){0,5}/) || [''])[0]);
+    /* contre-verification : motif repris d'un texte saisi (« <i>z</i> ») : infobulle affichee en texte, jamais interpretee */
+    const qtipMotif = await ligneDe(rang(0)).evaluate((tr) => { const tds = tr.querySelectorAll('td'); const td = tds[tds.length - 1]; return td.getAttribute('data-qtip') || ''; });
+    ok('8. Infobulle du motif : texte saisi affiché tel quel (pas de balise interprétée)', qtipMotif.includes('Correction stock') && !qtipMotif.includes('<i>'), qtipMotif);
     /* bilan : stocks et mouvements */
     const stock = (i) => q(`SELECT CONCAT(s.int_NUMBER_AVAILABLE, '/', r.int_NUMBER) FROM t_famille_stock s JOIN t_type_stock_famille r ON r.lg_TYPE_STOCK_FAMILLE_ID = 'ZZE2E-P8-T${i}' WHERE s.lg_FAMILLE_ID = '${P[i]}' AND s.lg_EMPLACEMENT_ID = '1'`);
     ok('8. Bilan : P1 à P4 inchangés, P5 rayon 6 / réserve 7', [0, 1, 2, 3].every((i) => stock(i) === CAS[i].actuel.join('/')) && stock(4) === '6/7', [0, 1, 2, 3, 4].map(stock).join(' '));
@@ -320,6 +326,45 @@ function attendu(c) {
       ok(`[${w}x${h}] 8-9. Fenêtre de traitement : pas de défilement horizontal ajouté par le bouton « i »`, !col.hScroll, JSON.stringify(col));
     }
     await p.setViewportSize({ width: 1366, height: 768 });
+    /* ergonomie de l'ecran complet : fenetre de traitement avec le bouton « i » et le declencheur, aux trois tailles */
+    const fenT = await p.evaluate((g) => Ext.getCmp(g).up('window').getId(), grilleT);
+    await require('../outils/ergonomie-ecran').controler(p, ok, { racine: '#' + fenT, grille: '#' + grilleT, libelle: '8-9. Fenêtre de traitement de la suggestion', boutonsRequis: true,
+      /* defauts preexistants (integration be0de489d), hors des colonnes touchees ici (Designation, Declencheur, Etat,
+         Motif) : listes a part, sans echec ; les boutons du bas restent atteints */
+      connus: [{ re: 'titre de colonne coupe « (Stock rayon / réserve|Proposee|Qte retenue|Deplacee) »', pourquoi: 'préexistant : largeur fixe des colonnes, non modifiée' },
+        { re: '^(window « Traitement de la suggestion »|grid) : coupee', tailles: ['1280x600'], pourquoi: 'préexistant : fenêtre de 620 px de haut, boutons du bas atteints par défilement' }] });
+
+    /* contre-verification : historique d'une suggestion d'un autre emplacement refuse (comme son detail) */
+    /* emplacement d'essai (marque ZZE2E, inactif), copie de la structure du principal, retire a la fin */
+    exec(`INSERT INTO t_emplacement (lg_EMPLACEMENT_ID, lg_COMPTE_CLIENT_ID, str_NAME, str_DESCRIPTION, dt_CREATED, dt_UPDATED, str_STATUT, lg_TYPEDEPOT_ID)`
+      + ` SELECT 'ZZE2E-P8-E', lg_COMPTE_CLIENT_ID, 'ZZE2E', 'ZZE2E', NOW(), NOW(), 'disable', lg_TYPEDEPOT_ID FROM t_emplacement WHERE lg_EMPLACEMENT_ID = '1'`);
+    const autreEmpl = q("SELECT lg_EMPLACEMENT_ID FROM t_emplacement WHERE lg_EMPLACEMENT_ID = 'ZZE2E-P8-E'");
+    if (autreEmpl) {
+      exec(`UPDATE t_suggestion_reserve SET lg_EMPLACEMENT_ID = '${autreEmpl}' WHERE lg_SUGGESTION_RESERVE_ID = '${SID}'`);
+      const rep = await p.evaluate(async (id) => { const r = await fetch('../api/v1/suggestion-reserve/ligne/' + encodeURIComponent(id) + '/historique', { credentials: 'same-origin' }); return r.text(); }, SID + '-D0');
+      exec(`UPDATE t_suggestion_reserve SET lg_EMPLACEMENT_ID = '1' WHERE lg_SUGGESTION_RESERVE_ID = '${SID}'; DELETE FROM t_emplacement WHERE lg_EMPLACEMENT_ID = 'ZZE2E-P8-E'`);
+      let js = {}; try { js = JSON.parse(rep); } catch (e) { js = { brut: rep.slice(0, 200) }; }
+      ok('9. Historique d\'une ligne d\'un autre emplacement : refusé, aucun mouvement renvoyé', js.success === false && !js.lignes, rep.slice(0, 200));
+    } else {
+      ok('9. Historique d\'une ligne d\'un autre emplacement : emplacement d\'essai créé', false, 'insertion impossible');
+    }
+
+    /* contre-verification : la reserve de P2 est realimentee, « Reessayer » la traite : le motif « Rien a envoyer »
+       ne reste pas sur une ligne reussie ; un motif saisi par l'utilisateur, lui, n'est jamais efface */
+    exec(`UPDATE t_type_stock_famille SET int_NUMBER = 4 WHERE lg_TYPE_STOCK_FAMILLE_ID = 'ZZE2E-P8-T1'`);
+    await cliquer(p, 'button[text=Reessayer les lignes en echec]');
+    for (let k = 0; k < 40 && q(`SELECT str_ETAT FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = '${SID}-D1'`) !== 'TRAITEE'; k++) { await p.waitForTimeout(500); }
+    await p.waitForTimeout(2000);
+    const crId2 = await p.evaluate((g) => { const ws = Ext.ComponentQuery.query('window{isVisible()}').filter((w) => !w.down('#' + g) && !w.isXType('messagebox'));
+      return ws.length ? ws[ws.length - 1].getId() : null; }, grilleT);
+    if (crId2) { await p.locator('#' + crId2 + ' .x-btn').filter({ visible: true, hasText: /^\s*Fermer\s*$/ }).last().click(); await p.waitForTimeout(800); }
+    await p.waitForFunction((g) => !Ext.getCmp(g).getStore().isLoading(), grilleT, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    const p2 = q(`SELECT CONCAT_WS('|', str_ETAT, IFNULL(str_CODE_ECHEC, '-'), int_QTE_DEPLACEE, IFNULL(str_MOTIF_LIGNE, '')) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_DETAIL_ID = '${SID}-D1'`);
+    const vueP2 = await ligneDe(rang(1)).evaluate((tr) => tr.innerText.replace(/\s+/g, ' '));
+    ok('8. Réserve réalimentée puis « Réessayer » : P2 traitée, plus de « Rien à envoyer » en base ni à l\'écran', p2 === 'TRAITEE|-|4|' && !/Rien à envoyer/.test(vueP2), p2 + ' / ' + vueP2);
+    ok('8. Après « Réessayer » : stock P2 rayon 10 / réserve 0, P1 et P3 toujours sans objet', stock(1) === '10/0'
+      && q(`SELECT GROUP_CONCAT(IFNULL(str_CODE_ECHEC, '-') ORDER BY lg_SUGGESTION_RESERVE_DETAIL_ID) FROM t_suggestion_reserve_detail WHERE lg_SUGGESTION_RESERVE_DETAIL_ID IN ('${SID}-D0', '${SID}-D2')`) === 'RIEN_A_ENVOYER,RIEN_A_ENVOYER', stock(1));
     ok('Aucune erreur JavaScript', erreurs.length === 0, JSON.stringify(erreurs.slice(0, 3)));
   } catch (e) {
     ok('Le test va jusqu\'au bout', false, String(e && e.stack).slice(0, 700));

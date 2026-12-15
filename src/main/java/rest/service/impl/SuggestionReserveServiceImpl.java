@@ -970,6 +970,11 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             d.setStrETAT(TSuggestionReserveDetail.ETAT_TRAITEE);
             d.setIntQTEDEPLACEE(qte);
             d.setLgMOUVEMENTID(r.optString("lg_MOUVEMENT_ID", null));
+            if (d.getStrCODEECHEC() != null) {
+                // plan du 15/12 : le motif venait de l'echec precedent (« Rien a envoyer... ») : il ne reste pas sur
+                // une ligne reussie ; un motif saisi par l'utilisateur (ligne sans code d'echec) est garde
+                d.setStrMOTIFLIGNE(null);
+            }
             d.setStrCODEECHEC(null);
         } else {
             /*
@@ -1040,6 +1045,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             return echec("Ligne introuvable.");
         }
         TSuggestionReserve s = d.getLgSUGGESTIONRESERVEID();
+        if (!memeEmplacement(user, s)) {
+            return echec("Ligne introuvable.");
+        }
         String familleId = d.getLgFAMILLEID().getLgFAMILLEID();
         String empl = s.getLgEMPLACEMENTID() != null ? s.getLgEMPLACEMENTID().getLgEMPLACEMENTID()
                 : user.getLgEMPLACEMENTID().getLgEMPLACEMENTID();
@@ -1190,6 +1198,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         int demandes = 0;
         int reussis = 0;
         int echoues = 0;
+        int sansObjet = 0;
         int supprimes = 0;
         int ignores = 0;
 
@@ -1204,7 +1213,12 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
                 demandes++;
                 traites.put(l);
             } else if (TSuggestionReserveDetail.ETAT_ECHEC.equals(etat)) {
-                echoues++;
+                // plan du 15/12, point 8 : une ligne sans objet (reserve a 0) n'est pas un echec ; comptee a part
+                if (ExplicationSuggestionReserve.CODE_RIEN_A_ENVOYER.equals(d.getStrCODEECHEC())) {
+                    sansObjet++;
+                } else {
+                    echoues++;
+                }
                 demandes++;
                 nonTraites.put(l);
             } else if (TSuggestionReserveDetail.ETAT_SUPPRIMEE.equals(etat)
@@ -1219,9 +1233,9 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
         }
 
         return new JSONObject().put("success", true).put("entete", enteteJson(s)).put("total_demande", demandes)
-                .put("total_reussi", reussis).put("total_echoue", echoues).put("total_supprime", supprimes)
-                .put("total_ignore", ignores).put("articles_traites", traites).put("articles_non_traites", nonTraites)
-                .put("relancable", echoues > 0);
+                .put("total_reussi", reussis).put("total_echoue", echoues).put("total_sans_objet", sansObjet)
+                .put("total_supprime", supprimes).put("total_ignore", ignores).put("articles_traites", traites)
+                .put("articles_non_traites", nonTraites).put("relancable", echoues + sansObjet > 0);
     }
 
     /**
@@ -1294,8 +1308,10 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             row.createCell(col++).setCellValue(nz(d.getIntQTEPROPOSEE()));
             row.createCell(col++).setCellValue(d.getIntQTERETENUE() != null ? d.getIntQTERETENUE() : 0);
             row.createCell(col++).setCellValue(nz(d.getIntQTEDEPLACEE()));
-            row.createCell(col++).setCellValue(texte(d.getStrETAT()));
-            row.createCell(col++).setCellValue(texte(d.getStrCODEECHEC()));
+            boolean sansObjetLigne = TSuggestionReserveDetail.ETAT_ECHEC.equals(d.getStrETAT())
+                    && ExplicationSuggestionReserve.CODE_RIEN_A_ENVOYER.equals(d.getStrCODEECHEC());
+            row.createCell(col++).setCellValue(sansObjetLigne ? "SANS OBJET" : texte(d.getStrETAT()));
+            row.createCell(col++).setCellValue(sansObjetLigne ? "" : texte(d.getStrCODEECHEC()));
             row.createCell(col++).setCellValue(texte(d.getStrMOTIFLIGNE()));
             if (avecPointage && d.getIntSTOCKREELCONTROLE() != null && d.getIntSTOCKTHEORIQUECONTROLE() != null) {
                 row.createCell(col++).setCellValue(d.getIntSTOCKTHEORIQUECONTROLE());

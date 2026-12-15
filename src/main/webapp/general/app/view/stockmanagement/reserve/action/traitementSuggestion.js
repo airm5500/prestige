@@ -405,7 +405,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                             m.style = 'color:#7a7a7a;';
                         }
                         var txt = (code ? '[' + code + '] ' : '') + (v || '');
-                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(txt) + '"';
+                        /* double encodage : le QuickTip relit l'attribut comme du HTML ; un motif saisi reste du texte */
+                        m.tdAttr = 'data-qtip="' + Ext.String.htmlEncode(Ext.String.htmlEncode(txt)) + '"';
                         return Ext.String.htmlEncode(txt);
                     }
                 }
@@ -580,6 +581,7 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
                     + '<b>Demandes :</b> ' + (res.total_demande || 0)
                     + ' &nbsp;|&nbsp; <b style="color:#2a6b2e;">Reussis :</b> ' + (res.total_reussi || 0)
                     + ' &nbsp;|&nbsp; <b style="color:#c0392b;">Echoues :</b> ' + (res.total_echoue || 0)
+                    + (res.total_sans_objet ? ' &nbsp;|&nbsp; <b style="color:#7a7a7a;">Sans objet :</b> ' + res.total_sans_objet : '')
                     + ' &nbsp;|&nbsp; Retires : ' + (res.total_supprime || 0)
                     + ' &nbsp;|&nbsp; Ignores : ' + (res.total_ignore || 0)
                     + '</div>'
@@ -639,7 +641,8 @@ Ext.define('testextjs.view.stockmanagement.reserve.action.traitementSuggestion',
             var pousser = function (arr) {
                 Ext.each(arr || [], function (a) {
                     out.push([esc(a.int_CIP), esc(a.str_NAME), esc(a.int_QTE_RETENUE), esc(a.int_QTE_DEPLACEE),
-                        esc(a.str_ETAT), esc(a.str_CODE_ECHEC),
+                        esc(a.str_CODE_ECHEC === 'RIEN_A_ENVOYER' ? 'SANS OBJET' : a.str_ETAT),
+                        esc(a.str_CODE_ECHEC === 'RIEN_A_ENVOYER' ? '' : a.str_CODE_ECHEC),
                         esc(a.str_MOTIF_LIGNE || a.str_RAISON)].join(sep));
                 });
             };

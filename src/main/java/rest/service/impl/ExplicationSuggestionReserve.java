@@ -58,17 +58,26 @@ final class ExplicationSuggestionReserve {
         String court;
         if (TSuggestionReserve.CATEGORIE_RESERVE.equals(categorie)) {
             int surplus = Math.max(0, rayon - objectif);
-            d.append("Le rayon dépasse l'objectif de ").append(surplus).append(" : on propose de ranger ")
-                    .append(propose).append(" en réserve.");
+            d.append("Le rayon dépasse l'objectif de ").append(surplus);
+            if (propose == surplus) {
+                d.append(" : on propose de ranger ").append(propose).append(" en réserve.");
+            } else {
+                d.append(" ; quantité retenue à la création : ").append(propose).append(" (saisie, pas le calcul).");
+            }
             court = "Rayon " + rayon + ", objectif " + objectif + " : ranger " + propose;
         } else {
             int manque = Math.max(0, objectif - rayon);
             if (rayon < 0) {
                 d.append("Le rayon est négatif : ").append(boites(-rayon))
-                        .append(" vendue(s) alors que le rayon était vide. ");
+                        .append(" sont sorties du rayon de plus qu'il n'en contenait (ventes ou corrections). ");
             }
             d.append("Pour atteindre l'objectif, il manque ").append(manque).append(" ; la réserve en contient ")
-                    .append(reserve).append(" : on propose ").append(propose).append(" (le plus petit des deux).");
+                    .append(reserve);
+            if (propose == Math.min(reserve, manque)) {
+                d.append(" : on propose ").append(propose).append(" (le plus petit des deux).");
+            } else {
+                d.append(" ; quantité retenue à la création : ").append(propose).append(" (saisie, pas le calcul).");
+            }
             court = "Rayon " + rayon + ", objectif " + objectif + " : envoyer " + propose;
         }
         if (rayonActuel != null && reserveActuel != null) {
@@ -139,16 +148,19 @@ final class ExplicationSuggestionReserve {
         if (dernier == null) {
             return "Rien à envoyer : la réserve est à 0 (aucun mouvement de réserve depuis la création de la suggestion).";
         }
-        StringBuilder b = new StringBuilder("Rien à envoyer : la réserve est à 0 depuis le ").append(date(dernier.date))
-                .append(" (").append(dernier.libelle());
+        String debut = "Rien à envoyer : la réserve est à 0 depuis le " + date(dernier.date) + " (" + dernier.libelle();
+        String fin = (dernier.login.isEmpty() ? "" : ", " + dernier.login) + ").";
+        String motif = "";
         if (!dernier.motif.isEmpty() && !TMouvementReserve.TYPE_REASSORT.equals(dernier.type)
                 && !TMouvementReserve.TYPE_ASSORT.equals(dernier.type)) {
-            b.append(", ").append(dernier.motif);
+            motif = ", " + dernier.motif;
         }
-        if (!dernier.login.isEmpty()) {
-            b.append(", ").append(dernier.login);
+        // 255 caracteres (taille de la colonne) : seul le motif saisi est raccourci, la date et le login restent
+        int place = 255 - debut.length() - fin.length();
+        if (motif.length() > place) {
+            motif = place > 1 ? motif.substring(0, place - 1) + "…" : "";
         }
-        String s = b.append(").").toString();
+        String s = debut + motif + fin;
         return s.length() > 255 ? s.substring(0, 254) + "…" : s;
     }
 
@@ -239,7 +251,9 @@ final class ExplicationSuggestionReserve {
             e.logins.add(m.login);
             if (m.id != null && m.id.equals(l.mouvementTraitement)) {
                 e.sorte = "TRAITEMENT";
-                e.quoi = "Traitement de la suggestion : " + boites(m.qte) + " de la réserve vers le rayon";
+                e.quoi = "Traitement de la suggestion : " + boites(m.qte)
+                        + (TMouvementReserve.TYPE_ASSORT.equals(m.type) ? " du rayon vers la réserve"
+                                : " de la réserve vers le rayon");
             } else if (TMouvementReserve.TYPE_REASSORT.equals(m.type)) {
                 e.quoi = "Réappro rayon : " + boites(m.qte) + " de la réserve vers le rayon";
             } else if (TMouvementReserve.TYPE_ASSORT.equals(m.type)) {
@@ -366,7 +380,7 @@ final class ExplicationSuggestionReserve {
         }
         if (plusBas != null) {
             phrases.add("Le rayon est descendu jusqu'à " + plusBas + " : " + boites(-plusBas)
-                    + " vendue(s) alors que le rayon était vide (aucun réappro rayon enregistré avant ces ventes).");
+                    + " vendue(s) de plus qu'il n'en contenait.");
         }
         boolean rayonVersReserve = TSuggestionReserve.CATEGORIE_RESERVE.equals(l.categorie);
         // mouvements depuis la creation, hors traitement de la suggestion
@@ -388,6 +402,17 @@ final class ExplicationSuggestionReserve {
             return String.join(" ", phrases);
         }
         if (rayonVersReserve) {
+            int rayonMaintenant = l.rayonActuel != null ? l.rayonActuel
+                    : (lignes.isEmpty() || lignes.get(lignes.size() - 1).rayon == null ? l.rayon
+                            : lignes.get(lignes.size() - 1).rayon);
+            int surplus = rayonMaintenant - l.objectif;
+            if (surplus <= 0) {
+                phrases.add("Le rayon (" + rayonMaintenant + ") ne dépasse plus l'objectif (" + l.objectif
+                        + ") : rien à ranger en réserve.");
+            } else {
+                phrases.add("Le rayon (" + rayonMaintenant + ") dépasse l'objectif (" + l.objectif + ") de " + surplus
+                        + " : " + surplus + " peuvent être rangées en réserve.");
+            }
             return String.join(" ", phrases);
         }
         // reserve -> rayon : le dernier mouvement qui a baisse la reserve depuis la creation
@@ -419,8 +444,10 @@ final class ExplicationSuggestionReserve {
                         + " a mis la réserve à " + m.reserveApres + ".");
             }
         }
-        int aEnvoyer = l.retenue > 0 ? l.retenue : l.propose;
-        if (reserveMaintenant <= 0) {
+        int aEnvoyer = l.retenue;
+        if (aEnvoyer <= 0) {
+            phrases.add("La quantité retenue est 0 : rien à envoyer.");
+        } else if (reserveMaintenant <= 0) {
             phrases.add("La réserve est à 0 : rien à envoyer.");
         } else if (reserveMaintenant < aEnvoyer) {
             phrases.add("La réserve ne contient plus que " + reserveMaintenant + " : seulement " + reserveMaintenant

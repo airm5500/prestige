@@ -61,7 +61,7 @@ class ExplicationSuggestionReserveCoherenceTest {
                 assertTrue(d[1].contains("on propose " + propose + " "), cas + " : " + d[1]);
                 assertEquals(rayon < 0, d[1].contains("rayon est négatif"), cas + " : " + d[1]);
                 if (rayon < 0) {
-                    assertTrue(d[1].contains(" : " + (-rayon) + (rayon < -1 ? " boîtes" : " boîte") + " vendue(s)"),
+                    assertTrue(d[1].contains(" : " + (-rayon) + (rayon < -1 ? " boîtes" : " boîte") + " sont sorties"),
                             d[1]);
                 }
             } else {
@@ -234,10 +234,11 @@ class ExplicationSuggestionReserveCoherenceTest {
                 }
             }
             String c = h.getString("conclusion");
-            int aEnvoyer = l.retenue > 0 ? l.retenue : l.propose;
-            assertEquals(reserve <= 0, c.contains("rien à envoyer"), cas + " : " + c);
+            int aEnvoyer = l.retenue;
+            assertEquals(reserve <= 0 || aEnvoyer <= 0, c.contains("rien à envoyer"), cas + " : " + c);
             assertEquals(reserve > 0 && reserve < aEnvoyer, c.contains("ne contient plus que " + reserve + " "),
                     cas + " : " + c);
+            assertFalse(c.contains("aucun réappro"), cas + " : affirmation non verifiee : " + c);
             assertEquals(!mouvementApresCreation, c.contains("Aucun mouvement depuis la création"), cas + " : " + c);
             if (baisseApresCreation != null) {
                 assertTrue(
@@ -251,7 +252,89 @@ class ExplicationSuggestionReserveCoherenceTest {
             if (dernierApresCreation != null) {
                 assertTrue(motif.contains(dernierApresCreation.login), motif);
             }
+            // categorie RESERVE (rayon -> reserve) : une conclusion est toujours donnee
+            l.categorie = TSuggestionReserve.CATEGORIE_RESERVE;
+            String cr = ExplicationSuggestionReserve.historique(l, reserves, rayons).getString("conclusion");
+            assertFalse(cr.trim().isEmpty(), cas + " RESERVE : conclusion vide");
+            assertFalse(cr.contains("rien à envoyer") && reserve > 0 && rayon > l.objectif, cas + " : " + cr);
         }
+    }
+
+    @Test
+    void quantiteSaisieALaMainNEstPasPresenteeCommeLeCalcul() {
+        // rayon 0, reserve 5, objectif 6 : le calcul donnerait 5 ; l'utilisateur a retenu 3
+        String[] d = ExplicationSuggestionReserve.declencheur(TSuggestionReserve.CATEGORIE_RAYON, 0, 5, 6, 3,
+                new Date(T0), null, null);
+        assertFalse(d[1].contains("le plus petit des deux"), d[1]);
+        assertTrue(d[1].contains("3"), d[1]);
+        String[] calc = ExplicationSuggestionReserve.declencheur(TSuggestionReserve.CATEGORIE_RAYON, 0, 5, 6, 5,
+                new Date(T0), null, null);
+        assertTrue(calc[1].contains("on propose 5 (le plus petit des deux)"), calc[1]);
+    }
+
+    @Test
+    void traitementRayonVersReserveDansLeBonSens() {
+        ExplicationSuggestionReserve.Ligne l = new ExplicationSuggestionReserve.Ligne();
+        l.categorie = TSuggestionReserve.CATEGORIE_RESERVE;
+        l.creation = new Date(T0);
+        l.rayon = 25;
+        l.reserve = 2;
+        l.objectif = 20;
+        l.propose = 5;
+        l.retenue = 5;
+        l.etat = "TRAITEE";
+        l.deplacee = 5;
+        l.mouvementTraitement = "MT";
+        l.dateTraitement = new Date(T0 + 3_600_000L);
+        List<ExplicationSuggestionReserve.MouvementReserve> res = new ArrayList<>();
+        res.add(new ExplicationSuggestionReserve.MouvementReserve("MT", new Date(T0 + 3_600_000L),
+                TMouvementReserve.TYPE_ASSORT, "", 5, 25, 20, 2, 7, "", "u"));
+        JSONArray lignes = ExplicationSuggestionReserve.historique(l, res, new ArrayList<>()).getJSONArray("lignes");
+        String quoi = lignes.getJSONObject(lignes.length() - 1).getString("quoi");
+        assertTrue(quoi.startsWith("Traitement de la suggestion"), quoi);
+        assertTrue(quoi.contains("du rayon vers la réserve"), quoi);
+        assertFalse(quoi.contains("de la réserve vers le rayon"), quoi);
+    }
+
+    @Test
+    void retenueAZeroNEstPasRemplaceeParLaProposition() {
+        ExplicationSuggestionReserve.Ligne l = new ExplicationSuggestionReserve.Ligne();
+        l.categorie = TSuggestionReserve.CATEGORIE_RAYON;
+        l.creation = new Date(T0);
+        l.rayon = 0;
+        l.reserve = 8;
+        l.objectif = 6;
+        l.propose = 6;
+        l.retenue = 0;
+        l.etat = "MODIFIEE";
+        l.rayonActuel = 0;
+        l.reserveActuel = 5;
+        String c = ExplicationSuggestionReserve.historique(l, new ArrayList<>(), new ArrayList<>())
+                .getString("conclusion");
+        assertFalse(c.contains("ne contient plus que"), c);
+        assertTrue(c.contains("retenue est 0"), c);
+    }
+
+    @Test
+    void ventesApresUnReapproNeDisentPasAucunReappro() {
+        ExplicationSuggestionReserve.Ligne l = new ExplicationSuggestionReserve.Ligne();
+        l.categorie = TSuggestionReserve.CATEGORIE_RAYON;
+        l.creation = new Date(T0 + 60 * 60_000L);
+        l.rayon = -5;
+        l.reserve = 9;
+        l.objectif = 6;
+        l.propose = 9;
+        l.retenue = 9;
+        l.etat = "PROPOSEE";
+        List<ExplicationSuggestionReserve.MouvementReserve> res = new ArrayList<>();
+        res.add(new ExplicationSuggestionReserve.MouvementReserve("R", new Date(T0), TMouvementReserve.TYPE_REASSORT,
+                "", 2, -2, 0, 11, 9, "", "u"));
+        List<ExplicationSuggestionReserve.MouvementRayon> ray = new ArrayList<>();
+        ray.add(new ExplicationSuggestionReserve.MouvementRayon(new Date(T0 + 20 * 60_000L), "02", "VENTE", 5, 0, -5,
+                "", "u"));
+        String c = ExplicationSuggestionReserve.historique(l, res, ray).getString("conclusion");
+        assertTrue(c.contains("-5"), c);
+        assertFalse(c.contains("aucun réappro"), c);
     }
 
     @Test
@@ -262,5 +345,6 @@ class ExplicationSuggestionReserveCoherenceTest {
         String s = ExplicationSuggestionReserve.motifRienAEnvoyer(m);
         assertTrue(s.length() <= 255, String.valueOf(s.length()));
         assertTrue(s.startsWith("Rien à envoyer : la réserve est à 0 depuis le "), s);
+        assertTrue(s.endsWith(", e2e)."), "le login doit rester lisible : " + s);
     }
 }
