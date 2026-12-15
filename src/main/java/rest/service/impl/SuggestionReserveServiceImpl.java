@@ -1906,10 +1906,19 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
     @Override
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public void evaluerApresVente(TUser user, java.util.Collection<String> familleIds) {
-        if (!hookVenteActif()) {
+        if (!hookVenteActif() || familleIds == null) {
             return;
         }
-        evaluerApresMouvementLot(user, familleIds);
+        // Plan du 15/12, point 5 (decision de l'utilisateur) : « la vente ne gere pas les surplus ». Une vente ne
+        // propose que de regarnir le rayon ; l'excedent n'est range que par la suggestion du BL qui l'a cree (ou a la
+        // main). Avant, la vente reproposait l'excedent deja propose par le BL : le meme rangement sortait deux fois.
+        for (String familleId : familleIds) {
+            try {
+                evaluerUnProduit(user, familleId, null, false);
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "evaluerApresVente famille=" + familleId, e);
+            }
+        }
     }
 
     /**
@@ -1945,6 +1954,14 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
      *            suggestions du bon en cours d'entree en stock, ou {@code null} (vente, autre mouvement)
      */
     private void evaluerUnProduit(TUser user, String familleId, SuggestionsDuBon bon) {
+        evaluerUnProduit(user, familleId, bon, true);
+    }
+
+    /**
+     * @param excedent
+     *            {@code false} pour une vente : seul le sens « reserve -> rayon » est examine
+     */
+    private void evaluerUnProduit(TUser user, String familleId, SuggestionsDuBon bon, boolean excedent) {
         if (familleId == null || familleId.trim().isEmpty()) {
             return;
         }
@@ -1971,7 +1988,7 @@ public class SuggestionReserveServiceImpl implements SuggestionReserveService {
             rattacher(user, TSuggestionReserve.CATEGORIE_RAYON, familleId, bon);
             return;
         }
-        if (seuilReserve > 0 && stockRayon > seuilReserve) {
+        if (excedent && seuilReserve > 0 && stockRayon > seuilReserve) {
             JSONObject versReserve = reserveService.proposition(user, familleId, TSuggestionReserve.CATEGORIE_RESERVE);
             if (versReserve != null && versReserve.optInt("int_PROPOSITION", 0) > 0) {
                 ecarterSensInverse(user, TSuggestionReserve.CATEGORIE_RAYON, familleId);
